@@ -80,6 +80,7 @@ import base64
 import bisect
 import difflib
 import glob
+import hashlib
 import html as _html
 import io
 import json
@@ -88,6 +89,7 @@ import operator
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -146,6 +148,9 @@ HOST_MIN_BYTES = 20 * 1048576    # smaller files are not presenter footage
 HOST_SEARCH = 3.0                # seconds either side of where a clip should start
 HOST_MIN_SCORE = 0.6             # audio match below this: made from a different voiceover
 HOST_FOCUS = 0.45                # where the presenter sits across the frame (0 left, 1 right)
+HOST_TAIL_HOLD = 3.0             # footage that ends before its slide does holds its last frame this long (not black)
+HOST_EXIT_TAIL = 0.45            # a presenter slide's window runs on this long into its exit transition
+HOST_FADE_OUT = 0.35             # before a pause (a video slide, the intro) the presenter fades out over her last word
 # Corner-window devices. The user picks, per slide or per section, a corner
 # window inside a laptop or a computer screen ("pip:laptop", "pip:monitor").
 # A corner window nobody picked a device for stays the plain corner.
@@ -204,17 +209,24 @@ from explainer_imagery import (  # noqa: E402
     visual_style_key,
 )
 from explainer_styles import (  # noqa: E402
+    BOARD_LOOKS,
+    CHALK_FILTER_SVG,
     FILM_LOOK_DEFAULT,
     FILM_LOOKS,
     LOOK_TEST_ID,
     LOOK_TEST_SECONDS,
     THREE_LOOKS,
+    stage_css,
+    stage_flat,
+    stage_scene_css,
     film_look_key,
     film_payload,
     look_test_span,
     page_fx,
     sample_lesson,
     sample_raw,
+    skin_css,
+    skin_markup,
 )
 from explainer_scenes import sprite as scene_sprite  # noqa: E402
 
@@ -245,7 +257,7 @@ INPUTS
 
 HARD RULES
 - Never draw, trace or recreate brand logos. Use only the user's files, through data-logo keys. For a brand with no file, still write data-logo with a short key; the app shows a styled text badge and asks the user for the file.
-- Never include a photo or likeness of a real person. Use the name in type plus the person's company logos. If a photo would help, leave a framed photo spot (class photo-spot) the user can fill in their editor. (The user's presenter footage, placed by the app through data-host, is the one exception.)
+- Never include a photo or likeness of a real person. Use the name in type plus the person's company logos. If a photo would help, leave a framed photo spot (class photo-spot); the user uploads a photo into it, and it fills the spot. (The user's presenter footage, placed by the app through data-host, is the one exception.)
 - Never create mock social posts, receipts, statements or records that could pass as real. Use skeleton UI: gray bars and icons, no names or quote text.
 - Show figures exactly as the script states them. Wrap every on-screen figure that a [VERIFY BEFORE RENDER] note covers in a data-ph span keyed to the plan's figures, and every [insert] value in a data-ph span keyed to the plan's inserts. Never invent a number for an [insert].
 - No smooth gradients, glows, shadows or blur anywhere: dark gradients band badly after YouTube re-encodes. Flat colors, crisp shapes, clean strokes and small discrete particles only.
@@ -255,8 +267,8 @@ DESIGN SYSTEM
 - Layout in 1920x1080 units; the app renders at 2x for 4K, so everything is vectors and live text.
 - Colors (CSS variables): --bg #090c12 (background), --panel #121824, --panel-2 #1a2232, --line #2a3446, --text #f2f4f8 (off-white), --muted #8a94a6, --gold #f5b83d (emphasis and "own"), --red #f05252 (losses and "rent"), --green #3cc878 (gains), --blue #4c8dff, --amber #f59e0b, --navy #0c1526 and --navy-2 #13213a (scene skies and ground), --sky-3 #1b2c4a. Use these, plus brand colors where a brand is shown.
 - Type: Inter (Inter Display at large sizes, automatic). Classes: kicker (gold caps label), h1 (104px), h2 (72px), h3 (48px), lead (40px, muted), body (34px), small (26px), huge (220px numbers), num (tabular figures); color classes gold, red, green, blue, amber, muted, white.
-- The app draws the particle background (rows of particles riding gentle waves at the bottom, fading out by mid-screen), the HUD (section label top left, chapter tracker top right, thin progress bar at the bottom) and the slide transitions. Most slides use a 0.4 s push. The app itself may play a short stylized transition when the picture cuts to the presenter, a clip, a numbered step or a new section. Do not draw those transitions yourself. Keep content inside x 120-1800 and y 110-990 so it clears the HUD; full-bleed scenes may fill the frame.
-- The blend: presentation slides for stats, lists, definitions, timelines, comparisons and quotes; illustrated vector scenes for about a third of the runtime, for metaphor and story passages, drawn from the GROK IMAGINE briefs (not every brief needs a scene); a cold-open panorama with camera pans if the script describes one; a chapter card per section; the copyable asset (checklist or cheat sheet) as its own slide of kind asset.
+- The app draws the particle background (rows of particles riding gentle waves at the bottom, fading out by mid-screen), the HUD (section label top left, chapter tracker top right, thin progress bar at the bottom) and the slide transitions. Most slide changes are a short layered move the app plays on the slide's pieces. The app itself may play a short stylized transition when the picture cuts to the presenter, a clip, a numbered step or a new section. Do not draw those transitions yourself. Keep content inside x 120-1800 and y 110-990 so it clears the HUD; full-bleed scenes may fill the frame.
+- The blend: illustrated vector scenes for about half of the runtime: the hook, stories, examples, processes (a tool or a bot doing its job, step by step), places, a person's day and metaphors are scenes, drawn from the GROK IMAGINE briefs and from what the narration describes (not every brief needs a scene). Presentation slides are for what the viewer must read: figures, lists, definitions, timelines, comparisons and quotes. When a passage could be either, make it a scene; a cold-open panorama with camera pans if the script describes one; a chapter card per section; the copyable asset (checklist or cheat sheet) as its own slide of kind asset.
 - Any slide where text alone would sit for more than about 8 seconds gets a supporting icon or small illustration (inline SVG).
 - Motion: headlines rise word by word, cards slide in, numbers count up, key figures pop or stamp (a ring burst on the biggest), charts draw or wipe on, bars grow from the bottom. Every element appears on the spoken words it illustrates and stays until the slide changes unless it is being swapped.
 - Illustrated scenes: flat navy sky (the scene class), a few faint stars (small circles with data-loop="twinkle"), and the ground as one rect. Do not draw a house, building, car, tree, factory, data center, server, phone, chart monitor or power line out of boxes. Place the app's object instead, inside the scene svg:
@@ -303,7 +315,10 @@ Placeholders
 - data-ph also works on a count-up number (with data-anim="count"; data-to is set from the confirmed value).
 
 Animation (all timing comes from these attributes; the app animates them)
-- data-anim on any element: rise | words (word-by-word rise, for headlines) | left | right | up | down (slide in from that side) | pop (scale with overshoot) | stamp (thuds down from 1.7x) | fade | zoom (slow push-in over the slide) | wipe (reveal left to right) | wipe-up (reveal from the bottom; bars) | draw (SVG strokes draw on; on a path, line, polyline, polygon, rect, circle or a <g> of them) | count (counts up to data-to, with optional data-from, data-decimals, data-prefix, data-suffix, data-comma="1"). Add ring to fire a gold ring burst: data-anim="pop ring".
+- data-anim on any element: rise | words (word-by-word rise, for headlines) | left | right | up | down (slide in from that side) | pop (scale with overshoot) | stamp (thuds down from 1.7x) | fade | zoom (slow push-in over the slide) | wipe (reveal left to right) | wipe-up (reveal from the bottom; bars) | draw (SVG strokes draw on; on a path, line, polyline, polygon, rect, circle or a <g> of them) | count (counts up to data-to, with optional data-from, data-decimals, data-prefix, data-suffix, data-comma="1") | type (the text types out letter by letter with a cursor and keyboard sounds; for a prompt in a chat window). Add ring to fire a gold ring burst: data-anim="pop ring".
+- A prompt the viewer types or pastes into an AI tool (a PROMPT OVERLAY note, "with this prompt", "type this", "paste this") is shown typed into a chat window, word for word as the script gives it:
+  <div class="chatui" data-anim="rise" data-at="with this prompt" style="position:absolute; left:160px; top:300px; width:1240px"><div class="chat-head"><img class="logo" data-logo="grok" alt="Grok" style="height:30px"><span>Grok Bot</span><span class="chat-dot"></span></div><div class="chat-body"><div class="chat-input"><div class="chat-text"><span class="chat-type" data-anim="type" data-at="first words she reads">First sentence of the prompt. </span><span class="chat-type" data-anim="type" data-at="next sentence's first words">Next sentence.</span></div><div class="chat-send"></div></div></div></div>
+  The head names the tool the script names (its logo when it has one). One chat-type span per sentence, each cued on the words that start reading it, so it types as she reads; a [placeholder] inside goes in <span class="slot">[your idea]</span>. Nothing else goes in the chat window.
 - data-at on an element: the exact spoken words that trigger it, copied from this slide's own transcript; or "+1.5" for seconds after the slide starts. Without data-at it appears with the slide.
 - data-delay="0.2" adds seconds after the cue; data-dur="0.8" sets the animation length.
 - data-stagger="0.12" on a container animates its direct children one after another, using the container's data-anim.
@@ -417,6 +432,9 @@ YT_FORMAT = (
 )
 YT_AUDIO_MODES = ("mute", "clip", "mix")
 YT_AUDIO_DEFAULT = "mute"
+# A clip record with this status means the user picked "No clip" for that
+# slide: the script's video cue there stops asking and is not added again.
+CLIP_NONE = "none"
 UPLOAD_EXTS = {".mp4", ".mov", ".webm", ".m4v"}
 _DEMO_HINT = re.compile(
     r"\b(?:let me show you|here'?s how|i(?:'|’)ll show you|watch this|"
@@ -426,16 +444,19 @@ _DEMO_HINT = re.compile(
 # Where a clip plays on its slide (its own choice, apart from the presenter's):
 # - right / left: framed in that half while the slide (shrunk to the same
 #   size) plays in the other half;
-# - right-small / left-small: a small framed window on that side, the slide
-#   shrunk into the larger pane beside it;
-# - center-large / center-medium: framed in the middle over the slide, which
-#   stays full size and is dimmed behind it;
+# - right-small / left-small: a small framed window in the middle of that side,
+#   the slide shrunk into the larger pane beside it ("Right, middle");
+# - right-upper / right-lower / left-upper / left-lower: the same small window
+#   in that side's top or bottom corner, the slide shrunk beside it as above;
+# - center-large / center-medium: framed in the middle; the slide's graphics
+#   fade out so only the clip shows on the darkened background;
 # - full: full screen;
 # - monitor / laptop: on the screen of the drawn computer or laptop in the
 #   corner the presenter's devices use (the slide stays full size).
-YT_PLACES = ("right", "left", "right-small", "left-small", "center-large", "center-medium",
+YT_CORNERS = ("left-upper", "left-lower", "right-upper", "right-lower")
+YT_PLACES = ("right", "left", "right-small", "left-small", *YT_CORNERS, "center-large", "center-medium",
              "full", "monitor", "laptop")
-YT_FRAMED = ("right", "left", "right-small", "left-small", "center-large", "center-medium")
+YT_FRAMED = ("right", "left", "right-small", "left-small", *YT_CORNERS, "center-large", "center-medium")
 YT_PLACE_DEFAULT = "right"
 CLIP_PANE_MARGIN = 56            # stage px from the left and right edges to the two panes
 CLIP_PANE_GAP = 40               # between them
@@ -459,7 +480,7 @@ def _pane16(x: int, w: int) -> list:
 def clip_panes() -> dict:
     """Each framed clip place: the clip's 16:9 pane, [x, y, w, h] on the
     1920x1080 stage, and under "slide" the pane the slide is shrunk into
-    (None: the slide stays full size, dimmed behind the clip)."""
+    (None: the slide's graphics fade out and only the clip shows)."""
     inner = STAGE_W - 2 * CLIP_PANE_MARGIN - CLIP_PANE_GAP
     half = inner // 2 // 2 * 2
     big = inner - CLIP_SMALL_W
@@ -471,9 +492,17 @@ def clip_panes() -> dict:
     }
     for name, w in CLIP_CENTER_W.items():
         out[name] = _pane16((STAGE_W - w) // 2 // 2 * 2, w)
+    # The small window in a corner: the side's middle window moved to the top or the bottom.
+    for side in ("left", "right"):
+        x, _y, w, h = out[side + "-small"]
+        out[side + "-upper"] = [x, m, w, h]
+        out[side + "-lower"] = [x, (STAGE_H - m - h) // 2 * 2, w, h]
     out["slide"] = {"left": out["right"], "right": out["left"],
                     "left-small": _pane16(m + CLIP_SMALL_W + g, big), "right-small": _pane16(m, big),
                     "center-large": None, "center-medium": None}
+    for side in ("left", "right"):
+        for corner in ("upper", "lower"):
+            out["slide"][f"{side}-{corner}"] = out["slide"][side + "-small"]
     return out
 
 
@@ -487,6 +516,53 @@ CLIP_TIMING_NOTE = (
 )
 _YT_HOSTS = {"youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com", "youtu.be", "www.youtu.be"}
 _YT_ID_RE = re.compile(r"^[\w-]{6,}$")
+# A post on X (Twitter) with a video, e.g. https://x.com/name/status/2121320089920430181/video/1.
+# yt-dlp reads public posts without an account; /video/N picks the post's Nth video.
+_X_HOSTS = {"x.com", "www.x.com", "m.x.com", "mobile.x.com",
+            "twitter.com", "www.twitter.com", "m.twitter.com", "mobile.twitter.com"}
+_X_PATH_RE = re.compile(r"^/(?:(?:i/web|[A-Za-z0-9_]{1,30})/status|statuses)/(\d{5,25})(?:/(?:video|photo)/(\d{1,2}))?/?$")
+LINK_HINT = ("Paste a YouTube link (youtube.com, youtu.be), an X post with a video (x.com/name/status/…), "
+             "or a web page that plays a video.")
+# A web page with several videos gives its first one. Another one is reached by its own address.
+WEB_PICK_HINT = ("For another one, right-click that video in your browser, choose Copy video address, "
+                 "and paste that link.")
+
+
+def _private_host(host: str) -> bool:
+    """This computer or the local network (localhost, 10.x, router names): never fetched."""
+    import ipaddress
+    h = (host or "").strip("[]").rstrip(".").lower()
+    if not h or h == "localhost" or h.endswith((".localhost", ".local", ".lan", ".internal", ".home.arpa")):
+        return True
+    try:
+        return not ipaddress.ip_address(h).is_global
+    except ValueError:
+        return "." not in h
+
+
+def video_source(url: str) -> str:
+    """Where a pasted link points: "youtube", "x", "web" (any other public page or
+    video file), or "" for something that is not a public web link."""
+    try:
+        parts = urllib.parse.urlparse((url or "").strip())
+        host = (parts.hostname or "").lower()
+    except Exception:
+        return ""
+    if host in _YT_HOSTS:
+        return "youtube"
+    if host in _X_HOSTS:
+        return "x"
+    return "web" if parts.scheme in ("http", "https") and host and not _private_host(host) else ""
+
+
+def clean_video_url(url: str) -> str:
+    """An X post link without its tracking query (?s=20&t=…), so the same post is
+    downloaded once. Other links stay as pasted."""
+    raw = (url or "").strip()
+    if video_source(raw) != "x":
+        return raw
+    parts = urllib.parse.urlparse(raw)
+    return urllib.parse.urlunparse(("https", "x.com", parts.path.rstrip("/"), "", "", ""))
 _YT_CANCELS: dict = {}
 _YT_CANCEL_LOCK = threading.Lock()
 
@@ -584,14 +660,22 @@ def youtube_url_problem(url: str) -> Optional[str]:
     """A reason to refuse `url` before calling yt-dlp, or None when it is a video link."""
     raw = (url or "").strip()
     if not raw:
-        return "Paste a YouTube URL."
+        return LINK_HINT
     try:
         parts = urllib.parse.urlparse(raw)
     except Exception:
-        return "That doesn't look like a YouTube link. Paste a youtube.com or youtu.be URL."
+        return "That doesn't look like a video link. " + LINK_HINT
     host = (parts.hostname or "").lower()
-    if parts.scheme not in ("http", "https") or host not in _YT_HOSTS:
-        return "That doesn't look like a YouTube link. Paste a youtube.com or youtu.be URL."
+    if parts.scheme in ("http", "https") and host in _X_HOSTS:
+        if not _X_PATH_RE.match(parts.path or ""):
+            return "That X link is not a post. Open the post with the video and paste its link (x.com/name/status/…)."
+        return None
+    if parts.scheme not in ("http", "https") or not host:
+        return "That doesn't look like a video link. " + LINK_HINT
+    if host not in _YT_HOSTS:
+        if _private_host(host):
+            return "That link points to this computer or the local network. Paste a link to a public web page."
+        return None
     if host.endswith("youtu.be"):
         vid = parts.path.strip("/").split("/")[0]
     else:
@@ -609,10 +693,23 @@ def youtube_url_problem(url: str) -> Optional[str]:
     return None
 
 
-def classify_ytdlp_error(text: str) -> str:
-    """A short message for a yt-dlp failure (bad URL, private, age-restricted, no ffmpeg)."""
+def classify_ytdlp_error(text: str, source: str = "") -> str:
+    """A short message for a yt-dlp failure (bad URL, private, age-restricted, no ffmpeg).
+    `source` is video_source() of the link; "web" gets messages about pages, not YouTube."""
     raw = (text or "").strip()
     t = raw.lower()
+    if source == "web" and "ffmpeg" not in t and "yt_dlp" not in t:
+        if "unsupported url" in t or "no video" in t or "no media" in t:
+            return ("No video was found on that page. If it plays one, right-click the video in your browser, "
+                    "choose Copy video address, and paste that link.")
+        if "http error 403" in t or "forbidden" in t:
+            return ("That site refused the download (403 Forbidden). Some sites only play their videos in a "
+                    "browser: save the video there and use Upload a video instead.")
+        if "http error 404" in t or ("not found" in t and "http error" in t):
+            return "That page or video was not found (404). Check the link."
+        if any(s in t for s in ("unable to download webpage", "nodename nor servname", "name or service not known",
+                                "failed to resolve", "getaddrinfo failed", "connection refused", "timed out")):
+            return "Couldn't reach that site. Check the link and your connection."
     if "no module named" in t and "yt_dlp" in t:
         return "yt-dlp is not installed. From the app folder run: pip install -r requirements.txt"
     if "ffmpeg" in t and any(s in t for s in ("not found", "not installed", "merging")):
@@ -627,8 +724,19 @@ def classify_ytdlp_error(text: str) -> str:
         return "That video is private, so it can't be downloaded."
     if "sign in" in t and any(s in t for s in ("private", "bot", "confirm", "age")):
         return "YouTube asked for a sign-in (private or age-restricted). This download only works for public videos."
+    # X (Twitter) posts
+    if "nsfw" in t or ("tweet" in t and "authenticat" in t) or ("x.com" in t and "log in" in t):
+        return ("X only shows that post to signed-in accounts (marked sensitive, or from a protected "
+                "account), so it can't be downloaded.")
+    if "no video could be found" in t or ("tweet" in t and "no video" in t):
+        return "That X post has no video. Open the post with the video and paste its link."
+    if any(s in t for s in ("tweet is unavailable", "requested tweet", "user is suspended", "tweet has been deleted",
+                            "this post is unavailable", "status code 404") ) and ("tweet" in t or "x.com" in t or "twitter" in t):
+        return "X says that post is unavailable (deleted, from a suspended account, or private)."
+    if ("twitter" in t or "x.com" in t) and any(s in t for s in ("429", "rate limit", "error(s) while querying api")):
+        return "X turned the request away just now (too many requests). Try again in a few minutes."
     if any(s in t for s in ("unsupported url", "incomplete youtube id", "is not a valid url")):
-        return "That doesn't look like a YouTube link. Paste a youtube.com or youtu.be URL."
+        return "That doesn't look like a video link. " + LINK_HINT
     if any(s in t for s in ("video unavailable", "has been removed", "account associated with this video")):
         return "YouTube says that video is unavailable."
     last = raw.splitlines()[-1] if raw else ""
@@ -659,14 +767,20 @@ def ytdlp_base_cmd(*, require: bool = True) -> list:
         "yt-dlp is not installed. From the app folder run: pip install -r requirements.txt", "ytdlp")
 
 
+def _one_video_args(url: str) -> list:
+    """--no-playlist keeps a YouTube or X link to its one video. A web page with
+    several <video>s comes back as a list even so, so take only its first."""
+    return ["--no-playlist"] + (["--playlist-items", "1"] if video_source(url) == "web" else [])
+
+
 def ytdlp_dump_cmd(url: str) -> list:
-    return [*ytdlp_base_cmd(require=False), "--no-playlist", "--no-warnings", "--dump-single-json",
+    return [*ytdlp_base_cmd(require=False), *_one_video_args(url), "--no-warnings", "--dump-single-json",
             "--skip-download", url]
 
 
 def ytdlp_get_cmd(url: str, dest: Path) -> list:
     tmpl = str(Path(dest).with_name(Path(dest).stem + ".download.%(ext)s"))
-    return [*ytdlp_base_cmd(require=False), "--no-playlist", "--no-warnings", "--newline",
+    return [*ytdlp_base_cmd(require=False), *_one_video_args(url), "--no-warnings", "--newline",
             "--merge-output-format", "mp4", "-f", YT_FORMAT, "-o", tmpl, url]
 
 
@@ -683,7 +797,7 @@ def _yt_progress_line(line: str, on_progress: Optional[Callable[[float, str], No
         on_progress(0.99, "Merging video and audio into an mp4…")
 
 
-def _reject_unavailable(info: dict) -> None:
+def _reject_unavailable(info: dict, *, need_length: bool = True) -> None:
     avail = str(info.get("availability") or "").lower()
     age = int(info.get("age_limit") or 0)
     if avail in ("private", "needs_auth", "premium_only", "subscriber_only"):
@@ -700,7 +814,7 @@ def _reject_unavailable(info: dict) -> None:
         duration = float(info.get("duration") or 0)
     except (TypeError, ValueError):
         duration = 0
-    if duration <= 0:
+    if duration <= 0 and need_length:
         raise YoutubeError("YouTube did not report a length for that video, so it can't be cut into clips.")
 
 
@@ -756,17 +870,40 @@ def _take_download(dest: Path) -> None:
     src.unlink(missing_ok=True)
 
 
-def yt_info_from_dump(info: dict) -> dict:
-    _reject_unavailable(info)
-    return {"title": str(info.get("title") or "YouTube video")[:180],
-            "youtube_id": str(info.get("id") or "")[:32],
-            "seconds": round(float(info.get("duration") or 0), 3),
-            "width": int(info.get("width") or 0), "height": int(info.get("height") or 0)}
+def yt_info_from_dump(info: dict, *, web: bool = False) -> dict:
+    """The saved details of a video from yt-dlp's JSON. `web` is a link to some
+    other web page (or video file): it may come back as a list of the page's
+    videos (the first is used) and often has no length until it is downloaded."""
+    note = ""
+    if info.get("_type") == "playlist" or "entries" in info:
+        entries = [e for e in info.get("entries") or [] if isinstance(e, dict)]
+        if not entries:
+            raise YoutubeError("No video was found on that page.")
+        count = int(info.get("playlist_count") or info.get("n_entries") or len(entries))
+        page = " ".join(str(info.get("title") or "").split())
+        info = entries[0]
+        if count > 1:
+            note = (f"This page has {count} videos; this is the first. " + WEB_PICK_HINT if web else
+                    f"This post has {count} videos; this is the first. For another, end the post's "
+                    f"link with /video/2 (or 3, and so on).")
+        if page and re.fullmatch(re.escape(page) + r" \(\d+\)", " ".join(str(info.get("title") or "").split())):
+            info = {**info, "title": page}
+    _reject_unavailable(info, need_length=not web)
+    # An X post's title is its author and text: one line, no link at the end.
+    title = re.sub(r"\s*https?://t\.co/\S+", "", " ".join(str(info.get("title") or "").split())).strip()
+    out = {"title": (title or "Video")[:180],
+           "youtube_id": str(info.get("id") or "")[:32],
+           "seconds": round(float(info.get("duration") or 0), 3),
+           "width": int(info.get("width") or 0), "height": int(info.get("height") or 0)}
+    if note:
+        out["note"] = note
+    return out
 
 
 def yt_download(url: str, dest: Path, *, on_progress: Optional[Callable[[float, str], None]] = None,
                 runner=None, video_id: str = "") -> dict:
-    """Download one public YouTube video to `dest` (mp4, capped at 1080p).
+    """Download one public YouTube video, or the video in a public X post, to
+    `dest` (mp4, capped at 1080p).
 
     `runner(cmd, stream=False)` replaces the subprocess in tests. It must
     return a CompletedProcess; for the download command it also creates the
@@ -775,6 +912,7 @@ def yt_download(url: str, dest: Path, *, on_progress: Optional[Callable[[float, 
     problem = youtube_url_problem(url)
     if problem:
         raise YoutubeError(problem, "bad_url")
+    source = video_source(url)
     if runner is None:
         require_ffmpeg()
         ytdlp_base_cmd()
@@ -788,12 +926,13 @@ def yt_download(url: str, dest: Path, *, on_progress: Optional[Callable[[float, 
             raise YoutubeError("Download cancelled.")
         dumped = _run_ytdlp(ytdlp_dump_cmd(url), timeout=180, runner=runner)
         if dumped.returncode != 0:
-            raise YoutubeError(classify_ytdlp_error((dumped.stderr or "") + "\n" + (dumped.stdout or "")))
+            raise YoutubeError(classify_ytdlp_error((dumped.stderr or "") + "\n" + (dumped.stdout or ""), source))
         try:
             info = json.loads(dumped.stdout or "{}")
         except json.JSONDecodeError as e:
-            raise YoutubeError("yt-dlp did not return video details. " + classify_ytdlp_error(dumped.stdout or "")) from e
-        meta = yt_info_from_dump(info)
+            raise YoutubeError("yt-dlp did not return video details. "
+                               + classify_ytdlp_error(dumped.stdout or "", source)) from e
+        meta = yt_info_from_dump(info, web=source == "web")
         dest.parent.mkdir(parents=True, exist_ok=True)
         if on_progress:
             on_progress(0.01, "Starting the download…")
@@ -805,7 +944,7 @@ def yt_download(url: str, dest: Path, *, on_progress: Optional[Callable[[float, 
         if cancel is not None and cancel.event.is_set():
             raise YoutubeError("Download cancelled.")
         if got.returncode != 0:
-            raise YoutubeError(classify_ytdlp_error(got.stdout or got.stderr or ""))
+            raise YoutubeError(classify_ytdlp_error(got.stdout or got.stderr or "", source))
         _take_download(dest)
         probed = probe_video(dest)
         if probed:
@@ -815,6 +954,8 @@ def yt_download(url: str, dest: Path, *, on_progress: Optional[Callable[[float, 
             meta["has_audio"] = bool(probed["audio"])
         else:
             meta["has_audio"] = True
+        if not meta.get("seconds"):
+            raise YoutubeError("The download is not a video the app can read, so it can't be cut into clips.")
         if on_progress:
             on_progress(1.0, "Ready")
         return meta
@@ -868,7 +1009,7 @@ def yt_begin_video(project: "Project", url: str) -> "tuple[dict, bool]":
     """A downloading record for `url`. The bool is False when one is already in progress or ready."""
     created = {"ok": False}
 
-    def edit(bundle, _url=url.strip()):
+    def edit(bundle, _url=clean_video_url(url)):
         for v in bundle["videos"]:
             if v.get("url") != _url:
                 continue
@@ -880,6 +1021,7 @@ def yt_begin_video(project: "Project", url: str) -> "tuple[dict, bool]":
         vid = "yt_" + uuid.uuid4().hex[:8]
         (project.dir / "working" / "media").mkdir(parents=True, exist_ok=True)
         rec = {"id": vid, "url": _url, "title": "", "youtube_id": "", "file": f"working/media/{vid}.mp4",
+               "source": video_source(_url) or "youtube",
                "seconds": 0, "width": 0, "height": 0, "has_audio": True, "status": "downloading",
                "error": "", "progress": 0, "message": "Starting the download…", "created": time.time()}
         bundle["videos"].append(rec)
@@ -893,7 +1035,8 @@ def yt_finish_video(project: "Project", video_id: str, info: dict) -> None:
     yt_update_video(project, video_id, status="ready", error="", progress=1, message="Ready",
                     title=info.get("title") or "", youtube_id=info.get("youtube_id") or "",
                     seconds=info.get("seconds") or 0, width=info.get("width") or 0,
-                    height=info.get("height") or 0, has_audio=bool(info.get("has_audio", True)))
+                    height=info.get("height") or 0, has_audio=bool(info.get("has_audio", True)),
+                    note=info.get("note") or "")
 
 
 def _clip_label(text) -> str:
@@ -1034,8 +1177,8 @@ def yt_set_audio(project: "Project", clip_id: str, mode: str) -> dict:
 def yt_set_place(project: "Project", clip_id: str, place: str) -> dict:
     """One of YT_PLACES: framed (a half, a small side window, the middle), full screen or on a device."""
     if place not in YT_PLACES:
-        raise YoutubeError("Place the clip in the right or left half, small on the right or left, large or medium "
-                           "in the middle, full screen, in a computer or in a laptop.")
+        raise YoutubeError("Place the clip in the right or left half, small on the right or left (upper, middle or "
+                           "lower), large or medium in the middle, full screen, in a computer or in a laptop.")
 
     def edit(bundle, _id=clip_id, _place=place):
         cur = next((c for c in bundle["clips"] if c.get("id") == _id), None)
@@ -1044,6 +1187,256 @@ def yt_set_place(project: "Project", clip_id: str, place: str) -> dict:
         cur["place"] = _place
         return cur
     return _yt_mutate(project, edit)
+
+
+# ---------------------------------------------------------------------------
+# Photos for a slide's photo spots
+# ---------------------------------------------------------------------------
+# Claude leaves a framed photo spot (class photo-spot) where a photo would
+# help. The user uploads one from the slide's row: it fills the spot (cropped
+# to its shape, never squashed) and slowly comes into focus and pushes in.
+PHOTO_EXTS = (".jpg", ".jpeg", ".png", ".webp")
+PHOTO_MAX_SIDE = 2200          # enough for a spot at 4K; keeps the page light
+PHOTO_MAX_BYTES = 40 * 1024 * 1024
+
+
+class PhotoError(ValueError):
+    pass
+
+
+def photo_key(slide_id: str, index: int) -> str:
+    return f"{slide_id}:{int(index)}"
+
+
+def save_photo(project: "Project", slide_id: str, index: int, upload, filename: str) -> dict:
+    """Store an uploaded photo for photo spot `index` on `slide_id`: turned
+    upright, scaled to at most PHOTO_MAX_SIDE, saved as JPEG in working/media.
+    `upload` is a file upload (with .read) or a path."""
+    slide_id = re.sub(r"[^A-Za-z0-9_-]", "", str(slide_id or ""))[:40]
+    if not slide_id:
+        raise PhotoError("Pick a slide first.")
+    try:
+        index = int(index)
+    except (TypeError, ValueError):
+        index = 0
+    if not 0 <= index < 12:
+        raise PhotoError("That slide has no such photo spot.")
+    ext = Path(filename or "").suffix.lower()
+    if ext not in PHOTO_EXTS:
+        raise PhotoError("Choose a JPEG, PNG or WebP photo.")
+    raw = Path(upload).read_bytes() if isinstance(upload, (str, Path)) else upload.read()
+    if not raw:
+        raise PhotoError("That file is empty.")
+    if len(raw) > PHOTO_MAX_BYTES:
+        raise PhotoError("That photo is over 40 MB.")
+    from PIL import Image, ImageOps
+    try:
+        im = Image.open(io.BytesIO(raw))
+        im = ImageOps.exif_transpose(im)
+        if im.mode in ("RGBA", "LA", "P"):
+            im = im.convert("RGBA")
+            back = Image.new("RGB", im.size, (13, 17, 23))
+            back.paste(im, mask=im.split()[-1])
+            im = back
+        im = im.convert("RGB")
+    except Exception as e:
+        raise PhotoError("That file is not a photo this app can read.") from e
+    im.thumbnail((PHOTO_MAX_SIDE, PHOTO_MAX_SIDE), Image.LANCZOS)
+    buf = io.BytesIO()
+    im.save(buf, "JPEG", quality=86, optimize=True, progressive=True)
+    data = buf.getvalue()
+    digest = hashlib.sha1(data).hexdigest()[:10]
+    rel = f"working/media/photo_{slide_id}_{index}_{digest}.jpg"
+    out = project.dir / rel
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_bytes(data)
+    rec = {"file": rel, "name": Path(filename).name[:120], "w": im.width, "h": im.height, "updated": time.time()}
+    key = photo_key(slide_id, index)
+    with project.lock:
+        photos = dict(project.data.get("photos") or {})
+        old = (photos.get(key) or {}).get("file")
+        photos[key] = rec
+        project.data["photos"] = photos
+        project.save()
+    if old and old != rel and old.startswith("working/media/photo_"):
+        try:
+            (project.dir / old).unlink()
+        except OSError:
+            pass
+    return rec
+
+
+def remove_photo(project: "Project", slide_id: str, index: int) -> None:
+    key = photo_key(slide_id, index)
+    with project.lock:
+        photos = dict(project.data.get("photos") or {})
+        rec = photos.pop(key, None)
+        project.data["photos"] = photos
+        project.save()
+    old = (rec or {}).get("file") or ""
+    if old.startswith("working/media/photo_"):
+        try:
+            (project.dir / old).unlink()
+        except OSError:
+            pass
+
+
+_PHOTO_URIS: dict = {}
+
+
+def photo_payloads(project: "Project") -> dict:
+    """{slide id: {spot index: data URI}} for the page (its policy allows
+    only embedded images). Encoded once per file."""
+    out: dict = {}
+    for key, rec in (project.data.get("photos") or {}).items():
+        sid, _, idx = str(key).rpartition(":")
+        path = project.dir / str((rec or {}).get("file") or "")
+        if not sid or not path.is_file():
+            continue
+        stamp = (str(path), path.stat().st_mtime)
+        uri = _PHOTO_URIS.get(stamp)
+        if uri is None:
+            uri = "data:image/jpeg;base64," + base64.b64encode(path.read_bytes()).decode("ascii")
+            _PHOTO_URIS[stamp] = uri
+        out.setdefault(sid, {})[idx] = uri
+    for sid, rec in pictures_of(project.data).items():
+        uri = picture_uri(project, rec)
+        if uri:
+            out.setdefault(sid, {})["pic"] = uri
+    return out
+
+
+# A picture the user adds to any slide: a screenshot of a post, a chart, a
+# photo. Claude re-lays out the slide around it (fit_picture): one spot shaped
+# like the picture (class pic-spot, data-pic) and the slide's other parts
+# around it. The page shows the picture whole and sharp: never cropped or
+# blurred (a photo spot crops and focuses in; this does not). A PNG stays PNG
+# so the text in a screenshot stays crisp.
+PICTURE_MAX_SIDE = 2400
+PICTURE_SPOT_MAX = (1120, 860)      # the largest spot Claude is told to draw, in slide px
+
+
+def pictures_of(data: Optional[dict]) -> dict:
+    """{slide id: record} of the pictures the user added."""
+    raw = (data or {}).get("pictures") if isinstance(data, dict) else None
+    return {str(k): dict(v) for k, v in raw.items() if isinstance(v, dict) and v.get("file")} \
+        if isinstance(raw, dict) else {}
+
+
+def save_picture(project: "Project", slide_id: str, upload, filename: str) -> dict:
+    """Store an uploaded picture for `slide_id`, upright and at most
+    PICTURE_MAX_SIDE. The slide still needs fit_picture to make room for it."""
+    slide_id = re.sub(r"[^A-Za-z0-9_-]", "", str(slide_id or ""))[:40]
+    if not slide_id:
+        raise PhotoError("Pick a slide first.")
+    ext = Path(filename or "").suffix.lower()
+    if ext not in PHOTO_EXTS:
+        raise PhotoError("Choose a JPEG, PNG or WebP picture.")
+    raw = Path(upload).read_bytes() if isinstance(upload, (str, Path)) else upload.read()
+    if not raw:
+        raise PhotoError("That file is empty.")
+    if len(raw) > PHOTO_MAX_BYTES:
+        raise PhotoError("That picture is over 40 MB.")
+    from PIL import Image, ImageOps
+    try:
+        im = ImageOps.exif_transpose(Image.open(io.BytesIO(raw)))
+        keep_png = ext == ".png"
+        if keep_png:
+            im = im.convert("RGBA" if im.mode in ("RGBA", "LA", "P") else "RGB")
+        else:
+            if im.mode in ("RGBA", "LA", "P"):
+                im = im.convert("RGBA")
+                back = Image.new("RGB", im.size, (255, 255, 255))
+                back.paste(im, mask=im.split()[-1])
+                im = back
+            im = im.convert("RGB")
+    except Exception as e:
+        raise PhotoError("That file is not a picture this app can read.") from e
+    im.thumbnail((PICTURE_MAX_SIDE, PICTURE_MAX_SIDE), Image.LANCZOS)
+    buf = io.BytesIO()
+    if keep_png:
+        im.save(buf, "PNG", optimize=True)
+    else:
+        im.save(buf, "JPEG", quality=90, optimize=True, progressive=True)
+    data = buf.getvalue()
+    rel = f"working/media/pic_{slide_id}_{hashlib.sha1(data).hexdigest()[:10]}.{'png' if keep_png else 'jpg'}"
+    out = project.dir / rel
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_bytes(data)
+    rec = {"file": rel, "name": Path(filename).name[:120], "w": im.width, "h": im.height,
+           "updated": time.time(), "fit": "pending"}
+    with project.lock:
+        pics = dict(project.data.get("pictures") or {})
+        old = (pics.get(slide_id) or {}).get("file")
+        pics[slide_id] = rec
+        project.data["pictures"] = pics
+        project.save()
+    if old and old != rel and old.startswith("working/media/pic_"):
+        try:
+            (project.dir / old).unlink()
+        except OSError:
+            pass
+    return rec
+
+
+def set_picture_fit(project: "Project", slide_id: str, **fields) -> None:
+    with project.lock:
+        pics = dict(project.data.get("pictures") or {})
+        if slide_id in pics:
+            pics[slide_id] = {**pics[slide_id], **fields}
+            project.data["pictures"] = pics
+            project.save()
+
+
+def remove_picture(project: "Project", slide_id: str) -> None:
+    """Take the picture off. The slide keeps its layout; the spot shows empty."""
+    with project.lock:
+        pics = dict(project.data.get("pictures") or {})
+        rec = pics.pop(slide_id, None)
+        project.data["pictures"] = pics
+        project.save()
+    old = (rec or {}).get("file") or ""
+    if old.startswith("working/media/pic_"):
+        try:
+            (project.dir / old).unlink()
+        except OSError:
+            pass
+
+
+def picture_uri(project: "Project", rec: dict) -> str:
+    path = project.dir / str((rec or {}).get("file") or "")
+    if not path.is_file():
+        return ""
+    stamp = (str(path), path.stat().st_mtime)
+    uri = _PHOTO_URIS.get(stamp)
+    if uri is None:
+        mime = "image/png" if path.suffix.lower() == ".png" else "image/jpeg"
+        uri = f"data:{mime};base64," + base64.b64encode(path.read_bytes()).decode("ascii")
+        _PHOTO_URIS[stamp] = uri
+    return uri
+
+
+def picture_spot_size(w: int, h: int) -> "tuple[int, int]":
+    """The spot Claude draws for a w x h picture: its shape, as large as fits PICTURE_SPOT_MAX."""
+    w, h = max(1, int(w or 1)), max(1, int(h or 1))
+    k = min(PICTURE_SPOT_MAX[0] / w, PICTURE_SPOT_MAX[1] / h)
+    return max(120, int(round(w * k))), max(120, int(round(h * k)))
+
+
+def _picture_block(project: "Project", rec: dict) -> dict:
+    """The picture for Claude to see, at most 1568 px on its long side."""
+    from PIL import Image
+    im = Image.open(project.dir / rec["file"])
+    im.thumbnail((1568, 1568), Image.LANCZOS)
+    buf = io.BytesIO()
+    if im.mode == "RGBA":
+        im.save(buf, "PNG")
+        mime = "image/png"
+    else:
+        im.convert("RGB").save(buf, "JPEG", quality=88)
+        mime = "image/jpeg"
+    return {"type": "image", "source": {"type": "base64", "media_type": mime,
+                                        "data": base64.b64encode(buf.getvalue()).decode("ascii")}}
 
 
 def add_own_video(project: "Project", upload, filename: str) -> dict:
@@ -1093,7 +1486,8 @@ def yt_assign(project: "Project", clip_id: str, slide: str, *, known: Optional[s
             raise YoutubeError("That clip is no longer in the list.")
         if _slide:
             bundle["clips"] = [c for c in bundle["clips"]
-                               if not (c.get("id") != _id and c.get("slide") == _slide and c.get("status") == "placeholder")]
+                               if not (c.get("id") != _id and c.get("slide") == _slide
+                                       and c.get("status") in ("placeholder", CLIP_NONE))]
             cur = next((c for c in bundle["clips"] if c.get("id") == _id), None)
             if cur is None:
                 raise YoutubeError("That clip is no longer in the list.")
@@ -1103,6 +1497,37 @@ def yt_assign(project: "Project", clip_id: str, slide: str, *, known: Optional[s
         cur["slide"] = _slide
         return cur
     return _yt_mutate(project, edit)
+
+
+def yt_no_clip(project: "Project", slide: str, on: bool = True, *, known: Optional[set] = None) -> None:
+    """"No clip" on a slide. Takes any clip off it and drops the script's video
+    cue there, and remembers the choice so the cue is not added back. With
+    on=False the choice is undone and the cue comes back on the next refresh."""
+    slide = (slide or "").strip()
+    if not slide or (known is not None and slide not in known):
+        raise YoutubeError("That slide is not in this version." if known else "Build the slides before picking No clip.")
+
+    def edit(bundle, _slide=slide, _on=bool(on)):
+        mine = [c for c in bundle["clips"] if c.get("slide") == _slide]
+        note = next((c.get("note") or "" for c in mine if c.get("status") in ("placeholder", CLIP_NONE)), "")
+        bundle["clips"] = [c for c in bundle["clips"]
+                           if not (c.get("slide") == _slide and c.get("status") in ("placeholder", CLIP_NONE))]
+        if not _on:
+            return
+        for c in bundle["clips"]:
+            if c.get("slide") == _slide:
+                c["slide"] = ""
+        bundle["clips"].append({"id": "yc_" + uuid.uuid4().hex[:8], "video": "", "label": "No clip",
+                                "note": note, "start": 0, "end": 0, "file": "", "seconds": 0,
+                                "width": 0, "height": 0, "has_audio": False, "audio": "mute",
+                                "slide": _slide, "status": CLIP_NONE, "error": "", "source": "user",
+                                "created": time.time()})
+    _yt_mutate(project, edit)
+
+
+def no_clip_ids(data: Optional[dict]) -> set:
+    """Slides the user set to No clip."""
+    return {c["slide"] for c in load_youtube(data)["clips"] if c.get("status") == CLIP_NONE and c.get("slide")}
 
 
 def _unlink_rel(project: "Project", rel: str) -> None:
@@ -1166,6 +1591,7 @@ def yt_public(project: "Project") -> dict:
                        "has_audio": bool(v.get("has_audio", True)), "status": v.get("status") or "",
                        "error": v.get("error") or "", "progress": v.get("progress") or 0,
                        "message": v.get("message") or "", "file": rel, "source": v.get("source") or "youtube",
+                       "note": v.get("note") or "",
                        "ready": bool(rel) and (project.dir / rel).is_file() and v.get("status") == "ready"})
     for c in bundle["clips"]:
         rel = c.get("file") or ""
@@ -1263,7 +1689,8 @@ def demo_payloads(compiled: dict, clips: list, mode: str) -> list:
     empty slot falls back to the slide itself."""
     if mode != "preview":
         return []
-    filled = {c.get("slide") for c in clips or [] if c.get("status") == "ready" and c.get("slide")}
+    filled = {c.get("slide") for c in clips or []
+              if c.get("status") in ("ready", CLIP_NONE) and c.get("slide")}   # No clip: no frame either
     out = []
     for s in (compiled or {}).get("slides") or []:
         sid = s.get("id") or ""
@@ -1368,7 +1795,7 @@ def preview_clip_payloads(project: "Project", compiled: dict, url_of: Callable[[
     """Assigned, ready clips with the slide window they play in."""
     slides = {m["id"]: m for m in (compiled or {}).get("slides") or []}
     out = []
-    for c in load_youtube(project.data)["clips"]:
+    for c in load_youtube(project.data)["clips"] + _insert_clip_records(project):
         sid = c.get("slide") or ""
         meta = slides.get(sid)
         rel = c.get("file") or ""
@@ -1377,6 +1804,7 @@ def preview_clip_payloads(project: "Project", compiled: dict, url_of: Callable[[
         out.append({"id": c["id"], "slide": sid, "label": c.get("label") or "", "src": url_of(rel),
                     "audio": c.get("audio") if c.get("audio") in YT_AUDIO_MODES else YT_AUDIO_DEFAULT,
                     "seconds": float(c.get("seconds") or 0), "t0": meta["t0"], "t1": meta["t1"],
+                    "lead": float(meta.get("lead") or 0), "trail": float(meta.get("trail") or 0),
                     "place": clip_place(c)})
     return out
 
@@ -1401,7 +1829,7 @@ def clip_render_plan(project: "Project", start: float, end: float) -> list:
         return []
     slides = {m["id"]: m for m in (compiled.get("slides") or [])}
     out = []
-    for c in load_youtube(project.data)["clips"]:
+    for c in load_youtube(project.data)["clips"] + _insert_clip_records(project):
         if c.get("status") != "ready":
             continue
         meta = slides.get(c.get("slide") or "")
@@ -1413,7 +1841,12 @@ def clip_render_plan(project: "Project", start: float, end: float) -> list:
         a, b = max(t0, float(start)), min(t1, float(end))
         if b - a < 1.0 / FPS:
             continue
-        src_skip = max(0.0, a - t0)
+        # A video slide: the video comes in during its first beat (its first frame,
+        # held), plays, and goes out during its last beat (its last frame, held).
+        lead, trail = float(meta.get("lead") or 0), float(meta.get("trail") or 0)
+        play0, play1 = t0 + lead, t1 - trail
+        lead_left = max(0.0, play0 - a)
+        src_skip = max(0.0, a - play0)
         full = float(c.get("seconds") or 0)
         remain = max(0.0, full - src_skip) if full else (b - a)
         if full and remain <= 0.05:
@@ -1442,6 +1875,14 @@ def clip_render_plan(project: "Project", start: float, end: float) -> list:
         out.append({"path": str(path), "audio": audio, "t0": t0, "t1": t1, "place": place,
                     "pane": pane, "radius": radius,
                     "offset": round(a - float(start), 3), "show": show,
+                    # The sound plays with the video itself (after a video slide's first beat).
+                    "a_offset": round(a + lead_left - float(start), 3),
+                    "a_show": round(max(0.0, min(b, play1) - max(a, play0)), 3),
+                    "lead_left": round(lead_left, 3),
+                    # The entrance (and a video slide's exit) in this render's time.
+                    "enter_at": round(t0 - float(start), 3), "rise": 0 if place in PIP_DEVICES else CLIP_ENTER_RISE,
+                    "exit_at": round(play1 - float(start), 3) if trail > 0.02 else None,
+                    "exit_dur": round(trail, 3),
                     "src_skip": round(src_skip, 3), "seconds": round(remain, 3),
                     "w": int(c.get("width") or 1920) or 1920, "h": int(c.get("height") or 1080) or 1080,
                     "head_fade": round(head_left, 3), "tail": round(tail, 3),
@@ -1450,14 +1891,23 @@ def clip_render_plan(project: "Project", start: float, end: float) -> list:
     return out
 
 
-def build_overlay_cmd(base: Path, out: Path, clips: list, width: int, height: int, crf: int = 18) -> list:
+def build_overlay_cmd(base: Path, out: Path, clips: list, width: int, height: int, crf: int = 18,
+                      tops: Optional[list] = None) -> list:
     """Lay each clip over the rendered frames, fitted inside the frame.
 
     A clip shorter than its on-screen window is padded by cloning the last
     frame (hold, not loop). A longer clip is trimmed to the window.
+
+    `tops` (presenter_top_patches) are corner-presenter stretches cut from the
+    frames before the clips went in and laid back over them, so the corner
+    presenter stays on top of every clip.
     """
+    tops = list(tops or [])
     inputs: list = ["-i", str(base)]
-    chains = ["[0:v]setpts=PTS-STARTPTS[vin]"]
+    if tops:
+        chains = [f"[0:v]setpts=PTS-STARTPTS,split={len(tops) + 1}[vin]" + "".join(f"[src{j}]" for j in range(len(tops)))]
+    else:
+        chains = ["[0:v]setpts=PTS-STARTPTS[vin]"]
     last = "vin"
     k = width / STAGE_W
     for i, c in enumerate(clips):
@@ -1478,8 +1928,21 @@ def build_overlay_cmd(base: Path, out: Path, clips: list, width: int, height: in
         tail = float(c.get("tail") or 0)
         vis = show + max(0.0, tail)
         remain = max(0.0, float(c.get("seconds") or show))
-        hold = max(0.0, vis - remain)
+        # A video slide's first beat: its first frame held while it comes in.
+        lead = max(0.0, float(c.get("lead_left") or 0))
+        lead_pad = f",tpad=start_mode=clone:start_duration={lead:.3f}" if lead > 0.5 / FPS else ""
+        hold = max(0.0, vis - lead - remain)
         pad = f",tpad=stop_mode=clone:stop_duration={hold + 0.08:.3f}" if hold > 0.04 else ""
+        off = float(c["offset"])
+        # The entrance (CLIP_ENTER: rises into place out of a blur, fading in) and a
+        # video slide's exit (its last beat: back into a blur, fading out), in the
+        # clip's own time here (0 = its first frame in this render; the entrance
+        # start is below 0 when this render joins it part way).
+        e0 = float(c["enter_at"]) - off if c.get("enter_at") is not None else None
+        anim_in = e0 is not None and e0 > -CLIP_ENTER + 0.5 / FPS
+        x0 = float(c["exit_at"]) - off if c.get("exit_at") is not None else None
+        xd = float(c.get("exit_dur") or 0)
+        anim_out = x0 is not None and xd > 0.02 and x0 < vis
         # Picture may fade across the overlapping transition. Audio still uses
         # `show`, the slide window, so mute / clip / mix do not grow.
         fade = ""
@@ -1488,6 +1951,10 @@ def build_overlay_cmd(base: Path, out: Path, clips: list, width: int, height: in
                 fade += f",fade=t=in:st=0:d={head:.3f}:alpha=1"
             if tail > 0.02:
                 fade += f",fade=t=out:st={show:.3f}:d={tail:.3f}:alpha=1"
+        if anim_in:
+            fade += f",fade=t=in:st=0:d={max(1.0 / FPS, CLIP_ENTER + min(0.0, e0)):.3f}:alpha=1"
+        if anim_out:
+            fade += f",fade=t=out:st={max(0.0, x0):.3f}:d={xd:.3f}:alpha=1"
         fx = ""
         if head > 0.02 and c.get("enter_style"):
             fx += _clip_fx_filters(c.get("enter_style") or "", float(c.get("fx_amp") or 1), head, 0, show)
@@ -1495,11 +1962,32 @@ def build_overlay_cmd(base: Path, out: Path, clips: list, width: int, height: in
             fx += _clip_fx_filters(c.get("leave_style") or "", float(c.get("fx_amp") or 1), 0, tail, show)
         fmt = "yuva420p" if (fade or fx or r) else "yuv420p"
         lab, nxt = f"c{i}", f"v{i}"
-        off = float(c["offset"])
-        chains.append(
-            f"[{i + 1}:v]setpts=PTS-STARTPTS,fps={FPS},scale={sw}:{sh}:flags=lanczos,setsar=1,"
-            f"pad={bw}:{bh}:{x}:{y}:black,format={fmt}{fx}{'' if r else fade}{pad},"
-            f"trim=duration={vis:.3f},setpts=PTS-STARTPTS{'' if r else f'+{off:.3f}/TB'}[{lab}{'r' if r else ''}]")
+        # The held last frame (tpad) comes before the effects and the fade, so a
+        # clip that ends before its transition out still fades and dissolves
+        # (the channel intro ends on black: held opaque, it hid the change).
+        head_chain = (f"[{i + 1}:v]setpts=PTS-STARTPTS,fps={FPS},scale={sw}:{sh}:flags=lanczos,setsar=1,"
+                      f"pad={bw}:{bh}:{x}:{y}:black{lead_pad},format={fmt}{pad}")
+        rest = (f"{fx}{'' if r else fade},"
+                f"trim=duration={vis:.3f},setpts=PTS-STARTPTS{'' if r else f'+{off:.3f}/TB'}[{lab}{'r' if r else ''}]")
+        if anim_in or anim_out:
+            # Out of focus: the picture dissolves from a blurred copy to itself (and
+            # back for the exit). Both filters run only in those stretches.
+            ease = lambda v: f"(1-pow(1-clip({v},0,1),3))"      # noqa: E731
+            sharp, spans = [], []
+            if anim_in:
+                sharp.append(ease(f"(T-({e0:.3f}))/{CLIP_ENTER:.3f}"))
+                spans.append(f"between(t,{e0:.3f},{e0 + CLIP_ENTER:.3f})")
+            if anim_out:
+                sharp.append(ease(f"({x0 + xd:.3f}-T)/{xd:.3f}"))
+                spans.append(f"between(t,{x0:.3f},{x0 + xd + 0.05:.3f})")
+            amt = sharp[0] if len(sharp) == 1 else f"min({sharp[0]},{sharp[1]})"
+            when = "+".join(spans)
+            sigma = max(0.5, CLIP_ENTER_BLUR * k)
+            chains.append(head_chain + f",split=2[e{i}s][e{i}b]")
+            chains.append(f"[e{i}b]gblur=sigma={sigma:.2f}:steps=2:enable='{when}'[e{i}g]")
+            chains.append(f"[e{i}s][e{i}g]blend=all_expr='A*{amt}+B*(1-{amt})':enable='{when}'" + rest)
+        else:
+            chains.append(head_chain + rest)
         if r:
             # One frame of rounded-corner alpha (alphamerge repeats it): the
             # corners outside the radius show the page's frame underneath. The
@@ -1508,19 +1996,247 @@ def build_overlay_cmd(base: Path, out: Path, clips: list, width: int, height: in
             chains.append(f"color=c=black:s={bw}x{bh}:r={FPS}:d={1.0 / FPS:.4f},format=gray,"
                           f"geq=lum='255*clip({r}+0.5-{edge},0,1)'[m{i}]")
             chains.append(f"[{lab}r][m{i}]alphamerge{fade},setpts=PTS-STARTPTS+{off:.3f}/TB[{lab}]")
+        # It rises into place as it comes in (render time t; the page moves its frame the same way).
+        rise = float(c.get("rise", CLIP_ENTER_RISE) or 0) * k if anim_in else 0.0
+        if rise > 0.5:
+            ys = f"'{by}+{rise:.2f}*pow(1-clip((t-{off + e0:.3f})/{CLIP_ENTER:.3f},0,1),3)'"
+            place_xy = f"x={bx}:y={ys}:eval=frame"
+        else:
+            place_xy = f"{bx}:{by}"
         chains.append(
-            f"[{last}][{lab}]overlay={bx}:{by}:eof_action=pass:enable='between(t,{off:.3f},{off + vis:.3f})'[{nxt}]")
+            f"[{last}][{lab}]overlay={place_xy}:eof_action=pass:enable='between(t,{off:.3f},{off + vis:.3f})'[{nxt}]")
         last = nxt
+    n_in = len(clips) + 1
+    for j, tp in enumerate(tops):
+        x, y, w, h, r = int(tp["x"]), int(tp["y"]), int(tp["w"]), int(tp["h"]), int(tp.get("r") or 0)
+        if tp.get("mask"):           # a laptop or a computer: the device's own outline
+            inputs += ["-i", str(tp["mask"])]
+            chains.append(f"[{n_in}:v]scale={w}:{h},format=gray[tm{j}]")
+            n_in += 1
+        else:                        # the plain corner: its rounded rectangle
+            edge = f"hypot(max(max({r}-X,X-(W-1-{r})),0),max(max({r}-Y,Y-(H-1-{r})),0))"
+            chains.append(f"color=c=black:s={w}x{h}:r={FPS}:d={1.0 / FPS:.4f},format=gray,"
+                          f"geq=lum='255*clip({r}+0.5-{edge},0,1)'[tm{j}]")
+        chains.append(f"[src{j}]crop={w}:{h}:{x}:{y},format=yuv444p[tc{j}]")
+        chains.append(f"[tc{j}][tm{j}]alphamerge[tp{j}]")
+        chains.append(f"[{last}][tp{j}]overlay={x}:{y}:enable='between(t,{float(tp['t0']):.3f},{float(tp['t1']):.3f})'[top{j}]")
+        last = f"top{j}"
     return ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", *inputs, "-filter_complex", ";".join(chains),
             "-map", f"[{last}]", "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", str(int(crf)),
             "-pix_fmt", "yuv420p", str(out)]
 
 
-def build_mux_cmd(video: Path, narration: Path, out: Path, start: float, dur: float, clips: list) -> list:
+def presenter_top_patches(plan: Optional[dict], start: float, dur: float, busy: list,
+                          work: Optional[Path] = None) -> list:
+    """The corner presenter's stretches that a clip would cover, for
+    build_overlay_cmd(tops=...): render-time t0/t1, the corner's box at the
+    render's scale (a laptop or a computer: the whole device, with a mask of its
+    outline written to `work`). `busy`: (t0, t1) render times a clip is on screen."""
+    if not plan:
+        return []
+    k = float(plan.get("k") or 1)
+    even = lambda v: int(round(v * k / 2)) * 2      # noqa: E731
+    out, masks = [], {}
+    for win in plan.get("windows") or []:
+        if win.get("layout") != "pip":
+            continue
+        a, b = max(0.0, float(win["t0"]) - start), min(dur, float(win["t1"]) - start)
+        if b - a < 0.5 / FPS or not any(x0 < b and x1 > a for x0, x1 in busy):
+            continue
+        frame = win.get("frame") or ""
+        geom = PIP_FRAME_GEOM.get(frame)
+        if geom:
+            ox, oy, ow, oh = geom["outer"]
+            item = {"x": even(ox), "y": even(oy), "w": max(2, even(ow)), "h": max(2, even(oh)), "r": 0,
+                    "frame": frame, "mask": ""}
+            if work is not None:
+                if frame not in masks:
+                    masks[frame] = _device_mask(frame, Path(work) / f"top_mask_{frame}.png")
+                item["mask"] = str(masks[frame])
+        else:
+            box = _host_box("pip", k)
+            item = {**box, "r": max(1, int(round(HOST_LAYOUTS["pip"]["r"] * k))), "frame": "", "mask": ""}
+        out.append({**item, "t0": round(a, 3), "t1": round(b, 3)})
+    return out
+
+
+def _device_mask(name: str, path: Path) -> Path:
+    """White where the device and its screen are, black around them (DEVICE_BOX size)."""
+    from PIL import Image, ImageDraw
+    im = Image.open(io.BytesIO(device_png(name))).convert("RGBA")
+    mask = im.getchannel("A")
+    g = PIP_FRAME_GEOM[name]
+    ox, oy = g["outer"][0], g["outer"][1]
+    sx, sy, sw, sh = g["screen"]
+    ImageDraw.Draw(mask).rounded_rectangle((sx - ox, sy - oy, sx - ox + sw - 1, sy - oy + sh - 1),
+                                           radius=int(g.get("radius") or 0), fill=255)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    mask.save(path)
+    return path
+
+
+# A clip's own sound fades in and out (user, 2026-11-27) instead of starting
+# and stopping hard. The intro / end clips keep their own sound design and the
+# video slides' talk tracks are speech, so they are not faded ("sound_fade": False).
+CLIP_SOUND_FADE_IN = 0.4
+CLIP_SOUND_FADE_OUT = 0.7
+# A video coming in (a clip on a slide, a video slide) rises into place and
+# comes into focus from a blur (user, 2026-11-28), in the preview (runtime.js)
+# and the render (build_overlay_cmd) alike. A video slide goes out the same way
+# in its last beat. On a laptop or a computer the screen stays put (no rise).
+CLIP_ENTER = 0.7            # seconds
+CLIP_ENTER_RISE = 48        # stage px below its place it starts
+CLIP_ENTER_BLUR = 18        # stage px of blur it starts from
+
+
+def clip_enter_ease(p: float) -> float:
+    """Ease-out (cubic) for a video's entrance: 0 at its start, 1 when in place."""
+    p = min(1.0, max(0.0, p))
+    return 1.0 - (1.0 - p) ** 3
+NARR_EDGE_FADE = 0.03       # where the narration stops for a bookend / video slide and goes on
+
+
+def clip_sound_fades(c: dict, play: float) -> str:
+    """afade filters for a clip's sound that plays `play` seconds in this render.
+    No fade-in when the render joins the clip part way (src_skip into the cut)."""
+    if c.get("sound_fade") is False or play <= 0.1:
+        return ""
+    out = ""
+    if float(c.get("src_skip") or 0) < 0.05 or c.get("fade_from_start"):
+        fin = min(CLIP_SOUND_FADE_IN, play / 3)
+        out += f",afade=t=in:st=0:d={fin:.3f}"
+    fout = min(CLIP_SOUND_FADE_OUT, play / 3)
+    out += f",afade=t=out:st={max(0.0, play - fout):.3f}:d={fout:.3f}"
+    return out
+
+
+# ---- Click sounds (user, 2026-11-28): a crisp click as a checkmark pops in, a
+# soft tick as each item of a list comes in. The page lists the moments
+# (runtime.js __xvSfx); the render mixes a click track in under everything at
+# unity (sfx_track), the preview's dialog plays the same samples. Made here
+# (no sound files to download), the same every time. On unless the project's
+# "sfx" is off.
+SFX_SR = 48000
+SFX_KINDS = {"check": {"hz": 2350.0, "decay": 0.006, "body": 1180.0, "peak": 0.22, "dur": 0.07},
+             # The list tick was too quiet at 0.11 (user, 2026-11-28): as loud as the check, a little fuller.
+             "item": {"hz": 1650.0, "decay": 0.0065, "body": 820.0, "peak": 0.22, "dur": 0.06},
+             # Keystrokes for a prompt typed into a chat window: three keys a little apart, and the
+             # space bar lower and fuller, so a run of them does not sound like one machine.
+             "key1": {"key": True, "hz": 3400.0, "thock": 190.0, "peak": 0.15, "dur": 0.035, "seed": 11},
+             "key2": {"key": True, "hz": 2900.0, "thock": 165.0, "peak": 0.13, "dur": 0.035, "seed": 23},
+             "key3": {"key": True, "hz": 3800.0, "thock": 210.0, "peak": 0.14, "dur": 0.035, "seed": 37},
+             "space": {"key": True, "hz": 2100.0, "thock": 120.0, "peak": 0.16, "dur": 0.05, "seed": 51}}
+
+
+def sfx_click(kind: str, sr: int = SFX_SR) -> list:
+    """One click's samples (floats, -1..1): a short noise tap, a bright ring that
+    dies in a few milliseconds, and a soft low knock under it."""
+    import math
+    k = SFX_KINDS.get(kind) or SFX_KINDS["check"]
+    n = int(sr * k["dur"])
+    if k.get("key"):
+        # A key: a sharp plastic tick (high-passed noise) over a short low thock.
+        seed, out, prev = int(k["seed"]) * 7919, [], 0.0
+        for i in range(n):
+            t = i / sr
+            seed = (seed * 1103515245 + 12345) & 0x7FFFFFFF
+            w = seed / 0x7FFFFFFF * 2 - 1
+            hp, prev = w - prev * 0.85, w
+            tick = hp * math.exp(-t / 0.0018) * 0.7
+            ring = math.sin(2 * math.pi * k["hz"] * t) * math.exp(-t / 0.0025) * 0.35
+            thock = math.sin(2 * math.pi * k["thock"] * t) * math.exp(-t / 0.009) * 0.6
+            fade = min(1.0, (n - i) / (sr * 0.004))
+            out.append((tick + ring + thock) * fade)
+        top = max(abs(v) for v in out) or 1.0
+        return [v / top * k["peak"] for v in out]
+    seed, out = 12345, []
+    for i in range(n):
+        t = i / sr
+        seed = (seed * 1103515245 + 12345) & 0x7FFFFFFF
+        noise = (seed / 0x7FFFFFFF * 2 - 1) * math.exp(-t / 0.0009) * 0.55
+        ring = math.sin(2 * math.pi * k["hz"] * t) * math.exp(-t / k["decay"])
+        body = math.sin(2 * math.pi * k["body"] * t) * math.exp(-t / (k["decay"] * 2.2)) * 0.45
+        knock = math.sin(2 * math.pi * 170.0 * t) * math.exp(-t / 0.016) * 0.3
+        fade = min(1.0, (n - i) / (sr * 0.004))
+        out.append((noise + ring + body + knock) * fade)
+    top = max(abs(v) for v in out) or 1.0
+    return [v / top * k["peak"] for v in out]
+
+
+def sfx_wav_bytes(kind: str) -> bytes:
+    """A click as a mono 16-bit WAV (the preview plays these)."""
+    import io as _io
+    import wave
+    buf = _io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(SFX_SR)
+        w.writeframes(b"".join(struct.pack("<h", int(max(-1.0, min(1.0, v)) * 32767)) for v in sfx_click(kind)))
+    return buf.getvalue()
+
+
+def sfx_track(events: list, start: float, dur: float, out: Path) -> int:
+    """A mono WAV `dur` seconds long with a click at each event ({t, kind},
+    video time) that falls in [start, start + dur). Returns how many."""
+    import wave
+    clicks = {k: [struct.pack("<h", int(max(-1.0, min(1.0, v)) * 32767)) for v in sfx_click(k)] for k in SFX_KINDS}
+    total = int(round(float(dur) * SFX_SR))
+    pos, n = 0, 0
+    evs = sorted((float(e.get("t") or 0) - float(start), e.get("kind") or "check") for e in events or [])
+    with wave.open(str(out), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(SFX_SR)
+        for k, (t, kind) in enumerate(evs):
+            at = int(round(t * SFX_SR))
+            if at < pos or at >= total:
+                continue
+            w.writeframes(b"\x00\x00" * (at - pos))
+            nxt = int(round(evs[k + 1][0] * SFX_SR)) if k + 1 < len(evs) else total
+            frames = clicks.get(kind) or clicks["check"]
+            frames = frames[:max(0, min(len(frames), nxt - at, total - at))]
+            w.writeframes(b"".join(frames))
+            pos, n = at + len(frames), n + 1
+        if pos < total:
+            w.writeframes(b"\x00\x00" * (total - pos))
+    return n
+
+
+async def _sfx_events_async(page: Path) -> list:
+    chrome = find_chrome()
+    if not chrome:
+        return []
+    async with _Chrome(*chrome) as ch:
+        await ch.open(page, 0.25)
+        raw = await ch.evaluate("JSON.stringify(window.__xvSfx ? window.__xvSfx() : [])")
+    return json.loads(raw or "[]")
+
+
+def sfx_events(page: Path) -> list:
+    """The click moments the page lists ({t, kind}, video time)."""
+    return asyncio.run(_sfx_events_async(page))
+
+
+def _sfx_mix(extra: Optional[list], first_input: int, total: float) -> "tuple[list, list, list]":
+    """Inputs, filter chains and output labels for extra tracks mixed in at unity."""
+    inputs, chains, labs = [], [], []
+    for j, path in enumerate(extra or []):
+        inputs += ["-i", str(path)]
+        lab = f"x{j}"
+        chains.append(f"[{first_input + j}:a]aformat=sample_rates=48000:channel_layouts=stereo,"
+                      f"apad=whole_dur={total:.3f}[{lab}]")
+        labs.append(f"[{lab}]")
+    return inputs, chains, labs
+
+
+def build_mux_cmd(video: Path, narration: Path, out: Path, start: float, dur: float, clips: list,
+                  extra: Optional[list] = None) -> list:
     """Mux the narration. Mute clips leave it alone. 'clip' replaces it on that
-    window. 'mix' sidechain-ducks the clip under the narration."""
+    window. 'mix' sidechain-ducks the clip under the narration. `extra` tracks
+    (the click sounds) are mixed in at unity."""
     audible = [c for c in clips or [] if c.get("audio") in ("clip", "mix")]
-    if not audible:
+    if not audible and not extra:
         return ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-i", str(video),
                 "-ss", f"{float(start):.3f}", "-i", str(narration),
                 "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy", "-af", "apad",
@@ -1533,7 +2249,8 @@ def build_mux_cmd(video: Path, narration: Path, out: Path, start: float, dur: fl
     for c in audible:
         if c.get("audio") != "clip":
             continue
-        a, b = float(c["offset"]), float(c["offset"]) + float(c["show"])
+        a = float(c.get("a_offset", c["offset"]))
+        b = a + float(c.get("a_show", c["show"]))
         if b - a > 0.02:
             enables.append(f"between(t,{a:.3f},{b:.3f})")
     if enables:
@@ -1545,11 +2262,12 @@ def build_mux_cmd(video: Path, narration: Path, out: Path, start: float, dur: fl
     mix_labs, only_labs = [], []
     for i, c in enumerate(audible):
         skip = float(c.get("src_skip") or 0)
-        play = max(0.05, min(float(c["show"]), float(c.get("seconds") or c["show"])))
-        delay = int(round(float(c["offset"]) * 1000))
+        play = max(0.05, min(float(c.get("a_show", c["show"])), float(c.get("seconds") or c["show"])))
+        delay = int(round(float(c.get("a_offset", c["offset"])) * 1000))
         lab = f"a{i}"
         chains.append(
-            f"[{i + 2}:a]atrim={skip:.3f}:{skip + play:.3f},asetpts=PTS-STARTPTS,adelay={delay}|{delay},"
+            f"[{i + 2}:a]atrim={skip:.3f}:{skip + play:.3f},asetpts=PTS-STARTPTS{clip_sound_fades(c, play)},"
+            f"adelay={delay}|{delay},"
             f"apad=whole_dur={float(dur):.3f},aformat=sample_rates=48000:channel_layouts=stereo[{lab}]")
         (only_labs if c.get("audio") == "clip" else mix_labs).append(lab)
     tails, n_in = ["[narr]"], 1
@@ -1571,6 +2289,11 @@ def build_mux_cmd(video: Path, narration: Path, out: Path, start: float, dur: fl
                           f"amix=inputs={len(only_labs)}:duration=longest:dropout_transition=0:normalize=0[onlybus]")
             tails.append("[onlybus]")
         n_in += 1
+    x_in, x_chains, x_labs = _sfx_mix(extra, 2 + len(audible), float(dur))
+    inputs += x_in
+    chains += x_chains
+    tails += x_labs
+    n_in += len(x_labs)
     if n_in == 1:
         chains.append(f"{tails[0]}anull[aout]")
     else:
@@ -1580,7 +2303,8 @@ def build_mux_cmd(video: Path, narration: Path, out: Path, start: float, dur: fl
             "-ar", "48000", "-ac", "2", "-t", f"{float(dur):.3f}", "-movflags", "+faststart", str(out)]
 
 
-def build_paused_mux_cmd(video: Path, narration: Path, out: Path, clock: dict, clips: list) -> list:
+def build_paused_mux_cmd(video: Path, narration: Path, out: Path, clock: dict, clips: list,
+                         extra: Optional[list] = None) -> list:
     """Narration stops where the intro plays and continues after it, then the end clip.
 
     Every narration second is present once. The intro and the end clip do not
@@ -1600,8 +2324,17 @@ def build_paused_mux_cmd(video: Path, narration: Path, out: Path, clock: dict, c
             continue
         lab = f"n{i}"
         delay = int(round(float(piece["wall0"]) * 1000))
+        n0, n1 = float(piece["narr0"]), float(piece["narr1"])
+        # Where the narration stops for a bookend or a video slide, and where
+        # it goes on: a few milliseconds of fade so the edge cannot click.
+        edges = ""
+        if n1 - n0 > 4 * NARR_EDGE_FADE:
+            if float(piece["wall0"]) > 0.01:
+                edges += f",afade=t=in:st=0:d={NARR_EDGE_FADE:.3f}"
+            if float(piece["wall0"]) + n1 - n0 < total - 0.01:
+                edges += f",afade=t=out:st={n1 - n0 - NARR_EDGE_FADE:.3f}:d={NARR_EDGE_FADE:.3f}"
         chains.append(
-            f"[1:a]atrim={float(piece['narr0']):.3f}:{float(piece['narr1']):.3f},asetpts=PTS-STARTPTS,"
+            f"[1:a]atrim={n0:.3f}:{n1:.3f},asetpts=PTS-STARTPTS{edges},"
             f"adelay={delay}|{delay},apad=whole_dur={total:.3f},"
             f"aformat=sample_rates=48000:channel_layouts=stereo[{lab}]")
         narr_labs.append(lab)
@@ -1615,16 +2348,25 @@ def build_paused_mux_cmd(video: Path, narration: Path, out: Path, clock: dict, c
     tails, n_in = ["[narr]"], 1
     for i, c in enumerate(audible):
         skip = float(c.get("src_skip") or 0)
-        play = max(0.05, min(float(c["show"]), float(c.get("seconds") or c["show"])))
-        delay = int(round(float(c["offset"]) * 1000))
+        play = max(0.05, min(float(c.get("a_show", c["show"])), float(c.get("seconds") or c["show"])))
+        delay = int(round(float(c.get("a_offset", c["offset"])) * 1000))
         vol = 0.35 if c.get("audio") == "mix" else 1.0
+        # An intro / end clip at the narration's loudness (gain_db), its peaks limited.
+        gain = float(c.get("gain_db") or 0)
+        level = _bookend_level_af(gain, vol) if "gain_db" in c else f"volume={vol:.2f}"
         lab = f"b{i}"
         chains.append(
-            f"[{i + 2}:a]atrim={skip:.3f}:{skip + play:.3f},asetpts=PTS-STARTPTS,volume={vol:.2f},"
+            f"[{i + 2}:a]atrim={skip:.3f}:{skip + play:.3f},asetpts=PTS-STARTPTS{clip_sound_fades(c, play)},"
+            f"{level},"
             f"adelay={delay}|{delay},apad=whole_dur={total:.3f},"
             f"aformat=sample_rates=48000:channel_layouts=stereo[{lab}]")
         tails.append(f"[{lab}]")
         n_in += 1
+    x_in, x_chains, x_labs = _sfx_mix(extra, 2 + len(audible), total)
+    inputs += x_in
+    chains += x_chains
+    tails += x_labs
+    n_in += len(x_labs)
     if n_in == 1:
         chains.append("[narr]anull[aout]")
     else:
@@ -1650,7 +2392,8 @@ def bookend_overlay_items(compiled: dict, intro: Optional[dict], end: Optional[d
             if s.get("id") == slide_id and i + 1 < len(slides):
                 nxt = slides[i + 1]
         path = spec.get("file")
-        return {"path": path, "audio": spec.get("audio") or "clip",
+        return {"path": path, "audio": spec.get("audio") or "clip", "sound_fade": False,
+                "gain_db": bookend_gain_db(spec),
                 "offset": float(window["wall0"]), "show": float(window["dur"]),
                 "src_skip": float(spec.get("start") or 0), "seconds": float(window["dur"]),
                 "w": 1920, "h": 1080,
@@ -1676,7 +2419,8 @@ def bookend_overlay_items(compiled: dict, intro: Optional[dict], end: Optional[d
 
 TRANSITION_MODES = ("off", "subtle", "full")
 TRANSITION_DEFAULT = "full"
-TRANSITION_STYLES = ("glitch", "paint", "warp", "pixel", "lightleak", "burn", "shatter")
+TRANSITION_STYLES = ("glitch", "paint", "warp", "pixel", "lightleak", "burn", "shatter",
+                     "cube", "curl", "zoom", "liquid", "lightspeed", "split")
 SLIDE_FX_CHOICES = ("auto", "none") + TRANSITION_STYLES
 GAP_DURS = ("short", "normal", "long")
 GAP_SCALE = {"short": 0.62, "normal": 1.0, "long": 1.45}
@@ -1684,8 +2428,89 @@ TRANSITION_GAP = 3
 INTRO_ID = "xv-intro"
 END_ID = "xv-end"
 BOOKEND_AUDIO = ("clip", "mute", "mix")  # clip = the video's own audio
-_HARD_REASONS = ("presenter", "media-enter", "media-leave")
-_REASON_ORDER = ("presenter", "media-enter", "media-leave", "step", "scene")
+# An intro or end clip's sound is set to the narration's loudness (user,
+# 2026-11-28: the end clip came out 7 dB quieter and had to be fixed in
+# DaVinci), plus the user's own adjustment ("volume", dB), with a limiter so a
+# raised clip cannot clip. The preview plays it at the same level.
+BOOKEND_TARGET_LUFS = -14.0          # what normalize_audio sets the narration to
+BOOKEND_VOLUME_RANGE = (-12.0, 12.0)  # the user's adjustment, dB
+BOOKEND_GAIN_RANGE = (-20.0, 15.0)    # the most it is turned down / up in all
+BOOKEND_PEAK_LIMIT = 0.84             # -1.5 dBFS
+
+
+def clip_loudness(path, start: float = 0.0, dur: Optional[float] = None, af: str = "") -> Optional[float]:
+    """Integrated loudness (LUFS) of a video's sound from `start` for `dur`
+    seconds (through the filters `af`, when given); None when it has no
+    sound. Kept next to the file (<name>.loudness.json) until it changes."""
+    path = Path(path)
+    try:
+        st = path.stat()
+    except OSError:
+        return None
+    key = f"{st.st_size}:{int(st.st_mtime)}:{float(start):.2f}:{float(dur or 0):.2f}" + (f":{af}" if af else "")
+    side = path.with_name(path.name + ".loudness.json")
+    try:
+        cache = json.loads(side.read_text(encoding="utf-8")) if side.is_file() else {}
+    except (OSError, ValueError):
+        cache = {}
+    if key in cache:
+        return cache[key]
+    cmd = ["ffmpeg", "-hide_banner", "-nostats", "-ss", f"{float(start):.3f}"]
+    if dur:
+        cmd += ["-t", f"{float(dur):.3f}"]
+    r = subprocess.run(cmd + ["-i", str(path), "-vn", "-af", (af + "," if af else "") + "ebur128", "-f", "null", "-"],
+                       capture_output=True, text=True, timeout=300)
+    found = re.findall(r"I:\s+(-?[\d.]+) LUFS", r.stderr)
+    val = float(found[-1]) if r.returncode == 0 and found and float(found[-1]) > -69 else None
+    cache[key] = val
+    try:
+        side.write_text(json.dumps(cache), encoding="utf-8")
+    except OSError:
+        pass
+    return val
+
+
+def bookend_volume(spec: Optional[dict]) -> float:
+    """The user's adjustment (dB) on top of the match."""
+    try:
+        v = float((spec or {}).get("volume") or 0)
+    except (TypeError, ValueError):
+        v = 0.0
+    lo, hi = BOOKEND_VOLUME_RANGE
+    return round(max(lo, min(hi, v)), 1)
+
+
+def bookend_gain_db(spec: Optional[dict]) -> float:
+    """dB that brings an intro / end clip to the narration's loudness, plus the
+    user's adjustment. 0 when it is off, missing, or silent."""
+    dur = bookend_duration(spec)
+    if dur <= 0 or not (spec or {}).get("file"):
+        return 0.0
+    start = float(spec.get("start") or 0)
+    lufs = clip_loudness(spec["file"], start, dur)
+    if lufs is None:
+        return 0.0
+    lo, hi = BOOKEND_GAIN_RANGE
+    gain = max(lo, min(hi, BOOKEND_TARGET_LUFS - lufs))
+    # The limiter takes some loudness off with the peaks it holds down: measure
+    # through it once and make that up (as the voiceover's levelling does).
+    after = clip_loudness(spec["file"], start, dur, _bookend_level_af(gain))
+    if after is not None:
+        gain = max(lo, min(hi, gain + (BOOKEND_TARGET_LUFS - after)))
+    return round(max(lo, min(hi, gain + bookend_volume(spec))), 1)
+
+
+def _bookend_level_af(gain_db: float, vol: float = 1.0) -> str:
+    """The filters that set an intro / end clip's level in the mix."""
+    return (f"volume={vol * 10 ** (gain_db / 20):.4f},"
+            f"alimiter=limit={BOOKEND_PEAK_LIMIT}:attack=5:release=50:level=0")
+# A chapter (a step of the video: "Number six. Admin.") always plays, first in line,
+# with a strong style, longer, and a flash at the swap (user, 2026-11-27: "When we
+# are going to each step the transition should be strong as that is a major chapter").
+_HARD_REASONS = ("chapter", "presenter", "media-enter", "media-leave")
+_REASON_ORDER = ("chapter", "presenter", "media-enter", "media-leave", "step", "scene")
+CHAPTER_DUR_SCALE = 1.4      # chapter effects run this much longer than the style's own length
+CHAPTER_MAX_SHARE = 0.75     # and may take more of a short chapter card
 # Seconds per style at full strength. Ink, burn and the strobe wipe ("shatter",
 # the stored key) are detailed effects that need time to read; light leak drifts.
 # The user asked for slower transitions (2026-11-22, about 1.5x the first set),
@@ -1695,18 +2520,28 @@ _REASON_ORDER = ("presenter", "media-enter", "media-leave", "step", "scene")
 TRANSITION_DURS = {
     "glitch": 0.72, "paint": 1.15, "warp": 0.98, "pixel": 0.9,
     "lightleak": 0.75, "burn": 1.25, "shatter": 0.6,
+    # Added 2026-11-25 ("much more detailed and advanced"): a cube turn, a page
+    # curl, a zoom-through, a liquid morph, light-speed streaks, split panels.
+    "cube": 0.95, "curl": 1.15, "zoom": 0.8, "liquid": 1.1, "lightspeed": 0.9, "split": 0.95,
 }
 TRANSITION_MAX_SHARE = 0.6   # at most this share of the incoming slide
 _STYLE_CYCLE = {
-    "presenter": ("lightleak", "glitch", "warp"),
-    "media-enter": ("glitch", "pixel", "warp"),
-    "media-leave": ("pixel", "paint", "glitch"),
-    "step": ("pixel", "lightleak", "shatter"),
-    "scene": ("paint", "warp", "burn"),
+    # Whole-frame moves that read as a new chapter.
+    "chapter": ("zoom", "cube", "burn", "split", "lightspeed", "paint"),
+    "presenter": ("lightleak", "zoom", "glitch", "cube", "warp"),
+    "media-enter": ("glitch", "lightspeed", "pixel", "zoom", "warp"),
+    "media-leave": ("pixel", "split", "paint", "curl", "glitch"),
+    "step": ("pixel", "cube", "lightleak", "split", "shatter"),
+    "scene": ("paint", "liquid", "warp", "curl", "burn"),
 }
 _STEP_RE = re.compile(
     r"(?:^|[^\w])(?:step\s*#?\s*\d+|step\s+(?:one|two|three|four|five|six|seven|eight|nine|ten)|#\s*\d{1,2})\b",
     re.I)
+# A chapter's first words: "Number six.", "Step 3:", "#2 Sales", "Chapter two".
+_CHAPTER_OPENER_RE = re.compile(
+    r"^\W*(?:number|step|chapter|part|#)\s*#?\s*(?:\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten|"
+    r"eleven|twelve)\b", re.I)
+_SYNTHETIC_KINDS = ("intro", "end", "video")
 _OUTRO_RE = re.compile(r"\b(?:outro|ending|wrap-?up|closing|sign-?off|goodbye)\b", re.I)
 _HOOK_RE = re.compile(r"\b(?:hook|cold[ -]?open)\b", re.I)
 _SC_RE = re.compile(r'data-sc="([A-Za-z0-9_-]+)"')
@@ -1825,6 +2660,27 @@ def slide_is_step(slide: dict) -> bool:
     return bool(_STEP_RE.search(_slide_blob(slide)))
 
 
+def slide_opens_chapter(slide: dict, prev: Optional[dict] = None) -> bool:
+    """The first slide of a chapter: a chapter card, a slide whose narration opens
+    a step ("Number two. Sales."), or the first slide of a new script section.
+    The intro, the end clip and video slides are not chapters."""
+    kind = str((slide or {}).get("kind") or "").lower()
+    if kind == "chapter":
+        return True
+    if kind in _SYNTHETIC_KINDS or str((slide or {}).get("id") or "") in (INTRO_ID, END_ID):
+        return False
+    if _CHAPTER_OPENER_RE.search(str(slide.get("spoken") or slide.get("at") or "")):
+        return True
+    idea = str(slide.get("idea") or "").lower()
+    if "chapter card" in idea or "step marker" in idea:
+        return True
+    if prev and str(prev.get("kind") or "").lower() not in _SYNTHETIC_KINDS:
+        sk, pk = str(slide.get("section_key") or ""), str(prev.get("section_key") or "")
+        if sk and pk and sk != pk:
+            return True
+    return False
+
+
 def _hook_until(slides: list) -> Optional[float]:
     for slide in slides or []:
         if str(slide.get("kind") or "") == "chapter":
@@ -1881,14 +2737,21 @@ def is_scene_change(slide: dict, prev: dict, hook_until: Optional[float] = None)
 
 def detect_transition_reasons(slide: dict, prev: Optional[dict], *,
                               media_ids: Optional[set] = None,
-                              hook_until: Optional[float] = None) -> list:
+                              hook_until: Optional[float] = None,
+                              chapter: Optional[bool] = None) -> list:
     """Why a stylized transition would play on the way into `slide`.
 
     Empty when there is no previous slide. Order is the priority order.
+    `chapter` overrides slide_opens_chapter (the planner looks past the intro
+    and video slides for the section the slide follows).
     """
     if not prev:
         return []
     reasons = []
+    if chapter is None:
+        chapter = slide_opens_chapter(slide, prev)
+    if chapter:
+        reasons.append("chapter")
     if slide_shows_presenter(slide) and not slide_shows_presenter(prev):
         reasons.append("presenter")
     here, was = slide_has_media(slide, media_ids), slide_has_media(prev, media_ids)
@@ -1910,7 +2773,8 @@ def _blank_event(slide: dict, index: int, reasons: list, blocked: str, frm: str 
         t0 = 0.0
     return {"id": slide.get("id") or "", "index": index, "t": t0, "frm": frm, "style": "", "dur": 0.0,
             "amp": 0.0, "dur_key": "normal", "reason": "", "reasons": list(reasons), "blocked": blocked,
-            "origin": "held" if blocked == "spacing" else ("manual" if blocked == "none" else "")}
+            "origin": "held" if blocked == "spacing" else ("manual" if blocked == "none" else ""),
+            "chapter": "chapter" in (reasons or [])}
 
 
 def normalize_gaps(raw) -> dict:
@@ -1986,11 +2850,16 @@ def plan_slide_transitions(slides: list, *, mode: str = "full", overrides: Optio
     gaps = normalize_gaps(gaps)
     hook_until = _hook_until(slides)
     events, last, counts = [], -10 ** 6, {}
+    real = None       # the last slide that is not the intro, the end clip or a video slide
     for i, slide in enumerate(slides or []):
         prev = slides[i - 1] if i else None
         frm = (prev or {}).get("id") or ""
         choice, dur_key, manual = _gap_choice(prev, slide, overrides, gaps)
-        reasons = detect_transition_reasons(slide, prev, media_ids=media_ids, hook_until=hook_until)
+        chapter = bool(i) and slide_opens_chapter(slide, real)
+        if str(slide.get("kind") or "").lower() not in _SYNTHETIC_KINDS:
+            real = slide
+        reasons = detect_transition_reasons(slide, prev, media_ids=media_ids, hook_until=hook_until,
+                                            chapter=chapter)
         if i == 0 or (manual and choice == "auto"):
             events.append(_blank_event(slide, i, reasons, "first" if i == 0 else "", frm))
             continue
@@ -2017,16 +2886,21 @@ def plan_slide_transitions(slides: list, *, mode: str = "full", overrides: Optio
             style, reason, dur_key = cycle[n % len(cycle)], primary, "normal"
         dur = transition_duration(style, mode, dur_key, manual=manual and reason == "manual")
         amp = 1.0 if reason == "manual" else transition_intensity("full" if mode == "off" else mode)
+        if chapter:       # a hand-picked style on a chapter keeps its look and gets the chapter's weight
+            dur = round(dur * CHAPTER_DUR_SCALE, 3)
+            amp = 1.0
         try:
             t0 = round(float(slide.get("t0") or 0), 3)
             span = float(slide.get("t1") or 0) - t0
         except (TypeError, ValueError):
             t0, span = 0.0, 0.0
         if span > 0:      # a short slide still shows its content after the effect
-            dur = round(min(dur, max(0.35, span * TRANSITION_MAX_SHARE)), 3)
+            share = CHAPTER_MAX_SHARE if chapter else TRANSITION_MAX_SHARE
+            dur = round(min(dur, max(0.35, span * share)), 3)
         events.append({"id": slide.get("id") or "", "index": i, "t": t0, "frm": frm, "style": style,
                        "dur": dur, "amp": amp, "dur_key": dur_key, "reason": reason, "reasons": reasons,
-                       "blocked": "", "origin": "manual" if reason == "manual" else "auto"})
+                       "blocked": "", "origin": "manual" if reason == "manual" else "auto",
+                       "chapter": chapter})
         last = i
     return events
 
@@ -2039,7 +2913,8 @@ def _stamp_fx_html(html: str, sid: str, ev: dict) -> str:
         return html
     extra = (f' data-fx="{ev["style"]}" data-fx-dur="{float(ev["dur"]):.3f}" '
              f'data-fx-amp="{float(ev["amp"]):.3f}" '
-             f'data-fx-why="{_html.escape(ev.get("reason") or "", quote=True)}"')
+             f'data-fx-why="{_html.escape(ev.get("reason") or "", quote=True)}"'
+             + (' data-fx-chapter="1"' if ev.get("chapter") else ""))
     at = idx + len(needle)
     return html[:at] + extra + html[at:]
 
@@ -2048,8 +2923,10 @@ def apply_transition_plan(compiled: dict, *, mode: str = "full", overrides: Opti
                           gaps: Optional[dict] = None, media_ids: Optional[set] = None) -> dict:
     """Write the chosen effect onto each slide and into the section tag.
 
-    The slide text is not rewritten. An empty style leaves the 0.4 s push.
+    The slide text is not rewritten. An empty style leaves the layered move
+    the runtime plays on an ordinary change ("off" keeps a plain push).
     """
+    compiled["transition_mode"] = transition_mode_key(mode)
     slides = compiled.get("slides") or []
     events = plan_slide_transitions(slides, mode=mode, overrides=overrides, gaps=gaps, media_ids=media_ids)
     html = compiled.get("html") or ""
@@ -2066,6 +2943,7 @@ def apply_transition_plan(compiled: dict, *, mode: str = "full", overrides: Opti
         meta["fx_origin"] = ev.get("origin") or ""
         meta["fx_from"] = ev.get("frm") or ""
         meta["fx_dur_key"] = ev.get("dur_key") or "normal"
+        meta["fx_chapter"] = bool(ev.get("chapter")) and bool(ev.get("style"))
         if ev.get("style") and not str(meta.get("id") or "").startswith("xv-"):
             html = _stamp_fx_html(html, meta.get("id") or "", ev)
             fired.append(ev)
@@ -2213,13 +3091,15 @@ def resolve_bookend(data: Optional[dict], kind: str, root: Optional[Path] = None
         audio = saved.get("audio") if saved.get("audio") in BOOKEND_AUDIO else "clip"
         return {"source": "custom", "file": saved.get("file") or "", "seconds": float(saved.get("seconds") or 0),
                 "start": float(saved.get("start") or 0), "end": saved.get("end"), "audio": audio,
+                "volume": saved.get("volume") or 0,
                 "label": saved.get("label") or ("Intro" if kind == "intro" else "End clip")}
     chan = load_channel_bookend(kind, root)
     audio = saved.get("audio") if saved.get("audio") in BOOKEND_AUDIO else chan.get("audio") or "clip"
     return {"source": "channel", "file": chan.get("file") or "", "seconds": float(chan.get("seconds") or 0),
             "start": saved["start"] if "start" in saved else chan.get("start") or 0,
             "end": saved["end"] if "end" in saved else chan.get("end"),
-            "audio": audio, "label": saved.get("label") or chan.get("label") or kind}
+            "audio": audio, "volume": saved.get("volume") or 0,
+            "label": saved.get("label") or chan.get("label") or kind}
 
 
 def bookend_duration(spec: Optional[dict]) -> float:
@@ -2240,38 +3120,76 @@ def bookend_duration(spec: Optional[dict]) -> float:
 
 
 def narration_clock(narr_end: float, *, hook_end: float, intro_dur: float, end_dur: float,
-                    tail: float = 0.0) -> dict:
+                    tail: float = 0.0, gaps: Optional[list] = None) -> dict:
     """Wall-clock map. Narration is never cut or overlapped.
 
-    The intro sits at `hook_end` and holds the story for `intro_dur`. The end
-    clip starts after the last picture, which is `narr_end + tail` plus the intro.
+    The intro sits at `hook_end` and holds the story for `intro_dur`. Each of
+    `gaps` ({kind, id, at, dur}: a video slide) holds it at narration time
+    `at` the same way. The end clip starts after the last picture, which is
+    `narr_end + tail` plus every gap.
     """
     narr_end = max(0.0, float(narr_end))
     hook_end = min(max(0.0, float(hook_end)), narr_end)
     intro_dur = max(0.0, float(intro_dur))
     end_dur = max(0.0, float(end_dur))
     tail = max(0.0, float(tail))
-    pieces = []
-    if hook_end > 0.001:
-        pieces.append({"kind": "narr", "narr0": 0.0, "narr1": round(hook_end, 3), "wall0": 0.0})
+    holds = []
     if intro_dur > 0.001:
-        pieces.append({"kind": "intro", "wall0": round(hook_end, 3), "dur": round(intro_dur, 3)})
-    rest = round(narr_end - hook_end, 3)
-    if rest > 0.001:
-        pieces.append({"kind": "narr", "narr0": round(hook_end, 3), "narr1": round(narr_end, 3),
-                       "wall0": round(hook_end + intro_dur, 3)})
-    narr_wall_end = round(narr_end + intro_dur, 3)
+        holds.append({"kind": "intro", "id": INTRO_ID, "at": round(hook_end, 3), "dur": round(intro_dur, 3)})
+    for g in gaps or []:
+        try:
+            dur, at = float(g.get("dur") or 0), float(g.get("at") or 0)
+        except (TypeError, ValueError):
+            continue
+        if dur > 0.001:
+            holds.append({"kind": g.get("kind") or "insert", "id": str(g.get("id") or ""),
+                          "at": round(min(max(0.0, at), narr_end), 3), "dur": round(dur, 3)})
+    holds.sort(key=lambda g: (g["at"], 0 if g["kind"] == "intro" else 1))
+    pieces, out_gaps, pos, shift = [], [], 0.0, 0.0
+    for g in holds:
+        if g["at"] - pos > 0.001:
+            pieces.append({"kind": "narr", "narr0": round(pos, 3), "narr1": g["at"], "wall0": round(pos + shift, 3)})
+            pos = g["at"]
+        wall0 = round(g["at"] + shift, 3)
+        pieces.append({"kind": g["kind"], "id": g["id"], "wall0": wall0, "dur": g["dur"]})
+        out_gaps.append({**g, "wall0": wall0, "wall1": round(wall0 + g["dur"], 3)})
+        shift += g["dur"]
+    if narr_end - pos > 0.001:
+        pieces.append({"kind": "narr", "narr0": round(pos, 3), "narr1": round(narr_end, 3),
+                       "wall0": round(pos + shift, 3)})
+    narr_wall_end = round(narr_end + shift, 3)
     picture_end = round(narr_wall_end + tail, 3)
     if end_dur > 0.001:
         pieces.append({"kind": "end", "wall0": picture_end, "dur": round(end_dur, 3)})
     total = round(picture_end + end_dur, 3)
-    covered = []
-    for piece in pieces:
-        if piece["kind"] == "narr":
-            covered.append((piece["narr0"], piece["narr1"]))
+    covered = [(piece["narr0"], piece["narr1"]) for piece in pieces if piece["kind"] == "narr"]
     return {"hook_end": round(hook_end, 3), "intro_dur": round(intro_dur, 3), "end_dur": round(end_dur, 3),
-            "tail": round(tail, 3), "narr_end": round(narr_end, 3), "picture_end": picture_end,
-            "total": total, "pieces": pieces, "narr_covered": covered}
+            "gap_dur": round(shift, 3), "tail": round(tail, 3), "narr_end": round(narr_end, 3),
+            "picture_end": picture_end, "total": total, "pieces": pieces, "narr_covered": covered,
+            "gaps": out_gaps}
+
+
+def narr_lag(clock: Optional[dict], wall: float) -> float:
+    """Seconds the narration is behind the picture at wall time `wall`: every
+    gap (the intro, a video slide) that ended by then. Inside a gap, the gaps
+    before it."""
+    clock = clock or {}
+    gaps = clock.get("gaps")
+    if gaps is None:        # a clock saved before video slides: the intro only
+        dur = float(clock.get("intro_dur") or 0)
+        gaps = [{"wall1": float(clock.get("hook_end") or 0) + dur, "dur": dur}] if dur > 0 else []
+    try:
+        return round(sum(float(g["dur"]) for g in gaps if float(g["wall1"]) <= float(wall) + 0.02), 3)
+    except (KeyError, TypeError, ValueError):
+        return 0.0
+
+
+def slide_narr_end(slide: dict, clock: Optional[dict]) -> float:
+    """Where a slide ends in narration time (before any intro or video slide
+    moved it on the wall clock)."""
+    if slide.get("narr_t1") is not None:
+        return float(slide["narr_t1"])
+    return float(slide["t1"]) - narr_lag(clock, float(slide["t1"]))
 
 
 def _slice_clock(clock: dict, start: float, length: float) -> dict:
@@ -2339,52 +3257,178 @@ def _shift_times_in_html(html: str, ids: set, delta: float) -> str:
     return "".join(rebuilt)
 
 
-def _shift_windows(windows: list, hook_end: float, delta: float) -> list:
+def _shift_windows(windows: list, hook_end: float, delta: float, seam: Optional[float] = None) -> list:
+    """Presenter windows around a hold that starts at `hook_end` (wall time)
+    and lasts `delta`. With `seam` (the slide boundary, a little before the
+    hold when the hold waits for the slide's last word): a window that ends at
+    the seam runs on to the hold (the presenter is still speaking), and one
+    that starts at the seam (the next slide's) starts after the hold."""
     if abs(delta) < 0.001:
         return windows
     out = []
     for w in windows or []:
         t0, t1 = float(w.get("t0") or 0), float(w.get("t1") or 0)
-        if t1 <= hook_end + 0.01:
-            out.append(dict(w))
+        lag = float(w.get("narr_lag") or 0)
+        if seam is not None and seam < hook_end - 0.01 and t0 >= seam - 0.01 and t0 < hook_end - 0.01:
+            out.append({**w, "t0": round(hook_end + delta, 3), "t1": round(max(t1, hook_end + 0.05) + delta, 3),
+                        "narr_lag": round(lag + delta, 3)})
+        elif t1 <= hook_end + 0.01:
+            if seam is not None and t0 < seam - 0.01 and t1 >= seam - 0.01:
+                out.append({**w, "t1": round(hook_end, 3)})
+            else:
+                out.append(dict(w))
         elif t0 >= hook_end - 0.01:
-            out.append({**w, "t0": round(t0 + delta, 3), "t1": round(t1 + delta, 3), "narr_lag": delta})
+            out.append({**w, "t0": round(t0 + delta, 3), "t1": round(t1 + delta, 3),
+                        "narr_lag": round(lag + delta, 3)})
         else:
             out.append({**w, "t1": round(hook_end, 3)})
-            out.append({**w, "t0": round(hook_end + delta, 3), "t1": round(t1 + delta, 3), "narr_lag": delta})
+            out.append({**w, "t0": round(hook_end + delta, 3), "t1": round(t1 + delta, 3),
+                        "narr_lag": round(lag + delta, 3)})
     return out
 
 
-def _synthetic(kind: str, t0: float, t1: float, label: str) -> dict:
-    return {"id": INTRO_ID if kind == "intro" else END_ID, "kind": kind, "t0": round(t0, 3),
+def speech_cut(words: Optional[list], boundary: float, next_word: Optional[float] = None,
+               hi: Optional[float] = None) -> float:
+    """Narration time where a slide's speech is done, for a video (or the
+    intro) to play after it.
+
+    A slide ends LEAD before the next slide's first word (`next_word`), so when
+    the breath between two sentences is short the boundary falls inside the
+    slide's last word, and stopping there cut the word off. This is just past
+    the end of that last word, inside the breath (never later than halfway to
+    the next word), or the boundary itself when that is later (a long breath)
+    or there are no word times."""
+    b = float(boundary)
+    if not words:
+        return round(b, 3)
+    w0 = float(next_word) if next_word is not None else b + LEAD
+    last = None
+    for w in words:
+        try:
+            s, e = float(w["start"]), float(w["end"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if w0 - 30 < s < w0 - 0.01:
+            last = e if last is None else max(last, e)
+    if last is None:
+        return round(b, 3)
+    room = max(0.0, w0 - last)
+    cut = min(last + min(SPEECH_CUT_PAD, room / 2), w0 - 0.01)
+    cut = max(cut, b)
+    if hi is not None:
+        cut = min(cut, float(hi) - 0.05)
+    if cut - b > 1.5:        # a stray word time: keep the boundary
+        return round(b, 3)
+    return round(max(cut, b), 3)
+
+
+def _set_section_time(html: str, sid: str, key: str, value: float) -> str:
+    """Set data-t0 or data-t1 on one slide's <section> tag."""
+    pat = re.compile(r'<section\b[^>]*(?<![\w-])id="' + re.escape(sid) + r'"[^>]*>')
+    m = pat.search(html)
+    if not m:
+        return html
+    tag = m.group(0)
+    new, n = re.subn(r'(\b' + key + r'=")[0-9.]+(")', lambda mm: f"{mm.group(1)}{value:.3f}{mm.group(2)}", tag, count=1)
+    if not n:
+        return html
+    return html[:m.start()] + new + html[m.end():]
+
+
+def _synthetic(kind: str, t0: float, t1: float, label: str, sid: str = "") -> dict:
+    return {"id": sid or (INTRO_ID if kind == "intro" else END_ID), "kind": kind, "t0": round(t0, 3),
             "t1": round(t1, 3), "section": label, "section_key": kind, "idea": label,
             "spoken": "", "text": label, "host": "", "media": True, "insert": True,
             "warnings": [], "demo": "", "scene_type": "", "has_count": False, "has_stat": False}
 
 
 def apply_bookends(compiled: dict, *, intro: Optional[dict] = None, end: Optional[dict] = None,
-                   at_end: bool = True, after: Optional[str] = None) -> dict:
-    """Open a gap for the intro after the hook, and append the end clip.
+                   at_end: bool = True, after: Optional[str] = None, inserts: Optional[list] = None,
+                   words: Optional[list] = None, beat_in: Optional[float] = None,
+                   beat_out: Optional[float] = None) -> dict:
+    """Open a gap for the intro after the hook and one for each video slide
+    (`inserts`: {id, after, dur, label}) after its slide, and append the end clip.
 
-    Slide cue times after the gap move with it. Narration itself is not cut;
+    Slide cue times after a gap move with it. Narration itself is not cut;
     the render clock simply waits. `at_end` is false for a test clip that does
-    not reach the real ending, so the end clip stays off that cut.
+    not reach the real ending, so the end clip stays off that cut. A video
+    slide whose slide is not in this cut (a test clip) is left out.
+
+    With `words` (the narration's word times) the narration stops after the
+    slide's last word, not at the slide boundary (which can fall inside that
+    word). A video slide gets a short silent beat on each side
+    (`beat_in` / `beat_out`, INSERT_BEAT_IN / INSERT_BEAT_OUT). The video slide
+    comes up as the narration stops (user, 2026-11-28: the slide before, held
+    for the beat, froze its presenter): in the first beat its video comes in
+    (CLIP_ENTER), then plays, and in the last beat it goes out; the next
+    slide comes up as the narration goes on. The video slide's meta has
+    "lead" / "trail": the beats inside its window where the video does not play.
     """
     slides = [dict(s) for s in (compiled.get("slides") or [])]
     real = [s for s in slides if not s.get("insert")]
+    ids = [s["id"] for s in real]
     intro_dur = bookend_duration(intro)
     end_dur = bookend_duration(end) if at_end else 0.0
-    if not real or (intro_dur <= 0 and end_dur <= 0):
+    videos = [v for v in inserts or [] if float(v.get("dur") or 0) > 0.001 and v.get("after") in ids]
+    if not real or (intro_dur <= 0 and end_dur <= 0 and not videos):
         compiled["clock"] = narration_clock(float(compiled.get("end") or 0), hook_end=0,
                                             intro_dur=0, end_dur=0, tail=0)
         return compiled
+    b_in = INSERT_BEAT_IN if beat_in is None else max(0.0, float(beat_in))
+    b_out = INSERT_BEAT_OUT if beat_out is None else max(0.0, float(beat_out))
+    for slide in real:
+        slide["narr_t1"] = round(float(slide["t1"]), 3)
     anchor = intro_anchor_index(real, after if intro_dur > 0 else None)
-    hook_end = float(real[anchor]["t1"])
     narr_end = float(compiled.get("end") or real[-1]["t1"])
-    clock = narration_clock(narr_end, hook_end=hook_end if intro_dur else 0.0,
-                            intro_dur=intro_dur, end_dur=0.0, tail=0.0)
+
+    def cut_after(k: int) -> float:
+        """Where the narration stops after slide k (narration time)."""
+        if k + 1 >= len(real):
+            return float(real[k]["t1"])
+        nxt = real[k + 1]
+        return speech_cut(words, float(real[k]["t1"]), nxt.get("w0"), hi=float(nxt["t1"]))
+
+    # One hold per bookend / video slide, in play order: the slide it follows
+    # (k), where the narration stops (cut), and the silent beats around a video.
+    holds = []
+    if intro_dur:
+        holds.append({"k": anchor, "kind": "intro", "id": INTRO_ID, "dur": intro_dur,
+                      "label": (intro or {}).get("label") or "Intro"})
+    for v in videos:
+        holds.append({"k": ids.index(v["after"]), "kind": "video", "id": str(v["id"]), "dur": float(v["dur"]),
+                      "label": v.get("label") or "Video", "ikind": v.get("kind") or "video",
+                      "section": v.get("section"), "spoken": ((v.get("talk") or {}).get("text") or "")[:500],
+                      "host": v.get("host") if v.get("kind") == "slide" else None})
+    holds.sort(key=lambda h: (h["k"], 0 if h["kind"] == "intro" else 1))
+    for i, h in enumerate(holds):
+        h["cut"] = cut_after(h["k"])
+        inner = h["kind"] == "video" and h["k"] + 1 < len(real)
+        first = i == 0 or holds[i - 1]["k"] != h["k"]
+        last = i + 1 == len(holds) or holds[i + 1]["k"] != h["k"]
+        new = h.get("ikind") == "slide"      # a new slide: a sentence break, not a video's beat
+        h["beat_in"] = round(min(b_in, INSERT_SLIDE_BEAT_IN) if new else b_in, 3) if inner and first else 0.0
+        h["beat_out"] = round(min(b_out, INSERT_SLIDE_BEAT_OUT) if new else b_out, 3) if inner and last else 0.0
+        h["total"] = round(h["dur"] + h["beat_in"] + h["beat_out"], 3)
+    hook_end = next((h["cut"] for h in holds if h["kind"] == "intro"), float(real[anchor]["t1"]))
+    clock = narration_clock(narr_end, hook_end=hook_end if intro_dur else 0.0, intro_dur=intro_dur,
+                            end_dur=0.0, tail=0.0,
+                            gaps=[{"kind": "video", "id": h["id"], "at": h["cut"], "dur": h["total"]}
+                                  for h in holds if h["kind"] == "video"])
+    win = {g["id"]: g for g in clock["gaps"]}
+    # Where each bookend / video shows: its hold less the beats.
+    pic = {}
+    for h in holds:
+        g = win[h["id"]]
+        pic[h["id"]] = {"wall0": round(g["wall0"] + h["beat_in"], 3), "wall1": round(g["wall1"] - h["beat_out"], 3),
+                        "dur": round(h["dur"], 3)}
+        # Where the next slide comes up: as the narration goes on.
+        g["next0"] = round(g["wall1"], 3)
+        # A presenter on the slide before fades out over her last word and is gone
+        # where the narration stops (HOST_FADE_OUT): her footage does not run on
+        # into the pause (HeyGen opens the mouth before the next word's sound).
+        g["run"] = 0.0
     # End clip starts at the shifted picture end, not in the middle of narration.
-    picture_before_end = round(narr_end + intro_dur, 3)
+    picture_before_end = round(narr_end + clock["gap_dur"], 3)
     if end_dur:
         clock["pieces"].append({"kind": "end", "wall0": picture_before_end, "dur": round(end_dur, 3)})
         clock["end_dur"] = round(end_dur, 3)
@@ -2393,30 +3437,519 @@ def apply_bookends(compiled: dict, *, intro: Optional[dict] = None, end: Optiona
     else:
         clock["total"] = picture_before_end
         clock["picture_end"] = picture_before_end
-    shifted_ids = set()
-    if intro_dur:
-        for slide in real[anchor + 1:]:
-            slide["t0"] = round(float(slide["t0"]) + intro_dur, 3)
-            slide["t1"] = round(float(slide["t1"]) + intro_dur, 3)
-            shifted_ids.add(slide["id"])
-        intro_slide = _synthetic("intro", hook_end, hook_end + intro_dur,
-                                 (intro or {}).get("label") or "Intro")
-        real = real[:anchor + 1] + [intro_slide] + real[anchor + 1:]
+    html = compiled.get("html") or ""
+    windows = compiled.get("host_windows") or []
+    moved, before = [0.0] * len(real), 0.0
+    for h in holds:
+        k, total = h["k"], h["total"]
+        for j in range(k + 1, len(real)):
+            moved[j] += total
+        html = _shift_times_in_html(html, set(ids[k + 1:]), total)
+        windows = _shift_windows(windows, h["cut"] + before, total, seam=float(real[k]["t1"]) + before)
+        before += total
+    for j, slide in enumerate(real):
+        if moved[j]:
+            slide["t0"] = round(float(slide["t0"]) + moved[j], 3)
+            slide["t1"] = round(float(slide["t1"]) + moved[j], 3)
+    # The slide before a hold goes as the narration stops (after its last word);
+    # the slide after it comes up as the narration goes on. The beats are on the
+    # video slide.
+    for k in sorted({h["k"] for h in holds}):
+        at_k = [h for h in holds if h["k"] == k]
+        t1 = round(win[at_k[0]["id"]]["wall0"], 3)
+        real[k]["t1"] = t1
+        html = _set_section_time(html, ids[k], "data-t1", t1)
+        if k + 1 < len(real):
+            t0 = round(win[at_k[-1]["id"]]["wall1"], 3)
+            real[k + 1]["t0"] = t0
+            html = _set_section_time(html, ids[k + 1], "data-t0", t0)
+            if not real[k + 1].get("host"):
+                # The slide before's presenter window ran past the cut by its exit;
+                # after the hold that piece would show on a slide without one.
+                windows = [w for w in windows if not (abs(float(w["t0"]) - t0) < 0.02
+                                                      and float(w["t1"]) - t0 <= HOST_EXIT_TAIL + 0.02)]
+    # A new slide's presenter: her own clip on its own stretch of a made-up clock
+    # (INSERT_HOST_BASE), footage time 0 at INSERT_HOST_PAD_IN before her words.
+    ins_hosts = []
+    for h in holds:
+        host = h.get("host")
+        if h.get("ikind") != "slide" or not host:
+            continue
+        g = win[h["id"]]
+        base = INSERT_HOST_BASE + len(ins_hosts) * INSERT_HOST_STEP
+        at = round(g["wall0"] + h["beat_in"] - INSERT_HOST_PAD_IN, 3)
+        windows.append({"t0": round(g["wall0"], 3), "t1": round(g["wall1"], 3), "layout": host["layout"],
+                        **({"frame": host["frame"]} if host.get("frame") else {}),
+                        "narr_lag": round(at - base, 3), "insert": h["id"]})
+        ins_hosts.append({"id": h["id"], "file": host["file"], "base": base, "seconds": host["seconds"],
+                          "w": host["w"], "h": host["h"], "at": at,
+                          "t0": round(g["wall0"], 3), "t1": round(g["wall1"], 3)})
+    compiled["insert_hosts"] = ins_hosts
+    out = []
+    for j, slide in enumerate(real):
+        out.append(slide)
+        for h in holds:
+            if h["k"] == j:
+                g = win[h["id"]]
+                syn = _synthetic(h["kind"], g["wall0"], g["wall1"], h["label"],
+                                 sid=h["id"] if h["kind"] == "video" else "")
+                if h["kind"] == "video":
+                    syn["lead"], syn["trail"] = h["beat_in"], h["beat_out"]
+                if h.get("ikind") == "slide":       # a new slide: a slide, with its words as its talk track
+                    sec = h.get("section") or {}
+                    syn.update(kind=sec.get("kind") or "slide", media=False, new_slide=True,
+                               made=bool(sec.get("made")), spoken=h.get("spoken") or "",
+                               warnings=list(sec.get("warnings") or []))
+                out.append(syn)
     if end_dur:
-        real.append(_synthetic("end", picture_before_end, picture_before_end + end_dur,
-                               (end or {}).get("label") or "End clip"))
-    compiled["html"] = _shift_times_in_html(compiled.get("html") or "", shifted_ids, intro_dur)
-    compiled["host_windows"] = _shift_windows(compiled.get("host_windows") or [], hook_end, intro_dur)
-    compiled["slides"] = real
+        out.append(_synthetic("end", picture_before_end, picture_before_end + end_dur,
+                              (end or {}).get("label") or "End clip"))
+    compiled["html"] = _video_sections(html, [(ids[h["k"]], h["id"], win[h["id"]],
+                                               (h.get("section") or {}).get("html") or "",
+                                               win[h["id"]]["wall0"] + h["beat_in"]) for h in holds
+                                              if h["kind"] == "video"])
+    compiled["host_windows"] = windows
+    compiled["slides"] = out
     compiled["end"] = clock["total"]
     compiled["duration"] = max(float(compiled.get("duration") or 0), clock["total"])
-    clock["anchor"] = real[anchor]["id"] if real else ""
-    clock["intro"] = {"wall0": round(hook_end, 3), "wall1": round(hook_end + intro_dur, 3),
-                      "dur": round(intro_dur, 3)} if intro_dur else None
+    clock["anchor"] = ids[anchor]
+    clock["intro"] = dict(pic[INTRO_ID]) if intro_dur else None
+    clock["inserts"] = [{"id": h["id"], **pic[h["id"]]} for h in holds if h["kind"] == "video"]
     clock["end"] = {"wall0": picture_before_end, "wall1": round(picture_before_end + end_dur, 3),
                     "dur": round(end_dur, 3)} if end_dur else None
     compiled["clock"] = clock
     return compiled
+
+
+def _video_sections(html: str, placed: list) -> str:
+    """Put an empty section for each video slide right after the slide it
+    follows ((after id, video id, window[, new slide's section, its talk
+    start])). The look draws its background and the clip plays large in the
+    middle of it; a new slide brings its own section."""
+    if not placed:
+        return html
+    parts = re.split(r"(?=<section\b)", html)
+    done: set = set()
+
+    def is_done(part: str) -> bool:
+        m2 = re.search(r'<section\b[^>]*?(?<![\w-])id="([^"]+)"', part[:400])
+        return bool(m2) and m2.group(1) in done
+
+    for item in placed:
+        after, vid, window = item[:3]
+        own = item[3] if len(item) > 3 else ""
+        talk0 = float(item[4]) if len(item) > 4 else float(window["wall0"])
+        at = next((i for i, part in enumerate(parts) if re.search(r'(?<![\w-])id="' + re.escape(after) + '"', part[:400])), None)
+        if at is None:
+            continue
+        while at + 1 < len(parts) and is_done(parts[at + 1]):
+            at += 1                                   # after the video slides already put there
+        done.add(vid)
+        m = re.search(r'data-sidx="(-?\d+)"', parts[at][:600])
+        if own:
+            # A new slide: its section, its cues moved from its talk track's clock to
+            # the video's, shown for the whole pause.
+            sec = _shift_times_in_html(own.strip(), {vid}, talk0)
+            sec = sec.replace("<section", '<section data-newslide="1"', 1)     # its presenter keeps her own clock
+            sec = _set_section_time(sec, vid, "data-t0", float(window["wall0"]))
+            sec = _set_section_time(sec, vid, "data-t1", float(window["wall1"]))
+            if m:
+                sec = re.sub(r'data-sidx="-?\d+"', f'data-sidx="{m.group(1)}"', sec, count=1)
+            parts.insert(at + 1, sec + "\n")
+            continue
+        parts.insert(at + 1, f'<section class="slide kind-video" id="{_html.escape(vid)}" data-kind="video" '
+                             f'data-t0="{float(window["wall0"]):.3f}" data-t1="{float(window["wall1"]):.3f}" '
+                             f'data-sidx="{m.group(1) if m else -1}" data-slabel="" data-hud="off" '
+                             f'data-transition="push" data-tracker=""></section>\n')
+    return "".join(parts)
+
+
+# ---------------------------------------------------------------------------
+# Video slides: a whole slide that plays a clip, put after a slide that makes a
+# point. The narration pauses while it plays and goes on after it, like the
+# intro. The clip plays large in the middle of the slide (the look draws the
+# slide's background) with its own sound, or, for a demo, with a talk track
+# the user writes, read by their ElevenLabs voice. With a talk track the voice
+# sets the length: the video holds its last frame if it is shorter, and is cut
+# where the voice ends if it is longer.
+# ---------------------------------------------------------------------------
+INSERT_SOUNDS = ("clip", "talk")
+# A new slide (kind "slide", user 2026-11-28): instead of a clip, a slide Claude
+# makes from the words the user types for it, read by their voice as its talk
+# track; the narration waits for it the same way. Until Claude has made it, it
+# shows the words' first line as a headline.
+INSERT_KINDS = ("video", "slide")
+# A new slide is voice to voice, so its pauses are a sentence break, not the
+# video's beats (user, 2026-11-28: 1.26 s after one was too long): no hold
+# after its words, a shorter breath before and after them.
+INSERT_SLIDE_TAIL = 0.0
+INSERT_SLIDE_BEAT_IN = 0.3
+INSERT_SLIDE_BEAT_OUT = 0.15
+# A presenter on a new slide (user, 2026-11-28): HeyGen speaks the new slide's
+# own voice with a little silence before and after it (so she is there as the
+# slide comes up and stays to its end). The footage is not on the narration's
+# clock, so each gets its own stretch of a made-up clock far past the
+# narration's end, where the presenter windows find it like any other clip.
+INSERT_HOST_PAD_IN = 0.35
+INSERT_HOST_PAD_OUT = 0.6
+INSERT_HOST_BASE = 1.0e6
+INSERT_HOST_STEP = 1.0e4
+INSERT_PLACE = "center-large"
+INSERT_TAIL = 0.35          # the picture holds this long after a talk track ends
+INSERT_BEAT_IN = 0.5        # silence after the slide's last word, before a video slide starts
+INSERT_BEAT_OUT = 0.5       # and after it, before the narration goes on
+SPEECH_CUT_PAD = 0.08       # the narration stops this long after a slide's last word ends
+INSERT_MIN = 1.0
+INSERT_TALK_MAX = 3000      # characters
+
+
+class InsertError(ValueError):
+    pass
+
+
+def inserts_of(data: Optional[dict]) -> list:
+    """The video slides the user added, in the order they were added."""
+    raw = (data or {}).get("inserts") if isinstance(data, dict) else None
+    return [dict(v) for v in raw or [] if isinstance(v, dict) and re.fullmatch(r"vi_[0-9a-f]{6,12}", str(v.get("id") or ""))]
+
+
+def _inserts_mutate(project: "Project", fn: Callable):
+    with project.lock:
+        items = inserts_of(project.data)
+        result = fn(items)
+        project.data["inserts"] = items
+        project.save()
+        return result
+
+
+def _ready_clip(project: "Project", clip_id: str) -> Optional[dict]:
+    c = next((c for c in load_youtube(project.data)["clips"] if c.get("id") == clip_id), None)
+    if not c or c.get("status") != "ready" or not c.get("file") or not (project.dir / c["file"]).is_file():
+        return None
+    return c
+
+
+def insert_add(project: "Project", after: str, clip_id: str = "", *, known: Optional[set] = None,
+               kind: str = "video", text: str = "") -> dict:
+    """A video slide after slide `after`, playing clip `clip_id` with its own
+    sound; or (kind "slide") a new slide made from `text`, read by the voice."""
+    after = (after or "").strip()
+    if known is not None and after not in known:
+        raise InsertError("That slide is not in this version.")
+    kind = kind if kind in INSERT_KINDS else "video"
+    if kind == "video" and not _ready_clip(project, clip_id):
+        raise InsertError("Pick a clip that is cut and ready (🎞️ Clips tab).")
+    text = str(text or "").strip()[:INSERT_TALK_MAX]
+    rec = {"id": "vi_" + uuid.uuid4().hex[:8], "after": after, "kind": kind,
+           "clip": clip_id if kind == "video" else "", "sound": "clip" if kind == "video" else "talk",
+           "talk": {"text": text} if text else {}, "created": time.time()}
+    if kind == "slide":
+        rec["html"] = ""
+
+    def add(items):
+        items.append(rec)
+        return dict(rec)
+    return _inserts_mutate(project, add)
+
+
+def insert_update(project: "Project", iid: str, *, clip: Optional[str] = None, sound: Optional[str] = None,
+                  text: Optional[str] = None) -> dict:
+    """Change a video slide's clip, its sound (the clip's own or a talk track),
+    or the talk track's words (the voice is made again with insert_set_talk)."""
+    if clip is not None and not _ready_clip(project, clip):
+        raise InsertError("Pick a clip that is cut and ready (🎞️ Clips tab).")
+    kinds = {v["id"]: v.get("kind") or "video" for v in inserts_of(project.data)}
+    if kinds.get(iid) == "slide" and (clip is not None or sound not in (None, "talk")):
+        raise InsertError("A new slide plays your words; it has no clip.")
+    if sound is not None and sound not in INSERT_SOUNDS:
+        raise InsertError("Pick the clip's sound or a talk track.")
+
+    def edit(items):
+        rec = next((v for v in items if v["id"] == iid), None)
+        if rec is None:
+            raise InsertError("That video slide is no longer there.")
+        if clip is not None:
+            rec["clip"] = clip
+        if sound is not None:
+            rec["sound"] = sound
+        if text is not None:
+            rec["talk"] = {**(rec.get("talk") or {}), "text": str(text).strip()[:INSERT_TALK_MAX]}
+        return dict(rec)
+    return _inserts_mutate(project, edit)
+
+
+def insert_remove(project: "Project", iid: str) -> None:
+    gone: dict = {}
+
+    def edit(items):
+        rec = next((v for v in items if v["id"] == iid), None)
+        if rec is None:
+            raise InsertError("That video slide is no longer there.")
+        gone.update(rec)
+        items[:] = [v for v in items if v["id"] != iid]
+    _inserts_mutate(project, edit)
+    talk = gone.get("talk") or {}
+    for key in ("file", "preview"):
+        _unlink_rel(project, talk.get(key) or "")
+
+
+def insert_set_talk(project: "Project", iid: str, src: Path, text: str, voice: str = "") -> dict:
+    """Save a talk track read from `text`: levelled like the narration (-14
+    LUFS) as a WAV for the render and an AAC copy for the preview."""
+    stamp = uuid.uuid4().hex[:6]
+    wav_rel, m4a_rel = f"working/media/talk_{iid}_{stamp}.wav", f"working/media/talk_{iid}_{stamp}.m4a"
+    (project.dir / "working" / "media").mkdir(parents=True, exist_ok=True)
+    normalize_audio(Path(src), project.dir / wav_rel, project.dir / m4a_rel)
+    seconds = media_seconds(project.dir / wav_rel)
+    old: dict = {}
+
+    def edit(items):
+        rec = next((v for v in items if v["id"] == iid), None)
+        if rec is None:
+            raise InsertError("That video slide is no longer there.")
+        old.update(rec.get("talk") or {})
+        rec["talk"] = {"text": str(text).strip()[:INSERT_TALK_MAX], "voice_text": str(text).strip()[:INSERT_TALK_MAX],
+                       "file": wav_rel, "preview": m4a_rel, "seconds": round(float(seconds), 3),
+                       "voice": voice[:60], "made": time.time()}
+        rec["sound"] = "talk"
+        return dict(rec)
+    try:
+        rec = _inserts_mutate(project, edit)
+    except InsertError:
+        _unlink_rel(project, wav_rel)
+        _unlink_rel(project, m4a_rel)
+        raise
+    for key in ("file", "preview"):
+        if old.get(key) and old[key] not in (wav_rel, m4a_rel):
+            _unlink_rel(project, old[key])
+    return rec
+
+
+def _talk_ready(project: "Project", rec: dict) -> bool:
+    talk = rec.get("talk") or {}
+    return bool(talk.get("file")) and float(talk.get("seconds") or 0) > 0 and (project.dir / talk["file"]).is_file()
+
+
+def resolve_inserts(project: "Project") -> list:
+    """The video slides that can play: {id, after, dur, label, clip, sound,
+    talk}. A talk track (when made) sets the length; otherwise the clip does.
+    A video slide set to a talk track with no voice yet plays the clip muted."""
+    out = []
+    for rec in inserts_of(project.data):
+        if rec.get("kind") == "slide":
+            # A new slide plays once its words have a voice (that sets its length).
+            if not _talk_ready(project, rec):
+                continue
+            talk = rec["talk"]
+            first = re.split(r"(?<=[.!?])\s", (talk.get("text") or "").strip())[0][:60] or "New slide"
+            out.append({"id": rec["id"], "after": rec.get("after") or "", "kind": "slide",
+                        "dur": round(max(INSERT_MIN, float(talk["seconds"]) + INSERT_SLIDE_TAIL), 3),
+                        "label": "📝 " + first, "clip": None, "sound": "talk", "talk": talk,
+                        "html": rec.get("html") or "", "host": insert_host_ready(project, rec)})
+            continue
+        clip = _ready_clip(project, rec.get("clip") or "")
+        if not clip:
+            continue
+        talk = rec.get("talk") or {}
+        sound = "talk" if rec.get("sound") == "talk" else "clip"
+        if sound == "talk" and _talk_ready(project, rec):
+            dur = float(talk["seconds"]) + INSERT_TAIL
+        else:
+            dur = float(clip.get("seconds") or 0)
+        out.append({"id": rec["id"], "after": rec.get("after") or "", "kind": "video",
+                    "dur": round(max(INSERT_MIN, dur), 3),
+                    "label": "🎬 " + (clip.get("label") or "Video"), "clip": clip, "sound": sound,
+                    "talk": talk if sound == "talk" and _talk_ready(project, rec) else None})
+    return out
+
+
+def talk_timeline(text: str, seconds: float) -> "Timeline":
+    """Word times for a talk track read from `text` (no forced alignment: the
+    words are spread over its length by their size, with a breath after each
+    sentence and comma). Close enough for a slide's parts to come in on them."""
+    words = [w for w in re.split(r"\s+", str(text or "").strip()) if w]
+    seconds = max(0.2, float(seconds or 0))
+    if not words:
+        return Timeline([], seconds)
+    weights = [len(w) + 1 + (6 if re.search(r"[.!?]$", w) else 3 if re.search(r"[,;:]$", w) else 0) for w in words]
+    a, b = min(0.1, seconds * 0.05), max(seconds - 0.12, seconds * 0.9)
+    k, t, out = (b - a) / max(1, sum(weights)), a, []
+    for w, wt in zip(words, weights):
+        talk = (len(w) + 1) * k
+        out.append({"text": w, "start": round(t, 3), "end": round(t + talk, 3)})
+        t += wt * k
+    return Timeline(out, seconds)
+
+
+def insert_set_html(project: "Project", iid: str, html: str) -> dict:
+    """Save the slide Claude made for a new slide (its <section>)."""
+    def edit(items):
+        rec = next((v for v in items if v["id"] == iid), None)
+        if rec is None or rec.get("kind") != "slide":
+            raise InsertError("That new slide is no longer there.")
+        rec["html"] = html
+        rec["made"] = time.time()
+        return dict(rec)
+    return _inserts_mutate(project, edit)
+
+
+def _insert_fallback_section(iid: str, text: str) -> str:
+    """A new slide before Claude has made it: its first sentence as a headline."""
+    first = re.split(r"(?<=[.!?])\s", (text or "").strip())[0] or "New slide"
+    at = " ".join(first.split()[:6])
+    return (f'<section id="{_html.escape(iid)}" data-at="{_html.escape(at, quote=True)}" data-kind="slide">'
+            f'<h1 class="h1" data-anim="rise">{_html.escape(first[:120])}</h1></section>')
+
+
+def insert_host_ready(project: "Project", rec: dict) -> Optional[dict]:
+    """A new slide's presenter, when it has a layout and a clip made from its
+    current voice: {layout, frame, file (absolute), seconds, w, h}; else None."""
+    host = rec.get("host") or {}
+    talk = rec.get("talk") or {}
+    if host.get("layout") not in HOST_LAYOUTS or not host.get("file"):
+        return None
+    path = project.dir / host["file"]
+    if not path.is_file() or abs(float(host.get("voice_made") or 0) - float(talk.get("made") or -1)) > 0.001:
+        return None
+    return {"layout": host["layout"], "frame": host.get("frame") or "", "file": str(path),
+            "seconds": float(host.get("seconds") or 0), "w": int(host.get("w") or 1920), "h": int(host.get("h") or 1080)}
+
+
+def insert_set_host(project: "Project", iid: str, layout: str, frame: str = "") -> dict:
+    """Where a new slide's presenter goes ("" for none). The slide makes room
+    for her once her clip is made (and Claude lays the slide out around her)."""
+    layout = (layout or "").strip()
+    if layout and layout not in HOST_LAYOUTS:
+        raise InsertError("Pick where the presenter goes.")
+    frame = (frame or "").strip() if layout == "pip" else ""
+
+    def edit(items):
+        rec = next((v for v in items if v["id"] == iid), None)
+        if rec is None or rec.get("kind") != "slide":
+            raise InsertError("That new slide is no longer there.")
+        rec["host"] = {**(rec.get("host") or {}), "layout": layout, "frame": frame}
+        return dict(rec)
+    return _inserts_mutate(project, edit)
+
+
+def insert_host_audio(project: "Project", iid: str, out: Path) -> float:
+    """The new slide's voice with INSERT_HOST_PAD_IN / _OUT of silence around it,
+    as an MP3 for HeyGen. Returns its length."""
+    rec = next((v for v in inserts_of(project.data) if v["id"] == iid and v.get("kind") == "slide"), None)
+    if rec is None or not _talk_ready(project, rec):
+        raise InsertError("Make the new slide's voice first.")
+    src = project.dir / rec["talk"]["file"]
+    pad = int(round(INSERT_HOST_PAD_IN * 1000))
+    _run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-i", str(src), "-af",
+          f"adelay={pad}|{pad},apad=pad_dur={INSERT_HOST_PAD_OUT:.3f}", "-ac", "1", "-ar", "44100",
+          "-c:a", "libmp3lame", "-b:a", "192k", str(out)])
+    return media_seconds(out)
+
+
+def insert_set_host_clip(project: "Project", iid: str, clip: Path) -> dict:
+    """Keep the presenter clip HeyGen made for a new slide (moved into the
+    project), tied to the voice it was made from."""
+    dest_rel = f"working/media/newslide_host_{iid}_{uuid.uuid4().hex[:6]}{Path(clip).suffix or '.mp4'}"
+    dest = project.dir / dest_rel
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(clip, dest)
+    r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height",
+                        "-of", "csv=p=0", str(dest)], capture_output=True, text=True)
+    try:
+        w, h = (int(x) for x in r.stdout.strip().split(",")[:2])
+    except ValueError:
+        w, h = 1920, 1080
+    old: dict = {}
+
+    def edit(items):
+        rec = next((v for v in items if v["id"] == iid), None)
+        if rec is None or rec.get("kind") != "slide":
+            raise InsertError("That new slide is no longer there.")
+        old.update(rec.get("host") or {})
+        rec["host"] = {**old, "file": dest_rel, "seconds": round(media_seconds(dest), 3), "w": w, "h": h,
+                       "voice_made": float((rec.get("talk") or {}).get("made") or 0), "made": time.time()}
+        return dict(rec)
+    try:
+        rec = _inserts_mutate(project, edit)
+    except InsertError:
+        _unlink_rel(project, dest_rel)
+        raise
+    if old.get("file") and old["file"] != dest_rel:
+        _unlink_rel(project, old["file"])
+    return rec
+
+
+def compile_insert_section(project: "Project", v: dict, *, plan: dict, logos: dict, values: dict,
+                           logo_choices: dict) -> dict:
+    """A new slide's section compiled on its own talk track's clock (0 = the
+    first word): {html, kind, warnings, made}. Its cue times are moved to the
+    video's clock in apply_bookends."""
+    talk = v.get("talk") or {}
+    text, secs = talk.get("text") or "", float(talk.get("seconds") or 0)
+    raw = v.get("html") or ""
+    made = bool(raw)
+    m = re.search(r"<section\b[^>]*>", raw or "")
+    if not made or not m:
+        raw, made = _insert_fallback_section(v["id"], text), False
+    else:   # its id is the new slide's, whatever Claude called it
+        tag = re.sub(r'\bid="[^"]*"', f'id="{v["id"]}"', m.group(0))
+        if f'id="{v["id"]}"' not in tag:
+            tag = tag.replace("<section", f'<section id="{v["id"]}"', 1)
+        raw = raw[:m.start()] + tag + raw[m.end():]
+    # Its presenter (when her clip is made) is the one the user placed; none otherwise.
+    host = v.get("host") or {}
+    m = re.search(r"<section\b[^>]*>", raw)
+    tag = re.sub(r'\sdata-(host|frame)="[^"]*"', "", m.group(0))
+    if host.get("layout"):
+        tag = tag.replace("<section", f'<section data-host="{host["layout"]}"'
+                          + (f' data-frame="{host["frame"]}"' if host.get("frame") else ""), 1)
+    raw = raw[:m.start()] + tag + raw[m.end():]
+    try:
+        out = compile_composition(raw, talk_timeline(text, secs), duration=secs, plan=plan, logos=logos,
+                                  values=values, logo_choices=logo_choices, span=None, host_on=bool(host))
+    except Exception as e:      # a broken slide must not stop the video
+        out = compile_composition(_insert_fallback_section(v["id"], text), talk_timeline(text, secs),
+                                  duration=secs, plan={}, logos={}, values={}, logo_choices={})
+        out["warnings"] = [{"slide": v["id"], "msg": f"The new slide could not be laid out ({e}); its headline shows instead"}]
+        made = False
+    meta = (out.get("slides") or [{}])[0]
+    return {"html": out.get("html") or "", "kind": meta.get("kind") or "slide",
+            "warnings": meta.get("warnings") or [], "made": made}
+
+
+def _insert_clip_records(project: "Project") -> list:
+    """Each video slide's clip as a clip record on that slide, played large in
+    the middle; muted under a talk track."""
+    out = []
+    for v in resolve_inserts(project):
+        c = v["clip"]
+        if not c:          # a new slide: no clip
+            continue
+        audio = "clip" if v["sound"] == "clip" and c.get("has_audio", True) else "mute"
+        out.append({**c, "id": v["id"], "slide": v["id"], "place": INSERT_PLACE, "audio": audio, "video_slide": True})
+    return out
+
+
+def insert_audio_plan(project: "Project", compiled: dict, start: float, end: float) -> list:
+    """Talk tracks that play in [start, end), as sound items for the mux."""
+    slides = {m["id"]: m for m in (compiled or {}).get("slides") or []}
+    out = []
+    for v in resolve_inserts(project):
+        meta, talk = slides.get(v["id"]), v.get("talk")
+        if not meta or not talk:
+            continue
+        # It plays with the video, inside the video slide's beats (its "lead" / "trail").
+        p0 = float(meta["t0"]) + float(meta.get("lead") or 0)
+        p1 = float(meta["t1"]) - float(meta.get("trail") or 0)
+        a, b = max(p0, float(start)), min(p1, float(end))
+        if b - a < 0.05:
+            continue
+        skip = a - p0
+        out.append({"path": str(project.dir / talk["file"]), "audio": "clip", "sound_fade": False,
+                    "offset": round(a - float(start), 3),
+                    "show": round(b - a, 3), "src_skip": round(skip, 3),
+                    "seconds": round(max(0.05, float(talk["seconds"]) - skip), 3)})
+    return out
 
 
 def _clip_fx_filters(style: str, amp: float, head: float, tail: float, show: float) -> str:
@@ -2441,8 +3974,11 @@ def _clip_fx_filters(style: str, amp: float, head: float, tail: float, show: flo
         block = 6 if amp < 0.75 else 10
         return f",pixelize=w={block}:h={block}:{enable}"
     if style == "warp":
-        return (f",lenscorrection=k1={0.35 * amp:.3f}:k2={0.12 * amp:.3f}:{enable},"
-                f"rgbashift=rh={shift // 2 + 3}:bh=-{shift // 2 + 3}:edge=wrap:{enable}")
+        # The colour split goes first: after the lens bend has made the
+        # corners see-through, rgbashift scrambles that transparency into
+        # white vertical bars across the clip (seen going into the end clip).
+        return (f",rgbashift=rh={shift // 2 + 3}:bh=-{shift // 2 + 3}:edge=wrap:{enable},"
+                f"lenscorrection=k1={0.35 * amp:.3f}:k2={0.12 * amp:.3f}:{enable}")
     if style == "lightleak":
         return (f",gblur=sigma={1.2 + 5 * amp:.2f}:sigmaV={0.4 + amp:.2f}:{enable},"
                 f"eq=brightness={0.05 * amp:.3f}:saturation={1.15 + 0.35 * amp:.2f}:{enable}")
@@ -2452,6 +3988,13 @@ def _clip_fx_filters(style: str, amp: float, head: float, tail: float, show: flo
         return (f",colorbalance=rs={0.30 * amp:.2f}:gs={0.08 * amp:.2f}:bs=-{0.30 * amp:.2f}:{enable},"
                 f"eq=brightness={0.08 * amp:.3f}:saturation={1.4 + 0.2 * amp:.2f}:{enable},"
                 f"vignette=angle=PI/4:{enable},noise=alls={max(6, int(round(14 * amp)))}:allf=t+u:{enable}")
+    if style in ("zoom", "lightspeed"):
+        return (f",gblur=sigma={2 + 6 * amp:.2f}:{enable},"
+                f"eq=brightness={0.12 * amp:.3f}:{enable}")
+    if style == "liquid":
+        return f",lenscorrection=k1={0.22 * amp:.3f}:k2={0.08 * amp:.3f}:{enable}"
+    if style in ("cube", "split", "curl"):
+        return f",eq=brightness=-{0.10 * amp:.3f}:{enable}"
     if style == "shatter":   # the strobe wipe: one smooth exposure rise and fall (no flicker), slight smear
         bumps = []
         if head > 0.02:
@@ -3468,10 +5011,23 @@ def _host_filter(plan: dict, a_t: float, b_t: float) -> "tuple[list, str]":
     window's layout, brought to TV range (Topaz's H.265 copies are full
     range) and laid at its own time (a stretch no clip covers stays black
     under the page's placeholder); the page (RGBA) goes on top with its
-    bt709 colors kept."""
+    bt709 colors kept.
+
+    Every piece starts and ends on a whole frame of this render: one clip's
+    last frame and the next one's first are neighbours. (Times were added as
+    seconds/TB, which setpts rounds down to the frame, while the overlay was
+    switched on at the exact time, so at about half the joins one frame had
+    the old clip ended and the new one not yet on: a black flash.)
+
+    When the footage ends before its window does (the last clip stops with
+    the narration; the slide holds on), its last frame holds for up to
+    HOST_TAIL_HOLD seconds instead of black showing."""
     k, W, H = plan["k"], plan["W"], plan["H"]
     inputs, chains, n = [], [f"color=c=black:s={W}x{H}:r={FPS}:d={b_t - a_t:.4f},format=yuv420p[b0]"], 1
     base, j = "b0", 0
+    # The first render frame at or after a wall time: a frame shows the
+    # footage whose stretch holds its time (t0 <= t < t1, as the page does).
+    frame = lambda t: int(math.ceil((t - a_t) * FPS - 1e-6))      # noqa: E731
     for win in plan["windows"]:
         a, b = max(win["t0"], a_t), min(win["t1"], b_t)
         if b - a < 0.5 / FPS:
@@ -3481,18 +5037,59 @@ def _host_filter(plan: dict, a_t: float, b_t: float) -> "tuple[list, str]":
         lag = float(win.get("narr_lag") or 0)
         box = _window_box(win, k)
         focus = plan["focus"] if win["layout"] in ("left", "right") else 0.5
-        for seg in plan["segments"]:
-            s, e = max(a - lag, seg["t0"]), min(b - lag, seg["t1"])
-            if e - s < 0.5 / FPS:
+        segs = plan["segments"]
+        if win.get("still") is not None:
+            # One frame, held: where the narration stopped (or the footage's
+            # last frame, when it ended a little before).
+            narr = float(win["still"])
+            seg = next((sg for sg in reversed(segs) if sg["t0"] <= narr + 1e-6
+                        and narr <= sg["t1"] + HOST_TAIL_HOLD), None)
+            f0, f1 = frame(a), frame(b)
+            if seg is None or f1 <= f0:
                 continue
+            at = min(narr, seg["t1"])
+            origin = max(seg["t0"], at - 0.2)
             sw, sh, x, y = _cover(seg["w"], seg["h"], box["w"], box["h"], focus)
-            inputs += ["-ss", f"{seg['src'] + s - seg['t0']:.4f}", "-t", f"{e - s + 0.5:.4f}", "-i", seg["file"]]
+            inputs += ["-ss", f"{seg['src'] + origin - seg['t0']:.4f}", "-t", f"{at - origin + 0.3:.4f}",
+                       "-i", seg["file"]]
             chains.append(f"[{n}:v]setpts=PTS-STARTPTS,fps={FPS},scale={sw}:{sh}:flags=lanczos:out_range=tv,"
                           f"crop={box['w']}:{box['h']}:{x}:{y},setsar=1,format=yuv420p,"
-                          f"tpad=stop_mode=clone:stop_duration=0.5,trim=duration={e - s:.4f},"
-                          f"setpts=PTS-STARTPTS+{s + lag - a_t:.4f}/TB[p{j}]")
+                          f"tpad=stop_mode=clone:stop_duration=0.5,"
+                          f"trim=start_frame={int((at - origin) * FPS)},setpts=PTS-STARTPTS,trim=end_frame=1,"
+                          f"tpad=stop_mode=clone:stop_duration={(f1 - f0) / FPS + 0.5:.4f},"
+                          f"trim=end_frame={f1 - f0},settb=1/{FPS},setpts=PTS-STARTPTS+{f0}[p{j}]")
             chains.append(f"[{base}][p{j}]overlay={box['x']}:{box['y']}:eof_action=pass:"
-                          f"enable='between(t,{s + lag - a_t - 0.001:.4f},{e + lag - a_t:.4f})'[b{j + 1}]")
+                          f"enable='between(t,{(f0 - 0.5) / FPS:.4f},{(f1 - 0.5) / FPS:.4f})'[b{j + 1}]")
+            base, j, n = f"b{j + 1}", j + 1, n + 1
+            continue
+        # The last piece of footage in this window holds its last frame to
+        # the window's end (narration time), within HOST_TAIL_HOLD.
+        last = max((i for i, sg in enumerate(segs) if sg["t0"] < float(win["t1"]) - lag
+                    and sg["t1"] > float(win["t0"]) - lag), default=None)
+        for i, seg in enumerate(segs):
+            seg_end = seg["t1"]
+            if i == last:
+                seg_end = max(seg_end, min(float(win["t1"]) - lag, seg["t1"] + HOST_TAIL_HOLD))
+            s, e = max(a - lag, seg["t0"]), min(b - lag, seg_end)
+            f0, f1 = frame(s + lag), frame(e + lag)
+            if f1 <= f0:
+                continue
+            sw, sh, x, y = _cover(seg["w"], seg["h"], box["w"], box["h"], focus)
+            # Decoding starts at `origin` in the footage: at s, or, when this
+            # render starts in (or just before) the held stretch, at the
+            # footage's last frames; the held frame is cloned from there.
+            origin = max(seg["t0"], min(s, seg["t1"] - 0.2))
+            take = max(0.0, min(e, seg["t1"]) - origin)        # footage decoded
+            pad = max(0.0, (e - origin) - take) + 0.5            # then its last frame, cloned
+            inputs += ["-ss", f"{seg['src'] + origin - seg['t0']:.4f}", "-t", f"{take + 0.5:.4f}", "-i", seg["file"]]
+            chains.append(f"[{n}:v]setpts=PTS-STARTPTS,fps={FPS},scale={sw}:{sh}:flags=lanczos:out_range=tv,"
+                          f"crop={box['w']}:{box['h']}:{x}:{y},setsar=1,format=yuv420p,"
+                          f"tpad=stop_mode=clone:stop_duration={pad:.4f},"
+                          + (f"trim=start={s - origin:.4f}," if s - origin > 0.0005 else "")
+                          + f"setpts=PTS-STARTPTS,trim=end_frame={f1 - f0},"
+                          f"settb=1/{FPS},setpts=PTS-STARTPTS+{f0}[p{j}]")
+            chains.append(f"[{base}][p{j}]overlay={box['x']}:{box['y']}:eof_action=pass:"
+                          f"enable='between(t,{(f0 - 0.5) / FPS:.4f},{(f1 - 0.5) / FPS:.4f})'[b{j + 1}]")
             base, j, n = f"b{j + 1}", j + 1, n + 1
     chains.append("[0:v]scale=out_color_matrix=bt709:out_range=tv,format=yuva444p[pg]")
     chains.append(f"[{base}]format=yuv444p[bb];[bb][pg]overlay=0:0:format=yuv444:shortest=1,format=yuv420p[v]")
@@ -3918,7 +5515,7 @@ _URL_ATTRS = {"href", "xlink:href", "src", "srcset", "action", "formaction", "ba
 _CSS_BANNED = ("animation", "transition", "filter", "backdrop-filter", "box-shadow",
                "text-shadow", "-webkit-box-shadow", "-webkit-filter", "mask-image",
                "-webkit-mask-image", "behavior")
-ANIMS = {"rise", "words", "left", "right", "up", "down", "pop", "stamp", "fade", "zoom", "wipe",
+ANIMS = {"rise", "words", "left", "right", "up", "down", "pop", "stamp", "fade", "zoom", "wipe", "type",
          "wipe-up", "draw", "count", "ring"}
 LOOPS = {"float", "spin", "pulse", "blink", "drift", "twinkle"}
 _NUM_RE = re.compile(r"^[+]?\d+(\.\d+)?$")
@@ -4438,7 +6035,7 @@ def compile_composition(raw: str, timeline: Timeline, *, duration: float, plan: 
         if host:
             # The presenter shows from the slide start until its exit transition ends.
             cut = k + 1 >= len(sections) or sections[k + 1]["attrs"].get("data-transition") == "cut"
-            end = t1 + (0.0 if cut else 0.45)
+            end = t1 + (0.0 if cut else HOST_EXIT_TAIL)
             if (windows and windows[-1]["layout"] == host and windows[-1].get("frame", "") == frame
                     and windows[-1]["t1"] >= t0 - 0.01):
                 windows[-1]["t1"] = round(max(windows[-1]["t1"], end), 3)
@@ -4449,14 +6046,16 @@ def compile_composition(raw: str, timeline: Timeline, *, duration: float, plan: 
         if not idea:
             idea = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", body)).strip()[:140]
         plain = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", body)).strip()
-        slides_meta.append({"id": sid, "t0": t0, "t1": t1, "kind": kind, "section": label or "",
+        slides_meta.append({"id": sid, "t0": t0, "t1": t1, "w0": round(starts[k], 3) if starts[k] is not None else None,
+                            "kind": kind, "section": label or "",
                             "section_key": skey, "idea": idea, "at": a.get("data-at") or "", "host": host,
                             "frame": frame, "warnings": slide_warn, "spoken": timeline.window_text(t0, t1)[:500],
                             "demo": (a.get("data-demo") or "")[:180],
                             "scene_type": _scene_type_of(body),
                             "text": plain[:400],
                             "has_count": bool(re.search(r'data-anim="[^"]*\bcount\b', body)),
-                            "has_stat": bool(re.search(r'class="[^"]*\b(?:huge|stat|steps)\b', body))})
+                            "has_stat": bool(re.search(r'class="[^"]*\b(?:huge|stat|steps)\b', body)),
+                            "photo_spots": len(re.findall(r'class="[^"]*\bphoto-spot\b', body))})
         warnings.extend(slide_warn)
     # The user's presenter sections, inside this video's stretch. They win
     # over a slide's own presenter layout: the slide's window keeps only the
@@ -4506,10 +6105,44 @@ def compile_composition(raw: str, timeline: Timeline, *, duration: float, plan: 
             "sections": [sec_labels.get(k) or k for k in order]}
 
 
+_BOOKEND_BG: dict = {}
+
+
+def bookend_cover_color(spec: Optional[dict]) -> str:
+    """The average colour (#rrggbb) of the first frame an intro or end clip
+    shows: the page lies under the clip in that colour while it plays, so
+    the clip fades in over its own first frame. (Over the page's bare white
+    sheet a dark end clip flashed white; over black a white intro dipped to
+    black.) '' when it cannot be read."""
+    path = (spec or {}).get("file") or ""
+    try:
+        st = Path(path).stat() if path else None
+    except OSError:
+        st = None
+    if not st:
+        return ""
+    start = float((spec or {}).get("start") or 0)
+    key = (path, st.st_mtime, st.st_size, round(start, 3))
+    if key not in _BOOKEND_BG:
+        color = ""
+        try:
+            raw = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{start:.3f}", "-i", path, "-frames:v", "1",
+                                  "-vf", "scale=16:9:flags=area", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+                                 capture_output=True, timeout=60).stdout
+            px = len(raw) // 3
+            if px:
+                color = "#" + "".join(f"{round(sum(raw[c::3]) / px):02x}" for c in range(3))
+        except (OSError, subprocess.SubprocessError):
+            color = ""
+        _BOOKEND_BG[key] = color
+    return _BOOKEND_BG[key]
+
+
 def _page_bookends(compiled: dict, urls: Optional[dict], mode: str) -> dict:
     clock = compiled.get("clock") or {}
     slides = compiled.get("slides") or []
     urls = urls or {}
+    bgs = compiled.get("bookend_bg") or {}
 
     def pack(key, sid):
         window = clock.get(key)
@@ -4521,7 +6154,7 @@ def _page_bookends(compiled: dict, urls: Optional[dict], mode: str) -> dict:
             if s.get("id") == sid and i + 1 < len(slides):
                 nxt = slides[i + 1]
         exit_fx = nxt if nxt and nxt.get("fx_from") == sid else {}
-        return {"t0": window["wall0"], "t1": window["wall1"],
+        return {"t0": window["wall0"], "t1": window["wall1"], "bg": bgs.get(key) or "#000000",
                 "src": (urls.get(key) or "") if mode == "preview" else "",
                 "audio": (urls.get(key + "_audio") or "clip"),
                 "enter": {"style": slide.get("fx") or "", "dur": slide.get("fx_dur") or 0, "amp": slide.get("fx_amp") or 1},
@@ -4545,7 +6178,9 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
               media_origin: str = "", visual: Optional[dict] = None,
               demos: Optional[list] = None, articles: Optional[list] = None,
               emphasis: Optional[dict] = None, bookends: Optional[dict] = None,
-              film_look: Optional[str] = None, words: Optional[list] = None) -> str:
+              film_look: Optional[str] = None, words: Optional[list] = None,
+              photos: Optional[dict] = None, scenes3d: Optional[list] = None,
+              props3d: Optional[list] = None) -> str:
     """A self-contained page: design CSS, the compiled slides, the runtime.
     The runtime exposes __seek(t), __check() and __ready for the renderer;
     in preview mode it answers postMessage seeks from the dialog. With a
@@ -4562,7 +6197,9 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
     `film_look` defaults to waves. A board look keeps the same markup and
     draws over it. `words` are the narration timings the handwriting follows.
     `articles` and `emphasis` are overlays: a screenshot over the waves, and
-    marker strokes under words that are already on the slide."""
+    marker strokes under words that are already on the slide. In a 3D look,
+    `scenes3d` (explainer_scenes3d.payload) are the scenes built as 3D
+    dioramas; one that overlaps a presenter or clip stretch stays flat."""
     css = (ASSET_DIR / "design.css").read_text(encoding="utf-8")
     js = (ASSET_DIR / "runtime.js").read_text(encoding="utf-8")
     fxjs = (ASSET_DIR / "transitions.js").read_text(encoding="utf-8")
@@ -4570,27 +6207,58 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
     host_on = bool(host) and compiled.get("host_on")
     video = (host or {}).get("video") if host_on and mode == "preview" else None
     windows = framed_windows(compiled.get("host_windows") or []) if host_on else []
-    clip_cfg = [{k: c.get(k) for k in ("id", "slide", "src", "audio", "seconds", "t0", "t1", "label", "place")}
+    clip_cfg = [{k: c.get(k) for k in ("id", "slide", "src", "audio", "seconds", "t0", "t1", "lead", "trail",
+                                       "label", "place")}
                 for c in (clips or [])]
     style = visual_style_key((visual or {}).get("style"))
     visual_cfg = page_visual(style, compiled.get("slides"))
     look = film_look_key(film_look if film_look is not None else (visual or {}).get("look"))
     film_cfg = film_payload(compiled, words or [], look, emphasis=emphasis)
+    stage = look in THREE_LOOKS and film_cfg.get("mode") == "stage"
+    built3d = []
+    if stage:
+        film_cfg["flat"] = stage_flat(compiled, clip_cfg, windows)
+        built3d = [sc for sc in scenes3d or []
+                   if not any(a < sc["t1"] and b > sc["t0"] for a, b in film_cfg["flat"])]
+        film_cfg["scenes"] = built3d
+        film_cfg["props"] = list(props3d or [])
+    # Into or out of a 3D scene the camera flight is the transition: no automatic slide effect there.
+    in3d = {sc["id"] for sc in built3d}
+    order = [s.get("id") for s in compiled.get("slides") or []]
+    near3d = in3d | {order[i + 1] for i in range(len(order) - 1) if order[i] in in3d}
+    # A transition the user picked for that change, or a chapter's, still plays.
+    fx_list = [f for f in page_fx(compiled.get("slides") or [], look)
+               if f.get("id") not in near3d or f.get("manual") or f.get("chapter")]
+    if in3d and emphasis:
+        # A 3D scene hides its slide's words, so there is nothing to underline on it.
+        emphasis = {**emphasis, "marks": [m for m in emphasis.get("marks") or [] if m.get("slide") not in in3d]}
     cfg = json.dumps({"duration": compiled["duration"], "fps": FPS, "mode": mode,
+                      "moves": (compiled.get("transition_mode") or TRANSITION_DEFAULT) != "off",
                       "start": compiled.get("start", 0.0), "end": compiled.get("end", compiled["duration"]),
                       "sections": compiled.get("sections") or [],
                       "clips": clip_cfg, "clip_panes": clip_panes(),
+                      "clip_sound_fade": [CLIP_SOUND_FADE_IN, CLIP_SOUND_FADE_OUT],
+                      "clip_enter": [CLIP_ENTER, CLIP_ENTER_RISE, CLIP_ENTER_BLUR],
                       "clip_devices": _frame_payloads([{"frame": c.get("place")} for c in clip_cfg
                                                        if c.get("place") in PIP_DEVICES]),
-                      "visual": visual_cfg, "film": film_cfg,
+                      "visual": visual_cfg, "film": film_cfg, "photos": photos or {},
                       "articles": articles or [], "emphasis": emphasis or {"marks": []},
                       "demos": demos or [],
                       "bookends": _page_bookends(compiled, bookends, mode),
-                      "fx": page_fx(compiled.get("slides") or [], look),
+                      # Where the narration waits (the intro, video slides): the
+                      # presenter's footage keeps the narration's time.
+                      "gaps": [{k: g.get(k) for k in ("wall0", "wall1", "dur", "run")}
+                               for g in (compiled.get("clock") or {}).get("gaps") or []],
+                      "host_exit": HOST_EXIT_TAIL, "host_fade_out": HOST_FADE_OUT,
+                      "fx": fx_list,
                       "host": {"on": True, "layouts": HOST_LAYOUTS, "focus": float(host.get("focus", HOST_FOCUS)),
                                "video": video, "sections": compiled.get("host_sections") or [],
                                "fade": HOST_SECTION_FADE, "windows": windows,
-                               "frames": _frame_payloads(windows), "missing": host.get("missing") or []}
+                               "frames": _frame_payloads(windows), "missing": host.get("missing") or [],
+                               # New slides' presenter clips (the preview plays them; the render composites them).
+                               "inserts": [{"id": x["id"], "t0": x["t0"], "t1": x["t1"], "at": x["at"],
+                                            "src": (host.get("insert_videos") or {}).get(x["id"], "")}
+                                           for x in compiled.get("insert_hosts") or []] if mode == "preview" else []}
                       if host_on else {"on": False}}).replace("</", "<\\/")
     media = bool(video) or any(c.get("src") for c in clip_cfg) or any(
         (bookends or {}).get(k) for k in ("intro", "end"))
@@ -4598,20 +6266,42 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
     csp = ("default-src 'none'; img-src data:; style-src 'unsafe-inline'; "
            "script-src 'unsafe-inline'; font-src data:"
            + (("; media-src 'self'" + (f" {origin}" if origin else "")) if media else ""))
-    cls = f"mode-{mode}" + (" host-on" if host_on else "") + (" film-board" if look != "waves" else "")
+    # A board look on a real video: the slides stay, in the board's colours
+    # and lettering (see explainer_styles.skin_markup). The demo board has no
+    # slides of its own to show, so it still draws everything itself.
+    skin = look in BOARD_LOOKS and film_cfg.get("mode") == "skin"
+    cls = (f"mode-{mode}" + (" host-on" if host_on else "") + (" film-board" if look != "waves" else "")
+           + (f" film-skin look-{look}" if skin else "") + (f" film-stage look-{look}" if stage else ""))
     drawjs = boardjs
+    slides_html = compiled["html"]
+    sprite = scene_sprite(style)
+    extra = ""
     if look != "waves":
         css = css + _kalam_face()
+    if skin:
+        css = skin_markup(css, look) + skin_css(look)
+        slides_html = skin_markup(slides_html, look)
+        sprite = skin_markup(sprite, look)
+        extra = CHALK_FILTER_SVG if look == "chalkboard" else ""
+    if stage and film_cfg.get("paper"):
+        css = skin_markup(css, film_cfg["paper"])
+        slides_html = skin_markup(slides_html, film_cfg["paper"])
+        sprite = skin_markup(sprite, film_cfg["paper"])
+    if stage:
+        css = css + stage_css(look) + stage_scene_css([sc["id"] for sc in built3d])
+    slides_block = f"<div id=\"slides\">{slides_html}</div>"
+    if stage:
+        slides_block = f"<div id=\"surface\">{slides_block}</div>"
     if look in THREE_LOOKS:
         drawjs = ((ASSET_DIR / "three.min.js").read_text(encoding="utf-8") + "\n"
                   + (ASSET_DIR / "scene3d.js").read_text(encoding="utf-8"))
     return (f"<!doctype html><html class=\"{cls}\"><head><meta charset=\"utf-8\">"
             f"<meta http-equiv=\"Content-Security-Policy\" content=\"{csp}\">"
             f"<title>{_html.escape(title)}</title><style>{css}</style></head>"
-            f"<body class=\"{cls}\"><div id=\"viewport\"><div id=\"stage\">"
+            f"<body class=\"{cls}\">{extra}<div id=\"viewport\"><div id=\"stage\">"
             "<canvas id=\"bg\" width=\"1920\" height=\"1080\"></canvas>"
-            f"{scene_sprite(style)}"
-            f"<div id=\"slides\">{compiled['html']}</div>"
+            f"{sprite}"
+            f"{slides_block}"
             "<div id=\"hud\"><div id=\"progress-track\"></div><div id=\"progress\"></div>"
             "<div id=\"hud-left\"></div><div id=\"hud-right\"></div></div>"
             "<canvas id=\"fx\" width=\"1920\" height=\"1080\"></canvas>"
@@ -4767,6 +6457,16 @@ def layout_key(layout: str, frame: str = "") -> str:
     """The inverse of split_layout: "pip:laptop", "pip", "full", or ""."""
     layout, frame = split_layout(f"{layout or ''}:{frame or ''}")
     return f"{layout}:{frame}" if frame else layout
+
+
+def host_still_windows(windows: list, clock: Optional[dict]) -> list:
+    """Presenter footage past the point where the narration stops for a pause
+    (a video slide, the intro): none. The page fades her area out over her
+    last word (HOST_FADE_OUT, runtime.js hostGapFade) and keeps it closed
+    through the pause, so nothing shows there: not her next words (2026-11-28,
+    the footage ran on into them) and not a frozen frame (earlier the same
+    day). Kept so host_plan's windows stay the same shape."""
+    return []
 
 
 def framed_windows(windows: list) -> list:
@@ -5179,7 +6879,7 @@ def _plan_task(duration: float, counts: dict, host: Optional[dict] = None,
     return f"""{scope}
 - summary: 2 to 4 sentences on the approach: which passages become illustrated scenes, the recurring metaphors, the asset slide.
 - sections: one per chapter or section of the script, in order, keys c1, c2 ...; label = a short HUD label of 2 to 4 words.
-- slides: every slide in time order, ids s01, s02 ... at = the exact spoken words (3 to 8, copied from the timed transcript) where the slide starts; {first}. Each slide lasts 4 to 25 seconds: about {target} slides for {fmt_secs(seconds)} of narration. kind: chapter (one short card per section), scene (illustrated; about a third of the runtime, drawn from the GROK IMAGINE briefs and RESOLVE notes), slide, or asset (the copyable checklist or cheat sheet; one). idea: one or two sentences on what is on screen and how it moves, naming figures, logos and the spoken words that trigger the key beats. logos: the logo keys it shows.
+- slides: every slide in time order, ids s01, s02 ... at = the exact spoken words (3 to 8, copied from the timed transcript) where the slide starts; {first}. Each slide lasts 4 to 25 seconds: about {target} slides for {fmt_secs(seconds)} of narration. kind: chapter (one short card per section), scene (illustrated; about half of the runtime: the hook, stories, examples, processes, places and metaphors, drawn from the GROK IMAGINE briefs, the RESOLVE notes and what the narration describes), slide (figures, lists, comparisons, definitions, quotes), or asset (the copyable checklist or cheat sheet; one). idea: one or two sentences on what is on screen and how it moves, naming figures, logos and the spoken words that trigger the key beats. logos: the logo keys it shows.
 {_host_guide(host)}
 - logos: every brand logo the video shows. Use the user's file key when the brand has a file; otherwise a short lowercase key (openai, xai) and the brand name.
 - figures: every [VERIFY BEFORE RENDER] figure that will appear on screen: key (snake_case), label, value exactly as the script states it, note (what to confirm, from the script).
@@ -5268,13 +6968,31 @@ class Project:
         h = self.data.get("host")
         return h if h and (h.get("parts") or h.get("planned")) else None
 
-    def missing(self, compiled: dict) -> list:
+    def missing(self, compiled: dict, wall: bool = False) -> list:
         """[(t0, t1)] of the narration where the presenter shows but no clip
-        covers it yet."""
+        covers it yet, in narration time (what HeyGen clips are cut from and
+        matched to). The presenter windows are on the video's clock, which
+        runs ahead of the narration after the intro and each video slide (a
+        window's narr_lag), so each is moved back first. With `wall`, the
+        same stretches on the video's clock (the preview and the page)."""
         end = float(self.data.get("audio_seconds") or 0)
-        wins = [{**w, "t1": min(w["t1"], end)} for w in compiled.get("host_windows") or [] if w["t0"] < end]
         host = self.host()
-        return presenter_gaps(wins, host_coverage(host) if host else [])
+        cov = host_coverage(host) if host else []
+        out = []
+        for w in compiled.get("host_windows") or []:
+            lag = float(w.get("narr_lag") or 0)
+            t0, t1 = float(w["t0"]) - lag, min(float(w["t1"]) - lag, end)
+            if t0 >= end or t1 - t0 < 0.1:
+                continue
+            for a, b in presenter_gaps([{**w, "t0": t0, "t1": t1}], cov):
+                out.append((round(a + lag, 2), round(b + lag, 2)) if wall else (a, b))
+        merged = []
+        for a, b in sorted(out):
+            if merged and a <= merged[-1][1] + 0.01:
+                merged[-1] = (merged[-1][0], max(merged[-1][1], b))
+            else:
+                merged.append((a, b))
+        return merged
 
     def page_host(self, compiled: dict) -> Optional[dict]:
         """The presenter as page_html takes it: where clips are missing, the
@@ -5282,16 +7000,24 @@ class Project:
         pres = self.presenter()
         if not pres:
             return None
-        return {**pres, "missing": [[0.0, 1e9]] if not self.host() else self.missing(compiled)}
+        return {**pres, "missing": [[0.0, 1e9]] if not self.host() else self.missing(compiled, wall=True)}
 
     def host_plan(self, compiled: dict, scale: float) -> Optional[dict]:
         """What a render worker needs to put the presenter under the page."""
         host = self.host()
-        if not host or not compiled.get("host_windows"):
+        ins = compiled.get("insert_hosts") or []
+        if not (host or ins) or not compiled.get("host_windows"):
             return None
+        windows = framed_windows(compiled["host_windows"])
+        if not host:      # only new slides have a presenter: only their windows
+            windows = [w for w in windows if w.get("insert")]
+        # New slides' presenter clips, each on its own stretch of the made-up clock.
+        extra = [{"file": x["file"], "src": 0.0, "t0": x["base"], "t1": round(x["base"] + x["seconds"], 4),
+                  "w": x["w"], "h": x["h"]} for x in ins]
         return {"k": scale, "W": int(round(1920 * scale)), "H": int(round(1080 * scale)),
-                "focus": float(host.get("focus", HOST_FOCUS)), "segments": host_segments(host),
-                "windows": framed_windows(compiled["host_windows"])}
+                "focus": float((host or {}).get("focus", HOST_FOCUS)),
+                "segments": (host_segments(host) if host else []) + extra,
+                "windows": windows + host_still_windows(windows, compiled.get("clock"))}
 
     def version_name(self, n: int) -> str:
         return f"versions/v{int(n):03d}.html"
@@ -5336,7 +7062,8 @@ class Project:
                           bool(host), (host or {}).get("sections"),
                           transition_mode_key(None, self.data.get("transition_mode")),
                           self.data.get("slide_fx") or {}, self.data.get("gap_fx") or {},
-                          books, media_key, article_key, self.data.get("host_picks") or {}],
+                          books, media_key, article_key, self.data.get("host_picks") or {},
+                          inserts_of(self.data)],
                          sort_keys=True, default=str)
         with self.lock:
             if self._compiled and self._compiled[0] == key:
@@ -5345,8 +7072,9 @@ class Project:
         for k, v in (self.data.get("logos") or {}).items():
             path = self.dir / "logos" / v["file"] if v.get("file") else None
             logos[k] = {**v, "path": str(path) if path and path.is_file() else ""}
+        timeline = self.timeline()
         out = compile_composition(
-            mark_refit(self.composition(n), self.data.get("host_picks") or {}), self.timeline(),
+            mark_refit(self.composition(n), self.data.get("host_picks") or {}), timeline,
             duration=float(self.data.get("audio_seconds") or 0),
             plan=self.plan(), logos=logos, values=self.data.get("values") or {},
             logo_choices=self.data.get("logo_choices") or {}, span=self.span(), host_on=bool(host),
@@ -5355,8 +7083,17 @@ class Project:
         at_end = audio_len <= 0 or float(out.get("end") or 0) >= audio_len - 0.4
         intro = resolve_bookend(self.data, "intro")
         end = resolve_bookend(self.data, "end")
+        inserts = resolve_inserts(self)
+        for v in inserts:
+            if v.get("kind") == "slide":
+                v["section"] = compile_insert_section(self, v, plan=self.plan(), logos=logos,
+                                                      values=self.data.get("values") or {},
+                                                      logo_choices=self.data.get("logo_choices") or {})
         apply_bookends(out, intro=intro, end=end, at_end=at_end,
-                       after=(books.get("intro") or {}).get("after") or "")
+                       after=(books.get("intro") or {}).get("after") or "", inserts=inserts,
+                       words=timeline.words)
+        out["bookend_bg"] = {k: bookend_cover_color(spec) for k, spec in (("intro", intro), ("end", end))
+                             if (out.get("clock") or {}).get(k)}
         gaps = resolve_gaps(out.get("slides") or [], self.data)
         if self.data.get("slide_fx") and gaps != normalize_gaps(self.data.get("gap_fx")):
             with self.lock:
@@ -5395,7 +7132,7 @@ class Project:
         moved = [w["slide"] for w in compiled.get("warnings") or [] if w.get("order")]
         if moved:
             items.append({"type": "order", "key": "order", "label": "Slides out of order", "slides": moved})
-        gaps = self.missing(compiled) if self.presenter() else []
+        gaps = self.missing(compiled, wall=True) if self.presenter() else []
         if gaps:
             items.append({"type": "presenter", "key": "presenter", "label": "Presenter clips", "spans": gaps,
                           "seconds": round(sum(b - a for a, b in gaps), 1),
@@ -5881,6 +7618,151 @@ def revise(project: Project, client, cancel, status, log, *, feedback: str, slid
     return n, changed, summary
 
 
+def fit_picture(project: Project, client, cancel, status, log, *, slide_id: str,
+                still: Optional[bytes] = None) -> dict:
+    """Claude rewrites one slide around the picture the user added to it: one
+    spot shaped like the picture (class pic-spot, data-pic) and the slide's
+    other parts arranged around it. Saves a new version."""
+    rec = pictures_of(project.data).get(slide_id)
+    if not rec or not (project.dir / rec["file"]).is_file():
+        raise RuntimeError("Add a picture to that slide first.")
+    current = split_sections(project.composition())
+    target = next((s for s in current if s["id"] == slide_id), None)
+    if target is None:
+        raise RuntimeError("That slide is not in this version.")
+    compiled = project.compile()
+    meta = next((m for m in compiled["slides"] if m["id"] == slide_id), {}) or {}
+    timeline = project.timeline()
+    w, h = int(rec.get("w") or 1), int(rec.get("h") or 1)
+    sw, sh = picture_spot_size(w, h)
+    shape = "tall" if h > w * 1.15 else "wide" if w > h * 1.15 else "square"
+    t0, t1 = float(meta.get("t0") or 0), float(meta.get("t1") or 0)
+    kind = meta.get("kind") or (target["attrs"].get("data-kind") or "slide")
+    parts = [
+        "TASK: FIT A PICTURE INTO A SLIDE",
+        f"The user added a picture to {slide_id}: \"{rec.get('name') or 'picture'}\", {w}x{h} px ({shape}). "
+        "It is attached above. Rewrite this one section so the picture is shown whole and large, and the "
+        "slide's other parts sit around it.",
+        "",
+        "RULES",
+        f"- Add exactly one picture spot: <div class=\"pic-spot\" data-pic=\"1\" style=\"width:{sw}px;height:{sh}px\"></div>. "
+        f"Keep its shape ({w}:{h}). You may make it smaller to fit the layout, but keep it the largest thing on "
+        "the slide. The app fills it with the picture, whole and sharp, and frames it.",
+        "- Arrange the rest around it: the headline above it or beside it, the other parts beside it. Nothing may "
+        "cover the picture. Keep everything inside the 1920x1080 slide with the usual margins.",
+        "- Keep the slide's point, its headline, numbers and names. Shorten or drop text that no longer fits, and "
+        "anything the picture already shows: do not copy the picture's words onto the slide.",
+        "- An illustrated scene keeps its scene: make room for the picture in it (on a big screen, a board, or "
+        "beside the drawing).",
+        "- Keep the section's id, data-kind and other attributes. Copy every data-at phrase exactly from the "
+        "spoken words. The picture comes in with the slide.",
+        "Start your reply with one line: CHANGES: one sentence on the new layout. Then return only that <section>.",
+        "",
+        f"=== {slide_id} {t0:.1f}-{t1:.1f} s ({t1 - t0:.1f} s), {kind}",
+        f"Spoken: {timeline.window_text(t0, t1)}" + _sections_note(meta.get("sections") or []),
+        "Current markup:\n" + target["raw"],
+    ]
+    content = [{"type": "text", "text": "The user's picture:"}, _picture_block(project, rec)]
+    if still:
+        content += [{"type": "text", "text": f"Still of {slide_id} as it is now:"},
+                    {"type": "image", "source": {"type": "base64", "media_type": "image/png",
+                                                 "data": base64.b64encode(still).decode("ascii")}}]
+    content.append({"type": "text", "text": "\n".join(parts)})
+    blocks = _context_blocks(project, timeline) + [_plan_block(project)]
+    status("picture", f"{MODEL_LABEL} is laying out {slide_id} around your picture…", 0.2)
+
+    def prog(text):
+        if text.startswith("__retry__"):
+            status(message=f"{MODEL_LABEL}: {text[10:]}")
+
+    res = claude_call(client, blocks + content, max_tokens=24000, progress=prog, cancel=cancel)
+    project.add_usage(res["usage"])
+    returned = [s for s in split_sections(res["text"]) if s["id"] == slide_id]
+    if not returned or "data-pic" not in returned[0]["raw"]:
+        set_picture_fit(project, slide_id, fit="error")
+        raise RuntimeError("Claude's layout left out the picture spot. Press ✨ Fit again to retry.")
+    merged, changed = merge_sections(current, returned[:1])
+    merged, _kept = keep_host_picks(project, merged)
+    m = re.search(r"CHANGES:\s*(.+)", res["text"].split("<section", 1)[0])
+    summary = m.group(1).strip()[:300] if m else ""
+    n = project.add_version(merged, "picture", f"Picture on {slide_id}" + (f" → {summary}" if summary else ""))
+    set_picture_fit(project, slide_id, fit="done", version=n)
+    log(f"🖼️ Version {n}: {slide_id} laid out around the picture (${usage_cost(res['usage']):.2f})"
+        + (f": {summary}" if summary else ""))
+    return {"message": f"Version {n}: {slide_id} is laid out around your picture." + (f" {summary}" if summary else ""),
+            "version": n, "changed": changed}
+
+
+def write_insert_slide(project: Project, client, cancel, status, log, *, iid: str) -> dict:
+    """Claude makes a new slide (an insert of kind "slide") from the words the
+    user typed for it, in the deck's look, next to the slides around it. The
+    words are its own talk track, not part of the narration."""
+    rec = next((v for v in inserts_of(project.data) if v["id"] == iid and v.get("kind") == "slide"), None)
+    if rec is None:
+        raise RuntimeError("That new slide is no longer there.")
+    text = ((rec.get("talk") or {}).get("text") or "").strip()
+    if not text:
+        raise RuntimeError("Write the new slide's words first.")
+    current = split_sections(project.composition())
+    after = rec.get("after") or ""
+    i = next((k for k, sec in enumerate(current) if sec["id"] == after), None)
+    if i is None:
+        raise RuntimeError(f"Slide {after} is not in this version.")
+    compiled = project.compile()
+    timeline = project.timeline()
+    index = "\n".join(f"- {m['id']} {m['t0']:.1f}-{m['t1']:.1f}s {m['kind']} [{m['section']}]: {m['idea'][:160]}"
+                      for m in compiled["slides"])
+    first = " ".join(text.split()[:6])
+    parts = [
+        "TASK: WRITE ONE NEW SLIDE",
+        f"The user is adding a slide right after {after}. Its words below are NOT in the narration: the user's "
+        "voice reads them as a separate track while the narration waits, then the narration goes on with the "
+        "slide after it. Make the slide that shows these words, like the deck's other slides: a slide, or an "
+        "illustrated scene (data-kind=\"scene\") when the words describe a situation better shown than listed.",
+        "",
+        "ITS WORDS (read by the user's voice)",
+        text,
+        "",
+        "RULES",
+        f"- Return exactly one <section id=\"{iid}\" data-at=\"...\" data-kind=\"slide|scene\" ...>. Its data-at is "
+        f"the first words of the text above (e.g. \"{first}\").",
+        "- Follow every design rule and the look of the deck, like the slides around it (both shown below). Keep "
+        "everything inside the 1920x1080 slide with the usual margins.",
+        "- data-at on an element: an exact phrase copied from ITS WORDS above (not from the narration), or \"+1.5\" "
+        "for seconds after the slide starts. Parts come in as those words are said.",
+        ("- The presenter stands on the " + {"right": "right half", "left": "left half", "pip": "bottom-right corner",
+                                              "full": "whole frame"}.get((rec.get("host") or {}).get("layout"), "")
+         + " of this slide, speaking these words: leave that area empty, like the deck's other presenter slides "
+         "(the app sets data-host). Keep it about these words only."
+         if (rec.get("host") or {}).get("layout") in HOST_LAYOUTS else
+         "- No presenter on this slide (no data-host). Keep it about these words only."),
+        "Start your reply with one line: CHANGES: one sentence on the slide. Then the <section>.",
+        "",
+        f"=== The slide before it ({after}):\n" + current[i]["raw"],
+    ]
+    if i + 1 < len(current):
+        parts.append(f"\n=== The slide after it ({current[i + 1]['id']}):\n" + current[i + 1]["raw"])
+    blocks = _context_blocks(project, timeline) + [_plan_block(project, "CURRENT SLIDES\n" + index)]
+    status("newslide", f"{MODEL_LABEL} is making the new slide after {after}…", 0.2)
+
+    def prog(t):
+        if t.startswith("__retry__"):
+            status(message=f"{MODEL_LABEL}: {t[10:]}")
+
+    res = claude_call(client, blocks + [{"type": "text", "text": "\n".join(parts)}], max_tokens=24000,
+                      progress=prog, cancel=cancel)
+    project.add_usage(res["usage"])
+    got = split_sections(res["text"])
+    sec = next((x for x in got if x["id"] == iid), got[0] if got else None)
+    if sec is None:
+        raise RuntimeError("Claude returned no slide. Press ✨ Make the slide again.")
+    insert_set_html(project, iid, sec["raw"])
+    m = re.search(r"CHANGES:\s*(.+)", res["text"].split("<section", 1)[0])
+    summary = m.group(1).strip()[:300] if m else ""
+    log(f"📝 New slide {iid} after {after} made (${usage_cost(res['usage']):.2f})" + (f": {summary}" if summary else ""))
+    return {"message": f"The new slide after {after} is ready." + (f" {summary}" if summary else "")}
+
+
 def run_create(project: Project, client, *, audio_src: Path, spoken_text: str, eleven_key: str,
                pauses: Callable, logos: list, images_dir: Path, cancel, status, log,
                test: Optional[dict] = None, presenter: Optional[dict] = None,
@@ -6226,15 +8108,20 @@ def regenerate_test(project: Project, client, cancel, status, log, *, start: flo
     if span is None:
         raise RuntimeError("That test clip would cover the whole narration. Pick a shorter one, "
                            "or build the rest of the video instead.")
-    placed = {}
+    placed, anchors = {}, {}
     try:
         old = {m["id"]: m for m in project.compile().get("slides") or []}
         for c in load_youtube(project.data)["clips"]:
             m = old.get(c.get("slide") or "")
             if m:
                 placed[c["id"]] = (float(m["t0"]) + float(m["t1"])) / 2
+        # A video slide follows the slide that ends where it starts (narration time).
+        for v in inserts_of(project.data):
+            m = old.get(v.get("after") or "")
+            if m:
+                anchors[v["id"]] = slide_narr_end(m, project.compile().get("clock"))
     except Exception:  # noqa: BLE001 - nothing to carry over
-        placed = {}
+        placed, anchors = {}, {}
     was = project.span()
     with project.lock:
         project.data["span"] = list(span)
@@ -6253,6 +8140,19 @@ def regenerate_test(project: Project, client, cancel, status, log, *, start: flo
         log(f"\U0001f9d1\u200d\U0001f4bc Explainer: presenter put back where you placed it: {', '.join(kept_host)}")
     n = project.add_version(sections, "rebuild", f"Test clip regenerated, {fmt_secs(span[0])}\u2013{fmt_secs(span[1])}"
                             + (f": {notes}" if notes else ""))
+    if anchors:
+        fresh = project.compile()
+        lag_clock = fresh.get("clock")
+        real = [m for m in fresh.get("slides") or [] if not m.get("insert")]
+
+        def follow(items):
+            for v in items:
+                at = anchors.get(v["id"])
+                if at is None or not real:
+                    continue
+                # The slide whose end (in narration time) is nearest the old one.
+                v["after"] = min(real, key=lambda m: abs(slide_narr_end(m, lag_clock) - at))["id"]
+        _inserts_mutate(project, follow)
     if placed:
         new = project.compile().get("slides") or []
 
@@ -6688,17 +8588,34 @@ def render_video(project: Project, page: Path, *, start: float, end: float, scal
             status(message=f"{label}: fitting clips into the frame…",
                    progress=lo + (hi - lo) * 0.97)
             laid = work / "with_clips.mp4"
+            # The corner presenter stays on top of the clips: its corner is laid back over them.
+            busy = [(float(c["offset"]), float(c["offset"]) + float(c["show"]) + max(0.0, float(c.get("tail") or 0)))
+                    for c in laid_clips]
+            tops = presenter_top_patches(host, float(start), dur, busy, work)
             _run(build_overlay_cmd(video, laid, laid_clips, int(round(STAGE_W * scale)),
-                                   int(round(STAGE_H * scale)), crf=crf))
+                                   int(round(STAGE_H * scale)), crf=crf, tops=tops))
             video = laid
         out.parent.mkdir(parents=True, exist_ok=True)
         tmp = out.with_suffix(".part.mp4")
-        paused = float(clock.get("intro_dur") or 0) > 0.02 or float(clock.get("end_dur") or 0) > 0.02
+        paused = (float(clock.get("gap_dur") or clock.get("intro_dur") or 0) > 0.02
+                  or float(clock.get("end_dur") or 0) > 0.02)
+        # Click sounds on checkmarks and list items (on unless turned off).
+        extra = []
+        if project.data.get("sfx", True):
+            try:
+                events = sfx_events(page)
+                track = work / "sfx.wav"
+                if events and sfx_track(events, float(start), dur, track):
+                    extra.append(track)
+            except Exception as e:      # the video renders without them
+                status(message=f"{label}: click sounds left out ({str(e)[:120]})")
         if paused:
             sliced = _slice_clock(clock, float(start), dur)
-            _run(build_paused_mux_cmd(video, project.dir / "narration.wav", tmp, sliced, yclips + books))
+            talks = insert_audio_plan(project, compiled_now, float(start), float(start) + dur)
+            _run(build_paused_mux_cmd(video, project.dir / "narration.wav", tmp, sliced, yclips + books + talks,
+                                      extra=extra))
         else:
-            _run(build_mux_cmd(video, project.dir / "narration.wav", tmp, start, dur, yclips))
+            _run(build_mux_cmd(video, project.dir / "narration.wav", tmp, start, dur, yclips, extra=extra))
         tmp.replace(out)
         return out
     finally:
@@ -6862,19 +8779,61 @@ def run_look_test(project: "Project", look: str, status: Callable, cancel: threa
     span = prepare_look_test(project, look, seconds=seconds, clips=clips, articles=articles)
     compiled = project.compile()
     page = write_page(project, compiled, "render", "look_test.html")
-    rel = f"working/look_test_{film_look_key(look)}.mp4"
+    look = film_look_key(look)
+    # Every test is kept (the user compares looks and versions), each in its
+    # own file under working/look_tests/. look_test stays the newest one.
+    stamp = time.strftime("%Y%m%d_%H%M%S")
+    rel = f"{LOOK_TEST_DIR}/{look}_{stamp}.mp4"
     out = project.dir / rel
-    status(message=f"Drawing the {film_look_key(look)} test…", progress=0.04)
+    status(message=f"Drawing the {look} test…", progress=0.04)
     draw = render or render_look_clip
     draw(project, page, out, span["start"], span["end"], status, cancel)
-    rec = {"look": film_look_key(look), "path": rel, "seconds": span["seconds"],
+    rec = {"id": f"{look}_{stamp}", "look": look, "path": rel, "seconds": span["seconds"],
            "start": span["start"], "end": span["end"], "features": span["features"],
-           "created": time.time()}
+           "version": project.data.get("current"), "created": time.time()}
     with project.lock:
         project.data["look_test"] = rec
+        kept = [t for t in (project.data.get("look_tests") or []) if isinstance(t, dict) and t.get("id") != rec["id"]]
+        project.data["look_tests"] = kept + [rec]
     project.save()
-    return {"message": f"Look test ready ({span['seconds']:.0f}s, {film_look_key(look)})",
+    return {"message": f"Look test ready ({span['seconds']:.0f}s, {look})",
             "file": rel, "look_test": rec}
+
+
+LOOK_TEST_DIR = "working/look_tests"
+
+
+def look_test_list(project: "Project") -> list:
+    """Saved look tests whose file is still there, newest first.
+
+    A test from before the list (one file per look, working/look_test_<look>.mp4)
+    is shown too.
+    """
+    tests = [dict(t) for t in (project.data.get("look_tests") or []) if isinstance(t, dict) and t.get("path")]
+    legacy = project.data.get("look_test")
+    if isinstance(legacy, dict) and legacy.get("path") and not any(t["path"] == legacy["path"] for t in tests):
+        tests.append(dict(legacy, id=legacy.get("id") or f"{legacy.get('look') or 'look'}_saved"))
+    tests = [t for t in tests if (project.dir / t["path"]).is_file()]
+    tests.sort(key=lambda t: float(t.get("created") or 0), reverse=True)
+    return tests
+
+
+def remove_look_test(project: "Project", test_id: str) -> None:
+    """Delete one saved look test and its file."""
+    hit = next((t for t in look_test_list(project) if t.get("id") == test_id), None)
+    if hit is None:
+        raise ValueError("That test is no longer in the list.")
+    path = (project.dir / hit["path"]).resolve()
+    if project.dir.resolve() in path.parents and path.suffix == ".mp4":
+        path.unlink(missing_ok=True)
+    with project.lock:
+        project.data["look_tests"] = [t for t in (project.data.get("look_tests") or [])
+                                      if isinstance(t, dict) and t.get("path") != hit["path"]]
+        legacy = project.data.get("look_test")
+        if isinstance(legacy, dict) and legacy.get("path") == hit["path"]:
+            rest = project.data["look_tests"]
+            project.data["look_test"] = rest[-1] if rest else None
+    project.save()
 
 
 def contact_sheet(pngs: list, labels: list, cols: int = 4, width: int = 480) -> bytes:
@@ -6911,11 +8870,22 @@ def phone_copy(src: Path, out: Path) -> Path:
     return out
 
 
+def look_for_slides(look: str) -> bool:
+    """Can this look draw a real video's slides? Every look can: the board looks
+    recolour them, the 3D looks lay them on a surface in their world."""
+    return film_look_key(look) in FILM_LOOKS
+
+
+def project_look(project: "Project") -> str:
+    """The look a project's pages use."""
+    return film_look_key(None, project.data.get("film_look"))
+
+
 def write_page(project: Project, compiled: dict, mode: str, name: str) -> Path:
     page = project.dir / "pages" / name
     page.parent.mkdir(parents=True, exist_ok=True)
     style = visual_style_key(None, project.data.get("visual_style"))
-    look = film_look_key(None, project.data.get("film_look"))
+    look = project_look(project)
     import explainer_articles as _articles
     article_layer, emphasis_layer = _articles.page_layers(project, compiled)
     # Clips are laid on by ffmpeg after the frames are drawn; the page only
@@ -6924,10 +8894,38 @@ def write_page(project: Project, compiled: dict, mode: str, name: str) -> Path:
     page.write_text(page_html(compiled, mode=mode, title=project.data.get("title") or "Explainer",
                               host=project.page_host(compiled), clips=clips,
                               visual={"style": style}, film_look=look, words=load_words(project),
+                              photos=photo_payloads(project),
                               articles=article_layer, emphasis=emphasis_layer,
-                              demos=demo_payloads(compiled, load_youtube(project.data)["clips"], mode)),
+                              demos=demo_payloads(compiled, load_youtube(project.data)["clips"], mode),
+                              scenes3d=scenes3d_for(project, compiled, look),
+                              props3d=props3d_for(project, look)),
                     encoding="utf-8")
     return page
+
+
+def scenes3d_for(project: "Project", compiled: dict, look: Optional[str] = None,
+                 n: Optional[int] = None) -> list:
+    """A version's up-to-date 3D scenes, when the look is a 3D look."""
+    if film_look_key(look if look is not None else project_look(project)) not in THREE_LOOKS:
+        return []
+    import explainer_scenes3d as _s3d
+    try:
+        return _s3d.payload(project, compiled, n)
+    except Exception as e:      # a broken description must not stop a render
+        print(f"3D scenes skipped: {e}", file=sys.stderr)
+        return []
+
+
+def props3d_for(project: "Project", look: Optional[str] = None) -> list:
+    """The props Claude picked to stand around the board in a 3D look."""
+    if film_look_key(look if look is not None else project_look(project)) not in THREE_LOOKS:
+        return []
+    import explainer_scenes3d as _s3d
+    try:
+        return _s3d.world_props(project)
+    except Exception as e:
+        print(f"3D props skipped: {e}", file=sys.stderr)
+        return []
 
 
 def _cli(argv: list) -> int:

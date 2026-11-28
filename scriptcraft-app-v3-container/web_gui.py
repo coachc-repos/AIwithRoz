@@ -118,6 +118,8 @@ def _hydrate_env_from_settings() -> None:
             "x_access_token": "X_ACCESS_TOKEN",
             "x_access_secret": "X_ACCESS_SECRET",
             "x_bearer_token": "X_BEARER_TOKEN",
+            # Saved by 🔗 Reconnect LinkedIn; replaces an expired .env token.
+            "linkedin_access_token": "LINKEDIN_ACCESS_TOKEN",
         }
         for setting_key, env_var in mapping.items():
             val = (s.get(setting_key) or "").strip()
@@ -7607,6 +7609,86 @@ def _linkedin_configured() -> bool:
     return bool(_linkedin_token())
 
 
+# 🔗 Reconnect LinkedIn: member tokens last about 60 days and LinkedIn renews
+# them automatically only for approved partner apps. So the GUI runs the
+# normal sign-in (OAuth 2.0 authorization code) with the app's
+# LINKEDIN_CLIENT_ID / LINKEDIN_CLIENT_SECRET, and saves the new token in the
+# settings file, like a key saved in the API Keys dialog (it overrides .env).
+# The app's Auth settings on LinkedIn must list the redirect URL once.
+LINKEDIN_SCOPES = "openid profile w_member_social"
+_LINKEDIN_OAUTH_STATES = {}      # state -> {"at": time, "redirect_uri": ...}
+_LINKEDIN_INTROSPECT = {}        # token sha -> (checked at, result)
+
+
+def _linkedin_app_creds():
+    return ((os.getenv("LINKEDIN_CLIENT_ID") or "").strip(),
+            (os.getenv("LINKEDIN_CLIENT_SECRET") or "").strip())
+
+
+def _linkedin_redirect_uri() -> str:
+    fixed = (os.getenv("LINKEDIN_REDIRECT_URI") or "").strip()
+    if fixed:
+        return fixed
+    return request.host_url.rstrip("/") + "/api/linkedin/callback"
+
+
+def _linkedin_token_info(token: str) -> dict:
+    """Is the token still good, and until when? {"expired": bool|None, "expires_at": epoch|None}.
+
+    Uses the saved expiry from a reconnect when it is for this token;
+    otherwise asks LinkedIn's token introspection (cached 10 minutes).
+    None means unknown (no app credentials, or LinkedIn did not answer).
+    """
+    import hashlib
+    if not token:
+        return {"expired": None, "expires_at": None}
+    sha = hashlib.sha256(token.encode()).hexdigest()
+    s = _load_scriptcraft_settings()
+    if s.get("linkedin_access_token") == token and s.get("linkedin_token_expires_at"):
+        at = float(s["linkedin_token_expires_at"])
+        return {"expired": at <= time.time(), "expires_at": at}
+    hit = _LINKEDIN_INTROSPECT.get(sha)
+    if hit and time.time() - hit[0] < 600:
+        return hit[1]
+    info = {"expired": None, "expires_at": None}
+    cid, secret = _linkedin_app_creds()
+    if cid and secret:
+        try:
+            r = requests.post("https://www.linkedin.com/oauth/v2/introspectToken",
+                              data={"client_id": cid, "client_secret": secret, "token": token},
+                              timeout=15)
+            if r.status_code == 200:
+                d = r.json() or {}
+                exp = d.get("expires_at")
+                active = d.get("active")
+                info = {"expired": (not active) if isinstance(active, bool) else None,
+                        "expires_at": float(exp) if exp else None}
+            else:
+                logger.info("LinkedIn introspect %s: %s", r.status_code, r.text[:160])
+        except Exception as e:
+            logger.info("LinkedIn introspect failed: %s", e)
+    _LINKEDIN_INTROSPECT[sha] = (time.time(), info)
+    return info
+
+
+def _linkedin_callback_page(ok: bool, message: str) -> Response:
+    """The small page the LinkedIn sign-in comes back to. It closes itself when it worked."""
+    import html as _html
+    color = "#34d399" if ok else "#f87171"
+    body = (
+        "<!doctype html><meta charset='utf-8'><title>LinkedIn</title>"
+        "<body style='font-family:system-ui;background:#0f172a;color:#e2e8f0;display:flex;"
+        "align-items:center;justify-content:center;height:100vh;margin:0'>"
+        f"<div style='max-width:520px;padding:24px;line-height:1.5'><h2 style='color:{color};margin-top:0'>"
+        f"{'✅ LinkedIn connected' if ok else '❌ LinkedIn not connected'}</h2>"
+        f"<p>{_html.escape(message)}</p><p style='color:#94a3b8'>You can close this tab.</p></div>"
+        + ("<script>try{window.opener&&window.opener.postMessage({linkedin:'connected'},location.origin)}catch(e){}"
+           "setTimeout(function(){window.close()},2500)</script>" if ok else "")
+        + "</body>"
+    )
+    return make_response(body, 200 if ok else 400)
+
+
 # LinkedIn posts go out from a personal profile that promotes the @AIwithRoz
 # channel but did not create it, so a draft never says "my" ("my new video" ->
 # "the new video"). Quoted titles are left as written.
@@ -7678,12 +7760,97 @@ def _generate_linkedin_post(mode: str, title: str = "", youtube_url: str = "",
 
 @app.route("/api/linkedin/status", methods=["GET"])
 def api_linkedin_status():
-    """Report whether @AIwithRoz LinkedIn posting is configured (token present)."""
+    """Report whether @AIwithRoz LinkedIn posting is configured, and whether the token still works."""
+    token = _linkedin_token()
+    info = _linkedin_token_info(token) if token else {"expired": None, "expires_at": None}
+    cid, secret = _linkedin_app_creds()
+    at = info.get("expires_at")
     return jsonify({
         "success": True,
-        "configured": _linkedin_configured(),
+        "configured": bool(token),
         "account": LINKEDIN_ACCOUNT_HANDLE,
+        "expired": info.get("expired"),
+        "expires_at": at,
+        "days_left": (max(0, int((at - time.time()) // 86400)) if at else None),
+        # Reconnect needs the app's client ID + secret, and (like the API keys)
+        # this computer or a signed-in browser.
+        "can_reconnect": bool(cid and secret) and _key_access_denied() is None,
+        "redirect_uri": _linkedin_redirect_uri(),
+        "connected_at": _load_scriptcraft_settings().get("linkedin_connected_at"),
     })
+
+
+@app.route("/api/linkedin/connect", methods=["GET"])
+def api_linkedin_connect():
+    """🔗 Reconnect LinkedIn: send the browser to LinkedIn's sign-in page."""
+    denied = _key_access_denied()
+    if denied:
+        return denied
+    cid, secret = _linkedin_app_creds()
+    if not (cid and secret):
+        return _linkedin_callback_page(False, "LINKEDIN_CLIENT_ID and LINKEDIN_CLIENT_SECRET are not set in .env, "
+                                              "so the app cannot ask LinkedIn for a new token.")
+    import secrets as _secrets
+    from flask import redirect as _redirect
+    now = time.time()
+    for k in [k for k, v in _LINKEDIN_OAUTH_STATES.items() if now - v["at"] > 900]:
+        _LINKEDIN_OAUTH_STATES.pop(k, None)
+    state = _secrets.token_urlsafe(24)
+    redirect_uri = _linkedin_redirect_uri()
+    _LINKEDIN_OAUTH_STATES[state] = {"at": now, "redirect_uri": redirect_uri}
+    query = urllib.parse.urlencode({
+        "response_type": "code", "client_id": cid, "redirect_uri": redirect_uri,
+        "state": state, "scope": LINKEDIN_SCOPES,
+    })
+    return _redirect("https://www.linkedin.com/oauth/v2/authorization?" + query)
+
+
+@app.route("/api/linkedin/callback", methods=["GET"])
+def api_linkedin_callback():
+    """LinkedIn sends the browser back here with a one-time code; trade it for a token and save it."""
+    denied = _key_access_denied()
+    if denied:
+        return denied
+    if request.args.get("error"):
+        why = request.args.get("error_description") or request.args.get("error")
+        return _linkedin_callback_page(False, f"LinkedIn said: {why}")
+    state = request.args.get("state") or ""
+    pending = _LINKEDIN_OAUTH_STATES.pop(state, None)
+    if not pending or time.time() - pending["at"] > 900:
+        return _linkedin_callback_page(False, "This sign-in link is old or was already used. "
+                                              "Press 🔗 Reconnect LinkedIn again.")
+    code = request.args.get("code") or ""
+    cid, secret = _linkedin_app_creds()
+    try:
+        r = requests.post("https://www.linkedin.com/oauth/v2/accessToken", data={
+            "grant_type": "authorization_code", "code": code, "redirect_uri": pending["redirect_uri"],
+            "client_id": cid, "client_secret": secret,
+        }, timeout=20)
+        d = r.json() if r.content else {}
+    except Exception as e:
+        logger.error(f"❌ LinkedIn token exchange failed: {e}")
+        return _linkedin_callback_page(False, f"Could not reach LinkedIn: {e}")
+    token = (d.get("access_token") or "").strip()
+    if r.status_code != 200 or not token:
+        logger.error(f"❌ LinkedIn token exchange {r.status_code}: {str(d)[:200]}")
+        return _linkedin_callback_page(False, "LinkedIn did not give a token: "
+                                              + str(d.get("error_description") or d.get("error") or r.status_code))
+    expires_at = time.time() + float(d.get("expires_in") or 0) if d.get("expires_in") else None
+    settings = _load_scriptcraft_settings()
+    settings["linkedin_access_token"] = token
+    settings["linkedin_token_expires_at"] = expires_at
+    settings["linkedin_connected_at"] = time.time()
+    if not _save_scriptcraft_settings(settings):
+        return _linkedin_callback_page(False, "The new token could not be saved in the settings file.")
+    os.environ["LINKEDIN_ACCESS_TOKEN"] = token
+    _LINKEDIN_AUTHOR_CACHE.clear()
+    _LINKEDIN_INTROSPECT.clear()
+    granted = set((d.get("scope") or "").replace(",", " ").split())
+    logger.info("🔗 LinkedIn reconnected; token saved (scopes: %s)", " ".join(sorted(granted)) or "?")
+    until = datetime.fromtimestamp(expires_at).strftime("%B %d, %Y").replace(" 0", " ") if expires_at else "LinkedIn's usual 60 days"
+    note = "" if (not granted or "w_member_social" in granted) else " LinkedIn did not grant posting (w_member_social), so posts may still fail."
+    return _linkedin_callback_page(True, f"The new token is saved and works until {until}. "
+                                         f"Go back to ScriptCraft and press Post again.{note}")
 
 
 @app.route("/api/linkedin/generate", methods=["POST"])
@@ -7720,8 +7887,9 @@ def api_linkedin_post():
     if not token:
         return jsonify({
             "success": False,
-            "error": ("LinkedIn is not configured. Set LINKEDIN_ACCESS_TOKEN "
-                      "in the root .env (scope: w_member_social)."),
+            "reconnect": True,
+            "error": ("LinkedIn is not connected. Press 🔗 Reconnect LinkedIn, or set "
+                      "LINKEDIN_ACCESS_TOKEN in the root .env (scope: w_member_social)."),
         }), 500
     author = _linkedin_resolve_author(token)
     if not author:
@@ -7762,6 +7930,18 @@ def api_linkedin_post():
             logger.info(f"✅ Posted to LinkedIn (@{LINKEDIN_ACCOUNT_HANDLE}): {url}")
             return jsonify({"success": True, "post_id": post_id, "url": url})
         logger.error(f"❌ LinkedIn API {r.status_code}: {r.text[:300]}")
+        if r.status_code == 401:
+            # EXPIRED_ACCESS_TOKEN / REVOKED_ACCESS_TOKEN / INVALID_ACCESS_TOKEN:
+            # a new sign-in fixes all of them.
+            _LINKEDIN_INTROSPECT.clear()
+            expired = "EXPIRED" in r.text.upper()
+            return jsonify({
+                "success": False,
+                "reconnect": True,
+                "error": ("The LinkedIn sign-in has " + ("expired" if expired else "stopped working")
+                          + " (LinkedIn tokens last about 60 days). Press 🔗 Reconnect LinkedIn, "
+                          "sign in, then press Post again. Your draft stays here."),
+            }), 401
         return jsonify({
             "success": False,
             "error": f"LinkedIn API {r.status_code}: {r.text[:200]}",
@@ -9344,8 +9524,8 @@ def _eleven_error(resp) -> str:
     if code == "quota_exceeded":
         return f"Your ElevenLabs account doesn't have enough credits left. {msg}".strip()
     if code == "missing_permissions":
-        return (f"{msg} In ElevenLabs → Developers → API Keys, turn on Text to Speech "
-                "and Voices (read) for this key.").strip()
+        return (f"{msg} In ElevenLabs → Developers → API Keys, turn on Text to Speech, "
+                "Voice Changer and Voices (read) for this key.").strip()
     if status == 401:
         return f"ElevenLabs rejected the API key (401). {msg}".strip()
     return f"ElevenLabs error {status}: {msg or 'no details'}"
@@ -9667,7 +9847,8 @@ def _eleven_set(job_id: str, **kw) -> None:
 
 def _eleven_run(job_id: str, key: str, voice_id: str, voice_name: str, model_id: str,
                 chunks: list, out_path: Path, similarity: float = ELEVEN_DEFAULT_SIMILARITY,
-                clone_strength: Optional[float] = None) -> None:
+                clone_strength: Optional[float] = None, revoice: bool = False,
+                revoice_noise: bool = False) -> None:
     started = time.time()
     total = len(chunks)
     try:
@@ -9695,6 +9876,21 @@ def _eleven_run(job_id: str, key: str, voice_id: str, voice_name: str, model_id:
         out_path.with_name(out_path.stem + ".voice.json").write_text(json.dumps(
             {"voice_id": voice_id, "voice_name": voice_name, "model_id": model_id,
              "similarity": similarity, "clone_strength": clone_strength}), encoding="utf-8")
+        # Clean up the sound: the Voice Changer reads it again (the v4 reading
+        # is kept for Undo). If that fails, the v4 MP3 stays as it is.
+        revoiced, revoice_error = None, ""
+        if revoice:
+            _eleven_set(job_id, message="Cleaning up the sound (ElevenLabs Voice Changer)…")
+            try:
+                revoiced = _eleven_revoice_in_place(
+                    None, out_path, key, voice_id, similarity, revoice_noise,
+                    progress=lambda k, n: _eleven_set(
+                        job_id, message=f"Cleaning up the sound (ElevenLabs Voice Changer): piece {k + 1} of {n}…"))
+                revoiced = {k: revoiced[k] for k in ("pieces", "credits", "noise", "n")}
+            except Exception as e:
+                revoice_error = _redact_secret(str(e), key)
+                logger.warning(f"⚠️ Voiceover sound not cleaned up ({revoice_error}); "
+                               "the Eleven v4 MP3 is saved as it was")
         size = out_path.stat().st_size
         seconds = int(round(_audio_seconds(out_path)))
         elapsed = time.time() - started
@@ -9702,6 +9898,7 @@ def _eleven_run(job_id: str, key: str, voice_id: str, voice_name: str, model_id:
                     f"~{seconds // 60}:{seconds % 60:02d}, {elapsed:.0f}s)")
         _eleven_set(job_id, status="done", path=str(out_path), size=size,
                     audio_seconds=seconds, elapsed=round(elapsed), leveled=level,
+                    revoiced=revoiced, revoice_error=revoice_error,
                     message=f"Saved {out_path.name}")
     except Exception as e:
         err = _redact_secret(str(e), key)
@@ -9765,6 +9962,10 @@ def elevenlabs_voices():
             "similarity": settings.get("elevenlabs_similarity", ELEVEN_DEFAULT_SIMILARITY),
             "clone_strength": settings.get("elevenlabs_clone_strength", 0.0),
             "clone_strength_models": sorted(ELEVEN_CLONE_STRENGTH_MODELS),
+            "revoice": bool(settings.get("elevenlabs_revoice", True)),
+            "revoice_noise": bool(settings.get("elevenlabs_revoice_noise", False)),
+            "revoice_models": sorted(ELEVEN_REVOICE_FOR_MODELS),
+            "revoice_credits_per_min": ELEVEN_REVOICE_CREDITS_PER_MIN,
         })
     except Exception as e:
         logger.error(f"❌ ElevenLabs voices failed: {e}")
@@ -9817,6 +10018,9 @@ def elevenlabs_tts_start():
     clone_strength = round(clone_strength, 2)
     # Only Eleven v4 has Clone Strength; other models keep the voice's settings.
     send_clone = clone_strength if model_id in ELEVEN_CLONE_STRENGTH_MODELS else None
+    revoice_on = data.get("revoice") not in (False, "false", 0, "0", None)
+    revoice_noise = data.get("revoice_noise") in (True, "true", 1, "1")
+    revoice = revoice_on and model_id in ELEVEN_REVOICE_FOR_MODELS
     try:
         text, source = _eleven_script_text(data)
     except Exception as e:
@@ -9840,6 +10044,8 @@ def elevenlabs_tts_start():
     settings.update(elevenlabs_voice_id=voice_id, elevenlabs_voice_name=voice_name,
                     elevenlabs_model_id=model_id, elevenlabs_similarity=similarity,
                     elevenlabs_clone_strength=clone_strength)
+    if model_id in ELEVEN_REVOICE_FOR_MODELS:
+        settings.update(elevenlabs_revoice=revoice_on, elevenlabs_revoice_noise=revoice_noise)
     _save_scriptcraft_settings(settings)
 
     job_id = uuid.uuid4().hex
@@ -9849,16 +10055,18 @@ def elevenlabs_tts_start():
     _eleven_set(job_id, status="running", created=time.time(), total=len(chunks), done=0,
                 chars=len(text), words=len(text.split()), source=source, voice=voice_name,
                 model=model_id, similarity=similarity, clone_strength=send_clone,
-                message="Starting…")
+                revoice=revoice, message="Starting…")
     logger.info(f"🎙️ ElevenLabs voiceover for {title[:60]!r}: {len(text):,} chars in "
                 f"{len(chunks)} part(s), voice {voice_name!r}, {model_id}, "
                 f"similarity {similarity:.0%}"
-                + (f", clone strength {send_clone:.0%}" if send_clone is not None else ""))
+                + (f", clone strength {send_clone:.0%}" if send_clone is not None else "")
+                + (", then the sound cleaned up (Voice Changer"
+                   + (", background noise removed)" if revoice_noise else ")") if revoice else ""))
     _threading.Thread(target=_eleven_run, daemon=True,
                       args=(job_id, key, voice_id, voice_name, model_id, chunks, out_path,
-                            similarity, send_clone)).start()
+                            similarity, send_clone, revoice, revoice_noise)).start()
     return jsonify({"success": True, "job_id": job_id, "parts": len(chunks),
-                    "chars": len(text), "source": source})
+                    "chars": len(text), "source": source, "revoice": revoice})
 
 
 @app.route("/api/elevenlabs/tts/<job_id>", methods=["GET"])
@@ -10138,10 +10346,11 @@ def _eleven_fix_trim(raw: Path, out: Path) -> None:
                     "-ar", "44100", "-ac", "1", str(out)], check=True, capture_output=True, timeout=120)
 
 
-def _eleven_fix_refresh(title: str, mp3: Path, cuts: dict) -> "tuple[list, list]":
+def _eleven_fix_refresh(title: str, mp3: Path, cuts: Optional[dict]) -> "tuple[list, list]":
     """Give the Explainer projects made from this MP3 its new copy (same
     length, so their word timings stand). Returns (projects updated,
-    presenter clips that overlap the changed stretch: their lip-sync is off)."""
+    presenter clips that overlap the changed stretch: their lip-sync is off).
+    cuts None: the words kept their times (a re-voice), so no clip is off."""
     updated, clips = [], []
     for p in _eleven_fix_projects(title, mp3):
         wav, m4a = p.dir / "narration.fix.wav", p.dir / "narration.fix.m4a"
@@ -10151,6 +10360,8 @@ def _eleven_fix_refresh(title: str, mp3: Path, cuts: dict) -> "tuple[list, list]
         p.data["loudness"] = loud
         p.save()
         updated.append(p.id)
+        if cuts is None:
+            continue
         for k, part in enumerate(sorted((p.host() or {}).get("parts") or [], key=lambda x: x["offset"]), 1):
             t0, t1 = float(part["offset"]), float(part["offset"]) + float(part["seconds"])
             if t0 < cuts["b"] and t1 > cuts["a"]:
@@ -10191,6 +10402,7 @@ def elevenlabs_fix_files():
         mp3 = _voiceover_dir(title) / f["name"]
         f["has_text"] = mp3.with_suffix(".txt").is_file()
         f["fixes"] = len(_eleven_fix_history(mp3))
+        f["cleaned"] = bool(_eleven_revoice_entry(mp3))
     return jsonify({"success": True, "files": files})
 
 
@@ -10217,7 +10429,8 @@ def elevenlabs_fix_load():
     sents = [{k: s[k] for k in ("i", "text", "start", "end")} for s in _eleven_sentences(words)]
     return jsonify({"success": True, "file": mp3.name, "seconds": round(_audio_seconds(mp3), 2),
                     "timing": source, "sentences": sents, "voice": voice,
-                    "history": _eleven_fix_history(mp3),
+                    "history": _eleven_fix_history(mp3), "cleaned": bool(_eleven_revoice_entry(mp3)),
+                    "revoice_credits_per_min": ELEVEN_REVOICE_CREDITS_PER_MIN,
                     "explainers": [p.id for p in _eleven_fix_projects(title, mp3)]})
 
 
@@ -10277,13 +10490,18 @@ def elevenlabs_fix_take():
                 raise
             logger.info("🎙️ Voiceover fix: this model takes no surrounding text; reading without it")
             audio, _rid = _eleven_tts_part(key, voice_id, model_id, text, [], vs)
+        # The MP3's sound was cleaned up: the take gets the same treatment, so it sounds the same.
+        cleaned = _eleven_revoice_entry(mp3)
+        if cleaned and model_id in ELEVEN_REVOICE_FOR_MODELS:
+            audio = _eleven_revoice_bytes(audio, key, voice_id, similarity, bool(cleaned.get("noise")))
         folder = _eleven_fix_dir(mp3)
         folder.mkdir(parents=True, exist_ok=True)
         for old in list(folder.glob("take_*")):     # only the newest take can be used
             old.unlink(missing_ok=True)
         tid = uuid.uuid4().hex[:12]
         with tempfile.TemporaryDirectory() as td:
-            raw, wav = Path(td) / "take.mp3", Path(td) / "take.wav"
+            raw = Path(td) / ("take_raw.wav" if audio[:4] == b"RIFF" else "take_raw.mp3")
+            wav = Path(td) / "take.wav"
             raw.write_bytes(audio)
             _eleven_fix_trim(raw, wav)
             try:
@@ -10293,21 +10511,23 @@ def elevenlabs_fix_take():
             except RuntimeError:
                 gain = 0.0
             fit = _eleven_fix_splice(mp3, wav, cuts, gain, folder / f"take_{tid}.mp3")
-            shutil.copyfile(raw, folder / f"take_{tid}_raw.mp3")
+            shutil.copyfile(raw, folder / f"take_{tid}_raw{raw.suffix}")
         p0, p1 = max(0.0, cuts["a"] - _ELEVEN_FIX_PAD), min(duration, cuts["b"] + _ELEVEN_FIX_PAD)
         _eleven_fix_clip(mp3, p0, p1, folder / f"take_{tid}_before.mp3")
         _eleven_fix_clip(folder / f"take_{tid}.mp3", p0, p1, folder / f"take_{tid}_after.mp3")
         st = mp3.stat()
         meta = {"take": tid, "first": first, "last": last, "text": text, "cuts": cuts, "gain_db": round(gain, 1),
                 **fit, "chars": len(text), "voice_id": voice_id, "model_id": model_id, "similarity": similarity,
-                "clone_strength": send_clone, "context": sorted(context), "mp3_size": st.st_size,
+                "clone_strength": send_clone, "context": sorted(context), "cleaned": bool(cleaned),
+                "mp3_size": st.st_size,
                 "mp3_mtime": st.st_mtime, "created": time.time()}
         (folder / f"take_{tid}.json").write_text(json.dumps(meta), encoding="utf-8")
         logger.info(f"🎙️ Voiceover fix take for {mp3.name}: sentences {first + 1}-{last + 1} "
                     f"({_fmt_mmss(cuts['a'])}-{_fmt_mmss(cuts['b'])}, {len(text):,} chars), fitted x{fit['ratio']}, "
-                    f"{gain:+.1f} dB")
+                    f"{gain:+.1f} dB" + (", sound cleaned up like the MP3" if cleaned else ""))
         q = f"title={urllib.parse.quote(title)}&file={urllib.parse.quote(mp3.name)}"
         return jsonify({"success": True, "take": tid, "chars": len(text), "ratio": fit["ratio"],
+                        "cleaned": bool(cleaned),
                         "gain_db": round(gain, 1), "start": cuts["a"], "end": cuts["b"],
                         "before": f"/api/elevenlabs/fix/audio?{q}&take={tid}&part=before",
                         "after": f"/api/elevenlabs/fix/audio?{q}&take={tid}&part=after",
@@ -10402,7 +10622,8 @@ def elevenlabs_fix_undo():
         for f in _eleven_fix_dir(mp3).glob("take_*"):
             f.unlink(missing_ok=True)
         _eleven_fix_save_history(mp3, history)
-        cuts = {"a": last["start"], "b": last["end"]}
+        # Undoing a clean-up keeps every word's time, so no presenter clip is off.
+        cuts = None if last.get("kind") == "revoice" else {"a": last["start"], "b": last["end"]}
         updated, clips = _eleven_fix_refresh(title, mp3, cuts)
         logger.info(f"↩️ Voiceover fix {last['n']} undone in {mp3.name}"
                     + (f"; Explainer narration updated ({', '.join(updated)})" if updated else ""))
@@ -10435,6 +10656,351 @@ def elevenlabs_fix_audio():
     resp = send_file(path, mimetype="audio/mpeg", conditional=True)
     resp.headers["Cache-Control"] = "no-store"
     return resp
+
+
+# ---- Clean up the sound: re-voice with the ElevenLabs Voice Changer ----
+# Eleven v4 stresses the right words, but with a professional voice clone it
+# hangs on after each phrase like a small room (measured ~7 dB more at 120 ms
+# than Multilingual v2, at any Clone Strength). Filters only shorten that tail
+# in the pauses; the echo under the words stays. The Voice Changer (speech to
+# speech, a Multilingual v2 model) reads the v4 MP3 again in the same voice:
+# it keeps the timing, stress and delivery (every word within 10 ms) and has
+# the older model's clean sound. A request takes up to 5 minutes, so the MP3
+# is cut at its quietest places into pieces under that. Each piece must come
+# back the same length (it is then padded or trimmed to the sample); the
+# pieces are joined with the volume evened out, and the MP3 is replaced in
+# place with the v4 reading kept for Undo (as a fix). So the Explainer's word
+# timings, slides and presenter clips stay as they are. Billed per minute of
+# audio (545 credits for 45 s, measured).
+ELEVEN_REVOICE_MODEL = "eleven_multilingual_sts_v2"
+ELEVEN_REVOICE_FOR_MODELS = {"eleven_v4"}   # offered (on by default) after these models
+ELEVEN_REVOICE_CREDITS_PER_MIN = 730
+_ELEVEN_REVOICE_PIECE = 280.0       # seconds a request at most (the limit is 300)
+_ELEVEN_REVOICE_SEARCH = 60.0       # a cut is looked for this far back from a piece's longest end
+_ELEVEN_REVOICE_QUIET = 0.4         # seconds: the quietest stretch this long sets what counts as a pause
+_ELEVEN_REVOICE_DRIFT = 0.25        # seconds a piece may come back longer or shorter (then fitted)
+_ELEVEN_REVOICE_SEED = 12345        # the same reading for the same piece
+_ELEVEN_REVOICE_SR = 44100
+_ELEVEN_STS_SETTING_KEYS = ("stability", "similarity_boost", "style", "use_speaker_boost")
+
+
+def _eleven_levels(src: Path) -> list:
+    """RMS level (dB) of every 10 ms of an audio file (-120 for silence)."""
+    import math
+    import subprocess
+    r = subprocess.run(["ffmpeg", "-nostats", "-hide_banner", "-i", str(src), "-af",
+                        "aresample=44100,asetnsamples=n=441:p=0,astats=metadata=1:reset=1,"
+                        "ametadata=print:key=lavfi.astats.Overall.RMS_level", "-f", "null", "-"],
+                       capture_output=True, text=True, timeout=900)
+    if r.returncode != 0:
+        raise RuntimeError(f"ffmpeg: {r.stderr.strip()[-300:]}")
+    out = []
+    for v in re.findall(r"RMS_level=(\S+)", r.stderr):
+        try:
+            x = float(v)
+        except ValueError:
+            x = -120.0
+        out.append(max(-120.0, x) if math.isfinite(x) else -120.0)
+    return out
+
+
+def _eleven_revoice_cuts(levels: list, seconds: float, piece: float = _ELEVEN_REVOICE_PIECE) -> list:
+    """Where to cut a voiceover so no piece is longer than `piece` seconds.
+    Each cut goes in the middle of the longest pause within the last
+    _ELEVEN_REVOICE_SEARCH s before the piece's longest end (the latest on a
+    tie): a pause is 10 ms steps within 10 dB of the quietest
+    _ELEVEN_REVOICE_QUIET s there. `levels`: dB every 10 ms."""
+    step = 0.01
+    win = max(1, int(round(_ELEVEN_REVOICE_QUIET / step)))
+    pre = [0.0]
+    for v in levels:
+        pre.append(pre[-1] + v)
+    cuts, start = [], 0.0
+    while seconds - start > piece:
+        hi = start + piece
+        lo = max(start + piece / 2, hi - _ELEVEN_REVOICE_SEARCH)
+        k0, k1 = int(lo / step), min(len(levels), int(hi / step))
+        cut = hi
+        if k1 - k0 > win:
+            thr = min((pre[k + win] - pre[k]) / win for k in range(k0, k1 - win + 1)) + 10.0
+            best, run0 = None, None
+            for k in range(k0, k1 + 1):
+                quiet = k < k1 and levels[k] <= thr
+                if quiet and run0 is None:
+                    run0 = k
+                elif not quiet and run0 is not None:
+                    if best is None or k - run0 >= best[1] - best[0]:
+                        best = (run0, k)
+                    run0 = None
+            if best:
+                cut = (best[0] + best[1]) / 2 * step
+        cut = round(min(hi, max(start + 1.0, cut)), 3)
+        cuts.append(cut)
+        start = cut
+    return cuts
+
+
+def _eleven_sts_settings(key: str, voice_id: str, similarity: Optional[float]) -> dict:
+    """The voice's saved settings a Voice Changer request takes, with this similarity."""
+    sim = ELEVEN_DEFAULT_SIMILARITY if similarity is None else float(similarity)
+    vs = _eleven_voice_settings(key, voice_id, sim)
+    return {k: vs[k] for k in _ELEVEN_STS_SETTING_KEYS if vs.get(k) is not None}
+
+
+def _eleven_sts(key: str, voice_id: str, audio: Path, voice_settings: dict,
+                noise: bool = False) -> "tuple[bytes, int]":
+    """One Voice Changer request: `audio` read again in the voice. Returns
+    (the audio: a WAV, or an MP3 where the plan has no WAV; credits charged).
+    Retries busy/5xx replies; raises RuntimeError with a plain message."""
+    url = f"{ELEVEN_API}/v1/voice-changer/{urllib.parse.quote(voice_id, safe='')}"
+    form = {"model_id": ELEVEN_REVOICE_MODEL, "seed": str(_ELEVEN_REVOICE_SEED),
+            "voice_settings": json.dumps({k: voice_settings[k] for k in _ELEVEN_STS_SETTING_KEYS
+                                          if voice_settings.get(k) is not None}),
+            "remove_background_noise": "true" if noise else "false"}
+    formats, f, last = ("wav_44100", "mp3_44100_192"), 0, ""
+    for wait in (0, 3, 8, 20):
+        if wait:
+            time.sleep(wait)
+        try:
+            with open(audio, "rb") as fh:
+                resp = requests.post(url, params={"output_format": formats[f]}, headers={"xi-api-key": key},
+                                     files={"audio": (Path(audio).name, fh, "audio/wav")}, data=form,
+                                     timeout=900)
+        except requests.exceptions.RequestException as e:
+            last = f"Could not reach ElevenLabs: {e}"
+            continue
+        if resp.status_code == 200 and resp.content:
+            try:
+                cost = int(resp.headers.get("character-cost") or 0)
+            except (TypeError, ValueError):
+                cost = 0
+            return resp.content, cost
+        last = _eleven_error(resp)
+        if f == 0 and resp.status_code in (400, 403, 422) and re.search(r"format|tier|plan|subscription", last, re.I):
+            f = 1                     # WAV output needs the Pro plan: MP3 instead
+            continue
+        if resp.status_code not in (429, 500, 502, 503, 504):
+            break
+    raise RuntimeError(_redact_secret(last, key))
+
+
+def _eleven_fit_wav(raw: Path, out: Path, n: int) -> None:
+    """`raw` as a mono 16-bit WAV of exactly n samples (silence added or the end trimmed)."""
+    import subprocess
+    r = subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(raw), "-af",
+                        f"aresample={_ELEVEN_REVOICE_SR},apad=whole_len={n},atrim=end_sample={n}",
+                        "-ac", "1", "-ar", str(_ELEVEN_REVOICE_SR), "-c:a", "pcm_s16le", "-bitexact", str(out)],
+                       capture_output=True, text=True, timeout=600)
+    if r.returncode != 0:
+        raise RuntimeError(f"ffmpeg: {r.stderr.strip()[-300:]}")
+
+
+def _eleven_revoice_file(src: Path, out: Path, key: str, voice_id: str, similarity: Optional[float] = None,
+                         noise: bool = False, progress: Optional[Callable] = None) -> dict:
+    """`src` (an Eleven v4 MP3) read again by the Voice Changer into `out`: an
+    MP3 of the same length to the sample, volume evened out. Returns
+    {pieces, credits, seconds, noise, drift_ms, level}."""
+    import subprocess
+    import tempfile
+    import wave
+    vs = _eleven_sts_settings(key, voice_id, similarity)
+    sr = _ELEVEN_REVOICE_SR
+    with tempfile.TemporaryDirectory() as td:
+        tdp = Path(td)
+        wav = tdp / "source.wav"
+        r = subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(src), "-ac", "1", "-ar", str(sr),
+                            "-c:a", "pcm_s16le", "-bitexact", str(wav)], capture_output=True, text=True, timeout=600)
+        if r.returncode != 0:
+            raise RuntimeError(f"Could not read {src.name}: {r.stderr.strip()[-300:]}")
+        with wave.open(str(wav), "rb") as w:
+            total = w.getnframes()
+        seconds = total / sr
+        bounds = [0] + [int(round(c * sr)) for c in _eleven_revoice_cuts(_eleven_levels(wav), seconds)] + [total]
+        n = len(bounds) - 1
+        names, credits, drift = [], 0, 0.0
+        with wave.open(str(wav), "rb") as w:
+            for k in range(n):
+                a, b = bounds[k], bounds[k + 1]
+                if progress:
+                    progress(k, n)
+                piece = tdp / f"in_{k:02d}.wav"
+                w.setpos(a)
+                with wave.open(str(piece), "wb") as o:
+                    o.setnchannels(1)
+                    o.setsampwidth(2)
+                    o.setframerate(sr)
+                    o.writeframes(w.readframes(b - a))
+                audio, cost = _eleven_sts(key, voice_id, piece, vs, noise)
+                raw = tdp / (f"raw_{k:02d}.wav" if audio[:4] == b"RIFF" else f"raw_{k:02d}.mp3")
+                raw.write_bytes(audio)
+                d = _audio_seconds(raw) - (b - a) / sr
+                if abs(d) > _ELEVEN_REVOICE_DRIFT:
+                    raise RuntimeError(f"The Voice Changer gave part {k + 1} of {n} back {abs(d):.2f} s "
+                                       f"{'longer' if d > 0 else 'shorter'}, so the words would move. "
+                                       "The voiceover was not changed.")
+                drift = max(drift, abs(d))
+                _eleven_fit_wav(raw, tdp / f"piece_{k:02d}.wav", b - a)
+                names.append(f"piece_{k:02d}.wav")
+                credits += cost
+                logger.info(f"🧼 Voice Changer part {k + 1}/{n}: {(b - a) / sr:.1f} s, {cost:,} credits, "
+                            f"came back {d * 1000:+.0f} ms")
+        level = _eleven_level(td, names, Path(out))
+    got = _audio_seconds(Path(out))
+    if abs(got - seconds) > 0.06:
+        Path(out).unlink(missing_ok=True)
+        raise RuntimeError(f"The cleaned-up MP3 is {got:.2f} s long, not {seconds:.2f} s. "
+                           "The voiceover was not changed.")
+    return {"pieces": n, "credits": credits, "seconds": round(seconds, 3), "noise": bool(noise),
+            "drift_ms": round(drift * 1000), "level": level}
+
+
+def _eleven_revoice_bytes(audio: bytes, key: str, voice_id: str, similarity: Optional[float],
+                          noise: bool = False) -> bytes:
+    """A short reading (a fix's take, MP3 bytes) through the Voice Changer: WAV (or MP3) bytes."""
+    import subprocess
+    import tempfile
+    with tempfile.TemporaryDirectory() as td:
+        src, wav = Path(td) / "take_v4.mp3", Path(td) / "take_v4.wav"
+        src.write_bytes(audio)
+        r = subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(src), "-ac", "1",
+                            "-ar", str(_ELEVEN_REVOICE_SR), "-c:a", "pcm_s16le", "-bitexact", str(wav)],
+                           capture_output=True, text=True, timeout=300)
+        if r.returncode != 0:
+            raise RuntimeError(f"ffmpeg: {r.stderr.strip()[-300:]}")
+        out, _cost = _eleven_sts(key, voice_id, wav, _eleven_sts_settings(key, voice_id, similarity), noise)
+        return out
+
+
+def _eleven_revoice_entry(mp3: Path) -> Optional[dict]:
+    """The clean-up this MP3 has had (its fix history entry), or None."""
+    return next((h for h in _eleven_fix_history(mp3) if h.get("kind") == "revoice"), None)
+
+
+def _eleven_revoice_in_place(title: Optional[str], mp3: Path, key: str, voice_id: str,
+                             similarity: Optional[float], noise: bool = False,
+                             progress: Optional[Callable] = None, wait: Optional[Callable] = None) -> dict:
+    """Clean up the sound of `mp3` in place. The MP3 before is kept as a fix
+    backup (Undo); with a title, the Explainer projects made from it get the
+    new narration. `wait` runs just before the MP3 is replaced. Returns what
+    _eleven_revoice_file did plus n, history and the projects updated."""
+    import shutil
+    folder = _eleven_fix_dir(mp3)
+    folder.mkdir(parents=True, exist_ok=True)
+    tmp = folder / "revoice.part.mp3"
+    try:
+        info = _eleven_revoice_file(mp3, tmp, key, voice_id, similarity, noise, progress)
+        if wait:
+            wait()
+        history = _eleven_fix_history(mp3)
+        n = (history[-1]["n"] if history else 0) + 1
+        backup = folder / f"before_fix_{n:02d}.mp3"
+        shutil.copy2(mp3, backup)
+        tmp.replace(mp3)
+    finally:
+        tmp.unlink(missing_ok=True)
+    for f in folder.glob("take_*"):     # takes were made against the old sound
+        f.unlink(missing_ok=True)
+    history.append({"n": n, "kind": "revoice", "first": 0, "last": -1,
+                    "text": "Sound cleaned up (ElevenLabs Voice Changer"
+                            + (", background noise removed)" if noise else ")"),
+                    "start": 0.0, "end": round(info["seconds"], 2), "ratio": 1.0, "backup": backup.name,
+                    "credits": info["credits"], "noise": bool(noise),
+                    "when": datetime.now().isoformat(timespec="seconds")})
+    _eleven_fix_save_history(mp3, history)
+    updated = _eleven_fix_refresh(title, mp3, None)[0] if title else []
+    lv = info.get("level") or {}
+    logger.info(f"🧼 Sound cleaned up in {mp3.name}: {info['pieces']} part(s), {info['credits']:,} credits, "
+                f"lengths within {info['drift_ms']} ms, {lv.get('after', '?')} LUFS; the reading before it is kept "
+                f"as {backup.name}" + (f"; Explainer narration updated ({', '.join(updated)})" if updated else ""))
+    return {**info, "n": n, "history": history, "explainers": updated}
+
+
+def _eleven_revoice_job(job_id: str, title: str, mp3: Path, key: str, voice_id: str,
+                        similarity: Optional[float], noise: bool) -> None:
+    started = time.time()
+
+    def wait():   # an Explainer job made from this MP3 started meanwhile: let it finish first
+        t0 = time.time()
+        while _eleven_fix_guard(title, mp3):
+            if time.time() - t0 > 3600:
+                raise RuntimeError("An Explainer job made from this voiceover is still running after an hour, "
+                                   "so the voiceover was not changed. Try again when it is done.")
+            _eleven_set(job_id, message="Waiting for the Explainer job made from this voiceover to finish…")
+            time.sleep(5)
+
+    try:
+        r = _eleven_revoice_in_place(
+            title, mp3, key, voice_id, similarity, noise, wait=wait,
+            progress=lambda k, n: _eleven_set(job_id, done=k, total=n,
+                                              message=f"ElevenLabs Voice Changer: part {k + 1} of {n}…"))
+        _eleven_set(job_id, status="done", done=r["pieces"], total=r["pieces"], path=str(mp3),
+                    elapsed=round(time.time() - started), n=r["n"], history=r["history"],
+                    explainers=r["explainers"], credits=r["credits"], pieces=r["pieces"],
+                    message=f"Cleaned up {mp3.name}")
+    except Exception as e:
+        err = _redact_secret(str(e), key)
+        logger.error(f"❌ Voiceover sound clean-up failed after {time.time() - started:.0f}s: {err}")
+        _eleven_set(job_id, status="error", error=err, elapsed=round(time.time() - started))
+    finally:
+        _eleven_fix_end(mp3)
+
+
+@app.route("/api/elevenlabs/revoice", methods=["POST"])
+def elevenlabs_revoice_start():
+    """Clean up the sound of a saved voiceover with the Voice Changer, in
+    place (the MP3 before it is kept for Undo). Returns job_id; poll
+    /api/elevenlabs/tts/<job_id>."""
+    import math
+    key = _eleven_key()
+    if not key:
+        return jsonify({"success": False, "needs_key": True,
+                        "error": "Add your ElevenLabs API key in 🔑 API Keys first."}), 400
+    data = request.get_json(silent=True) or {}
+    title = (data.get("title") or "").strip()
+    try:
+        mp3 = _eleven_fix_mp3(title, data.get("file"))
+    except (ValueError, FileNotFoundError) as e:
+        return jsonify({"success": False, "error": str(e)}), 400
+    if _eleven_revoice_entry(mp3):
+        return jsonify({"success": False, "error": "This voiceover's sound is already cleaned up. "
+                                                   "Undo puts the reading from before it back."}), 400
+    voice = {}
+    side = mp3.with_name(mp3.stem + ".voice.json")
+    try:
+        voice = json.loads(side.read_text(encoding="utf-8")) if side.is_file() else {}
+    except (OSError, ValueError):
+        voice = {}
+    voice_id = str(voice.get("voice_id") or data.get("voice_id") or "").strip()
+    if not re.fullmatch(r"[A-Za-z0-9_-]{6,64}", voice_id):
+        return jsonify({"success": False, "error": "Pick the voice it was read with first."}), 400
+    sim = voice.get("similarity", data.get("similarity"))
+    try:
+        similarity = None if sim is None else max(0.0, min(1.0, float(sim)))
+    except (TypeError, ValueError):
+        similarity = None
+    noise = data.get("noise") in (True, "true", 1, "1")
+    busy = _eleven_fix_guard(title, mp3)
+    if busy:
+        return jsonify({"success": False, "error": busy}), 409
+    if not _eleven_fix_begin(mp3):
+        return jsonify({"success": False, "error": "This voiceover is busy with another fix."}), 409
+    try:
+        seconds = _audio_seconds(mp3)
+        job_id = uuid.uuid4().hex
+        with _ELEVEN_LOCK:
+            for old in sorted(_ELEVEN_JOBS, key=lambda j: _ELEVEN_JOBS[j].get("created", 0))[:-20]:
+                _ELEVEN_JOBS.pop(old, None)
+        _eleven_set(job_id, status="running", created=time.time(), kind="revoice", done=0,
+                    total=max(1, math.ceil(seconds / _ELEVEN_REVOICE_PIECE)), message="Starting…")
+        logger.info(f"🧼 Cleaning up the sound of {mp3.name} ({_fmt_mmss(seconds)}) with the ElevenLabs "
+                    f"Voice Changer" + (", background noise removed" if noise else ""))
+        _threading.Thread(target=_eleven_revoice_job, daemon=True,
+                          args=(job_id, title, mp3, key, voice_id, similarity, noise)).start()
+    except Exception as e:
+        _eleven_fix_end(mp3)
+        return jsonify({"success": False, "error": str(e)}), 500
+    return jsonify({"success": True, "job_id": job_id, "seconds": round(seconds, 2),
+                    "credits_estimate": int(round(seconds / 60 * ELEVEN_REVOICE_CREDITS_PER_MIN))})
 
 
 # ---- HeyGen presenter clips from the ElevenLabs voiceover (audio-to-video) ----
@@ -10818,10 +11384,19 @@ def _xv_public_bookend(p, kind: str) -> dict:
         rel = spec.get("file") or ""
         url = (f"/api/explainer/{p.id}/file?title={urllib.parse.quote(p.data.get('title') or '')}"
                f"&path={urllib.parse.quote(rel)}")
+    lufs = None
+    if ready and _xv.bookend_duration(spec) > 0:
+        try:
+            lufs = _xv.clip_loudness(spec["file"], float(spec.get("start") or 0), _xv.bookend_duration(spec))
+        except Exception:
+            lufs = None
     return {"source": spec.get("source") or "channel", "ready": ready, "start": spec.get("start") or 0,
             "end": spec.get("end"), "seconds": spec.get("seconds") or 0, "audio": spec.get("audio") or "clip",
             "label": spec.get("label") or ("Intro" if kind == "intro" else "End clip"),
-            "after": saved.get("after") or "", "url": url}
+            "after": saved.get("after") or "", "url": url,
+            # Its sound is set to the narration's loudness (+ the user's adjustment).
+            "volume": _xv.bookend_volume(spec), "lufs": lufs,
+            "gain_db": _xv.bookend_gain_db(spec) if ready else 0.0}
 
 
 def _xv_title() -> str:
@@ -10829,15 +11404,48 @@ def _xv_title() -> str:
     return (request.args.get("title") or request.form.get("title") or data.get("title") or "").strip()
 
 
+def _xv_inserts_public(p) -> list:
+    """The video slides for the slide list: clip, sound, talk track, length."""
+    ready = {v["id"]: v for v in _xv.resolve_inserts(p)}
+    clips = {c.get("id"): c for c in _xv.load_youtube(p.data)["clips"]}
+    out = []
+    for rec in _xv.inserts_of(p.data):
+        clip, talk, r = clips.get(rec.get("clip")) or {}, rec.get("talk") or {}, ready.get(rec["id"])
+        out.append({"id": rec["id"], "after": rec.get("after") or "", "clip": rec.get("clip") or "",
+                    "clip_label": clip.get("label") or "", "clip_seconds": float(clip.get("seconds") or 0),
+                    "has_audio": bool(clip.get("has_audio", True)), "sound": rec.get("sound") or "clip",
+                    "text": talk.get("text") or "", "voice_text": talk.get("voice_text") or "",
+                    "talk_seconds": float(talk.get("seconds") or 0), "talk_preview": talk.get("preview") or "",
+                    "voice": talk.get("voice") or "", "dur": r["dur"] if r else 0, "ready": bool(r),
+                    "kind": rec.get("kind") or "video", "made": bool(rec.get("html")),
+                    # A new slide's presenter: where, and whether her clip is made from the current voice.
+                    "host_layout": (rec.get("host") or {}).get("layout") or "",
+                    "host_frame": (rec.get("host") or {}).get("frame") or "",
+                    "host_ready": bool(_xv.insert_host_ready(p, rec)) if rec.get("kind") == "slide" else False,
+                    "host_stale": bool((rec.get("host") or {}).get("file")) and not (
+                        _xv.insert_host_ready(p, rec) if rec.get("kind") == "slide" else True)})
+    return out
+
+
 def _xv_state(p) -> dict:
     d = p.data
+    try:   # the narration copy's version: the preview loads it again when it changes (a fix, a clean-up)
+        audio_v = int((p.dir / "narration.m4a").stat().st_mtime)
+    except OSError:
+        audio_v = 0
     out = {
         "id": p.id, "dir": str(p.dir), "title": d.get("title"), "voiceover": d.get("voiceover"),
-        "audio_seconds": d.get("audio_seconds"), "timing": d.get("timing"), "loudness": d.get("loudness"),
+        "audio_seconds": d.get("audio_seconds"), "audio_v": audio_v, "timing": d.get("timing"),
+        "loudness": d.get("loudness"),
         "text_source": d.get("text_source"), "current": d.get("current"), "approved": d.get("approved"),
         "versions": d.get("versions") or [], "usage": d.get("usage") or {}, "notes": d.get("notes") or [],
         "values": d.get("values") or {}, "logo_choices": d.get("logo_choices") or {},
         "answers": d.get("answers") or {}, "renders": d.get("renders") or [],
+        "photos": {k: {x: v.get(x) for x in ("file", "name", "w", "h", "updated")}
+                   for k, v in (d.get("photos") or {}).items() if isinstance(v, dict)},
+        "pictures": {k: {x: v.get(x) for x in ("file", "name", "w", "h", "updated", "fit", "version")}
+                     for k, v in _xv.pictures_of(d).items()},
+        "inserts": _xv_inserts_public(p),
         "logos": {k: {**{x: v.get(x) for x in ("name", "kind", "aspect", "recolored", "recolor", "source", "updated")},
                       "path": f"logos/{v.get('file')}"}
                   for k, v in (d.get("logos") or {}).items()},
@@ -10846,7 +11454,10 @@ def _xv_state(p) -> dict:
         "visual_style": _xv.visual_style_key(None, d.get("visual_style")),
         "film_look": _xv.film_look_key(None, d.get("film_look")),
         "look_test": d.get("look_test") or None,
+        "look_tests": [{k: t.get(k) for k in ("id", "look", "path", "seconds", "start", "end", "version", "created")}
+                       for t in _xv.look_test_list(p)],
         "transition_mode": _xv.transition_mode_key(None, d.get("transition_mode")),
+        "sfx": d.get("sfx", True) is not False,
         "gap_fx": _xv.normalize_gaps(d.get("gap_fx")),
         "slide_fx": {k: _xv.slide_fx_key(v) for k, v in (d.get("slide_fx") or {}).items()
                      if _xv.slide_fx_key(v) != "auto"},
@@ -10898,11 +11509,17 @@ def _xv_state(p) -> dict:
         if out["host"]:
             # Stretches that show the presenter with no clip yet, and the clips that would cover them.
             out["host"]["missing"] = p.missing(comp)
+            out["host"]["missing_wall"] = p.missing(comp, wall=True)     # the same, on the preview's clock
             out["host"]["clip_spans"] = _xv.clip_spans(out["host"]["missing"], float(d.get("audio_seconds") or 0),
                                                        timeline=p.timeline())
         out["articles"] = _xa.public_articles(p, comp.get("slides") or [])
         out["emphasis"] = _xa.public_emphasis(p, comp.get("slides") or [], comp.get("html") or "",
                                               comp.get("clock") or {})
+        try:
+            import explainer_scenes3d as _s3d
+            out["scenes3d"] = _s3d.summary(p)
+        except Exception as e:
+            out["scenes3d"] = {"total": 0, "ready": 0, "stale": [], "missing": [], "error": str(e)}
     else:
         out["articles"] = _xa.public_articles(p, [])
         out["emphasis"] = _xa.public_emphasis(p, [], "")
@@ -11100,8 +11717,18 @@ def explainer_preview(pid):
     if host and p.host() and host.get("proxy"):
         host = {**host, "video": (f"/api/explainer/{pid}/file?title={urllib.parse.quote(p.data.get('title') or '')}"
                                   f"&path={urllib.parse.quote(host['proxy'])}&v={int(host.get('created') or 0)}")}
+    if host and comp.get("insert_hosts"):     # new slides' presenter clips, served from the project
+        vids = {}
+        for x in comp["insert_hosts"]:
+            try:
+                rel = Path(x["file"]).resolve().relative_to(p.dir.resolve()).as_posix()
+            except ValueError:
+                continue
+            vids[x["id"]] = (f"/api/explainer/{pid}/file?title={urllib.parse.quote(p.data.get('title') or '')}"
+                             f"&path={urllib.parse.quote(rel)}")
+        host = {**host, "insert_videos": vids}
     visual_style = _xv.visual_style_key(None, p.data.get("visual_style"))
-    film_look = _xv.film_look_key(None, p.data.get("film_look"))
+    film_look = _xv.project_look(p)
     quote_title = urllib.parse.quote(p.data.get("title") or "")
 
     def _clip_url(rel, _pid=pid, _title=quote_title):
@@ -11121,12 +11748,28 @@ def explainer_preview(pid):
     page = _xv.page_html(comp, mode="preview", title=p.data.get("title") or "Explainer", host=host,
                          clips=_xv.preview_clip_payloads(p, comp, _clip_url),
                          media_origin=origin, visual={"style": visual_style},
-                         film_look=film_look, words=_xv.load_words(p),
+                         film_look=film_look, words=_xv.load_words(p), photos=_xv.photo_payloads(p),
                          articles=article_layer, emphasis=emphasis_layer,
                          demos=_xv.demo_payloads(comp, _xv.load_youtube(p.data)["clips"], "preview"),
-                         bookends=books)
+                         bookends=books, scenes3d=_xv.scenes3d_for(p, comp, film_look, n),
+                         props3d=_xv.props3d_for(p, film_look))
     resp = Response(page, mimetype="text/html")
     resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+_XV_SFX_CACHE: dict = {}
+
+
+@app.route("/api/explainer/sfx/<kind>.wav", methods=["GET"])
+def explainer_sfx(kind):
+    """A click sound (check / item) for the preview: the render mixes the same one."""
+    if kind not in _xv.SFX_KINDS:
+        return jsonify({"success": False, "error": "Unknown sound."}), 404
+    if kind not in _XV_SFX_CACHE:
+        _XV_SFX_CACHE[kind] = _xv.sfx_wav_bytes(kind)
+    resp = app.response_class(_XV_SFX_CACHE[kind], mimetype="audio/wav")
+    resp.headers["Cache-Control"] = "max-age=86400"
     return resp
 
 
@@ -11179,7 +11822,8 @@ def explainer_file(pid):
 
 
 def _xv_youtube_download(p, url: str):
-    """Start a yt-dlp download into the project's working/media folder."""
+    """Start a yt-dlp download (a YouTube video, or the video in an X post)
+    into the project's working/media folder."""
     problem = _xv.youtube_url_problem(url)
     if problem:
         return jsonify({"success": False, "error": problem}), 400
@@ -11192,6 +11836,7 @@ def _xv_youtube_download(p, url: str):
     if not created:
         return jsonify({"success": True, **_xv_state(p)})
     vid = rec["id"]
+    where = {"x": "X", "web": "Web page"}.get(_xv.video_source(rec["url"]), "YouTube")
 
     def work():
         try:
@@ -11203,16 +11848,16 @@ def _xv_youtube_download(p, url: str):
                 _last["p"] = frac
                 _xv.yt_update_video(p, vid, progress=round(frac, 3), message=msg)
 
-            info = _xv.yt_download(url, p.dir / rec["file"], on_progress=progress, video_id=vid)
+            info = _xv.yt_download(rec["url"], p.dir / rec["file"], on_progress=progress, video_id=vid)
             _xv.yt_finish_video(p, vid, info)
-            _xv_log(f"⬇️ YouTube video for the explainer: {info.get('title') or url}")
+            _xv_log(f"⬇️ {where} video for the explainer: {info.get('title') or rec['url']}")
         except _xv.YoutubeError as e:
             _xv.yt_update_video(p, vid, status="error", error=str(e), progress=0, message="")
-            _xv_log(f"⚠️ YouTube download failed: {e}", "warning")
+            _xv_log(f"⚠️ {where} download failed: {e}", "warning")
         except Exception as e:
             _xv.yt_update_video(p, vid, status="error", error="The download failed. " + str(e)[:240],
                                progress=0, message="")
-            _xv_log(f"❌ YouTube download failed: {e}", "error")
+            _xv_log(f"❌ {where} download failed: {e}", "error")
 
     threading.Thread(target=work, name=f"yt-{vid}", daemon=True).start()
     return jsonify({"success": True, **_xv_state(p)})
@@ -11237,6 +11882,259 @@ def explainer_own_video(pid):
     _xv_log(f"🎬 Your video for the explainer: {rec['title']} ({_xv.fmt_secs(rec['seconds'])}, "
             f"{rec['width']}x{rec['height']})")
     return jsonify({"success": True, "video": rec["id"], **_xv_state(p)})
+
+
+@app.route("/api/explainer/<pid>/photo", methods=["POST"])
+def explainer_photo(pid):
+    """A photo for a slide's photo spot: upload one (form: title, slide,
+    index, file) or remove it (JSON: title, slide, index, remove: true)."""
+    data = request.get_json(silent=True) or {}
+    title = (data.get("title") or "").strip() or _xv_title()
+    p = _xv_project(title, pid)
+    if p is None:
+        return jsonify({"success": False, "error": "Project not found."}), 404
+    slide = (data.get("slide") or request.form.get("slide") or "").strip()
+    index = data.get("index", request.form.get("index", 0))
+    try:
+        if data.get("remove"):
+            _xv.remove_photo(p, slide, index)
+            _xv_log(f"🖼️ Photo removed from slide {slide}")
+        else:
+            up = request.files.get("file")
+            if not up or not up.filename:
+                return jsonify({"success": False, "error": "Choose a photo."}), 400
+            rec = _xv.save_photo(p, slide, index, up, up.filename)
+            _xv_log(f"🖼️ Photo for slide {slide}: {rec['name']} ({rec['w']}x{rec['h']})")
+    except _xv.PhotoError as e:
+        return jsonify({"success": False, "error": str(e)}), 400
+    return jsonify({"success": True, **_xv_state(p)})
+
+
+@app.route("/api/explainer/<pid>/picture", methods=["POST"])
+def explainer_picture(pid):
+    """A picture on any slide (a screenshot of a post, a chart, a photo).
+    Upload (form: title, slide, file) saves it and asks Claude to lay the
+    slide out around it (one call); JSON {action: "fit"} asks again;
+    {action: "remove"} takes it off (the slide keeps its layout)."""
+    data = request.get_json(silent=True) or {}
+    title = (data.get("title") or request.form.get("title") or "").strip() or _xv_title()
+    p = _xv_project(title, pid)
+    if p is None or not p.data.get("current"):
+        return jsonify({"success": False, "error": "Project not found."}), 404
+    slide = (data.get("slide") or request.form.get("slide") or "").strip()
+    action = (data.get("action") or ("upload" if request.files.get("file") else "")).strip()
+    known = {m["id"] for m in p.compile().get("slides") or []}
+    if slide not in known:
+        return jsonify({"success": False, "error": "That slide is not in this version."}), 400
+    if action == "remove":
+        _xv.remove_picture(p, slide)
+        _xv_log(f"🖼️ Picture removed from slide {slide}")
+        return jsonify({"success": True, **_xv_state(p)})
+    if action == "upload":
+        up = request.files.get("file")
+        if not up or not up.filename:
+            return jsonify({"success": False, "error": "Choose a picture."}), 400
+        try:
+            rec = _xv.save_picture(p, slide, up, up.filename)
+        except _xv.PhotoError as e:
+            return jsonify({"success": False, "error": str(e)}), 400
+        _xv_log(f"🖼️ Picture for slide {slide}: {rec['name']} ({rec['w']}x{rec['h']})")
+    elif action != "fit":
+        return jsonify({"success": False, "error": "Unknown picture action."}), 400
+    if slide not in _xv.pictures_of(p.data):
+        return jsonify({"success": False, "error": "Add a picture to that slide first."}), 400
+    client = _get_anthropic_client(timeout=900.0)
+    if client is None:
+        return jsonify({"success": False, "needs_key": True, **_xv_state(p),
+                        "error": "The picture is saved. Add your Anthropic API key in 🔑 API Keys, then press ✨ Fit."}), 400
+
+    def job(proj, cancel, status):
+        still = None
+        status("stills", "Rendering the slide for Claude to see…", 0.05)
+        try:
+            still = (_xv.slide_stills(proj, [slide]) or {}).get(slide)
+        except Exception as e:
+            _xv_log(f"⚠️ Slide still skipped: {e}", "warning")
+        try:
+            return _xv.fit_picture(proj, client, cancel, status, _xv_log, slide_id=slide, still=still)
+        except Exception:
+            _xv.set_picture_fit(proj, slide, fit="error")
+            raise
+
+    if not _xv.start_job(p, "picture", job, _xv_log):
+        return jsonify({"success": False, **_xv_state(p),
+                        "error": "The picture is saved. Something else is running; press ✨ Fit when it is done."}), 409
+    logger.info(f"🖼️ Explainer picture fit for {p.id} {slide}")
+    return jsonify({"success": True, **_xv_state(p)})
+
+
+@app.route("/api/explainer/<pid>/insert", methods=["POST"])
+def explainer_insert(pid):
+    """Video slides. add {after, clip}: a slide after `after` that plays a clip
+    from the Clips tab large in the middle, while the narration waits. update
+    {id, clip?, sound?, text?}. remove {id}. voice {id, text}: the saved
+    ElevenLabs voice reads the talk track (one ElevenLabs request, a job)."""
+    data = request.get_json(silent=True) or {}
+    p = _xv_project((data.get("title") or "").strip(), pid)
+    if p is None or not p.data.get("current"):
+        return jsonify({"success": False, "error": "Project not found."}), 404
+    action = (data.get("action") or "").strip()
+    iid = str(data.get("id") or "").strip()
+    try:
+        if action == "add":
+            known = {m["id"] for m in p.compile().get("slides") or [] if not m.get("insert")}
+            kind = "slide" if data.get("kind") == "slide" else "video"
+            rec = _xv.insert_add(p, str(data.get("after") or ""), str(data.get("clip") or ""), known=known,
+                                 kind=kind, text=str(data.get("text") or ""))
+            _xv_log(("📝 New slide" if kind == "slide" else "🎬 Video slide") + f" added after {rec['after']}")
+            return jsonify({"success": True, **_xv_state(p), "insert_id": rec["id"]})
+        elif action == "host":
+            # Where a new slide's presenter goes ("" for none).
+            _xv.insert_set_host(p, iid, str(data.get("layout") or ""), str(data.get("frame") or ""))
+        elif action == "host_make":
+            # HeyGen speaks the new slide's voice with your template's avatar (HeyGen credits, a job).
+            rec = next((v for v in _xv.inserts_of(p.data) if v["id"] == iid and v.get("kind") == "slide"), None)
+            if rec is None:
+                return jsonify({"success": False, "error": "That new slide is no longer there."}), 404
+            if not (rec.get("host") or {}).get("layout"):
+                return jsonify({"success": False, "error": "Pick where the presenter goes first."}), 400
+            if not _xv._talk_ready(p, rec):
+                return jsonify({"success": False, "error": "Make the new slide's voice first."}), 400
+            hkey = _heygen_key()
+            if not hkey:
+                return jsonify({"success": False, "needs_key": True, **_xv_state(p),
+                                "error": "Add your HeyGen API key in 🔑 API Keys first."}), 400
+            hs = _load_scriptcraft_settings()
+            template_id = (hs.get("heygen_audio_template_id") or "").strip()
+            resolution = hs.get("heygen_audio_resolution") or "1080p"
+            if resolution not in HEYGEN_RESOLUTIONS:
+                resolution = "1080p"
+            if not template_id:
+                return jsonify({"success": False, **_xv_state(p),
+                                "error": "Pick your HeyGen template first (🧑‍💼 Presenter → 🎬 Make HeyGen clips)."}), 400
+            ptitle = p.data.get("title") or (data.get("title") or "")
+            root = _get_run_output_dir(ptitle, create=False)
+
+            def host_job(proj, cancel, status):
+                avatar = _heygen_template_avatar(hkey, template_id)
+                media = proj.dir / "working" / "media"
+                media.mkdir(parents=True, exist_ok=True)
+                audio = media / f"newslide_voice_{iid}.mp3"
+                secs = _xv.insert_host_audio(proj, iid, audio)
+                stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+                out = root / "heygen" / f"{_safe_title_for_paths(ptitle) or 'Video'}_newslide_{iid}_{stamp}.mp4"
+                out.parent.mkdir(parents=True, exist_ok=True)
+                clips = [{"audio": audio, "video": out, "title": f"{ptitle} new slide {iid}"[:200],
+                          "label": f"new slide {iid} ({secs:.1f} s)"}]
+                try:
+                    _hg_render_clips(hkey, avatar, resolution, clips, status, cancel)
+                finally:
+                    audio.unlink(missing_ok=True)
+                c = clips[0]
+                if c["status"] != "done":
+                    raise RuntimeError(f"HeyGen: {c.get('error') or 'the clip was not made'}")
+                _xv.insert_set_host_clip(proj, iid, out)
+                _xv_log(f"🧑‍💼 Presenter clip for new slide {iid}: {out.name} ({secs:.1f} s, {resolution})")
+                return {"message": f"Presenter clip made for the new slide ({secs:.1f} s). She shows on it now."}
+
+            if not _xv.start_job(p, "newslide_host", host_job, _xv_log):
+                return jsonify({"success": False, **_xv_state(p),
+                                "error": "Something is already running for this video. Try again when it is done."}), 409
+            logger.info(f"🧑‍💼 Explainer {pid}: HeyGen presenter clip for new slide {iid} ({resolution})")
+        elif action == "make":
+            # Claude makes a new slide from its words (one Claude request, a job).
+            rec = next((v for v in _xv.inserts_of(p.data) if v["id"] == iid and v.get("kind") == "slide"), None)
+            if rec is None:
+                return jsonify({"success": False, "error": "That new slide is no longer there."}), 404
+            if not ((rec.get("talk") or {}).get("text") or "").strip():
+                return jsonify({"success": False, "error": "Write the new slide's words first."}), 400
+            client = _get_anthropic_client(timeout=900.0)
+            if client is None:
+                return jsonify({"success": False, "needs_key": True, **_xv_state(p),
+                                "error": "Add your Anthropic API key in 🔑 API Keys first."}), 400
+
+            def make_job(proj, cancel, status):
+                return _xv.write_insert_slide(proj, client, cancel, status, _xv_log, iid=iid)
+
+            if not _xv.start_job(p, "newslide", make_job, _xv_log):
+                return jsonify({"success": False, **_xv_state(p),
+                                "error": "Something is already running for this video. Try again when it is done."}), 409
+        elif action == "update":
+            _xv.insert_update(p, iid, clip=data.get("clip"), sound=data.get("sound"),
+                              text=data.get("text") if "text" in data else None)
+        elif action == "remove":
+            _xv.insert_remove(p, iid)
+            _xv_log(f"🎬 Video slide {iid} removed")
+        elif action == "voice":
+            text = str(data.get("text") or "").strip()[:_xv.INSERT_TALK_MAX]
+            if not text:
+                return jsonify({"success": False, "error": "Write the talk track first."}), 400
+            is_slide = any(v["id"] == iid and v.get("kind") == "slide" for v in _xv.inserts_of(p.data))
+            _xv.insert_update(p, iid, text=text, sound="talk")
+            key = _eleven_key()
+            settings = _load_scriptcraft_settings()
+            voice_id = (settings.get("elevenlabs_voice_id") or "").strip()
+            if not key:
+                return jsonify({"success": False, "needs_key": True, **_xv_state(p),
+                                "error": "Add your ElevenLabs API key in 🔑 API Keys first."}), 400
+            if not voice_id:
+                return jsonify({"success": False, **_xv_state(p),
+                                "error": "Pick your ElevenLabs voice first (the 🎙️ ElevenLabs step)."}), 400
+            voice_name = (settings.get("elevenlabs_voice_name") or "your voice").strip()
+            model_id = settings.get("elevenlabs_model_id") or ELEVEN_DEFAULT_MODEL
+            if model_id not in {m for m, _ in ELEVEN_MODELS}:
+                model_id = ELEVEN_DEFAULT_MODEL
+            try:
+                similarity = min(1.0, max(0.0, float(settings.get("elevenlabs_similarity", ELEVEN_DEFAULT_SIMILARITY))))
+                clone = min(1.0, max(0.0, float(settings.get("elevenlabs_clone_strength", 0.0))))
+            except (TypeError, ValueError):
+                similarity, clone = ELEVEN_DEFAULT_SIMILARITY, 0.0
+            # Cleaned up like the voiceover (🧼 in the ElevenLabs step), so it sounds the same.
+            revoice = bool(settings.get("elevenlabs_revoice", True)) and model_id in ELEVEN_REVOICE_FOR_MODELS
+            revoice_noise = bool(settings.get("elevenlabs_revoice_noise", False))
+
+            def job(proj, cancel, status):
+                status("talk", f"ElevenLabs is reading the {'new slide' if is_slide else 'talk track'} "
+                               f"in {voice_name}…", 0.2)
+                vs = _eleven_voice_settings(key, voice_id, similarity,
+                                            clone if model_id in ELEVEN_CLONE_STRENGTH_MODELS else None)
+                audio, _rid = _eleven_tts_part(key, voice_id, model_id, text, [], vs)
+                if cancel.is_set():
+                    raise _xv.Cancelled()
+                if revoice:
+                    status(message="Cleaning up the sound (ElevenLabs Voice Changer)…", progress=0.6)
+                    try:
+                        audio = _eleven_revoice_bytes(audio, key, voice_id, similarity, revoice_noise)
+                    except Exception as e:
+                        _xv_log(f"⚠️ Talk track sound not cleaned up ({_redact_secret(str(e), key)}); "
+                                "kept as read", "warning")
+                raw = proj.dir / "working" / "media" / (f"talk_{iid}_raw.wav" if audio[:4] == b"RIFF"
+                                                        else f"talk_{iid}_raw.mp3")
+                raw.parent.mkdir(parents=True, exist_ok=True)
+                raw.write_bytes(audio)
+                status(message="Levelling the talk track like the narration…", progress=0.8)
+                try:
+                    rec = _xv.insert_set_talk(proj, iid, raw, text, voice=voice_name)
+                finally:
+                    raw.unlink(missing_ok=True)
+                secs = float(rec["talk"]["seconds"])
+                what = "new slide" if is_slide else "video slide"
+                _xv_log(f"🎙️ Talk track for {what} {iid}: {secs:.1f} s in {voice_name}")
+                if is_slide:
+                    return {"message": f"Voice ready: {secs:.1f} s in {voice_name}. The new slide now lasts "
+                                       f"{secs + _xv.INSERT_SLIDE_TAIL:.1f} s" + ("" if rec.get("html") else
+                                       "; press ✨ Make the slide to have Claude design it.")}
+                return {"message": f"Talk track ready: {secs:.1f} s in {voice_name}. The video slide now lasts "
+                                   f"{secs + _xv.INSERT_TAIL:.1f} s."}
+
+            if not _xv.start_job(p, "talk", job, _xv_log):
+                return jsonify({"success": False, **_xv_state(p),
+                                "error": "Something is already running for this video. Try again when it is done."}), 409
+        else:
+            return jsonify({"success": False, "error": "Unknown video slide action."}), 400
+    except _xv.InsertError as e:
+        return jsonify({"success": False, "error": str(e)}), 400
+    return jsonify({"success": True, **_xv_state(p)})
 
 
 @app.route("/api/explainer/<pid>/youtube", methods=["POST"])
@@ -11265,6 +12163,11 @@ def explainer_youtube(pid):
             if p.data.get("current"):
                 known = {m["id"] for m in p.compile().get("slides") or []}
             _xv.yt_assign(p, (data.get("id") or "").strip(), data.get("slide") or "", known=known)
+        elif action == "no_clip":
+            known = None
+            if p.data.get("current"):
+                known = {m["id"] for m in p.compile().get("slides") or []}
+            _xv.yt_no_clip(p, data.get("slide") or "", data.get("on", True) is not False, known=known)
         elif action == "remove":
             _xv.yt_delete_clip(p, (data.get("id") or "").strip())
         elif action == "remove_video":
@@ -11477,6 +12380,12 @@ def explainer_revise(pid):
     if scope == "all" and not feedback:
         return jsonify({"success": False, "error": "Say what should change across the video."}), 400
 
+    # In a 3D look, a slide that is a 3D scene is changed in its 3D description
+    # (objects, camera); the others are rewritten as slides. One job does both.
+    import explainer_scenes3d as _s3d
+    ids3d = _s3d.editable(p, ids) if scope == "slides" and _xv.project_look(p) in _xv.THREE_LOOKS else []
+    flat_ids = [i for i in ids if i not in ids3d]
+
     def job(proj, cancel, status):
         if scope == "all":
             return _xv.rebuild(proj, client, cancel, status, _xv_log, feedback=feedback,
@@ -11488,10 +12397,19 @@ def explainer_revise(pid):
                 stills = _xv.slide_stills(proj, ids)
             except Exception as e:
                 _xv_log(f"⚠️ Slide stills skipped: {e}", "warning")
-        n, changed, summary = _xv.revise(proj, client, cancel, status, _xv_log, feedback=feedback,
-                                         slide_ids=ids, warnings=warnings, stills=stills)
-        return {"message": f"Version {n}: {', '.join(changed)} changed" + (f". {summary}" if summary else ""),
-                "version": n, "changed": changed}
+        msgs, out = [], {"changed": []}
+        if ids3d:
+            r = _s3d.revise_scenes_3d(proj, client, cancel, status, _xv_log, ids=ids3d, feedback=feedback,
+                                      stills=stills)
+            msgs.append(r["message"])
+            out["changed"] += r["changed"]
+        if flat_ids:
+            n, changed, summary = _xv.revise(proj, client, cancel, status, _xv_log, feedback=feedback,
+                                             slide_ids=flat_ids, warnings=warnings, stills=stills)
+            msgs.append(f"Version {n}: {', '.join(changed)} changed" + (f". {summary}" if summary else ""))
+            out.update(version=n)
+            out["changed"] += changed
+        return {"message": " ".join(msgs), **out}
 
     if not _xv.start_job(p, "revise", job, _xv_log):
         return jsonify({"success": False, "error": "Something is already running for this video."}), 409
@@ -11525,7 +12443,16 @@ def _explainer_look_test(pid):
         p.data["film_look"] = look
     p.save()
 
+    build3d = bool(data.get("build3d")) and look in _xv.THREE_LOOKS and not used_sample
+    client = _get_anthropic_client(timeout=900.0) if build3d else None
+    if build3d and client is None:
+        return jsonify({"success": False, "needs_key": True,
+                        "error": "Add your Anthropic API key in 🔑 API Keys first."}), 400
+
     def job(proj, cancel, status):
+        if build3d:
+            import explainer_scenes3d as _s3d
+            _s3d.make_scenes_3d(proj, client, cancel, status, _xv_log)
         result = _xv.run_look_test(proj, look, status, cancel, seconds=seconds)
         with proj.lock:
             proj.data["approved"] = approved
@@ -11537,6 +12464,71 @@ def _explainer_look_test(pid):
         return jsonify({"success": False, "error": "Something is already running for this video."}), 409
     state = _xv_state(p)
     return jsonify({"success": True, "sample": used_sample, "pid": p.id, **state})
+
+
+@app.route("/api/explainer/<pid>/look-tests", methods=["POST"])
+def explainer_look_tests(pid):
+    """Saved 2-minute look tests: {"action": "remove", "id": ...} deletes one and its file."""
+    data = request.get_json(silent=True) or {}
+    p = _xv_project((data.get("title") or "").strip(), pid)
+    if p is None:
+        return jsonify({"success": False, "error": "Project not found."}), 404
+    if (data.get("action") or "") != "remove":
+        return jsonify({"success": False, "error": "Unknown action."}), 400
+    try:
+        _xv.remove_look_test(p, (data.get("id") or "").strip())
+    except ValueError as e:
+        return jsonify({"success": False, "error": str(e)}), 400
+    return jsonify({"success": True, **_xv_state(p)})
+
+
+@app.route("/api/explainer/<pid>/scenes3d", methods=["POST"])
+def explainer_scenes3d(pid):
+    """Claude builds the video's scenes, and the slides that suit it, as 3D
+    scenes (one call) for the 3D looks. Only sections with no decision yet, or
+    one made before the section changed."""
+    data = request.get_json(silent=True) or {}
+    p = _xv_project((data.get("title") or "").strip(), pid)
+    if p is None or not p.data.get("current"):
+        return jsonify({"success": False, "error": "Project not found."}), 404
+    import explainer_scenes3d as _s3d
+    if data.get("action") == "pick":
+        # The slide row's 3D menu: Auto, 3D scene or Slide. Picking 3D scene on a
+        # slide with no 3D scene yet builds just that slide (one Claude call).
+        sid, pick = str(data.get("slide") or ""), str(data.get("pick") or "")
+        try:
+            _s3d.set_pick(p, sid, pick)
+        except ValueError as e:
+            return jsonify({"success": False, "error": str(e)}), 400
+        building = False
+        if pick == "scene" and _s3d.slide_status(p).get(sid) in ("missing", "stale"):
+            client = _get_anthropic_client(timeout=900.0)
+            if client is None:
+                return jsonify({"success": True, **_xv_state(p), "building": False,
+                                "note": "Saved. Add your Anthropic API key in 🔑 API Keys to build it."})
+
+            def job(proj, cancel, status):
+                return _s3d.make_scenes_3d(proj, client, cancel, status, _xv_log, ids=[sid])
+
+            building = _xv.start_job(p, "scenes3d", job, _xv_log)
+            if building:
+                logger.info(f"🧊 Explainer 3D scene for {p.id} {sid}")
+        return jsonify({"success": True, **_xv_state(p), "building": building})
+    if not _s3d.summary(p)["total"]:
+        return jsonify({"success": False, "error": "This video has no scenes or slides to build in 3D."}), 400
+    client = _get_anthropic_client(timeout=900.0)
+    if client is None:
+        return jsonify({"success": False, "needs_key": True,
+                        "error": "Add your Anthropic API key in 🔑 API Keys first."}), 400
+    ids = [str(i) for i in data.get("slides") or []][:60] or None
+
+    def job(proj, cancel, status):
+        return _s3d.make_scenes_3d(proj, client, cancel, status, _xv_log, ids=ids)
+
+    if not _xv.start_job(p, "scenes3d", job, _xv_log):
+        return jsonify({"success": False, "error": "Something is already running for this video."}), 409
+    logger.info(f"🧊 Explainer 3D scenes for {p.id}")
+    return jsonify({"success": True, **_xv_state(p)})
 
 
 @app.route("/api/explainer/look-test", methods=["POST"])
@@ -12104,6 +13096,13 @@ def explainer_transitions(pid):
         return jsonify({"success": False, "error": "Wait for the running job to finish."}), 409
     if "mode" in data and data.get("mode") not in _xv.TRANSITION_MODES:
         return jsonify({"success": False, "error": "Transitions are off, subtle, or full."}), 400
+    if "sfx" in data:         # click sounds on checkmarks and list items
+        with p.lock:
+            p.data["sfx"] = data.get("sfx") not in (False, "false", 0, "0", None)
+        p.save()
+        logger.info(f"🔊 Explainer {pid}: click sounds {'on' if p.data['sfx'] else 'off'}")
+        if not any(k in data for k in ("mode", "from", "fx", "dur")):
+            return jsonify({"success": True, **_xv_state(p)})
     if "fx" in data and str(data.get("fx") or "").strip().lower() not in _xv.SLIDE_FX_CHOICES:
         return jsonify({"success": False, "error": "Unknown transition."}), 400
     if "dur" in data and str(data.get("dur") or "").strip().lower() not in _xv.GAP_DURS:
@@ -12195,6 +13194,11 @@ def explainer_bookend(pid):
         if data.get("audio") not in _xv.BOOKEND_AUDIO:
             return jsonify({"success": False, "error": "Audio is clip, mute, or mix."}), 400
         saved["audio"] = data["audio"]
+    if "volume" in data:     # dB on top of matching the narration's loudness
+        try:
+            saved["volume"] = _xv.bookend_volume({"volume": float(data.get("volume") or 0)})
+        except (TypeError, ValueError):
+            return jsonify({"success": False, "error": "The volume is a number of dB."}), 400
     if "start" in data or "end" in data:
         spec = _xv.resolve_bookend(p.data, kind)
         dur = float(spec.get("seconds") or 0)

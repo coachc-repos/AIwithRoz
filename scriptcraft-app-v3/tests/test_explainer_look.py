@@ -537,7 +537,7 @@ def check_clip_split(xv) -> None:
         assert C[2] < S[2] and inside(rect, S), (place, rect, S)
         assert black(im.getpixel((C[0] + C[2] // 2, C[1] + C[3] // 2))), place
         assert ring(im.getpixel((C[0] - 2, C[1] + C[3] // 2))) and ring(im.getpixel((S[0] - 2, S[1] + S[3] // 2))), place
-    # In the middle: the slide stays where it was, dimmed around the framed clip.
+    # In the middle: only the framed clip shows; the slide's graphics fade out (the user wants the viewer on the video).
     im, rect = got["center-medium"]
     C = panes["center-medium"]
     assert panes["slide"]["center-medium"] is None and abs(rect[0] - got["full"][1][0]) < 2, rect
@@ -545,7 +545,7 @@ def check_clip_split(xv) -> None:
     def brightest(img, r):                                           # the heading's lit text
         return max(sum(img.getpixel((x, y))) for x in range(int(r[0]) + 1, int(r[2]) - 1, 6)
                    for y in range(int(r[1]) + 1, int(r[3]) - 1, 6))
-    assert brightest(im, rect) < 0.5 * brightest(got["full"][0], got["full"][1]), "the slide is dimmed"
+    assert brightest(im, rect) < 0.2 * brightest(got["full"][0], got["full"][1]), "the slide's graphics are hidden"
 
     # On a computer or a laptop in the corner: the device shows while the clip plays, the slide
     # stays full size, and the layout check flags a card under the device.

@@ -21,7 +21,7 @@
     var HOST = CFG.host || { on: false };
     var CLIPS = CFG.clips || [];
     // Framed clip places: {left: [x, y, w, h], right, left-small, right-small, center-large,
-    // center-medium, radius, ring, slide: {place: the slide's pane, or null: full size, dimmed}}.
+    // center-medium, radius, ring, slide: {place: the slide's pane, or null: the slide is hidden}}.
     var PANES = CFG.clip_panes || null;
     function paneOf(place) { return PANES && Array.isArray(PANES[place]) ? PANES[place] : null; }
     function slidePaneOf(place) { return PANES && PANES.slide ? PANES.slide[place] || null : null; }
@@ -37,10 +37,17 @@
     var LAYOUTS = HOST.layouts || {};
     var SECS = HOST.sections || [];      // presenter sections the user placed: {t0, t1, layout}
     var SFADE = +HOST.fade || 0.3;
-    var TR = 0.4;          // slide transition
+    var TR = 0.4;          // slide transition (fade)
+    // Layered slide changes (2026-11-25): an ordinary change moves the slide's
+    // pieces one after another, in depth and with a little motion blur.
+    var MOVES = CFG.moves !== false;
+    var TR_IN = 0.85, TR_OUT = 0.5, STG = 0.075;
     var CAM = 1.6;         // camera move
     var DEF = { rise: 0.6, words: 0.5, left: 0.6, right: 0.6, up: 0.6, down: 0.6, pop: 0.55, stamp: 0.35,
-                fade: 0.5, wipe: 0.8, 'wipe-up': 0.8, draw: 1.2, count: 1.2, zoom: 0, ring: 0.9 };
+                fade: 0.5, wipe: 0.8, 'wipe-up': 0.8, draw: 1.2, count: 1.2, zoom: 0, ring: 0.9, type: 0 };
+    // A prompt typed into a chat window (data-anim="type", user 2026-11-28): letters
+    // in order at TYPE_CPS, ending before the slide does; a cursor while typing.
+    var TYPE_CPS = 22;
     var SHAPES = 'path,line,polyline,polygon,rect,circle,ellipse';
 
     var stage = document.getElementById('stage');
@@ -107,6 +114,42 @@
         }
         return best;
     }
+    // The clip's sound fades in and out, as in the render (CLIP_SOUND_FADE_IN / _OUT).
+    var SFADE_CLIP = CFG.clip_sound_fade || [0.4, 0.7];
+    // A video coming in rises into place out of a blur, fading in (CLIP_ENTER in
+    // explainer_video.py, same curves as the render); a video slide goes back
+    // into a blur and fades out in its last beat ("trail"). On a laptop or a
+    // computer the screen stays put. {o: opacity, blur: px, dy: px below its place}.
+    var ENTER = CFG.clip_enter || [0.7, 48, 18];
+    function clipAnim(c, t) {
+        if (!c) return { o: 1, blur: 0, dy: 0 };
+        var D = +ENTER[0] || 0.7, B = +ENTER[2] || 0, rise = deviceOf(c) ? 0 : (+ENTER[1] || 0);
+        var p = clamp((t - (+c.t0)) / D, 0, 1), e = 1 - Math.pow(1 - p, 3);
+        var o = p, sharp = e, tr = +c.trail || 0;
+        if (tr > 0.02 && t > (+c.t1) - tr) {
+            var q = clamp(((+c.t1) - t) / tr, 0, 1);
+            o = Math.min(o, q);
+            sharp = Math.min(sharp, 1 - Math.pow(1 - q, 3));
+        }
+        return { o: o, blur: B * (1 - sharp), dy: rise * (1 - e) };
+    }
+    // On top of what a transition does to the clip this frame (XVFx sets or clears it each frame).
+    function applyEnter(el, an) {
+        var st = el.style;
+        if (!window.XVFx) { st.filter = ''; st.opacity = ''; st.transform = ''; }
+        if (an.blur > 0.05) st.filter = ((st.filter || '') + ' blur(' + an.blur.toFixed(2) + 'px)').trim();
+        if (an.o < 0.999) st.opacity = ((st.opacity === '' ? 1 : +st.opacity) * an.o).toFixed(3);
+        if (an.dy > 0.05) st.transform = ('translateY(' + an.dy.toFixed(2) + 'px) ' + (st.transform || '')).trim();
+    }
+    function soundFade(c, local) {
+        var full = Math.max(0, (+c.t1) - (+c.t0) - (+c.lead || 0) - (+c.trail || 0)), secs = +c.seconds || full;
+        var play = Math.min(full, secs);
+        if (play <= 0.1) return 1;
+        var fin = Math.min(+SFADE_CLIP[0] || 0, play / 3), fout = Math.min(+SFADE_CLIP[1] || 0, play / 3);
+        var g = fin > 0 ? clamp(local / fin, 0, 1) : 1;
+        if (fout > 0) g *= clamp((play - local) / fout, 0, 1);
+        return clamp(g, 0, 1);
+    }
     function placeClip(t, playing) {
         if (!clipVid) return null;
         var strict = clipAt(t);
@@ -129,9 +172,12 @@
             vs.width = (P ? P[2] : 1920) + 'px'; vs.height = (P ? P[3] : 1080) + 'px';
             vs.borderRadius = D ? (D.sr || 0) + 'px' : P ? PANES.radius + 'px' : '';
         }
-        clipLocal = Math.max(0, t - (+c.t0));
+        // A video slide: its first frame while it comes in (the first beat), then it
+        // plays; in the last beat it holds its last frame while it goes out.
+        var lead = +c.lead || 0, trail = +c.trail || 0;
+        clipLocal = Math.max(0, t - (+c.t0) - lead);
         // The overlap after the slide is picture only. Narration stays on the slide window.
-        clipPlaying = !!playing && !!strict;
+        clipPlaying = !!playing && !!strict && t >= (+c.t0) + lead && t < (+c.t1) - trail;
         if (clipId !== c.id || clipVid.getAttribute('src') !== c.src) {
             clipId = c.id;
             if (clipVid.getAttribute('src') !== c.src) clipVid.src = c.src;
@@ -139,10 +185,11 @@
         if (!strict || userMuted) clipVid.muted = true;
         else {
             clipVid.muted = c.audio === 'mute';
-            clipVid.volume = c.audio === 'mix' ? 0.2 : 1;
+            clipVid.volume = (c.audio === 'mix' ? 0.2 : 1) * soundFade(c, clipLocal);
         }
         applyClip();
         if (window.XVFx) XVFx.styleMedia(clipVid, c, t, !!strict);
+        applyEnter(clipVid, clipAnim(c, t));
         return strict;
     }
 
@@ -188,6 +235,9 @@
     }
     var dpr = 0;
     var BOARD = !!(window.XVBoard && XVBoard.on);
+    // The board draws the words itself (the demo board), or (skin) it paints
+    // only the board and the video's own slides show and fade as usual.
+    var BOARD_DRAWS = BOARD && !XVBoard.skin;
     function punchHoles(holes, frame) {
         // Presenter areas: cut out, as far as the slide showing them is faded in.
         // A framed corner cuts the device's screen, not the whole corner.
@@ -257,20 +307,35 @@
         return false;
     }
     function placeHost(holes, t, frame) {
-        if (!hostVid && !hostPh) return;
+        if (!hostVid && !hostPh && !INS_HOST.length) return;
         var best = null, bo = 0;
         for (var n in holes) if (holes[n] > bo) { bo = holes[n]; best = n; }
         var L = best && LAYOUTS[best];
         if (best === 'pip' && frame) L = { x: frame.sx, y: frame.sy, w: frame.sw, h: frame.sh, r: frame.sr || 0 };
+        // The corner presenter is on top of everything (clips too, user 2026-11-27):
+        // lifted above the clip layer, it fades itself instead of showing through
+        // the background's cut-out. The renderer lays the same corner back on top.
+        var top = best === 'pip', zTop = top ? String(HOST_TOP_Z) : '', oTop = top && bo < 1 ? bo.toFixed(3) : '';
         if (hostPh) {
             var ps = hostPh.style;
             if (L && missingAt(t)) {
                 ps.visibility = ''; ps.left = L.x + 'px'; ps.top = L.y + 'px'; ps.width = L.w + 'px'; ps.height = L.h + 'px';
                 ps.borderRadius = (L.r || 0) + 'px'; ps.fontSize = Math.max(16, Math.round(L.h * 0.06)) + 'px';
+                ps.zIndex = zTop; ps.opacity = oTop;
             } else ps.visibility = 'hidden';
         }
-        if (!hostVid) return;
-        if (!L) { hostVid.style.visibility = 'hidden'; return; }
+        // On a new slide with a presenter, her own clip plays instead of the narration's.
+        var ins = insHostAt(t);
+        INS_HOST.forEach(function (x) { if (x.el && x !== ins) x.el.style.visibility = 'hidden'; });
+        if (ins && hostVid) hostVid.style.visibility = 'hidden';
+        var vid = ins ? ins.el : hostVid;
+        if (!vid) return;
+        if (!L) { vid.style.visibility = 'hidden'; return; }
+        // Past the end of the footage there is no presenter yet: show nothing
+        // (or the stand-in panel), never the last frame held still.
+        if (!ins && hostVid.duration && narrAt(t) > hostVid.duration - 0.03) { hostVid.style.visibility = 'hidden'; return; }
+        var hostVidSaved = hostVid;
+        hostVid = vid;
         var asp = hostVid.videoWidth && hostVid.videoHeight ? hostVid.videoWidth / hostVid.videoHeight : 16 / 9;
         var sw = Math.max(L.w, L.h * asp), over = sw - L.w;
         var focus = (best === 'left' || best === 'right') ? (+HOST.focus || 0.5) : 0.5;
@@ -279,10 +344,88 @@
         st.visibility = ''; st.left = L.x + 'px'; st.top = L.y + 'px'; st.width = L.w + 'px'; st.height = L.h + 'px';
         st.objectPosition = pct.toFixed(2) + '% 50%';
         st.borderRadius = (L.r || 0) + 'px';
+        st.zIndex = zTop; st.opacity = oTop;
+        hostVid = hostVidSaved;
+    }
+    var HOST_TOP_Z = 835;     // above clips (800), their devices and panes, and the intro / end clips (820)
+    // Wall time to narration time: the narration waits during the intro and
+    // each video slide, and the presenter's footage keeps the narration's time.
+    var GAPS = CFG.gaps || [];
+    function narrAt(t) {
+        var lag = 0;
+        for (var i = 0; i < GAPS.length; i++) {
+            var g = GAPS[i];
+            if (t >= +g.wall1) lag += +g.dur;
+            else if (t > +g.wall0) lag += t - (+g.wall0);
+        }
+        return t - lag;
+    }
+    // The narration waits here (a video slide, the intro): the pause it is in, or null.
+    function waitingAt(t) {
+        for (var i = 0; i < GAPS.length; i++) if (t > +GAPS[i].wall0 && t < +GAPS[i].wall1) return GAPS[i];
+        return null;
+    }
+    var HOST_EXIT = +CFG.host_exit || 0.45;
+    // The presenter fades out over her last word before each pause (HOST_FADE_OUT,
+    // ending where the narration stops: user, 2026-11-28 "fade out on the final
+    // word"; she had started her next sentence before the slide changed). 1 = shown.
+    var HOST_FADE = +CFG.host_fade_out || 0.35;
+    function hostGapFade(t) {
+        for (var i = 0; i < GAPS.length; i++) {
+            var w0 = +GAPS[i].wall0, w1 = +GAPS[i].wall1;
+            if (t >= w0 && t < w1) return 0;
+            if (t >= w0 - HOST_FADE && t < w0) return clamp((w0 - t) / HOST_FADE, 0, 1);
+        }
+        return 1;
+    }
+    // New slides' presenter clips (preview): each its own video on its slide's clock
+    // (footage time 0 at "at"); the renderer composites the same clip.
+    var INS_HOST = (CFG.mode === 'preview' && CFG.host && CFG.host.on && CFG.host.inserts) || [];
+    INS_HOST.forEach(function (x) {
+        if (!x.src) return;
+        var v = document.createElement('video');
+        v.muted = true; v.playsInline = true; v.preload = 'auto'; v.src = x.src;
+        v.style.cssText = 'position:absolute; left:0; top:0; width:1920px; height:1080px; object-fit:cover; visibility:hidden;';
+        stage.insertBefore(v, canvas);
+        x.el = v;
+    });
+    function insHostAt(t) {
+        for (var i = 0; i < INS_HOST.length; i++) {
+            var x = INS_HOST[i];
+            if (x.el && t >= +x.t0 && t < +x.t1) return x;
+        }
+        return null;
     }
     function syncHost(t, playing) {
+        var ins = insHostAt(t);
+        INS_HOST.forEach(function (x) { if (x.el && x !== ins && !x.el.paused) x.el.pause(); });
+        if (ins) {
+            if (hostVid && !hostVid.paused) hostVid.pause();
+            var iv = ins.el;
+            if (iv.readyState < 1) return;
+            var iw = clamp(t - (+ins.at), 0, iv.duration || 1e9);
+            if (playing) {
+                if (iv.paused) { iv.currentTime = iw; var ip = iv.play(); if (ip && ip.catch) ip.catch(function () {}); }
+                else if (Math.abs(iv.currentTime - iw) > 0.3) iv.currentTime = iw;
+            } else {
+                if (!iv.paused) iv.pause();
+                if (Math.abs(iv.currentTime - iw) > 0.04) iv.currentTime = iw;
+            }
+            return;
+        }
         if (!hostVid || hostVid.readyState < 1) return;
-        var want = clamp(t, 0, hostVid.duration || t);
+        // While the narration waits, the presenter on the slide going out plays on
+        // into the pause after her last word (the gap's "run", up to just before
+        // her next word), then holds that frame, as in the render. Playing on and
+        // seeking back every 0.3 s made her rock back and forth.
+        var g = waitingAt(t), want;
+        if (g) {
+            var run = g.run === undefined || g.run === null ? HOST_EXIT : clamp(+g.run, 0, HOST_EXIT);
+            var into = t - (+g.wall0);
+            want = narrAt(+g.wall0) + Math.min(into, run);
+            if (into >= run) playing = false;
+        } else want = narrAt(t);
+        want = clamp(want, 0, hostVid.duration || want);
         if (playing) {
             if (hostVid.paused) {
                 hostVid.currentTime = want;
@@ -300,6 +443,9 @@
     // page from the start so the renderer has decoded them before the first
     // captured frame.
     var slidesEl = document.getElementById('slides');
+    // A 3D look lays the slides on a surface in its world: #slides then sits
+    // in #surface, and overlays in frame coordinates go next to that instead.
+    var slidesTop = slidesEl.parentNode === stage ? slidesEl : slidesEl.parentNode;
     var frameEls = {};
     Object.keys(HOST.frames || {}).forEach(function (name) {
         var g = HOST.frames[name];
@@ -308,7 +454,7 @@
         im.src = g.uri;
         im.style.cssText = 'position:absolute; pointer-events:none; z-index:1; display:none; left:' + g.x
             + 'px; top:' + g.y + 'px; width:' + g.w + 'px; height:' + g.h + 'px;';
-        stage.insertBefore(im, slidesEl);
+        stage.insertBefore(im, slidesTop);
         frameEls[name] = im;
     });
     // A split slide: two framed panes, the slide's behind the slides (it gives
@@ -320,10 +466,10 @@
         return d;
     }
     var paneSlide = paneEl(0), paneClip = paneEl(799);
-    // A clip in the middle: the slide stays full size, dimmed behind it.
+    // A clip in the middle: the slide's graphics fade out and the background is darkened.
     var paneDim = paneEl(797);
     paneDim.style.cssText += 'left:0; top:0; width:1920px; height:1080px; background:rgba(8, 11, 17, 0.78);';
-    if (PANES) { stage.insertBefore(paneSlide, slidesEl); stage.appendChild(paneDim); stage.appendChild(paneClip); }
+    if (PANES) { stage.insertBefore(paneSlide, slidesTop); stage.appendChild(paneDim); stage.appendChild(paneClip); }
     function boxPane(d, P, fill, o) {
         var r = PANES.ring;
         d.style.left = (P[0] - r) + 'px'; d.style.top = (P[1] - r) + 'px';
@@ -354,7 +500,7 @@
         return extra > 0.02 ? clamp(1 - (t - +c.t1) / extra, 0, 1) : 0;
     }
     function placeClipDevice(t) {
-        var c = clipAt(t) || clipTail(t), on = deviceOf(c) ? c.place : '', o = clipFade(c, t);
+        var c = clipAt(t) || clipTail(t), on = deviceOf(c) ? c.place : '', o = clipFade(c, t) * clipAnim(c, t).o;
         Object.keys(clipDevEls).forEach(function (name) {
             var im = clipDevEls[name], show = name === on && o > 0;
             im.style.display = show ? 'block' : 'none';
@@ -367,8 +513,10 @@
         var SP = slidePaneOf(c.place);
         if (SP) boxPane(paneSlide, SP, 'var(--bg)', o);
         else paneSlide.style.display = 'none';
-        var f = t >= +c.t0 ? clipFade(c, t) : 0;
-        if (f > 0) boxPane(paneClip, paneOf(c.place), '#000', f);
+        var an = clipAnim(c, t), f = t >= +c.t0 ? clipFade(c, t) * an.o : 0;
+        var CP = paneOf(c.place);
+        // The clip's frame rises into place with it (the render lays the clip into it the same way).
+        if (f > 0) boxPane(paneClip, an.dy > 0.05 ? [CP[0], CP[1] + an.dy, CP[2], CP[3]] : CP, '#000', f);
         else paneClip.style.display = 'none';
         var dim = !SP ? Math.min(o, f) : 0;
         paneDim.style.display = dim > 0 ? 'block' : 'none';
@@ -380,6 +528,7 @@
             var on = !!(frame && HOST.frames[name] === frame && opacity > 0);
             im.style.display = on ? 'block' : 'none';
             if (on) im.style.opacity = opacity >= 1 ? '' : (+opacity).toFixed(3);
+            im.style.zIndex = on ? String(HOST_TOP_Z - 1) : '1';     // the device sits on top with its presenter
         });
     }
 
@@ -387,11 +536,79 @@
     var slides = Array.prototype.map.call(document.querySelectorAll('#slides > section.slide'), function (el, i) {
         return { el: el, i: i, t0: +el.dataset.t0, t1: +el.dataset.t1, kind: el.dataset.kind || 'slide',
                  hud: el.dataset.hud !== 'off', sidx: +el.dataset.sidx, label: el.dataset.slabel || '',
-                 tracker: el.dataset.tracker || '', trans: el.dataset.transition || 'push',
+                 tracker: el.dataset.tracker || '',
+                 // A 3D look moves its world on this change (scene3d.js) and the slide simply swaps.
+                 trans: window.XVBoard && XVBoard.worldMoves && XVBoard.worldMoves[el.id] ? 'cut' : (el.dataset.transition || 'push'),
                  host: HOST.on && LAYOUTS[el.dataset.host] ? el.dataset.host : '', frame: el.dataset.frame || '',
+                 newSlide: el.dataset.newslide === '1',      // a new slide: its presenter speaks in the pause
                  items: [], cams: [], prepped: false };
     });
     if (window.XVFx) XVFx.prepare(slides);
+
+    // Photos the user uploaded for a slide's photo spots. Each fills its spot
+    // (cropped to the spot, never squashed), comes into focus over about a
+    // second, then pushes in slowly for as long as the slide is up.
+    var PHOTOS = CFG.photos || {};
+    slides.forEach(function (s) {
+        s.photos = [];
+        s.pics = [];
+        var mine = PHOTOS[s.el.id];
+        if (!mine) return;
+        // A picture the user added (a screenshot, a chart): its spot has its
+        // shape, so it shows whole and sharp, never cropped or blurred.
+        if (mine.pic) Array.prototype.forEach.call(s.el.querySelectorAll('.pic-spot'), function (spot) {
+            var fill = document.createElement('div');
+            fill.className = 'pic-fill';
+            var img = document.createElement('img');
+            img.alt = '';
+            img.decoding = 'sync';
+            img.src = mine.pic;
+            fill.appendChild(img);
+            spot.insertBefore(fill, spot.firstChild);
+            spot.classList.add('has-pic');
+            s.pics.push(img);
+        });
+        Array.prototype.forEach.call(s.el.querySelectorAll('.photo-spot'), function (spot, n) {
+            var uri = mine[String(n)];
+            if (!uri) return;
+            var fill = document.createElement('div');
+            fill.className = 'photo-fill';
+            var img = document.createElement('img');
+            img.alt = '';
+            img.decoding = 'sync';
+            img.src = uri;
+            fill.appendChild(img);
+            spot.insertBefore(fill, spot.firstChild);
+            spot.classList.add('has-photo');
+            s.photos.push(img);
+        });
+    });
+    var PHOTO_FOCUS = 1.1, PHOTO_BLUR = 5, PHOTO_PUSH = 0.12;
+    function photoMotion(s, t) {
+        if (!s.photos || !s.photos.length) return;
+        var u = Math.max(0, t - s.t0), span = Math.max(1, s.t1 - s.t0);
+        var f = clamp(u / PHOTO_FOCUS, 0, 1), focus = f * f * (3 - 2 * f);
+        var push = 1 - Math.pow(1 - clamp(u / span, 0, 1), 1.6);      // eases out
+        // Starts a little large, so the soft edges of the blur stay outside the spot.
+        var sc = 1.05 + PHOTO_PUSH * push, blur = PHOTO_BLUR * (1 - focus);
+        for (var i = 0; i < s.photos.length; i++) {
+            s.photos[i].style.transform = 'scale(' + sc.toFixed(4) + ')';
+            s.photos[i].style.filter = blur > 0.05 ? 'blur(' + blur.toFixed(2) + 'px)' : '';
+        }
+    }
+
+    // The picture eases in with the slide, then drifts a little closer.
+    var PIC_IN = 0.55, PIC_PUSH = 0.035;
+    function picMotion(s, t) {
+        if (!s.pics || !s.pics.length) return;
+        var u = Math.max(0, t - s.t0), span = Math.max(1, s.t1 - s.t0);
+        var a = clamp(u / PIC_IN, 0, 1), e = a * a * (3 - 2 * a);
+        var sc = (0.94 + 0.06 * e) * (1 + PIC_PUSH * clamp(u / span, 0, 1));
+        for (var i = 0; i < s.pics.length; i++) {
+            s.pics[i].style.transform = 'scale(' + sc.toFixed(4) + ')';
+            s.pics[i].style.opacity = e >= 0.999 ? '' : e.toFixed(3);
+        }
+    }
 
     function baseTransform(e) {
         var b = e.style.transform || '';
@@ -411,6 +628,39 @@
         return g;
     }
 
+    // The letters of a typed element, in order: [{node, full, owner}] (owner: the
+    // inline element holding that text, hidden until its first letter is typed).
+    function prepType(e) {
+        var walker = document.createTreeWalker(e, NodeFilter.SHOW_TEXT, null), n, nodes = [], total = 0;
+        while ((n = walker.nextNode())) {
+            var full = n.nodeValue;
+            nodes.push({ node: n, full: full, start: total, owner: n.parentNode !== e ? n.parentNode : null });
+            total += full.length;
+        }
+        var caret = document.createElement('span');
+        caret.className = 'chat-caret';
+        caret.style.display = 'none';
+        return { nodes: nodes, total: total, caret: caret, shown: -1 };
+    }
+    function showTyped(it, s, t, r) {
+        var ty = it.typing;
+        var k = t < it.t ? 0 : Math.round(r * ty.total);
+        if (k !== ty.shown) {
+            ty.shown = k;
+            var at = null;
+            ty.nodes.forEach(function (x) {
+                var m = Math.max(0, Math.min(x.full.length, k - x.start));
+                x.node.nodeValue = x.full.slice(0, m);
+                if (x.owner) x.owner.style.display = m > 0 ? '' : 'none';
+                if (m > 0) at = x;
+            });
+            // The cursor goes right after the last letter typed.
+            if (at) at.node.parentNode.insertBefore(ty.caret, at.node.nextSibling);
+            else if (ty.nodes.length) it.e.insertBefore(ty.caret, it.e.firstChild);
+        }
+        var typing = t >= it.t && r < 1, after = r >= 1 && it.lastType && t < s.t1;
+        ty.caret.style.display = typing || (after && Math.floor((t - it.t - it.dur) * 2) % 2 === 0) ? '' : 'none';
+    }
     function splitWords(e) {
         var walker = document.createTreeWalker(e, NodeFilter.SHOW_TEXT, null);
         var nodes = [], n;
@@ -523,6 +773,7 @@
         s.prepped = true;
         var el = s.el;
         refitWrap(s);
+        s.pieces = piecesOf(el);
         // Staggered containers hand their animation to their children.
         el.querySelectorAll('[data-stagger]').forEach(function (c) {
             var gap = +c.dataset.stagger || 0.12;
@@ -531,6 +782,7 @@
             var delay = +c.dataset.delay || 0;
             Array.prototype.forEach.call(c.children, function (k, j) {
                 if (k.tagName === 'STYLE') return;
+                k.dataset.sfxList = '1';         // a list's items, one after another: a tick each (__xvSfx)
                 if (!k.dataset.anim) k.dataset.anim = anim.replace(/\bring\b/, '').trim() || 'rise';
                 if (k.dataset.t === undefined) k.dataset.t = (t + delay + j * gap).toFixed(3);
             });
@@ -551,6 +803,11 @@
                        ph: hash(e.textContent.slice(0, 20) + (e.getAttribute('class') || '') + s.i + seen.size),
                        tout: e.dataset.tout !== undefined ? +e.dataset.tout : null, out: e.dataset.out || 'fade' };
             if (main === 'words') it.words = splitWords(e);
+            if (main === 'type') {
+                it.typing = prepType(e);
+                var cps = +e.dataset.cps || TYPE_CPS;
+                it.dur = Math.max(0.3, Math.min(it.typing.total / cps, s.t1 - 0.6 - it.t));
+            }
             if (main === 'draw') {
                 var shapes = e.matches(SHAPES) ? [e] : Array.prototype.slice.call(e.querySelectorAll(SHAPES));
                 it.shapes = shapes.map(function (sh) {
@@ -572,11 +829,14 @@
             }
             s.items.push(it);
         });
+        var typed = s.items.filter(function (x) { return x.main === 'type'; });
+        if (typed.length) typed.reduce(function (a, b) { return b.t >= a.t ? b : a; }).lastType = true;
         el.querySelectorAll('[data-camt]').forEach(function (c) {
             var keys = c.dataset.camt.split(';').map(function (k) { var v = k.split(',').map(Number); return { t: v[0], x: v[1], y: v[2], z: v[3] || 1 }; })
                 .filter(function (k) { return !isNaN(k.t); }).sort(function (a, b) { return a.t - b.t; });
             if (keys.length) s.cams.push({ e: c, keys: keys });
         });
+        markLive(s);
     }
 
     function ringFor(s, it) {
@@ -624,6 +884,9 @@
             case 'count':
                 o = clamp(r * 5, 0, 1);
                 e.textContent = fmtNum(it.count.from + (it.count.to - it.count.from) * E.inout(r), it.count);
+                break;
+            case 'type':
+                showTyped(it, s, t, r);
                 break;
             case 'words':
                 it.words.forEach(function (w, j) {
@@ -861,11 +1124,38 @@
         v.setAttribute('playsinline', '');
         v.src = b.src;
         v.style.cssText = 'position:absolute;left:0;top:0;width:1920px;height:1080px;object-fit:contain;background:#000;z-index:820;visibility:hidden;pointer-events:none;';
+        v.style.background = b.bg || '#000';
         stage.appendChild(v);
         b.el = v;
         return v;
     }
+    // While the intro or the end clip is on, the page has no slide of its own
+    // and showed its bare white sheet; a dark end clip fading in over it
+    // flashed white (and the warp's open corners showed it) before the end
+    // clip (user, 2026-11-28). A cover in the colour of the clip's first
+    // frame (b.bg) lies under it, so the clip fades in over itself: black
+    // under the end clip, white under a white intro. Its fade out (after t1)
+    // still shows the next slide.
+    var bookCover = null;
+    function placeBookendCover(t) {
+        var on = null;
+        ['intro', 'end'].forEach(function (key) {
+            var b = BOOKS[key];
+            if (b && t >= +b.t0 - 0.001 && t < +b.t1) on = b;
+        });
+        if (on && !bookCover) {
+            bookCover = document.createElement('div');
+            bookCover.className = 'xv-bookend-cover';
+            bookCover.style.cssText = 'position:absolute;left:0;top:0;width:1920px;height:1080px;z-index:819;pointer-events:none;';   // just under the clip (820)
+            stage.appendChild(bookCover);
+        }
+        if (bookCover) {
+            bookCover.style.display = on ? 'block' : 'none';
+            if (on) bookCover.style.background = on.bg || '#000';
+        }
+    }
     function placeBookends(t) {
+        placeBookendCover(t);
         ['intro', 'end'].forEach(function (key) {
             var b = BOOKS[key];
             var v = bookendVideo(key);
@@ -880,6 +1170,8 @@
             var remain = (+b.t1 + extra) - t;
             if (b.exit && b.exit.style && remain < +b.exit.dur) o = Math.min(o, Math.max(0, remain) / Math.max(0.05, +b.exit.dur));
             v.style.opacity = o >= 0.999 ? '' : Math.max(0, o).toFixed(3);
+            // The change into the next slide (pixel, glitch…) on the video itself, as the render does.
+            if (window.XVFx) XVFx.styleMedia(v, { t0: +b.t0, t1: +b.t1 }, t, false);
             // The sound plays in the dialog (the page with the Play button): a
             // browser does not let this frame start a video with sound itself.
             v.muted = true;
@@ -897,12 +1189,129 @@
     function slideTail(s) {
         if (BOOKS.intro && Math.abs(s.t1 - (+BOOKS.intro.t0)) < 0.08) return (BOOKS.intro.enter && +BOOKS.intro.enter.dur) || 0;
         if (BOOKS.end && Math.abs(s.t1 - (+BOOKS.end.t0)) < 0.08) return (BOOKS.end.enter && +BOOKS.end.enter.dur) || 0;
-        return window.XVFx ? XVFx.tail(s, slides, TR) : (transitionOf(s) === 'cut' ? 0 : TR);
+        var tr = MOVES && transitionOf(s) === 'push' ? TR_OUT : TR;
+        return window.XVFx ? XVFx.tail(s, slides, tr) : (transitionOf(s) === 'cut' ? 0 : tr);
+    }
+
+    // ---- Layered slide changes. A slide's pieces are its top-level parts (one
+    // wrapper is looked through). The move depends on the incoming slide:
+    // depth (pieces arrive from in front of the camera, blur clearing), sweep
+    // (from the side, skewed), zoom (a chapter card: the old slide zooms
+    // through the camera, the card rises), parallax (a scene: its background
+    // slower than its foreground) and drop (the asset slide). The old slide's
+    // pieces leave to match. A pure function of time.
+    function piecesOf(el) {
+        var keep = function (k) { return k.tagName !== 'STYLE' && k.tagName !== 'SCRIPT'; };
+        var kids = Array.prototype.filter.call(el.children, keep);
+        if (kids.length === 1 && kids[0].tagName !== 'svg') {
+            var cls = kids[0].getAttribute('class') || '';
+            var inner = Array.prototype.filter.call(kids[0].children, keep);
+            if (inner.length >= 2 && !/\b(scene|camera)\b/.test(cls)) kids = inner;
+        }
+        return kids.slice(0, 16).map(function (e) {
+            var cls = e.getAttribute('class') || '';
+            return { e: e, base: e.style.transform || '', baseO: e.style.opacity || '', baseF: e.style.filter || '',
+                     bg: /\b(scene|fill)\b/.test(cls) || e.tagName === 'svg', live: false };
+        });
+    }
+    function markLive(s) {
+        var set = new Set(s.items.map(function (it) { return it.e; }));
+        s.cams.forEach(function (c) { set.add(c.e); });
+        (s.pieces || []).forEach(function (pc) { pc.live = set.has(pc.e); });
+    }
+    function moveOf(s) {
+        if (!s) return 'depth';
+        if (s.kind === 'chapter') return 'zoom';
+        if (s.kind === 'scene') return 'parallax';
+        if (s.kind === 'asset') return 'drop';
+        return s.i % 3 === 1 ? 'sweep' : 'depth';
+    }
+    function inLen(s) { return TR_IN + STG * Math.max(0, (s.pieces || []).length - 1); }
+    function resetPieces(s) {
+        (s.pieces || []).forEach(function (pc) {
+            if (!pc.live) {
+                pc.e.style.transform = pc.base;
+                pc.e.style.opacity = pc.baseO;
+            }
+            pc.e.style.filter = pc.baseF;
+        });
+        s.layered = false;
+    }
+    function setPieces(s, t, inP, outP) {
+        var mvIn = moveOf(s), nx = slides[s.i + 1], mvOut = moveOf(nx);
+        var dir = s.i % 2 ? 1 : -1, ndir = nx && nx.i % 2 ? 1 : -1;
+        for (var k = 0; k < s.pieces.length; k++) {
+            var pc = s.pieces[k], e = pc.e, tf = '', o = 1, blur = 0;
+            if (inP >= 0) {
+                var u = clamp((inP - k * STG) / TR_IN, 0, 1), eo = E.out(u), w = 1 - eo;
+                if (mvIn === 'sweep') {
+                    tf = 'translateX(' + (dir * 300 * w).toFixed(1) + 'px) skewX(' + (-dir * 10 * w).toFixed(2) + 'deg)';
+                    blur = 12 * w * w; o = clamp(u * 2.4, 0, 1);
+                } else if (mvIn === 'zoom') {
+                    tf = 'translateY(' + (110 * w).toFixed(1) + 'px) scale(' + (0.84 + 0.16 * eo).toFixed(4) + ')';
+                    blur = 10 * w; o = clamp(u * 2, 0, 1);
+                } else if (mvIn === 'parallax') {
+                    tf = 'translateX(' + ((pc.bg ? 380 : 620 + 90 * k) * w).toFixed(1) + 'px)';
+                    blur = (pc.bg ? 4 : 12) * w; o = clamp(u * 2.2, 0, 1);
+                } else if (mvIn === 'drop') {
+                    tf = 'translateY(' + (-180 * (1 - E.back(u))).toFixed(1) + 'px) rotate(' + ((k % 2 ? 4 : -4) * w).toFixed(2) + 'deg)';
+                    o = clamp(u * 3, 0, 1);
+                } else {
+                    tf = 'translateY(' + (40 * w).toFixed(1) + 'px) scale(' + (1 + 0.18 * w).toFixed(4) + ')';
+                    blur = 16 * w; o = clamp(u * 2.2, 0, 1);
+                }
+            }
+            if (outP >= 0 && mvOut !== 'zoom') {
+                var v = clamp((outP - k * STG * 0.5) / TR_OUT, 0, 1), f = v * v * (3 - 2 * v), tf2;
+                if (mvOut === 'sweep') tf2 = 'translateX(' + (-ndir * 360 * f).toFixed(1) + 'px) skewX(' + (ndir * 10 * f).toFixed(2) + 'deg)';
+                else if (mvOut === 'parallax') tf2 = 'translateX(' + (-(pc.bg ? 200 : 300 + 140 * k) * f).toFixed(1) + 'px)';
+                else if (mvOut === 'drop') tf2 = 'translateY(' + (150 * f).toFixed(1) + 'px) rotate(' + ((k % 2 ? -3 : 3) * f).toFixed(2) + 'deg)';
+                else tf2 = 'translateY(' + (-50 * f).toFixed(1) + 'px) scale(' + (1 - 0.12 * f).toFixed(4) + ')';
+                tf = (tf2 + ' ' + tf).trim();
+                blur = Math.max(blur, 12 * f);
+                o *= 1 - f;
+            }
+            var cur = pc.live ? (e.style.transform || '') : pc.base;
+            var curO = pc.live ? (e.style.opacity === '' ? 1 : +e.style.opacity) : (pc.baseO === '' ? 1 : +pc.baseO);
+            e.style.transform = (tf + ' ' + cur).trim();
+            var oo = curO * o;
+            e.style.opacity = oo >= 0.999 ? (pc.live ? e.style.opacity : pc.baseO) : Math.max(0, oo).toFixed(3);
+            e.style.filter = blur > 0.3 ? ('blur(' + blur.toFixed(1) + 'px) ' + pc.baseF).trim() : pc.baseF;
+        }
+        s.layered = true;
+    }
+    // The slide's own state during a layered change, or null when none is playing.
+    function layerSlide(s, t) {
+        var pcs = s.pieces || [];
+        var nx = slides[s.i + 1];
+        var inP = s.i > 0 && s.trans === 'push' && t < s.t0 + inLen(s) ? t - s.t0 : -1;
+        var outP = t >= s.t1 && nx && nx.trans === 'push' ? t - s.t1 : -1;
+        if (!pcs.length || (inP < 0 && outP < 0)) {
+            if (s.layered) resetPieces(s);
+            return null;
+        }
+        setPieces(s, t, inP, outP);
+        var o = inP >= 0 ? E.out(clamp(inP / 0.45, 0, 1)) : 1;
+        var r = { o: o, so: 1, tf: '', f: '' };
+        if (outP >= 0) {
+            var q = clamp(outP / TR_OUT, 0, 1), f = q * q * (3 - 2 * q);
+            r.o = o * (1 - f);
+            if (moveOf(nx) === 'zoom') {
+                // Into a chapter card: the old slide zooms through the camera.
+                r.tf = 'scale(' + (1 + 0.75 * f * f).toFixed(4) + ')';
+                r.f = f > 0.02 ? 'blur(' + (18 * f).toFixed(1) + 'px)' : '';
+                r.so = 1 - f;
+            }
+        }
+        return r;
     }
 
     var active = [];
     function seek(t) {
         t = clamp(+t || 0, 0, DUR);
+        // A 3D look: the surface is flat while this frame measures the slides
+        // (fits, underlines); XVBoard.place lays it into the world at the end.
+        if (BOARD && XVBoard.unplace) XVBoard.unplace();
         var fx = window.XVFx ? XVFx.active(slides, t) : null;
         if (window.XVFx) XVFx.current = fx;
         var vis = [], holes = {};
@@ -918,7 +1327,7 @@
         var hudW = 0, labelS = null, labelW = -1, splitC = null, splitO = 0;
         // A board look moves the camera instead of pushing the slide.
         // A hand-picked transition still plays on the slides themselves.
-        var manualBoard = BOARD && !!fx;
+        var manualBoard = BOARD_DRAWS && !!fx;
         document.body.classList.toggle('film-show-slides', manualBoard);
         vis.forEach(function (s) {
             prep(s);
@@ -930,37 +1339,62 @@
                 o = XVFx.paint(s, fx);
             } else {
                 if (window.XVFx) XVFx.clear(s);
-                if (!BOARD || manualBoard) {
-                    if (t < s.t0 + TR && s.i > 0 && s.trans !== 'cut') {
+                var L = null;
+                if (!BOARD_DRAWS || manualBoard) {
+                    L = MOVES ? layerSlide(s, t) : null;
+                    if (!L && t < s.t0 + TR && s.i > 0 && s.trans !== 'cut') {
                         var q = E.out(clamp((t - s.t0) / TR, 0, 1));
                         o = q; ty = s.trans === 'push' ? (1 - q) * 70 : 0;
                     }
-                    if (t >= s.t1) {
+                    if (!L && t >= s.t1) {
                         var q2 = E.inout(clamp((t - s.t1) / TR, 0, 1));
                         o *= 1 - q2; ty -= transitionOf(s) === 'push' ? q2 * 90 : 0;
                     }
                 }
-                s.el.style.opacity = o >= 1 ? '' : o.toFixed(3);
-                s.el.style.transform = ty ? 'translateY(' + ty.toFixed(2) + 'px)' : '';
+                if (L) {
+                    o = L.o;
+                    s.el.style.opacity = L.so >= 1 ? '' : Math.max(0, L.so).toFixed(3);
+                    s.el.style.transform = L.tf;
+                    s.el.style.filter = L.f;
+                    s.secF = !!L.f;
+                } else {
+                    s.el.style.opacity = o >= 1 ? '' : o.toFixed(3);
+                    s.el.style.transform = ty ? 'translateY(' + ty.toFixed(2) + 'px)' : '';
+                    if (s.secF) { s.el.style.filter = ''; s.secF = false; }
+                }
             }
             var sp = splitOf(s.el.id);
             var SPn = sp ? slidePaneOf(sp.place) : null;
-            if (sp && !SPn) {   // a clip in the middle: the slide stays as it is, dimmed behind the clip
+            if (sp && !SPn) {   // a clip in the middle: only the clip shows (the user asked, 2026-11-23)
                 if (o > splitO) { splitO = o; splitC = sp; }
-                if (s.el.style.transformOrigin) { s.el.style.transformOrigin = ''; s.el.style.borderRadius = ''; }
+                if (s.el.__pane) { s.el.style.transformOrigin = ''; s.el.style.borderRadius = ''; s.el.__pane = false; }
+                // The slide's graphics fade out as the clip fades in, so the
+                // viewer looks at the video; the darkened background stays.
+                var gone = t >= +sp.t0 ? clipFade(sp, t) : 0;
+                if (gone > 0) {
+                    var left = o * (1 - gone);
+                    s.el.style.opacity = left >= 1 ? '' : left.toFixed(3);
+                }
             } else if (sp) {     // the slide plays shrunk in the pane the clip leaves open (a transition's own move stays inside it)
                 var P = SPn, kk = P[2] / 1920, tf = s.el.style.transform;
                 s.el.style.transform = 'translate(' + P[0] + 'px,' + P[1] + 'px) scale(' + kk.toFixed(5) + ')' + (tf ? ' ' + tf : '');
                 s.el.style.transformOrigin = '0 0';
                 s.el.style.borderRadius = (PANES.radius / kk).toFixed(1) + 'px';
+                s.el.__pane = true;
                 if (o > splitO) { splitO = o; splitC = sp; }
-            } else if (s.el.style.transformOrigin) {
+            } else if (s.el.__pane) {
+                // Only the pane's own origin is undone (a 3D transition sets its own).
                 s.el.style.transformOrigin = '';
                 s.el.style.borderRadius = '';
+                s.el.__pane = false;
             }
-            if (s.host) holes[s.host] = Math.max(holes[s.host] || 0, o);
+            // Before a pause her area closes over her last word (hostGapFade); a new
+            // slide's own presenter is the one speaking in that pause.
+            if (s.host) holes[s.host] = Math.max(holes[s.host] || 0, o * (s.newSlide ? 1 : hostGapFade(t)));
             s.el.style.zIndex = String(s.i + 1);
             for (var j = 0; j < s.items.length; j++) apply(s, s.items[j], t);
+            photoMotion(s, t);
+            picMotion(s, t);
             for (var c = 0; c < s.cams.length; c++) camera(s.cams[c], t);
             if (s.hud) hudW = Math.max(hudW, o);
             if (o > labelW) { labelW = o; labelS = s; }
@@ -975,7 +1409,7 @@
             var x = SECS[q];
             if (t <= x.t0 || t >= x.t1) continue;
             var oq = clamp(Math.min((t - x.t0) / SFADE, (x.t1 - t) / SFADE), 0, 1);
-            sh[x.layout] = Math.max(sh[x.layout] || 0, oq);
+            sh[x.layout] = Math.max(sh[x.layout] || 0, oq * hostGapFade(t));
             smax = Math.max(smax, oq);
         }
         if (smax > 0) {
@@ -1023,6 +1457,7 @@
         bar.style.width = (t / DUR * 1920).toFixed(2) + 'px';
         placeArticle(t);
         placeEmphasis(t);
+        if (BOARD && XVBoard.place) XVBoard.place(t);
         return t;
     }
 
@@ -1341,6 +1776,7 @@
     }
     function check() {
         var out = [];
+        if (window.XVBoard) XVBoard.hold = true;      // a 3D look measures its slides flat
         var k = stageScale();
         slides.forEach(function (s) {
             var tt = Math.max(s.t0 + 0.45, s.t1 - 0.05);
@@ -1389,6 +1825,7 @@
             });
             if (issues.length) out.push({ id: s.el.id, issues: issues.filter(function (v, i, arr) { return arr.indexOf(v) === i; }).slice(0, 8) });
         });
+        if (window.XVBoard) XVBoard.hold = false;
         return out;
     }
 
@@ -1401,6 +1838,74 @@
     }
 
     window.__seek = seek;
+    // Click sounds (user, 2026-11-28): a crisp click as a checkmark pops in and a
+    // soft tick as each item of a list comes in. [{t, kind: "check" | "item"}] in
+    // the video's time; the render mixes them in (explainer_video.sfx_track) and the
+    // preview's dialog plays them. A slide shown as a 3D scene has no flat items.
+    var SFX_CHECK_RE = /(^|[\s_-])(ck|check|checks|checkmark|checked|tick|done)([\s_-]|$)/i;
+    function sfxIsCheck(e) {
+        var txt = (e.textContent || '').trim();
+        if (/^[✓✔☑✅]$/.test(txt)) return true;
+        if (txt.length > 2) return false;          // a row with words in it is a list item, not the tick
+        var svg = /^svg$/i.test(e.tagName) ? e
+            : (e.children.length === 1 && /^svg$/i.test(e.firstElementChild.tagName) ? e.firstElementChild : null);
+        var cls = (e.getAttribute('class') || '') + ' ' + (svg ? svg.getAttribute('class') || '' : '');
+        if (SFX_CHECK_RE.test(cls)) return true;
+        if (!svg) return false;
+        if (svg.querySelector('use[href*="check"]')) return true;
+        // A small, squarish drawing whose stroke goes down a little, then up further: a tick.
+        var w = +svg.getAttribute('width') || svg.getBoundingClientRect().width, h = +svg.getAttribute('height') || svg.getBoundingClientRect().height;
+        if (!(w > 0 && h > 0 && w <= 160 && h <= 160 && w / h > 0.7 && w / h < 1.4)) return false;
+        var paths = svg.querySelectorAll('path, polyline');
+        for (var i = 0; i < paths.length && paths.length <= 2; i++) {
+            var d = paths[i].getAttribute('d') || paths[i].getAttribute('points') || '';
+            var n = (d.match(/-?\d+(?:\.\d+)?/g) || []).map(Number);
+            if (n.length !== 6 || !(n[0] < n[2] && n[2] < n[4] && n[3] > n[1] && n[3] > n[5])) continue;
+            var a = Math.hypot(n[2] - n[0], n[3] - n[1]), b = Math.hypot(n[4] - n[2], n[5] - n[3]);
+            if (a < b) return true;
+        }
+        return false;
+    }
+    function sfxIsListItem(e) {
+        if (e.dataset && e.dataset.sfxList) return true;
+        if (e.tagName === 'LI') return true;
+        var par = e.parentElement;
+        return !!par && /(^|\s)(list|items|checklist|steps|bullets)(\s|$)/i.test(par.getAttribute('class') || '');
+    }
+    window.__xvSfx = function () {
+        var in3d = {}, out = [], keys = [];
+        (((CFG.film || {}).scenes) || []).forEach(function (sc) { in3d[sc.id] = 1; });
+        slides.forEach(function (s) {
+            if (in3d[s.el.id]) return;
+            try { prep(s); } catch (e) { return; }
+            s.items.forEach(function (it) {
+                if (!(it.t >= s.t0 - 0.05 && it.t < s.t1)) return;
+                if (it.main === 'type' && it.typing) {
+                    // A keystroke for every letter as it is typed (a space bar for spaces).
+                    var full = it.typing.nodes.map(function (x) { return x.full; }).join('');
+                    for (var i = 0; i < full.length; i++) {
+                        var kt = it.t + (i + 0.5) / Math.max(1, full.length) * it.dur;
+                        if (kt >= s.t1) break;
+                        var ch = full.charAt(i);
+                        if (ch === '\n' || ch === '\r' || ch === '\t') continue;
+                        keys.push({ t: +kt.toFixed(3), kind: ch === ' ' ? 'space' : 'key' + (1 + Math.floor(hash(it.ph + ':' + i) * 3)) });
+                    }
+                    return;
+                }
+                var kind = sfxIsCheck(it.e) ? 'check' : sfxIsListItem(it.e) ? 'item' : '';
+                if (kind) out.push({ t: +it.t.toFixed(3), kind: kind });
+            });
+        });
+        out.sort(function (a, b) { return a.t - b.t; });
+        // Two within 80 ms are one sound (a check wins). Keystrokes are their own.
+        var merged = [];
+        out.forEach(function (x) {
+            var last = merged[merged.length - 1];
+            if (last && x.t - last.t < 0.08) { if (x.kind === 'check') last.kind = 'check'; return; }
+            merged.push(x);
+        });
+        return merged.concat(keys).sort(function (a, b) { return a.t - b.t; });
+    };
     window.__check = check;
     window.__ready = (document.fonts ? document.fonts.ready : Promise.resolve()).then(function () {
         var pending = Array.prototype.map.call(document.images, function (img) {
@@ -1441,8 +1946,10 @@
             }
         });
         window.__ready.then(function () {
+            var sfx = [];
+            try { sfx = window.__xvSfx(); } catch (e) { sfx = []; }
             parent.postMessage({ xv: 'ready', duration: DUR, start: +CFG.start || 0, end: CFG.end !== undefined ? +CFG.end : DUR,
-                                 slides: slides.map(function (s) { return { id: s.el.id, t0: s.t0, t1: s.t1 }; }) }, '*');
+                                 slides: slides.map(function (s) { return { id: s.el.id, t0: s.t0, t1: s.t1 }; }), sfx: sfx }, '*');
         });
     }
 })();

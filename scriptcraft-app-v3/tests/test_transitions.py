@@ -68,7 +68,8 @@ def check_rules(xv) -> None:
     steps = [_slide(i, text=f"Step {i + 1}") for i in range(8)]
     ev = xv.plan_slide_transitions(steps, mode="full")
     assert ev[0]["style"] == "" and ev[0]["blocked"] == "first"
-    assert fired(ev) == [(1, "pixel", "step"), (4, "lightleak", "step"), (7, "shatter", "step")]
+    # Steps rotate pixel, cube, light leak, split, strobe (cube and split added 2026-11-25).
+    assert fired(ev) == [(1, "pixel", "step"), (4, "cube", "step"), (7, "lightleak", "step")]
     assert ev[2]["blocked"] == "spacing" and "step" in ev[2]["reasons"]
     assert ev[3]["blocked"] == "spacing"
 
@@ -153,7 +154,8 @@ def check_rules(xv) -> None:
         clips.append(_slide(i, media=bool(i % 2), text="A clip" if i % 2 else "A slide"))
     ev = xv.plan_slide_transitions(clips, mode="full")
     enters = [e["style"] for e in ev if e["reason"] == "media-enter"]
-    assert enters == ["glitch", "pixel", "warp"]
+    # Clips coming in rotate glitch, light speed, pixel, zoom, warp (two added 2026-11-25).
+    assert enters == ["glitch", "lightspeed", "pixel"]
 
 
 def check_compile_keeps_text(xv) -> None:
@@ -186,8 +188,9 @@ def check_compile_keeps_text(xv) -> None:
         assert before.count(phrase) == comp["html"].count(phrase)
     styles = {m["id"]: m["fx"] for m in comp["slides"]}
     assert styles["s01"] == ""
-    assert styles["s02"]  # presenter and a step; presenter wins
-    assert comp["slides"][1]["fx_reason"] == "presenter"
+    assert styles["s02"]  # a new section (a chapter), the presenter and a step; the chapter wins
+    assert comp["slides"][1]["fx_reason"] == "chapter" and comp["slides"][1]["fx_chapter"]
+    assert 'data-fx-chapter="1"' in comp["html"]
     assert styles["s03"]  # leaving the presenter is not media; scene type changes, maybe spacing
     page = xv.page_html(comp, mode="render")
     assert "transitions.js" not in page  # the source is inlined
@@ -322,7 +325,8 @@ def check_ui(app: str) -> None:
     assert "function glitchCells(" in fx and "function glitchFront(" in fx and "glitchBands" not in fx
     assert "function leakFlash(" in fx
     # The strobe wipe is quick and steady: no random per-frame strength or whole-frame flashes.
-    strobe = fx[fx.index("function drawStrobe("):fx.index("function roleOf(")]
+    strobe = fx[fx.index("function drawStrobe("):fx.index("// ---- Extra layers")]
+    strobe += fx[fx.index("function extraStrobe("):fx.index("// A thin anamorphic streak")]   # its 2026-11-25 layer
     assert "Math.floor(p *" not in strobe and "Math.sin(p *" not in strobe and "fillRect(0, 0, W, H)" not in strobe
     # Picking a Clip spot reloads the preview (the spot is part of the reload key).
     assert "c.audio, c.place, c.file" in html
@@ -476,7 +480,7 @@ def check_renders(xv) -> None:
     comp = _compiled(xv, slides, html)
     by = {m["id"]: m for m in comp["slides"]}
     assert by["s01"]["fx"] == "" and by["s01"]["fx_blocked"] == "first"
-    assert by["s02"]["fx_reason"] == "scene"
+    assert by["s02"]["fx_reason"] == "chapter" and by["s02"]["fx_chapter"]   # hook to body: a new section
     assert by["s03"]["fx"] == "" and by["s04"]["fx"] == ""
     assert by["s05"]["fx_reason"] == "step"
     assert by["s06"]["fx_blocked"] == "spacing"
@@ -484,11 +488,12 @@ def check_renders(xv) -> None:
     assert by["s08"]["fx_reason"] == "scene"
     assert by["s09"]["fx_reason"] == "presenter"
     assert by["s10"]["fx_reason"] == "media-enter"
-    assert by["s11"]["fx_reason"] == "media-leave"
+    assert by["s11"]["fx_reason"] == "chapter" and "media-leave" in by["s11"]["fx_reasons"]   # the outro section
     assert by["s12"]["fx"] == ""
-    # The five core styles all show up across the demo.
+    # The demo shows a varied mix: at least five different styles, the core ones
+    # among them (2026-11-25: the rotation also brings in the newer styles).
     used = {m["fx"] for m in comp["slides"] if m["fx"]}
-    assert set(CORE) <= used, used
+    assert len(used) >= 5 and {"glitch", "paint", "pixel", "lightleak"} <= used, used
     page = work / "demo.html"
     page.write_text(xv.page_html(comp, mode="render", title="Transitions demo",
                                  visual={"style": "classic"}), encoding="utf-8")
@@ -570,11 +575,68 @@ def check_copies(local, container) -> None:
     assert local.transition_mode_key("subtle") == container.transition_mode_key("subtle")
 
 
+def check_chapters(xv) -> None:
+    """A chapter (a step of the video) always gets a strong, longer effect, even
+    right after another effect, in every look, and next to a 3D scene."""
+    assert xv.slide_opens_chapter(_slide(1, kind="chapter"))
+    assert xv.slide_opens_chapter(_slide(1, kind="scene", spoken="Number two. Sales. The action items go to the bot"))
+    assert xv.slide_opens_chapter(_slide(1, spoken="Step 3: write the brief"))
+    assert xv.slide_opens_chapter(_slide(1, idea="A step marker for step 2 in the same section"))
+    assert not xv.slide_opens_chapter(_slide(1, spoken="it drafts the proposal from step five after the call"))
+    assert not xv.slide_opens_chapter(_slide(1, spoken="No. One thing first"))
+    assert not xv.slide_opens_chapter(_slide(1, kind="video", section_key="video"), _slide(0))
+    assert xv.slide_opens_chapter(_slide(1, section_key="c2"), _slide(0, section_key="c1"))
+    assert not xv.slide_opens_chapter(_slide(1, section_key="c2"), _slide(0, kind="video", section_key="video"))
+
+    # Back to back with a presenter entrance: the chapter still plays (it used to be held for spacing).
+    run = [_slide(0, section_key="c1"), _slide(1, section_key="c1", host="full"),
+           _slide(2, section_key="c1"),
+           _slide(3, section_key="c2", kind="chapter", text="Number six. Admin.", t0=9.0, t1=17.0),
+           _slide(4, section_key="c2", spoken="it drafts the proposal from step five", t0=17.0, t1=20.0)]
+    ev = xv.plan_slide_transitions(run, mode="full")
+    assert ev[1]["reason"] == "presenter" and ev[3]["reason"] == "chapter" and ev[3]["chapter"], ev[3]
+    assert ev[3]["style"] in xv._STYLE_CYCLE["chapter"]
+    base = xv.TRANSITION_DURS[ev[3]["style"]]
+    assert abs(ev[3]["dur"] - round(base * xv.CHAPTER_DUR_SCALE, 3)) < 1e-6 and ev[3]["amp"] == 1.0, ev[3]
+    assert not ev[4]["style"]      # a mention of a step inside the chapter is not a new chapter
+    # A short chapter card still shows its words after the effect.
+    short = [dict(r) for r in run]
+    short[3]["t1"] = 10.2
+    ev = xv.plan_slide_transitions(short, mode="full")
+    assert ev[3]["dur"] <= round(1.2 * xv.CHAPTER_MAX_SHARE, 3) + 1e-6, ev[3]
+    # Off is off; subtle keeps the chapter's strength.
+    assert not xv.plan_slide_transitions(run, mode="off")[3]["style"]
+    assert xv.plan_slide_transitions(run, mode="subtle")[3]["amp"] == 1.0
+    # A style picked by hand on a chapter keeps its look and gets the chapter's length.
+    gaps = {"s02>s03": {"fx": "pixel", "dur": "normal"}}
+    ev = xv.plan_slide_transitions(run, mode="full", gaps=gaps)
+    assert ev[3]["style"] == "pixel" and ev[3]["reason"] == "manual" and ev[3]["chapter"]
+    assert abs(ev[3]["dur"] - round(xv.TRANSITION_DURS["pixel"] * xv.CHAPTER_DUR_SCALE, 3)) < 1e-6
+    # After a video slide in the same section: not a chapter; the section before the video counts.
+    vid = [_slide(0, section_key="c1"), _slide(1, kind="video", section_key="video", t0=3.0, t1=12.0),
+           _slide(2, section_key="c1", t0=12.0, t1=15.0), _slide(3, kind="video", section_key="video", t0=15.0, t1=20.0),
+           _slide(4, section_key="c2", t0=20.0, t1=26.0)]
+    ev = xv.plan_slide_transitions(vid, mode="full")
+    assert not ev[2]["chapter"] and ev[4]["chapter"] and ev[4]["reason"] == "chapter"
+
+    # Every look keeps a chapter's effect (board and 3D looks drop other automatic ones).
+    comp_slides = [{"id": "s01", "fx": "zoom", "fx_origin": "auto", "fx_chapter": True, "t0": 1, "fx_dur": 1.1},
+                   {"id": "s02", "fx": "glitch", "fx_origin": "auto", "fx_chapter": False, "t0": 5, "fx_dur": 0.7}]
+    for look in ("tabletop", "whiteboard", "waves"):
+        kept = {f["id"]: f for f in xv.page_fx(comp_slides, look)}
+        assert "s01" in kept and kept["s01"]["chapter"], look
+        assert ("s02" in kept) == (look == "waves"), look
+    js = (ROOT / "scriptcraft-app-v3" / "static" / "explainer" / "transitions.js").read_text(encoding="utf-8")
+    assert "s.el.dataset.fxWhy !== 'manual' && !chapter" in js and "function chapterPunch" in js
+    assert "if (fx.chapter) chapterPunch(" in js and "chapter: !!s.fxChapter" in js
+
+
 def main() -> None:
     local = load("explainer_fx_v3", APPS[0])
     container = load("explainer_fx_container", APPS[1])
     for xv in (local, container):
         check_rules(xv)
+        check_chapters(xv)
         check_compile_keeps_text(xv)
         check_project_roundtrip(xv)
         check_clip_audio_unchanged(xv)

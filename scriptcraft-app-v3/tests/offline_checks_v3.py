@@ -3035,7 +3035,10 @@ def _():
                                      "windows": [{"t0": 18.0, "t1": 22.0, "layout": "right"}]}, 15.0, 25.0)
     # Each clip's piece is laid at its own time (a gap between clips would stay black, not shift the next one).
     assert inputs.count("-i") == 2 and "concat" not in graph and graph.count("overlay=2240:0") == 2, graph
-    assert "between(t,2.9990,5.0500)" in graph and "between(t,5.0490,7.0000)" in graph and "PTS-STARTPTS+5.0500/TB" in graph, graph
+    # Frame-exact (2026-11-28): clip a covers render frames 90-151, clip b starts on 152, the next one
+    # (seconds/TB rounded down while the overlay switched on at the exact time left a black frame at joins).
+    assert "between(t,2.9833,5.0500)" in graph and "between(t,5.0500,6.9833)" in graph, graph
+    assert "trim=end_frame=62,settb=1/30,setpts=PTS-STARTPTS+90[p0]" in graph and "setpts=PTS-STARTPTS+152[p1]" in graph, graph
     assert "-reinit_filter" in xv._x264_cmd(Path("x.mp4"), 16)
     with tempfile.TemporaryDirectory() as d:                   # Topaz's H.265 copies are full range: white must stay at TV white
         full = Path(d) / "full.mp4"

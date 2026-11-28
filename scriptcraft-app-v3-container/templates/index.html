@@ -410,11 +410,15 @@
             line-height: 1;
         }
 
-        /* Drawn toolbar icons: thin lines in light grey, blue on hover. */
-        .toolbar-icon.tb { color: #cbd5e1; display: inline-flex; align-items: center; justify-content: center; }
-        .toolbar-icon .tb-ico { width: 1.06em; height: 1.06em; display: block; fill: none; stroke: currentColor;
-            stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; overflow: visible; }
-        .toolbar-btn:hover .toolbar-icon.tb, .toolbar-btn:focus-visible .toolbar-icon.tb { color: #38bdf8; }
+        /* Drawn toolbar icons: colour fills with light outlines, like the Process
+           Script pipeline icons (each symbol sets its own colours). Brighter on hover. */
+        .toolbar-icon.tb { display: inline-flex; align-items: center; justify-content: center; }
+        .toolbar-icon .tb-ico { width: 1.06em; height: 1.06em; display: block; fill: none;
+            stroke-linecap: round; stroke-linejoin: round; overflow: visible; transition: filter 0.15s ease; }
+        .toolbar-btn:hover .toolbar-icon .tb-ico, .toolbar-btn:focus-visible .toolbar-icon .tb-ico {
+            filter: brightness(1.15) drop-shadow(0 0 4px rgba(56, 189, 248, 0.55)); }
+        /* Process Script pipeline icons: drawn like the toolbar's, with colour fills. */
+        .sps-ico { width: 40px; height: 40px; display: block; fill: none; stroke-linecap: round; stroke-linejoin: round; overflow: visible; }
         
         .toolbar-text {
             font-size: 0.65em;
@@ -1307,22 +1311,34 @@
         <!-- Icon Toolbar -->
         <!-- Toolbar icons (drawn for this app; 24-unit grid, line style). Brand logos keep their own files. -->
         <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false"><defs>
-            <symbol id="tb-create" viewBox="0 0 24 24"><path d="M12.5 3H6.5A1.5 1.5 0 0 0 5 4.5v15A1.5 1.5 0 0 0 6.5 21h9a1.5 1.5 0 0 0 1.5-1.5V11.5"/><path d="M8.5 12.5h5M8.5 16.5h5"/><path fill="currentColor" stroke="none" d="M18 1.8l1.05 2.45 2.45 1.05-2.45 1.05L18 8.8l-1.05-2.45L14.5 5.3l2.45-1.05z"/></symbol>
-            <symbol id="tb-open" viewBox="0 0 24 24"><path d="M3 17.5V6.5A1.5 1.5 0 0 1 4.5 5h4l2 2h6A1.5 1.5 0 0 1 18 8.5V10"/><path d="M3 17.5 5.6 11a1.5 1.5 0 0 1 1.4-1h13a1 1 0 0 1 .93 1.37l-2.3 5.7A1.5 1.5 0 0 1 17.2 18H4.5A1.5 1.5 0 0 1 3 17.5z"/></symbol>
-            <symbol id="tb-rerun" viewBox="0 0 24 24"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3L19.5 9"/><path d="M19.5 4.5V9H15"/><path fill="currentColor" stroke="none" d="M10.4 9.3v5.4l4.3-2.7z"/></symbol>
-            <symbol id="tb-process" viewBox="0 0 24 24"><path d="M9.87 5.02 L10.33 2.55 L13.67 2.55 L14.13 5.02 L15.43 5.55 L17.51 4.14 L19.86 6.49 L18.45 8.57 L18.98 9.87 L21.45 10.33 L21.45 13.67 L18.98 14.13 L18.45 15.43 L19.86 17.51 L17.51 19.86 L15.43 18.45 L14.13 18.98 L13.67 21.45 L10.33 21.45 L9.87 18.98 L8.57 18.45 L6.49 19.86 L4.14 17.51 L5.55 15.43 L5.02 14.13 L2.55 13.67 L2.55 10.33 L5.02 9.87 L5.55 8.57 L4.14 6.49 L6.49 4.14 L8.57 5.55Z"/><circle cx="12" cy="12" r="3"/></symbol>
-            <symbol id="tb-idea" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0-3.6 10.8c.55.42.9 1.06.9 1.75V16.5h5.4v-.95c0-.69.35-1.33.9-1.75A6 6 0 0 0 12 3z"/><path d="M9.5 19.2h5M10.6 21.8h2.8"/><path d="M10.3 10.6 12 12.3l1.7-1.7"/></symbol>
-            <symbol id="tb-flask" viewBox="0 0 24 24"><path d="M9 3h6"/><path d="M10.5 3v6.2L5.3 18.1A1.9 1.9 0 0 0 6.9 21h10.2a1.9 1.9 0 0 0 1.6-2.9L13.5 9.2V3"/><path d="M7.2 15h9.6"/><circle fill="currentColor" stroke="none" cx="10.8" cy="17.8" r="1"/><circle fill="currentColor" stroke="none" cx="13.7" cy="18.6" r=".65"/></symbol>
-            <symbol id="tb-swipe" viewBox="0 0 24 24"><path fill="currentColor" fill-opacity=".22" stroke="none" d="M5 5h7v14H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z"/><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M12 5v14"/><path d="M14.6 12h4.2M16.8 9.9 18.9 12l-2.1 2.1"/></symbol>
-            <symbol id="tb-inspect" viewBox="0 0 24 24"><path d="M3 5.5h11M3 9.5h6.5M3 13.5h3.5"/><circle cx="14.5" cy="14.5" r="4.6"/><path d="m17.9 17.9 3.1 3.1"/></symbol>
-            <symbol id="tb-image" viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="15" rx="2"/><circle cx="8.6" cy="9.6" r="1.7"/><path d="M21 15.4 16.3 10.7a1.3 1.3 0 0 0-1.85 0L5.6 19.5"/></symbol>
-            <symbol id="tb-markdown" viewBox="0 0 24 24"><rect x="2.5" y="5.5" width="19" height="13" rx="2"/><path d="M6 15V9l2.5 3L11 9v6"/><path d="M16.5 9v6M14.3 12.8l2.2 2.2 2.2-2.2"/></symbol>
-            <symbol id="tb-explainer" viewBox="0 0 24 24"><rect x="3" y="3.5" width="18" height="12.5" rx="1.8"/><path d="M12 16v3.5M8.5 20.5h7"/><path fill="currentColor" stroke="none" d="M10.4 7.2v5.1l4.3-2.55z"/></symbol>
-            <symbol id="tb-analytics" viewBox="0 0 24 24"><path d="M3.5 3.5v16h17"/><rect fill="currentColor" fill-opacity=".22" stroke="none" x="7" y="12" width="3" height="7.5"/><rect fill="currentColor" fill-opacity=".22" stroke="none" x="11.75" y="7.5" width="3" height="12"/><rect fill="currentColor" fill-opacity=".22" stroke="none" x="16.5" y="10" width="3" height="9.5"/><path d="M7 19.5V12h3v7.5M11.75 19.5v-12h3v12M16.5 19.5V10h3v9.5"/></symbol>
-            <symbol id="tb-key" viewBox="0 0 24 24"><circle cx="8" cy="15.6" r="4.2"/><path d="m11 12.6 8.6-8.6"/><path d="m16.4 7.2 2.1 2.1M18.6 5l1.9 1.9"/></symbol>
-            <symbol id="tb-outdir" viewBox="0 0 24 24"><path d="M3 7.5A1.5 1.5 0 0 1 4.5 6h4l2 2h9A1.5 1.5 0 0 1 21 9.5v8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/><path d="M12 10.5v5.6M9.6 13.8 12 16.2l2.4-2.4"/></symbol>
-            <symbol id="tb-save" viewBox="0 0 24 24"><path d="M5 3.5h11.2l4.3 4.3V19a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 19V5A1.5 1.5 0 0 1 5 3.5z"/><path d="M7.5 3.5V8h7.5V3.5"/><rect x="7" y="13" width="10" height="7.5" rx="1"/></symbol>
-            <symbol id="tb-clear" viewBox="0 0 24 24"><path d="M4 6.5h16"/><path d="M9.5 6.5V4.8a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v1.7"/><path d="m6 6.5.9 12.6a1.5 1.5 0 0 0 1.5 1.4h7.2a1.5 1.5 0 0 0 1.5-1.4L18 6.5"/><path d="M10 10.5v6M14 10.5v6"/></symbol>
+            <symbol id="tb-create" viewBox="0 0 24 24"><path d="M6.5 2.8h6.7l4.1 4.1v12.6a1.6 1.6 0 0 1-1.6 1.6H6.5a1.6 1.6 0 0 1-1.6-1.6V4.4a1.6 1.6 0 0 1 1.6-1.6z" fill="#3b82f6" stroke="#dbeafe" stroke-width="1.3"/><path d="M13.2 2.8v4.1h4.1" fill="#93c5fd" stroke="#dbeafe" stroke-width="1.1"/><path d="M7.8 11.6h6M7.8 14.8h6M7.8 18h3.8" stroke="#eff6ff" stroke-width="1.5"/><path d="M19.2 1.2l1.1 2.55 2.55 1.1-2.55 1.1-1.1 2.55-1.1-2.55-2.55-1.1 2.55-1.1z" fill="#fde047" stroke="#fef9c3" stroke-width=".6"/></symbol>
+            <symbol id="tb-open" viewBox="0 0 24 24"><g stroke="#fef3c7" stroke-width="1.3"><path fill="#d97706" d="M2.8 19V6A1.5 1.5 0 0 1 4.3 4.5h4.2l2 2h6.3A1.5 1.5 0 0 1 18.3 8v11z"/><path fill="#f8fafc" stroke-width="1" d="M6.6 8.4h9.2v5H6.6z"/><path fill="#fbbf24" d="M2.8 19 5.5 11.4A1.5 1.5 0 0 1 6.9 10.4h13.4a1 1 0 0 1 .94 1.35l-2.5 6.3a1.5 1.5 0 0 1-1.4.95z"/></g></symbol>
+            <symbol id="tb-rerun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.6" fill="#10b981" stroke="#d1fae5" stroke-width="1.3"/><path d="M17 12a5 5 0 1 1-1.5-3.55" stroke="#ecfdf5" stroke-width="1.7"/><path d="M16.9 5.6v3.4h-3.4" stroke="#ecfdf5" stroke-width="1.7"/><path d="M10.6 9.7v4.6l3.7-2.3z" fill="#fde047"/></symbol>
+            <symbol id="tb-process" viewBox="0 0 24 24"><path fill="#8b5cf6" fill-rule="evenodd" stroke="#ede9fe" stroke-width="1.1" d="M9.87 5.02 L10.33 2.55 L13.67 2.55 L14.13 5.02 L15.43 5.55 L17.51 4.14 L19.86 6.49 L18.45 8.57 L18.98 9.87 L21.45 10.33 L21.45 13.67 L18.98 14.13 L18.45 15.43 L19.86 17.51 L17.51 19.86 L15.43 18.45 L14.13 18.98 L13.67 21.45 L10.33 21.45 L9.87 18.98 L8.57 18.45 L6.49 19.86 L4.14 17.51 L5.55 15.43 L5.02 14.13 L2.55 13.67 L2.55 10.33 L5.02 9.87 L5.55 8.57 L4.14 6.49 L6.49 4.14 L8.57 5.55Z M15.2 12a3.2 3.2 0 1 0-6.4 0 3.2 3.2 0 1 0 6.4 0z"/><circle cx="12" cy="12" r="1.5" fill="#c4b5fd"/></symbol>
+            <symbol id="tb-idea" viewBox="0 0 24 24"><path d="M12 2.6a6.2 6.2 0 0 0-3.7 11.2c.55.42.9 1.06.9 1.75v.95h5.6v-.95c0-.69.35-1.33.9-1.75A6.2 6.2 0 0 0 12 2.6z" fill="#facc15" stroke="#fef9c3" stroke-width="1.3"/><path d="M10.3 10.4 12 12.1l1.7-1.7M12 12.1v4.2" stroke="#a16207" stroke-width="1.2"/><rect x="9" y="16.5" width="6" height="4.3" rx="1.2" fill="#94a3b8" stroke="#e2e8f0" stroke-width="1"/><path d="M9.3 18.6h5.4" stroke="#e2e8f0" stroke-width=".9"/><path d="M4 4.6 2.6 3.4M20 4.6l1.4-1.2M2.8 9.8H1.2M21.2 9.8h1.6" stroke="#fde68a" stroke-width="1.3"/></symbol>
+            <symbol id="tb-flask" viewBox="0 0 24 24"><path d="M10.5 3v6.2L5.3 18.1A1.9 1.9 0 0 0 6.9 21h10.2a1.9 1.9 0 0 0 1.6-2.9L13.5 9.2V3" fill="#fce7f3" fill-opacity=".22" stroke="#fce7f3" stroke-width="1.3"/><path d="M7.6 14.2h8.8l2.3 3.9A1.9 1.9 0 0 1 17.1 21H6.9a1.9 1.9 0 0 1-1.6-2.9z" fill="#ec4899"/><rect x="8.6" y="2" width="6.8" height="1.9" rx=".95" fill="#fce7f3"/><circle cx="10.6" cy="17.6" r="1.05" fill="#fdf2f8"/><circle cx="13.8" cy="18.7" r=".7" fill="#fdf2f8"/><circle cx="12.4" cy="11.8" r=".6" fill="#f9a8d4"/></symbol>
+            <symbol id="tb-swipe" viewBox="0 0 24 24"><rect x="2.5" y="4.5" width="19" height="15" rx="2.2" fill="#fb923c" stroke="#ffedd5" stroke-width="1.3"/><path d="M4.7 4.5H12v15H4.7a2.2 2.2 0 0 1-2.2-2.2V6.7a2.2 2.2 0 0 1 2.2-2.2z" fill="#c2410c"/><path d="M12 4.5v15" stroke="#ffedd5" stroke-width="1.3"/><path d="M14.2 12h4.6M16.8 9.6 19.2 12l-2.4 2.4" stroke="#fff7ed" stroke-width="1.6"/><path d="M5.2 15.6l2-2.6 1.6 1.7 1.2-1.3" stroke="#fed7aa" stroke-width="1.1"/></symbol>
+            <symbol id="tb-inspect" viewBox="0 0 24 24"><rect x="2.4" y="4" width="11" height="2.6" rx="1.3" fill="#38bdf8"/><rect x="2.4" y="8.6" width="7" height="2.6" rx="1.3" fill="#a78bfa"/><rect x="2.4" y="13.2" width="4.4" height="2.6" rx="1.3" fill="#34d399"/><circle cx="14.6" cy="14.4" r="4.7" fill="#e0f2fe" fill-opacity=".28" stroke="#fbbf24" stroke-width="2"/><path d="m18 17.8 3.3 3.3" stroke="#fbbf24" stroke-width="2.6"/><path d="M12.6 12.6a2.8 2.8 0 0 1 2.4-1.2" stroke="#fef3c7" stroke-width="1.1"/></symbol>
+            <symbol id="tb-image" viewBox="0 0 24 24"><rect x="2.5" y="4" width="19" height="16" rx="2.2" fill="#f1f5f9" stroke="#f8fafc" stroke-width="1.2"/><rect x="4.6" y="6.1" width="14.8" height="11.8" rx="1" fill="#60a5fa"/><circle cx="15.6" cy="9.4" r="1.7" fill="#fde047"/><path d="M4.6 17.9v-2.6l4.6-5.2 4.2 4.6 2-1.9 4 3.6v1.5z" fill="#16a34a"/><path d="M9.2 10.1l4.2 4.6-2.1 3.2H4.6v-2.6z" fill="#4ade80"/></symbol>
+            <symbol id="tb-markdown" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2.4" fill="#334155" stroke="#e2e8f0" stroke-width="1.3"/><path d="M5.6 15.4V8.6l2.7 3.2 2.7-3.2v6.8" stroke="#f8fafc" stroke-width="1.7"/><path d="M16.6 8.6v6.6M14.2 12.8l2.4 2.4 2.4-2.4" stroke="#38bdf8" stroke-width="1.7"/></symbol>
+            <symbol id="tb-explainer" viewBox="0 0 24 24"><rect x="2.5" y="3" width="19" height="13.6" rx="2" fill="#1e1b4b" stroke="#c7d2fe" stroke-width="1.3"/><rect x="4.4" y="4.9" width="15.2" height="9.8" rx="1" fill="#6366f1"/><path d="M10.4 7.3v5l4.3-2.5z" fill="#fde047"/><path d="M12 16.6v3.4" stroke="#cbd5e1" stroke-width="1.6"/><rect x="7.6" y="19.4" width="8.8" height="1.9" rx=".95" fill="#94a3b8"/></symbol>
+            <symbol id="tb-analytics" viewBox="0 0 24 24"><path d="M3.4 3.2v16.6h17.4" stroke="#e2e8f0" stroke-width="1.6"/><rect x="6.6" y="12" width="3.4" height="7.8" rx=".7" fill="#22c55e" stroke="#dcfce7" stroke-width=".9"/><rect x="11.5" y="6.6" width="3.4" height="13.2" rx=".7" fill="#3b82f6" stroke="#dbeafe" stroke-width=".9"/><rect x="16.4" y="9.6" width="3.4" height="10.2" rx=".7" fill="#f59e0b" stroke="#fef3c7" stroke-width=".9"/></symbol>
+            <symbol id="tb-key" viewBox="0 0 24 24"><path d="m11 12.6 8.6-8.6M16.3 7.3l2.4 2.4M18.6 5l2.1 2.1" stroke="#f59e0b" stroke-width="2.6"/><circle cx="8" cy="15.6" r="5" fill="#f59e0b" stroke="#fef3c7" stroke-width="1.3"/><circle cx="7.1" cy="16.5" r="1.6" fill="#0f172a"/><path d="M5.6 13.4a3 3 0 0 1 2.2-1.3" stroke="#fef3c7" stroke-width="1"/></symbol>
+            <symbol id="tb-outdir" viewBox="0 0 24 24"><g stroke="#ccfbf1" stroke-width="1.3"><path fill="#0f766e" d="M2.8 18.6V6.2A1.5 1.5 0 0 1 4.3 4.7h4.2l2 2h9.2A1.5 1.5 0 0 1 21.2 8.2v10.4z"/><path fill="#14b8a6" d="M2.8 9.6h18.4v8.9a1.5 1.5 0 0 1-1.5 1.5H4.3a1.5 1.5 0 0 1-1.5-1.5z"/></g><path d="M12 11.4v5.4M9.6 14.6 12 17l2.4-2.4" stroke="#f0fdfa" stroke-width="1.7"/></symbol>
+            <symbol id="tb-save" viewBox="0 0 24 24"><path d="M5 3h11.4l4.6 4.6V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z" fill="#0284c7" stroke="#e0f2fe" stroke-width="1.3"/><rect x="7" y="3" width="8.6" height="5.4" rx=".6" fill="#e0f2fe"/><rect x="12.4" y="4" width="2" height="3.4" rx=".4" fill="#0284c7"/><rect x="6.4" y="12.4" width="11.2" height="8.6" rx="1" fill="#f8fafc"/><path d="M8.6 15.4h6.8M8.6 18.2h4.6" stroke="#7dd3fc" stroke-width="1.2"/></symbol>
+            <symbol id="tb-clear" viewBox="0 0 24 24"><path d="m5.8 7.6.95 12a1.6 1.6 0 0 0 1.6 1.5h7.3a1.6 1.6 0 0 0 1.6-1.5l.95-12z" fill="#ef4444" stroke="#fee2e2" stroke-width="1.3"/><rect x="3.4" y="5" width="17.2" height="2.6" rx="1.1" fill="#f87171" stroke="#fee2e2" stroke-width="1.1"/><path d="M9.6 5V3.9a1 1 0 0 1 1-1h2.8a1 1 0 0 1 1 1V5" stroke="#fee2e2" stroke-width="1.2"/><path d="M10 10.8v6.6M14 10.8v6.6" stroke="#fee2e2" stroke-width="1.5"/></symbol>
+            <!-- Process Script pipeline icons: the same line style, filled with colour (each part sets its own). -->
+            <symbol id="sp-load" viewBox="0 0 24 24"><g stroke="#fef3c7" stroke-width="1.3"><path fill="#d97706" d="M3 19V6A1.5 1.5 0 0 1 4.5 4.5h4.2l2 2h6.3A1.5 1.5 0 0 1 18.5 8v11z"/><path fill="#fbbf24" d="M3 19 5.7 11.2A1.5 1.5 0 0 1 7.1 10.2h13.2a1 1 0 0 1 .94 1.35l-2.5 6.5a1.5 1.5 0 0 1-1.4.95z"/></g></symbol>
+            <symbol id="sp-flow" viewBox="0 0 24 24"><rect x="2.5" y="3.5" width="19" height="17" rx="3.5" fill="#0284c7" stroke="#e0f2fe" stroke-width="1.3"/><path d="M6.3 15.6c2.6 0 3-7.2 5.7-7.2s3.1 7.2 5.7 7.2" stroke="#e0f2fe" stroke-width="1.5"/><g fill="#fde047" stroke="#075985" stroke-width=".9"><circle cx="6.3" cy="15.6" r="1.8"/><circle cx="12" cy="8.4" r="1.8"/><circle cx="17.7" cy="15.6" r="1.8"/></g></symbol>
+            <symbol id="sp-shorten" viewBox="0 0 24 24"><g fill="#e2e8f0" stroke="#f8fafc" stroke-width=".8"><path d="M8.4 14.4 16.1 2.9l1.2.8-6.8 12z"/><path d="M15.6 14.4 7.9 2.9l-1.2.8 6.8 12z"/></g><g fill="#ec4899" fill-rule="evenodd" stroke="#fce7f3" stroke-width="1"><path d="M7.2 14.8a3.1 3.1 0 1 0 0 6.2 3.1 3.1 0 1 0 0-6.2zm0 1.6a1.5 1.5 0 1 1 0 3 1.5 1.5 0 1 1 0-3z"/><path d="M16.8 14.8a3.1 3.1 0 1 0 0 6.2 3.1 3.1 0 1 0 0-6.2zm0 1.6a1.5 1.5 0 1 1 0 3 1.5 1.5 0 1 1 0-3z"/><circle cx="12" cy="10.9" r="1.1"/></g></symbol>
+            <symbol id="sp-hook" viewBox="0 0 24 24"><circle cx="10.5" cy="13.5" r="8.5" fill="#ef4444" stroke="#fee2e2" stroke-width="1.2"/><circle cx="10.5" cy="13.5" r="5.9" fill="#fff1f2"/><circle cx="10.5" cy="13.5" r="3.5" fill="#ef4444"/><circle cx="10.5" cy="13.5" r="1.3" fill="#fff1f2"/><path d="M11 13 18.4 5.6" stroke="#fbbf24" stroke-width="1.8"/><g fill="#38bdf8" stroke="#e0f2fe" stroke-width=".7"><path d="M17.9 6.1 20.2 3.8 19.6 2.2z"/><path d="M17.9 6.1 20.2 3.8 21.8 4.4z"/></g></symbol>
+            <symbol id="sp-broll" viewBox="0 0 24 24"><g stroke="#ede9fe" stroke-width="1.2"><circle cx="6.8" cy="6.2" r="3" fill="#a78bfa"/><circle cx="13.2" cy="6.2" r="3" fill="#a78bfa"/><rect x="2.5" y="9.5" width="14" height="9.5" rx="2" fill="#7c3aed"/><path d="M16.5 12.6 21.5 10v8l-5-2.6z" fill="#a78bfa"/></g><circle cx="6.8" cy="6.2" r="1" fill="#ede9fe"/><circle cx="13.2" cy="6.2" r="1" fill="#ede9fe"/><rect x="5" y="12.2" width="5.4" height="1.6" rx=".8" fill="#ede9fe"/><circle cx="13.7" cy="12.9" r=".95" fill="#f87171"/></symbol>
+            <symbol id="sp-palette" viewBox="0 0 24 24"><path fill="#e9b872" stroke="#fff7ed" stroke-width="1.2" d="M12 2.8a9.2 9.2 0 0 0 0 18.4c1.2 0 1.9-.8 1.9-1.8 0-.5-.2-.9-.5-1.2-.3-.3-.5-.8-.5-1.2 0-1 .8-1.8 1.8-1.8h2.2a4.3 4.3 0 0 0 4.3-4.3C21.2 6.6 17.1 2.8 12 2.8z"/><circle cx="6.9" cy="12.2" r="1.7" fill="#ef4444"/><circle cx="8.6" cy="7.5" r="1.7" fill="#3b82f6"/><circle cx="13.3" cy="6.2" r="1.7" fill="#22c55e"/><circle cx="17.3" cy="9.3" r="1.7" fill="#a855f7"/></symbol>
+            <symbol id="sp-robot" viewBox="0 0 24 24"><path d="M12 6V4" stroke="#cffafe" stroke-width="1.3"/><circle cx="12" cy="3" r="1.4" fill="#f87171" stroke="#fee2e2" stroke-width=".8"/><g fill="#0891b2" stroke="#cffafe" stroke-width="1"><rect x="1.6" y="10.8" width="2.6" height="5" rx="1"/><rect x="19.8" y="10.8" width="2.6" height="5" rx="1"/></g><rect x="4" y="6" width="16" height="14" rx="3.5" fill="#06b6d4" stroke="#cffafe" stroke-width="1.3"/><rect x="6.2" y="8.8" width="11.6" height="6.2" rx="3.1" fill="#0f172a"/><circle cx="9.3" cy="11.9" r="1.35" fill="#67e8f9"/><circle cx="14.7" cy="11.9" r="1.35" fill="#67e8f9"/><path d="M9.5 17.4h5" stroke="#cffafe" stroke-width="1.3"/></symbol>
+            <symbol id="sp-imagine" viewBox="0 0 24 24"><rect x="2" y="5.5" width="17" height="14.5" rx="2" fill="#e2e8f0" stroke="#f8fafc" stroke-width="1.2"/><rect x="4.4" y="7.9" width="12.2" height="9.7" rx=".8" fill="#38bdf8"/><circle cx="13.4" cy="10.7" r="1.5" fill="#fde047"/><path d="M4.4 17.6v-2.8c2-2.4 4-3.4 6.2-1.6 1.6-1.1 3.6-1 6 .6v3.8z" fill="#22c55e"/><path d="M20 1.2l.95 2.25 2.25.95-2.25.95L20 7.6l-.95-2.25-2.25-.95 2.25-.95z" fill="#f0abfc" stroke="#fdf4ff" stroke-width=".6"/></symbol>
+            <symbol id="sp-demo" viewBox="0 0 24 24"><g transform="rotate(32 12 12)"><path d="M9.5 4v12.6a2.5 2.5 0 0 0 5 0V4z" fill="#e0f2fe" fill-opacity=".22" stroke="#e0f2fe" stroke-width="1.3"/><path d="M9.5 10.5v6.1a2.5 2.5 0 0 0 5 0v-6.1z" fill="#84cc16"/><rect x="8.2" y="2.6" width="7.6" height="1.8" rx=".9" fill="#e0f2fe"/><circle cx="11.2" cy="14.8" r=".8" fill="#ecfccb"/><circle cx="12.9" cy="12.6" r=".55" fill="#ecfccb"/></g></symbol>
+            <symbol id="sp-title" viewBox="0 0 24 24"><path d="M2.5 12 8 6h11.5A1.5 1.5 0 0 1 21 7.5v9a1.5 1.5 0 0 1-1.5 1.5H8z" fill="#f97316" stroke="#ffedd5" stroke-width="1.3"/><circle cx="7.8" cy="12" r="1.4" fill="#0f172a" stroke="#ffedd5" stroke-width="1"/><path d="M11.5 10.3h6.3M11.5 13.7h4.2" stroke="#ffedd5" stroke-width="1.5"/></symbol>
+            <symbol id="sp-film" viewBox="0 0 24 24"><rect x="2.5" y="4" width="19" height="16" rx="2" fill="#4f46e5" stroke="#e0e7ff" stroke-width="1.2"/><g fill="#e0e7ff"><rect x="4.5" y="5.5" width="1.8" height="1.4" rx=".4"/><rect x="7.8" y="5.5" width="1.8" height="1.4" rx=".4"/><rect x="11.1" y="5.5" width="1.8" height="1.4" rx=".4"/><rect x="14.4" y="5.5" width="1.8" height="1.4" rx=".4"/><rect x="17.7" y="5.5" width="1.8" height="1.4" rx=".4"/><rect x="4.5" y="17.1" width="1.8" height="1.4" rx=".4"/><rect x="7.8" y="17.1" width="1.8" height="1.4" rx=".4"/><rect x="11.1" y="17.1" width="1.8" height="1.4" rx=".4"/><rect x="14.4" y="17.1" width="1.8" height="1.4" rx=".4"/><rect x="17.7" y="17.1" width="1.8" height="1.4" rx=".4"/><rect x="4.5" y="8.3" width="15" height="7.4" rx="1"/></g><path d="M10.7 9.7v4.6l3.9-2.3z" fill="#f59e0b"/></symbol>
         </defs></svg>
         <div class="toolbar">
             <div class="toolbar-section">
@@ -2755,6 +2771,7 @@
                 <div style="display:flex; gap:8px; margin-bottom:8px; flex-wrap:wrap;">
                     <button id="liPostGenBtn" onclick="regenerateLinkedInPost()" style="padding:9px 14px; background:#6366f1; color:#fff; border:none; border-radius:6px; font-weight:600; cursor:pointer;">✨ Generate with Claude</button>
                     <span id="liPostConfigWarn" style="display:none; color:#fca5a5; font-size:0.82em; align-self:center;"></span>
+                    <button id="liReconnectBtn" onclick="reconnectLinkedIn()" style="display:none; padding:9px 14px; background:#0a66c2; color:#fff; border:none; border-radius:6px; font-weight:600; cursor:pointer;">🔗 Reconnect LinkedIn</button>
                 </div>
 
                 <textarea id="liPostText" rows="8" maxlength="2900" oninput="updateLiCharCount()" placeholder="Your LinkedIn post… (let Claude draft it, then edit freely)" style="width:100%; box-sizing:border-box; padding:12px; background:#1e293b; color:#e2e8f0; border:1px solid #334155; border-radius:6px; font-size:0.98em; resize:vertical;"></textarea>
@@ -2884,19 +2901,7 @@
                     document.getElementById('liPostTopic').value = '';
                     sub.textContent = 'Draft a standalone post, or describe another video to talk about.';
                 }
-                try {
-                    const r = await fetch('/api/linkedin/status').then(x => x.json());
-                    const warn = document.getElementById('liPostConfigWarn');
-                    const send = document.getElementById('liPostSendBtn');
-                    if (r && r.configured) {
-                        warn.style.display = 'none';
-                        send.disabled = false; send.style.opacity = 1;
-                    } else {
-                        warn.textContent = '⚠️ LinkedIn token not set (add LINKEDIN_ACCESS_TOKEN to .env). You can draft, but not post yet.';
-                        warn.style.display = 'inline';
-                        send.disabled = true; send.style.opacity = 0.5;
-                    }
-                } catch (e) { /* ignore status errors */ }
+                await refreshLinkedInStatus();
                 // Seed with provided text (e.g. the YouTube Community Post) and
                 // skip the auto-draft so it isn't overwritten. Otherwise auto-draft
                 // the first version for episode promos.
@@ -2923,7 +2928,64 @@
 
             function closeLinkedInModal() {
                 document.getElementById('liPostModal').style.display = 'none';
+                clearInterval(window._liConnectPoll);
             }
+
+            // LinkedIn sign-ins (tokens) last about 60 days. Post is turned off only
+            // when there is no token or LinkedIn says it has expired; in the last
+            // week the composer says when it ends. 🔗 Reconnect LinkedIn gets a new one.
+            const _liEsc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+            const _liDate = at => new Date(at * 1000).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+            async function refreshLinkedInStatus() {
+                const warn = document.getElementById('liPostConfigWarn');
+                const send = document.getElementById('liPostSendBtn');
+                const re = document.getElementById('liReconnectBtn');
+                let r;
+                try { r = await fetch('/api/linkedin/status').then(x => x.json()); } catch (e) { return null; }
+                if (!r || !r.success) return null;
+                let msg = '', block = false, offer = false;
+                if (!r.configured) {
+                    msg = '⚠️ LinkedIn is not connected. You can draft, but not post yet.';
+                    block = offer = true;
+                } else if (r.expired === true) {
+                    msg = '⚠️ The LinkedIn sign-in expired' + (r.expires_at ? ' on ' + _liDate(r.expires_at) : '') + '. Reconnect to post.';
+                    block = offer = true;
+                } else if (r.days_left != null && r.days_left <= 7) {
+                    msg = '⏳ The LinkedIn sign-in ends ' + (r.days_left < 1 ? 'today' : 'in ' + r.days_left + ' day' + (r.days_left === 1 ? '' : 's')) + ' (' + _liDate(r.expires_at) + ').';
+                    offer = true;
+                }
+                if (offer && !r.can_reconnect) msg += ' Put a new LINKEDIN_ACCESS_TOKEN in .env and restart the GUI.';
+                warn.textContent = msg;
+                warn.style.display = msg ? 'inline' : 'none';
+                re.style.display = offer && r.can_reconnect ? 'inline-block' : 'none';
+                re.title = 'Sign in to LinkedIn for a new token (about 60 days). The first time, add this redirect URL on your LinkedIn app\'s Auth tab: ' + r.redirect_uri;
+                send.disabled = block; send.style.opacity = block ? 0.5 : 1;
+                return r;
+            }
+            // Opens LinkedIn's sign-in in a new window; the page watches for the new token.
+            async function reconnectLinkedIn() {
+                const statusEl = document.getElementById('liPostStatus');
+                const w = window.open('/api/linkedin/connect', 'liConnect', 'width=620,height=780');
+                const before = await refreshLinkedInStatus();
+                const uri = (before && before.redirect_uri) || (location.origin + '/api/linkedin/callback');
+                statusEl.innerHTML = (w ? '🔗 Sign in on the LinkedIn window that just opened.'
+                        : '🔗 The sign-in window was blocked. <a href="/api/linkedin/connect" target="_blank" style="color:#60a5fa; text-decoration:underline;">Open the LinkedIn sign-in</a>.')
+                    + '<br><span style="color:#94a3b8;">If LinkedIn says the redirect URL does not match: on developer.linkedin.com, open your app, Auth tab, and add <code>' + _liEsc(uri) + '</code> under Authorized redirect URLs. Then press Reconnect again.</span>';
+                const was = before && before.connected_at, start = Date.now();
+                clearInterval(window._liConnectPoll);
+                window._liConnectPoll = setInterval(async () => {
+                    const r = await refreshLinkedInStatus();
+                    if (r && r.connected_at && r.connected_at !== was) {
+                        clearInterval(window._liConnectPoll);
+                        statusEl.textContent = '✅ LinkedIn reconnected' + (r.expires_at ? ' (good until ' + _liDate(r.expires_at) + ')' : '') + '. Press Post again.';
+                    } else if (Date.now() - start > 10 * 60 * 1000) {
+                        clearInterval(window._liConnectPoll);
+                    }
+                }, 2000);
+            }
+            window.addEventListener('message', e => {
+                if (e.origin === location.origin && e.data && e.data.linkedin === 'connected') refreshLinkedInStatus();
+            });
 
             function updateLiCharCount() {
                 const t = document.getElementById('liPostText').value || '';
@@ -2966,7 +3028,14 @@
                         body: JSON.stringify({ text })
                     });
                     const data = await r.json();
-                    if (!data.success) { statusEl.textContent = '❌ ' + (data.error || 'Failed to post'); return; }
+                    if (!data.success) {
+                        statusEl.textContent = '❌ ' + (data.error || 'Failed to post');
+                        if (data.reconnect) {
+                            const st = await refreshLinkedInStatus();
+                            document.getElementById('liReconnectBtn').style.display = (st && st.can_reconnect) ? 'inline-block' : 'none';
+                        }
+                        return;
+                    }
                     statusEl.innerHTML = '✅ Posted! <a href="' + data.url + '" target="_blank" style="color:#60a5fa; text-decoration:underline;">View on LinkedIn</a>';
                 } catch (e) { statusEl.textContent = '❌ ' + e; }
                 finally { _stopBtnTimer(btn, timer); }
@@ -3576,6 +3645,15 @@
                         </label>
                         <input type="range" id="elCloneStrength" min="0" max="100" step="5" value="0" oninput="document.getElementById('elCloneStrengthValue').textContent = this.value + '%'" style="display:block; width:100%; margin:0; padding:0; height:auto; accent-color:#8b5cf6; background:transparent; border:none;">
                     </div>
+                    <div id="elRevoiceWrap" style="display:none; margin-top:14px;">
+                        <label title="Eleven v4 stresses the right words but sounds echoey with a cloned voice. The ElevenLabs Voice Changer then reads the whole MP3 again in the same voice on the older model: same timing and stress, without the echo. The v4 reading is kept (Undo in ✂️ Fix a section)." style="display:flex; gap:8px; align-items:flex-start; font-size:0.85em; color:#94a3b8; cursor:pointer;">
+                            <input type="checkbox" id="elRevoice" checked onchange="_elToggleClone()" style="margin-top:3px; accent-color:#8b5cf6;">
+                            <span><span style="color:#e2e8f0; font-weight:600;">🧼 Clean up the sound</span> <span style="color:#64748b;">(then the Voice Changer reads it again in the same voice: same timing and stress, without the v4 echo; about <span id="elRevoiceRate">730</span> more credits a minute of audio)</span></span>
+                        </label>
+                        <label id="elRevoiceNoiseWrap" title="The Voice Changer also takes out background noise (ElevenLabs audio isolation) at no extra cost." style="display:flex; gap:8px; align-items:center; margin:6px 0 0 24px; font-size:0.8em; color:#94a3b8; cursor:pointer;">
+                            <input type="checkbox" id="elRevoiceNoise" style="accent-color:#8b5cf6;"> Also remove background noise
+                        </label>
+                    </div>
                 </div>
                 <div id="elBalance" style="font-size:0.78em; color:#64748b; margin-top:8px; min-height:1.1em;"></div>
                 <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:16px;">
@@ -3598,6 +3676,7 @@
                     <div id="elFixActions" style="display:none; gap:8px; flex-wrap:wrap; margin-top:8px;">
                         <button type="button" id="elFixReadBtn" onclick="elFixTake()" disabled style="padding:7px 12px; background:linear-gradient(135deg, #8b5cf6, #6d28d9); color:white; border:none; border-radius:4px; cursor:pointer; font-size:0.8em; font-weight:600; opacity:0.5;">🎙️ Re-read selected</button>
                         <button type="button" id="elFixUndoBtn" onclick="elFixUndo()" style="display:none; padding:7px 12px; background:#334155; color:#e2e8f0; border:none; border-radius:4px; cursor:pointer; font-size:0.8em; font-weight:600;">↩️ Undo last fix</button>
+                        <button type="button" id="elFixRevoiceBtn" onclick="elFixRevoice()" title="The ElevenLabs Voice Changer reads this whole voiceover again in the same voice: same timing and stress, without the Eleven v4 echo. The MP3 as it is now is kept (Undo)." style="padding:7px 12px; background:#0f766e; color:white; border:none; border-radius:4px; cursor:pointer; font-size:0.8em; font-weight:600;">🧼 Clean up the sound</button>
                     </div>
                     <div id="elFixTakeBox" style="display:none; margin-top:10px; padding:10px; border:1px solid #334155; border-radius:6px; background:#0b1222;">
                         <div id="elFixTakeInfo" style="font-size:0.8em; color:#cbd5e1; margin-bottom:6px;"></div>
@@ -3642,6 +3721,7 @@
                 #explainerModal .xv-gap button.manual { border-style:solid; border-color:#f5b83d; color:#f5b83d; }
                 #explainerModal .xv-gap button.auto { border-style:solid; border-color:#4c8dff; color:#cbd5e1; }
                 #explainerModal .xv-gap button.held { color:#64748b; }
+                #explainerModal .xv-gap button.auto.chapter { border-color:#a78bfa; color:#ede9fe; font-weight:600; }
                 #explainerModal .xv-gap .tag { font-size:0.85em; letter-spacing:0.06em; text-transform:uppercase; margin-right:6px; }
                 #explainerModal .xv-pop { position:fixed; z-index:10080; background:#0f172a; border:1px solid #334155; border-radius:8px; padding:10px; width:240px; box-shadow:0 12px 30px rgba(0,0,0,0.45); }
                 #explainerModal .xv-scrub { margin-top:8px; }
@@ -3750,6 +3830,21 @@
                 #explainerModal .xv-crow .meta { color:#94a3b8; margin-top:4px; font-variant-numeric:tabular-nums; }
                 #explainerModal .xv-crow .where { color:#64748b; margin-top:2px; }
                 #explainerModal .xv-crow .btns { display:flex; gap:6px; align-items:center; margin-top:6px; flex-wrap:wrap; }
+                #explainerModal .xv-crow .btns .del:hover:not(:disabled) { color:#fca5a5; border-color:#b91c1c; }
+                /* Saved look tests: one row each; the one in the big player is lit. */
+                #explainerModal .xv-ltrow { display:flex; align-items:center; gap:8px; padding:6px 8px; border:1px solid #1e293b; border-radius:6px; background:#0f172a; margin-top:6px; }
+                #explainerModal .xv-ltrow.on { border-color:#f59e0b; background:#1c1a12; }
+                #explainerModal .xv-ltrow .nm { font-weight:600; color:#e2e8f0; white-space:nowrap; }
+                #explainerModal .xv-ltrow .mt { color:#64748b; font-size:0.85em; flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+                #explainerModal .xv-ltrow a { color:#93c5fd; text-decoration:none; font-size:0.9em; }
+                #explainerModal .xv-testbar { position:absolute; left:0; right:0; top:0; display:flex; align-items:center; gap:10px; justify-content:space-between; padding:8px 10px; background:linear-gradient(rgba(0,0,0,0.72), rgba(0,0,0,0)); color:#f8fafc; font-size:0.85em; font-weight:600; pointer-events:none; }
+                #explainerModal .xv-testbar button { pointer-events:auto; }
+                #explainerModal .xv-testnav { display:flex; align-items:center; gap:6px; white-space:nowrap; }
+                #explainerModal .xv-testnav #xvTestPos { font-variant-numeric:tabular-nums; color:#cbd5e1; min-width:3.2em; text-align:center; }
+                #explainerModal #xvTestUse.chosen { background:#14532d; border-color:#22c55e; color:#dcfce7; }
+                #explainerModal .xv-ltrow .pick { font-size:0.8em; color:#86efac; white-space:nowrap; }
+                #explainerModal .xv-lthead { display:flex; align-items:center; gap:8px; margin-top:10px; }
+                #explainerModal .xv-lthead .xv-label { flex:1; margin:0; }
                 #explainerModal .xv-seg { display:inline-flex; border:1px solid #334155; border-radius:5px; overflow:hidden; }
                 #explainerModal .xv-seg button { border:none; background:#1e293b; color:#94a3b8; padding:3px 8px; cursor:pointer; font-size:0.95em; }
                 #explainerModal .xv-seg button + button { border-left:1px solid #334155; }
@@ -3763,6 +3858,12 @@
                 #explainerModal .xv-sctl label { display:flex; flex-direction:column; gap:2px; min-width:0; font-size:0.88em; color:#64748b; cursor:default; }
                 #explainerModal .xv-sctl select { width:100%; min-width:0; padding:3px 6px; height:28px; font-size:1.05em; }
                 #explainerModal .xv-sctl select.cue { border-color:#f59e0b; color:#fbbf24; }
+                #explainerModal .xv-sctl .xv-talk { grid-column:1 / -1; }
+                #explainerModal .xv-sctl .xv-talk textarea { width:100%; box-sizing:border-box; resize:vertical; font-family:inherit; font-size:1.05em; line-height:1.4; }
+                #explainerModal .xv-sctl .xv-pcell { display:flex; flex-direction:column; gap:2px; min-width:0; font-size:0.88em; color:#64748b; }
+                #explainerModal .xv-sctl .xv-pcell label.xv-btn { display:inline-flex; flex-direction:row; align-items:center; height:28px; padding:0 8px; font-size:1.05em; color:#e2e8f0; cursor:pointer; white-space:nowrap; }
+                #explainerModal .xv-sctl .xv-pcell img { height:26px; width:40px; object-fit:cover; border-radius:3px; background:#000; flex:0 0 40px; }
+                #explainerModal .xv-sctl .xv-pcell button.xv-btn { height:28px; padding:0 9px; }
                 #explainerModal .xv-scue { color:#fbbf24; margin:2px 0 4px; }
                 #explainerModal .xv-slide:hover { background:#111b2e; }
                 #explainerModal .xv-slide.cur { border-color:#f59e0b; background:#1a1608; }
@@ -3815,7 +3916,7 @@
                         <select id="xvVisual" class="xv-input" style="width:auto; height:34px;" title="Classic draws scene objects flat. Cinematic draws the same cars, buildings and houses with volume and motion. Text slides stay as they are."><option value="classic" selected>scenes: classic</option><option value="cinematic">scenes: cinematic</option></select>
                         <select id="xvTransition" class="xv-input" style="width:auto; height:34px;" title="Stylized transitions on presenter entrances, clips, numbered steps and section changes. Other slides keep the simple push. Full is the default."><option value="full" selected>transitions: full</option><option value="subtle">transitions: subtle</option><option value="off">transitions: off</option></select>
                         <!-- The Look (style) for a new video. An open video changes it at the top of its Slides tab. -->
-                        <select id="xvSetupLook" class="xv-input" style="width:auto; height:34px;" title="The overall style. Waves is the usual look; the board and 3D looks redraw the same slides. An open video can switch looks at the top of its Slides tab."><option value="waves" selected>look: waves (usual)</option><option value="whiteboard">look: whiteboard</option><option value="chalkboard">look: chalkboard</option><option value="sketchnote">look: sketchnote</option><option value="marker">look: marker on paper</option><option value="tilt">look: tilt-shift miniature</option><option value="island">look: low-poly island</option><option value="tabletop">look: tabletop flythrough</option><option value="popup">look: paper pop-up</option></select>
+                        <select id="xvSetupLook" class="xv-input" style="width:auto; height:34px;" title="The overall style. Waves is the usual look; the board and 3D looks redraw the same slides. An open video can switch looks at the top of its Slides tab."><option value="waves" selected>look: waves (usual)</option><option value="whiteboard">look: whiteboard</option><option value="chalkboard">look: chalkboard</option><option value="sketchnote">look: sketchnote</option><option value="marker">look: marker on paper</option><option value="tilt">look: tilt-shift miniature (3D)</option><option value="island">look: low-poly island (3D)</option><option value="tabletop">look: tabletop (3D)</option><option value="popup">look: paper pop-up (3D)</option></select>
                     </div>
                     <div id="xvHostNote" style="font-size:0.75em; color:#64748b; margin-bottom:14px;"></div>
                     <div style="display:flex; align-items:center; gap:10px; margin-bottom:6px;">
@@ -3838,9 +3939,21 @@
                         <div style="position:relative; width:100%; max-height:58vh; aspect-ratio:16/9; background:#000; border:1px solid #1e293b; border-radius:6px; overflow:hidden; align-self:center;">
                             <iframe id="xvFrame" sandbox="allow-scripts" allow="autoplay" title="Explainer preview" style="position:absolute; inset:0; width:100%; height:100%; border:0;"></iframe>
                             <div id="xvFrameNote" style="position:absolute; inset:0; display:flex; align-items:center; justify-content:center; text-align:center; padding:30px; color:#64748b; font-size:0.9em;"></div>
+                            <!-- A saved 2-minute look test, played in the big player (✕ goes back to the live preview). -->
+                            <div id="xvTestView" style="display:none; position:absolute; inset:0; z-index:5; background:#000;">
+                                <video id="xvTestVideo" controls playsinline style="position:absolute; inset:0; width:100%; height:100%; object-fit:contain; background:#000;"></video>
+                                <div class="xv-testbar"><span id="xvTestLabel"></span>
+                                    <span class="xv-testnav">
+                                        <button class="xv-btn small" onclick="xvTestStep(-1)" title="The test before this one in the list">◀</button>
+                                        <span id="xvTestPos"></span>
+                                        <button class="xv-btn small" onclick="xvTestStep(1)" title="The next test in the list">▶</button>
+                                        <button id="xvTestUse" class="xv-btn small" onclick="xvTestUse(_xv.testShown)" title="Use this test's style for the full render">Use this style</button>
+                                        <button class="xv-btn small" onclick="xvTestClose()" title="Back to the live preview">✕ Live preview</button>
+                                    </span></div>
+                            </div>
                         </div>
                         <audio id="xvAudio" preload="auto" style="display:none;"></audio>
-                        <div style="display:flex; align-items:center; gap:8px;">
+                        <div id="xvCtlRow" style="display:flex; align-items:center; gap:8px;">
                             <button class="xv-btn xv-ico" onclick="xvStep(-1)" title="Previous slide" aria-label="Previous slide"><svg viewBox="0 0 16 16" aria-hidden="true"><rect fill="currentColor" x="2.5" y="3" width="2" height="10" rx=".7"/><path fill="currentColor" d="M13.5 3.7v8.6c0 .5-.55.8-.97.5L6.2 8.5a.6.6 0 0 1 0-1l6.33-4.3c.42-.3.97 0 .97.5z"/></svg></button>
                             <button class="xv-btn" onclick="xvNudge(-5)" title="Back 5 seconds (←; Shift+← 1 s)">−5s</button>
                             <button id="xvPlayBtn" class="xv-btn xv-ico play" onclick="xvPlayPause()" title="Play (space)" aria-label="Play (space)"><svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M4.6 2.6v10.8c0 .55.6.88 1.06.58l8.3-5.4a.7.7 0 0 0 0-1.16l-8.3-5.4c-.46-.3-1.06.03-1.06.58z"/></svg></button>
@@ -3896,7 +4009,7 @@
                         <div id="xvPane-slides" class="xv-pane">
                             <div id="xvLookBox" class="xv-item" style="margin-bottom:8px;">
                                 <span class="xv-label">Look</span>
-                                <div style="color:#64748b; font-size:0.78em; margin:2px 0 6px;">The current look is the wave background and these slides. Pick a board style to redraw this video. Nothing changes until you choose one.</div>
+                                <div style="color:#64748b; font-size:0.78em; margin:2px 0 6px;">To compare looks: pick one (the preview redraws in it right away; waves is the default) and make a 2-minute test of the start of the video. Do the same for each look you want to see. Every test is kept below and plays in the big player, where ◀ ▶ step through them. <b>Use</b> picks a look for the full render.</div>
                                 <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
                                     <select id="xvFilmLook" class="xv-input" style="flex:1; min-width:180px;" onchange="xvFilmLook(this.value)">
                                         <option value="waves">Current look (waves)</option>
@@ -3904,17 +4017,23 @@
                                         <option value="chalkboard">Chalkboard</option>
                                         <option value="sketchnote">Sketchnote</option>
                                         <option value="marker">Marker on paper</option>
-                                        <option value="tilt">Tilt-shift miniature</option>
-                                        <option value="island">Low-poly island</option>
-                                        <option value="tabletop">Tabletop flythrough</option>
-                                        <option value="popup">Paper pop-up</option>
+                                        <option value="tilt">Tilt-shift miniature (3D)</option>
+                                        <option value="island">Low-poly island (3D)</option>
+                                        <option value="tabletop">Tabletop flythrough (3D)</option>
+                                        <option value="popup">Paper pop-up (3D)</option>
                                     </select>
                                     <button id="xvLookTestBtn" class="xv-btn" type="button" onclick="xvLookTest()">Generate 2-min test</button>
                                 </div>
+                                <div id="xv3dRow" style="display:none; margin-top:6px; padding:7px 9px; background:#0b1220; border:1px solid #334155; border-radius:6px; font-size:0.78em; color:#cbd5e1;">
+                                    <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+                                        <span id="xv3dInfo" style="flex:1; min-width:200px;"></span>
+                                        <button id="xv3dBtn" class="xv-btn small" type="button" onclick="xvBuild3d()" title="One Claude call acts this video out in 3D: its scenes and the slides that suit it become dioramas with objects, labels, cue words and camera moves, and it picks props for the world">✨ Build 3D scenes</button>
+                                    </div>
+                                    <div style="color:#64748b; margin-top:4px;">In a 3D look, Claude builds the scenes and most slides from the narration as 3D dioramas (bots, people, buildings, screens, money, charts…) that come in on the spoken words while the camera flies down to them, and picks props for the world around the board. Quotes, definitions and slides with your own photos, articles or clips stay on the board. To decide yourself, use each slide’s 🧊 3D menu in the slide list: 3D scene or Slide.</div>
+                                </div>
                                 <div id="xvLookMsg" style="font-size:0.78em; color:#94a3b8; margin-top:6px; min-height:1.1em;"></div>
                                 <div id="xvLookBar" style="display:none; height:6px; background:#1e293b; border-radius:3px; overflow:hidden; margin-top:6px;"><div id="xvLookBarFill" style="height:100%; width:0; background:#f59e0b;"></div></div>
-                                <video id="xvLookPlayer" controls playsinline style="display:none; width:100%; margin-top:8px; border-radius:6px; background:#000;"></video>
-                                <a id="xvLookDown" href="#" style="display:none; color:#93c5fd; font-size:0.78em;">Download test clip</a>
+                                <div id="xvLookTests"></div>
                             </div>
                             <div style="display:flex; gap:6px; margin-bottom:6px; flex-wrap:wrap; align-items:center;">
                                 <button class="xv-btn small" onclick="xvSelectFlagged()">Tick flagged</button>
@@ -3924,6 +4043,7 @@
                                     <option value="subtle">transitions subtle</option>
                                     <option value="off">transitions off</option>
                                 </select>
+                                <label title="A crisp click as a checkmark pops in and a soft tick as each item of a list comes in (in the preview and the render)" style="display:flex; align-items:center; gap:4px; font-size:0.75em; color:#94a3b8; cursor:pointer;"><input type="checkbox" id="xvSfx" checked onchange="xvSfxToggle(this.checked)"> 🔊 Click sounds</label>
                                 <span id="xvChecking" style="font-size:0.72em; color:#64748b; align-self:center;"></span>
                             </div>
                             <div id="xvEmphasis"></div>
@@ -11925,11 +12045,22 @@ Thank you for watching!`;
 
         // ---- ElevenLabs Audio: the HeyGen script read by an ElevenLabs voice ----
         let _elPrepared = null, _elPreview = null, _elPoll = null, _elCloneModels = ['eleven_v4'];
+        let _elRevoiceModels = ['eleven_v4'], _elRevoiceRate = 730;
 
-        // Clone Strength exists only on Eleven v4 (professional voices).
+        // Clone Strength exists only on Eleven v4 (professional voices); so
+        // does the clean-up (Voice Changer) after it.
         function _elToggleClone() {
+            const model = document.getElementById('elModel').value;
             const wrap = document.getElementById('elCloneWrap');
-            if (wrap) wrap.style.display = _elCloneModels.includes(document.getElementById('elModel').value) ? 'block' : 'none';
+            if (wrap) wrap.style.display = _elCloneModels.includes(model) ? 'block' : 'none';
+            const rv = document.getElementById('elRevoiceWrap');
+            if (rv) rv.style.display = _elRevoiceModels.includes(model) ? 'block' : 'none';
+            const nz = document.getElementById('elRevoiceNoiseWrap');
+            if (nz) nz.style.opacity = document.getElementById('elRevoice').checked ? '1' : '0.45';
+        }
+        // The clean-up is on for this run: the box is ticked and the model has it.
+        function _elRevoiceOn() {
+            return document.getElementById('elRevoice').checked && _elRevoiceModels.includes(document.getElementById('elModel').value);
         }
 
         // Execution Log, like the B-roll regenerate button: the live Progress
@@ -12031,9 +12162,15 @@ Thank you for watching!`;
             const csEl = document.getElementById('elCloneStrength');
             csEl.value = Math.round(100 * (typeof v.clone_strength === 'number' ? v.clone_strength : 0));
             document.getElementById('elCloneStrengthValue').textContent = csEl.value + '%';
+            if (Array.isArray(v.revoice_models)) _elRevoiceModels = v.revoice_models;
+            if (typeof v.revoice_credits_per_min === 'number') _elRevoiceRate = v.revoice_credits_per_min;
+            document.getElementById('elRevoiceRate').textContent = _elRevoiceRate.toLocaleString();
+            document.getElementById('elRevoice').checked = v.revoice !== false;
+            document.getElementById('elRevoiceNoise').checked = !!v.revoice_noise;
             _elToggleClone();
             if (v.balance) {
-                const short = _elPrepared && v.balance.remaining < _elPrepared.chars;
+                // The clean-up adds about 75% (730 credits a minute; ~990 characters are read a minute).
+                const short = _elPrepared && v.balance.remaining < _elPrepared.chars * (_elRevoiceOn() ? 1.75 : 1);
                 bal.innerHTML = (short ? '<span style="color:#fbbf24;">⚠️ ' : '<span>')
                     + 'ElevenLabs balance: ' + v.balance.remaining.toLocaleString() + ' of ' + v.balance.limit.toLocaleString()
                     + ' credits left' + (v.balance.tier ? ' (' + escapeHtml(v.balance.tier) + ' plan)' : '')
@@ -12087,6 +12224,7 @@ Thank you for watching!`;
             const similarity = Number(document.getElementById('elSimilarity').value) / 100;
             const cloneStrength = Number(document.getElementById('elCloneStrength').value) / 100;
             const usesClone = _elCloneModels.includes(model);
+            const revoice = _elRevoiceOn(), revoiceNoise = document.getElementById('elRevoiceNoise').checked;
             if (_elPreview) { _elPreview.pause(); _elPreview = null; }
             _elSetGenerate(false);
             document.getElementById('elResult').innerHTML = '';
@@ -12098,7 +12236,8 @@ Thank you for watching!`;
                 const r = await fetch('/api/elevenlabs/tts', {
                     method: 'POST', headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify(Object.assign({}, _elPrepared.body, {
-                        voice_id: opt.value, voice_name: voiceName, model_id: model, similarity: similarity, clone_strength: cloneStrength, title: _elPrepared.title }))
+                        voice_id: opt.value, voice_name: voiceName, model_id: model, similarity: similarity, clone_strength: cloneStrength,
+                        revoice: revoice, revoice_noise: revoiceNoise, title: _elPrepared.title }))
                 });
                 d = await r.json();
             } catch (e) { d = { success: false, error: e.message }; }
@@ -12111,7 +12250,8 @@ Thank you for watching!`;
             _elLog('🎙️ ElevenLabs audio started: ' + d.chars.toLocaleString() + ' characters of the ' + d.source
                 + (_elPrepared.title ? ' for “' + _elPrepared.title + '”' : '') + ' in ' + d.parts
                 + (d.parts === 1 ? ' request' : ' requests') + ', voice “' + voiceName + '”, ' + model + ', similarity ' + Math.round(similarity * 100) + '%'
-                + (usesClone ? ', clone strength ' + Math.round(cloneStrength * 100) + '%' : '') + '…');
+                + (usesClone ? ', clone strength ' + Math.round(cloneStrength * 100) + '%' : '')
+                + (d.revoice ? ', then the sound cleaned up (Voice Changer' + (revoiceNoise ? ', background noise removed)' : ')') : '') + '…');
             const bar = document.getElementById('elProgress'), fill = document.getElementById('elProgressFill');
             bar.style.display = 'block';
             fill.style.width = '3%';
@@ -12152,8 +12292,15 @@ Thank you for watching!`;
                 const lv = s.leveled;
                 const lvText = lv ? 'Volume evened out: ' + lv.after + ' LUFS, 20 s stretches ' + lv.swing_before
                     + ' → ' + lv.swing_after + ' dB apart.' : '';
-                _elStatus('✅ Done in ' + secs() + 's: ~' + len + ' of audio, ' + mb + ' MB.' + (lvText ? ' ' + lvText : ''), '#34d399');
+                // The clean-up (Voice Changer): done, or why the v4 reading was kept as it was.
+                const rv = s.revoiced;
+                const rvText = rv ? '🧼 Sound cleaned up with the Voice Changer (' + (rv.credits || 0).toLocaleString() + ' credits'
+                        + (rv.noise ? ', background noise removed' : '') + '); the Eleven v4 reading is kept (Undo in ✂️ Fix a section).'
+                    : (s.revoice_error ? '⚠️ The sound was not cleaned up (' + s.revoice_error + '); the Eleven v4 reading is saved as it was. You can try again with 🧼 Clean up the sound in ✂️ Fix a section.' : '');
+                _elStatus('✅ Done in ' + secs() + 's: ~' + len + ' of audio, ' + mb + ' MB.' + (lvText ? ' ' + lvText : '')
+                    + (rvText ? '<br>' + escapeHtml(rvText) : ''), s.revoice_error ? '#fbbf24' : '#34d399');
                 if (lvText) _elLog('🎚️ ' + lvText + ' (was ' + lv.before + ' LUFS)');
+                if (rvText) _elLog(rvText, s.revoice_error ? 'warning' : 'info');
                 document.getElementById('elResult').innerHTML =
                     '<audio controls preload="metadata" src="' + src + '" style="width:100%; margin-top:10px;"></audio>'
                     + '<div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-top:8px;">'
@@ -12166,7 +12313,8 @@ Thank you for watching!`;
         }
 
         // ---- Fix a section: re-read sentences of a saved voiceover ----
-        const _elFix = { title: '', file: '', sents: [], a: -1, b: -1, anchor: -1, take: null, busy: false, stopAt: null, playing: -1, history: [] };
+        const _elFix = { title: '', file: '', sents: [], a: -1, b: -1, anchor: -1, take: null, busy: false, stopAt: null, playing: -1, history: [],
+                         seconds: 0, cleaned: false, poll: null };
         const _EL_FIX_MAX_CHARS = 2500, _EL_FIX_PAD_TEXT = '3 s';
 
         function _elFixTitle() { return (_elPrepared && _elPrepared.title) || _elSource().title || ''; }
@@ -12181,6 +12329,7 @@ Thank you for watching!`;
             _elFix.busy = on;
             ['elFixLoadBtn', 'elFixUseBtn', 'elFixUndoBtn'].forEach(id => { const b = document.getElementById(id); if (b) b.disabled = on; });
             _elFixShowSel();
+            _elFixRevoiceState();
         }
 
         async function elFixOpen() {
@@ -12200,7 +12349,7 @@ Thank you for watching!`;
             if (!d.success) { _elFixStatus('❌ ' + escapeHtml(d.error || 'Could not list the voiceovers.'), '#f87171'); return; }
             const keep = sel.value || _elFix.file;
             sel.innerHTML = d.files.length ? d.files.map(f => '<option value="' + escapeHtml(f.name) + '"' + (f.has_text ? '' : ' disabled') + '>'
-                + escapeHtml(f.name) + ' · ' + _elFixFmt(f.seconds) + (f.fixes ? ' · ' + f.fixes + (f.fixes === 1 ? ' fix' : ' fixes') : '')
+                + escapeHtml(f.name) + ' · ' + _elFixFmt(f.seconds) + (f.cleaned ? ' · 🧼 cleaned up' : '') + (f.fixes ? ' · ' + f.fixes + (f.fixes === 1 ? ' fix' : ' fixes') : '')
                 + (f.has_text ? '' : ' (no text file)') + '</option>').join('') : '<option value="">No voiceovers for this script yet</option>';
             if (keep && d.files.some(f => f.name === keep)) sel.value = keep;
             if (!_elFix.file) _elFixStatus(d.files.length ? 'Pick a voiceover and press Load.' : '');
@@ -12218,7 +12367,9 @@ Thank you for watching!`;
             } catch (e) { d = { success: false, error: e.message }; }
             _elFixBusy(false);
             if (!d.success) { _elFixStatus('❌ ' + escapeHtml(d.error || 'Could not load it.'), '#f87171'); return; }
-            Object.assign(_elFix, { title: _elFixTitle(), file: d.file, sents: d.sentences, a: -1, b: -1, anchor: -1, take: null, history: d.history || [] });
+            Object.assign(_elFix, { title: _elFixTitle(), file: d.file, sents: d.sentences, a: -1, b: -1, anchor: -1, take: null, history: d.history || [],
+                                    seconds: d.seconds || 0, cleaned: !!d.cleaned });
+            if (typeof d.revoice_credits_per_min === 'number') _elRevoiceRate = d.revoice_credits_per_min;
             document.getElementById('elFixTakeBox').style.display = 'none';
             // Re-read with the voice this MP3 was made with, when it is known.
             const v = d.voice || {};
@@ -12254,6 +12405,72 @@ Thank you for watching!`;
             }).join('');
             document.getElementById('elFixUndoBtn').style.display = _elFix.history.length ? 'inline-block' : 'none';
             _elFixShowSel();
+            _elFixRevoiceState();
+        }
+
+        // 🧼 Clean up the sound: once per voiceover (Undo puts the reading from before it back).
+        function _elFixRevoiceState() {
+            const b = document.getElementById('elFixRevoiceBtn');
+            if (!b) return;
+            _elFix.cleaned = _elFix.history.some(h => h.kind === 'revoice');
+            b.textContent = _elFix.cleaned ? '🧼 Sound cleaned up ✓' : '🧼 Clean up the sound';
+            b.disabled = _elFix.busy || _elFix.cleaned || !_elFix.file;
+            b.style.opacity = b.disabled ? '0.55' : '1';
+        }
+
+        async function elFixRevoice() {
+            if (_elFix.busy || _elFix.cleaned || !_elFix.file) return;
+            const est = Math.round(_elFix.seconds / 60 * _elRevoiceRate);
+            const noise = document.getElementById('elRevoiceNoise').checked;
+            if (!confirm('Clean up the sound of ' + _elFix.file + '?\n\nThe ElevenLabs Voice Changer reads all ' + _elFixFmt(_elFix.seconds)
+                + ' again in the same voice on the older model: same timing and stress, without the Eleven v4 echo'
+                + (noise ? ', background noise removed' : '') + '. About ' + est.toLocaleString() + ' ElevenLabs credits.\n\n'
+                + 'The MP3 as it is now is kept (Undo), and Explainer projects made from it get the new narration.')) return;
+            const opt = document.getElementById('elVoice').selectedOptions[0];
+            document.getElementById('elFixAudio').pause();
+            _elFixBusy(true);
+            const t0 = Date.now(), secs = () => Math.round((Date.now() - t0) / 1000);
+            _elFixStatus('🧼 Starting the clean-up…');
+            let d;
+            try {
+                d = await (await fetch('/api/elevenlabs/revoice', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ title: _elFixTitle(), file: _elFix.file, noise: noise, voice_id: opt ? opt.value : '',
+                        similarity: Number(document.getElementById('elSimilarity').value) / 100 }) })).json();
+            } catch (e) { d = { success: false, error: e.message }; }
+            if (!d.success) {
+                _elFixBusy(false);
+                _elFixStatus('❌ ' + escapeHtml(d.error || 'Could not start the clean-up.'), '#f87171');
+                return;
+            }
+            _elLog('🧼 Cleaning up the sound of ' + _elFix.file + ' with the ElevenLabs Voice Changer (about ' + est.toLocaleString() + ' credits)…');
+            let polling = false;
+            _elFix.poll = setInterval(async () => {
+                if (polling) return;
+                polling = true;
+                let s;
+                try { s = await (await fetch('/api/elevenlabs/tts/' + d.job_id)).json(); }
+                catch (e) { polling = false; return; }   // keep polling through a blip
+                polling = false;
+                if (s.success && s.status === 'running') { _elFixStatus('🧼 ' + escapeHtml(s.message || 'Working…') + ' · ' + secs() + 's'); return; }
+                clearInterval(_elFix.poll);
+                _elFix.poll = null;
+                _elFixBusy(false);
+                if (!s.success || s.status !== 'done') {
+                    const err = s.error || 'unknown error';
+                    _elFixStatus('❌ ' + escapeHtml(err), '#f87171');
+                    _elLog('❌ Voiceover clean-up failed: ' + err, 'error');
+                    return;
+                }
+                _elFix.history = s.history || [];
+                _elFix.take = null;
+                document.getElementById('elFixTakeBox').style.display = 'none';
+                _elFixReloadAudio();
+                _elFixRender();
+                _elFixStatus(_elFixDoneText('🧼 Sound cleaned up in ' + secs() + 's (' + (s.credits || 0).toLocaleString()
+                    + ' credits). The reading from before it is kept for Undo.', s), '#34d399');
+                _elLog('🧼 Sound cleaned up in ' + _elFix.file + ' (' + (s.credits || 0).toLocaleString() + ' credits)', 'success');
+                elFixOpen();
+            }, 2000);
         }
 
         function _elFixSelText() { return _elFix.a < 0 ? '' : _elFix.sents.slice(_elFix.a, _elFix.b + 1).map(s => s.text).join(' '); }
@@ -12342,7 +12559,8 @@ Thank you for watching!`;
             document.getElementById('elFixTakeInfo').innerHTML = 'New reading of ' + _elFixFmt(d.start) + '–' + _elFixFmt(d.end)
                 + ' (' + d.chars.toLocaleString() + ' characters). Fitted to the old length'
                 + (pct ? ' (' + (pct > 0 ? 'sped up ' : 'slowed down ') + Math.abs(pct) + '%)' : '') + ', loudness matched ('
-                + (d.gain_db > 0 ? '+' : '') + d.gain_db + ' dB). Both clips include ' + _EL_FIX_PAD_TEXT + ' around it.';
+                + (d.gain_db > 0 ? '+' : '') + d.gain_db + ' dB)' + (d.cleaned ? ', and the sound cleaned up like the rest of the MP3 (Voice Changer)' : '')
+                + '. Both clips include ' + _EL_FIX_PAD_TEXT + ' around it.';
             const ts = '&v=' + Date.now();
             document.getElementById('elFixBefore').src = d.before + ts;
             document.getElementById('elFixAfter').src = d.after + ts;
@@ -12375,7 +12593,9 @@ Thank you for watching!`;
         async function elFixUndo() {
             if (_elFix.busy || !_elFix.history.length) return;
             const last = _elFix.history[_elFix.history.length - 1];
-            if (!confirm('Undo fix ' + last.n + ' (' + _elFixFmt(last.start) + '–' + _elFixFmt(last.end) + ')? The MP3 goes back to how it was before it.')) return;
+            if (!confirm(last.kind === 'revoice'
+                ? 'Undo the sound clean-up? The MP3 goes back to the Eleven v4 reading from before it.'
+                : 'Undo fix ' + last.n + ' (' + _elFixFmt(last.start) + '–' + _elFixFmt(last.end) + ')? The MP3 goes back to how it was before it.')) return;
             _elFixBusy(true);
             _elFixStatus('Undoing fix ' + last.n + '…');
             let d;
@@ -12491,6 +12711,7 @@ Thank you for watching!`;
 
         function closeExplainerModal() {
             xvPause();
+            xvTestClose();
             document.getElementById('explainerModal').style.display = 'none';
             if (_xv.poll) { clearInterval(_xv.poll); _xv.poll = null; }
             // Process Script pipeline: done once a project is open (builds and
@@ -12516,6 +12737,7 @@ Thank you for watching!`;
         }
 
         async function xvLoadOptions(pick) {
+            xvTestClose();
             let d;
             try { d = await (await fetch('/api/explainer/options?' + _xvQ())).json(); }
             catch (e) { d = { success: false, error: e.message }; }
@@ -12716,6 +12938,11 @@ Thank you for watching!`;
             const s = _xv.state;
             const job = s.job || {};
             const running = job.status === 'running';
+            // Keep checking while a job runs or a video downloads, however it was
+            // started. (The look test once started a job without this, so the page
+            // showed it running forever and the Clips buttons stayed greyed out.)
+            const fetching = ((s.youtube || {}).videos || []).some(v => v.status === 'downloading');
+            if ((running || fetching) && _xv.pid && !_xv.poll) _xv.poll = setInterval(xvRefresh, 2000);
             const cost = (s.usage || {}).cost;
             document.getElementById('xvCost').textContent = cost ? 'Claude so far: $' + cost.toFixed(2) : '';
             const opt = document.querySelector('#xvProject option[value="' + CSS.escape(s.id) + '"]');
@@ -12749,15 +12976,22 @@ Thank you for watching!`;
                 // place = the Clip spot menu: a new spot moves the clip, so the preview reloads.
                 const yclips = ((s.youtube || {}).clips || []).map(c => [c.id, c.slide, c.audio, c.place, c.file, c.start, c.end, c.status]);
                 const articlesKey = (s.articles || []).map(a => [a.id, a.slide, a.chosen, a.file, a.ocr]);
-                const key = s.current + '|' + JSON.stringify([s.values, s.logo_choices, s.logos, s.span, s.visual_style, s.film_look, s.transition_mode, s.gap_fx, s.bookends, s.clock, yclips, articlesKey, s.emphasis, s.host && [s.host.created, s.host.focus, s.host.sections]]);
+                const key = s.current + '|' + JSON.stringify([s.values, s.logo_choices, s.logos, s.span, s.visual_style, s.film_look, s.transition_mode, s.gap_fx, s.bookends, s.clock, yclips, articlesKey, s.emphasis, s.photos, s.pictures, s.inserts, s.host && [s.host.created, s.host.focus, s.host.sections], s.scenes3d && [s.scenes3d.ready, s.scenes3d.stale, s.scenes3d.picks, s.scenes3d.stamp]]);
                 if (key !== _xv.frameKey) {
                     _xv.frameKey = key;
                     document.getElementById('xvFrame').src = _xvApi('/preview?' + _xvQ() + '&v=' + s.current + '&_=' + Date.now());
                 }
                 note.style.display = 'none';
-                if (_xv.audioPid !== _xv.pid) {
-                    _xv.audioPid = _xv.pid;
-                    document.getElementById('xvAudio').src = _xvApi('/audio?' + _xvQ());
+                // The narration copy changes after a fix or a clean-up of the voiceover:
+                // load it again (at the same place) so the preview never plays a stale copy.
+                const audioKey = _xv.pid + '|' + (s.audio_v || '');
+                if (_xv.audioPid !== audioKey) {
+                    const a = document.getElementById('xvAudio');
+                    const same = _xv.audioPid && _xv.audioPid.split('|')[0] === _xv.pid, at = a.currentTime || 0;
+                    if (same && _xv.playing) xvPause();
+                    _xv.audioPid = audioKey;
+                    a.src = _xvApi('/audio?' + _xvQ() + '&v=' + (s.audio_v || 0));
+                    if (same && at) a.addEventListener('loadedmetadata', () => { a.currentTime = at; }, { once: true });
                 }
             } else {
                 note.style.display = 'flex';
@@ -12794,7 +13028,9 @@ Thank you for watching!`;
             document.getElementById('xvSlidesCount').textContent = (s.slides || []).length ? '(' + s.slides.length + ')' : '';
             const fxMode = document.getElementById('xvFxMode');
             if (fxMode && document.activeElement !== fxMode) fxMode.value = s.transition_mode || 'full';
-            const clipN = ((s.youtube || {}).clips || []).length;
+            const sfxBox = document.getElementById('xvSfx');
+            if (sfxBox) sfxBox.checked = s.sfx !== false;
+            const clipN = ((s.youtube || {}).clips || []).filter(c => c.status !== 'none').length;
             const clipCount = document.getElementById('xvClipCount');
             if (clipCount) clipCount.textContent = clipN ? '(' + clipN + ')' : '';
             const artN = (s.articles || []).length;
@@ -12953,7 +13189,7 @@ Thank you for watching!`;
         const _XV_TOPAZ_FPC = { 'slp-2.6': 11.9179, 'slf-3': 11.9179, 'iris-2': 30 * 60 / 29 };
         function _xvMakePanel(h, running) {
             const s = _xv.state;
-            const spans = h.clip_spans || [], gaps = h.missing || [];
+            const spans = h.clip_spans || [], gaps = h.missing_wall || h.missing || [];
             let html = '<div class="xv-item" id="xvMakeBox"><div style="font-weight:700; color:#e2e8f0; margin-bottom:4px;">🎬 HeyGen clips for the presenter</div>';
             if (!s.current) return html + '<div style="color:#64748b;">Once the slides are written, the clips needed for the stretches that show the presenter appear here.</div></div>';
             if (!spans.length) return html + '<div style="color:#34d399;">✅ Every stretch that shows the presenter has a clip.</div></div>';
@@ -13387,17 +13623,26 @@ Thank you for watching!`;
             const v = _xvYtVideos().find(x => x.id === c.video);
             return (v && v.title) || c.id;
         }
-        const _XV_CLIP_PLACES = [['left', '◀ Left half'], ['left-small', '◂ Left, small'], ['center-large', '⬛ Middle, large'],
-            ['center-medium', '◼️ Middle, medium'], ['right', '▶ Right half'], ['right-small', '▸ Right, small'],
+        const _XV_CLIP_PLACES = [['left', '◀ Left half'], ['right', '▶ Right half'],
+            ['left-upper', '◤ Left, upper'], ['left-small', '◂ Left, middle'], ['left-lower', '◣ Left, lower'],
+            ['right-upper', '◥ Right, upper'], ['right-small', '▸ Right, middle'], ['right-lower', '◢ Right, lower'],
+            ['center-large', '⬛ Middle, large'], ['center-medium', '◼️ Middle, medium'],
             ['full', '⛶ Full screen'], ['monitor', '🖥️ Computer screen'], ['laptop', '💻 Laptop']];
+        // A real clip, not a script cue's empty slot or a slide's "No clip" mark.
+        function _xvIsClip(c) { return c.status !== 'placeholder' && c.status !== 'none'; }
         // The Clip menu on a slide row. A slide whose script asks for a video
-        // (a cue) says so until a clip is picked.
+        // (a cue) says so until a clip or "No clip" is picked. "No clip" drops
+        // the cue and stays; "Needs a clip…" puts the cue back.
         function _xvClipSelect(slideId, running) {
             const clips = _xvYtClips().filter(c => c.status === 'ready' || c.ready);
             const cue = _xvYtClips().find(c => c.slide === slideId && c.status === 'placeholder');
-            if (!clips.length && !_xvYtVideos().length && !cue) return '';
-            const cur = _xvYtClips().find(c => c.slide === slideId && c.status !== 'placeholder');
-            const opts = '<option value="">' + (cue ? '🎬 Needs a clip…' : 'No clip') + '</option>' + clips.map(c =>
+            const none = _xvYtClips().find(c => c.slide === slideId && c.status === 'none');
+            if (!clips.length && !_xvYtVideos().length && !cue && !none) return '';
+            const cur = _xvYtClips().find(c => c.slide === slideId && _xvIsClip(c));
+            const head = (cue || none)
+                ? '<option value="">🎬 Needs a clip…</option><option value="none"' + (none && !cur ? ' selected' : '') + '>No clip</option>'
+                : '<option value="">No clip</option>';
+            const opts = head + clips.map(c =>
                 '<option value="' + _xvEsc(c.id) + '"' + (cur && cur.id === c.id ? ' selected' : '') + '>'
                 + _xvEsc(_xvClipName(c)) + ' · ' + (+c.seconds || 0).toFixed(1) + ' s</option>').join('');
             return '<label onclick="event.stopPropagation()">🎞️ Clip<select class="xv-input' + (cue && !cur ? ' cue' : '') + '" title="Video clip on this slide" data-id="' + _xvEsc(slideId) + '"'
@@ -13407,7 +13652,7 @@ Thank you for watching!`;
         // is, so the choices are easy to find; it waits for a clip to be picked.
         function _xvClipPlaceSelect(slideId, running) {
             if (!_xvClipSelect(slideId, running)) return '';
-            const cur = _xvYtClips().find(c => c.slide === slideId && c.status !== 'placeholder');
+            const cur = _xvYtClips().find(c => c.slide === slideId && _xvIsClip(c));
             if (!cur) {
                 return '<label onclick="event.stopPropagation()">📐 Clip spot<select class="xv-input" disabled title="Pick a clip in the Clip menu first">'
                     + '<option>Pick a clip first</option></select></label>';
@@ -13455,7 +13700,10 @@ Thank you for watching!`;
             _xv.ytTimer = setInterval(tick, 1000);
         }
         async function _xvYt(body, working, vid) {
-            if (_xv.ytBusy) return { success: false };
+            if (_xv.ytBusy) {
+                _xvStatus('⏳ Still cutting the last clip. Try again when it is done.', '#fbbf24');
+                return { success: false };
+            }
             _xv.ytMsgVid = vid || '';
             _xvClipDraftSave();
             if (working) _xvYtBusy(working);
@@ -13567,11 +13815,35 @@ Thank you for watching!`;
         }
         async function xvYtAudio(id, mode) { await _xvYt({ action: 'audio', id: id, audio: mode }); }
         async function xvYtRemove(id) { await _xvYt({ action: 'remove', id: id }); }
-        async function xvYtRemoveVideo(id) { await _xvYt({ action: 'remove_video', id: id }); }
+        // 🗑️ Delete on a clip row: asks first, then deletes the cut file. The source video stays.
+        async function xvClipDelete(id) {
+            const c = _xvYtClips().find(x => x.id === id);
+            if (!c) return;
+            const name = c.label ? '“' + c.label + '”' : 'this clip';
+            const on = c.slide ? '\n\nIt is on slide ' + c.slide + ' now. That slide goes back to no clip.' : '';
+            if (!confirm('Delete ' + name + ' (' + _xvFmtD(c.start) + ' → ' + _xvFmtD(c.end) + ')?' + on
+                + '\n\nThe cut file is deleted. The video it came from stays, so you can cut it again.')) return;
+            const d = await _xvYt({ action: 'remove', id: id }, '', c.video);
+            if (!d.success) return;
+            _xv.ytMsgVid = c.video;
+            _xvYtMsg('🗑️ Deleted ' + _xvEsc(name) + '.', '#94a3b8');
+        }
+        async function xvYtRemoveVideo(id) {
+            const v = _xvYtVideos().find(x => x.id === id) || {};
+            const n = _xvYtClips().filter(c => c.video === id && c.status !== 'placeholder').length;
+            if (!confirm('Remove the video “' + (v.title || id) + '”' + (n ? ' and its ' + n + ' clip' + (n === 1 ? '' : 's') : '') + '?'
+                + (n ? '\n\nClips on slides come off those slides.' : '') + '\n\nThe files are deleted.')) return;
+            await _xvYt({ action: 'remove_video', id: id });
+        }
         async function xvClipAssign(slideId, clipId) {
-            const current = _xvYtClips().find(c => c.slide === slideId && c.status !== 'placeholder');
+            const current = _xvYtClips().find(c => c.slide === slideId && _xvIsClip(c));
+            if (clipId === 'none') {
+                await _xvYt({ action: 'no_clip', slide: slideId, on: true });
+                return;
+            }
             if (!clipId) {
-                if (current) await _xvYt({ action: 'assign', id: current.id, slide: '' });
+                if (_xvYtClips().some(c => c.slide === slideId && c.status === 'none')) await _xvYt({ action: 'no_clip', slide: slideId, on: false });
+                else if (current) await _xvYt({ action: 'assign', id: current.id, slide: '' });
                 return;
             }
             await _xvYt({ action: 'assign', id: clipId, slide: slideId });
@@ -13582,8 +13854,10 @@ Thank you for watching!`;
         function _xvClipRow(c, slides, dis, editing) {
             const on = slides.find(m => m.id === c.slide);
             const place = (_XV_CLIP_PLACES.find(p => p[0] === (c.place || 'right')) || [0, ''])[1];
-            const where = c.slide ? (on ? '📍 On ' + _xvEsc(c.slide) + ' · ' + _xvEsc(place) : 'Was on ' + _xvEsc(c.slide) + ' (not in this version)')
-                : 'Not on a slide yet. Pick it in a slide’s 🎞️ Clip menu.';
+            const vids = ((_xv.state || {}).inserts || []).filter(v => v.clip === c.id).map(v => '🎬 Video slide after ' + _xvEsc(v.after));
+            let where = c.slide ? (on ? '📍 On ' + _xvEsc(c.slide) + ' · ' + _xvEsc(place) : 'Was on ' + _xvEsc(c.slide) + ' (not in this version)')
+                : vids.length ? '' : 'Not on a slide yet. Pick it in a slide’s 🎞️ Clip menu, or add a 🎬 Video slide after a slide.';
+            if (vids.length) where += (where ? ' · ' : '') + vids.join(' · ');
             const mode = c.audio || 'mute';
             const seg = '<span class="xv-seg" title="Sound in the video">' + _XV_AUDIO.map(o => '<button type="button" class="' + (mode === o[0] ? 'on' : '') + '" title="' + _xvEsc(o[2]) + '"'
                 + ((o[0] !== 'mute' && !c.has_audio) || dis ? ' disabled' : '') + ' onclick="xvYtAudio(\'' + _xvEsc(c.id) + '\', \'' + o[0] + '\')">' + o[1] + '</button>').join('') + '</span>';
@@ -13596,7 +13870,7 @@ Thank you for watching!`;
                 + '<div class="where">' + where + '</div>'
                 + '<div class="btns">' + seg
                 + '<button class="xv-btn small" data-yt-work title="Move the markers above to this clip and change it"' + dis + ' onclick="xvClipTrim(\'' + _xvEsc(c.video) + '\', \'' + _xvEsc(c.id) + '\')">✏️ Trim</button>'
-                + '<button class="xv-btn small" title="Delete this clip"' + dis + ' onclick="xvYtRemove(\'' + _xvEsc(c.id) + '\')">✕</button></div>'
+                + '<button class="xv-btn small del" title="Delete this clip (asks first)"' + dis + ' onclick="xvClipDelete(\'' + _xvEsc(c.id) + '\')">🗑️ Delete</button></div>'
                 + (c.error ? '<div style="color:#f87171; margin-top:4px;">' + _xvEsc(c.error) + '</div>' : '')
                 + '</div></div>';
         }
@@ -13604,7 +13878,7 @@ Thank you for watching!`;
             const title = v.title || v.url || v.id;
             const id = _xvEsc(v.id);
             let h = '<div class="xv-item xv-vgroup" data-vid="' + id + '"><div class="xv-vhead"><span class="t" title="' + _xvEsc(title) + '">'
-                + (v.source === 'upload' ? '📁 ' : '▶️ ') + _xvEsc(title) + '</span>'
+                + (v.source === 'upload' ? '📁 ' : v.source === 'x' ? '𝕏 ' : v.source === 'web' ? '🌐 ' : '▶️ ') + _xvEsc(title) + '</span>'
                 + (v.seconds ? '<span class="m">' + _xvFmt(v.seconds) + (v.height ? ' · ' + v.height + 'p' : '') + '</span>' : '')
                 + '<button class="xv-btn small" onclick="xvYtRemoveVideo(\'' + id + '\')"' + dis + ' title="Remove this video and its clips">✕</button></div>';
             if (v.status === 'downloading') {
@@ -13612,6 +13886,7 @@ Thank you for watching!`;
             } else if (v.status === 'error') {
                 h += '<div style="color:#f87171;">❌ ' + _xvEsc(v.error || 'Download failed') + '</div>';
             } else if (v.status === 'ready' && v.file) {
+                if (v.note) h += '<div style="color:#94a3b8; font-size:0.9em; margin:2px 0 4px;">ℹ️ ' + _xvEsc(v.note) + '</div>';
                 const e = _xvClipEdit(v.id);
                 const editing = e.editing && clips.some(c => c.id === e.editing);
                 if (!editing) e.editing = '';
@@ -13652,24 +13927,28 @@ Thank you for watching!`;
             const dis = running ? ' disabled' : '';
             const videos = yt.videos || [], clips = yt.clips || [];
             let html = '<div class="xv-item"><span class="xv-label">Add a video</span>'
-                + '<div style="color:#64748b; font-size:0.92em; margin:2px 0 8px;">Paste a public YouTube link (saved as an mp4 up to 1080p), or upload a video you recorded, such as a demo. Then cut clips from it below. Where a clip plays is set on each slide (Slides tab).</div>'
-                + '<div style="display:flex; gap:6px;"><input id="xvYtUrl" class="xv-input" placeholder="https://www.youtube.com/watch?v=…" onkeydown="if (event.key===\'Enter\') xvYtDownload()">'
+                + '<div style="color:#64748b; font-size:0.92em; margin:2px 0 8px;">Paste a public YouTube link, an X post with a video, or a web page that plays one (saved as an mp4 up to 1080p), or upload a video you recorded, such as a demo. Then cut clips from it below. Where a clip plays is set on each slide (Slides tab).</div>'
+                + '<div style="display:flex; gap:6px;"><input id="xvYtUrl" class="xv-input" placeholder="YouTube link, an X post (https://x.com/name/status/…), or a web page with a video" onkeydown="if (event.key===\'Enter\') xvYtDownload()">'
                 + '<button class="xv-btn primary" onclick="xvYtDownload()"' + dis + '>Download</button>'
                 + '<label class="xv-btn" data-yt-work title="Use a video you recorded (a demo, a screen recording)">⬆️ Upload'
                 + '<input type="file" accept="video/*,.mp4,.mov,.m4v,.webm,.mkv,.avi" style="display:none;" onchange="xvVidUpload(this)"' + dis + '></label></div>'
                 + '<div id="xvYtMsg" style="font-size:0.95em; margin-top:6px; line-height:1.45;"></div>'
                 + '<div id="xvUpMsg" style="font-size:0.95em; margin-top:2px; line-height:1.45;"></div></div>';
+            if (running) {
+                const what = { 'look-test': 'the 2-minute look test' }[(s.job || {}).kind] || 'the current job';
+                html = '<div class="xv-item" style="color:#fbbf24;">⏳ The clip buttons are paused while ' + what + ' runs. They come back when it finishes.</div>' + html;
+            }
             const cues = clips.filter(c => c.status === 'placeholder');
             if (cues.length) {
                 html += '<div class="xv-item need"><span class="xv-label" style="color:#fbbf24;">🎬 Video cues from the script · ' + cues.length + '</span>'
-                    + '<div style="color:#94a3b8; font-size:0.92em; margin-bottom:6px;">The script asks for a demo or video on these slides. Cut a clip below, then pick it in that slide’s 🎞️ Clip menu.</div>'
+                    + '<div style="color:#94a3b8; font-size:0.92em; margin-bottom:6px;">The script asks for a demo or video on these slides. Cut a clip below, then pick it in that slide’s 🎞️ Clip menu. To skip one, pick No clip there.</div>'
                     + cues.map(c => {
                         const m = slides.find(x => x.id === c.slide);
                         return '<div class="xv-cue"><a href="#" style="white-space:nowrap;" onclick="xvTab(\'slides\'); xvGoSlide(\'' + _xvEsc(c.slide) + '\'); return false;">' + _xvEsc(c.slide) + (m ? ' · ' + _xvFmt(m.t0) : '') + '</a>'
                             + '<span style="color:#cbd5e1;">' + _xvEsc(c.note || 'A demo or video') + '</span></div>';
                     }).join('') + '</div>';
             }
-            videos.forEach(v => { html += _xvVideoGroup(v, clips.filter(c => c.video === v.id && c.status !== 'placeholder'), slides, dis); });
+            videos.forEach(v => { html += _xvVideoGroup(v, clips.filter(c => c.video === v.id && _xvIsClip(c)), slides, dis); });
             if (!videos.length) html += '<div style="color:#64748b; font-size:0.8em; padding:4px 2px 10px;">No videos yet.</div>';
             html += '<div style="color:#64748b; font-size:0.75em; line-height:1.45; padding:0 2px 8px;">'
                 + _xvEsc(yt.timing || 'The narration keeps the timing. A clip shorter than its slide plays once and holds the last frame (it does not loop). A longer clip stops when the slide ends, so later slides stay on the spoken words.')
@@ -13867,43 +14146,216 @@ Thank you for watching!`;
 
         function xvFilmLook(v) {
             if (_xv.pid) xvLook('film_look', v);
+            _xvSync3d(_xv.state || {}, v, (_xv.state || {}).job || {});
         }
+        const _XV_3D_LOOKS = ['tilt', 'island', 'tabletop', 'popup'];
+        // The 3D scenes row: shown for a 3D look on a video that has illustrated scenes.
+        function _xvSync3d(s, look, job) {
+            const row = document.getElementById('xv3dRow');
+            if (!row) return;
+            const info = s.scenes3d || { total: 0, ready: 0, stale: [], missing: [] };
+            const show = !!_xv.pid && _XV_3D_LOOKS.indexOf(look) >= 0 && info.total > 0;
+            row.style.display = show ? 'block' : 'none';
+            if (!show) return;
+            const todo = (info.missing || []).length + (info.stale || []).length;
+            const txt = document.getElementById('xv3dInfo');
+            const built = info.built != null ? info.built : info.ready;
+            let line;
+            if (!info.ready) line = '🧊 3D scenes: <b>not built yet</b> · ' + info.total + ' section(s) can be acted out in 3D; they show as slides on the board until then';
+            else {
+                line = '🧊 3D scenes: <b>' + built + ' of ' + info.total + '</b> sections built';
+                if (info.kept) line += ' · ' + info.kept + ' stay slides';
+                if ((info.missing || []).length) line += ' · ' + info.missing.length + ' not built yet';
+            }
+            if ((info.stale || []).length) line += ' · ' + info.stale.length + ' changed since (they show flat until updated)';
+            if (txt) txt.innerHTML = line;
+            const btn = document.getElementById('xv3dBtn');
+            if (btn) {
+                btn.style.display = todo ? '' : 'none';
+                btn.textContent = info.ready ? '✨ Update 3D scenes' : '✨ Build 3D scenes';
+                btn.disabled = (job || {}).status === 'running';
+            }
+        }
+        // The slide row's 3D menu (3D looks only): Auto lets Claude decide when
+        // it builds the 3D scenes; 3D scene always builds this slide in 3D;
+        // Slide keeps it on the board. Saving the pick is not a Claude call.
+        const _XV_3D_STATUS = { built: '3D scene', rest: 'slide: 3D scenes go in pairs', kept: 'slide', off: 'slide', missing: 'not built yet', stale: 'changed, rebuild' };
+        function _xv3dPickCell(m, running) {
+            const s = _xv.state || {}, info = s.scenes3d || {}, ids = info.ids || {};
+            if (_XV_3D_LOOKS.indexOf(s.film_look) < 0 || !(m.id in ids)) return '';
+            const pick = (info.picks || {})[m.id] || 'auto', st = ids[m.id];
+            const opts = [['auto', 'Auto (' + (_XV_3D_STATUS[st] || st) + ')'],
+                          ['scene', '3D scene' + (pick === 'scene' && st !== 'built' ? ' (' + (_XV_3D_STATUS[st] || st) + ')' : '')],
+                          ['slide', 'Slide']];
+            return '<label onclick="event.stopPropagation()" title="3D scene or a normal slide in the 3D look. 3D scene: Claude builds this slide in 3D now (one Claude call). Auto: Claude decides when it builds the 3D scenes, and they show two in a row with slides around them.">🧊 3D'
+                + '<select class="xv-input' + (pick === 'scene' && st !== 'built' ? ' cue' : '') + '" data-id="' + _xvEsc(m.id) + '"' + (running ? ' disabled' : '')
+                + ' onchange="xv3dPick(this.dataset.id, this.value)">'
+                + opts.map(o => '<option value="' + o[0] + '"' + (pick === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select></label>';
+        }
+        async function xv3dPick(slide, pick) {
+            const d = await _xvPost(_xvApi('/scenes3d'), { title: _xv.title, action: 'pick', slide: slide, pick: pick });
+            if (!d.success) { _xvStatus('❌ ' + _xvEsc(d.error || 'Could not save the 3D choice.'), '#f87171'); return; }
+            const st = ((d.scenes3d || {}).ids || {})[slide];
+            if (d.building) {
+                _xv.watch3d = true;
+                _xvStatus('<span class="xv-spin"></span>🧊 Claude is building ' + _xvEsc(slide) + ' as a 3D scene. The preview shows it when it is done.', '#fbbf24');
+            } else _xvStatus(pick === 'slide' ? '🟦 ' + _xvEsc(slide) + ' stays a slide in the 3D look.'
+                : pick === 'scene' && st !== 'built' ? '🧊 ' + _xvEsc(slide) + ' will be a 3D scene. ' + _xvEsc(d.note || 'Something else is running; press ✨ Build 3D scenes in Slides → Look when it is done.')
+                : '✅ Saved.', pick === 'scene' && st !== 'built' ? '#fbbf24' : '#34d399');
+            const prev = _xv.state;
+            _xv.state = Object.assign(_xv.state || {}, d);
+            _xvRenderState(prev);
+        }
+        async function xvBuild3d() {
+            const msg = document.getElementById('xvLookMsg');
+            if (msg) msg.textContent = 'Asking Claude to build the 3D scenes…';
+            let d;
+            try { d = await _xvPost(_xvApi('/scenes3d'), { title: _xv.title }); }
+            catch (e) { d = { success: false, error: e.message }; }
+            if (!d.success) { if (msg) msg.textContent = d.error || 'Could not start.'; return; }
+            _xv.watch3d = true;
+            _xv.state = d;
+            _xvRenderState(_xv.state);
+        }
+        const _XV_LOOK_NAMES = { waves: 'Waves', whiteboard: 'Whiteboard', chalkboard: 'Chalkboard', sketchnote: 'Sketchnote', marker: 'Marker on paper',
+                                 tilt: 'Tilt-shift miniature', island: 'Low-poly island', tabletop: 'Tabletop flythrough', popup: 'Paper pop-up' };
+        function _xvLookName(k) { return _XV_LOOK_NAMES[k] || k || 'Look'; }
+        function _xvLookWhen(t) {
+            const d = new Date((+t.created || 0) * 1000);
+            return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) + ', ' + d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+        }
+        function _xvLookUrl(t) { return _xvApi('/file?' + _xvQ() + '&path=' + encodeURIComponent(t.path) + '&v=' + Math.round(+t.created || 0)); }
         function xvSyncLookBox() {
             const s = _xv.state || {};
             const sel = document.getElementById('xvFilmLook');
             if (sel && document.activeElement !== sel && s.film_look) sel.value = s.film_look;
             const job = s.job || {};
-            const running = job.status === 'running' && job.kind === 'look-test';
+            const running = job.status === 'running' && (job.kind === 'look-test' || job.kind === 'scenes3d');
+            _xvSync3d(s, sel ? sel.value : s.film_look, job);
             const bar = document.getElementById('xvLookBar');
             const btn = document.getElementById('xvLookTestBtn');
             if (bar) bar.style.display = running ? 'block' : 'none';
             const fill = document.getElementById('xvLookBarFill');
             if (fill && running) fill.style.width = Math.round((job.progress || 0) * 100) + '%';
-            if (btn) btn.disabled = running;
+            if (btn) btn.disabled = !!(job.status === 'running');
             const msg = document.getElementById('xvLookMsg');
+            const tests = s.look_tests || [];
             if (msg && running) msg.textContent = job.message || 'Drawing the test clip…';
-            const lt = s.look_test;
-            if (lt && lt.path && _xv.pid && !running) {
-                const src = _xvApi('/file?' + _xvQ() + '&path=' + encodeURIComponent(lt.path) + '&v=' + (lt.created || 0));
-                xvShowLookClip(src, lt);
+            else if (msg && _xv.lookWatch && job.kind === 'look-test' && job.status === 'error') { msg.textContent = '❌ ' + (job.error || 'The test stopped.'); _xv.lookWatch = false; }
+            else if (msg && _xv.watch3d && job.kind === 'scenes3d' && job.status !== 'running') {
+                _xv.watch3d = false;
+                msg.textContent = job.status === 'done' ? '✅ ' + (job.message || '3D scenes ready.') + ' The preview shows them.' : '❌ ' + (job.error || 'The 3D scenes stopped.');
+            }
+            else if (msg && msg.textContent.indexOf('Look test:') === 0) msg.textContent = '';
+            // A test this tab started: when it is saved, play it in the big player.
+            if (_xv.lookWatch && !running && tests.length && tests[0].id !== _xv.lookWatchFrom) {
+                _xv.lookWatch = false;
+                if (msg) msg.textContent = '✅ Saved the ' + _xvLookName(tests[0].look) + ' test. It is playing in the big player.';
+                xvTestShow(tests[0].id);
+            }
+            _xvRenderLookTests();
+        }
+        // Saved tests in the order the list shows them (◀ ▶ in the big player follow it).
+        function _xvLookTestsSorted() {
+            const tests = ((_xv.state && _xv.state.look_tests) || []).slice();
+            const order = Object.keys(_XV_LOOK_NAMES);
+            const when = t => +t.created || 0;
+            if (_xv.lookSort === 'old') tests.sort((a, b) => when(a) - when(b));
+            else if (_xv.lookSort === 'style') tests.sort((a, b) => (order.indexOf(a.look) - order.indexOf(b.look)) || (when(b) - when(a)));
+            else tests.sort((a, b) => when(b) - when(a));
+            return tests;
+        }
+        function xvLookSort(v) { _xv.lookSort = v; _xv.lookTestsKey = ''; _xvRenderLookTests(); }
+        function _xvRenderLookTests() {
+            const el = document.getElementById('xvLookTests');
+            if (!el) return;
+            const tests = _xvLookTestsSorted();
+            const chosen = (_xv.state && _xv.state.film_look) || 'waves';
+            if (_xv.testShown && !tests.some(t => t.id === _xv.testShown)) xvTestClose();
+            const key = JSON.stringify([tests.map(t => t.id), _xv.testShown || '', chosen, _xv.lookSort || 'new']);
+            if (key === _xv.lookTestsKey && el.childElementCount === (tests.length ? tests.length + 1 : 0)) { _xvTestBar(); return; }
+            _xv.lookTestsKey = key;
+            const sortSel = '<select class="xv-input" style="width:auto; height:26px; padding:0 6px; font-size:0.85em;" title="Order of the list (◀ ▶ in the big player follow it)" onchange="xvLookSort(this.value)">'
+                + [['new', 'Newest first'], ['old', 'Oldest first'], ['style', 'By style']].map(o => '<option value="' + o[0] + '"' + ((_xv.lookSort || 'new') === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select>';
+            el.innerHTML = !tests.length ? '' : '<div class="xv-lthead"><span class="xv-label">Saved tests · ' + tests.length + '</span>' + sortSel + '</div>'
+                + tests.map(t => '<div class="xv-ltrow' + (t.id === _xv.testShown ? ' on' : '') + '">'
+                    + '<button class="xv-btn small" onclick="xvTestShow(\'' + _xvEsc(t.id) + '\')" title="Play this test in the big player">▶</button>'
+                    + '<span class="nm">' + _xvEsc(_xvLookName(t.look)) + '</span>'
+                    + '<span class="mt">' + _xvEsc(_xvLookWhen(t)) + ' · ' + _xvFmt(t.seconds || 0) + (t.version ? ' · v' + t.version : '') + '</span>'
+                    + (t.look === chosen ? '<span class="pick" title="The full render uses this style">✓ full render</span>'
+                        : '<button class="xv-btn small" onclick="xvTestUse(\'' + _xvEsc(t.id) + '\')" title="Use this style for the full render">Use</button>')
+                    + '<a href="' + _xvEsc(_xvLookUrl(t)) + '" download="' + _xvEsc((_xv.title || 'explainer').replace(/[\\/:*?"<>|]+/g, ' ').trim() + ' - ' + _xvLookName(t.look) + ' test.mp4') + '" title="Download this test clip">⬇</a>'
+                    + '<button class="xv-btn small" onclick="xvTestRemove(\'' + _xvEsc(t.id) + '\')" title="Delete this test (asks first)">🗑️</button></div>').join('');
+            _xvTestBar();
+        }
+        // The big player's bar: which test, its place in the list, and whether the full render uses its style.
+        function _xvTestBar() {
+            if (!_xv.testShown) return;
+            const tests = _xvLookTestsSorted();
+            const i = tests.findIndex(x => x.id === _xv.testShown);
+            const t = tests[i];
+            if (!t) return;
+            const chosen = ((_xv.state && _xv.state.film_look) || 'waves') === t.look;
+            document.getElementById('xvTestLabel').textContent = '🎬 ' + _xvLookName(t.look) + ' test · ' + _xvLookWhen(t) + (t.version ? ' · v' + t.version : '');
+            const pos = document.getElementById('xvTestPos');
+            if (pos) pos.textContent = (i + 1) + ' of ' + tests.length;
+            const use = document.getElementById('xvTestUse');
+            if (use) {
+                use.textContent = chosen ? '✓ Full render uses this' : 'Use this style';
+                use.classList.toggle('chosen', chosen);
+                use.disabled = chosen || !!(_xv.state && _xv.state.job && _xv.state.job.status === 'running');
             }
         }
-        function xvShowLookClip(src, lt) {
-            const vid = document.getElementById('xvLookPlayer');
-            const a = document.getElementById('xvLookDown');
+        function xvTestStep(d) {
+            const tests = _xvLookTestsSorted();
+            if (!tests.length) return;
+            const i = tests.findIndex(x => x.id === _xv.testShown);
+            xvTestShow(tests[((i < 0 ? 0 : i + d) % tests.length + tests.length) % tests.length].id);
+        }
+        // Pick a test's style for the full render (the same as choosing it in the Look menu).
+        async function xvTestUse(id) {
+            const t = ((_xv.state && _xv.state.look_tests) || []).find(x => x.id === id);
+            if (!t || !_xv.pid) return;
+            const sel = document.getElementById('xvFilmLook');
+            if (sel) sel.value = t.look;
+            await xvLook('film_look', t.look);
             const msg = document.getElementById('xvLookMsg');
-            if (!vid || !src) return;
-            if (vid.getAttribute('data-src') !== src) {
-                vid.src = src;
-                vid.setAttribute('data-src', src);
-            }
-            vid.style.display = 'block';
-            if (a) {
-                a.href = src;
-                a.style.display = 'inline-block';
-                a.textContent = 'Download ' + ((lt && lt.look) || 'test') + ' clip';
-            }
-            if (msg && lt) msg.textContent = 'Test clip ready (' + Math.round(lt.seconds || 0) + 's, ' + (lt.look || '') + ').';
+            if (msg && (_xv.state || {}).film_look === t.look) msg.textContent = '✓ The full render will use ' + _xvLookName(t.look) + '.';
+            _xv.lookTestsKey = '';
+            _xvRenderLookTests();
+        }
+        // The big player shows a saved test in place of the live preview until ✕.
+        function xvTestShow(id) {
+            const t = ((_xv.state && _xv.state.look_tests) || []).find(x => x.id === id);
+            const box = document.getElementById('xvTestView'), v = document.getElementById('xvTestVideo');
+            if (!t || !box || !v) return;
+            if (_xv.playing) xvPause();
+            const src = _xvLookUrl(t);
+            if (v.getAttribute('data-src') !== src) { v.src = src; v.setAttribute('data-src', src); }
+            box.style.display = 'block';
+            const row = document.getElementById('xvCtlRow');
+            if (row) row.style.visibility = 'hidden';
+            _xv.testShown = id;
+            _xv.lookTestsKey = '';
+            _xvRenderLookTests();
+            v.play().catch(() => {});
+        }
+        function xvTestClose() {
+            const box = document.getElementById('xvTestView'), v = document.getElementById('xvTestVideo');
+            if (v) { v.pause(); v.removeAttribute('src'); v.removeAttribute('data-src'); v.load(); }
+            if (box) box.style.display = 'none';
+            const row = document.getElementById('xvCtlRow');
+            if (row) row.style.visibility = '';
+            const had = _xv.testShown;
+            _xv.testShown = '';
+            if (had) { _xv.lookTestsKey = ''; _xvRenderLookTests(); }
+        }
+        async function xvTestRemove(id) {
+            const t = ((_xv.state && _xv.state.look_tests) || []).find(x => x.id === id);
+            if (!t) return;
+            if (!confirm('Delete the ' + _xvLookName(t.look) + ' test from ' + _xvLookWhen(t) + '? The clip file is deleted.')) return;
+            if (_xv.testShown === id) xvTestClose();
+            await _xvApply(await _xvPost(_xvApi('/look-tests'), { action: 'remove', id: id }));
         }
         async function xvLookTest() {
             const sel = document.getElementById('xvFilmLook');
@@ -13911,6 +14363,12 @@ Thank you for watching!`;
             const msg = document.getElementById('xvLookMsg');
             if (msg) msg.textContent = 'Starting a two-minute test…';
             const body = { title: _xv.title || 'Sample explainer', film_look: look };
+            const info3d = (_xv.state || {}).scenes3d || {};
+            const todo3d = (info3d.missing || []).length + (info3d.stale || []).length;
+            if (_xv.pid && _XV_3D_LOOKS.indexOf(look) >= 0 && todo3d) {
+                body.build3d = confirm(todo3d + ' section(s) are not built as 3D scenes yet. Build them first? '
+                    + 'That is one Claude call; the test starts right after it.\n\nCancel makes the test with those sections flat on the board.');
+            }
             const url = _xv.pid ? _xvApi('/look-test') : '/api/explainer/look-test';
             let d;
             try { d = await _xvPost(url, body); }
@@ -13922,8 +14380,10 @@ Thank you for watching!`;
             const pid = d.pid || _xv.pid;
             const sample = !!d.sample;
             if (!sample && d.pid === _xv.pid) {
+                _xv.lookWatchFrom = (((_xv.state || {}).look_tests || [])[0] || {}).id || '';
+                _xv.lookWatch = true;
                 _xv.state = d;
-                _xvRenderState(_xv.state);
+                _xvRenderState(_xv.state);     // starts the poll: the bar moves and the clip opens when saved
                 return;
             }
             if (_xv.lookPoll) clearInterval(_xv.lookPoll);
@@ -13944,36 +14404,44 @@ Thank you for watching!`;
                 const lt = (job.result && job.result.look_test) || st.look_test;
                 if (job.status === 'done' && lt && lt.path) {
                     const src = '/api/explainer/' + encodeURIComponent(pid) + '/file?title=' + encodeURIComponent(body.title) + '&path=' + encodeURIComponent(lt.path) + '&v=' + (lt.created || 0);
-                    xvShowLookClip(src, lt);
+                    if (msg) msg.innerHTML = '✅ Sample test ready. <a href="' + _xvEsc(src) + '" target="_blank" style="color:#93c5fd;">Open the clip</a>';
                 } else if (msg) msg.textContent = job.error || job.message || 'The test stopped.';
             }, 1000);
         }
         function _xvRenderSlides() {
+            // Typing a talk track: redraw when the box loses focus, so the words are not lost.
+            const typing = document.activeElement;
+            if (typing && typing.classList && typing.classList.contains('xv-talk-text')) { _xv.slidesLater = true; return; }
+            _xv.slidesLater = false;
             xvSyncLookBox();
             const list = (_xv.state && _xv.state.slides) || [];
-            const icon = { scene: '🌃', chapter: '📖', asset: '📋', slide: '🟦' };
+            const icon = { scene: '🌃', chapter: '📖', asset: '📋', slide: '🟦', video: '🎬' };
             const cur = _xvSlideAt(_xv.t);
             const hostOn = !!(_xv.state && _xv.state.host);
             const running = !!(_xv.state && _xv.state.job && _xv.state.job.status === 'running');
             const hostSel = m => !hostOn ? '' : '<label onclick="event.stopPropagation()">🧑‍💼 Presenter<select class="xv-input" title="Presenter on this slide (no Claude call)" data-id="' + _xvEsc(m.id) + '"'
                 + (running ? ' disabled' : '') + ' onchange="xvSlideHost(this.dataset.id, this.value)">'
                 + Object.keys(_XV_HOST_NAMES).map(k => '<option value="' + k + '"' + (_xvHostKey(m.host, m.frame) === k ? ' selected' : '') + '>' + _XV_HOST_NAMES[k] + '</option>').join('') + '</select></label>';
-            const emBox = m => '<label onclick="event.stopPropagation()" title="Underline emphasized words on this slide">✍️ Underline'
+            // A slide shown as a 3D scene in a 3D look has no words to underline: no box.
+            const is3d = m => _XV_3D_LOOKS.indexOf((_xv.state || {}).film_look) >= 0
+                && (((_xv.state || {}).scenes3d || {}).ids || {})[m.id] === 'built';
+            const emBox = m => is3d(m) ? '' : '<label onclick="event.stopPropagation()" title="Underline emphasized words on this slide">✍️ Underline'
                 + '<span class="xv-sbox"><input type="checkbox" data-id="' + _xvEsc(m.id) + '" ' + (_xvEmphasisOn(m.id) ? 'checked ' : '') + (running ? 'disabled ' : '')
                 + 'onchange="xvEmphasisSlide(this.dataset.id, this.checked)"> spoken words</span></label>';
             // The intro and end clips are not slides: nothing to place on them.
             const ctlRow = m => {
                 if (m.kind === 'intro' || m.kind === 'end') return '';
-                const cells = [hostSel(m), _xvClipSelect(m.id, running), _xvClipPlaceSelect(m.id, running), _xvArticleSelect(m.id, running), emBox(m)].filter(Boolean);
+                if (m.kind === 'video' || m.new_slide) return '<div class="xv-sctl">' + _xvInsertCells(m, running) + '</div>';
+                const cells = [hostSel(m), _xv3dPickCell(m, running), _xvClipSelect(m.id, running), _xvClipPlaceSelect(m.id, running), _xvArticleSelect(m.id, running), emBox(m), _xvPhotoCells(m, running), _xvPictureCell(m, running), _xvInsertAddCell(m, running)].filter(Boolean);
                 return cells.length ? '<div class="xv-sctl">' + cells.join('') + '</div>' : '';
             };
             const cueLine = m => {
                 const clips = _xvYtClips();
                 const cue = clips.find(c => c.slide === m.id && c.status === 'placeholder');
-                if (!cue || clips.some(c => c.slide === m.id && c.status !== 'placeholder')) return '';
+                if (!cue || clips.some(c => c.slide === m.id && _xvIsClip(c))) return '';
                 return '<div class="xv-scue">🎬 Video cue: ' + _xvEsc(cue.note || 'the script asks for a demo or video here') + '</div>';
             };
-            const fxNames = { glitch: 'Glitch', paint: 'Ink wipe', warp: 'Warp', pixel: 'Pixel', lightleak: 'Light leak', burn: 'Film burn', shatter: 'Strobe wipe' };
+            const fxNames = { glitch: 'Glitch', paint: 'Ink wipe', warp: 'Warp', pixel: 'Pixel', lightleak: 'Light leak', burn: 'Film burn', shatter: 'Strobe wipe', cube: 'Cube turn', curl: 'Page curl', zoom: 'Zoom-through', liquid: 'Liquid morph', lightspeed: 'Light speed', split: 'Split panels' };
             const gapChip = (prev, m) => {
                 if (!prev) return '';
                 const saved = ((_xv.state.gap_fx || {})[prev.id + '>' + m.id]) || null;
@@ -13990,6 +14458,9 @@ Thank you for watching!`;
                 } else if (m.fx_blocked === 'none') {
                     cls = 'manual';
                     label = '<span class="tag">manual</span>None';
+                } else if (m.fx && m.fx_chapter) {
+                    cls = 'auto chapter';
+                    label = '<span class="tag">chapter</span>' + (fxNames[m.fx] || m.fx);
                 } else if (m.fx) {
                     cls = 'auto';
                     label = '<span class="tag">auto</span>' + (fxNames[m.fx] || m.fx);
@@ -14004,7 +14475,7 @@ Thank you for watching!`;
                 const move = m.kind === 'intro' ? '<button class="xv-btn small" onclick="event.stopPropagation(); xvBookMove(\'earlier\')">↑</button><button class="xv-btn small" onclick="event.stopPropagation(); xvBookMove(\'later\')">↓</button>' : '';
                 return gapChip(list[i - 1], m) + '<div class="xv-slide' + (cur && cur.id === m.id ? ' cur' : '') + '" data-id="' + _xvEsc(m.id) + '" onclick="xvGoSlide(this.dataset.id)">'
                     + '<input type="checkbox" ' + (_xv.selected.has(m.id) ? 'checked ' : '') + 'onclick="event.stopPropagation(); xvToggleSlide(this.parentNode.dataset.id, this.checked)">'
-                    + '<div style="flex:1; min-width:0;"><div><strong style="color:#e2e8f0;">' + _xvEsc(m.kind === 'intro' ? 'Intro' : m.kind === 'end' ? 'End clip' : m.id) + '</strong> · ' + _xvFmt(m.t0) + '–' + _xvFmt(m.t1)
+                    + '<div style="flex:1; min-width:0;"><div><strong style="color:#e2e8f0;">' + _xvEsc(m.kind === 'intro' ? 'Intro' : m.kind === 'end' ? 'End clip' : m.kind === 'video' ? 'Video slide' : m.new_slide ? 'New slide' : m.id) + '</strong> · ' + _xvFmt(m.t0) + '–' + _xvFmt(m.t1)
                     + ' · ' + (icon[m.kind] || (m.kind === 'intro' ? '🎬' : m.kind === 'end' ? '🏁' : '')) + ' ' + _xvEsc(m.kind) + (m.section ? ' · <span style="color:#64748b;">' + _xvEsc(m.section) + '</span>' : '')
                     + (major.length ? ' <span style="color:#fbbf24;">⚠️ ' + major.length + '</span>' : '') + (move ? ' <span style="float:right; display:inline-flex; gap:4px;">' + move + '</span>' : '') + '</div>'
                     + ctlRow(m) + cueLine(m)
@@ -14033,6 +14504,10 @@ Thank you for watching!`;
                     + '</select>'
                     + '<select class="xv-input" onchange="xvBookAudio(\'' + kind + '\', this.value)">'
                     + [['clip', 'Its own audio'], ['mute', 'Mute'], ['mix', 'Mix (quiet)']].map(o => '<option value="' + o[0] + '"' + ((b.audio || 'clip') === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('')
+                    + '</select>'
+                    // Its sound is matched to the narration's loudness; this turns it up or down from there.
+                    + '<select class="xv-input" title="Its sound is set to the narration’s loudness' + (b.lufs != null ? ' (it measures ' + (+b.lufs).toFixed(1) + ' LUFS, so ' + ((+b.gain_db) >= 0 ? '+' : '') + (+b.gain_db).toFixed(1) + ' dB in the video)' : '') + '. Turn it up or down from there." onchange="xvBookVolume(\'' + kind + '\', this.value)">'
+                    + [-9, -6, -3, 0, 3, 6, 9].map(v => '<option value="' + v + '"' + (Math.round(+b.volume || 0) === v ? ' selected' : '') + '>' + (v === 0 ? '🔊 Matched to the narration' : '🔊 ' + (v > 0 ? '+' : '') + v + ' dB from matched') + '</option>').join('')
                     + '</select></div>'
                     + '<div style="display:flex; gap:6px; margin-top:6px; flex-wrap:wrap; align-items:center;">'
                     + '<label class="xv-btn small">Upload<input type="file" accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm,.m4v" style="display:none;" onchange="xvBookUpload(\'' + kind + '\', this, true)"></label>'
@@ -14165,19 +14640,73 @@ Thank you for watching!`;
             if (fr && fr.contentWindow) fr.contentWindow.postMessage({ xv: 'mute', on: !!_xv.muted }, '*');
             if (on === undefined) { try { localStorage.setItem('scriptcraft_xv_muted', _xv.muted ? '1' : ''); } catch (e) {} }
         }
-        function xvPlayPause() { if (_xv.playing) xvPause(); else xvPlay(); }
+        function xvPlayPause() {
+            if (_xv.testShown) {          // space plays or pauses the test clip in the big player
+                const v = document.getElementById('xvTestVideo');
+                if (v) { if (v.paused) v.play().catch(() => {}); else v.pause(); }
+                return;
+            }
+            if (_xv.playing) xvPause(); else xvPlay();
+        }
+        // Where the narration waits: the intro and each video slide.
+        function _xvGaps() {
+            const c = (_xv.state || {}).clock || {};
+            if (c.gaps) return c.gaps;
+            return c.intro ? [c.intro] : [];
+        }
         function _xvHasBookend() {
             const c = (_xv.state || {}).clock || {};
-            return (c.intro_dur || 0) > 0.02 || (c.end_dur || 0) > 0.02;
+            return _xvGaps().length > 0 || (c.end_dur || 0) > 0.02;
         }
         function _xvWallEnd() { const c = (_xv.state || {}).clock; return (c && c.total) || _xv.end || _xv.dur || 0; }
         function _xvNarrOf(wall) {
-            const c = (_xv.state || {}).clock;
-            if (!c || !(c.intro_dur > 0)) return wall;
-            const H = c.hook_end || 0, D = c.intro_dur;
-            if (wall <= H) return wall;
-            if (wall < H + D) return H;
-            return wall - D;
+            let lag = 0;
+            _xvGaps().forEach(g => {
+                if (wall >= g.wall1) lag += g.dur;
+                else if (wall > g.wall0) lag += wall - g.wall0;
+            });
+            return wall - lag;
+        }
+        // A video slide's talk track plays here, like the intro's sound.
+        function _xvTalkEl(v) {
+            _xv.talkEls = _xv.talkEls || {};
+            let el = _xv.talkEls[v.id];
+            const url = v.talk_preview ? _xvApi('/file?' + _xvQ() + '&path=' + encodeURIComponent(v.talk_preview)) : '';
+            if (!url) return null;
+            if (!el) { el = _xv.talkEls[v.id] = new Audio(); el.preload = 'auto'; }
+            if (el._src !== url) { el._src = url; el.src = url; }
+            el.muted = !!_xv.muted;
+            return el;
+        }
+        function _xvTalkList() {
+            const s = _xv.state || {}, wins = {};
+            ((s.clock || {}).inserts || []).forEach(w => { wins[w.id] = w; });
+            return (s.inserts || []).filter(v => v.ready && v.sound === 'talk' && v.talk_preview && wins[v.id]).map(v => [v, wins[v.id]]);
+        }
+        function _xvTalkPrime() {
+            _xvTalkList().forEach(([v]) => {
+                const el = _xvTalkEl(v);
+                if (!el || el._primed) return;
+                el._primed = true;
+                el.volume = 0;
+                const p = el.play();
+                if (p && p.then) p.then(() => { if (!el._want) el.pause(); el.volume = 1; }).catch(() => { el._primed = false; el.volume = 1; });
+            });
+        }
+        function _xvTalkSound(t, playing) {
+            const live = new Set();
+            _xvTalkList().forEach(([v, w]) => {
+                const el = _xvTalkEl(v);
+                if (!el) return;
+                live.add(v.id);
+                const on = !!(playing && t >= w.wall0 && t < w.wall1);
+                el._want = on;
+                if (!on) { if (!el.paused) el.pause(); return; }
+                const local = Math.max(0, t - w.wall0);
+                if (el.readyState > 0 && Math.abs((el.currentTime || 0) - local) > 0.3) el.currentTime = local;
+                if (el.paused && local < (el.duration || 1e9) - 0.05) el.play().catch(() => {});
+            });
+            Object.keys(_xv.talkEls || {}).forEach(id => { if (!live.has(id) && !_xv.talkEls[id].paused) _xv.talkEls[id].pause(); });
         }
         // The intro and end clips' own sound plays here, in sync with the
         // preview's picture (the preview frame shows them muted: a browser
@@ -14197,7 +14726,11 @@ Thank you for watching!`;
         function _xvBookPrime() {
             ['intro', 'end'].forEach(kind => {
                 const el = _xvBookEl(kind);
-                if (!el || el._primed) return;
+                if (!el) return;
+                // Inside the click: a clip turned up plays through Web Audio, which starts here.
+                const bk = ((_xv.state || {}).bookends || {})[kind] || {};
+                el._vol = _xvBookLevel(el, (bk.audio === 'mix' ? 0.35 : 1) * Math.pow(10, (+bk.gain_db || 0) / 20));
+                if (el._primed) return;
                 el._primed = true;
                 el.volume = 0;
                 const p = el.play();
@@ -14213,7 +14746,7 @@ Thank you for watching!`;
                 const on = !!(w && playing && (b.audio || 'clip') !== 'mute' && t >= w.wall0 && t < w.wall1);
                 el._want = on;
                 if (!on) { if (!el.paused) el.pause(); return; }
-                el._vol = b.audio === 'mix' ? 0.35 : 1;
+                el._vol = _xvBookLevel(el, (b.audio === 'mix' ? 0.35 : 1) * Math.pow(10, (+b.gain_db || 0) / 20));
                 el.volume = el._vol;
                 const local = Math.max(0, t - w.wall0);
                 if (el.readyState > 0 && Math.abs((el.currentTime || 0) - local) > 0.3) el.currentTime = local;
@@ -14223,10 +14756,13 @@ Thank you for watching!`;
         function xvPlay() {
             const a = document.getElementById('xvAudio');
             if (!a.src) return;
+            _xv.sfxAt = null;
+            if (_xv.actx && _xv.actx.state === 'suspended') _xv.actx.resume().catch(() => {});   // inside the click
             const end = _xvHasBookend() ? _xvWallEnd() : _xv.end;
             if (end && _xv.t >= end - 0.1) _xv.t = _xv.start || 0;
             if (_xvHasBookend()) {
                 _xvBookPrime();
+                _xvTalkPrime();
                 _xv.playing = true;
                 _xv.wallStamp = performance.now();
                 _xvPlayBtn(true);
@@ -14247,15 +14783,32 @@ Thank you for watching!`;
             _xv.t = Math.min(_xvWallEnd(), (_xv.t || 0) + dt);
             const c = (_xv.state || {}).clock || {};
             const a = document.getElementById('xvAudio');
-            const inIntro = c.intro && _xv.t >= c.intro.wall0 && _xv.t < c.intro.wall1;
+            const inGap = _xvGaps().some(g => _xv.t >= g.wall0 && _xv.t < g.wall1);
             const inEnd = c.end && _xv.t >= c.end.wall0;
-            if (inIntro || inEnd) { if (!a.paused) a.pause(); }
+            const narr = Math.max(0, _xvNarrOf(_xv.t));
+            // After the last word the narration file has ended, but the end clip can start a
+            // moment later: stay quiet and let the clock run. Playing an ended file starts it
+            // again from 0:00, and the seek back each frame crackles and holds the clock.
+            const over = isFinite(a.duration) && a.duration > 0
+                && (narr >= a.duration - 0.05 || (a.ended && narr >= a.duration - 0.5));
+            if (inGap || inEnd || over) { if (!a.paused) a.pause(); }
             else {
-                const narr = Math.max(0, _xvNarrOf(_xv.t));
-                if (Math.abs((a.currentTime || 0) - narr) > 0.35) a.currentTime = narr;
+                const drift = (a.currentTime || 0) - narr;
+                if (Math.abs(drift) > 0.35) a.currentTime = narr;
+                else if (!a.paused && !a.seeking && a.readyState >= 3 && Math.abs(drift) > 0.004) {
+                    // While the narration plays it keeps the clock, so it stops for a
+                    // video slide right where its words end (never past the wall
+                    // time where narration went on: that would step back into the pause).
+                    const from = _xvGaps().reduce((m, g) => (g.wall1 <= _xv.t + 1e-6 ? Math.max(m, +g.wall1) : m), 0);
+                    const step = Math.abs(drift) > 0.05 ? drift : drift / 2;     // small drift: ease in, no judder
+                    _xv.t = Math.max(from, Math.min(_xvWallEnd(), _xv.t + step));
+                }
                 if (a.paused) a.play().catch(() => {});
             }
             _xvBookSound(_xv.t, true);
+            _xvTalkSound(_xv.t, true);
+            _xvSfxPlay(_xv.sfxAt == null ? _xv.t : _xv.sfxAt, _xv.t);
+            _xv.sfxAt = _xv.t;
             xvSeek(_xv.t);
             if (_xv.t >= _xvWallEnd() - 0.05) { xvPause(); return; }
             requestAnimationFrame(_xvTickWall);
@@ -14266,6 +14819,7 @@ Thank you for watching!`;
             if (a) a.pause();
             _xv.playing = false;
             _xvBookSound(_xv.t, false);
+            _xvTalkSound(_xv.t, false);
             _xvPlayBtn(false);
             const fr = document.getElementById('xvFrame');
             if (was && fr && fr.contentWindow) fr.contentWindow.postMessage({ xv: 'seek', t: _xv.t, playing: false, muted: !!_xv.muted }, '*');
@@ -14274,6 +14828,8 @@ Thank you for watching!`;
             if (!_xv.playing) return;
             const a = document.getElementById('xvAudio');
             if (_xv.end && a.currentTime >= _xv.end) { xvPause(); xvSeek(_xv.end); return; }   // end of the test clip
+            _xvSfxPlay(_xv.sfxAt == null ? a.currentTime : _xv.sfxAt, a.currentTime);
+            _xv.sfxAt = a.currentTime;
             xvSeek(a.currentTime);
             if (a.ended || a.paused) { xvPause(); return; }
             requestAnimationFrame(_xvTick);
@@ -14287,6 +14843,8 @@ Thank you for watching!`;
                 _xv.start = +d.start || 0;
                 _xv.end = d.end !== undefined ? +d.end : _xv.dur;
                 _xv.slides = d.slides || [];
+                _xv.sfx = d.sfx || [];
+                [...new Set(_xv.sfx.map(e => e.kind))].forEach(_xvSfxBuf);
                 _xvRenderMarks();
                 if (_xv.t < _xv.start || _xv.t > _xv.end) {
                     _xv.t = _xv.start;
@@ -14373,6 +14931,257 @@ Thank you for watching!`;
         }
 
         // ---- Values, logos, answers
+        // A photo for each photo spot on a slide: upload one (it fills the spot
+        // and slowly focuses in), change it, or remove it.
+        function _xvPhotoCells(m, running) {
+            const n = +m.photo_spots || 0;
+            if (!n) return '';
+            const photos = (_xv.state && _xv.state.photos) || {};
+            let h = '';
+            for (let i = 0; i < n; i++) {
+                const ph = photos[m.id + ':' + i];
+                const thumb = ph ? '<img src="' + _xvEsc(_xvApi('/file?' + _xvQ() + '&path=' + encodeURIComponent(ph.file)) + '&v=' + (ph.updated || 0)) + '" alt="" title="' + _xvEsc(ph.name || '') + '">' : '';
+                h += '<div class="xv-pcell" onclick="event.stopPropagation()">🖼️ ' + (n > 1 ? 'Photo ' + (i + 1) : 'Photo')
+                    + '<span class="xv-sbox">' + thumb
+                    + '<label class="xv-btn small" title="Upload a photo you have rights to. It fills the photo spot and slowly comes into focus.">' + (ph ? 'Change…' : 'Upload…')
+                    + '<input type="file" accept="image/jpeg,image/png,image/webp" style="display:none;"' + (running ? ' disabled' : '')
+                    + ' data-id="' + _xvEsc(m.id) + '" data-n="' + i + '" onchange="xvPhotoUpload(this)"></label>'
+                    + (ph ? '<button class="xv-btn small" title="Remove this photo" data-id="' + _xvEsc(m.id) + '" data-n="' + i + '"' + (running ? ' disabled' : '') + ' onclick="xvPhotoRemove(this.dataset.id, +this.dataset.n)">✕</button>' : '')
+                    + '</span></div>';
+            }
+            return h;
+        }
+        async function xvPhotoUpload(input) {
+            const file = input.files && input.files[0];
+            const slide = input.dataset.id, n = +input.dataset.n || 0;
+            input.value = '';
+            if (!file || !_xv.pid) return;
+            const fd = new FormData();
+            fd.append('title', _xv.title);
+            fd.append('slide', slide);
+            fd.append('index', String(n));
+            fd.append('file', file);
+            _xvStatus('<span class="xv-spin"></span>Adding the photo…', '#fbbf24');
+            let d;
+            try { d = await (await fetch(_xvApi('/photo'), { method: 'POST', body: fd })).json(); }
+            catch (e) { d = { success: false, error: e.message }; }
+            if (d.success) _xvStatus('✅ Photo added to ' + _xvEsc(slide) + '. It fills the spot and slowly focuses in.', '#34d399');
+            await _xvApply(d);
+        }
+        async function xvPhotoRemove(slide, n) {
+            const d = await _xvPost(_xvApi('/photo'), { title: _xv.title, slide: slide, index: n, remove: true });
+            if (d.success) _xvStatus('Photo removed from ' + _xvEsc(slide) + '.', '#94a3b8');
+            await _xvApply(d);
+        }
+        // A picture on any slide (a screenshot of a post, a chart, a photo).
+        // Adding one saves it and asks Claude to lay the slide out around it:
+        // a spot shaped like the picture, the slide's other parts beside it.
+        function _xvPictureCell(m, running) {
+            const s = _xv.state || {}, pic = (s.pictures || {})[m.id], job = s.job || {};
+            const busy = running || (job.status === 'running');
+            const dis = busy ? ' disabled' : '';
+            const input = '<input type="file" accept="image/jpeg,image/png,image/webp" style="display:none;"' + dis
+                + ' data-id="' + _xvEsc(m.id) + '" onchange="xvPictureUpload(this)">';
+            let h = '<div class="xv-pcell" onclick="event.stopPropagation()"' + (pic ? ' style="grid-column:span 2;"' : '') + '>🖼️ Picture<span class="xv-sbox">';
+            if (pic) {
+                const url = _xvApi('/file?' + _xvQ() + '&path=' + encodeURIComponent(pic.file)) + '&v=' + (pic.updated || 0);
+                h += '<img src="' + _xvEsc(url) + '" alt="" title="' + _xvEsc((pic.name || '') + ' · ' + pic.w + '×' + pic.h) + '">'
+                    + '<label class="xv-btn small" title="Use a different picture. Claude lays the slide out around it again (one Claude call).">Change…' + input + '</label>';
+                if (pic.fit !== 'done') h += '<button class="xv-btn small primary" title="Have Claude lay this slide out around the picture (one Claude call)." data-id="' + _xvEsc(m.id) + '"' + dis
+                    + ' onclick="xvPictureFit(this.dataset.id)">✨ Fit</button>';
+                h += '<button class="xv-btn small" title="Remove the picture. The slide keeps its layout with an empty spot." data-id="' + _xvEsc(m.id) + '"' + dis
+                    + ' onclick="xvPictureRemove(this.dataset.id)">✕</button>';
+            } else {
+                h += '<label class="xv-btn small" title="Add a picture or screenshot (a post, a chart, a photo you have rights to). Claude lays the slide out around it (one Claude call).">Add…' + input + '</label>';
+            }
+            if (pic && pic.fit === 'error') h += '<span style="color:#f87171; font-size:0.85em;">layout failed</span>';
+            return h + '</span></div>';
+        }
+        async function xvPictureUpload(input) {
+            const file = input.files && input.files[0];
+            const slide = input.dataset.id;
+            input.value = '';
+            if (!file || !_xv.pid) return;
+            const fd = new FormData();
+            fd.append('title', _xv.title);
+            fd.append('slide', slide);
+            fd.append('file', file);
+            _xvStatus('<span class="xv-spin"></span>Saving the picture and asking Claude to lay out ' + _xvEsc(slide) + ' around it…', '#fbbf24');
+            let d;
+            try { d = await (await fetch(_xvApi('/picture'), { method: 'POST', body: fd })).json(); }
+            catch (e) { d = { success: false, error: e.message }; }
+            if (!d.success && d.id) { _xv.state = d; _xvRenderState(_xv.state); _xvStatus('⚠️ ' + _xvEsc(d.error || ''), '#fbbf24'); return; }
+            await _xvApply(d);
+        }
+        async function xvPictureFit(slide) {
+            _xvStatus('<span class="xv-spin"></span>Asking Claude to lay out ' + _xvEsc(slide) + ' around the picture…', '#fbbf24');
+            const d = await _xvPost(_xvApi('/picture'), { title: _xv.title, slide: slide, action: 'fit' });
+            if (!d.success && d.id) { _xv.state = d; _xvRenderState(_xv.state); _xvStatus('⚠️ ' + _xvEsc(d.error || ''), '#fbbf24'); return; }
+            await _xvApply(d);
+        }
+        async function xvPictureRemove(slide) {
+            const d = await _xvPost(_xvApi('/picture'), { title: _xv.title, slide: slide, action: 'remove' });
+            if (d.success) _xvStatus('Picture removed from ' + _xvEsc(slide) + '. The slide keeps its layout; add another picture or revise the slide.', '#94a3b8');
+            await _xvApply(d);
+        }
+        // Video slides. A whole slide after this one plays a clip large in the
+        // middle while the narration waits, with the clip's own sound or a talk
+        // track your ElevenLabs voice reads (the voice sets the length).
+        function _xvReadyClips() { return _xvYtClips().filter(c => (c.status === 'ready' || c.ready) && _xvIsClip(c)); }
+        function _xvClipOpt(c, sel) {
+            return '<option value="' + _xvEsc(c.id) + '"' + (sel ? ' selected' : '') + '>' + _xvEsc(_xvClipName(c)) + ' · ' + (+c.seconds || 0).toFixed(1) + ' s</option>';
+        }
+        // A new slide after this one: you write its words, your voice reads them (the
+        // narration waits), and Claude makes the slide. Until its voice is made it is not
+        // in the video yet: its words and buttons show here.
+        function _xvNewSlideCell(m, running) {
+            const dis = running ? ' disabled' : '';
+            let h = '<label onclick="event.stopPropagation()" title="A new slide after this one, with words you write. Your ElevenLabs voice reads them while the narration waits, and Claude makes the slide.">📝 New slide after'
+                + '<span class="xv-sbox"><button class="xv-btn small" data-id="' + _xvEsc(m.id) + '"' + dis + ' onclick="xvNewSlideAdd(this.dataset.id)">＋ Add one</button></span></label>';
+            ((_xv.state || {}).inserts || []).filter(v => v.after === m.id && v.kind === 'slide' && !v.ready).forEach(v => {
+                h += '<div class="xv-talk" onclick="event.stopPropagation()" style="flex-basis:100%;"><div style="color:#fbbf24; margin-bottom:4px;">📝 New slide after ' + _xvEsc(m.id) + ' (not in the video until its voice is made)</div>'
+                    + _xvTalkBox(v, running, true) + '</div>';
+            });
+            return h;
+        }
+        // The words box and its buttons: a video slide's talk track, or a new slide's words.
+        function _xvTalkBox(v, running, isNew) {
+            const dis = running ? ' disabled' : '', id = _xvEsc(v.id);
+            const draft = (_xv.talkDraft || {})[v.id];
+            const text = draft != null ? draft : v.text;
+            const changed = v.talk_seconds && v.voice_text !== text;
+            let note;
+            if (!v.talk_seconds) note = isNew ? 'Write what you want to say, then make the voice.' : 'No voice yet: the video plays muted for its own length.';
+            else if (changed) note = '⚠️ The words changed since the voice was made. Make it again.';
+            else if (isNew) note = '✓ ' + v.talk_seconds.toFixed(1) + ' s in ' + _xvEsc(v.voice || 'your voice') + (v.made ? ' · slide made by Claude.' : ' · shows its first line until you press ✨ Make the slide.');
+            else {
+                const fit = v.clip_seconds < v.talk_seconds - 0.1 ? 'the video holds its last frame after ' + v.clip_seconds.toFixed(1) + ' s'
+                    : v.clip_seconds > v.talk_seconds + 0.5 ? 'the video is cut where the voice ends (' + v.clip_seconds.toFixed(1) + ' s long)' : 'the video fits';
+                note = '✓ ' + v.talk_seconds.toFixed(1) + ' s in ' + _xvEsc(v.voice || 'your voice') + ' · ' + fit + '.';
+            }
+            const ph = isNew ? 'What you say on this new slide. Your ElevenLabs voice reads it while the narration waits, and Claude makes the slide from it.'
+                : 'What you say over the video. Your ElevenLabs voice reads it, and the video plays as long as the voice.';
+            return '<textarea class="xv-input xv-talk-text" rows="3" data-id="' + id + '" placeholder="' + ph + '"'
+                + ' oninput="(_xv.talkDraft = _xv.talkDraft || {})[this.dataset.id] = this.value" onblur="xvTalkBlur(this)">' + _xvEsc(text || '') + '</textarea>'
+                + '<div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-top:4px;">'
+                + '<button class="xv-btn small primary" data-id="' + id + '"' + dis + ' title="Your saved ElevenLabs voice reads the words (one ElevenLabs request; cleaned up like your voiceover)" onclick="xvInsertVoice(this.dataset.id)">🎙️ ' + (v.talk_seconds ? 'Make the voice again' : 'Make the voice') + '</button>'
+                + (v.talk_preview && !changed ? '<button class="xv-btn small" data-id="' + id + '" onclick="xvTalkListen(this.dataset.id)">▶ Listen</button>' : '')
+                + (isNew ? '<button class="xv-btn small" data-id="' + id + '"' + dis + ' title="Claude Opus makes the slide from these words, in the look of the slides around it (one Claude request)" onclick="xvNewSlideMake(this.dataset.id)">✨ ' + (v.made ? 'Make the slide again' : 'Make the slide') + '</button>'
+                    + '<button class="xv-btn small" data-id="' + id + '"' + dis + ' title="Remove this new slide" onclick="xvInsertRemove(this.dataset.id)">✕ Remove</button>' : '')
+                + '<span style="color:' + (changed ? '#fbbf24' : '#94a3b8') + '; font-size:0.9em;">' + note + '</span></div>';
+        }
+        // A presenter on a new slide: HeyGen speaks its voice with your template's avatar.
+        function _xvNewSlideHostCell(v, running) {
+            const dis = running ? ' disabled' : '', id = _xvEsc(v.id);
+            const opts = [['', 'No presenter'], ['right', 'Right half'], ['left', 'Left half'], ['pip', 'Corner window'], ['full', 'Full frame']];
+            let h = '<label onclick="event.stopPropagation()" title="The presenter on this new slide, speaking its words. HeyGen makes her clip from its voice (HeyGen credits); Claude leaves room for her when it makes the slide.">🧑‍💼 Presenter'
+                + '<select class="xv-input" data-id="' + id + '"' + dis + ' onchange="xvNewSlideHost(this.dataset.id, this.value)">'
+                + opts.map(o => '<option value="' + o[0] + '"' + ((v.host_layout || '') === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select></label>';
+            if (v.host_layout) {
+                const st = v.host_ready ? '✓ her clip is made' : v.host_stale ? '⚠️ the voice changed: make her clip again' : 'no clip yet';
+                h += '<label onclick="event.stopPropagation()">&nbsp;<span class="xv-sbox"><button class="xv-btn small' + (v.host_ready ? '' : ' primary') + '" data-id="' + id + '"' + dis
+                    + ' title="HeyGen speaks this slide’s voice with your template’s avatar (HeyGen credits)" onclick="xvNewSlideHostMake(this.dataset.id)">🎬 '
+                    + (v.host_ready ? 'Make her clip again' : 'Make her clip') + '</button> <span style="color:#94a3b8; font-size:0.85em;">' + st + '</span></span></label>';
+            }
+            return h;
+        }
+        async function xvNewSlideHost(id, layout) {
+            const d = await _xvInsertPost({ action: 'host', id: id, layout: layout });
+            if (d.success && layout) _xvStatus('🧑‍💼 Presenter placed. Press 🎬 Make her clip (HeyGen), then ✨ Make the slide again so the slide leaves room for her.', '#34d399');
+        }
+        async function xvNewSlideHostMake(id) {
+            if (!confirm('Make the presenter clip for this new slide? HeyGen speaks its voice with your template’s avatar (it uses HeyGen credits).')) return;
+            const d = await _xvInsertPost({ action: 'host_make', id: id }, 'Asking HeyGen to make the presenter clip…');
+            if (d.success) _xvStatus('<span class="xv-spin"></span>HeyGen is making the presenter clip (a few minutes)…', '#fbbf24');
+        }
+        async function xvNewSlideAdd(after) {
+            const d = await _xvInsertPost({ action: 'add', kind: 'slide', after: after });
+            if (d.success) _xvStatus('📝 New slide added after ' + _xvEsc(after) + ': write its words in its box under ' + _xvEsc(after) + ', then 🎙️ Make the voice.', '#34d399');
+        }
+        async function xvNewSlideMake(id) {
+            const box = document.querySelector('.xv-talk-text[data-id="' + CSS.escape(id) + '"]');
+            const v = ((_xv.state || {}).inserts || []).find(x => x.id === id);
+            if (box && v && box.value !== v.text) await xvInsertSet(id, { text: box.value });
+            const d = await _xvInsertPost({ action: 'make', id: id }, 'Claude is making the new slide…');
+            if (d.success) _xvStatus('<span class="xv-spin"></span>Claude is making the new slide…', '#fbbf24');
+        }
+        function _xvInsertAddCell(m, running) {
+            const clips = _xvReadyClips(), dis = running ? ' disabled' : '';
+            const tip = 'A whole slide after this one that plays a video large in the middle. The narration waits while it plays, then goes on.';
+            let h = '<label onclick="event.stopPropagation()" title="' + tip + '">🎬 Video slide after';
+            if (!clips.length) h += '<select class="xv-input" disabled title="Cut a clip in the 🎞️ Clips tab first"><option>Cut a clip first</option></select></label>';
+            else h += '<select class="xv-input" data-id="' + _xvEsc(m.id) + '"' + dis + ' onchange="xvInsertAdd(this.dataset.id, this.value)"><option value="">Add one…</option>'
+                + clips.map(c => _xvClipOpt(c, false)).join('') + '</select></label>';
+            // A video slide whose clip was deleted cannot play: fix or remove it here.
+            ((_xv.state || {}).inserts || []).filter(v => v.after === m.id && !v.ready && v.kind !== 'slide').forEach(v => {
+                h += '<label onclick="event.stopPropagation()" style="color:#fbbf24;" title="This video slide has no clip, so it is left out">🎬 Video slide (no clip)'
+                    + '<span class="xv-sbox"><select class="xv-input cue" data-id="' + _xvEsc(v.id) + '"' + dis + ' onchange="xvInsertSet(this.dataset.id, {clip: this.value})"><option value="">Pick a clip…</option>'
+                    + clips.map(c => _xvClipOpt(c, false)).join('') + '</select>'
+                    + '<button class="xv-btn small" data-id="' + _xvEsc(v.id) + '"' + dis + ' onclick="xvInsertRemove(this.dataset.id)">✕</button></span></label>';
+            });
+            return h + _xvNewSlideCell(m, running);
+        }
+        function _xvInsertCells(m, running) {
+            const v = ((_xv.state || {}).inserts || []).find(x => x.id === m.id);
+            if (!v) return '';
+            // A new slide: a clip placed like on any slide, its presenter, and its words.
+            if (v.kind === 'slide') return _xvClipSelect(m.id, running) + _xvClipPlaceSelect(m.id, running) + _xvNewSlideHostCell(v, running)
+                + '<div class="xv-talk" onclick="event.stopPropagation()" style="flex-basis:100%;">' + _xvTalkBox(v, running, true) + '</div>';
+            const dis = running ? ' disabled' : '', id = _xvEsc(v.id);
+            const clips = _xvReadyClips();
+            let h = '<label onclick="event.stopPropagation()" title="The video this slide plays, large in the middle">🎞️ Clip<select class="xv-input" data-id="' + id + '"' + dis
+                + ' onchange="xvInsertSet(this.dataset.id, {clip: this.value})">' + clips.map(c => _xvClipOpt(c, c.id === v.clip)).join('') + '</select></label>'
+                + '<label onclick="event.stopPropagation()" title="What you hear while it plays">🔊 Sound<select class="xv-input" data-id="' + id + '"' + dis
+                + ' onchange="xvInsertSet(this.dataset.id, {sound: this.value})">'
+                + '<option value="clip"' + (v.sound !== 'talk' ? ' selected' : '') + '>The clip’s own sound' + (v.has_audio ? '' : ' (it has none)') + '</option>'
+                + '<option value="talk"' + (v.sound === 'talk' ? ' selected' : '') + '>Talk track (your voice)</option></select></label>'
+                + '<label onclick="event.stopPropagation()">&nbsp;<span class="xv-sbox"><button class="xv-btn small" title="Remove this video slide" data-id="' + id + '"' + dis
+                + ' onclick="xvInsertRemove(this.dataset.id)">✕ Remove</button></span></label>';
+            if (v.sound === 'talk') h += '<div class="xv-talk" onclick="event.stopPropagation()">' + _xvTalkBox(v, running, false) + '</div>';
+            return h;
+        }
+        async function _xvInsertPost(body, working) {
+            if (working) _xvStatus('<span class="xv-spin"></span>' + working, '#fbbf24');
+            const d = await _xvPost(_xvApi('/insert'), Object.assign({ title: _xv.title }, body));
+            if (!d.success && d.id) { _xv.state = d; _xvRenderState(_xv.state); _xvStatus('⚠️ ' + _xvEsc(d.error || ''), '#fbbf24'); return d; }
+            await _xvApply(d);
+            return d;
+        }
+        async function xvInsertAdd(after, clip) {
+            if (!clip) return;
+            const d = await _xvInsertPost({ action: 'add', after: after, clip: clip });
+            if (d.success) _xvStatus('🎬 Video slide added after ' + _xvEsc(after) + '. The narration waits while it plays. Pick its sound in its row.', '#34d399');
+        }
+        async function xvInsertSet(id, fields) {
+            const d = await _xvInsertPost(Object.assign({ action: 'update', id: id }, fields));
+            if (d.success && fields.text != null && _xv.talkDraft) delete _xv.talkDraft[id];
+        }
+        async function xvTalkBlur(box) {
+            const id = box.dataset.id, v = ((_xv.state || {}).inserts || []).find(x => x.id === id);
+            if (v && box.value !== v.text) await xvInsertSet(id, { text: box.value });
+            if (_xv.slidesLater) _xvRenderSlides();
+        }
+        async function xvInsertRemove(id) {
+            const iv = ((_xv.state || {}).inserts || []).find(x => x.id === id);
+            if (!confirm(iv && iv.kind === 'slide' ? 'Remove this new slide (its words, its voice and the slide Claude made)?'
+                : 'Remove this video slide? The clip stays in the Clips tab.')) return;
+            const d = await _xvInsertPost({ action: 'remove', id: id });
+            if (d.success) _xvStatus(iv && iv.kind === 'slide' ? 'New slide removed.' : 'Video slide removed.', '#94a3b8');
+        }
+        async function xvInsertVoice(id) {
+            const box = document.querySelector('.xv-talk-text[data-id="' + CSS.escape(id) + '"]');
+            const text = box ? box.value.trim() : '';
+            if (!text) { _xvStatus('Write the talk track first.', '#fbbf24'); return; }
+            const d = await _xvInsertPost({ action: 'voice', id: id, text: text }, 'Asking ElevenLabs to read the talk track…');
+            if (d.success && _xv.talkDraft) delete _xv.talkDraft[id];
+        }
+        function xvTalkListen(id) {
+            const v = ((_xv.state || {}).inserts || []).find(x => x.id === id);
+            if (!v || !v.talk_preview) return;
+            _xv.listenEl = _xv.listenEl || new Audio();
+            _xv.listenEl.src = _xvApi('/file?' + _xvQ() + '&path=' + encodeURIComponent(v.talk_preview));
+            _xv.listenEl.play().catch(() => {});
+        }
         async function _xvApply(d) {
             if (!d.success) { _xvStatus('❌ ' + _xvEsc(d.error || 'Could not save.'), '#f87171'); return; }
             const prev = _xv.state;
@@ -14523,13 +15332,47 @@ Thank you for watching!`;
         async function xvHostShare(v) { await _xvApply(await _xvPost(_xvApi('/host'), { share: v })); }
         async function xvLook(key, v) { const body = {}; body[key] = v; await _xvApply(await _xvPost(_xvApi('/host'), body)); }
         async function xvTransitionMode(v) { await _xvApply(await _xvPost(_xvApi('/transitions'), { mode: v })); }
+        async function xvSfxToggle(on) { await _xvApply(await _xvPost(_xvApi('/transitions'), { sfx: !!on })); }
+        // Click sounds the preview plays where the page lists them (__xvSfx in runtime.js):
+        // a click on a checkmark, a tick on a list item, as the clock passes each one.
+        // The sounds as Web Audio buffers (a typed prompt is a dozen keystrokes a second),
+        // loaded once; until one has loaded, an audio element plays it.
+        function _xvSfxBuf(kind) {
+            _xv.sfxBufs = _xv.sfxBufs || {};
+            if (kind in _xv.sfxBufs) return _xv.sfxBufs[kind];
+            _xv.sfxBufs[kind] = null;
+            const AC = window.AudioContext || window.webkitAudioContext;
+            if (!AC) return null;
+            try { _xv.actx = _xv.actx || new AC(); } catch (e) { return null; }
+            fetch('/api/explainer/sfx/' + kind + '.wav').then(r => r.arrayBuffer())
+                .then(b => _xv.actx.decodeAudioData(b)).then(buf => { _xv.sfxBufs[kind] = buf; }).catch(() => {});
+            return null;
+        }
+        function _xvSfxPlay(from, to) {
+            const s = _xv.state || {};
+            if (s.sfx === false || _xv.muted || !(to > from) || to - from > 0.3) return;
+            (_xv.sfx || []).forEach(e => {
+                if (!(e.t > from && e.t <= to)) return;
+                const buf = _xvSfxBuf(e.kind);
+                if (buf && _xv.actx && _xv.actx.state === 'running') {
+                    const src = _xv.actx.createBufferSource();
+                    src.buffer = buf;
+                    src.connect(_xv.actx.destination);
+                    src.start();
+                    return;
+                }
+                _xv.sfxEls = _xv.sfxEls || {};
+                const base = _xv.sfxEls[e.kind] = _xv.sfxEls[e.kind] || Object.assign(new Audio('/api/explainer/sfx/' + e.kind + '.wav'), { preload: 'auto' });
+                base.cloneNode().play().catch(() => {});
+            });
+        }
         async function xvSlideFx(id, v) { await _xvApply(await _xvPost(_xvApi('/transitions'), { slide: id, fx: v })); }
         function xvGapOpen(btn) {
             const pop = document.getElementById('xvGapPop');
             if (!pop) return;
             const frm = btn.dataset.from, to = btn.dataset.to;
             const saved = ((_xv.state.gap_fx || {})[frm + '>' + to]) || { fx: 'auto', dur: 'normal' };
-            const opts = [['auto', 'Auto'], ['none', 'None'], ['glitch', 'Glitch'], ['paint', 'Ink wipe'], ['warp', 'Warp'], ['pixel', 'Pixel'], ['lightleak', 'Light leak'], ['burn', 'Film burn'], ['shatter', 'Strobe wipe']];
+            const opts = [['auto', 'Auto'], ['none', 'None'], ['glitch', 'Glitch'], ['paint', 'Ink wipe'], ['warp', 'Warp'], ['pixel', 'Pixel'], ['lightleak', 'Light leak'], ['burn', 'Film burn'], ['shatter', 'Strobe wipe'], ['cube', 'Cube turn'], ['curl', 'Page curl'], ['zoom', 'Zoom-through'], ['liquid', 'Liquid morph'], ['lightspeed', 'Light speed'], ['split', 'Split panels']];
             const durs = [['short', 'Short'], ['normal', 'Normal'], ['long', 'Long']];
             pop.innerHTML = '<div style="font-weight:700; color:#e2e8f0; margin-bottom:6px;">' + _xvEsc(frm) + ' → ' + _xvEsc(to) + '</div>'
                 + '<select id="xvGapFx" class="xv-input" style="width:100%; margin-bottom:6px;">' + opts.map(o => '<option value="' + o[0] + '"' + ((saved.fx || 'auto') === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select>'
@@ -14547,6 +15390,25 @@ Thank you for watching!`;
         }
         async function xvBookSource(kind, source) { await _xvApply(await _xvPost(_xvApi('/bookend'), { kind: kind, source: source })); }
         async function xvBookAudio(kind, audio) { await _xvApply(await _xvPost(_xvApi('/bookend'), { kind: kind, audio: audio })); }
+        async function xvBookVolume(kind, db) { await _xvApply(await _xvPost(_xvApi('/bookend'), { kind: kind, volume: Number(db) || 0 })); }
+        // The intro / end clip plays at the level the render gives it (gain_db: matched to
+        // the narration). Turning up needs Web Audio (an element's volume stops at 1).
+        function _xvBookLevel(el, lin) {
+            if (lin <= 1 && !el._gainNode) return lin;
+            try {
+                const AC = window.AudioContext || window.webkitAudioContext;
+                if (!AC) return Math.min(1, lin);
+                _xv.actx = _xv.actx || new AC();
+                if (!el._gainNode) {
+                    const src = _xv.actx.createMediaElementSource(el);
+                    el._gainNode = _xv.actx.createGain();
+                    src.connect(el._gainNode).connect(_xv.actx.destination);
+                }
+                el._gainNode.gain.value = lin;
+                if (_xv.actx.state === 'suspended') _xv.actx.resume().catch(() => {});
+                return 1;
+            } catch (e) { return Math.min(1, lin); }
+        }
         async function xvBookMove(dir) { await _xvApply(await _xvPost(_xvApi('/bookend'), { kind: 'intro', move: dir })); }
         async function xvBookUpload(kind, input, channel) {
             const file = input.files && input.files[0];
@@ -16549,20 +17411,25 @@ Thank you for watching!`;
 
     <script>
     // ---- Script Processing pipeline state ----
+    // Drawn stage icons (symbols sp-* in the icon sheet at the top of the page).
+    // HeyGen and ElevenLabs keep their logo files.
+    function _spsIco(id) {
+      return '<svg class="sps-ico" aria-hidden="true"><use href="#sp-' + id + '"/></svg>';
+    }
     window._spsStages = {
-      load:         { label: 'Load Script',                       icon: '📁', status: 'pending' },
-      flow:         { label: 'Script Flow Quality',               icon: '🔄', status: 'pending' },
-      shorten:      { label: 'Shorten Script',                    icon: '✂️', status: 'pending' },
-      grok_imagine: { label: 'Grok Imagine Prompts',              icon: '🖼️', status: 'pending' },
-      hook:         { label: 'Hook & Summary',                    icon: '🎯', status: 'pending' },
-      broll_table:  { label: 'B-Roll Table & Shutterstock Links', icon: '🎥', status: 'pending' },
-      broll_images: { label: 'B-Roll Images',                     icon: '🎨', status: 'pending' },
-      grok:         { label: 'Grok Videos',                       icon: '🤖', status: 'pending' },
+      load:         { label: 'Load Script',                       icon: _spsIco('load'), status: 'pending' },
+      flow:         { label: 'Script Flow Quality',               icon: _spsIco('flow'), status: 'pending' },
+      shorten:      { label: 'Shorten Script',                    icon: _spsIco('shorten'), status: 'pending' },
+      grok_imagine: { label: 'Grok Imagine Prompts',              icon: _spsIco('imagine'), status: 'pending' },
+      hook:         { label: 'Hook & Summary',                    icon: _spsIco('hook'), status: 'pending' },
+      broll_table:  { label: 'B-Roll Table & Shutterstock Links', icon: _spsIco('broll'), status: 'pending' },
+      broll_images: { label: 'B-Roll Images',                     icon: _spsIco('palette'), status: 'pending' },
+      grok:         { label: 'Grok Videos',                       icon: _spsIco('robot'), status: 'pending' },
       heygen:       { label: 'HeyGen Script & Curl Commands',     icon: '<img src="/static/heygen_icon.png" alt="HeyGen" onerror="this.replaceWith(document.createTextNode(\'🎬\'))" style="height:1em; width:auto; vertical-align:middle;">', status: 'pending' },
-      demo:         { label: 'Demo Scripts',                      icon: '🧪', status: 'pending' },
-      title:        { label: 'Title Picker',                      icon: '🏷️', status: 'pending' },
+      demo:         { label: 'Demo Scripts',                      icon: _spsIco('demo'), status: 'pending' },
+      title:        { label: 'Title Picker',                      icon: _spsIco('title'), status: 'pending' },
       elevenlabs:   { label: 'ElevenLabs Audio',                  icon: '<img src="/static/icons8-elevenlabs-500.png" alt="ElevenLabs" onerror="this.replaceWith(document.createTextNode(\'🎙️\'))" style="height:1em; width:auto; vertical-align:middle; filter:invert(1);">', status: 'pending' },
-      explainer:    { label: 'Explainer Video',                   icon: '🎞️', status: 'pending' },
+      explainer:    { label: 'Explainer Video',                   icon: _spsIco('film'), status: 'pending' },
     };
     const _SPS_ORDER = ['load','flow','shorten','hook','broll_table','broll_images','grok','grok_imagine','heygen','demo','title','elevenlabs','explainer'];
     // Stages that are dialogs: after the processing stages finish they open

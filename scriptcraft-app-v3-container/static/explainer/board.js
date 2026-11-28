@@ -6,7 +6,10 @@
     var film = CFG.film || { look: 'waves' };
     var LOOK = film.look || 'waves';
     var ON = LOOK === 'whiteboard' || LOOK === 'chalkboard' || LOOK === 'sketchnote' || LOOK === 'marker';
-    window.XVBoard = { on: ON, ink: (film.palette || {}).emphasis || '' };
+    // skin: a real video's slides stay on screen in the board's colours; this
+    // file paints only the board under them, with the camera at rest.
+    var SKIN = film.mode === 'skin';
+    window.XVBoard = { on: ON, skin: ON && SKIN, ink: (film.palette || {}).emphasis || '' };
     if (!ON) return;
 
     var PAL = film.palette || {};
@@ -406,10 +409,11 @@
             canvas.style.height = '1080px';
         }
         ctx.setTransform(k, 0, 0, k, 0, 0);
-        var cam = cameraAt(t);
+        var cam = SKIN ? { x: 960, y: 540, z: 1 } : cameraAt(t);
         if (!(cam.z > 0.2)) cam = { x: cam.x || 960, y: cam.y || 540, z: 1 };
         penTip = null;
         drawBoard(ctx, cam, t);
+        if (SKIN) return;
         for (var i = 0; i < OPS.length; i++) {
             var o = OPS[i];
             if (t + 0.02 < o.t0) continue;
@@ -421,13 +425,6 @@
             else if (o.op === 'chip') drawChip(ctx, o, t, cam);
             else if (o.op === 'step') drawStep(ctx, o, t, cam);
             else if (o.op === 'callout') drawCallout(ctx, o, t, cam);
-        }
-        if (!OPS.length && REGIONS.length) {
-            ctx.fillStyle = PAL.ink || '#23262c';
-            ctx.font = '700 72px Kalam, cursive';
-            var r0 = REGIONS[0];
-            var at = toScreen(r0.x + 80, r0.y + 120, cam);
-            ctx.fillText('Next token', at[0], at[1]);
         }
         drawPen(ctx);
     }

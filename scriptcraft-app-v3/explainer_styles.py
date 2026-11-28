@@ -262,6 +262,284 @@ PALETTES = {
 }
 
 
+# ---------------------------------------------------------------------------
+# A board look on a real video draws the video's own slides on the board.
+#
+# The demo board (compose_token_board) is drawn by hand for one lesson. A real
+# video's slides are Claude's HTML on the design system (design.css), and each
+# slide carries the system's colours as literals in its own <style> block and
+# SVG art. So a board look keeps the slides (content, layout, logos, values,
+# clips, presenter) and swaps every design colour for the board's: chalk on a
+# green slate, marker ink on a whiteboard, and so on. Lettering turns to
+# Kalam, the board engine paints only the board surface, and the slides fade
+# in and out as they do on the waves. No Claude call is needed. (Added
+# 2026-11-23: the board looks showed only an empty board with "Next token".)
+# ---------------------------------------------------------------------------
+DESIGN_COLORS = {
+    "bg": "#090c12", "panel": "#121824", "panel2": "#1a2232", "line": "#2a3446",
+    "text": "#f2f4f8", "muted": "#8a94a6", "gold": "#f5b83d", "red": "#f05252",
+    "green": "#3cc878", "blue": "#4c8dff", "amber": "#f59e0b", "navy": "#0c1526",
+    "navy2": "#13213a", "sky3": "#1b2c4a", "teal": "#5dbea3", "violet": "#a78bfa",
+    "green2": "#6bcb77",
+    # Panel thickness: the lit top edge and the dark bottom edge of a card.
+    "rim": "#4a5c78", "base": "#070b12", "on_gold": "#10131a", "sk_line": "#222b3b",
+    "hub": "#0b0f16", "track": "#141b28",
+    "gold_top": "#ffe09a", "gold_bot": "#8a6210", "red_top": "#ffb0b0", "red_bot": "#7a2424",
+    "green_top": "#b6f0d0", "green_bot": "#14663a", "blue_top": "#c5d8ff", "blue_bot": "#1d3f86",
+}
+
+SKIN_COLORS = {
+    "chalkboard": {
+        "bg": "#143328", "panel": "#1a3d31", "panel2": "#1f4538", "line": "#86a091",
+        "text": "#f4f1ea", "muted": "#b9c7bc", "gold": "#f2c45a", "red": "#ef8c80",
+        "green": "#9edc96", "blue": "#8cc4ff", "amber": "#e39b4a", "navy": "#17392d",
+        "navy2": "#1c4135", "sky3": "#22493c", "teal": "#8fd9c6", "violet": "#c7b4ff",
+        "green2": "#a8dea0", "rim": "#86a091", "base": "#10281f", "on_gold": "#143328",
+        "sk_line": "#2c5446", "hub": "#10281f", "track": "#10281f",
+        "gold_top": "#f2c45a", "gold_bot": "#10281f", "red_top": "#ef8c80", "red_bot": "#10281f",
+        "green_top": "#9edc96", "green_bot": "#10281f", "blue_top": "#8cc4ff", "blue_bot": "#10281f",
+        "shadow": (0, 0, 0, 0.5),
+    },
+    "whiteboard": {
+        "bg": "#f3f0e8", "panel": "#fbfaf7", "panel2": "#eeeae1", "line": "#8e97a6",
+        "text": "#23262c", "muted": "#5d6573", "gold": "#d97757", "red": "#d64541",
+        "green": "#2e9a57", "blue": "#2a5cb3", "amber": "#c9820e", "navy": "#e8edf6",
+        "navy2": "#dde5f2", "sky3": "#d0dcef", "teal": "#1f8a8a", "violet": "#6b4fd6",
+        "green2": "#3f9f4f", "rim": "#8e97a6", "base": "#c9c2b4", "on_gold": "#ffffff",
+        "sk_line": "#d6d0c4", "hub": "#ffffff", "track": "#e4ddd0",
+        "gold_top": "#d97757", "gold_bot": "#b65c3f", "red_top": "#d64541", "red_bot": "#a93430",
+        "green_top": "#2e9a57", "green_bot": "#237645", "blue_top": "#2a5cb3", "blue_bot": "#1f4687",
+        "shadow": (35, 38, 44, 0.22),
+    },
+    "sketchnote": {
+        "bg": "#fbfaf6", "panel": "#ffffff", "panel2": "#f4f1e8", "line": "#1e1e22",
+        "text": "#1e1e22", "muted": "#5c5c66", "gold": "#e07a2f", "red": "#d8473b",
+        "green": "#3c9a4b", "blue": "#1f8a8a", "amber": "#e2b000", "navy": "#e6f3f2",
+        "navy2": "#fff3cf", "sky3": "#ddefee", "teal": "#1f8a8a", "violet": "#7a57c9",
+        "green2": "#4caf50", "rim": "#1e1e22", "base": "#1e1e22", "on_gold": "#1e1e22",
+        "sk_line": "#dcd7cb", "hub": "#ffffff", "track": "#ece8de",
+        "gold_top": "#e07a2f", "gold_bot": "#1e1e22", "red_top": "#d8473b", "red_bot": "#1e1e22",
+        "green_top": "#3c9a4b", "green_bot": "#1e1e22", "blue_top": "#1f8a8a", "blue_bot": "#1e1e22",
+        "shadow": (30, 30, 34, 0.5),
+    },
+    "marker": {
+        "bg": "#faf9f5", "panel": "#ffffff", "panel2": "#f3f1ea", "line": "#1b1c20",
+        "text": "#1b1c20", "muted": "#55575e", "gold": "#e23b2e", "red": "#e23b2e",
+        "green": "#2b8a3e", "blue": "#2456d6", "amber": "#e23b2e", "navy": "#f3f1ea",
+        "navy2": "#eeebe2", "sky3": "#e8e4da", "teal": "#1b1c20", "violet": "#1b1c20",
+        "green2": "#2b8a3e", "rim": "#1b1c20", "base": "#1b1c20", "on_gold": "#ffffff",
+        "sk_line": "#d8d4ca", "hub": "#ffffff", "track": "#ebe8df",
+        "gold_top": "#e23b2e", "gold_bot": "#1b1c20", "red_top": "#e23b2e", "red_bot": "#1b1c20",
+        "green_top": "#2b8a3e", "green_bot": "#1b1c20", "blue_top": "#2456d6", "blue_bot": "#1b1c20",
+        "shadow": (27, 28, 32, 0.15),
+    },
+}
+
+# A scene paints its sky and ground in the navy colours across the whole
+# frame. On a board those go see-through, so the board (and the chalkboard's
+# frame) shows behind the scene. A translucent rgba() navy keeps a board tint.
+SKIN_CLEAR = ("navy", "navy2")
+# How close (RGB distance) a colour must be to a design colour to follow it.
+# Logos, photos and brand colours are further away and stay as they are.
+SKIN_NEAR = 24.0
+
+_HEX6_RE = re.compile(r"#([0-9a-fA-F]{6})(?![0-9a-zA-Z_-])")
+_RGB_RE = re.compile(r"rgba?\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*(?:,\s*([\d.]+)\s*)?\)")
+
+
+def _rgb(hex6: str) -> tuple:
+    h = hex6.lstrip("#")
+    return int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
+
+
+def skin_markup(text: str, look: str) -> str:
+    """Swap the design colours in slide HTML or CSS for the board look's.
+
+    Hex (#rrggbb) and rgb()/rgba() forms are both swapped; rgba keeps its
+    alpha. The black contact shadows of the panels turn into the board's own
+    shadow. Colours outside the design palette (logos, photos) are left alone.
+    """
+    look = film_look_key(look)
+    skin = SKIN_COLORS.get(look)
+    if not skin or not text:
+        return text or ""
+    by_rgb = {_rgb(DESIGN_COLORS[k]): _rgb(skin[k]) for k in DESIGN_COLORS if k in skin}
+    by_hex = {DESIGN_COLORS[k].lower(): ("transparent" if k in SKIN_CLEAR else skin[k])
+              for k in DESIGN_COLORS if k in skin}
+    shadow = skin.get("shadow")
+
+    def near(rgb):
+        """A shade Claude picked next to a design colour (a dimmed panel, say) follows that colour.
+        Pure white and black stay: they are paper, screens and plates as often as type."""
+        if tuple(rgb) in ((255, 255, 255), (0, 0, 0)):
+            return None
+        best, gap = None, 1e9
+        for k, src in DESIGN_COLORS.items():
+            if k == "on_gold":        # type on a gold chip, not a surface to borrow
+                continue
+            r, g, b = _rgb(src)
+            d = ((rgb[0] - r) ** 2 + (rgb[1] - g) ** 2 + (rgb[2] - b) ** 2) ** 0.5
+            if d < gap:
+                best, gap = k, d
+        return best if gap <= SKIN_NEAR else None
+
+    def hex_sub(m):
+        key = "#" + m.group(1).lower()
+        if key in by_hex:
+            return by_hex[key]
+        k = near(_rgb(key))
+        if k is None or k not in skin:
+            return m.group(0)
+        return "transparent" if k in SKIN_CLEAR else skin[k]
+
+    def rgb_sub(m):
+        key = (int(m.group(1)), int(m.group(2)), int(m.group(3)))
+        alpha = m.group(4)
+        if key == (0, 0, 0) and alpha is not None and shadow:
+            r, g, b, k = shadow
+            return f"rgba({r}, {g}, {b}, {float(alpha) * k:.3f})"
+        new = by_rgb.get(key)
+        if not new and key != (0, 0, 0):
+            k = near(key)
+            new = _rgb(skin[k]) if k and k in skin else None
+        if not new:
+            return m.group(0)
+        if alpha is None:
+            return f"rgb({new[0]}, {new[1]}, {new[2]})"
+        return f"rgba({new[0]}, {new[1]}, {new[2]}, {alpha})"
+
+    return _RGB_RE.sub(rgb_sub, _HEX6_RE.sub(hex_sub, text))
+
+
+# Lettering and board-specific touches on top of the colour swap. Kalam has one
+# (bold) face; the type keeps the slide's sizes. Cards get a slightly uneven
+# hand-drawn corner, and a full-screen scene panel lets the board show through.
+_SKIN_BASE_CSS = """
+body.film-skin section.slide, body.film-skin section.slide * {
+    font-family: Kalam, "Comic Sans MS", cursive !important; letter-spacing: 0 !important;
+}
+body.film-skin .h1, body.film-skin .huge { line-height: 1.1; }
+body.film-skin .scene { background: transparent !important; }
+body.film-skin :is(.card, .chip, .badge, .lower-third, .overlay-card, .skeleton, .photo-spot) {
+    border-radius: 20px 26px 18px 28px / 26px 18px 28px 20px;
+}
+"""
+_SKIN_LOOK_CSS = {
+    "chalkboard": """
+body.look-chalkboard section.slide :is(h1, h2, h3, p, li, .h1, .h2, .h3, .huge, .kicker, .lead, .body, .small, .quote) {
+    filter: url(#xv-chalk); text-shadow: 0 0 3px rgba(244, 241, 234, 0.28);
+}
+""",
+    "whiteboard": "",
+    "sketchnote": """
+body.look-sketchnote :is(.card, .overlay-card, .lower-third) { border-width: 3px; }
+""",
+    "marker": """
+body.look-marker :is(.card, .overlay-card, .lower-third, .chip, .badge) { border-width: 3px; }
+""",
+}
+# Chalk: a fixed grain eats into the letters a little and roughens their edges.
+CHALK_FILTER_SVG = (
+    '<svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="xv-chalk" '
+    'x="-5%" y="-10%" width="110%" height="120%"><feTurbulence type="fractalNoise" baseFrequency="0.85" '
+    'numOctaves="2" seed="7" result="n"/><feColorMatrix in="n" type="matrix" values="0 0 0 0 0  0 0 0 0 0  '
+    '0 0 0 0 0  0 0 0 -1.1 1.5" result="grain"/><feDisplacementMap in="SourceGraphic" in2="n" scale="1.6" '
+    'xChannelSelector="R" yChannelSelector="G" result="rough"/><feComposite in="rough" in2="grain" '
+    'operator="in"/></filter></svg>'
+)
+
+
+# The 3D looks on a real video: the slides sit on a surface in the look's world
+# (a screen standing in a miniature town, a panel floating over a night island,
+# a sheet of paper on a desk, a card that pops up from a book). The camera
+# glides to a new angle at each slide, and moves in until the slide fills the
+# frame wherever the presenter, a clip or an intro/end video is on screen:
+# those are laid on in frame coordinates. The paper looks recolour the slides
+# like a board look (without the lettering); the screens keep the deck's colours.
+STAGE_SKIN = {"tilt": "", "island": "", "tabletop": "whiteboard", "popup": "sketchnote"}
+STAGE_FACE = {"tilt": DESIGN_COLORS["bg"], "island": "#0b1324",
+              "tabletop": SKIN_COLORS["whiteboard"]["bg"], "popup": SKIN_COLORS["sketchnote"]["bg"]}
+# Two flat stretches closer than this stay flat between them (no quick in-and-out).
+STAGE_FLAT_GAP = 3.0
+_STAGE_CSS = """
+body.film-stage #surface { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px;
+    transform-origin: 0 0; overflow: hidden; backface-visibility: hidden; }
+"""
+_STAGE_PAPER_CSS = """
+body.film-stage .scene { background: transparent !important; }
+"""
+# 3D scenes (explainer_scenes3d): the caption card and the labels over the
+# objects, in frame coordinates. Colours come from the page's own variables,
+# so the paper looks recolour them with everything else.
+_STAGE_SCENE_CSS = """
+#s3d-labels { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; pointer-events: none; z-index: 30; }
+#s3d-labels .s3d-pill { position: absolute; left: 0; top: 0; padding: 9px 22px; border-radius: 999px;
+    background: var(--panel); border: 2px solid var(--line); color: var(--text); font-size: 30px;
+    font-weight: 650; line-height: 1.1; white-space: nowrap; opacity: 0; will-change: transform, opacity; }
+#s3d-cap { position: absolute; left: 120px; bottom: 140px; max-width: 1120px; padding: 24px 34px 28px;
+    background: var(--panel); border-left: 6px solid var(--gold); border-radius: 14px; opacity: 0;
+    pointer-events: none; z-index: 31;
+    /* It sits over the 3D scene: a hard edge like the deck's cards and a soft drop shadow (user, 2026-11-28). */
+    box-shadow: 6px 8px 0 rgba(0, 0, 0, 0.16), 0 18px 44px rgba(0, 0, 0, 0.26), 0 4px 10px rgba(0, 0, 0, 0.14); }
+#s3d-cap .k { font-size: 24px; font-weight: 750; letter-spacing: 0.14em; text-transform: uppercase;
+    color: var(--gold); margin-bottom: 10px; }
+#s3d-cap .k:empty { display: none; }
+#s3d-cap .t { font-family: "Inter Display", Inter, sans-serif; font-size: 56px; font-weight: 750;
+    line-height: 1.1; color: var(--text); }
+"""
+
+
+def stage_scene_css(ids: list) -> str:
+    """The flat drawing of each scene that is built in 3D stays hidden (its
+    surface shows blank while the diorama plays)."""
+    ids = [re.sub(r"[^A-Za-z0-9_-]", "", i or "") for i in ids or []]
+    ids = [i for i in ids if i]
+    if not ids:
+        return ""
+    sel = ", ".join(f"body.film-stage #slides section#{i}" for i in ids)
+    return _STAGE_SCENE_CSS + sel + " { opacity: 0 !important; }\n"
+
+
+def stage_css(look: str) -> str:
+    look = film_look_key(look)
+    if look not in THREE_LOOKS:
+        return ""
+    return _STAGE_CSS + (_STAGE_PAPER_CSS if STAGE_SKIN.get(look) else "")
+
+
+def stage_flat(compiled: dict, clips: Optional[list] = None, windows: Optional[list] = None) -> list:
+    """[t0, t1] spans where the slide must fill the frame: presenter windows,
+    slides with a clip, video slides, and the intro and end videos. Close spans are merged."""
+    spans = []
+    for w in windows or []:
+        try:
+            spans.append([float(w["t0"]), float(w["t1"])])
+        except (KeyError, TypeError, ValueError):
+            continue
+    clip_ids = {c.get("slide") for c in (clips or []) if c.get("slide")}
+    for s in (compiled or {}).get("slides") or []:
+        if s.get("id") in clip_ids or s.get("kind") in ("intro", "end", "video") or s.get("host"):
+            try:
+                spans.append([float(s.get("t0") or 0), float(s.get("t1") or 0)])
+            except (TypeError, ValueError):
+                continue
+    spans = sorted([a, b] for a, b in spans if b > a)
+    out = []
+    for a, b in spans:
+        if out and a - out[-1][1] < STAGE_FLAT_GAP:
+            out[-1][1] = max(out[-1][1], b)
+        else:
+            out.append([a, b])
+    return [[round(a, 3), round(b, 3)] for a, b in out]
+
+
+def skin_css(look: str) -> str:
+    look = film_look_key(look)
+    if look not in BOARD_LOOKS:
+        return ""
+    return _SKIN_BASE_CSS + _SKIN_LOOK_CSS.get(look, "")
+
+
 def ink_rules(look: str) -> dict:
     look = film_look_key(look)
     return {
@@ -292,14 +570,15 @@ def native_style(look: str, kind: str = "") -> str:
 def kept_fx(slide: dict, look: str) -> str:
     """The effect the page should still run.
 
-    Waves keep every effect. A board look keeps a hand-picked chip and replaces
-    an automatic glitch-style effect with a camera move, an eraser wipe or a peel.
+    Waves keep every effect. A board look keeps a hand-picked chip and a chapter's
+    effect, and replaces another automatic glitch-style effect with a camera move,
+    an eraser wipe or a peel.
     """
     style = (slide or {}).get("fx") or ""
     if film_look_key(look) == "waves" or not style:
         return style
-    if (slide or {}).get("fx_origin") == "manual":
-        return style
+    if (slide or {}).get("fx_origin") == "manual" or (slide or {}).get("fx_chapter"):
+        return style     # a hand-picked effect, or a chapter's, plays in every look
     return ""
 
 
@@ -779,7 +1058,22 @@ def film_payload(compiled: dict, words: Optional[list] = None, look: Optional[st
     look = film_look_key(look)
     if look == "waves":
         return {"look": "waves"}
+    if look in THREE_LOOKS and (compiled or {}).get("packed") != "token":
+        # A real video: its slides on the look's surface (see STAGE_SKIN).
+        duration = float((compiled or {}).get("end") or (compiled or {}).get("duration") or 20)
+        beats = []
+        for s in (compiled or {}).get("slides") or []:
+            try:
+                beats.append({"id": s.get("id") or "", "kind": s.get("kind") or "slide",
+                              "t0": round(float(s.get("t0") or 0), 3), "t1": round(float(s.get("t1") or 0), 3)})
+            except (TypeError, ValueError):
+                continue
+        paper = STAGE_SKIN.get(look, "")
+        return {"look": look, "mode": "stage", "duration": duration, "face": STAGE_FACE[look],
+                "paper": paper, "ink": SKIN_COLORS[paper]["gold"] if paper else "",
+                "beats": beats, "flat": []}
     if look in THREE_LOOKS:
+        # The bundled demo lesson draws its own props and words.
         duration = float((compiled or {}).get("end") or (compiled or {}).get("duration") or 20)
         return {
             "look": look,
@@ -836,6 +1130,10 @@ def film_payload(compiled: dict, words: Optional[list] = None, look: Optional[st
               if slide.get("fx") and slide.get("fx_origin") == "manual"]
     return {
         "look": look,
+        # "skin": the video's own slides stay on screen in the board's colours
+        # and lettering; board.js paints only the board under them. (Only the
+        # hand-drawn demo board above has "ops" for board.js to draw.)
+        "mode": "skin",
         "palette": PALETTES[look],
         "ink": ink_rules(look),
         "glyphs": _GLYPHS,
@@ -858,7 +1156,7 @@ def page_fx(slides: list, look: Optional[str] = None) -> list:
             continue
         out.append({"id": s.get("id"), "t": s.get("t0"), "dur": s.get("fx_dur"),
                     "style": style, "amp": s.get("fx_amp") or 1, "why": s.get("fx_reason") or "",
-                    "manual": s.get("fx_origin") == "manual"})
+                    "manual": s.get("fx_origin") == "manual", "chapter": bool(s.get("fx_chapter"))})
     return out
 
 
@@ -905,6 +1203,14 @@ def look_test_span(compiled: dict, *, seconds: float = LOOK_TEST_SECONDS,
         interests.append(article_t)
     if trans_t is not None:
         interests.append(trans_t)
+    video_t = first(lambda s: s.get("kind") == "video")      # a video slide: shown whole
+    if video_t is not None:
+        interests.append(video_t)
+        nxt = next((s for s in slides if s.get("kind") == "video"), {})
+        try:
+            interests.append(float(nxt.get("t1") or video_t) - 6.0 + 1.0)
+        except (TypeError, ValueError):
+            pass
     try:
         intro_t = float(intro.get("wall0"))
     except (TypeError, ValueError):

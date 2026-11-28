@@ -78,8 +78,37 @@ def _raises(xv, fn) -> str:
 
 
 def check_urls_and_errors(xv) -> None:
-    assert xv.youtube_url_problem("") == "Paste a YouTube URL."
-    assert "youtube.com" in xv.youtube_url_problem("https://example.com/watch?v=abcdefghijk")
+    assert xv.youtube_url_problem("") == xv.LINK_HINT and "x.com/name/status" in xv.LINK_HINT
+    # Any other public web page (or a video file's own link) is fetched by yt-dlp's page reader.
+    for ok in ("https://x.ai/bot", "https://example.com/watch?v=abcdefghijk",
+               "https://media.x.ai/v1/website/grokbot_generalrelease_v21_1-b154efb9.mp4"):
+        assert xv.youtube_url_problem(ok) is None and xv.video_source(ok) == "web", ok
+        assert xv.clean_video_url(ok) == ok
+    assert "web page" in xv.LINK_HINT
+    for bad in ("ftp://example.com/v.mp4", "notalink", "file:///Users/me/v.mp4"):
+        assert "youtube.com" in (xv.youtube_url_problem(bad) or ""), bad
+        assert xv.video_source(bad) == "", bad
+    # Never this computer or the local network.
+    for local in ("http://localhost:8082/api/x", "http://127.0.0.1/v.mp4", "http://10.0.0.1/", "http://192.168.1.4/v",
+                  "http://[::1]/v", "http://router.local/v", "http://169.254.169.254/latest", "http://intranet/v"):
+        assert "local network" in (xv.youtube_url_problem(local) or ""), local
+        assert xv.video_source(local) == "", local
+    # An X (Twitter) post with a video.
+    for ok in ("https://x.com/bot/status/2121320089920430181/video/1", "https://x.com/bot/status/2121320089920430181",
+               "https://twitter.com/some_name/status/2121320089920430181?s=20&t=abc",
+               "https://mobile.x.com/bot/status/2121320089920430181/video/2/", "https://x.com/i/web/status/2121320089920430181"):
+        assert xv.youtube_url_problem(ok) is None, ok
+        assert xv.video_source(ok) == "x", ok
+    for bad in ("https://x.com/bot", "https://x.com/bot/status/abc", "https://x.com/home", "https://x.com/i/spaces/1abc"):
+        assert "not a post" in (xv.youtube_url_problem(bad) or ""), bad
+    assert xv.video_source(URL) == "youtube" and xv.video_source("https://example.com/v") == "web"
+    assert xv.clean_video_url("https://twitter.com/some_name/status/2121320089920430181/video/1?s=20&t=abc") \
+        == "https://x.com/some_name/status/2121320089920430181/video/1"
+    assert xv.clean_video_url(URL) == URL
+    assert "signed-in" in xv.classify_ytdlp_error("ERROR: [twitter] 1: NSFW tweet requires authentication. Use --cookies")
+    assert "no video" in xv.classify_ytdlp_error("ERROR: [twitter] 2121: No video could be found in this tweet")
+    assert "unavailable" in xv.classify_ytdlp_error("ERROR: [twitter] 2121: Requested tweet is unavailable")
+    assert "too many requests" in xv.classify_ytdlp_error("ERROR: [twitter] Error(s) while querying API: Rate limit exceeded")
     assert xv.youtube_url_problem("https://youtu.be/short")
     assert xv.youtube_url_problem(URL) is None
     assert xv.youtube_url_problem("https://youtu.be/abcdefghijk") is None
@@ -88,7 +117,7 @@ def check_urls_and_errors(xv) -> None:
     assert "age-restricted" in xv.classify_ytdlp_error("ERROR: Sign in to confirm your age. This video may be inappropriate")
     assert "not a bot" in xv.classify_ytdlp_error("ERROR: Sign in to confirm you're not a bot. Use --cookies-from-browser")
     assert "ffmpeg" in xv.classify_ytdlp_error("ERROR: You have requested merging of multiple formats but ffmpeg is not installed").lower()
-    assert "YouTube link" in xv.classify_ytdlp_error("ERROR: Unsupported URL: https://example.com/v")
+    assert "x.com" in xv.classify_ytdlp_error("ERROR: Unsupported URL: https://example.com/v")
     assert "unavailable" in xv.classify_ytdlp_error("ERROR: Video unavailable").lower()
     real = xv.shutil.which
     xv.shutil.which = lambda name: None if name == "ffmpeg" else real(name)
@@ -134,11 +163,27 @@ def check_download_commands(xv) -> None:
     assert "--no-playlist" in download
     joined = " ".join(download)
     assert "-f" in download and "bv*" in joined
-    assert _raises(xv, lambda: xv.yt_download("https://example.com/nope", dest, runner=runner))
+    assert "local network" in _raises(xv, lambda: xv.yt_download("http://localhost/nope", dest, runner=runner))
     _calls, bad = _runner("ERROR: Private video. Sign in if you've been granted access")
     assert "private" in _raises(xv, lambda: xv.yt_download(URL, dest, runner=bad)).lower()
     _calls, age = _runner("ERROR: Sign in to confirm your age")
     assert "age-restricted" in _raises(xv, lambda: xv.yt_download(URL, dest, runner=age))
+    # An X post: same download, its video picked by /video/N; the post's text is the title.
+    xpost = "https://x.com/bot/status/2121320089920430181/video/1"
+    calls, xrun = _runner()
+    real = json.dumps
+    xv_dump = {"id": "2121320089920430181", "title": "Grok Bot - One founder can now run\na company https://t.co/AbC123",
+               "duration": 31.5, "width": 1280, "height": 720}
+
+    def xrunner(cmd, stream=False):
+        if "--dump-single-json" in cmd:
+            calls.append(list(cmd))
+            return subprocess.CompletedProcess(cmd, 0, real(xv_dump), "")
+        return xrun(cmd, stream)
+    xdest = Path(tempfile.mkdtemp()) / "yt_x.mp4"
+    info = xv.yt_download(xpost, xdest, runner=xrunner)
+    assert info["title"] == "Grok Bot - One founder can now run a company" and info["seconds"] == 31.5, info
+    assert xdest.is_file() and all(c[-1] == xpost for c in calls), calls
 
 
 def _cut_runner(calls):
@@ -198,9 +243,19 @@ def check_persist_and_assign(xv) -> None:
     xv.yt_set_place(project, second["id"], "left")
     assert "in a computer or in a laptop" in _raises(xv, lambda: xv.yt_set_place(project, second["id"], "top"))
     assert xv.yt_set_place(project, first["id"], "laptop")["place"] == "laptop"
-    for place in ("left-small", "right-small", "center-large", "center-medium"):
+    for place in ("left-small", "right-small", "center-large", "center-medium",
+                  "left-upper", "left-lower", "right-upper", "right-lower"):
         assert xv.yt_set_place(project, first["id"], place)["place"] == place
     panes = xv.clip_panes()
+    # Upper / lower: the side's small window in its top or bottom corner, the slide beside it.
+    for side in ("left", "right"):
+        mid, up, low = panes[side + "-small"], panes[side + "-upper"], panes[side + "-lower"]
+        assert up[0] == mid[0] == low[0] and up[2:] == mid[2:] == low[2:], side
+        assert up[1] == xv.CLIP_PANE_MARGIN and low[1] + low[3] == 1080 - xv.CLIP_PANE_MARGIN, (up, low)
+        assert all(v % 2 == 0 for v in up + low), (up, low)
+        assert panes["slide"][side + "-upper"] == panes["slide"][side + "-lower"] == panes["slide"][side + "-small"]
+        x, y, w, h = panes["slide"][side + "-upper"]          # the slide does not sit under the clip
+        assert x >= up[0] + up[2] or x + w <= up[0], side
     assert set(xv.YT_FRAMED) <= set(panes) and set(panes["slide"]) == set(xv.YT_FRAMED)
     for place in xv.YT_FRAMED:                    # every framed pane is 16:9 and on the stage
         x, y, w, h = panes[place]
@@ -223,6 +278,87 @@ def check_persist_and_assign(xv) -> None:
     left = xv.load_youtube(xv.Project(project.dir).data)["clips"]
     assert [c["id"] for c in left] == [second["id"]]
     assert not (project.dir / first["file"]).exists()
+
+
+def check_x_record(xv) -> None:
+    """An X post is saved as an X video; the same post pasted again (tracking query or not) is one download."""
+    project = _project(xv, seconds=30)
+    rec, created = xv.yt_begin_video(project, "https://twitter.com/bot/status/2121320089920430181/video/1?s=20")
+    assert created and rec["source"] == "x" and rec["url"] == "https://x.com/bot/status/2121320089920430181/video/1"
+    again, created2 = xv.yt_begin_video(project, "https://x.com/bot/status/2121320089920430181/video/1")
+    assert again["id"] == rec["id"] and not created2
+    pub = [v for v in xv.yt_public(project)["videos"] if v["id"] == rec["id"]]
+    assert pub and pub[0]["source"] == "x"
+
+
+def check_web_page(xv) -> None:
+    """A web page that plays a video (https://x.ai/bot): yt-dlp's page reader lists
+    the page's <video>s; the first one is downloaded and its length read from the file."""
+    page = "https://x.ai/bot"
+    dump = xv.ytdlp_dump_cmd(page)
+    get = xv.ytdlp_get_cmd(page, Path("v.mp4"))
+    for cmd in (dump, get):
+        assert cmd[-1] == page and "--playlist-items" in cmd and cmd[cmd.index("--playlist-items") + 1] == "1", cmd
+    for cmd in (xv.ytdlp_dump_cmd(URL), xv.ytdlp_get_cmd(URL, Path("v.mp4"))):
+        assert "--no-playlist" in cmd and "--playlist-items" not in cmd, cmd
+    listed = {"_type": "playlist", "id": "bot", "title": "AI teammates that finish the work | Grok Bot",
+              "playlist_count": 2, "requested_entries": [1], "extractor": "generic",
+              "entries": [{"id": "bot-1", "title": "AI teammates that finish the work | Grok Bot (1)",
+                           "duration": None, "ext": "mp4", "playlist_index": 1}]}
+    meta = xv.yt_info_from_dump(listed, web=True)
+    assert meta["title"] == "AI teammates that finish the work | Grok Bot" and meta["seconds"] == 0, meta
+    assert "2 videos" in meta["note"] and "Copy video address" in meta["note"], meta
+    one = dict(listed, playlist_count=1)
+    assert "note" not in xv.yt_info_from_dump(one, web=True)
+    # A YouTube video still needs its length up front; a page's video gets it from the file.
+    assert "length" in _raises(xv, lambda: xv.yt_info_from_dump({"id": "a", "title": "t"}))
+    assert xv.yt_info_from_dump({"id": "a", "title": "t"}, web=True)["seconds"] == 0
+    assert "No video" in _raises(xv, lambda: xv.yt_info_from_dump({"_type": "playlist", "entries": []}, web=True))
+    # Page messages, not YouTube ones.
+    c = xv.classify_ytdlp_error
+    assert "No video was found on that page" in c("ERROR: Unsupported URL: https://example.com/", "web")
+    assert "403" in c("ERROR: unable to download video data: HTTP Error 403: Forbidden", "web")
+    assert "404" in c("ERROR: HTTP Error 404: Not Found", "web")
+    assert "Couldn't reach" in c("ERROR: Unable to download webpage: <urlopen error [Errno 8] nodename nor servname provided>", "web")
+    assert "doesn't look like a video link" in c("ERROR: Unsupported URL: https://example.com/")
+    assert "ffmpeg is not installed" in c("ERROR: ffmpeg not found. Please install", "web")
+
+    # The download: page details, then the first video; ffprobe gives the length.
+    calls: list = []
+
+    def runner(cmd, stream=False):
+        calls.append(list(cmd))
+        if "--dump-single-json" in cmd:
+            return subprocess.CompletedProcess(cmd, 0, json.dumps(listed), "")
+        out = Path(cmd[cmd.index("-o") + 1].replace("%(ext)s", "mp4"))
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_bytes(b"page video")
+        return subprocess.CompletedProcess(cmd, 0, "[download] 100% of 89.75MiB", "")
+    dest = Path(tempfile.mkdtemp()) / "yt_web.mp4"
+    real_probe = xv.probe_video
+    xv.probe_video = lambda path: {"seconds": 64.2, "w": 1920, "h": 1080, "fps": 30.0, "audio": True}
+    try:
+        info = xv.yt_download(page, dest, runner=runner)
+    finally:
+        xv.probe_video = real_probe
+    assert dest.is_file() and info["seconds"] == 64.2 and info["height"] == 1080 and info["has_audio"], info
+    assert info["title"] == "AI teammates that finish the work | Grok Bot" and "2 videos" in info["note"], info
+    assert all(cmd[-1] == page and "--playlist-items" in cmd for cmd in calls), calls
+    # No readable video in the file: refused, not saved with no length.
+    xv.probe_video = lambda path: None
+    try:
+        err = _raises(xv, lambda: xv.yt_download(page, Path(tempfile.mkdtemp()) / "yt_bad.mp4", runner=runner))
+    finally:
+        xv.probe_video = real_probe
+    assert "not a video" in err, err
+
+    # Saved as a web video with its note; the Clips tab shows both.
+    project = _project(xv, seconds=30)
+    rec, created = xv.yt_begin_video(project, page)
+    assert created and rec["source"] == "web" and rec["url"] == page
+    xv.yt_finish_video(project, rec["id"], info)
+    pub = next(v for v in xv.yt_public(project)["videos"] if v["id"] == rec["id"])
+    assert pub["source"] == "web" and "2 videos" in pub["note"] and pub["seconds"] == 64.2, pub
 
 
 def check_panes(xv) -> None:
@@ -311,14 +447,18 @@ def check_ui(app: str) -> None:
     assert 'data-pane="clips"' in html
     assert 'id="xvYtUrl"' in html
     assert "holds the last frame" in html
+    assert "an X post with a video" in html and "https://x.com/name/status/" in html and "v.source === 'x' ? '𝕏 '" in html
+    assert "a web page that plays one" in html and "v.source === 'web' ? '🌐 '" in html and "if (v.note) h +=" in html
     assert "xvClipAssign" in html
     assert "window._xv = _xv" in html
     # Sound per clip: mute (narration only), under the narration, or clip sound only.
     assert "['mute', '🔇'" in html and "['mix', '🔉'" in html and "['clip', '🔊'" in html
     # Placement is chosen on the slide row, next to the presenter, not in the Clips tab.
     assert "function _xvClipPlaceSelect(" in html and "['right', '▶ Right half']" in html and "['full', '⛶ Full screen']" in html
-    for place in ("left-small", "right-small", "center-large", "center-medium"):
+    for place in ("left-small", "right-small", "center-large", "center-medium",
+                  "left-upper", "left-lower", "right-upper", "right-lower"):
         assert "['" + place + "', " in html, place
+    assert "'◤ Left, upper'" in html and "'▸ Right, middle'" in html and "'◢ Right, lower'" in html
     assert "Pick a clip first" in html                       # the spot menu shows beside the Clip menu before a pick
     assert "['monitor', '🖥️ Computer screen']" in html and "['laptop', '💻 Laptop']" in html
     assert 'class="xv-sctl"' in html and "ctlRow(m)" in html
@@ -333,6 +473,28 @@ def check_ui(app: str) -> None:
     assert 'id="xvYtMsg"' in html and "'xvYtMsg-' + where" in html and "_xvYtMsg('❌ '" in html and "Clip added below" in html
     # Script video cues show on the slide row and in the Clips tab.
     assert "🎬 Video cue: " in html and "Video cues from the script" in html
+    # A cue slide's Clip menu offers No clip next to Needs a clip…, and No clip sticks.
+    sel = html[html.index("function _xvClipSelect("):html.index("function _xvClipPlaceSelect(")]
+    assert "🎬 Needs a clip…</option><option value=\"none\"" in sel and "c.status === 'none'" in sel
+    assign = html[html.index("async function xvClipAssign("):html.index("const _XV_AUDIO")]
+    assert "clipId === 'none'" in assign and "action: 'no_clip', slide: slideId, on: true" in assign
+    assert "action: 'no_clip', slide: slideId, on: false" in assign
+    assert "c.status !== 'placeholder')" not in html.replace("c.video === id && c.status !== 'placeholder')", "")
+    assert "To skip one, pick No clip there." in html
+    # A clip row has a labelled Delete that asks first; removing a whole video asks too.
+    assert "async function xvClipDelete(" in html and "🗑️ Delete</button>" in html
+    for fn in ("async function xvClipDelete(", "async function xvYtRemoveVideo("):
+        body = html[html.index(fn):html.index(fn) + 1200]
+        assert "if (!confirm(" in body, fn
+    assert 'title="Delete this clip"' not in html             # the old unlabelled clip ✕ is gone
+    # Any running job keeps the page polling, however it was started. The look
+    # test once started a job without a poll: the page showed it running
+    # forever and every clip button stayed disabled.
+    state = html[html.index("function _xvRenderState(prev)"):]
+    state = state[:state.index("_xvRenderClips();")]
+    assert "if ((running || fetching) && _xv.pid && !_xv.poll) _xv.poll = setInterval(xvRefresh, 2000);" in state
+    assert "The clip buttons are paused while" in html
+    assert "Still cutting the last clip" in html              # a click while a cut runs says so, not nothing
     js = (ROOT / app / "static" / "explainer" / "runtime.js").read_text(encoding="utf-8")
     assert "holds its last frame" in js
     assert "object-fit:contain" in js
@@ -341,6 +503,7 @@ def check_ui(app: str) -> None:
     assert '"/api/explainer/<pid>/youtube"' in gui
     assert '"working"' in gui
     assert "yt_add_clip" in gui
+    assert 'elif action == "no_clip":' in gui and "_xv.yt_no_clip(p, " in gui
     req = (ROOT / app / "requirements.txt").read_text(encoding="utf-8")
     assert "yt-dlp" in req
 
@@ -371,6 +534,39 @@ def check_video_cues(xv) -> None:
     assert len(ph) == 1 and ph[0]["slide"] == "s02" and ph[0]["note"].startswith("Screen demo")
     # A second pass adds nothing.
     assert xv.sync_demo_placeholders(project, slides) == 0
+    assert [d["slide"] for d in xv.demo_payloads({"slides": slides}, xv.load_youtube(project.data)["clips"], "preview")] == ["s02"]
+    assert "s02" in xv.media_ids_of(project.data)
+
+    # "No clip" drops the cue, and it stays dropped: the next sync does not
+    # add it back, the preview draws no Demo video frame, and it is saved.
+    known = {"s01", "s02"}
+    xv.yt_no_clip(project, "s02", known=known)
+    mine = [c for c in xv.load_youtube(project.data)["clips"] if c.get("slide") == "s02"]
+    assert [c["status"] for c in mine] == [xv.CLIP_NONE] and mine[0]["note"].startswith("Screen demo"), mine
+    assert xv.sync_demo_placeholders(project, slides) == 0
+    assert xv.no_clip_ids(project.data) == {"s02"}
+    assert xv.demo_payloads({"slides": slides}, xv.load_youtube(project.data)["clips"], "preview") == []
+    assert "s02" not in xv.media_ids_of(project.data)
+    assert xv.no_clip_ids(xv.Project(project.dir).data) == {"s02"}
+    assert [c["status"] for c in xv.yt_public(project)["clips"]] == [xv.CLIP_NONE]
+    # Picking it twice keeps one mark.
+    xv.yt_no_clip(project, "s02", known=known)
+    assert len(xv.load_youtube(project.data)["clips"]) == 1
+    # "Needs a clip…" undoes it: the cue comes back on the next sync.
+    xv.yt_no_clip(project, "s02", on=False, known=known)
+    assert xv.no_clip_ids(project.data) == set()
+    assert xv.sync_demo_placeholders(project, slides) == 1
+    # No clip takes a real clip off the slide; picking a clip clears No clip.
+    clip = xv.yt_add_clip(project, "yt_demo", 1, 4, run=_cut_runner([]))
+    xv.yt_assign(project, clip["id"], "s02", known=known)
+    assert [c["status"] for c in xv.load_youtube(project.data)["clips"] if c.get("slide") == "s02"] == ["ready"]
+    xv.yt_no_clip(project, "s02", known=known)
+    by_id = {c["id"]: c for c in xv.load_youtube(project.data)["clips"]}
+    assert by_id[clip["id"]]["slide"] == "" and xv.no_clip_ids(project.data) == {"s02"}
+    xv.yt_assign(project, clip["id"], "s02", known=known)
+    assert xv.no_clip_ids(project.data) == set()
+    assert [c["id"] for c in xv.load_youtube(project.data)["clips"] if c.get("slide") == "s02"] == [clip["id"]]
+    assert "not in this version" in _raises(xv, lambda: xv.yt_no_clip(project, "s09", known=known))
 
 
 def main() -> None:
@@ -380,6 +576,8 @@ def main() -> None:
         check_urls_and_errors(xv)
         check_download_commands(xv)
         check_persist_and_assign(xv)
+        check_x_record(xv)
+        check_web_page(xv)
         check_graphs(xv)
         check_panes(xv)
         check_page(xv)

@@ -12,7 +12,10 @@
 
    Styles: glitch, paint (ink bleed), warp, pixel, lightleak, burn (film
    burn), shatter (shown as "Strobe wipe": a steady light bar sweeps left to
-   right; no flicker). */
+   right; no flicker). Added 2026-11-25: cube (a 3D cube turn), curl (the old
+   slide peels off from the corner), zoom (zoom-through with speed lines),
+   liquid (a liquid blob grows over the frame), lightspeed (star streaks to a
+   white flash) and split (panels open up and down). */
 (function () {
     'use strict';
     var W = 1920, H = 1080, TAU = Math.PI * 2;
@@ -157,6 +160,7 @@
     }
     function clearEl(el) {
         if (!el) return;
+        if (el.__fxo) { el.style.transformOrigin = ''; el.style.backfaceVisibility = ''; el.__fxo = false; }
         setMask(el, '');
         el.style.filter = '';
         el.style.opacity = '';
@@ -367,6 +371,18 @@
         for (var i = 2; i < pts.length; i += 2) ctx.lineTo(pts[i], pts[i + 1]);
         ctx.closePath();
     }
+    // The same for a list of [x, y] points (curl, liquid); trace2 starts its own path.
+    function polyD2(pts) {
+        var s = 'M' + pts[0][0].toFixed(1) + ' ' + pts[0][1].toFixed(1);
+        for (var i = 1; i < pts.length; i++) s += 'L' + pts[i][0].toFixed(1) + ' ' + pts[i][1].toFixed(1);
+        return s + 'Z';
+    }
+    function trace2(ctx, pts) {
+        ctx.beginPath();
+        ctx.moveTo(pts[0][0], pts[0][1]);
+        for (var i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+        ctx.closePath();
+    }
 
     // ------------------------------------------------------------------
     // Shapes. One per frame, shared by both masks and the overlay.
@@ -546,6 +562,86 @@
 
     function strobeX(p) { return -150 + (W + 300) * (0.72 * p + 0.28 * smooth(p)); }
 
+    // ---- Page curl: the corner peels toward the top left along d. The fold
+    // line moves out from the bottom-right corner; past it the new slide shows
+    // and the old page's back curls over (drawn on the overlay).
+    var CURL_D = (function () { var x = -1, y = -0.58, l = Math.sqrt(x * x + y * y); return [x / l, y / l]; })();
+    function clipHalf(poly, test) {      // keep the points where test(pt) >= 0 (Sutherland-Hodgman, one edge)
+        var out = [];
+        for (var i = 0; i < poly.length; i++) {
+            var a = poly[i], b = poly[(i + 1) % poly.length], fa = test(a), fb = test(b);
+            if (fa >= 0) out.push(a);
+            if ((fa >= 0) !== (fb >= 0)) {
+                var k = fa / (fa - fb);
+                out.push([a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k]);
+            }
+        }
+        return out;
+    }
+    function polyArea(pts) {
+        var a = 0;
+        for (var i = 0; i < pts.length; i++) {
+            var p0 = pts[i], p1 = pts[(i + 1) % pts.length];
+            a += p0[0] * p1[1] - p1[0] * p0[1];
+        }
+        return Math.abs(a / 2);
+    }
+    function curlShape(p, amp) {
+        var d = CURL_D, C = [W, H];
+        var far = (0 - C[0]) * d[0] + (0 - C[1]) * d[1];
+        var e = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
+        var s = (far + 260) * e;
+        var frame = [[0, 0], [W, 0], [W, H], [0, H]];
+        var along = function (pt) { return (pt[0] - C[0]) * d[0] + (pt[1] - C[1]) * d[1]; };
+        var peel = clipHalf(frame, function (pt) { return s - along(pt); });
+        var k = 0.62 + 0.18 * (1 - e);       // the flap is narrower than the peel: the page is curling
+        var flap = peel.map(function (pt) {
+            var dist = s - along(pt);
+            return [pt[0] + (1 + k) * dist * d[0], pt[1] + (1 + k) * dist * d[1]];
+        });
+        var mid = [C[0] + s * d[0], C[1] + s * d[1]];
+        return { s: s, peel: peel, flap: flap, area: polyArea(peel), mid: mid, k: k };
+    }
+    // ---- Liquid: a smooth blob from one side with two droplets that merge.
+    function liquidShapes(sn, p) {
+        var e = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
+        var side = ih(sn, 1, 41) > 0.5;
+        var ox = side ? W * 0.18 : W * 0.82, oy = H * (0.35 + 0.3 * ih(sn, 2, 41));
+        var R = 2300 * e;
+        var out = [];
+        function blob(cx, cy, r, seed, wob) {
+            var pts = [];
+            for (var i = 0; i < 128; i++) {
+                var a = i / 128 * TAU;
+                var rr = r * (1 + wob * (0.32 * ring(seed, i / 128 + p * 0.35) + 0.05 * Math.sin(5 * a + p * 9)));
+                pts.push([cx + Math.cos(a) * rr, cy + Math.sin(a) * rr * 0.92]);
+            }
+            return { pts: pts, cx: cx, cy: cy, r: r };
+        }
+        if (R > 4) out.push(blob(ox, oy, R, sn, 1 - 0.6 * e));
+        for (var k = 0; k < 3; k++) {
+            var t0 = 0.08 + k * 0.1, u = clamp((p - t0) / 0.5, 0, 1);
+            if (u <= 0 || u >= 1) continue;
+            var ang = (ih(sn, k, 42) - 0.5) * 1.6 + (side ? 0 : Math.PI);
+            var dist = R + (220 + 160 * k) * (1 - u);
+            var r2 = (60 + 50 * k) * Math.sin(u * Math.PI * 0.9 + 0.2);
+            if (r2 > 2) out.push(blob(ox + Math.cos(ang) * dist, oy + Math.sin(ang) * dist, r2, sn + 7 + k, 0.5));
+        }
+        return out;
+    }
+    // ---- Split panels: seven columns open, alternately down from the top and up from the bottom.
+    var SPLIT_N = 7;
+    function splitPanels(p) {
+        var out = [], w = W / SPLIT_N;
+        for (var i = 0; i < SPLIT_N; i++) {
+            var u = clamp((p - i * 0.055) / 0.6, 0, 1);
+            var e = u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;
+            var h = H * e, top = i % 2 === 0;
+            out.push({ x: i * w - 0.5, w: w + 1, y: top ? 0 : H - h, h: h, top: top, e: e });
+        }
+        return out;
+    }
+
     var GEO = { key: '' };
     function geometry(fx) {
         var p = fx.p, amp = fx.amp || 1;
@@ -608,6 +704,21 @@
             }
             g.d = parts.join('');
             g.cov = clamp((front + 0.3 * GL_Z) / W, 0, 1);
+        } else if (fx.style === 'curl') {
+            g.curl = curlShape(p, amp);
+            g.d = g.curl.peel.length > 2 ? polyD2(g.curl.peel) : '';
+            g.cov = clamp(g.curl.area / (W * H), 0, 1);
+        } else if (fx.style === 'liquid') {
+            g.blobs = liquidShapes(sn, p);
+            g.d = g.blobs.map(function (b) { return polyD2(b.pts); }).join('');
+            g.cov = smooth(clamp(p / 0.85, 0, 1));
+        } else if (fx.style === 'split') {
+            g.panels = splitPanels(p);
+            g.d = g.panels.map(function (r) {
+                return r.h > 0.5 ? 'M' + r.x.toFixed(1) + ' ' + r.y.toFixed(1) + 'H' + (r.x + r.w).toFixed(1)
+                    + 'V' + (r.y + r.h).toFixed(1) + 'H' + r.x.toFixed(1) + 'Z' : '';
+            }).join('');
+            g.cov = g.panels.reduce(function (a, r) { return a + r.w * r.h; }, 0) / (W * H);
         } else {
             g.masked = false;
         }
@@ -668,6 +779,7 @@
             el.style.opacity = incoming ? '' : '0';
             return incoming ? 1 : 0;
         }
+        if (el.__fxo) { el.style.transformOrigin = ''; el.style.backfaceVisibility = ''; el.__fxo = false; }
         var g = geometry(fx);
         var o = 1, shown = 1;
         var sm = smooth(p);
@@ -732,10 +844,76 @@
             o = shown;
         } else if (fx.style === 'shatter') {
             // Strobe wipe: mask only; the bar is on the overlay.
+        } else if (fx.style === 'cube') {
+            // Both faces turn about the cube's centre, half a frame behind the screen.
+            var ce = p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;
+            // Out to the cube's surface, turn about its centre, back again: at rest the face is the frame.
+            el.__fxo = true;
+            el.style.backfaceVisibility = 'hidden';
+            el.style.transform = 'perspective(2400px) translateZ(-960px) rotateY('
+                + ((incoming ? 90 * (1 - ce) : -90 * ce) * Math.min(1, amp + 0.2)).toFixed(3) + 'deg) translateZ(960px)';
+            el.style.filter = 'brightness(' + (incoming ? 0.5 + 0.5 * ce : 1 - 0.5 * ce).toFixed(3) + ')';
+            o = incoming ? ce : 1 - ce;
+        } else if (fx.style === 'zoom') {
+            if (incoming) {
+                var zi = clamp((p - 0.32) / 0.68, 0, 1), ze = 1 - Math.pow(1 - zi, 3);
+                shown = smooth((p - 0.3) / 0.3);
+                el.style.transform = 'scale(' + (0.55 + 0.45 * ze).toFixed(4) + ')';
+                if (ze < 0.98) el.style.filter = 'blur(' + (12 * (1 - ze)).toFixed(1) + 'px) brightness(' + (1 + 0.5 * (1 - ze)).toFixed(3) + ')';
+            } else {
+                var zo = p * p;
+                shown = 1 - smooth((p - 0.3) / 0.25);
+                el.style.transform = 'scale(' + (1 + 1.7 * zo * amp).toFixed(4) + ')';
+                el.style.filter = 'blur(' + (16 * zo).toFixed(1) + 'px) brightness(' + (1 + 0.8 * zo).toFixed(3) + ')';
+            }
+            o = shown;
+        } else if (fx.style === 'lightspeed') {
+            var fl = smooth((p - 0.3) / 0.15) * (1 - smooth((p - 0.45) / 0.2));
+            if (incoming) {
+                var li = clamp((p - 0.42) / 0.58, 0, 1), le = 1 - Math.pow(1 - li, 3);
+                shown = smooth((p - 0.4) / 0.12);
+                el.style.transform = 'scale(' + (1.22 - 0.22 * le).toFixed(4) + ')';
+                el.style.filter = 'brightness(' + (1 + 1.2 * (1 - le) + fl).toFixed(3) + ')';
+            } else {
+                shown = 1 - smooth((p - 0.38) / 0.1);
+                el.style.transform = 'scale(' + (1 + 0.16 * smooth(p / 0.45) * amp).toFixed(4) + ')';
+                el.style.filter = 'brightness(' + (1 + 1.6 * smooth(p / 0.45) * amp).toFixed(3) + ')';
+            }
+            o = shown;
+        } else if (fx.style === 'liquid') {
+            var wob = Math.pow(bell(p), 1.3) * 55 * amp;
+            setWarp(wob, p);
+            if (wob > 1) el.style.filter = 'url(#xv-warp)';
+            if (incoming) el.style.transform = 'scale(' + (1.05 - 0.05 * smooth(p)).toFixed(4) + ')';
+        } else if (fx.style === 'split') {
+            if (incoming) el.style.transform = 'scale(' + (1.06 - 0.06 * smooth(p)).toFixed(4) + ')';
+            else {
+                el.style.transform = 'scale(' + (1 - 0.04 * smooth(p)).toFixed(4) + ')';
+                el.style.filter = 'brightness(' + (1 - 0.4 * smooth(p)).toFixed(3) + ')';
+            }
+        } else if (fx.style === 'curl') {
+            if (!incoming) el.style.filter = 'brightness(' + (1 - 0.08 * smooth(p)).toFixed(3) + ')';
+        }
+        if (incoming && !NO_PUNCH[fx.style]) {
+            // Just after the swap the new slide lands with a small zoom punch and,
+            // for an instant, a red / cyan fringe on its edges.
+            var kp = (p - (SWAP_AT[fx.style] || 0.5)) / 0.32;
+            if (kp > 0 && kp < 1) {
+                var pk = 1 - kp;
+                el.style.transform = ((el.style.transform || '') + ' scale(' + (1 + 0.035 * pk * pk * amp).toFixed(4) + ')').trim();
+                if (kp < 0.45) {
+                    var fr = (1 - kp / 0.45) * 5 * amp;
+                    el.style.filter = ((el.style.filter || '') + ' drop-shadow(' + (-fr).toFixed(2) + 'px 0 0 rgba(255,60,80,0.5)) drop-shadow('
+                        + fr.toFixed(2) + 'px 0 0 rgba(60,220,255,0.5))').trim();
+                }
+            }
         }
         el.style.opacity = shown >= 0.999 ? '' : Math.max(0, shown).toFixed(3);
         return clamp(o, 0, 1);
     }
+    var SWAP_AT = { glitch: 0.55, paint: 0.6, warp: 0.5, pixel: 0.55, lightleak: 0.48, burn: 0.6, shatter: 0.55,
+                    zoom: 0.45, lightspeed: 0.45, liquid: 0.6, split: 0.6 };
+    var NO_PUNCH = { cube: 1, curl: 1 };
 
     // ------------------------------------------------------------------
     // Overlay drawings
@@ -1338,6 +1516,358 @@
         }
     }
 
+    // ---- Extra layers on the first seven styles (2026-11-25: "much more detailed")
+    function extraPixel(ctx, fx, g) {
+        var p = fx.p, amp = fx.amp || 1, e = g.e, sn = g.sn, b = bell(p) * amp;
+        var cols = [GOLD, BLUE, CYAN, [255, 255, 255]];
+        // Tiles just past the front lift off the frame as blocks with shadows.
+        visitPix(pixelTree(sn), e - 0.02, e + 0.07, function (n) {
+            if (n.s < 20 || ih(sn, n.x * 3 + 1, n.y * 7 + 2) < 0.72) return;
+            var lift = clamp(1 - Math.abs(n.th - e - 0.02) / 0.05, 0, 1) * amp;
+            if (lift < 0.05) return;
+            var off = 14 * lift, c = cols[Math.floor(ih(sn, n.x + 5, n.y + 9) * 4)];
+            ctx.fillStyle = 'rgba(0,0,0,' + (0.38 * lift).toFixed(3) + ')';
+            ctx.fillRect(n.x + off, n.y + off, n.s, n.s);
+            ctx.fillStyle = rgba(c, 0.8 * lift);
+            ctx.fillRect(n.x - off * 0.4, n.y - off * 0.4, n.s, n.s);
+            ctx.strokeStyle = 'rgba(255,255,255,' + (0.85 * lift).toFixed(3) + ')';
+            ctx.lineWidth = 2;
+            ctx.strokeRect(n.x - off * 0.4 + 1, n.y - off * 0.4 + 1, n.s - 2, n.s - 2);
+        });
+        // A sub-pixel RGB grid, as if the screen itself were showing through.
+        if (b > 0.05) {
+            var rgb = [[255, 40, 40], [40, 255, 90], [60, 120, 255]];
+            for (var xx = 0; xx < W; xx += 6) {
+                ctx.fillStyle = rgba(rgb[(xx / 6) % 3], 0.05 * b);
+                ctx.fillRect(xx, 0, 2, H);
+            }
+            drawScanlines(ctx, 0.1 * b, Math.floor(p * 26));
+        }
+    }
+    function extraGlitch(ctx, fx, g) {
+        var p = fx.p, amp = fx.amp || 1, sn = g.sn, b = bell(p) * amp, step = glitchStep(p), k;
+        if (b < 0.03) return;
+        // A VHS tracking band rolling down the frame.
+        var by = ((p * 1.6 + ih(sn, 1, 90)) % 1) * (H + 240) - 120, bh = 50 + 70 * ih(sn, step, 91);
+        ctx.fillStyle = 'rgba(160,180,255,' + (0.08 * b).toFixed(3) + ')';
+        ctx.fillRect(0, by, W, bh);
+        for (k = 0; k < 26; k++) {
+            var y = by + ih(sn, step * 29 + k, 92) * bh;
+            ctx.fillStyle = 'rgba(255,255,255,' + ((0.08 + 0.3 * ih(sn, step * 29 + k, 93)) * b).toFixed(3) + ')';
+            ctx.fillRect(ih(sn, step * 29 + k, 95) * W * 0.3, y, W * (0.4 + 0.6 * ih(sn, step * 29 + k, 96)), 1 + 2 * ih(sn, step * 29 + k, 97));
+        }
+        // Pixel-sort smears: columns of colour dragged down from the front.
+        var cols = [RED, CYAN, GOLD, [200, 80, 255], [255, 255, 255]];
+        for (k = 0; k < 30; k++) {
+            var sx = (g.front || 0) + (ih(sn, step * 31 + k, 94) - 0.3) * GL_Z;
+            var sy = ih(sn, step * 31 + k, 98) * H * 0.75, sh = 80 + 320 * ih(sn, step * 31 + k, 99);
+            var c = cols[Math.floor(ih(sn, step * 31 + k, 100) * 5)];
+            var gr = ctx.createLinearGradient(0, sy, 0, sy + sh);
+            gr.addColorStop(0, rgba(c, 0.45 * b));
+            gr.addColorStop(1, rgba(c, 0));
+            ctx.fillStyle = gr;
+            ctx.fillRect(sx, sy, 3 + 7 * ih(sn, step * 31 + k, 101), sh);
+        }
+    }
+    function extraInk(ctx, fx, g) {
+        var p = fx.p, amp = fx.amp || 1;
+        if (!g.blots || p > 0.8) return;
+        var a0 = (1 - smooth((p - 0.55) / 0.25)) * amp;
+        // Flecks flung off each blot, with short wet trails.
+        g.blots.forEach(function (bl, j) {
+            for (var k = 0; k < 16; k++) {
+                var h = ih(bl.s || j, k, 120), ang = h * TAU, sp = 0.4 + 0.6 * ih(bl.s || j, k, 121);
+                var launch = 0.05 + 0.3 * ih(bl.s || j, k, 122), u = clamp((p - launch) / 0.45, 0, 1);
+                if (u <= 0 || u >= 1) continue;
+                var r = bl.R * 1.05 + 420 * sp * (1 - Math.pow(1 - u, 2));
+                var x = bl.cx + Math.cos(ang) * r, y = bl.cy + Math.sin(ang) * r;
+                var tr = 40 * sp * (1 - u), sz = 3 + 9 * ih(bl.s || j, k, 123);
+                ctx.strokeStyle = 'rgba(40,62,170,' + (0.55 * a0 * (1 - u)).toFixed(3) + ')';
+                ctx.lineWidth = sz * 0.6;
+                ctx.lineCap = 'round';
+                ctx.beginPath();
+                ctx.moveTo(x - Math.cos(ang) * tr, y - Math.sin(ang) * tr);
+                ctx.lineTo(x, y);
+                ctx.stroke();
+                ctx.fillStyle = 'rgba(52,80,210,' + (0.8 * a0).toFixed(3) + ')';
+                ctx.beginPath();
+                ctx.arc(x, y, sz * (1 - 0.4 * u), 0, TAU);
+                ctx.fill();
+            }
+        });
+    }
+    function bokeh(c, sn, p, n, rgb, alpha, drift) {
+        for (var k = 0; k < n; k++) {
+            var x = ih(sn, k, 130) * W + (p - 0.5) * drift * (ih(sn, k, 131) - 0.3);
+            var y = ih(sn, k, 132) * H + (p - 0.5) * 80 * (ih(sn, k, 133) - 0.5);
+            var r = 24 + 90 * Math.pow(ih(sn, k, 134), 1.5), a = alpha * (0.4 + 0.6 * ih(sn, k, 135));
+            radial(c, x, y, r, [[0, rgba(rgb, a * 0.35)], [0.78, rgba(rgb, a * 0.5)], [0.9, rgba(rgb, a * 0.7)], [1, rgba(rgb, 0)]]);
+        }
+    }
+    function extraLeak(ctx, soft, fx, g) {
+        var env = bell(fx.p) * (fx.amp || 1);
+        if (env > 0.03) bokeh(soft || ctx, g.sn, fx.p, 14, [255, 214, 160], 0.6 * env, 520);
+    }
+    function extraWarp(ctx, soft, fx, g) {
+        var env = bell(fx.p) * (fx.amp || 1);
+        if (env > 0.03) {
+            bokeh(soft || ctx, g.sn + 3, fx.p, 8, [140, 200, 255], 0.5 * env, 700);
+            bokeh(soft || ctx, g.sn + 9, fx.p, 6, [255, 150, 210], 0.35 * env, -600);
+        }
+    }
+    function extraBurn(ctx, soft, fx, g) {
+        var b = g.burn, p = fx.p;
+        if (!b || p > 0.95) return;
+        var env = smooth(p / 0.15) * (1 - smooth((p - 0.7) / 0.25)) * (fx.amp || 1);
+        var c = soft || ctx;
+        // Smoke rising off the burning edge.
+        for (var k = 0; k < 18; k++) {
+            var ang = ih(g.sn, k, 140) * TAU, rise = ((p * 1.4 + ih(g.sn, k, 141)) % 1);
+            var x = b.cx + Math.cos(ang) * b.R * 1.02 + (ih(g.sn, k, 142) - 0.5) * 60;
+            var y = b.cy + Math.sin(ang) * b.R * 1.02 - rise * 220;
+            var r = 60 + 140 * rise, a = 0.22 * env * (1 - rise);
+            if (a > 0.005) radial(c, x, y, r, [[0, 'rgba(70,60,52,' + a.toFixed(3) + ')'], [1, 'rgba(70,60,52,0)']]);
+        }
+    }
+    function extraStrobe(ctx, soft, fx, g) {
+        var p = fx.p, I = smooth(p / 0.12) * (1 - smooth((p - 0.82) / 0.16)) * (fx.amp || 1), x = g.x;
+        if (I < 0.02) return;
+        // The bar splits like light through a prism.
+        [[-14, [255, 70, 90]], [-7, [255, 200, 90]], [8, [80, 220, 255]], [15, [150, 110, 255]]].forEach(function (pr) {
+            ctx.fillStyle = rgba(pr[1], 0.32 * I);
+            ctx.fillRect(x + pr[0] - 2, 0, 4, H);
+        });
+        // Dust in the air, lit as the bar passes.
+        for (var k = 0; k < 70; k++) {
+            var dx = (ih(g.sn, k, 150) - 0.5) * 700, dy = ih(g.sn, k, 151) * H;
+            var a = I * 0.8 * Math.max(0, 1 - Math.abs(dx) / 350) * ih(g.sn, k, 152);
+            if (a < 0.02) continue;
+            ctx.fillStyle = 'rgba(255,250,235,' + a.toFixed(3) + ')';
+            var s = 1 + 3 * ih(g.sn, k, 153);
+            ctx.fillRect(x + dx, dy + (p - 0.5) * 40 * (ih(g.sn, k, 154) - 0.5), s, s);    // a slow, steady drift
+        }
+    }
+    // A thin anamorphic streak of light where the slides swap.
+    function swapFlare(c, fx, sn) {
+        var at = SWAP_AT[fx.style] || 0.5, f = clamp(1 - Math.abs(fx.p - at) / 0.13, 0, 1) * (fx.amp || 1);
+        if (f < 0.02) return;
+        f = f * f * (3 - 2 * f);
+        var y = H * (0.36 + 0.28 * ih(sn, 3, 160));
+        var gr = c.createLinearGradient(0, 0, W, 0);
+        gr.addColorStop(0, 'rgba(110,180,255,0)');
+        gr.addColorStop(0.5, 'rgba(200,230,255,' + (0.75 * f).toFixed(3) + ')');
+        gr.addColorStop(1, 'rgba(110,180,255,0)');
+        c.fillStyle = gr;
+        c.fillRect(0, y - 2, W, 4);
+        var halo = c.createLinearGradient(0, y - 40, 0, y + 40);
+        halo.addColorStop(0, 'rgba(120,180,255,0)');
+        halo.addColorStop(0.5, 'rgba(120,180,255,' + (0.18 * f).toFixed(3) + ')');
+        halo.addColorStop(1, 'rgba(120,180,255,0)');
+        c.fillStyle = halo;
+        c.fillRect(0, y - 40, W, 80);
+    }
+
+    // A new chapter (a step of the video) lands with a punch on top of its style:
+    // a warm flash over the whole frame at the swap, then a ring of light that
+    // races out from the middle and fades (user, 2026-11-27: steps must read strong).
+    function chapterPunch(c, fx) {
+        var at = SWAP_AT[fx.style] || 0.5, p = fx.p;
+        var f = clamp(1 - Math.abs(p - at) / 0.1, 0, 1);
+        f = f * f * (3 - 2 * f);
+        if (f > 0.01) {
+            c.fillStyle = 'rgba(255,246,230,' + (0.5 * f).toFixed(3) + ')';
+            c.fillRect(0, 0, W, H);
+        }
+        var q = clamp((p - at + 0.02) / 0.42, 0, 1);
+        if (q <= 0 || q >= 1) return;
+        var e = 1 - Math.pow(1 - q, 3), fade = 1 - q;
+        var R = e * Math.hypot(W, H) * 0.62, cx = W / 2, cy = H / 2;
+        var glow = c.createRadialGradient(cx, cy, Math.max(0, R - 160), cx, cy, R + 40);
+        glow.addColorStop(0, 'rgba(255,214,140,0)');
+        glow.addColorStop(0.8, 'rgba(255,214,140,' + (0.32 * fade).toFixed(3) + ')');
+        glow.addColorStop(1, 'rgba(255,214,140,0)');
+        c.fillStyle = glow;
+        c.fillRect(0, 0, W, H);
+        c.lineWidth = 6 + 34 * fade;
+        c.strokeStyle = 'rgba(255,236,200,' + (0.7 * fade).toFixed(3) + ')';
+        c.beginPath();
+        c.arc(cx, cy, R, 0, TAU);
+        c.stroke();
+    }
+
+    // ---- Overlays for the 2026-11-25 styles
+    function drawCube(ctx, fx) {
+        // The turning corner catches the light: a bright seam with a soft halo.
+        var p = fx.p, ce = p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;
+        var a = -90 * ce * Math.PI / 180, P = 2400, D = 960;
+        // The edge both faces share: the old face's right edge, on a cube of half-width D.
+        var xr = D * Math.cos(a) + D * Math.sin(a), zr = -D * Math.sin(a) + D * Math.cos(a) - D;
+        var X = W / 2 + xr * P / (P - zr);
+        var b = bell(p);
+        if (b < 0.02) return;
+        var gr = ctx.createLinearGradient(X - 90, 0, X + 90, 0);
+        gr.addColorStop(0, 'rgba(255,255,255,0)');
+        gr.addColorStop(0.5, 'rgba(255,240,210,' + (0.5 * b).toFixed(3) + ')');
+        gr.addColorStop(1, 'rgba(255,255,255,0)');
+        ctx.fillStyle = gr;
+        ctx.fillRect(X - 90, 0, 180, H);
+        ctx.fillStyle = 'rgba(255,255,255,' + (0.85 * b).toFixed(3) + ')';
+        ctx.fillRect(X - 1.5, 0, 3, H);
+        drawGrain(ctx, 0.18 * b, Math.floor(p * 24), 1, [X - 200, 0, X + 200, H]);
+    }
+    function drawCurl(ctx, fx, g) {
+        var c = g.curl, p = fx.p;
+        if (!c || c.peel.length < 3 || p > 0.985) return;
+        var d = CURL_D, nx = -d[0], ny = -d[1];
+        // Shadow the curl casts on the new slide, along the fold.
+        ctx.save();
+        trace2(ctx, c.peel);
+        ctx.clip();
+        var sg = ctx.createLinearGradient(c.mid[0], c.mid[1], c.mid[0] + nx * 280, c.mid[1] + ny * 280);
+        sg.addColorStop(0, 'rgba(0,0,0,0.42)');
+        sg.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = sg;
+        ctx.fillRect(0, 0, W, H);
+        ctx.restore();
+        // The page's back, curling over the old slide: paper, lit at the fold.
+        ctx.save();
+        ctx.shadowColor = 'rgba(0,0,0,0.38)';
+        ctx.shadowBlur = 36;
+        ctx.shadowOffsetX = 14;
+        ctx.shadowOffsetY = 18;
+        trace2(ctx, c.flap);
+        ctx.fillStyle = '#d9dee6';
+        ctx.fill();
+        ctx.restore();
+        ctx.save();
+        trace2(ctx, c.flap);
+        ctx.clip();
+        // Across the flap, away from the fold: a bright roll at the fold, a
+        // darker band where the page turns over, then the flat back of the page.
+        var reach = Math.max(200, c.s * c.k);
+        var fg = ctx.createLinearGradient(c.mid[0], c.mid[1], c.mid[0] + d[0] * reach, c.mid[1] + d[1] * reach);
+        fg.addColorStop(0, '#f7f9fc');
+        fg.addColorStop(0.06, '#ffffff');
+        fg.addColorStop(0.2, '#c9d0da');
+        fg.addColorStop(0.42, '#e3e7ee');
+        fg.addColorStop(1, '#b9c2ce');
+        ctx.fillStyle = fg;
+        ctx.fillRect(0, 0, W, H);
+        drawGrain(ctx, 0.22, 3, 1, [0, 0, W, H]);
+        ctx.restore();
+        // A crisp highlight along the fold.
+        var L = 2600, fx0 = c.mid[0] - (-d[1]) * L, fy0 = c.mid[1] - d[0] * L;
+        ctx.save();
+        trace2(ctx, c.flap);
+        ctx.clip();
+        ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+        ctx.lineWidth = 5;
+        ctx.beginPath();
+        ctx.moveTo(fx0, fy0);
+        ctx.lineTo(c.mid[0] + (-d[1]) * L, c.mid[1] + d[0] * L);
+        ctx.stroke();
+        ctx.restore();
+    }
+    function speedLines(ctx, sn, p, count, inner, len, rgbA, rgbB, alpha, width) {
+        for (var i = 0; i < count; i++) {
+            var a = ih(sn, i, 51) * TAU, r0 = inner + ih(sn, i, 52) * 300;
+            var l = len * (0.4 + 0.9 * ih(sn, i, 53));
+            var x0 = W / 2 + Math.cos(a) * r0, y0 = H / 2 + Math.sin(a) * r0 * 0.75;
+            var x1 = W / 2 + Math.cos(a) * (r0 + l), y1 = H / 2 + Math.sin(a) * (r0 + l) * 0.75;
+            var gr = ctx.createLinearGradient(x0, y0, x1, y1);
+            var col = ih(sn, i, 54) > 0.65 ? rgbB : rgbA;
+            gr.addColorStop(0, rgba(col, 0));
+            gr.addColorStop(0.7, rgba(col, alpha * (0.5 + 0.5 * ih(sn, i, 55))));
+            gr.addColorStop(1, rgba(col, 0));
+            ctx.strokeStyle = gr;
+            ctx.lineWidth = width * (0.6 + ih(sn, i, 56));
+            ctx.beginPath();
+            ctx.moveTo(x0, y0);
+            ctx.lineTo(x1, y1);
+            ctx.stroke();
+        }
+    }
+    function drawZoom(ctx, soft, fx, g) {
+        var p = fx.p, b = bell(p) * (fx.amp || 1);
+        if (b < 0.02) return;
+        ctx.lineCap = 'round';
+        speedLines(ctx, g.sn, p, 150, 160 + 700 * p, 260 + 900 * b, [255, 255, 255], CYAN, 0.55 * b, 3);
+        var c = soft || ctx;
+        var fl = smooth((p - 0.25) / 0.15) * (1 - smooth((p - 0.42) / 0.25));
+        radial(c, W / 2, H / 2, 900, [[0, 'rgba(255,250,235,' + (0.85 * fl).toFixed(3) + ')'], [0.35, 'rgba(255,230,180,' + (0.35 * fl).toFixed(3) + ')'], [1, 'rgba(255,220,160,0)']]);
+        drawGrain(ctx, 0.25 * b, Math.floor(p * 24), 1, [0, 0, W, H]);
+    }
+    function drawLightspeed(ctx, soft, fx, g) {
+        var p = fx.p, amp = fx.amp || 1, sn = g.sn;
+        var stretch = Math.pow(smooth(p / 0.45), 1.6) * (1 - smooth((p - 0.5) / 0.4));
+        var a0 = Math.max(stretch, 0.15 * bell(p));
+        ctx.lineCap = 'round';
+        for (var i = 0; i < 260; i++) {
+            var a = ih(sn, i, 61) * TAU, r = 40 + Math.pow(ih(sn, i, 62), 0.7) * 1100;
+            var l = 8 + r * 2.2 * stretch;
+            var x0 = W / 2 + Math.cos(a) * r, y0 = H / 2 + Math.sin(a) * r;
+            var x1 = W / 2 + Math.cos(a) * (r + l), y1 = H / 2 + Math.sin(a) * (r + l);
+            var blue = ih(sn, i, 63) > 0.55;
+            ctx.strokeStyle = rgba(blue ? [150, 200, 255] : [255, 255, 255], (0.25 + 0.6 * ih(sn, i, 64)) * a0 * amp);
+            ctx.lineWidth = 1 + 2.4 * ih(sn, i, 65) + 2 * stretch;
+            ctx.beginPath();
+            ctx.moveTo(x0, y0);
+            ctx.lineTo(x1, y1);
+            ctx.stroke();
+        }
+        var fl = smooth((p - 0.3) / 0.15) * (1 - smooth((p - 0.45) / 0.22));
+        var c = soft || ctx;
+        if (fl > 0.01) {
+            c.fillStyle = 'rgba(235,245,255,' + (0.92 * fl).toFixed(3) + ')';
+            c.fillRect(0, 0, W, H);
+        }
+        radial(c, W / 2, H / 2, 700, [[0, 'rgba(200,225,255,' + (0.6 * stretch).toFixed(3) + ')'], [1, 'rgba(120,170,255,0)']]);
+    }
+    function drawLiquid(ctx, fx, g) {
+        var p = fx.p, b = bell(p);
+        if (!g.blobs || !g.blobs.length || p > 0.985) return;
+        g.blobs.forEach(function (bl, k) {
+            // A dark meniscus outside the edge and a bright rim inside it.
+            ctx.save();
+            trace2(ctx, bl.pts);
+            ctx.lineJoin = 'round';
+            ctx.strokeStyle = 'rgba(4,10,24,' + (0.35 * b + 0.1).toFixed(3) + ')';
+            ctx.lineWidth = 22;
+            ctx.stroke();
+            ctx.clip();
+            ctx.strokeStyle = 'rgba(220,240,255,' + (0.55 * b + 0.15).toFixed(3) + ')';
+            ctx.lineWidth = 7;
+            trace2(ctx, bl.pts);
+            ctx.stroke();
+            ctx.restore();
+            // A highlight on the upper left of each blob.
+            var hx = bl.cx - bl.r * 0.45, hy = bl.cy - bl.r * 0.5, hr = Math.min(260, bl.r * 0.22);
+            if (hr > 6 && k > 0) radial(ctx, hx, hy, hr, [[0, 'rgba(255,255,255,0.55)'], [1, 'rgba(255,255,255,0)']]);
+        });
+        drawGrain(ctx, 0.12 * b, Math.floor(p * 24), 1, [0, 0, W, H]);
+    }
+    function drawSplit(ctx, fx, g) {
+        var p = fx.p;
+        if (!g.panels || p > 0.985) return;
+        g.panels.forEach(function (r, i) {
+            if (r.e <= 0.001 || r.e >= 0.999) return;
+            var y = r.top ? r.h : H - r.h;
+            var gl = Math.sin(r.e * Math.PI);
+            var gr = ctx.createLinearGradient(0, y - 40, 0, y + 40);
+            var col = i % 3 === 1 ? GOLD : [255, 255, 255];
+            gr.addColorStop(0, rgba(col, 0));
+            gr.addColorStop(0.5, rgba(col, 0.55 * gl));
+            gr.addColorStop(1, rgba(col, 0));
+            ctx.fillStyle = gr;
+            ctx.fillRect(r.x, y - 40, r.w, 80);
+            ctx.fillStyle = rgba([255, 255, 255], 0.9 * gl);
+            ctx.fillRect(r.x, y - 1.5, r.w, 3);
+            // The panel's side catches a thin line of light.
+            ctx.fillStyle = rgba([255, 255, 255], 0.25 * gl);
+            ctx.fillRect(r.x + r.w - 1, r.top ? 0 : y, 2, r.h);
+        });
+    }
+
     function roleOf(el, media, t, strict) {
         var fx = window.XVFx.current;
         if (!fx || !media) return '';
@@ -1348,8 +1878,8 @@
         return '';
     }
 
-    var BLEND = { lightleak: 'screen', shatter: 'screen', warp: 'screen' };
-    var SOFT = { lightleak: 1, shatter: 1, warp: 1, burn: 1 };
+    var BLEND = { lightleak: 'screen', shatter: 'screen', warp: 'screen', zoom: 'screen', lightspeed: 'screen', cube: 'screen' };
+    var SOFT = { lightleak: 1, shatter: 1, warp: 1, burn: 1, zoom: 1, lightspeed: 1 };
     // Overlay resolution. Ink, burn and glitch marks are organic or noisy, so
     // half resolution looks the same at a quarter of the drawing cost.
     var RES = { paint: 0.5, burn: 0.5, glitch: 0.5 };
@@ -1357,10 +1887,24 @@
     window.XVFx = {
         current: null,
         prepare: function (slides) {
-            var known = { glitch: 1, paint: 1, warp: 1, pixel: 1, lightleak: 1, burn: 1, shatter: 1 };
-            slides.forEach(function (s) {
+            var known = { glitch: 1, paint: 1, warp: 1, pixel: 1, lightleak: 1, burn: 1, shatter: 1,
+                          cube: 1, curl: 1, zoom: 1, liquid: 1, lightspeed: 1, split: 1 };
+            // In a 3D look, into or out of a built 3D scene the camera flight is the
+            // transition, unless the user picked one for that change (data-fx-why manual).
+            var film = (window.__EXPLAINER || {}).film || {}, in3d = {};
+            if (film.mode === 'stage') (film.scenes || []).forEach(function (sc) { in3d[sc.id] = 1; });
+            slides.forEach(function (s, i) {
                 var name = (s.el.dataset.fx || '').toLowerCase();
+                // The slide before only counts when this one starts as it ends: the
+                // intro video (it has no section) can sit between them.
+                var prev = i > 0 ? slides[i - 1] : null;
+                var touching = !!(prev && prev.el && Math.abs((+prev.el.dataset.t1 || 0) - (+s.el.dataset.t0 || 0)) < 0.08);
+                var near = in3d[s.el.id] || (touching && in3d[prev.el.id]);
+                // A chapter's effect (data-fx-chapter) plays there too: it marks a new step.
+                var chapter = s.el.dataset.fxChapter === '1';
+                if (near && s.el.dataset.fxWhy !== 'manual' && !chapter) name = '';
                 s.fx = known[name] ? name : '';
+                s.fxChapter = !!s.fx && chapter;
                 s.fxDur = s.fx ? Math.max(0.2, +s.el.dataset.fxDur || 0.5) : 0;
                 s.fxAmp = s.fx ? clamp(+s.el.dataset.fxAmp || 1, 0.15, 1) : 0;
             });
@@ -1379,7 +1923,7 @@
                 if (!s.fx) continue;
                 if (t >= s.t0 && t < s.t0 + s.fxDur - 1e-4) {
                     return { inn: s, out: slides[i - 1], p: (t - s.t0) / s.fxDur, style: s.fx, amp: s.fxAmp || 1,
-                        dur: s.fxDur, seed: s.el.id || ('fx' + i) };
+                        dur: s.fxDur, seed: s.el.id || ('fx' + i), chapter: !!s.fxChapter };
                 }
             }
             return null;
@@ -1423,6 +1967,21 @@
             else if (fx.style === 'lightleak') drawLeak(ctx, soft, fx);
             else if (fx.style === 'shatter') drawStrobe(ctx, soft, fx, g);
             else if (fx.style === 'warp') drawWarp(ctx, soft, fx);
+            else if (fx.style === 'cube') drawCube(ctx, fx);
+            else if (fx.style === 'curl') drawCurl(ctx, fx, g);
+            else if (fx.style === 'zoom') drawZoom(ctx, soft, fx, g);
+            else if (fx.style === 'lightspeed') drawLightspeed(ctx, soft, fx, g);
+            else if (fx.style === 'liquid') drawLiquid(ctx, fx, g);
+            else if (fx.style === 'split') drawSplit(ctx, fx, g);
+            if (fx.style === 'pixel') extraPixel(ctx, fx, g);
+            else if (fx.style === 'glitch') extraGlitch(ctx, fx, g);
+            else if (fx.style === 'paint') extraInk(ctx, fx, g);
+            else if (fx.style === 'lightleak') extraLeak(ctx, soft, fx, g);
+            else if (fx.style === 'warp') extraWarp(ctx, soft, fx, g);
+            else if (fx.style === 'burn') extraBurn(ctx, soft, fx, g);
+            else if (fx.style === 'shatter') extraStrobe(ctx, soft, fx, g);
+            if (!NO_PUNCH[fx.style] && fx.style !== 'lightspeed') swapFlare(soft || ctx, fx, g.sn);
+            if (fx.chapter) chapterPunch(soft || ctx, fx);
             if (soft && soft !== ctx) soft.restore();
             ctx.restore();
         }

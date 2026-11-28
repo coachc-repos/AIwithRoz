@@ -217,11 +217,19 @@ def phrase_span(phrase: str, words: list, t0: float, t1: float) -> Optional[tupl
 def narration_lag(t0: float, clock: Optional[dict]) -> float:
     """How far wall time sits ahead of the narration for a slide that starts at wall `t0`.
 
-    The intro holds the picture and the narration waits. Slides that begin
-    after that gap are later on the wall clock by `intro_dur`. Word timestamps
+    The intro (and each video slide) holds the picture and the narration
+    waits. Slides that begin after a gap are later on the wall clock by it. Word timestamps
     stay in narration time, so a cue found there is shifted back by this lag.
     """
     clock = clock or {}
+    if clock.get("gaps") is not None:
+        # Every gap (the intro, a video slide) that ended before the slide starts
+        # (the slide after a video slide comes up a beat before the narration goes on: next0).
+        try:
+            return round(sum(float(g["dur"]) for g in clock["gaps"]
+                             if float(t0) >= float(g.get("next0", g["wall1"])) - 0.02), 3)
+        except (KeyError, TypeError, ValueError):
+            return 0.0
     try:
         intro = float(clock.get("intro_dur") or 0)
         hook = float(clock.get("hook_end") or 0)

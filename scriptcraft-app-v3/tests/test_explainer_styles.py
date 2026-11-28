@@ -10,11 +10,17 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import subprocess
 import sys
 import tempfile
 import time
 from pathlib import Path
+
+# The user's real channel intro / end would join the test projects and shift
+# their timing, so the 2-minute look test can miss its article slide.
+os.environ.setdefault("SCRIPTCRAFT_CHANNEL_DIR", tempfile.mkdtemp(prefix="xv-channel-"))
+os.environ.setdefault("SCRIPT_ARTIFACTS_BLOB_CONTAINER", "")
 
 ROOT = Path(__file__).resolve().parents[2]
 APPS = ("scriptcraft-app-v3", "scriptcraft-app-v3-container")
@@ -319,12 +325,15 @@ def test_look_test_endpoint_does_not_touch_the_full_render(tmp_path=None):
     assert not state.get("renders")
     assert state.get("film_look") == "chalkboard"
     lt = state.get("look_test") or {}
-    assert lt.get("path", "").endswith("look_test_chalkboard.mp4")
+    # Each test is kept in its own file (2026-11-23: the user keeps and compares tests).
+    assert lt.get("path", "").startswith("working/look_tests/chalkboard_") and lt["path"].endswith(".mp4"), lt
+    assert [t["id"] for t in state.get("look_tests") or []] == [lt["id"]], state.get("look_tests")
     assert (folder_root / "run" / "explainer" / pid / lt["path"]).is_file()
     features = (job.get("result") or {}).get("look_test", {}).get("features") or lt.get("features") or {}
     for name in ("hook", "presenter", "clip", "article", "transition"):
         assert features.get(name), features
-    # A second look overwrites only its own preview file.
+    # A second look adds a second saved test; the first stays.
+    time.sleep(1.05)                                     # file names carry the second
     res = client.post(f"/api/explainer/{pid}/look-test", json={"title": title, "film_look": "marker", "seconds": 20})
     assert res.status_code == 200
     deadline = time.time() + 20
@@ -337,6 +346,15 @@ def test_look_test_endpoint_does_not_touch_the_full_render(tmp_path=None):
     assert state["film_look"] == "marker"
     assert not state.get("renders")
     assert written["span"][1] - written["span"][0] > 5
+    tests = state.get("look_tests") or []
+    assert [t["look"] for t in tests] == ["marker", "chalkboard"], tests     # newest first
+    run = folder_root / "run" / "explainer" / pid
+    assert all((run / t["path"]).is_file() for t in tests)
+    # Delete one: its file goes, the other stays.
+    res = client.post(f"/api/explainer/{pid}/look-tests", json={"title": title, "action": "remove", "id": tests[1]["id"]})
+    assert res.status_code == 200, res.get_json()
+    left = res.get_json()["look_tests"]
+    assert [t["look"] for t in left] == ["marker"] and not (run / tests[1]["path"]).exists()
 
 
 def main() -> None:

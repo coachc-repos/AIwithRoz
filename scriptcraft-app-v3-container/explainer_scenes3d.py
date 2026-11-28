@@ -1,0 +1,741 @@
+"""3D scenes: a video's scenes (and most of its slides) built as dioramas in the 3D looks.
+
+The 3D looks (tilt-shift, island, tabletop, pop-up) lay a video's slides on a
+surface in their world. A section with a 3D description is built instead: 3D
+objects from the kit below (bots, people, buildings, laptops, clouds, charts,
+coins ...) stand on the look's ground, come in on their spoken words, carry
+their labels, and the camera flies down to them and moves between them.
+
+Claude writes the descriptions in one call per video (make_scenes_3d), only
+when the user asks. Every illustrated scene is built; each ordinary slide is
+either built from its narration too (a story, people, tools, money, steps) or
+kept on the board (a quote, a definition, a photo). Claude also picks the
+props that stand around the board for the whole video, so the world fits the
+topic. Each description is tied to its section's HTML by a hash: a section
+that was revised later draws flat again until the descriptions are updated.
+Nothing here changes the slides themselves.
+
+The user can decide per slide (project.data["scenes3d_pick"]): "scene" always
+builds it in 3D (Claude may not keep it a slide), "slide" keeps it on the
+board, and no entry ("auto") lets Claude decide as above.
+"""
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+import re
+import time
+from typing import Optional
+
+# The kit. Sizes are in stage units: a bot is 1 tall.
+KINDS = {
+    "bot": "a friendly robot (shape: circle, squircle, blob or drop; color: its body colour)",
+    "person": "a simple standing figure (color: its shirt)",
+    "crowd": "five small figures in a cluster (an audience, customers, a team)",
+    "house": "a small house (color: its roof)",
+    "building": "an office tower with lit windows, 2.5 tall",
+    "city": "a block of five buildings of different heights",
+    "shop": "a store front with a striped awning (text: its sign)",
+    "bank": "a bank with columns",
+    "factory": "a factory with a sawtooth roof and a chimney",
+    "car": "a car (color: its paint)",
+    "truck": "a delivery truck",
+    "tree": "a tree",
+    "phone": "a phone standing upright, 1.2 tall",
+    "laptop": "an open laptop (text: what its screen shows, as a title)",
+    "monitor": "a desktop screen on a stand (text: its title)",
+    "browser": "a floating browser window, 2.2 wide (text: the address or page title)",
+    "server": "a server rack with blinking lights",
+    "datacenter": "a row of three server racks",
+    "chip": "an AI chip, flat, with a glowing core",
+    "chart": "a bar chart with four bars that grow (color: the bars)",
+    "coins": "stacks of gold coins",
+    "cash": "a stack of bank notes",
+    "cloud": "a cloud, floats (lift about 2)",
+    "rocket": "a rocket standing on its fins",
+    "box": "a shipping box",
+    "document": "a stack of papers (text: its title)",
+    "whiteboard": "a whiteboard on legs (text: what is written, 1 to 4 words)",
+    "sign": "a signpost (text: its words)",
+    "bubble": "a speech bubble, floats (text: 1 to 3 words, or empty for dots)",
+    "gear": "a gear that turns",
+    "lightbulb": "a light bulb (an idea)",
+    "magnifier": "a magnifying glass (research, search)",
+    "clock": "a clock (time)",
+    "calendar": "a desk calendar (text: a day or a month)",
+    "flag": "a flag on a pole (color: the flag; a goal, a finish)",
+    "trophy": "a gold trophy (a win)",
+    "shield": "a shield (security, safety)",
+    "pin": "a map pin (a place)",
+    "arrow_up": "a thick arrow pointing up (growth; color)",
+    "arrow_down": "a thick arrow pointing down (a drop; color)",
+    "check": "a round green check badge",
+    "cross": "a round red cross badge",
+    "question": "a round question-mark badge",
+    "brand": "a brand's logo on a coin (logo: the brand key; never draw a logo yourself)",
+    "picture": "the user's own picture (a screenshot or photo) on a big framed board on an easel; only in a section marked picture",
+}
+ENTERS = ("pop", "drop", "rise", "slide", "grow")
+LOOPS = ("none", "float", "spin", "bob")
+SHAPES = ("", "circle", "squircle", "blob", "drop")
+MAX_OBJECTS = 16
+MAX_LINKS = 12
+MAX_CAMERA = 6
+MAX_PROPS = 6
+# Props stand around the board all video long: things, not people or badges.
+PROP_KINDS = tuple(k for k in KINDS if k not in ("person", "crowd", "check", "cross", "question", "bubble",
+                                                 "arrow_up", "arrow_down", "sign", "whiteboard", "picture"))
+
+SCHEMA = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["scenes", "props"],
+    "properties": {"scenes": {"type": "array", "items": {
+        "type": "object", "additionalProperties": False,
+        "required": ["id", "keep_slide", "kicker", "title", "objects", "links", "camera"],
+        "properties": {
+            "id": {"type": "string"},
+            "keep_slide": {"type": "boolean"},
+            "kicker": {"type": "string"},
+            "title": {"type": "string"},
+            "objects": {"type": "array", "items": {
+                "type": "object", "additionalProperties": False,
+                "required": ["key", "kind", "x", "z", "lift", "size", "turn", "color", "label", "text",
+                             "logo", "shape", "at", "enter", "loop"],
+                "properties": {
+                    "key": {"type": "string"},
+                    "kind": {"type": "string", "enum": sorted(KINDS)},
+                    "x": {"type": "number"}, "z": {"type": "number"}, "lift": {"type": "number"},
+                    "size": {"type": "number"}, "turn": {"type": "number"},
+                    "color": {"type": "string"}, "label": {"type": "string"}, "text": {"type": "string"},
+                    "logo": {"type": "string"},
+                    "shape": {"type": "string", "enum": list(SHAPES)},
+                    "at": {"type": "string"},
+                    "enter": {"type": "string", "enum": list(ENTERS)},
+                    "loop": {"type": "string", "enum": list(LOOPS)},
+                }}},
+            "links": {"type": "array", "items": {
+                "type": "object", "additionalProperties": False,
+                "required": ["from", "to", "at", "style"],
+                "properties": {"from": {"type": "string"}, "to": {"type": "string"}, "at": {"type": "string"},
+                               "style": {"type": "string", "enum": ["dots", "arc"]}}}},
+            "camera": {"type": "array", "items": {
+                "type": "object", "additionalProperties": False,
+                "required": ["at", "focus", "zoom", "orbit"],
+                "properties": {"at": {"type": "string"}, "focus": {"type": "string"},
+                               "zoom": {"type": "number"}, "orbit": {"type": "number"}}}},
+        }}},
+        "props": {"type": "array", "items": {
+            "type": "object", "additionalProperties": False,
+            "required": ["kind", "color", "text", "logo", "shape"],
+            "properties": {"kind": {"type": "string", "enum": sorted(PROP_KINDS)},
+                           "color": {"type": "string"}, "text": {"type": "string"},
+                           "logo": {"type": "string"},
+                           "shape": {"type": "string", "enum": list(SHAPES)}}}},
+    },
+}
+
+_HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
+
+
+def _xv():
+    import sys
+    mod = sys.modules.get("explainer_video")
+    if mod is None:
+        import explainer_video as mod
+    return mod
+
+
+def _num(v, lo: float, hi: float, default: float) -> float:
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return default
+    if f != f:
+        return default
+    return round(min(hi, max(lo, f)), 3)
+
+
+def _text(v, n: int) -> str:
+    return re.sub(r"\s+", " ", str(v or "")).strip()[:n]
+
+
+PICKS = ("auto", "scene", "slide")
+# On Auto, 3D scenes come in pairs with slides around them (user, 2026-11-28:
+# "slide, 3D, 3D, slide"; three or more 3D scenes in a row, or 3D scenes dotted
+# about one at a time, looked scattered). PAIR_GAP slides at least between two
+# pairs. A built scene that does not fit the pattern rests as a slide ("rest");
+# the user's pick (3D scene / Slide) always wins.
+PAIR_GAP = 1
+
+
+def _photo_ids(project) -> set:
+    """Slides that hold the user's own photo in a photo spot. (A picture the
+    user added does not keep a slide flat: a 3D scene shows it on a board.)"""
+    return {str(key).rpartition(":")[0] for key in (project.data.get("photos") or {})}
+
+
+def _article_ids(project) -> set:
+    """Slides that show an article page: always a slide (its lines are drawn on it)."""
+    raw = project.data.get("articles") or []
+    if isinstance(raw, dict):
+        raw = raw.get("items") or []
+    return {str(item["slide"]) for item in raw if isinstance(item, dict) and item.get("slide")}
+
+
+def picks_of(project) -> dict:
+    """{slide id: "scene" | "slide"}: the slides the user decided for."""
+    raw = project.data.get("scenes3d_pick") or {}
+    return {str(k): v for k, v in raw.items() if v in ("scene", "slide")} if isinstance(raw, dict) else {}
+
+
+def set_pick(project, slide_id: str, pick: str) -> None:
+    """Save the user's choice for one slide: "scene", "slide" or "auto"."""
+    slide_id = (slide_id or "").strip()
+    if pick not in PICKS:
+        raise ValueError("Pick 3D scene, Slide or Auto.")
+    if slide_id not in choosable(project):
+        raise ValueError("That slide cannot be a 3D scene (a presenter, an article page, or not in this version).")
+    with project.lock:
+        picks = dict(project.data.get("scenes3d_pick") or {})
+        if pick == "auto":
+            picks.pop(slide_id, None)
+        else:
+            picks[slide_id] = pick
+        project.data["scenes3d_pick"] = picks
+    project.save()
+
+
+def _section_rows(project, n: Optional[int] = None) -> list:
+    """(section, kind, auto) for every section the user can pick 3D or Slide
+    for: an illustrated scene or an ordinary slide, with no presenter and no
+    article page. `auto` is whether Claude may build it without being told:
+    not a demo-video slide (unless set to No clip) or one with the user's photo."""
+    xv = _xv()
+    photos, articles = _photo_ids(project), _article_ids(project)
+    no_clip = xv.no_clip_ids(project.data)
+    rows = []
+    for s in xv.split_sections(project.composition(n)):
+        a = s["attrs"]
+        kind = (a.get("data-kind") or "").strip().lower()
+        if kind not in ("scene", "slide") or (a.get("data-host") or "").strip() or s["id"] in articles:
+            continue
+        demo = (a.get("data-demo") or "").strip() and s["id"] not in no_clip
+        rows.append((s, kind, kind == "scene" or not (demo or s["id"] in photos)))
+    return rows
+
+
+def choosable(project, n: Optional[int] = None) -> dict:
+    """{id: kind} of the sections whose row offers 3D scene / Slide."""
+    return {s["id"]: kind for s, kind, _auto in _section_rows(project, n)}
+
+
+def scene_kinds(project, n: Optional[int] = None) -> dict:
+    """{id: "scene" | "slide"} of every section in a version (the current one
+    by default) that is built in 3D: an illustrated scene, or an ordinary
+    slide with no presenter, demo clip, photo or article on it. A demo slide
+    the user set to No clip is an ordinary slide. The user's pick wins: Slide
+    keeps any of them flat, 3D scene builds a demo or photo slide too."""
+    picks = picks_of(project)
+    out = {}
+    for s, kind, auto in _section_rows(project, n):
+        pick = picks.get(s["id"], "auto")
+        if pick == "slide" or (pick == "auto" and not auto):
+            continue
+        out[s["id"]] = kind
+    return out
+
+
+def scene_sources(project, n: Optional[int] = None) -> dict:
+    """{id: hash} of every section that can be built in 3D (see scene_kinds)."""
+    xv = _xv()
+    kinds = scene_kinds(project, n)
+    return {s["id"]: hashlib.sha1(s["raw"].strip().encode("utf-8")).hexdigest()[:16]
+            for s in xv.split_sections(project.composition(n)) if s["id"] in kinds}
+
+
+def _order(project, n: Optional[int] = None, compiled: Optional[dict] = None) -> list:
+    """Every slide id in play order: the compiled slides, or a version's
+    sections with the video / new slides after the slides they follow."""
+    if compiled is not None:
+        return [s.get("id") for s in compiled.get("slides") or []]
+    xv = _xv()
+    after: dict = {}
+    for v in xv.inserts_of(project.data):
+        after.setdefault(v.get("after"), []).append(v["id"])
+    out = []
+    for s in xv.split_sections(project.composition(n)):
+        out.append(s["id"])
+        out.extend(after.get(s["id"], []))
+    return out
+
+
+def pair_pattern(order: list, built: set, forced: set, gap: int = PAIR_GAP) -> set:
+    """Of the slides in `order`, the ones shown as 3D scenes: every one the user
+    picked (`forced`), and on Auto pairs of neighbouring `built` scenes with at
+    least `gap` other slides before each pair, never three 3D scenes in a row.
+    Left to right, so the first pair of a stretch is the one kept."""
+    shown, last, i, n = set(forced), -10 ** 9, 0, len(order)
+    while i < n:
+        sid = order[i]
+        if sid in forced:
+            last, i = i, i + 1
+            continue
+        if (sid in built and i + 1 < n and order[i + 1] in built and i - last > gap
+                and not (i + 2 < n and order[i + 2] in forced)):
+            shown.update((sid, order[i + 1]))
+            last, i = i + 1, i + 2
+            continue
+        i += 1
+    return shown
+
+
+def shown_scenes(project, n: Optional[int] = None, compiled: Optional[dict] = None,
+                 raw: Optional[dict] = None) -> set:
+    """The built 3D scenes the video shows (see pair_pattern)."""
+    raw = raw if raw is not None else _raw_status(project, n)
+    picks = picks_of(project)
+    built = {k for k, v in raw.items() if v == "built"}
+    forced = {k for k in built if picks.get(k) == "scene"}
+    return pair_pattern(_order(project, n, compiled), built - set(picks), forced)
+
+
+def slide_status(project, n: Optional[int] = None) -> dict:
+    """{id: status} for every section the user can pick for: built (a 3D
+    scene), rest (built, but a slide on Auto to keep 3D scenes in pairs),
+    kept (Claude kept it a slide), stale (changed since; flat until updated),
+    missing (no decision yet, or the user asked for 3D on a slide Claude had
+    kept) or off (it stays a slide: the user's pick, or a demo or photo slide
+    left on Auto)."""
+    raw = _raw_status(project, n)
+    compiled = None
+    if n is None or n == project.data.get("current"):
+        try:            # the order the video plays them in (intro and video slides between)
+            compiled = project.compile()
+        except Exception:
+            compiled = None
+    shown = shown_scenes(project, n, compiled, raw=raw)
+    return {k: ("rest" if v == "built" and k not in shown else v) for k, v in raw.items()}
+
+
+def _raw_status(project, n: Optional[int] = None) -> dict:
+    """slide_status before the pairing (built for every built scene)."""
+    picks = picks_of(project)
+    srcs = scene_sources(project, n)
+    store = project.data.get("scenes3d") or {}
+    out = {}
+    for sid in choosable(project, n):
+        rec = store.get(sid)
+        if sid not in srcs:
+            out[sid] = "off"
+        elif not rec:
+            out[sid] = "missing"
+        elif rec.get("src") != srcs[sid]:
+            out[sid] = "stale"
+        elif rec.get("keep"):
+            out[sid] = "missing" if picks.get(sid) == "scene" else "kept"
+        else:
+            out[sid] = "built"
+    return out
+
+
+def summary(project, n: Optional[int] = None) -> dict:
+    """How many of a version's sections have an up-to-date 3D decision:
+    built (a 3D scene) or kept (it stays a slide on the board); per slide
+    under "ids", and the user's picks."""
+    try:
+        status = slide_status(project, n)
+        kinds = scene_kinds(project, n)
+    except Exception:
+        status, kinds = {}, {}
+    on = [k for k, v in status.items() if v != "off"]
+    return {"total": len(on), "ready": sum(1 for k in on if status[k] in ("built", "kept", "rest")),
+            "stale": [k for k in on if status[k] == "stale"],
+            "missing": [k for k in on if status[k] == "missing"],
+            "built": sum(1 for k in on if status[k] == "built"),
+            "kept": sum(1 for k in on if status[k] == "kept"),
+            "rest": sum(1 for k in on if status[k] == "rest"),
+            "scenes": sum(1 for v in kinds.values() if v == "scene"),
+            "props": len(project.data.get("scenes3d_props") or []),
+            "ids": status, "picks": {k: v for k, v in picks_of(project).items() if k in status},
+            # When a description last changed (an edit keeps the counts): the preview reloads on it.
+            "stamp": round(max([float((project.data.get("scenes3d") or {}).get(k, {}).get("made") or 0)
+                                for k in status] or [0.0]), 3)}
+
+
+def clean_props(props) -> list:
+    """The world's props, clamped to what the engine draws."""
+    out = []
+    for o in (props or [])[:MAX_PROPS]:
+        if not isinstance(o, dict) or o.get("kind") not in PROP_KINDS:
+            continue
+        color = str(o.get("color") or "").strip()
+        out.append({"kind": o["kind"], "color": color if _HEX.match(color) else "",
+                    "text": _text(o.get("text"), 24),
+                    "logo": re.sub(r"[^a-z0-9_-]", "", str(o.get("logo") or "").lower())[:30],
+                    "shape": o.get("shape") if o.get("shape") in SHAPES else ""})
+    return out
+
+
+def world_props(project) -> list:
+    """The props Claude picked for this video's 3D worlds ([] before a build)."""
+    return clean_props(project.data.get("scenes3d_props"))
+
+
+def clean_spec(spec: dict) -> dict:
+    """Clamp a description to what the engine draws."""
+    objs, keys = [], set()
+    for o in (spec.get("objects") or [])[:MAX_OBJECTS]:
+        kind = o.get("kind") if o.get("kind") in KINDS else ""
+        if not kind:
+            continue
+        key = re.sub(r"[^A-Za-z0-9_-]", "", str(o.get("key") or ""))[:20] or f"o{len(objs) + 1}"
+        while key in keys:
+            key += "x"
+        keys.add(key)
+        color = str(o.get("color") or "").strip()
+        objs.append({
+            "key": key, "kind": kind,
+            "x": _num(o.get("x"), -5, 5, 0), "z": _num(o.get("z"), -3, 3, 0),
+            "lift": _num(o.get("lift"), 0, 3, 0), "size": _num(o.get("size"), 0.4, 2.2, 1),
+            "turn": _num(o.get("turn"), -180, 180, 0),
+            "color": color if _HEX.match(color) else "",
+            "label": _text(o.get("label"), 28), "text": _text(o.get("text"), 40),
+            "logo": re.sub(r"[^a-z0-9_-]", "", str(o.get("logo") or "").lower())[:30],
+            "shape": o.get("shape") if o.get("shape") in SHAPES else "",
+            "at": _text(o.get("at"), 80),
+            "enter": o.get("enter") if o.get("enter") in ENTERS else "pop",
+            "loop": o.get("loop") if o.get("loop") in LOOPS else "none",
+        })
+    links = []
+    for ln in (spec.get("links") or [])[:MAX_LINKS]:
+        a, b = str(ln.get("from") or ""), str(ln.get("to") or "")
+        if a in keys and b in keys and a != b:
+            links.append({"from": a, "to": b, "at": _text(ln.get("at"), 80),
+                          "style": "arc" if ln.get("style") == "arc" else "dots"})
+    cams = []
+    for c in (spec.get("camera") or [])[:MAX_CAMERA]:
+        focus = str(c.get("focus") or "all")
+        cams.append({"at": _text(c.get("at"), 80) or "start",
+                     "focus": focus if focus in keys else "all",
+                     "zoom": _num(c.get("zoom"), 1, 2.6, 1), "orbit": _num(c.get("orbit"), -50, 50, 0)})
+    return {"kicker": _text(spec.get("kicker"), 30), "title": _text(spec.get("title"), 60),
+            "objects": objs, "links": links, "camera": cams}
+
+
+def _shift_of(slide: dict, compiled: dict) -> float:
+    """Seconds the intro and the video slides before it moved this slide."""
+    clock = (compiled or {}).get("clock") or {}
+    if clock.get("gaps") is None:
+        intro = clock.get("intro") or {}
+        clock = {"gaps": [intro] if intro else []}
+    try:
+        t0 = float(slide.get("t0") or 0)
+        return sum(float(g.get("dur") or 0) for g in clock["gaps"]
+                   if t0 >= float(g.get("next0", g.get("wall1")) or 0) - 1e-3)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _kit_text() -> str:
+    return "\n".join(f"- {k}: {v}" for k, v in KINDS.items())
+
+
+def _reference() -> str:
+    """The stage, the kit, the fields and how to compose a scene (both prompts)."""
+    return f"""THE STAGE
+A flat ground seen from the front and a little above. x runs from -5 (left) to 5 (right); z from -3 (back, far) to 3 (front, near). A bot is 1 tall, a person 0.9, a house 1.5, a building 2.5, a car 2 long, a tree 1.6, a laptop 1.2 wide, a browser window 2.2 wide. Objects stand on the ground (lift 0); clouds, browser windows, speech bubbles and badges float (lift 1 to 2.5).
+
+THE KIT (kind: what it is)
+{_kit_text()}
+
+FIELDS
+- key: a short id (b1, hub, cloud). kind: from the kit. x, z: where it stands. lift: height above the ground. size: 0.6 to 1.8 (1 is normal). turn: degrees it turns to the left (positive) or right; 0 faces the camera.
+- color: "#rrggbb" or "". Use the scene's own colours (the HTML), the design colours (#f5b83d gold, #f05252 red, #3cc878 green, #4c8dff blue, #a78bfa purple, #5dbea3 teal) or a brand colour.
+- label: a pill over the object, 1 to 3 words, the scene's own names ("Research Bot", "You"); "" for none. text: words drawn on the object itself (sign, whiteboard, laptop, monitor, browser, document, shop, bubble, calendar); "" otherwise. logo: the brand key for kind brand; "" otherwise. shape: a bot's shape; "" otherwise.
+- at: the spoken words that bring it in, copied exactly from this scene's narration (3 to 6 words), or "+seconds" after the object before it (after the scene starts, for the first). enter: pop, drop (falls in), rise (grows from the ground), slide (moves in from the left), grow (bars and stacks). loop: none, float, spin (gears, coins), bob.
+- links: dotted connectors for something that flows (tasks, data, money, messages) from one object to another; style dots on the ground or arc through the air; at = the words that start it, or "+seconds" after the scene starts.
+- camera: 1 to 4 moves; at = spoken words, "start", or "+seconds" after the scene starts. The first is "start" on "all" at zoom 1. Then move in on the object being talked about (focus = its key, zoom 1.4 to 2.2) on its words, and back out to "all" for a summing-up line. orbit: -35 to 35 degrees around the scene, for variety between moves.
+- kicker and title: the scene's caption, 2 to 6 words each, from its own text ("" when it has none). A kicker is a short label in capitals (STEP 4, THE CLAIM); a title is the point in plain words.
+
+COMPOSITION
+- Keep the scene's idea, metaphor and labels; build it from kit objects. Leave out words and drawings the kit cannot show.
+- Act it out: when something moves from one place to another (work, data, money, customers), show it with a link on the words that say so; when a number grows, use a chart with enter grow or an arrow_up.
+- 3 to 10 objects. One clear hero near the front middle, the others around it. Keep about 1.4 apart; tall things further back. Use the whole stage width.
+- Bring the hero in first, on the section's first few words, so the stage is never empty for long; cue each other object on the first words that name it. Anything not named comes in with the one before it ("+0.4" after).
+- Never draw or describe a brand logo: kind brand with the logo key. Never a real person's likeness: person figures are generic.
+"""
+
+
+def _task(items: list, props: bool = True) -> str:
+    rows = []
+    for it in items:
+        mark = ' user="3d"' if it.get("user3d") else ""
+        if it.get("picture"):
+            mark += f' picture="{it["picture"][0]}x{it["picture"][1]}"'
+        rows.append(f"<section id=\"{it['id']}\" kind=\"{it.get('kind') or 'scene'}\" from=\"{it['n0']:.1f}\" "
+                    f"to=\"{it['n1']:.1f}\"{mark}>\n"
+                    f"NARRATION: {it['spoken']}\nHTML:\n{it['raw']}\n</section>")
+    n_slides = sum(1 for it in items if it.get("kind") == "slide")
+    n_user = sum(1 for it in items if it.get("user3d"))
+    n_pic = sum(1 for it in items if it.get("picture"))
+    pic_rule = f"""
+PICTURES
+{n_pic} section(s) below are marked picture="WxH": the user added a picture to that slide (a screenshot of a post, a chart, a photo). If you build it as a scene, put exactly one object of kind picture in it as the hero: front middle (x near 0, z 0.5 to 1.2), size 1.4 to 1.8, turn 0, coming in on the section's first words, with the camera focusing on it (zoom 1.4 to 1.7) while it is talked about. Arrange the other objects around and behind it so none hides it. Do not copy the picture's words onto other objects.
+""" if n_pic else ""
+    user_rule = f"""
+THE USER'S PICKS
+{n_user} section(s) below are marked user="3d": the user asked for them as 3D scenes. Build every one of them (keep_slide false), even a quote or a definition: put its exact words on a sign, whiteboard, document or screen object and act out the rest.
+""" if n_user else ""
+    slide_rule = f"""
+SLIDES INTO SCENES
+{n_slides} of the sections below are ordinary slides (kind="slide"). In the 3D look a slide is a flat card on a board, which looks like a business deck in a frame. The user wants the 3D look to act the script out instead. Turn a slide into a 3D scene (keep_slide false) when its narration can be acted out by objects: a story or example, people and tools, a team versus a bot, money coming in or going out, growth or a drop, a process or a count of steps, a comparison of two sides, a claim and who made it. Most slides can. Keep it as a slide (keep_slide true, empty objects, links and camera, kicker and title "") only when its point is exact words that objects cannot carry: a quote, a definition, a source citation, a long table. Aim to build at least two out of three slides; when in doubt, build the scene.
+A slide built as a scene keeps the slide's message: its headline becomes the kicker and title; its names, numbers and step names go on labels and on the text of signs, whiteboards, screens and documents. Keep every figure exactly as the slide shows it.
+""" if n_slides else ""
+    props_rule = """
+PROPS
+Also pick 3 to 6 props: kit objects that stand around the board for the whole video, in place of generic houses, so the world fits the topic (this video's bot, its product, the tools, money, a rocket for a launch). Things only: no people, badges, arrows or signs. color: the video's own colours. text: a word or two on a screen, document or shop, else "". logo: a brand key from the context for kind brand, else "". Use a different kind for each prop.
+""" if props else "\nPROPS\nReturn an empty props list.\n"
+    return f"""TASK: 3D SCENES
+The user picked a 3D look. In it, a section can be built as a small 3D diorama instead of the flat drawing: 3D objects stand on the look's ground (a toy town, a night island, a desk, a pop-up book), come in on the spoken words, carry short labels, and the camera flies down to them. Describe each section as objects from the 3D kit. Every illustrated scene (kind="scene") is built: keep_slide false. Return JSON matching the schema, one entry per section, with the section's id.
+Sections that follow each other are played one after another at the same spot: the camera stays down, the objects of one leave as the next ones come in. So each must stand on its own: never rely on objects from the section before.
+{slide_rule}{user_rule}{pic_rule}{props_rule}
+{_reference()}
+
+SECTIONS
+""" + "\n\n".join(rows)
+
+
+def make_scenes_3d(project, client, cancel, status, log, *, ids: Optional[list] = None) -> dict:
+    """One Claude call: 3D descriptions for the scenes that have none or an old
+    one (or only `ids`). Saves them on the project. Returns the summary."""
+    xv = _xv()
+    srcs = scene_sources(project)
+    kinds = scene_kinds(project)
+    picks = picks_of(project)
+    pics = _xv().pictures_of(project.data)
+    now = slide_status(project)
+    todo = [k for k in srcs if (ids is None or k in ids) and now.get(k) in ("missing", "stale")]
+    if ids is None:
+        # On Auto 3D scenes come in pairs: a slide with no 3D-able neighbour would
+        # only rest as a slide, so Claude is not asked to build it.
+        order = _order(project)
+        pos = {sid: i for i, sid in enumerate(order)}
+        able = set(srcs) - {k for k, v in picks.items() if v == "slide"}
+        todo = [k for k in todo if picks.get(k) == "scene" or k not in pos
+                or any(0 <= pos[k] + d < len(order) and order[pos[k] + d] in able for d in (-1, 1))]
+    want_props = not project.data.get("scenes3d_props")
+    if not todo:
+        return {**summary(project), "message": "The 3D scenes are up to date."}
+    compiled = project.compile()
+    timeline = project.timeline()
+    by_id = {s["id"]: s for s in xv.split_sections(project.composition())}
+    slides = {s.get("id"): s for s in compiled.get("slides") or []}
+    items = []
+    for sid in todo:
+        sl = slides.get(sid)
+        if not sl:
+            continue
+        shift = _shift_of(sl, compiled)
+        n0, n1 = float(sl["t0"]) - shift, float(sl["t1"]) - shift
+        items.append({"id": sid, "kind": kinds.get(sid, "scene"), "n0": n0, "n1": n1,
+                      "user3d": picks.get(sid) == "scene",
+                      "picture": (int(pics[sid].get("w") or 1), int(pics[sid].get("h") or 1)) if sid in pics else None,
+                      "spoken": timeline.window_text(n0, n1)[:1600], "raw": by_id[sid]["raw"].strip()[:9000]})
+    if not items:
+        return {**summary(project), "message": "No scenes to describe."}
+    status("scenes3d", f"{xv.MODEL_LABEL} is building {len(items)} section(s) as 3D scenes…", 0.1)
+
+    def prog(text):
+        if text.startswith("__retry__"):
+            status(message=f"{xv.MODEL_LABEL}: {text[10:]}")
+            return
+        n = len(re.findall(r'"kicker"\s*:', text))
+        status(message=f"{xv.MODEL_LABEL} is building the 3D scenes… {n} of {len(items)}",
+               progress=0.1 + 0.8 * min(1.0, n / max(1, len(items))))
+
+    blocks = xv._context_blocks(project, timeline) + [{"type": "text", "text": _task(items, props=want_props)}]
+    res = xv.claude_call(client, blocks, max_tokens=min(64000, 8000 + 2600 * len(items)), schema=SCHEMA,
+                         progress=prog, cancel=cancel)
+    project.add_usage(res["usage"])
+    if res["stop_reason"] == "max_tokens":
+        raise RuntimeError("Claude's 3D scenes were cut off at the token limit. Try again.")
+    answer = json.loads(res["text"])
+    got = {sc.get("id"): sc for sc in (answer.get("scenes") or []) if isinstance(sc, dict)}
+    made, kept = [], []
+    with project.lock:
+        store = dict(project.data.get("scenes3d") or {})
+        for it in items:
+            sc = got.get(it["id"])
+            if not sc:
+                continue
+            spec = clean_spec(sc)
+            if it["kind"] == "slide" and not it["user3d"] and (sc.get("keep_slide") or not spec["objects"]):
+                # Claude kept it a slide: decided, so it is not asked again until it changes.
+                store[it["id"]] = {"src": srcs[it["id"]], "keep": True, "made": time.time()}
+                kept.append(it["id"])
+                continue
+            if not spec["objects"]:
+                continue
+            if it["picture"] and not any(o["kind"] == "picture" for o in spec["objects"]):
+                # The user's picture is the point of the slide: it always stands in its scene.
+                spec["objects"] = [{"key": "userpic", "kind": "picture", "x": 0.0, "z": 0.8, "lift": 0.0, "size": 1.5,
+                                    "turn": 0.0, "color": "", "label": "", "text": "", "logo": "", "shape": "",
+                                    "at": "", "enter": "rise", "loop": "none"}] + spec["objects"][:MAX_OBJECTS - 1]
+            store[it["id"]] = {"src": srcs[it["id"]], "spec": spec, "made": time.time()}
+            made.append(it["id"])
+        project.data["scenes3d"] = store
+        props = clean_props(answer.get("props"))
+        if want_props and props:
+            project.data["scenes3d_props"] = props
+    project.save()
+    log(f"\U0001F9CA 3D scenes: {', '.join(made) or 'none'}" + (f"; kept as slides: {', '.join(kept)}" if kept else ""))
+    out = summary(project)
+    msg = (f"{out['built']} sections are now 3D scenes" + (f", {out['kept']} stay slides" if out["kept"] else "") + "."
+           if made or kept else "Claude returned no 3D scenes.")
+    return {**out, "made": made, "kept_ids": kept, "message": msg}
+
+
+def editable(project, ids: list) -> list:
+    """Of `ids`, the slides that are built 3D scenes now (Revise with Claude edits their 3D description)."""
+    status = slide_status(project)
+    return [sid for sid in ids if status.get(sid) == "built"]
+
+
+def revise_scenes_3d(project, client, cancel, status, log, *, ids: list, feedback: str,
+                     stills: Optional[dict] = None) -> dict:
+    """Claude edits built 3D scenes from the user's notes (one call): moves,
+    resizes or re-words objects, changes the camera (zoom out, a different
+    focus), as asked; everything else stays. The slide itself is unchanged,
+    so the scene stays tied to it."""
+    xv = _xv()
+    srcs = scene_sources(project)
+    store = dict(project.data.get("scenes3d") or {})
+    targets = [sid for sid in editable(project, ids) if (store.get(sid) or {}).get("spec")]
+    if not targets:
+        raise RuntimeError("None of those slides is a 3D scene yet.")
+    compiled = project.compile()
+    timeline = project.timeline()
+    slides = {s.get("id"): s for s in compiled.get("slides") or []}
+    rows = []
+    for sid in targets:
+        sl = slides.get(sid) or {}
+        shift = _shift_of(sl, compiled)
+        n0, n1 = float(sl.get("t0") or 0) - shift, float(sl.get("t1") or 0) - shift
+        rows.append(f"<scene id=\"{sid}\" from=\"{n0:.1f}\" to=\"{n1:.1f}\">\n"
+                    f"NARRATION: {timeline.window_text(n0, n1)[:1600]}\n"
+                    f"CURRENT DESCRIPTION: {json.dumps(store[sid]['spec'], ensure_ascii=False)}\n</scene>")
+    task = f"""TASK: EDIT 3D SCENES
+The user watched these 3D scenes in the preview (stills attached, near each scene's end) and asks for the changes below. Change only what the notes ask for and what it takes to do it well; keep every other object, label, text, cue and camera move as it is. Keep each object's key. Return JSON matching the schema: one entry per scene with its id, keep_slide false, and an empty props list.
+Common asks: to see something whole or zoom out, lower the camera zoom (1 shows the whole stage) or move the camera's focus to "all"; to bring something into view, move it toward the middle (x toward 0, z toward 0) or lower its lift; a speech bubble floats over its object, so keep its x and z the same as that object's.
+
+THE USER'S NOTES
+{(feedback or "").strip() or "(none: make sure everything shows whole on screen)"}
+
+{_reference()}
+
+SCENES
+""" + "\n\n".join(rows)
+    content = []
+    for sid, png in (stills or {}).items():
+        if sid in targets:
+            content.append({"type": "text", "text": f"Still of {sid} near its end:"})
+            content.append({"type": "image", "source": {"type": "base64", "media_type": "image/png",
+                                                        "data": base64.b64encode(png).decode("ascii")}})
+    content.append({"type": "text", "text": task})
+    status("scenes3d", f"{xv.MODEL_LABEL} is editing {len(targets)} 3D scene(s)…", 0.2)
+
+    def prog(text):
+        if text.startswith("__retry__"):
+            status(message=f"{xv.MODEL_LABEL}: {text[10:]}")
+
+    blocks = xv._context_blocks(project, timeline)
+    res = xv.claude_call(client, blocks + content, max_tokens=min(64000, 8000 + 3000 * len(targets)), schema=SCHEMA,
+                         progress=prog, cancel=cancel)
+    project.add_usage(res["usage"])
+    if res["stop_reason"] == "max_tokens":
+        raise RuntimeError("Claude's 3D scene edit was cut off at the token limit. Try again.")
+    got = {sc.get("id"): sc for sc in (json.loads(res["text"]).get("scenes") or []) if isinstance(sc, dict)}
+    changed = []
+    with project.lock:
+        store = dict(project.data.get("scenes3d") or {})
+        for sid in targets:
+            spec = clean_spec(got[sid]) if sid in got else None
+            if not spec or not spec["objects"]:
+                continue
+            if spec != (store.get(sid) or {}).get("spec"):
+                changed.append(sid)
+            store[sid] = {"src": srcs[sid], "spec": spec, "made": time.time(), "edited": (feedback or "")[:300]}
+        project.data["scenes3d"] = store
+    project.save()
+    log(f"🧊 3D scenes edited: {', '.join(changed) or 'no change'} (${xv.usage_cost(res['usage']):.2f})")
+    msg = (f"{', '.join(changed)}: 3D scene{'s' if len(changed) > 1 else ''} changed." if changed
+           else "Claude left the 3D scenes as they were.")
+    return {"message": msg, "changed": changed}
+
+
+def payload(project, compiled: dict, n: Optional[int] = None) -> list:
+    """The up-to-date 3D scenes of a compiled version, with cue words turned
+    into on-screen seconds, for the page's film config."""
+    store = project.data.get("scenes3d") or {}
+    if not store:
+        return []
+    srcs = scene_sources(project, n)
+    shown = shown_scenes(project, n, compiled)
+    timeline = project.timeline()
+    pics = _xv().pictures_of(project.data)
+    out = []
+    for sl in (compiled or {}).get("slides") or []:
+        sid = sl.get("id")
+        rec = store.get(sid) or {}
+        if sl.get("kind") not in ("scene", "slide") or sl.get("host") or not rec or rec.get("keep") \
+                or rec.get("src") != srcs.get(sid) or sid not in shown:
+            continue
+        spec = rec.get("spec") or {}
+        t0, t1 = float(sl["t0"]), float(sl["t1"])
+        shift = _shift_of(sl, compiled)
+        n0, n1 = t0 - shift, t1 - shift
+
+        def when(at: str, fallback: float) -> float:
+            at = (at or "").strip()
+            if not at or at.lower() == "start":
+                return round(fallback, 3)
+            if at.startswith("+"):
+                try:
+                    return round(min(t1 - 0.3, t0 + float(at[1:])), 3)
+                except ValueError:
+                    return round(fallback, 3)
+            hit = timeline.find(at, floor=max(0.0, n0 - 0.6), limit=n1 + 2.0)
+            if not hit:
+                return round(fallback, 3)
+            return round(min(t1 - 0.3, max(t0, hit[0] + shift)), 3)
+
+        objs, index, prev = [], {}, t0
+        pic = pics.get(sid)
+        for o in spec.get("objects") or []:
+            if o.get("kind") == "picture" and not pic:
+                continue                    # the picture was taken off: no empty board
+            at = (o.get("at") or "").strip()
+            if at.startswith("+"):
+                # After the object before it (the scene start, for the first).
+                t = round(min(t1 - 0.3, prev + _num(at[1:], 0, 30, 0.4)), 3)
+            else:
+                t = when(at, prev + 0.4 if objs else t0 + 0.35)
+            prev = t
+            index[o["key"]] = len(objs)
+            objs.append({**{k: o.get(k) for k in ("kind", "x", "z", "lift", "size", "turn", "color", "label",
+                                                   "text", "logo", "shape", "enter", "loop")}, "t": round(t, 3)})
+            if o.get("kind") == "picture":
+                objs[-1]["aspect"] = round(max(1, int(pic.get("w") or 1)) / max(1, int(pic.get("h") or 1)), 4)
+        links = [{"a": index[ln["from"]], "b": index[ln["to"]], "style": ln.get("style") or "dots",
+                  "t": when(ln.get("at"), max(objs[index[ln["from"]]]["t"], objs[index[ln["to"]]]["t"]) + 0.3)}
+                 for ln in spec.get("links") or [] if ln.get("from") in index and ln.get("to") in index]
+        cams = [{"t": when(c.get("at"), t0), "focus": index.get(c.get("focus"), -1),
+                 "zoom": c.get("zoom") or 1, "orbit": c.get("orbit") or 0} for c in spec.get("camera") or []]
+        cams = sorted([c for c in cams if c["t"] >= t0 - 0.01], key=lambda c: c["t"])
+        if not cams or cams[0]["t"] > t0 + 0.01:
+            cams.insert(0, {"t": round(t0, 3), "focus": -1, "zoom": 1, "orbit": 0})
+        out.append({"id": sid, "t0": round(t0, 3), "t1": round(t1, 3), "kicker": spec.get("kicker") or "",
+                    "title": spec.get("title") or "", "objects": objs, "links": links, "camera": cams})
+    return out
