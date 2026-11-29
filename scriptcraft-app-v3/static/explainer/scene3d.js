@@ -1028,7 +1028,8 @@
             // The mat has a thickness (user, 2026-11-28: "a thicker edge ... a thin shadow"):
             // its sides a shade darker than its top, a shadow cast on the wood, and a soft
             // contact shadow just around its edges.
-            var MAT_T = 0.042, matTop = MAT_T + 0.0015;
+            // (0.042 looked like a board, user 2026-11-28: thinner, still a visible edge.)
+            var MAT_T = 0.016, matTop = MAT_T + 0.0015;
             var contact = new T.Mesh(new T.PlaneGeometry(SW + 0.3, SH + 0.3), new T.MeshBasicMaterial({
                 map: matShadowTex(), transparent: true, depthWrite: false, toneMapped: false }));
             contact.rotation.x = -Math.PI / 2;
@@ -1076,6 +1077,17 @@
                 var nb2 = box(0.95, 0.06, 1.25, 0xe0a84a, 2.5, 0.11, 0.92, scene);
                 nb2.rotation.y = 0.12;
             }
+            // Whatever stands where the mat is (a laptop's corner, a pencil) sits on top
+            // of it, not sunk into its edge (user, 2026-11-28).
+            var matX = (SW + 0.06) / 2, matZ0 = 0.1 - (SH + 0.06) / 2, matZ1 = 0.1 + (SH + 0.06) / 2;
+            scene.children.slice().forEach(function (o) {
+                if (o === sheetG || o === table || !o.isObject3D || o.isLight || o.isCamera) return;
+                var bb = new T.Box3().setFromObject(o);
+                if (bb.isEmpty() || bb.min.y > 0.2) return;
+                if (bb.max.x <= -matX || bb.min.x >= matX || bb.max.z <= matZ0 || bb.min.z >= matZ1) return;
+                o.position.y += MAT_T;
+                propItems.forEach(function (pi) { if (pi.g === o) pi.y += MAT_T; });
+            });
             stage.at = new T.Vector3(0, matTop, 0.1);
             stage.el = 0.93;
             stage.fill = 0.68;

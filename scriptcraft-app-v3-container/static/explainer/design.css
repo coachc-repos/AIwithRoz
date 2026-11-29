@@ -156,3 +156,11 @@ section.slide.has-article > * { visibility: hidden; }
     font-weight: 700; }
 .chat-caret { display: inline-block; width: 4px; height: 1.05em; margin-left: 3px; vertical-align: -0.15em; background: var(--gold); }
 
+/* The chat window up front while its prompt types (runtime.js chatFocus). */
+#xv-focus { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; z-index: 900; pointer-events: none;
+    display: none; }
+#xv-focus .xv-focus-dim { position: absolute; left: 0; top: 0; width: 100%; height: 100%; background: rgba(6, 8, 12, 0.42); }
+#xv-focus .xv-focus-card { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; display: flex;
+    align-items: center; justify-content: center; }
+#xv-focus .chatui { box-shadow: 0 30px 80px rgba(0, 0, 0, 0.55), 8px 10px 0 rgba(0, 0, 0, 0.3); }
+

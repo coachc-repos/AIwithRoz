@@ -7,6 +7,8 @@
      "description": "Giant 3D gold '3!' with red neon inlay on the left; host on the right, shocked, pointing at it with both hands; crimson background."},
     {"file": "9_gold_neon_public_figure.jpg", "layouts": ["big_number", "public_figure"], "host": false, "expression": "",
      "description": "Giant 3D gold '9' with red neon inlay on the left; a public figure on the right in a black t-shirt, slight smile, holding a white app-icon-style product logo toward the camera with both hands; crimson background. Same theme as '3!' with the host swapped for the figure."},
+    {"file": "launch_at_lunch_neon_public_figure.jpg", "layouts": ["headline_text", "public_figure"], "host": false, "expression": "",
+     "description": "'Launch at Lunch' in huge rounded letters on two lines, filled with a purple-blue-teal-orange-pink rainbow gradient and outlined in glowing neon, on the left; a public figure on the right in black and white, black t-shirt, slight smile, holding a pile of colorful 3D app-icon-style characters with simple dot or dash eyes toward the camera with both hands; soft gray studio background, darker on the left."},
     {"file": "broken_cracked_tablet.jpg", "layouts": ["headline_text"], "host": true, "expression": "worried",
      "description": "'BROKEN?' in huge white letters top-left; host on the right, worried, holding a cracked tablet whose glitching AI chip leaks black smoke; dark red-to-teal gradient with faint glitchy code lines."},
     {"file": "15_9_billion_money_arrow.jpg", "layouts": ["big_number"], "host": true, "expression": "shocked",

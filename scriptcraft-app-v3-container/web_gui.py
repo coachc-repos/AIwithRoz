@@ -4887,6 +4887,84 @@ IDEA_LANES = {
 }
 IDEA_LANE_DEFAULT = "auto"
 
+# --- Explainer / tutorial ideas (Format: "explainer") ------------------------
+# The default idea prompt makes every idea an opinionated take built on news
+# from the last IDEA_RECENCY_DAYS, and the channel playbook says to reframe
+# explainers and how-tos "as a fight, a bet, or a winner and a loser". So a plain
+# request such as "explain the AI terms people keep hearing" or "go through each
+# AI benchmark and explain it" came back as hot takes about who is winning
+# (user, 2026-11-29). This format teaches instead: no side, no verdict, no news
+# hook, and the playbook and model episode are left out; search is only for
+# getting today's names, versions, and scores right.
+IDEA_EXPLAINER_FORMATS = (
+    "  • 'Every ___ Explained' (walk through a whole set one at a time: every "
+    "major AI benchmark, every model family, every kind of AI agent)\n"
+    "  • 'N AI Terms You Keep Hearing' (a plain-words glossary: what each term "
+    "means, an everyday example, and why it matters)\n"
+    "  • 'How ___ Actually Works' (one idea, step by step, with a simple "
+    "picture or analogy)\n"
+    "  • '___ vs ___: What Is the Difference?' (two or three things people mix up)\n"
+    "  • 'Step-by-Step Tutorial' (do one real task from zero, with the exact "
+    "clicks and prompts)\n"
+    "  • '___ Explained in 5 Minutes' (the short version a beginner can repeat "
+    "to a friend)\n"
+    "  • 'How to Read ___' (make sense of a score, chart, leaderboard, or spec sheet)\n"
+    "  • 'Myths vs Facts' (common beliefs checked one by one)\n"
+)
+
+
+def _today_words() -> str:
+    import datetime as _dt
+    today = _dt.date.today()
+    return f"{today:%B} {today.day}, {today.year}"
+
+
+def _explainer_ideas_system(lane_block: str) -> str:
+    """System prompt for a batch of teaching ideas (Format: Explainer / tutorial)."""
+    return (
+        "You are the creative producer for @AIwithRoz, a YouTube channel about "
+        "AI for a general audience. This batch is TEACHING videos: explainers "
+        "and tutorials that make an AI subject clear to a beginner. An explainer "
+        "does not need to take a side, name winners and losers, or reach a "
+        "verdict, and it does not need a news hook: its value is that the viewer "
+        "understands something, or can do something, by the end. Stay true: no "
+        "invented facts, numbers, or quotes.\n\n"
+        + lane_block +
+        "FORMAT REQUIREMENT — EXPLAINER / TUTORIAL (this overrides every other "
+        "format): EVERY one of the 10 ideas MUST be a teaching video in one of "
+        "these explainer formats, and the set should use several of them:\n"
+        + IDEA_EXPLAINER_FORMATS + "\n"
+        "When the subject is a set of things (terms, benchmarks, tools, model "
+        "types), an idea can walk through the whole set one item at a time; say "
+        "how many items it covers in the title when natural ('12 AI Benchmarks "
+        "Explained').\n\n"
+        "TITLE CRAFT: clear first, then curious. Say exactly what the viewer "
+        "will learn, use a number when natural, keep the word 'AI' visible, and "
+        "aim for ~50–60 characters. A light curiosity hook is welcome ('… and "
+        "the Score You Can't Trust'), but the title must promise a clear "
+        "explanation, not a fight. Each idea needs a cold-open hook: a common "
+        "confusion, a surprising fact, or a question the viewer has asked "
+        "themselves. Make the ideas genuinely different from each other: no "
+        "near-duplicates.\n\n"
+        f"TODAY is {_today_words()}. Explainers are evergreen, so they do NOT "
+        "need to build on recent news. Use web search only to get the facts "
+        "current: the names, versions, scores, and leaders that are true today "
+        "(for example, which benchmarks the labs report now and which models top "
+        "them). Do not hunt for news, and do not turn an explainer into a news "
+        "reaction or a hot take."
+    )
+
+
+IDEA_EXPLAINER_BRIEF_FORMAT = (
+    "FORMAT (REQUIRED): This is a TEACHING EXPLAINER / TUTORIAL episode, not an "
+    "opinion piece. The brief MUST make that explicit: name every item the video "
+    "walks through, in order (every term, benchmark, step, or part), one item per "
+    "segment, each with what it is in plain words, an everyday example or "
+    "analogy, and why it matters to the viewer or how to read it. It builds "
+    "understanding step by step and ends with a short recap and one thing to "
+    "try, not a verdict.\n\n"
+)
+
 
 # Model used for the optional "final polish" pass on a finished script. Claude
 # Fable 5 is Anthropic's newest storytelling-tuned model; it rewrites the script
@@ -5267,8 +5345,8 @@ def _find_idea_batch(batch_id: str):
 
 
 def _save_idea_batch(user_request: str, ideas: list,
-                     source_document: dict = None) -> dict:
-    """Prepend a new {id, request, ideas, created_at} batch; cap the history.
+                     source_document: dict = None, idea_format: str = "") -> dict:
+    """Prepend a new {id, request, ideas, created_at[, idea_format]} batch; cap the history.
 
     `source_document`, when a file was attached, is {name, text} — the extracted
     document text (trimmed) so it can later ground the brief and be injected into
@@ -5279,6 +5357,8 @@ def _save_idea_batch(user_request: str, ideas: list,
         "ideas": ideas,
         "created_at": datetime.now().isoformat(timespec="seconds"),
     }
+    if idea_format:
+        batch["idea_format"] = idea_format
     if source_document and (source_document.get("text") or "").strip():
         batch["source_document"] = {
             "name": (source_document.get("name") or "attachment")[:200],
@@ -5678,6 +5758,11 @@ def api_ideas_generate():
         adj_urls = []
     adjacency = _youtube_adjacency_context(adj_urls) if adj_urls else []
 
+    # Optional idea FORMAT (structure). Forces every idea — and its downstream
+    # brief — into a list / "N levels of" / explainer shape. "auto" leaves it free.
+    idea_format = (data.get("idea_format") or "auto").strip().lower()
+    explainer = idea_format == "explainer"
+
     # By default, ground the brainstorm in the CURRENT top AI videos on YouTube
     # (pulled live at generation time). The request box is now optional.
     top_videos = _fetch_top_youtube_ai_titles(10)
@@ -5686,7 +5771,15 @@ def api_ideas_generate():
             f"  {i}. {v['title']}" + (f"  — {v['channel']}" if v.get('channel') else "")
             for i, v in enumerate(top_videos, 1)
         )
-        if has_request:
+        if explainer and not has_request:
+            trend_block = (
+                "CURRENT TOP AI VIDEOS ON YOUTUBE (most-viewed recent uploads, "
+                "pulled just now):\n" + _listing + "\n\n"
+                "Use these to spot the AI terms, tools, and ideas viewers keep "
+                "hearing about right now and would like explained plainly. Do "
+                "NOT restate these titles or turn them into hot takes.\n\n"
+            )
+        elif has_request:
             # A topic was given — trends are CONTEXT ONLY (tone/timeliness), they
             # must NOT pull ideas off the requested topic.
             trend_block = (
@@ -5713,10 +5806,12 @@ def api_ideas_generate():
             "YouTube right now and ground your ideas in what's resonating.\n\n"
         )
     if not user_request and not has_doc:
-        user_request = ("Trending AI episode ideas based on the current top AI "
-                        "videos on YouTube")
+        user_request = (
+            "AI explainer and tutorial ideas for the terms and tools viewers keep "
+            "hearing about" if explainer else
+            "Trending AI episode ideas based on the current top AI videos on YouTube")
 
-    system = (
+    system = _explainer_ideas_system(lane_block) if explainer else (
         "You are the creative producer for @AIwithRoz, a YouTube channel of "
         "provocative, opinionated videos about AI and the people and companies "
         "behind it (2026, general audience). Every idea takes a side on a "
@@ -5749,13 +5844,14 @@ def api_ideas_generate():
         + _channel_playbook_block()
         + _golden_reference_ideas_block(follow_ups=not has_request)
     )
+    fmt_name = "explainer formats" if explainer else "breakout formats"
     if has_request and not has_doc:
         # Topic lock: the producer's topic is the subject of ALL ideas. The brand
         # lane / formats / trends are only styling — never swap the subject.
         system += (
             "\n\nTOPIC LOCK: The producer has given a SPECIFIC TOPIC for this "
             "batch (below). Every one of the 10 ideas MUST be directly and "
-            "obviously about THAT topic. The brand lane, breakout formats, and "
+            f"obviously about THAT topic. The brand lane, {fmt_name}, and "
             "trending videos are ONLY styling and framing — never swap the "
             "subject for a different lane or for whatever is trending. "
             "Vary the angle and format across the 10 ideas; never the subject. "
@@ -5779,9 +5875,6 @@ def api_ideas_generate():
                "focus on." if user_request else "")
         )
 
-    # Optional idea FORMAT (structure). Forces every idea — and its downstream
-    # brief — into a list / "N levels of" shape. "auto" leaves format free.
-    idea_format = (data.get("idea_format") or "auto").strip().lower()
     if idea_format == "list":
         system += (
             "\n\nFORMAT REQUIREMENT — RANKED LIST / COUNTDOWN (this overrides "
@@ -5811,8 +5904,8 @@ def api_ideas_generate():
         topic_directive = topic_line + "\n"
         diversity_directive = (
             "Generate exactly 10 video episode ideas, ALL grounded in the "
-            "attached document's content. Map each to one of the breakout "
-            "formats and make the set diverse across FORMATS and ANGLES drawn "
+            f"attached document's content. Map each to one of the {fmt_name} "
+            "and make the set diverse across FORMATS and ANGLES drawn "
             "from the document — do not drift to unrelated AI topics or replace "
             "the document's subject with a trending one."
         )
@@ -5823,7 +5916,7 @@ def api_ideas_generate():
         )
         diversity_directive = (
             "Generate exactly 10 video episode ideas, ALL squarely about the "
-            "topic above. Map each to one of the breakout formats and make the "
+            f"topic above. Map each to one of the {fmt_name} and make the "
             "set diverse across FORMATS and ANGLES (not subjects). Do not drift "
             "to unrelated AI topics and do not replace the topic with a trending "
             "one."
@@ -5832,7 +5925,7 @@ def api_ideas_generate():
         topic_directive = f"Request: {user_request}\n\n"
         diversity_directive = (
             "Generate exactly 10 video episode ideas. Map each to one of the "
-            "breakout formats above, make the set genuinely diverse across "
+            f"{fmt_name} above, make the set genuinely diverse across "
             "formats and topics, and where it fits, ride the momentum of the "
             "current top AI videos listed"
         )
@@ -5845,12 +5938,16 @@ def api_ideas_generate():
            if adjacency else "") + ". Respond with ONLY a JSON "
         "array (no prose, no markdown fences) of 10 objects, each with:\n"
         '  "title": a scroll-stopping, click-worthy title (~50–60 chars, keep "AI" visible)\n'
-        '  "angle": one sentence naming the format + the cold-open hook / why it earns the click, '
-        'ending with the news it builds on and that news\'s date (e.g. "Builds on: <news>, <Mon D, YYYY>.")\n'
+        + ('  "angle": one sentence naming the format + the cold-open hook / what the viewer will '
+           'understand or be able to do by the end, ending with what it covers (e.g. "Covers: '
+           '<the terms, benchmarks, or steps it walks through>.")\n' if explainer else
+           '  "angle": one sentence naming the format + the cold-open hook / why it earns the click, '
+           'ending with the news it builds on and that news\'s date (e.g. "Builds on: <news>, <Mon D, YYYY>.")\n')
+        +
         "Return only the JSON array."
     )
-    logger.info("💡 Idea generation requested: %r (lane=%s, top_youtube=%d, adjacency=%d, doc=%s)",
-                user_request, lane_key, len(top_videos), len(adjacency),
+    logger.info("💡 Idea generation requested: %r (lane=%s, format=%s, top_youtube=%d, adjacency=%d, doc=%s)",
+                user_request, lane_key, idea_format, len(top_videos), len(adjacency),
                 idea_doc_name or "-")
 
     # Brainstorm with BOTH Claude Opus 5.5 and Grok (xAI), concurrently, so each
@@ -5935,7 +6032,8 @@ def api_ideas_generate():
         {"name": idea_doc_name, "text": idea_doc_text}
         if (has_doc and idea_doc_text.strip()) else None
     )
-    batch = _save_idea_batch(user_request, clean, source_document=source_document)
+    batch = _save_idea_batch(user_request, clean, source_document=source_document,
+                             idea_format=idea_format)
     logger.info("✅ Idea generation produced %d ideas (Claude=%d, Grok=%d; batch %s%s)",
                 len(clean), len(claude_ideas), len(grok_ideas), batch["id"][:8],
                 f", doc={idea_doc_name}" if source_document else "")
@@ -6027,8 +6125,32 @@ def api_ideas_describe():
             "that it escalates from basic to advanced, one level per segment, "
             "each a clear step up from the last.\n\n"
         )
+    elif idea_format == "explainer":
+        fmt_block = IDEA_EXPLAINER_BRIEF_FORMAT
 
+    explainer = idea_format == "explainer"
+    doc_rule = (
+        "\n\nSOURCE DOCUMENT: A file (shown at the start of the message) is "
+        "the basis for this episode. Ground the brief in its actual content "
+        "— its facts, arguments, examples, data, and story — and pull the "
+        "core message and 2026 touchpoints from it. Do not contradict it."
+        if doc_blocks else ""
+    )
+    # An explainer teaches: no side, no verdict, no news hook, and none of the
+    # channel playbook (which says to reframe explainers as a fight).
     system = (
+        "You are a creative director writing a production brief for a clear, "
+        "friendly TEACHING video about AI (an explainer or tutorial) for a "
+        "general 2026 audience. It explains; it does not argue: no side to take, "
+        "no winners and losers, no verdict. Every fact stays true, current, and "
+        "attributed. Match the example's exact structure precisely, but not its "
+        "opinionated voice.\n\n"
+        f"TODAY is {_today_words()}. Before writing, search to confirm the "
+        "current names, versions, numbers, and facts the video will teach, so "
+        "nothing in it is out of date. Every item in 2026 TOUCHPOINTS must be "
+        "current and carry its month and year."
+        + doc_rule
+    ) if explainer else (
         "You are a creative director writing a production brief for a "
         "provocative, opinionated YouTube video about AI/technology aimed at a "
         "general 2026 audience: it takes a clear side, names who wins and who "
@@ -6041,13 +6163,7 @@ def api_ideas_describe():
         "predictions has already begun, say so in the brief and build on what "
         "happened since."
         + _channel_playbook_block()
-        + (
-            "\n\nSOURCE DOCUMENT: A file (shown at the start of the message) is "
-            "the basis for this episode. Ground the brief in its actual content "
-            "— its facts, arguments, examples, data, and story — and pull the "
-            "core message and 2026 touchpoints from it. Do not contradict it."
-            if doc_blocks else ""
-        )
+        + doc_rule
     )
     user = (
         _adjacency_prompt_block(adjacency) +
@@ -6065,9 +6181,12 @@ def api_ideas_describe():
         "acknowledgement, no narration, no commentary about your process).\n\n"
         "Between the markers, use EXACTLY this structure, with no markdown "
         "headers other than the capitalized labels shown:\n"
-        "1. An opening paragraph (4–6 sentences) describing the episode in a "
-        "provocative, confident, momentum-building voice that states the side "
-        "the video takes and the verdict it builds to.\n"
+        + ("1. An opening paragraph (4–6 sentences) describing the episode in a "
+           "warm, clear, confident voice that says what the viewer will "
+           "understand or be able to do by the end.\n" if explainer else
+           "1. An opening paragraph (4–6 sentences) describing the episode in a "
+           "provocative, confident, momentum-building voice that states the side "
+           "the video takes and the verdict it builds to.\n") +
         "2. A blank line, then these four labeled blocks, each starting with the "
         "label in caps followed by a colon, in this order: TONE, CORE MESSAGE, "
         "LANGUAGE CUES, 2026 TOUCHPOINTS.\n\n"
@@ -11458,6 +11577,7 @@ def _xv_state(p) -> dict:
                        for t in _xv.look_test_list(p)],
         "transition_mode": _xv.transition_mode_key(None, d.get("transition_mode")),
         "sfx": d.get("sfx", True) is not False,
+        "typing_sound": _xv_typing_public(),
         "gap_fx": _xv.normalize_gaps(d.get("gap_fx")),
         "slide_fx": {k: _xv.slide_fx_key(v) for k, v in (d.get("slide_fx") or {}).items()
                      if _xv.slide_fx_key(v) != "auto"},
@@ -11761,9 +11881,53 @@ def explainer_preview(pid):
 _XV_SFX_CACHE: dict = {}
 
 
+def _xv_typing_public() -> Optional[dict]:
+    t = _xv.typing_sound()
+    return {k: t[k] for k in ("mode", "name", "seconds", "made")} if t else None
+
+
+@app.route("/api/explainer/sfx/typing", methods=["POST"])
+def explainer_sfx_typing():
+    """Your own typing sound for the channel (upload a file), or back to the
+    made one (reset). A short file is one keystroke; a longer one, typing."""
+    import shutil
+    import tempfile
+    if request.form.get("action") == "reset" or (request.get_json(silent=True) or {}).get("action") == "reset":
+        _xv.remove_typing_sound()
+        _XV_SFX_CACHE.pop("typing", None)
+        logger.info("⌨️ Typing sound: back to the made keystrokes")
+        return jsonify({"success": True, "typing_sound": None})
+    up = request.files.get("file")
+    if not up or not up.filename:
+        return jsonify({"success": False, "error": "Choose a sound file."}), 400
+    suffix = Path(up.filename).suffix.lower()
+    if suffix not in (".wav", ".mp3", ".m4a", ".aac", ".aif", ".aiff", ".flac", ".ogg"):
+        return jsonify({"success": False, "error": "Upload a WAV, MP3, M4A, AIFF, FLAC or OGG file."}), 400
+    tmp = Path(tempfile.mkdtemp(prefix="xv-typing-")) / f"up{suffix}"
+    up.save(tmp)
+    try:
+        t = _xv.save_typing_sound(tmp, Path(up.filename).name)
+    except _xv.YoutubeError as e:
+        return jsonify({"success": False, "error": str(e)}), 400
+    finally:
+        shutil.rmtree(tmp.parent, ignore_errors=True)
+    _XV_SFX_CACHE.pop("typing", None)
+    logger.info(f"⌨️ Typing sound: {t['name']} ({t['seconds']:.2f} s, "
+                + ("one keystroke, played on each letter)" if t["mode"] == "key" else "a typing recording)"))
+    return jsonify({"success": True, "typing_sound": _xv_typing_public()})
+
+
 @app.route("/api/explainer/sfx/<kind>.wav", methods=["GET"])
 def explainer_sfx(kind):
-    """A click sound (check / item) for the preview: the render mixes the same one."""
+    """A click sound (check / item) for the preview: the render mixes the same one.
+    "typing": the channel's own typing sound."""
+    if kind == "typing":
+        t = _xv.typing_sound()
+        if not t:
+            return jsonify({"success": False, "error": "No typing sound uploaded."}), 404
+        resp = send_file(t["file"], mimetype="audio/wav", conditional=True)
+        resp.headers["Cache-Control"] = "no-store"
+        return resp
     if kind not in _xv.SFX_KINDS:
         return jsonify({"success": False, "error": "Unknown sound."}), 404
     if kind not in _XV_SFX_CACHE:

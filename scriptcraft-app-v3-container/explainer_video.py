@@ -2176,31 +2176,167 @@ def sfx_wav_bytes(kind: str) -> bytes:
     return buf.getvalue()
 
 
-def sfx_track(events: list, start: float, dur: float, out: Path) -> int:
-    """A mono WAV `dur` seconds long with a click at each event ({t, kind},
-    video time) that falls in [start, start + dur). Returns how many."""
+# ---- Your own typing sound (user, 2026-11-28: the made keystrokes did not sound
+# right). A channel file like the intro / end clips. A short file is one
+# keystroke, played on each letter (a little higher or lower each time); a
+# longer one is a typing recording, played while each part of a prompt types
+# (from a different point each time, looped if needed, faded in and out).
+TYPING_KEY_MAX = 0.25        # seconds: a file this short is one keystroke
+TYPING_LUFS = -32.0          # a typing recording plays this loud (the narration is at -14; -26 then -30 were loud)
+TYPING_KEY_PEAK = 0.15       # a keystroke's peak
+TYPING_FADE = 0.012
+
+
+def typing_sound(root: Optional[Path] = None) -> dict:
+    """The channel's own typing sound: {mode: "key" | "loop", file, seconds, name, made}, or {}."""
+    folder = channel_root(root)
+    f, meta = folder / "typing.wav", folder / "typing.json"
+    if not f.is_file():
+        return {}
+    try:
+        m = json.loads(meta.read_text(encoding="utf-8")) if meta.is_file() else {}
+    except (OSError, ValueError):
+        m = {}
+    secs = float(m.get("seconds") or media_seconds(f))
+    return {"mode": "key" if secs <= TYPING_KEY_MAX else "loop", "file": str(f), "seconds": round(secs, 3),
+            "name": str(m.get("name") or "typing.wav")[:120], "made": float(m.get("made") or f.stat().st_mtime)}
+
+
+def save_typing_sound(src: Path, name: str = "", root: Optional[Path] = None) -> dict:
+    """Keep an uploaded typing sound for the channel: 48 kHz mono, a keystroke
+    starting right away at a set peak, a recording at TYPING_LUFS."""
+    folder = channel_root(root)
+    folder.mkdir(parents=True, exist_ok=True)
+    tmp = folder / "typing.part.wav"
+    try:
+        _run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-i", str(src), "-vn", "-ac", "1", "-ar", "48000",
+              "-af", "silenceremove=start_periods=1:start_threshold=-50dB", "-c:a", "pcm_s16le", str(tmp)])
+    except Exception as e:
+        tmp.unlink(missing_ok=True)
+        raise YoutubeError(f"That file could not be read as sound ({str(e)[:120]}).")
+    # It starts right on its first keystroke (a quiet lead-in made the sound come in
+    # after the letters had started; user 2026-11-28).
+    x = _wav_samples(tmp)
+    top = max((abs(v) for v in x), default=0.0)
+    if top > 0:
+        first = next(i for i, v in enumerate(x) if abs(v) >= 0.15 * top)
+        cut = max(0, first - int(0.008 * 48000))
+        if cut > 0:
+            trimmed = folder / "typing.trim.wav"
+            _run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-i", str(tmp), "-af",
+                  f"atrim=start_sample={cut},asetpts=PTS-STARTPTS", "-c:a", "pcm_s16le", str(trimmed)])
+            trimmed.replace(tmp)
+    secs = media_seconds(tmp)
+    if secs < 0.01:
+        tmp.unlink(missing_ok=True)
+        raise YoutubeError("That file has no sound in it.")
+    if secs > 60:
+        tmp.unlink(missing_ok=True)
+        raise YoutubeError("Use a typing sound up to a minute long.")
+    out = folder / "typing.wav"
+    if secs <= TYPING_KEY_MAX:          # one keystroke: set its peak
+        r = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", str(tmp), "-af",
+                            "astats=measure_perchannel=none:measure_overall=Peak_level", "-f", "null", "-"],
+                           capture_output=True, text=True)
+        found = re.findall(r"Peak level dB:\s*(-?[\d.]+)", r.stderr)
+        peak = float(found[-1]) if found else -6.0
+        gain = 20 * math.log10(TYPING_KEY_PEAK) - peak
+        _run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-i", str(tmp), "-af", f"volume={gain:.2f}dB",
+              "-c:a", "pcm_s16le", str(out)])
+    else:                               # a recording: set its loudness, peaks limited
+        _run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-i", str(tmp), "-af",
+              f"loudnorm=I={TYPING_LUFS}:TP=-3:LRA=11,aresample=48000", "-ac", "1", "-c:a", "pcm_s16le", str(out)])
+    tmp.unlink(missing_ok=True)
+    meta = {"name": (name or Path(src).name)[:120], "seconds": round(media_seconds(out), 3), "made": time.time()}
+    (folder / "typing.json").write_text(json.dumps(meta), encoding="utf-8")
+    return typing_sound(root)
+
+
+def remove_typing_sound(root: Optional[Path] = None) -> None:
+    folder = channel_root(root)
+    for name in ("typing.wav", "typing.json"):
+        (folder / name).unlink(missing_ok=True)
+
+
+def _wav_samples(path: Path) -> list:
+    """A mono 16-bit WAV's samples as floats (-1..1)."""
     import wave
-    clicks = {k: [struct.pack("<h", int(max(-1.0, min(1.0, v)) * 32767)) for v in sfx_click(k)] for k in SFX_KINDS}
+    with wave.open(str(path), "rb") as w:
+        raw = w.readframes(w.getnframes())
+    a = array.array("h")
+    a.frombytes(raw[:len(raw) // 2 * 2])
+    return [v / 32768.0 for v in a]
+
+
+def _repitch(x: list, rate: float) -> list:
+    """x played `rate` times as fast (linear resampling): a key a little higher or lower."""
+    n = max(1, int(len(x) / rate))
+    out = []
+    for i in range(n):
+        f = i * rate
+        j = int(f)
+        if j + 1 >= len(x):
+            break
+        out.append(x[j] + (x[j + 1] - x[j]) * (f - j))
+    return out
+
+
+def sfx_track(events: list, start: float, dur: float, out: Path, typing: Optional[dict] = None) -> int:
+    """A mono WAV `dur` seconds long with the sounds at their moments ({t, kind
+    [, dur]}, video time) in [start, start + dur). Keystrokes use the made keys,
+    or the channel's own keystroke (`typing` mode "key"); with its own typing
+    recording (mode "loop") a "typing" stretch plays it instead of the keys.
+    Returns how many sounds went in."""
+    import wave
+    typing = typing if typing is not None else typing_sound()
+    mode = (typing or {}).get("mode") or ""
+    sounds = {k: sfx_click(k) for k in SFX_KINDS}
+    if mode == "key":
+        own = _wav_samples(Path(typing["file"]))
+        for k, rate in (("key1", 1.0), ("key2", 1.045), ("key3", 0.96), ("space", 0.9)):
+            sounds[k] = _repitch(own, rate)
+    loop = _wav_samples(Path(typing["file"])) if mode == "loop" else []
     total = int(round(float(dur) * SFX_SR))
-    pos, n = 0, 0
-    evs = sorted((float(e.get("t") or 0) - float(start), e.get("kind") or "check") for e in events or [])
+    buf = array.array("h", bytes(2 * total))     # silence; sounds are added where they play
+
+    def add(i: int, v: float) -> None:
+        buf[i] = max(-32768, min(32767, buf[i] + int(v * 32767)))
+    n = 0
+    for e in sorted(events or [], key=lambda x: float(x.get("t") or 0)):
+        kind = e.get("kind") or "check"
+        at = int(round((float(e.get("t") or 0) - float(start)) * SFX_SR))
+        if kind == "typing":
+            if not loop:
+                continue
+            length = min(int(round(float(e.get("dur") or 0) * SFX_SR)), total - max(0, at))
+            if at < 0 or length <= 0:
+                continue
+            fade = int(TYPING_FADE * SFX_SR)
+            # From the top of the recording (its first keystroke) each time, looped if needed:
+            # a point picked at random could fall in a pause, so the sound began late.
+            for i in range(length):
+                add(at + i, loop[i % len(loop)] * min(1.0, (i + 1) / fade, (length - i) / fade))
+            n += 1
+            continue
+        if loop and (kind.startswith("key") or kind == "space"):
+            continue                      # the recording plays instead
+        x = sounds.get(kind) or sounds["check"]
+        if at < 0 or at >= total:
+            continue
+        for i, v in enumerate(x[:total - at]):
+            add(at + i, v)
+        n += 1
     with wave.open(str(out), "wb") as w:
         w.setnchannels(1)
         w.setsampwidth(2)
         w.setframerate(SFX_SR)
-        for k, (t, kind) in enumerate(evs):
-            at = int(round(t * SFX_SR))
-            if at < pos or at >= total:
-                continue
-            w.writeframes(b"\x00\x00" * (at - pos))
-            nxt = int(round(evs[k + 1][0] * SFX_SR)) if k + 1 < len(evs) else total
-            frames = clicks.get(kind) or clicks["check"]
-            frames = frames[:max(0, min(len(frames), nxt - at, total - at))]
-            w.writeframes(b"".join(frames))
-            pos, n = at + len(frames), n + 1
-        if pos < total:
-            w.writeframes(b"\x00\x00" * (total - pos))
+        w.writeframes(buf.tobytes())
     return n
+
+
+def hash_unit(text: str) -> float:
+    """0..1 from a string, the same every time."""
+    return int(hashlib.sha1(text.encode("utf-8")).hexdigest()[:8], 16) / 0xFFFFFFFF
 
 
 async def _sfx_events_async(page: Path) -> list:

@@ -630,6 +630,83 @@
 
     // The letters of a typed element, in order: [{node, full, owner}] (owner: the
     // inline element holding that text, hidden until its first letter is typed).
+    // A chat window a prompt types into comes up front and center, larger, over a
+    // dimmed and blurred background (user, 2026-11-28: "so you can see it
+    // better"): it rises from its place on the slide as it appears, stays while
+    // the prompt types and FOCUS_READ after, then flies back into its place and
+    // the slide holds there FOCUS_PLACE before the next one (the user asked for
+    // that pause). A copy of it is shown up front; it types along with the one
+    // on the slide.
+    var FOCUS_IN = 0.55, FOCUS_OUT = 0.7, FOCUS_READ = 1.2, FOCUS_PLACE = 1.4, FOCUS_W = 1500, FOCUS_BLUR = 14;
+    var focusEl = null, focusFor = null, focusCopy = null;
+    function chatOf(s) {
+        if (s.chatSeen) return s.chat;
+        s.chatSeen = true;
+        s.chat = s.el.querySelector('.chatui');
+        if (!s.chat) return null;
+        prep(s);
+        var t = null, typed = null;
+        s.items.forEach(function (it) {
+            if (it.e === s.chat || it.e.contains(s.chat) || s.chat.contains(it.e)) t = t === null ? it.t : Math.min(t, it.t);
+            if (it.main === 'type' && s.chat.contains(it.e)) typed = Math.max(typed === null ? 0 : typed, it.t + it.dur);
+        });
+        s.chatT = t === null ? s.t0 + 0.15 : t;
+        // Back into place after the typing and a moment to read it, leaving FOCUS_PLACE on the slide.
+        var out = Math.min(s.t1 - FOCUS_PLACE - FOCUS_OUT, (typed === null ? s.t1 : typed) + FOCUS_READ);
+        s.chatOut = Math.max(out, s.chatT + FOCUS_IN + 0.2);
+        return s.chat;
+    }
+    // Where the chat window sits on the slide, in stage pixels (its centre and width).
+    function placeOf(el) {
+        var st = stage.getBoundingClientRect(), r = el.getBoundingClientRect(), k = st.width / 1920 || 1;
+        return { x: (r.left + r.width / 2 - st.left) / k, y: (r.top + r.height / 2 - st.top) / k, w: r.width / k };
+    }
+    function chatFocus(t) {
+        var on = null;
+        for (var i = 0; i < slides.length; i++) {
+            var s = slides[i];
+            if (t < s.t0 || t >= s.t1 || !chatOf(s)) continue;
+            if (t >= s.chatT && t < s.chatOut + FOCUS_OUT) { on = s; break; }
+        }
+        if (focusFor && focusFor !== on) { focusFor.chat.style.visibility = ''; focusFor = null; }
+        if (!on) { if (focusEl) focusEl.style.display = 'none'; return; }
+        if (!focusEl) {
+            focusEl = document.createElement('div');
+            focusEl.id = 'xv-focus';
+            focusEl.innerHTML = '<div class="xv-focus-dim"></div><div class="xv-focus-card"></div>';
+            stage.appendChild(focusEl);
+        }
+        var card = focusEl.lastChild, dim = focusEl.firstChild;
+        if (focusFor !== on) {
+            var w = on.chat.offsetWidth || parseFloat(on.chat.style.width) || 1240;
+            focusCopy = on.chat.cloneNode(true);
+            focusCopy.removeAttribute('data-anim');
+            focusCopy.style.cssText = 'position:relative; left:auto; top:auto; flex:none; width:' + w + 'px; opacity:1; transform-origin:50% 50%; visibility:visible;';
+            card.innerHTML = '';
+            card.appendChild(focusCopy);
+            card.__w = w;
+            card.__k = Math.min(1.4, FOCUS_W / w);
+            focusFor = on;
+        }
+        // It types along with the one on the slide (its letters and cursor).
+        var src = on.chat.querySelector('.chat-text'), dst = focusCopy.querySelector('.chat-text');
+        if (src && dst && dst.innerHTML !== src.innerHTML) dst.innerHTML = src.innerHTML;
+        // up: 0 in its place on the slide, 1 up front.
+        var pin = clamp((t - on.chatT) / FOCUS_IN, 0, 1), pout = clamp((t - on.chatOut) / FOCUS_OUT, 0, 1);
+        var up = t < on.chatOut ? E.inout(pin) : 1 - E.inout(pout);
+        var home = placeOf(on.chat), K = card.__k, tk = home.w / (card.__w || 1);
+        var x = (home.x - 960) * (1 - up), y = (home.y - 540) * (1 - up), sc = tk + (K - tk) * up;
+        focusEl.style.display = 'block';
+        dim.style.opacity = up.toFixed(3);
+        var blur = 'blur(' + (FOCUS_BLUR * up).toFixed(2) + 'px)';
+        dim.style.backdropFilter = blur;
+        dim.style.webkitBackdropFilter = blur;
+        focusCopy.style.transform = 'translate(' + x.toFixed(1) + 'px,' + y.toFixed(1) + 'px) scale(' + sc.toFixed(4) + ')';
+        // Handed back to the one on the slide as it lands (and taken from it as it rises).
+        var hand = t < on.chatOut ? clamp(pin / 0.15, 0, 1) : clamp((1 - pout) / 0.15, 0, 1);
+        card.style.opacity = hand.toFixed(3);
+        on.chat.style.visibility = hand >= 0.999 ? 'hidden' : '';
+    }
     function prepType(e) {
         var walker = document.createTreeWalker(e, NodeFilter.SHOW_TEXT, null), n, nodes = [], total = 0;
         while ((n = walker.nextNode())) {
@@ -1431,6 +1508,7 @@
         placeDemos(t);
         if (window.XVFx) XVFx.overlay(fx);
         placeBookends(t);
+        chatFocus(t);
         drawBg(t, holes, frame);
         placeHost(holes, t, frame);
         placeFrame(frame, frame ? (holes.pip || 0) : 0);
@@ -1881,7 +1959,9 @@
             s.items.forEach(function (it) {
                 if (!(it.t >= s.t0 - 0.05 && it.t < s.t1)) return;
                 if (it.main === 'type' && it.typing) {
-                    // A keystroke for every letter as it is typed (a space bar for spaces).
+                    // The whole stretch (a typing recording plays across it, when the channel
+                    // has one) and a keystroke for every letter (a space bar for spaces).
+                    keys.push({ t: +it.t.toFixed(3), kind: 'typing', dur: +Math.max(0.05, Math.min(it.dur, s.t1 - it.t)).toFixed(3) });
                     var full = it.typing.nodes.map(function (x) { return x.full; }).join('');
                     for (var i = 0; i < full.length; i++) {
                         var kt = it.t + (i + 0.5) / Math.max(1, full.length) * it.dur;

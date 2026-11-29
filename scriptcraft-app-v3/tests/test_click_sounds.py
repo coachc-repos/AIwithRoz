@@ -51,6 +51,13 @@ def pcm(path: Path) -> array.array:
     return a
 
 
+def lufs(path: Path) -> float:
+    import re
+    r = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", str(path), "-af", "ebur128", "-f", "null", "-"],
+                       capture_output=True, text=True)
+    return float(re.findall(r"I:\s+(-?[\d.]+) LUFS", r.stderr)[-1])
+
+
 def peak_db(a, t0: float, t1: float) -> float:
     seg = a[int(t0 * 48000):int(t1 * 48000)]
     return 20 * math.log10(max(1, max((abs(v) for v in seg), default=1)) / 32768)
@@ -79,6 +86,7 @@ def check_typing() -> None:
     page = xv.write_page(p, comp, "render", "render.html")
     ev = xv.sfx_events(page)
     keys = [e for e in ev if e["kind"].startswith("key") or e["kind"] == "space"]
+    assert len([e for e in ev if e["kind"] == "typing"]) == 2, "a stretch for each typed part"
     text = "Here is my idea: [your idea]. Act as my bot."
     assert len(keys) == len(text), (len(keys), len(text))
     assert sum(1 for e in keys if e["kind"] == "space") == text.count(" ")
@@ -93,20 +101,77 @@ def check_typing() -> None:
         async with xv._Chrome(exe, new) as ch:
             await ch.open(page, 0.25)
             out = []
-            for t in (first - 0.1, first + 0.4, first + 1.6):
+            for t in (first - 0.1, first + 0.4, first + 1.6, s1["t0"] + 0.02):
                 await ch.evaluate(f"window.__seek({t:.3f})")
                 out.append(await ch.evaluate("JSON.stringify([document.querySelector('#s01 .chat-text').textContent, "
                                              "!!document.querySelector('#s01 .chat-caret') && document.querySelector('#s01 .chat-caret').style.display !== 'none', "
-                                             "document.querySelector('#s01 .slot').style.display])"))
+                                             "document.querySelector('#s01 .slot').style.display, "
+                                             "(document.getElementById('xv-focus') || {style: {}}).style.display || '', "
+                                             "((document.querySelector('#xv-focus .chat-text') || {}).textContent || ''), "
+                                             "document.querySelector('#s01 .chatui').style.visibility])"))
             return [json.loads(x) for x in out]
-    before, mid, later = asyncio.run(look())
+    before, mid, later, start = asyncio.run(look())
     assert before[0] == "" and not before[1], before
     assert 0 < len(mid[0]) < 17 and mid[1] and mid[2] == "none", mid
     assert later[0].startswith("Here is my idea: [your idea]") and later[2] == "", later
-    print(f"ok    a prompt types into a chat window: {len(keys)} keystrokes, the cursor after the letters, [your idea] when reached")
+    # Up front: a copy of the chat window, centered over a blurred background, typing along; the one on
+    # the slide hidden meanwhile. Not before it appears.
+    assert start[3] in ("", "none") and start[5] != "hidden", start                 # not before the window appears
+    assert before[3] == "block" and before[4] == "", before                       # up front, nothing typed yet
+    assert mid[3] == "block" and mid[4] == mid[0] and mid[5] == "hidden", mid
+    assert later[3] == "block" and later[4] == later[0], later
+    css = (ROOT / APPS[0] / "static" / "explainer" / "design.css").read_text(encoding="utf-8")
+    js = (ROOT / APPS[0] / "static" / "explainer" / "runtime.js").read_text(encoding="utf-8")
+    assert "#xv-focus .xv-focus-card" in css and "function chatFocus(t)" in js and "dim.style.backdropFilter = blur;" in js
+    print(f"ok    a prompt types into a chat window, up front over a blurred background: {len(keys)} keystrokes, the cursor after the letters, [your idea] when reached")
+
+
+def check_own_typing() -> None:
+    """Your own typing sound (channel): a short file is one keystroke played on
+    each letter, a longer one a typing recording played across each typing
+    stretch; set to a level under the narration; reset to the made keys."""
+    root = Path(tempfile.mkdtemp(prefix="xv-own-typing-"))
+    work = Path(tempfile.mkdtemp(prefix="xv-own-typing-w-"))
+    key = work / "key.wav"
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono:d=0.05", "-f", "lavfi", "-i",
+                    "sine=frequency=1200:sample_rate=44100:duration=0.04", "-filter_complex", "[0][1]concat=n=2:v=0:a=1",
+                    str(key)], check=True)
+    t = xv.save_typing_sound(key, "my key.wav", root=root)
+    assert t["mode"] == "key" and t["seconds"] < 0.06 and t["name"] == "my key.wav", t     # leading silence trimmed
+    a = pcm(Path(t["file"]))
+    assert abs(max(abs(v) for v in a) / 32768 - xv.TYPING_KEY_PEAK) < 0.02
+    evs = [{"t": 1.0, "kind": "key1"}, {"t": 1.2, "kind": "key2"}, {"t": 1.4, "kind": "typing", "dur": 0.5}]
+    out = work / "k.wav"
+    assert xv.sfx_track(evs, 0.0, 2.0, out, typing=t) == 2, "keys from your file; no stretch for one keystroke"
+    b = pcm(out)
+    assert peak_db(b, 1.0, 1.03) > 20 * math.log10(xv.TYPING_KEY_PEAK) - 1.5 and peak_db(b, 1.45, 1.9) < -80
+    loop = work / "typing.wav"
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i",
+                    "aevalsrc='0.5*sin(2*PI*900*t)*lt(mod(t,0.12),0.02)':s=44100:d=3", str(loop)], check=True)
+    t2 = xv.save_typing_sound(loop, "typing.wav", root=root)
+    assert t2["mode"] == "loop" and 2.5 < t2["seconds"] < 3.1, t2
+    lu = lufs(Path(t2["file"]))
+    assert abs(lu - xv.TYPING_LUFS) < 2.5, lu
+    out2 = work / "l.wav"
+    assert xv.sfx_track(evs, 0.0, 2.0, out2, typing=t2) == 1, "the recording plays; the keys do not"
+    c = pcm(out2)
+    assert peak_db(c, 1.0, 1.35) < -80 and peak_db(c, 1.45, 1.85) > -30 and peak_db(c, 1.95, 2.0) < -80
+    xv.remove_typing_sound(root=root)
+    assert xv.typing_sound(root=root) == {}
+    for app in APPS:
+        html = (ROOT / app / "templates" / "index.html").read_text(encoding="utf-8")
+        for needle in ("function _xvTypingRender(t)", "async function xvTypingUpload(input)", "async function xvTypingReset()",
+                       "if (keyish && mode === 'loop') return;", "src.loop = true;"):
+            assert needle in html, needle
+        gui = (ROOT / app / "web_gui.py").read_text(encoding="utf-8")
+        assert '@app.route("/api/explainer/sfx/typing", methods=["POST"])' in gui and '"typing_sound": _xv_typing_public(),' in gui
+        js = (ROOT / app / "static" / "explainer" / "runtime.js").read_text(encoding="utf-8")
+        assert "kind: 'typing', dur:" in js
+    print("ok    your own typing sound: one keystroke on each letter, or a typing recording across each stretch; reset")
 
 
 def main() -> None:
+    check_own_typing()
     check_typing()
     # The sounds: short, peak-limited, the check louder than the tick, the same every time.
     c, i = xv.sfx_click("check"), xv.sfx_click("item")
@@ -177,7 +242,7 @@ def main() -> None:
         s3 = (ROOT / app / "static" / "explainer" / "scene3d.js").read_text(encoding="utf-8")
         assert "var W = 1024, H = 1024;" in s3 and "seeded(20261128)" in s3 and "_wood.repeat.set(3, 2);" in s3
         assert "scene.background = new T.Color(0x6e5344);" not in s3
-        assert "var MAT_T = 0.042, matTop = MAT_T + 0.0015;" in s3 and "matBox.castShadow = true;" in s3 and "function matShadowTex()" in s3
+        assert "var MAT_T = 0.016, matTop = MAT_T + 0.0015;" in s3 and "o.position.y += MAT_T;" in s3 and "matBox.castShadow = true;" in s3 and "function matShadowTex()" in s3
         dcss = (ROOT / app / "static" / "explainer" / "design.css").read_text(encoding="utf-8")
         assert ".chatui .chat-input" in dcss and ".chat-caret" in dcss
         assert "type (the text types out letter by letter" in (ROOT / app / "explainer_video.py").read_text(encoding="utf-8")

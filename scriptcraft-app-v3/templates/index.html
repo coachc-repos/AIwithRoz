@@ -1504,8 +1504,9 @@
                     </select>
                     <span style="color:#94a3b8; font-size:0.8em;">Auto no longer forces career/resume ideas.</span>
                     <label for="ideaGenFormat" style="color:#cbd5e1; font-size:0.85em; white-space:nowrap; margin-left:6px;">Format</label>
-                    <select id="ideaGenFormat" style="padding:7px 10px; background:#1e293b; color:#e2e8f0; border:1px solid #334155; border-radius:6px; font-size:0.85em;" title="Force every idea (and its brief) into a structure.">
+                    <select id="ideaGenFormat" style="padding:7px 10px; background:#1e293b; color:#e2e8f0; border:1px solid #334155; border-radius:6px; font-size:0.85em;" title="Force every idea (and its brief) into a structure. Explainer / tutorial makes plain teaching videos: no side, no verdict, no news hook needed.">
                         <option value="auto" selected>Any format</option>
+                        <option value="explainer">Explainer / tutorial (&quot;Every AI Benchmark Explained&quot;, AI terms, how it works)</option>
                         <option value="list">Lists / countdown (&quot;Top 10 AI Tools&quot;)</option>
                         <option value="levels">&quot;N levels of…&quot; (&quot;The 7 Levels of…&quot;)</option>
                     </select>
@@ -1595,6 +1596,13 @@
                 _ideaGenState.selectedIndex = -1;
                 _ideaGenState.batchId = b.id || '';
                 _ideaGenState.sourceDocName = (b.source_document && b.source_document.name) || '';
+                // Bring back the batch's format so its briefs keep the same shape
+                // (batches saved before 2026-11-29 have none: leave the picker).
+                const _fmtSel = document.getElementById('ideaGenFormat');
+                if (b.idea_format && _fmtSel && [..._fmtSel.options].some(o => o.value === b.idea_format)) {
+                    _ideaGenState.ideaFormat = b.idea_format;
+                    _fmtSel.value = b.idea_format;
+                }
                 document.getElementById('ideaGenRequest').value = b.request || '';
                 renderIdeas();
                 document.getElementById('ideaGenUseRow').style.display = 'none';
@@ -4044,6 +4052,7 @@
                                     <option value="off">transitions off</option>
                                 </select>
                                 <label title="A crisp click as a checkmark pops in and a soft tick as each item of a list comes in (in the preview and the render)" style="display:flex; align-items:center; gap:4px; font-size:0.75em; color:#94a3b8; cursor:pointer;"><input type="checkbox" id="xvSfx" checked onchange="xvSfxToggle(this.checked)"> 🔊 Click sounds</label>
+                                <span id="xvTypingSound" style="display:flex; align-items:center; gap:6px; font-size:0.85em; color:#cbd5e1;"></span>
                                 <span id="xvChecking" style="font-size:0.72em; color:#64748b; align-self:center;"></span>
                             </div>
                             <div id="xvEmphasis"></div>
@@ -13030,6 +13039,7 @@ Thank you for watching!`;
             if (fxMode && document.activeElement !== fxMode) fxMode.value = s.transition_mode || 'full';
             const sfxBox = document.getElementById('xvSfx');
             if (sfxBox) sfxBox.checked = s.sfx !== false;
+            _xvTypingRender(s.typing_sound);
             const clipN = ((s.youtube || {}).clips || []).filter(c => c.status !== 'none').length;
             const clipCount = document.getElementById('xvClipCount');
             if (clipCount) clipCount.textContent = clipN ? '(' + clipN + ')' : '';
@@ -14844,7 +14854,8 @@ Thank you for watching!`;
                 _xv.end = d.end !== undefined ? +d.end : _xv.dur;
                 _xv.slides = d.slides || [];
                 _xv.sfx = d.sfx || [];
-                [...new Set(_xv.sfx.map(e => e.kind))].forEach(_xvSfxBuf);
+                [...new Set(_xv.sfx.map(e => e.kind))].forEach(k => { if (k !== 'typing') _xvSfxBuf(k); });
+                if ((_xv.state || {}).typing_sound) _xvSfxBuf('typing');
                 _xvRenderMarks();
                 if (_xv.t < _xv.start || _xv.t > _xv.end) {
                     _xv.t = _xv.start;
@@ -15332,6 +15343,41 @@ Thank you for watching!`;
         async function xvHostShare(v) { await _xvApply(await _xvPost(_xvApi('/host'), { share: v })); }
         async function xvLook(key, v) { const body = {}; body[key] = v; await _xvApply(await _xvPost(_xvApi('/host'), body)); }
         async function xvTransitionMode(v) { await _xvApply(await _xvPost(_xvApi('/transitions'), { mode: v })); }
+        function _xvTypingRender(t) {
+            const el = document.getElementById('xvTypingSound');
+            if (!el) return;
+            el.innerHTML = '⌨️ Typing sound: ' + (t ? _xvEsc(t.name) + ' (' + (t.mode === 'key' ? 'one keystroke, on each letter' : 'typing, ' + (+t.seconds).toFixed(1) + ' s') + ')' : 'built-in')
+                + ' <label class="xv-btn small" title="Your own typing sound for the channel. A short file is one keystroke (played on each letter); a longer one is a typing recording (played while a prompt types).">⬆️ Upload your WAV'
+                + '<input type="file" accept="audio/*,.wav,.mp3,.m4a,.aif,.aiff,.flac,.ogg" style="display:none;" onchange="xvTypingUpload(this)"></label>'
+                + (t ? ' <button class="xv-btn small" title="Back to the built-in keystrokes" onclick="xvTypingReset()">Reset</button>' : '');
+        }
+        async function _xvTypingSaved(d, okText) {
+            if (!d.success) { _xvStatus('❌ ' + _xvEsc(d.error || 'Could not save it.'), '#f87171'); return; }
+            _xv.sfxBufs = {};                 // load the sounds again
+            if (_xv.state) _xv.state.typing_sound = d.typing_sound;
+            _xvTypingRender(d.typing_sound);
+            _xvStatus(okText, '#34d399');
+        }
+        async function xvTypingUpload(input) {
+            const f = input.files && input.files[0];
+            if (!f) return;
+            const fd = new FormData();
+            fd.append('file', f);
+            _xvStatus('<span class="xv-spin"></span>Saving your typing sound…', '#fbbf24');
+            let d;
+            try { d = await (await fetch('/api/explainer/sfx/typing', { method: 'POST', body: fd })).json(); }
+            catch (e) { d = { success: false, error: e.message }; }
+            input.value = '';
+            const t = d.typing_sound || {};
+            await _xvTypingSaved(d, '⌨️ Typing sound saved for the channel: ' + _xvEsc(t.name || '') + (t.mode === 'key'
+                ? ' plays on each letter as a prompt types.' : ' plays while a prompt types.') + ' The 4K render uses it too.');
+        }
+        async function xvTypingReset() {
+            let d;
+            try { d = await (await fetch('/api/explainer/sfx/typing', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'reset' }) })).json(); }
+            catch (e) { d = { success: false, error: e.message }; }
+            await _xvTypingSaved(d, '⌨️ Back to the built-in keystrokes.');
+        }
         async function xvSfxToggle(on) { await _xvApply(await _xvPost(_xvApi('/transitions'), { sfx: !!on })); }
         // Click sounds the preview plays where the page lists them (__xvSfx in runtime.js):
         // a click on a checkmark, a tick on a list item, as the clock passes each one.
@@ -15344,23 +15390,49 @@ Thank you for watching!`;
             const AC = window.AudioContext || window.webkitAudioContext;
             if (!AC) return null;
             try { _xv.actx = _xv.actx || new AC(); } catch (e) { return null; }
-            fetch('/api/explainer/sfx/' + kind + '.wav').then(r => r.arrayBuffer())
+            const ts = (_xv.state || {}).typing_sound;
+            fetch('/api/explainer/sfx/' + kind + '.wav' + (kind === 'typing' && ts ? '?v=' + Math.round(ts.made || 0) : '')).then(r => r.arrayBuffer())
                 .then(b => _xv.actx.decodeAudioData(b)).then(buf => { _xv.sfxBufs[kind] = buf; }).catch(() => {});
             return null;
         }
         function _xvSfxPlay(from, to) {
             const s = _xv.state || {};
             if (s.sfx === false || _xv.muted || !(to > from) || to - from > 0.3) return;
+            // Your own typing sound: one keystroke on each letter (a little higher or lower
+            // each time), or a typing recording across each typing stretch.
+            const ts = s.typing_sound, mode = ts ? ts.mode : '';
+            const RATE = { key1: 1, key2: 1.045, key3: 0.96, space: 0.9 };
             (_xv.sfx || []).forEach(e => {
                 if (!(e.t > from && e.t <= to)) return;
-                const buf = _xvSfxBuf(e.kind);
+                const keyish = /^key|^space$/.test(e.kind);
+                if (e.kind === 'typing') {
+                    const lb = mode === 'loop' ? _xvSfxBuf('typing') : null;
+                    if (!lb || !_xv.actx || _xv.actx.state !== 'running') return;
+                    const src = _xv.actx.createBufferSource(), g = _xv.actx.createGain(), now = _xv.actx.currentTime;
+                    const dur = Math.max(0.05, +e.dur || 0);
+                    src.buffer = lb;
+                    src.loop = true;
+                    g.gain.setValueAtTime(0, now);
+                    g.gain.linearRampToValueAtTime(1, now + 0.01);
+                    g.gain.setValueAtTime(1, now + Math.max(0.03, dur - 0.03));
+                    g.gain.linearRampToValueAtTime(0, now + dur);
+                    src.connect(g).connect(_xv.actx.destination);
+                    src.start(now, 0);                  // from its first keystroke, as the render does
+                    src.stop(now + dur + 0.02);
+                    return;
+                }
+                if (keyish && mode === 'loop') return;           // the recording plays instead
+                const kind = keyish && mode === 'key' ? 'typing' : e.kind;
+                const buf = _xvSfxBuf(kind);
                 if (buf && _xv.actx && _xv.actx.state === 'running') {
                     const src = _xv.actx.createBufferSource();
                     src.buffer = buf;
+                    if (kind === 'typing') src.playbackRate.value = RATE[e.kind] || 1;
                     src.connect(_xv.actx.destination);
                     src.start();
                     return;
                 }
+                if (kind === 'typing') return;
                 _xv.sfxEls = _xv.sfxEls || {};
                 const base = _xv.sfxEls[e.kind] = _xv.sfxEls[e.kind] || Object.assign(new Audio('/api/explainer/sfx/' + e.kind + '.wav'), { preload: 'auto' });
                 base.cloneNode().play().catch(() => {});
