@@ -32,7 +32,10 @@ RUN pip install --upgrade pip && pip install -r requirements.txt
 # App source
 # explainer_video.py: the explainer pipeline web_gui imports (plan, build and
 # preview work here; rendering needs Chrome, which the image does not ship).
-COPY container_app.py web_gui.py explainer_video.py ./
+# Every explainer_*.py module: explainer_video imports the others (imagery,
+# articles, brands, styles, scenes, scenes3d); copying only explainer_video.py
+# crashed the 2026-11-29 image at boot.
+COPY container_app.py web_gui.py explainer_*.py ./
 COPY templates/ ./templates/
 COPY static/ ./static/
 COPY console_ui/ ./console_ui/
