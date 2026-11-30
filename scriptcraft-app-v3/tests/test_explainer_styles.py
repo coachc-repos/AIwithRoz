@@ -151,12 +151,63 @@ def test_camera_keeps_a_margin_on_the_holds():
             assert box["y"] + box["h"] <= 1080 * (1 - st.FRAME_MARGIN) + 1
     assert xv.film_look_key("clay", "waves") == "waves"
     assert "clay" not in xv.FILM_LOOKS
-    for key in ("tilt", "island", "tabletop", "popup"):
+    for key in ("tilt", "island", "tabletop", "popup",
+                "brick-toy", "glass-product", "memphis-diorama",
+                "isometric-picture-book", "crayon-world"):
         assert key in xv.FILM_LOOKS
+        assert key in xv.THREE_LOOKS
         assert xv.film_look_key(key, "waves") == key
     three = st.film_payload(lesson["compiled"], lesson["words"], "island")
     assert three["mode"] == "3d"
     assert three["ideas"] and three["ideas"][0]["title"]
+
+
+OLD_LOOKS = ("tilt", "island", "tabletop", "popup")
+NEW_LOOKS = ("brick-toy", "glass-product", "memphis-diorama",
+             "isometric-picture-book", "crayon-world")
+LOOK_LABELS = {
+    "waves": "Current look (waves)",
+    "whiteboard": "Whiteboard explainer",
+    "chalkboard": "Chalkboard",
+    "sketchnote": "Sketchnote",
+    "marker": "Marker on paper",
+    "tilt": "Tilt-shift miniature",
+    "island": "Low-poly island",
+    "tabletop": "Tabletop flythrough",
+    "popup": "Paper pop-up",
+    "brick-toy": "Brick Toy",
+    "glass-product": "Glass Product Render",
+    "memphis-diorama": "Memphis Diorama",
+    "isometric-picture-book": "Isometric People Scene",
+    "crayon-world": "Crayon World 3D",
+}
+
+
+def test_miniature_looks_register_and_leave_the_first_four():
+    """The five new looks join both lists and the picker. The first four stay."""
+    for app in APPS:
+        xv = load("styles_mini_" + app.replace("-", "_"), app)
+        st = xv._styles
+        for key in OLD_LOOKS + NEW_LOOKS:
+            assert key in st.FILM_LOOKS, (app, key)
+            assert key in st.THREE_LOOKS, (app, key)
+            assert key in xv.FILM_LOOKS and key in xv.THREE_LOOKS
+            assert st.film_look_key(key, "waves") == key
+        html = (ROOT / app / "templates" / "index.html").read_text(encoding="utf-8")
+        for key, label in LOOK_LABELS.items():
+            assert f'<option value="{key}">{label}</option>' in html, (app, key)
+        src = (ROOT / app / "static" / "explainer" / "scene3d.js").read_text(encoding="utf-8")
+        # Camera paths of the original four looks are unchanged.
+        assert "eye = mix({ x: -2.2, y: 1.7, z: 5.15 }" in src
+        assert "eye = mix({ x: 3.4, y: 5.6, z: 4.8 }" in src
+        assert "eye = mix({ x: -1.05, y: 1.35, z: 4.35 }" in src
+        assert "eye = mix({ x: -1.7, y: 1.7, z: 3.7 }" in src
+        assert "CC BY-NC 4.0" in src and "No Lemo" in src
+        lesson = st.demo_lesson()
+        for key in OLD_LOOKS + NEW_LOOKS:
+            film = st.film_payload(lesson["compiled"], lesson["words"], key)
+            assert film["mode"] == "3d" and film["look"] == key
+            assert film["ideas"] and film["ideas"][0]["title"]
 
 
 def test_copies_match():
@@ -176,7 +227,9 @@ def test_committed_samples():
     tiles = SAMPLES / "whiteboard_tiles.png"
     three = SAMPLES / "3d_tiles.png"
     compared = SAMPLES / "3d_color_before_after.png"
-    demos = [demo] + [SAMPLES / f"{name}_demo.mp4" for name in ("tilt", "island", "tabletop", "popup")]
+    demos = [demo] + [SAMPLES / f"{name}_demo.mp4" for name in (
+        "tilt", "island", "tabletop", "popup",
+        "brick-toy", "glass-product", "memphis-diorama", "isometric-picture-book", "crayon-world")]
     for path in (sheet, picker, player, tiles, three, compared, *demos):
         assert path.is_file() and path.stat().st_size > 1000, path
     for path in demos:
@@ -205,13 +258,17 @@ def test_render_smoke_and_presenter_hole():
         async with xv._Chrome(*xv.find_chrome()) as ch:
             counts = {}
             varied = {}
-            for look in ("tilt", "island", "tabletop", "popup"):
+            for look in ("tilt", "island", "tabletop", "popup",
+                         "brick-toy", "glass-product", "memphis-diorama",
+                         "isometric-picture-book", "crayon-world"):
                 page = Path(tempfile.mkdtemp()) / f"{look}.html"
                 page.write_text(xv.page_html(lesson["compiled"], mode="render", bubble="off",
                                             film_look=look, words=lesson["words"]), encoding="utf-8")
                 await ch.open(page, 0.5, transparent=False)
                 png = await ch.frame(6.0)
-                varied[look] = _kinds(png)
+                err = await ch.evaluate("window.__err || ''")
+                review = await ch.evaluate("window.__review || null")
+                varied[look] = (_kinds(png), err, review)
             for look in ("whiteboard", "chalkboard", "sketchnote", "marker"):
                 page = Path(tempfile.mkdtemp()) / f"{look}.html"
                 page.write_text(xv.page_html(lesson["compiled"], mode="render", bubble="off",
@@ -240,8 +297,11 @@ def test_render_smoke_and_presenter_hole():
     counts, hole, varied = asyncio.run(run())
     for look, (a, b) in counts.items():
         assert b > a + 20, (look, a, b)
-    for look, n in varied.items():
+    for look, (n, err, review) in varied.items():
+        assert not err, (look, err)
         assert n > 12, (look, n)
+        assert review and review.get("look") == look
+        assert review.get("head") == 92 and review.get("body") == 52
     assert hole["pip"][3] == 0
     assert hole["board"][3] == 255
 
@@ -344,6 +404,7 @@ def main() -> None:
     test_word_strokes_finish_on_the_spoken_word()
     test_camera_travels_and_pulls_back_and_manual_chips_stay()
     test_sample_window_includes_hook_intro_and_the_other_pieces()
+    test_miniature_looks_register_and_leave_the_first_four()
     test_copies_match()
     test_committed_samples()
     test_render_smoke_and_presenter_hole()

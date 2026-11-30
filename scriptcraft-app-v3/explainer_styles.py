@@ -5,9 +5,10 @@ same slides: handwriting that finishes on the spoken word, a camera (or a
 wipe, or a peel) between ideas, and the presenter, clips, articles and
 manual transitions left in place.
 
-These looks follow the published descriptions of Lemo-Opuscar's Sketch & Board
-styles. They are not a copy of that project's code, fonts or media. See
-STYLE_LOOKS_NOTICE.txt.
+These looks follow the published descriptions of Lemo-Opuscar styles.
+They are not a copy of that project's code, fonts or media. The style
+documents are CC BY-NC 4.0 and the code is MIT; only the descriptions
+were used as a paint recipe. See STYLE_LOOKS_NOTICE.md.
 """
 from __future__ import annotations
 
@@ -16,10 +17,14 @@ import re
 from typing import Optional
 
 FILM_LOOKS = ("waves", "whiteboard", "chalkboard", "sketchnote", "marker",
-               "tilt", "island", "tabletop", "popup")
+               "tilt", "island", "tabletop", "popup",
+               "brick-toy", "glass-product", "memphis-diorama",
+               "isometric-picture-book", "crayon-world")
 FILM_LOOK_DEFAULT = "waves"
 BOARD_LOOKS = ("whiteboard", "chalkboard", "sketchnote", "marker")
-THREE_LOOKS = ("tilt", "island", "tabletop", "popup")
+THREE_LOOKS = ("tilt", "island", "tabletop", "popup",
+               "brick-toy", "glass-product", "memphis-diorama",
+               "isometric-picture-book", "crayon-world")
 # 6% of the 1920x1080 frame stays clear of type while the camera moves.
 FRAME_MARGIN = 0.06
 LOOK_TEST_SECONDS = 120.0

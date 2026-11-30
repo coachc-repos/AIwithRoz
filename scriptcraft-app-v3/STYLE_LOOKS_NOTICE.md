@@ -24,5 +24,14 @@ SIL Open Font License 1.1. The file is `static/explainer/fonts/Kalam-Bold.ttf`
 
 Tilt-shift miniature, low-poly island, tabletop flythrough, and paper pop-up
 are original scenes in `static/explainer/scene3d.js`. They are not copied
-from Lemo-Opuscar. Rendering uses Three.js r149
+from Lemo-Opuscar.
+
+Brick Toy, Glass Product Render, Memphis Diorama, Isometric People Scene,
+and Crayon World 3D are also original Three.js scenes in that file. They
+follow the published STYLE.md descriptions for those looks (Lemo-Opuscar
+station "3D & Miniature"). Those style documents are CC BY-NC 4.0.
+Lemo-Opuscar's code is MIT. Only the published descriptions were used as
+a paint recipe. No Lemo code, fonts, films, or demo assets were copied.
+
+Rendering uses Three.js r149
 (`static/explainer/three.min.js`), which is MIT licensed.
