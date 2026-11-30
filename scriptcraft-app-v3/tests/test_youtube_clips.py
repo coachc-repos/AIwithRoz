@@ -244,7 +244,8 @@ def check_persist_and_assign(xv) -> None:
     assert "in a computer or in a laptop" in _raises(xv, lambda: xv.yt_set_place(project, second["id"], "top"))
     assert xv.yt_set_place(project, first["id"], "laptop")["place"] == "laptop"
     for place in ("left-small", "right-small", "center-large", "center-medium",
-                  "left-upper", "left-lower", "right-upper", "right-lower"):
+                  "left-upper", "left-lower", "right-upper", "right-lower",
+                  "left-tall", "right-tall"):
         assert xv.yt_set_place(project, first["id"], place)["place"] == place
     panes = xv.clip_panes()
     # Upper / lower: the side's small window in its top or bottom corner, the slide beside it.
@@ -257,9 +258,11 @@ def check_persist_and_assign(xv) -> None:
         x, y, w, h = panes["slide"][side + "-upper"]          # the slide does not sit under the clip
         assert x >= up[0] + up[2] or x + w <= up[0], side
     assert set(xv.YT_FRAMED) <= set(panes) and set(panes["slide"]) == set(xv.YT_FRAMED)
-    for place in xv.YT_FRAMED:                    # every framed pane is 16:9 and on the stage
+    for place in xv.YT_FRAMED:                    # on the stage; landscape spots stay 16:9
         x, y, w, h = panes[place]
-        assert abs(w / h - 16 / 9) < 0.01 and x >= 0 and y >= 0 and x + w <= 1920 and y + h <= 1080, place
+        assert x >= 0 and y >= 0 and x + w <= 1920 and y + h <= 1080, place
+        if place not in xv.YT_TALL:
+            assert abs(w / h - 16 / 9) < 0.01, place
     xv.yt_set_place(project, first["id"], "right")
     assert xv.clip_place({}) == "right" and xv.clip_place({"place": "bogus"}) == "right" and xv.clip_place({"place": "full"}) == "full"
     again = xv.Project(project.dir)
@@ -389,6 +392,20 @@ def check_panes(xv) -> None:
     g2 = xv.build_overlay_cmd(Path("base.mp4"), Path("out.mp4"), [full], 1920, 1080)
     g2 = g2[g2.index("-filter_complex") + 1]
     assert "alphamerge" not in g2 and "overlay=0:0:" in g2 and "pad=1920:1080" in g2
+    # Zoom off is the same chain. Zoom in crops inside the pane; the pad stays the pane.
+    assert "crop=" not in g
+    zoomed = dict(framed, zoom=1.5, focus=(0.5, 0.5))
+    gz = xv.build_overlay_cmd(Path("base.mp4"), Path("out.mp4"), [zoomed], 3840, 2160)
+    gz = gz[gz.index("-filter_complex") + 1]
+    lay = xv.clip_zoom_layout(1280, 720, R[2] * 2, R[3] * 2, 1.5, (0.5, 0.5))
+    assert lay["pad"][0] == R[2] * 2 and lay["pad"][1] == R[3] * 2, lay
+    assert lay["scale"][0] > R[2] * 2 and lay["crop"] is not None, lay
+    assert f"scale={lay['scale'][0]}:{lay['scale'][1]}" in gz and "crop=%d:%d:%d:%d" % lay["crop"] in gz, gz
+    assert f"pad={R[2] * 2}:{R[3] * 2}:" in gz and f"overlay={R[0] * 2}:{R[1] * 2}:" in gz, gz
+    off = dict(framed)          # an old plan item, no zoom key
+    g_off = xv.build_overlay_cmd(Path("base.mp4"), Path("out.mp4"), [off], 3840, 2160)
+    g_one = xv.build_overlay_cmd(Path("base.mp4"), Path("out.mp4"), [dict(framed, zoom=1, focus=(0.5, 0.5))], 3840, 2160)
+    assert g_off[g_off.index("-filter_complex") + 1] == g_one[g_one.index("-filter_complex") + 1] == g
 
 
 def check_graphs(xv) -> None:
@@ -453,6 +470,10 @@ def check_ui(app: str) -> None:
     assert "window._xv = _xv" in html
     # Sound per clip: mute (narration only), under the narration, or clip sound only.
     assert "['mute', '🔇'" in html and "['mix', '🔉'" in html and "['clip', '🔊'" in html
+    assert "['left-tall', '◀ Left half tall']" in html and "['right-tall', '▶ Right half tall']" in html
+    assert "function _xvClipZoomSelect(" in html and "Zoom in 1.5×" in html
+    assert "async function xvYtZoom(" in html and "action: 'zoom'" in html
+    assert "async function xvYtFocus(" in html and "◎ Focus" in html
     # Placement is chosen on the slide row, next to the presenter, not in the Clips tab.
     assert "function _xvClipPlaceSelect(" in html and "['right', '▶ Right half']" in html and "['full', '⛶ Full screen']" in html
     for place in ("left-small", "right-small", "center-large", "center-medium",
@@ -498,14 +519,101 @@ def check_ui(app: str) -> None:
     js = (ROOT / app / "static" / "explainer" / "runtime.js").read_text(encoding="utf-8")
     assert "holds its last frame" in js
     assert "object-fit:contain" in js
+    assert "function applyClipZoom(" in js and "scale(' + z + ')'" in js
     assert "shown.audio === 'clip'" in js and "c.audio === 'mute'" in js
     gui = (ROOT / app / "web_gui.py").read_text(encoding="utf-8")
+    assert 'elif action == "zoom":' in gui and "yt_set_zoom" in gui
     assert '"/api/explainer/<pid>/youtube"' in gui
     assert '"working"' in gui
     assert "yt_add_clip" in gui
     assert 'elif action == "no_clip":' in gui and "_xv.yt_no_clip(p, " in gui
     req = (ROOT / app / "requirements.txt").read_text(encoding="utf-8")
     assert "yt-dlp" in req
+
+
+def check_tall_spots_and_zoom(xv) -> None:
+    """Tall halves share a half's column and are portrait. Zoom off matches
+    the old letterbox. Zoom in crops, and the spot's output size stays put.
+    A saved clip with no zoom key still loads as off."""
+    panes = xv.clip_panes()
+    # Existing spots, locked to the geometry they had before the tall halves.
+    expected = {
+        "left": [56, 292, 884, 496], "right": [980, 292, 884, 496],
+        "left-small": [56, 360, 640, 360], "right-small": [1224, 360, 640, 360],
+        "center-large": [192, 108, 1536, 864], "center-medium": [384, 216, 1152, 648],
+        "left-upper": [56, 56, 640, 360], "left-lower": [56, 664, 640, 360],
+        "right-upper": [1224, 56, 640, 360], "right-lower": [1224, 664, 640, 360],
+    }
+    for name, box in expected.items():
+        assert panes[name] == box, (name, panes[name])
+    assert panes["slide"]["left"] == expected["right"] and panes["slide"]["right"] == expected["left"]
+    assert panes["slide"]["center-large"] is None and panes["slide"]["center-medium"] is None
+    left, right = panes["left-tall"], panes["right-tall"]
+    assert left[0] == expected["left"][0] and left[2] == expected["left"][2], left
+    assert right[0] == expected["right"][0] and right[2] == expected["right"][2], right
+    assert left[1] == right[1] == xv.CLIP_PANE_MARGIN
+    assert left[3] == right[3] and left[1] + left[3] == xv.STAGE_H - xv.CLIP_PANE_MARGIN
+    assert left[3] > expected["left"][3] * 1.7 and left[3] > left[2], left     # portrait, much taller
+    assert abs(left[2] / left[3] - right[2] / right[3]) < 1e-9
+    assert all(v % 2 == 0 for v in left + right)
+    # The slide text stays in the other half, the same box a normal half uses.
+    assert panes["slide"]["left-tall"] == expected["right"]
+    assert panes["slide"]["right-tall"] == expected["left"]
+
+    def overlaps(a, b):
+        return not (a[0] + a[2] <= b[0] or b[0] + b[2] <= a[0] or a[1] + a[3] <= b[1] or b[1] + b[3] <= a[1])
+    assert not overlaps(left, panes["slide"]["left-tall"])
+    assert not overlaps(right, panes["slide"]["right-tall"])
+
+    sw, sh, x, y = xv.fit_contain(1280, 720, 884, 496)
+    off = xv.clip_zoom_layout(1280, 720, 884, 496)
+    off1 = xv.clip_zoom_layout(1280, 720, 884, 496, zoom=1, focus=(0.2, 0.8))
+    assert off["crop"] is None and off1["crop"] is None
+    assert off["scale"] == off1["scale"] == (sw, sh)
+    assert off["pad"] == off1["pad"] == (884, 496, x, y)
+    assert xv.clip_fit_filter(1280, 720, 884, 496) == xv.clip_fit_filter(1280, 720, 884, 496, 1, (0.5, 0.5))
+    assert "crop=" not in xv.clip_fit_filter(1920, 1080, 1920, 1080)
+
+    full = xv.clip_zoom_layout(1920, 1080, 1920, 1080, xv.ZOOM_IN, (0.5, 0.5))
+    assert full["pad"][:2] == (1920, 1080) and full["crop"][:2] == (1920, 1080), full
+    assert full["scale"] == (2880, 1620) and full["crop"] == (1920, 1080, 480, 270), full
+    filt = xv.clip_fit_filter(1920, 1080, 1920, 1080, 1.5, (0.5, 0.5))
+    assert "scale=2880:1620:flags=lanczos" in filt and "crop=1920:1080:480:270" in filt and "pad=1920:1080:0:0:black" in filt
+    # A left anchor keeps the left of the picture; the spot is still 1920x1080.
+    anchored = xv.clip_zoom_layout(1920, 1080, 1920, 1080, 1.5, (0.0, 0.5))
+    assert anchored["crop"][2] < full["crop"][2] and anchored["pad"][:2] == (1920, 1080), anchored
+    # A 16:9 recording in a tall spot: zoom grows it, the pad stays the tall box.
+    tall = panes["left-tall"]
+    contain = xv.clip_zoom_layout(1280, 720, tall[2], tall[3], 1)
+    closer = xv.clip_zoom_layout(1280, 720, tall[2], tall[3], 1.5, (0.5, 0.5))
+    assert contain["crop"] is None and closer["crop"] is not None
+    assert closer["scale"][0] > contain["scale"][0] and closer["pad"][0] == tall[2] and closer["pad"][1] == tall[3]
+
+    project = _project(xv, seconds=30)
+    project.data["youtube"]["clips"] = [{
+        "id": "yc_old", "video": "yt_demo", "label": "old", "start": 0, "end": 4,
+        "file": "working/media/yc_old.mp4", "seconds": 4, "width": 1280, "height": 720,
+        "has_audio": True, "audio": "mute", "place": "left", "slide": "s01", "status": "ready",
+    }]
+    project.save()
+    raw = json.loads((project.dir / "project.json").read_text(encoding="utf-8"))
+    assert "zoom" not in raw["youtube"]["clips"][0] and "focus" not in raw["youtube"]["clips"][0]
+    again = xv.Project(project.dir)
+    pub = xv.yt_public(again)["clips"][0]
+    assert pub["place"] == "left" and pub["zoom"] == 1 and pub["focus"] == [0.5, 0.5], pub
+    assert "zoom" not in json.loads((project.dir / "project.json").read_text(encoding="utf-8"))["youtube"]["clips"][0]
+    assert xv.clip_zoom_level({}) == 1 and xv.clip_focus({}) == (0.5, 0.5)
+    assert xv.clip_zoom_level({"zoom": "nope"}) == 1 and xv.clip_focus({"focus": "center"}) == (0.5, 0.5)
+    saved = xv.yt_set_zoom(again, "yc_old", zoom=1.5)
+    assert saved["zoom"] == 1.5 and saved["place"] == "left"
+    kept = xv.load_youtube(xv.Project(project.dir).data)["clips"][0]
+    assert kept["zoom"] == 1.5 and kept["place"] == "left" and "focus" not in kept
+    xv.yt_set_zoom(again, "yc_old", focus=[0.25, 0.5])
+    kept = xv.load_youtube(xv.Project(project.dir).data)["clips"][0]
+    assert kept["zoom"] == 1.5 and kept["focus"] == [0.25, 0.5] and kept["place"] == "left"
+    assert xv.yt_set_zoom(again, "yc_old", zoom="off")["zoom"] == 1
+    assert "1 (off)" in _raises(xv, lambda: xv.yt_set_zoom(again, "yc_old", zoom=4))
+    assert "no longer" in _raises(xv, lambda: xv.yt_set_zoom(again, "missing", zoom=1.5))
 
 
 def check_video_cues(xv) -> None:
@@ -580,6 +688,7 @@ def main() -> None:
         check_web_page(xv)
         check_graphs(xv)
         check_panes(xv)
+        check_tall_spots_and_zoom(xv)
         check_page(xv)
         check_video_cues(xv)
     check_ui(APPS[0])

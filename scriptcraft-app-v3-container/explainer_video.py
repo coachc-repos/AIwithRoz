@@ -444,6 +444,9 @@ _DEMO_HINT = re.compile(
 # Where a clip plays on its slide (its own choice, apart from the presenter's):
 # - right / left: framed in that half while the slide (shrunk to the same
 #   size) plays in the other half;
+# - left-tall / right-tall: the same column as that half, much taller (a
+#   portrait pane). The slide still plays in the other half, so the text
+#   stays where a normal half already puts it;
 # - right-small / left-small: a small framed window in the middle of that side,
 #   the slide shrunk into the larger pane beside it ("Right, middle");
 # - right-upper / right-lower / left-upper / left-lower: the same small window
@@ -454,10 +457,20 @@ _DEMO_HINT = re.compile(
 # - monitor / laptop: on the screen of the drawn computer or laptop in the
 #   corner the presenter's devices use (the slide stays full size).
 YT_CORNERS = ("left-upper", "left-lower", "right-upper", "right-lower")
-YT_PLACES = ("right", "left", "right-small", "left-small", *YT_CORNERS, "center-large", "center-medium",
-             "full", "monitor", "laptop")
-YT_FRAMED = ("right", "left", "right-small", "left-small", *YT_CORNERS, "center-large", "center-medium")
+YT_TALL = ("left-tall", "right-tall")
+YT_PLACES = ("right", "left", *YT_TALL, "right-small", "left-small", *YT_CORNERS,
+             "center-large", "center-medium", "full", "monitor", "laptop")
+YT_FRAMED = ("right", "left", *YT_TALL, "right-small", "left-small", *YT_CORNERS,
+             "center-large", "center-medium")
 YT_PLACE_DEFAULT = "right"
+# Zoom into a clip without changing its spot. 1 is off (the whole frame,
+# letterboxed, the same as a clip saved before zoom existed). 1.5 is the
+# "Zoom in" step. The focus is the point of the picture that stays put,
+# 0–1 across and down, center by default.
+ZOOM_OFF = 1.0
+ZOOM_IN = 1.5
+ZOOM_MAX = 3.0
+FOCUS_CENTER = (0.5, 0.5)
 CLIP_PANE_MARGIN = 56            # stage px from the left and right edges to the two panes
 CLIP_PANE_GAP = 40               # between them
 CLIP_PANE_RADIUS = 18            # rounded corners of a pane
@@ -477,10 +490,28 @@ def _pane16(x: int, w: int) -> list:
     return [x, (STAGE_H - h) // 2 // 2 * 2, w, h]
 
 
+def _pane_tall(x: int, w: int) -> list:
+    """The same column as a half pane, from the side margin down to it.
+
+    Width is the half's width, so the clip stays in that column and the
+    40px gap to the other half (where the slide's text sits) is unchanged.
+    Height is the stage minus the same margin the corner windows already
+    use at the top and bottom, which makes the pane portrait.
+    """
+    w = w // 2 * 2
+    h = (STAGE_H - 2 * CLIP_PANE_MARGIN) // 2 * 2
+    y = (STAGE_H - h) // 2
+    return [x, y - (y % 2), w, h]
+
+
 def clip_panes() -> dict:
-    """Each framed clip place: the clip's 16:9 pane, [x, y, w, h] on the
+    """Each framed clip place: the clip's pane, [x, y, w, h] on the
     1920x1080 stage, and under "slide" the pane the slide is shrunk into
-    (None: the slide's graphics fade out and only the clip shows)."""
+    (None: the slide's graphics fade out and only the clip shows).
+
+    The landscape places are 16:9. left-tall and right-tall share a half's
+    x and width and are much taller. A tall clip's slide pane is the other
+    half, the same box a normal half already leaves for the text."""
     inner = STAGE_W - 2 * CLIP_PANE_MARGIN - CLIP_PANE_GAP
     half = inner // 2 // 2 * 2
     big = inner - CLIP_SMALL_W
@@ -490,6 +521,8 @@ def clip_panes() -> dict:
         "left-small": _pane16(m, CLIP_SMALL_W), "right-small": _pane16(STAGE_W - m - CLIP_SMALL_W, CLIP_SMALL_W),
         "radius": CLIP_PANE_RADIUS, "ring": CLIP_PANE_RING,
     }
+    out["left-tall"] = _pane_tall(out["left"][0], out["left"][2])
+    out["right-tall"] = _pane_tall(out["right"][0], out["right"][2])
     for name, w in CLIP_CENTER_W.items():
         out[name] = _pane16((STAGE_W - w) // 2 // 2 * 2, w)
     # The small window in a corner: the side's middle window moved to the top or the bottom.
@@ -498,6 +531,7 @@ def clip_panes() -> dict:
         out[side + "-upper"] = [x, m, w, h]
         out[side + "-lower"] = [x, (STAGE_H - m - h) // 2 * 2, w, h]
     out["slide"] = {"left": out["right"], "right": out["left"],
+                    "left-tall": out["right"], "right-tall": out["left"],
                     "left-small": _pane16(m + CLIP_SMALL_W + g, big), "right-small": _pane16(m, big),
                     "center-large": None, "center-medium": None}
     for side in ("left", "right"):
@@ -508,6 +542,49 @@ def clip_panes() -> dict:
 
 def clip_place(rec: dict) -> str:
     return rec.get("place") if rec.get("place") in YT_PLACES else YT_PLACE_DEFAULT
+
+
+def clip_zoom_level(rec: Optional[dict]) -> float:
+    """1.0 when zoom is missing or off. A saved clip from before zoom
+    existed has no zoom key and renders the same as zoom off."""
+    if not isinstance(rec, dict) or rec.get("zoom") in (None, ""):
+        return ZOOM_OFF
+    try:
+        z = float(rec.get("zoom"))
+    except (TypeError, ValueError):
+        return ZOOM_OFF
+    if z != z or z <= ZOOM_OFF + 1e-6:          # NaN, or off
+        return ZOOM_OFF
+    return round(min(ZOOM_MAX, z), 3)
+
+
+def clip_focus(rec: Optional[dict]) -> "tuple[float, float]":
+    """The point of the picture the zoom holds still, 0–1. Center when unset."""
+    raw = rec.get("focus") if isinstance(rec, dict) else None
+    if not isinstance(raw, (list, tuple)) or len(raw) < 2:
+        return FOCUS_CENTER
+    try:
+        fx, fy = float(raw[0]), float(raw[1])
+    except (TypeError, ValueError):
+        return FOCUS_CENTER
+    if fx != fx or fy != fy:
+        return FOCUS_CENTER
+    return (min(1.0, max(0.0, fx)), min(1.0, max(0.0, fy)))
+
+
+def _parse_zoom(value) -> float:
+    """A zoom the user set: 1 (off) through ZOOM_MAX. Anything else is an error."""
+    if isinstance(value, str) and value.strip().lower() in ("", "off", "none"):
+        return ZOOM_OFF
+    try:
+        z = float(value)
+    except (TypeError, ValueError):
+        raise YoutubeError(f"Zoom must be a number from 1 (off) to {ZOOM_MAX:g}.")
+    if z != z or z < ZOOM_OFF - 1e-6 or z > ZOOM_MAX + 1e-6:
+        raise YoutubeError(f"Zoom must be a number from 1 (off) to {ZOOM_MAX:g}.")
+    if z <= ZOOM_OFF + 1e-6:
+        return ZOOM_OFF
+    return round(z, 3)
 # The narration keeps the clock. Documented here and in the clips tab.
 CLIP_TIMING_NOTE = (
     "The narration keeps the timing. A clip shorter than its slide plays once and "
@@ -1175,16 +1252,41 @@ def yt_set_audio(project: "Project", clip_id: str, mode: str) -> dict:
 
 
 def yt_set_place(project: "Project", clip_id: str, place: str) -> dict:
-    """One of YT_PLACES: framed (a half, a small side window, the middle), full screen or on a device."""
+    """One of YT_PLACES: framed (a half, a tall half, a small side window, the middle), full screen or on a device."""
     if place not in YT_PLACES:
-        raise YoutubeError("Place the clip in the right or left half, small on the right or left (upper, middle or "
-                           "lower), large or medium in the middle, full screen, in a computer or in a laptop.")
+        raise YoutubeError("Place the clip in the right or left half, a taller left or right half, small on the right "
+                           "or left (upper, middle or lower), large or medium in the middle, full screen, in a "
+                           "computer or in a laptop.")
 
     def edit(bundle, _id=clip_id, _place=place):
         cur = next((c for c in bundle["clips"] if c.get("id") == _id), None)
         if cur is None:
             raise YoutubeError("That clip is no longer in the list.")
         cur["place"] = _place
+        return cur
+    return _yt_mutate(project, edit)
+
+
+def yt_set_zoom(project: "Project", clip_id: str, zoom=None, focus=None) -> dict:
+    """Zoom into the clip inside its spot. The spot box does not change.
+
+    `zoom` 1 (or "off") is the whole frame. `focus` is [x, y] in 0–1, the
+    point that stays put; omitted, it stays whatever was saved (center if
+    the clip never had one). A clip with neither key still renders as off.
+    """
+    if zoom is None and focus is None:
+        raise YoutubeError("Set a zoom level or a focus point.")
+    z = None if zoom is None else _parse_zoom(zoom)
+    f = None if focus is None else [round(v, 4) for v in clip_focus({"focus": focus})]
+
+    def edit(bundle, _id=clip_id, _z=z, _f=f):
+        cur = next((c for c in bundle["clips"] if c.get("id") == _id), None)
+        if cur is None:
+            raise YoutubeError("That clip is no longer in the list.")
+        if _z is not None:
+            cur["zoom"] = _z
+        if _f is not None:
+            cur["focus"] = _f
         return cur
     return _yt_mutate(project, edit)
 
@@ -1597,7 +1699,9 @@ def yt_public(project: "Project") -> dict:
         rel = c.get("file") or ""
         clips.append({"id": c.get("id"), "video": c.get("video") or "", "label": c.get("label") or "",
                       "start": c.get("start") or 0, "end": c.get("end") or 0, "seconds": c.get("seconds") or 0,
-                      "audio": c.get("audio") or YT_AUDIO_DEFAULT, "place": clip_place(c), "slide": c.get("slide") or "",
+                      "audio": c.get("audio") or YT_AUDIO_DEFAULT, "place": clip_place(c),
+                      "zoom": clip_zoom_level(c), "focus": list(clip_focus(c)),
+                      "slide": c.get("slide") or "",
                       "has_audio": bool(c.get("has_audio", True)), "status": c.get("status") or "",
                       "error": c.get("error") or "", "file": rel, "note": c.get("note") or "",
                       "source": c.get("source") or "",
@@ -1805,7 +1909,8 @@ def preview_clip_payloads(project: "Project", compiled: dict, url_of: Callable[[
                     "audio": c.get("audio") if c.get("audio") in YT_AUDIO_MODES else YT_AUDIO_DEFAULT,
                     "seconds": float(c.get("seconds") or 0), "t0": meta["t0"], "t1": meta["t1"],
                     "lead": float(meta.get("lead") or 0), "trail": float(meta.get("trail") or 0),
-                    "place": clip_place(c)})
+                    "place": clip_place(c), "zoom": clip_zoom_level(c), "focus": list(clip_focus(c)),
+                    "w": int(c.get("width") or 0), "h": int(c.get("height") or 0)})
     return out
 
 
@@ -1819,6 +1924,59 @@ def fit_contain(src_w: int, src_h: int, box_w: int, box_h: int) -> "tuple[int, i
     x = (box_w - sw) // 2
     y = (box_h - sh) // 2
     return sw, sh, x - (x % 2), y - (y % 2)
+
+
+def clip_zoom_layout(src_w: int, src_h: int, box_w: int, box_h: int, zoom: float = ZOOM_OFF,
+                     focus: "tuple[float, float]" = FOCUS_CENTER) -> dict:
+    """How the source is drawn into the spot box.
+
+    zoom <= 1 (or missing) is fit_contain: scale, then pad, no crop. The
+    filter is the one a clip without a zoom key has always used.
+
+    zoom > 1 scales that contained picture by `zoom` around `focus` (0–1 on
+    the picture, center by default) and crops it back to the box. The pad
+    size is still the box, so the spot on the slide does not change.
+    """
+    box_w, box_h = max(2, int(box_w) // 2 * 2), max(2, int(box_h) // 2 * 2)
+    sw, sh, x, y = fit_contain(src_w, src_h, box_w, box_h)
+    z = clip_zoom_level({"zoom": zoom})
+    if z <= ZOOM_OFF:
+        return {"zoom": ZOOM_OFF, "scale": (sw, sh), "crop": None, "pad": (box_w, box_h, x, y)}
+    fx, fy = clip_focus({"focus": focus})
+    zw = max(sw, int(round(sw * z)) // 2 * 2)
+    zh = max(sh, int(round(sh * z)) // 2 * 2)
+    if zw <= sw and zh <= sh:
+        return {"zoom": ZOOM_OFF, "scale": (sw, sh), "crop": None, "pad": (box_w, box_h, x, y)}
+    # The focus point of the contained picture stays where it is in the box.
+    ax, ay = x + fx * sw, y + fy * sh
+    left, top = ax - fx * zw, ay - fy * zh
+    vis_x0, vis_y0 = max(0.0, left), max(0.0, top)
+    vis_x1, vis_y1 = min(float(box_w), left + zw), min(float(box_h), top + zh)
+    cw = max(2, min(zw, box_w, int(round(vis_x1 - vis_x0)) // 2 * 2))
+    ch = max(2, min(zh, box_h, int(round(vis_y1 - vis_y0)) // 2 * 2))
+    cx = int(round(vis_x0 - left))
+    cy = int(round(vis_y0 - top))
+    cx = max(0, min(zw - cw, cx - (cx % 2)))
+    cy = max(0, min(zh - ch, cy - (cy % 2)))
+    px = int(round(vis_x0))
+    py = int(round(vis_y0))
+    px = max(0, min(box_w - cw, px - (px % 2)))
+    py = max(0, min(box_h - ch, py - (py % 2)))
+    return {"zoom": z, "scale": (zw, zh), "crop": (cw, ch, cx, cy), "pad": (box_w, box_h, px, py)}
+
+
+def clip_fit_filter(src_w: int, src_h: int, box_w: int, box_h: int, zoom: float = ZOOM_OFF,
+                    focus: "tuple[float, float]" = FOCUS_CENTER) -> str:
+    """The ffmpeg scale/pad chain (and a crop, when zoomed) that fills the spot."""
+    lay = clip_zoom_layout(src_w, src_h, box_w, box_h, zoom, focus)
+    sw, sh = lay["scale"]
+    bw, bh, px, py = lay["pad"]
+    parts = [f"scale={sw}:{sh}:flags=lanczos,setsar=1"]
+    if lay["crop"]:
+        cw, ch, cx, cy = lay["crop"]
+        parts.append(f"crop={cw}:{ch}:{cx}:{cy}")
+    parts.append(f"pad={bw}:{bh}:{px}:{py}:black")
+    return ",".join(parts)
 
 
 def clip_render_plan(project: "Project", start: float, end: float) -> list:
@@ -1874,6 +2032,7 @@ def clip_render_plan(project: "Project", start: float, end: float) -> list:
             pane, radius = list(PIP_FRAME_GEOM[place]["screen"]), PIP_FRAME_GEOM[place]["radius"]
         out.append({"path": str(path), "audio": audio, "t0": t0, "t1": t1, "place": place,
                     "pane": pane, "radius": radius,
+                    "zoom": clip_zoom_level(c), "focus": list(clip_focus(c)),
                     "offset": round(a - float(start), 3), "show": show,
                     # The sound plays with the video itself (after a video slide's first beat).
                     "a_offset": round(a + lead_left - float(start), 3),
@@ -1922,7 +2081,8 @@ def build_overlay_cmd(base: Path, out: Path, clips: list, width: int, height: in
             r = max(1, int(round(float(c.get("radius", CLIP_PANE_RADIUS)) * k)))
         else:
             bx, by, bw, bh, r = 0, 0, width, height, 0
-        sw, sh, x, y = fit_contain(int(c.get("w") or width), int(c.get("h") or height), bw, bh)
+        fit = clip_fit_filter(int(c.get("w") or width), int(c.get("h") or height), bw, bh,
+                              c.get("zoom", ZOOM_OFF), c.get("focus") or FOCUS_CENTER)
         show = max(1.0 / FPS, float(c["show"]))
         head = float(c.get("head_fade") or 0)
         tail = float(c.get("tail") or 0)
@@ -1965,8 +2125,7 @@ def build_overlay_cmd(base: Path, out: Path, clips: list, width: int, height: in
         # The held last frame (tpad) comes before the effects and the fade, so a
         # clip that ends before its transition out still fades and dissolves
         # (the channel intro ends on black: held opaque, it hid the change).
-        head_chain = (f"[{i + 1}:v]setpts=PTS-STARTPTS,fps={FPS},scale={sw}:{sh}:flags=lanczos,setsar=1,"
-                      f"pad={bw}:{bh}:{x}:{y}:black{lead_pad},format={fmt}{pad}")
+        head_chain = (f"[{i + 1}:v]setpts=PTS-STARTPTS,fps={FPS},{fit}{lead_pad},format={fmt}{pad}")
         rest = (f"{fx}{'' if r else fade},"
                 f"trim=duration={vis:.3f},setpts=PTS-STARTPTS{'' if r else f'+{off:.3f}/TB'}[{lab}{'r' if r else ''}]")
         if anim_in or anim_out:
@@ -6343,9 +6502,17 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
     host_on = bool(host) and compiled.get("host_on")
     video = (host or {}).get("video") if host_on and mode == "preview" else None
     windows = framed_windows(compiled.get("host_windows") or []) if host_on else []
-    clip_cfg = [{k: c.get(k) for k in ("id", "slide", "src", "audio", "seconds", "t0", "t1", "lead", "trail",
-                                       "label", "place")}
-                for c in (clips or [])]
+    clip_cfg = []
+    for c in (clips or []):
+        row = {k: c.get(k) for k in ("id", "slide", "src", "audio", "seconds", "t0", "t1", "lead", "trail",
+                                     "label", "place")}
+        # Zoom off (and a clip saved before zoom existed) stays 1 with a center
+        # focus, so the preview matches the render and an old page stays put.
+        row["zoom"] = clip_zoom_level(c)
+        row["focus"] = list(clip_focus(c))
+        row["w"] = int(c.get("w") or c.get("width") or 0)
+        row["h"] = int(c.get("h") or c.get("height") or 0)
+        clip_cfg.append(row)
     style = visual_style_key((visual or {}).get("style"))
     visual_cfg = page_visual(style, compiled.get("slides"))
     look = film_look_key(film_look if film_look is not None else (visual or {}).get("look"))

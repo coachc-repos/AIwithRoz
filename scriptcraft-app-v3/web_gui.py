@@ -12322,6 +12322,11 @@ def explainer_youtube(pid):
             _xv.yt_set_audio(p, (data.get("id") or "").strip(), (data.get("audio") or "").strip())
         elif action == "place":
             _xv.yt_set_place(p, (data.get("id") or "").strip(), (data.get("place") or "").strip())
+        elif action == "zoom":
+            # Zoom into the clip inside its spot. A missing field is left as saved.
+            _xv.yt_set_zoom(p, (data.get("id") or "").strip(),
+                            zoom=data.get("zoom") if "zoom" in data else None,
+                            focus=data.get("focus") if "focus" in data else None)
         elif action == "assign":
             known = None
             if p.data.get("current"):

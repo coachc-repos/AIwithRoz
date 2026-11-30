@@ -7,9 +7,12 @@
    footage under the frame, the preview plays a small copy of it there.
    An assigned clip (a YouTube cut or your own video) plays framed in the
    right or left half while its slide plays, shrunk to the same size, in
-   the other half; or it covers the slide (full screen); or it plays on the
-   screen of a drawn computer or laptop in the corner (the slide stays
-   full size; the layout check flags anything under the device). A shorter clip
+   the other half; a tall half uses that same column but much taller, and
+   the slide still plays in the other half. Or the clip covers the slide
+   (full screen); or it plays on the screen of a drawn computer or laptop
+   in the corner (the slide stays full size; the layout check flags
+   anything under the device). Zoom (above 1) scales into the picture
+   inside that spot; the spot box does not change. A shorter clip
    holds its last frame until the slide ends (it does not loop). A longer
    clip stops when the slide ends. */
 (function () {
@@ -20,8 +23,9 @@
     var SECTIONS = CFG.sections || [];
     var HOST = CFG.host || { on: false };
     var CLIPS = CFG.clips || [];
-    // Framed clip places: {left: [x, y, w, h], right, left-small, right-small, center-large,
-    // center-medium, radius, ring, slide: {place: the slide's pane, or null: the slide is hidden}}.
+    // Framed clip places: {left, right, left-tall, right-tall, left-small, right-small,
+    // center-large, center-medium, the corners, radius, ring,
+    // slide: {place: the slide's pane, or null: the slide is hidden}}.
     var PANES = CFG.clip_panes || null;
     function paneOf(place) { return PANES && Array.isArray(PANES[place]) ? PANES[place] : null; }
     function slidePaneOf(place) { return PANES && PANES.slide ? PANES.slide[place] || null : null; }
@@ -60,22 +64,48 @@
 
     // YouTube clip for the slide on screen. Preview only: the renderer lays
     // the same file on with ffmpeg and holds the last frame the same way.
+    var clipMask = null;    // the spot box. Overflow hidden, so a zoom stays inside it.
     var clipVid = null;
     var clipId = '';
     var clipLocal = 0;
     var clipPlaying = false;
     var userMuted = false;   // the dialog's mute button: the clip's own sound stays off too
     if (MODE === 'preview' && CLIPS.length) {
+        clipMask = document.createElement('div');
+        clipMask.style.cssText = 'position:absolute; left:0; top:0; width:1920px; height:1080px; overflow:hidden; z-index:800; visibility:hidden; pointer-events:none; background:#000;';
         clipVid = document.createElement('video');
         clipVid.playsInline = true;
         clipVid.preload = 'auto';
         clipVid.muted = true;
         clipVid.setAttribute('playsinline', '');
-        clipVid.style.cssText = 'position:absolute; left:0; top:0; width:1920px; height:1080px; object-fit:contain; background:#000; z-index:800; visibility:hidden; pointer-events:none;';
+        clipVid.style.cssText = 'position:absolute; left:0; top:0; width:100%; height:100%; object-fit:contain; background:#000; pointer-events:none;';
         clipVid.onloadedmetadata = applyClip;
         clipVid.onloadeddata = applyClip;
         clipVid.oncanplay = applyClip;
-        stage.appendChild(clipVid);
+        clipMask.appendChild(clipVid);
+        stage.appendChild(clipMask);
+    }
+    // Scale the contained picture around its focus point. The mask is the spot,
+    // so the box on the slide does not change. Zoom 1 (or missing) is a no-op.
+    function applyClipZoom(c, bw, bh) {
+        if (!clipVid) return;
+        var z = c && +c.zoom;
+        if (!(z > 1) || !(bw > 0) || !(bh > 0)) {
+            clipVid.style.transform = '';
+            clipVid.style.transformOrigin = '50% 50%';
+            return;
+        }
+        var sw = +c.w || bw, sh = +c.h || bh;
+        if (!(sw > 1) || !(sh > 1)) { sw = bw; sh = bh; }
+        var s = Math.min(bw / sw, bh / sh);
+        var iw = sw * s, ih = sh * s;
+        var fx = (c.focus && c.focus.length === 2 && isFinite(+c.focus[0])) ? +c.focus[0] : 0.5;
+        var fy = (c.focus && c.focus.length === 2 && isFinite(+c.focus[1])) ? +c.focus[1] : 0.5;
+        fx = fx < 0 ? 0 : fx > 1 ? 1 : fx;
+        fy = fy < 0 ? 0 : fy > 1 ? 1 : fy;
+        var ox = (bw - iw) / 2 + fx * iw, oy = (bh - ih) / 2 + fy * ih;
+        clipVid.style.transformOrigin = ox.toFixed(2) + 'px ' + oy.toFixed(2) + 'px';
+        clipVid.style.transform = 'scale(' + z + ')';
     }
     function applyClip() {
         if (!clipVid || !clipId) return;
@@ -151,27 +181,29 @@
         return clamp(g, 0, 1);
     }
     function placeClip(t, playing) {
-        if (!clipVid) return null;
+        if (!clipVid || !clipMask) return null;
         var strict = clipAt(t);
         var c = strict || clipTail(t);
         if (!c) {
-            clipVid.style.visibility = 'hidden';
+            clipMask.style.visibility = 'hidden';
             if (!clipVid.paused) clipVid.pause();
             clipId = '';
-            if (window.XVFx) XVFx.clearMedia(clipVid);
+            if (window.XVFx) XVFx.clearMedia(clipMask);
             return null;
         }
-        clipVid.style.visibility = '';
+        clipMask.style.visibility = '';
         var D = deviceOf(c);
         var P = D ? [D.sx, D.sy, D.sw, D.sh] : paneOf(c.place);
         var place = P ? c.place : 'full';
-        if (clipVid.__place !== place) {
-            clipVid.__place = place;
-            var vs = clipVid.style;
+        var bw = P ? P[2] : 1920, bh = P ? P[3] : 1080;
+        if (clipMask.__place !== place) {
+            clipMask.__place = place;
+            var vs = clipMask.style;
             vs.left = (P ? P[0] : 0) + 'px'; vs.top = (P ? P[1] : 0) + 'px';
-            vs.width = (P ? P[2] : 1920) + 'px'; vs.height = (P ? P[3] : 1080) + 'px';
+            vs.width = bw + 'px'; vs.height = bh + 'px';
             vs.borderRadius = D ? (D.sr || 0) + 'px' : P ? PANES.radius + 'px' : '';
         }
+        applyClipZoom(c, bw, bh);
         // A video slide: its first frame while it comes in (the first beat), then it
         // plays; in the last beat it holds its last frame while it goes out.
         var lead = +c.lead || 0, trail = +c.trail || 0;
@@ -188,8 +220,8 @@
             clipVid.volume = (c.audio === 'mix' ? 0.2 : 1) * soundFade(c, clipLocal);
         }
         applyClip();
-        if (window.XVFx) XVFx.styleMedia(clipVid, c, t, !!strict);
-        applyEnter(clipVid, clipAnim(c, t));
+        if (window.XVFx) XVFx.styleMedia(clipMask, c, t, !!strict);
+        applyEnter(clipMask, clipAnim(c, t));
         return strict;
     }
 
