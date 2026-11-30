@@ -1,0 +1,185 @@
+"""Interview clips (user, 2026-11-29): list moments from recent interviews by
+Elon Musk, Dwarkesh Patel, Dario Amodei and Sam Altman that fit the script's
+slides, and cut one onto a slide or in as a video slide after it.
+
+No network and no model: YouTube search, transcripts, Claude and yt-dlp are
+stand-ins; ffmpeg makes the "downloaded" moment.
+
+    venv314_v2/bin/python3 scriptcraft-app-v3/tests/test_interview_clips.py
+"""
+from __future__ import annotations
+
+import json
+import os
+import sys
+import tempfile
+import time
+from pathlib import Path
+from types import SimpleNamespace
+
+os.environ.setdefault("SCRIPT_ARTIFACTS_BLOB_CONTAINER", "")
+os.environ["SCRIPTCRAFT_SETTINGS_FILE"] = str(Path(tempfile.mkdtemp(prefix="iv-settings-")) / "settings.json")
+
+ROOT = Path(__file__).resolve().parents[2]
+APPS = ("scriptcraft-app-v3", "scriptcraft-app-v3-container")
+sys.path.insert(0, str(ROOT / APPS[0]))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import explainer_interviews as xi  # noqa: E402
+import explainer_video as xv  # noqa: E402
+
+ROWS = [(0.0, 4.0, "welcome back to the show"), (4.0, 5.0, "so Elon what happens to jobs"),
+        (9.0, 6.0, "I think AI will be able to do any job a human can do"), (15.0, 5.0, "within five years probably"),
+        (20.0, 6.0, "and the question is what we do with that abundance"), (26.0, 4.0, "it is a good problem to have")]
+ROWS_B = [(0.0, 5.0, "today on the podcast"), (5.0, 6.0, "benchmarks are saturating faster than anyone expected"),
+          (11.0, 6.0, "so you cannot trust a single score anymore")]
+
+
+def fake_search(person, q, days):
+    assert days == 90
+    return {"Elon Musk": [{"id": "elonVID0001", "title": "Elon on AI and jobs", "channel": "Some Show",
+                           "published": "2026-11-20T00:00:00Z", "seconds": 3600}],
+            "Dwarkesh Patel": [{"id": "dwarkVID001", "title": "Benchmarks and RSI", "channel": "Dwarkesh Patel",
+                                "published": "2026-11-24T00:00:00Z", "seconds": 5400},
+                               {"id": "elonVID0001", "title": "dup", "channel": "", "published": "", "seconds": 0}]
+            }.get(person, [])
+
+
+def fake_fetch(video_id):
+    return [{"start": a, "duration": d, "text": t} for a, d, t in {"elonVID0001": ROWS, "dwarkVID001": ROWS_B}.get(video_id, [])]
+
+
+class FakeClaude:
+    def __init__(self):
+        self.beta = SimpleNamespace(messages=SimpleNamespace(create=self.create))
+        self.seen = ""
+
+    def create(self, **kw):
+        assert kw["model"] == "claude-opus-5-5" and kw["output_config"]["format"]["type"] == "json_schema"
+        self.seen = kw["messages"][0]["content"]
+        moments = [
+            {"video": "elonVID0001", "start": 8.0, "end": 19.0, "slide": "s02", "speaker": "Elon Musk",
+             "quote": "AI will be able to do any job a human can do within five years", "why": "backs the claim"},
+            {"video": "dwarkVID001", "start": 4.0, "end": 16.0, "slide": "s01", "speaker": "Dwarkesh Patel",
+             "quote": "benchmarks are saturating faster than anyone expected", "why": "the scoreboard"},
+            {"video": "elonVID0001", "start": 20.0, "end": 30.0, "slide": "s02", "speaker": "Elon Musk",
+             "quote": "robots will replace every doctor next year", "why": "misquote"},          # never said: dropped
+            {"video": "elonVID0001", "start": 0.0, "end": 9.0, "slide": "s99", "speaker": "", "quote": "welcome back", "why": ""},
+            {"video": "nope", "start": 0, "end": 9, "slide": "s01", "speaker": "", "quote": "x y z", "why": ""},
+        ]
+        return SimpleNamespace(content=[SimpleNamespace(type="text", text=json.dumps({"moments": moments}))],
+                               stop_reason="end_turn", stop_details=None,
+                               usage=SimpleNamespace(input_tokens=50000, output_tokens=2000))
+
+
+def check_pieces() -> None:
+    q = {x["person"]: x["q"] for x in xi.queries(["Elon Musk", "Dwarkesh Patel", " ", "Lex Fridman Podcast"])}
+    assert q == {"Elon Musk": "Elon Musk interview", "Dwarkesh Patel": "Dwarkesh Podcast",
+                 "Lex Fridman Podcast": "Lex Fridman Podcast"}, q
+    text = xi.condensed(ROWS)
+    assert text.startswith("[0:00] welcome back") and "[0:20]" in text, text
+    assert xi.quote_found(ROWS, "I think AI will be able to do any job a human can do", 9, 15)
+    assert xi.quote_found(ROWS, "AI will be able to do any job a human can do within five years", 8, 19)
+    assert not xi.quote_found(ROWS, "robots will replace every doctor next year", 20, 30)
+    assert not xi.quote_found(ROWS, "I think AI will be able to do any job", 40, 50), "said, but not at that time"
+    cmd = xv.ytdlp_get_cmd("https://www.youtube.com/watch?v=elonVID0001", Path("/tmp/x.mp4"), (12, 30.5))
+    i = cmd.index("--download-sections")
+    assert cmd[i + 1] == "*12.00-30.50" and "--force-keyframes-at-cuts" in cmd
+    assert "--download-sections" not in xv.ytdlp_get_cmd("https://youtu.be/abcdefghijk", Path("/tmp/x.mp4"))
+    print("ok    searches, [mm:ss] transcripts, misquotes caught, and only the moment is downloaded")
+
+
+def check_route() -> None:
+    import web_gui
+    import test_video_slides as tv
+    root = Path(tempfile.mkdtemp(prefix="iv-gui-"))
+    title = "Interview route"
+    web_gui._get_run_output_dir = lambda script_title, create=True: root / "run"
+    pid = xv.new_project_id()
+    p = tv.make_project(root / "run" / "explainer" / pid, title)
+    fake = FakeClaude()
+    web_gui._get_anthropic_client = lambda timeout=None: fake
+    web_gui._xv_youtube_search = fake_search
+    xi.fetch_transcript.__defaults__  # (module function patched below keeps its signature)
+    real_fetch = xi.fetch_transcript
+    xi.fetch_transcript = lambda vid, cache=None, fetcher=None: real_fetch(vid, cache, fake_fetch)
+    c = web_gui.app.test_client()
+
+    def post(**body):
+        r = c.post(f"/api/explainer/{pid}/interviews", json={"title": title, **body})
+        d = r.get_json()
+        assert r.status_code == 200 and d["success"], d
+        return d
+    d = post(action="state")["interviews"]
+    assert d["defaults"] == ["Elon Musk", "Dwarkesh Patel", "Dario Amodei", "Sam Altman"] and d["result"] == {}
+    post(action="find", people="Elon Musk, Dwarkesh Patel", days=90)
+    for _ in range(100):
+        d = post(action="state")["interviews"]
+        if d["job"]["state"] != "running":
+            break
+        time.sleep(0.1)
+    assert d["job"]["state"] == "done", d["job"]
+    res = d["result"]
+    assert [v["id"] for v in res["videos"]] == ["elonVID0001", "dwarkVID001"] and all(v["transcript"] for v in res["videos"])
+    assert [(m["video"], m["slide"]) for m in res["moments"]] == [("elonVID0001", "s02"), ("dwarkVID001", "s01")], res["moments"]
+    m0 = res["moments"][0]
+    assert m0["url"] == "https://www.youtube.com/watch?v=elonVID0001&t=8s" and m0["title"] == "Elon on AI and jobs"
+    assert res["cost"] == round((50000 * 4 + 2000 * 20) / 1e6, 3)
+    assert '<slide id="s01">' in fake.seen and "[0:09]" not in fake.seen.split("INTERVIEWS")[0]
+    assert (p.dir / "working" / "interviews" / "transcripts" / "elonVID0001.json").is_file(), "transcripts cached"
+
+    # Cutting a moment in: only that stretch is downloaded (fake yt-dlp), then on the slide or after it.
+    got = []
+
+    def fake_dl(url, dest, *, on_progress=None, video_id="", section=None, runner=None):
+        got.append((url, section))
+        tv.ffmpeg("-f", "lavfi", "-i", "testsrc2=size=320x180:rate=30:duration=%.2f" % (section[1] - section[0]),
+                  "-f", "lavfi", "-i", "sine=frequency=500:sample_rate=48000:duration=%.2f" % (section[1] - section[0]),
+                  "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", str(dest))
+        info = xv.probe_video(dest)
+        return {"title": "Elon on AI and jobs", "youtube_id": "elonVID0001", "seconds": info["seconds"],
+                "width": info["w"], "height": info["h"], "has_audio": True}
+    keep = xv.yt_download
+    xv.yt_download = fake_dl
+    try:
+        post(action="clip", video="elonVID0001", start=8.0, end=19.0, slide="s02", mode="slide", place="left",
+             label="Elon Musk: “AI will do any job”")
+        post(action="clip", video="dwarkVID001", start=4.0, end=16.0, slide="s01", mode="after", label="Dwarkesh")
+        post(action="clip", video="elonVID0001", start=8.0, end=19.0, slide="s02", mode="slide", place="left",
+             label="again")                                     # same moment again: no second download
+        for _ in range(200):
+            vids = xv.load_youtube(xv.open_project(p.dir).data)["videos"]
+            if len(vids) == 2 and all(v["status"] in ("ready", "error") for v in vids) and \
+                    len(xv.load_youtube(xv.open_project(p.dir).data)["clips"]) >= 2:
+                break
+            time.sleep(0.1)
+        time.sleep(0.5)
+    finally:
+        xv.yt_download = keep
+        xi.fetch_transcript = real_fetch
+    q = xv.open_project(p.dir)
+    bundle = xv.load_youtube(q.data)
+    assert [(u, s) for u, s in got] == [("https://www.youtube.com/watch?v=elonVID0001", (8.0, 19.0)),
+                                        ("https://www.youtube.com/watch?v=dwarkVID001", (4.0, 16.0))], got
+    assert sorted(v["section"] for v in bundle["videos"]) == [[4.0, 16.0], [8.0, 19.0]]
+    on_slide = next(c2 for c2 in bundle["clips"] if c2.get("slide") == "s02")
+    assert on_slide["status"] == "ready" and on_slide["place"] == "left" and abs(on_slide["seconds"] - 10.95) < 0.2, on_slide
+    ins = xv.inserts_of(q.data)
+    assert len(ins) == 1 and ins[0]["after"] == "s01" and ins[0]["sound"] == "clip", ins
+    r = c.post(f"/api/explainer/{pid}/interviews", json={"title": title, "action": "clip", "video": "elonVID0001",
+                                                         "start": 1, "end": 5, "slide": "s77"})
+    assert r.status_code == 400
+    r = c.post(f"/api/explainer/{pid}/interviews", json={"title": title, "action": "clip", "video": "../etc",
+                                                         "start": 1, "end": 5, "slide": "s01"})
+    assert r.status_code == 400
+    for app in APPS:
+        html = (ROOT / app / "templates" / "index.html").read_text(encoding="utf-8")
+        assert "🔎 Find interview clips" in html and "function xvIvClip(k, mode)" in html
+        assert (ROOT / APPS[0] / "explainer_interviews.py").read_bytes() == (ROOT / app / "explainer_interviews.py").read_bytes()
+    print("ok    route: find → 2 moments (misquote, unknown slide and video dropped) → cut onto s02 (left, muted) "
+          "and in after s01 (with its sound); the same moment is not downloaded twice")
+
+
+if __name__ == "__main__":
+    check_pieces()
+    check_route()
+    print("PASS  interview clips")

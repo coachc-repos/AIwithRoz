@@ -236,6 +236,9 @@ _DISABLED_VIEWS = {
     "test_thumbnails",
     "thumbnail_test",
     "generate_test_thumbnails",
+    # Demo recorder: drives a local Chrome window (the image has no Chrome).
+    "explainer_demo",
+    "explainer_demo_frame",
     "test_comparisons",
 }
 

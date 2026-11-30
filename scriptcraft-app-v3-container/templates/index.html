@@ -4007,6 +4007,7 @@
                             <button class="xv-tab on" data-pane="needs" onclick="xvTab('needs')">Needs you <span id="xvNeedsCount"></span></button>
                             <button class="xv-tab" data-pane="slides" onclick="xvTab('slides')">Slides <span id="xvSlidesCount"></span></button>
                             <button class="xv-tab" data-pane="clips" onclick="xvTab('clips')">Clips <span id="xvClipCount"></span></button>
+                            <button class="xv-tab" data-pane="demo" onclick="xvTab('demo')" title="Claude opens Chrome, follows the steps and records the page">🤖 Demo</button>
                             <button class="xv-tab" data-pane="articles" onclick="xvTab('articles')">Articles <span id="xvArticleCount"></span></button>
                             <button class="xv-tab" data-pane="presenter" onclick="xvTab('presenter')">Presenter <span id="xvHostCount"></span></button>
                             <button class="xv-tab" data-pane="plan" onclick="xvTab('plan')">Plan</button>
@@ -4060,7 +4061,8 @@
                             <div id="xvSlideList"></div>
                             <div id="xvGapPop" class="xv-pop" style="display:none;"></div>
                         </div>
-                        <div id="xvPane-clips" class="xv-pane"></div>
+                        <div id="xvPane-clips" class="xv-pane"><div id="xvIvBox"></div><div id="xvClipsBody"></div></div>
+                        <div id="xvPane-demo" class="xv-pane"><div id="xvDemoLive"></div><div id="xvDemoSetup"></div></div>
                         <div id="xvPane-articles" class="xv-pane" onpaste="xvArticlePaste(event)"></div>
                         <div id="xvPane-presenter" class="xv-pane"></div>
                         <div id="xvPane-plan" class="xv-pane"></div>
@@ -9792,7 +9794,17 @@ Thank you for watching!`;
                 .trim();
             let m = text.match(/^[ \t]*\**[ \t]*Title[ \t]*\**[ \t]*:[ \t]*\**[ \t]*(.+?)[ \t]*\**[ \t]*$/im);
             if (m && m[1].trim()) return _clean(m[1]);
-            m = text.match(/^\s*#{1,6}\s+(.+?)\s*#*\s*$/m);
+            // The first line of the script is its title when it is a heading or
+            // all bold ("**Can AI Benchmarks…**"); a section heading further
+            // down ("# FINAL HOOK") is not (user, 2026-11-29).
+            for (const raw of text.split('\n').slice(0, 20)) {
+                const ln = raw.trim();
+                if (!ln || /^(Script-ID|Script-Version)\s*:/i.test(ln)) continue;
+                const h = ln.match(/^#{1,6}\s+(.+?)\s*#*$/) || ln.match(/^\*\*\s*(.+?)\s*\*\*$/) || ln.match(/^__\s*(.+?)\s*__$/);
+                if (h && h[1].trim()) return _clean(h[1].replace(/^\*+|\*+$/g, ''));
+                break;
+            }
+            m = text.match(/^\s*#{1,6}\s+(?!(?:FINAL\s+HOOK|HOOK|INTRO|OUTRO|Heading\s*:|Chapter\b))(.+?)\s*#*\s*$/im);
             if (m && m[1].trim()) return _clean(m[1]);
             for (const raw of text.split('\n').slice(0, 20)) {
                 const ln = raw.trim();
@@ -9857,10 +9869,12 @@ Thank you for watching!`;
             return dataRows.length ? block : '';
         }
 
-        async function displayLoadedScriptResult(scriptText) {
+        async function displayLoadedScriptResult(scriptText, knownTitle) {
             if (!scriptText || !scriptText.trim()) return;
             window.currentScript = scriptText;
-            const title = _parseScriptTitleFromText(scriptText);
+            // A title the cloud saved with the script wins over one read from
+            // its text: voiceovers and explainer projects are found by title.
+            const title = (knownTitle || '').trim() || _parseScriptTitleFromText(scriptText);
             if (title) window.currentScriptTitle = title;
             refreshScriptDialogs();
 
@@ -10139,7 +10153,7 @@ Thank you for watching!`;
                     if (typeof switchScriptInputTab === 'function') switchScriptInputTab('preview');
                 } catch (_) {}
 
-                await displayLoadedScriptResult(text);
+                await displayLoadedScriptResult(text, m.script_title || '');
                 if (typeof addProgressMessage === 'function') {
                     addProgressMessage('☁️ Loaded "' + (window.currentScriptTitle || 'script') + '" from the cloud'
                         + ((m.brief || '').trim() ? ' (brief restored).' : '.'), 'success');
@@ -13502,6 +13516,8 @@ Thank you for watching!`;
             document.querySelectorAll('#explainerModal .xv-tab').forEach(b => b.classList.toggle('on', b.dataset.pane === name));
             document.querySelectorAll('#explainerModal .xv-pane').forEach(p => p.classList.toggle('on', p.id === 'xvPane-' + name));
             if (name === 'presenter') _xvPeekSync();
+            if (name === 'demo') xvDemoLoad();
+            if (name === 'clips') xvIvLoad();
         }
 
         function _xvSlideLinks(ids) {
@@ -13915,8 +13931,321 @@ Thank you for watching!`;
             }
             return h + '</div>';
         }
+        // ---- 🤖 Demo: Claude drives Chrome through the steps while the page is recorded ----
+        const _xvDemo = { st: null, poll: null, sel: null };
+        const _XV_DEMO_PLACES = { right: 'Right half (beside the slide text)', 'center-large': 'Large, centered',
+            full: 'Full screen', laptop: 'On a laptop', monitor: 'On a computer screen' };
+        const _XV_DEMO_LIVE = ['starting', 'thinking', 'acting', 'handover', 'approval'];
+        function _xvDemoBusy(d) {
+            d = d || _xvDemo.st || {};
+            return !!((d.run && _XV_DEMO_LIVE.includes(d.run.state)) || (d.build && d.build.state === 'building'));
+        }
+        async function _xvDemoCall(body) {
+            const r = await _xvPost(_xvApi('/demo'), body);
+            if (r && r.success) { _xvDemo.st = r.demo; }
+            return r || { success: false, error: 'No answer' };
+        }
+        async function xvDemoLoad() {
+            if (!_xv.pid) return;
+            const r = await _xvDemoCall({ action: 'state' });
+            if (!r.success) { document.getElementById('xvDemoSetup').innerHTML = '<div class="xv-item" style="color:#f87171;">' + _xvEsc(r.error) + '</div>'; return; }
+            _xvDemoRender();
+            _xvDemoPoll();
+        }
+        function _xvDemoPoll() {
+            clearTimeout(_xvDemo.poll);
+            if (!_xvDemoBusy()) return;
+            _xvDemo.poll = setTimeout(async () => {
+                const wasBuilding = !!(_xvDemo.st && _xvDemo.st.build && _xvDemo.st.build.state === 'building');
+                const wasRec = !!(_xvDemo.st && _xvDemo.st.run && _XV_DEMO_LIVE.includes(_xvDemo.st.run.state));
+                const r = await _xvDemoCall({ action: 'state' });
+                if (r.success) {
+                    _xvDemoRenderLive();
+                    const d = _xvDemo.st;
+                    if ((wasBuilding || wasRec) && !_xvDemoBusy(d)) { _xvDemoRenderSetup(); if (typeof xvRefresh === 'function') xvRefresh(); }
+                }
+                _xvDemoPoll();
+            }, 1000);
+        }
+        function _xvDemoRender() { _xvDemoRenderLive(); _xvDemoRenderSetup(); }
+        function _xvDemoChosen() {
+            const d = _xvDemo.st || {}, plan = d.plan || {};
+            if (_xvDemo.sel) return _xvDemo.sel;
+            const slides = (_xv.state && _xv.state.slides) || [];
+            const clips = ((_xv.state && _xv.state.youtube) || {}).clips || [];
+            let ids = (plan.slides || []).filter(id => slides.some(m => m.id === id));
+            if (!ids.length) ids = clips.filter(c => c.status === 'placeholder' && c.slide).map(c => c.slide);
+            _xvDemo.sel = new Set(ids);
+            return _xvDemo.sel;
+        }
+        function _xvDemoRenderSetup() {
+            const el = document.getElementById('xvDemoSetup');
+            if (!el) return;
+            const d = _xvDemo.st || {}, plan = d.plan || {}, busy = _xvDemoBusy(d), dis = busy ? ' disabled' : '';
+            const slides = (_xv.state && _xv.state.slides) || [];
+            if (!slides.length) { el.innerHTML = '<div class="xv-item">Build the slides first: the demo is timed to their narration.</div>'; return; }
+            if (!d.chrome) { el.innerHTML = '<div class="xv-item need">Install Google Chrome to record demos. Claude drives Chrome and records the page.</div>'; return; }
+            const chosen = _xvDemoChosen();
+            const clips = ((_xv.state && _xv.state.youtube) || {}).clips || [];
+            const slotOf = id => clips.find(c => c.slide === id && c.status === 'placeholder');
+            let html = '<div class="xv-item"><span class="xv-label">🤖 Record a demo with Claude</span>'
+                + '<div style="color:#94a3b8; font-size:0.95em; margin:3px 0 8px; line-height:1.45;">Claude opens its own Chrome window, follows the steps on the website, and records the page (not your desktop). '
+                + 'You do the parts only you should: signing in, passwords, codes, CAPTCHAs and payment. The recording pauses for those, and Claude asks before any click that pays, deletes, posts or publishes. '
+                + 'Afterwards each slide gets a clip as long as the slide, with every action landing on the words that describe it. Claude costs about 5–10¢ per step.</div>'
+                + '<div style="font-weight:600; color:#cbd5e1; margin-bottom:4px;">1. Slides the demo covers</div>'
+                + '<div style="max-height:190px; overflow:auto; border:1px solid #1e293b; border-radius:4px; padding:4px 6px; margin-bottom:8px;">'
+                + slides.map(m => '<label style="display:flex; gap:6px; align-items:flex-start; padding:2px 0; cursor:pointer;">'
+                    + '<input type="checkbox" data-demo-slide="' + _xvEsc(m.id) + '"' + (chosen.has(m.id) ? ' checked' : '') + dis + ' onchange="xvDemoPick(this)">'
+                    + '<span style="white-space:nowrap; color:#e2e8f0;">' + _xvEsc(m.id) + ' · ' + _xvFmt(m.t0) + (slotOf(m.id) ? ' 🎬' : '') + '</span>'
+                    + '<span style="color:#94a3b8;">' + _xvEsc(String(m.spoken || m.title || '').slice(0, 110)) + '</span></label>').join('')
+                + '</div>'
+                + '<div style="color:#64748b; font-size:0.9em; margin:-4px 0 8px;">🎬 = the script asks for a demo on this slide.</div>'
+                + '<div style="font-weight:600; color:#cbd5e1; margin-bottom:4px;">2. Where it starts and what to show</div>'
+                + '<input id="xvDemoUrl" class="xv-input" placeholder="Start page, e.g. https://grok.com" value="' + _xvEsc(plan.start_url || '') + '"' + dis + '>'
+                + '<textarea id="xvDemoNotes" class="xv-input" rows="3" style="margin-top:6px;" placeholder="Optional: what to show and any text to type on camera, e.g. “Create a bot named Chief of Staff with the instructions: Plan my week every Sunday.” Never put passwords here."' + dis + '>' + _xvEsc(plan.notes || '') + '</textarea>'
+                + '<input id="xvDemoBlur" class="xv-input" style="margin-top:6px;" title="Blurred live in the page, so they never reach the recording" placeholder="Blur on camera (emails and phone numbers always are): your name, @handle, account name…" value="' + _xvEsc((plan.blur || []).join(', ')) + '"' + dis + '>'
+                + '<div style="display:flex; gap:6px; margin-top:6px; flex-wrap:wrap;">'
+                + '<button class="xv-btn primary" onclick="xvDemoPlan()"' + dis + '>📝 Plan the steps with Claude</button>'
+                + '<button class="xv-btn" onclick="xvDemoSignin()" title="Opens the demo Chrome at the start page so you can sign in once. The sign-in stays for later recordings."' + dis + '>🔑 Open Chrome to sign in</button>'
+                + '<span id="xvDemoMsg" style="color:#94a3b8; align-self:center;"></span></div></div>';
+            const steps = plan.steps || [];
+            if (steps.length) {
+                const opts = id => slides.map(m => '<option value="' + _xvEsc(m.id) + '"' + (m.id === id ? ' selected' : '') + '>' + _xvEsc(m.id) + '</option>').join('');
+                html += '<div class="xv-item"><span class="xv-label">3. Steps · ' + steps.length + '</span>'
+                    + '<div style="color:#64748b; font-size:0.92em; margin:2px 0 6px;">“On the words” is where the action lands in the narration. Tick “You” for steps only you should do (sign-in, codes); the recording pauses for them.</div>'
+                    + '<div id="xvDemoSteps">' + steps.map((st, i) => '<div class="xv-demo-step" style="display:grid; grid-template-columns:22px 70px 1fr 1.6fr 44px 26px; gap:4px; align-items:center; margin-bottom:4px;">'
+                        + '<span style="color:#64748b;">' + (i + 1) + '</span>'
+                        + '<select class="xv-input" data-k="slide"' + dis + '>' + opts(st.slide) + '</select>'
+                        + '<input class="xv-input" data-k="say" placeholder="On the words…" value="' + _xvEsc(st.say || '') + '"' + dis + '>'
+                        + '<input class="xv-input" data-k="do" placeholder="What Claude does" value="' + _xvEsc(st.do || '') + '"' + dis + '>'
+                        + '<label style="font-size:0.9em; white-space:nowrap;" title="You do this step in the window"><input type="checkbox" data-k="user"' + (st.user ? ' checked' : '') + dis + '> You</label>'
+                        + '<button class="xv-btn small" title="Remove this step" onclick="this.closest(\'.xv-demo-step\').remove()"' + dis + '>✕</button></div>').join('') + '</div>'
+                    + '<div style="display:flex; gap:6px; margin-top:6px; flex-wrap:wrap; align-items:center;">'
+                    + '<button class="xv-btn small" onclick="xvDemoAddStep()"' + dis + '>+ Add a step</button>'
+                    + '<button class="xv-btn small" onclick="xvDemoSave()"' + dis + '>💾 Save the steps</button>'
+                    + '<span style="color:#94a3b8;">Sites Claude may open:</span>'
+                    + '<input id="xvDemoSites" class="xv-input" style="flex:1; min-width:180px;" value="' + _xvEsc((plan.allowed_sites || []).join(', ')) + '"' + dis + '></div></div>'
+                    + '<div class="xv-item"><span class="xv-label">4. Record</span>'
+                    + '<div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin-top:4px;">'
+                    + '<span style="color:#94a3b8;">Show the clips</span><select id="xvDemoPlace" class="xv-input" style="width:auto;"' + dis + '>'
+                    + Object.keys(_XV_DEMO_PLACES).map(k => '<option value="' + k + '">' + _XV_DEMO_PLACES[k] + '</option>').join('') + '</select>'
+                    + '<button class="xv-btn go" onclick="xvDemoRecord()"' + dis + '>🎬 Record with Claude</button></div>'
+                    + '<div style="color:#64748b; font-size:0.92em; margin-top:6px;">Keep the demo Chrome window open while it records. You can use other windows; the recording is of the page only.</div></div>';
+            }
+            const runs = d.runs || [];
+            if (runs.length) {
+                html += '<div class="xv-item"><span class="xv-label">Recordings</span>' + runs.map(r => '<div style="display:flex; gap:8px; align-items:center; padding:3px 0; border-top:1px solid #1e293b;">'
+                    + '<span style="color:#e2e8f0; white-space:nowrap;">' + _xvEsc(r.id.slice(0, 8) + ' ' + r.id.slice(9, 11) + ':' + r.id.slice(11, 13)) + '</span>'
+                    + '<span style="color:#94a3b8; flex:1;">' + (r.replay ? '🔁 ' : '') + _xvEsc(r.state || '') + ' · ' + r.steps + ' steps · ' + _xvFmt(r.duration || 0) + ' recorded · $' + Number(r.cost || 0).toFixed(2)
+                    + ((r.built || []).length ? ' · clips on ' + _xvEsc(r.built.join(', ')) : '') + '</span>'
+                    + '<button class="xv-btn small" onclick="xvDemoReplay(\'' + _xvEsc(r.id) + '\')"' + dis + ' title="Record it again: the same clicks play without Claude (free). Claude only steps in where a button moved.">🔁 Again without Claude</button>'
+                    + '<button class="xv-btn small" onclick="xvDemoBuild(\'' + _xvEsc(r.id) + '\')"' + dis + ' title="Cut this recording into slide clips again (after changing the narration or the placement)">🎞️ Make the clips</button></div>').join('') + '</div>';
+            }
+            el.innerHTML = html;
+        }
+        function xvDemoPick(cb) {
+            const sel = _xvDemoChosen();
+            if (cb.checked) sel.add(cb.dataset.demoSlide); else sel.delete(cb.dataset.demoSlide);
+        }
+        function _xvDemoSteps() {
+            return Array.from(document.querySelectorAll('#xvDemoSteps .xv-demo-step')).map(row => ({
+                slide: row.querySelector('[data-k=slide]').value, say: row.querySelector('[data-k=say]').value,
+                do: row.querySelector('[data-k=do]').value, user: row.querySelector('[data-k=user]').checked }));
+        }
+        function _xvDemoMsg(text, color) { const m = document.getElementById('xvDemoMsg'); if (m) { m.style.color = color || '#94a3b8'; m.textContent = text; } }
+        async function xvDemoPlan() {
+            const ids = Array.from(_xvDemoChosen());
+            if (!ids.length) { _xvDemoMsg('Tick the slides the demo covers first.', '#f87171'); return; }
+            const order = ((_xv.state && _xv.state.slides) || []).map(m => m.id);
+            ids.sort((a, b) => order.indexOf(a) - order.indexOf(b));
+            const btn = event && event.target; if (btn) btn.disabled = true;
+            _xvDemoMsg('Claude is planning the steps (about 30–90 s) …');
+            const r = await _xvDemoCall({ action: 'plan', slides: ids, start_url: (document.getElementById('xvDemoUrl') || {}).value || '',
+                notes: (document.getElementById('xvDemoNotes') || {}).value || '' });
+            if (btn) btn.disabled = false;
+            if (!r.success) { _xvDemoMsg(r.error || 'Planning failed.', '#f87171'); return; }
+            _xvDemo.sel = null;
+            _xvDemoRenderSetup();
+            _xvDemoMsg('✅ ' + ((r.demo.plan || {}).steps || []).length + ' steps. Check them, then record.', '#10b981');
+        }
+        function xvDemoAddStep() {
+            const box = document.getElementById('xvDemoSteps');
+            const plan = (_xvDemo.st || {}).plan || {};
+            const steps = _xvDemoSteps();
+            steps.push({ slide: steps.length ? steps[steps.length - 1].slide : (Array.from(_xvDemoChosen())[0] || ''), say: '', do: '', user: false });
+            plan.steps = steps;
+            _xvDemoRenderSetup();
+            const rows = document.querySelectorAll('#xvDemoSteps .xv-demo-step');
+            if (rows.length) rows[rows.length - 1].querySelector('[data-k=do]').focus();
+        }
+        async function xvDemoSave(quiet) {
+            const sites = ((document.getElementById('xvDemoSites') || {}).value || '').split(/[\s,]+/).filter(Boolean);
+            const blur = ((document.getElementById('xvDemoBlur') || {}).value || '').split(',').map(x => x.trim()).filter(Boolean);
+            const r = await _xvDemoCall({ action: 'save', steps: _xvDemoSteps(), sites: sites, blur: blur,
+                start_url: (document.getElementById('xvDemoUrl') || {}).value || '', notes: (document.getElementById('xvDemoNotes') || {}).value || '' });
+            if (!r.success) { _xvDemoMsg(r.error || 'Could not save the steps.', '#f87171'); return false; }
+            if (!quiet) { _xvDemoRenderSetup(); _xvDemoMsg('💾 Saved.', '#10b981'); }
+            return true;
+        }
+        async function xvDemoSignin() {
+            const url = (document.getElementById('xvDemoUrl') || {}).value || '';
+            _xvDemoMsg('Opening the demo Chrome …');
+            const r = await _xvDemoCall({ action: 'signin', url: url });
+            _xvDemoMsg(r.success ? '🔑 Sign in in the Chrome window that opened. It stays signed in for recordings.' : (r.error || 'Could not open Chrome.'), r.success ? '#10b981' : '#f87171');
+        }
+        async function xvDemoRecord() {
+            if (!(await xvDemoSave(true))) return;
+            const place = (document.getElementById('xvDemoPlace') || {}).value || 'right';
+            const r = await _xvDemoCall({ action: 'record', place: place });
+            if (!r.success) { _xvDemoMsg(r.error || 'Could not start.', '#f87171'); return; }
+            _xvDemoRender();
+            _xvDemoPoll();
+        }
+        async function xvDemoBuild(id) {
+            const place = (document.getElementById('xvDemoPlace') || {}).value || '';
+            const r = await _xvDemoCall({ action: 'build', run: id, place: place });
+            if (!r.success) { _xvDemoMsg(r.error || 'Could not make the clips.', '#f87171'); return; }
+            _xvDemoRender();
+            _xvDemoPoll();
+        }
+        async function xvDemoReplay(id) {
+            if (document.getElementById('xvDemoSteps') && !(await xvDemoSave(true))) return;
+            const place = (document.getElementById('xvDemoPlace') || {}).value || '';
+            const r = await _xvDemoCall({ action: 'replay', run: id, place: place });
+            if (!r.success) { _xvDemoMsg(r.error || 'Could not start the retake.', '#f87171'); return; }
+            _xvDemoRender();
+            _xvDemoPoll();
+        }
+        async function xvDemoCtl(action, choice) {
+            const r = await _xvDemoCall({ action: action, choice: choice || '' });
+            if (r.success) _xvDemoRenderLive();
+        }
+        function _xvDemoRenderLive() {
+            const el = document.getElementById('xvDemoLive');
+            if (!el) return;
+            const d = _xvDemo.st || {}, run = d.run, b = d.build;
+            let html = '';
+            if (run) {
+                const live = _XV_DEMO_LIVE.includes(run.state);
+                const cur = run.steps[run.step] || {};
+                const label = { starting: 'Starting', thinking: 'Claude is looking at the page', acting: 'Recording', handover: 'Your turn', approval: 'Waiting for your OK',
+                    done: 'Recorded', stopped: 'Stopped', error: 'Stopped with an error' }[run.state] || run.state;
+                html += '<div class="xv-item' + (run.state === 'handover' || run.state === 'approval' ? ' need' : '') + '">'
+                    + '<div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;"><span class="xv-label" style="margin:0;">' + (live ? '🔴 ' : '') + _xvEsc(label) + '</span>'
+                    + (run.step >= 0 ? '<span style="color:#cbd5e1;">Step ' + (run.step + 1) + ' of ' + run.total + ': ' + _xvEsc(cur.do || '') + '</span>' : '')
+                    + '<span style="color:#64748b; margin-left:auto;">' + _xvFmt(run.elapsed) + ' · Claude $' + Number(run.cost || 0).toFixed(2) + '</span>'
+                    + (live ? '<button class="xv-btn small" onclick="xvDemoCtl(\'take_over\')" title="Do the current step yourself">✋ Take over</button><button class="xv-btn small" onclick="xvDemoCtl(\'stop\')">⏹ Stop</button>' : '')
+                    + '</div>';
+                if (run.state === 'handover') {
+                    html += '<div style="margin-top:8px; padding:8px; background:#422006; border-radius:4px; color:#fde68a;">✋ In the demo Chrome window: <b>' + _xvEsc(run.handover) + '</b><br>The recording is paused. '
+                        + '<button class="xv-btn small go" style="margin-left:6px;" onclick="xvDemoCtl(\'continue\')">✅ Done, continue</button></div>';
+                }
+                if (run.state === 'approval' && run.approval) {
+                    html += '<div style="margin-top:8px; padding:8px; background:#422006; border-radius:4px; color:#fde68a;">❓ Claude wants to click <b>“' + _xvEsc(run.approval.label) + '”</b>. '
+                        + '<button class="xv-btn small go" onclick="xvDemoCtl(\'decide\', \'approve\')">Allow</button> '
+                        + '<button class="xv-btn small" onclick="xvDemoCtl(\'decide\', \'skip\')">Skip it</button> '
+                        + '<button class="xv-btn small" onclick="xvDemoCtl(\'decide\', \'self\')">I’ll do it</button></div>';
+                }
+                if (run.error) html += '<div style="margin-top:6px; color:#f87171;">' + _xvEsc(run.error) + '</div>';
+                if (run.frame && live) {
+                    html += '<img alt="Live recording" style="display:block; width:100%; margin-top:8px; border:1px solid #1e293b; border-radius:4px;" src="'
+                        + _xvApi('/demo-frame') + '?' + _xvQ() + '&t=' + Date.now() + '">';
+                }
+                html += '<div style="margin-top:6px; max-height:140px; overflow:auto; font-family:ui-monospace,Menlo,monospace; font-size:0.85em; color:#94a3b8; white-space:pre-wrap;">'
+                    + (run.log || []).slice(-14).map(x => _xvEsc(_xvFmt(x.t) + '  ' + x.text)).join('\n') + '</div></div>';
+            }
+            if (b && (b.state === 'building' || b.state === 'error' || b.state === 'done')) {
+                const color = b.state === 'error' ? '#f87171' : (b.state === 'done' ? '#10b981' : '#fbbf24');
+                html += '<div class="xv-item" style="color:' + color + ';">' + (b.state === 'building' ? '⏳ ' : (b.state === 'done' ? '✅ ' : '❌ '))
+                    + _xvEsc(b.error || b.message || '') + (b.state === 'done' ? ' Open the Slides tab to watch them.' : '') + '</div>';
+            }
+            el.innerHTML = html;
+        }
+
+        // ---- 🎙️ Interview clips: recent interviews by the people the script is about ----
+        const _xvIv = { st: null, poll: null, people: '', days: 0 };
+        async function _xvIvCall(body) {
+            const r = await _xvPost(_xvApi('/interviews'), body);
+            if (r && r.success) _xvIv.st = r.interviews;
+            if (r && r.success && r.youtube) { _xv.state = Object.assign(_xv.state || {}, r); if (typeof _xvRenderClips === 'function') _xvRenderClips(); }
+            return r || { success: false, error: 'No answer' };
+        }
+        async function xvIvLoad() {
+            if (!_xv.pid) return;
+            const r = await _xvIvCall({ action: 'state' });
+            if (r.success) { _xvIvRender(); _xvIvPoll(); }
+        }
+        function _xvIvPoll() {
+            clearTimeout(_xvIv.poll);
+            const j = (_xvIv.st || {}).job;
+            if (!j || j.state !== 'running') return;
+            _xvIv.poll = setTimeout(async () => { const r = await _xvIvCall({ action: 'state' }); if (r.success) _xvIvRender(); _xvIvPoll(); }, 1500);
+        }
+        async function xvIvFind() {
+            const people = (document.getElementById('xvIvPeople') || {}).value || '';
+            const days = (document.getElementById('xvIvDays') || {}).value || '90';
+            _xvIv.people = people; _xvIv.days = days;
+            const r = await _xvIvCall({ action: 'find', people: people, days: days });
+            if (!r.success) { const m = document.getElementById('xvIvMsg'); if (m) { m.style.color = '#f87171'; m.textContent = r.error || 'Could not start.'; } return; }
+            _xvIvRender(); _xvIvPoll();
+        }
+        async function xvIvClip(k, mode) {
+            const m = (((_xvIv.st || {}).result || {}).moments || [])[k];
+            if (!m) return;
+            const btns = document.querySelectorAll('[data-iv="' + k + '"]');
+            btns.forEach(b => b.disabled = true);
+            const label = (m.speaker ? m.speaker + ': ' : '') + '“' + (m.quote || '').slice(0, 50) + (m.quote && m.quote.length > 50 ? '…' : '') + '”';
+            const r = await _xvIvCall({ action: 'clip', video: m.video, start: m.start, end: m.end, slide: m.slide, mode: mode,
+                place: mode === 'slide' ? 'left' : '', label: label });
+            const msg = document.getElementById('xvIvMsg');
+            if (msg) {
+                msg.style.color = r.success ? '#10b981' : '#f87171';
+                msg.textContent = r.success ? ('⬇️ Downloading ' + _xvFmt(m.end - m.start) + ' of “' + (m.title || 'the interview') + '” for ' + m.slide
+                    + (mode === 'after' ? ' (a video slide after it, with its sound)' : ' (on the slide, under the narration)') + '. It shows in the list below when it is cut.')
+                    : (r.error || 'Could not add the clip.');
+            }
+            btns.forEach(b => b.disabled = false);
+        }
+        function _xvIvRender() {
+            const el = document.getElementById('xvIvBox');
+            if (!el) return;
+            const d = _xvIv.st || {}, j = d.job || {}, res = d.result || {}, running = j.state === 'running';
+            const people = _xvIv.people || (res.people || d.defaults || []).join(', ');
+            const days = String(_xvIv.days || res.days || d.days || 90);
+            let h = '<div class="xv-item"><span class="xv-label">🎙️ Interview clips for this script</span>'
+                + '<div style="color:#94a3b8; font-size:0.95em; margin:3px 0 8px; line-height:1.45;">Finds recent interviews by these people on YouTube, reads their transcripts, and lists the moments that fit your slides: the exact words, who says them, and where. One click downloads just that moment and puts it on the slide (under your narration) or right after it as a video slide (your narration pauses and they speak). Claude costs about 20–50¢ a search.</div>'
+                + '<div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">'
+                + '<input id="xvIvPeople" class="xv-input" style="flex:1; min-width:240px;" value="' + _xvEsc(people) + '" placeholder="Elon Musk, Dwarkesh Patel, Dario Amodei, Sam Altman"' + (running ? ' disabled' : '') + '>'
+                + '<select id="xvIvDays" class="xv-input" style="width:auto;"' + (running ? ' disabled' : '') + '>'
+                + [[30, 'Last month'], [90, 'Last 3 months'], [180, 'Last 6 months'], [365, 'Last year']].map(o => '<option value="' + o[0] + '"' + (String(o[0]) === days ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select>'
+                + '<button class="xv-btn primary" onclick="xvIvFind()"' + (running ? ' disabled' : '') + '>🔎 Find interview clips</button></div>'
+                + '<div id="xvIvMsg" style="margin-top:6px; color:' + (j.state === 'error' ? '#f87171' : '#94a3b8') + ';">'
+                + (running ? '⏳ ' + _xvEsc(j.message || 'Working…') : (j.state === 'error' ? '❌ ' + _xvEsc(j.error) : (j.state === 'done' ? '✅ ' + _xvEsc(j.message || '') : ''))) + '</div>';
+            const moments = res.moments || [];
+            if (moments.length) {
+                h += '<div style="margin-top:8px; font-weight:600; color:#cbd5e1;">Moments that fit your slides · ' + moments.length
+                    + (res.cost ? ' <span style="color:#64748b; font-weight:400;">(Claude $' + Number(res.cost).toFixed(2) + ')</span>' : '') + '</div>'
+                    + moments.map((m, k) => '<div style="display:flex; gap:8px; padding:6px 0; border-top:1px solid #1e293b;">'
+                        + '<img src="https://i.ytimg.com/vi/' + _xvEsc(m.video) + '/mqdefault.jpg" alt="" style="width:120px; height:68px; object-fit:cover; border-radius:4px; flex:none;">'
+                        + '<div style="flex:1; min-width:0;"><div style="color:#e2e8f0;">“' + _xvEsc(m.quote) + '”</div>'
+                        + '<div style="color:#94a3b8; margin-top:2px;">' + _xvEsc(m.speaker || '') + ' · ' + _xvEsc(m.title || '') + ' · ' + _xvEsc(m.channel || '') + ' · ' + _xvEsc((m.published || '').slice(0, 10))
+                        + ' · <a href="' + _xvEsc(m.url) + '" target="_blank" rel="noopener" style="color:#60a5fa;">▶ ' + _xvFmt(m.start) + '–' + _xvFmt(m.end) + '</a></div>'
+                        + '<div style="color:#64748b; margin-top:2px;">Fits <a href="#" onclick="xvTab(\'slides\'); xvGoSlide(\'' + _xvEsc(m.slide) + '\'); return false;" style="color:#60a5fa;">' + _xvEsc(m.slide) + '</a>: ' + _xvEsc(m.why || '') + '</div>'
+                        + '<div style="display:flex; gap:6px; margin-top:4px; flex-wrap:wrap;">'
+                        + '<button class="xv-btn small go" data-iv="' + k + '" onclick="xvIvClip(' + k + ', \'after\')" title="A video slide right after ' + _xvEsc(m.slide) + ': your narration pauses and they speak">🎬 Play after ' + _xvEsc(m.slide) + ' with its sound</button>'
+                        + '<button class="xv-btn small" data-iv="' + k + '" onclick="xvIvClip(' + k + ', \'slide\')" title="On ' + _xvEsc(m.slide) + ' in the left pane, muted under your narration">✂️ Put on ' + _xvEsc(m.slide) + ' (muted)</button></div></div></div>').join('');
+            }
+            const vids = res.videos || [];
+            if (vids.length) {
+                h += '<details style="margin-top:8px;"><summary style="cursor:pointer; color:#cbd5e1;">All ' + vids.length + ' interviews found</summary>'
+                    + vids.map(v => '<div style="padding:3px 0; color:#94a3b8;">' + _xvEsc(v.person || '') + ' · <a href="https://www.youtube.com/watch?v=' + _xvEsc(v.id) + '" target="_blank" rel="noopener" style="color:#60a5fa;">' + _xvEsc(v.title || v.id) + '</a> · '
+                        + _xvEsc(v.channel || '') + ' · ' + _xvEsc((v.published || '').slice(0, 10)) + (v.seconds ? ' · ' + _xvFmt(v.seconds) : '') + (v.transcript === false ? ' · no transcript' : '') + '</div>').join('') + '</details>';
+            }
+            el.innerHTML = h + '</div>';
+        }
+
         function _xvRenderClips() {
-            const el = document.getElementById('xvPane-clips');
+            const el = document.getElementById('xvClipsBody') || document.getElementById('xvPane-clips');
             if (!el) return;
             const s = _xv.state || {};
             const running = !!(s.job && s.job.status === 'running');
@@ -14175,6 +14504,7 @@ Thank you for watching!`;
             else {
                 line = '🧊 3D scenes: <b>' + built + ' of ' + info.total + '</b> sections built';
                 if (info.kept) line += ' · ' + info.kept + ' stay slides';
+                if (info.rest) line += ' · ' + info.rest + ' stay slides so the 3D scenes come in pairs';
                 if ((info.missing || []).length) line += ' · ' + info.missing.length + ' not built yet';
             }
             if ((info.stale || []).length) line += ' · ' + info.stale.length + ' changed since (they show flat until updated)';

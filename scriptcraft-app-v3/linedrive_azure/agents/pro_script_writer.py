@@ -193,10 +193,89 @@ FIDELITY
 Output ONLY the script, starting at "FINAL HOOK:". No preamble, no explanation, and no markdown code fences around the whole thing."""
 
 
-def build_pro_user_message(title: str, brief: str = "") -> str:
-    """The user message for one Pro script: title, brief, and the golden
-    reference. Shared by the classic writer and the hosted Pro writer agent, so
-    both get exactly the same request."""
+QUOTE_PEOPLE = ("Elon Musk", "Sam Altman", "Dario Amodei", "Demis Hassabis", "Jensen Huang")
+QUOTE_DAYS = 90
+
+
+def find_real_quotes(title: str, brief: str = "", days: int = QUOTE_DAYS, model: str = "") -> list:
+    """Real, word-for-word quotes for a script, found by Grok searching X and the
+    web (user, 2026-11-29: scripts should carry quotes such as Elon Musk's, and
+    the explainer gives each one a quote slide). Returns
+    [{speaker, quote, where, date, url}] (up to 6); [] when Grok is not set up
+    or finds none. Set SCRIPTCRAFT_PRO_QUOTES=0 to skip it."""
+    import json as _json
+    import datetime as _dt
+    if os.getenv("SCRIPTCRAFT_PRO_QUOTES", "1").strip() == "0":
+        return []
+    key = (os.getenv("XAI_API_KEY") or os.getenv("GROK_API_KEY") or "").strip().strip('"').strip("'")
+    if not key:
+        print("   ℹ️ No Grok key: the script is written without searched quotes.")
+        return []
+    try:
+        import xai_sdk
+        from xai_sdk.chat import system as _sys, user as _usr
+        from xai_sdk.tools import web_search, x_search
+    except ImportError as e:
+        print(f"   ℹ️ Grok search unavailable ({e}): no searched quotes.")
+        return []
+    since = _dt.datetime.now() - _dt.timedelta(days=days)
+    ask = (f"Find real, word-for-word quotes for a YouTube script.\nTITLE: {title}\nBRIEF: {(brief or '')[:2500]}\n\n"
+           f"Search X and the web for what notable people said in the last {days} days (since {since:%B %d, %Y}) "
+           f"that bears on this topic: {', '.join(QUOTE_PEOPLE)}, and the people the brief names. Return 3 to 6 "
+           "quotes as a JSON array of objects with: speaker, quote (the exact words as published, up to 40 words), "
+           "where (the interview, show, talk, or \"post on X\"), date (YYYY-MM-DD), url (the post, article or video). "
+           "Only quotes you saw in a search result, word for word, with a link; never paraphrase inside quote marks. "
+           "Return only the JSON array.")
+    try:
+        client = xai_sdk.Client(api_key=key)
+        chat = client.chat.create(model=model or os.getenv("IDEA_GROK_MODEL", "grok-4.5"), temperature=0.2,
+                                  tools=[web_search(), x_search(from_date=since)], max_turns=5)
+        chat.append(_sys("You find sourced quotes. You answer with a JSON array only."))
+        chat.append(_usr(ask))
+        text = (getattr(chat.sample(), "content", "") or "").strip()
+    except Exception as e:
+        msg = str(e).replace(key, "•••")[:160]
+        print(f"   ⚠️ Grok quote search failed ({msg}); writing without searched quotes.")
+        return []
+    m = re.search(r"\[.*\]", text, re.S)
+    try:
+        raw = _json.loads(m.group(0)) if m else []
+    except ValueError:
+        raw = []
+    out = []
+    for q in raw if isinstance(raw, list) else []:
+        if not isinstance(q, dict):
+            continue
+        speaker = re.sub(r"\s+", " ", str(q.get("speaker") or "")).strip()[:60]
+        words = re.sub(r"\s+", " ", str(q.get("quote") or "")).strip().strip('"“”')[:400]
+        url = str(q.get("url") or "").strip()
+        if not speaker or len(words) < 12 or not re.match(r"^https?://", url):
+            continue
+        out.append({"speaker": speaker, "quote": words, "where": str(q.get("where") or "")[:80].strip(),
+                    "date": str(q.get("date") or "")[:10].strip(), "url": url[:300]})
+    return out[:6]
+
+
+def quotes_block(quotes: list) -> str:
+    """The searched quotes as instructions for the writer ('' when none)."""
+    if not quotes:
+        return ""
+    rows = "\n".join(f'{i}. {q["speaker"]} — "{q["quote"]}" — {q.get("where") or "source"}, {q.get("date") or "date unknown"} — {q["url"]}'
+                     for i, q in enumerate(quotes, 1))
+    return (
+        "\n\nREAL QUOTES — found just now by a live search of X and the web for this script. Use 2 to 4 of them "
+        "where they make a point land: word for word inside the Host lines, saying who said it and where "
+        "(\"As Elon Musk put it on X last week: …\"). Right before each, inside [PRODUCTION BEGIN] / [PRODUCTION END], "
+        "put one line: [QUOTE / RESOLVE] Speaker — \"exact words\" — where, date — link. The explainer turns each into "
+        "a quote slide. Never change a quote's words, never quote anyone else, and skip a quote that does not fit "
+        "the story.\n<quotes>\n" + rows + "\n</quotes>"
+    )
+
+
+def build_pro_user_message(title: str, brief: str = "", quotes: Optional[list] = None) -> str:
+    """The user message for one Pro script: title, brief, the golden
+    reference, and searched quotes. Shared by the classic writer and the hosted
+    Pro writer agent, so both get exactly the same request."""
     _brief = (brief.strip() if brief and brief.strip()
               else "(no brief provided — infer a strong, specific angle "
                    "from the title)")
@@ -242,6 +321,7 @@ def build_pro_user_message(title: str, brief: str = "") -> str:
         "or begun is news, not a prediction.\n\n"
         f"TITLE: {title}\n\n"
         f"BRIEF:\n{_brief}"
+        f"{quotes_block(quotes or [])}"
         f"{ref_block}\n\n"
         "Write the complete script now, following your system instructions and "
         "matching the GOLDEN REFERENCE structure and voice exactly."
@@ -268,7 +348,8 @@ def write_pro_script(title: str, brief: str = "",
                      model: str = PRO_WRITER_MODEL,
                      effort: str = PRO_WRITER_EFFORT,
                      max_tokens: int = 48000,
-                     timeout: float = 600.0) -> Optional[str]:
+                     timeout: float = 600.0,
+                     quotes: Optional[list] = None) -> Optional[str]:
     """Write the whole script in one Claude Opus 5.5 (high effort) call.
 
     Embeds the GOLDEN REFERENCE script as the structure/voice target. Returns
@@ -286,7 +367,7 @@ def write_pro_script(title: str, brief: str = "",
         print("   ⚠️ Pro writer unavailable: anthropic SDK not installed")
         return None
 
-    user = build_pro_user_message(title, brief)
+    user = build_pro_user_message(title, brief, quotes)
     client = anthropic.Anthropic(api_key=api_key, timeout=timeout, max_retries=2)
     base = dict(
         model=model,
@@ -468,7 +549,8 @@ def _final_message_text(response) -> str:
 
 def write_pro_script_agent(title: str, brief: str = "",
                            timeout: float = 900.0,
-                           fallback_to_classic: bool = True) -> Optional[str]:
+                           fallback_to_classic: bool = True,
+                           quotes: Optional[list] = None) -> Optional[str]:
     """Write the whole script with the hosted Pro writer agent.
 
     Sends exactly the classic writer's request (build_pro_user_message) and
@@ -477,7 +559,7 @@ def write_pro_script_agent(title: str, brief: str = "",
     writer (fallback_to_classic) and says so in the log.
     """
     import time as _time
-    user = build_pro_user_message(title, brief)
+    user = build_pro_user_message(title, brief, quotes)
     t0 = _time.time()
     try:
         from azure.ai.projects import AIProjectClient
@@ -521,5 +603,5 @@ def write_pro_script_agent(title: str, brief: str = "",
               f"{str(e)[:200]}")
         if fallback_to_classic:
             print("   ↩️ [maf] Falling back to the classic Pro writer (Anthropic API)")
-            return write_pro_script(title, brief)
+            return write_pro_script(title, brief, quotes=quotes)
         return None

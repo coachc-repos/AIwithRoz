@@ -1255,13 +1255,24 @@ class EnhancedAutoGenSystem:
                 print(f"✍️  {_writer_label} is writing the ENTIRE script in one "
                       "pass. This runs ~3 to 5 minutes with no per-chapter steps "
                       f"— progress prints as it writes. [{get_timestamp()}]")
+                # Real, word-for-word quotes (Grok searches X and the web) for the
+                # writer to use; the explainer gives each a quote slide.
+                from linedrive_azure.agents.pro_script_writer import find_real_quotes
+                print("🗣️ Grok is searching X and the web for real quotes on this topic…")
+                _quotes = find_real_quotes(script_topic, topic_description)
+                if _quotes:
+                    print(f"🗣️ Found {len(_quotes)} real quotes: "
+                          + "; ".join(f"{q['speaker']} ({q.get('where') or 'source'}, {q.get('date') or 'n.d.'})"
+                                      for q in _quotes))
+                else:
+                    print("🗣️ No searched quotes this time; the writer quotes no one it cannot source.")
                 print("-" * 50)
                 if pro_writer == "agent":
                     pro_text = write_pro_script_agent(
-                        title=script_topic, brief=topic_description)
+                        title=script_topic, brief=topic_description, quotes=_quotes)
                 else:
                     pro_text = write_pro_script(
-                        title=script_topic, brief=topic_description)
+                        title=script_topic, brief=topic_description, quotes=_quotes)
                 if pro_text and len(pro_text) >= 800:
                     _n_ch = len(re.findall(
                         r'(?mi)^\s*Heading:\s*Chapter\b', pro_text))

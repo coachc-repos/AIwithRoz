@@ -1348,6 +1348,36 @@ def _ensure_script_ids(
     return ("\n".join(new_lines), script_id, version_id)
 
 
+def _ensure_title_heading(text: str, title: str) -> str:
+    """Keep a '# Title' heading at the top of a processed script.
+
+    The voiceovers and explainer projects are found by the script's title. On
+    2026-11-29 the shorten agent turned '# Can AI Benchmarks…' into
+    '**Can AI Benchmarks…**'; the next load from the cloud then read the first
+    section heading ('FINAL HOOK') as the title, so the explainer made from the
+    shortened script vanished and a second one was built under 'FINAL HOOK'.
+    A bold or plain title line becomes '# Title'; a missing one is added."""
+    title = (title or "").strip()
+    if not title or title == "Untitled Script":
+        return text
+    norm = lambda v: re.sub(r"\s+", " ", re.sub(r"[*_#`]+", "", v or "")).strip().lower()
+    lines = (text or "").split("\n")
+    for i, ln in enumerate(lines[:40]):
+        st = ln.strip()
+        if not st or _SCRIPT_ID_RE.match(ln) or _SCRIPT_VERSION_RE.match(ln):
+            continue
+        head = re.match(r"^#{1,6}\s+(.*)$", st)
+        if head and norm(head.group(1)) == norm(title):
+            return text
+        if _TITLE_LINE_RE.match(ln) and norm(ln.split(":", 1)[1]) == norm(title):
+            return text
+        if norm(st) == norm(title):
+            lines[i] = f"# {title}"
+            return "\n".join(lines)
+        break
+    return f"# {title}\n\n" + (text or "").lstrip()
+
+
 async def _save_script_md_and_docx(script_title: str, script_content: str) -> tuple[Optional[str], Optional[str]]:
     """Save script outputs as .md and .docx in {run_folder}/Script/."""
     run_dir = _get_run_output_dir(script_title, create=True)
@@ -2911,6 +2941,7 @@ async def process_script_creation(session_id, topic, audience, tone,
 
             # Stamp a permanent Script-ID + initial Script-Version into the
             # script so every downstream artifact can be tied back to it.
+            final_script_with_tools = _ensure_title_heading(final_script_with_tools, resolved_script_title)
             final_script_with_tools, _new_script_id, _new_script_version = (
                 _ensure_script_ids(final_script_with_tools))
 
@@ -3344,12 +3375,11 @@ async def process_existing_script(
                                 14,
                             )
                             _stages_run.add("shorten")
-                            # The cleanup above drops a leading "# Title" line; put it
-                            # back so the next run still finds the title.
-                            shortened_script = (
-                                cleaned_script
-                                if not script_title or script_title in cleaned_script
-                                else f"# {script_title}\n\n{cleaned_script}")
+                            # The cleanup above drops a leading "# Title" line and the
+                            # agent may restyle it (bold): keep a real heading so the
+                            # next load still finds the title.
+                            cleaned_script = _ensure_title_heading(cleaned_script, script_title)
+                            shortened_script = cleaned_script
                             # Auto-save shortened script using the loaded
                             # filename + "_shortened" suffix. Prefer the
                             # source script's own directory (when the user
@@ -4544,7 +4574,9 @@ async def process_existing_script(
                 logger.error(f"❌ Flow analysis error: {e}")
 
         # Re-stamp the final script with the SAME ids fixed at the start of the
-        # run (agents may have stripped the lines while rewriting the script).
+        # run (agents may have stripped the lines while rewriting the script),
+        # under a '# Title' heading (see _ensure_title_heading).
+        final_output = _ensure_title_heading(final_output, script_title)
         final_output, _, _ = _ensure_script_ids(
             final_output, script_id=proc_script_id, version_id=proc_script_version)
 
@@ -12377,6 +12409,329 @@ def explainer_clip_upload(pid):
         raw.unlink(missing_ok=True)
         return jsonify({"success": False, "error": "Could not read that video. " + str(e)[:180]}), 400
     return jsonify({"success": True, **_xv_state(p)})
+
+
+# ---- Demo recorder: Claude drives Chrome, the page is recorded, clips land on slides ----
+_XV_DEMO_BUILDS: dict = {}          # project dir -> {"state", "message", "error", "run"}
+_XV_DEMO_PLACES = ("right", "center-large", "full", "laptop", "monitor")
+
+
+def _xv_demo_slides(p) -> list:
+    compiled = p.compile() if p.data.get("current") else {}
+    return [{"id": m["id"], "t0": float(m.get("t0") or 0), "t1": float(m.get("t1") or 0),
+             "spoken": m.get("spoken") or ""} for m in (compiled.get("slides") or [])]
+
+
+def _xv_demo_build(p, run_dir: Path, place: str = "") -> list:
+    """Cut the recording into one clip per slide, timed to the narration, and
+    put each on its slide in place of that slide's earlier demo clip."""
+    import explainer_demo as _xd
+    key = str(p.dir.resolve())
+    _XV_DEMO_BUILDS[key] = {"state": "building", "message": "Making the clips …", "error": "", "run": run_dir.name}
+    try:
+        slides = _xv_demo_slides(p)
+        if not slides:
+            raise _xd.DemoError("Build the slides before making demo clips.")
+        tl = p.timeline()
+
+        def say(msg):
+            _XV_DEMO_BUILDS[key]["message"] = msg
+        made = _xd.build_clips(run_dir, slides, run_dir / "clips", find=tl.find, progress=say)
+        known = {s["id"] for s in slides}
+        placed = []
+        for m in made:
+            for c in list(_xv.load_youtube(p.data)["clips"]):
+                if c.get("slide") == m["slide"] and str(c.get("label") or "").startswith("🤖 Demo"):
+                    _xv.yt_delete_clip(p, c["id"])
+            clip = _xv.yt_add_upload(p, Path(m["path"]), label=f"🤖 Demo {m['slide']}")
+            _xv.yt_assign(p, clip["id"], m["slide"], known=known)
+            if place in _XV_DEMO_PLACES:
+                _xv.yt_set_place(p, clip["id"], place)
+            placed.append(m["slide"])
+        info = json.loads((run_dir / "run.json").read_text())
+        info["built"] = placed
+        (run_dir / "run.json").write_text(json.dumps(info, indent=1))
+        _XV_DEMO_BUILDS[key] = {"state": "done", "error": "", "run": run_dir.name,
+                                "message": f"Demo clips on {', '.join(placed) or 'no slides'}."}
+        logger.info("🤖 Demo clips placed on %s (run %s)", placed, run_dir.name)
+        return placed
+    except Exception as e:  # noqa: BLE001 - shown in the Demo tab
+        _XV_DEMO_BUILDS[key] = {"state": "error", "message": "", "error": str(e)[:400], "run": run_dir.name}
+        logger.error("❌ Demo clips failed: %s", e)
+        return []
+
+
+def _xv_demo_state(p) -> dict:
+    import explainer_demo as _xd
+    run = _xd.current_run(p.dir)
+    plan = _xd.load_plan(p.dir)
+    return {"plan": plan, "run": run.status() if run else None,
+            "build": _XV_DEMO_BUILDS.get(str(p.dir.resolve())), "runs": _xd.last_runs(p.dir),
+            "chrome": bool(_xd.find_browser()), "places": list(_XV_DEMO_PLACES)}
+
+
+@app.route("/api/explainer/<pid>/demo", methods=["POST"])
+def explainer_demo(pid):
+    """The Demo tab: plan the browser steps with Claude, record them in the demo
+    Chrome (Claude drives; the user signs in and approves risky clicks), and
+    turn the recording into clips on the slides."""
+    import explainer_demo as _xd
+    data = request.get_json(silent=True) or {}
+    p = _xv_project((data.get("title") or "").strip(), pid)
+    if p is None:
+        return jsonify({"success": False, "error": "Project not found."}), 404
+    action = (data.get("action") or "state").strip()
+    run = _xd.current_run(p.dir)
+    try:
+        if action == "state":
+            pass
+        elif action == "plan":
+            client = _get_anthropic_client(timeout=600.0)
+            if client is None:
+                return jsonify({"success": False, "error": "Add your Anthropic key in API Keys first."}), 400
+            want = [str(x) for x in (data.get("slides") or [])]
+            slides = [s for s in _xv_demo_slides(p) if s["id"] in want]
+            if not slides:
+                return jsonify({"success": False, "error": "Pick the slides the demo covers."}), 400
+            notes = {c.get("slide"): c.get("note") or "" for c in _xv.load_youtube(p.data)["clips"]
+                     if c.get("status") == "placeholder"}
+            tl = p.timeline()
+            rows = [{"id": s["id"], "spoken": tl.window_text(s["t0"], s["t1"]) or s["spoken"],
+                     "note": notes.get(s["id"], "")} for s in slides]
+            plan = _xd.plan_steps(client, title=p.data.get("title") or p.dir.name, slides=rows,
+                                  notes=(data.get("notes") or "").strip()[:4000],
+                                  start_url=(data.get("start_url") or "").strip())
+            plan["notes"] = (data.get("notes") or "").strip()[:4000]
+            _xd.save_plan(p.dir, plan)
+            logger.info("🤖 Demo plan: %d steps over %d slides ($%.3f)", len(plan["steps"]), len(slides),
+                        _xd.usage_cost(plan.get("usage") or {}))
+        elif action == "save":
+            known = {s["id"] for s in _xv_demo_slides(p)}
+            plan = _xd.edit_plan(_xd.load_plan(p.dir), steps=data.get("steps"), start_url=data.get("start_url"),
+                                 sites=data.get("sites"), known=known, blur=data.get("blur"))
+            if "notes" in data:
+                plan["notes"] = str(data.get("notes") or "")[:4000]
+            _xd.save_plan(p.dir, plan)
+        elif action == "signin":
+            url = (data.get("url") or _xd.load_plan(p.dir).get("start_url") or "").strip()
+            if url and not re.match(r"^https?://", url):
+                url = "https://" + url
+            _xd.open_signin(url)
+        elif action == "record":
+            client = _get_anthropic_client(timeout=300.0)
+            if client is None:
+                return jsonify({"success": False, "error": "Add your Anthropic key in API Keys first."}), 400
+            if not _xd.find_browser():
+                return jsonify({"success": False, "error": "Install Google Chrome to record demos."}), 400
+            plan = _xd.load_plan(p.dir)
+            place = (data.get("place") or "").strip()
+
+            def done(r, _p=p, _place=place):
+                if r.state == "done" and any(s["status"] == "done" for s in r.steps):
+                    threading.Thread(target=_xv_demo_build, args=(_p, r.dir, _place), daemon=True).start()
+            run = _xd.start_run(p.dir, plan, client=client, title=p.data.get("title") or p.dir.name,
+                                notes=plan.get("notes") or "")
+            run.on_done = done
+            logger.info("🤖 Demo recording started (%d steps)", len(plan.get("steps") or []))
+        elif action in ("continue", "decide", "take_over", "stop"):
+            if run is None:
+                return jsonify({"success": False, "error": "No demo is recording."}), 400
+            if action == "continue":
+                run.cont()
+            elif action == "decide":
+                run.decide((data.get("choice") or "").strip())
+            elif action == "take_over":
+                run.take_over()
+            else:
+                run.stop()
+        elif action == "replay":
+            # A retake from a saved recording: its clicks play again without Claude.
+            # Claude (when the key is set) only steps in where a control moved.
+            if not _xd.find_browser():
+                return jsonify({"success": False, "error": "Install Google Chrome to record demos."}), 400
+            d = _xd.run_dir(p.dir, (data.get("run") or "").strip())
+            place = (data.get("place") or "").strip()
+
+            def done(r, _p=p, _place=place):
+                if r.state == "done" and any(s["status"] == "done" for s in r.steps):
+                    threading.Thread(target=_xv_demo_build, args=(_p, r.dir, _place), daemon=True).start()
+            plan = _xd.load_plan(p.dir)
+            run = _xd.start_replay(p.dir, d, blur=plan.get("blur"), client=_get_anthropic_client(timeout=300.0),
+                                   title=p.data.get("title") or p.dir.name, notes=plan.get("notes") or "")
+            run.on_done = done
+            logger.info("🤖 Demo retake started from %s", d.name)
+        elif action == "build":
+            d = _xd.run_dir(p.dir, (data.get("run") or "").strip())
+            threading.Thread(target=_xv_demo_build, args=(p, d, (data.get("place") or "").strip()),
+                             daemon=True).start()
+        else:
+            return jsonify({"success": False, "error": "Unknown demo action."}), 400
+    except _xd.DemoError as e:
+        return jsonify({"success": False, "error": str(e)}), 400
+    return jsonify({"success": True, "demo": _xv_demo_state(p)})
+
+
+# ---- Interview clips: recent interviews by the people the script is about ----
+def _iso_seconds(d: str) -> float:
+    m = re.match(r"P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?", d or "")
+    if not m:
+        return 0.0
+    dd, h, mi, se = (int(x or 0) for x in m.groups())
+    return float(dd * 86400 + h * 3600 + mi * 60 + se)
+
+
+def _xv_youtube_search(person: str, q: str, days: int, limit: int = 8) -> list:
+    """Recent long videos for `q`, newest relevant first: the Google key when it
+    has YouTube access, else the channel's YouTube sign-in. Shorts and clips
+    under 8 minutes are left out (an interview is longer)."""
+    from datetime import timezone, timedelta
+    after = (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    params = {"part": "snippet", "q": q, "type": "video", "order": "relevance", "maxResults": limit,
+              "relevanceLanguage": "en", "publishedAfter": after, "videoDuration": "long"}
+    items, svc = None, None
+    api_key = (os.getenv("GOOGLE_API_KEY") or "").strip()
+    if api_key:
+        try:
+            import requests as _rq
+            r = _rq.get("https://www.googleapis.com/youtube/v3/search", params={**params, "key": api_key}, timeout=15)
+            if r.status_code == 200:
+                items = (r.json() or {}).get("items") or []
+        except Exception as e:
+            logger.info("YouTube search (key) failed: %s", e)
+    if items is None:
+        try:
+            import youtube_publisher as yp
+            if not Path(getattr(yp, "TOKEN_PATH", "")).exists():
+                raise RuntimeError("no YouTube sign-in")
+            svc = yp._build_service()
+            items = svc.search().list(**params).execute().get("items") or []
+        except Exception as e:
+            raise RuntimeError("YouTube search needs YouTube access: enable the YouTube Data API for the Google "
+                               "key, or connect the channel in the YouTube tab. " + str(e)[:120])
+    ids = [it["id"]["videoId"] for it in items if (it.get("id") or {}).get("videoId")]
+    secs = {}
+    if ids:
+        try:
+            if svc is not None:
+                det = svc.videos().list(part="contentDetails", id=",".join(ids)).execute().get("items") or []
+            else:
+                import requests as _rq
+                det = _rq.get("https://www.googleapis.com/youtube/v3/videos",
+                              params={"part": "contentDetails", "id": ",".join(ids), "key": api_key},
+                              timeout=15).json().get("items") or []
+            secs = {d["id"]: _iso_seconds((d.get("contentDetails") or {}).get("duration")) for d in det}
+        except Exception:
+            secs = {}
+    out = []
+    for it in items:
+        vid = (it.get("id") or {}).get("videoId")
+        sn = it.get("snippet") or {}
+        if not vid or (secs and secs.get(vid, 0) < 480):
+            continue
+        out.append({"id": vid, "title": _html_unescape(sn.get("title") or "")[:160],
+                    "channel": _html_unescape(sn.get("channelTitle") or "")[:80],
+                    "published": sn.get("publishedAt") or "", "seconds": secs.get(vid, 0)})
+    return out
+
+
+def _html_unescape(s: str) -> str:
+    import html as _h
+    return _h.unescape(s or "")
+
+
+def _xv_interview_clip(p, yt_id: str, start: float, end: float, slide: str, mode: str, place: str, label: str) -> None:
+    """Download one interview moment and put it in the video: on its slide (under
+    the narration) or as a video slide after it (narration pauses, its sound plays)."""
+    import explainer_interviews as _xi
+    url = _xi.watch_url(yt_id)
+    rec, created = _xv.yt_begin_section(p, url, start, end, label)
+    if not created:
+        return
+    vid = rec["id"]
+
+    def work():
+        try:
+            def progress(frac, msg):
+                _xv.yt_update_video(p, vid, progress=round(frac, 3), message=msg)
+            info = _xv.yt_download(url, p.dir / rec["file"], on_progress=progress, video_id=vid, section=(start, end))
+            info["title"] = label or info.get("title") or ""
+            _xv.yt_finish_video(p, vid, info)
+            clip = _xv.yt_add_clip(p, vid, "0", f"{max(1.0, float(info.get('seconds') or (end - start))) - 0.05:.2f}",
+                                   label=label)
+            known = {m["id"] for m in p.compile().get("slides") or []}
+            if mode == "after":
+                _xv.insert_add(p, slide, clip["id"], known=known)
+            else:
+                _xv.yt_assign(p, clip["id"], slide, known=known)
+                if place in _xv.YT_PLACES:
+                    _xv.yt_set_place(p, clip["id"], place)
+            _xv_log(f"🎙️ Interview clip on {slide}: {label} ({_xv.fmt_secs(start)}–{_xv.fmt_secs(end)})")
+        except Exception as e:  # noqa: BLE001 - shown on the video's row
+            _xv.yt_update_video(p, vid, status="error", error=str(e)[:300], message="")
+            logger.error("❌ Interview clip failed: %s", e)
+    threading.Thread(target=work, name="interview-clip", daemon=True).start()
+
+
+@app.route("/api/explainer/<pid>/interviews", methods=["POST"])
+def explainer_interviews(pid):
+    """Clips tab: find moments in recent interviews (Elon Musk, Dwarkesh Patel,
+    Dario Amodei, Sam Altman by default) that fit the slides, and cut them in."""
+    import explainer_interviews as _xi
+    data = request.get_json(silent=True) or {}
+    p = _xv_project((data.get("title") or "").strip(), pid)
+    if p is None:
+        return jsonify({"success": False, "error": "Project not found."}), 404
+    action = (data.get("action") or "state").strip()
+    try:
+        if action == "find":
+            client = _get_anthropic_client(timeout=600.0)
+            if client is None:
+                return jsonify({"success": False, "error": "Add your Anthropic key in API Keys first."}), 400
+            slides = _xv_demo_slides(p)
+            if not slides:
+                return jsonify({"success": False, "error": "Build the slides first."}), 400
+            tl = p.timeline()
+            for s in slides:
+                s["spoken"] = tl.window_text(s["t0"], s["t1"]) or s["spoken"]
+            people = [x.strip() for x in re.split(r"[,\n]", str(data.get("people") or "")) if x.strip()] or None
+            _xi.start_find(p.dir, search=_xv_youtube_search, client=client, title=p.data.get("title") or "",
+                           slides=slides, people=people, days=int(data.get("days") or _xi.DEFAULT_DAYS))
+            logger.info("🎙️ Interview clips: searching for %s", people or _xi.DEFAULT_PEOPLE)
+        elif action == "clip":
+            yt_id = str(data.get("video") or "")
+            if not re.fullmatch(r"[\w-]{6,20}", yt_id):
+                return jsonify({"success": False, "error": "Unknown video."}), 400
+            start, end = float(data.get("start") or 0), float(data.get("end") or 0)
+            known = {s["id"] for s in _xv_demo_slides(p)}
+            slide = str(data.get("slide") or "")
+            if slide not in known:
+                return jsonify({"success": False, "error": "That slide is not in this version."}), 400
+            mode = "after" if data.get("mode") == "after" else "slide"
+            label = re.sub(r"\s+", " ", str(data.get("label") or ""))[:80]
+            _xv_interview_clip(p, yt_id, start, end, slide, mode, str(data.get("place") or ""), label)
+        elif action != "state":
+            return jsonify({"success": False, "error": "Unknown action."}), 400
+    except (_xi.InterviewError, _xv.YoutubeError, ValueError) as e:
+        return jsonify({"success": False, "error": str(e)}), 400
+    return jsonify({"success": True, "interviews": {"job": _xi.job_status(p.dir), "result": _xi.load_result(p.dir),
+                                                    "defaults": _xi.DEFAULT_PEOPLE, "days": _xi.DEFAULT_DAYS},
+                    **(_xv_state(p) if action == "clip" else {})})
+
+
+@app.route("/api/explainer/<pid>/demo-frame", methods=["GET"])
+def explainer_demo_frame(pid):
+    """The latest recorded frame of the demo that is recording (the live view)."""
+    import explainer_demo as _xd
+    p = _xv_project(_xv_title(), pid)
+    if p is None:
+        return jsonify({"success": False, "error": "Project not found."}), 404
+    run = _xd.current_run(p.dir)
+    f = run.latest_frame() if run else None
+    if not f or not Path(f).is_file():
+        return jsonify({"success": False, "error": "No frame yet."}), 404
+    resp = send_file(str(f), mimetype="image/jpeg")
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
 
 
 @app.route("/api/explainer/<pid>/article", methods=["POST"])

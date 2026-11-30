@@ -1053,13 +1053,15 @@
             scene.add(coffee);
             var handle = addMesh(new T.TorusGeometry(0.13, 0.04, 8, 16), mat(0xd9573b, 0.5), 2.9, 0.26, -0.55, scene);
             handle.rotation.y = 0;
-            [[0xf2b705, -2.3, 0.55, 0.5], [0x2f6fe0, -2.15, 0.85, 0.32]].forEach(function (pc) {
+            // A yellow pencil and a blue ballpoint pen lying on the desk (user, 2026-11-29:
+            // "more realistic, like a real pen, pencil").
+            [[makePencil(0xf2b705), -2.3, 0.55, 0.5, 0.037], [makePen(0x2f6fe0), -2.15, 0.85, 0.32, 0.046]].forEach(function (pc) {
                 var g = new T.Group();
-                addMesh(new T.CylinderGeometry(0.035, 0.035, 1.2, 6), mat(pc[0], 0.6), 0, 0, 0, g);
-                addMesh(new T.ConeGeometry(0.035, 0.12, 6), mat(0xf0d2a8, 0.7), 0, 0.66, 0, g);
+                pc[0].position.y = -0.45;
+                g.add(pc[0]);
                 g.rotation.z = Math.PI / 2;
                 g.rotation.y = pc[3];
-                g.position.set(pc[1], 0.036, pc[2]);
+                g.position.set(pc[1], pc[4], pc[2]);
                 scene.add(g);
             });
             if (PROPS.length) {
@@ -1403,6 +1405,73 @@
         }
         return tex;
     }
+    // A flat slab with rounded corners and softly bevelled edges, lying on its
+    // bottom at y = 0 (a laptop's base and lid).
+    function roundSlab(w, d, h, r, material, parent) {
+        var x = -w / 2, y = -d / 2, bev = Math.min(0.012, h / 3), s = new T.Shape();
+        s.moveTo(x + r, y); s.lineTo(x + w - r, y); s.quadraticCurveTo(x + w, y, x + w, y + r);
+        s.lineTo(x + w, y + d - r); s.quadraticCurveTo(x + w, y + d, x + w - r, y + d);
+        s.lineTo(x + r, y + d); s.quadraticCurveTo(x, y + d, x, y + d - r);
+        s.lineTo(x, y + r); s.quadraticCurveTo(x, y, x + r, y);
+        var geo = new T.ExtrudeGeometry(s, { depth: Math.max(0.001, h - 2 * bev), bevelEnabled: true, bevelThickness: bev,
+                                             bevelSize: bev, bevelSegments: 3, curveSegments: 10 });
+        geo.rotateX(-Math.PI / 2);
+        geo.translate(0, bev, 0);
+        return addMesh(geo, material, 0, 0, 0, parent);
+    }
+    // A laptop keyboard seen from above: dark keys in rows, a wide space bar.
+    function keysTex() {
+        return texCanvas(640, 256, function (g, W, H) {
+            g.fillStyle = '#2a2e35';
+            g.fillRect(0, 0, W, H);
+            var rows = [14, 14, 13, 12, 11], pad = 10, kh = (H - pad * 2) / 6 - 4;
+            rows.forEach(function (n, r) {
+                var kw = (W - pad * 2) / n - 5, y = pad + r * (kh + 4);
+                for (var i = 0; i < n; i++) {
+                    g.fillStyle = '#111318';
+                    rrect(g, pad + i * (kw + 5), y, kw, kh, 5);
+                    g.fill();
+                }
+            });
+            var y5 = pad + 5 * (kh + 4), sw = (W - pad * 2);
+            [[0, 0.11], [0.12, 0.11], [0.24, 0.13], [0.38, 0.36], [0.75, 0.12], [0.88, 0.12]].forEach(function (k) {
+                g.fillStyle = '#111318';
+                rrect(g, pad + k[0] * sw, y5, k[1] * sw - 5, kh, 5);
+                g.fill();
+            });
+        });
+    }
+    // A wooden pencil along +y, its point up: a painted six-sided body, a metal
+    // ferrule with ridges, a pink eraser, a sharpened cone of bare wood and a graphite tip.
+    function makePencil(paint) {
+        var g = new T.Group(), L = 1.0, R = 0.036;
+        var body = addMesh(new T.CylinderGeometry(R, R, L, 6), mat(paint, 0.42, 0, true), 0, L / 2, 0, g);
+        body.rotation.y = Math.PI / 6;
+        addMesh(new T.CylinderGeometry(R * 1.02, R * 1.02, 0.11, 20), mat(0xc9ced6, 0.28, 0.5), 0, -0.055, 0, g);
+        [-0.02, -0.055, -0.09].forEach(function (y) {
+            addMesh(new T.TorusGeometry(R * 1.04, 0.004, 6, 20), mat(0xaeb4bd, 0.3, 0.5), 0, y, 0, g).rotation.x = Math.PI / 2;
+        });
+        var er = addMesh(new T.CylinderGeometry(R * 0.98, R * 0.98, 0.07, 20), mat(0xf28b9b, 0.75), 0, -0.145, 0, g);
+        er.scale.set(1, 1, 1);
+        addMesh(new T.SphereGeometry(R * 0.98, 20, 10, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), mat(0xf28b9b, 0.75), 0, -0.18, 0, g);
+        addMesh(new T.CylinderGeometry(0.009, R, 0.15, 24), mat(0xe8c99c, 0.8), 0, L + 0.075, 0, g);
+        addMesh(new T.ConeGeometry(0.009, 0.03, 16), mat(0x2b2b2e, 0.35, 0.2), 0, L + 0.165, 0, g);
+        return g;
+    }
+    // A ballpoint pen along +y, its point up: a glossy barrel, a rubber grip,
+    // a chrome cone and tip, and a cap at the back with a pocket clip.
+    function makePen(barrel) {
+        var g = new T.Group(), R = 0.04, gloss = mat(barrel, 0.22, 0.05), chrome = mat(0xdfe3ea, 0.18, 0.55);
+        addMesh(new T.CylinderGeometry(R, R * 0.96, 0.72, 28), gloss, 0, 0.36, 0, g);
+        addMesh(new T.CylinderGeometry(R * 1.04, R * 1.04, 0.22, 28), mat(0x23262c, 0.85), 0, 0.83, 0, g);
+        addMesh(new T.CylinderGeometry(R * 0.5, R * 1.0, 0.1, 28), chrome, 0, 0.99, 0, g);
+        addMesh(new T.SphereGeometry(0.008, 12, 8), mat(0x9aa0a8, 0.2, 0.6), 0, 1.045, 0, g);
+        addMesh(new T.CylinderGeometry(R * 1.1, R * 1.1, 0.3, 28), gloss, 0, -0.14, 0, g);
+        addMesh(new T.SphereGeometry(R * 1.1, 24, 10, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), gloss, 0, -0.29, 0, g);
+        box(0.018, 0.26, 0.012, 0xdfe3ea, 0, -0.12, R * 1.1 + 0.012, g).material = chrome;
+        addMesh(new T.SphereGeometry(0.014, 12, 8), chrome, 0, -0.005, R * 1.1 + 0.016, g);
+        return g;
+    }
     function extrude(shape, depth, color, parent) {
         var geo = new T.ExtrudeGeometry(shape, { depth: depth, bevelEnabled: true, bevelThickness: 0.02, bevelSize: 0.02, bevelSegments: 2 });
         geo.translate(0, 0, -depth / 2);
@@ -1411,6 +1480,44 @@
         m.receiveShadow = true;
         parent.add(m);
         return m;
+    }
+
+    // A chart's data from its text: "MMLU 88, GPQA 71.5%, SWE-bench $4.2B".
+    // Items are split on ", " or ";" (so 1,200 stays one number).
+    function chartData(text) {
+        var out = [];
+        String(text || '').split(/\s*[;|]\s*|,\s+/).forEach(function (part) {
+            var m = part.trim().match(/^(.*?)[\s:=]*([-+]?[$€£]?\d[\d.,]*\s*(?:%|[kKmMbBtT]n?\b|x\b)?)$/);
+            if (!m) return;
+            var v = parseFloat(m[2].replace(/[^\d.\-]/g, ''));
+            if (!isFinite(v)) return;
+            out.push({ label: m[1].trim().slice(0, 16), shown: m[2].replace(/\s+/g, ''), v: v });
+        });
+        return out.slice(0, 6);
+    }
+    // A value tag above a bar: a white pill with the number.
+    function tagTex(text) {
+        return texCanvas(256, 112, function (g, W, H) {
+            g.fillStyle = 'rgba(15,23,42,0.18)';
+            rrect(g, 10, 14, W - 20, H - 20, 40);
+            g.fill();
+            g.fillStyle = '#ffffff';
+            rrect(g, 8, 8, W - 16, H - 22, 40);
+            g.fill();
+            fit(g, text, W / 2, 8 + (H - 22) / 2 + 2, W - 44, 64, 800, '#0f172a');
+        });
+    }
+    // A bar at u (0..1) of its height; its value tag rides on top and fades in near the end.
+    function setBar(b, u) {
+        var base = b.userData.base == null ? 0.06 : b.userData.base;
+        b.scale.y = u;
+        b.position.y = b.userData.full * u / 2 + base;
+        var tag = b.userData.tag;
+        if (tag) {
+            tag.position.y = base + b.userData.full * u + 0.2;
+            tag.material.opacity = clamp((u - 0.6) / 0.35, 0, 1);
+            tag.visible = tag.material.opacity > 0.01;
+        }
     }
 
     // The kit. Each maker returns { g } (and bars or wheels when they move).
@@ -1587,14 +1694,26 @@
             return { g: g };
         },
         laptop: function (o) {
-            var g = new T.Group();
-            box(1.3, 0.06, 0.9, 0x9aa5b4, 0, 0.03, 0, g);
-            box(1.12, 0.012, 0.5, 0x5b6578, 0, 0.066, 0.08, g);
+            // An aluminium laptop: a rounded unibody base with a keyboard and a
+            // trackpad, a hinge, and a thin lid with a black bezel round the screen.
+            var g = new T.Group(), alu = mat(0xc3c9d2, 0.34, 0.35), dark = mat(0x1b1e24, 0.5);
+            roundSlab(1.3, 0.9, 0.055, 0.06, alu, g);
+            var keys = plate(1.08, 0.43, keysTex(), 0, 0.056, -0.14, g);
+            keys.rotation.x = -Math.PI / 2;
+            var pad = roundSlab(0.44, 0.26, 0.004, 0.03, mat(0xb2b9c3, 0.26, 0.3), g);
+            pad.position.set(0, 0.053, 0.24);
+            var hinge = addMesh(new T.CylinderGeometry(0.022, 0.022, 1.05, 16), mat(0x3a3f47, 0.4, 0.3), 0, 0.05, -0.44, g);
+            hinge.rotation.z = Math.PI / 2;
             var lid = new T.Group();
             lid.position.set(0, 0.06, -0.44);
             lid.rotation.x = -0.28;
-            box(1.3, 0.86, 0.04, 0x9aa5b4, 0, 0.43, 0, lid);
-            plate(1.18, 0.74, browserTex(o.text, true), 0, 0.43, 0.022, lid);
+            var shell = roundSlab(1.3, 0.86, 0.03, 0.05, alu, lid);
+            shell.rotation.x = Math.PI / 2;
+            shell.position.set(0, 0.43, -0.031);
+            var bezel = plate(1.27, 0.83, null, 0, 0.43, 0.0015, lid);
+            bezel.material = new T.MeshStandardMaterial({ color: srgb(0x0b0d10), roughness: 0.3, metalness: 0.1 });
+            plate(1.17, 0.72, browserTex(o.text, true), 0, 0.445, 0.003, lid);
+            addMesh(new T.CircleGeometry(0.008, 12), mat(0x30343b, 0.2), 0, 0.826, 0.0035, lid);
             g.add(lid);
             return { g: g };
         },
@@ -1652,13 +1771,44 @@
             return { g: g };
         },
         chart: function (o) {
+            // Real numbers when the description gives them ("MMLU 88, GPQA 71"):
+            // bars to scale, a value tag on each and its name on the base. With
+            // no numbers, four plain bars (no invented values).
             var g = new T.Group(), c = hexOr(o.color, 0x3cc878), bars = [];
-            box(2.6, 0.06, 0.8, 0xf2f4f8, 0, 0.03, 0, g);
-            [0.6, 0.95, 1.3, 1.85].forEach(function (h, k) {
-                var b = box(0.42, h, 0.42, k === 3 ? 0xf5b83d : c, -0.93 + k * 0.62, h / 2 + 0.06, 0, g);
-                b.userData.full = h;
-                bars.push(b);
+            var data = chartData(o.text), n = data.length || 4, BASE = 0.16, TOP = 1.85;
+            var step = n > 4 ? 0.56 : 0.62, bw = n > 4 ? 0.36 : 0.42, W = n * step + 0.5, D = 0.9;
+            var maxV = data.length ? Math.max.apply(null, data.map(function (d) { return d.v; })) : 0;
+            box(W, BASE, D, 0xf2f4f8, 0, BASE / 2, 0, g);
+            // A back panel with gridlines, like a real chart.
+            var panelH = TOP + 0.42;
+            box(W, panelH, 0.05, 0xfbfcfe, 0, BASE + panelH / 2, -D / 2 + 0.03, g);
+            [0.25, 0.5, 0.75, 1].forEach(function (q) {
+                box(W - 0.16, 0.014, 0.012, 0xcfd6e2, 0, BASE + TOP * q, -D / 2 + 0.062, g, true);
             });
+            box(0.03, panelH - 0.1, 0.012, 0x94a3b8, -W / 2 + 0.08, BASE + panelH / 2 - 0.05, -D / 2 + 0.062, g, true);
+            var hi = -1;
+            if (data.length) data.forEach(function (d, k) { if (hi < 0 || d.v > data[hi].v) hi = k; });
+            for (var k = 0; k < n; k++) {
+                var d = data[k], h = d ? Math.max(0.12, TOP * Math.max(0, d.v) / (maxV > 0 ? maxV : 1)) : [0.6, 0.95, 1.3, 1.85][k];
+                var x = -((n - 1) * step) / 2 + k * step;
+                var gold = data.length ? k === hi : k === 3;
+                var b = box(bw, h, bw, gold ? 0xf5b83d : c, x, h / 2 + BASE, 0.05, g);
+                b.userData.full = h;
+                b.userData.base = BASE;
+                if (d) {
+                    var tag = new T.Mesh(new T.PlaneGeometry(0.62, 0.27), new T.MeshBasicMaterial({
+                        map: tagTex(d.shown), transparent: true, depthWrite: false, toneMapped: false }));
+                    tag.position.set(x, BASE + h + 0.2, 0.05 + bw / 2);
+                    tag.renderOrder = 3;
+                    g.add(tag);
+                    b.userData.tag = tag;
+                    if (d.label) {
+                        var name = plate(step - 0.02, 0.145, boardTex(d.label, '', '#1e293b', 256, 60, 48), x, BASE / 2, D / 2 + 0.003, g);
+                        name.material.transparent = true;
+                    }
+                }
+                bars.push(b);
+            }
             return { g: g, bars: bars };
         },
         coins: function () {
@@ -1877,17 +2027,35 @@
             ball(0.06, 0xf5b83d, 0, 1.92, 0, g);
             return { g: g };
         },
-        trophy: function () {
-            var g = new T.Group(), gold = mat(0xf5b83d, 0.25, 0.65);
-            box(0.6, 0.18, 0.6, 0x3b2a1e, 0, 0.09, 0, g);
-            addMesh(new T.CylinderGeometry(0.06, 0.1, 0.3, 12), gold, 0, 0.33, 0, g);
-            var pts = [];
-            for (var k = 0; k <= 10; k++) pts.push(new T.Vector2(0.08 + 0.34 * Math.sin(k / 10 * 1.45), k * 0.06));
-            addMesh(new T.LatheGeometry(pts, 28), gold, 0, 0.48, 0, g);
-            [-1, 1].forEach(function (s) {
-                var h = addMesh(new T.TorusGeometry(0.15, 0.035, 8, 18, Math.PI), gold, s * 0.4, 0.82, 0, g);
-                h.rotation.z = s > 0 ? -Math.PI / 2 : Math.PI / 2;
+        trophy: function (o) {
+            // One solid cup: base, foot, stem with a knot, a closed bowl with a
+            // rolled rim, and handles that leave and rejoin the bowl's wall.
+            var g = new T.Group(), gold = mat(0xf5b83d, 0.24, 0.7), inside = mat(0xd99a22, 0.35, 0.6);
+            inside.side = T.BackSide;
+            box(0.64, 0.2, 0.64, 0x3b2a1e, 0, 0.1, 0, g);
+            box(0.5, 0.06, 0.5, 0x2a1d14, 0, 0.23, 0, g);
+            addMesh(new T.CylinderGeometry(0.15, 0.2, 0.07, 32), gold, 0, 0.295, 0, g);
+            addMesh(new T.CylinderGeometry(0.045, 0.075, 0.24, 20), gold, 0, 0.45, 0, g);
+            addMesh(new T.SphereGeometry(0.085, 24, 16), gold, 0, 0.6, 0, g);
+            var CUP = 0.63, H = 0.64, R = function (u) { return 0.06 + 0.34 * Math.pow(Math.sin(u * Math.PI / 2), 0.85); };
+            var pts = [new T.Vector2(0.001, 0)];
+            for (var k = 0; k <= 20; k++) pts.push(new T.Vector2(R(k / 20), (k / 20) * H));
+            addMesh(new T.LatheGeometry(pts, 40), gold, 0, CUP, 0, g);
+            addMesh(new T.LatheGeometry(pts, 40), inside, 0, CUP, 0, g);   // the inside of the bowl, from above
+            var rim = addMesh(new T.TorusGeometry(R(1), 0.026, 12, 48), gold, 0, CUP + H, 0, g);
+            rim.rotation.x = Math.PI / 2;
+            [-1, 1].forEach(function (sd) {
+                var ya = 0.16, yb = 0.52, ra = R(ya / H) - 0.012, rb = R(yb / H) - 0.012;
+                var curve = new T.CubicBezierCurve3(
+                    new T.Vector3(sd * ra, CUP + ya, 0), new T.Vector3(sd * (ra + 0.34), CUP + ya - 0.05, 0),
+                    new T.Vector3(sd * (rb + 0.3), CUP + yb + 0.1, 0), new T.Vector3(sd * rb, CUP + yb, 0));
+                addMesh(new T.TubeGeometry(curve, 32, 0.034, 12, false), gold, 0, 0, 0, g);
             });
+            box(0.36, 0.11, 0.012, 0xf5b83d, 0, 0.1, 0.322, g);
+            if (o && o.text) {
+                var eng = plate(0.34, 0.1, boardTex(o.text, '', '#3b2a1e', 256, 76, 54), 0, 0.1, 0.329, g);
+                eng.material.transparent = true;
+            }
             return { g: g };
         },
         shield: function (o) {
@@ -1978,7 +2146,7 @@
                 var bb = new T.Box3().setFromObject(made.g);
                 var h = Math.max(0.3, bb.max.y);
                 var shadow = lift ? null : stageShadow(holder, 0, 0.012, 0, 0.5 * Math.max(0.6, bb.max.x - bb.min.x), 0.42, 0.16);
-                if (made.bars) made.bars.forEach(function (b) { b.scale.y = 0.02; });
+                if (made.bars) made.bars.forEach(function (b) { setBar(b, 0.02); });
                 return { o: o, i: i, holder: holder, inner: inner, made: made, top: lift + h * s, mid: lift + h * s * 0.55, t: +o.t || sc.t0,
                          base: lift, r: 0.5 * s * Math.max(0.4, bb.max.x - bb.min.x, bb.max.z - bb.min.z),
                          shadow: shadow, sh0: shadow ? shadow.scale.clone() : null };
@@ -2064,9 +2232,7 @@
                 }
                 if (it.made.bars) {
                     it.made.bars.forEach(function (b, k) {
-                        var u = Math.max(0.02, arrive(t, te + 0.15 + k * 0.18, te + 0.75 + k * 0.18));
-                        b.scale.y = u;
-                        b.position.y = b.userData.full * u / 2 + 0.06;
+                        setBar(b, Math.max(0.02, arrive(t, te + 0.15 + k * 0.18, te + 0.75 + k * 0.18)));
                     });
                 }
                 if (it.made.wheels) {

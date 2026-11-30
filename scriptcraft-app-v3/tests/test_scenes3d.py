@@ -178,7 +178,10 @@ def check_sources_and_payload() -> dict:
     s3d.set_pick(q, "s02", "slide")
     assert s3d.picks_of(q) == {"s03": "scene", "s02": "slide"} and q.saved
     assert list(s3d.scene_sources(q)) == ["s01", "s03"]
-    assert s3d.slide_status(q) == {"s01": "missing", "s02": "off", "s03": "missing"}
+    # s01 on Auto now has no 3D-able neighbour (s02 is a Slide): it rests, and
+    # Update would not build it, so it is not "not built yet". s03 was picked: missing.
+    assert s3d.slide_status(q) == {"s01": "rest", "s02": "off", "s03": "missing"}
+    assert s3d.summary(q)["missing"] == ["s03"]
     assert s3d.summary(q)["picks"] == {"s03": "scene", "s02": "slide"} and s3d.summary(q)["total"] == 2
     s3d.set_pick(q, "s02", "auto")
     assert s3d.picks_of(q) == {"s03": "scene"}
@@ -533,7 +536,26 @@ def check_pairs() -> None:
     # Status: built scenes that do not fit rest as slides; the page gets only the shown ones.
     import inspect
     src = inspect.getsource(s3d.slide_status)
-    assert '"rest" if v == "built" and k not in shown' in src
+    assert '"rest" if (v == "built" and k not in shown) or k in lone' in src
+    # An unbuilt slide on Auto with no 3D-able neighbour rests too: Update would
+    # skip it, so it must not show as "not built yet" (user, 2026-11-29).
+    order = ["s01", "s02", "s03", "s04", "xv-intro", "s05"]
+    able = {"s02", "s04"}
+    assert s3d.lone_slides(order, ["s04"], able, {}) == {"s04"}
+    assert s3d.lone_slides(order, ["s04"], able, {"s04": "scene"}) == set(), "a 3D scene pick always builds"
+    assert s3d.lone_slides(order, ["s04"], able | {"s05", "xv-intro"}, {}) == set()
+    assert s3d.lone_slides(["s01", "s02"], ["s01"], {"s01", "s02"}, {}) == set()
+    # A presenter's window that grazes a 3D scene's edge (its fade runs a few
+    # hundredths of a second into the slide before) trims the scene; it used to
+    # drop it, so a slide set to 3D scene played flat (user, 2026-11-29).
+    sc = [{"id": "s02", "t0": 8.27, "t1": 24.03}, {"id": "s07", "t0": 53.49, "t1": 63.01},
+          {"id": "s09", "t0": 70.0, "t1": 80.0}, {"id": "s10", "t0": 90.0, "t1": 92.5}]
+    kept = xv.stage_scenes(sc, [[23.98, 37.11], [46.12, 53.94], [74.0, 76.0], [91.0, 92.4]])
+    assert [(x["id"], x["t0"], x["t1"]) for x in kept] == [("s02", 8.27, 23.98), ("s07", 53.94, 63.01)], kept
+    assert xv.stage_scenes(sc[:1], []) == sc[:1] and xv.stage_scenes(sc[:1], [])[0] is sc[0]
+    assert "stage_scenes(scenes3d or [], film_cfg[\"flat\"])" in inspect.getsource(xv.page_html)
+    mk = inspect.getsource(s3d.make_scenes_3d)
+    assert "now = slide_status(project)" in mk and "now = _raw_status(project)" in mk
     assert "or sid not in shown" in inspect.getsource(s3d.payload)
     html = (ROOT / APPS[0] / "templates" / "index.html").read_text(encoding="utf-8")
     assert "rest: 'slide: 3D scenes go in pairs'" in html

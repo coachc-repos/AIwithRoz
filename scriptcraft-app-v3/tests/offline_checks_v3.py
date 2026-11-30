@@ -90,7 +90,8 @@ def _():
     msg = pw.build_pro_user_message("T", "B")
     assert msg.startswith("TODAY: ") and "\n\nTITLE: T\n\n" in msg and "<golden_reference>" in msg
     src = open(os.path.join(APP, "linedrive_azure", "agents", "pro_script_writer.py"), encoding="utf-8").read()
-    assert src.count("build_pro_user_message(title, brief)") == 2, "classic and agent must share the builder"
+    # Both pass the searched quotes too (2026-11-29).
+    assert src.count("build_pro_user_message(title, brief, quotes)") == 2, "classic and agent must share the builder"
     assert 'PRO_AGENT_NAME = "Script-Writer-Pro-Agent-MAF"' in src
     wf = open(os.path.join(APP, "linedrive_azure", "agents", "enhanced_autogen_system.py"), encoding="utf-8").read()
     assert 'if pro_writer == "agent":' in wf and "write_pro_script_agent(" in wf

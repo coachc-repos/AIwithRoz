@@ -275,6 +275,9 @@ DESIGN SYSTEM
   <svg class="sc" data-sc="house" data-depth="1" x="200" y="640" width="220" height="170" viewBox="0 0 220 170"><use href="#sc-house"/></svg>
   data-sc is one of: house, building, datacenter, car, tree, factory, server, phone, chart, powerline. Set that symbol's viewBox (house 220x170, building 190x240, datacenter 340x180, car 400x130, tree 140x170, factory 220x170, server 80x160, phone 82x168, chart 200x130, powerline 220x110) and size width/height to match. data-depth is 0.4 for something far, 1 for the middle, 1.6 or more for something close. The hook (before the first chapter card) should put more objects close to the camera. The app draws the flat or the detailed version. Logos inside scenes use <image data-logo>. A few short labels only.
 - Topic pictures, not a generic street: if the script is about agents, bots, apps or AI tools, build the scene from bot characters instead of houses and cars. A bot is <svg class="sc sc-bot" data-sc="bot" data-shape="circle|squircle|blob|drop" width="140" height="140" viewBox="0 0 160 160" style="color:#a78bfa"><use href="#sc-bot-circle"/></svg> (the href matches the shape; color is one pastel: #a78bfa purple, #4c8dff blue, #5dbea3 teal, #6bcb77 green, #a07858 brown). Under it, a <div class="sc-pill">Label from the narration</div>. For a grid ("lots of bots"), several of these with data-anim="pop" and data-t="+0.3", "+0.5", "+0.7"... For a hub ("one rule for every bot"), a <div class="sc-message">the rule</div>, one bot, a <div class="sc-hub">Agent Tracker</div>, dotted <line stroke-dasharray="1 10" data-anim="draw"> connectors, and <svg ... data-anim="pop"><use href="#sc-check"/></svg> badges. Labels are the script's own names, not invented ones. Other topics can use the same idea for a product: a phone or chart object plus a sc-pill with the product name.
+- Quote slide: when the narration quotes a named person word for word (an interview, a post, a talk; often after a [QUOTE / RESOLVE] or [QUOTE CARD / RESOLVE] note), give that quote a slide of its own that starts on the words introducing it, with nothing else on it:
+  <div class="quote-split"><div class="qs-media"><div class="photo-spot"></div></div><figure class="qs-quote"><blockquote data-at="first words of the quote">the exact quoted words</blockquote><figcaption>— Speaker, where it was said, Month Year</figcaption></figure></div>
+  Copy the words exactly as spoken, at most 45 (mark a cut with …; never reword); add class long to the blockquote when it is over 25 words. The left pane is for the speaker's interview clip, the article or a photo the user adds: never draw a likeness or a fake screenshot there.
 - Demo video: when a [VIDEO CLIP / RESOLVE] note sits before these words, or the narration says it will show something ("let me show you", "here's how", a walkthrough), put data-demo="what the recording should show" on that section. Do not draw a fake screen recording. The app shows a placeholder the user can fill with their own video. Keep the slide's own text in a left column about 620px wide so the placeholder, which sits on the right, does not cover it.
 - Brands, for any script: when the narration names a company or product (Nvidia, Tesla, ChatGPT, Claude, YouTube, and the rest), give that slide a brand picture instead of a generic street. One brand: a large hero, <svg class="sc sc-brand" data-sc="brand" width="520" height="520" viewBox="0 0 520 520"><image data-logo="nvidia" x="150" y="136" width="220" height="220"/></svg> with a <div class="sc-pill">Nvidia</div>, data-anim="pop". Two brands: the same pair, left and right, with a sc-hub that says vs. Several brands: each in a <div class="sc-orb"> around one sc-hub. data-logo is the brand key (nvidia, chatgpt, claude, gemini, tesla, youtube, grok, heygen). The app supplies the logo file, or a monogram if it has none. You still never draw the logo yourself. A bot can wear the brand color (style="color:#76b900") with the brand name in its sc-pill.
 
@@ -778,10 +781,14 @@ def ytdlp_dump_cmd(url: str) -> list:
             "--skip-download", url]
 
 
-def ytdlp_get_cmd(url: str, dest: Path) -> list:
+def ytdlp_get_cmd(url: str, dest: Path, section: Optional[tuple] = None) -> list:
+    """The download command; with `section` (start, end in seconds) only that
+    stretch is fetched (a moment of a long interview)."""
     tmpl = str(Path(dest).with_name(Path(dest).stem + ".download.%(ext)s"))
+    cut = (["--download-sections", f"*{float(section[0]):.2f}-{float(section[1]):.2f}", "--force-keyframes-at-cuts"]
+           if section else [])
     return [*ytdlp_base_cmd(require=False), *_one_video_args(url), "--no-warnings", "--newline",
-            "--merge-output-format", "mp4", "-f", YT_FORMAT, "-o", tmpl, url]
+            "--merge-output-format", "mp4", "-f", YT_FORMAT, *cut, "-o", tmpl, url]
 
 
 def _yt_progress_line(line: str, on_progress: Optional[Callable[[float, str], None]]) -> None:
@@ -901,7 +908,7 @@ def yt_info_from_dump(info: dict, *, web: bool = False) -> dict:
 
 
 def yt_download(url: str, dest: Path, *, on_progress: Optional[Callable[[float, str], None]] = None,
-                runner=None, video_id: str = "") -> dict:
+                runner=None, video_id: str = "", section: Optional[tuple] = None) -> dict:
     """Download one public YouTube video, or the video in a public X post, to
     `dest` (mp4, capped at 1080p).
 
@@ -940,7 +947,7 @@ def yt_download(url: str, dest: Path, *, on_progress: Optional[Callable[[float, 
         def line(text, _cb=on_progress):
             _yt_progress_line(text, _cb)
 
-        got = _run_ytdlp(ytdlp_get_cmd(url, dest), timeout=3600, on_line=line, runner=runner, cancel=cancel)
+        got = _run_ytdlp(ytdlp_get_cmd(url, dest, section), timeout=3600, on_line=line, runner=runner, cancel=cancel)
         if cancel is not None and cancel.event.is_set():
             raise YoutubeError("Download cancelled.")
         if got.returncode != 0:
@@ -1029,6 +1036,29 @@ def yt_begin_video(project: "Project", url: str) -> "tuple[dict, bool]":
         return rec
     rec = _yt_mutate(project, edit)
     return rec, bool(created["ok"])
+
+
+def yt_begin_section(project: "Project", url: str, start: float, end: float, label: str = "") -> dict:
+    """A downloading record for one stretch of a video (an interview moment).
+    Each stretch is its own video, so two moments of one interview are two records."""
+    url = clean_video_url(url)
+    a, b = round(max(0.0, float(start)), 2), round(float(end), 2)
+    if b - a < 1.0:
+        raise YoutubeError("A moment has to be at least a second long.")
+
+    def edit(bundle):
+        for v in bundle["videos"]:
+            if v.get("url") == url and v.get("section") == [a, b] and v.get("status") != "error":
+                return v, False
+        vid = "yt_" + uuid.uuid4().hex[:8]
+        (project.dir / "working" / "media").mkdir(parents=True, exist_ok=True)
+        rec = {"id": vid, "url": url, "title": _clip_label(label), "youtube_id": "", "file": f"working/media/{vid}.mp4",
+               "source": "youtube", "section": [a, b], "seconds": 0, "width": 0, "height": 0, "has_audio": True,
+               "status": "downloading", "error": "", "progress": 0,
+               "message": f"Downloading {fmt_secs(a)}–{fmt_secs(b)}…", "created": time.time()}
+        bundle["videos"].append(rec)
+        return rec, True
+    return _yt_mutate(project, edit)
 
 
 def yt_finish_video(project: "Project", video_id: str, info: dict) -> None:
@@ -6354,8 +6384,7 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
     built3d = []
     if stage:
         film_cfg["flat"] = stage_flat(compiled, clip_cfg, windows)
-        built3d = [sc for sc in scenes3d or []
-                   if not any(a < sc["t1"] and b > sc["t0"] for a, b in film_cfg["flat"])]
+        built3d = stage_scenes(scenes3d or [], film_cfg["flat"])
         film_cfg["scenes"] = built3d
         film_cfg["props"] = list(props3d or [])
     # Into or out of a 3D scene the camera flight is the transition: no automatic slide effect there.
@@ -7015,7 +7044,7 @@ def _plan_task(duration: float, counts: dict, host: Optional[dict] = None,
     return f"""{scope}
 - summary: 2 to 4 sentences on the approach: which passages become illustrated scenes, the recurring metaphors, the asset slide.
 - sections: one per chapter or section of the script, in order, keys c1, c2 ...; label = a short HUD label of 2 to 4 words.
-- slides: every slide in time order, ids s01, s02 ... at = the exact spoken words (3 to 8, copied from the timed transcript) where the slide starts; {first}. Each slide lasts 4 to 25 seconds: about {target} slides for {fmt_secs(seconds)} of narration. kind: chapter (one short card per section), scene (illustrated; about half of the runtime: the hook, stories, examples, processes, places and metaphors, drawn from the GROK IMAGINE briefs, the RESOLVE notes and what the narration describes), slide (figures, lists, comparisons, definitions, quotes), or asset (the copyable checklist or cheat sheet; one). idea: one or two sentences on what is on screen and how it moves, naming figures, logos and the spoken words that trigger the key beats. logos: the logo keys it shows.
+- slides: every slide in time order, ids s01, s02 ... at = the exact spoken words (3 to 8, copied from the timed transcript) where the slide starts; {first}. Each slide lasts 4 to 25 seconds: about {target} slides for {fmt_secs(seconds)} of narration. kind: chapter (one short card per section), scene (illustrated; about half of the runtime: the hook, stories, examples, processes, places and metaphors, drawn from the GROK IMAGINE briefs, the RESOLVE notes and what the narration describes), slide (figures, lists, comparisons, definitions; a quote from a named person said word for word gets a slide of its own, its idea starting "QUOTE:" and naming the speaker), or asset (the copyable checklist or cheat sheet; one). idea: one or two sentences on what is on screen and how it moves, naming figures, logos and the spoken words that trigger the key beats. logos: the logo keys it shows.
 {_host_guide(host)}
 - logos: every brand logo the video shows. Use the user's file key when the brand has a file; otherwise a short lowercase key (openai, xai) and the brand name.
 - figures: every [VERIFY BEFORE RENDER] figure that will appear on screen: key (snake_case), label, value exactly as the script states it, note (what to confirm, from the script).
@@ -9037,6 +9066,36 @@ def write_page(project: Project, compiled: dict, mode: str, name: str) -> Path:
                               props3d=props3d_for(project, look)),
                     encoding="utf-8")
     return page
+
+
+STAGE_EDGE_TRIM = 1.0     # seconds of a presenter or clip stretch that only trims a 3D scene's edge
+STAGE_SCENE_MIN = 2.0     # a 3D scene shorter than this after trimming stays flat
+
+
+def stage_scenes(scenes: list, flat: list) -> list:
+    """The 3D scenes that play, given the stretches where the frame must be
+    flat (presenter, clips, video slides). A stretch that only grazes a scene's
+    edge trims it: a presenter's window runs a few hundredths of a second into
+    the slide before, for its fade, and that used to throw the whole scene out,
+    so a slide set to 3D scene played flat (user, 2026-11-29). A real overlap
+    still keeps the slide flat."""
+    out = []
+    for sc in scenes:
+        t0, t1, keep = float(sc["t0"]), float(sc["t1"]), True
+        for a, b in flat:
+            if not (a < t1 and b > t0):
+                continue
+            if t0 < a and t1 - a <= STAGE_EDGE_TRIM:
+                t1 = a
+            elif b < t1 and b - t0 <= STAGE_EDGE_TRIM:
+                t0 = b
+            else:
+                keep = False
+                break
+        if keep and t1 - t0 >= STAGE_SCENE_MIN:
+            out.append(sc if (t0, t1) == (float(sc["t0"]), float(sc["t1"]))
+                       else {**sc, "t0": round(t0, 3), "t1": round(t1, 3)})
+    return out
 
 
 def scenes3d_for(project: "Project", compiled: dict, look: Optional[str] = None,

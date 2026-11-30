@@ -49,7 +49,7 @@ KINDS = {
     "server": "a server rack with blinking lights",
     "datacenter": "a row of three server racks",
     "chip": "an AI chip, flat, with a glowing core",
-    "chart": "a bar chart with four bars that grow (color: the bars)",
+    "chart": "a bar chart whose bars grow (color: the bars; text: its data as 'name value' pairs separated by commas, 2 to 6 of them, e.g. 'GPT-5 61%, Claude 72%, Gemini 68%': the bars are drawn to scale with the numbers on them; only real numbers from the narration or the script, never invented ones; empty text gives plain bars with no numbers)",
     "coins": "stacks of gold coins",
     "cash": "a stack of bank notes",
     "cloud": "a cloud, floats (lift about 2)",
@@ -65,7 +65,7 @@ KINDS = {
     "clock": "a clock (time)",
     "calendar": "a desk calendar (text: a day or a month)",
     "flag": "a flag on a pole (color: the flag; a goal, a finish)",
-    "trophy": "a gold trophy (a win)",
+    "trophy": "a gold trophy (a win; text: an engraving on its plate, 1 or 2 words, or empty)",
     "shield": "a shield (security, safety)",
     "pin": "a map pin (a place)",
     "arrow_up": "a thick arrow pointing up (growth; color)",
@@ -222,7 +222,8 @@ def _section_rows(project, n: Optional[int] = None) -> list:
         if kind not in ("scene", "slide") or (a.get("data-host") or "").strip() or s["id"] in articles:
             continue
         demo = (a.get("data-demo") or "").strip() and s["id"] not in no_clip
-        rows.append((s, kind, kind == "scene" or not (demo or s["id"] in photos)))
+        quote = "quote-split" in s["raw"]       # a quote slide: the words on a card, a clip beside them
+        rows.append((s, kind, kind == "scene" or not (demo or quote or s["id"] in photos)))
     return rows
 
 
@@ -316,7 +317,27 @@ def slide_status(project, n: Optional[int] = None) -> dict:
         except Exception:
             compiled = None
     shown = shown_scenes(project, n, compiled, raw=raw)
-    return {k: ("rest" if v == "built" and k not in shown else v) for k, v in raw.items()}
+    picks = picks_of(project)
+    able = set(scene_sources(project, n)) - {k for k, v in picks.items() if v == "slide"}
+    lone = lone_slides(_order(project, n, compiled), [k for k, v in raw.items() if v in ("missing", "stale")],
+                       able, picks)
+    return {k: ("rest" if (v == "built" and k not in shown) or k in lone else v) for k, v in raw.items()}
+
+
+def lone_slides(order: list, ids, able: set, picks: dict) -> set:
+    """Of `ids`, the slides on Auto with no 3D-able slide next to them. On Auto
+    3D scenes come in pairs, so such a slide would only rest as a slide: it is
+    not built, and it does not count as waiting to be built (user, 2026-11-29:
+    the panel said "1 not built yet" while Update said up to date). The user's
+    "3D scene" pick always builds."""
+    pos = {sid: i for i, sid in enumerate(order)}
+    out = set()
+    for k in ids:
+        if picks.get(k) == "scene" or k not in pos:
+            continue
+        if not any(0 <= pos[k] + d < len(order) and order[pos[k] + d] in able for d in (-1, 1)):
+            out.add(k)
+    return out
 
 
 def _raw_status(project, n: Optional[int] = None) -> dict:
@@ -401,7 +422,7 @@ def clean_spec(spec: dict) -> dict:
             "lift": _num(o.get("lift"), 0, 3, 0), "size": _num(o.get("size"), 0.4, 2.2, 1),
             "turn": _num(o.get("turn"), -180, 180, 0),
             "color": color if _HEX.match(color) else "",
-            "label": _text(o.get("label"), 28), "text": _text(o.get("text"), 40),
+            "label": _text(o.get("label"), 28), "text": _text(o.get("text"), 90 if kind == "chart" else 40),
             "logo": re.sub(r"[^a-z0-9_-]", "", str(o.get("logo") or "").lower())[:30],
             "shape": o.get("shape") if o.get("shape") in SHAPES else "",
             "at": _text(o.get("at"), 80),
@@ -461,7 +482,7 @@ FIELDS
 
 COMPOSITION
 - Keep the scene's idea, metaphor and labels; build it from kit objects. Leave out words and drawings the kit cannot show.
-- Act it out: when something moves from one place to another (work, data, money, customers), show it with a link on the words that say so; when a number grows, use a chart with enter grow or an arrow_up.
+- Act it out: when something moves from one place to another (work, data, money, customers), show it with a link on the words that say so; when a number grows, use a chart with enter grow or an arrow_up. When the narration compares numbers (scores, prices, shares), give the chart those numbers in its text so they show on the bars.
 - 3 to 10 objects. One clear hero near the front middle, the others around it. Keep about 1.4 apart; tall things further back. Use the whole stage width.
 - Bring the hero in first, on the section's first few words, so the stage is never empty for long; cue each other object on the first words that name it. Anything not named comes in with the one before it ("+0.4" after).
 - Never draw or describe a brand logo: kind brand with the logo key. Never a real person's likeness: person figures are generic.
@@ -515,16 +536,15 @@ def make_scenes_3d(project, client, cancel, status, log, *, ids: Optional[list] 
     kinds = scene_kinds(project)
     picks = picks_of(project)
     pics = _xv().pictures_of(project.data)
-    now = slide_status(project)
-    todo = [k for k in srcs if (ids is None or k in ids) and now.get(k) in ("missing", "stale")]
+    # On Auto 3D scenes come in pairs: slide_status already rests a slide with
+    # no 3D-able neighbour (see lone_slides), so Claude is not asked to build it.
+    # Asked for by id, a slide is built either way.
     if ids is None:
-        # On Auto 3D scenes come in pairs: a slide with no 3D-able neighbour would
-        # only rest as a slide, so Claude is not asked to build it.
-        order = _order(project)
-        pos = {sid: i for i, sid in enumerate(order)}
-        able = set(srcs) - {k for k, v in picks.items() if v == "slide"}
-        todo = [k for k in todo if picks.get(k) == "scene" or k not in pos
-                or any(0 <= pos[k] + d < len(order) and order[pos[k] + d] in able for d in (-1, 1))]
+        now = slide_status(project)
+        todo = [k for k in srcs if now.get(k) in ("missing", "stale")]
+    else:
+        now = _raw_status(project)
+        todo = [k for k in srcs if k in ids and now.get(k) in ("missing", "stale")]
     want_props = not project.data.get("scenes3d_props")
     if not todo:
         return {**summary(project), "message": "The 3D scenes are up to date."}
