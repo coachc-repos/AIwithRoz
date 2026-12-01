@@ -136,6 +136,9 @@ HOST_LAYOUTS = {
     "left": {"x": 0, "y": 0, "w": 800, "h": 1080, "r": 0},
     "right": {"x": 1120, "y": 0, "w": 800, "h": 1080, "r": 0},
     "pip": {"x": 1296, "y": 694, "w": 544, "h": 306, "r": 18},
+    # Bottom-left mirror of the corner window. A demo scene parks the presenter
+    # here so she is not on the same corner as the illustrated window.
+    "pip-off": {"x": 80, "y": 694, "w": 544, "h": 306, "r": 18},
 }
 # % of runtime (screen time, not slide count) the plan aims to show the presenter.
 # "brief" is the default when the project has no saved share. The other keys
@@ -278,7 +281,7 @@ DESIGN SYSTEM
 - Quote slide: when the narration quotes a named person word for word (an interview, a post, a talk; often after a [QUOTE / RESOLVE] or [QUOTE CARD / RESOLVE] note), give that quote a slide of its own that starts on the words introducing it, with nothing else on it:
   <div class="quote-split"><div class="qs-media"><div class="photo-spot"></div></div><figure class="qs-quote"><blockquote data-at="first words of the quote">the exact quoted words</blockquote><figcaption>— Speaker, where it was said, Month Year</figcaption></figure></div>
   Copy the words exactly as spoken, at most 45 (mark a cut with …; never reword); add class long to the blockquote when it is over 25 words. The left pane is for the speaker's interview clip, the article or a photo the user adds: never draw a likeness or a fake screenshot there.
-- Demo video: when a [VIDEO CLIP / RESOLVE] note sits before these words, or the narration says it will show something ("let me show you", "here's how", a walkthrough), put data-demo="what the recording should show" on that section. Do not draw a fake screen recording. The app shows a placeholder the user can fill with their own video. Keep the slide's own text in a left column about 620px wide so the placeholder, which sits on the right, does not cover it.
+- Demo video: when a [VIDEO CLIP / RESOLVE] note sits before these words, or the narration says it will show something ("let me show you", "here's how", a walkthrough), set data-kind="demo" and data-demo="what the recording should show" on that section. Do not draw a fake screen recording and do not cover the frame. The app draws an illustrated app window on the right (traffic-light dots, a title tab, grey skeleton bars, one live element) and one 2 to 6 word label on the left. Leave the bottom-left corner clear: a corner presenter is parked there. data-host may still be pip. Keep any other words out of the window.
 - Brands, for any script: when the narration names a company or product (Nvidia, Tesla, ChatGPT, Claude, YouTube, and the rest), give that slide a brand picture instead of a generic street. One brand: a large hero, <svg class="sc sc-brand" data-sc="brand" width="520" height="520" viewBox="0 0 520 520"><image data-logo="nvidia" x="150" y="136" width="220" height="220"/></svg> with a <div class="sc-pill">Nvidia</div>, data-anim="pop". Two brands: the same pair, left and right, with a sc-hub that says vs. Several brands: each in a <div class="sc-orb"> around one sc-hub. data-logo is the brand key (nvidia, chatgpt, claude, gemini, tesla, youtube, grok, heygen). The app supplies the logo file, or a monogram if it has none. You still never draw the logo yourself. A bot can wear the brand color (style="color:#76b900") with the brand name in its sc-pill.
 
 COMPOSITION FORMAT
@@ -291,7 +294,7 @@ Write each slide as one <section>, in time order, with nothing between sections:
 Section attributes
 - id: s01, s02 ... in time order; keep the plan's ids. A split slide adds a letter (s07b).
 - data-at: the slide starts on these spoken words, copied exactly from the timed transcript (3 to 8 consecutive words: the first words this slide illustrates). The first slide uses the first words of the narration.
-- data-kind: slide | scene | chapter | asset.
+- data-kind: slide | scene | chapter | asset | demo.
 - data-section: the section key from the plan (sets the HUD label).
 - Optional: data-hud="off" (hide the HUD; chapter cards hide it automatically), data-tracker="text" (replaces the top-right tracker on this slide, e.g. "Own 2 / Rent 3"), data-transition="push|fade|cut", data-host (below).
 
@@ -367,7 +370,7 @@ PLAN_SCHEMA = {
             "required": ["id", "section", "kind", "at", "idea", "logos", "host"],
             "properties": {
                 "id": {"type": "string"}, "section": {"type": "string"},
-                "kind": {"type": "string", "enum": ["chapter", "slide", "scene", "asset"]},
+                "kind": {"type": "string", "enum": ["chapter", "slide", "scene", "asset", "demo"]},
                 "at": {"type": "string"}, "idea": {"type": "string"},
                 "logos": {"type": "array", "items": {"type": "string"}},
                 "host": {"type": "string", "enum": ["none", "full", "left", "right", "pip"]}}}},
@@ -762,7 +765,7 @@ for _s in SPOTS:
     if _s != "full":
         _x, _y, _w, _h = SPOT_BOXES[_s]
         HOST_LAYOUTS[_s] = {"x": _x, "y": _y, "w": _w, "h": _h, "r": SPOT_RADIUS if _s in SPOT_FLOATING else 0}
-HOST_TOP_LAYOUTS = ("pip", *SPOT_FLOATING)
+HOST_TOP_LAYOUTS = ("pip", "pip-off", *SPOT_FLOATING)
 # A clip can go in any spot too (full screen was already a place).
 YT_PLACES = YT_PLACES + tuple(sp for sp in SPOTS if sp not in YT_PLACES)
 # Narrower than her 16:9 footage: cropped around where she sits (HOST_FOCUS), not the middle.
@@ -2280,15 +2283,46 @@ def preview_clip_payloads(project: "Project", compiled: dict, url_of: Callable[[
         rel = c.get("file") or ""
         if not meta or c.get("status") != "ready" or not rel or not (project.dir / rel).is_file():
             continue
+        place = clip_place(c)
+        pane = clip_pane(place, c.get("width") or 1920, c.get("height") or 1080)
+        # A demo recording plays inside the illustrated window, so the label
+        # and the rest of the slide stay on screen.
+        if _mockup_frame(c, meta):
+            import explainer_mockup as _xm
+            place, pane = "mockup", list(_xm.SCREEN)
         out.append({"id": c["id"], "slide": sid, "label": c.get("label") or "", "src": url_of(rel),
                     "audio": c.get("audio") if c.get("audio") in YT_AUDIO_MODES else YT_AUDIO_DEFAULT,
                     "seconds": float(c.get("seconds") or 0), "t0": meta["t0"], "t1": meta["t1"],
                     "lead": float(meta.get("lead") or 0), "trail": float(meta.get("trail") or 0),
-                    "place": clip_place(c), "zoom": clip_zoom_level(c), "focus": list(clip_focus(c)),
+                    "place": place, "zoom": clip_zoom_level(c), "focus": list(clip_focus(c)),
                     "w": int(c.get("width") or 0), "h": int(c.get("height") or 0),
                     # A spot or a framed place: the pane it plays in (a spot fits the clip's own shape).
-                    "pane": clip_pane(clip_place(c), c.get("width") or 1920, c.get("height") or 1080)})
+                    "pane": pane})
     return out
+
+
+def _mockup_frame(clip: dict, slide: Optional[dict]) -> bool:
+    """This recording is drawn inside the mockup window, not across the frame."""
+    try:
+        import explainer_mockup as xm
+    except Exception:
+        return False
+    return bool(slide) and xm.wants_mockup(slide, [clip])
+
+
+def _mockup_cursor(project: "Project", slide: dict, start: float) -> "tuple[list, list]":
+    """Cursor samples and click times on the render clock, in stage pixels."""
+    import explainer_mockup as xm
+    cap = xm.load_capture(project.dir)
+    scene = xm.scene_for_slide(slide, cap.get("steps"), cap.get("events"), cap.get("plan"))
+    keys, clicks = [], []
+    t0 = float(slide.get("t0") or 0)
+    for k in xm.cursor_keys(scene):
+        item = {"t": round(t0 + float(k["t"]) - float(start), 3), "x": float(k["x"]), "y": float(k["y"])}
+        keys.append(item)
+        if k.get("click"):
+            clicks.append(dict(item))
+    return keys, clicks
 
 
 def fit_contain(src_w: int, src_h: int, box_w: int, box_h: int) -> "tuple[int, int, int, int]":
@@ -2403,12 +2437,19 @@ def clip_render_plan(project: "Project", start: float, end: float) -> list:
             leave_style = nxt.get("fx") or ""
         place = clip_place(c)
         pane, radius = None, 0
-        if clip_pane(place, c.get("width") or 1920, c.get("height") or 1080):
+        cursor, clicks = [], []
+        quiet = False
+        if _mockup_frame(c, meta):
+            import explainer_mockup as _xm
+            place, pane, radius = "mockup", list(_xm.SCREEN), _xm.SCREEN_RADIUS
+            quiet = True
+            cursor, clicks = _mockup_cursor(project, meta, start)
+        elif clip_pane(place, c.get("width") or 1920, c.get("height") or 1080):
             pane, radius = clip_pane(place, c.get("width") or 1920, c.get("height") or 1080), CLIP_PANE_RADIUS
         elif place in PIP_DEVICES:
             pane, radius = list(PIP_FRAME_GEOM[place]["screen"]), PIP_FRAME_GEOM[place]["radius"]
         out.append({"path": str(path), "audio": audio, "t0": t0, "t1": t1, "place": place,
-                    "pane": pane, "radius": radius,
+                    "pane": pane, "radius": radius, "cursor": cursor, "clicks": clicks,
                     "zoom": clip_zoom_level(c), "focus": list(clip_focus(c)),
                     "offset": round(a - float(start), 3), "show": show,
                     # The sound plays with the video itself (after a video slide's first beat).
@@ -2416,15 +2457,79 @@ def clip_render_plan(project: "Project", start: float, end: float) -> list:
                     "a_show": round(max(0.0, min(b, play1) - max(a, play0)), 3),
                     "lead_left": round(lead_left, 3),
                     # The entrance (and a video slide's exit) in this render's time.
-                    "enter_at": round(t0 - float(start), 3), "rise": 0 if place in PIP_DEVICES else CLIP_ENTER_RISE,
+                    "enter_at": None if quiet else round(t0 - float(start), 3),
+                    "rise": 0 if quiet or place in PIP_DEVICES else CLIP_ENTER_RISE,
                     "exit_at": round(play1 - float(start), 3) if trail > 0.02 else None,
                     "exit_dur": round(trail, 3),
                     "src_skip": round(src_skip, 3), "seconds": round(remain, 3),
                     "w": int(c.get("width") or 1920) or 1920, "h": int(c.get("height") or 1080) or 1080,
-                    "head_fade": round(head_left, 3), "tail": round(tail, 3),
-                    "enter_style": meta.get("fx") or "", "leave_style": leave_style,
+                    "head_fade": 0 if quiet else round(head_left, 3), "tail": round(tail, 3),
+                    "enter_style": "" if quiet else (meta.get("fx") or ""), "leave_style": leave_style,
                     "fx_amp": float(meta.get("fx_amp") or (nxt or {}).get("fx_amp") or 1)})
     return out
+
+
+def _overlay_mockup_cursors(chains: list, inputs: list, last: str, clips: list, k: float,
+                            n_in: int, folder: Path) -> "tuple[str, int]":
+    """Lay the gliding arrow and the click ring on a demo recording.
+
+    The page draws the same cursor, and the recording is composited on top of
+    that drawing, so the final picture needs the cursor again, above the clip
+    and under the presenter.
+    """
+    users = [i for i, c in enumerate(clips) if c.get("cursor")]
+    if not users:
+        return last, n_in
+    try:
+        import explainer_mockup as xm
+    except Exception:
+        return last, n_in
+    arrow, ring = xm.write_cursor_pngs(folder)
+    if arrow is None or ring is None:
+        return last, n_in
+    aw = max(2, int(round(48 * k)) // 2 * 2)
+    ah = aw
+    rw = max(2, int(round(148 * k)) // 2 * 2)
+    inputs += ["-loop", "1", "-i", str(arrow), "-loop", "1", "-i", str(ring)]
+    ai, ri = n_in, n_in + 1
+    n_in += 2
+
+    def fan(src, w, h, name):
+        if len(users) == 1:
+            chains.append(f"[{src}:v]scale={w}:{h},format=rgba[{name}{users[0]}]")
+        else:
+            chains.append(f"[{src}:v]scale={w}:{h},format=rgba,split={len(users)}"
+                          + "".join(f"[{name}{i}]" for i in users))
+
+    fan(ai, aw, ah, "arrow")
+    fan(ri, rw, rw, "ring")
+    hx, hy = 3 * k, 3 * k
+    cx, cy = (rw / 2), (rw / 2)
+    for i in users:
+        c = clips[i]
+        scaled = [{"t": float(p["t"]), "x": float(p["x"]) * k, "y": float(p["y"]) * k} for p in c.get("cursor") or []]
+        if len(scaled) < 2:
+            continue
+        xs = f"({xm.move_expr(scaled, 'x')})-{hx:.2f}"
+        ys = f"({xm.move_expr(scaled, 'y')})-{hy:.2f}"
+        t0 = min(p["t"] for p in scaled)
+        t1 = max(p["t"] for p in scaled) + 0.45
+        chains.append(f"[{last}][arrow{i}]overlay=x='{xs}':y='{ys}':eval=frame:format=auto:"
+                      f"eof_action=pass:enable='between(t,{t0:.3f},{t1:.3f})'[cur{i}]")
+        last = f"cur{i}"
+        clicks = [{"t": float(p["t"]), "x": float(p["x"]) * k - cx, "y": float(p["y"]) * k - cy}
+                  for p in (c.get("clicks") or [])]
+        if not clicks:
+            continue
+        enable = "+".join(f"between(t,{p['t']:.3f},{p['t'] + 0.32:.3f})" for p in clicks)
+        px, py = "-200", "-200"
+        for p in reversed(clicks):
+            px = f"if(between(t,{p['t']:.3f},{p['t'] + 0.32:.3f}),{p['x']:.2f},{px})"
+            py = f"if(between(t,{p['t']:.3f},{p['t'] + 0.32:.3f}),{p['y']:.2f},{py})"
+        chains.append(f"[{last}][ring{i}]overlay=x='{px}':y='{py}':eval=frame:format=auto:"
+                      f"eof_action=pass:enable='gt({enable},0)'[pulse{i}]")
+        last = f"pulse{i}"
+    return last, n_in
 
 
 def build_overlay_cmd(base: Path, out: Path, clips: list, width: int, height: int, crf: int = 18,
@@ -2543,6 +2648,7 @@ def build_overlay_cmd(base: Path, out: Path, clips: list, width: int, height: in
             f"[{last}][{lab}]overlay={place_xy}:eof_action=pass:enable='between(t,{off:.3f},{off + vis:.3f})'[{nxt}]")
         last = nxt
     n_in = len(clips) + 1
+    last, n_in = _overlay_mockup_cursors(chains, inputs, last, clips, k, n_in, Path(out).parent)
     for j, tp in enumerate(tops):
         x, y, w, h, r = int(tp["x"]), int(tp["y"]), int(tp["w"]), int(tp["h"]), int(tp.get("r") or 0)
         if tp.get("mask"):           # a laptop or a computer: the device's own outline
@@ -3409,17 +3515,47 @@ def is_scene_change(slide: dict, prev: dict, hook_until: Optional[float] = None)
     return _picture(slide) != _picture(prev)
 
 
+def enters_demo_clip(slide: dict, demo_ids: Optional[set] = None) -> bool:
+    """A mockup demo or a screen recording. A stylized entrance would cover
+    the first moments of the click, so the way in stays a cut."""
+    if demo_ids and (slide.get("id") or "") in demo_ids:
+        return True
+    try:
+        import explainer_mockup as _xm
+        if _xm.is_demo_slide(slide):
+            return True
+    except Exception:
+        if str(slide.get("kind") or "").lower() == "demo" or str(slide.get("demo") or "").strip():
+            return True
+    return False
+
+
+def demo_ids_of(data: Optional[dict]) -> set:
+    """Slides whose clip is a demo capture or an uploaded screen recording."""
+    ids = set()
+    for clip in load_youtube(data).get("clips") or []:
+        if (clip.get("slide") and clip.get("status") in ("ready", "placeholder")
+                and clip.get("source") in ("demo", "upload")):
+            ids.add(clip["slide"])
+    return ids
+
+
 def detect_transition_reasons(slide: dict, prev: Optional[dict], *,
                               media_ids: Optional[set] = None,
                               hook_until: Optional[float] = None,
-                              chapter: Optional[bool] = None) -> list:
+                              chapter: Optional[bool] = None,
+                              demo_ids: Optional[set] = None) -> list:
     """Why a stylized transition would play on the way into `slide`.
 
-    Empty when there is no previous slide. Order is the priority order.
-    `chapter` overrides slide_opens_chapter (the planner looks past the intro
-    and video slides for the section the slide follows).
+    Empty when there is no previous slide, and empty on the way into a demo
+    clip (the entrance would cover the first moments of the recording).
+    Order is the priority order. `chapter` overrides slide_opens_chapter
+    (the planner looks past the intro and video slides for the section the
+    slide follows).
     """
     if not prev:
+        return []
+    if enters_demo_clip(slide, demo_ids):
         return []
     reasons = []
     if chapter is None:
@@ -3510,6 +3646,7 @@ def _gap_choice(prev: Optional[dict], slide: dict, overrides: dict, gaps: dict):
 
 def plan_slide_transitions(slides: list, *, mode: str = "full", overrides: Optional[dict] = None,
                            gaps: Optional[dict] = None, media_ids: Optional[set] = None,
+                           demo_ids: Optional[set] = None,
                            gap: int = TRANSITION_GAP) -> list:
     """One record per slide. `style` is empty when this entrance stays a plain cut.
 
@@ -3533,7 +3670,12 @@ def plan_slide_transitions(slides: list, *, mode: str = "full", overrides: Optio
         if str(slide.get("kind") or "").lower() not in _SYNTHETIC_KINDS:
             real = slide
         reasons = detect_transition_reasons(slide, prev, media_ids=media_ids, hook_until=hook_until,
-                                            chapter=chapter)
+                                            chapter=chapter, demo_ids=demo_ids)
+        # A demo clip stays a cut, including a hand-picked entrance: the effect
+        # would cover the first moments of the recording.
+        if i and enters_demo_clip(slide, demo_ids):
+            events.append(_blank_event(slide, i, reasons, "demo", frm))
+            continue
         if i == 0 or (manual and choice == "auto"):
             events.append(_blank_event(slide, i, reasons, "first" if i == 0 else "", frm))
             continue
@@ -3594,7 +3736,8 @@ def _stamp_fx_html(html: str, sid: str, ev: dict) -> str:
 
 
 def apply_transition_plan(compiled: dict, *, mode: str = "full", overrides: Optional[dict] = None,
-                          gaps: Optional[dict] = None, media_ids: Optional[set] = None) -> dict:
+                          gaps: Optional[dict] = None, media_ids: Optional[set] = None,
+                          demo_ids: Optional[set] = None) -> dict:
     """Write the chosen effect onto each slide and into the section tag.
 
     The slide text is not rewritten. An empty style leaves the layered move
@@ -3602,7 +3745,8 @@ def apply_transition_plan(compiled: dict, *, mode: str = "full", overrides: Opti
     """
     compiled["transition_mode"] = transition_mode_key(mode)
     slides = compiled.get("slides") or []
-    events = plan_slide_transitions(slides, mode=mode, overrides=overrides, gaps=gaps, media_ids=media_ids)
+    events = plan_slide_transitions(slides, mode=mode, overrides=overrides, gaps=gaps, media_ids=media_ids,
+                                    demo_ids=demo_ids)
     html = compiled.get("html") or ""
     fired = []
     by_id = {ev["id"]: ev for ev in events}
@@ -6603,7 +6747,7 @@ def compile_composition(raw: str, timeline: Timeline, *, duration: float, plan: 
         if voices and sid in voices and (a.get("data-voice") or "").strip().lower() == "clip":
             tl = voice_timeline(voices[sid], t0)
         kind = (a.get("data-kind") or (plan_slides.get(sid) or {}).get("kind") or "slide").lower()
-        if kind not in ("slide", "scene", "chapter", "asset"):
+        if kind not in ("slide", "scene", "chapter", "asset", "demo"):
             kind = "slide"
         host = (a.get("data-host") or "").strip().lower() if host_on else ""
         host = host if host in HOST_LAYOUTS else ""
@@ -6804,10 +6948,92 @@ def compile_composition(raw: str, timeline: Timeline, *, duration: float, plan: 
     for key, rec in used_ph.items():
         if not rec["insert"] and "[insert]" in (rec.get("default") or "").lower():
             rec["insert"] = True
-    return {"html": "\n".join(out_html), "slides": slides_meta, "warnings": warnings,
-            "logos": used_logos, "ph": used_ph, "duration": total, "start": first, "end": last,
-            "host_on": bool(host_on), "host_windows": windows, "host_sections": placed,
-            "sections": [sec_labels.get(k) or k for k in order]}
+    compiled = {"html": "\n".join(out_html), "slides": slides_meta, "warnings": warnings,
+                "logos": used_logos, "ph": used_ph, "duration": total, "start": first, "end": last,
+                "host_on": bool(host_on), "host_windows": windows, "host_sections": placed,
+                "sections": [sec_labels.get(k) or k for k in order]}
+    return park_pip_off_demo(compiled)
+
+
+def _retag_pip(html: str, sid: str) -> str:
+    """Point one slide's corner presenter at the bottom-left window."""
+    pat = re.compile(r'(<section\b[^>]*\bid="' + re.escape(sid) + r'"[^>]*)>')
+    m = pat.search(html or "")
+    if not m:
+        return html or ""
+    tag = re.sub(r'\sdata-frame="[^"]*"', "", m.group(1))
+    if 'data-host="pip-off"' not in tag and 'data-host="pip"' in tag:
+        tag = tag.replace('data-host="pip"', 'data-host="pip-off"', 1)
+    return html[:m.start()] + tag + ">" + html[m.end():]
+
+
+def _split_pip(windows: list, spans: list) -> list:
+    """Pip stretches that overlap a demo become the bottom-left window."""
+    out = []
+    for w in windows or []:
+        if w.get("layout") != "pip":
+            out.append(dict(w))
+            continue
+        pieces = [(float(w.get("t0") or 0), float(w.get("t1") or 0), "pip")]
+        for a, b, _sid in spans:
+            nxt = []
+            for t0, t1, lay in pieces:
+                if lay != "pip" or b <= t0 + 0.01 or a >= t1 - 0.01:
+                    nxt.append((t0, t1, lay))
+                    continue
+                if t0 < a - 0.01:
+                    nxt.append((t0, a, "pip"))
+                nxt.append((max(t0, a), min(t1, b), "pip-off"))
+                if t1 > b + 0.01:
+                    nxt.append((b, t1, "pip"))
+            pieces = nxt
+        for t0, t1, lay in pieces:
+            if t1 - t0 < 0.05:
+                continue
+            item = {**w, "t0": round(t0, 3), "t1": round(t1, 3), "layout": lay}
+            if lay == "pip-off":
+                item.pop("frame", None)
+            out.append(item)
+    return out
+
+
+def park_pip_off_demo(compiled: dict, extra_ids: Optional[set] = None) -> dict:
+    """A corner presenter on a demo slide moves to the bottom left.
+
+    The illustrated window owns the right side, which is where the corner
+    window normally sits. Full-frame and side-panel presenters are unchanged.
+    """
+    slides = compiled.get("slides") or []
+    extra = set(extra_ids or [])
+    spans = []
+    for s in slides:
+        sid = s.get("id") or ""
+        if not (sid in extra or enters_demo_clip(s)):
+            continue
+        try:
+            a, b = float(s.get("t0") or 0), float(s.get("t1") or 0)
+        except (TypeError, ValueError):
+            continue
+        if b > a:
+            spans.append((a, b, sid))
+    if not spans:
+        return compiled
+    ids = {sid for _a, _b, sid in spans}
+    html = compiled.get("html") or ""
+    for s in slides:
+        sid = s.get("id") or ""
+        if sid not in ids or str(s.get("host") or "") != "pip":
+            continue
+        s["host"] = "pip-off"
+        s["frame"] = ""
+        html = _retag_pip(html, sid)
+    compiled["html"] = html
+    compiled["host_windows"] = _split_pip(compiled.get("host_windows") or [], spans)
+    compiled["host_sections"] = _split_pip(compiled.get("host_sections") or [], spans)
+    for s in slides:
+        if s.get("sections"):
+            s["sections"] = _split_pip(s.get("sections") or [], spans)
+    return compiled
 
 
 _BOOKEND_BG: dict = {}
@@ -6885,7 +7111,7 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
               emphasis: Optional[dict] = None, bookends: Optional[dict] = None,
               film_look: Optional[str] = None, words: Optional[list] = None,
               photos: Optional[dict] = None, scenes3d: Optional[list] = None,
-              props3d: Optional[list] = None) -> str:
+              props3d: Optional[list] = None, capture: Optional[dict] = None) -> str:
     """A self-contained page: design CSS, the compiled slides, the runtime.
     The runtime exposes __seek(t), __check() and __ready for the renderer;
     in preview mode it answers postMessage seeks from the dialog. With a
@@ -6933,7 +7159,17 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
         # A 3D scene made from its clip's words stays 3D while its clip plays (in a small window).
         voiced3d = {m.get("id") for m in compiled.get("slides") or [] if m.get("voice") == "clip"} & \
             {sc.get("id") for sc in scenes3d or []}
-        film_cfg["flat"] = stage_flat(compiled, [c for c in clip_cfg if c.get("slide") not in voiced3d], windows)
+        more = []
+        for s in compiled.get("slides") or []:
+            # A demo is filmed straight on. An angled board would hide the
+            # window's type and cover the first moments with the camera move.
+            if enters_demo_clip(s):
+                try:
+                    more.append([float(s.get("t0") or 0), float(s.get("t1") or 0)])
+                except (TypeError, ValueError):
+                    pass
+        film_cfg["flat"] = stage_flat(compiled, [c for c in clip_cfg if c.get("slide") not in voiced3d],
+                                      windows, more)
         built3d = stage_scenes(scenes3d or [], film_cfg["flat"])
         film_cfg["scenes"] = built3d
         film_cfg["props"] = list(props3d or [])
@@ -6947,6 +7183,10 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
     if in3d and emphasis:
         # A 3D scene hides its slide's words, so there is nothing to underline on it.
         emphasis = {**emphasis, "marks": [m for m in emphasis.get("marks") or [] if m.get("slide") not in in3d]}
+    mockups = _page_mockups(compiled, clips, capture)
+    covered = {m.get("slide") for m in mockups}
+    if demos and covered:
+        demos = [d for d in demos if d.get("slide") not in covered]
     cfg = json.dumps({"duration": compiled["duration"], "fps": FPS, "mode": mode,
                       "moves": (compiled.get("transition_mode") or TRANSITION_DEFAULT) != "off",
                       "start": compiled.get("start", 0.0), "end": compiled.get("end", compiled["duration"]),
@@ -6960,6 +7200,7 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
                       "visual": visual_cfg, "film": film_cfg, "photos": photos or {},
                       "articles": articles or [], "emphasis": emphasis or {"marks": []},
                       "demos": demos or [],
+                      "mockups": mockups,
                       "bookends": _page_bookends(compiled, bookends, mode),
                       # Where the narration waits (the intro, video slides): the
                       # presenter's footage keeps the narration's time.
@@ -7596,7 +7837,7 @@ def _plan_task(duration: float, counts: dict, host: Optional[dict] = None,
     return f"""{scope}
 - summary: 2 to 4 sentences on the approach: which passages become illustrated scenes, the recurring metaphors, the asset slide.
 - sections: one per chapter or section of the script, in order, keys c1, c2 ...; label = a short HUD label of 2 to 4 words.
-- slides: every slide in time order, ids s01, s02 ... at = the exact spoken words (3 to 8, copied from the timed transcript) where the slide starts; {first}. Each slide lasts 4 to 25 seconds: about {target} slides for {fmt_secs(seconds)} of narration. kind: chapter (one short card per section), scene (illustrated; about half of the runtime: the hook, stories, examples, processes, places and metaphors, drawn from the GROK IMAGINE briefs, the RESOLVE notes and what the narration describes), slide (figures, lists, comparisons, definitions; a quote from a named person said word for word gets a slide of its own, its idea starting "QUOTE:" and naming the speaker), or asset (the copyable checklist or cheat sheet; one). idea: one or two sentences on what is on screen and how it moves, naming figures, logos and the spoken words that trigger the key beats. logos: the logo keys it shows.
+- slides: every slide in time order, ids s01, s02 ... at = the exact spoken words (3 to 8, copied from the timed transcript) where the slide starts; {first}. Each slide lasts 4 to 25 seconds: about {target} slides for {fmt_secs(seconds)} of narration. kind: chapter (one short card per section), scene (illustrated; about half of the runtime: the hook, stories, examples, processes, places and metaphors, drawn from the GROK IMAGINE briefs, the RESOLVE notes and what the narration describes), slide (figures, lists, comparisons, definitions; a quote from a named person said word for word gets a slide of its own, its idea starting "QUOTE:" and naming the speaker), demo (a screen walkthrough: the app draws the mockup window; the idea names the 2 to 6 word labels), or asset (the copyable checklist or cheat sheet; one). idea: one or two sentences on what is on screen and how it moves, naming figures, logos and the spoken words that trigger the key beats. logos: the logo keys it shows.
 {_host_guide(host)}
 - logos: every brand logo the video shows. Use the user's file key when the brand has a file; otherwise a short lowercase key (openai, xai) and the brand name.
 - figures: every [VERIFY BEFORE RENDER] figure that will appear on screen: key (snake_case), label, value exactly as the script states it, note (what to confirm, from the script).
@@ -7822,8 +8063,10 @@ class Project:
                 self.data["gap_fx"] = gaps
                 self.data.pop("slide_fx", None)
                 self.save()
+        park_pip_off_demo(out, demo_ids_of(self.data))
         apply_transition_plan(out, mode=transition_mode_key(None, self.data.get("transition_mode")),
-                              gaps=gaps, media_ids=media_ids_of(self.data))
+                              gaps=gaps, media_ids=media_ids_of(self.data),
+                              demo_ids=demo_ids_of(self.data))
         out["spots"] = arrangement(self.data, out, extra_clips=_insert_clip_records(self))
         with self.lock:
             self._compiled = (key, out)
@@ -9608,6 +9851,24 @@ def project_look(project: "Project") -> str:
     return film_look_key(None, project.data.get("film_look"))
 
 
+def _page_capture(project: "Project") -> dict:
+    try:
+        import explainer_mockup as xm
+        return xm.load_capture(project.dir)
+    except Exception:
+        return {}
+
+
+def _page_mockups(compiled: dict, clips: Optional[list], capture: Optional[dict]) -> list:
+    """Illustrated demo windows for every demo slide. The same list is used
+    in the preview and in the final render."""
+    try:
+        import explainer_mockup as xm
+    except Exception:
+        return []
+    return xm.mockup_payloads(compiled, clips, capture)
+
+
 def write_page(project: Project, compiled: dict, mode: str, name: str) -> Path:
     page = project.dir / "pages" / name
     page.parent.mkdir(parents=True, exist_ok=True)
@@ -9624,6 +9885,7 @@ def write_page(project: Project, compiled: dict, mode: str, name: str) -> Path:
                               photos=photo_payloads(project),
                               articles=article_layer, emphasis=emphasis_layer,
                               demos=demo_payloads(compiled, load_youtube(project.data)["clips"], mode),
+                              capture=_page_capture(project),
                               scenes3d=scenes3d_for(project, compiled, look),
                               props3d=props3d_for(project, look)),
                     encoding="utf-8")

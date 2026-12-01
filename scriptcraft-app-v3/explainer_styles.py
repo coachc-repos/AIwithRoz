@@ -520,10 +520,18 @@ def stage_css(look: str) -> str:
     return _STAGE_CSS + (_STAGE_PAPER_CSS if STAGE_SKIN.get(look) else "")
 
 
-def stage_flat(compiled: dict, clips: Optional[list] = None, windows: Optional[list] = None) -> list:
+def stage_flat(compiled: dict, clips: Optional[list] = None, windows: Optional[list] = None,
+               more: Optional[list] = None) -> list:
     """[t0, t1] spans where the slide must fill the frame: presenter windows,
-    slides with a clip, video slides, and the intro and end videos. Close spans are merged."""
+    slides with a clip, a demo scene, video slides, and the intro and end
+    videos. Close spans are merged. `more` is extra [t0, t1] spans (a demo
+    the page spotted from the narration)."""
     spans = []
+    for pair in more or []:
+        try:
+            spans.append([float(pair[0]), float(pair[1])])
+        except (TypeError, ValueError, IndexError):
+            continue
     for w in windows or []:
         try:
             spans.append([float(w["t0"]), float(w["t1"])])
@@ -531,7 +539,8 @@ def stage_flat(compiled: dict, clips: Optional[list] = None, windows: Optional[l
             continue
     clip_ids = {c.get("slide") for c in (clips or []) if c.get("slide")}
     for s in (compiled or {}).get("slides") or []:
-        if s.get("id") in clip_ids or s.get("kind") in ("intro", "end", "video") or s.get("host"):
+        if (s.get("id") in clip_ids or s.get("kind") in ("intro", "end", "video", "demo")
+                or str(s.get("demo") or "").strip() or s.get("host")):
             try:
                 spans.append([float(s.get("t0") or 0), float(s.get("t1") or 0)])
             except (TypeError, ValueError):

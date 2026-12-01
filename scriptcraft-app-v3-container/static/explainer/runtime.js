@@ -166,7 +166,9 @@
     var ENTER = CFG.clip_enter || [0.7, 48, 18];
     function clipAnim(c, t) {
         if (!c) return { o: 1, blur: 0, dy: 0 };
-        var D = +ENTER[0] || 0.7, B = +ENTER[2] || 0, rise = deviceOf(c) ? 0 : (+ENTER[1] || 0);
+        var quiet = c.place === 'mockup';
+        var D = quiet ? 0.001 : (+ENTER[0] || 0.7), B = quiet ? 0 : (+ENTER[2] || 0);
+        var rise = (quiet || deviceOf(c)) ? 0 : (+ENTER[1] || 0);
         var p = clamp((t - (+c.t0)) / D, 0, 1), e = 1 - Math.pow(1 - p, 3);
         var o = p, sharp = e, tr = +c.trail || 0;
         if (tr > 0.02 && t > (+c.t1) - tr) {
@@ -1297,6 +1299,158 @@
         }
     }
 
+    // Illustrated demo window: traffic lights, a title, grey bars, one live
+    // element, one short label, and a cursor that glides to a click. The same
+    // picture is drawn in the preview and in the final render.
+    var MOCKS = CFG.mockups || [];
+    function mockSvg() {
+        return '<svg class="cur" viewBox="0 0 48 48"><polygon points="3,3 3,40 16,28 26,44 33,40 22,24 40,24" fill="#f2f4f8" stroke="#090c12" stroke-width="2"></polygon></svg>';
+    }
+    MOCKS.forEach(function (m) {
+        var el = document.createElement('div');
+        el.className = 'sc-mockup';
+        var w = m.window || [720, 128, 1080, 820];
+        var s = m.screen || [744, 200, 1032, 716];
+        el.innerHTML = '<div class="win"><div class="bar"><span class="dots"><i></i><i></i><i></i></span><span class="tab"></span></div></div>'
+            + '<div class="screen"><div class="draw"></div></div><div class="lab"></div>' + mockSvg() + '<div class="pulse"></div>';
+        var win = el.querySelector('.win');
+        win.style.left = w[0] + 'px'; win.style.top = w[1] + 'px';
+        win.style.width = w[2] + 'px'; win.style.height = w[3] + 'px';
+        var sc = el.querySelector('.screen');
+        sc.style.left = s[0] + 'px'; sc.style.top = s[1] + 'px';
+        sc.style.width = s[2] + 'px'; sc.style.height = s[3] + 'px';
+        el.querySelector('.tab').textContent = m.title || 'Demo';
+        var lb = m.label_box || [120, 148, 540, 96];
+        var lab = el.querySelector('.lab');
+        lab.style.left = lb[0] + 'px'; lab.style.top = lb[1] + 'px'; lab.style.width = lb[2] + 'px';
+        stage.appendChild(el);
+        m.el = el;
+    });
+    function mockBeat(m, local) {
+        var beats = m.beats || [];
+        var b = beats[0] || null;
+        for (var i = 0; i < beats.length; i++) if (local + 0.001 >= +beats[i].t) b = beats[i];
+        return b;
+    }
+    function mockSmooth(u) { u = clamp(u, 0, 1); return u * u * (3 - 2 * u); }
+    // Where the cursor lands: the live element, which sits on the capture's click.
+    function mockAim(b, box) {
+        var w = box[2], h = box[3], kind = b.kind || 'bars';
+        if (kind === 'nodes') {
+            return [clamp((+b.to[0]) * w, w * 0.28, w * 0.72) / w, clamp((+b.to[1]) * h, 80, h - 80) / h];
+        }
+        if (kind === 'ring') {
+            var d = Math.min(w, h) * 0.42;
+            return [clamp((+b.to[0]) * w, d / 2 + 8, w - d / 2 - 8) / w,
+                    clamp((+b.to[1]) * h, d / 2 + 8, h - d / 2 - 8) / h];
+        }
+        if (kind === 'text') return [0.42, Math.min(0.85, 140 / Math.max(1, h))];
+        var top = 48 + (+b.live % 4) * 78 + 14;
+        return [Math.min(0.9, 0.2 + (+b.value || 0.5) * 0.5), top / Math.max(1, h)];
+    }
+    function placeMockups(t) {
+        for (var i = 0; i < MOCKS.length; i++) {
+            var m = MOCKS[i];
+            var on = t >= +m.t0 && t < +m.t1;
+            m.el.style.display = on ? 'block' : 'none';
+            if (!on) continue;
+            var local = t - (+m.t0);
+            var b = mockBeat(m, local);
+            if (!b) continue;
+            var filmed = !!CLIP_BY_SLIDE[m.slide];
+            var sc = m.el.querySelector('.screen');
+            sc.style.background = filmed ? 'transparent' : 'var(--panel)';
+            var draw = m.el.querySelector('.draw');
+            draw.style.display = filmed ? 'none' : 'block';
+            if (!filmed && draw.dataset.beat !== String(b.t)) {
+                draw.dataset.beat = String(b.t);
+                draw.innerHTML = mockDraw(b, m.screen || [0, 0, 1032, 716]);
+            }
+            if (!filmed) mockProgress(draw, b, local);
+            m.el.querySelector('.lab').textContent = b.label || '';
+            var span = Math.max(0.05, (+b.move1) - (+b.move0));
+            var u = mockSmooth((local - (+b.move0)) / span);
+            var box = m.screen || [0, 0, 100, 100];
+            var aim = mockAim(b, box);
+            var x = box[0] + ((+b.from[0]) + (aim[0] - (+b.from[0])) * u) * box[2];
+            var y = box[1] + ((+b.from[1]) + (aim[1] - (+b.from[1])) * u) * box[3];
+            var cur = m.el.querySelector('.cur');
+            cur.style.left = x.toFixed(1) + 'px';
+            cur.style.top = y.toFixed(1) + 'px';
+            var age = local - (+b.click);
+            var pulse = m.el.querySelector('.pulse');
+            var hot = age >= 0 && age < 0.32;
+            pulse.style.display = hot ? 'block' : 'none';
+            if (hot) {
+                var tip = box[0] + aim[0] * box[2];
+                var tipy = box[1] + aim[1] * box[3];
+                pulse.style.left = tip.toFixed(1) + 'px';
+                pulse.style.top = tipy.toFixed(1) + 'px';
+                var g = age / 0.32;
+                pulse.style.transform = 'scale(' + (0.45 + 0.7 * g).toFixed(3) + ')';
+                pulse.style.opacity = (1 - g).toFixed(3);
+            }
+        }
+    }
+    function mockDraw(b, box) {
+        var w = box[2], h = box[3], kind = b.kind || 'bars';
+        if (kind === 'ring') {
+            var d = Math.min(w, h) * 0.42;
+            var cx = clamp((+b.to[0]) * w, d / 2 + 8, w - d / 2 - 8);
+            var cy = clamp((+b.to[1]) * h, d / 2 + 8, h - d / 2 - 8);
+            return '<div class="ring" data-live="ring" style="left:' + (cx - d / 2).toFixed(0) + 'px;top:' + (cy - d / 2).toFixed(0)
+                + 'px;width:' + d.toFixed(0) + 'px;height:' + d.toFixed(0) + 'px"><b>0</b></div>';
+        }
+        if (kind === 'nodes') {
+            var html = '<svg class="nodes" data-live="nodes" viewBox="0 0 ' + w.toFixed(0) + ' ' + h.toFixed(0) + '">';
+            var ax = clamp((+b.to[0]) * w, w * 0.28, w * 0.72);
+            var y = clamp((+b.to[1]) * h, 80, h - 80);
+            var xs = [ax - w * 0.26, ax, ax + w * 0.26];
+            html += '<line data-wire="1" x1="' + xs[0] + '" y1="' + y + '" x2="' + xs[1] + '" y2="' + y + '" stroke="#8a94a6" stroke-width="6" stroke-linecap="round"/>';
+            html += '<line data-wire="2" x1="' + xs[1] + '" y1="' + y + '" x2="' + xs[2] + '" y2="' + y + '" stroke="#8a94a6" stroke-width="6" stroke-linecap="round"/>';
+            html += '</svg>';
+            for (var n = 0; n < 3; n++) {
+                html += '<div class="node' + (n === 1 ? ' on' : '') + '" style="left:' + xs[n].toFixed(0) + 'px;top:' + y.toFixed(0) + 'px">' + (n + 1) + '</div>';
+            }
+            return html;
+        }
+        if (kind === 'text') {
+            return '<div class="sk" style="top:48px"></div><div class="phrase" data-live="text" style="top:120px"></div>'
+                + '<div class="sk" style="top:220px"></div><div class="sk" style="top:280px;width:60%"></div>';
+        }
+        var bars = '';
+        for (var i = 0; i < 4; i++) {
+            var top = 48 + i * 78;
+            if (i === (+b.live % 4)) bars += '<div class="livebar" data-live="bar" style="top:' + top + 'px"></div>';
+            else bars += '<div class="sk" style="top:' + top + 'px"></div>';
+        }
+        return bars;
+    }
+    function mockProgress(draw, b, local) {
+        var p = mockSmooth((local - (+b.t)) / Math.max(0.2, +b.dur));
+        var v = Math.max(0.08, Math.min(1, +b.value || 0.5));
+        var live = draw.querySelector('[data-live]');
+        if (!live) return;
+        var which = live.getAttribute('data-live');
+        if (which === 'bar') live.style.width = (36 + p * v * ((draw.parentNode.offsetWidth || 800) - 96)).toFixed(0) + 'px';
+        else if (which === 'text') live.textContent = b.text || b.label || '';
+        else if (which === 'ring') {
+            var n = Math.round(p * v * 100);
+            var num = live.querySelector('b');
+            if (num) num.textContent = String(n);
+            live.style.borderTopColor = 'var(--gold)';
+            live.style.borderRightColor = p > 0.25 ? 'var(--gold)' : 'var(--line)';
+            live.style.borderBottomColor = p > 0.5 ? 'var(--gold)' : 'var(--line)';
+            live.style.borderLeftColor = p > 0.75 ? 'var(--gold)' : 'var(--line)';
+        }
+        var wires = draw.querySelectorAll('[data-wire]');
+        for (var i = 0; i < wires.length; i++) {
+            var len = wires[i].getTotalLength ? wires[i].getTotalLength() : 400;
+            wires[i].style.strokeDasharray = len;
+            wires[i].style.strokeDashoffset = String(len * (1 - mockSmooth(p * (i === 0 ? 1.4 : 0.9))));
+        }
+    }
+
     function transitionOf(s) { var n = slides[s.i + 1]; return n ? n.trans : 'cut'; }
     var BOOKS = CFG.bookends || {};
     var bookPlaying = false;
@@ -1552,11 +1706,16 @@
             var sp = splitOf(s.el.id);
             // The slide's own spot (or where it goes beside its parts) wins over the clip's older place.
             var mySpot = SLIDE_SPOT[s.el.id];
-            var SPn = Array.isArray(mySpot) ? mySpot : mySpot ? null : sp ? slidePaneOf(sp.place) : null;
+            var mockupClip = sp && sp.place === 'mockup';
+            var SPn = Array.isArray(mySpot) ? mySpot : mySpot ? null : (sp && !mockupClip) ? slidePaneOf(sp.place) : null;
             if (SPn && o > paneO) { paneO = o; paneP = SPn; }
             if (sp && !SPn && mySpot && o > splitO) { splitO = o; splitC = sp; }
             placePicture(s, o, t, picsOn);
-            if (sp && !SPn && !mySpot) {   // a clip in the middle: only the clip shows (the user asked, 2026-11-23)
+            // A demo recording sits in the window's screen. The slide (the label,
+            // the chrome) stays full size; it is not faded out and not shrunk.
+            if (mockupClip) {
+                if (o > splitO) { splitO = o; splitC = sp; }
+            } else if (sp && !SPn && !mySpot) {   // a clip in the middle: only the clip shows (the user asked, 2026-11-23)
                 if (o > splitO) { splitO = o; splitC = sp; }
                 if (s.el.__pane) { s.el.style.transformOrigin = ''; s.el.style.borderRadius = ''; s.el.__pane = false; }
                 // The slide's graphics fade out as the clip fades in, so the
@@ -1621,6 +1780,7 @@
         }
         sceneMotion(t);
         placeDemos(t);
+        placeMockups(t);
         if (window.XVFx) XVFx.overlay(fx);
         placeBookends(t);
         chatFocus(t);
