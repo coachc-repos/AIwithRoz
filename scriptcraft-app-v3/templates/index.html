@@ -6628,7 +6628,9 @@ Time management content here...`;
         }
 
         // HeyGen's real speaking pace: hook videos from 4 episodes ran 170-177
-        // words per minute (measured 2026-10-22). 150 made every estimate ~17% long.
+        // words per minute (measured 2026-10-22). Must match
+        // linedrive_azure/speaking_pace.py HEYGEN_WPM. Shorten targets, B-roll
+        // timecodes, YouTube timestamps, and writer word targets use that same clock.
         const HEYGEN_WPM = 175;
 
         // Estimate HeyGen video duration from script text: the spoken words (the

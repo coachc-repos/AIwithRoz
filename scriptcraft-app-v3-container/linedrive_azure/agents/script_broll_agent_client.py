@@ -7,6 +7,7 @@ This agent analyzes scripts and generates contextual search terms for B-roll vid
 
 from typing import Dict, Any, List
 from .base_agent_client import BaseAgentClient
+from ..speaking_pace import HEYGEN_WPM
 
 
 class ScriptBRollAgentClient(BaseAgentClient):
@@ -249,7 +250,7 @@ Generate the comprehensive B-roll table:
         self,
         script_content: str,
         script_title: str = None,
-        words_per_minute: int = 150,
+        words_per_minute: int = HEYGEN_WPM,
         timeout: int = 300,
     ) -> Dict[str, Any]:
         """
@@ -258,7 +259,7 @@ Generate the comprehensive B-roll table:
         Args:
             script_content: The full script content to analyze
             script_title: Optional title for context
-            words_per_minute: Speaking pace for timecode calculation (default: 150)
+            words_per_minute: Speaking pace for timecode calculation (default: HEYGEN_WPM)
             timeout: Request timeout in seconds (default: 180)
 
         Returns:

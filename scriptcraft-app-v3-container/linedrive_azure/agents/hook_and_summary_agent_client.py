@@ -1,69 +1,28 @@
 """
 Hook-and-Summary Agent Client for YouTube Script Optimization
 
-This agent generates attention-grabbing hooks (8-10s) and compelling summaries (30-45s)
+This agent generates attention-grabbing hooks and compelling summaries (30-45s)
 for completed video scripts to maximize viewer retention and engagement.
+
+Hook length is not one fixed size. Both documented ranges live in
+linedrive_azure.agents.hook_length. Christian is flexible on hook duration;
+both ranges are acceptable and the final length can be tuned per episode.
+This path defaults to 25-35 spoken words.
 """
 
 from linedrive_azure.agents.base_agent_client import BaseAgentClient
+from linedrive_azure.agents.hook_length import (
+    HOOK_RANGE_AGENT,
+    hook_length_prompt_clause,
+    resolve_hook_words,
+)
 import re
 import logging
 
 logger = logging.getLogger(__name__)
 
 
-class HookAndSummaryAgentClient(BaseAgentClient):
-    """Client for Hook-and-Summary Agent on Azure AI Foundry"""
-
-    def __init__(self):
-        super().__init__(
-            agent_name="Hook-and-Summary-Agent",
-            agent_id="asst_IaM5FTf3cVZ33TjIatXwloWE"
-        )
-
-    def get_specialized_info(self) -> dict:
-        """Get specialized information about this agent"""
-        return {
-            "purpose": "Generate hooks and summaries for video scripts",
-            "hook_duration": "8-10 seconds",
-            "summary_duration": "30-45 seconds",
-            "capabilities": [
-                "Attention-grabbing hooks with pattern interrupts",
-                "Comprehensive summaries with CTAs",
-                "YouTube retention optimization"
-            ]
-        }
-
-    def generate_hook_and_summary(
-        self,
-        script_content: str,
-        script_title: str,
-        target_audience: str = "general audience",
-        tone: str = "conversational and educational",
-        video_length: str = "10 minutes",
-        timeout: int = 120
-    ) -> dict:
-        """
-        Generate hook and summary for a completed script.
-
-        Args:
-            script_content: The full reviewed script content
-            script_title: The video title
-            target_audience: Target audience level (beginners, hobbyists, professionals, experts)
-            tone: Desired tone (conversational, educational, technical, entertaining)
-            video_length: Approximate video length
-            timeout: Maximum time to wait for response (default: 120 seconds)
-
-        Returns:
-            dict with success status, hook text, summary text, and analysis
-        """
-        print(f"\n🎯 Generating Hook and Summary for: {script_title}")
-        print(f"   Audience: {target_audience}")
-        print(f"   Tone: {tone}")
-        print(f"   Script length: {len(script_content)} characters")
-
-        # Create the request message
-        request_message = f"""
+_HOOK_REQUEST = """
 HOOK AND SUMMARY GENERATION REQUEST
 
 SCRIPT DETAILS:
@@ -76,15 +35,15 @@ COMPLETE SCRIPT TO ANALYZE:
 {script_content}
 
 TASK:
-Generate THREE different hook options (8-10 seconds each), ONE opening statement (15-20 seconds), ONE summary/conclusion (30-45 seconds), THREE thumbnail hook text options for image generation, AND analyze the flow between chapters.
+Generate THREE different hook options, ONE opening statement (15-20 seconds), ONE summary/conclusion (30-45 seconds), THREE thumbnail hook text options for image generation, AND analyze the flow between chapters.
 
 HOOK REQUIREMENTS (GENERATE 3 VARIATIONS):
 - Create 3 DIFFERENT hooks using DIFFERENT opening patterns (shocking statement, bold question, personal confession, etc.)
 - Each hook should be unique but equally effective
-- First 3 seconds must stop the scroll using one of the proven patterns
-- Include pattern interrupt at 5-7 seconds
-- End with commitment statement (7-10 seconds)
-- Total: 25-35 words spoken naturally
+- Open with a beat that stops the scroll, using one of the proven patterns
+- Include a pattern interrupt in the middle
+- End with a commitment statement
+- {hook_clause}
 - Reference specific elements from the script
 - Match the video's tone and audience level
 
@@ -128,30 +87,30 @@ FLOW ANALYSIS REQUIREMENTS:
 
 OUTPUT FORMAT (follow exactly):
 
-HOOK OPTION 1 (8-10 SECONDS)
+HOOK OPTION 1
 [Complete hook dialogue for option 1]
 
 ANALYSIS:
-- 0-3 sec pattern used: [Pattern name]
-- 5-7 sec pattern interrupt: [Interrupt technique]
+- Opening pattern used: [Pattern name]
+- Pattern interrupt: [Interrupt technique]
 - Aligns with script tone: [Yes/No + note]
 - References script content: [Specific elements]
 
-HOOK OPTION 2 (8-10 SECONDS)
+HOOK OPTION 2
 [Complete hook dialogue for option 2]
 
 ANALYSIS:
-- 0-3 sec pattern used: [Pattern name]
-- 5-7 sec pattern interrupt: [Interrupt technique]
+- Opening pattern used: [Pattern name]
+- Pattern interrupt: [Interrupt technique]
 - Aligns with script tone: [Yes/No + note]
 - References script content: [Specific elements]
 
-HOOK OPTION 3 (8-10 SECONDS)
+HOOK OPTION 3
 [Complete hook dialogue for option 3]
 
 ANALYSIS:
-- 0-3 sec pattern used: [Pattern name]
-- 5-7 sec pattern interrupt: [Interrupt technique]
+- Opening pattern used: [Pattern name]
+- Pattern interrupt: [Interrupt technique]
 - Aligns with script tone: [Yes/No + note]
 - References script content: [Specific elements]
 
@@ -197,6 +156,94 @@ YOUTUBE STRATEGY ALIGNMENT:
 - Summary encourages [specific engagement action]
 - Overall tone: [Match description]
 """
+
+def build_hook_request_message(
+    script_content: str,
+    script_title: str,
+    target_audience: str = "general audience",
+    tone: str = "conversational and educational",
+    video_length: str = "10 minutes",
+    hook_words=None,
+) -> str:
+    """The Hook-and-Summary request. `hook_words` overrides this path's default."""
+    selected = resolve_hook_words(hook_words, default=HOOK_RANGE_AGENT)
+    hook_clause = hook_length_prompt_clause(selected)
+    return _HOOK_REQUEST.format(
+        script_title=script_title,
+        target_audience=target_audience,
+        tone=tone,
+        video_length=video_length,
+        script_content=script_content,
+        hook_clause=hook_clause,
+    )
+
+
+class HookAndSummaryAgentClient(BaseAgentClient):
+    """Client for Hook-and-Summary Agent on Azure AI Foundry"""
+
+    def __init__(self):
+        super().__init__(
+            agent_name="Hook-and-Summary-Agent",
+            agent_id="asst_IaM5FTf3cVZ33TjIatXwloWE"
+        )
+
+    def get_specialized_info(self) -> dict:
+        """Get specialized information about this agent"""
+        return {
+            "purpose": "Generate hooks and summaries for video scripts",
+            "hook_duration": "25-35 or 40-55 spoken words, tunable per episode",
+            "hook_length_default": "25-35",
+            "summary_duration": "30-45 seconds",
+            "capabilities": [
+                "Attention-grabbing hooks with pattern interrupts",
+                "Comprehensive summaries with CTAs",
+                "YouTube retention optimization"
+            ]
+        }
+
+    def generate_hook_and_summary(
+        self,
+        script_content: str,
+        script_title: str,
+        target_audience: str = "general audience",
+        tone: str = "conversational and educational",
+        video_length: str = "10 minutes",
+        timeout: int = 120,
+        hook_words=None,
+    ) -> dict:
+        """
+        Generate hook and summary for a completed script.
+
+        Args:
+            script_content: The full reviewed script content
+            script_title: The video title
+            target_audience: Target audience level (beginners, hobbyists, professionals, experts)
+            tone: Desired tone (conversational, educational, technical, entertaining)
+            video_length: Approximate video length
+            timeout: Maximum time to wait for response (default: 120 seconds)
+            hook_words: Optional episode length. "agent" (25-35), "pro" (40-55),
+                a "low-high" string, or a (low, high) pair. Omit it to keep
+                this path's default of 25-35 spoken words.
+
+        Returns:
+            dict with success status, hook text, summary text, and analysis
+        """
+        print(f"\n🎯 Generating Hook and Summary for: {script_title}")
+        print(f"   Audience: {target_audience}")
+        print(f"   Tone: {tone}")
+        print(f"   Script length: {len(script_content)} characters")
+
+        # Create the request message. Both hook ranges are documented in
+        # hook_length.py; this call's hook_words picks the episode length.
+        request_message = build_hook_request_message(
+            script_content,
+            script_title,
+            target_audience,
+            tone,
+            video_length,
+            hook_words,
+        )
+
 
         # Create a new thread for this request
         thread = self.project.agents.threads.create()

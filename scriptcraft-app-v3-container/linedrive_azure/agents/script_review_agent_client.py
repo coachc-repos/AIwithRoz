@@ -8,6 +8,8 @@ and improvement suggestions for various types of written content.
 
 from typing import Dict, Any, List
 from .base_agent_client import BaseAgentClient
+from .shorten_rules import SMART_CUTTING_RULES
+from ..speaking_pace import HEYGEN_WPM
 
 
 class ScriptReviewAgentClient(BaseAgentClient):
@@ -98,15 +100,16 @@ class ScriptReviewAgentClient(BaseAgentClient):
 
         # Calculate word count for length analysis
         word_count = len(script_content.split())
-        estimated_minutes = word_count / 155  # 155 words per minute
+        estimated_minutes = word_count / HEYGEN_WPM
+        fifteen_min_words = 15 * HEYGEN_WPM
 
         query += f"""
         
         CRITICAL: LENGTH ANALYSIS REQUIRED
         - Current word count: ~{word_count} words
-        - Estimated speaking duration: ~{estimated_minutes:.1f} minutes
-        - Target should be 15 minutes (2325 words minimum)
-        - Current completion: {(word_count/2325)*100:.1f}% of target length
+        - Estimated speaking duration: ~{estimated_minutes:.1f} minutes at {HEYGEN_WPM} words per minute
+        - Target should be 15 minutes ({fifteen_min_words} words minimum)
+        - Current completion: {(word_count/fifteen_min_words)*100:.1f}% of target length
         
         Please provide a detailed review covering:
         
@@ -164,7 +167,7 @@ class ScriptReviewAgentClient(BaseAgentClient):
         self,
         script_content: str,
         target_minutes: float,
-        wpm: int = 150,
+        wpm: int = HEYGEN_WPM,
         timeout: int = 600,
         target_words_override: int | None = None,
         reduction_percent: int | None = None,
@@ -180,7 +183,7 @@ class ScriptReviewAgentClient(BaseAgentClient):
         Args:
             script_content: The script content to shorten.
             target_minutes: Desired final video length in minutes (e.g. 10).
-            wpm: Words-per-minute speaking rate to plan against (default 150).
+            wpm: Words-per-minute speaking rate to plan against (default HEYGEN_WPM).
             timeout: Max time to wait for the agent response.
             target_words_override: If set, overrides the duration-derived target.
             reduction_percent: If set (e.g. 25), informs the agent of the desired
@@ -222,32 +225,7 @@ TARGET LENGTH:
 - Current total word count (entire script): ~{current_words} words
 {pct_note}
 
-SMART CUTTING RULES (apply in order, stop when target is reached):
-1. Remove the OPENING TRANSITION paragraph at the start of chapters 2, 3, 4, 5,
-   and 6 — the lines that recap what was just covered before introducing the
-   new chapter's topic. Chapter 1 keeps its opening. Each chapter after #1
-   should jump straight into its new content with no "Now that we've covered…"
-   bridge.
-2. Cut REPEATED EXAMPLES of the same concept. If a point is illustrated with
-   two or three examples that make the same case, keep the strongest ONE and
-   delete the others.
-3. Cut REPEATED DEFINITIONS and 101-level framing. Our YouTube channel has
-   progressed beyond explaining "AI is a pattern-matching engine" or basic
-   what-is-AI definitions — assume the viewer already knows this and remove
-   any restatement of those fundamentals.
-4. Cut VAGUE / HIGH-LEVEL claims that don't move the argument forward. Keep
-   specific, named, numeric, or actionable statements; drop the generic
-   "AI is transforming everything" filler.
-5. Collapse DUPLICATE LISTS. Keep at most ONE detailed enumerated list per
-   chapter (e.g. one full "steps to do X" list). Any later list in the same
-   script that covers similar ground should be reduced to a one-line summary
-   of considerations rather than a full enumeration. Always preserve at least
-   one detailed actionable list overall so the viewer still gets something to
-   do or remember.
-6. Cut FILLER and TRANSITIONAL HEDGES inside Host: blocks ("As I mentioned",
-   "Like we said before", "Basically", "Essentially", "At the end of the day").
-7. Only after rules 1–6 are exhausted, lightly tighten remaining Host: prose
-   for concision without removing meaning.
+{SMART_CUTTING_RULES}
 
 DO NOT:
 - Summarize a chapter into a paragraph. Keep the chapter shape.

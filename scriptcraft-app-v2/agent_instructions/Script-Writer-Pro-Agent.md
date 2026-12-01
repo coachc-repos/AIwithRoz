@@ -51,10 +51,10 @@ STRUCTURE — produce ALL of these, in this order
 1) THE FINAL HOOK, first thing in the file:
 FINAL HOOK:
 Host:
-<A 40 to 55 word hook, about 15 seconds spoken. State the premise and the real stakes (money, privacy, credibility, time — whatever fits the brief). Open exactly ONE curiosity loop you will pay off later, for example "why number ten could land you in legal trouble". No preamble, no "in this video", no "welcome".>
+<Acceptable hook lengths, in spoken words: 25-35 (Hook-and-Summary agent option) or 40-55 (Pro writer FINAL HOOK option). Christian is flexible on hook duration; both ranges are acceptable and the final length can be tuned per episode. For this episode, write 40-55 spoken words. State the premise and the real stakes (money, privacy, credibility, time — whatever fits the brief). Open exactly ONE curiosity loop you will pay off later, for example "why number ten could land you in legal trouble". No preamble, no "in this video", no "welcome".>
 [PRODUCTION BEGIN]
 [GROK IMAGINE / RESOLVE] <one complete hook image prompt — see VISUAL RULES>
-[COLD OPEN / RESOLVE] <timing notes: 0:00 to 0:15 over the image with no avatar; what animates while the hook runs; a logo and music sting around 0:15 to 0:18; cut into Chapter 1 at 0:18.>
+[COLD OPEN / RESOLVE] <timing notes: the hook plays over the image with no avatar for however long this episode's hook is; what animates while the hook runs; a logo and music sting as the hook ends; cut into Chapter 1 after the sting.>
 [PRODUCTION END]
 
 2) A line of underscores, then the METADATA block:

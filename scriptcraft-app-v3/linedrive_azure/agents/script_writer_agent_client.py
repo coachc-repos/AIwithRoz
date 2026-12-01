@@ -9,6 +9,7 @@ and creative writing tasks for various media formats.
 from typing import Dict, Any, List
 from .base_agent_client import BaseAgentClient
 from .youtube_transcript_functions import YouTubeTranscriptSearcher
+from ..speaking_pace import HEYGEN_WPM
 
 
 class ScriptWriterAgentClient(BaseAgentClient):
@@ -77,9 +78,9 @@ class ScriptWriterAgentClient(BaseAgentClient):
         numbers = re.findall(r"\d+", duration.lower())
         if numbers:
             minutes = int(numbers[0])
-            # Assume 150-160 words per minute speaking pace
-            return minutes * 155
-        return 1550  # Default to 10 minutes worth
+            # HeyGen speaking pace. See linedrive_azure.speaking_pace.HEYGEN_WPM.
+            return minutes * HEYGEN_WPM
+        return 10 * HEYGEN_WPM
 
     def get_style_references(
         self, topic: str, style: str = None, max_references: int = 3
@@ -186,7 +187,7 @@ class ScriptWriterAgentClient(BaseAgentClient):
         - Format: SINGLE HOST PRESENTATION (no dialogue, no interviews)
         
         CRITICAL LENGTH REQUIREMENT: For a {duration} video, you need EXACTLY {word_count} words minimum 
-        (assuming 150-160 words per minute speaking pace). Scripts under {word_count} words will be rejected.
+        (at {HEYGEN_WPM} words per minute, the HeyGen speaking pace). Scripts under {word_count} words will be rejected.
         
         FORMAT REQUIREMENTS:
         - Single host speaking directly to camera/audience

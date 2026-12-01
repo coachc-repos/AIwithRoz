@@ -4043,6 +4043,138 @@ def _():
     return "hev1 → hvc1 with the same length and file time; hvc1, H.264 and unreadable files untouched; the Topaz download retags before saving"
 
 
+@check("Retention prebuild: both hook ranges, recaps and definitions kept, one 175 wpm clock")
+def _():
+    import inspect  # noqa: PLC0415
+    from linedrive_azure.agents.hook_length import (  # noqa: PLC0415
+        HOOK_DURATION_NOTE, HOOK_LENGTH_OPTIONS, HOOK_RANGE_AGENT, HOOK_RANGE_PRO,
+        hook_length_prompt_clause, resolve_hook_words,
+    )
+    from linedrive_azure.agents.hook_and_summary_agent_client import (  # noqa: PLC0415
+        build_hook_request_message,
+    )
+    from linedrive_azure.agents import pro_script_writer as pw  # noqa: PLC0415
+    from linedrive_azure.agents.shorten_rules import SMART_CUTTING_RULES  # noqa: PLC0415
+    from linedrive_azure.agents.script_broll_agent_client import ScriptBRollAgentClient  # noqa: PLC0415
+    from linedrive_azure.agents.script_review_agent_client import ScriptReviewAgentClient  # noqa: PLC0415
+    from linedrive_azure.agents.script_shorten_agent_client import ScriptShortenAgentClient  # noqa: PLC0415
+    from linedrive_azure.speaking_pace import HEYGEN_WPM, minute_word_band  # noqa: PLC0415
+    import web_gui  # noqa: PLC0415
+
+    note = ("Christian is flexible on hook duration; both ranges are acceptable and "
+            "the final length can be tuned per episode.")
+    assert HOOK_DURATION_NOTE == note
+    hook_src = open(os.path.join(APP, "linedrive_azure", "agents", "hook_length.py"), encoding="utf-8").read()
+    assert note in hook_src
+    assert HOOK_RANGE_AGENT == (25, 35) and HOOK_RANGE_PRO == (40, 55)
+    assert HOOK_LENGTH_OPTIONS == {"agent": (25, 35), "pro": (40, 55)}
+    assert resolve_hook_words(None, default=HOOK_RANGE_AGENT) == (25, 35)
+    assert resolve_hook_words(None, default=HOOK_RANGE_PRO) == (40, 55)
+    assert resolve_hook_words("pro", default=HOOK_RANGE_AGENT) == (40, 55)
+    assert resolve_hook_words("agent", default=HOOK_RANGE_PRO) == (25, 35)
+    assert resolve_hook_words("40-55", default=HOOK_RANGE_AGENT) == (40, 55)
+    assert resolve_hook_words([25, 35], default=HOOK_RANGE_PRO) == (25, 35)
+    try:
+        resolve_hook_words("huge", default=HOOK_RANGE_AGENT)
+        raise AssertionError("an unknown hook length was accepted")
+    except ValueError:
+        pass
+
+    clause_agent = hook_length_prompt_clause(HOOK_RANGE_AGENT)
+    clause_pro = hook_length_prompt_clause(HOOK_RANGE_PRO)
+    for clause in (clause_agent, clause_pro):
+        assert "25-35" in clause and "40-55" in clause and note in clause
+    assert "For this episode, write 25-35 spoken words." in clause_agent
+    assert "For this episode, write 40-55 spoken words." in clause_pro
+
+    hook_default = build_hook_request_message("SCRIPT", "Title")
+    assert clause_agent in hook_default
+    assert "Total: 25-35 words spoken naturally" not in hook_default
+    assert "8-10 seconds each" not in hook_default
+    hook_long = build_hook_request_message("SCRIPT", "Title", hook_words="pro")
+    assert "For this episode, write 40-55 spoken words." in hook_long
+    assert "25-35" in hook_long and "40-55" in hook_long
+
+    assert clause_pro in pw.SCRIPT_WRITER_PRO_SYSTEM
+    assert "40 to 55 word hook" not in pw.SCRIPT_WRITER_PRO_SYSTEM
+    assert "25-35" in pw.SCRIPT_WRITER_PRO_SYSTEM and "40-55" in pw.SCRIPT_WRITER_PRO_SYSTEM
+    assert note in pw.SCRIPT_WRITER_PRO_SYSTEM
+    assert "HOOK LENGTH FOR THIS EPISODE" not in pw.build_pro_user_message("T", "B")
+    tuned = pw.build_pro_user_message("T", "B", hook_words="agent")
+    assert "HOOK LENGTH FOR THIS EPISODE" in tuned
+    assert "For this episode, write 25-35 spoken words." in tuned
+    pro_src = open(os.path.join(APP, "linedrive_azure", "agents", "pro_script_writer.py"), encoding="utf-8").read()
+    assert pro_src.count("build_pro_user_message(title, brief, quotes)") == 2
+
+    assert "RECAP BRIDGES" in SMART_CUTTING_RULES
+    assert "FIRST-USE CONCEPT DEFINITIONS" in SMART_CUTTING_RULES
+    assert "EXTRA EXAMPLES" in SMART_CUTTING_RULES
+    assert SMART_CUTTING_RULES.index("EXTRA EXAMPLES") < SMART_CUTTING_RULES.index("lightly tighten")
+    assert "Do not delete that bridge" in SMART_CUTTING_RULES
+    assert "The first definition stays." in SMART_CUTTING_RULES
+    assert "Remove the OPENING TRANSITION" not in SMART_CUTTING_RULES
+    review = open(os.path.join(APP, "linedrive_azure", "agents", "script_review_agent_client.py"), encoding="utf-8").read()
+    shorten = open(os.path.join(APP, "linedrive_azure", "agents", "script_shorten_agent_client.py"), encoding="utf-8").read()
+    instructions = open(os.path.join(APP, "linedrive_azure", "agents", "script_shorten_agent_instructions.md"), encoding="utf-8").read()
+    assert "SMART_CUTTING_RULES" in review and "SMART_CUTTING_RULES" in shorten
+    assert "Remove the OPENING TRANSITION" not in review
+    for phrase in ("RECAP BRIDGES", "FIRST-USE CONCEPT DEFINITIONS", "EXTRA EXAMPLES"):
+        assert phrase in instructions, phrase
+    assert "Cut inter-chapter transition" not in instructions
+
+    assert HEYGEN_WPM == 175 and web_gui.HEYGEN_WPM == 175
+    assert minute_word_band(5, 8) == "5-8 minutes (875-1400 words)"
+    assert minute_word_band(1, 1) == "1-1 minutes (175-175 words)"
+    html = open(os.path.join(APP, "templates", "index.html"), encoding="utf-8").read()
+    assert "const HEYGEN_WPM = 175;" in html
+    assert inspect.signature(ScriptShortenAgentClient.shorten_to_target).parameters["wpm"].default == 175
+    assert inspect.signature(ScriptReviewAgentClient.shorten_to_target).parameters["wpm"].default == 175
+    assert inspect.signature(
+        ScriptBRollAgentClient.generate_broll_table_with_timecodes
+    ).parameters["words_per_minute"].default == 175
+    assert inspect.signature(web_gui._script_excerpt_for_row).parameters["wpm"].default == 175
+
+    pace = re.compile(
+        r"150 wpm|150-160 words per minute|words_per_minute\s*=\s*150|"
+        r"wpm:\s*int\s*=\s*150|_wpm\s*=\s*150|word_count\s*/\s*150|minutes\s*\*\s*155"
+    )
+    container = os.path.join(os.path.dirname(APP), "scriptcraft-app-v3-container")
+    misses = []
+    shared = [
+        "linedrive_azure/speaking_pace.py",
+        "linedrive_azure/agents/hook_length.py",
+        "linedrive_azure/agents/shorten_rules.py",
+        "linedrive_azure/agents/hook_and_summary_agent_client.py",
+        "linedrive_azure/agents/pro_script_writer.py",
+        "linedrive_azure/agents/script_review_agent_client.py",
+        "linedrive_azure/agents/script_shorten_agent_client.py",
+        "linedrive_azure/agents/script_shorten_agent_instructions.md",
+        "linedrive_azure/agents/script_broll_agent_client.py",
+        "linedrive_azure/agents/script_writer_agent_client.py",
+        "linedrive_azure/agents/youtube_upload_details_agent_client.py",
+        "linedrive_azure/agents/enhanced_autogen_system.py",
+        "web_gui.py",
+        "templates/index.html",
+        "console_ui/workflows.py",
+    ]
+    for root in (APP, container):
+        for dirpath, dirnames, filenames in os.walk(root):
+            dirnames[:] = [d for d in dirnames if d not in ("__pycache__", "node_modules", ".git", "tests")]
+            for name in filenames:
+                if not name.endswith((".py", ".md", ".html")):
+                    continue
+                path = os.path.join(dirpath, name)
+                blob = open(path, encoding="utf-8", errors="replace").read()
+                if pace.search(blob):
+                    misses.append(os.path.relpath(path, os.path.dirname(APP)))
+        for rel in shared:
+            a = open(os.path.join(APP, rel), encoding="utf-8").read()
+            b = open(os.path.join(container, rel), encoding="utf-8").read()
+            assert a == b, rel
+    assert not misses, misses
+    return "25-35 and 40-55 both documented; recap bridges and first-use definitions kept; HEYGEN_WPM 175"
+
+
 if __name__ == "__main__":
     width = max(len(n) for n, _, _ in RESULTS)
     for name, ok, detail in RESULTS:

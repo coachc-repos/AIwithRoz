@@ -219,11 +219,11 @@ and traces).
   a large file for its size, the upload retries once with a JPEG copy under
   2 MB (`<name>_youtube.jpg`, full resolution when it fits).
 - **Durations use HeyGen's real pace, 175 words per minute.** Hook videos
-  from four episodes ran 170 to 177 wpm, so the old 150 wpm made every
-  duration on the page (script badge, Load Script panel, hook picker) and the
-  reading time about 17% too long. `HEYGEN_WPM` in `web_gui.py` and
-  `templates/index.html`. Shorten-to-length targets, B-roll timecodes, YouTube
-  timestamps, and the writers' word targets still plan at 150 wpm.
+  from four episodes ran 170 to 177 wpm. `HEYGEN_WPM` in
+  `linedrive_azure/speaking_pace.py` (imported by `web_gui.py`) and
+  `templates/index.html` is the only speaking-pace clock: page durations,
+  shorten-to-length targets, B-roll timecodes, YouTube timestamps, and the
+  writers' word targets.
 - **Reply to related posts on X.** In the X composer, after picking a
   published episode, "🔎 Find related posts" has Grok search X (last 2
   weeks) for up to 5 posts on the episode's subject and draft a reply to each

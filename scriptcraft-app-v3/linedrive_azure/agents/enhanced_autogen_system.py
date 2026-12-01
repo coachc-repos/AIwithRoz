@@ -62,6 +62,7 @@ from .script_topic_assistant_list_agent_client import (
 )
 from .script_writer_list_agent_client import ScriptWriterListAgentClient
 from .pro_script_writer import PLAIN_SPEECH_RULES
+from ..speaking_pace import HEYGEN_WPM, minute_word_band
 
 # Canonical archetype keys used end-to-end (UI → /create → workflow).
 SCRIPT_FORMAT_TEACHING = "teaching"
@@ -1157,11 +1158,12 @@ class EnhancedAutoGenSystem:
         topic_description: str = "",
         audience: str = "general audience",
         tone: str = "conversational and educational",
-        script_length: str = "5-8 minutes (800-1200 words)",
+        script_length: str = minute_word_band(5, 8),
         max_chapters: int = 8,
         hook_summary: bool = True,
         script_format: str = SCRIPT_FORMAT_TEACHING,
         pro_writer: str = "classic",
+        hook_words=None,
     ) -> Dict[str, Any]:
         """
         Complete 4-Agent Sequential Workflow with Chapter-by-Chapter Script Writing
@@ -1269,10 +1271,12 @@ class EnhancedAutoGenSystem:
                 print("-" * 50)
                 if pro_writer == "agent":
                     pro_text = write_pro_script_agent(
-                        title=script_topic, brief=topic_description, quotes=_quotes)
+                        title=script_topic, brief=topic_description, quotes=_quotes,
+                        hook_words=hook_words)
                 else:
                     pro_text = write_pro_script(
-                        title=script_topic, brief=topic_description, quotes=_quotes)
+                        title=script_topic, brief=topic_description, quotes=_quotes,
+                        hook_words=hook_words)
                 if pro_text and len(pro_text) >= 800:
                     _n_ch = len(re.findall(
                         r'(?mi)^\s*Heading:\s*Chapter\b', pro_text))
@@ -1587,7 +1591,7 @@ summary list.
             minutes_per_chapter = max(
                 total_minutes // len(chapters), 2
             )  # Minimum 2 minutes per chapter
-            words_per_minute = 150  # Average speaking rate
+            words_per_minute = HEYGEN_WPM
             words_per_chapter = minutes_per_chapter * words_per_minute
 
             print(
@@ -1705,7 +1709,7 @@ specific points to cover, and overall approach. Honor their intent.
                     _is_first = (i == 1)
                     _is_last = (i == len(chapters))
                     _punchy_words = max(
-                        90, int((total_minutes * 150) / max(len(chapters), 1)))
+                        90, int((total_minutes * HEYGEN_WPM) / max(len(chapters), 1)))
                     if script_format == SCRIPT_FORMAT_LIST:
                         _beat = (
                             "This chapter is ONE entry in a ranked countdown. In "
@@ -2353,7 +2357,8 @@ Just provide the clean, production-ready revised chapter content above.
                         target_audience=audience,
                         tone=tone,
                         video_length=script_length,
-                        timeout=120
+                        timeout=120,
+                        hook_words=hook_words,
                     )
 
                     hook_summary_end = get_timestamp()
@@ -2620,7 +2625,7 @@ Just provide the clean, production-ready revised chapter content above.
         script_topic: str,
         audience: str = "general audience",
         tone: str = "conversational and educational",
-        script_length: str = "5-8 minutes (800-1200 words)",
+        script_length: str = minute_word_band(5, 8),
     ) -> Dict[str, Any]:
         """
         Complete 4-Agent Workflow: Topic Assistant → Script Writer → Script Reviewer → Demo Generator

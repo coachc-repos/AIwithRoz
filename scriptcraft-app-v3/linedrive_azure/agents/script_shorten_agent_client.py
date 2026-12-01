@@ -11,6 +11,8 @@ import re
 from typing import Any, Dict, List, Optional
 
 from .base_agent_client import BaseAgentClient
+from .shorten_rules import SMART_CUTTING_RULES
+from ..speaking_pace import HEYGEN_WPM
 
 
 def _is_content_filter_error(err: Any) -> bool:
@@ -119,7 +121,7 @@ class ScriptShortenAgentClient(BaseAgentClient):
         self,
         script_content: str,
         target_minutes: float,
-        wpm: int = 150,
+        wpm: int = HEYGEN_WPM,
         timeout: int = 600,
         target_words_override: Optional[int] = None,
         reduction_percent: Optional[int] = None,
@@ -203,8 +205,10 @@ class ScriptShortenAgentClient(BaseAgentClient):
 - Current total word count (entire script): ~{current_words} words
 {pct_note}
 
-Apply your smart-cut rules and return ONLY the rewritten script text — no
-preamble, no commentary, no code fences.
+{SMART_CUTTING_RULES}
+These rules override any older instruction to cut recap bridges or to cut a
+concept's definition the first time it is used. Apply them in order and return
+ONLY the rewritten script text — no preamble, no commentary, no code fences.
 
 SCRIPT CONTENT TO SHORTEN:
 {script_content}
@@ -273,9 +277,12 @@ SCRIPT CONTENT TO SHORTEN:
 - Current Host: word count for THIS chapter: {hw}
 - Overall target video length (full script): {target_minutes:.1f} minutes at {wpm} wpm
 
-Apply your smart-cut rules to this chapter only. Preserve chapter heading,
-VISUAL CUE, and B-Roll blocks. Return ONLY the rewritten chapter text — no
-preamble, no commentary, no code fences.
+{SMART_CUTTING_RULES}
+These rules override any older instruction to cut recap bridges or to cut a
+concept's definition the first time it is used. Apply them to this chapter
+only. Preserve chapter heading, VISUAL CUE, and B-Roll blocks. A recap bridge
+at the start of this chapter stays. Return ONLY the rewritten chapter text —
+no preamble, no commentary, no code fences.
 
 CHAPTER CONTENT TO SHORTEN:
 {chunk}

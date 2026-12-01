@@ -389,9 +389,9 @@ def _build_description(sections: Dict[str, str]) -> str:
         if re.match(r"^(estimated\s+)?video\s+(duration|length)\s*[:=]",
                     stripped_for_check, re.I):
             continue
-        # Also drop the bare formula line "~1,790 words ÷ 150 = ~11:56"
+        # Drop a bare pace formula such as "~1,790 words ÷ 175 = ~10:14"
         # whether or not it has a leading label.
-        if re.search(r"\bwords\s*[÷/]\s*150\b", stripped_for_check, re.I):
+        if re.search(r"\bwords\s*[÷/]\s*\d+\b", stripped_for_check, re.I):
             continue
         cleaned_lines.append(line)
     description = "\n".join(cleaned_lines).strip()
