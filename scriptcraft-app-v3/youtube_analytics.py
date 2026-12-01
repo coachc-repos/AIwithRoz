@@ -47,6 +47,14 @@ VIDEO_METRICS = ["views", "estimatedMinutesWatched", "averageViewDuration",
                  "subscribersGained"]
 SUMMARY_METRICS = "views,averageViewDuration,averageViewPercentage"
 
+# Subscribers gained per 1,000 views. The Analytics API can sort a page by views
+# or by subscribersGained, not by the ratio, so the ratio is applied after the
+# page comes back. Fewer than RANK_MIN_VIEWS views is the same noise cutoff the
+# dialog already uses for averages.
+RANK_MIN_VIEWS = 10
+_TOPIC_LIMIT = 12
+_TOPIC_CHARS = 80
+
 
 # ---------------------------------------------------------------------------
 # Sign-in
@@ -154,9 +162,317 @@ def _rows(resp: dict) -> List[dict]:
     return [dict(zip(names, row)) for row in resp.get("rows", []) or []]
 
 
+def _finite_number(value: Any) -> Optional[float]:
+    """A finite int or float, or a numeric string. None for blanks and booleans."""
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, (int, float)):
+        number = float(value)
+    elif isinstance(value, str):
+        text = value.strip().replace(",", "")
+        if not text:
+            return None
+        try:
+            number = float(text)
+        except ValueError:
+            return None
+    else:
+        return None
+    if number != number or number in (float("inf"), float("-inf")):
+        return None
+    return number
+
+
+def _whole_count(value: Optional[float]) -> Optional[float]:
+    if value is None:
+        return None
+    if float(value).is_integer() and abs(value) < 1e15:
+        return int(value)
+    return round(float(value), 2)
+
+
+def subscribers_per_1k(subscribers_gained: Any, views: Any) -> Optional[float]:
+    """Subscribers gained per 1,000 views.
+
+    None when views are missing, not a number, or not positive, and when
+    subscribers gained is missing or not a number. Zero subscribers on a
+    positive view count is a real rate of 0, not a missing rate.
+    """
+    views_n = _finite_number(views)
+    if views_n is None or views_n <= 0:
+        return None
+    if subscribers_gained is None or subscribers_gained == "":
+        return None
+    subs_n = _finite_number(subscribers_gained)
+    if subs_n is None:
+        return None
+    return round(subs_n / views_n * 1000, 2)
+
+
+def topic_labels(video: dict) -> List[str]:
+    """Topic names for one video: an explicit topics list, else YouTube tags.
+
+    Titles are not turned into topics. A guessed topic would rank the video twice.
+    """
+    if not isinstance(video, dict):
+        return []
+    raw = video.get("topics")
+    if not isinstance(raw, list) or not raw:
+        raw = video.get("tags")
+    if not isinstance(raw, list):
+        return []
+    labels: List[str] = []
+    seen = set()
+    for item in raw:
+        if not isinstance(item, str):
+            continue
+        label = " ".join(item.split())
+        if not label:
+            continue
+        if len(label) > _TOPIC_CHARS:
+            label = label[:_TOPIC_CHARS].rstrip()
+        key = label.casefold()
+        if not label or key in seen:
+            continue
+        seen.add(key)
+        labels.append(label)
+        if len(labels) >= _TOPIC_LIMIT:
+            break
+    return labels
+
+
+def _rate_of(video: dict) -> Optional[float]:
+    if "subscribers_per_1k" in video:
+        raw = video.get("subscribers_per_1k")
+        if raw is None:
+            return None
+        return _finite_number(raw)
+    return subscribers_per_1k(video.get("subscribers_gained"), video.get("views"))
+
+
+def _video_counts(video: dict) -> tuple:
+    """(views or None, subscribers or None, subscribers_missing)."""
+    views_n = _finite_number(video.get("views"))
+    subs_raw = video.get("subscribers_gained")
+    if subs_raw is None or subs_raw == "":
+        return views_n, None, True
+    return views_n, _finite_number(subs_raw), False
+
+
+def conversion_ranking(videos: List[dict], min_views: int = RANK_MIN_VIEWS) -> dict:
+    """Rank videos and topic tags by subscribers gained per 1,000 views.
+
+    A row with missing or zero views, or with fewer than min_views, is listed
+    under videos_unranked / topics_unranked and gets no rank. Topic rates sum
+    the videos that carry the tag (a video with two tags counts in both) and
+    skip videos that have no usable views, so a zero-view row cannot inflate
+    the rate. Videos with no topic tags are counted in untagged_videos and are
+    not assigned a title-as-topic.
+    """
+    floor = RANK_MIN_VIEWS if min_views is None else max(1, int(min_views))
+    ranked: List[dict] = []
+    unranked: List[dict] = []
+    buckets: Dict[str, dict] = {}
+    untagged = 0
+    for video in videos or []:
+        if not isinstance(video, dict):
+            continue
+        views_n, subs_n, subs_missing = _video_counts(video)
+        rate = _rate_of(video)
+        entry = {
+            "id": video.get("id"),
+            "title": str(video.get("title") or ""),
+            "views": _whole_count(views_n),
+            "subscribers_gained": None if subs_missing else _whole_count(subs_n),
+            "subscribers_per_1k": rate,
+            "topics": topic_labels(video),
+        }
+        if views_n is None or views_n <= 0:
+            entry["reason"] = "no_views"
+            unranked.append(entry)
+        elif views_n < floor:
+            entry["reason"] = "few_views"
+            unranked.append(entry)
+        elif rate is None:
+            entry["reason"] = "missing_subscribers"
+            unranked.append(entry)
+        else:
+            ranked.append(entry)
+        labels = entry["topics"]
+        if not labels:
+            untagged += 1
+            continue
+        usable = views_n is not None and views_n > 0 and not subs_missing and subs_n is not None
+        for label in labels:
+            bucket = buckets.setdefault(label.casefold(), {
+                "topic": label, "videos": 0, "views": 0.0, "subscribers_gained": 0.0, "counted": 0,
+            })
+            bucket["videos"] += 1
+            if usable:
+                bucket["views"] += views_n
+                bucket["subscribers_gained"] += subs_n
+                bucket["counted"] += 1
+    ranked.sort(key=lambda row: (
+        -row["subscribers_per_1k"],
+        -(row["subscribers_gained"] or 0),
+        -(row["views"] or 0),
+        row["title"].casefold(),
+    ))
+    for index, row in enumerate(ranked, 1):
+        row["rank"] = index
+    reason_order = {"few_views": 0, "missing_subscribers": 1, "no_views": 2}
+    unranked.sort(key=lambda row: (reason_order.get(row["reason"], 9), row["title"].casefold()))
+    topics_ranked: List[dict] = []
+    topics_unranked: List[dict] = []
+    for bucket in buckets.values():
+        rate = subscribers_per_1k(bucket["subscribers_gained"], bucket["views"]) if bucket["counted"] else None
+        topic_row = {
+            "topic": bucket["topic"],
+            # videos is how many rows entered the rate. tagged counts every video
+            # that carries the tag, including ones with no usable views.
+            "videos": bucket["counted"],
+            "tagged": bucket["videos"],
+            "views": _whole_count(bucket["views"]) if bucket["counted"] else 0,
+            "subscribers_gained": _whole_count(bucket["subscribers_gained"]) if bucket["counted"] else 0,
+            "subscribers_per_1k": rate,
+        }
+        views_n = bucket["views"] if bucket["counted"] else 0
+        if rate is None or views_n <= 0:
+            topic_row["reason"] = "no_views"
+            topics_unranked.append(topic_row)
+        elif views_n < floor:
+            topic_row["reason"] = "few_views"
+            topics_unranked.append(topic_row)
+        else:
+            topics_ranked.append(topic_row)
+    topics_ranked.sort(key=lambda row: (
+        -row["subscribers_per_1k"],
+        -(row["subscribers_gained"] or 0),
+        -(row["views"] or 0),
+        row["topic"].casefold(),
+    ))
+    for index, row in enumerate(topics_ranked, 1):
+        row["rank"] = index
+    topics_unranked.sort(key=lambda row: (
+        reason_order.get(row["reason"], 9), row["topic"].casefold()))
+    return {
+        "metric": "subscribers_per_1k",
+        "min_views": floor,
+        "videos_ranked": ranked,
+        "videos_unranked": unranked,
+        "topics_ranked": topics_ranked,
+        "topics_unranked": topics_unranked,
+        "untagged_videos": untagged,
+    }
+
+
+def insights_performance_text(videos: List[dict], start: Any = None, end: Any = None,
+                              limit: int = 60) -> str:
+    """The user message for the analytics insights call: ranking, then the table.
+
+    Uses only the rows it is given. Rates are computed when a row has no
+    subscribers_per_1k yet. At most `limit` videos are included.
+    """
+    def _cell(value: Any) -> str:
+        return "n/a" if value is None or value == "" else str(value)
+
+    def _rate_cell(rate: Optional[float]) -> str:
+        if rate is None:
+            return "n/a"
+        number = float(rate)
+        if number.is_integer() and abs(number) < 1e15:
+            return str(int(number))
+        return f"{number:.2f}".rstrip("0").rstrip(".")
+
+    def _clock(seconds: int) -> str:
+        return f"{seconds // 60}:{seconds % 60:02d}"
+
+    rows = [v for v in (videos or []) if isinstance(v, dict)][:max(0, int(limit))]
+    ranking = conversion_ranking(rows)
+    lines = [f"Window: {start or '?'} to {end or '?'}."]
+    lines.append(
+        "Rank videos and topics by subscribers gained per 1,000 views, not by raw views. "
+        f"A rate is ranked only when it rests on at least {ranking['min_views']} views. "
+        "A blank rate means views were missing or zero, or subscribers gained was missing. "
+        "A topic is a YouTube tag. A video with more than one tag counts toward each tag, "
+        "so topic rows are not slices of one total. Videos with no tags are not given a guessed topic."
+    )
+    lines.append("")
+    lines.append("Videos ranked by subscribers per 1,000 views:")
+    if ranking["videos_ranked"]:
+        for row in ranking["videos_ranked"]:
+            title = " ".join(row["title"].split())
+            lines.append(
+                f"{row['rank']}. {title} | {_rate_cell(row['subscribers_per_1k'])} per 1k | "
+                f"{row['subscribers_gained']} subs | {row['views']} views"
+            )
+    else:
+        lines.append("(none with enough views)")
+    if ranking["videos_unranked"]:
+        bits = []
+        for row in ranking["videos_unranked"][:20]:
+            title = " ".join((row["title"] or "(untitled)").split())
+            if row["reason"] == "few_views":
+                why = f"{row['views']} views"
+            elif row["reason"] == "missing_subscribers":
+                why = "subscribers gained missing"
+            else:
+                why = "no views"
+            bits.append(f"{title} ({why})")
+        extra = "" if len(ranking["videos_unranked"]) <= 20 else f", and {len(ranking['videos_unranked']) - 20} more"
+        lines.append("Not ranked: " + "; ".join(bits) + extra + ".")
+    lines.append("")
+    lines.append("Topics (YouTube tags) ranked by subscribers per 1,000 views:")
+    if ranking["topics_ranked"]:
+        for row in ranking["topics_ranked"]:
+            lines.append(
+                f"{row['rank']}. {row['topic']} | {_rate_cell(row['subscribers_per_1k'])} per 1k | "
+                f"{row['videos']} videos | {row['subscribers_gained']} subs | {row['views']} views"
+            )
+    else:
+        lines.append("(none with enough views)")
+    if ranking["topics_unranked"]:
+        bits = [f"{row['topic']} ({row['views']} views)" for row in ranking["topics_unranked"][:20]]
+        extra = "" if len(ranking["topics_unranked"]) <= 20 else f", and {len(ranking['topics_unranked']) - 20} more"
+        lines.append("Topics not ranked: " + "; ".join(bits) + extra + ".")
+    if ranking["untagged_videos"]:
+        lines.append(f"Videos with no topic tags: {ranking['untagged_videos']}.")
+    lines.append("")
+    lines.append(
+        "title | published | length | impressions | CTR % | views | avg view duration | avg viewed % | subs gained"
+        " | subs per 1k | lifetime views | lifetime avg view duration | lifetime avg viewed %"
+    )
+
+    for video in rows:
+        duration = int(_finite_number(video.get("duration_seconds")) or 0)
+        average = int(_finite_number(video.get("avg_view_duration")) or 0)
+        life = video.get("lifetime") if isinstance(video.get("lifetime"), dict) else {}
+        life_average = int(_finite_number(life.get("avg_view_duration")) or 0)
+        lines.append(" | ".join([
+            " ".join(str(video.get("title") or "").split())[:120],
+            str(video.get("published_at") or "")[:10],
+            _clock(duration),
+            _cell(video.get("impressions")),
+            _cell(video.get("ctr")),
+            _cell(video.get("views")),
+            _clock(average),
+            _cell(video.get("avg_view_percentage")),
+            _cell(video.get("subscribers_gained")),
+            _rate_cell(_rate_of(video)),
+            _cell(life.get("views")),
+            _clock(life_average) if life else "n/a",
+            _cell(life.get("avg_view_percentage")),
+        ]))
+    return "\n".join(lines)
+
+
 def video_report(range_key: str = "28", max_results: int = 200, services=None) -> dict:
     """Per-video metrics for the window, newest metadata from the Data API, and
-    impressions + CTR merged in from the last Studio import."""
+    impressions + CTR merged in from the last Studio import.
+
+    The query is still sorted by views: that is how the API pages the channel.
+    subscribers_per_1k and ranking reorder those rows by subscribers gained
+    per 1,000 views."""
     yta, yt = services or _services()
     start, end = window(range_key)
     resp = yta.reports().query(
@@ -187,28 +503,35 @@ def video_report(range_key: str = "28", max_results: int = 200, services=None) -
                 "published_at": sn.get("publishedAt", ""),
                 "thumbnail": (thumbs.get("medium") or thumbs.get("default") or {}).get("url", ""),
                 "duration_seconds": _iso_duration_seconds(cd.get("duration", "")),
+                "topics": topic_labels({"topics": sn.get("tags") or []}),
             }
     videos = []
     for r in rows:
         vid = r["video"]
         m = meta.get(vid, {})
         rc = reach_videos.get(vid, {})
+        views = int(r.get("views") or 0)
+        # The metric was requested, so a missing cell is zero rather than unknown.
+        subs = int(r.get("subscribersGained") or 0)
         videos.append({
             "id": vid, "url": f"https://youtu.be/{vid}",
             "title": m.get("title", vid), "published_at": m.get("published_at", ""),
             "thumbnail": m.get("thumbnail", ""), "duration_seconds": m.get("duration_seconds", 0),
-            "views": int(r.get("views") or 0),
+            "topics": m.get("topics") or [],
+            "views": views,
             "watch_minutes": float(r.get("estimatedMinutesWatched") or 0),
             "watch_hours": round(float(r.get("estimatedMinutesWatched") or 0) / 60, 1),
             "avg_view_duration": int(r.get("averageViewDuration") or 0),
             "avg_view_percentage": round(float(r.get("averageViewPercentage") or 0), 1),
             "likes": int(r.get("likes") or 0), "comments": int(r.get("comments") or 0),
-            "shares": int(r.get("shares") or 0), "subscribers_gained": int(r.get("subscribersGained") or 0),
+            "shares": int(r.get("shares") or 0), "subscribers_gained": subs,
+            "subscribers_per_1k": subscribers_per_1k(subs, views),
             "impressions": rc.get("impressions"), "ctr": rc.get("ctr"),
             "lifetime": lifetime.get(vid),
         })
     return {"start": start, "end": end, "range": str(range_key), "videos": videos,
-            "totals": totals(videos), "reach": reach_info}
+            "totals": totals(videos), "ranking": conversion_ranking(videos),
+            "reach": reach_info}
 
 
 def _pick_reach(start: str, end: str) -> tuple:
@@ -239,10 +562,12 @@ def totals(videos: List[dict]) -> dict:
     with_reach = [v for v in videos if v.get("impressions")]
     impressions = sum(v["impressions"] for v in with_reach)
     clicks = sum(v["impressions"] * (v["ctr"] or 0) / 100 for v in with_reach)
+    subs = sum(v["subscribers_gained"] for v in videos)
     return {
         "videos": len(videos), "views": views, "watch_hours": round(watch_hours, 1),
         "avg_view_duration": round(minutes * 60 / views) if views else 0,
-        "subscribers_gained": sum(v["subscribers_gained"] for v in videos),
+        "subscribers_gained": subs,
+        "subscribers_per_1k": subscribers_per_1k(subs, views),
         "impressions": impressions or None,
         "ctr": round(clicks / impressions * 100, 1) if impressions else None,
     }
