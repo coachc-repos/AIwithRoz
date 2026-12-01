@@ -159,6 +159,8 @@ all_tournaments_extracted.csv
 !staticwebapp.config.json
 !azure.yaml
 !main.parameters.json
+!scriptcraft-app-v3/channel_series.json
+!scriptcraft-app-v3-container/channel_series.json
 
 # Screenshots and debug files
 *.png
