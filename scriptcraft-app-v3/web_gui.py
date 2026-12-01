@@ -11569,6 +11569,10 @@ def _xv_inserts_public(p) -> list:
                     "talk_seconds": float(talk.get("seconds") or 0), "talk_preview": talk.get("preview") or "",
                     "voice": talk.get("voice") or "", "dur": r["dur"] if r else 0, "ready": bool(r),
                     "kind": rec.get("kind") or "video", "made": bool(rec.get("html")),
+                    # 🎙️ A scene from the clip's words beside it (and the clip's spot then).
+                    "scene": bool(rec.get("scene_html") and rec.get("voice") == "clip"), "place": rec.get("place") or "",
+                    "pane": _xv.clip_pane(rec.get("place") or "", clip.get("width") or 1920, clip.get("height") or 1080)
+                    if rec.get("scene_html") and rec.get("place") else None,
                     # A new slide's presenter: where, and whether her clip is made from the current voice.
                     "host_layout": (rec.get("host") or {}).get("layout") or "",
                     "host_frame": (rec.get("host") or {}).get("frame") or "",
@@ -11645,6 +11649,12 @@ def _xv_state(p) -> dict:
         out["slides"] = comp["slides"]
         # 📐 Arrange: each slide's spots (where the slide itself went on Auto too).
         out["arrange"] = comp.get("spots") or {}
+        # 🎙️ Slides whose clip plays with its sound (a scene can be made from its words).
+        try:
+            import explainer_clipscene as _xc
+            out["clip_voice"] = _xc.audio_on_slides(p)
+        except Exception:
+            out["clip_voice"] = {}
         out["duration"] = comp["duration"]
         out["clock"] = comp.get("clock") or {}
         out["outstanding"] = p.outstanding(comp)
@@ -13890,6 +13900,55 @@ def explainer_layout(pid):
     except RuntimeError as e:
         return jsonify({"success": False, "error": str(e)}), 400
     logger.info(f"🧑‍💼 Explainer version {n}: {data.get('slide')} presenter {layout or 'off'}")
+    return jsonify({"success": True, **_xv_state(p)})
+
+
+@app.route("/api/explainer/<pid>/clip-scene", methods=["POST"])
+def explainer_clip_scene(pid):
+    """🎙️ A scene from a clip's own words: {slide, style: flat | 3d} transcribes the
+    slide's clip (ElevenLabs, cached) and has Claude make the slide on those words;
+    {action: "remove"} takes a video slide's scene off."""
+    import explainer_clipscene as _xc
+    data = request.get_json(silent=True) or {}
+    p = _xv_project((data.get("title") or "").strip(), pid)
+    if p is None or not p.data.get("current"):
+        return jsonify({"success": False, "error": "Project not found."}), 404
+    if _xv.job_running(p.id):
+        return jsonify({"success": False, "error": "Wait for the running job to finish."}), 409
+    slide = str(data.get("slide") or "").strip()
+    if (data.get("action") or "") == "place":        # 📐 Arrange: a video slide's clip in any spot
+        try:
+            _xc.set_video_place(p, slide, str(data.get("place") or "").strip())
+        except _xc.ClipSceneError as e:
+            return jsonify({"success": False, "error": str(e)}), 400
+        _xv_log(f"📐 {slide}: clip → {_xv.SPOT_LABELS.get(data.get('place'), data.get('place'))}")
+        return jsonify({"success": True, **_xv_state(p)})
+    if (data.get("action") or "") == "remove":
+        try:
+            msg = _xc.remove_scene(p, slide)
+        except _xc.ClipSceneError as e:
+            return jsonify({"success": False, "error": str(e)}), 400
+        _xv_log(f"🎙️ {slide}: {msg}")
+        return jsonify({"success": True, "message": msg, **_xv_state(p)})
+    if not _xc.clip_of(p, slide):
+        return jsonify({"success": False, "error": "That slide has no clip playing with its sound on."}), 400
+    style = "3d" if data.get("style") == "3d" else "flat"
+    key = _eleven_key()
+    if not key and not _xc.cached_words(p, _xc.clip_of(p, slide)["clip"]):
+        return jsonify({"success": False, "needs_key": True,
+                        "error": "Add your ElevenLabs API key in 🔑 API Keys first: it transcribes the clip."}), 400
+    client = _get_anthropic_client(timeout=900.0)
+    if client is None:
+        return jsonify({"success": False, "needs_key": True, **_xv_state(p),
+                        "error": "Add your Anthropic API key in 🔑 API Keys first."}), 400
+
+    def job(proj, cancel, status):
+        return _xc.make_scene(proj, client, cancel, status, _xv_log, slide_id=slide, style=style, eleven_key=key)
+
+    if not _xv.start_job(p, "clipscene", job, _xv_log):
+        return jsonify({"success": False, **_xv_state(p),
+                        "error": "Something is already running for this video. Try again when it is done."}), 409
+    _xv_log(f"🎙️ Explainer: scene from the clip's words on {slide} ({style})")
     return jsonify({"success": True, **_xv_state(p)})
 
 

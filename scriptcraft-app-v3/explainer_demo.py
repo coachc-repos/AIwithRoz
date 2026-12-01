@@ -603,7 +603,8 @@ class DemoBrowser:
         self.cdp: Optional[_CDP] = None
 
     def alive(self) -> bool:
-        return self.proc is not None and self.proc.poll() is None and self.cdp is not None and not self.cdp.closed
+        # proc is None for a Chrome taken over from before a restart: its connection says.
+        return (self.proc is None or self.proc.poll() is None) and self.cdp is not None and not self.cdp.closed
 
     async def launch(self) -> None:
         import websockets
@@ -613,11 +614,22 @@ class DemoBrowser:
             raise DemoError("No Chrome found. Install Google Chrome to record demos.")
         self.profile.mkdir(parents=True, exist_ok=True)
         lock = self.profile / "SingletonLock"
+        port_file = self.profile / "DevToolsActivePort"
         if lock.is_symlink() or lock.exists():
             pid = _lock_pid(lock)
             if pid and _pid_alive(pid):
-                raise DemoError("The demo Chrome profile is already open in another window. Close that Chrome window and try again.")
-        port_file = self.profile / "DevToolsActivePort"
+                # Still open from before the app restarted: this app opened it with a
+                # debugging port, so take it over instead of asking to close it.
+                try:
+                    port, path = port_file.read_text().split()[:2]
+                    ws = await websockets.connect(f"ws://127.0.0.1:{port}{path}", max_size=None, ping_interval=None,
+                                                  open_timeout=3)
+                    self.cdp = _CDP(ws)
+                    self.cdp.start()
+                    return
+                except Exception:
+                    raise DemoError("The demo Chrome profile is already open in another window. Close that Chrome "
+                                    "window and try again.")
         port_file.unlink(missing_ok=True)
         args = [self.exe, "--remote-debugging-port=0", f"--user-data-dir={self.profile}", "--no-first-run",
                 "--no-default-browser-check", "--force-device-scale-factor=1", "--window-size=1600,980",

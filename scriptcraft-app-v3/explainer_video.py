@@ -619,7 +619,7 @@ def slide_spots_of(data: Optional[dict]) -> dict:
     return {str(k): v for k, v in (raw or {}).items() if v in SPOT_BOXES} if isinstance(raw, dict) else {}
 
 
-def arrangement(data: dict, compiled: dict) -> dict:
+def arrangement(data: dict, compiled: dict, extra_clips: Optional[list] = None) -> dict:
     """Where each slide's parts are, for the page:
 
     slides: {slide id: [x, y, w, h] the slide is shrunk into, or "full"}. A
@@ -631,7 +631,7 @@ def arrangement(data: dict, compiled: dict) -> dict:
     hud: {slide id: ["left", "right"]} the top corners whose section label a
       part covers: that label is hidden on the slide."""
     clips: dict = {}
-    for c in load_youtube(data)["clips"]:
+    for c in load_youtube(data)["clips"] + list(extra_clips or []):
         if c.get("slide") and c.get("status") == "ready":
             clips[c["slide"]] = c
     pics = pictures_of(data)
@@ -3899,6 +3899,8 @@ def apply_bookends(compiled: dict, *, intro: Optional[dict] = None, end: Optiona
                                  sid=h["id"] if h["kind"] == "video" else "")
                 if h["kind"] == "video":
                     syn["lead"], syn["trail"] = h["beat_in"], h["beat_out"]
+                    if h.get("section") and h.get("ikind") != "slide":     # 🎙️ a scene from its clip's words
+                        syn["voice"] = "clip"
                 if h.get("ikind") == "slide":       # a new slide: a slide, with its words as its talk track
                     sec = h.get("section") or {}
                     syn.update(kind=sec.get("kind") or "slide", media=False, new_slide=True,
@@ -4160,11 +4162,28 @@ def resolve_inserts(project: "Project") -> list:
             dur = float(talk["seconds"]) + INSERT_TAIL
         else:
             dur = float(clip.get("seconds") or 0)
-        out.append({"id": rec["id"], "after": rec.get("after") or "", "kind": "video",
-                    "dur": round(max(INSERT_MIN, dur), 3),
-                    "label": "🎬 " + (clip.get("label") or "Video"), "clip": clip, "sound": sound,
-                    "talk": talk if sound == "talk" and _talk_ready(project, rec) else None})
+        item = {"id": rec["id"], "after": rec.get("after") or "", "kind": "video",
+                "dur": round(max(INSERT_MIN, dur), 3),
+                "label": "🎬 " + (clip.get("label") or "Video"), "clip": clip, "sound": sound,
+                "talk": talk if sound == "talk" and _talk_ready(project, rec) else None}
+        # 🎙️ A scene from the clip's own words (explainer_clipscene): its section, timed on
+        # those words, beside the clip (which then sits in a spot instead of the middle).
+        if sound == "clip" and rec.get("voice") == "clip" and rec.get("scene_html"):
+            import explainer_clipscene as _xc
+            words = _xc.cached_words(project, clip)
+            if words:
+                item.update(voice=words, html=rec["scene_html"],
+                            place=rec.get("place") if rec.get("place") in SPOT_BOXES else "left-half")
+        out.append(item)
     return out
+
+
+def voice_timeline(words: list, shift: float = 0.0) -> "Timeline":
+    """A clip's transcribed words ({text, start, end} from the clip's own start)
+    moved to where the clip starts playing."""
+    out = [{"text": str(w.get("text") or ""), "start": round(float(w["start"]) + shift, 3),
+            "end": round(float(w["end"]) + shift, 3)} for w in words or [] if str(w.get("text") or "").strip()]
+    return Timeline(out, (out[-1]["end"] - shift) if out else 0.0)
 
 
 def talk_timeline(text: str, seconds: float) -> "Timeline":
@@ -4290,6 +4309,9 @@ def compile_insert_section(project: "Project", v: dict, *, plan: dict, logos: di
     video's clock in apply_bookends."""
     talk = v.get("talk") or {}
     text, secs = talk.get("text") or "", float(talk.get("seconds") or 0)
+    if v.get("voice"):          # a video slide's scene: on its clip's words, from the clip's start
+        text = " ".join(w["text"] for w in v["voice"])
+        secs = float((v.get("clip") or {}).get("seconds") or v.get("dur") or 0)
     raw = v.get("html") or ""
     made = bool(raw)
     m = re.search(r"<section\b[^>]*>", raw or "")
@@ -4309,7 +4331,8 @@ def compile_insert_section(project: "Project", v: dict, *, plan: dict, logos: di
                           + (f' data-frame="{host["frame"]}"' if host.get("frame") else ""), 1)
     raw = raw[:m.start()] + tag + raw[m.end():]
     try:
-        out = compile_composition(raw, talk_timeline(text, secs), duration=secs, plan=plan, logos=logos,
+        clock_tl = voice_timeline(v["voice"]) if v.get("voice") else talk_timeline(text, secs)
+        out = compile_composition(raw, clock_tl, duration=secs, plan=plan, logos=logos,
                                   values=values, logo_choices=logo_choices, span=None, host_on=bool(host))
     except Exception as e:      # a broken slide must not stop the video
         out = compile_composition(_insert_fallback_section(v["id"], text), talk_timeline(text, secs),
@@ -4330,7 +4353,8 @@ def _insert_clip_records(project: "Project") -> list:
         if not c:          # a new slide: no clip
             continue
         audio = "clip" if v["sound"] == "clip" and c.get("has_audio", True) else "mute"
-        out.append({**c, "id": v["id"], "slide": v["id"], "place": INSERT_PLACE, "audio": audio, "video_slide": True})
+        out.append({**c, "id": v["id"], "slide": v["id"], "place": v.get("place") or INSERT_PLACE, "audio": audio,
+                    "video_slide": True})
     return out
 
 
@@ -6236,7 +6260,7 @@ def _parse_cam(spec: str) -> list:
 def compile_composition(raw: str, timeline: Timeline, *, duration: float, plan: dict,
                         logos: dict, values: dict, logo_choices: dict,
                         span: Optional[tuple] = None, host_on: bool = False,
-                        host_sections: Optional[list] = None) -> dict:
+                        host_sections: Optional[list] = None, voices: Optional[dict] = None) -> dict:
     """Resolve every cue phrase to a time, sanitize every slide, and swap in
     logos and confirmed values. Returns the slide markup for the page plus
     per-slide metadata, warnings and the placeholders in use. With `span`
@@ -6302,6 +6326,11 @@ def compile_composition(raw: str, timeline: Timeline, *, duration: float, plan: 
         sid, t0 = s["id"], t0s[k]
         t1 = t0s[k + 1] if k + 1 < len(sections) else last
         a = s["attrs"]
+        # 🎙️ A scene made from its clip's own words (data-voice="clip"): its parts come in
+        # as the clip says them (`voices`: the clip's word times, from where it starts).
+        tl = timeline
+        if voices and sid in voices and (a.get("data-voice") or "").strip().lower() == "clip":
+            tl = voice_timeline(voices[sid], t0)
         kind = (a.get("data-kind") or (plan_slides.get(sid) or {}).get("kind") or "slide").lower()
         if kind not in ("slide", "scene", "chapter", "asset"):
             kind = "slide"
@@ -6324,7 +6353,7 @@ def compile_composition(raw: str, timeline: Timeline, *, duration: float, plan: 
                 return round(min(t0 + float(spec), t1), 3)
             if spec.lower() == "start":
                 return t0
-            hit = timeline.find(spec, floor=max(0.0, t0 - CUE_FLOOR), limit=t1 + 4.0)
+            hit = tl.find(spec, floor=max(0.0, t0 - CUE_FLOOR), limit=t1 + 4.0)
             if hit is None:
                 warn(f"{what} words not found in this slide's narration: “{spec[:50]}”")
                 return round(t0 + 0.3, 3)
@@ -6453,7 +6482,8 @@ def compile_composition(raw: str, timeline: Timeline, *, duration: float, plan: 
         slides_meta.append({"id": sid, "t0": t0, "t1": t1, "w0": round(starts[k], 3) if starts[k] is not None else None,
                             "kind": kind, "section": label or "",
                             "section_key": skey, "idea": idea, "at": a.get("data-at") or "", "host": host,
-                            "frame": frame, "warnings": slide_warn, "spoken": timeline.window_text(t0, t1)[:500],
+                            "frame": frame, "warnings": slide_warn, "spoken": tl.window_text(t0, t1)[:500],
+                            "voice": "clip" if tl is not timeline else "",
                             "demo": (a.get("data-demo") or "")[:180],
                             "scene_type": _scene_type_of(body),
                             "text": plain[:400],
@@ -6621,7 +6651,10 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
     stage = look in THREE_LOOKS and film_cfg.get("mode") == "stage"
     built3d = []
     if stage:
-        film_cfg["flat"] = stage_flat(compiled, clip_cfg, windows)
+        # A 3D scene made from its clip's words stays 3D while its clip plays (in a small window).
+        voiced3d = {m.get("id") for m in compiled.get("slides") or [] if m.get("voice") == "clip"} & \
+            {sc.get("id") for sc in scenes3d or []}
+        film_cfg["flat"] = stage_flat(compiled, [c for c in clip_cfg if c.get("slide") not in voiced3d], windows)
         built3d = stage_scenes(scenes3d or [], film_cfg["flat"])
         film_cfg["scenes"] = built3d
         film_cfg["props"] = list(props3d or [])
@@ -7458,7 +7491,9 @@ class Project:
         host = self.presenter()
         media_key = sorted((c.get("id"), c.get("slide"), c.get("status"), clip_place(c))
                            for c in load_youtube(self.data).get("clips") or [])
-        spot_key = [slide_spots_of(self.data),
+        import explainer_clipscene as _xc
+        voices = _xc.voices(self)
+        spot_key = [slide_spots_of(self.data), sorted((k, len(v)) for k, v in voices.items()),
                     sorted((k, v.get("spot") or "", v.get("w"), v.get("h")) for k, v in pictures_of(self.data).items())]
         arts = self.data.get("articles") or []
         if isinstance(arts, dict):
@@ -7486,14 +7521,14 @@ class Project:
             duration=float(self.data.get("audio_seconds") or 0),
             plan=self.plan(), logos=logos, values=self.data.get("values") or {},
             logo_choices=self.data.get("logo_choices") or {}, span=self.span(), host_on=bool(host),
-            host_sections=(host or {}).get("sections") or [])
+            host_sections=(host or {}).get("sections") or [], voices=voices)
         audio_len = float(self.data.get("audio_seconds") or 0)
         at_end = audio_len <= 0 or float(out.get("end") or 0) >= audio_len - 0.4
         intro = resolve_bookend(self.data, "intro")
         end = resolve_bookend(self.data, "end")
         inserts = resolve_inserts(self)
         for v in inserts:
-            if v.get("kind") == "slide":
+            if v.get("kind") == "slide" or v.get("voice"):
                 v["section"] = compile_insert_section(self, v, plan=self.plan(), logos=logos,
                                                       values=self.data.get("values") or {},
                                                       logo_choices=self.data.get("logo_choices") or {})
@@ -7510,7 +7545,7 @@ class Project:
                 self.save()
         apply_transition_plan(out, mode=transition_mode_key(None, self.data.get("transition_mode")),
                               gaps=gaps, media_ids=media_ids_of(self.data))
-        out["spots"] = arrangement(self.data, out)
+        out["spots"] = arrangement(self.data, out, extra_clips=_insert_clip_records(self))
         with self.lock:
             self._compiled = (key, out)
         return out

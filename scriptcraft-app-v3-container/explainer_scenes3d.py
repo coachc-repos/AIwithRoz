@@ -552,6 +552,8 @@ def make_scenes_3d(project, client, cancel, status, log, *, ids: Optional[list] 
     timeline = project.timeline()
     by_id = {s["id"]: s for s in xv.split_sections(project.composition())}
     slides = {s.get("id"): s for s in compiled.get("slides") or []}
+    import explainer_clipscene as _xc
+    voiced = _xc.voices(project)
     items = []
     for sid in todo:
         sl = slides.get(sid)
@@ -559,10 +561,14 @@ def make_scenes_3d(project, client, cancel, status, log, *, ids: Optional[list] 
             continue
         shift = _shift_of(sl, compiled)
         n0, n1 = float(sl["t0"]) - shift, float(sl["t1"]) - shift
+        # 🎙️ A scene made from its clip's words: those words, not the narration's.
+        spoken = timeline.window_text(n0, n1)[:1600]
+        if sl.get("voice") == "clip" and voiced.get(sid):
+            spoken = " ".join(w["text"] for w in voiced[sid])[:1600]
         items.append({"id": sid, "kind": kinds.get(sid, "scene"), "n0": n0, "n1": n1,
                       "user3d": picks.get(sid) == "scene",
                       "picture": (int(pics[sid].get("w") or 1), int(pics[sid].get("h") or 1)) if sid in pics else None,
-                      "spoken": timeline.window_text(n0, n1)[:1600], "raw": by_id[sid]["raw"].strip()[:9000]})
+                      "spoken": spoken, "raw": by_id[sid]["raw"].strip()[:9000]})
     if not items:
         return {**summary(project), "message": "No scenes to describe."}
     status("scenes3d", f"{xv.MODEL_LABEL} is building {len(items)} section(s) as 3D scenes…", 0.1)
@@ -705,6 +711,8 @@ def payload(project, compiled: dict, n: Optional[int] = None) -> list:
     shown = shown_scenes(project, n, compiled)
     timeline = project.timeline()
     pics = _xv().pictures_of(project.data)
+    import explainer_clipscene as _xc
+    voiced = _xc.voices(project)
     out = []
     for sl in (compiled or {}).get("slides") or []:
         sid = sl.get("id")
@@ -716,6 +724,8 @@ def payload(project, compiled: dict, n: Optional[int] = None) -> list:
         t0, t1 = float(sl["t0"]), float(sl["t1"])
         shift = _shift_of(sl, compiled)
         n0, n1 = t0 - shift, t1 - shift
+        # A scene from its clip's words: its objects come in on those words (from the slide's start).
+        vt = _xv().voice_timeline(voiced[sid], t0) if sl.get("voice") == "clip" and voiced.get(sid) else None
 
         def when(at: str, fallback: float) -> float:
             at = (at or "").strip()
@@ -726,6 +736,9 @@ def payload(project, compiled: dict, n: Optional[int] = None) -> list:
                     return round(min(t1 - 0.3, t0 + float(at[1:])), 3)
                 except ValueError:
                     return round(fallback, 3)
+            if vt is not None:
+                hit = vt.find(at, floor=max(0.0, t0 - 0.6), limit=t1 + 2.0)
+                return round(min(t1 - 0.3, max(t0, hit[0])), 3) if hit else round(fallback, 3)
             hit = timeline.find(at, floor=max(0.0, n0 - 0.6), limit=n1 + 2.0)
             if not hit:
                 return round(fallback, 3)

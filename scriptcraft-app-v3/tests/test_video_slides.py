@@ -668,7 +668,7 @@ def check_ui() -> None:
         html = (ROOT / app / "templates" / "index.html").read_text(encoding="utf-8")
         for needle in ("function _xvInsertAddCell(m, running)", "function _xvInsertCells(m, running)",
                        "_xvPictureCell(m, running), _xvInsertAddCell(m, running)",
-                       "if (m.kind === 'video' || m.new_slide) return '<div class=\"xv-sctl\">' + _xvInsertCells(m, running)",
+                       "if (m.kind === 'video' || m.new_slide) return '<div class=\"xv-sctl\">' + _xvArrangeCell(m, running) + _xvInsertCells(m, running)",
                        "async function xvInsertAdd(", "async function xvInsertVoice(", "async function xvInsertRemove(",
                        "_xvApi('/insert')", "function _xvGaps()", "function _xvTalkSound(t, playing)",
                        "_xvTalkSound(_xv.t, true);", "_xvTalkPrime();", "const inGap = _xvGaps().some(",

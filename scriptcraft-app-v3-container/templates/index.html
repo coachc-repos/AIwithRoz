@@ -14814,9 +14814,10 @@ Thank you for watching!`;
             // The intro and end clips are not slides: nothing to place on them.
             const ctlRow = m => {
                 if (m.kind === 'intro' || m.kind === 'end') return '';
-                if (m.kind === 'video' || m.new_slide) return '<div class="xv-sctl">' + _xvInsertCells(m, running) + '</div>';
+                if (m.kind === 'video' || m.new_slide) return '<div class="xv-sctl">' + _xvArrangeCell(m, running) + _xvInsertCells(m, running) + '</div>'
+                    + (_xv.arrangeOpen === m.id ? _xvArrangePanel(m, running) : '');
                 // 📐 Arrange holds the presenter's and the clip's spots (and the picture's and the slide's).
-                const cells = [_xvArrangeCell(m, running), _xv3dPickCell(m, running), _xvClipSelect(m.id, running), _xvArticleSelect(m.id, running), emBox(m), _xvPhotoCells(m, running), _xvPictureCell(m, running), _xvInsertAddCell(m, running)].filter(Boolean);
+                const cells = [_xvArrangeCell(m, running), _xv3dPickCell(m, running), _xvClipSelect(m.id, running), _xvClipSceneCell(m, running), _xvArticleSelect(m.id, running), emBox(m), _xvPhotoCells(m, running), _xvPictureCell(m, running), _xvInsertAddCell(m, running)].filter(Boolean);
                 return (cells.length ? '<div class="xv-sctl">' + cells.join('') + '</div>' : '')
                     + (_xv.arrangeOpen === m.id ? _xvArrangePanel(m, running) : '');
             };
@@ -15543,8 +15544,42 @@ Thank you for watching!`;
                 + '<option value="talk"' + (v.sound === 'talk' ? ' selected' : '') + '>Talk track (your voice)</option></select></label>'
                 + '<label onclick="event.stopPropagation()">&nbsp;<span class="xv-sbox"><button class="xv-btn small" title="Remove this video slide" data-id="' + id + '"' + dis
                 + ' onclick="xvInsertRemove(this.dataset.id)">✕ Remove</button></span></label>';
+            h += _xvClipSceneCell(m, running);
             if (v.sound === 'talk') h += '<div class="xv-talk" onclick="event.stopPropagation()">' + _xvTalkBox(v, running, false) + '</div>';
             return h;
+        }
+        // 🎙️ A scene from the clip's own words (user 2026-11-30): on a slide whose clip plays
+        // with its sound, or a video slide. ElevenLabs transcribes the clip (once), Claude makes
+        // the slide on those words, and it plays beside the clip as the speaker talks.
+        function _xvClipSceneCell(m, running) {
+            const s = _xv.state || {}, cv = (s.clip_voice || {})[m.id];
+            if (!cv) return '';
+            const three = _XV_3D_LOOKS.indexOf(s.film_look) >= 0 && cv === 'slide';
+            const has = m.voice === 'clip';
+            const dis = running ? ' disabled' : '', id = _xvEsc(m.id);
+            let h = '<div class="xv-pcell" onclick="event.stopPropagation()" title="Transcribe the clip (ElevenLabs) and have Claude make this slide on its words: its parts come in as the speaker says them, beside the clip.">'
+                + '🎙️ Scene from clip<span class="xv-sbox">';
+            if (three) h += '<select class="xv-input" id="xvCsStyle-' + id + '" title="Flat: beside the clip. 3D: a 3D scene, the clip in a small window."' + dis
+                + '><option value="flat">Flat</option><option value="3d">3D</option></select>';
+            h += '<button class="xv-btn small primary" data-id="' + id + '"' + dis + ' onclick="xvClipScene(this.dataset.id)">' + (has ? '✨ Again' : '✨ Make') + '</button>';
+            if (has && cv === 'video') h += '<button class="xv-btn small" title="Take the scene off: the clip plays large in the middle again" data-id="' + id + '"' + dis
+                + ' onclick="xvClipSceneOff(this.dataset.id)">✕</button>';
+            return h + '</span></div>';
+        }
+        async function xvClipScene(id) {
+            const sel = document.getElementById('xvCsStyle-' + id);
+            const style = sel ? sel.value : 'flat';
+            if (!confirm('Make ' + id + '’s scene from the clip’s words?\n\nElevenLabs transcribes the clip (once per clip; a little ElevenLabs credit per minute of audio) and Claude makes the slide (one call). '
+                + (style === '3d' ? 'The slide is built as a 3D scene and the clip plays in a small window.' : 'The scene plays beside the clip (📐 Arrange moves either).'))) return;
+            const d = await _xvPost(_xvApi('/clip-scene'), { slide: id, style: style });
+            await _xvApply(d);
+            if (!d.success) _xvStatus('❌ ' + _xvEsc(d.error || 'Could not start.'), '#f87171');
+            else _elLog('🎙️ Explainer: making ' + id + '’s scene from the clip’s words (' + style + ')…');
+        }
+        async function xvClipSceneOff(id) {
+            const d = await _xvPost(_xvApi('/clip-scene'), { slide: id, action: 'remove' });
+            await _xvApply(d);
+            if (!d.success) _xvStatus('❌ ' + _xvEsc(d.error || ''), '#f87171');
         }
         async function _xvInsertPost(body, working) {
             if (working) _xvStatus('<span class="xv-spin"></span>' + working, '#fbbf24');
@@ -16327,7 +16362,8 @@ Thank you for watching!`;
                 const ab = ((s.arrange || {}).articles || {})[m.id];
                 out.push({ part: 'art', box: ab ? ab.box : _xvFitIn([300, 90, 1320, 900], +art.width || 4, +art.height || 3), middle: !ab });
             }
-            const clip = _xvYtClips().find(c => c.slide === m.id && _xvIsClip(c));
+            const vs = _xvVideoScene(m.id);
+            const clip = vs ? { pane: vs.pane, place: vs.place } : _xvYtClips().find(c => c.slide === m.id && _xvIsClip(c));
             if (clip) out.push({ part: 'clip', box: Array.isArray(clip.pane) ? clip.pane : clip.place === 'full' ? [0, 0, 1920, 1080] : null, place: clip.place });
             const L = s.host && m.host ? _xvSpotBox(m.host) || ({ left: [0, 0, 800, 1080], right: [1120, 0, 800, 1080], pip: [1296, 694, 544, 306] })[m.host] : null;
             if (L) out.push({ part: 'host', box: L });
@@ -16357,8 +16393,11 @@ Thank you for watching!`;
             return '<svg viewBox="0 0 1920 1080" width="44" height="25" aria-hidden="true"><rect x="0" y="0" width="1920" height="1080" rx="60" fill="#0b1220" stroke="#475569" stroke-width="40"/>'
                 + '<rect x="' + b[0] + '" y="' + b[1] + '" width="' + b[2] + '" height="' + b[3] + '" rx="50" fill="' + color + '"/></svg>';
         }
+        // A video slide's scene from its clip's words.
+        function _xvVideoScene(id) { return (((_xv.state || {}).inserts) || []).find(x => x.id === id && x.kind === 'video' && x.scene) || null; }
         function _xvArrangeCell(m, running) {
-            if (m.kind === 'intro' || m.kind === 'end' || m.kind === 'video' || m.new_slide) return '';
+            if (m.kind === 'intro' || m.kind === 'end' || m.new_slide) return '';
+            if (m.kind === 'video' && !_xvVideoScene(m.id)) return '';      // its clip plays large in the middle
             const open = _xv.arrangeOpen === m.id;
             return '<label onclick="event.stopPropagation()" title="Where the presenter, the clip, the picture and the slide go on this slide">📐 Arrange'
                 + '<button type="button" class="xv-arr-btn' + (open ? ' on' : '') + '" data-id="' + _xvEsc(m.id) + '" onclick="xvArrangeOpen(this.dataset.id)">'
@@ -16378,6 +16417,14 @@ Thank you for watching!`;
             const row = (part, body, note) => '<div class="xv-arr-row"><span class="xv-arr-name" style="color:' + _XV_PART[part].color + ';">' + _XV_PART[part].icon + ' ' + _XV_PART[part].name + '</span>'
                 + '<div class="xv-arr-spots">' + body + '</div>' + (note ? '<div class="xv-arr-note">' + note + '</div>' : '') + '</div>';
             let rows = '';
+            const vs = _xvVideoScene(m.id);
+            if (vs) {         // a video slide's scene: its clip in any spot, and the slide itself
+                rows += row('clip', spots('clip', vs.place || ''), 'The clip plays here with its sound; the scene follows its words beside it.');
+                const curV = (s.slide_spots || {})[m.id] || '';
+                rows += row('slide', word('slide', '', curV, 'Auto') + spots('slide', curV), 'Auto: beside the clip. A spot shrinks the scene into it.');
+                return '<div class="xv-arr" onclick="event.stopPropagation()"><div class="xv-arr-map">' + _xvArrangeMap(m, 288)
+                    + (_xvArrangeClash(m) ? '<div class="xv-arr-clash">⚠️ ' + _xvEsc(_xvArrangeClash(m)) + '</div>' : '') + '</div><div class="xv-arr-rows">' + rows + '</div></div>';
+            }
             if (s.host) {
                 const cur = _xvHostKey(m.host, m.frame);
                 rows += row('host', word('host', '', cur, 'Off') + spots('host', cur) + word('host', 'pip', cur, 'Corner window')
@@ -16428,6 +16475,13 @@ Thank you for watching!`;
         }
         async function xvArrange(part, id, spot) {
             if (part === 'host') return xvSlideHost(id, spot);
+            if (part === 'clip' && _xvVideoScene(id)) {
+                const d = await _xvPost(_xvApi('/clip-scene'), { slide: id, action: 'place', place: spot });
+                await _xvApply(d);
+                if (!d.success) _xvStatus('❌ ' + _xvEsc(d.error || 'Could not move it.'), '#f87171');
+                else _elLog('📐 ' + id + ': clip → ' + (_XV_SPOT_LABELS[spot] || spot));
+                return;
+            }
             if (part === 'clip') {
                 const clip = _xvYtClips().find(c => c.slide === id && _xvIsClip(c));
                 if (clip) await xvYtPlace(clip.id, spot);
