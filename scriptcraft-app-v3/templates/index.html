@@ -3953,6 +3953,7 @@
                         <select id="xvHostShare" class="xv-input" style="width:auto; height:34px;" title="How much of the runtime Claude puts the presenter on screen"><option value="mine">only where I put it</option><option value="brief" selected>on screen briefly (~10%)</option><option value="little">on screen a little (~15%)</option><option value="some">on screen some (~30%)</option><option value="lots">on screen a lot (~50%)</option></select>
                         <select id="xvVisual" class="xv-input" style="width:auto; height:34px;" title="Classic draws scene objects flat. Cinematic draws the same cars, buildings and houses with volume and motion. Text slides stay as they are."><option value="classic" selected>scenes: classic</option><option value="cinematic">scenes: cinematic</option></select>
                         <select id="xvTransition" class="xv-input" style="width:auto; height:34px;" title="Stylized transitions on presenter entrances, clips, numbered steps and section changes. Other slides keep the simple push. Full is the default."><option value="full" selected>transitions: full</option><option value="subtle">transitions: subtle</option><option value="off">transitions: off</option></select>
+                        <select id="xvComprehension" class="xv-input" style="width:auto; height:34px;" title="Puts the term and its gloss on screen the first time a concept is defined, and one bridge line on each chapter card after the first. On by default."><option value="on" selected>comprehension: on</option><option value="off">comprehension: off</option></select>
                         <!-- The Look (style) for a new video. An open video changes it at the top of its Slides tab. -->
                         <select id="xvSetupLook" class="xv-input" style="width:auto; height:34px;" title="The overall style. Waves is the usual look; the board and 3D looks redraw the same slides. An open video can switch looks at the top of its Slides tab."><option value="waves" selected>look: waves (usual)</option><option value="whiteboard">look: whiteboard</option><option value="chalkboard">look: chalkboard</option><option value="sketchnote">look: sketchnote</option><option value="marker">look: marker on paper</option><option value="tilt">look: tilt-shift miniature (3D)</option><option value="island">look: low-poly island (3D)</option><option value="tabletop">look: tabletop (3D)</option><option value="popup">look: paper pop-up (3D)</option><option value="brick-toy">look: brick toy (3D)</option><option value="glass-product">look: glass product render (3D)</option><option value="memphis-diorama">look: Memphis diorama (3D)</option><option value="isometric-picture-book">look: isometric people scene (3D)</option><option value="crayon-world">look: crayon world (3D)</option></select>
                     </div>
@@ -4088,6 +4089,7 @@
                                     <option value="off">transitions off</option>
                                 </select>
                                 <label title="A crisp click as a checkmark pops in and a soft tick as each item of a list comes in (in the preview and the render)" style="display:flex; align-items:center; gap:4px; font-size:0.75em; color:#94a3b8; cursor:pointer;"><input type="checkbox" id="xvSfx" checked onchange="xvSfxToggle(this.checked)"> 🔊 Click sounds</label>
+                                <label title="A term card the first time a concept is defined, and one bridge line on each chapter after the first" style="display:flex; align-items:center; gap:4px; font-size:0.75em; color:#94a3b8; cursor:pointer;"><input type="checkbox" id="xvComprehensionWork" checked onchange="xvComprehensionToggle(this.checked)"> Comprehension</label>
                                 <span id="xvTypingSound" style="display:flex; align-items:center; gap:6px; font-size:0.85em; color:#cbd5e1;"></span>
                                 <span id="xvChecking" style="font-size:0.72em; color:#64748b; align-self:center;"></span>
                             </div>
@@ -12977,7 +12979,7 @@ Thank you for watching!`;
             const visual = document.getElementById('xvVisual').value;
             const transitionMode = (document.getElementById('xvTransition') || {}).value || 'full';
             const d = await _xvPost('/api/explainer/start', { voiceover: audio, script: script, text: extractHeyGenSection(script) || '', logos: logos,
-                test: test, presenter: presenter, share: share, visual_style: visual, film_look: (document.getElementById('xvSetupLook') || document.getElementById('xvFilmLook') || {}).value || 'waves', transition_mode: transitionMode });
+                test: test, presenter: presenter, share: share, visual_style: visual, film_look: (document.getElementById('xvSetupLook') || document.getElementById('xvFilmLook') || {}).value || 'waves', transition_mode: transitionMode, comprehension: (document.getElementById('xvComprehension') || {}).value || 'on' });
             if (!d.success) {
                 btn.disabled = false;
                 _xvStatus('❌ ' + _xvEsc(d.error || 'Could not start.') + (d.needs_key ? ' <a href="#" onclick="closeExplainerModal(); openApiKeysModal(); return false;">🔑 API Keys</a>' : ''), '#f87171');
@@ -13049,7 +13051,7 @@ Thank you for watching!`;
                 // place = the Clip spot menu: a new spot moves the clip, so the preview reloads.
                 const yclips = ((s.youtube || {}).clips || []).map(c => [c.id, c.slide, c.audio, c.place, c.file, c.start, c.end, c.status, c.volume_db || 0]);
                 const articlesKey = (s.articles || []).map(a => [a.id, a.slide, a.chosen, a.file, a.ocr, a.spot || '']);
-                const key = s.current + '|' + JSON.stringify([s.values, s.logo_choices, s.logos, s.span, s.visual_style, s.film_look, s.transition_mode, s.gap_fx, s.bookends, s.clock, yclips, articlesKey, s.emphasis, s.photos, _xvShownPictures(s), s.slide_spots, s.inserts, s.host && [s.host.created, s.host.focus, s.host.sections], s.scenes3d && [s.scenes3d.ready, s.scenes3d.stale, s.scenes3d.picks, s.scenes3d.stamp]]);
+                const key = s.current + '|' + JSON.stringify([s.values, s.logo_choices, s.logos, s.span, s.visual_style, s.film_look, s.transition_mode, s.gap_fx, s.bookends, s.clock, yclips, articlesKey, s.emphasis, s.photos, _xvShownPictures(s), s.slide_spots, s.inserts, s.host && [s.host.created, s.host.focus, s.host.sections], s.scenes3d && [s.scenes3d.ready, s.scenes3d.stale, s.scenes3d.picks, s.scenes3d.stamp], s.comprehension]);
                 if (key !== _xv.frameKey) {
                     _xv.frameKey = key;
                     document.getElementById('xvFrame').src = _xvApi('/preview?' + _xvQ() + '&v=' + s.current + '&_=' + Date.now());
@@ -13103,6 +13105,8 @@ Thank you for watching!`;
             if (fxMode && document.activeElement !== fxMode) fxMode.value = s.transition_mode || 'full';
             const sfxBox = document.getElementById('xvSfx');
             if (sfxBox) sfxBox.checked = s.sfx !== false;
+            const compBox = document.getElementById('xvComprehensionWork');
+            if (compBox && document.activeElement !== compBox) compBox.checked = s.comprehension !== false;
             _xvTypingRender(s.typing_sound);
             const clipN = ((s.youtube || {}).clips || []).filter(c => c.status !== 'none').length;
             const clipCount = document.getElementById('xvClipCount');
@@ -15935,6 +15939,7 @@ Thank you for watching!`;
             await _xvTypingSaved(d, '⌨️ Back to the built-in keystrokes.');
         }
         async function xvSfxToggle(on) { await _xvApply(await _xvPost(_xvApi('/transitions'), { sfx: !!on })); }
+        async function xvComprehensionToggle(on) { await _xvApply(await _xvPost(_xvApi('/transitions'), { comprehension: on ? 'on' : 'off' })); }
         // Click sounds the preview plays where the page lists them (__xvSfx in runtime.js):
         // a click on a checkmark, a tick on a list item, as the clock passes each one.
         // The sounds as Web Audio buffers (a typed prompt is a dozen keystrokes a second),

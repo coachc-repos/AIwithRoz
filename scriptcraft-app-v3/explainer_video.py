@@ -229,6 +229,7 @@ from explainer_styles import (  # noqa: E402
     skin_markup,
 )
 from explainer_scenes import sprite as scene_sprite  # noqa: E402
+from linedrive_azure.speaking_pace import HEYGEN_WPM  # noqa: E402
 
 
 class Cancelled(Exception):
@@ -269,6 +270,8 @@ DESIGN SYSTEM
 - Type: Inter (Inter Display at large sizes, automatic). Classes: kicker (gold caps label), h1 (104px), h2 (72px), h3 (48px), lead (40px, muted), body (34px), small (26px), huge (220px numbers), num (tabular figures); color classes gold, red, green, blue, amber, muted, white.
 - The app draws the particle background (rows of particles riding gentle waves at the bottom, fading out by mid-screen), the HUD (section label top left, chapter tracker top right, thin progress bar at the bottom) and the slide transitions. Most slide changes are a short layered move the app plays on the slide's pieces. The app itself may play a short stylized transition when the picture cuts to the presenter, a clip, a numbered step or a new section. Do not draw those transitions yourself. Keep content inside x 120-1800 and y 110-990 so it clears the HUD; full-bleed scenes may fill the frame.
 - The blend: illustrated vector scenes for about half of the runtime: the hook, stories, examples, processes (a tool or a bot doing its job, step by step), places, a person's day and metaphors are scenes, drawn from the GROK IMAGINE briefs and from what the narration describes (not every brief needs a scene). Presentation slides are for what the viewer must read: figures, lists, definitions, timelines, comparisons and quotes. When a passage could be either, make it a scene; a cold-open panorama with camera pans if the script describes one; a chapter card per section; the copyable asset (checklist or cheat sheet) as its own slide of kind asset.
+- Comprehension pass (on unless the task says it is off): the first time the narration defines a concept, in the writer's form "the context window, the text the model reads at one time", set that term in type. When that beat is the definition, make a definition slide: a kicker "Term", the term as the h1, and the gloss (fewer than ten words) as the lead. When the beat is a scene, a figure, or anything else, keep that slide and add one lower-third term card (class "lower-third term-card", data-comprehension="term") cued on the term. The card shows the term and the gloss. It does not copy a sentence of the narration. Do not define a product name. Do not define the same term again.
+- Chapter cards after the first carry exactly one bridge line: a p with class "bridge" and data-comprehension="bridge", the script's own recap of what the previous chapter covered (for example "Now that we have covered the hook"), and no second recap. Chapter 1 has no bridge line.
 - Any slide where text alone would sit for more than about 8 seconds gets a supporting icon or small illustration (inline SVG).
 - Motion: headlines rise word by word, cards slide in, numbers count up, key figures pop or stamp (a ring burst on the biggest), charts draw or wipe on, bars grow from the bottom. Every element appears on the spoken words it illustrates and stays until the slide changes unless it is being swapped.
 - Illustrated scenes: flat navy sky (the scene class), a few faint stars (small circles with data-loop="twinkle"), and the ground as one rect. Do not draw a house, building, car, tree, factory, data center, server, phone, chart monitor or power line out of boxes. Place the app's object instead, inside the scene svg:
@@ -4604,10 +4607,12 @@ def compile_insert_section(project: "Project", v: dict, *, plan: dict, logos: di
     try:
         clock_tl = voice_timeline(v["voice"]) if v.get("voice") else talk_timeline(text, secs)
         out = compile_composition(raw, clock_tl, duration=secs, plan=plan, logos=logos,
-                                  values=values, logo_choices=logo_choices, span=None, host_on=bool(host))
+                                  values=values, logo_choices=logo_choices, span=None, host_on=bool(host),
+                                  comprehension=comprehension_on(None, project.data.get("comprehension", True)))
     except Exception as e:      # a broken slide must not stop the video
         out = compile_composition(_insert_fallback_section(v["id"], text), talk_timeline(text, secs),
-                                  duration=secs, plan={}, logos={}, values={}, logo_choices={})
+                                  duration=secs, plan={}, logos={}, values={}, logo_choices={},
+                                  comprehension=comprehension_on(None, project.data.get("comprehension", True)))
         out["warnings"] = [{"slide": v["id"], "msg": f"The new slide could not be laid out ({e}); its headline shows instead"}]
         made = False
     meta = (out.get("slides") or [{}])[0]
@@ -6528,10 +6533,362 @@ def _parse_cam(spec: str) -> list:
     return keys
 
 
+# The old aside copied at most this many characters of the narration and held
+# for about 3 seconds. aside_cues() replaces that echo with the short gloss.
+ASIDE_ECHO_CHARS = 46
+_COMP_ARTICLE = r"(?:the|a|an)"
+_COMP_WORD = r"[A-Za-z]+(?:'[A-Za-z]+)?"
+# Article plus 2 to 4 words: "the context window", "a bear market".
+_COMP_TERM = rf"({_COMP_ARTICLE}\s+(?:{_COMP_WORD}\s+){{1,3}}{_COMP_WORD})"
+# Article plus 4 to 8 words, so the whole gloss stays under ten words.
+_COMP_GLOSS = rf"({_COMP_ARTICLE}\s+(?:{_COMP_WORD}\s+){{3,7}}{_COMP_WORD})"
+_COMP_APPOS = re.compile(
+    rf"\b{_COMP_TERM},\s+{_COMP_GLOSS}\s*[,.]",
+    re.I,
+)
+_COMP_WHICH = re.compile(
+    rf"\b{_COMP_TERM},\s+which\s+(?:is|means|are)\s+{_COMP_GLOSS}(?=\s*[,.]|\s)",
+    re.I,
+)
+# "the team shipped ..." is a new clause, not a gloss.
+_COMP_CLAUSE = re.compile(
+    rf"^{_COMP_ARTICLE}\s+{_COMP_WORD}\s+(?:{_COMP_WORD}ed|is|are|was|were|said|made|went|got|"
+    r"had|has|have|will|can|do|does)\b",
+    re.I,
+)
+_COMP_BORING = {
+    "day", "days", "time", "way", "ways", "thing", "things", "one", "end", "start",
+    "part", "point", "case", "moment", "week", "year", "people", "person", "other",
+    "same", "next", "last", "first", "video", "chapter",
+}
+_COMP_PRODUCTS = {
+    "chatgpt", "claude", "gemini", "nvidia", "tesla", "youtube", "grok", "heygen",
+    "openai", "anthropic", "google", "microsoft", "copilot", "sora", "gpt", "xai",
+    "meta", "apple", "amazon",
+}
+_COMP_BRIDGE = re.compile(
+    r"\b(now that we have covered[^.]{0,90}"
+    r"|now that we covered[^.]{0,90}"
+    r"|now that we've covered[^.]{0,90}"
+    r"|we just covered[^.]{0,70}"
+    r"|so far we have covered[^.]{0,70}"
+    r"|so far we covered[^.]{0,70})",
+    re.I,
+)
+_COMP_BRIDGE_STOP = re.compile(
+    r"\b(?:we look|we will|let us|here is|this chapter|next|now we)\b",
+    re.I,
+)
+_COMP_BRIDGE_TAG = re.compile(
+    r'<(p|div)\b(?=[^>]*(?:\bbridge\b|data-comprehension="bridge"))[^>]*>.*?</\1>',
+    re.I | re.S,
+)
+_COMP_PASS_TAG = re.compile(
+    r'<(p|div)\b(?=[^>]*data-comprehension="(?:term|bridge)")[^>]*>.*?</\1>',
+    re.I | re.S,
+)
+_COMP_ECHO_TAG = re.compile(
+    r'(<(?:div|p)\b(?=[^>]*class="[^"]*\b(?:lower-third|overlay-card)\b)[^>]*>)(.*?)(</(?:div|p)>)',
+    re.I | re.S,
+)
+
+
+def comprehension_on(choice=None, saved=None) -> bool:
+    """Whether this video runs the comprehension pass. Default is on.
+
+    An explicit choice wins over the value saved on the project. Off values
+    are False, 0, "0", "off", "false", and "no".
+    """
+    for raw in (choice, saved):
+        if raw is None or raw == "":
+            continue
+        if isinstance(raw, bool):
+            return raw
+        key = str(raw).strip().lower()
+        if key in ("0", "off", "false", "no"):
+            return False
+        if key in ("1", "on", "true", "yes"):
+            return True
+    return True
+
+
+def gloss_hold_seconds(text: str) -> float:
+    """How long a gloss stays up, at the HeyGen speaking rate.
+
+    A gloss shorter than three seconds of speech still holds for 3 seconds,
+    which is how long the old narration echo stayed up. A longer gloss holds
+    for the time it takes to say it at HEYGEN_WPM.
+    """
+    n = max(1, len((text or "").split()))
+    return round(max(3.0, n / float(HEYGEN_WPM) * 60.0), 2)
+
+
+def _comp_words(phrase: str) -> list:
+    return [w for w in re.findall(r"[A-Za-z]+(?:'[A-Za-z]+)?", phrase or "")]
+
+
+def _comp_label(term: str) -> str:
+    words = _comp_words(term)
+    if words and words[0].lower() in ("the", "a", "an"):
+        words = words[1:]
+    return " ".join(words)
+
+
+def _comp_skip_term(term: str) -> bool:
+    words = [w.lower() for w in _comp_words(_comp_label(term))]
+    if not words:
+        return True
+    if any(w in _COMP_PRODUCTS for w in words):
+        return True
+    if all(w in _COMP_BORING for w in words):
+        return True
+    return False
+
+
+def find_glosses(spoken: str) -> list:
+    """First-use definitions in spoken text, in order.
+
+    Each item is the Pro writer's gloss: the term, then fewer than ten words
+    that say what it means ("the context window, the text the model reads at
+    one time"). A later mention of the same term is not a second definition.
+    Product names are not defined.
+    """
+    text = spoken or ""
+    hits = []
+    for cre in (_COMP_APPOS, _COMP_WHICH):
+        for m in cre.finditer(text):
+            term, gloss = m.group(1).strip(), m.group(2).strip()
+            if _comp_skip_term(term) or _COMP_CLAUSE.search(gloss):
+                continue
+            if len(gloss.split()) >= 10:
+                continue
+            hits.append((m.start(), term, gloss))
+    hits.sort(key=lambda h: h[0])
+    out, seen = [], set()
+    for _pos, term, gloss in hits:
+        key = _comp_label(term).lower()
+        if not key or key in seen:
+            continue
+        seen.add(key)
+        out.append({
+            "term": term,
+            "term_label": _comp_label(term),
+            "gloss": gloss,
+            "at": term,
+            "hold": gloss_hold_seconds(gloss),
+            "key": key,
+        })
+    return out
+
+
+def aside_cues(spoken: str) -> list:
+    """On-screen asides for one spoken stretch.
+
+    Each cue is the short gloss of a term defined here for the first time.
+    The text is the gloss, not a clip of the narration. The old aside
+    repeated at most ASIDE_ECHO_CHARS characters of the narration.
+    """
+    return [{
+        "term": g["term_label"],
+        "gloss": g["gloss"],
+        "at": g["at"],
+        "text": g["gloss"],
+        "hold": g["hold"],
+        "echo": False,
+    } for g in find_glosses(spoken)]
+
+
+def bridge_line(spoken: str) -> str:
+    """The one recap bridge in this stretch, or "" when it has none.
+
+    The line names what the previous chapter covered ("Now that we have
+    covered the hook") and stops before the new chapter's own point.
+    """
+    m = _COMP_BRIDGE.search(spoken or "")
+    if not m:
+        return ""
+    line = re.sub(r"\s+", " ", m.group(1)).strip(" ,;:")
+    stop = _COMP_BRIDGE_STOP.search(line)
+    if stop:
+        line = line[:stop.start()].strip(" ,;:")
+    words = line.split()
+    if len(words) > 18:
+        line = " ".join(words[:18]).rstrip(" ,;:")
+    return line
+
+
+def comprehension_plan_clause(on: bool) -> str:
+    """The plan-task line for this video's comprehension setting."""
+    if not on:
+        return ("- Comprehension is off for this video: do not plan definition slides, term cards, "
+                "or chapter bridge lines.")
+    return ("- Comprehension is on: the first time the narration defines a concept, plan a definition "
+            "slide when that beat is the definition (its idea starts with \"DEFINITION: term | gloss\", "
+            "the gloss under ten words) or name the term card on the slide already showing. The card "
+            "is the gloss, not a sentence copied from the narration. Each chapter card after the first "
+            "includes exactly one bridge line in its idea, copied from the script's recap of the previous "
+            "chapter. Chapter 1 has no bridge line. Do not plan a second bridge or a second definition "
+            "of the same term. Do not define a product name.")
+
+
+def _comp_plain(html: str) -> str:
+    return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html or "")).strip()
+
+
+def _comp_kind(section: dict, plan_slides: dict) -> str:
+    kind = (section["attrs"].get("data-kind") or (plan_slides.get(section["id"]) or {}).get("kind") or "slide").lower()
+    if kind not in ("slide", "scene", "chapter", "asset"):
+        return "slide"
+    return kind
+
+
+def term_card_html(gloss: dict, out_at: Optional[float]) -> str:
+    """One lower-third term card: the term and its gloss, cued on the term."""
+    out = f' data-out="fade" data-out-at="+{out_at:.2f}"' if out_at else ""
+    return (
+        f'<div class="lower-third term-card" data-anim="up" '
+        f'data-at="{_html.escape(gloss["at"], quote=True)}"{out} data-comprehension="term">'
+        f'<span class="kicker">Term</span> '
+        f'<span class="h3">{_html.escape(gloss["term_label"])}</span> '
+        f'<span class="lead">{_html.escape(gloss["gloss"])}</span>'
+        f'</div>'
+    )
+
+
+def _bridge_html(line: str) -> str:
+    return (f'<p class="bridge lead" data-anim="fade" data-comprehension="bridge">'
+            f'{_html.escape(line)}</p>')
+
+
+def _one_bridge(inner: str, line: str, *, allow_add: bool) -> str:
+    """Leave at most one bridge element. Add one only when this chapter should have it."""
+    tags = list(_COMP_BRIDGE_TAG.finditer(inner or ""))
+    if len(tags) > 1:
+        for tag in reversed(tags[1:]):
+            inner = inner[:tag.start()] + inner[tag.end():]
+        tags = tags[:1]
+    if tags or not allow_add or not line:
+        return inner
+    return _bridge_html(line) + inner
+
+
+def _is_narration_echo(text: str, spoken: str, gloss: str) -> bool:
+    """True when a card repeats the narration instead of stating the gloss."""
+    norm = re.sub(r"\s+", " ", text or "").strip()
+    if len(norm) < 20 or norm.lower() == (gloss or "").lower():
+        return False
+    spoken_n = re.sub(r"\s+", " ", spoken or "").strip()
+    if not spoken_n:
+        return False
+    clip = spoken_n[:ASIDE_ECHO_CHARS].strip()
+    if norm == clip or norm == clip.rstrip(" ,."):
+        return True
+    return norm.lower() in spoken_n.lower() and len(norm) > len(gloss or "") + 8
+
+
+def _upgrade_aside_echoes(inner: str, spoken: str, gloss: dict, out_at: Optional[float]) -> "tuple[str, bool]":
+    """Replace one narration-echo card with the gloss. Returns (html, upgraded)."""
+    upgraded = False
+
+    def repl(m):
+        nonlocal upgraded
+        if upgraded:
+            return m.group(0)
+        if "data-comprehension=" in m.group(1).lower():
+            return m.group(0)
+        text = _comp_plain(m.group(2))
+        if not _is_narration_echo(text, spoken, gloss["gloss"]):
+            return m.group(0)
+        upgraded = True
+        return term_card_html(gloss, out_at)
+
+    return _COMP_ECHO_TAG.sub(repl, inner or ""), upgraded
+
+
+def _gloss_shown(inner: str, gloss: str) -> bool:
+    return (gloss or "").lower() in _comp_plain(inner).lower()
+
+
+def _strip_comprehension(inner: str) -> str:
+    return _COMP_PASS_TAG.sub("", inner or "")
+
+
+def _slide_bounds(t0s: list, last: float, k: int) -> "tuple[float, float]":
+    t0 = t0s[k]
+    t1 = t0s[k + 1] if k + 1 < len(t0s) else last
+    return t0, t1
+
+
+def _apply_comprehension_pass(sections: list, timeline: Timeline, t0s: list, last: float,
+                              plan_slides: dict, *, enabled: bool) -> None:
+    """Put first-use glosses on screen and keep one bridge line per chapter.
+
+    The script is not rewritten. Cards are added to the slide markup at
+    compile time, and removed again when the setting is off.
+    """
+    if not enabled:
+        for s in sections:
+            s["inner"] = _strip_comprehension(s.get("inner") or "")
+        return
+    glosses = find_glosses(" ".join(w.get("text") or "" for w in timeline.words))
+    owners: dict = {}
+    for g in glosses:
+        hit = timeline.find(g["at"])
+        if not hit:
+            continue
+        t = hit[0]
+        owner = None
+        for k, s in enumerate(sections):
+            t0, t1 = _slide_bounds(t0s, last, k)
+            if t0 - 0.05 <= t < t1 and _comp_kind(s, plan_slides) not in ("chapter", "asset"):
+                owner = k
+                break
+        if owner is None:
+            for k, s in enumerate(sections):
+                t0, t1 = _slide_bounds(t0s, last, k)
+                if t0 + 0.05 < t or _comp_kind(s, plan_slides) in ("chapter", "asset"):
+                    continue
+                if timeline.find(g["at"], floor=max(0.0, t0 - 0.3), limit=t1 + 0.3):
+                    owner = k
+                    break
+        if owner is not None:
+            owners.setdefault(owner, []).append({**g, "t": t})
+    chapter_n = 0
+    for k, s in enumerate(sections):
+        t0, t1 = _slide_bounds(t0s, last, k)
+        kind = _comp_kind(s, plan_slides)
+        inner = s.get("inner") or ""
+        if kind == "chapter":
+            chapter_n += 1
+            line = bridge_line(timeline.window_text(t0, t1))
+            if not line and k + 1 < len(sections):
+                n0, n1 = _slide_bounds(t0s, last, k + 1)
+                line = bridge_line(timeline.window_text(n0, min(n1, n0 + 8.0)))
+            s["inner"] = _one_bridge(inner, line, allow_add=chapter_n > 1)
+            continue
+        if kind == "asset":
+            s["inner"] = inner
+            continue
+        here = owners.get(k) or []
+        if not here:
+            s["inner"] = inner
+            continue
+        g = here[0]
+        appear = max(0.15, g["t"] - t0)
+        room = max(0.0, (t1 - t0) - 0.05)
+        leave = min(room, appear + g["hold"])
+        out_at = leave if leave >= appear + 0.8 else None
+        inner, upgraded = _upgrade_aside_echoes(inner, timeline.window_text(t0, t1), g, out_at)
+        if not upgraded and not _gloss_shown(inner, g["gloss"]):
+            inner += term_card_html(g, out_at)
+        s["inner"] = inner
+
+
 def compile_composition(raw: str, timeline: Timeline, *, duration: float, plan: dict,
                         logos: dict, values: dict, logo_choices: dict,
                         span: Optional[tuple] = None, host_on: bool = False,
-                        host_sections: Optional[list] = None, voices: Optional[dict] = None) -> dict:
+                        host_sections: Optional[list] = None, voices: Optional[dict] = None,
+                        comprehension: Optional[bool] = None) -> dict:
     """Resolve every cue phrase to a time, sanitize every slide, and swap in
     logos and confirmed values. Returns the slide markup for the page plus
     per-slide metadata, warnings and the placeholders in use. With `span`
@@ -6581,6 +6938,9 @@ def compile_composition(raw: str, timeline: Timeline, *, duration: float, plan: 
         t = max(t, prev + MIN_SLIDE) if k else first
         t0s.append(round(min(t, last - MIN_SLIDE * 0.5), 3))
         prev = t0s[-1]
+
+    comp_on = comprehension_on(comprehension, True)
+    _apply_comprehension_pass(sections, timeline, t0s, last, plan_slides, enabled=comp_on)
 
     # 2. Sections in order of first appearance give the HUD tracker.
     order: list = []
@@ -6807,6 +7167,7 @@ def compile_composition(raw: str, timeline: Timeline, *, duration: float, plan: 
     return {"html": "\n".join(out_html), "slides": slides_meta, "warnings": warnings,
             "logos": used_logos, "ph": used_ph, "duration": total, "start": first, "end": last,
             "host_on": bool(host_on), "host_windows": windows, "host_sections": placed,
+            "comprehension": comp_on,
             "sections": [sec_labels.get(k) or k for k in order]}
 
 
@@ -7580,7 +7941,7 @@ def _host_guide(host: Optional[dict]) -> str:
 
 
 def _plan_task(duration: float, counts: dict, host: Optional[dict] = None,
-               span: Optional[tuple] = None) -> str:
+               span: Optional[tuple] = None, comprehension: bool = True) -> str:
     seconds = (span[1] - span[0]) if span else duration
     target = max(3 if span else 6, round(seconds / 11))
     if span:
@@ -7603,6 +7964,7 @@ def _plan_task(duration: float, counts: dict, host: Optional[dict] = None,
 - inserts: every [insert] value an ON SCREEN card needs: key, label, note.
 - questions: only what blocks you. Usually empty.
 - dropped: production notes you chose not to use, and why, in a few words each.
+{comprehension_plan_clause(comprehension)}
 The script has {counts.get('scenes', 0)} GROK IMAGINE briefs, {counts.get('verify', 0)} VERIFY notes, {counts.get('on_screen', 0)} ON SCREEN notes and {counts.get('inserts', 0)} [insert] slots{' in all (plan only those in the test clip)' if span else ''}."""
 
 
@@ -7783,6 +8145,7 @@ class Project:
                           self.data.get("logos"), self.data.get("timing"), self.data.get("span"),
                           bool(host), (host or {}).get("sections"),
                           transition_mode_key(None, self.data.get("transition_mode")),
+                          comprehension_on(None, self.data.get("comprehension", True)),
                           self.data.get("slide_fx") or {}, self.data.get("gap_fx") or {},
                           books, media_key, article_key, self.data.get("host_picks") or {},
                           inserts_of(self.data), spot_key],
@@ -7800,7 +8163,8 @@ class Project:
             duration=float(self.data.get("audio_seconds") or 0),
             plan=self.plan(), logos=logos, values=self.data.get("values") or {},
             logo_choices=self.data.get("logo_choices") or {}, span=self.span(), host_on=bool(host),
-            host_sections=(host or {}).get("sections") or [], voices=voices)
+            host_sections=(host or {}).get("sections") or [], voices=voices,
+            comprehension=comprehension_on(None, self.data.get("comprehension", True)))
         audio_len = float(self.data.get("audio_seconds") or 0)
         at_end = audio_len <= 0 or float(out.get("end") or 0) >= audio_len - 0.4
         intro = resolve_bookend(self.data, "intro")
@@ -8108,7 +8472,9 @@ def plan_video(project: Project, client, cancel, status, log) -> dict:
     t0 = time.time()
     span = project.span()
     plan, usage = _plan_call(project, client, cancel, status, _context_blocks(project, timeline) + [
-        {"type": "text", "text": _plan_task(timeline.duration, counts, project.presenter(), span)}],
+        {"type": "text", "text": _plan_task(
+            timeline.duration, counts, project.presenter(), span,
+            comprehension_on(None, project.data.get("comprehension", True)))}],
         "planning the test clip" if span else "planning the slides")
     if not plan.get("slides"):
         raise RuntimeError("Claude's plan has no slides")
@@ -8600,6 +8966,7 @@ The test clip is finished: its slides are in THE PLAN and in the test slides abo
 - sections: every section of the whole video in order, keeping the keys and labels the plan already has.
 - slides: only the new slides, in time order, ids s{next_n:02d}, s{next_n + 1:02d} ... and none inside {a:.1f}-{b:.1f} s. at = the exact spoken words (3 to 8, copied from the timed transcript) where each starts{'; the first new slide starts at the first spoken words of the narration' if a > 1 else ''}. Each slide lasts 4 to 25 seconds: about {max(1, round(rest / 11))} slides for {fmt_secs(rest)} of narration. kind, idea and logos as in THE PLAN; the asset slide only if the plan has none.
 {_host_guide(host)}
+{comprehension_plan_clause(comprehension_on(None, project.data.get("comprehension", True)))}
 - logos, figures, inserts: only ones THE PLAN does not have yet.
 - questions: only what blocks you. Usually empty.
 - dropped: production notes in the new part you chose not to use, and why.
