@@ -507,6 +507,30 @@ def _pane_tall(x: int, w: int) -> list:
     return [x, y - (y % 2), w, h]
 
 
+def vertical_layout() -> dict:
+    """The 9:16 Shorts canvas. Not a place on the 1920x1080 stage.
+
+    canvas is [width, height]. source is where the 16:9 episode frame sits.
+    caption is the band under that frame (burned-in word timing). end_line
+    is the closing line that points at the full video. max_seconds stays
+    under three minutes."""
+    w, h = 1080, 1920
+    src_h = int(round(w * 9 / 16)) // 2 * 2
+    src_y = 240
+    cap_top = src_y + src_h + 48
+    end_h = 160
+    end_top = h - 56 - end_h
+    cap_h = end_top - 32 - cap_top
+    return {
+        "canvas": [w, h],
+        "aspect": "9:16",
+        "source": [0, src_y, w, src_h],
+        "caption": [72, cap_top, w - 144, cap_h],
+        "end_line": [72, end_top, w - 144, end_h],
+        "max_seconds": 179.0,
+    }
+
+
 def clip_panes() -> dict:
     """Each framed clip place: the clip's pane, [x, y, w, h] on the
     1920x1080 stage, and under "slide" the pane the slide is shrunk into
@@ -514,7 +538,10 @@ def clip_panes() -> dict:
 
     The landscape places are 16:9. left-tall and right-tall share a half's
     x and width and are much taller. A tall clip's slide pane is the other
-    half, the same box a normal half already leaves for the text."""
+    half, the same box a normal half already leaves for the text.
+
+    "vertical" is the 9:16 Shorts layout from vertical_layout (a dict, not
+    a stage pane). The preview ignores it because it is not a box."""
     inner = STAGE_W - 2 * CLIP_PANE_MARGIN - CLIP_PANE_GAP
     half = inner // 2 // 2 * 2
     big = inner - CLIP_SMALL_W
@@ -540,6 +567,7 @@ def clip_panes() -> dict:
     for side in ("left", "right"):
         for corner in ("upper", "lower"):
             out["slide"][f"{side}-{corner}"] = out["slide"][side + "-small"]
+    out["vertical"] = vertical_layout()
     return out
 
 

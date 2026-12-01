@@ -4031,6 +4031,16 @@
                             <button id="xvFinalBtn" class="xv-btn go" onclick="xvRender('final')">🎬 Render 4K final</button>
                         </div>
                         <div id="xvFinalNote" style="font-size:0.76em; color:#94a3b8; min-height:1.1em;"></div>
+                        <div id="xvShortsBox" style="background:#0b1220; border:1px solid #1e293b; border-radius:6px; padding:10px;">
+                            <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+                                <span style="font-weight:700; color:#e2e8f0;">Shorts</span>
+                                <button class="xv-btn small" type="button" onclick="xvShortsPlan()" title="Choose two or three vertical clips from the hook and the strongest moments. Nothing is uploaded.">Plan 2-3 Shorts</button>
+                                <button class="xv-btn small" type="button" onclick="xvShortsCut()" title="Cut the planned Shorts from the finished episode. Nothing is uploaded.">Cut them</button>
+                                <span id="xvShortsNote" style="color:#94a3b8; font-size:0.78em;"></span>
+                            </div>
+                            <input id="xvShortsUrl" class="xv-input" placeholder="Full video link (optional). It is burned in at the end and added to the description." style="margin-top:6px;">
+                            <div id="xvShortsList" style="margin-top:6px;"></div>
+                        </div>
                     </div>
                     <div style="display:flex; flex-direction:column; min-height:0; min-width:0;">
                         <div class="xv-tabs">
@@ -13072,6 +13082,7 @@ Thank you for watching!`;
             _xvRenderNeeds();
             _xvRenderSlides();
             _xvRenderClips();
+            _xvRenderShorts();
             _xvRenderArticles();
             _xvRenderPresenter();
             _xvRenderSpan();
@@ -15808,6 +15819,58 @@ Thank you for watching!`;
         }
 
         // ---- Renders, approval, versions
+        function _xvRenderShorts() {
+            const box = document.getElementById('xvShortsList');
+            const note = document.getElementById('xvShortsNote');
+            if (!box) return;
+            const pack = (_xv.state && _xv.state.shorts) || {};
+            if (note) note.textContent = pack.note || '';
+            const files = {};
+            (pack.files || []).forEach(f => { if (f && f.id) files[f.id] = f; });
+            box.innerHTML = (pack.plan || []).map(c => {
+                const f = files[c.id];
+                const up = f && f.upload;
+                let tail = '';
+                if (f && f.path) {
+                    const href = _xvApi('/file?' + _xvQ() + '&path=' + encodeURIComponent(f.path) + '&download=1');
+                    tail += ' <a href="' + href + '">Download</a>';
+                    if (up && up.video_url) tail += ' <a href="' + _xvEsc(up.video_url) + '" target="_blank" rel="noopener">On YouTube (' + _xvEsc(up.privacy || 'private') + ')</a>';
+                    else tail += ' <button class="xv-btn small" type="button" data-id="' + _xvEsc(c.id) + '" onclick="xvShortsUpload(this.dataset.id)">Upload</button>';
+                }
+                return '<div class="xv-item"><b>' + _xvEsc(c.role || 'moment') + '</b> '
+                    + _xvFmt(c.start) + '–' + _xvFmt(c.end)
+                    + ' <span style="color:#e2e8f0;">' + _xvEsc(c.title || '') + '</span>'
+                    + '<div style="color:#64748b; margin-top:2px;">' + _xvEsc(c.why || '') + tail + '</div></div>';
+            }).join('');
+        }
+        async function xvShortsPlan() {
+            const urlEl = document.getElementById('xvShortsUrl');
+            const d = await _xvPost(_xvApi('/shorts'), { action: 'plan', full_url: urlEl ? urlEl.value : '', hook: _xvScript() });
+            if (!d.success) { _xvStatus(_xvEsc(d.error || 'Could not plan Shorts.'), '#f87171'); return; }
+            const prev = _xv.state;
+            _xv.state = d;
+            _xvRenderState(prev);
+            const n = ((d.shorts && d.shorts.plan) || []).length;
+            _xvStatus('Planned ' + n + ' Short(s). Nothing was uploaded.', '#34d399');
+        }
+        async function xvShortsCut() {
+            if (!confirm('Cut the planned Shorts from the finished episode? Nothing is uploaded.')) return;
+            const d = await _xvPost(_xvApi('/shorts'), { action: 'cut' });
+            if (!d.success) { _xvStatus(_xvEsc(d.error || 'Could not cut the Shorts.'), '#f87171'); return; }
+            const prev = _xv.state;
+            _xv.state = d;
+            _xvRenderState(prev);
+            await xvRefresh();
+        }
+        async function xvShortsUpload(id) {
+            if (!confirm('Upload this Short to YouTube as a private video? It stays private until you change it in YouTube Studio. This is the only upload step.')) return;
+            const d = await _xvPost(_xvApi('/shorts'), { action: 'upload', id: id, confirm: true, privacy: 'private' });
+            if (!d.success) { _xvStatus(_xvEsc(d.error || 'Could not upload the Short.'), '#f87171'); return; }
+            const prev = _xv.state;
+            _xv.state = d;
+            _xvRenderState(prev);
+            _xvStatus('Uploaded as private. Publish it from YouTube Studio when you want it public.', '#34d399');
+        }
         async function xvRender(kind) {
             const s = _xv.state || {};
             if (kind === 'final' && !confirm('Render the 4K final of version ' + s.current + ' (' + _xvFmt(s.duration) + ')? It renders on this computer and also makes the 720p phone copy.')) return;

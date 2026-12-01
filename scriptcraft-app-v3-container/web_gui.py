@@ -11481,9 +11481,10 @@ def heygen_template_avatar(template_id):
 # explainer/<id>/; logos come from the folder's images/ (the user's logo
 # files). The routes find a project from the script title and its id.
 import explainer_video as _xv
+import explainer_shorts as _xs
 
 _XV_STATUSES = {"confirmed", "edited", "filled", "dropped"}
-_XV_FILE_DIRS = ("renders", "final", "stills", "logos", "host", "working", "articles")
+_XV_FILE_DIRS = ("renders", "final", "stills", "logos", "host", "working", "articles", "shorts")
 
 
 def _xv_log(msg: str, level: str = "info") -> None:
@@ -11625,6 +11626,7 @@ def _xv_state(p) -> dict:
             "end": _xv_public_bookend(p, "end"),
         },
         "youtube": _xv.yt_public(p),
+        "shorts": _xs.public_state(p),
     }
     import explainer_articles as _xa
     host = p.presenter()
@@ -13254,6 +13256,43 @@ def explainer_render(pid):
     if not _xv.start_job(p, f"render-{kind}", job, _xv_log):
         return jsonify({"success": False, "error": "Something is already running for this video."}), 409
     return jsonify({"success": True, **_xv_state(p)})
+
+
+@app.route("/api/explainer/<pid>/shorts", methods=["POST"])
+def explainer_shorts(pid):
+    """Plan or cut 9:16 Shorts from a finished episode. Upload runs only when
+    the body says confirm true. Plan and cut never upload."""
+    data = request.get_json(silent=True) or {}
+    p = _xv_project((data.get("title") or "").strip(), pid)
+    if p is None:
+        return jsonify({"success": False, "error": "Project not found."}), 404
+    if not p.data.get("audio_seconds"):
+        return jsonify({"success": False, "error": "This episode has no narration timing yet."}), 400
+    action = (data.get("action") or "state").strip()
+    try:
+        if action == "plan":
+            _xs.plan_project(p, hook=data.get("hook"), full_url=(data.get("full_url") or "").strip())
+        elif action == "cut":
+            ids = data.get("ids")
+            if ids is not None and not isinstance(ids, list):
+                return jsonify({"success": False, "error": "Unknown Short."}), 400
+
+            def job(proj, cancel, status):
+                return _xs.cut_project(proj, ids=ids, cancel=cancel, status=status)
+
+            if not _xv.start_job(p, "shorts", job, _xv_log):
+                return jsonify({"success": False, "error": "Something is already running for this video."}), 409
+        elif action == "upload":
+            if data.get("confirm") is not True:
+                return jsonify({"success": False, "error": "Upload stays off until you confirm it."}), 400
+            privacy = (data.get("privacy") or "private").strip()
+            result = _xs.upload_project(p, str(data.get("id") or ""), confirm=True, privacy=privacy)
+            return jsonify({"success": True, "upload": result, "shorts": _xs.public_state(p), **_xv_state(p)})
+        elif action != "state":
+            return jsonify({"success": False, "error": "Unknown action."}), 400
+    except _xs.ShortsError as e:
+        return jsonify({"success": False, "error": str(e)}), 400
+    return jsonify({"success": True, "shorts": _xs.public_state(p), **_xv_state(p)})
 
 
 @app.route("/api/explainer/<pid>/stills", methods=["POST"])

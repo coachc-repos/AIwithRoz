@@ -1,0 +1,789 @@
+"""Shorts from a finished explainer episode.
+
+Two or three vertical 9:16 clips: the hook, then the strongest other
+moments. Captions are burned in from the episode's word timing. The last
+moments of each file hold an end line that points at the full video.
+
+Planning and cutting never upload. upload_project talks to YouTube only
+when confirm is True. A Short must be vertical and under three minutes,
+and the description carries #Shorts.
+
+Moment choice uses the hook text (the Hook-and-Summary agent's "hook" /
+"hook1", or the opening when that line was not spoken) and, when the
+Clips tab has already run, the moments explainer_interviews.pick_moments
+saved. rank_with_picker can ask pick_moments about this episode's own
+narration; the plan route does not, so opening the dialog stays offline.
+"""
+from __future__ import annotations
+
+import re
+import time
+from pathlib import Path
+from typing import Callable, Optional
+
+import explainer_video as xv
+
+END_HOLD = 2.5
+MIN_NARRATION = 8.0
+TARGET_MIN = 12.0
+TARGET_MAX = 36.0
+HARD_MAX = 179.0          # under 3 minutes, including the end line
+COUNT_MAX = 3
+STRONG_SCORE = 3          # a third Short needs a moment at least this strong
+END_LINE = "Watch the full video"
+HASHTAG = "#Shorts"
+_ID_RE = re.compile(r"s[1-3]")
+_PRIVACY = {"private", "unlisted", "public"}
+_YT_ID = re.compile(r"(?:v=|/shorts/|youtu\.be/|/embed/)([A-Za-z0-9_-]{11})")
+_WEAK = re.compile(r"this video covers|in this video|welcome back|hey everyone|thanks for watching", re.I)
+
+
+class ShortsError(ValueError):
+    pass
+
+
+def layout() -> dict:
+    box = xv.clip_panes().get("vertical")
+    if not isinstance(box, dict) or box.get("aspect") != "9:16":
+        raise ShortsError("The 9:16 layout is missing from clip_panes.")
+    return box
+
+
+def hook_text_of(hook) -> str:
+    """Spoken hook text from a string or from the hook agent's result dict."""
+    if isinstance(hook, dict):
+        for key in ("hook", "hook1", "chosen", "text"):
+            val = hook.get(key)
+            if isinstance(val, str) and val.strip() and not val.lower().startswith("could not extract"):
+                return _clean_hook(val)
+        return ""
+    if not isinstance(hook, str):
+        return ""
+    text = hook.strip()
+    # A whole script is not a hook line. Only a Hook-and-Summary block, or a
+    # short line the caller pasted, is matched against the narration.
+    if len(text) > 800 and not re.search(r"HOOK\s+OPTION\s*1\b", text, re.I):
+        return ""
+    if re.search(r"HOOK\s+OPTION\s*1\b", text, re.I):
+        m = re.search(
+            r"HOOK\s+OPTION\s*1\b(.*?)(?:HOOK\s+OPTION\s*2\b|OPENING\s+STATEMENT\b|$)",
+            text, re.I | re.S)
+        body = m.group(1) if m else text
+        body = re.split(r"\bANALYSIS\s*:", body, maxsplit=1, flags=re.I)[0]
+        return _clean_hook(body)
+    return _clean_hook(text)
+
+
+def _clean_hook(text: str) -> str:
+    text = re.sub(r"^\s*\([^)]*\)\s*", "", text or "")
+    lines = []
+    for line in text.splitlines():
+        s = re.sub(r"\s+", " ", line).strip(" -\t")
+        if not s or s.startswith("[") or s.startswith("(") or s.lower().startswith("analysis"):
+            continue
+        lines.append(s)
+    return " ".join(lines)[:600]
+
+
+def strength(text: str) -> int:
+    """How well a spoken stretch stands alone as a Short. Higher is stronger."""
+    t = text or ""
+    score = 0
+    if re.search(r"\d", t):
+        score += 2
+    if "%" in t or re.search(r"\bpercent\b", t, re.I):
+        score += 2
+    if "?" in t:
+        score += 2
+    for word in ("never", "only", "wrong", "fail", "secret", "mistake", "stop"):
+        if re.search(rf"\b{word}", t, re.I):
+            score += 1
+    if re.search(r"\b(but|yet)\b", t, re.I):
+        score += 1
+    if _WEAK.search(t):
+        score -= 4
+    n = len(t.split())
+    if 6 <= n <= 45:
+        score += 1
+    return score
+
+
+def narration_as_interview(timeline: xv.Timeline, title: str) -> tuple:
+    """This episode's word timing in the shape pick_moments checks.
+
+    pick_moments quotes a video's transcript. Treating the explainer as
+    that one video lets the same quote check drop a moment that was not
+    actually said.
+    """
+    rows = []
+    for w in timeline.words:
+        try:
+            start, end = float(w["start"]), float(w["end"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        text = re.sub(r"\s+", " ", str(w.get("text") or "")).strip()
+        if text:
+            rows.append((round(start, 2), round(max(0.0, end - start), 2), text))
+    videos = [{"id": "episode", "title": title or "", "person": "", "channel": "AI with Roz", "published": ""}]
+    return videos, {"episode": rows}
+
+
+def rank_with_picker(client, *, title: str, slides: list, timeline: xv.Timeline,
+                     pick: Optional[Callable] = None, cancel=None) -> dict:
+    """Ask explainer_interviews.pick_moments which lines of this episode are worth a Short.
+
+    Offline callers pass `pick`. The plan route does not call this, so
+    planning never contacts a model.
+    """
+    import explainer_interviews as xi
+    pick = pick or xi.pick_moments
+    videos, transcripts = narration_as_interview(timeline, title)
+    spoken = []
+    for s in slides or []:
+        sid = str(s.get("id") or "")
+        if not sid:
+            continue
+        said = ""
+        if s.get("t0") is not None and s.get("t1") is not None:
+            said = timeline.window_text(float(s["t0"]), float(s["t1"]))
+        spoken.append({"id": sid, "spoken": said or s.get("spoken") or s.get("text") or ""})
+    if not spoken or not transcripts["episode"]:
+        return {"moments": [], "usage": {}}
+    return pick(client, title=title, slides=spoken, videos=videos, transcripts=transcripts, cancel=cancel)
+
+
+def _limit(timeline: xv.Timeline) -> float:
+    if timeline.duration:
+        return float(timeline.duration)
+    if timeline.words:
+        return float(timeline.words[-1]["end"])
+    return 0.0
+
+
+def _cover(sentences: list, anchor: float, lo: float, hi: float, limit: float) -> tuple:
+    """A sentence-aligned span from `anchor` that reaches `lo` seconds, capped at `hi`."""
+    if limit <= anchor:
+        return round(anchor, 3), round(anchor, 3)
+    if not sentences:
+        return round(anchor, 3), round(min(limit, anchor + lo), 3)
+    idx = 0
+    for i, (s0, s1, _txt) in enumerate(sentences):
+        if s1 > anchor + 0.02:
+            idx = i
+            break
+    a = float(sentences[idx][0])
+    if a < anchor - 1.5:
+        a = anchor
+    b = float(sentences[idx][1])
+    j = idx
+    while b - a < lo and j + 1 < len(sentences):
+        nxt = float(sentences[j + 1][1])
+        if nxt - a > hi and b - a >= lo * 0.66:
+            break
+        if nxt > limit + 0.05:
+            break
+        j += 1
+        b = nxt
+        if b - a >= hi:
+            break
+    if b - a > hi:
+        b = a + hi
+    b = min(b, limit, a + hi)
+    if b <= a:
+        b = min(limit, a + min(lo, hi))
+    return round(max(0.0, a), 3), round(max(a, b), 3)
+
+
+def _clusters(sentences: list, lo: float, hi: float, limit: float) -> list:
+    out, i, n = [], 0, len(sentences)
+    while i < n:
+        a = float(sentences[i][0])
+        if a >= limit - 4:
+            break
+        parts = [sentences[i][2]]
+        b = float(sentences[i][1])
+        j = i
+        while j + 1 < n:
+            nb = float(sentences[j + 1][1])
+            if nb - a > hi and b - a >= lo:
+                break
+            if nb > limit + 0.05:
+                break
+            j += 1
+            b = nb
+            parts.append(sentences[j][2])
+            if b - a >= lo:
+                break
+        if b - a > hi:
+            b = a + hi
+        b = min(b, limit)
+        if b > a + 4 and b - a >= lo * 0.75:
+            out.append((round(a, 3), round(b, 3), re.sub(r"\s+", " ", " ".join(parts)).strip()))
+            i = j + 1
+        else:
+            i += 1
+    return out
+
+
+def _overlaps(a0: float, a1: float, b0: float, b1: float) -> bool:
+    return a0 < b1 - 0.3 and b0 < a1 - 0.3
+
+
+def _slide_for(slides: list, t0: float, t1: float) -> str:
+    best, best_ov = "", 0.0
+    for s in slides or []:
+        try:
+            a, b = float(s.get("t0")), float(s.get("t1"))
+        except (TypeError, ValueError):
+            continue
+        ov = min(b, t1) - max(a, t0)
+        if ov > best_ov:
+            best, best_ov = str(s.get("id") or ""), ov
+    return best
+
+
+def _title(text: str) -> str:
+    words = re.sub(r"\s+", " ", text or "").strip().split()
+    title = " ".join(words[:8]).strip(" .,:;\"'")
+    return (title[:80] or "Short")
+
+
+def _compact_url(url: str) -> str:
+    url = (url or "").strip()
+    m = _YT_ID.search(url)
+    if m:
+        return "https://youtu.be/" + m.group(1)
+    if len(url) <= 42:
+        return url
+    return ""
+
+
+def burn_end(full_url: str) -> str:
+    line = END_LINE
+    short = _compact_url(full_url)
+    if short:
+        return line + "\n" + short
+    return line
+
+
+def caption_cues(words: list, t0: float, t1: float, *, max_words: int = 5, max_chars: int = 28) -> list:
+    """Burned-in caption lines for [t0, t1), times relative to t0."""
+    picked = []
+    for w in words or []:
+        try:
+            start = float(w["start"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if t0 - 0.01 <= start < t1:
+            text = re.sub(r"\s+", " ", str(w.get("text") or "")).strip()
+            if text:
+                picked.append((start, float(w.get("end") or start), text))
+    cues, cur = [], []
+    def flush():
+        if not cur:
+            return
+        cues.append({
+            "start": round(cur[0][0] - t0, 3),
+            "end": round(cur[-1][1] - t0, 3),
+            "text": " ".join(x[2] for x in cur),
+        })
+        cur.clear()
+    for start, end, text in picked:
+        trial = (" ".join(x[2] for x in cur) + " " + text).strip()
+        if cur and (len(cur) >= max_words or len(trial) > max_chars):
+            flush()
+        cur.append((start, end, text))
+    flush()
+    for cue in cues:
+        if cue["end"] <= cue["start"]:
+            cue["end"] = round(cue["start"] + 0.2, 3)
+    return cues
+
+
+def _moment_boosts(moments: list) -> tuple:
+    """slide id -> (boost, why). pick_moments returns the strongest first."""
+    boost, why = {}, {}
+    for i, m in enumerate(moments or []):
+        if not isinstance(m, dict):
+            continue
+        sid = str(m.get("slide") or "")
+        if not sid or sid in boost:
+            continue
+        boost[sid] = max(1, 12 - i)
+        if m.get("why"):
+            why[sid] = str(m.get("why"))[:200]
+    return boost, why
+
+
+def choose_cuts(timeline: xv.Timeline, slides: Optional[list] = None, *,
+                hook=None, moments: Optional[list] = None, full_url: str = "") -> dict:
+    """Two or three cuts. The first is the hook. Later ones are the strongest
+    non-overlapping stretches. A third cut is kept only when it is actually
+    strong, or when pick_moments already chose that slide."""
+    slides = list(slides or [])
+    limit = _limit(timeline)
+    if not timeline.words or limit < 3:
+        return {"cuts": [], "note": "This episode has no word timing yet."}
+    sentences = timeline.sentences()
+    hook_text = hook_text_of(hook)
+    matched = False
+    anchor = 0.0
+    if hook_text:
+        phrase = " ".join(hook_text.split()[:12])
+        hit = timeline.find(phrase, floor=0.0, limit=min(limit, 90.0))
+        if hit and hit[0] <= 20:
+            anchor = float(hit[0])
+            matched = True
+    hook_a, hook_b = _cover(sentences, anchor, TARGET_MIN, TARGET_MAX, limit)
+    if hook_b - hook_a < MIN_NARRATION and limit - hook_a >= MIN_NARRATION:
+        hook_b = min(limit, hook_a + TARGET_MIN)
+    hook_b = min(hook_b, hook_a + TARGET_MAX, limit)
+    boost, why = _moment_boosts(moments or [])
+    hook_slide = _slide_for(slides, hook_a, hook_b)
+    hook_txt = timeline.window_text(hook_a, hook_b)
+    cuts = [_pack("hook", hook_a, hook_b, hook_txt, hook_slide, timeline,
+                  why="Hook" + (" matched the hook line." if matched else " from the opening."),
+                  full_url=full_url)]
+    candidates = []
+    for a, b, text in _clusters(sentences, TARGET_MIN, TARGET_MAX, limit):
+        if _overlaps(a, b, hook_a, hook_b):
+            continue
+        if b - a < MIN_NARRATION * 0.75:
+            continue
+        sid = _slide_for(slides, a, b)
+        extra = boost.get(sid, 0)
+        candidates.append({
+            "start": a, "end": b, "text": text, "slide": sid,
+            "score": strength(text) + extra, "boost": extra,
+            "why": why.get(sid) or "Strongest moment.",
+        })
+    candidates.sort(key=lambda c: (-c["score"], c["start"]))
+    chosen = []
+    for c in candidates:
+        if any(_overlaps(c["start"], c["end"], x["start"], x["end"]) for x in chosen):
+            continue
+        if any(_overlaps(c["start"], c["end"], x["start"], x["end"]) for x in cuts):
+            continue
+        if not chosen:
+            chosen.append(c)
+            continue
+        if len(chosen) >= COUNT_MAX - 1:
+            break
+        if c["score"] >= STRONG_SCORE or c["boost"] > 0:
+            chosen.append(c)
+    for c in chosen:
+        cuts.append(_pack("moment", c["start"], c["end"], c["text"], c["slide"], timeline,
+                          why=c["why"], full_url=full_url))
+    cuts.sort(key=lambda c: (c["start"], c["end"]))
+    for i, c in enumerate(cuts, start=1):
+        c["id"] = f"s{i}"
+    note = _note(cuts, matched, bool(hook_text))
+    return {"cuts": cuts, "note": note}
+
+
+def _pack(role, a, b, text, slide, timeline, *, why, full_url) -> dict:
+    a, b = round(float(a), 3), round(float(b), 3)
+    if b - a > TARGET_MAX:
+        b = round(a + TARGET_MAX, 3)
+    hold = END_HOLD
+    if (b - a) + hold >= HARD_MAX:
+        b = round(a + HARD_MAX - hold - 0.05, 3)
+    seconds = round(b - a + hold, 3)
+    cues = caption_cues(timeline.words, a, b)
+    hold_at = round(max(0.0, seconds - hold), 3)
+    for cue in cues:
+        if cue["end"] > hold_at:
+            cue["end"] = hold_at
+        if cue["end"] <= cue["start"]:
+            cue["end"] = round(min(hold_at, cue["start"] + 0.15), 3)
+    return {
+        "role": role, "start": a, "end": b, "seconds": seconds, "hold": hold,
+        "title": _title(text), "text": text[:500], "slide": slide or "",
+        "why": why, "end_line": END_LINE, "end_url": (full_url or "").strip(),
+        "burn": burn_end(full_url), "cues": cues,
+    }
+
+
+def _note(cuts: list, matched: bool, had_hook: bool) -> str:
+    if not cuts:
+        return "No Short fits this episode."
+    if len(cuts) == 1:
+        base = "Only one Short fits this episode."
+    elif len(cuts) == 2:
+        base = "Two Shorts: the hook and the strongest other moment."
+    else:
+        base = "Three Shorts: the hook and two strong moments."
+    if had_hook and not matched:
+        base += " The saved hook line was not in the narration, so the opening is used."
+    return base
+
+
+def ass_time(t: float) -> str:
+    cs = int(round(max(0.0, t) * 100))
+    s, cs = divmod(cs, 100)
+    m, s = divmod(s, 60)
+    h, m = divmod(m, 60)
+    return f"{h}:{m:02d}:{s:02d}.{cs:02d}"
+
+
+def ass_escape(text: str) -> str:
+    return (str(text or "").replace("\\", r"\\").replace("{", r"\{").replace("}", r"\}")
+            .replace("\r", "").replace("\n", r"\N"))
+
+
+def ass_document(cut: dict, box: Optional[dict] = None) -> str:
+    """ASS captions for one Short. PlayRes is the 9:16 canvas."""
+    box = box or layout()
+    w, h = box["canvas"]
+    cap = box["caption"]
+    end = box["end_line"]
+    cap_margin = max(0, int(h - (cap[1] + cap[3])))
+    end_margin = max(0, int(h - (end[1] + end[3])))
+    lines = [
+        "[Script Info]", "ScriptType: v4.00+", f"PlayResX: {w}", f"PlayResY: {h}",
+        "WrapStyle: 0", "ScaledBorderAndShadow: yes", "",
+        "[V4+ Styles]",
+        "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, "
+        "Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, "
+        "Alignment, MarginL, MarginR, MarginV, Encoding",
+        "Style: Caption,DejaVu Sans,64,&H00FFFFFF,&H000000FF,&H00000000,&H96000000,-1,0,0,0,100,100,0,0,1,4,0,2,72,72,248,1",
+        "Style: End,DejaVu Sans,52,&H00FFFFFF,&H000000FF,&H00000000,&H96000000,-1,0,0,0,100,100,0,0,1,4,0,2,72,72,56,1",
+        "",
+        "[Events]",
+        "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
+    ]
+    for cue in cut.get("cues") or []:
+        lines.append(
+            f"Dialogue: 0,{ass_time(cue['start'])},{ass_time(cue['end'])},Caption,,0,0,{cap_margin},,{ass_escape(cue['text'])}")
+    hold = float(cut.get("hold") or END_HOLD)
+    start = max(0.0, float(cut.get("seconds") or 0) - hold)
+    lines.append(
+        f"Dialogue: 0,{ass_time(start)},{ass_time(cut.get('seconds') or start + hold)},End,,0,0,{end_margin},,"
+        f"{ass_escape(cut.get('burn') or END_LINE)}")
+    return "\n".join(lines) + "\n"
+
+
+def _filter_path(path: Path) -> str:
+    s = path.resolve().as_posix().replace("\\", r"\\").replace(":", r"\:").replace("'", r"\'")
+    return "ass=filename='%s'" % s
+
+
+def build_cut_cmd(src: Path, dst: Path, cut: dict, ass_path: Path, box: Optional[dict] = None,
+                  *, has_audio: bool = True) -> list:
+    """ffmpeg command: the episode range, padded to 9:16, captions burned in, end line held."""
+    box = box or layout()
+    w, h = box["canvas"]
+    _x, src_y, src_w, src_h = box["source"]
+    span = max(0.1, float(cut["end"]) - float(cut["start"]))
+    hold = float(cut.get("hold") or END_HOLD)
+    total = span + hold
+    if total >= 180:
+        raise ShortsError("A Short must be under 3 minutes.")
+    video = (
+        f"[0:v]scale={src_w}:{src_h}:force_original_aspect_ratio=decrease,"
+        f"pad={src_w}:{src_h}:(ow-iw)/2:(oh-ih)/2:black,"
+        f"pad={w}:{h}:0:{src_y}:black,"
+        f"tpad=stop_mode=clone:stop_duration={hold:.3f},"
+        f"{_filter_path(ass_path)}[v]"
+    )
+    cmd = ["ffmpeg", "-y", "-ss", f"{float(cut['start']):.3f}", "-t", f"{span:.3f}",
+           "-i", str(src), "-filter_complex", video]
+    if has_audio:
+        cmd[-1] = video + f";[0:a]apad=pad_dur={hold:.3f}[a]"
+        cmd += ["-map", "[v]", "-map", "[a]", "-c:a", "aac", "-b:a", "128k"]
+    else:
+        cmd += ["-map", "[v]"]
+    cmd += ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p",
+            "-movflags", "+faststart", "-t", f"{total:.3f}", str(dst)]
+    return cmd
+
+
+def render_cut(src: Path, dst: Path, cut: dict, *, run: Optional[Callable] = None,
+               has_audio: Optional[bool] = None) -> dict:
+    """Write one Short. `run` receives the ffmpeg command (tests). The real
+    runner never uploads."""
+    box = layout()
+    dst = Path(dst)
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    ass_path = dst.with_suffix(".ass")
+    ass_path.write_text(ass_document(cut, box), encoding="utf-8")
+    if has_audio is None:
+        info = xv.probe_video(src)
+        has_audio = bool(info and info.get("audio"))
+    cmd = build_cut_cmd(Path(src), dst, cut, ass_path, box, has_audio=has_audio)
+    if run is None:
+        import subprocess
+        proc = subprocess.run(cmd, capture_output=True, text=True)
+        if proc.returncode != 0:
+            tail = (proc.stderr or proc.stdout or "ffmpeg failed").strip().splitlines()
+            raise ShortsError(tail[-1][:400] if tail else "ffmpeg failed")
+    else:
+        run(cmd)
+    w, h = box["canvas"]
+    return {"id": cut.get("id"), "path": str(dst), "ass": str(ass_path),
+            "seconds": cut.get("seconds"), "width": w, "height": h}
+
+
+def episode_source(project) -> str:
+    """Newest full-episode render (review cut or 4K final), relative to the project."""
+    best, best_t = "", -1
+    for rec in project.data.get("renders") or []:
+        if not isinstance(rec, dict) or rec.get("kind") not in ("review", "final"):
+            continue
+        created = float(rec.get("created") or 0)
+        for f in rec.get("files") or []:
+            if not isinstance(f, dict) or f.get("kind") not in ("review", "final"):
+                continue
+            rel = str(f.get("path") or "")
+            if rel and (project.dir / rel).is_file() and created >= best_t:
+                best, best_t = rel, created
+    return best
+
+
+def _saved_moments(project_dir: Path) -> list:
+    try:
+        import explainer_interviews as xi
+        return list((xi.load_result(project_dir) or {}).get("moments") or [])
+    except Exception:
+        return []
+
+
+def _hook_file(project_dir: Path) -> str:
+    path = Path(project_dir) / "hook.txt"
+    if path.is_file():
+        try:
+            return path.read_text(encoding="utf-8")[:4000]
+        except OSError:
+            return ""
+    return ""
+
+
+def plan_project(project, *, hook=None, full_url: str = "", moments: Optional[list] = None,
+                 client=None, pick: Optional[Callable] = None) -> dict:
+    """Choose the cuts and save them. Does not render and does not upload.
+
+    `client` is optional. When it is passed, rank_with_picker asks
+    pick_moments. The API plan action leaves it empty.
+    """
+    timeline = project.timeline()
+    slides = []
+    if project.data.get("current"):
+        slides = (project.compile().get("slides") or [])
+    if moments is None:
+        moments = _saved_moments(project.dir)
+    ranked_note = ""
+    if client is not None:
+        ranked = rank_with_picker(client, title=project.data.get("title") or "", slides=slides,
+                                  timeline=timeline, pick=pick)
+        fresh = list(ranked.get("moments") or [])
+        seen = {str(m.get("slide") or "") for m in fresh}
+        moments = fresh + [m for m in moments if str(m.get("slide") or "") not in seen]
+        ranked_note = " Moments ranked with the interview picker."
+    hook_text = hook_text_of(hook) or hook_text_of(project.data.get("hook")) or hook_text_of(_hook_file(project.dir))
+    url = (full_url or project.data.get("youtube_url") or project.data.get("full_video_url") or "").strip()
+    chosen = choose_cuts(timeline, slides, hook=hook_text, moments=moments, full_url=url)
+    source = episode_source(project)
+    note = (chosen.get("note") or "") + ranked_note
+    if not source:
+        note = (note + " " if note else "") + "No review cut or 4K final yet, so these can be planned but not cut."
+    with project.lock:
+        shorts = dict(project.data.get("shorts") or {})
+        shorts["plan"] = chosen["cuts"]
+        shorts["source"] = source
+        shorts["full_url"] = url
+        shorts["note"] = note.strip()
+        project.data["shorts"] = shorts
+        project.save()
+    return {"cuts": chosen["cuts"], "note": note.strip(), "source": source, "full_url": url}
+
+
+def cut_project(project, *, ids: Optional[list] = None, cancel=None, status: Optional[Callable] = None,
+                run: Optional[Callable] = None) -> dict:
+    """Render the planned Shorts. Never uploads."""
+    raw = project.data.get("shorts") or {}
+    plan = [c for c in (raw.get("plan") or []) if isinstance(c, dict)]
+    if not plan:
+        raise ShortsError("Plan the Shorts first.")
+    want = None
+    if ids:
+        want = []
+        for i in ids:
+            if not _ID_RE.fullmatch(str(i or "")):
+                raise ShortsError("Unknown Short.")
+            want.append(str(i))
+    src_rel = str(raw.get("source") or "") or episode_source(project)
+    if not src_rel:
+        raise ShortsError("Render a 1080p review cut or the 4K final first.")
+    src = project.dir / src_rel
+    if not src.is_file():
+        raise ShortsError("The finished episode file is missing. Render it again, then cut.")
+    todo = [c for c in plan if want is None or c.get("id") in want]
+    if want is not None and len(todo) != len(set(want)):
+        raise ShortsError("That Short is not in the plan.")
+    kept = [f for f in (raw.get("files") or []) if isinstance(f, dict) and (want is None or f.get("id") not in want)]
+    # Cutting every Short replaces the whole file list. Cutting one keeps the others.
+    if want is None:
+        kept = []
+    made = []
+    for i, cut in enumerate(todo):
+        if cancel is not None and cancel.is_set():
+            raise xv.Cancelled()
+        if status:
+            status("shorts", f"Cutting Short {i + 1} of {len(todo)}", i / max(1, len(todo)))
+        dst = project.dir / "shorts" / f"{cut['id']}.mp4"
+        info = render_cut(src, dst, cut, run=run)
+        rec = {"id": cut["id"], "path": f"shorts/{cut['id']}.mp4", "seconds": info["seconds"],
+               "width": info["width"], "height": info["height"]}
+        kept = [f for f in kept if f.get("id") != cut["id"]]
+        kept.append(rec)
+        made.append(rec)
+    with project.lock:
+        shorts = dict(project.data.get("shorts") or {})
+        shorts["files"] = kept
+        shorts["source"] = src_rel
+        project.data["shorts"] = shorts
+        project.save()
+    return {"message": f"Cut {len(made)} Short(s). Nothing was uploaded.", "files": made}
+
+
+def describe_upload(cut: dict, *, episode_title: str = "", full_url: str = "", privacy: str = "private") -> dict:
+    """Title, description and privacy for one Short. Description includes #Shorts
+    and the full-video link. Default privacy is private."""
+    title = _title(cut.get("title") or cut.get("text") or "Short")
+    if len(title) > 100:
+        title = title[:100].rstrip()
+    privacy = privacy if privacy in _PRIVACY else "private"
+    url = (full_url or cut.get("end_url") or "").strip()
+    ep = re.sub(r"\s+", " ", episode_title or "the full episode").strip()[:140]
+    lines = [cut.get("end_line") or END_LINE, "", f"From: {ep}"]
+    if url:
+        lines.append(url)
+    lines += ["", HASHTAG]
+    return {
+        "title": title,
+        "description": "\n".join(lines)[:5000],
+        "tags": ["Shorts", "AI with Roz"],
+        "hashtags": ["Shorts"],
+        "privacy_status": privacy,
+        "contains_synthetic_media": True,
+        "made_for_kids": False,
+    }
+
+
+def upload_blockers(spec: dict, facts: dict) -> list:
+    """Why this file must not be uploaded. Empty means it is a vertical Short under 3 minutes."""
+    problems = []
+    if not facts.get("exists"):
+        return ["Cut the Short before uploading it."]
+    if not facts.get("probed"):
+        problems.append("The Short could not be read. Cut it again before uploading.")
+    try:
+        w, h = int(facts.get("width") or 0), int(facts.get("height") or 0)
+        secs = float(facts.get("seconds") or 0)
+    except (TypeError, ValueError):
+        w = h = 0
+        secs = 0.0
+    if h <= w or w < 2:
+        problems.append("A Short must be vertical (9:16).")
+    elif not 1.7 <= (h / w) <= 1.85:
+        problems.append("A Short must be 9:16.")
+    if not 0.5 < secs < 180:
+        problems.append("A Short must be under 3 minutes.")
+    blob = (spec.get("title") or "") + "\n" + (spec.get("description") or "")
+    if HASHTAG.lower() not in blob.lower():
+        problems.append("The description must include #Shorts.")
+    if spec.get("privacy_status") not in _PRIVACY:
+        problems.append("Privacy must be private, unlisted, or public.")
+    return problems
+
+
+def file_facts(path: Path, recorded: dict, probe: Optional[Callable] = None) -> dict:
+    info = None
+    if path.is_file():
+        info = probe(path) if probe else xv.probe_video(path)
+    facts = {"exists": path.is_file(), "probed": bool(info)}
+    if info:
+        facts.update(width=info.get("w") or info.get("width"), height=info.get("h") or info.get("height"),
+                     seconds=info.get("seconds"))
+    else:
+        facts.update(width=recorded.get("width") or 0, height=recorded.get("height") or 0,
+                     seconds=recorded.get("seconds") or 0)
+    return facts
+
+
+def upload_project(project, cut_id: str, *, confirm=False, privacy: str = "private",
+                   upload: Optional[Callable] = None, probe: Optional[Callable] = None) -> dict:
+    """Upload one cut Short. Refuses unless confirm is True. Plan and cut never call this."""
+    if confirm is not True:
+        raise ShortsError("Upload stays off until you confirm it.")
+    if not _ID_RE.fullmatch(str(cut_id or "")):
+        raise ShortsError("Unknown Short.")
+    raw = project.data.get("shorts") or {}
+    rec = next((f for f in (raw.get("files") or []) if isinstance(f, dict) and f.get("id") == cut_id), None)
+    plan = next((c for c in (raw.get("plan") or []) if isinstance(c, dict) and c.get("id") == cut_id), None)
+    if not rec or not plan:
+        raise ShortsError("Cut that Short before uploading it.")
+    rel = str(rec.get("path") or "")
+    path = (project.dir / rel).resolve()
+    root = project.dir.resolve()
+    if root not in path.parents or not rel.startswith("shorts/"):
+        raise ShortsError("That Short file is missing.")
+    spec = describe_upload(plan, episode_title=project.data.get("title") or "",
+                           full_url=raw.get("full_url") or plan.get("end_url") or "", privacy=privacy)
+    facts = file_facts(path, rec, probe=probe)
+    problems = upload_blockers(spec, facts)
+    if problems:
+        raise ShortsError(" ".join(problems))
+    upload_id = f"short-{cut_id}-{int(time.time())}"
+    result = _call_upload(path, spec, upload_id, upload)
+    video_id = (result or {}).get("video_id") or ""
+    saved = {"video_id": video_id, "video_url": (result or {}).get("video_url") or "",
+             "privacy": spec["privacy_status"], "at": time.time()}
+    with project.lock:
+        shorts = dict(project.data.get("shorts") or {})
+        files = []
+        for f in shorts.get("files") or []:
+            row = dict(f)
+            if row.get("id") == cut_id:
+                row["upload"] = saved
+            files.append(row)
+        shorts["files"] = files
+        project.data["shorts"] = shorts
+        project.save()
+    return {"video_id": video_id, "video_url": saved["video_url"], "privacy": saved["privacy"], "id": cut_id}
+
+
+def _call_upload(path: Path, spec: dict, upload_id: str, upload: Optional[Callable]):
+    if upload is not None:
+        return upload({"path": str(path), "metadata": spec, "upload_id": upload_id, "notify_subscribers": False})
+    try:
+        from youtube_publisher import YouTubeMetadata, upload_video
+    except Exception as e:
+        raise ShortsError("YouTube upload is not available in this app build.") from e
+    meta = YouTubeMetadata(
+        title=spec["title"], description=spec["description"], tags=list(spec["tags"]),
+        hashtags=list(spec["hashtags"]), privacy_status=spec["privacy_status"],
+        contains_synthetic_media=True, made_for_kids=False)
+    return upload_video(str(path), meta, upload_id, notify_subscribers=False)
+
+
+def public_state(project) -> dict:
+    raw = project.data.get("shorts") if isinstance(project.data.get("shorts"), dict) else {}
+    files = []
+    for f in raw.get("files") or []:
+        if not isinstance(f, dict):
+            continue
+        files.append({
+            "id": f.get("id"), "path": f.get("path") or "", "seconds": f.get("seconds"),
+            "width": f.get("width"), "height": f.get("height"), "upload": f.get("upload") or None,
+        })
+    plan = []
+    for c in raw.get("plan") or []:
+        if not isinstance(c, dict):
+            continue
+        plan.append({k: c.get(k) for k in
+                     ("id", "role", "start", "end", "seconds", "title", "why", "slide", "end_line", "end_url")})
+    return {
+        "plan": plan, "files": files, "source": raw.get("source") or "",
+        "full_url": raw.get("full_url") or "", "note": raw.get("note") or "",
+    }
