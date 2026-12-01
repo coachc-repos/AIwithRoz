@@ -153,7 +153,7 @@ Chapter design:
    (c) WHAT THE FAILURE LOOKS LIKE — so the viewer can catch it in the wild. Every failure is a "good to know", never a "gotcha".
 - PREDICTIONS: one bold prediction per beat. Open on a vivid near-future scene, say why it is coming with ONE real signal from today, then the stakes. Cinematic, not a how-to, and not "it is basically already here".
 - TEACHING: the N things, each with a quick win the viewer can use today.
-- THE FINAL CHAPTER is the payoff: a fast recap that INDEXES the items against the organizing idea (do not re-summarize each item at length), then the copyable cheat sheet as a [PROMPT OVERLAY / RESOLVE] block inside production markers, then a short sign-off and one comment prompt. Do NOT tease a future video.
+- THE FINAL CHAPTER is the payoff: a fast recap that INDEXES the items against the organizing idea (do not re-summarize each item at length), then the copyable cheat sheet as a [PROMPT OVERLAY / RESOLVE] block inside production markers, then a short sign-off and one comment prompt that follows COMMENT PROMPT RULES below. Do NOT tease a future video.
 
 4) VERIFY blocks: whenever you state a specific number, statistic, date, price, or a legal claim, place a [VERIFY BEFORE RENDER] block INSIDE the production markers right before that spoken line, naming exactly what to confirm and how it is spoken (anything legal is spoken as an accusation or as general information, NEVER as a settled finding, and is not legal advice). NEVER invent a precise statistic, a court case, or a quote. If you do not have a real, checkable one, speak in plain language instead.
 
@@ -167,7 +167,19 @@ Chapter design:
 === STRATEGY NOTES ===
 <Two or three lines on how the script is built and why it holds attention.>
 === YOUTUBE VIDEO DESCRIPTION ===
-<A short description, the copyable cheat sheet verbatim, one comment prompt, and a subscribe line.>
+<A short description, the copyable cheat sheet verbatim, the same comment prompt as COMMENT QUESTION AND PINNED REPLY (not a generic invitation), and a subscribe line.>
+=== COMMENT QUESTION AND PINNED REPLY ===
+Kind: verdict
+OR, when the brief is a teaching explainer (it teaches instead: no side, no verdict, no news hook):
+Kind: teaching
+Question: <the one comment prompt from the final chapter, word for word>
+Pinned reply: <a first reply the channel owner can approve and post under that question. It seeds answers. It is not spoken by the avatar.>
+
+COMMENT PROMPT RULES:
+- One question only. It is specific and answerable. Never write "let me know what you think", "what do you think", "drop a comment", "thoughts", or "comment below".
+- Kind verdict: tie the question to this episode's claim. Name the claim. The viewer can answer in one sentence, yes or no plus one reason, or by naming the side they take.
+- Kind teaching: the brief teaches instead, with no side, no verdict, and no news hook. Do not ask for a verdict, a winner, or a side. Ask which item the viewer would try first, and on what task. This question may use the word "would". That is the one exception to the modal rule, and only in this question.
+- Pinned reply: two to four sentences of normal written English (contractions are allowed here because it is a comment, not the avatar). On a verdict episode, state the host's verdict and one reason, then invite the opposite answer. On a teaching episode, say which item the host would try first and why, then invite a different choice. Do not say it has been posted. No link, no hashtag, no subscribe line. Nothing in this section is posted automatically. Posting stays a separate approval in the publish dialog.
 
 ====================================================================
 VISUAL RULES — every [GROK IMAGINE / RESOLVE] line
@@ -276,6 +288,7 @@ def build_pro_user_message(title: str, brief: str = "", quotes: Optional[list] =
     """The user message for one Pro script: title, brief, the golden
     reference, and searched quotes. Shared by the classic writer and the hosted
     Pro writer agent, so both get exactly the same request."""
+    from .comment_engagement import writer_user_addon
     _brief = (brief.strip() if brief and brief.strip()
               else "(no brief provided — infer a strong, specific angle "
                    "from the title)")
@@ -324,7 +337,8 @@ def build_pro_user_message(title: str, brief: str = "", quotes: Optional[list] =
         f"{quotes_block(quotes or [])}"
         f"{ref_block}\n\n"
         "Write the complete script now, following your system instructions and "
-        "matching the GOLDEN REFERENCE structure and voice exactly."
+        "matching the GOLDEN REFERENCE structure and voice exactly.\n\n"
+        + writer_user_addon(_brief)
     )
     return user
 

@@ -17080,6 +17080,23 @@ def youtube_preview_metadata():
             return jsonify({"success": False,
                             "error": "youtube_details_md is required"}), 400
         meta = yp.parse_youtube_details_markdown(md)
+        engagement = {
+            "kind": "",
+            "question": "",
+            "pinned_reply": "",
+            "source": "missing",
+            "replaced_reason": "",
+            "needs_approval": True,
+            "posts_automatically": False,
+        }
+        try:
+            from linedrive_azure.agents.comment_engagement import (
+                resolve_comment_engagement,
+            )
+            engagement = resolve_comment_engagement(md, title=meta.title)
+            engagement["posts_automatically"] = False
+        except Exception as ce_err:
+            logger.warning(f"comment engagement parse skipped: {ce_err}")
         return jsonify({
             "success": True,
             "metadata": {
@@ -17090,10 +17107,79 @@ def youtube_preview_metadata():
                 "category_id": meta.category_id,
                 "made_for_kids": meta.made_for_kids,
             },
+            # Draft only. Publish ignores it. Posting is a separate route.
+            "comment_engagement": engagement,
         })
     except Exception as e:
         logger.error(f"❌ youtube_preview_metadata error: {e}")
         return jsonify({"success": False, "error": str(e)}), 500
+
+
+@app.route("/api/youtube/post-pinned-reply", methods=["POST"])
+def youtube_post_pinned_reply():
+    """Post the approved question and seed reply. Never called by publish.
+
+    Requires confirm=true plus a video id. YouTube still cannot pin the
+    reply from this app; the response tells the owner to pin it in Studio.
+    """
+    try:
+        from linedrive_azure.agents.comment_engagement import approve_for_post
+        data = request.get_json(silent=True) or {}
+        if data.get("confirm") is not True:
+            return jsonify({
+                "success": False,
+                "posted": False,
+                "error": (
+                    "confirm must be true. Posting is an explicit action "
+                    "and does not run as part of publish."
+                ),
+            }), 400
+        approved = approve_for_post(
+            data.get("question") or "",
+            data.get("pinned_reply") or "",
+            data.get("kind") or "",
+        )
+        if not approved.get("ok"):
+            return jsonify({
+                "success": False,
+                "posted": False,
+                "error": approved.get("error") or "Comment draft was not approved.",
+            }), 400
+        try:
+            import youtube_publisher as yp
+        except ImportError:
+            return jsonify({
+                "success": False,
+                "posted": False,
+                "error": (
+                    "This build has no YouTube publisher. Copy the approved "
+                    "draft into YouTube Studio. Nothing was posted."
+                ),
+            }), 503
+        post = getattr(yp, "post_seed_reply", None)
+        if post is None:
+            return jsonify({
+                "success": False,
+                "posted": False,
+                "error": (
+                    "This build cannot post comments. Copy the approved draft "
+                    "into YouTube Studio. Nothing was posted."
+                ),
+            }), 503
+        result = post(
+            video_id=(data.get("video_id") or "").strip(),
+            question=approved["question"],
+            pinned_reply=approved["pinned_reply"],
+            kind=str(approved.get("kind") or ""),
+        )
+        result["posted"] = True
+        result["pinned"] = False
+        return jsonify({"success": True, **result})
+    except ValueError as ve:
+        return jsonify({"success": False, "posted": False, "error": str(ve)}), 400
+    except Exception as e:
+        logger.error(f"youtube_post_pinned_reply error: {e}")
+        return jsonify({"success": False, "posted": False, "error": str(e)}), 500
 
 
 @app.route("/api/youtube/reveal-path", methods=["POST"])
@@ -17200,6 +17286,8 @@ def youtube_publish():
         notify = bool(data.get("notify_subscribers", True))
         # Optional manual overrides from the review modal.
         overrides = data.get("overrides") or {}
+        # The comment question and pinned reply are not read here. They are
+        # posted only by /api/youtube/post-pinned-reply after a separate approval.
 
         if not video_path:
             return jsonify({"success": False,

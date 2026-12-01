@@ -77,6 +77,7 @@ class YouTubeUploadDetailsAgentClient(BaseAgentClient):
         primary_keywords: List[str] = None,
         channel_focus: str = None,
         timeout: int = 300,
+        idea_format: str = "",
     ) -> Dict[str, Any]:
         """
         Generate comprehensive YouTube upload details from script content
@@ -89,6 +90,8 @@ class YouTubeUploadDetailsAgentClient(BaseAgentClient):
             primary_keywords: List of primary keywords to focus on (optional)
             channel_focus: Channel focus/niche (e.g., "productivity", "tech reviews")
             timeout: Maximum time to wait for response
+            idea_format: Optional idea format. "explainer" forces a teaching
+                question ("which would you try first") instead of a verdict.
 
         Returns:
             Dictionary containing all YouTube upload details
@@ -130,6 +133,9 @@ class YouTubeUploadDetailsAgentClient(BaseAgentClient):
 
         print(
             f"📊 Client-side validation: {word_count} words = {calculated_duration} estimated duration")
+
+        from .comment_engagement import upload_details_section
+        comment_block = upload_details_section(idea_format)
 
         # Build video length context (only user-provided target, not our calculation)
         length_context = ""
@@ -310,6 +316,8 @@ class YouTubeUploadDetailsAgentClient(BaseAgentClient):
         - Optional: mention if there's a poll worth attaching (e.g. "Which tool do you use?")
         Provide the post text inside a fenced code block so it's easy to copy.
 
+        {comment_block}
+
         ## 💡 ADDITIONAL NOTES
         Provide upload tips:
         - Best posting times
@@ -408,6 +416,7 @@ class YouTubeUploadDetailsAgentClient(BaseAgentClient):
         - [ ] Visibility = Private/Unlisted (Public toggle is done in YouTube Studio)
         - [ ] Community post ready to publish day-of
         - [ ] First comment ready to pin after publish
+        - [ ] Comment question is specific (a verdict, or which to try first on a teaching explainer) and the pinned-reply draft is filled in for approval
 
         CRITICAL REQUIREMENTS:
         1. Extract ALL tools/resources mentioned in the script with accurate URLs
@@ -500,13 +509,14 @@ class YouTubeUploadDetailsAgentClient(BaseAgentClient):
                 "below. Please generate the same set of markdown sections as "
                 "before (file name, title, description with timestamps, tags, "
                 "thumbnail concept, category, playlists, end-screen, prompts "
-                "mentioned, community post, studio details, ad suitability, "
+                "mentioned, community post, comment question and pinned reply, studio details, ad suitability, "
                 "monetization, cards, visibility, pre-publish checklist). "
                 "This is standard YouTube SEO/metadata work — nothing else.\n\n"
                 f"SCRIPT TITLE: {script_title}\n"
                 f"TARGET AUDIENCE: {target_audience}{keyword_context}{channel_context}{length_context}\n\n"
                 "TRANSCRIPT:\n"
-                f"{script_content}"
+                f"{script_content}\n\n"
+                f"{comment_block}"
             )
             print("⚠️ Agent returned a refusal — retrying once with softer framing…")
             retry_thread = self.create_thread()
