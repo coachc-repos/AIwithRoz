@@ -12,10 +12,14 @@ This path defaults to 25-35 spoken words.
 
 from linedrive_azure.agents.base_agent_client import BaseAgentClient
 from linedrive_azure.agents.hook_length import (
+    HOOK_DURATION_NOTE,
     HOOK_RANGE_AGENT,
+    HOOK_RANGE_PRO,
+    format_hook_range,
     hook_length_prompt_clause,
     resolve_hook_words,
 )
+from linedrive_azure.speaking_pace import HEYGEN_WPM, words_for_minutes
 import re
 import logging
 
@@ -42,8 +46,9 @@ HOOK REQUIREMENTS (GENERATE 3 VARIATIONS):
 - Each hook should be unique but equally effective
 - Open with a beat that stops the scroll, using one of the proven patterns
 - Include a pattern interrupt in the middle
-- End with a commitment statement
+- End with a commitment statement. That last sentence is the payoff
 - {hook_clause}
+- {enforcer_clause}
 - Reference specific elements from the script
 - Match the video's tone and audience level
 
@@ -59,6 +64,7 @@ OPENING STATEMENT REQUIREMENTS:
 - Explain what the video is about
 - Tease all major chapter topics to maintain watch time
 - Total: 45-60 words spoken naturally
+- If this opening still sits inside the first 15 seconds, it follows the same hedge ban as the hook. Do not start it with "this video covers", "in this video", or "welcome"
 
 THUMBNAIL HOOK REQUIREMENTS:
 - Return THREE thumbnail hook text options that can be used directly in thumbnail generation
@@ -157,6 +163,226 @@ YOUTUBE STRATEGY ALIGNMENT:
 - Overall tone: [Match description]
 """
 
+# Christian is flexible on hook duration. Both HOOK_RANGE_AGENT (25-35 spoken
+# words) and HOOK_RANGE_PRO (40-55 spoken words) are acceptable, and hook_words
+# can tune the episode. Do not hardcode one hook length in these checks.
+# The proof stack is the first 30 seconds and hedges are banned before 15
+# seconds. Both windows are spoken time at HEYGEN_WPM via words_for_minutes,
+# not a second words-per-minute number. Either documented range fits inside
+# the 30-second window, so the same checks apply to both.
+PROOF_WINDOW_S = 30.0
+HEDGE_WINDOW_S = 15.0
+# A stack is more than one concrete claim. Seven cards in 35 seconds is the
+# reference picture; a 25-word hook cannot hold that, so the floor stays at
+# two and both ranges can pass it.
+MIN_PROOF_POINTS = 2
+
+_SENTENCE_SPLIT = re.compile(r"(?<=[.!?])\s+|\n+")
+_NUMBER_WORD = (
+    "one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|"
+    "fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|"
+    "fifty|sixty|seventy|eighty|ninety|hundred|thousand|million|billion|trillion|"
+    "dozen|half|percent"
+)
+_CONCRETE = re.compile(
+    rf"\$?\d[\d,]*(?:\.\d+)?%?|\b(?:{_NUMBER_WORD})\b|[\"“][^\"”]{{2,}}[\"”]",
+    re.I,
+)
+_PROPER = re.compile(r"\b[A-Z][a-zA-Z0-9]{2,}\b")
+_NOT_NAME = {
+    "The", "This", "That", "These", "Those", "And", "But", "You", "Your",
+    "Our", "Here", "What", "Why", "How", "When", "There", "Then", "They",
+    "Their", "Now", "Today", "Welcome", "Let", "Just", "Not", "For", "With",
+    "From", "After", "Before", "About", "Into", "Over", "Most", "Some",
+    "Any", "Every", "Each", "One", "Two", "Three", "Four", "Five", "Six",
+    "Seven", "Eight", "Nine", "Ten", "Host", "Hook",
+}
+# Same modals the plain-speech rules ban, plus the soft openers the newest
+# video used ("this video covers", then a hedge). "May" the month is not one.
+_HEDGE_WORD = re.compile(
+    r"\b(?:should|would|might|could|maybe|perhaps|possibly|probably|welcome)\b|\bmay\b",
+    re.I,
+)
+_HEDGE_PHRASE = re.compile(
+    r"\b(?:i think|i guess|sort of|kind of|this video covers|in this video|"
+    r"welcome to|let me explain|there are other|other bot tools)\b",
+    re.I,
+)
+_MONTH_MAY = re.compile(
+    r"\bMay\b(?=\s+(?:\d|of\b|this\b|last\b|next\b))|"
+    r"\b(?:in|by|since|until|early|late|mid)\s+May\b"
+)
+_IDENT = re.compile(
+    r"\b(?:ai with roz|i am roz|i'm roz|welcome to (?:the|my) channel|"
+    r"like and subscribe|hit subscribe)\b",
+    re.I,
+)
+_PAYOFF = re.compile(
+    r"\b(?:that is why|here is why|this is why|the point is|by the end|"
+    r"you will (?:see|learn|know)|the payoff)\b",
+    re.I,
+)
+_HOST_LABEL = re.compile(r"^(?:Host|Roz)\s*:\s*", re.I)
+_PRODUCTION = re.compile(r"\[[^\]]{0,400}\]")
+
+
+def words_in_seconds(seconds: float) -> int:
+    """Spoken words that fit in `seconds` at HEYGEN_WPM.
+
+    words_for_minutes is the one clock. This does not define a new rate.
+    """
+    if HEYGEN_WPM <= 0:
+        raise RuntimeError("HEYGEN_WPM is not set")
+    return words_for_minutes(float(seconds) / 60.0)
+
+
+def hook_enforcer_prompt_clause() -> str:
+    """The opening rules, in seconds, with both hook ranges named.
+
+    The word counts are the 15-second and 30-second windows at HEYGEN_WPM.
+    They are not a target hook length.
+    """
+    hedge_n = words_in_seconds(HEDGE_WINDOW_S)
+    proof_n = words_in_seconds(PROOF_WINDOW_S)
+    return (
+        "Proof-point stack: put concrete proof points (a number, a name, or a "
+        "quote, one point per sentence) in the first "
+        f"{PROOF_WINDOW_S:.0f} seconds (about {proof_n} spoken words at the "
+        "avatar pace). One point is one sentence. No hedges in the first "
+        f"{HEDGE_WINDOW_S:.0f} seconds (about {hedge_n} spoken words): do not "
+        "use should, would, may, might, could, maybe, perhaps, possibly, "
+        "probably, \"I think\", \"this video covers\", \"in this video\", or "
+        "\"welcome\" in that opening. The last sentence of the hook is the "
+        "payoff. Do not say the channel name or \"I am Roz\" before that "
+        f"payoff. {HOOK_DURATION_NOTE} These checks apply to both "
+        f"{format_hook_range(HOOK_RANGE_AGENT)} and "
+        f"{format_hook_range(HOOK_RANGE_PRO)}; do not lock the hook to one length."
+    )
+
+
+def _spoken(text: str) -> str:
+    text = _PRODUCTION.sub(" ", text or "")
+    text = _HOST_LABEL.sub("", text.strip())
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def leading_words(text: str, count: int) -> str:
+    """The prefix of `text` that holds the first `count` spoken words."""
+    if count <= 0 or not (text or "").strip():
+        return ""
+    spans = list(re.finditer(r"\S+", text))
+    if len(spans) <= count:
+        return text.strip()
+    return text[:spans[count - 1].end()].strip()
+
+
+def _sentences(text: str) -> list:
+    return [p.strip() for p in _SENTENCE_SPLIT.split(text or "") if p.strip()]
+
+
+def _is_proof_sentence(sentence: str) -> bool:
+    if _IDENT.search(sentence):
+        return False
+    if len(sentence.split()) < 3:
+        return False
+    if _CONCRETE.search(sentence):
+        return True
+    return any(name not in _NOT_NAME for name in _PROPER.findall(sentence))
+
+
+def find_proof_points(text: str) -> list:
+    """Concrete claims in `text`: a number, a name, or a quote, one per sentence."""
+    points = []
+    for sentence in _sentences(text):
+        for clause in (c.strip() for c in sentence.split(";")):
+            if clause and _is_proof_sentence(clause):
+                points.append(clause)
+    return points
+
+
+def find_hedges(text: str) -> list:
+    """Hedge words and soft openers in `text`. The month May is not a hedge."""
+    month = [m.span() for m in _MONTH_MAY.finditer(text or "")]
+    found = []
+    for match in _HEDGE_WORD.finditer(text or ""):
+        span = match.span()
+        if match.group(0).lower() == "may" and any(not (span[1] <= a or span[0] >= b) for a, b in month):
+            continue
+        found.append(match.group(0).lower())
+    found.extend(m.group(0).lower() for m in _HEDGE_PHRASE.finditer(text or ""))
+    return found
+
+
+def logo_before_payoff(hook_text: str) -> dict:
+    """Channel ident that lands before the payoff sentence.
+
+    The payoff is the last sentence that states the promise, or the last
+    sentence of the hook when none is marked. An ident on that last sentence
+    with nothing before it still counts: the logo took the payoff's place.
+    """
+    sentences = _sentences(_spoken(hook_text))
+    marked = [i for i, sentence in enumerate(sentences) if _PAYOFF.search(sentence)]
+    if marked:
+        payoff_at = marked[-1]
+    elif sentences:
+        payoff_at = len(sentences) - 1
+    else:
+        payoff_at = 0
+    early = []
+    for sentence in sentences[:payoff_at]:
+        match = _IDENT.search(sentence)
+        if match:
+            early.append(match.group(0))
+    if sentences and _IDENT.search(sentences[payoff_at]) and not marked and payoff_at == 0:
+        early.append(_IDENT.search(sentences[0]).group(0))
+    return {
+        "payoff": sentences[payoff_at] if sentences else "",
+        "early": early,
+    }
+
+
+def enforce_hook(text: str, *, opening: str = "", hook_words=None) -> dict:
+    """Proof points, hedges, and logo timing for one spoken hook.
+
+    `hook_words` selects the episode range (HOOK_RANGE_AGENT, HOOK_RANGE_PRO,
+    or an override) and is reported. It does not change the pass bar: a hook
+    in either documented range can pass. Length outside the selected range is
+    reported and is not itself a failure. Failing takes a thin proof stack
+    in the first 30 seconds, a hedge in the first 15 seconds, or the channel
+    name before the payoff.
+    """
+    selected = resolve_hook_words(hook_words, default=HOOK_RANGE_AGENT)
+    hook = _spoken(text)
+    joined = " ".join(part for part in (hook, _spoken(opening)) if part)
+    proof_budget = words_in_seconds(PROOF_WINDOW_S)
+    hedge_budget = words_in_seconds(HEDGE_WINDOW_S)
+    points = find_proof_points(leading_words(joined, proof_budget))
+    hedges = find_hedges(leading_words(joined, hedge_budget))
+    logo = logo_before_payoff(hook)
+    word_count = len(re.findall(r"\S+", hook))
+    in_selected = selected[0] <= word_count <= selected[1]
+    in_any = any(lo <= word_count <= hi for lo, hi in (HOOK_RANGE_AGENT, HOOK_RANGE_PRO))
+    ok = len(points) >= MIN_PROOF_POINTS and not hedges and not logo["early"]
+    return {
+        "ok": ok,
+        "hook_words": [selected[0], selected[1]],
+        "word_count": word_count,
+        "in_selected_range": in_selected,
+        "in_documented_range": in_any,
+        "wpm": HEYGEN_WPM,
+        "proof_window_s": PROOF_WINDOW_S,
+        "hedge_window_s": HEDGE_WINDOW_S,
+        "proof_window_words": proof_budget,
+        "hedge_window_words": hedge_budget,
+        "proof_points": points,
+        "proof_points_needed": MIN_PROOF_POINTS,
+        "hedges": hedges,
+        "logo_before_payoff": logo["early"],
+        "payoff": logo["payoff"],
+        "note": HOOK_DURATION_NOTE,
+    }
+
+
 def build_hook_request_message(
     script_content: str,
     script_title: str,
@@ -175,6 +401,7 @@ def build_hook_request_message(
         video_length=video_length,
         script_content=script_content,
         hook_clause=hook_clause,
+        enforcer_clause=hook_enforcer_prompt_clause(),
     )
 
 
@@ -197,7 +424,8 @@ class HookAndSummaryAgentClient(BaseAgentClient):
             "capabilities": [
                 "Attention-grabbing hooks with pattern interrupts",
                 "Comprehensive summaries with CTAs",
-                "YouTube retention optimization"
+                "YouTube retention optimization",
+                "Hook enforcer: proof points in the first 30 seconds, no hedges before 15 seconds, channel name after the payoff",
             ]
         }
 
@@ -412,6 +640,12 @@ class HookAndSummaryAgentClient(BaseAgentClient):
             "flow_analysis": flow_analysis,
             "thumbnail_hook_text": thumbnail_hook_text,
             "thumbnail_hook_text_options": thumbnail_hook_text_options,
+            # Same checker for either hook range. Empty options simply fail it.
+            "hook_enforcement": [
+                enforce_hook(hook1_text, opening=opening_statement, hook_words=hook_words),
+                enforce_hook(hook2_text, opening=opening_statement, hook_words=hook_words),
+                enforce_hook(hook3_text, opening=opening_statement, hook_words=hook_words),
+            ],
             "full_response": response_text,
             "script_title": script_title,
             "audience": target_audience,
