@@ -14613,13 +14613,13 @@ Thank you for watching!`;
             const ocr = s.ocr || {};
             const engine = ocr.azure ? 'Azure Document Intelligence' : (ocr.tesseract ? 'Tesseract' : (ocr.rapidocr ? 'RapidOCR' : 'none installed'));
             let html = '<div class="xv-item"><span class="xv-label">Article screenshot</span>'
-                + '<div style="color:#64748b; font-size:0.78em; margin:2px 0 8px;">Upload a PNG, JPEG or WebP, paste an image from the clipboard while this tab is open, or paste an article URL and capture it. The image is saved in this project, like a logo. OCR (' + _xvEsc(engine) + ') reads the lines. Click a line to keep or drop it. Suggested lines match this slide’s narration.</div>'
+                + '<div style="color:#64748b; font-size:0.78em; margin:2px 0 8px;">Upload a PNG, JPEG or WebP, paste an image from the clipboard while this tab is open, or paste an article URL or an X post and capture it. An X post (x.com or twitter.com/status) is saved as a proof card: the line the narration cites is highlighted, and the card is placed on that slide. A quote slide keeps the card in its left pane. OCR (' + _xvEsc(engine) + ') reads article screenshots. Click a line to keep or drop it.</div>'
                 + '<form onsubmit="xvArticleUpload(event)" style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">'
                 + '<input id="xvArtFile" type="file" accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp" class="xv-input" style="flex:1; min-width:160px;"' + dis + '>'
                 + '<button class="xv-btn small primary" type="submit"' + dis + '>Upload</button></form>'
-                + '<div style="display:flex; gap:6px; margin-top:8px;"><input id="xvArtUrl" class="xv-input" placeholder="https://… article URL" onkeydown="if (event.key===\'Enter\') xvArticleCapture()">'
+                + '<div style="display:flex; gap:6px; margin-top:8px;"><input id="xvArtUrl" class="xv-input" placeholder="Article URL or X post (https://x.com/name/status/…)" onkeydown="if (event.key===\'Enter\') xvArticleCapture()">'
                 + '<button class="xv-btn small" type="button" onclick="xvArticleCapture()"' + dis + '>Capture</button></div>'
-                + '<div style="color:#64748b; font-size:0.75em; margin-top:6px;">If capture fails or the page is paywalled, upload a screenshot. The picture is never redrawn; underlines sit on top of it.</div></div>';
+                + '<div style="color:#64748b; font-size:0.75em; margin-top:6px;">If capture fails, the post is unavailable, or the page is paywalled, upload a screenshot. Underlines sit on top of the picture.</div></div>';
             const slides = s.slides || [];
             const slideOpts = '<option value="">Not on a slide</option>' + slides.map(m => '<option value="' + _xvEsc(m.id) + '">' + _xvEsc(m.id) + '</option>').join('');
             arts.forEach(a => {
@@ -14643,7 +14643,9 @@ Thank you for watching!`;
                             + (on ? 'rgba(245,184,61,0.28)' : 'transparent') + '; border:' + (on ? '2px solid #f5b83d' : '1px solid rgba(148,163,184,0.85)') + ';"></button>';
                     }).join('')
                     + '</div><div style="color:#64748b; font-size:0.75em; margin-top:4px;">' + (a.lines || []).length + ' lines'
-                    + (a.ocr ? ' · ' + _xvEsc(a.ocr) : '') + (suggested.size ? ' · ' + suggested.size + ' match the narration' : '') + '</div></div>';
+                    + (a.source === 'x' ? ' · proof card' : (a.ocr ? ' · ' + _xvEsc(a.ocr) : ''))
+                    + (a.key_phrase ? ' · cites ' + _xvEsc(a.key_phrase) : '')
+                    + (suggested.size ? ' · ' + suggested.size + ' match the narration' : '') + '</div></div>';
             });
             el.innerHTML = html;
         }

@@ -12921,7 +12921,7 @@ def explainer_article(pid):
         slides = p.compile().get("slides") or []
     try:
         if action == "capture":
-            _xa.add_captured(p, (data.get("url") or "").strip())
+            _xa.add_captured(p, (data.get("url") or "").strip(), slides)
         elif action == "lines":
             _xa.set_chosen(p, (data.get("id") or "").strip(), data.get("chosen") or [])
         elif action == "assign":
