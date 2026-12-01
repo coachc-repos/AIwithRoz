@@ -27,6 +27,8 @@ FALLBACK_BETA = "server-side-fallback-2026-07-01"
 DEFAULT_PEOPLE = ["Elon Musk", "Dwarkesh Patel", "Dario Amodei", "Sam Altman"]
 DEFAULT_DAYS = 90
 PER_PERSON = 3                  # videos read per person
+PER_SOURCE = 4                  # videos read per source channel (the topic's first, then its latest)
+SOURCE_DAYS = 365               # a source's own channel is searched further back
 TRANSCRIPT_CHARS = 28000        # of each transcript sent to Claude (the start of a long interview)
 LINE_SECONDS = 15.0             # transcript lines are grouped into ~15 s rows with a [mm:ss] time
 MOMENT_MIN, MOMENT_MAX = 4.0, 60.0
@@ -54,6 +56,44 @@ def queries(people: list) -> list:
             q = f"{name} interview"
         out.append({"person": name, "q": q})
     return out
+
+
+# Sources (user, 2026-11-30): "find and download clips based on the main topics of
+# the script ... we highlight Artificial Analysis as the source of the benchmarks
+# so if there are videos specifically FROM them on youtube grab and trim relevant
+# parts", e.g. https://www.youtube.com/@ArtificialAnalysisAI. A source is a
+# YouTube channel (a link, an @handle) or a name whose channel is looked up.
+_HANDLE_RE = re.compile(r"(?:https?://)?(?:www\.|m\.)?youtube\.com/(@[\w.-]{3,40})", re.I)
+_CHANNEL_ID_RE = re.compile(r"(?:https?://)?(?:www\.|m\.)?youtube\.com/channel/(UC[\w-]{20,24})", re.I)
+
+
+def channel_ref(text: str) -> Optional[dict]:
+    """{kind: handle | id | name, value, label} for a source the user typed."""
+    raw = re.sub(r"\s+", " ", str(text or "")).strip()[:200]
+    if not raw:
+        return None
+    m = _HANDLE_RE.search(raw)
+    if m:
+        return {"kind": "handle", "value": m.group(1), "label": m.group(1)}
+    m = _CHANNEL_ID_RE.search(raw)
+    if m:
+        return {"kind": "id", "value": m.group(1), "label": m.group(1)}
+    if re.fullmatch(r"@[\w.-]{3,40}", raw):
+        return {"kind": "handle", "value": raw, "label": raw}
+    if re.match(r"https?://", raw):
+        return None                     # a link that is not a channel
+    return {"kind": "name", "value": raw[:80], "label": raw[:80]}
+
+
+def suggest_sources(data: Optional[dict]) -> list:
+    """The organizations the script names (its brand logos: "Artificial Analysis",
+    "LMArena", ...): their own channels may have videos worth clipping."""
+    out = []
+    for rec in ((data or {}).get("logos") or {}).values():
+        name = re.sub(r"\s+", " ", str((rec or {}).get("name") or "")).strip()
+        if name and name.lower() not in {x.lower() for x in out}:
+            out.append(name[:60])
+    return out[:6]
 
 
 def clock(seconds: float) -> str:
@@ -152,12 +192,12 @@ SCHEMA = {
                        "why": {"type": "string"}}}}},
 }
 
-PROMPT = """You find clips for a narrated YouTube explainer. Below are its slides (what the narration says on each) and the transcripts of recent interviews with people the video is about, with [mm:ss] times.
+PROMPT = """You find clips for a narrated YouTube explainer. Below are its slides (what the narration says on each) and the transcripts of videos with [mm:ss] times: recent interviews with people the video is about, and videos from the sources the script cites (their own YouTube channels, marked source="...").
 
-Pick the moments worth cutting into the video: a well-known person saying, in their own words, something that backs up, sharpens or challenges what a slide's narration says. For each moment:
+Pick the moments worth cutting into the video: a well-known person saying, in their own words, something that backs up, sharpens or challenges what a slide's narration says; or a source's own video showing or explaining what a slide is about (their method, their numbers, their chart being walked through). For each moment:
 - video: the video id. start and end: seconds in that video; start on the sentence that begins the thought, end after it finishes; 6 to 45 seconds.
 - slide: the id of the slide it fits best.
-- speaker: who is talking (the guest or host by name when the transcript makes it clear).
+- speaker: who is talking (the guest or host by name when the transcript makes it clear; for a source's own video with no name given, the source's name).
 - quote: the exact words spoken, copied from the transcript (up to 45 words; trim filler but never change wording).
 - why: one line on what it adds to that slide.
 
@@ -175,10 +215,11 @@ def pick_moments(client, *, title: str, slides: list, videos: list, transcripts:
     srows = "\n".join(f'<slide id="{s["id"]}">{(s.get("spoken") or "")[:700]}</slide>' for s in slides)
     vrows = []
     for v in have:
-        vrows.append(f'<video id="{v["id"]}" person="{v.get("person", "")}" channel="{v.get("channel", "")}" '
+        src = f' source="{v["source"]}"' if v.get("source") else ""
+        vrows.append(f'<video id="{v["id"]}" person="{v.get("person", "")}" channel="{v.get("channel", "")}"{src} '
                      f'date="{v.get("published", "")[:10]}">\nTitle: {v.get("title", "")}\n'
                      f'{condensed(transcripts[v["id"]])}\n</video>')
-    user = f"VIDEO: {title}\n\nSLIDES\n{srows}\n\nINTERVIEWS\n" + "\n\n".join(vrows)
+    user = f"VIDEO: {title}\n\nSLIDES\n{srows}\n\nVIDEOS\n" + "\n\n".join(vrows)
     kwargs = dict(model=MODEL, max_tokens=16000, system=PROMPT, messages=[{"role": "user", "content": user}],
                   thinking={"type": "adaptive"},
                   output_config={"effort": EFFORT, "format": {"type": "json_schema", "schema": SCHEMA}})
@@ -269,16 +310,26 @@ def job_status(project_dir: Path) -> Optional[dict]:
 
 def start_find(project_dir: Path, *, search: Callable, client, title: str, slides: list,
                people: Optional[list] = None, days: int = DEFAULT_DAYS,
-               fetcher: Optional[Callable] = None) -> dict:
+               fetcher: Optional[Callable] = None, sources: Optional[list] = None, topic: str = "",
+               channel_search: Optional[Callable] = None, source_days: int = SOURCE_DAYS) -> dict:
     """Run a find in the background. `search(person, q, days)` returns
-    [{id, title, channel, published, seconds}] (newest interviews first)."""
+    [{id, title, channel, published, seconds}] (newest interviews first).
+    `sources` are channels (links, @handles or names): `channel_search(ref,
+    topic, days)` returns that channel's videos, the topic's first."""
     key = str(Path(project_dir).resolve())
     with _LOCK:
         if (_JOBS.get(key) or {}).get("state") == "running":
             raise InterviewError("Already looking for interview clips.")
         _JOBS[key] = {"state": "running", "message": "Searching YouTube…", "error": "", "started": time.time()}
-    people = [p for p in (people or DEFAULT_PEOPLE) if str(p).strip()][:8]
+    people = [p for p in (DEFAULT_PEOPLE if people is None else people) if str(p).strip()][:8]
+    refs = [r for r in (channel_ref(x) for x in sources or []) if r][:6] if channel_search else []
+    if not people and not refs:
+        with _LOCK:
+            _JOBS.pop(key, None)
+        raise InterviewError("Name at least one person or source to search.")
     days = max(7, min(365, int(days or DEFAULT_DAYS)))
+    source_days = max(30, min(1825, int(source_days or SOURCE_DAYS)))
+    topic = re.sub(r"\s+", " ", str(topic or "")).strip()[:120]
 
     def say(msg):
         with _LOCK:
@@ -294,8 +345,20 @@ def start_find(project_dir: Path, *, search: Callable, client, title: str, slide
                         continue
                     seen.add(v["id"])
                     videos.append({**v, "person": q["person"]})
+            for ref in refs:
+                say(f"Looking through {ref['label']}'s YouTube channel…")
+                try:
+                    found = channel_search(ref, topic, source_days) or []
+                except Exception as e:  # noqa: BLE001 - one source missing does not stop the rest
+                    say(f"{ref['label']}: {str(e)[:120]}")
+                    found = []
+                for v in found[:PER_SOURCE]:
+                    if v["id"] in seen:
+                        continue
+                    seen.add(v["id"])
+                    videos.append({**v, "person": v.get("channel") or ref["label"], "source": ref["label"]})
             if not videos:
-                raise InterviewError("YouTube found no recent interviews for those people.")
+                raise InterviewError("YouTube found no recent videos for those people or sources.")
             cache = Path(project_dir) / "working" / "interviews" / "transcripts"
             transcripts = {}
             for n, v in enumerate(videos, 1):
@@ -304,14 +367,15 @@ def start_find(project_dir: Path, *, search: Callable, client, title: str, slide
                 v["transcript"] = bool(transcripts[v["id"]])
             say(f"Claude is picking moments from {sum(1 for v in videos if v['transcript'])} transcripts…")
             got = pick_moments(client, title=title, slides=slides, videos=videos, transcripts=transcripts)
-            res = {"people": people, "days": days, "videos": videos, "moments": got["moments"],
+            res = {"people": people, "sources": [r["label"] for r in refs], "topic": topic,
+                   "days": days, "videos": videos, "moments": got["moments"],
                    "cost": usage_cost(got["usage"]), "made": time.time()}
             p = result_path(project_dir)
             p.parent.mkdir(parents=True, exist_ok=True)
             p.write_text(json.dumps(res, indent=1), encoding="utf-8")
             with _LOCK:
                 _JOBS[key] = {"state": "done", "error": "", "started": _JOBS[key]["started"],
-                              "message": f"{len(got['moments'])} moments from {len(videos)} interviews."}
+                              "message": f"{len(got['moments'])} moments from {len(videos)} videos."}
         except Exception as e:  # noqa: BLE001 - shown in the tab
             with _LOCK:
                 _JOBS[key] = {"state": "error", "message": "", "error": str(e)[:300],

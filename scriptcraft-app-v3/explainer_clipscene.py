@@ -411,19 +411,22 @@ def set_video_scene(project, iid: str, html: Optional[str]) -> dict:
 
 
 def set_video_place(project, iid: str, place: str) -> dict:
-    """📐 Arrange: where a video slide's clip plays beside its scene (any spot)."""
+    """📐 Arrange: where a video slide's clip plays (any spot; "" = large in the
+    middle). It can be placed before its scene is made (user, 2026-11-30)."""
     xv = _xv()
-    if place not in xv.SPOT_BOXES:
+    place = (place or "").strip()
+    if place and place not in xv.SPOT_BOXES:
         raise ClipSceneError("Pick one of the spots for the clip.")
 
     def edit(items):
         rec = next((v for v in items if v["id"] == iid), None)
         if rec is None or rec.get("kind") != "video":
             raise ClipSceneError("That video slide is no longer there.")
-        if not (rec.get("scene_html") and rec.get("voice") == "clip"):
-            raise ClipSceneError("Make the scene from the clip's words first: without one the clip plays large "
-                                 "in the middle.")
-        rec["place"] = place
+        if place:
+            rec["place"] = place
+        else:
+            rec.pop("place", None)
+            rec.pop("scene_place", None)
         return dict(rec)
     return xv._inserts_mutate(project, edit)
 

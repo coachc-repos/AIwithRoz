@@ -212,10 +212,14 @@ def check_any_spot() -> None:
     keep = xv.claude_call
     status = lambda *a, **k: None      # noqa: E731
     try:
-        # A video slide with no scene yet keeps its clip in the middle.
+        # A video slide's clip can take a spot before its scene is made (user 2026-11-30), and "" puts it back.
+        xc.set_video_place(xv.open_project(p.dir), vid, "upper-left")
+        assert xv._insert_clip_records(xv.open_project(p.dir))[0]["place"] == "upper-left"
+        xc.set_video_place(xv.open_project(p.dir), vid, "")
+        assert xv._insert_clip_records(xv.open_project(p.dir))[0]["place"] == xv.INSERT_PLACE
         try:
-            xc.set_video_place(xv.open_project(p.dir), vid, "upper-left")
-            raise AssertionError("placed without a scene")
+            xc.set_video_place(xv.open_project(p.dir), vid, "nowhere")
+            raise AssertionError("unknown spot")
         except xc.ClipSceneError:
             pass
         xv.claude_call = fake_claude_for("s01", [])

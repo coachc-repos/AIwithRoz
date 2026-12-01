@@ -11571,8 +11571,9 @@ def _xv_inserts_public(p) -> list:
                     "kind": rec.get("kind") or "video", "made": bool(rec.get("html")),
                     # 🎙️ A scene from the clip's words beside it (and the clip's spot then).
                     "scene": bool(rec.get("scene_html") and rec.get("voice") == "clip"), "place": rec.get("place") or "",
-                    "pane": _xv.clip_pane(rec.get("place") or "", clip.get("width") or 1920, clip.get("height") or 1080)
-                    if rec.get("scene_html") and rec.get("place") else None,
+                    # Where its clip plays: its spot, or large in the middle.
+                    "pane": _xv.clip_pane(rec.get("place") if rec.get("place") in _xv.SPOT_BOXES else _xv.INSERT_PLACE,
+                                          clip.get("width") or 1920, clip.get("height") or 1080),
                     # A new slide's presenter: where, and whether her clip is made from the current voice.
                     "host_layout": (rec.get("host") or {}).get("layout") or "",
                     "host_frame": (rec.get("host") or {}).get("frame") or "",
@@ -11897,8 +11898,13 @@ def explainer_preview(pid):
     film_look = _xv.project_look(p)
     quote_title = urllib.parse.quote(p.data.get("title") or "")
 
-    def _clip_url(rel, _pid=pid, _title=quote_title):
-        return f"/api/explainer/{_pid}/file?title={_title}&path={urllib.parse.quote(rel)}"
+    def _clip_url(rel, _pid=pid, _title=quote_title, _dir=p.dir):
+        # The file's time: a clip cut again (a new volume, a new trim) is fetched again.
+        try:
+            stamp = int((_dir / rel).stat().st_mtime)
+        except OSError:
+            stamp = 0
+        return f"/api/explainer/{_pid}/file?title={_title}&path={urllib.parse.quote(rel)}&v={stamp}"
 
     origin = request.host_url.rstrip("/")
     if not origin.startswith(("http://", "https://")):
@@ -12382,6 +12388,16 @@ def explainer_youtube(pid):
                                end=data.get("end"), label=data.get("label"))
         elif action == "audio":
             _xv.yt_set_audio(p, (data.get("id") or "").strip(), (data.get("audio") or "").strip())
+        elif action == "volume":     # the clip's own volume (dB), cut again at that level
+            try:
+                db = float(data.get("db"))
+            except (TypeError, ValueError):
+                return jsonify({"success": False, "error": "Give the volume in dB."}), 400
+            _xv.yt_update_clip(p, (data.get("id") or "").strip(), volume=db)
+        elif action == "level":      # as loud as the narration
+            _xv.yt_match_volume(p, (data.get("id") or "").strip())
+        elif action == "widen":      # an interview moment: more of it before and / or after
+            _xv_widen_section(p, (data.get("video") or "").strip(), data.get("before") or 0, data.get("after") or 0)
         elif action == "place":
             _xv.yt_set_place(p, (data.get("id") or "").strip(), (data.get("place") or "").strip())
         elif action == "assign":
@@ -12664,9 +12680,111 @@ def _xv_youtube_search(person: str, q: str, days: int, limit: int = 8) -> list:
     return out
 
 
+def _yt_data(resource: str, params: dict) -> dict:
+    """One YouTube Data API list call: the Google key when it has YouTube access,
+    else the channel's YouTube sign-in."""
+    api_key = (os.getenv("GOOGLE_API_KEY") or "").strip()
+    if api_key:
+        try:
+            import requests as _rq
+            r = _rq.get(f"https://www.googleapis.com/youtube/v3/{resource}", params={**params, "key": api_key},
+                        timeout=15)
+            if r.status_code == 200:
+                return r.json() or {}
+        except Exception as e:
+            logger.info("YouTube %s (key) failed: %s", resource, e)
+    try:
+        import youtube_publisher as yp
+        if not Path(getattr(yp, "TOKEN_PATH", "")).exists():
+            raise RuntimeError("no YouTube sign-in")
+        svc = yp._build_service()
+        return getattr(svc, resource)().list(**params).execute() or {}
+    except Exception as e:
+        raise RuntimeError("YouTube search needs YouTube access: enable the YouTube Data API for the Google "
+                           "key, or connect the channel in the YouTube tab. " + str(e)[:120])
+
+
+def _xv_youtube_channel_videos(ref: dict, topic: str, days: int, limit: int = 8) -> list:
+    """A source's own YouTube channel (user, 2026-11-30: e.g. @ArtificialAnalysisAI):
+    its videos on the script's topic first, then its latest, within `days`.
+    Shorts are left out. Each: {id, title, channel, published, seconds}."""
+    import difflib as _dl
+    from datetime import timezone, timedelta
+    kind, value = ref.get("kind"), str(ref.get("value") or "")
+    cid = value if kind == "id" else ""
+    if kind == "handle":
+        items = _yt_data("channels", {"part": "snippet", "forHandle": value}).get("items") or []
+        cid = items[0]["id"] if items else ""
+    elif kind == "name":
+        items = _yt_data("search", {"part": "snippet", "q": value, "type": "channel", "maxResults": 5}).get("items") or []
+        best, score = "", 0.0
+        for it in items:
+            name = (it.get("snippet") or {}).get("channelTitle") or (it.get("snippet") or {}).get("title") or ""
+            r = _dl.SequenceMatcher(None, name.lower(), value.lower()).ratio()
+            if r > score:
+                best, score = ((it.get("id") or {}).get("channelId") or (it.get("snippet") or {}).get("channelId") or ""), r
+        cid = best if score >= 0.55 else ""
+    if not cid:
+        raise RuntimeError(f"no YouTube channel found for {ref.get('label') or value}")
+    after = (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    base = {"part": "snippet", "channelId": cid, "type": "video", "maxResults": limit, "publishedAfter": after}
+    items = []
+    if topic:
+        items += _yt_data("search", {**base, "q": topic, "order": "relevance"}).get("items") or []
+    items += _yt_data("search", {**base, "order": "date"}).get("items") or []
+    order, snip = [], {}
+    for it in items:
+        vid = (it.get("id") or {}).get("videoId")
+        if vid and vid not in snip:
+            order.append(vid)
+            snip[vid] = it.get("snippet") or {}
+    secs = {}
+    if order:
+        try:
+            det = _yt_data("videos", {"part": "contentDetails", "id": ",".join(order[:50])}).get("items") or []
+            secs = {d["id"]: _iso_seconds((d.get("contentDetails") or {}).get("duration")) for d in det}
+        except Exception:
+            secs = {}
+    out = []
+    for vid in order:
+        if secs and secs.get(vid, 0) < 90:          # a Short
+            continue
+        sn = snip[vid]
+        out.append({"id": vid, "title": _html_unescape(sn.get("title") or "")[:160],
+                    "channel": _html_unescape(sn.get("channelTitle") or "")[:80],
+                    "published": sn.get("publishedAt") or "", "seconds": secs.get(vid, 0)})
+    return out
+
+
 def _html_unescape(s: str) -> str:
     import html as _h
     return _h.unescape(s or "")
+
+
+def _xv_widen_section(p, video_id: str, before, after) -> None:
+    """Download a wider stretch of an interview moment (in the background); its
+    clips keep their words and can then be trimmed either way."""
+    plan = _xv.yt_widen_begin(p, video_id, before, after)
+    tmp = p.dir / (plan["file"] + ".wide.mp4")
+
+    def work():
+        try:
+            def progress(frac, msg):
+                _xv.yt_update_video(p, video_id, progress=round(frac, 3), message=msg)
+            info = _xv.yt_download(plan["url"], tmp, on_progress=progress, video_id=video_id,
+                                   section=tuple(plan["section"]))
+            vid_rec = next((v for v in _xv.load_youtube(p.data)["videos"] if v.get("id") == video_id), {})
+            info["title"] = vid_rec.get("title") or info.get("title") or ""
+            _xv.yt_widen_finish(p, video_id, tmp, info, plan)
+            _xv_log(f"🎙️ Interview moment widened: {plan['old']} → {plan['section']} (+{plan['head']:.1f} s before)")
+        except Exception as e:  # noqa: BLE001 - shown on the video's row; the old stretch stays
+            try:
+                tmp.unlink(missing_ok=True)
+            except OSError:
+                pass
+            _xv.yt_widen_failed(p, video_id, str(e))
+            logger.error("❌ Widening the interview moment failed: %s", e)
+    threading.Thread(target=work, name="widen-section", daemon=True).start()
 
 
 def _xv_interview_clip(p, yt_id: str, start: float, end: float, slide: str, mode: str, place: str, label: str) -> None:
@@ -12723,10 +12841,16 @@ def explainer_interviews(pid):
             tl = p.timeline()
             for s in slides:
                 s["spoken"] = tl.window_text(s["t0"], s["t1"]) or s["spoken"]
-            people = [x.strip() for x in re.split(r"[,\n]", str(data.get("people") or "")) if x.strip()] or None
+            # People (their interviews) and sources (their own channels, e.g. @ArtificialAnalysisAI)
+            # on the script's topic. An empty people box means no people.
+            people = ([x.strip() for x in re.split(r"[,\n]", str(data.get("people") or "")) if x.strip()]
+                      if "people" in data else None)
+            sources = [x.strip() for x in re.split(r"[,\n]", str(data.get("sources") or "")) if x.strip()]
+            topic = str(data.get("topic") or p.data.get("title") or "").strip()
             _xi.start_find(p.dir, search=_xv_youtube_search, client=client, title=p.data.get("title") or "",
-                           slides=slides, people=people, days=int(data.get("days") or _xi.DEFAULT_DAYS))
-            logger.info("🎙️ Interview clips: searching for %s", people or _xi.DEFAULT_PEOPLE)
+                           slides=slides, people=people, days=int(data.get("days") or _xi.DEFAULT_DAYS),
+                           sources=sources, topic=topic, channel_search=_xv_youtube_channel_videos)
+            logger.info("🎙️ Clips: searching people %s, sources %s, topic %r", people, sources, topic)
         elif action == "clip":
             yt_id = str(data.get("video") or "")
             if not re.fullmatch(r"[\w-]{6,20}", yt_id):
@@ -12744,7 +12868,10 @@ def explainer_interviews(pid):
     except (_xi.InterviewError, _xv.YoutubeError, ValueError) as e:
         return jsonify({"success": False, "error": str(e)}), 400
     return jsonify({"success": True, "interviews": {"job": _xi.job_status(p.dir), "result": _xi.load_result(p.dir),
-                                                    "defaults": _xi.DEFAULT_PEOPLE, "days": _xi.DEFAULT_DAYS},
+                                                    "defaults": _xi.DEFAULT_PEOPLE, "days": _xi.DEFAULT_DAYS,
+                                                    # the script's own sources and topic, as a start
+                                                    "sources": _xi.suggest_sources(p.data),
+                                                    "topic": p.data.get("title") or ""},
                     **(_xv_state(p) if action == "clip" else {})})
 
 

@@ -1305,20 +1305,46 @@ def _clip_label(text) -> str:
     return re.sub(r"\s+", " ", str(text or "")).strip()[:80]
 
 
-def cut_clip_cmd(src: Path, dest: Path, start: float, end: float, *, audio: bool = True) -> list:
-    """Accurate cut: decode from the start of the file, then re-encode the range."""
+# A clip's own volume (user, 2026-11-30: "a way to vary the volume" of downloaded
+# clips): baked into the cut, so the preview and the render play the same level.
+CLIP_VOLUME_RANGE = (-24.0, 12.0)
+CLIP_PEAK_LIMIT = 0.89                 # about -1 dBFS: a boost does not clip
+
+
+def clip_volume(rec: Optional[dict]) -> float:
+    try:
+        v = float((rec or {}).get("volume_db") or 0)
+    except (TypeError, ValueError):
+        v = 0.0
+    lo, hi = CLIP_VOLUME_RANGE
+    return round(max(lo, min(hi, v)), 1)
+
+
+def clip_volume_af(gain_db: float) -> str:
+    """The filters for a clip's volume ("" at 0 dB); a boost is peak-limited."""
+    if abs(float(gain_db or 0)) < 0.05:
+        return ""
+    af = f"volume={float(gain_db):.1f}dB"
+    return af + (f",alimiter=limit={CLIP_PEAK_LIMIT}:attack=5:release=50:level=0" if gain_db > 0 else "")
+
+
+def cut_clip_cmd(src: Path, dest: Path, start: float, end: float, *, audio: bool = True,
+                 gain_db: float = 0.0) -> list:
+    """Accurate cut: decode from the start of the file, then re-encode the range
+    (at the clip's own volume)."""
     cmd = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-i", str(src),
            "-ss", f"{float(start):.3f}", "-to", f"{float(end):.3f}",
            "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p"]
-    cmd += ["-c:a", "aac", "-b:a", "160k"] if audio else ["-an"]
+    af = clip_volume_af(gain_db) if audio else ""
+    cmd += (["-af", af] if af else []) + (["-c:a", "aac", "-b:a", "160k"] if audio else ["-an"])
     cmd += ["-movflags", "+faststart", str(dest)]
     return cmd
 
 
-def _cut_range(src: Path, dest: Path, start: float, end: float, *, run=None) -> bool:
+def _cut_range(src: Path, dest: Path, start: float, end: float, *, run=None, gain_db: float = 0.0) -> bool:
     """Write the cut. Returns whether the cut has an audio track."""
     dest.parent.mkdir(parents=True, exist_ok=True)
-    cmd = cut_clip_cmd(src, dest, start, end, audio=True)
+    cmd = cut_clip_cmd(src, dest, start, end, audio=True, gain_db=gain_db)
     if run is not None:
         got = run(cmd)
         if getattr(got, "returncode", 1) != 0:
@@ -1381,7 +1407,8 @@ def yt_add_clip(project: "Project", video_id: str, start_text, end_text, label: 
     return _yt_mutate(project, add)
 
 
-def yt_update_clip(project: "Project", clip_id: str, *, start=None, end=None, label=None, run=None) -> dict:
+def yt_update_clip(project: "Project", clip_id: str, *, start=None, end=None, label=None, run=None,
+                   volume=None) -> dict:
     with project.lock:
         bundle = load_youtube(project.data)
         clip = next((c for c in bundle["clips"] if c.get("id") == clip_id), None)
@@ -1392,14 +1419,17 @@ def yt_update_clip(project: "Project", clip_id: str, *, start=None, end=None, la
                                               start=float(clip["start"]), end=float(clip["end"]))
         src = project.dir / (video.get("file") or "")
         rel = clip.get("file") or f"working/media/{clip_id}.mp4"
-        recut = abs(new_start - float(clip["start"])) > 0.001 or abs(new_end - float(clip["end"])) > 0.001
+        old_vol = clip_volume(clip)
+        new_vol = old_vol if volume is None else clip_volume({"volume_db": volume})
+        recut = (abs(new_start - float(clip["start"])) > 0.001 or abs(new_end - float(clip["end"])) > 0.001
+                 or abs(new_vol - old_vol) > 0.01)
         new_label = clip.get("label") if label is None else _clip_label(label)
         has_src_audio = bool(video.get("has_audio", True))
     has_audio = bool(clip.get("has_audio", True))
     if recut:
         if not src.is_file():
             raise YoutubeError("The downloaded video file is missing. Download it again.")
-        has_audio = _cut_range(src, project.dir / rel, new_start, new_end, run=run) and has_src_audio
+        has_audio = _cut_range(src, project.dir / rel, new_start, new_end, run=run, gain_db=new_vol) and has_src_audio
         probed = probe_video(project.dir / rel)
         if probed:
             has_audio = bool(probed["audio"])
@@ -1411,6 +1441,7 @@ def yt_update_clip(project: "Project", clip_id: str, *, start=None, end=None, la
         cur["start"], cur["end"] = new_start, new_end
         cur["seconds"] = round(new_end - new_start, 3)
         cur["label"] = new_label
+        cur["volume_db"] = new_vol
         cur["file"] = rel
         cur["has_audio"] = has_audio
         cur["status"] = "ready"
@@ -1419,6 +1450,85 @@ def yt_update_clip(project: "Project", clip_id: str, *, start=None, end=None, la
             cur["audio"] = "mute"
         return cur
     return _yt_mutate(project, edit)
+
+
+def yt_match_volume(project: "Project", clip_id: str, *, run=None) -> dict:
+    """Set a clip's volume so its sound is as loud as the narration (cut again)."""
+    bundle = load_youtube(project.data)
+    clip = next((c for c in bundle["clips"] if c.get("id") == clip_id), None)
+    if clip is None:
+        raise YoutubeError("That clip is no longer in the list.")
+    video = _video_of(bundle, clip.get("video") or "")
+    src = project.dir / (video.get("file") or "")
+    a, b = float(clip.get("start") or 0), float(clip.get("end") or 0)
+    lufs = clip_loudness(src, a, max(0.2, b - a)) if src.is_file() else None
+    if lufs is None:
+        raise YoutubeError("That clip has no sound to level.")
+    lo, hi = CLIP_VOLUME_RANGE
+    gain = max(lo, min(hi, BOOKEND_TARGET_LUFS - lufs))
+    after = clip_loudness(src, a, max(0.2, b - a), clip_volume_af(gain))      # the limiter takes a little off
+    if after is not None:
+        gain = max(lo, min(hi, gain + (BOOKEND_TARGET_LUFS - after)))
+    return yt_update_clip(project, clip_id, volume=round(gain * 2) / 2, run=run)
+
+
+# Interview moments are downloaded as just that stretch: "More before / after"
+# gets a wider stretch (user, 2026-11-30: "trim down more if it wasn't trimmed
+# at the right spot"). The clips keep their words: their times move with it.
+SECTION_MORE = 5.0
+SECTION_MAX = 15 * 60
+
+
+def yt_widen_begin(project: "Project", video_id: str, before: float, after: float) -> dict:
+    """Mark a section download for a wider stretch: {url, section (new), head
+    (seconds added before), file}. The old file stays until the new one is in."""
+    before, after = max(0.0, min(120.0, float(before or 0))), max(0.0, min(120.0, float(after or 0)))
+    if before + after < 0.5:
+        raise YoutubeError("Ask for at least half a second more.")
+
+    def edit(bundle, _vid=video_id):
+        v = _video_of(bundle, _vid)
+        sec = v.get("section")
+        if not (isinstance(sec, list) and len(sec) == 2 and v.get("url")):
+            raise YoutubeError("Only an interview moment can be widened: the whole video is already here.")
+        if v.get("status") != "ready":
+            raise YoutubeError("Wait for this video to finish downloading.")
+        a, b = float(sec[0]), float(sec[1])
+        na, nb = round(max(0.0, a - before), 2), round(b + after, 2)
+        if nb - na > SECTION_MAX:
+            raise YoutubeError("That would be over 15 minutes.")
+        v.update(status="downloading", progress=0, message="Getting more of the interview…", error="")
+        return {"url": v["url"], "section": [na, nb], "head": round(a - na, 3), "file": v.get("file") or "",
+                "old": [a, b]}
+    return _yt_mutate(project, edit)
+
+
+def yt_widen_finish(project: "Project", video_id: str, tmp: Path, info: dict, plan: dict) -> None:
+    """The wider stretch is in: it replaces the old file, and the clips' times move
+    by what was added before, so each still starts on the same words."""
+    dest = project.dir / plan["file"]
+    os.replace(tmp, dest)
+    shutil.rmtree(project.dir / "working" / "filmstrip" / slug(plan["file"])[:40], ignore_errors=True)
+
+    def edit(bundle, _vid=video_id):
+        v = next((x for x in bundle["videos"] if x.get("id") == _vid), None)      # still "downloading" here
+        if v is None:
+            raise YoutubeError("That video is no longer in the list.")
+        v["section"] = list(plan["section"])
+        v["widened"] = time.time()
+        for c in bundle["clips"]:
+            if c.get("video") == _vid:
+                c["start"] = round(float(c.get("start") or 0) + plan["head"], 3)
+                c["end"] = round(float(c.get("end") or 0) + plan["head"], 3)
+        return v
+    _yt_mutate(project, edit)
+    yt_finish_video(project, video_id, info)
+
+
+def yt_widen_failed(project: "Project", video_id: str, error: str) -> None:
+    """The wider download failed: the old stretch stays as it was."""
+    yt_update_video(project, video_id, status="ready", progress=1, message="Ready",
+                    error=("Could not get more: " + str(error))[:300])
 
 
 def yt_set_audio(project: "Project", clip_id: str, mode: str) -> dict:
@@ -1853,6 +1963,9 @@ def yt_public(project: "Project") -> dict:
                        "has_audio": bool(v.get("has_audio", True)), "status": v.get("status") or "",
                        "error": v.get("error") or "", "progress": v.get("progress") or 0,
                        "message": v.get("message") or "", "file": rel, "source": v.get("source") or "youtube",
+                       # An interview moment: the stretch of the interview downloaded ([start, end]).
+                       "section": v.get("section") if isinstance(v.get("section"), list) else None,
+                       "widened": v.get("widened") or 0,
                        "note": v.get("note") or "",
                        "ready": bool(rel) and (project.dir / rel).is_file() and v.get("status") == "ready"})
     for c in bundle["clips"]:
@@ -1860,6 +1973,7 @@ def yt_public(project: "Project") -> dict:
         clips.append({"id": c.get("id"), "video": c.get("video") or "", "label": c.get("label") or "",
                       "start": c.get("start") or 0, "end": c.get("end") or 0, "seconds": c.get("seconds") or 0,
                       "audio": c.get("audio") or YT_AUDIO_DEFAULT, "place": clip_place(c), "slide": c.get("slide") or "",
+                      "volume_db": clip_volume(c),
                       "has_audio": bool(c.get("has_audio", True)), "status": c.get("status") or "",
                       "error": c.get("error") or "", "file": rel, "note": c.get("note") or "",
                       "source": c.get("source") or "",
@@ -4168,12 +4282,13 @@ def resolve_inserts(project: "Project") -> list:
                 "talk": talk if sound == "talk" and _talk_ready(project, rec) else None}
         # 🎙️ A scene from the clip's own words (explainer_clipscene): its section, timed on
         # those words, beside the clip (which then sits in a spot instead of the middle).
+        if rec.get("place") in SPOT_BOXES:          # 📐 Arrange: the clip in a spot (with or without a scene)
+            item["place"] = rec["place"]
         if sound == "clip" and rec.get("voice") == "clip" and rec.get("scene_html"):
             import explainer_clipscene as _xc
             words = _xc.cached_words(project, clip)
             if words:
-                item.update(voice=words, html=rec["scene_html"],
-                            place=rec.get("place") if rec.get("place") in SPOT_BOXES else "left-half")
+                item.update(voice=words, html=rec["scene_html"], place=item.get("place") or "left-half")
         out.append(item)
     return out
 

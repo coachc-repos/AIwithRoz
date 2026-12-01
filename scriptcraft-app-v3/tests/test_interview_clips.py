@@ -124,7 +124,7 @@ def check_route() -> None:
     m0 = res["moments"][0]
     assert m0["url"] == "https://www.youtube.com/watch?v=elonVID0001&t=8s" and m0["title"] == "Elon on AI and jobs"
     assert res["cost"] == round((50000 * 4 + 2000 * 20) / 1e6, 3)
-    assert '<slide id="s01">' in fake.seen and "[0:09]" not in fake.seen.split("INTERVIEWS")[0]
+    assert '<slide id="s01">' in fake.seen and "\nVIDEOS\n" in fake.seen and "[0:" not in fake.seen.split("\nVIDEOS\n")[0]
     assert (p.dir / "working" / "interviews" / "transcripts" / "elonVID0001.json").is_file(), "transcripts cached"
 
     # Cutting a moment in: only that stretch is downloaded (fake yt-dlp), then on the slide or after it.

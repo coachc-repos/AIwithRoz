@@ -464,7 +464,7 @@ def check_ui(app: str) -> None:
     assert 'class="xv-sctl"' in html and "ctlRow(m)" in html
     # Your own video, one group per video with its clips under it, a spinner while a clip is cut.
     assert "function xvVidUpload(" in html and "_xvApi('/video')" in html and "xhr.upload.onprogress" in html
-    assert "function _xvVideoGroup(" in html and "✂️ Create clip" in html and "💾 Save clip" in html and "function xvClipTrim(" in html
+    assert "function _xvVideoGroup(" in html and "✂️ Create clip" in html and "💾 Update clip" in html and "➕ New clip" in html and "function xvClipTrim(" in html
     assert "'Cutting ' + _xvFmtD(e.a)" in html and 'class="xv-spin"' in html
     assert ">Whole video</button>" not in html and "Set start here" not in html
     assert html.count("<summary>Exact time</summary>") == 1
