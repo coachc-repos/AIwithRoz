@@ -3954,7 +3954,7 @@
                         <select id="xvVisual" class="xv-input" style="width:auto; height:34px;" title="Classic draws scene objects flat. Cinematic draws the same cars, buildings and houses with volume and motion. Text slides stay as they are."><option value="classic" selected>scenes: classic</option><option value="cinematic">scenes: cinematic</option></select>
                         <select id="xvTransition" class="xv-input" style="width:auto; height:34px;" title="Stylized transitions on presenter entrances, clips, numbered steps and section changes. Other slides keep the simple push. Full is the default."><option value="full" selected>transitions: full</option><option value="subtle">transitions: subtle</option><option value="off">transitions: off</option></select>
                         <!-- The Look (style) for a new video. An open video changes it at the top of its Slides tab. -->
-                        <select id="xvSetupLook" class="xv-input" style="width:auto; height:34px;" title="The overall style. Waves is the usual look; the board and 3D looks redraw the same slides. An open video can switch looks at the top of its Slides tab."><option value="waves" selected>look: waves (usual)</option><option value="whiteboard">look: whiteboard</option><option value="chalkboard">look: chalkboard</option><option value="sketchnote">look: sketchnote</option><option value="marker">look: marker on paper</option><option value="tilt">look: tilt-shift miniature (3D)</option><option value="island">look: low-poly island (3D)</option><option value="tabletop">look: tabletop (3D)</option><option value="popup">look: paper pop-up (3D)</option></select>
+                        <select id="xvSetupLook" class="xv-input" style="width:auto; height:34px;" title="The overall style. Waves is the usual look; the board and 3D looks redraw the same slides. An open video can switch looks at the top of its Slides tab."><option value="waves" selected>look: waves (usual)</option><option value="whiteboard">look: whiteboard</option><option value="chalkboard">look: chalkboard</option><option value="sketchnote">look: sketchnote</option><option value="marker">look: marker on paper</option><option value="tilt">look: tilt-shift miniature (3D)</option><option value="island">look: low-poly island (3D)</option><option value="tabletop">look: tabletop (3D)</option><option value="popup">look: paper pop-up (3D)</option><option value="brick-toy">look: brick toy (3D)</option><option value="glass-product">look: glass product render (3D)</option><option value="memphis-diorama">look: Memphis diorama (3D)</option><option value="isometric-picture-book">look: isometric people scene (3D)</option><option value="crayon-world">look: crayon world (3D)</option></select>
                     </div>
                     <div id="xvHostNote" style="font-size:0.75em; color:#64748b; margin-bottom:14px;"></div>
                     <div style="display:flex; align-items:center; gap:10px; margin-bottom:6px;">
@@ -4060,6 +4060,11 @@
                                         <option value="island">Low-poly island (3D)</option>
                                         <option value="tabletop">Tabletop flythrough (3D)</option>
                                         <option value="popup">Paper pop-up (3D)</option>
+                                        <option value="brick-toy">Brick Toy (3D)</option>
+                                        <option value="glass-product">Glass Product Render (3D)</option>
+                                        <option value="memphis-diorama">Memphis Diorama (3D)</option>
+                                        <option value="isometric-picture-book">Isometric People Scene (3D)</option>
+                                        <option value="crayon-world">Crayon World 3D</option>
                                     </select>
                                     <button id="xvLookTestBtn" class="xv-btn" type="button" onclick="xvLookTest()">Generate 2-min test</button>
                                 </div>
@@ -14647,7 +14652,7 @@ Thank you for watching!`;
             if (_xv.pid) xvLook('film_look', v);
             _xvSync3d(_xv.state || {}, v, (_xv.state || {}).job || {});
         }
-        const _XV_3D_LOOKS = ['tilt', 'island', 'tabletop', 'popup'];
+        const _XV_3D_LOOKS = ['tilt', 'island', 'tabletop', 'popup', 'brick-toy', 'glass-product', 'memphis-diorama', 'isometric-picture-book', 'crayon-world'];
         // The 3D scenes row: shown for a 3D look on a video that has illustrated scenes.
         function _xvSync3d(s, look, job) {
             const row = document.getElementById('xv3dRow');
@@ -14718,7 +14723,9 @@ Thank you for watching!`;
             _xvRenderState(_xv.state);
         }
         const _XV_LOOK_NAMES = { waves: 'Waves', whiteboard: 'Whiteboard', chalkboard: 'Chalkboard', sketchnote: 'Sketchnote', marker: 'Marker on paper',
-                                 tilt: 'Tilt-shift miniature', island: 'Low-poly island', tabletop: 'Tabletop flythrough', popup: 'Paper pop-up' };
+                                 tilt: 'Tilt-shift miniature', island: 'Low-poly island', tabletop: 'Tabletop flythrough', popup: 'Paper pop-up',
+                                 'brick-toy': 'Brick Toy', 'glass-product': 'Glass Product Render', 'memphis-diorama': 'Memphis Diorama',
+                                 'isometric-picture-book': 'Isometric People Scene', 'crayon-world': 'Crayon World 3D' };
         function _xvLookName(k) { return _XV_LOOK_NAMES[k] || k || 'Look'; }
         function _xvLookWhen(t) {
             const d = new Date((+t.created || 0) * 1000);

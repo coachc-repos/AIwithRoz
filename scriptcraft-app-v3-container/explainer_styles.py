@@ -5,9 +5,10 @@ same slides: handwriting that finishes on the spoken word, a camera (or a
 wipe, or a peel) between ideas, and the presenter, clips, articles and
 manual transitions left in place.
 
-These looks follow the published descriptions of Lemo-Opuscar's Sketch & Board
-styles. They are not a copy of that project's code, fonts or media. See
-STYLE_LOOKS_NOTICE.txt.
+These looks follow the published descriptions of Lemo-Opuscar styles.
+They are not a copy of that project's code, fonts or media. The style
+documents are CC BY-NC 4.0 and the code is MIT; only the descriptions
+were used as a paint recipe. See STYLE_LOOKS_NOTICE.md.
 """
 from __future__ import annotations
 
@@ -16,10 +17,14 @@ import re
 from typing import Optional
 
 FILM_LOOKS = ("waves", "whiteboard", "chalkboard", "sketchnote", "marker",
-               "tilt", "island", "tabletop", "popup")
+               "tilt", "island", "tabletop", "popup",
+               "brick-toy", "glass-product", "memphis-diorama",
+               "isometric-picture-book", "crayon-world")
 FILM_LOOK_DEFAULT = "waves"
 BOARD_LOOKS = ("whiteboard", "chalkboard", "sketchnote", "marker")
-THREE_LOOKS = ("tilt", "island", "tabletop", "popup")
+THREE_LOOKS = ("tilt", "island", "tabletop", "popup",
+               "brick-toy", "glass-product", "memphis-diorama",
+               "isometric-picture-book", "crayon-world")
 # 6% of the 1920x1080 frame stays clear of type while the camera moves.
 FRAME_MARGIN = 0.06
 LOOK_TEST_SECONDS = 120.0
@@ -459,6 +464,14 @@ CHALK_FILTER_SVG = (
 STAGE_SKIN = {"tilt": "", "island": "", "tabletop": "whiteboard", "popup": "sketchnote"}
 STAGE_FACE = {"tilt": DESIGN_COLORS["bg"], "island": "#0b1324",
               "tabletop": SKIN_COLORS["whiteboard"]["bg"], "popup": SKIN_COLORS["sketchnote"]["bg"]}
+# The five miniature looks (PR #21): a real video's slides go on the same paper
+# stage for now, in each look's own colours (their own worlds draw the demo board).
+STAGE_SKIN.update({"brick-toy": "", "glass-product": "", "memphis-diorama": "sketchnote",
+                   "isometric-picture-book": "sketchnote", "crayon-world": "sketchnote"})
+STAGE_FACE.update({"brick-toy": DESIGN_COLORS["bg"], "glass-product": "#07080d",
+                   "memphis-diorama": SKIN_COLORS["sketchnote"]["bg"],
+                   "isometric-picture-book": SKIN_COLORS["sketchnote"]["bg"],
+                   "crayon-world": SKIN_COLORS["sketchnote"]["bg"]})
 # Two flat stretches closer than this stay flat between them (no quick in-and-out).
 STAGE_FLAT_GAP = 3.0
 _STAGE_CSS = """
@@ -1069,7 +1082,7 @@ def film_payload(compiled: dict, words: Optional[list] = None, look: Optional[st
             except (TypeError, ValueError):
                 continue
         paper = STAGE_SKIN.get(look, "")
-        return {"look": look, "mode": "stage", "duration": duration, "face": STAGE_FACE[look],
+        return {"look": look, "mode": "stage", "duration": duration, "face": STAGE_FACE.get(look, DESIGN_COLORS["bg"]),
                 "paper": paper, "ink": SKIN_COLORS[paper]["gold"] if paper else "",
                 "beats": beats, "flat": []}
     if look in THREE_LOOKS:
