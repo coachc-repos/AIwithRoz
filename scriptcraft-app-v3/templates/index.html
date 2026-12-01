@@ -3756,8 +3756,9 @@
                 #explainerModal .xv-pl .trk { position:relative; height:72px; margin:0 14px; touch-action:none; cursor:pointer; outline:none; user-select:none; -webkit-user-select:none; }
                 #explainerModal .xv-pl .trk:focus-visible { box-shadow:0 0 0 2px rgba(245,158,11,0.35); border-radius:4px; }
                 #explainerModal .xv-pl .filmbox { position:absolute; left:0; right:0; top:22px; height:34px; background:#0f172a; border-radius:4px; overflow:hidden; pointer-events:none; }
-                #explainerModal .xv-pl .film { position:absolute; left:0; top:0; width:100%; height:34px; display:flex; }
-                #explainerModal .xv-pl .film img { flex:1; min-width:0; height:34px; object-fit:cover; opacity:0.9; }
+                #explainerModal .xv-pl .film { position:absolute; left:0; top:0; width:100%; height:34px; }
+                /* Each frame is placed over its stretch of the visible timeline (so a deep zoom never makes a huge strip). */
+                #explainerModal .xv-pl .film img { position:absolute; top:0; height:34px; min-width:0; object-fit:cover; opacity:0.9; }
                 #explainerModal .xv-pl .dim { position:absolute; top:22px; height:34px; background:rgba(2,6,23,0.74); pointer-events:none; }
                 #explainerModal .xv-pl .dim.l { left:0; border-radius:4px 0 0 4px; }
                 #explainerModal .xv-pl .dim.r { right:0; border-radius:0 4px 4px 0; }
@@ -3794,8 +3795,13 @@
                 #explainerModal .xv-pl .pb { display:inline-flex; align-items:center; justify-content:center; gap:5px; width:32px; height:28px; border:none; border-radius:5px; background:#1e293b; color:#e2e8f0; cursor:pointer; font-size:12px; padding:0; flex:0 0 auto; }
                 #explainerModal .xv-pl .pb svg { width:14px; height:14px; display:block; }
                 #explainerModal .xv-pl .pb:hover { background:#334155; }
-                #explainerModal .xv-pl .pb.zoom { width:auto; padding:0 9px; }
-                #explainerModal .xv-pl .pb.zoom.on { background:#f59e0b; color:#111827; }
+                /* Zoom: 🔍− [how much shows] 🔍+ and Fit clip. */
+                #explainerModal .xv-pl .zm { display:inline-flex; align-items:center; gap:2px; margin-left:6px; }
+                #explainerModal .xv-pl .zm .pb { width:28px; }
+                #explainerModal .xv-pl .zm .pb.zl { width:auto; min-width:78px; padding:0 8px; font-variant-numeric:tabular-nums; white-space:nowrap; }
+                #explainerModal .xv-pl .zm .pb.zl.on { background:#f59e0b; color:#111827; }
+                #explainerModal .xv-pl .zm .pb.fit { width:auto; padding:0 9px; margin-left:4px; white-space:nowrap; }
+                #explainerModal .xv-pl .pb[disabled] { opacity:0.35; cursor:default; background:#1e293b; }
                 #explainerModal .xv-pl .tm { font-variant-numeric:tabular-nums; white-space:nowrap; }
                 #explainerModal .xv-pl .len { margin-left:auto; color:#f5b83d; font-weight:650; font-variant-numeric:tabular-nums; white-space:nowrap; }
                 /* Exact time: type the Start and End times. It stays open until you close it. */
@@ -3869,6 +3875,22 @@
                 #explainerModal .xv-sctl .xv-talk { grid-column:1 / -1; }
                 #explainerModal .xv-sctl .xv-talk textarea { width:100%; box-sizing:border-box; resize:vertical; font-family:inherit; font-size:1.05em; line-height:1.4; }
                 #explainerModal .xv-sctl .xv-pcell { display:flex; flex-direction:column; gap:2px; min-width:0; font-size:0.88em; color:#64748b; }
+                /* 📐 Arrange: a small frame of the slide's parts; its panel lists a row of spots per part. */
+                #explainerModal .xv-arr-btn { display:flex; align-items:center; gap:6px; height:28px; padding:0 6px; background:#0f172a; border:1px solid #334155; border-radius:5px; color:#cbd5e1; cursor:pointer; font-size:1.05em; }
+                #explainerModal .xv-arr-btn:hover, #explainerModal .xv-arr-btn.on { border-color:#60a5fa; }
+                #explainerModal .xv-arr { display:flex; gap:12px; flex-wrap:wrap; margin:4px 0 8px; padding:10px; background:#0b1220; border:1px solid #1e293b; border-radius:8px; cursor:default; }
+                #explainerModal .xv-arr-map { flex:0 0 auto; display:flex; flex-direction:column; gap:6px; width:288px; }
+                #explainerModal .xv-arr-clash { color:#fbbf24; font-size:0.9em; line-height:1.35; }
+                #explainerModal .xv-arr-rows { flex:1 1 360px; display:flex; flex-direction:column; gap:8px; min-width:0; }
+                #explainerModal .xv-arr-row { display:flex; flex-direction:column; gap:3px; }
+                #explainerModal .xv-arr-name { font-size:0.9em; font-weight:700; }
+                #explainerModal .xv-arr-spots { display:flex; flex-wrap:wrap; gap:4px; }
+                #explainerModal .xv-arr-note { color:#64748b; font-size:0.85em; }
+                #explainerModal .xv-spot { display:inline-flex; align-items:center; justify-content:center; padding:2px; min-height:31px; background:#111827; border:2px solid transparent; border-radius:5px; cursor:pointer; color:#cbd5e1; }
+                #explainerModal .xv-spot:hover { border-color:#475569; }
+                #explainerModal .xv-spot.on { border-color:var(--c); background:#1e293b; }
+                #explainerModal .xv-spot .w { padding:0 6px; font-size:0.9em; white-space:nowrap; }
+                #explainerModal .xv-spot[disabled] { opacity:0.45; cursor:default; }
                 #explainerModal .xv-sctl .xv-pcell label.xv-btn { display:inline-flex; flex-direction:row; align-items:center; height:28px; padding:0 8px; font-size:1.05em; color:#e2e8f0; cursor:pointer; white-space:nowrap; }
                 #explainerModal .xv-sctl .xv-pcell img { height:26px; width:40px; object-fit:cover; border-radius:3px; background:#000; flex:0 0 40px; }
                 #explainerModal .xv-sctl .xv-pcell button.xv-btn { height:28px; padding:0 9px; }
@@ -12666,6 +12688,19 @@ Thank you for watching!`;
         window._xv = _xv;
         const _XV_HOST_NAMES = { '': 'No presenter', full: 'Full frame', left: 'Left panel', right: 'Right panel', pip: 'Corner window',
             'pip:laptop': 'Corner on a laptop', 'pip:monitor': 'Corner on a computer screen' };
+        // 📐 Spots (user 2026-11-30): where each part of a slide goes. The geometry
+        // comes from the server (state.spot_geom); these are the same numbers.
+        const _XV_SPOT_ORDER = ['upper-left', 'middle-left', 'lower-left', 'left-tall', 'left-half', 'full',
+            'right-half', 'right-tall', 'upper-right', 'middle-right', 'lower-right'];
+        const _XV_SPOT_LABELS = { 'upper-left': 'Upper left', 'middle-left': 'Middle left', 'lower-left': 'Lower left',
+            'upper-right': 'Upper right', 'middle-right': 'Middle right', 'lower-right': 'Lower right',
+            'left-half': 'Left half', 'right-half': 'Right half', full: 'Full screen', 'left-tall': 'Left tall', 'right-tall': 'Right tall' };
+        const _XV_SPOT_BOXES = { 'upper-left': [56, 56, 544, 306], 'middle-left': [56, 386, 544, 306], 'lower-left': [56, 718, 544, 306],
+            'upper-right': [1320, 56, 544, 306], 'middle-right': [1320, 386, 544, 306], 'lower-right': [1320, 718, 544, 306],
+            'left-tall': [56, 56, 544, 968], 'right-tall': [1320, 56, 544, 968], 'left-half': [0, 0, 960, 1080],
+            'right-half': [960, 0, 960, 1080], full: [0, 0, 1920, 1080] };
+        _XV_SPOT_ORDER.forEach(k => { if (k !== 'full') _XV_HOST_NAMES[k] = '📐 ' + _XV_SPOT_LABELS[k]; });
+        function _xvSpotBox(k) { return (((_xv.state || {}).spot_geom || {}).boxes || {})[k] || _XV_SPOT_BOXES[k] || null; }
         // A slide's or section's layout plus its corner-window device, as a key of _XV_HOST_NAMES.
         function _xvHostKey(layout, frame) { return (layout || '') + (layout === 'pip' && frame ? ':' + frame : ''); }
         const _XV_TOPAZ_MODELS = [['slp-2.6', 'Starlight Precise 2.6 (best)'], ['slf-3', 'Starlight Fast 3 (same price, faster)'], ['iris-2', 'Iris (~1/5 the credits, softer)']];
@@ -12998,8 +13033,8 @@ Thank you for watching!`;
             if (s.current) {
                 // place = the Clip spot menu: a new spot moves the clip, so the preview reloads.
                 const yclips = ((s.youtube || {}).clips || []).map(c => [c.id, c.slide, c.audio, c.place, c.file, c.start, c.end, c.status]);
-                const articlesKey = (s.articles || []).map(a => [a.id, a.slide, a.chosen, a.file, a.ocr]);
-                const key = s.current + '|' + JSON.stringify([s.values, s.logo_choices, s.logos, s.span, s.visual_style, s.film_look, s.transition_mode, s.gap_fx, s.bookends, s.clock, yclips, articlesKey, s.emphasis, s.photos, s.pictures, s.inserts, s.host && [s.host.created, s.host.focus, s.host.sections], s.scenes3d && [s.scenes3d.ready, s.scenes3d.stale, s.scenes3d.picks, s.scenes3d.stamp]]);
+                const articlesKey = (s.articles || []).map(a => [a.id, a.slide, a.chosen, a.file, a.ocr, a.spot || '']);
+                const key = s.current + '|' + JSON.stringify([s.values, s.logo_choices, s.logos, s.span, s.visual_style, s.film_look, s.transition_mode, s.gap_fx, s.bookends, s.clock, yclips, articlesKey, s.emphasis, s.photos, _xvShownPictures(s), s.slide_spots, s.inserts, s.host && [s.host.created, s.host.focus, s.host.sections], s.scenes3d && [s.scenes3d.ready, s.scenes3d.stale, s.scenes3d.picks, s.scenes3d.stamp]]);
                 if (key !== _xv.frameKey) {
                     _xv.frameKey = key;
                     document.getElementById('xvFrame').src = _xvApi('/preview?' + _xvQ() + '&v=' + s.current + '&_=' + Date.now());
@@ -13116,6 +13151,13 @@ Thank you for watching!`;
             x = Math.round(Math.max(0, +x || 0) * 10) / 10;
             const h = Math.floor(x / 3600), m = Math.floor((x % 3600) / 60);
             const sec = (x % 60).toFixed(1).padStart(4, '0');
+            return h ? h + ':' + String(m).padStart(2, '0') + ':' + sec : m + ':' + sec;
+        }
+        // To the hundredth of a second (for a zoomed-in clip timeline).
+        function _xvFmtC(x) {
+            x = Math.round(Math.max(0, +x || 0) * 100) / 100;
+            const h = Math.floor(x / 3600), m = Math.floor((x % 3600) / 60);
+            const sec = (x % 60).toFixed(2).padStart(5, '0');
             return h ? h + ':' + String(m).padStart(2, '0') + ':' + sec : m + ':' + sec;
         }
         function _xvFmtT(s) {
@@ -13685,7 +13727,8 @@ Thank you for watching!`;
             }
             return '<label onclick="event.stopPropagation()">📐 Clip spot<select class="xv-input" title="Where the clip plays on this slide" data-id="' + _xvEsc(cur.id) + '"'
                 + (running ? ' disabled' : '') + ' onchange="xvYtPlace(this.dataset.id, this.value)">'
-                + _XV_CLIP_PLACES.map(o => '<option value="' + o[0] + '"' + ((cur.place || 'right') === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('')
+                + '<optgroup label="📐 Spots">' + _XV_SPOT_ORDER.filter(k => k !== 'full').map(k => '<option value="' + k + '"' + (cur.place === k ? ' selected' : '') + '>' + _XV_SPOT_LABELS[k] + '</option>').join('') + '</optgroup>'
+                + '<optgroup label="More places">' + _XV_CLIP_PLACES.map(o => '<option value="' + o[0] + '"' + ((cur.place || 'right') === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</optgroup>'
                 + '</select></label>';
         }
         function _xvClipDraftSave() {
@@ -13772,7 +13815,7 @@ Thank you for watching!`;
             const c = _xvYtClips().find(x => x.id === cid);
             if (!c) return;
             const e = _xvClipEdit(vid);
-            Object.assign(e, { a: +c.start || 0, b: +c.end || e.b, t: +c.start || 0, label: c.label || '', editing: cid, zoom: (+c.end - +c.start) < (+_xvYtVideos().find(x => x.id === vid)?.seconds || 0) * 0.25 });
+            Object.assign(e, { a: +c.start || 0, b: +c.end || e.b, t: +c.start || 0, label: c.label || '', editing: cid, view: null, zoom: (+c.end - +c.start) < (+_xvYtVideos().find(x => x.id === vid)?.seconds || 0) * 0.25 });
             _xv.clipKey = '';
             _xvRenderClips();
             const g = document.querySelector('[data-vid="' + CSS.escape(vid) + '"]');
@@ -14772,8 +14815,10 @@ Thank you for watching!`;
             const ctlRow = m => {
                 if (m.kind === 'intro' || m.kind === 'end') return '';
                 if (m.kind === 'video' || m.new_slide) return '<div class="xv-sctl">' + _xvInsertCells(m, running) + '</div>';
-                const cells = [hostSel(m), _xv3dPickCell(m, running), _xvClipSelect(m.id, running), _xvClipPlaceSelect(m.id, running), _xvArticleSelect(m.id, running), emBox(m), _xvPhotoCells(m, running), _xvPictureCell(m, running), _xvInsertAddCell(m, running)].filter(Boolean);
-                return cells.length ? '<div class="xv-sctl">' + cells.join('') + '</div>' : '';
+                // 📐 Arrange holds the presenter's and the clip's spots (and the picture's and the slide's).
+                const cells = [_xvArrangeCell(m, running), _xv3dPickCell(m, running), _xvClipSelect(m.id, running), _xvArticleSelect(m.id, running), emBox(m), _xvPhotoCells(m, running), _xvPictureCell(m, running), _xvInsertAddCell(m, running)].filter(Boolean);
+                return (cells.length ? '<div class="xv-sctl">' + cells.join('') + '</div>' : '')
+                    + (_xv.arrangeOpen === m.id ? _xvArrangePanel(m, running) : '');
             };
             const cueLine = m => {
                 const clips = _xvYtClips();
@@ -15163,6 +15208,27 @@ Thank you for watching!`;
             _xvPlayBtn(false);
             const fr = document.getElementById('xvFrame');
             if (was && fr && fr.contentWindow) fr.contentWindow.postMessage({ xv: 'seek', t: _xv.t, playing: false, muted: !!_xv.muted }, '*');
+            if (_xv.checkLater) _xvLayoutCheck();
+        }
+        // The layout check visits every slide at once, which holds the page for a
+        // second or more (several in a 3D look): while the video plays it waits
+        // for the pause, so the narration does not skip (user, 2026-11-30).
+        // A picture waiting for ✨ Fit is not on its slide yet: adding it does not
+        // reload the preview (that reload, mid-play, made the narration skip).
+        function _xvShownPictures(s) {
+            const out = {};
+            Object.entries((s && s.pictures) || {}).forEach(([k, v]) => {
+                if (v && (v.spot || v.fit === 'done')) out[k] = [v.file, v.spot || '', v.version || 0, v.updated || 0];
+            });
+            return out;
+        }
+        function _xvLayoutCheck() {
+            const fr = document.getElementById('xvFrame');
+            if (!fr || !fr.contentWindow) return;
+            if (_xv.playing) { _xv.checkLater = true; document.getElementById('xvChecking').textContent = 'Layout check: when you pause'; return; }
+            _xv.checkLater = false;
+            document.getElementById('xvChecking').textContent = 'Checking the layout…';
+            fr.contentWindow.postMessage({ xv: 'check' }, '*');
         }
         function _xvTick() {
             if (!_xv.playing) return;
@@ -15194,8 +15260,7 @@ Thank you for watching!`;
                 }
                 _xv.curId = null;
                 xvSeek(_xv.t);
-                document.getElementById('xvChecking').textContent = 'Checking the layout…';
-                fr.contentWindow.postMessage({ xv: 'check' }, '*');
+                _xvLayoutCheck();
             } else if (d.xv === 'narration') {
                 _xv.clipDuck = !!d.mute;
                 _xvApplyMute();
@@ -15328,7 +15393,7 @@ Thank you for watching!`;
                 const url = _xvApi('/file?' + _xvQ() + '&path=' + encodeURIComponent(pic.file)) + '&v=' + (pic.updated || 0);
                 h += '<img src="' + _xvEsc(url) + '" alt="" title="' + _xvEsc((pic.name || '') + ' · ' + pic.w + '×' + pic.h) + '">'
                     + '<label class="xv-btn small" title="Use a different picture. Claude lays the slide out around it again (one Claude call).">Change…' + input + '</label>';
-                if (pic.fit !== 'done') h += '<button class="xv-btn small primary" title="Have Claude lay this slide out around the picture (one Claude call)." data-id="' + _xvEsc(m.id) + '"' + dis
+                if (pic.fit !== 'done' && !pic.spot) h += '<button class="xv-btn small primary" title="Have Claude lay this slide out around the picture (one Claude call)." data-id="' + _xvEsc(m.id) + '"' + dis
                     + ' onclick="xvPictureFit(this.dataset.id)">✨ Fit</button>';
                 h += '<button class="xv-btn small" title="Remove the picture. The slide keeps its layout with an empty spot." data-id="' + _xvEsc(m.id) + '"' + dis
                     + ' onclick="xvPictureRemove(this.dataset.id)">✕</button>';
@@ -15879,7 +15944,11 @@ Thank you for watching!`;
         // opts.marks it shows a filmstrip and a green Start and a red End marker:
         // drag a marker by its square grip or its time flag (the picture follows
         // so you see the exact frame), or type the times under "Exact time".
-        // opts.state ({a, b, t, zoom}) is kept up to date, so a re-render can restore it.
+        // Zoom (user, 2026-11-30: "zoom in much more"): 🔍+ / 🔍− step it (×3 a
+        // step) down to a quarter of a second across the strip, ⌘/Ctrl + scroll or
+        // a trackpad pinch zooms where you point, and scrolling sideways (or Shift +
+        // scroll) moves along. Zoomed in, times show to the hundredth of a second.
+        // opts.state ({a, b, t, zoom, view}) is kept up to date, so a re-render can restore it.
         function xvPlayer(host, opts) {
             if (!host || host.dataset.mounted) return null;
             host.dataset.mounted = '1';
@@ -15897,7 +15966,7 @@ Thank you for watching!`;
             const ib = (act, title) => '<button type="button" class="pb" data-act="' + act + '" title="' + title + '" aria-label="' + title + '">' + _XV_ICO[act] + '</button>';
             const btns = ib('play', 'Play (space)') + ib('stop', marks ? 'Stop: back to the Start marker' : 'Stop: back to the beginning');
             const trk = '<div class="trk" tabindex="0" data-trk title="' + (marks
-                    ? 'Drag on the strip to scrub. Drag a marker by its square grip or its time flag. Arrow keys move the last marker you touched by 0.1 s (Shift: 1 s).'
+                    ? 'Drag on the strip to scrub. Drag a marker by its square grip or its time flag. Arrow keys move the last marker you touched by 0.1 s (Shift: 1 s, Option/Alt: one frame). + and − zoom; ⌘/Ctrl + scroll or a pinch zooms where you point; scroll sideways to move along.'
                     : 'Drag to scrub') + '">'
                 + (marks ? '<div class="filmbox"><div class="film" data-film></div></div><div class="dim l" data-dl></div><div class="dim r" data-dr></div><div class="selbox" data-box></div>'
                     + '<div class="mk a" data-mk="a"><span class="flag" data-fa></span><span class="grip" title="Start marker: drag it"></span></div>'
@@ -15912,7 +15981,10 @@ Thank you for watching!`;
             host.innerHTML = '<div class="scr"><video playsinline preload="metadata"' + (opts.muted ? ' muted' : '') + ' src="' + _xvEsc(opts.url || '') + '"></video></div>'
                 + (compact ? '<div class="ctl">' + btns + trk + '<span class="tm" data-tm></span></div>'
                     : trk + '<div class="ctl">' + btns + '<span class="tm" data-tm></span>'
-                        + (marks ? '<button type="button" class="pb zoom" data-act="zoom"></button><span class="len" data-len></span>' : '') + '</div>' + exact);
+                        + (marks ? '<span class="zm">' + ib('zoomOut', 'Zoom out (−)')
+                            + '<button type="button" class="pb zl" data-act="whole"></button>' + ib('zoomIn', 'Zoom in (+)')
+                            + '<button type="button" class="pb fit" data-act="fit" title="Zoom to the Start and End markers">Fit clip</button></span>'
+                            + '<span class="len" data-len></span>' : '') + '</div>' + exact);
             const q = sel => host.querySelector(sel);
             const video = q('video'), track = q('[data-trk]'), head = q('[data-head]'), hov = q('[data-hov]'), tm = q('[data-tm]');
             const playBtn = q('[data-act="play"]');
@@ -15920,40 +15992,87 @@ Thank you for watching!`;
             if (opts.muted) video.muted = true;
             let active = '', shownPaused = null;
             const span = () => Math.max(0.1, dur || st.b || 1);
-            // The visible part of the timeline: the whole video, or (🔍) the stretch around the markers.
-            let v0 = 0, v1 = 0;
-            const view = () => (st.zoom && v1 > v0) ? [v0, v1] : [0, span()];
+            // The visible part of the timeline: the whole video, or a zoomed stretch (st.view).
+            const ZMIN = 0.25, ZSTEP = 3;
+            const view = () => { const v = st.zoom && st.view; return (v && v[1] > v[0]) ? v : [0, span()]; };
+            // Show w seconds, with time c at fraction `at` of the strip (the middle if not given).
+            const setView = (c, w, at) => {
+                const S = span();
+                w = Math.max(ZMIN, Math.min(S, w));
+                if (w >= S - 1e-6) { st.zoom = false; st.view = null; return; }
+                const a0 = Math.max(0, Math.min(S - w, c - (at === undefined ? 0.5 : at) * w));
+                st.zoom = true;
+                st.view = [a0, a0 + w];
+            };
+            // Fit: the Start and End markers, with room around them.
             const zoomTo = () => {
                 const pad = Math.max(2, (st.b - st.a) * 0.6);
-                v0 = Math.max(0, st.a - pad);
-                v1 = Math.min(span(), st.b + pad);
+                const a0 = Math.max(0, st.a - pad), b0 = Math.min(span(), st.b + pad);
+                setView((a0 + b0) / 2, b0 - a0);
             };
-            const frac = t => { const [a, b] = view(); return Math.max(0, Math.min(1, (t - a) / Math.max(0.05, b - a))); };
+            // 🔍+ / 🔍− keep the marker you last touched (or else the playhead) where it is on the strip.
+            const zoomBy = k => {
+                const [a, b] = view();
+                let t = active === 'a' ? st.a : active === 'b' ? st.b : st.t;
+                if (!(t >= a && t <= b)) t = (a + b) / 2;
+                setView(t, (b - a) * k, (t - a) / Math.max(1e-6, b - a));
+                ruler(); paint();
+            };
+            const zoomIn = () => {
+                // From the whole video, the first step fits a short clip; after that, ×3 each step.
+                if (!st.zoom && marks && st.b - st.a < span() * 0.4) { zoomTo(); ruler(); paint(); return; }
+                zoomBy(1 / ZSTEP);
+            };
+            // Keep time t on the strip (paged so t sits at `at`), without changing the zoom.
+            const reveal = (t, at) => {
+                if (!st.zoom) return;
+                const [a, b] = view(), w = b - a;
+                if (t >= a + w * 0.02 && t <= b - w * 0.02) return;
+                setView(t, w, at);
+                ruler();
+            };
+            const fine = () => { const [a, b] = view(); return b - a < 20; };
+            const fmtV = t => fine() ? _xvFmtC(t) : _xvFmtD(t);
+            // A marker's time: to the hundredth when it is not on a tenth.
+            const fmtX = t => Math.abs(t * 10 - Math.round(t * 10)) > 1e-3 ? _xvFmtC(t) : _xvFmtD(t);
+            const frac = t => { const [a, b] = view(); return Math.max(0, Math.min(1, (t - a) / Math.max(0.01, b - a))); };
             const pct = t => (frac(t) * 100).toFixed(3) + '%';
             const ruler = () => {
-                const zb = q('[data-act="zoom"]');
-                if (zb) {
-                    zb.classList.toggle('on', !!st.zoom);
-                    zb.innerHTML = (st.zoom ? _XV_ICO.zoomOut + 'Zoom out' : _XV_ICO.zoomIn + 'Zoom in');
-                    zb.title = st.zoom ? 'Show the whole video' : 'Zoom the timeline in on the Start and End markers, for exact placement';
+                const [a, b] = view(), w = b - a;
+                const zl = q('[data-act="whole"]');
+                if (zl) {
+                    zl.classList.toggle('on', !!st.zoom);
+                    zl.textContent = !st.zoom ? 'Whole video' : w < 1 ? w.toFixed(2) + ' s' : w < 60 ? w.toFixed(1) + ' s' : _xvFmt(w);
+                    zl.title = st.zoom ? 'The strip shows ' + zl.textContent + '. Click to show the whole video (0).' : 'The strip shows the whole video';
+                    zl.disabled = !st.zoom;
+                    q('[data-act="zoomOut"]').disabled = !st.zoom;
+                    q('[data-act="zoomIn"]').disabled = w <= ZMIN + 1e-6;
+                }
+                const film = q('[data-film]');
+                if (film && film.children.length) {
+                    const n = film.children.length, fw = span() / n;
+                    Array.from(film.children).forEach((img, i) => {
+                        const fa = Math.max(a, i * fw), fb = Math.min(b, (i + 1) * fw);
+                        img.style.display = fb > fa ? '' : 'none';
+                        if (fb > fa) { img.style.left = ((fa - a) / w * 100).toFixed(3) + '%'; img.style.width = ((fb - fa) / w * 100).toFixed(3) + '%'; }
+                    });
                 }
                 const el = q('[data-ruler]');
                 if (!el || !dur) return;
-                const [a, b] = view(), w = b - a;
-                const steps = [0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800];
+                const steps = [0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800];
                 const step = steps.find(x => w / x <= 7) || 3600;
                 let h = '';
-                for (let t = Math.ceil(a / step - 1e-9) * step; t <= b + 1e-6; t += step) {
-                    const lab = step < 1 ? _xvFmtD(t) : _xvFmt(t);
+                for (let i = Math.ceil(a / step - 1e-9); i * step <= b + 1e-6; i++) {
+                    const t = i * step;
+                    const lab = step < 0.1 ? _xvFmtC(t) : step < 1 ? _xvFmtD(t) : _xvFmt(t);
                     h += '<i style="left:' + pct(t) + '"></i>' + (t > a + step * 0.4 && t < b - step * 0.4 ? '<b style="left:' + pct(t) + '">' + lab + '</b>' : '');
                 }
                 el.innerHTML = h;
-                const film = q('[data-film]');
-                if (film) { film.style.width = (span() / Math.max(0.05, w) * 100).toFixed(3) + '%'; film.style.left = (-a / Math.max(0.05, w) * 100).toFixed(3) + '%'; }
             };
             const paint = () => {
                 head.style.left = pct(st.t);
-                tm.textContent = _xvFmtD(st.t) + ' / ' + _xvFmtD(dur);
+                head.style.visibility = (st.t < view()[0] - 1e-6 || st.t > view()[1] + 1e-6) ? 'hidden' : '';
+                tm.textContent = fmtV(st.t) + ' / ' + _xvFmtD(dur);
                 if (marks) {
                     const ma = q('[data-mk="a"]'), mb = q('[data-mk="b"]');
                     ma.style.left = pct(st.a);
@@ -15962,8 +16081,8 @@ Thank you for watching!`;
                     q('[data-dr]').style.left = pct(st.b);
                     q('[data-box]').style.left = pct(st.a);
                     q('[data-box]').style.width = 'calc(' + pct(st.b) + ' - ' + pct(st.a) + ')';
-                    q('[data-fa]').textContent = 'Start ' + _xvFmtD(st.a);
-                    q('[data-fb]').textContent = 'End ' + _xvFmtD(st.b);
+                    q('[data-fa]').textContent = 'Start ' + fmtX(st.a);
+                    q('[data-fb]').textContent = 'End ' + fmtX(st.b);
                     // A flag points away from the other marker, unless it would run off the track.
                     const w = track.clientWidth || 300;
                     ma.classList.toggle('flip', frac(st.a) * w < 84);
@@ -15973,9 +16092,9 @@ Thank you for watching!`;
                     ma.classList.toggle('on', active === 'a');
                     mb.classList.toggle('on', active === 'b');
                     const len = q('[data-len]');
-                    if (len) len.textContent = 'Clip ' + Math.max(0, st.b - st.a).toFixed(1) + ' s';
-                    if (xa && document.activeElement !== xa) xa.value = _xvFmtD(st.a);
-                    if (xb && document.activeElement !== xb) xb.value = _xvFmtD(st.b);
+                    if (len) len.textContent = 'Clip ' + Math.max(0, st.b - st.a).toFixed(fine() ? 2 : 1) + ' s';
+                    if (xa && document.activeElement !== xa) xa.value = fmtX(st.a);
+                    if (xb && document.activeElement !== xb) xb.value = fmtX(st.b);
                 } else {
                     q('[data-fill]').style.width = pct(st.t);
                 }
@@ -15986,9 +16105,20 @@ Thank you for watching!`;
                     playBtn.setAttribute('aria-label', playBtn.title);
                 }
             };
+            // While the video is still seeking, only the newest time is kept and
+            // sought next, so a fast drag shows frames as it goes instead of
+            // restarting the seek on every move.
+            let wantT = null;
+            const seekVideo = t => {
+                if (!video.readyState) return;
+                if (video.seeking) { wantT = t; return; }
+                wantT = null;
+                try { video.currentTime = t; } catch (e) {}
+            };
+            video.addEventListener('seeked', () => { if (wantT !== null) seekVideo(wantT); });
             const seek = t => {
                 st.t = Math.max(0, Math.min(dur || t, t));
-                if (video.readyState) { try { video.currentTime = st.t; } catch (e) {} }
+                seekVideo(st.t);
                 paint();
             };
             const tAt = ev => {
@@ -16004,6 +16134,7 @@ Thank you for watching!`;
             const tick = () => {
                 if (video.paused) { paint(); return; }
                 st.t = video.currentTime || 0;
+                if (st.zoom && !drag) reveal(st.t, 0.1);   // zoomed in, the strip pages along with the playhead
                 paint();
                 requestAnimationFrame(tick);
             };
@@ -16030,10 +16161,33 @@ Thank you for watching!`;
             video.addEventListener('click', toggle);
             playBtn.onclick = toggle;
             q('[data-act="stop"]').onclick = () => { video.pause(); seek(marks ? st.a : 0); };
-            const zb = q('[data-act="zoom"]');
-            if (zb) zb.onclick = () => { st.zoom = !st.zoom; if (st.zoom) zoomTo(); ruler(); paint(); };
-            if (st.zoom) zoomTo();
+            if (marks) {
+                q('[data-act="zoomIn"]').onclick = zoomIn;
+                q('[data-act="zoomOut"]').onclick = () => zoomBy(ZSTEP);
+                q('[data-act="whole"]').onclick = () => { setView(0, span()); ruler(); paint(); };
+                q('[data-act="fit"]').onclick = () => { zoomTo(); ruler(); paint(); };
+            }
+            if (st.zoom && !(st.view && st.view[1] > st.view[0])) zoomTo();
             let drag = '';
+            // A dragged marker lands on the hundredth of a second when zoomed in (else the tenth).
+            const snap = t => { const g = fine() ? 0.01 : 0.1; return Math.round(t / g) * g; };
+            // Dragging past either end of a zoomed strip moves it along, up to 2.4
+            // strip widths a second (faster the further out).
+            let edgeX = null, edgeTimer = 0, edgeAt = 0;
+            const edgeScroll = () => {
+                edgeTimer = 0;
+                if (!drag || edgeX === null || !st.zoom) { edgeAt = 0; return; }
+                const r = track.getBoundingClientRect(), [a, b] = view(), w = b - a;
+                const over = edgeX < r.left ? edgeX - r.left : edgeX > r.right ? edgeX - r.right : 0;
+                if (!over) { edgeAt = 0; return; }
+                const now = performance.now(), dt = edgeAt ? Math.min(0.1, (now - edgeAt) / 1000) : 1 / 60;
+                edgeAt = now;
+                setView(a + w / 2 + Math.sign(over) * Math.min(1, Math.abs(over) / 120) * w * 2.4 * dt, w);
+                const t = over < 0 ? view()[0] : view()[1];
+                if (drag === 'p') seek(t); else setMark(drag, snap(t));
+                ruler(); paint();
+                edgeTimer = setTimeout(edgeScroll, 16);   // a timer: it keeps going while the video seeks
+            };
             track.addEventListener('pointerdown', ev => {
                 if (ev.button) return;
                 const mk = ev.target.closest ? ev.target.closest('[data-mk]') : null;
@@ -16041,38 +16195,67 @@ Thank you for watching!`;
                 if (drag !== 'p') { active = drag; video.pause(); }
                 try { track.setPointerCapture(ev.pointerId); } catch (e) {}
                 track.focus({ preventScroll: true });
-                if (drag === 'p') seek(tAt(ev)); else setMark(drag, tAt(ev));
+                if (drag === 'p') seek(tAt(ev)); else setMark(drag, snap(tAt(ev)));
                 ev.preventDefault();
             });
             track.addEventListener('pointermove', ev => {
                 const t = tAt(ev);
                 hov.style.display = 'block';
                 hov.style.left = pct(t);
-                hov.textContent = _xvFmtD(t);
+                hov.textContent = fmtV(t);
+                edgeX = ev.clientX;
                 if (!drag) return;
-                if (drag === 'p') seek(t); else setMark(drag, t);
+                if (drag === 'p') seek(t); else setMark(drag, snap(t));
+                const r = track.getBoundingClientRect();
+                if (st.zoom && !edgeTimer && (ev.clientX < r.left || ev.clientX > r.right)) edgeTimer = setTimeout(edgeScroll, 0);
             });
             track.addEventListener('pointerleave', () => { if (!drag) hov.style.display = 'none'; });
             const up = () => {
-                if (drag === 'a' || drag === 'b') {
-                    changed();
-                    if (st.zoom && (st.a < v0 || st.b > v1)) { zoomTo(); ruler(); paint(); }
-                }
+                if (drag === 'a' || drag === 'b') changed();
                 drag = '';
+                edgeX = null;
+                edgeAt = 0;
+                if (edgeTimer) { clearTimeout(edgeTimer); edgeTimer = 0; }
                 hov.style.display = 'none';
             };
             track.addEventListener('pointerup', up);
             track.addEventListener('pointercancel', up);
+            if (marks) {
+                track.addEventListener('wheel', ev => {
+                    const r = track.getBoundingClientRect(), [a, b] = view(), w = b - a;
+                    if (ev.ctrlKey || ev.metaKey) {
+                        // ⌘/Ctrl + scroll, or a trackpad pinch: zoom, keeping the time under the pointer in place.
+                        const at = Math.max(0, Math.min(1, (ev.clientX - r.left) / Math.max(1, r.width)));
+                        const k = Math.exp(Math.max(-1, Math.min(1, ev.deltaY * (ev.deltaMode ? 0.3 : 0.01))));
+                        setView(a + at * w, w * k, at);
+                        ruler(); paint();
+                        ev.preventDefault();
+                        return;
+                    }
+                    if (!st.zoom) return;
+                    // Sideways scroll (or Shift + scroll) moves along the zoomed strip.
+                    const dx = Math.abs(ev.deltaX) > Math.abs(ev.deltaY) ? ev.deltaX : ev.shiftKey ? ev.deltaY : 0;
+                    if (!dx) return;
+                    const px = dx * (ev.deltaMode === 1 ? 16 : ev.deltaMode === 2 ? r.width : 1);
+                    setView(a + w / 2 + px / Math.max(1, r.width) * w, w);
+                    ruler(); paint();
+                    ev.preventDefault();
+                }, { passive: false });
+            }
             track.addEventListener('keydown', ev => {
                 const k = ev.key;
                 if (k === ' ' || k === 'k') { toggle(); ev.preventDefault(); return; }
-                if (marks && (k === 'i' || k === 'I')) { active = 'a'; setMark('a', st.t); changed(); ev.preventDefault(); return; }
-                if (marks && (k === 'o' || k === 'O')) { active = 'b'; setMark('b', st.t); changed(); ev.preventDefault(); return; }
+                if (marks && (k === 'i' || k === 'I')) { active = 'a'; setMark('a', st.t); changed(); reveal(st.a); paint(); ev.preventDefault(); return; }
+                if (marks && (k === 'o' || k === 'O')) { active = 'b'; setMark('b', st.t); changed(); reveal(st.b); paint(); ev.preventDefault(); return; }
+                if (marks && (k === '+' || k === '=')) { zoomIn(); ev.preventDefault(); return; }
+                if (marks && (k === '-' || k === '_')) { zoomBy(ZSTEP); ev.preventDefault(); return; }
+                if (marks && k === '0') { setView(0, span()); ruler(); paint(); ev.preventDefault(); return; }
                 if (k === 'Escape') { active = ''; paint(); return; }
                 if (k !== 'ArrowLeft' && k !== 'ArrowRight') return;
-                const d = (ev.shiftKey ? 1 : 0.1) * (k === 'ArrowLeft' ? -1 : 1);
-                if (marks && active) { video.pause(); setMark(active, (active === 'a' ? st.a : st.b) + d); changed(); }
-                else seek(st.t + d);
+                const d = (ev.shiftKey ? 1 : ev.altKey ? 1 / 30 : 0.1) * (k === 'ArrowLeft' ? -1 : 1);
+                if (marks && active) { video.pause(); setMark(active, (active === 'a' ? st.a : st.b) + d); changed(); reveal(active === 'a' ? st.a : st.b); }
+                else { seek(st.t + d); reveal(st.t); }
+                paint();
                 ev.preventDefault();
             });
             if (marks) {
@@ -16081,12 +16264,12 @@ Thank you for watching!`;
                 [[xa, 'a'], [xb, 'b']].forEach(([inp, which]) => {
                     const apply = () => {
                         const t = _xvParseTime(inp.value);
-                        if (isNaN(t)) { inp.value = _xvFmtD(which === 'a' ? st.a : st.b); return; }
+                        if (isNaN(t)) { inp.value = fmtX(which === 'a' ? st.a : st.b); return; }
                         active = which;
                         video.pause();
                         setMark(which, t);
                         changed();
-                        if (st.zoom && (st.a < v0 || st.b > v1)) zoomTo();
+                        reveal(which === 'a' ? st.a : st.b);
                         ruler(); paint();
                     };
                     inp.addEventListener('change', apply);
@@ -16098,7 +16281,8 @@ Thank you for watching!`;
                 const show = d => {
                     if (!d || !d.frames) return;
                     film.innerHTML = d.frames.map(u => '<img alt="" src="' + _xvEsc(u) + '">').join('');
-                    if (d.seconds && !dur) { dur = d.seconds; if (!(st.b > 0)) st.b = dur; ruler(); paint(); }
+                    if (d.seconds && !dur) { dur = d.seconds; if (!(st.b > 0)) st.b = dur; }
+                    ruler(); paint();
                 };
                 _xv.films = _xv.films || {};
                 if (_xv.films[opts.film]) show(_xv.films[opts.film]);
@@ -16110,7 +16294,7 @@ Thank you for watching!`;
             // setting may have changed, and ✏️ Trim may have moved the markers.
             const refresh = ds => {
                 if (ds && ds.muted !== undefined) video.muted = ds.muted === '1';
-                if (st.zoom) zoomTo();
+                if (st.zoom && !(st.view && st.view[1] > st.view[0])) zoomTo();   // ✏️ Trim clears the view
                 if (video.paused && video.readyState && Math.abs((video.currentTime || 0) - st.t) > 0.05) { try { video.currentTime = st.t; } catch (e) {} }
                 ruler(); paint();
             };
@@ -16120,6 +16304,145 @@ Thank you for watching!`;
         // The intro / end clip: a plain player (play, pause, stop, scrubber). It is not cut here.
         function xvMountScrubber(host) {
             return xvPlayer(host, { url: host.dataset.url || '', dur: +host.dataset.dur || 0, state: {} });
+        }
+        // ---- 📐 Arrange (user 2026-11-30): each part of a slide in one of 11 spots.
+        const _XV_PART = {
+            host: { icon: '🧑‍💼', name: 'Presenter', color: '#f59e0b' },
+            clip: { icon: '🎞️', name: 'Clip', color: '#f43f5e' },
+            pic: { icon: '🖼️', name: 'Picture', color: '#22c55e' },
+            art: { icon: '📰', name: 'Article', color: '#a78bfa' },
+            slide: { icon: '🟦', name: 'Slide', color: '#60a5fa' },
+        };
+        // What is where on slide m: [{part, box, label}] (presenter last: she is on top).
+        function _xvArrangeParts(m) {
+            const s = _xv.state || {}, out = [];
+            const arr = (s.arrange || {}).slides || {};
+            const own = arr[m.id];
+            out.push({ part: 'slide', box: Array.isArray(own) ? own : [0, 0, 1920, 1080] });
+            const pic = (s.pictures || {})[m.id];
+            const pp = ((s.arrange || {}).pictures || []).find(x => x.slide === m.id);
+            if (pic && pp) out.push({ part: 'pic', box: pp.box });
+            const art = (s.articles || []).find(x => x.slide === m.id);
+            if (art) {
+                const ab = ((s.arrange || {}).articles || {})[m.id];
+                out.push({ part: 'art', box: ab ? ab.box : _xvFitIn([300, 90, 1320, 900], +art.width || 4, +art.height || 3), middle: !ab });
+            }
+            const clip = _xvYtClips().find(c => c.slide === m.id && _xvIsClip(c));
+            if (clip) out.push({ part: 'clip', box: Array.isArray(clip.pane) ? clip.pane : clip.place === 'full' ? [0, 0, 1920, 1080] : null, place: clip.place });
+            const L = s.host && m.host ? _xvSpotBox(m.host) || ({ left: [0, 0, 800, 1080], right: [1120, 0, 800, 1080], pip: [1296, 694, 544, 306] })[m.host] : null;
+            if (L) out.push({ part: 'host', box: L });
+            return out;
+        }
+        function _xvFitIn(box, w, h) {
+            const k = Math.min(box[2] / w, box[3] / h), fw = Math.round(w * k), fh = Math.round(h * k);
+            return [box[0] + Math.round((box[2] - fw) / 2), box[1] + Math.round((box[3] - fh) / 2), fw, fh];
+        }
+        // The frame with each part drawn in its color (w px wide).
+        function _xvArrangeMap(m, w) {
+            const h = Math.round(w * 9 / 16);
+            let svg = '<svg viewBox="0 0 1920 1080" width="' + w + '" height="' + h + '" style="display:block;" aria-hidden="true">'
+                + '<rect x="0" y="0" width="1920" height="1080" rx="40" fill="#0b1220" stroke="#334155" stroke-width="12"/>';
+            _xvArrangeParts(m).forEach(p => {
+                if (!p.box) return;
+                const c = _XV_PART[p.part].color, [x, y, bw, bh] = p.box;
+                svg += '<rect x="' + x + '" y="' + y + '" width="' + bw + '" height="' + bh + '" rx="24" fill="' + c + '" fill-opacity="' + (p.part === 'slide' ? 0.28 : 0.6)
+                    + '" stroke="' + c + '" stroke-width="10"/>';
+                if (w >= 200) svg += '<text x="' + (x + bw / 2) + '" y="' + (y + bh / 2 + 40) + '" text-anchor="middle" font-size="' + Math.min(120, Math.max(70, bw / 7)) + '" fill="#f8fafc" font-weight="700">' + _XV_PART[p.part].name + '</text>';
+            });
+            return svg + '</svg>';
+        }
+        // One spot as a small frame with the spot filled.
+        function _xvSpotIcon(k, color) {
+            const b = _xvSpotBox(k) || [0, 0, 1920, 1080];
+            return '<svg viewBox="0 0 1920 1080" width="44" height="25" aria-hidden="true"><rect x="0" y="0" width="1920" height="1080" rx="60" fill="#0b1220" stroke="#475569" stroke-width="40"/>'
+                + '<rect x="' + b[0] + '" y="' + b[1] + '" width="' + b[2] + '" height="' + b[3] + '" rx="50" fill="' + color + '"/></svg>';
+        }
+        function _xvArrangeCell(m, running) {
+            if (m.kind === 'intro' || m.kind === 'end' || m.kind === 'video' || m.new_slide) return '';
+            const open = _xv.arrangeOpen === m.id;
+            return '<label onclick="event.stopPropagation()" title="Where the presenter, the clip, the picture and the slide go on this slide">📐 Arrange'
+                + '<button type="button" class="xv-arr-btn' + (open ? ' on' : '') + '" data-id="' + _xvEsc(m.id) + '" onclick="xvArrangeOpen(this.dataset.id)">'
+                + _xvArrangeMap(m, 50) + '<span>' + (open ? 'Close' : 'Spots…') + '</span></button></label>';
+        }
+        function xvArrangeOpen(id) {
+            _xv.arrangeOpen = _xv.arrangeOpen === id ? '' : id;
+            _xvRenderSlides();
+        }
+        function _xvArrangePanel(m, running) {
+            const s = _xv.state || {}, dis = running ? ' disabled' : '', id = _xvEsc(m.id);
+            const btn = (part, key, cur, label, inner) => '<button type="button" class="xv-spot' + (cur === key ? ' on' : '') + '" title="' + _xvEsc(label) + '"'
+                + ' style="--c:' + _XV_PART[part].color + ';" data-id="' + id + '" data-v="' + _xvEsc(key) + '"' + dis
+                + ' onclick="xvArrange(\'' + part + '\', this.dataset.id, this.dataset.v)">' + inner + '</button>';
+            const spots = (part, cur) => _XV_SPOT_ORDER.map(k => btn(part, k, cur, _XV_SPOT_LABELS[k], _xvSpotIcon(k, cur === k ? _XV_PART[part].color : '#64748b'))).join('');
+            const word = (part, key, cur, label) => btn(part, key, cur, label, '<span class="w">' + _xvEsc(label) + '</span>');
+            const row = (part, body, note) => '<div class="xv-arr-row"><span class="xv-arr-name" style="color:' + _XV_PART[part].color + ';">' + _XV_PART[part].icon + ' ' + _XV_PART[part].name + '</span>'
+                + '<div class="xv-arr-spots">' + body + '</div>' + (note ? '<div class="xv-arr-note">' + note + '</div>' : '') + '</div>';
+            let rows = '';
+            if (s.host) {
+                const cur = _xvHostKey(m.host, m.frame);
+                rows += row('host', word('host', '', cur, 'Off') + spots('host', cur) + word('host', 'pip', cur, 'Corner window')
+                    + word('host', 'pip:laptop', cur, 'Corner on a laptop') + word('host', 'pip:monitor', cur, 'Corner on a computer')
+                    + (cur === 'left' || cur === 'right' ? word('host', cur, cur, cur === 'left' ? 'Left panel' : 'Right panel') : ''),
+                    'She fills her spot. A small or tall spot floats on top of everything.');
+            }
+            const clip = _xvYtClips().find(c => c.slide === m.id && _xvIsClip(c));
+            if (clip) {
+                const cur = clip.place;
+                rows += row('clip', spots('clip', cur) + word('clip', 'center-large', cur, 'Middle, large') + word('clip', 'center-medium', cur, 'Middle, medium')
+                    + word('clip', 'monitor', cur, 'Computer screen') + word('clip', 'laptop', cur, 'Laptop')
+                    + (_XV_SPOT_LABELS[cur] || ['center-large', 'center-medium', 'monitor', 'laptop'].indexOf(cur) >= 0 ? '' : word('clip', cur, cur, (_XV_CLIP_PLACES.find(o => o[0] === cur) || [cur, cur])[1])),
+                    'Shown whole, as large as fits: a tall video fills a tall spot.');
+            } else rows += row('clip', '', 'No clip on this slide. Pick one in 🎞️ Clip.');
+            const pic = (s.pictures || {})[m.id];
+            if (pic) {
+                const cur = pic.spot || '';
+                rows += row('pic', word('pic', '', cur, 'In the slide') + spots('pic', cur),
+                    'In a spot it shows whole over the slide (no Claude call). In the slide, ✨ Fit lays the slide out around it.');
+            } else rows += row('pic', '', 'No picture on this slide. Add one in 🖼️ Picture.');
+            const art = (s.articles || []).find(x => x.slide === m.id);
+            if (art) {
+                const cur = art.spot || '';
+                rows += '<div data-art="' + _xvEsc(art.id) + '">' + row('art', word('art', '', cur, 'Middle (over the slide)') + spots('art', cur),
+                    'In a spot it shows whole there and the slide stays beside it. In the middle the slide hides while it shows.') + '</div>';
+            }
+            const curS = (s.slide_spots || {})[m.id] || '';
+            rows += row('slide', word('slide', '', curS, 'Auto') + spots('slide', curS),
+                'Auto: full size, or beside the parts in spots. A spot shrinks the whole slide into it.');
+            const clash = _xvArrangeClash(m);
+            return '<div class="xv-arr" onclick="event.stopPropagation()"><div class="xv-arr-map">' + _xvArrangeMap(m, 288)
+                + (clash ? '<div class="xv-arr-clash">⚠️ ' + _xvEsc(clash) + '</div>' : '') + '</div><div class="xv-arr-rows">' + rows + '</div></div>';
+        }
+        // Two parts (not the slide on Auto) sharing room: say which.
+        function _xvArrangeClash(m) {
+            const ps = _xvArrangeParts(m).filter(p => p.box && !(p.part === 'slide' && p.box[2] >= 1920));
+            for (let i = 0; i < ps.length; i++) for (let j = i + 1; j < ps.length; j++) {
+                const a = ps[i].box, b = ps[j].box;
+                const ix = Math.min(a[0] + a[2], b[0] + b[2]) - Math.max(a[0], b[0]), iy = Math.min(a[1] + a[3], b[1] + b[3]) - Math.max(a[1], b[1]);
+                // What shows on top in the video: the presenter, then a clip, an article, a picture, the slide.
+                const rank = { host: 4, clip: 3, art: 2, pic: 1, slide: 0 };
+                const top = rank[ps[i].part] >= rank[ps[j].part] ? ps[i] : ps[j];
+                if (ix > 24 && iy > 24) return 'The ' + _XV_PART[ps[i].part].name.toLowerCase() + ' and the ' + _XV_PART[ps[j].part].name.toLowerCase()
+                    + ' overlap: the ' + _XV_PART[top.part].name.toLowerCase() + ' covers part of the other. Move one of them to another spot.';
+            }
+            return '';
+        }
+        async function xvArrange(part, id, spot) {
+            if (part === 'host') return xvSlideHost(id, spot);
+            if (part === 'clip') {
+                const clip = _xvYtClips().find(c => c.slide === id && _xvIsClip(c));
+                if (clip) await xvYtPlace(clip.id, spot);
+                return;
+            }
+            let d;
+            if (part === 'art') {
+                const art = ((_xv.state || {}).articles || []).find(x => x.slide === id);
+                if (!art) return;
+                d = await _xvPost(_xvApi('/article'), { action: 'spot', id: art.id, spot: spot });
+            } else d = part === 'pic' ? await _xvPost(_xvApi('/picture'), { slide: id, action: 'spot', spot: spot })
+                : await _xvPost(_xvApi('/slide-spot'), { slide: id, spot: spot });
+            await _xvApply(d);
+            if (!d.success) _xvStatus('❌ ' + _xvEsc(d.error || 'Could not move it.'), '#f87171');
+            else _elLog('📐 ' + id + ': ' + _XV_PART[part].name.toLowerCase() + ' → ' + (_XV_SPOT_LABELS[spot] || (part === 'pic' ? 'in the slide' : part === 'art' ? 'the middle' : 'Auto')));
         }
         async function xvSlideHost(id, layout) {
             const d = await _xvPost(_xvApi('/layout'), { slide: id, host: layout });

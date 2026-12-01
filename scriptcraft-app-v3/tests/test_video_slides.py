@@ -672,7 +672,7 @@ def check_ui() -> None:
                        "async function xvInsertAdd(", "async function xvInsertVoice(", "async function xvInsertRemove(",
                        "_xvApi('/insert')", "function _xvGaps()", "function _xvTalkSound(t, playing)",
                        "_xvTalkSound(_xv.t, true);", "_xvTalkPrime();", "const inGap = _xvGaps().some(",
-                       "s.pictures, s.inserts, s.host", "slide: '🟦', video: '🎬'", "Talk track (your voice)",
+                       "s.slide_spots, s.inserts, s.host", "slide: '🟦', video: '🎬'", "Talk track (your voice)",
                        "While the narration plays it keeps the clock",
                        "_xv.t = Math.max(from, Math.min(_xvWallEnd(), _xv.t + step));",
                        "🎬 Video slide after ' + _xvEsc(v.after)", "typing.classList.contains('xv-talk-text')"):

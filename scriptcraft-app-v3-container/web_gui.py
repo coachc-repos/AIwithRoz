@@ -11594,8 +11594,10 @@ def _xv_state(p) -> dict:
         "answers": d.get("answers") or {}, "renders": d.get("renders") or [],
         "photos": {k: {x: v.get(x) for x in ("file", "name", "w", "h", "updated")}
                    for k, v in (d.get("photos") or {}).items() if isinstance(v, dict)},
-        "pictures": {k: {x: v.get(x) for x in ("file", "name", "w", "h", "updated", "fit", "version")}
+        "pictures": {k: {x: v.get(x) for x in ("file", "name", "w", "h", "updated", "fit", "version", "spot")}
                      for k, v in _xv.pictures_of(d).items()},
+        "slide_spots": _xv.slide_spots_of(d),
+        "spot_geom": {"boxes": _xv.SPOT_BOXES, "labels": _xv.SPOT_LABELS, "floating": list(_xv.SPOT_FLOATING)},
         "inserts": _xv_inserts_public(p),
         "logos": {k: {**{x: v.get(x) for x in ("name", "kind", "aspect", "recolored", "recolor", "source", "updated")},
                       "path": f"logos/{v.get('file')}"}
@@ -11641,6 +11643,8 @@ def _xv_state(p) -> dict:
     if d.get("current"):
         comp = p.compile()
         out["slides"] = comp["slides"]
+        # 📐 Arrange: each slide's spots (where the slide itself went on Auto too).
+        out["arrange"] = comp.get("spots") or {}
         out["duration"] = comp["duration"]
         out["clock"] = comp.get("clock") or {}
         out["outstanding"] = p.outstanding(comp)
@@ -12126,15 +12130,31 @@ def explainer_picture(pid):
         _xv.remove_picture(p, slide)
         _xv_log(f"🖼️ Picture removed from slide {slide}")
         return jsonify({"success": True, **_xv_state(p)})
+    spot = str(data.get("spot") or request.form.get("spot") or "").strip()
+    if spot and spot not in _xv.SPOT_BOXES:
+        return jsonify({"success": False, "error": "Unknown spot."}), 400
+    if action == "spot":
+        # 📐 Arrange: the picture in a spot of its own (no Claude call), or back in the slide ("").
+        try:
+            _xv.set_picture_spot(p, slide, spot)
+        except _xv.PhotoError as e:
+            return jsonify({"success": False, "error": str(e)}), 400
+        _xv_log(f"🖼️ Picture on slide {slide}: {_xv.SPOT_LABELS.get(spot, 'in the slide')}")
+        return jsonify({"success": True, **_xv_state(p)})
     if action == "upload":
         up = request.files.get("file")
         if not up or not up.filename:
             return jsonify({"success": False, "error": "Choose a picture."}), 400
         try:
             rec = _xv.save_picture(p, slide, up, up.filename)
+            if spot:
+                _xv.set_picture_spot(p, slide, spot)
         except _xv.PhotoError as e:
             return jsonify({"success": False, "error": str(e)}), 400
-        _xv_log(f"🖼️ Picture for slide {slide}: {rec['name']} ({rec['w']}x{rec['h']})")
+        _xv_log(f"🖼️ Picture for slide {slide}: {rec['name']} ({rec['w']}x{rec['h']})"
+                + (f", {_xv.SPOT_LABELS[spot].lower()}" if spot else ""))
+        if spot:     # in a spot of its own: shown whole, nothing for Claude to lay out
+            return jsonify({"success": True, **_xv_state(p)})
     elif action != "fit":
         return jsonify({"success": False, "error": "Unknown picture action."}), 400
     if slide not in _xv.pictures_of(p.data):
@@ -12764,6 +12784,8 @@ def explainer_article(pid):
             _xa.set_chosen(p, (data.get("id") or "").strip(), data.get("chosen") or [])
         elif action == "assign":
             _xa.assign_article(p, (data.get("id") or "").strip(), data.get("slide") or "", slides)
+        elif action == "spot":       # 📐 Arrange: the article in a spot, or "" for the middle
+            _xa.set_article_spot(p, (data.get("id") or "").strip(), data.get("spot") or "")
         elif action == "remove":
             _xa.remove_article(p, (data.get("id") or "").strip())
         elif action == "ocr":
@@ -13868,6 +13890,26 @@ def explainer_layout(pid):
     except RuntimeError as e:
         return jsonify({"success": False, "error": str(e)}), 400
     logger.info(f"🧑‍💼 Explainer version {n}: {data.get('slide')} presenter {layout or 'off'}")
+    return jsonify({"success": True, **_xv_state(p)})
+
+
+@app.route("/api/explainer/<pid>/slide-spot", methods=["POST"])
+def explainer_slide_spot(pid):
+    """📐 Arrange: where one slide itself goes (a spot), or "" for Auto (beside
+    its presenter, clip and picture). No new version, no Claude call."""
+    data = request.get_json(silent=True) or {}
+    p = _xv_project((data.get("title") or "").strip(), pid)
+    if p is None or not p.data.get("current"):
+        return jsonify({"success": False, "error": "Project not found."}), 404
+    slide = str(data.get("slide") or "").strip()
+    if slide not in {m["id"] for m in p.compile().get("slides") or []}:
+        return jsonify({"success": False, "error": "That slide is not in this version."}), 400
+    spot = str(data.get("spot") or "").strip()
+    try:
+        _xv.set_slide_spot(p, slide, spot)
+    except _xv.PhotoError as e:
+        return jsonify({"success": False, "error": str(e)}), 400
+    _xv_log(f"📐 Slide {slide}: {_xv.SPOT_LABELS.get(spot, 'Auto').lower()}")
     return jsonify({"success": True, **_xv_state(p)})
 
 

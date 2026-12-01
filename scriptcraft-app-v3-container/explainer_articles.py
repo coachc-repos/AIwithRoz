@@ -800,7 +800,14 @@ def _chrome_bin() -> str:
         found = shutil.which(name)
         if found:
             return found
-    return ""
+    # On a Mac, Chrome is an app, not on the PATH (user 2026-11-30: "Headless Chrome is
+    # not installed" while the explainer renders with it): use the renderer's finder.
+    try:
+        from explainer_video import find_chrome
+        hit = find_chrome()
+    except Exception:
+        hit = None
+    return hit[0] if hit else ""
 
 
 def capture_url(url: str, dest: Path) -> dict:
@@ -1008,6 +1015,23 @@ def assign_article(project, aid: str, slide: str, slides: Optional[list] = None)
     return items[index]
 
 
+def set_article_spot(project, aid: str, spot: str) -> dict:
+    """📐 Arrange (user, 2026-11-30): where the article shows on its slide: a spot
+    (shown whole there, the slide beside it), or "" for the middle of the frame
+    (the slide's own words hidden while it shows, as before)."""
+    from explainer_video import SPOT_BOXES
+    spot = (spot or "").strip()
+    if spot and spot not in SPOT_BOXES:
+        raise ArticleError("Pick one of the spots for the article.")
+    items, index = _find(project, aid)
+    if spot:
+        items[index]["spot"] = spot
+    else:
+        items[index].pop("spot", None)
+    _save_items(project, items)
+    return items[index]
+
+
 def remove_article(project, aid: str) -> None:
     items, index = _find(project, aid)
     file_name = items[index].get("file") or ""
@@ -1070,7 +1094,7 @@ def public_articles(project, slides: Optional[list] = None) -> list:
             "ocr": item.get("ocr") or "", "ocr_error": item.get("ocr_error") or "",
             "lines": item.get("lines") or [], "chosen": item.get("chosen") or [],
             "suggested": suggest_lines(item.get("lines") or [], narration),
-            "slide": slide,
+            "slide": slide, "spot": item.get("spot") or "",
         })
     return out
 
@@ -1099,11 +1123,19 @@ def article_runtime(project, slides: list, clock: Optional[dict] = None) -> list
         cues = line_cues(item.get("lines") or [], item.get("chosen") or [], words, narr0, narr1)
         for cue in cues:
             cue["t"] = round(min(cue["t"] + lag, max(wall0 + ENTRANCE, wall1 - 0.05)), 3)
+        spot = item.get("spot") or ""
+        box = None
+        if spot:
+            from explainer_video import SPOT_BOXES, spot_fit
+            if spot in SPOT_BOXES:
+                box = spot_fit(spot, int(item.get("width") or 1) or 1, int(item.get("height") or 1) or 1)
         out.append({
             "id": item.get("id"), "slide": slide.get("id"), "src": _data_uri(path),
             "w": int(item.get("width") or 0), "h": int(item.get("height") or 0),
             "t0": float(slide.get("t0") or 0), "t1": float(slide.get("t1") or 0),
             "lines": cues, "accent": ACCENT,
+            # In a spot: [x, y, w, h] (whole, the slide stays beside it); None: the middle, over the slide.
+            "spot": spot if box else "", "box": box,
         })
     return out
 

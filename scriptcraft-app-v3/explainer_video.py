@@ -511,6 +511,238 @@ def clip_panes() -> dict:
 
 def clip_place(rec: dict) -> str:
     return rec.get("place") if rec.get("place") in YT_PLACES else YT_PLACE_DEFAULT
+
+
+# ---------------------------------------------------------------------------
+# Spots: where each part of a slide sits (user, 2026-11-30). The presenter, the
+# clip, the picture and the slide itself can each go in any of these, all on
+# one slide if the user likes. Small windows are 544x306 (the corner window's
+# size), three to a side without touching; a tall spot is that column whole; a
+# half and full screen run to the frame's edges.
+# The presenter fills her spot (cropped around her). A clip, a picture and the
+# slide are shown whole, as large as fits (in a half, inside its margins), so a
+# tall video fills a tall spot. A small or tall presenter floats on top of
+# everything, as the corner window does.
+# ---------------------------------------------------------------------------
+SPOT_MARGIN = 56
+SPOT_SMALL = (544, 306)
+SPOT_GAP = 40                    # between a side's spots and a slide shrunk beside them
+SPOT_RADIUS = 18
+SPOT_LABELS = {
+    "upper-left": "Upper left", "middle-left": "Middle left", "lower-left": "Lower left",
+    "upper-right": "Upper right", "middle-right": "Middle right", "lower-right": "Lower right",
+    "left-half": "Left half", "right-half": "Right half", "full": "Full screen",
+    "left-tall": "Left tall", "right-tall": "Right tall",
+}
+SPOTS = tuple(SPOT_LABELS)
+SPOT_FLOATING = ("upper-left", "middle-left", "lower-left", "upper-right", "middle-right", "lower-right",
+                 "left-tall", "right-tall")
+
+
+def _spot_boxes() -> dict:
+    m, (w, h) = SPOT_MARGIN, SPOT_SMALL
+    ys = {"upper": m, "middle": (STAGE_H - h) // 2 // 2 * 2, "lower": STAGE_H - m - h}   # 56, 386, 718
+    xs = {"left": m, "right": STAGE_W - m - w}
+    out = {}
+    for side, x in xs.items():
+        for row, y in ys.items():
+            out[f"{row}-{side}"] = [x, y, w, h]
+        out[f"{side}-tall"] = [x, m, w, STAGE_H - 2 * m]
+    out["left-half"] = [0, 0, STAGE_W // 2, STAGE_H]
+    out["right-half"] = [STAGE_W // 2, 0, STAGE_W // 2, STAGE_H]
+    out["full"] = [0, 0, STAGE_W, STAGE_H]
+    return out
+
+
+SPOT_BOXES = _spot_boxes()
+
+
+def spot_box(spot: str) -> list:
+    """The spot's area on the 1920x1080 stage, [x, y, w, h]."""
+    return list(SPOT_BOXES[spot])
+
+
+def spot_inner(spot: str) -> list:
+    """Where a clip, a picture or the slide goes in the spot: a half keeps its margins."""
+    x, y, w, h = SPOT_BOXES[spot]
+    m, g = SPOT_MARGIN, SPOT_GAP // 2
+    if spot == "left-half":           # x 56-940: the older left clip pane's width
+        return [x + m, m, w - m - g, h - 2 * m]
+    if spot == "right-half":          # x 980-1864
+        return [x + g, m, w - m - g, h - 2 * m]
+    return [x, y, w, h]
+
+
+def fit_in(box: list, w: float, h: float) -> list:
+    """A w x h thing as large as fits in box, centred, on even pixels."""
+    bx, by, bw, bh = box
+    w, h = max(1.0, float(w or 1)), max(1.0, float(h or 1))
+    k = min(bw / w, bh / h)
+    fw = min(bw, max(2, int(round(w * k)) // 2 * 2))
+    fh = min(bh, max(2, int(round(h * k)) // 2 * 2))
+    return [int(bx + (bw - fw) // 2) // 2 * 2, int(by + (bh - fh) // 2) // 2 * 2, fw, fh]
+
+
+def spot_fit(spot: str, w: float, h: float) -> list:
+    """Where a w x h clip, picture or slide shows in `spot`: whole, as large as fits."""
+    return fit_in(spot_inner(spot), w, h)
+
+
+def spot_side(spot: str) -> str:
+    """'left' or 'right' for a spot on one side, '' for full screen."""
+    return "left" if spot.endswith("-left") or spot.startswith("left-") else \
+        "right" if spot.endswith("-right") or spot.startswith("right-") else ""
+
+
+def free_slide_pane(taken: list) -> Optional[list]:
+    """Where the slide goes beside the boxes ([x, y, w, h]) the other parts
+    took: the room between the two sides' columns, 16:9 and as large as fits.
+    None when nothing is taken (the slide stays full size) or too little room
+    is left. A box across most of the frame does not count."""
+    boxes = [b for b in taken if b and b[2] < STAGE_W * 0.66]
+    if not boxes:
+        return None
+    left, right = SPOT_MARGIN, STAGE_W - SPOT_MARGIN
+    for x, _y, w, _h in boxes:
+        if x + w / 2 < STAGE_W / 2:
+            left = max(left, x + w + SPOT_GAP)
+        else:
+            right = min(right, x - SPOT_GAP)
+    if right - left < 480:
+        return None
+    return fit_in([left, SPOT_MARGIN, right - left, STAGE_H - 2 * SPOT_MARGIN], STAGE_W, STAGE_H)
+
+
+def slide_spots_of(data: Optional[dict]) -> dict:
+    """{slide id: spot} the user chose for the slide itself (no entry: Auto)."""
+    raw = (data or {}).get("slide_spots") if isinstance(data, dict) else None
+    return {str(k): v for k, v in (raw or {}).items() if v in SPOT_BOXES} if isinstance(raw, dict) else {}
+
+
+def arrangement(data: dict, compiled: dict) -> dict:
+    """Where each slide's parts are, for the page:
+
+    slides: {slide id: [x, y, w, h] the slide is shrunk into, or "full"}. A
+      slide with none of its parts in a spot has no entry: the older places
+      (a clip in a half shrinks the slide into the other half) still apply.
+      On Auto the slide takes the room the spots leave (free_slide_pane).
+    pictures: [{slide, spot, box}] pictures placed in a spot (shown whole over
+      the slide, which then hides its own picture spot).
+    hud: {slide id: ["left", "right"]} the top corners whose section label a
+      part covers: that label is hidden on the slide."""
+    clips: dict = {}
+    for c in load_youtube(data)["clips"]:
+        if c.get("slide") and c.get("status") == "ready":
+            clips[c["slide"]] = c
+    pics = pictures_of(data)
+    arts = (data or {}).get("articles")
+    arts = arts.get("items") if isinstance(arts, dict) else arts
+    art_by: dict = {}
+    for item in arts if isinstance(arts, list) else []:
+        if isinstance(item, dict) and item.get("slide") and item.get("spot") in SPOT_BOXES:
+            art_by[item["slide"]] = item
+    chosen = slide_spots_of(data)
+    host_on = bool(compiled.get("host_on"))
+    out: dict = {"slides": {}, "pictures": [], "hud": {}, "articles": {}}
+    for m in compiled.get("slides") or []:
+        sid = m.get("id") or ""
+        boxes, new = [], False
+        host = (m.get("host") or "") if host_on else ""
+        if host in SPOT_BOXES and host != "full":
+            boxes.append(spot_inner(host))
+            new = True
+        c = clips.get(sid)
+        if c:
+            place = clip_place(c)
+            pane = clip_pane(place, c.get("width") or 1920, c.get("height") or 1080)
+            if place in SPOT_BOXES and place != "full":
+                boxes.append(pane)
+                new = True
+            elif pane and (clip_panes().get("slide") or {}).get(place):
+                boxes.append(pane)          # an older framed place still keeps its room
+        pic = pics.get(sid) or {}
+        if pic.get("spot") in SPOT_BOXES:
+            box = spot_fit(pic["spot"], pic.get("w") or 1, pic.get("h") or 1)
+            out["pictures"].append({"slide": sid, "spot": pic["spot"], "box": box})
+            if pic["spot"] != "full":
+                boxes.append(box)
+            new = True
+        art = art_by.get(sid)
+        if art:
+            box = spot_fit(art["spot"], art.get("width") or 1, art.get("height") or 1)
+            out["articles"][sid] = {"spot": art["spot"], "box": box}
+            if art["spot"] != "full":
+                boxes.append(box)
+            new = True
+        want = chosen.get(sid)
+        if want == "full":
+            out["slides"][sid] = "full"
+        elif want:
+            out["slides"][sid] = spot_fit(want, STAGE_W, STAGE_H)
+        elif new:
+            out["slides"][sid] = free_slide_pane(boxes) or "full"
+        if new:
+            hide = sorted({"left" if x + w / 2 < STAGE_W / 2 else "right"
+                           for x, y, w, _h in boxes if y < 110 and w < STAGE_W * 0.66})
+            if hide:
+                out["hud"][sid] = hide
+    return out
+
+
+def set_slide_spot(project: "Project", slide_id: str, spot: str) -> None:
+    """Where the slide itself goes: a spot, or "" for Auto (beside the other parts)."""
+    if spot and spot not in SPOT_BOXES:
+        raise PhotoError("Pick one of the spots for the slide.")
+    with project.lock:
+        spots = dict(project.data.get("slide_spots") or {})
+        if spot:
+            spots[slide_id] = spot
+        else:
+            spots.pop(slide_id, None)
+        project.data["slide_spots"] = spots
+        project.save()
+
+
+def set_picture_spot(project: "Project", slide_id: str, spot: str) -> None:
+    """Where the slide's picture goes: a spot (shown whole, no Claude call), or
+    "" for in the slide (where Claude lays it out with ✨ Fit)."""
+    if spot and spot not in SPOT_BOXES:
+        raise PhotoError("Pick one of the spots for the picture.")
+    with project.lock:
+        pics = dict(project.data.get("pictures") or {})
+        if slide_id not in pics:
+            raise PhotoError("Add a picture to that slide first.")
+        rec = dict(pics[slide_id])
+        if spot:
+            rec["spot"] = spot
+        else:
+            rec.pop("spot", None)
+        pics[slide_id] = rec
+        project.data["pictures"] = pics
+        project.save()
+
+
+# The presenter in a spot: her footage fills it. A small or tall spot is a
+# rounded window over everything (like the corner window); a half runs to the edges.
+for _s in SPOTS:
+    if _s != "full":
+        _x, _y, _w, _h = SPOT_BOXES[_s]
+        HOST_LAYOUTS[_s] = {"x": _x, "y": _y, "w": _w, "h": _h, "r": SPOT_RADIUS if _s in SPOT_FLOATING else 0}
+HOST_TOP_LAYOUTS = ("pip", *SPOT_FLOATING)
+# A clip can go in any spot too (full screen was already a place).
+YT_PLACES = YT_PLACES + tuple(sp for sp in SPOTS if sp not in YT_PLACES)
+# Narrower than her 16:9 footage: cropped around where she sits (HOST_FOCUS), not the middle.
+HOST_FOCUS_LAYOUTS = ("left", "right", "left-half", "right-half", "left-tall", "right-tall")
+
+
+def clip_pane(place: str, w: float = 1920, h: float = 1080) -> Optional[list]:
+    """The pane a clip plays in: a spot (whole, as large as fits), a framed
+    older place, or None (full screen, on a device)."""
+    if place in SPOT_BOXES:
+        return None if place == "full" else spot_fit(place, w or 1920, h or 1080)
+    if place in YT_FRAMED:
+        return list(clip_panes()[place])
+    return None
 # The narration keeps the clock. Documented here and in the clips tab.
 CLIP_TIMING_NOTE = (
     "The narration keeps the timing. A clip shorter than its slide plays once and "
@@ -1207,8 +1439,8 @@ def yt_set_audio(project: "Project", clip_id: str, mode: str) -> dict:
 def yt_set_place(project: "Project", clip_id: str, place: str) -> dict:
     """One of YT_PLACES: framed (a half, a small side window, the middle), full screen or on a device."""
     if place not in YT_PLACES:
-        raise YoutubeError("Place the clip in the right or left half, small on the right or left (upper, middle or "
-                           "lower), large or medium in the middle, full screen, in a computer or in a laptop.")
+        raise YoutubeError("Place the clip in a spot (upper, middle or lower left or right, a half, tall on the left "
+                           "or right, full screen), large or medium in the middle, in a computer or in a laptop.")
 
     def edit(bundle, _id=clip_id, _place=place):
         cur = next((c for c in bundle["clips"] if c.get("id") == _id), None)
@@ -1631,6 +1863,8 @@ def yt_public(project: "Project") -> dict:
                       "has_audio": bool(c.get("has_audio", True)), "status": c.get("status") or "",
                       "error": c.get("error") or "", "file": rel, "note": c.get("note") or "",
                       "source": c.get("source") or "",
+                      # Where it plays on its slide (📐 Arrange draws it): [x, y, w, h], or None (full screen, a device).
+                      "pane": clip_pane(clip_place(c), c.get("width") or 1920, c.get("height") or 1080),
                       "ready": bool(rel) and (project.dir / rel).is_file() and c.get("status") == "ready"})
     return {"videos": videos, "clips": clips, "timing": CLIP_TIMING_NOTE}
 
@@ -1835,7 +2069,9 @@ def preview_clip_payloads(project: "Project", compiled: dict, url_of: Callable[[
                     "audio": c.get("audio") if c.get("audio") in YT_AUDIO_MODES else YT_AUDIO_DEFAULT,
                     "seconds": float(c.get("seconds") or 0), "t0": meta["t0"], "t1": meta["t1"],
                     "lead": float(meta.get("lead") or 0), "trail": float(meta.get("trail") or 0),
-                    "place": clip_place(c)})
+                    "place": clip_place(c),
+                    # A spot or a framed place: the pane it plays in (a spot fits the clip's own shape).
+                    "pane": clip_pane(clip_place(c), c.get("width") or 1920, c.get("height") or 1080)})
     return out
 
 
@@ -1898,8 +2134,8 @@ def clip_render_plan(project: "Project", start: float, end: float) -> list:
             leave_style = nxt.get("fx") or ""
         place = clip_place(c)
         pane, radius = None, 0
-        if place in YT_FRAMED:
-            pane, radius = clip_panes()[place], CLIP_PANE_RADIUS
+        if clip_pane(place, c.get("width") or 1920, c.get("height") or 1080):
+            pane, radius = clip_pane(place, c.get("width") or 1920, c.get("height") or 1080), CLIP_PANE_RADIUS
         elif place in PIP_DEVICES:
             pane, radius = list(PIP_FRAME_GEOM[place]["screen"]), PIP_FRAME_GEOM[place]["radius"]
         out.append({"path": str(path), "audio": audio, "t0": t0, "t1": t1, "place": place,
@@ -2058,7 +2294,8 @@ def build_overlay_cmd(base: Path, out: Path, clips: list, width: int, height: in
 
 def presenter_top_patches(plan: Optional[dict], start: float, dur: float, busy: list,
                           work: Optional[Path] = None) -> list:
-    """The corner presenter's stretches that a clip would cover, for
+    """The corner presenter's stretches that a clip would cover (and a
+    presenter in a small or tall spot: she floats on top the same way), for
     build_overlay_cmd(tops=...): render-time t0/t1, the corner's box at the
     render's scale (a laptop or a computer: the whole device, with a mask of its
     outline written to `work`). `busy`: (t0, t1) render times a clip is on screen."""
@@ -2068,12 +2305,13 @@ def presenter_top_patches(plan: Optional[dict], start: float, dur: float, busy: 
     even = lambda v: int(round(v * k / 2)) * 2      # noqa: E731
     out, masks = [], {}
     for win in plan.get("windows") or []:
-        if win.get("layout") != "pip":
+        layout = win.get("layout")
+        if layout not in HOST_TOP_LAYOUTS:
             continue
         a, b = max(0.0, float(win["t0"]) - start), min(dur, float(win["t1"]) - start)
         if b - a < 0.5 / FPS or not any(x0 < b and x1 > a for x0, x1 in busy):
             continue
-        frame = win.get("frame") or ""
+        frame = (win.get("frame") or "") if layout == "pip" else ""
         geom = PIP_FRAME_GEOM.get(frame)
         if geom:
             ox, oy, ow, oh = geom["outer"]
@@ -2084,8 +2322,8 @@ def presenter_top_patches(plan: Optional[dict], start: float, dur: float, busy: 
                     masks[frame] = _device_mask(frame, Path(work) / f"top_mask_{frame}.png")
                 item["mask"] = str(masks[frame])
         else:
-            box = _host_box("pip", k)
-            item = {**box, "r": max(1, int(round(HOST_LAYOUTS["pip"]["r"] * k))), "frame": "", "mask": ""}
+            box = _host_box(layout, k)
+            item = {**box, "r": max(1, int(round(HOST_LAYOUTS[layout]["r"] * k))), "frame": "", "mask": ""}
         out.append({**item, "t0": round(a, 3), "t1": round(b, 3)})
     return out
 
@@ -5140,7 +5378,7 @@ def host_frame(segs: list, t: float, w: int, h: int, layout: str = "full", focus
         (s for s in segs if s["t1"] <= t < s["t1"] + 0.5), None)          # held for half a second, as in renders
     if seg is None:
         return None
-    sw, sh, x, y = _cover(seg["w"], seg["h"], w, h, focus if layout in ("left", "right") else 0.5)
+    sw, sh, x, y = _cover(seg["w"], seg["h"], w, h, focus if layout in HOST_FOCUS_LAYOUTS else 0.5)
     r = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{seg['src'] + t - seg['t0']:.4f}", "-i", seg["file"],
                         "-frames:v", "1", "-vf", f"scale={sw}:{sh}:flags=lanczos,crop={w}:{h}:{x}:{y}",
                         "-f", "image2pipe", "-c:v", "png", "-"], capture_output=True, timeout=120)
@@ -5202,7 +5440,7 @@ def _host_filter(plan: dict, a_t: float, b_t: float) -> "tuple[list, str]":
         # narration. The footage keeps the narration time.
         lag = float(win.get("narr_lag") or 0)
         box = _window_box(win, k)
-        focus = plan["focus"] if win["layout"] in ("left", "right") else 0.5
+        focus = plan["focus"] if win["layout"] in HOST_FOCUS_LAYOUTS else 0.5
         segs = plan["segments"]
         if win.get("still") is not None:
             # One frame, held: where the narration stopped (or the footage's
@@ -6374,7 +6612,7 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
     video = (host or {}).get("video") if host_on and mode == "preview" else None
     windows = framed_windows(compiled.get("host_windows") or []) if host_on else []
     clip_cfg = [{k: c.get(k) for k in ("id", "slide", "src", "audio", "seconds", "t0", "t1", "lead", "trail",
-                                       "label", "place")}
+                                       "label", "place", "pane")}
                 for c in (clips or [])]
     style = visual_style_key((visual or {}).get("style"))
     visual_cfg = page_visual(style, compiled.get("slides"))
@@ -6402,6 +6640,7 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
                       "start": compiled.get("start", 0.0), "end": compiled.get("end", compiled["duration"]),
                       "sections": compiled.get("sections") or [],
                       "clips": clip_cfg, "clip_panes": clip_panes(),
+                      "spots": compiled.get("spots") or {},
                       "clip_sound_fade": [CLIP_SOUND_FADE_IN, CLIP_SOUND_FADE_OUT],
                       "clip_enter": [CLIP_ENTER, CLIP_ENTER_RISE, CLIP_ENTER_BLUR],
                       "clip_devices": _frame_payloads([{"frame": c.get("place")} for c in clip_cfg
@@ -6417,6 +6656,7 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
                       "host_exit": HOST_EXIT_TAIL, "host_fade_out": HOST_FADE_OUT,
                       "fx": fx_list,
                       "host": {"on": True, "layouts": HOST_LAYOUTS, "focus": float(host.get("focus", HOST_FOCUS)),
+                               "top": list(HOST_TOP_LAYOUTS), "focus_layouts": list(HOST_FOCUS_LAYOUTS),
                                "video": video, "sections": compiled.get("host_sections") or [],
                                "fade": HOST_SECTION_FADE, "windows": windows,
                                "frames": _frame_payloads(windows), "missing": host.get("missing") or [],
@@ -7054,7 +7294,8 @@ def _plan_task(duration: float, counts: dict, host: Optional[dict] = None,
 The script has {counts.get('scenes', 0)} GROK IMAGINE briefs, {counts.get('verify', 0)} VERIFY notes, {counts.get('on_screen', 0)} ON SCREEN notes and {counts.get('inserts', 0)} [insert] slots{' in all (plan only those in the test clip)' if span else ''}."""
 
 
-_WHERE = {"full": "full frame", "left": "left panel", "right": "right panel", "pip": "corner window"}
+_WHERE = {"full": "full frame", "left": "left panel", "right": "right panel", "pip": "corner window",
+          **{sp: SPOT_LABELS[sp].lower() + (" window" if sp in SPOT_FLOATING else "") for sp in SPOTS if sp != "full"}}
 
 
 def _sections_note(sections: list) -> str:
@@ -7215,12 +7456,14 @@ class Project:
         values, logos or timing change."""
         n = n or self.data.get("current") or 0
         host = self.presenter()
-        media_key = sorted((c.get("id"), c.get("slide"), c.get("status"))
+        media_key = sorted((c.get("id"), c.get("slide"), c.get("status"), clip_place(c))
                            for c in load_youtube(self.data).get("clips") or [])
+        spot_key = [slide_spots_of(self.data),
+                    sorted((k, v.get("spot") or "", v.get("w"), v.get("h")) for k, v in pictures_of(self.data).items())]
         arts = self.data.get("articles") or []
         if isinstance(arts, dict):
             arts = arts.get("items") or []
-        article_key = sorted((a.get("id"), a.get("slide")) for a in arts if isinstance(a, dict))
+        article_key = sorted((a.get("id"), a.get("slide"), a.get("spot") or "") for a in arts if isinstance(a, dict))
         books = self.data.get("bookends") or {}
         key = json.dumps([n, self.data.get("values"), self.data.get("logo_choices"),
                           self.data.get("logos"), self.data.get("timing"), self.data.get("span"),
@@ -7228,7 +7471,7 @@ class Project:
                           transition_mode_key(None, self.data.get("transition_mode")),
                           self.data.get("slide_fx") or {}, self.data.get("gap_fx") or {},
                           books, media_key, article_key, self.data.get("host_picks") or {},
-                          inserts_of(self.data)],
+                          inserts_of(self.data), spot_key],
                          sort_keys=True, default=str)
         with self.lock:
             if self._compiled and self._compiled[0] == key:
@@ -7267,6 +7510,7 @@ class Project:
                 self.save()
         apply_transition_plan(out, mode=transition_mode_key(None, self.data.get("transition_mode")),
                               gaps=gaps, media_ids=media_ids_of(self.data))
+        out["spots"] = arrangement(self.data, out)
         with self.lock:
             self._compiled = (key, out)
         return out
@@ -7895,8 +8139,9 @@ def write_insert_slide(project: Project, client, cancel, status, log, *, iid: st
         "everything inside the 1920x1080 slide with the usual margins.",
         "- data-at on an element: an exact phrase copied from ITS WORDS above (not from the narration), or \"+1.5\" "
         "for seconds after the slide starts. Parts come in as those words are said.",
-        ("- The presenter stands on the " + {"right": "right half", "left": "left half", "pip": "bottom-right corner",
-                                              "full": "whole frame"}.get((rec.get("host") or {}).get("layout"), "")
+        ("- The presenter stands on the " + ({"right": "right half", "left": "left half", "pip": "bottom-right corner",
+                                               "full": "whole frame"}.get((rec.get("host") or {}).get("layout"))
+                                              or _WHERE.get((rec.get("host") or {}).get("layout"), ""))
          + " of this slide, speaking these words: leave that area empty, like the deck's other presenter slides "
          "(the app sets data-host). Keep it about these words only."
          if (rec.get("host") or {}).get("layout") in HOST_LAYOUTS else
@@ -8210,6 +8455,9 @@ def _pick_note(pick: Optional[dict]) -> str:
     if not layout:
         return "PRESENTER: the user took the presenter off this slide. No data-host."
     where = _WHERE[layout] + {"laptop": " on a laptop", "monitor": " on a computer screen"}.get(frame, "")
+    if layout in SPOT_BOXES:
+        x, y, w, h = SPOT_BOXES[layout]
+        where += f", x {x}-{x + w}, y {y}-{y + h}"
     return (f"PRESENTER: the user placed the presenter on this slide ({where}). Keep data-host=\"{layout}\""
             + (f" data-frame=\"{frame}\"" if frame else "") + " on the section and lay the slide out around it, "
             + (f"keeping x {DEVICE_BOX[0]}-{DEVICE_BOX[0] + DEVICE_BOX[2]}, y {DEVICE_BOX[1]}-{DEVICE_BOX[1] + DEVICE_BOX[3]} "

@@ -282,7 +282,7 @@ def check_ui() -> None:
         html = (ROOT / app / "templates" / "index.html").read_text(encoding="utf-8")
         for needle in ("function _xvPictureCell(m, running)", "_xvPhotoCells(m, running), _xvPictureCell(m, running)",
                        "async function xvPictureUpload(", "async function xvPictureFit(", "async function xvPictureRemove(",
-                       "_xvApi('/picture')", "s.photos, s.pictures, s.inserts, s.host", "✨ Fit</button>"):
+                       "_xvApi('/picture')", "s.photos, _xvShownPictures(s), s.slide_spots, s.inserts, s.host", "✨ Fit</button>"):
             assert needle in html, needle
         gui = (ROOT / app / "web_gui.py").read_text(encoding="utf-8")
         assert '@app.route("/api/explainer/<pid>/picture", methods=["POST"])' in gui and '"pictures": {k:' in gui

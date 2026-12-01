@@ -107,7 +107,9 @@ def check_render(xv) -> None:
 
 def check_preview(app: str) -> None:
     js = (ROOT / app / "static" / "explainer" / "runtime.js").read_text(encoding="utf-8")
-    assert "var top = best === 'pip', zTop = top ? String(HOST_TOP_Z) : ''" in js
+    # The corner window, and (2026-11-30) a presenter in a small or tall spot: HOST.top lists them.
+    assert "var top = !!HOST_TOP[best], zTop = top ? String(HOST_TOP_Z) : ''" in js
+    assert "(HOST.top || ['pip']).forEach(" in js
     assert "st.zIndex = zTop; st.opacity = oTop;" in js and "ps.zIndex = zTop; ps.opacity = oTop;" in js
     assert "var HOST_TOP_Z = 835;" in js and "im.style.zIndex = on ? String(HOST_TOP_Z - 1) : '1';" in js
     # Above the clip (800), the intro / end clips (820) and the clip's device (798); under the HUD (1000).

@@ -183,3 +183,6 @@ section.slide.has-article > * { visibility: hidden; }
     align-items: center; justify-content: center; }
 #xv-focus .chatui { box-shadow: 0 30px 80px rgba(0, 0, 0, 0.55), 8px 10px 0 rgba(0, 0, 0, 0.3); }
 
+
+/* A part in a top corner's spot (user 2026-11-30): that corner's section label is hidden on the slide. */
+#hud.hide-left #hud-left, #hud.hide-right #hud-right { visibility: hidden; }

@@ -25,6 +25,15 @@
     var PANES = CFG.clip_panes || null;
     function paneOf(place) { return PANES && Array.isArray(PANES[place]) ? PANES[place] : null; }
     function slidePaneOf(place) { return PANES && PANES.slide ? PANES.slide[place] || null : null; }
+    // A clip's pane: its own (a spot fits the clip's shape) or its older place's.
+    function clipPane(c) { return c ? (Array.isArray(c.pane) ? c.pane : paneOf(c.place)) : null; }
+    // Spots (user 2026-11-30): where each slide's parts sit. slides: {id: [x, y, w, h] the
+    // slide is shrunk into, or "full"}; pictures: [{slide, spot, box}]; hud: {id: ["left"...]}.
+    var SPOTS = CFG.spots || {};
+    var SLIDE_SPOT = SPOTS.slides || {};
+    var HUD_HIDE = SPOTS.hud || {};
+    var SPOT_PIC = {};
+    (SPOTS.pictures || []).forEach(function (p) { SPOT_PIC[p.slide] = p; });
     var CDEV = CFG.clip_devices || {};    // a clip on a computer or laptop: {x, y, w, h, sx, sy, sw, sh, sr, uri}
     function deviceOf(c) { return c && CDEV[c.place] ? CDEV[c.place] : null; }
     var CLIP_BY_SLIDE = {};
@@ -32,9 +41,13 @@
     // The clip framed on slide `id` (null: none, full screen or on a device).
     function splitOf(id) {
         var c = CLIP_BY_SLIDE[id];
-        return c && paneOf(c.place) ? c : null;
+        return c && clipPane(c) ? c : null;
     }
     var LAYOUTS = HOST.layouts || {};
+    // On top of everything: the corner window, and a presenter in a small or tall spot.
+    var HOST_TOP = {}, HOST_FOCUS = {}, HOST_FLOAT = {};
+    (HOST.top || ['pip']).forEach(function (n) { HOST_TOP[n] = 1; if (n !== 'pip') HOST_FLOAT[n] = 1; });
+    (HOST.focus_layouts || ['left', 'right']).forEach(function (n) { HOST_FOCUS[n] = 1; });
     var SECS = HOST.sections || [];      // presenter sections the user placed: {t0, t1, layout}
     var SFADE = +HOST.fade || 0.3;
     var TR = 0.4;          // slide transition (fade)
@@ -163,8 +176,8 @@
         }
         clipVid.style.visibility = '';
         var D = deviceOf(c);
-        var P = D ? [D.sx, D.sy, D.sw, D.sh] : paneOf(c.place);
-        var place = P ? c.place : 'full';
+        var P = D ? [D.sx, D.sy, D.sw, D.sh] : clipPane(c);
+        var place = P ? c.place + ':' + P.join(',') : 'full';
         if (clipVid.__place !== place) {
             clipVid.__place = place;
             var vs = clipVid.style;
@@ -315,7 +328,7 @@
         // The corner presenter is on top of everything (clips too, user 2026-11-27):
         // lifted above the clip layer, it fades itself instead of showing through
         // the background's cut-out. The renderer lays the same corner back on top.
-        var top = best === 'pip', zTop = top ? String(HOST_TOP_Z) : '', oTop = top && bo < 1 ? bo.toFixed(3) : '';
+        var top = !!HOST_TOP[best], zTop = top ? String(HOST_TOP_Z) : '', oTop = top && bo < 1 ? bo.toFixed(3) : '';
         if (hostPh) {
             var ps = hostPh.style;
             if (L && missingAt(t)) {
@@ -338,7 +351,7 @@
         hostVid = vid;
         var asp = hostVid.videoWidth && hostVid.videoHeight ? hostVid.videoWidth / hostVid.videoHeight : 16 / 9;
         var sw = Math.max(L.w, L.h * asp), over = sw - L.w;
-        var focus = (best === 'left' || best === 'right') ? (+HOST.focus || 0.5) : 0.5;
+        var focus = HOST_FOCUS[best] ? (+HOST.focus || 0.5) : 0.5;
         var pct = over > 0.5 ? clamp((focus * sw - L.w / 2) / over, 0, 1) * 100 : 50;
         var st = hostVid.style;
         st.visibility = ''; st.left = L.x + 'px'; st.top = L.y + 'px'; st.width = L.w + 'px'; st.height = L.h + 'px';
@@ -481,6 +494,64 @@
         d.style.opacity = o >= 1 ? '' : o.toFixed(3);
         d.style.display = 'block';
     }
+    // Pictures in a spot of their own: framed like a clip's pane, whole (the
+    // box has the picture's shape), coming in with their slide (a rise out of
+    // a blur, as a clip does) and going with it. Under the clips (800).
+    var picLayer = document.createElement('div');
+    picLayer.style.cssText = 'position:absolute; left:0; top:0; width:1920px; height:1080px; pointer-events:none; z-index:790;';
+    stage.appendChild(picLayer);
+    var PIC_EL = {};
+    Object.keys(SPOT_PIC).forEach(function (sid) {
+        var p = SPOT_PIC[sid], uri = ((CFG.photos || {})[sid] || {}).pic, B = p.box;
+        if (!uri || !Array.isArray(B)) return;
+        var full = p.spot === 'full', r = PANES ? PANES.ring : 4, rad = PANES ? PANES.radius : 18;
+        var d = document.createElement('div');
+        d.className = 'spot-pic';
+        d.style.cssText = 'position:absolute; display:none; box-sizing:border-box; overflow:hidden; background:#000; '
+            + (full ? 'left:' + B[0] + 'px; top:' + B[1] + 'px; width:' + B[2] + 'px; height:' + B[3] + 'px;'
+                : 'left:' + (B[0] - r) + 'px; top:' + (B[1] - r) + 'px; width:' + (B[2] + 2 * r) + 'px; height:' + (B[3] + 2 * r)
+                  + 'px; border:' + r + 'px solid #3a4862; border-radius:' + (rad + r) + 'px; box-shadow:8px 10px 0 rgba(0, 0, 0, 0.38);');
+        var img = document.createElement('img');
+        img.alt = '';
+        img.decoding = 'sync';
+        img.src = uri;
+        img.style.cssText = 'display:block; width:100%; height:100%; object-fit:contain;' + (full ? '' : ' border-radius:' + rad + 'px;');
+        d.appendChild(img);
+        picLayer.appendChild(d);
+        PIC_EL[sid] = d;
+    });
+    function placePicture(s, o, t, on) {
+        var d = PIC_EL[s.el.id];
+        if (!d) return;
+        if (!(o > 0.001)) return;
+        on[s.el.id] = 1;
+        var e = clamp((t - s.t0) / (+ENTER[0] || 0.7), 0, 1), k = 1 - Math.pow(1 - e, 3);
+        var dy = (1 - k) * (+ENTER[1] || 0), blur = (1 - k) * (+ENTER[2] || 0);
+        d.style.display = 'block';
+        d.style.opacity = o * k >= 0.999 ? '' : (o * k).toFixed(3);
+        d.style.transform = dy > 0.05 ? 'translateY(' + dy.toFixed(2) + 'px)' : '';
+        d.style.filter = blur > 0.05 ? 'blur(' + blur.toFixed(2) + 'px)' : '';
+    }
+    // A presenter in a small or tall spot is on top of the slide too: the slides
+    // and the pictures leave her window open (the renderer lays her under the page).
+    function holePath(L) {
+        var x = L.x, y = L.y, w = L.w, h = L.h, r = Math.min(L.r || 0, w / 2, h / 2);
+        return "path(evenodd, 'M0 0H1920V1080H0Z M" + (x + r) + ' ' + y + 'H' + (x + w - r)
+            + (r ? 'A' + r + ' ' + r + ' 0 0 1 ' + (x + w) + ' ' + (y + r) : '') + 'V' + (y + h - r)
+            + (r ? 'A' + r + ' ' + r + ' 0 0 1 ' + (x + w - r) + ' ' + (y + h) : '') + 'H' + (x + r)
+            + (r ? 'A' + r + ' ' + r + ' 0 0 1 ' + x + ' ' + (y + h - r) : '') + 'V' + (y + r)
+            + (r ? 'A' + r + ' ' + r + ' 0 0 1 ' + (x + r) + ' ' + y : '') + "Z')";
+    }
+    function cutFloatingHost(holes) {
+        var best = null, bo = 0.02;
+        for (var n in holes) if (HOST_FLOAT[n] && holes[n] > bo) { bo = holes[n]; best = n; }
+        var cp = best && LAYOUTS[best] ? holePath(LAYOUTS[best]) : '';
+        if (slidesTop.__cp === cp) return;
+        slidesTop.__cp = cp;
+        slidesTop.style.clipPath = cp;
+        picLayer.style.clipPath = cp;
+        if (artRoot) artRoot.style.clipPath = cp;
+    }
     // A clip on a computer or laptop: the device shows while the clip plays.
     var clipDevEls = {};
     Object.keys(CDEV).forEach(function (name) {
@@ -507,18 +578,20 @@
             im.style.opacity = show && o < 1 ? o.toFixed(3) : '';
         });
     }
-    function placePanes(c, o, t) {
+    // SP: the pane the most visible shrunk slide is in (so: its backing), at opacity so.
+    function placePanes(c, o, t, SP, so) {
         if (!PANES) return;
-        if (!c || o <= 0) { paneSlide.style.display = 'none'; paneClip.style.display = 'none'; paneDim.style.display = 'none'; return; }
-        var SP = slidePaneOf(c.place);
-        if (SP) boxPane(paneSlide, SP, 'var(--bg)', o);
+        if (SP && so > 0) boxPane(paneSlide, SP, 'var(--bg)', so);
         else paneSlide.style.display = 'none';
+        if (!c || o <= 0) { paneClip.style.display = 'none'; paneDim.style.display = 'none'; return; }
         var an = clipAnim(c, t), f = t >= +c.t0 ? clipFade(c, t) * an.o : 0;
-        var CP = paneOf(c.place);
+        var CP = clipPane(c);
         // The clip's frame rises into place with it (the render lays the clip into it the same way).
-        if (f > 0) boxPane(paneClip, an.dy > 0.05 ? [CP[0], CP[1] + an.dy, CP[2], CP[3]] : CP, '#000', f);
+        if (f > 0 && CP) boxPane(paneClip, an.dy > 0.05 ? [CP[0], CP[1] + an.dy, CP[2], CP[3]] : CP, '#000', f);
         else paneClip.style.display = 'none';
-        var dim = !SP ? Math.min(o, f) : 0;
+        // Large or medium in the middle: the background darkens behind it.
+        var mid = !SLIDE_SPOT[c.slide] && PANES.slide && PANES.slide[c.place] === null;
+        var dim = mid ? Math.min(o, f) : 0;
         paneDim.style.display = dim > 0 ? 'block' : 'none';
         paneDim.style.opacity = dim >= 1 ? '' : dim.toFixed(3);
     }
@@ -556,7 +629,11 @@
         if (!mine) return;
         // A picture the user added (a screenshot, a chart): its spot has its
         // shape, so it shows whole and sharp, never cropped or blurred.
-        if (mine.pic) Array.prototype.forEach.call(s.el.querySelectorAll('.pic-spot'), function (spot) {
+        // In a spot of its own it shows over the slide instead (placePictures), and the slide's spot is hidden.
+        if (mine.pic && SPOT_PIC[s.el.id]) Array.prototype.forEach.call(s.el.querySelectorAll('.pic-spot'), function (spot) {
+            spot.style.visibility = 'hidden';
+        });
+        else if (mine.pic) Array.prototype.forEach.call(s.el.querySelectorAll('.pic-spot'), function (spot) {
             var fill = document.createElement('div');
             fill.className = 'pic-fill';
             var img = document.createElement('img');
@@ -1401,7 +1478,7 @@
         active.forEach(function (s) {
             if (vis.indexOf(s) < 0) { s.el.classList.remove('on'); s.el.classList.remove('has-article'); }
         });
-        var hudW = 0, labelS = null, labelW = -1, splitC = null, splitO = 0;
+        var hudW = 0, labelS = null, labelW = -1, splitC = null, splitO = 0, paneP = null, paneO = 0, picsOn = {};
         // A board look moves the camera instead of pushing the slide.
         // A hand-picked transition still plays on the slides themselves.
         var manualBoard = BOARD_DRAWS && !!fx;
@@ -1441,8 +1518,13 @@
                 }
             }
             var sp = splitOf(s.el.id);
-            var SPn = sp ? slidePaneOf(sp.place) : null;
-            if (sp && !SPn) {   // a clip in the middle: only the clip shows (the user asked, 2026-11-23)
+            // The slide's own spot (or where it goes beside its parts) wins over the clip's older place.
+            var mySpot = SLIDE_SPOT[s.el.id];
+            var SPn = Array.isArray(mySpot) ? mySpot : mySpot ? null : sp ? slidePaneOf(sp.place) : null;
+            if (SPn && o > paneO) { paneO = o; paneP = SPn; }
+            if (sp && !SPn && mySpot && o > splitO) { splitO = o; splitC = sp; }
+            placePicture(s, o, t, picsOn);
+            if (sp && !SPn && !mySpot) {   // a clip in the middle: only the clip shows (the user asked, 2026-11-23)
                 if (o > splitO) { splitO = o; splitC = sp; }
                 if (s.el.__pane) { s.el.style.transformOrigin = ''; s.el.style.borderRadius = ''; s.el.__pane = false; }
                 // The slide's graphics fade out as the clip fades in, so the
@@ -1452,13 +1534,13 @@
                     var left = o * (1 - gone);
                     s.el.style.opacity = left >= 1 ? '' : left.toFixed(3);
                 }
-            } else if (sp) {     // the slide plays shrunk in the pane the clip leaves open (a transition's own move stays inside it)
+            } else if (SPn) {     // the slide plays shrunk in its pane (a transition's own move stays inside it)
                 var P = SPn, kk = P[2] / 1920, tf = s.el.style.transform;
                 s.el.style.transform = 'translate(' + P[0] + 'px,' + P[1] + 'px) scale(' + kk.toFixed(5) + ')' + (tf ? ' ' + tf : '');
                 s.el.style.transformOrigin = '0 0';
                 s.el.style.borderRadius = (PANES.radius / kk).toFixed(1) + 'px';
                 s.el.__pane = true;
-                if (o > splitO) { splitO = o; splitC = sp; }
+                if (sp && o > splitO) { splitO = o; splitC = sp; }
             } else if (s.el.__pane) {
                 // Only the pane's own origin is undone (a 3D transition sets its own).
                 s.el.style.transformOrigin = '';
@@ -1477,7 +1559,8 @@
             if (o > labelW) { labelW = o; labelS = s; }
         });
         active = vis;
-        placePanes(splitC, splitO, t);
+        for (var pk in PIC_EL) if (!picsOn[pk] && PIC_EL[pk].style.display !== 'none') PIC_EL[pk].style.display = 'none';
+        placePanes(splitC, splitO, t, paneP, paneO);
         placeClipDevice(t);
         // Sections the user placed win over a slide's own presenter layout
         // (the two cross-fade at the section's edges).
@@ -1511,10 +1594,15 @@
         chatFocus(t);
         drawBg(t, holes, frame);
         placeHost(holes, t, frame);
+        cutFloatingHost(holes);
         placeFrame(frame, frame ? (holes.pip || 0) : 0);
         // The HUD gets a dark backing where it sits over the presenter.
         hud.classList.toggle('over-left', (holes.full || holes.left || 0) > 0.5);
         hud.classList.toggle('over-right', (holes.full || holes.right || 0) > 0.5);
+        // A part in a top corner's spot: that corner's label is hidden on the slide.
+        var hh = labelS ? HUD_HIDE[labelS.el.id] || [] : [];
+        hud.classList.toggle('hide-left', hh.indexOf('left') >= 0);
+        hud.classList.toggle('hide-right', hh.indexOf('right') >= 0);
         hud.style.opacity = hudW.toFixed(3);
         if (labelS) {
             if (hudL.textContent !== labelS.label) hudL.textContent = labelS.label;
@@ -1606,12 +1694,15 @@
     }
     function placeArticle(t) {
         var a = articleAt(t);
+        // In a spot of its own (📐 Arrange) the article sits there whole and the slide stays beside it;
+        // in the middle (no spot) the slide's own parts hide while it shows.
+        var B = a && Array.isArray(a.box) ? a.box : null;
         for (var i = 0; i < slides.length; i++) {
-            slides[i].el.classList.toggle('has-article', !!(a && slides[i].el.id === a.slide && slides[i].el.classList.contains('on')));
+            slides[i].el.classList.toggle('has-article', !!(a && !B && slides[i].el.id === a.slide && slides[i].el.classList.contains('on')));
         }
         if (!a) { artRoot.style.display = 'none'; artId = ''; return; }
         artRoot.style.display = 'block';
-        var bw = 1320, bh = 900, left = (1920 - bw) / 2, top = 90;
+        var bw = B ? B[2] : 1320, bh = B ? B[3] : 900, left = B ? B[0] : (1920 - bw) / 2, top = B ? B[1] : 90;
         artSheet.style.left = left + 'px';
         artSheet.style.top = top + 'px';
         artSheet.style.width = bw + 'px';
