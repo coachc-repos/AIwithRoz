@@ -11619,6 +11619,7 @@ def _xv_state(p) -> dict:
         "look_tests": [{k: t.get(k) for k in ("id", "look", "path", "seconds", "start", "end", "version", "created")}
                        for t in _xv.look_test_list(p)],
         "transition_mode": _xv.transition_mode_key(None, d.get("transition_mode")),
+        "comprehension": _xv.comprehension_on(None, d.get("comprehension", True)),
         "sfx": d.get("sfx", True) is not False,
         "typing_sound": _xv_typing_public(),
         "gap_fx": _xv.normalize_gaps(d.get("gap_fx")),
@@ -11827,6 +11828,7 @@ def explainer_start():
     visual_style = _xv.visual_style_key(data.get("visual_style"))
     transition_mode = _xv.transition_mode_key(data.get("transition_mode"))
     film_look = _xv.film_look_key(data.get("film_look"))
+    comprehension = _xv.comprehension_on(data.get("comprehension"), True)
     pid = _xv.new_project_id()
     folder = _get_run_output_dir(title) / "explainer" / pid
     folder.mkdir(parents=True, exist_ok=True)
@@ -11836,7 +11838,7 @@ def explainer_start():
     project.data.update(title=title, created=time.time(), voiceover=voiceover, text_source=source,
                         model=_xv.MODEL, status="running",
                         visual_style=visual_style, transition_mode=transition_mode,
-                        film_look=film_look)
+                        film_look=film_look, comprehension=comprehension)
     if planned:
         project.data["host"] = _xv.planned_host(share)
     project.save()
@@ -13783,6 +13785,13 @@ def explainer_transitions(pid):
         return jsonify({"success": False, "error": "Wait for the running job to finish."}), 409
     if "mode" in data and data.get("mode") not in _xv.TRANSITION_MODES:
         return jsonify({"success": False, "error": "Transitions are off, subtle, or full."}), 400
+    if "comprehension" in data:
+        with p.lock:
+            p.data["comprehension"] = _xv.comprehension_on(data.get("comprehension"), True)
+        p.save()
+        logger.info(f"Explainer {pid}: comprehension {'on' if p.data['comprehension'] else 'off'}")
+        if not any(k in data for k in ("mode", "from", "fx", "dur", "sfx")):
+            return jsonify({"success": True, **_xv_state(p)})
     if "sfx" in data:         # click sounds on checkmarks and list items
         with p.lock:
             p.data["sfx"] = data.get("sfx") not in (False, "false", 0, "0", None)
