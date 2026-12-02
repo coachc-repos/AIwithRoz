@@ -195,6 +195,9 @@ pyrightconfig.json
 !README.md
 !DOCUMENTATION.md
 !AI-ASSISTANT-PROMPT.md
+# Prompt inputs. *.md above hid channel_playbook.md, so the loaders shipped empty.
+!scriptcraft-app-v3/agent_instructions/*.md
+!scriptcraft-app-v3-container/agent_instructions/*.md
 
 # Virtual environment
 .venv/

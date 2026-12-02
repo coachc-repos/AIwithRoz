@@ -4999,13 +4999,14 @@ IDEA_LANE_DEFAULT = "auto"
 
 # --- Explainer / tutorial ideas (Format: "explainer") ------------------------
 # The default idea prompt makes every idea an opinionated take built on news
-# from the last IDEA_RECENCY_DAYS, and the channel playbook says to reframe
-# explainers and how-tos "as a fight, a bet, or a winner and a loser". So a plain
-# request such as "explain the AI terms people keep hearing" or "go through each
-# AI benchmark and explain it" came back as hot takes about who is winning
-# (user, 2026-11-29). This format teaches instead: no side, no verdict, no news
-# hook, and the playbook and model episode are left out; search is only for
-# getting today's names, versions, and scores right.
+# from the last IDEA_RECENCY_DAYS. A plain request such as "explain the AI
+# terms people keep hearing" or "go through each AI benchmark and explain it"
+# came back as hot takes about who is winning (user, 2026-11-29). This format
+# teaches instead: no side, no verdict, no news hook. The playbook and the
+# model episode are left out of this prompt. The playbook itself tells a
+# writer who still sees it not to reframe this format as a fight, a bet, or
+# a winner and a loser. Search is only for getting today's names, versions,
+# and scores right.
 IDEA_EXPLAINER_FORMATS = (
     "  • 'Every ___ Explained' (walk through a whole set one at a time: every "
     "major AI benchmark, every model family, every kind of AI agent)\n"
@@ -6246,8 +6247,8 @@ def api_ideas_describe():
         "core message and 2026 touchpoints from it. Do not contradict it."
         if doc_blocks else ""
     )
-    # An explainer teaches: no side, no verdict, no news hook, and none of the
-    # channel playbook (which says to reframe explainers as a fight).
+    # An explainer teaches: no side, no verdict, no news hook. Leave the
+    # channel playbook out so this brief is not pulled toward a verdict.
     system = (
         "You are a creative director writing a production brief for a clear, "
         "friendly TEACHING video about AI (an explainer or tutorial) for a "
