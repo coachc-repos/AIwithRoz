@@ -1060,10 +1060,90 @@ def list_recent_videos(limit: int = 25,
     return out
 
 
+_VIDEO_ID_RE = re.compile(r"^[A-Za-z0-9_-]{11}$")
+
+
+def post_seed_reply(
+    video_id: str,
+    question: str,
+    pinned_reply: str,
+    kind: str = "",
+) -> Dict[str, Any]:
+    """Post the approved question and the seed reply on a video.
+
+    The question is the channel's top-level comment. The pinned reply is
+    the first reply under it, so the thread shows the kind of answer we
+    want. YouTube's Data API cannot pin a comment, so pinning stays a
+    manual step in YouTube Studio.
+
+    Call this only from the explicit post action. upload_video does not.
+    """
+    from linedrive_azure.agents.comment_engagement import approve_for_post
+
+    approved = approve_for_post(question, pinned_reply, kind)
+    if not approved.get("ok"):
+        raise ValueError(str(approved.get("error") or "Comment draft was not approved."))
+    video_id = (video_id or "").strip()
+    if not _VIDEO_ID_RE.fullmatch(video_id):
+        raise ValueError("video_id must be an 11-character YouTube id.")
+
+    service = _build_service()
+    thread = service.commentThreads().insert(
+        part="snippet",
+        body={
+            "snippet": {
+                "videoId": video_id,
+                "topLevelComment": {
+                    "snippet": {"textOriginal": approved["question"]},
+                },
+            }
+        },
+    ).execute()
+    top_id = (
+        ((thread or {}).get("snippet") or {})
+        .get("topLevelComment", {})
+        .get("id")
+    )
+    if not top_id:
+        raise RuntimeError("YouTube accepted the question but returned no comment id.")
+
+    reply_id = None
+    reply_error = None
+    try:
+        reply = service.comments().insert(
+            part="snippet",
+            body={
+                "snippet": {
+                    "parentId": top_id,
+                    "textOriginal": approved["pinned_reply"],
+                }
+            },
+        ).execute()
+        reply_id = (reply or {}).get("id")
+    except Exception as exc:  # the question is already public; report the reply miss
+        reply_error = str(exc)
+        logger.error(f"Pinned-reply draft failed to post on {video_id}: {exc}")
+
+    return {
+        "video_id": video_id,
+        "question_comment_id": top_id,
+        "reply_comment_id": reply_id,
+        "reply_error": reply_error,
+        "pinned": False,
+        "posted": True,
+        "studio_comments_url": f"https://studio.youtube.com/video/{video_id}/comments",
+        "note": (
+            "Posted the question and the seed reply. "
+            "Pin the reply in YouTube Studio. This app cannot pin comments."
+        ),
+    }
+
+
 __all__ = [
     "YouTubeMetadata",
     "parse_youtube_details_markdown",
     "upload_video",
+    "post_seed_reply",
     "is_authorized",
     "has_client_secret",
     "get_upload_status",

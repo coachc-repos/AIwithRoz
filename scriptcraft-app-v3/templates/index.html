@@ -19918,6 +19918,42 @@ Thank you for watching!`;
           </div>
         </details>
 
+        <details class="yt-acc" open>
+          <summary>Comment question and pinned reply <span class="yt-acc-sub" id="ytCommentSummary">draft for approval</span></summary>
+          <div class="yt-acc-body">
+            <div id="ytCommentKind" style="font-size:12px; color:#94a3b8; margin-bottom:8px;">Loading the draft...</div>
+            <div id="ytCommentWarning" style="display:none; font-size:12px; color:#fde68a; background:#422006; border:1px solid #92400e; border-radius:6px; padding:8px 10px; margin-bottom:8px;"></div>
+            <div style="font-size:12px; color:#94a3b8; margin-bottom:8px;">
+              One specific question for the end of the video, plus the first reply that seeds the answers.
+              Approve the wording here. Publish does not post it. YouTube cannot pin a comment from this app:
+              Post reply sends the comment only when you click it, then pin the reply in YouTube Studio.
+            </div>
+            <label style="display:block; font-size:12px; color:#94a3b8; margin-bottom:4px;" for="ytCommentQuestion">Question spoken at the end</label>
+            <textarea id="ytCommentQuestion" rows="3"
+                      oninput="onYouTubeCommentDraftEdited()"
+                      style="width:100%; background:#1e293b; color:#e2e8f0; border:1px solid #334155; padding:8px; border-radius:6px; font-family:inherit; margin-bottom:8px;"></textarea>
+            <label style="display:block; font-size:12px; color:#94a3b8; margin-bottom:4px;" for="ytCommentReply">Pinned reply draft (first reply under that question)</label>
+            <textarea id="ytCommentReply" rows="4"
+                      oninput="onYouTubeCommentDraftEdited()"
+                      style="width:100%; background:#1e293b; color:#e2e8f0; border:1px solid #334155; padding:8px; border-radius:6px; font-family:inherit; margin-bottom:8px;"></textarea>
+            <label style="display:block; font-size:12px; color:#94a3b8; margin-bottom:4px;" for="ytCommentVideoId">YouTube video id (filled in after publish)</label>
+            <input id="ytCommentVideoId" type="text" placeholder="filled in after this video is published"
+                   style="width:100%; background:#1e293b; color:#e2e8f0; border:1px solid #334155; padding:8px; border-radius:6px; font-family:monospace; font-size:12px; margin-bottom:8px;">
+            <input id="ytCommentKindValue" type="hidden" value="">
+            <label style="display:block; font-size:13px; margin-bottom:8px;">
+              <input type="checkbox" id="ytCommentApprove" onchange="updateYouTubeAccordionSummaries()">
+              I approve this wording. Post it only when I click Post reply.
+            </label>
+            <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+              <button type="button" onclick="copyYouTubeCommentDraft()"
+                      style="background:#1e293b; color:#e2e8f0; border:1px solid #334155; padding:8px 12px; border-radius:6px; cursor:pointer;">Copy draft</button>
+              <button type="button" id="ytPostReplyBtn" onclick="postApprovedPinnedReply()"
+                      style="background:#1e293b; color:#e2e8f0; border:1px solid #334155; padding:8px 12px; border-radius:6px; cursor:pointer; font-weight:600;">Post reply</button>
+              <span id="ytCommentStatus" style="font-size:12px; color:#94a3b8;"></span>
+            </div>
+          </div>
+        </details>
+
         <div id="ytProgressWrap" style="display:none; margin:16px 0;">
           <div style="background:#1e293b; border-radius:6px; overflow:hidden; height:20px;">
             <div id="ytProgressBar" style="background:#dc2626; height:100%; width:0%; transition:width .3s;"></div>
@@ -19981,6 +20017,14 @@ Thank you for watching!`;
           }
         } catch (e) { /* non-fatal */ }
 
+        // Clear any previous episode's draft before the preview fills a new one.
+        fillYouTubeCommentDraft({});
+        const keptVideoId = window._ytCommentVideoId || '';
+        if (keptVideoId) {
+          const kept = document.getElementById('ytCommentVideoId');
+          if (kept) kept.value = keptVideoId;
+        }
+
         // Parse metadata preview.
         try {
           const r = await fetch('/api/youtube/preview-metadata', {
@@ -20008,6 +20052,7 @@ Thank you for watching!`;
             }
             sel.value = cat;
             document.getElementById('ytMadeForKids').value = j.metadata.made_for_kids ? 'true' : 'false';
+            fillYouTubeCommentDraft(j.comment_engagement || {});
           }
         } catch (e) {
           alert('Could not parse YouTube details: ' + e.message);
@@ -20180,6 +20225,15 @@ Thank you for watching!`;
             if (lang && lang.value.trim()) parts.push(lang.value.trim());
             parts.push('embed ' + (emb && emb.checked ? 'on' : 'off'));
             advEl.textContent = parts.join(' · ');
+          }
+
+          // Comment question
+          const qSum = (document.getElementById('ytCommentQuestion')?.value || '').trim();
+          const qEl = document.getElementById('ytCommentSummary');
+          if (qEl) {
+            const approved = document.getElementById('ytCommentApprove')?.checked;
+            const short = qSum ? (qSum.length > 42 ? qSum.slice(0, 42) + '...' : qSum) : 'needs a question';
+            qEl.textContent = (approved ? 'approved · ' : 'draft · ') + short;
           }
 
           // Playlists
@@ -20503,6 +20557,111 @@ Thank you for watching!`;
         }
       }
 
+      function fillYouTubeCommentDraft(ce) {
+        ce = ce || {};
+        const kind = ce.kind === 'teaching' ? 'teaching' : (ce.kind === 'verdict' ? 'verdict' : '');
+        const kindEl = document.getElementById('ytCommentKind');
+        const kindValue = document.getElementById('ytCommentKindValue');
+        const questionEl = document.getElementById('ytCommentQuestion');
+        const replyEl = document.getElementById('ytCommentReply');
+        const warn = document.getElementById('ytCommentWarning');
+        const approve = document.getElementById('ytCommentApprove');
+        const status = document.getElementById('ytCommentStatus');
+        if (kindValue) kindValue.value = kind;
+        if (kindEl) {
+          kindEl.textContent = kind === 'teaching'
+            ? 'Teaching explainer: ask which they would try first. No verdict.'
+            : (kind === 'verdict'
+              ? 'Verdict question tied to this episode\'s claim.'
+              : 'No draft yet.');
+        }
+        if (questionEl) questionEl.value = ce.question || '';
+        if (replyEl) replyEl.value = ce.pinned_reply || '';
+        if (approve) approve.checked = false;
+        if (status) status.textContent = '';
+        if (warn) {
+          const reason = (ce.replaced_reason || '').trim();
+          if (reason) {
+            warn.style.display = 'block';
+            warn.textContent = reason + ' Edit it before you approve.';
+          } else {
+            warn.style.display = 'none';
+            warn.textContent = '';
+          }
+        }
+        updateYouTubeAccordionSummaries();
+      }
+
+      function onYouTubeCommentDraftEdited() {
+        const approve = document.getElementById('ytCommentApprove');
+        if (approve) approve.checked = false;
+        const status = document.getElementById('ytCommentStatus');
+        if (status) status.textContent = '';
+        updateYouTubeAccordionSummaries();
+      }
+
+      async function copyYouTubeCommentDraft() {
+        const question = (document.getElementById('ytCommentQuestion').value || '').trim();
+        const reply = (document.getElementById('ytCommentReply').value || '').trim();
+        const text = 'Question:\n' + question + '\n\nPinned reply:\n' + reply;
+        const status = document.getElementById('ytCommentStatus');
+        try {
+          await navigator.clipboard.writeText(text);
+          status.textContent = 'Copied. Nothing was posted.';
+        } catch (e) {
+          status.textContent = 'Copy failed. Select the text and copy it manually. Nothing was posted.';
+        }
+      }
+
+      async function postApprovedPinnedReply() {
+        const status = document.getElementById('ytCommentStatus');
+        const approve = document.getElementById('ytCommentApprove');
+        if (!approve || !approve.checked) {
+          status.textContent = 'Check the approval box first. Nothing was posted.';
+          return;
+        }
+        const videoId = (document.getElementById('ytCommentVideoId').value || '').trim();
+        const question = (document.getElementById('ytCommentQuestion').value || '').trim();
+        const reply = (document.getElementById('ytCommentReply').value || '').trim();
+        if (!videoId || !question || !reply) {
+          status.textContent = 'Need a video id, a question, and a reply. Nothing was posted.';
+          return;
+        }
+        const btn = document.getElementById('ytPostReplyBtn');
+        btn.disabled = true;
+        status.textContent = 'Posting the approved reply...';
+        try {
+          const r = await fetch('/api/youtube/post-pinned-reply', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({
+              video_id: videoId,
+              question: question,
+              pinned_reply: reply,
+              kind: document.getElementById('ytCommentKindValue').value || '',
+              confirm: true
+            })
+          });
+          const j = await r.json();
+          if (!j.success) throw new Error(j.error || 'Post failed');
+          if (j.reply_error) {
+            status.textContent = 'The question was posted, but the seed reply was not: ' + j.reply_error;
+            return;
+          }
+          const pinNote = j.pinned
+            ? 'Posted.'
+            : 'Posted. Pin the reply in YouTube Studio (this app cannot pin it).';
+          status.textContent = pinNote;
+          if (j.studio_comments_url) {
+            status.innerHTML = pinNote + ' <a href="' + j.studio_comments_url + '" target="_blank" rel="noopener" style="color:#93c5fd;">Open comments in Studio</a>';
+          }
+        } catch (e) {
+          status.textContent = 'Not posted: ' + (e && e.message || e);
+        } finally {
+          btn.disabled = false;
+        }
+      }
+
       async function submitPublishToYouTube() {
         const videoPath = document.getElementById('ytVideoPath').value.trim();
         if (!videoPath) {
@@ -20632,6 +20791,11 @@ Thank you for watching!`;
               // so the cross-post buttons can seed the composer without embedding
               // quoted values in an inline onclick attribute.
               window._lastPublishedVideo = { title: s.title || '', youtube_url: s.video_url || '' };
+              if (s.video_id) {
+                window._ytCommentVideoId = s.video_id;
+                const vidEl = document.getElementById('ytCommentVideoId');
+                if (vidEl) vidEl.value = s.video_id;
+              }
               window._lastCommunityPost = extractCommunityPostFromYoutubeDetails();
               const _cp = window._lastCommunityPost || '';
               const _escCp = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -20667,7 +20831,8 @@ Thank you for watching!`;
                   '  • Comments: Allow all  +  ranking = Top comments\n' +
                   '  • Self-rated content categories: all set to "None"\n' +
                   '  • Captions: upload the .srt generated in the dialog\n' +
-                  '  • Cards: add manually in Studio → Editor → Cards\n\n' +
+                  '  • Cards: add manually in Studio → Editor → Cards\n' +
+                  '  • Pin the approved reply: Post reply in this dialog does not run during Publish. After you post it, pin that reply in Studio\n\n' +
                   '📣 THEN cross-post to X + LinkedIn — buttons are on the Published card below, ' +
                   'already seeded with your Community Post text.\n\n' +
                   'Studio link has been copied below — opening now.'
