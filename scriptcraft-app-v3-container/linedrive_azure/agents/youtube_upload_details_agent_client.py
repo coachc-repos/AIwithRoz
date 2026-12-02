@@ -79,6 +79,9 @@ class YouTubeUploadDetailsAgentClient(BaseAgentClient):
         channel_focus: str = None,
         timeout: int = 300,
         idea_format: str = "",
+        series: str = None,
+        latest_video_id: str = None,
+        latest_video_title: str = None,
     ) -> Dict[str, Any]:
         """
         Generate comprehensive YouTube upload details from script content
@@ -93,6 +96,9 @@ class YouTubeUploadDetailsAgentClient(BaseAgentClient):
             timeout: Maximum time to wait for response
             idea_format: Optional idea format. "explainer" forces a teaching
                 question ("which would you try first") instead of a verdict.
+            series: Series key in channel_series.json (falls back to channel_focus, then the default series)
+            latest_video_id: Optional latest-video id for the Watch Next block
+            latest_video_title: Optional title for that latest video
 
         Returns:
             Dictionary containing all YouTube upload details
@@ -142,6 +148,22 @@ class YouTubeUploadDetailsAgentClient(BaseAgentClient):
         length_context = ""
         if video_length:
             length_context = f"\n        Target Video Length: {video_length}"
+
+        # Watch Next owns these two inserts only, so other prompt edits stay put.
+        from explainer_end_screen import (
+            ensure_description_watch_next,
+            fill_end_screen_slots,
+            prompt_inserts,
+        )
+        watch = prompt_inserts(
+            series or "",
+            channel_focus=channel_focus or "",
+            latest_video_id=latest_video_id or "",
+            latest_video_title=latest_video_title or "",
+        )
+        watch_next_in_description = watch["description"]
+        watch_next_section = watch["section"]
+        watch_spec = watch["spec"]
 
         query = f"""
         MANDATORY INSTRUCTION: You are a YouTube Upload Details Specialist. 
@@ -218,6 +240,8 @@ class YouTubeUploadDetailsAgentClient(BaseAgentClient):
         **CALL TO ACTION:**
         Encourage likes, subscribes, and comments
 
+        {watch_next_in_description}
+
         ## 🏷️ TAGS
         Generate 15-30 relevant tags (comma-separated):
         - Primary keyword variations
@@ -265,6 +289,8 @@ class YouTubeUploadDetailsAgentClient(BaseAgentClient):
         - Slot 3 — Best video (OPTIONAL): <suggested topic/title if known, else "TBD — leave blank if no evergreen pick">
         - Slot 4 — Playlist (OPTIONAL): <suggested playlist name from the PLAYLIST SUGGESTIONS section, else "TBD">
         Note: Slots 3 and 4 can be left empty in YouTube Studio if a link isn't ready yet.
+
+        {watch_next_section}
 
         ## 🤖 PROMPTS MENTIONED IN THIS EPISODE
         Scan the ENTIRE script for any ChatGPT / AI prompts that are shown,
@@ -519,6 +545,7 @@ class YouTubeUploadDetailsAgentClient(BaseAgentClient):
                 f"{script_content}\n\n"
                 f"{comment_block}"
             )
+            softer += "\n\n" + watch_next_section
             print("⚠️ Agent returned a refusal — retrying once with softer framing…")
             retry_thread = self.create_thread()
             if retry_thread:
@@ -561,6 +588,11 @@ class YouTubeUploadDetailsAgentClient(BaseAgentClient):
                     "raw_response": result,
                 }
 
+        # Watch Next is part of this description, not a second writer.
+        if response_text:
+            response_text = ensure_description_watch_next(response_text, watch_spec["block"])
+            response_text = fill_end_screen_slots(response_text, watch_spec)
+
         # VALIDATION: Check if agent's timestamps exceed our calculated duration
         if response_text:
             try:
@@ -581,6 +613,8 @@ class YouTubeUploadDetailsAgentClient(BaseAgentClient):
                 "channel_focus": channel_focus,
                 "calculated_duration": calculated_duration,
                 "word_count": word_count,
+                "series": watch_spec.get("series_key"),
+                "watch_next": watch_spec.get("links") or [],
             },
         }
 

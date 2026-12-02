@@ -1,0 +1,19 @@
+{
+  "note": "Example series map for the end card and the four Watch Next links. Replace playlist_id and best_video_id with the real series playlist and the best video for a new viewer. The ids below are placeholders, not secrets.",
+  "channel": {
+    "name": "AI with Roz",
+    "handle": "@AIwithRozChannel",
+    "url": "https://www.youtube.com/@AIwithRozChannel"
+  },
+  "default_series": "example",
+  "end_card_seconds": 20,
+  "series": {
+    "example": {
+      "label": "Example series",
+      "playlist_id": "PLEXAMPLESERIESPLAYLIST01",
+      "playlist_title": "Example series playlist",
+      "best_video_id": "EXAMPLEVID1",
+      "best_video_title": "Best video for a new viewer"
+    }
+  }
+}

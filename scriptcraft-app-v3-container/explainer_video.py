@@ -3307,7 +3307,7 @@ _STEP_RE = re.compile(
 _CHAPTER_OPENER_RE = re.compile(
     r"^\W*(?:number|step|chapter|part|#)\s*#?\s*(?:\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten|"
     r"eleven|twelve)\b", re.I)
-_SYNTHETIC_KINDS = ("intro", "end", "video")
+_SYNTHETIC_KINDS = ("intro", "end", "video", "endcard")
 _OUTRO_RE = re.compile(r"\b(?:outro|ending|wrap-?up|closing|sign-?off|goodbye)\b", re.I)
 _HOOK_RE = re.compile(r"\b(?:hook|cold[ -]?open)\b", re.I)
 _SC_RE = re.compile(r'data-sc="([A-Za-z0-9_-]+)"')
@@ -8578,13 +8578,15 @@ class Project:
             arts = arts.get("items") or []
         article_key = sorted((a.get("id"), a.get("slide"), a.get("spot") or "") for a in arts if isinstance(a, dict))
         books = self.data.get("bookends") or {}
+        import explainer_end_screen as _endcard
+        end_card_key = _endcard.cache_token(self.data)
         key = json.dumps([n, self.data.get("values"), self.data.get("logo_choices"),
                           self.data.get("logos"), self.data.get("timing"), self.data.get("span"),
                           bool(host), (host or {}).get("sections"),
                           transition_mode_key(None, self.data.get("transition_mode")),
                           comprehension_on(None, self.data.get("comprehension", True)),
                           self.data.get("slide_fx") or {}, self.data.get("gap_fx") or {},
-                          books, media_key, article_key, self.data.get("host_picks") or {},
+                          books, end_card_key, media_key, article_key, self.data.get("host_picks") or {},
                           inserts_of(self.data), spot_key],
                          sort_keys=True, default=str)
         with self.lock:
@@ -8625,6 +8627,10 @@ class Project:
                 self.save()
         apply_transition_plan(out, mode=transition_mode_key(None, self.data.get("transition_mode")),
                               gaps=gaps, media_ids=media_ids_of(self.data))
+        # Visual end card only. The script version on disk is not rewritten.
+        card = _endcard.card_for_project(self.data, at_end=at_end)
+        if card:
+            _endcard.apply_end_card(out, card, tail=TAIL, at_end=True)
         out["spots"] = arrangement(self.data, out, extra_clips=_insert_clip_records(self))
         with self.lock:
             self._compiled = (key, out)

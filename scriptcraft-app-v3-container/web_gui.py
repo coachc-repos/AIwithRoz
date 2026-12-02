@@ -12054,7 +12054,8 @@ def explainer_start():
     project.data.update(title=title, created=time.time(), voiceover=voiceover, text_source=source,
                         model=_xv.MODEL, status="running",
                         visual_style=visual_style, transition_mode=transition_mode,
-                        film_look=film_look, comprehension=comprehension)
+                        film_look=film_look, comprehension=comprehension,
+                        end_card={"source": "series"})
     if planned:
         project.data["host"] = _xv.planned_host(share)
     project.save()
