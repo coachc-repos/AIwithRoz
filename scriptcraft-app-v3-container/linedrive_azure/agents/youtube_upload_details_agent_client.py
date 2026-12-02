@@ -14,6 +14,7 @@ This agent handles creation of comprehensive YouTube upload details including:
 
 from typing import Dict, Any, List
 from .base_agent_client import BaseAgentClient
+from ..speaking_pace import HEYGEN_WPM
 
 
 class YouTubeUploadDetailsAgentClient(BaseAgentClient):
@@ -119,8 +120,8 @@ class YouTubeUploadDetailsAgentClient(BaseAgentClient):
         # Calculate expected video duration for VALIDATION (not passed to agent)
         # Agent will do its own calculation - we use this to validate the result
         word_count = len(script_content.split())
-        # Average speaking pace: 150 words per minute
-        estimated_minutes = word_count / 150
+        # HeyGen speaking pace. See linedrive_azure.speaking_pace.HEYGEN_WPM.
+        estimated_minutes = word_count / HEYGEN_WPM
         estimated_seconds = int(estimated_minutes * 60)
 
         # Format as minutes:seconds for validation

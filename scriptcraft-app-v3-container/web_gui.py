@@ -31,6 +31,9 @@ current_dir = Path(__file__).parent
 sys.path.insert(0, str(current_dir))  # Prioritize local directory FIRST
 print(f"✅ Prioritized local dir in sys.path: {current_dir}")
 
+# Single speaking-pace clock (175). templates/index.html repeats the same number.
+from linedrive_azure.speaking_pace import HEYGEN_WPM  # noqa: E402
+
 REPO_ROOT = Path(__file__).parent.parent
 if str(REPO_ROOT) not in sys.path:
     # Add parent as backup (position 1, not 0)
@@ -405,7 +408,7 @@ def _save_broll_table_as_docx(broll_table_md: str, out_path: Path) -> bool:
 
 
 def _script_excerpt_for_row(script: str, row: dict, idx: int, total: int,
-                            wpm: int = 150, window_words: int = 80) -> str:
+                            wpm: int = HEYGEN_WPM, window_words: int = 80) -> str:
     """Return the ~160-word slice of the script the given b-roll row illustrates,
     so the Grok prompt engineer can ground the visual in the ACTUAL moment (not a
     generic stock version). Locates the moment by the row's timecode → word index
@@ -2150,6 +2153,7 @@ async def process_script_creation(session_id, topic, audience, tone,
                         script_format=script_format,
                         pro_writer=pro_writer,
                         pro_hook=(_picked_first or {}).get("hook"),
+                        hook_words=checkboxes.get("hook_words") or None,
                     ),
                     # 20 minutes - accounts for Script Writer (~5min) + Script Review (~12min)
                     timeout=1200
@@ -2250,7 +2254,7 @@ async def process_script_creation(session_id, topic, audience, tone,
                     import re as _re_short
                     _vl_match = _re_short.search(r"(\d+(?:\.\d+)?)", str(video_length or ""))
                     _target_minutes = float(_vl_match.group(1)) if _vl_match else 10.0
-                    _wpm = 150
+                    _wpm = HEYGEN_WPM
                     _target_words = int(round(_target_minutes * _wpm))
 
                     def _host_word_count_create(text: str) -> int:
@@ -2394,7 +2398,7 @@ async def process_script_creation(session_id, topic, audience, tone,
                     broll_result = broll_agent.generate_broll_table_with_timecodes(
                         script_content=final_script_content,
                         script_title=topic,
-                        words_per_minute=150,  # Adjust based on speaking pace
+                        words_per_minute=HEYGEN_WPM,  # Adjust based on speaking pace
                         timeout=300  # denser 48-60 row table needs more time
                     )
 
@@ -2588,7 +2592,7 @@ async def process_script_creation(session_id, topic, audience, tone,
                         broll_result = broll_agent.generate_broll_table_with_timecodes(
                             script_content=final_script_content,
                             script_title=topic,
-                            words_per_minute=150,
+                            words_per_minute=HEYGEN_WPM,
                             timeout=300
                         )
                         if broll_result.get("success", False):
@@ -3377,7 +3381,7 @@ async def process_existing_script(
                 # Parse target minutes from video_length (e.g. "10 minutes")
                 _vl_match = re.search(r"(\d+(?:\.\d+)?)", str(video_length or ""))
                 _target_minutes = float(_vl_match.group(1)) if _vl_match else 10.0
-                _wpm = 150
+                _wpm = HEYGEN_WPM
                 _target_words = int(round(_target_minutes * _wpm))
 
                 def _host_word_count(text: str) -> int:
@@ -3603,7 +3607,8 @@ async def process_existing_script(
                     target_audience=audience,
                     tone=tone,
                     video_length=video_length,
-                    timeout=180
+                    timeout=180,
+                    hook_words=checkboxes.get("hook_words") or None,
                 )
 
                 if hook_result.get("success", False):
@@ -3921,7 +3926,7 @@ async def process_existing_script(
                     broll_result = broll_agent.generate_broll_table_with_timecodes(
                         script_content=cleaned_script,
                         script_title=script_title,
-                        words_per_minute=150,
+                        words_per_minute=HEYGEN_WPM,
                         # Increased to 5 minutes for larger tables (40-60+ rows)
                         timeout=300
                     )
@@ -4181,7 +4186,7 @@ async def process_existing_script(
                     broll_result = broll_agent.generate_broll_table_with_timecodes(
                         script_content=cleaned_script,
                         script_title=script_title,
-                        words_per_minute=150,
+                        words_per_minute=HEYGEN_WPM,
                         timeout=300
                     )
                     if broll_result.get("success", False):
@@ -6538,10 +6543,9 @@ _PRODUCTION_BLOCK_SPLIT_RE = re.compile(
     "(" + _PRODUCTION_BLOCK_PATTERN + ")", re.IGNORECASE | re.DOTALL)
 
 
-# HeyGen's real speaking pace: hook videos from 4 episodes ran 170-177 words
-# per minute (measured 2026-10-22). Used for the reading times shown; the same
-# constant is HEYGEN_WPM in templates/index.html.
-HEYGEN_WPM = 175
+# HEYGEN_WPM is imported above from linedrive_azure.speaking_pace, the only
+# speaking-pace clock. templates/index.html repeats the same number because
+# the page cannot import that module.
 
 
 def _spoken_word_count(text: str) -> int:
@@ -7599,7 +7603,7 @@ def api_broll_regenerate():
         agent = ScriptBRollAgentClient()
         result = agent.generate_broll_table_with_timecodes(
             script_content=cleaned, script_title=title,
-            words_per_minute=150, timeout=300)
+            words_per_minute=HEYGEN_WPM, timeout=300)
         if not result.get("success", False):
             return jsonify({
                 "success": False,
@@ -8557,7 +8561,7 @@ def create():
                 )
             else:
                 # Override video_length for quick test
-                actual_length = "1 minute (150-200 words)" if quick_test else video_length
+                actual_length = f"1 minute ({HEYGEN_WPM} words)" if quick_test else video_length
                 _run_cancellable_workflow(
                     session_id,
                     lambda: process_script_creation(

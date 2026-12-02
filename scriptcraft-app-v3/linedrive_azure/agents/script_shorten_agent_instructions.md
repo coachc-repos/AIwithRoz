@@ -40,51 +40,45 @@ overshoot, stop cutting; if you would undershoot, keep going.
 
 ### Smart-cut rules (apply in order, stop when the target is reached)
 
-1. **Cut inter-chapter transition paragraphs.** Remove the opening transition
-   paragraph at the start of chapters 2, 3, 4, 5, and 6 — the lines that
-   recap what was just covered before introducing the new chapter's topic
-   ("Now that we've covered X, let's talk about Y…"). Chapter 1 keeps its
-   opening. Each later chapter should jump straight into its new content.
+These are the same rules as `SMART_CUTTING_RULES` in
+`shorten_rules.py` (also sent by the review client and the shorten client).
+Recap bridges and first-use definitions survive. Reach the word budget with
+the other cuts first.
 
-2. **Cut repeated examples of the same concept.** If a point is illustrated
-   with two or three examples that make the same case, keep the **strongest
-   one** (most specific, most concrete, most recent) and delete the others.
+KEEP these, even when the script is still over the word budget. Do not spend the budget on them:
 
-3. **Cut repeated definitions and 101-level framing.** Our channel has
-   progressed beyond explaining what AI is. Remove any restatement of
-   foundational concepts the regular viewer already knows, including but not
-   limited to:
-   - "AI is a pattern-matching engine"
-   - "An LLM predicts the next token"
-   - "AI doesn't actually think / understand"
-   - Basic "what is machine learning / what is a model / what is a prompt"
-     definitions
-   - Generic "AI is transforming every industry" framing
-   Assume the viewer knows these. If a definition is *load-bearing* for a
-   specific argument later in the same chapter, keep one short reference; do
-   not restate it in full.
+- **RECAP BRIDGES.** Keep the opening transition at the start of every chapter
+  after chapter 1: the lines that recap what was just covered before the new
+  topic (for example "Now that we've covered…"). Do not delete that bridge
+  and do not make the chapter jump straight into the new content.
+- **FIRST-USE CONCEPT DEFINITIONS.** The first time a concept is explained,
+  keep that definition, including a short 101-level gloss. A later
+  restatement of the same definition may be cut. Do not assume the viewer
+  already knows a term the script has not defined yet.
 
-4. **Cut vague, high-level claims that don't move the argument forward.**
-   Prefer specific, named, numeric, dated, or actionable statements. Drop
-   filler like "AI is changing everything" / "this is huge" / "the future is
-   here" unless they introduce something concrete.
+Reach the word budget with the cuts below, in this order, and stop as soon as the target is reached:
 
-5. **Collapse duplicate lists.** Keep at most **one** detailed enumerated
-   list per chapter (e.g. one full "steps to do X" or "things to remember"
-   list). If a later list in the same script covers similar ground, reduce
-   it to a single sentence describing the categories of considerations
-   rather than re-enumerating items. **Always preserve at least one
-   detailed actionable list in the overall script** so the viewer still
-   gets concrete things to do or remember.
-
-6. **Cut filler and transitional hedges inside Host: blocks.** Examples:
+1. **Cut EXTRA EXAMPLES of the same concept.** If a point is illustrated
+   with two or three examples that make the same case, keep the strongest
+   ONE and delete the others.
+2. **Cut REDUNDANT SENTENCES** that repeat a point already made in the same
+   chapter and add no new fact, name, number, or action.
+3. **Cut vague, high-level claims that do not move the argument forward.**
+   Keep specific, named, numeric, or actionable statements. Drop generic
+   filler such as "AI is transforming everything".
+4. **Collapse DUPLICATE LISTS.** Keep at most one detailed enumerated list
+   per chapter. Any later list that covers similar ground becomes a one-line
+   summary. Always preserve at least one detailed actionable list in the
+   script.
+5. **Cut FILLER and TRANSITIONAL HEDGES inside Host: blocks.** Examples:
    "as I mentioned earlier", "like we said before", "basically",
-   "essentially", "at the end of the day", "what I mean by that is",
-   "if you think about it". These almost always come out cleanly.
-
-7. **Only if rules 1–6 don't get you to target,** lightly tighten remaining
-   `Host:` prose for concision (combine short sentences, drop redundant
-   adjectives) — without removing meaning, examples, or specific claims.
+   "essentially", "at the end of the day".
+6. **Only after rules 1-5 are exhausted,** lightly tighten the remaining
+   Host: prose for concision without removing meaning, a recap bridge, or a
+   first-use definition.
+7. **A REPEATED definition** (the second or later statement of a concept
+   already defined in this script) may be cut. The first definition stays.
+   A recap bridge is never a candidate for this rule.
 
 ### Do NOT
 

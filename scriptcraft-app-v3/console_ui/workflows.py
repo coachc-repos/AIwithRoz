@@ -16,6 +16,8 @@ from pathlib import Path
 # Add parent directory to path for imports
 sys.path.append(str(Path(__file__).parent.parent))
 
+from linedrive_azure.speaking_pace import minute_word_band  # noqa: E402
+
 
 async def run_demo_script_creator():
     """Run the Demo Script Creator workflow"""
@@ -129,9 +131,9 @@ async def run_script_to_demo_workflow():
         # Get script length preference
         print("\n⏱️ SCRIPT LENGTH")
         print("Choose desired script length:")
-        print("  • Short: 3-5 minutes (600-800 words)")
-        print("  • Medium: 5-8 minutes (800-1200 words)")
-        print("  • Long: 8-12 minutes (1200-1800 words)")
+        print(f"  • Short: {minute_word_band(3, 5)}")
+        print(f"  • Medium: {minute_word_band(5, 8)}")
+        print(f"  • Long: {minute_word_band(8, 12)}")
         print("  • Custom: Specify your own length")
         print("  • Or enter directly: e.g., '15 minutes', '10 minutes', '2000 words'")
         try:
@@ -151,9 +153,9 @@ async def run_script_to_demo_workflow():
 
         # Process length choice
         if length_choice.startswith("s"):
-            script_length = "3-5 minutes (600-800 words)"
+            script_length = minute_word_band(3, 5)
         elif length_choice.startswith("l"):
-            script_length = "8-12 minutes (1200-1800 words)"
+            script_length = minute_word_band(8, 12)
         elif length_choice.startswith("c"):
             try:
                 custom_length = input(
@@ -161,19 +163,19 @@ async def run_script_to_demo_workflow():
                 ).strip()
                 print(f"🔍 Custom length entered: '{custom_length}'")
                 script_length = (
-                    custom_length if custom_length else "5-8 minutes (800-1200 words)"
+                    custom_length if custom_length else minute_word_band(5, 8)
                 )
                 print(f"🔍 Final script_length set to: '{script_length}'")
             except EOFError:
                 print("🔍 EOFError caught - using default length")
-                script_length = "5-8 minutes (800-1200 words)"
+                script_length = minute_word_band(5, 8)
         elif "minute" in length_choice or "word" in length_choice:
             # Direct length specification (e.g., "15 minutes", "1500 words")
             print(f"🔍 Direct length specification detected: '{length_choice}'")
             script_length = length_choice
             print(f"🔍 Final script_length set to: '{script_length}'")
         else:  # medium or default
-            script_length = "5-8 minutes (800-1200 words)"
+            script_length = minute_word_band(5, 8)
 
         print(f"\n🚀 STARTING COMPLETE 4-AGENT WORKFLOW")
         print("=" * 50)

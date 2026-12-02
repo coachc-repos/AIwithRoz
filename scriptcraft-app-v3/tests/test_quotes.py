@@ -162,7 +162,7 @@ def check_script_quotes() -> None:
     import linedrive_azure.agents.enhanced_autogen_system as eas
     src = inspect.getsource(eas)
     assert "_quotes = find_real_quotes(script_topic, topic_description)" in src
-    assert "title=script_topic, brief=topic_description, quotes=_quotes)" in src
+    assert src.count("title=script_topic, brief=topic_description, quotes=_quotes,") == 2, "both Pro writers get the quotes"
     for app in APPS:
         for rel in ("linedrive_azure/agents/pro_script_writer.py", "static/explainer/design.css", "explainer_video.py"):
             assert (ROOT / APPS[0] / rel).read_bytes() == (ROOT / app / rel).read_bytes(), (app, rel)

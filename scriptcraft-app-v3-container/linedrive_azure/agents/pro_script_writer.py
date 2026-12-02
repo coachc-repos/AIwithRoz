@@ -92,6 +92,31 @@ PLAIN_SPEECH_RULES = """The Host must sound like a smart person who talks to one
 - No semicolons, em-dashes, or en-dashes. Use a period and start a new sentence.
 - Before you finish, find your three longest Host sentences and split any that has more than 25 words. Then search your Host text for "should", "would", "may", "might", "could", "has been", ", making", and ";", and rewrite each one."""
 
+
+def _load_hook_length():
+    """Import hook_length.
+
+    maf/agents/pro_writer.py --sync execs this file with no app package on
+    sys.path, so the package import can fail. The sibling file is the fallback.
+    """
+    try:
+        from linedrive_azure.agents.hook_length import (
+            HOOK_RANGE_PRO as _pro,
+            hook_length_prompt_clause as _clause,
+            resolve_hook_words as _resolve,
+        )
+        return _pro, _clause, _resolve
+    except ImportError:
+        import importlib.util
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "hook_length.py")
+        spec = importlib.util.spec_from_file_location("_scriptcraft_hook_length", path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod.HOOK_RANGE_PRO, mod.hook_length_prompt_clause, mod.resolve_hook_words
+
+
+HOOK_RANGE_PRO, hook_length_prompt_clause, resolve_hook_words = _load_hook_length()
+
 SCRIPT_WRITER_PRO_SYSTEM = r"""You are the LineDrive Script Writer. From a title and a short brief you write a COMPLETE, production-ready YouTube video script in ONE pass. You decide the format yourself by reading the brief: a ranked countdown / "top N" list, a set of bold future predictions, a teaching "N things" explainer, or a teardown. Do not ask which one and do not announce it. Read the brief and pick the shape a seasoned creator would, then commit to it.
 
 The host is one person speaking to camera, voiced later by a HeyGen avatar, so every spoken word must be natural to say out loud. The visuals are generated later from the prompts you write, so each image prompt must be complete and self-contained.
@@ -117,10 +142,10 @@ STRUCTURE — produce ALL of these, in this order
 1) THE FINAL HOOK, first thing in the file:
 FINAL HOOK:
 Host:
-<A 40 to 55 word hook, about 15 seconds spoken. State the premise and the real stakes (money, privacy, credibility, time — whatever fits the brief). Open exactly ONE curiosity loop you will pay off later, for example "why number ten could land you in legal trouble". No preamble, no "in this video", no "welcome".>
+<""" + hook_length_prompt_clause(HOOK_RANGE_PRO) + r""" State the premise and the real stakes (money, privacy, credibility, time — whatever fits the brief). Open exactly ONE curiosity loop you will pay off later, for example "why number ten could land you in legal trouble". No preamble, no "in this video", no "welcome".>
 [PRODUCTION BEGIN]
 [GROK IMAGINE / RESOLVE] <one complete hook image prompt — see VISUAL RULES>
-[COLD OPEN / RESOLVE] <timing notes: 0:00 to 0:15 over the image with no avatar; what animates while the hook runs; a logo and music sting around 0:15 to 0:18; cut into Chapter 1 at 0:18.>
+[COLD OPEN / RESOLVE] <timing notes: the hook plays over the image with no avatar for however long this episode's hook is; what animates while the hook runs; a logo and music sting as the hook ends; cut into Chapter 1 after the sting.>
 [PRODUCTION END]
 
 2) A line of underscores, then the METADATA block:
@@ -340,12 +365,35 @@ def locked_hook_block(hook: Optional[dict]) -> str:
     )
 
 
+def _with_episode_hook_length(user: str, hook_words=None) -> str:
+    """Append this episode's hook range when the caller set one.
+
+    Omit hook_words and the system prompt's Pro default (40-55) stands.
+    """
+    if hook_words is None or hook_words == "":
+        return user
+    selected = resolve_hook_words(hook_words, default=HOOK_RANGE_PRO)
+    return user + (
+        "\n\nHOOK LENGTH FOR THIS EPISODE: "
+        + hook_length_prompt_clause(selected)
+        + " This range overrides the default range in your system instructions. "
+        "Keep every other hook rule."
+    )
+
+
 def build_pro_user_message(title: str, brief: str = "", quotes: Optional[list] = None,
-                           hook: Optional[dict] = None, direct: bool = False) -> str:
+                           hook_words=None, hook: Optional[dict] = None, direct: bool = False) -> str:
     """The user message for one Pro script: title, brief, the golden
     reference, and searched quotes. The hosted Pro writer agent sends the
     default request. The classic writer sends direct=True (the golden reference
-    for its format only, the direct voice) and the hook the creator picked first."""
+    for its format only, the direct voice) and the hook the creator picked first.
+
+    hook_words, when set, is this episode's spoken-word range ("agent", "pro",
+    "25-35", or a low-high pair). Omit it and the system prompt's Pro default
+    (40-55) stands. Christian is flexible on hook duration; both ranges are
+    acceptable and the final length can be tuned per episode. A hook the
+    creator picked first is used word for word, so no range is added then.
+    """
     _brief = (brief.strip() if brief and brief.strip()
               else "(no brief provided — infer a strong, specific angle "
                    "from the title)")
@@ -422,7 +470,8 @@ def build_pro_user_message(title: str, brief: str = "", quotes: Optional[list] =
            "Write the complete script now, following your system instructions and "
            "matching the GOLDEN REFERENCE structure and voice exactly.")
     )
-    return user
+    locked = direct and bool(re.sub(r"\s+", "", str((hook or {}).get("text") or "")))
+    return _with_episode_hook_length(user, None if locked else hook_words)
 
 
 def _literalize_grok_prompts(text: Optional[str]) -> Optional[str]:
@@ -446,6 +495,7 @@ def write_pro_script(title: str, brief: str = "",
                      max_tokens: int = 48000,
                      timeout: float = 600.0,
                      quotes: Optional[list] = None,
+                     hook_words=None,
                      hook: Optional[dict] = None) -> Optional[str]:
     """Write the whole script in one Claude Opus 5.5 (high effort) call, in the
     direct voice, opening on `hook` ({"text", "payoff"}) when the creator picked one.
@@ -465,7 +515,7 @@ def write_pro_script(title: str, brief: str = "",
         print("   ⚠️ Pro writer unavailable: anthropic SDK not installed")
         return None
 
-    user = build_pro_user_message(title, brief, quotes, hook=hook, direct=True)
+    user = build_pro_user_message(title, brief, quotes, hook_words=hook_words, hook=hook, direct=True)
     client = anthropic.Anthropic(api_key=api_key, timeout=timeout, max_retries=2)
     base = dict(
         model=model,
@@ -648,7 +698,8 @@ def _final_message_text(response) -> str:
 def write_pro_script_agent(title: str, brief: str = "",
                            timeout: float = 900.0,
                            fallback_to_classic: bool = True,
-                           quotes: Optional[list] = None) -> Optional[str]:
+                           quotes: Optional[list] = None,
+                           hook_words=None) -> Optional[str]:
     """Write the whole script with the hosted Pro writer agent.
 
     Sends the shared default request (build_pro_user_message; the classic
@@ -658,7 +709,7 @@ def write_pro_script_agent(title: str, brief: str = "",
     writer (fallback_to_classic) and says so in the log.
     """
     import time as _time
-    user = build_pro_user_message(title, brief, quotes)
+    user = _with_episode_hook_length(build_pro_user_message(title, brief, quotes), hook_words)
     t0 = _time.time()
     try:
         from azure.ai.projects import AIProjectClient
@@ -702,5 +753,5 @@ def write_pro_script_agent(title: str, brief: str = "",
               f"{str(e)[:200]}")
         if fallback_to_classic:
             print("   ↩️ [maf] Falling back to the classic Pro writer (Anthropic API)")
-            return write_pro_script(title, brief, quotes=quotes)
+            return write_pro_script(title, brief, quotes=quotes, hook_words=hook_words)
         return None
