@@ -11,6 +11,16 @@ from .base_agent_client import BaseAgentClient
 from .shorten_rules import SMART_CUTTING_RULES
 from ..speaking_pace import HEYGEN_WPM
 
+# Shorten already keeps the first gloss and one recap bridge (SMART_CUTTING_RULES).
+# Review and audience checks still talk about jargon and comprehension, so they
+# get the same keep-rule here. The explainer reads the gloss from the script.
+COMPREHENSION_REVIEW_NOTE = """
+COMPREHENSION PASS (do not undo it):
+- Keep the first definition of a concept, including its short gloss of fewer than ten words. A later repeat of that same definition may be cut. Do not recommend deleting the first gloss, and do not treat a first-use definition as jargon to remove.
+- Keep exactly one recap bridge at the start of each chapter after chapter 1: the line that names what was just covered, for example "Now that we have covered...". Do not recommend deleting that bridge, and do not recommend a second bridge in the same chapter. Chapter 1 has no bridge.
+- When a concept is used with no gloss, recommend adding the gloss. Do not recommend cutting the term.
+"""
+
 
 class ScriptReviewAgentClient(BaseAgentClient):
     """Specialized client for script review and content analysis"""
@@ -154,6 +164,7 @@ class ScriptReviewAgentClient(BaseAgentClient):
         
         Provide actionable feedback that helps improve the script's effectiveness.
         """
+        query += COMPREHENSION_REVIEW_NOTE
 
         thread = self.create_thread()
         if not thread:
@@ -523,6 +534,7 @@ SCRIPT CONTENT TO SHORTEN:
         
         Ensure recommendations balance audience appropriateness with content goals.
         """
+        query += COMPREHENSION_REVIEW_NOTE
 
         thread = self.create_thread()
         if not thread:
