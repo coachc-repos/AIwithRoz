@@ -498,6 +498,110 @@ def build_cut_cmd(src: Path, dst: Path, cut: dict, ass_path: Path, box: Optional
     return cmd
 
 
+_ASS_FILTER: Optional[bool] = None
+
+
+def ffmpeg_has_ass() -> bool:
+    """Whether this ffmpeg has the libass `ass` filter. Homebrew's ffmpeg 9 on the
+    user's Mac does not (2026-12-01), and that Mac is where explainers render."""
+    global _ASS_FILTER
+    if _ASS_FILTER is None:
+        import subprocess
+        try:
+            out = subprocess.run(["ffmpeg", "-hide_banner", "-filters"], capture_output=True, text=True,
+                                 timeout=20).stdout
+            _ASS_FILTER = bool(re.search(r"^\s*\S*\s+ass\s", out, re.M))
+        except Exception:
+            _ASS_FILTER = False
+    return _ASS_FILTER
+
+
+_CAPTION_FONTS = ("/System/Library/Fonts/Supplemental/Arial Bold.ttf",
+                  "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+                  "/Library/Fonts/Arial Bold.ttf")
+
+
+def _caption_font(size: int):
+    from PIL import ImageFont
+    for f in _CAPTION_FONTS:
+        if Path(f).is_file():
+            return ImageFont.truetype(f, size)
+    here = Path(__file__).resolve().parent / "static" / "explainer" / "fonts" / "Kalam-Bold.ttf"
+    return ImageFont.truetype(str(here), size) if here.is_file() else ImageFont.load_default()
+
+
+def _caption_png(path: Path, text: str, size: int, bottom_margin: int, box: dict) -> None:
+    """One caption as a transparent 9:16 image: bold white words with a black
+    outline, bottom-centred like the ASS style (72 px side margins)."""
+    from PIL import Image, ImageDraw
+    w, h = box["canvas"]
+    im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    if text:
+        d = ImageDraw.Draw(im)
+        font = _caption_font(size)
+        lines = []
+        for para in str(text).split("\n"):
+            cur = ""
+            for word in para.split():
+                trial = (cur + " " + word).strip()
+                if d.textlength(trial, font=font) <= w - 144 or not cur:
+                    cur = trial
+                else:
+                    lines.append(cur)
+                    cur = word
+            lines.append(cur)
+        step = int(size * 1.2)
+        y = h - bottom_margin - step * len(lines)
+        for ln in lines:
+            x = (w - d.textlength(ln, font=font)) / 2
+            d.text((x, y), ln, font=font, fill=(255, 255, 255, 255), stroke_width=4, stroke_fill=(0, 0, 0, 255))
+            y += step
+    im.save(path)
+
+
+def caption_track(cut: dict, folder: Path, box: Optional[dict] = None) -> Path:
+    """Without libass: the captions and the end line as transparent images and an
+    ffmpeg concat list that shows each for its time (a blank image between)."""
+    box = box or layout()
+    folder = Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    w, h = box["canvas"]
+    cap, end = box["caption"], box["end_line"]
+    cap_margin = max(0, int(h - (cap[1] + cap[3])))           # as ass_document's MarginV
+    end_margin = max(0, int(h - (end[1] + end[3])))
+    hold = float(cut.get("hold") or END_HOLD)
+    total = float(cut.get("seconds") or 0)
+    events = [(float(c["start"]), float(c["end"]), c["text"], 64, cap_margin) for c in cut.get("cues") or []]
+    events.append((max(0.0, total - hold), total, cut.get("burn") or END_LINE, 52, end_margin))
+    blank = folder / "blank.png"
+    _caption_png(blank, "", 64, 0, box)
+    rows, t = [], 0.0
+    for i, (a, b, text, size, margin) in enumerate(sorted(events)):
+        if a > t + 0.01:
+            rows += [f"file '{blank.name}'", f"duration {a - t:.3f}"]
+        png = folder / f"cap{i:03d}.png"
+        _caption_png(png, text, size, margin, box)
+        rows += [f"file '{png.name}'", f"duration {max(0.04, b - max(a, t)):.3f}"]
+        t = max(t, b)
+    rows += [f"file '{blank.name}'", "duration 0.040", f"file '{blank.name}'"]
+    lst = folder / "captions.txt"
+    lst.write_text("\n".join(rows) + "\n", encoding="utf-8")
+    return lst
+
+
+def _overlay_cmd(cmd: list, track: Path) -> list:
+    """build_cut_cmd's command with the caption images laid over the picture
+    (the overlay filter every ffmpeg has) in place of the `ass` filter."""
+    out = list(cmd)
+    i = out.index("-filter_complex")
+    graph = re.sub(r",ass=filename='(?:[^'\\]|\\.)*'\[v\]", "[base];[1:v]format=rgba[cap];"
+                   "[base][cap]overlay=0:0:eof_action=pass:format=auto[v]", out[i + 1])
+    out[i + 1] = graph
+    src_at = out.index("-i") + 2
+    out[src_at:src_at] = ["-f", "concat", "-safe", "0", "-i", str(track)]
+    return out
+
+
 def render_cut(src: Path, dst: Path, cut: dict, *, run: Optional[Callable] = None,
                has_audio: Optional[bool] = None) -> dict:
     """Write one Short. `run` receives the ffmpeg command (tests). The real
@@ -511,6 +615,8 @@ def render_cut(src: Path, dst: Path, cut: dict, *, run: Optional[Callable] = Non
         info = xv.probe_video(src)
         has_audio = bool(info and info.get("audio"))
     cmd = build_cut_cmd(Path(src), dst, cut, ass_path, box, has_audio=has_audio)
+    if run is None and not ffmpeg_has_ass():
+        cmd = _overlay_cmd(cmd, caption_track(cut, dst.with_suffix(""), box))
     if run is None:
         import subprocess
         proc = subprocess.run(cmd, capture_output=True, text=True)
