@@ -125,7 +125,22 @@ def check_options() -> None:
     assert [t["title"] for t in got["titles"]] == [t["title"] for t in TITLES]
     user = fake.calls[0]["messages"][0]["content"]
     assert "CURRENT HOOK:\nBenchmarks are a scoreboard." in user and "BRIEF:\nArtificial Analysis index" in user
-    assert "THREE different hooks" in fake.calls[0]["system"] and "NO contractions" in fake.calls[0]["system"]
+    assert "SIX different hooks" in fake.calls[0]["system"] and "NO contractions" in fake.calls[0]["system"]
+    # User 2026-12-01: hooks that opened on "S W E bench Verified" and "GDPval" for a video that explains
+    # benchmarks to people who have never heard of them. The hook speaks from the viewer's world and sets
+    # up the whole video; six angles to pick from.
+    system = fake.calls[0]["system"]
+    assert "WHO IS LISTENING: a general viewer" in system and "NO test names, acronyms" in system
+    assert "sets up the WHOLE video" in system and '"SWE-bench", "GDPval"' in system
+    for angle in ("The claim", "The stakes", "The fit", "The take", "The question", "The promise"):
+        assert f'"{angle}"' in system, angle
+    assert hto.HOOK_COUNT == 6 and hto.TITLE_COUNT == 3
+    six = [{"angle": f"A{i}", "text": f"Hook number {i} is here.", "payoff": "", "image": "", "verify": []} for i in range(8)]
+    many = SimpleNamespace(beta=SimpleNamespace(messages=SimpleNamespace(create=lambda **kw: SimpleNamespace(
+        content=[SimpleNamespace(type="text", text=json.dumps({"hooks": six, "titles": TITLES * 2}))],
+        stop_reason="end_turn", usage=SimpleNamespace(input_tokens=1, output_tokens=1)))))
+    got6 = hto.make_options(many, "", "T", "B", before=True)
+    assert len(got6["hooks"]) == 6 and len(got6["titles"]) == 3
     # The hook enforcer (PR #32) and the episode's hook length (PR #28) are in the same prompt, and
     # every option comes back with the enforcer's verdict.
     sp = hto.system_prompt(True)

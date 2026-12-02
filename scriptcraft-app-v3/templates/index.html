@@ -11998,7 +11998,7 @@ Thank you for watching!`;
                         <span class="cp-title-len" style="color:#64748b; font-size:0.8em; min-width:48px; text-align:right;"></span>
                     </label>
                     <div style="display:flex; gap:8px; justify-content:flex-end; margin-top:16px; flex-wrap:wrap;">
-                        <button type="button" class="tg-btn tg-btn-secondary cp-more" style="margin-right:auto;" title="Claude writes three new hooks and three new titles (about 10¢)">↻ 3 more of each</button>
+                        <button type="button" class="tg-btn tg-btn-secondary cp-more" style="margin-right:auto;" title="Claude writes six new hooks and three new titles (about 10¢)">↻ New hooks and titles</button>
                         <button type="button" class="tg-btn tg-btn-secondary cp-skip" title="Keep the writer's hook and your working title">Skip</button>
                         <button type="button" class="tg-btn tg-btn-primary cp-apply">✅ Use these</button>
                     </div>
@@ -12082,12 +12082,12 @@ Thank you for watching!`;
             };
             $('.cp-more').onclick = async () => {
                 $('.cp-more').disabled = true;
-                status('#94a3b8', '⏳ Claude is writing three new hooks and three new titles…');
+                status('#94a3b8', '⏳ Claude is writing six new hooks and three new titles…');
                 try {
                     const d = await send({ action: 'more' });
                     opts = d.choose || opts;
                     render();
-                    status('#34d399', '✅ Three new hooks and titles.');
+                    status('#34d399', '✅ New hooks and titles.');
                 } catch (err) {
                     status('#f87171', '❌ ' + err.message);
                 } finally {

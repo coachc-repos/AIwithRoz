@@ -22,7 +22,8 @@ MODEL = "claude-opus-5-5"
 EFFORT = "high"                 # the hook and title decide the video (user 2026-12-01)
 SCRIPT_CHARS = 60000            # of the script sent to Claude
 BRIEF_CHARS = 16000             # of the brief, when the script is not written yet
-COUNT = 3
+HOOK_COUNT = 6                  # user 2026-12-01: "maybe select from 6 hooks"
+TITLE_COUNT = 3
 
 SCHEMA = {
     "type": "object", "additionalProperties": False, "required": ["hooks", "titles"],
@@ -38,12 +39,12 @@ SCHEMA = {
     },
 }
 
-_AFTER = ("The script is finished. Write THREE different hooks and THREE different titles for it. The creator "
+_AFTER = ("The script is finished. Write SIX different hooks and THREE different titles for it. The creator "
           "picks one of each. Use only facts, numbers, names and claims that are in the SCRIPT.")
 _BEFORE = ("The script is NOT written yet. The creator picks the hook and the title FIRST, and the writer then builds "
            "the whole script around them: it opens on the hook word for word and delivers what the title promises. "
-           "So these two decide the video. Write THREE different hooks and THREE different titles from the TITLE IDEA "
-           "and the BRIEF. Use only facts, numbers, names and claims that are in the BRIEF.")
+           "So these two decide the video. Write SIX different hooks and THREE different titles from the TITLE IDEA "
+           "and the BRIEF. Use only facts, numbers, names and claims that are in the BRIEF, plus common knowledge a general viewer already has.")
 
 SYSTEM = """You write the opening hook and the title of a YouTube video for the @AIwithRoz channel: AI videos for a general audience that teach something and take a side. {mode}
 
@@ -51,13 +52,16 @@ THE CHANNEL'S VOICE: matter of fact. Facts first, then the take, said plainly. T
 
 HOOKS
 The hook is the first thing the viewer hears: about 15 seconds of the host's voice over one still image, before the logo sting. It decides whether they stay.
+WHO IS LISTENING: a general viewer who uses AI but has never heard this topic's insider terms. The hook speaks from that viewer's world.
+- The hook sets up the WHOLE video: the main question the title and the brief promise to answer (for a video on how to read AI benchmarks: which test scores matter for you). It is never one detail from inside the video.
+- Use only names and terms that viewer already knows: well-known companies and products (ChatGPT, Google, OpenAI, Anthropic), money, time, their job, and things they have seen (a launch chart, an ad's claim). NO test names, acronyms, model version numbers, index names or jargon they have not heard of ("SWE-bench", "GDPval", "MMLU", "the Intelligence Index"), unless the brief says the viewer already knows it. Those belong in the chapters, where the script explains them.
 - {length}
-- The first sentence has fewer than 12 words and states a concrete fact: a person, a number, a product, or a result. No warm-up.
-- At least two proof points come first: sentences that each carry a number, a name, or a quote.
-- Then the take, said as a plain statement ("That score is misleading.", "Google is wrong about this."), never as "I think" or "maybe": the opening 15 seconds has no hedges.
-- Open exactly ONE question the video answers later, said plainly. The LAST sentence is the payoff: what the viewer will learn or be able to judge by the end ("By the end, you will know which of the five tests you can trust."). The channel name never comes before it. In "payoff", say {payoff}.
-- Three different angles, one each, named in "angle": "The stakes" (what the viewer wins or loses, in money, time, a job, or trust), "The fact" (the most surprising fact or number), "The take" (the host's opinion on the main question, with the company or person named).
-- Never invent a number, a quote or a claim.
+- The first sentence has fewer than 12 words and states something concrete from the viewer's world. No warm-up.
+- At least two proof points come early: sentences that each carry a number or a name the viewer knows ("OpenAI says it.", "You pay twenty dollars a month for an AI plan.").
+- Then the take, said as a plain statement ("Most of those scores are not about you."), never as "I think" or "maybe": the opening 15 seconds has no hedges.
+- Open exactly ONE question the video answers later, said plainly. The LAST sentence is the payoff: what the viewer will learn or be able to do by the end ("By the end, you will know which scores matter for you."). The channel name never comes before it. In "payoff", say {payoff}.
+- Six different angles, one each, named in "angle": "The claim" (what the viewer keeps hearing, such as every company saying its model is best), "The stakes" (what the viewer wins or loses: money, time, a job, trust), "The fit" (the right tool for one person is the wrong tool for another), "The take" (the host's opinion on the main question), "The question" (the question the viewer is already asking, which the video answers), "The promise" (what the viewer will be able to do by the end).
+- Never invent a specific number, score, date or quote. Common knowledge a general viewer already has (well-known companies and products, everyday prices such as a twenty dollar monthly plan) is fine.
 - Never: a metaphor or a nickname ("the scoreboard lies", "four weapons", "the front door"), "in this video", "welcome", "today we", "imagine", "picture this", "have you ever wondered", "buckle up", "let's dive in", "game changer", "you won't believe", "spoiler", "here is the thing". Not a list of what is coming.
 - The host's voice is read aloud by an avatar: NO contractions ("do not", "it is", never "don't", "it's"); NO em-dashes, en-dashes or arrows (use commas and periods); numbers and names spelled the way they are spoken ("sixty five", "G P T five", "Notebook L M").
 - If a CURRENT HOOK is given, the creator found it weak. Do better, and do not reuse its opening.
@@ -73,6 +77,7 @@ TITLES
 - 3 titles, each under 70 characters, so nothing is cut off in search.
 - State the take or the fact, plainly, and name the person, product or number the video is built on: "Musk Will Win the AI Race - Here is Why", "Everyone Fears AI Taking Jobs - Nobody Sees the Raise", "The Top AI Score Changes With One Setting". Neutral topic labels ("What Is Grok Bot?") draw far fewer clicks.
 - No wordplay, puns, metaphors, or clickbait phrases. Front-load the most interesting word.
+- No test names, acronyms or jargon the viewer has not heard of; the companies and products everyone knows are fine.
 - Honest: promise only what the video delivers. Keep the list count when it is a numbered list.
 - Three different angles (a verdict, who wins or who pays, a number the video is built on). Take the side the video takes.
 - Title Case. At most one word in ALL CAPS. No emojis, no hashtags.
@@ -189,7 +194,7 @@ def make_options(client, script: str, title: str, brief: str = "", current: str 
         raise RuntimeError("Claude wrote no hooks. Try again.")
     u = getattr(msg, "usage", None)
     usage = {k: int(getattr(u, k, 0) or 0) for k in ("input_tokens", "output_tokens")}
-    return {"hooks": hooks[:COUNT], "titles": titles[:COUNT], "usage": usage}
+    return {"hooks": hooks[:HOOK_COUNT], "titles": titles[:TITLE_COUNT], "usage": usage}
 
 
 # ---------------------------------------------------------------------------

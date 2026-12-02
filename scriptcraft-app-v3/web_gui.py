@@ -9068,7 +9068,7 @@ def _wait_for_pick(session_id: str, streamer, script: str, title: str, brief: st
         streamer.send_update("⚠️ No Anthropic key: no hook and title options.", 98 if not before else 6)
         return None
     pct = 6 if before else 98
-    streamer.send_update("🎯 Claude is writing three hooks and three titles"
+    streamer.send_update("🎯 Claude is writing six hooks and three titles"
                          + (" from your brief (the script is written around your pick)…" if before
                             else " for you to pick from…"), pct)
     try:
