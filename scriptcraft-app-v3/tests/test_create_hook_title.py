@@ -68,6 +68,13 @@ HOOKS = [
     {"angle": "The verdict", "text": "Google says it won. Artificial Analysis says it tied. Who do you trust?",
      "payoff": "Chapter 7", "image": "The Google logo", "verify": []},
 ]
+SWITCH_SCRIPT = RAW + """
+=== ALTERNATE HOOKS ===
+Not spoken.
+1. [The claim] Every new AI launch comes with a chart of scores. OpenAI, Google and Anthropic all publish these charts. By the end, you will know your three scores.
+   Image: A launch chart on a stage.
+2. [The stakes] You pay twenty dollars a month for an AI plan. By the end, you will know the scores to check.
+"""
 TITLES = [{"title": "AI Benchmarks Are Lying to You - Here is Why", "why": "verdict"},
           {"title": "The Scoreboard That Ranks Every AI Is Broken", "why": "conflict"},
           {"title": "Sixty Five Points: What the Top AI Score Means", "why": "number"}]
@@ -346,8 +353,60 @@ def check_pick_first() -> None:
     assert res["script_title"] == TITLES[1]["title"] and TITLES[1]["title"] in script.split("\n")[0]
     assert len([m for m in fake.calls if "NOT written yet" not in m["system"]]) == 0, "no second pick after the writer"
     assert "hook" in res["stages_run"] and "title" in res["stages_run"]
+    # Every hook written for the run is saved with the script (user 2026-12-02), never spoken.
+    saved = hto.saved_hooks(script)
+    assert "=== ALTERNATE HOOKS ===" in script and len(saved["hooks"]) == 3, saved
+    assert [h["angle"] for h in saved["hooks"]] == ["The stakes", "The surprise", "The verdict"]
+    assert saved["hooks"][0]["image"].endswith(GROK_IMAGINE_STYLE_TAG.strip()) and saved["hooks"][0]["payoff"] == "Chapter 6"
+    assert saved["titles"] == [t["title"] for t in TITLES]
+    from console_ui.text_processing import spoken_text
+    assert "Google says it won" not in spoken_text(script), "the saved hooks are not spoken"
     print("ok    Pro one-pass run: three hooks and titles from the brief (high effort) before the writer; the writer gets "
           "the picked title and hook (format-only references); the hook stays word for word; no second pick after")
+
+
+def check_saved_and_switch() -> None:
+    """User 2026-12-02: "Please store all of the hooks moving forward so I can switch them out if I want"."""
+    import web_gui
+    from console_ui.text_processing import spoken_word_count
+    base = RAW + "\n=== SUPPORTING RESEARCH AND EXPERT PERSPECTIVES ===\nNotes.\n"
+    hooks = [{"angle": "The claim", "text": "Every new AI launch comes with a chart of scores. OpenAI, Google and "
+              "Anthropic all publish these charts. By the end, you will know your three scores.", "payoff": "Chapter 2",
+              "image": "A launch chart on a stage. " + GROK_IMAGINE_STYLE_TAG, "verify": []},
+             {"angle": "The stakes", "text": "You pay twenty dollars a month for an AI plan. OpenAI and Google sell "
+              "those plans with charts of scores. By the end, you will know the scores to check.", "payoff": "",
+              "image": "", "verify": ["Confirm the twenty dollar price."]}]
+    s1 = hto.with_saved_hooks(base, hooks, ["Only 3 AI Benchmark Scores Matter for Your Work"])
+    assert spoken_word_count(s1) == spoken_word_count(base), "the section is never spoken"
+    assert hto.current_hook(s1) == hto.current_hook(base) and s1.rstrip().endswith("Titles offered: Only 3 AI Benchmark Scores Matter for Your Work")
+    assert web_gui._extract_script_title_for_output(s1) == "Can AI Benchmarks Predict Your Real Life"
+    again = hto.with_saved_hooks(s1, hooks[:1])
+    assert again.count("=== ALTERNATE HOOKS ===") == 1 and len(hto.saved_hooks(again)["hooks"]) == 2, "no repeats"
+    # Switching: the chosen hook goes in (its image and VERIFY lines), the old one is saved.
+    s2 = hto.switch_hook(s1, hooks[1]["text"], image="", verify=hooks[1]["verify"])
+    assert hto.current_hook(s2) == hooks[1]["text"]
+    assert "[VERIFY BEFORE RENDER] Confirm the twenty dollar price." in s2 and "old hook's number" not in s2.split("=== ALTERNATE")[0]
+    old = hto.saved_hooks(s2)["hooks"][-1]
+    assert old["angle"] == "Earlier hook" and old["text"].startswith("Benchmarks are a scoreboard")
+    assert old["image"].startswith("A scoreboard in a dark room") and old["verify"] == ["Confirm the old hook's number."]
+    back = hto.switch_hook(s2, old["text"], image=old["image"], verify=old["verify"])
+    assert hto.current_hook(back) == old["text"] and "A scoreboard in a dark room" in back.split("=== ALTERNATE")[0], "switch back"
+    # The route: list, apply, generate.
+    fake = FakeClaude()
+    web_gui._get_anthropic_client = lambda timeout=None: fake
+    c = web_gui.app.test_client()
+    d = c.post("/api/script/hooks", json={"script": s1, "action": "list"}).get_json()
+    assert d["success"] and len(d["hooks"]) == 2 and d["current"].startswith("Benchmarks are") and not any(h["in_use"] for h in d["hooks"])
+    assert all("ok" in (h["check"] or {}) for h in d["hooks"])
+    d = c.post("/api/script/hooks", json={"script": s1, "action": "apply", "index": 0, "hook": hooks[0]["text"]}).get_json()
+    assert d["success"] and hto.current_hook(d["script"]) == hooks[0]["text"] and d["hooks"][0]["in_use"]
+    assert "[GROK IMAGINE / RESOLVE] A launch chart on a stage." in d["script"]
+    assert d["hooks"][-1]["text"].startswith("Benchmarks are a scoreboard"), "the replaced hook is saved"
+    d = c.post("/api/script/hooks", json={"script": RAW, "action": "generate"}).get_json()
+    assert d["success"] and len(d["hooks"]) == 3 and "SCRIPT:" in fake.calls[-1]["messages"][0]["content"]
+    assert c.post("/api/script/hooks", json={"script": " ", "action": "list"}).status_code == 400
+    print("ok    every hook is saved with the script in an ALTERNATE HOOKS section (never spoken, no repeats, titles "
+          "too); 🎯 Switch hook puts one in (its image and VERIFY lines) and saves the one it replaces; six more on request")
 
 
 def check_dialog() -> None:
@@ -376,7 +435,7 @@ def check_dialog() -> None:
                 if await ch.evaluate("document.readyState === 'complete' && typeof openCreatePicker === 'function'"):
                     break
                 await asyncio.sleep(0.1)
-            await ch.evaluate("""(() => { window.__sent = []; const real = window.fetch;
+            await ch.evaluate("""(() => { window.__sent = []; const real = window.fetch; window.__realFetch = real;
                 window.fetch = async (url, o) => { if (String(url).includes('/api/create/')) { window.__sent.push([url, JSON.parse(o.body)]);
                     return new Response(JSON.stringify({success: true}), {status: 200, headers: {'Content-Type': 'application/json'}}); }
                     return real(url, o); }; return true; })()""")
@@ -400,12 +459,37 @@ def check_dialog() -> None:
             sent = json.loads(await ch.evaluate("JSON.stringify(window.__sent)"))
             # Skip, on a second dialog.
             await ch.evaluate(f"openCreatePicker('sid-y', {json.dumps(choose)})")
-            await ch.evaluate("document.querySelector('#createPickModal .cp-skip').click()")
+            # Skip asks first (user 2026-12-02: a pick was lost to Skip on an iPhone): No keeps the dialog.
+            await ch.evaluate("window.__asked = []; window.confirm = (m) => { window.__asked.push(m); return false; }; "
+                              "document.querySelector('#createPickModal .cp-skip').click()")
+            await asyncio.sleep(0.3)
+            kept = json.loads(await ch.evaluate("JSON.stringify({open: !!document.getElementById('createPickModal'), "
+                                                "n: window.__sent.length, asked: window.__asked})"))
+            await ch.evaluate("window.confirm = () => true; document.querySelector('#createPickModal .cp-skip').click()")
             await asyncio.sleep(0.5)
             sent2 = json.loads(await ch.evaluate("JSON.stringify(window.__sent)"))
-            return first, sent, sent2
+            # 🎯 Switch hook on a loaded script (the real /api/script/hooks; cloud save stubbed).
+            await ch.evaluate("""(() => { window.fetch = window.__realFetch || window.fetch;
+                window.__saved = 0; window._saveScriptCopyToCloud = async () => { window.__saved++; };
+                window.renderMarkdownContent = () => {}; return true; })()""")
+            await ch.evaluate(f"window.currentScript = {json.dumps(SWITCH_SCRIPT)}; openSwitchHook()")
+            for _ in range(50):
+                if await ch.evaluate("document.querySelectorAll('#switchHookModal input[name=\"shHook\"]').length > 1"):
+                    break
+                await asyncio.sleep(0.1)
+            listed = json.loads(await ch.evaluate("""JSON.stringify({n: document.querySelectorAll('#switchHookModal input[name="shHook"]').length,
+                cur: (document.querySelector('#switchHookModal .sh-current') || {}).textContent || ''})"""))
+            await ch.evaluate("document.querySelector('#switchHookModal .sh-apply').click()")
+            for _ in range(50):
+                if await ch.evaluate("window.__saved > 0"):
+                    break
+                await asyncio.sleep(0.1)
+            switched = json.loads(await ch.evaluate("""JSON.stringify({saved: window.__saved, script: window.currentScript,
+                before: window._prePolishScript, status: document.querySelector('#switchHookModal .sh-status').textContent})"""))
+            assert kept["open"] and kept["n"] == 1 and "Skip the pick?" in kept["asked"][0], kept
+            return first, sent, sent2, listed, switched
     try:
-        first, sent, sent2 = asyncio.run(go())
+        first, sent, sent2, listed, switched = asyncio.run(go())
     finally:
         srv.shutdown()
     assert first["hooks"] == 4 and first["titles"] == 5, first                  # 3 + keep; 3 + keep + your own
@@ -418,6 +502,9 @@ def check_dialog() -> None:
     assert body == {"action": "pick", "hook_index": 2, "hook": choose["hooks"][2]["text"] + " You decide.",
                     "title": TITLES[1]["title"]}, body
     assert sent2[1][1] == {"action": "pick", "hook_index": -1, "hook": "", "title": ""}, sent2
+    assert listed["n"] == 3 and "IN USE NOW" in listed["cur"] and "Benchmarks are a scoreboard" in listed["cur"], listed
+    assert switched["saved"] == 1 and switched["before"] == SWITCH_SCRIPT and "Hook switched" in switched["status"], switched
+    assert hto.current_hook(switched["script"]).startswith("Every new AI launch"), switched["script"][:200]
     print("ok    the dialog: three hooks + keep the writer's, the picked hook editable with its length, three titles + "
           "keep + your own; ✅ Use these sends the pick; Skip keeps both")
 
@@ -441,6 +528,7 @@ if __name__ == "__main__":
     check_pick_flow()
     check_direct_voice()
     check_pick_first()
+    check_saved_and_switch()
     check_dialog()
     check_sources()
     print("PASS  three hooks and three titles to pick from when a script is created")

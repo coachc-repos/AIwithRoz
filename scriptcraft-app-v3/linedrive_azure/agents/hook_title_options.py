@@ -307,3 +307,133 @@ def apply_hook(script: str, text: str, image: str = "", verify: Optional[list] =
         if prod:
             out = lines[:head + 1] + new + ["[PRODUCTION BEGIN]", *prod, "[PRODUCTION END]"] + [""] * tail_blanks
     return "\n".join(out + rest)
+
+
+# ---------------------------------------------------------------------------
+# Every hook written for a script, kept with it (user 2026-12-02: "Please store
+# all of the hooks moving forward so I can switch them out if I want"). A typed
+# section at the end of the script, like the other === sections: never spoken
+# (the HeyGen and spoken-word extractors cut at an "=== X" header), and it
+# travels with the script to the .md, the .docx and the cloud.
+# ---------------------------------------------------------------------------
+HOOKS_SECTION = "=== ALTERNATE HOOKS ==="
+_SECTION_HEAD = re.compile(r"^[ \t]*={3,}[ \t]*ALTERNATE HOOKS[ \t]*={3,}[ \t]*$", re.I)
+_SECTION_END = re.compile(r"^[ \t]*={3,}")
+_ENTRY = re.compile(r"^\s*(\d+)\.\s+\[([^\]]*)\]\s+(\S.*)$")
+_FIELD = re.compile(r"^\s+(Pays off|Image|Verify):\s*(.*)$", re.I)
+# The note never says "FINAL HOOK": older code finds the hook block by that phrase.
+_SECTION_NOTE = ("Not spoken. Every hook written for this script. In the Script tab, 🎯 Switch hook puts "
+                 "any of them in as the opening hook (the one it replaces stays here).")
+
+
+def _norm(text: str) -> str:
+    return re.sub(r"[^a-z0-9]+", " ", _voice_safe(text).lower()).strip()
+
+
+def _section_span(lines: list) -> Optional[tuple]:
+    for i, ln in enumerate(lines):
+        if _SECTION_HEAD.match(ln):
+            j = i + 1
+            while j < len(lines) and not _SECTION_END.match(lines[j]):
+                j += 1
+            return i, j
+    return None
+
+
+def saved_hooks(script: str) -> dict:
+    """{"hooks": [{angle, text, payoff, image, verify}], "titles": [...]} from the script's section."""
+    lines = (script or "").split("\n")
+    span = _section_span(lines)
+    hooks, titles = [], []
+    if not span:
+        return {"hooks": hooks, "titles": titles}
+    for ln in lines[span[0] + 1:span[1]]:
+        m = _ENTRY.match(ln)
+        if m:
+            hooks.append({"angle": m.group(2).strip(), "text": m.group(3).strip(), "payoff": "", "image": "", "verify": []})
+            continue
+        f = _FIELD.match(ln)
+        if f and hooks:
+            key, val = f.group(1).lower(), f.group(2).strip()
+            if key == "pays off":
+                hooks[-1]["payoff"] = val
+            elif key == "image":
+                hooks[-1]["image"] = val
+            elif val:
+                hooks[-1]["verify"].append(val)
+            continue
+        if ln.strip().lower().startswith("titles offered:"):
+            titles += [t.strip() for t in ln.split(":", 1)[1].split(" | ") if t.strip()]
+    return {"hooks": hooks, "titles": titles}
+
+
+def with_saved_hooks(script: str, hooks: Optional[list] = None, titles: Optional[list] = None) -> str:
+    """The script with `hooks` (and `titles`) added to its ALTERNATE HOOKS section
+    (made at the end when missing). Hooks already there stay first; repeats are skipped."""
+    have = saved_hooks(script)
+    out_hooks, seen = [], set()
+    for h in have["hooks"] + [dict(x) for x in (hooks or []) if isinstance(x, dict)]:
+        text = re.sub(r"\s+", " ", str(h.get("text") or "")).strip()
+        if text and _norm(text) not in seen:
+            seen.add(_norm(text))
+            out_hooks.append({**h, "text": text})
+    out_titles, tseen = [], set()
+    for t in have["titles"] + [str(x.get("title") if isinstance(x, dict) else x or "") for x in (titles or [])]:
+        t = re.sub(r"\s+", " ", t).strip()
+        if t and t.lower() not in tseen:
+            tseen.add(t.lower())
+            out_titles.append(t)
+    lines = (script or "").rstrip("\n").split("\n")
+    span = _section_span(lines)
+    if span:
+        lines = lines[:span[0]] + lines[span[1]:]
+        while lines and not lines[-1].strip():
+            lines.pop()
+    if not out_hooks and not out_titles:
+        return "\n".join(lines) + "\n"
+    def one_line(x) -> str:
+        return re.sub(r"\s+", " ", str(x or "")).strip()
+    block = ["", HOOKS_SECTION, _SECTION_NOTE]
+    for i, h in enumerate(out_hooks, 1):
+        angle = re.sub(r"[\[\]]", "", one_line(h.get("angle")) or "Hook")
+        block.append(f"{i}. [{angle}] {h['text']}")
+        if h.get("payoff"):
+            block.append("   Pays off: " + one_line(h["payoff"]))
+        if h.get("image"):
+            block.append("   Image: " + one_line(h["image"]))
+        for v in h.get("verify") or []:
+            block.append("   Verify: " + one_line(v))
+    if out_titles:
+        block.append("Titles offered: " + " | ".join(out_titles))
+    return "\n".join(lines + block) + "\n"
+
+
+def hook_block(script: str) -> dict:
+    """The FINAL HOOK in use: its words, its image prompt and its VERIFY lines."""
+    lines = (script or "").split("\n")
+    out = {"text": current_hook(script), "image": "", "verify": []}
+    f = _find(lines)
+    if not f:
+        return out
+    rest = lines[f[1]:]
+    if rest and re.match(r"^\s*\[PRODUCTION BEGIN\]", rest[0]):
+        for ln in rest[1:]:
+            if _PROD_END.match(ln):
+                break
+            if _GROK.match(ln) and not out["image"]:
+                out["image"] = _GROK.sub("", ln).strip()
+            elif _VERIFY.match(ln):
+                out["verify"].append(_VERIFY.sub("", ln).strip())
+    return out
+
+
+def switch_hook(script: str, text: str, *, image: str = "", verify: Optional[list] = None,
+                replaced_angle: str = "Earlier hook") -> str:
+    """Put `text` in as the FINAL HOOK and keep the hook it replaces in the
+    ALTERNATE HOOKS section (with its image and VERIFY lines), so it can come back."""
+    old = hook_block(script)
+    updated = apply_hook(script, text, image=image, verify=verify)
+    if old["text"] and _norm(old["text"]) != _norm(text):
+        updated = with_saved_hooks(updated, [{"angle": replaced_angle, "text": old["text"], "payoff": "",
+                                              "image": old["image"], "verify": old["verify"]}])
+    return updated

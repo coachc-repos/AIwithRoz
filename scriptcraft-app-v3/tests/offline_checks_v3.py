@@ -1600,7 +1600,7 @@ def _():
     assert "✅ B-roll table regenerated in " in fn and "❌ B-roll table regeneration failed after " in fn
     assert "window.currentResultPayload.brollTable = window._currentBrollTable;" in fn  # survives redraws
     assert "ta.value : (window.currentScript" in fn                                     # dialog's own script
-    assert html.count("_openScriptChanged();") == 4                                      # polish, undo, refine, hand edit
+    assert html.count("_openScriptChanged();") == 5                                      # polish, undo, refine, hand edit, 🎯 switch hook
     helper = html[html.index("function _openScriptChanged()"):html.index("function _updateScriptEditBadge()")]
     assert "window.currentResultPayload.mainScript = text;" in helper                    # redraws keep the refined script
     assert "ta.value = text;" in helper and "ta.value.trim() ===" not in helper           # Process Script runs on it too

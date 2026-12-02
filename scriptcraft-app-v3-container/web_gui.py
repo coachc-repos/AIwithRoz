@@ -2102,6 +2102,7 @@ async def process_script_creation(session_id, topic, audience, tone,
             # script. Put this in the first whole script pass first and we can do the
             # agents on the backend later"). The writer opens on the hook word for word.
             _picked_first = None
+            _saved_hooks = {"hooks": [], "titles": []}
             if (_is_pro and pro_writer == "classic" and checkboxes.get("pick_hook_title", True)):
                 sys.stdout = original_stdout
                 try:
@@ -2109,6 +2110,8 @@ async def process_script_creation(session_id, topic, audience, tone,
                                                        hook_words=checkboxes.get("hook_words") or None)
                 finally:
                     sys.stdout = console_capture
+                _saved_hooks["hooks"] += (_picked_first.get("saved") or {}).get("hooks") or []
+                _saved_hooks["titles"] += (_picked_first.get("saved") or {}).get("titles") or []
                 if _picked_first.get("title"):
                     _old_title = topic
                     topic = _picked_first["title"]
@@ -2327,7 +2330,7 @@ async def process_script_creation(session_id, topic, audience, tone,
             elif _picked_first is None and checkboxes.get("pick_hook_title", True):
                 _old_title = topic
                 final_script_content, topic = _create_pick_hook_and_title(
-                    session_id, streamer, final_script_content, topic, description)
+                    session_id, streamer, final_script_content, topic, description, saved=_saved_hooks)
                 if topic != _old_title:
                     _stages_run.add("title")
                     try:        # the folder made for the working title, if it is still empty
@@ -3016,6 +3019,13 @@ async def process_script_creation(session_id, topic, audience, tone,
                         f"❌ Thumbnail generation error: {err_msg}", 99)
                 finally:
                     thumbnail_cancel_events.pop(session_id, None)
+
+            # Every hook written for this script stays with it (user 2026-12-02), in an
+            # ALTERNATE HOOKS section at the end: 🎯 Switch hook swaps any of them in.
+            if _saved_hooks["hooks"] or _saved_hooks["titles"]:
+                from linedrive_azure.agents import hook_title_options as _hto
+                final_script_with_tools = _hto.with_saved_hooks(
+                    final_script_with_tools, _saved_hooks["hooks"], _saved_hooks["titles"])
 
             # Stamp a permanent Script-ID + initial Script-Version into the
             # script so every downstream artifact can be tied back to it.
@@ -9078,7 +9088,9 @@ def _wait_for_pick(session_id: str, streamer, script: str, title: str, brief: st
         streamer.send_update(f"⚠️ Hook and title options failed ({str(e)[:160]}).", pct)
         return None
     entry = {"event": threading.Event(), "choice": None, "options": opts, "script": script, "title": title,
-             "brief": brief, "before": before, "hook_words": hook_words}
+             "brief": brief, "before": before, "hook_words": hook_words,
+             # every round (user 2026-12-02: store all of the hooks so I can switch them out)
+             "all_hooks": list(opts.get("hooks") or []), "all_titles": list(opts.get("titles") or [])}
     _CREATE_PICKS[session_id] = entry
     streamer.queue.put(json.dumps({
         "message": "🎯 Pick a hook and a title. The run waits for you.", "progress": pct, "timestamp": time.time(),
@@ -9088,7 +9100,8 @@ def _wait_for_pick(session_id: str, streamer, script: str, title: str, brief: st
     if not picked:
         streamer.send_update("⏭ No pick within 30 minutes: going on without one.", pct)
         return None
-    return {"choice": entry["choice"] or {}, "options": entry["options"]}
+    return {"choice": entry["choice"] or {}, "options": entry["options"],
+            "all_hooks": entry["all_hooks"], "all_titles": entry["all_titles"]}
 
 
 def _create_pick_first(session_id: str, streamer, title: str, brief: str = "", hook_words=None) -> dict:
@@ -9097,7 +9110,7 @@ def _create_pick_first(session_id: str, streamer, title: str, brief: str = "", h
     Returns {"hook": {"text", "payoff"} or None, "title": the picked title or ""}."""
     got = _wait_for_pick(session_id, streamer, "", title, brief, before=True, hook_words=hook_words)
     if not got:
-        return {"hook": None, "title": ""}
+        return {"hook": None, "title": "", "saved": {"hooks": [], "titles": []}}
     choice, opts = got["choice"], got["options"]
     hook = " ".join(str(choice.get("hook") or "").split())
     k = choice.get("hook_index")
@@ -9113,10 +9126,12 @@ def _create_pick_first(session_id: str, streamer, title: str, brief: str = "", h
     if new_title and new_title != title:
         streamer.send_update(f"✅ Title picked: {new_title}", 6)
     return {"hook": {"text": hook, "payoff": h.get("payoff") or ""} if hook else None,
-            "title": new_title if new_title != title else ""}
+            "title": new_title if new_title != title else "",
+            "saved": {"hooks": got["all_hooks"], "titles": got["all_titles"]}}
 
 
-def _create_pick_hook_and_title(session_id: str, streamer, script: str, title: str, brief: str = "") -> tuple:
+def _create_pick_hook_and_title(session_id: str, streamer, script: str, title: str, brief: str = "",
+                                saved: Optional[dict] = None) -> tuple:
     """Pause a create run for the hook and title pick. Returns (script, title):
     the chosen hook in the FINAL HOOK and the chosen title, or both unchanged
     (no Anthropic key, Claude failed, Skip, or no pick within 30 minutes)."""
@@ -9126,9 +9141,17 @@ def _create_pick_hook_and_title(session_id: str, streamer, script: str, title: s
         streamer.send_update("Keeping the writer's hook and your title.", 98)
         return script, title
     choice, opts = got["choice"], got["options"]
+    if saved is not None:
+        saved["hooks"] += got["all_hooks"]
+        saved["titles"] += got["all_titles"]
     hook = " ".join(str(choice.get("hook") or "").split())
     k = choice.get("hook_index")
     if hook and hook != _hto.current_hook(script):
+        if saved is not None:
+            writer = _hto.hook_block(script)
+            if writer["text"]:
+                saved["hooks"].append({"angle": "The writer", "text": writer["text"], "payoff": "",
+                                       "image": writer["image"], "verify": writer["verify"]})
         h = (opts.get("hooks") or [])[k] if isinstance(k, int) and 0 <= k < len(opts.get("hooks") or []) else {}
         script = _hto.apply_hook(script, hook, image=h.get("image") or "", verify=h.get("verify") if h else None)
         streamer.send_update(f"✅ Hook picked ({h.get('angle') or 'your own words'}): {hook[:90]}…", 98)
@@ -9152,7 +9175,8 @@ def api_create_pick(session_id):
     yours), or {"action": "more"} for three new hooks and titles."""
     entry = _CREATE_PICKS.get(session_id)
     if not entry:
-        return jsonify({"success": False, "error": "This run is not waiting for a pick (it finished or timed out)."}), 404
+        return jsonify({"success": False, "error": "This run is no longer waiting for a pick (it ended, timed out, or "
+                                                   "the app restarted). Press Create again."}), 404
     data = request.get_json(silent=True) or {}
     if (data.get("action") or "pick") == "more":
         from linedrive_azure.agents import hook_title_options as _hto
@@ -9165,6 +9189,8 @@ def api_create_pick(session_id):
         except Exception as e:  # noqa: BLE001
             return jsonify({"success": False, "error": str(e)[:300]}), 500
         entry["options"] = opts
+        entry["all_hooks"] += list(opts.get("hooks") or [])
+        entry["all_titles"] += list(opts.get("titles") or [])
         return jsonify({"success": True, "choose": _pick_options_payload(opts, entry["script"], entry["title"],
                                                                          entry.get("before", False))})
     title = " ".join(str(data.get("title") or "").split())
@@ -9175,8 +9201,65 @@ def api_create_pick(session_id):
     except (TypeError, ValueError):
         k = -1
     entry["choice"] = {"hook_index": k, "hook": str(data.get("hook") or ""), "title": title}
+    # What the pick held (user 2026-12-02: a lost pick could not be traced from the logs).
+    logger.info(f"🎯 Pick for {session_id}: hook_index={k}, hook {len(entry['choice']['hook'].split())} words, "
+                f"title {title!r}")
     entry["event"].set()
     return jsonify({"success": True})
+
+
+@app.route("/api/script/hooks", methods=["POST"])
+def api_script_hooks():
+    """🎯 Switch hook (user 2026-12-02: "store all of the hooks moving forward so I can
+    switch them out"). {"script", "action": "list" | "apply" | "generate", "index", "hook"}.
+    list: the hook in use and the saved ones; apply: the chosen hook becomes the FINAL
+    HOOK and the one it replaces is saved; generate: Claude writes six more from the
+    script and they are saved with it."""
+    from linedrive_azure.agents import hook_title_options as _hto
+    data = request.get_json(silent=True) or {}
+    script = data.get("script") or ""
+    if not script.strip():
+        return jsonify({"success": False, "error": "Load a script first."}), 400
+    action = (data.get("action") or "list").strip()
+
+    def listing(text: str) -> dict:
+        cur = _hto.current_hook(text)
+        got = _hto.saved_hooks(text)
+        hooks = []
+        for h in got["hooks"]:
+            hooks.append({**h, "check": _hto.check_hook(h["text"]),
+                          "in_use": bool(cur) and _hto._norm(h["text"]) == _hto._norm(cur)})
+        return {"current": cur, "current_check": _hto.check_hook(cur) if cur else None,
+                "hooks": hooks, "titles": got["titles"]}
+
+    if action == "list":
+        return jsonify({"success": True, **listing(script)})
+    if action == "apply":
+        text = " ".join(str(data.get("hook") or "").split())
+        if not text:
+            return jsonify({"success": False, "error": "Pick a hook or type one."}), 400
+        hooks = _hto.saved_hooks(script)["hooks"]
+        try:
+            k = int(data.get("index", -1))
+        except (TypeError, ValueError):
+            k = -1
+        h = hooks[k] if 0 <= k < len(hooks) else {}
+        updated = _hto.switch_hook(script, text, image=h.get("image") or "",
+                                   verify=h.get("verify") if h.get("verify") else None)
+        logger.info(f"🎯 Switch hook: index {k}, {len(text.split())} words")
+        return jsonify({"success": True, "script": updated, "note": _hook_check_note(text), **listing(updated)})
+    if action == "generate":
+        client = _get_anthropic_client(timeout=300.0)
+        if client is None:
+            return jsonify({"success": False, "error": "Add your Anthropic key in API Keys first."}), 400
+        title = _extract_script_title_for_output(script, fallback=str(data.get("title") or ""))
+        try:
+            opts = _hto.make_options(client, script, title, "", before=False)
+        except Exception as e:  # noqa: BLE001
+            return jsonify({"success": False, "error": str(e)[:300]}), 500
+        updated = _hto.with_saved_hooks(script, opts["hooks"], opts["titles"])
+        return jsonify({"success": True, "script": updated, **listing(updated)})
+    return jsonify({"success": False, "error": "Unknown action."}), 400
 
 
 @app.route("/api/titles/suggest", methods=["POST"])

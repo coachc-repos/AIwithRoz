@@ -7010,6 +7010,10 @@ Time management content here...`;
                   + 'title="Give Claude or Grok a specific change (swap an example, add a more recent one from X, tighten a line) and get the updated script back.">'
                   + '<span>Refine with AI</span>'
                   + '</button>'
+                  + '<button id="switchHookBtn" class="script-hdr-btn" onclick="openSwitchHook()" '
+                  + 'title="Every hook written for this script is saved with it. Put another one in as the FINAL HOOK (the one it replaces stays saved), or have Claude write six more.">'
+                  + '<span>🎯 Switch hook</span>'
+                  + '</button>'
                   + '<button id="markRefBtn" class="script-hdr-btn" onclick="markCurrentAsReference()" '
                   + 'title="Mark this script as a REFERENCE / used-in-production. Reference scripts lead the style guide fed into every new generation.">'
                   + '<span>Mark as reference</span>'
@@ -11997,10 +12001,11 @@ Thank you for watching!`;
                         <input class="cp-title-custom" type="text" maxlength="100" placeholder="Or type your own title" style="flex:1; height:34px; box-sizing:border-box; padding:0 10px; border-radius:6px; border:1px solid #374151; background:#111827; color:#f9fafb; font-size:14px;">
                         <span class="cp-title-len" style="color:#64748b; font-size:0.8em; min-width:48px; text-align:right;"></span>
                     </label>
-                    <div style="display:flex; gap:8px; justify-content:flex-end; margin-top:16px; flex-wrap:wrap;">
-                        <button type="button" class="tg-btn tg-btn-secondary cp-more" style="margin-right:auto;" title="Claude writes six new hooks and three new titles (about 10¢)">↻ New hooks and titles</button>
-                        <button type="button" class="tg-btn tg-btn-secondary cp-skip" title="Keep the writer's hook and your working title">Skip</button>
-                        <button type="button" class="tg-btn tg-btn-primary cp-apply">✅ Use these</button>
+                    <!-- Use these on its own, Skip far from it (user 2026-12-02: on an iPhone the pick was lost to Skip). -->
+                    <button type="button" class="tg-btn tg-btn-primary cp-apply" style="display:block; width:100%; margin-top:16px; padding:14px; font-size:1.05em;">✅ Use this hook and title</button>
+                    <div style="display:flex; gap:8px; justify-content:space-between; margin-top:12px; flex-wrap:wrap;">
+                        <button type="button" class="tg-btn tg-btn-secondary cp-more" title="Claude writes six new hooks and three new titles (about 10¢)">↻ New hooks and titles</button>
+                        <button type="button" class="cp-skip" style="background:none; border:none; color:#94a3b8; text-decoration:underline; cursor:pointer; font-size:0.9em;" title="Keep the writer's hook and your working title">Skip the pick</button>
                     </div>
                     <div class="cp-status" style="margin-top:10px; font-size:0.85em; color:#94a3b8; min-height:1.1em;"></div>
                 </div>`;
@@ -12105,9 +12110,14 @@ Thank you for watching!`;
                     modal.querySelectorAll('button').forEach(b => b.disabled = false);
                 }
             };
-            $('.cp-skip').onclick = () => finish({ action: 'pick', hook_index: -1, hook: '', title: '' },
-                                                 opts.before ? '⏭ The writer writes its own hook; your title stays.'
-                                                             : '⏭ Keeping the writer’s hook and your title.');
+            $('.cp-skip').onclick = () => {
+                const ask = opts.before ? 'Skip the pick? The writer will write its own hook, and your working title stays.'
+                                        : 'Skip the pick? The writer’s hook and your working title stay.';
+                if (!window.confirm(ask)) return;
+                finish({ action: 'pick', hook_index: -1, hook: '', title: '' },
+                       opts.before ? '⏭ Skipped: the writer writes its own hook; your title stays.'
+                                   : '⏭ Skipped: keeping the writer’s hook and your title.');
+            };
             $('.cp-apply').onclick = () => {
                 const hr = modal.querySelector('input[name="cpHook"]:checked');
                 const k = hr ? +hr.value : -1;
@@ -12119,9 +12129,128 @@ Thank you for watching!`;
                 else if (tr && tr.value !== 'keep') title = ((opts.titles || [])[+tr.value] || {}).title || '';
                 if (tr && tr.value === 'custom' && !title) { status('#fbbf24', 'Type your title, or pick one.'); return; }
                 finish({ action: 'pick', hook_index: k, hook: hook, title: title },
-                       '🎯 Hook and title picked' + (title ? ': “' + title + '”' : '') + '. The run goes on.');
+                       '🎯 Picked the hook “' + hook.slice(0, 70) + (hook.length > 70 ? '…' : '') + '”'
+                       + (title ? ' and the title “' + title + '”' : '') + '. The run goes on.');
             };
             render();
+        }
+
+        // ---- 🎯 Switch hook (user 2026-12-02: "store all of the hooks moving forward so I can
+        // switch them out if I want"). Every hook written for a script is saved in its
+        // === ALTERNATE HOOKS === section; one tap puts any of them in as the FINAL HOOK.
+        async function openSwitchHook() {
+            const prev = document.getElementById('switchHookModal');
+            if (prev) prev.remove();
+            if (!(window.currentScript || '').trim()) { alert('Load a script first.'); return; }
+            const modal = document.createElement('div');
+            modal.id = 'switchHookModal';
+            modal.style.cssText = 'position:fixed; inset:0; background:rgba(0,0,0,0.75); z-index:10000; display:flex; align-items:center; justify-content:center; padding:20px;';
+            modal.innerHTML = `
+                <div style="background:#0f172a; border:1px solid #334155; border-radius:10px; max-width:900px; width:100%; max-height:92vh; overflow:auto; padding:20px 22px; color:#e2e8f0; box-sizing:border-box;">
+                    <h2 style="margin:0 0 4px 0; color:#10b981; font-size:1.2em;">🎯 Switch the hook</h2>
+                    <p style="margin:0 0 12px 0; color:#94a3b8; font-size:0.88em;">Every hook written for this script is saved with it. The one you pick becomes the <b>FINAL HOOK</b>; the one it replaces stays saved, so you can switch back. The script then saves to the cloud as a new version.</p>
+                    <div class="sh-current" style="margin-bottom:12px;"></div>
+                    <div class="sh-list"><div style="color:#94a3b8; padding:12px 4px;">⏳ Loading the saved hooks…</div></div>
+                    <label style="display:block; margin-top:6px; padding:10px 12px; background:#1e293b; border:1px solid #334155; border-radius:6px; cursor:pointer;">
+                        <div style="display:flex; align-items:center; gap:10px; margin-bottom:6px;"><input type="radio" name="shHook" value="own" style="margin:0;"><b style="color:#cbd5e1;">✍️ Your own words</b></div>
+                        <textarea class="sh-own" rows="3" placeholder="Type or paste a hook" style="width:100%; box-sizing:border-box; padding:8px 10px; border-radius:6px; border:1px solid #374151; background:#111827; color:#f9fafb; font-family:inherit; font-size:14px; line-height:1.45;"></textarea>
+                    </label>
+                    <button type="button" class="tg-btn tg-btn-primary sh-apply" style="display:block; width:100%; margin-top:16px; padding:14px; font-size:1.05em;">✅ Use this hook</button>
+                    <div style="display:flex; gap:8px; justify-content:space-between; margin-top:12px; flex-wrap:wrap;">
+                        <button type="button" class="tg-btn tg-btn-secondary sh-more" title="Claude reads this script and writes six more hooks (about 10¢); they are saved with it">↻ Write six more from this script</button>
+                        <button type="button" class="tg-btn tg-btn-secondary sh-close">Close</button>
+                    </div>
+                    <div class="sh-status" style="margin-top:10px; font-size:0.85em; color:#94a3b8; min-height:1.1em;"></div>
+                </div>`;
+            document.body.appendChild(modal);
+            const $ = (sel) => modal.querySelector(sel);
+            const status = (color, html) => { $('.sh-status').style.color = color; $('.sh-status').innerHTML = html; };
+            const wpm = (typeof HEYGEN_WPM === 'number' && HEYGEN_WPM > 0) ? HEYGEN_WPM : 175;
+            const words = (t) => (t || '').trim().split(/\s+/).filter(Boolean).length;
+            let state = { hooks: [], current: '' };
+            const post = async (body) => {
+                const r = await fetch('/api/script/hooks', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(Object.assign({ script: window.currentScript || '', title: window.currentScriptTitle || '' }, body)) });
+                const d = await r.json().catch(() => ({}));
+                if (!r.ok || !d.success) throw new Error(d.error || ('HTTP ' + r.status));
+                return d;
+            };
+            const render = (d) => {
+                state = d;
+                $('.sh-current').innerHTML = d.current
+                    ? '<div style="color:#94a3b8; font-size:0.85em; margin-bottom:4px;">IN USE NOW</div><div style="padding:10px 12px; background:#111827; border:1px dashed #334155; border-radius:6px; line-height:1.5;">'
+                      + escapeHtml(d.current) + _cpCheck(d.current_check) + '</div>'
+                    : '<div style="color:#fbbf24;">This script has no FINAL HOOK yet. The one you pick is added at the top.</div>';
+                const hooks = d.hooks || [];
+                $('.sh-list').innerHTML = hooks.length ? hooks.map((h, i) => `
+                    <label style="display:block; margin-bottom:8px; padding:10px 12px; background:#1e293b; border:1px solid ${h.in_use ? '#10b981' : '#334155'}; border-radius:6px; cursor:${h.in_use ? 'default' : 'pointer'}; opacity:${h.in_use ? 0.7 : 1};">
+                        <div style="display:flex; align-items:center; gap:10px; margin-bottom:6px;">
+                            <input type="radio" name="shHook" value="${i}" ${h.in_use ? 'disabled' : ''} style="margin:0;">
+                            <b style="color:#38bdf8;">${escapeHtml(String(h.angle || 'Hook').toUpperCase())}</b>
+                            <span style="color:#94a3b8; font-size:0.85em;">${words(h.text)} words · ~${Math.round(words(h.text) / wpm * 60)} s</span>
+                            ${h.in_use ? '<span style="color:#10b981; font-size:0.85em;">✓ in use</span>' : ''}
+                        </div>
+                        <div style="color:#e2e8f0; font-size:0.95em; line-height:1.5;">${escapeHtml(h.text)}</div>
+                        ${h.payoff ? `<div style="margin-top:4px; color:#64748b; font-size:0.82em;">Pays off: ${escapeHtml(h.payoff)}</div>` : ''}
+                        ${_cpCheck(h.check)}
+                    </label>`).join('')
+                    : '<div style="color:#94a3b8; padding:8px 4px;">No saved hooks for this script yet (it was made before hooks were saved). Tap <b>↻ Write six more from this script</b>, or type your own below.</div>';
+                const first = modal.querySelector('input[name="shHook"]:not([disabled])');
+                if (first) first.checked = true;
+            };
+            const useScript = async (updated, msg) => {
+                // Same path as Refine: one undo step, then a new cloud version.
+                window._prePolishScript = window.currentScript;
+                window.currentScript = updated;
+                try { renderMarkdownContent(window.currentScript, null, null, null); } catch (_e) {}
+                try { _openScriptChanged(); } catch (_e) {}
+                const revertBtn = document.getElementById('revertPolishBtn');
+                if (revertBtn) revertBtn.style.display = '';
+                let cloud = '';
+                try {
+                    await _saveScriptCopyToCloud({ title: window.currentScriptTitle || '', newCopy: false, scriptId: window.currentScriptId || '' });
+                    cloud = ' 💾 Saved to the cloud as a new version.';
+                } catch (se) {
+                    cloud = ' ⚠️ Not saved to the cloud: ' + escapeHtml(String(se.message || se)) + ' Press ☁️ Save to Cloud.';
+                }
+                status('#34d399', msg + cloud);
+                if (typeof addProgressMessage === 'function') addProgressMessage(msg.replace(/<[^>]+>/g, ''), 'success');
+            };
+            $('.sh-own').addEventListener('input', () => { modal.querySelector('input[name="shHook"][value="own"]').checked = true; });
+            $('.sh-close').onclick = () => modal.remove();
+            $('.sh-apply').onclick = async () => {
+                const r = modal.querySelector('input[name="shHook"]:checked');
+                if (!r) { status('#fbbf24', 'Pick a hook or type your own.'); return; }
+                const own = r.value === 'own';
+                const text = own ? $('.sh-own').value.trim() : ((state.hooks || [])[+r.value] || {}).text || '';
+                if (!text) { status('#fbbf24', own ? 'Type your hook first.' : 'Pick a hook.'); return; }
+                $('.sh-apply').disabled = true;
+                status('#94a3b8', '⏳ Switching the hook…');
+                try {
+                    const d = await post({ action: 'apply', index: own ? -1 : +r.value, hook: text });
+                    await useScript(d.script, '🎯 Hook switched. The earlier one is saved with the script.' + (d.note ? '<br>' + escapeHtml(d.note) : ''));
+                    render(d);
+                } catch (err) {
+                    status('#f87171', '❌ ' + escapeHtml(err.message));
+                } finally {
+                    $('.sh-apply').disabled = false;
+                }
+            };
+            $('.sh-more').onclick = async () => {
+                $('.sh-more').disabled = true;
+                status('#94a3b8', '⏳ Claude is reading the script and writing six more hooks…');
+                try {
+                    const d = await post({ action: 'generate' });
+                    await useScript(d.script, '✅ Six more hooks saved with the script.');
+                    render(d);
+                } catch (err) {
+                    status('#f87171', '❌ ' + escapeHtml(err.message));
+                } finally {
+                    $('.sh-more').disabled = false;
+                }
+            };
+            try { render(await post({ action: 'list' })); }
+            catch (err) { $('.sh-list').innerHTML = ''; status('#f87171', '❌ ' + escapeHtml(err.message)); }
         }
 
         function openHookPickerModal(hooks, scriptTitle, originalScript, hookLabels) {
