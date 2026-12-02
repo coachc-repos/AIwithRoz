@@ -1,9 +1,14 @@
-"""Article highlight slides and spoken-emphasis underlines.
+"""Article highlight slides, X proof cards, and spoken-emphasis underlines.
 
 An article is a screenshot saved in the project, the same way logos and clips
 are. OCR reads lines and boxes. The user keeps the lines that match the
 narration. The picture slides in over the wave background and a marker stroke
 draws under each chosen line when that sentence is spoken.
+
+An X post (x.com or twitter.com status link) uses that same capture. The
+public post is read without an API key and drawn as a proof card. The line
+the script cites is the one that gets the stroke, on the slide that says it.
+A quote slide keeps the card in its left pane.
 
 Emphasis comes from script markup and, when a narration WAV is on disk, from
 words that are louder, higher, or held longer than the rest of the slide.
@@ -68,6 +73,29 @@ _PAYWALL_MSG = (
 _CAPTURE_MISS = (
     "Could not capture that page. Headless Chrome is not installed and Playwright "
     "is not available. Upload a PNG, JPEG or WebP screenshot instead."
+)
+# Public X posts only. No API key is sent. The wording is what the user sees.
+_X_DELETED = "That post is unavailable. It may have been deleted, or the account is suspended."
+_X_PRIVATE = "That post is from a private account, so it was not captured."
+_X_RATE = "X turned the request away just now (too many requests). Try again in a few minutes."
+_X_EMPTY = "That post had no text to show. Upload a screenshot instead."
+_X_NET = "Could not reach X to capture that post. Try again in a few minutes, or upload a screenshot."
+_X_NOT_POST = "That X link is not a post. Paste the post link (x.com/name/status/...)."
+_X_DRAW = "Could not draw that proof card. Upload a screenshot instead."
+_X_HOSTS = {
+    "x.com", "www.x.com", "mobile.x.com", "m.x.com",
+    "twitter.com", "www.twitter.com", "mobile.twitter.com", "m.twitter.com",
+}
+_STATUS_RE = re.compile(
+    r"^/(?:(?P<user>[A-Za-z0-9_]{1,15})/status|i/web/status|statuses)/(?P<id>\d{5,25})"
+    r"(?:/(?:video|photo)/\d{1,2})?/?$"
+)
+_CITE_RE = re.compile(
+    r"\[QUOTE(?:\s+CARD)?\s*/\s*RESOLVE\]\s*"
+    r"(?P<speaker>[^\n]{0,80}?)\s+[—–-]\s+"
+    r"[\"“](?P<phrase>[^\"”\n]{8,200})[\"”]"
+    r"(?P<rest>[^\n]{0,300})",
+    re.I,
 )
 
 
@@ -266,7 +294,9 @@ def line_cues(lines: list, chosen: list, words: list, t0: float, t1: float) -> l
     step = span / n
     found = []
     for ln in picked:
-        hit = phrase_span(ln.get("text") or "", words, t0, t1) if words else None
+        # `cue` is the spoken stretch when the line on the card is longer than
+        # the words the narration actually says (a proof card's key phrase).
+        hit = phrase_span(ln.get("cue") or ln.get("text") or "", words, t0, t1) if words else None
         found.append(hit[0] if hit else None)
     if any(t is None for t in found):
         times = []
@@ -512,12 +542,26 @@ def _removed(prefs: dict) -> set:
 
 
 def collect_marks(script: str, slides: list, words: list, wav_path=None, prefs: Optional[dict] = None,
-                  html: str = "", clock: Optional[dict] = None) -> list:
-    """Every detected phrase, including ones that will not be drawn."""
+                  html: str = "", clock: Optional[dict] = None, proofs: Optional[list] = None) -> list:
+    """Every detected phrase, including ones that will not be drawn.
+
+    `proofs` are captured X cards: {slide, phrase, card}. A [QUOTE / RESOLVE]
+    line that cites a status URL is included too, on the slide that speaks it.
+    A card already showing that phrase does not also underline the slide text.
+    """
     prefs = prefs or emphasis_prefs({})
     gone = _removed(prefs)
     phrases = markup_phrases(script or "")
     levels = _levels_for(wav_path, words) if wav_path and slides else {}
+    # A full-frame card covers the slide text, so the stroke stays on the card.
+    # A quote slide keeps the card in the left pane and can still underline the quote.
+    covered = {str(p.get("slide") or "") for p in (proofs or [])
+               if p.get("card") and p.get("slide") and not (p.get("place") or "")}
+    cited = []
+    for cite in cited_x_posts(script or ""):
+        sid = _slide_for_phrase(cite.get("phrase") or "", slides, html)
+        if sid:
+            cited.append({"slide": sid, "phrase": cite["phrase"]})
     marks = []
     for slide in slides or []:
         sid = str(slide.get("id") or "")
@@ -539,6 +583,23 @@ def collect_marks(script: str, slides: list, words: list, wav_path=None, prefs: 
             marks.append({
                 "slide": sid, "phrase": phrase["phrase"], "kind": phrase["kind"], "source": phrase["kind"],
                 "t": round(span[0] + lag, 3) if span else None, "on_slide": in_visible, "enabled": on,
+            })
+            count += 1
+        for phrase_text in _proof_phrases_for(sid, proofs, cited):
+            key = (sid, norm_phrase(phrase_text))
+            in_spoken = contains_phrase(spoken, phrase_text)
+            in_visible = contains_phrase(visible, phrase_text)
+            if not in_spoken and not in_visible:
+                continue
+            if key in gone or count >= MAX_MARKS:
+                continue
+            if any(m["slide"] == sid and norm_phrase(m["phrase"]) == key[1] for m in marks):
+                continue
+            span = phrase_span(phrase_text, words, t0, t1)
+            marks.append({
+                "slide": sid, "phrase": phrase_text[:80], "kind": "proof", "source": "x",
+                "t": round(span[0] + lag, 3) if span else None,
+                "on_slide": in_visible and sid not in covered, "enabled": on,
             })
             count += 1
         if on and count < MAX_MARKS and levels:
@@ -789,6 +850,584 @@ def _ocr_azure(path: Path, endpoint: str, key: str) -> list:
 
 
 # ---------------------------------------------------------------------------
+# X proof cards. Articles, quote slides and posts share capture_url below.
+# ---------------------------------------------------------------------------
+
+def parse_status_url(url: str) -> Optional[dict]:
+    """A public status link, or None. The query string is dropped (tracking, not a key)."""
+    import urllib.parse
+    raw = (url or "").strip()
+    try:
+        parts = urllib.parse.urlparse(raw)
+    except Exception:
+        return None
+    host = (parts.hostname or "").lower()
+    if host not in _X_HOSTS:
+        return None
+    match = _STATUS_RE.match(parts.path or "")
+    if not match:
+        return None
+    user = match.group("user") or ""
+    sid = match.group("id")
+    canonical = f"https://x.com/{user}/status/{sid}" if user else f"https://x.com/i/web/status/{sid}"
+    return {"id": sid, "user": user, "url": canonical}
+
+
+def x_link_kind(url: str) -> str:
+    """'status' for a post, 'other' for some other X page, '' when it is not X."""
+    import urllib.parse
+    try:
+        host = (urllib.parse.urlparse((url or "").strip()).hostname or "").lower()
+    except Exception:
+        return ""
+    if host not in _X_HOSTS:
+        return ""
+    return "status" if parse_status_url(url) else "other"
+
+
+def cited_x_posts(script: str) -> list:
+    """Status links named on a [QUOTE / RESOLVE] line, with the quoted words."""
+    out, seen = [], set()
+    for match in _CITE_RE.finditer(script or ""):
+        url_match = re.search(r"https?://[^\s<>\]\"']+", match.group("rest") or "")
+        if not url_match:
+            continue
+        status = parse_status_url(url_match.group(0).rstrip(").,;>]"))
+        if not status or status["id"] in seen:
+            continue
+        phrase = _clean_phrase(match.group("phrase") or "")
+        if len(tokens(phrase)) < 3:
+            continue
+        seen.add(status["id"])
+        out.append({
+            "id": status["id"], "url": status["url"], "phrase": phrase[:200],
+            "speaker": _clean_phrase(match.group("speaker") or "")[:60],
+        })
+    return out
+
+
+def _cite_for_id(script: str, status_id: str) -> Optional[dict]:
+    if not status_id:
+        return None
+    for cite in cited_x_posts(script or ""):
+        if cite.get("id") == status_id:
+            return cite
+    return None
+
+
+def key_phrase(post_text: str, narration: str) -> str:
+    """The stretch of the post the narration actually says, or its first sentence."""
+    words = re.findall(r"\S+", post_text or "")
+    if not words:
+        return ""
+    narr = narration or ""
+
+    def hit(phrase: str) -> bool:
+        return bool(narr) and contains_phrase(narr, phrase)
+
+    for n in range(min(18, len(words)), 3, -1):
+        for i in range(0, len(words) - n + 1):
+            phrase = " ".join(words[i:i + n])
+            if hit(phrase):
+                return _clean_phrase(phrase)[:80]
+    for i in range(max(0, len(words) - 2)):
+        phrase = " ".join(words[i:i + 3])
+        if hit(phrase):
+            return _clean_phrase(phrase)[:80]
+    sentence = re.split(r"(?<=[.!?])\s+", (post_text or "").strip())[0]
+    return _clean_phrase(" ".join(sentence.split()[:18]))[:80]
+
+
+def phrase_line_ids(lines: list, phrase: str) -> list:
+    """Line ids that carry `phrase`, in order. At most three."""
+    want = tokens(phrase)
+    if not want:
+        return []
+    stream = []
+    for ln in lines or []:
+        for tok in tokens(ln.get("text") or ""):
+            stream.append((tok, ln.get("id")))
+    m = len(want)
+    for i in range(max(0, len(stream) - m + 1)):
+        if all(stream[i + k][0] == want[k] for k in range(m)):
+            ids = []
+            for k in range(m):
+                lid = stream[i + k][1]
+                if lid and lid not in ids:
+                    ids.append(lid)
+            return ids[:3]
+    best, score = None, 0.0
+    for ln in lines or []:
+        got = line_score(ln.get("text") or "", phrase)
+        if got > score:
+            best, score = ln.get("id"), got
+    return [best] if best and score >= 0.45 else []
+
+
+def _mark_key_lines(lines: list, phrase: str) -> list:
+    """Set `cue` on the lines that hold the key phrase so the stroke waits for those words."""
+    ids = phrase_line_ids(lines, phrase)
+    if phrase:
+        for ln in lines or []:
+            if ln.get("id") in ids:
+                ln["cue"] = phrase[:80]
+    return ids
+
+
+def _best_slide(phrase: str, slides: list) -> Optional[dict]:
+    best, score = None, 0.0
+    for slide in slides or []:
+        blob = f"{slide.get('spoken') or ''} {slide.get('text') or ''}"
+        if contains_phrase(blob, phrase):
+            got = 1.0
+        else:
+            got = line_score(phrase, blob)
+        if got > score:
+            best, score = slide, got
+    if best is None or score < LINE_SCORE:
+        return None
+    return best
+
+
+def _slide_for_phrase(phrase: str, slides: list, html: str = "") -> Optional[str]:
+    enriched = []
+    for slide in slides or []:
+        sid = str(slide.get("id") or "")
+        visible = _slide_plain(html, sid) if html else ""
+        enriched.append({**slide, "text": f"{slide.get('text') or ''} {visible}".strip()})
+    hit = _best_slide(phrase, enriched)
+    return str(hit.get("id")) if hit else None
+
+
+def _quote_slide(slide: dict, phrase: str) -> bool:
+    """A quote slide already has the words on screen and a photo pane for the source."""
+    try:
+        spots = int(slide.get("photo_spots") or 0)
+    except (TypeError, ValueError):
+        spots = 0
+    return spots > 0 and contains_phrase(slide.get("text") or "", phrase)
+
+
+def _proof_phrases_for(slide_id: str, proofs: Optional[list], cited: list) -> list:
+    out, seen = [], set()
+    for source in list(proofs or []) + list(cited or []):
+        if str(source.get("slide") or "") != slide_id:
+            continue
+        phrase = _clean_phrase(source.get("phrase") or "")
+        key = norm_phrase(phrase)
+        if phrase and key not in seen:
+            seen.add(key)
+            out.append(phrase)
+    return out
+
+
+def _plain_post(text: str) -> str:
+    import html as html_mod
+    raw = re.sub(r"<br\s*/?>", " ", text or "", flags=re.I)
+    raw = re.sub(r"<[^>]+>", " ", raw)
+    raw = html_mod.unescape(raw).replace("\u2019", "'").replace("\u2018", "'")
+    raw = re.sub(r"\s+", " ", raw).strip()
+    raw = re.sub(r"\s*https://t\.co/\w+\s*$", "", raw).strip()
+    return raw[:600]
+
+
+def _fail_post(reason: str, error: str, authoritative: bool = False) -> dict:
+    return {"ok": False, "reason": reason, "error": error, "authoritative": authoritative}
+
+
+def _tombstone_text(data: dict) -> str:
+    tomb = data.get("tombstone") or {}
+    if not isinstance(tomb, dict):
+        return ""
+    text = tomb.get("text")
+    if isinstance(text, dict):
+        return _plain_post(text.get("text") or "")
+    if isinstance(text, str):
+        return _plain_post(text)
+    return ""
+
+
+def _note_text(data: dict) -> str:
+    note = data.get("note_tweet") or data.get("note_tweet_results") or {}
+    if not isinstance(note, dict):
+        return ""
+    if note.get("text"):
+        return _plain_post(note.get("text") or "")
+    result = note.get("result") or {}
+    if isinstance(result, dict) and result.get("text"):
+        return _plain_post(result.get("text") or "")
+    return ""
+
+
+def _classify_status(code: int, body: str) -> Optional[dict]:
+    """Rate-limit and sign-in walls, from the status code. Post text is not a wall."""
+    low = (body or "")[:400].lower()
+    if code == 429 or (code >= 400 and "rate limit" in low):
+        return _fail_post("rate", _X_RATE, True)
+    if code in (401, 403):
+        return _fail_post("private", _X_PRIVATE, True)
+    return None
+
+
+def _parse_syndication(code: int, body: str) -> dict:
+    import json
+    gated = _classify_status(code, body)
+    if gated:
+        return gated
+    if code == 404:
+        return _fail_post("deleted", _X_DELETED, False)
+    try:
+        data = json.loads(body or "")
+    except Exception:
+        return _fail_post("empty", _X_EMPTY, False)
+    if not isinstance(data, dict):
+        return _fail_post("empty", _X_EMPTY, False)
+    errors = " ".join(str((err or {}).get("message") or "") for err in (data.get("errors") or []) if isinstance(err, dict)).lower()
+    if "rate limit" in errors:
+        return _fail_post("rate", _X_RATE, True)
+    kind = str(data.get("__typename") or "")
+    if "Tombstone" in kind or data.get("tombstone"):
+        text = _tombstone_text(data).lower()
+        if any(word in text for word in ("protect", "private", "log in", "sign in")):
+            return _fail_post("private", _X_PRIVATE, True)
+        return _fail_post("deleted", _X_DELETED, True)
+    text = _plain_post(data.get("text") or data.get("full_text") or "")
+    longer = _note_text(data)
+    if len(longer) > len(text):
+        text = longer
+    if len(tokens(text)) < 3:
+        return _fail_post("empty", _X_EMPTY, False)
+    user = data.get("user") if isinstance(data.get("user"), dict) else {}
+    handle = str(user.get("screen_name") or "")[:15]
+    name = _plain_post(user.get("name") or "")[:80] or handle or "Post"
+    return {"ok": True, "post": {
+        "text": text, "name": name, "handle": handle,
+        "created": _short_date(str(data.get("created_at") or "")),
+    }}
+
+
+def _parse_oembed(code: int, body: str) -> dict:
+    import json
+    gated = _classify_status(code, body)
+    if gated:
+        return gated
+    if code == 404:
+        return _fail_post("deleted", _X_DELETED, True)
+    if code != 200:
+        return _fail_post("empty", _X_EMPTY, False)
+    try:
+        data = json.loads(body or "")
+    except Exception:
+        return _fail_post("empty", _X_EMPTY, False)
+    if not isinstance(data, dict):
+        return _fail_post("empty", _X_EMPTY, False)
+    html = data.get("html") or ""
+    found = re.search(r"<p[^>]*>(.*?)</p>", html, re.I | re.S)
+    text = _plain_post(found.group(1) if found else "")
+    if len(tokens(text)) < 3:
+        return _fail_post("empty", _X_EMPTY, True)
+    handle = ""
+    author_url = str(data.get("author_url") or "")
+    handle_match = re.search(r"(?:x|twitter)\.com/([A-Za-z0-9_]{1,15})", author_url)
+    if handle_match and handle_match.group(1).lower() not in {"i", "intent", "share"}:
+        handle = handle_match.group(1)
+    name = _plain_post(data.get("author_name") or "")[:80] or handle or "Post"
+    return {"ok": True, "post": {"text": text, "name": name, "handle": handle, "created": ""}}
+
+
+def _short_date(raw: str) -> str:
+    match = re.match(r"(\d{4})-(\d{2})-(\d{2})", (raw or "").strip())
+    if not match:
+        return ""
+    months = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
+    month = int(match.group(2))
+    if not 1 <= month <= 12:
+        return ""
+    return f"{int(match.group(3))} {months[month - 1]} {match.group(1)}"
+
+
+def _syndication_url(status_id: str) -> str:
+    return f"https://cdn.syndication.twimg.com/tweet-result?id={status_id}&lang=en"
+
+
+def _oembed_url(canonical: str) -> str:
+    import urllib.parse
+    return ("https://publish.twitter.com/oembed?omit_script=true&hide_thread=true&dnt=true&url="
+            + urllib.parse.quote(canonical, safe=""))
+
+
+def _http_get(url: str, timeout: float = 12.0) -> tuple:
+    """GET a public URL. No key, no cookie. (status, body). HTTP errors are returned, not raised."""
+    import urllib.error
+    import urllib.request
+    req = urllib.request.Request(url, headers={
+        "User-Agent": "ScriptCraftExplainer/1.0",
+        "Accept": "application/json,text/html;q=0.8,*/*;q=0.5",
+    })
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return int(resp.status), resp.read(1_000_000).decode("utf-8", "replace")
+    except urllib.error.HTTPError as exc:
+        raw = exc.read(200_000) if exc.fp else b""
+        return int(exc.code), raw.decode("utf-8", "replace")
+
+
+def _load_font(size: int, bold: bool = False):
+    from PIL import ImageFont
+    names = ("DejaVuSans-Bold.ttf", "DejaVuSans.ttf") if bold else ("DejaVuSans.ttf",)
+    roots = (
+        "/usr/share/fonts/truetype/dejavu",
+        "/usr/share/fonts/truetype/liberation",
+        "/usr/share/fonts/truetype/freefont",
+        "/Library/Fonts",
+    )
+    for root in roots:
+        for name in names:
+            path = Path(root) / name
+            if not path.is_file():
+                continue
+            try:
+                return ImageFont.truetype(str(path), size)
+            except Exception:
+                continue
+    return ImageFont.load_default()
+
+
+def _text_width(font, text: str) -> float:
+    if hasattr(font, "getlength"):
+        try:
+            return float(font.getlength(text))
+        except Exception:
+            pass
+    box = font.getbbox(text)
+    return float(box[2] - box[0])
+
+
+def _wrap_text(text: str, font, width: float, limit: int = 8) -> list:
+    words = (text or "").split()
+    if not words:
+        return []
+    lines, cur = [], ""
+    for word in words:
+        trial = word if not cur else cur + " " + word
+        if _text_width(font, trial) <= width or not cur:
+            cur = trial
+        else:
+            lines.append(cur)
+            cur = word
+        if len(lines) >= limit:
+            break
+    if cur and len(lines) < limit:
+        lines.append(cur)
+    elif cur and lines:
+        lines[-1] = lines[-1].rstrip(".") + "…"
+    return lines
+
+
+def render_proof_card(post: dict, dest: Path) -> dict:
+    """Draw the post as a flat card. Line boxes are the highlight targets.
+
+    The stroke is not painted into the picture. The article runtime draws it
+    when the narration reaches the key phrase, the same way an article line is underlined.
+    """
+    from PIL import Image, ImageDraw
+    text = (post.get("text") or "").strip()
+    if len(text) > 420:
+        text = text[:420].rsplit(" ", 1)[0] + "…"
+    name = (post.get("name") or "Post")[:60]
+    handle = (post.get("handle") or "")[:15]
+    when = (post.get("created") or "")[:40]
+    font_name = _load_font(28, bold=True)
+    font_handle = _load_font(22, bold=False)
+    font_body = _load_font(32, bold=False)
+    font_foot = _load_font(20, bold=False)
+    font_initial = _load_font(22, bold=True)
+    width, margin, pad = 1100, 36, 32
+    inner_w = width - margin * 2
+    text_w = inner_w - pad * 2
+    body_lines = _wrap_text(text, font_body, text_w) or [text[:80]]
+    line_h, header_h, foot_h = 48, 96, 52
+    panel_h = pad + header_h + line_h * len(body_lines) + foot_h + pad
+    height = margin * 2 + panel_h
+    bg, panel, edge = (12, 16, 24), (22, 29, 41), (42, 52, 70)
+    ink, muted, gold = (242, 244, 248), (138, 148, 166), (245, 184, 61)
+    image = Image.new("RGB", (width, height), bg)
+    draw = ImageDraw.Draw(image)
+    px, py = margin, margin
+    try:
+        draw.rounded_rectangle((px, py, px + inner_w - 1, py + panel_h - 1), radius=22,
+                               fill=panel, outline=edge, width=2)
+    except Exception:
+        draw.rectangle((px, py, px + inner_w - 1, py + panel_h - 1), fill=panel, outline=edge, width=2)
+    draw.rectangle((px, py, px + inner_w - 1, py + 8), fill=gold)
+    ax, ay, ar = px + pad, py + 28, 26
+    draw.ellipse((ax, ay, ax + ar * 2, ay + ar * 2), fill=(26, 34, 50), outline=gold, width=2)
+    initial = next((ch.upper() for ch in name if ch.isalpha()), "X")
+    ib = draw.textbbox((0, 0), initial, font=font_initial)
+    draw.text((ax + ar - (ib[2] - ib[0]) / 2, ay + ar - (ib[3] - ib[1]) / 2 - 2),
+              initial, fill=gold, font=font_initial)
+    draw.text((ax + ar * 2 + 16, ay + 2), name, fill=ink, font=font_name)
+    draw.text((ax + ar * 2 + 16, ay + 38), ("@" + handle) if handle else "Post on X",
+              fill=muted, font=font_handle)
+    lines = []
+    y = py + pad + header_h
+    for i, line in enumerate(body_lines):
+        origin = (px + pad, y)
+        draw.text(origin, line, fill=ink, font=font_body)
+        box = draw.textbbox(origin, line, font=font_body)
+        lines.append({
+            "id": f"l{i}", "text": line,
+            "x": round(max(0.0, box[0] / width), 4),
+            "y": round(max(0.0, box[1] / height), 4),
+            "w": round(min(1.0, max(0.01, (box[2] - box[0]) / width)), 4),
+            "h": round(min(1.0, max(0.01, (box[3] - box[1]) / height)), 4),
+        })
+        y += line_h
+    foot = " · ".join(part for part in ("Post on X", when) if part)
+    draw.text((px + pad, py + panel_h - pad - 22), foot, fill=muted, font=font_foot)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    image.save(dest, "PNG")
+    return {"width": width, "height": height, "lines": lines, "text": text}
+
+
+def _capture_status(url: str, dest: Path, fetch=None) -> dict:
+    """Read one public post and draw its card. A deleted, private or limited post does not fall through to a screenshot."""
+    status = parse_status_url(url)
+    if not status:
+        return {"ok": False, "error": _X_NOT_POST, "kind": "x", "reason": "not-post"}
+    fetch = fetch or _http_get
+    endpoints = (
+        (_syndication_url(status["id"]), "syndication"),
+        (_oembed_url(status["url"]), "oembed"),
+    )
+    post = None
+    last = _fail_post("empty", _X_EMPTY)
+    for endpoint, kind in endpoints:
+        try:
+            got = fetch(endpoint)
+            code, body = int(got[0]), got[1] if isinstance(got[1], str) else (got[1] or b"").decode("utf-8", "replace")
+        except Exception:
+            last = _fail_post("network", _X_NET)
+            continue
+        parsed = _parse_syndication(code, body) if kind == "syndication" else _parse_oembed(code, body)
+        if parsed.get("ok"):
+            post = parsed["post"]
+            post["id"] = status["id"]
+            post["url"] = status["url"]
+            if not post.get("handle"):
+                post["handle"] = status.get("user") or ""
+            break
+        last = parsed
+        if parsed.get("authoritative"):
+            break
+    if not post:
+        return {"ok": False, "error": last.get("error") or _X_EMPTY, "kind": "x", "reason": last.get("reason") or "empty"}
+    try:
+        drawn = render_proof_card(post, dest)
+    except Exception:
+        dest.unlink(missing_ok=True)
+        return {"ok": False, "error": _X_DRAW, "kind": "x", "reason": "draw"}
+    return {"ok": True, "kind": "x", "post": post, **drawn}
+
+
+def _proof_label(post: dict) -> str:
+    name = (post.get("name") or "").strip()
+    handle = (post.get("handle") or "").strip()
+    if name and handle:
+        return f"{name} (@{handle})"[:120]
+    if handle:
+        return f"@{handle}"[:120]
+    return "X post"
+
+
+def _public_post(post: dict) -> dict:
+    return {
+        "id": str(post.get("id") or "")[:25],
+        "name": (post.get("name") or "")[:80],
+        "handle": (post.get("handle") or "")[:15],
+        "created": (post.get("created") or "")[:40],
+    }
+
+
+def _quote_media_box(w: int, h: int) -> list:
+    """The card fitted into a quote slide's left pane (the same box as a left clip)."""
+    pane = [56, 292, 884, 496]
+    try:
+        from explainer_video import clip_panes, fit_in
+        pane = list(clip_panes()["left"])
+        return fit_in(pane, max(1, int(w)), max(1, int(h)))
+    except Exception:
+        return _fit_pane(pane, max(1, int(w)), max(1, int(h)))
+
+
+def _fit_pane(box: list, w: int, h: int) -> list:
+    bx, by, bw, bh = box
+    scale = min(bw / max(1, w), bh / max(1, h))
+    fw = min(bw, max(2, int(round(w * scale)) // 2 * 2))
+    fh = min(bh, max(2, int(round(h * scale)) // 2 * 2))
+    return [int(bx + (bw - fw) // 2) // 2 * 2, int(by + (bh - fh) // 2) // 2 * 2, fw, fh]
+
+
+def _slides_for(project, slides: Optional[list]) -> list:
+    if slides is not None:
+        return slides
+    compile_ = getattr(project, "compile", None)
+    data = getattr(project, "data", None) or {}
+    if not compile_ or not data.get("current"):
+        return []
+    try:
+        got = compile_() or {}
+    except Exception:
+        return []
+    return got.get("slides") or []
+
+
+def _captured_proofs(project) -> list:
+    out = []
+    for item in _items(project):
+        if item.get("source") != "x" or not item.get("slide"):
+            continue
+        phrase = _clean_phrase(item.get("key_phrase") or "")
+        if not phrase:
+            chosen = set(item.get("chosen") or [])
+            phrase = _clean_phrase(" ".join(
+                ln.get("text") or "" for ln in item.get("lines") or [] if ln.get("id") in chosen))
+        if phrase:
+            out.append({"slide": item.get("slide"), "phrase": phrase[:80],
+                        "url": item.get("url") or "", "card": True, "place": item.get("place") or ""})
+    return out
+
+
+def _bind_proof(project, aid: str, slides: list, phrase: str) -> dict:
+    """Put the card on the slide that says `phrase`. A quote slide uses the left pane."""
+    items, index = _find(project, aid)
+    item = items[index]
+    phrase = _clean_phrase(phrase or item.get("key_phrase") or "")
+    slide = _best_slide(phrase, slides) if phrase else None
+    if slide is None:
+        _save_items(project, items)
+        return item
+    sid = str(slide.get("id") or "")
+    for other in items:
+        if other.get("slide") == sid and other.get("id") != aid:
+            other["slide"] = ""
+            other.pop("place", None)
+    item["slide"] = sid
+    if phrase:
+        item["key_phrase"] = phrase[:80]
+    if _quote_slide(slide, phrase):
+        item["place"] = "quote-media"
+    else:
+        item.pop("place", None)
+    ids = _mark_key_lines(item.get("lines") or [], phrase)
+    if ids:
+        item["chosen"] = ids
+        item["touched"] = True
+    _save_items(project, items)
+    return item
+
+
+# ---------------------------------------------------------------------------
 # Capture
 # ---------------------------------------------------------------------------
 
@@ -810,11 +1449,22 @@ def _chrome_bin() -> str:
     return hit[0] if hit else ""
 
 
-def capture_url(url: str, dest: Path) -> dict:
-    """Save a screenshot of a public article. On failure, `error` tells the user to upload one."""
+def capture_url(url: str, dest: Path, *, fetch=None) -> dict:
+    """Save a picture for a public URL. Articles, quote slides and X posts share this.
+
+    A status link is read from the public syndication and oEmbed endpoints
+    (no API key) and drawn as a proof card. Any other public page is a
+    screenshot. `fetch`, when passed, is `(url) -> (status, body)` so a test
+    never touches the network. On failure, `error` says what to do instead.
+    """
     problem = url_problem(url)
     if problem:
         return {"ok": False, "error": problem}
+    kind = x_link_kind(url)
+    if kind == "other":
+        return {"ok": False, "error": _X_NOT_POST, "kind": "x", "reason": "not-post"}
+    if kind == "status":
+        return _capture_status(url, Path(dest), fetch=fetch)
     dest = Path(dest)
     dest.parent.mkdir(parents=True, exist_ok=True)
     playwright_error = ""
@@ -929,19 +1579,34 @@ def _store(project, raw: bytes, ext: str) -> tuple:
     return aid, name
 
 
-def _record(project, *, aid: str, name: str, label: str, source: str, url: str, width: int, height: int) -> dict:
-    ocr = ocr_image(project.dir / "articles" / name)
+def _record(project, *, aid: str, name: str, label: str, source: str, url: str, width: int, height: int,
+            lines: Optional[list] = None, engine: str = "", key_phrase_text: str = "",
+            post: Optional[dict] = None) -> dict:
+    if lines is None:
+        ocr = ocr_image(project.dir / "articles" / name)
+        line_list, engine, err = ocr["lines"], ocr["engine"], ocr["error"]
+    else:
+        line_list, err = lines, ""
+        engine = engine or "card"
     spoken = ""
     try:
         spoken = project.read("spoken.txt") or project.read("script.txt")
     except Exception:
         spoken = ""
-    chosen = suggest_lines(ocr["lines"], spoken)
+    phrase = _clean_phrase(key_phrase_text)
+    if phrase:
+        chosen = phrase_line_ids(line_list, phrase) or suggest_lines(line_list, spoken)
+    else:
+        chosen = suggest_lines(line_list, spoken)
     item = {
         "id": aid, "file": name, "name": (label or name)[:120], "source": source, "url": (url or "")[:500],
-        "width": width, "height": height, "ocr": ocr["engine"], "ocr_error": ocr["error"],
-        "lines": ocr["lines"], "chosen": chosen, "slide": "", "touched": False,
+        "width": width, "height": height, "ocr": engine, "ocr_error": err,
+        "lines": line_list, "chosen": chosen, "slide": "", "touched": False,
     }
+    if phrase:
+        item["key_phrase"] = phrase[:80]
+    if post:
+        item["post"] = _public_post(post)
     items = _items(project)
     items.append(item)
     _save_items(project, items)
@@ -957,14 +1622,19 @@ def add_upload(project, raw: bytes, filename: str, source: str = "upload") -> di
                    url="", width=width, height=height)
 
 
-def add_captured(project, url: str) -> dict:
+def add_captured(project, url: str, slides: Optional[list] = None, *, fetch=None) -> dict:
+    """Capture an article page or an X post. Both use `capture_url`.
+
+    When the script cites that post, the card is placed on the slide that
+    says the line. A quote slide keeps it in the left pane.
+    """
     problem = url_problem(url)
     if problem:
         raise ArticleError(problem)
     dest_name = uuid.uuid4().hex[:8] + ".png"
     dest = project.dir / "articles" / dest_name
     dest.parent.mkdir(parents=True, exist_ok=True)
-    shot = capture_url(url.strip(), dest)
+    shot = capture_url(url.strip(), dest, fetch=fetch)
     if not shot.get("ok"):
         dest.unlink(missing_ok=True)
         raise ArticleError(shot.get("error") or "Could not capture that page. Upload a screenshot instead.")
@@ -974,6 +1644,21 @@ def add_captured(project, url: str) -> dict:
     except ArticleError:
         dest.unlink(missing_ok=True)
         raise
+    if shot.get("kind") == "x":
+        post = shot.get("post") or {}
+        script = _script(project)
+        try:
+            spoken = project.read("spoken.txt") or ""
+        except Exception:
+            spoken = ""
+        cite = _cite_for_id(script, post.get("id") or "")
+        phrase = (cite or {}).get("phrase") or key_phrase(post.get("text") or "", (script + "\n" + spoken).strip())
+        lines = shot.get("lines") or []
+        _mark_key_lines(lines, phrase)
+        item = _record(project, aid=dest_name[:-4], name=dest_name, label=_proof_label(post), source="x",
+                       url=(post.get("url") or url.strip())[:500], width=width, height=height,
+                       lines=lines, engine="card", key_phrase_text=phrase, post=post)
+        return _bind_proof(project, item["id"], _slides_for(project, slides), phrase)
     return _record(project, aid=dest_name[:-4], name=dest_name, label=url.strip()[:120], source="url",
                    url=url.strip(), width=width, height=height)
 
@@ -1003,7 +1688,15 @@ def assign_article(project, aid: str, slide: str, slides: Optional[list] = None)
     for item in items:
         if item.get("slide") == slide and slide and item.get("id") != aid:
             item["slide"] = ""
+            item.pop("place", None)
     items[index]["slide"] = slide
+    if items[index].get("source") == "x":
+        target = next((s for s in slides or [] if s.get("id") == slide), None) if slide else None
+        phrase = items[index].get("key_phrase") or ""
+        if target and _quote_slide(target, phrase):
+            items[index]["place"] = "quote-media"
+        else:
+            items[index].pop("place", None)
     if slide and not items[index].get("touched"):
         spoken = ""
         for s in slides or []:
@@ -1043,6 +1736,24 @@ def remove_article(project, aid: str) -> None:
 
 def reocr(project, aid: str) -> dict:
     items, index = _find(project, aid)
+    # A proof card's lines come from the layout, not from OCR. Re-read keeps
+    # those boxes and picks the cited line again.
+    if items[index].get("source") == "x" and items[index].get("lines"):
+        spoken = ""
+        try:
+            spoken = project.read("spoken.txt") or project.read("script.txt") or ""
+        except Exception:
+            spoken = ""
+        phrase = items[index].get("key_phrase") or key_phrase(
+            " ".join(ln.get("text") or "" for ln in items[index]["lines"]), spoken)
+        ids = _mark_key_lines(items[index]["lines"], phrase)
+        if ids:
+            items[index]["chosen"] = ids
+        if phrase:
+            items[index]["key_phrase"] = _clean_phrase(phrase)[:80]
+        items[index]["touched"] = False
+        _save_items(project, items)
+        return items[index]
     path = project.dir / "articles" / Path(items[index].get("file") or "").name
     if not path.is_file():
         raise ArticleError("The image file is missing.")
@@ -1095,6 +1806,7 @@ def public_articles(project, slides: Optional[list] = None) -> list:
             "lines": item.get("lines") or [], "chosen": item.get("chosen") or [],
             "suggested": suggest_lines(item.get("lines") or [], narration),
             "slide": slide, "spot": item.get("spot") or "",
+            "place": item.get("place") or "", "key_phrase": item.get("key_phrase") or "",
         })
     return out
 
@@ -1129,6 +1841,8 @@ def article_runtime(project, slides: list, clock: Optional[dict] = None) -> list
             from explainer_video import SPOT_BOXES, spot_fit
             if spot in SPOT_BOXES:
                 box = spot_fit(spot, int(item.get("width") or 1) or 1, int(item.get("height") or 1) or 1)
+        elif (item.get("place") or "") == "quote-media":
+            box = _quote_media_box(int(item.get("width") or 1) or 1, int(item.get("height") or 1) or 1)
         out.append({
             "id": item.get("id"), "slide": slide.get("id"), "src": _data_uri(path),
             "w": int(item.get("width") or 0), "h": int(item.get("height") or 0),
@@ -1143,14 +1857,16 @@ def article_runtime(project, slides: list, clock: Optional[dict] = None) -> list
 def public_emphasis(project, slides: list, html: str = "", clock: Optional[dict] = None) -> dict:
     prefs = emphasis_prefs(project.data)
     wav = project.dir / "narration.wav"
-    marks = collect_marks(_script(project), slides, _words(project), wav if wav.is_file() else None, prefs, html, clock)
+    marks = collect_marks(_script(project), slides, _words(project), wav if wav.is_file() else None, prefs, html, clock,
+                          _captured_proofs(project))
     return {"enabled": prefs["enabled"], "slides": prefs["slides"], "marks": marks}
 
 
 def emphasis_runtime(project, slides: list, html: str = "", clock: Optional[dict] = None) -> dict:
     prefs = emphasis_prefs(project.data)
     wav = project.dir / "narration.wav"
-    marks = collect_marks(_script(project), slides, _words(project), wav if wav.is_file() else None, prefs, html, clock)
+    marks = collect_marks(_script(project), slides, _words(project), wav if wav.is_file() else None, prefs, html, clock,
+                          _captured_proofs(project))
     return {"marks": drawable_marks(marks, slides), "accent": ACCENT}
 
 
