@@ -3,13 +3,14 @@
      _channel_playbook_block() in web_gui.py strip this comment and inject the
      body. Those loaders do not truncate, so the body stays short. Precedence
      with golden_reference_script.md is restated below, because this comment
-     is not part of the prompt. -->
+     is not part of the prompt. The voice lines follow the user's 2026-12-01
+     direction: matter of fact, a take in every chapter, no cute lines. -->
 
 # Channel playbook
 
 Topic and packaging patterns for @AIwithRoz. It sits beside golden_reference_script.md.
 
-Precedence. golden_reference_script.md wins for script voice and structure: spoken voice, hook shape, chapter walk, production markers, and where an opinion episode delivers the verdict. This playbook wins for topic choice and packaging: what belongs on the main feed, title shapes, thumbnails, the description, the end screen, Watch Next, the comment question, and cadence. When a golden-reference sentence breaks the writer's plain-speech rules, follow the rules. When the brief is a teaching explainer, that brief wins over the verdict pattern below for that episode only.
+Precedence. golden_reference_script.md sets the script's format: the hook block, the chapter walk, and the production markers. It does not set the voice, which is matter of fact: facts first, a lesson and a take in every chapter, and no metaphors, nicknames, or cute closers. This playbook wins for topic choice and packaging: what belongs on the main feed, title shapes, thumbnails, the description, the end screen, Watch Next, the comment question, and cadence. When a golden-reference sentence breaks the writer's plain-speech rules, follow the rules.
 
 ## Hook
 
@@ -23,7 +24,7 @@ Open one loop only. Name what you will pay off later, feed it once in the middle
 
 On this channel, conflict, news, and verdict topics outperform family how-to on the main feed. A main-feed episode names a player, a contested question, and who wins or who loses. The model title is "Musk Will Win the AI Race - Here is Why". Family how-to does not belong there: meal planning, homeschool lessons, kids' safety, and story-skill lessons. How-to belongs in Shorts or its own playlist, not as the weekly main upload.
 
-Teaching exception. The Explainer / tutorial idea format teaches instead of giving a verdict or a news hook. It does not take a side. Do not reframe that format as a fight, a bet, or a winner and a loser. When the brief says the episode is a teaching explainer, walk each item in plain words, give an everyday example, say why it matters, recap, and end with one thing to try.
+Teaching exception. The Explainer / tutorial idea format teaches first and needs no news hook. Do not reframe it as a fight, a bet, or a winner and a loser. It still gives the host's opinion where it helps: what to pick, what to skip. Walk each item in plain words, give an everyday example, say why it matters, recap, and end with one thing to try.
 
 ## Title shapes
 
@@ -33,13 +34,13 @@ An explainer title says what the viewer will learn. It does not promise a fight.
 
 ## Thumbnails
 
-One focal idea: one face, one number, or the verdict in a few words. Not a busy collage.
+One focal idea: one face, one number, or the verdict in a few words. Not a busy collage. The strongest here: a giant 3D gold number with a red neon inlay on crimson, beside a public figure or the host.
 
 ## Chapters and recap
 
 Each chapter says what it proves and what comes next. After the proof, a short recap, then the next question.
 
-On an opinion episode, follow the golden reference for structure. Weave the scoreboard into the chapter before the verdict. Deliver the verdict in the final chapter. Do not add a separate summary dump, and do not reveal the verdict in the hook.
+On an opinion episode, say the position in chapter 1 and give the take on each point in the chapter that proves it. Do not hold the opinion back for the end. The final chapter sums up the takes the viewer already heard. Do not add a separate summary dump.
 
 ## Plain speech
 
@@ -61,4 +62,4 @@ Publish the long video in one fixed weekly slot. Shorts are extra cuts from the 
 
 ## Provocative, not false
 
-On the main feed, take a side, name who wins and who loses, and deliver the verdict you promised. Every fact, number, and quote stays true and attributed. A strong title never invents a claim the script does not support.
+On the main feed, take a side, name who wins and who loses, and say it plainly in every chapter. Every fact, number, and quote stays true and attributed. A strong title never invents a claim the script does not support.

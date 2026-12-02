@@ -102,7 +102,10 @@ def main() -> None:
         assert text.startswith("# Channel playbook"), text[:80]
         # Precedence is the first thing the model reads, in the body.
         head = text.split("## Hook", 1)[0]
-        assert "golden_reference_script.md wins for script voice and structure" in head
+        # User 2026-12-01 (after this PR): the golden reference sets the format, not the voice;
+        # the take goes in every chapter, and a teaching explainer still gives the host's opinion.
+        assert "golden_reference_script.md sets the script's format" in head and "It does not set the voice" in head
+        assert "a lesson and a take in every chapter" in head and "no metaphors, nicknames, or cute closers" in head
         assert "This playbook wins for topic choice and packaging" in head
         for phrase in (
             "proof-point stack",
@@ -113,8 +116,9 @@ def main() -> None:
             "How-to belongs in Shorts or its own playlist",
             "Musk Will Win the AI Race - Here is Why",
             "Provocative, not false",
-            "Do not reframe that format as a fight, a bet, or a winner and a loser",
-            "does not take a side",
+            "Do not reframe it as a fight, a bet, or a winner and a loser",
+            "It still gives the host's opinion where it helps",
+            "Do not hold the opinion back for the end",
             "one thing to try",
             "four Watch Next",
             "last 5 to 20 seconds",
