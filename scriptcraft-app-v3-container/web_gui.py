@@ -15254,7 +15254,11 @@ _ANALYTICS_INSIGHTS_SYSTEM = (
     "people, stance) and what drives average view duration and percentage "
     "(length, format, topic), comparing the top and bottom videos by name. "
     "Use only the numbers in the table; do not invent metrics. Where impressions "
-    "or CTR are missing, say so instead of guessing. Averages from fewer than "
+    "or CTR are missing, say so instead of guessing. Rank videos and topics by "
+    "subscribers gained per 1,000 views (the subs per 1k column and the ranking "
+    "lists), not by raw views. A blank subs-per-1k value means views were missing "
+    "or zero, or subscribers gained was missing: leave it out of the ranking. "
+    "Averages and subs-per-1k rates from fewer than "
     "10 views in the window are noise: use the lifetime columns for those "
     "videos, or leave them out. Then give five specific, "
     "provocative episode ideas and title patterns the channel should try next, "
@@ -15271,30 +15275,15 @@ def api_analytics_insights():
     videos = data.get("videos") or []
     if not isinstance(videos, list) or not videos:
         return jsonify({"success": False, "error": "Load the analytics first."}), 400
-    lines = ["title | published | length | impressions | CTR % | views | avg view duration | avg viewed % | subs gained"
-             " | lifetime views | lifetime avg view duration | lifetime avg viewed %"]
-    for v in videos[:60]:
-        def _f(x):
-            return "n/a" if x is None or x == "" else str(x)
-        dur = int(v.get("duration_seconds") or 0)
-        avd = int(v.get("avg_view_duration") or 0)
-        life = v.get("lifetime") if isinstance(v.get("lifetime"), dict) else {}
-        lavd = int(life.get("avg_view_duration") or 0)
-        lines.append(" | ".join([
-            str(v.get("title") or "")[:120], str(v.get("published_at") or "")[:10],
-            f"{dur // 60}:{dur % 60:02d}", _f(v.get("impressions")), _f(v.get("ctr")),
-            _f(v.get("views")), f"{avd // 60}:{avd % 60:02d}",
-            _f(v.get("avg_view_percentage")), _f(v.get("subscribers_gained")),
-            _f(life.get("views")), f"{lavd // 60}:{lavd % 60:02d}" if life else "n/a",
-            _f(life.get("avg_view_percentage"))]))
-    window_note = f"Window: {data.get('start', '?')} to {data.get('end', '?')}."
+    import youtube_analytics as ya
+    table = ya.insights_performance_text(videos, start=data.get("start"), end=data.get("end"))
     playbook = ""
     try:
         from linedrive_azure.agents.pro_script_writer import load_channel_playbook
         playbook = load_channel_playbook()
     except Exception:
         pass
-    user = (window_note + "\n\n" + "\n".join(lines)
+    user = (table
             + ("\n\nThe channel's current playbook, for reference (say where the "
                "data supports or contradicts it):\n" + playbook if playbook else ""))
     import anthropic

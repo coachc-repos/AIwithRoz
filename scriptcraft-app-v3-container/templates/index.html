@@ -1221,6 +1221,21 @@
         .an-tile .v { font-size: 1.55em; font-weight: 800; color: #f9fafb; line-height: 1.15; }
         .an-tile .l { font-size: 11px; color: #94a3b8; margin-top: 2px; text-transform: uppercase; letter-spacing: 0.06em; }
         .an-tile .n { font-size: 11px; color: #64748b; margin-top: 3px; }
+        .an-ranking { background: #0b1220; border: 1px solid #1f2937; border-radius: 10px; padding: 12px 14px; margin-bottom: 14px; }
+        .an-ranking h3 { margin: 0 0 4px; font-size: 1em; }
+        .an-rank-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; margin-top: 8px; }
+        .an-rank-cols h4 { margin: 0; font-size: 12px; color: #94a3b8; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; }
+        .an-rank-list { list-style: none; margin: 6px 0 0; padding: 0; max-height: 260px; overflow: auto; }
+        .an-rank-list button, .an-rank-topic { display: grid; grid-template-columns: 2em 1fr auto; gap: 8px; width: 100%; text-align: left; align-items: baseline; background: transparent; color: inherit; border: 0; border-bottom: 1px solid #1e293b; padding: 6px 2px; font: inherit; }
+        .an-rank-list button { cursor: pointer; }
+        .an-rank-list button:hover { background: #111c33; }
+        .an-rank-list .ttl { display: flex; flex-direction: column; min-width: 0; }
+        .an-rank-list .rk, .an-rank-list .meta { color: #64748b; }
+        .an-rank-list .meta { font-size: 11px; font-weight: 500; }
+        .an-rank-list .rate { font-weight: 700; color: #f9fafb; }
+        .an-rank-more { margin-top: 8px; font-size: 12px; color: #94a3b8; }
+        .an-rank-more summary { cursor: pointer; }
+        .an-topics { color: #64748b; font-size: 11px; font-weight: 500; margin-top: 2px; }
         .an-table-wrap { overflow-x: auto; border: 1px solid #1f2937; border-radius: 10px; }
         .an-table { width: 100%; border-collapse: collapse; font-size: 13px; }
         .an-table th { position: sticky; top: 0; background: #111827; color: #94a3b8; font-weight: 600; text-align: right; padding: 9px 10px; border-bottom: 1px solid #334155; cursor: pointer; white-space: nowrap; user-select: none; }
@@ -1241,7 +1256,7 @@
         .an-reach-help .tg-btn { height: 30px; padding: 0 10px; font-size: 12px; margin: 0 4px; }
         .an-panel { margin-top: 14px; background: #0b1220; border: 1px solid #1f2937; border-radius: 10px; padding: 12px 14px; }
         .an-panel h3 { margin: 0 0 4px; font-size: 1em; }
-        .an-panel .sub { font-size: 12px; color: #94a3b8; margin-bottom: 8px; }
+        .an-panel .sub, .an-ranking .sub { font-size: 12px; color: #94a3b8; margin-bottom: 8px; }
         .an-chart { position: relative; }
         .an-chart svg { width: 100%; height: auto; display: block; }
         .an-tip { position: absolute; pointer-events: none; background: #111827; border: 1px solid #334155; border-radius: 6px; padding: 6px 8px; font-size: 12px; color: #e2e8f0; white-space: nowrap; display: none; transform: translate(-50%, -110%); }
@@ -1441,7 +1456,7 @@
                     <span class="toolbar-icon" style="display:inline-flex; align-items:center;"><span style="background:#0a66c2; color:#fff; border-radius:5px; padding:2px 6px; font-weight:800; font-size:0.95em; line-height:1.2; letter-spacing:-0.5px;">in</span></span>
                     <span class="toolbar-text">Post to LinkedIn</span>
                 </button>
-                <button class="toolbar-btn" onclick="openAnalyticsModal()" title="Channel analytics: views, click-through rate, average view duration, and retention for every video">
+                <button class="toolbar-btn" onclick="openAnalyticsModal()" title="Channel analytics: subscribers per 1,000 views, views, click-through rate, average view duration, and retention for every video">
                     <span class="toolbar-icon tb"><svg class="tb-ico" aria-hidden="true"><use href="#tb-analytics"/></svg></span>
                     <span class="toolbar-text">Analytics</span>
                 </button>
@@ -20927,16 +20942,25 @@ Thank you for watching!`;
     </div>
     <script>
     // ---- 📊 Channel analytics ----
-    // Per-video views, watch time, average view duration, and retention from the
-    // YouTube Analytics API; impressions and CTR from an imported Studio export.
+    // Per-video subscribers per 1,000 views, views, watch time, average view
+    // duration, and retention from the YouTube Analytics API; impressions and
+    // CTR from an imported Studio export.
     (function () {
         // Lifetime by default: in a short window a small channel's averages can rest on a few
         // search clicks that left at once (5 views, 0:00), which reads like a bug.
-        let an = { range: 'lifetime', data: null, sortKey: 'views', sortDesc: true, selected: null };
+        // The table opens on subscribers per 1,000 views, not raw views.
+        let an = { range: 'lifetime', data: null, sortKey: 'subscribers_per_1k', sortDesc: true, selected: null };
         const FEW_VIEWS = 10;
         const fmtInt = (n) => (n === null || n === undefined) ? '—' : Number(n).toLocaleString();
         const fmtTime = (sec) => { sec = Math.round(sec || 0); return Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0'); };
         const fmtPct = (n) => (n === null || n === undefined) ? '—' : Number(n).toFixed(1) + '%';
+        const fmtPer1k = (n) => {
+            if (n === null || n === undefined || n === '') return '—';
+            const x = Number(n);
+            if (!Number.isFinite(x)) return '—';
+            const rounded = Math.round(x * 100) / 100;
+            return String(rounded);
+        };
         const esc = (t) => { const d = document.createElement('div'); d.textContent = t == null ? '' : String(t); return d.innerHTML; };
         const $ = (sel) => document.querySelector('#anModal ' + sel);
         const setStatus = (color, text) => { const st = $('.an-status'); st.style.color = color; st.textContent = text; };
@@ -20946,6 +20970,7 @@ Thank you for watching!`;
             ['impressions', 'Impressions'], ['ctr', 'CTR'], ['views', 'Views'],
             ['avg_view_duration', 'Avg view'], ['avg_view_percentage', 'Avg viewed'],
             ['watch_hours', 'Watch hrs'], ['likes', 'Likes'], ['subscribers_gained', 'Subs'],
+            ['subscribers_per_1k', 'Subs / 1k', 'Subscribers gained per 1,000 views. Videos under the minimum view count sort last.'],
         ];
 
         window.openAnalyticsModal = async function () {
@@ -20973,6 +20998,7 @@ Thank you for watching!`;
                     </div>
                     <div class="an-status"></div>
                     <div class="an-tiles"></div>
+                    <div class="an-ranking" style="display:none;"></div>
                     <div class="an-reach-help" style="display:none;"></div>
                     <div class="an-table-wrap"><table class="an-table"><thead></thead><tbody></tbody></table></div>
                     <div class="an-panel an-retention" style="display:none;"></div>
@@ -21038,7 +21064,7 @@ Thank you for watching!`;
                     ? ` Grey averages rest on fewer than ${FEW_VIEWS} views${an.range === 'lifetime' ? '' : '; hover one for its lifetime average'}.` : '';
                 const span = an.range === 'lifetime' ? 'lifetime' : `${d.start} to ${d.end}`;
                 setStatus('#94a3b8', `${d.videos.length} videos, ${span}. ${reach}${few} Click a video to see where viewers drop off.`);
-                renderTiles(); renderReachHelp(rc); renderTable();
+                renderTiles(); renderRanking(); renderReachHelp(rc); renderTable();
             } catch (e) {
                 setStatus('#f87171', '❌ ' + e.message);
             }
@@ -21053,7 +21079,86 @@ Thank you for watching!`;
                 tile(fmtInt(t.views), 'Views') +
                 tile(fmtTime(t.avg_view_duration), 'Avg view duration', 'watch time ÷ views') +
                 tile(Number(t.watch_hours).toLocaleString(), 'Watch hours') +
-                tile(fmtInt(t.subscribers_gained), 'Subscribers gained');
+                tile(fmtInt(t.subscribers_gained), 'Subscribers gained') +
+                tile(fmtPer1k(t.subscribers_per_1k), 'Subs / 1k views', 'subscribers gained per 1,000 views');
+        }
+
+        function rankMin() {
+            return (an.data && an.data.ranking && an.data.ranking.min_views) || FEW_VIEWS;
+        }
+
+        function topicLine(v) {
+            const topics = Array.isArray(v.topics) ? v.topics.filter(Boolean).slice(0, 4) : [];
+            return topics.length ? `<div class="an-topics">${topics.map(esc).join(' · ')}</div>` : '';
+        }
+
+        function fmtPer1kCell(v) {
+            const text = fmtPer1k(v.subscribers_per_1k);
+            const min = rankMin();
+            if (v.subscribers_per_1k == null || !(Number(v.views) > 0)) {
+                return '<span class="an-muted" title="No subscribers-per-1,000-views rate: this video has no views, or subscribers gained is missing.">—</span>';
+            }
+            if (Number(v.views) < min) {
+                return `<span class="an-muted" title="Only ${fmtInt(v.views)} views, under ${min}, so this rate is not used in the ranking.">${text}</span>`;
+            }
+            return text;
+        }
+
+        function rankVideoButton(row) {
+            const id = esc(row.id);
+            const meta = `${fmtInt(row.subscribers_gained)} subs · ${fmtInt(row.views)} views`;
+            return `<li><button type="button" data-id="${id}"><span class="rk">${row.rank}</span><span class="ttl">${esc(row.title || row.id || 'Untitled')}<span class="meta">${meta}</span></span><span class="rate">${fmtPer1k(row.subscribers_per_1k)}</span></button></li>`;
+        }
+
+        function rankTopicRow(row) {
+            const countLabel = row.tagged && row.tagged !== row.videos
+                ? `${fmtInt(row.videos)} of ${fmtInt(row.tagged)} videos`
+                : `${fmtInt(row.videos)} videos`;
+            const meta = `${countLabel} · ${fmtInt(row.subscribers_gained)} subs · ${fmtInt(row.views)} views`;
+            return `<li class="an-rank-topic"><span class="rk">${row.rank}</span><span class="ttl">${esc(row.topic)}<span class="meta">${meta}</span></span><span class="rate">${fmtPer1k(row.subscribers_per_1k)}</span></li>`;
+        }
+
+        function unrankedWhy(row) {
+            if (row.reason === 'few_views') return `${fmtInt(row.views)} views, under the minimum`;
+            if (row.reason === 'missing_subscribers') return 'subscribers gained missing';
+            return 'no views';
+        }
+
+        function renderRanking() {
+            const box = $('.an-ranking');
+            const ranking = an.data && an.data.ranking;
+            if (!ranking) { box.style.display = 'none'; box.innerHTML = ''; return; }
+            box.style.display = 'block';
+            const min = ranking.min_views || FEW_VIEWS;
+            const videos = ranking.videos_ranked || [];
+            const topics = ranking.topics_ranked || [];
+            const videoList = videos.length
+                ? `<ol class="an-rank-list">${videos.map(rankVideoButton).join('')}</ol>`
+                : '<div class="an-rank-more">No video in this window has enough views to rank.</div>';
+            const topicList = topics.length
+                ? `<ol class="an-rank-list">${topics.map(rankTopicRow).join('')}</ol>`
+                : `<div class="an-rank-more">${ranking.untagged_videos ? 'These videos have no topic tags, so there is no topic ranking.' : 'No topic tag in this window has enough views to rank.'}</div>`;
+            const unrankedVideos = ranking.videos_unranked || [];
+            const unrankedTopics = ranking.topics_unranked || [];
+            const moreVideos = unrankedVideos.length
+                ? `<details class="an-rank-more"><summary>Not ranked: ${unrankedVideos.length} video${unrankedVideos.length === 1 ? '' : 's'} (no views, missing subscribers, or under ${min} views)</summary><div>${unrankedVideos.map(row => esc(row.title || row.id || 'Untitled') + ' (' + unrankedWhy(row) + ')').join('; ')}</div></details>`
+                : '';
+            const moreTopics = unrankedTopics.length
+                ? `<details class="an-rank-more"><summary>Topic tags not ranked: ${unrankedTopics.length}</summary><div>${unrankedTopics.map(row => esc(row.topic) + ' (' + fmtInt(row.views) + ' views)').join('; ')}</div></details>`
+                : '';
+            box.innerHTML = `<h3>Ranked by subscribers per 1,000 views</h3>
+                <div class="sub">This order is subscribers gained for every 1,000 views, not raw views. A video or tag needs at least ${min} views to be ranked. A tag's rate adds up every video that carries it, so a video with two tags counts in both. Videos with no tags are not given a guessed topic.</div>
+                <div class="an-rank-cols">
+                    <div><h4>Videos</h4>${videoList}</div>
+                    <div><h4>Topics</h4>${topicList}</div>
+                </div>
+                ${moreVideos}${moreTopics}`;
+            box.querySelectorAll('button[data-id]').forEach(btn => btn.onclick = () => {
+                an.selected = btn.dataset.id;
+                renderTable();
+                const video = an.data.videos.find(v => v.id === an.selected);
+                if (video) showRetention(video);
+            });
         }
 
         // An average from a handful of views is greyed out, with the lifetime average on hover.
@@ -21066,8 +21171,8 @@ Thank you for watching!`;
         }
 
         function renderTable() {
-            const head = COLUMNS.map(([k, label]) =>
-                `<th data-k="${k}" class="${an.sortKey === k ? 'sorted' : ''}">${label}${an.sortKey === k ? (an.sortDesc ? ' ↓' : ' ↑') : ''}</th>`).join('');
+            const head = COLUMNS.map(([k, label, hint]) =>
+                `<th data-k="${k}" class="${an.sortKey === k ? 'sorted' : ''}"${hint ? ` title="${esc(hint)}"` : ''}>${label}${an.sortKey === k ? (an.sortDesc ? ' ↓' : ' ↑') : ''}</th>`).join('');
             $('.an-table thead').innerHTML = `<tr>${head}</tr>`;
             $('.an-table thead').querySelectorAll('th').forEach(th => th.onclick = () => {
                 const k = th.dataset.k;
@@ -21075,7 +21180,13 @@ Thank you for watching!`;
                 an.sortKey = k; renderTable();
             });
             const rows = an.data.videos.slice().sort((a, b) => {
-                const x = a[an.sortKey], y = b[an.sortKey];
+                let x = a[an.sortKey], y = b[an.sortKey];
+                // A huge rate on a handful of views would otherwise outrank a real result.
+                if (an.sortKey === 'subscribers_per_1k') {
+                    const min = rankMin();
+                    if (!(Number(a.views) >= min) || a.subscribers_per_1k == null) x = null;
+                    if (!(Number(b.views) >= min) || b.subscribers_per_1k == null) y = null;
+                }
                 if (x == null && y == null) return 0;
                 if (x == null) return 1;
                 if (y == null) return -1;
@@ -21084,7 +21195,7 @@ Thank you for watching!`;
             });
             $('.an-table tbody').innerHTML = rows.map(v => `
                 <tr data-id="${esc(v.id)}" class="${an.selected === v.id ? 'selected' : ''}">
-                    <td><div class="an-video">${v.thumbnail ? `<img src="${esc(v.thumbnail)}" alt="">` : '<img alt="">'}<a href="${esc(v.url)}" target="_blank" rel="noopener">${esc(v.title)}</a></div></td>
+                    <td><div class="an-video">${v.thumbnail ? `<img src="${esc(v.thumbnail)}" alt="">` : '<img alt="">'}<div><a href="${esc(v.url)}" target="_blank" rel="noopener">${esc(v.title)}</a>${topicLine(v)}</div></div></td>
                     <td>${esc((v.published_at || '').slice(0, 10))}</td>
                     <td>${fmtTime(v.duration_seconds)}</td>
                     <td>${v.impressions == null ? '<span class="an-muted">—</span>' : fmtInt(v.impressions)}</td>
@@ -21095,6 +21206,7 @@ Thank you for watching!`;
                     <td>${Number(v.watch_hours).toLocaleString()}</td>
                     <td>${fmtInt(v.likes)}</td>
                     <td>${fmtInt(v.subscribers_gained)}</td>
+                    <td>${fmtPer1kCell(v)}</td>
                 </tr>`).join('');
             $('.an-table tbody').querySelectorAll('tr').forEach(tr => tr.onclick = (e) => {
                 if (e.target.closest('a')) return;
@@ -21247,11 +21359,12 @@ Thank you for watching!`;
         function exportCsv() {
             if (!an.data) return;
             const head = ['video_id', 'title', 'published', 'length_seconds', 'impressions', 'ctr_percent', 'views',
-                          'avg_view_seconds', 'avg_viewed_percent', 'watch_hours', 'likes', 'comments', 'shares', 'subscribers_gained'];
+                          'avg_view_seconds', 'avg_viewed_percent', 'watch_hours', 'likes', 'comments', 'shares', 'subscribers_gained',
+                          'subscribers_per_1k'];
             const q = (v) => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
             const lines = [head.join(',')].concat(an.data.videos.map(v => [v.id, v.title, (v.published_at || '').slice(0, 10), v.duration_seconds,
                 v.impressions, v.ctr, v.views, v.avg_view_duration, v.avg_view_percentage, v.watch_hours, v.likes, v.comments, v.shares,
-                v.subscribers_gained].map(q).join(',')));
+                v.subscribers_gained, v.subscribers_per_1k].map(q).join(',')));
             const a = document.createElement('a');
             a.href = URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/csv' }));
             a.download = `channel-analytics_${an.data.start}_to_${an.data.end}.csv`;
