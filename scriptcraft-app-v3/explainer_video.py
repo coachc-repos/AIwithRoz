@@ -67,6 +67,12 @@ Article screenshots and spoken-emphasis strokes are overlays
 resolved. They do not restyle text cards, the wave field, bots, logos, or
 scene objects.
 
+Pacing: compile_composition warns, and still returns the video, when a
+slide puts up more words than the HeyGen pace can carry in the time they
+are on screen, or when the picture goes more than PATTERN_GAP_SECONDS
+with no new slide, reveal, exit, or camera move. The pace is HEYGEN_WPM
+from linedrive_azure.speaking_pace, the same clock as the voice.
+
 The module has no Flask dependency; web_gui.py wires the routes and passes in
 the Anthropic client, the ElevenLabs key and its pause detector.
 """
@@ -103,6 +109,12 @@ from html.parser import HTMLParser
 from pathlib import Path
 from typing import Callable, Optional
 
+try:
+    from linedrive_azure.speaking_pace import HEYGEN_WPM
+except ImportError:  # this file was loaded by path, before the app dir is on sys.path
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from linedrive_azure.speaking_pace import HEYGEN_WPM
+
 MODEL = "claude-opus-5-5"
 EFFORT = "high"
 MODEL_LABEL = "Claude Opus 5.5 (high effort)"
@@ -118,6 +130,12 @@ LEAD = 0.35            # a slide starts this long before its first word
 MIN_SLIDE = 0.8        # shortest slide the compiler allows
 TAIL = 1.5             # the picture holds this long after the last word
 LONG_SLIDE = 25.0      # slides longer than this are flagged for a split
+# On-screen reading uses the same clock as the voice. A beat may run
+# ONSCREEN_WORD_SLACK words past HEYGEN_WPM before compile_composition warns.
+# PATTERN_GAP_SECONDS is the longest stretch with nothing new on screen
+# (no new slide, reveal, exit, or camera move).
+ONSCREEN_WORD_SLACK = 6
+PATTERN_GAP_SECONDS = 20.0
 CUE_FLOOR = 0.6        # a cue is searched from this long before its slide starts
 PLAN_MAX_TOKENS = 64000
 BUILD_MAX_TOKENS = 64000
@@ -6533,6 +6551,195 @@ def _parse_cam(spec: str) -> list:
     return keys
 
 
+_ONSCREEN_WORD_RE = re.compile(r"[A-Za-z0-9]+(?:[.'’][A-Za-z0-9]+)*")
+_PACING_SKIP = _SKIP | {"style"}
+_PACING_VOID = _HTML_VOID | _SVG_SHAPES | _VOID_DROP
+
+
+def onscreen_word_budget(seconds: float) -> float:
+    """Words that fit in `seconds` at HEYGEN_WPM, plus ONSCREEN_WORD_SLACK."""
+    return max(0.0, float(seconds)) * HEYGEN_WPM / 60.0 + ONSCREEN_WORD_SLACK
+
+
+def _pace_time(raw: str, base: float) -> float:
+    s = (raw or "").strip()
+    try:
+        if s.startswith("+"):
+            return base + float(s[1:])
+        return float(s)
+    except ValueError:
+        return base
+
+
+def _span_label(seconds: float) -> str:
+    seconds = max(0.0, float(seconds))
+    if abs(seconds - round(seconds)) < 0.05:
+        return f"{round(seconds):.0f}s"
+    return f"{seconds:.1f}s"
+
+
+class _OnscreenClock(HTMLParser):
+    """Word spans and visual-change times inside one compiled slide.
+
+    A word is on screen from its element's data-t (or the slide start) until
+    data-tout (or the slide end). display:none text is not on screen. A reveal,
+    an exit, and a camera keyframe are visual changes; a loop or a slow zoom
+    is motion that stays on the same picture, so it does not reset the gap.
+    """
+
+    def __init__(self, t0: float, t1: float):
+        super().__init__(convert_charrefs=True)
+        self.t0, self.t1 = float(t0), float(t1)
+        self.stack = [(self.t0, self.t1, False)]
+        self.skip = None
+        self.spans: list = []
+        self.changes = {round(self.t0, 3)}
+
+    def handle_starttag(self, tag, attrs):
+        self._open(tag, attrs, False)
+
+    def handle_startendtag(self, tag, attrs):
+        self._open(tag, attrs, True)
+
+    def _mark(self, t: float) -> None:
+        if self.t0 - 1e-3 <= t <= self.t1 + 1e-3:
+            self.changes.add(round(t, 3))
+
+    def _open(self, tag, attrs, closed: bool) -> None:
+        tag = (tag or "").lower()
+        if self.skip:
+            if tag == self.skip[0] and not closed:
+                self.skip[1] += 1
+            return
+        if tag in _PACING_SKIP:
+            if not closed:
+                self.skip = [tag, 1]
+            return
+        show, hide, hidden = self.stack[-1]
+        a = {(k or "").lower(): (v or "") for k, v in attrs if k}
+        if re.search(r"(?:^|;)\s*display\s*:\s*none\b", a.get("style", ""), re.I):
+            hidden = True
+        if "data-t" in a:
+            show = _pace_time(a["data-t"], show)
+            if not hidden:
+                self._mark(show)
+        if "data-tout" in a:
+            hide = _pace_time(a["data-tout"], hide)
+            if not hidden:
+                self._mark(hide)
+        if not hidden and "data-camt" in a:
+            for part in a["data-camt"].split(";"):
+                head = part.split(",", 1)[0].strip()
+                if head:
+                    self._mark(_pace_time(head, show))
+        if closed or tag in _PACING_VOID:
+            return
+        self.stack.append((show, hide, hidden))
+
+    def handle_endtag(self, tag):
+        tag = (tag or "").lower()
+        if self.skip:
+            if tag == self.skip[0]:
+                self.skip[1] -= 1
+                if self.skip[1] <= 0:
+                    self.skip = None
+            return
+        if tag in _PACING_VOID:
+            return
+        if len(self.stack) > 1:
+            self.stack.pop()
+
+    def handle_data(self, data):
+        if self.skip:
+            return
+        show, hide, hidden = self.stack[-1]
+        if hidden:
+            return
+        n = len(_ONSCREEN_WORD_RE.findall(data))
+        if not n:
+            return
+        lo = max(self.t0, min(show, self.t1))
+        hi = min(self.t1, max(hide, lo))
+        if hi - lo >= 0.05 and lo < self.t1 - 1e-3:
+            self.spans.append((round(lo, 3), round(hi, 3), n))
+
+
+def _visible_word_runs(spans: list, t0: float, t1: float) -> list:
+    """(start, end, words visible the whole way) with adjacent equal counts merged.
+
+    Merging keeps a camera move, which does not change the words, from looking
+    like those words were only up for a fraction of a second."""
+    times = {round(t0, 3), round(t1, 3)}
+    for show, hide, _n in spans:
+        times.add(round(max(t0, min(t1, show)), 3))
+        times.add(round(max(t0, min(t1, hide)), 3))
+    ordered = sorted(times)
+    raw = []
+    for a, b in zip(ordered, ordered[1:]):
+        if b - a < 1e-3:
+            continue
+        n = sum(n for show, hide, n in spans if show <= a + 1e-3 and hide >= b - 1e-3)
+        raw.append((a, b, n))
+    merged = []
+    for a, b, n in raw:
+        if merged and merged[-1][2] == n and abs(merged[-1][1] - a) < 1e-2:
+            merged[-1] = (merged[-1][0], b, n)
+        else:
+            merged.append((a, b, n))
+    return merged
+
+
+def pacing_warnings(body: str, t0: float, t1: float) -> list:
+    """Advisory pacing warnings for one compiled slide.
+
+    Each item is {msg, minor, pacing}. `pacing` is "words" or "gap".
+    Empty when the slide is inside the clock. Never raises: a broken
+    fragment is counted as plain text over the whole slide."""
+    t0, t1 = float(t0), float(t1)
+    if t1 - t0 <= 0.05:
+        return []
+    clock = _OnscreenClock(t0, t1)
+    try:
+        clock.feed(body or "")
+    except Exception:
+        text = re.sub(r"<[^>]+>", " ", body or "")
+        n = len(_ONSCREEN_WORD_RE.findall(text))
+        clock.spans = [(round(t0, 3), round(t1, 3), n)] if n else []
+        clock.changes = {round(t0, 3)}
+    out = []
+    worst = None
+    for a, b, n in _visible_word_runs(clock.spans, t0, t1):
+        dur = b - a
+        if n <= 0 or dur < 0.05:
+            continue
+        budget = onscreen_word_budget(dur)
+        excess = n - budget
+        if excess > 0 and (worst is None or excess > worst[0]):
+            worst = (excess, n, dur, budget, a, b)
+    if worst:
+        _excess, n, dur, budget, a, b = worst
+        out.append({
+            "msg": (f"too many words on screen: {n} words for {_span_label(dur)} "
+                    f"({fmt_secs(a)}-{fmt_secs(b)}; about {math.floor(budget)} fit at {HEYGEN_WPM} wpm)"),
+            "minor": True,
+            "pacing": "words",
+        })
+    gaps = []
+    times = sorted(set(clock.changes) | {round(t0, 3), round(t1, 3)})
+    for a, b in zip(times, times[1:]):
+        if b - a > PATTERN_GAP_SECONDS:
+            gaps.append((a, b))
+    if gaps:
+        a, b = max(gaps, key=lambda g: g[1] - g[0])
+        out.append({
+            "msg": (f"no visual change for {_span_label(b - a)} ({fmt_secs(a)}-{fmt_secs(b)}); "
+                    f"break the stretch before {PATTERN_GAP_SECONDS:.0f}s"),
+            "minor": True,
+            "pacing": "gap",
+        })
+    return out
+
+
 def compile_composition(raw: str, timeline: Timeline, *, duration: float, plan: dict,
                         logos: dict, values: dict, logo_choices: dict,
                         span: Optional[tuple] = None, host_on: bool = False,
@@ -6542,7 +6749,9 @@ def compile_composition(raw: str, timeline: Timeline, *, duration: float, plan: 
     per-slide metadata, warnings and the placeholders in use. With `span`
     (a test clip) the slides cover only that stretch of the narration; with
     `host_on`, data-host slides and the user's presenter `host_sections` get
-    presenter windows."""
+    presenter windows. Pacing warnings (too many words for the time they are
+    up, or a stretch with no visual change) are advisory: they are returned
+    with the slides and do not fail the compile."""
     plan = plan or {}
     sections = split_sections(raw)
     total = round(duration + TAIL, 3)
@@ -6724,6 +6933,9 @@ def compile_composition(raw: str, timeline: Timeline, *, duration: float, plan: 
         body = comp.result()
         if t1 - t0 > LONG_SLIDE + 3:
             warn(f"long slide ({t1 - t0:.0f} s): consider splitting it", minor=True)
+        for found in pacing_warnings(body, t0, t1):
+            if not any(x["msg"] == found["msg"] for x in slide_warn):
+                slide_warn.append({"slide": sid, **found})
         if host and kind == "scene":
             warn("an illustrated scene hides the presenter behind it: make it a slide with the presenter's area clear")
         if host and "data-cam" in inner:
