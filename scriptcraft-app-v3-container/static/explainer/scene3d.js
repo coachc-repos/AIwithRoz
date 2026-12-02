@@ -3919,7 +3919,7 @@
             var e = document.getElementById(id);
             if (e && e.parentNode !== surfaceEl) surfaceEl.appendChild(e);
         });
-        Array.prototype.forEach.call(document.querySelectorAll('#stage > .sc-demo'), function (e) { surfaceEl.appendChild(e); });
+        Array.prototype.forEach.call(document.querySelectorAll('#stage > .sc-demo, #stage > .sc-mockup'), function (e) { surfaceEl.appendChild(e); });
         return surfaceEl;
     }
     if (STAGE) {

@@ -140,6 +140,29 @@ svg.sc { overflow: visible; }
 .sc-demo .k { font-size: 22px; letter-spacing: 0.14em; text-transform: uppercase; color: #f5b83d; font-weight: 750; }
 .sc-demo .t { font-size: 48px; font-weight: 750; margin: 18px 0 12px; }
 .sc-demo .n { font-size: 28px; color: #8a94a6; line-height: 1.35; }
+/* Illustrated demo window. Positions come from the page config; this is the chrome. */
+.sc-mockup { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; display: none; z-index: 828; pointer-events: none; }
+.sc-mockup .win { position: absolute; background: transparent; border: 3px solid var(--line); border-radius: 18px; box-sizing: border-box; overflow: hidden; }
+.sc-mockup .bar { position: absolute; left: 0; top: 0; right: 0; height: 64px; background: var(--panel-2); border-bottom: 3px solid var(--line); }
+.sc-mockup .dots { position: absolute; left: 22px; top: 20px; }
+.sc-mockup .dots i { display: inline-block; width: 16px; height: 16px; border-radius: 8px; margin-right: 8px; }
+.sc-mockup .dots i:nth-child(1) { background: var(--red); }
+.sc-mockup .dots i:nth-child(2) { background: var(--amber); }
+.sc-mockup .dots i:nth-child(3) { background: var(--green); }
+.sc-mockup .tab { position: absolute; left: 96px; top: 12px; height: 40px; line-height: 40px; padding: 0 18px; background: var(--navy); color: var(--text); font-size: 22px; font-weight: 700; border-radius: 10px 10px 0 0; }
+.sc-mockup .screen { position: absolute; overflow: hidden; }
+.sc-mockup .draw { position: absolute; left: 0; top: 0; right: 0; bottom: 0; }
+.sc-mockup .sk { position: absolute; left: 36px; right: 36px; height: 28px; background: var(--line); border-radius: 8px; }
+.sc-mockup .livebar { position: absolute; left: 36px; height: 28px; background: var(--gold); border-radius: 8px; }
+.sc-mockup .ring { position: absolute; border: 14px solid var(--line); border-radius: 50%; box-sizing: border-box; }
+.sc-mockup .ring b { position: absolute; left: 0; right: 0; top: 50%; margin-top: -28px; text-align: center; font-size: 48px; color: var(--gold); font-variant-numeric: tabular-nums; }
+.sc-mockup .nodes { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+.sc-mockup .node { position: absolute; width: 64px; height: 64px; margin-left: -32px; margin-top: -32px; border-radius: 32px; background: var(--line); color: var(--muted); font-size: 28px; font-weight: 750; line-height: 64px; text-align: center; }
+.sc-mockup .node.on { background: var(--gold); color: var(--navy); }
+.sc-mockup .phrase { position: absolute; left: 48px; right: 48px; color: var(--gold); font-size: 40px; font-weight: 750; line-height: 1.2; }
+.sc-mockup .lab { position: absolute; color: var(--text); font-size: 40px; font-weight: 750; line-height: 1.15; }
+.sc-mockup .cur { position: absolute; width: 42px; height: 42px; margin-left: -3px; margin-top: -3px; }
+.sc-mockup .pulse { position: absolute; width: 148px; height: 148px; margin-left: -74px; margin-top: -74px; border: 5px solid var(--gold); border-radius: 74px; box-sizing: border-box; }
 /* A value still to confirm: a light dashed box that hugs the words, so it does not run into the text beside it. */
 body.mode-preview .ph-pending { outline: 2px dashed var(--amber); outline-offset: 1px; border-radius: 4px; background: rgba(245, 184, 61, 0.10); }
 

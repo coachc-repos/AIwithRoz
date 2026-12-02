@@ -87,10 +87,15 @@ def check_rules(xv) -> None:
     ev = xv.plan_slide_transitions(media, mode="full")
     assert fired(ev) == [(1, "glitch", "media-enter"), (2, "pixel", "media-leave")]
 
-    # A demo-video slot and an assigned clip are the same kind of cut.
+    # A demo clip stays a cut. A stylized entrance covered the first moments
+    # of the recording. A YouTube clip and an article still get one.
     demo = [_slide(0), _slide(1, demo="The invoice bot sending one invoice")]
     assert xv.slide_has_media(demo[1])
-    assert "media-enter" in xv.detect_transition_reasons(demo[1], demo[0])
+    assert xv.detect_transition_reasons(demo[1], demo[0]) == []
+    ev = xv.plan_slide_transitions(demo, mode="full")
+    assert ev[1]["style"] == "" and ev[1]["blocked"] == "demo"
+    forced = xv.plan_slide_transitions(demo, mode="full", overrides={"s01": "warp"})
+    assert forced[1]["style"] == "" and forced[1]["blocked"] == "demo"
     assigned = [_slide(0), _slide(1)]
     assert "media-enter" in xv.detect_transition_reasons(assigned[1], assigned[0], media_ids={"s01"})
     article_ids = xv.media_ids_of({"articles": [{"id": "a1", "slide": "s01"}]})
@@ -98,7 +103,8 @@ def check_rules(xv) -> None:
     assert "media-enter" in xv.detect_transition_reasons(assigned[1], assigned[0], media_ids=article_ids)
     assert xv.demo_note("Let me show you how this works")
     spoken = [_slide(0), _slide(1, spoken="Let me show you how the bot sends it")]
-    assert "media-enter" in xv.detect_transition_reasons(spoken[1], spoken[0])
+    assert xv.detect_transition_reasons(spoken[1], spoken[0]) == []
+    assert xv.detect_transition_reasons(assigned[1], assigned[0], demo_ids={"s01"}) == []
 
     # Big stat / count, and a #2 marker, are steps. A plain sentence with a
     # number in it is not.
@@ -191,7 +197,7 @@ def check_compile_keeps_text(xv) -> None:
     assert styles["s02"]  # a new section (a chapter), the presenter and a step; the chapter wins
     assert comp["slides"][1]["fx_reason"] == "chapter" and comp["slides"][1]["fx_chapter"]
     assert 'data-fx-chapter="1"' in comp["html"]
-    assert styles["s03"]  # leaving the presenter is not media; scene type changes, maybe spacing
+    assert styles["s03"] == "" and comp["slides"][2]["fx_blocked"] == "demo"
     page = xv.page_html(comp, mode="render")
     assert "transitions.js" not in page  # the source is inlined
     assert "XVFx" in page and 'id="fx"' in page
@@ -487,13 +493,13 @@ def check_renders(xv) -> None:
     assert by["s07"]["fx"] == ""
     assert by["s08"]["fx_reason"] == "scene"
     assert by["s09"]["fx_reason"] == "presenter"
-    assert by["s10"]["fx_reason"] == "media-enter"
+    assert by["s10"]["fx"] == "" and by["s10"]["fx_blocked"] == "demo"
     assert by["s11"]["fx_reason"] == "chapter" and "media-leave" in by["s11"]["fx_reasons"]   # the outro section
     assert by["s12"]["fx"] == ""
     # The demo shows a varied mix: at least five different styles, the core ones
     # among them (2026-11-25: the rotation also brings in the newer styles).
     used = {m["fx"] for m in comp["slides"] if m["fx"]}
-    assert len(used) >= 5 and {"glitch", "paint", "pixel", "lightleak"} <= used, used
+    assert len(used) >= 5 and {"paint", "pixel", "lightleak", "zoom"} <= used, used
     page = work / "demo.html"
     page.write_text(xv.page_html(comp, mode="render", title="Transitions demo",
                                  visual={"style": "classic"}), encoding="utf-8")
