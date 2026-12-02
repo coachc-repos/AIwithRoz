@@ -55,6 +55,9 @@ class FakeClaude:
 
     def create(self, **kw):
         assert kw["model"] == "claude-opus-5-5" and kw["output_config"]["format"]["type"] == "json_schema"
+        if kw["system"] == xi.PLAN_PROMPT:          # the search plan (no phrases here: the people's own searches only)
+            return SimpleNamespace(content=[SimpleNamespace(type="text", text=json.dumps({"phrases": [], "sources": []}))],
+                                   stop_reason="end_turn", usage=SimpleNamespace(input_tokens=0, output_tokens=0))
         self.seen = kw["messages"][0]["content"]
         moments = [
             {"video": "elonVID0001", "start": 8.0, "end": 19.0, "slide": "s02", "speaker": "Elon Musk",
@@ -101,7 +104,7 @@ def check_route() -> None:
     web_gui._xv_youtube_search = fake_search
     xi.fetch_transcript.__defaults__  # (module function patched below keeps its signature)
     real_fetch = xi.fetch_transcript
-    xi.fetch_transcript = lambda vid, cache=None, fetcher=None: real_fetch(vid, cache, fake_fetch)
+    xi.fetch_transcript = lambda vid, cache=None, fetcher=None, **kw: real_fetch(vid, cache, fake_fetch, shared=None)
     c = web_gui.app.test_client()
 
     def post(**body):

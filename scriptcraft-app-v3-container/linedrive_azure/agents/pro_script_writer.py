@@ -193,6 +193,58 @@ FIDELITY
 Output ONLY the script, starting at "FINAL HOOK:". No preamble, no explanation, and no markdown code fences around the whole thing."""
 
 
+# The direct voice (user, 2026-12-01): "The scripts are coming out too corny. They need
+# to be to the point and teach something -- it should have a spin and opinion but it
+# should be sprinkled throughout the script not wait for my final verdict at the end.
+# ... more matter of fact, provide the facts and give our opinion throughout the
+# video ... STOP being 'cute' --- stop with the stupid metaphors". The classic one-pass
+# writer uses it first; the hosted agent keeps SCRIPT_WRITER_PRO_SYSTEM (its synced
+# copy) until the agents are updated.
+DIRECT_VOICE_RULES = r"""====================================================================
+VOICE: MATTER OF FACT. TEACH. GIVE THE TAKE ALL THE WAY THROUGH.
+====================================================================
+The creator's rule for this channel: to the point, teach something, have an opinion, never cute. These rules come before every other style note, the golden reference, the channel playbook, and the style references.
+- Facts first. Who did what, the number, the date, what it means, and how it works. Every chapter teaches the viewer something specific: a fact they did not know, how a thing works, or what to do.
+- The opinion goes in EVERY chapter, right after the facts that support it, said plainly in the host's own words: "I think this score is misleading, because the test uses old questions." "This is the plan I would pick." "Google is wrong about this." Chapter 1 says the position on the whole question in one or two plain sentences. Each later chapter adds the take on its item. The final chapter sums up takes the viewer already heard. Never say "my verdict comes last" and never hold the opinion back for the end.
+- Name every thing by its real name. NO metaphors, analogies, similes, or personification. NO nicknames for items or players ("weapon one", "the front door", "the pipes", "the server room", "the scoreboard lies"). NO wordplay, puns, jokes, catchphrases, or cute callbacks.
+- NO dramatic fragments and NO punchline closers ("For now.", "Spoiler:", "That is the table.", "The others rent. He owns.", "That is not a press release. That is a declaration of war."). End a paragraph on a fact or a take.
+- NO scene-setting or hype: no "imagine", "picture this", "the race is on", "buckle up", "here is where it gets interesting", "the plot twist".
+- At most one rhetorical question in a chapter, and the next sentence answers it with a fact.
+- Chapter titles state the chapter's fact or claim in plain words ("Chapter 3 - The Index Changes With the Effort Setting"), not a nickname or a pun.
+- The image prompts can be visual. The spoken words stay literal.
+- Before you finish, reread every Host paragraph. Rewrite each metaphor, nickname, joke, and flourish as a plain statement of fact or opinion. Check that every chapter has a clear take backed by a fact, and that every chapter teaches one thing."""
+
+
+def _direct_system(base: str) -> str:
+    """SCRIPT_WRITER_PRO_SYSTEM with the direct voice: the VOICE rules after the
+    spoken-voice rules, and the lines that asked for cinematic scenes, warmth and a
+    verdict saved for the end changed to match them."""
+    swaps = [
+        ("Plain English, built by the PLAIN SPEECH RULES below. Rhetorical questions are good. Confident, practical, warm, never hype.",
+         "Plain English, built by the PLAIN SPEECH RULES below. Direct and factual, like a sharp analyst who briefs a smart friend. Never cute, never hype."),
+        ("Heading: Chapter N - <a title that states a claim, not a bland label>",
+         "Heading: Chapter N - <a plain title that states the chapter's fact or claim, with no nickname or wordplay>"),
+        ("- PREDICTIONS: one bold prediction per beat. Open on a vivid near-future scene, say why it is coming with ONE real signal from today, then the stakes. Cinematic, not a how-to, and not \"it is basically already here\".",
+         "- PREDICTIONS: one bold prediction per beat. State the prediction plainly, give ONE real signal from today, the stakes, and how sure you are and why. Not a how-to, and not \"it is basically already here\"."),
+        ("Then say the order you will go in.",
+         "Say the position on the whole question in one or two plain sentences. Then say the order you will go in."),
+        ("- THE FINAL CHAPTER is the payoff: a fast recap that INDEXES the items against the organizing idea (do not re-summarize each item at length),",
+         "- THE FINAL CHAPTER is the payoff: a fast recap that INDEXES the items against the organizing idea and the takes already given (do not re-summarize each item at length, and do not save a new verdict for here),"),
+    ]
+    out = base
+    for old, new in swaps:
+        old = old.replace('\\"', '"')
+        new = new.replace('\\"', '"')
+        out = out.replace(old, new)
+    marker = "====================================================================\nPLAIN SPEECH RULES"
+    i = out.find(marker)
+    rules = DIRECT_VOICE_RULES + "\n\n"
+    return out[:i] + rules + out[i:] if i >= 0 else out + "\n\n" + rules
+
+
+SCRIPT_WRITER_PRO_SYSTEM_DIRECT = _direct_system(SCRIPT_WRITER_PRO_SYSTEM)
+
+
 QUOTE_PEOPLE = ("Elon Musk", "Sam Altman", "Dario Amodei", "Demis Hassabis", "Jensen Huang")
 QUOTE_DAYS = 90
 
@@ -272,16 +324,48 @@ def quotes_block(quotes: list) -> str:
     )
 
 
-def build_pro_user_message(title: str, brief: str = "", quotes: Optional[list] = None) -> str:
+def locked_hook_block(hook: Optional[dict]) -> str:
+    """The hook and title the creator picked before the script was written."""
+    text = re.sub(r"\s+", " ", str((hook or {}).get("text") or "")).strip()
+    if not text:
+        return ""
+    payoff = re.sub(r"\s+", " ", str((hook or {}).get("payoff") or "")).strip()
+    return (
+        "\n\nLOCKED HOOK — the creator picked this hook (and the TITLE above) before the script was written. "
+        "Write it WORD FOR WORD as the FINAL HOOK Host text; do not change a word. Write its production block "
+        "as usual: a [GROK IMAGINE / RESOLVE] prompt for its literal subject and a [VERIFY BEFORE RENDER] line "
+        "for each number or claim in it. Build the whole script to deliver what this hook and the title promise"
+        + (f", and pay off its open loop: {payoff}" if payoff else ", and pay off its open loop")
+        + ".\n<locked_hook>\n" + text + "\n</locked_hook>"
+    )
+
+
+def build_pro_user_message(title: str, brief: str = "", quotes: Optional[list] = None,
+                           hook: Optional[dict] = None, direct: bool = False) -> str:
     """The user message for one Pro script: title, brief, the golden
-    reference, and searched quotes. Shared by the classic writer and the hosted
-    Pro writer agent, so both get exactly the same request."""
+    reference, and searched quotes. The hosted Pro writer agent sends the
+    default request. The classic writer sends direct=True (the golden reference
+    for its format only, the direct voice) and the hook the creator picked first."""
     _brief = (brief.strip() if brief and brief.strip()
               else "(no brief provided — infer a strong, specific angle "
                    "from the title)")
     golden = load_golden_reference()
     ref_block = ""
-    if golden:
+    if golden and direct:
+        ref_block = (
+            "\n\nFORMAT REFERENCE — an earlier script of this channel. Copy its FORMAT only: the FINAL HOOK "
+            "block, the metadata block, the 'Heading: Chapter N -' lines, the [PRODUCTION BEGIN] / [PRODUCTION "
+            "END] blocks (cold open, Grok Imagine prompts), the VERIFY notes for any legal or numeric claim, the "
+            "[PROMPT OVERLAY] cheat sheet in the final chapter, and the trailing '=== …===' sections. Do NOT copy "
+            "its voice. It is written in a style the creator has retired: metaphors and nicknames ('four weapons', "
+            "'the front door', 'the pipes', 'the server room', 'a river of data'), dramatic one-line closers, and a "
+            "verdict saved for the end. Follow the VOICE rules in your system instructions instead. Do not copy "
+            "its topic, its people, or its wording. If it shows symbolic image prompts or a line ending in 'no "
+            "people, no faces, no hands', do not copy them. Where it breaks the PLAIN SPEECH RULES, follow the "
+            "rules.\n\n"
+            f"<format_reference>\n{golden}\n</format_reference>"
+        )
+    elif golden:
         ref_block = (
             "\n\nGOLDEN REFERENCE — the channel's best-performing script, the "
             "approved example of a great one. MATCH its provocative stance, its "
@@ -303,7 +387,15 @@ def build_pro_user_message(title: str, brief: str = "", quotes: Optional[list] =
             f"<golden_reference>\n{golden}\n</golden_reference>"
         )
     playbook = load_channel_playbook()
-    if playbook:
+    if playbook and direct:
+        ref_block += (
+            "\n\nCHANNEL PLAYBOOK — what this channel's own analytics show earns clicks. Use it for the angle, "
+            "the numbered structure, the caveats, and the packaging. Where it says to promise the verdict for the "
+            "end, to close chapters on a one-line contrast, or gives a cute open-loop example, follow the VOICE "
+            "rules instead: the take goes in every chapter, and paragraphs end on a fact or a take.\n\n"
+            f"<channel_playbook>\n{playbook}\n</channel_playbook>"
+        )
+    elif playbook:
         ref_block += (
             "\n\nCHANNEL PLAYBOOK — what this channel's own analytics show earns "
             "clicks and keeps viewers watching. Apply it to the stance, the hook, "
@@ -321,10 +413,14 @@ def build_pro_user_message(title: str, brief: str = "", quotes: Optional[list] =
         "or begun is news, not a prediction.\n\n"
         f"TITLE: {title}\n\n"
         f"BRIEF:\n{_brief}"
+        f"{locked_hook_block(hook) if direct else ''}"
         f"{quotes_block(quotes or [])}"
         f"{ref_block}\n\n"
-        "Write the complete script now, following your system instructions and "
-        "matching the GOLDEN REFERENCE structure and voice exactly."
+        + ("Write the complete script now: the FORMAT REFERENCE's format, in the VOICE your system instructions "
+           "set (facts first, a take in every chapter, no metaphors or cute lines)."
+           if direct else
+           "Write the complete script now, following your system instructions and "
+           "matching the GOLDEN REFERENCE structure and voice exactly.")
     )
     return user
 
@@ -349,8 +445,10 @@ def write_pro_script(title: str, brief: str = "",
                      effort: str = PRO_WRITER_EFFORT,
                      max_tokens: int = 48000,
                      timeout: float = 600.0,
-                     quotes: Optional[list] = None) -> Optional[str]:
-    """Write the whole script in one Claude Opus 5.5 (high effort) call.
+                     quotes: Optional[list] = None,
+                     hook: Optional[dict] = None) -> Optional[str]:
+    """Write the whole script in one Claude Opus 5.5 (high effort) call, in the
+    direct voice, opening on `hook` ({"text", "payoff"}) when the creator picked one.
 
     Embeds the GOLDEN REFERENCE script as the structure/voice target. Returns
     the full script text, or None if Claude is unavailable or fails. Streams
@@ -367,12 +465,12 @@ def write_pro_script(title: str, brief: str = "",
         print("   ⚠️ Pro writer unavailable: anthropic SDK not installed")
         return None
 
-    user = build_pro_user_message(title, brief, quotes)
+    user = build_pro_user_message(title, brief, quotes, hook=hook, direct=True)
     client = anthropic.Anthropic(api_key=api_key, timeout=timeout, max_retries=2)
     base = dict(
         model=model,
         max_tokens=max_tokens,
-        system=SCRIPT_WRITER_PRO_SYSTEM,
+        system=SCRIPT_WRITER_PRO_SYSTEM_DIRECT,
         messages=[{"role": "user", "content": user}],
     )
 
@@ -553,7 +651,8 @@ def write_pro_script_agent(title: str, brief: str = "",
                            quotes: Optional[list] = None) -> Optional[str]:
     """Write the whole script with the hosted Pro writer agent.
 
-    Sends exactly the classic writer's request (build_pro_user_message) and
+    Sends the shared default request (build_pro_user_message; the classic
+    writer adds the direct voice and the picked hook since 2026-12-01) and
     streams the reply, printing the same "📝 writing…" ticks so the Progress Log
     behaves as in classic mode. If the agent fails, falls back to the classic
     writer (fallback_to_classic) and says so in the log.

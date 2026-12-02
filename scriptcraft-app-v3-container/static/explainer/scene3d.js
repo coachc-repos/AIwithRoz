@@ -2329,6 +2329,15 @@
         parent.add(m);
         return m;
     }
+    // Letters only (a clear canvas): see-through around them.
+    function clearPlate(w, h, tex, x, y, z, parent, round) {
+        var geo = round ? new T.CircleGeometry(w / 2, 40) : new T.PlaneGeometry(w, h);
+        var m = new T.Mesh(geo, new T.MeshBasicMaterial({ map: tex, toneMapped: false, transparent: true, depthWrite: false }));
+        m.position.set(x, y, z);
+        m.renderOrder = 3;
+        parent.add(m);
+        return m;
+    }
     function plate(w, h, tex, x, y, z, parent) {
         var m = new T.Mesh(new T.PlaneGeometry(w, h), new T.MeshBasicMaterial({ map: tex, toneMapped: false }));
         m.position.set(x, y, z);
@@ -2454,7 +2463,18 @@
                 base();
                 var k = Math.min(170 / img.naturalWidth, 170 / img.naturalHeight);
                 var w = img.naturalWidth * k, h = img.naturalHeight * k;
-                g.drawImage(img, 128 - w / 2, 128 - h / 2, w, h);
+                // A one-colour logo on the white coin is drawn black (an off-white mark would vanish).
+                var mono = window.__xvMonoTone ? window.__xvMonoTone(img) === 'mono' : false;
+                if (mono) {
+                    var c = document.createElement('canvas');
+                    c.width = Math.max(2, Math.round(w)); c.height = Math.max(2, Math.round(h));
+                    var cg = c.getContext('2d');
+                    cg.drawImage(img, 0, 0, c.width, c.height);
+                    cg.globalCompositeOperation = 'source-in';
+                    cg.fillStyle = '#111418';
+                    cg.fillRect(0, 0, c.width, c.height);
+                    g.drawImage(c, 128 - w / 2, 128 - h / 2, w, h);
+                } else g.drawImage(img, 128 - w / 2, 128 - h / 2, w, h);
                 tex.needsUpdate = true;
             };
             img.src = src;
@@ -3113,6 +3133,164 @@
                 eng.material.transparent = true;
             }
             return { g: g };
+        },
+        // More things to act a script out with (user 2026-11-30: "be more creative ... only
+        // use [bots] when referring to an agent or bot"): ranks, scores, measures, trade-offs, a model.
+        podium: function (o) {
+            // 2 - 1 - 3, the winner in the middle; text: the names, first to third ("Claude, GPT-5, Gemini").
+            var g = new T.Group(), names = String(o.text || '').split(/\s*,\s*/).filter(Boolean);
+            var cols = [[-0.62, 0.55, 2, 0xcbd5e1], [0, 0.85, 1, hexOr(o.color, 0xf5b83d)], [0.62, 0.38, 3, 0xd08a4e]];
+            cols.forEach(function (c) {
+                box(0.6, c[1], 0.6, c[3], c[0], c[1] / 2, 0, g);
+                plate(0.4, 0.24, boardTex(String(c[2]), '#0f172a', '#f8fafc', 256, 154, 96), c[0], Math.max(0.15, c[1] / 2 - 0.06), 0.302, g);
+                var who = names[c[2] - 1];
+                if (who) plate(0.58, 0.16, boardTex(who, '#f8fafc', '#0f172a', 512, 140, 64), c[0], c[1] / 2 + 0.24, 0.302, g);
+            });
+            return { g: g };
+        },
+        scoreboard: function (o) {
+            // A leaderboard on legs; text: "name score" pairs, best first ("Claude 72, GPT-5 61").
+            var g = new T.Group(), rows = String(o.text || '').split(/\s*,\s*/).filter(Boolean).slice(0, 5);
+            [-0.9, 0.9].forEach(function (x) { cyl(0.035, 0.035, 1.0, 0x475569, x, 0.5, 0, g, 8); });
+            box(2.1, 1.3, 0.1, 0x111827, 0, 1.45, 0, g);
+            var tex = texCanvas(640, 400, function (c, W, H) {
+                c.fillStyle = '#0b1220'; c.fillRect(0, 0, W, H);
+                var n = Math.max(1, rows.length), step = H / (n + 0.6);
+                (rows.length ? rows : ['—']).forEach(function (r, i) {
+                    var y = step * (i + 0.8), m = r.match(/^(.*?)[\s:=]*([-+]?[$€£]?\d[\d.,]*\s*%?)$/);
+                    c.fillStyle = i === 0 ? '#f5b83d' : '#94a3b8';
+                    c.font = '800 ' + Math.round(step * 0.5) + 'px ' + FONT;
+                    c.textAlign = 'left'; c.textBaseline = 'middle';
+                    c.fillText(String(i + 1), 28, y);
+                    fit(c, m ? m[1] : r, 90, y, W * 0.55, Math.round(step * 0.5), 700, '#e2e8f0', 'left');
+                    if (m) fit(c, m[2], W - 30, y, W * 0.3, Math.round(step * 0.55), 800, i === 0 ? '#f5b83d' : '#e2e8f0', 'right');
+                });
+            });
+            plate(2.0, 1.2, tex, 0, 1.45, 0.052, g);
+            return { g: g };
+        },
+        gauge: function (o) {
+            // A dial; text: a reading "78%" or "0.78" sets the needle (half way when none).
+            var g = new T.Group(), v = parseFloat(String(o.text || '').replace(/[^\d.]/g, ''));
+            if (!(v >= 0)) v = 50;
+            if (v <= 1) v *= 100;
+            v = Math.max(0, Math.min(100, v));
+            box(0.18, 0.5, 0.18, 0x475569, 0, 0.25, -0.05, g);
+            var face = new T.Group();
+            face.position.set(0, 0.95, 0);
+            g.add(face);
+            addMesh(new T.CylinderGeometry(0.62, 0.62, 0.08, 40, 1, false, -Math.PI / 2, Math.PI), mat(0x1e293b, 0.5), 0, 0, 0, face).rotation.x = Math.PI / 2;
+            [[0, 0x3cc878], [1, 0xf5b83d], [2, 0xf05252]].forEach(function (b) {
+                var seg = new T.Mesh(new T.RingGeometry(0.42, 0.56, 24, 1, Math.PI - (b[0] + 1) * Math.PI / 3, Math.PI / 3),
+                                     new T.MeshBasicMaterial({ color: b[1], side: T.DoubleSide }));
+                seg.position.z = 0.045;
+                face.add(seg);
+            });
+            var needle = new T.Group();
+            needle.position.z = 0.06;
+            needle.rotation.z = Math.PI / 2 - (v / 100) * Math.PI;
+            box(0.04, 0.5, 0.02, hexOr(o.color, 0xf8fafc), 0, 0.25, 0, needle);
+            face.add(needle);
+            ball(0.06, 0xf8fafc, 0, 0, 0.07, face);
+            return { g: g };
+        },
+        scale: function (o) {
+            // A balance; text "left", "right" or "even": the heavier side goes down.
+            var g = new T.Group(), side = String(o.text || '').toLowerCase();
+            var tilt = /left/.test(side) ? 0.18 : /right/.test(side) ? -0.18 : 0;
+            box(0.8, 0.08, 0.5, 0x5b4636, 0, 0.04, 0, g);
+            cyl(0.04, 0.05, 1.2, 0x94a3b8, 0, 0.66, 0, g, 12);
+            var beam = new T.Group();
+            beam.position.y = 1.28;
+            beam.rotation.z = tilt;
+            g.add(beam);
+            box(1.6, 0.05, 0.05, hexOr(o.color, 0xf5b83d), 0, 0, 0, beam);
+            [-0.78, 0.78].forEach(function (x) {
+                var hang = new T.Group();
+                hang.position.x = x;
+                hang.rotation.z = -tilt;
+                beam.add(hang);
+                cyl(0.008, 0.008, 0.42, 0x94a3b8, 0, -0.21, 0, hang, 6);
+                addMesh(new T.CylinderGeometry(0.3, 0.22, 0.06, 28), mat(hexOr(o.color, 0xf5b83d), 0.3, 0.6), 0, -0.44, 0, hang);
+            });
+            ball(0.06, 0xf8fafc, 0, 1.28, 0.03, g);
+            return { g: g };
+        },
+        target: function (o) {
+            // A bullseye on a stand with an arrow in the middle (accuracy, a goal hit).
+            var g = new T.Group();
+            [-0.3, 0.3].forEach(function (x) { cyl(0.03, 0.03, 0.9, 0x8a5a3a, x, 0.45, -0.1, g, 8).rotation.x = 0.18; });
+            var face = new T.Group();
+            face.position.set(0, 1.05, 0);
+            g.add(face);
+            [[0.62, 0xf8fafc], [0.5, hexOr(o.color, 0xf05252)], [0.37, 0xf8fafc], [0.24, hexOr(o.color, 0xf05252)], [0.11, 0xf5b83d]].forEach(function (r, i) {
+                var d = addMesh(new T.CylinderGeometry(r[0], r[0], 0.06 + i * 0.006, 40), mat(r[1], 0.6), 0, 0, i * 0.004, face);
+                d.rotation.x = Math.PI / 2;
+            });
+            var arr = new T.Group();
+            arr.position.set(0.02, 0.02, 0.1);
+            arr.rotation.set(-0.35, 0.3, 0);
+            face.add(arr);
+            var shaft = cyl(0.015, 0.015, 0.7, 0x8a5a3a, 0, 0, 0.33, arr, 8);
+            shaft.rotation.x = Math.PI / 2;
+            box(0.12, 0.002, 0.14, 0xf05252, 0, 0.03, 0.62, arr);
+            box(0.002, 0.12, 0.14, 0xf05252, 0, 0.0, 0.62, arr);
+            return { g: g };
+        },
+        ladder: function (o) {
+            // Climbing up the ranks; text: a word on the top rung's sign (e.g. "#1").
+            var g = new T.Group(), c = hexOr(o.color, 0xd08a4e);
+            [-0.32, 0.32].forEach(function (x) { box(0.06, 2.2, 0.06, c, x, 1.1, 0, g); });
+            for (var r = 0; r < 7; r++) box(0.64, 0.04, 0.05, c, 0, 0.2 + r * 0.3, 0, g);
+            g.rotation.x = -0.12;
+            if (o.text) plate(0.6, 0.3, boardTex(o.text, '#f5b83d', '#0f172a', 256, 128, 72), 0, 2.38, 0.05, g);
+            return { g: g };
+        },
+        mountain: function (o) {
+            // A peak with snow and a flag on top (a goal, the hardest test).
+            var g = new T.Group();
+            var hill = addMesh(new T.ConeGeometry(1.1, 1.9, 7), mat(hexOr(o.color, 0x6b7280), 0.9), 0, 0.95, 0, g);
+            hill.rotation.y = 0.3;
+            var snow = addMesh(new T.ConeGeometry(0.42, 0.72, 7), mat(0xf8fafc, 0.8), 0, 1.54, 0, g);
+            snow.rotation.y = 0.3;
+            cyl(0.015, 0.015, 0.5, 0xcbd5e1, 0, 2.12, 0, g, 6);
+            box(0.3, 0.18, 0.01, 0xf05252, 0.15, 2.28, 0, g);
+            box(0.5, 0.5, 0.6, 0x57606f, 0.8, 0.25, 0.2, g).rotation.y = 0.5;
+            return { g: g };
+        },
+        medal: function (o) {
+            // A medal on its ribbon (gold by default; color: silver #cbd5e1 or bronze #d08a4e); text: on its face.
+            var g = new T.Group(), c = hexOr(o.color, 0xf5b83d);
+            box(0.16, 0.5, 0.02, 0x4c8dff, -0.1, 1.25, -0.02, g).rotation.z = 0.25;
+            box(0.16, 0.5, 0.02, 0xf05252, 0.1, 1.25, -0.02, g).rotation.z = -0.25;
+            var d = addMesh(new T.CylinderGeometry(0.32, 0.32, 0.06, 40), mat(c, 0.25, 0.75), 0, 0.85, 0, g);
+            d.rotation.x = Math.PI / 2;
+            clearPlate(0.46, 0.46, boardTex(o.text || '★', '', '#7a4b12', 256, 256, o.text ? 72 : 150), 0, 0.85, 0.036, g, true);
+            box(0.06, 0.6, 0.06, 0x64748b, 0, 0.3, -0.1, g);
+            return { g: g };
+        },
+        network: function (o) {
+            // A neural network: layers of glowing nodes joined by thin lines (an AI model, not a bot).
+            var g = new T.Group(), c = hexOr(o.color, 0xa78bfa), layers = [3, 4, 4, 2], nodes = [];
+            layers.forEach(function (n, li) {
+                var x = (li - (layers.length - 1) / 2) * 0.62, col = [];
+                for (var k = 0; k < n; k++) {
+                    var y = 1.0 + (k - (n - 1) / 2) * 0.4;
+                    var m = addMesh(new T.SphereGeometry(0.1, 18, 12),
+                                    new T.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: 0.55, roughness: 0.4 }), x, y, 0, g);
+                    col.push(m.position.clone());
+                }
+                nodes.push(col);
+            });
+            var lineMat = new T.LineBasicMaterial({ color: c, transparent: true, opacity: 0.45 });
+            for (var li = 0; li + 1 < nodes.length; li++) nodes[li].forEach(function (a) {
+                nodes[li + 1].forEach(function (b) {
+                    g.add(new T.Line(new T.BufferGeometry().setFromPoints([a, b]), lineMat));
+                });
+            });
+            box(0.9, 0.08, 0.4, 0x334155, 0, 0.04, 0, g);
+            cyl(0.03, 0.03, 0.4, 0x475569, 0, 0.25, 0, g, 8);
+            return { g: g, spin: null };
         },
         shield: function (o) {
             var g = new T.Group(), sh = new T.Shape();

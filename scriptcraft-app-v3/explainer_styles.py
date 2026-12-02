@@ -546,6 +546,19 @@ def stage_flat(compiled: dict, clips: Optional[list] = None, windows: Optional[l
     return [[round(a, 3), round(b, 3)] for a, b in out]
 
 
+def surface_color(look: str, film: Optional[dict] = None) -> str:
+    """The colour slides sit on in this look (user 2026-12-01: one-colour logos and
+    icons go black on a light surface, white on a dark one): a 3D look's stage face,
+    a board look's board, else the deck's own dark background."""
+    film = film or {}
+    if film.get("face"):
+        return film["face"]
+    look = film_look_key(look)
+    if look in SKIN_COLORS:
+        return SKIN_COLORS[look]["bg"]
+    return DESIGN_COLORS["bg"]
+
+
 def skin_css(look: str) -> str:
     look = film_look_key(look)
     if look not in BOARD_LOOKS:

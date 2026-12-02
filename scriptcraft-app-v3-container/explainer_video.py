@@ -219,6 +219,7 @@ from explainer_styles import (  # noqa: E402
     stage_css,
     stage_flat,
     stage_scene_css,
+    surface_color,
     film_look_key,
     film_payload,
     look_test_span,
@@ -274,7 +275,7 @@ DESIGN SYSTEM
 - Illustrated scenes: flat navy sky (the scene class), a few faint stars (small circles with data-loop="twinkle"), and the ground as one rect. Do not draw a house, building, car, tree, factory, data center, server, phone, chart monitor or power line out of boxes. Place the app's object instead, inside the scene svg:
   <svg class="sc" data-sc="house" data-depth="1" x="200" y="640" width="220" height="170" viewBox="0 0 220 170"><use href="#sc-house"/></svg>
   data-sc is one of: house, building, datacenter, car, tree, factory, server, phone, chart, powerline. Set that symbol's viewBox (house 220x170, building 190x240, datacenter 340x180, car 400x130, tree 140x170, factory 220x170, server 80x160, phone 82x168, chart 200x130, powerline 220x110) and size width/height to match. data-depth is 0.4 for something far, 1 for the middle, 1.6 or more for something close. The hook (before the first chapter card) should put more objects close to the camera. The app draws the flat or the detailed version. Logos inside scenes use <image data-logo>. A few short labels only.
-- Topic pictures, not a generic street: if the script is about agents, bots, apps or AI tools, build the scene from bot characters instead of houses and cars. A bot is <svg class="sc sc-bot" data-sc="bot" data-shape="circle|squircle|blob|drop" width="140" height="140" viewBox="0 0 160 160" style="color:#a78bfa"><use href="#sc-bot-circle"/></svg> (the href matches the shape; color is one pastel: #a78bfa purple, #4c8dff blue, #5dbea3 teal, #6bcb77 green, #a07858 brown). Under it, a <div class="sc-pill">Label from the narration</div>. For a grid ("lots of bots"), several of these with data-anim="pop" and data-t="+0.3", "+0.5", "+0.7"... For a hub ("one rule for every bot"), a <div class="sc-message">the rule</div>, one bot, a <div class="sc-hub">Agent Tracker</div>, dotted <line stroke-dasharray="1 10" data-anim="draw"> connectors, and <svg ... data-anim="pop"><use href="#sc-check"/></svg> badges. Labels are the script's own names, not invented ones. Other topics can use the same idea for a product: a phone or chart object plus a sc-pill with the product name.
+- Topic pictures, not a generic street: draw the script's own things. A bot character stands ONLY for an AI agent or a bot (software that does a job for someone, or the video's own named bot); never use bots for AI in general, a model, compute, chips, data, a company or a benchmark (user, 2026-11-30). For those draw the thing itself, and vary the pictures from scene to scene: a model is a neural network or a chip; compute is chips, server racks, a data center; a score or a test is a chart with its numbers, a leaderboard, a test paper, a dial; a ranking is a podium; a win is a trophy or a medal; a trade-off is a balance scale; money is coins; users are people. When the script is about agents or bots, build the scene from bot characters instead of houses and cars. A bot is <svg class="sc sc-bot" data-sc="bot" data-shape="circle|squircle|blob|drop" width="140" height="140" viewBox="0 0 160 160" style="color:#a78bfa"><use href="#sc-bot-circle"/></svg> (the href matches the shape; color is one pastel: #a78bfa purple, #4c8dff blue, #5dbea3 teal, #6bcb77 green, #a07858 brown). Under it, a <div class="sc-pill">Label from the narration</div>. For a grid ("lots of bots"), several of these with data-anim="pop" and data-t="+0.3", "+0.5", "+0.7"... For a hub ("one rule for every bot"), a <div class="sc-message">the rule</div>, one bot, a <div class="sc-hub">Agent Tracker</div>, dotted <line stroke-dasharray="1 10" data-anim="draw"> connectors, and <svg ... data-anim="pop"><use href="#sc-check"/></svg> badges. Labels are the script's own names, not invented ones. Other topics can use the same idea for a product: a phone or chart object plus a sc-pill with the product name.
 - Quote slide: when the narration quotes a named person word for word (an interview, a post, a talk; often after a [QUOTE / RESOLVE] or [QUOTE CARD / RESOLVE] note), give that quote a slide of its own that starts on the words introducing it, with nothing else on it:
   <div class="quote-split"><div class="qs-media"><div class="photo-spot"></div></div><figure class="qs-quote"><blockquote data-at="first words of the quote">the exact quoted words</blockquote><figcaption>— Speaker, where it was said, Month Year</figcaption></figure></div>
   Copy the words exactly as spoken, at most 45 (mark a cut with …; never reword); add class long to the blockquote when it is over 25 words. The left pane is for the speaker's interview clip, the article or a photo the user adds: never draw a likeness or a fake screenshot there.
@@ -4966,7 +4967,11 @@ def process_logo(src: Path, out_dir: Path, key: str, recolor: str = "auto") -> d
             dark = im.convert("RGB").convert("L").point(lambda v: 255 if v < 150 else 0)
             dark_neutral = ImageChops.multiply(neutral, dark)
         share = ImageChops.multiply(dark_neutral, opaque).histogram()[255] / (opaque.histogram()[255] or 1)
-        if recolor == "white" or share >= 0.15:
+        # A logo with light parts of its own (dark letters in a white disc) already shows on the
+        # dark deck: recolouring its dark letters would leave a blank disc (user 2026-12-01).
+        light = im.convert("RGB").convert("L").point(lambda v: 255 if v > 200 else 0)
+        light_share = ImageChops.multiply(light, opaque).histogram()[255] / (opaque.histogram()[255] or 1)
+        if recolor == "white" or (share >= 0.15 and light_share < 0.15):
             white = Image.new("RGBA", im.size, OFF_WHITE + (255,))
             white.putalpha(a)
             # Antialiased (partly transparent) edges of the mark go off-white too.
@@ -6958,6 +6963,8 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
                       "clip_devices": _frame_payloads([{"frame": c.get("place")} for c in clip_cfg
                                                        if c.get("place") in PIP_DEVICES]),
                       "visual": visual_cfg, "film": film_cfg, "photos": photos or {},
+                      # What slides sit on: one-colour logos are inked to show on it (runtime inkLogos).
+                      "surface": surface_color(look, film_cfg),
                       "articles": articles or [], "emphasis": emphasis or {"marks": []},
                       "demos": demos or [],
                       "bookends": _page_bookends(compiled, bookends, mode),

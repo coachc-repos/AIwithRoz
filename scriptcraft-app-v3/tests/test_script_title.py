@@ -71,7 +71,61 @@ def check_page() -> None:
     print("ok    the page reads a bold first line as the title, never '# FINAL HOOK'; a cloud load keeps its saved title")
 
 
+def check_section_heading_not_a_title() -> None:
+    """2026-12-01: the user's benchmarks script (a version with no title line, starting at Script-ID) went
+    through Process Script with the hook picker and came out titled "Supporting Research and Expert
+    Perspectives", its trailing research section; the .docx and two cloud saves took that name. Now a
+    section heading is never the title: the page's known title stands in, else the user is asked."""
+    import threading
+    import time
+    body = ("Script-ID: ld-test\nScript-Version: v-1\nScript Type: Video | Duration: medium\nAudience: general\n"
+            "## FINAL HOOK\n**Host:**\nSixty five is the top score.\n"
+            "Heading: Chapter 1 - The Index\nHost:\nWords.\n"
+            "## Supporting Research and Expert Perspectives\nNotes.\n## Final Packaging\nMore.\n")
+    head = web_gui._head_of_script(body)
+    assert "Chapter 1" not in head and "Supporting Research" not in head
+    seen = []
+
+    async def fake_process(session_id, script_content, *a, **k):
+        seen.append(script_content)
+        web_gui.progress_streams[session_id].send_update("done", 100)
+    keep = web_gui.process_existing_script
+    web_gui.process_existing_script = fake_process
+    try:
+        c = web_gui.app.test_client()
+        r = c.post("/process-script", json={"script": body, "checkboxes": {"hook_summary": True}})
+        assert r.status_code == 400 and r.get_json().get("needs_title"), "no title line, no known title: ask"
+        r = c.post("/process-script", json={"script": body, "checkboxes": {"hook_summary": True},
+                                            "known_title": "Can AI Benchmarks Predict Your Real Life?"})
+        assert r.status_code == 200 and r.get_json()["success"], r.get_json()
+        for _ in range(50):
+            if seen:
+                break
+            time.sleep(0.05)
+        assert seen and seen[0].startswith("# Can AI Benchmarks Predict Your Real Life?\n"), seen[:1]
+        # A known title that is itself a section heading is not used.
+        r = c.post("/process-script", json={"script": body, "known_title": "Supporting Research and Expert Perspectives"})
+        assert r.status_code == 400 and r.get_json().get("needs_title")
+        # A real title line wins over the page's title.
+        seen.clear()
+        r = c.post("/process-script", json={"script": "# My Real Title\n\n" + body, "known_title": "Other"})
+        for _ in range(50):
+            if seen:
+                break
+            time.sleep(0.05)
+        assert seen and seen[0].startswith("# My Real Title\n"), seen[:1]
+    finally:
+        web_gui.process_existing_script = keep
+    src = (ROOT / APPS[0] / "templates" / "index.html").read_text(encoding="utf-8")
+    assert "known_title: window.currentScriptTitle || ''" in src
+    py = (ROOT / APPS[0] / "web_gui.py").read_text(encoding="utf-8")
+    assert "re.finditer(r'^#+\\s+(.+)$', _head_of_script(script_content), re.MULTILINE)" in py
+    print("ok    a section heading (Supporting Research, Final Packaging, FINAL HOOK) is never the title: the page's "
+          "known title stands in for a missing title line, else the user is asked; a real title line wins")
+
+
 if __name__ == "__main__":
     check_python()
     check_page()
+    check_section_heading_not_a_title()
     print("PASS  script title survives Shorten and a cloud load")

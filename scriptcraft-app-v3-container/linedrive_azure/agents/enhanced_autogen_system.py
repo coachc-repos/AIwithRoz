@@ -1162,6 +1162,7 @@ class EnhancedAutoGenSystem:
         hook_summary: bool = True,
         script_format: str = SCRIPT_FORMAT_TEACHING,
         pro_writer: str = "classic",
+        pro_hook: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         """
         Complete 4-Agent Sequential Workflow with Chapter-by-Chapter Script Writing
@@ -1271,8 +1272,11 @@ class EnhancedAutoGenSystem:
                     pro_text = write_pro_script_agent(
                         title=script_topic, brief=topic_description, quotes=_quotes)
                 else:
+                    if pro_hook and pro_hook.get("text"):
+                        print("🎯 The writer opens on the hook you picked, word for word.")
                     pro_text = write_pro_script(
-                        title=script_topic, brief=topic_description, quotes=_quotes)
+                        title=script_topic, brief=topic_description, quotes=_quotes,
+                        hook=pro_hook)
                 if pro_text and len(pro_text) >= 800:
                     _n_ch = len(re.findall(
                         r'(?mi)^\s*Heading:\s*Chapter\b', pro_text))

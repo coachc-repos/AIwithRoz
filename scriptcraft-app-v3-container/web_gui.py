@@ -1348,6 +1348,26 @@ def _ensure_script_ids(
     return ("\n".join(new_lines), script_id, version_id)
 
 
+# Headings that are never a script's title (user's benchmarks script, 2026-12-01: a
+# version with no title line was processed as "Supporting Research and Expert
+# Perspectives", its trailing research section, and saved to the cloud under it).
+_NOT_TITLE_RE = re.compile(
+    # A heading that starts with a section or label name...
+    r"^\W*(?:(?:final\s+hook|opening\s+hook|hook\s+options|chapter\s+\d|heading\s*:|supporting\s+research"
+    r"|final\s+packaging|strategy\s+notes|youtube\s+(?:video\s+)?(?:description|details)|articles\s+mentioned"
+    r"|flow\s+analysis|analysis\s+report|curl\s+commands|demo\s+packages?|script-id\s*:|script-version\s*:"
+    r"|(?:script\s+type|audience|tone|duration|generated|parser\s+rule|visual\s+rule)\s*:)"
+    # ...or one that is only a short label.
+    r"|(?:hook|summary|research|sources|references|cheat\s+sheet|prompt\s+overlay|b-?roll(?:\s+table)?|thumbnails?"
+    r"|heygen|host|narrator|visual\s+cue|intro|outro)\W*$)", re.I)
+
+
+def _head_of_script(text: str) -> str:
+    """The script before its first chapter (where a title line belongs)."""
+    m = re.search(r"(?im)^\s*(?:#{1,6}\s*)?\**\s*Heading\s*:\s*\**\s*Chapter\s+\d", text or "")
+    return (text or "")[:m.start()] if m else (text or "")
+
+
 def _ensure_title_heading(text: str, title: str) -> str:
     """Keep a '# Title' heading at the top of a processed script.
 
@@ -2074,6 +2094,30 @@ async def process_script_creation(session_id, topic, audience, tone,
             print(
                 f"🔍 DEBUG: ConsoleCapture active: {isinstance(sys.stdout, ConsoleCapture)}")
 
+            # Hook and title FIRST for the Pro one-pass writer (user 2026-12-01: "focus WAY
+            # more on getting the right hook and title right before we even finalized the
+            # script. Put this in the first whole script pass first and we can do the
+            # agents on the backend later"). The writer opens on the hook word for word.
+            _picked_first = None
+            if (_is_pro and pro_writer == "classic" and checkboxes.get("pick_hook_title", True)):
+                sys.stdout = original_stdout
+                try:
+                    _picked_first = _create_pick_first(session_id, streamer, topic, description)
+                finally:
+                    sys.stdout = console_capture
+                if _picked_first.get("title"):
+                    _old_title = topic
+                    topic = _picked_first["title"]
+                    resolved_script_title = topic
+                    _stages_run.add("title")
+                    try:        # the folder made for the working title, if it is still empty
+                        _old_dir = _get_run_output_dir(_old_title, create=False)
+                        run_output_dir = _get_run_output_dir(topic, create=True)
+                        if _old_dir != run_output_dir:
+                            _old_dir.rmdir()
+                    except OSError:
+                        pass
+
             # Style memory: prepend recent saved scripts as a style reference so
             # the Script Writer keeps new scripts consistent in voice, structure,
             # and pacing. Built into a LOCAL copy of the brief only — the pure
@@ -2081,7 +2125,10 @@ async def process_script_creation(session_id, topic, audience, tone,
             # recursively feed themselves back into future generations.
             topic_description = description or ""
             try:
-                _style_block = _build_style_context_block()
+                # The Pro one-pass writer brings the golden reference and the playbook itself,
+                # with the direct voice: recent scripts are for their format only.
+                _style_block = _build_style_context_block(
+                    direct=(_is_pro and pro_writer == "classic"))
                 if _style_block:
                     topic_description = (
                         (topic_description + _style_block)
@@ -2102,6 +2149,7 @@ async def process_script_creation(session_id, topic, audience, tone,
                         hook_summary=checkboxes.get("hook_summary", False),
                         script_format=script_format,
                         pro_writer=pro_writer,
+                        pro_hook=(_picked_first or {}).get("hook"),
                     ),
                     # 20 minutes - accounts for Script Writer (~5min) + Script Review (~12min)
                     timeout=1200
@@ -2258,6 +2306,31 @@ async def process_script_creation(session_id, topic, audience, tone,
                                 _stages_run.add("shorten")
                 except Exception as _se:
                     logger.error(f"❌ Shorten (create flow) error: {_se}")
+
+            # Pick a hook and a title (user 2026-12-01): Claude writes three of each, the
+            # run waits for the pick, and the chosen hook becomes the FINAL HOOK. Before the
+            # YouTube details, thumbnails and B-roll, so they use the picks.
+            _hook_first = ((_picked_first or {}).get("hook") or {}).get("text") or ""
+            if _hook_first:
+                # The hook picked first stays word for word (the writer was told to; Shorten
+                # may have trimmed it).
+                from linedrive_azure.agents import hook_title_options as _hto
+                if _hto.current_hook(final_script_content) != _hto._voice_safe(_hook_first):
+                    final_script_content = _hto.apply_hook(final_script_content, _hook_first)
+                    streamer.send_update("🎯 Put your picked hook back in word for word.", 98)
+                _stages_run.add("hook")
+            elif _picked_first is None and checkboxes.get("pick_hook_title", True):
+                _old_title = topic
+                final_script_content, topic = _create_pick_hook_and_title(
+                    session_id, streamer, final_script_content, topic, description)
+                if topic != _old_title:
+                    _stages_run.add("title")
+                    try:        # the folder made for the working title, if it is still empty
+                        _old_dir = _get_run_output_dir(_old_title, create=False)
+                        if _old_dir != _get_run_output_dir(topic, create=False):
+                            _old_dir.rmdir()
+                    except OSError:
+                        pass
 
             # Use the user's requested topic for folder/file naming.
             # If topic is empty, fall back to a title extracted from the generated content.
@@ -3150,11 +3223,11 @@ async def process_existing_script(
                 'scene', 'transition', 'cut to', 'fade in', 'fade out',
                 'voiceover', 'voice over', 'vo',
             )
-            for m in re.finditer(r'^#+\s+(.+)$', script_content, re.MULTILINE):
+            for m in re.finditer(r'^#+\s+(.+)$', _head_of_script(script_content), re.MULTILINE):
                 candidate = m.group(1).strip()
                 normalized = re.sub(r'[^a-z0-9 ]+', ' ',
                                     candidate.lower()).strip()
-                if any(p in normalized for p in _SKIP_TITLE_PATTERNS):
+                if any(p in normalized for p in _SKIP_TITLE_PATTERNS) or _NOT_TITLE_RE.match(candidate):
                     continue
                 # Skip chapter headings like 'Chapter 1 - ...' or 'Chapter 2:'
                 if re.match(r'^chapter\s+\d+\b', normalized):
@@ -3200,7 +3273,7 @@ async def process_existing_script(
                     if re.match(
                         r'^(?:visual\s*cue|b-?roll|host|hook|summary|heading|final\s+hook|opening\s+hook|option\s*\d+)\s*[:\-]?',
                         line, re.IGNORECASE,
-                    ):
+                    ) or _NOT_TITLE_RE.match(line):
                         continue
                     # Skip ALL-CAPS section-divider lines (e.g.
                     # 'SUPPORTING RESEARCH & EXPERT PERSPECTIVES',
@@ -8679,6 +8752,9 @@ def progress_stream(session_id):
                             "message": update_data.get("message", "Processing..."),
                             "progress": update_data.get("progress", 0)
                         }
+                        if update_data.get("choose"):       # the hook and title pick (Create Script)
+                            progress_msg["status"] = "choose"
+                            progress_msg["choose"] = update_data["choose"]
                         yield f"data: {json.dumps(progress_msg)}\n\n"
 
                 except queue.Empty:
@@ -8788,12 +8864,21 @@ def process_script():
                 if len(head_lines) >= 30:
                     break
             for _s in head_lines:
-                if _re_t.match(r"^#{1,6}\s+\S", _s):
+                _h = _re_t.match(r"^#{1,6}\s+(\S.*)$", _s)
+                if _h and not _NOT_TITLE_RE.match(_h.group(1)):
                     return True
                 if _re_t.match(r"^(?:\*{0,2}\s*)?TITLE\s*:\s*\S", _s,
                                _re_t.IGNORECASE):
                     return True
             return False
+
+        # The title the page already knows (the cloud's, 2026-12-01) stands in for a
+        # missing title line, so a section heading is never taken as the title.
+        known_title = " ".join(str(data.get("known_title") or "").split())
+        if (not provided_title and known_title and not _NOT_TITLE_RE.match(known_title)
+                and not _script_has_title(_head_of_script(script_content))):
+            provided_title = known_title
+            logger.info(f"📝 The script has no title line: using the page's title {known_title!r}")
 
         if provided_title:
             # Prepend the supplied title as a level-1 markdown heading so
@@ -8811,7 +8896,7 @@ def process_script():
                     f"📝 Prepended user-provided title to script: "
                     f"{_clean_title!r}"
                 )
-        elif not _script_has_title(script_content):
+        elif not _script_has_title(_head_of_script(script_content)):
             logger.warning(
                 "❌ Script has no title line — asking frontend to prompt user"
             )
@@ -8935,6 +9020,134 @@ def _apply_script_title(script: str, new_title: str) -> tuple:
         main = f"Title: {new_title}\n\n" + main.lstrip("\n")
         changes.append("added Title: line")
     return main + tail, changes
+
+
+# ---- Hook and title pick during Create Script (user 2026-12-01) ----
+# "every script it generates need to give me three hooks to choose from, I choose
+# which hook, and it ends up being the FINAL HOOK in the returned script" and "I
+# also need to choose from three titles during script creation as well".
+_CREATE_PICKS: dict = {}            # session_id -> {event, choice, options, script, title, brief}
+PICK_WAIT_SECONDS = 1800
+
+
+def _pick_options_payload(opts: dict, script: str, title: str, before: bool = False) -> dict:
+    from linedrive_azure.agents import hook_title_options as _hto
+    return {"hooks": opts.get("hooks") or [], "titles": opts.get("titles") or [],
+            "current_hook": "" if before else _hto.current_hook(script), "current_title": title, "before": before}
+
+
+def _wait_for_pick(session_id: str, streamer, script: str, title: str, brief: str, before: bool):
+    """Claude's three hooks and three titles, shown in the page; the run waits for the
+    pick. Returns {"choice", "options"}, or None (no key, Claude failed, no pick in time)."""
+    from linedrive_azure.agents import hook_title_options as _hto
+    client = _get_anthropic_client(timeout=300.0)
+    if client is None:
+        streamer.send_update("⚠️ No Anthropic key: no hook and title options.", 98 if not before else 6)
+        return None
+    pct = 6 if before else 98
+    streamer.send_update("🎯 Claude is writing three hooks and three titles"
+                         + (" from your brief (the script is written around your pick)…" if before
+                            else " for you to pick from…"), pct)
+    try:
+        opts = _hto.make_options(client, script, title, brief, before=before)
+    except Exception as e:  # noqa: BLE001 - the run goes on without a pick
+        logger.warning(f"⚠️ Hook and title options failed: {e}")
+        streamer.send_update(f"⚠️ Hook and title options failed ({str(e)[:160]}).", pct)
+        return None
+    entry = {"event": threading.Event(), "choice": None, "options": opts, "script": script, "title": title,
+             "brief": brief, "before": before}
+    _CREATE_PICKS[session_id] = entry
+    streamer.queue.put(json.dumps({
+        "message": "🎯 Pick a hook and a title. The run waits for you.", "progress": pct, "timestamp": time.time(),
+        "done": False, "error": False, "choose": _pick_options_payload(opts, script, title, before)}))
+    picked = entry["event"].wait(PICK_WAIT_SECONDS)
+    _CREATE_PICKS.pop(session_id, None)
+    if not picked:
+        streamer.send_update("⏭ No pick within 30 minutes: going on without one.", pct)
+        return None
+    return {"choice": entry["choice"] or {}, "options": entry["options"]}
+
+
+def _create_pick_first(session_id: str, streamer, title: str, brief: str = "") -> dict:
+    """Before the Pro writer (user 2026-12-01: "focus WAY more on getting the right hook
+    and title right before we even finalized the script"): the pick from the brief.
+    Returns {"hook": {"text", "payoff"} or None, "title": the picked title or ""}."""
+    got = _wait_for_pick(session_id, streamer, "", title, brief, before=True)
+    if not got:
+        return {"hook": None, "title": ""}
+    choice, opts = got["choice"], got["options"]
+    hook = " ".join(str(choice.get("hook") or "").split())
+    k = choice.get("hook_index")
+    h = (opts.get("hooks") or [])[k] if isinstance(k, int) and 0 <= k < len(opts.get("hooks") or []) else {}
+    new_title = " ".join(str(choice.get("title") or "").split())[:100]
+    if hook:
+        streamer.send_update(f"✅ Hook picked ({h.get('angle') or 'your own words'}): {hook[:90]}… The writer opens on it.", 6)
+    else:
+        streamer.send_update("⏭ No hook picked: the writer writes its own.", 6)
+    if new_title and new_title != title:
+        streamer.send_update(f"✅ Title picked: {new_title}", 6)
+    return {"hook": {"text": hook, "payoff": h.get("payoff") or ""} if hook else None,
+            "title": new_title if new_title != title else ""}
+
+
+def _create_pick_hook_and_title(session_id: str, streamer, script: str, title: str, brief: str = "") -> tuple:
+    """Pause a create run for the hook and title pick. Returns (script, title):
+    the chosen hook in the FINAL HOOK and the chosen title, or both unchanged
+    (no Anthropic key, Claude failed, Skip, or no pick within 30 minutes)."""
+    from linedrive_azure.agents import hook_title_options as _hto
+    got = _wait_for_pick(session_id, streamer, script, title, brief, before=False)
+    if not got:
+        streamer.send_update("Keeping the writer's hook and your title.", 98)
+        return script, title
+    choice, opts = got["choice"], got["options"]
+    hook = " ".join(str(choice.get("hook") or "").split())
+    k = choice.get("hook_index")
+    if hook and hook != _hto.current_hook(script):
+        h = (opts.get("hooks") or [])[k] if isinstance(k, int) and 0 <= k < len(opts.get("hooks") or []) else {}
+        script = _hto.apply_hook(script, hook, image=h.get("image") or "", verify=h.get("verify") if h else None)
+        streamer.send_update(f"✅ Hook picked ({h.get('angle') or 'your own words'}): {hook[:90]}…", 98)
+    else:
+        streamer.send_update("✅ Keeping the writer's hook.", 98)
+    new_title = " ".join(str(choice.get("title") or "").split())[:100]
+    if new_title and new_title != title:
+        script, _changes = _apply_script_title(script, new_title)
+        streamer.send_update(f"✅ Title picked: {new_title}", 98)
+        title = new_title
+    return script, title
+
+
+@app.route("/api/create/<session_id>/pick", methods=["POST"])
+def api_create_pick(session_id):
+    """The hook and title pick for a waiting create run: {"action": "pick", "hook_index",
+    "hook", "title"} (hook_index -1 keeps the writer's hook; an empty title keeps
+    yours), or {"action": "more"} for three new hooks and titles."""
+    entry = _CREATE_PICKS.get(session_id)
+    if not entry:
+        return jsonify({"success": False, "error": "This run is not waiting for a pick (it finished or timed out)."}), 404
+    data = request.get_json(silent=True) or {}
+    if (data.get("action") or "pick") == "more":
+        from linedrive_azure.agents import hook_title_options as _hto
+        client = _get_anthropic_client(timeout=300.0)
+        if client is None:
+            return jsonify({"success": False, "error": "Add your Anthropic key in API Keys first."}), 400
+        try:
+            opts = _hto.make_options(client, entry["script"], entry["title"], entry["brief"],
+                                     before=entry.get("before", False))
+        except Exception as e:  # noqa: BLE001
+            return jsonify({"success": False, "error": str(e)[:300]}), 500
+        entry["options"] = opts
+        return jsonify({"success": True, "choose": _pick_options_payload(opts, entry["script"], entry["title"],
+                                                                         entry.get("before", False))})
+    title = " ".join(str(data.get("title") or "").split())
+    if len(title) > 100:
+        return jsonify({"success": False, "error": "YouTube titles can be at most 100 characters."}), 400
+    try:
+        k = int(data.get("hook_index", -1))
+    except (TypeError, ValueError):
+        k = -1
+    entry["choice"] = {"hook_index": k, "hook": str(data.get("hook") or ""), "title": title}
+    entry["event"].set()
+    return jsonify({"success": True})
 
 
 @app.route("/api/titles/suggest", methods=["POST"])
@@ -12637,8 +12850,13 @@ def _xv_youtube_search(person: str, q: str, days: int, limit: int = 8) -> list:
     under 8 minutes are left out (an interview is longer)."""
     from datetime import timezone, timedelta
     after = (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    # A topic searched on its own (user 2026-12-01: "more videos that have a leader talking about
+    # benchmarks") takes talks and keynotes of any length over 3 minutes, not only long interviews.
+    on_topic = person == q
     params = {"part": "snippet", "q": q, "type": "video", "order": "relevance", "maxResults": limit,
-              "relevanceLanguage": "en", "publishedAfter": after, "videoDuration": "long"}
+              "relevanceLanguage": "en", "publishedAfter": after}
+    if not on_topic:
+        params["videoDuration"] = "long"
     items, svc = None, None
     api_key = (os.getenv("GOOGLE_API_KEY") or "").strip()
     if api_key:
@@ -12677,7 +12895,7 @@ def _xv_youtube_search(person: str, q: str, days: int, limit: int = 8) -> list:
     for it in items:
         vid = (it.get("id") or {}).get("videoId")
         sn = it.get("snippet") or {}
-        if not vid or (secs and secs.get(vid, 0) < 480):
+        if not vid or (secs and secs.get(vid, 0) < (180 if on_topic else 480)):
             continue
         out.append({"id": vid, "title": _html_unescape(sn.get("title") or "")[:160],
                     "channel": _html_unescape(sn.get("channelTitle") or "")[:80],
@@ -12722,12 +12940,14 @@ def _xv_youtube_channel_videos(ref: dict, topic: str, days: int, limit: int = 8)
         cid = items[0]["id"] if items else ""
     elif kind == "name":
         items = _yt_data("search", {"part": "snippet", "q": value, "type": "channel", "maxResults": 5}).get("items") or []
-        best, score = "", 0.0
+        best, score, about = "", 0.0, ""
         for it in items:
-            name = (it.get("snippet") or {}).get("channelTitle") or (it.get("snippet") or {}).get("title") or ""
+            sn = it.get("snippet") or {}
+            name = sn.get("channelTitle") or sn.get("title") or ""
             r = _dl.SequenceMatcher(None, name.lower(), value.lower()).ratio()
             if r > score:
-                best, score = ((it.get("id") or {}).get("channelId") or (it.get("snippet") or {}).get("channelId") or ""), r
+                best = (it.get("id") or {}).get("channelId") or sn.get("channelId") or ""
+                score, about = r, f"{name} {sn.get('description') or ''}"
         cid = best if score >= 0.55 else ""
     if not cid:
         raise RuntimeError(f"no YouTube channel found for {ref.get('label') or value}")
@@ -12736,7 +12956,11 @@ def _xv_youtube_channel_videos(ref: dict, topic: str, days: int, limit: int = 8)
     items = []
     if topic:
         items += _yt_data("search", {**base, "q": topic, "order": "relevance"}).get("items") or []
-    items += _yt_data("search", {**base, "order": "date"}).get("items") or []
+    # Its latest videos too (user 2026-12-01: Artificial Analysis's own videos were missed).
+    # A channel found by its name alone gives them when it is about the topic or AI (so a
+    # "Gemini" gaming channel of the same name gives only its videos on the topic).
+    if kind != "name" or not topic or _xv_channel_on_topic(about, topic):
+        items += _yt_data("search", {**base, "order": "date"}).get("items") or []
     order, snip = [], {}
     for it in items:
         vid = (it.get("id") or {}).get("videoId")
@@ -12759,6 +12983,17 @@ def _xv_youtube_channel_videos(ref: dict, topic: str, days: int, limit: int = 8)
                     "channel": _html_unescape(sn.get("channelTitle") or "")[:80],
                     "published": sn.get("publishedAt") or "", "seconds": secs.get(vid, 0)})
     return out
+
+
+_AI_WORDS = ("ai", "a.i.", "artificial intelligence", "machine learning", "llm", "model", "models", "benchmark",
+             "benchmarks", "agents", "research", "data", "analysis", "tech", "technology", "compute")
+
+
+def _xv_channel_on_topic(about: str, topic: str) -> bool:
+    """A channel's name and description mention the topic's words or AI."""
+    low = " " + re.sub(r"[^a-z0-9.]+", " ", (about or "").lower()) + " "
+    words = [w for w in re.findall(r"[a-z0-9]+", (topic or "").lower()) if len(w) >= 3]
+    return any(f" {w} " in low or f" {w}s " in low for w in list(_AI_WORDS) + words)
 
 
 def _html_unescape(s: str) -> str:
@@ -12851,11 +13086,26 @@ def explainer_interviews(pid):
             people = ([x.strip() for x in re.split(r"[,\n]", str(data.get("people") or "")) if x.strip()]
                       if "people" in data else None)
             sources = [x.strip() for x in re.split(r"[,\n]", str(data.get("sources") or "")) if x.strip()]
-            topic = str(data.get("topic") or p.data.get("title") or "").strip()
+            # The topic is optional: Claude reads the script for short search phrases and the
+            # sources it cites (user 2026-12-01), and the typed topic goes first.
+            topic = str(data.get("topic") or "").strip()
+            if topic.lower() == str(p.data.get("title") or "").strip().lower():
+                topic = ""                  # the whole title (an older search's default) is not a search phrase
             _xi.start_find(p.dir, search=_xv_youtube_search, client=client, title=p.data.get("title") or "",
                            slides=slides, people=people, days=int(data.get("days") or _xi.DEFAULT_DAYS),
-                           sources=sources, topic=topic, channel_search=_xv_youtube_channel_videos)
+                           sources=sources, topic=topic, channel_search=_xv_youtube_channel_videos,
+                           plan_client=client)
             logger.info("🎙️ Clips: searching people %s, sources %s, topic %r", people, sources, topic)
+        elif action == "more":
+            client = _get_anthropic_client(timeout=600.0)
+            if client is None:
+                return jsonify({"success": False, "error": "Add your Anthropic key in API Keys first."}), 400
+            slides = _xv_demo_slides(p)
+            tl = p.timeline()
+            for s in slides:
+                s["spoken"] = tl.window_text(s["t0"], s["t1"]) or s["spoken"]
+            _xi.start_more(p.dir, client=client, title=p.data.get("title") or "", slides=slides)
+            logger.info("🎙️ Clips: reading the rest of the transcripts")
         elif action == "clip":
             yt_id = str(data.get("video") or "")
             if not re.fullmatch(r"[\w-]{6,20}", yt_id):
@@ -12876,7 +13126,7 @@ def explainer_interviews(pid):
                                                     "defaults": _xi.DEFAULT_PEOPLE, "days": _xi.DEFAULT_DAYS,
                                                     # the script's own sources and topic, as a start
                                                     "sources": _xi.suggest_sources(p.data),
-                                                    "topic": p.data.get("title") or ""},
+                                                    "topic": ""},
                     **(_xv_state(p) if action == "clip" else {})})
 
 
@@ -13204,9 +13454,10 @@ def explainer_scenes3d(pid):
         return jsonify({"success": False, "needs_key": True,
                         "error": "Add your Anthropic API key in 🔑 API Keys first."}), 400
     ids = [str(i) for i in data.get("slides") or []][:60] or None
+    force = bool(data.get("rebuild")) and bool(ids)          # 🔁 Rebuild all: built ones again
 
     def job(proj, cancel, status):
-        return _s3d.make_scenes_3d(proj, client, cancel, status, _xv_log, ids=ids)
+        return _s3d.make_scenes_3d(proj, client, cancel, status, _xv_log, ids=ids, force=force)
 
     if not _xv.start_job(p, "scenes3d", job, _xv_log):
         return jsonify({"success": False, "error": "Something is already running for this video."}), 409
@@ -20476,11 +20727,25 @@ def _golden_reference_ideas_block(follow_ups: bool) -> str:
     return block
 
 
-def _build_style_context_block(exclude_script_id: str = "") -> str:
+def _build_style_context_block(exclude_script_id: str = "", direct: bool = False) -> str:
     """A delimited style-reference block built from recent saved scripts, or ''
     when style memory is unavailable/empty. Fed to the Script Writer so new
     scripts stay consistent in voice, structure, and pacing with recent work.
+    direct=True (the Pro one-pass writer, user 2026-12-01): only the recent
+    scripts, for their format; the writer brings the golden reference and the
+    playbook itself, and its voice rules replace their voice.
     """
+    if direct:
+        recent = _recent_scripts_for_style_context(exclude_script_id=exclude_script_id)
+        if not recent:
+            return ""
+        out = ["\n\n--- FORMAT REFERENCE: recent scripts of this channel. Copy their format and production "
+               "conventions only. Do NOT copy their voice (metaphors, nicknames, cute closers, a verdict saved for "
+               "the end): follow your VOICE rules. Do NOT copy their topics or content ---"]
+        for i, r in enumerate(recent, 1):
+            out.append(f"\n[Recent script {i} — \"{r['title']}\"]\n{r['excerpt']}")
+        out.append("\n--- END FORMAT REFERENCE ---\n")
+        return "".join(out)
     parts = []
     # The GOLDEN REFERENCE always leads — it is the approved target the user
     # wants every generation to follow (the Pro single-pass writer embeds the

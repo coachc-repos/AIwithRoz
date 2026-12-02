@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import difflib
 import json
+import os
 import re
 import threading
 import time
@@ -27,7 +28,8 @@ FALLBACK_BETA = "server-side-fallback-2026-07-01"
 DEFAULT_PEOPLE = ["Elon Musk", "Dwarkesh Patel", "Dario Amodei", "Sam Altman"]
 DEFAULT_DAYS = 90
 PER_PERSON = 3                  # videos read per person
-PER_SOURCE = 4                  # videos read per source channel (the topic's first, then its latest)
+PER_SOURCE = 6                  # videos read per source channel (the topic's first, then its latest)
+TRANSCRIPT_PAUSE = 0.6          # seconds between new transcript requests (a burst gets the computer blocked)
 SOURCE_DAYS = 365               # a source's own channel is searched further back
 TRANSCRIPT_CHARS = 28000        # of each transcript sent to Claude (the start of a long interview)
 LINE_SECONDS = 15.0             # transcript lines are grouped into ~15 s rows with a [mm:ss] time
@@ -101,23 +103,78 @@ def clock(seconds: float) -> str:
     return f"{s // 3600}:{s % 3600 // 60:02d}:{s % 60:02d}" if s >= 3600 else f"{s // 60}:{s % 60:02d}"
 
 
-def fetch_transcript(video_id: str, cache_dir: Optional[Path] = None, fetcher: Optional[Callable] = None) -> list:
+class TranscriptBlocked(RuntimeError):
+    """YouTube is refusing transcript requests from this computer for now (too many)."""
+
+
+# Transcripts are kept for every project on this computer (user 2026-12-01: a second
+# search in another project asked YouTube again for all of them and got blocked).
+SHARED_CACHE = Path(os.environ.get("SCRIPTCRAFT_TRANSCRIPTS") or (Path.home() / ".scriptcraft" / "transcripts"))
+_BLOCK_WORDS = ("ipblocked", "requestblocked", "too many requests", "429", "blocking requests from your ip")
+
+
+def _cached(video_id: str, places: list) -> Optional[list]:
+    for d in places:
+        f = Path(d) / f"{video_id}.json"
+        if f.is_file():
+            try:
+                return [tuple(x) for x in json.loads(f.read_text(encoding="utf-8"))]
+            except Exception:
+                continue
+    return None
+
+
+def _ytdlp_captions(video_id: str) -> list:
+    """English captions through yt-dlp (another way in when the transcript API is refused)."""
+    import shutil
+    import subprocess
+    import tempfile
+    exe = shutil.which("yt-dlp")
+    if not exe:
+        raise RuntimeError("yt-dlp is not installed")
+    with tempfile.TemporaryDirectory(prefix="xv-subs-") as tmp:
+        r = subprocess.run([exe, "--skip-download", "--write-auto-subs", "--write-subs", "--sub-langs", "en.*,en",
+                            "--sub-format", "json3", "-o", str(Path(tmp) / "%(id)s"),
+                            f"https://www.youtube.com/watch?v={video_id}"], capture_output=True, text=True, timeout=120)
+        files = sorted(Path(tmp).glob("*.json3"))
+        if not files:
+            raise RuntimeError((r.stderr or r.stdout or "no captions")[-300:])
+        data = json.loads(files[0].read_text(encoding="utf-8"))
+    out = []
+    for ev in data.get("events") or []:
+        text = "".join(seg.get("utf8", "") for seg in ev.get("segs") or []).strip()
+        if text and "tStartMs" in ev:
+            out.append({"start": ev["tStartMs"] / 1000.0, "duration": (ev.get("dDurationMs") or 0) / 1000.0, "text": text})
+    return out
+
+
+def fetch_transcript(video_id: str, cache_dir: Optional[Path] = None, fetcher: Optional[Callable] = None,
+                     shared: Optional[Path] = None, others: Optional[list] = None) -> list:
     """[(start, duration, text)] of a video's English captions ([] when there
-    are none or YouTube refuses). Cached on disk per video."""
-    path = Path(cache_dir) / f"{video_id}.json" if cache_dir else None
-    if path and path.is_file():
-        try:
-            return [tuple(x) for x in json.loads(path.read_text(encoding="utf-8"))]
-        except Exception:
-            pass
+    are none). Cached on disk per video: in the project, in the computer's
+    shared cache, and found in `others` (other projects' caches). Raises
+    TranscriptBlocked when YouTube refuses requests from this computer."""
+    places = [d for d in (cache_dir, shared if shared is not None else (None if fetcher else SHARED_CACHE)) if d]
+    have = _cached(video_id, places + list(others or []))
+    if have is not None:
+        _save(video_id, have, places)
+        return have
     try:
         if fetcher is not None:
             raw = fetcher(video_id)
         else:
             from youtube_transcript_api import YouTubeTranscriptApi
             raw = YouTubeTranscriptApi().fetch(video_id, languages=["en", "en-US", "en-GB"])
-    except Exception:
-        return []
+    except Exception as e:
+        msg = f"{type(e).__name__} {e}".lower()
+        if not any(w in msg for w in _BLOCK_WORDS):
+            return []                                   # no English captions on this one
+        if fetcher is not None:
+            raise TranscriptBlocked(str(e)[:200]) from e
+        try:                                            # refused: try the other way in once
+            raw = _ytdlp_captions(video_id)
+        except Exception as e2:
+            raise TranscriptBlocked(str(e2)[:200]) from e
     rows = []
     for s in raw:
         start = getattr(s, "start", None) if not isinstance(s, dict) else s.get("start")
@@ -126,10 +183,22 @@ def fetch_transcript(video_id: str, cache_dir: Optional[Path] = None, fetcher: O
         if start is None or not text:
             continue
         rows.append((round(float(start), 2), round(float(dur or 0), 2), re.sub(r"\s+", " ", str(text)).strip()))
-    if path and rows:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(rows), encoding="utf-8")
+    _save(video_id, rows, places)
     return rows
+
+
+def _save(video_id: str, rows: list, places: list) -> None:
+    if not rows:
+        return
+    for d in places:
+        f = Path(d) / f"{video_id}.json"
+        if f.is_file():
+            continue
+        try:
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_text(json.dumps([list(r) for r in rows]), encoding="utf-8")
+        except OSError:
+            pass
 
 
 def condensed(rows: list, limit: int = TRANSCRIPT_CHARS) -> str:
@@ -192,7 +261,7 @@ SCHEMA = {
                        "why": {"type": "string"}}}}},
 }
 
-PROMPT = """You find clips for a narrated YouTube explainer. Below are its slides (what the narration says on each) and the transcripts of videos with [mm:ss] times: recent interviews with people the video is about, and videos from the sources the script cites (their own YouTube channels, marked source="...").
+PROMPT = """You find clips for a narrated YouTube explainer. Below are its slides (what the narration says on each) and the transcripts of videos with [mm:ss] times: recent interviews with people the video is about, videos where leaders and researchers talk about its main topics, and videos from the sources the script cites (their own YouTube channels, marked source="...").
 
 Pick the moments worth cutting into the video: a well-known person saying, in their own words, something that backs up, sharpens or challenges what a slide's narration says; or a source's own video showing or explaining what a slide is about (their method, their numbers, their chart being walked through). For each moment:
 - video: the video id. start and end: seconds in that video; start on the sentence that begins the thought, end after it finishes; 6 to 45 seconds.
@@ -201,11 +270,13 @@ Pick the moments worth cutting into the video: a well-known person saying, in th
 - quote: the exact words spoken, copied from the transcript (up to 45 words; trim filler but never change wording).
 - why: one line on what it adds to that slide.
 
-Pick 6 to 14 moments, the strongest first, at most 3 per video and 2 per slide. Only real words from these transcripts; never a claim the speaker did not make; no cut that changes what they meant."""
+Prefer moments on the video's MAIN TOPICS (a leader or a researcher talking about them). A transcript may be only its parts on those topics ("…" between them).
+
+Pick 8 to 20 moments, the strongest first, at most 3 per video and 2 per slide. Only real words from these transcripts; never a claim the speaker did not make; no cut that changes what they meant."""
 
 
 def pick_moments(client, *, title: str, slides: list, videos: list, transcripts: dict,
-                 cancel: Optional[threading.Event] = None) -> dict:
+                 cancel: Optional[threading.Event] = None, focus: Optional[list] = None) -> dict:
     """Claude's moments for `videos` that have a transcript. Returns
     {"moments": [...], "usage": {...}}; each moment is checked against its transcript."""
     import anthropic
@@ -214,12 +285,14 @@ def pick_moments(client, *, title: str, slides: list, videos: list, transcripts:
         return {"moments": [], "usage": {}}
     srows = "\n".join(f'<slide id="{s["id"]}">{(s.get("spoken") or "")[:700]}</slide>' for s in slides)
     vrows = []
+    each = max(4000, min(TRANSCRIPT_CHARS, TOTAL_CHARS // max(1, len(have))))
     for v in have:
         src = f' source="{v["source"]}"' if v.get("source") else ""
         vrows.append(f'<video id="{v["id"]}" person="{v.get("person", "")}" channel="{v.get("channel", "")}"{src} '
                      f'date="{v.get("published", "")[:10]}">\nTitle: {v.get("title", "")}\n'
-                     f'{condensed(transcripts[v["id"]])}\n</video>')
-    user = f"VIDEO: {title}\n\nSLIDES\n{srows}\n\nVIDEOS\n" + "\n\n".join(vrows)
+                     f'{focused(transcripts[v["id"]], focus or [], each)}\n</video>')
+    topics = f"MAIN TOPICS: {', '.join(focus)}\n\n" if focus else ""
+    user = f"VIDEO: {title}\n\n{topics}SLIDES\n{srows}\n\nVIDEOS\n" + "\n\n".join(vrows)
     kwargs = dict(model=MODEL, max_tokens=16000, system=PROMPT, messages=[{"role": "user", "content": user}],
                   thinking={"type": "adaptive"},
                   output_config={"effort": EFFORT, "format": {"type": "json_schema", "schema": SCHEMA}})
@@ -308,25 +381,187 @@ def job_status(project_dir: Path) -> Optional[dict]:
         return dict(j) if j else None
 
 
-def start_find(project_dir: Path, *, search: Callable, client, title: str, slides: list,
-               people: Optional[list] = None, days: int = DEFAULT_DAYS,
-               fetcher: Optional[Callable] = None, sources: Optional[list] = None, topic: str = "",
-               channel_search: Optional[Callable] = None, source_days: int = SOURCE_DAYS) -> dict:
-    """Run a find in the background. `search(person, q, days)` returns
-    [{id, title, channel, published, seconds}] (newest interviews first).
-    `sources` are channels (links, @handles or names): `channel_search(ref,
-    topic, days)` returns that channel's videos, the topic's first."""
+# A search plan from the script (user 2026-12-01: "why did the video clip downloader NOT
+# find videos on youtube from Artificial Analysis ... There must be more videos that have
+# a leader talking about benchmarks"): short search phrases for its main topics and the
+# sources it cites, so people are searched on the topic too and the topic on its own.
+PLAN_SCHEMA = {
+    "type": "object", "additionalProperties": False, "required": ["phrases", "sources"],
+    "properties": {"phrases": {"type": "array", "items": {"type": "string"}},
+                   "sources": {"type": "array", "items": {"type": "string"}}},
+}
+PLAN_PROMPT = """You plan YouTube searches for clips to cut into a narrated explainer video. From its title and narration, give:
+- phrases: 3 to 6 short YouTube search phrases (2 to 4 words each) for the video's main topics, in the words experts and leaders use when they talk about them (for a video on AI benchmarks: "AI benchmarks", "AI evals", "LLM leaderboard", "SWE-bench"). Most specific and most central first.
+- sources: up to 5 organisations or channels the narration cites as a source of its data or claims (for example "Artificial Analysis", "Epoch AI"), as their names. Not the products being compared, not people."""
+PER_PERSON_TOPIC = 2            # each person's videos on the top topic phrase
+PER_TOPIC = 3                   # videos for a topic phrase from anyone (leaders, podcasts)
+TOPIC_SEARCHES = 3              # topic phrases searched on their own
+TOTAL_CHARS = 520000            # of all transcripts sent to Claude in one call (focused on the topic)
+MAX_NEW_TRANSCRIPTS = 36        # asked of YouTube in one search (saved ones are free)
+_STOP = set("a an and are as at be by can do does for from how in is it its of on or our the their this to vs what when "
+            "where which who why will with your you real life".split())
+
+
+def topic_words(phrases: list) -> list:
+    """Words to look for in a transcript: the phrases' words (benchmark, eval, leaderboard...)."""
+    out = []
+    for ph in phrases or []:
+        for w in re.findall(r"[a-z0-9][a-z0-9\-']+", str(ph).lower()):
+            w = w.rstrip("s") if len(w) > 4 else w
+            if w not in _STOP and len(w) >= 3 and w not in out and w != "ai":
+                out.append(w)
+    return out[:16]
+
+
+def search_plan(client, title: str, slides: list, topic: str = "") -> dict:
+    """{phrases, sources} from the script (one small Claude call); the typed topic first.
+    Without Claude, the topic's (or title's) own words."""
+    typed = [topic] if topic else []
+    fallback = typed + ([" ".join(topic_words([title])[:3])] if not topic else [])
+    if client is None:
+        return {"phrases": [p for p in fallback if p], "sources": [], "usage": {}}
+    narration = " ".join((s.get("spoken") or "") for s in slides)[:9000]
+    try:
+        msg = client.beta.messages.create(
+            model=MODEL, max_tokens=2000, system=PLAN_PROMPT,
+            messages=[{"role": "user", "content": f"TITLE: {title}\n\nNARRATION:\n{narration}"}],
+            output_config={"effort": "low", "format": {"type": "json_schema", "schema": PLAN_SCHEMA}})
+        text = "".join(getattr(b, "text", "") for b in msg.content if getattr(b, "type", "") == "text")
+        got = json.loads(text)
+        u = msg.usage
+        usage = {k: int(getattr(u, k, 0) or 0) for k in ("input_tokens", "output_tokens")}
+    except Exception:
+        return {"phrases": [p for p in fallback if p], "sources": [], "usage": {}}
+    phrases, seen = [], set()
+    for ph in typed + list(got.get("phrases") or []):
+        ph = re.sub(r"\s+", " ", str(ph or "")).strip()[:60]
+        if ph and ph.lower() not in seen:
+            seen.add(ph.lower())
+            phrases.append(ph)
+    sources = [re.sub(r"\s+", " ", str(x or "")).strip()[:60] for x in got.get("sources") or []]
+    return {"phrases": phrases[:6], "sources": [x for x in sources if x][:5], "usage": usage}
+
+
+def focused(rows: list, words: list, limit: int) -> str:
+    """The transcript's [mm:ss] lines where the topic comes up (with the lines
+    around them), else its start; at most `limit` characters."""
+    lines = []
+    cur, t0 = [], None
+    for start, _dur, text in rows:
+        if t0 is None:
+            t0 = start
+        cur.append(text)
+        if start - t0 >= LINE_SECONDS:
+            lines.append((t0, " ".join(cur)))
+            cur, t0 = [], None
+    if cur and t0 is not None:
+        lines.append((t0, " ".join(cur)))
+    if words:
+        pat = re.compile(r"\b(" + "|".join(re.escape(w) for w in words) + r")", re.I)
+        hits = [i for i, (_t, tx) in enumerate(lines) if pat.search(tx)]
+    else:
+        hits = []
+    if not hits:
+        return condensed(rows, limit)
+    keep = sorted({j for i in hits for j in range(max(0, i - 2), min(len(lines), i + 3))})
+    out, size, last = [], 0, None
+    for i in keep:
+        line = f"[{clock(lines[i][0])}] {lines[i][1]}"
+        if last is not None and i != last + 1:
+            line = "…\n" + line
+        if size + len(line) > limit:
+            break
+        out.append(line)
+        size += len(line) + 1
+        last = i
+    return "\n".join(out)
+
+
+def _read_transcripts(project_dir: Path, videos: list, fetcher: Optional[Callable], say: Callable) -> int:
+    """Each video's transcript into v["rows"] (saved ones first, then YouTube, gently;
+    after a refusal no more are asked). Returns how many were refused."""
+    cache = Path(project_dir) / "working" / "interviews" / "transcripts"
+    # Other projects' saved transcripts count too (the same interviews come up again).
+    others = [d for d in Path(project_dir).parent.glob("*/working/interviews/transcripts") if d != cache]
+    shared = None if fetcher is not None else SHARED_CACHE      # tests bring their own transcripts
+    places = [d for d in (cache, shared) if d] + others
+    blocked, asked = 0, 0
+    for n, v in enumerate(videos, 1):
+        say(f"Reading transcripts… {n} of {len(videos)}" + (f" (YouTube is refusing; {blocked} skipped)" if blocked else ""))
+        if _cached(v["id"], places) is not None:            # saved before (any project): no request
+            rows = fetch_transcript(v["id"], cache, fetcher, shared=shared, others=others)
+        elif blocked or asked >= MAX_NEW_TRANSCRIPTS:        # refused once (or enough asked): no more this time
+            blocked += 1
+            rows = []
+        else:
+            if asked and fetcher is None:
+                time.sleep(TRANSCRIPT_PAUSE)                  # gently: a burst gets the computer blocked
+            asked += 1
+            try:
+                rows = fetch_transcript(v["id"], cache, fetcher, shared=shared, others=others)
+            except TranscriptBlocked:
+                blocked, rows = 1, []
+        v["rows"] = rows
+        v["transcript"] = bool(rows)
+    return blocked
+
+
+def _pick_and_save(project_dir: Path, key: str, client, title: str, slides: list, videos: list,
+                   blocked: int, info: dict, plan_usage: Optional[dict] = None) -> None:
+    transcripts = {v["id"]: v.pop("rows", []) for v in videos}
+    have = sum(1 for v in videos if v.get("transcript"))
+    if not have and blocked:
+        raise InterviewError("YouTube is refusing transcript requests from this computer right now (too many in a "
+                             "short time), and none of these videos has a saved transcript. Try again in about an hour "
+                             "with 📥 Read the rest.")
+    with _LOCK:
+        _JOBS[key]["message"] = f"Claude is picking moments from {have} transcripts…"
+    got = pick_moments(client, title=title, slides=slides, videos=videos, transcripts=transcripts,
+                       focus=topic_words(info.get("phrases") or []))
+    cost = usage_cost(got["usage"]) + usage_cost(plan_usage or {})
+    res = {**info, "blocked": blocked, "videos": videos, "moments": got["moments"], "cost": round(cost, 3),
+           "made": time.time()}
+    p = result_path(project_dir)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps(res, indent=1), encoding="utf-8")
+    with _LOCK:
+        _JOBS[key] = {"state": "done", "error": "", "started": _JOBS[key]["started"],
+                      "message": f"{len(got['moments'])} moments from {have} of {len(videos)} videos with transcripts."
+                                 + (f" YouTube refused transcripts for {blocked} (too many requests from this computer):"
+                                    " press 📥 Read the rest in about an hour for those." if blocked else "")}
+
+
+def _begin(project_dir: Path, message: str) -> str:
     key = str(Path(project_dir).resolve())
     with _LOCK:
         if (_JOBS.get(key) or {}).get("state") == "running":
             raise InterviewError("Already looking for interview clips.")
-        _JOBS[key] = {"state": "running", "message": "Searching YouTube…", "error": "", "started": time.time()}
+        _JOBS[key] = {"state": "running", "message": message, "error": "", "started": time.time()}
+    return key
+
+
+def _fail(key: str, e: Exception) -> None:
+    with _LOCK:
+        _JOBS[key] = {"state": "error", "message": "", "error": str(e)[:300],
+                      "started": (_JOBS.get(key) or {}).get("started", time.time())}
+
+
+def start_find(project_dir: Path, *, search: Callable, client, title: str, slides: list,
+               people: Optional[list] = None, days: int = DEFAULT_DAYS,
+               fetcher: Optional[Callable] = None, sources: Optional[list] = None, topic: str = "",
+               channel_search: Optional[Callable] = None, source_days: int = SOURCE_DAYS,
+               plan_client=None) -> dict:
+    """Run a find in the background. `search(person, q, days)` returns
+    [{id, title, channel, published, seconds}] (newest interviews first).
+    `sources` are channels (links, @handles or names): `channel_search(ref,
+    phrase, days)` returns that channel's videos, the phrase's first.
+    `plan_client` (Claude) turns the script into search phrases and its cited
+    sources: each person is searched on the top phrase too, the top phrases on
+    their own (anyone talking about them), and the sources' channels."""
     people = [p for p in (DEFAULT_PEOPLE if people is None else people) if str(p).strip()][:8]
-    refs = [r for r in (channel_ref(x) for x in sources or []) if r][:6] if channel_search else []
-    if not people and not refs:
-        with _LOCK:
-            _JOBS.pop(key, None)
+    if not people and not sources and not plan_client and not topic:
         raise InterviewError("Name at least one person or source to search.")
+    key = _begin(project_dir, "Working out what to search for…")
     days = max(7, min(365, int(days or DEFAULT_DAYS)))
     source_days = max(30, min(1825, int(source_days or SOURCE_DAYS)))
     topic = re.sub(r"\s+", " ", str(topic or "")).strip()[:120]
@@ -337,49 +572,80 @@ def start_find(project_dir: Path, *, search: Callable, client, title: str, slide
 
     def run():
         try:
+            plan = search_plan(plan_client, title, slides, topic) if (plan_client or topic) else \
+                {"phrases": [], "sources": [], "usage": {}}
+            phrases = plan["phrases"]
+            refs, seen_ref = [], set()
+            for x in list(sources or []) + list(plan["sources"]):
+                r = channel_ref(x)
+                if r and r["value"].lower() not in seen_ref and channel_search:
+                    seen_ref.add(r["value"].lower())
+                    refs.append(r)
+            refs = refs[:8]
+            if not people and not refs and not phrases:
+                raise InterviewError("Name at least one person or source to search.")
             videos, seen = [], set()
-            for q in queries(people):
-                say(f"Searching YouTube for {q['person']}…")
-                for v in (search(q["person"], q["q"], days) or [])[:PER_PERSON]:
-                    if v["id"] in seen:
-                        continue
-                    seen.add(v["id"])
-                    videos.append({**v, "person": q["person"]})
+
+            def add(found, limit, **extra):
+                for v in (found or [])[:limit]:
+                    if v["id"] not in seen:
+                        seen.add(v["id"])
+                        videos.append({**v, **extra})
+            # The topic first (people on it, then anyone on it), then the sources, then people's other interviews.
+            if phrases:
+                for person in people:
+                    say(f"Searching YouTube for {person} on {phrases[0]}…")
+                    add(search(person, f"{person} {phrases[0]}", days), PER_PERSON_TOPIC, person=person, why=phrases[0])
+                for ph in phrases[:TOPIC_SEARCHES]:
+                    say(f"Searching YouTube for {ph}…")
+                    add(search(ph, ph, days), PER_TOPIC, person="", why=ph)
             for ref in refs:
                 say(f"Looking through {ref['label']}'s YouTube channel…")
                 try:
-                    found = channel_search(ref, topic, source_days) or []
+                    found = channel_search(ref, phrases[0] if phrases else topic, source_days) or []
                 except Exception as e:  # noqa: BLE001 - one source missing does not stop the rest
                     say(f"{ref['label']}: {str(e)[:120]}")
                     found = []
-                for v in found[:PER_SOURCE]:
-                    if v["id"] in seen:
-                        continue
-                    seen.add(v["id"])
-                    videos.append({**v, "person": v.get("channel") or ref["label"], "source": ref["label"]})
+                add([{**v, "person": v.get("channel") or ref["label"]} for v in found], PER_SOURCE, source=ref["label"])
+            for q in queries(people):
+                say(f"Searching YouTube for {q['person']}…")
+                add(search(q["person"], q["q"], days), PER_PERSON, person=q["person"])
+            for v in videos:
+                if not v.get("person"):
+                    v["person"] = v.get("channel") or ""
             if not videos:
-                raise InterviewError("YouTube found no recent videos for those people or sources.")
-            cache = Path(project_dir) / "working" / "interviews" / "transcripts"
-            transcripts = {}
-            for n, v in enumerate(videos, 1):
-                say(f"Reading transcripts… {n} of {len(videos)}")
-                transcripts[v["id"]] = fetch_transcript(v["id"], cache, fetcher)
-                v["transcript"] = bool(transcripts[v["id"]])
-            say(f"Claude is picking moments from {sum(1 for v in videos if v['transcript'])} transcripts…")
-            got = pick_moments(client, title=title, slides=slides, videos=videos, transcripts=transcripts)
-            res = {"people": people, "sources": [r["label"] for r in refs], "topic": topic,
-                   "days": days, "videos": videos, "moments": got["moments"],
-                   "cost": usage_cost(got["usage"]), "made": time.time()}
-            p = result_path(project_dir)
-            p.parent.mkdir(parents=True, exist_ok=True)
-            p.write_text(json.dumps(res, indent=1), encoding="utf-8")
-            with _LOCK:
-                _JOBS[key] = {"state": "done", "error": "", "started": _JOBS[key]["started"],
-                              "message": f"{len(got['moments'])} moments from {len(videos)} videos."}
+                raise InterviewError("YouTube found no recent videos for those people, sources or topics.")
+            blocked = _read_transcripts(project_dir, videos, fetcher, say)
+            _pick_and_save(project_dir, key, client, title, slides, videos, blocked,
+                           {"people": people, "sources": [r["label"] for r in refs], "topic": topic,
+                            "phrases": phrases, "days": days}, plan.get("usage"))
         except Exception as e:  # noqa: BLE001 - shown in the tab
-            with _LOCK:
-                _JOBS[key] = {"state": "error", "message": "", "error": str(e)[:300],
-                              "started": (_JOBS.get(key) or {}).get("started", time.time())}
+            _fail(key, e)
 
     threading.Thread(target=run, name="interview-find", daemon=True).start()
+    return job_status(project_dir) or {}
+
+
+def start_more(project_dir: Path, *, client, title: str, slides: list, fetcher: Optional[Callable] = None) -> dict:
+    """📥 Read the rest: the last search's videos whose transcripts YouTube refused
+    are read now (saved ones are free), and Claude picks again from all of them."""
+    last = load_result(project_dir)
+    videos = [dict(v) for v in last.get("videos") or []]
+    if not videos:
+        raise InterviewError("Search first.")
+    key = _begin(project_dir, "Reading the rest of the transcripts…")
+
+    def say(msg):
+        with _LOCK:
+            _JOBS[key]["message"] = msg
+
+    def run():
+        try:
+            blocked = _read_transcripts(project_dir, videos, fetcher, say)
+            info = {k: last.get(k) for k in ("people", "sources", "topic", "phrases", "days")}
+            _pick_and_save(project_dir, key, client, title, slides, videos, blocked, info)
+        except Exception as e:  # noqa: BLE001
+            _fail(key, e)
+
+    threading.Thread(target=run, name="interview-more", daemon=True).start()
     return job_status(project_dir) or {}

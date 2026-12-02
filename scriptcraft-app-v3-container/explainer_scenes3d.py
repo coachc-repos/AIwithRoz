@@ -30,7 +30,8 @@ from typing import Optional
 
 # The kit. Sizes are in stage units: a bot is 1 tall.
 KINDS = {
-    "bot": "a friendly robot (shape: circle, squircle, blob or drop; color: its body colour)",
+    "bot": "a friendly robot: ONLY for an AI agent or a bot (software that does a job for someone), never for "
+           "AI in general, a model, compute, a company or data (shape: circle, squircle, blob or drop; color: its body colour)",
     "person": "a simple standing figure (color: its shirt)",
     "crowd": "five small figures in a cluster (an audience, customers, a team)",
     "house": "a small house (color: its roof)",
@@ -67,6 +68,15 @@ KINDS = {
     "flag": "a flag on a pole (color: the flag; a goal, a finish)",
     "trophy": "a gold trophy (a win; text: an engraving on its plate, 1 or 2 words, or empty)",
     "shield": "a shield (security, safety)",
+    "network": "a neural network: glowing nodes in layers joined by lines (an AI model, training, 'the AI'; not a bot)",
+    "podium": "a winners' podium, 2-1-3 (a ranking; text: the names first to third, separated by commas)",
+    "scoreboard": "a leaderboard on legs (text: 'name score' pairs best first, separated by commas, 2 to 5; only real numbers)",
+    "gauge": "a dial with a needle (speed, a level, a score out of 100; text: the reading, e.g. '78%')",
+    "scale": "a balance scale (a trade-off, weighing two things; text: 'left', 'right' or 'even' for the heavier side)",
+    "target": "a bullseye with an arrow in it (accuracy, hitting the mark, a goal)",
+    "ladder": "a ladder (climbing the ranks, levels, progress; text: a word on the top sign, e.g. '#1')",
+    "mountain": "a peak with snow and a flag on top (a hard goal, the summit, the hardest test)",
+    "medal": "a medal on its ribbon (an award; color: gold #f5b83d, silver #cbd5e1 or bronze #d08a4e; text: on its face)",
     "pin": "a map pin (a place)",
     "arrow_up": "a thick arrow pointing up (growth; color)",
     "arrow_down": "a thick arrow pointing down (a drop; color)",
@@ -422,7 +432,7 @@ def clean_spec(spec: dict) -> dict:
             "lift": _num(o.get("lift"), 0, 3, 0), "size": _num(o.get("size"), 0.4, 2.2, 1),
             "turn": _num(o.get("turn"), -180, 180, 0),
             "color": color if _HEX.match(color) else "",
-            "label": _text(o.get("label"), 28), "text": _text(o.get("text"), 90 if kind == "chart" else 40),
+            "label": _text(o.get("label"), 28), "text": _text(o.get("text"), 90 if kind in ("chart", "scoreboard") else 60 if kind == "podium" else 40),
             "logo": re.sub(r"[^a-z0-9_-]", "", str(o.get("logo") or "").lower())[:30],
             "shape": o.get("shape") if o.get("shape") in SHAPES else "",
             "at": _text(o.get("at"), 80),
@@ -486,6 +496,11 @@ COMPOSITION
 - 3 to 10 objects. One clear hero near the front middle, the others around it. Keep about 1.4 apart; tall things further back. Use the whole stage width.
 - Bring the hero in first, on the section's first few words, so the stage is never empty for long; cue each other object on the first words that name it. Anything not named comes in with the one before it ("+0.4" after).
 - Never draw or describe a brand logo: kind brand with the logo key. Never a real person's likeness: person figures are generic.
+
+THE RIGHT THINGS (user, 2026-11-30: too many bots, be more creative)
+- A bot stands only for an AI agent or a bot: software that does a job for someone, or the video's own named bot. Never use a bot for AI in general, a model, compute, chips, data, a company, a benchmark or a person. If the slide's drawing has bots for something else, replace them with the thing itself.
+- Show the thing itself, in a fitting kit object: an AI model or "the AI" is a network (or a chip, a lightbulb for an idea); compute, GPUs and training are chip, server and datacenter; a score, a test or a benchmark is a chart with its numbers, a scoreboard, a document (the test paper) or a gauge; a ranking is a podium, a ladder or a scoreboard; winning is a trophy or a medal; accuracy is a target; a trade-off is a scale; a hard goal is a mountain or a flag; speed is a gauge or a clock; money is coins, cash or a bank; users and teams are person and crowd; research is magnifier and document; a launch is a rocket; growth or a drop is a chart or an arrow.
+- Be inventive with the kit: build a small metaphor from several objects (a race of cars for a leaderboard, a ladder with people on its rungs, a scale with coins on one side and a clock on the other, a mountain with a flag and a crowd at its foot). Vary: do not give two scenes in a row the same hero kind, and use many different kinds across the video.
 """
 
 
@@ -516,7 +531,7 @@ A slide built as a scene keeps the slide's message: its headline becomes the kic
 """ if n_slides else ""
     props_rule = """
 PROPS
-Also pick 3 to 6 props: kit objects that stand around the board for the whole video, in place of generic houses, so the world fits the topic (this video's bot, its product, the tools, money, a rocket for a launch). Things only: no people, badges, arrows or signs. color: the video's own colours. text: a word or two on a screen, document or shop, else "". logo: a brand key from the context for kind brand, else "". Use a different kind for each prop.
+Also pick 3 to 6 props: kit objects that stand around the board for the whole video, in place of generic houses, so the world fits the topic (its product, the tools, money, a rocket for a launch, a trophy for a contest; a bot only when the video is about an agent or a bot). Things only: no people, badges, arrows or signs. color: the video's own colours. text: a word or two on a screen, document or shop, else "". logo: a brand key from the context for kind brand, else "". Use a different kind for each prop.
 """ if props else "\nPROPS\nReturn an empty props list.\n"
     return f"""TASK: 3D SCENES
 The user picked a 3D look. In it, a section can be built as a small 3D diorama instead of the flat drawing: 3D objects stand on the look's ground (a toy town, a night island, a desk, a pop-up book), come in on the spoken words, carry short labels, and the camera flies down to them. Describe each section as objects from the 3D kit. Every illustrated scene (kind="scene") is built: keep_slide false. Return JSON matching the schema, one entry per section, with the section's id.
@@ -528,9 +543,12 @@ SECTIONS
 """ + "\n\n".join(rows)
 
 
-def make_scenes_3d(project, client, cancel, status, log, *, ids: Optional[list] = None) -> dict:
+def make_scenes_3d(project, client, cancel, status, log, *, ids: Optional[list] = None,
+                   force: bool = False) -> dict:
     """One Claude call: 3D descriptions for the scenes that have none or an old
-    one (or only `ids`). Saves them on the project. Returns the summary."""
+    one (or only `ids`). `force` builds `ids` again even when they are built
+    (🔁 Rebuild all: the newest rules and kit). Saves them on the project.
+    Returns the summary."""
     xv = _xv()
     srcs = scene_sources(project)
     kinds = scene_kinds(project)
@@ -544,8 +562,8 @@ def make_scenes_3d(project, client, cancel, status, log, *, ids: Optional[list] 
         todo = [k for k in srcs if now.get(k) in ("missing", "stale")]
     else:
         now = _raw_status(project)
-        todo = [k for k in srcs if k in ids and now.get(k) in ("missing", "stale")]
-    want_props = not project.data.get("scenes3d_props")
+        todo = [k for k in srcs if k in ids and (force or now.get(k) in ("missing", "stale"))]
+    want_props = force or not project.data.get("scenes3d_props")      # a rebuild picks the props again too
     if not todo:
         return {**summary(project), "message": "The 3D scenes are up to date."}
     compiled = project.compile()

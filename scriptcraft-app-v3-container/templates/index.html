@@ -4072,6 +4072,7 @@
                                     <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
                                         <span id="xv3dInfo" style="flex:1; min-width:200px;"></span>
                                         <button id="xv3dBtn" class="xv-btn small" type="button" onclick="xvBuild3d()" title="One Claude call acts this video out in 3D: its scenes and the slides that suit it become dioramas with objects, labels, cue words and camera moves, and it picks props for the world">✨ Build 3D scenes</button>
+                                        <button id="xv3dRedo" class="xv-btn small" type="button" style="display:none;" onclick="xvRebuild3d()" title="Build every 3D scene again with the newest rules and objects (fewer bots, more of the kit: podiums, scoreboards, gauges, scales, networks...). One Claude call.">🔁 Rebuild all</button>
                                     </div>
                                     <div style="color:#64748b; margin-top:4px;">In a 3D look, Claude builds the scenes and most slides from the narration as 3D dioramas (bots, people, buildings, screens, money, charts…) that come in on the spoken words while the camera flies down to them, and picks props for the world around the board. Quotes, definitions and slides with your own photos, articles or clips stay on the board. To decide yourself, use each slide’s 🧊 3D menu in the slide list: 3D scene or Slide.</div>
                                 </div>
@@ -7453,7 +7454,9 @@ Time management content here...`;
                             broll_table_override: window._currentBrollTable || null,
                             script_filename: window.currentScriptFilename || '',
                             script_dir: (document.getElementById('spsShortenOutputDir')?.value || '').trim(),
-                            script_title: titleOverride || ''
+                            script_title: titleOverride || '',
+                            // The title the page knows (from the cloud): used when the script has no title line.
+                            known_title: window.currentScriptTitle || ''
                         })
                     });
                 };
@@ -8211,6 +8214,11 @@ Time management content here...`;
                         }
                         
                         addProgressMessage(msgText, msgType);
+                    } else if (message.status === 'choose') {
+                        // Hook and title pick (user 2026-12-01): the run waits for it.
+                        progressText.textContent = message.message || '🎯 Pick a hook and a title';
+                        addProgressMessage(message.message || '🎯 Pick a hook and a title', 'info');
+                        openCreatePicker(sessionId, message.choose || {});
                     } else if (message.status === 'complete') {
                         eventSource.close(); stopProgressTimer();
                         const stopBtn = document.getElementById('stopBrollImagesBtn');
@@ -11920,6 +11928,160 @@ Thank you for watching!`;
             load();
         }
 
+        // ---- 🎯 Hook and title pick during Create Script (user 2026-12-01) ----
+        // "every script it generates need to give me three hooks to choose from, I choose which
+        // hook, and it ends up being the FINAL HOOK" + "choose from three titles during script
+        // creation". The run waits on the server until this dialog answers (30 minutes at most).
+        function openCreatePicker(sessionId, data) {
+            const prev = document.getElementById('createPickModal');
+            if (prev) prev.remove();
+            let opts = data || {};
+            const modal = document.createElement('div');
+            modal.id = 'createPickModal';
+            modal.style.cssText = 'position:fixed; inset:0; background:rgba(0,0,0,0.75); z-index:10000; display:flex; align-items:center; justify-content:center; padding:20px;';
+            modal.innerHTML = `
+                <div style="background:#0f172a; border:1px solid #334155; border-radius:10px; max-width:900px; width:100%; max-height:92vh; overflow:auto; padding:20px 22px; color:#e2e8f0; box-sizing:border-box;">
+                    <h2 style="margin:0 0 4px 0; color:#10b981; font-size:1.2em;">🎯 Pick your hook and title</h2>
+                    <p class="cp-intro" style="margin:0 0 14px 0; color:#94a3b8; font-size:0.88em;"></p>
+                    <div style="font-weight:600; color:#cbd5e1; margin-bottom:6px;">Hook (the first 15 seconds)</div>
+                    <div class="cp-hooks"></div>
+                    <div style="margin:6px 0 14px;">
+                        <div style="display:flex; justify-content:space-between; color:#94a3b8; font-size:0.85em; margin-bottom:4px;"><span>✏️ The hook that goes in (edit it if you like)</span><span class="cp-hook-len"></span></div>
+                        <textarea class="cp-hook-text" rows="4" style="width:100%; box-sizing:border-box; padding:8px 10px; border-radius:6px; border:1px solid #374151; background:#111827; color:#f9fafb; font-family:inherit; font-size:14px; line-height:1.45;"></textarea>
+                    </div>
+                    <div style="font-weight:600; color:#cbd5e1; margin-bottom:6px;">Title</div>
+                    <div class="cp-titles"></div>
+                    <label style="display:flex; align-items:center; gap:10px; margin-top:6px; padding:9px 12px; background:#1e293b; border:1px solid #334155; border-radius:6px; cursor:pointer;">
+                        <input type="radio" name="cpTitle" value="custom" style="margin:0;">
+                        <input class="cp-title-custom" type="text" maxlength="100" placeholder="Or type your own title" style="flex:1; height:34px; box-sizing:border-box; padding:0 10px; border-radius:6px; border:1px solid #374151; background:#111827; color:#f9fafb; font-size:14px;">
+                        <span class="cp-title-len" style="color:#64748b; font-size:0.8em; min-width:48px; text-align:right;"></span>
+                    </label>
+                    <div style="display:flex; gap:8px; justify-content:flex-end; margin-top:16px; flex-wrap:wrap;">
+                        <button type="button" class="tg-btn tg-btn-secondary cp-more" style="margin-right:auto;" title="Claude writes three new hooks and three new titles (about 10¢)">↻ 3 more of each</button>
+                        <button type="button" class="tg-btn tg-btn-secondary cp-skip" title="Keep the writer's hook and your working title">Skip</button>
+                        <button type="button" class="tg-btn tg-btn-primary cp-apply">✅ Use these</button>
+                    </div>
+                    <div class="cp-status" style="margin-top:10px; font-size:0.85em; color:#94a3b8; min-height:1.1em;"></div>
+                </div>`;
+            document.body.appendChild(modal);
+            const $ = (sel) => modal.querySelector(sel);
+            const status = (color, text) => { $('.cp-status').style.color = color; $('.cp-status').textContent = text; };
+            // Before the writer (Pro one-pass, user 2026-12-01): the script is built around the pick.
+            $('.cp-intro').innerHTML = opts.before
+                ? 'Pick these first. The writer then builds the whole script around them: it opens on your hook <b>word for word</b> as the <b>FINAL HOOK</b> and delivers what your title promises. The run waits for you.'
+                : 'The script is written. The hook you pick becomes its <b>FINAL HOOK</b> (with its own image prompt), and the title you pick becomes its title, before the YouTube details, thumbnails and B-roll are made. The run waits for you.';
+            if (opts.before) $('.cp-skip').title = 'Let the writer write its own hook, and keep your working title';
+            const wpm = (typeof HEYGEN_WPM === 'number' && HEYGEN_WPM > 0) ? HEYGEN_WPM : 175;
+            const words = (t) => (t || '').trim().split(/\s+/).filter(Boolean).length;
+            const hookLen = () => {
+                const n = words($('.cp-hook-text').value);
+                $('.cp-hook-len').textContent = n ? (n + ' words · ~' + Math.round(n / wpm * 60) + ' s') : '';
+                $('.cp-hook-len').style.color = (n && (n < 35 || n > 60)) ? '#fbbf24' : '#94a3b8';
+            };
+            const pickHook = (k) => {
+                const hooks = opts.hooks || [];
+                $('.cp-hook-text').value = k >= 0 ? ((hooks[k] || {}).text || '') : (opts.current_hook || '');
+                hookLen();
+            };
+            const render = () => {
+                const hooks = opts.hooks || [];
+                $('.cp-hooks').innerHTML = hooks.map((h, i) => `
+                    <label style="display:block; margin-bottom:8px; padding:10px 12px; background:#1e293b; border:1px solid #334155; border-radius:6px; cursor:pointer;">
+                        <div style="display:flex; align-items:center; gap:10px; margin-bottom:6px;">
+                            <input type="radio" name="cpHook" value="${i}" ${i === 0 ? 'checked' : ''} style="margin:0;">
+                            <b style="color:#38bdf8;">${escapeHtml(String(h.angle || ('Option ' + (i + 1))).toUpperCase())}</b>
+                            <span style="color:#94a3b8; font-size:0.85em;">${words(h.text)} words · ~${Math.round(words(h.text) / wpm * 60)} s</span>
+                        </div>
+                        <div style="white-space:pre-wrap; color:#e2e8f0; font-size:0.95em; line-height:1.5;">${escapeHtml(h.text || '')}</div>
+                        ${h.payoff ? `<div style="margin-top:4px; color:#64748b; font-size:0.82em;">Pays off: ${escapeHtml(h.payoff)}</div>` : ''}
+                    </label>`).join('')
+                    + (opts.current_hook ? `
+                    <label style="display:block; margin-bottom:8px; padding:8px 12px; background:#111827; border:1px dashed #334155; border-radius:6px; cursor:pointer;">
+                        <div style="display:flex; align-items:center; gap:10px;">
+                            <input type="radio" name="cpHook" value="-1" style="margin:0;">
+                            <b style="color:#94a3b8;">KEEP THE WRITER'S HOOK</b>
+                        </div>
+                        <div style="margin-top:4px; color:#94a3b8; font-size:0.88em; line-height:1.45;">${escapeHtml(opts.current_hook)}</div>
+                    </label>` : '');
+                const titles = opts.titles || [];
+                $('.cp-titles').innerHTML = titles.map((t, i) => `
+                    <label style="display:block; margin-bottom:8px; padding:9px 12px; background:#1e293b; border:1px solid #334155; border-radius:6px; cursor:pointer;">
+                        <div style="display:flex; align-items:center; gap:10px;">
+                            <input type="radio" name="cpTitle" value="${i}" ${i === 0 ? 'checked' : ''} style="margin:0;">
+                            <strong style="flex:1;">${escapeHtml(t.title)}</strong>
+                            <span style="color:${(t.title || '').length > 70 ? '#f87171' : '#64748b'}; font-size:0.8em;">${(t.title || '').length} chars</span>
+                        </div>
+                        ${t.why ? `<div style="margin:3px 0 0 24px; color:#94a3b8; font-size:0.82em;">${escapeHtml(t.why)}</div>` : ''}
+                    </label>`).join('')
+                    + `<label style="display:block; margin-bottom:8px; padding:8px 12px; background:#111827; border:1px dashed #334155; border-radius:6px; cursor:pointer;">
+                        <div style="display:flex; align-items:center; gap:10px;">
+                            <input type="radio" name="cpTitle" value="keep" ${titles.length ? '' : 'checked'} style="margin:0;">
+                            <span style="color:#94a3b8;">Keep <strong style="color:#cbd5e1;">${escapeHtml(opts.current_title || '(none)')}</strong></span>
+                        </div></label>`;
+                modal.querySelectorAll('input[name="cpHook"]').forEach(r => r.addEventListener('change', () => pickHook(+r.value)));
+                pickHook((opts.hooks || []).length ? 0 : -1);
+                if (!(opts.hooks || []).length) { const k = modal.querySelector('input[name="cpHook"][value="-1"]'); if (k) k.checked = true; }
+            };
+            $('.cp-hook-text').addEventListener('input', hookLen);
+            const custom = $('.cp-title-custom');
+            custom.addEventListener('input', () => {
+                modal.querySelector('input[name="cpTitle"][value="custom"]').checked = true;
+                const n = custom.value.trim().length;
+                $('.cp-title-len').textContent = n ? n + ' chars' : '';
+                $('.cp-title-len').style.color = n > 70 ? '#f87171' : '#64748b';
+            });
+            const send = async (body) => {
+                const resp = await fetch('/api/create/' + encodeURIComponent(sessionId) + '/pick', {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+                });
+                const d = await resp.json().catch(() => ({}));
+                if (!resp.ok || !d.success) throw new Error(d.error || ('HTTP ' + resp.status));
+                return d;
+            };
+            $('.cp-more').onclick = async () => {
+                $('.cp-more').disabled = true;
+                status('#94a3b8', '⏳ Claude is writing three new hooks and three new titles…');
+                try {
+                    const d = await send({ action: 'more' });
+                    opts = d.choose || opts;
+                    render();
+                    status('#34d399', '✅ Three new hooks and titles.');
+                } catch (err) {
+                    status('#f87171', '❌ ' + err.message);
+                } finally {
+                    $('.cp-more').disabled = false;
+                }
+            };
+            const finish = async (body, msg) => {
+                modal.querySelectorAll('button').forEach(b => b.disabled = true);
+                try {
+                    await send(body);
+                    if (typeof addProgressMessage === 'function') addProgressMessage(msg, 'success');
+                    modal.remove();
+                } catch (err) {
+                    status('#f87171', '❌ ' + err.message);
+                    modal.querySelectorAll('button').forEach(b => b.disabled = false);
+                }
+            };
+            $('.cp-skip').onclick = () => finish({ action: 'pick', hook_index: -1, hook: '', title: '' },
+                                                 opts.before ? '⏭ The writer writes its own hook; your title stays.'
+                                                             : '⏭ Keeping the writer’s hook and your title.');
+            $('.cp-apply').onclick = () => {
+                const hr = modal.querySelector('input[name="cpHook"]:checked');
+                const k = hr ? +hr.value : -1;
+                const hook = $('.cp-hook-text').value.trim();
+                if (!hook) { status('#fbbf24', 'The hook is empty. Pick one or type it.'); return; }
+                const tr = modal.querySelector('input[name="cpTitle"]:checked');
+                let title = '';
+                if (tr && tr.value === 'custom') title = custom.value.trim();
+                else if (tr && tr.value !== 'keep') title = ((opts.titles || [])[+tr.value] || {}).title || '';
+                if (tr && tr.value === 'custom' && !title) { status('#fbbf24', 'Type your title, or pick one.'); return; }
+                finish({ action: 'pick', hook_index: k, hook: hook, title: title },
+                       '🎯 Hook and title picked' + (title ? ': “' + title + '”' : '') + '. The run goes on.');
+            };
+            render();
+        }
+
         function openHookPickerModal(hooks, scriptTitle, originalScript, hookLabels) {
             // Tear down any previous instance
             const prev = document.getElementById('hookPickerModal');
@@ -14346,6 +14508,11 @@ Thank you for watching!`;
             if (!r.success) { const m = document.getElementById('xvIvMsg'); if (m) { m.style.color = '#f87171'; m.textContent = r.error || 'Could not start.'; } return; }
             _xvIvRender(); _xvIvPoll();
         }
+        async function xvIvMore() {
+            const r = await _xvIvCall({ action: 'more' });
+            if (!r.success) { const m = document.getElementById('xvIvMsg'); if (m) { m.style.color = '#f87171'; m.textContent = r.error || 'Could not start.'; } return; }
+            _xvIvRender(); _xvIvPoll();
+        }
         async function xvIvClip(k, mode) {
             const m = (((_xvIv.st || {}).result || {}).moments || [])[k];
             if (!m) return;
@@ -14373,7 +14540,7 @@ Thank you for watching!`;
             const sources = _xvIv.sources !== undefined ? _xvIv.sources : (res.sources || d.sources || []).join(', ');
             const topic = _xvIv.topic !== undefined ? _xvIv.topic : (res.topic || d.topic || '');
             let h = '<div class="xv-item"><span class="xv-label">🎙️ Interview and source clips for this script</span>'
-                + '<div style="color:#94a3b8; font-size:0.95em; margin:3px 0 8px; line-height:1.45;">Finds recent interviews by these people, and videos on the topic from the sources’ own YouTube channels, reads their transcripts, and lists the moments that fit your slides: the exact words, who says them, and where. One click downloads just that moment and puts it on the slide (under your narration) or right after it as a video slide (your narration pauses and they speak). Then 🔊 sets its volume and ⏪ ⏩ gets more of it to trim. Claude costs about 20–50¢ a search.</div>'
+                + '<div style="color:#94a3b8; font-size:0.95em; margin:3px 0 8px; line-height:1.45;">Claude reads the script for its main topics and the sources it cites. Then it finds these people’s recent interviews (on the topic too), videos of anyone talking about the topic, and the sources’ own YouTube channels, reads their transcripts, and lists the moments that fit your slides: the exact words, who says them, and where. One click downloads just that moment and puts it on the slide (under your narration) or right after it as a video slide (your narration pauses and they speak). Then 🔊 sets its volume and ⏪ ⏩ gets more of it to trim. Claude costs about 20–50¢ a search.</div>'
                 + '<div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;"><span style="color:#94a3b8;">🧑 People</span>'
                 + '<input id="xvIvPeople" class="xv-input" style="flex:1; min-width:240px;" value="' + _xvEsc(people) + '" placeholder="Elon Musk, Dwarkesh Patel, Dario Amodei, Sam Altman"' + (running ? ' disabled' : '') + '>'
                 + '<select id="xvIvDays" class="xv-input" style="width:auto;"' + (running ? ' disabled' : '') + '>'
@@ -14382,10 +14549,17 @@ Thank you for watching!`;
                 + '<span style="color:#94a3b8;">📺 Sources</span><input id="xvIvSources" class="xv-input" style="flex:1; min-width:240px;" value="' + _xvEsc(sources)
                 + '" title="YouTube channels of the sources the script cites: a channel link (https://www.youtube.com/@ArtificialAnalysisAI), an @handle, or a name. Their own videos on the topic are searched (the last year)." placeholder="https://www.youtube.com/@ArtificialAnalysisAI, Epoch AI"' + (running ? ' disabled' : '') + '></div>'
                 + '<div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin-top:6px;">'
-                + '<span style="color:#94a3b8;">🏷️ Topic</span><input id="xvIvTopic" class="xv-input" style="flex:1; min-width:240px;" value="' + _xvEsc(topic) + '" placeholder="AI benchmarks"' + (running ? ' disabled' : '') + '>'
+                + '<span style="color:#94a3b8;">🏷️ Topic</span><input id="xvIvTopic" class="xv-input" style="flex:1; min-width:240px;" value="' + _xvEsc(topic) + '" title="Optional. Claude reads the script for short search phrases (and the sources it cites); a topic typed here is searched first." placeholder="Optional: Claude picks search phrases from the script (e.g. AI benchmarks)"' + (running ? ' disabled' : '') + '>'
                 + '<button class="xv-btn primary" onclick="xvIvFind()"' + (running ? ' disabled' : '') + '>🔎 Find interview clips</button></div>'
                 + '<div id="xvIvMsg" style="margin-top:6px; color:' + (j.state === 'error' ? '#f87171' : '#94a3b8') + ';">'
                 + (running ? '⏳ ' + _xvEsc(j.message || 'Working…') : (j.state === 'error' ? '❌ ' + _xvEsc(j.error) : (j.state === 'done' ? '✅ ' + _xvEsc(j.message || '') : ''))) + '</div>';
+            // What was searched (user 2026-12-01): the script's phrases and sources, and a retry for refused transcripts.
+            const used = [];
+            if ((res.phrases || []).length) used.push('🏷️ ' + res.phrases.map(_xvEsc).join(' · '));
+            if ((res.sources || []).length) used.push('📺 ' + res.sources.map(_xvEsc).join(' · '));
+            if (used.length) h += '<div style="margin-top:4px; color:#64748b; font-size:0.92em;">Searched: ' + used.join(' &nbsp; ') + '</div>';
+            const missing = (res.videos || []).filter(v => v.transcript === false).length;
+            if (missing && !running) h += '<div style="margin-top:6px;"><button class="xv-btn small" onclick="xvIvMore()" title="Ask YouTube again for the transcripts it refused (saved ones are free), then Claude picks again from all of them">📥 Read the rest (' + missing + ' without a transcript)</button></div>';
             const moments = res.moments || [];
             if (moments.length) {
                 h += '<div style="margin-top:8px; font-weight:600; color:#cbd5e1;">Moments that fit your slides · ' + moments.length
@@ -14680,6 +14854,12 @@ Thank you for watching!`;
                 btn.textContent = info.ready ? '✨ Update 3D scenes' : '✨ Build 3D scenes';
                 btn.disabled = (job || {}).status === 'running';
             }
+            // 🔁 Rebuild all (user 2026-12-01): the built scenes again, with the newest rules and kit.
+            const redo = document.getElementById('xv3dRedo');
+            if (redo) {
+                redo.style.display = built ? '' : 'none';
+                redo.disabled = (job || {}).status === 'running';
+            }
         }
         // The slide row's 3D menu (3D looks only): Auto lets Claude decide when
         // it builds the 3D scenes; 3D scene always builds this slide in 3D;
@@ -14716,6 +14896,20 @@ Thank you for watching!`;
             if (msg) msg.textContent = 'Asking Claude to build the 3D scenes…';
             let d;
             try { d = await _xvPost(_xvApi('/scenes3d'), { title: _xv.title }); }
+            catch (e) { d = { success: false, error: e.message }; }
+            if (!d.success) { if (msg) msg.textContent = d.error || 'Could not start.'; return; }
+            _xv.watch3d = true;
+            _xv.state = d;
+            _xvRenderState(_xv.state);
+        }
+        async function xvRebuild3d() {
+            const ids = Object.entries(((_xv.state || {}).scenes3d || {}).ids || {}).filter(e => e[1] === 'built' || e[1] === 'kept').map(e => e[0]);
+            if (!ids.length) return;
+            if (!confirm('Build all ' + ids.length + ' 3D scenes again with the newest rules and objects? One Claude call (about the cost of the first build).')) return;
+            const msg = document.getElementById('xvLookMsg');
+            if (msg) msg.textContent = 'Asking Claude to build the 3D scenes again…';
+            let d;
+            try { d = await _xvPost(_xvApi('/scenes3d'), { title: _xv.title, slides: ids, rebuild: true }); }
             catch (e) { d = { success: false, error: e.message }; }
             if (!d.success) { if (msg) msg.textContent = d.error || 'Could not start.'; return; }
             _xv.watch3d = true;

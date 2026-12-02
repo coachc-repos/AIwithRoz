@@ -414,7 +414,18 @@ def check_revise_3d() -> None:
 
 
 def check_prompts_and_app() -> None:
+    # Bots only for agents and bots; the thing itself otherwise, from a bigger kit (user 2026-11-30:
+    # "using grok bot icons too much ... only use them when referring to an agent or bot ... be more creative").
+    ref = s3d._reference()
+    assert "A bot stands only for an AI agent or a bot" in ref and "Never use a bot for AI in general" in ref
+    assert "do not give two scenes in a row the same hero kind" in ref
+    for kind in ("network", "podium", "scoreboard", "gauge", "scale", "target", "ladder", "mountain", "medal"):
+        assert kind in s3d.KINDS and kind in s3d.PROP_KINDS, kind
+    assert s3d.KINDS["bot"].startswith("a friendly robot: ONLY for an AI agent or a bot")
+    assert "this video's bot" not in s3d._task([], props=True) and "a bot only when the video is about an agent" in s3d._task([], props=True)
+    assert len(s3d.clean_spec({"objects": [{"key": "lb", "kind": "scoreboard", "text": "Claude 72, GPT-5 61, Gemini 68, Grok 4 70"}]})["objects"][0]["text"]) > 40
     src = (ROOT / APPS[0] / "explainer_video.py").read_text(encoding="utf-8")
+    assert "A bot character stands ONLY for an AI agent or a bot" in src and "never use bots for AI in general" in src
     assert "illustrated vector scenes for about half of the runtime" in src
     assert "scene (illustrated; about half of the runtime" in src
     assert "about a third of the runtime" not in src

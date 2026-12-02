@@ -2110,6 +2110,71 @@
         return merged.concat(keys).sort(function (a, b) { return a.t - b.t; });
     };
     window.__check = check;
+    // One-colour logos and icons (user 2026-12-01: "color the icons black if using a white
+    // background and white on dark background"). A logo was made off-white for the dark
+    // deck; on a light card, a board look or a 3D look's paper it would vanish. Each
+    // one-colour logo is inked once, from what is behind it: black on light, near-white
+    // on dark. Brand colours and two-tone marks (text in a disc) are left as they are.
+    function rgbOf(c) {
+        var m = String(c || '').match(/^#?([0-9a-f]{6})$/i);
+        if (m) return [parseInt(m[1].slice(0, 2), 16), parseInt(m[1].slice(2, 4), 16), parseInt(m[1].slice(4), 16), 1];
+        m = String(c || '').match(/rgba?\(([^)]+)\)/);
+        if (!m) return null;
+        var v = m[1].split(',').map(parseFloat);
+        return [v[0], v[1], v[2], v.length > 3 ? v[3] : 1];
+    }
+    function lumOf(rgb) { return (0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]) / 255; }
+    function lumBehind(el) {
+        for (var e = el.parentElement; e && e !== document.body; e = e.parentElement) {
+            var c = rgbOf(getComputedStyle(e).backgroundColor);
+            if (c && c[3] >= 0.5) return lumOf(c);
+        }
+        return lumOf(rgbOf(CFG.surface) || [9, 12, 18, 1]);
+    }
+    // 'mono' (one ink, not counting its soft edges), or '' (colours, or two tones).
+    function monoTone(img) {
+        var c = document.createElement('canvas'), W = 64, H = 64;
+        c.width = W; c.height = H;
+        var g = c.getContext('2d');
+        try {
+            g.drawImage(img, 0, 0, W, H);
+            var d = g.getImageData(0, 0, W, H).data;
+        } catch (e) { return ''; }
+        var n = 0, sat = 0, light = 0, dark = 0;
+        for (var i = 0; i < d.length; i += 4) {
+            if (d[i + 3] < 128) continue;
+            n++;
+            var mx = Math.max(d[i], d[i + 1], d[i + 2]), mn = Math.min(d[i], d[i + 1], d[i + 2]);
+            sat += (mx - mn) / 255;
+            var l = (0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]) / 255;
+            if (l > 0.7) light++; else if (l < 0.3) dark++;
+        }
+        if (n < 12 || sat / n > 0.12) return '';
+        return (light / n > 0.85 || dark / n > 0.85) ? 'mono' : '';
+    }
+    window.__xvMonoTone = monoTone;
+    function inkLogos() {
+        var jobs = [];
+        Array.prototype.forEach.call(document.querySelectorAll('img.logo, img[data-logo]'), function (img) {
+            if (img.hasAttribute('data-logo-missing') || !img.complete || !(img.naturalWidth > 0)) return;
+            if (monoTone(img) !== 'mono') return;
+            var light = lumBehind(img) > 0.55;
+            var k = Math.max(1, 600 / Math.max(img.naturalWidth, img.naturalHeight));
+            var c = document.createElement('canvas');
+            c.width = Math.round(img.naturalWidth * k);
+            c.height = Math.round(img.naturalHeight * k);
+            var g = c.getContext('2d');
+            g.drawImage(img, 0, 0, c.width, c.height);
+            g.globalCompositeOperation = 'source-in';
+            g.fillStyle = light ? '#111418' : '#f2f4f8';
+            g.fillRect(0, 0, c.width, c.height);
+            img.style.filter = '';              // the inked picture replaces a white-SVG filter
+            img.setAttribute('data-ink', light ? 'dark' : 'light');
+            img.src = c.toDataURL('image/png');
+            if (img.decode) jobs.push(img.decode().catch(function () {}));
+        });
+        return Promise.all(jobs);
+    }
     window.__ready = (document.fonts ? document.fonts.ready : Promise.resolve()).then(function () {
         var pending = Array.prototype.map.call(document.images, function (img) {
             return img.decode ? img.decode().catch(function () {}) : null;
@@ -2121,7 +2186,7 @@
             pending.push(img.decode ? img.decode().catch(function () {}) : null);
         });
         return Promise.all(pending);
-    }).then(function () { slides.forEach(prep); seek(0); return true; });
+    }).then(inkLogos).then(function () { slides.forEach(prep); seek(0); return true; });
 
     if (MODE === 'preview') {
         fit();
