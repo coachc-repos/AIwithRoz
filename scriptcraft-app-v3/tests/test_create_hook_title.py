@@ -126,8 +126,26 @@ def check_options() -> None:
     user = fake.calls[0]["messages"][0]["content"]
     assert "CURRENT HOOK:\nBenchmarks are a scoreboard." in user and "BRIEF:\nArtificial Analysis index" in user
     assert "THREE different hooks" in fake.calls[0]["system"] and "NO contractions" in fake.calls[0]["system"]
+    # The hook enforcer (PR #32) and the episode's hook length (PR #28) are in the same prompt, and
+    # every option comes back with the enforcer's verdict.
+    sp = hto.system_prompt(True)
+    assert "THE HOOK ENFORCER" in sp and "Proof-point stack" in sp and sp.index("THE HOOK ENFORCER") < sp.index("PLAIN SPEECH RULES")
+    assert "never as \"I think\"" in sp, "the take is a plain statement, not a hedge in the first 15 seconds"
+    assert "For this episode, write 40-55 spoken words." in sp
+    assert "For this episode, write 25-35 spoken words." in hto.system_prompt(True, "agent")
+    assert all(isinstance(h["check"], dict) and "ok" in h["check"] for h in hooks), hooks
+    good = hto.check_hook("Sixty five is the top score on the Artificial Analysis Index. Google says Gemini four Neon "
+                          "tied it at sixty two. That ranking is misleading. By the end, you will know which test you can trust.")
+    bad = hto.check_hook("I think benchmarks might be broken. This video covers why. Welcome to AI with Roz.")
+    assert good["ok"] and not bad["ok"] and "might" in bad["hedges"] and bad["proof_points"] == 0
+    import web_gui
+    assert web_gui._hook_check_note("Sixty five is the top score on the Artificial Analysis Index. Google says Gemini "
+                                    "four Neon tied it at sixty two. That ranking is misleading.") == ""
+    note = web_gui._hook_check_note("I think benchmarks might be broken. This video covers why.")
+    assert "hook enforcer flags" in note and "0 of 2 proof points" in note and "might" in note, note
     print("ok    options: three hooks (three angles, no dashes, an image prompt with the style tag, duplicates dropped) "
-          "and three titles; Claude sees the writer's hook as the one to beat")
+          "and three titles; Claude sees the writer's hook as the one to beat; the hook enforcer's rules and the "
+          "episode's hook length are in the prompt, and each option carries the enforcer's verdict")
 
 
 def check_pick_flow() -> None:
@@ -329,6 +347,10 @@ def check_dialog() -> None:
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     choose = {"hooks": [{**h, "text": h["text"].replace("—", ",")} for h in (HOOKS[0], HOOKS[1], HOOKS[3])],
               "titles": TITLES, "current_hook": "Old hook.", "current_title": "Working Title"}
+    choose["hooks"][0]["check"] = {"ok": True, "proof_points": 3, "proof_points_needed": 2, "hedges": [],
+                                   "logo_before_payoff": False, "words": 44}
+    choose["hooks"][1]["check"] = {"ok": False, "proof_points": 1, "proof_points_needed": 2, "hedges": ["might"],
+                                   "logo_before_payoff": True, "words": 30}
 
     async def go():
         exe, hn = xv.find_chrome()
@@ -348,6 +370,7 @@ def check_dialog() -> None:
                 hooks: document.querySelectorAll('#createPickModal input[name="cpHook"]').length,
                 titles: document.querySelectorAll('#createPickModal input[name="cpTitle"]').length,
                 text: document.querySelector('#createPickModal .cp-hook-text').value,
+                checks: Array.from(document.querySelectorAll('#createPickModal .cp-hooks label')).map(l => l.textContent.replace(/\s+/g, ' ')),
                 len: document.querySelector('#createPickModal .cp-hook-len').textContent})"""))
             # Pick the third hook, edit it, pick the second title, use them.
             await ch.evaluate("""(() => { const m = document.getElementById('createPickModal');
@@ -372,6 +395,9 @@ def check_dialog() -> None:
         srv.shutdown()
     assert first["hooks"] == 4 and first["titles"] == 5, first                  # 3 + keep; 3 + keep + your own
     assert first["text"] == choose["hooks"][0]["text"] and "words" in first["len"], first
+    assert "✅ Passes the hook rules: 3 proof points" in first["checks"][0], first["checks"][0]
+    assert ("⚠️ Hook rules: 1 of 2 proof points · hedges: might · channel name before the payoff"
+            in first["checks"][1]), first["checks"][1]
     url, body = sent[0]
     assert url.endswith("/api/create/sid-x/pick"), url
     assert body == {"action": "pick", "hook_index": 2, "hook": choose["hooks"][2]["text"] + " You decide.",

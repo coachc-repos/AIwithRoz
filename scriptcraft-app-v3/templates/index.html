@@ -11961,6 +11961,18 @@ Thank you for watching!`;
         // "every script it generates need to give me three hooks to choose from, I choose which
         // hook, and it ends up being the FINAL HOOK" + "choose from three titles during script
         // creation". The run waits on the server until this dialog answers (30 minutes at most).
+        // The hook enforcer's verdict on one option (PR #32: proof points in the first 30 s,
+        // no hedges in the first 15 s, the channel name after the payoff).
+        function _cpCheck(c) {
+            if (!c) return '';
+            if (c.ok) return '<div style="margin-top:4px; color:#34d399; font-size:0.82em;">✅ Passes the hook rules: '
+                + c.proof_points + ' proof points, no hedges</div>';
+            const bits = [];
+            if (c.proof_points < (c.proof_points_needed || 2)) bits.push(c.proof_points + ' of ' + (c.proof_points_needed || 2) + ' proof points');
+            if ((c.hedges || []).length) bits.push('hedges: ' + c.hedges.map(escapeHtml).join(', '));
+            if (c.logo_before_payoff) bits.push('channel name before the payoff');
+            return '<div style="margin-top:4px; color:#fbbf24; font-size:0.82em;">⚠️ Hook rules: ' + bits.join(' · ') + '</div>';
+        }
         function openCreatePicker(sessionId, data) {
             const prev = document.getElementById('createPickModal');
             if (prev) prev.remove();
@@ -12023,6 +12035,7 @@ Thank you for watching!`;
                         </div>
                         <div style="white-space:pre-wrap; color:#e2e8f0; font-size:0.95em; line-height:1.5;">${escapeHtml(h.text || '')}</div>
                         ${h.payoff ? `<div style="margin-top:4px; color:#64748b; font-size:0.82em;">Pays off: ${escapeHtml(h.payoff)}</div>` : ''}
+                        ${_cpCheck(h.check)}
                     </label>`).join('')
                     + (opts.current_hook ? `
                     <label style="display:block; margin-bottom:8px; padding:8px 12px; background:#111827; border:1px dashed #334155; border-radius:6px; cursor:pointer;">

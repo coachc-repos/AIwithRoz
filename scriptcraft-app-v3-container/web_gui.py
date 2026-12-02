@@ -2105,7 +2105,8 @@ async def process_script_creation(session_id, topic, audience, tone,
             if (_is_pro and pro_writer == "classic" and checkboxes.get("pick_hook_title", True)):
                 sys.stdout = original_stdout
                 try:
-                    _picked_first = _create_pick_first(session_id, streamer, topic, description)
+                    _picked_first = _create_pick_first(session_id, streamer, topic, description,
+                                                       hook_words=checkboxes.get("hook_words") or None)
                 finally:
                     sys.stdout = console_capture
                 if _picked_first.get("title"):
@@ -9041,7 +9042,24 @@ def _pick_options_payload(opts: dict, script: str, title: str, before: bool = Fa
             "current_hook": "" if before else _hto.current_hook(script), "current_title": title, "before": before}
 
 
-def _wait_for_pick(session_id: str, streamer, script: str, title: str, brief: str, before: bool):
+def _hook_check_note(text: str) -> str:
+    """'' when the hook passes the hook enforcer (PR #32), else what it flags."""
+    from linedrive_azure.agents import hook_title_options as _hto
+    c = _hto.check_hook(text)
+    if not c or c["ok"]:
+        return ""
+    bits = []
+    if c["proof_points"] < (c.get("proof_points_needed") or 2):
+        bits.append(f"{c['proof_points']} of {c.get('proof_points_needed') or 2} proof points")
+    if c["hedges"]:
+        bits.append("hedges: " + ", ".join(c["hedges"]))
+    if c["logo_before_payoff"]:
+        bits.append("the channel name comes before the payoff")
+    return "⚠️ The hook enforcer flags this hook (" + "; ".join(bits) + "). It is used as you picked it."
+
+
+def _wait_for_pick(session_id: str, streamer, script: str, title: str, brief: str, before: bool,
+                   hook_words=None):
     """Claude's three hooks and three titles, shown in the page; the run waits for the
     pick. Returns {"choice", "options"}, or None (no key, Claude failed, no pick in time)."""
     from linedrive_azure.agents import hook_title_options as _hto
@@ -9054,13 +9072,13 @@ def _wait_for_pick(session_id: str, streamer, script: str, title: str, brief: st
                          + (" from your brief (the script is written around your pick)…" if before
                             else " for you to pick from…"), pct)
     try:
-        opts = _hto.make_options(client, script, title, brief, before=before)
+        opts = _hto.make_options(client, script, title, brief, before=before, hook_words=hook_words)
     except Exception as e:  # noqa: BLE001 - the run goes on without a pick
         logger.warning(f"⚠️ Hook and title options failed: {e}")
         streamer.send_update(f"⚠️ Hook and title options failed ({str(e)[:160]}).", pct)
         return None
     entry = {"event": threading.Event(), "choice": None, "options": opts, "script": script, "title": title,
-             "brief": brief, "before": before}
+             "brief": brief, "before": before, "hook_words": hook_words}
     _CREATE_PICKS[session_id] = entry
     streamer.queue.put(json.dumps({
         "message": "🎯 Pick a hook and a title. The run waits for you.", "progress": pct, "timestamp": time.time(),
@@ -9073,11 +9091,11 @@ def _wait_for_pick(session_id: str, streamer, script: str, title: str, brief: st
     return {"choice": entry["choice"] or {}, "options": entry["options"]}
 
 
-def _create_pick_first(session_id: str, streamer, title: str, brief: str = "") -> dict:
+def _create_pick_first(session_id: str, streamer, title: str, brief: str = "", hook_words=None) -> dict:
     """Before the Pro writer (user 2026-12-01: "focus WAY more on getting the right hook
     and title right before we even finalized the script"): the pick from the brief.
     Returns {"hook": {"text", "payoff"} or None, "title": the picked title or ""}."""
-    got = _wait_for_pick(session_id, streamer, "", title, brief, before=True)
+    got = _wait_for_pick(session_id, streamer, "", title, brief, before=True, hook_words=hook_words)
     if not got:
         return {"hook": None, "title": ""}
     choice, opts = got["choice"], got["options"]
@@ -9087,6 +9105,9 @@ def _create_pick_first(session_id: str, streamer, title: str, brief: str = "") -
     new_title = " ".join(str(choice.get("title") or "").split())[:100]
     if hook:
         streamer.send_update(f"✅ Hook picked ({h.get('angle') or 'your own words'}): {hook[:90]}… The writer opens on it.", 6)
+        note = _hook_check_note(hook)
+        if note:
+            streamer.send_update(note, 6)
     else:
         streamer.send_update("⏭ No hook picked: the writer writes its own.", 6)
     if new_title and new_title != title:
@@ -9111,6 +9132,9 @@ def _create_pick_hook_and_title(session_id: str, streamer, script: str, title: s
         h = (opts.get("hooks") or [])[k] if isinstance(k, int) and 0 <= k < len(opts.get("hooks") or []) else {}
         script = _hto.apply_hook(script, hook, image=h.get("image") or "", verify=h.get("verify") if h else None)
         streamer.send_update(f"✅ Hook picked ({h.get('angle') or 'your own words'}): {hook[:90]}…", 98)
+        note = _hook_check_note(hook)
+        if note:
+            streamer.send_update(note, 98)
     else:
         streamer.send_update("✅ Keeping the writer's hook.", 98)
     new_title = " ".join(str(choice.get("title") or "").split())[:100]
@@ -9137,7 +9161,7 @@ def api_create_pick(session_id):
             return jsonify({"success": False, "error": "Add your Anthropic key in API Keys first."}), 400
         try:
             opts = _hto.make_options(client, entry["script"], entry["title"], entry["brief"],
-                                     before=entry.get("before", False))
+                                     before=entry.get("before", False), hook_words=entry.get("hook_words"))
         except Exception as e:  # noqa: BLE001
             return jsonify({"success": False, "error": str(e)[:300]}), 500
         entry["options"] = opts

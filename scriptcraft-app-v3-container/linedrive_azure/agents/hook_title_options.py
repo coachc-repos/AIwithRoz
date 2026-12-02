@@ -51,10 +51,11 @@ THE CHANNEL'S VOICE: matter of fact. Facts first, then the take, said plainly. T
 
 HOOKS
 The hook is the first thing the viewer hears: about 15 seconds of the host's voice over one still image, before the logo sting. It decides whether they stay.
-- 40 to 55 words.
+- {length}
 - The first sentence has fewer than 12 words and states a concrete fact: a person, a number, a product, or a result. No warm-up.
-- Then the take, in plain words (what the host thinks about that fact), and what the viewer will learn or be able to judge by the end.
-- Open exactly ONE question the video answers later, said plainly (for example "Which of the five tests can you trust? One of them, and I will show you which."). In "payoff", say {payoff}.
+- At least two proof points come first: sentences that each carry a number, a name, or a quote.
+- Then the take, said as a plain statement ("That score is misleading.", "Google is wrong about this."), never as "I think" or "maybe": the opening 15 seconds has no hedges.
+- Open exactly ONE question the video answers later, said plainly. The LAST sentence is the payoff: what the viewer will learn or be able to judge by the end ("By the end, you will know which of the five tests you can trust."). The channel name never comes before it. In "payoff", say {payoff}.
 - Three different angles, one each, named in "angle": "The stakes" (what the viewer wins or loses, in money, time, a job, or trust), "The fact" (the most surprising fact or number), "The take" (the host's opinion on the main question, with the company or person named).
 - Never invent a number, a quote or a claim.
 - Never: a metaphor or a nickname ("the scoreboard lies", "four weapons", "the front door"), "in this video", "welcome", "today we", "imagine", "picture this", "have you ever wondered", "buckle up", "let's dive in", "game changer", "you won't believe", "spoiler", "here is the thing". Not a list of what is coming.
@@ -78,10 +79,50 @@ TITLES
 - why: one short line on the angle."""
 
 
-def system_prompt(before: bool = False) -> str:
-    return SYSTEM.replace("{mode}", _BEFORE if before else _AFTER).replace(
+def _enforcer():
+    """The hook enforcer (PR #32): its rule text and its checker, or (None, None)."""
+    try:
+        from .hook_and_summary_agent_client import enforce_hook, hook_enforcer_prompt_clause
+        return enforce_hook, hook_enforcer_prompt_clause
+    except Exception:
+        return None, None
+
+
+def _length_clause(hook_words=None) -> str:
+    """The episode's hook length (PR #28: 25-35 or 40-55 words; Pro default 40-55)."""
+    try:
+        from .hook_length import HOOK_RANGE_PRO, hook_length_prompt_clause, resolve_hook_words
+        return hook_length_prompt_clause(resolve_hook_words(hook_words, default=HOOK_RANGE_PRO))
+    except Exception:
+        return "40 to 55 words."
+
+
+def system_prompt(before: bool = False, hook_words=None) -> str:
+    out = SYSTEM.replace("{length}", _length_clause(hook_words)).replace("{mode}", _BEFORE if before else _AFTER).replace(
         "{payoff}", "what the script must show to answer it (one line)" if before
         else "where the script answers it (for example \"Chapter 6: the test the experts threw out\")")
+    _check, clause = _enforcer()
+    if clause:
+        # The same opening rules the Process Script hook agent follows and the enforcer checks.
+        out = out.replace("\nPLAIN SPEECH RULES for the hooks:",
+                          "\nTHE HOOK ENFORCER checks every hook against these opening rules: " + clause()
+                          + "\n\nPLAIN SPEECH RULES for the hooks:", 1)
+    return out
+
+
+def check_hook(text: str) -> Optional[dict]:
+    """The enforcer's verdict on one hook, short enough for the picker: ok, proof
+    points found and needed, hedges, the channel name before the payoff, words."""
+    check, _clause = _enforcer()
+    if not check:
+        return None
+    try:
+        r = check(text, hook_words="pro")
+    except Exception:
+        return None
+    return {"ok": bool(r.get("ok")), "proof_points": len(r.get("proof_points") or []),
+            "proof_points_needed": r.get("proof_points_needed"), "hedges": list(r.get("hedges") or [])[:4],
+            "logo_before_payoff": bool(r.get("logo_before_payoff")), "words": r.get("word_count")}
 
 
 _DASHES = [(re.compile(r"(\d)\s*[–—]\s*(\d)"), r"\1 to \2"), (re.compile(r"\s*[—–]\s*"), ", "),
@@ -105,7 +146,7 @@ def _image(prompt: str) -> str:
 
 
 def make_options(client, script: str, title: str, brief: str = "", current: str = "",
-                 before: bool = False) -> dict:
+                 before: bool = False, hook_words=None) -> dict:
     """{"hooks": [{angle, text, payoff, image, verify}], "titles": [{title, why}], "usage"}
     from one Claude call (structured output). before=True: from the title idea and
     the brief, before the script is written (the writer then builds on the pick)."""
@@ -119,7 +160,7 @@ def make_options(client, script: str, title: str, brief: str = "", current: str 
                 + (f"CURRENT HOOK:\n{current}\n\n" if current else "")
                 + f"SCRIPT:\n{(script or '')[:SCRIPT_CHARS]}")
     msg = client.beta.messages.create(
-        model=MODEL, max_tokens=16000, system=system_prompt(before), messages=[{"role": "user", "content": user}],
+        model=MODEL, max_tokens=16000, system=system_prompt(before, hook_words), messages=[{"role": "user", "content": user}],
         thinking={"type": "adaptive"},
         output_config={"effort": EFFORT, "format": {"type": "json_schema", "schema": SCHEMA}})
     if getattr(msg, "stop_reason", "") == "refusal":
@@ -135,7 +176,7 @@ def make_options(client, script: str, title: str, brief: str = "", current: str 
         if t and t.lower() not in seen:
             seen.add(t.lower())
             hooks.append({"angle": re.sub(r"\s+", " ", str(h.get("angle") or "")).strip()[:40],
-                          "text": t, "payoff": str(h.get("payoff") or "").strip()[:200],
+                          "text": t, "payoff": str(h.get("payoff") or "").strip()[:200], "check": check_hook(t),
                           "image": _image(h.get("image")),
                           "verify": [re.sub(r"\s+", " ", str(v)).strip()[:400] for v in (h.get("verify") or []) if str(v).strip()][:4]})
     titles, seen = [], set()
