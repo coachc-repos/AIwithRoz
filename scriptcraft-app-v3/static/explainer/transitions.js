@@ -15,7 +15,9 @@
    right; no flicker). Added 2026-11-25: cube (a 3D cube turn), curl (the old
    slide peels off from the corner), zoom (zoom-through with speed lines),
    liquid (a liquid blob grows over the frame), lightspeed (star streaks to a
-   white flash) and split (panels open up and down). */
+   white flash) and split (panels open up and down). Added 2026-12-02: slam, the
+   opening's own cut (a fast punch-in with a flash and a shockwave; the first slide
+   slams in from the dark). */
 (function () {
     'use strict';
     var W = 1920, H = 1080, TAU = Math.PI * 2;
@@ -893,6 +895,32 @@
             }
         } else if (fx.style === 'curl') {
             if (!incoming) el.style.filter = 'brightness(' + (1 - 0.08 * smooth(p)).toFixed(3) + ')';
+        } else if (fx.style === 'slam') {
+            // The opening's own cut (user 2026-12-02): the old frame rushes at the camera
+            // and whites out; the new one slams in from 1.4x with motion blur, overshoots
+            // a hair below full size, and shakes as it settles. The first slide slams in
+            // from the dark (no old frame).
+            var sw = SWAP_AT.slam;
+            if (incoming) {
+                var si = clamp((p - (sw - 0.04)) / (1 - sw + 0.04), 0, 1);
+                shown = smooth((p - (sw - 0.07)) / 0.09);
+                var land = backOut(si), shake = amp * Math.pow(1 - si, 2.2) * 18;
+                var step2 = Math.floor(p * 46);
+                var jx = (ih(g.sn, step2, 21) - 0.5) * 2 * shake, jy = (ih(g.sn, step2, 22) - 0.5) * 2 * shake;
+                el.style.transform = 'translate(' + jx.toFixed(2) + 'px,' + jy.toFixed(2) + 'px) scale('
+                    + (1.4 - 0.4 * land).toFixed(4) + ')';
+                var bl = 16 * Math.pow(1 - clamp(si / 0.5, 0, 1), 2) * amp;
+                var br = 1 + 1.2 * Math.pow(1 - clamp(si / 0.42, 0, 1), 2) * amp;
+                el.style.filter = (bl > 0.3 ? 'blur(' + bl.toFixed(1) + 'px) ' : '') + 'brightness(' + br.toFixed(3) + ')';
+            } else {
+                var so = smooth(p / sw);
+                shown = 1 - smooth((p - (sw - 0.05)) / 0.06);
+                // From where the opening's camera push left it (no jump back to full size).
+                var base = el.dataset && el.dataset.hookCam === '1' ? (window.__xvHookPush || 1) : 1;
+                el.style.transform = 'scale(' + (base * (1 + 0.38 * so * so * amp)).toFixed(4) + ')';
+                el.style.filter = 'blur(' + (12 * so * so * amp).toFixed(1) + 'px) brightness(' + (1 + 1.5 * so * so * amp).toFixed(3) + ')';
+            }
+            o = shown;
         }
         if (incoming && !NO_PUNCH[fx.style]) {
             // Just after the swap the new slide lands with a small zoom punch and,
@@ -912,7 +940,9 @@
         return clamp(o, 0, 1);
     }
     var SWAP_AT = { glitch: 0.55, paint: 0.6, warp: 0.5, pixel: 0.55, lightleak: 0.48, burn: 0.6, shatter: 0.55,
-                    zoom: 0.45, lightspeed: 0.45, liquid: 0.6, split: 0.6 };
+                    zoom: 0.45, lightspeed: 0.45, liquid: 0.6, split: 0.6, slam: 0.24 };
+    // Ease out past the end and back (a landing with a little overshoot).
+    function backOut(x) { var c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2); }
     var NO_PUNCH = { cube: 1, curl: 1 };
 
     // ------------------------------------------------------------------
@@ -1823,6 +1853,41 @@
         }
         radial(c, W / 2, H / 2, 700, [[0, 'rgba(200,225,255,' + (0.6 * stretch).toFixed(3) + ')'], [1, 'rgba(120,170,255,0)']]);
     }
+    // The opening's slam: speed streaks as the old frame flies at the camera, a white
+    // flash at the cut, then a shockwave ring (white with a gold edge) out from the middle.
+    function drawSlam(ctx, soft, fx, g) {
+        var p = fx.p, amp = fx.amp || 1, sw = SWAP_AT.slam, sn = g.sn;
+        var pre = smooth(p / sw) * (1 - smooth((p - sw) / 0.12));
+        if (pre > 0.02) {
+            ctx.lineCap = 'round';
+            speedLines(ctx, sn, p, 130, 120 + 520 * p, 240 + 760 * pre, [255, 255, 255], GOLD, 0.6 * pre * amp, 3);
+        }
+        var c = soft || ctx;
+        var fl = clamp(1 - Math.abs(p - sw) / 0.11, 0, 1);
+        fl = fl * fl * (3 - 2 * fl);
+        if (fl > 0.01) {
+            c.fillStyle = 'rgba(255,252,244,' + (0.92 * fl * amp).toFixed(3) + ')';
+            c.fillRect(0, 0, W, H);
+        }
+        var q = clamp((p - sw) / 0.55, 0, 1);
+        if (q > 0 && q < 1) {
+            var e = 1 - Math.pow(1 - q, 3), fade = 1 - q, cx = W / 2, cy = H / 2;
+            var R = 60 + e * Math.hypot(W, H) * 0.62;
+            radial(c, cx, cy, R + 60, [[Math.max(0, (R - 140) / (R + 60)), 'rgba(255,230,180,0)'],
+                [R / (R + 60), 'rgba(255,230,180,' + (0.3 * fade * amp).toFixed(3) + ')'], [1, 'rgba(255,230,180,0)']]);
+            ctx.lineWidth = 3 + 24 * fade;
+            ctx.strokeStyle = rgba([255, 244, 224], 0.8 * fade * amp);
+            ctx.beginPath();
+            ctx.arc(cx, cy, R, 0, TAU);
+            ctx.stroke();
+            ctx.lineWidth = 2 + 7 * fade;
+            ctx.strokeStyle = rgba(GOLD, 0.6 * fade * amp);
+            ctx.beginPath();
+            ctx.arc(cx, cy, R * 0.84, 0, TAU);
+            ctx.stroke();
+        }
+        if (fl > 0.05) drawGrain(ctx, 0.3 * fl, Math.floor(p * 30), 1, [0, 0, W, H]);
+    }
     function drawLiquid(ctx, fx, g) {
         var p = fx.p, b = bell(p);
         if (!g.blobs || !g.blobs.length || p > 0.985) return;
@@ -1878,8 +1943,8 @@
         return '';
     }
 
-    var BLEND = { lightleak: 'screen', shatter: 'screen', warp: 'screen', zoom: 'screen', lightspeed: 'screen', cube: 'screen' };
-    var SOFT = { lightleak: 1, shatter: 1, warp: 1, burn: 1, zoom: 1, lightspeed: 1 };
+    var BLEND = { lightleak: 'screen', shatter: 'screen', warp: 'screen', zoom: 'screen', lightspeed: 'screen', cube: 'screen', slam: 'screen' };
+    var SOFT = { lightleak: 1, shatter: 1, warp: 1, burn: 1, zoom: 1, lightspeed: 1, slam: 1 };
     // Overlay resolution. Ink, burn and glitch marks are organic or noisy, so
     // half resolution looks the same at a quarter of the drawing cost.
     var RES = { paint: 0.5, burn: 0.5, glitch: 0.5 };
@@ -1888,7 +1953,7 @@
         current: null,
         prepare: function (slides) {
             var known = { glitch: 1, paint: 1, warp: 1, pixel: 1, lightleak: 1, burn: 1, shatter: 1,
-                          cube: 1, curl: 1, zoom: 1, liquid: 1, lightspeed: 1, split: 1 };
+                          cube: 1, curl: 1, zoom: 1, liquid: 1, lightspeed: 1, split: 1, slam: 1 };
             // In a 3D look, into or out of a built 3D scene the camera flight is the
             // transition, unless the user picked one for that change (data-fx-why manual).
             var film = (window.__EXPLAINER || {}).film || {}, in3d = {};
@@ -1918,11 +1983,11 @@
             return tr;
         },
         active: function (slides, t) {
-            for (var i = 1; i < slides.length; i++) {
+            for (var i = 0; i < slides.length; i++) {
                 var s = slides[i];
-                if (!s.fx) continue;
+                if (!s.fx || (i === 0 && s.fx !== 'slam')) continue;   // only the opening's slam starts from the dark
                 if (t >= s.t0 && t < s.t0 + s.fxDur - 1e-4) {
-                    return { inn: s, out: slides[i - 1], p: (t - s.t0) / s.fxDur, style: s.fx, amp: s.fxAmp || 1,
+                    return { inn: s, out: i ? slides[i - 1] : null, p: (t - s.t0) / s.fxDur, style: s.fx, amp: s.fxAmp || 1,
                         dur: s.fxDur, seed: s.el.id || ('fx' + i), chapter: !!s.fxChapter };
                 }
             }
@@ -1973,6 +2038,7 @@
             else if (fx.style === 'lightspeed') drawLightspeed(ctx, soft, fx, g);
             else if (fx.style === 'liquid') drawLiquid(ctx, fx, g);
             else if (fx.style === 'split') drawSplit(ctx, fx, g);
+            else if (fx.style === 'slam') drawSlam(ctx, soft, fx, g);
             if (fx.style === 'pixel') extraPixel(ctx, fx, g);
             else if (fx.style === 'glitch') extraGlitch(ctx, fx, g);
             else if (fx.style === 'paint') extraInk(ctx, fx, g);
@@ -1980,7 +2046,7 @@
             else if (fx.style === 'warp') extraWarp(ctx, soft, fx, g);
             else if (fx.style === 'burn') extraBurn(ctx, soft, fx, g);
             else if (fx.style === 'shatter') extraStrobe(ctx, soft, fx, g);
-            if (!NO_PUNCH[fx.style] && fx.style !== 'lightspeed') swapFlare(soft || ctx, fx, g.sn);
+            if (!NO_PUNCH[fx.style] && fx.style !== 'lightspeed' && fx.style !== 'slam') swapFlare(soft || ctx, fx, g.sn);
             if (fx.chapter) chapterPunch(soft || ctx, fx);
             if (soft && soft !== ctx) soft.restore();
             ctx.restore();

@@ -1371,7 +1371,44 @@ def _head_of_script(text: str) -> str:
     return (text or "")[:m.start()] if m else (text or "")
 
 
-def _ensure_title_heading(text: str, title: str) -> str:
+def _title_norm(v: str) -> str:
+    return re.sub(r"\s+", " ", re.sub(r"[*_#`]+", "", v or "")).strip().lower()
+
+
+def _opens_on_title_heading(text: str, title: str) -> bool:
+    """The script's first line (after the id lines) is its '# Title' heading."""
+    for ln in (text or "").split("\n")[:40]:
+        st = ln.strip()
+        if not st or _SCRIPT_ID_RE.match(ln) or _SCRIPT_VERSION_RE.match(ln):
+            continue
+        head = re.match(r"^#{1,6}\s+(.*)$", st)
+        return bool(head and _title_norm(head.group(1)) == _title_norm(title))
+    return False
+
+
+def _dedupe_title_heading(text: str, title: str) -> str:
+    """Keep the first '# Title' heading and drop later copies of the same heading
+    (with the blank line after each)."""
+    want = _title_norm(title)
+    if not want:
+        return text
+    out, seen, skip_blank = [], False, False
+    for ln in (text or "").split("\n"):
+        head = re.match(r"^\s*#{1,6}\s+(.*)$", ln)
+        if head and _title_norm(head.group(1)) == want:
+            if seen:
+                skip_blank = True
+                continue
+            seen = True
+        elif skip_blank and not ln.strip():
+            skip_blank = False
+            continue
+        skip_blank = False
+        out.append(ln)
+    return "\n".join(out)
+
+
+def _ensure_title_heading_once(text: str, title: str) -> str:
     """Keep a '# Title' heading at the top of a processed script.
 
     The voiceovers and explainer projects are found by the script's title. On
@@ -1399,6 +1436,15 @@ def _ensure_title_heading(text: str, title: str) -> str:
             return "\n".join(lines)
         break
     return f"# {title}\n\n" + (text or "").lstrip()
+
+
+def _ensure_title_heading(text: str, title: str) -> str:
+    """One '# Title' heading at the top (see _ensure_title_heading_once), and no
+    later copy of it (2026-12-02: Process Script's bold title line became one)."""
+    title = (title or "").strip()
+    if not title or title == "Untitled Script":
+        return text
+    return _dedupe_title_heading(_ensure_title_heading_once(text, title), title)
 
 
 async def _save_script_md_and_docx(script_title: str, script_content: str) -> tuple[Optional[str], Optional[str]]:
@@ -3836,8 +3882,12 @@ async def process_existing_script(
                 final_output += f"**Host:**\n\n{opening_statement}\n\n"
                 final_output += "---\n\n"
 
-        # Add script title with line break and bold formatting
-        final_output += f"\n**{script_title}**\n\n"
+        # Add script title with line break and bold formatting, unless the script
+        # already opens on its '# Title' heading (since 2026-11-30 it does after
+        # Shorten): the bold line then became a second heading (user 2026-12-02:
+        # "The title is being inserted twice").
+        if not _opens_on_title_heading(cleaned_script, script_title):
+            final_output += f"\n**{script_title}**\n\n"
 
         final_output += cleaned_script
         logger.info(
@@ -5614,6 +5664,64 @@ def _adjacency_prompt_block(adj: list) -> str:
     )
 
 
+def _fetch_topic_youtube_videos(topic: str, limit: int = 12, days: int = 180) -> list:
+    """Recent YouTube videos on `topic`: [{title, channel, published, views}], [] when
+    YouTube cannot be reached (the models also search the web). User 2026-12-02:
+    research the latest videos that already cover the topic, so a few ideas take a
+    distinctive angle that stands out next to them."""
+    from datetime import timezone, timedelta
+    topic = re.sub(r"\s+", " ", str(topic or "")).strip()[:120]
+    if not topic:
+        return []
+    after = (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    base = {"part": "snippet", "q": topic, "type": "video", "relevanceLanguage": "en", "publishedAfter": after}
+    try:
+        items = _yt_data("search", {**base, "order": "relevance", "maxResults": limit}).get("items") or []
+        items += _yt_data("search", {**base, "order": "viewCount", "maxResults": 6}).get("items") or []
+    except Exception as e:  # noqa: BLE001 - the ideas still come; the models search the web
+        logger.info(f"YouTube topic search skipped: {str(e)[:120]}")
+        return []
+    order, snip = [], {}
+    for it in items:
+        vid = (it.get("id") or {}).get("videoId")
+        if vid and vid not in snip:
+            order.append(vid)
+            snip[vid] = it.get("snippet") or {}
+    views = {}
+    if order:
+        try:
+            det = _yt_data("videos", {"part": "statistics", "id": ",".join(order[:50])}).get("items") or []
+            views = {d["id"]: int((d.get("statistics") or {}).get("viewCount") or 0) for d in det}
+        except Exception:
+            views = {}
+    out = []
+    for vid in order[:limit + 6]:
+        sn = snip[vid]
+        out.append({"title": _html_unescape(sn.get("title") or "")[:160], "channel": _html_unescape(sn.get("channelTitle") or "")[:80],
+                    "published": (sn.get("publishedAt") or "")[:10], "views": views.get(vid, 0)})
+    return out[:limit + 6]
+
+
+def _distinctive_block(videos: list, has_topic: bool) -> str:
+    """The ideas prompt's research and its ask for three distinctive takes."""
+    def views(n):
+        return f"{n / 1e6:.1f}M views" if n >= 1e6 else (f"{n / 1e3:.0f}K views" if n >= 1e3 else (f"{n} views" if n else ""))
+    rows = "\n".join(
+        f'  {i}. "{v["title"]}"' + " · ".join([""] + [x for x in (v.get("channel"), v.get("published"), views(v.get("views") or 0)) if x])
+        for i, v in enumerate(videos, 1))
+    have = (("WHAT YOUTUBE ALREADY HAS ON THIS TOPIC (recent videos, pulled just now):\n" + rows + "\n"
+             "Also search the web for any newer YouTube videos on it.\n\n") if videos else
+            ("Search the web for the newest YouTube videos on " + ("this topic" if has_topic else "these trends")
+             + " first, to see what is already out there.\n\n"))
+    return have + (
+        "DISTINCTIVE TAKES: exactly 3 of the 10 ideas must be DISTINCTIVE: a take that none of those videos "
+        "already takes, so this channel's video stands out next to them in search and in suggested videos. Look "
+        "for the question they do not ask, the verdict that goes against them, the test or comparison nobody ran, "
+        "or the viewer they leave out. Same topic, still true and specific, never a gimmick. Mark those 3 with "
+        "\"distinctive\": true and a \"gap\": one line on what the existing videos miss and how this idea fills "
+        "it. The other 7 have \"distinctive\": false and \"gap\": \"\".\n\n")
+
+
 def _fetch_top_youtube_ai_titles(limit: int = 10) -> list:
     """Return the current top AI videos on YouTube as [{title, channel}].
 
@@ -6051,9 +6159,14 @@ def api_ideas_generate():
             "formats and topics, and where it fits, ride the momentum of the "
             "current top AI videos listed"
         )
+    # Distinctive takes (user 2026-12-02): what YouTube already has on the topic, and
+    # three ideas that stand out from it. Without a topic, the top videos above.
+    topic_videos = _fetch_topic_youtube_videos(user_request) if user_request else []
+    distinct_block = _distinctive_block(topic_videos or ([] if has_request else top_videos), has_request)
     user = (
         _adjacency_prompt_block(adjacency) +
         trend_block +
+        distinct_block +
         topic_directive +
         diversity_directive
         + (" — and especially the ADJACENCY TARGETS above"
@@ -6065,11 +6178,12 @@ def api_ideas_generate():
            '<the terms, benchmarks, or steps it walks through>.")\n' if explainer else
            '  "angle": one sentence naming the format + the cold-open hook / why it earns the click, '
            'ending with the news it builds on and that news\'s date (e.g. "Builds on: <news>, <Mon D, YYYY>.")\n')
-        +
+        + '  "distinctive": true for the 3 distinctive takes, otherwise false\n'
+        '  "gap": for a distinctive take, one line on what the existing videos miss; otherwise ""\n'
         "Return only the JSON array."
     )
-    logger.info("💡 Idea generation requested: %r (lane=%s, format=%s, top_youtube=%d, adjacency=%d, doc=%s)",
-                user_request, lane_key, idea_format, len(top_videos), len(adjacency),
+    logger.info("💡 Idea generation requested: %r (lane=%s, format=%s, top_youtube=%d, topic_youtube=%d, adjacency=%d, doc=%s)",
+                user_request, lane_key, idea_format, len(top_videos), len(topic_videos), len(adjacency),
                 idea_doc_name or "-")
 
     # Brainstorm with BOTH Claude Opus 5.5 and Grok (xAI), concurrently, so each
@@ -6081,13 +6195,20 @@ def api_ideas_generate():
 
     def _clean_ideas(raw_text: str, source: str) -> list:
         parsed = _parse_json_array(raw_text)
-        return [
+        ideas = [
             {"title": str(i.get("title", "")).strip(),
              "angle": str(i.get("angle", "")).strip(),
-             "source": source}
+             "source": source,
+             "distinctive": bool(i.get("distinctive")) and str(i.get("distinctive")).lower() != "false",
+             "gap": str(i.get("gap") or "").strip()[:300]}
             for i in parsed
             if isinstance(i, dict) and str(i.get("title", "")).strip()
         ][:10]
+        for i in ideas:
+            if not i["distinctive"]:
+                i["gap"] = ""
+        # The distinctive takes lead each model's list.
+        return sorted(ideas, key=lambda i: not i["distinctive"])
 
     def _gen_claude():
         # Claude gets the PDF as a native document block (best grounding).
@@ -6162,6 +6283,7 @@ def api_ideas_generate():
     return jsonify({
         "success": True, "ideas": clean, "batch_id": batch["id"],
         "top_youtube": top_videos,
+        "topic_youtube": topic_videos,     # what the distinctive takes stand apart from
         "warnings": warnings,
         # Tell the UI whether this batch carries a forwardable source document
         # (present only when text could be extracted — e.g. not a scanned PDF).
@@ -9052,6 +9174,36 @@ def _pick_options_payload(opts: dict, script: str, title: str, before: bool = Fa
             "current_hook": "" if before else _hto.current_hook(script), "current_title": title, "before": before}
 
 
+_APPROVED_HOOKS_KEY = "approved_hooks"      # in the settings file (the cloud keeps it in its settings blob)
+
+
+def _record_hook(final: str, draft: str = "", source: str = "pick") -> None:
+    """Remember a hook the creator chose, edited or wrote (user 2026-12-02: "let's get
+    this right moving forward"). The newest 30 are kept; they teach the next hooks."""
+    final = " ".join(str(final or "").split())
+    draft = " ".join(str(draft or "").split())
+    if len(final.split()) < 8:
+        return
+    try:
+        from linedrive_azure.agents import hook_title_options as _hto
+        settings = _load_scriptcraft_settings()
+        items = [x for x in settings.get(_APPROVED_HOOKS_KEY) or [] if isinstance(x, dict)]
+        items = [x for x in items if _hto._norm(x.get("text") or "") != _hto._norm(final)]
+        items.insert(0, {"text": final, "draft": draft if draft and draft != final else "", "source": source,
+                         "at": datetime.now().strftime("%Y-%m-%d %H:%M")})
+        settings[_APPROVED_HOOKS_KEY] = items[:30]
+        _save_scriptcraft_settings(settings)
+    except Exception as e:  # noqa: BLE001 - learning never blocks a pick
+        logger.warning(f"⚠️ Could not save the hook example: {e}")
+
+
+def _hook_examples() -> dict:
+    """{"approved": [...], "edits": [(draft, final)]} from the saved hooks."""
+    items = [x for x in _load_scriptcraft_settings().get(_APPROVED_HOOKS_KEY) or [] if isinstance(x, dict)]
+    return {"approved": [x["text"] for x in items if x.get("text")][:8],
+            "edits": [(x["draft"], x["text"]) for x in items if x.get("draft") and x.get("text")][:4]}
+
+
 def _hook_check_note(text: str) -> str:
     """'' when the hook passes the hook enforcer (PR #32), else what it flags."""
     from linedrive_azure.agents import hook_title_options as _hto
@@ -9065,6 +9217,8 @@ def _hook_check_note(text: str) -> str:
         bits.append("hedges: " + ", ".join(c["hedges"]))
     if c["logo_before_payoff"]:
         bits.append("the channel name comes before the payoff")
+    for w, n in c.get("repeats") or []:
+        bits.append(f"“{w}” {n} times")
     return "⚠️ The hook enforcer flags this hook (" + "; ".join(bits) + "). It is used as you picked it."
 
 
@@ -9082,7 +9236,8 @@ def _wait_for_pick(session_id: str, streamer, script: str, title: str, brief: st
                          + (" from your brief (the script is written around your pick)…" if before
                             else " for you to pick from…"), pct)
     try:
-        opts = _hto.make_options(client, script, title, brief, before=before, hook_words=hook_words)
+        opts = _hto.make_options(client, script, title, brief, before=before, hook_words=hook_words,
+                                 examples=_hook_examples())
     except Exception as e:  # noqa: BLE001 - the run goes on without a pick
         logger.warning(f"⚠️ Hook and title options failed: {e}")
         streamer.send_update(f"⚠️ Hook and title options failed ({str(e)[:160]}).", pct)
@@ -9185,7 +9340,8 @@ def api_create_pick(session_id):
             return jsonify({"success": False, "error": "Add your Anthropic key in API Keys first."}), 400
         try:
             opts = _hto.make_options(client, entry["script"], entry["title"], entry["brief"],
-                                     before=entry.get("before", False), hook_words=entry.get("hook_words"))
+                                     before=entry.get("before", False), hook_words=entry.get("hook_words"),
+                                     examples=_hook_examples())
         except Exception as e:  # noqa: BLE001
             return jsonify({"success": False, "error": str(e)[:300]}), 500
         entry["options"] = opts
@@ -9201,6 +9357,9 @@ def api_create_pick(session_id):
     except (TypeError, ValueError):
         k = -1
     entry["choice"] = {"hook_index": k, "hook": str(data.get("hook") or ""), "title": title}
+    if entry["choice"]["hook"].strip():
+        hooks = (entry.get("options") or {}).get("hooks") or []
+        _record_hook(entry["choice"]["hook"], (hooks[k] or {}).get("text") if 0 <= k < len(hooks) else "", "pick")
     # What the pick held (user 2026-12-02: a lost pick could not be traced from the logs).
     logger.info(f"🎯 Pick for {session_id}: hook_index={k}, hook {len(entry['choice']['hook'].split())} words, "
                 f"title {title!r}")
@@ -9246,15 +9405,24 @@ def api_script_hooks():
         h = hooks[k] if 0 <= k < len(hooks) else {}
         updated = _hto.switch_hook(script, text, image=h.get("image") or "",
                                    verify=h.get("verify") if h.get("verify") else None)
+        _record_hook(text, h.get("text") or "", "switch")
         logger.info(f"🎯 Switch hook: index {k}, {len(text.split())} words")
         return jsonify({"success": True, "script": updated, "note": _hook_check_note(text), **listing(updated)})
+    if action == "learn":
+        # A hand edit changed the hook: the old one is the draft, the new one the creator's.
+        before = _hto.current_hook(str(data.get("before") or ""))
+        after = _hto.current_hook(script)
+        if after and _hto._norm(after) != _hto._norm(before):
+            _record_hook(after, before, "edit")
+            return jsonify({"success": True, "learned": True})
+        return jsonify({"success": True, "learned": False})
     if action == "generate":
         client = _get_anthropic_client(timeout=300.0)
         if client is None:
             return jsonify({"success": False, "error": "Add your Anthropic key in API Keys first."}), 400
         title = _extract_script_title_for_output(script, fallback=str(data.get("title") or ""))
         try:
-            opts = _hto.make_options(client, script, title, "", before=False)
+            opts = _hto.make_options(client, script, title, "", before=False, examples=_hook_examples())
         except Exception as e:  # noqa: BLE001
             return jsonify({"success": False, "error": str(e)[:300]}), 500
         updated = _hto.with_saved_hooks(script, opts["hooks"], opts["titles"])
@@ -13241,6 +13409,7 @@ def explainer_interviews(pid):
         return jsonify({"success": False, "error": str(e)}), 400
     return jsonify({"success": True, "interviews": {"job": _xi.job_status(p.dir), "result": _xi.load_result(p.dir),
                                                     "defaults": _xi.DEFAULT_PEOPLE, "days": _xi.DEFAULT_DAYS,
+                                                    "people_suggested": _xi.people_for(_xi.load_result(p.dir)),
                                                     # the script's own sources and topic, as a start
                                                     "sources": _xi.suggest_sources(p.data),
                                                     "topic": ""},
@@ -17931,7 +18100,8 @@ def thumbnail_test():
     return render_template("thumbnail_test.html")
 
 
-def _thumbnail_test_worker(session_id, topic, headlines, variations_per_option, engine=None):
+def _thumbnail_test_worker(session_id, topic, headlines, variations_per_option, engine=None,
+                           count=None, styles=None, script_text=""):
     """Background worker: generates test thumbnails and streams progress events."""
     q = thumbnail_test_streams.get(session_id)
 
@@ -17970,14 +18140,19 @@ def _thumbnail_test_worker(session_id, topic, headlines, variations_per_option, 
         thumb_cancel_evt = _threading.Event()
         thumbnail_cancel_events[session_id] = thumb_cancel_evt
 
+        extra = {}
+        if getattr(thumbnail_gen, "engine", "") == "grok":
+            # From the open script's title, on the styles the user picked (2026-12-02).
+            extra = {"count": count, "style_files": styles or None}
         thumbnail_results = thumbnail_gen.generate_all_thumbnails(
             script_title=topic,
-            script_content="Test script content",
+            script_content=script_text or "Test script content",
             youtube_upload_details=None,
             headline_options=headlines or None,
             variations_per_option=variations_per_option,
             progress_callback=_log,
             cancel_check=thumb_cancel_evt.is_set,
+            **extra,
         )
 
         if thumbnail_results and thumbnail_results.get("variations"):
@@ -18038,6 +18213,13 @@ def generate_test_thumbnails():
         variations_per_option = int(
             data.get("variations_per_option") or 0) or None
         engine = (data.get("engine") or "").strip().lower() or None
+        # User 2026-12-02: from the open script's title, on styles already uploaded, 8 to pick from.
+        try:
+            count = max(0, min(16, int(data.get("count") or 0))) or None
+        except (TypeError, ValueError):
+            count = None
+        styles = [str(x) for x in (data.get("styles") or []) if str(x).strip()][:20]
+        script_text = str(data.get("script") or "")[:12000]
 
         session_id = str(uuid.uuid4())
         thumbnail_test_streams[session_id] = _queue.Queue()
@@ -18054,7 +18236,7 @@ def generate_test_thumbnails():
 
         thread = _threading.Thread(
             target=_thumbnail_test_worker,
-            args=(session_id, topic, headlines, variations_per_option, engine),
+            args=(session_id, topic, headlines, variations_per_option, engine, count, styles, script_text),
             daemon=True,
         )
         thread.start()

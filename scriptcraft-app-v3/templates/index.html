@@ -1565,6 +1565,9 @@
             #ideaGenList .idea-num { flex:0 0 auto; width:24px; height:24px; border-radius:50%; background:#6366f1; color:#fff; display:flex; align-items:center; justify-content:center; font-size:0.82em; font-weight:700; }
             #ideaGenList .idea-title { color:#e2e8f0; font-weight:600; font-size:0.95em; }
             #ideaGenList .idea-angle { color:#94a3b8; font-size:0.85em; margin-top:2px; }
+            #ideaGenList .idea-badge { display:inline-block; margin-right:6px; padding:1px 7px; border-radius:999px; background:#f59e0b; color:#111827; font-size:0.72em; font-weight:800; letter-spacing:0.05em; vertical-align:2px; }
+            #ideaGenList .idea-gap { color:#fbbf24; font-size:0.82em; margin-top:3px; }
+            #ideaGenList .idea-card.distinctive { border-color:#b45309; }
         </style>
         <script>
             let _ideaGenState = { ideas: [], selectedIndex: -1, request: '', adjacencyUrls: '', adjacency: [], batches: [], historyLoaded: false, batchId: '', sourceDocName: '' };
@@ -1991,6 +1994,11 @@
                 ta.readOnly = true;
                 const hadId = !!window.currentScriptId;
                 window.currentScript = text;
+                // A changed hook teaches the hook writer (user 2026-12-02); never blocks the save.
+                try {
+                    fetch('/api/script/hooks', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ action: 'learn', script: text, before: before }) }).catch(() => {});
+                } catch (_e) {}
                 try {
                     const d = await _saveScriptCopyToCloud({
                         title: window.currentScriptTitle || '',
@@ -2221,6 +2229,21 @@
                         '<div class="idea-body"><div class="idea-title"></div><div class="idea-angle"></div></div>';
                     card.querySelector('.idea-title').textContent = idea.title || '(untitled)';
                     card.querySelector('.idea-angle').textContent = idea.angle || '';
+                    // A take the latest YouTube videos on the topic do not take (user 2026-12-02).
+                    if (idea.distinctive) {
+                        card.classList.add('distinctive');
+                        const badge = document.createElement('span');
+                        badge.className = 'idea-badge';
+                        badge.textContent = '⭐ DISTINCTIVE';
+                        badge.title = 'A take the latest YouTube videos on this topic do not take';
+                        card.querySelector('.idea-title').prepend(badge);
+                        if (idea.gap) {
+                            const gap = document.createElement('div');
+                            gap.className = 'idea-gap';
+                            gap.textContent = 'Sets it apart: ' + idea.gap;
+                            card.querySelector('.idea-body').appendChild(gap);
+                        }
+                    }
                     listEl.appendChild(card);
                 });
             }
@@ -2265,7 +2288,7 @@
                         const r = await fetch('/api/ideas/describe', {
                             method: 'POST',
                             headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({ title: idea.title, angle: idea.angle, request: _ideaGenState.request, adjacency_urls: _ideaGenState.adjacencyUrls, batch_id: _ideaGenState.batchId, idea_format: (((document.getElementById('ideaGenFormat') || {}).value) || _ideaGenState.ideaFormat || 'auto') })
+                            body: JSON.stringify({ title: idea.title, angle: idea.angle + (idea.gap ? ' What sets it apart: ' + idea.gap : ''), request: _ideaGenState.request, adjacency_urls: _ideaGenState.adjacencyUrls, batch_id: _ideaGenState.batchId, idea_format: (((document.getElementById('ideaGenFormat') || {}).value) || _ideaGenState.ideaFormat || 'auto') })
                         });
                         const data = await r.json();
                         if (!data.success) { statusEl.textContent = '❌ ' + (data.error || 'Failed to write brief'); return; }
@@ -2317,7 +2340,7 @@
                     const r = await fetch('/api/ideas/describe', {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ title: idea.title, angle: idea.angle, request: idea.request, adjacency_urls: _ideaGenState.adjacencyUrls, batch_id: (idea.batchId || _ideaGenState.batchId), idea_format: (_ideaGenState.ideaFormat || 'auto') })
+                        body: JSON.stringify({ title: idea.title, angle: idea.angle + (idea.gap ? ' What sets it apart: ' + idea.gap : ''), request: idea.request, adjacency_urls: _ideaGenState.adjacencyUrls, batch_id: (idea.batchId || _ideaGenState.batchId), idea_format: (_ideaGenState.ideaFormat || 'auto') })
                     });
                     const data = await r.json();
                     if (!data.success) { if (statusEl) statusEl.textContent = '❌ ' + (data.error || 'Failed to write brief'); return; }
@@ -9535,8 +9558,8 @@ Time management content here...`;
                 modal.style.cssText = 'background:#1f2937;color:#f9fafb;border-radius:12px;padding:24px;max-width:520px;width:100%;box-shadow:0 20px 50px rgba(0,0,0,0.5);font-family:inherit;';
                 modal.innerHTML = `
                     <h3 style="margin:0 0 8px 0;font-size:18px;">🖼️ Generate Thumbnails</h3>
-                    <p style="margin:0 0 16px 0;font-size:13px;color:#9ca3af;">Enter up to 3 hook texts. We'll generate 3 thumbnail variations per hook.</p>
-                    <label style="display:block;font-size:12px;color:#9ca3af;margin-bottom:4px;">Topic</label>
+                    <p style="margin:0 0 16px 0;font-size:13px;color:#9ca3af;">Thumbnails for the open script's title, in the styles you pick below. Hook texts are optional: without them, Claude picks the on-image words from the title.</p>
+                    <label style="display:block;font-size:12px;color:#9ca3af;margin-bottom:4px;">Title</label>
                     <input id="thumbHookTopic" type="text" value="${(defaultTopic || '').replace(/"/g, '&quot;')}" style="width:100%;padding:8px 10px;border-radius:6px;border:1px solid #374151;background:#111827;color:#f9fafb;margin-bottom:12px;font-size:14px;" />
                     <label style="display:block;font-size:12px;color:#9ca3af;margin-bottom:4px;">Hook 1</label>
                     <input id="thumbHook1" type="text" placeholder="e.g. AI is taking your job" style="width:100%;padding:8px 10px;border-radius:6px;border:1px solid #374151;background:#111827;color:#f9fafb;margin-bottom:10px;font-size:14px;" />
@@ -9544,6 +9567,20 @@ Time management content here...`;
                     <input id="thumbHook2" type="text" placeholder="(optional)" style="width:100%;padding:8px 10px;border-radius:6px;border:1px solid #374151;background:#111827;color:#f9fafb;margin-bottom:10px;font-size:14px;" />
                     <label style="display:block;font-size:12px;color:#9ca3af;margin-bottom:4px;">Hook 3</label>
                     <input id="thumbHook3" type="text" placeholder="(optional)" style="width:100%;padding:8px 10px;border-radius:6px;border:1px solid #374151;background:#111827;color:#f9fafb;margin-bottom:10px;font-size:14px;" />
+                    <div id="thumbStyleBox" style="margin-bottom:12px;">
+                        <div style="display:flex;align-items:center;gap:10px;margin-bottom:6px;">
+                            <label style="font-size:12px;color:#9ca3af;flex:1;">Styles (your thumbnails; each new one is based on one of these)</label>
+                            <a href="#" id="thumbStyleAll" style="font-size:12px;color:#93c5fd;">All</a>
+                            <a href="#" id="thumbStyleNone" style="font-size:12px;color:#93c5fd;">None</a>
+                        </div>
+                        <div id="thumbStyleGrid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:6px;max-height:230px;overflow:auto;">
+                            <div style="color:#9ca3af;font-size:12px;">⏳ Loading your styles…</div>
+                        </div>
+                    </div>
+                    <label style="display:block;font-size:12px;color:#9ca3af;margin-bottom:4px;">How many</label>
+                    <select id="thumbCount" style="width:100%;height:40px;box-sizing:border-box;padding:0 10px;border-radius:6px;border:1px solid #374151;background:#111827;color:#f9fafb;margin-bottom:12px;font-size:14px;">
+                        <option value="4">4 thumbnails</option><option value="8" selected>8 thumbnails</option><option value="12">12 thumbnails</option>
+                    </select>
                     <label style="display:block;font-size:12px;color:#9ca3af;margin-bottom:4px;">Engine</label>
                     <select id="thumbEngine" style="width:100%;height:40px;box-sizing:border-box;padding:0 10px;line-height:normal;border-radius:6px;border:1px solid #374151;background:#111827;color:#f9fafb;margin-bottom:18px;font-size:14px;">
                         <option value="grok">🎨 Grok Imagine — your channel's thumbnail style</option>
@@ -9562,6 +9599,23 @@ Time management content here...`;
                 modal.querySelector('#thumbHookTheme').onclick = () => { cleanup(); resolve({ mode: 'theme' }); };
                 const engineSel = modal.querySelector('#thumbEngine');
                 try { engineSel.value = localStorage.getItem('scriptcraft_thumbnail_engine') || 'grok'; } catch (_) {}
+                // Your uploaded styles (the channel's reference thumbnails), all picked to start.
+                const grid = modal.querySelector('#thumbStyleGrid');
+                fetch('/api/thumbnails/themes').then(r => r.json()).then(d => {
+                    const themes = (d && d.themes) || [];
+                    grid.innerHTML = themes.length ? themes.map(t => `
+                        <label title="${escapeHtml(t.description || t.file)}" style="position:relative;display:block;cursor:pointer;border:2px solid #2563eb;border-radius:6px;overflow:hidden;">
+                            <img src="${t.url}" alt="" style="display:block;width:100%;aspect-ratio:16/9;object-fit:cover;">
+                            <input type="checkbox" class="thumb-style" value="${escapeHtml(t.file)}" checked style="position:absolute;top:4px;left:4px;width:18px;height:18px;">
+                        </label>`).join('')
+                        : '<div style="color:#fbbf24;font-size:12px;">No styles found here (tools/media/thumbnail_refs is empty). The channel\'s general style is used.</div>';
+                    grid.querySelectorAll('.thumb-style').forEach(cb => cb.addEventListener('change', () => {
+                        cb.parentElement.style.borderColor = cb.checked ? '#2563eb' : '#374151';
+                    }));
+                }).catch(() => { grid.innerHTML = '<div style="color:#fbbf24;font-size:12px;">Could not load your styles.</div>'; });
+                const setAll = (on) => grid.querySelectorAll('.thumb-style').forEach(cb => { cb.checked = on; cb.parentElement.style.borderColor = on ? '#2563eb' : '#374151'; });
+                modal.querySelector('#thumbStyleAll').onclick = (e) => { e.preventDefault(); setAll(true); };
+                modal.querySelector('#thumbStyleNone').onclick = (e) => { e.preventDefault(); setAll(false); };
                 modal.querySelector('#thumbHookGo').onclick = () => {
                     const topic = modal.querySelector('#thumbHookTopic').value.trim() || defaultTopic || 'AI Testing';
                     const engine = engineSel.value || 'grok';
@@ -9571,8 +9625,10 @@ Time management content here...`;
                         modal.querySelector('#thumbHook2').value.trim(),
                         modal.querySelector('#thumbHook3').value.trim(),
                     ].filter(Boolean);
+                    const styles = Array.from(modal.querySelectorAll('.thumb-style:checked')).map(cb => cb.value);
+                    const count = +modal.querySelector('#thumbCount').value || 8;
                     cleanup();
-                    resolve({ topic, hooks, engine });
+                    resolve({ topic, hooks, engine, styles, count });
                 };
                 setTimeout(() => modal.querySelector('#thumbHook1').focus(), 50);
             });
@@ -9581,8 +9637,10 @@ Time management content here...`;
         async function testThumbnails() {
             console.log('🖼️ Thumbnail generation requested...');
 
+            // The open script's title first (user 2026-12-02), then the Create form's topic.
             const topicEl = document.getElementById('createTopic');
-            const defaultTopic = topicEl ? (topicEl.value || '').trim() || 'AI Testing' : 'AI Testing';
+            const defaultTopic = (window.currentScriptTitle || '').trim()
+                || (topicEl ? (topicEl.value || '').trim() : '') || 'AI Testing';
 
             const choice = await _promptThumbnailHooks(defaultTopic);
             if (!choice) {
@@ -9593,9 +9651,9 @@ Time management content here...`;
                 openThumbnailThemeEditor();
                 return;
             }
-            const { topic, hooks, engine } = choice;
-            if (hooks.length === 0) {
-                alert('Please enter at least one hook text.');
+            const { topic, hooks, engine, styles, count } = choice;
+            if (hooks.length === 0 && engine === 'gemini') {
+                alert('Gemini needs at least one hook text. Grok Imagine can work from the title alone.');
                 return;
             }
 
@@ -9611,7 +9669,7 @@ Time management content here...`;
             resultDiv.style.display = 'block';
             resultDiv.innerHTML = `
                 <h3>🖼️ Generating Thumbnails…</h3>
-                <p style="margin:4px 0 8px 0;">Topic: <strong>${topic}</strong> · Hooks: ${hooks.length} × 3 variations</p>
+                <p style="margin:4px 0 8px 0;">Title: <strong>${escapeHtml(topic)}</strong> · ${engine === 'gemini' ? hooks.length + ' hooks × 3 variations' : (count || 8) + ' thumbnails' + (hooks.length ? ' across ' + hooks.length + ' hooks' : ' from the title') + ((styles || []).length ? ' · ' + styles.length + ' styles' : '')}</p>
                 <pre id="thumbLog" style="max-height:280px;overflow:auto;background:#0b1220;color:#e5e7eb;padding:10px;border-radius:6px;font-size:12px;line-height:1.4;white-space:pre-wrap;"></pre>
                 <div id="thumbResultArea" style="margin-top:12px;"></div>
             `;
@@ -9630,7 +9688,10 @@ Time management content here...`;
                         topic: topic,
                         headlines: hooks,
                         variations_per_option: 3,
-                        engine: engine || 'grok'
+                        engine: engine || 'grok',
+                        count: engine === 'gemini' ? 0 : (count || 8),
+                        styles: styles || [],
+                        script: (window.currentScript || '').slice(0, 12000)
                     })
                 });
                 if (!startResp.ok) throw new Error(`Start failed (${startResp.status})`);
@@ -11975,6 +12036,7 @@ Thank you for watching!`;
             if (c.proof_points < (c.proof_points_needed || 2)) bits.push(c.proof_points + ' of ' + (c.proof_points_needed || 2) + ' proof points');
             if ((c.hedges || []).length) bits.push('hedges: ' + c.hedges.map(escapeHtml).join(', '));
             if (c.logo_before_payoff) bits.push('channel name before the payoff');
+            (c.repeats || []).forEach(r => bits.push('“' + escapeHtml(r[0]) + '” ' + r[1] + ' times'));
             return '<div style="margin-top:4px; color:#fbbf24; font-size:0.82em;">⚠️ Hook rules: ' + bits.join(' · ') + '</div>';
         }
         function openCreatePicker(sessionId, data) {
@@ -14708,7 +14770,7 @@ Thank you for watching!`;
             const el = document.getElementById('xvIvBox');
             if (!el) return;
             const d = _xvIv.st || {}, j = d.job || {}, res = d.result || {}, running = j.state === 'running';
-            const people = _xvIv.people !== undefined ? _xvIv.people : (res.people || d.defaults || []).join(', ');
+            const people = _xvIv.people !== undefined ? _xvIv.people : (d.people_suggested || res.people || d.defaults || []).join(', ');
             const days = String(_xvIv.days || res.days || d.days || 90);
             // Sources (user 2026-11-30): the script's own sources' YouTube channels, on its topic.
             const sources = _xvIv.sources !== undefined ? _xvIv.sources : (res.sources || d.sources || []).join(', ');
@@ -14716,7 +14778,7 @@ Thank you for watching!`;
             let h = '<div class="xv-item"><span class="xv-label">🎙️ Interview and source clips for this script</span>'
                 + '<div style="color:#94a3b8; font-size:0.95em; margin:3px 0 8px; line-height:1.45;">Claude reads the script for its main topics and the sources it cites. Then it finds these people’s recent interviews (on the topic too), videos of anyone talking about the topic, and the sources’ own YouTube channels, reads their transcripts, and lists the moments that fit your slides: the exact words, who says them, and where. One click downloads just that moment and puts it on the slide (under your narration) or right after it as a video slide (your narration pauses and they speak). Then 🔊 sets its volume and ⏪ ⏩ gets more of it to trim. Claude costs about 20–50¢ a search.</div>'
                 + '<div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;"><span style="color:#94a3b8;">🧑 People</span>'
-                + '<input id="xvIvPeople" class="xv-input" style="flex:1; min-width:240px;" value="' + _xvEsc(people) + '" placeholder="Elon Musk, Dwarkesh Patel, Dario Amodei, Sam Altman"' + (running ? ' disabled' : '') + '>'
+                + '<input id="xvIvPeople" class="xv-input" style="flex:1; min-width:240px;" value="' + _xvEsc(people) + '" placeholder="Elon Musk, Dwarkesh Patel, Dario Amodei, Sam Altman, Lex Fridman"' + (running ? ' disabled' : '') + '>'
                 + '<select id="xvIvDays" class="xv-input" style="width:auto;"' + (running ? ' disabled' : '') + '>'
                 + [[30, 'Last month'], [90, 'Last 3 months'], [180, 'Last 6 months'], [365, 'Last year']].map(o => '<option value="' + o[0] + '"' + (String(o[0]) === days ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select>'
                 + '</div><div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin-top:6px;">'
@@ -15321,7 +15383,7 @@ Thank you for watching!`;
                 if (!cue || clips.some(c => c.slide === m.id && _xvIsClip(c))) return '';
                 return '<div class="xv-scue">🎬 Video cue: ' + _xvEsc(cue.note || 'the script asks for a demo or video here') + '</div>';
             };
-            const fxNames = { glitch: 'Glitch', paint: 'Ink wipe', warp: 'Warp', pixel: 'Pixel', lightleak: 'Light leak', burn: 'Film burn', shatter: 'Strobe wipe', cube: 'Cube turn', curl: 'Page curl', zoom: 'Zoom-through', liquid: 'Liquid morph', lightspeed: 'Light speed', split: 'Split panels' };
+            const fxNames = { glitch: 'Glitch', paint: 'Ink wipe', warp: 'Warp', pixel: 'Pixel', lightleak: 'Light leak', burn: 'Film burn', shatter: 'Strobe wipe', cube: 'Cube turn', curl: 'Page curl', zoom: 'Zoom-through', liquid: 'Liquid morph', lightspeed: 'Light speed', split: 'Split panels', slam: 'Slam (the opening)' };
             const gapChip = (prev, m) => {
                 if (!prev) return '';
                 const saved = ((_xv.state.gap_fx || {})[prev.id + '>' + m.id]) || null;
@@ -16421,7 +16483,7 @@ Thank you for watching!`;
             if (!pop) return;
             const frm = btn.dataset.from, to = btn.dataset.to;
             const saved = ((_xv.state.gap_fx || {})[frm + '>' + to]) || { fx: 'auto', dur: 'normal' };
-            const opts = [['auto', 'Auto'], ['none', 'None'], ['glitch', 'Glitch'], ['paint', 'Ink wipe'], ['warp', 'Warp'], ['pixel', 'Pixel'], ['lightleak', 'Light leak'], ['burn', 'Film burn'], ['shatter', 'Strobe wipe'], ['cube', 'Cube turn'], ['curl', 'Page curl'], ['zoom', 'Zoom-through'], ['liquid', 'Liquid morph'], ['lightspeed', 'Light speed'], ['split', 'Split panels']];
+            const opts = [['auto', 'Auto'], ['none', 'None'], ['glitch', 'Glitch'], ['paint', 'Ink wipe'], ['warp', 'Warp'], ['pixel', 'Pixel'], ['lightleak', 'Light leak'], ['burn', 'Film burn'], ['shatter', 'Strobe wipe'], ['cube', 'Cube turn'], ['curl', 'Page curl'], ['zoom', 'Zoom-through'], ['liquid', 'Liquid morph'], ['lightspeed', 'Light speed'], ['split', 'Split panels'], ['slam', 'Slam (the opening)']];
             const durs = [['short', 'Short'], ['normal', 'Normal'], ['long', 'Long']];
             pop.innerHTML = '<div style="font-weight:700; color:#e2e8f0; margin-bottom:6px;">' + _xvEsc(frm) + ' → ' + _xvEsc(to) + '</div>'
                 + '<select id="xvGapFx" class="xv-input" style="width:100%; margin-bottom:6px;">' + opts.map(o => '<option value="' + o[0] + '"' + ((saved.fx || 'auto') === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select>'

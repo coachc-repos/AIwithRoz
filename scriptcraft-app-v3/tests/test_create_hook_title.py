@@ -409,6 +409,64 @@ def check_saved_and_switch() -> None:
           "too); 🎯 Switch hook puts one in (its image and VERIFY lines) and saves the one it replaces; six more on request")
 
 
+def check_hook_craft_and_learning() -> None:
+    """User 2026-12-02: "The hooks are still not great. For example the word 'scores' is repeated
+    over and over again ... you need to do more research on what will work and let's get this
+    right moving forward. It should be to the point but it still needs to flow, be punchy, and a
+    bit clever without being corny"."""
+    import web_gui
+    draft, fixed = hto.SEED_EXAMPLES["edits"][0]
+    assert hto.repeated_words(draft) == [["scores", 4]] and hto.repeated_words(fixed) == []
+    c = hto.check_hook(draft)
+    assert not c["ok"] and c["repeats"] == [["scores", 4]], c
+    assert "“scores” 4 times" in web_gui._hook_check_note(draft)
+    sp = hto.system_prompt(True)
+    for want in ("HOOK CRAFT", "Confirm the click", "the \"wait, what?\" moment", "a short punch of two to five words",
+                 "Use a content word at most twice", "Clever, never corny", "works on mute",
+                 "the four hook killers", "HOOKS THIS CREATOR WROTE OR APPROVED", "WHAT THE CREATOR CHANGED", fixed):
+        assert want in sp, want
+    assert sp.index("HOOK CRAFT") < sp.index("PLAIN SPEECH RULES")
+    mine = hto.system_prompt(True, examples={"approved": ["A brand new approved hook with enough words in it here."],
+                                             "edits": [("old draft words", "new final words")]})
+    assert mine.index("A brand new approved hook") < mine.index(fixed), "the creator's newest come first"
+    # A hook that leans on one word is rewritten by one short call; the others stay.
+    calls = []
+
+    class Fixer:
+        def __init__(self):
+            self.beta = SimpleNamespace(messages=SimpleNamespace(create=self.create))
+
+        def create(self, **kw):
+            calls.append(kw)
+            return SimpleNamespace(content=[SimpleNamespace(type="text", text=json.dumps({"hooks": [fixed]}))],
+                                   usage=SimpleNamespace(input_tokens=5, output_tokens=5))
+    hooks = [{"angle": "The claim", "text": draft, "image": "pic"}, {"angle": "The fit", "text": "A clean hook here."}]
+    out = hto.repair_repeats(Fixer(), hooks)
+    assert out[0]["text"] == fixed and out[0]["image"] == "pic" and out[1]["text"] == "A clean hook here."
+    assert len(calls) == 1 and calls[0]["system"] == hto.REPAIR_PROMPT and "(scores, chart)" in calls[0]["messages"][0]["content"]
+    # The creator's picks, switches and hand edits are saved and teach the next round.
+    web_gui._save_scriptcraft_settings({})
+    web_gui._record_hook(fixed, draft, "pick")
+    web_gui._record_hook("Too short.", "", "pick")
+    ex = web_gui._hook_examples()
+    assert ex["approved"] == [fixed] and ex["edits"] == [(draft, fixed)], ex
+    c2 = web_gui.app.test_client()
+    before = "FINAL HOOK:\nHost:\n" + draft + "\n____\n"
+    after = "FINAL HOOK:\nHost:\nYou pay twenty dollars a month for an AI plan. OpenAI and Google sell it with a chart. Few of those numbers are about you.\n____\n"
+    d = c2.post("/api/script/hooks", json={"action": "learn", "script": after, "before": before}).get_json()
+    assert d["learned"] and web_gui._hook_examples()["approved"][0].startswith("You pay twenty dollars")
+    assert not c2.post("/api/script/hooks", json={"action": "learn", "script": after, "before": after}).get_json()["learned"]
+    fake = FakeClaude()
+    web_gui._get_anthropic_client = lambda timeout=None: fake
+    c2.post("/api/script/hooks", json={"script": RAW, "action": "generate"})
+    assert "You pay twenty dollars a month" in fake.calls[-1]["system"], "saved hooks reach the next generation"
+    page = (ROOT / APPS[0] / "templates" / "index.html").read_text(encoding="utf-8")
+    assert "action: 'learn', script: text, before: before" in page and "r[1] + ' times'" in page
+    print("ok    hook craft (confirm the click, the turn, the promise; flow and a short punch; no leaning on one word; "
+          "clever, not corny); repeats flagged and fixed by one short call; the creator's picks, switches and edits "
+          "are saved and teach the next hooks")
+
+
 def check_dialog() -> None:
     import web_gui
     sys.path.insert(0, str(ROOT / APPS[0]))
@@ -529,6 +587,7 @@ if __name__ == "__main__":
     check_direct_voice()
     check_pick_first()
     check_saved_and_switch()
+    check_hook_craft_and_learning()
     check_dialog()
     check_sources()
     print("PASS  three hooks and three titles to pick from when a script is created")

@@ -124,8 +124,51 @@ def check_section_heading_not_a_title() -> None:
           "known title stands in for a missing title line, else the user is asked; a real title line wins")
 
 
+def check_process_keeps_one_heading() -> None:
+    """2026-12-02 (user: "The title is being inserted twice"): Process Script wrote its bold
+    title line above a script that already opened on '# Title' (since Shorten keeps the heading),
+    and the final title check turned the bold line into a second heading."""
+    import asyncio
+    title = "Which AI Benchmarks Matter for You? Explained in 5 Minutes"
+    body = ("# " + title + "\n\nFINAL HOOK:\n**Host:**\nEvery new AI launch comes with a chart of scores.\n"
+            "________\nTitle: " + title + "\nScript-ID: ld-x\nScript-Version: v-1\n________\n"
+            "Heading: Chapter 1 - The Setup\nHost:\nScores are a guide. Read three of them.\n"
+            "Heading: Chapter 2 - Coders\nHost:\nCoders read the coding scores first.\n")
+    out = Path(tempfile.mkdtemp(prefix="title-proc-"))
+    keep = (web_gui._get_run_output_dir, web_gui._persist_version_artifacts)
+    web_gui._get_run_output_dir = lambda t, create=True: out
+    web_gui._persist_version_artifacts = lambda *a, **k: None
+    from linedrive_azure.agents import script_shorten_agent_client as sac
+    keep_shorten = sac.ScriptShortenAgentClient
+
+    class FakeShorten:
+        def __init__(self, *a, **k):
+            pass
+
+        def shorten_to_target(self, script_content, **kw):
+            return {"success": True, "response": script_content}
+    sac.ScriptShortenAgentClient = FakeShorten
+    try:
+        for name, text in (("one heading in", body), ("two headings in", "# " + title + "\n\n" + body)):
+            sid = "title-proc-" + name.replace(" ", "-")
+            web_gui.progress_streams[sid] = web_gui.ProgressStreamer(sid)
+            asyncio.run(web_gui.process_existing_script(sid, text, "general", "direct", "10 minutes",
+                                                        {"shorten_script": True, "shorten_percent": "10"}, "", "", "", ""))
+            res = web_gui.progress_streams[sid].result or {}
+            lines = (res.get("enhanced_script") or "").split("\n")
+            assert lines[0] == "# " + title and sum(1 for ln in lines if ln == "# " + title) == 1, (name, lines[:5])
+            assert any(ln == "Title: " + title for ln in lines), "the metadata Title: line stays"
+    finally:
+        web_gui._get_run_output_dir, web_gui._persist_version_artifacts = keep
+        sac.ScriptShortenAgentClient = keep_shorten
+    assert web_gui._ensure_title_heading("# T\n\n# T\n\nBody", "T") == "# T\n\nBody"
+    assert web_gui._ensure_title_heading("**T**\n\n# T\n\nBody", "T") == "# T\n\nBody"
+    print("ok    Process Script (Shorten) keeps one '# Title' heading; a script that already had two comes out with one")
+
+
 if __name__ == "__main__":
     check_python()
     check_page()
     check_section_heading_not_a_title()
+    check_process_keeps_one_heading()
     print("PASS  script title survives Shorten and a cloud load")

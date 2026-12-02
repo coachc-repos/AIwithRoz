@@ -1646,6 +1646,55 @@
         return r;
     }
 
+    // The opening's camera: a push in over the slide, starting at full size where the
+    // slam leaves it, plus a short punch (2.5%) as each element arrives.
+    var HOOK_PUSH = 0.06, HOOK_HIT = 0.025, HOOK_HIT_S = 0.28, HOOK_BACK_S = 0.35;
+    window.__xvHookPush = 1 + HOOK_PUSH;     // the slam starts the old slide from here (no jump)
+    // The opening's camera moves only a plain full-frame slide: a slide in a spot, or
+    // with a clip, a picture, an article or the presenter on it keeps its geometry.
+    function plainHookSlide(s) {
+        var id = s.el.id;
+        if (CLIP_BY_SLIDE[id] || SLIDE_SPOT[id] || SPOT_PIC[id] || (typeof PIC_EL !== 'undefined' && PIC_EL[id])) return false;
+        if (s.el.getAttribute('data-host') || s.el.querySelector('.photo-spot, video, iframe')) return false;
+        if ((typeof ARTICLES !== 'undefined' ? ARTICLES : []).some(function (a) { return a.slide === id; })) return false;
+        return !SECS.some(function (x) { return +x.t0 < s.t1 && +x.t1 > s.t0; });
+    }
+    // The slam lands on something: when nothing on an opening slide shows by the
+    // middle of its slam, its first reveal (cued in the slide's first second) moves
+    // up to the slam; the others keep their timing (a staggered list stays staggered).
+    function hookPrep(s) {
+        if (s.hook !== undefined) return;
+        s.hook = s.el.dataset.beat === 'hook';
+        s.hookCam = s.hook && plainHookSlide(s);
+        if (s.hookCam) s.el.dataset.hookCam = '1';
+        var items = s.items || [];
+        if (!s.hook || s.fx !== 'slam' || !items.length) return;
+        var land = s.t0 + s.fxDur * 0.5;
+        if (items.some(function (it) { return it.t <= land; })) return;
+        var first = items.reduce(function (m, it) { return it.t < m.t ? it : m; });
+        if (first.t - s.t0 < 1.0) first.t = s.t0 + 0.06;
+    }
+    function hookCam(s, t) {
+        hookPrep(s);
+        if (!s.hookCam) return '';
+        var start = s.t0 + (s.fx ? s.fxDur : 0);
+        var span = Math.max(0.5, s.t1 - start);
+        var k = clamp((t - start) / span, 0, 1);
+        // Into anything but another slam (the chapter card), ease back to full size first.
+        var nx = slides[s.i + 1];
+        var back = nx && nx.fx !== 'slam' ? E.inout(clamp((t - (s.t1 - HOOK_BACK_S)) / HOOK_BACK_S, 0, 1)) : 0;
+        var hit = 0;
+        for (var j = 0; j < (s.items || []).length; j++) {
+            var d = t - s.items[j].t;
+            if (d >= 0 && d < HOOK_HIT_S && s.items[j].t > start - 0.02) {
+                var h = 1 - d / HOOK_HIT_S;
+                hit = Math.max(hit, h * h);
+            }
+        }
+        var sc = 1 + HOOK_PUSH * E.out(k) * (1 - back) + HOOK_HIT * hit;
+        return sc > 1.0005 ? 'scale(' + sc.toFixed(4) + ')' : '';
+    }
+
     var active = [];
     function seek(t) {
         t = clamp(+t || 0, 0, DUR);
@@ -1671,6 +1720,7 @@
         document.body.classList.toggle('film-show-slides', manualBoard);
         vis.forEach(function (s) {
             prep(s);
+            hookPrep(s);
             s.el.classList.add('on');
             if (s.fitBox && !s.fitDone) refitMeasure(s);
             var o = 1, ty = 0;
@@ -1701,6 +1751,12 @@
                     s.el.style.opacity = o >= 1 ? '' : o.toFixed(3);
                     s.el.style.transform = ty ? 'translateY(' + ty.toFixed(2) + 'px)' : '';
                     if (s.secF) { s.el.style.filter = ''; s.secF = false; }
+                }
+                // The opening (data-beat="hook"): the camera keeps pushing in and each
+                // reveal lands with a small punch (user 2026-12-02: faster, more motion).
+                if (!BOARD_DRAWS) {
+                    var hk = hookCam(s, t);
+                    if (hk) s.el.style.transform = ((s.el.style.transform || '') + ' ' + hk).trim();
                 }
             }
             var sp = splitOf(s.el.id);

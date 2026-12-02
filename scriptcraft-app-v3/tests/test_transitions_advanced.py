@@ -53,7 +53,8 @@ def js(name: str) -> str:
 
 
 def check_registry() -> None:
-    assert xv.TRANSITION_STYLES == OLD + NEW, xv.TRANSITION_STYLES
+    # "slam" (2026-12-02) is the opening's own cut, last in the registry.
+    assert xv.TRANSITION_STYLES == OLD + NEW + ("slam",), xv.TRANSITION_STYLES
     for st in xv.TRANSITION_STYLES:
         assert 0.4 < xv.TRANSITION_DURS[st] < 1.4, st
         assert st in xv.SLIDE_FX_CHOICES
@@ -110,7 +111,7 @@ def check_layered_config() -> None:
                    "XVBoard.worldMoves[el.id] ? 'cut'", "s.el.__pane = true;"):
         assert needle in rt, needle
     on = _comp("full", PLAIN)
-    assert on["transition_mode"] == "full" and not any(s.get("fx") for s in on["slides"]), "ordinary changes: no stylized fx"
+    assert on["transition_mode"] == "full" and not any(s.get("fx") for s in on["slides"] if not s.get("hook")), "ordinary changes: no stylized fx (the opening slams, 2026-12-02)"
     cfg = json.loads(xv.page_html(on, mode="render").split("window.__EXPLAINER = ", 1)[1].split(";</script>", 1)[0].replace("<\\/", "</"))
     assert cfg["moves"] is True
     off = _comp("off")

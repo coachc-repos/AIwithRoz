@@ -139,12 +139,14 @@ def load_references(refs_dir: Path = REFS_DIR) -> list[dict]:
 
 def pick_references(concept: dict, refs: list[dict], max_refs: int = MAX_REFERENCES,
                     min_refs: int = 3) -> list[dict]:
-    """2 references that show the host (planned expression first), then layout references,
-    topped up to min_refs with more host references so her likeness stays well anchored."""
+    """The concept's chosen style first (when it has one), then 2 references that show
+    the host (planned expression first), then layout references, topped up to min_refs
+    with more host references so her likeness stays well anchored."""
     expr, layout = concept.get("expression"), concept.get("layout")
-    hosts = [r for r in refs if r["host"]]
+    style = next((r for r in refs if r["file"] == concept.get("style")), None)
+    hosts = [r for r in refs if r["host"] and r is not style]
     hosts.sort(key=lambda r: (r["expression"] != expr, layout not in r["layouts"]))
-    chosen = hosts[:2]
+    chosen = ([style] if style else []) + hosts[:2]
     for r in refs:
         if len(chosen) >= max_refs:
             break
@@ -245,13 +247,41 @@ def _clean_concept(c: dict, option_index: int, hook: str) -> dict:
         "support": str(c.get("support") or ""),
         "background": str(c.get("background") or "deep crimson-red gradient"),
         "why": str(c.get("why") or ""),
+        "style": str(c.get("style") or "").strip(),
     }
 
 
-def fallback_concepts(options: list, per_option: int) -> list[dict]:
+def _counts(options: list, per_option: int, count: int = 0) -> list:
+    """Thumbnails per hook text: `count` in all, spread evenly, or per_option each."""
+    n = max(1, len(options))
+    if count and count > 0:
+        return [count // n + (1 if i < count % n else 0) for i in range(n)]
+    return [per_option] * n
+
+
+def assign_styles(concepts: list, styles: list) -> list:
+    """Every concept gets one of the chosen styles (a reference thumbnail file):
+    Claude's choice when it named a real one, otherwise the next style in turn, so
+    the set covers the styles before repeating any."""
+    names = [r["file"] for r in styles or []]
+    if not names:
+        return concepts
+    used = [c.get("style") for c in concepts if c.get("style") in names]
+    turn = [n for n in names if n not in used] + names
+    k = 0
+    for c in concepts:
+        if c.get("style") not in names:
+            c["style"] = turn[k % len(turn)]
+            k += 1
+    return concepts
+
+
+def fallback_concepts(options: list, per_option: int, counts: list = None) -> list[dict]:
     """Concepts without Claude: rotate layouts, expressions and sides for each hook."""
     out = []
+    counts = counts or [per_option] * len(options)
     for oi, hook in enumerate(options, 1):
+        per_option = counts[oi - 1]
         words = (hook or "").split()
         text = " ".join(words[:4]).upper()
         has_number = any(ch.isdigit() for ch in text)
@@ -266,7 +296,7 @@ def fallback_concepts(options: list, per_option: int) -> list[dict]:
 
 
 def plan_concepts(title: str, options: list, per_option: int, script_excerpt: str = "",
-                  log=print) -> list[dict]:
+                  log=print, counts: list = None, styles: list = None) -> list[dict]:
     """Ask Claude for per_option concepts per hook text; fall back to rotation on any failure."""
     try:
         import anthropic
@@ -275,9 +305,18 @@ def plan_concepts(title: str, options: list, per_option: int, script_excerpt: st
             raise RuntimeError("ANTHROPIC_API_KEY is not set")
         hooks = "\n".join(f"{i}. {h or '(no hook text: choose from the title and script)'}"
                           for i, h in enumerate(options, 1))
+        counts = counts or [per_option] * len(options)
+        plan = "; ".join(f"{c} for hook {i}" for i, c in enumerate(counts, 1))
         user = (f"Video title / topic: {title}\n\nHook texts:\n{hooks}\n\n"
-                f"Plan {per_option} thumbnail concept(s) for EACH hook text "
-                f"({per_option * len(options)} in all); set option_index to the hook's number.")
+                f"Plan {sum(counts)} thumbnail concepts in all ({plan}); set option_index to the hook's "
+                f"number. Make them clearly different from each other.")
+        if styles:
+            user += ("\n\nSTYLES TO USE: the creator's own thumbnails. Base each concept on ONE of them and "
+                     "set \"style\" to its file name. Take its layout, typography, colors and lighting (never "
+                     "its objects, people or text), and pick a layout it shows. Spread the concepts across these "
+                     "styles: each one at least once when there are enough concepts.\n"
+                     + "\n".join(f"- {r['file']}: {r.get('description') or 'no description'} "
+                                 f"(layouts: {', '.join(r.get('layouts') or []) or 'any'})" for r in styles))
         if script_excerpt:
             user += f"\n\nScript excerpt (for context and real numbers only):\n{script_excerpt[:4000]}"
         resp = anthropic.Anthropic(api_key=key, timeout=120).messages.create(
@@ -288,13 +327,14 @@ def plan_concepts(title: str, options: list, per_option: int, script_excerpt: st
         concepts = json.loads(raw[raw.index("{"):raw.rindex("}") + 1])["concepts"]
         out = []
         for oi, hook in enumerate(options, 1):
-            mine = [c for c in concepts if int(c.get("option_index") or 0) == oi][:per_option]
-            mine += [{}] * (per_option - len(mine))       # pad if Claude came up short
+            n = counts[oi - 1]
+            mine = [c for c in concepts if int(c.get("option_index") or 0) == oi][:n]
+            mine += [{}] * (n - len(mine))       # pad if Claude came up short
             out += [_clean_concept(c, oi, hook or "") for c in mine]
-        return out
+        return assign_styles(out, styles)
     except Exception as e:
         log(f"   ⚠️ Concept planning with Claude failed ({e}); using the built-in layouts")
-        return fallback_concepts(options, per_option)
+        return assign_styles(fallback_concepts(options, per_option, counts), styles)
 
 
 def build_render_prompt(concept: dict) -> str:
@@ -304,11 +344,15 @@ def build_render_prompt(concept: dict) -> str:
     text_rule = (f'The only text in the image is "{text}", spelled exactly like that, huge, bold and '
                  f'fully visible.' if text else "There is no text anywhere in the image.")
     support = f" Supporting element: {concept['support']}." if concept["support"] else ""
+    style_rule = ("Create a NEW YouTube thumbnail (16:9) in exactly the look of the FIRST reference "
+                  "thumbnail: its layout, typography, colors, lighting and composition. The other "
+                  "references show the woman's identity; do not copy their objects, people, scenes "
+                  if concept.get("style") else
+                  "Create a NEW YouTube thumbnail (16:9) in exactly the visual style of the reference "
+                  "thumbnails. Use the references only for the woman's identity and for the channel's style "
+                  "(lighting, colors, typography, composition); do not copy their objects, people, scenes ")
     return (
-        "Create a NEW YouTube thumbnail (16:9) in exactly the visual style of the reference "
-        "thumbnails. Use the references only for the woman's identity and for the channel's style "
-        "(lighting, colors, typography, composition); do not copy their objects, people, scenes "
-        "or text. Feature the SAME woman shown in the references, with an identical face and "
+        style_rule + "or text. Feature the SAME woman shown in the references, with an identical face and "
         f"features: {HOST_LOOK}. Place her on the {side} third, framed from the chest up, large in "
         f"frame, with {EXPRESSIONS[concept['expression']]}, {concept['gesture']}. "
         f"Layout: {LAYOUTS[concept['layout']]}. On the {other} side: {concept['hero']}.{support} "
@@ -449,7 +493,10 @@ class GrokThumbnailGenerator:
     def generate_all_thumbnails(self, script_title, script_content=None, youtube_upload_details=None,
                                 headline_text=None, headline_options=None,
                                 progress_callback=None, cancel_check=None,
-                                variations_per_option=None):
+                                variations_per_option=None, count=None, style_files=None):
+        """count: thumbnails in all, spread across the hook texts (user 2026-12-02: "8
+        options to select from"). style_files: reference thumbnails to base them on, one
+        style per thumbnail (user: "based on styles I already have uploaded")."""
         def notify(msg):
             print(msg)
             if progress_callback:
@@ -477,8 +524,12 @@ class GrokThumbnailGenerator:
         results = {"script_title": script_title, "variations": [], "output_dir": str(self.output_dir),
                    "total_attempted": 0, "cancelled": False, "engine": "grok", "errors": []}
 
-        notify(f"🎨 Planning {per_option * len(options)} thumbnail concept(s) in the channel's style…")
-        concepts = plan_concepts(script_title, options, per_option, script_content or "", log=notify)
+        counts = _counts(options, per_option, int(count or 0))
+        styles = [r for r in self.refs if r["file"] in set(style_files or [])] or None
+        notify(f"🎨 Planning {sum(counts)} thumbnail concept(s)"
+               + (f" on {len(styles)} of your styles…" if styles else " in the channel's style…"))
+        concepts = plan_concepts(script_title, options, per_option, script_content or "", log=notify,
+                                 counts=counts, styles=styles)
         total = len(concepts)
         notify(f"🖼️ Rendering {total} thumbnail(s) with Grok Imagine ({self.model}), "
                f"{min(MAX_PARALLEL, total)} at a time…")
@@ -512,7 +563,7 @@ class GrokThumbnailGenerator:
                 "emotion": label, "text": concept["text"],
                 "expression": EXPRESSIONS[concept["expression"]],
                 "outfit": "black crew-neck t-shirt", "background": concept["background"],
-                "layout": concept["layout"], "engine": "grok", "model": used_model,
+                "layout": concept["layout"], "engine": "grok", "model": used_model, "style": concept.get("style") or "",
                 "references": [r["file"] for r in refs], "why": concept["why"], "prompt": prompt,
                 "filename": filename, "filepath": str(path), "full_path": str(full_path),
                 "dimensions": list(YOUTUBE_SIZE),

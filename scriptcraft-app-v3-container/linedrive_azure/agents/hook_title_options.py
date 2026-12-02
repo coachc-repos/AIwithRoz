@@ -62,7 +62,16 @@ WHO IS LISTENING: a general viewer who uses AI but has never heard this topic's 
 - Open exactly ONE question the video answers later, said plainly. The LAST sentence is the payoff: what the viewer will learn or be able to do by the end ("By the end, you will know which scores matter for you."). The channel name never comes before it. In "payoff", say {payoff}.
 - Six different angles, one each, named in "angle": "The claim" (what the viewer keeps hearing, such as every company saying its model is best), "The stakes" (what the viewer wins or loses: money, time, a job, trust), "The fit" (the right tool for one person is the wrong tool for another), "The take" (the host's opinion on the main question), "The question" (the question the viewer is already asking, which the video answers), "The promise" (what the viewer will be able to do by the end).
 - Never invent a specific number, score, date or quote. Common knowledge a general viewer already has (well-known companies and products, everyday prices such as a twenty dollar monthly plan) is fine.
-- Never: a metaphor or a nickname ("the scoreboard lies", "four weapons", "the front door"), "in this video", "welcome", "today we", "imagine", "picture this", "have you ever wondered", "buckle up", "let's dive in", "game changer", "you won't believe", "spoiler", "here is the thing". Not a list of what is coming.
+
+HOOK CRAFT (what keeps viewers past the first 15 seconds)
+- Confirm the click, then open one question. Three beats in about 15 seconds: (1) the familiar thing, in the title's own terms, so the viewer knows they clicked the right video (first 3 seconds); (2) the turn: the gap between what they assume and what is true, the "wait, what?" moment (by 10 seconds); (3) the promise: what they will be able to do by the end. One subject, one question.
+- It must FLOW when read aloud. Vary the sentence length: a longer setup, then a short punch of two to five words ("They cannot all win."). End each sentence on its strongest word. No list of three adjectives, no filler.
+- Do not lean on one word. Use a content word at most twice. After that, say "them", "it", "these", or build the sentence another way. (A hook that said "scores" four times in five sentences read as clumsy; the creator rewrote it.)
+- Clever, never corny: one sharp turn of logic, such as a reversal ("thirty numbers, three that matter"), a contrast of sizes, or a last line that answers the first. No puns, jokes, rhymes or metaphors.
+- Each sentence is one picture the opening animation can show: a launch chart, a row of logos, a number. It works on mute.
+- Avoid the four hook killers: delay (a warm-up), confusion (two ideas, or a term the viewer does not know), irrelevance (about the companies, not about the viewer), and no tension (nothing at stake, no open question).
+- Before you answer, read each hook aloud in your head. Rewrite any that stumbles, repeats a word, sounds like an ad, or could open any other video.
+{examples}- Never: a metaphor or a nickname ("the scoreboard lies", "four weapons", "the front door"), "in this video", "welcome", "today we", "imagine", "picture this", "have you ever wondered", "buckle up", "let's dive in", "game changer", "you won't believe", "spoiler", "here is the thing". Not a list of what is coming.
 - The host's voice is read aloud by an avatar: NO contractions ("do not", "it is", never "don't", "it's"); NO em-dashes, en-dashes or arrows (use commas and periods); numbers and names spelled the way they are spoken ("sixty five", "G P T five", "Notebook L M").
 - If a CURRENT HOOK is given, the creator found it weak. Do better, and do not reuse its opening.
 
@@ -102,8 +111,49 @@ def _length_clause(hook_words=None) -> str:
         return "40 to 55 words."
 
 
-def system_prompt(before: bool = False, hook_words=None) -> str:
-    out = SYSTEM.replace("{length}", _length_clause(hook_words)).replace("{mode}", _BEFORE if before else _AFTER).replace(
+# The creator's own hooks teach the generator (user 2026-12-02: "The hook is incredibly
+# important ... let's get this right moving forward"). The first ones: the benchmarks
+# hook the creator rewrote, and the draft it replaced.
+SEED_EXAMPLES = {
+    "approved": [
+        "Every new AI launch comes with a chart of benchmarks. OpenAI, Google and Anthropic all publish these "
+        "charts. One chart can list up to thirty of them. Most of them do not measure your work. So which ones "
+        "matter for you? By the end, you will know your three scores and how to read them.",
+    ],
+    "edits": [
+        ("Every new AI launch comes with a chart of scores. OpenAI, Google and Anthropic all publish these charts. "
+         "One chart can list thirty scores. Most of them do not measure your work. So which scores matter for you? "
+         "By the end, you will know your three scores and how to read them.",
+         "Every new AI launch comes with a chart of benchmarks. OpenAI, Google and Anthropic all publish these "
+         "charts. One chart can list up to thirty of them. Most of them do not measure your work. So which ones "
+         "matter for you? By the end, you will know your three scores and how to read them."),
+    ],
+}
+
+
+def examples_block(examples: Optional[dict] = None) -> str:
+    """The creator's approved hooks and edits, as style models (never topic models)."""
+    ex = {"approved": list(SEED_EXAMPLES["approved"]), "edits": list(SEED_EXAMPLES["edits"])}
+    for key in ("approved", "edits"):
+        for item in (examples or {}).get(key) or []:
+            if item and item not in ex[key]:
+                ex[key].insert(0, item)
+    approved = [a for a in ex["approved"] if str(a).strip()][:8]
+    edits = [e for e in ex["edits"] if e and len(e) == 2 and str(e[0]).strip() != str(e[1]).strip()][:4]
+    if not approved and not edits:
+        return ""
+    out = ["", "HOOKS THIS CREATOR WROTE OR APPROVED (match their plain voice, rhythm and flow; never copy their "
+           "topic or wording):"]
+    out += [f'- "{a}"' for a in approved]
+    if edits:
+        out += ["", "WHAT THE CREATOR CHANGED (a draft, then the creator's version; learn what they fixed):"]
+        out += [f'- Draft: "{d}"\n  Creator: "{f}"' for d, f in edits]
+    return "\n".join(out) + "\n"
+
+
+def system_prompt(before: bool = False, hook_words=None, examples: Optional[dict] = None) -> str:
+    out = SYSTEM.replace("{examples}", examples_block(examples))
+    out = out.replace("{length}", _length_clause(hook_words)).replace("{mode}", _BEFORE if before else _AFTER).replace(
         "{payoff}", "what the script must show to answer it (one line)" if before
         else "where the script answers it (for example \"Chapter 6: the test the experts threw out\")")
     _check, clause = _enforcer()
@@ -112,6 +162,65 @@ def system_prompt(before: bool = False, hook_words=None) -> str:
         out = out.replace("\nPLAIN SPEECH RULES for the hooks:",
                           "\nTHE HOOK ENFORCER checks every hook against these opening rules: " + clause()
                           + "\n\nPLAIN SPEECH RULES for the hooks:", 1)
+    return out
+
+
+_COMMON_WORDS = set("""a an and are as at be been but by can do does for from had has have he her his how i if in
+into is it its just me more most my no not of on one or our out over so than that the their them then there
+these they this those to too up us was we were what when where which who why will with would you your yours
+every all any each also only own same some such very once both few here now new get gets""".split())
+
+
+def _stem(w: str) -> str:
+    w = w.lower().strip("'")
+    for suf in ("ies", "es", "s"):
+        if len(w) > 4 and w.endswith(suf) and not w.endswith("ss"):
+            return w[: -len(suf)] + ("y" if suf == "ies" else "")
+    return w
+
+
+def repeated_words(text: str, limit: int = 4) -> list:
+    """Content words used `limit` or more times (plural and singular count
+    together): [["score", 4]]. User 2026-12-02: "the word 'scores' is repeated over and over"."""
+    counts, shown = {}, {}
+    for w in re.findall(r"[A-Za-z][A-Za-z'-]+", text or ""):
+        st = _stem(w)
+        if st in _COMMON_WORDS or len(st) < 3:
+            continue
+        counts[st] = counts.get(st, 0) + 1
+        shown.setdefault(st, w.lower())
+    return [[shown[k], n] for k, n in sorted(counts.items(), key=lambda kv: -kv[1]) if n >= limit]
+
+
+REPAIR_PROMPT = """You edit opening hooks for a YouTube video. Each hook below leans on one word (listed). Rewrite each so no content word appears more than twice: use "them", "it", "these", or build the sentence another way. Keep its meaning, its facts, its angle and its length (within five words). Keep the same plain, spoken voice: no contractions, no dashes, no metaphors, no puns. It must flow when read aloud, with one short punchy sentence. Return the hooks in the same order."""
+REPAIR_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["hooks"],
+                 "properties": {"hooks": {"type": "array", "items": {"type": "string"}}}}
+
+
+def repair_repeats(client, hooks: list, usage: Optional[dict] = None) -> list:
+    """One short Claude call that rewrites the hooks using a content word three or
+    more times. Hooks keep their angle, image and VERIFY lines; a failed call keeps them."""
+    bad = [i for i, h in enumerate(hooks) if repeated_words(h.get("text") or "", 3)]
+    if not bad or client is None:
+        return hooks
+    rows = "\n".join(f'{n}. ({", ".join(w for w, _ in repeated_words(hooks[i]["text"], 3))}) {hooks[i]["text"]}'
+                     for n, i in enumerate(bad, 1))
+    try:
+        msg = client.beta.messages.create(
+            model=MODEL, max_tokens=4000, system=REPAIR_PROMPT, messages=[{"role": "user", "content": rows}],
+            output_config={"effort": "low", "format": {"type": "json_schema", "schema": REPAIR_SCHEMA}})
+        text = "".join(getattr(b, "text", "") for b in msg.content if getattr(b, "type", "") == "text")
+        fixed = [_voice_safe(x) if isinstance(x, str) else "" for x in json.loads(text).get("hooks") or []]
+        u = getattr(msg, "usage", None)
+        if usage is not None and u is not None:
+            for k in ("input_tokens", "output_tokens"):
+                usage[k] = usage.get(k, 0) + int(getattr(u, k, 0) or 0)
+    except Exception:
+        return hooks
+    out = [dict(h) for h in hooks]
+    for i, new in zip(bad, fixed):
+        if new and len(repeated_words(new, 3)) < len(repeated_words(out[i]["text"], 3)) + 1:
+            out[i]["text"] = new
     return out
 
 
@@ -125,9 +234,11 @@ def check_hook(text: str) -> Optional[dict]:
         r = check(text, hook_words="pro")
     except Exception:
         return None
-    return {"ok": bool(r.get("ok")), "proof_points": len(r.get("proof_points") or []),
+    reps = repeated_words(text)
+    return {"ok": bool(r.get("ok")) and not reps, "proof_points": len(r.get("proof_points") or []),
             "proof_points_needed": r.get("proof_points_needed"), "hedges": list(r.get("hedges") or [])[:4],
-            "logo_before_payoff": bool(r.get("logo_before_payoff")), "words": r.get("word_count")}
+            "logo_before_payoff": bool(r.get("logo_before_payoff")), "words": r.get("word_count"),
+            "repeats": reps}
 
 
 _DASHES = [(re.compile(r"(\d)\s*[–—]\s*(\d)"), r"\1 to \2"), (re.compile(r"\s*[—–]\s*"), ", "),
@@ -151,7 +262,7 @@ def _image(prompt: str) -> str:
 
 
 def make_options(client, script: str, title: str, brief: str = "", current: str = "",
-                 before: bool = False, hook_words=None) -> dict:
+                 before: bool = False, hook_words=None, examples: Optional[dict] = None) -> dict:
     """{"hooks": [{angle, text, payoff, image, verify}], "titles": [{title, why}], "usage"}
     from one Claude call (structured output). before=True: from the title idea and
     the brief, before the script is written (the writer then builds on the pick)."""
@@ -165,7 +276,7 @@ def make_options(client, script: str, title: str, brief: str = "", current: str 
                 + (f"CURRENT HOOK:\n{current}\n\n" if current else "")
                 + f"SCRIPT:\n{(script or '')[:SCRIPT_CHARS]}")
     msg = client.beta.messages.create(
-        model=MODEL, max_tokens=16000, system=system_prompt(before, hook_words), messages=[{"role": "user", "content": user}],
+        model=MODEL, max_tokens=16000, system=system_prompt(before, hook_words, examples), messages=[{"role": "user", "content": user}],
         thinking={"type": "adaptive"},
         output_config={"effort": EFFORT, "format": {"type": "json_schema", "schema": SCHEMA}})
     if getattr(msg, "stop_reason", "") == "refusal":
@@ -194,6 +305,9 @@ def make_options(client, script: str, title: str, brief: str = "", current: str 
         raise RuntimeError("Claude wrote no hooks. Try again.")
     u = getattr(msg, "usage", None)
     usage = {k: int(getattr(u, k, 0) or 0) for k in ("input_tokens", "output_tokens")}
+    hooks = repair_repeats(client, hooks[:HOOK_COUNT], usage)
+    for h in hooks:
+        h["check"] = check_hook(h["text"])
     return {"hooks": hooks[:HOOK_COUNT], "titles": titles[:TITLE_COUNT], "usage": usage}
 
 

@@ -392,7 +392,8 @@ Animation (all timing comes from these attributes; the app animates them)
 - Camera (scenes): wrap a large drawing in <div class="camera" data-cam="start: 1920 540 1; on the left: 700 560 1.4; ..."> (e.g. an <svg width="3840" height="1080" viewBox="0 0 3840 1080"> panorama). Each keyframe is "spoken words: x y zoom": the view centers on point (x, y) of the wrapped drawing at that zoom, easing over 1.6 s. "start" is the slide's start.
 
 Timing
-- One slide per beat, 4 to 25 seconds each; split anything longer.
+- One slide per beat, 4 to 25 seconds each; split anything longer. The opening (every slide before the first chapter card) is the exception: 1.5 to 3 seconds a slide, one per spoken sentence or faster.
+- The opening is the fastest, busiest part of the video, and it must work on mute. Each opening slide is full-bleed, one idea, huge type, and moves the whole time: three or more reveals cued on the spoken words, so something new lands about every second (data-anim="stamp" on the key word or number, "pop ring" on the biggest, "count" for a number, "pop" with data-stagger for a row of logos, "draw" or "wipe-up" for a chart). Never a static card. Its main word, number or picture is there the moment the slide slams in (cue it on the slide's own first words); the other reveals follow on the words. The app cuts between opening slides with a fast slam and pushes the camera in.
 - Cue phrases come from the slide's own transcript window, in order. Prefer distinctive words (names, numbers as spoken).
 - Cue each element on the first words that name it. Give text time to be read.
 
@@ -3292,7 +3293,12 @@ def bookend_overlay_items(compiled: dict, intro: Optional[dict], end: Optional[d
 TRANSITION_MODES = ("off", "subtle", "full")
 TRANSITION_DEFAULT = "full"
 TRANSITION_STYLES = ("glitch", "paint", "warp", "pixel", "lightleak", "burn", "shatter",
-                     "cube", "curl", "zoom", "liquid", "lightspeed", "split")
+                     "cube", "curl", "zoom", "liquid", "lightspeed", "split", "slam")
+# The opening's own cut (user 2026-12-02: the hook "needs to be faster paced ... have
+# more animations, have incoming transition that is different than the others and
+# needs to be very high fidelity"): every slide before the first chapter card comes
+# in on a fast slam (the first from black). It is never used anywhere else.
+HOOK_STYLE = "slam"
 SLIDE_FX_CHOICES = ("auto", "none") + TRANSITION_STYLES
 GAP_DURS = ("short", "normal", "long")
 GAP_SCALE = {"short": 0.62, "normal": 1.0, "long": 1.45}
@@ -3395,6 +3401,7 @@ TRANSITION_DURS = {
     # Added 2026-11-25 ("much more detailed and advanced"): a cube turn, a page
     # curl, a zoom-through, a liquid morph, light-speed streaks, split panels.
     "cube": 0.95, "curl": 1.15, "zoom": 0.8, "liquid": 1.1, "lightspeed": 0.9, "split": 0.95,
+    "slam": 0.42,
 }
 TRANSITION_MAX_SHARE = 0.6   # at most this share of the incoming slide
 _STYLE_CYCLE = {
@@ -3551,6 +3558,30 @@ def slide_opens_chapter(slide: dict, prev: Optional[dict] = None) -> bool:
         if sk and pk and sk != pk:
             return True
     return False
+
+
+def hook_slide_ids(slides: list) -> set:
+    """The opening: the slides before the first chapter card, and any hook card. A
+    deck with no chapter card has no opening (its first slides stay as they were).
+    The intro, the end clip and video slides are never part of it."""
+    real = [s for s in slides or [] if str(s.get("kind") or "").lower() not in _SYNTHETIC_KINDS]
+    until = _hook_until(slides)
+    out = set()
+    for s in real:
+        kind = str(s.get("kind") or "").lower()
+        if kind == HOOK_CARD_KIND:
+            out.add(s.get("id") or "")
+            continue
+        if until is None or kind == "chapter":
+            continue
+        try:
+            t0 = float(s.get("t0") or 0)
+        except (TypeError, ValueError):
+            continue
+        if t0 < until - 0.05:
+            out.add(s.get("id") or "")
+    out.discard("")
+    return out
 
 
 def _hook_until(slides: list) -> Optional[float]:
@@ -3752,6 +3783,7 @@ def plan_slide_transitions(slides: list, *, mode: str = "full", overrides: Optio
     overrides = overrides or {}
     gaps = normalize_gaps(gaps)
     hook_until = _hook_until(slides)
+    hook_ids = hook_slide_ids(slides)
     events, last, counts = [], -10 ** 6, {}
     real = None       # the last slide that is not the intro, the end clip or a video slide
     for i, slide in enumerate(slides or []):
@@ -3767,6 +3799,26 @@ def plan_slide_transitions(slides: list, *, mode: str = "full", overrides: Optio
         # would cover the first moments of the recording.
         if i and enters_demo_clip(slide, demo_ids):
             events.append(_blank_event(slide, i, reasons, "demo", frm))
+            continue
+        # The opening: each slide slams in (the first from black), back to back. A
+        # presenter or media entrance keeps its own tuned effect.
+        if (slide.get("id") in hook_ids and not manual and mode != "off"
+                and not enters_demo_clip(slide, demo_ids)
+                and not any(r in _HARD_REASONS and r != "chapter" for r in reasons)):
+            style, reason, dur_key = HOOK_STYLE, ("hook-open" if i == 0 else "hook"), "normal"
+            dur = transition_duration(style, mode, dur_key)
+            amp = transition_intensity(mode)
+            try:
+                t0 = round(float(slide.get("t0") or 0), 3)
+                span = float(slide.get("t1") or 0) - t0
+            except (TypeError, ValueError):
+                t0, span = 0.0, 0.0
+            if span > 0:
+                dur = round(min(dur, max(0.3, span * TRANSITION_MAX_SHARE)), 3)
+            events.append({"id": slide.get("id") or "", "index": i, "t": t0, "frm": frm, "style": style,
+                           "dur": dur, "amp": amp, "dur_key": dur_key, "reason": reason, "reasons": reasons + ["hook"],
+                           "blocked": "", "origin": "auto", "chapter": False})
+            last = i
             continue
         if i == 0 or (manual and choice == "auto"):
             events.append(_blank_event(slide, i, reasons, "first" if i == 0 else "", frm))
@@ -3859,9 +3911,27 @@ def apply_transition_plan(compiled: dict, *, mode: str = "full", overrides: Opti
             fired.append(ev)
         elif ev.get("style"):
             fired.append(ev)
+    # The runtime pushes the camera in on the opening's slides and punches each reveal.
+    for sid in hook_slide_ids(slides):
+        html = _stamp_attr_html(html, sid, 'data-beat="hook"')
+    for meta in slides:
+        meta["hook"] = meta.get("id") in hook_slide_ids(slides)
     compiled["html"] = html
     compiled["transitions"] = fired
     return compiled
+
+
+def _stamp_attr_html(html: str, sid: str, attr: str) -> str:
+    """Add `attr` to the section tag of slide `sid` (once)."""
+    needle = f'id="{_html.escape(sid, quote=True)}"'
+    idx = html.find(needle)
+    if idx < 0:
+        return html
+    end = html.find(">", idx)
+    if end > 0 and attr.split("=")[0] in html[idx:end]:
+        return html
+    at = idx + len(needle)
+    return html[:at] + " " + attr + html[at:]
 
 
 def media_ids_of(data: Optional[dict]) -> set:
@@ -8635,7 +8705,7 @@ def _plan_task(duration: float, counts: dict, host: Optional[dict] = None,
     return f"""{scope}
 - summary: 2 to 4 sentences on the approach: which passages become illustrated scenes, the recurring metaphors, the asset slide.
 - sections: one per chapter or section of the script, in order, keys c1, c2 ...; label = a short HUD label of 2 to 4 words.
-- slides: every slide in time order, ids s01, s02 ... at = the exact spoken words (3 to 8, copied from the timed transcript) where the slide starts; {first}. Each slide lasts 4 to 25 seconds: about {target} slides for {fmt_secs(seconds)} of narration. kind: chapter (one short card per section), scene (illustrated; about half of the runtime: the hook, stories, examples, processes, places and metaphors, drawn from the GROK IMAGINE briefs, the RESOLVE notes and what the narration describes), slide (figures, lists, comparisons, definitions; a quote from a named person said word for word gets a slide of its own, its idea starting "QUOTE:" and naming the speaker), demo (a screen walkthrough: the app draws the mockup window; the idea names the 2 to 6 word labels), asset (the copyable checklist or cheat sheet; one), or hook-card (one proof point and one artifact in the first 30 seconds, stacked in one section; the next slide's idea starts with "PAYOFF:" and the channel logo follows that payoff; host none). {_HOOK_PLAN_NOTE} idea: one or two sentences on what is on screen and how it moves, naming figures, logos and the spoken words that trigger the key beats. logos: the logo keys it shows.
+- slides: every slide in time order, ids s01, s02 ... at = the exact spoken words (3 to 8, copied from the timed transcript) where the slide starts; {first}. Each slide lasts 4 to 25 seconds (the opening, before the first chapter card: 1.5 to 3 seconds each, never static): about {target} slides for {fmt_secs(seconds)} of narration. kind: chapter (one short card per section), scene (illustrated; about half of the runtime: the hook, stories, examples, processes, places and metaphors, drawn from the GROK IMAGINE briefs, the RESOLVE notes and what the narration describes), slide (figures, lists, comparisons, definitions; a quote from a named person said word for word gets a slide of its own, its idea starting "QUOTE:" and naming the speaker), demo (a screen walkthrough: the app draws the mockup window; the idea names the 2 to 6 word labels), asset (the copyable checklist or cheat sheet; one), or hook-card (one proof point and one artifact in the first 30 seconds, stacked in one section; the next slide's idea starts with "PAYOFF:" and the channel logo follows that payoff; host none). {_HOOK_PLAN_NOTE} idea: one or two sentences on what is on screen and how it moves, naming figures, logos and the spoken words that trigger the key beats. logos: the logo keys it shows.
 {_host_guide(host)}
 - logos: every brand logo the video shows. Use the user's file key when the brand has a file; otherwise a short lowercase key (openai, xai) and the brand name.
 - figures: every [VERIFY BEFORE RENDER] figure that will appear on screen: key (snake_case), label, value exactly as the script states it, note (what to confirm, from the script).
@@ -9650,7 +9720,7 @@ def extend(project: Project, client, cancel, status, log) -> dict:
 The test clip is finished: its slides are in THE PLAN and in the test slides above. Plan the rest of the narration, {where or 'around it'}, in the same style. Return JSON matching the schema.
 - summary: how the rest continues the test clip's approach.
 - sections: every section of the whole video in order, keeping the keys and labels the plan already has.
-- slides: only the new slides, in time order, ids s{next_n:02d}, s{next_n + 1:02d} ... and none inside {a:.1f}-{b:.1f} s. at = the exact spoken words (3 to 8, copied from the timed transcript) where each starts{'; the first new slide starts at the first spoken words of the narration' if a > 1 else ''}. Each slide lasts 4 to 25 seconds: about {max(1, round(rest / 11))} slides for {fmt_secs(rest)} of narration. kind, idea and logos as in THE PLAN; the asset slide only if the plan has none.
+- slides: only the new slides, in time order, ids s{next_n:02d}, s{next_n + 1:02d} ... and none inside {a:.1f}-{b:.1f} s. at = the exact spoken words (3 to 8, copied from the timed transcript) where each starts{'; the first new slide starts at the first spoken words of the narration' if a > 1 else ''}. Each slide lasts 4 to 25 seconds (the opening, before the first chapter card: 1.5 to 3 seconds each, never static): about {max(1, round(rest / 11))} slides for {fmt_secs(rest)} of narration. kind, idea and logos as in THE PLAN; the asset slide only if the plan has none.
 {_host_guide(host)}
 {comprehension_plan_clause(comprehension_on(None, project.data.get("comprehension", True)))}
 - logos, figures, inserts: only ones THE PLAN does not have yet.

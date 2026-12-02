@@ -1,5 +1,5 @@
 """Interview clips for the explainer: recent interviews by the people the
-script is about (Elon Musk, Dario Amodei, Sam Altman, the Dwarkesh Podcast…),
+script is about (Elon Musk, Dario Amodei, Sam Altman, the Dwarkesh Podcast, Lex Fridman…),
 with the moments that fit the script's slides.
 
 YouTube is searched for each person's recent interviews, their transcripts are
@@ -25,7 +25,8 @@ from typing import Callable, Optional
 MODEL = "claude-opus-5-5"
 EFFORT = "medium"
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
-DEFAULT_PEOPLE = ["Elon Musk", "Dwarkesh Patel", "Dario Amodei", "Sam Altman"]
+DEFAULT_PEOPLE = ["Elon Musk", "Dwarkesh Patel", "Dario Amodei", "Sam Altman", "Lex Fridman"]   # Lex: user 2026-12-02
+_FIRST_DEFAULTS = ["Elon Musk", "Dwarkesh Patel", "Dario Amodei", "Sam Altman"]                # before 2026-12-02
 DEFAULT_DAYS = 90
 PER_PERSON = 3                  # videos read per person
 PER_SOURCE = 6                  # videos read per source channel (the topic's first, then its latest)
@@ -52,6 +53,8 @@ def queries(people: list) -> list:
         low = name.lower()
         if "dwarkesh" in low:
             q = "Dwarkesh Podcast"
+        elif "fridman" in low or "friedman" in low:
+            q = "Lex Fridman Podcast"           # his guests are the interviews
         elif re.search(r"\b(podcast|show|interview)\b", low):
             q = name
         else:
@@ -67,6 +70,16 @@ def queries(people: list) -> list:
 # YouTube channel (a link, an @handle) or a name whose channel is looked up.
 _HANDLE_RE = re.compile(r"(?:https?://)?(?:www\.|m\.)?youtube\.com/(@[\w.-]{3,40})", re.I)
 _CHANNEL_ID_RE = re.compile(r"(?:https?://)?(?:www\.|m\.)?youtube\.com/channel/(UC[\w-]{20,24})", re.I)
+
+
+def people_for(result: Optional[dict]) -> list:
+    """The people box: the last search's people, plus any default added since that
+    search (so a project searched before Lex Fridman was added gets him too)."""
+    last = (result or {}).get("people")
+    if last is None:
+        return list(DEFAULT_PEOPLE)
+    seen = (result or {}).get("defaults_seen") or _FIRST_DEFAULTS
+    return list(last) + [p for p in DEFAULT_PEOPLE if p not in seen and p not in last]
 
 
 def channel_ref(text: str) -> Optional[dict]:
@@ -618,7 +631,8 @@ def start_find(project_dir: Path, *, search: Callable, client, title: str, slide
             blocked = _read_transcripts(project_dir, videos, fetcher, say)
             _pick_and_save(project_dir, key, client, title, slides, videos, blocked,
                            {"people": people, "sources": [r["label"] for r in refs], "topic": topic,
-                            "phrases": phrases, "days": days}, plan.get("usage"))
+                            "phrases": phrases, "days": days, "defaults_seen": list(DEFAULT_PEOPLE)},
+                           plan.get("usage"))
         except Exception as e:  # noqa: BLE001 - shown in the tab
             _fail(key, e)
 
@@ -642,7 +656,7 @@ def start_more(project_dir: Path, *, client, title: str, slides: list, fetcher: 
     def run():
         try:
             blocked = _read_transcripts(project_dir, videos, fetcher, say)
-            info = {k: last.get(k) for k in ("people", "sources", "topic", "phrases", "days")}
+            info = {k: last.get(k) for k in ("people", "sources", "topic", "phrases", "days", "defaults_seen")}
             _pick_and_save(project_dir, key, client, title, slides, videos, blocked, info)
         except Exception as e:  # noqa: BLE001
             _fail(key, e)
