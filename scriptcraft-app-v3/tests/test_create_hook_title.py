@@ -526,6 +526,31 @@ def check_dialog() -> None:
             await ch.evaluate("window.confirm = () => true; document.querySelector('#createPickModal .cp-skip').click()")
             await asyncio.sleep(0.5)
             sent2 = json.loads(await ch.evaluate("JSON.stringify(window.__sent)"))
+            # User 2026-12-02: "this modal keeps timing out and I have no way to close it".
+            # ✕ asks while the run waits (No keeps it, Yes skips); Esc does the same.
+            await ch.evaluate(f"openCreatePicker('sid-c', {json.dumps(choose)})")
+            await ch.evaluate("window.confirm = () => false; document.querySelector('#createPickModal .cp-close').click()")
+            await asyncio.sleep(0.2)
+            closing = {"kept": await ch.evaluate("!!document.getElementById('createPickModal')"),
+                       "wait": await ch.evaluate("document.querySelector('#createPickModal .cp-wait').textContent")}
+            await ch.evaluate("window.confirm = () => true; document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape'}))")
+            await asyncio.sleep(0.4)
+            closing["esc_closed"] = await ch.evaluate("!document.getElementById('createPickModal')")
+            closing["esc_sent"] = json.loads(await ch.evaluate("JSON.stringify(window.__sent[window.__sent.length - 1])"))
+            # The run moved on (a timeout): the stream closes the dialog.
+            await ch.evaluate(f"openCreatePicker('sid-t', {json.dumps(choose)})")
+            await ch.evaluate("window._createPick.runMovedOn('timed out'); true")
+            closing["moved_closed"] = await ch.evaluate("!document.getElementById('createPickModal') && !window._createPick")
+            # A pick for a run that is gone: it says so and closes.
+            await ch.evaluate("""(() => { const real = window.fetch; window.fetch = async (url, o) => String(url).includes('/api/create/')
+                ? new Response(JSON.stringify({success: false, error: 'This run is no longer waiting for a pick (it ended, timed out, or the app restarted). Press Create again.'}), {status: 404, headers: {'Content-Type': 'application/json'}})
+                : real(url, o); return true; })()""")
+            await ch.evaluate(f"openCreatePicker('sid-g', {json.dumps(choose)})")
+            await ch.evaluate("document.querySelector('#createPickModal .cp-apply').click()")
+            await asyncio.sleep(0.5)
+            closing["gone_note"] = await ch.evaluate("(document.querySelector('#createPickModal .cp-status') || {}).textContent || ''")
+            await asyncio.sleep(2.6)
+            closing["gone_closed"] = await ch.evaluate("!document.getElementById('createPickModal')")
             # 🎯 Switch hook on a loaded script (the real /api/script/hooks; cloud save stubbed).
             await ch.evaluate("""(() => { window.fetch = window.__realFetch || window.fetch;
                 window.__saved = 0; window._saveScriptCopyToCloud = async () => { window.__saved++; };
@@ -545,9 +570,9 @@ def check_dialog() -> None:
             switched = json.loads(await ch.evaluate("""JSON.stringify({saved: window.__saved, script: window.currentScript,
                 before: window._prePolishScript, status: document.querySelector('#switchHookModal .sh-status').textContent})"""))
             assert kept["open"] and kept["n"] == 1 and "Skip the pick?" in kept["asked"][0], kept
-            return first, sent, sent2, listed, switched
+            return first, sent, sent2, listed, switched, closing
     try:
-        first, sent, sent2, listed, switched = asyncio.run(go())
+        first, sent, sent2, listed, switched, closing = asyncio.run(go())
     finally:
         srv.shutdown()
     assert first["hooks"] == 4 and first["titles"] == 5, first                  # 3 + keep; 3 + keep + your own
@@ -560,6 +585,9 @@ def check_dialog() -> None:
     assert body == {"action": "pick", "hook_index": 2, "hook": choose["hooks"][2]["text"] + " You decide.",
                     "title": TITLES[1]["title"]}, body
     assert sent2[1][1] == {"action": "pick", "hook_index": -1, "hook": "", "title": ""}, sent2
+    assert closing["kept"] and "The run waits for your pick until" in closing["wait"], closing
+    assert closing["esc_closed"] and closing["esc_sent"][1] == {"action": "pick", "hook_index": -1, "hook": "", "title": ""}, closing
+    assert closing["moved_closed"] and "no longer waiting" in closing["gone_note"] and closing["gone_closed"], closing
     assert listed["n"] == 3 and "IN USE NOW" in listed["cur"] and "Benchmarks are a scoreboard" in listed["cur"], listed
     assert switched["saved"] == 1 and switched["before"] == SWITCH_SCRIPT and "Hook switched" in switched["status"], switched
     assert hto.current_hook(switched["script"]).startswith("Every new AI launch"), switched["script"][:200]

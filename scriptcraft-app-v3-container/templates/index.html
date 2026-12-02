@@ -1554,6 +1554,16 @@
                     <button id="ideaGenUseBtn" onclick="useSelectedIdea()" style="flex:0 0 auto; white-space:nowrap; padding:8px 12px; background:#16a34a; color:#fff; border:none; border-radius:6px; font-weight:600; cursor:pointer;">✍️ Write brief &amp; send to Create Script</button>
                     <button id="ideaGenRegenBtn" onclick="useSelectedIdea(true)" style="display:none; flex:0 0 auto; white-space:nowrap; padding:8px 10px; background:#6366f1; color:#fff; border:none; border-radius:6px; font-weight:600; cursor:pointer;" title="Write a FRESH brief from this idea, ignoring the saved one — use after changing the Format or when you want different parameters.">🔄 Regenerate brief (fresh)</button>
                 </div>
+                <!-- Shape the selected idea before writing the brief (user 2026-12-02). -->
+                <div id="ideaRefineBox" style="display:none; margin-top:10px; padding:10px 12px; background:#111827; border:1px solid #334155; border-radius:8px;">
+                    <label for="ideaRefineText" style="display:block; color:#cbd5e1; font-size:0.85em; font-weight:600; margin-bottom:6px;">✏️ Shape this idea: say what to change</label>
+                    <textarea id="ideaRefineText" rows="3" style="width:100%; box-sizing:border-box; padding:8px; background:#0f172a; color:#e2e8f0; border:1px solid #475569; border-radius:6px; font-size:0.9em; resize:vertical;" placeholder="e.g. Jobs are overdone. Widen it to other parts of life: money, investments, entertainment, transport, and new kinds of work (robot maintenance, slop editing). Pull those levers from the same reports."></textarea>
+                    <div style="display:flex; align-items:center; gap:8px; margin-top:8px; flex-wrap:wrap;">
+                        <button id="ideaRefineBtn" onclick="refineSelectedIdea()" style="padding:7px 12px; background:#7c3aed; color:#fff; border:none; border-radius:6px; font-weight:600; cursor:pointer;" title="Claude rewrites this idea with your changes (it checks facts on the web). The old brief is dropped, since it was for the old idea.">✨ Reshape this idea</button>
+                        <button id="ideaRefineUndoBtn" onclick="undoRefineIdea()" style="display:none; padding:7px 10px; background:#334155; color:#e2e8f0; border:none; border-radius:6px; font-weight:600; cursor:pointer;" title="Put the previous version of this idea back">↺ Undo</button>
+                        <span id="ideaRefineStatus" style="color:#94a3b8; font-size:0.85em;"></span>
+                    </div>
+                </div>
             </div>
         </div>
         <style>
@@ -1568,6 +1578,9 @@
             #ideaGenList .idea-badge { display:inline-block; margin-right:6px; padding:1px 7px; border-radius:999px; background:#f59e0b; color:#111827; font-size:0.72em; font-weight:800; letter-spacing:0.05em; vertical-align:2px; }
             #ideaGenList .idea-gap { color:#fbbf24; font-size:0.82em; margin-top:3px; }
             #ideaGenList .idea-card.distinctive { border-color:#b45309; }
+            #ideaGenList .idea-badge.provocative { background:#dc2626; color:#fff; }
+            #ideaGenList .idea-edge { color:#f87171; font-size:0.82em; margin-top:3px; }
+            #ideaGenList .idea-card.provocative { border-color:#991b1b; }
         </style>
         <script>
             let _ideaGenState = { ideas: [], selectedIndex: -1, request: '', adjacencyUrls: '', adjacency: [], batches: [], historyLoaded: false, batchId: '', sourceDocName: '' };
@@ -1623,7 +1636,7 @@
                 }
                 document.getElementById('ideaGenRequest').value = b.request || '';
                 renderIdeas();
-                document.getElementById('ideaGenUseRow').style.display = 'none';
+                document.getElementById('ideaGenUseRow').style.display = 'none'; _resetRefine();
                 const when = (b.created_at || '').replace('T', ' ').slice(0, 16);
                 const nBriefs = (_ideaGenState.ideas || []).filter(x => x && x.brief && String(x.brief).trim()).length;
                 document.getElementById('ideaGenStatus').textContent =
@@ -2152,7 +2165,7 @@
                     ? '🎯 Fetching your adjacency videos (title + transcript) &amp; brainstorming with Claude Opus 5.5 + Grok (~25-45s)…'
                     : '🔎 Pulling the top AI videos on YouTube &amp; brainstorming with Claude Opus 5.5 + Grok (~20-40s)…');
                 listEl.innerHTML = '';
-                document.getElementById('ideaGenUseRow').style.display = 'none';
+                document.getElementById('ideaGenUseRow').style.display = 'none'; _resetRefine();
                 try {
                     let r;
                     if (file) {
@@ -2244,8 +2257,101 @@
                             card.querySelector('.idea-body').appendChild(gap);
                         }
                     }
+                    // Edgy, controversial or counter-intuitive, and true (user 2026-12-02).
+                    if (idea.provocative) {
+                        card.classList.add('provocative');
+                        const badge = document.createElement('span');
+                        badge.className = 'idea-badge provocative';
+                        badge.textContent = '🔥 PROVOCATIVE';
+                        badge.title = 'Edgy, controversial or counter-intuitive, and built on a true fact';
+                        card.querySelector('.idea-title').prepend(badge);
+                        if (idea.edge) {
+                            const edge = document.createElement('div');
+                            edge.className = 'idea-edge';
+                            edge.textContent = 'The edge: ' + idea.edge;
+                            card.querySelector('.idea-body').appendChild(edge);
+                        }
+                    }
+                    if (i === _ideaGenState.selectedIndex) card.classList.add('selected');
                     listEl.appendChild(card);
                 });
+            }
+
+            // ✏️ Shape the selected idea: Claude rewrites it with your note; ↺ Undo
+            // puts the earlier version back. Both are saved into the idea batch.
+            function _ideaForBrief(idea) {
+                return (idea.angle || '') + (idea.gap ? ' What sets it apart: ' + idea.gap : '')
+                    + (idea.edge ? ' The edge: ' + idea.edge : '');
+            }
+            function _resetRefine() {
+                _ideaGenState.refineUndo = {};
+                _ideaGenState.refineFor = -1;
+                const box = document.getElementById('ideaRefineBox');
+                if (box) box.style.display = 'none';
+            }
+            function _showRefineBox(i) {
+                const box = document.getElementById('ideaRefineBox');
+                if (!box) return;
+                box.style.display = i >= 0 ? 'block' : 'none';
+                if (_ideaGenState.refineFor !== i) {
+                    document.getElementById('ideaRefineText').value = '';
+                    document.getElementById('ideaRefineStatus').textContent = '';
+                    _ideaGenState.refineFor = i;
+                }
+                const stack = ((_ideaGenState.refineUndo || {})[i]) || [];
+                document.getElementById('ideaRefineUndoBtn').style.display = stack.length ? 'inline-block' : 'none';
+            }
+            async function refineSelectedIdea() {
+                const i = _ideaGenState.selectedIndex;
+                const statusEl = document.getElementById('ideaRefineStatus');
+                const note = (document.getElementById('ideaRefineText').value || '').trim();
+                if (i < 0) return;
+                if (!note) { statusEl.textContent = 'Say what to change first.'; return; }
+                const idea = _ideaGenState.ideas[i];
+                const btn = document.getElementById('ideaRefineBtn');
+                const timer = _startBtnTimer(btn, 'Reshaping');
+                statusEl.textContent = 'Claude is reshaping the idea and checking the facts (~30-90s)…';
+                try {
+                    const r = await fetch('/api/ideas/refine', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ idea: idea, instructions: note, request: idea.request || _ideaGenState.request, batch_id: idea.batchId || _ideaGenState.batchId })
+                    });
+                    const data = await r.json();
+                    if (!data.success) { statusEl.textContent = '❌ ' + (data.error || 'Could not reshape the idea'); return; }
+                    _ideaGenState.refineUndo = _ideaGenState.refineUndo || {};
+                    (_ideaGenState.refineUndo[i] = _ideaGenState.refineUndo[i] || []).push(idea);
+                    // The new idea keeps where it came from; its old brief is gone.
+                    const keep = {};
+                    ['source', 'request', 'batchId'].forEach(k => { if (idea[k]) keep[k] = idea[k]; });
+                    _ideaGenState.ideas[i] = Object.assign(keep, data.idea);
+                    renderIdeas();
+                    selectIdea(i);
+                    statusEl.textContent = '✅ Reshaped' + (data.saved ? ' and saved' : '') + '. Change more, ↺ Undo, or write the brief.';
+                } catch (e) {
+                    statusEl.textContent = '❌ ' + e.message;
+                } finally {
+                    _stopBtnTimer(btn, timer);
+                }
+            }
+            async function undoRefineIdea() {
+                const i = _ideaGenState.selectedIndex;
+                const stack = ((_ideaGenState.refineUndo || {})[i]) || [];
+                if (i < 0 || !stack.length) return;
+                const now = _ideaGenState.ideas[i];
+                const prev = stack.pop();
+                _ideaGenState.ideas[i] = prev;
+                renderIdeas();
+                selectIdea(i);
+                const statusEl = document.getElementById('ideaRefineStatus');
+                statusEl.textContent = '↺ Back to the earlier version.';
+                try {
+                    await fetch('/api/ideas/refine', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ idea: now, restore: prev, batch_id: prev.batchId || _ideaGenState.batchId })
+                    });
+                } catch (e) { statusEl.textContent = '↺ Back here, but not saved: ' + e.message; }
             }
 
             function selectIdea(i) {
@@ -2266,6 +2372,7 @@
                 // you can change parameters (e.g. Format) instead of reusing it.
                 const rb = document.getElementById('ideaGenRegenBtn');
                 if (rb) rb.style.display = hasBrief ? 'inline-block' : 'none';
+                _showRefineBox(i);
             }
 
             async function useSelectedIdea(forceRegen) {
@@ -2288,7 +2395,7 @@
                         const r = await fetch('/api/ideas/describe', {
                             method: 'POST',
                             headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({ title: idea.title, angle: idea.angle + (idea.gap ? ' What sets it apart: ' + idea.gap : ''), request: _ideaGenState.request, adjacency_urls: _ideaGenState.adjacencyUrls, batch_id: _ideaGenState.batchId, idea_format: (((document.getElementById('ideaGenFormat') || {}).value) || _ideaGenState.ideaFormat || 'auto') })
+                            body: JSON.stringify({ title: idea.title, angle: _ideaForBrief(idea), request: _ideaGenState.request, adjacency_urls: _ideaGenState.adjacencyUrls, batch_id: _ideaGenState.batchId, idea_format: (((document.getElementById('ideaGenFormat') || {}).value) || _ideaGenState.ideaFormat || 'auto') })
                         });
                         const data = await r.json();
                         if (!data.success) { statusEl.textContent = '❌ ' + (data.error || 'Failed to write brief'); return; }
@@ -2316,7 +2423,7 @@
                 if (typeof renderSourceDocIndicator === 'function') renderSourceDocIndicator();
                 // Remember which idea produced this brief so the Create Script
                 // dialog can regenerate it on demand without re-selecting.
-                _ideaGenState.lastBriefIdea = { title: idea.title, angle: idea.angle, request: _ideaGenState.request, batchId: _ideaGenState.batchId };
+                _ideaGenState.lastBriefIdea = { title: idea.title, angle: idea.angle, gap: idea.gap || '', edge: idea.edge || '', request: _ideaGenState.request, batchId: _ideaGenState.batchId };
                 const regenRow = document.getElementById('ideaBriefRegenRow');
                 if (regenRow) regenRow.style.display = 'flex';
                 statusEl.innerHTML = reused
@@ -2340,7 +2447,7 @@
                     const r = await fetch('/api/ideas/describe', {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ title: idea.title, angle: idea.angle + (idea.gap ? ' What sets it apart: ' + idea.gap : ''), request: idea.request, adjacency_urls: _ideaGenState.adjacencyUrls, batch_id: (idea.batchId || _ideaGenState.batchId), idea_format: (_ideaGenState.ideaFormat || 'auto') })
+                        body: JSON.stringify({ title: idea.title, angle: _ideaForBrief(idea), request: idea.request, adjacency_urls: _ideaGenState.adjacencyUrls, batch_id: (idea.batchId || _ideaGenState.batchId), idea_format: (_ideaGenState.ideaFormat || 'auto') })
                     });
                     const data = await r.json();
                     if (!data.success) { if (statusEl) statusEl.textContent = '❌ ' + (data.error || 'Failed to write brief'); return; }
@@ -8222,6 +8329,10 @@ Time management content here...`;
                     const message = JSON.parse(event.data);
                     
                     if (message.status === 'progress') {
+                        if (window._createPick && window._createPick.sessionId === sessionId) {
+                            window._createPick.runMovedOn(/No pick within/.test(message.message || '')
+                                ? '⏭ The pick timed out; the run went on with the writer\u2019s hook. The hooks are saved with the script: use 🎯 Switch hook.' : '');
+                        }
                         const msgText = message.message || '🎬 Creating your script with AI...';
                         progressText.textContent = msgText;
                         
@@ -12048,8 +12159,12 @@ Thank you for watching!`;
             modal.style.cssText = 'position:fixed; inset:0; background:rgba(0,0,0,0.75); z-index:10000; display:flex; align-items:center; justify-content:center; padding:20px;';
             modal.innerHTML = `
                 <div style="background:#0f172a; border:1px solid #334155; border-radius:10px; max-width:900px; width:100%; max-height:92vh; overflow:auto; padding:20px 22px; color:#e2e8f0; box-sizing:border-box;">
-                    <h2 style="margin:0 0 4px 0; color:#10b981; font-size:1.2em;">🎯 Pick your hook and title</h2>
-                    <p class="cp-intro" style="margin:0 0 14px 0; color:#94a3b8; font-size:0.88em;"></p>
+                    <div style="display:flex; align-items:flex-start; gap:10px;">
+                        <h2 style="margin:0 0 4px 0; color:#10b981; font-size:1.2em; flex:1;">🎯 Pick your hook and title</h2>
+                        <button type="button" class="cp-close" title="Close (Esc)" aria-label="Close" style="background:none; border:none; color:#94a3b8; font-size:1.5em; line-height:1; cursor:pointer; padding:0 4px;">✕</button>
+                    </div>
+                    <p class="cp-intro" style="margin:0 0 6px 0; color:#94a3b8; font-size:0.88em;"></p>
+                    <p class="cp-wait" style="margin:0 0 14px 0; color:#64748b; font-size:0.82em;"></p>
                     <div style="font-weight:600; color:#cbd5e1; margin-bottom:6px;">Hook (the first 15 seconds)</div>
                     <div class="cp-hooks"></div>
                     <div style="margin:6px 0 14px;">
@@ -12079,6 +12194,31 @@ Thank you for watching!`;
                 ? 'Pick these first. The writer then builds the whole script around them: it opens on your hook <b>word for word</b> as the <b>FINAL HOOK</b> and delivers what your title promises. The run waits for you.'
                 : 'The script is written. The hook you pick becomes its <b>FINAL HOOK</b> (with its own image prompt), and the title you pick becomes its title, before the YouTube details, thumbnails and B-roll are made. The run waits for you.';
             if (opts.before) $('.cp-skip').title = 'Let the writer write its own hook, and keep your working title';
+            // When the run stops waiting (user 2026-12-02: "this modal keeps timing out and I have no way to close it").
+            const waitS = +(opts.wait_seconds || 3600);
+            const until = new Date(Date.now() + waitS * 1000);
+            $('.cp-wait').textContent = 'The run waits for your pick until ' + until.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+                + '. After that it goes on with the writer\u2019s own hook, and these hooks stay saved with the script (🎯 Switch hook).';
+            let gone = false;
+            const closeNow = (note) => {
+                document.removeEventListener('keydown', onKey);
+                if (window._createPick && window._createPick.modal === modal) window._createPick = null;
+                modal.remove();
+                if (note && typeof addProgressMessage === 'function') addProgressMessage(note, 'info');
+            };
+            const askClose = () => {
+                if (gone) { closeNow(''); return; }
+                const ask = opts.before ? 'Close without picking? The writer will write its own hook, and your working title stays. These hooks stay saved with the script.'
+                                        : 'Close without picking? The writer\u2019s hook and your working title stay.';
+                if (!window.confirm(ask)) return;
+                finish({ action: 'pick', hook_index: -1, hook: '', title: '' }, '⏭ Closed without a pick.');
+            };
+            const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); askClose(); } };
+            document.addEventListener('keydown', onKey);
+            $('.cp-close').onclick = askClose;
+            // The create stream closes it when the run moves on (a timeout, or a pick from another tab).
+            window._createPick = { sessionId: sessionId, modal: modal,
+                runMovedOn: (note) => { gone = true; closeNow(note); } };
             const wpm = (typeof HEYGEN_WPM === 'number' && HEYGEN_WPM > 0) ? HEYGEN_WPM : 175;
             const words = (t) => (t || '').trim().split(/\s+/).filter(Boolean).length;
             const hookLen = () => {
@@ -12166,8 +12306,14 @@ Thank you for watching!`;
                 try {
                     await send(body);
                     if (typeof addProgressMessage === 'function') addProgressMessage(msg, 'success');
-                    modal.remove();
+                    closeNow('');
                 } catch (err) {
+                    if (/no longer waiting|not waiting/i.test(err.message)) {
+                        gone = true;
+                        status('#fbbf24', '⏭ ' + err.message + ' Closing…');
+                        setTimeout(() => closeNow('⏭ The run had already gone on without a pick. Its hooks are saved with the script: use 🎯 Switch hook.'), 2500);
+                        return;
+                    }
                     status('#f87171', '❌ ' + err.message);
                     modal.querySelectorAll('button').forEach(b => b.disabled = false);
                 }

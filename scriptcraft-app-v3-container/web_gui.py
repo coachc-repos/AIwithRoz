@@ -5547,6 +5547,87 @@ def _save_idea_batch(user_request: str, ideas: list,
     return batch
 
 
+_REFINE_IDEA_SYSTEM = """You reshape one YouTube video idea for the @AIwithRoz channel: AI videos for a general audience that teach something and take a side. The creator tells you what to change. Keep what they did not ask to change, change what they asked for, and make the result sharper, not longer.
+- title: a scroll-stopping title of about 50 to 60 characters that keeps "AI" visible; plain words, a verdict or a conflict, no clickbait phrases.
+- angle: one sentence in the same form as the original angle: the format and the cold-open hook, then why it earns the click, and the same kind of ending the original has ("Covers: ..." or "Builds on: <news>, <date>.").
+- When the creator asks for new levers (money, investments, entertainment, transport, new kinds of work, the economy...), use real, recent facts from the reports and news the idea is built on: search the web to check them. Never invent a number, a report or a quote.
+- distinctive and gap: keep them true for the new idea (a gap is what the existing videos miss); provocative and edge: true when the idea is edgy, controversial or counter-intuitive, with the claim and the fact it stands on.
+Reply with ONLY a JSON object: {"title": "...", "angle": "...", "distinctive": true, "gap": "...", "provocative": false, "edge": ""}"""
+
+
+def _replace_idea_in_batch(batch_id: str, old_title: str, new_idea: dict) -> bool:
+    """Put a reshaped idea in place of its old version in the saved history (its old
+    brief is dropped: it was written for the old idea)."""
+    bid = (batch_id or "").strip()
+    if not bid:
+        return False
+    try:
+        history = _load_idea_history()
+        for batch in history:
+            if batch.get("id") != bid:
+                continue
+            for k, idea in enumerate(batch.get("ideas") or []):
+                if (idea.get("title") or "") == old_title:
+                    keep = {f: idea.get(f) for f in ("source",) if idea.get(f)}
+                    # An Undo brings the old idea's brief back with it.
+                    keep.update({f: new_idea[f] for f in ("brief", "brief_format") if new_idea.get(f)})
+                    batch["ideas"][k] = {**keep, **{f: new_idea.get(f) for f in
+                                                    ("title", "angle", "distinctive", "gap", "provocative", "edge")}}
+                    with open(_IDEAS_HISTORY_PATH, "w", encoding="utf-8") as f:
+                        json.dump(history, f, indent=2)
+                    return True
+    except Exception as e:
+        logger.warning(f"⚠️ Could not save the reshaped idea: {e}")
+    return False
+
+
+@app.route("/api/ideas/refine", methods=["POST"])
+def api_ideas_refine():
+    """Reshape one idea with the creator's note (user 2026-12-02: "pick one idea and shape
+    it ... a refinement edit box so I can change a few things"). {"idea": {title, angle,
+    gap, edge, ...}, "instructions", "request", "batch_id"} -> {"idea": {...}}."""
+    data = request.get_json(silent=True) or {}
+    idea = data.get("idea") or {}
+    # ↺ Undo: put the earlier version back in the saved batch (no Claude call).
+    old = data.get("restore")
+    if isinstance(old, dict) and (old.get("title") or "").strip():
+        saved = _replace_idea_in_batch(str(data.get("batch_id") or ""), str(idea.get("title") or ""), old)
+        return jsonify({"success": True, "idea": old, "saved": saved})
+    note = " ".join(str(data.get("instructions") or "").split())[:2000]
+    title = str(idea.get("title") or "").strip()
+    if not title:
+        return jsonify({"success": False, "error": "Pick an idea first."}), 400
+    if not note:
+        return jsonify({"success": False, "error": "Say what to change."}), 400
+    user = (f"THE IDEA\nTitle: {title}\nAngle: {idea.get('angle') or ''}\n"
+            + (f"What sets it apart: {idea.get('gap')}\n" if idea.get("gap") else "")
+            + (f"Its edge: {idea.get('edge')}\n" if idea.get("edge") else "")
+            + (f"\nThe topic the creator asked for: {data.get('request')}\n" if (data.get("request") or "").strip() else "")
+            + f"\nWHAT THE CREATOR WANTS CHANGED:\n{note}\n\nReply with the reshaped idea as JSON only.")
+    try:
+        raw = _anthropic_complete(_REFINE_IDEA_SYSTEM, user, max_tokens=6000, use_web_search=True,
+                                  max_searches=4, model=IDEA_MODEL, timeout=150.0)
+        raw = re.sub(r'^```(?:json)?\s*|\s*```$', '', _strip_reminder_tags(raw).strip())
+        got = json.loads(raw[raw.index("{"):raw.rindex("}") + 1])
+    except Exception as e:  # noqa: BLE001
+        logger.error(f"❌ Idea refine failed: {e}")
+        return jsonify({"success": False, "error": f"Could not reshape the idea: {str(e)[:200]}"}), 500
+    def flag(v):
+        return bool(v) and str(v).lower() != "false"
+    new = {"title": " ".join(str(got.get("title") or title).split())[:120],
+           "angle": " ".join(str(got.get("angle") or "").split())[:1200] or idea.get("angle") or "",
+           "distinctive": flag(got.get("distinctive")), "gap": " ".join(str(got.get("gap") or "").split())[:300],
+           "provocative": flag(got.get("provocative")), "edge": " ".join(str(got.get("edge") or "").split())[:300],
+           "source": idea.get("source") or ""}
+    if not new["distinctive"]:
+        new["gap"] = ""
+    if not new["provocative"]:
+        new["edge"] = ""
+    saved = _replace_idea_in_batch(str(data.get("batch_id") or ""), title, new)
+    logger.info(f"✏️ Idea reshaped: {title[:60]!r} -> {new['title'][:60]!r} (saved={saved})")
+    return jsonify({"success": True, "idea": new, "saved": saved})
+
+
 def _save_brief_to_batch(batch_id: str, title: str, brief: str,
                          idea_format: str = "") -> None:
     """Persist a generated brief back onto its idea in the saved history, so
@@ -5719,7 +5800,16 @@ def _distinctive_block(videos: list, has_topic: bool) -> str:
         "for the question they do not ask, the verdict that goes against them, the test or comparison nobody ran, "
         "or the viewer they leave out. Same topic, still true and specific, never a gimmick. Mark those 3 with "
         "\"distinctive\": true and a \"gap\": one line on what the existing videos miss and how this idea fills "
-        "it. The other 7 have \"distinctive\": false and \"gap\": \"\".\n\n")
+        "it. The other 7 have \"distinctive\": false and \"gap\": \"\".\n\n"
+        "PROVOCATIVE TAKES (user 2026-12-02: \"edgy, controversial, or counter intuitive\"): at least 3 of the 10 "
+        "ideas must be PROVOCATIVE: a claim that makes a viewer say \"that can't be right\" and click to argue. "
+        "The moves: the opposite of what everyone believes, a winner or loser nobody expects, a cost nobody counts, "
+        "the uncomfortable number in a report everyone quotes. Each rests on a true, checkable fact: never invented, "
+        "never a personal attack, no claim of a crime or an illness. Mark them \"provocative\": true with an "
+        "\"edge\": one line naming the provocative claim and the fact it stands on. They may also be distinctive. "
+        "The others have \"provocative\": false and \"edge\": \"\". Do not lean on the most worn angle of the topic "
+        "(for AI: AI taking your job); pull other levers: money, investments, the cost of living, entertainment, "
+        "transport, health, new kinds of work, the economy.\n\n")
 
 
 def _fetch_top_youtube_ai_titles(limit: int = 10) -> list:
@@ -6180,6 +6270,8 @@ def api_ideas_generate():
            'ending with the news it builds on and that news\'s date (e.g. "Builds on: <news>, <Mon D, YYYY>.")\n')
         + '  "distinctive": true for the 3 distinctive takes, otherwise false\n'
         '  "gap": for a distinctive take, one line on what the existing videos miss; otherwise ""\n'
+        '  "provocative": true for the provocative takes, otherwise false\n'
+        '  "edge": for a provocative take, the provocative claim and the fact it stands on; otherwise ""\n'
         "Return only the JSON array."
     )
     logger.info("💡 Idea generation requested: %r (lane=%s, format=%s, top_youtube=%d, topic_youtube=%d, adjacency=%d, doc=%s)",
@@ -6200,15 +6292,19 @@ def api_ideas_generate():
              "angle": str(i.get("angle", "")).strip(),
              "source": source,
              "distinctive": bool(i.get("distinctive")) and str(i.get("distinctive")).lower() != "false",
-             "gap": str(i.get("gap") or "").strip()[:300]}
+             "gap": str(i.get("gap") or "").strip()[:300],
+             "provocative": bool(i.get("provocative")) and str(i.get("provocative")).lower() != "false",
+             "edge": str(i.get("edge") or "").strip()[:300]}
             for i in parsed
             if isinstance(i, dict) and str(i.get("title", "")).strip()
         ][:10]
         for i in ideas:
             if not i["distinctive"]:
                 i["gap"] = ""
-        # The distinctive takes lead each model's list.
-        return sorted(ideas, key=lambda i: not i["distinctive"])
+            if not i["provocative"]:
+                i["edge"] = ""
+        # The provocative, then the distinctive takes lead each model's list.
+        return sorted(ideas, key=lambda i: (not i["provocative"], not i["distinctive"]))
 
     def _gen_claude():
         # Claude gets the PDF as a native document block (best grounding).
@@ -9165,7 +9261,7 @@ def _apply_script_title(script: str, new_title: str) -> tuple:
 # which hook, and it ends up being the FINAL HOOK in the returned script" and "I
 # also need to choose from three titles during script creation as well".
 _CREATE_PICKS: dict = {}            # session_id -> {event, choice, options, script, title, brief}
-PICK_WAIT_SECONDS = 1800
+PICK_WAIT_SECONDS = 3600          # user 2026-12-02: 30 minutes ran out while they chose
 
 
 def _pick_options_payload(opts: dict, script: str, title: str, before: bool = False) -> dict:
@@ -9249,11 +9345,13 @@ def _wait_for_pick(session_id: str, streamer, script: str, title: str, brief: st
     _CREATE_PICKS[session_id] = entry
     streamer.queue.put(json.dumps({
         "message": "🎯 Pick a hook and a title. The run waits for you.", "progress": pct, "timestamp": time.time(),
-        "done": False, "error": False, "choose": _pick_options_payload(opts, script, title, before)}))
+        "done": False, "error": False,
+        "choose": {**_pick_options_payload(opts, script, title, before), "wait_seconds": PICK_WAIT_SECONDS}}))
     picked = entry["event"].wait(PICK_WAIT_SECONDS)
     _CREATE_PICKS.pop(session_id, None)
     if not picked:
-        streamer.send_update("⏭ No pick within 30 minutes: going on without one.", pct)
+        streamer.send_update(f"⏭ No pick within {PICK_WAIT_SECONDS // 60} minutes: going on without one. The hooks "
+                             "are saved with the script: 🎯 Switch hook puts one in later.", pct)
         return None
     return {"choice": entry["choice"] or {}, "options": entry["options"],
             "all_hooks": entry["all_hooks"], "all_titles": entry["all_titles"]}

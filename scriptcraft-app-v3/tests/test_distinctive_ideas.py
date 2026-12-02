@@ -121,7 +121,7 @@ def check_page() -> None:
     assert cards[0] == {"d": False, "t": "Plain idea", "gap": ""}, cards
     assert cards[1]["d"] and cards[1]["t"] == "⭐ DISTINCTIVEBold idea" and cards[1]["gap"] == "Sets it apart: Nobody tests it.", cards
     page = (ROOT / APPS[0] / "templates" / "index.html").read_text(encoding="utf-8")
-    assert page.count("angle: idea.angle + (idea.gap ? ' What sets it apart: ' + idea.gap : '')") == 2, "the brief keeps the take"
+    assert page.count("angle: _ideaForBrief(idea)") == 2 and "(idea.gap ? ' What sets it apart: ' + idea.gap : '')" in page, "the brief keeps the take"
     print("ok    ideas list: a ⭐ DISTINCTIVE badge and what sets it apart; the brief is written with the take")
 
 
