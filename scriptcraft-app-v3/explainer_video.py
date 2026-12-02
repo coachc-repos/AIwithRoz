@@ -7104,7 +7104,7 @@ def pacing_warnings(body: str, t0: float, t1: float) -> list:
 
 
 # The old aside copied at most this many characters of the narration and held
-# for about 3 seconds. aside_cues() replaces that echo with the short gloss.
+# for about 3 seconds. gloss_cues() replaces that echo with the short gloss.
 ASIDE_ECHO_CHARS = 46
 _COMP_ARTICLE = r"(?:the|a|an)"
 _COMP_WORD = r"[A-Za-z]+(?:'[A-Za-z]+)?"
@@ -7251,7 +7251,7 @@ def find_glosses(spoken: str) -> list:
     return out
 
 
-def aside_cues(spoken: str) -> list:
+def gloss_cues(spoken: str) -> list:
     """On-screen asides for one spoken stretch.
 
     Each cue is the short gloss of a term defined here for the first time.

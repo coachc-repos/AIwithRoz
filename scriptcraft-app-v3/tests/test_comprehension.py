@@ -96,7 +96,7 @@ def check_gloss_and_aside(xv, app: str) -> None:
     long = " ".join(["word"] * 12)
     assert xv.gloss_hold_seconds(long) == round(12 / HEYGEN_WPM * 60.0, 2)
     assert xv.gloss_hold_seconds(long) > 3.0
-    cues = xv.aside_cues(SPOKEN)
+    cues = xv.gloss_cues(SPOKEN)
     assert len(cues) == 1, cues
     assert cues[0]["echo"] is False
     assert cues[0]["text"] == GLOSS
@@ -104,7 +104,7 @@ def check_gloss_and_aside(xv, app: str) -> None:
     assert cues[0]["text"] != echo
     assert "decides the answer" not in cues[0]["text"]
     # A later mention of the same term is not a second gloss.
-    assert len(xv.aside_cues(SPOKEN + " The context window is still that size.")) == 1
+    assert len(xv.gloss_cues(SPOKEN + " The context window is still that size.")) == 1
     which = "A context window, which is the text the model reads at one time, decides the answer."
     assert xv.find_glosses(which)[0]["gloss"] == GLOSS
     # Product names and ordinary clauses are not glosses.
@@ -248,7 +248,7 @@ def check_copies(local, container) -> None:
     assert local._plan_task(600.0, {"scenes": 1}, None) == container._plan_task(600.0, {"scenes": 1}, None)
     assert local._plan_task(600.0, {}, None, comprehension=False) == container._plan_task(
         600.0, {}, None, comprehension=False)
-    assert local.aside_cues(SPOKEN) == container.aside_cues(SPOKEN)
+    assert local.gloss_cues(SPOKEN) == container.gloss_cues(SPOKEN)
     assert local.bridge_line("Now that we have covered the setup we look at the limit.") == container.bridge_line(
         "Now that we have covered the setup we look at the limit.")
     assert local.HEYGEN_WPM == container.HEYGEN_WPM

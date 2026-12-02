@@ -65,6 +65,22 @@ def _client(module: str, cls: str):
     return getattr(importlib.import_module(f"linedrive_azure.agents.{module}"), cls)()
 
 
+
+
+def _no_end_card(fn):
+    """For checks about planning and presenters: no end card (PR #27, merged 2026-12-01,
+    ends every GUI-made video on a 20 s card; test_end_screen.py tests it)."""
+    def run():
+        import explainer_end_screen as _es  # noqa: PLC0415
+        keep = _es.should_apply_end_card
+        _es.should_apply_end_card = lambda data, at_end=True: False
+        try:
+            return fn()
+        finally:
+            _es.should_apply_end_card = keep
+    run.__name__ = fn.__name__
+    return run
+
 @check("Golden reference script loads (Pro mode prompt and the pipeline's style block need it)")
 def _():
     from linedrive_azure.agents.pro_script_writer import load_golden_reference  # noqa: PLC0415
@@ -2616,6 +2632,7 @@ def _():
 
 
 @check("Explainer video: Claude Opus 5.5 (high) plans + writes slides in parallel batches on the timed narration; unsafe/off-style markup stripped; logos, figures and [insert] values gate the 4K render; revise splits a slide into a new version; renders sample, 4K final, phone copy and asset PNG")
+@_no_end_card
 def _():
     import json as _json
     import shutil
@@ -2944,6 +2961,7 @@ def _():
             + "; ElevenLabs text sidecar saved")
 
 @check("Explainer video: a test clip on sentence boundaries, then 'build the rest' around it; HeyGen presenter clips matched to the narration by audio (wrong voiceover refused, upscales verified), shown per slide and composited under the page in renders and stills")
+@_no_end_card
 def _():
     import json as _json
     import shutil

@@ -361,6 +361,22 @@ def quotes_block(quotes: list) -> str:
     )
 
 
+def _comment_addon():
+    """comment_engagement.writer_user_addon (PR #23). The package import fails when
+    this file is loaded on its own (maf --sync, the playbook test), so the sibling
+    file is the fallback, as for hook_length."""
+    try:
+        from linedrive_azure.agents.comment_engagement import writer_user_addon
+        return writer_user_addon
+    except ImportError:
+        import importlib.util
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "comment_engagement.py")
+        spec = importlib.util.spec_from_file_location("_scriptcraft_comment_engagement", path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod.writer_user_addon
+
+
 def locked_hook_block(hook: Optional[dict]) -> str:
     """The hook and title the creator picked before the script was written."""
     text = re.sub(r"\s+", " ", str((hook or {}).get("text") or "")).strip()
@@ -406,7 +422,7 @@ def build_pro_user_message(title: str, brief: str = "", quotes: Optional[list] =
     acceptable and the final length can be tuned per episode. A hook the
     creator picked first is used word for word, so no range is added then.
     """
-    from .comment_engagement import writer_user_addon
+    writer_user_addon = _comment_addon()
     _brief = (brief.strip() if brief and brief.strip()
               else "(no brief provided — infer a strong, specific angle "
                    "from the title)")
