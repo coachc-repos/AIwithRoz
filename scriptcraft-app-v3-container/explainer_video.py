@@ -88,6 +88,7 @@ import difflib
 import glob
 import hashlib
 import html as _html
+import importlib.util
 import io
 import json
 import math
@@ -249,6 +250,42 @@ from explainer_styles import (  # noqa: E402
 )
 from explainer_scenes import sprite as scene_sprite  # noqa: E402
 
+# Hook length lives in hook_length.py. Load that file directly so planning the
+# video does not import the Azure agent package. Christian is flexible on hook
+# duration; both ranges are acceptable and the final length can be tuned per
+# episode. The hook-card rules name both ranges. They do not lock the opening
+# to one word count. Spoken-time checks use HEYGEN_WPM in the hook agent.
+
+def _load_hook_length():
+    path = HERE / "linedrive_azure" / "agents" / "hook_length.py"
+    spec = importlib.util.spec_from_file_location(f"_xv_hook_length_{HERE.name}", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+_hook_length = _load_hook_length()
+HOOK_CARD_KIND = "hook-card"
+# First 30 seconds of narration, on the slide clock. Not a hook word count.
+# Word budgets for the script check are words_for_minutes at HEYGEN_WPM.
+HOOK_OPENING_S = 30.0
+_HOOK_CARD_RULE = (
+    "- data-kind: slide | scene | chapter | asset | hook-card.\n"
+    "- Hook card (data-kind=\"hook-card\"): one proof point in the opening and one "
+    "visual artifact on that card (one number, one name, one quote, or one chart). "
+    "Stack these cards across the first 30 seconds, all in one section, then one "
+    "payoff slide whose idea starts with \"PAYOFF:\". The channel logo is the app's "
+    "intro sting and it plays after that payoff slide, not before it and not on a "
+    "hook-card. host is none on a hook-card. Spoken hook length may be "
+    f"{_hook_length.format_hook_range(_hook_length.HOOK_RANGE_AGENT)} (Hook agent) or "
+    f"{_hook_length.format_hook_range(_hook_length.HOOK_RANGE_PRO)} (Pro writer). "
+    f"{_hook_length.HOOK_DURATION_NOTE} Do not time the cards to a single word count.\n"
+)
+_HOOK_PLAN_NOTE = (
+    f"Hook length is not fixed: {_hook_length.format_hook_range(_hook_length.HOOK_RANGE_AGENT)} "
+    f"or {_hook_length.format_hook_range(_hook_length.HOOK_RANGE_PRO)} are both acceptable. "
+    f"{_hook_length.HOOK_DURATION_NOTE}"
+)
+
 
 class Cancelled(Exception):
     """The user stopped the job."""
@@ -310,7 +347,7 @@ Write each slide as one <section>, in time order, with nothing between sections:
 Section attributes
 - id: s01, s02 ... in time order; keep the plan's ids. A split slide adds a letter (s07b).
 - data-at: the slide starts on these spoken words, copied exactly from the timed transcript (3 to 8 consecutive words: the first words this slide illustrates). The first slide uses the first words of the narration.
-- data-kind: slide | scene | chapter | asset.
+- data-kind: slide | scene | chapter | asset | hook-card.
 - data-section: the section key from the plan (sets the HUD label).
 - Optional: data-hud="off" (hide the HUD; chapter cards hide it automatically), data-tracker="text" (replaces the top-right tracker on this slide, e.g. "Own 2 / Rent 3"), data-transition="push|fade|cut", data-host (below).
 
@@ -371,6 +408,11 @@ EXAMPLE
   </div>
 </section>
 """
+SYSTEM_PROMPT = SYSTEM_PROMPT.replace(
+    "- data-kind: slide | scene | chapter | asset | hook-card.\n",
+    _HOOK_CARD_RULE,
+    1,
+)
 
 PLAN_SCHEMA = {
     "type": "object",
@@ -386,7 +428,7 @@ PLAN_SCHEMA = {
             "required": ["id", "section", "kind", "at", "idea", "logos", "host"],
             "properties": {
                 "id": {"type": "string"}, "section": {"type": "string"},
-                "kind": {"type": "string", "enum": ["chapter", "slide", "scene", "asset"]},
+                "kind": {"type": "string", "enum": ["chapter", "slide", "scene", "asset", "hook-card"]},
                 "at": {"type": "string"}, "idea": {"type": "string"},
                 "logos": {"type": "array", "items": {"type": "string"}},
                 "host": {"type": "string", "enum": ["none", "full", "left", "right", "pip"]}}}},
@@ -3734,24 +3776,73 @@ def save_channel_bookend(kind: str, src: Optional[Path] = None, *, start=0, end=
     return {**rec, "kind": kind, "file": str(video) if video.is_file() else ""}
 
 
+# One proof card is not a stack. Two is the floor both hook ranges can meet.
+MIN_HOOK_CARDS = 2
+_PAYOFF_MARK = re.compile(r"\bpayoff\b", re.I)
+_CARD_QUOTE = re.compile(r"[\"“][^\"”]{2,}[\"”]")
+_CARD_SMALL = {
+    "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
+    "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen",
+    "eighteen", "nineteen", "twenty", "thirty", "forty", "fifty", "sixty",
+    "seventy", "eighty", "ninety", "dozen", "half", "percent",
+}
+_CARD_SCALE = {"hundred", "thousand", "million", "billion", "trillion"}
+_CARD_NUM = re.compile(r"^(?:\$?\d[\d,]*(?:\.\d+)?%?)$", re.I)
+
+
+def _slide_kind(slide: dict) -> str:
+    kind = str((slide or {}).get("kind") or "").lower().replace("_", "-")
+    if kind == "hookcard":
+        return HOOK_CARD_KIND
+    return kind
+
+
+def _opening_limit(slides: list) -> int:
+    """Index of the first chapter card. The hook opening is the slides before it."""
+    for i, slide in enumerate(slides or []):
+        if _slide_kind(slide) == "chapter":
+            return i
+    return len(slides or [])
+
+
+def _is_payoff_slide(slide: dict) -> bool:
+    """The promise the logo sting has to follow, not a mention of the word later."""
+    if _slide_kind(slide) == "payoff" or str(slide.get("role") or "").lower() == "payoff":
+        return True
+    idea = str(slide.get("idea") or "").strip()
+    if idea.upper().startswith("PAYOFF:"):
+        return True
+    label = " ".join(str(slide.get(k) or "") for k in ("section", "section_key"))
+    return bool(_PAYOFF_MARK.search(label))
+
+
 def _is_hook_slide(slide: dict, hook_until: Optional[float] = None) -> bool:
-    """A slide of the hook section, not every slide that happens to precede the first chapter.
+    """A slide of the hook section, or a hook card. Not every slide before the first chapter.
 
     `hook_until` is unused. Earlier code treated that whole stretch as the hook,
     so an intro landed after s04 when only s01 was the hook.
     """
-    label = " ".join(str(slide.get(k) or "") for k in ("section", "section_key", "role", "kind"))
-    if str(slide.get("kind") or "") == "chapter":
+    if _slide_kind(slide) == "chapter":
         return False
+    if _slide_kind(slide) == HOOK_CARD_KIND:
+        return True
+    label = " ".join(str(slide.get(k) or "") for k in ("section", "section_key", "role", "kind"))
     return bool(_HOOK_RE.search(label) or str(slide.get("role") or "") == "hook")
 
 
 def intro_anchor_index(slides: list, after: Optional[str] = None) -> int:
-    """Index of the slide the intro follows.
+    """Index of the slide the channel-logo intro follows.
 
-    An explicit slide id wins. Otherwise the last slide whose section is the
-    hook (or a cold open). Later slides before the first chapter are not the
-    hook. With no hook section, the intro follows slide 1.
+    An explicit slide id wins. Otherwise the logo follows the payoff, and it
+    does not cut in front of the proof cards. With no payoff mark, it follows
+    the last hook slide (a hook section or a hook card) before the first
+    chapter. Later slides before that chapter are not the hook. With no hook
+    section, the intro follows slide 1.
+
+    Christian is flexible on hook duration. Both the 25-35 word Hook-agent
+    range and the 40-55 word Pro range (hook_length.HOOK_RANGE_AGENT /
+    HOOK_RANGE_PRO, or a hook_words override) are acceptable. This anchor
+    follows the payoff slide. It does not assume one of those lengths.
     """
     slides = slides or []
     if not slides:
@@ -3760,12 +3851,107 @@ def intro_anchor_index(slides: list, after: Optional[str] = None) -> int:
         for i, slide in enumerate(slides):
             if slide.get("id") == after:
                 return i
-    hook_until = _hook_until(slides)
-    last = None
-    for i, slide in enumerate(slides):
-        if _is_hook_slide(slide, hook_until):
-            last = i
-    return 0 if last is None else last
+    opening = slides[:_opening_limit(slides)]
+    last_payoff = None
+    last_card = None
+    last_hook = None
+    for i, slide in enumerate(opening):
+        if _is_payoff_slide(slide):
+            last_payoff = i
+        if _slide_kind(slide) == HOOK_CARD_KIND:
+            last_card = i
+        if _is_hook_slide(slide):
+            last_hook = i
+    if last_payoff is not None:
+        return last_payoff if last_card is None else max(last_payoff, last_card)
+    return 0 if last_hook is None else last_hook
+
+
+def figure_groups(text: str) -> int:
+    """How many separate figures a card names.
+
+    "two hundred billion" and "two hundred and fifty" are one figure.
+    A second number after that is a second artifact.
+    """
+    tokens = re.findall(r"\$?\d[\d,]*(?:\.\d+)?%?|[A-Za-z]+", text or "")
+    groups = 0
+    in_group = False
+    last = ""
+    pending_and = False
+    for raw in tokens:
+        tok = raw.lower().lstrip("$")
+        is_num = bool(_CARD_NUM.match(raw)) or tok in _CARD_SMALL or tok in _CARD_SCALE
+        if tok == "and" and in_group:
+            pending_and = True
+            continue
+        if not is_num:
+            in_group = False
+            last = ""
+            pending_and = False
+            continue
+        extend = in_group and (
+            not pending_and or (last in {"hundred", "thousand"} and (tok in _CARD_SMALL or tok.isdigit()))
+        )
+        if extend:
+            last = tok
+            pending_and = False
+            continue
+        groups += 1
+        in_group = True
+        last = tok
+        pending_and = False
+    return groups
+
+
+def hook_card_artifact_ok(idea: str) -> bool:
+    """One visual artifact: at most one figure and at most one quotation."""
+    return figure_groups(idea or "") <= 1 and len(_CARD_QUOTE.findall(idea or "")) <= 1
+
+
+def check_hook_opening(slides: list) -> dict:
+    """Proof cards in the opening, one artifact each, logo after the payoff.
+
+    Christian is flexible on hook duration. The 25-35 and 40-55 word ranges
+    both fit in this first 30 seconds at HEYGEN_WPM, so the card floor is not
+    tied to one range. Slide times are narration seconds. This does not add a
+    words-per-minute number.
+    """
+    slides = list(slides or [])
+    opening = slides[:_opening_limit(slides)]
+    applies = any(_is_hook_slide(s) or _is_payoff_slide(s) for s in opening)
+    cards = []
+    for i, slide in enumerate(opening):
+        if _slide_kind(slide) != HOOK_CARD_KIND:
+            continue
+        t0 = slide.get("t0")
+        if t0 is not None:
+            try:
+                if float(t0) >= HOOK_OPENING_S:
+                    continue
+            except (TypeError, ValueError):
+                pass
+        cards.append((i, slide))
+    crowded = [s.get("id") for _, s in cards if not hook_card_artifact_ok(str(s.get("idea") or ""))]
+    payoff = None
+    for i, slide in enumerate(opening):
+        if _is_payoff_slide(slide):
+            payoff = i
+    anchor = intro_anchor_index(slides)
+    cards_after = [s.get("id") for i, s in cards if payoff is not None and i > payoff]
+    logo_ok = not cards_after and (payoff is None or anchor >= payoff)
+    stack_ok = len(cards) >= MIN_HOOK_CARDS
+    return {
+        "applies": applies,
+        "ok": (not applies) or (stack_ok and not crowded and logo_ok),
+        "hook_cards": [s.get("id") for _, s in cards],
+        "crowded": crowded,
+        "payoff_index": payoff,
+        "logo_index": anchor,
+        "logo_after_payoff": logo_ok,
+        "cards_after_payoff": cards_after,
+        "opening_s": HOOK_OPENING_S,
+        "note": _hook_length.HOOK_DURATION_NOTE,
+    }
 
 
 def resolve_bookend(data: Optional[dict], kind: str, root: Optional[Path] = None) -> dict:
@@ -6816,8 +7002,10 @@ def compile_composition(raw: str, timeline: Timeline, *, duration: float, plan: 
         tl = timeline
         if voices and sid in voices and (a.get("data-voice") or "").strip().lower() == "clip":
             tl = voice_timeline(voices[sid], t0)
-        kind = (a.get("data-kind") or (plan_slides.get(sid) or {}).get("kind") or "slide").lower()
-        if kind not in ("slide", "scene", "chapter", "asset"):
+        kind = (a.get("data-kind") or (plan_slides.get(sid) or {}).get("kind") or "slide").lower().replace("_", "-")
+        if kind == "hookcard":
+            kind = HOOK_CARD_KIND
+        if kind not in ("slide", "scene", "chapter", "asset", HOOK_CARD_KIND):
             kind = "slide"
         host = (a.get("data-host") or "").strip().lower() if host_on else ""
         host = host if host in HOST_LAYOUTS else ""
@@ -6938,6 +7126,8 @@ def compile_composition(raw: str, timeline: Timeline, *, duration: float, plan: 
                 slide_warn.append({"slide": sid, **found})
         if host and kind == "scene":
             warn("an illustrated scene hides the presenter behind it: make it a slide with the presenter's area clear")
+        if host and kind == HOOK_CARD_KIND:
+            warn("a hook card is one artifact: keep the presenter off it")
         if host and "data-cam" in inner:
             warn("camera moves on a presenter slide drift over the presenter", minor=True)
         sec_idx = order.index(skey) if skey in order else -1
@@ -7815,7 +8005,7 @@ def _plan_task(duration: float, counts: dict, host: Optional[dict] = None,
     return f"""{scope}
 - summary: 2 to 4 sentences on the approach: which passages become illustrated scenes, the recurring metaphors, the asset slide.
 - sections: one per chapter or section of the script, in order, keys c1, c2 ...; label = a short HUD label of 2 to 4 words.
-- slides: every slide in time order, ids s01, s02 ... at = the exact spoken words (3 to 8, copied from the timed transcript) where the slide starts; {first}. Each slide lasts 4 to 25 seconds: about {target} slides for {fmt_secs(seconds)} of narration. kind: chapter (one short card per section), scene (illustrated; about half of the runtime: the hook, stories, examples, processes, places and metaphors, drawn from the GROK IMAGINE briefs, the RESOLVE notes and what the narration describes), slide (figures, lists, comparisons, definitions; a quote from a named person said word for word gets a slide of its own, its idea starting "QUOTE:" and naming the speaker), or asset (the copyable checklist or cheat sheet; one). idea: one or two sentences on what is on screen and how it moves, naming figures, logos and the spoken words that trigger the key beats. logos: the logo keys it shows.
+- slides: every slide in time order, ids s01, s02 ... at = the exact spoken words (3 to 8, copied from the timed transcript) where the slide starts; {first}. Each slide lasts 4 to 25 seconds: about {target} slides for {fmt_secs(seconds)} of narration. kind: chapter (one short card per section), scene (illustrated; about half of the runtime: the hook, stories, examples, processes, places and metaphors, drawn from the GROK IMAGINE briefs, the RESOLVE notes and what the narration describes), slide (figures, lists, comparisons, definitions; a quote from a named person said word for word gets a slide of its own, its idea starting "QUOTE:" and naming the speaker), asset (the copyable checklist or cheat sheet; one), or hook-card (one proof point and one artifact in the first 30 seconds, stacked in one section; the next slide's idea starts with "PAYOFF:" and the channel logo follows that payoff; host none). {_HOOK_PLAN_NOTE} idea: one or two sentences on what is on screen and how it moves, naming figures, logos and the spoken words that trigger the key beats. logos: the logo keys it shows.
 {_host_guide(host)}
 - logos: every brand logo the video shows. Use the user's file key when the brand has a file; otherwise a short lowercase key (openai, xai) and the brand name.
 - figures: every [VERIFY BEFORE RENDER] figure that will appear on screen: key (snake_case), label, value exactly as the script states it, note (what to confirm, from the script).
