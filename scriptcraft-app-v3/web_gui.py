@@ -12469,6 +12469,7 @@ def _xv_state(p) -> dict:
         "spot_geom": {"boxes": _xv.SPOT_BOXES, "labels": _xv.SPOT_LABELS, "floating": list(_xv.SPOT_FLOATING)},
         "inserts": _xv_inserts_public(p),
         "subscribe": _xv_subscribe_public(p),
+        "credibility": _xv_credibility_public(p),
         "logos": {k: {**{x: v.get(x) for x in ("name", "kind", "aspect", "recolored", "recolor", "source", "updated")},
                       "path": f"logos/{v.get('file')}"}
                   for k, v in (d.get("logos") or {}).items()},
@@ -12691,6 +12692,11 @@ def explainer_start():
     transition_mode = _xv.transition_mode_key(data.get("transition_mode"))
     film_look = _xv.film_look_key(data.get("film_look"))
     comprehension = _xv.comprehension_on(data.get("comprehension"), True)
+    cred_on = data.get("credibility_on")
+    if isinstance(cred_on, str):
+        cred_on = cred_on.strip().lower() not in ("0", "off", "false", "no")
+    cred_on = True if cred_on is None else bool(cred_on)
+    cred_text = " ".join(str(data.get("credibility_text") or "").split())[:_xv._cred.CREDIBILITY_TEXT_MAX]
     pid = _xv.new_project_id()
     folder = _get_run_output_dir(title) / "explainer" / pid
     folder.mkdir(parents=True, exist_ok=True)
@@ -12701,7 +12707,8 @@ def explainer_start():
                         model=_xv.MODEL, status="running",
                         visual_style=visual_style, transition_mode=transition_mode,
                         film_look=film_look, comprehension=comprehension,
-                        end_card={"source": "series"})
+                        end_card={"source": "series"},
+                        credibility={"on": cred_on, "text": cred_text})
     if planned:
         project.data["host"] = _xv.planned_host(share)
     project.save()
@@ -12721,7 +12728,11 @@ def explainer_start():
                              cancel=cancel, status=status, log=_xv_log, test=test, presenter=presenter,
                              root=_get_run_output_dir(title, create=False), share=share,
                              visual_style=visual_style, transition_mode=transition_mode)
-        _xv_subscribe_after_job(p, status, cancel)      # 🔔 the subscribe ask, about 25% in
+        _xv_subscribe_after_job(p, status, cancel)      # the subscribe ask, about 25% in
+        try:
+            _xv.credibility_ensure(p, cred_text)
+        except Exception as e:
+            _xv_log(f"Credibility bumper skipped: {e}", "warning")
         return res
 
     _xv.start_job(project, "create", job, _xv_log)
@@ -12788,6 +12799,10 @@ def explainer_preview(pid):
         if pub.get("url"):
             books[_bk] = pub["url"]
             books[_bk + "_audio"] = pub.get("audio") or "clip"
+    cred_pub = _xv_credibility_public(p)
+    if cred_pub.get("mode") == "file" and cred_pub.get("file_url"):
+        books["credibility"] = cred_pub["file_url"]
+        books["credibility_audio"] = "clip"
     page = _xv.page_html(comp, mode="preview", title=p.data.get("title") or "Explainer", host=host,
                          clips=_xv.preview_clip_payloads(p, comp, _clip_url),
                          media_origin=origin, visual={"style": visual_style},
@@ -13119,6 +13134,89 @@ def _xv_make_talk_voice(proj, iid: str, text: str, cfg: dict, status, cancel, wh
         return _xv.insert_set_talk(proj, iid, raw, text, voice=cfg["voice_name"])
     finally:
         raw.unlink(missing_ok=True)
+
+
+def _xv_credibility_public(p) -> dict:
+    """The bumper for the dialog. No keys, no avatar ids."""
+    rec = _xv._cred.record_of(p.data)
+    active = True if not rec else _xv._cred.is_on(rec)
+    line = _xv._cred.spoken_line(rec) if rec else _xv._cred.CREDIBILITY_DEFAULT_TEXT
+    mode = (_xv.credibility_mode(p) if rec else "fallback") if active else "off"
+    rel = str(rec.get("file") or "")
+    url = ""
+    if mode == "file" and rel:
+        url = (f"/api/explainer/{p.id}/file?title={urllib.parse.quote(p.data.get('title') or '')}"
+               f"&path={urllib.parse.quote(rel)}")
+    talk = rec.get("talk") or {}
+    return {
+        "on": active,
+        "saved": bool(rec),
+        "text": line,
+        "default_text": _xv._cred.CREDIBILITY_DEFAULT_TEXT,
+        "lower_third": _xv._cred.CREDIBILITY_LOWER_THIRD,
+        "mode": mode if active else "off",
+        "seconds": round(_xv._cred.spoken_seconds(line), 3),
+        "file_url": url,
+        "file_name": Path(rel).name if rel else "",
+        "talk_preview": talk.get("preview") or "",
+        "voiced": bool(talk.get("file")) and (p.dir / str(talk.get("file") or "")).is_file(),
+        "host_ready": mode == "presenter",
+    }
+
+
+def _xv_credibility_make_job(proj, cancel, status) -> dict:
+    """Voice the line with the saved ElevenLabs voice, then the saved HeyGen template.
+
+    Missing keys leave the narrated slide. The key itself is never logged.
+    """
+    cfg, err = _xv_voice_cfg()
+    hs = _load_scriptcraft_settings()
+    template_id = (hs.get("heygen_audio_template_id") or "").strip()
+    resolution = hs.get("heygen_audio_resolution") or "1080p"
+    if resolution not in HEYGEN_RESOLUTIONS:
+        resolution = "1080p"
+    hkey = _heygen_key() if template_id else ""
+
+    def speak(text: str) -> Path:
+        if cfg is None:
+            raise RuntimeError(err or "No voice is configured.")
+        audio, _rid = _eleven_tts_part(cfg["key"], cfg["voice_id"], cfg["model_id"], text, [],
+                                       _eleven_voice_settings(cfg["key"], cfg["voice_id"], cfg["similarity"],
+                                                              cfg["clone"] if cfg["model_id"] in ELEVEN_CLONE_STRENGTH_MODELS else None))
+        raw = proj.dir / "working" / "media" / ("credibility_raw.wav" if audio[:4] == b"RIFF" else "credibility_raw.mp3")
+        raw.parent.mkdir(parents=True, exist_ok=True)
+        raw.write_bytes(audio)
+        return raw
+
+    def render(audio: Path) -> Path:
+        avatar = _heygen_template_avatar(hkey, template_id)
+        root = _get_run_output_dir(proj.data.get("title") or "", create=False)
+        stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        out = root / "heygen" / f"{_safe_title_for_paths(proj.data.get('title') or 'Video')}_credibility_{stamp}.mp4"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        clips = [{"audio": audio, "video": out, "title": f"{proj.data.get('title') or 'Video'} credibility"[:200],
+                  "label": "credibility bumper"}]
+        try:
+            _hg_render_clips(hkey, avatar, resolution, clips, status, cancel)
+        finally:
+            audio.unlink(missing_ok=True)
+        c = clips[0]
+        if c["status"] != "done":
+            raise RuntimeError(c.get("error") or "the clip was not made")
+        return out
+
+    heygen = {"template_id": template_id, "resolution": resolution} if template_id and hkey else None
+    result = _xv.credibility_make(proj, voice_cfg=cfg, heygen=heygen,
+                                  speak=speak if cfg else None,
+                                  render=render if heygen else None,
+                                  cancel=cancel, status=status)
+    message = str(result.get("message") or "")
+    if cfg:
+        message = _redact_secret(message, cfg.get("key") or "")
+    if hkey:
+        message = _redact_secret(message, hkey)
+    result["message"] = message
+    return result
 
 
 def _xv_subscribe_default_text() -> str:
@@ -14985,6 +15083,79 @@ def explainer_bookend(pid):
     books[kind] = saved
     p.data["bookends"] = books
     p.save()
+    return jsonify({"success": True, **_xv_state(p)})
+
+
+@app.route("/api/explainer/<pid>/credibility", methods=["POST"])
+def explainer_credibility(pid):
+    """Per-episode credibility bumper: on or off, the line, or make the presenter clip.
+
+    Making the clip uses the saved ElevenLabs voice and HeyGen template. If either
+    is missing, the narrated slide stays and the render is not failed.
+    """
+    data = request.get_json(silent=True) or {}
+    p = _xv_project((data.get("title") or "").strip(), pid)
+    if p is None:
+        return jsonify({"success": False, "error": "Project not found."}), 404
+    action = (data.get("action") or "set").strip()
+    try:
+        if action == "ensure":
+            _xv.credibility_ensure(p, str(data.get("text") or ""))
+        elif action == "clear_file":
+            _xv.credibility_clear_file(p)
+        elif action == "make":
+            if not _xv.start_job(p, "credibility", _xv_credibility_make_job, _xv_log):
+                return jsonify({"success": False, **_xv_state(p),
+                                "error": "Something is already running for this video. Try again when it is done."}), 409
+            return jsonify({"success": True, **_xv_state(p)})
+        else:
+            on = data.get("on") if isinstance(data.get("on"), bool) else None
+            text = data.get("text") if "text" in data else None
+            if on is None and text is None and not _xv._cred.record_of(p.data):
+                _xv.credibility_ensure(p)
+            else:
+                _xv.credibility_set(p, on=on, text=text)
+    except _xv.InsertError as e:
+        return jsonify({"success": False, "error": str(e)}), 400
+    return jsonify({"success": True, **_xv_state(p)})
+
+
+@app.route("/api/explainer/<pid>/credibility-file", methods=["POST"])
+def explainer_credibility_file(pid):
+    """A local video for the credibility bumper, instead of generating one."""
+    p = _xv_project(_xv_title(), pid)
+    if p is None:
+        return jsonify({"success": False, "error": "Project not found."}), 404
+    upload = request.files.get("file")
+    if upload is None or not upload.filename:
+        return jsonify({"success": False, "error": "Choose a video file."}), 400
+    suffix = Path(upload.filename).suffix.lower()
+    if suffix not in _xv.UPLOAD_EXTS and suffix != ".mp4":
+        return jsonify({"success": False, "error": "Upload an mp4, mov, webm or m4v."}), 400
+    folder = p.dir / "working" / "media"
+    folder.mkdir(parents=True, exist_ok=True)
+    tmp = folder / f"credibility.upload{suffix}"
+    upload.save(tmp)
+    src = tmp
+    try:
+        if suffix != ".mp4":
+            src = folder / "credibility.transcode.mp4"
+            _xv._run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-i", str(tmp),
+                      "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", str(src)])
+            tmp.unlink(missing_ok=True)
+        _xv.credibility_set_file(p, src)
+    except _xv.InsertError as e:
+        tmp.unlink(missing_ok=True)
+        src.unlink(missing_ok=True)
+        return jsonify({"success": False, "error": str(e)}), 400
+    except Exception as e:
+        tmp.unlink(missing_ok=True)
+        if src is not tmp:
+            src.unlink(missing_ok=True)
+        return jsonify({"success": False, "error": "Could not read that video. " + str(e)[:180]}), 400
+    else:
+        if src.is_file() and src.name != "credibility.mp4":
+            src.unlink(missing_ok=True)
     return jsonify({"success": True, **_xv_state(p)})
 
 

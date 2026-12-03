@@ -1479,7 +1479,7 @@
     var bookCover = null;
     function placeBookendCover(t) {
         var on = null;
-        ['intro', 'end'].forEach(function (key) {
+        ['credibility', 'intro', 'end'].forEach(function (key) {
             var b = BOOKS[key];
             if (b && t >= +b.t0 - 0.001 && t < +b.t1) on = b;
         });
@@ -1496,7 +1496,7 @@
     }
     function placeBookends(t) {
         placeBookendCover(t);
-        ['intro', 'end'].forEach(function (key) {
+        ['credibility', 'intro', 'end'].forEach(function (key) {
             var b = BOOKS[key];
             var v = bookendVideo(key);
             if (!b || !v) return;
@@ -1527,6 +1527,7 @@
         });
     }
     function slideTail(s) {
+        if (BOOKS.credibility && Math.abs(s.t1 - (+BOOKS.credibility.t0)) < 0.08) return (BOOKS.credibility.enter && +BOOKS.credibility.enter.dur) || 0;
         if (BOOKS.intro && Math.abs(s.t1 - (+BOOKS.intro.t0)) < 0.08) return (BOOKS.intro.enter && +BOOKS.intro.enter.dur) || 0;
         if (BOOKS.end && Math.abs(s.t1 - (+BOOKS.end.t0)) < 0.08) return (BOOKS.end.enter && +BOOKS.end.enter.dur) || 0;
         var tr = MOVES && transitionOf(s) === 'push' ? TR_OUT : TR;

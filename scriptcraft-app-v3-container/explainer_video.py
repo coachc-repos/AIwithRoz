@@ -112,9 +112,11 @@ from typing import Callable, Optional
 
 try:
     from linedrive_azure.speaking_pace import HEYGEN_WPM
+    import explainer_credibility as _cred
 except ImportError:  # this file was loaded by path, before the app dir is on sys.path
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     from linedrive_azure.speaking_pace import HEYGEN_WPM
+    import explainer_credibility as _cred
 
 MODEL = "claude-opus-5-5"
 EFFORT = "high"
@@ -3420,7 +3422,7 @@ _STEP_RE = re.compile(
 _CHAPTER_OPENER_RE = re.compile(
     r"^\W*(?:number|step|chapter|part|#)\s*#?\s*(?:\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten|"
     r"eleven|twelve)\b", re.I)
-_SYNTHETIC_KINDS = ("intro", "end", "video", "endcard")
+_SYNTHETIC_KINDS = ("intro", "end", "video", "endcard", _cred.CREDIBILITY_KIND)
 _OUTRO_RE = re.compile(r"\b(?:outro|ending|wrap-?up|closing|sign-?off|goodbye)\b", re.I)
 _HOOK_RE = re.compile(r"\b(?:hook|cold[ -]?open)\b", re.I)
 _SC_RE = re.compile(r'data-sc="([A-Za-z0-9_-]+)"')
@@ -4066,8 +4068,11 @@ def _is_hook_slide(slide: dict, hook_until: Optional[float] = None) -> bool:
 
     `hook_until` is unused. Earlier code treated that whole stretch as the hook,
     so an intro landed after s04 when only s01 was the hook.
+    The credibility bumper sits after the payoff. It is not a hook slide.
     """
-    if _slide_kind(slide) == "chapter":
+    if _slide_kind(slide) in ("chapter", _cred.CREDIBILITY_KIND):
+        return False
+    if str((slide or {}).get("role") or "") == _cred.CREDIBILITY_ROLE:
         return False
     if _slide_kind(slide) == HOOK_CARD_KIND:
         return True
@@ -4101,6 +4106,8 @@ def intro_anchor_index(slides: list, after: Optional[str] = None) -> int:
     last_card = None
     last_hook = None
     for i, slide in enumerate(opening):
+        if _skip_bumper(slide):
+            continue
         if _is_payoff_slide(slide):
             last_payoff = i
         if _slide_kind(slide) == HOOK_CARD_KIND:
@@ -4110,6 +4117,15 @@ def intro_anchor_index(slides: list, after: Optional[str] = None) -> int:
     if last_payoff is not None:
         return last_payoff if last_card is None else max(last_payoff, last_card)
     return 0 if last_hook is None else last_hook
+
+
+def _skip_bumper(slide: dict) -> bool:
+    """The credibility bumper is not a hook card and not the payoff anchor."""
+    if _slide_kind(slide) == _cred.CREDIBILITY_KIND:
+        return True
+    if str((slide or {}).get("id") or "") == _cred.CREDIBILITY_ID:
+        return True
+    return str((slide or {}).get("role") or "") == _cred.CREDIBILITY_ROLE
 
 
 def figure_groups(text: str) -> int:
@@ -4247,9 +4263,10 @@ def narration_clock(narr_end: float, *, hook_end: float, intro_dur: float, end_d
                     tail: float = 0.0, gaps: Optional[list] = None) -> dict:
     """Wall-clock map. Narration is never cut or overlapped.
 
-    The intro sits at `hook_end` and holds the story for `intro_dur`. Each of
-    `gaps` ({kind, id, at, dur}: a video slide) holds it at narration time
-    `at` the same way. The end clip starts after the last picture, which is
+    The intro sits at `hook_end` and holds the story for `intro_dur`. A
+    credibility gap at that same narration time plays first. Each of `gaps`
+    ({kind, id, at, dur}: a video slide) holds it at narration time `at` the
+    same way. The end clip starts after the last picture, which is
     `narr_end + tail` plus every gap.
     """
     narr_end = max(0.0, float(narr_end))
@@ -4268,7 +4285,8 @@ def narration_clock(narr_end: float, *, hook_end: float, intro_dur: float, end_d
         if dur > 0.001:
             holds.append({"kind": g.get("kind") or "insert", "id": str(g.get("id") or ""),
                           "at": round(min(max(0.0, at), narr_end), 3), "dur": round(dur, 3)})
-    holds.sort(key=lambda g: (g["at"], 0 if g["kind"] == "intro" else 1))
+    # The credibility bumper shares the intro's narration time and plays first.
+    holds.sort(key=lambda g: (g["at"], {"credibility": -1, "intro": 0}.get(g.get("kind"), 1)))
     pieces, out_gaps, pos, shift = [], [], 0.0, 0.0
     for g in holds:
         if g["at"] - pos > 0.001:
@@ -4469,7 +4487,7 @@ def _synthetic(kind: str, t0: float, t1: float, label: str, sid: str = "") -> di
 def apply_bookends(compiled: dict, *, intro: Optional[dict] = None, end: Optional[dict] = None,
                    at_end: bool = True, after: Optional[str] = None, inserts: Optional[list] = None,
                    words: Optional[list] = None, beat_in: Optional[float] = None,
-                   beat_out: Optional[float] = None) -> dict:
+                   beat_out: Optional[float] = None, credibility: Optional[dict] = None) -> dict:
     """Open a gap for the intro after the hook and one for each video slide
     (`inserts`: {id, after, dur, label}) after its slide, and append the end clip.
 
@@ -4494,7 +4512,11 @@ def apply_bookends(compiled: dict, *, intro: Optional[dict] = None, end: Optiona
     intro_dur = bookend_duration(intro)
     end_dur = bookend_duration(end) if at_end else 0.0
     videos = [v for v in inserts or [] if float(v.get("dur") or 0) > 0.001 and v.get("after") in ids]
-    if not real or (intro_dur <= 0 and end_dur <= 0 and not videos):
+    try:
+        cred_dur = float((credibility or {}).get("dur") or 0)
+    except (TypeError, ValueError):
+        cred_dur = 0.0
+    if not real or (intro_dur <= 0 and end_dur <= 0 and not videos and cred_dur <= 0.001):
         compiled["clock"] = narration_clock(float(compiled.get("end") or 0), hook_end=0,
                                             intro_dur=0, end_dur=0, tail=0)
         return compiled
@@ -4502,7 +4524,7 @@ def apply_bookends(compiled: dict, *, intro: Optional[dict] = None, end: Optiona
     b_out = INSERT_BEAT_OUT if beat_out is None else max(0.0, float(beat_out))
     for slide in real:
         slide["narr_t1"] = round(float(slide["t1"]), 3)
-    anchor = intro_anchor_index(real, after if intro_dur > 0 else None)
+    anchor = intro_anchor_index(real, after if (intro_dur > 0 or cred_dur > 0.001) else None)
     narr_end = float(compiled.get("end") or real[-1]["t1"])
 
     def cut_after(k: int) -> float:
@@ -4515,6 +4537,12 @@ def apply_bookends(compiled: dict, *, intro: Optional[dict] = None, end: Optiona
     # One hold per bookend / video slide, in play order: the slide it follows
     # (k), where the narration stops (cut), and the silent beats around a video.
     holds = []
+    if cred_dur > 0.001:
+        holds.append({"k": anchor, "kind": "credibility", "id": _cred.CREDIBILITY_ID, "dur": cred_dur,
+                      "label": (credibility or {}).get("label") or "Credibility", "ikind": "slide",
+                      "section": (credibility or {}).get("section") or {},
+                      "spoken": ((credibility or {}).get("spoken") or "")[:500],
+                      "host": (credibility or {}).get("host") or None, "role": _cred.CREDIBILITY_ROLE})
     if intro_dur:
         holds.append({"k": anchor, "kind": "intro", "id": INTRO_ID, "dur": intro_dur,
                       "label": (intro or {}).get("label") or "Intro"})
@@ -4523,7 +4551,7 @@ def apply_bookends(compiled: dict, *, intro: Optional[dict] = None, end: Optiona
                       "label": v.get("label") or "Video", "ikind": v.get("kind") or "video",
                       "section": v.get("section"), "spoken": ((v.get("talk") or {}).get("text") or "")[:500],
                       "host": v.get("host") if v.get("kind") == "slide" else None, "role": v.get("role") or ""})
-    holds.sort(key=lambda h: (h["k"], 0 if h["kind"] == "intro" else 1))
+    holds.sort(key=lambda h: (h["k"], {"credibility": -1, "intro": 0}.get(h["kind"], 1)))
     for i, h in enumerate(holds):
         h["cut"] = cut_after(h["k"])
         inner = h["kind"] == "video" and h["k"] + 1 < len(real)
@@ -4536,8 +4564,9 @@ def apply_bookends(compiled: dict, *, intro: Optional[dict] = None, end: Optiona
     hook_end = next((h["cut"] for h in holds if h["kind"] == "intro"), float(real[anchor]["t1"]))
     clock = narration_clock(narr_end, hook_end=hook_end if intro_dur else 0.0, intro_dur=intro_dur,
                             end_dur=0.0, tail=0.0,
-                            gaps=[{"kind": "video", "id": h["id"], "at": h["cut"], "dur": h["total"]}
-                                  for h in holds if h["kind"] == "video"])
+                            gaps=[{"kind": h["kind"] if h["kind"] == "credibility" else "video",
+                                   "id": h["id"], "at": h["cut"], "dur": h["total"]}
+                                  for h in holds if h["kind"] in ("video", "credibility")])
     win = {g["id"]: g for g in clock["gaps"]}
     # Where each bookend / video shows: its hold less the beats.
     pic = {}
@@ -4616,7 +4645,7 @@ def apply_bookends(compiled: dict, *, intro: Optional[dict] = None, end: Optiona
             if h["k"] == j:
                 g = win[h["id"]]
                 syn = _synthetic(h["kind"], g["wall0"], g["wall1"], h["label"],
-                                 sid=h["id"] if h["kind"] == "video" else "")
+                                 sid=h["id"] if h["kind"] in ("video", "credibility") else "")
                 if h["kind"] == "video":
                     syn["lead"], syn["trail"] = h["beat_in"], h["beat_out"]
                     if h.get("section") and h.get("ikind") != "slide":     # 🎙️ a scene from its clip's words
@@ -4625,9 +4654,15 @@ def apply_bookends(compiled: dict, *, intro: Optional[dict] = None, end: Optiona
                     sec = h.get("section") or {}
                     if h.get("role"):
                         syn["role"] = h["role"]
+                    warns = [w for w in (sec.get("warnings") or []) if not w.get("pacing")]
                     syn.update(kind=sec.get("kind") or "slide", media=False, new_slide=True,
                                made=bool(sec.get("made")), spoken=h.get("spoken") or "",
-                               warnings=list(sec.get("warnings") or []))
+                               warnings=warns)
+                    if h.get("role") == _cred.CREDIBILITY_ROLE:
+                        syn["kind"] = _cred.CREDIBILITY_KIND
+                        syn["new_slide"] = False
+                        syn["idea"] = (h.get("spoken") or syn.get("idea") or "")[:200]
+                        syn["warnings"] = [w for w in warns if not w.get("pacing")]
                 out.append(syn)
     if end_dur:
         out.append(_synthetic("end", picture_before_end, picture_before_end + end_dur,
@@ -4635,13 +4670,14 @@ def apply_bookends(compiled: dict, *, intro: Optional[dict] = None, end: Optiona
     compiled["html"] = _video_sections(html, [(ids[h["k"]], h["id"], win[h["id"]],
                                                (h.get("section") or {}).get("html") or "",
                                                win[h["id"]]["wall0"] + h["beat_in"]) for h in holds
-                                              if h["kind"] == "video"])
+                                              if h["kind"] in ("video", "credibility")])
     compiled["host_windows"] = windows
     compiled["slides"] = out
     compiled["end"] = clock["total"]
     compiled["duration"] = max(float(compiled.get("duration") or 0), clock["total"])
     clock["anchor"] = ids[anchor]
     clock["intro"] = dict(pic[INTRO_ID]) if intro_dur else None
+    clock["credibility"] = dict(pic[_cred.CREDIBILITY_ID]) if cred_dur > 0.001 else None
     clock["inserts"] = [{"id": h["id"], **pic[h["id"]]} for h in holds if h["kind"] == "video"]
     clock["end"] = {"wall0": picture_before_end, "wall1": round(picture_before_end + end_dur, 3),
                     "dur": round(end_dur, 3)} if end_dur else None
@@ -4931,6 +4967,282 @@ SUBSCRIBE_AT = 0.25
 SUBSCRIBE_DEFAULT_TEXT = "Thank you for watching this far. If this is useful, please subscribe. It really helps the channel."
 SUBSCRIBE_CHAPTER_PULL = 0.06   # a chapter break this close (share of the narration) wins over a nearer break
 SUBSCRIBE_REACH = 0.08          # no slide break this close: not in this cut (a test clip that stops earlier)
+
+
+def _credibility_record(project: "Project") -> dict:
+    return _cred.record_of(project.data)
+
+
+def credibility_ensure(project: "Project", text: str = "") -> dict:
+    """The on-by-default bumper. A later call does not overwrite a saved line or the off switch."""
+    rec = _credibility_record(project)
+    if rec:
+        if text and not str(rec.get("text") or "").strip():
+            rec = {**rec, "text": _cred.spoken_line(text=text)}
+            with project.lock:
+                project.data["credibility"] = rec
+                project.save()
+        return rec
+    rec = {"on": True, "text": _cred.spoken_line(text=text) if str(text or "").strip() else ""}
+    with project.lock:
+        project.data["credibility"] = rec
+        project.save()
+    return rec
+
+
+def credibility_set(project: "Project", *, on: Optional[bool] = None, text: Optional[str] = None) -> dict:
+    """Turn the bumper on or off, or replace this episode's line. Blank text uses the default."""
+    rec = dict(_credibility_record(project) or {"on": True})
+    if on is not None:
+        rec["on"] = bool(on)
+    if text is not None:
+        rec["text"] = "" if not str(text).strip() else _cred.spoken_line(text=text)
+    with project.lock:
+        project.data["credibility"] = rec
+        project.save()
+    return rec
+
+
+def _credibility_file_path(project: "Project", rec: dict) -> Optional[Path]:
+    rel = str(rec.get("file") or "")
+    if not rel:
+        return None
+    path = project.dir / rel
+    return path if path.is_file() else None
+
+
+def credibility_host_ready(project: "Project") -> Optional[dict]:
+    """The HeyGen clip for this episode's current line, or None."""
+    rec = _credibility_record(project)
+    host = rec.get("host") or {}
+    line = _cred.spoken_line(rec)
+    if str(host.get("voice_text") or "") != line:
+        return None
+    if host.get("layout") not in HOST_LAYOUTS or not host.get("file"):
+        return None
+    path = project.dir / host["file"]
+    if not path.is_file():
+        return None
+    return {"layout": host["layout"], "frame": host.get("frame") or "", "file": str(path),
+            "seconds": float(host.get("seconds") or 0), "w": int(host.get("w") or 1920),
+            "h": int(host.get("h") or 1080)}
+
+
+def credibility_mode(project: "Project") -> str:
+    rec = _credibility_record(project)
+    if not _cred.is_on(rec):
+        return "off"
+    return _cred.choose_mode(file_ready=_credibility_file_path(project, rec) is not None,
+                             presenter_ready=credibility_host_ready(project) is not None)
+
+
+def credibility_set_file(project: "Project", src: Path) -> dict:
+    """Use a local video for the bumper instead of generating one."""
+    src = Path(src)
+    if src.suffix.lower() not in UPLOAD_EXTS and src.suffix.lower() != ".mp4":
+        raise InsertError("Upload an mp4, mov, webm or m4v.")
+    info = probe_video(src) or {}
+    if not info:
+        raise InsertError("Could not read that video.")
+    rel = "working/media/credibility.mp4"
+    dest = project.dir / rel
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    if src.resolve() != dest.resolve():
+        shutil.copyfile(src, dest)
+    seconds = float(info.get("seconds") or media_seconds(dest) or 0)
+    rec = dict(_credibility_record(project) or {"on": True})
+    rec.update(on=True, file=rel, seconds=round(seconds, 3))
+    with project.lock:
+        project.data["credibility"] = rec
+        project.save()
+    return rec
+
+
+def credibility_clear_file(project: "Project") -> dict:
+    rec = dict(_credibility_record(project) or {"on": True})
+    rel = str(rec.pop("file", "") or "")
+    rec.pop("seconds", None)
+    with project.lock:
+        project.data["credibility"] = rec
+        project.save()
+    if rel:
+        _unlink_rel(project, rel)
+    return rec
+
+
+def credibility_set_talk(project: "Project", src: Path, text: str, voice: str = "") -> dict:
+    """Save the narrated read of the bumper, levelled like the narration."""
+    line = _cred.spoken_line(text=text)
+    stamp = uuid.uuid4().hex[:6]
+    wav_rel, m4a_rel = f"working/media/credibility_talk_{stamp}.wav", f"working/media/credibility_talk_{stamp}.m4a"
+    (project.dir / "working" / "media").mkdir(parents=True, exist_ok=True)
+    normalize_audio(Path(src), project.dir / wav_rel, project.dir / m4a_rel)
+    seconds = media_seconds(project.dir / wav_rel)
+    rec = dict(_credibility_record(project) or {"on": True})
+    old = rec.get("talk") or {}
+    rec["talk"] = {"text": line, "voice_text": line, "file": wav_rel, "preview": m4a_rel,
+                   "seconds": round(float(seconds), 3), "voice": voice[:60], "made": time.time()}
+    rec["text"] = line
+    with project.lock:
+        project.data["credibility"] = rec
+        project.save()
+    for key in ("file", "preview"):
+        if old.get(key) and old[key] not in (wav_rel, m4a_rel):
+            _unlink_rel(project, old[key])
+    return rec
+
+
+def credibility_set_host_clip(project: "Project", clip: Path) -> dict:
+    """Keep the presenter clip made for the current line. The avatar is not stored here."""
+    line = _cred.spoken_line(_credibility_record(project))
+    dest_rel = f"working/media/credibility_host_{uuid.uuid4().hex[:6]}{Path(clip).suffix or '.mp4'}"
+    dest = project.dir / dest_rel
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(clip, dest)
+    info = probe_video(dest) or {}
+    rec = dict(_credibility_record(project) or {"on": True})
+    old = rec.get("host") or {}
+    rec["host"] = {"layout": _cred.CREDIBILITY_HOST_LAYOUT, "frame": "", "file": dest_rel,
+                   "seconds": round(float(info.get("seconds") or media_seconds(dest) or 0), 3),
+                   "w": int(info.get("w") or 1920), "h": int(info.get("h") or 1080),
+                   "voice_text": line, "made": time.time()}
+    with project.lock:
+        project.data["credibility"] = rec
+        project.save()
+    if old.get("file") and old["file"] != dest_rel:
+        _unlink_rel(project, old["file"])
+    return rec
+
+
+def credibility_make(project: "Project", *, voice_cfg: Optional[dict], heygen: Optional[dict],
+                     speak: Optional[Callable], render: Optional[Callable],
+                     cancel=None, status: Callable = lambda *a, **k: None) -> dict:
+    """Voice the bumper and, when a presenter template is configured, render it.
+
+    `speak(text) -> Path` writes the audio. `render(audio: Path) -> Path` writes
+    the presenter mp4 using the saved HeyGen template (the caller holds the key).
+    A missing voice, a missing template, or a failed call leaves the narrated
+    slide in place and does not raise.
+    """
+    credibility_ensure(project)
+    if credibility_mode(project) == "file":
+        return {"mode": "file", "message": "This episode uses the uploaded credibility clip."}
+    line = _cred.spoken_line(_credibility_record(project))
+    if not voice_cfg or speak is None:
+        return {"mode": "fallback", "message": "Credibility bumper is the narrated slide. No voice is configured."}
+    status("credibility", "Reading the credibility line…", 0.2)
+    try:
+        if cancel is not None and cancel.is_set():
+            raise Cancelled()
+        audio = Path(speak(line))
+        try:
+            credibility_set_talk(project, audio, line, voice=str(voice_cfg.get("voice_name") or ""))
+        finally:
+            if audio.name.startswith("credibility_raw"):
+                audio.unlink(missing_ok=True)
+    except Cancelled:
+        raise
+    except Exception as e:
+        return {"mode": "fallback", "message": f"Credibility line was not voiced ({e}). The on-screen bumper is used."}
+    template = str((heygen or {}).get("template_id") or "").strip()
+    if not template or render is None:
+        return {"mode": "fallback", "voiced": True,
+                "message": "Credibility line is voiced. No HeyGen presenter is configured, so the 40+ years graphic stays."}
+    status("credibility", "Making the presenter clip…", 0.55)
+    try:
+        if cancel is not None and cancel.is_set():
+            raise Cancelled()
+        talked = _credibility_record(project).get("talk") or {}
+        src = project.dir / (talked.get("file") or "")
+        padded = project.dir / "working" / "media" / "credibility_heygen.mp3"
+        pad = int(round(INSERT_HOST_PAD_IN * 1000))
+        _run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-i", str(src), "-af",
+              f"adelay={pad}|{pad},apad=pad_dur={INSERT_HOST_PAD_OUT:.3f}", "-ac", "1", "-ar", "44100",
+              "-c:a", "libmp3lame", "-b:a", "192k", str(padded)])
+        video = Path(render(padded))
+        credibility_set_host_clip(project, video)
+    except Cancelled:
+        raise
+    except Exception as e:
+        return {"mode": "fallback", "voiced": True,
+                "message": f"Presenter clip was not made ({e}). The narrated bumper is used."}
+    finally:
+        padded_path = project.dir / "working" / "media" / "credibility_heygen.mp3"
+        if padded_path.is_file():
+            padded_path.unlink(missing_ok=True)
+    return {"mode": "presenter", "message": "Credibility presenter clip is ready."}
+
+
+def credibility_payload(project: "Project", *, logos: dict, values: dict, logo_choices: dict) -> Optional[dict]:
+    """What apply_bookends needs, or None when the bumper is off or not saved yet."""
+    rec = _credibility_record(project)
+    if not _cred.is_on(rec):
+        return None
+    line = _cred.spoken_line(rec)
+    mode = credibility_mode(project)
+    host = credibility_host_ready(project) if mode == "presenter" else None
+    talk = rec.get("talk") or {}
+    file_path = _credibility_file_path(project, rec) if mode == "file" else None
+    talk_ready = bool(talk.get("file")) and float(talk.get("seconds") or 0) > 0 and (project.dir / talk["file"]).is_file()
+    if mode == "file" and file_path is not None:
+        dur = float(rec.get("seconds") or 0) or _cred.spoken_seconds(line)
+    elif talk_ready:
+        # The presenter clip is this voice plus a little silence. The slide is the voice.
+        dur = float(talk["seconds"])
+    elif mode == "presenter" and host:
+        dur = max(1.0, float(host.get("seconds") or 0) - INSERT_HOST_PAD_IN - INSERT_HOST_PAD_OUT)
+    else:
+        dur = _cred.spoken_seconds(line)
+    dur = round(max(1.0, float(dur)), 3)
+    layout = (host or {}).get("layout") or ""
+    raw = _cred.section_html(_cred.CREDIBILITY_ID, line, host=layout)
+    section = compile_insert_section(
+        project, {"id": _cred.CREDIBILITY_ID, "role": _cred.CREDIBILITY_ROLE, "kind": "slide",
+                  "html": raw, "talk": {"text": line, "seconds": dur}, "host": host or {}},
+        plan=project.plan(), logos=logos, values=values, logo_choices=logo_choices)
+    return {"dur": dur, "label": "Credibility", "spoken": line, "section": section,
+            "host": host, "role": _cred.CREDIBILITY_ROLE}
+
+
+def credibility_talk_plan(project: "Project", compiled: dict, start: float, end: float) -> list:
+    """The bumper's voice. An uploaded clip carries its own sound, so it is left out."""
+    if credibility_mode(project) not in ("fallback", "presenter"):
+        return []
+    rec = _credibility_record(project)
+    talk = rec.get("talk") or {}
+    if not talk.get("file") or not (project.dir / talk["file"]).is_file():
+        return []
+    slides = {m["id"]: m for m in (compiled or {}).get("slides") or []}
+    meta = slides.get(_cred.CREDIBILITY_ID)
+    if not meta:
+        return []
+    p0, p1 = float(meta["t0"]), float(meta["t1"])
+    a, b = max(p0, float(start)), min(p1, float(end))
+    if b - a < 0.05:
+        return []
+    skip = a - p0
+    return [{"path": str(project.dir / talk["file"]), "audio": "clip", "sound_fade": False,
+             "offset": round(a - float(start), 3), "show": round(b - a, 3),
+             "src_skip": round(skip, 3),
+             "seconds": round(max(0.05, float(talk.get("seconds") or 0) - skip), 3)}]
+
+
+def credibility_overlay_item(compiled: dict, project: "Project") -> Optional[dict]:
+    """The uploaded bumper file as a full-frame overlay, or None."""
+    if credibility_mode(project) != "file":
+        return None
+    rec = _credibility_record(project)
+    path = _credibility_file_path(project, rec)
+    window = (compiled.get("clock") or {}).get("credibility")
+    if path is None or not window:
+        return None
+    spec = {"file": str(path), "start": 0, "seconds": float(rec.get("seconds") or window.get("dur") or 0),
+            "audio": "clip", "volume": 0}
+    return {"path": rec.get("file") or str(path), "audio": "clip", "sound_fade": False,
+            "gain_db": bookend_gain_db(spec), "offset": float(window["wall0"]),
+            "show": float(window["dur"]), "src_skip": 0.0, "seconds": float(window["dur"]),
+            "w": 1920, "h": 1080, "head_fade": 0.0, "tail": 0.0,
+            "enter_style": "", "leave_style": "", "fx_amp": 1}
 
 
 def subscribe_record(data: Optional[dict]) -> Optional[dict]:
@@ -5321,7 +5633,9 @@ def compile_insert_section(project: "Project", v: dict, *, plan: dict, logos: di
     raw = v.get("html") or ""
     made = bool(raw)
     m = re.search(r"<section\b[^>]*>", raw or "")
-    if (not made or not m) and v.get("role") == SUBSCRIBE_ROLE:
+    if v.get("role") == _cred.CREDIBILITY_ROLE and (not made or not m):
+        raw, made = _cred.section_html(v["id"], text, host=((v.get("host") or {}).get("layout") or "")), False
+    elif (not made or not m) and v.get("role") == SUBSCRIBE_ROLE:
         raw, made = subscribe_section(v["id"], text, secs, channel=_channel_name(),
                                       host=((v.get("host") or {}).get("layout") or "")), False
     elif not made or not m:
@@ -5341,9 +5655,11 @@ def compile_insert_section(project: "Project", v: dict, *, plan: dict, logos: di
     raw = raw[:m.start()] + tag + raw[m.end():]
     try:
         clock_tl = voice_timeline(v["voice"]) if v.get("voice") else talk_timeline(text, secs)
+        comp_on = False if v.get("role") == _cred.CREDIBILITY_ROLE else comprehension_on(
+            None, project.data.get("comprehension", True))
         out = compile_composition(raw, clock_tl, duration=secs, plan=plan, logos=logos,
                                   values=values, logo_choices=logo_choices, span=None, host_on=bool(host),
-                                  comprehension=comprehension_on(None, project.data.get("comprehension", True)))
+                                  comprehension=comp_on)
     except Exception as e:      # a broken slide must not stop the video
         out = compile_composition(_insert_fallback_section(v["id"], text), talk_timeline(text, secs),
                                   duration=secs, plan={}, logos={}, values={}, logo_choices={},
@@ -5388,6 +5704,7 @@ def insert_audio_plan(project: "Project", compiled: dict, start: float, end: flo
                     "offset": round(a - float(start), 3),
                     "show": round(b - a, 3), "src_skip": round(skip, 3),
                     "seconds": round(max(0.05, float(talk["seconds"]) - skip), 3)})
+    out.extend(credibility_talk_plan(project, compiled, start, end))
     return out
 
 
@@ -7895,7 +8212,7 @@ def compile_composition(raw: str, timeline: Timeline, *, duration: float, plan: 
         kind = (a.get("data-kind") or (plan_slides.get(sid) or {}).get("kind") or "slide").lower().replace("_", "-")
         if kind == "hookcard":
             kind = HOOK_CARD_KIND
-        if kind not in ("slide", "scene", "chapter", "asset", HOOK_CARD_KIND, "demo"):
+        if kind not in ("slide", "scene", "chapter", "asset", HOOK_CARD_KIND, "demo", _cred.CREDIBILITY_KIND):
             kind = "slide"
         host = (a.get("data-host") or "").strip().lower() if host_on else ""
         host = host if host in HOST_LAYOUTS else ""
@@ -8009,11 +8326,14 @@ def compile_composition(raw: str, timeline: Timeline, *, duration: float, plan: 
         comp = _Composer(f"#{sid}", hook, warn)
         comp.feed(inner)
         body = comp.result()
-        if t1 - t0 > LONG_SLIDE + 3:
-            warn(f"long slide ({t1 - t0:.0f} s): consider splitting it", minor=True)
-        for found in pacing_warnings(body, t0, t1):
-            if not any(x["msg"] == found["msg"] for x in slide_warn):
-                slide_warn.append({"slide": sid, **found})
+        # The credibility bumper is one spoken line on its own clock. Its length
+        # follows HEYGEN_WPM. Do not flag it as a crowded hook or a pacing miss.
+        if kind != _cred.CREDIBILITY_KIND:
+            if t1 - t0 > LONG_SLIDE + 3:
+                warn(f"long slide ({t1 - t0:.0f} s): consider splitting it", minor=True)
+            for found in pacing_warnings(body, t0, t1):
+                if not any(x["msg"] == found["msg"] for x in slide_warn):
+                    slide_warn.append({"slide": sid, **found})
         if host and kind == "scene":
             warn("an illustrated scene hides the presenter behind it: make it a slide with the presenter's area clear")
         if host and kind == HOOK_CARD_KIND:
@@ -8247,7 +8567,8 @@ def _page_bookends(compiled: dict, urls: Optional[dict], mode: str) -> dict:
                          "amp": (exit_fx or {}).get("fx_amp") or 1}}
 
     intro, end = pack("intro", INTRO_ID), pack("end", END_ID)
-    return {k: v for k, v in (("intro", intro), ("end", end)) if v}
+    cred = pack("credibility", _cred.CREDIBILITY_ID) if urls.get("credibility") else None
+    return {k: v for k, v in (("credibility", cred), ("intro", intro), ("end", end)) if v}
 
 
 def _kalam_face() -> str:
@@ -9188,7 +9509,8 @@ class Project:
                           comprehension_on(None, self.data.get("comprehension", True)),
                           self.data.get("slide_fx") or {}, self.data.get("gap_fx") or {},
                           books, end_card_key, media_key, article_key, self.data.get("host_picks") or {},
-                          inserts_of(self.data), spot_key, bool(self.data.get("subscribe_off"))],
+                          inserts_of(self.data), spot_key, bool(self.data.get("subscribe_off")),
+                          self.data.get("credibility") or {}],
                          sort_keys=True, default=str)
         with self.lock:
             if self._compiled and self._compiled[0] == key:
@@ -9217,9 +9539,11 @@ class Project:
                 v["section"] = compile_insert_section(self, v, plan=self.plan(), logos=logos,
                                                       values=self.data.get("values") or {},
                                                       logo_choices=self.data.get("logo_choices") or {})
+        cred = credibility_payload(self, logos=logos, values=self.data.get("values") or {},
+                                   logo_choices=self.data.get("logo_choices") or {})
         apply_bookends(out, intro=intro, end=end, at_end=at_end,
                        after=(books.get("intro") or {}).get("after") or "", inserts=inserts,
-                       words=timeline.words)
+                       words=timeline.words, credibility=cred)
         if out.get("insert_hosts"):
             # A new slide's presenter clip (the subscribe slide's) shows even when the
             # video has no presenter of its own: the page lays out her windows only.
@@ -10716,8 +11040,9 @@ def render_video(project: Project, page: Path, *, start: float, end: float, scal
         clock = compiled_now.get("clock") or {}
         yclips = clip_render_plan(project, start, start + dur)
         books = []
+        cred_over = credibility_overlay_item(compiled_now, project)
         for raw in bookend_overlay_items(compiled_now, resolve_bookend(project.data, "intro"),
-                                        resolve_bookend(project.data, "end")):
+                                        resolve_bookend(project.data, "end")) + ([cred_over] if cred_over else []):
             path = Path(raw["path"])
             if not path.is_file():
                 path = project.dir / raw["path"]
