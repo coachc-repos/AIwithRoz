@@ -78,8 +78,9 @@ KINDS = {
     "mountain": "a peak with snow and a flag on top (a hard goal, the summit, the hardest test)",
     "medal": "a medal on its ribbon (an award; color: gold #f5b83d, silver #cbd5e1 or bronze #d08a4e; text: on its face)",
     "pin": "a map pin (a place)",
-    "model": "a custom 3D model of ONE specific thing the narration names that no kit object shows as it really is: a "
-             "named product, vehicle, machine, building, device or site (text: what it is, precisely and visually, 3 to 10 "
+    "model": "a custom 3D model of ONE specific, concrete thing: the thing the narration names (a named product, "
+             "vehicle, machine, building, device or site) or, when it names none, a real-world object that shows the "
+             "line's point precisely (text: what it is, precisely and visually, 3 to 10 "
              "words, e.g. 'SpaceX Starship on its launch mount', 'Starbase launch tower with chopstick arms', 'Tesla "
              "Optimus humanoid robot', 'Tesla Cybertruck', 'Nvidia H100 GPU', 'xAI Colossus data center building'; the "
              "app builds it in 3D, the same model every time the same text is used; size 1 is its natural size; color: \"\")",
@@ -226,9 +227,11 @@ def set_pick(project, slide_id: str, pick: str) -> None:
 
 def _section_rows(project, n: Optional[int] = None) -> list:
     """(section, kind, auto) for every section the user can pick 3D or Slide
-    for: an illustrated scene or an ordinary slide, with no presenter and no
-    article page. `auto` is whether Claude may build it without being told:
-    not a demo-video slide (unless set to No clip) or one with the user's photo."""
+    for: an illustrated scene, a slide, a hook card, a chapter card or an asset,
+    with or without a presenter or an article page. `auto` is whether Claude may
+    build it without being told: a plain slide or an illustrated scene with no
+    presenter or article, not a demo-video slide (unless set to No clip) or one
+    with the user's photo."""
     xv = _xv()
     photos, articles = _photo_ids(project), _article_ids(project)
     no_clip = xv.no_clip_ids(project.data)
@@ -236,11 +239,16 @@ def _section_rows(project, n: Optional[int] = None) -> list:
     for s in xv.split_sections(project.composition(n)):
         a = s["attrs"]
         kind = (a.get("data-kind") or "").strip().lower()
-        if kind not in ("scene", "slide") or (a.get("data-host") or "").strip() or s["id"] in articles:
+        # Any scene can be 3D when the user picks it (user, 2026-12-03: the hook cards could not
+        # pivot to 3D): a hook card, a chapter card, an asset, one with the presenter or an
+        # article on it. Claude builds only plain slides and illustrated scenes on its own.
+        if kind not in ("scene", "slide", "hook-card", "chapter", "asset"):
             continue
+        hosted = bool((a.get("data-host") or "").strip()) or s["id"] in articles
         demo = (a.get("data-demo") or "").strip() and s["id"] not in no_clip
         quote = "quote-split" in s["raw"]       # a quote slide: the words on a card, a clip beside them
-        rows.append((s, kind, kind == "scene" or not (demo or quote or s["id"] in photos)))
+        auto = not hosted and (kind == "scene" or (kind == "slide" and not (demo or quote or s["id"] in photos)))
+        rows.append((s, "scene" if kind == "scene" else "slide", auto))
     return rows
 
 
@@ -526,7 +534,8 @@ COMPOSITION
 
 THE SCRIPT'S OWN THINGS (user, 2026-12-02: "I want more customized 3D objects being rendered through each scene")
 - When the narration names a specific product, vehicle, machine, building, device or site (Starship, the launch tower, Optimus, a Cybertruck, an H100 chip, the Colossus data center, a named factory), show THAT thing with kind model and its precise name in text, not a generic kit stand-in (not rocket for Starship, not bot for Optimus, not car for a Cybertruck, not datacenter for Colossus). The app builds each one as a custom 3D model and reuses it whenever the same text comes back, so name the same thing the same way in every scene.
-- Make a model the hero of most scenes: the thing the scene is about, front middle. Kit objects are for generic things around it (people, coins, a chart, a sign, a stat plate).
+- EVERY 3D scene has one model as its hero (user, 2026-12-03: "Where are the custom objects?"): the thing the scene is about, front middle, large. When the line names no thing, pick the most concrete real-world object that shows its point and describe it precisely, like a prop maker would: "a stack of printed AI research papers with red ink notes", "a glass-walled AI lab server aisle with blue lights", "a brass countdown clock on a desk", "a 2027 desk calendar with one date circled in red", "a humanoid robot researcher at a lab bench", "a government hearing room podium with microphones". Never a kit kind as the hero; never an abstract idea ("AI progress") as the text.
+- Kit objects only support the hero (people, coins, a chart, a sign, a stat plate, labels). At most one model per scene unless the narration names two things.
 - Use the same text for the same thing across the video ("SpaceX Starship" every time, not "Starship" in one scene and "the SpaceX rocket" in the next).
 
 THE RIGHT THINGS (user, 2026-11-30: too many bots, be more creative)
@@ -773,7 +782,9 @@ def payload(project, compiled: dict, n: Optional[int] = None) -> list:
     for sl in (compiled or {}).get("slides") or []:
         sid = sl.get("id")
         rec = store.get(sid) or {}
-        if sl.get("kind") not in ("scene", "slide") or sl.get("host") or not rec or rec.get("keep") \
+        # Any kind the user can pick as 3D; the presenter on the slide stays (she sits in her
+        # spot around or over the scene, 2026-12-03).
+        if sl.get("kind") not in ("scene", "slide", "hook-card", "chapter", "asset") or not rec or rec.get("keep") \
                 or rec.get("src") != srcs.get(sid) or sid not in shown:
             continue
         spec = rec.get("spec") or {}

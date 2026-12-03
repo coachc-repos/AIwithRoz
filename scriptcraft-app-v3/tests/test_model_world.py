@@ -94,6 +94,7 @@ def check_render() -> None:
             for t in times:
                 png = await ch.frame(t)
                 info = await ch.evaluate("JSON.stringify({err: window.__err || '', look: (window.__review || {}).look, "
+                                         "dive: (window.__review || {}).dive, "
                                          "scene: (window.__review || {}).scene, chap: (document.getElementById('mw-chap') || {}).textContent, "
                                          "chapA: +((document.getElementById('mw-chap') || {style: {}}).style.opacity || 0), "
                                          "credit: (document.getElementById('mw-credit') || {}).textContent})")
@@ -103,7 +104,10 @@ def check_render() -> None:
     for info in (i0, i1, i2):
         assert not info["err"] and info["look"] == "model-world", info
     assert i1["scene"] == "s02" and i1["credit"] == "AI with Roz · original 3D animation · artist’s concept", i1
-    assert i0["chap"] == "" and i2["chap"] == "1" and i2["chapA"] > 0.5, (i0, i2)
+    # Not a tabletop (2026-12-03): a slide fills the frame (no world, no corner number over it);
+    # the 3D scene is the world.
+    assert i0["dive"] > 0.95 and i2["dive"] > 0.95 and i1["dive"] < 0.05, (i0, i1, i2)
+    assert i0["chapA"] == 0 and i2["chap"] == "1" and i2["chapA"] == 0, (i0, i2)
 
     def count(img, test):
         return sum(1 for px in img.resize((480, 270)).getdata() if test(*px))
@@ -114,13 +118,14 @@ def check_render() -> None:
         return r > 190 and 80 < g < 160 and b < 130 and r - g > 60
     def dark(r, g, b):          # the plate and the rocket's dark parts
         return r < 60 and g < 64 and b < 70
-    assert count(board, sand) > 4000, count(board, sand)          # around the dark slide plaque
+    assert count(board, sand) < 1500, ("the slide fills the frame: no sand world around it", count(board, sand))
+    assert count(scene, sand) > 4000, count(scene, sand)
     assert count(scene, terracotta) > 60, count(scene, terracotta)
     assert count(scene, dark) > 800, "the dark stat plate and the rocket"
     board.save(folder / "board.png")
     scene.save(folder / "scene.png")
-    print(f"ok    a real render: sand terrain, the red dashed site, the dark stat plate, the credit line and the "
-          f"chapter number from the first chapter on; no page error ({folder})")
+    print(f"ok    a real render: a slide fills the frame (not a tabletop); the 3D scene is a sand world with the red "
+          f"dashed site, the dark stat plate and the credit line; no page error ({folder})")
 
 
 if __name__ == "__main__":

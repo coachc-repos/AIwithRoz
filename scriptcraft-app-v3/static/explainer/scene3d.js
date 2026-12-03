@@ -2212,7 +2212,7 @@
                 box(1.2, 1.4, 1.0, 0xf3eee4, 13.8, 0.7, -6.2, scene).castShadow = true;
                 box(1.6, 0.8, 1.2, 0xf3eee4, 7.4, 0.4, -6.6, scene).castShadow = true;
                 MUTE = true;
-                stage.spot = { at: new T.Vector3(10.2, 0.05, -2.0), s: 0.6, el: 0.5, yaw: 0, swoop: 1.6 };
+                stage.spot = { at: new T.Vector3(10.2, 0.05, -2.0), s: 0.5, el: 0.32, yaw: 0, swoop: 1.6 };   // lower and closer: cinematic
                 ['left', 'right', 'top', 'bottom'].forEach(function (k) { keyLight.shadow.camera[k] = k === 'left' || k === 'bottom' ? -17 : 17; });
                 keyLight.shadow.camera.updateProjectionMatrix();
             }
@@ -2444,13 +2444,13 @@
     // A flat screen or page (always lit, so it reads like a display).
     // A texture from a data-URI picture. It is drawn as soon as the image is
     // decoded (a few milliseconds); until then the board shows plain white.
-    function picTex(uri) {
+    function picTex(uri, linear) {
         var c = document.createElement('canvas');
         c.width = 64; c.height = 64;
         var g = c.getContext('2d');
-        g.fillStyle = '#ffffff';
+        g.fillStyle = linear ? '#8080ff' : '#ffffff';       // a flat normal map until it loads
         g.fillRect(0, 0, 64, 64);
-        var tex = markSRGB(new T.CanvasTexture(c));
+        var tex = linear ? new T.CanvasTexture(c) : markSRGB(new T.CanvasTexture(c));
         if (!uri) return tex;
         var img = new Image();
         img.decoding = 'sync';
@@ -2866,22 +2866,62 @@
         MESH_GEO[id] = geo;
         return geo;
     }
+    // Soft studio reflections for the Meshy models' real materials (a white room with
+    // light panels, prefiltered once): without them metal and paint read flat and dull.
+    var STUDIO_ENV = null;
+    function studioEnv() {
+        if (STUDIO_ENV !== null) return STUDIO_ENV;
+        if (!pack || !pack.renderer) return false;          // too early: try again later
+        STUDIO_ENV = false;
+        try {
+            if (!T.PMREMGenerator) return STUDIO_ENV;
+            var room = new T.Scene();
+            var shell = new T.Mesh(new T.SphereGeometry(20, 32, 16),
+                new T.MeshBasicMaterial({ color: 0x8d8a85, side: T.BackSide }));
+            room.add(shell);
+            var floor = new T.Mesh(new T.PlaneGeometry(40, 40), new T.MeshBasicMaterial({ color: 0x4a4744 }));
+            floor.rotation.x = -Math.PI / 2;
+            floor.position.y = -6;
+            room.add(floor);
+            [[0, 14, 0, 16, 1, 10, 3.2], [-15, 5, 6, 1, 8, 12, 1.6], [15, 6, -4, 1, 6, 10, 1.2], [4, 4, 16, 10, 6, 1, 0.9]]
+                .forEach(function (b) {
+                    var panel = new T.Mesh(new T.BoxGeometry(b[3], b[4], b[5]),
+                        new T.MeshBasicMaterial({ color: new T.Color(b[6], b[6], b[6]) }));
+                    panel.position.set(b[0], b[1], b[2]);
+                    room.add(panel);
+                });
+            var pm = new T.PMREMGenerator(pack.renderer);
+            STUDIO_ENV = pm.fromScene(room, 0.04).texture;
+            pm.dispose();
+        } catch (e) { STUDIO_ENV = false; }
+        return STUDIO_ENV;
+    }
     function buildMesh(m) {
         var data = MESHES[m.mesh];
         if (!data || !data.prims || !data.prims.length || !data.box) return null;
         var g = new T.Group(), body = new T.Group();
         g.add(body);
+        var env = studioEnv();
         data.prims.forEach(function (p, i) {
-            var tex = null;
+            var tex = null, nmap = null;
             if (p.tex && p.uv) {
                 tex = picTex(p.tex);
                 tex.flipY = false;
+                if (p.nmap) {
+                    nmap = picTex(p.nmap, true);
+                    nmap.flipY = false;
+                }
             }
             var material = new T.MeshStandardMaterial({
                 color: tex ? 0xffffff : srgb(p.color || '#cfcfcf'), map: tex,
                 metalness: +p.metal || 0, roughness: p.rough == null ? 0.7 : +p.rough,
                 side: p.two ? T.DoubleSide : T.FrontSide
             });
+            if (nmap) material.normalMap = nmap;
+            if (env) {
+                material.envMap = env;
+                material.envMapIntensity = 0.85;
+            }
             var mesh = new T.Mesh(meshGeo(m.mesh, i, p, data.box), material);
             mesh.castShadow = true;
             mesh.receiveShadow = true;
@@ -3926,7 +3966,7 @@
                 it.pill.style.opacity = a.toFixed(3);
                 if (a <= 0) return;
                 var p = itemPoint(d, it, it.top + 0.28).project(cam);
-                var x = (p.x + 1) * 960, y = (1 - p.y) * 540;
+                var x = VIEW[0] + (p.x + 1) / 2 * VIEW[2], y = VIEW[1] + (1 - p.y) / 2 * VIEW[3];
                 it.pill.style.transform = 'translate(' + (x - it.pill.offsetWidth / 2).toFixed(1) + 'px,' + (y - it.pill.offsetHeight).toFixed(1) + 'px)';
             });
         });
@@ -3938,7 +3978,11 @@
         }
         var ca = sc && (sc.title || sc.kicker) ? ease(t, sc.t0 + 0.6, sc.t0 + 1.2) * (1 - ease(t, sc.t1 - 0.7, sc.t1 - 0.15)) : 0;
         capEl.style.opacity = ca.toFixed(3);
-        capEl.style.transform = 'translateY(' + (24 * (1 - ca)).toFixed(1) + 'px)';
+        // In a box (a presenter or a clip beside the scene) the caption stays inside it.
+        var boxed = VIEW[2] < 1919 || VIEW[3] < 1079;
+        capEl.style.transform = (boxed ? 'translate(' + VIEW[0].toFixed(1) + 'px,' + (VIEW[1] + VIEW[3] - 1080).toFixed(1) + 'px) ' : '')
+            + 'translateY(' + (24 * (1 - ca)).toFixed(1) + 'px)';
+        capEl.style.maxWidth = boxed ? Math.max(320, VIEW[2] - 200).toFixed(0) + 'px' : '';
     }
 
     // ======================================================================
@@ -4127,6 +4171,11 @@
             // Down to the diorama, with a swoop up through the middle of the move.
             var q = cur.w * cur.w * (3 - 2 * cur.w) * (1 - k);
             var sc = sceneCamera(cur.d, t);
+            if (VIEW[2] / VIEW[3] < 16 / 9 - 0.01) {
+                // A box narrower than the frame: stand back so the scene's width still fits.
+                var back = Math.min(2.2, 0.9 * (16 / 9) / (VIEW[2] / VIEW[3]));
+                if (back > 1) sc = { eye: sc.at.clone().add(sc.eye.clone().sub(sc.at).multiplyScalar(back)), at: sc.at };
+            }
             eye = eye.clone().lerp(sc.eye, q);
             eye.y += (stage.spot.swoop || 0) * Math.sin(Math.PI * q);
             at = at.clone().lerp(sc.at, q);
@@ -4189,17 +4238,53 @@
             ctx.restore();
         });
     }
+    // Where the 3D view goes in the frame: all of it, or a scene's box (a presenter or a clip
+    // in the other half, user 2026-12-03), opening from the whole frame as the camera arrives.
+    var VIEW = [0, 0, 1920, 1080];
+    function viewAt(cur) {
+        var b = cur && cur.d.sc.box;
+        if (!b || b.length !== 4) return [0, 0, 1920, 1080];
+        var q = smooth01(cur.w);
+        return [b[0] * q, b[1] * q, 1920 + (b[2] - 1920) * q, 1080 + (b[3] - 1080) * q];
+    }
     function paintStage(ctx, t) {
         var dive = diveAt(t);
         var cur = dioramas.length ? sceneState(t) : null;
+        if (cur) dive *= 1 - smooth01(cur.w);       // a 3D scene keeps the world: no dive into the slide
+        VIEW = viewAt(cur);
+        var boxed = VIEW[2] < 1919 || VIEW[3] < 1079;
         animateStage(t, dive, cur ? cur.w * (1 - dive) : 0);
         animateDioramas(t, cur);
         var cam = stageCamera(t, dive, cur);
+        var rw = Math.max(2, Math.round(VIEW[2])), rh = Math.max(2, Math.round(VIEW[3]));
+        if (boxed) {
+            cam.aspect = rw / rh;
+            cam.updateProjectionMatrix();
+            pack.renderer.setViewport(0, 1080 - rh, rw, rh);
+            pack.renderer.setScissor(0, 1080 - rh, rw, rh);
+            pack.renderer.setScissorTest(true);
+        }
         pack.renderer.render(pack.scene, cam);
+        if (boxed) {
+            pack.renderer.setScissorTest(false);
+            pack.renderer.setViewport(0, 0, 1920, 1080);
+            cam.aspect = 1920 / 1080;
+            cam.updateProjectionMatrix();
+        }
         ctx.fillStyle = STAGE_BG[LOOK] || '#000';
         ctx.fillRect(0, 0, 1920, 1080);
         var wb = whipOf(t).blur;
-        if (wb > 0.03) {
+        if (boxed) {
+            // The scene in its box, with the stage's colour around it (a presenter's half is
+            // cut out of the page afterwards; parts in small spots float on top).
+            ctx.save();
+            ctx.beginPath();
+            var R = 18 * smooth01(cur ? cur.w : 0), X = VIEW[0], Y = VIEW[1];
+            if (ctx.roundRect) ctx.roundRect(X, Y, VIEW[2], VIEW[3], R); else ctx.rect(X, Y, VIEW[2], VIEW[3]);
+            ctx.clip();
+            ctx.drawImage(pack.gl, 0, 0, rw, rh, X, Y, VIEW[2], VIEW[3]);
+            ctx.restore();
+        } else if (wb > 0.03) {
             // A whip pan: the frame smears sideways.
             var n = 9, reach = 70 * wb;
             ctx.globalAlpha = 1;
@@ -4212,10 +4297,11 @@
         } else {
             ctx.drawImage(pack.gl, 0, 0, 1920, 1080);
         }
-        if (LOOK === 'tilt') stageBlur(ctx, pack.gl, [[0, 110, 16], [930, 150, 22]], dive);
-        if (LOOK === 'tabletop') stageBlur(ctx, pack.gl, [[0, 70, 8], [1010, 70, 10]], dive);
+        // The depth-of-field bands copy the whole frame: not while the scene is in a box.
+        if (LOOK === 'tilt' && !boxed) stageBlur(ctx, pack.gl, [[0, 110, 16], [930, 150, 22]], dive);
+        if (LOOK === 'tabletop' && !boxed) stageBlur(ctx, pack.gl, [[0, 70, 8], [1010, 70, 10]], dive);
         if (LOOK === 'model-world') {
-            stageBlur(ctx, pack.gl, [[0, 120, 7], [960, 120, 9]], dive);
+            if (!boxed) stageBlur(ctx, pack.gl, [[0, 120, 7], [960, 120, 9]], dive);
             updateModelCorner(t, dive);
         }
         var m = surfaceMatrix(cam, dive >= 0.999);

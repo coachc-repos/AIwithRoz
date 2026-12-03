@@ -275,7 +275,7 @@ def wanted(specs: list) -> dict:
 # meshy-7, about 30 credits); the GLB is downloaded at once (Meshy deletes tasks after 3 days).
 
 MESHY_API = "https://api.meshy.ai/openapi/v2"
-MESHY_POLYCOUNT = 14000            # triangles after remeshing: light enough to embed in the page
+MESHY_POLYCOUNT = 30000            # triangles after remeshing (Meshy's default): detail that still fits the page
 MESHY_TEX_PX = 1024                # the base colour texture, longest side, as a JPEG
 MESHY_WAIT = 20 * 60               # give up on one task after this
 MESHY_THREADS = 4                  # Meshy's Pro plan runs 10 tasks at a time
@@ -288,6 +288,12 @@ MAX_GLB = 120 * 1024 * 1024
 
 # Where the Meshy key comes from; web_gui points this at its saved key (🔑 API Keys).
 meshy_key: Callable[[], str] = lambda: (os.environ.get("MESHY_API_KEY") or "").strip()
+# Image to 3D (user 2026-12-03: the text-to-3D models were "terrible"): Grok Imagine first
+# draws a clean reference picture of the exact thing, then Meshy builds the model from it.
+# Without an xAI key, text to 3D. web_gui points this at its saved Grok key.
+xai_key: Callable[[], str] = lambda: (os.environ.get("XAI_API_KEY") or "").strip()
+REF_IMAGE_MODEL = os.environ.get("GROK_REFERENCE_MODEL", "grok-imagine-image-2.0")
+REF_IMAGE_FALLBACK = "grok-imagine-image-pro"
 
 
 class MeshyError(RuntimeError):
@@ -323,6 +329,79 @@ def _meshy_fail(resp, what: str) -> MeshyError:
              403: "Meshy's moderation blocked this request (403).",
              429: "Meshy is busy (429: too many tasks at once). Try again in a minute."}.get(code)
     return MeshyError(plain or f"Meshy {what} failed ({code}){': ' + msg if msg else ''}")
+
+
+def reference_prompt(name: str, context: str = "") -> str:
+    # Upright matters: Meshy keeps the pose of the picture (a Starship drawn on a diagonal came
+    # out lying on its side, 2026-12-03).
+    return (f"A single {name}, shown whole as a high-end 3D product render: the entire object centred in "
+            "the frame with a little space around it, standing upright in its natural resting position "
+            "(a rocket or a tower stands straight up and down, a vehicle sits level on its wheels, a building "
+            "stands on its footprint), seen from the front at a slight three-quarter angle with the camera "
+            "at the object's mid-height, never tilted or diagonal. A plain pure white background, soft even "
+            "studio light, true-to-life shape, proportions, materials and colours, every signature detail "
+            "sharp. Only this one object: no ground, no stand, no people, no text, no logos, no watermark.")
+
+
+def reference_image(name: str, context: str = "", key: str = "", client=None) -> bytes:
+    """Grok Imagine's reference picture of `name` (PNG or JPEG bytes) for image to 3D."""
+    key = (key or xai_key() or "").strip()
+    if client is None:
+        if not key:
+            raise MeshyError("No xAI key for the reference picture.")
+        from xai_sdk import Client
+        client = Client(api_key=key)
+    last = None
+    for model in dict.fromkeys([REF_IMAGE_MODEL, REF_IMAGE_FALLBACK]):
+        try:
+            resp = client.image.sample(prompt=reference_prompt(name, context), model=model,
+                                       image_format="base64", aspect_ratio="1:1", resolution="2k")
+            data = resp.image
+            if isinstance(data, str):
+                data = base64.b64decode(data.split(",", 1)[-1])
+            if data:
+                return data
+        except Exception as e:  # noqa: BLE001
+            last = e
+            if "moderation" in str(e).lower():
+                break
+    raise MeshyError(f"Grok could not draw the reference picture: {str(last)[:160]}")
+
+
+def _image_uri(raw: bytes, px: int = 1536) -> str:
+    """A JPEG data URI of a picture (at most `px` on its longest side), for Meshy."""
+    from PIL import Image
+    im = Image.open(io.BytesIO(raw))
+    im.load()
+    if im.mode in ("RGBA", "LA", "P"):
+        im = im.convert("RGBA")
+        bg = Image.new("RGB", im.size, (255, 255, 255))
+        bg.paste(im, mask=im.split()[-1])
+        im = bg
+    else:
+        im = im.convert("RGB")
+    if max(im.size) > px:
+        im.thumbnail((px, px), Image.LANCZOS)
+    buf = io.BytesIO()
+    im.save(buf, "JPEG", quality=92)
+    return "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
+
+
+def meshy_image_task(key: str, image_uri: str, http=None) -> str:
+    """Start one image-to-3D task (mesh + PBR texture). Returns its id."""
+    http = http or _meshy_http()
+    body = {"image_url": image_uri, "ai_model": "latest", "should_remesh": True, "topology": "triangle",
+            "target_polycount": MESHY_POLYCOUNT, "should_texture": True, "texture_model": "meshy-7",
+            "enable_pbr": True, "texture_resolution": "2k", "target_formats": ["glb"]}
+    r = http.post(f"{MESHY_API}/image-to-3d", json=body, timeout=90,
+                  headers={"Authorization": f"Bearer {key}"})
+    if r.status_code not in (200, 201, 202):
+        raise _meshy_fail(r, "start")
+    d = r.json() or {}
+    tid = d.get("id") or d.get("result")
+    if not tid:
+        raise MeshyError("Meshy did not return a task id.")
+    return str(tid)
 
 
 def meshy_task(key: str, name: str, context: str = "", http=None) -> str:
@@ -379,14 +458,33 @@ def meshy_wait(key: str, task_id: str, cancel=None, progress: Callable = lambda 
 
 
 def meshy_make(name: str, context: str = "", key: str = "", cancel=None,
-               progress: Callable = lambda pct: None, http=None, sleep=time.sleep) -> dict:
+               progress: Callable = lambda pct: None, http=None, sleep=time.sleep,
+               image: Optional[bytes] = None, mode: str = "") -> dict:
     """Meshy makes `name`; the GLB is downloaded, converted and saved to the library.
-    Returns the library record."""
+    mode "image": from a reference picture (`image`, else Grok draws one); "text": from
+    the name; "" (default): image when there is an xAI key, else text. If the picture
+    cannot be drawn, text. Returns the library record."""
     key = (key or meshy_key() or "").strip()
     if not key:
         raise MeshyError("No Meshy key. Add it in 🔑 API Keys.")
     http = http or _meshy_http()
-    tid = meshy_task(key, name, context, http)
+    k = key_of(name)
+    lib = library_dir()
+    lib.mkdir(parents=True, exist_ok=True)
+    how = mode or ("image" if (image is not None or xai_key()) else "text")
+    ref_note = ""
+    if how == "image" and image is None:
+        try:
+            image = reference_image(name, context)
+        except Exception as e:  # noqa: BLE001 - text to 3D instead
+            ref_note = str(e)[:160]
+            how = "text"
+    if how == "image":
+        uri = _image_uri(image)
+        (lib / f"{k}.ref.jpg").write_bytes(base64.b64decode(uri.split(",", 1)[1]))
+        tid = meshy_image_task(key, uri, http)
+    else:
+        tid = meshy_task(key, name, context, http)
     task = meshy_wait(key, tid, cancel, progress, http, sleep)
     out = task.get("output") or task
     url = ((out.get("model_urls") or {}).get("glb") or "")
@@ -399,9 +497,6 @@ def meshy_make(name: str, context: str = "", key: str = "", cancel=None,
     if len(glb) > MAX_GLB:
         raise MeshyError("Meshy's model file is too large.")
     mesh = glb_to_mesh(glb)
-    k = key_of(name)
-    lib = library_dir()
-    lib.mkdir(parents=True, exist_ok=True)
     (lib / f"{k}.glb").write_bytes(glb)
     tmp = _mesh_path(k).with_suffix(".tmp")
     tmp.write_text(json.dumps(mesh, separators=(",", ":")), encoding="utf-8")
@@ -409,7 +504,8 @@ def meshy_make(name: str, context: str = "", key: str = "", cancel=None,
     old = _record(name) or {}
     rec = {"name": old.get("name") or name, "mesh": k, "mesh_span": mesh_span(mesh),
            "meshy": {"task": tid, "credits": task.get("consumed_credits"), "tris": mesh["tris"],
-                     "verts": mesh["verts"], "bytes": len(glb)},
+                     "verts": mesh["verts"], "bytes": len(glb), "from": how,
+                     **({"ref_error": ref_note} if ref_note else {})},
            "meshy_error": "", "meshy_failed_at": 0}
     if not old.get("parts"):
         rec.update({"looks_like": "", "span": rec["mesh_span"], "motion": "none"})
@@ -653,7 +749,7 @@ def glb_to_mesh(data: bytes, tex_px: int = MESHY_TEX_PX) -> dict:
             if prim.get("material") is not None:
                 mat = (g.get("materials") or [])[int(prim["material"])] or {}
             pbr = mat.get("pbrMetallicRoughness") or {}
-            tex = None
+            tex = nmap = None
             if uv is not None and (pbr.get("baseColorTexture") or {}).get("index") is not None:
                 rawimg = _image_bytes(g, binb, pbr["baseColorTexture"]["index"])
                 if rawimg:
@@ -661,8 +757,15 @@ def glb_to_mesh(data: bytes, tex_px: int = MESHY_TEX_PX) -> dict:
                         tex = _jpeg_uri(rawimg, tex_px)
                     except Exception:  # noqa: BLE001 - an unreadable texture: the plain colour
                         tex = None
+            if tex and (mat.get("normalTexture") or {}).get("index") is not None:
+                rawn = _image_bytes(g, binb, mat["normalTexture"]["index"])
+                if rawn:
+                    try:
+                        nmap = _jpeg_uri(rawn, tex_px)
+                    except Exception:  # noqa: BLE001
+                        nmap = None
             raw.append({"pos": wp, "nrm": nrm, "uv": uv if tex else None, "idx": idx, "n": count,
-                        "tex": tex, "color": _hex(pbr.get("baseColorFactor") or [1, 1, 1]),
+                        "tex": tex, "nmap": nmap, "color": _hex(pbr.get("baseColorFactor") or [1, 1, 1]),
                         "metal": round(min(0.3, float(pbr.get("metallicFactor", 0) or 0)), 3),
                         "rough": round(max(0.45, float(pbr.get("roughnessFactor", 1) or 1)), 3),
                         "two": bool(mat.get("doubleSided"))})
@@ -686,6 +789,8 @@ def glb_to_mesh(data: bytes, tex_px: int = MESHY_TEX_PX) -> dict:
             out["uv"] = _b64("H", [int(round((p["uv"][k] - ub[k % 2]) / ue[k % 2] * 65535)) for k in range(len(p["uv"]))])
             out["uvbox"] = [round(v, 6) for v in ub]
             out["tex"] = p["tex"]
+            if p.get("nmap") and p["nrm"] is not None:
+                out["nmap"] = p["nmap"]
         prims.append(out)
     return {"v": 1, "box": [round(v, 6) for v in lo + hi], "verts": nverts, "tris": ntris, "prims": prims}
 

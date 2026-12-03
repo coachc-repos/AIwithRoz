@@ -11030,13 +11030,21 @@ def elevenlabs_tts_start():
     revoice_on = data.get("revoice") not in (False, "false", 0, "0", None)
     revoice_noise = data.get("revoice_noise") in (True, "true", 1, "1")
     revoice = revoice_on and model_id in ELEVEN_REVOICE_FOR_MODELS
+    # 🔊 Sound clip (user, 2026-12-03): any text typed or pasted in, no script needed; saved in
+    # the output folder's "Sound clips", apart from the scripts' voiceovers, and the voice picked
+    # here does not change the saved voiceover voice.
+    clip = data.get("clip") in (True, "true", 1, "1")
     try:
-        text, source = _eleven_script_text(data)
+        if clip:
+            text, source = re.sub(r"[ \t]+", " ", str(data.get("text") or "")).strip(), "typed text"
+        else:
+            text, source = _eleven_script_text(data)
     except Exception as e:
         return jsonify({"success": False, "error": f"Could not read the script: {e}"}), 500
     if not text:
         return jsonify({"success": False,
-                        "error": "No spoken text found. Open a script with Host: lines or a HeyGen script first."}), 400
+                        "error": "Type or paste the words to read first." if clip else
+                        "No spoken text found. Open a script with Host: lines or a HeyGen script first."}), 400
     if len(text) > _ELEVEN_MAX_CHARS:
         return jsonify({"success": False,
                         "error": f"The script is {len(text):,} characters; the limit here is {_ELEVEN_MAX_CHARS:,}."}), 400
@@ -11045,17 +11053,25 @@ def elevenlabs_tts_start():
     safe_title = _safe_title_for_paths(title) or "Voiceover"
     safe_voice = re.sub(r"[^A-Za-z0-9]+", "_", voice_name).strip("_") or "voice"
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    out_path = (_get_run_output_dir(title) / "voiceover"
-                / f"{safe_title}_elevenlabs_{safe_voice}_{stamp}.mp3")
+    if clip:
+        name = (data.get("name") or "").strip() or " ".join(text.split()[:6])
+        safe_name = (_safe_title_for_paths(name) or "Sound_clip")[:60]
+        title = name[:60] or "Sound clip"
+        out_path = _sound_clip_dir() / f"{safe_name}_{safe_voice}_{stamp}.mp3"
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+    else:
+        out_path = (_get_run_output_dir(title) / "voiceover"
+                    / f"{safe_title}_elevenlabs_{safe_voice}_{stamp}.mp3")
     chunks = _eleven_chunks(text)
 
-    settings = _load_scriptcraft_settings()
-    settings.update(elevenlabs_voice_id=voice_id, elevenlabs_voice_name=voice_name,
-                    elevenlabs_model_id=model_id, elevenlabs_similarity=similarity,
-                    elevenlabs_clone_strength=clone_strength)
-    if model_id in ELEVEN_REVOICE_FOR_MODELS:
-        settings.update(elevenlabs_revoice=revoice_on, elevenlabs_revoice_noise=revoice_noise)
-    _save_scriptcraft_settings(settings)
+    if not clip:
+        settings = _load_scriptcraft_settings()
+        settings.update(elevenlabs_voice_id=voice_id, elevenlabs_voice_name=voice_name,
+                        elevenlabs_model_id=model_id, elevenlabs_similarity=similarity,
+                        elevenlabs_clone_strength=clone_strength)
+        if model_id in ELEVEN_REVOICE_FOR_MODELS:
+            settings.update(elevenlabs_revoice=revoice_on, elevenlabs_revoice_noise=revoice_noise)
+        _save_scriptcraft_settings(settings)
 
     job_id = uuid.uuid4().hex
     with _ELEVEN_LOCK:
@@ -11065,7 +11081,7 @@ def elevenlabs_tts_start():
                 chars=len(text), words=len(text.split()), source=source, voice=voice_name,
                 model=model_id, similarity=similarity, clone_strength=send_clone,
                 revoice=revoice, message="Starting…")
-    logger.info(f"🎙️ ElevenLabs voiceover for {title[:60]!r}: {len(text):,} chars in "
+    logger.info(f"🎙️ ElevenLabs {'sound clip' if clip else 'voiceover'} for {title[:60]!r}: {len(text):,} chars in "
                 f"{len(chunks)} part(s), voice {voice_name!r}, {model_id}, "
                 f"similarity {similarity:.0%}"
                 + (f", clone strength {send_clone:.0%}" if send_clone is not None else "")
@@ -11075,7 +11091,47 @@ def elevenlabs_tts_start():
                       args=(job_id, key, voice_id, voice_name, model_id, chunks, out_path,
                             similarity, send_clone, revoice, revoice_noise)).start()
     return jsonify({"success": True, "job_id": job_id, "parts": len(chunks),
-                    "chars": len(text), "source": source, "revoice": revoice})
+                    "chars": len(text), "source": source, "revoice": revoice, "clip": clip})
+
+
+def _sound_clip_dir() -> Path:
+    """Where 🔊 Sound clips are saved: the output folder's "Sound clips"."""
+    return _get_output_parent_dir() / "Sound clips"
+
+
+def _sound_clip_path(name: str) -> Optional[Path]:
+    """A sound clip by file name (an MP3 straight in the folder), or None."""
+    if not re.fullmatch(r"[A-Za-z0-9 _.,()'&+-]{1,200}\.mp3", name or "") or name.startswith("."):
+        return None
+    folder = _sound_clip_dir().resolve()
+    path = (folder / name).resolve()
+    return path if path.parent == folder and path.is_file() else None
+
+
+@app.route("/api/elevenlabs/clips", methods=["GET"])
+def elevenlabs_clips():
+    """The newest 🔊 sound clips: file name, size, length and the words read."""
+    folder = _sound_clip_dir()
+    out = []
+    if folder.is_dir():
+        files = sorted((f for f in folder.glob("*.mp3") if f.is_file()), key=lambda f: f.stat().st_mtime, reverse=True)
+        for f in files[:15]:
+            words = ""
+            try:
+                words = f.with_suffix(".txt").read_text(encoding="utf-8")[:4000]
+            except Exception:
+                pass
+            out.append({"name": f.name, "size": f.stat().st_size, "made": f.stat().st_mtime, "text": words})
+    return jsonify({"success": True, "folder": str(folder), "clips": out})
+
+
+@app.route("/api/elevenlabs/clip-file", methods=["GET"])
+def elevenlabs_clip_file():
+    path = _sound_clip_path(request.args.get("name") or "")
+    if path is None:
+        return jsonify({"success": False, "error": "Sound clip not found."}), 404
+    return send_file(path, mimetype="audio/mpeg", conditional=True,
+                     as_attachment=request.args.get("download") == "1", download_name=path.name)
 
 
 @app.route("/api/elevenlabs/tts/<job_id>", methods=["GET"])
@@ -12343,6 +12399,7 @@ import explainer_shorts as _xs
 import explainer_models3d as _m3d
 
 _m3d.meshy_key = lambda: _meshy_key()       # Meshy models use the key saved in 🔑 API Keys
+_m3d.xai_key = lambda: _saved_or_env_key("grok_api_key", "XAI_API_KEY")   # Grok draws their reference pictures
 
 _XV_STATUSES = {"confirmed", "edited", "filled", "dropped"}
 _XV_FILE_DIRS = ("renders", "final", "stills", "logos", "host", "working", "articles", "shorts")
@@ -12704,7 +12761,7 @@ def explainer_start():
     cred_on = data.get("credibility_on")
     if isinstance(cred_on, str):
         cred_on = cred_on.strip().lower() not in ("0", "off", "false", "no")
-    cred_on = True if cred_on is None else bool(cred_on)
+    cred_on = _xv._cred.CREDIBILITY_DEFAULT_ON if cred_on is None else bool(cred_on)
     cred_text = " ".join(str(data.get("credibility_text") or "").split())[:_xv._cred.CREDIBILITY_TEXT_MAX]
     pid = _xv.new_project_id()
     folder = _get_run_output_dir(title) / "explainer" / pid
@@ -14369,8 +14426,16 @@ def explainer_render(pid):
     if p is None or not p.data.get("current"):
         return jsonify({"success": False, "error": "Project not found."}), 404
     kind = data.get("kind")
-    if kind not in ("sample", "review", "final"):
+    if kind not in ("sample", "review", "final", "slide"):
         return jsonify({"success": False, "error": "Unknown render."}), 400
+    slide, fmt, scale = str(data.get("slide") or "")[:80], str(data.get("format") or "mp4").lower(), data.get("scale")
+    if kind == "slide":
+        # One slide as its own clip (MP4 or ProRes MOV, 1080p or 4K): no approval needed, like a sample.
+        if fmt not in ("mp4", "mov"):
+            return jsonify({"success": False, "error": "A clip is MP4 or MOV."}), 400
+        if not any(str(m.get("id")) == slide for m in p.compile().get("slides") or []):
+            return jsonify({"success": False, "error": "That slide is not in this version."}), 400
+        scale = 2 if str(scale) in ("2", "4k", "4K") else 1
     if not _xv.find_chrome():
         return jsonify({"success": False, "error": "Rendering needs Google Chrome or Chromium on this computer."}), 400
     if kind == "final":
@@ -14386,6 +14451,8 @@ def explainer_render(pid):
         start, seconds = 0.0, 30.0
 
     def job(proj, cancel, status):
+        if kind == "slide":
+            return _xv.render(proj, kind, cancel, status, _xv_log, slide=slide, fmt=fmt, scale=scale)
         return _xv.render(proj, kind, cancel, status, _xv_log, start=start, seconds=min(180.0, seconds))
 
     if not _xv.start_job(p, f"render-{kind}", job, _xv_log):
@@ -15072,6 +15139,8 @@ def explainer_bookend(pid):
         except (TypeError, ValueError):
             return jsonify({"success": False, "error": "Those times are not numbers."}), 400
         saved["start"], saved["end"] = a, b
+        if spec.get("source") == "channel":     # this trim is for the channel clip of now
+            saved["for"] = _xv.load_channel_bookend(kind).get("stamp") or 0
     if kind == "intro" and "after" in data:
         saved["after"] = str(data.get("after") or "")[:40]
     if data.get("move") in ("earlier", "later") and kind == "intro":

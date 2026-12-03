@@ -1337,6 +1337,7 @@
             <symbol id="tb-image" viewBox="0 0 24 24"><rect x="2.5" y="4" width="19" height="16" rx="2.2" fill="#f1f5f9" stroke="#f8fafc" stroke-width="1.2"/><rect x="4.6" y="6.1" width="14.8" height="11.8" rx="1" fill="#60a5fa"/><circle cx="15.6" cy="9.4" r="1.7" fill="#fde047"/><path d="M4.6 17.9v-2.6l4.6-5.2 4.2 4.6 2-1.9 4 3.6v1.5z" fill="#16a34a"/><path d="M9.2 10.1l4.2 4.6-2.1 3.2H4.6v-2.6z" fill="#4ade80"/></symbol>
             <symbol id="tb-markdown" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2.4" fill="#334155" stroke="#e2e8f0" stroke-width="1.3"/><path d="M5.6 15.4V8.6l2.7 3.2 2.7-3.2v6.8" stroke="#f8fafc" stroke-width="1.7"/><path d="M16.6 8.6v6.6M14.2 12.8l2.4 2.4 2.4-2.4" stroke="#38bdf8" stroke-width="1.7"/></symbol>
             <symbol id="tb-explainer" viewBox="0 0 24 24"><rect x="2.5" y="3" width="19" height="13.6" rx="2" fill="#1e1b4b" stroke="#c7d2fe" stroke-width="1.3"/><rect x="4.4" y="4.9" width="15.2" height="9.8" rx="1" fill="#6366f1"/><path d="M10.4 7.3v5l4.3-2.5z" fill="#fde047"/><path d="M12 16.6v3.4" stroke="#cbd5e1" stroke-width="1.6"/><rect x="7.6" y="19.4" width="8.8" height="1.9" rx=".95" fill="#94a3b8"/></symbol>
+            <symbol id="tb-soundclip" viewBox="0 0 24 24"><path d="M3.2 9.2h3.6l5-4.2v14l-5-4.2H3.2z" fill="#8b5cf6" stroke="#ede9fe" stroke-width="1.3" stroke-linejoin="round"/><path d="M15.2 9a4.2 4.2 0 0 1 0 6M17.8 6.6a7.6 7.6 0 0 1 0 10.8" fill="none" stroke="#c4b5fd" stroke-width="1.6" stroke-linecap="round"/><circle cx="20.6" cy="4.2" r="1.5" fill="#22d3ee"/></symbol>
             <symbol id="tb-analytics" viewBox="0 0 24 24"><path d="M3.4 3.2v16.6h17.4" stroke="#e2e8f0" stroke-width="1.6"/><rect x="6.6" y="12" width="3.4" height="7.8" rx=".7" fill="#22c55e" stroke="#dcfce7" stroke-width=".9"/><rect x="11.5" y="6.6" width="3.4" height="13.2" rx=".7" fill="#3b82f6" stroke="#dbeafe" stroke-width=".9"/><rect x="16.4" y="9.6" width="3.4" height="10.2" rx=".7" fill="#f59e0b" stroke="#fef3c7" stroke-width=".9"/></symbol>
             <symbol id="tb-key" viewBox="0 0 24 24"><path d="m11 12.6 8.6-8.6M16.3 7.3l2.4 2.4M18.6 5l2.1 2.1" stroke="#f59e0b" stroke-width="2.6"/><circle cx="8" cy="15.6" r="5" fill="#f59e0b" stroke="#fef3c7" stroke-width="1.3"/><circle cx="7.1" cy="16.5" r="1.6" fill="#0f172a"/><path d="M5.6 13.4a3 3 0 0 1 2.2-1.3" stroke="#fef3c7" stroke-width="1"/></symbol>
             <symbol id="tb-outdir" viewBox="0 0 24 24"><g stroke="#ccfbf1" stroke-width="1.3"><path fill="#0f766e" d="M2.8 18.6V6.2A1.5 1.5 0 0 1 4.3 4.7h4.2l2 2h9.2A1.5 1.5 0 0 1 21.2 8.2v10.4z"/><path fill="#14b8a6" d="M2.8 9.6h18.4v8.9a1.5 1.5 0 0 1-1.5 1.5H4.3a1.5 1.5 0 0 1-1.5-1.5z"/></g><path d="M12 11.4v5.4M9.6 14.6 12 17l2.4-2.4" stroke="#f0fdfa" stroke-width="1.7"/></symbol>
@@ -1439,6 +1440,10 @@
                 <button class="toolbar-btn" onclick="openElevenLabsModal()" title="Read the HeyGen script with your ElevenLabs voice and save an MP3">
                     <span class="toolbar-icon" style="display:inline-flex; align-items:center;"><img src="{{ url_for('static', filename='icons8-elevenlabs-500.png') }}" alt="ElevenLabs" onerror="this.replaceWith(document.createTextNode('🎙️'))" style="height:28px; width:auto; vertical-align:middle; display:inline-block; filter:invert(1);"></span>
                     <span class="toolbar-text">ElevenLabs Audio</span>
+                </button>
+                <button class="toolbar-btn" onclick="openSoundClipModal()" title="Sound clip: type or paste any words, an ElevenLabs voice reads them, and you get an MP3 (no script needed)">
+                    <span class="toolbar-icon tb"><svg class="tb-ico" aria-hidden="true"><use href="#tb-soundclip"/></svg></span>
+                    <span class="toolbar-text">Sound Clip</span>
                 </button>
                 <button class="toolbar-btn" onclick="openExplainerModal()" title="Claude Opus 5.5 builds a headless explainer video (slides + illustrated scenes) on your ElevenLabs narration: preview and revise it, then render 4K">
                     <span class="toolbar-icon tb"><svg class="tb-ico" aria-hidden="true"><use href="#tb-explainer"/></svg></span>
@@ -3899,6 +3904,44 @@
         </div>
 
         <!-- ElevenLabs Audio Modal: the HeyGen script read by an ElevenLabs voice -->
+        <!-- 🔊 Sound clip (user, 2026-12-03): any words typed or pasted in, read by an ElevenLabs voice,
+             saved as an MP3 in the output folder's "Sound clips". No script needed. Above every other dialog. -->
+        <div id="soundClipModal" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.7); z-index:10070; align-items:center; justify-content:center;" onclick="if (event.target === this) closeSoundClipModal()">
+            <div style="background:#0f172a; border:1px solid #334155; border-radius:10px; width:min(620px, 94vw); max-height:92vh; overflow-y:auto; padding:22px 24px; box-sizing:border-box; box-shadow:0 20px 50px rgba(0,0,0,0.6);">
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+                    <h2 style="margin:0; color:#e2e8f0; font-size:1.15em;">🔊 Sound clip</h2>
+                    <button onclick="closeSoundClipModal()" style="background:transparent; color:#94a3b8; border:none; font-size:1.4em; cursor:pointer;">×</button>
+                </div>
+                <p style="margin:0 0 12px 0; color:#94a3b8; font-size:0.85em; line-height:1.5;">
+                    Type or paste the words; an ElevenLabs voice reads them and you get an MP3, saved in your output folder under <code style="color:#60a5fa;">Sound clips/</code>. No script needed.
+                </p>
+                <textarea id="scText" oninput="_scCount()" placeholder="Type or paste the words to read…" style="width:100%; min-height:150px; padding:10px; font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background:#020617; color:#e2e8f0; border:1px solid #334155; border-radius:6px; font-size:14px; line-height:1.5; box-sizing:border-box; resize:vertical;"></textarea>
+                <div id="scCount" style="color:#64748b; font-size:0.8em; margin:4px 0 12px 0;">0 characters</div>
+                <label for="scName" style="display:block; margin-bottom:6px; font-size:0.85em; color:#94a3b8; font-weight:600;">Name <span style="color:#64748b; font-weight:normal;">(optional; for the file name)</span></label>
+                <input id="scName" type="text" maxlength="60" placeholder="e.g. Subscribe reminder" style="width:100%; height:36px; box-sizing:border-box; padding:0 10px; margin-bottom:12px; background:#1e293b; border:1px solid #334155; border-radius:4px; color:#e2e8f0; font-size:0.9em;">
+                <label for="scVoice" style="display:block; margin-bottom:6px; font-size:0.85em; color:#94a3b8; font-weight:600;">Voice</label>
+                <div style="display:flex; gap:8px; margin-bottom:12px;">
+                    <select id="scVoice" style="flex:1; min-width:0; height:38px; box-sizing:border-box; padding:0 10px; background:#1e293b; border:1px solid #334155; border-radius:4px; color:#e2e8f0; font-size:0.9em;"><option value="">Loading voices…</option></select>
+                    <button type="button" onclick="_scSample()" title="Play ElevenLabs' sample of this voice (free)" style="padding:7px 12px; background:#334155; color:#e2e8f0; border:none; border-radius:4px; cursor:pointer; font-size:0.8em;">▶ Sample</button>
+                </div>
+                <label for="scModel" style="display:block; margin-bottom:6px; font-size:0.85em; color:#94a3b8; font-weight:600;">Model</label>
+                <select id="scModel" onchange="_scToggle()" style="display:block; width:100%; height:38px; box-sizing:border-box; padding:0 10px; background:#1e293b; border:1px solid #334155; border-radius:4px; color:#e2e8f0; font-size:0.9em;"></select>
+                <label id="scRevoiceWrap" style="display:none; margin-top:12px; gap:8px; align-items:flex-start; font-size:0.85em; color:#94a3b8; cursor:pointer;" title="The ElevenLabs Voice Changer reads it again in the same voice: the same timing, without the Eleven v4 echo">
+                    <input type="checkbox" id="scRevoice" checked style="margin-top:3px; accent-color:#8b5cf6;">
+                    <span><span style="color:#e2e8f0; font-weight:600;">🧼 Clean up the sound</span> (the Voice Changer reads it again in the same voice, without the v4 echo)</span>
+                </label>
+                <div id="scBalance" style="color:#64748b; font-size:0.8em; margin-top:10px;"></div>
+                <div style="display:flex; gap:10px; align-items:center; margin-top:14px;">
+                    <button id="scGenerateBtn" onclick="startSoundClip()" style="white-space:nowrap; flex:none; padding:9px 18px; background:#8b5cf6; color:#fff; border:none; border-radius:6px; cursor:pointer; font-weight:600;">🔊 Make the sound clip</button>
+                    <span id="scStatus" style="color:#94a3b8; font-size:0.85em;"></span>
+                </div>
+                <div id="scResult" style="margin-top:12px;"></div>
+                <details id="scRecentWrap" style="margin-top:16px;">
+                    <summary style="cursor:pointer; color:#60a5fa; font-size:0.85em;">Recent sound clips</summary>
+                    <div id="scRecent" style="margin-top:8px; font-size:0.85em; color:#94a3b8;"></div>
+                </details>
+            </div>
+        </div>
         <div id="elevenLabsModal" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.7); z-index:10040; align-items:center; justify-content:center;">
             <div style="background:#0f172a; border:1px solid #334155; border-radius:10px; width:min(600px, 92vw); max-height:92vh; overflow-y:auto; padding:22px 24px; box-sizing:border-box; box-shadow:0 20px 50px rgba(0,0,0,0.6);">
                 <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
@@ -4149,6 +4192,7 @@
                 #explainerModal .xv-cue { display:flex; gap:8px; align-items:baseline; padding:4px 0; border-top:1px solid #1e293b; }
                 #explainerModal .xv-cue:first-of-type { border-top:none; }
                 /* Slide rows: presenter, clip and clip spot sit side by side under the title line. */
+                #explainerModal .xv-clipsel { float:right; margin-left:6px; padding:1px 4px; font-size:0.92em; width:auto; max-width:9.5em; }
                 #explainerModal .xv-sctl { display:grid; grid-template-columns:repeat(auto-fit, minmax(118px, 1fr)); gap:6px; margin:6px 0 4px; }
                 #explainerModal .xv-sctl .xv-sbox { display:flex; align-items:center; gap:4px; height:28px; color:#94a3b8; font-size:1.05em; }
                 #explainerModal .xv-sctl label { display:flex; flex-direction:column; gap:2px; min-width:0; font-size:0.88em; color:#64748b; cursor:default; }
@@ -4240,11 +4284,11 @@
                         <select id="xvSetupLook" class="xv-input" style="width:auto; height:34px;" title="The overall style. Waves is the usual look; the board and 3D looks redraw the same slides. An open video can switch looks at the top of its Slides tab."><option value="waves" selected>look: waves (usual)</option><option value="whiteboard">look: whiteboard</option><option value="chalkboard">look: chalkboard</option><option value="sketchnote">look: sketchnote</option><option value="marker">look: marker on paper</option><option value="tilt">look: tilt-shift miniature (3D)</option><option value="island">look: low-poly island (3D)</option><option value="tabletop">look: tabletop (3D)</option><option value="popup">look: paper pop-up (3D)</option><option value="model-world">look: model world (3D)</option><option value="brick-toy">look: brick toy (3D)</option><option value="glass-product">look: glass product render (3D)</option><option value="memphis-diorama">look: Memphis diorama (3D)</option><option value="isometric-picture-book">look: isometric people scene (3D)</option><option value="crayon-world">look: crayon world (3D)</option></select>
                     </div>
                     <div id="xvHostNote" style="font-size:0.75em; color:#64748b; margin-bottom:14px;"></div>
-                    <span class="xv-label">Credibility bumper <span style="color:#64748b; font-weight:normal;">(Roz, just before the intro with the music. On by default. About 10 seconds.)</span></span>
+                    <span class="xv-label">Credibility bumper <span style="color:#64748b; font-weight:normal;">(Roz, just before the intro with the music. Off by default: the channel intro says it. About 10 seconds.)</span></span>
                     <div style="display:flex; align-items:center; gap:8px; margin:6px 0;">
                         <select id="xvCredOn" class="xv-input" style="width:auto; height:34px;" title="Play the credibility bumper before the intro">
-                            <option value="on" selected>On</option>
-                            <option value="off">Off</option>
+                            <option value="on">On</option>
+                            <option value="off" selected>Off</option>
                         </select>
                     </div>
                     <textarea id="xvCredText" class="xv-input" rows="3" style="width:100%; max-width:760px; box-sizing:border-box; margin-bottom:14px; font-family:inherit;">I'm Roz. After 40 plus years combined at the world's top software companies, my husband and I are here to cut through the AI noise.</textarea>
@@ -4336,7 +4380,7 @@
                     <div style="display:flex; flex-direction:column; min-height:0; min-width:0;">
                         <div class="xv-tabs">
                             <button class="xv-tab on" data-pane="needs" onclick="xvTab('needs')">Needs you <span id="xvNeedsCount"></span></button>
-                            <button class="xv-tab" data-pane="slides" onclick="xvTab('slides')">Slides <span id="xvSlidesCount"></span></button>
+                            <button class="xv-tab" data-pane="slides" onclick="xvTab('slides')" title="Every scene of the video: a slide, a 2D scene or a 3D scene, with its presenter, clip and picture">Scenes <span id="xvSlidesCount"></span></button>
                             <button class="xv-tab" data-pane="clips" onclick="xvTab('clips')">Clips <span id="xvClipCount"></span></button>
                             <button class="xv-tab" data-pane="demo" onclick="xvTab('demo')" title="Claude opens Chrome, follows the steps and records the page">🤖 Demo</button>
                             <button class="xv-tab" data-pane="articles" onclick="xvTab('articles')">Articles <span id="xvArticleCount"></span></button>
@@ -4376,7 +4420,7 @@
                                         <button id="xv3dBtn" class="xv-btn small" type="button" onclick="xvBuild3d()" title="One Claude call acts this video out in 3D: its scenes and the slides that suit it become dioramas with objects, labels, cue words and camera moves, and it picks props for the world">✨ Build 3D scenes</button>
                                         <button id="xv3dRedo" class="xv-btn small" type="button" style="display:none;" onclick="xvRebuild3d()" title="Build every 3D scene again with the newest rules and objects (fewer bots, more of the kit: podiums, scoreboards, gauges, scales, networks...). One Claude call.">🔁 Rebuild all</button>
                                     </div>
-                                    <div style="color:#64748b; margin-top:4px;">In a 3D look, Claude builds the scenes and most slides from the narration as 3D dioramas (bots, people, buildings, screens, money, charts…) that come in on the spoken words while the camera flies down to them, and picks props for the world around the board. Quotes, definitions and slides with your own photos, articles or clips stay on the board. To decide yourself, use each slide’s 🧊 3D menu in the slide list: 3D scene or Slide.</div>
+                                    <div style="color:#64748b; margin-top:4px;">In a 3D look, Claude builds the scenes and most slides from the narration as 3D dioramas (bots, people, buildings, screens, money, charts…) that come in on the spoken words while the camera flies down to them, and picks props for the world around the board. Quotes, definitions and slides with your own photos, articles or clips stay on the board. To decide yourself, use each scene’s 🎬 Scene type menu in the Scenes list: Slide, 2D scene or 3D scene.</div>
                                 </div>
                                 <div id="xvLookMsg" style="font-size:0.78em; color:#94a3b8; margin-top:6px; min-height:1.1em;"></div>
                                 <div id="xvLookBar" style="display:none; height:6px; background:#1e293b; border-radius:3px; overflow:hidden; margin-top:6px;"><div id="xvLookBarFill" style="height:100%; width:0; background:#f59e0b;"></div></div>
@@ -12949,6 +12993,132 @@ Thank you for watching!`;
             if (document.getElementById('elevenLabsModal').style.display === 'none') spsDialogClosed('elevenlabs');
         }
 
+        // 🔊 Sound clip: any words, read by an ElevenLabs voice, as an MP3 (no script needed).
+        let _scRevoiceModels = [], _scSaved = {}, _scPreview = null, _scTimer = null;
+        function _scStatus(html, color) {
+            const el = document.getElementById('scStatus');
+            el.innerHTML = html || '';
+            el.style.color = color || '#94a3b8';
+        }
+        function _scCount() {
+            const n = (document.getElementById('scText').value || '').trim().length;
+            const secs = Math.round(n / 990 * 60);         // ~990 characters a minute
+            document.getElementById('scCount').textContent = n.toLocaleString() + ' characters' + (n ? ' · about ' + (secs < 60 ? secs + ' s' : Math.floor(secs / 60) + ' min ' + (secs % 60) + ' s') : '');
+        }
+        function _scToggle() {
+            const m = document.getElementById('scModel').value;
+            document.getElementById('scRevoiceWrap').style.display = _scRevoiceModels.indexOf(m) >= 0 ? 'flex' : 'none';
+        }
+        function _scSample() {
+            const sel = document.getElementById('scVoice');
+            const opt = sel && sel.options[sel.selectedIndex];
+            if (_scPreview) { _scPreview.pause(); _scPreview = null; }
+            if (!opt || !opt.dataset.preview) { _scStatus('This voice has no sample.', '#fbbf24'); return; }
+            _scPreview = new Audio(opt.dataset.preview);
+            _scPreview.play().catch(e => _scStatus('Could not play the sample: ' + escapeHtml(e.message), '#f87171'));
+        }
+        function _scRemember() {
+            try { return JSON.parse(localStorage.getItem('soundClipVoice') || '{}') || {}; } catch (e) { return {}; }
+        }
+        async function openSoundClipModal() {
+            const modal = document.getElementById('soundClipModal');
+            modal.style.display = 'flex';
+            _scCount();
+            _scStatus('');
+            setTimeout(() => document.getElementById('scText').focus(), 50);
+            _scRecent();
+            const sel = document.getElementById('scVoice');
+            if (sel.options.length > 1) return;              // voices already loaded
+            let v;
+            try { v = await (await fetch('/api/elevenlabs/voices')).json(); } catch (e) { v = { success: false, error: e.message }; }
+            if (!v.success) {
+                sel.innerHTML = '<option value="">No voices</option>';
+                const err = v.error || 'Could not load the voices.';
+                _scStatus('❌ ' + escapeHtml(err) + (v.needs_key && !/API Keys/.test(err) ? ' Add your ElevenLabs key in 🔑 API Keys.' : ''), '#f87171');
+                return;
+            }
+            const own = v.voices.filter(x => x.own), lib = v.voices.filter(x => !x.own);
+            const opt = x => '<option value="' + escapeHtml(x.voice_id) + '" data-name="' + escapeHtml(x.name)
+                + '" data-preview="' + escapeHtml(x.preview_url || '') + '">' + escapeHtml(x.name) + (x.detail ? ' — ' + escapeHtml(x.detail) : '') + '</option>';
+            sel.innerHTML = (own.length ? '<optgroup label="Your voices">' + own.map(opt).join('') + '</optgroup>' : '')
+                + (lib.length ? '<optgroup label="ElevenLabs voices">' + lib.map(opt).join('') + '</optgroup>' : '');
+            const last = _scRemember();
+            const pick = [last.voice_id, v.voice_id].find(id => id && v.voices.some(x => x.voice_id === id));
+            if (pick) sel.value = pick;
+            const modelSel = document.getElementById('scModel');
+            modelSel.innerHTML = v.models.map(m => '<option value="' + escapeHtml(m.id) + '">' + escapeHtml(m.label) + '</option>').join('');
+            modelSel.value = (last.model_id && v.models.some(m => m.id === last.model_id)) ? last.model_id : v.model_id;
+            _scRevoiceModels = Array.isArray(v.revoice_models) ? v.revoice_models : [];
+            document.getElementById('scRevoice').checked = typeof last.revoice === 'boolean' ? last.revoice : v.revoice !== false;
+            _scSaved = { similarity: v.similarity, clone_strength: v.clone_strength, revoice_noise: !!v.revoice_noise };
+            _scToggle();
+            if (v.balance) document.getElementById('scBalance').textContent = 'ElevenLabs balance: ' + v.balance.remaining.toLocaleString() + ' of ' + v.balance.limit.toLocaleString() + ' characters';
+        }
+        function closeSoundClipModal() {
+            document.getElementById('soundClipModal').style.display = 'none';
+            if (_scPreview) { _scPreview.pause(); _scPreview = null; }
+        }
+        function _scClipUrl(name, download) {
+            return '/api/elevenlabs/clip-file?name=' + encodeURIComponent(name) + (download ? '&download=1' : '');
+        }
+        async function startSoundClip() {
+            const text = (document.getElementById('scText').value || '').trim();
+            const sel = document.getElementById('scVoice');
+            const opt = sel.options[sel.selectedIndex];
+            if (!text) { _scStatus('Type or paste the words first.', '#fbbf24'); return; }
+            if (!sel.value) { _scStatus('Pick a voice first.', '#fbbf24'); return; }
+            const model = document.getElementById('scModel').value;
+            const revoice = document.getElementById('scRevoice').checked;
+            try { localStorage.setItem('soundClipVoice', JSON.stringify({ voice_id: sel.value, model_id: model, revoice: revoice })); } catch (e) { /* private window */ }
+            const btn = document.getElementById('scGenerateBtn');
+            btn.disabled = true;
+            document.getElementById('scResult').innerHTML = '';
+            _scStatus('⏳ Starting…');
+            let d;
+            try {
+                d = await (await fetch('/api/elevenlabs/tts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
+                    clip: true, text: text, name: (document.getElementById('scName').value || '').trim(),
+                    voice_id: sel.value, voice_name: (opt && opt.dataset.name) || 'voice', model_id: model,
+                    similarity: typeof _scSaved.similarity === 'number' ? _scSaved.similarity : 0.75,
+                    clone_strength: typeof _scSaved.clone_strength === 'number' ? _scSaved.clone_strength : 0,
+                    revoice: revoice, revoice_noise: !!_scSaved.revoice_noise }) })).json();
+            } catch (e) { d = { success: false, error: e.message }; }
+            if (!d.success) { btn.disabled = false; _scStatus('❌ ' + escapeHtml(d.error || 'Could not start.'), '#f87171'); return; }
+            if (typeof _elLog === 'function') _elLog('🔊 Sound clip: ' + d.chars.toLocaleString() + ' characters with ' + ((opt && opt.dataset.name) || 'the voice'));
+            clearInterval(_scTimer);
+            _scTimer = setInterval(async () => {
+                let j;
+                try { j = await (await fetch('/api/elevenlabs/tts/' + encodeURIComponent(d.job_id))).json(); } catch (e) { return; }
+                const job = j.job || j;
+                if (job.status === 'running') { _scStatus('⏳ ' + escapeHtml(job.message || 'Reading…')); return; }
+                clearInterval(_scTimer);
+                btn.disabled = false;
+                if (job.status !== 'done') { _scStatus('❌ ' + escapeHtml(job.error || 'The sound clip failed.'), '#f87171'); return; }
+                const name = String(job.path || '').split(/[\\/]/).pop();
+                _scStatus('✅ Saved ' + escapeHtml(name) + (job.audio_seconds ? ' (' + job.audio_seconds + ' s)' : ''), '#34d399');
+                document.getElementById('scResult').innerHTML = '<audio controls src="' + escapeHtml(_scClipUrl(name)) + '" style="width:100%;"></audio>'
+                    + '<div style="display:flex; gap:8px; margin-top:6px;"><a href="' + escapeHtml(_scClipUrl(name, true)) + '" style="padding:6px 12px; background:#334155; color:#e2e8f0; border-radius:4px; text-decoration:none; font-size:0.85em;">⬇️ Download MP3</a></div>'
+                    + (job.revoice_error ? '<div style="color:#fbbf24; font-size:0.8em; margin-top:6px;">⚠️ The sound was not cleaned up (' + escapeHtml(job.revoice_error) + '); the first reading is saved.</div>' : '');
+                if (typeof _elLog === 'function') _elLog('✅ Sound clip saved: ' + name, 'success');
+                _scRecent();
+            }, 1500);
+        }
+        async function _scRecent() {
+            let d;
+            try { d = await (await fetch('/api/elevenlabs/clips')).json(); } catch (e) { return; }
+            const box = document.getElementById('scRecent');
+            if (!d.success || !d.clips.length) { box.innerHTML = 'No sound clips yet.'; return; }
+            box.innerHTML = d.clips.map((c, i) => '<div style="padding:6px 0; border-top:1px solid #1e293b;">'
+                + '<div style="color:#e2e8f0; word-break:break-all;">' + escapeHtml(c.name) + ' <span style="color:#64748b;">· ' + (c.size / 1048576).toFixed(1) + ' MB</span></div>'
+                + (c.text ? '<div style="color:#64748b; margin:2px 0 4px 0;">' + escapeHtml(c.text.slice(0, 160)) + (c.text.length > 160 ? '…' : '') + '</div>' : '')
+                + '<div style="display:flex; gap:6px; align-items:center;"><audio controls preload="none" src="' + escapeHtml(_scClipUrl(c.name)) + '" style="height:28px; flex:1; min-width:0;"></audio>'
+                + '<a href="' + escapeHtml(_scClipUrl(c.name, true)) + '" title="Download the MP3" style="padding:4px 9px; background:#334155; color:#e2e8f0; border-radius:4px; text-decoration:none;">⬇️</a>'
+                + '<button type="button" data-i="' + i + '" title="Put these words back in the box" style="padding:4px 9px; background:#334155; color:#e2e8f0; border:none; border-radius:4px; cursor:pointer;">✏️ Reuse</button></div></div>').join('');
+            box.querySelectorAll('button[data-i]').forEach(b => b.onclick = () => {
+                document.getElementById('scText').value = d.clips[+b.dataset.i].text || '';
+                _scCount();
+            });
+        }
         function previewElevenLabsVoice() {
             const sel = document.getElementById('elVoice');
             const opt = sel && sel.options[sel.selectedIndex];
@@ -13749,7 +13919,8 @@ Thank you for watching!`;
                 if (job.status === 'done') {
                     _xvStatus('✅ ' + _xvEsc(job.message || 'Done') + (job.elapsed ? ' (' + _xvFmt(job.elapsed) + ')' : ''), '#34d399');
                     _elLog('✅ Explainer: ' + (job.message || 'done'), 'success');
-                    if (/^render|stills/.test(job.kind || '')) xvTab('files');
+                    if (job.kind === 'render-slide') _xvClipDone(job.result);
+                    else if (/^render|stills/.test(job.kind || '')) xvTab('files');
                 } else if (job.status === 'error') {
                     _xvStatus('❌ ' + _xvEsc(job.error || 'Failed'), '#f87171');
                     _elLog('❌ Explainer ' + (job.kind || '') + ' failed: ' + (job.error || ''), 'error');
@@ -15424,17 +15595,48 @@ Thank you for watching!`;
         // it builds the 3D scenes; 3D scene always builds this slide in 3D;
         // Slide keeps it on the board. Saving the pick is not a Claude call.
         const _XV_3D_STATUS = { built: '3D scene', rest: 'slide: 3D scenes go in pairs', kept: 'slide', off: 'slide', missing: 'not built yet', stale: 'changed, rebuild' };
+        // 🎬 Scene type (user, 2026-12-03: "The slide viewer is really a scene viewer. Each scene can be
+        // object 2D, object 3D, or slide"): Slide (words on a card), 2D scene (an illustrated, animated
+        // drawing) or 3D scene (built in the 3D look); Auto lets the 3D build decide. A change that
+        // needs Claude (a 3D build, a redraw as a 2D scene or a slide) asks first.
         function _xv3dPickCell(m, running) {
             const s = _xv.state || {}, info = s.scenes3d || {}, ids = info.ids || {};
-            if (_XV_3D_LOOKS.indexOf(s.film_look) < 0 || !(m.id in ids)) return '';
-            const pick = (info.picks || {})[m.id] || 'auto', st = ids[m.id];
-            const opts = [['auto', 'Auto (' + (_XV_3D_STATUS[st] || st) + ')'],
-                          ['scene', '3D scene' + (pick === 'scene' && st !== 'built' ? ' (' + (_XV_3D_STATUS[st] || st) + ')' : '')],
-                          ['slide', 'Slide']];
-            return '<label onclick="event.stopPropagation()" title="3D scene or a normal slide in the 3D look. 3D scene: Claude builds this slide in 3D now (one Claude call). Auto: Claude decides when it builds the 3D scenes, and they show two in a row with slides around them.">🧊 3D'
-                + '<select class="xv-input' + (pick === 'scene' && st !== 'built' ? ' cue' : '') + '" data-id="' + _xvEsc(m.id) + '"' + (running ? ' disabled' : '')
-                + ' onchange="xv3dPick(this.dataset.id, this.value)">'
-                + opts.map(o => '<option value="' + o[0] + '"' + (pick === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select></label>';
+            if (m.kind === 'intro' || m.kind === 'end' || m.kind === 'video' || m.kind === 'credibility' || m.new_slide) return '';
+            const can3d = _XV_3D_LOOKS.indexOf(s.film_look) >= 0 && (m.id in ids);
+            const pick = can3d ? ((info.picks || {})[m.id] || 'auto') : 'slide', st = ids[m.id];
+            const flat = m.kind === 'scene' ? 'flat-scene' : 'flat-slide';
+            const cur = pick === 'scene' ? 'scene' : pick === 'slide' ? flat : 'auto';
+            const opts = (can3d ? [['auto', 'Auto (' + (_XV_3D_STATUS[st] || st) + ')']] : [])
+                .concat([['flat-slide', 'Slide'], ['flat-scene', '2D scene']])
+                .concat(can3d ? [['scene', '3D scene' + (pick === 'scene' && st !== 'built' ? ' (' + (_XV_3D_STATUS[st] || st) + ')' : '')]] : []);
+            return '<label onclick="event.stopPropagation()" title="What this scene is: a slide (words on a card), a 2D scene (an illustrated, animated drawing) or a 3D scene (in a 3D look). The presenter, a clip and a picture go around or over it in 📐 Arrange. Auto: the 3D build decides.">🎬 Scene type'
+                + '<select class="xv-input' + (pick === 'scene' && st !== 'built' ? ' cue' : '') + '" data-id="' + _xvEsc(m.id) + '" data-cur="' + cur + '"' + (running ? ' disabled' : '')
+                + ' onchange="xvSceneType(this)">'
+                + opts.map(o => '<option value="' + o[0] + '"' + (cur === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select></label>';
+        }
+        async function xvSceneType(sel) {
+            const id = sel.dataset.id, v = sel.value, was = sel.dataset.cur;
+            const s = _xv.state || {}, info = s.scenes3d || {};
+            const m = (s.slides || []).find(x => x.id === id) || {};
+            const back = () => { sel.value = was; };
+            if (v === 'auto') return xv3dPick(id, 'auto');
+            if (v === 'scene') {
+                if ((info.ids || {})[id] !== 'built' && !confirm(id + ' is not built in 3D yet.\n\nClaude builds it now as a 3D scene (one Claude call, about $0.10 to $0.30) and lays it out around the presenter, clip and picture on it. Each new custom object in it is made once by Meshy (about 30 credits).\n\nBuild it in 3D?')) return back();
+                return xv3dPick(id, 'scene');
+            }
+            const want2d = v === 'flat-scene', is2d = m.kind === 'scene';
+            const redraw = want2d !== is2d;
+            if (redraw && !confirm('Claude redraws ' + id + ' as ' + (want2d ? 'a 2D scene: an illustrated, animated drawing of its idea' : 'a slide: its point as words on a card') + ' (one Claude call, about $0.05 to $0.15).\n\nRedraw it?')) return back();
+            if (_XV_3D_LOOKS.indexOf(s.film_look) >= 0 && (id in (info.ids || {}))) await xv3dPick(id, 'slide');
+            if (!redraw) return;
+            const fb = want2d
+                ? 'Make this an illustrated 2D scene (data-kind="scene"): a full-frame animated SVG drawing that shows the idea, with motion, not a text card. Keep the same data-at cue, the same point and any numbers.'
+                : 'Make this a slide (data-kind="slide"): its point as a few clear words on a card, with any numbers as big stats, animated in. Keep the same data-at cue and the same point.';
+            const d = await _xvPost(_xvApi('/revise'), { feedback: fb, scope: 'slides', slides: [id], warnings: {} });
+            if (!d.success) { _xvStatus('❌ ' + _xvEsc(d.error || 'Could not start the redraw.'), '#f87171'); return back(); }
+            _elLog('🎬 Explainer: ' + id + ' redrawn as ' + (want2d ? 'a 2D scene' : 'a slide'));
+            _xvStatus('<span class="xv-spin"></span>Claude is redrawing ' + _xvEsc(id) + ' as ' + (want2d ? 'a 2D scene' : 'a slide') + '…', '#fbbf24');
+            await xvRefresh();
         }
         async function xv3dPick(slide, pick) {
             const d = await _xvPost(_xvApi('/scenes3d'), { title: _xv.title, action: 'pick', slide: slide, pick: pick });
@@ -15735,7 +15937,8 @@ Thank you for watching!`;
             document.getElementById('xvSlideList').innerHTML = list.length ? list.map((m, i) => {
                 const ws = _xvAllWarnings(m);
                 const major = ws.filter(w => !w.minor);
-                const move = m.kind === 'intro' ? '<button class="xv-btn small" onclick="event.stopPropagation(); xvBookMove(\'earlier\')">↑</button><button class="xv-btn small" onclick="event.stopPropagation(); xvBookMove(\'later\')">↓</button>' : '';
+                const move = (m.kind === 'intro' ? '<button class="xv-btn small" onclick="event.stopPropagation(); xvBookMove(\'earlier\')">↑</button><button class="xv-btn small" onclick="event.stopPropagation(); xvBookMove(\'later\')">↓</button>' : '')
+                    + _xvClipMenu(m, running);
                 return gapChip(list[i - 1], m) + '<div class="xv-slide' + (cur && cur.id === m.id ? ' cur' : '') + '" data-id="' + _xvEsc(m.id) + '" onclick="xvGoSlide(this.dataset.id)">'
                     + '<input type="checkbox" ' + (_xv.selected.has(m.id) ? 'checked ' : '') + 'onclick="event.stopPropagation(); xvToggleSlide(this.parentNode.dataset.id, this.checked)">'
                     + '<div style="flex:1; min-width:0;"><div><strong style="color:#e2e8f0;">' + _xvEsc(m.kind === 'credibility' || m.role === 'credibility' ? 'Credibility' : m.kind === 'intro' ? 'Intro' : m.kind === 'end' ? 'End clip' : m.kind === 'video' ? 'Video slide' : m.role === 'subscribe' ? '🔔 Subscribe' : m.new_slide ? 'New slide' : m.id) + '</strong> · ' + _xvFmt(m.t0) + '–' + _xvFmt(m.t1)
@@ -15773,8 +15976,8 @@ Thank you for watching!`;
                     + [-9, -6, -3, 0, 3, 6, 9].map(v => '<option value="' + v + '"' + (Math.round(+b.volume || 0) === v ? ' selected' : '') + '>' + (v === 0 ? '🔊 Matched to the narration' : '🔊 ' + (v > 0 ? '+' : '') + v + ' dB from matched') + '</option>').join('')
                     + '</select></div>'
                     + '<div style="display:flex; gap:6px; margin-top:6px; flex-wrap:wrap; align-items:center;">'
-                    + '<label class="xv-btn small">Upload<input type="file" accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm,.m4v" style="display:none;" onchange="xvBookUpload(\'' + kind + '\', this, true)"></label>'
-                    + '<label class="xv-btn small">This project<input type="file" accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm,.m4v" style="display:none;" onchange="xvBookUpload(\'' + kind + '\', this, false)"></label>'
+                    + '<label class="xv-btn small" title="The channel clip: this video and every video after it use it">⬆️ Upload for every video<input type="file" accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm,.m4v" style="display:none;" onchange="xvBookUpload(\'' + kind + '\', this, true)"></label>'
+                    + '<label class="xv-btn small" title="Only this video uses it; the others keep the channel clip">This video only<input type="file" accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm,.m4v" style="display:none;" onchange="xvBookUpload(\'' + kind + '\', this, false)"></label>'
                     + '<span style="color:#64748b; font-size:0.75em;">' + (b.ready ? _xvFmt(b.seconds || 0) : 'No file yet') + '</span></div>'
                     + (b.ready ? '<div id="xvScrub-' + kind + '" class="xv-scrub" style="margin-top:8px;" data-pkey="' + _xvEsc('b|' + kind + '|' + b.url + '|' + (b.seconds || 0)) + '" data-url="' + _xvEsc(b.url) + '" data-dur="' + (b.seconds || 0) + '" data-kind="' + kind + '"></div>' : '')
                     + '</div>';
@@ -15849,21 +16052,23 @@ Thank you for watching!`;
 
         function _xvRenderFiles() {
             const s = _xv.state;
-            const label = { sample: '🎞️ Sample clip', review: '📼 1080p review', final: '🎬 4K final', phone: '📱 720p phone copy', asset: '📋 Asset 4K PNG' };
+            const label = { sample: '🎞️ Sample clip', review: '📼 1080p review', final: '🎬 4K final', phone: '📱 720p phone copy', asset: '📋 Asset 4K PNG', slide: '🎬 Slide clip' };
             let h = '';
             (s.renders || []).slice().reverse().forEach((r, ri) => {
                 r.files.forEach((f, fi) => {
                     const url = _xvApi('/file?' + _xvQ() + '&path=' + encodeURIComponent(f.path));
                     const vid = 'xvVid_' + ri + '_' + fi;
-                    h += '<div class="xv-item"><div style="color:#e2e8f0; font-weight:600;">' + (label[f.kind] || f.kind) + ' · v' + r.version
+                    const noPlay = f.kind === 'asset' || f.format === 'mov';      // Chrome cannot play ProRes
+                    h += '<div class="xv-item"><div style="color:#e2e8f0; font-weight:600;">' + (label[f.kind] || f.kind)
+                        + (f.kind === 'slide' ? ' ' + _xvEsc(f.slide || '') + ' · ' + (f.format === 'mov' ? 'MOV (ProRes)' : 'MP4') + ' · ' + _xvEsc(f.res || '') : '') + ' · v' + r.version
                         + ' <span style="color:#64748b; font-weight:normal;">' + _xvWhen(r.created) + (f.size ? ' · ' + (f.size / 1048576).toFixed(f.size > 1048576 * 10 ? 0 : 1) + ' MB' : '') + (f.seconds ? ' · ' + _xvFmt(f.seconds) : '') + '</span></div>'
                         + '<div style="color:#64748b; word-break:break-all; margin:2px 0 6px 0;">' + _xvEsc(f.path) + '</div>'
                         + '<div style="display:flex; gap:6px; flex-wrap:wrap;">'
                         + (f.kind === 'asset' ? '<a class="xv-btn small" href="' + _xvEsc(url) + '" target="_blank" style="text-decoration:none;">🖼️ Open</a>'
-                            : '<button class="xv-btn small" data-vid="' + vid + '" data-url="' + _xvEsc(url) + '" onclick="xvToggleVideo(this)">▶ Play</button>')
+                            : noPlay ? '' : '<button class="xv-btn small" data-vid="' + vid + '" data-url="' + _xvEsc(url) + '" onclick="xvToggleVideo(this)">▶ Play</button>')
                         + '<a class="xv-btn small" href="' + _xvEsc(url + '&download=1') + '" style="text-decoration:none;">⬇️ Download</a>'
                         + '<button class="xv-btn small" data-path="' + _xvEsc(f.path) + '" onclick="xvReveal(this.dataset.path)">📂 Show in Finder</button></div>'
-                        + (f.kind === 'asset' ? '' : '<video id="' + vid + '" controls preload="none" style="display:none; width:100%; margin-top:6px; background:#000; border-radius:4px;"></video>')
+                        + (noPlay ? '' : '<video id="' + vid + '" controls preload="none" style="display:none; width:100%; margin-top:6px; background:#000; border-radius:4px;"></video>')
                         + (r.levels && f.kind === 'final' ? '<div style="color:#94a3b8; margin-top:4px;">Audio: mean ' + r.levels.mean_db + ' dB, peak ' + r.levels.max_db + ' dB. No sound on a phone? Check the ring/silent switch and the player’s mute icon, or use the 720p copy.</div>' : '')
                         + '</div>';
                 });
@@ -16359,7 +16564,13 @@ Thank you for watching!`;
             fd.append('title', _xv.title);
             fd.append('slide', slide);
             fd.append('file', file);
-            _xvStatus('<span class="xv-spin"></span>Saving the picture and asking Claude to lay out ' + _xvEsc(slide) + ' around it…', '#fbbf24');
+            // On a 3D scene the picture goes in a corner over it (📐 Arrange moves it): no slide to redraw.
+            const st = _xv.state || {};
+            const in3d = _XV_3D_LOOKS.indexOf(st.film_look) >= 0 && (((st.scenes3d || {}).ids || {})[slide] === 'built')
+                && (((st.scenes3d || {}).picks || {})[slide] || 'auto') !== 'slide';
+            if (in3d) fd.append('spot', 'upper-left');
+            _xvStatus('<span class="xv-spin"></span>' + (in3d ? 'Saving the picture in the upper-left corner of the 3D scene ' + _xvEsc(slide) + '…'
+                : 'Saving the picture and asking Claude to lay out ' + _xvEsc(slide) + ' around it…'), '#fbbf24');
             let d;
             try { d = await (await fetch(_xvApi('/picture'), { method: 'POST', body: fd })).json(); }
             catch (e) { d = { success: false, error: e.message }; }
@@ -16728,6 +16939,39 @@ Thank you for watching!`;
             if (!d.success) { _xvStatus('❌ ' + _xvEsc(d.error || 'Could not start the render.'), '#f87171'); return; }
             _elLog('🎞️ Explainer ' + (kind === 'sample' ? seconds + ' s sample clip from ' + _xvFmt(_xv.t) : kind === 'review' ? '1080p review cut' : '4K final') + ' rendering (version ' + s.current + ')');
             await xvRefresh();
+        }
+        // ⬇️ Clip (user, 2026-12-03): any slide as its own video clip, with everything on it (its
+        // narration or talk track, a 3D scene, the presenter, a clip), MP4 or a ProRes MOV, 1080p or 4K.
+        function _xvClipMenu(m, running) {
+            return '<select class="xv-input xv-clipsel" title="Save this slide as its own video clip (renders on this computer)"'
+                + ' data-id="' + _xvEsc(m.id) + '"' + (running ? ' disabled' : '')
+                + ' onclick="event.stopPropagation()" onchange="xvSlideClip(this.dataset.id, this.value); this.value=\'\'">'
+                + '<option value="">⬇️ Clip</option><option value="mp4:1">MP4 · 1080p</option><option value="mp4:2">MP4 · 4K</option>'
+                + '<option value="mov:1">MOV (ProRes) · 1080p</option><option value="mov:2">MOV (ProRes) · 4K</option></select>';
+        }
+        async function xvSlideClip(id, v) {
+            if (!v) return;
+            const [format, scale] = v.split(':');
+            const m = ((_xv.state || {}).slides || []).find(x => x.id === id) || {};
+            xvPause();
+            const d = await _xvPost(_xvApi('/render'), { kind: 'slide', slide: id, format: format, scale: +scale });
+            if (!d.success) { _xvStatus('❌ ' + _xvEsc(d.error || 'Could not start the clip.'), '#f87171'); return; }
+            _elLog('🎬 Explainer: saving ' + (m.new_slide ? 'the new slide' : id) + ' (' + _xvFmt(m.t0) + '–' + _xvFmt(m.t1) + ') as a '
+                + (format === 'mov' ? 'ProRes MOV' : 'MP4') + ' clip, ' + (scale === '2' ? '4K' : '1080p'));
+            await xvRefresh();
+        }
+        function _xvClipDone(result) {
+            const files = ((result || {}).render || {}).files || [];
+            const f = files.find(x => x.kind === 'slide');
+            if (!f) return;
+            const url = _xvApi('/file?' + _xvQ() + '&path=' + encodeURIComponent(f.path));
+            const a = document.createElement('a');
+            a.href = url + '&download=1';
+            a.download = f.path.split('/').pop();
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            _xvStatus('✅ Slide clip saved and downloading: ' + _xvEsc(a.download) + ' · <a href="' + _xvEsc(url + '&download=1') + '" style="color:#93c5fd;">download again</a> · it is also in 📁 Files', '#34d399');
         }
         async function xvStills() {
             const d = await _xvPost(_xvApi('/stills'), {});
@@ -19209,6 +19453,7 @@ Thank you for watching!`;
             <div class="sps-stage-body" data-sps-body="elevenlabs" style="display:none; padding:12px 14px; border-top:1px solid #0f172a;">
               <p style="margin:0 0 10px 0; color:#94a3b8; font-size:0.85em;">Reads the HeyGen script (spoken words only) with one of your ElevenLabs voices and saves one MP3 under <code>voiceover/</code> in this script's output folder. HeyGen presenter clips are made later in the Explainer Video, only for the stretches its storyboard shows the presenter. When checked, it opens after the stages above (and the Title Picker); the Explainer Video waits for the audio to finish.</p>
               <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                <button type="button" onclick="openSoundClipModal()" title="Type or paste any words and get them read as an MP3; no script needed. This dialog stays open behind it" style="background:#334155; color:#e2e8f0; border:1px solid #475569; padding:8px 14px; border-radius:6px; cursor:pointer; font-size:0.85em;">🔊 Sound clip from any text</button>
                 <button type="button" onclick="spsOpenDialogStage('elevenlabs')" title="Open the ElevenLabs Audio dialog for this script now; this dialog stays open behind it" style="background:#8b5cf6; color:#fff; border:none; padding:8px 14px; border-radius:5px; cursor:pointer; font-weight:600;">🎙️ Open ElevenLabs Audio now</button>
               </div>
               <div data-sps-result="elevenlabs" style="margin-top:10px; font-size:0.85em; color:#10b981; display:none;"></div>

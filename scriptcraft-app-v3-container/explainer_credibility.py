@@ -45,6 +45,9 @@ CREDIBILITY_ALTERNATES = {
 }
 
 CREDIBILITY_TEXT_MAX = 3000
+# Off for new videos (user, 2026-12-03: "take out the scene xv-credibility moving forward as I've
+# updated the intro clip"); a video can still turn it on.
+CREDIBILITY_DEFAULT_ON = False
 # Presenter layout for the generated bumper. The avatar and voice come from
 # the HeyGen template and ElevenLabs voice already saved for Roz, not from here.
 CREDIBILITY_HOST_LAYOUT = "full"

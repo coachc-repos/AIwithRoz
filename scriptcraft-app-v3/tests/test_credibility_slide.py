@@ -149,11 +149,31 @@ def test_absent_is_unchanged() -> None:
     print("ok    a project with no bumper record is unchanged")
 
 
+def test_default_off() -> None:
+    """User, 2026-12-03: "take out the scene xv-credibility moving forward as I've updated the intro
+    clip". New videos and the dialog's first look leave it off; a video can still turn it on."""
+    assert cred.CREDIBILITY_DEFAULT_ON is False
+    root = Path(tempfile.mkdtemp(prefix="cred-off-"))
+    p = make_project(root / "run" / "explainer" / xv.new_project_id())
+    rec = xv.credibility_ensure(p)
+    assert rec["on"] is False and not cred.is_on(rec)
+    assert cred.CREDIBILITY_ID not in ids_of(p), ids_of(p)
+    xv.credibility_set(p, on=True)
+    assert cred.CREDIBILITY_ID in ids_of(p)
+    ROOTS = [Path(__file__).resolve().parents[2] / a for a in ("scriptcraft-app-v3", "scriptcraft-app-v3-container")]
+    gui = (ROOTS[0] / "web_gui.py").read_text(encoding="utf-8")
+    assert "cred_on = _xv._cred.CREDIBILITY_DEFAULT_ON if cred_on is None else bool(cred_on)" in gui
+    ui = (ROOTS[0] / "templates" / "index.html").read_text(encoding="utf-8")
+    assert '<option value="off" selected>Off</option>' in ui and "Off by default: the channel intro says it." in ui
+    print("ok    the bumper is off for new videos (the channel intro says it now); a video can turn it on")
+
+
 def test_before_intro() -> None:
     root = Path(tempfile.mkdtemp(prefix="cred-order-"))
     p = make_project(root / "run" / "explainer" / xv.new_project_id())
     with_intro(p)
     xv.credibility_ensure(p)
+    xv.credibility_set(p, on=True)       # off by default since 2026-12-03: these check it on
     comp = p.compile()
     ids = [m["id"] for m in comp["slides"]]
     assert ids == ["s01", "s02", "s03", cred.CREDIBILITY_ID, xv.INTRO_ID, "s04", "s05"], ids
@@ -182,6 +202,7 @@ def test_off_and_custom() -> None:
     p = make_project(root / "run" / "explainer" / xv.new_project_id())
     with_intro(p)
     xv.credibility_ensure(p)
+    xv.credibility_set(p, on=True)       # off by default since 2026-12-03: these check it on
     xv.credibility_set(p, text=CUSTOM)
     comp = p.compile()
     bumper = next(m for m in comp["slides"] if m["id"] == cred.CREDIBILITY_ID)
@@ -201,6 +222,7 @@ def test_fallback_and_pacing() -> None:
     root = Path(tempfile.mkdtemp(prefix="cred-fall-"))
     p = make_project(root / "run" / "explainer" / xv.new_project_id())
     xv.credibility_ensure(p)
+    xv.credibility_set(p, on=True)       # off by default since 2026-12-03: these check it on
     assert xv.credibility_mode(p) == "fallback"
     comp = p.compile()
     html = comp["html"]
@@ -257,6 +279,7 @@ def test_file_and_presenter() -> None:
     p = make_project(root / "run" / "explainer" / xv.new_project_id())
     with_intro(p, 2.0)
     xv.credibility_ensure(p)
+    xv.credibility_set(p, on=True)       # off by default since 2026-12-03: these check it on
     clip = root / "local.mp4"
     ffmpeg("-f", "lavfi", "-i", "color=c=0x224466:size=320x180:rate=30:duration=2",
            "-f", "lavfi", "-i", "sine=frequency=440:duration=2",
@@ -316,6 +339,7 @@ def test_trees() -> None:
 def main() -> None:
     test_constants()
     test_absent_is_unchanged()
+    test_default_off()
     test_before_intro()
     test_off_and_custom()
     test_fallback_and_pacing()

@@ -291,7 +291,7 @@ def check_ui() -> None:
         js = (ROOT / app / "static" / "explainer" / "runtime.js").read_text(encoding="utf-8")
         assert "function picMotion(" in js and "picMotion(s, t);" in js and "spot.classList.add('has-pic')" in js
         s3 = (ROOT / app / "static" / "explainer" / "scene3d.js").read_text(encoding="utf-8")
-        assert "picture: function (o)" in s3 and "function picTex(uri)" in s3
+        assert "picture: function (o)" in s3 and "function picTex(uri, linear)" in s3
     for name in ("explainer_video.py", "explainer_scenes3d.py", "web_gui.py", "templates/index.html",
                  "static/explainer/runtime.js", "static/explainer/design.css", "static/explainer/scene3d.js"):
         assert (ROOT / APPS[0] / name).read_bytes() == (ROOT / APPS[1] / name).read_bytes(), name

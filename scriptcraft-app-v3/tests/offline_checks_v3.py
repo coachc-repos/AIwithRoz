@@ -27,6 +27,9 @@ RESULTS: list[tuple[str, bool, str]] = []
 
 def check(name: str):
     def deco(fn):
+        only = os.environ.get("OFFLINE_ONLY")          # run just the checks whose name has this text
+        if only and only.lower() not in name.lower():
+            return fn
         try:
             with contextlib.redirect_stdout(io.StringIO()):
                 detail = fn() or ""
@@ -2508,7 +2511,12 @@ def _():
             win = next(w for w in s["host_windows"] if w["layout"] == "right")
             s02 = {m["id"]: m for m in s["slides"]}["s02"]
             assert abs(win["t0"] - s02["t0"]) < 0.06 and win["t1"] > s02["t1"], (win, s02)
-            assert h["missing"] == [[round(win["t0"], 2), round(min(win["t1"], s["audio_seconds"]), 2)]], (h["missing"], win)
+            # The credibility bumper (PR #34, on by default) plays before s02: the window is on the video's
+            # clock, the footage still to make on the narration's (narr_lag apart). Her lead-in used to
+            # leave a 0.05 s piece of her before the bumper (a flash); no piece that short now.
+            lag = float(win.get("narr_lag") or 0)
+            assert h["missing"] == [[round(win["t0"] - lag, 2), round(min(win["t1"] - lag, s["audio_seconds"]), 2)]], (h["missing"], win)
+            assert not [w for w in s["host_windows"] if w["t1"] - w["t0"] < xv.HOST_SPLIT_MIN], s["host_windows"]
             need = [x for x in s["outstanding"] if x["type"] == "presenter"]
             assert len(need) == 1 and need[0]["slides"] == ["s02"], s["outstanding"]
             page = c.get(f"/api/explainer/{pid}/preview?title=Talk").get_data(as_text=True)
@@ -2773,7 +2781,9 @@ def _():
             assert c.get("/api/explainer/image?title=Talk&file=../settings.json").status_code == 404
             assert c.post("/api/explainer/start", json={"title": "Talk", "voiceover": "nope.mp3", "script": script}).status_code == 400
 
-            r = c.post("/api/explainer/start", json={"title": "Talk", "voiceover": mp3.name, "script": script,
+            # The credibility bumper (PR #34, on by default) is off here: this check times the slides
+            # themselves; test_credibility_slide.py and the presenter check cover the bumper.
+            r = c.post("/api/explainer/start", json={"title": "Talk", "credibility_on": False, "voiceover": mp3.name, "script": script,
                                                     "logos": [{"file": "icons8-acme-480.png", "name": "Acme", "recolor": "auto"}]}).get_json()
             assert r["success"], r
             pid = r["project"]
@@ -3125,13 +3135,13 @@ def _():
             assert not r["success"] and "no longer" in r["error"], r
 
             # A presenter from a different voiceover is refused before any Claude call.
-            r = c.post("/api/explainer/start", json={"title": "Talk", "voiceover": mp3.name, "script": script,
+            r = c.post("/api/explainer/start", json={"title": "Talk", "credibility_on": False, "voiceover": mp3.name, "script": script,
                                                     "test": {"start": 0, "minutes": 0.5}, "presenter": "file:other/wrong_take.mp4"}).get_json()
             s = wait(c, r["project"])
             assert s["job"]["status"] == "error" and "different voiceover" in s["job"]["error"] and not calls, s["job"]
 
             # A 30-second test clip with the HeyGen clips.
-            r = c.post("/api/explainer/start", json={"title": "Talk", "voiceover": mp3.name, "script": script,
+            r = c.post("/api/explainer/start", json={"title": "Talk", "credibility_on": False, "voiceover": mp3.name, "script": script,
                                                     "test": {"start": 0, "minutes": 0.5}, "presenter": sid, "share": "lots"}).get_json()
             pid = r["project"]
             s = wait(c, pid)
@@ -3485,7 +3495,7 @@ def _():
             xv.HOST_MIN_BYTES = 0
             os.environ["ANTHROPIC_API_KEY"] = "sk-ant-test"
             c = web_gui.app.test_client()
-            r = c.post("/api/explainer/start", json={"title": "Talk", "voiceover": mp3.name, "script": "**Host:**\n" + spoken}).get_json()
+            r = c.post("/api/explainer/start", json={"title": "Talk", "credibility_on": False, "voiceover": mp3.name, "script": "**Host:**\n" + spoken}).get_json()
             pid = r["project"]
             s = wait(c, pid)
             assert s["job"]["status"] == "done" and s["host"] is None, s["job"]

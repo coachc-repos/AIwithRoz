@@ -42,6 +42,7 @@ xv, s3d = ts.xv, ts.s3d
 import explainer_models3d as m3d  # noqa: E402
 
 m3d.meshy_key = lambda: ""              # no Meshy unless a check fakes it
+m3d.xai_key = lambda: ""                # and no Grok reference pictures (text to 3D)
 
 
 def part(shape, size, pos, color="#d23c2c", finish="matte", points=(), count=1, step=(0, 0, 0), turn=0, text=""):
@@ -115,7 +116,7 @@ def check_library_and_design() -> None:
 def check_scene_writer() -> None:
     assert "model" in s3d.KINDS and "'SpaceX Starship on its launch mount'" in s3d.KINDS["model"]
     ref = s3d._reference()
-    assert "THE SCRIPT'S OWN THINGS" in ref and "not rocket for Starship" in ref and "Make a model the hero" in ref
+    assert "THE SCRIPT'S OWN THINGS" in ref and "not rocket for Starship" in ref and "EVERY 3D scene has one model as its hero" in ref and "Never a kit kind as the hero" in ref
     spec = s3d.clean_spec({"objects": [{"key": "s", "kind": "model", "text": "SpaceX Starship on its launch mount at Starbase, Texas"}]})
     assert spec["objects"][0]["text"] == "SpaceX Starship on its launch mount at Starbase, Texas"
     # The scene build designs the models its scenes use (never failing the build).
@@ -533,7 +534,8 @@ def check_meshy_page() -> None:
     img.save(folder / "mesh.png")
     small = list(img.resize((480, 270)).getdata())
     magenta = sum(1 for r, g, bl in small if r > 120 and bl > 120 and g < 90)
-    green = sum(1 for r, g, bl in small if g > 110 and r < 90 and bl < 90)
+    # Clearly green (the studio reflections lighten it a little).
+    green = sum(1 for r, g, bl in small if g > 150 and g - r > 50 and g - bl > 70)
     red = sum(1 for r, g, bl in small if r > 150 and g < 90 and bl < 90)
     assert not info["err"] and info["scene"] == "s02", info
     assert magenta > 120 and green > 120, f"the textured cubes: magenta {magenta} px, green {green} px"
@@ -545,6 +547,7 @@ def check_meshy_page() -> None:
 if __name__ == "__main__":
     check_key()
     m3d.meshy_key = lambda: ""          # web_gui pointed it at the (test) saved key
+    m3d.xai_key = lambda: ""            # ... and the xAI key at the real one: no Grok calls in tests
     check_clean()
     check_library_and_design()
     check_scene_writer()

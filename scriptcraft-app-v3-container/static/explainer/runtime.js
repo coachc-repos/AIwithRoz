@@ -613,6 +613,9 @@
         });
     }
     // SP: the pane the most visible shrunk slide is in (so: its backing), at opacity so.
+    // The slides that play as 3D scenes (scene3d.js draws them in their boxes).
+    var SCENE3D = {};
+    (((CFG.film || {}).scenes) || []).forEach(function (sc) { if (sc && sc.id) SCENE3D[sc.id] = 1; });
     function placePanes(c, o, t, SP, so) {
         if (!PANES) return;
         if (SP && so > 0) boxPane(paneSlide, SP, 'var(--bg)', so);
@@ -1765,7 +1768,8 @@
             var mySpot = SLIDE_SPOT[s.el.id];
             var mockupClip = sp && sp.place === 'mockup';
             var SPn = Array.isArray(mySpot) ? mySpot : mySpot ? null : (sp && !mockupClip) ? slidePaneOf(sp.place) : null;
-            if (SPn && o > paneO) { paneO = o; paneP = SPn; }
+            // A slide playing as a 3D scene has no backing pane: the scene fills its own box.
+            if (SPn && o > paneO && !SCENE3D[s.el.id]) { paneO = o; paneP = SPn; }
             if (sp && !SPn && mySpot && o > splitO) { splitO = o; splitC = sp; }
             placePicture(s, o, t, picsOn);
             // A demo recording sits in the window's screen. The slide (the label,

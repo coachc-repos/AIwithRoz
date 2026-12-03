@@ -175,6 +175,7 @@ HOST_FOCUS = 0.45                # where the presenter sits across the frame (0 
 HOST_TAIL_HOLD = 3.0             # footage that ends before its slide does holds its last frame this long (not black)
 HOST_EXIT_TAIL = 0.45            # a presenter slide's window runs on this long into its exit transition
 HOST_FADE_OUT = 0.35             # before a pause (a video slide, the intro) the presenter fades out over her last word
+HOST_SPLIT_MIN = 0.3             # a presenter piece shorter than this before a hold is a flash: she starts after it
 # Corner-window devices. The user picks, per slide or per section, a corner
 # window inside a laptop or a computer screen ("pip:laptop", "pip:monitor").
 # A corner window nobody picked a device for stays the plain corner.
@@ -775,14 +776,17 @@ def arrangement(data: dict, compiled: dict, extra_clips: Optional[list] = None) 
             art_by[item["slide"]] = item
     chosen = slide_spots_of(data)
     host_on = bool(compiled.get("host_on"))
-    out: dict = {"slides": {}, "pictures": [], "hud": {}, "articles": {}}
+    out: dict = {"slides": {}, "pictures": [], "hud": {}, "articles": {}, "boxes3d": {}}
     for m in compiled.get("slides") or []:
         sid = m.get("id") or ""
         boxes, new = [], False
+        halves = set()          # the halves a part takes: a 3D scene shows in the other one
         host = (m.get("host") or "") if host_on else ""
         if host in SPOT_BOXES and host != "full":
             boxes.append(spot_inner(host))
             new = True
+        if host in ("left-half", "right-half", "left", "right"):
+            halves.add(host.split("-")[0])
         c = clips.get(sid)
         if c:
             place = clip_place(c)
@@ -792,12 +796,16 @@ def arrangement(data: dict, compiled: dict, extra_clips: Optional[list] = None) 
                 new = True
             elif pane and (clip_panes().get("slide") or {}).get(place):
                 boxes.append(pane)          # an older framed place still keeps its room
+            if pane and 700 <= pane[2] < STAGE_W * 0.66:
+                halves.add("left" if pane[0] + pane[2] / 2 < STAGE_W / 2 else "right")
         pic = pics.get(sid) or {}
         if pic.get("spot") in SPOT_BOXES:
             box = spot_fit(pic["spot"], pic.get("w") or 1, pic.get("h") or 1)
             out["pictures"].append({"slide": sid, "spot": pic["spot"], "box": box})
             if pic["spot"] != "full":
                 boxes.append(box)
+            if pic["spot"] in ("left-half", "right-half"):
+                halves.add(pic["spot"].split("-")[0])
             new = True
         art = art_by.get(sid)
         if art:
@@ -805,8 +813,17 @@ def arrangement(data: dict, compiled: dict, extra_clips: Optional[list] = None) 
             out["articles"][sid] = {"spot": art["spot"], "box": box}
             if art["spot"] != "full":
                 boxes.append(box)
+            if art["spot"] in ("left-half", "right-half"):
+                halves.add(art["spot"].split("-")[0])
             new = True
         want = chosen.get(sid)
+        # A 3D scene's box (user 2026-12-03: "If I put the presenter on the right half then the 3D
+        # scene should just render on the left"): the content spot the user picked, else the half
+        # the other parts leave; a part in a small or tall spot floats on top of the scene.
+        if want and want != "full" and want in SPOT_BOXES:
+            out["boxes3d"][sid] = spot_box(want)
+        elif not want and len(halves) == 1:
+            out["boxes3d"][sid] = spot_box("right-half" if "left" in halves else "left-half")
         if want == "full":
             out["slides"][sid] = "full"
         elif want:
@@ -3298,9 +3315,13 @@ TRANSITION_STYLES = ("glitch", "paint", "warp", "pixel", "lightleak", "burn", "s
                      "cube", "curl", "zoom", "liquid", "lightspeed", "split", "slam")
 # The opening's own cut (user 2026-12-02: the hook "needs to be faster paced ... have
 # more animations, have incoming transition that is different than the others and
-# needs to be very high fidelity"): every slide before the first chapter card comes
-# in on a fast slam (the first from black). It is never used anywhere else.
+# needs to be very high fidelity"): the video comes in on a fast slam from black. It is
+# never used anywhere else.
 HOOK_STYLE = "slam"
+# The rest of the opening's slides change on quick, varied cuts, never the same twice in a
+# row (user 2026-12-03, a bug: "all of the transitions got set to slam" in the opening).
+# Only the snappy styles: a hook card is 1.5-3 s.
+HOOK_CYCLE = ("glitch", "shatter", "zoom", "lightspeed", "pixel", "split", "warp", "lightleak")
 SLIDE_FX_CHOICES = ("auto", "none") + TRANSITION_STYLES
 GAP_DURS = ("short", "normal", "long")
 GAP_SCALE = {"short": 0.62, "normal": 1.0, "long": 1.45}
@@ -3563,24 +3584,23 @@ def slide_opens_chapter(slide: dict, prev: Optional[dict] = None) -> bool:
 
 
 def hook_slide_ids(slides: list) -> set:
-    """The opening: the slides before the first chapter card, and any hook card. A
-    deck with no chapter card has no opening (its first slides stay as they were).
-    The intro, the end clip and video slides are never part of it."""
+    """The opening: the slides before the first chapter card, and any hook card, in the
+    first HOOK_OPENING_S seconds. A deck with no chapter card and no hook card has no
+    opening (its first slides stay as they were). The intro, the end clip and video
+    slides are never part of it. (The cap came back on 2026-12-03: a first chapter card
+    two minutes in made the whole first two minutes an opening.)"""
     real = [s for s in slides or [] if str(s.get("kind") or "").lower() not in _SYNTHETIC_KINDS]
     until = _hook_until(slides)
     out = set()
     for s in real:
         kind = str(s.get("kind") or "").lower()
-        if kind == HOOK_CARD_KIND:
-            out.add(s.get("id") or "")
-            continue
-        if until is None or kind == "chapter":
-            continue
         try:
             t0 = float(s.get("t0") or 0)
         except (TypeError, ValueError):
             continue
-        if t0 < until - 0.05:
+        if t0 >= HOOK_OPENING_S - 0.05 or kind == "chapter":
+            continue
+        if kind == HOOK_CARD_KIND or (until is not None and t0 < until - 0.05):
             out.add(s.get("id") or "")
     out.discard("")
     return out
@@ -3788,6 +3808,7 @@ def plan_slide_transitions(slides: list, *, mode: str = "full", overrides: Optio
     hook_ids = hook_slide_ids(slides)
     events, last, counts = [], -10 ** 6, {}
     real = None       # the last slide that is not the intro, the end clip or a video slide
+    hook_n, hook_prev = 0, ""      # the opening's cuts so far, and the last one's style
     for i, slide in enumerate(slides or []):
         prev = slides[i - 1] if i else None
         frm = (prev or {}).get("id") or ""
@@ -3807,7 +3828,15 @@ def plan_slide_transitions(slides: list, *, mode: str = "full", overrides: Optio
         if (slide.get("id") in hook_ids and not manual and mode != "off"
                 and not enters_demo_clip(slide, demo_ids)
                 and not any(r in _HARD_REASONS and r != "chapter" for r in reasons)):
-            style, reason, dur_key = HOOK_STYLE, ("hook-open" if i == 0 else "hook"), "normal"
+            if i == 0:                         # the video comes in on the slam, from black
+                style, reason, dur_key = HOOK_STYLE, "hook-open", "normal"
+            else:                              # then quick, varied cuts, never twice in a row
+                style = HOOK_CYCLE[hook_n % len(HOOK_CYCLE)]
+                if style == hook_prev:
+                    style = HOOK_CYCLE[(hook_n + 1) % len(HOOK_CYCLE)]
+                hook_n += 1
+                reason, dur_key = "hook", "short"
+            hook_prev = style
             dur = transition_duration(style, mode, dur_key)
             amp = transition_intensity(mode)
             try:
@@ -3997,7 +4026,7 @@ def load_channel_bookend(kind: str, root: Optional[Path] = None) -> dict:
             "start": float(meta.get("start") or 0), "end": meta.get("end"),
             "audio": meta.get("audio") if meta.get("audio") in BOOKEND_AUDIO else "clip",
             "label": meta.get("label") or ("Intro" if kind == "intro" else "End clip"),
-            "seconds": float(meta.get("seconds") or 0)}
+            "seconds": float(meta.get("seconds") or 0), "stamp": float(meta.get("stamp") or 0)}
 
 
 def save_channel_bookend(kind: str, src: Optional[Path] = None, *, start=0, end=None,
@@ -4017,8 +4046,11 @@ def save_channel_bookend(kind: str, src: Optional[Path] = None, *, start=0, end=
     info = (probe or probe_video)(video) if video.is_file() else {}
     dur = float((info or {}).get("seconds") or 0)
     a, b = clamp_trim(start, end, dur or 0.2)
+    # A new file gets a new stamp: a video's own trim of the old clip no longer applies to it
+    # (user, 2026-12-03: "make sure the newly uploaded intro clip is the same one moving forward").
+    stamp = time.time() if src is not None else load_channel_bookend(kind, root).get("stamp") or 0
     rec = {"start": a, "end": b, "audio": audio if audio in BOOKEND_AUDIO else "clip",
-           "label": (label or "")[:80], "seconds": dur}
+           "label": (label or "")[:80], "seconds": dur, "stamp": stamp}
     _bookend_meta_path(kind, folder).write_text(json.dumps(rec), encoding="utf-8")
     return {**rec, "kind": kind, "file": str(video) if video.is_file() else ""}
 
@@ -4235,9 +4267,14 @@ def resolve_bookend(data: Optional[dict], kind: str, root: Optional[Path] = None
                 "label": saved.get("label") or ("Intro" if kind == "intro" else "End clip")}
     chan = load_channel_bookend(kind, root)
     audio = saved.get("audio") if saved.get("audio") in BOOKEND_AUDIO else chan.get("audio") or "clip"
+    # The video's own trim counts only for the channel clip it was made on: a newly uploaded
+    # channel clip plays with its own trim in every video.
+    own = "start" in saved or "end" in saved
+    if own and chan.get("stamp") and saved.get("for") != chan.get("stamp"):
+        own = False
     return {"source": "channel", "file": chan.get("file") or "", "seconds": float(chan.get("seconds") or 0),
-            "start": saved["start"] if "start" in saved else chan.get("start") or 0,
-            "end": saved["end"] if "end" in saved else chan.get("end"),
+            "start": saved["start"] if own and "start" in saved else chan.get("start") or 0,
+            "end": saved["end"] if own and "end" in saved else chan.get("end"),
             "audio": audio, "volume": saved.get("volume") or 0,
             "label": saved.get("label") or chan.get("label") or kind}
 
@@ -4423,7 +4460,11 @@ def _shift_windows(windows: list, hook_end: float, delta: float, seam: Optional[
             out.append({**w, "t0": round(t0 + delta, 3), "t1": round(t1 + delta, 3),
                         "narr_lag": round(lag + delta, 3)})
         else:
-            out.append({**w, "t1": round(hook_end, 3)})
+            # Her lead-in can start a hair before the cut (the boundary and the cut at the same
+            # place): that piece would flash her for a frame or two before the hold. She starts
+            # after it instead (user's credibility bumper, 2026-12-03: a 0.05 s window).
+            if hook_end - t0 >= HOST_SPLIT_MIN:
+                out.append({**w, "t1": round(hook_end, 3)})
             out.append({**w, "t0": round(hook_end + delta, 3), "t1": round(t1 + delta, 3),
                         "narr_lag": round(lag + delta, 3)})
     return out
@@ -4974,7 +5015,8 @@ def _credibility_record(project: "Project") -> dict:
 
 
 def credibility_ensure(project: "Project", text: str = "") -> dict:
-    """The on-by-default bumper. A later call does not overwrite a saved line or the off switch."""
+    """The bumper's record (off by default since 2026-12-03: the channel intro now says it). A
+    later call does not overwrite a saved line or the on/off switch."""
     rec = _credibility_record(project)
     if rec:
         if text and not str(rec.get("text") or "").strip():
@@ -4983,7 +5025,8 @@ def credibility_ensure(project: "Project", text: str = "") -> dict:
                 project.data["credibility"] = rec
                 project.save()
         return rec
-    rec = {"on": True, "text": _cred.spoken_line(text=text) if str(text or "").strip() else ""}
+    rec = {"on": _cred.CREDIBILITY_DEFAULT_ON,
+           "text": _cred.spoken_line(text=text) if str(text or "").strip() else ""}
     with project.lock:
         project.data["credibility"] = rec
         project.save()
@@ -4992,7 +5035,7 @@ def credibility_ensure(project: "Project", text: str = "") -> dict:
 
 def credibility_set(project: "Project", *, on: Optional[bool] = None, text: Optional[str] = None) -> dict:
     """Turn the bumper on or off, or replace this episode's line. Blank text uses the default."""
-    rec = dict(_credibility_record(project) or {"on": True})
+    rec = dict(_credibility_record(project) or {"on": _cred.CREDIBILITY_DEFAULT_ON})
     if on is not None:
         rec["on"] = bool(on)
     if text is not None:
@@ -8645,7 +8688,26 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
                     pass
         film_cfg["flat"] = stage_flat(compiled, [c for c in clip_cfg if c.get("slide") not in voiced3d],
                                       windows, more)
-        built3d = stage_scenes(scenes3d or [], film_cfg["flat"])
+        # A 3D scene stays 3D with a presenter, a clip, a picture or an article on its slide
+        # (user, 2026-12-03): it plays in its box (arrangement's boxes3d) and they sit in their
+        # spots around or over it. Only a video that fills the frame (the intro, the end clip,
+        # a video slide, a demo, a clip set to full screen) keeps the slide flat there.
+        full_clip = {c.get("slide") for c in clip_cfg if c.get("slide") and c.get("slide") not in voiced3d
+                     and (c.get("place") == "full" or (c.get("pane") or [0, 0, 0, 0])[2] >= STAGE_W * 0.66)}
+        videos = [m for m in compiled.get("slides") or []
+                  if m.get("kind") in ("intro", "end", "video", "demo") or str(m.get("demo") or "").strip()
+                  or m.get("id") in full_clip]
+        spans = [[float(m.get("t0") or 0), float(m.get("t1") or 0)] for m in videos]
+        built3d = stage_scenes(scenes3d or [], stage_flat({"slides": []}, None, None, more + spans))
+        boxes3d = ((compiled.get("spots") or {}).get("boxes3d") or {})
+        built3d = [{**sc, "box": boxes3d[sc["id"]]} if boxes3d.get(sc.get("id")) else sc for sc in built3d]
+        film_cfg["flat"] = spans_minus(film_cfg["flat"], [[sc["t0"], sc["t1"]] for sc in built3d])
+        if look == "model-world":
+            # Model world is not a tabletop (user, 2026-12-03: it "looks almost exactly like the
+            # tabletop fly through"): no slides lying in a world; a slide fills the frame and the
+            # 3D scenes are whole worlds the camera flies into.
+            whole = [[float(compiled.get("start") or 0.0), float(compiled.get("end") or compiled.get("duration") or 0.0)]]
+            film_cfg["flat"] = spans_minus(whole, [[sc["t0"], sc["t1"]] for sc in built3d])
         film_cfg["scenes"] = built3d
         film_cfg["props"] = list(props3d or [])
         # Meshy models these scenes stand (explainer_models3d), each carried once.
@@ -9508,6 +9570,9 @@ class Project:
             arts = arts.get("items") or []
         article_key = sorted((a.get("id"), a.get("slide"), a.get("spot") or "") for a in arts if isinstance(a, dict))
         books = self.data.get("bookends") or {}
+        # A new channel intro or end clip (uploaded for every video) is a new cut too.
+        chan_books = [[c.get("file"), c.get("seconds"), c.get("stamp"), c.get("start"), c.get("end")]
+                      for c in (load_channel_bookend("intro"), load_channel_bookend("end"))]
         import explainer_end_screen as _endcard
         end_card_key = _endcard.cache_token(self.data)
         key = json.dumps([n, self.data.get("values"), self.data.get("logo_choices"),
@@ -9518,7 +9583,7 @@ class Project:
                           self.data.get("slide_fx") or {}, self.data.get("gap_fx") or {},
                           books, end_card_key, media_key, article_key, self.data.get("host_picks") or {},
                           inserts_of(self.data), spot_key, bool(self.data.get("subscribe_off")),
-                          self.data.get("credibility") or {}],
+                          self.data.get("credibility") or {}, chan_books],
                          sort_keys=True, default=str)
         with self.lock:
             if self._compiled and self._compiled[0] == key:
@@ -10661,9 +10726,11 @@ def end_times(compiled: dict) -> dict:
 
 
 def render(project: Project, kind: str, cancel, status, log, start: float = 0.0,
-           seconds: float = 30.0) -> dict:
+           seconds: float = 30.0, slide: str = "", fmt: str = "mp4", scale: int = 1) -> dict:
     """sample: a 1080p clip from `start`; review: the whole 1080p cut; final:
-    the approved 4K video + 720p phone copy + 4K PNG of each asset slide."""
+    the approved 4K video + 720p phone copy + 4K PNG of each asset slide;
+    slide: one slide (any kind: a new slide with its talk track, a 3D scene, the
+    presenter on it ...) as its own clip, MP4 or a ProRes MOV, 1080p or 4K."""
     n = project.data.get("current")
     if not n:
         raise RuntimeError("There are no slides yet")
@@ -10684,6 +10751,32 @@ def render(project: Project, kind: str, cancel, status, log, start: float = 0.0,
         render_video(project, page, start=a, end=b, scale=1, crf=18, out=out, status=status,
                      cancel=cancel, label="Sample clip", host=project.host_plan(compiled, 1))
         files.append({"kind": "sample", "path": str(out.relative_to(project.dir)), "seconds": round(b - a, 2)})
+    elif kind == "slide":
+        # One slide as its own clip (user, 2026-12-03: "download any slide as a video clip").
+        m = next((x for x in compiled.get("slides") or [] if str(x.get("id")) == str(slide)), None)
+        if m is None:
+            raise RuntimeError("That slide is not in this version. Refresh the video and try again.")
+        a, b = max(first, float(m["t0"])), min(last, float(m["t1"]))
+        if b - a < 0.2:
+            raise RuntimeError("That slide is too short to save as a clip.")
+        sc = 2 if int(scale or 1) == 2 else 1
+        tag = "4K" if sc == 2 else "1080p"
+        mov = fmt == "mov"
+        clip_page = write_page(project, slide_clip_compiled(compiled, m["id"]), "render", f"clip_v{n:03d}.html")
+        out = project.dir / "renders" / "clips" / f"{safe}_{_safe_name(m['id'])}_{tag}_v{n:03d}_{stamp}.mp4"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        log(f"\U0001f3ac Slide clip {m['id']} ({fmt_secs(a)}\u2013{fmt_secs(b)}) of version {n} "
+            f"({tag}{', ProRes .mov' if mov else ''})\u2026")
+        render_video(project, clip_page, start=a, end=b, scale=sc, crf=16 if sc == 2 else 18, out=out, status=status,
+                     cancel=cancel, label=f"Slide clip {m['id']}", progress_span=(0.0, 0.9 if mov else 1.0),
+                     host=project.host_plan(compiled, sc))
+        if mov:
+            status("mov", "Making the ProRes .mov (for editing apps)\u2026", 0.92)
+            mp4 = out
+            out = prores_copy(mp4, mp4.with_suffix(".mov"))
+            mp4.unlink(missing_ok=True)
+        files.append({"kind": "slide", "slide": m["id"], "format": "mov" if mov else "mp4", "res": tag,
+                      "path": str(out.relative_to(project.dir)), "seconds": round(b - a, 2)})
     elif kind == "review":
         out = project.dir / "renders" / f"{safe}_review_1080p_v{n:03d}_{stamp}.mp4"
         log(f"\U0001f4fc 1080p review cut of version {n} ({fmt_secs(total)}{', test clip' if test else ''})\u2026")
@@ -11346,6 +11439,31 @@ def audio_levels(path: Path) -> dict:
     return {"mean_db": float(mean.group(1)) if mean else None, "max_db": float(peak.group(1)) if peak else None}
 
 
+def slide_clip_compiled(compiled: dict, sid: str) -> dict:
+    """The compiled video for one slide's clip: that slide cuts straight in (its
+    entrance from the slide before is left out, so the clip does not open on the
+    other slide). The hook's slam stays: it comes in from black. The cached
+    compile is not touched."""
+    slides = []
+    for x in compiled.get("slides") or []:
+        x = dict(x)
+        if str(x.get("id")) == str(sid) and x.get("fx") and x.get("fx") != "slam":
+            x.update(fx="", fx_dur=0.0, fx_blocked="clip")
+        slides.append(x)
+    return {**compiled, "slides": slides}
+
+
+def prores_copy(src: Path, out: Path) -> Path:
+    """A ProRes 422 HQ .mov of a render, for editing apps (Final Cut, Resolve,
+    Premiere): 10-bit 4:2:2 video, uncompressed 48 kHz audio."""
+    tmp = out.with_name(out.stem + ".part.mov")
+    _run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-i", str(src),
+          "-map", "0:v:0", "-map", "0:a?", "-c:v", "prores_ks", "-profile:v", "3", "-vendor", "apl0",
+          "-pix_fmt", "yuv422p10le", "-c:a", "pcm_s16le", "-ar", "48000", str(tmp)])
+    tmp.replace(out)
+    return out
+
+
 def phone_copy(src: Path, out: Path) -> Path:
     tmp = out.with_suffix(".part.mp4")
     _run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-i", str(src),
@@ -11409,6 +11527,24 @@ def write_page(project: Project, compiled: dict, mode: str, name: str) -> Path:
 
 STAGE_EDGE_TRIM = 1.0     # seconds of a presenter or clip stretch that only trims a 3D scene's edge
 STAGE_SCENE_MIN = 2.0     # a 3D scene shorter than this after trimming stays flat
+
+
+def spans_minus(spans: list, cut: list) -> list:
+    """[t0, t1] spans with the `cut` spans taken out (what is left, in order)."""
+    out = [[float(a), float(b)] for a, b in spans or []]
+    for c0, c1 in cut or []:
+        c0, c1 = float(c0), float(c1)
+        nxt = []
+        for a, b in out:
+            if c1 <= a or c0 >= b:
+                nxt.append([a, b])
+                continue
+            if a < c0:
+                nxt.append([a, c0])
+            if c1 < b:
+                nxt.append([c1, b])
+        out = nxt
+    return [[round(a, 3), round(b, 3)] for a, b in out if b - a > 0.05]
 
 
 def stage_scenes(scenes: list, flat: list) -> list:

@@ -193,7 +193,8 @@ def check_sources_and_payload() -> dict:
             pass
     q2 = FakeProject(RAW)
     q2.data["articles"] = [{"slide": "s03", "file": "a.png"}]
-    assert "s03" not in s3d.choosable(q2) and "s03" not in s3d.slide_status(q2)
+    # An article slide can be picked as 3D (since 2026-12-03: any scene can), but Claude does not build it unasked.
+    assert "s03" in s3d.choosable(q2) and "s03" not in s3d.scene_kinds(q2)
     # One 3D scene alone rests as a slide (they come in pairs); with its neighbour built, both show.
     p.data["scenes3d"] = {"s02": {"src": srcs["s02"], "spec": s3d.clean_spec(SPEC)},
                           "s01": {"src": srcs["s01"], "keep": True}}
@@ -315,7 +316,8 @@ def check_page(made: dict) -> dict:
     clip = [{"id": "c1", "slide": "s02", "src": "", "t0": 0, "t1": 1, "place": "full"}]
     html = xv.page_html(comp, mode="render", film_look="tilt", words=p.words, scenes3d=sc, clips=clip)
     cfg = json.loads(html.split("window.__EXPLAINER = ", 1)[1].split(";</script>", 1)[0].replace("<\\/", "</"))
-    assert cfg["film"]["scenes"] == [] and [round(s02["t0"], 3), round(s02["t1"], 3)] in cfg["film"]["flat"]
+    assert cfg["film"]["scenes"] == [] and [round(s02["t0"], 3), round(s02["t1"], 3)] in cfg["film"]["flat"], \
+        (cfg["film"]["scenes"], cfg["film"]["flat"], [round(s02["t0"], 3), round(s02["t1"], 3)])
     return pages
 
 
@@ -443,7 +445,7 @@ def check_prompts_and_app() -> None:
     for needle in ('id="xv3dRow"', "async function xvBuild3d()", "function _xvSync3d(", "body.build3d = confirm(",
                    "s.scenes3d && [s.scenes3d.ready, s.scenes3d.stale, s.scenes3d.picks, s.scenes3d.stamp]",
                    "function _xv3dPickCell(m, running)", "action: 'pick', slide: slide, pick: pick",
-                   "_xv3dPickCell(m, running), _xvClipSelect(m.id, running)", "use each slide’s 🧊 3D menu"):
+                   "_xv3dPickCell(m, running), _xvClipSelect(m.id, running)", "use each scene’s 🎬 Scene type menu"):
         assert needle in ui, needle
     for name in ("explainer_scenes3d.py", "explainer_styles.py", "explainer_video.py", "web_gui.py",
                  "templates/index.html", "static/explainer/scene3d.js"):
@@ -564,7 +566,8 @@ def check_pairs() -> None:
     kept = xv.stage_scenes(sc, [[23.98, 37.11], [46.12, 53.94], [74.0, 76.0], [91.0, 92.4]])
     assert [(x["id"], x["t0"], x["t1"]) for x in kept] == [("s02", 8.27, 23.98), ("s07", 53.94, 63.01)], kept
     assert xv.stage_scenes(sc[:1], []) == sc[:1] and xv.stage_scenes(sc[:1], [])[0] is sc[0]
-    assert "stage_scenes(scenes3d or [], film_cfg[\"flat\"])" in inspect.getsource(xv.page_html)
+    # Since 2026-12-03 only a full-frame video keeps a scene flat (a presenter or a clip sits beside it).
+    assert "built3d = stage_scenes(scenes3d or [], stage_flat({\"slides\": []}, None, None, more + spans))" in inspect.getsource(xv.page_html)
     mk = inspect.getsource(s3d.make_scenes_3d)
     assert "now = slide_status(project)" in mk and "now = _raw_status(project)" in mk
     assert "or sid not in shown" in inspect.getsource(s3d.payload)
