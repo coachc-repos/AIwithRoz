@@ -114,6 +114,7 @@ def _hydrate_env_from_settings() -> None:
             "heygen_voice_id": "HEYGEN_VOICE_ID",
             "elevenlabs_api_key": "ELEVENLABS_API_KEY",
             "topaz_api_key": "TOPAZ_API_KEY",
+            "meshy_api_key": "MESHY_API_KEY",
             "grok_api_key": "XAI_API_KEY",
             "anthropic_api_key": "ANTHROPIC_API_KEY",
             "x_api_key": "X_API_KEY",
@@ -10509,6 +10510,11 @@ def _topaz_key() -> str:
     return _saved_or_env_key("topaz_api_key", "TOPAZ_API_KEY")
 
 
+def _meshy_key() -> str:
+    """Meshy API key (textured 3D models of the script's own things, user 2026-12-02)."""
+    return _saved_or_env_key("meshy_api_key", "MESHY_API_KEY")
+
+
 def _eleven_error(resp) -> str:
     """Plain-language error from an ElevenLabs response (key never included)."""
     status = getattr(resp, "status_code", 0)
@@ -12334,6 +12340,9 @@ def heygen_template_avatar(template_id):
 # files). The routes find a project from the script title and its id.
 import explainer_video as _xv
 import explainer_shorts as _xs
+import explainer_models3d as _m3d
+
+_m3d.meshy_key = lambda: _meshy_key()       # Meshy models use the key saved in 🔑 API Keys
 
 _XV_STATUSES = {"confirmed", "edited", "filled", "dropped"}
 _XV_FILE_DIRS = ("renders", "final", "stills", "logos", "host", "working", "articles", "shorts")
@@ -15945,6 +15954,7 @@ def api_keys_get():
             "heygen_api_key": "HEYGEN_API_KEY",
             "elevenlabs_api_key": "ELEVENLABS_API_KEY",
             "topaz_api_key": "TOPAZ_API_KEY",
+            "meshy_api_key": "MESHY_API_KEY",
             "grok_api_key": "XAI_API_KEY",
             "anthropic_api_key": "ANTHROPIC_API_KEY",
         }
@@ -16004,6 +16014,7 @@ def api_keys_save():
             "heygen_api_key": "HEYGEN_API_KEY",
             "elevenlabs_api_key": "ELEVENLABS_API_KEY",
             "topaz_api_key": "TOPAZ_API_KEY",
+            "meshy_api_key": "MESHY_API_KEY",
             "grok_api_key": "XAI_API_KEY",
             "anthropic_api_key": "ANTHROPIC_API_KEY",
         }

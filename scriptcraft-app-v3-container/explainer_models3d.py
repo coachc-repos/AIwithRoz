@@ -1,0 +1,838 @@
+"""Custom 3D models of the script's own things (user, 2026-12-02: "The images you created are
+not that much different then what I have now. I want more customized 3D objects being rendered
+through each scene").
+
+A 3D scene can stand an object of kind "model" whose text names a specific thing from the
+script ("SpaceX Starship on its launch mount", "Tesla Optimus humanoid robot", "Nvidia GB200
+server rack"). One Claude call per new thing designs it as a model built from parts: boxes,
+cylinders, cones, spheres, capsules, tori, lathed profiles (a rocket body, a bottle) and
+extruded outlines (a truck's side, a wing), each with its real colour and a finish (steel,
+chrome, glass, glow ...), and repeated patterns (tiles, windows, lattice members, a ring of
+engines). The page builds the parts in three.js (static/explainer/scene3d.js, KIT.model).
+
+Models live in a shared library in the channel folder (channel_root()/models3d), one JSON file
+per thing, so a model is designed once and every later video reuses it (ensure_models(redo=) remakes one).
+
+With a Meshy key (🔑 API Keys; the user picked Meshy, 2026-12-02), each thing is instead made
+by Meshy's text-to-3D (one task: mesh + texture, about 30 credits): a real textured model,
+downloaded once as a GLB and converted here to a compact mesh the page draws (<key>.mesh.json,
+textures as data URIs: the page allows no outside loads). A thing Meshy fails on falls back to
+Claude's part model.
+"""
+from __future__ import annotations
+
+import array
+import base64
+import io
+import json
+import math
+import os
+import re
+import struct
+import sys
+import threading
+import time
+from pathlib import Path
+from typing import Callable, Optional
+
+SHAPES = ("box", "cylinder", "cone", "sphere", "capsule", "torus", "lathe", "extrude")
+FINISHES = ("matte", "satin", "steel", "chrome", "glass", "glow", "rubber")
+MOTIONS = ("none", "spin", "hover")
+MAX_PARTS = 90
+MAX_MESHES = 600
+MAX_POINTS = 40
+MAX_DESIGN_THREADS = 3
+_HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
+_LOCK = threading.Lock()
+
+_NUM3 = {"type": "array", "items": {"type": "number"}}
+SCHEMA = {
+    "type": "object", "additionalProperties": False,
+    "required": ["name", "looks_like", "span", "motion", "parts"],
+    "properties": {
+        "name": {"type": "string"},
+        "looks_like": {"type": "string"},
+        "span": {"type": "number"},
+        "motion": {"type": "string", "enum": list(MOTIONS)},
+        "parts": {"type": "array", "items": {
+            "type": "object", "additionalProperties": False,
+            "required": ["what", "shape", "size", "points", "pos", "rot", "color", "finish", "repeat", "text"],
+            "properties": {
+                "what": {"type": "string"},
+                "shape": {"type": "string", "enum": list(SHAPES)},
+                "size": _NUM3,
+                "points": {"type": "array", "items": {"type": "array", "items": {"type": "number"}}},
+                "pos": _NUM3, "rot": _NUM3,
+                "color": {"type": "string"},
+                "finish": {"type": "string", "enum": list(FINISHES)},
+                "repeat": {"type": "object", "additionalProperties": False, "required": ["count", "step", "turn"],
+                           "properties": {"count": {"type": "integer"}, "step": _NUM3, "turn": {"type": "number"}}},
+                "text": {"type": "string"},
+            }}},
+    },
+}
+
+SYSTEM = """You are a 3D modeler for an explainer video's 3D scenes (a calm, art-directed architectural-model style, like a high-end YouTube channel's 3D animation). You build ONE named real-world thing as a model made of simple parts, so that a viewer recognizes it at a glance.
+
+HOW TO BUILD IT
+- Study what the thing really looks like: its silhouette, its proportions and its signature details. A SpaceX Starship is a tall stainless-steel cylinder with an ogive nose, black heat-shield tiles over one side, two small forward flaps and two large aft flaps, and Raptor engine bells at the base; a launch tower is a square steel lattice with two "chopstick" catch arms near the top; a Tesla Cybertruck is a flat-panelled stainless wedge; a humanoid robot has a rounded helmet head, a torso, jointed arms and legs. Get these right: they are why the model exists.
+- Y is up. The model stands on y = 0 and faces +z (toward the camera). Use any consistent units (metres are fine).
+- 15 to 80 parts. Prefer a few well-placed, well-proportioned parts over many tiny ones. Use repeat for regular patterns: rows of windows or tiles (step), lattice members (step), a ring of engines or columns (turn: degrees around the vertical axis per copy, about the model's centre).
+- Shapes and their size field:
+  box: [width, height, depth]
+  cylinder: [radius top, radius bottom, height]
+  cone: [radius, height, 0]
+  sphere: [radius, 0, 0]
+  capsule: [radius, length of the straight middle, 0]
+  torus: [radius, tube radius, arc in degrees (360 = full ring)]
+  lathe: points are [radius, height] pairs of the outline from bottom to top, spun around the vertical axis (rocket bodies, nose cones, bottles, bells); size [0, 0, 0]
+  extrude: points are the [x, y] outline of a flat shape (a truck's side, a wing, a fin, a tower's cross-brace), extruded along z by size[2]; size [0, 0, depth]
+- pos is the part's centre ([x, y, z]); for lathe the axis base. rot is [x, y, z] degrees.
+- color: the thing's real colours as "#rrggbb" (stainless steel #c9ccd1, heat-shield tiles #1e2023, tyres #1b1c1e, glass #9fb7c9). finish: steel or chrome for metal, glass for windows, glow for lights and screens, rubber for tyres, satin for paint, matte for everything else.
+- text: real generic words printed on a box part's front face (a sign, a screen's short label); "" otherwise. Never a brand logo or brand lettering, never a real person's face or likeness (a person stays a generic figure).
+- span: how big the model stands in the scene, in stage units, its largest dimension: a person 0.9 tall, a car 2 long, a house 1.5, a building or a rocket 2.5 to 3.2 tall, a server rack 1.6, a chip 1.2 wide.
+- motion: an idle motion (spin for a turbine or a gear, hover for something that floats), else none.
+- what: a short note on each part ("forward flap left"). looks_like: one sentence on what the model shows.
+Reply with JSON only."""
+
+
+def _channel_root() -> Path:
+    import explainer_video as xv
+    return xv.channel_root()
+
+
+def library_dir() -> Path:
+    return _channel_root() / "models3d"
+
+
+def key_of(name: str) -> str:
+    """One file per thing: the name in lower case, letters and digits only."""
+    k = re.sub(r"[^a-z0-9]+", "-", str(name or "").lower()).strip("-")
+    return k[:80]
+
+
+def _path(name: str) -> Path:
+    return library_dir() / f"{key_of(name)}.json"
+
+
+def _num(v, lo: float, hi: float, default: float) -> float:
+    try:
+        x = float(v)
+    except (TypeError, ValueError):
+        return default
+    if x != x:                                  # NaN
+        return default
+    return max(lo, min(hi, x))
+
+
+def _vec(v, n: int, lo: float, hi: float, default: float = 0.0) -> list:
+    v = v if isinstance(v, (list, tuple)) else []
+    return [round(_num(v[i] if i < len(v) else default, lo, hi, default), 4) for i in range(n)]
+
+
+def clean_model(m: dict, name: str = "") -> dict:
+    """Clamp a model to what the engine builds: known shapes, sane sizes, at most MAX_PARTS
+    parts and MAX_MESHES meshes after repeats."""
+    parts, meshes = [], 0
+    for p in (m.get("parts") or [])[:MAX_PARTS]:
+        if not isinstance(p, dict) or p.get("shape") not in SHAPES:
+            continue
+        shape = p["shape"]
+        pts = []
+        for q in (p.get("points") or [])[:MAX_POINTS]:
+            if isinstance(q, (list, tuple)) and len(q) >= 2:
+                pts.append([round(_num(q[0], -50, 50, 0), 4), round(_num(q[1], -50, 50, 0), 4)])
+        if shape == "lathe":
+            pts = [[max(0.0, x), y] for x, y in pts]
+            if len(pts) < 2:
+                continue
+        elif shape == "extrude":
+            if len(pts) < 3:
+                continue
+        else:
+            pts = []
+        size = _vec(p.get("size"), 3, 0.0, 60.0, 0.0)
+        if shape == "box" and min(size) <= 0:
+            continue
+        if shape in ("cylinder",) and (size[2] <= 0 or max(size[0], size[1]) <= 0):
+            continue
+        if shape in ("cone", "capsule") and size[0] <= 0:
+            continue
+        if shape == "sphere" and size[0] <= 0:
+            continue
+        if shape == "torus" and (size[0] <= 0 or size[1] <= 0):
+            continue
+        rep = p.get("repeat") if isinstance(p.get("repeat"), dict) else {}
+        count = int(_num(rep.get("count"), 1, 64, 1))
+        if meshes + count > MAX_MESHES:
+            break
+        meshes += count
+        color = str(p.get("color") or "").strip()
+        parts.append({
+            "what": re.sub(r"\s+", " ", str(p.get("what") or ""))[:60],
+            "shape": shape, "size": size, "points": pts,
+            "pos": _vec(p.get("pos"), 3, -100, 100), "rot": _vec(p.get("rot"), 3, -360, 360),
+            "color": color if _HEX.match(color) else "#cfcfcf",
+            "finish": p.get("finish") if p.get("finish") in FINISHES else "matte",
+            "repeat": {"count": count, "step": _vec(rep.get("step"), 3, -40, 40),
+                       "turn": round(_num(rep.get("turn"), -360, 360, 0), 3)},
+            "text": re.sub(r"\s+", " ", str(p.get("text") or ""))[:24],
+        })
+    return {"name": re.sub(r"\s+", " ", str(m.get("name") or name))[:90] or name,
+            "looks_like": re.sub(r"\s+", " ", str(m.get("looks_like") or ""))[:240],
+            "span": round(_num(m.get("span"), 0.3, 4.0, 2.0), 3),
+            "motion": m.get("motion") if m.get("motion") in MOTIONS else "none",
+            "parts": parts, "meshes": meshes}
+
+
+def _record(name: str) -> Optional[dict]:
+    """The library's record of `name` as saved (a part model, a Meshy mesh, a Meshy failure)."""
+    try:
+        d = json.loads(_path(name).read_text(encoding="utf-8"))
+        return d if isinstance(d, dict) else None
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def load(name: str) -> Optional[dict]:
+    """A usable model of `name`: Claude's parts, a Meshy mesh, or both."""
+    d = _record(name)
+    return d if d and (d.get("parts") or (d.get("mesh") and _mesh_path(d["mesh"]).is_file())) else None
+
+
+# Fields a Meshy model adds to a record; a new part model keeps them (and the other way round).
+_MESH_FIELDS = ("mesh", "meshy", "meshy_error", "meshy_failed_at", "mesh_span")
+
+
+def save(name: str, model: dict) -> None:
+    d = library_dir()
+    d.mkdir(parents=True, exist_ok=True)
+    old = _record(name) or {}
+    keep = {k: old[k] for k in _MESH_FIELDS if k in old and k not in model}
+    if "parts" not in model and old.get("parts"):
+        keep.update({k: old[k] for k in ("parts", "meshes", "looks_like", "span", "motion") if k in old})
+    tmp = _path(name).with_suffix(".tmp")
+    tmp.write_text(json.dumps({**keep, **model, "asked": name, "made": time.time()}, indent=1), encoding="utf-8")
+    tmp.replace(_path(name))
+
+
+def library() -> list:
+    """The models made so far: [{key, name, looks_like, parts, made}]."""
+    out = []
+    d = library_dir()
+    if not d.is_dir():
+        return out
+    for f in sorted(d.glob("*.json")):
+        if f.name.endswith(".mesh.json"):
+            continue
+        try:
+            m = json.loads(f.read_text(encoding="utf-8"))
+            out.append({"key": f.stem, "name": m.get("asked") or m.get("name") or f.stem,
+                        "looks_like": m.get("looks_like") or "", "parts": len(m.get("parts") or []),
+                        "mesh": bool(m.get("mesh")), "made": m.get("made") or 0})
+        except Exception:  # noqa: BLE001
+            continue
+    return out
+
+
+def design_model(client, name: str, context: str = "", cancel=None) -> dict:
+    """One Claude call designs `name` (and `context`: what the script says about it); the
+    model is clamped, saved to the library and returned."""
+    import explainer_video as xv
+    user = (f"THE THING TO BUILD: {name}\n"
+            + (f"WHAT THE SCRIPT SAYS ABOUT IT: {context[:1200]}\n" if context else "")
+            + "Build it as one model. Reply with the JSON.")
+    kwargs = dict(model=xv.MODEL, max_tokens=24000, system=SYSTEM,
+                  messages=[{"role": "user", "content": user}], thinking={"type": "adaptive"},
+                  output_config={"effort": "high", "format": {"type": "json_schema", "schema": SCHEMA}})
+    res = xv._claude_stream(client, kwargs, None, cancel, None)
+    if res.get("stop_reason") == "max_tokens":
+        raise RuntimeError(f"The model of {name} was cut off. Try again.")
+    model = clean_model(json.loads(res["text"]), name)
+    if len(model["parts"]) < 3:
+        raise RuntimeError(f"Claude made too few parts for {name}.")
+    with _LOCK:
+        save(name, model)
+    model["usage"] = res.get("usage") or {}
+    return model
+
+
+def wanted(specs: list) -> dict:
+    """{key: (name, context)} of the model objects in these scene specs."""
+    out = {}
+    for spec in specs or []:
+        title = " ".join(x for x in (spec.get("kicker"), spec.get("title")) if x)
+        for o in spec.get("objects") or []:
+            if o.get("kind") == "model" and (o.get("text") or "").strip():
+                k = key_of(o["text"])
+                if k and k not in out:
+                    out[k] = (o["text"].strip(), title)
+    return out
+
+
+# ---------------------------------------------------------------------------------------------
+# Meshy (text to 3D). One task makes the mesh and paints it (ai_model latest + texture_model
+# meshy-7, about 30 credits); the GLB is downloaded at once (Meshy deletes tasks after 3 days).
+
+MESHY_API = "https://api.meshy.ai/openapi/v2"
+MESHY_POLYCOUNT = 14000            # triangles after remeshing: light enough to embed in the page
+MESHY_TEX_PX = 1024                # the base colour texture, longest side, as a JPEG
+MESHY_WAIT = 20 * 60               # give up on one task after this
+MESHY_THREADS = 4                  # Meshy's Pro plan runs 10 tasks at a time
+MESHY_MAX_PER_BUILD = 8            # at most this many new Meshy models per build (the rest: Claude parts)
+MESHY_COOL = 24 * 3600             # a thing Meshy failed on is not tried again for a day (unless redone)
+MESHY_CREDITS = 30
+MAX_VERTS = 250000
+MAX_TRIS = 300000
+MAX_GLB = 120 * 1024 * 1024
+
+# Where the Meshy key comes from; web_gui points this at its saved key (🔑 API Keys).
+meshy_key: Callable[[], str] = lambda: (os.environ.get("MESHY_API_KEY") or "").strip()
+
+
+class MeshyError(RuntimeError):
+    pass
+
+
+def _mesh_path(key: str) -> Path:
+    return library_dir() / f"{key_of(key)}.mesh.json"
+
+
+def meshy_prompt(name: str, context: str = "") -> str:
+    """What Meshy is asked to make: the thing itself, true to life, alone, no words."""
+    p = (f"{name}. An accurate, realistic 3D model of this exact real-world thing: its true shape, "
+         "proportions, materials and colours, every signature detail, standing upright on its own. "
+         "No ground, base, stand, background, people, text or logos.")
+    return p[:800]
+
+
+def _meshy_http():
+    import requests
+    return requests
+
+
+def _meshy_fail(resp, what: str) -> MeshyError:
+    code = getattr(resp, "status_code", 0)
+    try:
+        body = resp.json()
+    except Exception:  # noqa: BLE001
+        body = {}
+    msg = str((body or {}).get("message") or (body or {}).get("error") or "")[:200]
+    plain = {401: "Meshy refused the key (401). Check the Meshy key in 🔑 API Keys.",
+             402: "Meshy is out of credits (402). Top up at meshy.ai.",
+             403: "Meshy's moderation blocked this request (403).",
+             429: "Meshy is busy (429: too many tasks at once). Try again in a minute."}.get(code)
+    return MeshyError(plain or f"Meshy {what} failed ({code}){': ' + msg if msg else ''}")
+
+
+def meshy_task(key: str, name: str, context: str = "", http=None) -> str:
+    """Start one text-to-3D task (mesh + texture). Returns its id."""
+    http = http or _meshy_http()
+    body = {"prompt": meshy_prompt(name, context), "ai_model": "latest",
+            "should_remesh": True, "topology": "triangle", "target_polycount": MESHY_POLYCOUNT,
+            "should_texture": True, "texture_model": "meshy-7", "enable_pbr": False,
+            "target_formats": ["glb"]}
+    r = http.post(f"{MESHY_API}/text-to-3d", json=body, timeout=60,
+                  headers={"Authorization": f"Bearer {key}"})
+    if r.status_code not in (200, 201, 202):
+        raise _meshy_fail(r, "start")
+    d = r.json() or {}
+    tid = d.get("id") or d.get("result")
+    if not tid:
+        raise MeshyError("Meshy did not return a task id.")
+    return str(tid)
+
+
+def meshy_wait(key: str, task_id: str, cancel=None, progress: Callable = lambda pct: None,
+               http=None, sleep=time.sleep, wait: float = MESHY_WAIT) -> dict:
+    """Poll the task until it succeeds (returns it) or fails (raises)."""
+    http = http or _meshy_http()
+    t_end = time.time() + wait
+    while True:
+        if cancel is not None and cancel.is_set():
+            raise MeshyError("Stopped.")
+        r = http.get(f"{MESHY_API}/tasks/{task_id}", timeout=60, headers={"Authorization": f"Bearer {key}"})
+        if r.status_code == 429:
+            d = {}
+        elif r.status_code != 200:
+            raise _meshy_fail(r, "status")
+        else:
+            d = r.json() or {}
+        st = str(d.get("status") or "")
+        if st == "SUCCEEDED":
+            return d
+        if st in ("FAILED", "CANCELED"):
+            err = d.get("task_error") or {}
+            raise MeshyError(f"Meshy could not make it: {str(err.get('message') or st)[:200]}")
+        if d:
+            try:
+                progress(int(d.get("progress") or 0))
+            except Exception:  # noqa: BLE001
+                pass
+        if time.time() > t_end:
+            raise MeshyError(f"Meshy took longer than {int(wait // 60)} minutes.")
+        try:
+            pause = float((getattr(r, "headers", None) or {}).get("Retry-After") or 5)
+        except (TypeError, ValueError):
+            pause = 5.0
+        sleep(max(2.0, min(30.0, pause)))
+
+
+def meshy_make(name: str, context: str = "", key: str = "", cancel=None,
+               progress: Callable = lambda pct: None, http=None, sleep=time.sleep) -> dict:
+    """Meshy makes `name`; the GLB is downloaded, converted and saved to the library.
+    Returns the library record."""
+    key = (key or meshy_key() or "").strip()
+    if not key:
+        raise MeshyError("No Meshy key. Add it in 🔑 API Keys.")
+    http = http or _meshy_http()
+    tid = meshy_task(key, name, context, http)
+    task = meshy_wait(key, tid, cancel, progress, http, sleep)
+    out = task.get("output") or task
+    url = ((out.get("model_urls") or {}).get("glb") or "")
+    if not url.startswith("https://"):
+        raise MeshyError("Meshy's task has no GLB file.")
+    r = http.get(url, timeout=180)
+    if r.status_code != 200:
+        raise MeshyError(f"Downloading the model failed ({r.status_code}).")
+    glb = r.content
+    if len(glb) > MAX_GLB:
+        raise MeshyError("Meshy's model file is too large.")
+    mesh = glb_to_mesh(glb)
+    k = key_of(name)
+    lib = library_dir()
+    lib.mkdir(parents=True, exist_ok=True)
+    (lib / f"{k}.glb").write_bytes(glb)
+    tmp = _mesh_path(k).with_suffix(".tmp")
+    tmp.write_text(json.dumps(mesh, separators=(",", ":")), encoding="utf-8")
+    tmp.replace(_mesh_path(k))
+    old = _record(name) or {}
+    rec = {"name": old.get("name") or name, "mesh": k, "mesh_span": mesh_span(mesh),
+           "meshy": {"task": tid, "credits": task.get("consumed_credits"), "tris": mesh["tris"],
+                     "verts": mesh["verts"], "bytes": len(glb)},
+           "meshy_error": "", "meshy_failed_at": 0}
+    if not old.get("parts"):
+        rec.update({"looks_like": "", "span": rec["mesh_span"], "motion": "none"})
+    with _LOCK:
+        save(name, rec)
+    return _record(name) or rec
+
+
+def mesh_span(mesh: dict) -> float:
+    """How big a Meshy model stands when no part model says (its largest side, stage units):
+    tall and thin (a rocket, a tower) 2.6; long and low (a vehicle) 2.0; else 1.6."""
+    b = mesh.get("box") or [0, 0, 0, 1, 1, 1]
+    w, h, d = (max(1e-6, b[3] - b[0]), max(1e-6, b[4] - b[1]), max(1e-6, b[5] - b[2]))
+    if h > 2.2 * max(w, d):
+        return 2.6
+    if max(w, d) > 1.8 * h:
+        return 2.0
+    return 1.6
+
+
+# --- GLB to the page's compact mesh -----------------------------------------------------------
+# Plain Python (no numpy in the venv): the scene graph's transforms are baked in, positions are
+# 16-bit over the model's box, normals 8-bit, UVs 16-bit over their own box, indices 16- or
+# 32-bit; the base colour texture is re-encoded as a JPEG data URI.
+
+_COMP = {5120: ("b", 1, 127.0), 5121: ("B", 1, 255.0), 5122: ("h", 2, 32767.0),
+         5123: ("H", 2, 65535.0), 5125: ("I", 4, 0.0), 5126: ("f", 4, 0.0)}
+_NCOMP = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT2": 4, "MAT3": 9, "MAT4": 16}
+
+
+def _glb_parts(data: bytes):
+    if len(data) < 20:
+        raise MeshyError("Not a GLB file.")
+    magic, version, _ = struct.unpack_from("<4sII", data, 0)
+    if magic != b"glTF" or version != 2:
+        raise MeshyError("Not a glTF 2 binary (GLB) file.")
+    off, js, binb = 12, None, b""
+    while off + 8 <= len(data):
+        clen, ctype = struct.unpack_from("<I4s", data, off)
+        chunk = data[off + 8: off + 8 + clen]
+        if ctype == b"JSON":
+            js = json.loads(chunk.decode("utf-8"))
+        elif ctype == b"BIN\x00" and not binb:
+            binb = chunk
+        off += 8 + clen                                  # chunk lengths include their padding
+    if not isinstance(js, dict):
+        raise MeshyError("The GLB file has no scene description.")
+    return js, binb
+
+
+def _view(g: dict, binb: bytes, idx: int) -> tuple:
+    bv = g["bufferViews"][idx]
+    if int(bv.get("buffer", 0)) != 0:
+        raise MeshyError("The GLB file refers to outside data.")
+    return bv, int(bv.get("byteOffset", 0))
+
+
+def _accessor(g: dict, binb: bytes, idx: int) -> tuple:
+    """(flat values, components per element, count) of accessor `idx`, normalized ints as floats."""
+    a = g["accessors"][idx]
+    if a.get("sparse"):
+        raise MeshyError("Sparse accessors are not supported.")
+    fmt, size, scale = _COMP[int(a["componentType"])]
+    n, count = _NCOMP[a["type"]], int(a["count"])
+    if a.get("bufferView") is None:
+        return [0.0] * (n * count), n, count
+    bv, base = _view(g, binb, int(a["bufferView"]))
+    base += int(a.get("byteOffset", 0))
+    stride = int(bv.get("byteStride") or 0) or size * n
+    if stride == size * n:
+        end = base + count * n * size
+        if end > len(binb):
+            raise MeshyError("The GLB file is cut short.")
+        vals = list(struct.unpack_from(f"<{count * n}{fmt}", binb, base))
+    else:
+        if base + (count - 1) * stride + n * size > len(binb):
+            raise MeshyError("The GLB file is cut short.")
+        one = struct.Struct(f"<{n}{fmt}")
+        vals = []
+        for k in range(count):
+            vals.extend(one.unpack_from(binb, base + k * stride))
+    if a.get("normalized") and scale:
+        vals = [max(-1.0, v / scale) for v in vals]
+    return vals, n, count
+
+
+def _mat_mul(a: list, b: list) -> list:
+    return [[sum(a[i][k] * b[k][j] for k in range(4)) for j in range(4)] for i in range(4)]
+
+
+def _node_matrix(node: dict) -> list:
+    m = node.get("matrix")
+    if isinstance(m, list) and len(m) == 16:           # column-major
+        return [[float(m[c * 4 + r]) for c in range(4)] for r in range(4)]
+    tx, ty, tz = (node.get("translation") or [0, 0, 0])[:3]
+    qx, qy, qz, qw = (node.get("rotation") or [0, 0, 0, 1])[:4]
+    sx, sy, sz = (node.get("scale") or [1, 1, 1])[:3]
+    r = [[1 - 2 * (qy * qy + qz * qz), 2 * (qx * qy - qz * qw), 2 * (qx * qz + qy * qw)],
+         [2 * (qx * qy + qz * qw), 1 - 2 * (qx * qx + qz * qz), 2 * (qy * qz - qx * qw)],
+         [2 * (qx * qz - qy * qw), 2 * (qy * qz + qx * qw), 1 - 2 * (qx * qx + qy * qy)]]
+    return [[r[0][0] * sx, r[0][1] * sy, r[0][2] * sz, tx],
+            [r[1][0] * sx, r[1][1] * sy, r[1][2] * sz, ty],
+            [r[2][0] * sx, r[2][1] * sy, r[2][2] * sz, tz],
+            [0.0, 0.0, 0.0, 1.0]]
+
+
+_ID4 = [[1.0, 0, 0, 0], [0, 1.0, 0, 0], [0, 0, 1.0, 0], [0, 0, 0, 1.0]]
+
+
+def _mesh_nodes(g: dict) -> list:
+    """[(mesh index, world matrix)] for every node with a mesh in the default scene."""
+    nodes = g.get("nodes") or []
+    scenes = g.get("scenes") or []
+    if scenes:
+        roots = scenes[int(g.get("scene", 0) or 0)].get("nodes") or []
+    else:
+        kids = {c for n in nodes for c in (n.get("children") or [])}
+        roots = [i for i in range(len(nodes)) if i not in kids]
+    out, seen = [], set()
+
+    def walk(i, parent, depth):
+        if i in seen or depth > 64 or not (0 <= i < len(nodes)):
+            return
+        seen.add(i)
+        m = _mat_mul(parent, _node_matrix(nodes[i]))
+        if nodes[i].get("mesh") is not None:
+            out.append((int(nodes[i]["mesh"]), m))
+        for c in nodes[i].get("children") or []:
+            walk(int(c), m, depth + 1)
+    for r0 in roots:
+        walk(int(r0), _ID4, 0)
+    if not out and g.get("meshes"):
+        out = [(0, _ID4)]
+    return out
+
+
+def _image_bytes(g: dict, binb: bytes, tex_index) -> Optional[bytes]:
+    try:
+        t = (g.get("textures") or [])[int(tex_index)]
+        src = t.get("source")
+        if src is None:
+            for ext in (t.get("extensions") or {}).values():
+                if isinstance(ext, dict) and ext.get("source") is not None:
+                    src = ext["source"]
+                    break
+        img = (g.get("images") or [])[int(src)]
+        if img.get("bufferView") is None:
+            return None                                   # an outside file: not followed
+        bv, base = _view(g, binb, int(img["bufferView"]))
+        return binb[base: base + int(bv["byteLength"])]
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _jpeg_uri(raw: bytes, px: int) -> str:
+    from PIL import Image
+    im = Image.open(io.BytesIO(raw))
+    im.load()
+    if im.mode in ("RGBA", "LA", "P"):
+        im = im.convert("RGBA")
+        bg = Image.new("RGB", im.size, (200, 200, 200))
+        bg.paste(im, mask=im.split()[-1])
+        im = bg
+    else:
+        im = im.convert("RGB")
+    if max(im.size) > px:
+        im.thumbnail((px, px), Image.LANCZOS)
+    buf = io.BytesIO()
+    im.save(buf, "JPEG", quality=86, optimize=True)
+    return "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
+
+
+def _b64(kind: str, values) -> str:
+    a = array.array(kind, values)
+    if sys.byteorder != "little":
+        a.byteswap()
+    return base64.b64encode(a.tobytes()).decode("ascii")
+
+
+def _hex(rgb) -> str:
+    def ch(v):          # linear factor -> sRGB byte
+        v = max(0.0, min(1.0, float(v)))
+        return int(round(255 * (v ** (1 / 2.2))))
+    return "#%02x%02x%02x" % tuple(ch(v) for v in (list(rgb) + [1, 1, 1])[:3])
+
+
+def glb_to_mesh(data: bytes, tex_px: int = MESHY_TEX_PX) -> dict:
+    """A GLB as {"v", "box", "verts", "tris", "prims": [...]} for scene3d.js (buildMesh)."""
+    g, binb = _glb_parts(data)
+    used = set(g.get("extensionsRequired") or [])
+    if used & {"KHR_draco_mesh_compression", "EXT_meshopt_compression", "KHR_mesh_quantization"}:
+        raise MeshyError("The model is compressed in a way this app does not read yet.")
+    raw = []
+    nverts = ntris = 0
+    for mi, m in _mesh_nodes(g):
+        mesh = (g.get("meshes") or [])[mi]
+        n3 = [[m[r][c] for c in range(3)] for r in range(3)]
+        for prim in mesh.get("primitives") or []:
+            if int(prim.get("mode", 4)) != 4:
+                continue
+            at = prim.get("attributes") or {}
+            if at.get("POSITION") is None:
+                continue
+            pos, _, count = _accessor(g, binb, int(at["POSITION"]))
+            nverts += count
+            if nverts > MAX_VERTS:
+                raise MeshyError("The model is too detailed to put in a video page.")
+            wp = []
+            for k in range(count):
+                x, y, z = pos[3 * k: 3 * k + 3]
+                wp += [m[0][0] * x + m[0][1] * y + m[0][2] * z + m[0][3],
+                       m[1][0] * x + m[1][1] * y + m[1][2] * z + m[1][3],
+                       m[2][0] * x + m[2][1] * y + m[2][2] * z + m[2][3]]
+            nrm = None
+            if at.get("NORMAL") is not None:
+                nv, _, _ = _accessor(g, binb, int(at["NORMAL"]))
+                nrm = []
+                for k in range(count):
+                    x, y, z = nv[3 * k: 3 * k + 3]
+                    a = n3[0][0] * x + n3[0][1] * y + n3[0][2] * z
+                    b = n3[1][0] * x + n3[1][1] * y + n3[1][2] * z
+                    c = n3[2][0] * x + n3[2][1] * y + n3[2][2] * z
+                    ln = math.sqrt(a * a + b * b + c * c) or 1.0
+                    nrm += [a / ln, b / ln, c / ln]
+            uv = None
+            if at.get("TEXCOORD_0") is not None:
+                uv, _, _ = _accessor(g, binb, int(at["TEXCOORD_0"]))
+            if prim.get("indices") is not None:
+                idx, _, icount = _accessor(g, binb, int(prim["indices"]))
+                idx = [int(i) for i in idx]
+            else:
+                idx, icount = list(range(count)), count
+            icount -= icount % 3
+            idx = idx[:icount]
+            if idx and (max(idx) >= count or min(idx) < 0):
+                raise MeshyError("The model's triangles point past its vertices.")
+            ntris += icount // 3
+            if ntris > MAX_TRIS:
+                raise MeshyError("The model is too detailed to put in a video page.")
+            mat = {}
+            if prim.get("material") is not None:
+                mat = (g.get("materials") or [])[int(prim["material"])] or {}
+            pbr = mat.get("pbrMetallicRoughness") or {}
+            tex = None
+            if uv is not None and (pbr.get("baseColorTexture") or {}).get("index") is not None:
+                rawimg = _image_bytes(g, binb, pbr["baseColorTexture"]["index"])
+                if rawimg:
+                    try:
+                        tex = _jpeg_uri(rawimg, tex_px)
+                    except Exception:  # noqa: BLE001 - an unreadable texture: the plain colour
+                        tex = None
+            raw.append({"pos": wp, "nrm": nrm, "uv": uv if tex else None, "idx": idx, "n": count,
+                        "tex": tex, "color": _hex(pbr.get("baseColorFactor") or [1, 1, 1]),
+                        "metal": round(min(0.3, float(pbr.get("metallicFactor", 0) or 0)), 3),
+                        "rough": round(max(0.45, float(pbr.get("roughnessFactor", 1) or 1)), 3),
+                        "two": bool(mat.get("doubleSided"))})
+    if not raw or not ntris:
+        raise MeshyError("The model has no triangles.")
+    lo = [min(min(p["pos"][i::3]) for p in raw) for i in range(3)]
+    hi = [max(max(p["pos"][i::3]) for p in raw) for i in range(3)]
+    ext = [max(1e-9, hi[i] - lo[i]) for i in range(3)]
+    prims = []
+    for p in raw:
+        q = [int(round((p["pos"][k] - lo[k % 3]) / ext[k % 3] * 65534)) - 32767 for k in range(len(p["pos"]))]
+        out = {"n": p["n"], "pos": _b64("h", q), "i32": p["n"] > 65535,
+               "idx": _b64("I" if p["n"] > 65535 else "H", p["idx"]),
+               "color": p["color"], "metal": p["metal"], "rough": p["rough"], "two": p["two"]}
+        if p["nrm"] is not None:
+            out["nrm"] = _b64("b", [max(-127, min(127, int(round(v * 127)))) for v in p["nrm"]])
+        if p["uv"] is not None and p["tex"]:
+            us, vs = p["uv"][0::2], p["uv"][1::2]
+            ub = [min(us), min(vs), max(us), max(vs)]
+            ue = [max(1e-9, ub[2] - ub[0]), max(1e-9, ub[3] - ub[1])]
+            out["uv"] = _b64("H", [int(round((p["uv"][k] - ub[k % 2]) / ue[k % 2] * 65535)) for k in range(len(p["uv"]))])
+            out["uvbox"] = [round(v, 6) for v in ub]
+            out["tex"] = p["tex"]
+        prims.append(out)
+    return {"v": 1, "box": [round(v, 6) for v in lo + hi], "verts": nverts, "tris": ntris, "prims": prims}
+
+
+def mesh_data(key: str) -> Optional[dict]:
+    try:
+        d = json.loads(_mesh_path(key).read_text(encoding="utf-8"))
+        return d if isinstance(d, dict) and d.get("prims") else None
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def page_meshes(scenes: list) -> dict:
+    """{key: mesh} for the Meshy models the page's 3D scenes stand (each once)."""
+    out = {}
+    for sc in scenes or []:
+        for o in sc.get("objects") or []:
+            k = ((o.get("model") or {}).get("mesh") or "") if isinstance(o.get("model"), dict) else ""
+            if k and k not in out:
+                m = mesh_data(k)
+                if m:
+                    out[k] = m
+    return out
+
+
+def meshy_balance(key: str = "", http=None) -> Optional[int]:
+    """Meshy credits left, or None when they cannot be read."""
+    key = (key or meshy_key() or "").strip()
+    if not key:
+        return None
+    try:
+        http = http or _meshy_http()
+        r = http.get("https://api.meshy.ai/openapi/v1/balance", timeout=20,
+                     headers={"Authorization": f"Bearer {key}"})
+        return int((r.json() or {}).get("balance")) if r.status_code == 200 else None
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _meshy_cooling(rec: Optional[dict]) -> bool:
+    return bool(rec and rec.get("meshy_error") and time.time() - float(rec.get("meshy_failed_at") or 0) < MESHY_COOL)
+
+
+def _meshy_failed(name: str, why: str) -> None:
+    with _LOCK:
+        old = _record(name)
+        if old is not None:
+            save(name, {"meshy_error": why[:200], "meshy_failed_at": time.time()})
+        else:
+            d = library_dir()
+            d.mkdir(parents=True, exist_ok=True)
+            _path(name).write_text(json.dumps({"name": name, "asked": name, "meshy_error": why[:200],
+                                               "meshy_failed_at": time.time()}, indent=1), encoding="utf-8")
+
+
+def ensure_models(client, specs: list, status: Callable = lambda *a, **k: None,
+                  log: Callable = lambda *a, **k: None, cancel=None, redo: Optional[set] = None) -> dict:
+    """Make every model these specs use that the library does not have yet (or the keys in
+    `redo`). With a Meshy key, Meshy makes them (up to MESHY_MAX_PER_BUILD new ones, 4 at a
+    time); without one, or when Meshy fails on a thing, Claude designs it from parts (3 at a
+    time). Returns {"made": [...], "failed": {...}, "usage": [...], "meshy": [...]}."""
+    want = wanted(specs)
+    made, failed, usage, meshy_made = [], {}, [], []
+    key = ""
+    try:
+        # A build with no Claude client (an offline check with stubs) never spends Meshy credits.
+        key = (meshy_key() or "").strip() if client is not None else ""
+    except Exception:  # noqa: BLE001
+        key = ""
+    import concurrent.futures as _f
+    if key:
+        todo = []
+        for k, (nm, ctx) in want.items():
+            rec = _record(nm)
+            has_mesh = bool(rec and rec.get("mesh") and _mesh_path(rec["mesh"]).is_file())
+            if (redo and k in redo) or (not has_mesh and not _meshy_cooling(rec)):
+                todo.append((k, nm, ctx))
+        skipped = todo[MESHY_MAX_PER_BUILD:]
+        todo = todo[:MESHY_MAX_PER_BUILD]
+        if skipped:
+            log(f"🧊 Meshy makes {MESHY_MAX_PER_BUILD} models per build; next build makes: "
+                + ", ".join(nm for _, nm, _ in skipped)[:200])
+        if todo:
+            status("models3d", f"Meshy is making {len(todo)} 3D model(s) (~{MESHY_CREDITS} credits each): "
+                   + ", ".join(nm for _, nm, _ in todo)[:160] + "…", 0.9)
+            done_pct = {}
+
+            def one(nm, ctx):
+                def prog(pct, nm=nm):
+                    done_pct[nm] = pct
+                    status("models3d", f"Meshy is making {len(todo)} 3D model(s): "
+                           + " · ".join(f"{n} {done_pct.get(n, 0)}%" for _, n, _ in todo)[:200], 0.9)
+                return meshy_make(nm, ctx, key, cancel, prog)
+            with _f.ThreadPoolExecutor(max_workers=MESHY_THREADS) as ex:
+                futs = {ex.submit(one, nm, ctx): (k, nm) for k, nm, ctx in todo}
+                for f in _f.as_completed(futs):
+                    k, nm = futs[f]
+                    try:
+                        rec = f.result()
+                        meshy_made.append(nm)
+                        made.append(nm)
+                        mi = rec.get("meshy") or {}
+                        log(f"🧊 Meshy model made: {nm} ({mi.get('tris', 0):,} triangles, "
+                            f"{mi.get('credits') if mi.get('credits') is not None else '~' + str(MESHY_CREDITS)} credits)")
+                    except Exception as e:  # noqa: BLE001 - Claude's part model stands in
+                        why = str(e)[:200]
+                        account = any(c in why for c in ("(401)", "(402)", "(429)"))
+                        if not account and not (cancel is not None and cancel.is_set()):
+                            _meshy_failed(nm, why)          # this thing: not tried again for a day
+                        log(f"⚠️ Meshy did not make {nm}: {why[:160]}", "warning")
+            bal = meshy_balance(key)
+            if bal is not None:
+                log(f"🧊 Meshy credits left: {bal:,}")
+    # Claude parts: things with no model at all (no Meshy key, or Meshy failed), or redone without a key.
+    todo = [(k, nm, ctx) for k, (nm, ctx) in want.items()
+            if load(nm) is None or (not key and redo and k in redo)]
+    if todo and not (cancel is not None and cancel.is_set()):
+        status("models3d", f"Claude is building {len(todo)} custom 3D model(s): " + ", ".join(nm for _, nm, _ in todo)[:160] + "…", 0.92)
+        with _f.ThreadPoolExecutor(max_workers=MAX_DESIGN_THREADS) as ex:
+            futs = {ex.submit(design_model, client, nm, ctx, cancel): (k, nm) for k, nm, ctx in todo}
+            for f in _f.as_completed(futs):
+                k, nm = futs[f]
+                try:
+                    m = f.result()
+                    made.append(nm)
+                    usage.append(m.get("usage") or {})
+                    log(f"🧩 3D model made: {nm} ({len(m['parts'])} parts, {m['meshes']} pieces)")
+                except Exception as e:  # noqa: BLE001 - the scene still shows, with a plain stand-in
+                    failed[nm] = str(e)[:200]
+                    log(f"⚠️ 3D model of {nm} not made: {str(e)[:160]}", "warning")
+    return {"made": made, "failed": failed, "usage": usage, "meshy": meshy_made}
+
+
+def models_for(objs: list) -> dict:
+    """{key: model} for the model objects in a payload's objects (only those in the library).
+    A Meshy mesh is named by its key ("mesh"); the page carries the mesh itself once."""
+    out = {}
+    for o in objs or []:
+        if o.get("kind") == "model" and o.get("text"):
+            k = key_of(o["text"])
+            if k not in out:
+                m = load(o["text"])
+                if m:
+                    has_mesh = bool(m.get("mesh") and _mesh_path(m["mesh"]).is_file())
+                    out[k] = {"name": m.get("name") or o["text"],
+                              "span": m.get("span") or m.get("mesh_span") or 2.0,
+                              "motion": m.get("motion") or "none",
+                              "parts": m.get("parts") or [],
+                              "mesh": m["mesh"] if has_mesh else ""}
+    return out

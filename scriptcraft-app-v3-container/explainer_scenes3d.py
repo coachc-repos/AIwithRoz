@@ -78,6 +78,13 @@ KINDS = {
     "mountain": "a peak with snow and a flag on top (a hard goal, the summit, the hardest test)",
     "medal": "a medal on its ribbon (an award; color: gold #f5b83d, silver #cbd5e1 or bronze #d08a4e; text: on its face)",
     "pin": "a map pin (a place)",
+    "model": "a custom 3D model of ONE specific thing the narration names that no kit object shows as it really is: a "
+             "named product, vehicle, machine, building, device or site (text: what it is, precisely and visually, 3 to 10 "
+             "words, e.g. 'SpaceX Starship on its launch mount', 'Starbase launch tower with chopstick arms', 'Tesla "
+             "Optimus humanoid robot', 'Tesla Cybertruck', 'Nvidia H100 GPU', 'xAI Colossus data center building'; the "
+             "app builds it in 3D, the same model every time the same text is used; size 1 is its natural size; color: \"\")",
+    "plate": "a dark stat plate on two short legs: a big number over a small caption (text: 'number | caption', e.g. "
+             "'125,000 | ACRES' or '10 | PLANNED PADS'; only real numbers from the narration or the script)",
     "arrow_up": "a thick arrow pointing up (growth; color)",
     "arrow_down": "a thick arrow pointing down (a drop; color)",
     "check": "a round green check badge",
@@ -94,7 +101,7 @@ MAX_LINKS = 12
 MAX_CAMERA = 6
 MAX_PROPS = 6
 # Props stand around the board all video long: things, not people or badges.
-PROP_KINDS = tuple(k for k in KINDS if k not in ("person", "crowd", "check", "cross", "question", "bubble",
+PROP_KINDS = tuple(k for k in KINDS if k not in ("person", "crowd", "check", "cross", "question", "bubble", "plate",
                                                  "arrow_up", "arrow_down", "sign", "whiteboard", "picture"))
 
 SCHEMA = {
@@ -432,7 +439,8 @@ def clean_spec(spec: dict) -> dict:
             "lift": _num(o.get("lift"), 0, 3, 0), "size": _num(o.get("size"), 0.4, 2.2, 1),
             "turn": _num(o.get("turn"), -180, 180, 0),
             "color": color if _HEX.match(color) else "",
-            "label": _text(o.get("label"), 28), "text": _text(o.get("text"), 90 if kind in ("chart", "scoreboard") else 60 if kind == "podium" else 40),
+            "label": _text(o.get("label"), 28),
+            "text": _text(o.get("text"), 90 if kind in ("chart", "scoreboard") else 80 if kind == "model" else 60 if kind == "podium" else 40),
             "logo": re.sub(r"[^a-z0-9_-]", "", str(o.get("logo") or "").lower())[:30],
             "shape": o.get("shape") if o.get("shape") in SHAPES else "",
             "at": _text(o.get("at"), 80),
@@ -453,6 +461,25 @@ def clean_spec(spec: dict) -> dict:
                      "zoom": _num(c.get("zoom"), 1, 2.6, 1), "orbit": _num(c.get("orbit"), -50, 50, 0)})
     return {"kicker": _text(spec.get("kicker"), 30), "title": _text(spec.get("title"), 60),
             "objects": objs, "links": links, "camera": cams}
+
+
+def _m3d():
+    import explainer_models3d as m3d
+    return m3d
+
+
+def _build_models(project, client, specs: list, status, log, cancel) -> dict:
+    """The custom 3D models these scenes use that the library does not have yet (one Claude
+    call each); their cost is added to the project's. Never fails the 3D build."""
+    try:
+        res = _m3d().ensure_models(client, specs, status, log, cancel)
+    except Exception as e:  # noqa: BLE001
+        log(f"⚠️ Custom 3D models skipped: {str(e)[:160]}", "warning")
+        return {"made": [], "failed": {}, "usage": []}
+    for u in res.get("usage") or []:
+        if u:
+            project.add_usage(u)
+    return res
 
 
 def _shift_of(slide: dict, compiled: dict) -> float:
@@ -496,6 +523,11 @@ COMPOSITION
 - 3 to 10 objects. One clear hero near the front middle, the others around it. Keep about 1.4 apart; tall things further back. Use the whole stage width.
 - Bring the hero in first, on the section's first few words, so the stage is never empty for long; cue each other object on the first words that name it. Anything not named comes in with the one before it ("+0.4" after).
 - Never draw or describe a brand logo: kind brand with the logo key. Never a real person's likeness: person figures are generic.
+
+THE SCRIPT'S OWN THINGS (user, 2026-12-02: "I want more customized 3D objects being rendered through each scene")
+- When the narration names a specific product, vehicle, machine, building, device or site (Starship, the launch tower, Optimus, a Cybertruck, an H100 chip, the Colossus data center, a named factory), show THAT thing with kind model and its precise name in text, not a generic kit stand-in (not rocket for Starship, not bot for Optimus, not car for a Cybertruck, not datacenter for Colossus). The app builds each one as a custom 3D model and reuses it whenever the same text comes back, so name the same thing the same way in every scene.
+- Make a model the hero of most scenes: the thing the scene is about, front middle. Kit objects are for generic things around it (people, coins, a chart, a sign, a stat plate).
+- Use the same text for the same thing across the video ("SpaceX Starship" every time, not "Starship" in one scene and "the SpaceX rocket" in the next).
 
 THE RIGHT THINGS (user, 2026-11-30: too many bots, be more creative)
 - A bot stands only for an AI agent or a bot: software that does a job for someone, or the video's own named bot. Never use a bot for AI in general, a model, compute, chips, data, a company, a benchmark or a person. If the slide's drawing has bots for something else, replace them with the thing itself.
@@ -635,10 +667,15 @@ def make_scenes_3d(project, client, cancel, status, log, *, ids: Optional[list] 
             project.data["scenes3d_props"] = props
     project.save()
     log(f"\U0001F9CA 3D scenes: {', '.join(made) or 'none'}" + (f"; kept as slides: {', '.join(kept)}" if kept else ""))
+    models = _build_models(project, client, [store[i]["spec"] for i in made], status, log, cancel)
     out = summary(project)
     msg = (f"{out['built']} sections are now 3D scenes" + (f", {out['kept']} stay slides" if out["kept"] else "") + "."
            if made or kept else "Claude returned no 3D scenes.")
-    return {**out, "made": made, "kept_ids": kept, "message": msg}
+    if models["made"]:
+        msg += f" {len(models['made'])} custom 3D model(s) built: {', '.join(models['made'])[:200]}."
+    if models["failed"]:
+        msg += f" Not built (a plain stand-in shows): {', '.join(models['failed'])[:160]}."
+    return {**out, "made": made, "kept_ids": kept, "message": msg, "models": models}
 
 
 def editable(project, ids: list) -> list:
@@ -714,6 +751,7 @@ SCENES
         project.data["scenes3d"] = store
     project.save()
     log(f"🧊 3D scenes edited: {', '.join(changed) or 'no change'} (${xv.usage_cost(res['usage']):.2f})")
+    _build_models(project, client, [store[sid]["spec"] for sid in changed], status, log, cancel)
     msg = (f"{', '.join(changed)}: 3D scene{'s' if len(changed) > 1 else ''} changed." if changed
            else "Claude left the 3D scenes as they were.")
     return {"message": msg, "changed": changed}
@@ -764,6 +802,7 @@ def payload(project, compiled: dict, n: Optional[int] = None) -> list:
 
         objs, index, prev = [], {}, t0
         pic = pics.get(sid)
+        models = _m3d().models_for(spec.get("objects") or [])
         for o in spec.get("objects") or []:
             if o.get("kind") == "picture" and not pic:
                 continue                    # the picture was taken off: no empty board
@@ -779,6 +818,8 @@ def payload(project, compiled: dict, n: Optional[int] = None) -> list:
                                                    "text", "logo", "shape", "enter", "loop")}, "t": round(t, 3)})
             if o.get("kind") == "picture":
                 objs[-1]["aspect"] = round(max(1, int(pic.get("w") or 1)) / max(1, int(pic.get("h") or 1)), 4)
+            if o.get("kind") == "model":            # its custom model, from the shared library
+                objs[-1]["model"] = models.get(_m3d().key_of(o.get("text") or "")) if models else None
         links = [{"a": index[ln["from"]], "b": index[ln["to"]], "style": ln.get("style") or "dots",
                   "t": when(ln.get("at"), max(objs[index[ln["from"]]]["t"], objs[index[ln["to"]]]["t"]) + 0.3)}
                  for ln in spec.get("links") or [] if ln.get("from") in index and ln.get("to") in index]

@@ -8648,6 +8648,14 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
         built3d = stage_scenes(scenes3d or [], film_cfg["flat"])
         film_cfg["scenes"] = built3d
         film_cfg["props"] = list(props3d or [])
+        # Meshy models these scenes stand (explainer_models3d), each carried once.
+        try:
+            import explainer_models3d as _m3d
+            meshes = _m3d.page_meshes(built3d)
+        except Exception:  # noqa: BLE001 - the part models (or a crate) stand in
+            meshes = {}
+        if meshes:
+            film_cfg["meshes"] = meshes
     # Into or out of a 3D scene the camera flight is the transition: no automatic slide effect there.
     in3d = {sc["id"] for sc in built3d}
     order = [s.get("id") for s in compiled.get("slides") or []]

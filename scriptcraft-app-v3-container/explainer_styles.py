@@ -19,12 +19,12 @@ from typing import Optional
 FILM_LOOKS = ("waves", "whiteboard", "chalkboard", "sketchnote", "marker",
                "tilt", "island", "tabletop", "popup",
                "brick-toy", "glass-product", "memphis-diorama",
-               "isometric-picture-book", "crayon-world")
+               "isometric-picture-book", "crayon-world", "model-world")
 FILM_LOOK_DEFAULT = "waves"
 BOARD_LOOKS = ("whiteboard", "chalkboard", "sketchnote", "marker")
 THREE_LOOKS = ("tilt", "island", "tabletop", "popup",
                "brick-toy", "glass-product", "memphis-diorama",
-               "isometric-picture-book", "crayon-world")
+               "isometric-picture-book", "crayon-world", "model-world")
 # 6% of the 1920x1080 frame stays clear of type while the camera moves.
 FRAME_MARGIN = 0.06
 LOOK_TEST_SECONDS = 120.0
@@ -472,6 +472,10 @@ STAGE_FACE.update({"brick-toy": DESIGN_COLORS["bg"], "glass-product": "#07080d",
                    "memphis-diorama": SKIN_COLORS["sketchnote"]["bg"],
                    "isometric-picture-book": SKIN_COLORS["sketchnote"]["bg"],
                    "crayon-world": SKIN_COLORS["sketchnote"]["bg"]})
+# Model world (user 2026-12-02, after JoshSullivanSpace's videos): a calm architectural model;
+# the deck's slides on a dark plaque in a white frame, in the deck's own colours.
+STAGE_SKIN["model-world"] = ""
+STAGE_FACE["model-world"] = "#1f2328"
 # Two flat stretches closer than this stay flat between them (no quick in-and-out).
 STAGE_FLAT_GAP = 3.0
 _STAGE_CSS = """
@@ -499,6 +503,15 @@ _STAGE_SCENE_CSS = """
 #s3d-cap .k:empty { display: none; }
 #s3d-cap .t { font-family: "Inter Display", Inter, sans-serif; font-size: 56px; font-weight: 750;
     line-height: 1.1; color: var(--text); }
+/* Model world: labels are white sign cards, the caption a dark plaque (JoshSullivanSpace's
+   "TEXAS STARBASE" and "10 PLANNED PADS"). */
+body.look-model-world #s3d-labels .s3d-pill { border-radius: 3px; background: #f7f3ea; border: 2px solid #d3c9b5;
+    color: #22262b; font-size: 26px; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase;
+    padding: 10px 20px 9px; }
+body.look-model-world #s3d-cap { background: #23272c; border-left: 0; border-radius: 4px;
+    box-shadow: 0 10px 26px rgba(60, 45, 20, 0.22); }
+body.look-model-world #s3d-cap .k { color: #e8a07e; }
+body.look-model-world #s3d-cap .t { color: #f4efe6; text-transform: uppercase; letter-spacing: 0.01em; }
 """
 
 

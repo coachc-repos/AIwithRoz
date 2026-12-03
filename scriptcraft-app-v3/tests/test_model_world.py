@@ -1,0 +1,129 @@
+"""Model world, a 3D look after JoshSullivanSpace's videos (user, 2026-12-02: "we need to do a
+much better job with our 3D rendering ... they are building scenes with animation and objects
+matching the script"; the user picked that channel's look first).
+
+Checks: the look is registered (FILM_LOOKS, THREE_LOOKS, its dark plaque face, the pickers);
+the stat plate is in the kit Claude builds from (not a prop); labels are white sign cards and
+the caption a dark plaque; a real render: sand terrain, a red dashed site line, the plate,
+the credit line and the chapter number, and no page error. No network and no Claude.
+
+    venv314_v2/bin/python3 scriptcraft-app-v3/tests/test_model_world.py
+"""
+from __future__ import annotations
+
+import asyncio
+import io
+import os
+import sys
+import tempfile
+from pathlib import Path
+
+os.environ.setdefault("SCRIPT_ARTIFACTS_BLOB_CONTAINER", "")
+os.environ.setdefault("SCRIPTCRAFT_CHANNEL_DIR", tempfile.mkdtemp(prefix="mw-channel-"))
+ROOT = Path(__file__).resolve().parents[2]
+APPS = ("scriptcraft-app-v3", "scriptcraft-app-v3-container")
+sys.path.insert(0, str(ROOT / APPS[0]))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import test_scenes3d as ts  # noqa: E402
+
+xv, s3d = ts.xv, ts.s3d
+import explainer_styles as st  # noqa: E402
+
+
+def o(key, kind, x, z, size=1.0, color="", label="", text="", at="+0.2"):
+    return {"key": key, "kind": kind, "x": x, "z": z, "lift": 0, "size": size, "turn": 0, "color": color,
+            "label": label, "text": text, "logo": "", "shape": "", "at": at, "enter": "pop", "loop": "none"}
+
+
+SPEC = {"kicker": "Texas Starbase", "title": "Ten ways to build faster",
+        "objects": [o("ship", "rocket", -2.2, 0, 2.2, "#2b2f33", "Starship", at="+0.1"),
+                    o("pads", "plate", 2.4, -0.8, 1.4, "", "", "10 | PLANNED PADS", at="+0.4")],
+        "links": [], "camera": [{"at": "start", "focus": "all", "zoom": 1, "orbit": 0}]}
+
+
+def check_registry() -> None:
+    assert "model-world" in st.FILM_LOOKS and "model-world" in st.THREE_LOOKS
+    assert st.STAGE_FACE["model-world"] == "#1f2328" and st.STAGE_SKIN["model-world"] == ""
+    css = st.stage_scene_css(["s02"])
+    assert "body.look-model-world #s3d-labels .s3d-pill" in css and "text-transform: uppercase" in css
+    assert "body.look-model-world #s3d-cap { background: #23272c" in css
+    assert "plate" in s3d.KINDS and "'125,000 | ACRES'" in s3d.KINDS["plate"] and "plate" not in s3d.PROP_KINDS
+    ui = (ROOT / APPS[0] / "templates" / "index.html").read_text(encoding="utf-8")
+    assert '<option value="model-world">look: model world (3D)</option>' in ui
+    assert '<option value="model-world">Model world (3D)</option>' in ui and "'model-world': 'Model world'" in ui
+    assert "'crayon-world', 'model-world'];" in ui
+    js = (ROOT / APPS[0] / "static" / "explainer" / "scene3d.js").read_text(encoding="utf-8")
+    assert "LOOK === 'model-world'" in js and "plate: function (o)" in js and "function statTex(" in js
+    assert "var MUTE = LOOK === 'model-world';" in js and "MUTE = false;" in js
+    for name in ("explainer_styles.py", "explainer_scenes3d.py", "templates/index.html", "static/explainer/scene3d.js"):
+        assert (ROOT / APPS[0] / name).read_bytes() == (ROOT / APPS[1] / name).read_bytes(), name
+    print("ok    Model world is a 3D look (registry, dark plaque face, both pickers); the stat plate is in the kit, "
+          "not a prop; labels are sign cards, the caption a dark plaque")
+
+
+def check_render() -> None:
+    if not xv.find_chrome():
+        print("skip  Model world render: no Chrome")
+        return
+    from PIL import Image
+    raw = ts.RAW.replace('id="s03" data-at="then the index fund paid" data-kind="slide"',
+                         'id="s03" data-at="then the index fund paid" data-kind="chapter"')
+    p = ts.FakeProject(raw)
+    srcs = s3d.scene_sources(p)
+    p.data["scenes3d"] = {"s02": {"src": srcs["s02"], "spec": s3d.clean_spec(SPEC)}, "s01": {"src": srcs["s01"], "keep": True}}
+    comp = p.compile()
+    sc = [x for x in s3d.payload(p, comp)] or []
+    # One scene rests alone unless forced: the user's pick shows it.
+    p.data["scenes3d_pick"] = {"s02": "scene"}
+    sc = s3d.payload(p, comp)
+    assert [x["id"] for x in sc] == ["s02"], sc
+    html = xv.page_html(comp, mode="render", film_look="model-world", words=p.words, scenes3d=sc)
+    assert 'film-stage look-model-world' in html
+    folder = Path(tempfile.mkdtemp(prefix="mw-"))
+    page = folder / "mw.html"
+    page.write_text(html, encoding="utf-8")
+    s02 = sc[0]
+    s03 = next(s for s in comp["slides"] if s["id"] == "s03")
+    times = [max(0.5, s02["t0"] - 1.5), s02["t0"] + 1.8, s03["t0"] + 1.0]
+
+    async def shoot():
+        exe, hn = xv.find_chrome()
+        out = []
+        async with xv._Chrome(exe, hn) as ch:
+            await ch.open(page, 1.0)
+            for t in times:
+                png = await ch.frame(t)
+                info = await ch.evaluate("JSON.stringify({err: window.__err || '', look: (window.__review || {}).look, "
+                                         "scene: (window.__review || {}).scene, chap: (document.getElementById('mw-chap') || {}).textContent, "
+                                         "chapA: +((document.getElementById('mw-chap') || {style: {}}).style.opacity || 0), "
+                                         "credit: (document.getElementById('mw-credit') || {}).textContent})")
+                out.append((Image.open(io.BytesIO(png)).convert("RGB"), __import__("json").loads(info)))
+        return out
+    (board, i0), (scene, i1), (after, i2) = asyncio.run(shoot())
+    for info in (i0, i1, i2):
+        assert not info["err"] and info["look"] == "model-world", info
+    assert i1["scene"] == "s02" and i1["credit"] == "AI with Roz · original 3D animation · artist’s concept", i1
+    assert i0["chap"] == "" and i2["chap"] == "1" and i2["chapA"] > 0.5, (i0, i2)
+
+    def count(img, test):
+        return sum(1 for px in img.resize((480, 270)).getdata() if test(*px))
+
+    def sand(r, g, b):          # warm, light, low saturation
+        return 180 < r < 245 and 165 < g < 235 and 130 < b < 215 and r - b > 15
+    def terracotta(r, g, b):    # the red dashed site line
+        return r > 190 and 80 < g < 160 and b < 130 and r - g > 60
+    def dark(r, g, b):          # the plate and the rocket's dark parts
+        return r < 60 and g < 64 and b < 70
+    assert count(board, sand) > 4000, count(board, sand)          # around the dark slide plaque
+    assert count(scene, terracotta) > 60, count(scene, terracotta)
+    assert count(scene, dark) > 800, "the dark stat plate and the rocket"
+    board.save(folder / "board.png")
+    scene.save(folder / "scene.png")
+    print(f"ok    a real render: sand terrain, the red dashed site, the dark stat plate, the credit line and the "
+          f"chapter number from the first chapter on; no page error ({folder})")
+
+
+if __name__ == "__main__":
+    check_registry()
+    check_render()
+    print("PASS  Model world 3D look")

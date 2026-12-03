@@ -3826,6 +3826,11 @@
                     <input type="password" id="modalTopazApiKey" autocomplete="off" placeholder="Topaz API key" style="display:block; width:100%; padding:8px 10px; background:#1e293b; border:1px solid #334155; border-radius:4px; color:#e2e8f0; font-family:monospace; font-size:0.9em; box-sizing:border-box;">
                 </div>
 
+                <div style="margin-bottom:14px;">
+                    <label for="modalMeshyApiKey" style="display:block; margin-bottom:6px; font-size:0.85em; color:#94a3b8; font-weight:600;"><span id="src_meshy" class="key-src"></span>🧊 Meshy API Key <span style="color:#64748b; font-weight:normal;">(MESHY_API_KEY — textured 3D models of the script's own things for the explainer's 3D scenes; credits from meshy.ai)</span> <a href="#" onclick="clearSavedKey('meshy_api_key'); return false;" style="color:#f87171; font-weight:normal; font-size:0.9em;">clear saved</a></label>
+                    <input type="password" id="modalMeshyApiKey" autocomplete="off" placeholder="msy_..." style="display:block; width:100%; padding:8px 10px; background:#1e293b; border:1px solid #334155; border-radius:4px; color:#e2e8f0; font-family:monospace; font-size:0.9em; box-sizing:border-box;">
+                </div>
+
                 <div style="margin:4px 0 14px 0; padding:12px; background:#0b1220; border:1px solid #1e293b; border-radius:6px;">
                     <div style="font-size:0.85em; color:#e2e8f0; font-weight:700; margin-bottom:4px;">𝕏 X (@AIwithRoz) posting keys</div>
                     <p style="margin:0 0 10px 0; color:#64748b; font-size:0.75em; line-height:1.5;">Saved values are never shown. Leave a field blank to keep its current value. <a href="#" onclick="clearXKeys(); return false;" style="color:#f87171;">Clear saved X keys</a></p>
@@ -4232,7 +4237,7 @@
                         <select id="xvTransition" class="xv-input" style="width:auto; height:34px;" title="Stylized transitions on presenter entrances, clips, numbered steps and section changes. Other slides keep the simple push. Full is the default."><option value="full" selected>transitions: full</option><option value="subtle">transitions: subtle</option><option value="off">transitions: off</option></select>
                         <select id="xvComprehension" class="xv-input" style="width:auto; height:34px;" title="Puts the term and its gloss on screen the first time a concept is defined, and one bridge line on each chapter card after the first. On by default."><option value="on" selected>comprehension: on</option><option value="off">comprehension: off</option></select>
                         <!-- The Look (style) for a new video. An open video changes it at the top of its Slides tab. -->
-                        <select id="xvSetupLook" class="xv-input" style="width:auto; height:34px;" title="The overall style. Waves is the usual look; the board and 3D looks redraw the same slides. An open video can switch looks at the top of its Slides tab."><option value="waves" selected>look: waves (usual)</option><option value="whiteboard">look: whiteboard</option><option value="chalkboard">look: chalkboard</option><option value="sketchnote">look: sketchnote</option><option value="marker">look: marker on paper</option><option value="tilt">look: tilt-shift miniature (3D)</option><option value="island">look: low-poly island (3D)</option><option value="tabletop">look: tabletop (3D)</option><option value="popup">look: paper pop-up (3D)</option><option value="brick-toy">look: brick toy (3D)</option><option value="glass-product">look: glass product render (3D)</option><option value="memphis-diorama">look: Memphis diorama (3D)</option><option value="isometric-picture-book">look: isometric people scene (3D)</option><option value="crayon-world">look: crayon world (3D)</option></select>
+                        <select id="xvSetupLook" class="xv-input" style="width:auto; height:34px;" title="The overall style. Waves is the usual look; the board and 3D looks redraw the same slides. An open video can switch looks at the top of its Slides tab."><option value="waves" selected>look: waves (usual)</option><option value="whiteboard">look: whiteboard</option><option value="chalkboard">look: chalkboard</option><option value="sketchnote">look: sketchnote</option><option value="marker">look: marker on paper</option><option value="tilt">look: tilt-shift miniature (3D)</option><option value="island">look: low-poly island (3D)</option><option value="tabletop">look: tabletop (3D)</option><option value="popup">look: paper pop-up (3D)</option><option value="model-world">look: model world (3D)</option><option value="brick-toy">look: brick toy (3D)</option><option value="glass-product">look: glass product render (3D)</option><option value="memphis-diorama">look: Memphis diorama (3D)</option><option value="isometric-picture-book">look: isometric people scene (3D)</option><option value="crayon-world">look: crayon world (3D)</option></select>
                     </div>
                     <div id="xvHostNote" style="font-size:0.75em; color:#64748b; margin-bottom:14px;"></div>
                     <span class="xv-label">Credibility bumper <span style="color:#64748b; font-weight:normal;">(Roz, just before the intro with the music. On by default. About 10 seconds.)</span></span>
@@ -4356,6 +4361,7 @@
                                         <option value="island">Low-poly island (3D)</option>
                                         <option value="tabletop">Tabletop flythrough (3D)</option>
                                         <option value="popup">Paper pop-up (3D)</option>
+                                        <option value="model-world">Model world (3D)</option>
                                         <option value="brick-toy">Brick Toy (3D)</option>
                                         <option value="glass-product">Glass Product Render (3D)</option>
                                         <option value="memphis-diorama">Memphis Diorama (3D)</option>
@@ -15379,7 +15385,7 @@ Thank you for watching!`;
             if (_xv.pid) xvLook('film_look', v);
             _xvSync3d(_xv.state || {}, v, (_xv.state || {}).job || {});
         }
-        const _XV_3D_LOOKS = ['tilt', 'island', 'tabletop', 'popup', 'brick-toy', 'glass-product', 'memphis-diorama', 'isometric-picture-book', 'crayon-world'];
+        const _XV_3D_LOOKS = ['tilt', 'island', 'tabletop', 'popup', 'brick-toy', 'glass-product', 'memphis-diorama', 'isometric-picture-book', 'crayon-world', 'model-world'];
         // The 3D scenes row: shown for a 3D look on a video that has illustrated scenes.
         function _xvSync3d(s, look, job) {
             const row = document.getElementById('xv3dRow');
@@ -15472,7 +15478,7 @@ Thank you for watching!`;
         const _XV_LOOK_NAMES = { waves: 'Waves', whiteboard: 'Whiteboard', chalkboard: 'Chalkboard', sketchnote: 'Sketchnote', marker: 'Marker on paper',
                                  tilt: 'Tilt-shift miniature', island: 'Low-poly island', tabletop: 'Tabletop flythrough', popup: 'Paper pop-up',
                                  'brick-toy': 'Brick Toy', 'glass-product': 'Glass Product Render', 'memphis-diorama': 'Memphis Diorama',
-                                 'isometric-picture-book': 'Isometric People Scene', 'crayon-world': 'Crayon World 3D' };
+                                 'isometric-picture-book': 'Isometric People Scene', 'crayon-world': 'Crayon World 3D', 'model-world': 'Model world' };
         function _xvLookName(k) { return _XV_LOOK_NAMES[k] || k || 'Look'; }
         function _xvLookWhen(t) {
             const d = new Date((+t.created || 0) * 1000);
@@ -17593,7 +17599,7 @@ Thank you for watching!`;
                     if (data && data.success && data.keys) {
                         // Server returns masked hints only (last 4 chars), never values.
                         const present = data.present || {};
-                        [['modalAnthropicApiKey','anthropic_api_key'],['modalGoogleApiKey','google_api_key'],['modalHeygenApiKey','heygen_api_key'],['modalElevenlabsApiKey','elevenlabs_api_key'],['modalTopazApiKey','topaz_api_key'],['modalGrokApiKey','grok_api_key']].forEach(([id, key]) => {
+                        [['modalAnthropicApiKey','anthropic_api_key'],['modalGoogleApiKey','google_api_key'],['modalHeygenApiKey','heygen_api_key'],['modalElevenlabsApiKey','elevenlabs_api_key'],['modalTopazApiKey','topaz_api_key'],['modalMeshyApiKey','meshy_api_key'],['modalGrokApiKey','grok_api_key']].forEach(([id, key]) => {
                             const el = document.getElementById(id);
                             if (!el) return;
                             if (!el.dataset.origPlaceholder) el.dataset.origPlaceholder = el.placeholder || '';
@@ -17615,6 +17621,7 @@ Thank you for watching!`;
                         setSrc('src_heygen', srcMap.heygen_api_key);
                         setSrc('src_elevenlabs', srcMap.elevenlabs_api_key);
                         setSrc('src_topaz', srcMap.topaz_api_key);
+                        setSrc('src_meshy', srcMap.meshy_api_key);
                         setSrc('src_grok', srcMap.grok_api_key);
                         // X keys: server returns only masked hints, never values.
                         const xk = data.x_keys || {};
@@ -17718,7 +17725,7 @@ Thank you for watching!`;
             // Only send fields the user typed (blank = keep current), and
             // never echo a masked hint back as if it were a key.
             const payload = {};
-            [['modalAnthropicApiKey','anthropic_api_key'],['modalGoogleApiKey','google_api_key'],['modalHeygenApiKey','heygen_api_key'],['modalElevenlabsApiKey','elevenlabs_api_key'],['modalTopazApiKey','topaz_api_key'],['modalGrokApiKey','grok_api_key']].forEach(([id, key]) => {
+            [['modalAnthropicApiKey','anthropic_api_key'],['modalGoogleApiKey','google_api_key'],['modalHeygenApiKey','heygen_api_key'],['modalElevenlabsApiKey','elevenlabs_api_key'],['modalTopazApiKey','topaz_api_key'],['modalMeshyApiKey','meshy_api_key'],['modalGrokApiKey','grok_api_key']].forEach(([id, key]) => {
                 const el = document.getElementById(id);
                 const v = el ? el.value.trim() : '';
                 if (v && !v.startsWith('\u2022\u2022\u2022\u2022')) payload[key] = v;

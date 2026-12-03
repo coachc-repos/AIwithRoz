@@ -1,5 +1,6 @@
 /* Original 3D looks for this frame pipeline. Three.js r149 (MIT).
-   tilt, island, tabletop and popup are original scenes.
+   tilt, island, tabletop, popup and model-world are original scenes
+   (model-world: a calm architectural model, user 2026-12-02).
    brick-toy, glass-product, memphis-diorama, isometric-picture-book and
    crayon-world follow the published STYLE.md descriptions in Lemo-Opuscar
    (https://github.com/lemomo-ai/lemo-opuscar), station "3D & Miniature".
@@ -18,7 +19,7 @@
     var LOOK = film.look || '';
     var ON = LOOK === 'tilt' || LOOK === 'island' || LOOK === 'tabletop' || LOOK === 'popup'
         || LOOK === 'brick-toy' || LOOK === 'glass-product' || LOOK === 'memphis-diorama'
-        || LOOK === 'isometric-picture-book' || LOOK === 'crayon-world';
+        || LOOK === 'isometric-picture-book' || LOOK === 'crayon-world' || LOOK === 'model-world';
     window.XVBoard = window.XVBoard || { on: false };
     if (!ON || !T) {
         if (ON) window.__err = 'THREE missing';
@@ -72,8 +73,21 @@
         return s;
     }
     function lerp(a, b, u) { return a + (b - a) * u; }
+    // Model world (user 2026-12-02, after JoshSullivanSpace's videos): the kit's colours
+    // (the scenes' objects and the props) are calmed toward its sand palette: less saturated
+    // and a little lighter; near-blacks stay dark accents (a rocket, posts, plates). The
+    // world itself is drawn in its own colours (MUTE is off while it is built).
+    var MUTE = LOOK === 'model-world';
+    function muted(c) {
+        var hsl = {};
+        c.getHSL(hsl);
+        if (hsl.l < 0.22) return c;
+        c.setHSL(hsl.h, hsl.s * 0.62, 0.28 + hsl.l * 0.66);
+        return c;
+    }
     function srgb(hex) {
         var c = new T.Color(hex);
+        if (MUTE) muted(c);
         if (c.convertSRGBToLinear) c.convertSRGBToLinear();
         return c;
     }
@@ -1352,7 +1366,7 @@
         if (T.sRGBEncoding) renderer.outputEncoding = T.sRGBEncoding;
         if (T.ACESFilmicToneMapping != null) {
             renderer.toneMapping = T.ACESFilmicToneMapping;
-            renderer.toneMappingExposure = 1.1;
+            renderer.toneMappingExposure = LOOK === 'model-world' ? 0.95 : 1.1;
         }
         return renderer;
     }
@@ -1370,6 +1384,16 @@
         key.shadow.bias = -0.0008;
         if ('normalBias' in key.shadow) key.shadow.normalBias = 0.02;
         scene.add(key);
+        if (LOOK === 'model-world') {
+            // A soft warm key from the upper left and a bright sky fill: an architect's model
+            // under studio light, shadows soft and light.
+            key.color = new T.Color(0xfff3e2);
+            key.intensity = 2.5;
+            key.position.set(-7, 14, 9);
+            scene.add(new T.HemisphereLight(0xfffaf0, 0xb9a47e, 0.55));
+            scene.add(new T.AmbientLight(0xffffff, 0.05));
+            return key;
+        }
         var hemiSky = LOOK === 'island' ? 0x8eb4ff : (LOOK === 'popup' ? 0xffd7a8 : 0xb7e6ff);
         scene.add(new T.HemisphereLight(hemiSky, 0x1a120c, 0.2));
         scene.add(new T.AmbientLight(0xffffff, 0.045));
@@ -1855,7 +1879,7 @@
     var surfaceEl = null, surfaceT = '', surfaceShow = true, surfaceBlur = 0;
     var STAGE_BG = { tilt: '#1aa7e6', island: '#0c1428', tabletop: '#6e5344', popup: '#c47a3a',
                      'brick-toy': '#c5ced6', 'glass-product': '#07080d', 'memphis-diorama': '#5edfb0',
-                     'isometric-picture-book': '#f1e8d8', 'crayon-world': '#d7ecff' };
+                     'isometric-picture-book': '#f1e8d8', 'crayon-world': '#d7ecff', 'model-world': '#ece6da' };
     var SWAY = [0, -0.11, 0.09, -0.05, 0.12, -0.08, 0.05, -0.12];
     var NOD = [0, 0.035, -0.025, 0.045, -0.015, 0.03, -0.035, 0.02];
 
@@ -1888,6 +1912,43 @@
         m.renderOrder = 2;
         scene.add(m);
         return m;
+    }
+    // Model world: the chapter number in the top right corner and a small credit line
+    // (JoshSullivanSpace's "1 ... Original 3D animation · Artist's concept"), hidden while a
+    // slide fills the frame.
+    var mwChap = null, mwCredit = null;
+    function modelCorner() {
+        var st = document.getElementById('stage');
+        if (!st || mwChap) return;
+        var hud = document.getElementById('hud');
+        mwChap = document.createElement('div');
+        mwChap.id = 'mw-chap';
+        mwChap.style.cssText = 'position:absolute; right:64px; top:46px; z-index:32; font:800 48px ' + FONT
+            + '; color:#c4603e; opacity:0; pointer-events:none;';
+        mwCredit = document.createElement('div');
+        mwCredit.id = 'mw-credit';
+        mwCredit.style.cssText = 'position:absolute; right:64px; bottom:30px; z-index:32; font:600 17px ' + FONT
+            + '; letter-spacing:0.02em; color:rgba(70,60,45,0.62); opacity:0; pointer-events:none;';
+        mwCredit.textContent = (film.credit || 'AI with Roz') + ' \u00b7 original 3D animation \u00b7 artist\u2019s concept';
+        st.insertBefore(mwChap, hud);
+        st.insertBefore(mwCredit, hud);
+    }
+    function updateModelCorner(t, dive) {
+        if (!mwChap) return;
+        var n = 0;
+        BEATS.forEach(function (b) { if (b.kind === 'chapter' && b.t0 <= t + 0.01) n++; });
+        var a = 1 - clamp(dive, 0, 1);
+        mwChap.textContent = n ? String(n) : '';
+        mwChap.style.opacity = (n ? a : 0).toFixed(3);
+        mwCredit.style.opacity = (0.9 * a).toFixed(3);
+    }
+    function statTex(big, small) {
+        return texCanvas(768, 330, function (g, W, H) {
+            g.fillStyle = '#23272c';
+            g.fillRect(0, 0, W, H);
+            fit(g, big || '', W / 2, small ? H * 0.42 : H / 2, W * 0.9, 150, 800, '#f6f1e7');
+            if (small) fit(g, small.toUpperCase(), W / 2, H * 0.8, W * 0.86, 46, 700, '#d9c8a8');
+        });
     }
     function popPiece(scene, mesh, x, z, delay, scale) {
         if (scale) mesh.scale.set(scale, scale, scale);
@@ -2070,6 +2131,92 @@
             stage.sparks.visible = false;
             scene.add(stage.sparks);
             stage.at = new T.Vector3(0.1, 2.2, 0.2);
+        } else if (LOOK === 'model-world') {
+            // Model world: sand terrain with darker patches on a seamless warm studio, a strip
+            // of water at the back, dune grass, white massing blocks like an architect's model;
+            // the slides on a dark plaque in a white frame between two posts; the 3D scenes on
+            // a sand pad with a red dashed site boundary.
+            var MW_BG = 0xece6da, MW_SAND = 0xdccca8, MW_SAND_D = 0xcdb993;
+            MUTE = false;                                  // the world in its own colours
+            scene.background = new T.Color(MW_BG);
+            scene.fog = new T.Fog(MW_BG, 26, 60);
+            box(52, 0.3, 40, MW_SAND, 0, -0.15, -6, scene).receiveShadow = true;
+            var rnd = seeded(77);
+            for (i = 0; i < 26; i++) {
+                var px = -20 + rnd() * 40, pz = -18 + rnd() * 20, sx = 0.6 + rnd() * 1.8, sz = 0.4 + rnd() * 1.1, rz = rnd() * Math.PI;
+                if (Math.abs(px) < 3.4 && pz > -1.6) continue;          // not under the board
+                var patch = new T.Mesh(new T.CircleGeometry(1, 20), mat(MW_SAND_D, 0.95));
+                patch.rotation.x = -Math.PI / 2;
+                patch.rotation.z = rz;
+                patch.position.set(px, 0.004 + i * 0.0002, pz);
+                patch.scale.set(sx, sz, 1);
+                patch.receiveShadow = true;
+                scene.add(patch);
+            }
+            box(52, 0.02, 7, 0xc9d9d4, 0, 0.012, -20, scene).receiveShadow = true;     // water
+            box(52, 0.024, 0.25, 0xf2ece0, 0, 0.012, -16.4, scene);                       // the shore line
+            var grassMat = mat(0xb5ae86, 0.9);
+            for (i = 0; i < 46; i++) {
+                var gx = -18 + rnd() * 36, gz = -15 + rnd() * 17;
+                var clump = new T.Group();
+                for (var bl = 0; bl < 5; bl++) {
+                    var blade = new T.Mesh(new T.ConeGeometry(0.03, 0.28 + rnd() * 0.22, 4), grassMat);
+                    blade.position.set((rnd() - 0.5) * 0.22, 0.15, (rnd() - 0.5) * 0.22);
+                    blade.rotation.z = (rnd() - 0.5) * 0.7;
+                    blade.rotation.x = (rnd() - 0.5) * 0.5;
+                    blade.castShadow = true;
+                    clump.add(blade);
+                }
+                if ((Math.abs(gx) < 3.6 && gz > -1.4) || (SCENES.length && Math.hypot(gx - 10.2, gz + 2) < 4.5)) continue;
+                clump.position.set(gx, 0, gz);
+                scene.add(clump);
+            }
+            [[-6.4, -5.2, 1.4, 0.9, 1.1], [-8.2, -6.6, 1.0, 1.6, 1.0], [-5.0, -7.6, 2.2, 0.7, 1.2], [6.2, -7.8, 1.6, 1.2, 1.3],
+             [7.9, -8.6, 1.1, 2.0, 1.0]].forEach(function (b) {
+                var mb = box(b[2], b[3], b[4], 0xf3eee4, b[0], b[3] / 2, b[1], scene);
+                mb.castShadow = true;
+                mb.receiveShadow = true;
+            });
+            SW = 4.8; SH = 2.7;
+            var mwLift = 0.9;
+            [-1.62, 1.62].forEach(function (x) { box(0.12, mwLift + 0.5, 0.12, 0x3a3f45, x, (mwLift + 0.5) / 2, -0.14, scene).castShadow = true; });
+            var plaqueG = new T.Group();
+            plaqueG.position.set(0, mwLift + SH / 2, 0);
+            plaqueG.rotation.x = -0.06;
+            scene.add(plaqueG);
+            stage.board = plaqueG;
+            stage.boardY = plaqueG.position.y;
+            box(SW + 0.2, SH + 0.2, 0.12, 0xf4efe6, 0, 0, -0.07, plaqueG).castShadow = true;
+            stage.face = faceMesh(SW, SH, faceColor, false);
+            stage.face.position.z = -0.004;
+            plaqueG.add(stage.face);
+            stageShadow(scene, 0, 0.03, 0.1, 2.9, 0.45, 0.1);
+            MUTE = true;                                   // the props and the scenes: calmed
+            if (PROPS.length) {
+                [[-3.8, -1.2, 1.2, 0.45], [3.9, -1.0, 1.2, -0.45], [-2.8, -3.6, 1.4, 0.25], [3.0, -3.5, 1.4, -0.25],
+                 [-5.9, -2.4, 1.3, 0.4], [6.1, -2.2, 1.3, -0.4]].forEach(function (sl, k) {
+                    makeProp(k, scene, sl[0], 0, sl[1], sl[2], sl[3]);
+                });
+            }
+            stage.at = new T.Vector3(0, mwLift + SH / 2 - 0.25, 0);
+            stage.el = 0.42;
+            stage.fill = 0.6;
+            if (SCENES.length) {
+                MUTE = false;
+                cyl(3.7, 3.7, 0.05, 0xd3c29d, 10.2, 0.025, -2.0, scene, 56).receiveShadow = true;
+                for (i = 0; i < 44; i += 2) {
+                    var a0 = (i / 44) * Math.PI * 2;
+                    var dash = box(0.38, 0.02, 0.07, 0xd0533c, 10.2 + Math.cos(a0) * 3.95, 0.06, -2.0 + Math.sin(a0) * 3.95, scene);
+                    dash.rotation.y = -(a0 + Math.PI / 2);
+                }
+                box(1.2, 1.4, 1.0, 0xf3eee4, 13.8, 0.7, -6.2, scene).castShadow = true;
+                box(1.6, 0.8, 1.2, 0xf3eee4, 7.4, 0.4, -6.6, scene).castShadow = true;
+                MUTE = true;
+                stage.spot = { at: new T.Vector3(10.2, 0.05, -2.0), s: 0.6, el: 0.5, yaw: 0, swoop: 1.6 };
+                ['left', 'right', 'top', 'bottom'].forEach(function (k) { keyLight.shadow.camera[k] = k === 'left' || k === 'bottom' ? -17 : 17; });
+                keyLight.shadow.camera.updateProjectionMatrix();
+            }
+            modelCorner();
         } else if (LOOK === 'tabletop') {
             scene.background = new T.Color(0x3b2a20);
             var table = new T.Mesh(new T.BoxGeometry(24, 0.28, 16), new T.MeshStandardMaterial({
@@ -2597,6 +2744,152 @@
     }
 
     // The kit. Each maker returns { g } (and bars or wheels when they move).
+    // Custom models (user 2026-12-02: "more customized 3D objects being rendered through each
+    // scene"): a named thing from the script that Claude designed from parts
+    // (explainer_models3d.py). Each part is a shape with its real colour and a finish, maybe
+    // repeated in a row (step) or a ring (turn); the whole model is fitted to its span and
+    // stood on the ground, facing the camera.
+    var MODEL_GEO = {};
+    function modelFinish(hex, finish) {
+        var c = srgb(hex || '#cfcfcf');
+        if (finish === 'steel') return new T.MeshStandardMaterial({ color: c, metalness: 0.72, roughness: 0.32 });
+        if (finish === 'chrome') return new T.MeshStandardMaterial({ color: c, metalness: 0.95, roughness: 0.14 });
+        if (finish === 'glass') return new T.MeshStandardMaterial({ color: c, metalness: 0.1, roughness: 0.08, transparent: true, opacity: 0.62 });
+        if (finish === 'glow') return new T.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: 0.85, roughness: 0.4 });
+        if (finish === 'rubber') return new T.MeshStandardMaterial({ color: c, roughness: 0.96, metalness: 0 });
+        if (finish === 'satin') return new T.MeshStandardMaterial({ color: c, roughness: 0.48, metalness: 0.05 });
+        return new T.MeshStandardMaterial({ color: c, roughness: 0.84, metalness: 0 });
+    }
+    function modelGeo(p) {
+        var s = p.size || [1, 1, 1], pts = p.points || [];
+        var key = p.shape + ':' + JSON.stringify(s) + ':' + JSON.stringify(pts);
+        if (MODEL_GEO[key]) return MODEL_GEO[key];
+        var g = null, i;
+        if (p.shape === 'box') g = new T.BoxGeometry(s[0], s[1], s[2]);
+        else if (p.shape === 'cylinder') g = new T.CylinderGeometry(s[0], s[1], s[2], 32);
+        else if (p.shape === 'cone') g = new T.ConeGeometry(s[0], s[1], 32);
+        else if (p.shape === 'sphere') g = new T.SphereGeometry(s[0], 28, 18);
+        else if (p.shape === 'capsule') g = T.CapsuleGeometry ? new T.CapsuleGeometry(s[0], Math.max(0.0001, s[1]), 8, 20)
+            : new T.CylinderGeometry(s[0], s[0], s[1] + 2 * s[0], 20);
+        else if (p.shape === 'torus') g = new T.TorusGeometry(s[0], s[1], 14, 40, ((s[2] || 360) * Math.PI) / 180);
+        else if (p.shape === 'lathe' && pts.length >= 2) {
+            var prof = [];
+            for (i = 0; i < pts.length; i++) prof.push(new T.Vector2(Math.max(0, pts[i][0]), pts[i][1]));
+            g = new T.LatheGeometry(prof, 40);
+        } else if (p.shape === 'extrude' && pts.length >= 3) {
+            var sh = new T.Shape();
+            sh.moveTo(pts[0][0], pts[0][1]);
+            for (i = 1; i < pts.length; i++) sh.lineTo(pts[i][0], pts[i][1]);
+            sh.closePath();
+            var depth = Math.max(0.001, s[2] || 0.1);
+            g = new T.ExtrudeGeometry(sh, { depth: depth, bevelEnabled: false });
+            g.translate(0, 0, -depth / 2);
+        }
+        if (g) MODEL_GEO[key] = g;
+        return g;
+    }
+    function buildModel(m) {
+        var g = new T.Group(), body = new T.Group();
+        g.add(body);
+        var R = Math.PI / 180;
+        (m.parts || []).forEach(function (p) {
+            var geo = modelGeo(p);
+            if (!geo) return;
+            var material = modelFinish(p.color, p.finish);
+            var rep = p.repeat || {}, n = Math.max(1, Math.min(64, +rep.count || 1));
+            var step = rep.step || [0, 0, 0], turn = +rep.turn || 0;
+            for (var k = 0; k < n; k++) {
+                var ring = new T.Group();
+                ring.rotation.y = turn * k * R;
+                var mesh = new T.Mesh(geo, material);
+                mesh.position.set((p.pos[0] || 0) + step[0] * k, (p.pos[1] || 0) + step[1] * k, (p.pos[2] || 0) + step[2] * k);
+                mesh.rotation.set((p.rot[0] || 0) * R, (p.rot[1] || 0) * R, (p.rot[2] || 0) * R);
+                mesh.castShadow = true;
+                mesh.receiveShadow = true;
+                ring.add(mesh);
+                if (p.text && p.shape === 'box') {
+                    // Words on the part's front face, on its own colour, light or dark by contrast.
+                    var sz = p.size, hx = String(p.color || '#cfcfcf').replace('#', '');
+                    var lum = (0.299 * parseInt(hx.substr(0, 2), 16) + 0.587 * parseInt(hx.substr(2, 2), 16) + 0.114 * parseInt(hx.substr(4, 2), 16)) / 255;
+                    plate(sz[0] * 0.94, sz[1] * 0.8, boardTex(p.text, p.color || '#cfcfcf', lum > 0.55 ? '#1d2126' : '#f6f1e7', 512, 256, 96),
+                          0, 0, sz[2] / 2 + 0.002, mesh);
+                }
+                body.add(ring);
+            }
+        });
+        fitBody(body, m.span);
+        return { g: g, spin: m.motion === 'spin' ? body : null };
+    }
+    // Fit: its largest dimension is its span; it stands on the ground, centred.
+    function fitBody(body, span) {
+        var bb = new T.Box3().setFromObject(body);
+        if (bb.isEmpty()) return;
+        var size = bb.getSize(new T.Vector3());
+        var k2 = (+span || 2) / Math.max(size.x, size.y, size.z, 0.001);
+        body.scale.set(k2, k2, k2);
+        bb.setFromObject(body);
+        var c = bb.getCenter(new T.Vector3());
+        body.position.set(-c.x, -bb.min.y, -c.z);
+    }
+    // A Meshy model (explainer_models3d: a textured mesh from Meshy's text-to-3D), carried once
+    // per page in film.meshes: positions 16-bit over the model's box, normals 8-bit, UVs 16-bit
+    // over their own box, the base colour texture a JPEG data URI (glTF UVs: no flip).
+    var MESHES = film.meshes || {}, MESH_GEO = {};
+    function b64u8(str) {
+        var bin = atob(str || ''), n = bin.length, u = new Uint8Array(n);
+        for (var i = 0; i < n; i++) u[i] = bin.charCodeAt(i);
+        return u;
+    }
+    function meshGeo(key, i, p, box) {
+        var id = key + ':' + i;
+        if (MESH_GEO[id]) return MESH_GEO[id];
+        var n = p.n, k, q = new Int16Array(b64u8(p.pos).buffer), pos = new Float32Array(n * 3);
+        var lo = [box[0], box[1], box[2]], ext = [box[3] - box[0], box[4] - box[1], box[5] - box[2]];
+        for (k = 0; k < n * 3; k++) pos[k] = lo[k % 3] + ((q[k] + 32767) / 65534) * ext[k % 3];
+        var geo = new T.BufferGeometry();
+        geo.setAttribute('position', new T.BufferAttribute(pos, 3));
+        if (p.nrm) {
+            var qn = new Int8Array(b64u8(p.nrm).buffer), nr = new Float32Array(n * 3);
+            for (k = 0; k < n * 3; k++) nr[k] = qn[k] / 127;
+            geo.setAttribute('normal', new T.BufferAttribute(nr, 3));
+        }
+        if (p.uv && p.uvbox) {
+            var qu = new Uint16Array(b64u8(p.uv).buffer), ub = p.uvbox, uv = new Float32Array(n * 2);
+            for (k = 0; k < n * 2; k++) {
+                uv[k] = k % 2 ? ub[1] + (qu[k] / 65535) * (ub[3] - ub[1]) : ub[0] + (qu[k] / 65535) * (ub[2] - ub[0]);
+            }
+            geo.setAttribute('uv', new T.BufferAttribute(uv, 2));
+        }
+        var ib = b64u8(p.idx).buffer;
+        geo.setIndex(new T.BufferAttribute(p.i32 ? new Uint32Array(ib) : new Uint16Array(ib), 1));
+        if (!p.nrm) geo.computeVertexNormals();
+        MESH_GEO[id] = geo;
+        return geo;
+    }
+    function buildMesh(m) {
+        var data = MESHES[m.mesh];
+        if (!data || !data.prims || !data.prims.length || !data.box) return null;
+        var g = new T.Group(), body = new T.Group();
+        g.add(body);
+        data.prims.forEach(function (p, i) {
+            var tex = null;
+            if (p.tex && p.uv) {
+                tex = picTex(p.tex);
+                tex.flipY = false;
+            }
+            var material = new T.MeshStandardMaterial({
+                color: tex ? 0xffffff : srgb(p.color || '#cfcfcf'), map: tex,
+                metalness: +p.metal || 0, roughness: p.rough == null ? 0.7 : +p.rough,
+                side: p.two ? T.DoubleSide : T.FrontSide
+            });
+            var mesh = new T.Mesh(meshGeo(m.mesh, i, p, data.box), material);
+            mesh.castShadow = true;
+            mesh.receiveShadow = true;
+            body.add(mesh);
+        });
+        fitBody(body, m.span);
+        return { g: g, spin: m.motion === 'spin' ? body : null };
+    }
     var KIT = {
         bot: function (o, i) {
             var g = new T.Group(), c = hexOr(o.color, BOT_COLORS[i % BOT_COLORS.length]), top = 1.0, faceY = 0.58;
@@ -2978,6 +3271,28 @@
             [-0.95, 0.95].forEach(function (x) { cyl(0.03, 0.03, 1.5, 0x94a3b8, x, 0.75, 0, g, 8); });
             box(2.2, 1.3, 0.06, 0xcbd5e1, 0, 1.25, 0, g);
             plate(2.1, 1.2, boardTex(o.text || '', '#fbfdff', '#1e3a8a', 512, 292, 70), 0, 1.25, 0.032, g);
+            return { g: g };
+        },
+        // A custom model of a named thing from the script (explainer_models3d): Meshy's textured
+        // mesh, else Claude's part model; until one is made, a plain crate stands in for it.
+        model: function (o, seed) {
+            if (o.model && o.model.mesh) {
+                var mm = buildMesh(o.model);         // Meshy's textured model
+                if (mm) return mm;
+            }
+            if (o.model && o.model.parts && o.model.parts.length) return buildModel(o.model);
+            return KIT.box(o, seed);
+        },
+        // A stat plate (user 2026-12-02, after JoshSullivanSpace's "10 PLANNED PADS"): a dark
+        // slab on two short legs, a big number over a small caption ("125,000 | ACRES").
+        plate: function (o) {
+            var g = new T.Group();
+            var parts = String(o.text || '').split('|');
+            var big = (parts[0] || '').trim(), small = parts.slice(1).join(' ').trim();
+            box(0.08, 0.5, 0.08, 0x3a3f45, -0.7, 0.25, -0.02, g);
+            box(0.08, 0.5, 0.08, 0x3a3f45, 0.7, 0.25, -0.02, g);
+            box(1.9, 0.86, 0.1, 0x23272c, 0, 0.88, 0, g);
+            plate(1.82, 0.78, statTex(big, small), 0, 0.88, 0.052, g);
             return { g: g };
         },
         sign: function (o) {
@@ -3899,6 +4214,10 @@
         }
         if (LOOK === 'tilt') stageBlur(ctx, pack.gl, [[0, 110, 16], [930, 150, 22]], dive);
         if (LOOK === 'tabletop') stageBlur(ctx, pack.gl, [[0, 70, 8], [1010, 70, 10]], dive);
+        if (LOOK === 'model-world') {
+            stageBlur(ctx, pack.gl, [[0, 120, 7], [960, 120, 9]], dive);
+            updateModelCorner(t, dive);
+        }
         var m = surfaceMatrix(cam, dive >= 0.999);
         surfaceT = m.t;
         surfaceShow = m.show && !stage.wmHide;
