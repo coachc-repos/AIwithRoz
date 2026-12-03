@@ -4235,6 +4235,14 @@
                         <select id="xvSetupLook" class="xv-input" style="width:auto; height:34px;" title="The overall style. Waves is the usual look; the board and 3D looks redraw the same slides. An open video can switch looks at the top of its Slides tab."><option value="waves" selected>look: waves (usual)</option><option value="whiteboard">look: whiteboard</option><option value="chalkboard">look: chalkboard</option><option value="sketchnote">look: sketchnote</option><option value="marker">look: marker on paper</option><option value="tilt">look: tilt-shift miniature (3D)</option><option value="island">look: low-poly island (3D)</option><option value="tabletop">look: tabletop (3D)</option><option value="popup">look: paper pop-up (3D)</option><option value="brick-toy">look: brick toy (3D)</option><option value="glass-product">look: glass product render (3D)</option><option value="memphis-diorama">look: Memphis diorama (3D)</option><option value="isometric-picture-book">look: isometric people scene (3D)</option><option value="crayon-world">look: crayon world (3D)</option></select>
                     </div>
                     <div id="xvHostNote" style="font-size:0.75em; color:#64748b; margin-bottom:14px;"></div>
+                    <span class="xv-label">Credibility bumper <span style="color:#64748b; font-weight:normal;">(Roz, just before the intro with the music. On by default. About 10 seconds.)</span></span>
+                    <div style="display:flex; align-items:center; gap:8px; margin:6px 0;">
+                        <select id="xvCredOn" class="xv-input" style="width:auto; height:34px;" title="Play the credibility bumper before the intro">
+                            <option value="on" selected>On</option>
+                            <option value="off">Off</option>
+                        </select>
+                    </div>
+                    <textarea id="xvCredText" class="xv-input" rows="3" style="width:100%; max-width:760px; box-sizing:border-box; margin-bottom:14px; font-family:inherit;">I'm Roz. After 40 plus years combined at the world's top software companies, my husband and I are here to cut through the AI noise.</textarea>
                     <div style="display:flex; align-items:center; gap:10px; margin-bottom:6px;">
                         <span class="xv-label" style="margin:0;">Logos <span style="color:#64748b; font-weight:normal;">(from <code id="xvImagesDir" style="color:#60a5fa;"></code>; ticked files are offered to Claude by brand name)</span></span>
                         <span style="flex:1;"></span>
@@ -13517,10 +13525,21 @@ Thank you for watching!`;
             _xvShow('work');
             await xvRefresh();
             await _xvSubscribeMaybe();
+            await _xvCredibilityMaybe();
         }
         // 🔔 The subscribe ask (user 2026-12-02): a video shown here without its subscribe
         // slide, or without its voice yet, gets them (one short ElevenLabs request). Only the
         // dialog asks, once per video and version, when it opens the video or a build ends.
+        async function _xvCredibilityMaybe() {
+            const s = _xv.state || {}, c = s.credibility || {};
+            if (!s.current || c.saved || (s.job && s.job.status === 'running')) return;
+            const key = _xv.pid + '|' + s.current;
+            _xv.credAsked = _xv.credAsked || {};
+            if (_xv.credAsked[key]) return;
+            _xv.credAsked[key] = true;
+            await _xvPost(_xvApi('/credibility'), { action: 'ensure' }).then(_xvApply).catch(() => {});
+        }
+
         async function _xvSubscribeMaybe() {
             const s = _xv.state || {}, sb = s.subscribe;
             if (!sb || !sb.on || (sb.id && sb.voiced) || !s.current || (s.job && s.job.status === 'running')) return;
@@ -13660,8 +13679,11 @@ Thank you for watching!`;
             const share = document.getElementById('xvHostShare').value;
             const visual = document.getElementById('xvVisual').value;
             const transitionMode = (document.getElementById('xvTransition') || {}).value || 'full';
+            const credOn = (document.getElementById('xvCredOn') || {}).value !== 'off';
+            const credText = (document.getElementById('xvCredText') || {}).value || '';
             const d = await _xvPost('/api/explainer/start', { voiceover: audio, script: script, text: extractHeyGenSection(script) || '', logos: logos,
-                test: test, presenter: presenter, share: share, visual_style: visual, film_look: (document.getElementById('xvSetupLook') || document.getElementById('xvFilmLook') || {}).value || 'waves', transition_mode: transitionMode, comprehension: (document.getElementById('xvComprehension') || {}).value || 'on' });
+                test: test, presenter: presenter, share: share, visual_style: visual, film_look: (document.getElementById('xvSetupLook') || document.getElementById('xvFilmLook') || {}).value || 'waves', transition_mode: transitionMode, comprehension: (document.getElementById('xvComprehension') || {}).value || 'on',
+                credibility_on: credOn, credibility_text: credText });
             if (!d.success) {
                 btn.disabled = false;
                 _xvStatus('❌ ' + _xvEsc(d.error || 'Could not start.') + (d.needs_key ? ' <a href="#" onclick="closeExplainerModal(); openApiKeysModal(); return false;">🔑 API Keys</a>' : ''), '#f87171');
@@ -13690,7 +13712,7 @@ Thank you for watching!`;
             if (running && !_xv.poll) _xv.poll = setInterval(xvRefresh, 2000);
             if (!running && _xv.poll) { clearInterval(_xv.poll); _xv.poll = null; }
             // A build just ended: its subscribe slide gets its voice now.
-            if (prev && prev.job && prev.job.status === 'running' && !(d.job && d.job.status === 'running')) _xvSubscribeMaybe();
+            if (prev && prev.job && prev.job.status === 'running' && !(d.job && d.job.status === 'running')) { _xvSubscribeMaybe(); _xvCredibilityMaybe(); }
         }
 
         function _xvRenderState(prev) {
@@ -13735,7 +13757,7 @@ Thank you for watching!`;
                 // place = the Clip spot menu: a new spot moves the clip, so the preview reloads.
                 const yclips = ((s.youtube || {}).clips || []).map(c => [c.id, c.slide, c.audio, c.place, c.file, c.start, c.end, c.status, c.volume_db || 0]);
                 const articlesKey = (s.articles || []).map(a => [a.id, a.slide, a.chosen, a.file, a.ocr, a.spot || '']);
-                const key = s.current + '|' + JSON.stringify([s.values, s.logo_choices, s.logos, s.span, s.visual_style, s.film_look, s.transition_mode, s.gap_fx, s.bookends, s.clock, yclips, articlesKey, s.emphasis, s.photos, _xvShownPictures(s), s.slide_spots, s.inserts, s.host && [s.host.created, s.host.focus, s.host.sections], s.scenes3d && [s.scenes3d.ready, s.scenes3d.stale, s.scenes3d.picks, s.scenes3d.stamp], s.comprehension]);
+                const key = s.current + '|' + JSON.stringify([s.values, s.logo_choices, s.logos, s.span, s.visual_style, s.film_look, s.transition_mode, s.gap_fx, s.bookends, s.clock, yclips, articlesKey, s.emphasis, s.photos, _xvShownPictures(s), s.slide_spots, s.inserts, s.host && [s.host.created, s.host.focus, s.host.sections], s.scenes3d && [s.scenes3d.ready, s.scenes3d.stale, s.scenes3d.picks, s.scenes3d.stamp], s.comprehension, s.credibility]);
                 if (key !== _xv.frameKey) {
                     _xv.frameKey = key;
                     document.getElementById('xvFrame').src = _xvApi('/preview?' + _xvQ() + '&v=' + s.current + '&_=' + Date.now());
@@ -15710,7 +15732,7 @@ Thank you for watching!`;
                 const move = m.kind === 'intro' ? '<button class="xv-btn small" onclick="event.stopPropagation(); xvBookMove(\'earlier\')">↑</button><button class="xv-btn small" onclick="event.stopPropagation(); xvBookMove(\'later\')">↓</button>' : '';
                 return gapChip(list[i - 1], m) + '<div class="xv-slide' + (cur && cur.id === m.id ? ' cur' : '') + '" data-id="' + _xvEsc(m.id) + '" onclick="xvGoSlide(this.dataset.id)">'
                     + '<input type="checkbox" ' + (_xv.selected.has(m.id) ? 'checked ' : '') + 'onclick="event.stopPropagation(); xvToggleSlide(this.parentNode.dataset.id, this.checked)">'
-                    + '<div style="flex:1; min-width:0;"><div><strong style="color:#e2e8f0;">' + _xvEsc(m.kind === 'intro' ? 'Intro' : m.kind === 'end' ? 'End clip' : m.kind === 'video' ? 'Video slide' : m.role === 'subscribe' ? '🔔 Subscribe' : m.new_slide ? 'New slide' : m.id) + '</strong> · ' + _xvFmt(m.t0) + '–' + _xvFmt(m.t1)
+                    + '<div style="flex:1; min-width:0;"><div><strong style="color:#e2e8f0;">' + _xvEsc(m.kind === 'credibility' || m.role === 'credibility' ? 'Credibility' : m.kind === 'intro' ? 'Intro' : m.kind === 'end' ? 'End clip' : m.kind === 'video' ? 'Video slide' : m.role === 'subscribe' ? '🔔 Subscribe' : m.new_slide ? 'New slide' : m.id) + '</strong> · ' + _xvFmt(m.t0) + '–' + _xvFmt(m.t1)
                     + ' · ' + (icon[m.kind] || (m.kind === 'intro' ? '🎬' : m.kind === 'end' ? '🏁' : '')) + ' ' + _xvEsc(m.kind) + (m.section ? ' · <span style="color:#64748b;">' + _xvEsc(m.section) + '</span>' : '')
                     + (major.length ? ' <span style="color:#fbbf24;">⚠️ ' + major.length + '</span>' : '') + (move ? ' <span style="float:right; display:inline-flex; gap:4px;">' + move + '</span>' : '') + '</div>'
                     + ctlRow(m) + cueLine(m)
@@ -15727,7 +15749,7 @@ Thank you for watching!`;
             const s = _xv.state || {};
             // Rebuilt only when the clips change (the layout check and the preview's
             // slide changes call this often); a player that stays is kept playing.
-            const key = JSON.stringify([s.id, s.bookends || {}, s.subscribe || {}]);
+            const key = JSON.stringify([s.id, s.bookends || {}, s.subscribe || {}, s.credibility || {}]);
             if (key === _xv.bookKey && el.childElementCount) return;
             _xv.bookKey = key;
             const row = (kind, title) => {
@@ -15770,7 +15792,25 @@ Thank you for watching!`;
                     + '<div style="margin-top:6px; color:#94a3b8; font-size:0.78em;">The words new videos start with (this video’s words are in its box in the slide list):</div>'
                     + '<textarea class="xv-input" id="xvSubDefault" rows="2" style="width:100%; box-sizing:border-box; margin-top:4px;" onblur="xvSubscribeDefault(this.value)">' + _xvEsc(sb.default_text || '') + '</textarea></div>';
             };
-            _xvKeepPlayers(el, () => { el.innerHTML = row('intro', 'Intro video · after the hook') + row('end', 'End clip · after the last slide') + subRow(); });
+            const credRow = () => {
+                const c = s.credibility || {};
+                const on = c.saved ? c.on !== false : true;
+                const mode = c.mode || (on ? 'fallback' : 'off');
+                const how = mode === 'file' ? 'Uploaded clip' : mode === 'presenter' ? 'Roz presenter clip' : mode === 'off' ? 'Off for this video' : 'Narrated slide (40+ years) until a presenter clip is made';
+                return '<div class="xv-item" style="margin-bottom:8px;"><div style="font-weight:700; color:#e2e8f0; margin-bottom:4px;">Credibility bumper · just before the intro</div>'
+                    + '<div class="xv-sec" style="flex-wrap:wrap; align-items:center;">'
+                    + '<select class="xv-input" title="Play Roz before the intro" onchange="xvCredibilitySet({on: this.value === \'on\'})">'
+                    + '<option value="on"' + (on ? ' selected' : '') + '>On</option><option value="off"' + (on ? '' : ' selected') + '>Off</option></select>'
+                    + '<span style="color:#94a3b8; font-size:0.8em;">' + _xvEsc(how) + '</span></div>'
+                    + (on ? '<textarea class="xv-input" id="xvCredEpisode" rows="3" style="width:100%; box-sizing:border-box; margin-top:6px;" onblur="xvCredibilitySet({text: this.value})">' + _xvEsc(c.text || c.default_text || '') + '</textarea>'
+                        + '<div style="display:flex; gap:6px; margin-top:6px; flex-wrap:wrap; align-items:center;">'
+                        + '<button class="xv-btn small" type="button" onclick="xvCredibilityMake()">Make presenter clip</button>'
+                        + '<label class="xv-btn small">Upload a clip<input type="file" accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm,.m4v" style="display:none;" onchange="xvCredibilityUpload(this)"></label>'
+                        + (mode === 'file' ? '<button class="xv-btn small" type="button" onclick="xvCredibilityClear()">Use the generated bumper</button>' : '')
+                        + '<span style="color:#64748b; font-size:0.75em;">' + _xvEsc(c.file_name || '') + '</span></div>' : '')
+                    + '</div>';
+            };
+            _xvKeepPlayers(el, () => { el.innerHTML = row('intro', 'Intro video · after the hook') + credRow() + row('end', 'End clip · after the last slide') + subRow(); });
             ['intro', 'end'].forEach(kind => { const host = document.getElementById('xvScrub-' + kind); if (host) xvMountScrubber(host); });
         }
 
@@ -15991,6 +16031,35 @@ Thank you for watching!`;
                 if (p && p.then) p.then(() => { if (!el._want) { el.pause(); } el.volume = el._vol || 1; }).catch(() => { el._primed = false; el.volume = 1; });
             });
         }
+        function _xvCredEl() {
+            const c = (_xv.state || {}).credibility || {};
+            const w = ((_xv.state || {}).clock || {}).credibility;
+            if (!c.on || !w) return null;
+            const url = c.mode === 'file' ? (c.file_url || '')
+                : (c.talk_preview ? _xvApi('/file?' + _xvQ() + '&path=' + encodeURIComponent(c.talk_preview)) : '');
+            if (!url) return null;
+            _xv.credEl = _xv.credEl || new Audio();
+            const el = _xv.credEl;
+            el.preload = 'auto';
+            if (el._src !== url) { el._src = url; el.src = url; }
+            el.muted = !!_xv.muted;
+            el._win = w;
+            return el;
+        }
+        function _xvCredSound(t, playing) {
+            const el = _xvCredEl();
+            if (!el) {
+                if (_xv.credEl && !_xv.credEl.paused) _xv.credEl.pause();
+                return;
+            }
+            const w = el._win;
+            const on = !!(playing && t >= w.wall0 && t < w.wall1);
+            el._want = on;
+            if (!on) { if (!el.paused) el.pause(); return; }
+            const local = Math.max(0, t - w.wall0);
+            if (el.readyState > 0 && Math.abs((el.currentTime || 0) - local) > 0.3) el.currentTime = local;
+            if (el.paused && local < (el.duration || 1e9) - 0.05) el.play().catch(() => {});
+        }
         function _xvBookSound(t, playing) {
             const s = _xv.state || {}, c = s.clock || {}, books = s.bookends || {};
             ['intro', 'end'].forEach(kind => {
@@ -16017,6 +16086,7 @@ Thank you for watching!`;
             if (_xvHasBookend()) {
                 _xvBookPrime();
                 _xvTalkPrime();
+                _xvCredEl();
                 _xv.playing = true;
                 _xv.wallStamp = performance.now();
                 _xvPlayBtn(true);
@@ -16061,6 +16131,7 @@ Thank you for watching!`;
             }
             _xvBookSound(_xv.t, true);
             _xvTalkSound(_xv.t, true);
+            _xvCredSound(_xv.t, true);
             _xvSfxPlay(_xv.sfxAt == null ? _xv.t : _xv.sfxAt, _xv.t);
             _xv.sfxAt = _xv.t;
             xvSeek(_xv.t);
@@ -16074,6 +16145,7 @@ Thank you for watching!`;
             _xv.playing = false;
             _xvBookSound(_xv.t, false);
             _xvTalkSound(_xv.t, false);
+            _xvCredSound(_xv.t, false);
             _xvPlayBtn(false);
             const fr = document.getElementById('xvFrame');
             if (was && fr && fr.contentWindow) fr.contentWindow.postMessage({ xv: 'seek', t: _xv.t, playing: false, muted: !!_xv.muted }, '*');
@@ -16868,6 +16940,28 @@ Thank you for watching!`;
                 if (_xv.actx.state === 'suspended') _xv.actx.resume().catch(() => {});
                 return 1;
             } catch (e) { return Math.min(1, lin); }
+        }
+        async function xvCredibilitySet(fields) {
+            await _xvApply(await _xvPost(_xvApi('/credibility'), fields || {}));
+        }
+        async function xvCredibilityMake() {
+            await _xvApply(await _xvPost(_xvApi('/credibility'), { action: 'make' }));
+        }
+        async function xvCredibilityClear() {
+            await _xvApply(await _xvPost(_xvApi('/credibility'), { action: 'clear_file' }));
+        }
+        async function xvCredibilityUpload(input) {
+            const file = input.files && input.files[0];
+            input.value = '';
+            if (!file) return;
+            const fd = new FormData();
+            fd.append('file', file);
+            fd.append('title', _xv.title);
+            let d;
+            try { d = await (await fetch(_xvApi('/credibility-file'), { method: 'POST', body: fd })).json(); }
+            catch (e) { d = { success: false, error: e.message }; }
+            if (!d.success) { _xvStatus(d.error || 'Upload failed.', '#f87171'); return; }
+            await _xvApply(d);
         }
         async function xvBookMove(dir) { await _xvApply(await _xvPost(_xvApi('/bookend'), { kind: 'intro', move: dir })); }
         async function xvBookUpload(kind, input, channel) {
