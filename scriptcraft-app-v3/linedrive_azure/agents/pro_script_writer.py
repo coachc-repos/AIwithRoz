@@ -479,6 +479,14 @@ def build_pro_user_message(title: str, brief: str = "", quotes: Optional[list] =
             "the structure, the chapter closes, and the packaging:\n\n"
             f"<channel_playbook>\n{playbook}\n</channel_playbook>"
         )
+    # The channel's script rules (user 2026-12-02), from agent_instructions/channel_performance.toml:
+    # a cold open of 10 seconds that states the claim, the opposing view named early, every
+    # number attributed, and a verdict plus a named reason to subscribe or watch next.
+    try:
+        from . import channel_performance as _cp
+        ref_block += "\n\n" + _cp.script_rules()
+    except Exception:  # noqa: BLE001 - a broken config must not stop a script
+        pass
     # v3: the date, so "a real signal from today" means today. The brief (now
     # written with web search) carries the current facts; anything already
     # underway is news, not a prediction.

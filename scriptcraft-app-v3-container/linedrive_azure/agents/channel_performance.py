@@ -1,0 +1,827 @@
+"""Channel performance leans for ideas, titles and scripts (user, 2026-12-02):
+"Update the episode idea generator and the script pipeline so every idea is
+distinctive, provocative and backed by what has actually performed on the AI with
+Roz channel ... Treat these as leans, not proof, and keep all weights and thresholds
+in one editable config file."
+
+The config is agent_instructions/channel_performance.toml. This module reads it and
+gives the app:
+- ideas_block(mode), IDEA_FIELDS: what the idea writers are told and must return;
+- title_rules(), title_problems(), script_rules(), cold_open_words(): the rules for
+  every title writer and script writer;
+- the scoring call's prompt and schema, and apply_scores(): five scores 0-5
+  (tension, distinctiveness, substance, searchability, verifiability), the cutoff,
+  and "unverified" ideas (they never go to scripting);
+- feedback_run(): the Studio exports read, per-video measures, the weights nudged
+  toward what is winning (written into the file's LEARNED WEIGHTS block), and
+  videos flagged whose angle was not distinct enough.
+"""
+from __future__ import annotations
+
+import copy
+import csv
+import glob
+import json
+import logging
+import math
+import os
+import re
+import time
+from typing import Callable, Optional
+
+logger = logging.getLogger(__name__)
+
+_HERE = os.path.dirname(os.path.abspath(__file__))
+DEFAULT_PATH = os.path.normpath(os.path.join(_HERE, "..", "..", "agent_instructions", "channel_performance.toml"))
+DIMENSIONS = ("tension", "distinctiveness", "substance", "searchability", "verifiability")
+WPM = 175                       # the voice's pace (linedrive_azure.speaking_pace.HEYGEN_WPM)
+LEARNED_BEGIN = "# ---- LEARNED WEIGHTS"
+LEARNED_END = "# ---- END LEARNED WEIGHTS ----"
+
+# Used when the file is missing or cannot be read, so ideas still come back.
+DEFAULTS: dict = {
+    "source": {"summary": "YouTube Studio, June 5 to Dec 1, 2026: 29 videos, 5,046 views, 63,722 impressions, 2.4% CTR",
+               "average_views": 174},
+    "traffic": [],
+    "lessons": {"items": []},
+    "scoring": {"enabled": True, "effort": "medium", "cutoff": 60, "min_tension": 3, "min_distinctiveness": 3,
+                "min_verifiability": 3, "same_take_reject": 5, "search_ideas": 20, "search_results": 5,
+                "sort_by_score": True, "show_best_if_none_pass": 3,
+                "weights": {"tension": 0.25, "distinctiveness": 0.25, "substance": 0.2, "searchability": 0.15,
+                            "verifiability": 0.15}},
+    "tension": {"what": "A named person, company or number set against a belief viewers hold.", "low": ""},
+    "distinctiveness": {"what": "Roz takes a side nobody on the first page of YouTube results has.", "signature": "",
+                        "low": ""},
+    "substance": {"what": "A specific report, number, test or demo the video walks through.", "low": ""},
+    "searchability": {"what": "The title contains an exact phrase people type.", "low": ""},
+    "verifiability": {"what": "Every claim has a real, linked, checkable source.", "low": ""},
+    "truth": {"payoff_seconds": 60, "rules": []},
+    "titles": {"rule": "Put the claim, the conflict or the surprising number in the title.", "options": 2,
+               "thumbnail_max_words": 4,
+               "banned_phrases": ["Explained", "Myths vs Facts", "Myth vs Fact", "What Is the Difference",
+                                  "What's the Difference", "Step-by-Step", "Beginner's Guide", "Beginners Guide",
+                                  "Complete Guide"],
+               "banned_why": "", "format_words": ["Explainer", "Tutorial", "Scorecard"], "tutorial_rule": ""},
+    "script": {"cold_open_seconds": 10, "rules": [], "recurring": []},
+    "formats": {"report_breakdown_share": 0.5, "tutorial_share_max": 0.2, "skills_series_max": 0, "report_examples": []},
+    "feedback": {"enabled": True, "data_dir": "/workspace/yt-research/data",
+                 "videos_globs": ["roz_studio_videos_180d_*.csv", "roz_studio_videos_*.csv"],
+                 "browse_globs": ["roz_browse_impressions_180d_*.csv"], "min_videos": 8, "min_impressions": 100,
+                 "step": 0.5, "max_change": 0.05, "flag_suggested_share": 0.7, "flag_ctr": 1.5,
+                 "winning": {"ctr": 0.3, "views_per_impression": 0.2, "browse_share": 0.3, "subs_per_100_views": 0.2}},
+}
+
+_cache: dict = {"key": None, "cfg": None}
+
+
+def path() -> str:
+    return os.environ.get("SCRIPTCRAFT_CHANNEL_PERFORMANCE_FILE") or DEFAULT_PATH
+
+
+def _merge(base: dict, over: dict) -> dict:
+    out = copy.deepcopy(base)
+    for k, v in (over or {}).items():
+        out[k] = _merge(out[k], v) if isinstance(v, dict) and isinstance(out.get(k), dict) else v
+    return out
+
+
+def load() -> dict:
+    """The config (the file over DEFAULTS), read again whenever the file changes."""
+    p = path()
+    try:
+        key = (p, os.path.getmtime(p), os.path.getsize(p))
+    except OSError:
+        key = (p, None, None)
+    if _cache["key"] == key and _cache["cfg"] is not None:
+        return _cache["cfg"]
+    cfg = copy.deepcopy(DEFAULTS)
+    if key[1] is not None:
+        try:
+            import tomllib
+            with open(p, "rb") as f:
+                cfg = _merge(DEFAULTS, tomllib.load(f))
+        except Exception as e:  # noqa: BLE001 - a typo in the file must not stop the ideas
+            logger.warning(f"⚠️ {os.path.basename(p)} could not be read ({e}); using the built-in leans")
+    _cache.update(key=key, cfg=cfg)
+    return cfg
+
+
+def _num(v, default: float) -> float:
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return default
+
+
+def base_weights(cfg: Optional[dict] = None) -> dict:
+    s = (cfg or load())["scoring"]
+    w = {d: max(0.0, _num((s.get("weights") or {}).get(d), DEFAULTS["scoring"]["weights"][d])) for d in DIMENSIONS}
+    total = sum(w.values()) or 1.0
+    return {d: v / total for d, v in w.items()}
+
+
+def weights(cfg: Optional[dict] = None) -> dict:
+    """The weights in use: the feedback loop's learned weights when it has written
+    them (and is on), otherwise the base weights."""
+    c = cfg or load()
+    learned = (c["scoring"].get("learned") or {})
+    if (c.get("feedback") or {}).get("enabled", True) and all(d in learned for d in DIMENSIONS):
+        w = {d: max(0.0, _num(learned[d], 0.0)) for d in DIMENSIONS}
+        total = sum(w.values())
+        if total > 0:
+            return {d: v / total for d, v in w.items()}
+    return base_weights(c)
+
+
+def _clamp(v, lo: int = 0, hi: int = 5) -> int:
+    try:
+        return min(hi, max(lo, int(round(float(v)))))
+    except (TypeError, ValueError):
+        return lo
+
+
+def total_score(scores: dict, cfg: Optional[dict] = None) -> int:
+    """0-100 from the five 0-5 scores and the weights."""
+    w = weights(cfg)
+    return int(100 * sum(w[d] * _clamp(scores.get(d)) / 5 for d in DIMENSIONS) + 0.5 + 1e-9)
+
+
+def cold_open_words(cfg: Optional[dict] = None) -> int:
+    """How many spoken words fit in the cold open (cold_open_seconds at the voice's pace)."""
+    secs = _num((cfg or load())["script"].get("cold_open_seconds"), 10)
+    return max(8, int(secs * WPM / 60))
+
+
+# ---- titles ---------------------------------------------------------------
+
+def _norm(s: str) -> str:
+    s = re.sub(r"[-‐‑–—_/]+", " ", str(s or "").lower()).replace("’", "'")
+    return " " + re.sub(r"[^a-z0-9' ]+", " ", s).strip() + " "
+
+
+def title_problems(title: str, cfg: Optional[dict] = None) -> list:
+    """What a title breaks: ['uses "Explained"', 'names the format "Tutorial"']."""
+    t = (cfg or load())["titles"]
+    text = re.sub(r"\s+", " ", _norm(title))
+    out = []
+    for p in t.get("banned_phrases") or []:
+        if re.sub(r"\s+", " ", _norm(p)) in text:
+            out.append(f'uses "{p}"')
+    for w in t.get("format_words") or []:
+        if re.search(r"\b" + re.escape(str(w).lower()) + r"s?\b", text):
+            out.append(f'names the format "{w}"')
+    return out
+
+
+def _bullets(items) -> str:
+    return "\n".join(f"- {x}" for x in items or [] if str(x).strip())
+
+
+def data_lines(cfg: Optional[dict] = None) -> str:
+    """The Studio data as prompt lines: the summary, traffic sources and the lessons."""
+    c = cfg or load()
+    lines = [f"{c['source'].get('summary')}. These are leans, not proof."]
+    traffic = [t for t in c.get("traffic") or [] if isinstance(t, dict)]
+    if traffic:
+        lines.append("Impressions by source: " + "; ".join(
+            f"{t.get('source')} {int(_num(t.get('impressions'), 0)):,} ({_num(t.get('ctr'), 0):g}% CTR)" for t in traffic)
+            + ". Browse (the home feed) is what scales the best videos.")
+    lines += [str(x) for x in (c.get("lessons") or {}).get("items") or []]
+    return "\n".join(f"- {x}" for x in lines)
+
+
+def title_rules(cfg: Optional[dict] = None) -> str:
+    """The title rules for any title writer, from the config."""
+    c = cfg or load()
+    t = c["titles"]
+    banned = ", ".join(f'"{p}"' for p in t.get("banned_phrases") or [])
+    fmt = ", ".join(str(w).lower() for w in t.get("format_words") or [])
+    lines = [f"CHANNEL TITLE RULES (from {c['source'].get('summary')}; leans, not proof):",
+             f"- {t.get('rule')} A named person, company or number plus a claim someone could argue with won the home "
+             "feed (\"Musk Will Win the AI Race - Here is Why\": 5.9% browse CTR, the top video).",
+             "- Pair the claim with a searchable noun people type: the model, the report, the tool or the person."]
+    if banned:
+        lines.append(f"- Never use these in a title: {banned}. {t.get('banned_why') or ''}".rstrip())
+    if fmt:
+        lines.append(f"- Keep the format name ({fmt}) in the description, not in the title.")
+    if t.get("tutorial_rule"):
+        lines.append(f"- {t['tutorial_rule']}")
+    lines.append("- Promise only what the video pays off in its first minute: no exaggeration it cannot back up.")
+    return "\n".join(lines)
+
+
+def truth_rules(cfg: Optional[dict] = None) -> str:
+    c = cfg or load()
+    return "PROVOCATIVE, NOT MISLEADING (hard rules):\n" + _bullets((c.get("truth") or {}).get("rules"))
+
+
+def script_rules(cfg: Optional[dict] = None, with_truth: bool = True, teaching: bool = False) -> str:
+    """The channel's script rules for every script writer (Pro, agents, briefs). teaching:
+    the subset for a teaching video (no side to argue): the cold open, the payoff in the
+    first minute, every number attributed, and a named reason to watch the next video."""
+    c = cfg or load()
+    s = c["script"]
+    if teaching:
+        return ("CHANNEL SCRIPT RULES for this teaching video:\n"
+                f"- The first {cold_open_words(c)} spoken words (about {_num(s.get('cold_open_seconds'), 10):g} seconds) "
+                "state what the viewer will learn and why it matters, with nothing before them (no intro, logo or "
+                "\"welcome back\").\n"
+                "- Deliver what the title promises within the first 60 seconds.\n"
+                "- Attribute every number to its source, on screen and in the VERIFY notes. No invented numbers or quotes.\n"
+                "- End with a recap and one named reason to subscribe or to watch a named next video, not a generic ask.")
+    rec = [str(x) for x in s.get("recurring") or [] if str(x).strip()]
+    out = ["CHANNEL SCRIPT RULES (from what has performed on the channel; they come before format examples):",
+           _bullets(s.get("rules")),
+           f"- The cold open is the first {cold_open_words(c)} spoken words (about {_num(s.get('cold_open_seconds'), 10):g} "
+           "seconds): they state the claim or the stake, and nothing comes before them (no intro, logo, \"welcome back\" "
+           "or \"in this video\"). The rest of the hook may follow with its proof points."]
+    if rec:
+        out.append("- Recurring formats (" + ", ".join(f'"{r}"' for r in rec) + ") keep their shape, but each episode "
+                   "has ONE provocative through-line, stated in the title and the cold open, not a list of topics.")
+    if with_truth:
+        out.append(truth_rules(c))
+    return "\n".join(x for x in out if x)
+
+
+# ---- the idea prompt --------------------------------------------------------
+
+def _dim_lines(c: dict) -> str:
+    out = []
+    for d in DIMENSIONS:
+        sec = c.get(d) or {}
+        out.append(f"  • {d.upper()}: {sec.get('what')}" + (f" {sec['signature']}" if sec.get("signature") else ""))
+    return "\n".join(out)
+
+
+def format_counts(n: int = 10, cfg: Optional[dict] = None) -> tuple:
+    f = (cfg or load())["formats"]
+    reports = int(math.ceil(_num(f.get("report_breakdown_share"), 0.5) * n - 1e-9))
+    tutorials = int(math.floor(_num(f.get("tutorial_share_max"), 0.2) * n + 1e-9))
+    return reports, tutorials
+
+
+def ideas_block(mode: str = "auto", cfg: Optional[dict] = None) -> str:
+    """The leans, the five scores, the hard rules, the title rules and the format mix
+    for the idea prompt. mode: auto, explainer, list or levels (a format the producer
+    picked keeps its shape; the mix is for Auto only)."""
+    c = cfg or load()
+    f = c["formats"]
+    t = c["titles"]
+    out = ["WHAT HAS ACTUALLY PERFORMED ON THIS CHANNEL:", data_lines(c), "",
+           "EVERY idea must be DISTINCTIVE and PROVOCATIVE, and backed by that data. After you answer, the app "
+           "searches YouTube for each idea's title and topic, checks every source link, and scores each idea 0 to 5 "
+           "on these five; an idea under the cutoff is dropped:", _dim_lines(c), "",
+           truth_rules(c), "", title_rules(c), "",
+           f"PACKAGING: {int(_num(t.get('options'), 2))} title options per idea, each a different angle (for Studio's "
+           f"title and thumbnail test), and a thumbnail concept: at most {int(_num(t.get('thumbnail_max_words'), 4))} "
+           "words of text with one face or one object.", "",
+           script_rules(c, with_truth=False)]
+    rec = [str(x) for x in (c["script"].get("recurring") or [])]
+    if mode == "auto":
+        reports, tutorials = format_counts(10, c)
+        rep = "; ".join(f.get("report_examples") or [])
+        mix = ["", "FORMAT MIX for your 10 ideas:",
+               f"  • At least {reports} are breakdowns of a named report or study whose finding contradicts a popular "
+               "belief" + (f" (for example {rep})" if rep else "") + ". Use the newest report or study on the topic.",
+               f"  • At most {tutorials} tutorials, and only when the title promises a result, not a method.",
+               "  • No \"AI Skills for ...\" series ideas." if int(_num(f.get("skills_series_max"), 0)) == 0
+               else f"  • At most {int(_num(f.get('skills_series_max'), 0))} \"AI Skills for ...\" series ideas."]
+        if rec:
+            mix.append("  • A recurring format (" + ", ".join(f'"{r}"' for r in rec) + ") is welcome, with one provocative "
+                       "through-line in its title, not a list of topics.")
+        out += mix
+    elif mode == "explainer":
+        out += ["", "In this teaching batch the tension comes from what the viewer finds out: a surprising number, the "
+                "finding that contradicts what they assume, or the result they get. Roz still gives a verdict on what "
+                "to pick or skip, which is what makes it distinctive. Tutorials promise the result, not the method."]
+    return "\n".join(out) + "\n\n"
+
+
+# What each idea returns (the JSON fields), after "title".
+IDEA_FIELDS = (
+    '  "title_b": a second title option with a different angle (same claim, different hook)\n'
+    '  "thumbnail": {"text": "at most 4 words", "subject": "the one face or object in it"}\n'
+    '  "claim": the claim the video tests, in one sentence\n'
+    '  "opposing": {"who": "who disagrees (a named person, company or the common belief)", "why": "why, and the '
+    'number that settles it for Roz"}\n'
+    '  "cold_open": what Roz says in the first 10 seconds: the claim or the stake, no intro or "welcome back"\n'
+    '  "format": the format name (report breakdown, verdict, news reaction, experiment, tutorial, ...)\n'
+    '  "sources": [{"title": "...", "url": "https://..."}] the real pages the claim stands on, found by your search '
+    '(at least one; never invent one)\n'
+    '  "existing": [{"title": "...", "channel": "..."}] up to 5 of the top YouTube videos already on this title and topic\n'
+    '  "gap": what Roz says that those videos do not, in one line ("Roz\'s verdict: ...")\n'
+    '  "edge": the provocative claim and the fact it stands on, in one line\n'
+    '  "why_beat_median": one line on why this should beat the channel\'s median, tied to the data above (browse, '
+    'search, CTR, a named person or report)\n'
+)
+
+
+# ---- scoring ----------------------------------------------------------------
+
+SCORE_MARK = "IDEA SCORER"
+_SCORES = {"type": "object", "additionalProperties": False, "required": list(DIMENSIONS),
+           "properties": {d: {"type": "integer"} for d in DIMENSIONS}}
+_REASONS = {"type": "object", "additionalProperties": False, "required": list(DIMENSIONS),
+            "properties": {d: {"type": "string"} for d in DIMENSIONS}}
+KINDS = ("report_breakdown", "verdict", "news", "experiment", "recurring", "explainer", "tutorial", "skills_series",
+         "list", "other")
+_ITEM = {
+    "type": "object", "additionalProperties": False,
+    "required": ["index", "kind", "scores", "reasons", "roz_take", "same_take", "action", "new_title", "new_title_b",
+                 "new_claim", "new_cold_open", "new_angle", "new_scores"],
+    "properties": {
+        "index": {"type": "integer"},
+        "kind": {"type": "string", "enum": list(KINDS)},
+        "scores": _SCORES, "reasons": _REASONS,
+        "roz_take": {"type": "string"},
+        "same_take": {"type": "integer"},
+        "action": {"type": "string", "enum": ["keep", "sharpen", "reject"]},
+        "new_title": {"type": "string"}, "new_title_b": {"type": "string"},
+        "new_claim": {"type": "string"}, "new_cold_open": {"type": "string"}, "new_angle": {"type": "string"},
+        "new_scores": _SCORES,
+    },
+}
+SCORE_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["ideas"],
+                "properties": {"ideas": {"type": "array", "items": _ITEM}}}
+
+
+def score_system(fix: bool = True, cfg: Optional[dict] = None) -> str:
+    c = cfg or load()
+    s = c["scoring"]
+    rules = [
+        f"{SCORE_MARK}. You score YouTube video ideas for @AIwithRoz (AI videos for a general audience) against what has "
+        "actually performed on the channel. These are leans, not proof: judge each idea on its merits with them in mind.",
+        data_lines(c), "",
+        "Score every idea 0 (none) to 5 (strong) on each of these, with a one-line reason for each score:",
+        _dim_lines(c),
+        "- For DISTINCTIVENESS, read the TOP YOUTUBE VIDEOS listed under the idea (found by searching its title and topic; "
+        "when none were found, use the ones the idea lists and what you know). roz_take: in one line, what Roz says that "
+        "they do not. same_take: how many of them already say the same thing as the idea.",
+        "- For VERIFIABILITY, read the SOURCES and their link checks: a link that does not open, or a number or quote with "
+        "no source, scores low. Never assume a source exists.",
+        "- kind: what the idea is. report_breakdown = a named report or study; tutorial = the viewer learns a task; "
+        "skills_series = an \"AI Skills for ...\" episode; recurring = a recurring format such as \"5 Moves Elon Made This Week\".",
+        "", truth_rules(c), "", title_rules(c),
+    ]
+    if fix:
+        rules += [
+            "", "THEN FIX THE WEAK ONES:",
+            f"- action \"sharpen\" when tension is below {int(_num(s.get('min_tension'), 3))}, when distinctiveness is below "
+            f"{int(_num(s.get('min_distinctiveness'), 3))}, when {int(_num(s.get('same_take_reject'), 5))} or more of the top "
+            "videos already say the same thing, when a title breaks a title rule, or when a tutorial title promises a "
+            "method. Keep the subject, the facts and the sources; give Roz a side the top videos do not take (\"Roz's "
+            "verdict\" / \"Roz's rule\"). new_title and new_title_b: two titles with different angles. new_claim, "
+            "new_cold_open (at most 10 seconds), new_angle (the format name first, same ending as the old angle). "
+            "Never invent a number, a report or a quote. Score the sharpened version in new_scores.",
+            "- action \"reject\" when no true, distinct version exists.",
+            "- action \"keep\" otherwise; then the new_ fields are \"\" and new_scores are all 0.",
+        ]
+    else:
+        rules += ["", "SCORE ONLY: the creator shaped this idea. action is always \"keep\"; the new_ fields are \"\" and "
+                      "new_scores are all 0."]
+    rules += ["", "Reply with JSON only: {\"ideas\": [one object per idea, with its index]}."]
+    return "\n".join(rules)
+
+
+def _fmt_link(src: dict) -> str:
+    st = src.get("status") or "unchecked"
+    return f"{src.get('title') or src.get('url')} <{src.get('url')}> [{st}]"
+
+
+def score_user(ideas: list, topic: str = "", mode: str = "auto", searched: Optional[dict] = None) -> str:
+    """The ideas for the scorer: each with its fields, its sources and their link checks, and
+    the top YouTube videos found for it (`searched`: {index: [{title, channel, views}]})."""
+    kind = {"explainer": "Explainer / tutorial (teaching videos)", "list": "Ranked list / countdown",
+            "levels": "'N levels of'"}.get(mode, "Auto (any format)")
+    rows = []
+    for i, idea in enumerate(ideas):
+        opp = idea.get("opposing") or {}
+        found = (searched or {}).get(i) or []
+        listed = found or idea.get("existing") or []
+        rows.append(
+            f"[{i}] Title A: {idea.get('title', '')}\n    Title B: {idea.get('title_b', '')}\n"
+            f"    Angle: {idea.get('angle', '')}\n    Claim: {idea.get('claim', '')}\n"
+            f"    Who disagrees: {opp.get('who', '')} — {opp.get('why', '')}\n"
+            f"    Cold open: {idea.get('cold_open', '')}\n    Format: {idea.get('format', '')}\n"
+            + (f"    Edge: {idea['edge']}\n" if idea.get("edge") else "")
+            + (f"    What sets it apart: {idea['gap']}\n" if idea.get("gap") else "")
+            + "    Sources: " + ("; ".join(_fmt_link(s) for s in idea.get("sources") or []) or "NONE") + "\n"
+            + ("    TOP YOUTUBE VIDEOS (searched): " if found else "    Top videos the writer listed: ")
+            + ("; ".join(f'"{v.get("title")}" ({v.get("channel") or "?"}' + (f", {int(v['views']):,} views" if v.get("views") else "")
+                         + ")" for v in listed) or "none found"))
+    return ((f"THE TOPIC THE CREATOR ASKED FOR: {topic}\n" if (topic or "").strip() else "")
+            + f"THIS BATCH'S FORMAT: {kind}\n\nIDEAS:\n" + "\n".join(rows) + f"\n\nScore all {len(ideas)} ideas.")
+
+
+def links_ok(idea: dict) -> bool:
+    """At least one source link opens (or exists behind a paywall or a bot wall)."""
+    return any((s.get("status") in ("ok", "blocked")) for s in idea.get("sources") or [])
+
+
+def apply_scores(ideas: list, reply: dict, fix: bool = True, cfg: Optional[dict] = None) -> tuple:
+    """(ideas, report). Each idea gets "scores" (five 0-5), "reasons", "score" (0-100), "kind",
+    "roz_take", "same_take", "title_issues" and "verified" (False = "unverified": it never goes
+    to scripting); a sharpened one keeps "sharpened_from" (its old title A). With fix, ideas
+    under the cutoff are dropped (if none of a model's pass, its best few come back marked)."""
+    c = cfg or load()
+    s = c["scoring"]
+    cut = int(_num(s.get("cutoff"), 60))
+    mins = {d: int(_num(s.get("min_" + d), 0)) for d in ("tension", "distinctiveness", "verifiability")}
+    same_max = int(_num(s.get("same_take_reject"), 5))
+    by_index = {}
+    for r in (reply or {}).get("ideas") or []:
+        if isinstance(r, dict) and isinstance(r.get("index"), int) and 0 <= r["index"] < len(ideas):
+            by_index.setdefault(r["index"], r)
+    out, dropped = [], []
+    for i, idea in enumerate(ideas):
+        idea = dict(idea)
+        r = by_index.get(i)
+        if not r:
+            idea["title_issues"] = title_problems(idea.get("title", ""), c)
+            idea["verified"] = False
+            idea["verify_note"] = "not scored"
+            out.append(idea)
+            continue
+        action = r.get("action") if fix else "keep"
+        new_title = " ".join(str(r.get("new_title") or "").split()).strip('"“”')[:120]
+        sharpened = action == "sharpen" and bool(new_title) and new_title.lower() != str(idea.get("title", "")).lower()
+        if sharpened:
+            idea["sharpened_from"] = idea.get("title", "")
+            idea["title"] = new_title
+            for f, k, n in (("title_b", "new_title_b", 120), ("claim", "new_claim", 400),
+                            ("cold_open", "new_cold_open", 400), ("angle", "new_angle", 1200)):
+                if str(r.get(k) or "").strip():
+                    idea[f] = " ".join(str(r[k]).split())[:n]
+            sc = {d: _clamp((r.get("new_scores") or {}).get(d)) for d in DIMENSIONS}
+        else:
+            sc = {d: _clamp((r.get("scores") or {}).get(d)) for d in DIMENSIONS}
+        idea["scores"] = sc
+        idea["score"] = total_score(sc, c)
+        idea["reasons"] = {d: " ".join(str((r.get("reasons") or {}).get(d) or "").split())[:200] for d in DIMENSIONS}
+        idea["kind"] = str(r.get("kind") or "")
+        idea["roz_take"] = " ".join(str(r.get("roz_take") or "").split())[:300]
+        idea["same_take"] = max(0, int(_num(r.get("same_take"), 0)))
+        idea["title_issues"] = title_problems(idea["title"], c)
+        ok_links = links_ok(idea)
+        idea["verified"] = ok_links and sc["verifiability"] >= mins["verifiability"]
+        idea["verify_note"] = ("" if idea["verified"] else
+                               "no source link opens" if not ok_links else
+                               f"verifiability {sc['verifiability']}/5 (needs {mins['verifiability']})")
+        below = (idea["score"] < cut or sc["tension"] < mins["tension"]
+                 or sc["distinctiveness"] < mins["distinctiveness"]
+                 or (idea["same_take"] >= same_max and not sharpened))
+        if fix and (action == "reject" or below):
+            idea["below_cutoff"] = True
+            dropped.append(idea)
+        else:
+            out.append(idea)
+    # A model none of whose ideas pass shows its best few, marked, so the producer sees why.
+    keep_n = int(_num(s.get("show_best_if_none_pass"), 3))
+    back = []
+    for src in dict.fromkeys(i.get("source", "") for i in ideas):
+        if not any(i.get("source", "") == src for i in out):
+            back += sorted((d for d in dropped if d.get("source", "") == src), key=lambda d: -d.get("score", 0))[:keep_n]
+    out += back
+    if s.get("sort_by_score", True):
+        order = {src: n for n, src in enumerate(dict.fromkeys(i.get("source", "") for i in ideas))}
+        out.sort(key=lambda i: (order.get(i.get("source", ""), 99), bool(i.get("below_cutoff")),
+                                not i.get("verified", False), -int(i.get("score") or 0)))
+    report = {"scored": sum(1 for i in out if "scores" in i), "sharpened": sum(1 for i in out if i.get("sharpened_from")),
+              "dropped": [d.get("title", "") for d in dropped if d not in back], "shown_below_cutoff": len(back),
+              "unverified": sum(1 for i in out if "scores" in i and not i.get("verified")), "cutoff": cut}
+    return out, report
+
+
+# ---- feedback loop ----------------------------------------------------------
+
+def state_path() -> str:
+    return os.environ.get("SCRIPTCRAFT_CHANNEL_FEEDBACK_STATE") or os.path.join(
+        os.path.expanduser("~"), ".scriptcraft", "channel_feedback.json")
+
+
+def _load_state() -> dict:
+    try:
+        with open(state_path(), encoding="utf-8") as f:
+            d = json.load(f)
+            return d if isinstance(d, dict) else {}
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def _save_state(d: dict) -> None:
+    try:
+        os.makedirs(os.path.dirname(state_path()), exist_ok=True)
+        with open(state_path(), "w", encoding="utf-8") as f:
+            json.dump(d, f, indent=2)
+    except Exception as e:  # noqa: BLE001
+        logger.warning(f"⚠️ Could not save the channel feedback state: {e}")
+
+
+def data_dir(cfg: Optional[dict] = None) -> str:
+    return os.environ.get("SCRIPTCRAFT_STUDIO_DATA_DIR") or str((cfg or load())["feedback"].get("data_dir") or "")
+
+
+def find_files(cfg: Optional[dict] = None) -> dict:
+    """{"videos": [paths], "browse": [paths]}: the newest file of each glob (a glob's
+    files that another, earlier glob already took are skipped)."""
+    c = cfg or load()
+    fb, d = c["feedback"], data_dir(c)
+    out = {"videos": [], "browse": []}
+    if not d or not os.path.isdir(d):
+        return out
+    taken = set()
+    for key, globs in (("browse", fb.get("browse_globs")), ("videos", fb.get("videos_globs"))):
+        for g in globs or []:
+            files = sorted((p for p in glob.glob(os.path.join(d, g)) if p not in taken), key=os.path.getmtime)
+            if files:
+                out[key].append(files[-1])
+                taken.update(files)
+    return out
+
+
+def _key(h: str) -> str:
+    return re.sub(r"[^a-z0-9%]+", " ", str(h or "").lower()).strip()
+
+
+def _f(v) -> Optional[float]:
+    s = str(v if v is not None else "").strip().replace(",", "").replace("%", "")
+    if not s or s in ("-", "—"):
+        return None
+    try:
+        return float(s)
+    except ValueError:
+        return None
+
+
+def _col(headers: list, *want, exclude: tuple = ()) -> Optional[str]:
+    keys = {h: _key(h) for h in headers}
+    for w in want:
+        for h, k in keys.items():
+            if k == w and not any(x in k for x in exclude):
+                return h
+    for w in want:
+        for h, k in keys.items():
+            if w in k and not any(x in k for x in exclude):
+                return h
+    return None
+
+
+def _read_csv(p: str) -> list:
+    with open(p, encoding="utf-8-sig", newline="") as f:
+        return [r for r in csv.DictReader(f)]
+
+
+_SOURCES = {"browse": ("browse",), "suggested": ("suggested",), "search": ("search",)}
+
+
+def parse_studio(files: dict) -> list:
+    """Per-video rows from the Studio exports: {id, title, views, impressions, ctr,
+    subscribers, browse, suggested, search} (missing where an export does not say)."""
+    vids: dict = {}
+    by_title: dict = {}
+
+    def row_key(r, idc, tc):
+        vid = str(r.get(idc) or "").strip() if idc else ""
+        title = str(r.get(tc) or "").strip() if tc else ""
+        if not (vid or title) or vid.lower() == "total" or title.lower() == "total":
+            return None, vid, title
+        k = vid or by_title.get(title.lower()) or title.lower()
+        if title:
+            by_title.setdefault(title.lower(), k)
+        return k, vid, title
+
+    for p in files.get("videos") or []:
+        rows = _read_csv(p)
+        if not rows:
+            continue
+        h = list(rows[0].keys())
+        tc = _col(h, "video title", "title")
+        idc = _col(h, "content", "video id", "video", exclude=("title",))
+        vc, ic = _col(h, "views", exclude=("per",)), _col(h, "impressions", exclude=("rate", "%", "ctr"))
+        cc = _col(h, "impressions click through rate %", "click through rate", "ctr")
+        sc = _col(h, "subscribers gained", "subscribers", exclude=("lost",))
+        for r in rows:
+            k, vid, title = row_key(r, idc, tc)
+            if not k:
+                continue
+            v = vids.setdefault(k, {"id": vid, "title": title})
+            v["title"] = v.get("title") or title
+            for name, col in (("views", vc), ("impressions", ic), ("ctr", cc), ("subscribers", sc)):
+                val = _f(r.get(col)) if col else None
+                if val is not None and v.get(name) is None:
+                    v[name] = val
+    for p in files.get("browse") or []:
+        rows = _read_csv(p)
+        if not rows:
+            continue
+        h = list(rows[0].keys())
+        tc = _col(h, "video title", "title")
+        idc = _col(h, "content", "video id", "video", exclude=("title",))
+        src = _col(h, "traffic source")
+        wide = {s: _col(h, f"{s} impressions", f"{s} features impressions", f"{s} videos impressions") for s in _SOURCES}
+        ic = _col(h, "impressions", exclude=("rate", "%", "ctr", "browse", "suggested", "search"))
+        for r in rows:
+            k, vid, title = row_key(r, idc, tc)
+            if not k:
+                continue
+            v = vids.setdefault(k, {"id": vid, "title": title})
+            v["title"] = v.get("title") or title
+            if src:                         # long: one row per video and traffic source
+                name = _key(r.get(src))
+                for s, words in _SOURCES.items():
+                    if any(w in name for w in words):
+                        v[s] = (v.get(s) or 0) + (_f(r.get(ic)) or 0)
+            else:
+                hit = False
+                for s, col in wide.items():
+                    if col and _f(r.get(col)) is not None:
+                        v[s], hit = _f(r.get(col)), True
+                if not hit and ic and _f(r.get(ic)) is not None:   # a browse-only export
+                    v["browse"] = _f(r.get(ic))
+    return [v for v in vids.values() if v.get("title") or v.get("id")]
+
+
+def video_measures(v: dict) -> dict:
+    """CTR (%), views per impression, browse and suggested share of impressions, subscribers per 100 views."""
+    imp, views = v.get("impressions"), v.get("views")
+    ctr = v.get("ctr")
+    out = {"ctr": ctr if ctr is not None else (100 * views / imp if imp and views is not None else None),
+           "views_per_impression": (views / imp) if imp and views is not None else None,
+           "browse_share": (v["browse"] / imp) if imp and v.get("browse") is not None else None,
+           "suggested_share": (v["suggested"] / imp) if imp and v.get("suggested") is not None else None,
+           "subs_per_100_views": (100 * v["subscribers"] / views) if views and v.get("subscribers") is not None else None}
+    return {k: (round(x, 4) if isinstance(x, float) else x) for k, x in out.items()}
+
+
+def _ranks(xs: list) -> list:
+    order = sorted(range(len(xs)), key=lambda i: xs[i])
+    r = [0.0] * len(xs)
+    i = 0
+    while i < len(order):
+        j = i
+        while j + 1 < len(order) and xs[order[j + 1]] == xs[order[i]]:
+            j += 1
+        for k in range(i, j + 1):
+            r[order[k]] = (i + j) / 2
+        i = j + 1
+    return r
+
+
+def spearman(a: list, b: list) -> float:
+    if len(a) < 3:
+        return 0.0
+    ra, rb = _ranks(a), _ranks(b)
+    ma, mb = sum(ra) / len(ra), sum(rb) / len(rb)
+    num = sum((x - ma) * (y - mb) for x, y in zip(ra, rb))
+    den = math.sqrt(sum((x - ma) ** 2 for x in ra) * sum((y - mb) ** 2 for y in rb))
+    return num / den if den else 0.0
+
+
+def winning_scores(videos: list, cfg: Optional[dict] = None) -> list:
+    """One "winning" number per video: the [feedback.winning] measures, each scaled
+    across the videos (z-scores; a missing one counts as the average), weighted."""
+    win = (cfg or load())["feedback"].get("winning") or {}
+    out = [0.0] * len(videos)
+    for m, wt in win.items():
+        xs = [v["measures"].get(m) for v in videos]
+        have = [x for x in xs if x is not None]
+        if len(have) < 3:
+            continue
+        mu = sum(have) / len(have)
+        sd = math.sqrt(sum((x - mu) ** 2 for x in have) / len(have)) or 1.0
+        for i, x in enumerate(xs):
+            out[i] += _num(wt, 0) * (((x if x is not None else mu) - mu) / sd)
+    return out
+
+
+def nudge(base: dict, rho: dict, cfg: Optional[dict] = None) -> dict:
+    """Each weight moved toward what correlates with winning: base x (1 + step x rho),
+    kept within max_change of its base, then scaled to add up to 1."""
+    fb = (cfg or load())["feedback"]
+    step, cap = _num(fb.get("step"), 0.5), _num(fb.get("max_change"), 0.05)
+    raw = {d: min(base[d] + cap, max(max(0.0, base[d] - cap), base[d] * (1 + step * rho.get(d, 0.0)))) for d in DIMENSIONS}
+    total = sum(raw.values()) or 1.0
+    return {d: round(v / total, 3) for d, v in raw.items()}
+
+
+def write_learned(new: dict, note: dict, cfg_path: Optional[str] = None) -> bool:
+    """Rewrite only the LEARNED WEIGHTS block of the config file."""
+    p = cfg_path or path()
+    try:
+        with open(p, encoding="utf-8") as f:
+            txt = f.read()
+        block = (f"{LEARNED_BEGIN} (written by the feedback loop; delete this block to use the weights above) ----\n"
+                 "[scoring.learned]\n"
+                 + "".join(f"{k} = {json.dumps(v)}\n" for k, v in note.items())
+                 + "".join(f"{d} = {new[d]}\n" for d in DIMENSIONS)
+                 + LEARNED_END)
+        i, j = txt.find(LEARNED_BEGIN), txt.find(LEARNED_END)
+        txt = (txt[:i] + block + txt[j + len(LEARNED_END):]) if i >= 0 and j > i else (txt.rstrip("\n") + "\n\n" + block + "\n")
+        with open(p, "w", encoding="utf-8") as f:
+            f.write(txt)
+        return True
+    except Exception as e:  # noqa: BLE001
+        logger.warning(f"⚠️ Could not write the learned weights into {os.path.basename(p)}: {e}")
+        return False
+
+
+def _signature(files: dict) -> str:
+    parts = []
+    for k in ("videos", "browse"):
+        for p in files.get(k) or []:
+            try:
+                parts.append(f"{os.path.basename(p)}:{int(os.path.getmtime(p))}:{os.path.getsize(p)}")
+            except OSError:
+                pass
+    return "|".join(parts)
+
+
+def feedback_run(score_titles: Optional[Callable[[list], dict]] = None, cfg: Optional[dict] = None,
+                 force: bool = False) -> dict:
+    """Read the Studio exports (when they exist), measure each published video, flag
+    the ones whose angle was not distinct enough, and nudge the weights toward what is
+    winning. `score_titles(titles) -> {title: {dimension: 0-5}}` scores published titles
+    on the five things (cached, so only new titles cost a call). Runs again only when
+    the exports change (or force). Returns the report (the last one when nothing changed)."""
+    c = cfg or load()
+    fb = c["feedback"]
+    if not fb.get("enabled", True):
+        return {"ran": False, "why": "the feedback loop is off in channel_performance.toml"}
+    files = find_files(c)
+    if not files["videos"]:
+        return {"ran": False, "why": f"no Studio exports in {data_dir(c) or '(no folder set)'}"}
+    state = _load_state()
+    sig = _signature(files)
+    if not force and state.get("signature") == sig and state.get("report"):
+        return {**state["report"], "ran": False, "cached": True}
+    videos = parse_studio(files)
+    for v in videos:
+        v["measures"] = video_measures(v)
+    flags = []
+    share_cap, ctr_cap = _num(fb.get("flag_suggested_share"), 0.7), _num(fb.get("flag_ctr"), 1.5)
+    for v in videos:
+        m = v["measures"]
+        if (m.get("suggested_share") is not None and m["suggested_share"] > share_cap
+                and m.get("ctr") is not None and m["ctr"] < ctr_cap):
+            flags.append({"title": v.get("title") or v.get("id"), "suggested_share": round(m["suggested_share"], 3),
+                          "ctr": round(m["ctr"], 2), "impressions": v.get("impressions"),
+                          "why": f"suggested impressions over {share_cap:.0%} of the total and CTR under {ctr_cap:g}%: "
+                                 "the angle was not distinct enough"})
+    views = sorted(v["views"] for v in videos if v.get("views") is not None)
+    report = {"ran": True, "files": [os.path.basename(p) for k in ("videos", "browse") for p in files[k]],
+              "videos": len(videos), "median_views": views[len(views) // 2] if views else None,
+              "videos_table": [{"title": v.get("title") or v.get("id"), "impressions": v.get("impressions"),
+                                "views": v.get("views"), **{k: v["measures"].get(k) for k in
+                                ("ctr", "views_per_impression", "browse_share", "suggested_share", "subs_per_100_views")}}
+                               for v in videos],
+              "flags": flags, "changes": [], "weights": weights(c), "at": time.strftime("%Y-%m-%d %H:%M")}
+    if not any(v["measures"].get("suggested_share") is not None for v in videos):
+        report["note"] = "The exports have no suggested-impressions column, so no video could be checked for the flag."
+    usable = [v for v in videos if (v.get("impressions") or 0) >= _num(fb.get("min_impressions"), 100) and v.get("title")]
+    need = int(_num(fb.get("min_videos"), 8))
+    if len(usable) < need:
+        report["why_no_nudge"] = f"{len(usable)} videos with enough impressions (needs {need})"
+    elif score_titles is None:
+        report["why_no_nudge"] = "no title scorer"
+    else:
+        cache = state.get("title_scores") or {}
+        new_titles = [v["title"] for v in usable if v["title"] not in cache]
+        if new_titles:
+            try:
+                got = score_titles(new_titles) or {}
+                for t, sc in got.items():
+                    if isinstance(sc, dict):
+                        cache[t] = {d: _clamp(sc.get(d)) for d in DIMENSIONS}
+            except Exception as e:  # noqa: BLE001
+                report["why_no_nudge"] = f"the published titles could not be scored: {str(e)[:160]}"
+        scored = [v for v in usable if v["title"] in cache]
+        state["title_scores"] = cache
+        if "why_no_nudge" in report:
+            pass
+        elif len(scored) < need:
+            report["why_no_nudge"] = f"only {len(scored)} published titles scored (needs {need})"
+        else:
+            win = winning_scores(scored, c)
+            rho = {d: round(spearman([cache[v["title"]][d] for v in scored], win), 3) for d in DIMENSIONS}
+            base = base_weights(c)
+            new = nudge(base, rho, c)
+            before = weights(c)
+            report["changes"] = [{"dimension": d, "base": round(base[d], 3), "from": round(before[d], 3), "to": new[d],
+                                  "correlation": rho[d],
+                                  "why": f"{'+' if rho[d] >= 0 else ''}{rho[d]:.2f} correlation with winning across "
+                                         f"{len(scored)} videos"} for d in DIMENSIONS]
+            note = {"updated": report["at"], "videos": len(scored), "files": ", ".join(report["files"])[:300]}
+            report["written"] = write_learned(new, note)
+            report["weights"] = new
+            _cache["key"] = None
+    state.update(signature=sig, report=report)
+    _save_state(state)
+    for ch in report["changes"]:
+        logger.info("📈 Weight %s: %.3f → %.3f (%s)", ch["dimension"], ch["from"], ch["to"], ch["why"])
+    for fl in flags:
+        logger.info("🚩 %s: %s", str(fl["title"])[:70], fl["why"])
+    return report
+
+
+def last_report() -> dict:
+    return _load_state().get("report") or {}

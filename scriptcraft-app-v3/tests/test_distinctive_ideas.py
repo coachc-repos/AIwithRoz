@@ -50,6 +50,8 @@ def check_generate() -> None:
         raise AssertionError(resource)
 
     def fake_claude(system, user, **kw):
+        if web_gui._cp.SCORE_MARK in system:   # the channel-performance scorer (its own test)
+            return "[]"
         seen["claude_user"] = user
         return json.dumps(IDEAS)
 
@@ -72,21 +74,22 @@ def check_generate() -> None:
     assert d["success"], d
     user = seen["claude_user"]
     assert "WHAT YOUTUBE ALREADY HAS ON THIS TOPIC" in user and '"AI Benchmarks EXPLAINED & Ranked" · Tech Explainer · 2026-11-20 · 1.2M views' in user, user[:800]
-    assert "DISTINCTIVE TAKES: exactly 3 of the 10 ideas" in user and '"distinctive": true for the 3 distinctive takes' in user
+    # User 2026-12-02: every idea is distinctive and provocative (it was three distinctive takes).
+    assert "DISTINCTIVE AND PROVOCATIVE, EVERY IDEA" in user and '"gap": what Roz says that those videos do not' in user
     assert "Also search the web for any newer YouTube videos" in user and seen["grok_user"] == user
     searches = [p for r_, p in seen["yt"] if r_ == "search"]
     assert searches[0]["q"] == "AI benchmarks" and {p["order"] for p in searches} == {"relevance", "viewCount"}
     ideas = d["ideas"]
     claude = [i for i in ideas if i["source"] != "Grok"]
-    assert [i["distinctive"] for i in claude] == [True, True, False], "distinctive takes first in each model's list"
-    assert claude[0]["gap"].startswith("Every video reads") and claude[2]["gap"] == "", "a plain idea has no gap"
+    assert all(i["distinctive"] for i in claude), "every idea says what the existing videos miss"
+    assert [i["gap"][:12] for i in claude] == ["ignored", "Every video ", "They all cov"], [i["gap"] for i in claude]
     assert ideas[-1]["source"] == "Grok" and ideas[-1]["distinctive"] and ideas[-1]["gap"] == "A gap Grok saw."
     assert d["topic_youtube"][0]["views"] == 1250000
     # Without YouTube access: the models are told to search for what is already out there.
     block = web_gui._distinctive_block([], True)
-    assert block.startswith("Search the web for the newest YouTube videos on this topic first") and "DISTINCTIVE TAKES" in block
+    assert block.startswith("Search the web for the newest YouTube videos on this topic first") and "EVERY IDEA" in block
     print("ok    ideas: the latest YouTube videos on the topic (relevance and most viewed, with views) go to Claude and "
-          "Grok, three distinctive takes come back marked with the gap they fill, first in each list")
+          "Grok; every idea comes back with the gap it fills")
 
 
 def check_page() -> None:

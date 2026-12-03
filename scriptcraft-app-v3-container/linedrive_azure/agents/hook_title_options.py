@@ -16,6 +16,7 @@ import json
 import re
 from typing import Optional
 
+from . import channel_performance
 from .pro_script_writer import GROK_IMAGINE_STYLE_TAG, PLAIN_SPEECH_RULES
 
 MODEL = "claude-opus-5-5"
@@ -153,6 +154,13 @@ def examples_block(examples: Optional[dict] = None) -> str:
 
 def system_prompt(before: bool = False, hook_words=None, examples: Optional[dict] = None) -> str:
     out = SYSTEM.replace("{examples}", examples_block(examples))
+    # The channel's title rules (user 2026-12-02), from agent_instructions/channel_performance.toml.
+    out = out.replace("\n- why: one short line on the angle.",
+                      "\n- why: one short line on the angle.\n\n" + channel_performance.title_rules(), 1)
+    # The cold open (user 2026-12-02): the claim or the stake in the first 10 seconds, nothing before it.
+    out = out.replace("\nTITLES\n", f"\nCOLD OPEN (channel rule): each hook's first {channel_performance.cold_open_words()} "
+                      "spoken words (about 10 seconds) state the claim or the stake. Nothing comes before them: no intro, "
+                      "no \"welcome back\", no \"in this video\".\n\nTITLES\n", 1)
     out = out.replace("{length}", _length_clause(hook_words)).replace("{mode}", _BEFORE if before else _AFTER).replace(
         "{payoff}", "what the script must show to answer it (one line)" if before
         else "where the script answers it (for example \"Chapter 6: the test the experts threw out\")")
@@ -300,7 +308,12 @@ def make_options(client, script: str, title: str, brief: str = "", current: str 
         x = re.sub(r"\s+", " ", str(t.get("title") or "")).strip().strip('"“”')[:100]
         if x and x.lower() not in seen:
             seen.add(x.lower())
-            titles.append({"title": x, "why": str(t.get("why") or "").strip()[:200]})
+            issues = channel_performance.title_problems(x)
+            why = str(t.get("why") or "").strip()[:200]
+            if issues:
+                why = (why + " (⚠️ breaks a channel title rule: " + "; ".join(issues) + ")").strip()
+            titles.append({"title": x, "why": why, "issues": issues})
+    titles.sort(key=lambda t: bool(t["issues"]))       # a title that breaks a rule goes last
     if not hooks:
         raise RuntimeError("Claude wrote no hooks. Try again.")
     u = getattr(msg, "usage", None)

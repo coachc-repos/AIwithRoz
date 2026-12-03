@@ -1215,6 +1215,7 @@ def _():
     stubs = {"_anthropic_complete": lambda system, user, **kw: (seen.setdefault("claude", []).append(system) or seen.setdefault("max_tokens", kw["max_tokens"]) and '[{"title": "A", "angle": "B"}]'),
              "_grok_complete": lambda system, user, **kw: (seen.setdefault("grok", []).append(system) or '[{"title": "C", "angle": "D"}]'),
              "_fetch_top_youtube_ai_titles": lambda n: [],
+             "_yt_data": lambda resource, params: {"items": []},      # no YouTube in tests
              "_save_idea_batch": lambda req, ideas, **kw: {"id": "test-batch"}}
     real = {k: getattr(web_gui, k) for k in stubs}
     try:
@@ -1226,6 +1227,7 @@ def _():
     finally:
         for k, v in real.items():
             setattr(web_gui, k, v)
+    seen["claude"] = [s for s in seen["claude"] if web_gui._cp.SCORE_MARK not in s]   # not the scoring calls
     free, topic = seen["claude"]
     assert seen["max_tokens"] >= 16000      # room to write the JSON after the searches
     assert seen["grok"] == seen["claude"]

@@ -27,7 +27,8 @@ os.chdir(ROOT / APPS[0])
 import web_gui  # noqa: E402
 
 CALLS: list = []
-IDEAS = [{"title": f"Idea {i} AI", "angle": f"Angle {i}. Covers: A, B."} for i in range(10)]
+IDEAS = [{"title": f"Idea {i} AI", "angle": f"Angle {i}. Covers: A, B.",
+          "sources": [{"title": "Source", "url": f"https://example.org/source-{i}"}]} for i in range(10)]
 
 
 def fake_claude(system, user, **kw):
@@ -66,18 +67,25 @@ def main() -> None:
     web_gui._anthropic_complete = fake_claude
     web_gui._grok_complete = fake_grok
     web_gui._fetch_top_youtube_ai_titles = lambda n=10: [{"title": "Trending AI video", "channel": "C"}]
+    web_gui._yt_data = lambda resource, params: {"items": []}        # no YouTube in tests
+    web_gui._check_link = lambda url: "ok"                             # no link checks over the network
     c = web_gui.app.test_client()
     playbook = web_gui._channel_playbook_block()
 
     # Explainer: teaching formats, no stance / verdict / news hook / playbook.
     req = "Go through each AI benchmark and explain what it measures"
     sys_x, user_x, data = generate(c, "explainer", req)
-    for s in ("TEACHING videos", "Every ___ Explained", "N AI Terms You Keep Hearing",
+    for s in ("TEACHING videos", "The whole set", "The terms people keep hearing", "These are FORMATS, not titles",
+              "WHAT HAS ACTUALLY PERFORMED ON THIS CHANNEL", "CHANNEL TITLE RULES", "the tension comes from what the viewer",
               "Explainers are evergreen", f"TODAY is {web_gui._today_words()}", "TOPIC LOCK",
               "explainer formats, and trending"):
         assert s in sys_x, s
-    for s in ("provocative, opinionated", "takes a side", "CURRENCY RULES", "MODEL EPISODE",
+    # (User 2026-12-02: every idea, explainers too, has Roz's verdict, so "takes a side" is in the rules now.)
+    for s in ("provocative, opinionated", "CURRENCY RULES", "MODEL EPISODE",
               "CHANNEL PLAYBOOK", "Power Play", "breakout formats"):
+        assert s not in sys_x, s
+    for s in ("Every ___ Explained", "Explained in 5 Minutes'", "'Myths vs Facts'", "What Is the Difference?'",
+              "'Step-by-Step Tutorial'", "FORMAT MIX"):
         assert s not in sys_x, s
     assert req in user_x and '"Covers:' in user_x and "Builds on:" not in user_x, user_x
     assert "one of the explainer formats" in user_x
@@ -92,7 +100,8 @@ def main() -> None:
 
     # The default batch is unchanged: opinionated, news-built, playbook included.
     sys_a, user_a, data_a = generate(c, "auto", "OpenAI will lose the AI race - here is why")
-    for s in ("provocative, opinionated", "CURRENCY RULES", "breakout formats", "Power Play"):
+    for s in ("provocative, opinionated", "CURRENCY RULES", "breakout formats", "Power Play",
+              "'The Report Says Otherwise'", "FORMAT MIX", "At least 5 are breakdowns of a named report"):
         assert s in sys_a, s
     assert not playbook or playbook in sys_a
     assert "Builds on:" in user_a and '"Covers:' not in user_a

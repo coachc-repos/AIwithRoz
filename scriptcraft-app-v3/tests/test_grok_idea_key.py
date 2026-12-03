@@ -202,6 +202,7 @@ def _post_ideas(module, monkeypatch, seen, boom=""):
         content='[{"title":"Grok Idea","angle":"A hook."}]',
         boom=boom)
     monkeypatch.setattr(module, "_fetch_top_youtube_ai_titles", lambda limit=10: [])
+    monkeypatch.setattr(module, "_yt_data", lambda resource, params: {"items": []})   # no YouTube in tests
     monkeypatch.setattr(
         module, "_anthropic_complete",
         lambda *_a, **_k: '[{"title":"Claude Idea","angle":"A hook."}]')

@@ -4522,7 +4522,7 @@ def apply_bookends(compiled: dict, *, intro: Optional[dict] = None, end: Optiona
         holds.append({"k": ids.index(v["after"]), "kind": "video", "id": str(v["id"]), "dur": float(v["dur"]),
                       "label": v.get("label") or "Video", "ikind": v.get("kind") or "video",
                       "section": v.get("section"), "spoken": ((v.get("talk") or {}).get("text") or "")[:500],
-                      "host": v.get("host") if v.get("kind") == "slide" else None})
+                      "host": v.get("host") if v.get("kind") == "slide" else None, "role": v.get("role") or ""})
     holds.sort(key=lambda h: (h["k"], 0 if h["kind"] == "intro" else 1))
     for i, h in enumerate(holds):
         h["cut"] = cut_after(h["k"])
@@ -4623,6 +4623,8 @@ def apply_bookends(compiled: dict, *, intro: Optional[dict] = None, end: Optiona
                         syn["voice"] = "clip"
                 if h.get("ikind") == "slide":       # a new slide: a slide, with its words as its talk track
                     sec = h.get("section") or {}
+                    if h.get("role"):
+                        syn["role"] = h["role"]
                     syn.update(kind=sec.get("kind") or "slide", media=False, new_slide=True,
                                made=bool(sec.get("made")), spoken=h.get("spoken") or "",
                                warnings=list(sec.get("warnings") or []))
@@ -4814,6 +4816,10 @@ def insert_remove(project: "Project", iid: str) -> None:
         gone.update(rec)
         items[:] = [v for v in items if v["id"] != iid]
     _inserts_mutate(project, edit)
+    if gone.get("role") == SUBSCRIBE_ROLE:      # removed: off for this video (it does not come back)
+        with project.lock:
+            project.data["subscribe_off"] = True
+            project.save()
     talk = gone.get("talk") or {}
     for key in ("file", "preview"):
         _unlink_rel(project, talk.get(key) or "")
@@ -4856,22 +4862,31 @@ def _talk_ready(project: "Project", rec: dict) -> bool:
     return bool(talk.get("file")) and float(talk.get("seconds") or 0) > 0 and (project.dir / talk["file"]).is_file()
 
 
-def resolve_inserts(project: "Project") -> list:
+def resolve_inserts(project: "Project", subscribe_after: Optional[str] = None) -> list:
     """The video slides that can play: {id, after, dur, label, clip, sound,
     talk}. A talk track (when made) sets the length; otherwise the clip does.
-    A video slide set to a talk track with no voice yet plays the clip muted."""
+    A video slide set to a talk track with no voice yet plays the clip muted.
+    `subscribe_after`: where the subscribe slide goes in this version (it moves
+    with the slides unless the user placed it; see subscribe_after)."""
     out = []
     for rec in inserts_of(project.data):
         if rec.get("kind") == "slide":
+            sub = rec.get("role") == SUBSCRIBE_ROLE
+            if sub and subscribe_is_off(project.data):
+                continue
             # A new slide plays once its words have a voice (that sets its length).
             if not _talk_ready(project, rec):
                 continue
             talk = rec["talk"]
             first = re.split(r"(?<=[.!?])\s", (talk.get("text") or "").strip())[0][:60] or "New slide"
-            out.append({"id": rec["id"], "after": rec.get("after") or "", "kind": "slide",
+            after = rec.get("after") or ""
+            if sub and subscribe_after is not None and rec.get("auto", True):
+                after = subscribe_after
+            out.append({"id": rec["id"], "after": after, "kind": "slide",
                         "dur": round(max(INSERT_MIN, float(talk["seconds"]) + INSERT_SLIDE_TAIL), 3),
-                        "label": "📝 " + first, "clip": None, "sound": "talk", "talk": talk,
-                        "html": rec.get("html") or "", "host": insert_host_ready(project, rec)})
+                        "label": ("🔔 Subscribe" if sub else "📝 " + first), "clip": None, "sound": "talk", "talk": talk,
+                        "html": rec.get("html") or "", "host": insert_host_ready(project, rec),
+                        **({"role": SUBSCRIBE_ROLE} if sub else {})})
             continue
         clip = _ready_clip(project, rec.get("clip") or "")
         if not clip:
@@ -4897,6 +4912,276 @@ def resolve_inserts(project: "Project") -> list:
                 item.update(voice=words, html=rec["scene_html"], place=item.get("place") or "left-half")
         out.append(item)
     return out
+
+
+# ---------------------------------------------------------------------------
+# The subscribe ask (user, 2026-12-02): "make sure the explainer asks for viewers
+# to subscribe in between two of the slides about 25% into the video. Add that as
+# its own slide that I can edit the script for". A new slide (role "subscribe")
+# the app adds on its own: its words (SUBSCRIBE_DEFAULT_TEXT, or the user's
+# default for new videos) are read by the user's voice while the narration waits,
+# like any new slide, and it has a built-in design (✨ Make the slide still lets
+# Claude design one). It sits at the slide break nearest SUBSCRIBE_AT of the whole
+# narration and moves with the slides, until the user moves it. Removing it turns
+# it off for that video.
+# ---------------------------------------------------------------------------
+SUBSCRIBE_ROLE = "subscribe"
+SUBSCRIBE_AT = 0.25
+# User 2026-12-02: "lean on 'Thank you for watching this far' ... as it fits all videos".
+SUBSCRIBE_DEFAULT_TEXT = "Thank you for watching this far. If this is useful, please subscribe. It really helps the channel."
+SUBSCRIBE_CHAPTER_PULL = 0.06   # a chapter break this close (share of the narration) wins over a nearer break
+SUBSCRIBE_REACH = 0.08          # no slide break this close: not in this cut (a test clip that stops earlier)
+
+
+def subscribe_record(data: Optional[dict]) -> Optional[dict]:
+    return next((v for v in inserts_of(data) if v.get("role") == SUBSCRIBE_ROLE), None)
+
+
+def subscribe_is_off(data: Optional[dict]) -> bool:
+    return bool((data or {}).get("subscribe_off"))
+
+
+def subscribe_anchor(slides: list, narr_len: float, at: float = SUBSCRIBE_AT) -> str:
+    """The slide the subscribe slide follows: the break nearest `at` of the
+    narration (narration time), after the hook opening and before the last slide,
+    never right after a chapter card. A chapter break (the end of a chapter) within
+    SUBSCRIBE_CHAPTER_PULL wins. "" when no break is
+    within SUBSCRIBE_REACH (this cut does not get that far)."""
+    real = [m for m in slides or [] if not m.get("insert") and m.get("kind") not in ("intro", "end", "video")]
+    narr_len = float(narr_len or 0)
+    if len(real) < 2 or narr_len <= 0:
+        return ""
+    target = at * narr_len
+    first = _opening_limit(real)
+    lo = first if first < len(real) else 1
+    cands = []
+    for k in range(max(1, lo), len(real) - 1):
+        if _slide_kind(real[k]) == "chapter":      # not between a chapter card and its first slide
+            continue
+        t = float(real[k].get("narr_t1", real[k]["t1"]))
+        cands.append((abs(t - target), _slide_kind(real[k + 1]) == "chapter", real[k]["id"]))
+    cands = [c for c in cands if c[0] <= SUBSCRIBE_REACH * narr_len]
+    if not cands:
+        return ""
+    near = [c for c in cands if c[1] and c[0] <= SUBSCRIBE_CHAPTER_PULL * narr_len]
+    return min(near or cands)[2]
+
+
+def subscribe_after(project: "Project", slides: list) -> str:
+    """Where the subscribe slide goes in this version: its place near SUBSCRIBE_AT,
+    or the slide the user put it after. "" when off or not in this cut."""
+    rec = subscribe_record(project.data)
+    if rec is None or subscribe_is_off(project.data):
+        return ""
+    if not rec.get("auto", True):
+        ids = {m.get("id") for m in slides or []}
+        return rec.get("after") or "" if (rec.get("after") or "") in ids else ""
+    return subscribe_anchor(slides, float(project.data.get("audio_seconds") or 0))
+
+
+def subscribe_ensure(project: "Project", text: str = "") -> Optional[dict]:
+    """The video's subscribe slide, added (with `text`, or the default words) when
+    it has none and is not turned off. None when turned off."""
+    if subscribe_is_off(project.data):
+        return None
+    words = (str(text or "").strip() or SUBSCRIBE_DEFAULT_TEXT)[:INSERT_TALK_MAX]
+
+    def add(items):
+        rec = next((v for v in items if v.get("role") == SUBSCRIBE_ROLE), None)
+        if rec is None:
+            rec = {"id": "vi_" + uuid.uuid4().hex[:8], "after": "", "kind": "slide", "role": SUBSCRIBE_ROLE,
+                   "auto": True, "clip": "", "sound": "talk", "talk": {"text": words}, "html": "",
+                   "host": {"layout": SUBSCRIBE_HOST, "frame": ""}, "created": time.time()}
+            items.append(rec)
+        elif "host" not in rec:         # made before the presenter default: her place on the right
+            rec["host"] = {"layout": SUBSCRIBE_HOST, "frame": ""}
+        return dict(rec)
+    return _inserts_mutate(project, add)
+
+
+def subscribe_set(project: "Project", *, on: Optional[bool] = None, move: str = "",
+                  slides: Optional[list] = None) -> Optional[dict]:
+    """Turn the subscribe slide on or off for this video, or move it: "earlier" /
+    "later" (one slide break, then it stays there) or "auto" (back near SUBSCRIBE_AT)."""
+    if on is not None:
+        with project.lock:
+            if on:
+                project.data.pop("subscribe_off", None)
+            else:
+                project.data["subscribe_off"] = True
+            project.save()
+        if not on:
+            return None
+    rec = subscribe_ensure(project)
+    if not move or rec is None:
+        return rec
+    real = [m for m in slides or [] if not m.get("insert")]
+    ids = [m["id"] for m in real]
+    if move == "auto":
+        new_after, auto = rec.get("after") or "", True
+    else:
+        cur = subscribe_after(project, real) or (rec.get("after") or "")
+        if cur not in ids:
+            raise InsertError("The subscribe slide is not in this cut of the video.")
+        k = ids.index(cur) + (-1 if move == "earlier" else 1)
+        if not (0 <= k < len(ids) - 1):
+            raise InsertError("It cannot move further that way.")
+        new_after, auto = ids[k], False
+
+    def edit(items):
+        r = next((v for v in items if v.get("role") == SUBSCRIBE_ROLE), None)
+        if r is None:
+            raise InsertError("The subscribe slide is no longer there.")
+        r["after"], r["auto"] = new_after, auto
+        return dict(r)
+    return _inserts_mutate(project, edit)
+
+
+def _channel_info() -> dict:
+    try:
+        import explainer_end_screen as _endcard
+        ch = _endcard._channel(_endcard.load_series_config())
+        return {"name": ch.get("name") or "AI with Roz", "handle": ch.get("handle") or ""}
+    except Exception:  # noqa: BLE001 - a missing config still gets a slide
+        return {"name": "AI with Roz", "handle": "@AIwithRozChannel"}
+
+
+def _channel_name() -> str:
+    return _channel_info()["name"]
+
+
+# The presenter's half on a subscribe slide by default (user 2026-12-02: "make the right
+# have a presenter window as we will render her saying the subscribe script").
+SUBSCRIBE_HOST = "right"
+_SUB_ICONS = {
+    "bell": '<path d="M12 3a6 6 0 0 0-6 6v3.6L4.4 15.4A1 1 0 0 0 5.3 17h13.4a1 1 0 0 0 .9-1.6L18 12.6V9a6 6 0 0 0-6-6z" '
+            'fill="currentColor"/><path d="M9.6 19a2.4 2.4 0 0 0 4.8 0" fill="none" stroke="currentColor" stroke-width="1.8" '
+            'stroke-linecap="round"/>',
+    "like": '<path d="M7 10v10H4a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1h3z" fill="currentColor"/><path d="M9 10l3.6-6.2a1.6 1.6 0 0 1 '
+            '2.9 1.2L14.6 9h4.6a1.8 1.8 0 0 1 1.8 2.1l-1.3 7.2A2 2 0 0 1 17.7 20H9V10z" fill="currentColor"/>',
+    "spark": '<path d="M12 1.5l2.2 8.3 8.3 2.2-8.3 2.2L12 22.5l-2.2-8.3L1.5 12l8.3-2.2z" fill="currentColor"/>',
+}
+
+
+def _sub_icon(name: str, size: int, color: str, attrs: str = "") -> str:
+    return (f'<svg width="{size}" height="{size}" viewBox="0 0 24 24" style="color:{color}"{attrs}>'
+            f'{_SUB_ICONS[name]}</svg>')
+
+
+def subscribe_section(iid: str, text: str, seconds: float, channel: str = "", host: str = "") -> str:
+    """The built-in subscribe slide, timed on its own words (user 2026-12-02: "a bit more
+    stylized"): a gold kicker, the first sentence of its words as the headline, the
+    channel card whose Subscribe button the cursor presses (it turns into Subscribed with
+    a ring), a Like chip and a bell chip that rings, and twinkling sparks. With her clip
+    made, the presenter stands in the right half (the default, SUBSCRIBE_HOST) and the
+    slide sits on the left with a gold rule between them; a left presenter mirrors it, a
+    corner window keeps its corner clear, a full-frame presenter gets the card alone in a
+    lower row. With no presenter it is centred."""
+    secs = max(1.5, float(seconds or 0))
+
+    def at(f: float) -> str:
+        return f"+{max(0.0, f * secs):.2f}"
+    info = _channel_info()
+    name = channel or info["name"]
+    handle = info.get("handle") or ""
+    words = " ".join(str(text or "").split())
+    sentences = re.split(r"(?<=[.!?])\s", words) if words else []
+    sentence = sentences[0] if sentences else ""
+    head = sentence if 0 < len(sentence) <= 90 else ""
+    # The ask under the headline ("Thank you for watching this far." / "If this is useful, please subscribe.").
+    sub = sentences[1] if head and len(sentences) > 1 and len(sentences[1]) <= 70 else ""
+    first = " ".join(words.split()[:6]) or "Subscribe"
+    esc = _html.escape
+    full = host == "full"
+    x0, w = {"right": (120, 920), "left": (880, 920), "pip": (160, 1000)}.get(host, (330, 1260))
+    if full:
+        x0, w = 120, 920
+    card_y = 800 if full else 540
+    av = 132
+    btn_w, btn_h = 350, 100
+    pad = 40
+    btn_x = x0 + w - pad - btn_w
+    btn_y = card_y + (220 - btn_h) // 2
+    names = re.findall(r"[A-Za-z0-9]+", name)
+    initials = ((names[0][0] + names[-1][0]) if len(names) > 1 else (names[0][:2] if names else "AI")).upper()
+    chip_y = card_y + 260
+    chip_w = (w - 40) // 2
+    css = (
+        f".sub-card {{ position:absolute; left:{x0}px; top:{card_y}px; width:{w}px; height:220px; border-radius:36px; "
+        "background:#121824; border:3px solid #2a3446; }"
+        f" .sub-av {{ position:absolute; left:{x0 + pad}px; top:{card_y + 44}px; width:{av}px; height:{av}px; border-radius:66px; "
+        "background:#f5b83d; color:#090c12; display:flex; align-items:center; justify-content:center; font-size:52px; font-weight:900; }"
+        f" .sub-name {{ position:absolute; left:{x0 + pad + av + 30}px; top:{card_y + 54}px; width:{btn_x - x0 - pad - av - 50}px; "
+        "font-size:50px; font-weight:800; color:#f2f4f8; white-space:nowrap; }"
+        f" .sub-handle {{ position:absolute; left:{x0 + pad + av + 30}px; top:{card_y + 122}px; font-size:30px; color:#8a94a6; }}"
+        f" .sub-btn {{ position:absolute; left:{btn_x}px; top:{btn_y}px; width:{btn_w}px; height:{btn_h}px; border-radius:50px; "
+        "display:flex; align-items:center; justify-content:center; font-size:38px; font-weight:800; letter-spacing:0.05em; "
+        "white-space:nowrap; }"
+        " .sub-on { background:#ff1f3d; color:#ffffff; }"
+        " .sub-done { background:#2a3446; color:#f2f4f8; }"
+        f" .sub-chip {{ position:absolute; top:{chip_y}px; width:{chip_w}px; height:92px; border-radius:46px; background:#1a2232; "
+        "border:2px solid #2a3446; display:flex; align-items:center; justify-content:center; gap:18px; font-size:36px; "
+        "font-weight:700; color:#f2f4f8; }"
+        f" .sub-cursor {{ position:absolute; left:{btn_x + btn_w // 2 + 30}px; top:{btn_y + 52}px; }}"
+        f" .sub-text {{ position:absolute; left:{x0}px; width:{w}px; }}"
+        " .sub-spark { position:absolute; }"
+    )
+    centred = host not in ("right", "left", "pip") and not full
+    align = "text-align:center;" if centred else ""
+    # No HUD: a short interstitial, and the top-right tracker would sit over her panel.
+    parts = [f'<section id="{esc(iid)}" data-at="{esc(first, quote=True)}" data-kind="slide" data-hud="off">',
+             f"<style>{css}</style>"]
+    if not full:
+        # The kicker, a gold rule, the headline and the ask under it, stacked in one column.
+        rule_margin = "14px auto 22px" if centred else "14px 0 22px"
+        parts.append(f'<div class="sub-text" style="top:130px; {align}">'
+                     f'<div class="kicker" data-anim="fade">{esc(name)}</div>'
+                     f'<svg width="120" height="8" viewBox="0 0 120 8" style="display:block; margin:{rule_margin}">'
+                     '<line x1="4" y1="4" x2="116" y2="4" stroke="#f5b83d" stroke-width="6" stroke-linecap="round" '
+                     'data-anim="draw"/></svg>'
+                     + (f'<h2 class="h2" data-anim="words" style="margin:0; text-wrap:balance">{esc(head)}</h2>' if head else "")
+                     + (f'<p class="lead" data-anim="fade" data-at="{at(0.3)}" style="margin:18px 0 0">{esc(sub)}</p>'
+                        if sub else "")
+                     + "</div>")
+    if host == "right":      # a gold rule between the slide and her panel
+        parts.append('<svg width="12" height="800" viewBox="0 0 12 800" style="position:absolute; left:1084px; top:140px">'
+                     '<line x1="6" y1="6" x2="6" y2="794" stroke="#f5b83d" stroke-width="4" stroke-linecap="round" '
+                     'data-anim="draw"/></svg>')
+    elif host == "left":
+        parts.append('<svg width="12" height="800" viewBox="0 0 12 800" style="position:absolute; left:830px; top:140px">'
+                     '<line x1="6" y1="6" x2="6" y2="794" stroke="#f5b83d" stroke-width="4" stroke-linecap="round" '
+                     'data-anim="draw"/></svg>')
+    parts += [
+        f'<div class="sub-card" data-anim="up" data-at="{at(0.04)}"></div>',
+        f'<div class="sub-av" data-anim="pop" data-at="{at(0.1)}">{esc(initials)}</div>',
+        f'<div class="sub-name" data-anim="left" data-at="{at(0.12)}">{esc(name)}</div>',
+    ]
+    if handle:
+        parts.append(f'<div class="sub-handle" data-anim="fade" data-at="{at(0.16)}">{esc(handle)}</div>')
+    parts += [
+        f'<div class="sub-btn sub-on" data-anim="pop" data-at="{at(0.18)}" data-out-at="{at(0.5)}" data-out="fade">SUBSCRIBE</div>',
+        f'<div class="sub-btn sub-done" data-anim="pop ring" data-at="{at(0.5)}">✓ SUBSCRIBED</div>',
+        f'<svg class="sub-cursor" width="72" height="90" viewBox="0 0 24 30" data-anim="up" data-at="{at(0.3)}" '
+        f'data-out-at="{at(0.78)}" data-out="fade"><path d="M3 2 L3 24 L8.6 18.6 L12.4 27.4 L16.2 25.8 L12.4 17 L20 17 Z" '
+        'fill="#f2f4f8" stroke="#090c12" stroke-width="1.6" stroke-linejoin="round"/></svg>',
+    ]
+    if not full:
+        parts += [
+            f'<div class="sub-chip" style="left:{x0}px" data-anim="pop" data-at="{at(0.22)}">'
+            + _sub_icon("like", 44, "#4c8dff", f' data-anim="pop ring" data-at="{at(0.28)}"') + "Like</div>",
+            f'<div class="sub-chip" style="left:{x0 + chip_w + 40}px" data-anim="pop" data-at="{at(0.58)}">'
+            + _sub_icon("bell", 44, "#f5b83d", f' data-anim="pop ring" data-at="{at(0.66)}" data-loop="pulse"')
+            + "Bell on</div>",
+        ]
+        # Sparks around the headline and the card.
+        for k, (dx, dy, size, color) in enumerate(((w - 30, 120, 34, "#f5b83d"), (-46, 330, 26, "#f2f4f8"),
+                                                   (w - 80, 492, 22, "#f2f4f8"), (w + 8, 800, 30, "#f5b83d"))):
+            if host == "right" and x0 + dx > 1040 - size:      # keep clear of her panel
+                dx = 1040 - size - x0
+            parts.append(f'<div class="sub-spark" style="left:{x0 + dx}px; top:{dy}px" data-anim="pop" '
+                         f'data-at="{at(0.08 + 0.1 * k)}">' + _sub_icon("spark", size, color, ' data-loop="twinkle"') + "</div>")
+    parts.append("</section>")
+    return "".join(parts)
 
 
 def voice_timeline(words: list, shift: float = 0.0) -> "Timeline":
@@ -5036,7 +5321,10 @@ def compile_insert_section(project: "Project", v: dict, *, plan: dict, logos: di
     raw = v.get("html") or ""
     made = bool(raw)
     m = re.search(r"<section\b[^>]*>", raw or "")
-    if not made or not m:
+    if (not made or not m) and v.get("role") == SUBSCRIBE_ROLE:
+        raw, made = subscribe_section(v["id"], text, secs, channel=_channel_name(),
+                                      host=((v.get("host") or {}).get("layout") or "")), False
+    elif not made or not m:
         raw, made = _insert_fallback_section(v["id"], text), False
     else:   # its id is the new slide's, whatever Claude called it
         tag = re.sub(r'\bid="[^"]*"', f'id="{v["id"]}"', m.group(0))
@@ -8824,10 +9112,12 @@ class Project:
 
     def page_host(self, compiled: dict) -> Optional[dict]:
         """The presenter as page_html takes it: where clips are missing, the
-        page draws a placeholder in the presenter's area."""
+        page draws a placeholder in the presenter's area. A video with no
+        presenter of its own whose new slides have hers (the subscribe slide,
+        user 2026-12-02) gets a page that lays out only those."""
         pres = self.presenter()
         if not pres:
-            return None
+            return {"focus": HOST_FOCUS, "missing": []} if (compiled or {}).get("insert_hosts") else None
         return {**pres, "missing": [[0.0, 1e9]] if not self.host() else self.missing(compiled, wall=True)}
 
     def host_plan(self, compiled: dict, scale: float) -> Optional[dict]:
@@ -8898,7 +9188,7 @@ class Project:
                           comprehension_on(None, self.data.get("comprehension", True)),
                           self.data.get("slide_fx") or {}, self.data.get("gap_fx") or {},
                           books, end_card_key, media_key, article_key, self.data.get("host_picks") or {},
-                          inserts_of(self.data), spot_key],
+                          inserts_of(self.data), spot_key, bool(self.data.get("subscribe_off"))],
                          sort_keys=True, default=str)
         with self.lock:
             if self._compiled and self._compiled[0] == key:
@@ -8919,7 +9209,9 @@ class Project:
         at_end = audio_len <= 0 or float(out.get("end") or 0) >= audio_len - 0.4
         intro = resolve_bookend(self.data, "intro")
         end = resolve_bookend(self.data, "end")
-        inserts = resolve_inserts(self)
+        sub_after = subscribe_after(self, out.get("slides") or [])
+        out["subscribe_after"] = sub_after
+        inserts = resolve_inserts(self, subscribe_after=sub_after)
         for v in inserts:
             if v.get("kind") == "slide" or v.get("voice"):
                 v["section"] = compile_insert_section(self, v, plan=self.plan(), logos=logos,
@@ -8928,6 +9220,10 @@ class Project:
         apply_bookends(out, intro=intro, end=end, at_end=at_end,
                        after=(books.get("intro") or {}).get("after") or "", inserts=inserts,
                        words=timeline.words)
+        if out.get("insert_hosts"):
+            # A new slide's presenter clip (the subscribe slide's) shows even when the
+            # video has no presenter of its own: the page lays out her windows only.
+            out["host_on"] = True
         out["bookend_bg"] = {k: bookend_cover_color(spec) for k, spec in (("intro", intro), ("end", end))
                              if (out.get("clock") or {}).get(k)}
         gaps = resolve_gaps(out.get("slides") or [], self.data)
@@ -9550,6 +9846,9 @@ def write_insert_slide(project: Project, client, cancel, status, log, *, iid: st
         raise RuntimeError("Write the new slide's words first.")
     current = split_sections(project.composition())
     after = rec.get("after") or ""
+    sub = rec.get("role") == SUBSCRIBE_ROLE
+    if sub:
+        after = project.compile().get("subscribe_after") or after
     i = next((k for k, sec in enumerate(current) if sec["id"] == after), None)
     if i is None:
         raise RuntimeError(f"Slide {after} is not in this version.")
@@ -9568,6 +9867,9 @@ def write_insert_slide(project: Project, client, cancel, status, log, *, iid: st
         "ITS WORDS (read by the user's voice)",
         text,
         "",
+    ] + ([f"THIS IS THE CHANNEL'S SUBSCRIBE ASK ({_channel_name()}): show a Subscribe button that turns into "
+          "Subscribed as the words ask, the bell, and the channel's name. Never draw the YouTube logo.", ""]
+         if sub else []) + [
         "RULES",
         f"- Return exactly one <section id=\"{iid}\" data-at=\"...\" data-kind=\"slide|scene\" ...>. Its data-at is "
         f"the first words of the text above (e.g. \"{first}\").",

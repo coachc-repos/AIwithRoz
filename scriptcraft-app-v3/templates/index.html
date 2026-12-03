@@ -1581,6 +1581,21 @@
             #ideaGenList .idea-badge.provocative { background:#dc2626; color:#fff; }
             #ideaGenList .idea-edge { color:#f87171; font-size:0.82em; margin-top:3px; }
             #ideaGenList .idea-card.provocative { border-color:#991b1b; }
+            #ideaGenList .idea-score { color:#7dd3fc; font-size:0.78em; margin-top:4px; font-variant-numeric:tabular-nums; }
+            #ideaGenList .idea-b { color:#cbd5e1; font-size:0.84em; margin-top:2px; }
+            #ideaGenList .idea-verify { font-size:0.78em; margin-top:2px; }
+            #ideaGenList .idea-verify.ok { color:#4ade80; }
+            #ideaGenList .idea-verify.no { color:#fbbf24; font-weight:600; }
+            #ideaGenList .idea-pk { color:#cbd5e1; font-size:0.8em; margin-top:3px; }
+            #ideaGenList .idea-pk b { color:#e2e8f0; font-weight:600; }
+            #ideaGenList .idea-more { margin-top:4px; }
+            #ideaGenList .idea-more summary { color:#a5b4fc; font-size:0.8em; cursor:pointer; }
+            #ideaGenList .idea-src { color:#94a3b8; font-size:0.78em; margin:2px 0 0 14px; }
+            #ideaGenList .idea-src a { color:#93c5fd; }
+            #ideaGenList .idea-card.unverified { opacity:0.85; }
+            #ideaGenList .idea-score.low { color:#fca5a5; }
+            #ideaGenList .idea-was { color:#94a3b8; font-size:0.78em; margin-top:2px; font-style:italic; }
+            #ideaGenList .idea-issue { color:#fbbf24; font-size:0.78em; margin-top:2px; }
         </style>
         <script>
             let _ideaGenState = { ideas: [], selectedIndex: -1, request: '', adjacencyUrls: '', adjacency: [], batches: [], historyLoaded: false, batchId: '', sourceDocName: '' };
@@ -2205,7 +2220,7 @@
                     }
                     const _warn = (data.warnings && data.warnings.length)
                         ? '  ⚠️ ' + data.warnings.join('; ') : '';
-                    statusEl.textContent = `✨ ${_ideaGenState.ideas.length} ideas${_note} — click one to select it.${_warn}`;
+                    statusEl.textContent = `✨ ${_ideaGenState.ideas.length} ideas${_note} — click one to select it.${_scoringNote(data.scoring)}${_feedbackNote(data.feedback)}${_warn}`;
                     // The batch was saved server-side; refresh the Recent list
                     // and point it at the new set.
                     await loadIdeaHistory(false);
@@ -2217,6 +2232,105 @@
                     statusEl.textContent = '❌ ' + e;
                 } finally {
                     _stopBtnTimer(btn, timer);
+                }
+            }
+
+            // Channel-performance scoring (user 2026-12-02): what the scorer did to this batch.
+            function _scoringNote(sc) {
+                if (!sc) return '';
+                if (!sc.scored) return sc.error ? '  📊 ' + sc.error : '';
+                const parts = [];
+                if (sc.sharpened) parts.push(sc.sharpened + ' sharpened');
+                if (sc.dropped && sc.dropped.length) parts.push(sc.dropped.length + ' dropped under the cutoff (' + sc.cutoff + ')');
+                if (sc.shown_below_cutoff) parts.push(sc.shown_below_cutoff + ' shown below the cutoff');
+                if (sc.unverified) parts.push(sc.unverified + ' unverified');
+                if (sc.searched != null) parts.push(sc.searched + ' checked against YouTube');
+                return '  📊 Scored on five channel measures' + (parts.length ? ': ' + parts.join(', ') : '') + '.';
+            }
+            // The Studio feedback loop: weight changes and flagged videos (shown when it ran or has a report).
+            function _feedbackNote(fb) {
+                if (!fb || (!fb.ran && !fb.cached)) return '';
+                const ch = (fb.changes || []).filter(c => Math.abs((c.to || 0) - (c.from || 0)) >= 0.001);
+                let t = '  📈 Studio data (' + (fb.videos || 0) + ' videos): ' + (ch.length
+                    ? 'weights ' + ch.map(c => c.dimension + ' ' + (+c.from).toFixed(2) + '→' + (+c.to).toFixed(2)).join(', ')
+                    : (fb.why_no_nudge ? 'no nudge (' + fb.why_no_nudge + ')' : 'weights unchanged'));
+                if ((fb.flags || []).length) t += '; 🚩 ' + fb.flags.length + ' flagged (suggested-heavy, low CTR: not distinct enough)';
+                return t + '.';
+            }
+            const _DIM_LABEL = { tension: 'Tension', distinctiveness: 'Distinct', substance: 'Substance', searchability: 'Search', verifiability: 'Verify' };
+            function _ideaRow(body, cls, label, text, head) {
+                if (!text && !head) return;
+                const d = document.createElement('div');
+                d.className = cls;
+                if (label) { const b = document.createElement('b'); b.textContent = label + ' '; d.appendChild(b); }
+                d.appendChild(document.createTextNode(text));
+                body.appendChild(d);
+                return d;
+            }
+            // The scores, the package (titles, thumbnail, claim, who disagrees, cold open, sources,
+            // the top videos on YouTube), a sharpened title's old version, and title-rule problems.
+            function _ideaScoreLines(idea, body) {
+                if (idea.title_b) _ideaRow(body, 'idea-b', 'B:', idea.title_b);
+                if (idea.scores) {
+                    const s = idea.scores;
+                    const line = document.createElement('div');
+                    line.className = 'idea-score' + (idea.below_cutoff ? ' low' : '');
+                    line.textContent = '📊 ' + (idea.score != null ? idea.score : '?') + '/100 · '
+                        + Object.keys(_DIM_LABEL).map(d => _DIM_LABEL[d] + ' ' + (s[d] != null ? s[d] : '?')).join(' · ')
+                        + (idea.below_cutoff ? ' · below the cutoff' : '');
+                    line.title = Object.keys(_DIM_LABEL).map(d => _DIM_LABEL[d] + ': ' + ((idea.reasons || {})[d] || '')).join('\n');
+                    body.appendChild(line);
+                }
+                const ver = idea.verified === true || idea.verified === false;
+                if (ver) {
+                    const v = document.createElement('div');
+                    v.className = 'idea-verify ' + (idea.verified ? 'ok' : 'no');
+                    v.textContent = idea.verified ? '✅ Verified: its source opens' : '⚠️ Unverified (' + (idea.verify_note || 'a source could not be confirmed') + '): it does not go to scripting until it is';
+                    body.appendChild(v);
+                }
+                _ideaRow(body, 'idea-pk', '🎯 Claim:', idea.claim);
+                _ideaRow(body, 'idea-pk', '🆚 Roz says what the top videos do not:', idea.roz_take ? idea.roz_take + (idea.same_take ? ' (' + idea.same_take + ' of them say the same)' : '') : '');
+                if (idea.sharpened_from) _ideaRow(body, 'idea-was', '', '✍️ Sharpened. Was: "' + idea.sharpened_from + '"');
+                if (idea.title_issues && idea.title_issues.length) _ideaRow(body, 'idea-issue', '', '⚠️ Title ' + idea.title_issues.join('; '));
+                const th = idea.thumbnail || {}, op = idea.opposing || {};
+                const more = [
+                    ['🖼️ Thumbnail:', th.text ? '"' + th.text + '"' + (th.subject ? ' with ' + th.subject : '') : ''],
+                    ['⚔️ Who disagrees:', [op.who, op.why].filter(Boolean).join(' — ')],
+                    ['🎬 Cold open (10 s):', idea.cold_open],
+                    ['🏷️ Format:', idea.format || idea.kind],
+                    ['📈 Why it should beat our median:', idea.why_beat_median],
+                ].filter(r => r[1]);
+                const top = idea.top_videos || idea.existing || [];
+                const srcs = idea.sources || [];
+                if (more.length || top.length || srcs.length || idea.scores) {
+                    const det = document.createElement('details');
+                    det.className = 'idea-more';
+                    det.onclick = e => e.stopPropagation();
+                    const sum = document.createElement('summary');
+                    sum.textContent = '📦 Full package' + (srcs.length ? ' · ' + srcs.length + ' source' + (srcs.length > 1 ? 's' : '') : '') + (top.length ? ' · top ' + top.length + ' on YouTube' : '');
+                    det.appendChild(sum);
+                    more.forEach(r => _ideaRow(det, 'idea-pk', r[0], r[1]));
+                    if (idea.scores) Object.keys(_DIM_LABEL).forEach(d => _ideaRow(det, 'idea-pk', _DIM_LABEL[d] + ' ' + idea.scores[d] + '/5:', (idea.reasons || {})[d] || ''));
+                    if (srcs.length) {
+                        _ideaRow(det, 'idea-pk', '🔗 Sources:', '', true);
+                        srcs.forEach(x => {
+                            const row = document.createElement('div');
+                            row.className = 'idea-src';
+                            const st = x.status === 'ok' ? '✓' : x.status === 'blocked' ? '🔒' : x.status ? '✗' : '·';
+                            row.appendChild(document.createTextNode(st + ' '));
+                            const a = document.createElement('a');
+                            a.href = x.url; a.target = '_blank'; a.rel = 'noopener noreferrer';
+                            a.textContent = x.title || x.url;
+                            a.title = x.url + (x.status ? ' (' + x.status + ')' : '');
+                            row.appendChild(a);
+                            det.appendChild(row);
+                        });
+                    }
+                    if (top.length) {
+                        _ideaRow(det, 'idea-pk', idea.top_videos ? '▶️ Top ' + top.length + ' on YouTube now:' : '▶️ Top videos the writer saw:', '', true);
+                        top.forEach(v => _ideaRow(det, 'idea-src', '', '“' + v.title + '” · ' + (v.channel || '?') + (v.views ? ' · ' + Number(v.views).toLocaleString() + ' views' : '')));
+                    }
+                    body.appendChild(det);
                 }
             }
 
@@ -2272,6 +2386,8 @@
                             card.querySelector('.idea-body').appendChild(edge);
                         }
                     }
+                    _ideaScoreLines(idea, card.querySelector('.idea-body'));
+                    if (idea.verified === false) card.classList.add('unverified');
                     if (i === _ideaGenState.selectedIndex) card.classList.add('selected');
                     listEl.appendChild(card);
                 });
@@ -2367,7 +2483,14 @@
                 // If this idea already has a saved brief, make the button say so.
                 const hasBrief = !!(_ideaGenState.ideas[i] && _ideaGenState.ideas[i].brief && String(_ideaGenState.ideas[i].brief).trim());
                 const ub = document.getElementById('ideaGenUseBtn');
-                if (ub) ub.innerHTML = hasBrief ? '✅ Use saved brief → Create Script' : '✍️ Write brief &amp; send to Create Script';
+                const unverified = !!(_ideaGenState.ideas[i] && _ideaGenState.ideas[i].verified === false);
+                if (ub) {
+                    ub.innerHTML = unverified ? '⚠️ Unverified: reshape it with a source first'
+                        : hasBrief ? '✅ Use saved brief → Create Script' : '✍️ Write brief &amp; send to Create Script';
+                    ub.disabled = unverified;
+                    ub.style.opacity = unverified ? '0.55' : '';
+                    ub.style.cursor = unverified ? 'not-allowed' : 'pointer';
+                }
                 // Offer a fresh regeneration whenever a brief already exists, so
                 // you can change parameters (e.g. Format) instead of reusing it.
                 const rb = document.getElementById('ideaGenRegenBtn');
@@ -2379,6 +2502,10 @@
                 const i = _ideaGenState.selectedIndex;
                 if (i < 0) return;
                 const idea = _ideaGenState.ideas[i];
+                if (idea && idea.verified === false) {
+                    document.getElementById('ideaGenStatus').textContent = '⚠️ This idea is unverified (' + (idea.verify_note || 'a source could not be confirmed') + '). Reshape it with a source that opens, then it is checked again.';
+                    return;
+                }
                 const statusEl = document.getElementById('ideaGenStatus');
                 const useBtn = forceRegen
                     ? document.getElementById('ideaGenRegenBtn')
@@ -2395,7 +2522,7 @@
                         const r = await fetch('/api/ideas/describe', {
                             method: 'POST',
                             headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({ title: idea.title, angle: _ideaForBrief(idea), request: _ideaGenState.request, adjacency_urls: _ideaGenState.adjacencyUrls, batch_id: _ideaGenState.batchId, idea_format: (((document.getElementById('ideaGenFormat') || {}).value) || _ideaGenState.ideaFormat || 'auto') })
+                            body: JSON.stringify({ title: idea.title, angle: _ideaForBrief(idea), idea: idea, request: _ideaGenState.request, adjacency_urls: _ideaGenState.adjacencyUrls, batch_id: _ideaGenState.batchId, idea_format: (((document.getElementById('ideaGenFormat') || {}).value) || _ideaGenState.ideaFormat || 'auto') })
                         });
                         const data = await r.json();
                         if (!data.success) { statusEl.textContent = '❌ ' + (data.error || 'Failed to write brief'); return; }
@@ -3258,6 +3385,11 @@
                     box-shadow: 0 2px 6px rgba(0,0,0,0.4);
                     user-select: none;
                 }
+                /* Drawn stage icons: the same symbols as the toolbar and the Process Script dialog. */
+                #mobileWorkflowDocs .mwd-ico { width: 32px; height: 32px; display: block; fill: none;
+                    stroke-linecap: round; stroke-linejoin: round; overflow: visible; }
+                #mobileWorkflowDocs .mwd-hico { width: 1.15em; height: 1.15em; display: inline-block; vertical-align: -0.2em;
+                    fill: none; stroke-linecap: round; stroke-linejoin: round; overflow: visible; margin-right: 2px; }
                 #mobileWorkflowDocs .mwd-step .mwd-num {
                     position: absolute;
                     top: -6px;
@@ -3327,51 +3459,51 @@
         <div id="mobileWorkflowDocs" aria-label="Workflow documentation" style="display:none; margin-top:8px;">
             <p id="mwdRunStatus" class="mwd-run-status"></p>
             <div class="mwd-pipeline">
-                <h4>🚀 Script Creation Pipeline <span class="mwd-badge">visual reference</span></h4>
+                <h4><svg class="mwd-hico" aria-hidden="true"><use href="#tb-create"/></svg> Script Creation Pipeline <span class="mwd-badge">visual reference</span></h4>
                 <p class="mwd-sub">Stages run end-to-end when you tap <strong>Create Script</strong> on desktop.</p>
                 <div class="mwd-row" role="img" aria-label="Script creation pipeline steps">
-                    <div class="mwd-step" data-stage="script">✍️<span class="mwd-num">1</span><span class="mwd-label">Script</span></div>
+                    <div class="mwd-step" data-stage="script"><svg class="mwd-ico" aria-hidden="true"><use href="#tb-create"/></svg><span class="mwd-num">1</span><span class="mwd-label">Script</span></div>
                     <div class="mwd-arrow"></div>
-                    <div class="mwd-step" data-stage="hook">🎯<span class="mwd-num">2</span><span class="mwd-label">Hook</span></div>
+                    <div class="mwd-step" data-stage="hook"><svg class="mwd-ico" aria-hidden="true"><use href="#sp-hook"/></svg><span class="mwd-num">2</span><span class="mwd-label">Hook</span></div>
                     <div class="mwd-arrow"></div>
-                    <div class="mwd-step" data-stage="shorten">✂️<span class="mwd-num">3</span><span class="mwd-label">Shorten</span></div>
+                    <div class="mwd-step" data-stage="shorten"><svg class="mwd-ico" aria-hidden="true"><use href="#sp-shorten"/></svg><span class="mwd-num">3</span><span class="mwd-label">Shorten</span></div>
                     <div class="mwd-arrow"></div>
-                    <div class="mwd-step" data-stage="flow">🔄<span class="mwd-num">4</span><span class="mwd-label">Flow</span></div>
+                    <div class="mwd-step" data-stage="flow"><svg class="mwd-ico" aria-hidden="true"><use href="#sp-flow"/></svg><span class="mwd-num">4</span><span class="mwd-label">Flow</span></div>
                     <div class="mwd-arrow"></div>
-                    <div class="mwd-step" data-stage="broll_table">🎥<span class="mwd-num">5</span><span class="mwd-label">B-Roll Tbl</span></div>
+                    <div class="mwd-step" data-stage="broll_table"><svg class="mwd-ico" aria-hidden="true"><use href="#sp-broll"/></svg><span class="mwd-num">5</span><span class="mwd-label">B-Roll Tbl</span></div>
                     <div class="mwd-arrow"></div>
-                    <div class="mwd-step" data-stage="broll_images">🎨<span class="mwd-num">6</span><span class="mwd-label">B-Roll Img</span></div>
+                    <div class="mwd-step" data-stage="broll_images"><svg class="mwd-ico" aria-hidden="true"><use href="#sp-palette"/></svg><span class="mwd-num">6</span><span class="mwd-label">B-Roll Img</span></div>
                     <div class="mwd-arrow"></div>
-                    <div class="mwd-step" data-stage="grok">🤖<span class="mwd-num">7</span><span class="mwd-label">Grok</span></div>
+                    <div class="mwd-step" data-stage="grok"><svg class="mwd-ico" aria-hidden="true"><use href="#sp-robot"/></svg><span class="mwd-num">7</span><span class="mwd-label">Grok</span></div>
                     <div class="mwd-arrow"></div>
                     <div class="mwd-step" data-stage="heygen"><img src="{{ url_for('static', filename='heygen_icon.png') }}" alt="HeyGen" onerror="this.replaceWith(document.createTextNode('🎬'))" style="height:30px; width:auto;"><span class="mwd-num">8</span><span class="mwd-label">HeyGen</span></div>
                     <div class="mwd-arrow"></div>
-                    <div class="mwd-step" data-stage="youtube">📺<span class="mwd-num">9</span><span class="mwd-label">YouTube</span></div>
+                    <div class="mwd-step" data-stage="youtube"><img src="{{ url_for('static', filename='youtube_icon.png') }}" alt="YouTube" onerror="this.replaceWith(document.createTextNode('📺'))" style="height:30px; width:auto;"><span class="mwd-num">9</span><span class="mwd-label">YouTube</span></div>
                     <div class="mwd-arrow"></div>
-                    <div class="mwd-step" data-stage="demo">🧪<span class="mwd-num">10</span><span class="mwd-label">Demo</span></div>
+                    <div class="mwd-step" data-stage="demo"><svg class="mwd-ico" aria-hidden="true"><use href="#sp-demo"/></svg><span class="mwd-num">10</span><span class="mwd-label">Demo</span></div>
                 </div>
             </div>
             <div class="mwd-pipeline">
-                <h4>⚙️ Script Processing Pipeline <span class="mwd-badge">visual reference</span></h4>
+                <h4><svg class="mwd-hico" aria-hidden="true"><use href="#tb-process"/></svg> Script Processing Pipeline <span class="mwd-badge">visual reference</span></h4>
                 <p class="mwd-sub">Run any stage independently after loading an existing script on desktop.</p>
                 <div class="mwd-row" role="img" aria-label="Script processing pipeline steps">
-                    <div class="mwd-step" data-stage="load">📁<span class="mwd-num">1</span><span class="mwd-label">Load</span></div>
+                    <div class="mwd-step" data-stage="load"><svg class="mwd-ico" aria-hidden="true"><use href="#sp-load"/></svg><span class="mwd-num">1</span><span class="mwd-label">Load</span></div>
                     <div class="mwd-arrow"></div>
-                    <div class="mwd-step" data-stage="flow">🔄<span class="mwd-num">2</span><span class="mwd-label">Flow</span></div>
+                    <div class="mwd-step" data-stage="flow"><svg class="mwd-ico" aria-hidden="true"><use href="#sp-flow"/></svg><span class="mwd-num">2</span><span class="mwd-label">Flow</span></div>
                     <div class="mwd-arrow"></div>
-                    <div class="mwd-step" data-stage="shorten">✂️<span class="mwd-num">3</span><span class="mwd-label">Shorten</span></div>
+                    <div class="mwd-step" data-stage="shorten"><svg class="mwd-ico" aria-hidden="true"><use href="#sp-shorten"/></svg><span class="mwd-num">3</span><span class="mwd-label">Shorten</span></div>
                     <div class="mwd-arrow"></div>
-                    <div class="mwd-step" data-stage="hook">🎯<span class="mwd-num">4</span><span class="mwd-label">Hook</span></div>
+                    <div class="mwd-step" data-stage="hook"><svg class="mwd-ico" aria-hidden="true"><use href="#sp-hook"/></svg><span class="mwd-num">4</span><span class="mwd-label">Hook</span></div>
                     <div class="mwd-arrow"></div>
-                    <div class="mwd-step" data-stage="broll_table">🎥<span class="mwd-num">5</span><span class="mwd-label">B-Roll Tbl</span></div>
+                    <div class="mwd-step" data-stage="broll_table"><svg class="mwd-ico" aria-hidden="true"><use href="#sp-broll"/></svg><span class="mwd-num">5</span><span class="mwd-label">B-Roll Tbl</span></div>
                     <div class="mwd-arrow"></div>
-                    <div class="mwd-step" data-stage="broll_images">🎨<span class="mwd-num">6</span><span class="mwd-label">B-Roll Img</span></div>
+                    <div class="mwd-step" data-stage="broll_images"><svg class="mwd-ico" aria-hidden="true"><use href="#sp-palette"/></svg><span class="mwd-num">6</span><span class="mwd-label">B-Roll Img</span></div>
                     <div class="mwd-arrow"></div>
-                    <div class="mwd-step" data-stage="grok">🤖<span class="mwd-num">7</span><span class="mwd-label">Grok</span></div>
+                    <div class="mwd-step" data-stage="grok"><svg class="mwd-ico" aria-hidden="true"><use href="#sp-robot"/></svg><span class="mwd-num">7</span><span class="mwd-label">Grok</span></div>
                     <div class="mwd-arrow"></div>
                     <div class="mwd-step" data-stage="heygen"><img src="{{ url_for('static', filename='heygen_icon.png') }}" alt="HeyGen" onerror="this.replaceWith(document.createTextNode('🎬'))" style="height:30px; width:auto;"><span class="mwd-num">8</span><span class="mwd-label">HeyGen</span></div>
                     <div class="mwd-arrow"></div>
-                    <div class="mwd-step" data-stage="demo">🧪<span class="mwd-num">9</span><span class="mwd-label">Demo</span></div>
+                    <div class="mwd-step" data-stage="demo"><svg class="mwd-ico" aria-hidden="true"><use href="#sp-demo"/></svg><span class="mwd-num">9</span><span class="mwd-label">Demo</span></div>
                 </div>
             </div>
         </div>
@@ -13384,6 +13516,19 @@ Thank you for watching!`;
             if (!_xv.pid) { _xvFillSetup(); _xvShow('setup'); return; }
             _xvShow('work');
             await xvRefresh();
+            await _xvSubscribeMaybe();
+        }
+        // 🔔 The subscribe ask (user 2026-12-02): a video shown here without its subscribe
+        // slide, or without its voice yet, gets them (one short ElevenLabs request). Only the
+        // dialog asks, once per video and version, when it opens the video or a build ends.
+        async function _xvSubscribeMaybe() {
+            const s = _xv.state || {}, sb = s.subscribe;
+            if (!sb || !sb.on || (sb.id && sb.voiced) || !s.current || (s.job && s.job.status === 'running')) return;
+            const key = _xv.pid + '|' + s.current + '|' + (sb.id || '');
+            _xv.subAsked = _xv.subAsked || {};
+            if (_xv.subAsked[key]) return;
+            _xv.subAsked[key] = true;
+            await _xvInsertPost({ action: 'subscribe' });
         }
 
         function _xvFillSetup() {
@@ -13544,6 +13689,8 @@ Thank you for watching!`;
             const running = (d.job && d.job.status === 'running') || downloading;
             if (running && !_xv.poll) _xv.poll = setInterval(xvRefresh, 2000);
             if (!running && _xv.poll) { clearInterval(_xv.poll); _xv.poll = null; }
+            // A build just ended: its subscribe slide gets its voice now.
+            if (prev && prev.job && prev.job.status === 'running' && !(d.job && d.job.status === 'running')) _xvSubscribeMaybe();
         }
 
         function _xvRenderState(prev) {
@@ -15563,7 +15710,7 @@ Thank you for watching!`;
                 const move = m.kind === 'intro' ? '<button class="xv-btn small" onclick="event.stopPropagation(); xvBookMove(\'earlier\')">↑</button><button class="xv-btn small" onclick="event.stopPropagation(); xvBookMove(\'later\')">↓</button>' : '';
                 return gapChip(list[i - 1], m) + '<div class="xv-slide' + (cur && cur.id === m.id ? ' cur' : '') + '" data-id="' + _xvEsc(m.id) + '" onclick="xvGoSlide(this.dataset.id)">'
                     + '<input type="checkbox" ' + (_xv.selected.has(m.id) ? 'checked ' : '') + 'onclick="event.stopPropagation(); xvToggleSlide(this.parentNode.dataset.id, this.checked)">'
-                    + '<div style="flex:1; min-width:0;"><div><strong style="color:#e2e8f0;">' + _xvEsc(m.kind === 'intro' ? 'Intro' : m.kind === 'end' ? 'End clip' : m.kind === 'video' ? 'Video slide' : m.new_slide ? 'New slide' : m.id) + '</strong> · ' + _xvFmt(m.t0) + '–' + _xvFmt(m.t1)
+                    + '<div style="flex:1; min-width:0;"><div><strong style="color:#e2e8f0;">' + _xvEsc(m.kind === 'intro' ? 'Intro' : m.kind === 'end' ? 'End clip' : m.kind === 'video' ? 'Video slide' : m.role === 'subscribe' ? '🔔 Subscribe' : m.new_slide ? 'New slide' : m.id) + '</strong> · ' + _xvFmt(m.t0) + '–' + _xvFmt(m.t1)
                     + ' · ' + (icon[m.kind] || (m.kind === 'intro' ? '🎬' : m.kind === 'end' ? '🏁' : '')) + ' ' + _xvEsc(m.kind) + (m.section ? ' · <span style="color:#64748b;">' + _xvEsc(m.section) + '</span>' : '')
                     + (major.length ? ' <span style="color:#fbbf24;">⚠️ ' + major.length + '</span>' : '') + (move ? ' <span style="float:right; display:inline-flex; gap:4px;">' + move + '</span>' : '') + '</div>'
                     + ctlRow(m) + cueLine(m)
@@ -15580,7 +15727,7 @@ Thank you for watching!`;
             const s = _xv.state || {};
             // Rebuilt only when the clips change (the layout check and the preview's
             // slide changes call this often); a player that stays is kept playing.
-            const key = JSON.stringify([s.id, s.bookends || {}]);
+            const key = JSON.stringify([s.id, s.bookends || {}, s.subscribe || {}]);
             if (key === _xv.bookKey && el.childElementCount) return;
             _xv.bookKey = key;
             const row = (kind, title) => {
@@ -15604,7 +15751,26 @@ Thank you for watching!`;
                     + (b.ready ? '<div id="xvScrub-' + kind + '" class="xv-scrub" style="margin-top:8px;" data-pkey="' + _xvEsc('b|' + kind + '|' + b.url + '|' + (b.seconds || 0)) + '" data-url="' + _xvEsc(b.url) + '" data-dur="' + (b.seconds || 0) + '" data-kind="' + kind + '"></div>' : '')
                     + '</div>';
             };
-            _xvKeepPlayers(el, () => { el.innerHTML = row('intro', 'Intro video · after the hook') + row('end', 'End clip · after the last slide'); });
+            // 🔔 The subscribe ask (user 2026-12-02): on / off, where it sits, and the words new videos start with.
+            const subRow = () => {
+                const sb = s.subscribe || {}, pct = sb.target_pct || 25;
+                const where = !sb.on ? 'Off for this video'
+                    : sb.after ? 'After ' + sb.after + (sb.at != null ? ' at ' + _xvFmt(sb.at) : '') + (sb.pct != null ? ' (' + sb.pct + '% in)' : '') + (sb.auto ? '' : ' · placed by you')
+                    : 'Not in this cut yet: it goes about ' + pct + '% into the whole video';
+                const voice = !sb.on ? '' : sb.voiced ? '✓ voiced' : 'no voice yet: 🎙️ Make the voice in its box in the slide list';
+                return '<div class="xv-item" style="margin-bottom:8px;"><div style="font-weight:700; color:#e2e8f0; margin-bottom:4px;">🔔 Subscribe ask · about ' + pct + '% in</div>'
+                    + '<div class="xv-sec" style="flex-wrap:wrap; align-items:center;">'
+                    + '<select class="xv-input" title="Ask viewers to subscribe on its own slide, while the narration waits" onchange="xvSubscribeSet({on: this.value === \'on\'})">'
+                    + '<option value="on"' + (sb.on ? ' selected' : '') + '>On</option><option value="off"' + (sb.on ? '' : ' selected') + '>Off</option></select>'
+                    + (sb.on && sb.after ? '<button class="xv-btn small" title="One slide earlier" onclick="xvSubscribeSet({move: \'earlier\'})">↑</button>'
+                        + '<button class="xv-btn small" title="One slide later" onclick="xvSubscribeSet({move: \'later\'})">↓</button>' : '')
+                    + (sb.on && !sb.auto ? '<button class="xv-btn small" title="Back to the slide break nearest ' + pct + '%" onclick="xvSubscribeSet({move: \'auto\'})">↺ About ' + pct + '%</button>' : '')
+                    + '<span style="color:#94a3b8; font-size:0.8em;">' + _xvEsc(where) + (voice ? ' · ' + _xvEsc(voice) : '') + '</span></div>'
+                    + (sb.on && sb.id ? _xvSubscribeHostRow(sb) : '')
+                    + '<div style="margin-top:6px; color:#94a3b8; font-size:0.78em;">The words new videos start with (this video’s words are in its box in the slide list):</div>'
+                    + '<textarea class="xv-input" id="xvSubDefault" rows="2" style="width:100%; box-sizing:border-box; margin-top:4px;" onblur="xvSubscribeDefault(this.value)">' + _xvEsc(sb.default_text || '') + '</textarea></div>';
+            };
+            _xvKeepPlayers(el, () => { el.innerHTML = row('intro', 'Intro video · after the hook') + row('end', 'End clip · after the last slide') + subRow(); });
             ['intro', 'end'].forEach(kind => { const host = document.getElementById('xvScrub-' + kind); if (host) xvMountScrubber(host); });
         }
 
@@ -16148,7 +16314,9 @@ Thank you for watching!`;
             let h = '<label onclick="event.stopPropagation()" title="A new slide after this one, with words you write. Your ElevenLabs voice reads them while the narration waits, and Claude makes the slide.">📝 New slide after'
                 + '<span class="xv-sbox"><button class="xv-btn small" data-id="' + _xvEsc(m.id) + '"' + dis + ' onclick="xvNewSlideAdd(this.dataset.id)">＋ Add one</button></span></label>';
             ((_xv.state || {}).inserts || []).filter(v => v.after === m.id && v.kind === 'slide' && !v.ready).forEach(v => {
-                h += '<div class="xv-talk" onclick="event.stopPropagation()" style="flex-basis:100%;"><div style="color:#fbbf24; margin-bottom:4px;">📝 New slide after ' + _xvEsc(m.id) + ' (not in the video until its voice is made)</div>'
+                h += '<div class="xv-talk" onclick="event.stopPropagation()" style="flex-basis:100%;"><div style="color:#fbbf24; margin-bottom:4px;">'
+                    + (v.role === 'subscribe' ? '🔔 Subscribe slide after ' + _xvEsc(m.id) + ' (about ' + (((_xv.state || {}).subscribe || {}).target_pct || 25) + '% in; not in the video until its voice is made)'
+                        : '📝 New slide after ' + _xvEsc(m.id) + ' (not in the video until its voice is made)') + '</div>'
                     + _xvTalkBox(v, running, true) + '</div>';
             });
             return h;
@@ -16162,13 +16330,15 @@ Thank you for watching!`;
             let note;
             if (!v.talk_seconds) note = isNew ? 'Write what you want to say, then make the voice.' : 'No voice yet: the video plays muted for its own length.';
             else if (changed) note = '⚠️ The words changed since the voice was made. Make it again.';
-            else if (isNew) note = '✓ ' + v.talk_seconds.toFixed(1) + ' s in ' + _xvEsc(v.voice || 'your voice') + (v.made ? ' · slide made by Claude.' : ' · shows its first line until you press ✨ Make the slide.');
+            else if (isNew) note = '✓ ' + v.talk_seconds.toFixed(1) + ' s in ' + _xvEsc(v.voice || 'your voice') + (v.made ? ' · slide made by Claude.'
+                : v.role === 'subscribe' ? ' · the built-in subscribe slide (✨ Make the slide for one designed by Claude).' : ' · shows its first line until you press ✨ Make the slide.');
             else {
                 const fit = v.clip_seconds < v.talk_seconds - 0.1 ? 'the video holds its last frame after ' + v.clip_seconds.toFixed(1) + ' s'
                     : v.clip_seconds > v.talk_seconds + 0.5 ? 'the video is cut where the voice ends (' + v.clip_seconds.toFixed(1) + ' s long)' : 'the video fits';
                 note = '✓ ' + v.talk_seconds.toFixed(1) + ' s in ' + _xvEsc(v.voice || 'your voice') + ' · ' + fit + '.';
             }
-            const ph = isNew ? 'What you say on this new slide. Your ElevenLabs voice reads it while the narration waits, and Claude makes the slide from it.'
+            const ph = v.role === 'subscribe' ? 'What you say to ask viewers to subscribe. Your ElevenLabs voice reads it while the narration waits.'
+                : isNew ? 'What you say on this new slide. Your ElevenLabs voice reads it while the narration waits, and Claude makes the slide from it.'
                 : 'What you say over the video. Your ElevenLabs voice reads it, and the video plays as long as the voice.';
             return '<textarea class="xv-input xv-talk-text" rows="3" data-id="' + id + '" placeholder="' + ph + '"'
                 + ' oninput="(_xv.talkDraft = _xv.talkDraft || {})[this.dataset.id] = this.value" onblur="xvTalkBlur(this)">' + _xvEsc(text || '') + '</textarea>'
@@ -16176,7 +16346,7 @@ Thank you for watching!`;
                 + '<button class="xv-btn small primary" data-id="' + id + '"' + dis + ' title="Your saved ElevenLabs voice reads the words (one ElevenLabs request; cleaned up like your voiceover)" onclick="xvInsertVoice(this.dataset.id)">🎙️ ' + (v.talk_seconds ? 'Make the voice again' : 'Make the voice') + '</button>'
                 + (v.talk_preview && !changed ? '<button class="xv-btn small" data-id="' + id + '" onclick="xvTalkListen(this.dataset.id)">▶ Listen</button>' : '')
                 + (isNew ? '<button class="xv-btn small" data-id="' + id + '"' + dis + ' title="Claude Opus makes the slide from these words, in the look of the slides around it (one Claude request)" onclick="xvNewSlideMake(this.dataset.id)">✨ ' + (v.made ? 'Make the slide again' : 'Make the slide') + '</button>'
-                    + '<button class="xv-btn small" data-id="' + id + '"' + dis + ' title="Remove this new slide" onclick="xvInsertRemove(this.dataset.id)">✕ Remove</button>' : '')
+                    + '<button class="xv-btn small" data-id="' + id + '"' + dis + ' title="' + (v.role === 'subscribe' ? 'Turn the subscribe slide off for this video' : 'Remove this new slide') + '" onclick="xvInsertRemove(this.dataset.id)">✕ ' + (v.role === 'subscribe' ? 'Turn off' : 'Remove') + '</button>' : '')
                 + '<span style="color:' + (changed ? '#fbbf24' : '#94a3b8') + '; font-size:0.9em;">' + note + '</span></div>';
         }
         // A presenter on a new slide: HeyGen speaks its voice with your template's avatar.
@@ -16196,7 +16366,9 @@ Thank you for watching!`;
         }
         async function xvNewSlideHost(id, layout) {
             const d = await _xvInsertPost({ action: 'host', id: id, layout: layout });
-            if (d.success && layout) _xvStatus('🧑‍💼 Presenter placed. Press 🎬 Make her clip (HeyGen), then ✨ Make the slide again so the slide leaves room for her.', '#34d399');
+            const sub = ((d.subscribe || {}).id || '') === id;
+            if (d.success && layout) _xvStatus(sub ? '🧑‍💼 Presenter placed. Press 🎬 Make her clip (HeyGen); the subscribe slide makes room for her on its own.'
+                : '🧑‍💼 Presenter placed. Press 🎬 Make her clip (HeyGen), then ✨ Make the slide again so the slide leaves room for her.', '#34d399');
         }
         async function xvNewSlideHostMake(id) {
             if (!confirm('Make the presenter clip for this new slide? HeyGen speaks its voice with your template’s avatar (it uses HeyGen credits).')) return;
@@ -16295,6 +16467,36 @@ Thank you for watching!`;
             const d = await _xvInsertPost({ action: 'add', after: after, clip: clip });
             if (d.success) _xvStatus('🎬 Video slide added after ' + _xvEsc(after) + '. The narration waits while it plays. Pick its sound in its row.', '#34d399');
         }
+        // Her place on the subscribe slide (the right half by default) and her HeyGen clip,
+        // made from the slide's voice (user 2026-12-02: "the right have a presenter window as
+        // we will render her saying the subscribe script").
+        function _xvSubscribeHostRow(sb) {
+            const opts = [['right', 'Right half'], ['left', 'Left half'], ['pip', 'Corner window'], ['full', 'Full frame'], ['', 'No presenter']];
+            const st = !sb.host_layout ? 'The slide is centred.'
+                : !sb.voiced ? 'Make the voice first, then her clip.'
+                : sb.host_ready ? '✓ Her clip is made: she says the words on the ' + (sb.host_layout === 'right' ? 'right' : sb.host_layout === 'left' ? 'left' : sb.host_layout === 'pip' ? 'corner' : 'whole frame') + '.'
+                : sb.host_stale ? '⚠️ The words changed: make her clip again.' : 'Her clip is not made yet: the slide is centred until it is.';
+            return '<div class="xv-sec" style="flex-wrap:wrap; align-items:center; margin-top:6px;">'
+                + '<span style="color:#cbd5e1; font-size:0.8em;">🧑‍💼 Presenter</span>'
+                + '<select class="xv-input" data-id="' + _xvEsc(sb.id) + '" onchange="xvNewSlideHost(this.dataset.id, this.value)">'
+                + opts.map(o => '<option value="' + o[0] + '"' + ((sb.host_layout || '') === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select>'
+                + (sb.host_layout && sb.voiced ? '<button class="xv-btn small' + (sb.host_ready ? '' : ' primary') + '" data-id="' + _xvEsc(sb.id) + '" title="HeyGen speaks the subscribe words with your template’s avatar (HeyGen credits)" onclick="xvNewSlideHostMake(this.dataset.id)">🎬 '
+                    + (sb.host_ready ? 'Make her clip again' : 'Make her clip') + '</button>' : '')
+                + '<span style="color:#94a3b8; font-size:0.8em;">' + _xvEsc(st) + '</span></div>';
+        }
+        async function xvSubscribeSet(fields) {
+            const d = await _xvInsertPost(Object.assign({ action: 'subscribe_set' }, fields));
+            if (!d.success) return;
+            if (fields.on === false) _xvStatus('🔔 Subscribe slide off for this video.', '#94a3b8');
+            else if (fields.on === true) _xvStatus('🔔 Subscribe slide on, about ' + (((d.subscribe || {}).target_pct) || 25) + '% in.', '#34d399');
+            else if (fields.move) _xvStatus('🔔 Subscribe slide ' + (fields.move === 'auto' ? 'back near ' + (((d.subscribe || {}).target_pct) || 25) + '%' : 'moved') + ((d.subscribe || {}).after ? ': after ' + _xvEsc(d.subscribe.after) : '') + '.', '#34d399');
+        }
+        async function xvSubscribeDefault(text) {
+            const sb = (_xv.state || {}).subscribe || {};
+            if (text.trim() === (sb.default_text || '').trim()) return;
+            const d = await _xvInsertPost({ action: 'subscribe_set', default_text: text });
+            if (d.success) _xvStatus('🔔 New videos start their subscribe slide with these words.', '#34d399');
+        }
         async function xvInsertSet(id, fields) {
             const d = await _xvInsertPost(Object.assign({ action: 'update', id: id }, fields));
             if (d.success && fields.text != null && _xv.talkDraft) delete _xv.talkDraft[id];
@@ -16306,7 +16508,8 @@ Thank you for watching!`;
         }
         async function xvInsertRemove(id) {
             const iv = ((_xv.state || {}).inserts || []).find(x => x.id === id);
-            if (!confirm(iv && iv.kind === 'slide' ? 'Remove this new slide (its words, its voice and the slide Claude made)?'
+            if (!confirm(iv && iv.role === 'subscribe' ? 'Turn the subscribe slide off for this video? (Turn it back on under 🔔 Subscribe ask, with the intro and end clip.)'
+                : iv && iv.kind === 'slide' ? 'Remove this new slide (its words, its voice and the slide Claude made)?'
                 : 'Remove this video slide? The clip stays in the Clips tab.')) return;
             const d = await _xvInsertPost({ action: 'remove', id: id });
             if (d.success) _xvStatus(iv && iv.kind === 'slide' ? 'New slide removed.' : 'Video slide removed.', '#94a3b8');

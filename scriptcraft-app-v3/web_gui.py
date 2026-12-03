@@ -5068,20 +5068,26 @@ IDEA_LANE_DEFAULT = "auto"
 # writer who still sees it not to reframe this format as a fight, a bet, or
 # a winner and a loser. Search is only for getting today's names, versions,
 # and scores right.
+# These are formats, not title patterns (user 2026-12-02): titles such as "Every
+# ___ Explained", "Explained in 5 Minutes", "Myths vs Facts", "X vs Y: What Is
+# the Difference" and "Step-by-Step" were the channel's lowest performers (1.3% to
+# 2.7% CTR). The format name goes in the angle; the title carries the claim.
 IDEA_EXPLAINER_FORMATS = (
-    "  • 'Every ___ Explained' (walk through a whole set one at a time: every "
-    "major AI benchmark, every model family, every kind of AI agent)\n"
-    "  • 'N AI Terms You Keep Hearing' (a plain-words glossary: what each term "
+    "  • The whole set (walk through a set one at a time: every major AI "
+    "benchmark, every model family, every kind of AI agent)\n"
+    "  • The terms people keep hearing (a plain-words glossary: what each term "
     "means, an everyday example, and why it matters)\n"
-    "  • 'How ___ Actually Works' (one idea, step by step, with a simple "
-    "picture or analogy)\n"
-    "  • '___ vs ___: What Is the Difference?' (two or three things people mix up)\n"
-    "  • 'Step-by-Step Tutorial' (do one real task from zero, with the exact "
-    "clicks and prompts)\n"
-    "  • '___ Explained in 5 Minutes' (the short version a beginner can repeat "
-    "to a friend)\n"
-    "  • 'How to Read ___' (make sense of a score, chart, leaderboard, or spec sheet)\n"
-    "  • 'Myths vs Facts' (common beliefs checked one by one)\n"
+    "  • How it actually works (one idea, step by step, with a simple picture "
+    "or analogy)\n"
+    "  • Two things people mix up (two or three things, and the difference that "
+    "matters to the viewer)\n"
+    "  • One real task (a tutorial from zero, with the exact clicks and prompts; "
+    "its title promises the result, not the method)\n"
+    "  • The short version (what a beginner can repeat to a friend)\n"
+    "  • How to read it (make sense of a score, chart, leaderboard, or spec sheet)\n"
+    "  • Beliefs checked (common beliefs checked one by one against the evidence)\n"
+    "These are FORMATS, not titles: name the format in the angle (\"Explainer: "
+    "...\", \"Tutorial: ...\"); the title carries the surprise.\n"
 )
 
 
@@ -5108,13 +5114,13 @@ def _explainer_ideas_system(lane_block: str) -> str:
         + IDEA_EXPLAINER_FORMATS + "\n"
         "When the subject is a set of things (terms, benchmarks, tools, model "
         "types), an idea can walk through the whole set one item at a time; say "
-        "how many items it covers in the title when natural ('12 AI Benchmarks "
-        "Explained').\n\n"
-        "TITLE CRAFT: clear first, then curious. Say exactly what the viewer "
-        "will learn, use a number when natural, keep the word 'AI' visible, and "
-        "aim for ~50–60 characters. A light curiosity hook is welcome ('… and "
-        "the Score You Can't Trust'), but the title must promise a clear "
-        "explanation, not a fight. Each idea needs a cold-open hook: a common "
+        "how many items it covers in the title when natural ('The 12 AI "
+        "Benchmarks Labs Brag About, and the 3 That Matter').\n\n"
+        "TITLE CRAFT: put the surprise in the title: the number, the finding "
+        "that contradicts what viewers assume, or the result the viewer gets. "
+        "Keep the word 'AI' visible and aim for ~50–60 characters. The title "
+        "promises a clear lesson, not a fight ('The AI Score You Cannot Trust, "
+        "and the 3 You Can'). Each idea needs a cold-open hook: a common "
         "confusion, a surprising fact, or a question the viewer has asked "
         "themselves. Make the ideas genuinely different from each other: no "
         "near-duplicates.\n\n"
@@ -5207,7 +5213,8 @@ def _anthropic_complete(system: str, user: str, max_tokens: int = 4000,
                         model: str = None, timeout: float = 60.0,
                         documents=None, effort: str = None,
                         thinking: bool = False,
-                        require_complete: bool = False) -> str:
+                        require_complete: bool = False,
+                        output_schema: dict = None) -> str:
     """Run one Claude turn, draining the server-side web_search loop.
 
     `model` defaults to ANTHROPIC_MODEL (Opus 4.8). `timeout` (seconds) bounds
@@ -5219,6 +5226,8 @@ def _anthropic_complete(system: str, user: str, max_tokens: int = 4000,
     the account), it retries once without tools. Raises on hard failures.
     `require_complete` raises ClaudeReplyCutOff instead of returning a reply
     cut off at max_tokens — for callers that replace a whole script with it.
+    `output_schema` asks for JSON in that shape (structured output); if the
+    endpoint rejects it, the call is retried without it.
     """
     _model = model or ANTHROPIC_MODEL
     client = _get_anthropic_client(timeout=timeout)
@@ -5260,6 +5269,8 @@ def _anthropic_complete(system: str, user: str, max_tokens: int = 4000,
             # on a BadRequestError below if a model/endpoint rejects them.
             if with_extras and effort:
                 kwargs["output_config"] = {"effort": effort}
+            if with_extras and output_schema:
+                kwargs.setdefault("output_config", {})["format"] = {"type": "json_schema", "schema": output_schema}
             if with_extras and thinking:
                 kwargs["thinking"] = {"type": "adaptive"}
             resp = client.messages.create(**kwargs)
@@ -5287,8 +5298,9 @@ def _anthropic_complete(system: str, user: str, max_tokens: int = 4000,
         resp = _run(use_web_search)
     except anthropic.BadRequestError as e:
         _msg = str(e).lower()
-        if (effort or thinking) and (
+        if (effort or thinking or output_schema) and (
             "effort" in _msg or "output_config" in _msg or "thinking" in _msg
+            or "format" in _msg or "schema" in _msg
         ):
             # Model/endpoint doesn't accept effort/thinking — retry without them.
             logger.warning(
@@ -5547,12 +5559,40 @@ def _save_idea_batch(user_request: str, ideas: list,
     return batch
 
 
-_REFINE_IDEA_SYSTEM = """You reshape one YouTube video idea for the @AIwithRoz channel: AI videos for a general audience that teach something and take a side. The creator tells you what to change. Keep what they did not ask to change, change what they asked for, and make the result sharper, not longer.
-- title: a scroll-stopping title of about 50 to 60 characters that keeps "AI" visible; plain words, a verdict or a conflict, no clickbait phrases.
+_REFINE_IDEA_SYSTEM = """You reshape one YouTube video idea for the @AIwithRoz channel: AI videos for a general audience that teach something and take a side. The creator tells you what to change. Keep what they did not ask to change, change what they asked for, and make the result sharper, not longer. Every idea stays distinctive (Roz says what the top YouTube videos do not) and provocative (a claim someone could argue with, backed by a linked source).
+- title (option A) and title_b (option B): two titles with different angles, about 50 to 60 characters, "AI" visible, the claim, conflict or surprising number in it plus a searchable noun; plain words, no clickbait.
 - angle: one sentence in the same form as the original angle: the format and the cold-open hook, then why it earns the click, and the same kind of ending the original has ("Covers: ..." or "Builds on: <news>, <date>.").
-- When the creator asks for new levers (money, investments, entertainment, transport, new kinds of work, the economy...), use real, recent facts from the reports and news the idea is built on: search the web to check them. Never invent a number, a report or a quote.
-- distinctive and gap: keep them true for the new idea (a gap is what the existing videos miss); provocative and edge: true when the idea is edgy, controversial or counter-intuitive, with the claim and the fact it stands on.
-Reply with ONLY a JSON object: {"title": "...", "angle": "...", "distinctive": true, "gap": "...", "provocative": false, "edge": ""}"""
+- thumbnail: {"text": at most 4 words, "subject": the one face or object}; claim: the claim the video tests; opposing: {"who", "why"} who disagrees and the number that settles it; cold_open: the first 10 seconds; format; sources: [{"title", "url"}] real pages you found by search; existing: up to 5 top YouTube videos on it; gap: what Roz says that they do not; edge: the provocative claim and its fact; why_beat_median: one line tied to the channel's data.
+- When the creator asks for new levers (money, investments, entertainment, transport, new kinds of work, the economy...), use real, recent facts from the reports and news the idea is built on: search the web to check them. Never invent a number, a report, a source or a quote.
+Reply with ONLY one JSON object with those fields."""
+
+
+# The idea package and its scores, kept in the saved batch (user 2026-12-02).
+_PACKAGE_FIELDS = ("title", "title_b", "angle", "thumbnail", "claim", "opposing", "cold_open", "format", "sources",
+                   "existing", "why_beat_median", "distinctive", "gap", "provocative", "edge")
+_SCORE_FIELDS = ("scores", "score", "reasons", "kind", "roz_take", "same_take", "title_issues", "verified",
+                 "verify_note", "sharpened_from", "top_videos", "below_cutoff")
+
+
+def _idea_package_text(i: dict) -> str:
+    """An idea's package as plain lines for the brief and the script writer."""
+    if not i:
+        return ""
+    th, op = i.get("thumbnail") or {}, i.get("opposing") or {}
+    lines = [f"TITLE OPTIONS (Studio title test): A: {i.get('title') or ''}" + (f" | B: {i['title_b']}" if i.get("title_b") else "")]
+    if th.get("text") or th.get("subject"):
+        lines.append(f"THUMBNAIL: \"{th.get('text') or ''}\" with {th.get('subject') or 'one face or object'}")
+    for label, val in (("CLAIM", i.get("claim")), ("WHO DISAGREES", " — ".join(x for x in (op.get("who"), op.get("why")) if x)),
+                       ("COLD OPEN (first 10 seconds)", i.get("cold_open")), ("FORMAT", i.get("format")),
+                       ("ROZ'S TAKE (what the top videos do not say)", i.get("roz_take") or i.get("gap")),
+                       ("THE EDGE", i.get("edge")), ("WHY THIS SHOULD BEAT OUR MEDIAN", i.get("why_beat_median"))):
+        if val:
+            lines.append(f"{label}: {val}")
+    srcs = i.get("sources") or []
+    if srcs:
+        lines.append("SOURCES (attribute every number to one of these, on screen):")
+        lines += [f"- {x.get('title') or x.get('url')}: {x.get('url')}" for x in srcs if x.get("url")]
+    return "\n".join(lines)
 
 
 def _replace_idea_in_batch(batch_id: str, old_title: str, new_idea: dict) -> bool:
@@ -5571,8 +5611,8 @@ def _replace_idea_in_batch(batch_id: str, old_title: str, new_idea: dict) -> boo
                     keep = {f: idea.get(f) for f in ("source",) if idea.get(f)}
                     # An Undo brings the old idea's brief back with it.
                     keep.update({f: new_idea[f] for f in ("brief", "brief_format") if new_idea.get(f)})
-                    batch["ideas"][k] = {**keep, **{f: new_idea.get(f) for f in
-                                                    ("title", "angle", "distinctive", "gap", "provocative", "edge")}}
+                    batch["ideas"][k] = {**keep, **{f: new_idea.get(f) for f in _PACKAGE_FIELDS if f in new_idea}}
+                    batch["ideas"][k].update({f: new_idea[f] for f in _SCORE_FIELDS if f in new_idea})
                     with open(_IDEAS_HISTORY_PATH, "w", encoding="utf-8") as f:
                         json.dump(history, f, indent=2)
                     return True
@@ -5599,30 +5639,25 @@ def api_ideas_refine():
         return jsonify({"success": False, "error": "Pick an idea first."}), 400
     if not note:
         return jsonify({"success": False, "error": "Say what to change."}), 400
-    user = (f"THE IDEA\nTitle: {title}\nAngle: {idea.get('angle') or ''}\n"
-            + (f"What sets it apart: {idea.get('gap')}\n" if idea.get("gap") else "")
-            + (f"Its edge: {idea.get('edge')}\n" if idea.get("edge") else "")
+    user = (f"THE IDEA (as JSON):\n{json.dumps({f: idea.get(f) for f in _PACKAGE_FIELDS if idea.get(f)}, indent=1)[:6000]}\n"
             + (f"\nThe topic the creator asked for: {data.get('request')}\n" if (data.get("request") or "").strip() else "")
             + f"\nWHAT THE CREATOR WANTS CHANGED:\n{note}\n\nReply with the reshaped idea as JSON only.")
     try:
-        raw = _anthropic_complete(_REFINE_IDEA_SYSTEM, user, max_tokens=6000, use_web_search=True,
+        raw = _anthropic_complete(_REFINE_IDEA_SYSTEM + "\n\n" + _cp.title_rules() + "\n\n" + _cp.truth_rules(), user,
+                                  max_tokens=8000, use_web_search=True,
                                   max_searches=4, model=IDEA_MODEL, timeout=150.0)
         raw = re.sub(r'^```(?:json)?\s*|\s*```$', '', _strip_reminder_tags(raw).strip())
         got = json.loads(raw[raw.index("{"):raw.rindex("}") + 1])
     except Exception as e:  # noqa: BLE001
         logger.error(f"❌ Idea refine failed: {e}")
         return jsonify({"success": False, "error": f"Could not reshape the idea: {str(e)[:200]}"}), 500
-    def flag(v):
-        return bool(v) and str(v).lower() != "false"
-    new = {"title": " ".join(str(got.get("title") or title).split())[:120],
-           "angle": " ".join(str(got.get("angle") or "").split())[:1200] or idea.get("angle") or "",
-           "distinctive": flag(got.get("distinctive")), "gap": " ".join(str(got.get("gap") or "").split())[:300],
-           "provocative": flag(got.get("provocative")), "edge": " ".join(str(got.get("edge") or "").split())[:300],
-           "source": idea.get("source") or ""}
-    if not new["distinctive"]:
-        new["gap"] = ""
-    if not new["provocative"]:
-        new["edge"] = ""
+    new = _idea_package({**{f: idea.get(f) for f in _PACKAGE_FIELDS}, **{k: v for k, v in got.items() if v}})
+    new["title"] = new["title"] or title[:140]
+    new["angle"] = new["angle"] or str(idea.get("angle") or "")
+    new["source"] = idea.get("source") or ""
+    # Its scores on the channel's leans (no rewrite: the creator shaped it).
+    scored, _report = _score_idea_batch([new], str(data.get("request") or ""), "auto", fix=False)
+    new = scored[0]
     saved = _replace_idea_in_batch(str(data.get("batch_id") or ""), title, new)
     logger.info(f"✏️ Idea reshaped: {title[:60]!r} -> {new['title'][:60]!r} (saved={saved})")
     return jsonify({"success": True, "idea": new, "saved": saved})
@@ -5784,7 +5819,7 @@ def _fetch_topic_youtube_videos(topic: str, limit: int = 12, days: int = 180) ->
 
 
 def _distinctive_block(videos: list, has_topic: bool) -> str:
-    """The ideas prompt's research and its ask for three distinctive takes."""
+    """The ideas prompt's research and its ask: every idea distinctive and provocative."""
     def views(n):
         return f"{n / 1e6:.1f}M views" if n >= 1e6 else (f"{n / 1e3:.0f}K views" if n >= 1e3 else (f"{n} views" if n else ""))
     rows = "\n".join(
@@ -5795,21 +5830,226 @@ def _distinctive_block(videos: list, has_topic: bool) -> str:
             ("Search the web for the newest YouTube videos on " + ("this topic" if has_topic else "these trends")
              + " first, to see what is already out there.\n\n"))
     return have + (
-        "DISTINCTIVE TAKES: exactly 3 of the 10 ideas must be DISTINCTIVE: a take that none of those videos "
-        "already takes, so this channel's video stands out next to them in search and in suggested videos. Look "
-        "for the question they do not ask, the verdict that goes against them, the test or comparison nobody ran, "
-        "or the viewer they leave out. Same topic, still true and specific, never a gimmick. Mark those 3 with "
-        "\"distinctive\": true and a \"gap\": one line on what the existing videos miss and how this idea fills "
-        "it. The other 7 have \"distinctive\": false and \"gap\": \"\".\n\n"
-        "PROVOCATIVE TAKES (user 2026-12-02: \"edgy, controversial, or counter intuitive\"): at least 3 of the 10 "
-        "ideas must be PROVOCATIVE: a claim that makes a viewer say \"that can't be right\" and click to argue. "
-        "The moves: the opposite of what everyone believes, a winner or loser nobody expects, a cost nobody counts, "
-        "the uncomfortable number in a report everyone quotes. Each rests on a true, checkable fact: never invented, "
-        "never a personal attack, no claim of a crime or an illness. Mark them \"provocative\": true with an "
-        "\"edge\": one line naming the provocative claim and the fact it stands on. They may also be distinctive. "
-        "The others have \"provocative\": false and \"edge\": \"\". Do not lean on the most worn angle of the topic "
-        "(for AI: AI taking your job); pull other levers: money, investments, the cost of living, entertainment, "
-        "transport, health, new kinds of work, the economy.\n\n")
+        "DISTINCTIVE AND PROVOCATIVE, EVERY IDEA (user 2026-12-02): each of the 10 ideas takes a side or gives a "
+        "verdict that none of those videos takes (Roz's verdict, Roz's rule), and each makes a provocative claim "
+        "someone could argue with: the opposite of what everyone believes, a winner or loser nobody expects, a cost "
+        "nobody counts, the uncomfortable number in a report everyone quotes. Each rests on a true, checkable, "
+        "linked fact: never invented, never a personal attack, no claim of a crime or an illness. \"gap\" says in "
+        "one line what Roz says that the existing videos do not; \"edge\" names the provocative claim and the fact "
+        "it stands on. If five channels already say the same thing, sharpen the angle until they do not. Do not lean "
+        "on the most worn angle of the topic (for AI: AI taking your job); pull other levers: money, investments, the "
+        "cost of living, entertainment, transport, health, new kinds of work, the economy.\n\n")
+
+
+from linedrive_azure.agents import channel_performance as _cp  # noqa: E402
+
+
+def _one_line(v, n: int) -> str:
+    return " ".join(str(v or "").split())[:n]
+
+
+def _idea_package(i: dict) -> dict:
+    """One idea as the app keeps it (user 2026-12-02): two titles, the thumbnail, the claim,
+    who disagrees, the 10-second cold open, the format, source links, the top videos the
+    writer saw, what Roz says that they do not (gap), the edge, and why it should beat the
+    median. Every idea is meant to be distinctive and provocative."""
+    thumb = i.get("thumbnail") if isinstance(i.get("thumbnail"), dict) else {"text": i.get("thumbnail") or ""}
+    words = _one_line(thumb.get("text"), 60).split()
+    opp = i.get("opposing") if isinstance(i.get("opposing"), dict) else {"who": "", "why": _one_line(i.get("opposing"), 300)}
+    srcs = []
+    for x in i.get("sources") or []:
+        url = _one_line(x.get("url") if isinstance(x, dict) else x, 500)
+        if re.match(r"https?://[^\s/]+\.[^\s]+", url) and url not in {y["url"] for y in srcs}:
+            srcs.append({"title": _one_line(x.get("title") if isinstance(x, dict) else "", 160), "url": url})
+    existing = [{"title": _one_line(x.get("title"), 160), "channel": _one_line(x.get("channel"), 80)}
+                for x in i.get("existing") or [] if isinstance(x, dict) and str(x.get("title") or "").strip()][:5]
+    gap, edge = _one_line(i.get("gap"), 300), _one_line(i.get("edge"), 300)
+    return {"title": _one_line(i.get("title"), 140), "title_b": _one_line(i.get("title_b"), 140),
+            "angle": _one_line(i.get("angle"), 1200),
+            "thumbnail": {"text": " ".join(words[:int(_cp.load()["titles"].get("thumbnail_max_words") or 4)]),
+                          "subject": _one_line(thumb.get("subject"), 120)},
+            "claim": _one_line(i.get("claim"), 400),
+            "opposing": {"who": _one_line(opp.get("who"), 160), "why": _one_line(opp.get("why"), 400)},
+            "cold_open": _one_line(i.get("cold_open"), 400), "format": _one_line(i.get("format"), 60),
+            "sources": srcs[:5], "existing": existing, "why_beat_median": _one_line(i.get("why_beat_median"), 300),
+            "gap": gap, "edge": edge, "distinctive": bool(gap), "provocative": bool(edge)}
+
+
+_LINK_STATUS: dict = {}
+
+
+def _check_link(url: str) -> str:
+    """ok (it opens), blocked (it exists behind a paywall or a bot wall), dead (not found
+    or no such site) or error. Cached for the life of the app."""
+    if url in _LINK_STATUS:
+        return _LINK_STATUS[url]
+    import requests as _rq
+    head = {"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) "
+                          "Version/17.0 Safari/605.1.15", "Accept": "text/html,application/pdf,*/*"}
+    try:
+        r = _rq.head(url, allow_redirects=True, timeout=8, headers=head)
+        if r.status_code in (400, 403, 405, 501) or r.status_code >= 500:
+            r = _rq.get(url, allow_redirects=True, timeout=10, headers=head, stream=True)
+            r.close()
+        code = r.status_code
+        st = ("ok" if code < 400 else "blocked" if code in (401, 402, 403, 429, 451, 999) else
+              "dead" if code in (404, 410) else "error")
+    except _rq.exceptions.ConnectionError:
+        st = "dead"
+    except Exception:  # noqa: BLE001 - a timeout: cannot confirm it
+        st = "error"
+    _LINK_STATUS[url] = st
+    return st
+
+
+_YT_TOP: dict = {}
+
+
+def _youtube_top(query: str, n: int = 5) -> list:
+    """The top YouTube videos for a query (relevance): [{title, channel, views}]; [] when
+    YouTube cannot be reached. Cached for the life of the app."""
+    q = re.sub(r"\s+", " ", str(query or "")).strip()[:150]
+    if not q:
+        return []
+    if q in _YT_TOP:
+        return _YT_TOP[q]
+    try:
+        items = _yt_data("search", {"part": "snippet", "q": q, "type": "video", "order": "relevance",
+                                    "maxResults": n, "relevanceLanguage": "en"}).get("items") or []
+        ids = [it["id"]["videoId"] for it in items if (it.get("id") or {}).get("videoId")]
+        views = {}
+        if ids:
+            det = _yt_data("videos", {"part": "statistics", "id": ",".join(ids)}).get("items") or []
+            views = {d["id"]: int((d.get("statistics") or {}).get("viewCount") or 0) for d in det}
+        out = [{"title": _html_unescape((it.get("snippet") or {}).get("title") or "")[:160],
+                "channel": _html_unescape((it.get("snippet") or {}).get("channelTitle") or "")[:80],
+                "views": views.get((it.get("id") or {}).get("videoId"), 0)} for it in items][:n]
+    except Exception as e:  # noqa: BLE001 - the scorer uses the writer's own list
+        logger.info(f"YouTube search for an idea skipped: {str(e)[:120]}")
+        out = []
+    _YT_TOP[q] = out
+    return out
+
+
+def _idea_research(ideas: list, cfg: dict) -> dict:
+    """Before scoring (user 2026-12-02): search YouTube for each idea's title (the top 5
+    videos, for distinctiveness) and check every source link (for verifiability). Sets
+    each source's "status"; returns {idea index: [top videos]}."""
+    import concurrent.futures as _f
+    sc = cfg["scoring"]
+    n_search, n_top = int(sc.get("search_ideas") or 0), int(sc.get("search_results") or 5)
+    urls = sorted({s_["url"] for i in ideas for s_ in i.get("sources") or [] if s_.get("url")})
+    searched: dict = {}
+    with _f.ThreadPoolExecutor(max_workers=12) as ex:
+        link_f = {u: ex.submit(_check_link, u) for u in urls}
+        yt_f = {k: ex.submit(_youtube_top, ideas[k].get("title") or "", n_top) for k in range(min(len(ideas), n_search))}
+        status = {}
+        for u, f in link_f.items():
+            try:
+                status[u] = f.result()
+            except Exception:  # noqa: BLE001
+                status[u] = "error"
+        for k, f in yt_f.items():
+            try:
+                searched[k] = f.result() or []
+            except Exception:  # noqa: BLE001
+                searched[k] = []
+    for i in ideas:
+        for s_ in i.get("sources") or []:
+            if s_.get("url") in status:
+                s_["status"] = status[s_["url"]]
+    return searched
+
+
+_TITLE_SCORE_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["titles"],
+                       "properties": {"titles": {"type": "array", "items": {
+                           "type": "object", "additionalProperties": False, "required": ["title", "scores"],
+                           "properties": {"title": {"type": "string"}, "scores": _cp._SCORES}}}}}
+
+
+def _score_published_titles(titles: list) -> dict:
+    """The feedback loop's scorer: each published title 0-5 on the five measures (one Claude call)."""
+    cfg = _cp.load()
+    system = ("You score the titles of videos already published on @AIwithRoz, an AI channel for a general audience, "
+              "0 (none) to 5 (strong) on five measures, judging the title and the topic it promises:\n"
+              + _cp._dim_lines(cfg) + "\nFor distinctiveness, judge whether the title takes a side other AI channels "
+              "do not; for verifiability, whether its claim names a checkable source (a report, a number, a named "
+              "statement). Reply with JSON only: {\"titles\": [{\"title\": ..., \"scores\": {...}}]}.")
+    raw = _anthropic_complete(system, "TITLES:\n" + "\n".join(f"- {t}" for t in titles), max_tokens=8000,
+                              use_web_search=False, model=IDEA_MODEL, effort="low", timeout=120.0,
+                              output_schema=_TITLE_SCORE_SCHEMA)
+    raw = re.sub(r'^```(?:json)?\s*|\s*```$', '', _strip_reminder_tags(raw).strip())
+    got = json.loads(raw[raw.index("{"):raw.rindex("}") + 1]).get("titles") or []
+    return {str(x.get("title") or ""): x.get("scores") or {} for x in got if isinstance(x, dict)}
+
+
+def _channel_feedback(force: bool = False) -> dict:
+    """The Studio feedback loop (user 2026-12-02): when the exports are there and have
+    changed, nudge the weights and flag videos; otherwise the last report. Never fails."""
+    try:
+        return _cp.feedback_run(score_titles=_score_published_titles, force=force)
+    except Exception as e:  # noqa: BLE001
+        logger.warning(f"⚠️ Channel feedback loop skipped: {e}")
+        return {"ran": False, "why": f"skipped: {str(e)[:160]}"}
+
+
+@app.route("/api/ideas/feedback", methods=["GET", "POST"])
+def api_ideas_feedback():
+    """GET: the last feedback report and the weights in use. POST: read the Studio exports
+    now (it scores new published titles with Claude) and nudge the weights."""
+    if request.method == "POST":
+        rep = _channel_feedback(force=True)
+    else:
+        rep = _cp.last_report() or _channel_feedback()
+    return jsonify({"success": True, "report": rep, "weights": _cp.weights(), "base_weights": _cp.base_weights(),
+                    "data_dir": _cp.data_dir(), "config": _cp.path()})
+
+
+def _score_idea_batch(ideas: list, topic: str = "", mode: str = "auto", fix: bool = True) -> tuple:
+    """Score ideas on what has performed on the channel (user 2026-12-02): tension,
+    substance and search demand, 1-5 each, from one Claude call. With fix, a
+    low-tension idea is rewritten or dropped. Returns (ideas, report). If the call
+    fails, the ideas come back unscored with their title problems marked."""
+    cfg = _cp.load()
+
+    def unscored(why: str, checked: bool) -> tuple:
+        # Not scored: the link checks still decide "unverified" (a source that does not open).
+        out = []
+        for i in ideas:
+            i = dict(i, title_issues=_cp.title_problems(i.get("title", ""), cfg))
+            if checked:
+                i["verified"] = _cp.links_ok(i)
+                i["verify_note"] = "" if i["verified"] else "no source link opens"
+            out.append(i)
+        return out, {"scored": 0, "error": why}
+    if not ideas:
+        return ideas, {"scored": 0}
+    if not cfg["scoring"].get("enabled", True):
+        return unscored("scoring is off in channel_performance.toml", False)
+    searched = _idea_research(ideas, cfg)
+    try:
+        raw = _anthropic_complete(_cp.score_system(fix, cfg), _cp.score_user(ideas, topic, mode, searched),
+                                  max_tokens=20000, use_web_search=False, model=IDEA_MODEL,
+                                  effort=str(cfg["scoring"].get("effort") or "medium"), thinking=True,
+                                  timeout=240.0, output_schema=_cp.SCORE_SCHEMA)
+        raw = re.sub(r'^```(?:json)?\s*|\s*```$', '', _strip_reminder_tags(raw).strip())
+        reply = json.loads(raw[raw.index("{"):raw.rindex("}") + 1])
+        if not isinstance(reply, dict) or not isinstance(reply.get("ideas"), list):
+            raise ValueError("the reply had no scores")
+    except Exception as e:  # noqa: BLE001 - the ideas still come back
+        logger.warning(f"⚠️ Idea scoring skipped: {str(e)[:200]}")
+        return unscored(f"Scoring skipped: {str(e)[:160]}", True)
+    out, report = _cp.apply_scores(ideas, reply, fix=fix, cfg=cfg)
+    for idea in out:                            # what the YouTube search found, for the card
+        old = idea.get("sharpened_from") or idea.get("title")
+        k = next((n for n, x in enumerate(ideas) if x.get("title") == old), None)
+        if k is not None and searched.get(k):
+            idea["top_videos"] = searched[k]
+    report["searched"] = sum(1 for v in searched.values() if v)
+    logger.info("📊 Scored %d ideas on five channel measures: %d sharpened, %d dropped (cutoff %d), %d unverified, "
+                "%d searched on YouTube", report["scored"], report["sharpened"], len(report["dropped"]), report["cutoff"],
+                report["unverified"], report["searched"])
+    return out, report
 
 
 def _fetch_top_youtube_ai_titles(limit: int = 10) -> list:
@@ -6140,6 +6380,8 @@ def api_ideas_generate():
         "quotes, or events.\n\n"
         + lane_block +
         "Bias every idea toward one of these PROVEN breakout formats:\n"
+        "  • 'The Report Says Otherwise' (a named report or study whose finding "
+        "contradicts what people believe, and what that means for the viewer)\n"
         "  • 'The Power Play' (a named power player, a bold verdict, and the "
         "numbered reasons: 'Musk Will Win the AI Race - Here is Why'; this is "
         "the channel's best performer)\n"
@@ -6148,12 +6390,14 @@ def api_ideas_generate():
         "  • 'I Let AI ___ for a Week' (experiment/challenge — built-in suspense)\n"
         "  • 'AI Teardown' (rebuild something of the viewer's, before→after)\n"
         "  • 'What This Means for YOU' (react to a fresh AI drop, everyday-life lens)\n"
-        "  • 'The 5-Minute AI Fix' (one annoying problem solved fast)\n"
+        "  • 'The 5-Minute AI Fix' (one annoying problem solved fast; the title "
+        "names the result)\n"
         "  • 'Can AI Actually Do This?' (skeptic tests a bold claim)\n"
         "  • 'Who Actually Wins/Loses' (follow the consequences of a real AI move)\n\n"
-        "TITLE CRAFT (this is what drives clicks): open a curiosity gap or real "
-        "stakes, be specific, use a number when natural, keep the word 'AI' "
-        "visible, aim for ~50–60 characters, and front-load the benefit. Every "
+        "TITLE CRAFT (this is what drives clicks): put the claim, the conflict "
+        "or the surprising number in the title, be specific, keep the word 'AI' "
+        "visible, aim for ~50–60 characters, and front-load the most interesting "
+        "word. Every "
         "idea must have a strong cold-open hook and be genuinely different from "
         "the others — no near-duplicates. Use web search to ground ideas in "
         "real, current events, products, and announcements.\n\n"
@@ -6213,6 +6457,11 @@ def api_ideas_generate():
             "7'. Vary N (5, 7) and the subject across ideas."
         )
 
+    # What has performed on the channel (user 2026-12-02): tension, substance, search
+    # demand, the title rules and the format mix, from agent_instructions/channel_performance.toml.
+    perf_mode = idea_format if idea_format in ("explainer", "list", "levels") else "auto"
+    system += "\n\n" + _cp.ideas_block(perf_mode)
+
     if has_doc:
         src = f' (titled "{idea_doc_name}")' if idea_doc_name else ""
         topic_line = (
@@ -6262,16 +6511,14 @@ def api_ideas_generate():
         + (" — and especially the ADJACENCY TARGETS above"
            if adjacency else "") + ". Respond with ONLY a JSON "
         "array (no prose, no markdown fences) of 10 objects, each with:\n"
-        '  "title": a scroll-stopping, click-worthy title (~50–60 chars, keep "AI" visible)\n'
+        '  "title": title option A: a scroll-stopping title (~50–60 chars, keep "AI" visible) with the claim, the '
+        'conflict or the surprising number in it, a searchable noun (the model, report, tool or person), and no format name\n'
         + ('  "angle": one sentence naming the format + the cold-open hook / what the viewer will '
            'understand or be able to do by the end, ending with what it covers (e.g. "Covers: '
            '<the terms, benchmarks, or steps it walks through>.")\n' if explainer else
            '  "angle": one sentence naming the format + the cold-open hook / why it earns the click, '
            'ending with the news it builds on and that news\'s date (e.g. "Builds on: <news>, <Mon D, YYYY>.")\n')
-        + '  "distinctive": true for the 3 distinctive takes, otherwise false\n'
-        '  "gap": for a distinctive take, one line on what the existing videos miss; otherwise ""\n'
-        '  "provocative": true for the provocative takes, otherwise false\n'
-        '  "edge": for a provocative take, the provocative claim and the fact it stands on; otherwise ""\n'
+        + _cp.IDEA_FIELDS +
         "Return only the JSON array."
     )
     logger.info("💡 Idea generation requested: %r (lane=%s, format=%s, top_youtube=%d, topic_youtube=%d, adjacency=%d, doc=%s)",
@@ -6287,22 +6534,8 @@ def api_ideas_generate():
 
     def _clean_ideas(raw_text: str, source: str) -> list:
         parsed = _parse_json_array(raw_text)
-        ideas = [
-            {"title": str(i.get("title", "")).strip(),
-             "angle": str(i.get("angle", "")).strip(),
-             "source": source,
-             "distinctive": bool(i.get("distinctive")) and str(i.get("distinctive")).lower() != "false",
-             "gap": str(i.get("gap") or "").strip()[:300],
-             "provocative": bool(i.get("provocative")) and str(i.get("provocative")).lower() != "false",
-             "edge": str(i.get("edge") or "").strip()[:300]}
-            for i in parsed
-            if isinstance(i, dict) and str(i.get("title", "")).strip()
-        ][:10]
-        for i in ideas:
-            if not i["distinctive"]:
-                i["gap"] = ""
-            if not i["provocative"]:
-                i["edge"] = ""
+        ideas = [dict(_idea_package(i), source=source)
+                 for i in parsed if isinstance(i, dict) and str(i.get("title", "")).strip()][:10]
         # The provocative, then the distinctive takes lead each model's list.
         return sorted(ideas, key=lambda i: (not i["provocative"], not i["distinctive"]))
 
@@ -6354,6 +6587,11 @@ def api_ideas_generate():
 
     # Claude group first, then Grok — the UI groups by source in this order.
     clean = claude_ideas + grok_ideas
+    # Score every idea on the channel's leans; rewrite or drop the low-tension ones.
+    scoring = {}
+    feedback = _channel_feedback()          # nudges the weights first, when new Studio exports are there
+    if clean:
+        clean, scoring = _score_idea_batch(clean, user_request if has_request else "", perf_mode)
     if not clean:
         # Log a head + tail sample of the raw model output so a recurrence is
         # diagnosable without guessing (parser hardened, but keep the receipts).
@@ -6380,6 +6618,8 @@ def api_ideas_generate():
         "success": True, "ideas": clean, "batch_id": batch["id"],
         "top_youtube": top_videos,
         "topic_youtube": topic_videos,     # what the distinctive takes stand apart from
+        "scoring": scoring,                # five scores: scored, sharpened, dropped, unverified
+        "feedback": feedback,              # the Studio feedback loop: weight changes and flagged videos
         "warnings": warnings,
         # Tell the UI whether this batch carries a forwardable source document
         # (present only when text could be extracted — e.g. not a scanned PDF).
@@ -6422,6 +6662,16 @@ def api_ideas_describe():
     # feed that document to Claude too so the brief is anchored in its content
     # (facts, examples, story) — not just the title/angle.
     src_batch = _find_idea_batch(data.get("batch_id"))
+    # The idea's package (user 2026-12-02): an "unverified" idea does not go to scripting.
+    picked = next((x for x in (src_batch or {}).get("ideas") or [] if (x.get("title") or "") == title), None)
+    if picked is None and isinstance(data.get("idea"), dict):
+        picked = data["idea"]
+    if picked and picked.get("verified") is False:
+        return jsonify({"success": False, "unverified": True,
+                        "error": "This idea is unverified (" + (picked.get("verify_note") or "a source could not be "
+                                 "confirmed") + "), so it does not go to scripting. Reshape it with a source that "
+                                 "opens (✏️ Shape this idea) and it is checked again."}), 400
+    package = _idea_package_text(picked) if picked else ""
     src_doc = (src_batch or {}).get("source_document") or {}
     src_doc_text = (src_doc.get("text") or "").strip()
     src_doc_name = (src_doc.get("name") or "").strip()
@@ -6490,6 +6740,7 @@ def api_ideas_describe():
         "nothing in it is out of date. Every item in 2026 TOUCHPOINTS must be "
         "current and carry its month and year."
         + doc_rule
+        + "\n\n" + _cp.script_rules(teaching=True)
     ) if explainer else (
         "You are a creative director writing a production brief for a "
         "provocative, opinionated YouTube video about AI/technology aimed at a "
@@ -6504,6 +6755,7 @@ def api_ideas_describe():
         "happened since."
         + _channel_playbook_block()
         + doc_rule
+        + "\n\n" + _cp.script_rules()
     )
     user = (
         _adjacency_prompt_block(adjacency) +
@@ -6513,6 +6765,8 @@ def api_ideas_describe():
         f"Original request: {user_request}\n"
         f"Chosen episode title: {title}\n"
         f"Angle: {angle}\n\n"
+        + (f"THE IDEA PACKAGE (keep its claim, the view it argues against, its cold open and its sources; do not "
+           f"invent other sources or numbers):\n{package}\n\n" if package else "")
         + fmt_block +
         "Write a detailed creative brief for this episode.\n\n"
         "Wrap your output EXACTLY like this — a line containing only "
@@ -6553,6 +6807,8 @@ def api_ideas_describe():
             "success": False,
             "error": "Claude returned an empty brief. Please try again.",
         }), 502
+    if package and "=== IDEA PACKAGE ===" not in text:
+        text = text.rstrip() + "\n\n=== IDEA PACKAGE ===\n" + package      # the writer gets the links and titles
     logger.info("✅ Brief generated (%d chars)", len(text))
     # Persist the brief back onto its idea so recalling the batch brings it back.
     _save_brief_to_batch(data.get("batch_id"), title, text, idea_format)
@@ -9548,7 +9804,7 @@ def api_titles_suggest():
         try:
             # A good reply used 1,336 tokens; at 1,500 two replies were cut off
             # mid-JSON (2026-11-10).
-            raw = _anthropic_complete(_TITLE_SYSTEM, user, max_tokens=4000,
+            raw = _anthropic_complete(_TITLE_SYSTEM + "\n\n" + _cp.title_rules(), user, max_tokens=4000,
                                       use_web_search=False, model=model, timeout=90.0)
             raw = re.sub(r'^```(?:json)?\s*|\s*```$', '', _strip_reminder_tags(raw).strip())
             items = json.loads(raw[raw.index("{"):raw.rindex("}") + 1]).get("titles") or []
@@ -9556,7 +9812,12 @@ def api_titles_suggest():
             for t in items:
                 title = " ".join(str((t or {}).get("title") or "").split()).strip('"')
                 if title and title.lower() not in {x["title"].lower() for x in titles}:
-                    titles.append({"title": title[:100], "why": str(t.get("why") or "")[:200]})
+                    titles.append({"title": title[:100], "why": str(t.get("why") or "")[:200],
+                                   "issues": _cp.title_problems(title)})
+            titles.sort(key=lambda x: bool(x["issues"]))      # a title that breaks a rule goes last
+            for x in titles:
+                if x["issues"]:
+                    x["why"] = (x["why"] + " (⚠️ breaks a channel title rule: " + "; ".join(x["issues"]) + ")").strip()
             if titles:
                 return jsonify({"success": True, "current_title": current,
                                 "titles": titles[:5], "model": model})
@@ -12149,12 +12410,23 @@ def _xv_title() -> str:
 
 def _xv_inserts_public(p) -> list:
     """The video slides for the slide list: clip, sound, talk track, length."""
-    ready = {v["id"]: v for v in _xv.resolve_inserts(p)}
+    sub_after = None
+    if _xv.subscribe_record(p.data) is not None and p.data.get("current"):
+        try:
+            sub_after = p.compile().get("subscribe_after") or ""
+        except Exception:  # noqa: BLE001
+            sub_after = None
+    ready = {v["id"]: v for v in _xv.resolve_inserts(p, subscribe_after=sub_after)}
     clips = {c.get("id"): c for c in _xv.load_youtube(p.data)["clips"]}
     out = []
     for rec in _xv.inserts_of(p.data):
+        if rec.get("role") == _xv.SUBSCRIBE_ROLE and _xv.subscribe_is_off(p.data):
+            continue
         clip, talk, r = clips.get(rec.get("clip")) or {}, rec.get("talk") or {}, ready.get(rec["id"])
-        out.append({"id": rec["id"], "after": rec.get("after") or "", "clip": rec.get("clip") or "",
+        after = rec.get("after") or ""
+        if rec.get("role") == _xv.SUBSCRIBE_ROLE and rec.get("auto", True) and sub_after is not None:
+            after = sub_after
+        out.append({"id": rec["id"], "after": after, "role": rec.get("role") or "", "clip": rec.get("clip") or "",
                     "clip_label": clip.get("label") or "", "clip_seconds": float(clip.get("seconds") or 0),
                     "has_audio": bool(clip.get("has_audio", True)), "sound": rec.get("sound") or "clip",
                     "text": talk.get("text") or "", "voice_text": talk.get("voice_text") or "",
@@ -12196,6 +12468,7 @@ def _xv_state(p) -> dict:
         "slide_spots": _xv.slide_spots_of(d),
         "spot_geom": {"boxes": _xv.SPOT_BOXES, "labels": _xv.SPOT_LABELS, "floating": list(_xv.SPOT_FLOATING)},
         "inserts": _xv_inserts_public(p),
+        "subscribe": _xv_subscribe_public(p),
         "logos": {k: {**{x: v.get(x) for x in ("name", "kind", "aspect", "recolored", "recolor", "source", "updated")},
                       "path": f"logos/{v.get('file')}"}
                   for k, v in (d.get("logos") or {}).items()},
@@ -12443,11 +12716,13 @@ def explainer_start():
     def job(p, cancel, status):
         if planned:
             _xv_avatar_still(p)
-        return _xv.run_create(p, client, audio_src=audio, spoken_text=spoken, eleven_key=_eleven_key(),
-                              pauses=_audio_pauses, logos=logos, images_dir=_xv_images_dir(title),
-                              cancel=cancel, status=status, log=_xv_log, test=test, presenter=presenter,
-                              root=_get_run_output_dir(title, create=False), share=share,
-                              visual_style=visual_style, transition_mode=transition_mode)
+        res = _xv.run_create(p, client, audio_src=audio, spoken_text=spoken, eleven_key=_eleven_key(),
+                             pauses=_audio_pauses, logos=logos, images_dir=_xv_images_dir(title),
+                             cancel=cancel, status=status, log=_xv_log, test=test, presenter=presenter,
+                             root=_get_run_output_dir(title, create=False), share=share,
+                             visual_style=visual_style, transition_mode=transition_mode)
+        _xv_subscribe_after_job(p, status, cancel)      # 🔔 the subscribe ask, about 25% in
+        return res
 
     _xv.start_job(project, "create", job, _xv_log)
     return jsonify({"success": True, "project": pid, "state": _xv_state(project)})
@@ -12796,6 +13071,145 @@ def explainer_picture(pid):
     return jsonify({"success": True, **_xv_state(p)})
 
 
+def _xv_voice_cfg() -> tuple:
+    """(cfg, "") with the saved ElevenLabs key and voice for a talk track, or (None, why)."""
+    key = _eleven_key()
+    settings = _load_scriptcraft_settings()
+    voice_id = (settings.get("elevenlabs_voice_id") or "").strip()
+    if not key:
+        return None, "Add your ElevenLabs API key in 🔑 API Keys first."
+    if not voice_id:
+        return None, "Pick your ElevenLabs voice first (the 🎙️ ElevenLabs step)."
+    model_id = settings.get("elevenlabs_model_id") or ELEVEN_DEFAULT_MODEL
+    if model_id not in {m for m, _ in ELEVEN_MODELS}:
+        model_id = ELEVEN_DEFAULT_MODEL
+    try:
+        similarity = min(1.0, max(0.0, float(settings.get("elevenlabs_similarity", ELEVEN_DEFAULT_SIMILARITY))))
+        clone = min(1.0, max(0.0, float(settings.get("elevenlabs_clone_strength", 0.0))))
+    except (TypeError, ValueError):
+        similarity, clone = ELEVEN_DEFAULT_SIMILARITY, 0.0
+    return {"key": key, "voice_id": voice_id, "voice_name": (settings.get("elevenlabs_voice_name") or "your voice").strip(),
+            "model_id": model_id, "similarity": similarity, "clone": clone,
+            # Cleaned up like the voiceover (🧼 in the ElevenLabs step), so it sounds the same.
+            "revoice": bool(settings.get("elevenlabs_revoice", True)) and model_id in ELEVEN_REVOICE_FOR_MODELS,
+            "revoice_noise": bool(settings.get("elevenlabs_revoice_noise", False))}, ""
+
+
+def _xv_make_talk_voice(proj, iid: str, text: str, cfg: dict, status, cancel, what: str = "talk track") -> dict:
+    """The saved ElevenLabs voice reads `text` for insert `iid` (one request, cleaned up
+    like the voiceover), levelled like the narration. Returns the insert record."""
+    key, voice_id, similarity = cfg["key"], cfg["voice_id"], cfg["similarity"]
+    status("talk", f"ElevenLabs is reading the {what} in {cfg['voice_name']}…", 0.2)
+    vs = _eleven_voice_settings(key, voice_id, similarity,
+                                cfg["clone"] if cfg["model_id"] in ELEVEN_CLONE_STRENGTH_MODELS else None)
+    audio, _rid = _eleven_tts_part(key, voice_id, cfg["model_id"], text, [], vs)
+    if cancel is not None and cancel.is_set():
+        raise _xv.Cancelled()
+    if cfg["revoice"]:
+        status(message="Cleaning up the sound (ElevenLabs Voice Changer)…", progress=0.6)
+        try:
+            audio = _eleven_revoice_bytes(audio, key, voice_id, similarity, cfg["revoice_noise"])
+        except Exception as e:
+            _xv_log(f"⚠️ Talk track sound not cleaned up ({_redact_secret(str(e), key)}); kept as read", "warning")
+    raw = proj.dir / "working" / "media" / (f"talk_{iid}_raw.wav" if audio[:4] == b"RIFF" else f"talk_{iid}_raw.mp3")
+    raw.parent.mkdir(parents=True, exist_ok=True)
+    raw.write_bytes(audio)
+    status(message="Levelling the talk track like the narration…", progress=0.8)
+    try:
+        return _xv.insert_set_talk(proj, iid, raw, text, voice=cfg["voice_name"])
+    finally:
+        raw.unlink(missing_ok=True)
+
+
+def _xv_subscribe_default_text() -> str:
+    """The words a new video's subscribe slide starts with (editable in the dialog)."""
+    words = " ".join(str(_load_scriptcraft_settings().get("explainer_subscribe_text") or "").split())
+    return words[:_xv.INSERT_TALK_MAX] or _xv.SUBSCRIBE_DEFAULT_TEXT
+
+
+def _xv_subscribe_needs_voice(p) -> Optional[dict]:
+    """The subscribe slide when it has no voice yet and the app has not tried to make one."""
+    rec = _xv.subscribe_record(p.data)
+    if rec is None or _xv.subscribe_is_off(p.data) or _xv._talk_ready(p, rec):
+        return None
+    return None if (rec.get("talk") or {}).get("auto_tried") else rec
+
+
+def _xv_subscribe_voice_now(proj, status, cancel=None) -> str:
+    """In a job: make the subscribe slide's voice once (marked tried first, so a failure
+    is not retried on its own; 🎙️ Make the voice tries again). Returns a log line."""
+    rec = _xv_subscribe_needs_voice(proj)
+    if rec is None:
+        return ""
+    cfg, err = _xv_voice_cfg()
+    if cfg is None:
+        return f"🔔 Subscribe slide added; its voice is not made yet ({err})"
+
+    def mark(items):
+        r = next((v for v in items if v["id"] == rec["id"]), None)
+        if r is not None:
+            r["talk"] = {**(r.get("talk") or {}), "auto_tried": time.time()}
+    _xv._inserts_mutate(proj, mark)
+    text = ((rec.get("talk") or {}).get("text") or "").strip() or _xv.SUBSCRIBE_DEFAULT_TEXT
+    try:
+        got = _xv_make_talk_voice(proj, rec["id"], text, cfg, status, cancel, "subscribe slide")
+    except _xv.Cancelled:
+        raise
+    except Exception as e:  # noqa: BLE001 - the video is fine without it; the dialog offers the button
+        return f"⚠️ Subscribe slide voice not made: {_redact_secret(str(e), cfg['key'])[:200]}"
+    return f"🔔 Subscribe slide voiced: {float(got['talk']['seconds']):.1f} s in {cfg['voice_name']}"
+
+
+def _xv_subscribe_after_job(proj, status=None, cancel=None) -> None:
+    """After a build, extend or rebuild: add the subscribe slide (unless turned off).
+    Its voice is NOT made here: only the dialog asks for that (action "subscribe",
+    when it opens the video or sees a build finish), so no server job, and no test
+    that runs one, spends ElevenLabs credits on its own. Never fails the job."""
+    try:
+        if proj.data.get("current") and _xv.subscribe_ensure(proj, _xv_subscribe_default_text()) is not None:
+            _xv_log("🔔 Subscribe slide added about 25% in (its voice is made when the dialog shows this video)")
+    except Exception as e:  # noqa: BLE001
+        _xv_log(f"⚠️ Subscribe slide skipped: {e}", "warning")
+
+
+def _xv_subscribe_offer(p) -> dict:
+    """The dialog opened a video: add its subscribe slide if missing and, when it has
+    no voice yet, start the one short job that makes it. Returns the state."""
+    if p.data.get("current") and not _xv.subscribe_is_off(p.data):
+        _xv.subscribe_ensure(p, _xv_subscribe_default_text())
+        if _xv_subscribe_needs_voice(p) is not None and _xv_voice_cfg()[0] is not None:
+            def job(proj, cancel, status):
+                line = _xv_subscribe_voice_now(proj, status, cancel)
+                if line:
+                    _xv_log(line)
+                return {"message": line.lstrip("🔔⚠️ ") or "Subscribe slide ready."}
+            _xv.start_job(p, "talk", job, _xv_log)
+    return _xv_state(p)
+
+
+def _xv_subscribe_public(p) -> dict:
+    """The subscribe ask for the dialog: on, where it sits, its voice, the default words."""
+    rec = _xv.subscribe_record(p.data)
+    try:
+        compiled = p.compile() if p.data.get("current") else {}
+    except Exception:  # noqa: BLE001
+        compiled = {}
+    after = compiled.get("subscribe_after") or ""
+    slides = compiled.get("slides") or []
+    at = next((float(m.get("t1") or 0) for m in slides if m.get("id") == after), None)
+    total = float(compiled.get("end") or 0) or float(p.data.get("audio_seconds") or 0)
+    host = (rec or {}).get("host") or {}
+    ready = bool(rec and _xv.insert_host_ready(p, rec))
+    return {"on": not _xv.subscribe_is_off(p.data), "id": (rec or {}).get("id") or "", "after": after,
+            "auto": bool((rec or {}).get("auto", True)), "at": at,
+            # Her place on the slide (right half by default) and whether her clip is made from its voice.
+            "host_layout": host.get("layout") or "", "host_ready": ready,
+            "host_stale": bool(host.get("file")) and not ready,
+            "pct": round(100 * at / total) if at is not None and total else None,
+            "voiced": bool(rec and _xv._talk_ready(p, rec)), "default_text": _xv_subscribe_default_text(),
+            "target_pct": round(100 * _xv.SUBSCRIBE_AT)}
+
+
 @app.route("/api/explainer/<pid>/insert", methods=["POST"])
 def explainer_insert(pid):
     """Video slides. add {after, clip}: a slide after `after` that plays a clip
@@ -12887,6 +13301,24 @@ def explainer_insert(pid):
             if not _xv.start_job(p, "newslide", make_job, _xv_log):
                 return jsonify({"success": False, **_xv_state(p),
                                 "error": "Something is already running for this video. Try again when it is done."}), 409
+        elif action == "subscribe":
+            # The dialog opened this video: add the subscribe slide if it has none (and is
+            # not turned off) and make its voice once (one short ElevenLabs request, a job).
+            return jsonify({"success": True, **_xv_subscribe_offer(p)})
+        elif action == "subscribe_set":
+            # On / off for this video, move it a slide earlier / later or back near 25%,
+            # and the words new videos start with.
+            if "default_text" in data:
+                words = " ".join(str(data.get("default_text") or "").split())[:_xv.INSERT_TALK_MAX]
+                st = _load_scriptcraft_settings()          # the whole file: change one field, keep the rest
+                st["explainer_subscribe_text"] = words
+                _save_scriptcraft_settings(st)
+            on = data.get("on") if isinstance(data.get("on"), bool) else None
+            move = str(data.get("move") or "") if data.get("move") in ("earlier", "later", "auto") else ""
+            if on is not None or move:
+                _xv.subscribe_set(p, on=on, move=move, slides=p.compile().get("slides") or [])
+            if on:
+                return jsonify({"success": True, **_xv_subscribe_offer(p)})
         elif action == "update":
             _xv.insert_update(p, iid, clip=data.get("clip"), sound=data.get("sound"),
                               text=data.get("text") if "text" in data else None)
@@ -12899,52 +13331,15 @@ def explainer_insert(pid):
                 return jsonify({"success": False, "error": "Write the talk track first."}), 400
             is_slide = any(v["id"] == iid and v.get("kind") == "slide" for v in _xv.inserts_of(p.data))
             _xv.insert_update(p, iid, text=text, sound="talk")
-            key = _eleven_key()
-            settings = _load_scriptcraft_settings()
-            voice_id = (settings.get("elevenlabs_voice_id") or "").strip()
-            if not key:
-                return jsonify({"success": False, "needs_key": True, **_xv_state(p),
-                                "error": "Add your ElevenLabs API key in 🔑 API Keys first."}), 400
-            if not voice_id:
-                return jsonify({"success": False, **_xv_state(p),
-                                "error": "Pick your ElevenLabs voice first (the 🎙️ ElevenLabs step)."}), 400
-            voice_name = (settings.get("elevenlabs_voice_name") or "your voice").strip()
-            model_id = settings.get("elevenlabs_model_id") or ELEVEN_DEFAULT_MODEL
-            if model_id not in {m for m, _ in ELEVEN_MODELS}:
-                model_id = ELEVEN_DEFAULT_MODEL
-            try:
-                similarity = min(1.0, max(0.0, float(settings.get("elevenlabs_similarity", ELEVEN_DEFAULT_SIMILARITY))))
-                clone = min(1.0, max(0.0, float(settings.get("elevenlabs_clone_strength", 0.0))))
-            except (TypeError, ValueError):
-                similarity, clone = ELEVEN_DEFAULT_SIMILARITY, 0.0
-            # Cleaned up like the voiceover (🧼 in the ElevenLabs step), so it sounds the same.
-            revoice = bool(settings.get("elevenlabs_revoice", True)) and model_id in ELEVEN_REVOICE_FOR_MODELS
-            revoice_noise = bool(settings.get("elevenlabs_revoice_noise", False))
+            cfg, err = _xv_voice_cfg()
+            if cfg is None:
+                return jsonify({"success": False, "needs_key": err.startswith("Add your"), **_xv_state(p),
+                                "error": err}), 400
+            voice_name = cfg["voice_name"]
 
             def job(proj, cancel, status):
-                status("talk", f"ElevenLabs is reading the {'new slide' if is_slide else 'talk track'} "
-                               f"in {voice_name}…", 0.2)
-                vs = _eleven_voice_settings(key, voice_id, similarity,
-                                            clone if model_id in ELEVEN_CLONE_STRENGTH_MODELS else None)
-                audio, _rid = _eleven_tts_part(key, voice_id, model_id, text, [], vs)
-                if cancel.is_set():
-                    raise _xv.Cancelled()
-                if revoice:
-                    status(message="Cleaning up the sound (ElevenLabs Voice Changer)…", progress=0.6)
-                    try:
-                        audio = _eleven_revoice_bytes(audio, key, voice_id, similarity, revoice_noise)
-                    except Exception as e:
-                        _xv_log(f"⚠️ Talk track sound not cleaned up ({_redact_secret(str(e), key)}); "
-                                "kept as read", "warning")
-                raw = proj.dir / "working" / "media" / (f"talk_{iid}_raw.wav" if audio[:4] == b"RIFF"
-                                                        else f"talk_{iid}_raw.mp3")
-                raw.parent.mkdir(parents=True, exist_ok=True)
-                raw.write_bytes(audio)
-                status(message="Levelling the talk track like the narration…", progress=0.8)
-                try:
-                    rec = _xv.insert_set_talk(proj, iid, raw, text, voice=voice_name)
-                finally:
-                    raw.unlink(missing_ok=True)
+                rec = _xv_make_talk_voice(proj, iid, text, cfg, status, cancel,
+                                          "new slide" if is_slide else "talk track")
                 secs = float(rec["talk"]["seconds"])
                 what = "new slide" if is_slide else "video slide"
                 _xv_log(f"🎙️ Talk track for {what} {iid}: {secs:.1f} s in {voice_name}")
@@ -14798,7 +15193,9 @@ def explainer_extend(pid):
                         "error": "Add your Anthropic API key in 🔑 API Keys first."}), 400
 
     def job(proj, cancel, status):
-        return _xv.extend(proj, client, cancel, status, _xv_log)
+        res = _xv.extend(proj, client, cancel, status, _xv_log)
+        _xv_subscribe_after_job(proj, status, cancel)
+        return res
 
     if not _xv.start_job(p, "extend", job, _xv_log):
         return jsonify({"success": False, "error": "Something is already running for this video."}), 409
@@ -14832,7 +15229,9 @@ def explainer_regenerate(pid):
                         "error": "Add your Anthropic API key in 🔑 API Keys first."}), 400
 
     def job(proj, cancel, status):
-        return _xv.regenerate_test(proj, client, cancel, status, _xv_log, start=start, minutes=minutes, notes=notes)
+        res = _xv.regenerate_test(proj, client, cancel, status, _xv_log, start=start, minutes=minutes, notes=notes)
+        _xv_subscribe_after_job(proj, status, cancel)
+        return res
 
     if not _xv.start_job(p, "rebuild", job, _xv_log):
         return jsonify({"success": False, "error": "Something is already running for this video."}), 409
@@ -21297,6 +21696,8 @@ def _build_style_context_block(exclude_script_id: str = "", direct: bool = False
             "clicks and keeps viewers watching; apply it) ---\n"
             + playbook + "\n--- END CHANNEL PLAYBOOK ---\n"
         )
+    # The channel's script rules (user 2026-12-02): the agents' chapters follow them too.
+    parts.append("\n\n--- " + _cp.script_rules() + "\n--- END CHANNEL SCRIPT RULES ---\n")
     recent = _recent_scripts_for_style_context(
         exclude_script_id=exclude_script_id)
     if recent:

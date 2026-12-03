@@ -1,0 +1,179 @@
+# Channel performance leans for @AIwithRoz: every weight, threshold and rule the
+# Idea Generator and the script pipeline use to make ideas distinctive,
+# provocative and backed by what has actually performed.
+#
+# Source: YouTube Studio, June 5 to Dec 1, 2026: 29 videos, 5,046 views,
+# 63,722 impressions, 2.4% CTR. These are LEANS, not proof: 29 videos is a small
+# sample. The numbers below nudge the ideas; they do not decide them.
+#
+# Edit any value here. The app reads the file again when it changes (no restart).
+# The feedback loop ([feedback]) may rewrite ONLY the block between the
+# LEARNED WEIGHTS markers at the end of this file.
+# Code: linedrive_azure/agents/channel_performance.py
+
+[source]
+summary = "YouTube Studio, June 5 to Dec 1, 2026: 29 videos, 5,046 views, 63,722 impressions, 2.4% CTR"
+average_views = 174         # 5,046 views over 29 videos; the feedback loop finds the real median in the Studio export
+
+# Impressions by traffic source. Browse (the home feed) is what scales the best videos.
+[[traffic]]
+source = "suggested"
+impressions = 45436
+ctr = 1.3
+[[traffic]]
+source = "browse (home feed)"
+impressions = 10453
+ctr = 4.5
+[[traffic]]
+source = "search"
+impressions = 4172
+ctr = 5.3
+
+# What the data says, as given to the idea writers and the scorer.
+[lessons]
+items = [
+    "\"Musk Will Win the AI Race\" got 2,657 browse impressions at 5.9% CTR and 906 views, the top video: a named person plus a bold claim won the home feed.",
+    "Strong browse CTR on limited exposure: \"AI is Breaking the Power Grid\" 6.4%, \"Outrage is Being Manufactured\" 6.3%, \"Anthropic AI Threat Report\" 5.7%.",
+    "Generic topics get shown next to bigger channels: \"AI Slop is Flooding Your Feed\" got 8,376 impressions, 7,556 of them in suggested at 0.9% CTR, and only 21 browse views.",
+    "Tutorials and how-to titles sit at 1.3% to 2.7% CTR.",
+    "Attention holds on real substance: 4:16 average view duration on \"AI Stocks Crashed\", 4:13 on \"Next 5 Years of AI and Jobs\".",
+    "Viewers are mostly new and subscriber conversion is low, so each video must earn a reason to subscribe.",
+]
+
+
+# ---- 1. Score every idea 0 to 5 on five things ------------------------------
+# After Claude and Grok write their ideas, the app searches YouTube for each
+# idea's title and topic (the top 5 videos), checks each source link, and one
+# Claude call scores every idea. Ideas below the cutoff are dropped.
+[scoring]
+enabled = true
+effort = "medium"           # reasoning effort for the scoring call: low, medium, high
+cutoff = 60                 # drop an idea whose total (0-100) is below this
+min_tension = 3             # ... or whose tension is below this (it is sharpened first if it can be)
+min_distinctiveness = 3     # ... or whose distinctiveness is below this
+min_verifiability = 3       # below this, or with no source link that opens: "unverified" (never goes to scripting)
+same_take_reject = 5        # this many of the top 5 videos already say the same thing: sharpen it or reject it
+search_ideas = 20           # how many ideas a batch searches on YouTube (100 quota units each)
+search_results = 5          # top videos listed per idea
+sort_by_score = true        # each model's ideas, best total first
+show_best_if_none_pass = 3  # if nothing passes, show this many of the best, marked "below the cutoff"
+
+# How much each score counts toward the total (any positive numbers; scaled to add up to 1).
+[scoring.weights]
+tension = 0.25
+distinctiveness = 0.25
+substance = 0.20
+searchability = 0.15
+verifiability = 0.15
+
+[tension]
+what = "A named person, company or number set against a belief viewers hold. The title makes a claim someone could argue with."
+low = "A neutral topic label (\"What Is Grok?\") or a method (\"How to Use ChatGPT for Email\")."
+
+[distinctiveness]
+what = "Roz takes a side or gives a verdict that nobody on the first page of YouTube results for this title and topic has. Say in one line what Roz says that the top 5 videos do not."
+signature = "Prefer the \"Roz's rule\" or \"Roz's verdict\" framing for a repeatable signature."
+low = "Five channels already say the same thing."
+
+[substance]
+what = "A specific report, number, test or demo the video walks through, so the claim is earned in the first minute."
+low = "A list of headlines, a vague trend, or a promise the video cannot fill."
+
+[searchability]
+what = "The title contains an exact phrase people type: a named report, tool, person or statistic, so search and browse both work. Pair the provocative claim with a searchable noun, such as the model or the report name."
+low = "No noun anyone would type into search."
+
+[verifiability]
+what = "Every claim has a real, linked, checkable source."
+low = "A number, quote or event with no source, or a source that cannot be confirmed."
+
+
+# ---- 2. Provocative, not misleading (hard rules) -----------------------------
+[truth]
+payoff_seconds = 60
+rules = [
+    "Provoke with a defensible claim and a source, never with an exaggeration the video cannot back up.",
+    "The video pays off the title within the first 60 seconds: a mismatch kills retention.",
+    "No invented quotes, statistics or sources. Attribute every number to its source on screen.",
+    "If a source cannot be confirmed, the idea is marked \"unverified\" and does not go to scripting.",
+    "For a claim about a named person or company, state what was said or done, cite it, and keep fact and Roz's opinion apart. No unsupported accusations.",
+    "On a politically charged topic, argue the claim on evidence and show the strongest counterpoint once.",
+]
+
+
+# ---- 3. Titles -------------------------------------------------------------
+[titles]
+rule = "Put the claim, the conflict or the surprising number in the title."
+options = 2                 # title options per idea, each a different angle (for Studio's title and thumbnail test)
+thumbnail_max_words = 4     # thumbnail text, with one face or one object
+# A title must not use these. Matched without case; a hyphen counts as a space.
+banned_phrases = [
+    "Explained",
+    "Myths vs Facts",
+    "Myth vs Fact",
+    "What Is the Difference",
+    "What's the Difference",
+    "Step-by-Step",
+    "Beginner's Guide",
+    "Beginners Guide",
+    "Complete Guide",
+]
+banned_why = "They match the channel's lowest performers (1.3% to 2.7% CTR)."
+# Format names go in the idea's description, never in the title.
+format_words = ["Explainer", "Tutorial", "Scorecard"]
+tutorial_rule = "A tutorial is allowed only when its title promises a result the viewer gets, not a method (\"Cut Your Email Time in Half\", not \"How to Use AI for Email\")."
+
+
+# ---- 4. Script rules (the script pipeline too) ------------------------------
+[script]
+cold_open_seconds = 10      # the claim or the stake is said within this, before any intro, logo or "welcome back"
+rules = [
+    "Cold open of 10 seconds or less that states the claim or the stake before any intro, logo or \"welcome back\".",
+    "Name the opposing view early and say why Roz disagrees, with the number that settles it.",
+    "Pay off the title within the first 60 seconds.",
+    "Attribute every number to its source (on screen and in the VERIFY notes). Keep fact and Roz's opinion apart for named people and companies.",
+    "End with a verdict and one reason to subscribe or watch the next video: a named follow-up, not a generic ask.",
+]
+# Recurring formats stay, with a single provocative through-line in each episode's title (not a list of topics).
+recurring = ["5 Moves Elon Made This Week"]
+
+
+# ---- 5. Format mix (Format: Auto, per model's 10 ideas) ----------------------
+[formats]
+report_breakdown_share = 0.5   # at least this share are report or study breakdowns that contradict a popular belief
+tutorial_share_max = 0.2       # at most one in five are tutorials (and only with a result in the title)
+skills_series_max = 0          # "AI Skills for ..." series ideas
+report_examples = [
+    "the statistic that 95% of AI pilots fail",
+    "METR's result that developers were 19% slower with AI",
+    "the IEA power demand report",
+    "Stanford's finding that AI got 280x cheaper yet costs more",
+]
+
+
+# ---- 6. Feedback loop -------------------------------------------------------
+# When the Studio exports exist, the app reads them, works out each published
+# video's CTR, views per impression, browse share of impressions and subscribers
+# per 100 views, scores each published title on the five things above (one Claude
+# call per new title), and nudges the weights toward what is winning. It reports
+# each change and flags videos whose angle was not distinct enough.
+[feedback]
+enabled = true
+data_dir = "/workspace/yt-research/data"     # or set SCRIPTCRAFT_STUDIO_DATA_DIR
+videos_globs = ["roz_studio_videos_180d_*.csv", "roz_studio_videos_*.csv"]
+browse_globs = ["roz_browse_impressions_180d_*.csv"]
+min_videos = 8              # fewer published videos with data than this: report only, no nudge
+min_impressions = 100       # a video with fewer impressions is left out of the nudge
+step = 0.5                  # how far a weight moves for a perfect correlation (share of its base value)
+max_change = 0.05           # the most a weight moves from its base value above
+flag_suggested_share = 0.70 # flag: suggested impressions above this share of the total ...
+flag_ctr = 1.5              # ... and CTR (%) under this: the angle was not distinct enough
+# What "winning" means: these per-video measures, each scaled across the videos, weighted.
+[feedback.winning]
+ctr = 0.3
+views_per_impression = 0.2
+browse_share = 0.3
+subs_per_100_views = 0.2
+
+# ---- LEARNED WEIGHTS (written by the feedback loop; delete this block to use the weights above) ----
+# ---- END LEARNED WEIGHTS ----

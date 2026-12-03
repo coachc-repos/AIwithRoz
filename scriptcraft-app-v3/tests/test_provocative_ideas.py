@@ -46,6 +46,8 @@ def check_generate() -> None:
     ]
 
     def fake_claude(system, user, **kw):
+        if web_gui._cp.SCORE_MARK in system:   # the channel-performance scorer (its own test)
+            return "[]"
         seen["user"] = user
         return json.dumps(ideas)
     keep = {k: getattr(web_gui, k) for k in ("_yt_data", "_anthropic_complete", "_grok_complete",
@@ -62,14 +64,15 @@ def check_generate() -> None:
             setattr(web_gui, k, v)
     assert d["success"], d
     user = seen["user"]
-    assert "PROVOCATIVE TAKES" in user and "edgy, controversial, or counter intuitive" in user
-    assert "never invented" in user and '"provocative": true for the provocative takes' in user and '"edge":' in user
+    # User 2026-12-02: every idea is provocative (it was at least three), and backed by a linked fact.
+    assert "DISTINCTIVE AND PROVOCATIVE, EVERY IDEA" in user and '"edge": the provocative claim and the fact it stands on' in user
+    assert "never invented" in user and '"sources"' in user
     assert "money, investments" in user and "AI taking your job" in user, "pull levers beyond jobs"
-    got = [(i["title"], i["provocative"], i["distinctive"], i["edge"]) for i in d["ideas"]]
-    assert [g[0] for g in got] == ["Both", "AI Made Your Rent Go Up", "Different", "Plain", "Not really"], got
-    assert got[1][3].startswith("Data-centre") and got[3][3] == "" and got[4] == ("Not really", False, False, ""), got
-    print("ok    ideas: at least three provocative takes (edgy, controversial or counter-intuitive, and true) come back "
-          "with their edge, first in each list, ahead of the distinctive ones")
+    got = {i["title"]: (i["provocative"], i["edge"]) for i in d["ideas"]}
+    assert got["AI Made Your Rent Go Up"] == (True, "Data-centre power demand is in the utility filings.")
+    assert got["Different"] == (False, "") and got["Plain"] == (True, "ignored"), "the flag follows the edge line"
+    print("ok    ideas: every idea is asked to be provocative (edgy, controversial or counter-intuitive, and true), "
+          "with its edge line kept")
 
 
 def check_refine() -> None:
@@ -84,9 +87,19 @@ def check_refine() -> None:
            "edge": "Robot maintenance pays more than the jobs it replaces, per BLS."}
 
     def fake_claude(system, user, **kw):
+        if web_gui._cp.SCORE_MARK in system:   # the reshaped idea is scored (score only)
+            seen["scored"] = (system, user)
+            dims = web_gui._cp.DIMENSIONS
+            return json.dumps({"ideas": [{"index": 0, "kind": "report_breakdown", "scores": dict(zip(dims, (5, 4, 3, 3, 4))),
+                                          "reasons": {x: "why" for x in dims}, "roz_take": "Roz says the raise is real.",
+                                          "same_take": 0, "action": "keep", "new_title": "", "new_title_b": "",
+                                          "new_claim": "", "new_cold_open": "", "new_angle": "",
+                                          "new_scores": {x: 0 for x in dims}}]})
         seen.update(system=system, user=user, kw=kw)
         return "```json\n" + json.dumps(new) + "\n```"
     keep = web_gui._anthropic_complete
+    keep_yt = web_gui._yt_data
+    web_gui._yt_data = lambda resource, params: {"items": []}        # no YouTube in tests
     web_gui._anthropic_complete = fake_claude
     c = web_gui.app.test_client()
     note = "Jobs are overdone. Widen it to money, entertainment, robot maintenance, slop editing, investments."
@@ -100,13 +113,20 @@ def check_refine() -> None:
         assert bad.status_code == 500 and "Could not reshape" in bad.get_json()["error"]
     finally:
         web_gui._anthropic_complete = keep
+        web_gui._yt_data = keep_yt
     assert d["success"] and d["saved"], d
     assert d["idea"]["title"] == new["title"] and d["idea"]["edge"].startswith("Robot") and d["idea"]["source"] == "Claude Opus 5.5"
-    assert "Title: What 5 AI Reports Say" in seen["user"] and note in seen["user"] and "Nobody puts the five" in seen["user"]
+    assert JOBS["title"] in seen["user"] and note in seen["user"] and "Nobody puts the five" in seen["user"]
     assert "Never invent a number" in seen["system"] and seen["kw"]["use_web_search"] and seen["kw"]["model"] == web_gui.IDEA_MODEL
     batch = json.loads(hist.read_text())[0]
     assert batch["ideas"][0]["title"] == new["title"] and "brief" not in batch["ideas"][0], "the old brief was for the old idea"
     assert batch["ideas"][0]["source"] == "Claude Opus 5.5" and batch["ideas"][1]["title"] == "Other"
+    assert "SCORE ONLY" in seen["scored"][0] and new["title"] in seen["scored"][1], "scored, not rewritten"
+    want = web_gui._cp.total_score(dict(zip(web_gui._cp.DIMENSIONS, (5, 4, 3, 3, 4))))
+    assert d["idea"]["scores"]["tension"] == 5 and d["idea"]["score"] == want, d["idea"]
+    assert batch["ideas"][0]["score"] == want and batch["ideas"][0]["roz_take"] == "Roz says the raise is real."
+    assert d["idea"]["verified"] is False and d["idea"]["verify_note"] == "no source link opens", "no source: unverified"
+    assert "CHANNEL TITLE RULES" in seen["system"]
     # ↺ Undo puts the old idea back, brief and all, without calling Claude.
     web_gui._anthropic_complete = lambda *a, **k: (_ for _ in ()).throw(AssertionError("no Claude call on Undo"))
     try:
