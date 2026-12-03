@@ -1953,6 +1953,95 @@
                 const b = document.getElementById('scriptEditBadge');
                 if (ta && b) b.textContent = estimateHeyGenDuration(ta.value).label;
             }
+            // Script editing shows the pure script (user, 2026-12-03: "only show the pure script text NOT
+            // all of the Meta Data and production content"): the hook, the chapter headings, the Host:
+            // lines and the spoken words. Hidden and kept as they are: [PRODUCTION BEGIN]…[PRODUCTION END]
+            // blocks, a [cue] line, the title line, the details block between the ____ lines and the
+            // === … === sections at the end. On save each hidden part goes back beside the line it
+            // sat before (a line diff, so cut or reworded lines keep their notes in place).
+            function _pureScriptSplit(full) {
+                const lines = String(full || '').split('\n');
+                const hide = new Array(lines.length).fill(false);
+                const sep = l => /^\s*_{10,}\s*$/.test(l);
+                let tail = lines.findIndex(l => /^\s*===\s.*\s===\s*$/.test(l));
+                if (tail < 0) tail = lines.length;
+                for (let i = tail; i < lines.length; i++) hide[i] = true;
+                // A separator (and blank lines) just before the end sections go with them.
+                for (let i = tail - 1; i >= 0 && (sep(lines[i]) || !lines[i].trim()); i--) hide[i] = true;
+                let inProd = false;
+                for (let i = 0; i < tail; i++) {
+                    const l = lines[i];
+                    if (/\[PRODUCTION\s+BEGIN\]/i.test(l)) inProd = true;
+                    if (inProd) { hide[i] = true; if (/\[PRODUCTION\s+END\]/i.test(l)) inProd = false; continue; }
+                    if (/\[\[PRODUCTION_BLOCK_\d+\]\]/.test(l) || /^\s*\[[^\]]+\]\s*$/.test(l) || sep(l)) hide[i] = true;
+                }
+                // The details block: between two ____ lines, every line "Key: value".
+                for (let i = 0; i < tail; i++) {
+                    if (!sep(lines[i])) continue;
+                    let j = i + 1;
+                    while (j < tail && !sep(lines[j])) j++;
+                    if (j >= tail) break;
+                    const body = lines.slice(i + 1, j).filter(l => l.trim());
+                    if (body.length && body.every(l => /^[A-Z][A-Za-z0-9 /&-]{1,40}:\s/.test(l) && !/^(Host|Heading|FINAL HOOK)\s*:/i.test(l))) {
+                        for (let k = i; k <= j; k++) hide[k] = true;
+                    }
+                    i = j - 1;
+                }
+                // The document's own title line at the top.
+                const first = lines.findIndex(l => l.trim());
+                if (first >= 0 && /^#\s/.test(lines[first])) hide[first] = true;
+                const vis = [], runs = [];
+                let run = null;
+                lines.forEach((l, i) => {
+                    if (hide[i]) {
+                        if (!run) { run = { at: vis.length, lines: [] }; runs.push(run); }
+                        run.lines.push(l);
+                    } else { run = null; vis.push(l); }
+                });
+                // Blank lines at the top (above the hidden title) stay out of the editor.
+                let lead = 0;
+                while (lead < vis.length && vis[lead] === '') lead++;
+                return { text: vis.slice(lead).join('\n'), lines: vis, runs: runs, lead: lead, hidden: hide.filter(Boolean).length };
+            }
+            function _pureScriptMerge(split, edited) {
+                const n = split.lead;                  // blank lines the editor left off its top
+                const A = split.lines.slice(n), B = String(edited || '').split('\n');
+                // Longest common subsequence of lines (A: the script as shown, B: as edited).
+                const m = A.length, k = B.length;
+                const L = Array.from({ length: m + 1 }, () => new Int32Array(k + 1));
+                for (let i = m - 1; i >= 0; i--) for (let j = k - 1; j >= 0; j--)
+                    L[i][j] = A[i] === B[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+                const pairs = [[-1, -1]];
+                for (let i = 0, j = 0; i < m && j < k;) {
+                    if (A[i] === B[j]) { pairs.push([i, j]); i++; j++; }
+                    else if (L[i + 1][j] >= L[i][j + 1]) i++; else j++;
+                }
+                pairs.push([m, k]);
+                // Where a shown line's place is in the edited text (between its matched neighbours).
+                const spot = (x) => {
+                    for (let q = 1; q < pairs.length; q++) {
+                        const [pi, pj] = pairs[q - 1], [ni, nj] = pairs[q];
+                        if (x === ni) return nj;
+                        if (x > pi && x < ni) {
+                            const gapA = ni - pi - 1, gapB = nj - pj - 1;
+                            return pj + 1 + (gapA ? Math.min(gapB, Math.round((x - pi - 1) * gapB / gapA)) : 0);
+                        }
+                    }
+                    return k;
+                };
+                const out = [];
+                for (let i = 0; i < n; i++) {            // the top, as it was
+                    split.runs.filter(r => r.at === i).forEach(r => r.lines.forEach(l => out.push(l)));
+                    out.push(split.lines[i]);
+                }
+                const before = Array.from({ length: k + 1 }, () => []);
+                split.runs.filter(r => r.at >= n).forEach(r => before[Math.max(0, Math.min(k, spot(r.at - n)))].push(r.lines));
+                for (let j = 0; j <= k; j++) {
+                    before[j].forEach(ls => ls.forEach(l => out.push(l)));
+                    if (j < k) out.push(B[j]);
+                }
+                return out.join('\n');
+            }
             function startScriptEdit() {
                 const ta = document.getElementById('mainScriptEditor');
                 const statusEl = document.getElementById('polishScriptStatus');
@@ -1962,8 +2051,15 @@
                     if (statusEl) { statusEl.style.display = 'block'; statusEl.textContent = '❌ No script yet — create or load one first.'; }
                     return;
                 }
-                window._scriptEditOrig = script;
-                ta.value = script;
+                const split = _pureScriptSplit(script);
+                window._scriptEditSplit = split;
+                window._scriptEditAll = false;
+                const all = document.getElementById('scriptEditAll');
+                if (all) all.checked = false;
+                const st = document.getElementById('scriptEditStatus');
+                if (st) st.textContent = split.hidden ? 'Only the script. Production notes and the script’s details are hidden and kept as they are.' : '';
+                window._scriptEditOrig = split.text;
+                ta.value = split.text;
                 ta.oninput = _updateScriptEditBadge;
                 ta.onkeydown = (e) => {
                     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') { e.preventDefault(); saveScriptEdit(true); }
@@ -1978,8 +2074,32 @@
                 ta.setSelectionRange(0, 0);
                 ta.scrollTop = 0;
             }
+            // ☐ Everything: switch the editor to the whole document (production notes and details too)
+            // and back, keeping what was typed.
+            function toggleScriptEditAll(on) {
+                const ta = document.getElementById('mainScriptEditor');
+                if (!ta || !_scriptEditOpen()) return;
+                if (on && !window._scriptEditAll) {
+                    const full = ta.value === window._scriptEditOrig ? (window.currentScript || '') : _pureScriptMerge(window._scriptEditSplit, ta.value);
+                    window._scriptEditAll = true;
+                    window._scriptEditOrig = window.currentScript || '';
+                    ta.value = full;
+                } else if (!on && window._scriptEditAll) {
+                    const split = _pureScriptSplit(ta.value);
+                    window._scriptEditSplit = split;
+                    window._scriptEditAll = false;
+                    window._scriptEditOrig = _pureScriptSplit(window.currentScript || '').text;
+                    ta.value = split.text;
+                }
+                const st = document.getElementById('scriptEditStatus');
+                if (st) st.textContent = window._scriptEditAll ? 'Everything: production notes and the script’s details are shown too.'
+                    : 'Only the script. Production notes and the script’s details are hidden and kept as they are.';
+                _updateScriptEditBadge();
+            }
             function _endScriptEdit() {
                 window._scriptEditOrig = null;
+                window._scriptEditSplit = null;
+                window._scriptEditAll = false;
                 document.getElementById('mainScriptTab')?.classList.remove('script-editing');
                 const ta = document.getElementById('mainScriptEditor');
                 if (ta) ta.style.display = 'none';
@@ -1999,8 +2119,10 @@
                 const statusEl = document.getElementById('polishScriptStatus');
                 const show = (m) => { if (statusEl) { statusEl.style.display = 'block'; statusEl.innerHTML = m; } };
                 if (!_scriptEditOpen()) return;
-                const text = ta.value;
-                if (!text.trim()) { editStatus.textContent = '❌ The script is empty. Cancel keeps the old one.'; return; }
+                if (!ta.value.trim()) { editStatus.textContent = '❌ The script is empty. Cancel keeps the old one.'; return; }
+                // The pure script goes back into the whole document (notes and details where they were).
+                const text = window._scriptEditAll ? ta.value
+                    : (ta.value === window._scriptEditOrig ? (window.currentScript || '') : _pureScriptMerge(window._scriptEditSplit, ta.value));
                 const before = window.currentScript || '';
                 const changed = text !== before;
                 const finish = () => {
@@ -7372,7 +7494,9 @@ Time management content here...`;
                   + '<span>✓ Apply without saving</span></button>'
                   + '<button id="scriptEditCancelBtn" class="script-hdr-btn" onclick="cancelScriptEdit()"><span>Cancel</span></button>'
                   + '<span id="scriptEditBadge" style="font-size:12px; color:#10b981; font-family:ui-monospace, SFMono-Regular, Menlo, monospace;"></span>'
-                  + '<span id="scriptEditStatus" style="font-size:13px; color:#94a3b8;">Production blocks are shown here too; leave them in unless you mean to cut them.</span>'
+                  + '<label style="font-size:13px; color:#94a3b8; display:inline-flex; align-items:center; gap:5px; cursor:pointer;" title="Show the production notes and the script’s details too (title, Script-ID, the research and packaging sections)">'
+                  + '<input type="checkbox" id="scriptEditAll" onchange="toggleScriptEditAll(this.checked)"> Everything</label>'
+                  + '<span id="scriptEditStatus" style="font-size:13px; color:#94a3b8;">Only the script. Production notes and the script’s details are hidden and kept as they are.</span>'
                   + '</div>'
                   + '<textarea id="mainScriptEditor" spellcheck="true" aria-label="Edit script"></textarea>';
             html += `<div class="markdown-content" id="mainScriptContent"></div>`;
