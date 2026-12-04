@@ -276,10 +276,11 @@ def wanted(specs: list) -> dict:
 
 MESHY_API = "https://api.meshy.ai/openapi/v2"
 MESHY_POLYCOUNT = 30000            # triangles after remeshing (Meshy's default): detail that still fits the page
-MESHY_TEX_PX = 1024                # the base colour texture, longest side, as a JPEG
+MESHY_TEX_PX = 2048                # the base colour texture, longest side, as a JPEG (2026-12-03: details must read)
+MESHY_NMAP_PX = 1024               # the normal map can be smaller
 MESHY_WAIT = 20 * 60               # give up on one task after this
 MESHY_THREADS = 4                  # Meshy's Pro plan runs 10 tasks at a time
-MESHY_MAX_PER_BUILD = 24           # at most this many new Meshy models per build (every thing is a model in Model world)
+MESHY_MAX_PER_BUILD = 40           # at most this many new Meshy models per build (every thing is a model in Model world)
 MESHY_COOL = 24 * 3600             # a thing Meshy failed on is not tried again for a day (unless redone)
 MESHY_CREDITS = 30
 MAX_VERTS = 250000
@@ -340,7 +341,21 @@ def reference_prompt(name: str, context: str = "") -> str:
             "stands on its footprint), seen from the front at a slight three-quarter angle with the camera "
             "at the object's mid-height, never tilted or diagonal. A plain pure white background, soft even "
             "studio light, true-to-life shape, proportions, materials and colours, every signature detail "
-            "sharp. Only this one object: no ground, no stand, no people, no text, no logos, no watermark.")
+            "sharp. Only this one object: no ground, no stand, no people, no logos, no watermark. " + _lettering(name))
+
+
+_QUOTED = re.compile(r'["\u201c]([^"\u201d]{1,40})["\u201d]')
+
+
+def _lettering(name: str) -> str:
+    """The words a thing carries (user, 2026-12-03: a blank calendar for "AI 2027" told nothing):
+    text in double quotes in its name is printed on it, large and exact; otherwise no lettering."""
+    words = [w.strip() for w in _QUOTED.findall(name or "") if w.strip()]
+    if not words:
+        return "No text or lettering anywhere on it."
+    shown = " and ".join(f'"{w}"' for w in words[:2])
+    return (f"The only lettering on it is {shown}, exactly as written here, spelled correctly, in large bold "
+            "clean type that fills its face and reads at a glance, facing the camera. No other text anywhere.")
 
 
 def reference_image(name: str, context: str = "", key: str = "", client=None) -> bytes:
@@ -761,7 +776,7 @@ def glb_to_mesh(data: bytes, tex_px: int = MESHY_TEX_PX) -> dict:
                 rawn = _image_bytes(g, binb, mat["normalTexture"]["index"])
                 if rawn:
                     try:
-                        nmap = _jpeg_uri(rawn, tex_px)
+                        nmap = _jpeg_uri(rawn, min(tex_px, MESHY_NMAP_PX))
                     except Exception:  # noqa: BLE001
                         nmap = None
             raw.append({"pos": wp, "nrm": nrm, "uv": uv if tex else None, "idx": idx, "n": count,

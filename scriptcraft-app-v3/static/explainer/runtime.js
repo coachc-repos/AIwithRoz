@@ -31,6 +31,8 @@
     function slidePaneOf(place) { return PANES && PANES.slide ? PANES.slide[place] || null : null; }
     // A clip's pane: its own (a spot fits the clip's shape) or its older place's.
     function clipPane(c) { return c ? (Array.isArray(c.pane) ? c.pane : paneOf(c.place)) : null; }
+    // Its corners: the pane's own (none for a half, which runs to the frame's edges).
+    function clipRadius(c) { return c && c.radius != null && isFinite(+c.radius) ? +c.radius : (PANES ? PANES.radius : 18); }
     // Spots (user 2026-11-30): where each slide's parts sit. slides: {id: [x, y, w, h] the
     // slide is shrunk into, or "full"}; pictures: [{slide, spot, box}]; hud: {id: ["left"...]}.
     var SPOTS = CFG.spots || {};
@@ -102,6 +104,25 @@
     // so the box on the slide does not change. Zoom 1 (or missing) is a no-op.
     function applyClipZoom(c, bw, bh) {
         if (!clipVid) return;
+        var vs = clipVid.style;
+        // A tall or half spot, a demo window's screen: the picture covers the pane. The page
+        // gives where the whole scaled picture sits from the pane's corner (clip_view in
+        // explainer_video.py, the same numbers the render crops by) and the colour behind it.
+        var F = c && c.fill && Array.isArray(c.fit) && c.fit.length === 4 ? c.fit : null;
+        if (F) {
+            vs.left = F[0] + 'px'; vs.top = F[1] + 'px'; vs.width = F[2] + 'px'; vs.height = F[3] + 'px';
+            vs.objectFit = 'fill';
+            vs.transform = '';
+            vs.background = clipMask.style.background = c.bg || '#000';
+            clipVid.__fill = true;
+            return;
+        }
+        if (clipVid.__fill) {
+            vs.left = '0'; vs.top = '0'; vs.width = '100%'; vs.height = '100%';
+            vs.objectFit = 'contain';
+            vs.background = clipMask.style.background = '#000';
+            clipVid.__fill = false;
+        }
         var z = c && +c.zoom;
         if (!(z > 1) || !(bw > 0) || !(bh > 0)) {
             clipVid.style.transform = '';
@@ -216,7 +237,7 @@
             var vs = clipMask.style;
             vs.left = (P ? P[0] : 0) + 'px'; vs.top = (P ? P[1] : 0) + 'px';
             vs.width = bw + 'px'; vs.height = bh + 'px';
-            vs.borderRadius = D ? (D.sr || 0) + 'px' : P ? PANES.radius + 'px' : '';
+            vs.borderRadius = D ? (D.sr || 0) + 'px' : P ? clipRadius(c) + 'px' : '';
         }
         applyClipZoom(c, bw, bh);
         // A video slide: its first frame while it comes in (the first beat), then it
@@ -517,14 +538,15 @@
     var paneDim = paneEl(797);
     paneDim.style.cssText += 'left:0; top:0; width:1920px; height:1080px; background:rgba(8, 11, 17, 0.78);';
     if (PANES) { stage.insertBefore(paneSlide, slidesTop); stage.appendChild(paneDim); stage.appendChild(paneClip); }
-    function boxPane(d, P, fill, o) {
-        var r = PANES.ring;
+    function boxPane(d, P, fill, o, flat) {
+        // flat: a clip in a half runs to the frame's edges (no ring, no corners, no shadow).
+        var r = flat ? 0 : PANES.ring;
         d.style.left = (P[0] - r) + 'px'; d.style.top = (P[1] - r) + 'px';
         d.style.width = (P[2] + 2 * r) + 'px'; d.style.height = (P[3] + 2 * r) + 'px';
-        d.style.border = r + 'px solid #3a4862';
-        d.style.borderRadius = (PANES.radius + r) + 'px';
+        d.style.border = flat ? 'none' : r + 'px solid #3a4862';
+        d.style.borderRadius = flat ? '0' : (PANES.radius + r) + 'px';
         d.style.background = fill;
-        d.style.boxShadow = '8px 10px 0 rgba(0, 0, 0, 0.38)';     // the deck's hard edge of depth
+        d.style.boxShadow = flat ? 'none' : '8px 10px 0 rgba(0, 0, 0, 0.38)';     // the deck's hard edge of depth
         d.style.opacity = o >= 1 ? '' : o.toFixed(3);
         d.style.display = 'block';
     }
@@ -624,7 +646,7 @@
         var an = clipAnim(c, t), f = t >= +c.t0 ? clipFade(c, t) * an.o : 0;
         var CP = clipPane(c);
         // The clip's frame rises into place with it (the render lays the clip into it the same way).
-        if (f > 0 && CP) boxPane(paneClip, an.dy > 0.05 ? [CP[0], CP[1] + an.dy, CP[2], CP[3]] : CP, '#000', f);
+        if (f > 0 && CP) boxPane(paneClip, an.dy > 0.05 ? [CP[0], CP[1] + an.dy, CP[2], CP[3]] : CP, (c.fill && c.bg) || '#000', f, clipRadius(c) === 0);
         else paneClip.style.display = 'none';
         // Large or medium in the middle: the background darkens behind it.
         var mid = !SLIDE_SPOT[c.slide] && PANES.slide && PANES.slide[c.place] === null;
@@ -1307,28 +1329,42 @@
     // picture is drawn in the preview and in the final render.
     var MOCKS = CFG.mockups || [];
     function mockSvg() {
-        return '<svg class="cur" viewBox="0 0 48 48"><polygon points="3,3 3,40 16,28 26,44 33,40 22,24 40,24" fill="#f2f4f8" stroke="#090c12" stroke-width="2"></polygon></svg>';
+        return '<svg class="mk-cur" viewBox="0 0 48 48"><polygon points="3,3 3,40 16,28 26,44 33,40 22,24 40,24" fill="#f2f4f8" stroke="#090c12" stroke-width="2"></polygon></svg>';
     }
     MOCKS.forEach(function (m) {
         var el = document.createElement('div');
         el.className = 'sc-mockup';
         var w = m.window || [720, 128, 1080, 820];
         var s = m.screen || [744, 200, 1032, 716];
-        el.innerHTML = '<div class="win"><div class="bar"><span class="dots"><i></i><i></i><i></i></span><span class="tab"></span></div></div>'
-            + '<div class="screen"><div class="draw"></div></div><div class="lab"></div>' + mockSvg() + '<div class="pulse"></div>';
-        var win = el.querySelector('.win');
+        el.innerHTML = '<div class="mk-win"><div class="mk-bar"><span class="mk-dots"><i></i><i></i><i></i></span><span class="mk-tab"></span></div></div>'
+            + '<div class="mk-screen"><div class="mk-draw"></div></div><div class="mk-lab"></div>' + mockSvg() + '<div class="mk-pulse"></div>';
+        var win = el.querySelector('.mk-win');
         win.style.left = w[0] + 'px'; win.style.top = w[1] + 'px';
         win.style.width = w[2] + 'px'; win.style.height = w[3] + 'px';
-        var sc = el.querySelector('.screen');
+        var sc = el.querySelector('.mk-screen');
         sc.style.left = s[0] + 'px'; sc.style.top = s[1] + 'px';
         sc.style.width = s[2] + 'px'; sc.style.height = s[3] + 'px';
-        el.querySelector('.tab').textContent = m.title || 'Demo';
+        el.querySelector('.mk-tab').textContent = m.title || 'Demo';
         var lb = m.label_box || [120, 148, 540, 96];
-        var lab = el.querySelector('.lab');
+        var lab = el.querySelector('.mk-lab');
         lab.style.left = lb[0] + 'px'; lab.style.top = lb[1] + 'px'; lab.style.width = lb[2] + 'px';
         stage.appendChild(el);
         m.el = el;
     });
+    // The label's left edge: where the slide's own words start (user, 2026-12-03: "text should be
+    // left aligned"), so the label, the logo, the title and the chip share one edge.
+    function mockLeft(m) {
+        if (m.__left != null) return m.__left;
+        var sec = document.getElementById(m.slide), left = null, lim = (m.window || [720])[0] - 160;
+        if (sec) for (var i = 0; i < sec.children.length; i++) {
+            var ch = sec.children[i];
+            if (!ch.offsetWidth || !ch.offsetHeight) continue;
+            var x = ch.offsetLeft;
+            if (x >= 40 && x <= lim && (left === null || x < left)) left = x;
+        }
+        if (left !== null) m.__left = left;
+        return left;
+    }
     function mockBeat(m, local) {
         var beats = m.beats || [];
         var b = beats[0] || null;
@@ -1361,27 +1397,29 @@
             var b = mockBeat(m, local);
             if (!b) continue;
             var filmed = !!CLIP_BY_SLIDE[m.slide];
-            var sc = m.el.querySelector('.screen');
+            var sc = m.el.querySelector('.mk-screen');
             sc.style.background = filmed ? 'transparent' : 'var(--panel)';
-            var draw = m.el.querySelector('.draw');
+            var draw = m.el.querySelector('.mk-draw');
             draw.style.display = filmed ? 'none' : 'block';
             if (!filmed && draw.dataset.beat !== String(b.t)) {
                 draw.dataset.beat = String(b.t);
                 draw.innerHTML = mockDraw(b, m.screen || [0, 0, 1032, 716]);
             }
             if (!filmed) mockProgress(draw, b, local);
-            m.el.querySelector('.lab').textContent = b.label || '';
+            var labEl = m.el.querySelector('.mk-lab'), labLeft = mockLeft(m);
+            labEl.textContent = b.label || '';
+            if (labLeft !== null) labEl.style.left = labLeft + 'px';
             var span = Math.max(0.05, (+b.move1) - (+b.move0));
             var u = mockSmooth((local - (+b.move0)) / span);
             var box = m.screen || [0, 0, 100, 100];
             var aim = mockAim(b, box);
             var x = box[0] + ((+b.from[0]) + (aim[0] - (+b.from[0])) * u) * box[2];
             var y = box[1] + ((+b.from[1]) + (aim[1] - (+b.from[1])) * u) * box[3];
-            var cur = m.el.querySelector('.cur');
+            var cur = m.el.querySelector('.mk-cur');
             cur.style.left = x.toFixed(1) + 'px';
             cur.style.top = y.toFixed(1) + 'px';
             var age = local - (+b.click);
-            var pulse = m.el.querySelector('.pulse');
+            var pulse = m.el.querySelector('.mk-pulse');
             var hot = age >= 0 && age < 0.32;
             pulse.style.display = hot ? 'block' : 'none';
             if (hot) {
@@ -1401,11 +1439,11 @@
             var d = Math.min(w, h) * 0.42;
             var cx = clamp((+b.to[0]) * w, d / 2 + 8, w - d / 2 - 8);
             var cy = clamp((+b.to[1]) * h, d / 2 + 8, h - d / 2 - 8);
-            return '<div class="ring" data-live="ring" style="left:' + (cx - d / 2).toFixed(0) + 'px;top:' + (cy - d / 2).toFixed(0)
+            return '<div class="mk-ring" data-live="ring" style="left:' + (cx - d / 2).toFixed(0) + 'px;top:' + (cy - d / 2).toFixed(0)
                 + 'px;width:' + d.toFixed(0) + 'px;height:' + d.toFixed(0) + 'px"><b>0</b></div>';
         }
         if (kind === 'nodes') {
-            var html = '<svg class="nodes" data-live="nodes" viewBox="0 0 ' + w.toFixed(0) + ' ' + h.toFixed(0) + '">';
+            var html = '<svg class="mk-nodes" data-live="nodes" viewBox="0 0 ' + w.toFixed(0) + ' ' + h.toFixed(0) + '">';
             var ax = clamp((+b.to[0]) * w, w * 0.28, w * 0.72);
             var y = clamp((+b.to[1]) * h, 80, h - 80);
             var xs = [ax - w * 0.26, ax, ax + w * 0.26];
@@ -1413,19 +1451,19 @@
             html += '<line data-wire="2" x1="' + xs[1] + '" y1="' + y + '" x2="' + xs[2] + '" y2="' + y + '" stroke="#8a94a6" stroke-width="6" stroke-linecap="round"/>';
             html += '</svg>';
             for (var n = 0; n < 3; n++) {
-                html += '<div class="node' + (n === 1 ? ' on' : '') + '" style="left:' + xs[n].toFixed(0) + 'px;top:' + y.toFixed(0) + 'px">' + (n + 1) + '</div>';
+                html += '<div class="mk-node' + (n === 1 ? ' on' : '') + '" style="left:' + xs[n].toFixed(0) + 'px;top:' + y.toFixed(0) + 'px">' + (n + 1) + '</div>';
             }
             return html;
         }
         if (kind === 'text') {
-            return '<div class="sk" style="top:48px"></div><div class="phrase" data-live="text" style="top:120px"></div>'
-                + '<div class="sk" style="top:220px"></div><div class="sk" style="top:280px;width:60%"></div>';
+            return '<div class="mk-sk" style="top:48px"></div><div class="mk-phrase" data-live="text" style="top:120px"></div>'
+                + '<div class="mk-sk" style="top:220px"></div><div class="mk-sk" style="top:280px;width:60%"></div>';
         }
         var bars = '';
         for (var i = 0; i < 4; i++) {
             var top = 48 + i * 78;
-            if (i === (+b.live % 4)) bars += '<div class="livebar" data-live="bar" style="top:' + top + 'px"></div>';
-            else bars += '<div class="sk" style="top:' + top + 'px"></div>';
+            if (i === (+b.live % 4)) bars += '<div class="mk-livebar" data-live="bar" style="top:' + top + 'px"></div>';
+            else bars += '<div class="mk-sk" style="top:' + top + 'px"></div>';
         }
         return bars;
     }
@@ -1712,8 +1750,10 @@
     }
 
     var active = [];
+    var lastSeek = 0;
     function seek(t) {
         t = clamp(+t || 0, 0, DUR);
+        lastSeek = t;
         // A 3D look: the surface is flat while this frame measures the slides
         // (fits, underlines); XVBoard.place lays it into the world at the end.
         if (BOARD && XVBoard.unplace) XVBoard.unplace();
@@ -2272,6 +2312,13 @@
     }
 
     window.__seek = seek;
+    // A 3D model's picture can finish loading after the frame was drawn (a paused preview showed
+    // plain pale boxes, 2026-12-03): the 3D scene asks for the same frame once more.
+    var repaintAt = 0;
+    window.__xvRepaint = function () {
+        if (MODE !== 'preview' || repaintAt) return;
+        repaintAt = requestAnimationFrame(function () { repaintAt = 0; try { seek(lastSeek); } catch (e) {} });
+    };
     // Click sounds (user, 2026-11-28): a crisp click as a checkmark pops in and a
     // soft tick as each item of a list comes in. [{t, kind: "check" | "item"}] in
     // the video's time; the render mixes them in (explainer_video.sfx_track) and the

@@ -4563,6 +4563,7 @@
                             </div>
                             <div id="xvEmphasis"></div>
                             <div id="xvBookends"></div>
+                            <div id="xv3dGo" style="display:none; position:sticky; top:0; z-index:6; margin:0 0 8px; padding:9px 12px; border-radius:10px; background:#1c1a10; border:1px solid #f59e0b; font-size:0.8em; color:#fde68a;"></div>
                             <div id="xvSlideList"></div>
                             <div id="xvGapPop" class="xv-pop" style="display:none;"></div>
                         </div>
@@ -15756,10 +15757,7 @@ Thank you for watching!`;
             const m = (s.slides || []).find(x => x.id === id) || {};
             const back = () => { sel.value = was; };
             if (v === 'auto') return xv3dPick(id, 'auto');
-            if (v === 'scene') {
-                if ((info.ids || {})[id] !== 'built' && !confirm(id + ' is not built in 3D yet.\n\nClaude builds it now as a 3D scene (one Claude call, about $0.10 to $0.30) and lays it out around the presenter, clip and picture on it. Each new custom object in it is made once by Meshy (about 30 credits).\n\nBuild it in 3D?')) return back();
-                return xv3dPick(id, 'scene');
-            }
+            if (v === 'scene') return xv3dPick(id, 'scene');      // marked; ▶ Go builds every marked scene together
             const want2d = v === 'flat-scene', is2d = m.kind === 'scene';
             const redraw = want2d !== is2d;
             if (redraw && !confirm('Claude redraws ' + id + ' as ' + (want2d ? 'a 2D scene: an illustrated, animated drawing of its idea' : 'a slide: its point as words on a card') + ' (one Claude call, about $0.05 to $0.15).\n\nRedraw it?')) return back();
@@ -15778,12 +15776,48 @@ Thank you for watching!`;
             const d = await _xvPost(_xvApi('/scenes3d'), { title: _xv.title, action: 'pick', slide: slide, pick: pick });
             if (!d.success) { _xvStatus('❌ ' + _xvEsc(d.error || 'Could not save the 3D choice.'), '#f87171'); return; }
             const st = ((d.scenes3d || {}).ids || {})[slide];
-            if (d.building) {
+            if (pick === 'scene' && st !== 'built' && !d.building) {
+                _xvStatus('🧊 ' + _xvEsc(slide) + ' is set to 3D. Set any other scenes you want, then press ▶ Go above the scene list.', '#fbbf24');
+            } else if (d.building) {
                 _xv.watch3d = true;
                 _xvStatus('<span class="xv-spin"></span>🧊 Claude is building ' + _xvEsc(slide) + ' as a 3D scene. The preview shows it when it is done.', '#fbbf24');
-            } else _xvStatus(pick === 'slide' ? '🟦 ' + _xvEsc(slide) + ' stays a slide in the 3D look.'
-                : pick === 'scene' && st !== 'built' ? '🧊 ' + _xvEsc(slide) + ' will be a 3D scene. ' + _xvEsc(d.note || 'Something else is running; press ✨ Build 3D scenes in Slides → Look when it is done.')
-                : '✅ Saved.', pick === 'scene' && st !== 'built' ? '#fbbf24' : '#34d399');
+            } else _xvStatus(pick === 'slide' ? '🟦 ' + _xvEsc(slide) + ' stays a slide in the 3D look.' : '✅ Saved.', '#34d399');
+            const prev = _xv.state;
+            _xv.state = Object.assign(_xv.state || {}, d);
+            _xvRenderState(prev);
+        }
+        // ▶ Go (user, 2026-12-03: "I should be able to toggle scenes to 3D in several scenes before it
+        // renders -- it should wait to render when I say go"): scenes set to 3D wait here; one press
+        // builds them all together (one Claude call, so they share their places and objects).
+        function _xv3dWaiting() {
+            const info = (_xv.state || {}).scenes3d || {}, ids = info.ids || {}, picks = info.picks || {};
+            if (_XV_3D_LOOKS.indexOf((_xv.state || {}).film_look) < 0) return [];
+            return Object.keys(picks).filter(k => picks[k] === 'scene' && (ids[k] === 'missing' || ids[k] === 'stale'));
+        }
+        function _xv3dGoSync() {
+            const bar = document.getElementById('xv3dGo');
+            if (!bar) return;
+            const wait = _xv3dWaiting(), job = (_xv.state || {}).job || {};
+            const building = job.status === 'running' && job.kind === 'scenes3d';
+            if (!wait.length || building) { bar.style.display = 'none'; return; }
+            const busy = job.status === 'running';
+            bar.style.display = 'block';
+            bar.innerHTML = '<div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">'
+                + '<span style="flex:1; min-width:220px;">🧊 <b>' + wait.length + ' scene' + (wait.length === 1 ? '' : 's') + '</b> set to 3D, not built yet: '
+                + wait.map(_xvEsc).join(', ') + '. Set any others, then press Go.'
+                + '<span style="display:block; color:#a8a29e; margin-top:2px;">One Claude call builds them together (about $0.10 to $0.30 a scene). Each new custom object is made once by Meshy (about 30 credits).</span></span>'
+                + '<button class="xv-btn" type="button" style="background:#f59e0b; color:#111827; font-weight:700;"' + (busy ? ' disabled title="Something else is running for this video."' : '')
+                + ' onclick="xv3dGo()">▶ Go: build ' + (wait.length === 1 ? 'it' : 'all ' + wait.length) + ' in 3D</button></div>';
+        }
+        async function xv3dGo() {
+            const wait = _xv3dWaiting();
+            if (!wait.length) return;
+            let d;
+            try { d = await _xvPost(_xvApi('/scenes3d'), { title: _xv.title, slides: wait }); }
+            catch (e) { d = { success: false, error: e.message }; }
+            if (!d.success) { _xvStatus('❌ ' + _xvEsc(d.error || 'Could not start the 3D build.'), '#f87171'); return; }
+            _xv.watch3d = true;
+            _xvStatus('<span class="xv-spin"></span>🧊 Claude is building ' + wait.length + ' scene' + (wait.length === 1 ? '' : 's') + ' in 3D. The preview shows them when they are done.', '#fbbf24');
             const prev = _xv.state;
             _xv.state = Object.assign(_xv.state || {}, d);
             _xvRenderState(prev);
@@ -15800,9 +15834,15 @@ Thank you for watching!`;
             _xvRenderState(_xv.state);
         }
         async function xvRebuild3d() {
-            const ids = Object.entries(((_xv.state || {}).scenes3d || {}).ids || {}).filter(e => e[1] === 'built' || e[1] === 'kept').map(e => e[0]);
+            // Model world plans the whole video as one world (places, beats, a shared cast), so its
+            // rebuild takes every section that can be 3D in one call, not only the ones built so far.
+            const whole = (_xv.state || {}).film_look === 'model-world';
+            const ids = Object.entries(((_xv.state || {}).scenes3d || {}).ids || {})
+                .filter(e => whole ? e[1] !== 'off' : (e[1] === 'built' || e[1] === 'kept')).map(e => e[0]);
             if (!ids.length) return;
-            if (!confirm('Build all ' + ids.length + ' 3D scenes again with the newest rules and objects? One Claude call (about the cost of the first build).')) return;
+            if (!confirm(whole
+                ? 'Plan the whole video again as one 3D world: all ' + ids.length + ' sections, in places that stand side by side, with the newest rules?\n\nOne Claude call (about $2 to $5 for a short video). Each new custom object is made once by Meshy (about 30 credits); objects you already have are reused.'
+                : 'Build all ' + ids.length + ' 3D scenes again with the newest rules and objects? One Claude call (about the cost of the first build).')) return;
             const msg = document.getElementById('xvLookMsg');
             if (msg) msg.textContent = 'Asking Claude to build the 3D scenes again…';
             let d;
@@ -16012,6 +16052,7 @@ Thank you for watching!`;
             if (typing && typing.classList && typing.classList.contains('xv-talk-text')) { _xv.slidesLater = true; return; }
             _xv.slidesLater = false;
             xvSyncLookBox();
+            _xv3dGoSync();
             const list = (_xv.state && _xv.state.slides) || [];
             const icon = { scene: '🌃', chapter: '📖', asset: '📋', slide: '🟦', video: '🎬' };
             const cur = _xvSlideAt(_xv.t);
@@ -17882,7 +17923,7 @@ Thank you for watching!`;
                     + word('clip', 'monitor', cur, 'Computer screen') + word('clip', 'laptop', cur, 'Laptop')
                     + (_XV_SPOT_LABELS[cur] || ['center-large', 'center-medium', 'monitor', 'laptop'].indexOf(cur) >= 0 ? '' : word('clip', cur, cur, (_XV_CLIP_PLACES.find(o => o[0] === cur) || [cur, cur])[1]))
                     + '<span class="xv-arr-zoom">' + _xvClipZoomSelect(clip, running) + '</span>',
-                    'Shown whole, as large as fits: a tall video fills a tall spot. 🔍 Zoom fills more of the spot around ◎ Focus.');
+                    'A tall or a half spot is filled: the clip is cropped around ◎ Focus, and a recorded web page zooms to its text. A small spot shows the clip whole. 🔍 Zoom goes in closer.');
             } else rows += row('clip', '', 'No clip on this slide. Pick one in 🎞️ Clip.');
             const pic = (s.pictures || {})[m.id];
             if (pic) {

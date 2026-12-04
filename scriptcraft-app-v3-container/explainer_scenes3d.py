@@ -138,10 +138,11 @@ SCHEMA = {
     "required": ["scenes", "props"],
     "properties": {"scenes": {"type": "array", "items": {
         "type": "object", "additionalProperties": False,
-        "required": ["id", "keep_slide", "kicker", "title", "setting", "objects", "links", "camera"],
+        "required": ["id", "keep_slide", "kicker", "title", "place", "setting", "objects", "links", "camera"],
         "properties": {
             "id": {"type": "string"},
             "keep_slide": {"type": "boolean"},
+            "place": {"type": "string"},
             "setting": {"type": "string", "enum": list(SETTINGS)},
             "kicker": {"type": "string"},
             "title": {"type": "string"},
@@ -223,6 +224,7 @@ PICKS = ("auto", "scene", "slide")
 # pairs. A built scene that does not fit the pattern rests as a slide ("rest");
 # the user's pick (3D scene / Slide) always wins.
 PAIR_GAP = 1
+BUILD_BATCH = 18         # sections per Claude call when building 3D scenes (about 2,500 tokens of JSON each)
 
 
 def _photo_ids(project) -> set:
@@ -272,6 +274,7 @@ def _section_rows(project, n: Optional[int] = None) -> list:
     xv = _xv()
     photos, articles = _photo_ids(project), _article_ids(project)
     no_clip = xv.no_clip_ids(project.data)
+    model_world = xv.project_look(project) == MODEL_WORLD
     rows = []
     for s in xv.split_sections(project.composition(n)):
         a = s["attrs"]
@@ -285,6 +288,11 @@ def _section_rows(project, n: Optional[int] = None) -> list:
         demo = (a.get("data-demo") or "").strip() and s["id"] not in no_clip
         quote = "quote-split" in s["raw"]       # a quote slide: the words on a card, a clip beside them
         auto = not hosted and (kind == "scene" or (kind == "slide" and not (demo or quote or s["id"] in photos)))
+        if model_world:
+            # Model world is 3D throughout (user, 2026-12-03: "assume all scenes will be 3D unless a few
+            # scenes don't make sense"): hook cards, chapter cards and presenter slides too; a demo
+            # clip, a quote beside its clip and the user's photo stay flat unless picked.
+            auto = not (demo or quote or s["id"] in photos)
         rows.append((s, "scene" if kind == "scene" else "slide", auto))
     return rows
 
@@ -517,6 +525,7 @@ def clean_spec(spec: dict) -> dict:
                      "shot": c.get("shot") if c.get("shot") in SHOTS else "wide"})
     return {"kicker": _text(spec.get("kicker"), 30), "title": _text(spec.get("title"), 60),
             "setting": spec.get("setting") if spec.get("setting") in SETTINGS else "site",
+            "place": re.sub(r"[^A-Za-z0-9_-]", "", str(spec.get("place") or ""))[:24],
             "objects": objs, "links": links, "camera": cams}
 
 
@@ -584,12 +593,28 @@ ONE WORLD (user, 2026-12-03: "these are all part of the same video with differen
 - A thing that matters in both scenes (the truck, the rocket, the robot) uses exactly the same kind and text in both: it drives over from the last place into the next instead of appearing again. Give it a spot near the front of the new scene and let it move on from there.
 """
 
+_FOLLOW = ("Sections that follow each other are played one after another at the same spot: the camera stays down, "
+           "the objects of one leave as the next ones come in. So each must stand on its own: never rely on objects "
+           "from the section before.")
+_FOLLOW_MODEL_WORLD = ("Sections that follow each other in the same place are beats of one continuous scene: the things "
+                       "stay on stage from beat to beat (see PLAN THE WORLD FIRST). A new place stands right beside the "
+                       "last one.")
+
 _MODEL_WORLD = """MODEL WORLD (this video's look): EVERY PHYSICAL THING IS A MODEL
-- Every object that is a thing (a device, a vehicle, a building, furniture, a person, a robot, money, a document) is kind model, with text naming exactly that thing. 2 to 4 models per scene. No kit stand-ins next to them: kit kinds are only for graphics (plate for a number, sign, chart, scoreboard, gauge, arrow_up, arrow_down, check, cross, question, bubble, brand, picture, network, cloud, pin).
+- Every object that is a thing (a device, a vehicle, a building, furniture, a person, a robot, money, a document) is kind model, with text naming exactly that thing. No kit stand-ins next to them: kit kinds are only for graphics (plate for a number, sign, chart, scoreboard, gauge, arrow_up, arrow_down, check, cross, question, bubble, brand, picture, network, cloud, pin).
 - Each model is ONE compact object, as a prop maker would sell it: "a server rack with blinking blue lights", not "a server room"; "a desk calendar", not "an office". Build a bigger place from several models (three server racks in a row is a data center aisle).
 - People are models too ("a researcher in a white lab coat", "a man in a suit at a podium"), generic, never a real person's likeness.
 - Reuse plain names for common things ("a desk calendar", "a gold trophy cup", "a modern smartphone") so the same model serves every video; name the script's specific things precisely ("SpaceX Starship rocket").
-- The video plays as one journey through this world: build every section below as a 3D scene (keep_slide false) unless all it shows is a quote word for word. Back-to-back scenes are joined by the camera's travel, so keep the story moving from place to place.
+
+PLAN THE WORLD FIRST (user, 2026-12-03: "The 3D world needs to be better planned and assume all scenes will be 3D", "they need to tell a story like a connected timeline", the opening was "very jumpy, too many screen switches")
+- Every section below is a 3D scene (keep_slide false). Keep a slide only where 3D makes no sense: a long quote read word for word, or a list of five or more items.
+- PLACES. Before writing any scene, split the sections, in order, into a few places (place = a short id: "desk", "lab", "map2"). A place is one set where 3 to 8 sections in a row play as beats of ONE continuous scene: the camera never cuts and the things stay on stage. The whole opening before the first chapter card is one place. Start a new place only when the topic moves on (a new chapter, a new subject): the camera then travels there. All sections of a place have the same place id and the same setting.
+- BEATS. Inside a place each section is the next beat, not a new stage: repeat the things that stay (the same key, kind and text; the same x, z to stay put, or new ones to glide there), add one or two new things for this section's point, and leave out what is done (it shrinks away). Never rebuild the stage from nothing inside a place; never show the same thing twice in one beat.
+- THE CAST. Plan 12 to 20 models for the whole video and reuse them with exactly the same text: the report, the calendar, the lab's rack come back whenever they are spoken about, also in a later place. Do not invent a new object for every sentence.
+- A FULL PLACE (user, 2026-12-03: the objects were "small, hard to read details, barren"; "each scene should be rich, tell the story"). A place is a model base plate about 8 wide and 5 deep: keep everything within x -4 to 4 and z -2.6 to 2.6. 4 to 7 things on it at any time, in two rows (some at the back, z -2 to -0.8; the newest and most important at the front, z 0.4 to 2), 1.6 to 2.2 apart, not one line across. Never one object alone on an empty plate.
+- THE PATH (user, same day: "move to next scene right off of camera, almost peeking so you can see the journey the story is taking"). The places stand side by side along one path; the place after the one on screen already shows at the edge of the frame. So a place's FIRST beat brings its two or three key models in at once (at "+0.1" to "+1.2"), and they tell at a glance what that place is about. The place before stays standing as its last beat left it.
+- WORDS ON THINGS. When a year, a date, a number or one or two words are the point (2027, NOV 10, 6 WEEKS, DELAYED, the report's short title), put them ON the thing: write them into the model's text in double quotes, like: a desk calendar showing "2027" in large bold digits; a newspaper with the headline "DELAYED"; a printed report titled "AI 2027". At most 3 words or 14 characters in the quotes (the model maker spells short text right and garbles long text); the exact words and figures of the script. Never ask for a blank or empty thing ("blank pages", "an empty box"), and never for a paragraph.
+- A section shorter than 3 seconds is one quick beat: one new thing (or one move), no camera change beyond a small glide.
 """
 
 
@@ -609,6 +634,7 @@ FIELDS
 - links: dotted connectors for something that flows (tasks, data, money, messages) from one object to another; style dots on the ground or arc through the air; at = the words that start it, or "+seconds" after the scene starts.
 - camera: 1 to 4 moves; at = spoken words, "start", or "+seconds" after the scene starts. The first is "start" on "all" at zoom 1. Then move in on the object being talked about (focus = its key, zoom 1.4 to 2.2) on its words, and back out to "all" for a summing-up line. orbit: -35 to 35 degrees around the scene, for variety between moves.
 - kicker and title: the scene's caption, 2 to 6 words each, from its own text ("" when it has none). A kicker is a short label in capitals (STEP 4, THE CLAIM); a title is the point in plain words.
+- place: the id of the place this section plays in ("" for a scene on its own).
 - moves: [{{at, x, z, lift, size, turn}}] where the object goes and on which words ([] when it stays put). leave: the words it leaves on ("" when it stays); leave_how: shrink, drop, slide or rise. setting: studio, lab, city, night or site. camera shot: wide, hero, close, top, track or orbit.
 
 COMPOSITION
@@ -633,7 +659,50 @@ THE RIGHT THINGS (user, 2026-11-30: too many bots, be more creative)
 {_MODEL_WORLD if look == MODEL_WORLD else ""}"""
 
 
-def _task(items: list, props: bool = True, look: str = "") -> str:
+def world_so_far(project, skip: Optional[set] = None, order: Optional[list] = None) -> str:
+    """The 3D scenes already built, in playing order, and the models the channel already has: a
+    build of a few sections joins them (the same places, the same things) instead of starting a
+    world of its own and paying for near copies of models that exist (2026-12-03: one scene
+    switched to 3D made four new models beside three it could have used)."""
+    store = project.data.get("scenes3d") or {}
+    skip = skip or set()
+    ids = [k for k in (order or list(store)) if k in store and k not in skip and (store[k] or {}).get("spec")]
+    rows, cast = [], []
+    for sid in ids:
+        spec = store[sid]["spec"]
+        things = []
+        for o in spec.get("objects") or []:
+            text = (o.get("text") or "").strip()
+            if o.get("kind") == "model" and text and text not in cast:
+                cast.append(text)
+            things.append(f'{o.get("key")}: {o.get("kind")}' + (f' "{text}"' if text else "")
+                          + f' at x {float(o.get("x") or 0):.1f}, z {float(o.get("z") or 0):.1f}')
+        rows.append(f'<built id="{sid}" place="{spec.get("place") or sid}" setting="{spec.get("setting") or ""}">'
+                    + "; ".join(things) + "</built>")
+    try:
+        have = [m["name"] for m in _m3d().library() if m.get("mesh") and m.get("name")]
+    except Exception:  # noqa: BLE001 - no library is no cast
+        have = []
+    # A thing asked for blank or empty is not offered again (it told nothing; see WORDS ON THINGS).
+    dull = re.compile(r"\b(blank|empty)\b", re.I)
+    cast = [n for n in cast if not dull.search(n)]
+    extra = [n for n in have if n not in cast and not dull.search(n)][:60]
+    if not rows and not extra:
+        return ""
+    out = ["THE WORLD SO FAR"]
+    if rows:
+        out.append("These sections are already built as 3D scenes (in playing order, with the sections below between them). "
+                   "Fit the new ones in: a new section next to a built one on the same subject takes that scene's place id and "
+                   "setting and repeats the things that stay (the same key, kind and text, the same x and z); otherwise it "
+                   "opens a place of its own.\n" + "\n".join(rows))
+    if cast or extra:
+        out.append("THE CAST. These models exist already. When one of them is the thing you need, use its text EXACTLY, "
+                   "letter for letter (a new wording makes and pays for a new model):\n"
+                   + "\n".join(f"- {n}" for n in cast + extra))
+    return "\n".join(out) + "\n"
+
+
+def _task(items: list, props: bool = True, look: str = "", world: str = "") -> str:
     rows = []
     for it in items:
         mark = ' user="3d"' if it.get("user3d") else ""
@@ -664,8 +733,9 @@ Also pick 3 to 6 props: kit objects that stand around the board for the whole vi
 """ if props else "\nPROPS\nReturn an empty props list.\n"
     return f"""TASK: 3D SCENES
 The user picked a 3D look. In it, a section can be built as a small 3D diorama instead of the flat drawing: 3D objects stand on the look's ground (a toy town, a night island, a desk, a pop-up book), come in on the spoken words, carry short labels, and the camera flies down to them. Describe each section as objects from the 3D kit. Every illustrated scene (kind="scene") is built: keep_slide false. Return JSON matching the schema, one entry per section, with the section's id.
-Sections that follow each other are played one after another at the same spot: the camera stays down, the objects of one leave as the next ones come in. So each must stand on its own: never rely on objects from the section before.
+{_FOLLOW_MODEL_WORLD if look == MODEL_WORLD else _FOLLOW}
 {slide_rule}{user_rule}{pic_rule}{props_rule}
+{world}
 {_reference(look)}
 
 SECTIONS
@@ -719,53 +789,62 @@ def make_scenes_3d(project, client, cancel, status, log, *, ids: Optional[list] 
     if not items:
         return {**summary(project), "message": "No scenes to describe."}
     status("scenes3d", f"{xv.MODEL_LABEL} is building {len(items)} section(s) as 3D scenes…", 0.1)
-
-    def prog(text):
-        if text.startswith("__retry__"):
-            status(message=f"{xv.MODEL_LABEL}: {text[10:]}")
-            return
-        n = len(re.findall(r'"kicker"\s*:', text))
-        status(message=f"{xv.MODEL_LABEL} is building the 3D scenes… {n} of {len(items)}",
-               progress=0.1 + 0.8 * min(1.0, n / max(1, len(items))))
-
     look = xv.project_look(project)
-    blocks = xv._context_blocks(project, timeline) + [{"type": "text", "text": _task(items, props=want_props, look=look)}]
-    res = xv.claude_call(client, blocks, max_tokens=min(64000, 8000 + 2600 * len(items)), schema=SCHEMA,
-                         progress=prog, cancel=cancel)
-    project.add_usage(res["usage"])
-    if res["stop_reason"] == "max_tokens":
-        raise RuntimeError("Claude's 3D scenes were cut off at the token limit. Try again.")
-    answer = json.loads(res["text"])
-    got = {sc.get("id"): sc for sc in (answer.get("scenes") or []) if isinstance(sc, dict)}
-    made, kept = [], []
-    with project.lock:
-        store = dict(project.data.get("scenes3d") or {})
-        for it in items:
-            sc = got.get(it["id"])
-            if not sc:
-                continue
-            spec = clean_spec(sc)
-            if look == MODEL_WORLD:
-                spec = modelize(spec)
-            if it["kind"] == "slide" and not it["user3d"] and (sc.get("keep_slide") or not spec["objects"]):
-                # Claude kept it a slide: decided, so it is not asked again until it changes.
-                store[it["id"]] = {"src": srcs[it["id"]], "keep": True, "made": time.time()}
-                kept.append(it["id"])
-                continue
-            if not spec["objects"]:
-                continue
-            if it["picture"] and not any(o["kind"] == "picture" for o in spec["objects"]):
-                # The user's picture is the point of the slide: it always stands in its scene.
-                spec["objects"] = [{"key": "userpic", "kind": "picture", "x": 0.0, "z": 0.8, "lift": 0.0, "size": 1.5,
-                                    "turn": 0.0, "color": "", "label": "", "text": "", "logo": "", "shape": "",
-                                    "at": "", "enter": "rise", "loop": "none"}] + spec["objects"][:MAX_OBJECTS - 1]
-            store[it["id"]] = {"src": srcs[it["id"]], "spec": spec, "made": time.time()}
-            made.append(it["id"])
-        project.data["scenes3d"] = store
-        props = clean_props(answer.get("props"))
-        if want_props and props:
-            project.data["scenes3d_props"] = props
-    project.save()
+    order = _order(project, None, compiled)
+    # A long video is built a stretch at a time (one reply cannot hold a hundred scenes); each
+    # stretch is given the world built so far, so the places and the cast carry on.
+    chunks = [items[i:i + BUILD_BATCH] for i in range(0, len(items), BUILD_BATCH)]
+    made, kept, done = [], [], 0
+    for ci, chunk in enumerate(chunks):
+        def prog(text, base=done, part=len(chunk)):
+            if text.startswith("__retry__"):
+                status(message=f"{xv.MODEL_LABEL}: {text[10:]}")
+                return
+            n = base + min(part, len(re.findall(r'"kicker"\s*:', text)))
+            status(message=f"{xv.MODEL_LABEL} is building the 3D scenes… {n} of {len(items)}",
+                   progress=0.1 + 0.8 * min(1.0, n / max(1, len(items))))
+
+        waiting = {it["id"] for later in chunks[ci:] for it in later}        # not built yet in this run
+        world = world_so_far(project, skip=waiting, order=order) if look == MODEL_WORLD else ""
+        blocks = xv._context_blocks(project, timeline) + [
+            {"type": "text", "text": _task(chunk, props=want_props and ci == 0, look=look, world=world)}]
+        res = xv.claude_call(client, blocks, max_tokens=min(64000, 8000 + 2600 * len(chunk)), schema=SCHEMA,
+                             progress=prog, cancel=cancel)
+        project.add_usage(res["usage"])
+        if res["stop_reason"] == "max_tokens":
+            raise RuntimeError("Claude's 3D scenes were cut off at the token limit. Try again.")
+        answer = json.loads(res["text"])
+        got = {sc.get("id"): sc for sc in (answer.get("scenes") or []) if isinstance(sc, dict)}
+        with project.lock:
+            store = dict(project.data.get("scenes3d") or {})
+            for it in chunk:
+                sc = got.get(it["id"])
+                if not sc:
+                    continue
+                spec = clean_spec(sc)
+                if look == MODEL_WORLD:
+                    spec = modelize(spec)
+                if it["kind"] == "slide" and not it["user3d"] and (sc.get("keep_slide") or not spec["objects"]):
+                    # Claude kept it a slide: decided, so it is not asked again until it changes.
+                    store[it["id"]] = {"src": srcs[it["id"]], "keep": True, "made": time.time()}
+                    kept.append(it["id"])
+                    continue
+                if not spec["objects"]:
+                    continue
+                if it["picture"] and not any(o["kind"] == "picture" for o in spec["objects"]):
+                    # The user's picture is the point of the slide: it always stands in its scene.
+                    spec["objects"] = [{"key": "userpic", "kind": "picture", "x": 0.0, "z": 0.8, "lift": 0.0, "size": 1.5,
+                                        "turn": 0.0, "color": "", "label": "", "text": "", "logo": "", "shape": "",
+                                        "at": "", "enter": "rise", "loop": "none"}] + spec["objects"][:MAX_OBJECTS - 1]
+                store[it["id"]] = {"src": srcs[it["id"]], "spec": spec, "made": time.time()}
+                made.append(it["id"])
+            project.data["scenes3d"] = store
+            props = clean_props(answer.get("props"))
+            if want_props and ci == 0 and props:
+                project.data["scenes3d_props"] = props
+        project.save()
+        done += len(chunk)
+    store = dict(project.data.get("scenes3d") or {})
     log(f"\U0001F9CA 3D scenes: {', '.join(made) or 'none'}" + (f"; kept as slides: {', '.join(kept)}" if kept else ""))
     models = _build_models(project, client, [store[i]["spec"] for i in made], status, log, cancel)
     out = summary(project)
@@ -957,7 +1036,7 @@ def payload(project, compiled: dict, n: Optional[int] = None) -> list:
             cams = [{**cams[-1], "t": round(t0, 3)}]
         out.append({"id": sid, "t0": round(t0, 3), "t1": round(t1, 3), "kicker": spec.get("kicker") or "",
                     "title": spec.get("title") or "", "setting": spec.get("setting") or "site",
-                    "objects": objs, "links": links, "camera": cams})
+                    "place": spec.get("place") or sid, "objects": objs, "links": links, "camera": cams})
     # One world: a thing in two back-to-back scenes travels over (user, 2026-12-03: "the truck
     # driving from scene to scene"): the same model (or the same kit kind and label) is carried.
     def same(a: dict, b: dict) -> bool:
@@ -965,7 +1044,10 @@ def payload(project, compiled: dict, n: Optional[int] = None) -> list:
             return False
         if a.get("kind") == "model":
             return _m3d().key_of(a.get("text") or "") == _m3d().key_of(b.get("text") or "")
-        return bool(a.get("label")) and (a.get("label") or "").lower() == (b.get("label") or "").lower()
+        for f in ("label", "text"):
+            if a.get(f) and (a.get(f) or "").lower() == (b.get(f) or "").lower():
+                return True
+        return False
     for prev, cur in zip(out, out[1:]):
         if abs(cur["t0"] - prev["t1"]) >= 0.25:
             continue

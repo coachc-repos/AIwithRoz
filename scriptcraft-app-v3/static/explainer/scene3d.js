@@ -2374,32 +2374,82 @@
     var SCENES = film.scenes || [];
     var PROPS = (film.props || []).slice(0, 6);
     var dioramas = [];
-    var MW_SITE = null;
+    var MW_SITE = null, PLACES = [];
     // A scene on a set of its own hides the whole shared world (terrain, blocks, the board,
     // props) and takes the set's sky; the world comes back for the next slide.
     var WORLD = null, WORLD_BG = undefined;
     var SET_SKY = { lab: '#0b0f15', night: '#070b18', studio: '#e7e3dc', city: '#e9e4d8', site: '#ebe5d8',
                     desk: '#8a6e57', notebook: '#e9e5dc', map: '#cfd6c4' };
     // One world (user, 2026-12-03: "these are all part of the same video with different scene
-    // setups and animations that connect"): each 3D scene has its own place along a path; the
-    // camera travels from one to the next, and a thing in both drives over.
-    var WORLD_GAP = 34, SET_R = 34;
-    function setWorld(cur) {
+    // setups and animations that connect"): each place is a model base plate on one shared
+    // ground, the plates side by side along a diagonal path. The camera glides the short way to
+    // the next plate; the place before and the place after stay standing, so the next one peeks
+    // into the frame (user, same day: the scenes were "moving WAY too far"; they "should be WAY
+    // more dense and move along tightly with each scene being seen a bit off of camera").
+    var PLATE_W = 9.2, PLATE_D = 6.4;            // a place's base plate, in the scene's units
+    var PLACE_DX = 9.6, PLACE_DZ = 3.2;          // the next place: right beside it, half a plate back
+    var DENSE_X = 0.8, DENSE_Z = 0.85;           // the things stand closer together than Claude placed them
+    var MW_THING = 1.3, MW_GRAPHIC = 0.78;       // and larger, so a place is full (user: "small, hard to read, barren")
+    var MW_WIDE = 2.6;                           // but none wider than this on its plate
+    var MW_EL = 0.56;                            // the camera looks down on the plate: things in depth fill the frame
+    var SET_FAR = { studio: '#cfcbc3', lab: '#161c24', city: '#c9c2b4', night: '#161d31', site: '#dccdaa',
+                    desk: '#4a2e1c', notebook: '#b99a78', map: '#8c9a6c' };
+    var GROUND = null;
+    // How long the camera takes to the scene `d` from the one before it.
+    function travelOf(d) {
+        if (LOOK !== 'model-world') return 1.6;
+        if (d.samePlace) return BEAT_S;
+        return clamp(0.45 * (d.sc.t1 - d.sc.t0), 0.6, TRAVEL_S);
+    }
+    // Between which places the camera is: {a: the place it leaves (or null), b: the place it is
+    // going to or on, u: 0..1 how far}.
+    function placeMix(cur, t) {
+        var d = cur.d, tr = travelOf(d);
+        if (d.joinIn && !d.samePlace && d.cutIn != null && d.joinIn.place && t < d.cutIn + tr)
+            return { a: d.joinIn.place, b: d.place, u: ease(t, d.cutIn, d.cutIn + tr) };
+        return { a: null, b: d.place, u: 1 };
+    }
+    function setWorld(cur, t) {
         if (LOOK !== 'model-world' || !pack || !dioramas.length) return;
         if (WORLD === null) {
             WORLD = new T.Group();
             var roots = dioramas.map(function (d) { return d.root; });
             pack.scene.children.slice().forEach(function (c) {
-                if (c.isLight || c.isCamera || roots.indexOf(c) >= 0) return;
+                if (c.isLight || c.isCamera || roots.indexOf(c) >= 0 || c.userData.placeSet) return;
                 WORLD.add(c);
             });
             pack.scene.add(WORLD);
             WORLD_BG = pack.scene.background;
+            // The ground every plate stands on; it takes the tone of the place the camera is on.
+            GROUND = setMesh(new T.CircleGeometry(260, 64), '#808080', 0.95);
+            GROUND.rotation.x = -Math.PI / 2;
+            GROUND.userData.placeSet = true;
+            pack.scene.add(GROUND);
         }
-        var setting = cur && cur.w > 0.5 ? (cur.d.sc.setting || 'site') : '';
-        var own = !!(setting && SET_SKY[setting]);
+        var own = !!(cur && cur.w > 0.5 && cur.d.place);
         WORLD.visible = !own;
-        pack.scene.background = own ? setColor(SET_SKY[setting]) : WORLD_BG;
+        GROUND.visible = own;
+        PLACES.forEach(function (pl) { pl.presence = 0; });
+        if (!own) { pack.scene.background = WORLD_BG; return; }
+        var mix = placeMix(cur, t), sky = setColor(SET_SKY[mix.b.setting] || SET_SKY.site),
+            far = setColor(SET_FAR[mix.b.setting] || SET_FAR.site);
+        mix.b.presence = mix.u;
+        if (mix.a) {
+            mix.a.presence = 1 - mix.u;
+            sky = setColor(SET_SKY[mix.a.setting] || SET_SKY.site).lerp(sky, mix.u);
+            far = setColor(SET_FAR[mix.a.setting] || SET_FAR.site).lerp(far, mix.u);
+        }
+        pack.scene.background = sky;
+        GROUND.material.color.copy(far);
+        var at = mix.a ? mix.a.pos.clone().lerp(mix.b.pos, mix.u) : mix.b.pos;
+        GROUND.position.set(at.x, mix.b.pos.y - 0.2 * stage.spot.s, at.z);
+        // A place's far backdrop (the night sky) fades in as the camera arrives and out as it leaves.
+        PLACES.forEach(function (pl) {
+            (pl.fade || []).forEach(function (f) {
+                f.m.opacity = f.k * pl.presence;
+                f.m.visible = pl.presence > 0.01;
+            });
+        });
     }
     // ---- Story scenes (user, 2026-12-03: "I want the whole scene to shift and move like it is
     // telling a story"): each scene its own set, objects that move and leave on the narration's
@@ -2420,101 +2470,99 @@
         mesh.receiveShadow = true;
         return mesh;
     }
-    // A scene's set, in the scene's own units (the stage spans x -5..5, z -3..3).
+    // A place's set, in the scene's own units: a base plate PLATE_W x PLATE_D (the things stand
+    // within x -4..4, z -2.6..2.6) with the setting's own surface and a few pieces on and behind it.
     function buildSet(setting) {
         var g = new T.Group(), k, mesh;
         var floor = { studio: '#d8d4cc', lab: '#1c232c', city: '#d2cbbd', night: '#1a2238', site: '#e3d4b2',
                       desk: '#ffffff', notebook: '#ffffff', map: '#ffffff' }[setting];
         if (!floor) return null;
-        mesh = setMesh(new T.CircleGeometry(SET_R, 96), floor, setting === 'lab' ? 0.35 : 0.9, setting === 'lab' ? 0.25 : 0);
-        mesh.rotation.x = -Math.PI / 2;
-        mesh.position.y = 0.004;
-        if (setting === 'desk') { mesh.material.map = woodTex(); mesh.material.roughness = 0.5; }
-        if (setting === 'notebook') mesh.material.map = notebookTex();
-        if (setting === 'map') mesh.material.map = mapTex();
-        if (mesh.material.map) {
-            mesh.material.map.wrapS = mesh.material.map.wrapT = T.RepeatWrapping;
-            mesh.material.map.repeat.set(setting === 'desk' ? 4 : 3, setting === 'desk' ? 4 : 3);
-            mesh.material.needsUpdate = true;
+        g.userData.fade = [];
+        var thick = setting === 'notebook' || setting === 'map' ? 0.06 : 0.2;
+        mesh = setMesh(new T.BoxGeometry(PLATE_W, thick, PLATE_D), floor, setting === 'lab' ? 0.35 : 0.9, setting === 'lab' ? 0.25 : 0);
+        mesh.position.y = 0.004 - thick / 2;
+        mesh.castShadow = true;
+        var tex = setting === 'desk' ? woodTex() : setting === 'notebook' ? notebookTex() : setting === 'map' ? mapTex() : null;
+        if (tex) {
+            // The same grain, grid and terrain size as before, on a plate this size.
+            tex = tex.clone();
+            tex.wrapS = tex.wrapT = T.RepeatWrapping;
+            var per = setting === 'desk' ? 17 : setting === 'notebook' ? 9.6 : 14;       // scene units per tile
+            tex.repeat.set(PLATE_W / per, PLATE_D / per);
+            tex.needsUpdate = true;
+            // Only the top carries the picture; the sides are the plate's own tone.
+            var side = new T.MeshStandardMaterial({ color: setColor(setting === 'desk' ? '#3a2416' : setting === 'map' ? '#6f7c50' : '#e9e5da'), roughness: 0.9 });
+            var top = mesh.material;
+            top.map = tex;
+            if (setting === 'desk') top.roughness = 0.5;
+            top.needsUpdate = true;
+            mesh.material = [side, side, top, side, side, side];
         }
         g.add(mesh);
-        // Beyond the set the land runs on to the horizon in the set's own tone (no edge on a void).
-        var far = { studio: '#cfcbc3', lab: '#161c24', city: '#c9c2b4', night: '#161d31', site: '#dccdaa',
-                    desk: '#4a2e1c', notebook: '#e4e0d6', map: '#8c9a6c' }[setting];
-        var outer = setMesh(new T.CircleGeometry(140, 64), far, 0.95);
-        outer.rotation.x = -Math.PI / 2;
-        outer.position.y = -0.03;
-        g.add(outer);
         if (setting === 'site') {
             // Sand with a red dashed site line and two white blocks, like an architect's model.
-            for (k = 0; k < 48; k += 2) {
-                var a1 = (k / 48) * Math.PI * 2;
-                var dsh = setMesh(new T.BoxGeometry(0.76, 0.04, 0.14), '#d0533c', 0.8);
-                dsh.position.set(Math.cos(a1) * 7.6, 0.03, Math.sin(a1) * 5.2 - 0.4);
+            for (k = 0; k < 40; k += 2) {
+                var a1 = (k / 40) * Math.PI * 2;
+                var dsh = setMesh(new T.BoxGeometry(0.42, 0.03, 0.08), '#d0533c', 0.8);
+                dsh.position.set(Math.cos(a1) * 4.0, 0.02, Math.sin(a1) * 2.7);
                 dsh.rotation.y = -(a1 + Math.PI / 2);
                 g.add(dsh);
             }
-            [[7.5, -8, 2.4, 2.8, 2], [-8.5, -7, 3.2, 1.6, 2.4]].forEach(function (b) {
+            [[3.7, -2.5, 1.0, 1.2, 0.9], [-3.8, -2.4, 1.3, 0.7, 1.0]].forEach(function (b) {
                 var bm = setMesh(new T.BoxGeometry(b[2], b[3], b[4]), '#f3eee4', 0.9);
                 bm.position.set(b[0], b[3] / 2, b[1]);
                 bm.castShadow = true;
                 g.add(bm);
             });
         } else if (setting === 'desk') {
-            // A sheet of paper under the scene, a ruler and a pencil beside it.
-            // A sheet of paper off to the side: the scene's things stand on the dark walnut.
-            var sheet = setMesh(new T.BoxGeometry(6.4, 0.03, 4.6), '#f4f1ea', 0.95);
-            sheet.position.set(-6.2, 0.02, -3.4);
+            // A sheet of paper at the back, a ruler and a pencil at the edges: the things stand on the walnut.
+            var sheet = setMesh(new T.BoxGeometry(2.6, 0.02, 1.9), '#f4f1ea', 0.95);
+            sheet.position.set(-3.0, 0.015, -2.1);
             sheet.rotation.y = 0.22;
             g.add(sheet);
-            var ruler = setMesh(new T.BoxGeometry(0.9, 0.08, 9), '#d9b36c', 0.6);
-            ruler.position.set(7.4, 0.05, 0.4);
-            ruler.rotation.y = 0.08;
+            var ruler = setMesh(new T.BoxGeometry(0.4, 0.05, 4.2), '#d9b36c', 0.6);
+            ruler.position.set(4.25, 0.03, 0.3);
+            ruler.rotation.y = 0.05;
             g.add(ruler);
-            var pencil = setMesh(new T.CylinderGeometry(0.13, 0.13, 6, 6), '#2f3a44', 0.5);
-            pencil.rotation.z = Math.PI / 2;
-            pencil.rotation.y = 0.5;
-            pencil.position.set(-7.6, 0.14, 2.2);
-            g.add(pencil);
+            var note = setMesh(new T.BoxGeometry(1.5, 0.02, 1.1), '#f6e9a6', 0.95);
+            note.position.set(3.3, 0.015, -2.4);
+            note.rotation.y = -0.18;
+            g.add(note);
         } else if (setting === 'notebook') {
             // Spiral rings along the top of the page.
-            for (k = -9; k <= 9; k++) {
-                var ring = setMesh(new T.TorusGeometry(0.2, 0.035, 8, 18), '#8e959c', 0.35, 0.8);
-                ring.position.set(k * 1.05, 0.2, -11);
+            for (k = -8; k <= 8; k++) {
+                var ring = setMesh(new T.TorusGeometry(0.13, 0.025, 8, 18), '#8e959c', 0.35, 0.8);
+                ring.position.set(k * 0.54, 0.1, -PLATE_D / 2);
                 g.add(ring);
             }
         }
         if (setting === 'studio') {
-            // A seamless cyclorama behind: the floor curves up into the wall.
-            var wall = setMesh(new T.CylinderGeometry(22, 22, 26, 64, 1, true, Math.PI * 0.55, Math.PI * 0.9), '#e6e2da', 0.95);
+            // A seamless backdrop behind: a curved paper sweep.
+            var wall = setMesh(new T.CylinderGeometry(5.0, 5.0, 4.6, 48, 1, true, Math.PI * 0.62, Math.PI * 0.76), '#e6e2da', 0.95);
             wall.material.side = T.DoubleSide;
-            wall.position.set(0, 13, 6);
+            wall.position.set(0, 2.3, 1.85);
             g.add(wall);
         } else if (setting === 'lab') {
             // Light strips set in the floor, and a dark back wall with glowing seams.
-            for (k = -7; k <= 7; k++) {
-                mesh = setMesh(new T.BoxGeometry(0.08, 0.02, 40), '#123040', 0.4, 0, '#45c6ff');
-                mesh.position.set(k * 2.2, 0.02, 0);
+            for (k = -3; k <= 3; k++) {
+                mesh = setMesh(new T.BoxGeometry(0.05, 0.02, PLATE_D - 0.3), '#123040', 0.4, 0, '#45c6ff');
+                mesh.position.set(k * 1.25, 0.012, 0);
                 g.add(mesh);
             }
-            // A dark room around the stage: a back wall with glowing seams and two side walls.
-            [[0, -9, 66, 0]].forEach(function (w) {
-                var wm = setMesh(new T.BoxGeometry(w[2], 16, 0.3), '#11161d', 0.6, 0.3);
-                wm.position.set(w[0], 8, w[1]);
-                wm.rotation.y = w[3];
-                g.add(wm);
-            });
-            for (k = -9; k <= 9; k++) {
-                mesh = setMesh(new T.BoxGeometry(0.06, 9, 0.05), '#123040', 0.4, 0, k % 2 ? '#45c6ff' : '#7a5cff');
-                mesh.position.set(k * 2.4, 4.6, -8.8);
+            var wm = setMesh(new T.BoxGeometry(PLATE_W, 3.8, 0.2), '#11161d', 0.6, 0.3);
+            wm.position.set(0, 1.9, -PLATE_D / 2 + 0.1);
+            wm.castShadow = true;
+            g.add(wm);
+            for (k = -4; k <= 4; k++) {
+                mesh = setMesh(new T.BoxGeometry(0.045, 3.2, 0.04), '#123040', 0.4, 0, k % 2 ? '#45c6ff' : '#7a5cff');
+                mesh.position.set(k * 1.02, 1.8, -PLATE_D / 2 + 0.23);
                 g.add(mesh);
             }
         } else if (setting === 'city') {
-            // White model buildings around the back, like an architect's massing model.
-            [[-8.5, -5.5, 1.6, 3.4, 1.6], [-6, -7.2, 2.2, 5.2, 1.8], [-3, -8, 1.6, 2.6, 1.6], [0.5, -8.4, 2.6, 6.4, 2.0],
-             [4, -7.6, 1.8, 3.8, 1.8], [7, -6.6, 2.0, 4.6, 1.6], [9, -4.4, 1.4, 2.4, 1.4], [-9.4, -2.6, 1.2, 2.0, 1.2],
-             [-14, -9, 3, 8, 3], [-11, -13, 2.4, 10, 2.4], [-4, -14, 3.2, 12, 3], [3, -15, 2.6, 9, 2.6], [9, -13, 3, 11, 2.8],
-             [14, -9, 2.6, 7, 2.6], [17, -3, 2.2, 5, 2.2], [-17, -2, 2.2, 6, 2.2], [-20, -8, 3, 9, 3], [20, -10, 3, 12, 3]]
+            // White model buildings along the back, like an architect's massing model.
+            [[-4.0, -2.6, 0.9, 1.9, 0.9], [-2.9, -2.7, 1.1, 2.9, 1.0], [-1.6, -2.8, 0.9, 1.5, 0.8], [-0.3, -2.7, 1.3, 3.5, 1.0],
+             [1.2, -2.7, 1.0, 2.1, 1.0], [2.5, -2.7, 1.1, 2.6, 0.9], [3.8, -2.6, 0.8, 1.4, 0.8], [-4.2, -1.3, 0.6, 1.0, 0.6],
+             [4.2, -1.2, 0.6, 1.1, 0.6]]
                 .forEach(function (b) {
                     var bm = setMesh(new T.BoxGeometry(b[2], b[3], b[4]), '#f2eee6', 0.9);
                     bm.position.set(b[0], b[3] / 2, b[1]);
@@ -2522,36 +2570,41 @@
                     g.add(bm);
                 });
         } else if (setting === 'night') {
-            // A dark dome of stars behind, and a pale moon.
-            // The sky behind: deep navy overhead down to a blue glow on the horizon (an arc at the
-            // back only, so the camera can still travel on to the next place).
+            // The sky behind: deep navy overhead down to a blue glow on the horizon, stars and a pale
+            // moon (an arc at the back only). It fades in as the camera arrives at this place.
             var skyTex = texCanvas(16, 256, function (cg, W, H) {
                 var gr = cg.createLinearGradient(0, 0, 0, H);
                 gr.addColorStop(0, '#04060f'); gr.addColorStop(0.55, '#0c1330'); gr.addColorStop(0.86, '#27356e'); gr.addColorStop(1, '#5a6bb0');
                 cg.fillStyle = gr;
                 cg.fillRect(0, 0, W, H);
             });
-            var sky = new T.Mesh(new T.CylinderGeometry(58, 58, 60, 48, 1, true, Math.PI * 0.6, Math.PI * 0.8),
-                                 new T.MeshBasicMaterial({ map: skyTex, side: T.BackSide }));
+            var skyMat = new T.MeshBasicMaterial({ map: skyTex, side: T.BackSide, transparent: true, depthWrite: false });
+            var sky = new T.Mesh(new T.CylinderGeometry(58, 58, 60, 48, 1, true, Math.PI * 0.6, Math.PI * 0.8), skyMat);
             sky.position.set(0, 29.5, 0);
+            sky.renderOrder = -3;
             g.add(sky);
-            var starMat = new T.MeshBasicMaterial({ color: 0xe8eeff });
+            var starMat = new T.MeshBasicMaterial({ color: 0xe8eeff, transparent: true, depthWrite: false });
             var rs = seeded(2027);
             for (k = 0; k < 220; k++) {
                 var a = Math.PI * (0.62 + 0.76 * rs()), hgt = 4 + 46 * Math.pow(rs(), 0.8);
                 var st = new T.Mesh(new T.SphereGeometry(0.07 + 0.16 * rs() * rs(), 6, 4), starMat);
                 st.position.set(Math.sin(a) * 55, hgt, Math.cos(a) * 55);       // on the arc behind the scene
+                st.renderOrder = -2;
                 g.add(st);
             }
-            var moon = new T.Mesh(new T.SphereGeometry(0.9, 24, 16), new T.MeshBasicMaterial({ color: 0xf3ecd6 }));
+            var moonMat = new T.MeshBasicMaterial({ color: 0xf3ecd6, transparent: true, depthWrite: false });
+            var moon = new T.Mesh(new T.SphereGeometry(0.9, 24, 16), moonMat);
             moon.position.set(16, 20, -44);
             moon.scale.set(3.4, 3.4, 3.4);
+            moon.renderOrder = -1;
             g.add(moon);
-            var halo = new T.Mesh(new T.SphereGeometry(0.9, 24, 16),
-                                  new T.MeshBasicMaterial({ color: 0xbfc8ff, transparent: true, opacity: 0.16 }));
+            var haloMat = new T.MeshBasicMaterial({ color: 0xbfc8ff, transparent: true, opacity: 0.16, depthWrite: false });
+            var halo = new T.Mesh(new T.SphereGeometry(0.9, 24, 16), haloMat);
             halo.position.copy(moon.position);
             halo.scale.set(5.6, 5.6, 5.6);
+            halo.renderOrder = -2;
             g.add(halo);
+            g.userData.fade = [{ m: skyMat, k: 1 }, { m: starMat, k: 1 }, { m: moonMat, k: 1 }, { m: haloMat, k: 0.16 }];
         }
         return g;
     }
@@ -2685,6 +2738,9 @@
     // A flat screen or page (always lit, so it reads like a display).
     // A texture from a data-URI picture. It is drawn as soon as the image is
     // decoded (a few milliseconds); until then the board shows plain white.
+    // Pictures still decoding: the renderer waits for 0 before its first frame.
+    var TEX_PENDING = 0;
+    window.__s3dTexPending = function () { return TEX_PENDING; };
     function picTex(uri, linear) {
         var c = document.createElement('canvas');
         c.width = 64; c.height = 64;
@@ -2695,12 +2751,20 @@
         if (!uri) return tex;
         var img = new Image();
         img.decoding = 'sync';
+        TEX_PENDING++;
+        img.onerror = function () { TEX_PENDING = Math.max(0, TEX_PENDING - 1); };
         img.onload = function () {
+            TEX_PENDING = Math.max(0, TEX_PENDING - 1);
             var k = Math.min(1, 2048 / Math.max(img.naturalWidth, img.naturalHeight));
             c.width = Math.max(2, Math.round(img.naturalWidth * k));
             c.height = Math.max(2, Math.round(img.naturalHeight * k));
             c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+            // The card may already hold the 64 px placeholder (the object was drawn before its
+            // picture decoded) and cannot grow it: drop it, so the real picture is uploaded whole.
+            // Without this a model on screen in the first frames stayed plain white (2026-12-03).
+            tex.dispose();
             tex.needsUpdate = true;
+            if (window.__xvRepaint) window.__xvRepaint();      // a paused preview draws the frame again
         };
         img.src = uri;
         return tex;
@@ -3148,6 +3212,7 @@
             if (p.tex && p.uv) {
                 tex = picTex(p.tex);
                 tex.flipY = false;
+                if (pack && pack.renderer) tex.anisotropy = pack.renderer.capabilities.getMaxAnisotropy();
                 if (p.nmap) {
                     nmap = picTex(p.nmap, true);
                     nmap.flipY = false;
@@ -3953,21 +4018,44 @@
 
     function buildDioramas() {
         var sp = stage.spot;
+        // Places (user, 2026-12-03: the scenes "need to tell a story like a connected timeline", the
+        // opening was "too many screen switches"): sections in a row with the same place id play at
+        // one spot on one set, as beats of one continuous scene; a new place is a new spot the
+        // camera travels to.
+        var pi = -1, lastKey = null, lastT1 = null;
+        if (LOOK === 'model-world') {
+            SCENES.forEach(function (sc) {
+                (sc.objects || []).forEach(function (o) {
+                    o.x = (+o.x || 0) * DENSE_X; o.z = (+o.z || 0) * DENSE_Z;
+                    (o.moves || []).forEach(function (m) { m.x = (+m.x || 0) * DENSE_X; m.z = (+m.z || 0) * DENSE_Z; });
+                });
+            });
+        }
         SCENES.forEach(function (sc, si) {
+            if (LOOK === 'model-world') {
+                var pkey = sc.place || sc.id;
+                if (pi < 0 || pkey !== lastKey || lastT1 === null || Math.abs(sc.t0 - lastT1) >= 0.25) {
+                    pi++;
+                    var ppos = sp.at.clone().add(new T.Vector3(pi * PLACE_DX * sp.s, 0, -pi * PLACE_DZ * sp.s));
+                    var set = buildSet(sc.setting || 'site');
+                    if (set) {
+                        set.position.copy(ppos);
+                        set.scale.set(sp.s, sp.s, sp.s);
+                        set.visible = false;
+                        set.userData.placeSet = true;
+                        pack.scene.add(set);
+                    }
+                    PLACES.push({ pos: ppos, set: set, setting: sc.setting || 'site', ds: [], n: pi,
+                                  fade: set ? set.userData.fade : [], presence: 0 });
+                }
+                lastKey = pkey;
+                lastT1 = sc.t1;
+            }
             var root = new T.Group();
-            root.position.copy(sp.at);
-            if (LOOK === 'model-world') root.position.add(new T.Vector3(si * WORLD_GAP, 0, si % 2 ? -6 : 0));
+            root.position.copy(LOOK === 'model-world' ? PLACES[pi].pos : sp.at);
             root.scale.set(sp.s, sp.s, sp.s);
             root.visible = false;
             pack.scene.add(root);
-            if (LOOK === 'model-world') {
-                var set = buildSet(sc.setting || 'site');
-                if (set) {
-                    set.children[0].position.y += 0.003 * (si % 3);       // neighbours' floors never fight
-                    set.children[1].position.y -= 0.004 * (si % 3);       // nor the land beyond them
-                    root.add(set);
-                }
-            }
             var pic = ((CFG.photos || {})[sc.id] || {}).pic || '';
             var items = (sc.objects || []).map(function (o, i) {
                 if (o.kind === 'picture') o = Object.assign({}, o, { src: pic });
@@ -3978,13 +4066,16 @@
                 holder.rotation.y = (+o.turn || 0) * Math.PI / 180;
                 // In Model world the Meshy things lead: plates, signs, logos and bubbles are smaller
                 // (a stat plate stood in front of the robot it was about, 2026-12-03).
-                var s = (+o.size || 1) * (LOOK === 'model-world' && o.kind !== 'model' && o.kind !== 'picture' ? 0.62 : 1);
-                holder.scale.set(s, s, s);
+                var s = (+o.size || 1) * (LOOK !== 'model-world' ? 1 : o.kind !== 'model' && o.kind !== 'picture' ? MW_GRAPHIC : MW_THING);
                 var inner = new T.Group();
                 inner.add(made.g);
                 holder.add(inner);
                 root.add(holder);
                 var bb = new T.Box3().setFromObject(made.g);
+                // No thing takes over the plate: its footprint is at most MW_WIDE across.
+                var foot = Math.max(bb.max.x - bb.min.x, bb.max.z - bb.min.z) * s;
+                if (LOOK === 'model-world' && foot > MW_WIDE) s *= MW_WIDE / foot;
+                holder.scale.set(s, s, s);
                 var h = Math.max(0.3, bb.max.y);
                 var shadow = lift ? null : stageShadow(holder, 0, 0.012, 0, 0.5 * Math.max(0.6, bb.max.x - bb.min.x), 0.42, 0.16);
                 if (made.bars) made.bars.forEach(function (b) { setBar(b, 0.02); });
@@ -4017,7 +4108,10 @@
                 }
                 return { t: +ln.t || sc.t0, dots: dots, A: A, B: B, arc: arc };
             }).filter(Boolean);
-            dioramas.push({ sc: sc, root: root, items: items, links: links });
+            if (LOOK === 'model-world') spreadItems(items);
+            var dd = { sc: sc, root: root, items: items, links: links, place: LOOK === 'model-world' ? PLACES[pi] : null };
+            if (dd.place) dd.place.ds.push(dd);
+            dioramas.push(dd);
         });
         // Back to back: the camera stays down and hands over at the shared boundary.
         dioramas.sort(function (a, b) { return a.sc.t0 - b.sc.t0; });
@@ -4028,6 +4122,7 @@
                 A.cutOut = cut;
                 B.cutIn = cut;
                 B.joinIn = A;
+                B.samePlace = A.nextSame = !!(A.place && A.place === B.place);
                 // The same thing in both scenes travels over (the truck drives on to the next place).
                 B.items.forEach(function (it) {
                     var from = it.o.carry != null ? A.items[+it.o.carry] : null;
@@ -4037,6 +4132,52 @@
                 });
             }
         }
+        // A place's opening things stand there before its first scene starts, so the place
+        // after the one on screen is not an empty plate (they hop on their words instead).
+        PLACES.forEach(function (pl) {
+            var d0 = pl.ds[0];
+            if (!d0) return;
+            d0.items.forEach(function (it) {
+                it.pre = !it.carry && (it.o.kind === 'model' || it.o.kind === 'picture') && it.t - d0.sc.t0 < 2.6
+                    && !(it.p0.lift > 0.05);
+            });
+        });
+    }
+    // Things that ended up on top of each other move apart (the scene's things stand closer in
+    // Model world); one standing on another on purpose (a logo on a rack, a cross on a pedal) stays.
+    function spreadItems(items) {
+        var on = items.filter(function (it) { return !(it.p0.lift > 0.05) && !it.moves; });
+        for (var pass = 0; pass < 8; pass++) {
+            for (var i = 0; i < on.length; i++) {
+                for (var j = i + 1; j < on.length; j++) {
+                    var A = on[i], B = on[j];
+                    var dx = B.p0.x - A.p0.x, dz = B.p0.z - A.p0.z, d = Math.hypot(dx, dz);
+                    if (d < 0.2) continue;                                   // stacked on purpose
+                    var need = (A.r + B.r) * 0.82;
+                    if (d >= need) continue;
+                    var push = (need - d) / 2, ux = dx / d, uz = dz / d;
+                    A.p0.x -= ux * push; B.p0.x += ux * push;
+                    A.p0.z -= uz * push * 0.5; B.p0.z += uz * push * 0.5;
+                }
+            }
+        }
+        on.forEach(function (it) {
+            it.p0.x = clamp(it.p0.x, -4.1, 4.1);
+            it.p0.z = clamp(it.p0.z, -2.6, 2.7);
+            it.holder.position.x = it.p0.x;
+            it.holder.position.z = it.p0.z;
+        });
+        // What stands on a thing that moved goes with it.
+        items.forEach(function (it) {
+            if (on.indexOf(it) >= 0 || it.moves) return;
+            var base = null;
+            on.forEach(function (b) {
+                if (Math.hypot((+b.o.x || 0) - (+it.o.x || 0), (+b.o.z || 0) - (+it.o.z || 0)) < 0.2) base = b;
+            });
+            if (!base) return;
+            it.p0.x = base.p0.x; it.p0.z = base.p0.z;
+            it.holder.position.x = it.p0.x; it.holder.position.z = it.p0.z;
+        });
     }
     function sceneWeight(d, t) {
         // A short scene (a 1.5-3 s hook card) cuts straight in and out: no time for a flight.
@@ -4059,34 +4200,66 @@
         });
         return best;
     }
-    function animateDioramas(t, cur) {
+    function animateDioramas(now, cur) {
+        var curPl = cur && cur.d.place ? cur.d.place.n : -1;
         dioramas.forEach(function (d) {
             // A scene that handed over stays a moment while its objects shrink away.
-            var stay = LOOK === 'model-world' ? TRAVEL_S + 0.2 : 0.5;
-            var on = (cur && cur.d === d) || (d.cutOut != null && t >= d.cutOut - 0.7 && t < d.cutOut + stay);
+            var stay = LOOK === 'model-world' && !d.nextSame ? TRAVEL_S + 0.2 : 0.5;
+            var on = (cur && cur.d === d) || (d.cutOut != null && now >= d.cutOut - 0.7 && now < d.cutOut + stay);
+            // Model world: the place before stays as its last scene ended, and the opening things
+            // of the place after already stand on its plate (the story's path, in and out of frame).
+            var mode = 'live', t = now;
+            if (!on && curPl >= 0 && d.place && cur.w > 0.5) {
+                if (d.place.n === curPl - 1 && d === d.place.ds[d.place.ds.length - 1]) { mode = 'final'; t = d.sc.t1 - 0.01; on = true; }
+                else if (d.place.n === curPl + 1 && d === d.place.ds[0]) { mode = 'opening'; t = d.sc.t0; on = true; }
+            }
             d.root.visible = !!on;
+            d.mode = mode;
             if (!on) return;
             d.items.forEach(function (it) {
                 var te = it.t, inner = it.inner, o = it.o;
-                var gone = (it.leaveT != null && t >= it.leaveT + LEAVE_S) || (it.carriedOut && d.cutOut != null && t >= d.cutOut);
-                var carrying = it.carry && d.cutIn != null && t < d.cutIn + TRAVEL_S;
-                it.holder.visible = (t >= te - 0.02 || (it.carry && d.cutIn != null && t >= d.cutIn)) && !gone;
+                if (mode === 'opening') {
+                    // Only the things that open the place, standing where they start.
+                    it.holder.visible = !!it.pre;
+                    if (!it.pre) return;
+                    it.holder.position.set(it.p0.x, it.p0.lift, it.p0.z);
+                    it.holder.rotation.y = it.p0.turn * Math.PI / 180;
+                    it.holder.scale.set(it.p0.size, it.p0.size, it.p0.size);
+                    inner.position.set(0, 0, 0);
+                    inner.rotation.set(0, 0, 0);
+                    inner.scale.set(1, 1, 1);
+                    if (it.shadow) { it.shadow.scale.copy(it.sh0); it.shadow.visible = true; }
+                    return;
+                }
+                var gone = (it.leaveT != null && t >= it.leaveT + LEAVE_S)
+                    || (it.carriedOut && d.cutOut != null && (mode === 'final' || t >= d.cutOut));
+                var carryS = travelOf(d);
+                var carrying = mode === 'live' && it.carry && d.cutIn != null && t < d.cutIn + carryS;
+                it.holder.visible = (it.pre || t >= te - 0.02 || (it.carry && d.cutIn != null && t >= d.cutIn)) && !gone;
                 if (!it.holder.visible) return;
                 if (carrying) {
                     // On its way over from the scene before, facing where it goes.
-                    var A = d.joinIn, src = it.carry, uu = ease(t, d.cutIn, d.cutIn + TRAVEL_S);
+                    var A = d.joinIn, src = it.carry, uu = ease(t, d.cutIn, d.cutIn + carryS);
                     var wFrom = A.root.localToWorld(src.holder.position.clone());
                     var wTo = d.root.localToWorld(new T.Vector3(it.p0.x, it.p0.lift, it.p0.z));
                     var w = wFrom.clone().lerp(wTo, uu);
                     it.holder.position.copy(d.root.worldToLocal(w));
-                    var head = Math.atan2(wTo.x - wFrom.x, wTo.z - wFrom.z);
-                    it.holder.rotation.y = head + (it.p0.turn * Math.PI / 180 - head) * ease(t, d.cutIn + TRAVEL_S * 0.7, d.cutIn + TRAVEL_S);
+                    if (d.samePlace) {
+                        // The same thing in the next beat: it stays, or glides to its new spot and size.
+                        it.holder.rotation.y = lerp(src.holder.rotation.y, it.p0.turn * Math.PI / 180, uu);
+                        var cs = lerp(src.holder.scale.x, it.p0.size, uu);
+                        it.holder.scale.set(cs, cs, cs);
+                    } else {
+                        var head = Math.atan2(wTo.x - wFrom.x, wTo.z - wFrom.z);
+                        it.holder.rotation.y = head + (it.p0.turn * Math.PI / 180 - head) * ease(t, d.cutIn + carryS * 0.7, d.cutIn + carryS);
+                        it.holder.scale.set(it.p0.size, it.p0.size, it.p0.size);
+                    }
                     it.inner.position.set(0, 0, 0);
                     it.inner.rotation.set(0, 0, 0);
                     it.inner.scale.set(1, 1, 1);
                     return;
                 }
-                if (it.moves || it.leaveT != null) {
+                if (it.moves || it.leaveT != null || it.carry) {
                     // The story: where it is now, and on its way out.
                     var P = poseAt(it, t), y = P.lift, sz = P.size, x = P.x;
                     var lv = it.leaveT != null ? ease(t, it.leaveT, it.leaveT + LEAVE_S) : 0;
@@ -4107,8 +4280,14 @@
                 inner.position.set(0, 0, 0);
                 inner.rotation.set(0, 0, 0);
                 inner.scale.set(1, 1, 1);
-                var p = arrive(t, te, te + 0.62);
-                if (LOOK === 'popup') {
+                var p = it.carry || it.pre ? 1 : arrive(t, te, te + 0.62);
+                if (it.pre && mode === 'live') {
+                    // It was already standing there: a small hop on its words.
+                    var hop = clamp((t - te) / 0.42, 0, 1);
+                    inner.position.y = 0.16 * Math.sin(hop * Math.PI);
+                    var hs = 1 + 0.07 * Math.sin(hop * Math.PI);
+                    inner.scale.set(hs, hs, hs);
+                } else if (LOOK === 'popup') {
                     inner.rotation.x = -1.35 * (1 - p);
                 } else if (o.enter === 'drop') {
                     inner.position.y = 2.4 * (1 - ease(t, te, te + 0.55)) - 0.12 * Math.sin(clamp((t - te - 0.55) / 0.3, 0, 1) * Math.PI);
@@ -4131,7 +4310,10 @@
                 }
                 // Leaving: the objects shrink away (fold down in the pop-up book) as the camera goes back.
                 // In Model world a scene stays as it is while the camera travels on.
-                var leave = LOOK === 'model-world' ? 0 : leaveOf(d, t, it.i);       // Model world cuts out instead
+                // Model world: a scene cuts out or the camera travels on; inside a place, what the next
+                // beat does not keep shrinks away as it starts.
+                var leave = LOOK !== 'model-world' ? leaveOf(d, t, it.i)
+                    : d.nextSame && d.cutOut != null && mode === 'live' ? ease(t, d.cutOut, d.cutOut + 0.45) : 0;
                 if (leave > 0) {
                     if (LOOK === 'popup') inner.rotation.x -= 1.35 * leave;
                     else inner.scale.multiplyScalar(Math.max(0.001, 1 - leave));
@@ -4142,8 +4324,8 @@
                     it.shadow.scale.set(it.sh0.x * Math.max(0.001, sk), 1, it.sh0.z * Math.max(0.001, sk));
                     it.shadow.visible = sk > 0.01;
                 }
-                if (o.loop === 'float' || (FLOATS[o.kind] && o.loop === 'none')) inner.position.y += 0.07 * Math.sin(t * 1.7 + it.i);
-                if (o.loop === 'bob') inner.rotation.z = 0.07 * Math.sin(t * 2.1 + it.i);
+                if (o.loop === 'float' || (FLOATS[o.kind] && o.loop === 'none')) inner.position.y += 0.07 * Math.sin(now * 1.7 + it.i);
+                if (o.loop === 'bob') inner.rotation.z = 0.07 * Math.sin(now * 2.1 + it.i);
                 if (o.loop === 'spin' || it.made.spin) {
                     var a = (t - te) * 1.3;
                     if (it.made.spin) it.made.spin.rotation.z = -a; else inner.rotation.y = a;
@@ -4162,11 +4344,16 @@
                 }
                 ln.dots.forEach(function (dot, k) {
                     var at = ln.t + (k / n) * 0.8;
-                    dot.visible = t >= at && t < d.sc.t1 - 0.2;
+                    dot.visible = mode === 'live' && t >= at && t < d.sc.t1 - 0.2;
                     var s = 1 + 0.35 * Math.max(0, Math.sin((t - at) * 5 - k * 0.7));
                     dot.scale.set(s, s, s);
                 });
             });
+        });
+    }
+    function showPlaces() {
+        PLACES.forEach(function (pl) {
+            if (pl.set) pl.set.visible = pl.ds.some(function (d) { return d.root.visible; });
         });
     }
     function itemPoint(d, it, y) {
@@ -4200,6 +4387,12 @@
         });
         return { target: c, dist: D };
     }
+    // How high the camera is for a shot (radians above the ground).
+    function shotEl(shot) {
+        var mw = LOOK === 'model-world', w = mw ? MW_EL : stage.spot.el;
+        var EL = { wide: w, hero: mw ? 0.16 : 0.1, close: w * 0.8, top: 1.08, track: w * (mw ? 0.85 : 0.7), orbit: w * 0.85 };
+        return EL[shot] != null ? EL[shot] : w;
+    }
     function keyPose(d, key) {
         var sp = stage.spot, it = key.focus >= 0 ? d.items[key.focus] : null;
         var target = it ? itemPoint(d, it, it.mid) : d.root.position.clone().add(new T.Vector3(0, 0.75 * sp.s, 0));
@@ -4210,30 +4403,31 @@
         var group = it ? d.items.filter(function (o) {
             return Math.hypot(o.holder.position.x - it.holder.position.x, o.holder.position.z - it.holder.position.z) < Math.max(0.6, it.r);
         }) : d.items;
-        var fit = fitPose(d, group, sp.yaw + yaw, sp.el);
+        // Framed from the shot's own height: a low hero shot sees a tall thing whole (its top was cut off).
+        var fit = fitPose(d, group, sp.yaw + yaw, LOOK === 'model-world' ? shotEl(key.shot || 'wide') : sp.el);
         if (LOOK === 'model-world' && fit) {
             // Model world frames the things themselves, not the whole empty stage (user,
             // 2026-12-03: four small objects in a sea of floor): the group with a margin for
             // "all"; a focused thing by its own size (zoom 1.4 is loose, 2.2 tight).
             target = fit.target;
-            dist = Math.max(sp.dist * 0.16, it ? fit.dist * clamp(2.9 / zoom, 1.3, 2.4) : fit.dist * 1.14 / clamp(zoom, 1, 1.25));
+            dist = Math.max(sp.dist * 0.16, it ? fit.dist * clamp(2.9 / zoom, 1.3, 2.4) : fit.dist * 1.04 / clamp(zoom, 1, 1.25));
         } else if (fit && (!it || fit.dist > dist)) {
             target = fit.target;
             dist = Math.max(dist, fit.dist);
         }
         return { target: target, dist: dist, yaw: yaw };
     }
-    var TRAVEL_S = 2.2;
+    var TRAVEL_S = 1.5, BEAT_S = 1.1;      // a glide to the next place (it is right beside this one); to the next beat in a place
     function sceneCamera(d, t) {
         var r = sceneCameraOwn(d, t);
-        var travel = LOOK === 'model-world' ? TRAVEL_S : 1.6;
+        var travel = travelOf(d);
         if (d.joinIn && t < d.cutIn + travel) {
             // Hand over from where the scene before left the camera: in Model world a flight from
             // that place to this one, rising over the ground between them.
             var p = sceneCamera(d.joinIn, d.cutIn - 0.001);
             var u = ease(t, d.cutIn, d.cutIn + travel);
             r = { eye: p.eye.clone().lerp(r.eye, u), at: p.at.clone().lerp(r.at, u) };
-            if (LOOK === 'model-world') r.eye.y += 3.2 * Math.sin(Math.PI * u);
+            if (LOOK === 'model-world' && !d.samePlace) r.eye.y += 0.35 * Math.sin(Math.PI * u);
         } else if (LOOK === 'model-world' && !d.joinIn && d.sc.t1 - d.sc.t0 >= 4) {
             // In from a slide: the camera cranes down onto the scene (a short scene starts on its shot).
             var c = 1 - ease(t, d.sc.t0, d.sc.t0 + 1.9);
@@ -4243,6 +4437,10 @@
     }
     function sceneCameraOwn(d, t) {
         var sp = stage.spot, ks = d.sc.camera || [];
+        // A beat of under 3 seconds shows its whole place (a close-up on its last thing put the
+        // big thing in front across the frame, 2026-12-03).
+        if (LOOK === 'model-world' && d.sc.t1 - d.sc.t0 < 3.0)
+            ks = [{ t: d.sc.t0, focus: -1, zoom: 1, orbit: ks.length ? +ks[ks.length - 1].orbit || 0 : 0, shot: 'wide' }];
         var k = 0;
         for (var i = 0; i < ks.length; i++) if (t >= ks[i].t) k = i;
         d.root.updateMatrixWorld(true);
@@ -4251,7 +4449,6 @@
         var target = prev.target.clone().lerp(cur.target, u);
         // The shot: how high the camera is and how close, and how it moves through the beat.
         var shot = (ks[k] && ks[k].shot) || 'wide', pshot = k > 0 ? (ks[k - 1].shot || 'wide') : shot;
-        var EL = { wide: sp.el, hero: 0.1, close: sp.el * 0.8, top: 1.08, track: sp.el * 0.7, orbit: sp.el * 0.85 };
         var NEAR = { hero: 1.12, close: 1.28 };
         var beatEnd = ks[k + 1] ? ks[k + 1].t : d.sc.t1, t0k = ks[k] ? ks[k].t : d.sc.t0;
         var bu = clamp((t - t0k) / Math.max(0.8, beatEnd - t0k), 0, 1);
@@ -4260,7 +4457,7 @@
         var dist = lerp(prev.dist, cur.dist, u) / lerp(NEAR[pshot] || 1, NEAR[shot] || 1, u) * push
             * (1 + 0.02 * Math.sin(t * 0.21));
         var yaw = sp.yaw + lerp(prev.yaw, cur.yaw, u) + drift + 0.05 * Math.sin(t * 0.19 + 0.7);
-        var el = lerp(EL[pshot] != null ? EL[pshot] : sp.el, EL[shot] != null ? EL[shot] : sp.el, u) + 0.025 * Math.sin(t * 0.23);
+        var el = lerp(shotEl(pshot), shotEl(shot), u) + 0.025 * Math.sin(t * 0.23);
         if (LOOK === 'model-world') {
             // The things sit a little right of and above the middle, clear of the lower-third caption.
             target = target.clone();
@@ -4302,7 +4499,7 @@
             var on = cur && cur.d === d;
             d.items.forEach(function (it) {
                 if (!it.pill) return;
-                var a = on ? clamp((cur.w - 0.55) / 0.35, 0, 1) * ease(t, it.t + 0.25, it.t + 0.6)
+                var a = on ? clamp((cur.w - 0.55) / 0.35, 0, 1) * (it.carry ? 1 : ease(t, it.t + 0.25, it.t + 0.6))
                     * (d.cutOut != null ? 1 - ease(t, d.cutOut - 0.65, d.cutOut - 0.25) : 1) : 0;
                 it.pill.style.opacity = a.toFixed(3);
                 if (a <= 0) return;
@@ -4597,15 +4794,17 @@
         VIEW = viewAt(cur);
         var boxed = VIEW[2] < 1919 || VIEW[3] < 1079;
         if (MW_SITE) MW_SITE.visible = !(cur && cur.w > 0.5 && cur.d.sc.setting && cur.d.sc.setting !== 'site');
-        setWorld(cur);
+        setWorld(cur, t);
         if (LOOK === 'model-world' && cur && pack.key) {
-            var cp = cur.d.root.position;
+            var mx = cur.d.place ? placeMix(cur, t) : null;
+            var cp = mx && mx.a ? mx.a.pos.clone().lerp(mx.b.pos, mx.u) : cur.d.root.position;
             pack.key.position.set(cp.x - 6, cp.y + 12, cp.z + 7);
             pack.key.target.position.copy(cp);
             pack.key.target.updateMatrixWorld();
         }
         animateStage(t, dive, cur ? cur.w * (1 - dive) : 0);
         animateDioramas(t, cur);
+        showPlaces();
         var cam = stageCamera(t, dive, cur);
         var rw = Math.max(2, Math.round(VIEW[2])), rh = Math.max(2, Math.round(VIEW[3]));
         if (boxed) {

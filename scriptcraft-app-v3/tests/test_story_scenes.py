@@ -19,6 +19,7 @@ from __future__ import annotations
 import asyncio
 import io
 import json
+import re
 import os
 import sys
 import tempfile
@@ -70,7 +71,7 @@ def check_clean_and_modelize() -> None:
                      ("plate", "10 | PADS", ""), ("model", "SpaceX Starship", "")], kinds
     ref = s3d._reference("model-world")
     for needle in ("TELL IT AS A STORY", "ONE WORLD", "EVERY PHYSICAL THING IS A MODEL", "ONE compact object",
-                   "never move an object between the camera", "build every section below as a 3D scene"):
+                   "never move an object between the camera", "Every section below is a 3D scene"):
         assert needle in ref, needle
     assert "EVERY PHYSICAL THING IS A MODEL" not in s3d._reference("tilt") and "TELL IT AS A STORY" in s3d._reference("tilt")
     print("ok    a scene carries its setting, its objects' moves and leaves, the camera's shots; in Model world "
@@ -110,10 +111,119 @@ def check_payload() -> list:
     return sc
 
 
+def check_places() -> None:
+    """Places (user, 2026-12-03: "they need to tell a story like a connected timeline", the opening
+    "very jumpy, too many screen switches", "assume all scenes will be 3D"): sections of one place
+    are beats of one scene; Model world builds every kind of section; the writer plans the world."""
+    a = s3d.clean_spec({**DESK, "place": "Desk 1!"})
+    assert a["place"] == "Desk1" and s3d.clean_spec(MAP)["place"] == ""
+    p = ts.FakeProject(ts.RAW)
+    p.data["film_look"] = "model-world"
+    p.data["scenes3d_pick"] = {"s02": "scene", "s03": "scene"}
+    srcs = s3d.scene_sources(p)
+    two = {**MAP, "setting": "desk", "place": "desk", "objects": [o("doc", "document", -2.0, 0.2, 1.0, "Lease", "LEASE", "+0.1"),
+                                                                 o("truck", "truck", 0.5, 0.6, 1.2, "Grader", "", "+0.1")]}
+    p.data["scenes3d"] = {"s02": {"src": srcs["s02"], "spec": s3d.clean_spec({**DESK, "place": "desk",
+                                                                             "objects": [dict(x, leave="") for x in DESK["objects"]]})},
+                          "s03": {"src": srcs["s03"], "spec": s3d.clean_spec(two)}}
+    sc = s3d.payload(p, p.compile())
+    assert [x["place"] for x in sc] == ["desk", "desk"]
+    assert [ob.get("carry") for ob in sc[1]["objects"]] == [0, 1], "what stays in the next beat is carried, graphics by their words too"
+    raw = ('<section id="h1" data-at="markets moved by" data-kind="hook-card"><h1>A</h1></section>'
+           '<section id="c1" data-at="the research bot" data-kind="chapter"><h1>B</h1></section>'
+           '<section id="p1" data-at="then the index" data-kind="slide" data-host="right-half"><h1>C</h1></section>'
+           '<section id="d1" data-at="fund paid" data-kind="slide" data-demo="a demo"><h1>D</h1></section>')
+    q = ts.FakeProject(raw)
+    assert set(s3d.scene_kinds(q)) == set(), "other looks: only plain slides and scenes on their own"
+    q.data["film_look"] = "model-world"
+    assert set(s3d.scene_kinds(q)) == {"h1", "c1", "p1"}, "Model world: every kind but a demo clip"
+    ref = s3d._reference("model-world")
+    for needle in ("PLAN THE WORLD FIRST", "The whole opening before the first chapter card is one place",
+                   "Never rebuild the stage from nothing inside a place", "Plan 12 to 20 models for the whole video",
+                   "Never ask for a blank or empty thing", "WORDS ON THINGS", "THE PATH", "A FULL PLACE",
+                   "in two rows"):
+        assert needle in ref, needle
+    # A place's sections are beats, so the old "each must stand on its own" rule is not given in Model world.
+    row = [{"id": "s01", "kind": "scene", "n0": 0.0, "n1": 2.0, "spoken": "x", "raw": "<div></div>"}]
+    assert "So each must stand on its own" not in s3d._task(row, look="model-world")
+    assert "So each must stand on its own" in s3d._task(row, look="tabletop")
+    js = (ROOT / APPS[0] / "static" / "explainer" / "scene3d.js").read_text(encoding="utf-8")
+    for needle in ("PLACES.push({ pos: ppos, set: set", "B.samePlace = A.nextSame = !!(A.place && A.place === B.place);",
+                   "var TRAVEL_S = 1.5, BEAT_S = 1.1;", "window.__s3dTexPending = function () { return TEX_PENDING; };",
+                   # The dense world (user, 2026-12-03: the scenes were "moving WAY too far"; "each scene being
+                   # seen a bit off of camera"): plates side by side, the neighbours standing, things closer and larger.
+                   "var PLACE_DX = 9.6, PLACE_DZ = 3.2;", "{ mode = 'final'; t = d.sc.t1 - 0.01; on = true; }",
+                   "{ mode = 'opening'; t = d.sc.t0; on = true; }", "function spreadItems(items)", "function placeMix(cur, t)",
+                   "var MW_THING = 1.3, MW_GRAPHIC = 0.78;",
+                   # A paused preview draws the frame again when a model's picture arrives (pale boxes, 2026-12-03).
+                   "if (window.__xvRepaint) window.__xvRepaint();"):
+        assert needle in js, needle
+    assert "window.__s3dTexPending()" in (ROOT / APPS[0] / "explainer_video.py").read_text(encoding="utf-8")
+    rt = (ROOT / APPS[0] / "static" / "explainer" / "runtime.js").read_text(encoding="utf-8")
+    assert "window.__xvRepaint = function () {" in rt and "seek(lastSeek);" in rt
+    print("ok    places: sections in a row share one set and play as beats (things stay and glide, no cut); Model "
+          "world builds every kind of section; the writer plans places, a reused cast and full frames")
+
+
+def check_world_so_far() -> None:
+    """A few scenes switched to 3D join the world that is built (the user sets several, then Go), and reuse
+    its models letter for letter; a thing carries its words (a blank calendar for "AI 2027" told nothing)."""
+    import explainer_models3d as m3d
+    p = ts.FakeProject(ts.RAW)
+    p.data["film_look"] = "model-world"
+    srcs = s3d.scene_sources(p)
+    spec = s3d.clean_spec({**DESK, "place": "desk", "objects": [
+        o("cal", "model", 0.0, 0.5, 1.3, "2027", 'a desk calendar showing "2027" in large bold digits', "+0.1"),
+        o("old", "model", 2.0, 0.5, 1.0, "", "a 2027 wall calendar with blank month pages", "+0.4"),
+        o("pl", "plate", -2.0, 0.0, 1.0, "", "6 | WEEKS", "+1")]})
+    p.data["scenes3d"] = {"s02": {"src": srcs["s02"], "spec": spec}}
+    w = s3d.world_so_far(p, skip={"s03"})
+    assert '<built id="s02" place="desk" setting="desk">' in w and 'cal: model "a desk calendar showing "2027" in large bold digits"' in w
+    assert '- a desk calendar showing "2027" in large bold digits' in w and "use its text EXACTLY" in w
+    assert "- a 2027 wall calendar with blank month pages" not in w, "a blank thing is not offered again"
+    assert s3d.world_so_far(p, skip={"s02"}).count("<built") == 0
+    task = s3d._task([{"id": "s03", "kind": "scene", "n0": 0.0, "n1": 4.0, "spoken": "x", "raw": "<div></div>"}],
+                     look="model-world", world=w)
+    assert task.index("THE WORLD SO FAR") < task.index("THE STAGE")
+    src = (ROOT / APPS[0] / "explainer_scenes3d.py").read_text(encoding="utf-8")
+    assert 'world = world_so_far(project, skip=waiting, order=order) if look == MODEL_WORLD else ""' in src
+    ref = m3d.reference_prompt('a desk calendar showing "2027" in large bold digits')
+    assert 'The only lettering on it is "2027", exactly as written here' in ref and "No other text anywhere." in ref
+    assert m3d.reference_prompt("a server rack with dimmed lights").endswith("No text or lettering anywhere on it.")
+    assert m3d.key_of('a desk calendar showing "2027" in large bold digits') == "a-desk-calendar-showing-2027-in-large-bold-digits"
+    # A long video is built a stretch at a time, each stretch given what the stretch before built.
+    q = ts.FakeProject(ts.RAW)
+    q.data["film_look"] = "model-world"
+    q.data["scenes3d_pick"] = {"s02": "scene", "s03": "scene"}
+    asked = []
+
+    def fake_call(client, blocks, *, max_tokens, schema=None, progress=None, cancel=None, on_start=None):
+        text = blocks[-1]["text"]
+        ids = list(dict.fromkeys(re.findall(r'<section id="(s\d+)"', text)))       # the row, and its own HTML
+        asked.append((ids, "THE WORLD SO FAR" in text and '<built id="s02"' in text))
+        scenes = [{**DESK, "id": i, "keep_slide": False, "place": "desk"} for i in ids]
+        return {"text": json.dumps({"scenes": scenes, "props": []}), "usage": {}, "stop_reason": "end_turn"}
+
+    real = (xv.claude_call, xv._context_blocks, s3d.BUILD_BATCH, s3d._build_models, s3d._m3d().meshy_key, s3d._m3d().xai_key)
+    xv.claude_call, xv._context_blocks, s3d.BUILD_BATCH = fake_call, (lambda project, timeline: []), 1
+    s3d._build_models = lambda *a, **k: {"made": [], "failed": []}
+    s3d._m3d().meshy_key = s3d._m3d().xai_key = lambda: ""
+    try:
+        out = s3d.make_scenes_3d(q, object(), None, lambda *a, **k: None, lambda m: None, ids=["s02", "s03"])
+    finally:
+        xv.claude_call, xv._context_blocks, s3d.BUILD_BATCH, s3d._build_models = real[:4]
+        s3d._m3d().meshy_key, s3d._m3d().xai_key = real[4:]
+    assert asked == [(["s02"], False), (["s03"], True)], asked
+    assert out["made"] == ["s02", "s03"] and set(q.data["scenes3d"]) == {"s02", "s03"}
+    print("ok    a build of a few sections is given the world so far (places, things, the cast to reuse exactly, "
+          "blank things left out); a long build goes a stretch at a time on the world so far; words in quotes "
+          "are printed on the thing")
+
+
 def check_render(sc: list) -> None:
     js = (ROOT / APPS[0] / "static" / "explainer" / "scene3d.js").read_text(encoding="utf-8")
-    for needle in ("function buildSet(setting)", "function poseAt(it, t)", "var WORLD_GAP = 34", "it.carry = from;",
-                   "if (LOOK === 'model-world') r.eye.y += 3.2 * Math.sin(Math.PI * u);", "function mapTex()",
+    for needle in ("function buildSet(setting)", "function poseAt(it, t)", "var PLATE_W = 9.2, PLATE_D = 6.4;", "it.carry = from;",
+                   "if (LOOK === 'model-world' && !d.samePlace) r.eye.y += 0.35 * Math.sin(Math.PI * u);", "function mapTex()",
                    "function notebookTex()", "var shot = (ks[k] && ks[k].shot) || 'wide'"):
         assert needle in js, needle
     for name in ("explainer_scenes3d.py", "explainer_video.py", "static/explainer/scene3d.js"):
@@ -129,7 +239,7 @@ def check_render(sc: list) -> None:
     page = folder / "story.html"
     page.write_text(html, encoding="utf-8")
     cut = (sc[0]["t1"] + sc[1]["t0"]) / 2
-    times = {"desk": sc[0]["t0"] + 2.5, "travel": cut + 1.0, "map": cut + 4.0}
+    times = {"wide": sc[0]["t0"] + 1.0, "desk": sc[0]["t0"] + 2.5, "travel": cut + 0.5, "map": cut + 4.0}
 
     async def go():
         exe, hn = xv.find_chrome()
@@ -155,12 +265,19 @@ def check_render(sc: list) -> None:
     assert shots["map"][1]["scene"] == "s03" and share(shots["map"][0], green) > 0.3, share(shots["map"][0], green)
     t = shots["travel"][0]
     assert share(t, wood) > 0.02 and share(t, green) > 0.02, ("the desk runs on into the map", share(t, wood), share(t, green))
-    print(f"ok    a real render: the desk scene, the camera travelling over the desk's edge onto the map, the map "
-          f"scene; no page error ({folder})")
+    # The dense world: while the desk scene plays, the map (the next place) already shows at the edge of the frame.
+    # (the opening wide shot; a close-up on one thing does not show it)
+    w = shots["wide"][0]
+    peek = w.crop((int(w.width * 0.6), 0, w.width, w.height))
+    assert share(peek, green) > 0.01 and share(w, wood) > 0.3, ("the next place peeks into the frame", share(peek, green))
+    print(f"ok    a real render: the desk scene with the map beside it at the edge of the frame, the camera gliding "
+          f"over the desk's edge onto the map, the map scene; no page error ({folder})")
 
 
 if __name__ == "__main__":
     check_clean_and_modelize()
     sc = check_payload()
+    check_places()
+    check_world_so_far()
     check_render(sc)
     print("PASS  story scenes in one world")

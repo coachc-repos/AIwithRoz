@@ -343,7 +343,7 @@ def check_glb() -> None:
     buf = io.BytesIO()
     big.save(buf, "PNG")
     big_tex = m3d.glb_to_mesh(cube_glb(buf.getvalue()))["prims"][0]["tex"]
-    assert Image.open(io.BytesIO(base64.b64decode(big_tex.split(",", 1)[1]))).size == (1024, 512)
+    assert Image.open(io.BytesIO(base64.b64decode(big_tex.split(",", 1)[1]))).size == (2048, 1024)
     assert m3d.mesh_span(mesh) == 1.6 and m3d.mesh_span({"box": [0, 0, 0, 1, 5, 1]}) == 2.6 \
         and m3d.mesh_span({"box": [0, 0, 0, 4, 1, 1]}) == 2.0
     for bad, why in ((b"not a glb at all, sorry", "Not a"), (cube_glb(texture_png(), ["KHR_draco_mesh_compression"]), "compressed"),
@@ -356,7 +356,7 @@ def check_glb() -> None:
         except Exception as e:  # noqa: BLE001
             assert why in str(e), e
     print("ok    a GLB becomes the page's mesh: transforms baked in, strided data read, 16-bit positions, 8-bit "
-          "normals, the texture a JPEG (at most 1024 px); a bad or compressed file fails in plain words")
+          "normals, the texture a JPEG (at most 2048 px); a bad or compressed file fails in plain words")
 
 
 class Resp:
@@ -510,7 +510,7 @@ def check_meshy_routing() -> None:
     finally:
         m3d.meshy_make, m3d.meshy_balance, m3d.meshy_key, xv._claude_stream = real_make, real_bal, real_key, real_stream
     print("ok    with a Meshy key each thing is made by Meshy once (redo remakes it); Claude's parts stand in when "
-          "Meshy fails (a failed thing waits a day, key or credit trouble does not); at most 8 a build; never "
+          "Meshy fails (a failed thing waits a day, key or credit trouble does not); at most 40 a build; never "
           "from an offline check; without a key, Claude's parts")
 
 

@@ -437,8 +437,9 @@ def check_prompts_and_app() -> None:
     assert "props3d=_xv.props3d_for(p, film_look)" in gui and "props3d=props3d_for(project, look)" in src
     assert 'build3d = bool(data.get("build3d"))' in gui
     assert 'if data.get("action") == "pick":' in gui and "_s3d.set_pick(p, " in gui
-    # Picking 3D scene builds that slide now; Revise with Claude edits a 3D scene's description.
-    assert 'if pick == "scene" and _s3d.slide_status(p).get(sid) in ("missing", "stale"):' in gui
+    # Picking 3D scene marks the slide (▶ Go builds every marked one together); "build" builds it at once.
+    # Revise with Claude edits a 3D scene's description.
+    assert 'if pick == "scene" and data.get("build") and _s3d.slide_status(p).get(sid) in ("missing", "stale"):' in gui
     assert "_s3d.make_scenes_3d(proj, client, cancel, status, _xv_log, ids=[sid])" in gui
     assert "ids3d = _s3d.editable(p, ids)" in gui and "_s3d.revise_scenes_3d(" in gui
     ui = (ROOT / APPS[0] / "templates/index.html").read_text(encoding="utf-8")

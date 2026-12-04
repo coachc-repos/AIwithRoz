@@ -652,10 +652,11 @@ def clip_place(rec: dict) -> str:
 # one slide if the user likes. Small windows are 544x306 (the corner window's
 # size), three to a side without touching; a tall spot is that column whole; a
 # half and full screen run to the frame's edges.
-# The presenter fills her spot (cropped around her). A clip, a picture and the
-# slide are shown whole, as large as fits (in a half, inside its margins), so a
-# tall video fills a tall spot. A small or tall presenter floats on top of
-# everything, as the corner window does.
+# The presenter fills her spot (cropped around her). A picture and the slide are
+# shown whole, as large as fits (in a half, inside its margins). A clip is shown
+# whole in a small spot and fills a tall or a half spot (CLIP_FILL_SPOTS: cropped
+# around its focus; a half runs to the frame's edges). A small or tall presenter
+# floats on top of everything, as the corner window does.
 # ---------------------------------------------------------------------------
 SPOT_MARGIN = 56
 SPOT_SMALL = (544, 306)
@@ -717,7 +718,7 @@ def fit_in(box: list, w: float, h: float) -> list:
 
 
 def spot_fit(spot: str, w: float, h: float) -> list:
-    """Where a w x h clip, picture or slide shows in `spot`: whole, as large as fits."""
+    """Where a w x h picture, slide or (in a small spot) clip shows in `spot`: whole, as large as fits."""
     return fit_in(spot_inner(spot), w, h)
 
 
@@ -792,7 +793,9 @@ def arrangement(data: dict, compiled: dict, extra_clips: Optional[list] = None) 
             place = clip_place(c)
             pane = clip_pane(place, c.get("width") or 1920, c.get("height") or 1080)
             if place in SPOT_BOXES and place != "full":
-                boxes.append(pane)
+                # A clip filling a half takes the room a presenter in that half takes (the slide
+                # keeps the other half's pane); in any other spot, its own pane.
+                boxes.append(spot_inner(place) if place in CLIP_FILL_SPOTS else pane)
                 new = True
             elif pane and (clip_panes().get("slide") or {}).get(place):
                 boxes.append(pane)          # an older framed place still keeps its room
@@ -884,11 +887,38 @@ YT_PLACES = YT_PLACES + tuple(sp for sp in SPOTS if sp not in YT_PLACES)
 HOST_FOCUS_LAYOUTS = ("left", "right", "left-half", "right-half", "left-tall", "right-tall")
 
 
+# A clip in a tall or a half spot fills it (user, 2026-12-03: "the window should be tall and
+# the clip will just zoom in to fill it"; "selecting right half should take up the entire right
+# half of the screen"): the pane is the whole spot (a half runs to the frame's edges, square
+# corners) and the picture covers it, cropped around its focus. A small spot still shows the
+# clip whole, in the clip's own shape.
+CLIP_FILL_SPOTS = ("left-tall", "right-tall", "left-half", "right-half")
+CLIP_FILL_PLACES = (*CLIP_FILL_SPOTS, "mockup")       # a demo recording covers the window's screen too
+# A web page recorded in a filled pane: its text column fills the pane's width (clip_auto_fit).
+AUTO_FIT_MAX_COL = 0.75          # a column wider than this is not a page with margins: plain cover
+AUTO_FIT_PAD = 0.04              # room beside the column, as a share of its width
+AUTO_FIT_MIN_LINES = 10          # ink/blank changes down the column: text, not one solid thing
+AUTO_FIT_VERSION = 3
+
+
+def clip_fills(place: str) -> bool:
+    """The clip covers its pane (cropped), not shown whole inside it."""
+    return place in CLIP_FILL_PLACES
+
+
+def clip_pane_radius(place: str) -> int:
+    """Rounded corners of the clip's pane: none for a half (it runs to the frame's edges)."""
+    return 0 if place in ("left-half", "right-half") else CLIP_PANE_RADIUS
+
+
 def clip_pane(place: str, w: float = 1920, h: float = 1080) -> Optional[list]:
-    """The pane a clip plays in: a spot (whole, as large as fits), a framed
-    older place, or None (full screen, on a device)."""
+    """The pane a clip plays in: a spot (a tall or half spot whole, which the clip
+    fills; a small one in the clip's own shape, as large as fits), a framed older
+    place, or None (full screen, on a device)."""
     if place in SPOT_BOXES:
-        return None if place == "full" else spot_fit(place, w or 1920, h or 1080)
+        if place == "full":
+            return None
+        return spot_box(place) if place in CLIP_FILL_SPOTS else spot_fit(place, w or 1920, h or 1080)
     if place in YT_FRAMED:
         return list(clip_panes()[place])
     return None
@@ -2125,6 +2155,7 @@ def _unlink_rel(project: "Project", rel: str) -> None:
     try:
         if path.is_file() and (project.dir / "working").resolve() in path.resolve().parents:
             path.unlink()
+            path.with_name(path.name + ".fit.json").unlink(missing_ok=True)      # clip_auto_fit's note
     except OSError:
         pass
 
@@ -2195,6 +2226,7 @@ def yt_public(project: "Project") -> dict:
                       "source": c.get("source") or "",
                       # Where it plays on its slide (📐 Arrange draws it): [x, y, w, h], or None (full screen, a device).
                       "pane": clip_pane(clip_place(c), c.get("width") or 1920, c.get("height") or 1080),
+                      "fill": clip_fills(clip_place(c)),
                       "ready": bool(rel) and (project.dir / rel).is_file() and c.get("status") == "ready"})
     return {"videos": videos, "clips": clips, "timing": CLIP_TIMING_NOTE}
 
@@ -2402,14 +2434,19 @@ def preview_clip_payloads(project: "Project", compiled: dict, url_of: Callable[[
         if _mockup_frame(c, meta):
             import explainer_mockup as _xm
             place, pane = "mockup", list(_xm.SCREEN)
+        view = clip_view(project, c, place, pane)
+        if place == "mockup":
+            view["radius"] = _xm.SCREEN_RADIUS
         out.append({"id": c["id"], "slide": sid, "label": c.get("label") or "", "src": url_of(rel),
                     "audio": c.get("audio") if c.get("audio") in YT_AUDIO_MODES else YT_AUDIO_DEFAULT,
                     "seconds": float(c.get("seconds") or 0), "t0": meta["t0"], "t1": meta["t1"],
                     "lead": float(meta.get("lead") or 0), "trail": float(meta.get("trail") or 0),
                     "place": place, "zoom": clip_zoom_level(c), "focus": list(clip_focus(c)),
                     "w": int(c.get("width") or 0), "h": int(c.get("height") or 0),
-                    # A spot or a framed place: the pane it plays in (a spot fits the clip's own shape).
-                    "pane": pane})
+                    # A spot or a framed place: the pane it plays in (a small spot fits the clip's
+                    # own shape; a tall or half spot and a demo window's screen are filled).
+                    "pane": pane, "fill": view["fill"], "fit": view["fit"], "bg": view["bg"],
+                    "radius": view["radius"]})
     return out
 
 
@@ -2449,8 +2486,62 @@ def fit_contain(src_w: int, src_h: int, box_w: int, box_h: int) -> "tuple[int, i
     return sw, sh, x - (x % 2), y - (y % 2)
 
 
+def reading_focus(visible: float) -> float:
+    """Where down a recorded page the window looks when only `visible` (0–1) of its height
+    shows: the upper middle. With half the page showing, that is from under the site's bar
+    (a title at the top of the page) to just below the middle (where a recorder stops on the
+    line it talks about); zoomed in further it settles nearer the middle."""
+    v = min(1.0, max(0.0, float(visible)))
+    return round(0.47 - 0.135 * min(1.0, max(0.0, (v - 0.3) / 0.2)), 4)
+
+
+def _clip_fill_layout(src_w: int, src_h: int, box_w: int, box_h: int, zoom: float,
+                      focus: "tuple[float, float]", auto: Optional[dict]) -> dict:
+    """The picture covering the box: scaled to fill it (times the user's zoom), the focus
+    point at the box's middle as far as the picture's edges allow, and cropped to the box.
+    `auto` (clip_auto_fit: a recorded web page) instead makes the page's text column fill
+    the box's width; where the page then ends above or below, the page's own colour goes on."""
+    src_w, src_h = max(1, int(src_w)), max(1, int(src_h))
+    z = clip_zoom_level({"zoom": zoom})
+    fx, fy = clip_focus({"focus": focus})
+    cover = max(box_w / src_w, box_h / src_h)
+    k = cover * z
+    color, auto_on = "black", False
+    col = (auto or {}).get("col") if isinstance(auto, dict) else None
+    if (z <= ZOOM_OFF and isinstance(col, (list, tuple)) and len(col) == 2
+            and 0.0 <= float(col[0]) < float(col[1]) <= 1.0 and float(col[1]) - float(col[0]) <= AUTO_FIT_MAX_COL):
+        x0, x1 = float(col[0]), float(col[1])
+        # As far in as the strongest zoom by hand goes, at most (the same at every render size).
+        k = min(cover * ZOOM_MAX, box_w / max(1.0, (x1 - x0) * src_w))
+        fx = (x0 + x1) / 2
+        fy = reading_focus(box_h / max(1.0, k * src_h))
+        color = str(auto.get("bg") or "#ffffff")
+        auto_on = True
+    zw = max(2, int(round(src_w * k)) // 2 * 2)
+    zh = max(2, int(round(src_h * k)) // 2 * 2)
+    if not auto_on:                      # rounding never leaves a sliver uncovered
+        zw, zh = max(zw, box_w), max(zh, box_h)
+
+    def place(size: int, room: int, f: float) -> int:
+        """The picture's edge in the box: centred when it is smaller, else the focus in the middle."""
+        if size <= room:
+            return (room - size) // 2 // 2 * 2
+        return int(round(min(0.0, max(float(room - size), room / 2 - f * size)))) // 2 * 2
+
+    left, top = place(zw, box_w, fx), place(zh, box_h, fy)
+    left, top = max(left, box_w - zw) if zw > box_w else left, max(top, box_h - zh) if zh > box_h else top
+    cw, ch = min(zw, box_w), min(zh, box_h)
+    cx, cy = max(0, -left), max(0, -top)
+    px, py = max(0, left), max(0, top)
+    return {"zoom": z, "scale": (zw, zh), "crop": (cw, ch, cx, cy) if (cw, ch) != (zw, zh) else None,
+            "pad": (box_w, box_h, px, py), "color": color, "fill": True, "auto": auto_on,
+            # The whole scaled picture, from the box's corner: the preview lays the video there.
+            "rect": [left, top, zw, zh]}
+
+
 def clip_zoom_layout(src_w: int, src_h: int, box_w: int, box_h: int, zoom: float = ZOOM_OFF,
-                     focus: "tuple[float, float]" = FOCUS_CENTER) -> dict:
+                     focus: "tuple[float, float]" = FOCUS_CENTER, fill: bool = False,
+                     auto: Optional[dict] = None) -> dict:
     """How the source is drawn into the spot box.
 
     zoom <= 1 (or missing) is fit_contain: scale, then pad, no crop. The
@@ -2459,8 +2550,13 @@ def clip_zoom_layout(src_w: int, src_h: int, box_w: int, box_h: int, zoom: float
     zoom > 1 scales that contained picture by `zoom` around `focus` (0–1 on
     the picture, center by default) and crops it back to the box. The pad
     size is still the box, so the spot on the slide does not change.
+
+    fill (a tall or half spot, a demo window's screen): the picture covers the
+    box instead (_clip_fill_layout).
     """
     box_w, box_h = max(2, int(box_w) // 2 * 2), max(2, int(box_h) // 2 * 2)
+    if fill:
+        return _clip_fill_layout(src_w, src_h, box_w, box_h, zoom, focus, auto)
     sw, sh, x, y = fit_contain(src_w, src_h, box_w, box_h)
     z = clip_zoom_level({"zoom": zoom})
     if z <= ZOOM_OFF:
@@ -2488,18 +2584,167 @@ def clip_zoom_layout(src_w: int, src_h: int, box_w: int, box_h: int, zoom: float
     return {"zoom": z, "scale": (zw, zh), "crop": (cw, ch, cx, cy), "pad": (box_w, box_h, px, py)}
 
 
+def _ffmpeg_color(color: str) -> str:
+    """"#rrggbb" as ffmpeg takes it in a filter graph (0xRRGGBB); black otherwise."""
+    m = re.fullmatch(r"#([0-9a-fA-F]{6})", str(color or "").strip())
+    return f"0x{m.group(1).upper()}" if m else "black"
+
+
 def clip_fit_filter(src_w: int, src_h: int, box_w: int, box_h: int, zoom: float = ZOOM_OFF,
-                    focus: "tuple[float, float]" = FOCUS_CENTER) -> str:
-    """The ffmpeg scale/pad chain (and a crop, when zoomed) that fills the spot."""
-    lay = clip_zoom_layout(src_w, src_h, box_w, box_h, zoom, focus)
+                    focus: "tuple[float, float]" = FOCUS_CENTER, fill: bool = False,
+                    auto: Optional[dict] = None) -> str:
+    """The ffmpeg scale/pad chain (and a crop, when zoomed or filling) that fills the spot."""
+    lay = clip_zoom_layout(src_w, src_h, box_w, box_h, zoom, focus, fill, auto)
     sw, sh = lay["scale"]
     bw, bh, px, py = lay["pad"]
     parts = [f"scale={sw}:{sh}:flags=lanczos,setsar=1"]
     if lay["crop"]:
         cw, ch, cx, cy = lay["crop"]
         parts.append(f"crop={cw}:{ch}:{cx}:{cy}")
-    parts.append(f"pad={bw}:{bh}:{px}:{py}:black")
+    parts.append(f"pad={bw}:{bh}:{px}:{py}:{_ffmpeg_color(lay.get('color'))}")
     return ",".join(parts)
+
+
+def clip_auto_fit(path: Path, seconds: float = 0.0) -> Optional[dict]:
+    """The text column of a recorded web page, found in the recording itself (user,
+    2026-12-03: "you can't see the text in the recording demo clip it is way too small. We
+    need an intelligent zoom in place so text discussed should fill the space").
+
+    {"col": [x0, x1] (0–1 across the frame, a little room included), "bg": "#rrggbb" (the
+    page's colour)} or None when the clip is not a page with margins (a filmed video, a
+    full-width app). Frames are sampled once; the answer is kept beside the file
+    (<name>.fit.json) and read again while the file is the same."""
+    path = Path(path)
+    try:
+        st = path.stat()
+    except OSError:
+        return None
+    side = path.with_name(path.name + ".fit.json")
+    stamp = [AUTO_FIT_VERSION, st.st_size, int(st.st_mtime)]
+    try:
+        saved = json.loads(side.read_text(encoding="utf-8"))
+        if saved.get("stamp") == stamp:
+            return saved.get("fit") or None
+    except Exception:
+        pass
+    fit = None
+    try:
+        fit = _page_column(path, float(seconds or 0))
+    except Exception as e:  # noqa: BLE001 - no picture library, an unreadable file: no automatic zoom
+        print(f"Clip zoom skipped for {path.name}: {e}", file=sys.stderr)
+        return None
+    try:
+        side.write_text(json.dumps({"stamp": stamp, "fit": fit}), encoding="utf-8")
+    except OSError:
+        pass
+    return fit
+
+
+def _page_column(path: Path, seconds: float = 0.0) -> Optional[dict]:
+    """clip_auto_fit's measuring: sample frames small, find the page's colour (most of each
+    frame) and the band of columns that carry the ink. The top of the frame (a site's bar)
+    is left out; thin marks in the margins (a scroll bar, a table of contents' ticks) carry
+    too little ink to count."""
+    from PIL import Image
+    W, H = 320, 360                      # rows kept fine enough to tell lines of text apart
+    dur = float(seconds or 0)
+    if dur <= 0:
+        dur = float((probe_video(path) or {}).get("seconds") or 0)
+    if dur <= 0:
+        return None
+    n = int(min(24, max(4, round(dur / 0.75))))
+    res = subprocess.run(["ffmpeg", "-v", "error", "-i", str(path), "-vf",
+                          f"fps={n / dur:.5f},scale={W}:{H}:flags=area,format=rgb24", "-frames:v", str(n),
+                          "-f", "rawvideo", "-"], capture_output=True, timeout=120)
+    raw, size = res.stdout, W * H * 3
+    frames = [raw[i:i + size] for i in range(0, len(raw) - size + 1, size)]
+    if not frames:
+        return None
+    skip = int(H * 0.08)                 # a site's bar across the top
+    cols, colours, lines = [], [], []
+    for buf in frames:
+        img = Image.frombytes("RGB", (W, H), buf)
+        gray = img.convert("L")
+        hist = gray.histogram()
+        peak = max(range(256), key=lambda v: sum(hist[max(0, v - 3):v + 4]))
+        share = sum(hist[max(0, peak - 10):peak + 11]) / float(W * H)
+        if share < 0.55:                 # no plain page behind: a photo, a video, a busy app
+            continue
+        ink = gray.point(lambda v, p=peak: 255 if abs(v - p) > 28 else 0)
+        dens = list(ink.crop((0, skip, W, H)).resize((W, 1), Image.BOX).getdata())
+        top = sorted(dens)[int(W * 0.9)]
+        if top < 8:                      # an empty page
+            continue
+        thr = max(6.0, 0.3 * top)
+        gap, runs, start, last = int(W * 0.03), [], None, None
+        for x, d in enumerate(dens):
+            if d >= thr:
+                if start is None:
+                    start = x
+                elif x - last > gap:
+                    runs.append((start, last))
+                    start = x
+                last = x
+        if start is not None:
+            runs.append((start, last))
+        if not runs:
+            continue
+        x0, x1 = max(runs, key=lambda r: sum(dens[r[0]:r[1] + 1]))
+        if not (0.12 <= (x1 + 1 - x0) / W <= 0.9):
+            continue
+        # Text comes in lines: down the column, ink and blank rows take turns many times. A person
+        # in front of a plain wall (one block of ink) is not a page.
+        rows = list(ink.crop((x0, skip, x1 + 1, H)).resize((1, H - skip), Image.BOX).getdata())
+        cut = max(6.0, 0.35 * sorted(rows)[int(len(rows) * 0.9)])
+        lines.append(sum(1 for i in range(1, len(rows)) if (rows[i] >= cut) != (rows[i - 1] >= cut)))
+        cols.append((x0 / W, (x1 + 1) / W))
+        colours.append(img.resize((1, 1), Image.BOX).getpixel((0, 0)) if share > 0.97
+                       else _mode_colour(img, gray, peak))
+    if len(cols) * 2 < len(frames):      # a page only now and then: leave the clip as it is
+        return None
+    mid = lambda vals: sorted(vals)[len(vals) // 2]      # noqa: E731
+    if mid(lines) < AUTO_FIT_MIN_LINES:
+        return None
+    x0, x1 = mid([c[0] for c in cols]), mid([c[1] for c in cols])
+    pad = max(0.01, (x1 - x0) * AUTO_FIT_PAD)
+    x0, x1 = max(0.0, x0 - pad), min(1.0, x1 + pad)
+    if x1 - x0 > AUTO_FIT_MAX_COL or (x0 < 0.04 and x1 > 0.96):
+        return None
+    r, g, b = (mid([c[i] for c in colours]) for i in range(3))
+    return {"col": [round(x0, 4), round(x1, 4)], "bg": f"#{r:02x}{g:02x}{b:02x}"}
+
+
+def _mode_colour(img, gray, peak: int) -> tuple:
+    """The colour of the pixels at the page's own brightness (the page colour, not an average
+    with the text)."""
+    from PIL import Image
+    mask = gray.point(lambda v, p=peak: 255 if abs(v - p) <= 6 else 0)
+    n = max(1, mask.histogram()[255])
+    black = Image.new("RGB", img.size, (0, 0, 0))
+    only = Image.composite(img, black, mask)
+    total = [sum(v * c for v, c in enumerate(ch.histogram())) for ch in only.split()]
+    return tuple(min(255, int(round(t / n))) for t in total)
+
+
+def clip_view(project: "Project", clip: dict, place: str, pane: Optional[list]) -> dict:
+    """How a clip is drawn in its pane, for the page and the render: fill (it covers the
+    pane), radius (the pane's corners), auto (a recorded page's column, unless the user
+    zoomed or set the focus by hand), and fit ([x, y, w, h] of the whole scaled picture from
+    the pane's corner, with bg, the colour behind it) for the preview."""
+    fill = clip_fills(place) and bool(pane)
+    out = {"fill": fill, "radius": clip_pane_radius(place), "auto": None, "fit": None, "bg": ""}
+    if not fill:
+        return out
+    # By hand: a zoom, or a focus point moved off the middle (the middle is where it starts).
+    by_hand = clip_zoom_level(clip) > ZOOM_OFF or clip_focus(clip) != FOCUS_CENTER
+    rel = clip.get("file") or ""
+    if not by_hand and rel:
+        out["auto"] = clip_auto_fit(project.dir / rel, float(clip.get("seconds") or 0))
+    lay = clip_zoom_layout(int(clip.get("width") or 1920) or 1920, int(clip.get("height") or 1080) or 1080,
+                           int(pane[2]), int(pane[3]), clip_zoom_level(clip), clip_focus(clip), True, out["auto"])
+    out["fit"] = list(lay["rect"])
+    out["bg"] = lay["color"] if lay["color"] != "black" else "#000000"
+    return out
 
 
 def clip_render_plan(project: "Project", start: float, end: float) -> list:
@@ -2557,12 +2802,15 @@ def clip_render_plan(project: "Project", start: float, end: float) -> list:
             quiet = True
             cursor, clicks = _mockup_cursor(project, meta, start)
         elif clip_pane(place, c.get("width") or 1920, c.get("height") or 1080):
-            pane, radius = clip_pane(place, c.get("width") or 1920, c.get("height") or 1080), CLIP_PANE_RADIUS
+            pane, radius = clip_pane(place, c.get("width") or 1920, c.get("height") or 1080), clip_pane_radius(place)
         elif place in PIP_DEVICES:
             pane, radius = list(PIP_FRAME_GEOM[place]["screen"]), PIP_FRAME_GEOM[place]["radius"]
+        view = clip_view(project, c, place, pane)
         out.append({"path": str(path), "audio": audio, "t0": t0, "t1": t1, "place": place,
                     "pane": pane, "radius": radius, "cursor": cursor, "clicks": clicks,
                     "zoom": clip_zoom_level(c), "focus": list(clip_focus(c)),
+                    # A tall or half spot and a demo window's screen: the picture covers the pane.
+                    "fill": view["fill"], "auto": view["auto"],
                     "offset": round(a - float(start), 3), "show": show,
                     # The sound plays with the video itself (after a video slide's first beat).
                     "a_offset": round(a + lead_left - float(start), 3),
@@ -2672,11 +2920,13 @@ def build_overlay_cmd(base: Path, out: Path, clips: list, width: int, height: in
         if pane:     # in a half or on a device's screen: the page drew the frame; the clip fills its inside, rounded
             even = lambda v: int(round(v * k / 2)) * 2      # noqa: E731
             bx, by, bw, bh = (even(v) for v in pane)
-            r = max(1, int(round(float(c.get("radius", CLIP_PANE_RADIUS)) * k)))
+            rad = float(c.get("radius", CLIP_PANE_RADIUS) or 0)
+            r = max(1, int(round(rad * k))) if rad > 0 else 0      # a half runs to the edges: square
         else:
             bx, by, bw, bh, r = 0, 0, width, height, 0
         fit = clip_fit_filter(int(c.get("w") or width), int(c.get("h") or height), bw, bh,
-                              c.get("zoom", ZOOM_OFF), c.get("focus") or FOCUS_CENTER)
+                              c.get("zoom", ZOOM_OFF), c.get("focus") or FOCUS_CENTER,
+                              bool(pane) and bool(c.get("fill")), c.get("auto"))
         show = max(1.0 / FPS, float(c["show"]))
         head = float(c.get("head_fade") or 0)
         tail = float(c.get("tail") or 0)
@@ -8665,7 +8915,7 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
     clip_cfg = []
     for c in (clips or []):
         row = {k: c.get(k) for k in ("id", "slide", "src", "audio", "seconds", "t0", "t1", "lead", "trail",
-                                     "label", "place", "pane")}
+                                     "label", "place", "pane", "fill", "fit", "bg", "radius")}
         # Zoom off (and a clip saved before zoom existed) stays 1 with a center
         # focus, so the preview matches the render and an old page stays put.
         row["zoom"] = clip_zoom_level(c)
@@ -10989,6 +11239,17 @@ class _Chrome:
                 break
             await asyncio.sleep(0.05)
         await self.evaluate("window.__ready", await_promise=True)
+        # A 3D look builds its world on the first frame and its models' textures decode after
+        # that: without this wait the first frames showed plain white models (2026-12-03).
+        try:
+            if await self.evaluate("typeof window.__s3dTexPending === 'function'"):
+                await self.evaluate("window.__seek && window.__seek(0)")
+                for _ in range(300):
+                    if not await self.evaluate("window.__s3dTexPending()"):
+                        break
+                    await asyncio.sleep(0.05)
+        except Exception:  # noqa: BLE001 - a page without the 3D runtime
+            pass
 
     async def frame(self, t: float) -> bytes:
         await self.evaluate(f"window.__seek({t:.4f})")

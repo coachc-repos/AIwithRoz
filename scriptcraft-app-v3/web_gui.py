@@ -14369,15 +14369,16 @@ def explainer_scenes3d(pid):
         return jsonify({"success": False, "error": "Project not found."}), 404
     import explainer_scenes3d as _s3d
     if data.get("action") == "pick":
-        # The slide row's 3D menu: Auto, 3D scene or Slide. Picking 3D scene on a
-        # slide with no 3D scene yet builds just that slide (one Claude call).
+        # The scene row's type menu: Auto, 3D scene or Slide. Picking 3D scene only marks the
+        # scene (user, 2026-12-03: several scenes are set first, then ▶ Go builds them together
+        # through the plain build below with their ids); "build" builds this one right away.
         sid, pick = str(data.get("slide") or ""), str(data.get("pick") or "")
         try:
             _s3d.set_pick(p, sid, pick)
         except ValueError as e:
             return jsonify({"success": False, "error": str(e)}), 400
         building = False
-        if pick == "scene" and _s3d.slide_status(p).get(sid) in ("missing", "stale"):
+        if pick == "scene" and data.get("build") and _s3d.slide_status(p).get(sid) in ("missing", "stale"):
             client = _get_anthropic_client(timeout=900.0)
             if client is None:
                 return jsonify({"success": True, **_xv_state(p), "building": False,
@@ -14396,7 +14397,7 @@ def explainer_scenes3d(pid):
     if client is None:
         return jsonify({"success": False, "needs_key": True,
                         "error": "Add your Anthropic API key in 🔑 API Keys first."}), 400
-    ids = [str(i) for i in data.get("slides") or []][:60] or None
+    ids = [str(i) for i in data.get("slides") or []][:400] or None
     force = bool(data.get("rebuild")) and bool(ids)          # 🔁 Rebuild all: built ones again
 
     def job(proj, cancel, status):

@@ -144,7 +144,12 @@ def check_ui() -> None:
     ui = (ROOT / APPS[0] / "templates" / "index.html").read_text(encoding="utf-8")
     for needle in ('onclick="xvTab(\'slides\')" title="Every scene of the video', '>Scenes <span id="xvSlidesCount">',
                    "🎬 Scene type", "async function xvSceneType(sel)", "[['flat-slide', 'Slide'], ['flat-scene', '2D scene']]",
-                   "is not built in 3D yet.", "Build it in 3D?", "Claude redraws ' + id + ' as '",
+                   "Claude redraws ' + id + ' as '",
+                   # ▶ Go (user, 2026-12-03: "toggle scenes to 3D in several scenes before it renders -- it should
+                   # wait to render when I say go"): a pick only marks the scene; one press builds them together.
+                   "if (v === 'scene') return xv3dPick(id, 'scene');", 'id="xv3dGo"', "function _xv3dWaiting()",
+                   "function _xv3dGoSync()", "async function xv3dGo()", "▶ Go: build ",
+                   "{ title: _xv.title, slides: wait }", "            _xv3dGoSync();",
                    "feedback: fb, scope: 'slides', slides: [id]", "if (in3d) fd.append('spot', 'upper-left');",
                    "use each scene’s 🎬 Scene type menu in the Scenes list: Slide, 2D scene or 3D scene.",
                    # Times in Central, and the picker shows when a video was last edited (2026-12-03).
@@ -152,7 +157,8 @@ def check_ui() -> None:
                    "return _xvWhen(edited) + ' CT (made ' + madeAt + ')';"):
         assert needle in ui, needle
     assert (ROOT / APPS[0] / "templates/index.html").read_bytes() == (ROOT / APPS[1] / "templates/index.html").read_bytes()
-    print("ok    the Scenes tab: each scene's type (Slide, 2D scene, 3D scene); a 3D build or a redraw asks first; a "
+    assert "is not built in 3D yet." not in ui, "setting a scene to 3D does not ask or build: Go does"
+    print("ok    the Scenes tab: each scene's type (Slide, 2D scene, 3D scene); scenes set to 3D wait for ▶ Go; a "
           "picture on a 3D scene goes in a corner over it")
 
 

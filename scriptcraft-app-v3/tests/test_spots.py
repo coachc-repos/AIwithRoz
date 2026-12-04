@@ -86,9 +86,13 @@ def check_geometry() -> None:
     for old in ("left", "right", "left-small", "right-upper", "center-large"):
         assert xv.clip_pane(old) == xv.clip_panes()[old], old
     assert xv.clip_pane("full") is None and xv.clip_pane("laptop") is None
-    # A tall video fills a tall spot; a wide one sits in its middle.
-    assert xv.clip_pane("left-tall", 1080, 1920) == [56, 56, 544, 966]
-    assert xv.clip_pane("right-tall", 1920, 1080) == [1320, 386, 544, 306]
+    # A clip fills a tall or a half spot (user, 2026-12-03: "the window should be tall and the clip
+    # will just zoom in to fill it"): the pane is the spot whole, whatever the clip's shape; a half
+    # runs to the frame's edges. A small spot still takes the clip's own shape.
+    assert xv.clip_pane("left-tall", 1080, 1920) == [56, 56, 544, 968]
+    assert xv.clip_pane("right-tall", 1920, 1080) == [1320, 56, 544, 968]
+    assert xv.clip_pane("right-half", 1920, 1080) == [960, 0, 960, 1080] and xv.clip_pane("left-half") == [0, 0, 960, 1080]
+    assert xv.clip_pane("upper-right", 1080, 1920)[3] == 306 and xv.clip_pane("upper-right", 1080, 1920)[2] < 200
     # The presenter: every spot is a layout; small and tall ones float on top, rounded.
     for s in xv.SPOTS:
         L = xv.HOST_LAYOUTS[s]
