@@ -1650,9 +1650,13 @@
         return r;
     }
 
-    // The opening's camera: a push in over the slide, starting at full size where the
-    // slam leaves it, plus a short punch (2.5%) as each element arrives.
-    var HOOK_PUSH = 0.06, HOOK_HIT = 0.025, HOOK_HIT_S = 0.28, HOOK_BACK_S = 0.35;
+    // The opening's camera: one slow, steady push in across the whole opening (user,
+    // 2026-12-03: "the animations are pulsing which is distraction"). It used to push in over
+    // each 1.5-3 s card, ease back before every cut and punch 2.5% on each reveal: a zoom
+    // in and out every two seconds once the cuts were no longer slams. Now it eases back
+    // once, before the first slide after the opening.
+    var HOOK_PUSH = 0.05, HOOK_BACK_S = 0.45;
+    var HOOK_SPAN = null;
     window.__xvHookPush = 1 + HOOK_PUSH;     // the slam starts the old slide from here (no jump)
     // The opening's camera moves only a plain full-frame slide: a slide in a spot, or
     // with a clip, a picture, an article or the presenter on it keeps its geometry.
@@ -1678,24 +1682,32 @@
         var first = items.reduce(function (m, it) { return it.t < m.t ? it : m; });
         if (first.t - s.t0 < 1.0) first.t = s.t0 + 0.06;
     }
+    // From the first moving card of the opening to the end of its last one.
+    function hookSpan() {
+        if (HOOK_SPAN) return HOOK_SPAN;
+        var a = null, b = null;
+        for (var i = 0; i < slides.length; i++) {
+            hookPrep(slides[i]);
+            if (!slides[i].hookCam) continue;
+            var s0 = slides[i].t0 + (slides[i].fx === 'slam' ? slides[i].fxDur : 0);
+            if (a === null || s0 < a) a = s0;
+            if (b === null || slides[i].t1 > b) b = slides[i].t1;
+        }
+        HOOK_SPAN = { a: a || 0, b: b || 0 };
+        return HOOK_SPAN;
+    }
     function hookCam(s, t) {
         hookPrep(s);
         if (!s.hookCam) return '';
-        var start = s.t0 + (s.fx ? s.fxDur : 0);
-        var span = Math.max(0.5, s.t1 - start);
-        var k = clamp((t - start) / span, 0, 1);
-        // Into anything but another slam (the chapter card), ease back to full size first.
+        var H = hookSpan();
+        var k = clamp((t - H.a) / Math.max(0.5, H.b - H.a), 0, 1);
+        // The cards in the opening share one push (the same size on both sides of a cut).
+        // Out of the opening (into the chapter card) it eases back to full size first.
         var nx = slides[s.i + 1];
-        var back = nx && nx.fx !== 'slam' ? E.inout(clamp((t - (s.t1 - HOOK_BACK_S)) / HOOK_BACK_S, 0, 1)) : 0;
-        var hit = 0;
-        for (var j = 0; j < (s.items || []).length; j++) {
-            var d = t - s.items[j].t;
-            if (d >= 0 && d < HOOK_HIT_S && s.items[j].t > start - 0.02) {
-                var h = 1 - d / HOOK_HIT_S;
-                hit = Math.max(hit, h * h);
-            }
-        }
-        var sc = 1 + HOOK_PUSH * E.out(k) * (1 - back) + HOOK_HIT * hit;
+        if (nx) hookPrep(nx);
+        var last = !(nx && nx.hookCam);
+        var back = last && nx && nx.fx !== 'slam' ? E.inout(clamp((t - (s.t1 - HOOK_BACK_S)) / HOOK_BACK_S, 0, 1)) : 0;
+        var sc = 1 + HOOK_PUSH * k * (1 - back);
         return sc > 1.0005 ? 'scale(' + sc.toFixed(4) + ')' : '';
     }
 

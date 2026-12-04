@@ -97,6 +97,33 @@ KINDS = {
 ENTERS = ("pop", "drop", "rise", "slide", "grow")
 LOOPS = ("none", "float", "spin", "bob")
 SHAPES = ("", "circle", "squircle", "blob", "drop")
+# Story scenes (user, 2026-12-03: "I want the whole scene to shift and move like it is telling a
+# story"): objects move on spoken words, leave to make room, the camera changes shot each beat,
+# and each scene has its own set.
+SETTINGS = ("site", "studio", "lab", "city", "night", "desk", "notebook", "map")
+SHOTS = ("wide", "hero", "close", "top", "track", "orbit")
+LEAVES = ("shrink", "drop", "slide", "rise")
+MAX_MOVES = 4
+# In Model world every physical thing is a Meshy model (user, 2026-12-03: "you shouldn't have one
+# true high fidelity object alongside a plain 3D object"). A kit object of these kinds becomes a
+# model with a plain, reusable name (made once, used in every video); graphics stay kit.
+KIT_MODEL = {
+    "bot": "a friendly humanoid service robot", "person": "a person in business casual clothes",
+    "crowd": "a small group of people standing together", "house": "a suburban family house",
+    "building": "a modern glass office tower", "city": "a cluster of city skyscrapers",
+    "shop": "a small storefront shop", "bank": "a classical bank building with columns",
+    "factory": "a factory building with smokestacks", "car": "a modern sedan car", "truck": "a delivery truck",
+    "tree": "a leafy green tree", "phone": "a modern smartphone", "laptop": "an open laptop computer",
+    "monitor": "a desktop computer monitor", "server": "a server rack with blinking lights",
+    "datacenter": "a data center building", "chip": "an AI computer chip", "coins": "a stack of gold coins",
+    "cash": "a stack of dollar bills", "rocket": "a rocket on its launch pad", "box": "a cardboard shipping box",
+    "document": "a stack of printed documents", "gear": "a metal gear", "lightbulb": "a glowing light bulb",
+    "magnifier": "a magnifying glass", "clock": "a wall clock", "calendar": "a desk calendar",
+    "flag": "a flag on a pole", "trophy": "a gold trophy cup", "shield": "a metal shield",
+    "scale": "a brass balance scale", "target": "an archery target", "ladder": "a wooden ladder",
+    "mountain": "a rocky mountain", "medal": "a gold medal on a ribbon",
+}
+MODEL_WORLD = "model-world"
 MAX_OBJECTS = 16
 MAX_LINKS = 12
 MAX_CAMERA = 6
@@ -111,16 +138,17 @@ SCHEMA = {
     "required": ["scenes", "props"],
     "properties": {"scenes": {"type": "array", "items": {
         "type": "object", "additionalProperties": False,
-        "required": ["id", "keep_slide", "kicker", "title", "objects", "links", "camera"],
+        "required": ["id", "keep_slide", "kicker", "title", "setting", "objects", "links", "camera"],
         "properties": {
             "id": {"type": "string"},
             "keep_slide": {"type": "boolean"},
+            "setting": {"type": "string", "enum": list(SETTINGS)},
             "kicker": {"type": "string"},
             "title": {"type": "string"},
             "objects": {"type": "array", "items": {
                 "type": "object", "additionalProperties": False,
                 "required": ["key", "kind", "x", "z", "lift", "size", "turn", "color", "label", "text",
-                             "logo", "shape", "at", "enter", "loop"],
+                             "logo", "shape", "at", "enter", "loop", "moves", "leave", "leave_how"],
                 "properties": {
                     "key": {"type": "string"},
                     "kind": {"type": "string", "enum": sorted(KINDS)},
@@ -132,6 +160,14 @@ SCHEMA = {
                     "at": {"type": "string"},
                     "enter": {"type": "string", "enum": list(ENTERS)},
                     "loop": {"type": "string", "enum": list(LOOPS)},
+                    "moves": {"type": "array", "items": {
+                        "type": "object", "additionalProperties": False,
+                        "required": ["at", "x", "z", "lift", "size", "turn"],
+                        "properties": {"at": {"type": "string"}, "x": {"type": "number"}, "z": {"type": "number"},
+                                       "lift": {"type": "number"}, "size": {"type": "number"},
+                                       "turn": {"type": "number"}}}},
+                    "leave": {"type": "string"},
+                    "leave_how": {"type": "string", "enum": list(LEAVES)},
                 }}},
             "links": {"type": "array", "items": {
                 "type": "object", "additionalProperties": False,
@@ -140,9 +176,10 @@ SCHEMA = {
                                "style": {"type": "string", "enum": ["dots", "arc"]}}}},
             "camera": {"type": "array", "items": {
                 "type": "object", "additionalProperties": False,
-                "required": ["at", "focus", "zoom", "orbit"],
+                "required": ["at", "focus", "zoom", "orbit", "shot"],
                 "properties": {"at": {"type": "string"}, "focus": {"type": "string"},
-                               "zoom": {"type": "number"}, "orbit": {"type": "number"}}}},
+                               "zoom": {"type": "number"}, "orbit": {"type": "number"},
+                               "shot": {"type": "string", "enum": list(SHOTS)}}}},
         }}},
         "props": {"type": "array", "items": {
             "type": "object", "additionalProperties": False,
@@ -324,6 +361,10 @@ def shown_scenes(project, n: Optional[int] = None, compiled: Optional[dict] = No
     picks = picks_of(project)
     built = {k for k, v in raw.items() if v == "built"}
     forced = {k for k in built if picks.get(k) == "scene"}
+    # Model world is a 3D-first look (user, 2026-12-03: built scenes rested as slides): every built
+    # scene shows, not pairs.
+    if _xv().project_look(project) == MODEL_WORLD:
+        return {k for k in built if picks.get(k) != "slide"}
     return pair_pattern(_order(project, n, compiled), built - set(picks), forced)
 
 
@@ -454,6 +495,12 @@ def clean_spec(spec: dict) -> dict:
             "at": _text(o.get("at"), 80),
             "enter": o.get("enter") if o.get("enter") in ENTERS else "pop",
             "loop": o.get("loop") if o.get("loop") in LOOPS else "none",
+            "moves": [{"at": _text(m.get("at"), 80), "x": _num(m.get("x"), -5, 5, 0), "z": _num(m.get("z"), -3, 3, 0),
+                       "lift": _num(m.get("lift"), 0, 3, 0), "size": _num(m.get("size"), 0.4, 2.2, 1),
+                       "turn": _num(m.get("turn"), -180, 180, 0)}
+                      for m in (o.get("moves") or [])[:MAX_MOVES] if isinstance(m, dict) and _text(m.get("at"), 80)],
+            "leave": _text(o.get("leave"), 80),
+            "leave_how": o.get("leave_how") if o.get("leave_how") in LEAVES else "shrink",
         })
     links = []
     for ln in (spec.get("links") or [])[:MAX_LINKS]:
@@ -466,8 +513,10 @@ def clean_spec(spec: dict) -> dict:
         focus = str(c.get("focus") or "all")
         cams.append({"at": _text(c.get("at"), 80) or "start",
                      "focus": focus if focus in keys else "all",
-                     "zoom": _num(c.get("zoom"), 1, 2.6, 1), "orbit": _num(c.get("orbit"), -50, 50, 0)})
+                     "zoom": _num(c.get("zoom"), 1, 2.6, 1), "orbit": _num(c.get("orbit"), -50, 50, 0),
+                     "shot": c.get("shot") if c.get("shot") in SHOTS else "wide"})
     return {"kicker": _text(spec.get("kicker"), 30), "title": _text(spec.get("title"), 60),
+            "setting": spec.get("setting") if spec.get("setting") in SETTINGS else "site",
             "objects": objs, "links": links, "camera": cams}
 
 
@@ -508,7 +557,43 @@ def _kit_text() -> str:
     return "\n".join(f"- {k}: {v}" for k, v in KINDS.items())
 
 
-def _reference() -> str:
+def modelize(spec: dict) -> dict:
+    """Model world: every physical kit object becomes a Meshy model with a plain, reusable name
+    (its drawn words go on its label). Graphics (plates, signs, charts, arrows, logos) stay kit."""
+    objs = []
+    for o in spec.get("objects") or []:
+        base = KIT_MODEL.get(o.get("kind"))
+        if base:
+            label = o.get("label") or (o.get("text") or "")[:28]
+            o = {**o, "kind": "model", "text": base, "label": label, "color": ""}
+        objs.append(o)
+    return {**spec, "objects": objs}
+
+
+_STORY = """TELL IT AS A STORY (user, 2026-12-03: "I want the whole scene to shift and move like it is telling a story")
+- A scene is 2 to 4 beats on the narration's words, not a still life. Each beat changes the picture:
+  - moves: an object goes somewhere new on the words that say so (at = those words; x, z, lift, size, turn = where it ends up). Things walk toward each other, line up, stack (lift), grow (size), turn to face something, cross the stage. A scene longer than 4 seconds has at least two moves; nothing important stands still from start to end.
+  - leave: an object leaves on the words that end its part (leave = those words, leave_how shrink, drop, slide or rise), so later objects take the stage. Not everything stays to the end.
+  - camera: one move per beat, a different shot each time: wide (the whole set), hero (low and close on the focus, looking up), close (tight on the focus), top (from above, for a layout or a race), track (glides sideways past the focus), orbit (circles the focus). Start wide, end on the point.
+- Keep the shot clear: never move an object between the camera (the front, z 3) and what the camera is on; things cross behind or beside it. Leave room: two objects are never on the same spot at the same time.
+- Prefer movement to links: one link at most, only for something that really flows.
+- setting: the set the scene plays on, picked by what the narration is about: desk (a walnut desktop with a sheet of paper, a ruler and a pencil: documents, money, deals, reading), notebook (a gridded notebook page: a plan, a list, a sketch, a timeline), map (green terrain with rivers: land, routes, regions, where things are), site (sand with a marked site: building, a launch site, a factory going up), studio (a clean grey cyclorama: a product, one object on show), lab (a dark tech floor with light strips: AI, compute, research), city (white model buildings: companies, markets), night (a dark ground under stars: the future, risk, deadlines).
+
+ONE WORLD (user, 2026-12-03: "these are all part of the same video with different scene setups and animations that connect")
+- The 3D scenes are places in one world. When two 3D scenes follow each other, the camera travels from the first place to the next over the ground between them. Plan them as a journey: the setting changes when the topic changes (the desk for the lease papers, then the map for the land, then the site where it is built).
+- A thing that matters in both scenes (the truck, the rocket, the robot) uses exactly the same kind and text in both: it drives over from the last place into the next instead of appearing again. Give it a spot near the front of the new scene and let it move on from there.
+"""
+
+_MODEL_WORLD = """MODEL WORLD (this video's look): EVERY PHYSICAL THING IS A MODEL
+- Every object that is a thing (a device, a vehicle, a building, furniture, a person, a robot, money, a document) is kind model, with text naming exactly that thing. 2 to 4 models per scene. No kit stand-ins next to them: kit kinds are only for graphics (plate for a number, sign, chart, scoreboard, gauge, arrow_up, arrow_down, check, cross, question, bubble, brand, picture, network, cloud, pin).
+- Each model is ONE compact object, as a prop maker would sell it: "a server rack with blinking blue lights", not "a server room"; "a desk calendar", not "an office". Build a bigger place from several models (three server racks in a row is a data center aisle).
+- People are models too ("a researcher in a white lab coat", "a man in a suit at a podium"), generic, never a real person's likeness.
+- Reuse plain names for common things ("a desk calendar", "a gold trophy cup", "a modern smartphone") so the same model serves every video; name the script's specific things precisely ("SpaceX Starship rocket").
+- The video plays as one journey through this world: build every section below as a 3D scene (keep_slide false) unless all it shows is a quote word for word. Back-to-back scenes are joined by the camera's travel, so keep the story moving from place to place.
+"""
+
+
+def _reference(look: str = "") -> str:
     """The stage, the kit, the fields and how to compose a scene (both prompts)."""
     return f"""THE STAGE
 A flat ground seen from the front and a little above. x runs from -5 (left) to 5 (right); z from -3 (back, far) to 3 (front, near). A bot is 1 tall, a person 0.9, a house 1.5, a building 2.5, a car 2 long, a tree 1.6, a laptop 1.2 wide, a browser window 2.2 wide. Objects stand on the ground (lift 0); clouds, browser windows, speech bubbles and badges float (lift 1 to 2.5).
@@ -524,6 +609,7 @@ FIELDS
 - links: dotted connectors for something that flows (tasks, data, money, messages) from one object to another; style dots on the ground or arc through the air; at = the words that start it, or "+seconds" after the scene starts.
 - camera: 1 to 4 moves; at = spoken words, "start", or "+seconds" after the scene starts. The first is "start" on "all" at zoom 1. Then move in on the object being talked about (focus = its key, zoom 1.4 to 2.2) on its words, and back out to "all" for a summing-up line. orbit: -35 to 35 degrees around the scene, for variety between moves.
 - kicker and title: the scene's caption, 2 to 6 words each, from its own text ("" when it has none). A kicker is a short label in capitals (STEP 4, THE CLAIM); a title is the point in plain words.
+- moves: [{{at, x, z, lift, size, turn}}] where the object goes and on which words ([] when it stays put). leave: the words it leaves on ("" when it stays); leave_how: shrink, drop, slide or rise. setting: studio, lab, city, night or site. camera shot: wide, hero, close, top, track or orbit.
 
 COMPOSITION
 - Keep the scene's idea, metaphor and labels; build it from kit objects. Leave out words and drawings the kit cannot show.
@@ -542,10 +628,12 @@ THE RIGHT THINGS (user, 2026-11-30: too many bots, be more creative)
 - A bot stands only for an AI agent or a bot: software that does a job for someone, or the video's own named bot. Never use a bot for AI in general, a model, compute, chips, data, a company, a benchmark or a person. If the slide's drawing has bots for something else, replace them with the thing itself.
 - Show the thing itself, in a fitting kit object: an AI model or "the AI" is a network (or a chip, a lightbulb for an idea); compute, GPUs and training are chip, server and datacenter; a score, a test or a benchmark is a chart with its numbers, a scoreboard, a document (the test paper) or a gauge; a ranking is a podium, a ladder or a scoreboard; winning is a trophy or a medal; accuracy is a target; a trade-off is a scale; a hard goal is a mountain or a flag; speed is a gauge or a clock; money is coins, cash or a bank; users and teams are person and crowd; research is magnifier and document; a launch is a rocket; growth or a drop is a chart or an arrow.
 - Be inventive with the kit: build a small metaphor from several objects (a race of cars for a leaderboard, a ladder with people on its rungs, a scale with coins on one side and a clock on the other, a mountain with a flag and a crowd at its foot). Vary: do not give two scenes in a row the same hero kind, and use many different kinds across the video.
-"""
+
+{_STORY}
+{_MODEL_WORLD if look == MODEL_WORLD else ""}"""
 
 
-def _task(items: list, props: bool = True) -> str:
+def _task(items: list, props: bool = True, look: str = "") -> str:
     rows = []
     for it in items:
         mark = ' user="3d"' if it.get("user3d") else ""
@@ -578,7 +666,7 @@ Also pick 3 to 6 props: kit objects that stand around the board for the whole vi
 The user picked a 3D look. In it, a section can be built as a small 3D diorama instead of the flat drawing: 3D objects stand on the look's ground (a toy town, a night island, a desk, a pop-up book), come in on the spoken words, carry short labels, and the camera flies down to them. Describe each section as objects from the 3D kit. Every illustrated scene (kind="scene") is built: keep_slide false. Return JSON matching the schema, one entry per section, with the section's id.
 Sections that follow each other are played one after another at the same spot: the camera stays down, the objects of one leave as the next ones come in. So each must stand on its own: never rely on objects from the section before.
 {slide_rule}{user_rule}{pic_rule}{props_rule}
-{_reference()}
+{_reference(look)}
 
 SECTIONS
 """ + "\n\n".join(rows)
@@ -640,7 +728,8 @@ def make_scenes_3d(project, client, cancel, status, log, *, ids: Optional[list] 
         status(message=f"{xv.MODEL_LABEL} is building the 3D scenes… {n} of {len(items)}",
                progress=0.1 + 0.8 * min(1.0, n / max(1, len(items))))
 
-    blocks = xv._context_blocks(project, timeline) + [{"type": "text", "text": _task(items, props=want_props)}]
+    look = xv.project_look(project)
+    blocks = xv._context_blocks(project, timeline) + [{"type": "text", "text": _task(items, props=want_props, look=look)}]
     res = xv.claude_call(client, blocks, max_tokens=min(64000, 8000 + 2600 * len(items)), schema=SCHEMA,
                          progress=prog, cancel=cancel)
     project.add_usage(res["usage"])
@@ -656,6 +745,8 @@ def make_scenes_3d(project, client, cancel, status, log, *, ids: Optional[list] 
             if not sc:
                 continue
             spec = clean_spec(sc)
+            if look == MODEL_WORLD:
+                spec = modelize(spec)
             if it["kind"] == "slide" and not it["user3d"] and (sc.get("keep_slide") or not spec["objects"]):
                 # Claude kept it a slide: decided, so it is not asked again until it changes.
                 store[it["id"]] = {"src": srcs[it["id"]], "keep": True, "made": time.time()}
@@ -723,7 +814,7 @@ Common asks: to see something whole or zoom out, lower the camera zoom (1 shows 
 THE USER'S NOTES
 {(feedback or "").strip() or "(none: make sure everything shows whole on screen)"}
 
-{_reference()}
+{_reference(xv.project_look(project))}
 
 SCENES
 """ + "\n\n".join(rows)
@@ -752,6 +843,8 @@ SCENES
         store = dict(project.data.get("scenes3d") or {})
         for sid in targets:
             spec = clean_spec(got[sid]) if sid in got else None
+            if spec and xv.project_look(project) == MODEL_WORLD:
+                spec = modelize(spec)
             if not spec or not spec["objects"]:
                 continue
             if spec != (store.get(sid) or {}).get("spec"):
@@ -831,14 +924,56 @@ def payload(project, compiled: dict, n: Optional[int] = None) -> list:
                 objs[-1]["aspect"] = round(max(1, int(pic.get("w") or 1)) / max(1, int(pic.get("h") or 1)), 4)
             if o.get("kind") == "model":            # its custom model, from the shared library
                 objs[-1]["model"] = models.get(_m3d().key_of(o.get("text") or "")) if models else None
+            # The story: where it goes on which words, and when it leaves (after it came in).
+            mv, last = [], t
+            for m in o.get("moves") or []:
+                mt = max(last + 0.3, when(m.get("at"), last + 1.0))
+                if mt < t1 - 0.2:
+                    mv.append({"t": round(mt, 3), **{k: m.get(k) for k in ("x", "z", "lift", "size", "turn")}})
+                    last = mt
+            if mv:
+                objs[-1]["moves"] = mv
+            if (o.get("leave") or "").strip():
+                lt = max(last + 0.4, when(o["leave"], t1))
+                if lt < t1 - 0.25:
+                    objs[-1]["leave"] = round(lt, 3)
+                    objs[-1]["leave_how"] = o.get("leave_how") or "shrink"
         links = [{"a": index[ln["from"]], "b": index[ln["to"]], "style": ln.get("style") or "dots",
                   "t": when(ln.get("at"), max(objs[index[ln["from"]]]["t"], objs[index[ln["to"]]]["t"]) + 0.3)}
                  for ln in spec.get("links") or [] if ln.get("from") in index and ln.get("to") in index]
         cams = [{"t": when(c.get("at"), t0), "focus": index.get(c.get("focus"), -1),
-                 "zoom": c.get("zoom") or 1, "orbit": c.get("orbit") or 0} for c in spec.get("camera") or []]
+                 "zoom": c.get("zoom") or 1, "orbit": c.get("orbit") or 0, "shot": c.get("shot") or "wide"}
+                for c in spec.get("camera") or []]
         cams = sorted([c for c in cams if c["t"] >= t0 - 0.01], key=lambda c: c["t"])
         if not cams or cams[0]["t"] > t0 + 0.01:
-            cams.insert(0, {"t": round(t0, 3), "focus": -1, "zoom": 1, "orbit": 0})
+            cams.insert(0, {"t": round(t0, 3), "focus": -1, "zoom": 1, "orbit": 0, "shot": "wide"})
+        if t1 - t0 < 3.0:
+            # A short scene (a 1.5-3 s hook card) has no time to build up: everything is there
+            # from the start, on its closest shot.
+            for ob in objs:
+                ob["t"] = round(t0, 3)
+                ob.pop("moves", None)
+                ob.pop("leave", None)
+            cams = [{**cams[-1], "t": round(t0, 3)}]
         out.append({"id": sid, "t0": round(t0, 3), "t1": round(t1, 3), "kicker": spec.get("kicker") or "",
-                    "title": spec.get("title") or "", "objects": objs, "links": links, "camera": cams})
+                    "title": spec.get("title") or "", "setting": spec.get("setting") or "site",
+                    "objects": objs, "links": links, "camera": cams})
+    # One world: a thing in two back-to-back scenes travels over (user, 2026-12-03: "the truck
+    # driving from scene to scene"): the same model (or the same kit kind and label) is carried.
+    def same(a: dict, b: dict) -> bool:
+        if a.get("kind") != b.get("kind"):
+            return False
+        if a.get("kind") == "model":
+            return _m3d().key_of(a.get("text") or "") == _m3d().key_of(b.get("text") or "")
+        return bool(a.get("label")) and (a.get("label") or "").lower() == (b.get("label") or "").lower()
+    for prev, cur in zip(out, out[1:]):
+        if abs(cur["t0"] - prev["t1"]) >= 0.25:
+            continue
+        used = set()
+        for ob in cur["objects"]:
+            for i, pb in enumerate(prev["objects"]):
+                if i not in used and pb.get("leave") is None and same(ob, pb):
+                    ob["carry"] = i
+                    used.add(i)
+                    break
     return out

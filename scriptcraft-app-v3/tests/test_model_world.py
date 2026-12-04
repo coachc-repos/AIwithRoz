@@ -119,7 +119,7 @@ def check_render() -> None:
     def dark(r, g, b):          # the plate and the rocket's dark parts
         return r < 60 and g < 64 and b < 70
     assert count(board, sand) < 1500, ("the slide fills the frame: no sand world around it", count(board, sand))
-    assert count(scene, sand) > 4000, count(scene, sand)
+    assert count(scene, sand) > 2500, count(scene, sand)        # the things fill more of the frame since 2026-12-03
     assert count(scene, terracotta) > 60, count(scene, terracotta)
     assert count(scene, dark) > 800, "the dark stat plate and the rocket"
     board.save(folder / "board.png")

@@ -146,7 +146,10 @@ def check_ui() -> None:
                    "🎬 Scene type", "async function xvSceneType(sel)", "[['flat-slide', 'Slide'], ['flat-scene', '2D scene']]",
                    "is not built in 3D yet.", "Build it in 3D?", "Claude redraws ' + id + ' as '",
                    "feedback: fb, scope: 'slides', slides: [id]", "if (in3d) fd.append('spot', 'upper-left');",
-                   "use each scene’s 🎬 Scene type menu in the Scenes list: Slide, 2D scene or 3D scene."):
+                   "use each scene’s 🎬 Scene type menu in the Scenes list: Slide, 2D scene or 3D scene.",
+                   # Times in Central, and the picker shows when a video was last edited (2026-12-03).
+                   "const _XV_TZ = 'America/Chicago';", "_xvEsc(_xvProjectWhen(p) + ' · '",
+                   "return _xvWhen(edited) + ' CT (made ' + madeAt + ')';"):
         assert needle in ui, needle
     assert (ROOT / APPS[0] / "templates/index.html").read_bytes() == (ROOT / APPS[1] / "templates/index.html").read_bytes()
     print("ok    the Scenes tab: each scene's type (Slide, 2D scene, 3D scene); a 3D build or a redraw asks first; a "

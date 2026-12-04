@@ -509,9 +509,13 @@ body.look-model-world #s3d-labels .s3d-pill { border-radius: 3px; background: #f
     color: #22262b; font-size: 26px; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase;
     padding: 10px 20px 9px; }
 body.look-model-world #s3d-cap { background: #23272c; border-left: 0; border-radius: 4px;
-    box-shadow: 0 10px 26px rgba(60, 45, 20, 0.22); }
-body.look-model-world #s3d-cap .k { color: #e8a07e; }
-body.look-model-world #s3d-cap .t { color: #f4efe6; text-transform: uppercase; letter-spacing: 0.01em; }
+    box-shadow: 0 10px 26px rgba(60, 45, 20, 0.22);
+    /* A lower third, small and in the corner: the scene's things are the picture (user, 2026-12-03:
+       the plaque covered the report beside it). */
+    left: 64px; bottom: 56px; max-width: 700px; padding: 14px 22px 16px; }
+body.look-model-world #s3d-cap .k { color: #e8a07e; font-size: 17px; margin-bottom: 6px; }
+body.look-model-world #s3d-cap .t { color: #f4efe6; text-transform: uppercase; letter-spacing: 0.01em; font-size: 36px; }
+body.look-model-world #s3d-labels .s3d-pill { font-size: 22px; padding: 8px 16px 7px; }
 """
 
 

@@ -76,6 +76,29 @@ def check_clean() -> None:
     print("ok    a model is clamped: known shapes, real sizes, a hex colour, at most 64 copies a part and 600 pieces")
 
 
+def check_sizes() -> None:
+    """Real sizes (2026-12-03: a brake pedal stood as tall as a building): one Claude call; each model
+    gets a stage span from its real size (small things stay readable), asked once."""
+    m3d.save("Test pedal", dict(m3d.clean_model(RED_THING, "Test pedal")))
+    m3d.save("Test tower", dict(m3d.clean_model(RED_THING, "Test tower")))
+    asked = []
+    keep = xv.claude_call
+    xv.claude_call = lambda client, blocks, **k: asked.append(blocks[0]["text"]) or {
+        "text": json.dumps({"things": [{"name": "Test pedal", "meters": 0.25}, {"name": "Test tower", "meters": 120}]}),
+        "usage": {"output_tokens": 20}, "stop_reason": "end_turn"}
+    try:
+        got = m3d.size_models(object(), ["Test pedal", "Test tower"])
+    finally:
+        xv.claude_call = keep
+    assert len(asked) == 1 and got["Test pedal"] == 0.25 and got["Test tower"] == 120
+    assert m3d.load("Test pedal")["span"] == 1.0 and m3d.load("Test tower")["span"] == m3d.stage_span(120) > 2.0
+    assert m3d.stage_span(1.75) < m3d.stage_span(4.5) < m3d.stage_span(50) <= 2.6 and m3d.stage_span(0.01) == 1.0
+    assert m3d._record("Test pedal")["sized"] is True
+    for nm in ("Test pedal", "Test tower"):
+        m3d._path(nm).unlink()
+    print("ok    real sizes: one Claude call, a pedal stays readable, a rocket stands tall, each model asked once")
+
+
 def check_library_and_design() -> None:
     calls = []
 
@@ -90,6 +113,8 @@ def check_library_and_design() -> None:
                 "stop_reason": "end_turn"}
     keep = xv._claude_stream
     xv._claude_stream = fake_stream
+    keep_size = m3d.size_models
+    m3d.size_models = lambda client, names, cancel=None: {}     # its own check (check_sizes)
     logs = []
     try:
         specs = [{"kicker": "Starbase", "title": "The tower", "objects": [
@@ -105,6 +130,7 @@ def check_library_and_design() -> None:
         assert len(calls) == 5, "redo makes it again (the broken one is retried too)"
     finally:
         xv._claude_stream = keep
+        m3d.size_models = keep_size
     lib = m3d.library()
     assert [x["key"] for x in lib] == ["big-red-test-crate"] and lib[0]["parts"] == 4
     assert (Path(_CH) / "models3d" / "big-red-test-crate.json").is_file()
@@ -549,6 +575,7 @@ if __name__ == "__main__":
     m3d.meshy_key = lambda: ""          # web_gui pointed it at the (test) saved key
     m3d.xai_key = lambda: ""            # ... and the xAI key at the real one: no Grok calls in tests
     check_clean()
+    check_sizes()
     check_library_and_design()
     check_scene_writer()
     check_page()

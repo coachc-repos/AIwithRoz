@@ -279,7 +279,7 @@ MESHY_POLYCOUNT = 30000            # triangles after remeshing (Meshy's default)
 MESHY_TEX_PX = 1024                # the base colour texture, longest side, as a JPEG
 MESHY_WAIT = 20 * 60               # give up on one task after this
 MESHY_THREADS = 4                  # Meshy's Pro plan runs 10 tasks at a time
-MESHY_MAX_PER_BUILD = 8            # at most this many new Meshy models per build (the rest: Claude parts)
+MESHY_MAX_PER_BUILD = 24           # at most this many new Meshy models per build (every thing is a model in Model world)
 MESHY_COOL = 24 * 3600             # a thing Meshy failed on is not tried again for a day (unless redone)
 MESHY_CREDITS = 30
 MAX_VERTS = 250000
@@ -846,6 +846,46 @@ def _meshy_failed(name: str, why: str) -> None:
                                                "meshy_failed_at": time.time()}, indent=1), encoding="utf-8")
 
 
+# Real sizes (user, 2026-12-03: a car brake pedal stood as tall as a building): one short Claude
+# call gives each model's real largest dimension, squeezed onto the stage so small things stay
+# readable beside signs and logos (a pedal or a clock 1.0, a person 1.35, a car 1.5, a building
+# 2.15, a rocket 2.2 stage units); the scene's own size still makes the hero bigger.
+SIZE_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["things"],
+               "properties": {"things": {"type": "array", "items": {
+                   "type": "object", "additionalProperties": False, "required": ["name", "meters"],
+                   "properties": {"name": {"type": "string"}, "meters": {"type": "number"}}}}}}
+
+
+def stage_span(meters: float) -> float:
+    return round(max(1.0, min(2.6, 1.25 + 0.45 * math.log10(max(0.05, float(meters or 1))))), 3)
+
+
+def size_models(client, names: list, cancel=None) -> dict:
+    """{name: meters} for these things (one Claude call); each record gets its stage span."""
+    names = [n for n in dict.fromkeys(names) if n][:60]
+    if not names or client is None:
+        return {}
+    import explainer_video as xv
+    text = ("For each thing below, give its real largest dimension in meters (height for a person or "
+            "a tower, length for a vehicle, width for a desk), as it is in the real world.\n"
+            + "\n".join(f"- {n}" for n in names))
+    res = xv.claude_call(client, [{"type": "text", "text": text}], max_tokens=4000, schema=SIZE_SCHEMA, cancel=cancel)
+    got = {}
+    for row in (json.loads(res["text"]).get("things") or []):
+        name = str(row.get("name") or "").strip()
+        k = key_of(name)
+        match = next((n for n in names if key_of(n) == k), None)
+        if match:
+            got[match] = max(0.02, min(500.0, float(row.get("meters") or 1)))
+    with _LOCK:
+        for name in names:                       # asked once, whatever came back
+            if _record(name) is not None:
+                m = got.get(name)
+                save(name, {"sized": True, **({"meters": m, "span": stage_span(m)} if m else {})})
+    got["_usage"] = res.get("usage") or {}
+    return got
+
+
 def ensure_models(client, specs: list, status: Callable = lambda *a, **k: None,
                   log: Callable = lambda *a, **k: None, cancel=None, redo: Optional[set] = None) -> dict:
     """Make every model these specs use that the library does not have yet (or the keys in
@@ -921,6 +961,16 @@ def ensure_models(client, specs: list, status: Callable = lambda *a, **k: None,
                 except Exception as e:  # noqa: BLE001 - the scene still shows, with a plain stand-in
                     failed[nm] = str(e)[:200]
                     log(f"⚠️ 3D model of {nm} not made: {str(e)[:160]}", "warning")
+    # Every model of these scenes gets its real size once.
+    unsized = [nm for _, (nm, _ctx) in want.items() if not (_record(nm) or {}).get("sized") and load(nm) is not None]
+    if unsized and client is not None and not (cancel is not None and cancel.is_set()):
+        try:
+            sized = size_models(client, unsized, cancel)
+            if sized.get("_usage"):
+                usage.append(sized["_usage"])
+            log(f"📏 Real sizes for {len(sized) - 1} 3D model(s)")
+        except Exception as e:  # noqa: BLE001 - they keep the size their shape suggests
+            log(f"⚠️ 3D model sizes not set: {str(e)[:160]}", "warning")
     return {"made": made, "failed": failed, "usage": usage, "meshy": meshy_made}
 
 

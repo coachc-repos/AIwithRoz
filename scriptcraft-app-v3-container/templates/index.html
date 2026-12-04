@@ -13702,7 +13702,19 @@ Thank you for watching!`;
         function _xvQ() { return 'title=' + encodeURIComponent(_xv.title); }
         function _xvEsc(v) { return escapeHtml(String(v === undefined || v === null ? '' : v)); }
         function _xvFmt(s) { s = Math.max(0, Math.round(s || 0)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }
-        function _xvWhen(ts) { return ts ? new Date(ts * 1000).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : ''; }
+        // Times in Central (user, 2026-12-03: "make sure the time is central time"), on any device.
+        const _XV_TZ = 'America/Chicago';
+        function _xvWhen(ts) { return ts ? new Date(ts * 1000).toLocaleString([], { timeZone: _XV_TZ, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : ''; }
+        function _xvDay(ts) { return new Date(ts * 1000).toLocaleDateString([], { timeZone: _XV_TZ }); }
+        // A video in the picker: when it was last edited (the time that moves), and when it was made.
+        // It used to show only when it was made, which read as the wrong time (3:50 PM at 6:50 PM).
+        function _xvProjectWhen(p) {
+            const made = +p.created || 0, edited = +p.updated || 0;
+            if (!edited || edited - made < 90) return _xvWhen(made) + ' CT';
+            const madeAt = _xvDay(made) === _xvDay(edited)
+                ? new Date(made * 1000).toLocaleTimeString([], { timeZone: _XV_TZ, hour: 'numeric', minute: '2-digit' }) : _xvWhen(made);
+            return _xvWhen(edited) + ' CT (made ' + madeAt + ')';
+        }
         function _xvStatus(html, color) { const el = document.getElementById('xvStatus'); el.style.color = color || '#94a3b8'; el.innerHTML = html; }
         function _xvApi(rest) { return '/api/explainer/' + encodeURIComponent(_xv.pid) + rest; }
         async function _xvPost(path, body) {
@@ -13803,7 +13815,7 @@ Thank you for watching!`;
             }
             if (d.model) document.getElementById('xvModel').textContent = d.model;
             sel.innerHTML = '<option value="">➕ New explainer video…</option>' + d.projects.map(p =>
-                '<option value="' + _xvEsc(p.id) + '">' + _xvEsc(_xvWhen(p.created) + ' · ' + (p.test ? '🧪 test · ' : '') + (p.presenter ? '🧑‍💼 · ' : '')
+                '<option value="' + _xvEsc(p.id) + '">' + _xvEsc(_xvProjectWhen(p) + ' · ' + (p.test ? '🧪 test · ' : '') + (p.presenter ? '🧑‍💼 · ' : '')
                 + (p.current ? 'v' + p.current + ' · ' + p.slides + ' slides' : (p.status || 'not built yet'))
                 + (p.voiceover ? ' · ' + p.voiceover.replace(/^.*_elevenlabs_/i, '') : '')) + '</option>').join('');
             const want = pick !== undefined ? pick : (d.projects[0] ? d.projects[0].id : '');
@@ -15808,7 +15820,7 @@ Thank you for watching!`;
         function _xvLookName(k) { return _XV_LOOK_NAMES[k] || k || 'Look'; }
         function _xvLookWhen(t) {
             const d = new Date((+t.created || 0) * 1000);
-            return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) + ', ' + d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+            return d.toLocaleDateString(undefined, { timeZone: _XV_TZ, month: 'short', day: 'numeric' }) + ', ' + d.toLocaleTimeString(undefined, { timeZone: _XV_TZ, hour: 'numeric', minute: '2-digit' });
         }
         function _xvLookUrl(t) { return _xvApi('/file?' + _xvQ() + '&path=' + encodeURIComponent(t.path) + '&v=' + Math.round(+t.created || 0)); }
         function xvSyncLookBox() {

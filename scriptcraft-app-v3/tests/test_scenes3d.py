@@ -405,7 +405,7 @@ def check_revise_3d() -> None:
     assert res["changed"] == ["s02"] and "s02" in res["message"], res
     rec = p.data["scenes3d"]["s02"]
     assert rec["src"] == srcs["s02"] and rec["edited"].startswith("Zoom out") and rec["made"] > 100.0
-    assert rec["spec"]["camera"] == [{"at": "start", "focus": "all", "zoom": 1.0, "orbit": 0.0}], rec["spec"]["camera"]
+    assert rec["spec"]["camera"] == [{"at": "start", "focus": "all", "zoom": 1.0, "orbit": 0.0, "shot": "wide"}], rec["spec"]["camera"]
     assert next(o for o in rec["spec"]["objects"] if o["key"] == "cloud")["x"] == 0.5
     assert s3d.summary(p)["stamp"] > 100.0 and s3d.slide_status(p)["s02"] == "built"
     content = calls[0]

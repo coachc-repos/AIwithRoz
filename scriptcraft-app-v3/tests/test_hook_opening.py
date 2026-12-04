@@ -48,20 +48,23 @@ def check_plan() -> None:
     assert xv.hook_slide_ids(sl) == {"s01", "s02", "s03"}
     ev = {e["id"]: e for e in xv.plan_slide_transitions(sl)}
     assert ev["s01"]["style"] == "slam" and ev["s01"]["reason"] == "hook-open", "the video comes in on the slam"
-    assert ev["s02"]["style"] in xv.HOOK_CYCLE and ev["s03"]["style"] in xv.HOOK_CYCLE, ev
-    assert ev["s02"]["style"] != ev["s03"]["style"] and ev["s02"]["reason"] == "hook" and ev["s02"]["dur_key"] == "short"
+    assert ev["s02"]["style"] == "" and ev["s02"]["blocked"] == "spacing", ("every other card: a plain cut", ev["s02"])
+    assert ev["s03"]["style"] in xv.HOOK_CYCLE and ev["s03"]["reason"] == "hook" and ev["s03"]["dur_key"] == "short", ev["s03"]
     assert all(e["style"] != "slam" for k, e in ev.items() if k != "s01"), "the slam is the entrance's own"
-    # Twelve hook cards (the user's video, 2026-12-03): one slam, then varied quick cuts.
+    # Twelve hook cards (the user's video, 2026-12-03): one slam, then a quick transition every
+    # other card ("only one transition every other scene card given the pace"), never the same twice.
     cards = [{"id": f"h{i:02d}", "t0": i * 2.0, "t1": i * 2.0 + 2, "kind": "hook-card"} for i in range(12)]
     cards.append({"id": "c1", "t0": 24.0, "t1": 30.0, "kind": "chapter"})
     styles = [e["style"] for e in xv.plan_slide_transitions(cards)][:12]
     assert styles[0] == "slam" and styles.count("slam") == 1, styles
-    assert all(a != b for a, b in zip(styles, styles[1:])) and len(set(styles[1:])) >= 6, styles
+    assert [bool(x) for x in styles] == [True, False] * 6, ("a transition on every other card", styles)
+    used = [x for x in styles[1:] if x]
+    assert all(x in xv.HOOK_CYCLE for x in used) and len(set(used)) == len(used), used
     # A first chapter card two minutes in: the opening still ends at 30 s (it used to run two minutes).
     late = [{"id": f"l{i:02d}", "t0": i * 5.0, "t1": i * 5.0 + 5, "kind": "slide"} for i in range(24)]
     late.append({"id": "c1", "t0": 120.0, "t1": 126.0, "kind": "chapter"})
     assert xv.hook_slide_ids(late) == {f"l{i:02d}" for i in range(6)}, sorted(xv.hook_slide_ids(late))
-    assert sum(1 for e in xv.plan_slide_transitions(late) if e["reason"] == "hook") == 5
+    assert sum(1 for e in xv.plan_slide_transitions(late) if e["reason"] == "hook") == 2     # l02 and l04
     off = {e["id"]: e["style"] for e in xv.plan_slide_transitions(sl, mode="off")}
     assert not off["s01"] and not off["s02"], "off means off"
     picked = {e["id"]: e for e in xv.plan_slide_transitions(sl, gaps={"s01>s02": {"fx": "pixel", "dur": "normal"}})}
@@ -77,8 +80,9 @@ def check_plan() -> None:
     assert "The opening is the fastest, busiest part of the video" in xv.SYSTEM_PROMPT
     src = (ROOT / APPS[0] / "explainer_video.py").read_text(encoding="utf-8")
     assert src.count("the opening, before the first chapter card: 1.5 to 3 seconds each, never static") == 2
-    print("ok    the opening: the video slams in from the dark, then quick varied cuts (never twice in a row, never "
-          "a slam), within the first 30 s; off turns it off; a hand-picked cut wins; 1.5 to 3 second slides that move")
+    print("ok    the opening: the video slams in from the dark, then a quick transition every other card (never "
+          "the same twice, never a slam), plain cuts between, within the first 30 s; off turns it off; a hand-picked "
+          "cut wins; 1.5 to 3 second slides that move")
 
 
 def make_project(root: Path):
@@ -102,7 +106,7 @@ def check_render(out: Path) -> None:
     p = make_project(Path(tempfile.mkdtemp(prefix="hook-open-")))
     comp = p.compile()
     meta = {m["id"]: m for m in comp["slides"]}
-    assert meta["s01"]["fx"] == "slam" and meta["s02"]["fx"] in xv.HOOK_CYCLE and meta["s03"]["fx"] != "slam", meta
+    assert meta["s01"]["fx"] == "slam" and not meta["s02"]["fx"] and meta["s03"]["fx"] != "slam", meta
     assert meta["s01"]["hook"] and meta["s02"]["hook"] and not meta["s04"]["hook"]
     assert 'data-beat="hook"' in comp["html"].split('id="s03"')[0] and 'data-beat="hook"' not in comp["html"].split('id="s03"')[1]
     page = out / "opening.html"
@@ -112,7 +116,7 @@ def check_render(out: Path) -> None:
     dur1, dur2 = meta["s01"]["fx_dur"], meta["s02"]["fx_dur"]
     times = {"dark": 0.02, "flash1": 0.24 * dur1, "landed1": dur1 + 0.05, "push1": s2 - 0.1, "cut0": s2 - 0.01,
              "cut1": s2 + 0.012, "pre2": s2 + 0.12 * dur2, "flash2": s2 + 0.24 * dur2, "land2": s2 + 0.5 * dur2,
-             "landed2": s2 + dur2 + 0.3, "body": s4 + 1.2}
+             "landed2": s2 + dur2 + 0.9, "body": s4 + 1.2}
     shots, tf = {}, {}
 
     async def go():
@@ -138,11 +142,15 @@ def check_render(out: Path) -> None:
     def scale_of(v):
         m = _re.search(r"scale\(([\d.]+)\)", v or "")
         return float(m.group(1)) if m else 1.0
-    a0 = scale_of(tf["cut0"][0])
-    assert a0 < 1.02, ("the push eases back before a cut that is not a slam", a0)
+    # One steady push across the opening (2026-12-03: it pulsed, in and out on every card): the
+    # next card goes on from where the last one was, and it only grows.
+    p1, a0, a2 = scale_of(tf["push1"][0]), scale_of(tf["cut0"][0]), scale_of(tf["landed2"][1])
+    assert 1.0 < p1 <= a0 + 0.001 and a2 >= a0 - 0.002 and a2 < 1.06, ("a steady push, no reset at the cut", p1, a0, a2)
     assert float(tf["landed2"][3]) > 0.5, ("the next slide comes up on its quick cut", tf["landed2"])
+    js = (ROOT / APPS[0] / "static/explainer/runtime.js").read_text(encoding="utf-8")
+    assert "HOOK_HIT" not in js and "function hookSpan()" in js, "no punch on each reveal"
     print(f"ok    opening render: dark start {lum['dark']:.0f}, the slam's flash {lum['flash1']:.0f}, then a "
-          f"{meta['s02']['fx']} cut; the slides push in ({tf['push1'][0]}), none after the chapter card; frames in {out}")
+          f"plain cut; the slides push in ({tf['push1'][0]}), none after the chapter card; frames in {out}")
 
 
 def check_sources() -> None:

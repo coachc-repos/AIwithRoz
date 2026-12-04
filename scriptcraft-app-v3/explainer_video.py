@@ -3319,8 +3319,9 @@ TRANSITION_STYLES = ("glitch", "paint", "warp", "pixel", "lightleak", "burn", "s
 # never used anywhere else.
 HOOK_STYLE = "slam"
 # The rest of the opening's slides change on quick, varied cuts, never the same twice in a
-# row (user 2026-12-03, a bug: "all of the transitions got set to slam" in the opening).
-# Only the snappy styles: a hook card is 1.5-3 s.
+# row (user 2026-12-03, a bug: "all of the transitions got set to slam" in the opening), and
+# only every other card ("only one transition every other scene card given the pace"): the
+# cards between are plain cuts. Only the snappy styles: a hook card is 1.5-3 s.
 HOOK_CYCLE = ("glitch", "shatter", "zoom", "lightspeed", "pixel", "split", "warp", "lightleak")
 SLIDE_FX_CHOICES = ("auto", "none") + TRANSITION_STYLES
 GAP_DURS = ("short", "normal", "long")
@@ -3808,7 +3809,8 @@ def plan_slide_transitions(slides: list, *, mode: str = "full", overrides: Optio
     hook_ids = hook_slide_ids(slides)
     events, last, counts = [], -10 ** 6, {}
     real = None       # the last slide that is not the intro, the end clip or a video slide
-    hook_n, hook_prev = 0, ""      # the opening's cuts so far, and the last one's style
+    hook_n, hook_prev = 0, ""      # the opening's transitions so far, and the last one's style
+    hook_k = 0                     # the opening's cards so far (the first slams in)
     for i, slide in enumerate(slides or []):
         prev = slides[i - 1] if i else None
         frm = (prev or {}).get("id") or ""
@@ -3828,6 +3830,10 @@ def plan_slide_transitions(slides: list, *, mode: str = "full", overrides: Optio
         if (slide.get("id") in hook_ids and not manual and mode != "off"
                 and not enters_demo_clip(slide, demo_ids)
                 and not any(r in _HARD_REASONS and r != "chapter" for r in reasons)):
+            hook_k += 1
+            if i > 0 and hook_k % 2 == 0:      # every other card: a plain cut (the pace)
+                events.append(_blank_event(slide, i, reasons + ["hook"], "spacing", frm))
+                continue
             if i == 0:                         # the video comes in on the slam, from black
                 style, reason, dur_key = HOOK_STYLE, "hook-open", "normal"
             else:                              # then quick, varied cuts, never twice in a row
@@ -11526,7 +11532,7 @@ def write_page(project: Project, compiled: dict, mode: str, name: str) -> Path:
 
 
 STAGE_EDGE_TRIM = 1.0     # seconds of a presenter or clip stretch that only trims a 3D scene's edge
-STAGE_SCENE_MIN = 2.0     # a 3D scene shorter than this after trimming stays flat
+STAGE_SCENE_MIN = 1.0     # a 3D scene shorter than this after trimming stays flat (a 1.5 s hook card can be 3D, 2026-12-03)
 
 
 def spans_minus(spans: list, cut: list) -> list:
