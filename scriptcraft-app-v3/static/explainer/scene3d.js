@@ -4726,27 +4726,40 @@
             (b.moves || []).forEach(function (m) { best = Math.min(best, Math.hypot((+m.x || 0) - ax, (+m.z || 0) - az)); });
             return best;
         };
+        // Over its thing: its own small offset when it stood on it, else just beside its top.
+        var attach = function (th, base, baseItem, d0) {
+            var a = th.root, floats = a.p0.lift > 0.05;
+            th.onto = base;
+            th.baseItem = baseItem;
+            th.beside = d0 >= 0.36;
+            th.off = th.beside ? [clamp(baseItem.r, 0.5, 1.6) + clamp(a.r, 0.3, 0.7) + 0.1, 0.3]
+                : [(+a.o.x || 0) - (+baseItem.o.x || 0), (+a.o.z || 0) - (+baseItem.o.z || 0)];
+            th.lift = !floats ? null : th.beside ? clamp(a.p0.lift, 0.9, 1.5) : Math.min(2.7, Math.max(a.p0.lift, baseItem.top + 0.4));
+        };
         threads.forEach(function (th) {
-            var a = th.root, floats = a.p0.lift > 0.05, base = null, bestD = 1e9;
+            var a = th.root, floats = a.p0.lift > 0.05, base = null, bestD = 1e9, at = null;
             if (isThing(a) && !floats) { free.push(th); return; }
             threads.forEach(function (tb) {
                 if (tb === th) return;
                 var b = tb.items.filter(function (x) { return x.d === a.d; })[0];
                 if (!b || !isThing(b) || b.p0.lift > 0.05) return;
                 var dd = near(a, b);
-                if (dd < bestD && (floats || dd < 0.36)) { bestD = dd; base = tb; th.baseItem = b; }
+                if (dd < bestD && (floats || dd < 0.36)) { bestD = dd; base = tb; at = b; }
             });
             if (!base) { free.push(th); return; }
-            th.onto = base;
-            // Over its thing: its own small offset when it stood on it, else just beside its top.
-            th.beside = bestD >= 0.36;
-            th.off = th.beside ? [clamp(th.baseItem.r, 0.5, 1.6) + clamp(a.r, 0.3, 0.7) + 0.1, 0.3]
-                : [(+a.o.x || 0) - (+th.baseItem.o.x || 0), (+a.o.z || 0) - (+th.baseItem.o.z || 0)];
-            th.lift = !floats ? null : th.beside ? clamp(a.p0.lift, 0.9, 1.5) : Math.min(2.7, Math.max(a.p0.lift, th.baseItem.top + 0.4));
+            th.nearD = bestD;
+            attach(th, base, at, bestD);
         });
-        threads.forEach(function (th) { if (th.onto) (th.onto.onto || th.onto).kids.push(th); });
         // The line grows beat by beat: each thing takes the next spot when the story first names
-        // it, and keeps it.
+        // it, and keeps it. The story only ever goes on along the line (user, 2026-12-04: "the camera
+        // moves a bit too much and too quickly ... the hook section is where this is most apparent":
+        // most of its travel there was running back along the desk to an early thing for one mark,
+        // then forward again). So when a mark comes for a thing that the line has left two spots or
+        // more behind:
+        // - a mark that lands ON the thing (a cross on the calendar) names the thing again: one more
+        //   of it pops up at the end of the line, where the story is, with the mark on it; the
+        //   first one stays where it stands;
+        // - a mark that only floats beside it (a logo, a bubble) floats beside the newest thing.
         var line = [], lineT = [], beatOf = function (d) { return pl.ds.indexOf(d); };
         pl.ds.forEach(function (d, bi) {
             var todo = free.filter(function (th) { return th.root.d === d; });
@@ -4755,13 +4768,33 @@
                 // Its spot is as wide as it ever gets (a move may grow it a little).
                 var grows = th.items.some(function (it) { return it.moves; });
                 th.rr = clamp(th.r * (grows ? MOVE_GROW : 1) + (grows ? MOVE_SIDE : 0), 0.5, 1.8);
-                // Room on its right for what floats beside it.
-                th.pad = th.kids.some(function (k) { return k.beside; }) ? 1.3 : 0;
                 th.segs = [{ beat: bi, slot: line.length }];
                 line.push(th);
                 lineT.push(th.t);
             });
+            threads.filter(function (k) { return k.onto && k.root.d === d; }).sort(function (a, b) { return a.t - b.t; }).forEach(function (kid) {
+                var base = kid.onto;
+                if (!base.segs || !line.length || line.length - 1 - base.segs[base.segs.length - 1].slot < 2) return;      // still close by
+                if (kid.beside) {
+                    var latest = line[line.length - 1];
+                    attach(kid, latest, latest.items.filter(function (x) { return x.d === d; })[0] || latest.items[latest.items.length - 1], kid.nearD);
+                    return;
+                }
+                var head = base.items.filter(function (x) { return x.d === d; })[0];
+                if (!head) return;
+                // From this beat on it is one more of the thing: it pops up on the mark's words, and the one before stays.
+                if (head.prev) head.prev.next = null;
+                head.prev = null;
+                head.carry = null;
+                head.popT = Math.max(beatStart(d), kid.t - 0.25);
+                base.segs.push({ beat: bi, slot: line.length });
+                line.push(base);
+                lineT.push(kid.t);
+            });
         });
+        threads.forEach(function (th) { if (th.onto) th.onto.kids.push(th); });
+        // Room on a thing's right for what floats beside it.
+        free.forEach(function (th) { th.pad = th.kids.some(function (k) { return k.beside; }) ? 1.3 : 0; });
         var xs = [], x = 0;
         line.forEach(function (th, i) {
             if (i) x += line[i - 1].rr + (line[i - 1].pad || 0) + th.rr + SLOT_GAP;
@@ -5026,6 +5059,14 @@
     }
     // When a beat starts.
     function beatStart(d) { return d.cutIn != null ? d.cutIn : d.sc.t0; }
+    // When a thing pops up: when the story names the first of its chain (a thing named again far
+    // along the line is one more of it, with its own time).
+    function popTime(it) {
+        if (it.pop0 != null) return it.pop0;
+        var h = it;
+        while (h.prev) h = h.prev;
+        return (it.pop0 = h.popT != null ? h.popT : h.t);
+    }
     // Model world: where a thing stands at time t. The beat that has it now settles it, in the time
     // of a beat's glide, from how the beat before left it (a function of the time alone: every render
     // worker draws the same frame).
@@ -5072,7 +5113,7 @@
                 if (MW && d.place) {
                     // One thing, one life: hidden until the story names it, then the beat that has it
                     // now shows it; a beat that leaves it out leaves it standing as it was.
-                    it.holder.visible = !bare && (it.carry ? true : now >= te - 0.02) && !(it.next && now >= beatStart(it.next.d));
+                    it.holder.visible = !bare && (it.carry ? true : now >= popTime(it) - 0.02) && !(it.next && now >= beatStart(it.next.d));
                 } else {
                     var gone = (it.leaveT != null && t >= it.leaveT + LEAVE_S)
                         || (it.carriedOut && d.cutOut != null && t >= d.cutOut);
@@ -5133,7 +5174,7 @@
                 inner.position.set(0, 0, 0);
                 inner.rotation.set(0, 0, 0);
                 inner.scale.set(1, 1, 1);
-                var p = MW ? popUp(t, it.thread ? it.thread.t : te) : it.carry ? 1 : arrive(t, te, te + 0.62);
+                var p = MW ? popUp(t, it.thread ? popTime(it) : te) : it.carry ? 1 : arrive(t, te, te + 0.62);
                 if (MW) {
                     // Every thing comes the same way: it pops up, smoothly, where it will stand.
                     if (o.enter !== 'grow' || !it.made.bars) {
@@ -5398,7 +5439,24 @@
     // (CAM_SMOOTH seconds each side), worked out exactly, not sampled: a pose comes in and goes out
     // with the window, so position and speed never jump, however short the beats are. The slow
     // push and drift inside a shot go through the same average.
-    var CAM_SMOOTH = 1.1;
+    // A calmer camera (user, 2026-12-04: "the camera moves a bit too much and too quickly -- try to slow it
+    // down and don't move quite as much (the hook section is where this is most apparent)"): the window is
+    // wider than it was (1.1 s), and wider still where the shots come fast. With several short beats under
+    // it the camera rests near the middle of them and drifts on, it does not run to each one and back.
+    var CAM_SMOOTH = 1.45, CAM_SLOW = 2.9, CAM_CALM = 1.25, CAM_NEAR = 2.3;
+    // The window at time t: CAM_SMOOTH where shots are long, up to CAM_SLOW where their changes crowd
+    // (each change counts by how near it is in time, smoothly, so the window itself never jumps).
+    function camWindow(segs, t) {
+        var busy = 0;
+        for (var i = 1; i < segs.length; i++) {
+            // (the steps from one group of lines to the next on an article's page are one calm reading, not changes)
+            if (segs[i].st.shot === 'read' && segs[i - 1].st.shot === 'read') continue;
+            var u = (t - segs[i].t0) / CAM_NEAR;
+            busy += Math.exp(-u * u);
+        }
+        var over = Math.log(1 + Math.exp(4 * (busy - 1))) / 4;            // 0 below one change nearby, then rising
+        return CAM_SMOOTH + (CAM_SLOW - CAM_SMOOTH) * (1 - Math.exp(-CAM_CALM * over));
+    }
     var READ_EL = 0.2, READ_FIT = 0.9;           // an article's shot: nearly level with the page, the page filling the height
     var READ_WIDE = 0.62, READ_NEAR = 0.2;        // on its lines: the page this much of the frame's width; lines this near (of the page's height) share a shot
     // An article page that stands in the run: the camera goes to it when it comes and stays until it
@@ -5455,17 +5513,17 @@
         return segs;
     }
     // How much of the smooth window (centred on t) lies before time x: 0..1, smooth.
-    function camCdf(x, t) {
-        var u = clamp((x - t) / CAM_SMOOTH, -1, 1);
+    function camCdf(x, t, win) {
+        var u = clamp((x - t) / (win || CAM_SMOOTH), -1, 1);
         return 0.5 + u / 2 + Math.sin(Math.PI * u) / (2 * Math.PI);
     }
     function mwCamera(d, t) {
-        var sp = stage.spot, segs = camRun(d), n = segs.length;
+        var sp = stage.spot, segs = camRun(d), n = segs.length, win = camWindow(segs, t);
         var tx = 0, ty = 0, tz = 0, dist = 0, el = 0, yaw = 0, drop = 0, wsum = 0;
         for (var i = 0; i < n; i++) {
             var g = segs[i];
             // The first shot also stands for the time before the run, the last for the time after it.
-            var w = (i === n - 1 ? 1 : camCdf(g.t1, t)) - (i === 0 ? 0 : camCdf(g.t0, t));
+            var w = (i === n - 1 ? 1 : camCdf(g.t1, t, win)) - (i === 0 ? 0 : camCdf(g.t0, t, win));
             if (w <= 1e-6) continue;
             var P = g.st.pose || (g.st.pose = stopPose(g.d, g.st));
             var bu = clamp((t - g.t0) / Math.max(0.8, g.t1 - g.t0), 0, 1);
@@ -5486,15 +5544,26 @@
     // How much of the camera at time t is an article's reading shot: 0..1.
     function readShare(d, t) {
         if (!d || !d.place) return 0;
-        var segs = camRun(d), n = segs.length, sum = 0, all = 0;
+        var segs = camRun(d), n = segs.length, sum = 0, all = 0, win = camWindow(segs, t);
         for (var i = 0; i < n; i++) {
-            var w = (i === n - 1 ? 1 : camCdf(segs[i].t1, t)) - (i === 0 ? 0 : camCdf(segs[i].t0, t));
+            var w = (i === n - 1 ? 1 : camCdf(segs[i].t1, t, win)) - (i === 0 ? 0 : camCdf(segs[i].t0, t, win));
             if (w <= 1e-6) continue;
             all += w;
             if (segs[i].st.shot === 'read') sum += w;
         }
         return all > 0 ? sum / all : 0;
     }
+    // The shots of the run that plays at time t, for the checks: [{scene, t0, t1, shot, x, z, dist, things}].
+    window.__s3dShots = function (t) {
+        var cur = dioramas.length ? sceneState(t) : null;
+        if (!cur || !cur.d.place) return null;
+        return camRun(cur.d).map(function (g) {
+            var P = g.st.pose || (g.st.pose = stopPose(g.d, g.st));
+            return { scene: g.d.sc.id, t0: Math.round(g.t0 * 100) / 100, t1: Math.round(g.t1 * 100) / 100, shot: g.st.shot || 'wide',
+                     x: Math.round(P.target.x * 100) / 100, z: Math.round(P.target.z * 100) / 100, dist: Math.round(P.dist * 100) / 100,
+                     things: g.st.items.map(function (it) { return it.o.key || it.o.kind; }) };
+        });
+    };
     // The camera at time t of the scene playing then, for the checks: [eye x, y, z, at x, y, z] or null.
     window.__s3dCamera = function (t) {
         var cur = dioramas.length ? sceneState(t) : null;
@@ -5574,7 +5643,7 @@
             var lastD = here ? d.place.ds[d.place.ds.length - 1] : d;
             d.items.forEach(function (it) {
                 if (!it.pill) return;
-                var a = here ? (it.holder.visible ? ease(t, it.thread.t + 0.45, it.thread.t + 0.9)
+                var a = here ? (it.holder.visible ? ease(t, popTime(it) + 0.45, popTime(it) + 0.9)
                         * (lastD.cutOut != null ? 1 - ease(t, lastD.cutOut - 0.65, lastD.cutOut - 0.25) : 1) : 0)
                     : on && LOOK !== 'model-world' ? clamp((cur.w - 0.55) / 0.35, 0, 1) * (it.carry ? 1 : ease(t, it.t + 0.25, it.t + 0.6))
                     * (d.cutOut != null ? 1 - ease(t, d.cutOut - 0.65, d.cutOut - 0.25) : 1) : 0;

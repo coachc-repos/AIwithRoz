@@ -161,7 +161,15 @@ def check_places() -> None:
                    # then in again"): nothing stands early, nothing leaves, nothing travels or takes a new spot.
                    "on = curPl >= 0 && (d.place.n === curPl || d.place.n === curPl - 1) && now >= beatStart(d);",
                    "bare = curPl >= 0 && !on && d.place.n === curPl + 1 && d === d.place.ds[0];",
-                   "it.holder.visible = !bare && (it.carry ? true : now >= te - 0.02) && !(it.next && now >= beatStart(it.next.d));",
+                   "it.holder.visible = !bare && (it.carry ? true : now >= popTime(it) - 0.02) && !(it.next && now >= beatStart(it.next.d));",
+                   "function popTime(it)",
+                   # A calmer camera (user, 2026-12-04: "the camera moves a bit too much and too quickly -- try to slow it
+                   # down and don't move quite as much (the hook section is where this is most apparent)"): a wider
+                   # window, wider still where shots come fast; and the story only goes on along the line: a thing
+                   # named again far back is one more of it at the line's end, not a run back to the first one.
+                   "var CAM_SMOOTH = 1.45, CAM_SLOW = 2.9, CAM_CALM = 1.25, CAM_NEAR = 2.3;", "function camWindow(segs, t)",
+                   "head.popT = Math.max(beatStart(d), kid.t - 0.25);", "base.segs.push({ beat: bi, slot: line.length });",
+                   "window.__s3dShots = function (t) {",
                    "if (LOOK !== 'model-world' || B.samePlace) B.items.forEach(function (it) {",
                    "var POP_S = 1.35;", "function popUp(t, a)", "function mwPose(it, t)", "var leave = MW ? 0 : leaveOf(d, t, it.i);",
                    "leaveT: LOOK !== 'model-world' && isFinite(+o.leave)", "window.__s3dThings = function () {",
@@ -169,7 +177,7 @@ def check_places() -> None:
                    # back and forth ... it should move across a storyline", "no blank backgrounds"): one line in
                    # story order, a camera that follows it, a painted wall behind every plate; printed things typeset.
                    "function layoutPlace(pl)", "function layoutPlaces()", "function mwCamera(d, t)", "function beatStops(d)",
-                   "function camRun(d)", "function camCdf(x, t)", "var fit = fitPose(d, st.items, yaw, el, asp, true);",
+                   "function camRun(d)", "function camCdf(x, t, win)", "var fit = fitPose(d, st.items, yaw, el, asp, true);",
                    "function buildPath()", "window.__s3dPath = function (t)",
                    "function roadMats(setting)", "var ROAD_W = 3.0, ROAD_SLAB = 1.25, ROAD_SEG = 1.25, ROAD_END = 0.9, ROAD_TONE = 0.7;",
                    "var WIND_A = 1.05, WIND_L = 10.5;", "function windZ(pl, x)", "z: windZ(pl, xs[seg.slot] + shift) };",
@@ -310,6 +318,67 @@ def check_typeset() -> None:
           "a board keeps its whole phrase; the same key is the same thing from beat to beat")
 
 
+def check_named_again() -> None:
+    """The story only goes on along the line. A mark that lands on a thing the line has left two spots
+    or more behind names the thing again: one more of it pops up at the end of the line with the mark
+    on it, and the first one stays; the camera goes on to it and never runs back. A mark that only
+    floats beside a far-back thing floats beside the newest thing."""
+    if not xv.find_chrome():
+        print("skip  named again: no Chrome")
+        return
+    p = ts.FakeProject(ts.RAW)
+    p.data["film_look"] = "model-world"
+    p.data["scenes3d_pick"] = {"s02": "scene", "s03": "scene"}
+    srcs = s3d.scene_sources(p)
+    four = [o("cal", "calendar", -3.0, 0.4, 1.0, "", "2027", "+0.1"), o("rep", "whiteboard", -1.0, 0.4, 1.0, "", "One line", "+0.5"),
+            o("chart", "chart", 1.0, 0.4, 1.0, "", "A 3, B 5", "+0.9"), o("news", "newspaper", 3.0, 0.4, 1.0, "", "DELAYED", "+1.3")]
+    cross = {**o("x1", "cross", -3.0, 0.4, 1.0, "", "", "+0.3"), "lift": 1.8}             # ON the calendar, four spots back
+    coin = {**o("coin", "brand", -0.2, 1.5, 1.0, "", "", "+0.5"), "lift": 0.9, "logo": "openai"}      # floats beside the board, far back
+    a = {**DESK, "place": "desk", "objects": four, "camera": DESK["camera"][:1]}
+    b = {**DESK, "place": "desk", "objects": [dict(q) for q in four] + [cross, coin], "camera": DESK["camera"][:1]}
+    p.data["scenes3d"] = {"s02": {"src": srcs["s02"], "spec": s3d.clean_spec(a)}, "s03": {"src": srcs["s03"], "spec": s3d.clean_spec(b)}}
+    comp = p.compile()
+    sc = s3d.payload(p, comp)
+    assert len(sc) == 2 and sc[0].get("place") == sc[1].get("place") == "desk", [x.get("place") for x in sc]
+    folder = Path(tempfile.mkdtemp(prefix="story-again-"))
+    page = folder / "again.html"
+    page.write_text(xv.page_html(comp, mode="render", film_look="model-world", words=p.words, scenes3d=sc), encoding="utf-8")
+    t_late = sc[1]["t1"] - 0.08
+
+    async def go():
+        exe, hn = xv.find_chrome()
+        async with xv._Chrome(exe, hn) as ch:
+            await ch.open(page, 0.5)
+            await ch.frame(t_late)
+            a0, b0 = sc[0]["t0"], sc[1]["t1"]
+            return json.loads(await ch.evaluate(
+                "JSON.stringify({err: window.__err || '', layout: window.__s3dLayout(), things: window.__s3dThings(), shots: window.__s3dShots(%f),"
+                " cam: Array.from({length: %d}, function (_, i) { return window.__s3dCamera(%f + i / 30); })})" % (t_late, int((b0 - a0) * 30), a0)))
+    got = asyncio.run(go())
+    assert not got["err"], got["err"]
+    place = got["layout"][0]["things"]
+    cal = next(th for th in place if th["kind"] == "calendar")
+    assert cal["spots"] == [0, 4], ("named again: its first spot, and one more at the end of the line", cal["spots"])
+    assert all(len(th["spots"]) == 1 for th in place if th["kind"] != "calendar"), "everything else keeps its one spot"
+    cals = [th for th in got["things"] if th["key"] == "cal"]
+    assert len(cals) == 2 and {th["scene"] for th in cals} == {"s02", "s03"}, ("the first calendar stays, one more stands at the end", cals)
+    first, again = sorted(cals, key=lambda th: th["x"])
+    mark = next(th for th in got["things"] if th["key"] == "x1")
+    assert again["x"] - first["x"] > 3.0 and abs(mark["x"] - again["x"]) < 0.8, ("the mark is on the new one, at the end", first, again, mark)
+    newest = max((th for th in got["things"] if th["kind"] not in ("cross", "brand")), key=lambda th: th["x"])
+    coin_at = next(th for th in got["things"] if th["key"] == "coin")
+    assert 0 < coin_at["x"] - newest["x"] < 2.2, ("a mark that floats beside a far-back thing floats beside the newest thing", coin_at, newest)
+    # The camera goes on along the line: each shot is further along than the one before, and it never runs back.
+    xs = [g["x"] for g in got["shots"]]
+    assert xs == sorted(xs) and len(xs) >= 2, ("the shots go on along the line", xs)
+    at = [c[3] for c in got["cam"] if c]
+    back = sum(u - v for u, v in zip(at, at[1:]) if v < u)
+    speed = max(abs(v - u) * 30 for u, v in zip(at, at[1:]))
+    assert back < 0.15 and speed < 3.0, ("no run back, no rush", round(back, 3), round(speed, 3))
+    print("ok    named again: a mark on a thing far back along the line makes one more of it at the line's end (the first "
+          "stays); a mark that floats beside one floats beside the newest thing; the camera only goes on, slowly")
+
+
 def check_render(sc: list) -> None:
     js = (ROOT / APPS[0] / "static" / "explainer" / "scene3d.js").read_text(encoding="utf-8")
     for needle in ("function buildSet(setting, wide)", "function poseAt(it, t)", "var PLATE_W = 9.2, PLATE_D = 6.4;", "it.carry = from;",
@@ -438,5 +507,6 @@ if __name__ == "__main__":
     check_places()
     check_world_so_far()
     check_typeset()
+    check_named_again()
     check_render(sc)
     print("PASS  story scenes in one world")
