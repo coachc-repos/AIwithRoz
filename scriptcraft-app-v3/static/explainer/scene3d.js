@@ -2378,7 +2378,7 @@
     // A scene on a set of its own hides the whole shared world (terrain, blocks, the board,
     // props) and takes the set's sky; the world comes back for the next slide.
     var WORLD = null, WORLD_BG = undefined;
-    var SET_SKY = { lab: '#0b0f15', night: '#070b18', studio: '#e7e3dc', city: '#e9e4d8', site: '#ebe5d8',
+    var SET_SKY = { lab: '#12171e', night: '#070b18', studio: '#e7e3dc', city: '#e9e4d8', site: '#ebe5d8',
                     desk: '#8a6e57', notebook: '#e9e5dc', map: '#cfd6c4' };
     // One world (user, 2026-12-03: "these are all part of the same video with different scene
     // setups and animations that connect"): each place is a model base plate on one shared
@@ -2393,7 +2393,14 @@
     var MW_WIDE = 2.6;                           // but none wider than this on its plate
     var MW_PRINT = { sheet: 1, newspaper: 1, calendar: 1, whiteboard: 1, chart: 1, scoreboard: 1 };   // printed and drawn things read as things
     var MW_EL = 0.56;                            // the camera looks down on the plate: things in depth fill the frame
-    var SET_FAR = { studio: '#cfcbc3', lab: '#161c24', city: '#c9c2b4', night: '#161d31', site: '#dccdaa',
+    // The places are furniture in a room (user, 2026-12-04: "If this is going to be a desk, it should have
+    // like an edge or a shadow or a chair that kind of moves by, or legs of the desk itself, or some
+    // drawers, something to make it look more like the desk from the front"). The floor lies FLOOR_DROP
+    // under every plate; a desk has pedestals with drawers and chairs at its knee spaces, the other
+    // places a plain base. On a desk the camera sits a little lower and frames lower, so its front shows.
+    var FLOOR_DROP = 3.0;
+    var SET_CAM = { desk: { el: 0.45, drop: 0.11, far: 1.1 } }, CAM_PLAIN = { el: MW_EL, drop: 0.045, far: 1 };
+    var SET_FAR = { studio: '#cfcbc3', lab: '#3b424c', city: '#c9c2b4', night: '#161d31', site: '#dccdaa',
                     desk: '#4a2e1c', notebook: '#b99a78', map: '#8c9a6c' };
     var GROUND = null;
     // How long the camera takes to the scene `d` from the one before it.
@@ -2443,7 +2450,7 @@
         pack.scene.background = sky;
         GROUND.material.color.copy(far);
         var at = mix.a ? mix.a.pos.clone().lerp(mix.b.pos, mix.u) : mix.b.pos;
-        GROUND.position.set(at.x, mix.b.pos.y - 0.2 * stage.spot.s, at.z);
+        GROUND.position.set(at.x, mix.b.pos.y - FLOOR_DROP * stage.spot.s, at.z);
         // A place's far backdrop (the night sky) fades in as the camera arrives and out as it leaves.
         PLACES.forEach(function (pl) {
             (pl.fade || []).forEach(function (f) {
@@ -2475,7 +2482,7 @@
     // within x -4..4, z -2.6..2.6) with the setting's own surface and a few pieces on and behind it.
     function buildSet(setting, wide) {
         var g = new T.Group(), k, mesh, PW = Math.max(PLATE_W, wide || PLATE_W);
-        var floor = { studio: '#d8d4cc', lab: '#1c232c', city: '#d2cbbd', night: '#1a2238', site: '#e3d4b2',
+        var floor = { studio: '#d8d4cc', lab: '#ffffff', city: '#d2cbbd', night: '#1a2238', site: '#e3d4b2',
                       desk: '#ffffff', notebook: '#ffffff', map: '#ffffff' }[setting];
         if (!floor) return null;
         g.userData.fade = [];
@@ -2483,16 +2490,18 @@
         mesh = setMesh(new T.BoxGeometry(PW, thick, PLATE_D), floor, setting === 'lab' ? 0.35 : 0.9, setting === 'lab' ? 0.25 : 0);
         mesh.position.y = 0.004 - thick / 2;
         mesh.castShadow = true;
-        var tex = setting === 'desk' ? woodTex() : setting === 'notebook' ? notebookTex() : setting === 'map' ? mapTex() : null;
+        var tex = setting === 'desk' ? woodTex() : setting === 'notebook' ? notebookTex() : setting === 'map' ? mapTex()
+            : setting === 'lab' ? tileTex() : null;
         if (tex) {
             // The same grain, grid and terrain size as before, on a plate this size.
             tex = tex.clone();
             tex.wrapS = tex.wrapT = T.RepeatWrapping;
-            var per = setting === 'desk' ? 17 : setting === 'notebook' ? 9.6 : 14;       // scene units per tile
+            var per = setting === 'desk' ? 17 : setting === 'notebook' ? 9.6 : setting === 'lab' ? 3 : 14;       // scene units per tile
             tex.repeat.set(PW / per, PLATE_D / per);
             tex.needsUpdate = true;
             // Only the top carries the picture; the sides are the plate's own tone.
-            var side = new T.MeshStandardMaterial({ color: setColor(setting === 'desk' ? '#3a2416' : setting === 'map' ? '#6f7c50' : '#e9e5da'), roughness: 0.9 });
+            var side = new T.MeshStandardMaterial({ color: setColor(setting === 'desk' ? '#3a2416' : setting === 'map' ? '#6f7c50'
+                : setting === 'lab' ? '#59616c' : '#e9e5da'), roughness: 0.9 });
             var top = mesh.material;
             top.map = tex;
             if (setting === 'desk') top.roughness = 0.5;
@@ -2508,6 +2517,23 @@
             bw.position.set(0, BACK_H / 2 - 0.2, -PLATE_D / 2 - 0.06);
             bw.receiveShadow = true;
             g.add(bw);
+            var low = setMesh(new T.PlaneGeometry(PW, FLOOR_DROP), { desk: '#5e4638', notebook: '#d6cebd', map: '#a3b085', site: '#ded4bc',
+                                                                     city: '#d2cfc6', studio: '#d0ccc3', lab: '#161b22' }[setting] || '#b9b2a4', 1);
+            low.position.set(0, -0.2 - FLOOR_DROP / 2 + 0.1, -PLATE_D / 2 - 0.06);
+            g.add(low);
+        }
+        if (setting !== 'desk') {
+            // What the plate stands on, down to the floor: a plain base in the setting's tone, with a toe kick.
+            var baseTone = { notebook: '#b79877', map: '#8c6d50', lab: '#4c535e', night: '#141a2c', site: '#cdbe9e', city: '#bcb5a7',
+                             studio: '#c0bcb4' }[setting] || '#a39a8c';
+            var baseH = FLOOR_DROP - thick;
+            var base = setMesh(new T.BoxGeometry(PW - 0.5, baseH - 0.3, PLATE_D - 0.5), baseTone, 0.85);
+            base.position.set(0, -thick - (baseH - 0.3) / 2, 0);
+            base.castShadow = true;
+            g.add(base);
+            var kick = setMesh(new T.BoxGeometry(PW - 0.9, 0.3, PLATE_D - 0.9), '#1d2126', 0.9);
+            kick.position.set(0, -FLOOR_DROP + 0.15, 0);
+            g.add(kick);
         }
         if (setting === 'site') {
             // Sand with a red dashed site line and two white blocks, like an architect's model.
@@ -2527,14 +2553,68 @@
                 g.add(bm);
             });
         } else if (setting === 'desk') {
+            // The desk seen from the front: a lighter edge along its top, then pedestals with three
+            // drawers each and knee spaces between them, a chair at every knee space.
+            var edge = setMesh(new T.BoxGeometry(PW, 0.055, 0.05), '#9a6a45', 0.45);
+            edge.position.set(0, -0.03, PLATE_D / 2 + 0.02);
+            g.add(edge);
+            var PED = 2.4, nKnee = Math.max(1, Math.round((PW - PED) / 6.9)), KNEE = (PW - (nKnee + 1) * PED) / nKnee;
+            var zFront = PLATE_D / 2 - 0.45, pedH = FLOOR_DROP - 0.2, rc = seeded(5150);
+            for (k = 0; k <= nKnee; k++) {
+                var xp = -PW / 2 + PED / 2 + k * (PED + KNEE);
+                var ped = setMesh(new T.BoxGeometry(PED, pedH, PLATE_D - 1.1), '#4d301e', 0.6);
+                ped.position.set(xp, -0.2 - pedH / 2, zFront - (PLATE_D - 1.1) / 2);
+                ped.castShadow = true;
+                g.add(ped);
+                for (var dk = 0; dk < 3; dk++) {
+                    var dy = -0.2 - 0.52 - dk * 0.86;
+                    var drawer = setMesh(new T.BoxGeometry(PED - 0.32, 0.74, 0.06), '#5f3c26', 0.55);
+                    drawer.position.set(xp, dy, zFront + 0.03);
+                    g.add(drawer);
+                    var handle = setMesh(new T.BoxGeometry(0.62, 0.07, 0.07), '#c8b07a', 0.35, 0.7);
+                    handle.position.set(xp, dy + 0.02, zFront + 0.1);
+                    g.add(handle);
+                }
+                if (k === nKnee) break;
+                // The knee space: an apron under the top, a dark back, and a chair pulled up to it.
+                var xk = xp + PED / 2 + KNEE / 2;
+                var apron = setMesh(new T.BoxGeometry(KNEE, 0.42, 0.1), '#3d2717', 0.6);
+                apron.position.set(xk, -0.2 - 0.21, zFront - 0.3);
+                g.add(apron);
+                var back = setMesh(new T.BoxGeometry(KNEE, pedH, 0.1), '#24160d', 0.9);
+                back.position.set(xk, -0.2 - pedH / 2, -1.4);
+                g.add(back);
+                var chair = new T.Group(), fabric = ['#2b3038', '#3a2f2a', '#28343a'][Math.floor(rc() * 3) % 3];
+                for (var sp5 = 0; sp5 < 5; sp5++) {
+                    var foot = setMesh(new T.BoxGeometry(0.95, 0.08, 0.13), '#1d2126', 0.5, 0.4);
+                    foot.rotation.y = sp5 * Math.PI * 2 / 5;
+                    foot.position.set(Math.cos(sp5 * Math.PI * 2 / 5) * 0.42, 0.08, -Math.sin(sp5 * Math.PI * 2 / 5) * 0.42);
+                    chair.add(foot);
+                }
+                var post = setMesh(new T.CylinderGeometry(0.07, 0.07, 1.25, 10), '#8d95a0', 0.35, 0.8);
+                post.position.y = 0.72;
+                chair.add(post);
+                var seat = setMesh(new T.BoxGeometry(1.5, 0.22, 1.4), fabric, 0.9);
+                seat.position.y = 1.42;
+                seat.castShadow = true;
+                chair.add(seat);
+                var rest = setMesh(new T.BoxGeometry(1.42, 1.55, 0.17), fabric, 0.9);
+                rest.position.set(0, 2.42, 0.66);
+                rest.rotation.x = 0.1;
+                rest.castShadow = true;
+                chair.add(rest);
+                chair.position.set(xk + (rc() - 0.5) * 0.9, -FLOOR_DROP, PLATE_D / 2 + 0.55 + rc() * 0.5);
+                chair.rotation.y = (rc() - 0.5) * 0.7;
+                g.add(chair);
+            }
             // A sheet of paper at the back, a ruler and a pencil at the edges: the things stand on the walnut.
             var sheet = setMesh(new T.BoxGeometry(2.6, 0.02, 1.9), '#f4f1ea', 0.95);
             sheet.position.set(-PW / 2 + 1.6, 0.015, -2.1);
             sheet.rotation.y = 0.22;
             g.add(sheet);
-            var ruler = setMesh(new T.BoxGeometry(0.4, 0.05, 4.2), '#d9b36c', 0.6);
-            ruler.position.set(PW / 2 - 0.35, 0.03, 0.3);
-            ruler.rotation.y = 0.05;
+            var ruler = setMesh(new T.BoxGeometry(4.2, 0.05, 0.4), '#d9b36c', 0.6);
+            ruler.position.set(PW / 2 - 2.6, 0.03, PLATE_D / 2 - 0.4);
+            ruler.rotation.y = 0.03;
             g.add(ruler);
             var note = setMesh(new T.BoxGeometry(1.5, 0.02, 1.1), '#f6e9a6', 0.95);
             note.position.set(PW / 2 - 1.3, 0.015, -2.4);
@@ -2558,23 +2638,14 @@
             wall.scale.x = PW / PLATE_W;
             g.add(wall);
         } else if (setting === 'lab') {
-            // Light strips set in the floor, and a dark back wall with glowing seams.
-            var ns = Math.floor((PW / 2 - 0.4) / 1.25);
-            for (k = -ns; k <= ns; k++) {
-                mesh = setMesh(new T.BoxGeometry(0.05, 0.02, PLATE_D - 0.3), '#123040', 0.4, 0, '#45c6ff');
-                mesh.position.set(k * 1.25, 0.012, 0);
-                g.add(mesh);
-            }
-            var wm = setMesh(new T.BoxGeometry(PW, 3.8, 0.2), '#11161d', 0.6, 0.3);
-            wm.position.set(0, 1.9, -PLATE_D / 2 + 0.1);
-            wm.castShadow = true;
-            g.add(wm);
-            var nw = Math.floor((PW / 2 - 0.3) / 1.02);
-            for (k = -nw; k <= nw; k++) {
-                mesh = setMesh(new T.BoxGeometry(0.045, 3.2, 0.04), '#123040', 0.4, 0, k % 2 ? '#45c6ff' : '#7a5cff');
-                mesh.position.set(k * 1.02, 1.8, -PLATE_D / 2 + 0.23);
-                g.add(mesh);
-            }
+            // A data center hall (user, 2026-12-04: "It should look more like a data center with ... data
+            // center walls and floor"): raised-floor tiles underfoot (the plate's own surface), the wall
+            // of rack cabinets behind (the painted backdrop), and yellow safety lines along the aisle.
+            [-PLATE_D / 2 + 0.34, PLATE_D / 2 - 0.34].forEach(function (z) {
+                var lineM = setMesh(new T.BoxGeometry(PW - 0.5, 0.012, 0.09), '#e0b324', 0.7);
+                lineM.position.set(0, 0.01, z);
+                g.add(lineM);
+            });
         } else if (setting === 'city') {
             // White model buildings along the back, like an architect's massing model.
             var rb = seeded(4117), bx = -PW / 2 + 0.6;
@@ -2628,7 +2699,7 @@
     // ---- Backdrops: one painted wall per setting, drawn in bays about three units wide.
     var BACK_H = 4.6;
     function backdropTex(setting, PW) {
-        if (setting === 'lab' || setting === 'night') return null;        // their own wall and sky
+        if (setting === 'night') return null;                             // its own sky
         var H = 512, W = Math.min(4096, Math.max(512, Math.round(PW / BACK_H * H)));
         return texCanvas(W, H, function (g) {
             var r = seeded(setting.length * 7919 + Math.round(PW * 10)), u = H / BACK_H;      // u: pixels per unit
@@ -2641,7 +2712,55 @@
                 g.stroke();
             };
             var bay = 3.0 * u, n = Math.max(1, Math.round(W / bay)), bw = W / n, i, k;
-            if (setting === 'desk') {
+            if (setting === 'lab') {
+                // A data hall's wall: rack cabinets side by side with rows of servers and status lights,
+                // a cable tray with its cables overhead, and the cold aisle's light strip under it.
+                grad('#1b222b', '#262e39');
+                g.fillStyle = '#0f1318';
+                g.fillRect(0, 0, W, H * 0.07);
+                g.fillStyle = '#8f98a4';                                       // the tray: two rails and rungs
+                g.fillRect(0, H * 0.085, W, 5);
+                g.fillRect(0, H * 0.135, W, 5);
+                for (var tx = 0; tx < W; tx += 26) g.fillRect(tx, H * 0.085, 4, H * 0.05);
+                [['#e0b324', 0.098], ['#3b82f6', 0.108], ['#e2e8f0', 0.118], ['#f97316', 0.126]].forEach(function (c) {
+                    g.fillStyle = c[0];
+                    g.fillRect(0, H * c[1], W, 3);
+                });
+                var glowY = H * 0.175, gl = g.createLinearGradient(0, glowY - 26, 0, glowY + 40);
+                gl.addColorStop(0, 'rgba(160,200,255,0)'); gl.addColorStop(0.4, 'rgba(190,220,255,0.75)'); gl.addColorStop(1, 'rgba(160,200,255,0)');
+                g.fillStyle = gl;
+                g.fillRect(0, glowY - 26, W, 66);
+                g.fillStyle = '#e8f2ff';
+                g.fillRect(0, glowY, W, 5);
+                var cw = 0.66 * u, top = H * 0.24, bot = H * 0.955, cx = 6;
+                while (cx < W - cw * 0.5) {
+                    g.fillStyle = '#2f3741';                                   // the cabinet's frame
+                    g.fillRect(cx, top, cw - 6, bot - top);
+                    g.fillStyle = '#10141a';                                   // its mesh door
+                    g.fillRect(cx + 7, top + 8, cw - 20, bot - top - 16);
+                    if (r() < 0.14) {
+                        // A blanked cabinet: vent slots, no servers.
+                        g.fillStyle = '#232a33';
+                        for (var vy = top + 22; vy < bot - 20; vy += 14) g.fillRect(cx + 14, vy, cw - 34, 5);
+                    } else {
+                        for (var sy = top + 16; sy < bot - 18; sy += 13) {
+                            g.fillStyle = '#1b222b';                           // a server
+                            g.fillRect(cx + 11, sy, cw - 28, 9);
+                            var lit = r();
+                            g.fillStyle = lit < 0.62 ? '#45c6ff' : lit < 0.86 ? '#3cc878' : lit < 0.95 ? '#f5b83d' : '#1b222b';
+                            g.fillRect(cx + 14, sy + 3, 5, 3);
+                            if (r() < 0.55) { g.fillStyle = '#45c6ff'; g.fillRect(cx + 22, sy + 3, 4, 3); }
+                            g.fillStyle = 'rgba(120,140,165,0.35)';
+                            g.fillRect(cx + 32, sy + 4, cw - 56, 1.5);
+                        }
+                    }
+                    g.fillStyle = '#9aa4b1';                                   // the door's handle
+                    g.fillRect(cx + cw - 17, (top + bot) / 2 - 18, 3, 36);
+                    cx += cw;
+                }
+                g.fillStyle = '#0f1318';                                       // the kick plate along the floor
+                g.fillRect(0, bot, W, H - bot);
+            } else if (setting === 'desk') {
                 // A study wall: bookshelves, a window, a pinboard, framed charts.
                 grad('#7a5d4c', '#8d6d59');
                 g.fillStyle = 'rgba(40, 24, 14, 0.25)';
@@ -2757,6 +2876,39 @@
                         g.strokeStyle = '#3a3f45'; g.lineWidth = 5; g.strokeRect(lx - 46, H * 0.12, 92, 96);
                     });
                 }
+            }
+        });
+    }
+    // A data hall's raised floor: square tiles with seams and corner pins, a perforated one here and there.
+    function tileTex() {
+        return texCanvas(512, 512, function (g, W, H) {
+            var r = seeded(60204), n = 4, t = W / n;
+            for (var ty = 0; ty < n; ty++) {
+                for (var tx = 0; tx < n; tx++) {
+                    var v = Math.round(196 + (r() - 0.5) * 12), x = tx * t, y = ty * t;
+                    g.fillStyle = 'rgb(' + v + ',' + (v + 5) + ',' + (v + 12) + ')';
+                    g.fillRect(x, y, t, t);
+                    if (r() < 0.22) {
+                        g.fillStyle = 'rgba(70, 80, 95, 0.55)';               // an airflow tile: rows of holes
+                        for (var hy = 0; hy < 7; hy++) for (var hx = 0; hx < 7; hx++) {
+                            g.beginPath();
+                            g.arc(x + 20 + hx * 15, y + 20 + hy * 15, 3.4, 0, Math.PI * 2);
+                            g.fill();
+                        }
+                    }
+                    g.fillStyle = 'rgba(90, 100, 115, 0.6)';                  // the pins at its corners
+                    [[10, 10], [t - 10, 10], [10, t - 10], [t - 10, t - 10]].forEach(function (c) {
+                        g.beginPath();
+                        g.arc(x + c[0], y + c[1], 2.4, 0, Math.PI * 2);
+                        g.fill();
+                    });
+                }
+            }
+            g.strokeStyle = 'rgba(105, 115, 130, 0.85)';
+            g.lineWidth = 3;
+            for (var k = 0; k <= n; k++) {
+                g.beginPath(); g.moveTo(k * t, 0); g.lineTo(k * t, H); g.stroke();
+                g.beginPath(); g.moveTo(0, k * t); g.lineTo(W, k * t); g.stroke();
             }
         });
     }
@@ -4458,6 +4610,12 @@
     // cross on a calendar, a logo over a rack) stays on it.
     var SLOT_GAP = 0.36, ROW_Z = [-0.16, 0.16], PLACE_GAP = 0.7;     // (a deeper zigzag hid the back ones behind their neighbours)
     var MOVE_SIDE = 0.1, MOVE_GROW = 1.1;        // how far a move may go sideways and grow: both inside the thing's own spot
+    // The line winds (user, 2026-12-04: "I don't want the path to be totally straight. It should bend and
+    // turn just like the direction of the objects"): the things stand along a gentle wave across their
+    // plate, a different stretch of it in every place, and the walk under them follows it.
+    var WIND_A = 1.05, WIND_L = 10.5;
+    function windZ(pl, x) { return WIND_A * Math.sin(2 * Math.PI * x / WIND_L + pl.n * 2.1); }
+    function windSlope(pl, x) { return WIND_A * 2 * Math.PI / WIND_L * Math.cos(2 * Math.PI * x / WIND_L + pl.n * 2.1); }
     function isThing(it) { return it.o.kind === 'model' || it.o.kind === 'picture' || !!MW_PRINT[it.o.kind]; }
     function layoutPlace(pl) {
         var threads = [];
@@ -4538,7 +4696,7 @@
         var spotOf = function (th, d) {
             var bi = beatOf(d), seg = th.segs[0];
             th.segs.forEach(function (g) { if (g.beat <= bi) seg = g; });
-            return { x: xs[seg.slot] + shift, z: ROW_Z[seg.slot % 2] };
+            return { x: xs[seg.slot] + shift, z: windZ(pl, xs[seg.slot] + shift) };
         };
         var put = function (it, sx, sz, lift) {
             var ox = +it.o.x || 0, oz = +it.o.z || 0;
@@ -4580,69 +4738,109 @@
         pl.free = free;
         pl.line = line;
         // Where the path runs: past each spot, in front of its thing, at the time the story gets there.
-        pl.way = line.map(function (th, i) { return { x: xs[i] + shift, z: ROW_Z[i % 2], r: th.rr, t: lineT[i] }; });
+        pl.way = line.map(function (th, i) { return { x: xs[i] + shift, z: windZ(pl, xs[i] + shift), r: th.rr, t: lineT[i] }; });
         return W;
     }
     // ---- The journey's path (user, 2026-12-04: "Draw a path line from scene to scene to show where
-    // the journey of the video is going"). A dashed route on the ground runs past every thing in
-    // story order and on across to the next place. Where the story has been it is drawn solid;
-    // ahead it is faint; an arrow marks where the story is now and moves on with it.
-    var PATH = { dashes: [], stops: [], heads: [], table: [], len: 0, done: null, ahead: null };
+    // the journey of the video is going"; then: "more structured and something like a sidewalk or a
+    // road ... under the objects, not in front of it, taking more space ... not so bright ... kind
+    // of subtle"). A sidewalk runs under every place's line of things and on, in a bend, to the
+    // next place: kerbs along its edges, slab joints across it and a faint chevron on every other
+    // slab, pointing the way the story goes. It is a quiet tone of the ground it lies on; the
+    // part the story has not reached yet is fainter still.
+    var ROAD_W = 3.0, ROAD_SLAB = 1.25, ROAD_SEG = 1.25, ROAD_END = 0.9;
+    var PATH = { dashes: [], table: [], len: 0, mats: {} };
+    function roadMats(setting) {
+        var light = setting === 'night' || setting === 'desk';      // a pale walk on a dark ground, a dark one on a pale ground
+        var key = light ? 'light' : 'dark';
+        if (PATH.mats[key]) return PATH.mats[key];
+        var rgb = light ? '236,228,212' : '34,38,46', k = light ? 1.45 : 1;       // a pale tone needs a little more to show on wood
+        var tex = texCanvas(256, 512, function (g, W, H) {
+            // One tile is two slabs long (v runs along the walk, up the canvas).
+            g.clearRect(0, 0, W, H);
+            g.fillStyle = 'rgba(' + rgb + ',' + (0.10 * k).toFixed(3) + ')';
+            g.fillRect(0, 0, W, H);
+            g.fillStyle = 'rgba(' + rgb + ',' + (0.26 * k).toFixed(3) + ')';
+            g.fillRect(6, 0, 9, H);                          // the kerbs
+            g.fillRect(W - 15, 0, 9, H);
+            g.fillStyle = 'rgba(' + rgb + ',' + (0.17 * k).toFixed(3) + ')';
+            g.fillRect(15, 0, W - 30, 4);                    // the joints between slabs
+            g.fillRect(15, H / 2, W - 30, 4);
+            g.strokeStyle = 'rgba(' + rgb + ',' + (0.15 * k).toFixed(3) + ')';        // a chevron on one slab of the two, pointing on
+            g.lineWidth = 11;
+            g.lineJoin = 'miter';
+            g.beginPath();
+            g.moveTo(W / 2 - 46, H * 0.25 + 26);
+            g.lineTo(W / 2, H * 0.25 - 26);
+            g.lineTo(W / 2 + 46, H * 0.25 + 26);
+            g.stroke();
+        });
+        tex.wrapS = T.ClampToEdgeWrapping;
+        tex.wrapT = T.RepeatWrapping;
+        tex.anisotropy = 8;
+        tex.needsUpdate = true;
+        var mk = function (op) {
+            return new T.MeshBasicMaterial({ map: tex, transparent: true, opacity: op, depthWrite: false, toneMapped: false,
+                                             polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+        };
+        return (PATH.mats[key] = { done: mk(1), ahead: mk(0.5) });
+    }
     function buildPath() {
-        var sp = stage.spot, total = 0;
-        PATH.done = new T.MeshBasicMaterial({ color: setColor('#d0533c') });
-        PATH.ahead = new T.MeshBasicMaterial({ color: setColor('#d0533c'), transparent: true, opacity: 0.3, depthWrite: false });
-        var dashGeo = new T.BoxGeometry(0.3, 0.012, 0.085), dotGeo = new T.CylinderGeometry(0.17, 0.17, 0.014, 20);
+        var total = 0, withWay = function (pl) { return pl && pl.set && pl.way && pl.way.length; };
         PLACES.forEach(function (pl, n) {
-            if (!pl.set || !pl.way || !pl.way.length) return;
-            var W = pl.w, pts = [], marks = [], next = PLACES[n + 1], i;
-            var front = function (w) { return clamp(w.z + w.r + 0.3, 1.7, 2.7); };       // just in front of the thing
-            pts.push(new T.Vector3(-W / 2 + 0.3, 0, front(pl.way[0]) + 0.25));
-            pl.way.forEach(function (w, k) {
-                marks.push(pts.length);
-                pts.push(new T.Vector3(w.x, 0, front(w)));
-                var nx = pl.way[k + 1];
-                if (nx) pts.push(new T.Vector3((w.x + nx.x) / 2, 0, Math.min(2.9, Math.max(front(w), front(nx)) + 0.32)));
-            });
-            pts.push(new T.Vector3(W / 2 - 0.3, 0, front(pl.way[pl.way.length - 1]) + 0.25));
-            if (next && next.way && next.way.length) {
-                // On across the gap to where the next place's path starts (it stands a step back).
-                var dx = W / 2 + PLACE_GAP + next.w / 2, nz = -PLACE_DZ + front(next.way[0]) + 0.25;
-                pts.push(new T.Vector3(dx - next.w / 2 + 0.3, 0, nz));
+            if (!withWay(pl)) return;
+            var W = pl.w, next = PLACES[n + 1], prev = PLACES[n - 1], mats = roadMats(pl.setting), i;
+            // Its centre line: straight under the things, then a bend over to the next place's line
+            // (the next plate stands a step back). The bend's far end lies on the next plate.
+            var xs = withWay(prev) ? -W / 2 + ROAD_END : -W / 2 + 0.06, xe = withWay(next) ? W / 2 - ROAD_END : W / 2 - 0.06;
+            var pts = [], nMain = Math.ceil((xe - xs) / 0.25);
+            for (i = 0; i <= nMain; i++) { var px = xs + (xe - xs) * i / nMain; pts.push([px, windZ(pl, px)]); }
+            if (withWay(next)) {
+                // From this place's wave to the next one's, leaving and arriving in each one's own direction.
+                var xn = W / 2 + PLACE_GAP + ROAD_END, L = xn - xe, nx0 = -next.w / 2 + ROAD_END;
+                var z0 = windZ(pl, xe), m0 = windSlope(pl, xe), z1 = -PLACE_DZ + windZ(next, nx0), m1 = windSlope(next, nx0);
+                for (i = 1; i <= 20; i++) {
+                    var u = i / 20, u2 = u * u, u3 = u2 * u;
+                    pts.push([xe + L * u, (2 * u3 - 3 * u2 + 1) * z0 + (u3 - 2 * u2 + u) * L * m0 + (-2 * u3 + 3 * u2) * z1 + (u3 - u2) * L * m1]);
+                }
             }
-            var curve = new T.CatmullRomCurve3(pts, false, 'catmullrom', 0.5), len = curve.getLength();
-            var g = new T.Group();
-            g.position.y = 0.022;
+            var lens = [0];
+            for (i = 1; i < pts.length; i++) lens.push(lens[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+            var len = lens[lens.length - 1], g = new T.Group();
+            g.position.y = 0.008;                           // on the plate, under the things' shadows
             pl.set.add(g);
-            var count = Math.max(2, Math.round(len / 0.52));
-            for (i = 0; i < count; i++) {
-                var u = (i + 0.5) / count, at = curve.getPointAt(u), tan = curve.getTangentAt(u);
-                var dash = new T.Mesh(dashGeo, PATH.ahead);
-                dash.position.copy(at);
-                dash.rotation.y = Math.atan2(-tan.z, tan.x);
-                g.add(dash);
-                PATH.dashes.push({ m: dash, s: total + u * len });
+            // In stretches a slab long, so the part ahead of the story can be fainter.
+            var from = 0;
+            while (from < pts.length - 1) {
+                var to = from + 1;
+                while (to < pts.length - 1 && lens[to] - lens[from] < ROAD_SEG) to++;
+                var pos = [], uv = [], idx = [];
+                for (i = from; i <= to; i++) {
+                    var a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)];
+                    var tx = b[0] - a[0], tz = b[1] - a[1], tl = Math.hypot(tx, tz) || 1;
+                    var nx = -tz / tl * ROAD_W / 2, nz = tx / tl * ROAD_W / 2, v = (total + lens[i]) / (2 * ROAD_SLAB);
+                    pos.push(pts[i][0] + nx, 0, pts[i][1] + nz, pts[i][0] - nx, 0, pts[i][1] - nz);
+                    uv.push(0, v, 1, v);
+                    if (i > from) { var q = (i - from - 1) * 2; idx.push(q, q + 2, q + 1, q + 1, q + 2, q + 3); }
+                }
+                var geo = new T.BufferGeometry();
+                geo.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
+                geo.setAttribute('uv', new T.Float32BufferAttribute(uv, 2));
+                geo.setIndex(idx);
+                var m = new T.Mesh(geo, mats.ahead);
+                m.renderOrder = 1;
+                g.add(m);
+                PATH.dashes.push({ m: m, s: total + (lens[from] + lens[to]) / 2, done: mats.done, ahead: mats.ahead });
+                from = to;
             }
-            // A dot where the path passes each thing; the time the story reaches it.
-            var lens = curve.getLengths(400), spots = [];
-            marks.forEach(function (pi, k) {
-                var uu = pi / (pts.length - 1);          // CatmullRom runs evenly from point to point
-                var at2 = curve.getPoint(uu), sLocal = lens[Math.round(uu * 400)];
-                var dot = new T.Mesh(dotGeo, PATH.ahead);
-                dot.position.copy(at2);
-                g.add(dot);
-                PATH.stops.push({ m: dot, s: total + sLocal });
-                spots.push({ t: pl.way[k].t, s: total + sLocal });
+            // When the story reaches each thing, and how far along the walk that is.
+            PATH.table.push({ t: pl.way[0].t - 0.9, s: total });
+            pl.way.forEach(function (w) {
+                var at = clamp(Math.round((w.x - xs) / Math.max(0.001, xe - xs) * nMain), 0, nMain);
+                PATH.table.push({ t: w.t, s: total + lens[at] });
             });
-            // The arrow that marks where the story is, one for each place (it shows on the place it is over).
-            var head = new T.Mesh(new T.ConeGeometry(0.2, 0.5, 3), PATH.done);
-            head.rotation.order = 'YXZ';
-            head.scale.set(1, 1, 0.18);
-            head.visible = false;
-            g.add(head);
-            PATH.heads.push({ m: head, curve: curve, s0: total, len: len });
-            PATH.table.push({ t: spots[0].t - 0.9, s: total });
-            spots.forEach(function (q) { PATH.table.push(q); });
+            var zs = pts.map(function (q) { return q[1]; });
+            PATH.sway = Math.max(PATH.sway || 0, Math.max.apply(null, zs) - Math.min.apply(null, zs));
             total += len;
         });
         PATH.len = total;
@@ -4669,20 +4867,11 @@
         return sum / wsum;
     }
     function updatePath(t) {
-        if (!PATH.done) return;
-        var S = pathAt(t);
-        PATH.dashes.forEach(function (d) { d.m.material = d.s <= S ? PATH.done : PATH.ahead; });
-        PATH.stops.forEach(function (d) { d.m.material = d.s <= S + 0.05 ? PATH.done : PATH.ahead; });
-        PATH.heads.forEach(function (h) {
-            var on = S >= h.s0 && S < h.s0 + h.len;
-            h.m.visible = on;
-            if (!on) return;
-            var u = clamp((S - h.s0) / h.len, 0, 1), at = h.curve.getPointAt(u), tan = h.curve.getTangentAt(u);
-            h.m.position.set(at.x, 0.03, at.z);
-            h.m.rotation.set(0, Math.atan2(-tan.z, tan.x), -Math.PI / 2);        // flat on the ground, pointing along the path
-        });
+        if (!PATH.len) return;
+        var S = pathAt(t) + ROAD_SEG;                        // the walk is clear a slab ahead of the story
+        PATH.dashes.forEach(function (d) { d.m.material = d.s <= S ? d.done : d.ahead; });
     }
-    window.__s3dPath = function (t) { return PATH.len ? [pathAt(t), PATH.len] : null; };
+    window.__s3dPath = function (t) { return PATH.len ? [pathAt(t), PATH.len, PATH.dashes.length, PATH.sway || 0] : null; };
     // The layout, for the checks: each place's line of things, in order.
     window.__s3dLayout = function () {
         return PLACES.map(function (pl) {
@@ -5057,16 +5246,17 @@
     // frame's animation happens to show (the camera jumped each time a thing popped in, 2026-12-04).
     function stopPose(d, st) {
         var sp = stage.spot, shot = st.shot || 'wide';
-        var el = shot === 'hero' ? 0.3 : shot === 'close' ? 0.46 : shot === 'top' ? 0.82 : MW_EL;
+        var sc = SET_CAM[(d.place && d.place.setting) || ''] || CAM_PLAIN;
+        var el = shot === 'hero' ? 0.3 : shot === 'close' ? Math.min(0.46, sc.el) : shot === 'top' ? 0.82 : sc.el;
         var yaw = sp.yaw + MW_YAW, b = d.sc.box, asp = b && b.length === 4 ? b[2] / Math.max(1, b[3]) : 16 / 9;
         d.root.updateMatrixWorld(true);
         var fit = fitPose(d, st.items, yaw, el, asp, true);
-        if (!fit) return { target: d.root.position.clone(), dist: sp.dist, el: el, yaw: yaw };
+        if (!fit) return { target: d.root.position.clone(), dist: sp.dist, el: el, yaw: yaw, drop: sc.drop };
         // Never tighter than the thing and a neighbour on each side.
         var half = (MW_HALF[shot] || 3.2) * sp.s / (Math.tan(stage.fov * Math.PI / 360) * asp);
         var target = fit.target.clone();
         target.x += 0.5 * sp.s;                              // a look ahead, along the line
-        return { target: target, dist: Math.max(fit.dist * 1.22, half), el: el, yaw: yaw };
+        return { target: target, dist: Math.max(fit.dist * 1.22, half) * sc.far, el: el, yaw: yaw, drop: sc.drop };
     }
     // ---- One continuous path (user, 2026-12-04: "a camera jerk ... make sure there are NO jerks
     // moving forward"). The scenes that play back to back are one run of shots, each with a fixed
@@ -5097,7 +5287,7 @@
     }
     function mwCamera(d, t) {
         var sp = stage.spot, segs = camRun(d), n = segs.length;
-        var tx = 0, ty = 0, tz = 0, dist = 0, el = 0, yaw = 0, wsum = 0;
+        var tx = 0, ty = 0, tz = 0, dist = 0, el = 0, yaw = 0, drop = 0, wsum = 0;
         for (var i = 0; i < n; i++) {
             var g = segs[i];
             // The first shot also stands for the time before the run, the last for the time after it.
@@ -5106,16 +5296,16 @@
             var P = g.st.pose || (g.st.pose = stopPose(g.d, g.st));
             var bu = clamp((t - g.t0) / Math.max(0.8, g.t1 - g.t0), 0, 1);
             tx += w * (P.target.x + 0.3 * sp.s * bu); ty += w * P.target.y; tz += w * P.target.z;
-            dist += w * P.dist * (1 - 0.04 * bu); el += w * P.el; yaw += w * P.yaw;
+            dist += w * P.dist * (1 - 0.04 * bu); el += w * P.el; yaw += w * P.yaw; drop += w * P.drop;
             wsum += w;
         }
         if (!(wsum > 0)) return { eye: stage.cam.position.clone(), at: d.root.position.clone() };
-        tx /= wsum; ty /= wsum; tz /= wsum; dist /= wsum; el /= wsum; yaw /= wsum;
+        tx /= wsum; ty /= wsum; tz /= wsum; dist /= wsum; el /= wsum; yaw /= wsum; drop /= wsum;
         // A slow breath, on the video's own clock (it never restarts).
         dist *= 1 + 0.012 * Math.sin(t * 0.21);
         el += 0.018 * Math.sin(t * 0.23);
         yaw += 0.025 * Math.sin(t * 0.19 + 0.7);
-        var target = new T.Vector3(tx, ty - 0.045 * dist, tz);          // the things sit above the caption
+        var target = new T.Vector3(tx, ty - drop * dist, tz);           // the things sit above the caption (lower on a desk: its front shows)
         return { eye: new T.Vector3(target.x + dist * Math.sin(yaw) * Math.cos(el), target.y + dist * Math.sin(el),
                                     target.z + dist * Math.cos(yaw) * Math.cos(el)), at: target };
     }

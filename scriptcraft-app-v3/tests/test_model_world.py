@@ -49,7 +49,8 @@ def check_registry() -> None:
     assert "body.look-model-world #s3d-cap { background: #23272c" in css
     assert "plate" in s3d.KINDS and "'125,000 | ACRES'" in s3d.KINDS["plate"] and "plate" not in s3d.PROP_KINDS
     ui = (ROOT / APPS[0] / "templates" / "index.html").read_text(encoding="utf-8")
-    assert '<option value="model-world">look: model world (3D)</option>' in ui
+    # (the setup picker starts on it since 2026-12-04: 3D by default)
+    assert '<option value="model-world" selected>look: model world (3D)</option>' in ui
     assert '<option value="model-world">Model world (3D)</option>' in ui and "'model-world': 'Model world'" in ui
     assert "'crayon-world', 'model-world'];" in ui
     js = (ROOT / APPS[0] / "static" / "explainer" / "scene3d.js").read_text(encoding="utf-8")

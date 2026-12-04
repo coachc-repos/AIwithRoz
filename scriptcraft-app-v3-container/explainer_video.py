@@ -237,6 +237,7 @@ from explainer_styles import (  # noqa: E402
     BOARD_LOOKS,
     CHALK_FILTER_SVG,
     FILM_LOOK_DEFAULT,
+    FILM_LOOK_NEW,
     FILM_LOOKS,
     LOOK_TEST_ID,
     LOOK_TEST_SECONDS,

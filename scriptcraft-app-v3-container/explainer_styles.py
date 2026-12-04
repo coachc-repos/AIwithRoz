@@ -21,6 +21,12 @@ FILM_LOOKS = ("waves", "whiteboard", "chalkboard", "sketchnote", "marker",
                "brick-toy", "glass-product", "memphis-diorama",
                "isometric-picture-book", "crayon-world", "model-world")
 FILM_LOOK_DEFAULT = "waves"
+# A NEW video starts in the 3D Model world (user, 2026-12-04: "I want to make all scenes by default 3D
+# unless it's truly clear that it should be a slide or potentially a 2D scene. I prefer to lean on 3D,
+# given that we now have frames, a movie screen, and things like that to put two-dimensional objects in").
+# The setup picker starts on it and sends it; a video made before keeps the look it was saved with
+# (FILM_LOOK_DEFAULT when it has none, and for a caller that names no look).
+FILM_LOOK_NEW = "model-world"
 BOARD_LOOKS = ("whiteboard", "chalkboard", "sketchnote", "marker")
 THREE_LOOKS = ("tilt", "island", "tabletop", "popup",
                "brick-toy", "glass-product", "memphis-diorama",

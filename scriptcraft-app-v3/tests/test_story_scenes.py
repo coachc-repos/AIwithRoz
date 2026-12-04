@@ -161,7 +161,17 @@ def check_places() -> None:
                    "function layoutPlace(pl)", "function layoutPlaces()", "function mwCamera(d, t)", "function beatStops(d)",
                    "function camRun(d)", "function camCdf(x, t)", "var fit = fitPose(d, st.items, yaw, el, asp, true);",
                    "function buildPath()", "function updatePath(t)", "window.__s3dPath = function (t)",
-                   "PATH.dashes.forEach(function (d) { d.m.material = d.s <= S ? PATH.done : PATH.ahead; });",
+                   "function roadMats(setting)", "var ROAD_W = 3.0, ROAD_SLAB = 1.25, ROAD_SEG = 1.25, ROAD_END = 0.9;",
+                   "var WIND_A = 1.05, WIND_L = 10.5;", "function windZ(pl, x)", "z: windZ(pl, xs[seg.slot] + shift) };",
+                   # The places are furniture in a room (user, 2026-12-04: a desk "should have like an edge or a shadow
+                   # or a chair that kind of moves by, or legs of the desk itself, or some drawers"; the lab "should
+                   # look more like a data center with ... data center walls and floor").
+                   "var FLOOR_DROP = 3.0;", "var SET_CAM = { desk: { el: 0.45, drop: 0.11, far: 1.1 } }",
+                   "var drawer = setMesh(new T.BoxGeometry(PED - 0.32, 0.74, 0.06), '#5f3c26', 0.55);", "var chair = new T.Group()",
+                   "GROUND.position.set(at.x, mix.b.pos.y - FLOOR_DROP * stage.spot.s, at.z);",
+                   "function tileTex()", "// A data hall's wall: rack cabinets side by side with rows of servers and status lights,",
+                   "g.position.y = 0.008;                           // on the plate, under the things' shadows",
+                   "PATH.dashes.forEach(function (d) { d.m.material = d.s <= S ? d.done : d.ahead; });",
                    "function backdropTex(setting, PW)", "window.__s3dLayout = function () {",
                    "        sheet: function (o) {", "        newspaper: function (o) {", "function wrapFit(g, text, x, y, maxW",
                    "var MW_THING = 1.3, MW_GRAPHIC = 0.78;",
@@ -322,10 +332,17 @@ def check_render(sc: list) -> None:
     shots = asyncio.run(go())
     layout = shots.pop("layout")
     # The journey's path (user, 2026-12-04: "Draw a path line from scene to scene to show where the journey of
-    # the video is going"): a route on the ground past every thing and on to the next place. The story's
-    # point on it only ever moves onward, from its start to its last stop.
+    # the video is going"; then "something like a sidewalk or a road ... under the objects ... taking more
+    # space ... kind of subtle"): a sidewalk under every thing and on to the next place, in stretches a slab
+    # long. The story's point on it only ever moves onward, from its start to its last stop.
     route = shots.pop("route")
-    assert all(r and r[1] > 8 for r in route), ("a path through both places", route[:2])
+    assert all(r and r[1] > 8 and r[2] >= 8 for r in route), ("a walk through both places, in slabs", route[:2])
+    # It is not a straight line (user, 2026-12-04: "It should bend and turn just like the direction of the
+    # objects"): it swings across its plates by more than a unit, and the things stand on it.
+    assert route[0][3] > 1.0, ("the walk winds", route[0][3])
+    for pl in layout:
+        zs = [th["z"] for th in pl["things"]]
+        assert max(abs(z) for z in zs) <= 1.06, "the things stay along the wave, on their plate"
     along = [r[0] for r in route]
     assert all(v >= u - 1e-6 for u, v in zip(along, along[1:])), "the story's point on the path never goes back"
     assert along[0] < 0.2 * route[0][1] and along[-1] > 0.6 * route[0][1], ("from the start of the path to its last stops", along[0], along[-1], route[0][1])
@@ -366,10 +383,10 @@ def check_render(sc: list) -> None:
     w = shots["wide"][0]
     peek = w.crop((int(w.width * 0.6), 0, w.width, w.height))
     assert share(peek, green) > 0.01 and share(w, wood) > 0.2, ("the next place peeks into the frame", share(peek, green))
-    # The path's red dashes lie on the desk in front of the things.
-    red = lambda r, g, b: r > 150 and g < 0.62 * r and b < 0.55 * r          # noqa: E731
+    # The walk is quiet: no bright red line on the ground any more.
+    red = lambda r, g, b: r > 170 and g < 0.5 * r and b < 0.45 * r          # noqa: E731
     low = w.crop((0, int(w.height * 0.45), w.width, w.height))
-    assert share(low, red) > 0.0015, ("the route line shows on the ground", share(low, red))
+    assert share(low, red) < 0.002, ("the path is subtle, not a bright line", share(low, red))
     # No blank background (user, 2026-12-03): the wall behind the desk is painted (shelves, a window, a
     # pinboard), so the top of the frame is many colours, not one.
     from PIL import ImageStat

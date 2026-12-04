@@ -12756,6 +12756,8 @@ def explainer_start():
     share = _xv.host_share_key(data.get("share"))
     visual_style = _xv.visual_style_key(data.get("visual_style"))
     transition_mode = _xv.transition_mode_key(data.get("transition_mode"))
+    # (The setup picker starts on the 3D Model world and always sends its value: FILM_LOOK_NEW. A
+    # caller that names no look gets the plain default, as before.)
     film_look = _xv.film_look_key(data.get("film_look"))
     comprehension = _xv.comprehension_on(data.get("comprehension"), True)
     cred_on = data.get("credibility_on")
@@ -12795,6 +12797,7 @@ def explainer_start():
                              root=_get_run_output_dir(title, create=False), share=share,
                              visual_style=visual_style, transition_mode=transition_mode)
         _xv_subscribe_after_job(p, status, cancel)      # the subscribe ask, about 25% in
+        _xv_3d_after_job(p, client, status, cancel)     # 3D by default: its scenes are built with its slides
         try:
             _xv.credibility_ensure(p, cred_text)
         except Exception as e:
@@ -13323,6 +13326,27 @@ def _xv_subscribe_voice_now(proj, status, cancel=None) -> str:
     except Exception as e:  # noqa: BLE001 - the video is fine without it; the dialog offers the button
         return f"⚠️ Subscribe slide voice not made: {_redact_secret(str(e), cfg['key'])[:200]}"
     return f"🔔 Subscribe slide voiced: {float(got['talk']['seconds']):.1f} s in {cfg['voice_name']}"
+
+
+def _xv_3d_after_job(proj, client, status=None, cancel=None) -> None:
+    """3D by default (user, 2026-12-04: "I want to make all scenes by default 3D unless it's truly clear
+    that it should be a slide"). After a build, an extension, a new take or a rewrite in a 3D look, the
+    sections with no 3D scene yet (or one from before they changed) are built in 3D in the same job: no
+    second button to press. One more Claude call, and Meshy makes any new model once. Never fails the job;
+    without a look in 3D, or with nothing to build, it does nothing."""
+    try:
+        if client is None or not proj.data.get("current") or _xv.project_look(proj) not in _xv.THREE_LOOKS:
+            return
+        import explainer_scenes3d as _s3d
+        info = _s3d.summary(proj)
+        todo = len(info.get("missing") or []) + len(info.get("stale") or [])
+        if not todo:
+            return
+        _xv_log(f"🧊 3D by default: building {todo} section(s) as 3D scenes")
+        res = _s3d.make_scenes_3d(proj, client, cancel, status or (lambda *a, **k: None), _xv_log)
+        _xv_log(f"🧊 {res.get('message') or '3D scenes built.'}")
+    except Exception as e:  # noqa: BLE001 - the slides are built; the 3D scenes can be built from the Look row
+        _xv_log(f"⚠️ 3D scenes not built ({str(e)[:200]}). Use ✨ Build 3D scenes in Scenes → Look.", "warning")
 
 
 def _xv_subscribe_after_job(proj, status=None, cancel=None) -> None:
@@ -14276,8 +14300,10 @@ def explainer_revise(pid):
 
     def job(proj, cancel, status):
         if scope == "all":
-            return _xv.rebuild(proj, client, cancel, status, _xv_log, feedback=feedback,
-                               replan=bool(data.get("replan")))
+            res = _xv.rebuild(proj, client, cancel, status, _xv_log, feedback=feedback,
+                              replan=bool(data.get("replan")))
+            _xv_3d_after_job(proj, client, status, cancel)
+            return res
         stills = {}
         if data.get("see", True):
             status("stills", "Rendering the slides for Claude to see…", 0.05)
@@ -14297,6 +14323,7 @@ def explainer_revise(pid):
             msgs.append(f"Version {n}: {', '.join(changed)} changed" + (f". {summary}" if summary else ""))
             out.update(version=n)
             out["changed"] += changed
+            _xv_3d_after_job(proj, client, status, cancel)      # a rewritten section's 3D scene follows it
         return {"message": " ".join(msgs), **out}
 
     if not _xv.start_job(p, "revise", job, _xv_log):
@@ -15457,6 +15484,7 @@ def explainer_extend(pid):
     def job(proj, cancel, status):
         res = _xv.extend(proj, client, cancel, status, _xv_log)
         _xv_subscribe_after_job(proj, status, cancel)
+        _xv_3d_after_job(proj, client, status, cancel)
         return res
 
     if not _xv.start_job(p, "extend", job, _xv_log):
@@ -15493,6 +15521,7 @@ def explainer_regenerate(pid):
     def job(proj, cancel, status):
         res = _xv.regenerate_test(proj, client, cancel, status, _xv_log, start=start, minutes=minutes, notes=notes)
         _xv_subscribe_after_job(proj, status, cancel)
+        _xv_3d_after_job(proj, client, status, cancel)
         return res
 
     if not _xv.start_job(p, "rebuild", job, _xv_log):
