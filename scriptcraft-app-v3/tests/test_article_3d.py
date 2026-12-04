@@ -227,7 +227,9 @@ def check_render(html: str, sc: list, art: dict, spot_cfg: dict) -> None:
     assert span(got["both_cam"]) < 0.75 * span(got["after_cam"]), ("the reading shot is close", span(got["both_cam"]), span(got["after_cam"]))
     # The highlighter: nothing before the first line's time, one band after it, two after the second.
     y0, y1, y2 = _yellow(got["before"], mid), _yellow(got["first"], mid), _yellow(got["both"], mid)
-    assert y1 > y0 + 150 and y2 > y1 * 1.6, ("each line is highlighted on the page at its time", y0, y1, y2)
+    # (the camera glides slowly between the lines' shots now, so the second band is not yet as large in the
+    # frame as the first was: more yellow than before is what counts)
+    assert y1 > y0 + 150 and y2 > y1 + 150, ("each line is highlighted on the page at its time", y0, y1, y2)
     # The camera stays one smooth path through the reading shot (no jerks, user 2026-12-04).
     path = got["path"]
     step = [math.dist(u[:3], v[:3]) for u, v in zip(path, path[1:])]

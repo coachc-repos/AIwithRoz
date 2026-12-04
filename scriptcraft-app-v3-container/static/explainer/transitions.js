@@ -13,11 +13,20 @@
    Styles: glitch, paint (ink bleed), warp, pixel, lightleak, burn (film
    burn), shatter (shown as "Strobe wipe": a steady light bar sweeps left to
    right; no flicker). Added 2026-11-25: cube (a 3D cube turn), curl (the old
-   slide peels off from the corner), zoom (zoom-through with speed lines),
-   liquid (a liquid blob grows over the frame), lightspeed (star streaks to a
-   white flash) and split (panels open up and down). Added 2026-12-02: slam, the
-   opening's own cut (a fast punch-in with a flash and a shockwave; the first slide
-   slams in from the dark). */
+   slide peels off from the corner), zoom (zoom-through), liquid (a liquid blob
+   grows over the frame), lightspeed (a hyperspace jump) and split (slats draw
+   away up and down). Added 2026-12-02: slam, the opening's own cut (a fast
+   punch-in with a flash and a shockwave; the first slide slams in from the dark).
+
+   2026-12-04: zoom, lightspeed, pixel, glitch, warp, burn and split were rebuilt
+   (the user, style by style: more detail, more fidelity, more professional). Two
+   rules came with that day's other change, a 3D scene's picture taking part as a
+   solid canvas styled like a slide (paint() also runs on <canvas> elements):
+   - No edge of a picture may show inside the frame. An element is never scaled
+     below the frame's size or slid out of it unless a soft mask hides its edge,
+     and a filter never pulls in see-through pixels from outside it.
+   - A picture behind a reveal mask is not scaled or moved, because its mask
+     would move with it and no longer meet the other picture's mask. */
 (function () {
     'use strict';
     var W = 1920, H = 1080, TAU = Math.PI * 2;
@@ -93,11 +102,26 @@
         svg.innerHTML = ''
             + maskDef('inn', '#000', '#fff')
             + maskDef('out', '#fff', '#000')
-            // Warp: three displacements of one moving noise field, one per
-            // colour channel, so the bend leaves rainbow fringes.
-            + '<filter id="xv-warp" x="-10%" y="-10%" width="120%" height="120%" color-interpolation-filters="sRGB">'
-            + '<feTurbulence id="xv-warp-turb" type="fractalNoise" baseFrequency="0.005 0.01" numOctaves="2" seed="3" result="noise"/>'
-            + '<feOffset id="xv-warp-off" in="noise" dx="0" dy="0" result="n2"/>'
+            // Warp: three displacements of one moving noise field, one per colour channel, so
+            // the bend leaves rainbow fringes. 2026-12-04 (user: "should warp the screen a lot
+            // more"): the field is wide and slow (large bends, not ripples) and four times as
+            // strong, and it moves by slowly changing its scale (setWarp), which needs no
+            // shifting, so there is never a hole in it. The bend falls to nothing at the
+            // picture's edges (the field is multiplied by a soft box that is 0 there): the
+            // edges stay where they are, like a sheet pinned to the frame, so however far the
+            // middle bends, nothing see-through is pulled in from outside the picture.
+            // (Sliding a tiled field under the box was tried: three times the drawing time.)
+            + '<filter id="xv-warp" x="0%" y="0%" width="100%" height="100%" color-interpolation-filters="sRGB">'
+            + '<feTurbulence id="xv-warp-turb" type="fractalNoise" baseFrequency="0.0026 0.0046" numOctaves="2" seed="3" result="t0"/>'
+            + '<feColorMatrix in="t0" type="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 0 0 0  0 0 0 0 1" result="noise"/>'
+            + '<feFlood flood-color="#000" result="k0"/>'
+            + '<feFlood flood-color="#fff" x="11.5%" y="20%" width="77%" height="60%" result="k1"/>'
+            + '<feMerge result="k2"><feMergeNode in="k0"/><feMergeNode in="k1"/></feMerge>'
+            + '<feGaussianBlur in="k2" stdDeviation="75" result="k3"/>'
+            // (the blur leaves the box see-through at its rim; the field must be solid there)
+            + '<feColorMatrix in="k3" type="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 0 1" result="pin"/>'
+            // map = 0.5 + (noise - 0.5) * pin
+            + '<feComposite in="noise" in2="pin" operator="arithmetic" k1="1" k2="0" k3="-0.5" k4="0.5" result="n2"/>'
             + '<feDisplacementMap id="xv-warp-r" in="SourceGraphic" in2="n2" scale="0" xChannelSelector="R" yChannelSelector="G" result="dr"/>'
             + '<feDisplacementMap id="xv-warp-g" in="SourceGraphic" in2="n2" scale="0" xChannelSelector="R" yChannelSelector="G" result="dg"/>'
             + '<feDisplacementMap id="xv-warp-b" in="SourceGraphic" in2="n2" scale="0" xChannelSelector="R" yChannelSelector="G" result="db"/>'
@@ -107,19 +131,35 @@
             + '<feComposite in="r" in2="g" operator="arithmetic" k1="0" k2="1" k3="1" k4="0" result="rg"/>'
             + '<feComposite in="rg" in2="b" operator="arithmetic" k1="0" k2="1" k3="1" k4="0"/>'
             + '</filter>'
-            // Glitch: noise that only varies down the frame, cut into steps,
-            // shifts whole slices sideways. Red is shifted further than
-            // green/blue, so each torn slice has an RGB split.
-            + '<filter id="xv-glitch" x="-8%" y="-2%" width="116%" height="104%" color-interpolation-filters="sRGB">'
-            + '<feTurbulence id="xv-gl-turb" type="fractalNoise" baseFrequency="0 0.04" numOctaves="1" seed="1" result="nb"/>'
+            // Glitch: noise that only varies down the frame, cut into steps, shifts whole
+            // slices sideways (two octaves of it, so wide slices carry fine ones). Red is torn
+            // further than green, and red and blue are then pushed apart, so every torn slice
+            // splits into colours. Before the tearing the picture is laid out as a repeating
+            // tile and shifted as a whole (xv-gl-jump): a jump or a roll of the frame, like a
+            // lost sync, with the picture coming round from the other side. Because of the
+            // tile nothing see-through is ever pulled in from outside the picture, and the
+            // last step cuts the result back to the element's own box (2026-12-04: a 3D
+            // scene's picture is solid to its edges, and no edge of it may show).
+            // The tiles reach 13% past the box each side and 7% above and below: more than
+            // the longest jump plus the longest tear. The costly steps (the noise and the two
+            // tears) are worked out only for the box and a 2% strip each side of it, which
+            // the colour split needs.
+            + '<filter id="xv-glitch" x="-13%" y="-7%" width="126%" height="114%" color-interpolation-filters="sRGB">'
+            + '<feOffset in="SourceGraphic" dx="0" dy="0" x="0%" y="0%" width="100%" height="100%" result="box"/>'
+            + '<feTile in="box" result="wrap"/>'
+            + '<feOffset id="xv-gl-jump" in="wrap" dx="0" dy="0" result="jump"/>'
+            + '<feTurbulence id="xv-gl-turb" type="fractalNoise" baseFrequency="0 0.04" numOctaves="2" seed="1" x="-2%" y="0%" width="104%" height="100%" result="nb"/>'
             + '<feColorMatrix in="nb" type="matrix" values="1 0 0 0 0  0 0 0 0 0.5  0 0 0 0 0  0 0 0 0 1" result="nb1"/>'
             + '<feComponentTransfer in="nb1" result="map"><feFuncR id="xv-gl-tab" type="discrete" tableValues="0.5"/></feComponentTransfer>'
-            + '<feDisplacementMap id="xv-gl-d1" in="SourceGraphic" in2="map" scale="0" xChannelSelector="R" yChannelSelector="G" result="d1"/>'
-            + '<feDisplacementMap id="xv-gl-d2" in="SourceGraphic" in2="map" scale="0" xChannelSelector="R" yChannelSelector="G" result="d2"/>'
-            + '<feOffset id="xv-gl-off" in="d2" dx="0" dy="0" result="d2o"/>'
+            + '<feDisplacementMap id="xv-gl-d1" in="jump" in2="map" scale="0" xChannelSelector="R" yChannelSelector="G" x="-2%" y="0%" width="104%" height="100%" result="d1"/>'
+            + '<feDisplacementMap id="xv-gl-d2" in="jump" in2="map" scale="0" xChannelSelector="R" yChannelSelector="G" x="-2%" y="0%" width="104%" height="100%" result="d2"/>'
+            + '<feOffset id="xv-gl-offr" in="d2" dx="0" dy="0" result="d2o"/>'
+            + '<feOffset id="xv-gl-offb" in="d1" dx="0" dy="0" result="d1o"/>'
             + '<feColorMatrix in="d2o" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0" result="r"/>'
-            + '<feColorMatrix in="d1" type="matrix" values="0 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 1 0" result="gb"/>'
-            + '<feComposite in="r" in2="gb" operator="arithmetic" k1="0" k2="1" k3="1" k4="0"/>'
+            + '<feColorMatrix in="d1" type="matrix" values="0 0 0 0 0  0 1 0 0 0  0 0 0 0 0  0 0 0 1 0" result="g"/>'
+            + '<feColorMatrix in="d1o" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 1 0 0  0 0 0 1 0" result="b"/>'
+            + '<feComposite in="r" in2="g" operator="arithmetic" k1="0" k2="1" k3="1" k4="0" result="rg"/>'
+            + '<feComposite in="rg" in2="b" operator="arithmetic" k1="0" k2="1" k3="1" k4="0" x="0%" y="0%" width="100%" height="100%"/>'
             + '</filter>'
             + '<filter id="xv-blur" x="-8%" y="-4%" width="116%" height="108%">'
             + '<feGaussianBlur id="xv-blur-amt" stdDeviation="0 0"/>'
@@ -390,80 +430,186 @@
     // Shapes. One per frame, shared by both masks and the overlay.
     // ------------------------------------------------------------------
 
-    // Pixel: a quadtree of 8-64 px blocks. Each leaf has a reveal threshold:
-    // a left-to-right sweep, bent by smooth noise, plus per-block jitter.
-    var pixCache = { sn: null, roots: null };
-    function pixelTree(sn) {
-        if (pixCache.sn === sn) return pixCache.roots;
-        var split = { 64: 0.9, 32: 0.7, 16: 0.46 };
-        function node(x, y, s) {
-            var n = { x: x, y: y, s: s, kids: null, lo: 0, hi: 0, th: 0 };
-            if (s > 8 && ih(sn ^ (s * 7919), x * 7 + 3, y * 13 + 5) < split[s]) {
-                var h = s / 2;
-                n.kids = [node(x, y, h), node(x + h, y, h), node(x, y + h, h), node(x + h, y + h, h)];
-                n.lo = Math.min(n.kids[0].lo, n.kids[1].lo, n.kids[2].lo, n.kids[3].lo);
-                n.hi = Math.max(n.kids[0].hi, n.kids[1].hi, n.kids[2].hi, n.kids[3].hi);
-            } else {
-                var cx = x + s / 2, cy = y + s / 2;
-                var sweep = (cx / W) * 0.74 + (cy / H) * 0.26;
-                var wob = vnoise2(sn + 3, cx / 300, cy / 300) - 0.5;
-                n.th = clamp((0.56 * sweep + 0.16 * wob + 0.36 * ih(sn, x, y) + 0.08) / 1.0, 0, 1);
-                n.lo = n.hi = n.th;
+    // Pixel: a mosaic that resolves from coarse to fine (user, 2026-12-04: "more detail,
+    // fidelity, more pixels more professional"). The frame is a grid of 64 px blocks. Each
+    // block has a start time: a front that sweeps across the frame, bent by smooth noise,
+    // plus a little of the block's own. From its start a block does not switch at once: its
+    // four quarters start at four different moments, their quarters after them, and so on
+    // down to 4 px cells (sixteen times as many cells as the old 8 px ones). So at the front
+    // large blocks appear first and fill in with finer and finer cells.
+    // A cell's switch time is the sum of one number per level, each a hash of that level's
+    // block. Every block therefore knows the earliest and the latest switch time inside it
+    // without looking: a block that is wholly new is one rectangle in the mask, a block that
+    // is wholly old is none, and only the blocks in between are opened up. That keeps the
+    // mask to a few thousand rectangles a frame, and no table of cells is kept.
+    var PX_W = [0.092, 0.062, 0.04, 0.022];            // the spread of the 32, 16, 8 and 4 px levels
+    var PX_REM = [0.216, 0.124, 0.062, 0.022, 0];      // what is still to come below a block of 64, 32, 16, 8, 4 px
+    var PX_COLS = 30, PX_ROWS = 17;                    // 64 px blocks (the last row runs past the frame)
+    var pixCache = { sn: null, base: null };
+    function pixelBase(sn) {
+        if (pixCache.sn === sn) return pixCache.base;
+        var base = new Float32Array(PX_COLS * PX_ROWS);
+        // The front crosses from one side, tilted a little; each transition picks its own.
+        var tilt = (ih(sn, 3, 71) - 0.5) * 0.9, dir = ih(sn, 4, 71) > 0.5 ? 1 : -1;
+        var cs = Math.cos(tilt) * dir, sv = Math.sin(tilt), L = W * Math.abs(cs) + H * Math.abs(sv);
+        var span = 1 - PX_REM[0];
+        for (var j = 0; j < PX_ROWS; j++) {
+            for (var i = 0; i < PX_COLS; i++) {
+                var cx = i * 64 + 32, cy = Math.min(H, j * 64 + 32);
+                var d = ((cx - W / 2) * cs + (cy - H / 2) * sv) / L + 0.5;
+                var wob = vnoise2(sn + 3, cx / 340, cy / 340), fine = vnoise2(sn + 5, cx / 120, cy / 120);
+                base[j * PX_COLS + i] = span * clamp(0.74 * d + 0.12 * wob + 0.05 * fine + 0.09 * ih(sn, i, j), 0, 1);
             }
-            return n;
         }
-        var roots = [];
-        for (var y = 0; y < H; y += 64) for (var x = 0; x < W; x += 64) roots.push(node(x, y, 64));
-        pixCache = { sn: sn, roots: roots };
-        return roots;
+        pixCache = { sn: sn, base: base };
+        return base;
     }
-    function pixelE(p) { return -0.03 + 1.06 * (0.25 * p + 0.75 * smooth(p)); }
-    function emitPix(nodes, e, out) {
-        for (var i = 0; i < nodes.length; i++) {
-            var n = nodes[i];
-            if (n.hi < e) out.push('M' + n.x + ' ' + n.y + 'h' + n.s + 'v' + n.s + 'h-' + n.s + 'z');
-            else if (n.lo >= e) continue;
-            else if (n.kids) emitPix(n.kids, e, out);
-        }
+    // The front starts just before the frame and ends just past it; it eases in and out.
+    function pixelE(p) { return -0.02 + 1.045 * (0.22 * p + 0.78 * smooth(p)); }
+    function pixRect(out, x, y, w, h) {
+        if (y >= H) return;
+        if (y + h > H) h = H - y;
+        out.push('M' + x + ' ' + y + 'h' + w + 'v' + h + 'h-' + w + 'z');
     }
-    function visitPix(nodes, a, b, cb) {
-        for (var i = 0; i < nodes.length; i++) {
-            var n = nodes[i];
-            if (n.hi < a || n.lo >= b) continue;
-            if (n.kids) visitPix(n.kids, a, b, cb);
-            else cb(n);
+    // One block of `size` px at (x, y), at level k (0 = 64 px), whose earliest cell switches at a.
+    function pixSplit(sn, x, y, size, k, a, e, out) {
+        if (e >= a + PX_REM[k]) { pixRect(out, x, y, size, size); return; }
+        if (e < a || k === 4 || y >= H) return;
+        var h = size >> 1, s2 = sn + 7919 * (k + 1), xi = x / h, yi = y / h, w = PX_W[k];
+        pixSplit(sn, x, y, h, k + 1, a + w * ih(s2, xi, yi), e, out);
+        pixSplit(sn, x + h, y, h, k + 1, a + w * ih(s2, xi + 1, yi), e, out);
+        pixSplit(sn, x, y + h, h, k + 1, a + w * ih(s2, xi, yi + 1), e, out);
+        pixSplit(sn, x + h, y + h, h, k + 1, a + w * ih(s2, xi + 1, yi + 1), e, out);
+    }
+    function pixelPath(sn, e) {
+        var base = pixelBase(sn), out = [];
+        for (var j = 0; j < PX_ROWS; j++) {
+            var run = -1;
+            for (var i = 0; i <= PX_COLS; i++) {
+                var a = i < PX_COLS ? base[j * PX_COLS + i] : 9;
+                if (e >= a + PX_REM[0]) { if (run < 0) run = i; continue; }       // whole blocks side by side: one rectangle
+                if (run >= 0) { pixRect(out, run * 64, j * 64, (i - run) * 64, 64); run = -1; }
+                if (i < PX_COLS && e >= a) pixSplit(sn, i * 64, j * 64, 64, 0, a, e, out);
+            }
         }
+        return out.join('');
+    }
+    // Every block, at every level, whose cells switch between e - after and e + before
+    // (the overlay lights those). cb(x, y, size, k, a).
+    function pixVisit(sn, x, y, size, k, a, e, before, after, cb) {
+        if (a > e + before || a + PX_REM[k] < e - after || y >= H) return;
+        cb(x, y, size, k, a);
+        if (k === 4) return;
+        var h = size >> 1, s2 = sn + 7919 * (k + 1), xi = x / h, yi = y / h, w = PX_W[k];
+        pixVisit(sn, x, y, h, k + 1, a + w * ih(s2, xi, yi), e, before, after, cb);
+        pixVisit(sn, x + h, y, h, k + 1, a + w * ih(s2, xi + 1, yi), e, before, after, cb);
+        pixVisit(sn, x, y + h, h, k + 1, a + w * ih(s2, xi, yi + 1), e, before, after, cb);
+        pixVisit(sn, x + h, y + h, h, k + 1, a + w * ih(s2, xi + 1, yi + 1), e, before, after, cb);
     }
 
-    // Film burn: one star-shaped hole that boils as it grows from an
-    // ignition point. Star-shaped, so the outgoing mask is a clean cut-out.
+    // Film burn (user, 2026-12-04: "much more detail and much more professional"; then:
+    // "start in the corner, the burn part should be in other parts aside from just the main
+    // edge, the edge should crinkle a little bit as well"). The burn starts in one corner
+    // of the frame and eats across it. Its front is uneven: it runs ahead along some
+    // directions and lags along others, it boils, and its edge is crinkled at two fine
+    // scales. Ahead of the front, and away from it, other spots scorch, blister and burn
+    // through on their own: small holes that grow until the front swallows them. Every hole
+    // is star-shaped about its own seed, so the mask is the plain union of a few polygons.
+    var BURN_SPOTS = 9;
+    // How far the front has come from its corner, on average: slowly out of the corner, then
+    // steadily across the frame, and the last of the film goes quickly at the end (so the far
+    // corner is always gone before the effect is over, whichever way the front leans).
+    function burnReach(q) { return 30 + 2450 * Math.pow(q, 1.55) + 1700 * smooth((q - 0.86) / 0.14); }
+    function burnFront(sn, q, k0, fr, a) {       // the front's distance from its corner along a (0..1 across the frame's quarter turn)
+        var s0 = ring(sn + k0 * 7919, 0.31 * a + 0.07), s1 = ring(sn + (k0 + 1) * 7919, 0.31 * a + 0.07);
+        var fing = 0;
+        for (var f = 0; f < 4; f++) {            // tongues: the directions the fire runs ahead along
+            var d = (a - (0.12 + 0.76 * ih(sn, f, 71))) / (0.035 + 0.05 * ih(sn, f, 72));
+            fing += (0.07 + 0.12 * ih(sn, f, 73)) * Math.exp(-d * d);
+        }
+        return burnReach(q) * (1 + 0.5 * (s0 + (s1 - s0) * fr) + fing * Math.min(1, q * 3));
+    }
     function burnShape(sn, p) {
-        var p0 = 0.07, q = clamp((p - p0) / (1 - p0), 0, 1);
-        var R = p < p0 ? 4 + 30 * (p / p0) : 34 + 2900 * Math.pow(q, 2.1);
-        var cx = W * (0.30 + 0.40 * ih(sn, 1, 1)), cy = H * (0.28 + 0.44 * ih(sn, 2, 1));
-        var N = 260, pts = new Array(N * 2), rs = new Array(N), ang = new Array(N);
-        var tk = q * 3.2, k0 = Math.floor(tk), fr = smooth(tk - k0);
-        for (var i = 0; i < N; i++) {
-            var a = i / N;
-            var n0 = ring(sn + k0 * 7919, a), n1 = ring(sn + (k0 + 1) * 7919, a);
-            var n = n0 + (n1 - n0) * fr;
-            var jag = (ih(sn, i, 77) - 0.5) * (4 + 0.006 * R) + (vnoiseP(sn + 9, a * 97, 97) - 0.5) * (10 + 0.025 * R);
-            var r = Math.max(2, R * (1 + 0.8 * n) + jag);
-            var th = a * TAU;
+        var corner = Math.floor(ih(sn, 1, 1) * 4) % 4;                 // 0 top left, then clockwise
+        var cx = corner === 0 || corner === 3 ? -30 : W + 30, cy = corner < 2 ? -30 : H + 30;
+        var aS = corner * Math.PI / 2 - 0.24, aE = (corner + 1) * Math.PI / 2 + 0.24;
+        var q = clamp((p - 0.02) / 0.9, 0, 1), tk = q * 3.2, k0 = Math.floor(tk), fr = smooth(tk - k0);
+        var holes = [], i, N = 380, pts = new Array(N * 2 + 2), rs = new Array(N), ang = new Array(N);
+        for (i = 0; i < N; i++) {
+            var a = i / (N - 1), th = aS + (aE - aS) * a;
+            var r = burnFront(sn, q, k0, fr, a);
+            // The crinkle: folds of about forty pixels, smaller ones on them, and a ragged tooth.
+            r += (vnoiseP(sn + 9, a * 131, 131) - 0.5) * (8 + 0.022 * r) + (vnoiseP(sn + 10, a * 47 + q * 3, 47) - 0.5) * (10 + 0.03 * r)
+                + (ih(sn, i, 77) - 0.5) * (3 + 0.004 * r);
+            r = Math.max(2, r);
             rs[i] = r; ang[i] = th;
             pts[2 * i] = cx + Math.cos(th) * r;
             pts[2 * i + 1] = cy + Math.sin(th) * r;
         }
-        return { cx: cx, cy: cy, R: R, q: q, rs: rs, ang: ang, pts: pts, N: N };
-    }
-    function burnRing(b, off, sn, wob) {
-        var pts = new Array(b.N * 2);
-        for (var i = 0; i < b.N; i++) {
-            var r = b.rs[i] + off * (1 + wob * (vnoiseP(sn + 31, i / b.N * 23, 23) - 0.5) * 2);
-            pts[2 * i] = b.cx + Math.cos(b.ang[i]) * r;
-            pts[2 * i + 1] = b.cy + Math.sin(b.ang[i]) * r;
+        pts[2 * N] = cx; pts[2 * N + 1] = cy;                            // close through the corner (outside the frame)
+        holes.push({ main: true, cx: cx, cy: cy, pts: pts, rs: rs, ang: ang, N: N, aS: aS, aE: aE, R: burnReach(q), g: Math.min(1, q * 8) });
+        // The other spots. Each opens a while before the front would reach it.
+        var spots = [];
+        for (var k = 0; k < BURN_SPOTS; k++) {
+            var sx = W * (0.1 + 0.8 * ih(sn, k, 81)), sy = H * (0.12 + 0.76 * ih(sn, k, 82));
+            var dx = sx - cx, dy = sy - cy, dist = Math.sqrt(dx * dx + dy * dy);
+            var sa = Math.atan2(dy, dx);
+            if (sa < aS) sa += TAU;
+            var af = clamp((sa - aS) / (aE - aS), 0, 1);
+            var lean = burnFront(sn, 0.5, 1, 0, af) / burnReach(0.5);     // how far ahead the front runs this way
+            var lo = 0, hi = 1, want = dist / lean;
+            for (var it = 0; it < 14; it++) { var mid = (lo + hi) / 2; if (burnReach(mid) < want) lo = mid; else hi = mid; }
+            var pa = 0.02 + 0.9 * lo;
+            var opens = k < 6, t0 = pa - (0.1 + 0.16 * ih(sn, k, 83));
+            var spot = { x: sx, y: sy, t0: t0, opens: opens && t0 > 0.05, heat: smooth((p - (t0 - 0.14)) / 0.14), size: 110 + 200 * ih(sn, k, 84) };
+            spots.push(spot);
+            if (!spot.opens || p <= t0) continue;
+            var u = (p - t0) / 0.3, R = (240 + 300 * ih(sn, k, 85)) * Math.pow(u, 1.45);
+            var M = 110, sp = new Array(M * 2), srs = new Array(M), sang = new Array(M), ss = sn + 1013 * (k + 1);
+            var tk2 = u * 2.4, k2 = Math.floor(tk2), f2 = smooth(tk2 - k2);
+            for (i = 0; i < M; i++) {
+                var b = i / M, n0 = ring(ss + k2 * 557, b), n1 = ring(ss + (k2 + 1) * 557, b);
+                var rr = Math.max(1.5, R * (1 + 0.7 * (n0 + (n1 - n0) * f2)) + (vnoiseP(ss + 9, b * 61, 61) - 0.5) * (5 + 0.06 * R)
+                    + (ih(ss, i, 77) - 0.5) * (2 + 0.02 * R));
+                srs[i] = rr; sang[i] = b * TAU;
+                sp[2 * i] = sx + Math.cos(b * TAU) * rr;
+                sp[2 * i + 1] = sy + Math.sin(b * TAU) * rr;
+            }
+            holes.push({ main: false, cx: sx, cy: sy, pts: sp, rs: srs, ang: sang, N: M, R: R, g: Math.min(1, u * 6) });
         }
-        return pts;
+        // The points of every hole's edge that are on the frame and not inside another hole:
+        // the burning rim. [x, y, outward x, outward y, hole, index]
+        var rim = [];
+        for (var h = 0; h < holes.length; h++) {
+            var ho = holes[h];
+            for (i = 0; i < ho.N; i++) {
+                var x = ho.pts[2 * i], y = ho.pts[2 * i + 1];
+                if (x < -60 || x > W + 60 || y < -60 || y > H + 60 || burnInside(holes, h, x, y)) continue;
+                rim.push([x, y, Math.cos(ho.ang[i]), Math.sin(ho.ang[i]), h, i]);
+            }
+        }
+        return { holes: holes, spots: spots, rim: rim, q: q, cx: cx, cy: cy, R: burnReach(q), corner: corner };
+    }
+    function burnInside(holes, skip, x, y) {
+        for (var j = 0; j < holes.length; j++) {
+            if (j === skip) continue;
+            var o = holes[j], dx = x - o.cx, dy = y - o.cy, a = Math.atan2(dy, dx), i;
+            if (o.main) {
+                if (a < o.aS) a += TAU;
+                if (a > o.aE) continue;
+                i = Math.round((a - o.aS) / (o.aE - o.aS) * (o.N - 1));
+            } else {
+                if (a < 0) a += TAU;
+                i = Math.round(a / TAU * o.N) % o.N;
+            }
+            var r = o.rs[i] - 3;
+            if (r > 0 && dx * dx + dy * dy < r * r) return true;
+        }
+        return false;
+    }
+    function burnTrace(c, holes) {
+        c.beginPath();
+        for (var j = 0; j < holes.length; j++) tracePoly(c, holes[j].pts);
     }
 
     // Ink bleed: five blots that bloom at different moments, with pointed
@@ -524,29 +670,35 @@
         return s + 'Z';
     }
 
-    // Glitch: a swipe from left to right with a ragged, blocky front. The
-    // frame is cut into rows of squares and short bars. Each cell has its own
-    // lead, so most of the new slide arrives as scattered squares and small
-    // rectangles just ahead of the front, a few far ahead, and a few cells of
-    // the old slide hang on just behind it. Cells near their switch point
-    // flicker, and a row sometimes slips sideways for a frame.
-    var GL_Z = 440;   // depth of the blocky front, px
+    // Glitch: the signal breaks up and the new picture shows through the breaks (user,
+    // 2026-12-04: "should not sweep but start in random places and the scene should peek
+    // through more and more as the glitch gives way"; and "more detail, much more fidelity,
+    // should wiggle / jump / pulse more... much more professional"). Nothing travels across
+    // the frame. The new picture is seen through two kinds of opening:
+    //  - patches: a few dozen blocks and long thin slices at scattered spots, each with its
+    //    own start time. A patch flickers and jumps about for a moment, then stays open
+    //    and grows;
+    //  - cells: the frame is cut into rows of squares and short bars (6 to 32 px high), and
+    //    each cell has its own switch time. The times come from a smooth noise field plus a
+    //    hash, so the cells open in clusters here and there, flicker just before they
+    //    switch, and fill the frame by the end.
+    // Over that the whole signal jumps, rolls, tears and splits into colours on a beat
+    // (glitchBeat), strongly at first and less as the new picture takes over.
     var glitchCache = { sn: null, rows: null };
     function glitchCells(sn) {
         if (glitchCache.sn === sn) return glitchCache.rows;
-        var SIZES = [12, 16, 20, 24, 24, 32, 32, 40, 48];
+        var SIZES = [6, 8, 8, 10, 12, 12, 16, 16, 20, 24, 32];
         var rows = [], y = 0, r = 0, k = 0;
         while (y < H) {
             var h = Math.min(SIZES[Math.floor(ih(sn, r, 1) * SIZES.length)], H - y);
             var cells = [], x = 0;
             while (x < W) {
                 var u = ih(sn, k, 2);
-                var m = u < 0.45 ? 1 : u < 0.7 ? 2 : u < 0.85 ? 3 : u < 0.95 ? 4 : 6;   // squares, then short bars
+                var m = u < 0.3 ? 1 : u < 0.55 ? 2 : u < 0.75 ? 3 : u < 0.88 ? 5 : u < 0.96 ? 8 : 14;   // squares, then bars
                 var w = Math.min(h * m, W - x);
-                var a = ih(sn, k, 3);
-                var off = a < 0.82 ? GL_Z * Math.pow(a / 0.82, 2.2)           // arrives ahead of the front
-                    : -0.45 * GL_Z * Math.pow((a - 0.82) / 0.18, 1.4);         // old slide hangs on behind it
-                cells.push({ x: x, w: w, c: x + w / 2, off: off, k: k });
+                var n = clamp((vnoise2(sn + 17, (x + w / 2) / 330, (y + h / 2) / 210) - 0.5) * 1.9 + 0.5, 0, 1);
+                // t: when the cell switches for good; f: how long before that it flickers.
+                cells.push({ x: x, w: w, k: k, t: 0.2 + 0.68 * (0.64 * n + 0.36 * ih(sn, k, 3)), f: 0.05 + 0.13 * ih(sn, k, 4) });
                 x += w;
                 k++;
             }
@@ -557,10 +709,70 @@
         glitchCache = { sn: sn, rows: rows };
         return rows;
     }
-    function glitchStep(p) { return Math.floor(p * 26); }
-    // Where the front is: off the left edge at the start, far enough past the
-    // right edge at the end that every lagging cell has switched.
-    function glitchFront(p) { return -GL_Z - 20 + (W + 1.5 * GL_Z + 40) * (0.45 * p + 0.55 * smooth(p)); }
+    // The patches open at time pm (the stepped time of the beat). Each is [x, y, w, h, hot];
+    // hot marks one that is still flickering or has only just settled.
+    var GL_PATCHES = 46;
+    function glitchPatches(sn, pm, step) {
+        var out = [];
+        for (var i = 0; i < GL_PATCHES; i++) {
+            var t0 = 0.015 + 0.5 * Math.pow(ih(sn, i, 201), 1.25), fl = 0.07 + 0.15 * ih(sn, i, 202), ts = t0 + fl;
+            if (pm < t0) continue;
+            var slice = ih(sn, i, 203) < 0.5;
+            var w = slice ? 260 + 1300 * ih(sn, i, 204) : 70 + 380 * ih(sn, i, 204);
+            var h = slice ? 6 + 50 * Math.pow(ih(sn, i, 205), 2) : 40 + 230 * ih(sn, i, 205);
+            var cx = ih(sn, i, 206) * W, cy = ih(sn, i, 207) * H;
+            if (pm < ts) {
+                // Flickering: there on more and more steps, never twice in the same place.
+                if (ih(sn, i * 7 + 1, step + 300) > 0.35 + 0.6 * (pm - t0) / fl) continue;
+                cx += (ih(sn, i, step + 310) - 0.5) * 110;
+                cy += (ih(sn, i, step + 320) - 0.5) * 36;
+                w *= 0.55 + 0.6 * ih(sn, i, step + 330);
+            } else {
+                // Settled: it grows, slowly and then fast. A slice gets taller, a block wider.
+                var u = clamp((pm - ts) / (0.97 - ts), 0, 1), u2 = u * u;
+                w += (slice ? 0.5 : 2.2) * W * u2 * u;
+                h += (slice ? 2.2 : 1.6) * H * u2 * u;
+            }
+            var x0 = Math.max(0, Math.round((cx - w / 2) / 2) * 2), y0 = Math.max(0, Math.round((cy - h / 2) / 2) * 2);
+            var x1 = Math.min(W, Math.round((cx + w / 2) / 2) * 2), y1 = Math.min(H, Math.round((cy + h / 2) / 2) * 2);
+            if (x1 - x0 > 1 && y1 - y0 > 1) out.push([x0, y0, x1 - x0, y1 - y0, pm < ts + 0.06 ? 1 : 0]);
+        }
+        return out;
+    }
+    // The glitch changes on a time grid of about thirty steps a second, so a frame is the
+    // same whenever it is drawn. A longer effect has more steps, not slower ones.
+    function glitchSteps(dur) { return Math.round(clamp((dur || 0.72) * 34, 18, 60)); }
+    // What the signal does at this moment. Some steps repeat the one before (the picture
+    // freezes for a frame), some are clean (it recovers for an instant), and every fourth is
+    // a beat: a hard hit with a jump, a roll, wide tears, a wide colour split and a pulse of
+    // light. The hits get weaker as the new picture takes over; the last one comes a little
+    // before the end, and after it the picture is clean.
+    var GLB = { key: '' };
+    function glitchBeat(sn, p, amp, dur) {
+        var key = sn + '|' + p.toFixed(5) + '|' + amp + '|' + dur;
+        if (GLB.key === key) return GLB;
+        var N = glitchSteps(dur), raw = Math.floor(p * N), step = raw;
+        var last = Math.round(N * 0.83);
+        if (raw > 1 && raw !== last && ih(sn, raw, 77) < 0.18) step = raw - 1;          // a held frame
+        var env = smooth(p / 0.06) * (step > last + 1 ? 0 : 1) * (1 - 0.62 * smooth((p - 0.38) / 0.42));
+        var phase = Math.floor(ih(sn, 5, 78) * 4);
+        var beat = step % 4 === phase || step === last;
+        var quiet = !beat && ih(sn, step, 79) < 0.2;
+        var level = quiet ? 0 : beat ? 0.8 + 0.2 * ih(sn, step, 1) : 0.22 + 0.4 * ih(sn, step, 1);
+        var b = { key: key, N: N, raw: raw, step: step, beat: beat, env: env, level: level, burst: env * level * amp };
+        var side = ih(sn, step, 6) > 0.5 ? 1 : -1;
+        // The whole frame jumps sideways and rolls up or down (most on a beat).
+        b.jx = beat ? side * (18 + 70 * ih(sn, step, 21)) * env * amp : (ih(sn, step, 21) - 0.5) * 14 * b.burst;
+        b.jy = beat && ih(sn, step, 23) > 0.35 ? (ih(sn, step, 22) - 0.5) * 2 * 64 * env * amp : (ih(sn, step, 22) - 0.5) * 6 * b.burst;
+        b.tear = (40 + 190 * ih(sn, step, 5)) * b.burst;                          // how far the slices are torn
+        b.split = side * (3 + 24 * ih(sn, step, 7)) * b.burst;                      // red one way, blue the other
+        b.lit = beat ? 1 + 0.24 * env * amp * ih(sn, step, 24) : 1 - 0.12 * b.burst * ih(sn, step, 24);
+        b.hue = beat && ih(sn, step, 25) > 0.6 ? (ih(sn, step, 26) - 0.5) * 36 * env * amp : 0;
+        // The openings do not arrive smoothly either: their clock moves in the beat's steps.
+        b.pm = clamp(p + ((step + 0.5) / N - p) * 0.8 * (1 - smooth((p - 0.8) / 0.15)), 0, 1);
+        GLB = b;
+        return b;
+    }
 
     function strobeX(p) { return -150 + (W + 300) * (0.72 * p + 0.28 * smooth(p)); }
 
@@ -631,19 +843,36 @@
         }
         return out;
     }
-    // ---- Split panels: seven columns open, alternately down from the top and up from the bottom.
-    var SPLIT_N = 7;
-    function splitPanels(p) {
-        var out = [], w = W / SPLIT_N;
+    // ---- Split panels: the old picture is a row of upright slats that draw away, one up, the
+    // next down, and the new picture is behind them (user, 2026-12-04: "should be more
+    // professional e.g. easing, detail"). Eight slats of slightly different widths. They go
+    // in order from the middle outward, not all at once. Each one waits a moment with a
+    // glint on its edge, then picks up speed quickly and takes a long time to come to rest
+    // (its last stretch is the slowest), so nothing starts or stops abruptly.
+    var SPLIT_N = 8, splitCache = { sn: null, xs: null };
+    function splitEdges(sn) {
+        if (splitCache.sn === sn) return splitCache.xs;
+        var ws = [], sum = 0, xs = [0], i;
+        for (i = 0; i < SPLIT_N; i++) { ws.push(0.8 + 0.4 * ih(sn, i, 61)); sum += ws[i]; }
+        for (i = 0; i < SPLIT_N; i++) xs.push(i === SPLIT_N - 1 ? W : Math.round(xs[i] + ws[i] / sum * W));
+        splitCache = { sn: sn, xs: xs };
+        return xs;
+    }
+    function splitEase(u) {            // 0..1: a wait, then a strong start and a long soft finish
+        var v = clamp((u - 0.1) / 0.9, 0, 1);
+        return v < 0.4 ? 0.5 * Math.pow(v / 0.4, 3.2) : 1 - 0.5 * Math.pow((1 - v) / 0.6, 4);
+    }
+    function splitPanels(sn, p) {
+        var out = [], xs = splitEdges(sn), mid = (SPLIT_N - 1) / 2;
         for (var i = 0; i < SPLIT_N; i++) {
-            var u = clamp((p - i * 0.055) / 0.6, 0, 1);
-            var e = u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;
-            var h = H * e, top = i % 2 === 0;
-            out.push({ x: i * w - 0.5, w: w + 1, y: top ? 0 : H - h, h: h, top: top, e: e });
+            var far = Math.abs(i - mid) / mid;
+            var u = clamp((p - 0.03 - 0.25 * Math.pow(far, 0.85) - 0.035 * ih(sn, i, 62)) / 0.64, 0, 1);
+            var e = splitEase(u), h = Math.round(H * e), top = i % 2 === 0;
+            // y0..y1 is the part of the column where the new picture shows.
+            out.push({ x: xs[i], w: xs[i + 1] - xs[i], y: top ? 0 : H - h, h: h, y0: top ? 0 : H - h, y1: top ? h : H, top: top, e: e, u: u });
         }
         return out;
     }
-
     var GEO = { key: '' };
     function geometry(fx) {
         var p = fx.p, amp = fx.amp || 1;
@@ -653,10 +882,8 @@
         var g = { key: key, sn: sn, d: '', rule: 'nonzero', cov: smooth(p), masked: true };
         var parts, i;
         if (fx.style === 'pixel') {
-            parts = [];
             g.e = pixelE(p);
-            emitPix(pixelTree(sn), g.e, parts);
-            g.d = parts.join('');
+            g.d = pixelPath(sn, g.e);
             g.cov = clamp(g.e, 0, 1);
         } else if (fx.style === 'shatter') {
             g.x = strobeX(p);
@@ -665,8 +892,8 @@
             g.cov = x / W;
         } else if (fx.style === 'burn') {
             g.burn = burnShape(sn, p);
-            g.d = polyD(g.burn.pts);
-            g.cov = clamp(Math.PI * Math.pow(g.burn.R * 0.85, 2) / (W * H), 0, 1);
+            g.d = g.burn.holes.map(function (h) { return polyD(h.pts); }).join('');
+            g.cov = clamp(Math.PI / 4 * Math.pow(g.burn.R, 2) / (W * H), 0, 1);
         } else if (fx.style === 'paint') {
             g.blots = inkShapes(sn, p);
             parts = [];
@@ -680,32 +907,38 @@
             g.d = parts.join('');
             g.cov = smooth(p / 0.82);
         } else if (fx.style === 'glitch') {
-            var rows = glitchCells(sn), step = glitchStep(p), b = bell(p) * amp;
-            var front = glitchFront(p), flick = 90 * b;
+            var gb = glitchBeat(sn, p, amp, fx.dur);
+            var rows = glitchCells(sn), step = gb.step, pm = gb.pm, b = gb.env * amp;
             parts = [];
-            g.front = front;
-            g.sparks = [];     // new-slide cells ahead of the front, for the overlay's tints
+            g.gl = gb;
+            g.hot = [];        // openings that are flickering or just opened: the overlay's marks gather on them
+            var pts = glitchPatches(sn, pm, step);
+            for (i = 0; i < pts.length; i++) {
+                var pt = pts[i];
+                parts.push('M' + pt[0] + ' ' + pt[1] + 'h' + pt[2] + 'v' + pt[3] + 'h-' + pt[2] + 'z');
+                if (pt[4]) g.hot.push(pt);
+            }
             for (i = 0; i < rows.length; i++) {
-                var row = rows[i];
-                var f = front;
-                if (ih(sn, row.r, step + 900) > 0.93) f += (ih(sn, row.r, step + 950) - 0.5) * 360 * b;   // a row slips
-                var run = -1;
-                for (var j = 0; j < row.cells.length; j++) {
-                    var cell = row.cells[j];
-                    var dd = cell.c - (f + cell.off);
-                    var on = dd < 0;
-                    if (Math.abs(dd) < flick && ih(sn, cell.k, step + 500) > 0.5) on = !on;
+                var row = rows[i], run = -1, cells = row.cells;
+                // On some steps a row slips sideways (its openings with it).
+                var slip = ih(sn, row.r, step + 900) > (gb.beat ? 0.82 : 0.95) ? Math.round((ih(sn, row.r, step + 950) - 0.5) * 220 * b) : 0;
+                for (var j = 0; j <= cells.length; j++) {
+                    var cell = cells[j], on = false;
+                    if (cell) {
+                        var dd = pm - cell.t;
+                        on = dd >= 0 || (dd > -cell.f && ih(sn, cell.k, step + 500) < 0.55 * (1 + dd / cell.f));
+                        if (on && dd < 0.05 && g.hot.length < 360 && ih(sn, cell.k, 9) > 0.5) g.hot.push([cell.x, row.y, cell.w, row.h, 1]);
+                    }
                     if (on && run < 0) run = cell.x;
                     if (!on && run >= 0) {
-                        parts.push('M' + run + ' ' + row.y + 'H' + cell.x + 'V' + (row.y + row.h) + 'H' + run + 'Z');
+                        var xa = clamp(run + slip, 0, W), xb = clamp((cell ? cell.x : W) + slip, 0, W);
+                        if (xb > xa) parts.push('M' + xa + ' ' + row.y + 'H' + xb + 'V' + (row.y + row.h) + 'H' + xa + 'Z');
                         run = -1;
                     }
-                    if (on && cell.c > f && g.sparks.length < 240) g.sparks.push([cell.x, row.y, cell.w, row.h, cell.k]);
                 }
-                if (run >= 0) parts.push('M' + run + ' ' + row.y + 'H' + W + 'V' + (row.y + row.h) + 'H' + run + 'Z');
             }
             g.d = parts.join('');
-            g.cov = clamp((front + 0.3 * GL_Z) / W, 0, 1);
+            g.cov = smooth((pm - 0.18) / 0.66);
         } else if (fx.style === 'curl') {
             g.curl = curlShape(p, amp);
             g.d = g.curl.peel.length > 2 ? polyD2(g.curl.peel) : '';
@@ -715,10 +948,9 @@
             g.d = g.blobs.map(function (b) { return polyD2(b.pts); }).join('');
             g.cov = smooth(clamp(p / 0.85, 0, 1));
         } else if (fx.style === 'split') {
-            g.panels = splitPanels(p);
+            g.panels = splitPanels(sn, p);
             g.d = g.panels.map(function (r) {
-                return r.h > 0.5 ? 'M' + r.x.toFixed(1) + ' ' + r.y.toFixed(1) + 'H' + (r.x + r.w).toFixed(1)
-                    + 'V' + (r.y + r.h).toFixed(1) + 'H' + r.x.toFixed(1) + 'Z' : '';
+                return r.h > 0.5 ? 'M' + r.x + ' ' + r.y + 'H' + (r.x + r.w) + 'V' + (r.y + r.h) + 'H' + r.x + 'Z' : '';
             }).join('');
             g.cov = g.panels.reduce(function (a, r) { return a + r.w * r.h; }, 0) / (W * H);
         } else {
@@ -734,35 +966,186 @@
     // ------------------------------------------------------------------
     function setWarp(scale, p) {
         ensureSvg();
-        attr('xv-warp-turb', 'baseFrequency', (0.0042 + 0.0016 * Math.sin(p * 3.1)).toFixed(5) + ' '
-            + (0.0085 + 0.0025 * Math.cos(p * 2.3)).toFixed(5));
-        attr('xv-warp-off', 'dx', ((p - 0.5) * 260).toFixed(1));
-        attr('xv-warp-off', 'dy', ((0.5 - p) * 200).toFixed(1));
-        attr('xv-warp-r', 'scale', (scale * 1.32).toFixed(2));
+        // The field flows as the effect plays: it tightens across the frame and loosens down
+        // it, so its bends drift toward the top left across and away from it down the frame.
+        attr('xv-warp-turb', 'baseFrequency', (0.0023 + 0.0008 * p + 0.00012 * Math.sin(p * 5.1)).toFixed(6) + ' '
+            + (0.0052 - 0.0012 * p + 0.00015 * Math.cos(p * 4.3)).toFixed(6));
+        // Red bends a little further than green and blue a little less: rainbow fringes
+        // that grow with the bend.
+        attr('xv-warp-r', 'scale', (scale * 1.15).toFixed(2));
         attr('xv-warp-g', 'scale', scale.toFixed(2));
-        attr('xv-warp-b', 'scale', (scale * 0.72).toFixed(2));
+        attr('xv-warp-b', 'scale', (scale * 0.85).toFixed(2));
     }
-    function setGlitch(sn, p, burst) {
+    // How hard the warp bends: up smoothly to the swap, down smoothly to nothing a little
+    // before the end, so the new picture comes to rest clean.
+    function warpEnv(p) { return smooth(p / 0.5) * (1 - smooth((p - 0.5) / 0.44)); }
+    function setGlitch(sn, gb) {
         ensureSvg();
-        var step = glitchStep(p);
+        var step = gb.step;
         attr('xv-gl-turb', 'seed', String(1 + mod(sn + step * 13, 997)));
-        attr('xv-gl-turb', 'baseFrequency', '0 ' + (0.012 + 0.05 * ih(sn, step, 2)).toFixed(4));
+        // Wide slices on a beat, fine ones between beats.
+        var fq = gb.beat ? 0.005 + 0.022 * ih(sn, step, 2) : 0.012 + 0.05 * ih(sn, step, 2);
+        attr('xv-gl-turb', 'baseFrequency', '0 ' + fq.toFixed(4));
         var tv = [];
-        for (var i = 0; i < 24; i++) {
+        for (var i = 0; i < 32; i++) {
             var h = ih(sn, step * 31 + i, 3);
-            tv.push(h < 0.5 ? '0.5' : ih(sn, step * 31 + i, 4).toFixed(3));
+            tv.push(h < 0.58 ? '0.5' : ih(sn, step * 31 + i, 4).toFixed(3));
         }
         attr('xv-gl-tab', 'tableValues', tv.join(' '));
-        var s1 = 150 * burst;
-        attr('xv-gl-d1', 'scale', s1.toFixed(1));
-        attr('xv-gl-d2', 'scale', (s1 * 1.4).toFixed(1));
-        var side = ih(sn, step, 6) > 0.5 ? 1 : -1;
-        attr('xv-gl-off', 'dx', (side * (6 + 22 * ih(sn, step, 7)) * burst).toFixed(1));
-        attr('xv-gl-off', 'dy', ((ih(sn, step, 8) - 0.5) * 6 * burst).toFixed(1));
+        attr('xv-gl-d1', 'scale', gb.tear.toFixed(1));
+        attr('xv-gl-d2', 'scale', (gb.tear * 1.35).toFixed(1));
+        attr('xv-gl-jump', 'dx', gb.jx.toFixed(1));
+        attr('xv-gl-jump', 'dy', gb.jy.toFixed(1));
+        attr('xv-gl-offr', 'dx', gb.split.toFixed(1));
+        attr('xv-gl-offb', 'dx', (-gb.split).toFixed(1));
     }
     function setBlur(x) {
         ensureSvg();
         attr('xv-blur-amt', 'stdDeviation', x.toFixed(2) + ' 0.15');
+    }
+
+    // ---- Easing. Nothing in an effect moves at a constant rate: it starts and stops softly.
+    function easeIn(x, n) { return Math.pow(clamp(x, 0, 1), n || 3); }
+    function easeOut(x, n) { return 1 - Math.pow(1 - clamp(x, 0, 1), n || 3); }
+    function easeIO(x) { x = clamp(x, 0, 1); return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2; }
+    function gauss(x, w) { x /= w; return Math.exp(-x * x); }
+
+    // A soft round opening as a CSS mask on the element (an ellipse that touches the middle of
+    // each side at 100%). a0..a1 is the feathered rim, in percent of that ellipse; it follows
+    // a smooth curve, so the rim has no visible start or end. `hole` turns it inside out.
+    var RIM = [[0, 1], [0.15, 0.94], [0.3, 0.78], [0.5, 0.5], [0.7, 0.22], [0.85, 0.06], [1, 0]];
+    function roundMask(el, a0, a1, hole) {
+        var st = [];
+        for (var i = 0; i < RIM.length; i++) {
+            var al = hole ? 1 - RIM[i][1] : RIM[i][1];
+            st.push('rgba(0,0,0,' + al.toFixed(3) + ') ' + (a0 + (a1 - a0) * RIM[i][0]).toFixed(2) + '%');
+        }
+        var m = 'radial-gradient(ellipse 50% 50% at 50% 50%, ' + st.join(', ') + ')';
+        el.style.webkitMaskImage = m;
+        el.style.maskImage = m;
+        el.style.maskMode = '';
+    }
+
+    // Light streaks are one small picture, made once, drawn stretched and turned: a line of
+    // light with a soft width, a bright head and a tail that fades to nothing. `core` is the
+    // colour of the middle of the head, `glow` the colour it falls off to.
+    var STREAK_W = 192, STREAK_H = 12, streakTiles = {};
+    function streakTile(name, core, glow) {
+        if (streakTiles[name]) return streakTiles[name];
+        var c = document.createElement('canvas');
+        c.width = STREAK_W; c.height = STREAK_H;
+        var g = c.getContext('2d'), img = g.createImageData(STREAK_W, STREAK_H), d = img.data;
+        for (var y = 0; y < STREAK_H; y++) {
+            var v = (y + 0.5) / STREAK_H * 2 - 1, across = Math.exp(-v * v * 5.5) * (1 - v * v);
+            for (var x = 0; x < STREAK_W; x++) {
+                var u = (x + 0.5) / STREAK_W;
+                var along = Math.pow(u, 1.7) * (1 - smooth((u - 0.93) / 0.07));
+                var a = clamp(across * along, 0, 1), hot = Math.pow(a, 1.6), i = (y * STREAK_W + x) * 4;
+                d[i] = Math.round(glow[0] + (core[0] - glow[0]) * hot);
+                d[i + 1] = Math.round(glow[1] + (core[1] - glow[1]) * hot);
+                d[i + 2] = Math.round(glow[2] + (core[2] - glow[2]) * hot);
+                d[i + 3] = Math.round(255 * a);
+            }
+        }
+        g.putImageData(img, 0, 0);
+        streakTiles[name] = c;
+        return c;
+    }
+    // One streak from its tail (x0, y0) to its head (x1, y1), `w` wide. `k` is the canvas scale.
+    function streak(ctx, k, tile, x0, y0, x1, y1, w, alpha) {
+        var dx = x1 - x0, dy = y1 - y0, len = Math.sqrt(dx * dx + dy * dy);
+        if (alpha < 0.004 || len < 0.01) return;
+        var ux = dx / len, uy = dy / len;
+        ctx.globalAlpha = alpha > 1 ? 1 : alpha;
+        ctx.setTransform(k * ux * len / STREAK_W, k * uy * len / STREAK_W, -k * uy * w / STREAK_H, k * ux * w / STREAK_H,
+            k * (x0 + uy * w / 2), k * (y0 - ux * w / 2));
+        ctx.drawImage(tile, 0, 0);
+    }
+    function scaleOf(ctx) { var m = ctx.getTransform ? ctx.getTransform() : null; return (m && m.a) || 1; }
+
+    // ---- Zoom-through: one camera move through two pictures, the old one near and the new one
+    // far (user, 2026-12-04: "it should put the background out of focus and have it fly through
+    // blurring the details - make it much more high fidelity"). ZM_E is how far along the
+    // move the camera is: it speeds up to the swap, then slows and overshoots a little before
+    // it settles. Both pictures follow it, a fixed distance apart, so they move as one.
+    var ZM = { m: 0.3, c1: 1.8, depth: 1.25, depthIn: 0.8 };
+    function zoomE(p) {
+        var m = ZM.m, c1 = ZM.c1, c3 = c1 + 1;
+        var a = (c1 + 3) * m / (3 * (1 - m) + (c1 + 3) * m);     // the speed is the same on both sides of m
+        if (p <= m) { var u = Math.max(0, p) / m; return a * u * u * u; }
+        var x = (Math.min(1, p) - m) / (1 - m) - 1;
+        return a + (1 - a) * (1 + c3 * x * x * x + c1 * x * x);
+    }
+    var ZMV = { key: '' };
+    function zoomMove(p, amp) {
+        var key = p.toFixed(5) + '|' + amp;
+        if (ZMV.key === key) return ZMV;
+        var depth = ZM.depth * (0.5 + 0.5 * amp), d = 0.004;
+        var p0 = Math.max(0, p - d), p1 = Math.min(1, p + d), E = zoomE(p);
+        var v = Math.abs(zoomE(p1) - zoomE(p0)) / (p1 - p0) * depth;       // how fast the scale grows (per unit of p)
+        var a = (ZM.c1 + 3) * ZM.m / (3 * (1 - ZM.m) + (ZM.c1 + 3) * ZM.m);
+        var arrive = ZM.m + (1 - ZM.c1 / (ZM.c1 + 1)) * (1 - ZM.m);       // the new picture reaches full size here
+        // The new picture starts nearer than the old one ends (it has less far to come), so it
+        // fills the frame sooner and has longer to settle.
+        var zo = depth * E, zi = ZM.depthIn * (0.5 + 0.5 * amp) * (E - 1);
+        var m = { key: key, p: p, v: v, vmax: depth * 3 * a / ZM.m, zo: zo, zi: zi, so: Math.exp(zo), si: Math.exp(zi), arrive: arrive };
+        // Out of focus by the distance from where the picture is sharp (in frame pixels).
+        m.fo = 40 * Math.pow(zo, 1.25);
+        m.fi = 30 * Math.pow(Math.abs(zi), 1.15);
+        // The new picture is seen through a soft round opening that grows with it. While the
+        // picture is smaller than the frame the opening stays inside it, so no edge of the
+        // picture ever shows (2026-12-04: a 3D scene's picture is solid to its edges); once it
+        // fills the frame the opening runs out past the corners.
+        // rf..Rf is its feathered rim in half-frames (1 touches the middle of each side).
+        var grow = smooth((p - 0.12) / (arrive - 0.12)), open = clamp((p - arrive) / 0.24, 0, 1.4);
+        var Rf = p < arrive ? m.si * (0.14 + 0.86 * grow) : 1 + 1.25 * open;
+        var rf = p < arrive ? Rf * (0.2 + 0.3 * grow) : 0.5 + 1.15 * open;
+        m.a1 = Rf / m.si * 100;
+        m.a0 = rf / m.si * 100;
+        m.inShown = smooth((p - 0.12) / 0.1);
+        // The old picture dims a little as it passes the camera, so the eye goes to the new one.
+        m.outLit = 1 + 0.05 * smooth(p / ZM.m) - 0.12 * smooth((p - ZM.m) / (arrive - ZM.m));
+        // The old picture gets a hole just inside the solid part of that opening (never
+        // wider: the two must not leave a gap), and is gone once the opening covers the frame.
+        m.core = rf;
+        m.outShown = 1 - smooth((rf - 1.42) / 0.2);
+        ZMV = m;
+        return m;
+    }
+
+    // ---- Light speed: a hyperspace jump (user, 2026-12-04: "needs a lot more work. much more
+    // detailed, more dynamics, more profesional"). One speed curve drives everything: the
+    // stars creep, the speed climbs slowly and then very fast into the jump (the fourth power
+    // of the time), holds for an instant, and falls away quickly at first and then gently as
+    // the ship drops out. `run` is the distance flown so far (the curve's own integral, in
+    // closed form, so any frame can be drawn without the frames before it).
+    var LS = { p0: 0.05, pc: 0.5, p1: 0.95, creep: 0.22, top: 15 };
+    var LSV = { key: '' };
+    function lightMove(p, amp) {
+        var key = p.toFixed(5) + '|' + amp;
+        if (LSV.key === key) return LSV;
+        var k = 0.5 + 0.5 * amp, rise = LS.pc - LS.p0, fall = LS.p1 - LS.pc;
+        var u = clamp((p - LS.p0) / rise, 0, 1), w = clamp((p - LS.pc) / fall, 0, 1);
+        var up = u * u * u * u, down = Math.pow(1 - w, 3);
+        var m = { key: key, p: p, n: p < LS.pc ? up : down };              // the speed now, 0..1
+        m.v = LS.creep + LS.top * m.n;
+        m.run = LS.creep * p + LS.top * (rise * Math.pow(u, 5) / 5 + (p >= LS.pc ? fall * (1 - Math.pow(1 - w, 4)) / 4 : 0));
+        var settle = smooth(p / 0.12);
+        // The old picture leans in and its light goes down, so the stars show over it (over a
+        // bright 3D scene they were lost, 2026-12-04); then it rushes at the camera and
+        // brightens into the jump.
+        m.so = 1 + 0.014 * settle + 0.62 * Math.pow(up, 1.1) * k;
+        m.bo = 15 * Math.pow(up, 1.2) * k;
+        var lit = Math.pow(up, 0.9);
+        m.lito = (1 - 0.48 * smooth(p / 0.26) * k) * (1 - lit) + (1 + 0.42 * k) * lit;
+        m.outShown = 1 - smooth((p - (LS.pc - 0.04)) / 0.07);
+        // The new one arrives stretched and bright and settles as the speed falls away.
+        m.si = 1 + 0.5 * Math.pow(down, 1.25) * k;
+        m.bi = 13 * Math.pow(down, 1.5) * k;
+        m.liti = 1 + 0.5 * Math.pow(down, 1.2) * k;
+        m.inShown = smooth((p - (LS.pc - 0.03)) / 0.07);
+        LSV = m;
+        return m;
     }
 
     // ------------------------------------------------------------------
@@ -790,18 +1173,16 @@
             o = incoming ? g.cov : 1 - g.cov;
         }
         if (fx.style === 'glitch') {
-            // The old slide holds still while the swipe crosses it. The new
-            // one arrives torn (RGB split, slices shoved sideways) and settles
-            // as the swipe finishes.
-            if (incoming) {
-                var step = glitchStep(p);
-                var burst = amp * Math.pow(clamp(1 - p / 0.82, 0, 1), 0.7) * (0.5 + 0.5 * ih(g.sn, step, 1));
-                if (burst > 0.04 && ih(g.sn, step, 13) > 0.25) {
-                    setGlitch(g.sn, p, burst);
-                    el.style.filter = 'url(#xv-glitch)';
-                    var jx = (ih(g.sn, step, 11) - 0.5) * 30 * burst;
-                    el.style.transform = 'translateX(' + jx.toFixed(2) + 'px)';
-                }
+            // Both pictures are one signal: on each step of the beat the whole frame jumps,
+            // rolls, tears into slices and splits into colours together, and pulses in
+            // brightness. All of it happens inside the filter, so neither element moves and
+            // the two masks stay edge to edge. After the last beat the picture is clean.
+            var gb = g.gl;
+            if (gb.burst > 0.03) {
+                setGlitch(g.sn, gb);
+                el.style.filter = 'url(#xv-glitch) brightness(' + gb.lit.toFixed(3) + ')'
+                    + (gb.beat ? ' contrast(' + (1 + 0.14 * gb.env).toFixed(3) + ') saturate(' + (1 + 0.3 * gb.env).toFixed(3) + ')' : '')
+                    + (gb.hue ? ' hue-rotate(' + gb.hue.toFixed(1) + 'deg)' : '');
             }
         } else if (fx.style === 'burn') {
             if (!incoming) {
@@ -815,33 +1196,40 @@
         } else if (fx.style === 'paint') {
             if (incoming) el.style.filter = 'saturate(' + (1 + 0.25 * bell(p)).toFixed(3) + ')';
         } else if (fx.style === 'warp') {
-            var sc = Math.pow(bell(p), 1.15) * 150 * amp;
+            // The whole picture bends: up to about a tenth of the frame's width either way
+            // at the swap (it was about a fiftieth). The old picture stays solid until the
+            // new one is nearly so, so nothing shows through between two solid pictures.
+            var we = warpEnv(p), sc = Math.pow(we, 1.1) * 560 * amp;
             setWarp(sc, p);
             if (incoming) {
-                shown = smooth((p - 0.26) / 0.44);
-                el.style.transform = 'scale(' + (1.14 - 0.14 * sm).toFixed(4) + ') rotate(' + (-2.2 * (1 - sm) * amp).toFixed(3) + 'deg)';
+                shown = smooth((p - 0.24) / 0.4);
+                el.style.transform = 'scale(' + (1.16 - 0.16 * sm).toFixed(4) + ') rotate(' + (-2.6 * (1 - sm) * amp).toFixed(3) + 'deg)';
             } else {
-                shown = 1 - smooth((p - 0.30) / 0.44);
-                el.style.transform = 'scale(' + (1 + 0.18 * sm * amp).toFixed(4) + ') rotate(' + (2.2 * sm * amp).toFixed(3) + 'deg)';
+                shown = 1 - smooth((p - 0.42) / 0.36);
+                el.style.transform = 'scale(' + (1 + 0.2 * sm).toFixed(4) + ') rotate(' + (2.6 * sm * amp).toFixed(3) + 'deg)';
             }
-            if (sc > 1 && shown > 0.02) el.style.filter = 'url(#xv-warp)';
-            o = shown;
+            if (sc > 1 && shown > 0.02) el.style.filter = 'url(#xv-warp) brightness(' + (1 + 0.06 * we * amp).toFixed(3) + ')';
+            o = incoming ? smooth((p - 0.3) / 0.4) : 1 - smooth((p - 0.3) / 0.4);
         } else if (fx.style === 'pixel') {
             // Mask only.
         } else if (fx.style === 'lightleak') {
-            var blur = bell(p) * 7 * amp;
+            // The blur fades with the slide, so a solid picture's soft rim never comes inside the frame.
+            var blur = bell(p) * 7 * amp * (p < 0.55 ? 1 : clamp((1 - sm) * 3.2, 0, 1));
             setBlur(blur);
             var warm = bell(p) * amp;
             var lit = 1 + 0.28 * warm + 0.3 * leakFlash(p) * amp;
             el.style.filter = (blur > 0.4 ? 'url(#xv-blur) ' : '') + 'brightness(' + lit.toFixed(3)
                 + ') sepia(' + (0.22 * warm).toFixed(3) + ')';
-            // The swap is tighter than before and sits under the flash.
+            // The swap is tighter than before and sits under the flash. Each picture slides
+            // sideways a little while it is enlarged by more than twice that slide, so its
+            // edge stays outside the frame (2026-12-04: it used to slide 90 to 120 px at 3 to
+            // 6% larger, which showed the edge of a 3D scene's solid picture).
             if (incoming) {
                 shown = smooth((p - 0.36) / 0.24);
-                el.style.transform = 'translateX(' + ((1 - sm) * 90 * amp).toFixed(2) + 'px) scale(' + (1.06 - 0.06 * sm).toFixed(4) + ')';
+                el.style.transform = 'translateX(' + ((1 - sm) * 34 * amp).toFixed(2) + 'px) scale(' + (1.08 - 0.08 * sm).toFixed(4) + ')';
             } else {
                 shown = 1 - smooth((p - 0.30) / 0.24);
-                el.style.transform = 'translateX(' + (-sm * 120 * amp).toFixed(2) + 'px) scale(' + (1 + 0.03 * sm).toFixed(4) + ')';
+                el.style.transform = 'translateX(' + (-sm * 40 * amp).toFixed(2) + 'px) scale(' + (1 + 0.09 * sm).toFixed(4) + ')';
             }
             o = shown;
         } else if (fx.style === 'shatter') {
@@ -857,42 +1245,68 @@
             el.style.filter = 'brightness(' + (incoming ? 0.5 + 0.5 * ce : 1 - 0.5 * ce).toFixed(3) + ')';
             o = incoming ? ce : 1 - ce;
         } else if (fx.style === 'zoom') {
+            // The camera flies through the old picture into the new one. Each picture is
+            // scaled by where the camera is and out of focus by how far it is from where it
+            // is sharp. (A true smear along the rays was tried as an SVG displacement filter:
+            // right to look at, but about 80 ms per copy in the frame renderer, 2026-12-04.
+            // The streaks on the overlay carry the speed instead.)
+            var zm = zoomMove(p, amp), zf = '', zb;
             if (incoming) {
-                var zi = clamp((p - 0.32) / 0.68, 0, 1), ze = 1 - Math.pow(1 - zi, 3);
-                shown = smooth((p - 0.3) / 0.3);
-                el.style.transform = 'scale(' + (0.55 + 0.45 * ze).toFixed(4) + ')';
-                if (ze < 0.98) el.style.filter = 'blur(' + (12 * (1 - ze)).toFixed(1) + 'px) brightness(' + (1 + 0.5 * (1 - ze)).toFixed(3) + ')';
+                shown = zm.inShown;
+                if (shown > 0.004) {
+                    el.style.transform = 'scale(' + zm.si.toFixed(5) + ')';
+                    zb = zm.fi / zm.si;
+                    zf = zb > 0.3 ? 'blur(' + zb.toFixed(2) + 'px) ' : '';
+                    var zl = 1 + 0.16 * clamp(-zm.zi / ZM.depthIn, 0, 1);
+                    if (zl > 1.004) zf += 'brightness(' + zl.toFixed(3) + ')';
+                    el.style.filter = zf.trim();
+                    if (zm.core < 1.43) roundMask(el, zm.a0, zm.a1, false);
+                }
+                o = smooth((p - 0.3) / 0.3);
             } else {
-                var zo = p * p;
-                shown = 1 - smooth((p - 0.3) / 0.25);
-                el.style.transform = 'scale(' + (1 + 1.7 * zo * amp).toFixed(4) + ')';
-                el.style.filter = 'blur(' + (16 * zo).toFixed(1) + 'px) brightness(' + (1 + 0.8 * zo).toFixed(3) + ')';
+                shown = zm.outShown;
+                if (shown > 0.004) {
+                    el.style.transform = 'scale(' + zm.so.toFixed(5) + ')';
+                    zb = zm.fo / zm.so;
+                    zf = zb > 0.3 ? 'blur(' + zb.toFixed(2) + 'px) ' : '';
+                    zf += 'brightness(' + zm.outLit.toFixed(3) + ')';
+                    el.style.filter = zf.trim();
+                    var zh = 0.92 * zm.core / zm.so * 100;
+                    if (zh > 0.4) roundMask(el, zh * 0.4, zh, true);
+                }
+                o = 1 - smooth((p - 0.3) / 0.3);
             }
-            o = shown;
         } else if (fx.style === 'lightspeed') {
-            var fl = smooth((p - 0.3) / 0.15) * (1 - smooth((p - 0.45) / 0.2));
+            // The old picture leans in, then rushes at the camera, brightens and goes soft
+            // into the jump; the new one comes out of the flare large, bright and soft, and
+            // settles as the speed falls away. Neither is ever smaller than the frame, so no
+            // edge of a picture shows.
+            var ls = lightMove(p, amp);
             if (incoming) {
-                var li = clamp((p - 0.42) / 0.58, 0, 1), le = 1 - Math.pow(1 - li, 3);
-                shown = smooth((p - 0.4) / 0.12);
-                el.style.transform = 'scale(' + (1.22 - 0.22 * le).toFixed(4) + ')';
-                el.style.filter = 'brightness(' + (1 + 1.2 * (1 - le) + fl).toFixed(3) + ')';
+                shown = ls.inShown;
+                if (shown > 0.004) {
+                    if (ls.si > 1.0004) el.style.transform = 'scale(' + ls.si.toFixed(5) + ')';
+                    el.style.filter = ((ls.bi > 0.3 ? 'blur(' + ls.bi.toFixed(2) + 'px) ' : '') + (ls.liti > 1.004 ? 'brightness(' + ls.liti.toFixed(3) + ')' : '')).trim();
+                }
             } else {
-                shown = 1 - smooth((p - 0.38) / 0.1);
-                el.style.transform = 'scale(' + (1 + 0.16 * smooth(p / 0.45) * amp).toFixed(4) + ')';
-                el.style.filter = 'brightness(' + (1 + 1.6 * smooth(p / 0.45) * amp).toFixed(3) + ')';
+                shown = ls.outShown;
+                if (shown > 0.004) {
+                    el.style.transform = 'scale(' + ls.so.toFixed(5) + ')';
+                    el.style.filter = (ls.bo > 0.3 ? 'blur(' + ls.bo.toFixed(2) + 'px) ' : '') + 'brightness(' + ls.lito.toFixed(3) + ')';
+                }
             }
-            o = shown;
+            o = incoming ? smooth((p - 0.4) / 0.2) : 1 - smooth((p - 0.4) / 0.2);
         } else if (fx.style === 'liquid') {
             var wob = Math.pow(bell(p), 1.3) * 55 * amp;
             setWarp(wob, p);
             if (wob > 1) el.style.filter = 'url(#xv-warp)';
-            if (incoming) el.style.transform = 'scale(' + (1.05 - 0.05 * smooth(p)).toFixed(4) + ')';
+            // (The new picture is not scaled any more: scaled, its mask no longer met the old one's.)
         } else if (fx.style === 'split') {
-            if (incoming) el.style.transform = 'scale(' + (1.06 - 0.06 * smooth(p)).toFixed(4) + ')';
-            else {
-                el.style.transform = 'scale(' + (1 - 0.04 * smooth(p)).toFixed(4) + ')';
-                el.style.filter = 'brightness(' + (1 - 0.4 * smooth(p)).toFixed(3) + ')';
-            }
+            // Neither picture is scaled or moved (2026-12-04: the old one used to shrink to
+            // 96%, which showed its edges once a 3D scene's solid picture took part, and a
+            // scaled picture no longer lines up with its mask). The old picture only loses a
+            // little light as its slats draw away; the depth is drawn on the overlay.
+            if (!incoming) el.style.filter = 'brightness(' + (1 - 0.22 * smooth(p / 0.8)).toFixed(3) + ')';
         } else if (fx.style === 'curl') {
             if (!incoming) el.style.filter = 'brightness(' + (1 - 0.08 * smooth(p)).toFixed(3) + ')';
         } else if (fx.style === 'slam') {
@@ -907,8 +1321,12 @@
                 var land = backOut(si), shake = amp * Math.pow(1 - si, 2.2) * 18;
                 var step2 = Math.floor(p * 46);
                 var jx = (ih(g.sn, step2, 21) - 0.5) * 2 * shake, jy = (ih(g.sn, step2, 22) - 0.5) * 2 * shake;
-                el.style.transform = 'translate(' + jx.toFixed(2) + 'px,' + jy.toFixed(2) + 'px) scale('
-                    + (1.4 - 0.4 * land).toFixed(4) + ')';
+                var ssc = 1.4 - 0.4 * land;
+                // A solid picture (a 3D scene's canvas, a video) must cover the frame through
+                // the overshoot and the shake, or its edge shows; a slide's see-through page
+                // keeps the bounce below full size.
+                if (el.tagName === 'CANVAS' || el.tagName === 'VIDEO') ssc = Math.max(ssc, 1 + shake * 0.0042);
+                el.style.transform = 'translate(' + jx.toFixed(2) + 'px,' + jy.toFixed(2) + 'px) scale(' + ssc.toFixed(4) + ')';
                 var bl = 16 * Math.pow(1 - clamp(si / 0.5, 0, 1), 2) * amp;
                 var br = 1 + 1.2 * Math.pow(1 - clamp(si / 0.42, 0, 1), 2) * amp;
                 el.style.filter = (bl > 0.3 ? 'blur(' + bl.toFixed(1) + 'px) ' : '') + 'brightness(' + br.toFixed(3) + ')';
@@ -922,13 +1340,16 @@
             }
             o = shown;
         }
-        if (incoming && !NO_PUNCH[fx.style]) {
+        if (incoming && !NO_PUNCH[fx.style] && !OWN_LANDING[fx.style]) {
             // Just after the swap the new slide lands with a small zoom punch and,
             // for an instant, a red / cyan fringe on its edges.
             var kp = (p - (SWAP_AT[fx.style] || 0.5)) / 0.32;
             if (kp > 0 && kp < 1) {
                 var pk = 1 - kp;
-                el.style.transform = ((el.style.transform || '') + ' scale(' + (1 + 0.035 * pk * pk * amp).toFixed(4) + ')').trim();
+                // A picture behind a reveal mask is not scaled: its mask would grow with it
+                // and no longer meet the old picture's (a gap, once both pictures are solid
+                // 3D scenes, 2026-12-04).
+                if (!g.masked) el.style.transform = ((el.style.transform || '') + ' scale(' + (1 + 0.035 * pk * pk * amp).toFixed(4) + ')').trim();
                 if (kp < 0.45) {
                     var fr = (1 - kp / 0.45) * 5 * amp;
                     el.style.filter = ((el.style.filter || '') + ' drop-shadow(' + (-fr).toFixed(2) + 'px 0 0 rgba(255,60,80,0.5)) drop-shadow('
@@ -940,90 +1361,162 @@
         return clamp(o, 0, 1);
     }
     var SWAP_AT = { glitch: 0.55, paint: 0.6, warp: 0.5, pixel: 0.55, lightleak: 0.48, burn: 0.6, shatter: 0.55,
-                    zoom: 0.45, lightspeed: 0.45, liquid: 0.6, split: 0.6, slam: 0.24 };
+                    zoom: 0.44, lightspeed: 0.5, liquid: 0.6, split: 0.6, slam: 0.24 };
     // Ease out past the end and back (a landing with a little overshoot).
     function backOut(x) { var c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2); }
     var NO_PUNCH = { cube: 1, curl: 1 };
+    // These styles bring the new picture to rest themselves (their own ease and settle).
+    var OWN_LANDING = { zoom: 1, lightspeed: 1, pixel: 1, glitch: 1, warp: 1, burn: 1, split: 1 };
 
     // ------------------------------------------------------------------
     // Overlay drawings
     // ------------------------------------------------------------------
-    function drawGlitch(ctx, fx, g) {
-        var p = fx.p, amp = fx.amp || 1, sn = g.sn;
-        var step = glitchStep(p);
-        var b = bell(p) * amp, burst = b * (0.45 + 0.55 * ih(sn, step, 1));
-        if (b < 0.02) return;
-        var i, j, front = g.front || 0;
-        // Everything below gathers around the front, so the marks travel with the swipe.
-        var x0 = front - 0.35 * GL_Z, x1 = front + GL_Z;
-        drawGrain(ctx, 0.7 * burst, step, 1, [x0, 0, x1, H]);
-        drawScanlines(ctx, 0.12 * b, step);
-        var cols = [RED, CYAN, [255, 255, 255], GOLD, [200, 80, 255]];
-        // Some of the squares and bars that arrive early light up in a flat
-        // colour, and some carry a red / cyan ghost knocked sideways.
-        var sparks = g.sparks || [];
-        for (i = 0; i < sparks.length; i++) {
-            var s = sparks[i], hv = ih(sn, s[4], step + 700);
-            if (hv < 0.55) continue;
-            ctx.fillStyle = rgba(cols[Math.floor(ih(sn, s[4], step + 710) * 5)], (0.14 + 0.4 * (hv - 0.55) / 0.45) * burst);
-            ctx.fillRect(s[0], s[1], s[2], s[3]);
-            if (hv > 0.85) {
-                var gd = (4 + 10 * ih(sn, s[4], step + 720)) * burst;
-                ctx.fillStyle = rgba(RED, 0.35 * burst);
-                ctx.fillRect(s[0] - gd, s[1], s[2], Math.max(1, s[3] * 0.5));
-                ctx.fillStyle = rgba(CYAN, 0.35 * burst);
-                ctx.fillRect(s[0] + gd, s[1] + s[3] * 0.5, s[2], Math.max(1, s[3] * 0.5));
+    // TV static: one tile of grey specks of every strength, made once.
+    var staticTile = null;
+    function tvStatic() {
+        if (staticTile) return staticTile;
+        var c = document.createElement('canvas');
+        c.width = 256; c.height = 256;
+        var g = c.getContext('2d'), img = g.createImageData(256, 256), d = img.data;
+        for (var y = 0; y < 256; y++) {
+            for (var x = 0; x < 256; x++) {
+                var v = ih(921, x, y), i = (y * 256 + x) * 4;
+                if (v < 0.42) continue;
+                d[i] = d[i + 1] = d[i + 2] = Math.round(255 * Math.pow(ih(922, x, y), 0.8));
+                d[i + 3] = Math.round(255 * (v - 0.42) / 0.58);
             }
         }
-        // Short RGB slices across the front.
-        var n = 6 + Math.floor(12 * burst);
-        for (i = 0; i < n; i++) {
-            var sy = ih(sn, step * 41 + i, 2) * H, sh = 1 + Math.pow(ih(sn, step * 41 + i, 3), 3) * 22;
-            var sx = front - 0.3 * GL_Z + ih(sn, step * 41 + i, 4) * 1.1 * GL_Z;
-            var sw = 60 + Math.pow(ih(sn, step * 41 + i, 7), 1.5) * 380;
-            ctx.fillStyle = rgba(cols[Math.floor(ih(sn, step * 41 + i, 5) * 5)], (0.12 + 0.3 * ih(sn, step * 41 + i, 6)) * burst);
-            ctx.fillRect(sx - sw / 2, sy, sw, sh);
+        g.putImageData(img, 0, 0);
+        staticTile = c;
+        return c;
+    }
+    function staticBand(ctx, x, y, w, h, alpha, step) {
+        if (alpha < 0.01 || w < 1 || h < 0.5) return;
+        var ox = Math.floor(ih(6, step, 1) * 256), oy = Math.floor(ih(6, step, 2) * 256);
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(x, y, w, h);
+        ctx.clip();
+        ctx.globalAlpha = clamp(alpha, 0, 1);
+        ctx.translate(-ox, -oy);
+        ctx.fillStyle = patternOf(ctx, 'static', tvStatic());
+        ctx.fillRect(x + ox, y + oy, w, h);
+        ctx.restore();
+    }
+    // Glitch, over the pictures: the marks of a broken signal, fine and many, changing on
+    // the same beat as the pictures. They gather on the openings that are flickering or have
+    // just opened (g.hot), wherever on the frame those are.
+    function hotSpot(g, sn, q) {
+        var hot = g.hot || [];
+        if (!hot.length) return [ih(sn, q, 41) * W, ih(sn, q, 42) * H, 200, 80];
+        var h = hot[Math.floor(ih(sn, q, 43) * hot.length) % hot.length];
+        return [h[0] + h[2] / 2, h[1] + h[3] / 2, h[2], h[3]];
+    }
+    function drawGlitch(ctx, fx, g) {
+        var sn = g.sn, gb = g.gl;
+        if (!gb || gb.env < 0.02) return;
+        var step = gb.step, burst = gb.burst, b = gb.env * (fx.amp || 1);
+        var i, hot = g.hot || [], at;
+        var cols = [RED, CYAN, [255, 255, 255], [255, 60, 200], [120, 140, 255]];
+        drawScanlines(ctx, 0.07 * b + 0.1 * burst, step);
+        if (burst < 0.015) return;
+        // 1. Openings that have just appeared flash, and some carry a red / cyan ghost
+        //    knocked sideways.
+        for (i = 0; i < hot.length; i++) {
+            var s = hot[i], hv = ih(sn, i, step + 700);
+            if (hv < 0.5) continue;
+            var small = Math.min(1, 5000 / (s[2] * s[3]));
+            ctx.fillStyle = rgba(hv > 0.9 && small === 1 ? cols[Math.floor(ih(sn, i, step + 710) * 5)] : [255, 255, 255],
+                (0.06 + 0.26 * (hv - 0.5) / 0.5) * burst * (0.25 + 0.75 * small));
+            ctx.fillRect(s[0], s[1], s[2], s[3]);
+            if (hv > 0.78) {
+                var gd = (3 + 14 * ih(sn, i, step + 720)) * burst, half = Math.max(1, s[3] * 0.5);
+                ctx.fillStyle = rgba(RED, 0.4 * burst);
+                ctx.fillRect(s[0] - gd, s[1], s[2], half);
+                ctx.fillStyle = rgba(CYAN, 0.4 * burst);
+                ctx.fillRect(s[0] + gd, s[1] + s[3] - half, s[2], half);
+            }
+            if (hv > 0.7 && s[2] > 40) {            // a hairline of light on the opening's edges
+                ctx.fillStyle = 'rgba(255,255,255,' + (0.55 * burst).toFixed(3) + ')';
+                ctx.fillRect(s[0], s[1], s[2], 1);
+                ctx.fillRect(s[0], s[1] + s[3] - 1, s[2], 1);
+            }
         }
-        // Datamosh: macroblocks of flat colour with a smear trailing down, just ahead of the front.
-        var m = 1 + Math.floor(3 * burst);
+        // 2. Thin slivers of colour: some by the openings, some right across the frame.
+        var n = 16 + Math.floor(40 * burst);
+        for (i = 0; i < n; i++) {
+            var q = step * 41 + i;
+            var wide = ih(sn, q, 8) > 0.7, sh = 1 + Math.pow(ih(sn, q, 3), 4) * 12;
+            at = hotSpot(g, sn, q);
+            var sw = wide ? W * (0.4 + 0.6 * ih(sn, q, 7)) : 40 + Math.pow(ih(sn, q, 7), 1.5) * 420;
+            var sx = wide ? ih(sn, q, 4) * (W - sw) : at[0] + (ih(sn, q, 4) - 0.5) * (at[2] + 200) - sw / 2;
+            var sy = wide ? ih(sn, q, 2) * H : at[1] + (ih(sn, q, 2) - 0.5) * (at[3] + 120);
+            ctx.fillStyle = rgba(cols[Math.floor(ih(sn, q, 5) * 5)], (0.1 + 0.34 * ih(sn, q, 6)) * burst * (wide ? 0.6 : 1));
+            ctx.fillRect(sx, sy, sw, sh);
+        }
+        // 3. Bands of static, each with a bright line where the band tears from the picture.
+        var bands = 1 + Math.floor(4 * burst + (gb.beat ? 2 : 0));
+        for (i = 0; i < bands; i++) {
+            var qb = step * 47 + i;
+            var by = ih(sn, qb, 1) * H, bh = 3 + Math.pow(ih(sn, qb, 2), 2) * (gb.beat ? 70 : 34);
+            var bw = W * (0.25 + 0.75 * ih(sn, qb, 3)), bx = ih(sn, qb, 4) * (W - bw);
+            staticBand(ctx, bx, by, bw, bh, (0.3 + 0.5 * ih(sn, qb, 5)) * burst, qb);
+            ctx.fillStyle = 'rgba(255,255,255,' + (0.5 * burst).toFixed(3) + ')';
+            ctx.fillRect(bx, by, bw, 1);
+            ctx.fillStyle = 'rgba(0,0,0,' + (0.35 * burst).toFixed(3) + ')';
+            ctx.fillRect(bx, by + bh, bw, 1);
+        }
+        // 4. Datamosh: small grids of blocks stuck at one value, with a smear trailing down.
+        var m = 1 + Math.floor(4 * burst);
         for (i = 0; i < m; i++) {
-            var bs = ih(sn, step * 53 + i, 1) > 0.5 ? 16 : 8;
-            var gx = Math.floor((front + ih(sn, step * 53 + i, 2) * 0.8 * GL_Z) / 16) * 16;
-            var gy = Math.floor(ih(sn, step * 53 + i, 3) * (H - 160) / 16) * 16;
-            var cw = 4 + Math.floor(ih(sn, step * 53 + i, 4) * 16), ch = 2 + Math.floor(ih(sn, step * 53 + i, 5) * 6);
-            var base = cols[Math.floor(ih(sn, step * 53 + i, 6) * 5)];
+            var qm = step * 53 + i;
+            at = hotSpot(g, sn, qm);
+            var bs = ih(sn, qm, 1) > 0.55 ? 8 : 16;
+            var gx = Math.floor((at[0] + (ih(sn, qm, 2) - 0.5) * 260) / 16) * 16;
+            var gy = Math.floor(clamp(at[1] + (ih(sn, qm, 3) - 0.5) * 200, 0, H - 160) / 16) * 16;
+            var cw = 4 + Math.floor(ih(sn, qm, 4) * 18), ch = 2 + Math.floor(ih(sn, qm, 5) * 7);
+            var base = cols[Math.floor(ih(sn, qm, 6) * 5)];
             for (var cy = 0; cy < ch; cy++) {
                 for (var cx = 0; cx < cw; cx++) {
-                    var hv = ih(sn + i, cx + step * 17, cy);
-                    if (hv > 0.62) continue;
-                    var tint = hv < 0.2 ? [12, 16, 26] : base;
-                    ctx.fillStyle = rgba(tint, (0.16 + 0.5 * hv) * burst);
+                    var hb = ih(sn + i, cx + step * 17, cy);
+                    if (hb > 0.6) continue;
+                    var tint = hb < 0.24 ? [10, 14, 24] : hb < 0.42 ? [226, 232, 244] : base;
+                    ctx.fillStyle = rgba(tint, (0.14 + 0.5 * hb) * burst);
                     ctx.fillRect(gx + cx * bs, gy + cy * bs, bs, bs);
                 }
             }
-            var smear = ctx.createLinearGradient(0, gy + ch * bs, 0, gy + ch * bs + 140);
-            smear.addColorStop(0, rgba(base, 0.22 * burst));
+            var smear = ctx.createLinearGradient(0, gy + ch * bs, 0, gy + ch * bs + 160);
+            smear.addColorStop(0, rgba(base, 0.2 * burst));
             smear.addColorStop(1, rgba(base, 0));
             ctx.fillStyle = smear;
-            ctx.fillRect(gx, gy + ch * bs, cw * bs, 140);
+            ctx.fillRect(gx, gy + ch * bs, cw * bs, 160);
         }
-        // Noise bursts: clusters of specks of many sizes.
-        var clusters = 2 + Math.floor(3 * burst);
-        for (i = 0; i < clusters; i++) {
-            var ox = front + (ih(sn, step * 61 + i, 1) - 0.2) * GL_Z, oy = ih(sn, step * 61 + i, 2) * H;
-            for (j = 0; j < 60; j++) {
-                var h1 = ih(sn + j, step * 61 + i, 3), h2 = ih(sn + j, step * 61 + i, 4), h3 = ih(sn + j, step * 61 + i, 5);
-                var v = Math.round(150 + 105 * h3);
-                ctx.fillStyle = 'rgba(' + v + ',' + v + ',' + v + ',' + ((0.25 + 0.55 * h3) * burst).toFixed(3) + ')';
-                ctx.fillRect(ox + (h1 - 0.5) * 260, oy + (h2 - 0.5) * 70, 1 + Math.pow(h3, 2) * 12, 1 + h1 * 4);
+        // 5. Dropped bits: hundreds of specks of two to six pixels around the openings.
+        for (i = 0; i < 260; i++) {
+            var qs = step * 61 + i;
+            var h1 = ih(sn, qs, 3), h2 = ih(sn, qs, 4), h3 = ih(sn, qs, 5);
+            at = hotSpot(g, sn, step * 67 + (i >> 3));               // eight specks to a spot
+            var v = Math.round(160 + 95 * h3);
+            ctx.fillStyle = h3 > 0.9 ? rgba(cols[i % 5], 0.8 * burst) : 'rgba(' + v + ',' + v + ',' + v + ',' + ((0.2 + 0.6 * h3) * burst).toFixed(3) + ')';
+            ctx.fillRect(at[0] + (h1 + ih(sn, qs, 6) - 1) * (at[2] * 0.6 + 120), at[1] + (h2 + ih(sn, qs, 7) - 1) * (at[3] * 0.6 + 60),
+                2 + Math.pow(h3, 3) * 10, 1 + h1 * 3);
+        }
+        // 6. On a beat: the signal drops for a frame. A bar of light across the frame, tear
+        //    lines, and a breath of colour over everything.
+        if (gb.beat) {
+            var ty = ih(sn, step, 30) * H, th = 2 + 10 * ih(sn, step, 31);
+            var bar = ctx.createLinearGradient(0, ty - 30, 0, ty + th + 30);
+            bar.addColorStop(0, 'rgba(200,225,255,0)');
+            bar.addColorStop(0.45, 'rgba(200,225,255,' + (0.22 * burst).toFixed(3) + ')');
+            bar.addColorStop(0.5, 'rgba(255,255,255,' + (0.7 * burst).toFixed(3) + ')');
+            bar.addColorStop(0.55, 'rgba(200,225,255,' + (0.22 * burst).toFixed(3) + ')');
+            bar.addColorStop(1, 'rgba(200,225,255,0)');
+            ctx.fillStyle = bar;
+            ctx.fillRect(0, ty - 30, W, th + 60);
+            for (i = 0; i < 4; i++) {
+                ctx.fillStyle = 'rgba(255,255,255,' + (0.5 * burst * ih(sn, step, 20 + i)).toFixed(3) + ')';
+                ctx.fillRect(0, ih(sn, step * 7 + i, 21) * H, W, 1);
             }
-        }
-        // Tear lines through the front.
-        for (i = 0; i < 3; i++) {
-            ctx.fillStyle = 'rgba(255,255,255,' + (0.55 * burst * ih(sn, step, 20 + i)).toFixed(3) + ')';
-            ctx.fillRect(x0 - 200, ih(sn, step * 7 + i, 21) * H, x1 - x0 + 400, 1.5);
-        }
-        if (ih(sn, step, 9) > 0.88) {
             ctx.fillStyle = rgba(ih(sn, step, 10) > 0.5 ? CYAN : [255, 60, 200], 0.05 * burst);
             ctx.fillRect(0, 0, W, H);
         }
@@ -1164,189 +1657,279 @@
         drawGrain(ctx, 0.25 * bell(p) * amp, 3, 1.25, box);    // paper tooth
     }
 
-    function strokeSegments(ctx, pts, N, seg, width, colorFn) {
-        var per = Math.ceil(N / seg);
-        for (var s = 0; s < seg; s++) {
-            var a = s * per, b = Math.min(N, a + per + 1);
-            ctx.beginPath();
-            for (var i = a; i <= b; i++) {
-                var k = i % N;
-                if (i === a) ctx.moveTo(pts[2 * k], pts[2 * k + 1]); else ctx.lineTo(pts[2 * k], pts[2 * k + 1]);
-            }
-            ctx.strokeStyle = colorFn(s);
-            ctx.lineWidth = width;
-            ctx.stroke();
-        }
+    // Film burn, over the pictures. From the hole outward the film is: a white-hot line at
+    // the very edge, falling off through yellow and orange to deep red (four blurred
+    // strokes of the same outline, so the falloff is smooth: the old stepped bands read as
+    // a cartoon, 2026-12-04); a curled, charred lip, darker where the film has lifted, with
+    // fine folds across it; black char; then browned emulsion with blisters. Parts of the
+    // rim burn brighter than others, and that changes with time. Embers and ash come off
+    // the rim and drift up behind it; the rim throws a soft bloom. Everything is drawn for
+    // all the holes at once and then the holes themselves are cut out, so nothing of the
+    // burn lies over the new picture and merging holes share one rim.
+    function burnStroke(ctx, k, holes, width, blur, color, dash, offset) {
+        ctx.filter = blur > 0.2 ? 'blur(' + (blur * k).toFixed(2) + 'px)' : 'none';
+        ctx.setLineDash(dash || []);
+        ctx.lineDashOffset = offset || 0;
+        ctx.strokeStyle = color;
+        ctx.lineWidth = width;
+        burnTrace(ctx, holes);
+        ctx.stroke();
     }
     function drawBurn(ctx, soft, fx, g) {
-        var p = fx.p, amp = fx.amp || 1, sn = g.sn, b = g.burn;
+        var p = fx.p, amp = fx.amp || 1, sn = g.sn, b = g.burn, holes = b.holes, rim = b.rim;
         var film = Math.floor(p * 30);            // one "film frame" per video frame
-        var flick = 0.72 + 0.28 * ih(sn, film, 1);
+        var flick = 0.8 + 0.2 * ih(sn, film, 1);
         var env = smooth(p / 0.05) * (1 - smooth((p - 0.9) / 0.09));
-        // Warm, flickering film tint over the whole frame.
-        soft.fillStyle = 'rgba(255,150,70,' + (0.07 * bell(p) * flick * amp).toFixed(3) + ')';
+        var edge = env * amp, k = scaleOf(ctx), i, j, pt;
+        // Warm, flickering light over the whole frame.
+        soft.fillStyle = 'rgba(255,150,70,' + (0.06 * bell(p) * flick * amp).toFixed(3) + ')';
         soft.fillRect(0, 0, W, H);
+        if (edge < 0.01) return;
+        ctx.save();
         ctx.lineJoin = 'round';
         ctx.lineCap = 'round';
-        var edge = clamp(b.q * 8, 0, 1) * env * amp;
-        if (b.R > 3) {
-            // Brown scorch, then a black char band, just outside the hole.
-            ctx.beginPath();
-            tracePoly(ctx, burnRing(b, 80, sn, 0.7));
-            ctx.strokeStyle = 'rgba(70,34,10,' + (0.32 * edge).toFixed(3) + ')';
-            ctx.lineWidth = 130;
-            ctx.stroke();
-            ctx.beginPath();
-            tracePoly(ctx, burnRing(b, 34, sn, 0.6));
-            ctx.strokeStyle = 'rgba(48,20,6,' + (0.55 * edge).toFixed(3) + ')';
-            ctx.lineWidth = 46;
-            ctx.stroke();
-            ctx.beginPath();
-            tracePoly(ctx, burnRing(b, 12, sn, 0.5));
-            ctx.strokeStyle = 'rgba(14,6,2,' + (0.92 * edge).toFixed(3) + ')';
-            ctx.lineWidth = 22;
-            ctx.stroke();
-            // A hot band just inside the edge: the frame behind the fresh
-            // hole still glows, then cools.
-            soft.save();
-            soft.beginPath();
-            tracePoly(soft, b.pts);
-            soft.fillStyle = 'rgba(255,118,22,' + (0.62 * edge).toFixed(3) + ')';
-            soft.fill();
-            soft.globalCompositeOperation = 'destination-out';
-            var cool = [[0.015, 0.45], [0.035, 0.6], [0.06, 1]];
-            for (var c = 0; c < cool.length; c++) {
-                if (p - cool[c][0] <= 0.07) break;
-                soft.beginPath();
-                tracePoly(soft, burnShape(sn, p - cool[c][0]).pts);
-                soft.fillStyle = 'rgba(0,0,0,' + cool[c][1] + ')';
-                soft.fill();
-            }
-            soft.restore();
-            // Bubbling emulsion in the char band.
-            for (var bb = 0; bb < 90; bb++) {
-                var bi = Math.floor(ih(sn, bb, 80) * b.N);
-                var br = b.rs[bi] + 10 + ih(sn, bb, 81) * 46;
-                var bx = b.cx + Math.cos(b.ang[bi]) * br, by = b.cy + Math.sin(b.ang[bi]) * br;
-                var bs = 2 + ih(sn, bb, 82) * 7;
-                ctx.beginPath();
-                ctx.arc(bx, by, bs, 0, TAU);
-                ctx.fillStyle = 'rgba(30,12,3,' + (0.75 * edge).toFixed(3) + ')';
-                ctx.fill();
-                ctx.beginPath();
-                ctx.arc(bx - bs * 0.3, by - bs * 0.3, bs * 0.45, 0, TAU);
-                ctx.fillStyle = 'rgba(255,170,90,' + (0.35 * edge).toFixed(3) + ')';
-                ctx.fill();
-            }
-            // Ember rim: glow, orange, yellow, white-hot core. Each stretch of
-            // the edge flickers on its own.
-            var rim = b.pts;
-            var glowOf = function (k) { return 0.55 + 0.45 * vnoiseP(sn + 41, k * 1.7 + p * 30, 64); };
-            strokeSegments(soft, burnRing(b, 4, sn, 0.3), b.N, 26, 34, function (k) {
-                return 'rgba(255,90,10,' + (0.34 * edge * glowOf(k) * flick).toFixed(3) + ')';
-            });
-            strokeSegments(ctx, rim, b.N, 26, 12, function (k) {
-                return 'rgba(255,128,24,' + (0.95 * edge * glowOf(k)).toFixed(3) + ')';
-            });
-            strokeSegments(ctx, rim, b.N, 26, 5, function (k) {
-                return 'rgba(255,214,110,' + (edge * glowOf(k)).toFixed(3) + ')';
-            });
-            ctx.beginPath();
-            tracePoly(ctx, rim);
-            ctx.strokeStyle = 'rgba(255,250,232,' + (0.9 * edge * flick).toFixed(3) + ')';
-            ctx.lineWidth = 1.6;
-            ctx.stroke();
-            // Pinholes burning through ahead of the edge.
-            for (var h = 0; h < 9; h++) {
-                var t0 = 0.08 + 0.55 * ih(sn, h, 30);
-                if (p < t0) continue;
-                var ang = ih(sn, h, 31) * TAU, dist = 260 + 1300 * ih(sn, h, 32);
-                var idx = Math.round(ang / TAU * b.N) % b.N;
-                if (b.rs[idx] > dist - 10) continue;     // the edge has reached it
-                var px = b.cx + Math.cos(ang) * dist, py = b.cy + Math.sin(ang) * dist;
-                var pr = 3 + 16 * smooth((p - t0) / 0.3) * (0.5 + 0.5 * ih(sn, h, 33));
-                ctx.beginPath();
-                ctx.arc(px, py, pr + 9, 0, TAU);
-                ctx.fillStyle = 'rgba(40,16,4,' + (0.5 * env).toFixed(3) + ')';
-                ctx.fill();
-                ctx.beginPath();
-                ctx.arc(px, py, pr, 0, TAU);
-                ctx.fillStyle = 'rgba(255,140,30,' + (0.9 * env * flick).toFixed(3) + ')';
-                ctx.fill();
-                ctx.beginPath();
-                ctx.arc(px, py, pr * 0.45, 0, TAU);
-                ctx.fillStyle = 'rgba(255,248,220,' + (0.95 * env).toFixed(3) + ')';
-                ctx.fill();
-            }
-            // Sparks thrown off the edge.
-            ctx.lineWidth = 2.2;
-            for (var s = 0; s < 80; s++) {
-                var born = 0.06 + 0.84 * ih(sn, s, 40);
-                var age = (p - born) / 0.16;
-                if (age < 0 || age > 1) continue;
-                var i2 = Math.floor(ih(sn, s, 41) * b.N);
-                var dir = b.ang[i2] + (ih(sn, s, 42) - 0.5) * 0.9;
-                var sp = 60 + 260 * ih(sn, s, 43);
-                var ex = b.pts[2 * i2], ey = b.pts[2 * i2 + 1];
-                var x1 = ex + Math.cos(dir) * sp * age, y1 = ey + Math.sin(dir) * sp * age - 90 * age * age;
-                var x0 = x1 - Math.cos(dir) * (10 + sp * 0.08), y0 = y1 - Math.sin(dir) * (10 + sp * 0.08) + 6 * age;
-                ctx.strokeStyle = 'rgba(255,' + Math.round(230 - 120 * age) + ',' + Math.round(150 - 130 * age) + ','
-                    + ((1 - age) * 0.95 * env).toFixed(3) + ')';
-                ctx.beginPath();
-                ctx.moveTo(x0, y0);
-                ctx.lineTo(x1, y1);
-                ctx.stroke();
+        // 1. Heat on the film where a spot is about to burn through, or only scorches.
+        for (i = 0; i < b.spots.length; i++) {
+            var sp = b.spots[i];
+            if (sp.heat < 0.02) continue;
+            var hs = sp.size * (0.5 + 0.7 * sp.heat) * (sp.opens ? 1 : 0.8);
+            softSpot(ctx, sp.x, sp.y, hs * 1.5, hs * 1.3, 0, [70, 30, 8], 0.5 * sp.heat * edge);
+            softSpot(ctx, sp.x, sp.y, hs * 0.7, hs * 0.6, 0, [20, 8, 2], 0.6 * sp.heat * edge);
+            for (j = 0; j < 22; j++) {            // blisters in the scorched patch
+                var ba = ih(sn + i, j, 91) * TAU, bd = hs * 0.9 * Math.sqrt(ih(sn + i, j, 92));
+                var bt = clamp((sp.heat - 0.2 - 0.6 * ih(sn + i, j, 93)) / 0.25, 0, 1);
+                if (bt <= 0) continue;
+                blister(ctx, sp.x + Math.cos(ba) * bd, sp.y + Math.sin(ba) * bd * 0.9, (2 + 9 * Math.pow(ih(sn + i, j, 94), 2)) * bt, 0.75 * edge);
             }
         }
-        // White-hot flash at ignition.
-        if (p < 0.24) {
-            var f = 1 - p / 0.24;
-            var rad = 140 + 560 * (p / 0.24);
-            radial(soft, b.cx, b.cy, rad, [[0, 'rgba(255,255,248,' + (0.98 * f).toFixed(3) + ')'],
-                [0.22, 'rgba(255,232,160,' + (0.8 * f).toFixed(3) + ')'],
-                [0.55, 'rgba(255,128,30,' + (0.35 * f).toFixed(3) + ')'], [1, 'rgba(255,80,0,0)']]);
-            soft.fillStyle = 'rgba(255,236,200,' + (0.30 * f * f * amp).toFixed(3) + ')';
-            soft.fillRect(0, 0, W, H);
+        // 2. Browned emulsion and char, wide and soft, along every edge.
+        burnStroke(ctx, k, holes, 230, 62, 'rgba(66,28,8,' + (0.5 * edge).toFixed(3) + ')');
+        burnStroke(ctx, k, holes, 70, 17, 'rgba(14,6,2,' + (0.92 * edge).toFixed(3) + ')');
+        ctx.filter = 'none';
+        // 3. Blisters in the browned band ahead of the rim.
+        for (i = 0; i < rim.length; i += 3) {
+            pt = rim[i];
+            var h1 = ih(sn, pt[5] * 7 + pt[4], 95);
+            if (h1 > 0.55) continue;
+            var off = 26 + 150 * Math.pow(ih(sn, pt[5] * 7 + pt[4], 96), 1.6), side = (ih(sn, pt[5] * 7 + pt[4], 97) - 0.5) * 60;
+            blister(ctx, pt[0] + pt[2] * off - pt[3] * side, pt[1] + pt[3] * off + pt[2] * side,
+                2 + 7 * Math.pow(ih(sn, pt[5] * 7 + pt[4], 98), 2.6), (0.7 - 0.5 * off / 176) * edge);
         }
-        // Film: grain, scratches, dust, an exposure flicker.
-        drawGrain(ctx, 0.5 * env * amp, film, 1.5);    // film grain stays sharp
-        for (var sc = 0; sc < 5; sc++) {
-            if (ih(sn, film, 50 + sc) < 0.35) continue;
+        // 4. The curled lip: a dark band of uneven width just outside the edge, lighter along
+        //    its outer side where the lifted film catches the light, and folds across it.
+        ctx.fillStyle = 'rgba(8,3,1,' + (0.96 * edge).toFixed(3) + ')';
+        var lit = [], folds = [];
+        for (j = 0; j < holes.length; j++) {
+            var ho = holes[j], n = ho.N, outer = new Array(n * 2), s2 = sn + 31 * (j + 1);
+            for (i = 0; i < n; i++) {
+                var lw = (4 + 15 * Math.pow(vnoiseP(s2, i / n * 53, 53), 2) + 5 * ih(s2, i, 5)) * ho.g;
+                var ca = Math.cos(ho.ang[i]), sa = Math.sin(ho.ang[i]), r = ho.rs[i] + lw;
+                outer[2 * i] = ho.cx + ca * r;
+                outer[2 * i + 1] = ho.cy + sa * r;
+                if (lw > 9 && ih(s2, i, 6) > 0.4) lit.push(outer[2 * i], outer[2 * i + 1], i > 0 ? outer[2 * i - 2] : outer[0], i > 0 ? outer[2 * i - 1] : outer[1]);
+                if (ih(s2, i, 7) > 0.62) {
+                    var turn = (ih(s2, i, 8) - 0.5) * 1.3, fl = (7 + 30 * Math.pow(ih(s2, i, 9), 2)) * ho.g;
+                    var fx0 = ho.cx + ca * (ho.rs[i] + 1), fy0 = ho.cy + sa * (ho.rs[i] + 1);
+                    folds.push(fx0, fy0, fx0 + Math.cos(ho.ang[i] + turn) * fl, fy0 + Math.sin(ho.ang[i] + turn) * fl);
+                }
+            }
+            ctx.beginPath();
+            tracePoly(ctx, ho.main ? outer.concat([ho.cx, ho.cy]) : outer);
+            ctx.fill();
+        }
+        ctx.lineWidth = 1.2;
+        ctx.strokeStyle = 'rgba(150,96,54,' + (0.55 * edge).toFixed(3) + ')';
+        ctx.beginPath();
+        for (i = 0; i < lit.length; i += 4) { ctx.moveTo(lit[i], lit[i + 1]); ctx.lineTo(lit[i + 2], lit[i + 3]); }
+        ctx.stroke();
+        ctx.strokeStyle = 'rgba(6,2,0,' + (0.7 * edge).toFixed(3) + ')';
+        ctx.beginPath();
+        for (i = 0; i < folds.length; i += 4) { ctx.moveTo(folds[i], folds[i + 1]); ctx.lineTo(folds[i + 2], folds[i + 3]); }
+        ctx.stroke();
+        // 5. The fire in the edge: deep red, orange, yellow, white. A steady part, and over
+        //    it long stretches that burn brighter and wander along the rim.
+        ctx.globalCompositeOperation = 'lighter';
+        var drift = p * 900, hot = edge * flick;
+        burnStroke(ctx, k, holes, 54, 24, 'rgba(176,34,8,' + (0.5 * hot).toFixed(3) + ')');
+        burnStroke(ctx, k, holes, 54, 24, 'rgba(200,44,10,' + (0.5 * hot).toFixed(3) + ')', [260, 190, 120, 300], drift);
+        burnStroke(ctx, k, holes, 22, 9, 'rgba(255,112,18,' + (0.6 * hot).toFixed(3) + ')');
+        burnStroke(ctx, k, holes, 22, 9, 'rgba(255,128,24,' + (0.7 * hot).toFixed(3) + ')', [180, 240, 90, 160], -drift * 0.7);
+        burnStroke(ctx, k, holes, 9, 3.4, 'rgba(255,206,104,' + (0.75 * hot).toFixed(3) + ')', [140, 110, 60, 200, 220, 150], drift * 0.5);
+        burnStroke(ctx, k, holes, 9, 3.4, 'rgba(255,196,90,' + (0.4 * hot).toFixed(3) + ')');
+        burnStroke(ctx, k, holes, 2.6, 0.7, 'rgba(255,250,232,' + (0.95 * hot).toFixed(3) + ')', [90, 70, 40, 150, 160, 120], -drift * 0.4);
+        burnStroke(ctx, k, holes, 1.6, 0.5, 'rgba(255,240,210,' + (0.5 * hot).toFixed(3) + ')');
+        ctx.filter = 'none';
+        ctx.setLineDash([]);
+        // 6. Cut the holes out: the new picture shows clean, and the rim's inner half goes.
+        ctx.globalCompositeOperation = 'destination-out';
+        burnTrace(ctx, holes);
+        ctx.fillStyle = '#000';
+        ctx.fill();
+        ctx.globalCompositeOperation = 'source-over';
+        // 7. Embers and ash come off the rim and are left behind it, rising.
+        if (rim.length) {
+            for (i = 0; i < 130; i++) {
+                var born = ih(sn, i, 40) * 0.92, age = (p - born) / (0.16 + 0.14 * ih(sn, i, 44));
+                if (age <= 0 || age >= 1) continue;
+                pt = rim[Math.floor(ih(sn, i, 41) * rim.length) % rim.length];
+                var back = (30 + 190 * ih(sn, i, 42)) * age, sway = Math.sin(age * 7 + i) * 18 * age;
+                var ex = pt[0] - pt[2] * back + sway + (ih(sn, i, 45) - 0.5) * 70 * age;
+                var ey = pt[1] - pt[3] * back - (60 + 150 * ih(sn, i, 43)) * age * age;
+                if (i % 5 < 3) {                 // an ember: white, then orange, then red, then out
+                    var er = (1.1 + 2.2 * ih(sn, i, 46)) * (1 - 0.5 * age);
+                    softSpot(ctx, ex, ey, er * 4, er * 4, 0, [255, 110, 20], 0.5 * (1 - age) * edge);
+                    ctx.fillStyle = 'rgba(255,' + Math.round(240 - 150 * age) + ',' + Math.round(190 - 170 * age) + ',' + ((1 - age * age) * edge).toFixed(3) + ')';
+                    ctx.beginPath();
+                    ctx.arc(ex, ey, er, 0, TAU);
+                    ctx.fill();
+                } else {                         // ash: a dark flake that turns as it drifts
+                    ctx.fillStyle = 'rgba(' + (18 + i % 30) + ',' + (14 + i % 20) + ',' + (12 + i % 14) + ',' + (0.8 * (1 - age) * edge).toFixed(3) + ')';
+                    ctx.beginPath();
+                    ctx.ellipse(ex, ey, 1.5 + 4 * ih(sn, i, 47), 0.8 + 1.6 * ih(sn, i, 48), age * 5 + i, 0, TAU);
+                    ctx.fill();
+                }
+            }
+            // 8. The rim's bloom, on the soft layer: over both pictures, a light leak.
+            for (i = Math.floor(ih(sn, film, 2) * 9); i < rim.length; i += 17) {
+                pt = rim[i];
+                var bl = 0.5 + 0.5 * vnoiseP(sn + 41, i * 0.13 + p * 18, 64);
+                softSpot(soft, pt[0], pt[1], 150, 150, 0, [255, 120, 30], 0.11 * bl * hot);
+            }
+        }
+        ctx.restore();
+        // A short flare in the corner as the film catches.
+        if (p < 0.2) {
+            var f = 1 - p / 0.2, fxx = clamp(b.cx, 0, W), fyy = clamp(b.cy, 0, H);
+            softSpot(soft, fxx, fyy, 260 + 700 * (p / 0.2), 220 + 600 * (p / 0.2), 0, [255, 170, 70], 0.6 * f * amp);
+            softSpot(soft, fxx, fyy, 120 + 260 * (p / 0.2), 100 + 220 * (p / 0.2), 0, [255, 246, 220], 0.7 * f * amp);
+        }
+        // Film: grain, a scratch or two, dust.
+        drawGrain(ctx, 0.22 * env * amp, film, 1.5);
+        for (var sc = 0; sc < 3; sc++) {
+            if (ih(sn, film, 50 + sc) < 0.45) continue;
             var sx = ih(sn, film * 5 + sc, 51) * W;
-            ctx.strokeStyle = sc % 2 ? 'rgba(255,240,220,' + (0.22 * env).toFixed(3) + ')' : 'rgba(0,0,0,' + (0.3 * env).toFixed(3) + ')';
-            ctx.lineWidth = 1 + ih(sn, film, 52 + sc) * 1.5;
+            ctx.strokeStyle = sc % 2 ? 'rgba(255,240,220,' + (0.16 * env).toFixed(3) + ')' : 'rgba(0,0,0,' + (0.22 * env).toFixed(3) + ')';
+            ctx.lineWidth = 0.8 + ih(sn, film, 52 + sc);
             ctx.beginPath();
             ctx.moveTo(sx, 0);
             ctx.bezierCurveTo(sx + 6, H * 0.3, sx - 6, H * 0.7, sx + 3, H);
             ctx.stroke();
         }
-        for (var d = 0; d < 12; d++) {
+        for (var d = 0; d < 10; d++) {
             var dx = ih(sn, film * 12 + d, 60) * W, dy = ih(sn, film * 12 + d, 61) * H;
-            ctx.fillStyle = ih(sn, d, film) > 0.5 ? 'rgba(10,6,2,' + (0.55 * env).toFixed(3) + ')' : 'rgba(255,245,230,' + (0.4 * env).toFixed(3) + ')';
+            ctx.fillStyle = ih(sn, d, film) > 0.5 ? 'rgba(10,6,2,' + (0.5 * env).toFixed(3) + ')' : 'rgba(255,245,230,' + (0.32 * env).toFixed(3) + ')';
             ctx.beginPath();
-            ctx.ellipse(dx, dy, 1 + ih(sn, d, 62) * 4, 1 + ih(sn, d, 63) * 2.5, ih(sn, d, 64) * 3, 0, TAU);
+            ctx.ellipse(dx, dy, 1 + ih(sn, d, 62) * 3, 1 + ih(sn, d, 63) * 2, ih(sn, d, 64) * 3, 0, TAU);
             ctx.fill();
         }
-        if (ih(sn, film, 70) > 0.7) {
-            soft.fillStyle = 'rgba(255,240,215,' + (0.06 * env).toFixed(3) + ')';
-            soft.fillRect(0, 0, W, H);
-        }
+    }
+    // A blister in the emulsion: a small dark bubble with a paler dome and a speck of light.
+    function blister(ctx, x, y, r, a) {
+        if (r < 0.8 || a < 0.02) return;
+        ctx.fillStyle = 'rgba(24,9,2,' + clamp(a, 0, 1).toFixed(3) + ')';
+        ctx.beginPath();
+        ctx.ellipse(x, y, r, r * 0.86, 0, 0, TAU);
+        ctx.fill();
+        if (r < 2.2) return;
+        ctx.fillStyle = 'rgba(118,62,26,' + clamp(a * 0.7, 0, 1).toFixed(3) + ')';
+        ctx.beginPath();
+        ctx.ellipse(x - r * 0.12, y - r * 0.14, r * 0.62, r * 0.5, 0, 0, TAU);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(255,196,130,' + clamp(a * 0.5, 0, 1).toFixed(3) + ')';
+        ctx.beginPath();
+        ctx.arc(x - r * 0.3, y - r * 0.32, Math.max(0.6, r * 0.16), 0, TAU);
+        ctx.fill();
     }
 
+    // Pixel, over the pictures. Only fine marks, and only where cells are switching:
+    //  - a block about to start shows a faint outline (the grid arming ahead of the front);
+    //  - while a 64 or 32 px block fills in it is a raised tile: a lit line on its top and
+    //    left, a shadow on its bottom and right, and the screen's red, green and blue
+    //    sub-pixel columns showing faintly through it;
+    //  - 16 and 8 px blocks flash once as they start; and 4 px cells sparkle in pure red,
+    //    green or blue for an instant as they switch (the sub-pixel shimmer at the front).
+    // The marks are collected by colour and strength and filled a few dozen times, however
+    // many there are.
+    var subpixTile = null;
+    function subpix() {
+        if (subpixTile) return subpixTile;
+        var c = document.createElement('canvas');
+        c.width = 6; c.height = 4;
+        var g = c.getContext('2d'), cols = ['#ff3040', '#30ff70', '#4080ff'];
+        for (var i = 0; i < 3; i++) { g.fillStyle = cols[i]; g.fillRect(i * 2, 0, 2, 3); }      // three columns and a dark row under them
+        subpixTile = c;
+        return c;
+    }
+    var PIX_INK = [[255, 255, 255], [150, 215, 255], [8, 12, 22], [255, 60, 70], [60, 255, 120], [70, 130, 255], [255, 205, 110]];
     function drawPixel(ctx, fx, g) {
-        var amp = fx.amp || 1, e = g.e, sn = g.sn;
-        var cols = [GOLD, BLUE, CYAN, [255, 255, 255]];
-        visitPix(pixelTree(sn), e - 0.05, e + 0.03, function (n) {
-            if (n.th < e) {
-                var f = 1 - (e - n.th) / 0.05;
-                ctx.fillStyle = 'rgba(255,250,235,' + (0.7 * f * amp).toFixed(3) + ')';
-                ctx.fillRect(n.x, n.y, n.s, n.s);
-            } else {
-                var f2 = 1 - (n.th - e) / 0.03;
-                ctx.fillStyle = rgba(cols[Math.floor(ih(sn, n.x, n.y + 1) * 4)], 0.5 * f2 * amp);
-                ctx.fillRect(n.x + 1, n.y + 1, n.s - 2, n.s - 2);
+        var amp = fx.amp || 1, e = g.e, sn = g.sn, base = pixelBase(sn);
+        var NA = 5, bins = [], i, j;
+        for (i = 0; i < PIX_INK.length * NA; i++) bins.push([]);
+        var put = function (ink, al, x, y, w, h) {
+            if (al < 0.03 || y >= H) return;
+            var lv = Math.min(NA - 1, Math.floor(al * NA));
+            bins[ink * NA + lv].push(x, y, w, h);
+        };
+        var tiles = [];
+        var each = function (x, y, size, k, a) {
+            var t;
+            if (k <= 1) {
+                var rem = PX_REM[k], u = (e - a) / rem;
+                if (u < 0) {
+                    // Arming: a hairline frame that brightens until the block starts.
+                    t = clamp(1 + (e - a) / 0.045, 0, 1) * (k ? 0.45 : 0.7) * amp;
+                    put(1, t * 0.5, x, y, size, 1);
+                    put(1, t * 0.5, x, y, 1, size);
+                } else if (u <= 1) {
+                    // Filling in: a raised tile. It lands with a small pop (the frame starts
+                    // a few pixels outside the block and closes onto it).
+                    var b = Math.pow(Math.sin(u * Math.PI), 0.7) * amp, pop = Math.round(3 * (1 - smooth(u / 0.3)) * (k ? 0.6 : 1));
+                    var x0 = x - pop, y0 = y - pop, sz = size + 2 * pop;
+                    put(0, 0.85 * b, x0, y0, sz, 1);
+                    put(0, 0.6 * b, x0, y0, 1, sz);
+                    put(2, 0.42 * b, x0, y0 + sz - 1, sz, 1);
+                    put(2, 0.34 * b, x0 + sz - 1, y0, 1, sz);
+                    put(2, 0.2 * b, x0 + 3, y0 + sz, sz, 2);              // the tile's shadow, below and to the right
+                    put(2, 0.16 * b, x0 + sz, y0 + 3, 2, sz);
+                    if (!k) tiles.push(x, y, size, b);
+                }
+                return;
             }
-        });
+            var d = e - a;
+            if (d < 0) return;
+            if (k === 2) {
+                t = 1 - d / 0.03;
+                if (t > 0) { put(1, 0.3 * t * amp, x, y, size, size); put(0, 0.7 * t * amp, x, y, size, 1); }
+            } else if (k === 3) {
+                t = 1 - d / 0.022;
+                if (t > 0 && ih(sn + 11, x, y) < 0.6) put(ih(sn + 12, x, y) < 0.8 ? 0 : 6, 0.5 * t * amp, x, y, size, size);
+            } else {
+                t = 1 - d / 0.014;
+                var hv = ih(sn + 13, x, y);
+                if (t > 0 && hv < 0.42) put(3 + Math.floor(hv / 0.42 * 3), 0.85 * t * amp, x, y, size, size);
+            }
+        };
+        for (j = 0; j < PX_ROWS; j++) {
+            for (i = 0; i < PX_COLS; i++) pixVisit(sn, i * 64, j * 64, 64, 0, base[j * PX_COLS + i], e, 0.045, 0.03, each);
+        }
+        // The sub-pixel columns inside the tiles that are filling in.
+        if (tiles.length) {
+            ctx.save();
+            ctx.fillStyle = patternOf(ctx, 'subpix', subpix());
+            for (i = 0; i < tiles.length; i += 4) {
+                ctx.globalAlpha = clamp(0.16 * tiles[i + 3], 0, 1);
+                ctx.fillRect(tiles[i], tiles[i + 1], tiles[i + 2], Math.min(tiles[i + 2], H - tiles[i + 1]));
+            }
+            ctx.restore();
+        }
+        for (i = 0; i < bins.length; i++) {
+            var q = bins[i];
+            if (!q.length) continue;
+            ctx.fillStyle = rgba(PIX_INK[Math.floor(i / NA)], ((i % NA) + 0.6) / NA);
+            ctx.beginPath();
+            for (j = 0; j < q.length; j += 4) ctx.rect(q[j], q[j + 1], q[j + 2], q[j + 3]);
+            ctx.fill();
+        }
     }
 
     function drawLeak(main, soft, fx) {
@@ -1417,55 +2000,43 @@
     }
     function leakFlash(p) { return p < 0.45 ? smooth((p - 0.37) / 0.08) : 1 - smooth((p - 0.45) / 0.17); }
 
+    // Warp, over the pictures: light bent with them. A bloom in the middle, soft rings of
+    // refracted light running outward (each split into a warm and a cool ring a little
+    // apart, as glass splits light), and fine streaks along the rays. All of it soft or
+    // hair-thin: the drawn wavy rings and thick streaks of before read as line art.
+    var WARP_TINT = [['wpw', [255, 255, 255], [170, 205, 255]], ['wpc', [246, 255, 255], [90, 220, 255]], ['wpg', [255, 250, 236], [245, 184, 61]]];
     function drawWarp(ctx, soft, fx) {
         var p = fx.p, amp = fx.amp || 1;
-        var b = bell(p) * amp;
+        var b = warpEnv(p) * amp;
         if (b < 0.02) return;
-        var cx = W / 2, cy = H / 2;
-        // Centre bloom.
-        radial(soft, cx, cy, 700, [[0, 'rgba(170,205,255,' + (0.22 * b).toFixed(3) + ')'], [1, 'rgba(170,205,255,0)']]);
-        // Refraction rings rushing outward, split into colour fringes.
-        for (var k = 0; k < 7; k++) {
-            var r = (p * 1.75 - k * 0.13) * 1400;
-            if (r < 20 || r > 2300) continue;
-            var a = b * 0.55 * (1 - r / 2300);
-            var fringe = [[255, 90, 90, -6], [255, 255, 255, 0], [80, 200, 255, 6]];
-            var wave = function (c2, off) {
-                c2.beginPath();
-                for (var j = 0; j <= 120; j++) {
-                    var t = j / 120;
-                    var rr = r * (1 + 0.09 * (vnoiseP(29 + k * 7, t * 9 + p * 2.5, 9) - 0.5) * 2) + off;
-                    var x = cx + Math.cos(t * TAU) * rr, y = cy + Math.sin(t * TAU) * rr * 0.6;
-                    if (j) c2.lineTo(x, y); else c2.moveTo(x, y);
-                }
-            };
-            wave(soft, 0);
-            soft.lineWidth = 34;
-            soft.strokeStyle = 'rgba(90,200,255,' + (a * 0.14).toFixed(3) + ')';
-            soft.stroke();
-            for (var f = 0; f < 3; f++) {
-                wave(ctx, fringe[f][3]);
-                ctx.lineWidth = 1.5 + 4 * (1 - r / 2300);
-                ctx.strokeStyle = 'rgba(' + fringe[f][0] + ',' + fringe[f][1] + ',' + fringe[f][2] + ',' + (a * (f === 1 ? 0.8 : 1)).toFixed(3) + ')';
-                ctx.stroke();
-            }
+        var cx = W / 2, cy = H / 2, c = soft || ctx, i;
+        softSpot(c, cx, cy, 820, 620, 0, [170, 205, 255], 0.12 * b);
+        softSpot(c, cx, cy, 300, 240, 0, [226, 238, 255], 0.1 * b);
+        for (i = 0; i < 3; i++) {
+            var r = (p * 1.7 - i * 0.3) * 1400;
+            if (r < 30 || r > 2300) continue;
+            var a = b * 0.1 * (1 - r / 2300) * smooth(r / 300);
+            ringOfLight(c, cx, cy, r - 30, 160 + r * 0.2, [255, 150, 120], a * 0.7);
+            ringOfLight(c, cx, cy, r, 140 + r * 0.18, [235, 244, 255], a);
+            ringOfLight(c, cx, cy, r + 30, 160 + r * 0.2, [90, 190, 255], a * 0.8);
         }
-        // Radial zoom streaks.
-        ctx.lineCap = 'round';
-        for (var i = 0; i < 170; i++) {
-            var ang = ih(29, i, 1) * TAU;
-            var r0 = 90 + ih(29, i, 2) * 760 + p * 900;
-            var len = (40 + 280 * ih(29, i, 3)) * b;
-            var al = 0.38 * b * ih(29, i, 4);
-            var pick = ih(29, i, 5);
-            ctx.strokeStyle = pick < 0.6 ? 'rgba(235,242,255,' + al.toFixed(3) + ')'
-                : pick < 0.85 ? 'rgba(90,220,255,' + al.toFixed(3) + ')' : 'rgba(245,184,61,' + al.toFixed(3) + ')';
-            ctx.lineWidth = 1 + 2 * ih(29, i, 6);
-            ctx.beginPath();
-            ctx.moveTo(cx + Math.cos(ang) * r0, cy + Math.sin(ang) * r0 * 0.62);
-            ctx.lineTo(cx + Math.cos(ang) * (r0 + len), cy + Math.sin(ang) * (r0 + len) * 0.62);
-            ctx.stroke();
+        var k = scaleOf(ctx), tiles = WARP_TINT.map(function (t) { return streakTile(t[0], t[1], t[2]); });
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        for (i = 0; i < 300; i++) {
+            var ang = ih(29, i, 1) * TAU + 0.5 * (p - 0.5) * (ih(29, i, 7) - 0.5);
+            var l = ih(29, i, 2) + p * (0.5 + 0.7 * ih(29, i, 8));
+            l -= Math.floor(l);
+            var r0 = 80 * Math.exp(l * 2.9), len = (30 + 300 * ih(29, i, 3)) * b * (0.4 + r0 / 900);
+            var al = (0.08 + 0.5 * Math.pow(ih(29, i, 4), 2)) * b * smooth(l / 0.15) * (1 - smooth((l - 0.85) / 0.15));
+            if (al < 0.01 || len < 4) continue;
+            var pick = ih(29, i, 5), ca = Math.cos(ang), sa = Math.sin(ang);
+            streak(ctx, k, tiles[pick < 0.6 ? 0 : pick < 0.86 ? 1 : 2], cx + ca * r0, cy + sa * r0 * 0.7,
+                cx + ca * (r0 + len), cy + sa * (r0 + len) * 0.7, 1.2 + 2.4 * Math.pow(ih(29, i, 6), 2), al);
         }
+        ctx.restore();
+        ctx.setTransform(k, 0, 0, k, 0, 0);
+        ctx.globalAlpha = 1;
     }
 
     function drawStrobe(ctx, soft, fx, g) {
@@ -1548,55 +2119,47 @@
 
     // ---- Extra layers on the first seven styles (2026-11-25: "much more detailed")
     function extraPixel(ctx, fx, g) {
-        var p = fx.p, amp = fx.amp || 1, e = g.e, sn = g.sn, b = bell(p) * amp;
-        var cols = [GOLD, BLUE, CYAN, [255, 255, 255]];
-        // Tiles just past the front lift off the frame as blocks with shadows.
-        visitPix(pixelTree(sn), e - 0.02, e + 0.07, function (n) {
-            if (n.s < 20 || ih(sn, n.x * 3 + 1, n.y * 7 + 2) < 0.72) return;
-            var lift = clamp(1 - Math.abs(n.th - e - 0.02) / 0.05, 0, 1) * amp;
-            if (lift < 0.05) return;
-            var off = 14 * lift, c = cols[Math.floor(ih(sn, n.x + 5, n.y + 9) * 4)];
-            ctx.fillStyle = 'rgba(0,0,0,' + (0.38 * lift).toFixed(3) + ')';
-            ctx.fillRect(n.x + off, n.y + off, n.s, n.s);
-            ctx.fillStyle = rgba(c, 0.8 * lift);
-            ctx.fillRect(n.x - off * 0.4, n.y - off * 0.4, n.s, n.s);
-            ctx.strokeStyle = 'rgba(255,255,255,' + (0.85 * lift).toFixed(3) + ')';
-            ctx.lineWidth = 2;
-            ctx.strokeRect(n.x - off * 0.4 + 1, n.y - off * 0.4 + 1, n.s - 2, n.s - 2);
-        });
-        // A sub-pixel RGB grid, as if the screen itself were showing through.
-        if (b > 0.05) {
-            var rgb = [[255, 40, 40], [40, 255, 90], [60, 120, 255]];
-            for (var xx = 0; xx < W; xx += 6) {
-                ctx.fillStyle = rgba(rgb[(xx / 6) % 3], 0.05 * b);
-                ctx.fillRect(xx, 0, 2, H);
+        // A soft cool light on the blocks that are filling in, so the front glows a little
+        // (the lines and cells above are sharp; this is the only soft thing in the effect).
+        var amp = fx.amp || 1, e = g.e, sn = g.sn, base = pixelBase(sn), n = 0;
+        for (var j = 0; j < PX_ROWS && n < 60; j++) {
+            for (var i = 0; i < PX_COLS && n < 60; i++) {
+                var u = (e - base[j * PX_COLS + i]) / PX_REM[0];
+                if (u <= 0.05 || u >= 0.95 || ih(sn + 21, i, j) < 0.45) continue;
+                softSpot(ctx, i * 64 + 32, j * 64 + 32, 120, 120, 0, [120, 190, 255], 0.1 * Math.sin(u * Math.PI) * amp);
+                n++;
             }
-            drawScanlines(ctx, 0.1 * b, Math.floor(p * 26));
         }
     }
     function extraGlitch(ctx, fx, g) {
-        var p = fx.p, amp = fx.amp || 1, sn = g.sn, b = bell(p) * amp, step = glitchStep(p), k;
-        if (b < 0.03) return;
-        // A VHS tracking band rolling down the frame.
-        var by = ((p * 1.6 + ih(sn, 1, 90)) % 1) * (H + 240) - 120, bh = 50 + 70 * ih(sn, step, 91);
-        ctx.fillStyle = 'rgba(160,180,255,' + (0.08 * b).toFixed(3) + ')';
+        var p = fx.p, sn = g.sn, gb = g.gl, k;
+        if (!gb || gb.env < 0.03) return;
+        var b = gb.env * (fx.amp || 1), step = gb.step, burst = gb.burst;
+        // A tracking band rolling down the frame: a dim bar of static with a bright upper edge.
+        var by = ((p * 1.6 + ih(sn, 1, 90)) % 1) * (H + 300) - 150, bh = 46 + 80 * ih(sn, step, 91);
+        ctx.fillStyle = 'rgba(8,12,22,' + (0.2 * b).toFixed(3) + ')';
         ctx.fillRect(0, by, W, bh);
-        for (k = 0; k < 26; k++) {
-            var y = by + ih(sn, step * 29 + k, 92) * bh;
-            ctx.fillStyle = 'rgba(255,255,255,' + ((0.08 + 0.3 * ih(sn, step * 29 + k, 93)) * b).toFixed(3) + ')';
-            ctx.fillRect(ih(sn, step * 29 + k, 95) * W * 0.3, y, W * (0.4 + 0.6 * ih(sn, step * 29 + k, 96)), 1 + 2 * ih(sn, step * 29 + k, 97));
-        }
-        // Pixel-sort smears: columns of colour dragged down from the front.
-        var cols = [RED, CYAN, GOLD, [200, 80, 255], [255, 255, 255]];
+        staticBand(ctx, 0, by, W, bh, 0.22 * b + 0.3 * burst, step + 3);
+        ctx.fillStyle = 'rgba(235,242,255,' + (0.3 * b).toFixed(3) + ')';
+        ctx.fillRect(0, by, W, 1.5);
         for (k = 0; k < 30; k++) {
-            var sx = (g.front || 0) + (ih(sn, step * 31 + k, 94) - 0.3) * GL_Z;
-            var sy = ih(sn, step * 31 + k, 98) * H * 0.75, sh = 80 + 320 * ih(sn, step * 31 + k, 99);
-            var c = cols[Math.floor(ih(sn, step * 31 + k, 100) * 5)];
+            var y = by + ih(sn, step * 29 + k, 92) * bh;
+            ctx.fillStyle = 'rgba(255,255,255,' + ((0.06 + 0.3 * ih(sn, step * 29 + k, 93)) * b).toFixed(3) + ')';
+            ctx.fillRect(ih(sn, step * 29 + k, 95) * W * 0.5, y, W * (0.1 + 0.5 * ih(sn, step * 29 + k, 96)), 1);
+        }
+        if (burst < 0.02) return;
+        // Pixel-sort smears: thin columns of colour dragged down from the openings.
+        var cols = [RED, CYAN, [255, 255, 255], [255, 60, 200], [120, 140, 255]];
+        for (k = 0; k < 44; k++) {
+            var q = step * 31 + k, at = hotSpot(g, sn, q);
+            var sx = at[0] + (ih(sn, q, 94) - 0.5) * at[2];
+            var sy = at[1] + (ih(sn, q, 98) - 0.5) * at[3], sh = 60 + 360 * Math.pow(ih(sn, q, 99), 2);
+            var c = cols[Math.floor(ih(sn, q, 100) * 5)];
             var gr = ctx.createLinearGradient(0, sy, 0, sy + sh);
-            gr.addColorStop(0, rgba(c, 0.45 * b));
+            gr.addColorStop(0, rgba(c, 0.5 * burst));
             gr.addColorStop(1, rgba(c, 0));
             ctx.fillStyle = gr;
-            ctx.fillRect(sx, sy, 3 + 7 * ih(sn, step * 31 + k, 101), sh);
+            ctx.fillRect(sx, sy, 1 + 4 * ih(sn, q, 101), sh);
         }
     }
     function extraInk(ctx, fx, g) {
@@ -1647,16 +2210,16 @@
     }
     function extraBurn(ctx, soft, fx, g) {
         var b = g.burn, p = fx.p;
-        if (!b || p > 0.95) return;
+        if (!b || !b.rim.length || p > 0.95) return;
         var env = smooth(p / 0.15) * (1 - smooth((p - 0.7) / 0.25)) * (fx.amp || 1);
         var c = soft || ctx;
-        // Smoke rising off the burning edge.
-        for (var k = 0; k < 18; k++) {
-            var ang = ih(g.sn, k, 140) * TAU, rise = ((p * 1.4 + ih(g.sn, k, 141)) % 1);
-            var x = b.cx + Math.cos(ang) * b.R * 1.02 + (ih(g.sn, k, 142) - 0.5) * 60;
-            var y = b.cy + Math.sin(ang) * b.R * 1.02 - rise * 220;
-            var r = 60 + 140 * rise, a = 0.22 * env * (1 - rise);
-            if (a > 0.005) radial(c, x, y, r, [[0, 'rgba(70,60,52,' + a.toFixed(3) + ')'], [1, 'rgba(70,60,52,0)']]);
+        // Smoke rising off the burning rim.
+        for (var k = 0; k < 22; k++) {
+            var pt = b.rim[Math.floor(ih(g.sn, k, 140) * b.rim.length) % b.rim.length];
+            var rise = (p * 1.4 + ih(g.sn, k, 141)) % 1;
+            var x = pt[0] + (ih(g.sn, k, 142) - 0.5) * 60 + Math.sin(rise * 5 + k) * 30 * rise, y = pt[1] - rise * 260;
+            var a = 0.2 * env * (1 - rise) * smooth(rise / 0.15);
+            softSpot(c, x, y, 70 + 150 * rise, 70 + 170 * rise, 0, [58, 50, 44], a);
         }
     }
     function extraStrobe(ctx, soft, fx, g) {
@@ -1702,27 +2265,31 @@
     // races out from the middle and fades (user, 2026-11-27: steps must read strong).
     function chapterPunch(c, fx) {
         var at = SWAP_AT[fx.style] || 0.5, p = fx.p;
+        // A style that lights its own swap (zoom, light speed) gets less of the flash on top:
+        // over a pale 3D scene the two together went to plain white (2026-12-04).
+        var own = OWN_LIGHT[fx.style] ? 0.4 : 1;
         var f = clamp(1 - Math.abs(p - at) / 0.1, 0, 1);
         f = f * f * (3 - 2 * f);
         if (f > 0.01) {
-            c.fillStyle = 'rgba(255,246,230,' + (0.5 * f).toFixed(3) + ')';
+            c.fillStyle = 'rgba(255,246,230,' + (0.5 * f * own).toFixed(3) + ')';
             c.fillRect(0, 0, W, H);
         }
         var q = clamp((p - at + 0.02) / 0.42, 0, 1);
         if (q <= 0 || q >= 1) return;
-        var e = 1 - Math.pow(1 - q, 3), fade = 1 - q;
-        var R = e * Math.hypot(W, H) * 0.62, cx = W / 2, cy = H / 2;
-        var glow = c.createRadialGradient(cx, cy, Math.max(0, R - 160), cx, cy, R + 40);
-        glow.addColorStop(0, 'rgba(255,214,140,0)');
-        glow.addColorStop(0.8, 'rgba(255,214,140,' + (0.32 * fade).toFixed(3) + ')');
-        glow.addColorStop(1, 'rgba(255,214,140,0)');
+        // The ring is a soft wave of light, widest at its crest and fading to nothing on both
+        // sides (a stroked circle read as a drawn outline, 2026-12-04).
+        var e = 1 - Math.pow(1 - q, 3), fade = (1 - q) * (1 - q) * smooth(q / 0.08);
+        var R = e * Math.hypot(W, H) * 0.62, cx = W / 2, cy = H / 2, wd = 90 + 200 * e;
+        var r0 = Math.max(0, R - wd), r1 = R + wd * 0.45, glow = c.createRadialGradient(cx, cy, r0, cx, cy, r1);
+        var crest = (R - r0) / (r1 - r0), a = 0.4 * fade * (0.5 + 0.5 * own);
+        glow.addColorStop(0, 'rgba(255,220,160,0)');
+        glow.addColorStop(crest * 0.55, 'rgba(255,220,160,' + (0.22 * a).toFixed(3) + ')');
+        glow.addColorStop(crest * 0.9, 'rgba(255,232,190,' + (0.78 * a).toFixed(3) + ')');
+        glow.addColorStop(crest, 'rgba(255,244,222,' + a.toFixed(3) + ')');
+        glow.addColorStop(crest + (1 - crest) * 0.45, 'rgba(255,232,190,' + (0.35 * a).toFixed(3) + ')');
+        glow.addColorStop(1, 'rgba(255,220,160,0)');
         c.fillStyle = glow;
         c.fillRect(0, 0, W, H);
-        c.lineWidth = 6 + 34 * fade;
-        c.strokeStyle = 'rgba(255,236,200,' + (0.7 * fade).toFixed(3) + ')';
-        c.beginPath();
-        c.arc(cx, cy, R, 0, TAU);
-        c.stroke();
     }
 
     // ---- Overlays for the 2026-11-25 styles
@@ -1798,60 +2365,191 @@
         ctx.stroke();
         ctx.restore();
     }
+    // Speed streaks for the opening's slam: fine lines of light along the rays from the
+    // centre, each with a soft width and a tail that fades out (2026-12-04: they were 130
+    // drawn lines three pixels thick, which read as a cartoon). Twice as many, a third as wide.
     function speedLines(ctx, sn, p, count, inner, len, rgbA, rgbB, alpha, width) {
-        for (var i = 0; i < count; i++) {
-            var a = ih(sn, i, 51) * TAU, r0 = inner + ih(sn, i, 52) * 300;
-            var l = len * (0.4 + 0.9 * ih(sn, i, 53));
-            var x0 = W / 2 + Math.cos(a) * r0, y0 = H / 2 + Math.sin(a) * r0 * 0.75;
-            var x1 = W / 2 + Math.cos(a) * (r0 + l), y1 = H / 2 + Math.sin(a) * (r0 + l) * 0.75;
-            var gr = ctx.createLinearGradient(x0, y0, x1, y1);
-            var col = ih(sn, i, 54) > 0.65 ? rgbB : rgbA;
-            gr.addColorStop(0, rgba(col, 0));
-            gr.addColorStop(0.7, rgba(col, alpha * (0.5 + 0.5 * ih(sn, i, 55))));
-            gr.addColorStop(1, rgba(col, 0));
-            ctx.strokeStyle = gr;
-            ctx.lineWidth = width * (0.6 + ih(sn, i, 56));
-            ctx.beginPath();
-            ctx.moveTo(x0, y0);
-            ctx.lineTo(x1, y1);
-            ctx.stroke();
+        var k = scaleOf(ctx), ta = streakTile('sl' + rgbA.join('-'), [255, 255, 255], rgbA), tb = streakTile('sl' + rgbB.join('-'), [255, 255, 255], rgbB);
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        for (var i = 0; i < count * 2; i++) {
+            var a = ih(sn, i, 51) * TAU, r0 = inner + ih(sn, i, 52) * 420;
+            var l = len * (0.3 + 1.0 * ih(sn, i, 53));
+            var ca = Math.cos(a), sa = Math.sin(a) * 0.75;
+            streak(ctx, k, ih(sn, i, 54) > 0.65 ? tb : ta, W / 2 + ca * r0, H / 2 + sa * r0, W / 2 + ca * (r0 + l), H / 2 + sa * (r0 + l),
+                width * (0.45 + 0.9 * Math.pow(ih(sn, i, 56), 2)), alpha * (0.35 + 0.65 * ih(sn, i, 55)));
         }
+        ctx.restore();
+        ctx.setTransform(k, 0, 0, k, 0, 0);
+        ctx.globalAlpha = 1;
     }
+    // Zoom-through, over the pictures: fine streaks of light along the rays from the centre,
+    // as long as the camera is fast (user, 2026-12-04: the drawn speed lines read as a
+    // cartoon), a few out-of-focus highlights going past, and a soft bloom where the two
+    // pictures change places. No white-out: the blur and the bloom hide the swap.
+    var ZOOM_TINT = [['zw', [255, 252, 244], [255, 218, 160]], ['zc', [246, 250, 255], [140, 186, 255]], ['zn', [255, 255, 255], [226, 232, 244]]];
     function drawZoom(ctx, soft, fx, g) {
-        var p = fx.p, b = bell(p) * (fx.amp || 1);
-        if (b < 0.02) return;
-        ctx.lineCap = 'round';
-        speedLines(ctx, g.sn, p, 150, 160 + 700 * p, 260 + 900 * b, [255, 255, 255], CYAN, 0.55 * b, 3);
+        var p = fx.p, amp = fx.amp || 1, sn = g.sn, mv = zoomMove(p, amp);
+        var sp = clamp(mv.v / mv.vmax, 0, 1);          // how fast the camera is now, 0..1
+        var cx = W / 2, cy = H / 2, i;
         var c = soft || ctx;
-        var fl = smooth((p - 0.25) / 0.15) * (1 - smooth((p - 0.42) / 0.25));
-        radial(c, W / 2, H / 2, 900, [[0, 'rgba(255,250,235,' + (0.85 * fl).toFixed(3) + ')'], [0.35, 'rgba(255,230,180,' + (0.35 * fl).toFixed(3) + ')'], [1, 'rgba(255,220,160,0)']]);
-        drawGrain(ctx, 0.25 * b, Math.floor(p * 24), 1, [0, 0, W, H]);
+        if (sp > 0.03) {
+            var k = scaleOf(ctx), tiles = ZOOM_TINT.map(function (t) { return streakTile(t[0], t[1], t[2]); });
+            var R0 = 90, LR = Math.log(1500 / R0);
+            ctx.save();
+            ctx.globalCompositeOperation = 'lighter';
+            for (i = 0; i < 620; i++) {
+                var par = 0.45 + 1.1 * Math.pow(ih(sn, i, 52), 1.6);            // near things pass faster
+                var l = ih(sn, i, 53) + par * mv.zo * 0.5;
+                l -= Math.floor(l);
+                var r = R0 * Math.exp(l * LR);
+                var len = r * (1 - Math.exp(-par * mv.v * 0.07));
+                if (len < 4) continue;
+                var ends = smooth(l / 0.14) * (1 - smooth((l - 0.88) / 0.12));
+                var h4 = ih(sn, i, 54), al = (0.10 + 0.9 * h4 * h4) * Math.pow(sp, 1.25) * ends * amp;
+                if (al < 0.01) continue;
+                var a = ih(sn, i, 51) * TAU, ca = Math.cos(a), sa = Math.sin(a);
+                var wd = (1.1 + 2.6 * Math.pow(ih(sn, i, 56), 3)) * (0.7 + r / 1400);
+                var pick = ih(sn, i, 55);
+                streak(ctx, k, tiles[pick < 0.5 ? 0 : pick < 0.82 ? 1 : 2], cx + ca * (r - len), cy + sa * (r - len),
+                    cx + ca * r, cy + sa * r, wd, al);
+            }
+            ctx.restore();
+            // Out-of-focus highlights drifting out past the camera.
+            for (i = 0; i < 16; i++) {
+                var bl = ih(sn, i, 71) + (0.7 + 0.8 * ih(sn, i, 72)) * mv.zo * 0.45;
+                bl -= Math.floor(bl);
+                var br = 120 * Math.exp(bl * 2.5), ba = ih(sn, i, 73) * TAU;
+                var bs = (26 + 70 * ih(sn, i, 74)) * (0.5 + 1.2 * bl);
+                var bal = (0.05 + 0.12 * ih(sn, i, 75)) * sp * smooth(bl / 0.2) * (1 - smooth((bl - 0.75) / 0.25)) * amp;
+                if (bal < 0.006) continue;
+                var tint = ih(sn, i, 76) > 0.5 ? [255, 226, 178] : [186, 214, 255];
+                radial(c, cx + Math.cos(ba) * br, cy + Math.sin(ba) * br, bs, [[0, rgba(tint, bal * 0.8)], [0.55, rgba(tint, bal * 0.72)],
+                    [0.82, rgba(tint, bal * 0.4)], [1, rgba(tint, 0)]]);
+            }
+        }
+        // The bloom: widest and brightest as the new picture comes through, gone as it lands.
+        var f = gauss(p - (ZM.m + 0.1), 0.15) * amp;
+        if (f > 0.01) {
+            c.fillStyle = 'rgba(255,238,214,' + (0.04 * f).toFixed(3) + ')';
+            c.fillRect(0, 0, W, H);
+            softSpot(c, cx, cy, 1150, 800, 0, [255, 236, 206], 0.2 * f);
+            softSpot(c, cx, cy, 520, 400, 0, [255, 248, 236], 0.24 * f);
+        }
+        drawGrain(ctx, 0.14 * sp * amp, Math.floor(p * 24), 1, [0, 0, W, H]);
+    }
+    // Light speed, over the pictures. Three layers of stars at different depths (the near ones
+    // are few, bright and fast; the far ones many, faint and slow), each a fine streak with a
+    // white-hot core that falls off to blue or violet. A star's streak is as long as the
+    // distance it covered while the shutter was open, so it is a point while the ship creeps,
+    // stretches with the speed, reaches off the frame at the jump, and draws back to a point
+    // after it. Under them: the glow of the tunnel at the vanishing point, wide soft rays, and
+    // rings of light that travel out with the stars; at the jump a short flare.
+    var LS_TINT = [['lsb', [255, 255, 255], [112, 164, 255]], ['lsv', [255, 252, 255], [168, 128, 255]],
+        ['lsc', [252, 255, 255], [96, 214, 255]], ['lsw', [255, 255, 250], [255, 222, 176]]];
+    var LS_LAYERS = [
+        // count, speed, width from..to, light from..to
+        [440, 0.55, 1.1, 1.9, 0.22, 0.62],
+        [230, 1.0, 1.6, 2.8, 0.36, 0.88],
+        [64, 1.7, 2.8, 5.0, 0.6, 1.0]
+    ];
+    function ringOfLight(c, cx, cy, r, wd, rgb, a) {
+        if (a < 0.004 || r < 2) return;
+        var r0 = Math.max(0, r - wd), r1 = r + wd * 0.6, gr = c.createRadialGradient(cx, cy, r0, cx, cy, r1);
+        var crest = (r - r0) / (r1 - r0);
+        gr.addColorStop(0, rgba(rgb, 0));
+        gr.addColorStop(crest * 0.6, rgba(rgb, a * 0.3));
+        gr.addColorStop(crest, rgba(rgb, a));
+        gr.addColorStop(crest + (1 - crest) * 0.5, rgba(rgb, a * 0.3));
+        gr.addColorStop(1, rgba(rgb, 0));
+        c.fillStyle = gr;
+        var x0 = Math.max(0, cx - r1), y0 = Math.max(0, cy - r1), x1 = Math.min(W, cx + r1), y1 = Math.min(H, cy + r1);
+        if (x1 > x0 && y1 > y0) c.fillRect(x0, y0, x1 - x0, y1 - y0);
     }
     function drawLightspeed(ctx, soft, fx, g) {
-        var p = fx.p, amp = fx.amp || 1, sn = g.sn;
-        var stretch = Math.pow(smooth(p / 0.45), 1.6) * (1 - smooth((p - 0.5) / 0.4));
-        var a0 = Math.max(stretch, 0.15 * bell(p));
-        ctx.lineCap = 'round';
-        for (var i = 0; i < 260; i++) {
-            var a = ih(sn, i, 61) * TAU, r = 40 + Math.pow(ih(sn, i, 62), 0.7) * 1100;
-            var l = 8 + r * 2.2 * stretch;
-            var x0 = W / 2 + Math.cos(a) * r, y0 = H / 2 + Math.sin(a) * r;
-            var x1 = W / 2 + Math.cos(a) * (r + l), y1 = H / 2 + Math.sin(a) * (r + l);
-            var blue = ih(sn, i, 63) > 0.55;
-            ctx.strokeStyle = rgba(blue ? [150, 200, 255] : [255, 255, 255], (0.25 + 0.6 * ih(sn, i, 64)) * a0 * amp);
-            ctx.lineWidth = 1 + 2.4 * ih(sn, i, 65) + 2 * stretch;
-            ctx.beginPath();
-            ctx.moveTo(x0, y0);
-            ctx.lineTo(x1, y1);
-            ctx.stroke();
+        var p = fx.p, amp = fx.amp || 1, sn = g.sn, mv = lightMove(p, amp);
+        var c = soft || ctx, cx = W / 2, cy = H / 2, i, L;
+        var env = smooth(p / 0.1) * (1 - smooth((p - 0.74) / 0.23)) * (0.55 + 0.45 * amp);
+        if (env < 0.004) return;
+        var n = mv.n, k = scaleOf(ctx), ks = scaleOf(c);
+        var tiles = LS_TINT.map(function (t) { return streakTile(t[0], t[1], t[2]); });
+        var R0 = 36, LR = Math.log(1560 / R0), shutter = 0.105;
+        // 1. The tunnel: a glow at the vanishing point that swells with the speed.
+        var glow = (0.1 + 0.9 * Math.pow(n, 0.55)) * env;
+        softSpot(c, cx, cy, 380 + 900 * n, 300 + 700 * n, 0, [70, 110, 255], 0.34 * glow);
+        softSpot(c, cx, cy, 200 + 420 * n, 170 + 340 * n, 0, [150, 130, 255], 0.3 * glow);
+        softSpot(c, cx, cy, 60 + 240 * n, 54 + 200 * n, 0, [236, 242, 255], 0.75 * Math.pow(n, 0.8) * env);
+        // 2. Wide soft rays out of it, turning slowly.
+        if (n > 0.02) {
+            c.save();
+            c.globalCompositeOperation = 'lighter';
+            for (i = 0; i < 30; i++) {
+                var ra = ih(sn, i, 81) * TAU + 0.05 * mv.run * (ih(sn, i, 82) - 0.5);
+                var rl = 500 + 900 * ih(sn, i, 83), rw = 50 + 190 * ih(sn, i, 84);
+                var ral = (0.05 + 0.13 * ih(sn, i, 85)) * Math.pow(n, 0.8) * env;
+                streak(c, ks, tiles[i % 3], cx + Math.cos(ra) * 40, cy + Math.sin(ra) * 40,
+                    cx + Math.cos(ra) * (40 + rl * (0.5 + 0.5 * n)), cy + Math.sin(ra) * (40 + rl * (0.5 + 0.5 * n)), rw, ral);
+            }
+            c.restore();
+            c.setTransform(ks, 0, 0, ks, 0, 0);
+            c.globalAlpha = 1;
         }
-        var fl = smooth((p - 0.3) / 0.15) * (1 - smooth((p - 0.45) / 0.22));
-        var c = soft || ctx;
+        // 3. Rings of light that travel out with the stars: the walls of the tunnel going by.
+        for (i = 0; i < 4; i++) {
+            var gl = i / 4 + mv.run * 0.9 / LR;
+            gl -= Math.floor(gl);
+            var gr = R0 * Math.exp(gl * LR);
+            ringOfLight(c, cx, cy, gr, 30 + gr * 0.22, i % 2 ? [150, 140, 255] : [110, 170, 255],
+                0.2 * Math.pow(n, 0.7) * env * smooth(gl / 0.2) * (1 - smooth((gl - 0.8) / 0.2)));
+        }
+        // 4. The stars.
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        var idx = 0;
+        for (L = 0; L < LS_LAYERS.length; L++) {
+            var lay = LS_LAYERS[L], sd = sn + 7001 * (L + 1);
+            var adv = lay[1] * mv.run / LR, str = Math.exp(-lay[1] * (mv.v - LS.creep) * shutter);
+            for (i = 0; i < lay[0]; i++, idx++) {
+                var l = ih(sd, i, 62) + adv * (0.8 + 0.4 * ih(sd, i, 66));
+                l -= Math.floor(l);
+                var r = R0 * Math.exp(l * LR), wd = lay[2] + (lay[3] - lay[2]) * Math.pow(ih(sd, i, 65), 2);
+                var len = Math.max(r * (1 - str), wd * 1.5);
+                var ends = smooth(l / 0.1) * (1 - smooth((l - 0.9) / 0.1));
+                var al = (lay[4] + (lay[5] - lay[4]) * ih(sd, i, 64)) * ends * env * (0.72 + 0.5 * n);
+                if (al < 0.012) continue;
+                var a = ih(sd, i, 61) * TAU, ca = Math.cos(a), sa = Math.sin(a);
+                if ((r - len) * Math.abs(ca) > cx + 40 || (r - len) * Math.abs(sa) > cy + 40) continue;      // wholly off the frame
+                var pick = ih(sd, i, 63), tile = tiles[pick < 0.5 ? 0 : pick < 0.74 ? 1 : pick < 0.92 ? 2 : 3];
+                // A streak thins as it stretches, as a real exposure of a moving point does.
+                var thin = 1 / (1 + 0.006 * len);
+                streak(ctx, k, tile, cx + ca * (r - len), cy + sa * (r - len), cx + ca * r, cy + sa * r, wd * (0.62 + 0.38 * thin) * (0.75 + r / 1900), al);
+                if (L === 2 && c !== ctx) {
+                    // The near stars bloom.
+                    streak(c, ks, tile, cx + ca * (r - len * 1.04), cy + sa * (r - len * 1.04), cx + ca * (r + 6), cy + sa * (r + 6), wd * 7, al * 0.42);
+                }
+            }
+        }
+        ctx.restore();
+        ctx.setTransform(k, 0, 0, k, 0, 0);
+        ctx.globalAlpha = 1;
+        c.setTransform(ks, 0, 0, ks, 0, 0);
+        c.globalAlpha = 1;
+        // 5. The jump: a short flare from the vanishing point, brightest in the middle, with a
+        //    thin streak of light across the frame (not a flat white frame).
+        var fl = gauss(p - LS.pc, 0.052) * (0.6 + 0.4 * amp);
         if (fl > 0.01) {
-            c.fillStyle = 'rgba(235,245,255,' + (0.92 * fl).toFixed(3) + ')';
-            c.fillRect(0, 0, W, H);
+            radial(c, cx, cy, 1250, [[0, 'rgba(244,248,255,' + (0.94 * fl).toFixed(3) + ')'], [0.22, 'rgba(214,230,255,' + (0.74 * fl).toFixed(3) + ')'],
+                [0.55, 'rgba(150,186,255,' + (0.46 * fl).toFixed(3) + ')'], [1, 'rgba(110,140,255,' + (0.26 * fl).toFixed(3) + ')']]);
+            softSpot(c, cx, cy, 1500 * fl + 300, 30 + 40 * fl, 0, [190, 216, 255], 0.7 * fl);
+            softSpot(c, cx, cy, 2000 * fl + 300, 9, 0, [236, 244, 255], 0.8 * fl);
         }
-        radial(c, W / 2, H / 2, 700, [[0, 'rgba(200,225,255,' + (0.6 * stretch).toFixed(3) + ')'], [1, 'rgba(120,170,255,0)']]);
+        // 6. Dropping out: one soft wave of light runs out from the vanishing point.
+        var q = clamp((p - LS.pc) / 0.36, 0, 1);
+        if (q > 0 && q < 1) {
+            var we = easeOut(q, 2.4);
+            ringOfLight(c, cx, cy, 60 + 1350 * we, 80 + 260 * we, [170, 200, 255], 0.42 * (1 - q) * (1 - q) * smooth(q / 0.1) * (0.6 + 0.4 * amp));
+        }
+        drawGrain(ctx, 0.16 * Math.pow(n, 0.6) * env, Math.floor(p * 27), 1, [0, 0, W, H]);
     }
     // The opening's slam: speed streaks as the old frame flies at the camera, a white
     // flash at the cut, then a shockwave ring (white with a gold edge) out from the middle.
@@ -1871,20 +2569,13 @@
         }
         var q = clamp((p - sw) / 0.55, 0, 1);
         if (q > 0 && q < 1) {
+            // The shockwave is a soft wave of light with a gold wave inside it, not two drawn
+            // circles (2026-12-04).
             var e = 1 - Math.pow(1 - q, 3), fade = 1 - q, cx = W / 2, cy = H / 2;
             var R = 60 + e * Math.hypot(W, H) * 0.62;
-            radial(c, cx, cy, R + 60, [[Math.max(0, (R - 140) / (R + 60)), 'rgba(255,230,180,0)'],
-                [R / (R + 60), 'rgba(255,230,180,' + (0.3 * fade * amp).toFixed(3) + ')'], [1, 'rgba(255,230,180,0)']]);
-            ctx.lineWidth = 3 + 24 * fade;
-            ctx.strokeStyle = rgba([255, 244, 224], 0.8 * fade * amp);
-            ctx.beginPath();
-            ctx.arc(cx, cy, R, 0, TAU);
-            ctx.stroke();
-            ctx.lineWidth = 2 + 7 * fade;
-            ctx.strokeStyle = rgba(GOLD, 0.6 * fade * amp);
-            ctx.beginPath();
-            ctx.arc(cx, cy, R * 0.84, 0, TAU);
-            ctx.stroke();
+            ringOfLight(c, cx, cy, R, 70 + 150 * e, [255, 240, 214], 0.62 * fade * amp);
+            ringOfLight(c, cx, cy, R * 0.84, 50 + 110 * e, GOLD, 0.4 * fade * amp);
+            ringOfLight(ctx, cx, cy, R, 10 + 14 * fade, [255, 250, 240], 0.5 * fade * fade * amp);
         }
         if (fl > 0.05) drawGrain(ctx, 0.3 * fl, Math.floor(p * 30), 1, [0, 0, W, H]);
     }
@@ -1911,25 +2602,68 @@
         });
         drawGrain(ctx, 0.12 * b, Math.floor(p * 24), 1, [0, 0, W, H]);
     }
+    // Split panels, over the pictures: what makes the slats read as a layer in front of the
+    // new picture. Each slat's leading edge is a thin line of light with a soft glow on the
+    // slat; beyond it the slat's shadow falls on the new picture and fades out; where an
+    // open column stands beside a slat that has not gone yet, that slat shades it along the
+    // seam; and a slat about to move shows a glint on its edge and its seams.
+    function shade(ctx, x0, y0, x1, y1, bx, by, bw, bh, a0) {          // black, a0 at (x0, y0) fading to 0 at (x1, y1), over a box
+        if (a0 < 0.01 || bw <= 0 || bh <= 0) return;
+        var gr = ctx.createLinearGradient(x0, y0, x1, y1);
+        gr.addColorStop(0, 'rgba(0,0,0,' + a0.toFixed(3) + ')');
+        gr.addColorStop(0.35, 'rgba(0,0,0,' + (a0 * 0.42).toFixed(3) + ')');
+        gr.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = gr;
+        ctx.fillRect(bx, by, bw, bh);
+    }
     function drawSplit(ctx, fx, g) {
-        var p = fx.p;
-        if (!g.panels || p > 0.985) return;
-        g.panels.forEach(function (r, i) {
-            if (r.e <= 0.001 || r.e >= 0.999) return;
-            var y = r.top ? r.h : H - r.h;
-            var gl = Math.sin(r.e * Math.PI);
-            var gr = ctx.createLinearGradient(0, y - 40, 0, y + 40);
-            var col = i % 3 === 1 ? GOLD : [255, 255, 255];
-            gr.addColorStop(0, rgba(col, 0));
-            gr.addColorStop(0.5, rgba(col, 0.55 * gl));
-            gr.addColorStop(1, rgba(col, 0));
-            ctx.fillStyle = gr;
-            ctx.fillRect(r.x, y - 40, r.w, 80);
-            ctx.fillStyle = rgba([255, 255, 255], 0.9 * gl);
-            ctx.fillRect(r.x, y - 1.5, r.w, 3);
-            // The panel's side catches a thin line of light.
-            ctx.fillStyle = rgba([255, 255, 255], 0.25 * gl);
-            ctx.fillRect(r.x + r.w - 1, r.top ? 0 : y, 2, r.h);
+        var p = fx.p, amp = fx.amp || 1, ps = g.panels;
+        if (!ps || p > 0.985) return;
+        ps.forEach(function (r, i) {
+            var x = r.x, w = r.w;
+            if (r.u > 0 && r.e < 0.002) {
+                // The wait before it goes: a glint runs along the edge it will leave from,
+                // and its seams show.
+                var a = Math.sin(clamp(r.u / 0.12, 0, 1) * Math.PI) * amp, ey = r.top ? 0 : H - 3;
+                ctx.fillStyle = 'rgba(255,255,255,' + (0.7 * a).toFixed(3) + ')';
+                ctx.fillRect(x, ey, w, 3);
+                var gl = ctx.createLinearGradient(0, r.top ? 0 : H, 0, r.top ? 70 : H - 70);
+                gl.addColorStop(0, 'rgba(255,255,255,' + (0.07 * a).toFixed(3) + ')');
+                gl.addColorStop(1, 'rgba(255,255,255,0)');
+                ctx.fillStyle = gl;
+                ctx.fillRect(x, r.top ? 0 : H - 70, w, 70);
+                ctx.fillStyle = 'rgba(0,0,0,' + (0.3 * a).toFixed(3) + ')';
+                ctx.fillRect(x, 0, 1, H);
+                ctx.fillRect(x + w - 1, 0, 1, H);
+                return;
+            }
+            if (r.e <= 0.002 || r.e >= 0.998) return;
+            var k = Math.pow(Math.sin(r.e * Math.PI), 0.55) * amp;        // strong through the move, soft at both ends
+            var y = r.top ? r.y1 : r.y0, s = r.top ? -1 : 1;              // the slat's edge; s points into the open part
+            // The slat's shadow on the new picture.
+            var reach = 30 + 46 * Math.sin(r.e * Math.PI);
+            shade(ctx, 0, y, 0, y + s * reach, x, r.top ? Math.max(0, y - reach) : y, w, Math.min(reach, r.top ? y : H - y), 0.34 * k);
+            // The neighbours that have not gone yet shade this column along the seams.
+            [[i - 1, x, 1], [i + 1, x + w, -1]].forEach(function (nb) {
+                var o = ps[nb[0]];
+                if (!o) return;
+                // The part of this column's opening that the neighbour's slat still stands beside.
+                var segs = o.h <= 0 ? [[r.y0, r.y1]] : [[r.y0, Math.min(r.y1, o.y0)], [Math.max(r.y0, o.y1), r.y1]];
+                segs.forEach(function (sg) {
+                    if (sg[1] - sg[0] < 2) return;
+                    shade(ctx, nb[1], 0, nb[1] + nb[2] * 22, 0, nb[2] > 0 ? nb[1] : nb[1] - 22, sg[0], 22, sg[1] - sg[0], 0.24 * amp);
+                });
+            });
+            // The edge itself: a glow on the slat, then the line of light.
+            var eg = ctx.createLinearGradient(0, y, 0, y - s * 18);
+            eg.addColorStop(0, 'rgba(255,244,224,' + (0.17 * k).toFixed(3) + ')');
+            eg.addColorStop(1, 'rgba(255,244,224,0)');
+            ctx.fillStyle = eg;
+            ctx.fillRect(x, r.top ? y : y - 18, w, 18);
+            ctx.fillStyle = 'rgba(255,255,255,' + (0.85 * k).toFixed(3) + ')';
+            ctx.fillRect(x, y - (r.top ? 0 : 1.5), w, 1.5);
+            ctx.fillStyle = 'rgba(0,0,0,' + (0.5 * k).toFixed(3) + ')';
+            ctx.fillRect(x, y + (r.top ? -1 : 0) + s, w, 1);            // a hairline of dark where the slat meets its shadow
         });
     }
 
@@ -1947,7 +2681,10 @@
     var SOFT = { lightleak: 1, shatter: 1, warp: 1, burn: 1, zoom: 1, lightspeed: 1, slam: 1 };
     // Overlay resolution. Ink, burn and glitch marks are organic or noisy, so
     // half resolution looks the same at a quarter of the drawing cost.
-    var RES = { paint: 0.5, burn: 0.5, glitch: 0.5 };
+    var RES = { paint: 0.5 };
+    var OWN_LIGHT = { zoom: 1, lightspeed: 1 };
+    // These styles light their own swap: the thin flare line across the frame is left out.
+    var NO_FLARE = { lightspeed: 1, slam: 1, zoom: 1, pixel: 1, glitch: 1, burn: 1, split: 1 };
 
     window.XVFx = {
         current: null,
@@ -2046,7 +2783,7 @@
             else if (fx.style === 'warp') extraWarp(ctx, soft, fx, g);
             else if (fx.style === 'burn') extraBurn(ctx, soft, fx, g);
             else if (fx.style === 'shatter') extraStrobe(ctx, soft, fx, g);
-            if (!NO_PUNCH[fx.style] && fx.style !== 'lightspeed' && fx.style !== 'slam') swapFlare(soft || ctx, fx, g.sn);
+            if (!NO_PUNCH[fx.style] && !NO_FLARE[fx.style]) swapFlare(soft || ctx, fx, g.sn);
             if (fx.chapter) chapterPunch(soft || ctx, fx);
             if (soft && soft !== ctx) soft.restore();
             ctx.restore();

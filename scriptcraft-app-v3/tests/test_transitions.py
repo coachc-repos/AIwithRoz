@@ -327,8 +327,11 @@ def check_ui(app: str) -> None:
     for style in ("glitch", "paint", "warp", "pixel", "lightleak", "burn", "shatter"):
         assert f"'{style}'" in fx or f'"{style}"' in fx
     assert "clearRect" in fx
-    # Glitch is a left-to-right swipe with a blocky front; the light leak flashes at the swap.
-    assert "function glitchCells(" in fx and "function glitchFront(" in fx and "glitchBands" not in fx
+    # Glitch does not sweep (user, 2026-12-04): the new picture shows through patches and cells that
+    # open at scattered spots (glitchPatches, glitchCells) on a beat (glitchBeat); there is no front.
+    # The light leak flashes at the swap.
+    assert "function glitchCells(" in fx and "function glitchPatches(" in fx and "function glitchBeat(" in fx
+    assert "glitchFront" not in fx and "glitchBands" not in fx
     assert "function leakFlash(" in fx
     # The strobe wipe is quick and steady: no random per-frame strength or whole-frame flashes.
     strobe = fx[fx.index("function drawStrobe("):fx.index("// ---- Extra layers")]

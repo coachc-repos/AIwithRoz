@@ -167,7 +167,16 @@ def check_places() -> None:
                    # down and don't move quite as much (the hook section is where this is most apparent)"): a wider
                    # window, wider still where shots come fast; and the story only goes on along the line: a thing
                    # named again far back is one more of it at the line's end, not a run back to the first one.
-                   "var CAM_SMOOTH = 1.45, CAM_SLOW = 2.9, CAM_CALM = 1.25, CAM_NEAR = 2.3;", "function camWindow(segs, t)",
+                   "var CAM_SMOOTH = 2.5, CAM_SLOW = 3.0, CAM_CALM = 1.25, CAM_NEAR = 2.3;", "function camWindow(segs, t)",
+                   # A still camera (user, same day, after the first slow-down: "the camera is still moving too much and
+                   # too fast -- we need less distractions so the viewer can focus"): it holds on a group of neighbouring
+                   # things and makes one slow move to the next group; nothing drifts inside a hold.
+                   # ("now you aren't zooming in at all so some of this is hard to read. You can zoom in but just do it slowly":
+                   # groups of three, and a slow push in through each hold)
+                   "var STATION_N = 3, STATION_W = 8.5, STATION_HOLD = 8.0, STATION_LEAD = 0.6, STATION_MIN = 3.2, STATION_PUSH = 0.2;",
+                   "var push = g.st.station ? STATION_PUSH * bu * bu * (3 - 2 * bu) : 0.012 * bu;",
+                   "function placeStations(pl, a, b)", "function readEnd(x, it, a, h0, h1, cap)",
+                   "tx += w * P.target.x; ty += w * P.target.y; tz += w * P.target.z;",
                    "head.popT = Math.max(beatStart(d), kid.t - 0.25);", "base.segs.push({ beat: bi, slot: line.length });",
                    "window.__s3dShots = function (t) {",
                    "if (LOOK !== 'model-world' || B.samePlace) B.items.forEach(function (it) {",

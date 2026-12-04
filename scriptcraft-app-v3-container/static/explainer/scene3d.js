@@ -4760,21 +4760,30 @@
         //   of it pops up at the end of the line, where the story is, with the mark on it; the
         //   first one stays where it stands;
         // - a mark that only floats beside it (a logo, a bubble) floats beside the newest thing.
-        var line = [], lineT = [], beatOf = function (d) { return pl.ds.indexOf(d); };
+        var line = [], lineT = [], lineIt = [], beatOf = function (d) { return pl.ds.indexOf(d); };
         pl.ds.forEach(function (d, bi) {
-            var todo = free.filter(function (th) { return th.root.d === d; });
-            todo.sort(function (a, b) { return a.t - b.t || (+a.root.o.x || 0) - (+b.root.o.x || 0); });
-            todo.forEach(function (th) {
-                // Its spot is as wide as it ever gets (a move may grow it a little).
-                var grows = th.items.some(function (it) { return it.moves; });
-                th.rr = clamp(th.r * (grows ? MOVE_GROW : 1) + (grows ? MOVE_SIDE : 0), 0.5, 1.8);
-                th.segs = [{ beat: bi, slot: line.length }];
-                line.push(th);
-                lineT.push(th.t);
-            });
-            threads.filter(function (k) { return k.onto && k.root.d === d; }).sort(function (a, b) { return a.t - b.t; }).forEach(function (kid) {
-                var base = kid.onto;
-                if (!base.segs || !line.length || line.length - 1 - base.segs[base.segs.length - 1].slot < 2) return;      // still close by
+            // The beat's new things and its marks, each in its own moment: "behind" is judged against the
+            // line as it is when the mark is spoken, not as it will be when the beat ends (in one long beat
+            // the two "on record" coins were sent beside a thing named seven seconds later, far off the
+            // frame; user, 2026-12-04: "the 'on record' animations ... are way off screen").
+            var todo = free.filter(function (th) { return th.root.d === d; }).map(function (th) { return { th: th, t: th.t }; })
+                .concat(threads.filter(function (k) { return k.onto && k.root.d === d; }).map(function (k) { return { kid: k, t: k.t }; }));
+            todo.sort(function (a, b) { return a.t - b.t || (a.kid ? 1 : 0) - (b.kid ? 1 : 0) || (+(a.th || a.kid).root.o.x || 0) - (+(b.th || b.kid).root.o.x || 0); });
+            todo.forEach(function (q) {
+                if (q.th) {
+                    var th = q.th;
+                    // Its spot is as wide as it ever gets (a move may grow it a little).
+                    var grows = th.items.some(function (it) { return it.moves; });
+                    th.rr = clamp(th.r * (grows ? MOVE_GROW : 1) + (grows ? MOVE_SIDE : 0), 0.5, 1.8);
+                    th.segs = [{ beat: bi, slot: line.length }];
+                    line.push(th);
+                    lineT.push(th.t);
+                    lineIt.push(th.root);
+                    return;
+                }
+                var kid = q.kid, base = kid.onto;
+                // Its thing is not in the line yet (it is named a moment later), or is still close by: the mark is with it.
+                if (!base.segs || !line.length || line.length - 1 - base.segs[base.segs.length - 1].slot < 2) return;
                 if (kid.beside) {
                     var latest = line[line.length - 1];
                     attach(kid, latest, latest.items.filter(function (x) { return x.d === d; })[0] || latest.items[latest.items.length - 1], kid.nearD);
@@ -4790,6 +4799,7 @@
                 base.segs.push({ beat: bi, slot: line.length });
                 line.push(base);
                 lineT.push(kid.t);
+                lineIt.push(head);
             });
         });
         threads.forEach(function (th) { if (th.onto) th.onto.kids.push(th); });
@@ -4846,6 +4856,7 @@
             th.sx = q0.x; th.sz = q0.z;
         });
         pl.free = free;
+        pl.lineIt = lineIt;
         pl.line = line;
         // Where the path runs: past each spot, in front of its thing, at the time the story gets there.
         pl.way = line.map(function (th, i) { return { x: xs[i] + shift, z: windZ(pl, xs[i] + shift), r: th.rr, t: lineT[i] }; });
@@ -4986,9 +4997,14 @@
             d.items.forEach(function (it) {
                 if (!it.holder.visible) return;
                 var w = d.root.localToWorld(it.holder.position.clone());
+                // (px, py: where its middle shows in the 1920 x 1080 frame, by the camera of the frame drawn last)
+                var mid = d.root.localToWorld(new T.Vector3(it.holder.position.x, it.mid != null ? it.mid : it.holder.position.y, it.holder.position.z));
+                var q = stage.cam ? mid.project(stage.cam) : null;
                 out.push({ scene: d.sc.id, place: d.place ? d.place.n : -1, key: it.o.key || '', kind: it.o.kind,
                            x: Math.round(w.x * 1000) / 1000, z: Math.round(w.z * 1000) / 1000,
-                           size: Math.round(it.inner.scale.x * 1000) / 1000 });
+                           size: Math.round(it.inner.scale.x * 1000) / 1000,
+                           px: q ? Math.round(VIEW[0] + (q.x + 1) / 2 * VIEW[2]) : null, py: q ? Math.round(VIEW[1] + (1 - q.y) / 2 * VIEW[3]) : null,
+                           front: q ? q.z < 1 : null });
             });
         });
         return out;
@@ -5443,7 +5459,7 @@
     // down and don't move quite as much (the hook section is where this is most apparent)"): the window is
     // wider than it was (1.1 s), and wider still where the shots come fast. With several short beats under
     // it the camera rests near the middle of them and drifts on, it does not run to each one and back.
-    var CAM_SMOOTH = 1.45, CAM_SLOW = 2.9, CAM_CALM = 1.25, CAM_NEAR = 2.3;
+    var CAM_SMOOTH = 2.5, CAM_SLOW = 3.0, CAM_CALM = 1.25, CAM_NEAR = 2.3;
     // The window at time t: CAM_SMOOTH where shots are long, up to CAM_SLOW where their changes crowd
     // (each change counts by how near it is in time, smoothly, so the window itself never jumps).
     function camWindow(segs, t) {
@@ -5462,6 +5478,27 @@
     // An article page that stands in the run: the camera goes to it when it comes and stays until it
     // has been read (its highlights, a pause, time to read), over the beats that follow in its place.
     // The shots under that stretch give way; the glide in and out is the same smooth average.
+    // When the camera leaves an article page. It stays until the page has been read, unless other
+    // things pop up in the place meanwhile: then it goes on as soon as the page's lines are highlighted
+    // (user, 2026-12-04: "animation pops are good just make sure its when there is major emphasis or
+    // its important": what pops while the camera reads is never seen).
+    function readEnd(x, it, a, h0, h1, cap) {
+        var pl = x.place, waiting = false;
+        // (the glide away begins before the hold's end: the hold lasts a moment past the last band, so the
+        // camera is still on the page while that band is drawn)
+        var lines = a.lines || [], done = lines.length ? Math.max.apply(null, lines.map(function (l) { return +l.t || 0; })) + (+a.stroke || 1.15) : h0 + 2.0;
+        h1 = Math.min(cap == null ? 1e9 : cap, Math.max(h1, done + 1.4));
+        if (!pl) return h1;
+        pl.ds.forEach(function (d) {
+            d.items.forEach(function (q) {
+                if (q === it || q.o.kind === 'article' || q.prev) return;
+                var pt = popTime(q);
+                if (pt > h0 + 0.5 && pt < h1) waiting = true;
+            });
+        });
+        if (!waiting) return h1;
+        return Math.min(h1, Math.max(done + 1.4, h0 + 2.5));
+    }
     function readHolds(first, segs) {
         if (!segs.length) return segs;
         var end = segs[segs.length - 1].t1;
@@ -5470,7 +5507,26 @@
                 var a = it.o.kind === 'article' && !it.carry ? ART3D[it.o.art] : null;
                 if (!a) return;
                 var h0 = Math.max(+a.t0 || 0, x.cutIn != null ? x.cutIn : x.sc.t0), h1 = Math.min(end, +a.read1 || +a.t1 || 0);
+                h1 = readEnd(x, it, a, h0, h1, end);
                 if (!(h1 > h0 + 0.5)) return;
+                // What the story names while the page is being read would pop up unseen, off the frame. It
+                // pops up as the camera leaves the page instead, one thing after the other, in the frame
+                // (user, 2026-12-04: "animation pops are good just make sure its when there is major
+                // emphasis or its important"). Never early: only later than its words.
+                if (x.place) {
+                    var late = [];
+                    x.place.ds.forEach(function (d2) {
+                        d2.items.forEach(function (q) {
+                            if (q === it || q.o.kind === 'article' || q.prev) return;
+                            var pt = popTime(q);
+                            if (pt > h0 + 0.6 && pt < h1 - 0.3) late.push(q);
+                        });
+                    });
+                    late.sort(function (p1, p2) { return popTime(p1) - popTime(p2); }).forEach(function (q, k) {
+                        q.popT = h1 - 0.3 + 0.25 * k;
+                        for (var n = q; n; n = n.next) n.pop0 = null;
+                    });
+                }
                 var out = [];
                 segs.forEach(function (g) {
                     if (g.t1 <= h0 || g.t0 >= h1) { out.push(g); return; }
@@ -5496,12 +5552,99 @@
         }
         return segs;
     }
+    // ---- A still camera (user, 2026-12-04, after the camera was slowed once: "the camera is still moving
+    // too much and too fast -- we need less distractions so the viewer can focus"). In a place the
+    // camera no longer follows every beat. It HOLDS on a group of neighbouring things, wide enough
+    // that each of them pops up inside the frame while it stands still, and makes one slow move to
+    // the next group when the story gets there. A group is the things named in one moment, or up
+    // to STATION_N neighbours within STATION_W of line that are named within STATION_HOLD seconds;
+    // a group that would be held only briefly joins its neighbour.
+    // Then (same day, of holds on five things: "now you aren't zooming in at all so some of this is hard to
+    // read. You can zoom in but just do it slowly"): a group is three neighbours, so each thing is larger in
+    // the frame, and through a hold the camera pushes in slowly (STATION_PUSH of its distance, eased).
+    var STATION_N = 3, STATION_W = 8.5, STATION_HOLD = 8.0, STATION_LEAD = 0.6, STATION_MIN = 3.2, STATION_PUSH = 0.2;
+    function placeStations(pl, a, b) {
+        var way = pl.way || [], ents = [];
+        (pl.line || []).forEach(function (th, i) {
+            var it = pl.lineIt[i];
+            if (!it || it.o.kind === 'article') return;            // (an article has its own reading shot)
+            // With it: the marks that ride on it while it stands at this spot.
+            var seg = null, nxt = null;
+            th.segs.forEach(function (g, k) { if (g.slot === i) { seg = g; nxt = th.segs[k + 1] || null; } });
+            var kids = [];
+            th.kids.forEach(function (kid) {
+                if (seg && kid.root.bi >= seg.beat && (!nxt || kid.root.bi < nxt.beat)) kids.push(kid.root);
+            });
+            ents.push({ it: it, kids: kids, t: way[i].t, x0: way[i].x - way[i].r, x1: way[i].x + way[i].r });
+        });
+        ents.sort(function (p, q) { return p.t - q.t || p.x0 - q.x0; });
+        var groups = [], g = null;
+        ents.forEach(function (e) {
+            var same = g && e.t - g.t <= 1.0 && g.list.length < 6;
+            var near = g && g.list.length < STATION_N && e.t - g.t <= STATION_HOLD
+                && Math.max(g.x1, e.x1) - Math.min(g.x0, e.x0) <= STATION_W;
+            if (!same && !near) { g = { t: e.t, list: [], x0: e.x0, x1: e.x1 }; groups.push(g); }
+            g.list.push(e);
+            g.x0 = Math.min(g.x0, e.x0); g.x1 = Math.max(g.x1, e.x1);
+        });
+        // When each group's hold starts and ends, and how much of it an article's reading takes away.
+        var reads = [];
+        pl.ds.forEach(function (d) {
+            d.items.forEach(function (it) {
+                var art = it.o.kind === 'article' && !it.carry ? ART3D[it.o.art] : null;
+                if (!art) return;
+                var r0 = Math.max(+art.t0 || 0, a), r1 = Math.min(b, +art.read1 || +art.t1 || 0);
+                reads.push([r0, readEnd(d, it, art, r0, r1, b)]);
+            });
+        });
+        var span = function (k) {
+            var t0 = k ? clamp(groups[k].t - STATION_LEAD, a, b) : a, t1 = groups[k + 1] ? clamp(groups[k + 1].t - STATION_LEAD, a, b) : b, seen = t1 - t0;
+            reads.forEach(function (r) { seen -= Math.max(0, Math.min(t1, r[1]) - Math.max(t0, r[0])); });
+            return { t0: t0, t1: t1, seen: seen };
+        };
+        for (var k = 0; k < groups.length && groups.length > 1; k++) {
+            if (span(k).seen >= STATION_MIN) continue;
+            // Too brief to be a hold of its own: with the group before it, else the one after, when they fit in one frame.
+            var into = [k - 1, k + 1].filter(function (j) {
+                return groups[j] && groups[j].list.length + groups[k].list.length <= STATION_N + 1
+                    && Math.max(groups[j].x1, groups[k].x1) - Math.min(groups[j].x0, groups[k].x0) <= STATION_W * 1.25;
+            })[0];
+            if (into == null) {
+                // No room beside it, and it would hardly be seen (an article was being read through nearly
+                // all of it): the camera does not go there at all. Its things stand along the way.
+                if (span(k).seen < 0.8) { groups.splice(k, 1); k = -1; }
+                continue;
+            }
+            var keep = groups[Math.min(k, into)], gone = groups[Math.max(k, into)];
+            keep.list = keep.list.concat(gone.list);
+            keep.x0 = Math.min(keep.x0, gone.x0); keep.x1 = Math.max(keep.x1, gone.x1);
+            groups.splice(Math.max(k, into), 1);
+            k = -1;                                              // (look again from the start)
+        }
+        return groups.map(function (grp, k2) {
+            var sp2 = span(k2), items = [];
+            grp.list.forEach(function (e) { items.push(e.it); e.kids.forEach(function (q) { if (items.indexOf(q) < 0) items.push(q); }); });
+            var at = pl.ds.filter(function (d) { return beatStart(d) <= sp2.t0 + 0.01; }).pop() || pl.ds[0];
+            return { d: at, st: { t: sp2.t0, items: items, shot: 'wide', station: true }, t0: sp2.t0, t1: sp2.t1 };
+        }).filter(function (q) { return q.t1 > q.t0 + 0.01; });
+    }
     function camRun(d) {
         if (d.run) return d.run;
         var first = d, segs = [], x;
         while (first.joinIn) first = first.joinIn;
         for (x = first; x; x = x.joinOut) {
             var a = x.cutIn != null ? x.cutIn : x.sc.t0, b = x.cutOut != null ? x.cutOut : x.sc.t1;
+            if (LOOK === 'model-world' && x.place && x.place.line && x.place.line.length) {
+                // The whole place at once: its groups of things, over all of its beats.
+                var last = x;
+                while (last.joinOut && last.joinOut.place === x.place) last = last.joinOut;
+                var some = placeStations(x.place, a, last.cutOut != null ? last.cutOut : last.sc.t1);
+                if (some.length) {
+                    some.forEach(function (q) { segs.push(q); });
+                    x = last;
+                    continue;
+                }
+            }
             var st = x.stops || (x.stops = beatStops(x));
             st.forEach(function (stop, i) {
                 var t0 = i ? Math.max(a, stop.t) : a, t1 = st[i + 1] ? Math.min(b, st[i + 1].t) : b;
@@ -5527,16 +5670,18 @@
             if (w <= 1e-6) continue;
             var P = g.st.pose || (g.st.pose = stopPose(g.d, g.st));
             var bu = clamp((t - g.t0) / Math.max(0.8, g.t1 - g.t0), 0, 1);
-            tx += w * (P.target.x + (P.still ? 0 : 0.3 * sp.s * bu)); ty += w * P.target.y; tz += w * P.target.z;
-            dist += w * P.dist * (1 - (P.still ? 0.02 : 0.04) * bu); el += w * P.el; yaw += w * P.yaw; drop += w * P.drop;
+            // (no drift along the line inside a hold any more; a hold on a group pushes in, slowly, so its things can be read)
+            var push = g.st.station ? STATION_PUSH * bu * bu * (3 - 2 * bu) : 0.012 * bu;
+            tx += w * P.target.x; ty += w * P.target.y; tz += w * P.target.z;
+            dist += w * P.dist * (1 - push); el += w * P.el; yaw += w * P.yaw; drop += w * P.drop;
             wsum += w;
         }
         if (!(wsum > 0)) return { eye: stage.cam.position.clone(), at: d.root.position.clone() };
         tx /= wsum; ty /= wsum; tz /= wsum; dist /= wsum; el /= wsum; yaw /= wsum; drop /= wsum;
         // A slow breath, on the video's own clock (it never restarts).
-        dist *= 1 + 0.012 * Math.sin(t * 0.21);
-        el += 0.018 * Math.sin(t * 0.23);
-        yaw += 0.025 * Math.sin(t * 0.19 + 0.7);
+        dist *= 1 + 0.003 * Math.sin(t * 0.21);
+        el += 0.004 * Math.sin(t * 0.23);
+        yaw += 0.005 * Math.sin(t * 0.19 + 0.7);
         var target = new T.Vector3(tx, ty - drop * dist, tz);           // the things sit above the caption (lower on a desk: its front shows)
         return { eye: new T.Vector3(target.x + dist * Math.sin(yaw) * Math.cos(el), target.y + dist * Math.sin(el),
                                     target.z + dist * Math.cos(yaw) * Math.cos(el)), at: target };
@@ -5948,6 +6093,8 @@
     // a function of the time alone, so every render worker draws the same one.
     var S3D_IDS = {};
     (film.scenes || []).forEach(function (sc) { S3D_IDS[sc.id] = 1; });
+    // (a slide on the movie screen is a 3D picture too: an effect into or out of it found no picture to act on)
+    (CFG.cinema || []).forEach(function (c) { if (c && c.id) S3D_IDS[c.id] = 1; });
     var FXOUT = { el: null, ctx: null, key: null, ok: false, over: null }, FX_VEIL = 0;
     function stageFx(ctx, t) {
         var X = window.XVFx, bg = ctx.canvas, fx = X && X.current;
@@ -5974,7 +6121,8 @@
             var key = fx.inn.t0.toFixed(3);
             if (o.key !== key || !o.ok) {
                 o.ctx.setTransform(bg.width / 1920, 0, 0, bg.width / 1920, 0, 0);
-                paintStage(o.ctx, fx.inn.t0 - 0.002, true);
+                var tOld = fx.inn.t0 - 0.002, cOld = cinemaAt(tOld);
+                if (cOld) paintCinema(o.ctx, tOld, cOld); else paintStage(o.ctx, tOld, true);
                 o.key = key;
                 o.ok = TEX_PENDING === 0;          // (a picture still loading: taken again next frame)
             }
@@ -5988,7 +6136,6 @@
         if (inn3d || out3d) FX_VEIL = 1 - ease(fx.p, 0.8, 0.98);
     }
     function paintStage(ctx, t, still) {
-        if (!still) stageFx(ctx, t);
         var dive = diveAt(t);
         var cur = dioramas.length ? sceneState(t) : null;
         if (cur) dive *= 1 - smooth01(cur.w);       // a 3D scene keeps the world: no dive into the slide
@@ -6495,6 +6642,7 @@
             }
             ctx.setTransform(k, 0, 0, k, 0, 0);
             var cin = cinemaAt(t);
+            if (STAGE) stageFx(ctx, t);               // (before the frame is drawn: it may draw the old picture's still first)
             if (cin) { paintCinema(ctx, t, cin); window.__err = ''; return; }
             if (STAGE) { paintStage(ctx, t); window.__err = ''; return; }
             animate(t);
