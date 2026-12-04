@@ -695,7 +695,9 @@ SCREEN_RADIUS = 6
 # the wall, the console under it, a sofa, a low table and two chairs in front of it (below the
 # picture, never over it).
 TV_SPOT = "tv"
-TV_BOX = [288, 72, 1344, 756]                # 16:9, seven tenths of the frame's width, in the middle
+# (then, same day: "the TV should be a little farther away so you can see more furniture": six tenths of
+# the frame's width, not seven, so more of the room shows beside it and under it)
+TV_BOX = [384, 72, 1152, 648]                # 16:9, six tenths of the frame's width, in the middle
 # The spots that are a screen in a scene of their own, and which scene each one is.
 SCREEN_SPOTS = (SCREEN_SPOT, TV_SPOT)
 SCREEN_KINDS = {SCREEN_SPOT: "square", TV_SPOT: "living"}
@@ -809,7 +811,7 @@ def arrangement(data: dict, compiled: dict, extra_clips: Optional[list] = None) 
             art_by[item["slide"]] = item
     chosen = slide_spots_of(data)
     host_on = bool(compiled.get("host_on"))
-    out: dict = {"slides": {}, "pictures": [], "hud": {}, "articles": {}, "boxes3d": {}, "cinema": {}}
+    out: dict = {"slides": {}, "pictures": [], "hud": {}, "articles": {}, "boxes3d": {}, "cinema": {}, "taken": {}}
     for m in compiled.get("slides") or []:
         sid = m.get("id") or ""
         boxes, new = [], False
@@ -870,6 +872,10 @@ def arrangement(data: dict, compiled: dict, extra_clips: Optional[list] = None) 
                            for x, y, w, _h in boxes if y < 110 and w < STAGE_W * 0.66})
             if hide:
                 out["hud"][sid] = hide
+        if boxes:
+            # What lies over the frame on this slide (a presenter, a clip, a picture, an article in its
+            # spot): a 3D scene's corner graphic takes a corner none of them covers.
+            out["taken"][sid] = [[int(round(v)) for v in b] for b in boxes]
         # 🎦 Something on the movie screen: the frame is the theatre, the slide's own content is not
         # drawn and no 3D scene plays beside it.
         # (📺 the living room TV is the same, in its own room; the movie screen comes first when both are asked for)
@@ -9092,6 +9098,9 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
         boxes3d = ((compiled.get("spots") or {}).get("boxes3d") or {})
         built3d = [{**sc, "box": boxes3d[sc["id"]]} if boxes3d.get(sc.get("id")) else sc for sc in built3d
                    if sc.get("id") not in cinema_ids]
+        taken3d = ((compiled.get("spots") or {}).get("taken") or {})
+        built3d = [{**sc, "taken": taken3d[sc["id"]]} if taken3d.get(sc.get("id")) and sc.get("overlays") else sc
+                   for sc in built3d]
         film_cfg["flat"] = spans_minus(film_cfg["flat"], [[sc["t0"], sc["t1"]] for sc in built3d])
         if look == "model-world":
             # Model world is not a tabletop (user, 2026-12-03: it "looks almost exactly like the
@@ -9123,6 +9132,18 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
                     meshes = {**meshes, **packed}
                     film_cfg["audience"] = watchers
             except Exception:  # noqa: BLE001 - the page's own people stand in
+                pass
+        if any(c.get("kind") == "living" for c in cinema):
+            # The living room's furniture: the channel's own Meshy pieces, when they are made
+            # (explainer_models3d.FURNITURE); without one the page builds that piece from shapes.
+            try:
+                pieces = _m3d.furniture()
+                packed = _m3d.furniture_meshes()
+                pieces = [f for f in pieces if f["mesh"] in packed]
+                if pieces:
+                    meshes = {**meshes, **packed}
+                    film_cfg["furniture"] = pieces
+            except Exception:  # noqa: BLE001 - the page's own furniture stands in
                 pass
         if meshes:
             film_cfg["meshes"] = meshes

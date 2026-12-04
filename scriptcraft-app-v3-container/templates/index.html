@@ -13702,7 +13702,7 @@ Thank you for watching!`;
         const _XV_SPOT_BOXES = { 'upper-left': [56, 56, 544, 306], 'middle-left': [56, 386, 544, 306], 'lower-left': [56, 718, 544, 306],
             'upper-right': [1320, 56, 544, 306], 'middle-right': [1320, 386, 544, 306], 'lower-right': [1320, 718, 544, 306],
             'left-tall': [56, 56, 544, 968], 'right-tall': [1320, 56, 544, 968], 'left-half': [0, 0, 960, 1080],
-            'right-half': [960, 0, 960, 1080], full: [0, 0, 1920, 1080], screen: [300, 62, 1440, 810], tv: [288, 72, 1344, 756] };
+            'right-half': [960, 0, 960, 1080], full: [0, 0, 1920, 1080], screen: [300, 62, 1440, 810], tv: [384, 72, 1152, 648] };
         _XV_SPOT_ORDER.forEach(k => { if (k !== 'full') _XV_HOST_NAMES[k] = (_XV_SCREEN_SPOTS[k] || '📐') + ' ' + _XV_SPOT_LABELS[k]; });
         function _xvSpotBox(k) { return (((_xv.state || {}).spot_geom || {}).boxes || {})[k] || _XV_SPOT_BOXES[k] || null; }
         // A slide's or section's layout plus its corner-window device, as a key of _XV_HOST_NAMES.
@@ -14155,7 +14155,7 @@ Thank you for watching!`;
         // make adjustments to 3D scenes without having to recode things"): the notes change the 3D scenes
         // themselves. The box says so, offers every 3D scene at once, and one step back after an edit.
         const _XV_NOTES_FLAT = 'Notes for Claude: what to change. Tick slides on the right (or the one playing is used), e.g. “Make the 6.36% bigger and red, and show the three accounts as cards instead of a list.”';
-        const _XV_NOTES_3D = 'Notes for Claude: what to change in the 3D scene. Tick scenes on the right (or the one playing is used), e.g. “Make the report larger and go in closer on it”, “Show the calendar only when I say six months”, “Take the coins out”, “Put a red cross on the calendar when I say cancelled”, “Fewer pop-ups here, only the 40% plate”.';
+        const _XV_NOTES_3D = 'Notes for Claude: what to change in the 3D scene. Tick scenes on the right (or the one playing is used), e.g. “Make the report larger and go in closer on it”, “Show the calendar only when I say six months”, “Take the coins out”, “Put a red cross on the calendar when I say cancelled”, “Add a counter top right that goes to 40% when I say forty percent”, “Fewer pop-ups here”.';
         function _xvRevise3dRender(s, running) {
             const info = s.scenes3d || {}, n3d = _XV_3D_LOOKS.indexOf(s.film_look) >= 0 ? (info.built || 0) : 0;
             const wrap = document.getElementById('xvScope3dWrap'), box = document.getElementById('xvFeedback'), undo = document.getElementById('xvUndo3dBtn');
@@ -17969,7 +17969,7 @@ Thank you for watching!`;
             const b = _xvSpotBox(k) || [0, 0, 1920, 1080];
             // The movie screen: its screen, and a row of heads watching below it. The living room TV: its two feet on a long console.
             const crowd = k === 'screen' ? [330, 620, 910, 1200, 1490].map(x => '<circle cx="' + x + '" cy="985" r="78" fill="#94a3b8"/>').join('')
-                : k === 'tv' ? '<rect x="560" y="828" width="60" height="70" fill="#94a3b8"/><rect x="1300" y="828" width="60" height="70" fill="#94a3b8"/><rect x="120" y="898" width="1680" height="120" rx="20" fill="#94a3b8"/>' : '';
+                : k === 'tv' ? '<rect x="600" y="720" width="60" height="70" fill="#94a3b8"/><rect x="1260" y="720" width="60" height="70" fill="#94a3b8"/><rect x="120" y="790" width="1680" height="150" rx="20" fill="#94a3b8"/>' : '';
             return '<svg viewBox="0 0 1920 1080" width="44" height="25" aria-hidden="true"><rect x="0" y="0" width="1920" height="1080" rx="60" fill="#0b1220" stroke="#475569" stroke-width="40"/>'
                 + '<rect x="' + b[0] + '" y="' + b[1] + '" width="' + b[2] + '" height="' + b[3] + '" rx="50" fill="' + color + '"/>' + crowd + '</svg>';
         }

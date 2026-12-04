@@ -134,6 +134,22 @@ MODEL_WORLD = "model-world"
 # its own that those rules obey: closeup (1 = as the app frames the section; above 1 the camera goes
 # nearer, slowly; below 1 it shows more) and look_at (the one thing the camera centres on, "" = the group).
 CLOSEUP_MIN, CLOSEUP_MAX = 0.75, 1.6
+# 📊 Corner graphics (user, 2026-12-04: "I want to be able to see graphics overlays on the corner that
+# show counters, meters, numbers, bars, timelines, dollars, etc ... a solid graphic on top of the 3D
+# scene"). A flat card the app draws in a corner of the frame over the 3D scene, for a figure the
+# narration states. Each kind's `value` is the figure as a person writes it; the app reads it
+# (gfx_data) and animates it (a count runs up, a dial and a bar fill, bars grow, dates come one by one).
+GFX_KINDS = {
+    "counter": 'a number that counts up. value: "40%", "1,200,000", "3x", or "12 -> 40%" (from -> to)',
+    "money": 'an amount of money that counts up. value: "$2.5M", "$120,000", or "$1B -> $4B"',
+    "number": 'one fixed figure or short word, shown large. value: "2027", "#1", "10x"',
+    "meter": 'a dial filled to a level. value: "72%", or "72 / 100" (level / full)',
+    "progress": 'one bar filled to a level. value: "64%", or "3 / 5"',
+    "bars": 'two to five bars set against each other. value: "Claude 72, GPT 61, Gemini 68" (name figure, ...)',
+    "timeline": 'two to five dated steps, in order. value: "2024: Chatbots | 2025: Agents | 2027: AGI?"',
+}
+GFX_CORNERS = ("auto", "top-left", "top-right", "bottom-left", "bottom-right")
+MAX_GFX = 2                # cards on screen in one section
 EDIT_BATCH = 10            # 3D scenes edited per Claude call (one reply cannot hold a whole video's)
 MAX_NOTES = 5              # a section's earlier notes that are kept, and given to a later rebuild
 MAX_OBJECTS = 16
@@ -151,13 +167,20 @@ SCHEMA = {
     "properties": {"scenes": {"type": "array", "items": {
         "type": "object", "additionalProperties": False,
         "required": ["id", "keep_slide", "kicker", "title", "place", "setting", "closeup", "look_at",
-                     "objects", "links", "camera"],
+                     "objects", "links", "camera", "overlays"],
         "properties": {
             "id": {"type": "string"},
             "keep_slide": {"type": "boolean"},
             "place": {"type": "string"},
             "closeup": {"type": "number"},
             "look_at": {"type": "string"},
+            "overlays": {"type": "array", "items": {
+                "type": "object", "additionalProperties": False,
+                "required": ["key", "kind", "corner", "at", "title", "value", "note", "color"],
+                "properties": {"key": {"type": "string"}, "kind": {"type": "string", "enum": list(GFX_KINDS)},
+                               "corner": {"type": "string", "enum": list(GFX_CORNERS)},
+                               "at": {"type": "string"}, "title": {"type": "string"}, "value": {"type": "string"},
+                               "note": {"type": "string"}, "color": {"type": "string"}}}},
             "setting": {"type": "string", "enum": list(SETTINGS)},
             "kicker": {"type": "string"},
             "title": {"type": "string"},
@@ -554,6 +577,102 @@ def world_props(project) -> list:
     return clean_props(project.data.get("scenes3d_props"))
 
 
+_GFX_NUM = re.compile(r"-?\d[\d,]*(?:\.\d+)?|-?\.\d+")
+_GFX_ARROW = re.compile(r"\s*(?:->|→|=>|\bto\b)\s*")
+
+
+def _gfx_figure(text: str) -> Optional[dict]:
+    """A figure as a person writes it: "$2.5M" is prefix "$", 2.5 with one decimal, suffix "M"."""
+    text = (text or "").strip()
+    m = _GFX_NUM.search(text)
+    if not m:
+        return None
+    raw = m.group(0).replace(",", "")
+    try:
+        num = float(raw)
+    except ValueError:
+        return None
+    return {"num": num, "prefix": text[:m.start()].strip()[:6], "suffix": text[m.end():].strip()[:14],
+            "dec": min(3, len(raw.split(".")[1]) if "." in raw else 0),
+            # thousands are set apart when the figure was written so, or is long (a year is not: "2027")
+            "group": "," in m.group(0) or abs(num) >= 10000}
+
+
+def gfx_data(kind: str, value: str) -> Optional[dict]:
+    """What a corner graphic shows, read from its value; None when the value does not fit the kind."""
+    value = _text(value, 160)
+    if kind == "number":
+        return {"text": value[:16]} if value else None
+    if kind in ("counter", "money"):
+        parts = [x for x in _GFX_ARROW.split(value) if x.strip()]
+        to = _gfx_figure(parts[-1]) if parts else None
+        if not to:
+            return None
+        start = _gfx_figure(parts[0]) if len(parts) > 1 else None
+        if kind == "money" and not to["prefix"] and not re.search(r"[$€£¥]|dollar|usd|eur", to["suffix"], re.I):
+            to["prefix"] = "$"
+        return {"from": start["num"] if start else 0.0, "to": to["num"], "prefix": to["prefix"], "suffix": to["suffix"],
+                "dec": max(to["dec"], start["dec"] if start else 0), "group": to["group"], "set": bool(start)}
+    if kind in ("meter", "progress"):
+        parts = [x for x in re.split(r"\s*(?:/|\bof\b|\bout of\b)\s*", value) if x.strip()]
+        lvl = _gfx_figure(parts[0]) if parts else None
+        if not lvl:
+            return None
+        full = _gfx_figure(parts[1]) if len(parts) > 1 else None
+        top = full["num"] if full and full["num"] > 0 else (100.0 if lvl["suffix"].startswith("%") or lvl["num"] > 1 else 1.0)
+        suffix = lvl["suffix"] if not full else f" / {parts[1].strip()[:10]}"
+        return {"value": lvl["num"], "max": max(top, lvl["num"]) if lvl["num"] > 0 else top, "prefix": lvl["prefix"],
+                "suffix": suffix, "dec": lvl["dec"], "group": lvl["group"]}
+    if kind == "bars":
+        rows = []
+        for part in re.split(r"\s*[|;\n]\s*|,\s+(?=\D)", value):
+            nums = list(_GFX_NUM.finditer(part))
+            if not nums:
+                continue
+            m = nums[-1]
+            label, shown = part[:m.start()].strip(" :-–"), part[m.start():].strip()
+            money = re.search(r"[$€£¥]$", label)
+            if money:                                   # "2024 $1.2B": the sign is the figure's
+                label, shown = label[:-1].strip(" :-–"), money.group(0) + shown
+            try:
+                num = float(m.group(0).replace(",", ""))
+            except ValueError:
+                continue
+            if label:
+                rows.append({"label": label[:22], "value": num, "text": shown[:12]})
+        return {"rows": rows[:5]} if len(rows) >= 2 else None
+    if kind == "timeline":
+        stops = []
+        for part in re.split(r"\s*[|;\n]\s*", value):
+            part = part.strip()
+            if not part:
+                continue
+            when, _, what = part.partition(":")
+            stops.append({"when": when.strip()[:14], "what": what.strip()[:34]})
+        return {"stops": stops[:5]} if len(stops) >= 2 else None
+    return None
+
+
+def clean_overlays(overlays) -> list:
+    """A section's corner graphics, clamped to what the page draws; one that does not read is dropped."""
+    out, keys = [], set()
+    for g in overlays if isinstance(overlays, list) else []:
+        if not isinstance(g, dict) or g.get("kind") not in GFX_KINDS or len(out) >= MAX_GFX:
+            continue
+        value = _text(g.get("value"), 160)
+        if gfx_data(g["kind"], value) is None:
+            continue
+        key = re.sub(r"[^A-Za-z0-9_-]", "", str(g.get("key") or ""))[:20] or f"g{len(out) + 1}"
+        while key in keys:
+            key += "x"
+        keys.add(key)
+        color = str(g.get("color") or "").strip()
+        out.append({"key": key, "kind": g["kind"], "corner": g.get("corner") if g.get("corner") in GFX_CORNERS else "auto",
+                    "at": _text(g.get("at"), 80), "title": _text(g.get("title"), 32), "value": value,
+                    "note": _text(g.get("note"), 44), "color": color if _HEX.match(color) else ""})
+    return out
+
+
 def clean_spec(spec: dict) -> dict:
     """Clamp a description to what the engine draws."""
     objs, keys = [], set()
@@ -607,7 +726,8 @@ def clean_spec(spec: dict) -> dict:
             # What the user may ask of a section's camera (see CLOSEUP_MIN): how near, and on which one thing.
             "closeup": _num(spec.get("closeup"), CLOSEUP_MIN, CLOSEUP_MAX, 1),
             "look_at": look_at if look_at in keys else "",
-            "objects": objs, "links": links, "camera": cams}
+            "objects": objs, "links": links, "camera": cams,
+            "overlays": clean_overlays(spec.get("overlays"))}
 
 
 def _m3d():
@@ -645,6 +765,10 @@ def _shift_of(slide: dict, compiled: dict) -> float:
 
 def _kit_text() -> str:
     return "\n".join(f"- {k}: {v}" for k, v in KINDS.items())
+
+
+def _gfx_text() -> str:
+    return "\n".join(f"  - {k}: {v}" for k, v in GFX_KINDS.items())
 
 
 def modelize(spec: dict) -> dict:
@@ -789,6 +913,7 @@ FIELDS
 - kicker and title: the scene's caption, 2 to 6 words each, from its own text ("" when it has none). A kicker is a short label in capitals (STEP 4, THE CLAIM); a title is the point in plain words.
 - place: the id of the place this section plays in ("" for a scene on its own).
 - closeup and look_at: used in the Model world look only (see there); in every other look return closeup 1 and look_at "".
+- overlays: the section's corner graphics (see CORNER GRAPHICS); [] for none.
 - moves: [{{at, x, z, lift, size, turn}}] where the object goes and on which words ([] when it stays put). leave: the words it leaves on ("" when it stays); leave_how: shrink, drop, slide or rise. setting: studio, lab, city, night or site. camera shot: wide, hero, close, top, track or orbit.
 
 COMPOSITION
@@ -797,6 +922,13 @@ COMPOSITION
 - 3 to 10 objects. One clear hero near the front middle, the others around it. Keep about 1.4 apart; tall things further back. Use the whole stage width.
 - Bring the hero in first, on the section's first few words, so the stage is never empty for long; cue each other object on the first words that name it. Anything not named comes in with the one before it ("+0.4" after).
 - Never draw or describe a brand logo: kind brand with the logo key. Never a real person's likeness: person figures are generic.
+
+CORNER GRAPHICS (user, 2026-12-04: "graphics overlays on the corner that show counters, meters, numbers, bars, timelines, dollars ... a solid graphic on top of the 3D scene")
+- An overlay is a flat, solid card the app draws in a corner of the frame, on top of the 3D scene, for a figure the narration states. The app animates it: a count runs up, a dial or a bar fills, bars grow, dates come one by one. Kinds:
+{_gfx_text()}
+- Fields: key (a short id; give the next section the same key and kind to keep the card up while its figure moves on, e.g. a count that goes from 12 to 40 to 90); kind; corner (auto lets the app pick a free corner; or top-left, top-right, bottom-left, bottom-right); at (the exact spoken words that state the figure, 3 to 6 of them, or "+seconds"); title (what the figure is, 1 to 4 words: "TOKENS PER DAY"); value (as its kind says, the script's exact figures); note (a few words under it: a source, a date, "up from 12%"; "" for none); color ("#rrggbb" accent, or "").
+- Use one when the narration states a figure that matters: an amount of money, a percentage, a count, two to five figures set against each other, a run of dates. One card at a time (two only when the narration sets two figures against each other); [] in a section that states no figure. Never invent a figure or round it differently from the script.
+- A corner graphic is for a figure that runs, fills or is compared. A figure that names a thing in the scene (a date on a calendar, a headline, a plate standing by the thing it counts) stays on that thing; do not show the same figure in both.
 
 THE SCRIPT'S OWN THINGS (user, 2026-12-02: "I want more customized 3D objects being rendered through each scene")
 - When the narration names a specific product, vehicle, machine, building, device or site (Starship, the launch tower, Optimus, a Cybertruck, an H100 chip, the Colossus data center, a named factory), show THAT thing with kind model and its precise name in text, not a generic kit stand-in (not rocket for Starship, not bot for Optimus, not car for a Cybertruck, not datacenter for Colossus). The app builds each one as a custom 3D model and reuses it whenever the same text comes back, so name the same thing the same way in every scene.
@@ -1043,7 +1175,7 @@ def _notes_of(rec) -> list:
 
 def _full(spec) -> dict:
     """A stored description with the fields that came later at their plain values (to tell a change from none)."""
-    return {"closeup": 1, "look_at": "", **(spec or {})}
+    return {"closeup": 1, "look_at": "", "overlays": [], **(spec or {})}
 
 
 def _place_mates(store: dict, chunk: list, order: list) -> list:
@@ -1073,7 +1205,8 @@ _EDIT_PLAIN = """HOW TO GET WHAT THE USER ASKS
 - To see something whole or zoom out: lower the camera zoom (1 shows the whole stage) or move the camera's focus to "all". To go nearer: a camera move on the words, focus = the object's key, zoom 1.4 to 2.2.
 - To bring something into view: move it toward the middle (x toward 0, z toward 0) or lower its lift. A speech bubble floats over its object, so keep its x and z the same as that object's.
 - Bigger, smaller: size (0.4 to 2.2). Other words: text (on the object) or label (the pill over it). Sooner, later: at (the exact spoken words, 3 to 6 of them from the scene's NARRATION, or "+seconds").
-- A new thing: one more object with a new key. A thing gone: leave it out of objects, links and the camera."""
+- A new thing: one more object with a new key. A thing gone: leave it out of objects, links and the camera.
+- A CORNER GRAPHIC (overlays): a flat card in a corner of the frame, on top of the scene: counter, money, number, meter, progress, bars, timeline. "Add a counter top right that goes to 40% when I say forty percent" = one more entry in overlays (kind counter, corner top-right, value "40%", at those words, a title). Another corner = corner. Off = leave it out of overlays."""
 _EDIT_MODEL_WORLD = """HOW A MODEL WORLD SCENE PLAYS (change these fields to get what the user asks; other changes do not show)
 - WHERE a thing stands. The app stands the things of a place along one path, left to right, in the order the narration first names them. x and z do not place a thing. To put a thing earlier or later on the path, change its at (the words that bring it in). A thing has one spot and one life in its place: it pops up on its words and stays; it does not travel, and leave is not used.
 - WHEN it shows: at = the exact spoken words on which it pops up (3 to 6 words copied from that scene's NARRATION), or "+seconds" after the object before it. "Only when I say X" = at is those words. "From the start" = at "+0.2" on the place's first section.
@@ -1084,7 +1217,8 @@ _EDIT_MODEL_WORLD = """HOW A MODEL WORLD SCENE PLAYS (change these fields to get
 - THE SAME THING IN SEVERAL SECTIONS. In one place the same key and kind is ONE thing on screen through all its sections. When the user wants it bigger, renamed, recoloured or gone, change it the same way in every section that has it (you are given the rest of the place for this).
 - THE CAMERA. The app holds on a group of about three neighbouring things and pushes in slowly; the camera list is not used. For a section: closeup = how near (1 = as the app frames it; 1.2 to 1.5 = nearer, slowly, for reading; 1.6 at most; 0.8 = more of the place), look_at = the key of the one thing to centre on ("" = the group). "Closer on the report" = closeup 1.35 and look_at the report's key, in the sections where it is talked about. "Too close", "show more" = closeup 0.8 to 0.9.
 - THE SET. setting = the surface the place stands on (desk, notebook, map, site, studio, lab, city, night); the place's first section decides it. place = which sections play as one continuous scene (the same id on sections that follow each other); a new id starts a new place beside the last one.
-- moves: a thing may turn or grow a little in its spot on later words (size, turn); it does not go anywhere. links: one at most."""
+- moves: a thing may turn or grow a little in its spot on later words (size, turn); it does not go anywhere. links: one at most.
+- A CORNER GRAPHIC (overlays): a flat, solid card in a corner of the frame, on top of the scene: counter, money, number, meter, progress, bars, timeline (see CORNER GRAPHICS). "Add a counter top right that goes to 40% when I say forty percent" = one more entry in overlays (kind counter, corner top-right, value "40%", at those words, a title). Another corner = corner. A card that stays up over several sections while its figure moves on = the same key and kind in each. Off = leave it out of overlays."""
 
 
 def revise_scenes_3d(project, client, cancel, status, log, *, ids: list, feedback: str,
@@ -1336,7 +1470,12 @@ def payload(project, compiled: dict, n: Optional[int] = None) -> list:
                     "place": spec.get("place") or sid, "objects": objs, "links": links, "camera": cams,
                     # The user's asks of this section's camera (Model world): how near, and on which one thing.
                     "closeup": _num(spec.get("closeup"), CLOSEUP_MIN, CLOSEUP_MAX, 1),
-                    "look": index.get(spec.get("look_at") or "", -1)})
+                    "look": index.get(spec.get("look_at") or "", -1),
+                    # 📊 The corner graphics: each on its words (the first a moment into the section when it names none).
+                    "overlays": [{"key": g["key"], "kind": g["kind"], "corner": g["corner"], "title": g["title"],
+                                  "note": g["note"], "color": g["color"], "data": gfx_data(g["kind"], g["value"]),
+                                  "t": when(g.get("at"), min(t1 - 0.3, t0 + 0.6 + 0.5 * gi))}
+                                 for gi, g in enumerate(clean_overlays(spec.get("overlays")))]})
     # One world: a thing in two back-to-back scenes travels over (user, 2026-12-03: "the truck
     # driving from scene to scene"): the same model (or the same kit kind and label) is carried.
     def same(a: dict, b: dict) -> bool:

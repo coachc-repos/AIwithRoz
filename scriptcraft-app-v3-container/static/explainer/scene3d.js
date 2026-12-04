@@ -5828,6 +5828,189 @@
             });
         });
     }
+    // ---- 📊 Corner graphics (user, 2026-12-04: "I want to be able to see graphics overlays on the corner
+    // that show counters, meters, numbers, bars, timelines, dollars, etc ... a solid graphic on top of
+    // the 3D scene"). A section's overlays (explainer_scenes3d: kind, corner, t, title, note, data) are
+    // solid cards in a corner of the 3D picture, in the caption's own material. A card comes in from
+    // its side on its words; then its figure moves (a count runs up, a dial and a bar fill, bars grow
+    // one after another, dates come one by one); it leaves as its section ends. The same key and kind
+    // in the next section keeps the card up: it does not leave and come back, and its figure goes on
+    // from where it stood. Everything is a function of the time alone, so every render worker draws
+    // the same frame.
+    var gfxEl = null, GFX = [], GFX_IN = 0.5, GFX_RUN = 1.3, GFX_OUT = 0.4, GFX_STEP = 0.55;
+    var GFX_ORDER = ['top-right', 'top-left', 'bottom-right', 'bottom-left'];
+    function gfxNum(v, D) {
+        var s = Math.abs(v).toFixed(D.dec || 0);
+        if (D.group) { var p = s.split('.'); p[0] = p[0].replace(/\B(?=(\d{3})+(?!\d))/g, ','); s = p.join('.'); }
+        return (v < 0 && +s !== 0 ? '−' : '') + s;
+    }
+    function gfxOut(u) { return 1 - Math.pow(1 - clamp(u, 0, 1), 3); }       // (quick, then it settles)
+    function gfxMake(g) {
+        var el = document.createElement('div'), D = g.data || {};
+        var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
+        el.className = 'gfx k-' + g.kind;
+        if (g.color) el.style.setProperty('--accent', g.color);
+        else if (g.kind === 'money') el.style.setProperty('--accent', '#3cc878');
+        var val = '<div class="gv">' + (D.prefix ? '<span class="u pre">' + esc(D.prefix) + '</span>' : '') + '<span class="n"></span>'
+            + (D.suffix ? '<span class="u suf">' + esc(D.suffix) + '</span>' : '') + '</div>';
+        var bar = function (hh) {
+            return '<svg viewBox="0 0 388 ' + hh + '" width="100%"><rect class="bar-track" x="0" y="0" width="388" height="' + hh + '" rx="' + hh / 2 + '"/>'
+                + '<rect class="bar-fill" x="0" y="0" width="0" height="' + hh + '" rx="' + hh / 2 + '"/></svg>';
+        };
+        var body = '';
+        if (g.kind === 'number') body = '<div class="gv"><span class="n">' + esc(D.text) + '</span></div>';
+        else if (g.kind === 'counter' || g.kind === 'money') body = val;
+        else if (g.kind === 'meter') {
+            body = '<svg viewBox="0 0 300 160" width="100%"><path class="track" d="M 22 150 A 128 128 0 0 1 278 150" stroke-width="22" stroke-linecap="round"/>'
+                + '<path class="fill" d="M 22 150 A 128 128 0 0 1 278 150" stroke-width="22" stroke-linecap="round" pathLength="100" stroke-dasharray="0 100"/></svg>' + val;
+        } else if (g.kind === 'progress') body = val + '<div style="margin-top:14px">' + bar(18) + '</div>';
+        else if (g.kind === 'bars') {
+            body = (D.rows || []).map(function (r) {
+                return '<div class="row"><span class="rl">' + esc(r.label) + '</span><span class="rv">' + esc(r.text) + '</span>' + bar(14) + '</div>';
+            }).join('');
+        } else if (g.kind === 'timeline') {
+            body = '<div class="stops"><div class="rail"><i></i></div>' + (D.stops || []).map(function (s) {
+                return '<div class="stop"><span class="sw">' + esc(s.when) + '</span><span class="sd"></span><span class="st">' + esc(s.what) + '</span></div>';
+            }).join('') + '</div>';
+        }
+        el.innerHTML = '<div class="gt">' + esc(g.title) + '</div>' + body + '<div class="gn">' + esc(g.note) + '</div>';
+        return el;
+    }
+    // Where a card of w x h sits in a corner of its scene's picture (the frame, or the box the scene plays in).
+    function gfxRect(d, corner, w, h) {
+        var b = d.sc.box && d.sc.box.length === 4 ? d.sc.box : [0, 0, 1920, 1080], mw = LOOK === 'model-world', M = mw ? 64 : 56;
+        var left = corner.indexOf('left') >= 0, top = corner.indexOf('top') === 0, y;
+        var x = left ? b[0] + M : b[0] + b[2] - M - w;
+        if (top) y = b[1] + M + (mw && !left && b[0] + b[2] > 1900 && b[1] < 20 ? 56 : 0);            // (under the chapter's number)
+        else {
+            var up = M;
+            if (left && (d.sc.title || d.sc.kicker)) {                                               // above the caption
+                up = (mw ? 56 : 140) + (capEl && capFor === d.sc.id && capEl.offsetHeight ? capEl.offsetHeight : (mw ? 118 : 170)) + 18;
+            } else if (!left && mw) up = 78;                                                          // above the credit line
+            y = b[1] + b[3] - up - h;
+        }
+        return [x, y, w, h];
+    }
+    // Does a presenter, a clip, a picture or an article in its spot lie over that corner?
+    function gfxCovered(d, corner) {
+        var r = gfxRect(d, corner, 440, 230);
+        return (d.sc.taken || []).some(function (q) {
+            return q && q.length === 4 && r[0] < q[0] + q[2] + 12 && r[0] + r[2] > q[0] - 12 && r[1] < q[1] + q[3] + 12 && r[1] + r[3] > q[1] - 12;
+        });
+    }
+    function gfxBuild() {
+        if (gfxEl) return;
+        var st = document.getElementById('stage');
+        if (!st) return;
+        gfxEl = document.createElement('div');
+        gfxEl.id = 's3d-gfx';
+        st.insertBefore(gfxEl, document.getElementById('hud'));
+        dioramas.forEach(function (d) {
+            d.gfx = (d.sc.overlays || []).filter(function (g) { return g && g.data; }).map(function (g) {
+                var el = gfxMake(g), q = { d: d, g: g, el: el, prev: null, next: null, corner: '', n: el.querySelector('.gv .n'),
+                                          val: el.querySelector('.gv'), arc: el.querySelector('path.fill'),
+                                          fills: [].slice.call(el.querySelectorAll('rect.bar-fill')),
+                                          stops: [].slice.call(el.querySelectorAll('.stop')), rail: el.querySelector('.rail') };
+                gfxEl.appendChild(el);
+                GFX.push(q);
+                return q;
+            });
+        });
+        // The same card in the section that follows: it stays up.
+        dioramas.forEach(function (d) {
+            if (!d.joinOut) return;
+            d.gfx.forEach(function (q) {
+                var nx = (d.joinOut.gfx || []).filter(function (r) { return !r.prev && r.g.key === q.g.key && r.g.kind === q.g.kind; })[0];
+                if (nx) { q.next = nx; nx.prev = q; }
+            });
+        });
+        // Its corner: the one asked for; else the first that nothing covers. A card that stays up keeps its corner.
+        dioramas.forEach(function (d) {
+            var used = {};
+            d.gfx.forEach(function (q) { if (q.prev) { q.corner = q.prev.corner; used[q.corner] = 1; } });
+            d.gfx.forEach(function (q) {
+                if (q.prev) return;
+                var open = GFX_ORDER.filter(function (c) { return !used[c]; });
+                var free = open.filter(function (c) { return !gfxCovered(d, c); });
+                q.corner = open.indexOf(q.g.corner) >= 0 ? q.g.corner : (free[0] || open[0] || 'top-right');
+                used[q.corner] = 1;
+            });
+        });
+    }
+    // The figure at u (0..1 of its run), t the time: what the card shows.
+    function gfxDraw(q, u, t) {
+        var g = q.g, D = g.data, P = q.prev ? q.prev.g.data : null, t0 = +g.t + 0.2, i;
+        if (g.kind === 'counter' || g.kind === 'money') {
+            var from = P && !D.set ? +P.to : +D.from;
+            q.n.textContent = gfxNum(from + (D.to - from) * u, D);
+            var land = clamp((t - t0 - GFX_RUN) / 0.32, 0, 1);                      // a small swell as the count lands
+            q.val.style.transform = 'scale(' + (1 + 0.05 * Math.sin(Math.PI * land)).toFixed(4) + ')';
+        } else if (g.kind === 'number') {
+            var pop = q.prev ? 1 : gfxOut((t - +g.t) / 0.45);
+            q.val.style.transform = 'scale(' + (0.7 + 0.3 * pop + 0.06 * Math.sin(Math.PI * clamp((t - +g.t - 0.3) / 0.4, 0, 1))).toFixed(4) + ')';
+        } else if (g.kind === 'meter' || g.kind === 'progress') {
+            var v0 = P ? +P.value : 0, f0 = P ? P.value / P.max : 0, f = clamp(f0 + (D.value / D.max - f0) * u, 0, 1);
+            q.n.textContent = gfxNum(v0 + (D.value - v0) * u, D);
+            if (q.arc) { q.arc.setAttribute('stroke-dasharray', (f * 100).toFixed(2) + ' 100'); q.arc.style.opacity = f > 0.004 ? '1' : '0'; }
+            if (q.fills[0]) q.fills[0].setAttribute('width', (388 * f).toFixed(1));
+        } else if (g.kind === 'bars') {
+            var rows = D.rows || [], top = 0, best = 0;
+            rows.forEach(function (r, k) { if (Math.abs(r.value) > top) { top = Math.abs(r.value); best = k; } });
+            for (i = 0; i < rows.length && i < q.fills.length; i++) {
+                var was = 0;
+                if (P) (P.rows || []).forEach(function (r) { if (r.label === rows[i].label) was = Math.abs(r.value) / (q.prevTop || 1); });
+                var ui = gfxOut((t - t0 - 0.16 * i) / 0.9), share = top > 0 ? Math.abs(rows[i].value) / top : 0;
+                q.fills[i].setAttribute('width', Math.max(0, 388 * (was + (share - was) * ui)).toFixed(1));
+                q.fills[i].setAttribute('class', 'bar-fill' + (i === best ? '' : ' rest'));
+            }
+        } else if (g.kind === 'timeline') {
+            var had = P ? Math.min((P.stops || []).length, q.stops.length) : 0, n = q.stops.length;
+            var at = clamp(had - 1 + (t - t0) / GFX_STEP + (had ? 0 : 1), had ? had - 1 : 0, n - 1);   // which stop the line has reached
+            if (!had && t < t0) at = -1;
+            for (i = 0; i < n; i++) q.stops[i].className = 'stop' + (i <= Math.floor(at + 0.001) ? ' on' : '');
+            if (q.rail && n > 1) {
+                var c0 = q.stops[0].offsetTop + q.stops[0].offsetHeight / 2, c1 = q.stops[n - 1].offsetTop + q.stops[n - 1].offsetHeight / 2;
+                q.rail.style.top = c0.toFixed(1) + 'px';
+                q.rail.style.height = (c1 - c0).toFixed(1) + 'px';
+                q.rail.firstChild.style.height = ((c1 - c0) * clamp(at, 0, n - 1) / (n - 1)).toFixed(1) + 'px';
+            }
+        }
+    }
+    function updateGfx(t, cur) {
+        gfxBuild();
+        if (!gfxEl) return;
+        for (var i = 0; i < GFX.length; i++) {
+            var q = GFX[i], d = q.d, el = q.el;
+            var a0 = d.cutIn != null ? d.cutIn : d.sc.t0, t1 = d.cutOut != null ? d.cutOut : d.sc.t1;
+            var t0 = q.prev ? a0 : Math.max(a0, +q.g.t), a = 0;
+            if (cur && t >= t0 && t < t1) {
+                var world = cur.w == null ? 1 : clamp((cur.w - 0.3) / 0.4, 0, 1);
+                a = (q.prev ? 1 : gfxOut((t - t0) / GFX_IN)) * (q.next ? 1 : 1 - ease(t, t1 - GFX_OUT, t1 - 0.04)) * world * (1 - FX_VEIL);
+            }
+            el.style.opacity = a.toFixed(3);
+            q.a = a;
+            if (a <= 0.001) { el.style.visibility = 'hidden'; continue; }
+            el.style.visibility = 'visible';
+            if (q.prev && q.prevTop == null) {
+                q.prevTop = 0;
+                (q.prev.g.data.rows || []).forEach(function (r) { q.prevTop = Math.max(q.prevTop, Math.abs(r.value)); });
+            }
+            gfxDraw(q, gfxOut((t - +q.g.t - 0.2) / GFX_RUN), t);
+            var left = q.corner.indexOf('left') >= 0, r = gfxRect(d, q.corner, el.offsetWidth, el.offsetHeight);
+            var slip = q.prev ? 0 : (1 - gfxOut((t - t0) / GFX_IN)) * 46 * (left ? -1 : 1);
+            q.box = [Math.round(r[0]), Math.round(r[1]), r[2], r[3]];
+            el.style.transform = 'translate(' + (r[0] + slip).toFixed(1) + 'px,' + r[1].toFixed(1) + 'px)';
+        }
+    }
+    // For the checks: every card as it is now.
+    window.__s3dGfx = function () {
+        return GFX.map(function (q) {
+            return { scene: q.d.sc.id, key: q.g.key, kind: q.g.kind, corner: q.corner, a: Math.round((q.a || 0) * 1000) / 1000, box: q.box || null,
+                     text: q.n ? q.n.textContent : '', fill: q.fills.map(function (f) { return +f.getAttribute('width'); }),
+                     arc: q.arc ? parseFloat(q.arc.getAttribute('stroke-dasharray')) : null,
+                     on: q.stops.filter(function (s) { return /\bon\b/.test(s.className); }).length, stays: !!q.next, stayed: !!q.prev };
+        });
+    };
     function updateOverlays(cam, t, cur) {
         overlays();
         if (!labelsEl) return;
@@ -5869,6 +6052,7 @@
         capEl.style.transform = (boxed ? 'translate(' + VIEW[0].toFixed(1) + 'px,' + (VIEW[1] + VIEW[3] - 1080).toFixed(1) + 'px) ' : '')
             + 'translateY(' + (24 * (1 - ca)).toFixed(1) + 'px)';
         capEl.style.maxWidth = boxed ? Math.max(320, VIEW[2] - 200).toFixed(0) + 'px' : '';
+        updateGfx(t, cur);
     }
 
     // ======================================================================
@@ -6655,7 +6839,7 @@
     // as on the sofa; the console is under the TV, the wall's canvas at its left and a marble panel
     // at its right, and the tops of the sofa, the table and the chairs come up into the frame below
     // the picture, never into it. Nobody is in the room.
-    var TV_EYE = 0.95, TV_WIDE = 2.5;             // the camera's eye over the floor; how wide the TV is, in the room's units (metres)
+    var TV_EYE = 0.95, TV_WIDE = 2.3;             // the camera's eye over the floor; how wide the TV is, in the room's units (metres)
     // A box with round edges and smooth shading (a cushion, a slab): a finely cut box whose edge and
     // corner points are pulled onto a round of radius r, each with its own true normal. Its picture
     // is laid in metres (a cloth looks the same on a long face and on a short one).
@@ -6812,8 +6996,8 @@
             var ft = solid(0.045, py(B) - f - cTop + 0.012, 0.2, flat('#34353a', 0.4, 0.6), cx + w * u, (py(B) - f + cTop) / 2, -Z + 0.05);
             ft.rotation.y = u < 0 ? 0.3 : -0.3;
         });
-        // At its left on the wall: a tall pale canvas with one dark brush stroke; a bare branch in a vase by it.
-        var ax = px(L) - 0.3, aw = 0.36, ah = 0.82, ay = py(Tp + 190);
+        // At its left on the wall: a tall pale canvas with one dark brush stroke; a vase of bare branches by it.
+        var ax = px(L) - 0.44, aw = 0.5, ah = 1.08, ay = py(Tp + 236);
         solid(aw + 0.02, ah + 0.02, 0.03, flat('#f1ece2', 0.9), ax, ay, WALL + 0.02);
         var art = new T.Mesh(new T.PlaneGeometry(aw, ah), stuff(skin(256, 600, '#ebe5d9', function (g, W, H) {
             g.strokeStyle = '#3a342e'; g.lineWidth = 7; g.lineCap = 'round';
@@ -6821,25 +7005,45 @@
         }), 0.95));
         art.position.set(ax, ay, WALL + 0.038);
         sc.add(art);
-        var twig = flat('#2f2822', 0.9);
-        var stick = function (p0, p1, rad) {
-            var d = p1.clone().sub(p0), m = new T.Mesh(new T.CylinderGeometry(rad * 0.6, rad, d.length(), 6), twig);
-            m.position.copy(p0).add(p1).multiplyScalar(0.5);
-            m.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), d.clone().normalize());
-            m.castShadow = true;
-            sc.add(m);
+        // A piece of furniture made by Meshy (user, 2026-12-04: "the furniture should look realistic"): a real
+        // textured model from the channel's library (film.furniture: the sofa, the lounge chair, the coffee
+        // table, the vase), at its real size. Meshy's pieces face the camera as they are made; `turn` is how
+        // the piece stands in the room (Math.PI: its back to the camera). A piece that is not in the library
+        // is built here from shapes.
+        var FURN = {}, meshy = 0;
+        (film.furniture || []).forEach(function (f) { if (f && MESHES[f.mesh]) FURN[f.part] = f; });
+        var piece = function (part, x, y, z, turn) {
+            var f = FURN[part], made = f ? buildMesh({ mesh: f.mesh, span: f.span, motion: 'none' }) : null;
+            if (!made) return null;
+            var g = new T.Group();
+            g.add(made.g);
+            g.position.set(x, y, z);
+            g.rotation.y = turn;
+            sc.add(g);
+            meshy++;
+            return g;
         };
-        var vx = px(L) - 0.3, vz = cZ + 0.04;
-        put(new T.CylinderGeometry(0.045, 0.06, 0.16, 20), flat('#cfc6b6', 0.6), vx, cTop + 0.08, vz);
-        var stem = new T.Vector3(vx, cTop + 0.15, vz);
-        [[-0.2, 0.42, 0.02], [0.06, 0.5, -0.03], [-0.32, 0.3, 0.04]].forEach(function (s, n) {
-            var mid = stem.clone().add(new T.Vector3(s[0] * 0.5, s[1] * 0.55, s[2])), tip = stem.clone().add(new T.Vector3(s[0], s[1], s[2] * 2));
-            stick(stem, mid, 0.006); stick(mid, tip, 0.004);
-            stick(mid, mid.clone().add(new T.Vector3(s[0] * 0.35 + 0.05 * (n - 1), 0.14, 0.01)), 0.003);
-        });
+        var vx = px(L) - 0.36, vz = cZ + 0.04;
+        if (!piece('vase', vx, cTop, vz, 0.4)) {
+            var twig = flat('#2f2822', 0.9);
+            var stick = function (p0, p1, rad) {
+                var d = p1.clone().sub(p0), m = new T.Mesh(new T.CylinderGeometry(rad * 0.6, rad, d.length(), 6), twig);
+                m.position.copy(p0).add(p1).multiplyScalar(0.5);
+                m.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), d.clone().normalize());
+                m.castShadow = true;
+                sc.add(m);
+            };
+            put(new T.CylinderGeometry(0.055, 0.075, 0.22, 20), flat('#cfc6b6', 0.6), vx, cTop + 0.11, vz);
+            var stem = new T.Vector3(vx, cTop + 0.2, vz);
+            [[-0.22, 0.5, 0.02], [0.08, 0.62, -0.03], [-0.36, 0.36, 0.04], [0.2, 0.4, 0.03]].forEach(function (s, n) {
+                var mid = stem.clone().add(new T.Vector3(s[0] * 0.5, s[1] * 0.55, s[2])), tip = stem.clone().add(new T.Vector3(s[0], s[1], s[2] * 2));
+                stick(stem, mid, 0.007); stick(mid, tip, 0.0045);
+                stick(mid, mid.clone().add(new T.Vector3(s[0] * 0.35 + 0.05 * (n - 1), 0.16, 0.01)), 0.0032);
+            });
+        }
         // At its right: a marble panel, floor to ceiling, and three black candlesticks on the console.
         var mw = 0.9;
-        var slab = put(new T.BoxGeometry(mw, 3.2, 0.05), stuff(skin(512, 1024, '#efebe4', function (g, W, H) {
+        put(new T.BoxGeometry(mw, 3.2, 0.05), stuff(skin(512, 1024, '#efebe4', function (g, W, H) {
             var rc = seeded(41), v, n, x0, y0;
             for (v = 0; v < 26; v++) {
                 g.strokeStyle = 'rgba(' + (110 + Math.floor(rc() * 40)) + ',' + (70 + Math.floor(rc() * 30)) + ',' + (60 + Math.floor(rc() * 25)) + ',' + (0.25 + rc() * 0.5).toFixed(2) + ')';
@@ -6849,81 +7053,119 @@
                 for (n = 0; n < 5; n++) { x0 += (rc() - 0.5) * 240; y0 += (rc() - 0.3) * 200; g.lineTo(x0, y0); }
                 g.stroke();
             }
-        }), 0.3), px(R) + 0.34 + mw / 2, floor + 1.6, WALL + 0.03);
-        [[0.09, 0.14], [0.15, 0.22], [0.21, 0.17]].forEach(function (s) {
+        }), 0.3), px(R) + 0.4 + mw / 2, floor + 1.6, WALL + 0.03);
+        [[0.1, 0.16], [0.17, 0.26], [0.24, 0.2]].forEach(function (s) {
             var sx = px(R) + s[0];
             put(new T.CylinderGeometry(0.004, 0.004, s[1], 6), steel, sx, cTop + s[1] / 2, cZ + 0.06);
             put(new T.CylinderGeometry(0.02, 0.024, 0.008, 16), steel, sx, cTop + 0.004, cZ + 0.06);
             put(new T.CylinderGeometry(0.008, 0.008, 0.05, 10), flat('#f3efe6', 0.7), sx, cTop + s[1] + 0.025, cZ + 0.06);
         });
         // In front, below the picture. A low walnut table; on it a pale tray with a carafe and two cups.
-        var table = new T.Group(), tTop = 0.3;
-        put(roundBox(1.3, tTop - 0.05, 0.55, 0.014, 2), walnut, 0, 0.05 + (tTop - 0.05) / 2, 0, table);
-        solid(1.1, 0.05, 0.4, flat('#15100d', 0.8), 0, 0.025, 0, table);
-        put(roundBox(0.36, 0.014, 0.22, 0.006, 2), flat('#c9bfae', 0.55), 0.16, tTop + 0.007, 0.02, table);
+        var table = piece('table', -0.05, floor, -Z + 1.15, 0), tTop = 0.34;
+        if (table) tTop = new T.Box3().setFromObject(table).max.y - floor;
+        else {
+            table = new T.Group();
+            put(roundBox(1.3, tTop - 0.05, 0.6, 0.014, 2), walnut, 0, 0.05 + (tTop - 0.05) / 2, 0, table);
+            solid(1.1, 0.05, 0.44, flat('#15100d', 0.8), 0, 0.025, 0, table);
+            table.position.set(-0.05, floor, -Z + 1.15);
+            sc.add(table);
+        }
+        var tray = new T.Group();
+        put(roundBox(0.36, 0.014, 0.22, 0.006, 2), flat('#c9bfae', 0.55), 0, 0.007, 0, tray);
         var bottle = [[0, 0], [0.034, 0], [0.04, 0.012], [0.04, 0.085], [0.03, 0.105], [0.016, 0.125], [0.014, 0.16], [0.019, 0.166]].map(function (s) { return new T.Vector2(s[0], s[1]); });
-        put(new T.LatheGeometry(bottle, 28), new T.MeshStandardMaterial({ color: setColor('#6b4a2a'), roughness: 0.12, metalness: 0.15, transparent: true, opacity: 0.9 }), 0.24, tTop + 0.014, 0.02, table);
+        put(new T.LatheGeometry(bottle, 28), new T.MeshStandardMaterial({ color: setColor('#6b4a2a'), roughness: 0.12, metalness: 0.15, transparent: true, opacity: 0.9 }), 0.08, 0.014, 0, tray);
         var cup = [[0, 0], [0.016, 0], [0.021, 0.008], [0.023, 0.045], [0.0215, 0.045], [0.019, 0.01], [0, 0.008]].map(function (s) { return new T.Vector2(s[0], s[1]); });
-        [[0.1, 0.06], [0.05, -0.03]].forEach(function (s) { put(new T.LatheGeometry(cup, 20), flat('#e9e3d8', 0.4), s[0], tTop + 0.014, s[1], table); });
-        table.position.set(-0.02, floor, -Z + 0.82);
-        sc.add(table);
-        fore.push(table);
-        // At the left, near the camera: the sofa from behind, turned a little to the TV. Its back and one arm show.
-        var sofa = new T.Group(), sBack = 0.655;
-        put(roundBox(1.95, 0.5, 0.3, 0.1, 5), boucle, 0, sBack - 0.25, 0, sofa);
-        put(roundBox(0.3, 0.44, 0.98, 0.1, 5), boucle, 0.83, 0.3, -0.62, sofa);
-        put(roundBox(1.4, 0.3, 0.86, 0.09, 4), boucle, -0.02, 0.27, -0.56, sofa);
-        solid(1.8, 0.06, 1.1, flat('#2a2420', 0.9), -0.05, 0.03, -0.5, sofa);
-        sofa.position.set(-1.15, floor, -1.32);
-        sofa.rotation.y = -0.2;
-        sc.add(sofa);
+        [[-0.06, 0.04], [-0.11, -0.05]].forEach(function (s) { put(new T.LatheGeometry(cup, 20), flat('#e9e3d8', 0.4), s[0], 0.014, s[1], tray); });
+        tray.position.set(0.12, floor + tTop, -Z + 1.15);
+        sc.add(tray);
+        fore.push(table, tray);
+        // At the left, near the camera: the sofa from behind, turned a little to the TV.
+        var sofa = piece('sofa', -1.3, floor, -1.8, Math.PI - 0.2);
+        if (!sofa) {
+            sofa = new T.Group();
+            var sBack = 0.74;
+            put(roundBox(2.15, 0.56, 0.3, 0.1, 5), boucle, 0, sBack - 0.28, 0, sofa);
+            put(roundBox(0.3, 0.5, 0.98, 0.1, 5), boucle, 0.93, 0.33, -0.62, sofa);
+            put(roundBox(0.3, 0.5, 0.98, 0.1, 5), boucle, -0.93, 0.33, -0.62, sofa);
+            put(roundBox(1.6, 0.32, 0.86, 0.09, 4), boucle, 0, 0.3, -0.56, sofa);
+            solid(2.0, 0.06, 1.1, flat('#2a2420', 0.9), 0, 0.03, -0.5, sofa);
+            sofa.position.set(-1.3, floor, -1.36);
+            sofa.rotation.y = -0.2;
+            sc.add(sofa);
+        }
         fore.push(sofa);
-        // At the right: two low leather sling chairs on black steel frames, turned to the TV.
+        // At the right: two leather sling lounge chairs on black steel frames, turned to the TV.
         var chair = function (x, z, turn) {
-            var g = new T.Group(), back = put(roundBox(0.56, 0.42, 0.05, 0.022, 3), leather, 0, 0.375, 0.21, g);
-            back.rotation.x = 0.26;
-            put(roundBox(0.56, 0.06, 0.5, 0.025, 3), leather, 0, 0.27, -0.06, g).rotation.x = -0.07;
-            [-0.3, 0.3].forEach(function (sx) {
-                var up = solid(0.022, 0.6, 0.022, steel, sx, 0.3, 0.2, g);
-                up.rotation.x = 0.26;
-                solid(0.022, 0.022, 0.66, steel, sx, 0.011, -0.03, g);          // the runner on the floor
-                solid(0.022, 0.44, 0.022, steel, sx, 0.22, -0.34, g);           // the front post
-                solid(0.022, 0.022, 0.6, steel, sx, 0.44, -0.06, g);            // the arm rail
-                put(roundBox(0.05, 0.022, 0.4, 0.01, 2), leather, sx, 0.462, -0.08, g);
-            });
-            g.position.set(x, floor, z);
-            g.rotation.y = turn;
-            sc.add(g);
+            var g = piece('chair', x, floor, z, Math.PI + turn);
+            if (!g) {
+                g = new T.Group();
+                var back = put(roundBox(0.56, 0.42, 0.05, 0.022, 3), leather, 0, 0.375, 0.21, g);
+                back.rotation.x = 0.26;
+                put(roundBox(0.56, 0.06, 0.5, 0.025, 3), leather, 0, 0.27, -0.06, g).rotation.x = -0.07;
+                [-0.3, 0.3].forEach(function (sx) {
+                    var up = solid(0.022, 0.6, 0.022, steel, sx, 0.3, 0.2, g);
+                    up.rotation.x = 0.26;
+                    solid(0.022, 0.022, 0.66, steel, sx, 0.011, -0.03, g);          // the runner on the floor
+                    solid(0.022, 0.44, 0.022, steel, sx, 0.22, -0.34, g);           // the front post
+                    solid(0.022, 0.022, 0.6, steel, sx, 0.44, -0.06, g);            // the arm rail
+                    put(roundBox(0.05, 0.022, 0.4, 0.01, 2), leather, sx, 0.462, -0.08, g);
+                });
+                g.scale.setScalar(1.14);
+                g.position.set(x, floor, z);
+                g.rotation.y = turn;
+                sc.add(g);
+            }
             fore.push(g);
             return g;
         };
-        chair(0.64, -1.78, 0.14);
-        chair(1.3, -2.2, 0.3);
+        chair(0.86, -2.0, 0.18);
+        chair(1.52, -2.62, 0.34);
         // The TV's own light on the room in front of it.
         var glow = new T.PointLight(0xdfe8ff, 0.3, 5, 1.4);
         glow.position.set(cx, cy, -Z + 0.6);
         sc.add(glow);
-        // Nothing in front of the TV reaches into its picture. Each point of each thing in front of it, as the camera sees it:
-        // how many lie inside the picture, and the highest row any of them has in the picture's columns.
-        sc.updateMatrixWorld(true);
-        cam.updateMatrixWorld(true);
-        var inside = 0, top = 1080, v3 = new T.Vector3();
-        fore.forEach(function (g) {
-            g.traverse(function (m) {
-                if (!m.isMesh) return;
-                var pos = m.geometry.attributes.position, i, col, row;
-                for (i = 0; i < pos.count; i++) {
-                    v3.fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld).project(cam);
-                    col = (v3.x + 1) * 960; row = (1 - v3.y) * 540;
-                    if (col <= L || col >= R || row >= 1080) continue;
-                    if (row < top) top = row;
-                    if (row < B && row > Tp) inside++;
+        // Nothing in front of the TV reaches into its picture. Each thing in front of it is drawn alone, small,
+        // and the picture's part of that frame is read back: how much of the thing lies in it, and the thing's
+        // highest row in the picture's columns. (Its points alone do not tell: a large face can lie over the
+        // picture with every corner outside it.) A piece that reaches in is made a little smaller until it
+        // does not: a Meshy piece's height is its own.
+        var PW = 480, PH = 270, PK = 1920 / PW, probe = new T.WebGLRenderTarget(PW, PH), buf = new Uint8Array(PW * PH * 4);
+        var seen = function (g) {
+            var R0 = pack.renderer, hid = [], bg = sc.background, old = R0.getRenderTarget(), oc = new T.Color(), oa = R0.getClearAlpha();
+            R0.getClearColor(oc);
+            sc.children.forEach(function (c) { if (c !== g && c.visible && !c.isLight) { c.visible = false; hid.push(c); } });
+            sc.background = null;
+            R0.setRenderTarget(probe);
+            R0.setClearColor(0x000000, 0);
+            R0.clear();
+            R0.render(sc, cam);
+            R0.readRenderTargetPixels(probe, 0, 0, PW, PH, buf);
+            R0.setRenderTarget(old);
+            R0.setClearColor(oc, oa);
+            sc.background = bg;
+            hid.forEach(function (c) { c.visible = true; });
+            var n = 0, top = 1080, c0 = Math.ceil(L / PK), c1 = Math.floor(R / PK), r0 = Math.ceil(Tp / PK), r1 = Math.floor((B + 14) / PK), row, col;
+            for (row = r0; row < PH; row++) {
+                for (col = c0; col <= c1; col++) {
+                    if (!buf[((PH - 1 - row) * PW + col) * 4 + 3]) continue;           // (read back bottom row first)
+                    if (row * PK < top) top = row * PK;
+                    if (row <= r1) n++;
                 }
-            });
+            }
+            return { inside: n, top: top };
+        };
+        var inside = 0, top = 1080, shrunk = 0;
+        sc.updateMatrixWorld(true);
+        fore.forEach(function (g) {
+            var s = seen(g), tries = 0;
+            while (s.inside && tries++ < 26) { g.scale.multiplyScalar(0.94); shrunk++; s = seen(g); }
+            inside += s.inside;
+            top = Math.min(top, s.top);
         });
+        probe.dispose();
         var rowOf = function (d, up) { return 540 + (G - up) / (d * th) * 540; };
         return { scene: sc, cam: cam, people: [], glow: glow, glow0: glow.intensity, key: box.join(',') + '|living', G: G, inside: inside,
-                 foot: Math.round(rowOf(-(cZ + cD / 2), cTop - floor)), top: Math.round(top), kind: 'living' };
+                 foot: Math.round(rowOf(-(cZ + cD / 2), cTop - floor)), top: Math.round(top), kind: 'living', meshy: meshy, shrunk: shrunk };
     }
     function paintCinema(ctx, t, c) {
         // (the square with the big outdoor screen, or the living room with its TV)
@@ -6955,7 +7197,7 @@
             if (LOOK === 'model-world') updateModelCorner(t, 1);
         }
         window.__review = { t: t, look: LOOK, mode: 'cinema', scene: '', cinema: c.id, kind: cine.kind || 'square', people: cine.people.length,
-                            meshy: cine.people.filter(function (q) { return q.mesh; }).length,
+                            meshy: cine.meshy != null ? cine.meshy : cine.people.filter(function (q) { return q.mesh; }).length,
                             inside: cine.inside, top: cine.top, foot: cine.foot };
     }
 

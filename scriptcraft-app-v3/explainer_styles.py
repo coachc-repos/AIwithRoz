@@ -522,6 +522,53 @@ body.look-model-world #s3d-cap { background: #23272c; border-left: 0; border-rad
 body.look-model-world #s3d-cap .k { color: #e8a07e; font-size: 17px; margin-bottom: 6px; }
 body.look-model-world #s3d-cap .t { color: #f4efe6; text-transform: uppercase; letter-spacing: 0.01em; font-size: 36px; }
 body.look-model-world #s3d-labels .s3d-pill { font-size: 22px; padding: 8px 16px 7px; }
+/* Corner graphics (user, 2026-12-04: "graphics overlays on the corner that show counters, meters, numbers,
+   bars, timelines, dollars ... a solid graphic on top of the 3D scene"): a solid card in a corner of the
+   frame, in the caption's own material. scene3d.js places each one and moves its figure. */
+#s3d-gfx { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; pointer-events: none; z-index: 31; }
+#s3d-gfx .gfx { --accent: var(--gold); position: absolute; left: 0; top: 0; width: 440px; box-sizing: border-box;
+    padding: 20px 26px 24px; background: var(--panel); border-top: 6px solid var(--accent); border-radius: 14px;
+    opacity: 0; will-change: transform, opacity; font-variant-numeric: tabular-nums;
+    box-shadow: 6px 8px 0 rgba(0, 0, 0, 0.16), 0 18px 44px rgba(0, 0, 0, 0.26), 0 4px 10px rgba(0, 0, 0, 0.14); }
+#s3d-gfx .gt { font-size: 19px; font-weight: 750; letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted);
+    margin-bottom: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#s3d-gfx .gt:empty, #s3d-gfx .gn:empty { display: none; }
+#s3d-gfx .gv { font-family: "Inter Display", Inter, sans-serif; font-size: 88px; font-weight: 800; line-height: 1;
+    letter-spacing: -0.01em; color: var(--text); white-space: nowrap; transform-origin: left center; }
+#s3d-gfx .gv .u { font-size: 0.56em; font-weight: 750; color: var(--accent); letter-spacing: 0; }
+#s3d-gfx .gv .u.pre { margin-right: 4px; }
+#s3d-gfx .gv .u.suf { margin-left: 8px; }
+#s3d-gfx .gn { font-size: 19px; font-weight: 600; line-height: 1.25; color: var(--muted); margin-top: 12px; }
+#s3d-gfx .k-meter .gv, #s3d-gfx .k-progress .gv { font-size: 64px; }
+#s3d-gfx .k-meter .gv { text-align: center; transform-origin: center; margin-top: -58px; }
+#s3d-gfx svg { display: block; overflow: visible; }
+#s3d-gfx .track { stroke: var(--line); fill: none; }
+#s3d-gfx .fill { stroke: var(--accent); fill: none; }
+#s3d-gfx .bar-track { fill: var(--line); }
+#s3d-gfx .bar-fill { fill: var(--accent); }
+#s3d-gfx .bar-fill.rest { fill: var(--muted); }
+#s3d-gfx .row { display: grid; grid-template-columns: 1fr auto; column-gap: 12px; align-items: baseline; margin-top: 12px; }
+#s3d-gfx .row:first-of-type { margin-top: 4px; }
+#s3d-gfx .row .rl { font-size: 21px; font-weight: 700; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#s3d-gfx .row .rv { font-size: 21px; font-weight: 800; color: var(--text); }
+#s3d-gfx .row svg { grid-column: 1 / span 2; margin-top: 6px; }
+#s3d-gfx .stop { display: grid; grid-template-columns: 96px 26px 1fr; align-items: center; min-height: 46px; position: relative; }
+#s3d-gfx .stop .sw { font-size: 23px; font-weight: 800; color: var(--text); white-space: nowrap; }
+#s3d-gfx .stop .sd { width: 16px; height: 16px; border-radius: 50%; background: var(--line); justify-self: center; z-index: 1; }
+#s3d-gfx .stop.on .sd { background: var(--accent); }
+#s3d-gfx .stop .st { font-size: 20px; font-weight: 600; line-height: 1.2; color: var(--muted); padding-left: 10px; }
+#s3d-gfx .stop.on .st { color: var(--text); }
+#s3d-gfx .rail { position: absolute; left: 108px; top: 23px; width: 2px; background: var(--line); }
+#s3d-gfx .rail i { position: absolute; left: 0; top: 0; width: 2px; background: var(--accent); }
+#s3d-gfx .stops { position: relative; }
+/* Model world: the caption's dark plaque. */
+body.look-model-world #s3d-gfx .gfx { --accent: #e8a07e; --text: #f4efe6; --muted: #cdbfa6; --line: #3d434a;
+    background: #23272c; border-radius: 4px; box-shadow: 0 10px 26px rgba(60, 45, 20, 0.22); width: 400px;
+    padding: 16px 22px 20px; border-top-width: 5px; }
+body.look-model-world #s3d-gfx .gt { font-size: 17px; color: #e8a07e; }
+body.look-model-world #s3d-gfx .gv { font-size: 76px; text-transform: uppercase; }
+body.look-model-world #s3d-gfx .k-meter .gv, body.look-model-world #s3d-gfx .k-progress .gv { font-size: 56px; }
+body.look-model-world #s3d-gfx .k-meter .gv { margin-top: -52px; }
 """
 
 

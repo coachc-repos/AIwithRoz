@@ -259,11 +259,28 @@ def check_page_and_render() -> None:
 
 def check_living_room() -> None:
     """📺 The living room TV (user, 2026-12-04, with a picture of a large TV on a low console in a pale living room:
-    "add a living room scene to put the clips on as well like this but the screen being larger")."""
+    "add a living room scene to put the clips on as well like this but the screen being larger"; then: "the TV
+    should be a little farther away so you can see more furniture - the furniture should look realistic")."""
     x, y, w, h = xv.SPOT_BOXES["tv"]
     assert xv.SPOT_LABELS["tv"] == "Living room TV" and "tv" in xv.SPOTS and "tv" in xv.YT_PLACES
-    assert abs(w / h - 16 / 9) < 0.01 and w >= 0.68 * xv.STAGE_W, ("large: seven tenths of the frame's width", w, h)
-    assert x + w / 2 == xv.STAGE_W / 2 and y >= 40 and xv.STAGE_H - (y + h) >= 220, "in the middle, room below it for the console and the furniture"
+    assert abs(w / h - 16 / 9) < 0.01 and 0.58 * xv.STAGE_W <= w <= 0.62 * xv.STAGE_W, ("six tenths of the frame's width: the room shows around it", w, h)
+    assert x + w / 2 == xv.STAGE_W / 2 and y >= 40 and xv.STAGE_H - (y + h) >= 340, "in the middle, a third of the frame below it for the console and the furniture"
+    # The furniture: four pieces Meshy makes once for the channel (the chair stands twice); none yet.
+    assert [f[1] for f in m3d.FURNITURE] == ["sofa", "chair", "table", "vase"] and len({m3d.key_of(f[0]) for f in m3d.FURNITURE}) == 4
+    pr = m3d.furniture_prompt(m3d.FURNITURE[0][3])
+    for word in ("photorealistic", "straight from the front", "white background", "Only this one piece", "boucle"):
+        assert word in pr, word
+    assert m3d.furniture() == [] and m3d.furniture_meshes() == {}, "none made: the page builds the room from shapes"
+    calls = []
+    keep = (m3d.reference_image, m3d.meshy_make)
+    m3d.reference_image = lambda name, context="", key="", client=None, prompt="": calls.append(("pic", name, prompt[:30])) or b"png"
+    m3d.meshy_make = lambda name, context="", key="", image=None, mode="", **kw: calls.append(("mesh", name, mode)) or {"meshy": {}}
+    try:
+        res = m3d.make_furniture(only=["living room sofa", "living room vase"])
+    finally:
+        m3d.reference_image, m3d.meshy_make = keep
+    assert [r["name"] for r in res] == ["living room sofa", "living room vase"] and all(r["ok"] for r in res), res
+    assert sorted(c[0] for c in calls) == ["mesh", "mesh", "pic", "pic"] and all(c[2] == "image" for c in calls if c[0] == "mesh"), calls
     assert xv.clip_pane("tv", 1920, 1080) == [x, y, w, h] and xv.clip_pane("tv", 1080, 1920) == [x, y, w, h], "any clip has the whole TV"
     assert not xv.clip_fills("tv") and xv.clip_pane_radius("tv") == 0
     assert xv.HOST_LAYOUTS["tv"] == {"x": x, "y": y, "w": w, "h": h, "r": 0}, "the presenter fills the TV"
@@ -287,8 +304,16 @@ def check_living_room() -> None:
     s02 = next(m for m in comp["slides"] if m["id"] == "s02")
     sc = s3d.payload(p, comp)
     pages = {}
-    for look in ("model-world", ""):
-        html = xv.page_html(comp, mode="render", film_look=look or None, words=p.words, scenes3d=sc if look else None)
+    lib = m3d.library_dir()
+    lib.mkdir(parents=True, exist_ok=True)
+    cube = m3d.glb_to_mesh(tm3.cube_glb(tm3.texture_png()))
+    for look in ("model-world", "meshy", ""):
+        if look == "meshy":
+            # Two of the four pieces are in the library now (stand-ins: a cube each, far taller than a real sofa or chair).
+            for n in (0, 1):
+                m3d._mesh_path(m3d.key_of(m3d.FURNITURE[n][0])).write_text(json.dumps(cube), encoding="utf-8")
+            assert [(f["part"], f["span"]) for f in m3d.furniture()] == [("sofa", 2.25), ("chair", 0.88)]
+        html = xv.page_html(comp, mode="render", film_look="model-world" if look else None, words=p.words, scenes3d=sc if look else None)
         cfg = json.loads(html.split("<script>window.__EXPLAINER = ", 1)[1].split(";</script>", 1)[0])
         assert cfg["cinema"] == [{"id": "s02", "t0": round(float(s02["t0"]), 3), "t1": round(float(s02["t1"]), 3),
                                   "box": [x, y, w, h], "kind": "living"}], cfg.get("cinema")
@@ -296,23 +321,33 @@ def check_living_room() -> None:
             film = cfg.get("film") or {}
             assert not [q for q in film.get("scenes") or [] if q["id"] == "s02"], "no 3D scene plays under the TV"
             assert not film.get("audience"), "nobody stands in the living room: the watchers are not packed for it"
+            if look == "meshy":
+                assert [f["part"] for f in film.get("furniture") or []] == ["sofa", "chair"], film.get("furniture")
+                assert all(f["mesh"] in (film.get("meshes") or {}) for f in film["furniture"])
+            else:
+                assert not film.get("furniture"), "no pieces in the library: none packed"
         folder = Path(tempfile.mkdtemp(prefix="tv-"))
         (folder / "page.html").write_text(html, encoding="utf-8")
         pages[look or "flat"] = folder / "page.html"
     js = (ROOT / APPS[0] / "static" / "explainer" / "scene3d.js").read_text(encoding="utf-8")
     rt = (ROOT / APPS[0] / "static" / "explainer" / "runtime.js").read_text(encoding="utf-8")
     ui = (ROOT / APPS[0] / "templates" / "index.html").read_text(encoding="utf-8")
-    for needle in ("var TV_EYE = 0.95, TV_WIDE = 2.5;", "function roundBox(w, h, d, r, n) {", "function buildLiving(box) {",
+    for needle in ("var TV_EYE = 0.95, TV_WIDE = 2.3;", "function roundBox(w, h, d, r, n) {", "function buildLiving(box) {",
                    "var key = c.box.join(',') + (c.kind === 'living' ? '|living' : '');",
                    "cine = c.kind === 'living' ? buildLiving(c.box) : buildCinema(c.box);",
                    # the room: the console under the TV, the sofa, the table, two chairs; what is in front is checked against the picture
-                   "var WALL = -Z - 0.09;", "var sofa = new T.Group(), sBack = 0.655;", "var table = new T.Group(), tTop = 0.3;",
-                   "chair(0.64, -1.78, 0.14);", "chair(1.3, -2.2, 0.3);",
-                   "if (row < B && row > Tp) inside++;", "kind: cine.kind || 'square'"):
+                   "var WALL = -Z - 0.09;", "chair(0.86, -2.0, 0.18);", "chair(1.52, -2.62, 0.34);",
+                   # Meshy's pieces where the library has them, each at its real size, its back to the camera; else shapes
+                   "(film.furniture || []).forEach(function (f) { if (f && MESHES[f.mesh]) FURN[f.part] = f; });",
+                   "var piece = function (part, x, y, z, turn) {", "var sofa = piece('sofa', -1.3, floor, -1.8, Math.PI - 0.2);",
+                   "var g = piece('chair', x, floor, z, Math.PI + turn);", "if (!piece('vase', vx, cTop, vz, 0.4)) {",
+                   # a piece that reaches into the picture is made smaller until it does not
+                   "while (s.inside && tries++ < 26) { g.scale.multiplyScalar(0.94); shrunk++; s = seen(g); }",
+                   "R0.readRenderTargetPixels(probe, 0, 0, PW, PH, buf);", "kind: cine.kind || 'square'"):
         assert needle in js, needle
     assert "function paintLivingFlat(c, t) {" in rt
     for needle in ("const _XV_SCREEN_SPOTS = { screen: '🎦', tv: '📺' };", "tv: 'Living room TV (large, in a living room)'",
-                   "screen: [300, 62, 1440, 810], tv: [288, 72, 1344, 756] };",
+                   "screen: [300, 62, 1440, 810], tv: [384, 72, 1152, 648] };",
                    "_XV_HOST_NAMES[k] = (_XV_SCREEN_SPOTS[k] || '📐') + ' ' + _XV_SPOT_LABELS[k];"):
         assert needle in ui, needle
     if not xv.find_chrome():
@@ -337,8 +372,13 @@ def check_living_room() -> None:
         assert max(st.mean) < 48 and max(st.stddev) < 8, (name, "the TV's picture is clear: nothing of the room over it", st.mean, st.stddev)
         if name != "flat":
             assert rv.get("mode") == "cinema" and rv.get("kind") == "living" and rv.get("people") == 0, (name, rv)
-            assert rv.get("inside") == 0 and rv.get("top") >= y + h + 20, (name, "the sofa, the table and the chairs stay under the picture", rv)
+            assert rv.get("inside") == 0 and rv.get("top") >= y + h + 14, (name, "the sofa, the table and the chairs stay under the picture", rv)
             assert y + h + 40 <= rv.get("foot") <= 1040, (name, "the console's top is under the TV, in the frame", rv)
+            # Meshy's sofa and its chair (twice) stand in the room when the library has them; a piece too tall
+            # for its place (the stand-in cubes are) is made smaller until nothing of it is over the picture.
+            assert rv.get("meshy") == (3 if name == "meshy" else 0), (name, rv)
+            if name == "meshy":
+                continue                               # (cubes: the colours below are the real room's)
         # A pale wall above and beside the TV; the console's pale top under it; a pale sofa at the lower left,
         # a brown leather chair at the lower right.
         wall = ImageStat.Stat(img.crop((300, 8, 1600, 48))).mean
@@ -347,10 +387,11 @@ def check_living_room() -> None:
         assert min(top) > 125 and top[0] >= top[2], (name, "the console's top beside the TV's foot", top)
         sofa = ImageStat.Stat(img.crop((120, 1010, 420, 1066))).mean
         assert min(sofa) > 175 and sofa[0] >= sofa[2], (name, "the sofa's pale back at the lower left", sofa)
-        chair = ImageStat.Stat(img.crop((1560, 1010, 1880, 1066))).mean
+        chair = ImageStat.Stat(img.crop((1640, 1020, 1900, 1070))).mean
         assert chair[0] > 1.4 * chair[2] and 90 < chair[0] < 220, (name, "the leather chair at the lower right", chair)
-    print("ok    the living room TV is a spot: 16:9, seven tenths of the frame wide, in the middle; a part on it makes the "
+    print("ok    the living room TV is a spot: 16:9, six tenths of the frame wide, in the middle; a part on it makes the "
           "slide a cinema of the living kind (the movie screen first when both are asked for), no watchers are packed; "
+          "the furniture is four Meshy pieces (made on the user's word, packed when in the library, kept out of the picture); "
           "real renders: a pale wall, the console under the TV, the sofa and a leather chair below the picture, nothing over it")
 
 

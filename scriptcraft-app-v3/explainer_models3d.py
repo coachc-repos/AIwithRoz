@@ -884,38 +884,105 @@ def audience_meshes() -> dict:
     return out
 
 
-def make_audience(log: Callable = lambda msg: None, redo: bool = False, only: Optional[list] = None) -> list:
-    """Meshy makes the watchers that are not in the library yet (all of them again with `redo`),
-    a few at a time. A paid run (about MESHY_CREDITS credits and one Grok picture each): only on
-    the user's word. Returns [{name, ok, error}]."""
+def _make_set(todo: list, mark: str, tex_px: int, log: Callable) -> list:
+    """Meshy makes each (name, picture prompt) of `todo` from a Grok picture, a few at a time, and
+    packs it for the page with a texture of `tex_px`. Returns [{name, ok, error}]."""
     from concurrent.futures import ThreadPoolExecutor
-    todo = [(n, w) for n, w in AUDIENCE if (redo or not _mesh_path(key_of(n)).is_file()) and (not only or n in only)]
 
     def one(item):
-        name, who = item
+        name, prompt = item
         try:
-            log(f"🧍 {name}: Grok draws the reference picture")
-            pic = reference_image(name, prompt=audience_prompt(who))
-            log(f"🧍 {name}: Meshy makes the model")
+            log(f"{mark} {name}: Grok draws the reference picture")
+            pic = reference_image(name, prompt=prompt)
+            log(f"{mark} {name}: Meshy makes the model")
             rec = meshy_make(name, image=pic, mode="image")
             # Packed again with a smaller texture (the GLB stays in the library at full size).
             k = key_of(name)
             glb = library_dir() / f"{k}.glb"
             if glb.is_file():
-                mesh = glb_to_mesh(glb.read_bytes(), tex_px=AUDIENCE_TEX_PX)
+                mesh = glb_to_mesh(glb.read_bytes(), tex_px=tex_px)
                 tmp = _mesh_path(k).with_suffix(".tmp")
                 tmp.write_text(json.dumps(mesh, separators=(",", ":")), encoding="utf-8")
                 tmp.replace(_mesh_path(k))
             mi = rec.get("meshy") or {}
-            log(f"🧍 {name}: done ({mi.get('tris')} triangles, {mi.get('credits')} credits)")
+            log(f"{mark} {name}: done ({mi.get('tris')} triangles, {mi.get('credits')} credits)")
             return {"name": name, "ok": True, "error": ""}
         except Exception as e:  # noqa: BLE001 - the others still get made
-            log(f"🧍 {name}: failed: {str(e)[:200]}")
+            log(f"{mark} {name}: failed: {str(e)[:200]}")
             return {"name": name, "ok": False, "error": str(e)[:200]}
     if not todo:
         return []
     with ThreadPoolExecutor(max_workers=min(MESHY_THREADS, len(todo))) as ex:
         return list(ex.map(one, todo))
+
+
+def make_audience(log: Callable = lambda msg: None, redo: bool = False, only: Optional[list] = None) -> list:
+    """Meshy makes the watchers that are not in the library yet (all of them again with `redo`),
+    a few at a time. A paid run (about MESHY_CREDITS credits and one Grok picture each): only on
+    the user's word. Returns [{name, ok, error}]."""
+    todo = [(n, audience_prompt(w)) for n, w in AUDIENCE
+            if (redo or not _mesh_path(key_of(n)).is_file()) and (not only or n in only)]
+    return _make_set(todo, "🧍", AUDIENCE_TEX_PX, log)
+
+
+# ---- The living room's furniture (user, 2026-12-04, of the room built from simple shapes: "the TV
+# should be a little farther away so you can see more furniture - the furniture should look
+# realistic"). Four pieces, made once by Meshy from a Grok picture each and kept in the channel's
+# library: every video's living room has the same sofa, lounge chair (it stands twice), coffee
+# table and vase. `part` is the piece's place in the room (scene3d.js buildLiving); `span` its
+# largest real dimension in metres, which is what the page scales it to.
+FURNITURE = (
+    ("living room sofa", "sofa", 2.25,
+     "a modern three-seat sofa upholstered in cream white boucle fabric, with a low softly rounded back, rounded arms "
+     "and three plump seat cushions, on short dark wooden legs"),
+    ("living room lounge chair", "chair", 0.88,
+     "a mid-century lounge chair with a tan leather sling seat and back stretched on a slim black steel frame, with "
+     "tan leather armrest pads"),
+    ("living room coffee table", "table", 1.3,
+     "a low rectangular coffee table of dark walnut wood with a thick top and a solid plinth base"),
+    ("living room vase", "vase", 0.9,
+     "a matte cream ceramic vase holding a few tall, thin, bare dark brown branches"),
+)
+FURNITURE_TEX_PX = 1024
+
+
+def furniture_prompt(what: str) -> str:
+    """The reference picture of one piece of furniture: whole, alone, from the front."""
+    return (f"A photorealistic product picture of {what}. One real piece of furniture as in an interior design "
+            "catalogue, the whole piece in the frame with space around it, centred, seen straight from the front "
+            "with the camera a little above it, so its top and its front both show. True proportions, real "
+            "materials with fine texture (the weave of the fabric, the grain of the wood, the creases of the "
+            "leather). A plain pure white background, soft even studio light, no cast shadow. Only this one "
+            "piece: no floor, no rug, no wall, no other furniture, no people, no text, no logos, no watermark.")[:1400]
+
+
+def furniture() -> list:
+    """The living room's pieces that are in the library now: [{mesh, span, part}] (some or none)."""
+    out = []
+    for name, part, span, _what in FURNITURE:
+        k = key_of(name)
+        if _mesh_path(k).is_file():
+            out.append({"mesh": k, "span": span, "part": part})
+    return out
+
+
+def furniture_meshes() -> dict:
+    """{key: mesh} of the living room's pieces that are in the library."""
+    out = {}
+    for f in furniture():
+        m = mesh_data(f["mesh"])
+        if m:
+            out[f["mesh"]] = m
+    return out
+
+
+def make_furniture(log: Callable = lambda msg: None, redo: bool = False, only: Optional[list] = None) -> list:
+    """Meshy makes the living room's pieces that are not in the library yet (all again with `redo`).
+    A paid run (about MESHY_CREDITS credits and one Grok picture each): only on the user's word.
+    Returns [{name, ok, error}]."""
+    todo = [(n, furniture_prompt(what)) for n, _part, _span, what in FURNITURE
+            if (redo or not _mesh_path(key_of(n)).is_file()) and (not only or n in only)]
+    return _make_set(todo, "🛋️", FURNITURE_TEX_PX, log)
 
 
 def meshy_balance(key: str = "", http=None) -> Optional[int]:
