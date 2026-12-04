@@ -2387,10 +2387,11 @@
     // into the frame (user, same day: the scenes were "moving WAY too far"; they "should be WAY
     // more dense and move along tightly with each scene being seen a bit off of camera").
     var PLATE_W = 9.2, PLATE_D = 6.4;            // a place's base plate, in the scene's units
-    var PLACE_DX = 9.6, PLACE_DZ = 3.2;          // the next place: right beside it, half a plate back
+    var PLACE_DZ = 1.6;                          // the next place starts where this one ends, a step back
     var DENSE_X = 0.8, DENSE_Z = 0.85;           // the things stand closer together than Claude placed them
     var MW_THING = 1.3, MW_GRAPHIC = 0.78;       // and larger, so a place is full (user: "small, hard to read, barren")
     var MW_WIDE = 2.6;                           // but none wider than this on its plate
+    var MW_PRINT = { sheet: 1, newspaper: 1, calendar: 1, whiteboard: 1, chart: 1, scoreboard: 1 };   // printed and drawn things read as things
     var MW_EL = 0.56;                            // the camera looks down on the plate: things in depth fill the frame
     var SET_FAR = { studio: '#cfcbc3', lab: '#161c24', city: '#c9c2b4', night: '#161d31', site: '#dccdaa',
                     desk: '#4a2e1c', notebook: '#b99a78', map: '#8c9a6c' };
@@ -2472,14 +2473,14 @@
     }
     // A place's set, in the scene's own units: a base plate PLATE_W x PLATE_D (the things stand
     // within x -4..4, z -2.6..2.6) with the setting's own surface and a few pieces on and behind it.
-    function buildSet(setting) {
-        var g = new T.Group(), k, mesh;
+    function buildSet(setting, wide) {
+        var g = new T.Group(), k, mesh, PW = Math.max(PLATE_W, wide || PLATE_W);
         var floor = { studio: '#d8d4cc', lab: '#1c232c', city: '#d2cbbd', night: '#1a2238', site: '#e3d4b2',
                       desk: '#ffffff', notebook: '#ffffff', map: '#ffffff' }[setting];
         if (!floor) return null;
         g.userData.fade = [];
         var thick = setting === 'notebook' || setting === 'map' ? 0.06 : 0.2;
-        mesh = setMesh(new T.BoxGeometry(PLATE_W, thick, PLATE_D), floor, setting === 'lab' ? 0.35 : 0.9, setting === 'lab' ? 0.25 : 0);
+        mesh = setMesh(new T.BoxGeometry(PW, thick, PLATE_D), floor, setting === 'lab' ? 0.35 : 0.9, setting === 'lab' ? 0.25 : 0);
         mesh.position.y = 0.004 - thick / 2;
         mesh.castShadow = true;
         var tex = setting === 'desk' ? woodTex() : setting === 'notebook' ? notebookTex() : setting === 'map' ? mapTex() : null;
@@ -2488,7 +2489,7 @@
             tex = tex.clone();
             tex.wrapS = tex.wrapT = T.RepeatWrapping;
             var per = setting === 'desk' ? 17 : setting === 'notebook' ? 9.6 : 14;       // scene units per tile
-            tex.repeat.set(PLATE_W / per, PLATE_D / per);
+            tex.repeat.set(PW / per, PLATE_D / per);
             tex.needsUpdate = true;
             // Only the top carries the picture; the sides are the plate's own tone.
             var side = new T.MeshStandardMaterial({ color: setColor(setting === 'desk' ? '#3a2416' : setting === 'map' ? '#6f7c50' : '#e9e5da'), roughness: 0.9 });
@@ -2499,16 +2500,27 @@
             mesh.material = [side, side, top, side, side, side];
         }
         g.add(mesh);
+        // The wall behind the plate (user, 2026-12-03: "no blank backgrounds"): a painted backdrop
+        // for the setting, as wide as the plate, so the top of the frame is never an empty colour.
+        var bt = backdropTex(setting, PW);
+        if (bt) {
+            var bw = new T.Mesh(new T.PlaneGeometry(PW, BACK_H), new T.MeshStandardMaterial({ map: bt, roughness: 1, metalness: 0 }));
+            bw.position.set(0, BACK_H / 2 - 0.2, -PLATE_D / 2 - 0.06);
+            bw.receiveShadow = true;
+            g.add(bw);
+        }
         if (setting === 'site') {
             // Sand with a red dashed site line and two white blocks, like an architect's model.
-            for (k = 0; k < 40; k += 2) {
-                var a1 = (k / 40) * Math.PI * 2;
+            // (a dashed line all round the plate, a hand in from its edge)
+            var dashAt = function (x, z, turn) {
                 var dsh = setMesh(new T.BoxGeometry(0.42, 0.03, 0.08), '#d0533c', 0.8);
-                dsh.position.set(Math.cos(a1) * 4.0, 0.02, Math.sin(a1) * 2.7);
-                dsh.rotation.y = -(a1 + Math.PI / 2);
+                dsh.position.set(x, 0.02, z);
+                dsh.rotation.y = turn;
                 g.add(dsh);
-            }
-            [[3.7, -2.5, 1.0, 1.2, 0.9], [-3.8, -2.4, 1.3, 0.7, 1.0]].forEach(function (b) {
+            };
+            for (var dx = -PW / 2 + 0.6; dx <= PW / 2 - 0.6; dx += 0.84) { dashAt(dx, -PLATE_D / 2 + 0.4, 0); dashAt(dx, PLATE_D / 2 - 0.4, 0); }
+            for (var dz = -PLATE_D / 2 + 0.9; dz <= PLATE_D / 2 - 0.9; dz += 0.84) { dashAt(-PW / 2 + 0.4, dz, Math.PI / 2); dashAt(PW / 2 - 0.4, dz, Math.PI / 2); }
+            [[PW / 2 - 0.9, -2.5, 1.0, 1.2, 0.9], [-PW / 2 + 0.8, -2.4, 1.3, 0.7, 1.0]].forEach(function (b) {
                 var bm = setMesh(new T.BoxGeometry(b[2], b[3], b[4]), '#f3eee4', 0.9);
                 bm.position.set(b[0], b[3] / 2, b[1]);
                 bm.castShadow = true;
@@ -2517,20 +2529,21 @@
         } else if (setting === 'desk') {
             // A sheet of paper at the back, a ruler and a pencil at the edges: the things stand on the walnut.
             var sheet = setMesh(new T.BoxGeometry(2.6, 0.02, 1.9), '#f4f1ea', 0.95);
-            sheet.position.set(-3.0, 0.015, -2.1);
+            sheet.position.set(-PW / 2 + 1.6, 0.015, -2.1);
             sheet.rotation.y = 0.22;
             g.add(sheet);
             var ruler = setMesh(new T.BoxGeometry(0.4, 0.05, 4.2), '#d9b36c', 0.6);
-            ruler.position.set(4.25, 0.03, 0.3);
+            ruler.position.set(PW / 2 - 0.35, 0.03, 0.3);
             ruler.rotation.y = 0.05;
             g.add(ruler);
             var note = setMesh(new T.BoxGeometry(1.5, 0.02, 1.1), '#f6e9a6', 0.95);
-            note.position.set(3.3, 0.015, -2.4);
+            note.position.set(PW / 2 - 1.3, 0.015, -2.4);
             note.rotation.y = -0.18;
             g.add(note);
         } else if (setting === 'notebook') {
             // Spiral rings along the top of the page.
-            for (k = -8; k <= 8; k++) {
+            var nr = Math.floor((PW / 2 - 0.3) / 0.54);
+            for (k = -nr; k <= nr; k++) {
                 var ring = setMesh(new T.TorusGeometry(0.13, 0.025, 8, 18), '#8e959c', 0.35, 0.8);
                 ring.position.set(k * 0.54, 0.1, -PLATE_D / 2);
                 g.add(ring);
@@ -2541,34 +2554,37 @@
             var wall = setMesh(new T.CylinderGeometry(5.0, 5.0, 4.6, 48, 1, true, Math.PI * 0.62, Math.PI * 0.76), '#e6e2da', 0.95);
             wall.material.side = T.DoubleSide;
             wall.position.set(0, 2.3, 1.85);
+            wall.scale.x = PW / PLATE_W;
             g.add(wall);
         } else if (setting === 'lab') {
             // Light strips set in the floor, and a dark back wall with glowing seams.
-            for (k = -3; k <= 3; k++) {
+            var ns = Math.floor((PW / 2 - 0.4) / 1.25);
+            for (k = -ns; k <= ns; k++) {
                 mesh = setMesh(new T.BoxGeometry(0.05, 0.02, PLATE_D - 0.3), '#123040', 0.4, 0, '#45c6ff');
                 mesh.position.set(k * 1.25, 0.012, 0);
                 g.add(mesh);
             }
-            var wm = setMesh(new T.BoxGeometry(PLATE_W, 3.8, 0.2), '#11161d', 0.6, 0.3);
+            var wm = setMesh(new T.BoxGeometry(PW, 3.8, 0.2), '#11161d', 0.6, 0.3);
             wm.position.set(0, 1.9, -PLATE_D / 2 + 0.1);
             wm.castShadow = true;
             g.add(wm);
-            for (k = -4; k <= 4; k++) {
+            var nw = Math.floor((PW / 2 - 0.3) / 1.02);
+            for (k = -nw; k <= nw; k++) {
                 mesh = setMesh(new T.BoxGeometry(0.045, 3.2, 0.04), '#123040', 0.4, 0, k % 2 ? '#45c6ff' : '#7a5cff');
                 mesh.position.set(k * 1.02, 1.8, -PLATE_D / 2 + 0.23);
                 g.add(mesh);
             }
         } else if (setting === 'city') {
             // White model buildings along the back, like an architect's massing model.
-            [[-4.0, -2.6, 0.9, 1.9, 0.9], [-2.9, -2.7, 1.1, 2.9, 1.0], [-1.6, -2.8, 0.9, 1.5, 0.8], [-0.3, -2.7, 1.3, 3.5, 1.0],
-             [1.2, -2.7, 1.0, 2.1, 1.0], [2.5, -2.7, 1.1, 2.6, 0.9], [3.8, -2.6, 0.8, 1.4, 0.8], [-4.2, -1.3, 0.6, 1.0, 0.6],
-             [4.2, -1.2, 0.6, 1.1, 0.6]]
-                .forEach(function (b) {
-                    var bm = setMesh(new T.BoxGeometry(b[2], b[3], b[4]), '#f2eee6', 0.9);
-                    bm.position.set(b[0], b[3] / 2, b[1]);
-                    bm.castShadow = true;
-                    g.add(bm);
-                });
+            var rb = seeded(4117), bx = -PW / 2 + 0.6;
+            while (bx < PW / 2 - 0.5) {
+                var bw = 0.8 + 0.5 * rb(), bh = 1.3 + 2.4 * rb();
+                var bm = setMesh(new T.BoxGeometry(bw, bh, 0.8 + 0.3 * rb()), '#f2eee6', 0.9);
+                bm.position.set(bx + bw / 2, bh / 2, -2.6 - 0.2 * rb());
+                bm.castShadow = true;
+                g.add(bm);
+                bx += bw + 0.25 + 0.3 * rb();
+            }
         } else if (setting === 'night') {
             // The sky behind: deep navy overhead down to a blue glow on the horizon, stars and a pale
             // moon (an arc at the back only). It fades in as the camera arrives at this place.
@@ -2607,6 +2623,141 @@
             g.userData.fade = [{ m: skyMat, k: 1 }, { m: starMat, k: 1 }, { m: moonMat, k: 1 }, { m: haloMat, k: 0.16 }];
         }
         return g;
+    }
+    // ---- Backdrops: one painted wall per setting, drawn in bays about three units wide.
+    var BACK_H = 4.6;
+    function backdropTex(setting, PW) {
+        if (setting === 'lab' || setting === 'night') return null;        // their own wall and sky
+        var H = 512, W = Math.min(4096, Math.max(512, Math.round(PW / BACK_H * H)));
+        return texCanvas(W, H, function (g) {
+            var r = seeded(setting.length * 7919 + Math.round(PW * 10)), u = H / BACK_H;      // u: pixels per unit
+            var grad = function (a, b) { var q = g.createLinearGradient(0, 0, 0, H); q.addColorStop(0, a); q.addColorStop(1, b); g.fillStyle = q; g.fillRect(0, 0, W, H); };
+            var pick = function (list) { return list[Math.floor(r() * list.length) % list.length]; };
+            var frame = function (x, y, w, h, edge, inner) { g.fillStyle = edge; g.fillRect(x, y, w, h); g.fillStyle = inner; g.fillRect(x + 8, y + 8, w - 16, h - 16); };
+            var chart = function (x, y, w, h, ink) {
+                g.strokeStyle = ink; g.lineWidth = 4; g.lineJoin = 'round'; g.beginPath();
+                for (var k = 0; k <= 6; k++) { var px = x + w * k / 6, py = y + h * (0.85 - 0.7 * Math.pow(k / 6, 1.6) + (r() - 0.5) * 0.14); if (k) g.lineTo(px, py); else g.moveTo(px, py); }
+                g.stroke();
+            };
+            var bay = 3.0 * u, n = Math.max(1, Math.round(W / bay)), bw = W / n, i, k;
+            if (setting === 'desk') {
+                // A study wall: bookshelves, a window, a pinboard, framed charts.
+                grad('#7a5d4c', '#8d6d59');
+                g.fillStyle = 'rgba(40, 24, 14, 0.25)';
+                g.fillRect(0, H * 0.74, W, 6);
+                for (i = 0; i < n; i++) {
+                    var x0 = i * bw + bw * 0.1, w0 = bw * 0.8, kind = (i + (PW > 12 ? 0 : 1)) % 4;
+                    if (kind === 0 || kind === 2) {
+                        for (var row = 0; row < 2; row++) {
+                            var sy = H * (0.26 + row * 0.24);
+                            g.fillStyle = '#4a2f1f';
+                            g.fillRect(x0, sy, w0, 10);
+                            var bx = x0 + 6;
+                            while (bx < x0 + w0 - 26) {
+                                var bwid = 12 + r() * 16, bh = 46 + r() * 44;
+                                g.fillStyle = pick(['#a0443a', '#3f5f7a', '#c9b48a', '#5d7a55', '#d8cdb8', '#7a4f6a', '#c98a3a', '#2f3e52']);
+                                g.fillRect(bx, sy - bh, bwid, bh);
+                                g.fillStyle = 'rgba(255,255,255,0.25)';
+                                g.fillRect(bx + bwid * 0.3, sy - bh + 8, bwid * 0.4, 5);
+                                bx += bwid + 2 + (r() < 0.12 ? 22 : 0);
+                            }
+                        }
+                    } else if (kind === 1) {
+                        // A window with the day outside.
+                        frame(x0 + w0 * 0.12, H * 0.08, w0 * 0.76, H * 0.52, '#e9e2d3', '#bfd6e6');
+                        g.fillStyle = '#d9e8f2'; g.fillRect(x0 + w0 * 0.12 + 8, H * 0.08 + 8, w0 * 0.76 - 16, H * 0.2);
+                        g.fillStyle = '#e9e2d3';
+                        g.fillRect(x0 + w0 * 0.5 - 4, H * 0.08, 8, H * 0.52);
+                        g.fillRect(x0 + w0 * 0.12, H * 0.33, w0 * 0.76, 8);
+                    } else {
+                        // A pinboard of notes.
+                        frame(x0 + w0 * 0.08, H * 0.1, w0 * 0.84, H * 0.5, '#5a3b28', '#b98b5e');
+                        for (k = 0; k < 6; k++) {
+                            var nx = x0 + w0 * (0.14 + 0.25 * (k % 3)) + r() * 10, ny = H * (0.15 + 0.22 * Math.floor(k / 3)) + r() * 12;
+                            g.fillStyle = pick(['#fbf7ea', '#f6e58a', '#fbf7ea', '#cfe3f2']);
+                            g.fillRect(nx, ny, w0 * 0.2, H * 0.17);
+                            g.fillStyle = 'rgba(40,40,50,0.35)';
+                            for (var ln = 0; ln < 4; ln++) g.fillRect(nx + 8, ny + 14 + ln * 14, w0 * 0.2 - 16 - (ln % 2) * 14, 4);
+                            g.fillStyle = '#c0392b'; g.beginPath(); g.arc(nx + w0 * 0.1, ny + 6, 5, 0, TAU2); g.fill();
+                        }
+                    }
+                }
+            } else if (setting === 'notebook') {
+                // A planning wall: big sheets of graph paper with curves, cards and notes pinned up.
+                grad('#e6dfd0', '#efe9dc');
+                for (i = 0; i < n; i++) {
+                    var px0 = i * bw + bw * 0.08, pw0 = bw * 0.84;
+                    if (i % 2 === 0) {
+                        g.fillStyle = '#fbfaf5'; g.fillRect(px0, H * 0.07, pw0, H * 0.56);
+                        g.strokeStyle = 'rgba(80, 130, 200, 0.28)'; g.lineWidth = 2;
+                        for (k = 1; k < 9; k++) { g.beginPath(); g.moveTo(px0 + pw0 * k / 9, H * 0.07); g.lineTo(px0 + pw0 * k / 9, H * 0.63); g.stroke(); }
+                        for (k = 1; k < 6; k++) { g.beginPath(); g.moveTo(px0, H * (0.07 + 0.56 * k / 6)); g.lineTo(px0 + pw0, H * (0.07 + 0.56 * k / 6)); g.stroke(); }
+                        chart(px0 + pw0 * 0.08, H * 0.14, pw0 * 0.84, H * 0.42, pick(['#e23b2e', '#2f6fde', '#1f8a5b']));
+                    } else {
+                        for (k = 0; k < 7; k++) {
+                            var cx0 = px0 + pw0 * (0.04 + 0.33 * (k % 3)) + r() * 8, cy0 = H * (0.08 + 0.2 * Math.floor(k / 3)) + r() * 10;
+                            g.fillStyle = pick(['#f6e58a', '#f9c9a0', '#cfe3f2', '#fbfaf5', '#d8ecc8']);
+                            g.fillRect(cx0, cy0, pw0 * 0.27, H * 0.16);
+                            g.fillStyle = 'rgba(40,40,50,0.4)';
+                            for (var l2 = 0; l2 < 3; l2++) g.fillRect(cx0 + 8, cy0 + 14 + l2 * 15, pw0 * 0.27 - 16 - l2 * 10, 5);
+                        }
+                    }
+                }
+            } else if (setting === 'map') {
+                // A wall map: land, contour lines, rivers, a dotted route and pins.
+                grad('#b4c294', '#c3cfa6');
+                g.strokeStyle = 'rgba(70, 90, 50, 0.3)'; g.lineWidth = 3;
+                for (k = 0; k < 14; k++) {
+                    g.beginPath();
+                    var yy = H * (0.04 + 0.72 * r());
+                    g.moveTo(0, yy);
+                    for (var xx = 0; xx <= W; xx += 40) g.lineTo(xx, yy + Math.sin(xx / 110 + k * 1.7) * 26);
+                    g.stroke();
+                }
+                g.strokeStyle = '#6f9fc0'; g.lineWidth = 9;
+                g.beginPath(); g.moveTo(0, H * 0.3);
+                for (xx = 0; xx <= W; xx += 30) g.lineTo(xx, H * 0.34 + Math.sin(xx / 170) * 60);
+                g.stroke();
+                g.setLineDash([16, 14]); g.strokeStyle = '#c0392b'; g.lineWidth = 5;
+                g.beginPath(); g.moveTo(0, H * 0.55);
+                for (xx = 0; xx <= W; xx += 50) g.lineTo(xx, H * 0.5 + Math.cos(xx / 230) * 50);
+                g.stroke(); g.setLineDash([]);
+                for (i = 0; i < n * 2; i++) {
+                    var mx = (i + 0.3 + 0.4 * r()) * bw / 2, my = H * (0.12 + 0.5 * r());
+                    g.fillStyle = '#c0392b'; g.beginPath(); g.arc(mx, my, 9, 0, TAU2); g.fill();
+                    g.fillStyle = '#fbfaf5'; g.beginPath(); g.arc(mx, my, 3.5, 0, TAU2); g.fill();
+                }
+            } else {
+                // Open air (site, city) or a studio sweep: a soft sky down to a pale horizon, far blocks.
+                if (setting === 'studio') grad('#f3f0ea', '#dedad1'); else grad('#cfdfea', setting === 'site' ? '#efe6d0' : '#e6e3da');
+                var far = setting === 'studio' ? null : (setting === 'site' ? '#ddd2b6' : '#cfd5da');
+                if (far) {
+                    var fx = 0;
+                    while (fx < W) {
+                        var fw = 30 + r() * 70, fh = H * (0.08 + 0.3 * r() * (setting === 'city' ? 1.3 : 0.5));
+                        g.fillStyle = far;
+                        g.fillRect(fx, H * 0.7 - fh, fw, fh);
+                        fx += fw + 6 + r() * 30;
+                    }
+                    g.fillStyle = far; g.fillRect(0, H * 0.7, W, H * 0.3);
+                    if (setting === 'site') {
+                        // Two cranes on the skyline.
+                        g.strokeStyle = '#c0392b'; g.lineWidth = 5;
+                        for (i = 0; i < Math.max(1, n / 2); i++) {
+                            var kx = (i * 2 + 0.6) * bw;
+                            g.beginPath(); g.moveTo(kx, H * 0.7); g.lineTo(kx, H * 0.2); g.lineTo(kx + bw * 0.5, H * 0.2); g.moveTo(kx, H * 0.2); g.lineTo(kx - bw * 0.15, H * 0.2); g.stroke();
+                        }
+                    }
+                } else {
+                    // Studio lights on stands at each end.
+                    [W * 0.06, W * 0.94].forEach(function (lx) {
+                        g.fillStyle = '#3a3f45'; g.fillRect(lx - 3, H * 0.3, 6, H * 0.5);
+                        g.fillStyle = '#fbfaf5'; g.fillRect(lx - 46, H * 0.12, 92, 96);
+                        g.strokeStyle = '#3a3f45'; g.lineWidth = 5; g.strokeRect(lx - 46, H * 0.12, 92, 96);
+                    });
+                }
+            }
+        });
     }
     // A notebook page: blue grid, a red margin.
     function notebookTex() {
@@ -2726,6 +2877,29 @@
         g.textBaseline = 'middle';
         g.fillText(text, x, y);
     }
+    // Words wrapped to at most `maxLines` lines no wider than maxW, the largest size from `size`
+    // down that fits; drawn from (x, y) down, left aligned (or centred). Returns the height used.
+    function wrapFit(g, text, x, y, maxW, size, weight, color, maxLines, align, minSize) {
+        var words = String(text || '').split(/\s+/).filter(Boolean), lines = [], px = size;
+        for (; px >= (minSize || 16); px -= 2) {
+            g.font = weight + ' ' + px + 'px ' + FONT;
+            lines = [];
+            var cur = '';
+            for (var i = 0; i < words.length; i++) {
+                var trial = cur ? cur + ' ' + words[i] : words[i];
+                if (cur && g.measureText(trial).width > maxW) { lines.push(cur); cur = words[i]; } else cur = trial;
+            }
+            if (cur) lines.push(cur);
+            var widest = 0;
+            lines.forEach(function (ln) { widest = Math.max(widest, g.measureText(ln).width); });
+            if (lines.length <= maxLines && widest <= maxW) break;
+        }
+        g.fillStyle = color;
+        g.textAlign = align || 'left';
+        g.textBaseline = 'top';
+        lines.slice(0, maxLines).forEach(function (ln, i) { g.fillText(ln, x, y + i * px * 1.16); });
+        return { h: Math.min(lines.length, maxLines) * px * 1.16, px: px, lines: lines.length };
+    }
     function rrect(g, x, y, w, h, r) {
         g.beginPath();
         g.moveTo(x + r, y);
@@ -2842,22 +3016,28 @@
         windowTexCache[wall] = tex;
         return tex;
     }
+    // A board's words, whole (user, 2026-12-03: a board read "no substantial deliberate" with its
+    // last word cut off): the letters get smaller until every word fits, on up to five lines.
     function boardTex(text, bg, fg, w, h, size) {
         return texCanvas(w || 512, h || 256, function (g, W, H) {
             if (bg) {                     // no bg: the letters only, on a clear canvas
                 g.fillStyle = bg;
                 g.fillRect(0, 0, W, H);
             }
-            var words = String(text || '').split(' '), lines = [], cur = '';
-            g.font = '700 ' + (size || 64) + 'px ' + FONT;
-            words.forEach(function (wd) {
-                var trial = cur ? cur + ' ' + wd : wd;
-                if (cur && g.measureText(trial).width > W * 0.86) { lines.push(cur); cur = wd; } else cur = trial;
-            });
-            if (cur) lines.push(cur);
-            lines = lines.slice(0, 3);
-            var step = H / (lines.length + 1);
-            lines.forEach(function (ln, i) { fit(g, ln, W / 2, step * (i + 1), W * 0.88, size || 64, 700, fg); });
+            var words = String(text || '').split(/\s+/).filter(Boolean), px = size || 64, lines = [];
+            for (; px >= 18; px -= 4) {
+                g.font = '700 ' + px + 'px ' + FONT;
+                lines = [];
+                var cur = '';
+                words.forEach(function (wd) {
+                    var trial = cur ? cur + ' ' + wd : wd;
+                    if (cur && g.measureText(trial).width > W * 0.86) { lines.push(cur); cur = wd; } else cur = trial;
+                });
+                if (cur) lines.push(cur);
+                if (lines.length <= 5 && lines.length * px * 1.16 <= H * 0.9) break;
+            }
+            var step = px * 1.16, top = H / 2 - step * (lines.length - 1) / 2;
+            lines.forEach(function (ln, i) { fit(g, ln, W / 2, top + step * i, W * 0.9, px, 700, fg); });
         });
     }
     // A disc that faces the camera, with a picture on its front.
@@ -3598,6 +3778,121 @@
             box(0.5, 0.08, 0.3, 0x5b6578, 0, 0.04, 0, g);
             return { g: g };
         },
+        // A large printed page, typeset by the app (user, 2026-12-03: a modelled forecast report was
+        // "terrible - why can't we do a large forecast sheet or chart?"): "TITLE | the line to
+        // highlight". Its title, a chart when it is about numbers, and the quoted line under a marker.
+        sheet: function (o) {
+            var g = new T.Group(), W = 1.62, H = 2.1;
+            var parts = String(o.text || '').split('|');
+            var title = (parts[0] || 'Report').trim(), mark = parts.slice(1).join(' ').trim();
+            var charty = /forecast|chart|graph|trend|timeline|growth|update|data|numbers|rate|index|survey|report/i.test(title + ' ' + (o.label || ''));
+            var page = new T.Group();
+            page.position.set(0, H / 2 + 0.05, 0);
+            page.rotation.x = -0.13;
+            [[0.05, -0.05, 0.035], [0.025, -0.025, -0.02]].forEach(function (q) {
+                var back = box(W, H, 0.012, 0xe9e6de, q[0], 0, q[1], page);
+                back.rotation.z = q[2];
+            });
+            box(W, H, 0.016, 0xfbfaf6, 0, 0, 0, page);
+            plate(W * 0.985, H * 0.985, texCanvas(880, 1140, function (gx, CW, CH) {
+                var M = 70, y = 74, seed = seeded(title.length * 131 + mark.length * 17 + 7);
+                gx.fillStyle = '#fbfaf6';
+                gx.fillRect(0, 0, CW, CH);
+                gx.fillStyle = '#e23b2e';
+                gx.fillRect(M, y, 84, 10);
+                y += 34;
+                y += wrapFit(gx, title, M, y, CW - 2 * M, 96, 800, '#121824', 2, 'left', 40).h + 22;
+                gx.fillStyle = '#121824';
+                gx.fillRect(M, y, CW - 2 * M, 4);
+                y += 38;
+                if (charty) {
+                    // A forecast chart: a rising line over a shaded area, a dashed marker.
+                    var ch = mark ? 300 : 380, x0 = M + 8, x1 = CW - M - 8, n = 9, pts = [];
+                    gx.strokeStyle = '#d3d7de';
+                    gx.lineWidth = 3;
+                    for (var r = 0; r <= 3; r++) { gx.beginPath(); gx.moveTo(x0, y + ch * r / 3); gx.lineTo(x1, y + ch * r / 3); gx.stroke(); }
+                    for (var k = 0; k < n; k++) {
+                        var u = k / (n - 1);
+                        pts.push([x0 + (x1 - x0) * u, y + ch * (0.86 - 0.7 * Math.pow(u, 1.7) + (seed() - 0.5) * 0.09)]);
+                    }
+                    gx.beginPath();
+                    gx.moveTo(pts[0][0], y + ch);
+                    pts.forEach(function (q) { gx.lineTo(q[0], q[1]); });
+                    gx.lineTo(pts[n - 1][0], y + ch);
+                    gx.closePath();
+                    gx.fillStyle = 'rgba(47, 111, 222, 0.16)';
+                    gx.fill();
+                    gx.beginPath();
+                    pts.forEach(function (q, i) { if (i) gx.lineTo(q[0], q[1]); else gx.moveTo(q[0], q[1]); });
+                    gx.strokeStyle = '#2f6fde';
+                    gx.lineWidth = 9;
+                    gx.lineJoin = 'round';
+                    gx.stroke();
+                    pts.forEach(function (q) { gx.beginPath(); gx.arc(q[0], q[1], 11, 0, TAU2); gx.fillStyle = '#2f6fde'; gx.fill(); });
+                    gx.setLineDash([14, 12]);
+                    gx.strokeStyle = '#e23b2e';
+                    gx.lineWidth = 5;
+                    gx.beginPath(); gx.moveTo(pts[n - 3][0], y); gx.lineTo(pts[n - 3][0], y + ch); gx.stroke();
+                    gx.setLineDash([]);
+                    y += ch + 44;
+                }
+                var bar = function (w) { gx.fillStyle = '#d5d9e0'; rrect(gx, M, y, w, 16, 8); gx.fill(); y += 42; };
+                var room = CH - y - 60, before = mark ? 2 : 3;
+                for (var b = 0; b < before && y < CH - 120; b++) bar((CW - 2 * M) * (0.82 + 0.18 * seed()));
+                if (mark) {
+                    // The quoted line under a yellow marker, in the script's own words.
+                    var probe = wrapFit(gx, mark, -9999, -9999, CW - 2 * M - 36, 60, 800, '#121824', 4, 'left', 30);
+                    gx.fillStyle = '#ffe45c';
+                    rrect(gx, M - 8, y - 4, CW - 2 * M + 16, probe.h + 30, 10);
+                    gx.fill();
+                    wrapFit(gx, mark, M + 14, y + 10, CW - 2 * M - 36, 60, 800, '#121824', 4, 'left', 30);
+                    y += probe.h + 62;
+                } else {
+                    gx.fillStyle = '#ffe45c';
+                    rrect(gx, M - 8, y - 8, (CW - 2 * M) * 0.9, 32, 8);
+                    gx.fill();
+                    bar((CW - 2 * M) * 0.84);
+                }
+                while (y < CH - 70) bar((CW - 2 * M) * (0.6 + 0.4 * seed()));
+            }), 0, 0, 0.0095, page);
+            g.add(page);
+            box(0.62, 0.06, 0.34, 0x5b6578, 0, 0.03, -0.1, g);
+            return { g: g };
+        },
+        // A newspaper front page, typeset by the app (user, 2026-12-03: the modelled one's headline
+        // was "mangled"): its headline, 1 to 3 words, across the page.
+        newspaper: function (o) {
+            var g = new T.Group(), W = 2.1, H = 1.56;
+            var head = String(o.text || 'NEWS').trim().toUpperCase();
+            var page = new T.Group();
+            page.position.set(0, H / 2 + 0.05, 0);
+            page.rotation.x = -0.16;
+            box(W, H, 0.05, 0xe7e2d6, 0.02, -0.02, -0.03, page);
+            box(W, H, 0.02, 0xf4f1ea, 0, 0, 0, page);
+            plate(W * 0.985, H * 0.985, texCanvas(1100, 820, function (gx, CW, CH) {
+                var M = 54, seed = seeded(head.length * 97 + 3);
+                gx.fillStyle = '#f4f1ea';
+                gx.fillRect(0, 0, CW, CH);
+                gx.fillStyle = '#16181d';
+                gx.fillRect(M, 40, CW - 2 * M, 6);
+                gx.fillRect(M, 52, CW - 2 * M, 2);
+                fit(gx, 'T H E   D A I L Y   R E C O R D', CW / 2, 92, CW - 2 * M, 44, 800, '#16181d');
+                gx.fillRect(M, 128, CW - 2 * M, 2);
+                gx.fillRect(M, 134, CW - 2 * M, 6);
+                var hh = wrapFit(gx, head, CW / 2, 172, CW - 2 * M, 230, 900, '#101216', 2, 'center', 70);
+                var y = 172 + hh.h + 34, colW = (CW - 2 * M - 60) / 3;
+                gx.fillStyle = '#16181d';
+                gx.fillRect(M, y - 16, CW - 2 * M, 3);
+                for (var c = 0; c < 3; c++) {
+                    var x = M + c * (colW + 30), yy = y + 6;
+                    if (c === 1) { gx.fillStyle = '#c9c4b8'; gx.fillRect(x, yy, colW, 150); yy += 172; }
+                    for (; yy < CH - 46; yy += 26) { gx.fillStyle = '#b9b5ab'; gx.fillRect(x, yy, colW * (0.72 + 0.28 * seed()), 10); }
+                }
+            }), 0, 0, 0.0115, page);
+            g.add(page);
+            box(0.8, 0.06, 0.34, 0x5b6578, 0, 0.03, -0.12, g);
+            return { g: g };
+        },
         // The user's picture (a screenshot, a photo) on a framed board on an
         // easel, the picture's own shape, shown whole. o.src: its data URI.
         picture: function (o) {
@@ -3741,20 +4036,36 @@
             return { g: g };
         },
         calendar: function (o) {
-            var g = new T.Group(), page = new T.Group();
-            page.position.set(0, 0.48, 0);
-            page.rotation.x = -0.22;
-            box(0.95, 0.95, 0.05, 0x334155, 0, 0, -0.03, page);
-            plate(0.9, 0.9, texCanvas(256, 256, function (gx) {
+            var g = new T.Group(), page = new T.Group(), S = 1.3;
+            // What it shows: a day under its month ("NOV 10 2026"), a year ("2027"), or a month.
+            var raw = String(o.text || '').trim(), up = raw.toUpperCase();
+            var yr = (up.match(/\b(19|20)\d\d\b/) || [''])[0];
+            var mon = (up.match(/\b(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)[A-Z]*\b/) || ['', ''])[1];
+            var day = (up.replace(/\b(19|20)\d\d\b/, ' ').match(/\b([0-3]?\d)\b/) || ['', ''])[1];
+            var top, big;
+            if (mon && day) { top = mon + (yr ? ' ' + yr : ''); big = day; }
+            else if (mon) { top = yr || 'MONTH'; big = mon; }
+            else if (yr) { top = 'YEAR'; big = yr; }
+            else { var ws = raw.split(' '); big = ws[0] || '1'; top = ws.length > 1 ? ws.slice(1).join(' ') : 'DAY'; }
+            page.position.set(0, S * 0.5 + 0.04, 0.12);
+            page.rotation.x = -0.26;
+            box(S, S, 0.05, 0x334155, 0, 0, -0.03, page);
+            plate(S * 0.95, S * 0.95, texCanvas(512, 512, function (gx) {
                 gx.fillStyle = '#ffffff';
-                gx.fillRect(0, 0, 256, 256);
-                gx.fillStyle = '#f05252';
-                gx.fillRect(0, 0, 256, 70);
-                var parts = String(o.text || '').split(' ');
-                fit(gx, parts.length > 1 ? parts.slice(1).join(' ') : 'DAY', 128, 36, 220, 34, 800, '#ffffff');
-                fit(gx, parts[0] || '1', 128, 160, 220, 110, 800, '#121824');
+                gx.fillRect(0, 0, 512, 512);
+                gx.fillStyle = '#e23b2e';
+                gx.fillRect(0, 0, 512, 132);
+                fit(gx, top, 256, 70, 440, 72, 800, '#ffffff');
+                fit(gx, big, 256, 326, 452, 250, 900, '#121824');
             }), 0, 0, 0.001, page);
+            for (var k = -4; k <= 4; k++) {
+                var ring = addMesh(new T.TorusGeometry(0.045, 0.012, 6, 14), mat(0x9aa3ad, 0.35, 0.8), k * S * 0.105, S * 0.5, -0.02, page);
+                ring.rotation.y = Math.PI / 2;
+            }
             g.add(page);
+            // The easel back that holds it up.
+            var back = box(S * 0.9, S * 0.9, 0.04, 0x2a3442, 0, S * 0.43, -0.36, g);
+            back.rotation.x = 0.3;
             return { g: g };
         },
         flag: function (o) {
@@ -4036,17 +4347,9 @@
                 var pkey = sc.place || sc.id;
                 if (pi < 0 || pkey !== lastKey || lastT1 === null || Math.abs(sc.t0 - lastT1) >= 0.25) {
                     pi++;
-                    var ppos = sp.at.clone().add(new T.Vector3(pi * PLACE_DX * sp.s, 0, -pi * PLACE_DZ * sp.s));
-                    var set = buildSet(sc.setting || 'site');
-                    if (set) {
-                        set.position.copy(ppos);
-                        set.scale.set(sp.s, sp.s, sp.s);
-                        set.visible = false;
-                        set.userData.placeSet = true;
-                        pack.scene.add(set);
-                    }
-                    PLACES.push({ pos: ppos, set: set, setting: sc.setting || 'site', ds: [], n: pi,
-                                  fade: set ? set.userData.fade : [], presence: 0 });
+                    // Where it stands and its set come once its things are laid out (layoutPlaces).
+                    PLACES.push({ pos: sp.at.clone(), set: null, setting: sc.setting || 'site', ds: [], n: pi,
+                                  fade: [], presence: 0, w: PLATE_W });
                 }
                 lastKey = pkey;
                 lastT1 = sc.t1;
@@ -4066,7 +4369,8 @@
                 holder.rotation.y = (+o.turn || 0) * Math.PI / 180;
                 // In Model world the Meshy things lead: plates, signs, logos and bubbles are smaller
                 // (a stat plate stood in front of the robot it was about, 2026-12-03).
-                var s = (+o.size || 1) * (LOOK !== 'model-world' ? 1 : o.kind !== 'model' && o.kind !== 'picture' ? MW_GRAPHIC : MW_THING);
+                var thing = o.kind === 'model' || o.kind === 'picture' || MW_PRINT[o.kind];
+                var s = (+o.size || 1) * (LOOK !== 'model-world' ? 1 : thing ? MW_THING : MW_GRAPHIC);
                 var inner = new T.Group();
                 inner.add(made.g);
                 holder.add(inner);
@@ -4108,8 +4412,8 @@
                 }
                 return { t: +ln.t || sc.t0, dots: dots, A: A, B: B, arc: arc };
             }).filter(Boolean);
-            if (LOOK === 'model-world') spreadItems(items);
             var dd = { sc: sc, root: root, items: items, links: links, place: LOOK === 'model-world' ? PLACES[pi] : null };
+            items.forEach(function (it) { it.d = dd; });
             if (dd.place) dd.place.ds.push(dd);
             dioramas.push(dd);
         });
@@ -4132,6 +4436,7 @@
                 });
             }
         }
+        if (LOOK === 'model-world') layoutPlaces();
         // A place's opening things stand there before its first scene starts, so the place
         // after the one on screen is not an empty plate (they hop on their words instead).
         PLACES.forEach(function (pl) {
@@ -4143,40 +4448,176 @@
             });
         });
     }
-    // Things that ended up on top of each other move apart (the scene's things stand closer in
-    // Model world); one standing on another on purpose (a logo on a rack, a cross on a pedal) stays.
-    function spreadItems(items) {
-        var on = items.filter(function (it) { return !(it.p0.lift > 0.05) && !it.moves; });
-        for (var pass = 0; pass < 8; pass++) {
-            for (var i = 0; i < on.length; i++) {
-                for (var j = i + 1; j < on.length; j++) {
-                    var A = on[i], B = on[j];
-                    var dx = B.p0.x - A.p0.x, dz = B.p0.z - A.p0.z, d = Math.hypot(dx, dz);
-                    if (d < 0.2) continue;                                   // stacked on purpose
-                    var need = (A.r + B.r) * 0.82;
-                    if (d >= need) continue;
-                    var push = (need - d) / 2, ux = dx / d, uz = dz / d;
-                    A.p0.x -= ux * push; B.p0.x += ux * push;
-                    A.p0.z -= uz * push * 0.5; B.p0.z += uz * push * 0.5;
-                }
-            }
-        }
-        on.forEach(function (it) {
-            it.p0.x = clamp(it.p0.x, -4.1, 4.1);
-            it.p0.z = clamp(it.p0.z, -2.6, 2.7);
-            it.holder.position.x = it.p0.x;
-            it.holder.position.z = it.p0.z;
-        });
-        // What stands on a thing that moved goes with it.
-        items.forEach(function (it) {
-            if (on.indexOf(it) >= 0 || it.moves) return;
-            var base = null;
-            on.forEach(function (b) {
-                if (Math.hypot((+b.o.x || 0) - (+it.o.x || 0), (+b.o.z || 0) - (+it.o.z || 0)) < 0.2) base = b;
+    // ---- The storyline (user, 2026-12-03: "the objects are laid down in random spots on the table",
+    // "the objects are too close", "the camera ... should move across a storyline"). A place's
+    // things stand in ONE line in the order they come into the story, left to right, each with
+    // room of its own; the plate is as long as its story, and the next place starts where it
+    // ends. A thing keeps its spot through every beat it is in. What stands on another thing (a
+    // cross on a calendar, a logo over a rack) stays on it.
+    var SLOT_GAP = 0.36, ROW_Z = [-0.16, 0.16], PLACE_GAP = 0.7;     // (a deeper zigzag hid the back ones behind their neighbours)
+    var MOVE_SIDE = 0.1, MOVE_GROW = 1.1;        // how far a move may go sideways and grow: both inside the thing's own spot
+    function isThing(it) { return it.o.kind === 'model' || it.o.kind === 'picture' || !!MW_PRINT[it.o.kind]; }
+    function layoutPlace(pl) {
+        var threads = [];
+        pl.ds.forEach(function (d) {
+            d.items.forEach(function (it) {
+                var from = it.carry && it.carry.thread && it.carry.thread.pl === pl ? it.carry.thread : null;
+                if (from) { it.thread = from; from.items.push(it); }
+                else { it.thread = { items: [it], root: it, t: it.t, r: it.r, pl: pl, kids: [] }; threads.push(it.thread); }
+                it.thread.r = Math.max(it.thread.r, it.r);
             });
-            if (!base) return;
-            it.p0.x = base.p0.x; it.p0.z = base.p0.z;
-            it.holder.position.x = it.p0.x; it.holder.position.z = it.p0.z;
+        });
+        // What rides on a thing: a graphic at the thing's spot (or where the thing moves to in that
+        // scene), and anything that floats (a logo, a bubble, a mark), which goes over the thing
+        // nearest to it. Only what stands on the ground takes a spot in the line.
+        var free = [];
+        var near = function (a, b) {
+            var ax = +a.o.x || 0, az = +a.o.z || 0, best = Math.hypot((+b.o.x || 0) - ax, (+b.o.z || 0) - az);
+            (b.moves || []).forEach(function (m) { best = Math.min(best, Math.hypot((+m.x || 0) - ax, (+m.z || 0) - az)); });
+            return best;
+        };
+        threads.forEach(function (th) {
+            var a = th.root, floats = a.p0.lift > 0.05, base = null, bestD = 1e9;
+            if (isThing(a) && !floats) { free.push(th); return; }
+            threads.forEach(function (tb) {
+                if (tb === th) return;
+                var b = tb.items.filter(function (x) { return x.d === a.d; })[0];
+                if (!b || !isThing(b) || b.p0.lift > 0.05) return;
+                var dd = near(a, b);
+                if (dd < bestD && (floats || dd < 0.36)) { bestD = dd; base = tb; th.baseItem = b; }
+            });
+            if (!base) { free.push(th); return; }
+            th.onto = base;
+            // Over its thing: its own small offset when it stood on it, else just beside its top.
+            th.beside = bestD >= 0.36;
+            th.off = th.beside ? [clamp(th.baseItem.r, 0.5, 1.6) + clamp(a.r, 0.3, 0.7) + 0.1, 0.3]
+                : [(+a.o.x || 0) - (+th.baseItem.o.x || 0), (+a.o.z || 0) - (+th.baseItem.o.z || 0)];
+            th.lift = !floats ? null : th.beside ? clamp(a.p0.lift, 0.9, 1.5) : Math.min(2.7, Math.max(a.p0.lift, th.baseItem.top + 0.4));
+        });
+        threads.forEach(function (th) { if (th.onto) (th.onto.onto || th.onto).kids.push(th); });
+        // The line grows beat by beat. A thing the story comes back to (a mark lands on it, or it
+        // moves) when the line has gone on two spots or more past it takes a new spot at the end:
+        // it glides up the line, so the camera keeps going the same way.
+        var line = [], beatOf = function (d) { return pl.ds.indexOf(d); };
+        pl.ds.forEach(function (d, bi) {
+            var todo = [];
+            free.forEach(function (th) {
+                if (th.root.d === d) { todo.push({ th: th, t: th.t, fresh: true }); return; }
+                if (!th.segs || !th.items.some(function (it) { return it.d === d; })) return;
+                var kid = th.kids.filter(function (k) { return k.root.d === d; })[0];
+                var mover = th.items.filter(function (it) { return it.d === d && it.moves; })[0];
+                if (kid || mover) todo.push({ th: th, t: kid ? kid.t : mover.moves[0].t, fresh: false });
+            });
+            todo.sort(function (a, b) { return a.t - b.t || (+a.th.root.o.x || 0) - (+b.th.root.o.x || 0); });
+            todo.forEach(function (q) {
+                var th = q.th;
+                if (!q.fresh && line.length - 1 - th.segs[th.segs.length - 1].slot < 2) return;      // still close by
+                if (q.fresh) {
+                    // Its spot is as wide as it ever gets (a move may grow it a little).
+                    var grows = th.items.some(function (it) { return it.moves; });
+                    th.rr = clamp(th.r * (grows ? MOVE_GROW : 1) + (grows ? MOVE_SIDE : 0), 0.5, 1.8);
+                    th.segs = [];
+                    // Room on its right for what floats beside it.
+                    th.pad = th.kids.some(function (k) { return k.beside; }) ? 1.3 : 0;
+                }
+                th.segs.push({ beat: bi, slot: line.length });
+                line.push(th);
+            });
+        });
+        var xs = [], x = 0;
+        line.forEach(function (th, i) {
+            if (i) x += line[i - 1].rr + (line[i - 1].pad || 0) + th.rr + SLOT_GAP;
+            xs.push(x);
+        });
+        var len = line.length ? x + line[0].rr + line[line.length - 1].rr + (line[line.length - 1].pad || 0) : 0;
+        var W = Math.max(PLATE_W, len + 1.5);
+        var shift = line.length ? -(x / 2) + (line[0].rr - line[line.length - 1].rr) / 2 : 0;       // the line centred on its plate
+        var spotOf = function (th, d) {
+            var bi = beatOf(d), seg = th.segs[0];
+            th.segs.forEach(function (g) { if (g.beat <= bi) seg = g; });
+            return { x: xs[seg.slot] + shift, z: ROW_Z[seg.slot % 2] };
+        };
+        var put = function (it, sx, sz, lift) {
+            var ox = +it.o.x || 0, oz = +it.o.z || 0;
+            it.p0.x = sx; it.p0.z = sz;
+            it.holder.position.x = sx; it.holder.position.z = sz;
+            if (lift != null) {
+                // A floater sits clear above the thing it rides on.
+                var up = lift - it.p0.lift;
+                it.p0.lift = lift; it.holder.position.y = lift;
+                it.base = lift; it.top += up; it.mid += up;
+                (it.moves || []).forEach(function (m) { m.lift = Math.max(+m.lift || 0, lift); });
+            }
+            // A move never reaches a neighbour (user, 2026-12-04: a calendar slid into the clock beside
+            // it: "no 3D model merge / bleed / overlap"): a step forward or back in its own lane, a hair
+            // sideways, at most as large as its spot allows; it neither balloons nor flies up into the camera.
+            (it.moves || []).forEach(function (m) {
+                m.x = sx + clamp(((+m.x || 0) - ox) * 0.2, -MOVE_SIDE, MOVE_SIDE);
+                m.z = sz + clamp(((+m.z || 0) - oz) * 0.4, -0.5, 0.6);
+                m.size = clamp(+m.size || 1, (+it.o.size || 1) * 0.85, (+it.o.size || 1) * MOVE_GROW);
+                if (lift == null) m.lift = Math.min(+m.lift || 0, it.p0.lift + 0.25);
+            });
+        };
+        free.forEach(function (th) {
+            th.items.forEach(function (it) { var q = spotOf(th, it.d); put(it, q.x, q.z, null); });
+            // Several things riding on one fan out, so they do not sit on each other.
+            var on = th.kids.filter(function (k) { return !k.beside; }), by = th.kids.filter(function (k) { return k.beside; });
+            th.kids.forEach(function (kid) {
+                var list = kid.beside ? by : on, k = list.indexOf(kid);
+                var fan = kid.beside ? 0 : list.length > 1 ? (k - (list.length - 1) / 2) * 0.62 : 0;
+                kid.items.forEach(function (it) {
+                    var q = spotOf(th, it.d);
+                    put(it, q.x + kid.off[0] + fan, q.z + kid.off[1] + (kid.beside ? k * 0.5 : 0),
+                        kid.lift != null && kid.beside ? kid.lift + k * 0.75 : kid.lift);
+                });
+            });
+            var q0 = spotOf(th, th.root.d);
+            th.sx = q0.x; th.sz = q0.z;
+        });
+        pl.free = free;
+        pl.line = line;
+        return W;
+    }
+    // The layout, for the checks: each place's line of things, in order.
+    window.__s3dLayout = function () {
+        return PLACES.map(function (pl) {
+            return { setting: pl.setting, w: pl.w, x: pl.pos.x, z: pl.pos.z, things: (pl.free || []).map(function (th) {
+                return { kind: th.root.o.kind, text: th.root.o.text || th.root.o.label || '', t: th.t, x: th.sx, z: th.sz, r: th.rr,
+                         kids: th.kids.map(function (k) { return k.root.o.kind; }), beats: th.items.length,
+                         spots: th.segs.map(function (g) { return g.slot; }) };
+            }) };
+        });
+    };
+    function layoutPlaces() {
+        var sp = stage.spot, edge = 0;
+        PLACES.forEach(function (pl, n) {
+            var W = layoutPlace(pl);
+            if (!n) edge = -W / 2;                         // the first place stands on the spot itself
+            pl.w = W;
+            pl.pos = sp.at.clone().add(new T.Vector3((edge + W / 2) * sp.s, 0, -n * PLACE_DZ * sp.s));
+            edge += W + PLACE_GAP;
+            var set = buildSet(pl.setting, W);
+            if (set) {
+                set.position.copy(pl.pos);
+                set.scale.set(sp.s, sp.s, sp.s);
+                set.visible = false;
+                set.userData.placeSet = true;
+                pack.scene.add(set);
+                pl.set = set;
+                pl.fade = set.userData.fade || [];
+            }
+            pl.ds.forEach(function (d) {
+                d.root.position.copy(pl.pos);
+                // Links run between where the things now stand.
+                d.links.forEach(function (ln) {
+                    var a = ln.A.holder.position, b = ln.B.holder.position;
+                    var p0 = new T.Vector3(a.x, ln.arc ? ln.A.mid : 0.03, a.z), p2 = new T.Vector3(b.x, ln.arc ? ln.B.mid : 0.03, b.z);
+                    var p1 = p0.clone().add(p2).multiplyScalar(0.5);
+                    p1.y = ln.arc ? Math.max(ln.A.top, ln.B.top) + 0.9 : 0.03;
+                    var curve = new T.QuadraticBezierCurve3(p0, p1, p2), nn = ln.dots.length;
+                    ln.dots.forEach(function (dot, k) { dot.position.copy(curve.getPoint((k + 1) / (nn + 1))); });
+                });
+            });
         });
     }
     function sceneWeight(d, t) {
@@ -4242,8 +4683,13 @@
                     var A = d.joinIn, src = it.carry, uu = ease(t, d.cutIn, d.cutIn + carryS);
                     var wFrom = A.root.localToWorld(src.holder.position.clone());
                     var wTo = d.root.localToWorld(new T.Vector3(it.p0.x, it.p0.lift, it.p0.z));
-                    var w = wFrom.clone().lerp(wTo, uu);
+                    // A thing with far to go in its own place steps out in front of the line, goes along
+                    // it, and steps back in: it never passes through the things between.
+                    var far = d.samePlace ? Math.abs(it.p0.x - src.holder.position.x) : 0;
+                    var along = far > 2.2 ? ease(uu, 0.16, 0.84) : uu;
+                    var w = wFrom.clone().lerp(wTo, along);
                     it.holder.position.copy(d.root.worldToLocal(w));
+                    if (far > 2.2) it.holder.position.z += clamp(1.0 + far * 0.05, 1.3, 1.8) * ease(uu, 0, 0.2) * (1 - ease(uu, 0.8, 1));
                     if (d.samePlace) {
                         // The same thing in the next beat: it stays, or glides to its new spot and size.
                         it.holder.rotation.y = lerp(src.holder.rotation.y, it.p0.turn * Math.PI / 180, uu);
@@ -4364,7 +4810,7 @@
     // label (a bubble floating over a bot included), side to side, sits
     // inside the frame with a margin. Null when there is nothing to frame.
     var FIT_V = 0.84, FIT_H = 0.9;
-    function fitPose(d, items, yaw, el) {
+    function fitPose(d, items, yaw, el, aspect) {
         var pts = [];
         items.forEach(function (it) {
             var x = it.holder.position.x, z = it.holder.position.z, r = it.r || 0.5;
@@ -4379,7 +4825,7 @@
         var F = new T.Vector3(-Math.sin(yaw) * Math.cos(el), -Math.sin(el), -Math.cos(yaw) * Math.cos(el));
         var R = new T.Vector3().crossVectors(F, new T.Vector3(0, 1, 0)).normalize();
         var U = new T.Vector3().crossVectors(R, F).normalize();
-        var tv = Math.tan(stage.fov * Math.PI / 360) * FIT_V, th = Math.tan(stage.fov * Math.PI / 360) * stage.aspect * FIT_H;
+        var tv = Math.tan(stage.fov * Math.PI / 360) * FIT_V, th = Math.tan(stage.fov * Math.PI / 360) * (aspect || stage.aspect) * FIT_H;
         var D = 0;
         pts.forEach(function (q) {
             var v = q.clone().sub(c), f = v.dot(F);
@@ -4390,7 +4836,7 @@
     // How high the camera is for a shot (radians above the ground).
     function shotEl(shot) {
         var mw = LOOK === 'model-world', w = mw ? MW_EL : stage.spot.el;
-        var EL = { wide: w, hero: mw ? 0.16 : 0.1, close: w * 0.8, top: 1.08, track: w * (mw ? 0.85 : 0.7), orbit: w * 0.85 };
+        var EL = { wide: w, hero: mw ? 0.16 : 0.1, close: w * 0.8, top: mw ? 0.92 : 1.08, track: w * (mw ? 0.85 : 0.7), orbit: w * 0.85 };
         return EL[shot] != null ? EL[shot] : w;
     }
     function keyPose(d, key) {
@@ -4410,7 +4856,8 @@
             // 2026-12-03: four small objects in a sea of floor): the group with a margin for
             // "all"; a focused thing by its own size (zoom 1.4 is loose, 2.2 tight).
             target = fit.target;
-            dist = Math.max(sp.dist * 0.16, it ? fit.dist * clamp(2.9 / zoom, 1.3, 2.4) : fit.dist * 1.04 / clamp(zoom, 1, 1.25));
+            // (a focused thing fills most of the frame: at 2.9 / zoom it sat small in an empty plate)
+            dist = Math.max(sp.dist * 0.16, it ? fit.dist * clamp(2.4 / zoom, 1.15, 1.8) : fit.dist * 1.04 / clamp(zoom, 1, 1.25));
         } else if (fit && (!it || fit.dist > dist)) {
             target = fit.target;
             dist = Math.max(dist, fit.dist);
@@ -4435,12 +4882,78 @@
         }
         return r;
     }
+    // ---- Model world: the camera follows the story (user, 2026-12-03: "the camera hops back and
+    // forth too much - it should move across a storyline"). A beat has one shot: the things that
+    // are new in it, with room for their neighbours, seen from a little behind so what comes
+    // next shows ahead. A long beat also stops at the things its camera keys name. No pull back
+    // to the whole place between beats: the camera glides on along the line.
+    var MW_YAW = -0.2, MW_HALF = { wide: 3.3, close: 2.5, hero: 2.6, top: 3.3, track: 3.1, orbit: 3.1 };
+    function beatStops(d) {
+        var withKids = function (list) {
+            var out = list.slice();
+            list.forEach(function (it) {
+                ((it.thread && it.thread.kids) || []).forEach(function (kid) {
+                    kid.items.forEach(function (x) { if (x.d === d && out.indexOf(x) < 0) out.push(x); });
+                });
+            });
+            return out;
+        };
+        var ks = d.sc.camera || [];
+        var fresh = d.items.filter(function (it) { return !(it.carry && it.carry.d && it.carry.d.place === d.place); });
+        // Something new that stands on an older thing: the shot is on that thing.
+        fresh = fresh.map(function (it) {
+            var base = it.thread && it.thread.onto;
+            var b = base ? base.items.filter(function (x) { return x.d === d; })[0] : null;
+            return b || it;
+        }).filter(function (it, i, a) { return a.indexOf(it) === i; });
+        if (!fresh.length) fresh = d.items.filter(function (it) { return it.moves || it.leaveT != null; });
+        if (!fresh.length) {
+            var last = ks.length ? d.items[ks[ks.length - 1].focus] : null;
+            fresh = last ? [last] : d.items.slice();
+        }
+        var stops = [{ t: d.sc.t0, items: withKids(fresh), shot: (ks[0] && ks[0].shot) || 'wide' }];
+        if (d.sc.t1 - d.sc.t0 >= 5) {
+            ks.forEach(function (k, i) {
+                var it = k.focus >= 0 ? d.items[k.focus] : null;
+                if (!i || !it || k.t - stops[stops.length - 1].t < 2.4 || d.sc.t1 - k.t < 1.2) return;
+                stops.push({ t: k.t, items: withKids([it]), shot: k.shot || 'wide' });
+            });
+        }
+        return stops;
+    }
+    function stopPose(d, st) {
+        var sp = stage.spot, shot = st.shot || 'wide';
+        var el = shot === 'hero' ? 0.3 : shot === 'close' ? 0.46 : shot === 'top' ? 0.82 : MW_EL;
+        var yaw = sp.yaw + MW_YAW, asp = VIEW[2] / Math.max(1, VIEW[3]);
+        var live = st.items.filter(function (it) { return it.holder.visible; });
+        var fit = fitPose(d, live.length ? live : st.items, yaw, el, asp);
+        if (!fit) return { target: d.root.position.clone(), dist: sp.dist, el: el, yaw: yaw };
+        // Never tighter than the thing and a neighbour on each side.
+        var half = (MW_HALF[shot] || 3.2) * sp.s / (Math.tan(stage.fov * Math.PI / 360) * asp);
+        var target = fit.target.clone();
+        target.x += 0.5 * sp.s;                              // a look ahead, along the line
+        return { target: target, dist: Math.max(fit.dist * 1.22, half), el: el, yaw: yaw };
+    }
+    function mwCamera(d, t) {
+        var sp = stage.spot, st = d.stops || (d.stops = beatStops(d)), k = 0;
+        for (var i = 0; i < st.length; i++) if (t >= st[i].t) k = i;
+        d.root.updateMatrixWorld(true);
+        var cur = stopPose(d, st[k]), prev = k > 0 ? stopPose(d, st[k - 1]) : cur;
+        var u = k > 0 ? ease(t, st[k].t, st[k].t + 1.5) : 1;
+        var target = prev.target.clone().lerp(cur.target, u);
+        var end = st[k + 1] ? st[k + 1].t : d.sc.t1;
+        var bu = clamp((t - st[k].t) / Math.max(0.8, end - st[k].t), 0, 1);
+        var dist = lerp(prev.dist, cur.dist, u) * (1 - 0.04 * bu) * (1 + 0.012 * Math.sin(t * 0.21));
+        var el = lerp(prev.el, cur.el, u) + 0.018 * Math.sin(t * 0.23);
+        var yaw = lerp(prev.yaw, cur.yaw, u) + 0.025 * Math.sin(t * 0.19 + 0.7);
+        target.x += 0.3 * sp.s * bu;                         // a slow drift along the line through the beat
+        target.y -= 0.045 * dist;                            // the things sit above the caption
+        return { eye: new T.Vector3(target.x + dist * Math.sin(yaw) * Math.cos(el), target.y + dist * Math.sin(el),
+                                    target.z + dist * Math.cos(yaw) * Math.cos(el)), at: target };
+    }
     function sceneCameraOwn(d, t) {
+        if (LOOK === 'model-world' && d.place) return mwCamera(d, t);
         var sp = stage.spot, ks = d.sc.camera || [];
-        // A beat of under 3 seconds shows its whole place (a close-up on its last thing put the
-        // big thing in front across the frame, 2026-12-03).
-        if (LOOK === 'model-world' && d.sc.t1 - d.sc.t0 < 3.0)
-            ks = [{ t: d.sc.t0, focus: -1, zoom: 1, orbit: ks.length ? +ks[ks.length - 1].orbit || 0 : 0, shot: 'wide' }];
         var k = 0;
         for (var i = 0; i < ks.length; i++) if (t >= ks[i].t) k = i;
         d.root.updateMatrixWorld(true);
@@ -4452,7 +4965,8 @@
         var NEAR = { hero: 1.12, close: 1.28 };
         var beatEnd = ks[k + 1] ? ks[k + 1].t : d.sc.t1, t0k = ks[k] ? ks[k].t : d.sc.t0;
         var bu = clamp((t - t0k) / Math.max(0.8, beatEnd - t0k), 0, 1);
-        var drift = shot === 'track' ? -0.38 + 0.76 * bu : shot === 'orbit' ? 1.05 * bu : 0;
+        // (Model world orbits less far: a wide swing looked back across the place before)
+        var drift = shot === 'track' ? -0.38 + 0.76 * bu : shot === 'orbit' ? (LOOK === 'model-world' ? 0.6 : 1.05) * bu : 0;
         var push = shot === 'track' || shot === 'orbit' ? 1 : 1 - 0.09 * bu;     // a slow push in through the beat
         var dist = lerp(prev.dist, cur.dist, u) / lerp(NEAR[pshot] || 1, NEAR[shot] || 1, u) * push
             * (1 + 0.02 * Math.sin(t * 0.21));
@@ -4469,6 +4983,13 @@
                                 target.z + dist * Math.cos(yaw) * Math.cos(el));
         return { eye: eye, at: target };
     }
+    // A pill that only repeats what is printed on the thing under it says nothing: no pill.
+    function redundantLabel(o) {
+        if (!MW_PRINT[o.kind] && o.kind !== 'plate' && o.kind !== 'sign') return false;
+        var n = function (x) { return String(x || '').toLowerCase().replace(/[^a-z0-9]+/g, ''); };
+        var a = n(o.label), b = n(o.text);
+        return !!a && b.indexOf(a) >= 0;
+    }
     function overlays() {
         if (labelsEl) return;
         var st = document.getElementById('stage');
@@ -4483,7 +5004,7 @@
         st.insertBefore(capEl, hud);
         dioramas.forEach(function (d) {
             d.items.forEach(function (it) {
-                if (!it.o.label) return;
+                if (!it.o.label || redundantLabel(it.o)) return;
                 var el = document.createElement('div');
                 el.className = 's3d-pill';
                 el.textContent = it.o.label;
@@ -4711,8 +5232,9 @@
             // Down to the diorama, with a swoop up through the middle of the move.
             var q = cur.w * cur.w * (3 - 2 * cur.w) * (1 - k);
             var sc = sceneCamera(cur.d, t);
-            if (VIEW[2] / VIEW[3] < 16 / 9 - 0.01) {
+            if (VIEW[2] / VIEW[3] < 16 / 9 - 0.01 && LOOK !== 'model-world') {
                 // A box narrower than the frame: stand back so the scene's width still fits.
+                // (Model world frames its things for the box's own shape: see stopPose.)
                 var back = Math.min(2.2, 0.9 * (16 / 9) / (VIEW[2] / VIEW[3]));
                 if (back > 1) sc = { eye: sc.at.clone().add(sc.eye.clone().sub(sc.at).multiplyScalar(back)), at: sc.at };
             }

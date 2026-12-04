@@ -179,7 +179,41 @@ def _point(step: Optional[dict], events: list, index: int) -> "tuple[float, floa
     return spots[index % len(spots)]
 
 
-def _title(slide: dict, plan: Optional[dict]) -> str:
+def page_title(slide: dict, steps: Optional[list], events: Optional[list]) -> str:
+    """The name of the page the recording is on during `slide`: the page's own title when the
+    recorder saved it, else the words of the link that opened it. "" when it never left the
+    start page."""
+    steps, events = steps or [], events or []
+    sid = slide.get("id") or ""
+    mine = [i for i, st in enumerate(steps) if (st or {}).get("slide") == sid]
+    last = max(mine) if mine else len(steps) - 1
+    best = ""
+    for ev in events:
+        if not isinstance(ev, dict) or ev.get("kind") != "nav":
+            continue
+        try:
+            k = int(ev.get("step"))
+        except (TypeError, ValueError):
+            continue
+        if k > last:
+            break
+        name = str(ev.get("title") or "").strip()
+        if not name and 0 <= k < len(steps):
+            clicks = [a for a in (steps[k] or {}).get("actions") or []
+                      if isinstance(a, dict) and a.get("tool") == "click" and (a.get("loc") or {}).get("name")]
+            if clicks:
+                name = str(clicks[-1]["loc"]["name"]).strip()
+        if name:
+            best = name
+    return re.sub(r"\s+", " ", best)[:70]
+
+
+def _title(slide: dict, plan: Optional[dict], steps: Optional[list] = None, events: Optional[list] = None) -> str:
+    """The window's tab (user, 2026-12-03: "Scroll the" was "incorrect"): the page's name, as a
+    browser tab shows it; else the site; never words cut from the slide's note."""
+    name = page_title(slide, steps, events)
+    if name:
+        return name
     url = str((plan or {}).get("start_url") or "").strip()
     host = ""
     if url:
@@ -188,13 +222,8 @@ def _title(slide: dict, plan: Optional[dict]) -> str:
             host = xd._site(url)
         except Exception:
             host = ""
-    if host:
-        name = host.split(".")[0]
-        if name and name not in ("www", "localhost"):
-            return name[:16].title()
-    words = _WORD.findall(str(slide.get("demo") or ""))
-    if words:
-        return " ".join(words[:2])[:18]
+    if host and host != "localhost":
+        return host[:40]
     return "Demo"
 
 
@@ -270,7 +299,7 @@ def scene_for_slide(slide: dict, steps: Optional[list] = None, events: Optional[
         prev_kind, prev_pt = kind, pt
     return {
         "slide": slide.get("id") or "", "t0": round(t0, 3), "t1": round(t1, 3),
-        "title": _title(slide, plan),
+        "title": _title(slide, plan, steps, events),
         "window": list(WINDOW), "screen": list(SCREEN), "label_box": list(LABEL_BOX),
         "beats": beats,
     }

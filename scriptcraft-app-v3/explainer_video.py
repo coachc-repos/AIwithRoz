@@ -2310,6 +2310,15 @@ def video_cue_slides(project: "Project", slides: list) -> dict:
     return out
 
 
+def never_a_demo(slide: Optional[dict]) -> bool:
+    """A slide that is itself a video (an added video slide, the intro, the end) or a slide the
+    user added never asks for a demo recording (user, 2026-12-03: a "Demo video" placeholder sat
+    behind a video added after a scene)."""
+    s = slide or {}
+    return s.get("kind") in ("video", "intro", "end", "credibility") or bool(s.get("new_slide")) \
+        or str(s.get("id") or "").startswith("vi_")
+
+
 def demo_payloads(compiled: dict, clips: list, mode: str) -> list:
     """Placeholder frames for the preview. The final render gets none, so an
     empty slot falls back to the slide itself."""
@@ -2320,7 +2329,7 @@ def demo_payloads(compiled: dict, clips: list, mode: str) -> list:
     out = []
     for s in (compiled or {}).get("slides") or []:
         sid = s.get("id") or ""
-        if not sid or sid in filled:
+        if not sid or sid in filled or never_a_demo(s):
             continue
         ph = next((c for c in clips or [] if c.get("slide") == sid and c.get("status") == "placeholder"), None)
         note = ((ph or {}).get("note") or s.get("demo") or demo_note(s.get("spoken") or "")).strip()
@@ -2343,10 +2352,18 @@ def sync_demo_placeholders(project: "Project", slides: list) -> int:
     except Exception:
         cues = {}
     new = []
+    # An empty Demo video left on a video slide by an older version goes.
+    stale = {s.get("id") for s in slides or [] if never_a_demo(s)}
+    drop = [c.get("id") for c in bundle["clips"]
+            if c.get("status") == "placeholder" and c.get("source") == "demo" and c.get("slide") in stale]
+    if drop:
+        def clean(bundle, _drop=set(drop)):
+            bundle["clips"] = [c for c in bundle["clips"] if c.get("id") not in _drop]
+        _yt_mutate(project, clean)
     for s in slides or []:
         sid = s.get("id") or ""
         note = (s.get("demo") or "").strip() or cues.get(sid, "") or demo_note(s.get("spoken") or "")
-        if not sid or not note or sid in taken:
+        if not sid or not note or sid in taken or never_a_demo(s):
             continue
         new.append({"id": "yc_" + uuid.uuid4().hex[:8], "video": "", "label": "Demo video",
                     "note": note[:180], "start": 0, "end": 0, "file": "", "seconds": 0,

@@ -57,14 +57,18 @@ KINDS = {
     "rocket": "a rocket standing on its fins",
     "box": "a shipping box",
     "document": "a stack of papers (text: its title)",
-    "whiteboard": "a whiteboard on legs (text: what is written, 1 to 4 words)",
-    "sign": "a signpost (text: its words)",
+    "sheet": "a large printed page standing up, typeset sharp by the app: a report, a paper, an essay, a cheat sheet "
+             "(text: 'TITLE | the one line to highlight', e.g. 'AI 2027 | assuming no substantial deliberate slowdown'; "
+             "the title alone when no line is quoted)",
+    "newspaper": "a newspaper front page standing up, typeset sharp by the app (text: its headline, 1 to 3 words, e.g. 'DELAYED')",
+    "whiteboard": "a whiteboard on legs (text: what is written, a complete phrase of up to 8 words)",
+    "sign": "a signpost (text: its words, a complete phrase of up to 6 words)",
     "bubble": "a speech bubble, floats (text: 1 to 3 words, or empty for dots)",
     "gear": "a gear that turns",
     "lightbulb": "a light bulb (an idea)",
     "magnifier": "a magnifying glass (research, search)",
     "clock": "a clock (time)",
-    "calendar": "a desk calendar (text: a day or a month)",
+    "calendar": "a desk calendar, typeset sharp by the app (text: the date or the year it shows: '2027', 'NOV 10', 'NOV 10 2026')",
     "flag": "a flag on a pole (color: the flag; a goal, a finish)",
     "trophy": "a gold trophy (a win; text: an engraving on its plate, 1 or 2 words, or empty)",
     "shield": "a shield (security, safety)",
@@ -117,8 +121,8 @@ KIT_MODEL = {
     "monitor": "a desktop computer monitor", "server": "a server rack with blinking lights",
     "datacenter": "a data center building", "chip": "an AI computer chip", "coins": "a stack of gold coins",
     "cash": "a stack of dollar bills", "rocket": "a rocket on its launch pad", "box": "a cardboard shipping box",
-    "document": "a stack of printed documents", "gear": "a metal gear", "lightbulb": "a glowing light bulb",
-    "magnifier": "a magnifying glass", "clock": "a wall clock", "calendar": "a desk calendar",
+    "gear": "a metal gear", "lightbulb": "a glowing light bulb",
+    "magnifier": "a magnifying glass", "clock": "a wall clock",
     "flag": "a flag on a pole", "trophy": "a gold trophy cup", "shield": "a metal shield",
     "scale": "a brass balance scale", "target": "an archery target", "ladder": "a wooden ladder",
     "mountain": "a rocky mountain", "medal": "a gold medal on a ribbon",
@@ -497,7 +501,8 @@ def clean_spec(spec: dict) -> dict:
             "turn": _num(o.get("turn"), -180, 180, 0),
             "color": color if _HEX.match(color) else "",
             "label": _text(o.get("label"), 28),
-            "text": _text(o.get("text"), 90 if kind in ("chart", "scoreboard") else 80 if kind == "model" else 60 if kind == "podium" else 40),
+            "text": _text(o.get("text"), 90 if kind in ("chart", "scoreboard", "sheet") else 80 if kind == "model"
+                          else 60 if kind in ("podium", "whiteboard", "sign") else 40),
             "logo": re.sub(r"[^a-z0-9_-]", "", str(o.get("logo") or "").lower())[:30],
             "shape": o.get("shape") if o.get("shape") in SHAPES else "",
             "at": _text(o.get("at"), 80),
@@ -568,13 +573,84 @@ def _kit_text() -> str:
 
 def modelize(spec: dict) -> dict:
     """Model world: every physical kit object becomes a Meshy model with a plain, reusable name
-    (its drawn words go on its label). Graphics (plates, signs, charts, arrows, logos) stay kit."""
+    (its drawn words go on its label). Graphics (plates, signs, charts, arrows, logos) and printed
+    things (sheets, newspapers, calendars) stay kit: the app typesets them."""
     objs = []
     for o in spec.get("objects") or []:
         base = KIT_MODEL.get(o.get("kind"))
         if base:
             label = o.get("label") or (o.get("text") or "")[:28]
             o = {**o, "kind": "model", "text": base, "label": label, "color": ""}
+        objs.append(o)
+    return typeset({**spec, "objects": objs})
+
+
+# Printed matter a model was asked for (user, 2026-12-03: a Meshy newspaper read "DELAYE?", a modelled
+# forecast report was "terrible - why can't we do a large forecast sheet or chart?"): the app typesets
+# these itself, large and sharp. Meshy and the picture maker cannot spell.
+_QUOTED = re.compile(r'["\u201c]([^"\u201d]{1,60})["\u201d]')
+_IS_NEWS = re.compile(r"\b(newspaper|front page|tabloid|broadsheet)\b", re.I)
+_IS_CALENDAR = re.compile(r"\bcalendar\b", re.I)
+_IS_SHEET = re.compile(r"\b(report|essay|memo|document|documents|cheat sheet|checklist|printout|research papers?|"
+                       r"white ?paper|printed (?:paper|papers|page|pages|sheet|sheets|post|article|study|brief|forecast)|"
+                       r"contract|transcript|manuscript|briefing|leaflet|flyer|poster|press release)\b", re.I)
+_NOT_PRINT = re.compile(r"\b(laptop|monitor|screen|tablet|phone|printer|shredder|folder|binder|cabinet|desk|"
+                        r"clipboard|envelope|box|shelf|rack|robot|person|man|woman)\b", re.I)
+_ON_SCREEN = re.compile(r"\b(laptop|monitor|screen|tablet|phone|app|website)\b", re.I)     # shown on a device: the device is the thing
+_MONTHS = "jan feb mar apr may jun jul aug sep oct nov dec".split()
+_PLAIN_SHEETS = {"report", "paper", "papers", "essay", "document", "documents", "memo", "page", "pages", "sheet",
+                 "research report", "research paper", "research papers", "printout", "post", "article", "study", "brief"}
+
+
+def _calendar_text(name: str, label: str) -> str:
+    """What a calendar shows: its quoted words, else the date in its label, else the date in its name."""
+    for src in ([m.strip() for m in _QUOTED.findall(name)] + [label, name]):
+        src = (src or "").strip()
+        if not src:
+            continue
+        year = re.search(r"\b(19|20)\d\d\b", src)
+        mon = re.search(r"\b(" + "|".join(_MONTHS) + r")[a-z]*\b", src, re.I)
+        day = re.search(r"\b([0-3]?\d)(?:st|nd|rd|th)?\b(?!\d)", re.sub(r"\b(19|20)\d\d\b", " ", src))
+        if mon:
+            return " ".join(x for x in (mon.group(1)[:3].upper(), day.group(1) if day else "", year.group(0) if year else "") if x)
+        if year:
+            return year.group(0)
+    return ""
+
+
+def _sheet_title(name: str, label: str) -> str:
+    quoted = [m.strip() for m in _QUOTED.findall(name) if m.strip()]
+    if quoted:
+        return " | ".join(quoted[:2])
+    core = re.sub(r"^(a|an|the)\s+", "", name.strip(), flags=re.I)
+    core = re.sub(r"\b(printed|stack of|folded|stapled|thick|thin)\b\s*", "", core, flags=re.I)
+    core = re.split(r"\b(with|showing|titled|that|open to|on)\b", core, maxsplit=1, flags=re.I)[0].strip(" ,")
+    # Capitals for plain words only: "AI" stays "AI". A name that says nothing ("report") takes the label.
+    if not core or core.lower() in _PLAIN_SHEETS:
+        return (label or "").strip() or (core.capitalize() if core else "Report")
+    return " ".join(w if any(c.isupper() for c in w) else w.capitalize() for w in core[:40].split())
+
+
+def typeset(spec: dict) -> dict:
+    """A model that is really a printed thing becomes the typeset kit kind for it (sheet, newspaper,
+    calendar), with its words as text. Other objects are untouched; applied twice it changes nothing."""
+    objs = []
+    for o in spec.get("objects") or []:
+        kind, name, label = o.get("kind"), str(o.get("text") or ""), str(o.get("label") or "")
+        if kind == "document":
+            o = {**o, "kind": "sheet", "text": (name or label or "Report")[:90]}
+        elif kind == "model" and name and not _ON_SCREEN.search(name):
+            quoted = [m.strip() for m in _QUOTED.findall(name) if m.strip()]
+            if _IS_NEWS.search(name):
+                o = {**o, "kind": "newspaper", "text": (quoted[0] if quoted else label or "NEWS")[:40], "color": ""}
+            elif _IS_CALENDAR.search(name):
+                o = {**o, "kind": "calendar", "text": _calendar_text(name, label)[:40], "color": ""}
+            elif _IS_SHEET.search(name) and not _NOT_PRINT.search(name):
+                o = {**o, "kind": "sheet", "text": _sheet_title(name, label)[:90], "color": ""}
+            elif quoted:
+                # Any other thing asked to carry words: the thing is made without them (a model never
+                # carries letters) and the words go on its label, which the app prints.
+                o = {**o, "text": _m3d().unlettered(name)[:80], "label": (label or " ".join(quoted))[:28]}
         objs.append(o)
     return {**spec, "objects": objs}
 
@@ -613,7 +689,7 @@ PLAN THE WORLD FIRST (user, 2026-12-03: "The 3D world needs to be better planned
 - THE CAST. Plan 12 to 20 models for the whole video and reuse them with exactly the same text: the report, the calendar, the lab's rack come back whenever they are spoken about, also in a later place. Do not invent a new object for every sentence.
 - A FULL PLACE (user, 2026-12-03: the objects were "small, hard to read details, barren"; "each scene should be rich, tell the story"). A place is a model base plate about 8 wide and 5 deep: keep everything within x -4 to 4 and z -2.6 to 2.6. 4 to 7 things on it at any time, in two rows (some at the back, z -2 to -0.8; the newest and most important at the front, z 0.4 to 2), 1.6 to 2.2 apart, not one line across. Never one object alone on an empty plate.
 - THE PATH (user, same day: "move to next scene right off of camera, almost peeking so you can see the journey the story is taking"). The places stand side by side along one path; the place after the one on screen already shows at the edge of the frame. So a place's FIRST beat brings its two or three key models in at once (at "+0.1" to "+1.2"), and they tell at a glance what that place is about. The place before stays standing as its last beat left it.
-- WORDS ON THINGS. When a year, a date, a number or one or two words are the point (2027, NOV 10, 6 WEEKS, DELAYED, the report's short title), put them ON the thing: write them into the model's text in double quotes, like: a desk calendar showing "2027" in large bold digits; a newspaper with the headline "DELAYED"; a printed report titled "AI 2027". At most 3 words or 14 characters in the quotes (the model maker spells short text right and garbles long text); the exact words and figures of the script. Never ask for a blank or empty thing ("blank pages", "an empty box"), and never for a paragraph.
+- PRINTED THINGS ARE TYPESET, NOT MODELLED (user, 2026-12-03: a modelled newspaper read "DELAYE?", a modelled report was "terrible - why can't we do a large forecast sheet or chart?"). Anything whose point is its words or its numbers is one of these kinds, which the app prints large and sharp: sheet (a report, a paper, an essay: text "TITLE | the one line to highlight", the script's exact words), newspaper (text: its headline, 1 to 3 words), calendar (text: the date or year it shows), chart (its numbers), plate (a number and its caption), sign and whiteboard (a complete phrase: never cut a sentence short). Never ask for a model of a report, a paper, a newspaper, a calendar or a poster, and never put words in a model's text: models cannot spell. Never ask for a blank or empty thing.
 - A section shorter than 3 seconds is one quick beat: one new thing (or one move), no camera change beyond a small glide.
 """
 
@@ -685,8 +761,10 @@ def world_so_far(project, skip: Optional[set] = None, order: Optional[list] = No
         have = []
     # A thing asked for blank or empty is not offered again (it told nothing; see WORDS ON THINGS).
     dull = re.compile(r"\b(blank|empty)\b", re.I)
-    cast = [n for n in cast if not dull.search(n)]
-    extra = [n for n in have if n not in cast and not dull.search(n)][:60]
+    # Nor a printed thing: the app typesets those itself now (see typeset).
+    is_model = lambda n: typeset({"objects": [{"kind": "model", "text": n}]})["objects"][0]["kind"] == "model"   # noqa: E731
+    cast = [n for n in cast if not dull.search(n) and is_model(n)]
+    extra = [n for n in have if n not in cast and not dull.search(n) and is_model(n)][:60]
     if not rows and not extra:
         return ""
     out = ["THE WORLD SO FAR"]
@@ -950,6 +1028,7 @@ def payload(project, compiled: dict, n: Optional[int] = None) -> list:
     pics = _xv().pictures_of(project.data)
     import explainer_clipscene as _xc
     voiced = _xc.voices(project)
+    mw = _xv().project_look(project) == MODEL_WORLD
     out = []
     for sl in (compiled or {}).get("slides") or []:
         sid = sl.get("id")
@@ -960,6 +1039,8 @@ def payload(project, compiled: dict, n: Optional[int] = None) -> list:
                 or rec.get("src") != srcs.get(sid) or sid not in shown:
             continue
         spec = rec.get("spec") or {}
+        if mw:
+            spec = typeset(spec)          # scenes built before the app typeset printed things itself
         t0, t1 = float(sl["t0"]), float(sl["t1"])
         shift = _shift_of(sl, compiled)
         n0, n1 = t0 - shift, t1 - shift
@@ -997,7 +1078,7 @@ def payload(project, compiled: dict, n: Optional[int] = None) -> list:
                 t = when(at, prev + 0.4 if objs else t0 + 0.35)
             prev = t
             index[o["key"]] = len(objs)
-            objs.append({**{k: o.get(k) for k in ("kind", "x", "z", "lift", "size", "turn", "color", "label",
+            objs.append({**{k: o.get(k) for k in ("key", "kind", "x", "z", "lift", "size", "turn", "color", "label",
                                                    "text", "logo", "shape", "enter", "loop")}, "t": round(t, 3)})
             if o.get("kind") == "picture":
                 objs[-1]["aspect"] = round(max(1, int(pic.get("w") or 1)) / max(1, int(pic.get("h") or 1)), 4)
@@ -1042,6 +1123,8 @@ def payload(project, compiled: dict, n: Optional[int] = None) -> list:
     def same(a: dict, b: dict) -> bool:
         if a.get("kind") != b.get("kind"):
             return False
+        if a.get("key") and a.get("key") == b.get("key"):
+            return True                 # the writer repeats a thing's key while it stays (its label may change)
         if a.get("kind") == "model":
             return _m3d().key_of(a.get("text") or "") == _m3d().key_of(b.get("text") or "")
         for f in ("label", "text"):

@@ -61,6 +61,7 @@ ZOOM = 1.45
 ZOOM_PRE, ZOOM_POST = 1.1, 2.0  # recorded seconds around an action that stay zoomed
 ZOOM_EASE = 0.22                # smoothing time constant, seconds
 STEP_KINDS = ("click", "type", "key", "scroll", "nav")
+RING_HOLD = 0.4          # seconds the gold ring stays on a clicked thing
 
 PROFILE_DIR = Path(os.getenv("SCRIPTCRAFT_DEMO_PROFILE") or (Path.home() / ".scriptcraft" / "demo-browser"))
 
@@ -1141,8 +1142,10 @@ class DemoRun:
             "handovers": self.handovers}, indent=1), encoding="utf-8")
 
     def _event(self, kind: str, step: int, box: Optional[list] = None, label: str = "", t: Optional[float] = None,
-               t1: Optional[float] = None) -> None:
+               t1: Optional[float] = None, title: str = "") -> None:
         ev = {"t": round(self.recorder.now() if t is None else t, 3), "kind": kind, "step": step, "label": label[:120]}
+        if title:
+            ev["title"] = str(title)[:120]          # the page's own name, for the demo window's tab
         if box:
             ev["box"] = [round(float(v), 1) for v in box]
         if t1 is not None:
@@ -1346,6 +1349,10 @@ class DemoRun:
                 await page.click_at(x, y, box)
                 self._event("click", i, box, label)
                 self._last_click = self.events[-1]["t"]
+                # The ring marks the click, then goes: left on while the page settled, it sat over
+                # the next page's text (a link that opened an article, 2026-12-03).
+                await asyncio.sleep(RING_HOLD)
+                await page.ring_off()
                 await page.settle(SETTLE_MAX)
                 await page.ring_off()
                 return {"text": f"Clicked [{e['i']}] {label}.", "acted": True}
@@ -1373,7 +1380,7 @@ class DemoRun:
         t_click = self._last_click
         self._last_click = None
         if (before.get("url") or "") != (after.get("url") or ""):
-            self._event("nav", i, label=after.get("url") or "", t=t_click + 0.4)
+            self._event("nav", i, label=after.get("url") or "", t=t_click + 0.4, title=after.get("title") or "")
             return
         seen = {_el_key(e) for e in before.get("els") or [] if e.get("on")}
         new = [e for e in after.get("els") or [] if e.get("on") and not e.get("covered") and _el_key(e) not in seen]

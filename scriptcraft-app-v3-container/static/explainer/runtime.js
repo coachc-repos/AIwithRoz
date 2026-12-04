@@ -1318,6 +1318,9 @@
             var extra = window.XVFx ? XVFx.clipExtra(d, slides) : 0;
             var strict = t >= +d.t0 && t < +d.t1;
             var on = strict || (extra > 0.02 && t >= +d.t1 && t < +d.t1 + extra);
+            // Never behind a clip (user, 2026-12-04: "no demo placeholders behind any clips"): while any
+            // clip is on screen, on this slide or running over from the one before, the placeholder is off.
+            if (on && (clipAt(t) || clipTail(t))) on = false;
             d.el.style.display = on ? 'block' : 'none';
             if (!on) { if (window.XVFx) XVFx.clearMedia(d.el); continue; }
             if (window.XVFx) XVFx.styleMedia(d.el, d, t, strict);

@@ -332,30 +332,29 @@ def _meshy_fail(resp, what: str) -> MeshyError:
     return MeshyError(plain or f"Meshy {what} failed ({code}){': ' + msg if msg else ''}")
 
 
+_QUOTED = re.compile(r'\s*(?:(?:with (?:the|a) (?:headline|title|words?|text|label)|titled|reading|labell?ed|showing|displaying|'
+                     r'marked|that (?:says|reads)|saying)\s*)?["\u201c][^"\u201d]{0,60}["\u201d]'
+                     r'(?:\s+in (?:large|big|bold|small|clear|red|black|white)[a-z ,]*?(?:digits|letters|type|text|print))?')
+
+
+def unlettered(name: str) -> str:
+    """The thing without the words it was asked to carry: the picture maker and Meshy cannot spell
+    (user, 2026-12-04: "make sure no videos have incorrectly rendered letters"), so no model is ever
+    made with lettering. The app typesets words itself (explainer_scenes3d.typeset)."""
+    return re.sub(r"\s{2,}", " ", _QUOTED.sub("", name or "")).strip(" ,") or (name or "").strip()
+
+
 def reference_prompt(name: str, context: str = "") -> str:
     # Upright matters: Meshy keeps the pose of the picture (a Starship drawn on a diagonal came
     # out lying on its side, 2026-12-03).
-    return (f"A single {name}, shown whole as a high-end 3D product render: the entire object centred in "
+    return (f"A single {unlettered(name)}, shown whole as a high-end 3D product render: the entire object centred in "
             "the frame with a little space around it, standing upright in its natural resting position "
             "(a rocket or a tower stands straight up and down, a vehicle sits level on its wheels, a building "
             "stands on its footprint), seen from the front at a slight three-quarter angle with the camera "
             "at the object's mid-height, never tilted or diagonal. A plain pure white background, soft even "
             "studio light, true-to-life shape, proportions, materials and colours, every signature detail "
-            "sharp. Only this one object: no ground, no stand, no people, no logos, no watermark. " + _lettering(name))
-
-
-_QUOTED = re.compile(r'["\u201c]([^"\u201d]{1,40})["\u201d]')
-
-
-def _lettering(name: str) -> str:
-    """The words a thing carries (user, 2026-12-03: a blank calendar for "AI 2027" told nothing):
-    text in double quotes in its name is printed on it, large and exact; otherwise no lettering."""
-    words = [w.strip() for w in _QUOTED.findall(name or "") if w.strip()]
-    if not words:
-        return "No text or lettering anywhere on it."
-    shown = " and ".join(f'"{w}"' for w in words[:2])
-    return (f"The only lettering on it is {shown}, exactly as written here, spelled correctly, in large bold "
-            "clean type that fills its face and reads at a glance, facing the camera. No other text anywhere.")
+            "sharp. Only this one object: no ground, no stand, no people, no logos, no watermark. "
+            "No text, letters, numbers or writing anywhere on it: every page, screen, sign and label on it is blank.")
 
 
 def reference_image(name: str, context: str = "", key: str = "", client=None) -> bytes:

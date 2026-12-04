@@ -276,12 +276,23 @@ def check_payloads(p) -> None:
           "the slide and a 3D scene take the other half; a hand zoom and a small spot are as before")
 
 
+TAB_TITLE = "Timelines Update: Looks Like It Will Happen After All"
+
+
 async def _shots(p) -> dict:
     """The preview (Chrome plays the clip) and the render's base frame of s03 (the film in the tall
     spot); the demo window's measures on s02."""
     set_clips(p, [clip("c2", "s03", "right-tall", "working/media/film.mp4"),
                   clip("c3", "s02", "right", "working/media/page.mp4")])
     comp = p.compile()
+    # The recorder's run: the page it opened has a long name, which the window's tab shows on one line.
+    run = p.dir / "working" / "demo" / "20260101_000000_test"
+    run.mkdir(parents=True, exist_ok=True)
+    (p.dir / "working" / "demo" / "plan.json").write_text(json.dumps({"start_url": "https://blog.example.org", "steps": []}), encoding="utf-8")
+    (run / "events.json").write_text(json.dumps([{"t": 1.0, "kind": "nav", "step": 0, "label": "https://blog.example.org/p/x",
+                                                  "title": TAB_TITLE}]), encoding="utf-8")
+    (run / "steps.json").write_text(json.dumps([{"slide": "s02", "do": "Open the post", "say": "x", "events": [0], "actions": []}]),
+                                    encoding="utf-8")
     s03 = next(m for m in comp["slides"] if m["id"] == "s03")
     s02 = next(m for m in comp["slides"] if m["id"] == "s02")
     t, t2 = float(s03["t0"]) + 1.5, float(s02["t0"]) + 1.2
@@ -363,7 +374,7 @@ def check_frames(p) -> None:
     assert m["shown"] == "block" and not m["err"], m
     assert m["bar"] == m["win"], ("the window's bar runs across the window", m)
     assert m["tab"] == 40 and m["dots"] <= 20 and m["tabw"] <= m["win"] - 130, ("the tab is one line, inside the bar", m)
-    assert len(m["text"].split()) >= 2, ("a title of two words or more (it wrapped out of the tab)", m)
+    assert m["text"] == TAB_TITLE, ("the tab is the page's own name, in the preview too (it read \"Scroll the\")", m)
     assert m["lab"] == 160, ("the label starts on the slide's own left edge", m)
     assert m["old"] == 0, "no plain class names left on the window's parts"
     import explainer_mockup as xm

@@ -12875,6 +12875,7 @@ def explainer_preview(pid):
                          film_look=film_look, words=_xv.load_words(p), photos=_xv.photo_payloads(p),
                          articles=article_layer, emphasis=emphasis_layer,
                          demos=_xv.demo_payloads(comp, _xv.load_youtube(p.data)["clips"], "preview"),
+                         capture=_xv._page_capture(p),      # the demo window as the render draws it (its tab, its beats)
                          bookends=books, scenes3d=_xv.scenes3d_for(p, comp, film_look, n),
                          props3d=_xv.props3d_for(p, film_look))
     resp = Response(page, mimetype="text/html")

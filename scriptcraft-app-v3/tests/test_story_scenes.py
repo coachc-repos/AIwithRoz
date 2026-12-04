@@ -140,7 +140,7 @@ def check_places() -> None:
     ref = s3d._reference("model-world")
     for needle in ("PLAN THE WORLD FIRST", "The whole opening before the first chapter card is one place",
                    "Never rebuild the stage from nothing inside a place", "Plan 12 to 20 models for the whole video",
-                   "Never ask for a blank or empty thing", "WORDS ON THINGS", "THE PATH", "A FULL PLACE",
+                   "Never ask for a blank or empty thing", "PRINTED THINGS ARE TYPESET, NOT MODELLED", "THE PATH", "A FULL PLACE",
                    "in two rows"):
         assert needle in ref, needle
     # A place's sections are beats, so the old "each must stand on its own" rule is not given in Model world.
@@ -148,12 +148,18 @@ def check_places() -> None:
     assert "So each must stand on its own" not in s3d._task(row, look="model-world")
     assert "So each must stand on its own" in s3d._task(row, look="tabletop")
     js = (ROOT / APPS[0] / "static" / "explainer" / "scene3d.js").read_text(encoding="utf-8")
-    for needle in ("PLACES.push({ pos: ppos, set: set", "B.samePlace = A.nextSame = !!(A.place && A.place === B.place);",
+    for needle in ("PLACES.push({ pos: sp.at.clone(), set: null", "B.samePlace = A.nextSame = !!(A.place && A.place === B.place);",
                    "var TRAVEL_S = 1.5, BEAT_S = 1.1;", "window.__s3dTexPending = function () { return TEX_PENDING; };",
                    # The dense world (user, 2026-12-03: the scenes were "moving WAY too far"; "each scene being
                    # seen a bit off of camera"): plates side by side, the neighbours standing, things closer and larger.
-                   "var PLACE_DX = 9.6, PLACE_DZ = 3.2;", "{ mode = 'final'; t = d.sc.t1 - 0.01; on = true; }",
-                   "{ mode = 'opening'; t = d.sc.t0; on = true; }", "function spreadItems(items)", "function placeMix(cur, t)",
+                   "var PLACE_DZ = 1.6;", "{ mode = 'final'; t = d.sc.t1 - 0.01; on = true; }",
+                   "{ mode = 'opening'; t = d.sc.t0; on = true; }", "function placeMix(cur, t)",
+                   # The storyline (user, 2026-12-03: "laid down in random spots", "too close", "the camera hops
+                   # back and forth ... it should move across a storyline", "no blank backgrounds"): one line in
+                   # story order, a camera that follows it, a painted wall behind every plate; printed things typeset.
+                   "function layoutPlace(pl)", "function layoutPlaces()", "function mwCamera(d, t)", "function beatStops(d)",
+                   "function backdropTex(setting, PW)", "window.__s3dLayout = function () {",
+                   "        sheet: function (o) {", "        newspaper: function (o) {", "function wrapFit(g, text, x, y, maxW",
                    "var MW_THING = 1.3, MW_GRAPHIC = 0.78;",
                    # A paused preview draws the frame again when a model's picture arrives (pale boxes, 2026-12-03).
                    "if (window.__xvRepaint) window.__xvRepaint();"):
@@ -175,21 +181,29 @@ def check_world_so_far() -> None:
     spec = s3d.clean_spec({**DESK, "place": "desk", "objects": [
         o("cal", "model", 0.0, 0.5, 1.3, "2027", 'a desk calendar showing "2027" in large bold digits', "+0.1"),
         o("old", "model", 2.0, 0.5, 1.0, "", "a 2027 wall calendar with blank month pages", "+0.4"),
+        o("clk", "model", 3.5, 0.5, 1.0, "", "a brass countdown clock on a desk", "+0.6"),
         o("pl", "plate", -2.0, 0.0, 1.0, "", "6 | WEEKS", "+1")]})
     p.data["scenes3d"] = {"s02": {"src": srcs["s02"], "spec": spec}}
     w = s3d.world_so_far(p, skip={"s03"})
     assert '<built id="s02" place="desk" setting="desk">' in w and 'cal: model "a desk calendar showing "2027" in large bold digits"' in w
-    assert '- a desk calendar showing "2027" in large bold digits' in w and "use its text EXACTLY" in w
+    assert "- a brass countdown clock on a desk" in w and "use its text EXACTLY" in w
     assert "- a 2027 wall calendar with blank month pages" not in w, "a blank thing is not offered again"
+    assert '- a desk calendar showing "2027" in large bold digits' not in w, "a printed thing is typeset, not a model to reuse"
     assert s3d.world_so_far(p, skip={"s02"}).count("<built") == 0
     task = s3d._task([{"id": "s03", "kind": "scene", "n0": 0.0, "n1": 4.0, "spoken": "x", "raw": "<div></div>"}],
                      look="model-world", world=w)
     assert task.index("THE WORLD SO FAR") < task.index("THE STAGE")
     src = (ROOT / APPS[0] / "explainer_scenes3d.py").read_text(encoding="utf-8")
     assert 'world = world_so_far(project, skip=waiting, order=order) if look == MODEL_WORLD else ""' in src
-    ref = m3d.reference_prompt('a desk calendar showing "2027" in large bold digits')
-    assert 'The only lettering on it is "2027", exactly as written here' in ref and "No other text anywhere." in ref
-    assert m3d.reference_prompt("a server rack with dimmed lights").endswith("No text or lettering anywhere on it.")
+    # No model is ever made with letters on it (user, 2026-12-04: "make sure no videos have incorrectly
+    # rendered letters"): the words asked for are taken out of what the picture maker is told to draw.
+    ref = m3d.reference_prompt('a coffee mug that says "BOSS"')
+    assert ref.startswith("A single a coffee mug, shown whole") and "BOSS" not in ref
+    assert ref.endswith("No text, letters, numbers or writing anywhere on it: every page, screen, sign and label on it is blank.")
+    assert m3d.unlettered('a desk calendar showing "2027" in large bold digits') == "a desk calendar"
+    assert m3d.unlettered("a server rack with dimmed lights") == "a server rack with dimmed lights"
+    mug = s3d.typeset({"objects": [{"key": "m", "kind": "model", "text": 'a coffee mug that says "BOSS"', "label": ""}]})["objects"][0]
+    assert (mug["kind"], mug["text"], mug["label"]) == ("model", "a coffee mug", "BOSS"), mug
     assert m3d.key_of('a desk calendar showing "2027" in large bold digits') == "a-desk-calendar-showing-2027-in-large-bold-digits"
     # A long video is built a stretch at a time, each stretch given what the stretch before built.
     q = ts.FakeProject(ts.RAW)
@@ -216,13 +230,56 @@ def check_world_so_far() -> None:
     assert asked == [(["s02"], False), (["s03"], True)], asked
     assert out["made"] == ["s02", "s03"] and set(q.data["scenes3d"]) == {"s02", "s03"}
     print("ok    a build of a few sections is given the world so far (places, things, the cast to reuse exactly, "
-          "blank things left out); a long build goes a stretch at a time on the world so far; words in quotes "
-          "are printed on the thing")
+          "blank things left out); a long build goes a stretch at a time on the world so far; no model is "
+          "made with letters on it")
+
+
+def check_typeset() -> None:
+    """Printed things are typeset by the app (user, 2026-12-03: a modelled newspaper's headline was
+    "mangled", a modelled report "terrible - why can't we do a large forecast sheet or chart?"), and a
+    thing keeps its place in the story while its label changes (the same key is the same thing)."""
+    def m(text, label="", key="k"):
+        return {"key": key, "kind": "model", "text": text, "label": label, "color": "#ffffff"}
+    got = s3d.typeset({"objects": [
+        m('a folded newspaper with the headline "DELAYED"'), m("a printed AI forecast report with one highlighted line", "The forecast"),
+        m("a 2027 desk calendar with one date circled in red", "2027"), m("a desk calendar open to November 10", "Nov 10, 2026"),
+        m('a printed cheat sheet titled "CHEAT SHEET"'), m("a printed research report with a yellow highlighted line", "The authors"),
+        m("an open laptop showing a line chart of forecast dates"), m("a server rack with dimmed lights"),
+        {"key": "d", "kind": "document", "text": "Lease", "label": "Lease"}]})
+    assert [(x["kind"], x["text"]) for x in got["objects"]] == [
+        ("newspaper", "DELAYED"), ("sheet", "AI Forecast Report"), ("calendar", "2027"), ("calendar", "NOV 10 2026"),
+        ("sheet", "CHEAT SHEET"), ("sheet", "The authors"), ("model", "an open laptop showing a line chart of forecast dates"),
+        ("model", "a server rack with dimmed lights"), ("sheet", "Lease")], got["objects"]
+    assert s3d.typeset(got) == got, "applied twice it changes nothing"
+    assert s3d.modelize({"objects": [{"key": "c", "kind": "calendar", "text": "2027", "label": ""}]})["objects"][0]["kind"] == "calendar"
+    assert s3d.clean_spec({**DESK, "objects": [o("b", "whiteboard", 0, 0, 1, "", "assuming no substantial deliberate slowdown at all", "+0.1")]}
+                          )["objects"][0]["text"] == "assuming no substantial deliberate slowdown at all", "a board keeps its whole phrase"
+    # A scene built before (a modelled report) is typeset when it plays; the same key in the next beat is carried.
+    p = ts.FakeProject(ts.RAW)
+    p.data["film_look"] = "model-world"
+    p.data["scenes3d_pick"] = {"s02": "scene", "s03": "scene"}
+    srcs = s3d.scene_sources(p)
+    rep = "a printed AI forecast report with one highlighted line"
+    a = {**DESK, "place": "desk", "objects": [o("report", "model", 0, 0.5, 1.2, "The forecast", rep, "+0.1")]}
+    b = {**DESK, "place": "desk", "objects": [o("report", "model", 0, 0.5, 1.2, "Nov 10 update", rep, "+0.1")]}
+    p.data["scenes3d"] = {"s02": {"src": srcs["s02"], "spec": s3d.clean_spec(a)}, "s03": {"src": srcs["s03"], "spec": s3d.clean_spec(b)}}
+    sc = s3d.payload(p, p.compile())
+    assert [x["objects"][0]["kind"] for x in sc] == ["sheet", "sheet"] and sc[0]["objects"][0]["text"] == "AI Forecast Report"
+    assert sc[1]["objects"][0].get("carry") == 0, "the report is one thing through both beats, whatever its label says"
+    js = (ROOT / APPS[0] / "static" / "explainer" / "scene3d.js").read_text(encoding="utf-8")
+    assert "lines = lines.slice(0, 3);" not in js, "a board never drops its last words"
+    # Nothing moves into its neighbour (user, 2026-12-04: "no 3D model merge / bleed / overlap").
+    for needle in ("var MOVE_SIDE = 0.1, MOVE_GROW = 1.1;", "m.x = sx + clamp(((+m.x || 0) - ox) * 0.2, -MOVE_SIDE, MOVE_SIDE);",
+                   "th.rr = clamp(th.r * (grows ? MOVE_GROW : 1) + (grows ? MOVE_SIDE : 0), 0.5, 1.8);",
+                   "* ease(uu, 0, 0.2) * (1 - ease(uu, 0.8, 1));"):
+        assert needle in js, needle
+    print("ok    printed things are typeset (a sheet, a newspaper, a calendar with its date; a laptop stays a model); "
+          "a board keeps its whole phrase; the same key is the same thing from beat to beat")
 
 
 def check_render(sc: list) -> None:
     js = (ROOT / APPS[0] / "static" / "explainer" / "scene3d.js").read_text(encoding="utf-8")
-    for needle in ("function buildSet(setting)", "function poseAt(it, t)", "var PLATE_W = 9.2, PLATE_D = 6.4;", "it.carry = from;",
+    for needle in ("function buildSet(setting, wide)", "function poseAt(it, t)", "var PLATE_W = 9.2, PLATE_D = 6.4;", "it.carry = from;",
                    "if (LOOK === 'model-world' && !d.samePlace) r.eye.y += 0.35 * Math.sin(Math.PI * u);", "function mapTex()",
                    "function notebookTex()", "var shot = (ks[k] && ks[k].shot) || 'wide'"):
         assert needle in js, needle
@@ -250,8 +307,20 @@ def check_render(sc: list) -> None:
                 png = await ch.frame(t)
                 out[k] = (Image.open(io.BytesIO(png)).convert("RGB"), json.loads(await ch.evaluate(
                     "JSON.stringify({err: window.__err || '', scene: (window.__review || {}).scene})")))
+            out["layout"] = json.loads(await ch.evaluate("JSON.stringify(window.__s3dLayout())"))
         return out
     shots = asyncio.run(go())
+    layout = shots.pop("layout")
+    # The storyline: each place's things stand in one line in the order they come into the story, each
+    # with room of its own; the next place starts where this one ends.
+    assert [pl["setting"] for pl in layout] == ["desk", "map"], layout
+    for pl in layout:
+        line = sorted(pl["things"], key=lambda th: th["x"])
+        assert [th["t"] for th in line] == sorted(th["t"] for th in line), ("in story order, left to right", line)
+        for a, b in zip(line, line[1:]):
+            assert b["x"] - a["x"] >= a["r"] + b["r"] + 0.2, ("room between neighbours", a, b)
+        assert pl["w"] >= line[-1]["x"] - line[0]["x"] + line[0]["r"] + line[-1]["r"], "the plate is as long as its line"
+    assert layout[1]["x"] - layout[0]["x"] < 12, ("the next place starts where the first ends, not far off", layout)
     for k, (img, info) in shots.items():
         img.save(folder / f"{k}.png")
         assert not info["err"], info
@@ -266,10 +335,15 @@ def check_render(sc: list) -> None:
     t = shots["travel"][0]
     assert share(t, wood) > 0.02 and share(t, green) > 0.02, ("the desk runs on into the map", share(t, wood), share(t, green))
     # The dense world: while the desk scene plays, the map (the next place) already shows at the edge of the frame.
-    # (the opening wide shot; a close-up on one thing does not show it)
+    # (the opening shot; a close-up on one thing does not show it)
     w = shots["wide"][0]
     peek = w.crop((int(w.width * 0.6), 0, w.width, w.height))
-    assert share(peek, green) > 0.01 and share(w, wood) > 0.3, ("the next place peeks into the frame", share(peek, green))
+    assert share(peek, green) > 0.01 and share(w, wood) > 0.2, ("the next place peeks into the frame", share(peek, green))
+    # No blank background (user, 2026-12-03): the wall behind the desk is painted (shelves, a window, a
+    # pinboard), so the top of the frame is many colours, not one.
+    from PIL import ImageStat
+    top = w.crop((0, 0, w.width, int(w.height * 0.22))).resize((96, 24))
+    assert len(set(top.quantize(24).getdata())) >= 6 and max(ImageStat.Stat(top).stddev) > 12, "the backdrop is not one flat colour"
     print(f"ok    a real render: the desk scene with the map beside it at the edge of the frame, the camera gliding "
           f"over the desk's edge onto the map, the map scene; no page error ({folder})")
 
@@ -279,5 +353,6 @@ if __name__ == "__main__":
     sc = check_payload()
     check_places()
     check_world_so_far()
+    check_typeset()
     check_render(sc)
     print("PASS  story scenes in one world")

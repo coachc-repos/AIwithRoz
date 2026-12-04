@@ -94,7 +94,14 @@ def check_scene(xm) -> None:
     ]
     slide = _slide(1, kind="demo", demo="Create a bot", t0=10, t1=22)
     scene = xm.scene_for_slide(slide, steps, events, {"start_url": "https://bothub.example/app"})
-    assert scene["title"] == "Bothub"
+    # The tab (user, 2026-12-03: "Scroll the" was "incorrect"): the site, until the recording opens a page;
+    # then the page's own title, or the words of the link that opened it. Never words cut from the note.
+    assert scene["title"] == "bothub.example"
+    nav = [{"kind": "nav", "t": 2.0, "step": 0, "label": "https://bothub.example/bots/new", "title": "New bot - Bothub"}]
+    assert xm.scene_for_slide(slide, steps, events + nav, {"start_url": "https://bothub.example/app"})["title"] == "New bot - Bothub"
+    linked = [dict(steps[0], actions=[{"tool": "click", "loc": {"name": "Create your first bot"}}])] + steps[1:]
+    assert xm.scene_for_slide(slide, linked, events + [dict(nav[0], title="")], {})["title"] == "Create your first bot"
+    assert xm.scene_for_slide(slide, steps, events, {})["title"] == "Demo"
     assert scene["t0"] == 10 and scene["t1"] == 22
     assert len(scene["beats"]) >= 3
     kinds = [b["kind"] for b in scene["beats"]]
