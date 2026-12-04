@@ -39,6 +39,25 @@ def main() -> None:
     assert "await asyncio.sleep(RING_HOLD)\n                await page.ring_off()\n                await page.settle(SETTLE_MAX)" in demo, \
         "the click ring goes off before the page settles (it sat over the next page's text)"
     assert 'title=after.get("title") or ""' in demo and 'ev["title"] = str(title)[:120]' in demo
+    # A recording made before this fix: the frames where a click's ring overstays are left out when its clips are made again.
+    import explainer_demo as xd
+    from PIL import Image, ImageDraw
+    import tempfile
+    run = Path(tempfile.mkdtemp(prefix="ring-"))
+    (run / "frames").mkdir()
+    box = [400.0, 300.0, 300.0, 60.0]
+    frames = []
+    for i in range(12):
+        t = round(0.1 * i, 2)
+        im = Image.new("RGB", (xd.VIEW_W, xd.VIEW_H), (250, 250, 250) if t < 0.55 else (235, 238, 245))
+        if 0.25 <= t <= 0.95:                    # the ring: on from just before the click (0.5 s) until the page settled
+            ImageDraw.Draw(im).rectangle([box[0] - 6, box[1] - 6, box[0] + box[2] + 6, box[1] + box[3] + 6], outline=xd.RING_RGB, width=3)
+        im.save(run / "frames" / f"f{i:03d}.jpg", quality=90)
+        frames.append([t, f"f{i:03d}.jpg"])
+    events = [{"t": 0.5, "kind": "click", "step": 0, "label": "a link", "box": box}]
+    kept = [t for t, _n in xd.drop_stale_rings(run, frames, events)]
+    assert kept == [0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 1.0, 1.1], ("the ring marks the click, then its frames are left out until it is gone", kept)
+    assert xd.drop_stale_rings(run, frames, []) == frames and xd.RING_HOLD <= 0.15
     # The preview itself never draws a placeholder while a clip is on screen (on that slide, or one
     # still running over from the slide before).
     rt = (ROOT / APPS[0] / "static" / "explainer" / "runtime.js").read_text(encoding="utf-8")

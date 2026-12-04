@@ -2545,7 +2545,8 @@
             var nr = Math.floor((PW / 2 - 0.3) / 0.54);
             for (k = -nr; k <= nr; k++) {
                 var ring = setMesh(new T.TorusGeometry(0.13, 0.025, 8, 18), '#8e959c', 0.35, 0.8);
-                ring.position.set(k * 0.54, 0.1, -PLATE_D / 2);
+                ring.rotation.y = Math.PI / 2;               // through the page's edge, not flat against it
+                ring.position.set(k * 0.54, 0.02, -PLATE_D / 2 + 0.06);
                 g.add(ring);
             }
         }
@@ -4426,6 +4427,7 @@
                 A.cutOut = cut;
                 B.cutIn = cut;
                 B.joinIn = A;
+                A.joinOut = B;
                 B.samePlace = A.nextSame = !!(A.place && A.place === B.place);
                 // The same thing in both scenes travels over (the truck drives on to the next place).
                 B.items.forEach(function (it) {
@@ -4726,12 +4728,12 @@
                 inner.position.set(0, 0, 0);
                 inner.rotation.set(0, 0, 0);
                 inner.scale.set(1, 1, 1);
-                var p = it.carry || it.pre ? 1 : arrive(t, te, te + 0.62);
+                var p = it.carry || it.pre ? 1 : arrive(t, te, te + (LOOK === 'model-world' ? 0.9 : 0.62));
                 if (it.pre && mode === 'live') {
-                    // It was already standing there: a small hop on its words.
-                    var hop = clamp((t - te) / 0.42, 0, 1);
-                    inner.position.y = 0.16 * Math.sin(hop * Math.PI);
-                    var hs = 1 + 0.07 * Math.sin(hop * Math.PI);
+                    // It was already standing there: a small, soft hop on its words.
+                    var hop = ease(t, te, te + 0.7);
+                    inner.position.y = 0.13 * Math.sin(hop * Math.PI);
+                    var hs = 1 + 0.05 * Math.sin(hop * Math.PI);
                     inner.scale.set(hs, hs, hs);
                 } else if (LOOK === 'popup') {
                     inner.rotation.x = -1.35 * (1 - p);
@@ -4810,11 +4812,12 @@
     // label (a bubble floating over a bot included), side to side, sits
     // inside the frame with a margin. Null when there is nothing to frame.
     var FIT_V = 0.84, FIT_H = 0.9;
-    function fitPose(d, items, yaw, el, aspect) {
+    function fitPose(d, items, yaw, el, aspect, rest) {
         var pts = [];
         items.forEach(function (it) {
-            var x = it.holder.position.x, z = it.holder.position.z, r = it.r || 0.5;
-            [it.base || 0, it.top + (it.o.label ? 0.6 : 0.15)].forEach(function (y) {
+            var x = rest ? it.p0.x : it.holder.position.x, z = rest ? it.p0.z : it.holder.position.z, r = it.r || 0.5;
+            var lo = rest ? it.p0.lift : (it.base || 0), hi = rest ? it.p0.lift + it.h * it.p0.size : it.top;
+            [lo, hi + (it.o.label ? 0.6 : 0.15)].forEach(function (y) {
                 [[-r, 0], [r, 0], [0, -r], [0, r]].forEach(function (o) {
                     pts.push(d.root.localToWorld(new T.Vector3(x + o[0], y, z + o[1])));
                 });
@@ -4866,6 +4869,15 @@
     }
     var TRAVEL_S = 1.5, BEAT_S = 1.1;      // a glide to the next place (it is right beside this one); to the next beat in a place
     function sceneCamera(d, t) {
+        if (LOOK === 'model-world' && d.place) {
+            var m = mwCamera(d, t), first = camRun(d)[0].d;
+            if (first.sc.t1 - first.sc.t0 >= 4) {
+                // In from a slide: the camera cranes down onto the run's first scene, easing to rest.
+                var cr = 1 - ease(t, first.sc.t0, first.sc.t0 + 2.4);
+                if (cr > 0) m.eye.add(new T.Vector3(0, 5.5 * cr, 4 * cr));
+            }
+            return m;
+        }
         var r = sceneCameraOwn(d, t);
         var travel = travelOf(d);
         if (d.joinIn && t < d.cutIn + travel) {
@@ -4911,22 +4923,40 @@
             var last = ks.length ? d.items[ks[ks.length - 1].focus] : null;
             fresh = last ? [last] : d.items.slice();
         }
-        var stops = [{ t: d.sc.t0, items: withKids(fresh), shot: (ks[0] && ks[0].shot) || 'wide' }];
+        // The opening shot is on what opens the beat; a thing that comes in later gets the camera
+        // when it comes (a little before its cue), so a long beat moves along its line step by step
+        // and never has to rush from one end to the other.
+        fresh.sort(function (a, b) { return a.t - b.t; });
+        var opening = fresh.filter(function (it) { return it.t <= d.sc.t0 + 2.6; });
+        if (!opening.length) opening = fresh.slice(0, 1);
+        var stops = [{ t: d.sc.t0, items: opening.slice(), shot: (ks[0] && ks[0].shot) || 'wide' }];
+        fresh.forEach(function (it) {
+            if (opening.indexOf(it) >= 0) return;
+            var last = stops[stops.length - 1], at = it.t - 0.35;
+            if (at - last.t < 2.0 || d.sc.t1 - at < 1.0) { if (last.items.indexOf(it) < 0) last.items.push(it); return; }
+            stops.push({ t: at, items: [it], shot: 'wide' });
+        });
+        // The writer's close-ups, where no arrival already moved the camera around then.
         if (d.sc.t1 - d.sc.t0 >= 5) {
             ks.forEach(function (k, i) {
                 var it = k.focus >= 0 ? d.items[k.focus] : null;
-                if (!i || !it || k.t - stops[stops.length - 1].t < 2.4 || d.sc.t1 - k.t < 1.2) return;
-                stops.push({ t: k.t, items: withKids([it]), shot: k.shot || 'wide' });
+                if (!i || !it || d.sc.t1 - k.t < 1.2) return;
+                if (stops.some(function (st) { return Math.abs(st.t - k.t) < 2.4; })) return;
+                stops.push({ t: k.t, items: [it], shot: k.shot || 'wide' });
             });
         }
+        stops.sort(function (a, b) { return a.t - b.t; });
+        stops.forEach(function (st) { st.items = withKids(st.items); });
         return stops;
     }
+    // A shot's pose is fixed: where its things REST and the box the scene plays in, never what this
+    // frame's animation happens to show (the camera jumped each time a thing popped in, 2026-12-04).
     function stopPose(d, st) {
         var sp = stage.spot, shot = st.shot || 'wide';
         var el = shot === 'hero' ? 0.3 : shot === 'close' ? 0.46 : shot === 'top' ? 0.82 : MW_EL;
-        var yaw = sp.yaw + MW_YAW, asp = VIEW[2] / Math.max(1, VIEW[3]);
-        var live = st.items.filter(function (it) { return it.holder.visible; });
-        var fit = fitPose(d, live.length ? live : st.items, yaw, el, asp);
+        var yaw = sp.yaw + MW_YAW, b = d.sc.box, asp = b && b.length === 4 ? b[2] / Math.max(1, b[3]) : 16 / 9;
+        d.root.updateMatrixWorld(true);
+        var fit = fitPose(d, st.items, yaw, el, asp, true);
         if (!fit) return { target: d.root.position.clone(), dist: sp.dist, el: el, yaw: yaw };
         // Never tighter than the thing and a neighbour on each side.
         var half = (MW_HALF[shot] || 3.2) * sp.s / (Math.tan(stage.fov * Math.PI / 360) * asp);
@@ -4934,23 +4964,64 @@
         target.x += 0.5 * sp.s;                              // a look ahead, along the line
         return { target: target, dist: Math.max(fit.dist * 1.22, half), el: el, yaw: yaw };
     }
+    // ---- One continuous path (user, 2026-12-04: "a camera jerk ... make sure there are NO jerks
+    // moving forward"). The scenes that play back to back are one run of shots, each with a fixed
+    // pose and a time span. The camera is the average of those poses under a smooth window in time
+    // (CAM_SMOOTH seconds each side), worked out exactly, not sampled: a pose comes in and goes out
+    // with the window, so position and speed never jump, however short the beats are. The slow
+    // push and drift inside a shot go through the same average.
+    var CAM_SMOOTH = 1.1;
+    function camRun(d) {
+        if (d.run) return d.run;
+        var first = d, segs = [], x;
+        while (first.joinIn) first = first.joinIn;
+        for (x = first; x; x = x.joinOut) {
+            var a = x.cutIn != null ? x.cutIn : x.sc.t0, b = x.cutOut != null ? x.cutOut : x.sc.t1;
+            var st = x.stops || (x.stops = beatStops(x));
+            st.forEach(function (stop, i) {
+                var t0 = i ? Math.max(a, stop.t) : a, t1 = st[i + 1] ? Math.min(b, st[i + 1].t) : b;
+                if (t1 > t0 + 0.01) segs.push({ d: x, st: stop, t0: t0, t1: t1 });
+            });
+        }
+        for (x = first; x; x = x.joinOut) x.run = segs;
+        return segs;
+    }
+    // How much of the smooth window (centred on t) lies before time x: 0..1, smooth.
+    function camCdf(x, t) {
+        var u = clamp((x - t) / CAM_SMOOTH, -1, 1);
+        return 0.5 + u / 2 + Math.sin(Math.PI * u) / (2 * Math.PI);
+    }
     function mwCamera(d, t) {
-        var sp = stage.spot, st = d.stops || (d.stops = beatStops(d)), k = 0;
-        for (var i = 0; i < st.length; i++) if (t >= st[i].t) k = i;
-        d.root.updateMatrixWorld(true);
-        var cur = stopPose(d, st[k]), prev = k > 0 ? stopPose(d, st[k - 1]) : cur;
-        var u = k > 0 ? ease(t, st[k].t, st[k].t + 1.5) : 1;
-        var target = prev.target.clone().lerp(cur.target, u);
-        var end = st[k + 1] ? st[k + 1].t : d.sc.t1;
-        var bu = clamp((t - st[k].t) / Math.max(0.8, end - st[k].t), 0, 1);
-        var dist = lerp(prev.dist, cur.dist, u) * (1 - 0.04 * bu) * (1 + 0.012 * Math.sin(t * 0.21));
-        var el = lerp(prev.el, cur.el, u) + 0.018 * Math.sin(t * 0.23);
-        var yaw = lerp(prev.yaw, cur.yaw, u) + 0.025 * Math.sin(t * 0.19 + 0.7);
-        target.x += 0.3 * sp.s * bu;                         // a slow drift along the line through the beat
-        target.y -= 0.045 * dist;                            // the things sit above the caption
+        var sp = stage.spot, segs = camRun(d), n = segs.length;
+        var tx = 0, ty = 0, tz = 0, dist = 0, el = 0, yaw = 0, wsum = 0;
+        for (var i = 0; i < n; i++) {
+            var g = segs[i];
+            // The first shot also stands for the time before the run, the last for the time after it.
+            var w = (i === n - 1 ? 1 : camCdf(g.t1, t)) - (i === 0 ? 0 : camCdf(g.t0, t));
+            if (w <= 1e-6) continue;
+            var P = g.st.pose || (g.st.pose = stopPose(g.d, g.st));
+            var bu = clamp((t - g.t0) / Math.max(0.8, g.t1 - g.t0), 0, 1);
+            tx += w * (P.target.x + 0.3 * sp.s * bu); ty += w * P.target.y; tz += w * P.target.z;
+            dist += w * P.dist * (1 - 0.04 * bu); el += w * P.el; yaw += w * P.yaw;
+            wsum += w;
+        }
+        if (!(wsum > 0)) return { eye: stage.cam.position.clone(), at: d.root.position.clone() };
+        tx /= wsum; ty /= wsum; tz /= wsum; dist /= wsum; el /= wsum; yaw /= wsum;
+        // A slow breath, on the video's own clock (it never restarts).
+        dist *= 1 + 0.012 * Math.sin(t * 0.21);
+        el += 0.018 * Math.sin(t * 0.23);
+        yaw += 0.025 * Math.sin(t * 0.19 + 0.7);
+        var target = new T.Vector3(tx, ty - 0.045 * dist, tz);          // the things sit above the caption
         return { eye: new T.Vector3(target.x + dist * Math.sin(yaw) * Math.cos(el), target.y + dist * Math.sin(el),
                                     target.z + dist * Math.cos(yaw) * Math.cos(el)), at: target };
     }
+    // The camera at time t of the scene playing then, for the checks: [eye x, y, z, at x, y, z] or null.
+    window.__s3dCamera = function (t) {
+        var cur = dioramas.length ? sceneState(t) : null;
+        if (!cur || !stage.spot) return null;
+        var c = sceneCamera(cur.d, t);
+        return [c.eye.x, c.eye.y, c.eye.z, c.at.x, c.at.y, c.at.z];
+    };
     function sceneCameraOwn(d, t) {
         if (LOOK === 'model-world' && d.place) return mwCamera(d, t);
         var sp = stage.spot, ks = d.sc.camera || [];
@@ -5414,6 +5485,130 @@
         };
     }
 
+    // ---- 🎦 The movie screen (user, 2026-12-04: "put the article, clip, presenter, or image on a movie
+    // screen just off center with 3D elements around it like people watching"). While a slide has a
+    // part on the screen spot, the frame is a theatre: the screen faces the camera, so it is exactly
+    // the spot's rectangle (the part shows there as in any spot); red curtains stand beside it and
+    // rows of people sit below it, never over it. Their heads move a little and the screen's light
+    // flickers on them.
+    var CINEMAS = CFG.cinema || [], cine = null;
+    function cinemaAt(t) {
+        for (var i = 0; i < CINEMAS.length; i++) if (t >= +CINEMAS[i].t0 && t < +CINEMAS[i].t1) return CINEMAS[i];
+        return null;
+    }
+    function buildCinema(box) {
+        var FOV = 34, Z = 20, th = Math.tan(FOV * Math.PI / 360), k = Z * th / 540;        // k: world units per pixel on the screen's plane
+        var sc = new T.Scene(), r = seeded(1895);
+        sc.background = setColor('#06070b');
+        var cam = new T.PerspectiveCamera(FOV, 1920 / 1080, 0.1, 140);
+        cam.position.set(0, 0, 0);
+        cam.lookAt(0, 0, -1);
+        var px = function (x) { return (x - 960) * k; }, py = function (y) { return (540 - y) * k; };
+        var L = box[0], Tp = box[1], R = box[0] + box[2], B = box[1] + box[3];
+        var cx = px((L + R) / 2), cy = py((Tp + B) / 2), w = box[2] * k, h = box[3] * k;
+        sc.add(new T.AmbientLight(0x93a4c8, 0.42));
+        var glow = new T.PointLight(0xdfe8ff, 2.4, 70, 1.1);
+        glow.position.set(cx, cy, -Z + 2.5);
+        sc.add(glow);
+        var house = new T.DirectionalLight(0x7c8cb8, 0.5);                                  // a faint house light, so the backs read
+        house.position.set(-3, 7, 5);
+        sc.add(house);
+        var add = function (mesh, x, y, z) { mesh.position.set(x, y, z); sc.add(mesh); return mesh; };
+        // The wall, the screen's dark face (what shows before the picture, and beside a narrow one) and its frame.
+        add(setMesh(new T.PlaneGeometry(90, 50), '#0c0e15', 1), 0, 0, -Z - 0.4);
+        add(new T.Mesh(new T.PlaneGeometry(w, h), new T.MeshBasicMaterial({ color: 0x020308 })), cx, cy, -Z);
+        var f = 12 * k;
+        [[cx, py(Tp) + f / 2, w + 2 * f, f], [cx, py(B) - f / 2, w + 2 * f, f], [px(L) - f / 2, cy, f, h], [px(R) + f / 2, cy, f, h]].forEach(function (q) {
+            add(setMesh(new T.BoxGeometry(q[2], q[3], 0.3), '#2a2e38', 0.6, 0.2), q[0], q[1], -Z + 0.05);
+        });
+        // The screen's light on the wall around it.
+        var halo = new T.Mesh(new T.PlaneGeometry(w * 1.5, h * 1.7), new T.MeshBasicMaterial({
+            map: texCanvas(256, 256, function (g) {
+                var q = g.createRadialGradient(128, 128, 30, 128, 128, 128);
+                q.addColorStop(0, 'rgba(150,175,235,0.55)'); q.addColorStop(1, 'rgba(150,175,235,0)');
+                g.fillStyle = q; g.fillRect(0, 0, 256, 256);
+            }), transparent: true, depthWrite: false, blending: T.AdditiveBlending }));
+        add(halo, cx, cy, -Z - 0.2);
+        // Red curtains beside the screen and a valance over it, in folds.
+        var folds = function (dark) {
+            return texCanvas(512, 256, function (g, W, H) {
+                for (var x = 0; x < W; x++) {
+                    var v = 0.5 + 0.5 * Math.sin(x / W * Math.PI * 2 * 9), c = dark ? 0.6 : 1;
+                    g.fillStyle = 'rgb(' + Math.round((70 + 78 * v) * c) + ',' + Math.round((10 + 14 * v) * c) + ',' + Math.round((18 + 20 * v) * c) + ')';
+                    g.fillRect(x, 0, 1, H);
+                }
+                var q = g.createLinearGradient(0, 0, 0, H);
+                q.addColorStop(0, 'rgba(0,0,0,0.5)'); q.addColorStop(0.3, 'rgba(0,0,0,0)'); q.addColorStop(1, 'rgba(0,0,0,0.55)');
+                g.fillStyle = q; g.fillRect(0, 0, W, H);
+            });
+        };
+        var drape = function (x0, x1, y0, y1, dark) {
+            var m = new T.Mesh(new T.PlaneGeometry(Math.abs(x1 - x0), Math.abs(y1 - y0)),
+                               new T.MeshStandardMaterial({ map: folds(dark), roughness: 0.95 }));
+            return add(m, (x0 + x1) / 2, (y0 + y1) / 2, -Z + 0.5);
+        };
+        drape(px(-80), px(L - 30), py(1120), py(-40), false);
+        drape(px(R + 30), px(2000), py(1120), py(-40), false);
+        drape(px(-80), px(2000), py(Tp - 24), py(-60), true);
+        // The floor falls away from the screen toward the camera.
+        var floor = setMesh(new T.PlaneGeometry(60, 40), '#0d0f14', 1);
+        floor.rotation.x = -Math.PI / 2 + 0.12;
+        add(floor, 0, py(B + 40) - 1.6, -Z / 2);
+        // Rows of seats with people in them, seen from behind. Each row's heads end below the
+        // screen's bottom edge, the nearer rows lower and larger.
+        var heads = [];
+        var SEAT = ['#3d0f18', '#3a0d15', '#44121c'], COAT = ['#2a2f3a', '#3a2f2a', '#1f2a33', '#40343c', '#2d3a2f', '#33363d', '#4a3a2c'],
+            HAIR = ['#15110e', '#2b1d14', '#4a3320', '#1b1b1f', '#6b5a45', '#2f2f35', '#8a6f4e', '#3a2a22'];
+        [[16.2, B + 20], [12.6, B + 58], [9.6, B + 104], [7.0, B + 160]].forEach(function (row, ri) {
+            var d = row[0], top = -(row[1] - 540) / 540 * d * th, half = d * th * (16 / 9) + 1.4, pitch = 1.32;
+            for (var x = -half + (ri % 2 ? pitch / 2 : 0); x <= half; x += pitch) {
+                var seat = setMesh(new T.BoxGeometry(1.08, 1.5, 0.18), SEAT[Math.floor(r() * 3) % 3], 0.9);
+                add(seat, x, top - 0.52 - 0.75, -d);
+                var cap = setMesh(new T.CylinderGeometry(0.09, 0.09, 1.08, 10), '#4a141f', 0.8);
+                cap.rotation.z = Math.PI / 2;
+                add(cap, x, top - 0.52, -d);
+                if (r() < 0.13) continue;                                          // an empty seat
+                var tall = (r() - 0.5) * 0.16, lean = (r() - 0.5) * 0.16;
+                var sh = setMesh(new T.CapsuleGeometry(0.2, 0.52, 6, 12), COAT[Math.floor(r() * COAT.length) % COAT.length], 0.85);
+                sh.rotation.z = Math.PI / 2;
+                add(sh, x + lean, top - 0.6 + tall, -d + 0.14);
+                var head = setMesh(new T.SphereGeometry(0.245, 20, 14), HAIR[Math.floor(r() * HAIR.length) % HAIR.length], 0.75);
+                add(head, x + lean, top - 0.245 + tall, -d + 0.14);
+                if (r() < 0.3) {
+                    // Longer hair down the back of the head.
+                    var hair = setMesh(new T.SphereGeometry(0.22, 14, 10), '#' + head.material.color.getHexString(), 0.8);
+                    hair.scale.set(1.05, 1.5, 0.8);
+                    add(hair, x + lean, top - 0.5 + tall, -d + 0.2);
+                }
+                heads.push({ m: head, x: x + lean, p: r() * 6.28, a: 0.02 + 0.03 * r() });
+            }
+        });
+        return { scene: sc, cam: cam, heads: heads, glow: glow, key: box.join(',') };
+    }
+    function paintCinema(ctx, t, c) {
+        if (!cine || cine.key !== c.box.join(',')) cine = buildCinema(c.box);
+        cine.heads.forEach(function (hd) {
+            hd.m.position.x = hd.x + hd.a * Math.sin(t * 0.43 + hd.p);
+            hd.m.rotation.z = 2 * hd.a * Math.sin(t * 0.31 + hd.p * 1.7);
+        });
+        cine.glow.intensity = 2.4 * (1 + 0.07 * Math.sin(t * 3.1) + 0.04 * Math.sin(t * 7.7 + 1));
+        pack.renderer.setScissorTest(false);
+        pack.renderer.setViewport(0, 0, 1920, 1080);
+        pack.renderer.render(cine.scene, cine.cam);
+        ctx.fillStyle = '#06070b';
+        ctx.fillRect(0, 0, 1920, 1080);
+        ctx.drawImage(pack.gl, 0, 0, 1920, 1080);
+        // The slide's layers lie flat (an article on the screen is where its spot is); no stage labels.
+        if (STAGE) {
+            surfaceT = '';
+            surfaceShow = true;
+            surfaceBlur = 0;
+            if (dioramas.length && labelsEl) updateOverlays(stage.cam, t, null);
+            if (LOOK === 'model-world') updateModelCorner(t, 1);
+        }
+        window.__review = { t: t, look: LOOK, mode: 'cinema', scene: '', cinema: c.id, heads: cine.heads.length };
+    }
+
     function paint(ctx, canvas, t) {
         try {
             if (!pack) (STAGE ? buildStage : build)();
@@ -5425,6 +5620,8 @@
                 canvas.style.height = '1080px';
             }
             ctx.setTransform(k, 0, 0, k, 0, 0);
+            var cin = cinemaAt(t);
+            if (cin) { paintCinema(ctx, t, cin); window.__err = ''; return; }
             if (STAGE) { paintStage(ctx, t); window.__err = ''; return; }
             animate(t);
             var cam = placeCamera(t);

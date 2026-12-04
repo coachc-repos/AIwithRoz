@@ -61,7 +61,8 @@ ZOOM = 1.45
 ZOOM_PRE, ZOOM_POST = 1.1, 2.0  # recorded seconds around an action that stay zoomed
 ZOOM_EASE = 0.22                # smoothing time constant, seconds
 STEP_KINDS = ("click", "type", "key", "scroll", "nav")
-RING_HOLD = 0.4          # seconds the gold ring stays on a clicked thing
+RING_HOLD = 0.12         # seconds the gold ring stays on after the click (it shows for 0.28 s before it too):
+                         # a link that opens a page swaps the page at once, and the ring must not sit on the new one
 
 PROFILE_DIR = Path(os.getenv("SCRIPTCRAFT_DEMO_PROFILE") or (Path.home() / ".scriptcraft" / "demo-browser"))
 
@@ -1703,6 +1704,65 @@ def render_clip(run_dir: Path, frames: list, rtimes: list, zooms: list, out: Pat
     return out
 
 
+RING_RGB = (245, 158, 11)        # the click ring's gold (#f59e0b, see the page script)
+RING_LOOK = 8.0                  # seconds after a click in which an old recording may still show its ring
+
+
+def _ring_on(img, box: list, sx: float, sy: float) -> bool:
+    """Is the gold click ring drawn round `box` (page pixels) in this frame? Looks along the ring's
+    four sides for its colour."""
+    x0, y0 = (box[0] - 6) * sx, (box[1] - 6) * sy
+    x1, y1 = (box[0] + box[2] + 6) * sx, (box[1] + box[3] + 6) * sy
+    px, (W, H) = img.load(), img.size
+    pts = [(x0 + (x1 - x0) * (k + 0.5) / 24, y) for y in (y0 + 1.5 * sy, y1 - 1.5 * sy) for k in range(24)]
+    pts += [(x, y0 + (y1 - y0) * (k + 0.5) / 8) for x in (x0 + 1.5 * sx, x1 - 1.5 * sx) for k in range(8)]
+    hit = 0
+    for cx, cy in pts:
+        found = False
+        for dx in (-2, 0, 2):
+            for dy in (-2, 0, 2):
+                x, y = int(round(cx + dx)), int(round(cy + dy))
+                if 0 <= x < W and 0 <= y < H:
+                    r, g, b = px[x, y][:3]
+                    if abs(r - RING_RGB[0]) < 46 and abs(g - RING_RGB[1]) < 46 and b < 90:
+                        found = True
+        hit += found
+    return hit >= 0.5 * len(pts)
+
+
+def drop_stale_rings(run_dir: Path, frames: list, events: list, viewport: Optional[list] = None) -> list:
+    """The frames without those where a click's ring overstays. Recordings made before 2026-12-04
+    kept the ring on while the page settled, so after a link opened an article the ring sat over
+    the article's text for a second or more (user: "this highlight outline is still in the wrong
+    place or shouldn't be there"). Those frames are left out: the clip holds the frame before them
+    and goes on with the first clean one."""
+    clicks = [e for e in events or [] if e.get("kind") in ("click", "type") and e.get("box")]
+    if not clicks or not frames:
+        return frames
+    try:
+        from PIL import Image
+    except ImportError:
+        return frames
+    vw, vh = (viewport or [VIEW_W, VIEW_H])[:2]
+    done, out = set(), []
+    for t, name in frames:
+        stale = False
+        for k, e in enumerate(clicks):
+            if k in done or not (e["t"] + RING_HOLD < t <= e["t"] + RING_LOOK):
+                continue
+            try:
+                img = Image.open(Path(run_dir) / "frames" / name).convert("RGB")
+            except Exception:  # noqa: BLE001 - an unreadable frame is kept as it is
+                continue
+            if _ring_on(img, e["box"], img.width / float(vw or VIEW_W), img.height / float(vh or VIEW_H)):
+                stale = True
+            else:
+                done.add(k)             # the ring is gone: it does not come back for this click
+        if not stale:
+            out.append([t, name])
+    return out or frames
+
+
 def build_clips(run_dir: Path, slides: list, out_dir: Path, *, find: Optional[Callable] = None,
                 progress: Optional[Callable[[str], None]] = None) -> list:
     """One clip per slide of the run, as long as the slide. `slides`:
@@ -1712,6 +1772,7 @@ def build_clips(run_dir: Path, slides: list, out_dir: Path, *, find: Optional[Ca
     frames, events, steps = data["frames"], data["events"], data["steps"]
     if not frames:
         raise DemoError("This recording has no frames.")
+    frames = drop_stale_rings(run_dir, frames, events, (data.get("run") or {}).get("viewport"))
     by_id = {s["id"]: s for s in slides}
     groups: dict = {}
     for k, st in enumerate(steps):

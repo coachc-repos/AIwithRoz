@@ -667,8 +667,17 @@ SPOT_LABELS = {
     "upper-right": "Upper right", "middle-right": "Middle right", "lower-right": "Lower right",
     "left-half": "Left half", "right-half": "Right half", "full": "Full screen",
     "left-tall": "Left tall", "right-tall": "Right tall",
+    "screen": "Movie screen",
 }
 SPOTS = tuple(SPOT_LABELS)
+# 🎦 The movie screen (user, 2026-12-04: "put the article, clip, presenter, or image on a movie screen
+# just off center with 3D elements around it like people watching ... preset large so you can clearly
+# see what is being shown"): one more spot. Whatever goes on it shows large on a cinema screen a
+# little right of the middle, and the frame around it becomes the theatre (curtains, rows of people
+# watching, below and beside the screen, never over it). The slide's own content is not drawn then.
+SCREEN_SPOT = "screen"
+SCREEN_BOX = [300, 62, 1440, 810]            # 16:9, three quarters of the frame's width
+SCREEN_RADIUS = 6
 SPOT_FLOATING = ("upper-left", "middle-left", "lower-left", "upper-right", "middle-right", "lower-right",
                  "left-tall", "right-tall")
 
@@ -685,6 +694,7 @@ def _spot_boxes() -> dict:
     out["left-half"] = [0, 0, STAGE_W // 2, STAGE_H]
     out["right-half"] = [STAGE_W // 2, 0, STAGE_W // 2, STAGE_H]
     out["full"] = [0, 0, STAGE_W, STAGE_H]
+    out[SCREEN_SPOT] = list(SCREEN_BOX)
     return out
 
 
@@ -777,7 +787,7 @@ def arrangement(data: dict, compiled: dict, extra_clips: Optional[list] = None) 
             art_by[item["slide"]] = item
     chosen = slide_spots_of(data)
     host_on = bool(compiled.get("host_on"))
-    out: dict = {"slides": {}, "pictures": [], "hud": {}, "articles": {}, "boxes3d": {}}
+    out: dict = {"slides": {}, "pictures": [], "hud": {}, "articles": {}, "boxes3d": {}, "cinema": {}}
     for m in compiled.get("slides") or []:
         sid = m.get("id") or ""
         boxes, new = [], False
@@ -838,12 +848,22 @@ def arrangement(data: dict, compiled: dict, extra_clips: Optional[list] = None) 
                            for x, y, w, _h in boxes if y < 110 and w < STAGE_W * 0.66})
             if hide:
                 out["hud"][sid] = hide
+        # 🎦 Something on the movie screen: the frame is the theatre, the slide's own content is not
+        # drawn and no 3D scene plays beside it.
+        on_screen = [part for part, where in (("host", host), ("clip", clip_place(c) if c else ""),
+                                              ("picture", pic.get("spot") or ""), ("article", (art or {}).get("spot") or ""))
+                     if where == SCREEN_SPOT]
+        if on_screen:
+            out["cinema"][sid] = {"box": spot_box(SCREEN_SPOT), "parts": on_screen}
+            out["slides"][sid] = "full"
+            out["boxes3d"].pop(sid, None)
+            out["hud"][sid] = ["left", "right"]
     return out
 
 
 def set_slide_spot(project: "Project", slide_id: str, spot: str) -> None:
     """Where the slide itself goes: a spot, or "" for Auto (beside the other parts)."""
-    if spot and spot not in SPOT_BOXES:
+    if spot and (spot not in SPOT_BOXES or spot == SCREEN_SPOT):
         raise PhotoError("Pick one of the spots for the slide.")
     with project.lock:
         spots = dict(project.data.get("slide_spots") or {})
@@ -908,7 +928,7 @@ def clip_fills(place: str) -> bool:
 
 def clip_pane_radius(place: str) -> int:
     """Rounded corners of the clip's pane: none for a half (it runs to the frame's edges)."""
-    return 0 if place in ("left-half", "right-half") else CLIP_PANE_RADIUS
+    return 0 if place in ("left-half", "right-half") else SCREEN_RADIUS if place == SCREEN_SPOT else CLIP_PANE_RADIUS
 
 
 def clip_pane(place: str, w: float = 1920, h: float = 1080) -> Optional[list]:
@@ -8945,6 +8965,12 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
     look = film_look_key(film_look if film_look is not None else (visual or {}).get("look"))
     film_cfg = film_payload(compiled, words or [], look, emphasis=emphasis)
     stage = look in THREE_LOOKS and film_cfg.get("mode") == "stage"
+    # 🎦 The slides whose part is on the movie screen, with their times: the page draws the theatre there.
+    cinema_spots = (compiled.get("spots") or {}).get("cinema") or {}
+    cinema = [{"id": m.get("id"), "t0": round(float(m.get("t0") or 0), 3), "t1": round(float(m.get("t1") or 0), 3),
+               "box": list(cinema_spots[m.get("id")]["box"])}
+              for m in compiled.get("slides") or [] if m.get("id") in cinema_spots]
+    cinema_ids = {c["id"] for c in cinema}
     built3d = []
     if stage:
         # A 3D scene made from its clip's words stays 3D while its clip plays (in a small window).
@@ -8973,7 +8999,8 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
         spans = [[float(m.get("t0") or 0), float(m.get("t1") or 0)] for m in videos]
         built3d = stage_scenes(scenes3d or [], stage_flat({"slides": []}, None, None, more + spans))
         boxes3d = ((compiled.get("spots") or {}).get("boxes3d") or {})
-        built3d = [{**sc, "box": boxes3d[sc["id"]]} if boxes3d.get(sc.get("id")) else sc for sc in built3d]
+        built3d = [{**sc, "box": boxes3d[sc["id"]]} if boxes3d.get(sc.get("id")) else sc for sc in built3d
+                   if sc.get("id") not in cinema_ids]
         film_cfg["flat"] = spans_minus(film_cfg["flat"], [[sc["t0"], sc["t1"]] for sc in built3d])
         if look == "model-world":
             # Model world is not a tabletop (user, 2026-12-03: it "looks almost exactly like the
@@ -9020,6 +9047,7 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
                       "surface": surface_color(look, film_cfg),
                       "articles": articles or [], "emphasis": emphasis or {"marks": []},
                       "demos": demos or [],
+                      "cinema": cinema,
                       "mockups": mockups,
                       "bookends": _page_bookends(compiled, bookends, mode),
                       # Where the narration waits (the intro, video slides): the

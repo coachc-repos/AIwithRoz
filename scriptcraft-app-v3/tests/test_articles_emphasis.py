@@ -147,6 +147,45 @@ def _tone(path: Path) -> list:
     return [{"text": text, "start": a, "end": b} for text, a, b, _f, _amp in spec]
 
 
+def check_reading_time(mod) -> None:
+    """Time to read an article (user, 2026-12-04: the highlight "needs to be slower and it needs one
+    brief pause right after it is done highlighting"; "the duration of time the article is up is too
+    fast ... if it [is] during the hook scenes which are faster then you may have to carry it forward
+    to next scene for a few seconds")."""
+    import threading
+    folder = Path(tempfile.mkdtemp(prefix="article-read-"))
+    (folder / "articles").mkdir()
+    (folder / "articles" / "a.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+
+    class P:
+        dir = folder
+        lock = threading.RLock()
+        data = {"articles": [{"id": "ar1", "slide": "s02", "file": "a.png", "width": 800, "height": 1000,
+                              "lines": LINES, "chosen": ["l0", "l2"]}]}
+
+        def read(self, name):
+            return "[]"
+    hook = [{"id": "s01", "kind": "hook-card", "t0": 0.0, "t1": 2.0}, {"id": "s02", "kind": "hook-card", "t0": 2.0, "t1": 4.2},
+            {"id": "s03", "kind": "hook-card", "t0": 4.2, "t1": 6.4}, {"id": "s04", "kind": "slide", "t0": 6.4, "t1": 14.0}]
+    a = mod.article_runtime(P(), hook)[0]
+    t = [ln["t"] for ln in a["lines"]]
+    assert a["t0"] == 2.0 and a["own1"] == 4.2 and a["stroke"] == mod.STROKE_S
+    assert t[0] >= 2.0 + mod.ENTRANCE and t[1] - t[0] >= mod.STROKE_S + mod.STROKE_PAUSE - 0.01, ("a pause after each highlight", t)
+    assert a["t1"] >= t[1] + mod.STROKE_S + mod.STROKE_PAUSE + mod.READ_S - 0.01 and a["t1"] - a["t0"] >= mod.ARTICLE_MIN, \
+        ("on a 2.2 s hook card it stays up over the next scenes until it has been read", a["t1"], t)
+    assert a["own1"] < a["t1"] <= a["own1"] + mod.CARRY_MAX, "carried forward a few seconds, no further"
+    # Never over a video, and not over a slide with an article of its own.
+    video = hook[:2] + [{"id": "vi_1", "kind": "video", "t0": 4.2, "t1": 20.0}]
+    assert mod.article_runtime(P(), video)[0]["t1"] == 4.2, "it does not cover a video slide"
+    # A slide long enough keeps its own time.
+    long = [{"id": "s02", "kind": "slide", "t0": 2.0, "t1": 16.0}]
+    assert mod.article_runtime(P(), long)[0]["t1"] == 16.0
+    rt = (ROOT / "scriptcraft-app-v3" / "static" / "explainer" / "runtime.js").read_text(encoding="utf-8")
+    for needle in ("pens[p].setAttribute('stroke-opacity', '0.36');", "clamp((t - (+ln.t)) / (+a.stroke || 1.15), 0, 1)",
+                   "var carried = !!(a && a.own1 != null && t >= +a.own1);", "clamp(((+a.t1) - t) / 0.4, 0, 1)"):
+        assert needle in rt, needle
+
+
 def check_emphasis(mod) -> None:
     found = {item["kind"]: [] for item in mod.markup_phrases(SCRIPT)}
     for item in mod.markup_phrases(SCRIPT):
@@ -340,7 +379,11 @@ def check_smoke(xv) -> None:
     frame = Image.open(__import__("io").BytesIO(shot))
     assert _count(frame, lambda px: _near(px, PAPER, 14), (400, 140, 1520, 860)) > 400
     assert _count(frame, lambda px: 165 < px[0] < 225 and abs(px[0] - px[1]) < 25, (500, 180, 1400, 820)) > 400
-    assert _count(frame, _gold, (400, 140, 1520, 860)) > 60
+    # The highlight is a see-through band over the words (user, 2026-12-04: "less opaque as you can't see
+    # the letters behind them"): the paper is tinted there, not painted over in solid gold.
+    tint = lambda px: px[0] > 150 and px[1] > 120 and px[0] - px[2] > 28      # noqa: E731
+    assert _count(frame, tint, (400, 140, 1520, 860)) > 60
+    assert _count(frame, _gold, (400, 140, 1520, 860)) < 30, "no solid gold stroke over the text"
     assert '"articles"' in article_page and "data:image/png" in article_page
     return
 
@@ -411,6 +454,7 @@ def main() -> None:
         mod = load_articles(app.replace("-", "_"), app)
         check_lines(mod)
         check_timing(mod)
+        check_reading_time(mod)
         check_emphasis(mod)
         print(f"PASS  {app} line matching, emphasis, timing")
     xv = load_video("smoke", APPS[0])

@@ -13685,16 +13685,18 @@ Thank you for watching!`;
             'pip:laptop': 'Corner on a laptop', 'pip:monitor': 'Corner on a computer screen' };
         // 📐 Spots (user 2026-11-30): where each part of a slide goes. The geometry
         // comes from the server (state.spot_geom); these are the same numbers.
+        // 🎦 screen (user, 2026-12-04): the part shows large on a movie screen with people watching.
         const _XV_SPOT_ORDER = ['upper-left', 'middle-left', 'lower-left', 'left-tall', 'left-half', 'full',
-            'right-half', 'right-tall', 'upper-right', 'middle-right', 'lower-right'];
+            'right-half', 'right-tall', 'upper-right', 'middle-right', 'lower-right', 'screen'];
         const _XV_SPOT_LABELS = { 'upper-left': 'Upper left', 'middle-left': 'Middle left', 'lower-left': 'Lower left',
             'upper-right': 'Upper right', 'middle-right': 'Middle right', 'lower-right': 'Lower right',
-            'left-half': 'Left half', 'right-half': 'Right half', full: 'Full screen', 'left-tall': 'Left tall', 'right-tall': 'Right tall' };
+            'left-half': 'Left half', 'right-half': 'Right half', full: 'Full screen', 'left-tall': 'Left tall', 'right-tall': 'Right tall',
+            screen: 'Movie screen (large, with people watching)' };
         const _XV_SPOT_BOXES = { 'upper-left': [56, 56, 544, 306], 'middle-left': [56, 386, 544, 306], 'lower-left': [56, 718, 544, 306],
             'upper-right': [1320, 56, 544, 306], 'middle-right': [1320, 386, 544, 306], 'lower-right': [1320, 718, 544, 306],
             'left-tall': [56, 56, 544, 968], 'right-tall': [1320, 56, 544, 968], 'left-half': [0, 0, 960, 1080],
-            'right-half': [960, 0, 960, 1080], full: [0, 0, 1920, 1080] };
-        _XV_SPOT_ORDER.forEach(k => { if (k !== 'full') _XV_HOST_NAMES[k] = '📐 ' + _XV_SPOT_LABELS[k]; });
+            'right-half': [960, 0, 960, 1080], full: [0, 0, 1920, 1080], screen: [300, 62, 1440, 810] };
+        _XV_SPOT_ORDER.forEach(k => { if (k !== 'full') _XV_HOST_NAMES[k] = (k === 'screen' ? '🎦 ' : '📐 ') + _XV_SPOT_LABELS[k]; });
         function _xvSpotBox(k) { return (((_xv.state || {}).spot_geom || {}).boxes || {})[k] || _XV_SPOT_BOXES[k] || null; }
         // A slide's or section's layout plus its corner-window device, as a key of _XV_HOST_NAMES.
         function _xvHostKey(layout, frame) { return (layout || '') + (layout === 'pip' && frame ? ':' + frame : ''); }
@@ -17870,8 +17872,10 @@ Thank you for watching!`;
         // One spot as a small frame with the spot filled.
         function _xvSpotIcon(k, color) {
             const b = _xvSpotBox(k) || [0, 0, 1920, 1080];
+            // The movie screen: its screen, and a row of heads watching below it.
+            const crowd = k !== 'screen' ? '' : [330, 620, 910, 1200, 1490].map(x => '<circle cx="' + x + '" cy="985" r="78" fill="#94a3b8"/>').join('');
             return '<svg viewBox="0 0 1920 1080" width="44" height="25" aria-hidden="true"><rect x="0" y="0" width="1920" height="1080" rx="60" fill="#0b1220" stroke="#475569" stroke-width="40"/>'
-                + '<rect x="' + b[0] + '" y="' + b[1] + '" width="' + b[2] + '" height="' + b[3] + '" rx="50" fill="' + color + '"/></svg>';
+                + '<rect x="' + b[0] + '" y="' + b[1] + '" width="' + b[2] + '" height="' + b[3] + '" rx="50" fill="' + color + '"/>' + crowd + '</svg>';
         }
         // A video slide (its clip can take a spot before its scene is made, user 2026-11-30).
         function _xvVideoScene(id) { return (((_xv.state || {}).inserts) || []).find(x => x.id === id && x.kind === 'video' && x.clip) || null; }
@@ -17892,7 +17896,9 @@ Thank you for watching!`;
             const btn = (part, key, cur, label, inner) => '<button type="button" class="xv-spot' + (cur === key ? ' on' : '') + '" title="' + _xvEsc(label) + '"'
                 + ' style="--c:' + _XV_PART[part].color + ';" data-id="' + id + '" data-v="' + _xvEsc(key) + '"' + dis
                 + ' onclick="xvArrange(\'' + part + '\', this.dataset.id, this.dataset.v)">' + inner + '</button>';
-            const spots = (part, cur) => _XV_SPOT_ORDER.map(k => btn(part, k, cur, _XV_SPOT_LABELS[k], _xvSpotIcon(k, cur === k ? _XV_PART[part].color : '#64748b'))).join('');
+            // (the slide itself does not go on the movie screen: what is on the screen replaces it)
+            const spots = (part, cur) => _XV_SPOT_ORDER.filter(k => part !== 'slide' || k !== 'screen')
+                .map(k => btn(part, k, cur, _XV_SPOT_LABELS[k], _xvSpotIcon(k, cur === k ? _XV_PART[part].color : '#64748b'))).join('');
             const word = (part, key, cur, label) => btn(part, key, cur, label, '<span class="w">' + _xvEsc(label) + '</span>');
             const row = (part, body, note) => '<div class="xv-arr-row"><span class="xv-arr-name" style="color:' + _XV_PART[part].color + ';">' + _XV_PART[part].icon + ' ' + _XV_PART[part].name + '</span>'
                 + '<div class="xv-arr-spots">' + body + '</div>' + (note ? '<div class="xv-arr-note">' + note + '</div>' : '') + '</div>';

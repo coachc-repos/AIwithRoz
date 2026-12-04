@@ -13647,13 +13647,24 @@ def _xv_demo_build(p, run_dir: Path, place: str = "") -> list:
         known = {s["id"] for s in slides}
         placed = []
         for m in made:
+            old = None
             for c in list(_xv.load_youtube(p.data)["clips"]):
                 if c.get("slide") == m["slide"] and str(c.get("label") or "").startswith("🤖 Demo"):
+                    old = old or dict(c)
                     _xv.yt_delete_clip(p, c["id"])
             clip = _xv.yt_add_upload(p, Path(m["path"]), label=f"🤖 Demo {m['slide']}")
             _xv.yt_assign(p, clip["id"], m["slide"], known=known)
             if place in _XV_DEMO_PLACES:
                 _xv.yt_set_place(p, clip["id"], place)
+            elif old:
+                # Made again: the clip keeps where the user put the one before it, and its zoom.
+                try:
+                    if old.get("place"):
+                        _xv.yt_set_place(p, clip["id"], old["place"])
+                    if old.get("zoom") not in (None, "") or old.get("focus"):
+                        _xv.yt_set_zoom(p, clip["id"], old.get("zoom"), old.get("focus"))
+                except Exception as e:  # noqa: BLE001 - the clip is placed; its old spot is a nicety
+                    logger.warning("Demo clip kept its default place: %s", e)
             placed.append(m["slide"])
         info = json.loads((run_dir / "run.json").read_text())
         info["built"] = placed

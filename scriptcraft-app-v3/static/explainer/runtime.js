@@ -322,6 +322,58 @@
             ctx.restore();
         }
     }
+    // 🎦 The movie screen in a flat look (the 3D looks build the theatre in scene3d.js): the same
+    // picture, drawn: a dark room, the screen's frame, curtains in folds and rows of heads below it.
+    var CINEMA = {};
+    (CFG.cinema || []).forEach(function (c) { CINEMA[c.id] = c; });
+    function cinemaAt(t) {
+        var list = CFG.cinema || [];
+        for (var i = 0; i < list.length; i++) if (t >= +list[i].t0 && t < +list[i].t1) return list[i];
+        return null;
+    }
+    function paintCinemaFlat(c, t) {
+        var b = c.box, L = b[0], T0 = b[1], R = b[0] + b[2], B = b[1] + b[3], i, x;
+        ctx.fillStyle = '#06070b';
+        ctx.fillRect(0, 0, 1920, 1080);
+        var halo = ctx.createRadialGradient((L + R) / 2, (T0 + B) / 2, b[3] * 0.4, (L + R) / 2, (T0 + B) / 2, b[2] * 0.8);
+        halo.addColorStop(0, 'rgba(150,175,235,0.28)');
+        halo.addColorStop(1, 'rgba(150,175,235,0)');
+        ctx.fillStyle = halo;
+        ctx.fillRect(0, 0, 1920, 1080);
+        var folds = function (x0, x1, y0, y1, k) {
+            for (x = x0; x < x1; x += 4) {
+                var v = 0.5 + 0.5 * Math.sin(x / 34);
+                ctx.fillStyle = 'rgb(' + Math.round((70 + 78 * v) * k) + ',' + Math.round((10 + 14 * v) * k) + ',' + Math.round((18 + 20 * v) * k) + ')';
+                ctx.fillRect(x, y0, 4, y1 - y0);
+            }
+        };
+        folds(0, L - 30, 0, 1080, 1);
+        folds(R + 30, 1920, 0, 1080, 1);
+        folds(0, 1920, 0, T0 - 24, 0.6);
+        ctx.fillStyle = '#2a2e38';
+        ctx.fillRect(L - 12, T0 - 12, b[2] + 24, b[3] + 24);
+        ctx.fillStyle = '#020308';
+        ctx.fillRect(L, T0, b[2], b[3]);
+        // Rows of people from behind: seats, shoulders, heads; the nearer rows lower and larger.
+        var hair = ['#15110e', '#2b1d14', '#4a3320', '#1b1b1f', '#6b5a45', '#2f2f35'], coat = ['#2a2f3a', '#3a2f2a', '#1f2a33', '#40343c', '#2d3a2f'];
+        [[B + 20, 34, 86], [B + 58, 44, 112], [B + 104, 58, 148], [B + 160, 78, 200]].forEach(function (row, ri) {
+            var top = row[0], r = row[1], pitch = row[2], n = 0;
+            for (x = (ri % 2 ? pitch / 2 : 0) - pitch; x < 1920 + pitch; x += pitch, n++) {
+                var q = hash('seat' + ri + '-' + n), sway = 2 * Math.sin(t * 0.43 + n * 1.3 + ri);
+                ctx.fillStyle = '#3d0f18';
+                roundRect(x - pitch * 0.42, top + r * 1.25, pitch * 0.84, 400, 14);
+                ctx.fill();
+                if (q < 0.13) continue;
+                ctx.fillStyle = coat[Math.floor(q * 97) % coat.length];
+                roundRect(x - r * 1.45 + sway, top + r * 1.5, r * 2.9, r * 2.2, r * 0.8);
+                ctx.fill();
+                ctx.fillStyle = hair[Math.floor(q * 53) % hair.length];
+                ctx.beginPath();
+                ctx.arc(x + sway, top + r, r, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        });
+    }
     function drawBg(t, holes, frame) {
         var k = window.devicePixelRatio || 1;
         if (k !== dpr) { dpr = k; canvas.width = 1920 * k; canvas.height = 1080 * k; canvas.style.width = '1920px'; canvas.style.height = '1080px'; }
@@ -331,6 +383,8 @@
             punchHoles(holes, frame);
             return;
         }
+        var cin = cinemaAt(t);
+        if (cin) { paintCinemaFlat(cin, t); return; }
         ctx.fillStyle = '#090c12';
         ctx.fillRect(0, 0, 1920, 1080);
         for (var r = 0; r < ROWS.length; r++) {
@@ -1987,11 +2041,11 @@
         }
         return d;
     }
-    function strokePen(path, p, color, width) {
+    function strokePen(path, p, color, width, linear) {
         var len = 0;
         try { len = path.getTotalLength(); } catch (e) { len = 0; }
         if (!(len > 0)) len = 100;
-        var e = easeOut(p);
+        var e = linear ? clamp(p, 0, 1) : easeOut(p);
         path.setAttribute('fill', 'none');
         path.setAttribute('stroke', color);
         path.setAttribute('stroke-width', String(width));
@@ -2005,8 +2059,10 @@
         // In a spot of its own (📐 Arrange) the article sits there whole and the slide stays beside it;
         // in the middle (no spot) the slide's own parts hide while it shows.
         var B = a && Array.isArray(a.box) ? a.box : null;
+        // (carried past its own slide to be read, it covers the next one the same way)
+        var carried = !!(a && a.own1 != null && t >= +a.own1);
         for (var i = 0; i < slides.length; i++) {
-            slides[i].el.classList.toggle('has-article', !!(a && !B && slides[i].el.id === a.slide && slides[i].el.classList.contains('on')));
+            slides[i].el.classList.toggle('has-article', !!(a && !B && (slides[i].el.id === a.slide || carried) && slides[i].el.classList.contains('on')));
         }
         if (!a) { artRoot.style.display = 'none'; artId = ''; return; }
         artRoot.style.display = 'block';
@@ -2037,7 +2093,8 @@
         } else {
             artSheet.style.transformOrigin = '50% 55%';
         }
-        artSheet.style.opacity = Math.min(1, u * 1.35).toFixed(3);
+        // In over its entrance; out softly at its end.
+        artSheet.style.opacity = (Math.min(1, u * 1.35) * clamp(((+a.t1) - t) / 0.4, 0, 1)).toFixed(3);
         artSheet.style.transform = 'perspective(1500px) translate3d(' + x.toFixed(1) + 'px,' + y.toFixed(1) + 'px,0) rotateY(' + ry.toFixed(2) + 'deg) rotateZ(' + rz.toFixed(2) + 'deg) scale(' + sc.toFixed(4) + ')';
         var shadow = 14 + (1 - u) * 18;
         artSheet.style.filter = 'drop-shadow(' + (8 + shadow * 0.3).toFixed(1) + 'px ' + shadow.toFixed(1) + 'px 22px rgba(0,0,0,' + (0.28 + 0.16 * u).toFixed(3) + '))';
@@ -2061,14 +2118,24 @@
             var lw = (+ln.w) * fit.w;
             var lh = Math.max(8, (+ln.h) * fit.h);
             var seed = hash(String(ln.id || n));
-            var swLine = Math.max(7, Math.min(16, lh * 0.22));
-            var drop = swLine * 0.55 + Math.max(7, lh * 0.2);
-            svg += '<path data-pen="1" d="' + markerPath(lx, ly, lw, lh, seed, drop) + '" data-p="' + clamp((t - (+ln.t)) / 0.42, 0, 1).toFixed(4) + '" data-sw="' + swLine.toFixed(1) + '"/>';
+            // A highlighter over the words (user, 2026-12-04: "less opaque as you can't see the letters
+            // behind them", "slower"): a see-through band the height of the line, drawn across it.
+            var swLine = Math.max(14, Math.min(72, lh * 0.94));
+            var drop = -lh * 0.5;
+            svg += '<path data-pen="1" data-soft="1" d="' + markerPath(lx + swLine * 0.3, ly, Math.max(4, lw - swLine * 0.6), lh, seed, drop) + '" data-p="'
+                + clamp((t - (+ln.t)) / (+a.stroke || 1.15), 0, 1).toFixed(4) + '" data-sw="' + swLine.toFixed(1) + '"/>';
         }
         artSvg.setAttribute('viewBox', '0 0 ' + bw + ' ' + bh);
         artSvg.innerHTML = svg;
         var pens = artSvg.querySelectorAll('[data-pen]');
-        for (var p = 0; p < pens.length; p++) strokePen(pens[p], +pens[p].getAttribute('data-p'), color, +pens[p].getAttribute('data-sw'));
+        for (var p = 0; p < pens.length; p++) {
+            // An even hand: it starts and ends gently (not a flick), and the ink lets the letters through.
+            var pp = +pens[p].getAttribute('data-p');
+            strokePen(pens[p], pp * pp * (3 - 2 * pp), color, +pens[p].getAttribute('data-sw'), true);
+            pens[p].setAttribute('stroke-opacity', '0.36');
+            pens[p].setAttribute('stroke-linecap', 'butt');
+            pens[p].style.mixBlendMode = 'multiply';
+        }
     }
     function phraseRects(section, phrase) {
         var want = String(phrase || '').toLowerCase().replace(/[^a-z0-9']+/g, '');
@@ -2314,6 +2381,8 @@
         stage.style.transform = 'translate(' + ((window.innerWidth - 1920 * k) / 2).toFixed(1) + 'px,' + ((window.innerHeight - 1080 * k) / 2).toFixed(1) + 'px) scale(' + k + ')';
     }
 
+    // 🎦 A slide whose part is on the movie screen shows the theatre, not its own content.
+    slides.forEach(function (s) { if (CINEMA[s.el.id]) s.el.style.visibility = 'hidden'; });
     window.__seek = seek;
     // A 3D model's picture can finish loading after the frame was drawn (a paused preview showed
     // plain pale boxes, 2026-12-03): the 3D scene asks for the same frame once more.

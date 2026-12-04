@@ -19,6 +19,7 @@ from __future__ import annotations
 import asyncio
 import io
 import json
+import math
 import re
 import os
 import sys
@@ -158,6 +159,7 @@ def check_places() -> None:
                    # back and forth ... it should move across a storyline", "no blank backgrounds"): one line in
                    # story order, a camera that follows it, a painted wall behind every plate; printed things typeset.
                    "function layoutPlace(pl)", "function layoutPlaces()", "function mwCamera(d, t)", "function beatStops(d)",
+                   "function camRun(d)", "function camCdf(x, t)", "var fit = fitPose(d, st.items, yaw, el, asp, true);",
                    "function backdropTex(setting, PW)", "window.__s3dLayout = function () {",
                    "        sheet: function (o) {", "        newspaper: function (o) {", "function wrapFit(g, text, x, y, maxW",
                    "var MW_THING = 1.3, MW_GRAPHIC = 0.78;",
@@ -296,7 +298,8 @@ def check_render(sc: list) -> None:
     page = folder / "story.html"
     page.write_text(html, encoding="utf-8")
     cut = (sc[0]["t1"] + sc[1]["t0"]) / 2
-    times = {"wide": sc[0]["t0"] + 1.0, "desk": sc[0]["t0"] + 2.5, "travel": cut + 0.5, "map": cut + 4.0}
+    # (the move to the next place is centred on the cut: it starts a second before it and ends a second after)
+    times = {"wide": sc[0]["t0"] + 1.0, "desk": sc[0]["t0"] + 2.5, "travel": cut + 0.02, "map": cut + 4.0}
 
     async def go():
         exe, hn = xv.find_chrome()
@@ -308,9 +311,21 @@ def check_render(sc: list) -> None:
                 out[k] = (Image.open(io.BytesIO(png)).convert("RGB"), json.loads(await ch.evaluate(
                     "JSON.stringify({err: window.__err || '', scene: (window.__review || {}).scene})")))
             out["layout"] = json.loads(await ch.evaluate("JSON.stringify(window.__s3dLayout())"))
+            a, b = sc[0]["t0"], sc[-1]["t1"]
+            out["path"] = json.loads(await ch.evaluate(
+                f"JSON.stringify(Array.from({{length: {int((b - a) * 30)}}}, function (_, i) {{ return window.__s3dCamera({a} + i / 30); }}))"))
         return out
     shots = asyncio.run(go())
     layout = shots.pop("layout")
+    # No jerks (user, 2026-12-04: "there is a camera jerk ... make sure there are NO jerks moving forward"):
+    # frame by frame through both scenes and the move between them, the camera's speed never changes
+    # sharply and it never jumps, also not when a thing pops in.
+    path = shots.pop("path")
+    assert all(c is not None for c in path), "the camera has a place at every frame of the run"
+    step = [math.dist(u[:3], v[:3]) for u, v in zip(path, path[1:])]
+    jolt = [abs(v - u) for u, v in zip(step, step[1:])]
+    assert max(step) < 0.6 and max(jolt) < 0.035, ("one smooth path", round(max(step), 4), round(max(jolt), 4))
+    assert sum(step) > 2.0, "and it does travel (from the desk to the map)"
     # The storyline: each place's things stand in one line in the order they come into the story, each
     # with room of its own; the next place starts where this one ends.
     assert [pl["setting"] for pl in layout] == ["desk", "map"], layout

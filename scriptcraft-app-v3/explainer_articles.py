@@ -35,6 +35,15 @@ from typing import Optional
 ARTICLE_EXTS = {".png", ".jpg", ".jpeg", ".webp"}
 ACCENT = "#f5b83d"
 ENTRANCE = 0.9          # the sheet has settled by now; strokes start after this
+# Reading time (user, 2026-12-04: the highlight "needs to be slower and it needs one brief pause right
+# after it is done highlighting"; "the duration of time the article is up is too fast as you can't read
+# it enough so if it [is] during the hook scenes which are faster then you may have to carry it forward
+# to next scene for a few seconds").
+STROKE_S = 1.15         # seconds a highlight takes to draw across its line
+STROKE_PAUSE = 0.7      # a beat of stillness after each highlight, before the next one starts
+READ_S = 1.6            # after the last highlight (and its pause), time to read it
+ARTICLE_MIN = 5.0       # an article is on screen at least this long
+CARRY_MAX = 6.0         # how far past its own slide it may stay (over the next scene) to get that time
 MAX_BYTES = 20 * 1024 * 1024
 MAX_MARKS = 4           # markup plus audio, per slide
 MAX_AUDIO = 2           # audio-only hits, per slide
@@ -1825,6 +1834,7 @@ def article_runtime(project, slides: list, clock: Optional[dict] = None) -> list
     by_id = {s.get("id"): s for s in slides or []}
     words = _words(project)
     out = []
+    taken = {item.get("slide") for item in _items(project)}       # slides with an article of their own
     for item in _items(project):
         slide = by_id.get(item.get("slide") or "")
         path = project.dir / "articles" / Path(item.get("file") or "").name
@@ -1833,8 +1843,26 @@ def article_runtime(project, slides: list, clock: Optional[dict] = None) -> list
         wall0, wall1 = float(slide.get("t0") or 0), float(slide.get("t1") or 0)
         narr0, narr1, lag = to_narration(wall0, wall1, clock)
         cues = line_cues(item.get("lines") or [], item.get("chosen") or [], words, narr0, narr1)
+        last = None
         for cue in cues:
-            cue["t"] = round(min(cue["t"] + lag, max(wall0 + ENTRANCE, wall1 - 0.05)), 3)
+            # On its words, never before the highlight before it is drawn and has had its pause.
+            t = max(cue["t"] + lag, wall0 + ENTRANCE)
+            if last is not None:
+                t = max(t, last + STROKE_S + STROKE_PAUSE)
+            cue["t"] = round(t, 3)
+            last = cue["t"]
+        # Long enough to read: at least ARTICLE_MIN, and past its last highlight. On a short slide
+        # (a hook card) it stays up over the next scene for a few seconds, but never over a video.
+        need = max(wall0 + ARTICLE_MIN, (last + STROKE_S + STROKE_PAUSE + READ_S) if last is not None else 0.0)
+        stop = wall1 + CARRY_MAX
+        for other in slides or []:
+            o0 = float(other.get("t0") or 0)
+            if o0 >= wall1 - 0.01 and (other.get("kind") in ("intro", "end", "video", "demo") or other.get("id") in taken):
+                stop = min(stop, o0)
+                break
+        show1 = max(wall1, min(need, stop))
+        for cue in cues:
+            cue["t"] = round(min(cue["t"], max(wall0 + ENTRANCE, show1 - STROKE_S - 0.2)), 3)
         spot = item.get("spot") or ""
         box = None
         if spot:
@@ -1846,7 +1874,9 @@ def article_runtime(project, slides: list, clock: Optional[dict] = None) -> list
         out.append({
             "id": item.get("id"), "slide": slide.get("id"), "src": _data_uri(path),
             "w": int(item.get("width") or 0), "h": int(item.get("height") or 0),
-            "t0": float(slide.get("t0") or 0), "t1": float(slide.get("t1") or 0),
+            "t0": float(slide.get("t0") or 0), "t1": round(show1, 3),
+            # own1: where its own slide ends (after that it is carried over the next scene).
+            "own1": float(slide.get("t1") or 0), "stroke": STROKE_S,
             "lines": cues, "accent": ACCENT,
             # In a spot: [x, y, w, h] (whole, the slide stays beside it); None: the middle, over the slide.
             "spot": spot if box else "", "box": box,
