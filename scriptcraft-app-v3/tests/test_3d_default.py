@@ -42,11 +42,11 @@ def main() -> None:
     assert re.findall(r'<option value="([^"]+)" selected>', pick) == [xv.FILM_LOOK_NEW], "the setup picker starts on Model world"
     assert "{}).value || 'model-world'," in ui
     # The 3D scenes are built in the same job as the slides, and follow a rewrite.
-    assert "def _xv_3d_after_job(proj, client, status=None, cancel=None) -> None:" in gui
+    assert 'def _xv_3d_after_job(proj, client, status=None, cancel=None, notes: str = "") -> None:' in gui
     assert gui.count("_xv_3d_after_job(") >= 6, "after a build, an extension, a new take, a whole rewrite and a slide rewrite"
     body = gui[gui.index("def _xv_3d_after_job("):gui.index("def _xv_subscribe_after_job(")]
     for needle in ("_xv.project_look(proj) not in _xv.THREE_LOOKS", 'len(info.get("missing") or []) + len(info.get("stale") or [])',
-                   "_s3d.make_scenes_3d(proj, client, cancel, status or (lambda *a, **k: None), _xv_log)", "except Exception as e:"):
+                   "_s3d.make_scenes_3d(proj, client, cancel, status or (lambda *a, **k: None), _xv_log, notes=notes)", "except Exception as e:"):
         assert needle in body, needle
     # In Model world every kind of section is 3D on Auto, except a demo, a quote and a photo slide.
     raw = ('<section id="h1" data-at="markets moved by" data-kind="hook-card"><h1>A</h1></section>'

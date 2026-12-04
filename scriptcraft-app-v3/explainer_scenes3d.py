@@ -128,6 +128,14 @@ KIT_MODEL = {
     "mountain": "a rocky mountain", "medal": "a gold medal on a ribbon",
 }
 MODEL_WORLD = "model-world"
+# ✏️ Revise with Claude on a 3D scene (user, 2026-12-04: "make sure the 'revise with claude' allows me to
+# make adjustments to 3D scenes without having to recode things"). In Model world the app lays the things
+# out and moves the camera by its own rules, so a note such as "closer on the report" needs a field of
+# its own that those rules obey: closeup (1 = as the app frames the section; above 1 the camera goes
+# nearer, slowly; below 1 it shows more) and look_at (the one thing the camera centres on, "" = the group).
+CLOSEUP_MIN, CLOSEUP_MAX = 0.75, 1.6
+EDIT_BATCH = 10            # 3D scenes edited per Claude call (one reply cannot hold a whole video's)
+MAX_NOTES = 5              # a section's earlier notes that are kept, and given to a later rebuild
 MAX_OBJECTS = 16
 MAX_LINKS = 12
 MAX_CAMERA = 6
@@ -142,11 +150,14 @@ SCHEMA = {
     "required": ["scenes", "props"],
     "properties": {"scenes": {"type": "array", "items": {
         "type": "object", "additionalProperties": False,
-        "required": ["id", "keep_slide", "kicker", "title", "place", "setting", "objects", "links", "camera"],
+        "required": ["id", "keep_slide", "kicker", "title", "place", "setting", "closeup", "look_at",
+                     "objects", "links", "camera"],
         "properties": {
             "id": {"type": "string"},
             "keep_slide": {"type": "boolean"},
             "place": {"type": "string"},
+            "closeup": {"type": "number"},
+            "look_at": {"type": "string"},
             "setting": {"type": "string", "enum": list(SETTINGS)},
             "kicker": {"type": "string"},
             "title": {"type": "string"},
@@ -517,6 +528,8 @@ def summary(project, n: Optional[int] = None) -> dict:
             "scenes": sum(1 for v in kinds.values() if v == "scene"),
             "props": len(project.data.get("scenes3d_props") or []),
             "ids": status, "picks": {k: v for k, v in picks_of(project).items() if k in status},
+            # ↺ Undo 3D edit: the scenes the last Revise with Claude changed, while it can still be put back.
+            "undo": undo_info(project),
             # When a description last changed (an edit keeps the counts): the preview reloads on it.
             "stamp": round(max([float((project.data.get("scenes3d") or {}).get(k, {}).get("made") or 0)
                                 for k in status] or [0.0]), 3)}
@@ -587,9 +600,13 @@ def clean_spec(spec: dict) -> dict:
                      "focus": focus if focus in keys else "all",
                      "zoom": _num(c.get("zoom"), 1, 2.6, 1), "orbit": _num(c.get("orbit"), -50, 50, 0),
                      "shot": c.get("shot") if c.get("shot") in SHOTS else "wide"})
+    look_at = str(spec.get("look_at") or "")
     return {"kicker": _text(spec.get("kicker"), 30), "title": _text(spec.get("title"), 60),
             "setting": spec.get("setting") if spec.get("setting") in SETTINGS else "site",
             "place": re.sub(r"[^A-Za-z0-9_-]", "", str(spec.get("place") or ""))[:24],
+            # What the user may ask of a section's camera (see CLOSEUP_MIN): how near, and on which one thing.
+            "closeup": _num(spec.get("closeup"), CLOSEUP_MIN, CLOSEUP_MAX, 1),
+            "look_at": look_at if look_at in keys else "",
             "objects": objs, "links": links, "camera": cams}
 
 
@@ -750,6 +767,7 @@ PLAN THE WORLD FIRST (user, 2026-12-03: "The 3D world needs to be better planned
 - THE PATH (user, same day: "move to next scene right off of camera, almost peeking so you can see the journey the story is taking"). The places stand side by side along one path; the place after the one on screen already shows at the edge of the frame. So a place's FIRST beat brings its two or three key models in at once (at "+0.1" to "+1.2"), and they tell at a glance what that place is about. The place before stays standing as its last beat left it.
 - PRINTED THINGS ARE TYPESET, NOT MODELLED (user, 2026-12-03: a modelled newspaper read "DELAYE?", a modelled report was "terrible - why can't we do a large forecast sheet or chart?"). Anything whose point is its words or its numbers is one of these kinds, which the app prints large and sharp: sheet (a report, a paper, an essay: text "TITLE | the one line to highlight", the script's exact words), newspaper (text: its headline, 1 to 3 words), calendar (text: the date or year it shows), chart (its numbers), plate (a number and its caption), sign and whiteboard (a complete phrase: never cut a sentence short). Never ask for a model of a report, a paper, a newspaper, a calendar or a poster, and never put words in a model's text: models cannot spell. Never ask for a blank or empty thing.
 - A section shorter than 3 seconds is one quick beat: one new thing (or one move), no camera change beyond a small glide.
+- THE CAMERA IS THE APP'S (user, 2026-12-04: "the camera is still moving too much and too fast -- we need less distractions so the viewer can focus"). In this look the app moves the camera itself: it holds on a group of about three neighbouring things and pushes in slowly, then makes one slow move to the next group. The camera list is not used: return one entry (at "start", focus "all", zoom 1, orbit 0, shot wide). Two fields steer it for a section: closeup (1 = as the app frames it; use 1 unless the user's notes ask for something else; 1.2 to 1.5 = nearer, slowly, so words on a thing can be read; 0.8 = more of the place) and look_at (the key of the one object the camera centres on in this section, "" = the group).
 """
 
 
@@ -770,6 +788,7 @@ FIELDS
 - camera: 1 to 4 moves; at = spoken words, "start", or "+seconds" after the scene starts. The first is "start" on "all" at zoom 1. Then move in on the object being talked about (focus = its key, zoom 1.4 to 2.2) on its words, and back out to "all" for a summing-up line. orbit: -35 to 35 degrees around the scene, for variety between moves.
 - kicker and title: the scene's caption, 2 to 6 words each, from its own text ("" when it has none). A kicker is a short label in capitals (STEP 4, THE CLAIM); a title is the point in plain words.
 - place: the id of the place this section plays in ("" for a scene on its own).
+- closeup and look_at: used in the Model world look only (see there); in every other look return closeup 1 and look_at "".
 - moves: [{{at, x, z, lift, size, turn}}] where the object goes and on which words ([] when it stays put). leave: the words it leaves on ("" when it stays); leave_how: shrink, drop, slide or rise. setting: studio, lab, city, night or site. camera shot: wide, hero, close, top, track or orbit.
 
 COMPOSITION
@@ -839,15 +858,27 @@ def world_so_far(project, skip: Optional[set] = None, order: Optional[list] = No
     return "\n".join(out) + "\n"
 
 
-def _task(items: list, props: bool = True, look: str = "", world: str = "") -> str:
+def _task(items: list, props: bool = True, look: str = "", world: str = "", notes: str = "") -> str:
     rows = []
     for it in items:
         mark = ' user="3d"' if it.get("user3d") else ""
         if it.get("picture"):
             mark += f' picture="{it["picture"][0]}x{it["picture"][1]}"'
+        asked = "".join(f"\nUSER NOTE: {n}" for n in it.get("notes") or [])
         rows.append(f"<section id=\"{it['id']}\" kind=\"{it.get('kind') or 'scene'}\" from=\"{it['n0']:.1f}\" "
                     f"to=\"{it['n1']:.1f}\"{mark}>\n"
-                    f"NARRATION: {it['spoken']}\nHTML:\n{it['raw']}\n</section>")
+                    f"NARRATION: {it['spoken']}{asked}\nHTML:\n{it['raw']}\n</section>")
+    n_notes = sum(1 for it in items if it.get("notes"))
+    notes = (notes or "").strip()
+    notes_rule = ""
+    if notes or n_notes:
+        notes_rule = "\nTHE USER'S NOTES\n"
+        if notes:
+            notes_rule += ("The user asked for this across the video. Follow it in every section it applies to:\n"
+                           f"{notes[:2000]}\n")
+        if n_notes:
+            notes_rule += (f"{n_notes} section(s) below carry USER NOTE lines: what the user asked for when they changed that "
+                           "section's 3D scene before. The section is built again now; keep honouring each note that still applies.\n")
     n_slides = sum(1 for it in items if it.get("kind") == "slide")
     n_user = sum(1 for it in items if it.get("user3d"))
     n_pic = sum(1 for it in items if it.get("picture"))
@@ -871,7 +902,7 @@ Also pick 3 to 6 props: kit objects that stand around the board for the whole vi
     return f"""TASK: 3D SCENES
 The user picked a 3D look. In it, a section can be built as a small 3D diorama instead of the flat drawing: 3D objects stand on the look's ground (a toy town, a night island, a desk, a pop-up book), come in on the spoken words, carry short labels, and the camera flies down to them. Describe each section as objects from the 3D kit. Every illustrated scene (kind="scene") is built: keep_slide false. Return JSON matching the schema, one entry per section, with the section's id.
 {_FOLLOW_MODEL_WORLD if look == MODEL_WORLD else _FOLLOW}
-{slide_rule}{user_rule}{pic_rule}{props_rule}
+{slide_rule}{user_rule}{pic_rule}{notes_rule}{props_rule}
 {world}
 {_reference(look)}
 
@@ -880,11 +911,12 @@ SECTIONS
 
 
 def make_scenes_3d(project, client, cancel, status, log, *, ids: Optional[list] = None,
-                   force: bool = False) -> dict:
+                   force: bool = False, notes: str = "") -> dict:
     """One Claude call: 3D descriptions for the scenes that have none or an old
     one (or only `ids`). `force` builds `ids` again even when they are built
-    (🔁 Rebuild all: the newest rules and kit). Saves them on the project.
-    Returns the summary."""
+    (🔁 Rebuild all: the newest rules and kit). `notes`: what the user asked for
+    across the video (a whole-video revise). A section's own earlier notes (see
+    revise_scenes_3d) go with it. Saves them on the project. Returns the summary."""
     xv = _xv()
     srcs = scene_sources(project)
     kinds = scene_kinds(project)
@@ -908,6 +940,7 @@ def make_scenes_3d(project, client, cancel, status, log, *, ids: Optional[list] 
     slides = {s.get("id"): s for s in compiled.get("slides") or []}
     import explainer_clipscene as _xc
     voiced = _xc.voices(project)
+    before = project.data.get("scenes3d") or {}
     items = []
     for sid in todo:
         sl = slides.get(sid)
@@ -922,6 +955,7 @@ def make_scenes_3d(project, client, cancel, status, log, *, ids: Optional[list] 
         items.append({"id": sid, "kind": kinds.get(sid, "scene"), "n0": n0, "n1": n1,
                       "user3d": picks.get(sid) == "scene",
                       "picture": (int(pics[sid].get("w") or 1), int(pics[sid].get("h") or 1)) if sid in pics else None,
+                      "notes": _notes_of(before.get(sid)),
                       "spoken": spoken, "raw": by_id[sid]["raw"].strip()[:9000]})
     if not items:
         return {**summary(project), "message": "No scenes to describe."}
@@ -944,7 +978,7 @@ def make_scenes_3d(project, client, cancel, status, log, *, ids: Optional[list] 
         waiting = {it["id"] for later in chunks[ci:] for it in later}        # not built yet in this run
         world = world_so_far(project, skip=waiting, order=order) if look == MODEL_WORLD else ""
         blocks = xv._context_blocks(project, timeline) + [
-            {"type": "text", "text": _task(chunk, props=want_props and ci == 0, look=look, world=world)}]
+            {"type": "text", "text": _task(chunk, props=want_props and ci == 0, look=look, world=world, notes=notes)}]
         res = xv.claude_call(client, blocks, max_tokens=min(64000, 8000 + 2600 * len(chunk)), schema=SCHEMA,
                              progress=prog, cancel=cancel)
         project.add_usage(res["usage"])
@@ -963,7 +997,8 @@ def make_scenes_3d(project, client, cancel, status, log, *, ids: Optional[list] 
                     spec = modelize(spec)
                 if it["kind"] == "slide" and not it["user3d"] and (sc.get("keep_slide") or not spec["objects"]):
                     # Claude kept it a slide: decided, so it is not asked again until it changes.
-                    store[it["id"]] = {"src": srcs[it["id"]], "keep": True, "made": time.time()}
+                    store[it["id"]] = {"src": srcs[it["id"]], "keep": True, "made": time.time(),
+                                       **({"notes": it["notes"]} if it["notes"] else {})}
                     kept.append(it["id"])
                     continue
                 if not spec["objects"]:
@@ -973,7 +1008,8 @@ def make_scenes_3d(project, client, cancel, status, log, *, ids: Optional[list] 
                     spec["objects"] = [{"key": "userpic", "kind": "picture", "x": 0.0, "z": 0.8, "lift": 0.0, "size": 1.5,
                                         "turn": 0.0, "color": "", "label": "", "text": "", "logo": "", "shape": "",
                                         "at": "", "enter": "rise", "loop": "none"}] + spec["objects"][:MAX_OBJECTS - 1]
-                store[it["id"]] = {"src": srcs[it["id"]], "spec": spec, "made": time.time()}
+                store[it["id"]] = {"src": srcs[it["id"]], "spec": spec, "made": time.time(),
+                                   **({"notes": it["notes"]} if it["notes"] else {})}
                 made.append(it["id"])
             project.data["scenes3d"] = store
             props = clean_props(answer.get("props"))
@@ -1000,79 +1036,200 @@ def editable(project, ids: list) -> list:
     return [sid for sid in ids if status.get(sid) == "built"]
 
 
+def _notes_of(rec) -> list:
+    """What the user asked of a section's 3D scene before, in their own words, newest last."""
+    return [_text(n, 300) for n in ((rec or {}).get("notes") or []) if _text(n, 300)][-MAX_NOTES:]
+
+
+def _full(spec) -> dict:
+    """A stored description with the fields that came later at their plain values (to tell a change from none)."""
+    return {"closeup": 1, "look_at": "", **(spec or {})}
+
+
+def _place_mates(store: dict, chunk: list, order: list) -> list:
+    """Model world: the other built 3D scenes that play in one unbroken place with these scenes, in
+    playing order. A place is one continuous scene: a thing changed in one section is the same thing
+    in the sections around it, so Claude sees them and may change them too."""
+    place = lambda k: ((store.get(k) or {}).get("spec") or {}).get("place") or k        # noqa: E731
+    built = [k for k in order if (store.get(k) or {}).get("spec")]
+    out = []
+    for sid in chunk:
+        if sid not in built:
+            continue
+        at = built.index(sid)
+        for step in (-1, 1):
+            j = at + step
+            while 0 <= j < len(built) and place(built[j]) == place(sid):
+                if built[j] not in chunk and built[j] not in out:
+                    out.append(built[j])
+                j += step
+    return [k for k in built if k in out][:14]
+
+
+# What each field does on screen, for an edit. Model world lays things out and moves the camera by
+# its own rules (one path, one spot and one life for each thing, holds on groups): an edit that
+# moved x and z or the camera list there changed nothing the user could see.
+_EDIT_PLAIN = """HOW TO GET WHAT THE USER ASKS
+- To see something whole or zoom out: lower the camera zoom (1 shows the whole stage) or move the camera's focus to "all". To go nearer: a camera move on the words, focus = the object's key, zoom 1.4 to 2.2.
+- To bring something into view: move it toward the middle (x toward 0, z toward 0) or lower its lift. A speech bubble floats over its object, so keep its x and z the same as that object's.
+- Bigger, smaller: size (0.4 to 2.2). Other words: text (on the object) or label (the pill over it). Sooner, later: at (the exact spoken words, 3 to 6 of them from the scene's NARRATION, or "+seconds").
+- A new thing: one more object with a new key. A thing gone: leave it out of objects, links and the camera."""
+_EDIT_MODEL_WORLD = """HOW A MODEL WORLD SCENE PLAYS (change these fields to get what the user asks; other changes do not show)
+- WHERE a thing stands. The app stands the things of a place along one path, left to right, in the order the narration first names them. x and z do not place a thing. To put a thing earlier or later on the path, change its at (the words that bring it in). A thing has one spot and one life in its place: it pops up on its words and stays; it does not travel, and leave is not used.
+- WHEN it shows: at = the exact spoken words on which it pops up (3 to 6 words copied from that scene's NARRATION), or "+seconds" after the object before it. "Only when I say X" = at is those words. "From the start" = at "+0.2" on the place's first section.
+- HOW BIG: size, 0.4 to 2.2 (1 is normal). "Bigger", "hard to read" = raise the thing's size by 0.3 to 0.6; for words on a sheet, a newspaper, a calendar, a sign or a plate also raise closeup.
+- WHAT it is and what it says: kind and text (a model's text names the thing exactly, as a prop maker would: a new wording makes a new model, so keep a text unless the thing itself must change; a sheet's text is "TITLE | the one line to highlight"; a newspaper's is its headline; a calendar's its date; a plate's or a sign's the number or the words on it). label = the pill over it ("" = none). color = "#rrggbb" for kit kinds.
+- MARKS (plate, check, cross, question, arrow_up, arrow_down, bubble, brand, pin and the other graphics). A mark is ON a thing when its x and z equal that thing's and its lift is 0; it floats OVER the nearest thing when its lift is 1 or more; a graphic far from every thing with lift 0 stands on the path as a thing of its own. A mark pops on its own words (at). The user wants pops for major emphasis only: to calm a section, take marks out; to stress a point, add one mark on the thing it is about, on the exact words.
+- A NEW THING: one more object with a new key (kind model with a precise text for a physical thing; a kit kind for a graphic). A THING GONE: leave it out of objects (and out of links). A thing that came in an earlier section of the place is still standing in the later ones: to take it out of the video, leave it out of every section that has it.
+- THE SAME THING IN SEVERAL SECTIONS. In one place the same key and kind is ONE thing on screen through all its sections. When the user wants it bigger, renamed, recoloured or gone, change it the same way in every section that has it (you are given the rest of the place for this).
+- THE CAMERA. The app holds on a group of about three neighbouring things and pushes in slowly; the camera list is not used. For a section: closeup = how near (1 = as the app frames it; 1.2 to 1.5 = nearer, slowly, for reading; 1.6 at most; 0.8 = more of the place), look_at = the key of the one thing to centre on ("" = the group). "Closer on the report" = closeup 1.35 and look_at the report's key, in the sections where it is talked about. "Too close", "show more" = closeup 0.8 to 0.9.
+- THE SET. setting = the surface the place stands on (desk, notebook, map, site, studio, lab, city, night); the place's first section decides it. place = which sections play as one continuous scene (the same id on sections that follow each other); a new id starts a new place beside the last one.
+- moves: a thing may turn or grow a little in its spot on later words (size, turn); it does not go anywhere. links: one at most."""
+
+
 def revise_scenes_3d(project, client, cancel, status, log, *, ids: list, feedback: str,
                      stills: Optional[dict] = None) -> dict:
-    """Claude edits built 3D scenes from the user's notes (one call): moves,
-    resizes or re-words objects, changes the camera (zoom out, a different
-    focus), as asked; everything else stays. The slide itself is unchanged,
-    so the scene stays tied to it."""
+    """Claude edits built 3D scenes from the user's notes: what shows, when, how large, what it says,
+    which marks, how near the camera; everything else stays. The slide itself is unchanged, so the
+    scene stays tied to it. Model world: Claude also sees the rest of each scene's place and may
+    change a shared thing there too. The descriptions from before are kept for one ↺ Undo
+    (undo_edit), and the notes stay with each section for a later rebuild (make_scenes_3d)."""
     xv = _xv()
+    look = xv.project_look(project)
+    mw = look == MODEL_WORLD
     srcs = scene_sources(project)
     store = dict(project.data.get("scenes3d") or {})
     targets = [sid for sid in editable(project, ids) if (store.get(sid) or {}).get("spec")]
     if not targets:
         raise RuntimeError("None of those slides is a 3D scene yet.")
+    feedback = (feedback or "").strip()
     compiled = project.compile()
     timeline = project.timeline()
     slides = {s.get("id"): s for s in compiled.get("slides") or []}
-    rows = []
-    for sid in targets:
+    order = _order(project, None, compiled)
+    pics = xv.pictures_of(project.data)
+    import explainer_clipscene as _xc
+    voiced = _xc.voices(project)
+
+    def row(sid: str, spec: dict) -> str:
         sl = slides.get(sid) or {}
         shift = _shift_of(sl, compiled)
         n0, n1 = float(sl.get("t0") or 0) - shift, float(sl.get("t1") or 0) - shift
-        rows.append(f"<scene id=\"{sid}\" from=\"{n0:.1f}\" to=\"{n1:.1f}\">\n"
-                    f"NARRATION: {timeline.window_text(n0, n1)[:1600]}\n"
-                    f"CURRENT DESCRIPTION: {json.dumps(store[sid]['spec'], ensure_ascii=False)}\n</scene>")
-    task = f"""TASK: EDIT 3D SCENES
-The user watched these 3D scenes in the preview (stills attached, near each scene's end) and asks for the changes below. Change only what the notes ask for and what it takes to do it well; keep every other object, label, text, cue and camera move as it is. Keep each object's key. Return JSON matching the schema: one entry per scene with its id, keep_slide false, and an empty props list.
-Common asks: to see something whole or zoom out, lower the camera zoom (1 shows the whole stage) or move the camera's focus to "all"; to bring something into view, move it toward the middle (x toward 0, z toward 0) or lower its lift; a speech bubble floats over its object, so keep its x and z the same as that object's.
+        spoken = timeline.window_text(n0, n1)[:1600]
+        if sl.get("voice") == "clip" and voiced.get(sid):          # a scene from its clip's words
+            spoken = " ".join(w["text"] for w in voiced[sid])[:1600]
+        return (f"<scene id=\"{sid}\" from=\"{n0:.1f}\" to=\"{n1:.1f}\">\n"
+                f"NARRATION: {spoken}\n"
+                f"CURRENT DESCRIPTION: {json.dumps(_full(spec), ensure_ascii=False)}\n</scene>")
+
+    stamp = round(time.time(), 3)
+    was, changed, also, cost = {}, [], [], 0.0
+    chunks = [targets[i:i + EDIT_BATCH] for i in range(0, len(targets), EDIT_BATCH)]
+    for ci, chunk in enumerate(chunks):
+        store = dict(project.data.get("scenes3d") or {})
+        mates = _place_mates(store, chunk, order) if mw else []
+        mates = editable(project, mates)             # (only scenes that play now: not one waiting to be built again)
+        mates_rule = (", and an entry for a scene under THE REST OF THEIR PLACE only when the notes need a change "
+                      "there too (leave the others out)") if mates else ""
+        task = f"""TASK: EDIT 3D SCENES
+The user watched these 3D scenes in the preview (stills attached where given, near each scene's end) and asks for the changes below. Change only what the notes ask for and what it takes to do it well; keep every other object, label, text and cue as it is. Keep each object's key. Return JSON matching the schema: one entry per scene under SCENES TO CHANGE (its id as given, keep_slide false){mates_rule}; props [].
 
 THE USER'S NOTES
-{(feedback or "").strip() or "(none: make sure everything shows whole on screen)"}
+{feedback or "(none: make sure everything shows whole on screen)"}
 
-{_reference(xv.project_look(project))}
+{_EDIT_MODEL_WORLD if mw else _EDIT_PLAIN}
 
-SCENES
-""" + "\n\n".join(rows)
-    content = []
-    for sid, png in (stills or {}).items():
-        if sid in targets:
-            content.append({"type": "text", "text": f"Still of {sid} near its end:"})
-            content.append({"type": "image", "source": {"type": "base64", "media_type": "image/png",
-                                                        "data": base64.b64encode(png).decode("ascii")}})
-    content.append({"type": "text", "text": task})
-    status("scenes3d", f"{xv.MODEL_LABEL} is editing {len(targets)} 3D scene(s)…", 0.2)
+{_reference(look)}
 
-    def prog(text):
-        if text.startswith("__retry__"):
-            status(message=f"{xv.MODEL_LABEL}: {text[10:]}")
+SCENES TO CHANGE
+""" + "\n\n".join(row(sid, store[sid]["spec"]) for sid in chunk)
+        if mates:
+            task += ("\n\nTHE REST OF THEIR PLACE (the sections that play in the same continuous scene, in playing order)\n"
+                     + "\n\n".join(row(sid, store[sid]["spec"]) for sid in mates))
+        content = []
+        for sid, png in (stills or {}).items():
+            if sid in chunk:
+                content.append({"type": "text", "text": f"Still of {sid} near its end:"})
+                content.append({"type": "image", "source": {"type": "base64", "media_type": "image/png",
+                                                            "data": base64.b64encode(png).decode("ascii")}})
+        content.append({"type": "text", "text": task})
+        status("scenes3d", f"{xv.MODEL_LABEL} is editing {len(targets)} 3D scene(s)…"
+               + (f" {ci * EDIT_BATCH} of {len(targets)} done" if ci else ""), 0.2 + 0.7 * ci / len(chunks))
 
-    blocks = xv._context_blocks(project, timeline)
-    res = xv.claude_call(client, blocks + content, max_tokens=min(64000, 8000 + 3000 * len(targets)), schema=SCHEMA,
-                         progress=prog, cancel=cancel)
-    project.add_usage(res["usage"])
-    if res["stop_reason"] == "max_tokens":
-        raise RuntimeError("Claude's 3D scene edit was cut off at the token limit. Try again.")
-    got = {sc.get("id"): sc for sc in (json.loads(res["text"]).get("scenes") or []) if isinstance(sc, dict)}
-    changed = []
+        def prog(text):
+            if text.startswith("__retry__"):
+                status(message=f"{xv.MODEL_LABEL}: {text[10:]}")
+
+        blocks = xv._context_blocks(project, timeline)
+        res = xv.claude_call(client, blocks + content, max_tokens=min(64000, 8000 + 3000 * (len(chunk) + len(mates))),
+                             schema=SCHEMA, progress=prog, cancel=cancel)
+        project.add_usage(res["usage"])
+        cost += xv.usage_cost(res["usage"])
+        if res["stop_reason"] == "max_tokens":
+            raise RuntimeError("Claude's 3D scene edit was cut off at the token limit. Try again.")
+        got = {sc.get("id"): sc for sc in (json.loads(res["text"]).get("scenes") or []) if isinstance(sc, dict)}
+        with project.lock:
+            store = dict(project.data.get("scenes3d") or {})
+            for sid in chunk + mates:
+                old = store.get(sid) or {}
+                spec = clean_spec(got[sid]) if sid in got and old.get("spec") else None
+                if spec and mw:
+                    spec = modelize(spec)
+                if not spec or not spec["objects"]:
+                    continue
+                if sid in pics and not any(o["kind"] == "picture" for o in spec["objects"]):
+                    # The user's picture is the point of its slide: an edit never takes it out of its scene.
+                    kept = [o for o in old["spec"].get("objects") or [] if o.get("kind") == "picture"][:1]
+                    spec["objects"] = kept + spec["objects"][:MAX_OBJECTS - len(kept)]
+                if spec == _full(old["spec"]):
+                    continue
+                was.setdefault(sid, old)
+                (changed if sid in chunk else also).append(sid)
+                notes = _notes_of(old) + ([_text(feedback, 300)] if feedback and sid in chunk else [])
+                store[sid] = {"src": srcs[sid], "spec": spec, "made": time.time(), "edited": feedback[:300], "edit": stamp,
+                              **({"notes": notes[-MAX_NOTES:]} if notes else {})}
+            project.data["scenes3d"] = store
+            if was:
+                # One step back: the descriptions as they were before this edit.
+                project.data["scenes3d_undo"] = {"at": stamp, "notes": feedback[:200], "was": was}
+        project.save()
+    store = project.data.get("scenes3d") or {}
+    log(f"🧊 3D scenes edited: {', '.join(changed + also) or 'no change'} (${cost:.2f})")
+    _build_models(project, client, [store[sid]["spec"] for sid in changed + also], status, log, cancel)
+    if changed or also:
+        msg = f"{', '.join(changed + also)}: 3D scene{'s' if len(changed + also) > 1 else ''} changed."
+        if also:
+            msg += f" ({', '.join(also)} share{'s' if len(also) == 1 else ''} a thing with what you changed.)"
+        msg += " ↺ Undo 3D edit puts them back."
+    else:
+        msg = "Claude left the 3D scenes as they were."
+    return {"message": msg, "changed": changed + also}
+
+
+def undo_info(project) -> Optional[dict]:
+    """The last 3D edit, while its descriptions are still the ones in place: {"ids", "notes"}."""
+    u = project.data.get("scenes3d_undo") or {}
+    store = project.data.get("scenes3d") or {}
+    ids = [k for k in (u.get("was") or {}) if (store.get(k) or {}).get("edit") == u.get("at")]
+    return {"ids": ids, "notes": str(u.get("notes") or "")[:200]} if ids else None
+
+
+def undo_edit(project) -> dict:
+    """↺ Undo 3D edit: the scenes the last edit changed get the descriptions they had before it
+    (their earlier notes too). A scene built again since then is left as it is."""
     with project.lock:
+        u = project.data.get("scenes3d_undo") or {}
         store = dict(project.data.get("scenes3d") or {})
-        for sid in targets:
-            spec = clean_spec(got[sid]) if sid in got else None
-            if spec and xv.project_look(project) == MODEL_WORLD:
-                spec = modelize(spec)
-            if not spec or not spec["objects"]:
-                continue
-            if spec != (store.get(sid) or {}).get("spec"):
-                changed.append(sid)
-            store[sid] = {"src": srcs[sid], "spec": spec, "made": time.time(), "edited": (feedback or "")[:300]}
+        back = []
+        for sid, old in (u.get("was") or {}).items():
+            if old and (store.get(sid) or {}).get("edit") == u.get("at"):
+                store[sid] = {**old, "made": time.time()}          # (a new stamp: the preview loads it)
+                back.append(sid)
         project.data["scenes3d"] = store
+        project.data.pop("scenes3d_undo", None)
     project.save()
-    log(f"🧊 3D scenes edited: {', '.join(changed) or 'no change'} (${xv.usage_cost(res['usage']):.2f})")
-    _build_models(project, client, [store[sid]["spec"] for sid in changed], status, log, cancel)
-    msg = (f"{', '.join(changed)}: 3D scene{'s' if len(changed) > 1 else ''} changed." if changed
-           else "Claude left the 3D scenes as they were.")
-    return {"message": msg, "changed": changed}
+    return {"undone": back, "message": (f"{', '.join(back)}: back to how {'it was' if len(back) == 1 else 'they were'} before the edit."
+                                        if back else "Nothing to undo.")}
 
 
 def payload(project, compiled: dict, n: Optional[int] = None) -> list:
@@ -1176,7 +1333,10 @@ def payload(project, compiled: dict, n: Optional[int] = None) -> list:
             cams = [{**cams[-1], "t": round(t0, 3)}]
         out.append({"id": sid, "t0": round(t0, 3), "t1": round(t1, 3), "kicker": spec.get("kicker") or "",
                     "title": spec.get("title") or "", "setting": spec.get("setting") or "site",
-                    "place": spec.get("place") or sid, "objects": objs, "links": links, "camera": cams})
+                    "place": spec.get("place") or sid, "objects": objs, "links": links, "camera": cams,
+                    # The user's asks of this section's camera (Model world): how near, and on which one thing.
+                    "closeup": _num(spec.get("closeup"), CLOSEUP_MIN, CLOSEUP_MAX, 1),
+                    "look": index.get(spec.get("look_at") or "", -1)})
     # One world: a thing in two back-to-back scenes travels over (user, 2026-12-03: "the truck
     # driving from scene to scene"): the same model (or the same kit kind and label) is carried.
     def same(a: dict, b: dict) -> bool:

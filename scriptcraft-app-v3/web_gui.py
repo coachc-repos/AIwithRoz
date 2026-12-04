@@ -13328,12 +13328,13 @@ def _xv_subscribe_voice_now(proj, status, cancel=None) -> str:
     return f"🔔 Subscribe slide voiced: {float(got['talk']['seconds']):.1f} s in {cfg['voice_name']}"
 
 
-def _xv_3d_after_job(proj, client, status=None, cancel=None) -> None:
+def _xv_3d_after_job(proj, client, status=None, cancel=None, notes: str = "") -> None:
     """3D by default (user, 2026-12-04: "I want to make all scenes by default 3D unless it's truly clear
     that it should be a slide"). After a build, an extension, a new take or a rewrite in a 3D look, the
     sections with no 3D scene yet (or one from before they changed) are built in 3D in the same job: no
     second button to press. One more Claude call, and Meshy makes any new model once. Never fails the job;
-    without a look in 3D, or with nothing to build, it does nothing."""
+    without a look in 3D, or with nothing to build, it does nothing. `notes`: what the user asked for
+    across the video in this job (a whole-video revise); the 3D scenes are built with it too."""
     try:
         if client is None or not proj.data.get("current") or _xv.project_look(proj) not in _xv.THREE_LOOKS:
             return
@@ -13343,7 +13344,7 @@ def _xv_3d_after_job(proj, client, status=None, cancel=None) -> None:
         if not todo:
             return
         _xv_log(f"🧊 3D by default: building {todo} section(s) as 3D scenes")
-        res = _s3d.make_scenes_3d(proj, client, cancel, status or (lambda *a, **k: None), _xv_log)
+        res = _s3d.make_scenes_3d(proj, client, cancel, status or (lambda *a, **k: None), _xv_log, notes=notes)
         _xv_log(f"🧊 {res.get('message') or '3D scenes built.'}")
     except Exception as e:  # noqa: BLE001 - the slides are built; the 3D scenes can be built from the Look row
         _xv_log(f"⚠️ 3D scenes not built ({str(e)[:200]}). Use ✨ Build 3D scenes in Scenes → Look.", "warning")
@@ -14346,26 +14347,43 @@ def explainer_revise(pid):
         return jsonify({"success": False, "needs_key": True,
                         "error": "Add your Anthropic API key in 🔑 API Keys first."}), 400
     feedback = (data.get("feedback") or "").strip()[:4000]
-    scope = data.get("scope") if data.get("scope") in ("slides", "all") else "slides"
+    scope = data.get("scope") if data.get("scope") in ("slides", "all", "all3d") else "slides"
     ids = [str(i) for i in data.get("slides") or []][:40]
     warnings = {str(k): [str(x)[:200] for x in v][:8] for k, v in (data.get("warnings") or {}).items()
                 if isinstance(v, list)}
     if scope == "slides" and not ids:
         return jsonify({"success": False, "error": "Tick the slides to change, or choose the whole video."}), 400
-    if scope == "all" and not feedback:
+    if scope in ("all", "all3d") and not feedback:
         return jsonify({"success": False, "error": "Say what should change across the video."}), 400
 
     # In a 3D look, a slide that is a 3D scene is changed in its 3D description
-    # (objects, camera); the others are rewritten as slides. One job does both.
+    # (what shows, when, how large, how near the camera); the others are rewritten
+    # as slides. One job does both.
     import explainer_scenes3d as _s3d
-    ids3d = _s3d.editable(p, ids) if scope == "slides" and _xv.project_look(p) in _xv.THREE_LOOKS else []
+    in3d = _xv.project_look(p) in _xv.THREE_LOOKS
+    if scope == "all3d":
+        # Every 3D scene of the video, by the same notes; the script and the slides stay as they are
+        # (user, 2026-12-04: "make adjustments to 3D scenes without having to recode things").
+        ids3d = [k for k, v in (_s3d.summary(p).get("ids") or {}).items() if v == "built"] if in3d else []
+        if not ids3d:
+            return jsonify({"success": False, "error": "This video has no 3D scenes to change."}), 400
+
+        def job3d(proj, cancel, status):
+            r = _s3d.revise_scenes_3d(proj, client, cancel, status, _xv_log, ids=ids3d, feedback=feedback)
+            return {"message": r["message"], "changed": r["changed"]}
+
+        if not _xv.start_job(p, "revise", job3d, _xv_log):
+            return jsonify({"success": False, "error": "Something is already running for this video."}), 409
+        logger.info(f"✏️ Explainer revise (all {len(ids3d)} 3D scenes): {feedback[:200]!r}")
+        return jsonify({"success": True, **_xv_state(p)})
+    ids3d = _s3d.editable(p, ids) if scope == "slides" and in3d else []
     flat_ids = [i for i in ids if i not in ids3d]
 
     def job(proj, cancel, status):
         if scope == "all":
             res = _xv.rebuild(proj, client, cancel, status, _xv_log, feedback=feedback,
                               replan=bool(data.get("replan")))
-            _xv_3d_after_job(proj, client, status, cancel)
+            _xv_3d_after_job(proj, client, status, cancel, notes=feedback)    # the same notes reach the 3D scenes
             return res
         stills = {}
         if data.get("see", True):
@@ -14470,6 +14488,14 @@ def explainer_scenes3d(pid):
     if p is None or not p.data.get("current"):
         return jsonify({"success": False, "error": "Project not found."}), 404
     import explainer_scenes3d as _s3d
+    if data.get("action") == "undo":
+        # ↺ Undo 3D edit: the scenes the last Revise with Claude changed go back to how they were.
+        if _xv.job_running(p.id):
+            return jsonify({"success": False, "error": "Something is already running for this video."}), 409
+        res = _s3d.undo_edit(p)
+        if res["undone"]:
+            _xv_log(f"↺ 3D edit undone: {', '.join(res['undone'])}")
+        return jsonify({"success": True, **_xv_state(p), "note": res["message"], "undone": res["undone"]})
     if data.get("action") == "pick":
         # The scene row's type menu: Auto, 3D scene or Slide. Picking 3D scene only marks the
         # scene (user, 2026-12-03: several scenes are set first, then ▶ Go builds them together

@@ -158,7 +158,7 @@ def check_sources_and_payload() -> dict:
     assert s3d.scene_kinds(p) == {"s01": "slide", "s02": "scene", "s03": "slide"}
     assert s3d.summary(p) == {"total": 3, "ready": 0, "stale": [], "missing": ["s01", "s02", "s03"],
                               "built": 0, "kept": 0, "rest": 0, "scenes": 1, "props": 0,
-                              "ids": {"s01": "missing", "s02": "missing", "s03": "missing"}, "picks": {}, "stamp": 0.0}
+                              "ids": {"s01": "missing", "s02": "missing", "s03": "missing"}, "picks": {}, "undo": None, "stamp": 0.0}
     # A slide with the user's own photo, article or demo clip stays a slide.
     for extra in ({"photos": {"s03:0": {"file": "x.jpg"}}}, {"articles": [{"slide": "s03", "file": "a.png"}]}):
         q = FakeProject(RAW)

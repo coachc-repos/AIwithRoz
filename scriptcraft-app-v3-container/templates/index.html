@@ -4473,10 +4473,12 @@
                             <textarea id="xvFeedback" rows="3" class="xv-input" placeholder="Notes for Claude: what to change. Tick slides on the right (or the one playing is used), e.g. “Make the 6.36% bigger and red, and show the three accounts as cards instead of a list.”" style="resize:vertical; min-height:58px; font-family:inherit;"></textarea>
                             <div style="display:flex; align-items:center; gap:12px; margin-top:8px; flex-wrap:wrap; font-size:0.78em; color:#94a3b8;">
                                 <label><input type="radio" name="xvScope" value="slides" checked onchange="xvScopeChanged()"> <span id="xvScopeSlides">Selected slides</span></label>
+                                <label id="xvScope3dWrap" style="display:none;" title="Claude changes the 3D scenes themselves by your notes (what shows, when, how large, how near the camera). The script and the slides stay as they are."><input type="radio" name="xvScope" value="all3d" onchange="xvScopeChanged()"> <span id="xvScope3dText">All 3D scenes</span></label>
                                 <label><input type="radio" name="xvScope" value="all" onchange="xvScopeChanged()"> Whole video (rewrite every slide)</label>
                                 <label id="xvReplanWrap" style="display:none;"><input type="checkbox" id="xvReplan"> Re-plan first</label>
                                 <label id="xvSeeWrap"><input type="checkbox" id="xvSee" checked> Let Claude see the slides</label>
                                 <span style="flex:1;"></span>
+                                <button id="xvUndo3dBtn" class="xv-btn" style="display:none;" onclick="xvUndo3d()">↺ Undo 3D edit</button>
                                 <button class="xv-btn" onclick="xvFixLayout()" title="Send the slides with layout warnings back to Claude to fix">🛠 Fix flagged slides</button>
                                 <button id="xvReviseBtn" class="xv-btn primary" onclick="xvRevise()">✏️ Revise with Claude</button>
                             </div>
@@ -14146,7 +14148,37 @@ Thank you for watching!`;
             const artCount = document.getElementById('xvArticleCount');
             if (artCount) artCount.textContent = artN ? '(' + artN + ')' : '';
             document.getElementById('xvReviseBtn').disabled = running || !s.current;
+            _xvRevise3dRender(s, running);
             xvScopeChanged();
+        }
+        // ✏️ Revise with Claude in a 3D look (user, 2026-12-04: "make sure the 'revise with claude' allows me to
+        // make adjustments to 3D scenes without having to recode things"): the notes change the 3D scenes
+        // themselves. The box says so, offers every 3D scene at once, and one step back after an edit.
+        const _XV_NOTES_FLAT = 'Notes for Claude: what to change. Tick slides on the right (or the one playing is used), e.g. “Make the 6.36% bigger and red, and show the three accounts as cards instead of a list.”';
+        const _XV_NOTES_3D = 'Notes for Claude: what to change in the 3D scene. Tick scenes on the right (or the one playing is used), e.g. “Make the report larger and go in closer on it”, “Show the calendar only when I say six months”, “Take the coins out”, “Put a red cross on the calendar when I say cancelled”, “Fewer pop-ups here, only the 40% plate”.';
+        function _xvRevise3dRender(s, running) {
+            const info = s.scenes3d || {}, n3d = _XV_3D_LOOKS.indexOf(s.film_look) >= 0 ? (info.built || 0) : 0;
+            const wrap = document.getElementById('xvScope3dWrap'), box = document.getElementById('xvFeedback'), undo = document.getElementById('xvUndo3dBtn');
+            if (!wrap || !box || !undo) return;
+            wrap.style.display = n3d ? 'inline' : 'none';
+            document.getElementById('xvScope3dText').textContent = 'All ' + n3d + ' 3D scenes';
+            if (!n3d && (document.querySelector('input[name="xvScope"]:checked') || {}).value === 'all3d')
+                document.querySelector('input[name="xvScope"][value="slides"]').checked = true;
+            box.placeholder = n3d ? _XV_NOTES_3D : _XV_NOTES_FLAT;
+            const u = n3d ? info.undo : null;
+            undo.style.display = u ? '' : 'none';
+            undo.disabled = !!running;
+            if (u) undo.title = 'Put ' + u.ids.join(', ') + ' back to how ' + (u.ids.length > 1 ? 'they were' : 'it was') + ' before your last notes' + (u.notes ? ' (“' + u.notes.slice(0, 90) + '”)' : '') + '.';
+        }
+        async function xvUndo3d() {
+            const u = ((_xv.state || {}).scenes3d || {}).undo;
+            if (!u) return;
+            const d = await _xvPost(_xvApi('/scenes3d'), { title: _xv.title, action: 'undo' });
+            if (!d.success) { _xvStatus('❌ ' + _xvEsc(d.error || 'Could not undo.'), '#f87171'); return; }
+            _elLog('↺ Explainer: 3D edit undone (' + (d.undone || []).join(', ') + ')');
+            _xvStatus('↺ ' + _xvEsc(d.note || 'Undone.'), '#86efac');
+            _xv.state = Object.assign(_xv.state || {}, d);
+            await xvRefresh();
         }
 
         function _xvRenderSpan() {
@@ -16667,25 +16699,29 @@ Thank you for watching!`;
                 : (ids.length ? 'The slide on screen (' + ids[0] + ')' : 'Selected slides');
         }
         function xvScopeChanged() {
-            const all = (document.querySelector('input[name="xvScope"]:checked') || {}).value === 'all';
+            const scope = (document.querySelector('input[name="xvScope"]:checked') || {}).value, all = scope === 'all';
             document.getElementById('xvReplanWrap').style.display = all ? 'inline' : 'none';
-            document.getElementById('xvSeeWrap').style.display = all ? 'none' : 'inline';
+            document.getElementById('xvSeeWrap').style.display = all || scope === 'all3d' ? 'none' : 'inline';
         }
         async function xvRevise(fixOnly) {
-            const all = !fixOnly && (document.querySelector('input[name="xvScope"]:checked') || {}).value === 'all';
+            const scope = fixOnly ? 'slides' : ((document.querySelector('input[name="xvScope"]:checked') || {}).value || 'slides');
+            const all = scope === 'all', all3d = scope === 'all3d';
             const feedback = document.getElementById('xvFeedback').value.trim();
-            const ids = fixOnly ? _xvFlagged() : _xvTargets();
-            if (all && !feedback) { _xvStatus('Say what should change across the whole video.', '#f87171'); return; }
-            if (!all && !ids.length) { _xvStatus(fixOnly ? 'No slides have layout warnings.' : 'Tick the slides to change (or play to the one you mean).', '#f87171'); return; }
-            if (!all && !fixOnly && !feedback) { _xvStatus('Write what should change on ' + ids.join(', ') + '.', '#f87171'); return; }
+            const ids = all3d ? [] : fixOnly ? _xvFlagged() : _xvTargets();
+            if ((all || all3d) && !feedback) { _xvStatus('Say what should change across the whole video.', '#f87171'); return; }
+            if (!all && !all3d && !ids.length) { _xvStatus(fixOnly ? 'No slides have layout warnings.' : 'Tick the slides to change (or play to the one you mean).', '#f87171'); return; }
+            if (!all && !all3d && !fixOnly && !feedback) { _xvStatus('Write what should change on ' + ids.join(', ') + '.', '#f87171'); return; }
             if (all && !confirm('Rewrite every slide with these notes? This is a full rebuild (about as long and costly as the first build).')) return;
+            const n3d = (((_xv.state || {}).scenes3d || {}).built) || 0;
+            if (all3d && !confirm('Claude changes the ' + n3d + ' 3D scenes by these notes (' + Math.max(1, Math.ceil(n3d / 10)) + ' Claude call' + (n3d > 10 ? 's' : '')
+                + ', about $0.50 to $1 each; a new thing may also need a new 3D model). The script and the slides stay as they are, and ↺ Undo 3D edit puts the scenes back.\n\nGo on?')) return;
             const warnings = {};
             ids.forEach(id => { if (_xv.checks[id]) warnings[id] = _xv.checks[id]; });
             xvPause();
-            const d = await _xvPost(_xvApi('/revise'), { feedback: feedback, scope: all ? 'all' : 'slides', slides: ids, warnings: warnings,
+            const d = await _xvPost(_xvApi('/revise'), { feedback: feedback, scope: scope, slides: ids, warnings: warnings,
                 replan: document.getElementById('xvReplan').checked, see: document.getElementById('xvSee').checked });
             if (!d.success) { _xvStatus('❌ ' + _xvEsc(d.error || 'Could not start.'), '#f87171'); return; }
-            _elLog('✏️ Explainer revision sent to Claude' + (all ? ' (whole video)' : ' for ' + ids.join(', ')) + (feedback ? ': ' + feedback.slice(0, 160) : ' (layout fixes)'));
+            _elLog('✏️ Explainer revision sent to Claude' + (all ? ' (whole video)' : all3d ? ' (all ' + n3d + ' 3D scenes)' : ' for ' + ids.join(', ')) + (feedback ? ': ' + feedback.slice(0, 160) : ' (layout fixes)'));
             document.getElementById('xvFeedback').value = '';
             _xv.selected.clear();
             _xv.state = Object.assign(_xv.state || {}, d);

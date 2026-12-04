@@ -5660,9 +5660,47 @@
         var u = clamp((x - t) / (win || CAM_SMOOTH), -1, 1);
         return 0.5 + u / 2 + Math.sin(Math.PI * u) / (2 * Math.PI);
     }
+    // ---- What the user asked of a section's camera (✏️ Revise with Claude; user, 2026-12-04: "make
+    // sure the 'revise with claude' allows me to make adjustments to 3D scenes without having to
+    // recode things"). closeup = how near (1 = as the app frames it; "closer on the report" is 1.35),
+    // look = the one thing to centre on. Each comes and goes slowly with its section: every section
+    // counts by its share of a smooth window around t (ASK_WIN seconds each side), so the camera
+    // never jumps at a section's edge, and it still only ever moves slowly.
+    var ASK_WIN = 3.0;
+    function beatAsk(d, t) {
+        var first = d, x;
+        while (first.joinIn) first = first.joinIn;
+        if (first.asks == null) {
+            first.asks = false;
+            for (x = first; x; x = x.joinOut) if (Math.abs((+x.sc.closeup || 1) - 1) > 0.005 || (x.sc.look >= 0 && x.items[x.sc.look])) first.asks = true;
+        }
+        if (!first.asks) return null;
+        var sum = 0, close = 0, lx = 0, ly = 0, lz = 0, lw = 0;
+        for (x = first; x; x = x.joinOut) {
+            var a = x.cutIn != null ? x.cutIn : x.sc.t0, b = x.cutOut != null ? x.cutOut : x.sc.t1;
+            var w = (x.joinOut ? camCdf(b, t, ASK_WIN) : 1) - (x.joinIn ? camCdf(a, t, ASK_WIN) : 0);
+            if (w <= 1e-6) continue;
+            sum += w;
+            close += w * Math.log(clamp(+x.sc.closeup || 1, 0.75, 1.6));
+            var it = x.sc.look >= 0 ? x.items[x.sc.look] : null;
+            if (!it) continue;
+            if (!it.askPt) {                                     // (where it rests: its one spot in the place)
+                x.root.updateMatrixWorld(true);
+                it.askPt = x.root.localToWorld(new T.Vector3(it.p0.x, it.p0.lift + (it.h || 1) * it.p0.size * 0.5, it.p0.z));
+            }
+            lx += w * it.askPt.x; ly += w * it.askPt.y; lz += w * it.askPt.z; lw += w;
+        }
+        if (!(sum > 0)) return null;
+        return { close: Math.exp(close / sum), look: lw > 1e-6 ? { x: lx / lw, y: ly / lw, z: lz / lw, w: lw / sum } : null };
+    }
+    // For the checks: the asks in force at time t ({close, look: {x, y, z, w}} or null).
+    window.__s3dAsk = function (t) {
+        var cur = dioramas.length ? sceneState(t) : null;
+        return cur && cur.d.place ? beatAsk(cur.d, t) : null;
+    };
     function mwCamera(d, t) {
         var sp = stage.spot, segs = camRun(d), n = segs.length, win = camWindow(segs, t);
-        var tx = 0, ty = 0, tz = 0, dist = 0, el = 0, yaw = 0, drop = 0, wsum = 0;
+        var tx = 0, ty = 0, tz = 0, dist = 0, el = 0, yaw = 0, drop = 0, wsum = 0, reading = 0;
         for (var i = 0; i < n; i++) {
             var g = segs[i];
             // The first shot also stands for the time before the run, the last for the time after it.
@@ -5675,9 +5713,21 @@
             tx += w * P.target.x; ty += w * P.target.y; tz += w * P.target.z;
             dist += w * P.dist * (1 - push); el += w * P.el; yaw += w * P.yaw; drop += w * P.drop;
             wsum += w;
+            if (g.st.shot === 'read') reading += w;
         }
         if (!(wsum > 0)) return { eye: stage.cam.position.clone(), at: d.root.position.clone() };
         tx /= wsum; ty /= wsum; tz /= wsum; dist /= wsum; el /= wsum; yaw /= wsum; drop /= wsum;
+        // The user's asks for this section: nearer or wider, and on one thing. Not while an article is read
+        // (its shot is set by the page's own lines).
+        var ask = beatAsk(d, t), free = 1 - reading / wsum;
+        if (ask && free > 0.001) {
+            dist /= Math.pow(ask.close, free);
+            if (ask.look) {
+                var lk = ask.look.w * free;
+                tx += (ask.look.x - tx) * lk; tz += (ask.look.z - tz) * lk;
+                ty += (ask.look.y + drop * dist - ty) * lk * 0.6;       // (mostly sideways: its height stays in the group's frame)
+            }
+        }
         // A slow breath, on the video's own clock (it never restarts).
         dist *= 1 + 0.003 * Math.sin(t * 0.21);
         el += 0.004 * Math.sin(t * 0.23);
