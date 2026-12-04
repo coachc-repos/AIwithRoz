@@ -153,8 +153,18 @@ def check_places() -> None:
                    "var TRAVEL_S = 1.5, BEAT_S = 1.1;", "window.__s3dTexPending = function () { return TEX_PENDING; };",
                    # The dense world (user, 2026-12-03: the scenes were "moving WAY too far"; "each scene being
                    # seen a bit off of camera"): plates side by side, the neighbours standing, things closer and larger.
-                   "var PLACE_DZ = 1.6;", "{ mode = 'final'; t = d.sc.t1 - 0.01; on = true; }",
-                   "{ mode = 'opening'; t = d.sc.t0; on = true; }", "function placeMix(cur, t)",
+                   "var PLACE_DZ = 1.6;", "function placeMix(cur, t)",
+                   # One thing, one life (user, 2026-12-04: "I dont want the objects to appear until they are
+                   # referenced in the script and they can pop up a bit slower ... No more object disappearing
+                   # then popping back up. They should pop up smoothly when mentioned and stay until out of
+                   # frame of the camera"; "this calendar comes into frame in the scene -- moves back out and
+                   # then in again"): nothing stands early, nothing leaves, nothing travels or takes a new spot.
+                   "on = curPl >= 0 && (d.place.n === curPl || d.place.n === curPl - 1) && now >= beatStart(d);",
+                   "bare = curPl >= 0 && !on && d.place.n === curPl + 1 && d === d.place.ds[0];",
+                   "it.holder.visible = !bare && (it.carry ? true : now >= te - 0.02) && !(it.next && now >= beatStart(it.next.d));",
+                   "if (LOOK !== 'model-world' || B.samePlace) B.items.forEach(function (it) {",
+                   "var POP_S = 1.35;", "function popUp(t, a)", "function mwPose(it, t)", "var leave = MW ? 0 : leaveOf(d, t, it.i);",
+                   "leaveT: LOOK !== 'model-world' && isFinite(+o.leave)", "window.__s3dThings = function () {",
                    # The storyline (user, 2026-12-03: "laid down in random spots", "too close", "the camera hops
                    # back and forth ... it should move across a storyline", "no blank backgrounds"): one line in
                    # story order, a camera that follows it, a painted wall behind every plate; printed things typeset.
@@ -180,13 +190,15 @@ def check_places() -> None:
                    # A paused preview draws the frame again when a model's picture arrives (pale boxes, 2026-12-03).
                    "if (window.__xvRepaint) window.__xvRepaint();"):
         assert needle in js, needle
+    for gone in ("it.pre =", "mode = 'opening'", "takes a new spot at the end", "ease(t, d.cutOut, d.cutOut + 0.45)"):
+        assert gone not in js, f"no thing stands early, leaves, or takes a new spot: {gone}"
     for gone in ("function updatePath(t)", "d.done : d.ahead", "mats.ahead"):
         assert gone not in js, f"the path does not light up as the story goes along it: {gone}"
     assert "window.__s3dTexPending()" in (ROOT / APPS[0] / "explainer_video.py").read_text(encoding="utf-8")
     rt = (ROOT / APPS[0] / "static" / "explainer" / "runtime.js").read_text(encoding="utf-8")
     assert "window.__xvRepaint = function () {" in rt and "seek(lastSeek);" in rt
-    print("ok    places: sections in a row share one set and play as beats (things stay and glide, no cut); Model "
-          "world builds every kind of section; the writer plans places, a reused cast and full frames")
+    print("ok    places: sections in a row share one set and play as beats (a thing pops up when it is named and "
+          "stays where it stands); Model world builds every kind of section; the writer plans places, a reused cast and full frames")
 
 
 def check_world_so_far() -> None:
@@ -289,8 +301,11 @@ def check_typeset() -> None:
     # Nothing moves into its neighbour (user, 2026-12-04: "no 3D model merge / bleed / overlap").
     for needle in ("var MOVE_SIDE = 0.1, MOVE_GROW = 1.1;", "m.x = sx + clamp(((+m.x || 0) - ox) * 0.2, -MOVE_SIDE, MOVE_SIDE);",
                    "th.rr = clamp(th.r * (grows ? MOVE_GROW : 1) + (grows ? MOVE_SIDE : 0), 0.5, 1.8);",
-                   "* ease(uu, 0, 0.2) * (1 - ease(uu, 0.8, 1));"):
+                   # A thing has one spot for its whole place: it never glides up the line (that glide passed
+                   # in front of the camera: "a flash on top of the article", 2026-12-04).
+                   "th.segs = [{ beat: bi, slot: line.length }];"):
         assert needle in js, needle
+    assert "* ease(uu, 0, 0.2) * (1 - ease(uu, 0.8, 1));" not in js, "no step out in front of the line any more"
     print("ok    printed things are typeset (a sheet, a newspaper, a calendar with its date; a laptop stays a model); "
           "a board keeps its whole phrase; the same key is the same thing from beat to beat")
 
@@ -315,7 +330,8 @@ def check_render(sc: list) -> None:
     page.write_text(html, encoding="utf-8")
     cut = (sc[0]["t1"] + sc[1]["t0"]) / 2
     # (the move to the next place is centred on the cut: it starts a second before it and ends a second after)
-    times = {"wide": sc[0]["t0"] + 1.0, "desk": sc[0]["t0"] + 2.5, "travel": cut + 0.02, "map": cut + 4.0}
+    times = {"early": sc[0]["t0"] + 0.5, "wide": sc[0]["t0"] + 1.0, "pop": sc[0]["t0"] + 1.45, "desk": sc[0]["t0"] + 2.5,
+             "late": min(cut - 0.3, sc[0]["t0"] + 8.5), "travel": cut + 0.02, "map": cut + 4.0}
 
     async def go():
         exe, hn = xv.find_chrome()
@@ -325,7 +341,7 @@ def check_render(sc: list) -> None:
             for k, t in times.items():
                 png = await ch.frame(t)
                 out[k] = (Image.open(io.BytesIO(png)).convert("RGB"), json.loads(await ch.evaluate(
-                    "JSON.stringify({err: window.__err || '', scene: (window.__review || {}).scene})")))
+                    "JSON.stringify({err: window.__err || '', scene: (window.__review || {}).scene, things: window.__s3dThings()})")))
             out["layout"] = json.loads(await ch.evaluate("JSON.stringify(window.__s3dLayout())"))
             a, b = sc[0]["t0"], sc[-1]["t1"]
             out["path"] = json.loads(await ch.evaluate(
@@ -372,6 +388,22 @@ def check_render(sc: list) -> None:
     for k, (img, info) in shots.items():
         img.save(folder / f"{k}.png")
         assert not info["err"], info
+    # One thing, one life. A thing is not there before the story names it; it pops up smoothly; it stays
+    # where it stands (a planned exit does not take it away); the next place shows none of its things early;
+    # nothing travels from place to place: the next place's own one pops up there, the first stays behind.
+    seen = {k: {(th["place"], th["key"]): th for th in info["things"]} for k, (img, info) in shots.items()}
+    assert set(seen["early"]) == {(0, "doc")}, ("only what the story has named so far (the truck comes at +1.0 s)", seen["early"])
+    assert (0, "truck") in seen["pop"] and 0.05 < seen["pop"][(0, "truck")]["size"] < 0.98, ("popping up, not there at once", seen["pop"].get((0, "truck")))
+    assert seen["desk"][(0, "truck")]["size"] > 0.97 and set(seen["desk"]) == {(0, "doc"), (0, "truck")}, seen["desk"]
+    if times["late"] > sc[0]["t0"] + 7.7:
+        assert (0, "doc") in seen["late"] and seen["late"][(0, "doc")]["size"] > 0.97, "the lease stays on the desk (its planned exit does not take it away)"
+    assert set(seen["travel"]) == {(0, "doc"), (0, "truck")}, ("on the way over nothing travels and nothing of the map stands yet", seen["travel"])
+    assert set(seen["map"]) == {(0, "doc"), (0, "truck"), (1, "truck"), (1, "pads")}, ("the map has its own truck; the desk keeps its one", seen["map"])
+    for key in ((0, "doc"), (0, "truck")):
+        # (the truck's own planned move is a small step inside its spot; nothing goes further than that)
+        xs = [seen[k][key]["x"] for k in ("desk", "travel", "map")]
+        zs = [seen[k][key]["z"] for k in ("desk", "travel", "map")]
+        assert max(xs) - min(xs) < 0.2 and max(zs) - min(zs) < 0.7, ("a thing keeps its spot", key, xs, zs)
 
     def share(img, test):
         px = list(img.resize((192, 108)).getdata())

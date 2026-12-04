@@ -124,6 +124,12 @@
             clipVid.__fill = false;
         }
         var z = c && +c.zoom;
+        if (z > 0 && z < 0.999) {
+            // Zoomed out: the whole picture, smaller, in the middle of its spot.
+            clipVid.style.transformOrigin = '50% 50%';
+            clipVid.style.transform = 'scale(' + z + ')';
+            return;
+        }
         if (!(z > 1) || !(bw > 0) || !(bh > 0)) {
             clipVid.style.transform = '';
             clipVid.style.transformOrigin = '50% 50%';
@@ -322,10 +328,13 @@
             ctx.restore();
         }
     }
-    // 🎦 The movie screen in a flat look (the 3D looks build the drive-in in scene3d.js): the same
-    // picture, drawn: a drive-in at dusk. The screen on its legs over the lot, lamp posts with strings
-    // of bulbs beside it, a row of cars seen from behind under it, people in folding chairs between
-    // them and others standing by their cars. Nothing reaches over the screen's bottom edge.
+    // 🎦 The movie screen in a flat look (a 3D look stands it in its own world, scene3d.js): the
+    // screen stands on the video's own background, the same one the slides before and after it
+    // have (user, 2026-12-04: "the big screen will be in the same scene type as its transitioning
+    // from ... and the same color scheme. There will be only around 6 people standing and watching
+    // from the sides a bit"; no row of cars). An outdoor movie screen in a truss frame on two legs, a
+    // soft floor, and six people at its two sides, seen from behind, turned to it. None of them
+    // reaches into the picture.
     var CINEMA = {};
     (CFG.cinema || []).forEach(function (c) { CINEMA[c.id] = c; });
     function cinemaAt(t) {
@@ -333,169 +342,134 @@
         for (var i = 0; i < list.length; i++) if (t >= +list[i].t0 && t < +list[i].t1) return list[i];
         return null;
     }
-    var LOT_SKIN = ['#f1c9a5', '#e0ac7e', '#c68642', '#8d5524', '#5c3a21'], LOT_HAIR = ['#15110e', '#2b1d14', '#4a3320', '#8a6f4e', '#c9a36a', '#a7abb3'],
-        LOT_TOPS = ['#3b5b8c', '#8c3b3b', '#3f7a5a', '#c9a637', '#5a4a7a', '#d9d4c8', '#2f3a4a', '#b0603a', '#a84f6a'],
-        LOT_PAINT = ['#6e2a2c', '#2b4468', '#c9c3b2', '#35503f', '#7d838c', '#9c4c2c'];
-    function lotGlow(x, y, r, rgb, a) {
-        var q = ctx.createRadialGradient(x, y, 1, x, y, r);
-        q.addColorStop(0, 'rgba(' + rgb + ',' + a + ')');
-        q.addColorStop(1, 'rgba(' + rgb + ',0)');
-        ctx.fillStyle = q;
-        ctx.fillRect(x - r, y - r, 2 * r, 2 * r);
+    var SCR_SKIN = ['#f0c8a4', '#deab80', '#c48a55', '#8e5a30', '#5e3c24'], SCR_HAIR = ['#17120f', '#2a1c13', '#4b3421', '#8b7050', '#c4a06a', '#9ea2aa'],
+        SCR_TOPS = ['#2f3e55', '#5a6148', '#8a4f38', '#d8d2c2', '#4f6a8a', '#6b2f3a', '#b08a3a'], SCR_LEGS = ['#28324a', '#1f2124', '#8d7f62', '#55585e'];
+    function scrShade(hex, k) {
+        var n = parseInt(hex.slice(1), 16), r = Math.round(((n >> 16) & 255) * k), g = Math.round(((n >> 8) & 255) * k), b2 = Math.round((n & 255) * k);
+        return 'rgb(' + Math.min(255, r) + ',' + Math.min(255, g) + ',' + Math.min(255, b2) + ')';
     }
-    // A person from behind, the top of the head at (x, top): legs, a torso wider at the shoulders, arms,
-    // a neck, a head with hair. k: size (1 = a grown-up); sit: only what shows over a chair's back.
-    function lotPerson(x, top, k, key, t, sit, arm) {
-        var q = function (s) { return hash(key + s); }, r = 15 * k, sway = 1.2 * Math.sin(t * 0.4 + q('p') * 6.28);
-        var skin = LOT_SKIN[Math.floor(q('s') * 97) % LOT_SKIN.length], hair = LOT_HAIR[Math.floor(q('h') * 89) % LOT_HAIR.length],
-            cloth = LOT_TOPS[Math.floor(q('c') * 83) % LOT_TOPS.length], style = Math.floor(q('y') * 61) % 5;
-        var cy = top + r, sh = cy + r + 9 * k, hip = sh + 70 * k;
-        x += sway;
-        if (!sit) {
-            ctx.fillStyle = '#262c3a';
-            roundRect(x - 21 * k, hip - 8 * k, 19 * k, 140 * k, 7 * k); ctx.fill();
-            roundRect(x + 2 * k, hip - 8 * k, 19 * k, 140 * k, 7 * k); ctx.fill();
-        }
-        ctx.fillStyle = cloth;
-        [-1, 1].forEach(function (side) {                                           // the arms
-            ctx.save();
-            ctx.translate(x + side * 30 * k, sh + 6 * k);
-            ctx.rotate(side * (arm === side ? 2.55 : -0.07));
-            roundRect(-6.5 * k, 0, 13 * k, 62 * k, 6 * k); ctx.fill();
+    // One person from behind: `x` the middle of their feet, `foot` the floor's row, `h` their height
+    // in pixels, `turn` -1..1 how far they are turned (1: to the right, where the screen is).
+    function scrPerson(x, foot, h, key, t, turn, long) {
+        var q = function (sx) { return hash(key + sx); };
+        var skin = SCR_SKIN[Math.floor(q('s') * 97) % SCR_SKIN.length], hair = SCR_HAIR[Math.floor(q('h') * 89) % SCR_HAIR.length],
+            top = SCR_TOPS[Math.floor(q('t') * 83) % SCR_TOPS.length], leg = SCR_LEGS[Math.floor(q('l') * 79) % SCR_LEGS.length];
+        var u = h / 7.5, sway = Math.sin(t * 0.29 + q('p') * 6.28) * 0.05 * u, cx = x + sway * 0.4, sh = u * (1.02 - 0.12 * Math.abs(turn));
+        var headY = foot - h + u * 0.52, shY = foot - h + u * 1.42, waistY = foot - h + u * 3.0, hipY = foot - h + u * 3.75, tx = cx + sway + turn * u * 0.1;
+        var body = function (hex, x0, x1) {                   // a tone that is lighter where the screen's light falls
+            var g = ctx.createLinearGradient(x0, 0, x1, 0);
+            g.addColorStop(0, scrShade(hex, turn > 0 ? 0.78 : 1.12)); g.addColorStop(1, scrShade(hex, turn > 0 ? 1.12 : 0.78));
+            return g;
+        };
+        ctx.save();
+        ctx.fillStyle = 'rgba(0,0,0,0.22)';                   // their shadow on the floor
+        ctx.beginPath(); ctx.ellipse(cx, foot + u * 0.06, u * 1.15, u * 0.2, 0, 0, 6.283); ctx.fill();
+        [-1, 1].forEach(function (sd) {                       // legs and shoes
+            var hx = cx + sd * u * 0.36, fx = cx + sd * u * 0.44;
+            ctx.fillStyle = body(leg, cx - u, cx + u);
+            ctx.beginPath();
+            ctx.moveTo(hx - u * 0.33, hipY); ctx.lineTo(hx + u * 0.33, hipY);
+            ctx.quadraticCurveTo(hx + u * 0.3, (hipY + foot) / 2, fx + u * 0.19, foot - u * 0.2);
+            ctx.lineTo(fx - u * 0.19, foot - u * 0.2);
+            ctx.quadraticCurveTo(hx - u * 0.3, (hipY + foot) / 2, hx - u * 0.33, hipY);
+            ctx.fill();
+            ctx.fillStyle = '#1c1c1f';
+            ctx.beginPath(); ctx.ellipse(fx + turn * u * 0.08, foot - u * 0.1, u * 0.27, u * 0.13, 0, 0, 6.283); ctx.fill();
+        });
+        [-1, 1].forEach(function (sd) {                       // arms, behind the torso's edge
+            var ax = tx + sd * sh * 0.98;
+            ctx.fillStyle = body(top, tx - sh, tx + sh);
+            ctx.beginPath();
+            ctx.moveTo(ax - u * 0.19, shY + u * 0.1);
+            ctx.quadraticCurveTo(ax + sd * u * 0.32, shY + u * 1.2, ax + sd * u * 0.12, hipY + u * 0.2);
+            ctx.lineTo(ax - sd * u * 0.2, hipY + u * 0.2);
+            ctx.quadraticCurveTo(ax - sd * u * 0.1, shY + u * 1.2, ax + u * 0.19 * -sd, shY + u * 0.1);
+            ctx.fill();
             ctx.fillStyle = skin;
-            ctx.beginPath(); ctx.arc(0, 66 * k, 6.5 * k, 0, 6.283); ctx.fill();
-            ctx.fillStyle = cloth;
-            ctx.restore();
+            ctx.beginPath(); ctx.ellipse(ax + sd * u * -0.04, hipY + u * 0.36, u * 0.15, u * 0.2, 0, 0, 6.283); ctx.fill();
         });
-        ctx.beginPath();                                                           // the back
-        ctx.moveTo(x - 32 * k, sh + 10 * k); ctx.quadraticCurveTo(x - 32 * k, sh, x - 20 * k, sh);
-        ctx.lineTo(x + 20 * k, sh); ctx.quadraticCurveTo(x + 32 * k, sh, x + 32 * k, sh + 10 * k);
-        ctx.lineTo(x + 23 * k, hip); ctx.lineTo(x - 23 * k, hip); ctx.closePath(); ctx.fill();
-        ctx.fillStyle = skin;
-        ctx.fillRect(x - 6 * k, cy + r - 4 * k, 12 * k, 14 * k);                  // the neck
-        ctx.beginPath(); ctx.ellipse(x, cy, r * 0.93, r * 1.08, 0, 0, 6.283); ctx.fill();
-        ctx.beginPath(); ctx.arc(x - r * 0.95, cy + 1, 3.4 * k, 0, 6.283); ctx.arc(x + r * 0.95, cy + 1, 3.4 * k, 0, 6.283); ctx.fill();
-        ctx.fillStyle = style === 4 ? LOT_TOPS[Math.floor(q('k') * 71) % LOT_TOPS.length] : hair;
-        ctx.beginPath(); ctx.arc(x, cy - 1, r * 1.02, Math.PI * 0.86, Math.PI * 2.14); ctx.closePath(); ctx.fill();      // hair, the nape left bare
-        ctx.fillStyle = hair;
-        if (style === 1) { roundRect(x - r * 0.9, cy - 2, r * 1.8, r * 2.3, r * 0.7); ctx.fill(); }                         // long hair
-        if (style === 2) { roundRect(x - 3.5 * k, cy + 2, 7 * k, r * 1.7, 3.5 * k); ctx.fill(); }                           // a ponytail
-        if (style === 3) { ctx.beginPath(); ctx.arc(x, cy - r * 0.95, 6 * k, 0, 6.283); ctx.fill(); }                       // a bun
-    }
-    function lotChair(x, top, key) {
-        ctx.fillStyle = '#b9bec6';
-        ctx.fillRect(x - 40, top - 4, 4, 130); ctx.fillRect(x + 36, top - 4, 4, 130);
-        ctx.fillStyle = ['#c2493c', '#3f7fae', '#d9b23f', '#4c9a72'][Math.floor(hash(key) * 97) % 4];
-        roundRect(x - 37, top, 74, 66, 5); ctx.fill();
-    }
-    // A car from behind, its tail at the bottom of the frame: kind 0 a sedan, 1 a hatchback, 2 a
-    // convertible with two people in it, 3 a pickup. on: its tail lights are lit.
-    function lotCar(x, top, kind, paint, on, t, key) {
-        var w = 222, by = top + 44;
-        ctx.fillStyle = '#101216';
-        roundRect(x - 104, by + 92, 40, 60, 8); ctx.fill();
-        roundRect(x + 64, by + 92, 40, 60, 8); ctx.fill();
-        if (kind === 2) {
-            lotPerson(x - 48, top - 6, 0.92, key + 'a', t, true);
-            lotPerson(x + 48, top - 4, 0.92, key + 'b', t, true);
-            ctx.fillStyle = '#2a2420';
-            roundRect(x - 80, top + 24, 64, 44, 8); ctx.fill();
-            roundRect(x + 16, top + 24, 64, 44, 8); ctx.fill();
-        } else {
-            var in0 = kind === 1 ? 14 : kind === 3 ? 34 : 22, roof = kind === 3 ? 10 : 0;
-            ctx.fillStyle = paint;                                                 // the cabin
-            ctx.beginPath();
-            ctx.moveTo(x - w / 2 + in0 - 12, by + 4); ctx.lineTo(x - w / 2 + in0 + 6, top + roof + 8);
-            ctx.quadraticCurveTo(x - w / 2 + in0 + 8, top + roof, x - w / 2 + in0 + 18, top + roof);
-            ctx.lineTo(x + w / 2 - in0 - 18, top + roof); ctx.quadraticCurveTo(x + w / 2 - in0 - 8, top + roof, x + w / 2 - in0 - 6, top + roof + 8);
-            ctx.lineTo(x + w / 2 - in0 + 12, by + 4); ctx.closePath(); ctx.fill();
-            var g = ctx.createLinearGradient(0, top + roof + 9, 0, by);            // the rear window, the screen's light in it
-            g.addColorStop(0, '#4f6ea6'); g.addColorStop(0.45, '#22314e'); g.addColorStop(1, '#0d1422');
-            ctx.fillStyle = g;
-            ctx.beginPath();
-            ctx.moveTo(x - w / 2 + in0 + 4, by - 2); ctx.lineTo(x - w / 2 + in0 + 16, top + roof + 10);
-            ctx.lineTo(x + w / 2 - in0 - 16, top + roof + 10); ctx.lineTo(x + w / 2 - in0 - 4, by - 2); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = body(top, tx - sh, tx + sh);          // the torso: shoulders, a waist, a hem over the hips
+        ctx.beginPath();
+        ctx.moveTo(tx - u * 0.3, shY - u * 0.2);
+        ctx.quadraticCurveTo(tx - sh * 0.9, shY - u * 0.16, tx - sh, shY + u * 0.2);
+        ctx.quadraticCurveTo(tx - sh * 0.86, waistY - u * 0.3, tx - sh * 0.78, waistY);
+        ctx.quadraticCurveTo(tx - sh * 0.84, hipY - u * 0.1, tx - sh * 0.82, hipY + u * 0.16);
+        ctx.lineTo(tx + sh * 0.82, hipY + u * 0.16);
+        ctx.quadraticCurveTo(tx + sh * 0.84, hipY - u * 0.1, tx + sh * 0.78, waistY);
+        ctx.quadraticCurveTo(tx + sh * 0.86, waistY - u * 0.3, tx + sh, shY + u * 0.2);
+        ctx.quadraticCurveTo(tx + sh * 0.9, shY - u * 0.16, tx + u * 0.3, shY - u * 0.2);
+        ctx.fill();
+        ctx.fillStyle = skin;                                 // the neck, the head, the ear on the screen's side
+        ctx.fillRect(tx - u * 0.19, shY - u * 0.42, u * 0.38, u * 0.34);
+        var hx2 = tx + turn * u * 0.07;
+        ctx.beginPath(); ctx.ellipse(hx2, headY, u * 0.43, u * 0.52, 0, 0, 6.283); ctx.fill();
+        ctx.beginPath(); ctx.ellipse(hx2 + (turn >= 0 ? 1 : -1) * u * 0.42, headY + u * 0.06, u * 0.07, u * 0.13, 0, 0, 6.283); ctx.fill();
+        if (Math.abs(turn) > 0.25) {                          // the cheek and the nose show past the hair
+            ctx.beginPath(); ctx.ellipse(hx2 + turn * u * 0.5, headY + u * 0.14, u * 0.1, u * 0.09, 0, 0, 6.283); ctx.fill();
         }
-        ctx.fillStyle = paint;                                                     // the body
-        roundRect(x - w / 2, by, w, 104, 20); ctx.fill();
-        ctx.fillStyle = 'rgba(0,0,0,0.22)';
-        roundRect(x - w / 2, by + 56, w, 48, 16); ctx.fill();
-        if (kind === 3) { ctx.fillStyle = '#14161a'; roundRect(x - w / 2 + 14, by + 4, w - 28, 16, 6); ctx.fill(); }
-        ctx.fillStyle = '#1b1e24';
-        roundRect(x - w / 2 - 3, by + 84, w + 6, 22, 8); ctx.fill();               // the bumper
-        [-1, 1].forEach(function (side) {
-            var lx = x + side * 82;
-            if (on) lotGlow(lx, by + 44, 46, '255,70,45', 0.5);
-            ctx.fillStyle = on ? '#ff3b26' : '#6a1712';
-            roundRect(lx - 23, by + 35, 46, 18, 5); ctx.fill();
-        });
-        ctx.fillStyle = '#cfcbbb';
-        roundRect(x - 26, by + 58, 52, 20, 3); ctx.fill();
+        ctx.fillStyle = hair;                                 // hair over the back of the head
+        ctx.beginPath(); ctx.ellipse(hx2 - turn * u * 0.07, headY - u * 0.06, u * 0.45, u * 0.5, 0, 0, 6.283); ctx.fill();
+        if (long) { ctx.beginPath(); ctx.ellipse(hx2 - turn * u * 0.1, headY + u * 0.42, u * 0.4, u * 0.62, 0, 0, 6.283); ctx.fill(); }
+        ctx.restore();
     }
     function paintCinemaFlat(c, t) {
-        var b = c.box, L = b[0], T0 = b[1], R = b[0] + b[2], B = b[1] + b[3], i, x;
-        var sky = ctx.createLinearGradient(0, 0, 0, 560);
-        sky.addColorStop(0, '#060a1a'); sky.addColorStop(0.55, '#1b2350'); sky.addColorStop(0.85, '#5d4676'); sky.addColorStop(1, '#e29a66');
-        ctx.fillStyle = sky;
-        ctx.fillRect(0, 0, 1920, 560);
-        for (i = 0; i < 110; i++) {
-            ctx.fillStyle = 'rgba(255,255,255,' + (0.3 + 0.6 * hash('sa' + i)).toFixed(2) + ')';
-            ctx.fillRect(hash('sx' + i) * 1920, hash('sy' + i) * 430, 2, 2);
-        }
-        ctx.fillStyle = '#f4edd8';                                                 // a thin moon
-        ctx.beginPath(); ctx.arc(130, 178, 36, 0, 6.283); ctx.fill();
-        ctx.fillStyle = '#0d1536';
-        ctx.beginPath(); ctx.arc(147, 168, 32, 0, 6.283); ctx.fill();
-        ['#132430', '#0a141b'].forEach(function (tone, row) {                      // trees on the horizon
-            ctx.fillStyle = tone;
-            ctx.fillRect(0, 548 + row * 16, 1920, 140);
-            for (x = -10, i = 0; x < 1930; x += 16 + 34 * hash('tw' + row + i), i++) {
-                ctx.beginPath(); ctx.arc(x, 548 + row * 16 - 6 * hash('th' + row + i), 20 + 30 * hash('tr' + row + i), 0, 6.283); ctx.fill();
+        var b = c.box, L = b[0], T0 = b[1], R = b[0] + b[2], B = b[1] + b[3], floor = B + 96;
+        // A soft floor under the screen, in the background's own dark tone.
+        var fl = ctx.createLinearGradient(0, floor - 40, 0, 1080);
+        fl.addColorStop(0, 'rgba(20,26,38,0)'); fl.addColorStop(0.25, 'rgba(20,26,38,0.85)'); fl.addColorStop(1, 'rgba(12,16,24,0.95)');
+        ctx.fillStyle = fl;
+        ctx.fillRect(0, floor - 40, 1920, 1080 - floor + 40);
+        // The screen's light on what is around it.
+        var gl = ctx.createRadialGradient((L + R) / 2, (T0 + B) / 2, b[2] * 0.3, (L + R) / 2, (T0 + B) / 2, b[2] * 0.72);
+        gl.addColorStop(0, 'rgba(150,175,235,' + (0.2 + 0.015 * Math.sin(t * 3.1)).toFixed(3) + ')'); gl.addColorStop(1, 'rgba(150,175,235,0)');
+        ctx.fillStyle = gl;
+        ctx.fillRect(0, 0, 1920, 1080);
+        // An outdoor movie screen (user, 2026-12-04: "the movie screen looks like a monitor and it should be
+        // more like those outdoor movie screens"): the sheet with its black border, laced into a frame of
+        // truss that stands on two truss legs with a foot plate each. Its dark face is what shows before
+        // the picture, and beside a narrow one.
+        var TW = 30, gap = 22, x0 = L - gap - TW, x1 = R + gap, y0 = T0 - gap - TW, y1 = B + gap;
+        var beam = function (ax, ay, len, across) {              // a truss from (ax, ay), `len` long: two chords and a zigzag
+            var n = Math.max(2, Math.round(len / (TW * 1.35))), i, u0, u1;
+            ctx.strokeStyle = '#aab0b8'; ctx.lineWidth = 3.2; ctx.lineCap = 'round';
+            ctx.beginPath();
+            if (across) { ctx.moveTo(ax, ay); ctx.lineTo(ax + len, ay); ctx.moveTo(ax, ay + TW); ctx.lineTo(ax + len, ay + TW); }
+            else { ctx.moveTo(ax, ay); ctx.lineTo(ax, ay + len); ctx.moveTo(ax + TW, ay); ctx.lineTo(ax + TW, ay + len); }
+            ctx.stroke();
+            ctx.lineWidth = 1.7;
+            ctx.beginPath();
+            for (i = 0; i < n; i++) {
+                u0 = len * i / n; u1 = len * (i + 1) / n;
+                if (across) { ctx.moveTo(ax + u0, ay + (i % 2 ? TW : 0)); ctx.lineTo(ax + u1, ay + (i % 2 ? 0 : TW)); ctx.moveTo(ax + u0, ay); ctx.lineTo(ax + u0, ay + TW); }
+                else { ctx.moveTo(ax + (i % 2 ? TW : 0), ay + u0); ctx.lineTo(ax + (i % 2 ? 0 : TW), ay + u1); ctx.moveTo(ax, ay + u0); ctx.lineTo(ax + TW, ay + u0); }
             }
+            ctx.stroke();
+        };
+        [x0, x1].forEach(function (lx) {                         // the feet
+            ctx.fillStyle = '#4a5058';
+            ctx.beginPath(); ctx.ellipse(lx + TW / 2, floor + 10, 86, 11, 0, 0, 6.283); ctx.fill();
+            ctx.fillStyle = '#a8987a';
+            ctx.beginPath(); ctx.ellipse(lx + TW / 2 - 34, floor + 2, 30, 10, 0, 0, 6.283); ctx.fill();
+            ctx.beginPath(); ctx.ellipse(lx + TW / 2 + 36, floor + 4, 30, 10, 0, 0, 6.283); ctx.fill();
         });
-        var lot = ctx.createLinearGradient(0, 668, 0, 1080);                       // the lot
-        lot.addColorStop(0, '#262d33'); lot.addColorStop(1, '#343c42');
-        ctx.fillStyle = lot;
-        ctx.fillRect(0, 668, 1920, 412);
-        ctx.fillStyle = 'rgba(255,255,255,0.035)';
-        for (i = 0; i < 6; i++) ctx.fillRect(0, 700 + i * i * 14, 1920, 3 + i);
-        lotGlow((L + R) / 2, (T0 + B) / 2, b[2] * 0.82, '150,175,235', 0.3);       // the screen's light on the evening
-        ctx.fillStyle = '#3f4653';                                                 // its legs, its beam, a low fence
-        [0.14, 0.5, 0.86].forEach(function (u) { ctx.fillRect(L + b[2] * u - 16, B, 32, 82); });
-        ctx.fillRect(L - 12, B + 12, b[2] + 24, 12);
-        ctx.fillStyle = '#1b242a';
-        ctx.fillRect(L - 30, B + 58, b[2] + 60, 30);
-        ctx.fillStyle = '#565e6c';
-        ctx.fillRect(L - 12, T0 - 12, b[2] + 24, b[3] + 24);
+        beam(x0, y0, x1 + TW - x0, true);                        // the top beam, the bottom beam, the two legs
+        beam(x0, y1, x1 + TW - x0, true);
+        beam(x0, y0, floor + 6 - y0, false);
+        beam(x1, y0, floor + 6 - y0, false);
+        ctx.strokeStyle = 'rgba(232,228,218,0.75)'; ctx.lineWidth = 1.2;       // the cords that lace the sheet in
+        ctx.beginPath();
+        for (var cxi = L - 10; cxi <= R + 10; cxi += 62) { ctx.moveTo(cxi, T0 - 13); ctx.lineTo(cxi + 5, y0 + TW); ctx.moveTo(cxi, B + 13); ctx.lineTo(cxi + 5, y1); }
+        for (var cyi = T0 - 10; cyi <= B + 10; cyi += 62) { ctx.moveTo(L - 13, cyi); ctx.lineTo(x0 + TW, cyi + 5); ctx.moveTo(R + 13, cyi); ctx.lineTo(x1, cyi + 5); }
+        ctx.stroke();
+        ctx.fillStyle = '#0b0c0f';
+        ctx.fillRect(L - 13, T0 - 13, b[2] + 26, b[3] + 26);
         ctx.fillStyle = '#020308';
         ctx.fillRect(L, T0, b[2], b[3]);
-        [[44, L - 10, 9], [1884, R + 10, 6]].forEach(function (q) {                // a lamp post each side, bulbs up to the screen's corner
-            ctx.fillStyle = '#3a4048';
-            ctx.fillRect(q[0] - 4, 350, 8, 730);
-            ctx.strokeStyle = '#151a22'; ctx.lineWidth = 2;
-            ctx.beginPath(); ctx.moveTo(q[0], 352); ctx.quadraticCurveTo((q[0] + q[1]) / 2, 352, q[1], T0 + 4); ctx.stroke();
-            for (i = 1; i < q[2]; i++) {
-                var u = i / q[2], bx = (1 - u) * (1 - u) * q[0] + 2 * u * (1 - u) * (q[0] + q[1]) / 2 + u * u * q[1],
-                    byy = (1 - u) * (1 - u) * 352 + 2 * u * (1 - u) * 352 + u * u * (T0 + 4);
-                lotGlow(bx, byy + 5, 16, '255,205,130', 0.55);
-                ctx.fillStyle = '#ffd98f';
-                ctx.beginPath(); ctx.arc(bx, byy + 5, 4.5, 0, 6.283); ctx.fill();
-            }
-            lotGlow(q[0], 348, 44, '255,205,130', 0.6);
-            ctx.fillStyle = '#ffdca0';
-            ctx.beginPath(); ctx.arc(q[0], 348, 9, 0, 6.283); ctx.fill();
+        // Six people: three at the left with a child, two at the right, the nearer ones larger and lower.
+        [[214, floor + 30, 430, 0.8, 1], [1806, floor + 34, 452, -0.8, 0], [136, floor + 92, 560, 0.6, 0], [246, floor + 70, 300, 0.7, 1],
+         [44, floor + 176, 700, 0.45, 0], [1888, floor + 150, 640, -0.5, 1]].forEach(function (q, n) {
+            scrPerson(q[0], q[1], q[2], 'viewer' + n, t, q[3], !!q[4]);
         });
-        // The row: three cars, chairs in the open middle, three cars; people by their cars.
-        var top = B + 14;
-        [[150, 0, 1], [425, 1, 0], [700, 2, 0], [1235, 0, 0], [1505, 3, 1], [1778, 1, 0]].forEach(function (q, n) {
-            lotCar(q[0], top, q[1], LOT_PAINT[n % LOT_PAINT.length], !!q[2], t, 'car' + n);
-        });
-        [884, 972, 1058].forEach(function (cx, n) {
-            lotPerson(cx, B + 96, 1, 'sit' + n, t, true);
-            lotChair(cx, B + 138, 'ch' + n);
-        });
-        [[26, 1, 0], [288, 1, 0], [560, 1, 0], [594, 0.62, 0], [826, 1, 1], [1118, 1, 0], [1150, 0.62, 0], [1366, 1, 0], [1632, 1, -1], [1676, 1, 0], [1900, 1, 0]]
-            .forEach(function (q, n) { lotPerson(q[0], B + 50 + (1 - q[1]) * 96 + 6 * hash('st' + n), q[1], 'st' + n, t, false, q[2]); });
     }
     function drawBg(t, holes, frame) {
         var k = window.devicePixelRatio || 1;
@@ -507,7 +481,6 @@
             return;
         }
         var cin = cinemaAt(t);
-        if (cin) { paintCinemaFlat(cin, t); return; }
         ctx.fillStyle = '#090c12';
         ctx.fillRect(0, 0, 1920, 1080);
         for (var r = 0; r < ROWS.length; r++) {
@@ -522,6 +495,8 @@
             }
             ctx.fill();
         }
+        // The movie screen stands on this same background.
+        if (cin) { paintCinemaFlat(cin, t); return; }
         punchHoles(holes, frame);
     }
 

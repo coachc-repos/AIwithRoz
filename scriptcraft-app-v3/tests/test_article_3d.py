@@ -136,13 +136,20 @@ def check_code() -> None:
     js = (ROOT / APPS[0] / "static" / "explainer" / "scene3d.js").read_text(encoding="utf-8")
     for needle in ("var MW_PRINT = { sheet: 1, newspaper: 1, calendar: 1, whiteboard: 1, chart: 1, scoreboard: 1, article: 1 };",
                    "(CFG.articles || []).forEach(function (a) { if (a && a.in3d) ART3D[a.id] = a; });",
-                   "        article: function (o) {", "function setMarks(made, t)", "blending: T.MultiplyBlending",
-                   "if (it.made.marks) setMarks(it.made, t);", "function readHolds(first, segs)", "segs = readHolds(first, segs);",
+                   "        article: function (o) {", "function setMarks(made, t, top)", "blending: T.MultiplyBlending",
+                   # The band eases in and out (user, 2026-12-04: "just animate it being highlighted as before just add easing to it").
+                   "p = p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;",
+                   # While the camera reads it the page is drawn over everything ("When an article is shown it should be on top").
+                   "if (it.made.marks) setMarks(it.made, t, reading > 0.04);", "m.material.depthFunc = top ? T.AlwaysDepth : T.LessEqualDepth;",
+                   "tops: [back, paper, face]", "function readHolds(first, segs)", "segs = readHolds(first, segs);",
                    "if (shot === 'read') {", "var READ_WIDE = 0.62, READ_NEAR = 0.2;", "function readShare(d, t)",
                    "Math.max(dive, cur ? readShare(cur.d, t) : 0)"):
         assert needle in js, needle
     # The bands are drawn before the carried-over branch returns: they do not blink off at a cut.
-    assert js.index("if (it.made.marks) setMarks(it.made, t);") < js.index("// On its way over from the scene before, facing where it goes.")
+    assert js.index("if (it.made.marks) setMarks(it.made, t, reading > 0.04);") < js.index("// On its way over from the scene before, facing where it goes.")
+    # No pen draws the band (the user asked for it to go), and nothing takes a new spot or glides past the camera.
+    assert "makeHighlighter" not in js and "penAt" not in js
+    assert "steps out in front of the line" not in js and "it glides up the line" not in js
     rt = (ROOT / APPS[0] / "static" / "explainer" / "runtime.js").read_text(encoding="utf-8")
     for needle in ("if (!a.in3d && t >= +a.t0 && t < +a.t1) return a;", "function articleHome(free)", "articleHome(!!a.free);",
                    "if (free && artRoot.parentNode === surf) { artRoot.__lifted = true; stage.appendChild(artRoot); }"):

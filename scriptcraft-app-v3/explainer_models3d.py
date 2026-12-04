@@ -357,8 +357,9 @@ def reference_prompt(name: str, context: str = "") -> str:
             "No text, letters, numbers or writing anywhere on it: every page, screen, sign and label on it is blank.")
 
 
-def reference_image(name: str, context: str = "", key: str = "", client=None) -> bytes:
-    """Grok Imagine's reference picture of `name` (PNG or JPEG bytes) for image to 3D."""
+def reference_image(name: str, context: str = "", key: str = "", client=None, prompt: str = "") -> bytes:
+    """Grok Imagine's reference picture of `name` (PNG or JPEG bytes) for image to 3D.
+    `prompt`: the whole picture prompt, when the thing is not an object (a person)."""
     key = (key or xai_key() or "").strip()
     if client is None:
         if not key:
@@ -368,7 +369,7 @@ def reference_image(name: str, context: str = "", key: str = "", client=None) ->
     last = None
     for model in dict.fromkeys([REF_IMAGE_MODEL, REF_IMAGE_FALLBACK]):
         try:
-            resp = client.image.sample(prompt=reference_prompt(name, context), model=model,
+            resp = client.image.sample(prompt=prompt or reference_prompt(name, context), model=model,
                                        image_format="base64", aspect_ratio="1:1", resolution="2k")
             data = resp.image
             if isinstance(data, str):
@@ -828,6 +829,93 @@ def page_meshes(scenes: list) -> dict:
                 if m:
                     out[k] = m
     return out
+
+
+# ---- The people who watch the movie screen (user, 2026-12-04, of people built from simple
+# shapes: "the people are still not realistic enough"; then: "use meshey to render the people as
+# they don't look good"). Six people, made once by Meshy from a Grok picture each and kept in the
+# channel's library: every video's movie screen has the same six stand at its sides. Their
+# textures are packed smaller than a scene thing's: on screen a person is about 450 pixels tall.
+AUDIENCE = (
+    ("screen audience 1", "a woman in her thirties with shoulder-length auburn hair, wearing a cream knit sweater, "
+                          "dark blue jeans and white sneakers, with a brown leather bag on a strap across her body"),
+    ("screen audience 2", "a tall man in his fifties with short grey hair, wearing a navy bomber jacket, grey chinos "
+                          "and brown leather shoes"),
+    ("screen audience 3", "a young man wearing a dark blue beanie, a rust-orange hoodie, black jeans and black sneakers"),
+    ("screen audience 4", "a ten-year-old girl with black hair in a ponytail, wearing a mustard-yellow sweater, "
+                          "dark jeans and sneakers"),
+    ("screen audience 5", "a man in his forties with short brown hair, wearing an olive-green overcoat, khaki trousers "
+                          "and brown boots"),
+    ("screen audience 6", "a young woman with her brown hair in a bun, wearing a burgundy t-shirt, blue jeans and "
+                          "white sneakers, with a grey backpack on her back"),
+)
+AUDIENCE_TEX_PX = 1024
+AUDIENCE_HEIGHTS = (1.68, 1.84, 1.76, 1.16, 1.78, 1.66)       # how tall each stands, in the screen scene's units
+
+
+def audience_prompt(who: str) -> str:
+    """The reference picture of one person: whole, upright, from the front, alone."""
+    return (f"A photorealistic full-body picture of {who}. One real-looking person, standing upright and relaxed, "
+            "both arms hanging down at the sides with the hands empty and open, feet a little apart, the head "
+            "level, looking straight ahead with a calm, interested face. The whole person is in the frame from "
+            "the top of the head to the soles of the shoes, centred, seen straight from the front at eye level, "
+            "with space around them. True human proportions, natural skin, hair and fabric, everyday clothes. "
+            "A plain pure white background, soft even studio light, no cast shadow. Only this one person: no "
+            "ground, no props, nothing in the hands, no text, no logos, no watermark.")[:1400]
+
+
+def audience() -> list:
+    """The watchers that are in the library now: [{mesh, span, n}] in their own order (some or none)."""
+    out = []
+    for n, ((name, _who), tall) in enumerate(zip(AUDIENCE, AUDIENCE_HEIGHTS)):
+        k = key_of(name)
+        if _mesh_path(k).is_file():
+            out.append({"mesh": k, "span": tall, "n": n})          # n: which of the six (their spot at the screen)
+    return out
+
+
+def audience_meshes() -> dict:
+    """{key: mesh} of the watchers that are in the library."""
+    out = {}
+    for a in audience():
+        m = mesh_data(a["mesh"])
+        if m:
+            out[a["mesh"]] = m
+    return out
+
+
+def make_audience(log: Callable = lambda msg: None, redo: bool = False, only: Optional[list] = None) -> list:
+    """Meshy makes the watchers that are not in the library yet (all of them again with `redo`),
+    a few at a time. A paid run (about MESHY_CREDITS credits and one Grok picture each): only on
+    the user's word. Returns [{name, ok, error}]."""
+    from concurrent.futures import ThreadPoolExecutor
+    todo = [(n, w) for n, w in AUDIENCE if (redo or not _mesh_path(key_of(n)).is_file()) and (not only or n in only)]
+
+    def one(item):
+        name, who = item
+        try:
+            log(f"🧍 {name}: Grok draws the reference picture")
+            pic = reference_image(name, prompt=audience_prompt(who))
+            log(f"🧍 {name}: Meshy makes the model")
+            rec = meshy_make(name, image=pic, mode="image")
+            # Packed again with a smaller texture (the GLB stays in the library at full size).
+            k = key_of(name)
+            glb = library_dir() / f"{k}.glb"
+            if glb.is_file():
+                mesh = glb_to_mesh(glb.read_bytes(), tex_px=AUDIENCE_TEX_PX)
+                tmp = _mesh_path(k).with_suffix(".tmp")
+                tmp.write_text(json.dumps(mesh, separators=(",", ":")), encoding="utf-8")
+                tmp.replace(_mesh_path(k))
+            mi = rec.get("meshy") or {}
+            log(f"🧍 {name}: done ({mi.get('tris')} triangles, {mi.get('credits')} credits)")
+            return {"name": name, "ok": True, "error": ""}
+        except Exception as e:  # noqa: BLE001 - the others still get made
+            log(f"🧍 {name}: failed: {str(e)[:200]}")
+            return {"name": name, "ok": False, "error": str(e)[:200]}
+    if not todo:
+        return []
+    with ThreadPoolExecutor(max_workers=min(MESHY_THREADS, len(todo))) as ex:
+        return list(ex.map(one, todo))
 
 
 def meshy_balance(key: str = "", http=None) -> Optional[int]:

@@ -1,17 +1,24 @@
 """🎦 The movie screen (user, 2026-12-04): "give the option to put the article, clip, presenter, or
 image on a movie screen just off center with 3D elements around it like people watching. It should
-be preset large so you can clearly see what is being shown." Then (same day): "make the people in the
-audience look more like humans and sitting in a theatre but have the screen be more like a drive
-through theatre with cars but also people standing an watching near by where you don't lose the scene
-too much."
+be preset large so you can clearly see what is being shown." An indoor theatre, a drive-in with a
+row of cars and a screen in a truss frame on the scene's own plate were each turned down ("The people
+need to be more realistic, remove the cars ... only around 6 people standing and watching from the
+sides a bit"; "the people are still not realistic enough and they aren't looking at the screen";
+"use meshey to render the people as they don't look good"; "the movie screen looks like a monitor
+and it should be more like those outdoor movie screens"). Then the user sent a picture: "for the
+movie screen I want the scene to look like this but have the screen be a bit bigger": a black-framed
+outdoor screen on a black shipping container, on a paved square between brick buildings, blue sky.
 
 Checks: the screen is one more spot: 16:9, three quarters of the frame's width, a little right of
-the middle, with room below it for the people; a clip, the presenter, a picture or an article can
-go on it (the slide itself cannot); a slide with a part on it is a cinema: its own content is not
-drawn and no 3D scene plays beside it; the page gets the cinema's times; a real render in a 3D look
-and in a flat look: a drive-in at dusk, the evening sky beside the screen, a row of cars seen from
-behind under it with people sitting and standing by them, and nothing drawn over the screen (every
-roof and head ends below its bottom edge). No network and no Claude.
+the middle, with room below it; a clip, the presenter, a picture or an article can go on it (the
+slide itself cannot); a clip's pane there is the whole sheet, so 🔍 Zoom grows the clip over it; a
+slide with a part on it is a cinema: its own content is not drawn and no 3D scene plays beside it;
+the page gets the cinema's times, and the channel's Meshy watchers that are in the library
+(explainer_models3d.AUDIENCE: six people, made once, only on the user's word); a real render in a
+3D look: the picture's scene (sky, brick buildings, the container under the screen, the paved
+square), six people on the square in front of the container (the Meshy ones where the library has
+them), every head under the screen's bottom edge, nothing drawn over the screen; in a flat look the
+screen in a truss frame on the video's own background with six drawn people. No network and no Claude.
 
     venv314_v2/bin/python3 scriptcraft-app-v3/tests/test_movie_screen.py
 """
@@ -33,6 +40,8 @@ sys.path.insert(0, str(ROOT / APPS[0]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_scenes3d as ts  # noqa: E402
 import test_model_world as tmw  # noqa: E402
+import test_models3d as tm3  # noqa: E402
+import explainer_models3d as m3d  # noqa: E402
 
 xv, s3d = ts.xv, ts.s3d
 
@@ -45,9 +54,18 @@ def check_spot() -> None:
     assert 20 <= centre - xv.STAGE_W / 2 <= 140, ("just off centre, to the right", centre)
     assert xv.STAGE_H - (y + h) >= 180 and y >= 40, "room below the screen for the people, and above it for the valance"
     assert xv.clip_pane("screen", 1920, 1080) == [x, y, w, h], "a 16:9 clip takes the whole screen"
-    px, py, pw, ph = xv.clip_pane("screen", 1080, 1920)
-    assert ph == h and x <= px and px + pw <= x + w, "a tall clip shows whole, in the middle of the screen"
-    assert not xv.clip_fills("screen") and xv.clip_pane_radius("screen") == xv.SCREEN_RADIUS
+    # The picture is projected on the whole sheet (user, 2026-12-04: "the zoom is zooming into the video only in
+    # the clip not the clips itself as this should begin to fill the movie screen"): a tall clip's pane is the
+    # whole screen too. It shows whole in the middle, and 🔍 Zoom grows the clip itself across the sheet.
+    assert xv.clip_pane("screen", 1080, 1920) == [x, y, w, h], "a tall clip has the whole sheet"
+    assert not xv.clip_fills("screen") and xv.clip_pane_radius("screen") == 0, "square corners, like a sheet"
+    whole = xv.clip_zoom_layout(1080, 1920, w, h, 1)
+    assert whole["crop"] is None and whole["scale"][1] == h and whole["scale"][0] < 0.35 * w, ("whole, in the middle", whole)
+    assert abs(whole["pad"][2] - (w - whole["scale"][0]) / 2) <= 2, whole
+    closer = xv.clip_zoom_layout(1080, 1920, w, h, 2)
+    assert closer["crop"][0] >= 1.9 * whole["scale"][0] and closer["crop"][1] == h, ("twice as wide on the sheet, cropped above and below", closer)
+    most = xv.clip_zoom_layout(1080, 1920, w, h, xv.ZOOM_MAX)
+    assert most["crop"][0] > 0.9 * w, ("at the strongest zoom it nearly fills the sheet's width", most["crop"], w)
     assert xv.HOST_LAYOUTS["screen"] == {"x": x, "y": y, "w": w, "h": h, "r": 0}, "the presenter fills the screen"
     assert "screen" in xv.YT_PLACES
     print("ok    the movie screen is a spot: 16:9, three quarters of the frame wide, a little right of the middle, "
@@ -92,6 +110,38 @@ def _project():
     return p, comp
 
 
+def check_watchers() -> None:
+    """The six Meshy watchers: named people, a picture prompt of one whole person from the front,
+    and only the ones in the library go into a page."""
+    assert len(m3d.AUDIENCE) == 6 and len(m3d.AUDIENCE_HEIGHTS) == 6
+    assert len({m3d.key_of(n) for n, _ in m3d.AUDIENCE}) == 6
+    pr = m3d.audience_prompt(m3d.AUDIENCE[0][1])
+    for word in ("full-body", "standing upright", "from the front", "white background", "Only this one person"):
+        assert word in pr, word
+    assert m3d.audience() == [] and m3d.audience_meshes() == {}, "none made: the page builds its own people"
+    lib = m3d.library_dir()
+    lib.mkdir(parents=True, exist_ok=True)
+    mesh = m3d.glb_to_mesh(tm3.cube_glb(tm3.texture_png()))
+    for n in (1, 4):                                   # two of the six are in the library
+        m3d._mesh_path(m3d.key_of(m3d.AUDIENCE[n][0])).write_text(json.dumps(mesh), encoding="utf-8")
+    got = m3d.audience()
+    assert [a["n"] for a in got] == [1, 4] and got[0]["span"] == m3d.AUDIENCE_HEIGHTS[1], got
+    assert sorted(m3d.audience_meshes()) == sorted(a["mesh"] for a in got)
+    # Making them is a paid run: it asks Grok for one picture and Meshy for one model per missing person.
+    calls = []
+    keep = (m3d.reference_image, m3d.meshy_make)
+    m3d.reference_image = lambda name, context="", key="", client=None, prompt="": calls.append(("pic", name, prompt[:30])) or b"png"
+    m3d.meshy_make = lambda name, context="", key="", image=None, mode="", **kw: calls.append(("mesh", name, mode)) or {"meshy": {}}
+    try:
+        res = m3d.make_audience()
+    finally:
+        m3d.reference_image, m3d.meshy_make = keep
+    assert [r["name"] for r in res] == [m3d.AUDIENCE[i][0] for i in (0, 2, 3, 5)] and all(r["ok"] for r in res), res
+    assert sorted(c[0] for c in calls) == ["mesh"] * 4 + ["pic"] * 4 and all(c[2] == "image" for c in calls if c[0] == "mesh"), calls
+    print("ok    the six watchers: one whole person per picture, from the front; a page gets only the ones in the "
+          "library; making them asks Grok and Meshy once for each one that is missing")
+
+
 def check_page_and_render() -> None:
     p, comp = _project()
     s02 = next(m for m in comp["slides"] if m["id"] == "s02")
@@ -104,78 +154,112 @@ def check_page_and_render() -> None:
         assert cfg["cinema"] == [{"id": "s02", "t0": round(float(s02["t0"]), 3), "t1": round(float(s02["t1"]), 3),
                                   "box": xv.SPOT_BOXES["screen"]}], cfg.get("cinema")
         if look:
-            assert not [x for x in (cfg.get("film") or {}).get("scenes") or [] if x["id"] == "s02"], "no 3D scene plays under the cinema"
+            film = cfg.get("film") or {}
+            assert not [x for x in film.get("scenes") or [] if x["id"] == "s02"], "no 3D scene plays under the cinema"
+            # The library's watchers ride in the page, each mesh once.
+            assert [a["n"] for a in film.get("audience") or []] == [1, 4], film.get("audience")
+            assert all(a["mesh"] in (film.get("meshes") or {}) for a in film["audience"])
         folder = Path(tempfile.mkdtemp(prefix="screen-"))
         (folder / "page.html").write_text(html, encoding="utf-8")
         pages[look or "flat"] = folder / "page.html"
     js = (ROOT / APPS[0] / "static" / "explainer" / "scene3d.js").read_text(encoding="utf-8")
     rt = (ROOT / APPS[0] / "static" / "explainer" / "runtime.js").read_text(encoding="utf-8")
     ui = (ROOT / APPS[0] / "templates" / "index.html").read_text(encoding="utf-8")
-    for needle in ("function cinemaAt(t)", "function buildCinema(box)", "if (cin) { paintCinema(ctx, t, cin); window.__err = ''; return; }",
-                   # A drive-in: the lot under the camera, people with a body (not a ball on a seat), cars from behind.
-                   "var LOT_EYE = 8.1, LOT_FAR = 34, LOT_ROW = 24;", "var person = function (parent, x, y, z, o) {",
-                   "var seated = function (col, d) {", "var car = function (col, kind, on) {", "new T.HemisphereLight(",
-                   "var top = Math.min(rowOf(LOT_ROW + 0.6 + 4.7, 2.42), rowOf(23.1, 3.6));"):
+    for needle in ("function cinemaAt(t)", "function buildCinema(box)",
+                   "if (cin) { paintCinema(ctx, t, cin); window.__err = ''; return; }",
+                   # The picture's scene: the camera at a watcher's eye with its lens shifted up (the container
+                   # under the screen is whole, upright lines stay upright), daylight, sky, paving, brick, the container.
+                   "var SCR_EYE = 1.92, SCR_FOV = 34;", "cam.setViewOffset(1920, FULL, 0, 0, 1920, 1080);",
+                   "var RED = brick('#9a4a36', '#b9aa9c'), BROWN = brick('#6f4233', '#a3978c');",
+                   "// The container: as wide as the screen, from the square up to the screen's frame, its sides corrugated.",
+                   "var square = new T.Mesh(new T.PlaneGeometry(520, 520)",
+                   # Six people on the square, turned to the screen: Meshy's where the library has them.
+                   "var meshPerson = function (col, d, a) {", "var person = function (col, d, o) {",
+                   "var look = -Math.atan2(cx - g.position.x, Math.max(0.3, Z - d));",
+                   ".forEach(function (q, n) { if (!(AUD[n] && meshPerson(q[0], q[1], AUD[n]))) person(q[0], q[1], q[2]); });"):
         assert needle in js, needle
     assert "drape(" not in js and "Red curtains" not in js, "no indoor theatre any more"
+    assert "LOT_EYE" not in js and "var seated = function" not in js and "tail lights" not in js, "no drive-in, no row of cars"
+    assert "var truss = function" not in js and "cinemaSetting" not in js, "no truss frame on the scene's plate any more"
     for needle in ("function paintCinemaFlat(c, t)", "if (cin) { paintCinemaFlat(cin, t); return; }",
-                   "function lotPerson(x, top, k, key, t, sit, arm)", "function lotCar(x, top, kind, paint, on, t, key)", "function lotChair(x, top, key)",
+                   "function scrPerson(x, foot, h, key, t, turn, long)", "var beam = function (ax, ay, len, across) {",
                    "slides.forEach(function (s) { if (CINEMA[s.el.id]) s.el.style.visibility = 'hidden'; });"):
         assert needle in rt, needle
+    assert "lotCar" not in rt and "lotChair" not in rt, "no cars or folding chairs in the flat look either"
     for needle in ("'right-half', 'right-tall', 'upper-right', 'middle-right', 'lower-right', 'screen'];",
                    "screen: 'Movie screen (large, with people watching)'", "_XV_SPOT_ORDER.filter(k => part !== 'slide' || k !== 'screen')"):
         assert needle in ui, needle
-    for name in ("explainer_video.py", "static/explainer/scene3d.js", "static/explainer/runtime.js", "templates/index.html"):
+    for name in ("explainer_video.py", "explainer_models3d.py", "static/explainer/scene3d.js", "static/explainer/runtime.js", "templates/index.html"):
         assert (ROOT / APPS[0] / name).read_bytes() == (ROOT / APPS[1] / name).read_bytes(), name
     if not xv.find_chrome():
         print("skip  movie screen render: no Chrome")
         return
     from PIL import Image, ImageStat
-    t = float(s02["t0"]) + min(2.0, (float(s02["t1"]) - float(s02["t0"])) / 2)
+    t0, t1 = float(s02["t0"]), float(s02["t1"])
+    t = t0 + min(2.0, (t1 - t0) / 2)
 
     async def shoot(page):
         exe, hn = xv.find_chrome()
         async with xv._Chrome(exe, hn) as ch:
             await ch.open(page, 1.0)
             png = await ch.frame(t)
-            info = json.loads(await ch.evaluate(
-                "JSON.stringify({err: window.__err || '', mode: (window.__review || {}).mode || '', heads: (window.__review || {}).heads || 0,"
-                " cars: (window.__review || {}).cars || 0, top: (window.__review || {}).top || 0,"
-                " slide: getComputedStyle(document.getElementById('s02')).visibility})"))
+            get = ("JSON.stringify({err: window.__err || '', review: window.__review || {},"
+                   " slide: getComputedStyle(document.getElementById('s02')).visibility})")
+            info = json.loads(await ch.evaluate(get))
             return Image.open(io.BytesIO(png)).convert("RGB"), info
     x, y, w, h = xv.SPOT_BOXES["screen"]
     for name, page in pages.items():
         img, info = asyncio.run(shoot(page))
+        rv = info["review"]
         assert not info["err"] and info["slide"] == "hidden", (name, info)
-        if name != "flat":
-            assert info["mode"] == "cinema" and info["heads"] >= 12 and info["cars"] >= 5, (name, info)
-            assert info["top"] > y + h, (name, "every roof and raised hand ends below the screen's bottom edge", info["top"], y + h)
         # Nothing is drawn over the screen: its inside is one dark surface (the presenter's footage goes there).
         inside = img.crop((x + 12, y + 12, x + w - 12, y + h - 12))
         st = ImageStat.Stat(inside)
         # (in a 3D look her spot is cut out of the page, so the stage's dark colour shows there until her footage is laid in)
         assert max(st.mean) < 48 and max(st.stddev) < 8, (name, "the screen is clear: no head, roof or label over it", st.mean, st.stddev)
-        # Outdoors at dusk: the evening sky beside the screen (blue, not a red curtain), warm toward the horizon.
-        for side in (img.crop((20, 70, x - 60, 250)), img.crop((x + w + 50, 70, 1900, 250))):
-            r, g, b = ImageStat.Stat(side).mean
-            assert b > 34 and b > 1.25 * r and b > 1.15 * g, (name, "the evening sky beside the screen", (r, g, b))
-        high, low = ImageStat.Stat(img.crop((60, 70, x - 60, 250))).mean, ImageStat.Stat(img.crop((60, 440, x - 60, 500))).mean
-        assert low[0] / max(1, low[2]) > 1.3 * high[0] / max(1, high[2]), (name, "the last light on the horizon: warmer low in the sky", high, low)
-        # Under it: a row of cars from behind (tail lights) with people by them; busy, not one colour.
-        band = img.crop((0, y + h + 14, 1920, 1080))
-        assert max(ImageStat.Stat(band).stddev) > 18 and len(set(band.resize((96, 12)).quantize(32).getdata())) >= 8, (name, "cars and people below the screen")
-        px = band.load()
-        red = sum(1 for yy in range(0, band.size[1], 2) for xx in range(0, 1920, 2) if px[xx, yy][0] > 190 and px[xx, yy][1] < 110 and px[xx, yy][2] < 95)
-        assert red > 250, (name, "lit tail lights", red)
-        skin = sum(1 for yy in range(0, band.size[1], 2) for xx in range(0, 1920, 2)
-                   if px[xx, yy][0] > 150 and 90 < px[xx, yy][1] < 215 and 50 < px[xx, yy][2] < 180 and px[xx, yy][0] - px[xx, yy][2] > 40)
-        assert skin > 300, (name, "people have necks, ears and hands, not only hair", skin)
-    print("ok    the page gets the cinema's times and no 3D scene under it; real renders in a 3D look and a flat look: "
-          "a drive-in at dusk, cars from behind with people sitting and standing by them, nothing over the screen; the slide's own content is hidden")
+        skin_of = lambda im: sum(1 for yy in range(0, im.size[1], 2) for xx in range(0, im.size[0], 2)          # noqa: E731
+                                 if im.getpixel((xx, yy))[0] > 120 and 70 < im.getpixel((xx, yy))[1] < 215
+                                 and 40 < im.getpixel((xx, yy))[2] < 190 and im.getpixel((xx, yy))[0] - im.getpixel((xx, yy))[2] > 30)
+        if name != "flat":
+            assert rv.get("mode") == "cinema" and rv.get("people") == 6, (name, rv)
+            assert rv.get("meshy") == 2, (name, "the library's two watchers stand in their spots, the built ones in the rest", rv)
+            assert rv.get("inside") == 0 and rv.get("top") >= y + h, (name, "every head is under the screen's bottom edge", rv)
+            assert y + h + 90 <= rv.get("foot") <= 1060, (name, "the container under the screen is whole, its foot on the square in the frame", rv)
+            # The picture's scene. Sky beside the screen's top (blue, or a white cloud); brick lower down at
+            # the left (more red than blue); the black container under the screen; the pale paved square.
+            sky = ImageStat.Stat(img.crop((20, 60, x - 40, 300))).mean
+            assert sky[2] > 150 and sky[2] >= sky[0] - 2, (name, "the sky beside the screen", sky)
+            wall = ImageStat.Stat(img.crop((20, 480, x - 40, 740))).mean
+            assert wall[0] > 1.25 * wall[2] and 70 < wall[0] < 230, (name, "the brick building at the left", wall)
+            base = ImageStat.Stat(img.crop((x + 60, y + h + 40, x + w - 60, y + h + 100))).mean
+            assert max(base) < 80, (name, "the black container under the screen", base)
+            ground = ImageStat.Stat(img.crop((600, 1040, 1300, 1078))).mean
+            assert min(ground) > 110 and max(ground) - min(ground) < 30, (name, "the paved square, grey", ground)
+            # People on the square in front of the container, toward its two sides.
+            people = img.crop((0, y + h, 1920, 1080))
+            assert skin_of(people.crop((0, 0, 700, people.size[1]))) > 25 and skin_of(people.crop((1400, 0, 1920, people.size[1]))) > 15, \
+                (name, "people stand on the square at both sides")
+        else:
+            top_left = ImageStat.Stat(img.crop((20, 70, x - 60, 250))).mean
+            assert max(top_left) < 70, (name, "the video's own dark background beside the screen", top_left)
+            for side, box in (("left", (0, 520, x - 14, 1080)), ("right", (x + w + 14, 520, 1920, 1080))):
+                strip = img.crop(box)
+                assert skin_of(strip) > 60 and max(ImageStat.Stat(strip).stddev) > 22, (name, side, "people stand at this side of the screen")
+        # No row of cars: no lit tail lights under the screen.
+        band = img.crop((x, y + h + 14, x + w, 1080))
+        bp = band.load()
+        red = sum(1 for yy in range(0, band.size[1], 2) for xx in range(0, band.size[0], 2)
+                  if bp[xx, yy][0] > 215 and bp[xx, yy][1] < 80 and bp[xx, yy][2] < 70)
+        assert red < 40, (name, "no row of cars under the screen", red)
+    print("ok    the page gets the cinema's times, the library's watchers and no 3D scene under it; real renders: in a 3D "
+          "look the picture's scene (sky, brick buildings, the screen on its container, the paved square) with six people "
+          "in front of the container (Meshy's where the library has them), every head under the screen; in a flat look "
+          "the screen in its truss frame on the video's own background; nothing over the screen")
 
 
 if __name__ == "__main__":
     check_spot()
     check_arrangement()
+    check_watchers()
     check_page_and_render()
     print("PASS  the movie screen")

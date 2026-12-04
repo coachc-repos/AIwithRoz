@@ -2393,14 +2393,29 @@
     var MW_WIDE = 2.6;                           // but none wider than this on its plate
     var ART3D = {}, ART_TEX = {}, ART_INK = 0.55;      // (how strong the highlighter's tint is)
     (CFG.articles || []).forEach(function (a) { if (a && a.in3d) ART3D[a.id] = a; });
-    // An even hand, as on the flat sheet: each band starts and ends gently.
-    function setMarks(made, t) {
+    // Each band is laid along its line from the left, easing in and easing out (user, 2026-12-04:
+    // "there should be an animated of the hightlighter being drawn on"; then, of a pen that drew it:
+    // "take the pencil away from the article highlight animation -- just animate it being
+    // highlighted as before just add easing to it").
+    // `top`: the camera is reading the page. It is then drawn over everything else in the frame
+    // (user, same day: "When an article is shown it should be on top"), so a thing that stands
+    // nearer the camera never covers its words.
+    function setMarks(made, t, top) {
         made.marks.forEach(function (k) {
             var p = clamp((t - k.t) / made.stroke, 0, 1);
-            p = p * p * (3 - 2 * p);
+            p = p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;
+            k.drawn = p;
             k.m.visible = p > 0.001;
             k.m.scale.x = Math.max(0.0001, k.w * p);
+            k.m.renderOrder = top ? 1010 : 2;
         });
+        (made.tops || []).forEach(function (m, i) {
+            m.material.transparent = !!top;                 // (drawn with what is see-through: after every solid thing)
+            m.material.depthFunc = top ? T.AlwaysDepth : T.LessEqualDepth;
+            m.renderOrder = top ? 1000 + i : 0;
+        });
+        // For the checks: what the page shows now.
+        window.__s3dArticle = { t: t, top: !!top, drawn: made.marks.map(function (k) { return k.m.visible ? k.drawn : 0; }) };
     }
     var MW_PRINT = { sheet: 1, newspaper: 1, calendar: 1, whiteboard: 1, chart: 1, scoreboard: 1, article: 1 };   // printed and drawn things read as things
     var MW_EL = 0.56;                            // the camera looks down on the plate: things in depth fill the frame
@@ -4037,20 +4052,20 @@
             page.rotation.x = -0.13;
             var back = box(W + 0.04, H + 0.04, 0.012, 0xe9e6de, 0.03, -0.03, -0.02, page);
             back.rotation.z = 0.02;
-            box(W + 0.04, H + 0.04, 0.016, 0xfbfaf6, 0, 0, 0, page);
+            var paper = box(W + 0.04, H + 0.04, 0.016, 0xfbfaf6, 0, 0, 0, page);
             if (a.src && !ART_TEX[a.id]) {
                 ART_TEX[a.id] = picTex(a.src);
                 ART_TEX[a.id].anisotropy = 8;
             }
-            plate(W, H, ART_TEX[a.id] || picTex(''), 0, 0, 0.0095, page);
+            var face = plate(W, H, ART_TEX[a.id] || picTex(''), 0, 0, 0.0095, page);
             // The highlighter lets the letters through: it tints the paper, like the flat sheet's band.
             var ink = new T.Color(a.accent || '#f5b83d').lerp(new T.Color('#ffffff'), 1 - ART_INK);
-            var mat = new T.MeshBasicMaterial({ color: ink, blending: T.MultiplyBlending, transparent: true, depthWrite: false,
-                                                toneMapped: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+            var tint = new T.MeshBasicMaterial({ color: ink, blending: T.MultiplyBlending, transparent: true, depthWrite: false,
+                                                 toneMapped: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
             var marks = (a.lines || []).map(function (ln) {
                 var geo = new T.PlaneGeometry(1, 1);
                 geo.translate(0.5, 0, 0);                      // it grows from its left end
-                var m = new T.Mesh(geo, mat), lh = Math.max(0.011, (+ln.h || 0.014) * 1.12);
+                var m = new T.Mesh(geo, tint), lh = Math.max(0.011, (+ln.h || 0.014) * 1.12);
                 m.position.set(-W / 2 + (+ln.x || 0) * W - 0.012 * W, H / 2 - ((+ln.y || 0) + (+ln.h || 0) / 2) * H, 0.0125);
                 m.scale.set(0.0001, lh * H, 1);
                 m.visible = false;
@@ -4060,7 +4075,8 @@
             });
             g.add(page);
             box(Math.min(0.9, W * 0.5), 0.06, 0.34, 0x5b6578, 0, 0.03, -0.1, g);
-            return { g: g, marks: marks, stroke: +a.stroke || 1.15, page: { W: W, H: H, y: H / 2 + 0.05, lean: 0.13 } };
+            return { g: g, marks: marks, tops: [back, paper, face], stroke: +a.stroke || 1.15,
+                     page: { W: W, H: H, y: H / 2 + 0.05, lean: 0.13 } };
         },
         // A newspaper front page, typeset by the app (user, 2026-12-03: the modelled one's headline
         // was "mangled"): its headline, 1 to 3 words, across the page.
@@ -4350,11 +4366,20 @@
             if (!(v >= 0)) v = 50;
             if (v <= 1) v *= 100;
             v = Math.max(0, Math.min(100, v));
-            box(0.18, 0.5, 0.18, 0x475569, 0, 0.25, -0.05, g);
+            // The post stands wholly behind the dial's body (user, 2026-12-04: "there is a digital artifact
+            // on the speed limit object that is flickering": the post's front lay inside the half
+            // disc, in the same plane as its front, and the two fought for the pixels). The half disc
+            // is a closed solid, so its flat top shows no open inside either.
+            box(0.18, 0.5, 0.12, 0x475569, 0, 0.25, -0.11, g);
             var face = new T.Group();
             face.position.set(0, 0.95, 0);
             g.add(face);
-            addMesh(new T.CylinderGeometry(0.62, 0.62, 0.08, 40, 1, false, -Math.PI / 2, Math.PI), mat(0x1e293b, 0.5), 0, 0, 0, face).rotation.x = Math.PI / 2;
+            var dial = new T.Shape();
+            dial.absarc(0, 0, 0.62, Math.PI, 2 * Math.PI, false);
+            dial.closePath();
+            var dgeo = new T.ExtrudeGeometry(dial, { depth: 0.08, bevelEnabled: false, curveSegments: 40 });
+            dgeo.translate(0, 0, -0.04);
+            addMesh(dgeo, mat(0x1e293b, 0.5), 0, 0, 0, face);
             [[0, 0x3cc878], [1, 0xf5b83d], [2, 0xf05252]].forEach(function (b) {
                 var seg = new T.Mesh(new T.RingGeometry(0.42, 0.56, 24, 1, Math.PI - (b[0] + 1) * Math.PI / 3, Math.PI / 3),
                                      new T.MeshBasicMaterial({ color: b[1], side: T.DoubleSide }));
@@ -4593,7 +4618,9 @@
                          shadow: shadow, sh0: shadow ? shadow.scale.clone() : null, h: h,
                          p0: { x: +o.x || 0, z: +o.z || 0, lift: lift, size: s, turn: +o.turn || 0 },
                          gk: s / (+o.size || 1),
-                         moves: moves.length ? moves : null, leaveT: isFinite(+o.leave) && o.leave !== '' && o.leave != null ? +o.leave : null };
+                         moves: moves.length ? moves : null,
+                         // (Model world: a thing never leaves while it can be seen, see animateDioramas.)
+                         leaveT: LOOK !== 'model-world' && isFinite(+o.leave) && o.leave !== '' && o.leave != null ? +o.leave : null };
             });
             var links = (sc.links || []).map(function (ln) {
                 var A = items[ln.a], B = items[ln.b];
@@ -4632,7 +4659,11 @@
                 A.joinOut = B;
                 B.samePlace = A.nextSame = !!(A.place && A.place === B.place);
                 // The same thing in both scenes travels over (the truck drives on to the next place).
-                B.items.forEach(function (it) {
+                // Model world: only a beat of the same place takes a thing over, where it stands. Nothing
+                // travels from place to place (user, 2026-12-04: "this calendar comes into frame in the
+                // scene -- moves back out and then in again"): the next place's own one pops up when the
+                // story names it there, and the one before stays where it stood.
+                if (LOOK !== 'model-world' || B.samePlace) B.items.forEach(function (it) {
                     var from = it.o.carry != null ? A.items[+it.o.carry] : null;
                     if (!from) return;
                     it.carry = from;
@@ -4641,23 +4672,19 @@
             }
         }
         if (LOOK === 'model-world') layoutPlaces();
-        // A place's opening things stand there before its first scene starts, so the place
-        // after the one on screen is not an empty plate (they hop on their words instead).
-        PLACES.forEach(function (pl) {
-            var d0 = pl.ds[0];
-            if (!d0) return;
-            d0.items.forEach(function (it) {
-                it.pre = !it.carry && (it.o.kind === 'model' || it.o.kind === 'picture') && it.t - d0.sc.t0 < 2.6
-                    && !(it.p0.lift > 0.05);
-            });
-        });
     }
     // ---- The storyline (user, 2026-12-03: "the objects are laid down in random spots on the table",
     // "the objects are too close", "the camera ... should move across a storyline"). A place's
     // things stand in ONE line in the order they come into the story, left to right, each with
     // room of its own; the plate is as long as its story, and the next place starts where it
-    // ends. A thing keeps its spot through every beat it is in. What stands on another thing (a
-    // cross on a calendar, a logo over a rack) stays on it.
+    // ends. What stands on another thing (a cross on a calendar, a logo over a rack) stays on it.
+    // A thing has ONE spot for the whole place and one life (user, 2026-12-04: "I dont want the
+    // objects to appear until they are referenced in the script ... No more object disappearing
+    // then popping back up. They should pop up smoothly when mentioned and stay until out of frame
+    // of the camera"): it pops up there when the story first names it and stands there from then
+    // on, through the beats that leave it out and after the camera has gone on to the next place.
+    // It never takes a new spot (a sheet gliding up the line passed in front of the camera while it
+    // read an article: "a flash on top of the article").
     var SLOT_GAP = 0.36, ROW_Z = [-0.16, 0.16], PLACE_GAP = 0.7;     // (a deeper zigzag hid the back ones behind their neighbours)
     var MOVE_SIDE = 0.1, MOVE_GROW = 1.1;        // how far a move may go sideways and grow: both inside the thing's own spot
     // The line winds (user, 2026-12-04: "I don't want the path to be totally straight. It should bend and
@@ -4668,12 +4695,25 @@
     function windSlope(pl, x) { return WIND_A * 2 * Math.PI / WIND_L * Math.cos(2 * Math.PI * x / WIND_L + pl.n * 2.1); }
     function isThing(it) { return it.o.kind === 'model' || it.o.kind === 'picture' || !!MW_PRINT[it.o.kind]; }
     function layoutPlace(pl) {
-        var threads = [];
-        pl.ds.forEach(function (d) {
+        var threads = [], named = {};
+        pl.ds.forEach(function (d, bi) {
             d.items.forEach(function (it) {
+                it.bi = bi;
                 var from = it.carry && it.carry.thread && it.carry.thread.pl === pl ? it.carry.thread : null;
-                if (from) { it.thread = from; from.items.push(it); }
-                else { it.thread = { items: [it], root: it, t: it.t, r: it.r, pl: pl, kids: [] }; threads.push(it.thread); }
+                // A thing a beat left out and a later beat names again is the same thing: it never left.
+                var name = it.o.key ? it.o.kind + ':' + it.o.key : '';
+                if (!from && name && named[name]) from = named[name];
+                var last = from ? from.items[from.items.length - 1] : null;
+                if (last && last.d === d) from = last = null;            // two of a kind in one beat are two things
+                if (from) {
+                    it.carry = last; it.prev = last; last.next = it;
+                    it.thread = from; from.items.push(it);
+                } else {
+                    it.carry = null;
+                    it.thread = { items: [it], root: it, t: it.t, r: it.r, pl: pl, kids: [] };
+                    threads.push(it.thread);
+                    if (name) named[name] = it.thread;
+                }
                 it.thread.r = Math.max(it.thread.r, it.r);
             });
         });
@@ -4705,34 +4745,21 @@
             th.lift = !floats ? null : th.beside ? clamp(a.p0.lift, 0.9, 1.5) : Math.min(2.7, Math.max(a.p0.lift, th.baseItem.top + 0.4));
         });
         threads.forEach(function (th) { if (th.onto) (th.onto.onto || th.onto).kids.push(th); });
-        // The line grows beat by beat. A thing the story comes back to (a mark lands on it, or it
-        // moves) when the line has gone on two spots or more past it takes a new spot at the end:
-        // it glides up the line, so the camera keeps going the same way.
+        // The line grows beat by beat: each thing takes the next spot when the story first names
+        // it, and keeps it.
         var line = [], lineT = [], beatOf = function (d) { return pl.ds.indexOf(d); };
         pl.ds.forEach(function (d, bi) {
-            var todo = [];
-            free.forEach(function (th) {
-                if (th.root.d === d) { todo.push({ th: th, t: th.t, fresh: true }); return; }
-                if (!th.segs || !th.items.some(function (it) { return it.d === d; })) return;
-                var kid = th.kids.filter(function (k) { return k.root.d === d; })[0];
-                var mover = th.items.filter(function (it) { return it.d === d && it.moves; })[0];
-                if (kid || mover) todo.push({ th: th, t: kid ? kid.t : mover.moves[0].t, fresh: false });
-            });
-            todo.sort(function (a, b) { return a.t - b.t || (+a.th.root.o.x || 0) - (+b.th.root.o.x || 0); });
-            todo.forEach(function (q) {
-                var th = q.th;
-                if (!q.fresh && line.length - 1 - th.segs[th.segs.length - 1].slot < 2) return;      // still close by
-                if (q.fresh) {
-                    // Its spot is as wide as it ever gets (a move may grow it a little).
-                    var grows = th.items.some(function (it) { return it.moves; });
-                    th.rr = clamp(th.r * (grows ? MOVE_GROW : 1) + (grows ? MOVE_SIDE : 0), 0.5, 1.8);
-                    th.segs = [];
-                    // Room on its right for what floats beside it.
-                    th.pad = th.kids.some(function (k) { return k.beside; }) ? 1.3 : 0;
-                }
-                th.segs.push({ beat: bi, slot: line.length });
+            var todo = free.filter(function (th) { return th.root.d === d; });
+            todo.sort(function (a, b) { return a.t - b.t || (+a.root.o.x || 0) - (+b.root.o.x || 0); });
+            todo.forEach(function (th) {
+                // Its spot is as wide as it ever gets (a move may grow it a little).
+                var grows = th.items.some(function (it) { return it.moves; });
+                th.rr = clamp(th.r * (grows ? MOVE_GROW : 1) + (grows ? MOVE_SIDE : 0), 0.5, 1.8);
+                // Room on its right for what floats beside it.
+                th.pad = th.kids.some(function (k) { return k.beside; }) ? 1.3 : 0;
+                th.segs = [{ beat: bi, slot: line.length }];
                 line.push(th);
-                lineT.push(q.t);
+                lineT.push(th.t);
             });
         });
         var xs = [], x = 0;
@@ -4917,6 +4944,22 @@
         return sum / wsum;
     }
     window.__s3dPath = function (t) { return PATH.len ? [pathAt(t), PATH.len, PATH.dashes.length, PATH.sway || 0] : null; };
+    // The things on show in the frame drawn last, for the checks: [{scene, place, key, kind, x, z, size}]
+    // (where each stands in the world, and how far it has popped up: 1 when it is whole).
+    window.__s3dThings = function () {
+        var out = [];
+        dioramas.forEach(function (d) {
+            if (!d.root.visible) return;
+            d.items.forEach(function (it) {
+                if (!it.holder.visible) return;
+                var w = d.root.localToWorld(it.holder.position.clone());
+                out.push({ scene: d.sc.id, place: d.place ? d.place.n : -1, key: it.o.key || '', kind: it.o.kind,
+                           x: Math.round(w.x * 1000) / 1000, z: Math.round(w.z * 1000) / 1000,
+                           size: Math.round(it.inner.scale.x * 1000) / 1000 });
+            });
+        });
+        return out;
+    };
     // The layout, for the checks: each place's line of things, in order.
     window.__s3dLayout = function () {
         return PLACES.map(function (pl) {
@@ -4981,56 +5024,70 @@
         });
         return best;
     }
+    // When a beat starts.
+    function beatStart(d) { return d.cutIn != null ? d.cutIn : d.sc.t0; }
+    // Model world: where a thing stands at time t. The beat that has it now settles it, in the time
+    // of a beat's glide, from how the beat before left it (a function of the time alone: every render
+    // worker draws the same frame).
+    function mwPose(it, t) {
+        var P = poseAt(it, t);
+        if (!it.prev) return P;
+        var a = beatStart(it.d), u = ease(t, a, a + BEAT_S);
+        if (u >= 1) return P;
+        var Q = mwPose(it.prev, a);
+        return { x: lerp(Q.x, P.x, u), z: lerp(Q.z, P.z, u), lift: lerp(Q.lift, P.lift, u), size: lerp(Q.size, P.size, u),
+                 turn: lerp(Q.turn, P.turn, u) };
+    }
+    // A thing pops up when the story names it: a soft start, a hair past full size, then at rest
+    // (user, 2026-12-04: "they can pop up a bit slower ... pop up smoothly when mentioned").
+    var POP_S = 1.35;
+    function popUp(t, a) {
+        var u = clamp((t - a) / POP_S, 0, 1);
+        if (u <= 0) return 0;
+        if (u >= 1) return 1;
+        var v = u * u * (3 - 2 * u);
+        return 1 - Math.pow(1 - v, 3) * Math.cos(1.25 * Math.PI * v);
+    }
     function animateDioramas(now, cur) {
-        var curPl = cur && cur.d.place ? cur.d.place.n : -1;
+        var curPl = cur && cur.d.place ? cur.d.place.n : -1, MW = LOOK === 'model-world';
+        var reading = MW && cur ? readShare(cur.d, now) : 0;
         dioramas.forEach(function (d) {
-            // A scene that handed over stays a moment while its objects shrink away.
-            var stay = LOOK === 'model-world' && !d.nextSame ? TRAVEL_S + 0.2 : 0.5;
-            var on = (cur && cur.d === d) || (d.cutOut != null && now >= d.cutOut - 0.7 && now < d.cutOut + stay);
-            // Model world: the place before stays as its last scene ended, and the opening things
-            // of the place after already stand on its plate (the story's path, in and out of frame).
-            var mode = 'live', t = now;
-            if (!on && curPl >= 0 && d.place && cur.w > 0.5) {
-                if (d.place.n === curPl - 1 && d === d.place.ds[d.place.ds.length - 1]) { mode = 'final'; t = d.sc.t1 - 0.01; on = true; }
-                else if (d.place.n === curPl + 1 && d === d.place.ds[0]) { mode = 'opening'; t = d.sc.t0; on = true; }
+            var on, mode = 'live', t = now, bare = false;
+            if (MW && d.place) {
+                // Model world: every beat that has begun, of the place on screen and of the place
+                // before it, shows the things it holds (each thing once: the beat that has it now).
+                // The place after shows its ground and its furniture, and none of its things.
+                on = curPl >= 0 && (d.place.n === curPl || d.place.n === curPl - 1) && now >= beatStart(d);
+                bare = curPl >= 0 && !on && d.place.n === curPl + 1 && d === d.place.ds[0];
+                if (on && cur.d !== d) mode = 'kept';
+            } else {
+                // A scene that handed over stays a moment while its objects shrink away.
+                on = (cur && cur.d === d) || (d.cutOut != null && now >= d.cutOut - 0.7 && now < d.cutOut + 0.5);
             }
-            d.root.visible = !!on;
+            d.root.visible = !!(on || bare);
             d.mode = mode;
-            if (!on) return;
+            if (!d.root.visible) return;
             d.items.forEach(function (it) {
                 var te = it.t, inner = it.inner, o = it.o;
-                if (mode === 'opening') {
-                    // Only the things that open the place, standing where they start.
-                    it.holder.visible = !!it.pre;
-                    if (!it.pre) return;
-                    it.holder.position.set(it.p0.x, it.p0.lift, it.p0.z);
-                    it.holder.rotation.y = it.p0.turn * Math.PI / 180;
-                    it.holder.scale.set(it.p0.size, it.p0.size, it.p0.size);
-                    inner.position.set(0, 0, 0);
-                    inner.rotation.set(0, 0, 0);
-                    inner.scale.set(1, 1, 1);
-                    if (it.shadow) { it.shadow.scale.copy(it.sh0); it.shadow.visible = true; }
-                    return;
+                if (MW && d.place) {
+                    // One thing, one life: hidden until the story names it, then the beat that has it
+                    // now shows it; a beat that leaves it out leaves it standing as it was.
+                    it.holder.visible = !bare && (it.carry ? true : now >= te - 0.02) && !(it.next && now >= beatStart(it.next.d));
+                } else {
+                    var gone = (it.leaveT != null && t >= it.leaveT + LEAVE_S)
+                        || (it.carriedOut && d.cutOut != null && t >= d.cutOut);
+                    it.holder.visible = (t >= te - 0.02 || (it.carry && d.cutIn != null && t >= d.cutIn)) && !gone;
                 }
-                var gone = (it.leaveT != null && t >= it.leaveT + LEAVE_S)
-                    || (it.carriedOut && d.cutOut != null && (mode === 'final' || t >= d.cutOut));
                 var carryS = travelOf(d);
-                var carrying = mode === 'live' && it.carry && d.cutIn != null && t < d.cutIn + carryS;
-                it.holder.visible = (it.pre || t >= te - 0.02 || (it.carry && d.cutIn != null && t >= d.cutIn)) && !gone;
+                var carrying = !MW && mode === 'live' && it.carry && d.cutIn != null && t < d.cutIn + carryS;
                 if (!it.holder.visible) return;
-                if (it.made.marks) setMarks(it.made, t);
+                if (it.made.marks) setMarks(it.made, t, reading > 0.04);
                 if (carrying) {
                     // On its way over from the scene before, facing where it goes.
                     var A = d.joinIn, src = it.carry, uu = ease(t, d.cutIn, d.cutIn + carryS);
                     var wFrom = A.root.localToWorld(src.holder.position.clone());
                     var wTo = d.root.localToWorld(new T.Vector3(it.p0.x, it.p0.lift, it.p0.z));
-                    // A thing with far to go in its own place steps out in front of the line, goes along
-                    // it, and steps back in: it never passes through the things between.
-                    var far = d.samePlace ? Math.abs(it.p0.x - src.holder.position.x) : 0;
-                    var along = far > 2.2 ? ease(uu, 0.16, 0.84) : uu;
-                    var w = wFrom.clone().lerp(wTo, along);
-                    it.holder.position.copy(d.root.worldToLocal(w));
-                    if (far > 2.2) it.holder.position.z += clamp(1.0 + far * 0.05, 1.3, 1.8) * ease(uu, 0, 0.2) * (1 - ease(uu, 0.8, 1));
+                    it.holder.position.copy(d.root.worldToLocal(wFrom.clone().lerp(wTo, uu)));
                     if (d.samePlace) {
                         // The same thing in the next beat: it stays, or glides to its new spot and size.
                         it.holder.rotation.y = lerp(src.holder.rotation.y, it.p0.turn * Math.PI / 180, uu);
@@ -5046,7 +5103,16 @@
                     it.inner.scale.set(1, 1, 1);
                     return;
                 }
-                if (it.moves || it.leaveT != null || it.carry) {
+                if (MW && d.place) {
+                    // Where it stands now (its own moves; a new beat settles it from how the last left it).
+                    var M = mwPose(it, t);
+                    it.holder.position.set(M.x, M.lift, M.z);
+                    it.holder.rotation.y = M.turn * Math.PI / 180;
+                    it.holder.scale.set(M.size, M.size, M.size);
+                    it.top = M.lift + it.h * M.size;
+                    it.mid = M.lift + it.h * M.size * 0.55;
+                    if (it.shadow) it.shadow.position.y = (0.012 - (M.lift - it.base)) / Math.max(0.05, M.size);
+                } else if (it.moves || it.leaveT != null || it.carry) {
                     // The story: where it is now, and on its way out.
                     var P = poseAt(it, t), y = P.lift, sz = P.size, x = P.x;
                     var lv = it.leaveT != null ? ease(t, it.leaveT, it.leaveT + LEAVE_S) : 0;
@@ -5067,13 +5133,13 @@
                 inner.position.set(0, 0, 0);
                 inner.rotation.set(0, 0, 0);
                 inner.scale.set(1, 1, 1);
-                var p = it.carry || it.pre ? 1 : arrive(t, te, te + (LOOK === 'model-world' ? 0.9 : 0.62));
-                if (it.pre && mode === 'live') {
-                    // It was already standing there: a small, soft hop on its words.
-                    var hop = ease(t, te, te + 0.7);
-                    inner.position.y = 0.13 * Math.sin(hop * Math.PI);
-                    var hs = 1 + 0.05 * Math.sin(hop * Math.PI);
-                    inner.scale.set(hs, hs, hs);
+                var p = MW ? popUp(t, it.thread ? it.thread.t : te) : it.carry ? 1 : arrive(t, te, te + 0.62);
+                if (MW) {
+                    // Every thing comes the same way: it pops up, smoothly, where it will stand.
+                    if (o.enter !== 'grow' || !it.made.bars) {
+                        var ps = Math.max(0.001, p);
+                        inner.scale.set(ps, ps, ps);
+                    }
                 } else if (LOOK === 'popup') {
                     inner.rotation.x = -1.35 * (1 - p);
                 } else if (o.enter === 'drop') {
@@ -5096,18 +5162,15 @@
                     it.made.wheels.forEach(function (w) { w.rotation.z = -roll; });
                 }
                 // Leaving: the objects shrink away (fold down in the pop-up book) as the camera goes back.
-                // In Model world a scene stays as it is while the camera travels on.
-                // Model world: a scene cuts out or the camera travels on; inside a place, what the next
-                // beat does not keep shrinks away as it starts.
-                var leave = LOOK !== 'model-world' ? leaveOf(d, t, it.i)
-                    : d.nextSame && d.cutOut != null && mode === 'live' ? ease(t, d.cutOut, d.cutOut + 0.45) : 0;
+                // In Model world nothing leaves while it can be seen: a thing stays where it stands.
+                var leave = MW ? 0 : leaveOf(d, t, it.i);
                 if (leave > 0) {
                     if (LOOK === 'popup') inner.rotation.x -= 1.35 * leave;
                     else inner.scale.multiplyScalar(Math.max(0.001, 1 - leave));
                 }
                 if (it.shadow) {
                     // The shadow comes and goes with its object (a falling one's shadow grows as it lands).
-                    var sk = (o.enter === 'drop' && LOOK !== 'popup' ? ease(t, te, te + 0.55) : p) * (1 - leave);
+                    var sk = (o.enter === 'drop' && LOOK !== 'popup' && !MW ? ease(t, te, te + 0.55) : Math.min(1, p)) * (1 - leave);
                     it.shadow.scale.set(it.sh0.x * Math.max(0.001, sk), 1, it.sh0.z * Math.max(0.001, sk));
                     it.shadow.visible = sk > 0.01;
                 }
@@ -5506,14 +5569,23 @@
         if (!labelsEl) return;
         dioramas.forEach(function (d) {
             var on = cur && cur.d === d;
+            // Model world: a thing's label stays with it while its place is on screen.
+            var here = LOOK === 'model-world' && cur && d.place && d.place === cur.d.place && d.root.visible;
+            var lastD = here ? d.place.ds[d.place.ds.length - 1] : d;
             d.items.forEach(function (it) {
                 if (!it.pill) return;
-                var a = on ? clamp((cur.w - 0.55) / 0.35, 0, 1) * (it.carry ? 1 : ease(t, it.t + 0.25, it.t + 0.6))
+                var a = here ? (it.holder.visible ? ease(t, it.thread.t + 0.45, it.thread.t + 0.9)
+                        * (lastD.cutOut != null ? 1 - ease(t, lastD.cutOut - 0.65, lastD.cutOut - 0.25) : 1) : 0)
+                    : on && LOOK !== 'model-world' ? clamp((cur.w - 0.55) / 0.35, 0, 1) * (it.carry ? 1 : ease(t, it.t + 0.25, it.t + 0.6))
                     * (d.cutOut != null ? 1 - ease(t, d.cutOut - 0.65, d.cutOut - 0.25) : 1) : 0;
+                a *= 1 - FX_VEIL;
                 it.pill.style.opacity = a.toFixed(3);
                 if (a <= 0) return;
                 var p = itemPoint(d, it, it.top + 0.28).project(cam);
                 var x = VIEW[0] + (p.x + 1) / 2 * VIEW[2], y = VIEW[1] + (1 - p.y) / 2 * VIEW[3];
+                // A thing that stands outside the picture (a place's earlier things, beside a boxed
+                // scene) has no label floating over the rest of the frame.
+                if (p.z > 1 || Math.abs(p.x) > 0.97 || Math.abs(p.y) > 0.97) { it.pill.style.opacity = '0'; return; }
                 it.pill.style.transform = 'translate(' + (x - it.pill.offsetWidth / 2).toFixed(1) + 'px,' + (y - it.pill.offsetHeight).toFixed(1) + 'px)';
             });
         });
@@ -5526,6 +5598,7 @@
         var shortSc = sc && sc.t1 - sc.t0 < 3.0;      // a short scene shows its caption at once and holds it
         var ca = sc && (sc.title || sc.kicker) ? (shortSc ? ease(t, sc.t0, sc.t0 + 0.25) * (1 - ease(t, sc.t1 - 0.12, sc.t1))
             : ease(t, sc.t0 + 0.6, sc.t0 + 1.2) * (1 - ease(t, sc.t1 - 0.7, sc.t1 - 0.15))) : 0;
+        ca *= 1 - FX_VEIL;
         capEl.style.opacity = ca.toFixed(3);
         // In a box (a presenter or a clip beside the scene) the caption stays inside it.
         var boxed = VIEW[2] < 1919 || VIEW[3] < 1079;
@@ -5797,7 +5870,56 @@
         var q = smooth01(cur.w);
         return [b[0] * q, b[1] * q, 1920 + (b[2] - 1920) * q, 1080 + (b[3] - 1080) * q];
     }
-    function paintStage(ctx, t) {
+    // ---- A stylized effect on the 3D picture (user, 2026-12-04: "the cube turn transition just looks
+    // like a line moving by - the whole scene should turn like a cube"). The effects style the two
+    // slides' elements; a 3D scene's slide is not on screen, so only the effect's overlay showed.
+    // Now the 3D picture takes part like a slide: the picture the old scene ended on is a still on
+    // a canvas of its own, styled as the outgoing slide is (turned, masked, blurred, flown through),
+    // and the live picture is styled as the incoming slide is. The still is that scene's last frame,
+    // a function of the time alone, so every render worker draws the same one.
+    var S3D_IDS = {};
+    (film.scenes || []).forEach(function (sc) { S3D_IDS[sc.id] = 1; });
+    var FXOUT = { el: null, ctx: null, key: null, ok: false, over: null }, FX_VEIL = 0;
+    function stageFx(ctx, t) {
+        var X = window.XVFx, bg = ctx.canvas, fx = X && X.current;
+        FX_VEIL = 0;
+        if (!X || !X.styleMedia) return;
+        var inn3d = !!(fx && fx.inn && fx.inn.el && S3D_IDS[fx.inn.el.id]);
+        var out3d = !!(fx && fx.out && fx.out.el && S3D_IDS[fx.out.el.id]);
+        if (!out3d) {
+            if (FXOUT.el && FXOUT.el.style.display !== 'none') { X.clearMedia(FXOUT.el); FXOUT.el.style.display = 'none'; }
+        } else {
+            var o = FXOUT;
+            if (!o.el) {
+                o.el = document.createElement('canvas');
+                o.el.id = 'bg-out';
+                o.el.style.cssText = 'position:absolute;left:0;top:0;width:1920px;height:1080px;pointer-events:none';
+                o.ctx = o.el.getContext('2d');
+            }
+            if (o.el.width !== bg.width || o.el.height !== bg.height) { o.el.width = bg.width; o.el.height = bg.height; o.ok = false; }
+            // Under the live picture when that one comes in over it; over the stage when a slide comes in.
+            if (o.over !== !inn3d || o.el.parentNode !== bg.parentNode) {
+                bg.parentNode.insertBefore(o.el, inn3d ? bg : bg.nextSibling);
+                o.over = !inn3d;
+            }
+            var key = fx.inn.t0.toFixed(3);
+            if (o.key !== key || !o.ok) {
+                o.ctx.setTransform(bg.width / 1920, 0, 0, bg.width / 1920, 0, 0);
+                paintStage(o.ctx, fx.inn.t0 - 0.002, true);
+                o.key = key;
+                o.ok = TEX_PENDING === 0;          // (a picture still loading: taken again next frame)
+            }
+            o.el.style.display = '';
+            X.styleMedia(o.el, { t0: -1, t1: fx.inn.t0 }, t, true);
+        }
+        if (inn3d) X.styleMedia(bg, { t0: fx.inn.t0, t1: 1e9 }, t, true);
+        else if (bg.__s3dFx) X.clearMedia(bg);
+        bg.__s3dFx = inn3d;
+        // The labels and the caption lie flat over the frame: they wait until the picture has settled.
+        if (inn3d || out3d) FX_VEIL = 1 - ease(fx.p, 0.8, 0.98);
+    }
+    function paintStage(ctx, t, still) {
+        if (!still) stageFx(ctx, t);
         var dive = diveAt(t);
         var cur = dioramas.length ? sceneState(t) : null;
         if (cur) dive *= 1 - smooth01(cur.w);       // a 3D scene keeps the world: no dive into the slide
@@ -5904,312 +6026,375 @@
     }
 
     // ---- 🎦 The movie screen (user, 2026-12-04: "put the article, clip, presenter, or image on a movie
-    // screen just off center with 3D elements around it like people watching"; then: "make the people
-    // in the audience look more like humans ... have the screen be more like a drive-in theatre with
-    // cars but also people standing and watching nearby where you don't lose the scene too much").
-    // While a slide has a part on the screen spot, the frame is a drive-in at dusk. The screen faces
-    // the camera, so it is exactly the spot's rectangle (the part shows there as in any spot); it
-    // stands on legs over a lot. A row of cars is parked under it, seen from behind, people sit in
-    // folding chairs between them and others stand by their cars. Nothing reaches into the picture:
-    // every roof, head and raised hand ends below the screen's bottom edge, and what stands taller
-    // (the lamp posts, their strings of lights) stands beside it. Heads move a little and the
-    // screen's light flickers on the lot.
+    // screen just off center with 3D elements around it like people watching"). An indoor theatre, a
+    // drive-in with a row of cars, the screen on the scene's own plate in a truss frame: each was
+    // turned down in turn ("The people need to be more realistic, remove the cars ... There will be
+    // only around 6 people standing and watching from the sides a bit"; "the movie screen looks like
+    // a monitor and it should be more like those outdoor movie screens"). Then the user sent a
+    // picture: "for the movie screen I want the scene to look like this but have the screen be a bit
+    // bigger": a big black-framed outdoor screen on top of a black shipping container, on a paved
+    // square between brick buildings, under a blue sky with clouds.
+    // So that is the scene. The screen faces the camera, so it is exactly the spot's rectangle (the
+    // part shows there as in any spot), and it is larger in the frame than in that picture. The
+    // camera stands at a watcher's eye height with its lens shifted up (its horizon lies at the
+    // screen's bottom edge), so the container under the screen is whole and upright lines stay
+    // upright. Six people stand on the square in front of the container, toward its two sides,
+    // turned to the screen; everyone is shorter than the camera's eye, so no head reaches the picture.
     var CINEMAS = CFG.cinema || [], cine = null;
     function cinemaAt(t) {
         for (var i = 0; i < CINEMAS.length; i++) if (t >= +CINEMAS[i].t0 && t < +CINEMAS[i].t1) return CINEMAS[i];
         return null;
     }
-    var LOT_EYE = 8.1, LOT_FAR = 34, LOT_ROW = 24;   // the camera's height over the lot; how far the screen and the cars' tails are (a car is 2.4 high, a person 2.9)
+    var SCR_EYE = 1.92, SCR_FOV = 34;             // the camera: its eye over the square (taller than every watcher); its lens
+    var SCR_BASE = 132;                           // how far under the screen's bottom edge the container's foot shows, in pixels
     function buildCinema(box) {
-        var FOV = 34, Z = LOT_FAR, G = LOT_EYE, th = Math.tan(FOV * Math.PI / 360), k = Z * th / 540;   // k: world units per pixel on the screen's plane
+        var G = SCR_EYE, th = Math.tan(SCR_FOV * Math.PI / 360);
+        var L = box[0], Tp = box[1], R = box[0] + box[2], B = box[1] + box[3];
+        // The horizon is the row of the screen's bottom edge (the camera's eye is level with the
+        // container's top); the square at the screen's foot then shows SCR_BASE pixels lower.
+        var H0 = B + 8, Z = G * 540 / (SCR_BASE * th), k = Z * th / 540;       // k: world units per pixel on the screen's plane
         var sc = new T.Scene(), r = seeded(1895);
-        sc.background = setColor('#080d20');
-        var cam = new T.PerspectiveCamera(FOV, 1920 / 1080, 0.5, 420);
+        var FULL = 2 * H0, cam = new T.PerspectiveCamera(2 * Math.atan(th * FULL / 1080) * 180 / Math.PI, 1920 / FULL, 0.5, 900);
+        cam.setViewOffset(1920, FULL, 0, 0, 1920, 1080);        // the top of a taller frame: a lens shifted up, nothing tilted
         cam.position.set(0, 0, 0);
         cam.lookAt(0, 0, -1);
-        var px = function (x) { return (x - 960) * k; }, py = function (y) { return (540 - y) * k; };
-        var L = box[0], Tp = box[1], R = box[0] + box[2], B = box[1] + box[3];
+        var px = function (x) { return (x - 960) * k; }, py = function (y) { return (H0 - y) * k; };
         var cx = px((L + R) / 2), cy = py((Tp + B) / 2), w = box[2] * k, h = box[3] * k;
-        // The lot is flat, G under the camera: the x on it, at distance d, that shows at pixel column
-        // `col`; and the frame row where a point `up` over the ground at distance d shows.
+        // The square is flat, G under the camera: the x on it, at distance d, that shows at pixel column
+        // `col`; and the frame row where a point `up` over the square at distance d shows.
         var xAt = function (d, col) { return (col - 960) / 540 * d * th; };
-        var rowOf = function (d, up) { return 540 + (G - up) / (d * th) * 540; };
-        var pick = function (list) { return list[Math.floor(r() * list.length) % list.length]; };
+        var rowOf = function (d, up) { return H0 + (G - up) / (d * th) * 540; };
         var part = function (geo, hex, x, y, z, parent, rough, metal) {
             var m = setMesh(geo, hex, rough == null ? 0.82 : rough, metal || 0);
             m.position.set(x, y, z);
+            m.castShadow = true;
             parent.add(m);
             return m;
         };
-        var lamp = function (geo, hex, x, y, z, parent) {             // always lit: a bulb, a tail light
-            var m = new T.Mesh(geo, new T.MeshBasicMaterial({ color: setColor(hex), toneMapped: false }));
-            m.position.set(x, y, z);
-            parent.add(m);
-            return m;
-        };
-        var blob = function (rgb) {
-            return texCanvas(128, 128, function (g) {
-                var q = g.createRadialGradient(64, 64, 3, 64, 64, 64);
-                q.addColorStop(0, 'rgba(' + rgb + ',0.95)'); q.addColorStop(0.3, 'rgba(' + rgb + ',0.3)'); q.addColorStop(1, 'rgba(' + rgb + ',0)');
-                g.fillStyle = q; g.fillRect(0, 0, 128, 128);
-            });
-        };
-        var WARM = blob('255,205,130'), RED = blob('255,70,45');
-        var glowAt = function (tex, x, y, z, size, parent) {
-            var m = new T.Mesh(new T.PlaneGeometry(size, size), new T.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false,
-                                                                                         blending: T.AdditiveBlending, toneMapped: false }));
-            m.position.set(x, y, z);
-            (parent || sc).add(m);
-            return m;
-        };
-        // Dusk: a cool sky over the lot, the lot's lamps behind the camera (so the backs read), the screen's light in front.
-        sc.add(new T.HemisphereLight(0x8ea0dc, 0x2c2218, 0.5));
-        var back = new T.DirectionalLight(0xffdcb0, 0.46);
-        back.position.set(-6, 10, 14);
-        sc.add(back);
-        var glow = new T.PointLight(0xdfe8ff, 1.5, 150, 0.9);
-        glow.position.set(cx, cy - h * 0.15, -Z + 6);
-        sc.add(glow);
-        // The sky: night above, the last light on the horizon (eye level), stars, a thin moon.
-        var sky = new T.Mesh(new T.PlaneGeometry(560, 220), new T.MeshBasicMaterial({ toneMapped: false, map: texCanvas(64, 512, function (g, W, H) {
-            var q = g.createLinearGradient(0, 0, 0, H);
-            q.addColorStop(0, '#050816'); q.addColorStop(0.3, '#0b122e'); q.addColorStop(0.42, '#232a5c'); q.addColorStop(0.47, '#5d4676');
-            q.addColorStop(0.495, '#d98f62'); q.addColorStop(0.51, '#eeb277'); q.addColorStop(1, '#eeb277');
-            g.fillStyle = q; g.fillRect(0, 0, W, H);
-        }) }));
-        sky.position.set(0, 0, -160);
-        sc.add(sky);
-        var stars = [];
-        for (var si = 0; si < 150; si++) stars.push((r() - 0.5) * 190, 4 + r() * 46, -158);
-        var sg = new T.BufferGeometry();
-        sg.setAttribute('position', new T.Float32BufferAttribute(stars, 3));
-        sc.add(new T.Points(sg, new T.PointsMaterial({ color: 0xffffff, size: 2.2, sizeAttenuation: false, transparent: true, opacity: 0.8, toneMapped: false })));
-        var mx = (130 - 960) / 540 * 156 * th, my = (540 - 178) / 540 * 156 * th;
-        lamp(new T.CircleGeometry(3.4, 40), '#f4edd8', mx, my, -156, sc);
-        lamp(new T.CircleGeometry(3.1, 40), '#0c1432', mx + 1.5, my + 0.9, -155.5, sc);
-        // A line of trees on the horizon, dark against the last light.
-        var trees = new T.Mesh(new T.PlaneGeometry(480, 15), new T.MeshBasicMaterial({ toneMapped: false, transparent: true, map: texCanvas(2048, 128, function (g, W, H) {
-            g.clearRect(0, 0, W, H);
-            var q = seeded(404);
-            ['#132430', '#0a141b'].forEach(function (tone, row) {
-                g.fillStyle = tone;
-                for (var x = -20; x < W + 20; x += 5 + q() * 13) {
-                    var rad = 7 + q() * 15, top = 26 + row * 16 + q() * 34;
-                    g.beginPath(); g.arc(x, top + rad, rad, 0, TAU2); g.fill();
-                    g.fillRect(x - rad * 0.8, top + rad, rad * 1.6, H);
-                }
-                g.fillRect(0, 84 + row * 10, W, H);
-            });
-        }) }));
-        trees.position.set(0, -G + 7.5, -110);
-        sc.add(trees);
-        // The lot: dark gravel, in rows.
-        var lotTex = texCanvas(512, 512, function (g, W, H) {
-            g.fillStyle = '#30373b'; g.fillRect(0, 0, W, H);
-            var q = seeded(52);
-            for (var i = 0; i < 2600; i++) { g.fillStyle = q() < 0.5 ? 'rgba(255,255,255,0.045)' : 'rgba(0,0,0,0.09)'; g.fillRect(q() * W, q() * H, 2, 2); }
-            g.fillStyle = 'rgba(255,255,255,0.05)';
-            for (var y = 0; y < H; y += 128) g.fillRect(0, y, W, 10);
-        });
-        lotTex.wrapS = lotTex.wrapT = T.RepeatWrapping;
-        lotTex.repeat.set(40, 24);
-        var lot = new T.Mesh(new T.PlaneGeometry(640, 380), new T.MeshStandardMaterial({ map: lotTex, roughness: 1 }));
-        lot.rotation.x = -Math.PI / 2;
-        lot.position.set(0, -G, -150);
-        sc.add(lot);
-        // The screen: its dark face (what shows before the picture, and beside a narrow one), its
-        // frame, the beam under it, three legs and a low fence at its foot.
         var add = function (mesh, x, y, z) { mesh.position.set(x, y, z); sc.add(mesh); return mesh; };
-        add(new T.Mesh(new T.PlaneGeometry(w, h), new T.MeshBasicMaterial({ color: 0x020308 })), cx, cy, -Z);
-        var f = 12 * k;
-        [[cx, py(Tp) + f / 2, w + 2 * f, f], [cx, py(B) - f / 2, w + 2 * f, f], [px(L) - f / 2, cy, f, h], [px(R) + f / 2, cy, f, h]].forEach(function (q) {
-            add(setMesh(new T.BoxGeometry(q[2], q[3], 0.5), '#565e6c', 0.6, 0.2), q[0], q[1], -Z + 0.05);
+        var tiled = function (tex, rx, ry) { tex.wrapS = tex.wrapT = T.RepeatWrapping; tex.repeat.set(rx, ry); if (pack && pack.renderer) tex.anisotropy = pack.renderer.capabilities.getMaxAnisotropy(); return tex; };
+        // Daylight: the sun high on the left (it casts the shadows), the blue sky's fill, the square's bounce.
+        var sun = new T.DirectionalLight(0xfff2dc, 2.6);
+        sun.position.set(-26, 44, 12);
+        sun.target.position.set(0, -G, -Z * 0.6);
+        sun.castShadow = true;
+        sun.shadow.mapSize.set(2048, 2048);
+        ['left', 'right', 'top', 'bottom'].forEach(function (q) { sun.shadow.camera[q] = q === 'left' || q === 'bottom' ? -24 : 24; });
+        sun.shadow.camera.near = 1;
+        sun.shadow.camera.far = 140;
+        sun.shadow.bias = -0.0006;
+        if ('normalBias' in sun.shadow) sun.shadow.normalBias = 0.03;
+        sc.add(sun);
+        sc.add(sun.target);
+        sc.add(new T.HemisphereLight(0xbcd9ff, 0x8f8a82, 0.62));
+        sc.add(new T.AmbientLight(0xffffff, 0.08));
+        // The sky: deep blue overhead, paler to the horizon, a few white clouds.
+        sc.background = setColor('#5a9be0');
+        var sky = new T.Mesh(new T.PlaneGeometry(1600, 520), new T.MeshBasicMaterial({ toneMapped: false, map: texCanvas(1024, 512, function (g, W, H) {
+            var q = g.createLinearGradient(0, 0, 0, H);
+            q.addColorStop(0, '#2f7fd8'); q.addColorStop(0.55, '#5fa3e6'); q.addColorStop(1, '#a9d0f2');
+            g.fillStyle = q; g.fillRect(0, 0, W, H);
+            var rc = seeded(77);
+            // (three of them where the sky shows beside the screen's top left, the rest wherever)
+            var set = [[300, 128, 9], [326, 186, 7], [282, 236, 6]];
+            for (var c = 0; c < 9; c++) {
+                var fixed = set[c], x0 = fixed ? fixed[0] : rc() * W, y0 = fixed ? fixed[1] : 60 + rc() * H * 0.6,
+                    n = 9 + Math.floor(rc() * 8), big = fixed ? fixed[2] : 13 + rc() * 17;
+                for (var i = 0; i < n; i++) {
+                    var bx = x0 + (rc() - 0.5) * big * 5.5, by = y0 + (rc() - 0.5) * big * 0.8, br = big * (0.5 + rc() * 0.7);
+                    var cg = g.createRadialGradient(bx, by - br * 0.2, br * 0.1, bx, by, br);
+                    cg.addColorStop(0, 'rgba(255,255,255,0.92)'); cg.addColorStop(0.6, 'rgba(248,251,255,0.5)'); cg.addColorStop(1, 'rgba(240,246,255,0)');
+                    g.fillStyle = cg; g.beginPath(); g.arc(bx, by, br, 0, TAU2); g.fill();
+                }
+            }
+        }) }));
+        sky.position.set(0, 180, -700);
+        sc.add(sky);
+        // The square: grey paving stones, laid in rows.
+        var paveTex = texCanvas(512, 512, function (g, W, H) {
+            var rc = seeded(31), rows = 16, bh = H / rows, bw = W / 8;
+            g.fillStyle = '#5f5d59'; g.fillRect(0, 0, W, H);
+            for (var j = 0; j < rows; j++) for (var i = -1; i < 9; i++) {
+                var v = 104 + Math.floor(rc() * 44), xx = i * bw + (j % 2 ? bw / 2 : 0);
+                g.fillStyle = 'rgb(' + v + ',' + (v - 2) + ',' + (v - 6) + ')';
+                g.fillRect(xx + 1.5, j * bh + 1.5, bw - 3, bh - 3);
+                g.fillStyle = 'rgba(255,255,255,0.05)'; g.fillRect(xx + 1.5, j * bh + 1.5, bw - 3, 2);
+            }
         });
-        var foot = py(B) - f, legH = foot + G;
-        add(setMesh(new T.BoxGeometry(w + 2 * f, 0.5, 0.9), '#3f4653', 0.6, 0.2), cx, foot - 0.25, -Z - 0.3);
-        [-0.36, 0, 0.36].forEach(function (u) { add(setMesh(new T.BoxGeometry(0.8, legH, 0.8), '#3f4653', 0.6, 0.2), cx + w * u, -G + legH / 2, -Z - 0.3); });
-        add(setMesh(new T.BoxGeometry(w * 1.04, 0.85, 0.3), '#1b242a', 0.95), cx, -G + 0.42, -Z + 1.2);
-        // The screen's light on the evening around it.
-        var halo = new T.Mesh(new T.PlaneGeometry(w * 1.5, h * 1.7), new T.MeshBasicMaterial({
-            map: texCanvas(256, 256, function (g) {
-                var q = g.createRadialGradient(128, 128, 30, 128, 128, 128);
-                q.addColorStop(0, 'rgba(150,175,235,0.5)'); q.addColorStop(1, 'rgba(150,175,235,0)');
-                g.fillStyle = q; g.fillRect(0, 0, 256, 256);
-            }), transparent: true, depthWrite: false, blending: T.AdditiveBlending, toneMapped: false }));
-        add(halo, cx, cy, -Z - 1.5);
-        // A lamp post at each side with a string of bulbs up to the screen's top corner: beside the picture, never over it.
-        var post = function (col, d, up) {
-            var x = xAt(d, col);
-            part(new T.CylinderGeometry(0.1, 0.14, up, 8), '#3a4048', x, -G + up / 2, -d, sc, 0.6, 0.3);
-            lamp(new T.SphereGeometry(0.26, 12, 10), '#ffdca0', x, -G + up, -d, sc);
-            glowAt(WARM, x, -G + up, -d + 0.3, 3.2).material.opacity = 0.7;
-            return new T.Vector3(x, -G + up - 0.2, -d);
-        };
-        var string = function (p0, p1, n, sag) {
-            var pts = [];
-            for (var i = 0; i <= n * 3; i++) {
-                var u = i / (n * 3), p = p0.clone().lerp(p1, u);
-                p.y -= sag * Math.sin(Math.PI * u);
-                pts.push(p);
-                if (i % 3 === 1) { lamp(new T.SphereGeometry(0.13, 8, 6), '#ffd98f', p.x, p.y - 0.12, p.z, sc); glowAt(WARM, p.x, p.y - 0.12, p.z + 0.2, 1.3).material.opacity = 0.75; }
-            }
-            sc.add(new T.Line(new T.BufferGeometry().setFromPoints(pts), new T.LineBasicMaterial({ color: 0x151a22 })));
-        };
-        string(post(44, 30, 11.4), new T.Vector3(px(L - 10), py(Tp + 4), -Z + 0.8), 9, 1.5);
-        string(post(1884, 30, 11.4), new T.Vector3(px(R + 10), py(Tp + 4), -Z + 0.8), 6, 1.0);
-        // ---- People, seen from behind: legs, a torso wider at the shoulders, arms, a neck, a head with
-        // ears and hair (short, long, a ponytail, a bun, a cap, a beanie, shaved). o.sit: on a chair;
-        // o.bust: from the chest up (in a car); o.kid: a child; o.arm: -1 / 1 the arm that points at the screen.
-        var heads = [];
-        var SKIN = ['#f1c9a5', '#e0ac7e', '#c68642', '#8d5524', '#5c3a21', '#f6d7bd'],
-            HAIR = ['#15110e', '#2b1d14', '#4a3320', '#1b1b1f', '#8a6f4e', '#c9a36a', '#6e3b1e', '#a7abb3'],
-            TOPS = ['#3b5b8c', '#8c3b3b', '#3f7a5a', '#c9a637', '#5a4a7a', '#d9d4c8', '#2f3a4a', '#b0603a', '#4f8fa8', '#a84f6a'],
-            LEGS = ['#232a3a', '#2e2e33', '#3a3226', '#1f2f3f', '#4a4a52'];
-        var person = function (parent, x, y, z, o) {
-            o = o || {};
-            var g = new T.Group(), s = o.kid ? 0.6 + r() * 0.08 : 0.94 + r() * 0.12;
-            var skin = pick(SKIN), hair = pick(HAIR), top = pick(TOPS), leg = pick(LEGS), style = Math.floor(r() * 7);
-            var hip = o.bust ? 0 : o.sit ? 1.0 : 1.38;
-            g.position.set(x, y, z);
-            g.scale.set(s, s, s);
-            g.rotation.y = (r() - 0.5) * 0.3;
-            if (!o.sit && !o.bust) {
-                [-0.17, 0.17].forEach(function (lx) { part(new T.CylinderGeometry(0.135, 0.11, hip, 10), leg, lx, hip / 2, 0, g); });
-                part(new T.SphereGeometry(0.3, 12, 8), leg, 0, hip, 0, g).scale.set(1, 0.55, 0.7);
-            }
-            if (!o.bust) part(new T.CylinderGeometry(0.36, 0.27, 0.95, 16), top, 0, hip + 0.47, 0, g).scale.z = 0.58;
-            var sh = part(new T.CapsuleGeometry(0.155, 0.56, 6, 12), top, 0, hip + 0.9, 0, g);
-            sh.rotation.z = Math.PI / 2;
-            sh.scale.set(1, 1, 0.82);
-            if (!o.bust) [-1, 1].forEach(function (side) {
-                var up = o.arm === side;                                   // pointing at the screen
-                var arm = part(new T.CapsuleGeometry(0.085, 0.74, 4, 8), top, side * (up ? 0.56 : 0.47), hip + (up ? 1.2 : 0.46), 0, g);
-                arm.rotation.z = side * (up ? -0.5 : 0.09);
-                part(new T.SphereGeometry(0.088, 8, 6), skin, side * (up ? 0.79 : 0.515), hip + (up ? 1.66 : 0.0), 0, g);
+        var square = new T.Mesh(new T.PlaneGeometry(520, 520), new T.MeshStandardMaterial({ map: tiled(paveTex, 520 / 2.4, 520 / 2.4), roughness: 0.95 }));
+        square.rotation.x = -Math.PI / 2;
+        square.position.set(0, -G, -200);
+        square.receiveShadow = true;
+        sc.add(square);
+        // Brick, in running bond; two tones for the two buildings.
+        var brick = function (base, mortar) {
+            return texCanvas(512, 512, function (g, W, H) {
+                var rc = seeded(base.charCodeAt(1) * 7 + 3), rows = 20, bh = H / rows, bw = W / 6, c0 = new T.Color(base);
+                g.fillStyle = mortar; g.fillRect(0, 0, W, H);
+                for (var j = 0; j < rows; j++) for (var i = -1; i < 7; i++) {
+                    var kk = 0.82 + rc() * 0.36, xx = i * bw + (j % 2 ? bw / 2 : 0);
+                    g.fillStyle = 'rgb(' + Math.round(c0.r * 255 * kk) + ',' + Math.round(c0.g * 255 * kk) + ',' + Math.round(c0.b * 255 * kk) + ')';
+                    g.fillRect(xx + 2, j * bh + 2, bw - 4, bh - 4);
+                }
             });
-            part(new T.CylinderGeometry(0.085, 0.1, 0.2, 10), skin, 0, hip + 1.1, 0, g);
-            var head = new T.Group();
-            head.position.set(0, hip + 1.37, 0);
-            g.add(head);
-            part(new T.SphereGeometry(0.2, 18, 14), skin, 0, 0, 0, head).scale.set(0.93, 1.1, 0.98);
-            [-1, 1].forEach(function (side) { part(new T.SphereGeometry(0.046, 8, 6), skin, side * 0.186, -0.03, -0.01, head); });
-            if (style !== 6) {
-                // Hair over the top and the back of the head; the nape and the ears stay skin.
-                var cap = style === 4 || style === 5, tone = cap ? pick(TOPS) : hair;
-                part(new T.SphereGeometry(0.21, 18, 14), cap ? hair : tone, 0, 0.035, 0.03, head).scale.set(0.95, 1.06, 1.0);
-                if (style === 1) part(new T.SphereGeometry(0.2, 14, 10), hair, 0, -0.22, 0.07, head).scale.set(1.02, 1.55, 0.6);      // long, down the back
-                if (style === 2) part(new T.SphereGeometry(0.075, 10, 8), hair, 0, -0.1, 0.21, head).scale.set(1, 2.3, 1);           // a ponytail
-                if (style === 3) part(new T.SphereGeometry(0.095, 10, 8), hair, 0, 0.19, 0.11, head);                                // a bun
-                if (cap) part(new T.SphereGeometry(0.218, 18, 10, 0, TAU2, 0, Math.PI * 0.5), tone, 0, 0.05, 0.025, head).scale.set(0.97, 1.02, 1.02);
-                if (style === 5) part(new T.SphereGeometry(0.06, 8, 6), tone, 0, 0.3, 0.02, head);                                   // a beanie's bobble
-            } else {
-                part(new T.SphereGeometry(0.203, 18, 14), hair, 0, 0.03, 0.012, head).scale.set(0.93, 1.06, 0.98);                   // shaved close
+        };
+        var wall = function (wd, ht, dp, tex, x, z) {            // a building: a brick box standing on the square, its front at z
+            var mk = function (rx, ry) { var t2 = tex.clone(); t2.needsUpdate = true; return new T.MeshStandardMaterial({ map: tiled(t2, rx, ry), roughness: 0.92 }); };
+            var front = mk(wd / 1.5, ht / 1.5), side = mk(dp / 1.5, ht / 1.5), top = new T.MeshStandardMaterial({ color: setColor('#3a3532'), roughness: 0.9 });
+            var m = new T.Mesh(new T.BoxGeometry(wd, ht, dp), [side, side, top, top, front, front]);
+            m.position.set(x, -G + ht / 2, z - dp / 2);
+            m.castShadow = true;
+            m.receiveShadow = true;
+            sc.add(m);
+            return m;
+        };
+        var RED = brick('#9a4a36', '#b9aa9c'), BROWN = brick('#6f4233', '#a3978c');
+        var zB = -Z - 3.5;                                      // the buildings' fronts stand a little behind the screen
+        // At the right: the tall red-brick house, its curved gable, a window, a wooden balcony, an arched door.
+        var hx = px(R) + 4.6, hw = 16, hh = (Tp < 140 ? py(-150) : py(Tp - 150)) + G;
+        wall(hw, hh, 14, RED, hx + hw / 2 - 5.2, zB);
+        add(setMesh(new T.BoxGeometry(hw + 0.5, 0.45, 14.5), '#2e2a28', 0.8), hx + hw / 2 - 5.2, -G + hh + 0.2, zB - 7);
+        var win = function (x, y, ww, wh) {
+            add(setMesh(new T.BoxGeometry(ww + 0.35, wh + 0.35, 0.2), '#d9d2c4', 0.8), x, y, zB + 0.06).castShadow = true;
+            add(new T.Mesh(new T.PlaneGeometry(ww, wh), new T.MeshStandardMaterial({ color: setColor('#1b2733'), roughness: 0.15, metalness: 0.6 })), x, y, zB + 0.18);
+            add(setMesh(new T.BoxGeometry(0.1, wh, 0.05), '#d9d2c4', 0.8), x, y, zB + 0.2);
+            add(setMesh(new T.BoxGeometry(ww, 0.1, 0.05), '#d9d2c4', 0.8), x, y, zB + 0.2);
+        };
+        var bx0 = px(R) + (1920 - R) * k * 0.62;                 // the middle of what shows of the house beside the screen
+        win(bx0, py(Tp + 190), 1.5, 2.3);
+        // The balcony: a wooden box on brackets, with balusters.
+        var by0 = py(Tp + 455);
+        add(setMesh(new T.BoxGeometry(2.6, 0.16, 1.5), '#b9925a', 0.75), bx0, by0, zB + 0.75).castShadow = true;
+        add(setMesh(new T.BoxGeometry(2.6, 0.12, 0.1), '#c9a36a', 0.7), bx0, by0 + 1.15, zB + 1.45).castShadow = true;
+        for (var bi = 0; bi <= 12; bi++) add(setMesh(new T.BoxGeometry(0.07, 1.1, 0.07), '#c9a36a', 0.75), bx0 - 1.25 + bi * 2.5 / 12, by0 + 0.6, zB + 1.45).castShadow = true;
+        [-1.25, 1.25].forEach(function (sx) {
+            add(setMesh(new T.BoxGeometry(0.08, 1.2, 1.5), '#c9a36a', 0.75), bx0 + sx, by0 + 0.6, zB + 0.75).castShadow = true;
+            var br = add(setMesh(new T.BoxGeometry(0.09, 1.7, 0.09), '#2a2725', 0.6, 0.4), bx0 + sx * 0.8, by0 - 0.7, zB + 0.55);
+            br.rotation.x = -0.72;
+        });
+        // The door: a dark arch in the wall.
+        var door = new T.Shape();
+        door.moveTo(-0.85, 0); door.lineTo(-0.85, 2.3); door.absarc(0, 2.3, 0.85, Math.PI, 0, true); door.lineTo(0.85, 0); door.closePath();
+        add(new T.Mesh(new T.ShapeGeometry(door, 16), new T.MeshStandardMaterial({ color: setColor('#17120f'), roughness: 0.9 })), bx0 + 0.6, -G, zB + 0.04);
+        // At the left: the lower, darker building with a flat roof and a metal awning; one more behind it.
+        var lx1 = px(L) + 1.2, lh = py(Tp + 300) + G;
+        wall(40, lh, 12, BROWN, lx1 - 20, zB);
+        add(setMesh(new T.BoxGeometry(40.4, 0.4, 12.4), '#24211f', 0.8), lx1 - 20, -G + lh + 0.18, zB - 6);
+        wall(14, lh * 1.22, 10, brick('#8c8780', '#a8a39b'), lx1 - 30, zB - 13);
+        var aw = add(setMesh(new T.BoxGeometry(5.2, 0.14, 1.8), '#3b4046', 0.5, 0.5), px(L) - (L * k) * 0.62, -G + 3.4, zB + 0.85);
+        aw.rotation.x = 0.16;
+        aw.castShadow = true;
+        // ---- The screen: a black LED wall in a thick frame, on top of a black shipping container.
+        // Its dark face is what shows before the picture, and beside a narrow one.
+        add(new T.Mesh(new T.PlaneGeometry(w, h), new T.MeshBasicMaterial({ color: 0x020308 })), cx, cy, -Z);
+        var f = 15 * k, black = '#101114';
+        [[cx, py(Tp) + f / 2, w + 2 * f, f], [cx, py(B) - f / 2, w + 2 * f, f], [px(L) - f / 2, cy, f, h], [px(R) + f / 2, cy, f, h]].forEach(function (q) {
+            add(setMesh(new T.BoxGeometry(q[2], q[3], 0.5), black, 0.45, 0.3), q[0], q[1], -Z + 0.1).castShadow = true;
+        });
+        add(setMesh(new T.BoxGeometry(w + 2 * f, h + 2 * f, 1.2), '#16171b', 0.6, 0.2), cx, cy, -Z - 0.62).castShadow = true;
+        // The container: as wide as the screen, from the square up to the screen's frame, its sides corrugated.
+        var cTop = py(B) - f, cH = cTop + G, cW = w + 2 * f, cD = 2.6;
+        add(setMesh(new T.BoxGeometry(cW, cH, cD), '#17181b', 0.62, 0.25), cx, -G + cH / 2, -Z - cD / 2 + 0.2).castShadow = true;
+        var ribs = Math.round(cW / 0.42), ribGeo = new T.BoxGeometry(0.2, cH - 0.36, 0.09), ribMat = new T.MeshStandardMaterial({ color: setColor('#1f2125'), roughness: 0.55, metalness: 0.3 });
+        for (var ri = 0; ri < ribs; ri++) {
+            var rib = new T.Mesh(ribGeo, ribMat);
+            rib.position.set(cx - cW / 2 + 0.3 + (cW - 0.6) * ri / (ribs - 1), -G + cH / 2, -Z + 0.23);
+            rib.castShadow = true;
+            sc.add(rib);
+        }
+        [[cx, -G + cH - 0.09, cW, 0.18], [cx, -G + 0.09, cW, 0.18], [cx - cW / 2 + 0.09, -G + cH / 2, 0.18, cH], [cx + cW / 2 - 0.09, -G + cH / 2, 0.18, cH]].forEach(function (q) {
+            add(setMesh(new T.BoxGeometry(q[2], q[3], 0.16), '#0d0e10', 0.5, 0.35), q[0], q[1], -Z + 0.27);
+        });
+        // The rack of equipment beside it.
+        var rk = px(R) + f + 1.3;
+        add(setMesh(new T.BoxGeometry(1.5, cH * 0.82, 1.3), '#141518', 0.5, 0.4), rk, -G + cH * 0.41, -Z - 0.3).castShadow = true;
+        for (var si = 1; si < 5; si++) add(setMesh(new T.BoxGeometry(1.36, 0.05, 0.1), '#2c2f35', 0.4, 0.6), rk, -G + cH * 0.82 * si / 5, -Z + 0.37);
+        // The screen's own light on the square in front of it.
+        var glow = new T.PointLight(0xdfe8ff, 0.5, 60, 1.2);
+        glow.position.set(cx, cy * 0.4, -Z + 5);
+        sc.add(glow);
+        // ---- A person, standing, seen from behind (the camera is one of the watchers): a body with a
+        // person's proportions (7.5 heads tall), shoes, legs with knees, hips, a torso that widens to
+        // the shoulders, arms with elbows and hands, a neck, a head with ears and hair. Each has their
+        // own height, build, clothes and stance. Their front is to the screen (-z).
+        var SKIN = ['#f0c8a4', '#deab80', '#c48a55', '#8e5a30', '#5e3c24', '#f4d6bc'],
+            HAIR = ['#17120f', '#2a1c13', '#4b3421', '#1c1c20', '#8b7050', '#c4a06a', '#6b3a1e', '#9ea2aa'],
+            TOPS = ['#2f3e55', '#5a6148', '#3a3d42', '#8a4f38', '#d8d2c2', '#4f6a8a', '#6b2f3a', '#b08a3a', '#7c8791'],
+            LEGS = ['#28324a', '#1f2124', '#8d7f62', '#55585e', '#3a3226'],
+            SHOE = ['#e8e6e0', '#1c1c1f', '#5a3d28', '#8a8f98'];
+        var people = [];
+        var shade = function (hex, k) { return '#' + new T.Color(hex).multiplyScalar(k).getHexString(); };
+        // A limb from one joint to the next: it tapers (a thigh to a knee, a forearm to a wrist) and is round at both joints.
+        var limb = function (parent, hex, ra, rb, A, Bp, rough) {
+            var a = new T.Vector3(A[0], A[1], A[2]), b = new T.Vector3(Bp[0], Bp[1], Bp[2]), d = b.clone().sub(a), ln = d.length();
+            var m = part(new T.CylinderGeometry(rb, ra, Math.max(0.01, ln), 14), hex, (A[0] + Bp[0]) / 2, (A[1] + Bp[1]) / 2, (A[2] + Bp[2]) / 2, parent, rough == null ? 0.95 : rough);
+            m.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), d.normalize());
+            part(new T.SphereGeometry(ra, 12, 10), hex, A[0], A[1], A[2], parent, rough == null ? 0.95 : rough);
+            part(new T.SphereGeometry(rb, 12, 10), hex, Bp[0], Bp[1], Bp[2], parent, rough == null ? 0.95 : rough);
+            return m;
+        };
+        var person = function (col, d, o) {
+            o = o || {};
+            var g = new T.Group(), body = new T.Group(), hgt = o.h || 1.62 + r() * 0.24, s = hgt / 1.75, wide = o.wide || 0.94 + r() * 0.14;
+            var skin = SKIN[o.skin != null ? o.skin : Math.floor(r() * SKIN.length)], hair = HAIR[o.tone != null ? o.tone : Math.floor(r() * HAIR.length)];
+            var top = TOPS[o.top != null ? o.top : Math.floor(r() * TOPS.length)], leg = LEGS[o.leg != null ? o.leg : Math.floor(r() * LEGS.length)],
+                shoe = SHOE[Math.floor(r() * SHOE.length)];
+            var style = o.hair != null ? o.hair : Math.floor(r() * 6), sleeves = o.sleeves !== false, arm = sleeves ? top : skin;
+            g.position.set(xAt(d, col), -G, -d);
+            g.scale.set(s * wide, s, s * (0.95 + 0.08 * wide));
+            // They watch the screen (user, 2026-12-04: "they aren't looking at the screen"): the body
+            // turns most of the way to its middle, the head the rest, and looks up a little to it.
+            var look = -Math.atan2(cx - g.position.x, Math.max(0.3, Z - d));
+            g.rotation.y = look * 0.72 + (r() - 0.5) * 0.12;
+            g.add(body);
+            // Legs and shoes: the weight on one leg, the other a little out.
+            [-1, 1].forEach(function (side) {
+                var out = side === (o.lean || 1) ? 0.012 : 0.05, hip = [side * 0.085, 0.9, 0.004], knee = [side * (0.09 + out * 0.5), 0.5, -0.016],
+                    ankle = [side * (0.094 + out), 0.085, 0.008];
+                limb(body, leg, 0.074, 0.052, hip, knee);
+                limb(body, leg, 0.052, 0.038, knee, ankle);
+                part(new T.SphereGeometry(0.1, 14, 10), shoe, ankle[0], 0.04, -0.045, body, 0.7).scale.set(0.46, 0.4, 1.22);
+                part(new T.BoxGeometry(0.088, 0.016, 0.24), shade(shoe, 0.55), ankle[0], 0.008, -0.045, body, 0.9);
+            });
+            part(new T.SphereGeometry(0.17, 18, 12), leg, 0, 0.92, 0.006, body, 0.95).scale.set(1, 0.66, 0.64);
+            // The torso: hips, a waist, a chest, shoulders that slope to the neck (a jacket or a coat
+            // comes down over the hips). A belt line or a hem, and a collar, as clothes have.
+            var hem = o.coat ? 0.62 : o.jacket ? 0.84 : 0.95, girl = !!o.girl;
+            var prof = [[0.001, hem - 0.012], [o.coat ? 0.185 : 0.158, hem], [girl ? 0.158 : 0.155, 0.99], [girl ? 0.132 : 0.148, 1.09], [0.158, 1.2],
+                        [girl ? 0.168 : 0.182, 1.31], [girl ? 0.176 : 0.196, 1.385], [girl ? 0.168 : 0.186, 1.425], [0.12, 1.47], [0.06, 1.495], [0.044, 1.51]]
+                .map(function (q) { return new T.Vector2(q[0], q[1]); });
+            var torso = part(new T.LatheGeometry(prof, 32), top, 0, 0, 0, body, 0.95);
+            torso.scale.set(1, 1, 0.56);
+            var ring = function (rad, y, hex, tube) {
+                var m = part(new T.TorusGeometry(rad, tube || 0.008, 6, 32), hex, 0, y, 0, body, 0.9);
+                m.rotation.x = Math.PI / 2;
+                m.scale.set(1, 0.57, 1);
+                return m;
+            };
+            if (o.coat || o.jacket) ring((o.coat ? 0.185 : 0.158) + 0.002, hem + 0.012, shade(top, 0.78));
+            else ring(0.157, 0.985, shade(leg, 0.6), 0.012);
+            ring(0.05, 1.5, shade(top, 0.82), 0.012);
+            if (o.hood) part(new T.SphereGeometry(0.1, 16, 12), shade(top, 0.9), 0, 1.44, 0.07, body, 0.95).scale.set(1.3, 0.82, 0.5);     // a hood on the back
+            if (o.pack) {
+                part(new T.SphereGeometry(0.15, 16, 12), o.pack, 0, 1.2, 0.14, body, 0.85).scale.set(0.86, 1.2, 0.5);
+                part(new T.BoxGeometry(0.17, 0.09, 0.03), shade(o.pack, 0.75), 0, 1.13, 0.212, body, 0.85);
+                [-0.11, 0.11].forEach(function (sx) { part(new T.BoxGeometry(0.03, 0.26, 0.016), shade(o.pack, 0.8), sx, 1.36, 0.108, body, 0.85); });
             }
-            parent.add(g);
-            heads.push({ m: head, body: o.sit || o.bust ? null : g, p: r() * 6.28, a: 0.02 + 0.03 * r(), turn: g.rotation.y });
+            if (o.strap) {
+                part(new T.BoxGeometry(0.026, 0.6, 0.01), o.strap, 0.01, 1.2, 0.112, body, 0.8).rotation.z = 0.6;                  // a bag's strap across the back
+                part(new T.SphereGeometry(0.1, 14, 10), o.strap, -0.2, 0.96, 0.05, body, 0.8).scale.set(0.5, 0.95, 1.15);
+            }
+            // Arms: down at the sides, a hand in a pocket, folded in front, a hand on a hip or to the chin.
+            [-1, 1].forEach(function (side) {
+                var pose = (o.arms || [])[side < 0 ? 0 : 1] || 'down', sh = [side * 0.19, 1.4, 0.002], el, ha;
+                if (pose === 'pocket') { el = [side * 0.248, 1.13, 0.03]; ha = [side * 0.19, 0.95, -0.06]; }
+                else if (pose === 'fold') { el = [side * 0.25, 1.15, -0.03]; ha = [side * 0.07, 1.17, -0.16]; }
+                else if (pose === 'chin') { el = [side * 0.235, 1.16, -0.08]; ha = [side * 0.09, 1.45, -0.125]; }
+                else if (pose === 'hip') { el = [side * 0.31, 1.16, 0.04]; ha = [side * 0.185, 0.99, 0.03]; }
+                else { el = [side * 0.222, 1.12, 0.014]; ha = [side * 0.23, 0.87, -0.022]; }
+                limb(body, top, 0.052, 0.04, sh, el);
+                limb(body, arm, 0.04, 0.03, el, [ha[0], ha[1] + 0.035, ha[2]], sleeves ? 0.95 : 0.75);
+                part(new T.SphereGeometry(0.036, 12, 8), skin, ha[0], ha[1] - 0.012, ha[2], body, 0.75).scale.set(0.8, 1.35, 0.6);
+            });
+            limb(body, skin, 0.043, 0.038, [0, 1.49, 0.004], [0, 1.58, 0], 0.75);
+            var head = new T.Group();
+            head.position.set(0, 1.648, -0.004);
+            if (o.h && o.h < 1.4) head.scale.set(1.16, 1.16, 1.16);         // a child's head is larger for their height
+            body.add(head);
+            part(new T.SphereGeometry(0.1, 24, 18), skin, 0, 0, 0, head, 0.75).scale.set(0.9, 1.12, 1.0);
+            [-1, 1].forEach(function (side) { part(new T.SphereGeometry(0.022, 8, 6), skin, side * 0.09, -0.012, 0.0, head, 0.75).scale.set(0.45, 1, 0.75); });
+            part(new T.SphereGeometry(0.02, 10, 8), skin, 0, -0.018, -0.1, head, 0.75).scale.set(0.75, 1.15, 1.1);                 // a nose
+            part(new T.SphereGeometry(0.05, 12, 8), skin, 0, -0.072, -0.058, head, 0.75).scale.set(0.95, 0.62, 0.9);               // a chin
+            [-1, 1].forEach(function (side) { part(new T.SphereGeometry(0.011, 8, 6), '#2a2320', side * 0.036, 0.012, -0.089, head, 0.5); });    // eyes
+            // Hair as it is seen from behind: it covers the back of the head down to the nape (the
+            // ears and the neck stay skin). Short, long down the back, a ponytail, a bun, under a
+            // beanie, or cropped close.
+            var back = function (rad, low, hex) {
+                // A shell over the top and the back: from the crown down to `low` (0..1 of the way round), tipped back.
+                var m = part(new T.SphereGeometry(rad, 26, 18, 0, TAU2, 0, Math.PI * low), hex, 0, 0.008, 0.014, head, 1);
+                m.rotation.x = 0.62;
+                m.scale.set(0.93, 1.1, 1.0);
+                return m;
+            };
+            if (style === 5) back(0.1015, 0.6, shade(hair, 1.15));
+            else {
+                back(0.108, 0.66, hair);
+                if (style === 1) {
+                    part(new T.SphereGeometry(0.1, 18, 14), hair, 0, -0.12, 0.05, head, 1).scale.set(1.02, 1.9, 0.5);
+                    part(new T.SphereGeometry(0.1, 18, 14), hair, 0, -0.02, 0.03, head, 1).scale.set(1.08, 1.25, 0.9);
+                }
+                if (style === 2) { part(new T.SphereGeometry(0.03, 10, 8), shade(hair, 0.8), 0, 0.0, 0.108, head, 1); part(new T.SphereGeometry(0.036, 12, 10), hair, 0, -0.085, 0.118, head, 1).scale.set(1, 2.6, 0.85); }
+                if (style === 3) part(new T.SphereGeometry(0.046, 12, 10), hair, 0, 0.07, 0.092, head, 1);
+                if (style === 4) {
+                    var hat = o.hat || '#3d4a5c', bn = part(new T.SphereGeometry(0.113, 26, 14, 0, TAU2, 0, Math.PI * 0.5), hat, 0, 0.02, 0.008, head, 1);
+                    bn.rotation.x = 0.26;
+                    bn.scale.set(0.95, 1.12, 1.02);
+                    var cuff = part(new T.TorusGeometry(0.104, 0.016, 8, 28), shade(hat, 0.85), 0, 0.022, 0.006, head, 1);
+                    cuff.rotation.x = Math.PI / 2 - 0.26;
+                }
+            }
+            sc.add(g);
+            head.rotation.order = 'YXZ';
+            people.push({ g: g, body: body, head: head, p: r() * 6.28, a: 0.6 + 0.6 * r(), turn: g.rotation.y, d: d,
+                          look: look - g.rotation.y, up: Math.atan2(cy + G - hgt * 0.93, Math.hypot(cx - g.position.x, Z - d)) * 0.35 });
             return g;
         };
-        var CHAIR = ['#c2493c', '#3f7fae', '#d9b23f', '#4c9a72', '#d7d2c4'];
-        var seated = function (col, d) {
-            var x = xAt(d, col), tone = pick(CHAIR), g = new T.Group();
-            g.position.set(x, -G, -d);
-            g.rotation.y = (r() - 0.5) * 0.2;
-            // A folding chair: its cloth back (between the camera and whoever sits in it), its seat, its frame.
-            var bk = part(new T.BoxGeometry(1.0, 0.82, 0.05), tone, 0, 1.42, 0.3, g, 0.9);
-            bk.rotation.x = 0.1;
-            part(new T.BoxGeometry(1.0, 0.06, 0.85), tone, 0, 0.98, -0.1, g, 0.9);
-            [-0.5, 0.5].forEach(function (lx) {
-                part(new T.CylinderGeometry(0.035, 0.035, 1.95, 6), '#b9bec6', lx, 0.95, 0.3, g, 0.4, 0.6).rotation.x = 0.1;
-                part(new T.CylinderGeometry(0.035, 0.035, 1.0, 6), '#b9bec6', lx, 0.5, -0.45, g, 0.4, 0.6);
-            });
+        // A watcher made by Meshy (user, 2026-12-04, of the people above: "the people are still not
+        // realistic enough"; "use meshey to render the people as they don't look good"): a real
+        // textured figure from the channel's library (film.audience), turned to the screen. Meshy's
+        // people face the camera as they are made, so each is turned round first.
+        var meshPerson = function (col, d, a) {
+            var made = buildMesh({ mesh: a.mesh, span: a.span, motion: 'none' });
+            if (!made) return null;
+            var g = new T.Group(), body = new T.Group();
+            made.g.rotation.y = Math.PI;
+            body.add(made.g);
+            g.add(body);
+            g.position.set(xAt(d, col), -G, -d);
+            var look = -Math.atan2(cx - g.position.x, Math.max(0.3, Z - d));
+            g.rotation.y = look * 0.9 + (r() - 0.5) * 0.1;
             sc.add(g);
-            person(g, 0, 0, 0, { sit: true });
+            people.push({ g: g, body: body, head: null, mesh: true, p: r() * 6.28, a: 0.5 + 0.5 * r(), turn: g.rotation.y, d: d });
+            return g;
         };
-        var standing = function (col, d, o) { return person(sc, xAt(d, col), -G, -d, o); };
-        // ---- Cars, seen from behind: the body, a cabin with a dark rear window, tail lights, a plate.
-        var PAINT = ['#6e2a2c', '#2b4468', '#c9c3b2', '#35503f', '#7d838c', '#9c4c2c', '#232b38', '#5c4d76'];
-        var GLASS = new T.MeshStandardMaterial({ roughness: 0.2, metalness: 0.4, map: texCanvas(64, 128, function (g, W, H) {
-            // (the screen's light in the top of the glass)
-            var q = g.createLinearGradient(0, 0, 0, H);
-            q.addColorStop(0, '#5f7fb8'); q.addColorStop(0.3, '#263654'); q.addColorStop(1, '#0d1422');
-            g.fillStyle = q; g.fillRect(0, 0, W, H);
-        }), emissive: setColor('#22365c'), emissiveIntensity: 0.25 });
-        var slab = function (wd, ht, len, rad) {                    // a rounded body, wd across, ht high, len long (its tail at z 0)
-            var q = new T.Shape(), a = wd / 2, b = ht / 2;
-            q.moveTo(-a + rad, -b); q.lineTo(a - rad, -b); q.quadraticCurveTo(a, -b, a, -b + rad); q.lineTo(a, b - rad);
-            q.quadraticCurveTo(a, b, a - rad, b); q.lineTo(-a + rad, b); q.quadraticCurveTo(-a, b, -a, b - rad); q.lineTo(-a, -b + rad);
-            q.quadraticCurveTo(-a, -b, -a + rad, -b);
-            var geo = new T.ExtrudeGeometry(q, { depth: len - 0.3, bevelEnabled: true, bevelSize: 0.15, bevelThickness: 0.15, bevelSegments: 3, curveSegments: 6 });
-            geo.translate(0, 0, -len + 0.15);
-            return geo;
-        };
-        var cars = 0;
-        var car = function (col, kind, on) {
-            var dr = LOT_ROW + r() * 0.6, g = new T.Group(), body = PAINT[cars % PAINT.length];
-            cars++;
-            g.position.set(xAt(dr, col), -G, -dr);
-            g.rotation.y = (r() - 0.5) * 0.06;
-            // In its own space: x across, y up, -z ahead (to the screen); its tail is at z = 0.
-            part(slab(2.7, 0.9, 7.4, 0.3), body, 0, 1.1, 0, g, 0.42, 0.25);
-            part(new T.BoxGeometry(3.08, 0.34, 0.3), '#1b1e24', 0, 0.64, 0.05, g, 0.7);
-            [-1.38, 1.38].forEach(function (wx) { part(new T.CylinderGeometry(0.62, 0.62, 0.36, 16), '#101216', wx, 0.62, -1.3, g).rotation.z = Math.PI / 2; });
-            // The cabin's side outline (along the car, up), as wide as the cabin.
-            var prof = kind === 'hatch' ? [[0.12, 1.7], [0.8, 2.42], [4.7, 2.42], [5.7, 1.7]]
-                : kind === 'pickup' ? [[3.3, 1.7], [3.5, 2.4], [5.0, 2.4], [5.8, 1.7]]
-                : [[1.25, 1.7], [2.3, 2.38], [4.6, 2.38], [5.6, 1.7]];
-            if (kind !== 'open') {
-                var shp = new T.Shape();
-                prof.forEach(function (q, i) { if (i) shp.lineTo(q[0], q[1]); else shp.moveTo(q[0], q[1]); });
-                var cab = part(new T.ExtrudeGeometry(shp, { depth: 2.3, bevelEnabled: true, bevelSize: 0.1, bevelThickness: 0.13, bevelSegments: 2 }), body, -1.15, 0, 0, g, 0.42, 0.25);
-                cab.rotation.y = Math.PI / 2;                                  // (the outline's length runs ahead, its depth across)
-                var p0 = prof[0], p1 = prof[1], ds = p1[0] - p0[0], dh = p1[1] - p0[1], len = Math.hypot(ds, dh);
-                var win = new T.Mesh(new T.PlaneGeometry(2.0, len * 0.78), GLASS);
-                win.rotation.x = -Math.atan2(ds, dh);
-                win.position.set(0, (p0[1] + p1[1]) / 2 + 0.16 * ds / len, -(p0[0] + p1[0]) / 2 + 0.16 * dh / len);     // (clear of the cabin's rounded edge)
-                g.add(win);
-                if (kind === 'pickup') part(new T.BoxGeometry(2.6, 0.04, 3.0), '#14161a', 0, 1.72, -1.65, g, 0.9);          // the open bed
-            } else {
-                // A convertible, its top down: the screen over the dashboard, two seats, two people in them.
-                var ws = new T.Mesh(new T.PlaneGeometry(2.5, 0.62), GLASS);
-                ws.position.set(0, 2.0, -4.7);
-                ws.rotation.x = -0.45;
-                g.add(ws);
-                [-0.66, 0.66].forEach(function (sx) {
-                    part(new T.BoxGeometry(0.92, 0.82, 0.24), '#2a2420', sx, 1.86, -2.5, g, 0.9);
-                    person(g, sx, 1.42, -2.78, { bust: true });
-                });
-            }
-            [-1.1, 1.1].forEach(function (lx) {
-                lamp(new T.BoxGeometry(0.62, 0.25, 0.08), on ? '#ff3b26' : '#6a1712', lx, 1.36, 0.03, g);
-                if (on) glowAt(RED, lx, 1.36, 0.12, 1.9, g);
-            });
-            part(new T.BoxGeometry(0.72, 0.28, 0.04), '#cfcbbb', 0, 0.98, 0.03, g, 0.6);
-            sc.add(g);
-        };
-        // The row: three cars, a few chairs in the open middle, three cars; people by their cars.
-        [[150, 'sedan', true], [425, 'hatch', false], [700, 'open', false], [1235, 'sedan', false], [1505, 'pickup', true], [1778, 'hatch', false]]
-            .forEach(function (q) { car(q[0], q[1], q[2]); });
-        [[884, 24.7], [972, 24.4], [1058, 24.8]].forEach(function (q) { seated(q[0], q[1]); });
-        [[26, 23.6], [288, 23.3], [560, 23.5], [826, 23.2, { arm: 1 }], [1118, 23.4], [1150, 23.1, { kid: true }], [1366, 23.5],
-         [1632, 23.3, { arm: -1 }], [1676, 23.6], [1900, 23.4], [594, 23.2, { kid: true }]].forEach(function (q) { standing(q[0], q[1], q[2]); });
-        // A speaker post between the cars, as a drive-in has.
-        [300, 566, 1372, 1644].forEach(function (col) {
-            var x = xAt(25.2, col + 22);
-            part(new T.CylinderGeometry(0.05, 0.06, 2.2, 6), '#59606b', x, -G + 1.1, -25.2, sc, 0.5, 0.4);
-            part(new T.BoxGeometry(0.34, 0.4, 0.22), '#6b7380', x, -G + 2.3, -25.2, sc, 0.5, 0.4);
+        // Six on the square in front of the container, three toward each side with a child among them:
+        // near enough to be people, far enough that the screen is the picture. Each spot has its
+        // Meshy watcher when the library has that one, else the person built here.
+        var AUD = {};
+        (film.audience || []).forEach(function (a) { if (a && MESHES[a.mesh]) AUD[+a.n || 0] = a; });
+        [[330, 15.0, { h: 1.68, girl: true, top: 4, leg: 0, hair: 1, tone: 6, arms: ['down', 'hip'], strap: '#5a3d28', wide: 0.92 }],
+         [196, 12.6, { h: 1.84, top: 0, leg: 3, hair: 0, tone: 7, jacket: true, arms: ['pocket', 'pocket'], wide: 1.06 }],
+         [70, 10.6, { h: 1.74, top: 3, leg: 1, hair: 4, tone: 1, hat: '#44506a', hood: true, arms: ['fold', 'fold'], lean: -1 }],
+         [452, 13.6, { h: 1.14, girl: true, top: 7, leg: 0, hair: 2, tone: 0, skin: 3, arms: ['down', 'down'], wide: 0.84 }],
+         [1640, 14.2, { h: 1.78, top: 1, leg: 2, hair: 5, tone: 2, coat: true, arms: ['down', 'chin'] }],
+         [1808, 11.2, { h: 1.66, girl: true, top: 6, leg: 0, hair: 3, tone: 2, sleeves: false, arms: ['down', 'pocket'], pack: '#39424e', lean: -1 }]]
+            .forEach(function (q, n) { if (!(AUD[n] && meshPerson(q[0], q[1], AUD[n]))) person(q[0], q[1], q[2]); });
+        // Where each one shows in the frame: the columns they span and the row of the top of their head.
+        // Everyone is shorter than the camera's eye, so every head is under the screen's bottom edge.
+        people.forEach(function (q) {
+            q.g.updateMatrixWorld(true);
+            var bb = new T.Box3().setFromObject(q.g);
+            q.col = [Math.round(960 + bb.min.x / (q.d * th) * 540), Math.round(960 + bb.max.x / (q.d * th) * 540)];
+            q.row = Math.round(rowOf(q.d, bb.max.y + G));
         });
-        // The tallest thing in the row ends under the screen (a roof's far end, a raised hand).
-        var top = Math.min(rowOf(LOT_ROW + 0.6 + 4.7, 2.42), rowOf(23.1, 3.6));
-        return { scene: sc, cam: cam, heads: heads, glow: glow, key: box.join(','), cars: cars, top: Math.round(top) };
+        var inside = people.filter(function (q) { return q.d < Z && q.col[1] > L && q.col[0] < R && q.row < B; }).length;
+        return { scene: sc, cam: cam, people: people, glow: glow, glow0: glow.intensity, key: box.join(','), G: G, inside: inside,
+                 foot: Math.round(rowOf(Z, 0)), top: Math.min.apply(null, people.map(function (q) { return q.row; })) };
     }
     function paintCinema(ctx, t, c) {
-        if (!cine || cine.key !== c.box.join(',')) cine = buildCinema(c.box);
-        cine.heads.forEach(function (hd) {
-            hd.m.rotation.z = 2 * hd.a * Math.sin(t * 0.31 + hd.p * 1.7);
-            hd.m.rotation.y = 3 * hd.a * Math.sin(t * 0.23 + hd.p);
-            if (hd.body) hd.body.rotation.y = hd.turn + hd.a * Math.sin(t * 0.17 + hd.p * 0.6);        // standing: shifting their weight
+        var key = c.box.join(',');
+        if (!cine || cine.key !== key) cine = buildCinema(c.box);
+        // People stand as people do: their weight shifts, they breathe, a head turns a little.
+        cine.people.forEach(function (q) {
+            q.g.rotation.y = q.turn + 0.022 * q.a * Math.sin(t * 0.17 + q.p * 0.6);
+            q.body.rotation.z = 0.012 * q.a * Math.sin(t * 0.29 + q.p);
+            q.body.scale.y = 1 + 0.004 * Math.sin(t * 1.3 + q.p * 2.1);
+            if (!q.head) return;                    // (a Meshy figure is one piece: it only shifts its weight)
+            q.head.rotation.y = q.look + 0.05 * q.a * Math.sin(t * 0.23 + q.p);
+            q.head.rotation.x = q.up;
+            q.head.rotation.z = 0.02 * q.a * Math.sin(t * 0.31 + q.p * 1.7);
         });
-        cine.glow.intensity = 1.5 * (1 + 0.07 * Math.sin(t * 3.1) + 0.04 * Math.sin(t * 7.7 + 1));
+        cine.glow.intensity = cine.glow0 * (1 + 0.07 * Math.sin(t * 3.1) + 0.04 * Math.sin(t * 7.7 + 1));
         pack.renderer.setScissorTest(false);
         pack.renderer.setViewport(0, 0, 1920, 1080);
         pack.renderer.render(cine.scene, cine.cam);
@@ -6224,7 +6409,9 @@
             if (dioramas.length && labelsEl) updateOverlays(stage.cam, t, null);
             if (LOOK === 'model-world') updateModelCorner(t, 1);
         }
-        window.__review = { t: t, look: LOOK, mode: 'cinema', scene: '', cinema: c.id, heads: cine.heads.length, cars: cine.cars, top: cine.top };
+        window.__review = { t: t, look: LOOK, mode: 'cinema', scene: '', cinema: c.id, people: cine.people.length,
+                            meshy: cine.people.filter(function (q) { return q.mesh; }).length,
+                            inside: cine.inside, top: cine.top, foot: cine.foot };
     }
 
     function paint(ctx, canvas, t) {

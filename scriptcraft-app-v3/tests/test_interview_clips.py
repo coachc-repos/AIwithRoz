@@ -145,11 +145,13 @@ def check_route() -> None:
     keep = xv.yt_download
     xv.yt_download = fake_dl
     try:
-        post(action="clip", video="elonVID0001", start=8.0, end=19.0, slide="s02", mode="slide", place="left",
-             label="Elon Musk: “AI will do any job”")
+        first = post(action="clip", video="elonVID0001", start=8.0, end=19.0, slide="s02", mode="slide", place="left",
+                     label="Elon Musk: “AI will do any job”")
+        assert first["clip_state"] == "started" and first["clip_replaced"] == "", first.get("clip_state")
         post(action="clip", video="dwarkVID001", start=4.0, end=16.0, slide="s01", mode="after", label="Dwarkesh")
-        post(action="clip", video="elonVID0001", start=8.0, end=19.0, slide="s02", mode="slide", place="left",
-             label="again")                                     # same moment again: no second download
+        again = post(action="clip", video="elonVID0001", start=8.0, end=19.0, slide="s02", mode="slide", place="left",
+                     label="again")                             # same moment again: no second download
+        assert again["clip_state"] in ("downloading", "there", "placed"), again.get("clip_state")
         for _ in range(200):
             vids = xv.load_youtube(xv.open_project(p.dir).data)["videos"]
             if len(vids) == 2 and all(v["status"] in ("ready", "error") for v in vids) and \
@@ -169,6 +171,28 @@ def check_route() -> None:
     assert on_slide["status"] == "ready" and on_slide["place"] == "left" and abs(on_slide["seconds"] - 10.95) < 0.2, on_slide
     ins = xv.inserts_of(q.data)
     assert len(ins) == 1 and ins[0]["after"] == "s01" and ins[0]["sound"] == "clip", ins
+    # The same moment once it is downloaded (user, 2026-12-04: "when I select 'put on slide X' it isn't adding
+    # it to the slide ... If there is a clip already just replace it"): a click always does what it says.
+    # Already where it was asked: said so, nothing doubled.
+    d = post(action="clip", video="elonVID0001", start=8.0, end=19.0, slide="s02", mode="slide", place="left", label="Elon")
+    assert d["clip_state"] == "there" and len(xv.load_youtube(xv.open_project(p.dir).data)["clips"]) == len(bundle["clips"])
+    # Another moment onto a slide that has a clip: it takes that clip's place at once (no download), the
+    # other clip stays in the list, and the video slide that plays the same moment keeps its own clip.
+    d = post(action="clip", video="dwarkVID001", start=4.0, end=16.0, slide="s02", mode="slide", place="left", label="Dwarkesh")
+    assert d["clip_state"] == "placed" and d["clip_replaced"] == on_slide["label"], (d["clip_state"], d["clip_replaced"])
+    assert len(got) == 2, "nothing was downloaded again"
+    b2 = xv.load_youtube(xv.open_project(p.dir).data)
+    now = [c2 for c2 in b2["clips"] if c2.get("slide") == "s02"]
+    dwark = next(v["id"] for v in b2["videos"] if v["section"] == [4.0, 16.0])
+    assert len(now) == 1 and now[0]["video"] == dwark and now[0]["place"] == "left", now
+    assert next(c2 for c2 in b2["clips"] if c2["id"] == on_slide["id"])["slide"] == "", "the clip it replaced is off the slide, still in the list"
+    ins2 = xv.inserts_of(xv.open_project(p.dir).data)
+    assert len(ins2) == 1 and ins2[0]["clip"] == ins[0]["clip"] and ins2[0]["clip"] != now[0]["id"], "the video slide keeps its own clip"
+    # And back: the first moment again takes the slide back, with the clip that was cut before.
+    d = post(action="clip", video="elonVID0001", start=8.0, end=19.0, slide="s02", mode="slide", place="left", label="Elon")
+    assert d["clip_state"] == "placed" and d["clip_replaced"] == "Dwarkesh"
+    b3 = xv.load_youtube(xv.open_project(p.dir).data)
+    assert [c2["id"] for c2 in b3["clips"] if c2.get("slide") == "s02"] == [on_slide["id"]] and len(b3["clips"]) == len(b2["clips"])
     r = c.post(f"/api/explainer/{pid}/interviews", json={"title": title, "action": "clip", "video": "elonVID0001",
                                                          "start": 1, "end": 5, "slide": "s77"})
     assert r.status_code == 400
@@ -178,9 +202,16 @@ def check_route() -> None:
     for app in APPS:
         html = (ROOT / app / "templates" / "index.html").read_text(encoding="utf-8")
         assert "🔎 Find interview clips" in html and "function xvIvClip(k, mode)" in html
+        # The page says what the click did and follows the download, so the slide shows the clip when it is cut.
+        for needle in ("r.clip_state === 'placed' ? '✅ In the video now: '", "r.clip_state === 'there'", "r.clip_state === 'downloading'",
+                       "It takes the place of “' + r.clip_replaced + '” there.",
+                       "if (downloading && !_xv.poll) _xv.poll = setInterval(xvRefresh, 2000);\n                else if (r.clip_state === 'placed') xvRefresh();"):
+            assert needle in html, needle
+        assert (ROOT / APPS[0] / "web_gui.py").read_bytes() == (ROOT / app / "web_gui.py").read_bytes()
         assert (ROOT / APPS[0] / "explainer_interviews.py").read_bytes() == (ROOT / app / "explainer_interviews.py").read_bytes()
     print("ok    route: find → 2 moments (misquote, unknown slide and video dropped) → cut onto s02 (left, muted) "
-          "and in after s01 (with its sound); the same moment is not downloaded twice")
+          "and in after s01 (with its sound); the same moment is not downloaded twice; a moment put on a slide "
+          "that has a clip takes its place at once, and the page says so")
 
 
 if __name__ == "__main__":

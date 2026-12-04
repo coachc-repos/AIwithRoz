@@ -472,6 +472,17 @@ def check_ui(app: str) -> None:
     assert "['mute', '🔇'" in html and "['mix', '🔉'" in html and "['clip', '🔊'" in html
     assert "['left-tall', '◀ Left half tall']" in html and "['right-tall', '▶ Right half tall']" in html
     assert "function _xvClipZoomSelect(" in html and "Zoom in 1.5×" in html
+    # Out too, and a − and a + beside the menu.
+    for needle in ("['0.5', 'Zoom out 0.5×']", "['3', '3×'], ['3.5', '3.5×']];", "step(lower, '−', 'Zoom out: the picture is smaller in its spot, so more of it shows')",
+                   "step(higher, '+', 'Zoom in closer')",
+                   # It is on the scene's own row for any clip there (a slide's clip, a video slide's clip), and in 📐 Arrange.
+                   "const zoomCells = zclip ? _xvClipZoomSelect(zclip, running) : '';",
+                   "_xvArrangeCell(m, running) + _xvInsertCells(m, running) + zoomCells + '</div>'",
+                   "_xvClipSelect(m.id, running), zoomCells, _xvClipSceneCell(m, running)",
+                   "#explainerModal .xv-sctl label.xv-zoomcell { grid-column:span 2; }",
+                   # A new zoom or focus shows at once: they are part of what makes the preview load again.
+                   "+c.zoom || 1, (c.focus || []).join(',')]);"):
+        assert needle in html, needle
     assert "async function xvYtZoom(" in html and "action: 'zoom'" in html
     assert "async function xvYtFocus(" in html and "◎ Focus" in html
     # Placement is chosen on the slide row, next to the presenter, not in the Clips tab.
@@ -612,7 +623,30 @@ def check_tall_spots_and_zoom(xv) -> None:
     kept = xv.load_youtube(xv.Project(project.dir).data)["clips"][0]
     assert kept["zoom"] == 1.5 and kept["focus"] == [0.25, 0.5] and kept["place"] == "left"
     assert xv.yt_set_zoom(again, "yc_old", zoom="off")["zoom"] == 1
-    assert "1 (off)" in _raises(xv, lambda: xv.yt_set_zoom(again, "yc_old", zoom=4))
+    assert "1 is off" in _raises(xv, lambda: xv.yt_set_zoom(again, "yc_old", zoom=4))
+    # Out as well as in (user, 2026-12-04: "allow me to zoom in or out of any clip after being added to the
+    # scene"): below 1, down to ZOOM_MIN, the picture is smaller in its spot.
+    assert xv.ZOOM_MIN == 0.5 and xv.yt_set_zoom(again, "yc_old", zoom=0.8)["zoom"] == 0.8
+    # In to 3.5 (user, 2026-12-04: "allow me to zoom into the clip 3 and 3.5 times"); a web page's own zoom keeps its old limit.
+    assert xv.ZOOM_MAX == 3.5 and xv.AUTO_ZOOM_MAX == 3.0 and xv.yt_set_zoom(again, "yc_old", zoom=3.5)["zoom"] == 3.5
+    assert xv.clip_zoom_level({"zoom": 0.8}) == 0.8 and xv.clip_zoom_level({"zoom": 0.2}) == 0.5 and xv.clip_zoom_level({"zoom": 0}) == 1
+    assert "1 is off" in _raises(xv, lambda: xv.yt_set_zoom(again, "yc_old", zoom=0.3))
+    # In a spot that shows the clip whole: the whole picture, smaller, in the middle; nothing is cropped.
+    out = xv.clip_zoom_layout(1920, 1080, 960, 540, 0.5)
+    assert out["zoom"] == 0.5 and out["scale"] == (480, 270) and out["crop"] is None, out
+    assert out["pad"][:2] == (960, 540) and abs(out["pad"][2] - 240) <= 2 and abs(out["pad"][3] - 135) <= 2, out
+    assert xv.clip_fit_filter(1920, 1080, 960, 540, 0.5).startswith("scale=480:270") and "crop=" not in xv.clip_fit_filter(1920, 1080, 960, 540, 0.5)
+    # In a spot the clip covers (a tall one): more of the picture shows, the spot's dark above and below it.
+    tall_out = xv.clip_zoom_layout(1920, 1080, 480, 1080, 0.8, (0.5, 0.5), fill=True)
+    cover = xv.clip_zoom_layout(1920, 1080, 480, 1080, 1, (0.5, 0.5), fill=True)
+    assert cover["scale"] == (1920, 1080) and tall_out["scale"] == (1536, 864), (cover["scale"], tall_out["scale"])
+    assert tall_out["pad"] == (480, 1080, 0, 108) and tall_out["crop"][:2] == (480, 864), tall_out
+    assert tall_out["crop"][0] / tall_out["scale"][0] > cover["crop"][0] / cover["scale"][0], "more of the picture's width shows"
+    # A recorded web page keeps its own zoom to its text only while the zoom is off: by hand, in or out, it is by hand.
+    auto = {"col": [0.3, 0.7], "bg": "#ffffff"}
+    assert xv.clip_zoom_layout(1920, 1080, 960, 1080, 1, fill=True, auto=auto)["auto"] is True
+    assert xv.clip_zoom_layout(1920, 1080, 960, 1080, 0.8, fill=True, auto=auto)["auto"] is False
+    xv.yt_set_zoom(again, "yc_old", zoom="off")
     assert "no longer" in _raises(xv, lambda: xv.yt_set_zoom(again, "missing", zoom=1.5))
 
 

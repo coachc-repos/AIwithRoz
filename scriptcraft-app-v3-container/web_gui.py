@@ -14006,15 +14006,75 @@ def _xv_widen_section(p, video_id: str, before, after) -> None:
     threading.Thread(target=work, name="widen-section", daemon=True).start()
 
 
-def _xv_interview_clip(p, yt_id: str, start: float, end: float, slide: str, mode: str, place: str, label: str) -> None:
+_XV_IV_WANT: dict = {}        # (project folder, video id) -> (slide, mode, place): where a moment still downloading goes when it is cut
+
+
+def _xv_interview_place(p, vid: str, slide: str, mode: str, place: str, label: str, known: set) -> dict:
+    """Put the downloaded moment `vid` in the video: on `slide` (under the narration), in
+    place of whatever clip is on that slide now (user, 2026-12-04: "If there is a clip
+    already just replace it"), or as a video slide after it. A clip of the moment that
+    is in use elsewhere stays there: a new one is cut from the download (no download)."""
+    bundle = _xv.load_youtube(p.data)
+    video = next((v for v in bundle["videos"] if v.get("id") == vid), None)
+    if video is None or video.get("status") != "ready":
+        raise _xv.YoutubeError("That moment is not downloaded yet.")
+    mine = [c for c in bundle["clips"] if c.get("video") == vid and c.get("status") == "ready"]
+    ins = _xv.inserts_of(p.data)
+    in_insert = {v.get("clip") for v in ins}
+
+    def free_clip() -> dict:
+        got = next((c for c in mine if not c.get("slide") and c["id"] not in in_insert), None)
+        if got:
+            return got
+        secs = max(1.0, float(video.get("seconds") or 0) or 1.0)
+        return _xv.yt_add_clip(p, vid, "0", f"{secs - 0.05:.2f}", label=label or video.get("title") or "")
+
+    if mode == "after":
+        if any(v.get("after") == slide and v.get("clip") in {c["id"] for c in mine} for v in ins):
+            return {"state": "there", "replaced": ""}
+        _xv.insert_add(p, slide, free_clip()["id"], known=known)
+        return {"state": "placed", "replaced": ""}
+    on = next((c for c in mine if c.get("slide") == slide), None)
+    if on:
+        return {"state": "there", "replaced": ""}
+    replaced = next((c.get("label") or "a clip" for c in bundle["clips"]
+                     if c.get("slide") == slide and c.get("status") == "ready"), "")
+    clip = free_clip()
+    _xv.yt_assign(p, clip["id"], slide, known=known)
+    if place in _xv.YT_PLACES:
+        _xv.yt_set_place(p, clip["id"], place)
+    return {"state": "placed", "replaced": replaced}
+
+
+def _xv_interview_clip(p, yt_id: str, start: float, end: float, slide: str, mode: str, place: str, label: str,
+                       known: Optional[set] = None) -> dict:
     """Download one interview moment and put it in the video: on its slide (under
-    the narration) or as a video slide after it (narration pauses, its sound plays)."""
+    the narration) or as a video slide after it (narration pauses, its sound plays).
+    Returns {"state", "replaced"}: "started" (downloading now), "downloading" (it was
+    already on its way: it goes where this last click asked), "placed" (it was already
+    downloaded: it is in the video now) or "there" (it is already where it was asked)."""
     import explainer_interviews as _xi
     url = _xi.watch_url(yt_id)
     rec, created = _xv.yt_begin_section(p, url, start, end, label)
-    if not created:
-        return
     vid = rec["id"]
+    key = (str(p.dir.resolve()), vid)
+    if known is None:
+        known = {m["id"] for m in p.compile().get("slides") or []}
+    will_replace = "" if mode == "after" else next(
+        (c.get("label") or "a clip" for c in _xv.load_youtube(p.data)["clips"]
+         if c.get("slide") == slide and c.get("status") == "ready" and c.get("video") != vid), "")
+    if not created:
+        # The same moment again (user, 2026-12-04: "when I select 'put on slide X' it isn't adding it
+        # to the slide"): this used to do nothing at all.
+        if rec.get("status") == "ready":
+            out = _xv_interview_place(p, vid, slide, mode, place, label, known)
+            if out["state"] == "placed":
+                _xv_log(f"🎙️ Interview clip on {slide}: {label} ({_xv.fmt_secs(start)}–{_xv.fmt_secs(end)})"
+                        + (f", in place of {out['replaced']}" if out["replaced"] else ""))
+            return out
+        _XV_IV_WANT[key] = (slide, mode, place)
+        return {"state": "downloading", "replaced": will_replace}
+    _XV_IV_WANT[key] = (slide, mode, place)
 
     def work():
         try:
@@ -14023,20 +14083,19 @@ def _xv_interview_clip(p, yt_id: str, start: float, end: float, slide: str, mode
             info = _xv.yt_download(url, p.dir / rec["file"], on_progress=progress, video_id=vid, section=(start, end))
             info["title"] = label or info.get("title") or ""
             _xv.yt_finish_video(p, vid, info)
-            clip = _xv.yt_add_clip(p, vid, "0", f"{max(1.0, float(info.get('seconds') or (end - start))) - 0.05:.2f}",
-                                   label=label)
-            known = {m["id"] for m in p.compile().get("slides") or []}
-            if mode == "after":
-                _xv.insert_add(p, slide, clip["id"], known=known)
-            else:
-                _xv.yt_assign(p, clip["id"], slide, known=known)
-                if place in _xv.YT_PLACES:
-                    _xv.yt_set_place(p, clip["id"], place)
-            _xv_log(f"🎙️ Interview clip on {slide}: {label} ({_xv.fmt_secs(start)}–{_xv.fmt_secs(end)})")
+            _xv.yt_add_clip(p, vid, "0", f"{max(1.0, float(info.get('seconds') or (end - start))) - 0.05:.2f}", label=label)
+            # Where the last click asked for it (a second click while it downloaded may have changed it).
+            w_slide, w_mode, w_place = _XV_IV_WANT.pop(key, (slide, mode, place))
+            now_known = {m["id"] for m in p.compile().get("slides") or []}
+            out = _xv_interview_place(p, vid, w_slide, w_mode, w_place, label, now_known)
+            _xv_log(f"🎙️ Interview clip on {w_slide}: {label} ({_xv.fmt_secs(start)}–{_xv.fmt_secs(end)})"
+                    + (f", in place of {out['replaced']}" if out.get("replaced") else ""))
         except Exception as e:  # noqa: BLE001 - shown on the video's row
+            _XV_IV_WANT.pop(key, None)
             _xv.yt_update_video(p, vid, status="error", error=str(e)[:300], message="")
             logger.error("❌ Interview clip failed: %s", e)
     threading.Thread(target=work, name="interview-clip", daemon=True).start()
+    return {"state": "started", "replaced": will_replace}
 
 
 @app.route("/api/explainer/<pid>/interviews", methods=["POST"])
@@ -14049,6 +14108,7 @@ def explainer_interviews(pid):
     if p is None:
         return jsonify({"success": False, "error": "Project not found."}), 404
     action = (data.get("action") or "state").strip()
+    placed: dict = {}
     try:
         if action == "find":
             client = _get_anthropic_client(timeout=600.0)
@@ -14096,7 +14156,7 @@ def explainer_interviews(pid):
                 return jsonify({"success": False, "error": "That slide is not in this version."}), 400
             mode = "after" if data.get("mode") == "after" else "slide"
             label = re.sub(r"\s+", " ", str(data.get("label") or ""))[:80]
-            _xv_interview_clip(p, yt_id, start, end, slide, mode, str(data.get("place") or ""), label)
+            placed = _xv_interview_clip(p, yt_id, start, end, slide, mode, str(data.get("place") or ""), label, known)
         elif action != "state":
             return jsonify({"success": False, "error": "Unknown action."}), 400
     except (_xi.InterviewError, _xv.YoutubeError, ValueError) as e:
@@ -14107,7 +14167,8 @@ def explainer_interviews(pid):
                                                     # the script's own sources and topic, as a start
                                                     "sources": _xi.suggest_sources(p.data),
                                                     "topic": ""},
-                    **(_xv_state(p) if action == "clip" else {})})
+                    **({**_xv_state(p), "clip_state": placed.get("state"), "clip_replaced": placed.get("replaced") or ""}
+                       if action == "clip" else {})})
 
 
 @app.route("/api/explainer/<pid>/demo-frame", methods=["GET"])

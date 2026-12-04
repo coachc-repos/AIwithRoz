@@ -4339,7 +4339,10 @@
                 #explainerModal .xv-spot.on { border-color:var(--c); background:#1e293b; }
                 #explainerModal .xv-spot .w { padding:0 6px; font-size:0.9em; white-space:nowrap; }
                 #explainerModal .xv-spot[disabled] { opacity:0.45; cursor:default; }
-                #explainerModal .xv-arr-zoom { display:inline-flex; gap:6px; margin-left:8px; align-items:flex-end; }
+                #explainerModal .xv-arr-zoom { display:flex; flex-basis:100%; gap:10px; margin:4px 0 0; align-items:flex-end; }   /* its own line under the spots */
+                #explainerModal .xv-sctl label.xv-zoomcell { grid-column:span 2; }
+                #explainerModal label.xv-zoomcell select { flex:1 1 auto; min-width:86px; }
+                #explainerModal .xv-arr-zoom label.xv-zoomcell select { flex:0 0 auto; width:auto; }
                 #explainerModal .xv-arr-zoom label { display:flex; flex-direction:column; gap:2px; font-size:0.85em; color:#64748b; }
                 #explainerModal .xv-arr-zoom select { height:28px; }
                 /* A clip's own volume, and more of an interview moment. */
@@ -14070,8 +14073,11 @@ Thank you for watching!`;
             // Preview: reload when the version, values or logos change.
             const note = document.getElementById('xvFrameNote');
             if (s.current) {
-                // place = the Clip spot menu: a new spot moves the clip, so the preview reloads.
-                const yclips = ((s.youtube || {}).clips || []).map(c => [c.id, c.slide, c.audio, c.place, c.file, c.start, c.end, c.status, c.volume_db || 0]);
+                // place = the Clip spot menu: a new spot moves the clip, so the preview reloads. So do the zoom and
+                // its focus (user, 2026-12-04: "when I switch the zoom level it doesn't change until I switch to a
+                // different position of the clip in the scene and switch back").
+                const yclips = ((s.youtube || {}).clips || []).map(c => [c.id, c.slide, c.audio, c.place, c.file, c.start, c.end, c.status, c.volume_db || 0,
+                                                                         +c.zoom || 1, (c.focus || []).join(',')]);
                 const articlesKey = (s.articles || []).map(a => [a.id, a.slide, a.chosen, a.file, a.ocr, a.spot || '']);
                 const key = s.current + '|' + JSON.stringify([s.values, s.logo_choices, s.logos, s.span, s.visual_style, s.film_look, s.transition_mode, s.gap_fx, s.bookends, s.clock, yclips, articlesKey, s.emphasis, s.photos, _xvShownPictures(s), s.slide_spots, s.inserts, s.host && [s.host.created, s.host.focus, s.host.sections], s.scenes3d && [s.scenes3d.ready, s.scenes3d.stale, s.scenes3d.picks, s.scenes3d.stamp], s.comprehension, s.credibility]);
                 if (key !== _xv.frameKey) {
@@ -14740,7 +14746,9 @@ Thank you for watching!`;
             ['center-large', '⬛ Middle, large'], ['center-medium', '◼️ Middle, medium'],
             ['full', '⛶ Full screen'], ['monitor', '🖥️ Computer screen'], ['laptop', '💻 Laptop']];
         // Zoom crops into the clip. The spot box stays the same size. Off is 1.
-        const _XV_ZOOM_LEVELS = [['1', 'Off'], ['1.5', 'Zoom in 1.5×'], ['2', '2×'], ['2.5', '2.5×']];
+        // In and out (user, 2026-12-04: "allow me to zoom in or out of any clip after being added to the scene").
+        const _XV_ZOOM_LEVELS = [['0.5', 'Zoom out 0.5×'], ['0.67', 'Out 0.67×'], ['0.8', 'Out 0.8×'], ['1', 'Off'], ['1.25', 'Zoom in 1.25×'],
+                                 ['1.5', 'Zoom in 1.5×'], ['2', '2×'], ['2.5', '2.5×'], ['3', '3×'], ['3.5', '3.5×']];
         const _XV_ZOOM_FOCUS = [[0.5, 0.5, 'Center'], [0.25, 0.5, 'Left'], [0.75, 0.5, 'Right'], [0.5, 0.25, 'Top'], [0.5, 0.75, 'Bottom']];
         // A real clip, not a script cue's empty slot or a slide's "No clip" mark.
         function _xvIsClip(c) { return c.status !== 'placeholder' && c.status !== 'none'; }
@@ -14766,9 +14774,8 @@ Thank you for watching!`;
         // is, so the choices are easy to find; it waits for a clip to be picked.
         function _xvZoomKey(c) {
             const z = c && +c.zoom;
-            if (!(z > 1)) return '1';
-            const n = Math.round(z * 1000) / 1000;
-            return (n % 1 === 0) ? String(n) : String(n);
+            if (!(z > 0) || Math.abs(z - 1) < 1e-6) return '1';
+            return String(Math.round(z * 1000) / 1000);
         }
         function _xvFocusKey(c) {
             let x = 0.5, y = 0.5;
@@ -14792,8 +14799,17 @@ Thank you for watching!`;
             const foci = _XV_ZOOM_FOCUS.map(o => [o[0].toFixed(2) + ',' + o[1].toFixed(2), o[2]]);
             if (!foci.some(o => o[0] === fkey)) foci.push([fkey, 'Custom']);
             const fOpts = foci.map(o => '<option value="' + o[0] + '"' + (o[0] === fkey ? ' selected' : '') + '>' + o[1] + '</option>').join('');
-            return '<label onclick="event.stopPropagation()">🔍 Zoom<select class="xv-input" title="Zoom into the clip. The spot stays the same size." data-id="' + _xvEsc(cur.id) + '"'
-                + dis + ' onchange="xvYtZoom(this.dataset.id, this.value)">' + zOpts + '</select></label>'
+            // − and + step through the levels, so a clip is zoomed out or in with a click.
+            const zi = levels.map(o => +o[0]).sort((a, b) => a - b), zn = +z;
+            const lower = zi.filter(v => v < zn - 1e-6).pop(), higher = zi.filter(v => v > zn + 1e-6)[0];
+            // (the three sit side by side in one line: a label stacks its children, and stacked they were cut off
+            // in the 📐 Arrange row; user, 2026-12-04: "I dont' see the zoom control in the scene properties anymore")
+            const step = (to, sign, tip) => '<button type="button" class="xv-btn small" style="padding:0 9px; height:28px; min-width:28px; flex:none;" title="' + tip + '" data-id="' + _xvEsc(cur.id) + '"'
+                + (running || to === undefined ? ' disabled' : '') + ' onclick="event.stopPropagation(); event.preventDefault(); xvYtZoom(this.dataset.id, \'' + (to === undefined ? z : to) + '\')">' + sign + '</button>';
+            return '<label class="xv-zoomcell" onclick="event.stopPropagation()">🔍 Zoom<span style="display:flex; gap:4px; align-items:center; white-space:nowrap;">'
+                + step(lower, '−', 'Zoom out: the picture is smaller in its spot, so more of it shows')
+                + '<select class="xv-input" title="Zoom into the clip or out of it. The spot stays the same size." data-id="' + _xvEsc(cur.id) + '"'
+                + dis + ' onchange="xvYtZoom(this.dataset.id, this.value)">' + zOpts + '</select>' + step(higher, '+', 'Zoom in closer') + '</span></label>'
                 + '<label onclick="event.stopPropagation()">◎ Focus<select class="xv-input" title="The point the zoom holds still. Center is the default. Used when zoom is on." data-id="' + _xvEsc(cur.id) + '"'
                 + dis + ' onchange="xvYtFocus(this.dataset.id, this.value)">' + fOpts + '</select></label>';
         }
@@ -15351,7 +15367,15 @@ Thank you for watching!`;
         async function _xvIvCall(body) {
             const r = await _xvPost(_xvApi('/interviews'), body);
             if (r && r.success) _xvIv.st = r.interviews;
-            if (r && r.success && r.youtube) { _xv.state = Object.assign(_xv.state || {}, r); if (typeof _xvRenderClips === 'function') _xvRenderClips(); }
+            if (r && r.success && r.youtube) {
+                _xv.state = Object.assign(_xv.state || {}, r);
+                if (typeof _xvRenderClips === 'function') _xvRenderClips();
+                // The page follows the download, so the slide shows the clip when it is cut (before, nothing
+                // on the page changed until it was loaded again).
+                const downloading = (r.youtube.videos || []).some(v => v.status === 'downloading');
+                if (downloading && !_xv.poll) _xv.poll = setInterval(xvRefresh, 2000);
+                else if (r.clip_state === 'placed') xvRefresh();
+            }
             return r || { success: false, error: 'No answer' };
         }
         async function xvIvLoad() {
@@ -15390,10 +15414,16 @@ Thank you for watching!`;
                 place: mode === 'slide' ? 'left' : '', label: label });
             const msg = document.getElementById('xvIvMsg');
             if (msg) {
+                // What the click did (user, 2026-12-04: "when I select 'put on slide X' it isn't adding it to the
+                // slide ... If there is a clip already just replace it"): it says so, and what it replaces.
+                const where = mode === 'after' ? 'a video slide after ' + m.slide + ', with its sound' : 'on ' + m.slide + ', under the narration';
+                const swap = r.clip_replaced ? ' It takes the place of “' + r.clip_replaced + '” there.' : '';
                 msg.style.color = r.success ? '#10b981' : '#f87171';
-                msg.textContent = r.success ? ('⬇️ Downloading ' + _xvFmt(m.end - m.start) + ' of “' + (m.title || 'the interview') + '” for ' + m.slide
-                    + (mode === 'after' ? ' (a video slide after it, with its sound)' : ' (on the slide, under the narration)') + '. It shows in the list below when it is cut.')
-                    : (r.error || 'Could not add the clip.');
+                msg.textContent = !r.success ? (r.error || 'Could not add the clip.')
+                    : r.clip_state === 'placed' ? '✅ In the video now: ' + where + '.' + (r.clip_replaced ? ' It took the place of “' + r.clip_replaced + '”.' : '')
+                    : r.clip_state === 'there' ? 'ℹ️ This moment is already there (' + where + ').'
+                    : r.clip_state === 'downloading' ? '⏳ This moment is still downloading. It goes in when it is cut: ' + where + '.' + swap
+                    : '⬇️ Downloading ' + _xvFmt(m.end - m.start) + ' of “' + (m.title || 'the interview') + '”. It goes in when it is cut: ' + where + '.' + swap;
             }
             btns.forEach(b => b.disabled = false);
         }
@@ -16072,10 +16102,17 @@ Thank you for watching!`;
             // The intro and end clips are not slides: nothing to place on them.
             const ctlRow = m => {
                 if (m.kind === 'intro' || m.kind === 'end') return '';
-                if (m.kind === 'video' || m.new_slide) return '<div class="xv-sctl">' + _xvArrangeCell(m, running) + _xvInsertCells(m, running) + '</div>'
+                // 🔍 Zoom is on the scene's own row for whatever clip plays there (user, 2026-12-04: "allow me to zoom in
+                // or out of any clip after being added to the scene"; "I dont' see the zoom control in the scene
+                // properties anymore"): no need to open 📐 Arrange to find it.
+                const vs0 = m.kind === 'video' ? _xvVideoScene(m.id) : null;
+                const zclip = vs0 ? _xvYtClips().find(c => c.id === vs0.clip)
+                    : _xvYtClips().find(c => c.slide === m.id && _xvIsClip(c) && (c.status === 'ready' || c.ready));
+                const zoomCells = zclip ? _xvClipZoomSelect(zclip, running) : '';
+                if (m.kind === 'video' || m.new_slide) return '<div class="xv-sctl">' + _xvArrangeCell(m, running) + _xvInsertCells(m, running) + zoomCells + '</div>'
                     + (_xv.arrangeOpen === m.id ? _xvArrangePanel(m, running) : '');
                 // 📐 Arrange holds the presenter's and the clip's spots (and the picture's and the slide's).
-                const cells = [_xvArrangeCell(m, running), _xv3dPickCell(m, running), _xvClipSelect(m.id, running), _xvClipSceneCell(m, running), _xvArticleSelect(m.id, running), emBox(m), _xvPhotoCells(m, running), _xvPictureCell(m, running), _xvInsertAddCell(m, running)].filter(Boolean);
+                const cells = [_xvArrangeCell(m, running), _xv3dPickCell(m, running), _xvClipSelect(m.id, running), zoomCells, _xvClipSceneCell(m, running), _xvArticleSelect(m.id, running), emBox(m), _xvPhotoCells(m, running), _xvPictureCell(m, running), _xvInsertAddCell(m, running)].filter(Boolean);
                 return (cells.length ? '<div class="xv-sctl">' + cells.join('') + '</div>' : '')
                     + (_xv.arrangeOpen === m.id ? _xvArrangePanel(m, running) : '');
             };
@@ -17945,7 +17982,7 @@ Thank you for watching!`;
                     + word('clip', 'monitor', cur, 'Computer screen') + word('clip', 'laptop', cur, 'Laptop')
                     + (_XV_SPOT_LABELS[cur] || ['center-large', 'center-medium', 'monitor', 'laptop'].indexOf(cur) >= 0 ? '' : word('clip', cur, cur, (_XV_CLIP_PLACES.find(o => o[0] === cur) || [cur, cur])[1]))
                     + '<span class="xv-arr-zoom">' + _xvClipZoomSelect(clip, running) + '</span>',
-                    'A tall or a half spot is filled: the clip is cropped around ◎ Focus, and a recorded web page zooms to its text. A small spot shows the clip whole. 🔍 Zoom goes in closer.');
+                    'A tall or a half spot is filled: the clip is cropped around ◎ Focus, and a recorded web page zooms to its text. A small spot shows the clip whole. 🔍 Zoom goes in closer (+) or back out (−), in any spot.');
             } else rows += row('clip', '', 'No clip on this slide. Pick one in 🎞️ Clip.');
             const pic = (s.pictures || {})[m.id];
             if (pic) {

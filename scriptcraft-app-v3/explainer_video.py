@@ -544,7 +544,16 @@ YT_PLACE_DEFAULT = "right"
 # 0–1 across and down, center by default.
 ZOOM_OFF = 1.0
 ZOOM_IN = 1.5
-ZOOM_MAX = 3.0
+# As far in as a zoom by hand goes (user, 2026-12-04: "allow me to zoom into the clip 3 and 3.5 times":
+# a tall clip on the movie screen fills the sheet's width at about 3.2).
+ZOOM_MAX = 3.5
+# As far in as a recorded web page's own zoom to its text goes (it was the hand zoom's old limit).
+AUTO_ZOOM_MAX = 3.0
+# Out as well as in (user, 2026-12-04: "allow me to zoom in or out of any clip after being added
+# to the scene"): below 1 the picture is smaller in its spot, so more of it shows where the spot
+# crops it (a tall or a half spot, a recorded web page zoomed to its text), with the spot's own
+# dark around it where it no longer reaches.
+ZOOM_MIN = 0.5
 FOCUS_CENTER = (0.5, 0.5)
 CLIP_PANE_MARGIN = 56            # stage px from the left and right edges to the two panes
 CLIP_PANE_GAP = 40               # between them
@@ -928,8 +937,9 @@ def clip_fills(place: str) -> bool:
 
 
 def clip_pane_radius(place: str) -> int:
-    """Rounded corners of the clip's pane: none for a half (it runs to the frame's edges)."""
-    return 0 if place in ("left-half", "right-half") else SCREEN_RADIUS if place == SCREEN_SPOT else CLIP_PANE_RADIUS
+    """Rounded corners of the clip's pane: none for a half (it runs to the frame's edges), none on
+    the movie screen (a projection sheet has square corners)."""
+    return 0 if place in ("left-half", "right-half", SCREEN_SPOT) else CLIP_PANE_RADIUS
 
 
 def clip_pane(place: str, w: float = 1920, h: float = 1080) -> Optional[list]:
@@ -939,6 +949,13 @@ def clip_pane(place: str, w: float = 1920, h: float = 1080) -> Optional[list]:
     if place in SPOT_BOXES:
         if place == "full":
             return None
+        if place == SCREEN_SPOT:
+            # The movie screen: the picture is projected on the whole sheet. A narrow clip shows whole in
+            # the sheet's middle with the dark sheet beside it, and 🔍 Zoom grows the clip itself over the
+            # sheet (user, 2026-12-04, of a tall clip that had its own narrow pane there: "the zoom is
+            # zooming into the video only in the clip not the clips itself as this should begin to fill
+            # the movie screen").
+            return spot_box(place)
         return spot_box(place) if place in CLIP_FILL_SPOTS else spot_fit(place, w or 1920, h or 1080)
     if place in YT_FRAMED:
         return list(clip_panes()[place])
@@ -947,16 +964,17 @@ def clip_pane(place: str, w: float = 1920, h: float = 1080) -> Optional[list]:
 
 def clip_zoom_level(rec: Optional[dict]) -> float:
     """1.0 when zoom is missing or off. A saved clip from before zoom
-    existed has no zoom key and renders the same as zoom off."""
+    existed has no zoom key and renders the same as zoom off. Above 1 is
+    in, below 1 (down to ZOOM_MIN) is out."""
     if not isinstance(rec, dict) or rec.get("zoom") in (None, ""):
         return ZOOM_OFF
     try:
         z = float(rec.get("zoom"))
     except (TypeError, ValueError):
         return ZOOM_OFF
-    if z != z or z <= ZOOM_OFF + 1e-6:          # NaN, or off
+    if z != z or z <= 0 or abs(z - ZOOM_OFF) <= 1e-6:          # NaN, nonsense, or off
         return ZOOM_OFF
-    return round(min(ZOOM_MAX, z), 3)
+    return round(min(ZOOM_MAX, max(ZOOM_MIN, z)), 3)
 
 
 def clip_focus(rec: Optional[dict]) -> "tuple[float, float]":
@@ -974,16 +992,17 @@ def clip_focus(rec: Optional[dict]) -> "tuple[float, float]":
 
 
 def _parse_zoom(value) -> float:
-    """A zoom the user set: 1 (off) through ZOOM_MAX. Anything else is an error."""
+    """A zoom the user set: ZOOM_MIN (out) through ZOOM_MAX (in), 1 is off. Anything else is an error."""
     if isinstance(value, str) and value.strip().lower() in ("", "off", "none"):
         return ZOOM_OFF
+    why = f"Zoom must be a number from {ZOOM_MIN:g} (out) to {ZOOM_MAX:g} (in); 1 is off."
     try:
         z = float(value)
     except (TypeError, ValueError):
-        raise YoutubeError(f"Zoom must be a number from 1 (off) to {ZOOM_MAX:g}.")
-    if z != z or z < ZOOM_OFF - 1e-6 or z > ZOOM_MAX + 1e-6:
-        raise YoutubeError(f"Zoom must be a number from 1 (off) to {ZOOM_MAX:g}.")
-    if z <= ZOOM_OFF + 1e-6:
+        raise YoutubeError(why)
+    if z != z or z < ZOOM_MIN - 1e-6 or z > ZOOM_MAX + 1e-6:
+        raise YoutubeError(why)
+    if abs(z - ZOOM_OFF) <= 1e-6:
         return ZOOM_OFF
     return round(z, 3)
 # The narration keeps the clock. Documented here and in the clips tab.
@@ -1805,9 +1824,10 @@ def yt_set_place(project: "Project", clip_id: str, place: str) -> dict:
 
 
 def yt_set_zoom(project: "Project", clip_id: str, zoom=None, focus=None) -> dict:
-    """Zoom into the clip inside its spot. The spot box does not change.
+    """Zoom into the clip inside its spot, or out of it. The spot box does not change.
 
-    `zoom` 1 (or "off") is the whole frame. `focus` is [x, y] in 0–1, the
+    `zoom` 1 (or "off") is the whole frame; above 1 goes in, below 1 (to ZOOM_MIN)
+    shows the picture smaller in its spot. `focus` is [x, y] in 0–1, the
     point that stays put; omitted, it stays whatever was saved (center if
     the clip never had one). A clip with neither key still renders as off.
     """
@@ -2546,18 +2566,18 @@ def _clip_fill_layout(src_w: int, src_h: int, box_w: int, box_h: int, zoom: floa
     k = cover * z
     color, auto_on = "black", False
     col = (auto or {}).get("col") if isinstance(auto, dict) else None
-    if (z <= ZOOM_OFF and isinstance(col, (list, tuple)) and len(col) == 2
+    if (z == ZOOM_OFF and isinstance(col, (list, tuple)) and len(col) == 2
             and 0.0 <= float(col[0]) < float(col[1]) <= 1.0 and float(col[1]) - float(col[0]) <= AUTO_FIT_MAX_COL):
         x0, x1 = float(col[0]), float(col[1])
         # As far in as the strongest zoom by hand goes, at most (the same at every render size).
-        k = min(cover * ZOOM_MAX, box_w / max(1.0, (x1 - x0) * src_w))
+        k = min(cover * AUTO_ZOOM_MAX, box_w / max(1.0, (x1 - x0) * src_w))
         fx = (x0 + x1) / 2
         fy = reading_focus(box_h / max(1.0, k * src_h))
         color = str(auto.get("bg") or "#ffffff")
         auto_on = True
     zw = max(2, int(round(src_w * k)) // 2 * 2)
     zh = max(2, int(round(src_h * k)) // 2 * 2)
-    if not auto_on:                      # rounding never leaves a sliver uncovered
+    if not auto_on and z >= ZOOM_OFF:    # rounding never leaves a sliver uncovered (zoomed out, the spot's dark shows round it)
         zw, zh = max(zw, box_w), max(zh, box_h)
 
     def place(size: int, room: int, f: float) -> int:
@@ -2597,6 +2617,11 @@ def clip_zoom_layout(src_w: int, src_h: int, box_w: int, box_h: int, zoom: float
         return _clip_fill_layout(src_w, src_h, box_w, box_h, zoom, focus, auto)
     sw, sh, x, y = fit_contain(src_w, src_h, box_w, box_h)
     z = clip_zoom_level({"zoom": zoom})
+    if z < ZOOM_OFF:
+        # Out: the whole picture, smaller, in the middle of its spot.
+        ow, oh = max(2, int(round(sw * z)) // 2 * 2), max(2, int(round(sh * z)) // 2 * 2)
+        return {"zoom": z, "scale": (ow, oh), "crop": None,
+                "pad": (box_w, box_h, (box_w - ow) // 2 // 2 * 2, (box_h - oh) // 2 // 2 * 2)}
     if z <= ZOOM_OFF:
         return {"zoom": ZOOM_OFF, "scale": (sw, sh), "crop": None, "pad": (box_w, box_h, x, y)}
     fx, fy = clip_focus({"focus": focus})
@@ -2774,7 +2799,7 @@ def clip_view(project: "Project", clip: dict, place: str, pane: Optional[list]) 
     if not fill:
         return out
     # By hand: a zoom, or a focus point moved off the middle (the middle is where it starts).
-    by_hand = clip_zoom_level(clip) > ZOOM_OFF or clip_focus(clip) != FOCUS_CENTER
+    by_hand = clip_zoom_level(clip) != ZOOM_OFF or clip_focus(clip) != FOCUS_CENTER
     rel = clip.get("file") or ""
     if not by_hand and rel:
         out["auto"] = clip_auto_fit(project.dir / rel, float(clip.get("seconds") or 0))
@@ -9044,6 +9069,18 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
             meshes = _m3d.page_meshes(built3d)
         except Exception:  # noqa: BLE001 - the part models (or a crate) stand in
             meshes = {}
+        if cinema:
+            # The movie screen's watchers: the channel's own six Meshy people, when they are made
+            # (explainer_models3d.AUDIENCE); without them the page builds people from simple shapes.
+            try:
+                watchers = _m3d.audience()
+                packed = _m3d.audience_meshes()
+                watchers = [a for a in watchers if a["mesh"] in packed]
+                if watchers:
+                    meshes = {**meshes, **packed}
+                    film_cfg["audience"] = watchers
+            except Exception:  # noqa: BLE001 - the page's own people stand in
+                pass
         if meshes:
             film_cfg["meshes"] = meshes
     # Into or out of a 3D scene the camera flight is the transition: no automatic slide effect there.
