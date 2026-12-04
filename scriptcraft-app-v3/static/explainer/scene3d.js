@@ -5937,6 +5937,25 @@
             });
         });
     }
+    // Once, when a card first shows: its figure at its longest fits the card's width (a long count is set
+    // smaller), and a timeline's dates have a column as wide as the longest of them ("November" and
+    // "Nov 10, 2026" were cut off by the column's fixed width, 2026-12-04).
+    function gfxFit(q) {
+        if (q.fit || !q.el.offsetWidth) return;
+        q.fit = true;
+        var D = q.g.data, wide = 0;
+        if (q.stops.length) {
+            q.stops.forEach(function (st) { wide = Math.max(wide, st.firstChild.scrollWidth); });
+            q.el.style.setProperty('--when', Math.min(190, Math.ceil(wide) + 10) + 'px');
+        }
+        if (q.n && q.val && (q.g.kind === 'counter' || q.g.kind === 'money' || q.g.kind === 'number' || q.g.kind === 'progress')) {
+            var was = q.n.textContent;
+            if (q.g.kind !== 'number') q.n.textContent = gfxNum(Math.abs(D.to != null ? D.to : D.value) >= Math.abs(D.from || 0) ? (D.to != null ? D.to : D.value) : D.from, D);
+            var room = q.val.clientWidth, need = q.val.scrollWidth;
+            if (need > room + 1 && room > 0) q.val.style.fontSize = Math.max(26, Math.floor(parseFloat(getComputedStyle(q.val).fontSize) * room / need * 0.98)) + 'px';
+            q.n.textContent = was;
+        }
+    }
     // The figure at u (0..1 of its run), t the time: what the card shows.
     function gfxDraw(q, u, t) {
         var g = q.g, D = g.data, P = q.prev ? q.prev.g.data : null, t0 = +g.t + 0.2, i;
@@ -5995,6 +6014,7 @@
                 q.prevTop = 0;
                 (q.prev.g.data.rows || []).forEach(function (r) { q.prevTop = Math.max(q.prevTop, Math.abs(r.value)); });
             }
+            gfxFit(q);
             gfxDraw(q, gfxOut((t - +q.g.t - 0.2) / GFX_RUN), t);
             var left = q.corner.indexOf('left') >= 0, r = gfxRect(d, q.corner, el.offsetWidth, el.offsetHeight);
             var slip = q.prev ? 0 : (1 - gfxOut((t - t0) / GFX_IN)) * 46 * (left ? -1 : 1);
@@ -6008,7 +6028,10 @@
             return { scene: q.d.sc.id, key: q.g.key, kind: q.g.kind, corner: q.corner, a: Math.round((q.a || 0) * 1000) / 1000, box: q.box || null,
                      text: q.n ? q.n.textContent : '', fill: q.fills.map(function (f) { return +f.getAttribute('width'); }),
                      arc: q.arc ? parseFloat(q.arc.getAttribute('stroke-dasharray')) : null,
-                     on: q.stops.filter(function (s) { return /\bon\b/.test(s.className); }).length, stays: !!q.next, stayed: !!q.prev };
+                     on: q.stops.filter(function (s) { return /\bon\b/.test(s.className); }).length, stays: !!q.next, stayed: !!q.prev,
+                     // (is any of its words cut off: a date wider than its column, a figure wider than the card)
+                     cut: q.stops.some(function (s) { return s.firstChild.scrollWidth > s.firstChild.clientWidth + 1; })
+                         || !!(q.val && q.val.scrollWidth > q.val.clientWidth + 1) };
         });
     };
     function updateOverlays(cam, t, cur) {
@@ -7012,15 +7035,24 @@
         // is built here from shapes.
         var FURN = {}, meshy = 0;
         (film.furniture || []).forEach(function (f) { if (f && MESHES[f.mesh]) FURN[f.part] = f; });
+        var room = [];                               // (for the checks: each piece, how large it stands and where)
         var piece = function (part, x, y, z, turn) {
             var f = FURN[part], made = f ? buildMesh({ mesh: f.mesh, span: f.span, motion: 'none' }) : null;
             if (!made) return null;
             var g = new T.Group();
             g.add(made.g);
+            // (a pale cloth under the studio's sky light came out as blank white: less of that light, and the
+            // sofa's cloth a shade warmer, so its cushions and its weave show)
+            made.g.traverse(function (m) {
+                if (!m.isMesh || !m.material) return;
+                m.material.envMapIntensity = 0.42;
+                if (part === 'sofa') m.material.color = setColor('#ded3c2');
+            });
             g.position.set(x, y, z);
             g.rotation.y = turn;
             sc.add(g);
             meshy++;
+            room.push({ part: part, g: g, own: new T.Box3().setFromObject(made.g).getSize(new T.Vector3()) });
             return g;
         };
         var vx = px(L) - 0.36, vz = cZ + 0.04;
@@ -7061,13 +7093,13 @@
             put(new T.CylinderGeometry(0.008, 0.008, 0.05, 10), flat('#f3efe6', 0.7), sx, cTop + s[1] + 0.025, cZ + 0.06);
         });
         // In front, below the picture. A low walnut table; on it a pale tray with a carafe and two cups.
-        var table = piece('table', -0.05, floor, -Z + 1.15, 0), tTop = 0.34;
+        var table = piece('table', 0.1, floor, -Z + 1.12, 0), tTop = 0.34;
         if (table) tTop = new T.Box3().setFromObject(table).max.y - floor;
         else {
             table = new T.Group();
             put(roundBox(1.3, tTop - 0.05, 0.6, 0.014, 2), walnut, 0, 0.05 + (tTop - 0.05) / 2, 0, table);
             solid(1.1, 0.05, 0.44, flat('#15100d', 0.8), 0, 0.025, 0, table);
-            table.position.set(-0.05, floor, -Z + 1.15);
+            table.position.set(0.1, floor, -Z + 1.12);
             sc.add(table);
         }
         var tray = new T.Group();
@@ -7076,11 +7108,12 @@
         put(new T.LatheGeometry(bottle, 28), new T.MeshStandardMaterial({ color: setColor('#6b4a2a'), roughness: 0.12, metalness: 0.15, transparent: true, opacity: 0.9 }), 0.08, 0.014, 0, tray);
         var cup = [[0, 0], [0.016, 0], [0.021, 0.008], [0.023, 0.045], [0.0215, 0.045], [0.019, 0.01], [0, 0.008]].map(function (s) { return new T.Vector2(s[0], s[1]); });
         [[-0.06, 0.04], [-0.11, -0.05]].forEach(function (s) { put(new T.LatheGeometry(cup, 20), flat('#e9e3d8', 0.4), s[0], 0.014, s[1], tray); });
-        tray.position.set(0.12, floor + tTop, -Z + 1.15);
+        tray.position.set(0.2, floor + tTop, -Z + 1.12);
         sc.add(tray);
         fore.push(table, tray);
-        // At the left, near the camera: the sofa from behind, turned a little to the TV.
-        var sofa = piece('sofa', -1.3, floor, -1.8, Math.PI - 0.2);
+        // At the left: the sofa. Meshy's stands along the side of the room, facing in (its far arm, its seat and its
+        // back show: from behind, this near, it was a blank white shape); the one built from shapes is seen from behind.
+        var sofa = piece('sofa', -1.3, floor, -2.0, Math.PI / 2 - 0.12);
         if (!sofa) {
             sofa = new T.Group();
             var sBack = 0.74;
@@ -7118,8 +7151,8 @@
             fore.push(g);
             return g;
         };
-        chair(0.86, -2.0, 0.18);
-        chair(1.52, -2.62, 0.34);
+        chair(0.92, -2.02, 0.2);
+        chair(1.5, -2.86, 0.42);
         // The TV's own light on the room in front of it.
         var glow = new T.PointLight(0xdfe8ff, 0.3, 5, 1.4);
         glow.position.set(cx, cy, -Z + 0.6);
@@ -7165,7 +7198,12 @@
         probe.dispose();
         var rowOf = function (d, up) { return 540 + (G - up) / (d * th) * 540; };
         return { scene: sc, cam: cam, people: [], glow: glow, glow0: glow.intensity, key: box.join(',') + '|living', G: G, inside: inside,
-                 foot: Math.round(rowOf(-(cZ + cD / 2), cTop - floor)), top: Math.round(top), kind: 'living', meshy: meshy, shrunk: shrunk };
+                 foot: Math.round(rowOf(-(cZ + cD / 2), cTop - floor)), top: Math.round(top), kind: 'living', meshy: meshy, shrunk: shrunk,
+                 room: room.map(function (q) {
+                     var b = new T.Box3().setFromObject(q.g), sz = b.getSize(new T.Vector3()), r2 = function (v) { return Math.round(v * 100) / 100; };
+                     return { part: q.part, own: [r2(q.own.x), r2(q.own.y), r2(q.own.z)], size: [r2(sz.x), r2(sz.y), r2(sz.z)],
+                              at: [r2((b.min.x + b.max.x) / 2), r2(b.min.y - floor), r2(-(b.min.z + b.max.z) / 2)], scale: r2(q.g.scale.x) };
+                 }) };
     }
     function paintCinema(ctx, t, c) {
         // (the square with the big outdoor screen, or the living room with its TV)
@@ -7198,7 +7236,7 @@
         }
         window.__review = { t: t, look: LOOK, mode: 'cinema', scene: '', cinema: c.id, kind: cine.kind || 'square', people: cine.people.length,
                             meshy: cine.meshy != null ? cine.meshy : cine.people.filter(function (q) { return q.mesh; }).length,
-                            inside: cine.inside, top: cine.top, foot: cine.foot };
+                            inside: cine.inside, top: cine.top, foot: cine.foot, room: cine.room || null };
     }
 
     function paint(ctx, canvas, t) {

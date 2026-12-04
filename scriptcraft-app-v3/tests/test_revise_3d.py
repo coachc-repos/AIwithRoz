@@ -165,6 +165,15 @@ def check_edit() -> None:
         res = s3d.revise_scenes_3d(p, None, None, *quiet, ids=["s02", "s03"], feedback="Looks good")
     assert res["changed"] == [] and "left the 3D scenes as they were" in res["message"] and s3d.summary(p)["undo"] is None
     assert "notes" not in p.data["scenes3d"]["s02"]
+    # A scene stored before the app typeset printed things (its report is still a model there) is not "changed"
+    # when Claude sends it back as it was: the stored description is read the way a new one is.
+    p_old = _project()
+    as_model = [dict(o("rep", "model", -1.0, 0.4, 1.0, "a printed forecast report"), label="Forecast"), things()[0]]
+    p_old.data["scenes3d"]["s02"]["spec"] = s3d.clean_spec(spec(as_model))
+    assert p_old.data["scenes3d"]["s02"]["spec"]["objects"][0]["kind"] == "model"
+    with Claude([dict(spec(as_model), id="s02", keep_slide=False)]):
+        res = s3d.revise_scenes_3d(p_old, None, None, *quiet, ids=["s02"], feedback="Add cards where a figure is stated")
+    assert res["changed"] == [] and s3d.summary(p_old)["undo"] is None, res
     # The user's picture is the point of its slide: an edit that leaves it out does not take it out.
     p.data["pictures"] = {"s03": {"spot": "", "w": 1600, "h": 900, "file": "x.png"}}
     pic = dict(o("userpic", "picture", 0, 0.8, 1.5), enter="rise")

@@ -1315,7 +1315,11 @@ SCENES TO CHANGE
                     # The user's picture is the point of its slide: an edit never takes it out of its scene.
                     kept = [o for o in old["spec"].get("objects") or [] if o.get("kind") == "picture"][:1]
                     spec["objects"] = kept + spec["objects"][:MAX_OBJECTS - len(kept)]
-                if spec == _full(old["spec"]):
+                # No change: what Claude sent is what was there. The stored description is read the way a new one
+                # is (a scene from before the app typeset printed things itself holds them as models; on 2026-12-04
+                # an edit that added five cards reported all nineteen scenes as changed for that reason alone).
+                same = clean_spec(old["spec"])
+                if spec == (modelize(same) if mw else same):
                     continue
                 was.setdefault(sid, old)
                 (changed if sid in chunk else also).append(sid)

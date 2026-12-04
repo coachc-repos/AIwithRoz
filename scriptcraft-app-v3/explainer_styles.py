@@ -534,7 +534,7 @@ body.look-model-world #s3d-labels .s3d-pill { font-size: 22px; padding: 8px 16px
     margin-bottom: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #s3d-gfx .gt:empty, #s3d-gfx .gn:empty { display: none; }
 #s3d-gfx .gv { font-family: "Inter Display", Inter, sans-serif; font-size: 88px; font-weight: 800; line-height: 1;
-    letter-spacing: -0.01em; color: var(--text); white-space: nowrap; transform-origin: left center; }
+    letter-spacing: -0.01em; color: var(--text); white-space: nowrap; transform-origin: left center; overflow: hidden; }
 #s3d-gfx .gv .u { font-size: 0.56em; font-weight: 750; color: var(--accent); letter-spacing: 0; }
 #s3d-gfx .gv .u.pre { margin-right: 4px; }
 #s3d-gfx .gv .u.suf { margin-left: 8px; }
@@ -552,13 +552,13 @@ body.look-model-world #s3d-labels .s3d-pill { font-size: 22px; padding: 8px 16px
 #s3d-gfx .row .rl { font-size: 21px; font-weight: 700; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #s3d-gfx .row .rv { font-size: 21px; font-weight: 800; color: var(--text); }
 #s3d-gfx .row svg { grid-column: 1 / span 2; margin-top: 6px; }
-#s3d-gfx .stop { display: grid; grid-template-columns: 96px 26px 1fr; align-items: center; min-height: 46px; position: relative; }
-#s3d-gfx .stop .sw { font-size: 23px; font-weight: 800; color: var(--text); white-space: nowrap; }
+#s3d-gfx .stop { display: grid; grid-template-columns: var(--when, 96px) 26px 1fr; align-items: center; min-height: 46px; position: relative; }
+#s3d-gfx .stop .sw { font-size: 22px; font-weight: 800; color: var(--text); white-space: nowrap; }
 #s3d-gfx .stop .sd { width: 16px; height: 16px; border-radius: 50%; background: var(--line); justify-self: center; z-index: 1; }
 #s3d-gfx .stop.on .sd { background: var(--accent); }
 #s3d-gfx .stop .st { font-size: 20px; font-weight: 600; line-height: 1.2; color: var(--muted); padding-left: 10px; }
 #s3d-gfx .stop.on .st { color: var(--text); }
-#s3d-gfx .rail { position: absolute; left: 108px; top: 23px; width: 2px; background: var(--line); }
+#s3d-gfx .rail { position: absolute; left: calc(var(--when, 96px) + 12px); top: 23px; width: 2px; background: var(--line); }
 #s3d-gfx .rail i { position: absolute; left: 0; top: 0; width: 2px; background: var(--accent); }
 #s3d-gfx .stops { position: relative; }
 /* Model world: the caption's dark plaque. */

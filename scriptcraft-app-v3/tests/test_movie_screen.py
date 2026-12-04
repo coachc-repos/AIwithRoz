@@ -270,6 +270,9 @@ def check_living_room() -> None:
     pr = m3d.furniture_prompt(m3d.FURNITURE[0][3])
     for word in ("photorealistic", "straight from the front", "white background", "Only this one piece", "boucle"):
         assert word in pr, word
+    # A small thing that stands on furniture is drawn alone (Grok drew the vase on a bench when it was called furniture).
+    vase = m3d.furniture_prompt(m3d.FURNITURE[3][3], True)
+    assert m3d.FURNITURE_DECOR == ("vase",) and "it stands on nothing" in vase and "No table, no bench" in vase and "piece of furniture" not in vase
     assert m3d.furniture() == [] and m3d.furniture_meshes() == {}, "none made: the page builds the room from shapes"
     calls = []
     keep = (m3d.reference_image, m3d.meshy_make)
@@ -312,7 +315,7 @@ def check_living_room() -> None:
             # Two of the four pieces are in the library now (stand-ins: a cube each, far taller than a real sofa or chair).
             for n in (0, 1):
                 m3d._mesh_path(m3d.key_of(m3d.FURNITURE[n][0])).write_text(json.dumps(cube), encoding="utf-8")
-            assert [(f["part"], f["span"]) for f in m3d.furniture()] == [("sofa", 2.25), ("chair", 0.88)]
+            assert [(f["part"], f["span"]) for f in m3d.furniture()] == [("sofa", 2.0), ("chair", 0.8)]
         html = xv.page_html(comp, mode="render", film_look="model-world" if look else None, words=p.words, scenes3d=sc if look else None)
         cfg = json.loads(html.split("<script>window.__EXPLAINER = ", 1)[1].split(";</script>", 1)[0])
         assert cfg["cinema"] == [{"id": "s02", "t0": round(float(s02["t0"]), 3), "t1": round(float(s02["t1"]), 3),
@@ -336,10 +339,10 @@ def check_living_room() -> None:
                    "var key = c.box.join(',') + (c.kind === 'living' ? '|living' : '');",
                    "cine = c.kind === 'living' ? buildLiving(c.box) : buildCinema(c.box);",
                    # the room: the console under the TV, the sofa, the table, two chairs; what is in front is checked against the picture
-                   "var WALL = -Z - 0.09;", "chair(0.86, -2.0, 0.18);", "chair(1.52, -2.62, 0.34);",
+                   "var WALL = -Z - 0.09;", "chair(0.92, -2.02, 0.2);", "chair(1.5, -2.86, 0.42);",
                    # Meshy's pieces where the library has them, each at its real size, its back to the camera; else shapes
                    "(film.furniture || []).forEach(function (f) { if (f && MESHES[f.mesh]) FURN[f.part] = f; });",
-                   "var piece = function (part, x, y, z, turn) {", "var sofa = piece('sofa', -1.3, floor, -1.8, Math.PI - 0.2);",
+                   "var piece = function (part, x, y, z, turn) {", "var sofa = piece('sofa', -1.3, floor, -2.0, Math.PI / 2 - 0.12);",
                    "var g = piece('chair', x, floor, z, Math.PI + turn);", "if (!piece('vase', vx, cTop, vz, 0.4)) {",
                    # a piece that reaches into the picture is made smaller until it does not
                    "while (s.inside && tries++ < 26) { g.scale.multiplyScalar(0.94); shrunk++; s = seen(g); }",
@@ -377,6 +380,7 @@ def check_living_room() -> None:
             # Meshy's sofa and its chair (twice) stand in the room when the library has them; a piece too tall
             # for its place (the stand-in cubes are) is made smaller until nothing of it is over the picture.
             assert rv.get("meshy") == (3 if name == "meshy" else 0), (name, rv)
+            assert [q["part"] for q in rv.get("room") or []] == (["sofa", "chair", "chair"] if name == "meshy" else []), (name, rv.get("room"))
             if name == "meshy":
                 continue                               # (cubes: the colours below are the real room's)
         # A pale wall above and beside the TV; the console's pale top under it; a pale sofa at the lower left,

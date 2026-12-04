@@ -135,7 +135,8 @@ def check_app() -> None:
                    "updateGfx(t, cur);",
                    # the same card in the next section stays up; its count goes on from where it stood
                    "if (nx) { q.next = nx; nx.prev = q; }", "var from = P && !D.set ? +P.to : +D.from;",
-                   "world * (1 - FX_VEIL);"):
+                   "world * (1 - FX_VEIL);", "function gfxFit(q) {",
+                   "q.el.style.setProperty('--when', Math.min(190, Math.ceil(wide) + 10) + 'px');"):
         assert needle in js, needle
     ui = (ROOT / APPS[0] / "templates" / "index.html").read_text(encoding="utf-8")
     assert "“Add a counter top right that goes to 40% when I say forty percent”" in ui
@@ -210,6 +211,28 @@ def check_render() -> None:
     assert max(face.mean) < 60 and max(face.stddev) < 4, ("solid", face.mean, face.stddev)
     ink = img.crop((x + 16, y + 40, x + w - 16, y + h - 40))
     assert ink.getextrema()[0][1] > 215, "its figure is drawn in the plaque's pale ink"
+    # Nothing on a card is cut off: a long date gets a column as wide as it is, a long figure is set smaller.
+    p = tr._project()
+    p.data["scenes3d"]["s02"]["spec"] = tr.stored(tr.spec(tr.things()[:2], overlays=[
+        ov("dates", "timeline", "Nov 10, 2026: Update published | September 2027: Superhuman AI researcher", "The forecast", "+0.3"),
+        ov("big", "counter", "1,234,567,890 tokens", "Tokens a day", "+0.3", "top-left")]))
+    comp = p.compile()
+    sc = s3d.payload(p, comp)
+    page2 = folder / "long.html"
+    page2.write_text(xv.page_html(comp, mode="render", film_look="model-world", words=p.words, scenes3d=sc), encoding="utf-8")
+    t_long = next(x for x in sc if x["id"] == "s02")["overlays"][0]["t"] + 3.0
+
+    async def long():
+        exe, hn = xv.find_chrome()
+        async with xv._Chrome(exe, hn) as ch:
+            await ch.open(page2, 1.0)
+            await ch.frame(t_long)
+            await asyncio.sleep(0.5)
+            await ch.frame(t_long)
+            return json.loads(await ch.evaluate("JSON.stringify(window.__s3dGfx())"))
+    cards = {q["key"]: q for q in asyncio.run(long())}
+    assert cards["dates"]["a"] == 1 and cards["dates"]["on"] == 2 and not cards["dates"]["cut"], cards["dates"]
+    assert cards["big"]["text"] == "1,234,567,890" and not cards["big"]["cut"], cards["big"]
     print("ok    a real page: a card comes in on its words in a free corner, its count runs up and lands on the figure, the same "
           "card stays up into the next section and goes on, bars grow to their shares in the corner asked for, cards leave "
           "with their section; each is a solid plaque over the scene")

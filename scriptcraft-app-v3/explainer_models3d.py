@@ -932,22 +932,32 @@ def make_audience(log: Callable = lambda msg: None, redo: bool = False, only: Op
 # table and vase. `part` is the piece's place in the room (scene3d.js buildLiving); `span` its
 # largest real dimension in metres, which is what the page scales it to.
 FURNITURE = (
-    ("living room sofa", "sofa", 2.25,
+    ("living room sofa", "sofa", 2.0,
      "a modern three-seat sofa upholstered in cream white boucle fabric, with a low softly rounded back, rounded arms "
      "and three plump seat cushions, on short dark wooden legs"),
-    ("living room lounge chair", "chair", 0.88,
+    ("living room lounge chair", "chair", 0.8,
      "a mid-century lounge chair with a tan leather sling seat and back stretched on a slim black steel frame, with "
      "tan leather armrest pads"),
-    ("living room coffee table", "table", 1.3,
+    ("living room coffee table", "table", 1.0,
      "a low rectangular coffee table of dark walnut wood with a thick top and a solid plinth base"),
-    ("living room vase", "vase", 0.9,
+    ("living room vase", "vase", 0.8,
      "a matte cream ceramic vase holding a few tall, thin, bare dark brown branches"),
 )
+FURNITURE_DECOR = ("vase",)                    # small things that stand ON furniture: their picture shows nothing under them
 FURNITURE_TEX_PX = 1024
 
 
-def furniture_prompt(what: str) -> str:
-    """The reference picture of one piece of furniture: whole, alone, from the front."""
+def furniture_prompt(what: str, decor: bool = False) -> str:
+    """The reference picture of one piece of furniture: whole, alone, from the front. `decor`: a small
+    thing that stands on furniture (Grok drew the vase on a bench when it was called furniture): the
+    picture shows the thing alone, with nothing under it."""
+    if decor:
+        return (f"A photorealistic product picture of {what}. Only this one small object, alone, floating on a plain "
+                "pure white background: it stands on nothing. No table, no bench, no stool, no shelf, no plinth, no "
+                "cloth and no floor under it or near it. The whole object is in the frame with space around it, "
+                "centred, seen straight from the front at its own height. True proportions, real materials with "
+                "fine texture. Soft even studio light, no cast shadow. No furniture, no people, no text, no logos, "
+                "no watermark.")[:1400]
     return (f"A photorealistic product picture of {what}. One real piece of furniture as in an interior design "
             "catalogue, the whole piece in the frame with space around it, centred, seen straight from the front "
             "with the camera a little above it, so its top and its front both show. True proportions, real "
@@ -980,7 +990,7 @@ def make_furniture(log: Callable = lambda msg: None, redo: bool = False, only: O
     """Meshy makes the living room's pieces that are not in the library yet (all again with `redo`).
     A paid run (about MESHY_CREDITS credits and one Grok picture each): only on the user's word.
     Returns [{name, ok, error}]."""
-    todo = [(n, furniture_prompt(what)) for n, _part, _span, what in FURNITURE
+    todo = [(n, furniture_prompt(what, part in FURNITURE_DECOR)) for n, part, _span, what in FURNITURE
             if (redo or not _mesh_path(key_of(n)).is_file()) and (not only or n in only)]
     return _make_set(todo, "🛋️", FURNITURE_TEX_PX, log)
 
