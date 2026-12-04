@@ -265,7 +265,7 @@ def check_living_room() -> None:
     assert xv.SPOT_LABELS["tv"] == "Living room TV" and "tv" in xv.SPOTS and "tv" in xv.YT_PLACES
     assert abs(w / h - 16 / 9) < 0.01 and 0.58 * xv.STAGE_W <= w <= 0.62 * xv.STAGE_W, ("six tenths of the frame's width: the room shows around it", w, h)
     assert x + w / 2 == xv.STAGE_W / 2 and y >= 40 and xv.STAGE_H - (y + h) >= 340, "in the middle, a third of the frame below it for the console and the furniture"
-    # The furniture: four pieces Meshy makes once for the channel (the chair stands twice); none yet.
+    # The furniture: four pieces Meshy makes once for the channel; none yet.
     assert [f[1] for f in m3d.FURNITURE] == ["sofa", "chair", "table", "vase"] and len({m3d.key_of(f[0]) for f in m3d.FURNITURE}) == 4
     pr = m3d.furniture_prompt(m3d.FURNITURE[0][3])
     for word in ("photorealistic", "straight from the front", "white background", "Only this one piece", "boucle"):
@@ -339,16 +339,19 @@ def check_living_room() -> None:
                    "var key = c.box.join(',') + (c.kind === 'living' ? '|living' : '');",
                    "cine = c.kind === 'living' ? buildLiving(c.box) : buildCinema(c.box);",
                    # the room: the console under the TV, the sofa, the table, two chairs; what is in front is checked against the picture
-                   "var WALL = -Z - 0.09;", "chair(0.92, -2.02, 0.2);", "chair(1.5, -2.86, 0.42);",
+                   "var WALL = -Z - 0.09;", "var seat = chair(0.92, -2.02, 0.2);",
+                   # what stands on the floor keeps clear of its neighbour: measured where it stands, moved aside when too near
+                   "clear(table, sofa, sofaSide ? 0.16 : 0.12, !sofaSide);", "clear(seat, table, 0.14);",
                    # Meshy's pieces where the library has them, each at its real size, its back to the camera; else shapes
                    "(film.furniture || []).forEach(function (f) { if (f && MESHES[f.mesh]) FURN[f.part] = f; });",
-                   "var piece = function (part, x, y, z, turn) {", "var sofa = piece('sofa', -1.3, floor, -2.0, Math.PI / 2 - 0.12);",
+                   "var piece = function (part, x, y, z, turn) {", "var sofa = piece('sofa', -1.3, floor, -2.0, Math.PI / 2 - 0.12), sofaSide = !!sofa;",
                    "var g = piece('chair', x, floor, z, Math.PI + turn);", "if (!piece('vase', vx, cTop, vz, 0.4)) {",
                    # a piece that reaches into the picture is made smaller until it does not
                    "while (s.inside && tries++ < 26) { g.scale.multiplyScalar(0.94); shrunk++; s = seen(g); }",
                    "R0.readRenderTargetPixels(probe, 0, 0, PW, PH, buf);", "kind: cine.kind || 'square'"):
         assert needle in js, needle
     assert "function paintLivingFlat(c, t) {" in rt
+    assert js.count("chair(") == 1, "one chair (a second one behind it showed only its arm pads: 'arm cushions on the right that shouldn't exist')"
     for needle in ("const _XV_SCREEN_SPOTS = { screen: '🎦', tv: '📺' };", "tv: 'Living room TV (large, in a living room)'",
                    "screen: [300, 62, 1440, 810], tv: [384, 72, 1152, 648] };",
                    "_XV_HOST_NAMES[k] = (_XV_SCREEN_SPOTS[k] || '📐') + ' ' + _XV_SPOT_LABELS[k];"):
@@ -377,10 +380,13 @@ def check_living_room() -> None:
             assert rv.get("mode") == "cinema" and rv.get("kind") == "living" and rv.get("people") == 0, (name, rv)
             assert rv.get("inside") == 0 and rv.get("top") >= y + h + 14, (name, "the sofa, the table and the chairs stay under the picture", rv)
             assert y + h + 40 <= rv.get("foot") <= 1040, (name, "the console's top is under the TV, in the frame", rv)
-            # Meshy's sofa and its chair (twice) stand in the room when the library has them; a piece too tall
+            # Meshy's sofa and its chair stand in the room when the library has them; a piece too tall
             # for its place (the stand-in cubes are) is made smaller until nothing of it is over the picture.
-            assert rv.get("meshy") == (3 if name == "meshy" else 0), (name, rv)
-            assert [q["part"] for q in rv.get("room") or []] == (["sofa", "chair", "chair"] if name == "meshy" else []), (name, rv.get("room"))
+            assert rv.get("meshy") == (2 if name == "meshy" else 0), (name, rv)
+            assert [q["part"] for q in rv.get("room") or []] == (["sofa", "chair"] if name == "meshy" else []), (name, rv.get("room"))
+            # Nothing on the floor stands in its neighbour (user, 2026-12-04: "the chair left arm is going into the
+            # table"): a hand's width at least between the table and the sofa, and between the chair and the table.
+            assert all(g >= 0.11 for g in rv.get("gaps") or [0]), (name, "the pieces keep clear of each other", rv.get("gaps"))
             if name == "meshy":
                 continue                               # (cubes: the colours below are the real room's)
         # A pale wall above and beside the TV; the console's pale top under it; a pale sofa at the lower left,

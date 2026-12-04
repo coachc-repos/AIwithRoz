@@ -5482,12 +5482,19 @@
     // things pop up in the place meanwhile: then it goes on as soon as the page's lines are highlighted
     // (user, 2026-12-04: "animation pops are good just make sure its when there is major emphasis or
     // its important": what pops while the camera reads is never seen).
+    // A pause after the last highlight (user, 2026-12-04: "the highlighting of the second line barely finishes
+    // and the next scene is moving. We need to pause 1 or 2 seconds after the highlighting is finished"). The
+    // camera's glide away from a shot begins a smoothing window BEFORE the shot's end, so a hold that ended
+    // 1.4 s after the last band had the camera leaving while that band was still being drawn. Now the camera
+    // stands still on the page READ_STILL seconds after the last band is drawn, and only then begins to leave.
+    var READ_STILL = 1.5;
     function readEnd(x, it, a, h0, h1, cap) {
         var pl = x.place, waiting = false;
-        // (the glide away begins before the hold's end: the hold lasts a moment past the last band, so the
-        // camera is still on the page while that band is drawn)
         var lines = a.lines || [], done = lines.length ? Math.max.apply(null, lines.map(function (l) { return +l.t || 0; })) + (+a.stroke || 1.15) : h0 + 2.0;
-        h1 = Math.min(cap == null ? 1e9 : cap, Math.max(h1, done + 1.4));
+        var leave = done + READ_STILL + CAM_SLOW;                // (the hold's end: the glide away starts CAM_SLOW at most before it)
+        // No room to leave the page well before the run ends: the camera stays on it to the end.
+        if (cap != null && cap < leave + 0.6) return cap;
+        h1 = Math.min(cap == null ? 1e9 : cap, Math.max(h1, leave));
         if (!pl) return h1;
         pl.ds.forEach(function (d) {
             d.items.forEach(function (q) {
@@ -5497,7 +5504,7 @@
             });
         });
         if (!waiting) return h1;
-        return Math.min(h1, Math.max(done + 1.4, h0 + 2.5));
+        return Math.min(h1, Math.max(leave, h0 + 2.5));
     }
     function readHolds(first, segs) {
         if (!segs.length) return segs;
@@ -7093,13 +7100,13 @@
             put(new T.CylinderGeometry(0.008, 0.008, 0.05, 10), flat('#f3efe6', 0.7), sx, cTop + s[1] + 0.025, cZ + 0.06);
         });
         // In front, below the picture. A low walnut table; on it a pale tray with a carafe and two cups.
-        var table = piece('table', 0.1, floor, -Z + 1.12, 0), tTop = 0.34;
+        var table = piece('table', -0.1, floor, -Z + 1.12, 0), tTop = 0.34;
         if (table) tTop = new T.Box3().setFromObject(table).max.y - floor;
         else {
             table = new T.Group();
-            put(roundBox(1.3, tTop - 0.05, 0.6, 0.014, 2), walnut, 0, 0.05 + (tTop - 0.05) / 2, 0, table);
-            solid(1.1, 0.05, 0.44, flat('#15100d', 0.8), 0, 0.025, 0, table);
-            table.position.set(0.1, floor, -Z + 1.12);
+            put(roundBox(1.0, tTop - 0.05, 0.6, 0.014, 2), walnut, 0, 0.05 + (tTop - 0.05) / 2, 0, table);
+            solid(0.84, 0.05, 0.44, flat('#15100d', 0.8), 0, 0.025, 0, table);
+            table.position.set(-0.1, floor, -Z + 1.12);
             sc.add(table);
         }
         var tray = new T.Group();
@@ -7108,12 +7115,12 @@
         put(new T.LatheGeometry(bottle, 28), new T.MeshStandardMaterial({ color: setColor('#6b4a2a'), roughness: 0.12, metalness: 0.15, transparent: true, opacity: 0.9 }), 0.08, 0.014, 0, tray);
         var cup = [[0, 0], [0.016, 0], [0.021, 0.008], [0.023, 0.045], [0.0215, 0.045], [0.019, 0.01], [0, 0.008]].map(function (s) { return new T.Vector2(s[0], s[1]); });
         [[-0.06, 0.04], [-0.11, -0.05]].forEach(function (s) { put(new T.LatheGeometry(cup, 20), flat('#e9e3d8', 0.4), s[0], 0.014, s[1], tray); });
-        tray.position.set(0.2, floor + tTop, -Z + 1.12);
+        tray.position.set(0, floor + tTop, -Z + 1.12);
         sc.add(tray);
         fore.push(table, tray);
         // At the left: the sofa. Meshy's stands along the side of the room, facing in (its far arm, its seat and its
         // back show: from behind, this near, it was a blank white shape); the one built from shapes is seen from behind.
-        var sofa = piece('sofa', -1.3, floor, -2.0, Math.PI / 2 - 0.12);
+        var sofa = piece('sofa', -1.3, floor, -2.0, Math.PI / 2 - 0.12), sofaSide = !!sofa;
         if (!sofa) {
             sofa = new T.Group();
             var sBack = 0.74;
@@ -7127,7 +7134,9 @@
             sc.add(sofa);
         }
         fore.push(sofa);
-        // At the right: two leather sling lounge chairs on black steel frames, turned to the TV.
+        // At the right: a leather sling lounge chair on a black steel frame, turned to the TV. One chair (user,
+        // 2026-12-04, of a second one behind it, of which only the arm pads showed: "there are arm cushions on the
+        // right that shouldn't exist").
         var chair = function (x, z, turn) {
             var g = piece('chair', x, floor, z, Math.PI + turn);
             if (!g) {
@@ -7151,8 +7160,31 @@
             fore.push(g);
             return g;
         };
-        chair(0.92, -2.02, 0.2);
-        chair(1.5, -2.86, 0.42);
+        var seat = chair(0.92, -2.02, 0.2);
+        // What stands on the floor keeps clear of its neighbour (user, 2026-12-04: "the chair left arm is going into
+        // the table"). A piece's footprint is its own (Meshy's above all), so each is measured where it stands: the
+        // room between two pieces that stand side by side, and a piece that is too near is moved aside.
+        // The room between a and b: a at b's right (side by side), or with `deep` a beyond b toward the TV.
+        // 9 when they are not neighbours that way (one is wholly behind, or wholly beside, the other).
+        var room2 = function (a, b, deep) {
+            var A = new T.Box3().setFromObject(a), B2 = new T.Box3().setFromObject(b);
+            if (deep) return A.max.x < B2.min.x || A.min.x > B2.max.x ? 9 : B2.min.z - A.max.z;
+            return A.max.z < B2.min.z || A.min.z > B2.max.z ? 9 : A.min.x - B2.max.x;
+        };
+        var clear = function (a, b, gap, deep) {
+            var need = gap - room2(a, b, deep);
+            if (need <= 0) return;
+            if (deep) a.position.z -= need; else a.position.x += need;
+        };
+        sc.updateMatrixWorld(true);
+        // The table: beside Meshy's sofa (it stands along the side), beyond the sofa built from shapes (seen from behind).
+        clear(table, sofa, sofaSide ? 0.16 : 0.12, !sofaSide);
+        tray.position.x = table.position.x + 0.1;    // (the tray rides on the table)
+        tray.position.z = table.position.z;
+        sc.updateMatrixWorld(true);
+        clear(seat, table, 0.14);                    // the chair, clear of the table
+        sc.updateMatrixWorld(true);
+        var gaps = [room2(table, sofa, !sofaSide), room2(seat, table)].map(function (v) { return Math.round(v * 100) / 100; });
         // The TV's own light on the room in front of it.
         var glow = new T.PointLight(0xdfe8ff, 0.3, 5, 1.4);
         glow.position.set(cx, cy, -Z + 0.6);
@@ -7199,6 +7231,7 @@
         var rowOf = function (d, up) { return 540 + (G - up) / (d * th) * 540; };
         return { scene: sc, cam: cam, people: [], glow: glow, glow0: glow.intensity, key: box.join(',') + '|living', G: G, inside: inside,
                  foot: Math.round(rowOf(-(cZ + cD / 2), cTop - floor)), top: Math.round(top), kind: 'living', meshy: meshy, shrunk: shrunk,
+                 gaps: gaps,                          // (the room between the table and the sofa, and the chair and the table)
                  room: room.map(function (q) {
                      var b = new T.Box3().setFromObject(q.g), sz = b.getSize(new T.Vector3()), r2 = function (v) { return Math.round(v * 100) / 100; };
                      return { part: q.part, own: [r2(q.own.x), r2(q.own.y), r2(q.own.z)], size: [r2(sz.x), r2(sz.y), r2(sz.z)],
@@ -7236,7 +7269,7 @@
         }
         window.__review = { t: t, look: LOOK, mode: 'cinema', scene: '', cinema: c.id, kind: cine.kind || 'square', people: cine.people.length,
                             meshy: cine.meshy != null ? cine.meshy : cine.people.filter(function (q) { return q.mesh; }).length,
-                            inside: cine.inside, top: cine.top, foot: cine.foot, room: cine.room || null };
+                            inside: cine.inside, top: cine.top, foot: cine.foot, room: cine.room || null, gaps: cine.gaps || null };
     }
 
     function paint(ctx, canvas, t) {

@@ -37,6 +37,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_story_scenes as st  # noqa: E402
 
 xv, s3d = st.xv, st.s3d
+import explainer_articles as xa  # noqa: E402
 LINE_Y = (0.55, 0.575)          # two lines near each other, in the middle of the page
 
 
@@ -84,7 +85,17 @@ def check_stand() -> None:
     (r,) = arts
     assert r["in3d"] is True and not r.get("free"), r
     assert r["t1"] == 16.0 and r["read1"] == 16.0, ("read while its place is on screen", r["t1"], r["read1"])
-    assert [ln["t"] for ln in r["lines"]] == [10.9, round(16.0 - 1.15 - 0.2, 3)], "a late line is drawn before the place is left"
+    # A late line is drawn, and a pause after it, before the place is left (user, 2026-12-04: "the highlighting of the
+    # second line barely finishes and the next scene is moving. We need to pause 1 or 2 seconds after the highlighting
+    # is finished"): the last highlight is done 1.5 s before the page leaves.
+    assert xa.HOLD_AFTER == 1.5 and [ln["t"] for ln in r["lines"]] == [10.9, round(16.0 - 1.15 - 1.5, 3)], r["lines"]
+    # The same rule alone. A page with time enough keeps each highlight on its words; one that leaves sooner has them
+    # sooner, in order; a very short one keeps them one after another and gives up part of the pause, a third at least.
+    assert xa.fit_cues([18.9, 20.75, 22.6], 18.9, 30.0) == [18.9, 20.75, 22.6]
+    assert xa.fit_cues([18.9, 20.75, 22.51], 18.9, 23.86) == [18.9, 20.055, 21.21], "done at 22.36: 1.5 s before 23.86"
+    brief = xa.fit_cues([10.9, 14.0], 10.9, 13.2)
+    assert brief == [10.9, 11.4] and 13.2 - (brief[-1] + 1.15) >= xa.HOLD_AFTER / 3
+    assert xa.fit_cues([5.0], 0.9, 4.0) == [1.35] and xa.fit_cues([], 0.9, 4.0) == []
     # In a spot: flat in the frame, in its spot, in front of the 3D picture. No thing in the scene.
     spot = {**art, "spot": "right-half", "box": [1000, 60, 860, 960]}
     out2, (f,) = s3d.stand_articles(scenes, [spot])
@@ -191,7 +202,10 @@ def check_render(html: str, sc: list, art: dict, spot_cfg: dict) -> None:
     page.write_text(html, encoding="utf-8")
     t0 = sc[0]["t0"]
     c1, c2 = [ln["t"] for ln in art["lines"]]
-    times = {"before": c1 - 0.25, "first": c1 + 1.3, "both": c2 + 1.4, "after": art["read1"] + 3.0}
+    # (the camera stands still on the page 1.5 s after the last band is drawn, then glides away: READ_STILL, CAM_SLOW)
+    done = c2 + art["stroke"]
+    times = {"before": c1 - 0.25, "first": c1 + 1.3, "both": c2 + 1.4, "drawn": done, "held": done + 1.45,
+             "after": done + 1.5 + 3.0 + 3.3}
 
     async def go(pg, shots):
         exe, hn = xv.find_chrome()
@@ -208,7 +222,7 @@ def check_render(html: str, sc: list, art: dict, spot_cfg: dict) -> None:
                 out[k + "_cam"] = json.loads(await ch.evaluate(f"JSON.stringify(window.__s3dCamera({t}))"))
             out["err"] = await ch.evaluate("window.__err || ''")
             out["layout"] = json.loads(await ch.evaluate("JSON.stringify(window.__s3dLayout ? window.__s3dLayout() : [])"))
-            a, b = t0, art["read1"] + 4.0
+            a, b = t0, done + 1.5 + 3.0 + 4.0
             out["path"] = json.loads(await ch.evaluate(
                 f"JSON.stringify(Array.from({{length: {int((b - a) * 30)}}}, function (_, i) {{ return window.__s3dCamera({a} + i / 30); }}))"))
         return out
@@ -225,6 +239,13 @@ def check_render(html: str, sc: list, art: dict, spot_cfg: dict) -> None:
     assert _white(got["after"], mid) < 0.5 * _white(got["both"], mid), "then the camera goes on with the story"
     span = lambda c: math.dist(c[:3], c[3:])
     assert span(got["both_cam"]) < 0.75 * span(got["after_cam"]), ("the reading shot is close", span(got["both_cam"]), span(got["after_cam"]))
+    # A pause after the highlighting (user, 2026-12-04: "the highlighting of the second line barely finishes and the next
+    # scene is moving. We need to pause 1 or 2 seconds after the highlighting is finished"): from the moment the last
+    # band is drawn the camera stands still on the page for a second and a half; only then does it begin to leave.
+    still = math.dist(got["drawn_cam"][:3], got["held_cam"][:3]) + math.dist(got["drawn_cam"][3:], got["held_cam"][3:])
+    left = math.dist(got["drawn_cam"][3:], got["after_cam"][3:])
+    assert still < 0.03 and left > 1.0, ("still for 1.5 s after the last highlight, then on with the story", round(still, 4), round(left, 2))
+    assert _white(got["held"], mid) > 0.9 * _white(got["drawn"], mid), "the page is as large in the frame at the pause's end"
     # The highlighter: nothing before the first line's time, one band after it, two after the second.
     y0, y1, y2 = _yellow(got["before"], mid), _yellow(got["first"], mid), _yellow(got["both"], mid)
     # (the camera glides slowly between the lines' shots now, so the second band is not yet as large in the

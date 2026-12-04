@@ -928,8 +928,7 @@ def make_audience(log: Callable = lambda msg: None, redo: bool = False, only: Op
 # ---- The living room's furniture (user, 2026-12-04, of the room built from simple shapes: "the TV
 # should be a little farther away so you can see more furniture - the furniture should look
 # realistic"). Four pieces, made once by Meshy from a Grok picture each and kept in the channel's
-# library: every video's living room has the same sofa, lounge chair (it stands twice), coffee
-# table and vase. `part` is the piece's place in the room (scene3d.js buildLiving); `span` its
+# library: every video's living room has the same sofa, lounge chair, coffee table and vase. `part` is the piece's place in the room (scene3d.js buildLiving); `span` its
 # largest real dimension in metres, which is what the page scales it to.
 FURNITURE = (
     ("living room sofa", "sofa", 2.0,
@@ -938,7 +937,7 @@ FURNITURE = (
     ("living room lounge chair", "chair", 0.8,
      "a mid-century lounge chair with a tan leather sling seat and back stretched on a slim black steel frame, with "
      "tan leather armrest pads"),
-    ("living room coffee table", "table", 1.0,
+    ("living room coffee table", "table", 0.86,
      "a low rectangular coffee table of dark walnut wood with a thick top and a solid plinth base"),
     ("living room vase", "vase", 0.8,
      "a matte cream ceramic vase holding a few tall, thin, bare dark brown branches"),

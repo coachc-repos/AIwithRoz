@@ -418,7 +418,12 @@ def stand_articles(scenes: list, articles: list, model_world: bool = True) -> tu
         t1 = round(min(float(a.get("t1") or 0), end), 3)
         stroke = float(a.get("stroke") or 1.15)
         first = float(a.get("t0") or 0) + 0.9
-        lines = [{**ln, "t": round(min(float(ln.get("t") or 0), max(first, t1 - stroke - 0.2)), 3)} for ln in a.get("lines") or []]
+        # Its highlights fit the time it has here: the last one is drawn, and a pause after it, before its place
+        # ends (user, 2026-12-04: "the highlighting of the second line barely finishes and the next scene is moving").
+        import explainer_articles as _xa
+        old = a.get("lines") or []
+        fitted = _xa.fit_cues([float(ln.get("t") or 0) for ln in old], first, t1, stroke)
+        lines = [{**ln, "t": t} for ln, t in zip(old, fitted)]
         out.append({**a, "in3d": True, "t1": t1, "read1": round(min(float(a.get("read1") or t1), t1), 3), "lines": lines})
     return scenes, out
 

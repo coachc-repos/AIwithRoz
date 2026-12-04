@@ -42,6 +42,11 @@ ENTRANCE = 0.9          # the sheet has settled by now; strokes start after this
 STROKE_S = 1.15         # seconds a highlight takes to draw across its line
 STROKE_PAUSE = 0.7      # a beat of stillness after each highlight, before the next one starts
 READ_S = 1.6            # after the last highlight (and its pause), time to read it
+# The last highlight is DONE this long before the page leaves the screen (user, 2026-12-04: "the
+# highlighting of the second line barely finishes and the next scene is moving. We need to pause 1 or 2
+# seconds after the highlighting is finished"). Where the page cannot stay longer (a video follows, its
+# place ends), the highlights come that much sooner instead: a little ahead of their words, in order.
+HOLD_AFTER = 1.5
 ARTICLE_MIN = 5.0       # an article is on screen at least this long
 CARRY_MAX = 6.0         # how far past its own slide it may stay (over the next scene) to get that time
 MAX_BYTES = 20 * 1024 * 1024
@@ -1825,6 +1830,29 @@ def _data_uri(path: Path) -> str:
     return f"data:{mime};base64," + base64.b64encode(path.read_bytes()).decode("ascii")
 
 
+def fit_cues(times: list, first: float, leave: float, stroke: float = STROKE_S, hold: float = HOLD_AFTER) -> list:
+    """When each highlight starts, so that all of them fit the page's time on screen. `times`: when
+    their words are spoken, in order. Each stays as near its words as it can; none starts before
+    `first` (the sheet has settled); they keep their order with room between them; and the last one
+    is fully drawn `hold` seconds before the page leaves at `leave`. A page that is up too briefly
+    for all of that shares the time it has: the room between the highlights gives way first (down
+    to half a second from one start to the next), then the pause (to a third of it, no less)."""
+    if not times:
+        return []
+    n = len(times)
+    limit = leave - stroke - hold                    # the last highlight starts by then
+    close = first + 0.5 * (n - 1)                    # the earliest it can start with the others still one after another
+    if limit < close:
+        limit = max(first, min(close, leave - stroke - hold / 3.0))
+    out = [min(max(float(t), first), limit) for t in times]
+    gap = stroke + STROKE_PAUSE
+    if n > 1 and limit - first < gap * (n - 1):
+        gap = max(0.0, (limit - first) / (n - 1))
+    for i in range(n - 2, -1, -1):
+        out[i] = max(first, min(out[i], out[i + 1] - gap))
+    return [round(t, 3) for t in out]
+
+
 def article_runtime(project, slides: list, clock: Optional[dict] = None) -> list:
     """What the page draws. The image is embedded so the renderer's file page can show it.
 
@@ -1861,8 +1889,8 @@ def article_runtime(project, slides: list, clock: Optional[dict] = None) -> list
                 stop = min(stop, o0)
                 break
         show1 = max(wall1, min(need, stop))
-        for cue in cues:
-            cue["t"] = round(min(cue["t"], max(wall0 + ENTRANCE, show1 - STROKE_S - 0.2)), 3)
+        for cue, t in zip(cues, fit_cues([c["t"] for c in cues], wall0 + ENTRANCE, show1)):
+            cue["t"] = t
         spot = item.get("spot") or ""
         box = None
         if spot:
