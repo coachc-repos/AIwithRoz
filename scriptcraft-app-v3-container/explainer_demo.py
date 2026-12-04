@@ -1731,11 +1731,12 @@ def _ring_on(img, box: list, sx: float, sy: float) -> bool:
 
 
 def drop_stale_rings(run_dir: Path, frames: list, events: list, viewport: Optional[list] = None) -> list:
-    """The frames without those where a click's ring overstays. Recordings made before 2026-12-04
-    kept the ring on while the page settled, so after a link opened an article the ring sat over
-    the article's text for a second or more (user: "this highlight outline is still in the wrong
-    place or shouldn't be there"). Those frames are left out: the clip holds the frame before them
-    and goes on with the first clean one."""
+    """The frames with every picture where a click's ring overstays replaced by the first clean
+    picture after it. Recordings made before 2026-12-04 kept the ring on while the page settled,
+    so after a link opened an article the ring sat over the article's text for a second or more
+    (user: "this highlight outline is still in the wrong place or shouldn't be there"). The clip
+    then shows the click with its ring, and cuts straight to the page it opened, clean. (Holding
+    the picture before the click instead kept the old page on screen for the whole wait.)"""
     clicks = [e for e in events or [] if e.get("kind") in ("click", "type") and e.get("box")]
     if not clicks or not frames:
         return frames
@@ -1744,7 +1745,7 @@ def drop_stale_rings(run_dir: Path, frames: list, events: list, viewport: Option
     except ImportError:
         return frames
     vw, vh = (viewport or [VIEW_W, VIEW_H])[:2]
-    done, out = set(), []
+    done, out, waiting = set(), [], []
     for t, name in frames:
         stale = False
         for k, e in enumerate(clicks):
@@ -1758,9 +1759,18 @@ def drop_stale_rings(run_dir: Path, frames: list, events: list, viewport: Option
                 stale = True
             else:
                 done.add(k)             # the ring is gone: it does not come back for this click
-        if not stale:
-            out.append([t, name])
-    return out or frames
+        out.append([t, name])
+        if stale:
+            waiting.append(len(out) - 1)
+        elif waiting:
+            for i in waiting:           # the pictures with the ring show this clean one instead
+                out[i][1] = name
+            waiting = []
+    # A ring that never went off before the recording ended: those pictures hold the one before them.
+    for i in waiting:
+        if i > 0:
+            out[i][1] = out[i - 1][1]
+    return out
 
 
 def build_clips(run_dir: Path, slides: list, out_dir: Path, *, find: Optional[Callable] = None,
