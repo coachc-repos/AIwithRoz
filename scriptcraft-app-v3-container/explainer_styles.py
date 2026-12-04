@@ -534,7 +534,9 @@ body.look-model-world #s3d-labels .s3d-pill { font-size: 22px; padding: 8px 16px
     margin-bottom: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #s3d-gfx .gt:empty, #s3d-gfx .gn:empty { display: none; }
 #s3d-gfx .gv { font-family: "Inter Display", Inter, sans-serif; font-size: 88px; font-weight: 800; line-height: 1;
-    letter-spacing: -0.01em; color: var(--text); white-space: nowrap; transform-origin: left center; overflow: hidden; }
+    letter-spacing: -0.01em; color: var(--text); white-space: nowrap; transform-origin: left center;
+    /* (never wider than the card: scene3d.js sets a long figure smaller; nothing is cut above or below the line) */
+    overflow-x: clip; overflow-y: visible; }
 #s3d-gfx .gv .u { font-size: 0.56em; font-weight: 750; color: var(--accent); letter-spacing: 0; }
 #s3d-gfx .gv .u.pre { margin-right: 4px; }
 #s3d-gfx .gv .u.suf { margin-left: 8px; }
