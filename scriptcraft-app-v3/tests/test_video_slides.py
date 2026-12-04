@@ -153,6 +153,81 @@ def check_bookends() -> None:
         a <= vs["t0"] and b >= vs["t1"] for a, b in xs.stage_flat(out, [], []))
 
 
+def check_start() -> None:
+    """A video slide (or a new slide) at the very beginning (user, 2026-12-04: "I need to be able to
+    add a slide at the very beginning, a video slide at the very beginning, or just any slide at the
+    very beginning, but mostly a video at the very beginning, before the very first scene even
+    starts"). It plays from 0:00 with no beat of silence before it; the narration and every slide
+    start when it ends."""
+    p = make_project(Path(tempfile.mkdtemp(prefix="xv-vs-start-")))
+    comp = json.loads(json.dumps(p.compile()))
+    s1, s2 = comp["slides"]
+    comp["host_windows"] = [{"t0": s1["t0"], "t1": s2["t1"], "layout": "pip"}]
+    bo = xv.INSERT_BEAT_OUT
+    out = xv.apply_bookends(comp, inserts=[{"id": "vi_start1", "after": xv.INSERT_START, "dur": 4.0, "label": "🎬 Cold open"}])
+    assert [s["id"] for s in out["slides"]] == ["vi_start1", "s01", "s02"], [s["id"] for s in out["slides"]]
+    vs, a, b = out["slides"]
+    assert vs["kind"] == "video" and vs["insert"] and vs["media"], vs
+    assert vs["t0"] == round(s1["t0"], 3) == 0.0 and vs["lead"] == 0.0 and vs["trail"] == bo, vs
+    assert abs(vs["t1"] - (4.0 + bo)) < 1e-6 and a["t0"] == vs["t1"], "the first slide comes up as the narration starts"
+    assert abs(a["t1"] - (s1["t1"] + 4.0 + bo)) < 1e-6 and abs(b["t0"] - (s2["t0"] + 4.0 + bo)) < 1e-6
+    assert abs(b["t1"] - (s2["t1"] + 4.0 + bo)) < 1e-6, "every slide waits for it"
+    g = out["clock"]["gaps"][0]
+    assert g["at"] == 0.0 and g["wall0"] == 0.0 and abs(g["dur"] - (4.0 + bo)) < 1e-6 and g["wall1"] == vs["t1"] == g["next0"], g
+    assert out["clock"]["inserts"] == [{"id": "vi_start1", "wall0": 0.0, "wall1": 4.0, "dur": 4.0}], out["clock"]["inserts"]
+    assert out["end"] == out["clock"]["total"] and abs(out["end"] - (comp["end"] if False else s2["t1"] + 4.0 + bo)) < 0.5
+    assert a["narr_t1"] == round(s1["t1"], 3) and xv.slide_narr_end(a, out["clock"]) == round(s1["t1"], 3)
+    html = out["html"]
+    assert html.index('id="vi_start1"') < html.index('id="s01"') < html.index('id="s02"'), "its section stands first"
+    assert re.search(r'<section[^>]*id="vi_start1"[^>]*data-kind="video"', html) or \
+        re.search(r'<section[^>]*data-kind="video"[^>]*id="vi_start1"', html)
+    assert re.search(r'<section[^>]*id="s01"[^>]*data-t0="' + f"{vs['t1']:.3f}" + '"', html), "the first slide's section starts after it"
+    (w,) = out["host_windows"]
+    assert abs(w["t0"] - a["t0"]) < 1e-6 and abs(w["narr_lag"] - (4.0 + bo)) < 1e-6, ("the presenter keeps the narration's clock", w)
+    # With a video after the first slide too, and the intro: each in its place.
+    comp2 = json.loads(json.dumps(p.compile()))
+    out2 = xv.apply_bookends(comp2, intro={"source": "custom", "file": "/tmp/i.mp4", "seconds": 2.0}, after="s01",
+                             inserts=[{"id": "vi_aaaaaa", "after": "s01", "dur": 3.0},
+                                      {"id": "vi_start1", "after": xv.INSERT_START, "dur": 4.0},
+                                      {"id": "vi_start2", "after": xv.INSERT_START, "dur": 1.5}])
+    ids2 = [s["id"] for s in out2["slides"]]
+    assert ids2 == ["vi_start1", "vi_start2", "s01", xv.INTRO_ID, "vi_aaaaaa", "s02"], ids2
+    for u, v in zip(out2["slides"], out2["slides"][1:]):
+        assert abs(u["t1"] - v["t0"]) < 1e-6, ("back to back", u["id"], v["id"])
+    assert out2["slides"][0]["t0"] == 0.0 and out2["slides"][0]["trail"] == 0.0 and out2["slides"][1]["trail"] == bo
+    h2 = out2["html"]
+    assert h2.index('id="vi_start1"') < h2.index('id="vi_start2"') < h2.index('id="s01"') < h2.index('id="vi_aaaaaa"') < h2.index('id="s02"')
+    # A new slide there: its own section first.
+    comp3 = json.loads(json.dumps(p.compile()))
+    own = '<section id="vi_new001" data-at="Welcome" data-kind="slide"><h1 class="h1">Welcome</h1></section>'
+    out3 = xv.apply_bookends(comp3, inserts=[{"id": "vi_new001", "after": xv.INSERT_START, "dur": 2.0, "kind": "slide",
+                                              "section": {"html": own, "kind": "slide", "made": True},
+                                              "talk": {"text": "Welcome to the channel."}}])
+    first = out3["slides"][0]
+    assert first["id"] == "vi_new001" and first["new_slide"] and first["kind"] == "slide" and first["t0"] == 0.0, first
+    assert first["lead"] == 0.0 and first["trail"] == min(bo, xv.INSERT_SLIDE_BEAT_OUT)
+    assert out3["html"].index('id="vi_new001"') < out3["html"].index('id="s01"') and 'data-newslide="1"' in out3["html"]
+    # In the project: added, kept, played first; an unknown slide is still refused.
+    clip = add_clip(p, seconds=2.0)
+    known = {"s01", "s02"}
+    rec = xv.insert_add(p, xv.INSERT_START, clip["id"], known=known)
+    assert rec["after"] == xv.INSERT_START == "@start"
+    try:
+        xv.insert_add(p, "@nowhere", clip["id"], known=known)
+        raise AssertionError("an unknown place is refused")
+    except xv.InsertError:
+        pass
+    live = p.compile()
+    assert [s["id"] for s in live["slides"]] == [rec["id"], "s01", "s02"] and live["slides"][0]["t0"] == 0.0
+    pv = [c for c in xv.preview_clip_payloads(p, live, lambda rel: "/f/" + rel) if c["slide"] == rec["id"]]
+    assert pv and pv[0]["place"] == xv.INSERT_PLACE and abs(pv[0]["t0"]) < 1e-6, pv
+    # The 3D pattern counts it before the first slide.
+    assert s3d._order(p)[0] == rec["id"] == s3d._order(p, compiled=live)[0], s3d._order(p)
+    new = xv.insert_add(p, xv.INSERT_START, "", known=known, kind="slide")
+    assert new["kind"] == "slide" and new["after"] == xv.INSERT_START
+    print("ok    a video slide or a new slide at the very beginning: it plays from 0:00, the narration and every slide start after it")
+
+
 def check_speech_cut() -> None:
     """The narration stops after the slide's last word (2026-11-27: the video
     slide after s34 cut "accurate" off, then played it after the video). A
@@ -675,7 +750,12 @@ def check_ui() -> None:
                        "s.slide_spots, s.inserts, s.host", "slide: '🟦', video: '🎬'", "Talk track (your voice)",
                        "While the narration plays it keeps the clock",
                        "_xv.t = Math.max(from, Math.min(_xvWallEnd(), _xv.t + step));",
-                       "🎬 Video slide after ' + _xvEsc(v.after)", "typing.classList.contains('xv-talk-text')"):
+                       "🎬 Video slide ' + _xvWhere(v.after)", "typing.classList.contains('xv-talk-text')",
+                       # ⏮ At the very beginning (user, 2026-12-04): the same two controls, above the first scene.
+                       "const _XV_START = '@start';", "function _xvStartRow(running)",
+                       "list.length ? _xvStartRow(running) + list.map((m, i) => {",
+                       "_xvInsertAddCell({ id: _XV_START }, running)", "⏮ At the very beginning",
+                       "function _xvWhere(after) { return after === _XV_START ? 'at the very beginning' : 'after ' + _xvEsc(after); }"):
             assert needle in html, needle
         gui = (ROOT / app / "web_gui.py").read_text(encoding="utf-8")
         assert '@app.route("/api/explainer/<pid>/insert", methods=["POST"])' in gui and '"inserts": _xv_inserts_public(p),' in gui
@@ -693,6 +773,7 @@ def check_ui() -> None:
 def main() -> None:
     check_clock()
     check_bookends()
+    check_start()
     check_speech_cut()
     check_intro_exit()
     check_presenter_gaps()

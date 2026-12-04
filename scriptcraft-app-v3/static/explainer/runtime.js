@@ -2016,9 +2016,19 @@
     function articleAt(t) {
         for (var i = 0; i < ARTICLES.length; i++) {
             var a = ARTICLES[i];
-            if (t >= +a.t0 && t < +a.t1) return a;
+            // (in3d: it stands in its 3D scene as a thing, with its highlights on it: scene3d.js)
+            if (!a.in3d && t >= +a.t0 && t < +a.t1) return a;
         }
         return null;
+    }
+    // A 3D look lays this layer on the slide board with the slides. Over a 3D scene the board is
+    // away in the world (the sheet hung off to one side, tilted and cut off, 2026-12-04): an
+    // article marked free lies in the frame instead, in its spot, in front of the 3D picture.
+    function articleHome(free) {
+        var surf = document.getElementById('surface');
+        if (!surf) return;
+        if (free && artRoot.parentNode === surf) { artRoot.__lifted = true; stage.appendChild(artRoot); }
+        else if (!free && artRoot.__lifted && artRoot.parentNode === stage) { artRoot.__lifted = false; surf.appendChild(artRoot); }
     }
     function containBox(iw, ih, bw, bh) {
         if (!(iw > 0) || !(ih > 0)) return { x: 0, y: 0, w: bw, h: bh };
@@ -2065,6 +2075,7 @@
             slides[i].el.classList.toggle('has-article', !!(a && !B && (slides[i].el.id === a.slide || carried) && slides[i].el.classList.contains('on')));
         }
         if (!a) { artRoot.style.display = 'none'; artId = ''; return; }
+        articleHome(!!a.free);
         artRoot.style.display = 'block';
         var bw = B ? B[2] : 1320, bh = B ? B[3] : 900, left = B ? B[0] : (1920 - bw) / 2, top = B ? B[1] : 90;
         artSheet.style.left = left + 'px';
@@ -2108,7 +2119,9 @@
             svg += '<defs><mask id="artHole" maskUnits="userSpaceOnUse" x="0" y="0" width="' + bw + '" height="' + bh + '">' +
                 '<rect x="0" y="0" width="' + bw + '" height="' + bh + '" fill="#ffffff"/>' +
                 '<rect x="' + hx.toFixed(1) + '" y="' + hy.toFixed(1) + '" width="' + Math.max(8, hw).toFixed(1) + '" height="' + Math.max(8, hh).toFixed(1) + '" rx="10" fill="#000000"/></mask></defs>';
-            svg += '<rect x="0" y="0" width="' + bw + '" height="' + bh + '" fill="rgba(8,10,16,0.18)" mask="url(#artHole)"/>';
+            // (the page itself is dimmed around the line, not the empty room beside a narrow page in its spot)
+            svg += '<rect x="' + fit.x.toFixed(1) + '" y="' + fit.y.toFixed(1) + '" width="' + fit.w.toFixed(1) + '" height="' + fit.h.toFixed(1)
+                + '" fill="rgba(8,10,16,0.18)" mask="url(#artHole)"/>';
         }
         for (var n = 0; n < lines.length; n++) {
             var ln = lines[n];

@@ -174,12 +174,15 @@ def check_reading_time(mod) -> None:
     assert a["t1"] >= t[1] + mod.STROKE_S + mod.STROKE_PAUSE + mod.READ_S - 0.01 and a["t1"] - a["t0"] >= mod.ARTICLE_MIN, \
         ("on a 2.2 s hook card it stays up over the next scenes until it has been read", a["t1"], t)
     assert a["own1"] < a["t1"] <= a["own1"] + mod.CARRY_MAX, "carried forward a few seconds, no further"
+    # When it has been read: its last highlight, the pause, the reading time (a 3D scene's camera stays until then).
+    assert abs(a["read1"] - (t[1] + mod.STROKE_S + mod.STROKE_PAUSE + mod.READ_S)) < 0.01 and a["read1"] <= a["t1"], (a["read1"], a["t1"], t)
     # Never over a video, and not over a slide with an article of its own.
     video = hook[:2] + [{"id": "vi_1", "kind": "video", "t0": 4.2, "t1": 20.0}]
     assert mod.article_runtime(P(), video)[0]["t1"] == 4.2, "it does not cover a video slide"
     # A slide long enough keeps its own time.
     long = [{"id": "s02", "kind": "slide", "t0": 2.0, "t1": 16.0}]
     assert mod.article_runtime(P(), long)[0]["t1"] == 16.0
+    assert mod.article_runtime(P(), long)[0]["read1"] < 16.0, "on a long slide it has been read well before the slide ends"
     rt = (ROOT / "scriptcraft-app-v3" / "static" / "explainer" / "runtime.js").read_text(encoding="utf-8")
     for needle in ("pens[p].setAttribute('stroke-opacity', '0.36');", "clamp((t - (+ln.t)) / (+a.stroke || 1.15), 0, 1)",
                    "var carried = !!(a && a.own1 != null && t >= +a.own1);", "clamp(((+a.t1) - t) / 0.4, 0, 1)"):

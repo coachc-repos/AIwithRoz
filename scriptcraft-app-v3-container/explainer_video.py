@@ -4846,7 +4846,8 @@ def apply_bookends(compiled: dict, *, intro: Optional[dict] = None, end: Optiona
     ids = [s["id"] for s in real]
     intro_dur = bookend_duration(intro)
     end_dur = bookend_duration(end) if at_end else 0.0
-    videos = [v for v in inserts or [] if float(v.get("dur") or 0) > 0.001 and v.get("after") in ids]
+    videos = [v for v in inserts or [] if float(v.get("dur") or 0) > 0.001
+              and (v.get("after") in ids or v.get("after") == INSERT_START)]
     try:
         cred_dur = float((credibility or {}).get("dur") or 0)
     except (TypeError, ValueError):
@@ -4863,7 +4864,9 @@ def apply_bookends(compiled: dict, *, intro: Optional[dict] = None, end: Optiona
     narr_end = float(compiled.get("end") or real[-1]["t1"])
 
     def cut_after(k: int) -> float:
-        """Where the narration stops after slide k (narration time)."""
+        """Where the narration stops after slide k (narration time); k -1: before the first slide."""
+        if k < 0:
+            return float(real[0]["t0"])
         if k + 1 >= len(real):
             return float(real[k]["t1"])
         nxt = real[k + 1]
@@ -4882,7 +4885,8 @@ def apply_bookends(compiled: dict, *, intro: Optional[dict] = None, end: Optiona
         holds.append({"k": anchor, "kind": "intro", "id": INTRO_ID, "dur": intro_dur,
                       "label": (intro or {}).get("label") or "Intro"})
     for v in videos:
-        holds.append({"k": ids.index(v["after"]), "kind": "video", "id": str(v["id"]), "dur": float(v["dur"]),
+        holds.append({"k": -1 if v["after"] == INSERT_START else ids.index(v["after"]),
+                      "kind": "video", "id": str(v["id"]), "dur": float(v["dur"]),
                       "label": v.get("label") or "Video", "ikind": v.get("kind") or "video",
                       "section": v.get("section"), "spoken": ((v.get("talk") or {}).get("text") or "")[:500],
                       "host": v.get("host") if v.get("kind") == "slide" else None, "role": v.get("role") or ""})
@@ -4893,7 +4897,8 @@ def apply_bookends(compiled: dict, *, intro: Optional[dict] = None, end: Optiona
         first = i == 0 or holds[i - 1]["k"] != h["k"]
         last = i + 1 == len(holds) or holds[i + 1]["k"] != h["k"]
         new = h.get("ikind") == "slide"      # a new slide: a sentence break, not a video's beat
-        h["beat_in"] = round(min(b_in, INSERT_SLIDE_BEAT_IN) if new else b_in, 3) if inner and first else 0.0
+        # (nothing is said before a video at the very beginning: no beat of silence before it)
+        h["beat_in"] = round(min(b_in, INSERT_SLIDE_BEAT_IN) if new else b_in, 3) if inner and first and h["k"] >= 0 else 0.0
         h["beat_out"] = round(min(b_out, INSERT_SLIDE_BEAT_OUT) if new else b_out, 3) if inner and last else 0.0
         h["total"] = round(h["dur"] + h["beat_in"] + h["beat_out"], 3)
     hook_end = next((h["cut"] for h in holds if h["kind"] == "intro"), float(real[anchor]["t1"]))
@@ -4933,7 +4938,8 @@ def apply_bookends(compiled: dict, *, intro: Optional[dict] = None, end: Optiona
         for j in range(k + 1, len(real)):
             moved[j] += total
         html = _shift_times_in_html(html, set(ids[k + 1:]), total)
-        windows = _shift_windows(windows, h["cut"] + before, total, seam=float(real[k]["t1"]) + before)
+        windows = _shift_windows(windows, h["cut"] + before, total,
+                                 seam=(float(real[k]["t1"]) if k >= 0 else h["cut"]) + before)
         before += total
     for j, slide in enumerate(real):
         if moved[j]:
@@ -4944,9 +4950,10 @@ def apply_bookends(compiled: dict, *, intro: Optional[dict] = None, end: Optiona
     # video slide.
     for k in sorted({h["k"] for h in holds}):
         at_k = [h for h in holds if h["k"] == k]
-        t1 = round(win[at_k[0]["id"]]["wall0"], 3)
-        real[k]["t1"] = t1
-        html = _set_section_time(html, ids[k], "data-t1", t1)
+        if k >= 0:
+            t1 = round(win[at_k[0]["id"]]["wall0"], 3)
+            real[k]["t1"] = t1
+            html = _set_section_time(html, ids[k], "data-t1", t1)
         if k + 1 < len(real):
             t0 = round(win[at_k[-1]["id"]]["wall1"], 3)
             real[k + 1]["t0"] = t0
@@ -4973,36 +4980,39 @@ def apply_bookends(compiled: dict, *, intro: Optional[dict] = None, end: Optiona
                           "w": host["w"], "h": host["h"], "at": at,
                           "t0": round(g["wall0"], 3), "t1": round(g["wall1"], 3)})
     compiled["insert_hosts"] = ins_hosts
-    out = []
+    def hold_slide(h: dict) -> dict:
+        """The slide of a hold (a bookend, a video slide, a new slide), in its window."""
+        g = win[h["id"]]
+        syn = _synthetic(h["kind"], g["wall0"], g["wall1"], h["label"],
+                         sid=h["id"] if h["kind"] in ("video", "credibility") else "")
+        if h["kind"] == "video":
+            syn["lead"], syn["trail"] = h["beat_in"], h["beat_out"]
+            if h.get("section") and h.get("ikind") != "slide":     # 🎙️ a scene from its clip's words
+                syn["voice"] = "clip"
+        if h.get("ikind") == "slide":       # a new slide: a slide, with its words as its talk track
+            sec = h.get("section") or {}
+            if h.get("role"):
+                syn["role"] = h["role"]
+            warns = [w for w in (sec.get("warnings") or []) if not w.get("pacing")]
+            syn.update(kind=sec.get("kind") or "slide", media=False, new_slide=True,
+                       made=bool(sec.get("made")), spoken=h.get("spoken") or "",
+                       warnings=warns)
+            if h.get("role") == _cred.CREDIBILITY_ROLE:
+                syn["kind"] = _cred.CREDIBILITY_KIND
+                syn["new_slide"] = False
+                syn["idea"] = (h.get("spoken") or syn.get("idea") or "")[:200]
+                syn["warnings"] = [w for w in warns if not w.get("pacing")]
+        return syn
+
+    # What plays before the first slide (a video at the very beginning) comes first.
+    out = [hold_slide(h) for h in holds if h["k"] < 0]
     for j, slide in enumerate(real):
         out.append(slide)
-        for h in holds:
-            if h["k"] == j:
-                g = win[h["id"]]
-                syn = _synthetic(h["kind"], g["wall0"], g["wall1"], h["label"],
-                                 sid=h["id"] if h["kind"] in ("video", "credibility") else "")
-                if h["kind"] == "video":
-                    syn["lead"], syn["trail"] = h["beat_in"], h["beat_out"]
-                    if h.get("section") and h.get("ikind") != "slide":     # 🎙️ a scene from its clip's words
-                        syn["voice"] = "clip"
-                if h.get("ikind") == "slide":       # a new slide: a slide, with its words as its talk track
-                    sec = h.get("section") or {}
-                    if h.get("role"):
-                        syn["role"] = h["role"]
-                    warns = [w for w in (sec.get("warnings") or []) if not w.get("pacing")]
-                    syn.update(kind=sec.get("kind") or "slide", media=False, new_slide=True,
-                               made=bool(sec.get("made")), spoken=h.get("spoken") or "",
-                               warnings=warns)
-                    if h.get("role") == _cred.CREDIBILITY_ROLE:
-                        syn["kind"] = _cred.CREDIBILITY_KIND
-                        syn["new_slide"] = False
-                        syn["idea"] = (h.get("spoken") or syn.get("idea") or "")[:200]
-                        syn["warnings"] = [w for w in warns if not w.get("pacing")]
-                out.append(syn)
+        out.extend(hold_slide(h) for h in holds if h["k"] == j)
     if end_dur:
         out.append(_synthetic("end", picture_before_end, picture_before_end + end_dur,
                               (end or {}).get("label") or "End clip"))
-    compiled["html"] = _video_sections(html, [(ids[h["k"]], h["id"], win[h["id"]],
+    compiled["html"] = _video_sections(html, [(ids[h["k"]] if h["k"] >= 0 else INSERT_START, h["id"], win[h["id"]],
                                                (h.get("section") or {}).get("html") or "",
                                                win[h["id"]]["wall0"] + h["beat_in"]) for h in holds
                                               if h["kind"] in ("video", "credibility")])
@@ -5038,13 +5048,21 @@ def _video_sections(html: str, placed: list) -> str:
         after, vid, window = item[:3]
         own = item[3] if len(item) > 3 else ""
         talk0 = float(item[4]) if len(item) > 4 else float(window["wall0"])
-        at = next((i for i, part in enumerate(parts) if re.search(r'(?<![\w-])id="' + re.escape(after) + '"', part[:400])), None)
+        if after == INSERT_START:
+            # Before the first slide: after whatever stands before the first section.
+            at = 0 if parts and not parts[0].lstrip().startswith("<section") else -1
+            if at < 0:
+                parts.insert(0, "")
+                at = 0
+        else:
+            at = next((i for i, part in enumerate(parts) if re.search(r'(?<![\w-])id="' + re.escape(after) + '"', part[:400])), None)
         if at is None:
             continue
         while at + 1 < len(parts) and is_done(parts[at + 1]):
             at += 1                                   # after the video slides already put there
         done.add(vid)
-        m = re.search(r'data-sidx="(-?\d+)"', parts[at][:600])
+        # (a video before the first slide belongs to the first slide's section of the video)
+        m = re.search(r'data-sidx="(-?\d+)"', (parts[at] if after != INSERT_START or at > 0 else (parts[1] if len(parts) > 1 else ""))[:600])
         if own:
             # A new slide: its section, its cues moved from its talk track's clock to
             # the video's, shown for the whole pause.
@@ -5073,6 +5091,10 @@ def _video_sections(html: str, placed: list) -> str:
 # where the voice ends if it is longer.
 # ---------------------------------------------------------------------------
 INSERT_SOUNDS = ("clip", "talk")
+# At the very beginning (user, 2026-12-04: "I need to be able to add ... a video slide at the very
+# beginning ... before the very first scene even starts"): `after` set to this instead of a slide's id.
+# The video (or new slide) plays first, the narration waits, then the first scene comes up.
+INSERT_START = "@start"
 # A new slide (kind "slide", user 2026-11-28): instead of a clip, a slide Claude
 # makes from the words the user types for it, read by their voice as its talk
 # track; the narration waits for it the same way. Until Claude has made it, it
@@ -5133,7 +5155,7 @@ def insert_add(project: "Project", after: str, clip_id: str = "", *, known: Opti
     """A video slide after slide `after`, playing clip `clip_id` with its own
     sound; or (kind "slide") a new slide made from `text`, read by the voice."""
     after = (after or "").strip()
-    if known is not None and after not in known:
+    if known is not None and after not in known and after != INSERT_START:
         raise InsertError("That slide is not in this version.")
     kind = kind if kind in INSERT_KINDS else "video"
     if kind == "video" and not _ready_clip(project, clip_id):
@@ -9009,6 +9031,11 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
             # 3D scenes are whole worlds the camera flies into.
             whole = [[float(compiled.get("start") or 0.0), float(compiled.get("end") or compiled.get("duration") or 0.0)]]
             film_cfg["flat"] = spans_minus(whole, [[sc["t0"], sc["t1"]] for sc in built3d])
+        if articles:
+            # An article on a 3D scene's slide: a sheet standing in the scene (Model world), or flat
+            # in its spot in front of the 3D picture; never on the slide board, which is away then.
+            import explainer_scenes3d as _s3d
+            built3d, articles = _s3d.stand_articles(built3d, articles, look == "model-world")
         film_cfg["scenes"] = built3d
         film_cfg["props"] = list(props3d or [])
         # Meshy models these scenes stand (explainer_models3d), each carried once.
@@ -10548,7 +10575,8 @@ def write_insert_slide(project: Project, client, cancel, status, log, *, iid: st
     sub = rec.get("role") == SUBSCRIBE_ROLE
     if sub:
         after = project.compile().get("subscribe_after") or after
-    i = next((k for k, sec in enumerate(current) if sec["id"] == after), None)
+    at_start = after == INSERT_START                 # a new slide at the very beginning: nothing before it
+    i = -1 if at_start else next((k for k, sec in enumerate(current) if sec["id"] == after), None)
     if i is None:
         raise RuntimeError(f"Slide {after} is not in this version.")
     compiled = project.compile()
@@ -10558,7 +10586,8 @@ def write_insert_slide(project: Project, client, cancel, status, log, *, iid: st
     first = " ".join(text.split()[:6])
     parts = [
         "TASK: WRITE ONE NEW SLIDE",
-        f"The user is adding a slide right after {after}. Its words below are NOT in the narration: the user's "
+        f"The user is adding a slide {'at the very beginning, before the first slide' if at_start else 'right after ' + after}. "
+        "Its words below are NOT in the narration: the user's "
         "voice reads them as a separate track while the narration waits, then the narration goes on with the "
         "slide after it. Make the slide that shows these words, like the deck's other slides: a slide, or an "
         "illustrated scene (data-kind=\"scene\") when the words describe a situation better shown than listed.",
@@ -10585,12 +10614,12 @@ def write_insert_slide(project: Project, client, cancel, status, log, *, iid: st
          "- No presenter on this slide (no data-host). Keep it about these words only."),
         "Start your reply with one line: CHANGES: one sentence on the slide. Then the <section>.",
         "",
-        f"=== The slide before it ({after}):\n" + current[i]["raw"],
-    ]
+    ] + ([] if at_start else [f"=== The slide before it ({after}):\n" + current[i]["raw"]])
     if i + 1 < len(current):
         parts.append(f"\n=== The slide after it ({current[i + 1]['id']}):\n" + current[i + 1]["raw"])
     blocks = _context_blocks(project, timeline) + [_plan_block(project, "CURRENT SLIDES\n" + index)]
-    status("newslide", f"{MODEL_LABEL} is making the new slide after {after}…", 0.2)
+    where = "at the very beginning" if at_start else f"after {after}"
+    status("newslide", f"{MODEL_LABEL} is making the new slide {where}…", 0.2)
 
     def prog(t):
         if t.startswith("__retry__"):
@@ -10606,8 +10635,8 @@ def write_insert_slide(project: Project, client, cancel, status, log, *, iid: st
     insert_set_html(project, iid, sec["raw"])
     m = re.search(r"CHANGES:\s*(.+)", res["text"].split("<section", 1)[0])
     summary = m.group(1).strip()[:300] if m else ""
-    log(f"📝 New slide {iid} after {after} made (${usage_cost(res['usage']):.2f})" + (f": {summary}" if summary else ""))
-    return {"message": f"The new slide after {after} is ready." + (f" {summary}" if summary else "")}
+    log(f"📝 New slide {iid} {where} made (${usage_cost(res['usage']):.2f})" + (f": {summary}" if summary else ""))
+    return {"message": f"The new slide {where} is ready." + (f" {summary}" if summary else "")}
 
 
 def run_create(project: Project, client, *, audio_src: Path, spoken_text: str, eleven_key: str,

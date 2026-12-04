@@ -2391,7 +2391,18 @@
     var DENSE_X = 0.8, DENSE_Z = 0.85;           // the things stand closer together than Claude placed them
     var MW_THING = 1.3, MW_GRAPHIC = 0.78;       // and larger, so a place is full (user: "small, hard to read, barren")
     var MW_WIDE = 2.6;                           // but none wider than this on its plate
-    var MW_PRINT = { sheet: 1, newspaper: 1, calendar: 1, whiteboard: 1, chart: 1, scoreboard: 1 };   // printed and drawn things read as things
+    var ART3D = {}, ART_TEX = {}, ART_INK = 0.55;      // (how strong the highlighter's tint is)
+    (CFG.articles || []).forEach(function (a) { if (a && a.in3d) ART3D[a.id] = a; });
+    // An even hand, as on the flat sheet: each band starts and ends gently.
+    function setMarks(made, t) {
+        made.marks.forEach(function (k) {
+            var p = clamp((t - k.t) / made.stroke, 0, 1);
+            p = p * p * (3 - 2 * p);
+            k.m.visible = p > 0.001;
+            k.m.scale.x = Math.max(0.0001, k.w * p);
+        });
+    }
+    var MW_PRINT = { sheet: 1, newspaper: 1, calendar: 1, whiteboard: 1, chart: 1, scoreboard: 1, article: 1 };   // printed and drawn things read as things
     var MW_EL = 0.56;                            // the camera looks down on the plate: things in depth fill the frame
     // The places are furniture in a room (user, 2026-12-04: "If this is going to be a desk, it should have
     // like an edge or a shadow or a chair that kind of moves by, or legs of the desk itself, or some
@@ -4012,6 +4023,45 @@
             box(0.62, 0.06, 0.34, 0x5b6578, 0, 0.03, -0.1, g);
             return { g: g };
         },
+        // The user's article page, standing in the place like a printed sheet (user, 2026-12-04: over a
+        // 3D scene "the article is not on the desk, there is no highlighting and just floats there").
+        // The real page, its own shape, large enough to read, leaning on a stand; each chosen line has
+        // a highlighter band lying on the paper, drawn across at its time (made.marks: setMarks).
+        article: function (o) {
+            var a = ART3D[o.art] || {}, g = new T.Group();
+            var asp = clamp((+a.w || 1100) / Math.max(1, +a.h || 1500), 0.45, 1.9);
+            var H = asp >= 1 ? 1.9 : 2.5, W = H * asp;
+            if (W > 2.9) { W = 2.9; H = W / asp; }
+            var page = new T.Group();
+            page.position.set(0, H / 2 + 0.05, 0);
+            page.rotation.x = -0.13;
+            var back = box(W + 0.04, H + 0.04, 0.012, 0xe9e6de, 0.03, -0.03, -0.02, page);
+            back.rotation.z = 0.02;
+            box(W + 0.04, H + 0.04, 0.016, 0xfbfaf6, 0, 0, 0, page);
+            if (a.src && !ART_TEX[a.id]) {
+                ART_TEX[a.id] = picTex(a.src);
+                ART_TEX[a.id].anisotropy = 8;
+            }
+            plate(W, H, ART_TEX[a.id] || picTex(''), 0, 0, 0.0095, page);
+            // The highlighter lets the letters through: it tints the paper, like the flat sheet's band.
+            var ink = new T.Color(a.accent || '#f5b83d').lerp(new T.Color('#ffffff'), 1 - ART_INK);
+            var mat = new T.MeshBasicMaterial({ color: ink, blending: T.MultiplyBlending, transparent: true, depthWrite: false,
+                                                toneMapped: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+            var marks = (a.lines || []).map(function (ln) {
+                var geo = new T.PlaneGeometry(1, 1);
+                geo.translate(0.5, 0, 0);                      // it grows from its left end
+                var m = new T.Mesh(geo, mat), lh = Math.max(0.011, (+ln.h || 0.014) * 1.12);
+                m.position.set(-W / 2 + (+ln.x || 0) * W - 0.012 * W, H / 2 - ((+ln.y || 0) + (+ln.h || 0) / 2) * H, 0.0125);
+                m.scale.set(0.0001, lh * H, 1);
+                m.visible = false;
+                m.renderOrder = 2;
+                page.add(m);
+                return { m: m, t: +ln.t || 0, w: (Math.max(0.02, +ln.w || 0) + 0.024) * W };
+            });
+            g.add(page);
+            box(Math.min(0.9, W * 0.5), 0.06, 0.34, 0x5b6578, 0, 0.03, -0.1, g);
+            return { g: g, marks: marks, stroke: +a.stroke || 1.15, page: { W: W, H: H, y: H / 2 + 0.05, lean: 0.13 } };
+        },
         // A newspaper front page, typeset by the app (user, 2026-12-03: the modelled one's headline
         // was "mangled"): its headline, 1 to 3 words, across the page.
         newspaper: function (o) {
@@ -4746,9 +4796,11 @@
     // road ... under the objects, not in front of it, taking more space ... not so bright ... kind
     // of subtle"). A sidewalk runs under every place's line of things and on, in a bend, to the
     // next place: kerbs along its edges, slab joints across it and a faint chevron on every other
-    // slab, pointing the way the story goes. It is a quiet tone of the ground it lies on; the
-    // part the story has not reached yet is fainter still.
-    var ROAD_W = 3.0, ROAD_SLAB = 1.25, ROAD_SEG = 1.25, ROAD_END = 0.9;
+    // slab, pointing the way the story goes. It is a quiet tone of the ground it lies on, the
+    // same from end to end: it does not light up as the story goes along it (user, 2026-12-04:
+    // "the path doesn't need to highlight where it is going - the path alone is enough as it is
+    // distracting").
+    var ROAD_W = 3.0, ROAD_SLAB = 1.25, ROAD_SEG = 1.25, ROAD_END = 0.9, ROAD_TONE = 0.7;
     var PATH = { dashes: [], table: [], len: 0, mats: {} };
     function roadMats(setting) {
         var light = setting === 'night' || setting === 'desk';      // a pale walk on a dark ground, a dark one on a pale ground
@@ -4779,17 +4831,15 @@
         tex.wrapT = T.RepeatWrapping;
         tex.anisotropy = 8;
         tex.needsUpdate = true;
-        var mk = function (op) {
-            return new T.MeshBasicMaterial({ map: tex, transparent: true, opacity: op, depthWrite: false, toneMapped: false,
-                                             polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
-        };
-        return (PATH.mats[key] = { done: mk(1), ahead: mk(0.5) });
+        return (PATH.mats[key] = new T.MeshBasicMaterial({ map: tex, transparent: true, opacity: ROAD_TONE, depthWrite: false,
+                                                           toneMapped: false, polygonOffset: true, polygonOffsetFactor: -1,
+                                                           polygonOffsetUnits: -1 }));
     }
     function buildPath() {
         var total = 0, withWay = function (pl) { return pl && pl.set && pl.way && pl.way.length; };
         PLACES.forEach(function (pl, n) {
             if (!withWay(pl)) return;
-            var W = pl.w, next = PLACES[n + 1], prev = PLACES[n - 1], mats = roadMats(pl.setting), i;
+            var W = pl.w, next = PLACES[n + 1], prev = PLACES[n - 1], mat = roadMats(pl.setting), i;
             // Its centre line: straight under the things, then a bend over to the next place's line
             // (the next plate stands a step back). The bend's far end lies on the next plate.
             var xs = withWay(prev) ? -W / 2 + ROAD_END : -W / 2 + 0.06, xe = withWay(next) ? W / 2 - ROAD_END : W / 2 - 0.06;
@@ -4809,7 +4859,7 @@
             var len = lens[lens.length - 1], g = new T.Group();
             g.position.y = 0.008;                           // on the plate, under the things' shadows
             pl.set.add(g);
-            // In stretches a slab long, so the part ahead of the story can be fainter.
+            // In stretches a slab long.
             var from = 0;
             while (from < pts.length - 1) {
                 var to = from + 1;
@@ -4827,10 +4877,10 @@
                 geo.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
                 geo.setAttribute('uv', new T.Float32BufferAttribute(uv, 2));
                 geo.setIndex(idx);
-                var m = new T.Mesh(geo, mats.ahead);
+                var m = new T.Mesh(geo, mat);
                 m.renderOrder = 1;
                 g.add(m);
-                PATH.dashes.push({ m: m, s: total + (lens[from] + lens[to]) / 2, done: mats.done, ahead: mats.ahead });
+                PATH.dashes.push({ m: m, s: total + (lens[from] + lens[to]) / 2 });
                 from = to;
             }
             // When the story reaches each thing, and how far along the walk that is.
@@ -4865,11 +4915,6 @@
         var sum = 0, wsum = 0;
         for (var i = -4; i <= 4; i++) { var w = 5 - Math.abs(i); sum += w * pathRaw(t + i * 0.12); wsum += w; }
         return sum / wsum;
-    }
-    function updatePath(t) {
-        if (!PATH.len) return;
-        var S = pathAt(t) + ROAD_SEG;                        // the walk is clear a slab ahead of the story
-        PATH.dashes.forEach(function (d) { d.m.material = d.s <= S ? d.done : d.ahead; });
     }
     window.__s3dPath = function (t) { return PATH.len ? [pathAt(t), PATH.len, PATH.dashes.length, PATH.sway || 0] : null; };
     // The layout, for the checks: each place's line of things, in order.
@@ -4973,6 +5018,7 @@
                 var carrying = mode === 'live' && it.carry && d.cutIn != null && t < d.cutIn + carryS;
                 it.holder.visible = (it.pre || t >= te - 0.02 || (it.carry && d.cutIn != null && t >= d.cutIn)) && !gone;
                 if (!it.holder.visible) return;
+                if (it.made.marks) setMarks(it.made, t);
                 if (carrying) {
                     // On its way over from the scene before, facing where it goes.
                     var A = d.joinIn, src = it.carry, uu = ease(t, d.cutIn, d.cutIn + carryS);
@@ -5247,6 +5293,31 @@
     function stopPose(d, st) {
         var sp = stage.spot, shot = st.shot || 'wide';
         var sc = SET_CAM[(d.place && d.place.setting) || ''] || CAM_PLAIN;
+        if (shot === 'read') {
+            // An article page: almost straight on and close, so its lines can be read; it holds still.
+            var ry = sp.yaw + MW_YAW * 0.45, rb = d.sc.box, ra = rb && rb.length === 4 ? rb[2] / Math.max(1, rb[3]) : 16 / 9;
+            d.root.updateMatrixWorld(true);
+            var it0 = st.items[0], pg = it0.made.page, tanv = Math.tan(stage.fov * Math.PI / 360);
+            if (st.band && pg) {
+                // Its lines being highlighted: the page as wide as the frame (the text large), the
+                // lines in the middle. Where the page RESTS, not where this frame's entrance has it.
+                var at = function (fx, fy) {
+                    var yl = (0.5 - fy) * pg.H, k = it0.p0.size;
+                    return d.root.localToWorld(new T.Vector3(it0.p0.x + (fx - 0.5) * pg.W * k,
+                                                             it0.p0.lift + (pg.y + yl * Math.cos(pg.lean)) * k,
+                                                             it0.p0.z - yl * Math.sin(pg.lean) * k));
+                };
+                var wide = at(0, 0.5).distanceTo(at(1, 0.5)), tall = at(0.5, st.band[0]).distanceTo(at(0.5, st.band[1]));
+                var whole = at(0.5, 0).distanceTo(at(0.5, 1));
+                var need = Math.max(wide / 2 / (tanv * ra * READ_WIDE), (tall / 2 + 0.05 * whole) / (tanv * 0.8));
+                // Never past the page's own top or bottom edge.
+                var half = need * tanv / whole, cy = (st.band[0] + st.band[1]) / 2;
+                cy = half >= 0.5 ? 0.5 : clamp(cy, half * 0.86, 1 - half * 0.86);
+                return { target: at(0.5, cy), dist: Math.min(need, whole / 2 / (tanv * FIT_V * READ_FIT)), el: READ_EL, yaw: ry, drop: 0, still: true };
+            }
+            var rf = fitPose(d, st.items, ry, READ_EL, ra, true);
+            if (rf) return { target: rf.target, dist: rf.dist * READ_FIT, el: READ_EL, yaw: ry, drop: 0.012, still: true };
+        }
         var el = shot === 'hero' ? 0.3 : shot === 'close' ? Math.min(0.46, sc.el) : shot === 'top' ? 0.82 : sc.el;
         var yaw = sp.yaw + MW_YAW, b = d.sc.box, asp = b && b.length === 4 ? b[2] / Math.max(1, b[3]) : 16 / 9;
         d.root.updateMatrixWorld(true);
@@ -5265,6 +5336,45 @@
     // with the window, so position and speed never jump, however short the beats are. The slow
     // push and drift inside a shot go through the same average.
     var CAM_SMOOTH = 1.1;
+    var READ_EL = 0.2, READ_FIT = 0.9;           // an article's shot: nearly level with the page, the page filling the height
+    var READ_WIDE = 0.62, READ_NEAR = 0.2;        // on its lines: the page this much of the frame's width; lines this near (of the page's height) share a shot
+    // An article page that stands in the run: the camera goes to it when it comes and stays until it
+    // has been read (its highlights, a pause, time to read), over the beats that follow in its place.
+    // The shots under that stretch give way; the glide in and out is the same smooth average.
+    function readHolds(first, segs) {
+        if (!segs.length) return segs;
+        var end = segs[segs.length - 1].t1;
+        for (var x = first; x; x = x.joinOut) {
+            x.items.forEach(function (it) {
+                var a = it.o.kind === 'article' && !it.carry ? ART3D[it.o.art] : null;
+                if (!a) return;
+                var h0 = Math.max(+a.t0 || 0, x.cutIn != null ? x.cutIn : x.sc.t0), h1 = Math.min(end, +a.read1 || +a.t1 || 0);
+                if (!(h1 > h0 + 0.5)) return;
+                var out = [];
+                segs.forEach(function (g) {
+                    if (g.t1 <= h0 || g.t0 >= h1) { out.push(g); return; }
+                    if (g.t0 < h0 - 0.01) out.push({ d: g.d, st: g.st, t0: g.t0, t1: h0 });
+                    if (g.t1 > h1 + 0.01) out.push({ d: g.d, st: g.st, t0: h1, t1: g.t1 });
+                });
+                // One shot per group of lines that are near each other on the page, in the order they are
+                // highlighted: the camera moves down the page with the marker. No lines: the whole page.
+                var groups = [];
+                (a.lines || []).slice().sort(function (p, q) { return p.t - q.t; }).forEach(function (ln) {
+                    var y0 = +ln.y || 0, y1 = y0 + (+ln.h || 0), g = groups[groups.length - 1];
+                    if (g && Math.max(y1, g.y1) - Math.min(y0, g.y0) <= READ_NEAR) { g.y0 = Math.min(g.y0, y0); g.y1 = Math.max(g.y1, y1); }
+                    else groups.push({ t: +ln.t || 0, y0: y0, y1: y1 });
+                });
+                if (!groups.length) out.push({ d: x, st: { t: h0, items: [it], shot: 'read' }, t0: h0, t1: h1 });
+                groups.forEach(function (g, i) {
+                    var g0 = i ? clamp(g.t - 0.7, h0, h1) : h0, g1 = groups[i + 1] ? clamp(groups[i + 1].t - 0.7, h0, h1) : h1;
+                    if (g1 > g0 + 0.05) out.push({ d: x, st: { t: g0, items: [it], shot: 'read', band: [g.y0, g.y1] }, t0: g0, t1: g1 });
+                });
+                out.sort(function (p, q) { return p.t0 - q.t0; });
+                segs = out;
+            });
+        }
+        return segs;
+    }
     function camRun(d) {
         if (d.run) return d.run;
         var first = d, segs = [], x;
@@ -5277,6 +5387,7 @@
                 if (t1 > t0 + 0.01) segs.push({ d: x, st: stop, t0: t0, t1: t1 });
             });
         }
+        segs = readHolds(first, segs);
         for (x = first; x; x = x.joinOut) x.run = segs;
         return segs;
     }
@@ -5295,8 +5406,8 @@
             if (w <= 1e-6) continue;
             var P = g.st.pose || (g.st.pose = stopPose(g.d, g.st));
             var bu = clamp((t - g.t0) / Math.max(0.8, g.t1 - g.t0), 0, 1);
-            tx += w * (P.target.x + 0.3 * sp.s * bu); ty += w * P.target.y; tz += w * P.target.z;
-            dist += w * P.dist * (1 - 0.04 * bu); el += w * P.el; yaw += w * P.yaw; drop += w * P.drop;
+            tx += w * (P.target.x + (P.still ? 0 : 0.3 * sp.s * bu)); ty += w * P.target.y; tz += w * P.target.z;
+            dist += w * P.dist * (1 - (P.still ? 0.02 : 0.04) * bu); el += w * P.el; yaw += w * P.yaw; drop += w * P.drop;
             wsum += w;
         }
         if (!(wsum > 0)) return { eye: stage.cam.position.clone(), at: d.root.position.clone() };
@@ -5308,6 +5419,18 @@
         var target = new T.Vector3(tx, ty - drop * dist, tz);           // the things sit above the caption (lower on a desk: its front shows)
         return { eye: new T.Vector3(target.x + dist * Math.sin(yaw) * Math.cos(el), target.y + dist * Math.sin(el),
                                     target.z + dist * Math.cos(yaw) * Math.cos(el)), at: target };
+    }
+    // How much of the camera at time t is an article's reading shot: 0..1.
+    function readShare(d, t) {
+        if (!d || !d.place) return 0;
+        var segs = camRun(d), n = segs.length, sum = 0, all = 0;
+        for (var i = 0; i < n; i++) {
+            var w = (i === n - 1 ? 1 : camCdf(segs[i].t1, t)) - (i === 0 ? 0 : camCdf(segs[i].t0, t));
+            if (w <= 1e-6) continue;
+            all += w;
+            if (segs[i].st.shot === 'read') sum += w;
+        }
+        return all > 0 ? sum / all : 0;
     }
     // The camera at time t of the scene playing then, for the checks: [eye x, y, z, at x, y, z] or null.
     window.__s3dCamera = function (t) {
@@ -5692,7 +5815,6 @@
         animateStage(t, dive, cur ? cur.w * (1 - dive) : 0);
         animateDioramas(t, cur);
         showPlaces();
-        if (LOOK === 'model-world') updatePath(t);
         var cam = stageCamera(t, dive, cur);
         var rw = Math.max(2, Math.round(VIEW[2])), rh = Math.max(2, Math.round(VIEW[3]));
         if (boxed) {
@@ -5739,7 +5861,8 @@
         if (LOOK === 'tilt' && !boxed) stageBlur(ctx, pack.gl, [[0, 110, 16], [930, 150, 22]], dive);
         if (LOOK === 'tabletop' && !boxed) stageBlur(ctx, pack.gl, [[0, 70, 8], [1010, 70, 10]], dive);
         if (LOOK === 'model-world') {
-            if (!boxed) stageBlur(ctx, pack.gl, [[0, 120, 7], [960, 120, 9]], dive);
+            // (no soft edges while the camera reads an article page: they blurred its top and bottom lines)
+            if (!boxed) stageBlur(ctx, pack.gl, [[0, 120, 7], [960, 120, 9]], Math.max(dive, cur ? readShare(cur.d, t) : 0));
             updateModelCorner(t, dive);
         }
         var m = surfaceMatrix(cam, dive >= 0.999);

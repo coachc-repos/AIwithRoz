@@ -13417,7 +13417,8 @@ def explainer_insert(pid):
             kind = "slide" if data.get("kind") == "slide" else "video"
             rec = _xv.insert_add(p, str(data.get("after") or ""), str(data.get("clip") or ""), known=known,
                                  kind=kind, text=str(data.get("text") or ""))
-            _xv_log(("📝 New slide" if kind == "slide" else "🎬 Video slide") + f" added after {rec['after']}")
+            _xv_log(("📝 New slide" if kind == "slide" else "🎬 Video slide")
+                    + (" added at the very beginning" if rec["after"] == _xv.INSERT_START else f" added after {rec['after']}"))
             return jsonify({"success": True, **_xv_state(p), "insert_id": rec["id"]})
         elif action == "host":
             # Where a new slide's presenter goes ("" for none).

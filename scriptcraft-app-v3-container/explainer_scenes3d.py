@@ -238,7 +238,8 @@ def _photo_ids(project) -> set:
 
 
 def _article_ids(project) -> set:
-    """Slides that show an article page: always a slide (its lines are drawn on it)."""
+    """Slides that show an article page. Claude does not turn one into a 3D scene on its own
+    outside Model world; where it is one, the page stands in the scene (stand_articles)."""
     raw = project.data.get("articles") or []
     if isinstance(raw, dict):
         raw = raw.get("items") or []
@@ -330,6 +331,64 @@ def scene_sources(project, n: Optional[int] = None) -> dict:
             for s in xv.split_sections(project.composition(n)) if s["id"] in kinds}
 
 
+ARTICLE_KIND = "article"
+
+
+def stand_articles(scenes: list, articles: list, model_world: bool = True) -> tuple:
+    """An article page on a slide that plays as a 3D scene (user, 2026-12-04: "the article is not on
+    the desk, there is no highlighting and just floats there"). The slide board is away in the
+    world then, so the page cannot lie on it.
+
+    Model world, no spot picked: the page is a THING in the scene. It stands on the place like a
+    printed sheet (kit kind "article": the real page, its own shape), stays there through the
+    place's next beats, its lines are highlighted on it at their times and the camera stays on it
+    until it has been read (`read1`). Its article is marked "in3d": the page draws no flat sheet.
+
+    In a spot (📐 Arrange), or in another 3D look: it lies flat in the frame, in its spot, in front
+    of the 3D picture ("free"), with its highlights, like a picture or a clip in a spot.
+
+    Returns (scenes, articles), both new lists; `scenes` are the scenes that play (page_html's)."""
+    scenes = [dict(sc) for sc in scenes or []]
+    by_id = {sc.get("id"): i for i, sc in enumerate(scenes)}
+    out = []
+    for a in articles or []:
+        i = by_id.get(a.get("slide"))
+        if i is None:
+            out.append(a)
+            continue
+        if a.get("box") or not model_world:
+            out.append({**a, "free": True})
+            continue
+        sc = scenes[i]
+        objs = [dict(o) for o in sc.get("objects") or []]
+        t0 = float(sc.get("t0") or 0)
+        # After the scene's own things in the line (they share its start in a short scene).
+        x = max([float(o.get("x") or 0) for o in objs] or [0.0]) + 2.0
+        thing = {"key": f"article:{a.get('id')}", "kind": ARTICLE_KIND, "art": a.get("id"), "x": round(x, 2), "z": 0,
+                 "lift": 0, "size": 1, "turn": 0, "color": "", "label": "", "text": "", "logo": "", "shape": "",
+                 "enter": "", "loop": "", "t": round(t0, 3)}
+        objs.append(thing)
+        scenes[i] = {**sc, "objects": objs}
+        # It stays where it stands through the place's next beats (a thing the next beat does not
+        # keep shrinks away as that beat starts).
+        j, end = i, float(sc.get("t1") or 0)
+        while j + 1 < len(scenes):
+            nxt = scenes[j + 1]
+            if abs(float(nxt.get("t0") or 0) - end) >= 0.25 or (nxt.get("place") or nxt.get("id")) != (sc.get("place") or sc.get("id")):
+                break
+            more = [dict(o) for o in nxt.get("objects") or []]
+            more.append({**thing, "t": round(float(nxt.get("t0") or 0), 3), "carry": len(scenes[j]["objects"]) - 1})
+            scenes[j + 1] = {**nxt, "objects": more}
+            j, end = j + 1, float(nxt.get("t1") or 0)
+        # Read while its place is on screen: the camera cannot stay on it into the next place.
+        t1 = round(min(float(a.get("t1") or 0), end), 3)
+        stroke = float(a.get("stroke") or 1.15)
+        first = float(a.get("t0") or 0) + 0.9
+        lines = [{**ln, "t": round(min(float(ln.get("t") or 0), max(first, t1 - stroke - 0.2)), 3)} for ln in a.get("lines") or []]
+        out.append({**a, "in3d": True, "t1": t1, "read1": round(min(float(a.get("read1") or t1), t1), 3), "lines": lines})
+    return scenes, out
+
+
 def _order(project, n: Optional[int] = None, compiled: Optional[dict] = None) -> list:
     """Every slide id in play order: the compiled slides, or a version's
     sections with the video / new slides after the slides they follow."""
@@ -339,7 +398,7 @@ def _order(project, n: Optional[int] = None, compiled: Optional[dict] = None) ->
     after: dict = {}
     for v in xv.inserts_of(project.data):
         after.setdefault(v.get("after"), []).append(v["id"])
-    out = []
+    out = list(after.get(xv.INSERT_START, []))          # what plays before the first slide
     for s in xv.split_sections(project.composition(n)):
         out.append(s["id"])
         out.extend(after.get(s["id"], []))

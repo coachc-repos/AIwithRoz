@@ -14845,7 +14845,7 @@ Thank you for watching!`;
         // Where a clip is used, for the editing line: " (on s05)", " (a video slide after s04)".
         function _xvClipWhere(c) {
             const v = (((_xv.state || {}).inserts) || []).find(x => x.clip === c.id);
-            return c.slide ? ' (on ' + c.slide + ')' : v ? ' (a video slide after ' + v.after + ')' : '';
+            return c.slide ? ' (on ' + c.slide + ')' : v ? ' (a video slide ' + (v.after === '@start' ? 'at the very beginning' : 'after ' + v.after) + ')' : '';
         }
         // A message under the group that was clicked, or under the link box.
         // It is kept in _xv.ytMsg so the pane's 2 s refresh does not wipe it.
@@ -15039,7 +15039,7 @@ Thank you for watching!`;
         function _xvClipRow(c, slides, dis, editing) {
             const on = slides.find(m => m.id === c.slide);
             const place = (_XV_CLIP_PLACES.find(p => p[0] === (c.place || 'right')) || [0, ''])[1];
-            const vids = ((_xv.state || {}).inserts || []).filter(v => v.clip === c.id).map(v => '🎬 Video slide after ' + _xvEsc(v.after));
+            const vids = ((_xv.state || {}).inserts || []).filter(v => v.clip === c.id).map(v => '🎬 Video slide ' + _xvWhere(v.after));
             let where = c.slide ? (on ? '📍 On ' + _xvEsc(c.slide) + ' · ' + _xvEsc(place) : 'Was on ' + _xvEsc(c.slide) + ' (not in this version)')
                 : vids.length ? '' : 'Not on a slide yet. Pick it in a slide’s 🎞️ Clip menu, or add a 🎬 Video slide after a slide.';
             if (vids.length) where += (where ? ' · ' : '') + vids.join(' · ');
@@ -16113,7 +16113,7 @@ Thank you for watching!`;
                     + (running ? ' disabled' : '') + ' onclick="event.stopPropagation(); xvGapOpen(this)">' + label + '</button></div>';
             };
             _xvRenderEmphasis();
-            document.getElementById('xvSlideList').innerHTML = list.length ? list.map((m, i) => {
+            document.getElementById('xvSlideList').innerHTML = list.length ? _xvStartRow(running) + list.map((m, i) => {
                 const ws = _xvAllWarnings(m);
                 const major = ws.filter(w => !w.minor);
                 const move = (m.kind === 'intro' ? '<button class="xv-btn small" onclick="event.stopPropagation(); xvBookMove(\'earlier\')">↑</button><button class="xv-btn small" onclick="event.stopPropagation(); xvBookMove(\'later\')">↓</button>' : '')
@@ -16779,12 +16779,14 @@ Thank you for watching!`;
         // in the video yet: its words and buttons show here.
         function _xvNewSlideCell(m, running) {
             const dis = running ? ' disabled' : '';
-            let h = '<label onclick="event.stopPropagation()" title="A new slide after this one, with words you write. Your ElevenLabs voice reads them while the narration waits, and Claude makes the slide.">📝 New slide after'
+            const first = m.id === _XV_START;
+            let h = '<label onclick="event.stopPropagation()" title="' + (first ? 'A new slide before the first scene, with words you write. Your ElevenLabs voice reads them before the narration starts, and Claude makes the slide.'
+                    : 'A new slide after this one, with words you write. Your ElevenLabs voice reads them while the narration waits, and Claude makes the slide.') + '">📝 New slide ' + (first ? 'first' : 'after')
                 + '<span class="xv-sbox"><button class="xv-btn small" data-id="' + _xvEsc(m.id) + '"' + dis + ' onclick="xvNewSlideAdd(this.dataset.id)">＋ Add one</button></span></label>';
             ((_xv.state || {}).inserts || []).filter(v => v.after === m.id && v.kind === 'slide' && !v.ready).forEach(v => {
                 h += '<div class="xv-talk" onclick="event.stopPropagation()" style="flex-basis:100%;"><div style="color:#fbbf24; margin-bottom:4px;">'
                     + (v.role === 'subscribe' ? '🔔 Subscribe slide after ' + _xvEsc(m.id) + ' (about ' + (((_xv.state || {}).subscribe || {}).target_pct || 25) + '% in; not in the video until its voice is made)'
-                        : '📝 New slide after ' + _xvEsc(m.id) + ' (not in the video until its voice is made)') + '</div>'
+                        : '📝 New slide ' + _xvWhere(m.id) + ' (not in the video until its voice is made)') + '</div>'
                     + _xvTalkBox(v, running, true) + '</div>';
             });
             return h;
@@ -16845,7 +16847,7 @@ Thank you for watching!`;
         }
         async function xvNewSlideAdd(after) {
             const d = await _xvInsertPost({ action: 'add', kind: 'slide', after: after });
-            if (d.success) _xvStatus('📝 New slide added after ' + _xvEsc(after) + ': write its words in its box under ' + _xvEsc(after) + ', then 🎙️ Make the voice.', '#34d399');
+            if (d.success) _xvStatus('📝 New slide added ' + _xvWhere(after) + ': write its words in its box ' + (after === _XV_START ? 'at the top of the list' : 'under ' + _xvEsc(after)) + ', then 🎙️ Make the voice.', '#34d399');
         }
         async function xvNewSlideMake(id) {
             const box = document.querySelector('.xv-talk-text[data-id="' + CSS.escape(id) + '"]');
@@ -16854,10 +16856,24 @@ Thank you for watching!`;
             const d = await _xvInsertPost({ action: 'make', id: id }, 'Claude is making the new slide…');
             if (d.success) _xvStatus('<span class="xv-spin"></span>Claude is making the new slide…', '#fbbf24');
         }
+        // ⏮ Before the first scene (user, 2026-12-04: "add a slide at the very beginning ... mostly a video
+        // at the very beginning, before the very first scene even starts"): the same two controls every
+        // slide has for what comes after it, for what comes before them all. '@start' is the server's
+        // name for that place (explainer_video.INSERT_START).
+        const _XV_START = '@start';
+        function _xvWhere(after) { return after === _XV_START ? 'at the very beginning' : 'after ' + _xvEsc(after); }
+        function _xvStartRow(running) {
+            return '<div class="xv-slide xv-start" id="xvStartRow" style="cursor:default;" onclick="event.stopPropagation()">'
+                + '<div style="flex:1; min-width:0;"><div><strong style="color:#e2e8f0;">⏮ At the very beginning</strong>'
+                + ' <span style="color:#64748b;">· plays before the first scene starts</span></div>'
+                + '<div class="xv-sctl">' + _xvInsertAddCell({ id: _XV_START }, running) + '</div></div></div>';
+        }
         function _xvInsertAddCell(m, running) {
             const clips = _xvReadyClips(), dis = running ? ' disabled' : '';
-            const tip = 'A whole slide after this one that plays a video large in the middle. The narration waits while it plays, then goes on.';
-            let h = '<label onclick="event.stopPropagation()" title="' + tip + '">🎬 Video slide after';
+            const first = m.id === _XV_START;
+            const tip = first ? 'A whole slide before the first scene that plays a video large in the middle. The narration starts when it ends.'
+                : 'A whole slide after this one that plays a video large in the middle. The narration waits while it plays, then goes on.';
+            let h = '<label onclick="event.stopPropagation()" title="' + tip + '">🎬 Video slide ' + (first ? 'first' : 'after');
             if (!clips.length) h += '<select class="xv-input" disabled title="Cut a clip in the 🎞️ Clips tab first"><option>Cut a clip first</option></select></label>';
             else h += '<select class="xv-input" data-id="' + _xvEsc(m.id) + '"' + dis + ' onchange="xvInsertAdd(this.dataset.id, this.value)"><option value="">Add one…</option>'
                 + clips.map(c => _xvClipOpt(c, false)).join('') + '</select></label>';
@@ -16933,7 +16949,7 @@ Thank you for watching!`;
         async function xvInsertAdd(after, clip) {
             if (!clip) return;
             const d = await _xvInsertPost({ action: 'add', after: after, clip: clip });
-            if (d.success) _xvStatus('🎬 Video slide added after ' + _xvEsc(after) + '. The narration waits while it plays. Pick its sound in its row.', '#34d399');
+            if (d.success) _xvStatus('🎬 Video slide added ' + _xvWhere(after) + '. The narration ' + (after === _XV_START ? 'starts when it ends' : 'waits while it plays') + '. Pick its sound in its row.', '#34d399');
         }
         // Her place on the subscribe slide (the right half by default) and her HeyGen clip,
         // made from the slide's voice (user 2026-12-02: "the right have a presenter window as

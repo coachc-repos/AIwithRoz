@@ -160,8 +160,8 @@ def check_places() -> None:
                    # story order, a camera that follows it, a painted wall behind every plate; printed things typeset.
                    "function layoutPlace(pl)", "function layoutPlaces()", "function mwCamera(d, t)", "function beatStops(d)",
                    "function camRun(d)", "function camCdf(x, t)", "var fit = fitPose(d, st.items, yaw, el, asp, true);",
-                   "function buildPath()", "function updatePath(t)", "window.__s3dPath = function (t)",
-                   "function roadMats(setting)", "var ROAD_W = 3.0, ROAD_SLAB = 1.25, ROAD_SEG = 1.25, ROAD_END = 0.9;",
+                   "function buildPath()", "window.__s3dPath = function (t)",
+                   "function roadMats(setting)", "var ROAD_W = 3.0, ROAD_SLAB = 1.25, ROAD_SEG = 1.25, ROAD_END = 0.9, ROAD_TONE = 0.7;",
                    "var WIND_A = 1.05, WIND_L = 10.5;", "function windZ(pl, x)", "z: windZ(pl, xs[seg.slot] + shift) };",
                    # The places are furniture in a room (user, 2026-12-04: a desk "should have like an edge or a shadow
                    # or a chair that kind of moves by, or legs of the desk itself, or some drawers"; the lab "should
@@ -171,13 +171,17 @@ def check_places() -> None:
                    "GROUND.position.set(at.x, mix.b.pos.y - FLOOR_DROP * stage.spot.s, at.z);",
                    "function tileTex()", "// A data hall's wall: rack cabinets side by side with rows of servers and status lights,",
                    "g.position.y = 0.008;                           // on the plate, under the things' shadows",
-                   "PATH.dashes.forEach(function (d) { d.m.material = d.s <= S ? d.done : d.ahead; });",
+                   # One even tone from end to end (user, 2026-12-04: "the path doesn't need to highlight where
+                   # it is going - the path alone is enough as it is distracting").
+                   "var m = new T.Mesh(geo, mat);",
                    "function backdropTex(setting, PW)", "window.__s3dLayout = function () {",
                    "        sheet: function (o) {", "        newspaper: function (o) {", "function wrapFit(g, text, x, y, maxW",
                    "var MW_THING = 1.3, MW_GRAPHIC = 0.78;",
                    # A paused preview draws the frame again when a model's picture arrives (pale boxes, 2026-12-03).
                    "if (window.__xvRepaint) window.__xvRepaint();"):
         assert needle in js, needle
+    for gone in ("function updatePath(t)", "d.done : d.ahead", "mats.ahead"):
+        assert gone not in js, f"the path does not light up as the story goes along it: {gone}"
     assert "window.__s3dTexPending()" in (ROOT / APPS[0] / "explainer_video.py").read_text(encoding="utf-8")
     rt = (ROOT / APPS[0] / "static" / "explainer" / "runtime.js").read_text(encoding="utf-8")
     assert "window.__xvRepaint = function () {" in rt and "seek(lastSeek);" in rt

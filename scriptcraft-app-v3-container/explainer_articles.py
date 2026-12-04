@@ -1875,6 +1875,9 @@ def article_runtime(project, slides: list, clock: Optional[dict] = None) -> list
             "id": item.get("id"), "slide": slide.get("id"), "src": _data_uri(path),
             "w": int(item.get("width") or 0), "h": int(item.get("height") or 0),
             "t0": float(slide.get("t0") or 0), "t1": round(show1, 3),
+            # read1: when it has been read (its highlights drawn, a pause, time to read): a 3D scene's
+            # camera stays on the page until then (explainer_scenes3d.stand_articles).
+            "read1": round(min(show1, need), 3),
             # own1: where its own slide ends (after that it is carried over the next scene).
             "own1": float(slide.get("t1") or 0), "stroke": STROKE_S,
             "lines": cues, "accent": ACCENT,
