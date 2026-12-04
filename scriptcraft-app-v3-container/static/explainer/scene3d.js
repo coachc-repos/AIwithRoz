@@ -4500,7 +4500,7 @@
         // The line grows beat by beat. A thing the story comes back to (a mark lands on it, or it
         // moves) when the line has gone on two spots or more past it takes a new spot at the end:
         // it glides up the line, so the camera keeps going the same way.
-        var line = [], beatOf = function (d) { return pl.ds.indexOf(d); };
+        var line = [], lineT = [], beatOf = function (d) { return pl.ds.indexOf(d); };
         pl.ds.forEach(function (d, bi) {
             var todo = [];
             free.forEach(function (th) {
@@ -4524,6 +4524,7 @@
                 }
                 th.segs.push({ beat: bi, slot: line.length });
                 line.push(th);
+                lineT.push(q.t);
             });
         });
         var xs = [], x = 0;
@@ -4578,8 +4579,110 @@
         });
         pl.free = free;
         pl.line = line;
+        // Where the path runs: past each spot, in front of its thing, at the time the story gets there.
+        pl.way = line.map(function (th, i) { return { x: xs[i] + shift, z: ROW_Z[i % 2], r: th.rr, t: lineT[i] }; });
         return W;
     }
+    // ---- The journey's path (user, 2026-12-04: "Draw a path line from scene to scene to show where
+    // the journey of the video is going"). A dashed route on the ground runs past every thing in
+    // story order and on across to the next place. Where the story has been it is drawn solid;
+    // ahead it is faint; an arrow marks where the story is now and moves on with it.
+    var PATH = { dashes: [], stops: [], heads: [], table: [], len: 0, done: null, ahead: null };
+    function buildPath() {
+        var sp = stage.spot, total = 0;
+        PATH.done = new T.MeshBasicMaterial({ color: setColor('#d0533c') });
+        PATH.ahead = new T.MeshBasicMaterial({ color: setColor('#d0533c'), transparent: true, opacity: 0.3, depthWrite: false });
+        var dashGeo = new T.BoxGeometry(0.3, 0.012, 0.085), dotGeo = new T.CylinderGeometry(0.17, 0.17, 0.014, 20);
+        PLACES.forEach(function (pl, n) {
+            if (!pl.set || !pl.way || !pl.way.length) return;
+            var W = pl.w, pts = [], marks = [], next = PLACES[n + 1], i;
+            var front = function (w) { return clamp(w.z + w.r + 0.3, 1.7, 2.7); };       // just in front of the thing
+            pts.push(new T.Vector3(-W / 2 + 0.3, 0, front(pl.way[0]) + 0.25));
+            pl.way.forEach(function (w, k) {
+                marks.push(pts.length);
+                pts.push(new T.Vector3(w.x, 0, front(w)));
+                var nx = pl.way[k + 1];
+                if (nx) pts.push(new T.Vector3((w.x + nx.x) / 2, 0, Math.min(2.9, Math.max(front(w), front(nx)) + 0.32)));
+            });
+            pts.push(new T.Vector3(W / 2 - 0.3, 0, front(pl.way[pl.way.length - 1]) + 0.25));
+            if (next && next.way && next.way.length) {
+                // On across the gap to where the next place's path starts (it stands a step back).
+                var dx = W / 2 + PLACE_GAP + next.w / 2, nz = -PLACE_DZ + front(next.way[0]) + 0.25;
+                pts.push(new T.Vector3(dx - next.w / 2 + 0.3, 0, nz));
+            }
+            var curve = new T.CatmullRomCurve3(pts, false, 'catmullrom', 0.5), len = curve.getLength();
+            var g = new T.Group();
+            g.position.y = 0.022;
+            pl.set.add(g);
+            var count = Math.max(2, Math.round(len / 0.52));
+            for (i = 0; i < count; i++) {
+                var u = (i + 0.5) / count, at = curve.getPointAt(u), tan = curve.getTangentAt(u);
+                var dash = new T.Mesh(dashGeo, PATH.ahead);
+                dash.position.copy(at);
+                dash.rotation.y = Math.atan2(-tan.z, tan.x);
+                g.add(dash);
+                PATH.dashes.push({ m: dash, s: total + u * len });
+            }
+            // A dot where the path passes each thing; the time the story reaches it.
+            var lens = curve.getLengths(400), spots = [];
+            marks.forEach(function (pi, k) {
+                var uu = pi / (pts.length - 1);          // CatmullRom runs evenly from point to point
+                var at2 = curve.getPoint(uu), sLocal = lens[Math.round(uu * 400)];
+                var dot = new T.Mesh(dotGeo, PATH.ahead);
+                dot.position.copy(at2);
+                g.add(dot);
+                PATH.stops.push({ m: dot, s: total + sLocal });
+                spots.push({ t: pl.way[k].t, s: total + sLocal });
+            });
+            // The arrow that marks where the story is, one for each place (it shows on the place it is over).
+            var head = new T.Mesh(new T.ConeGeometry(0.2, 0.5, 3), PATH.done);
+            head.rotation.order = 'YXZ';
+            head.scale.set(1, 1, 0.18);
+            head.visible = false;
+            g.add(head);
+            PATH.heads.push({ m: head, curve: curve, s0: total, len: len });
+            PATH.table.push({ t: spots[0].t - 0.9, s: total });
+            spots.forEach(function (q) { PATH.table.push(q); });
+            total += len;
+        });
+        PATH.len = total;
+        PATH.table.sort(function (a, b) { return a.t - b.t; });
+        for (var k = 1; k < PATH.table.length; k++) PATH.table[k].s = Math.max(PATH.table[k].s, PATH.table[k - 1].s);     // only ever onward
+    }
+    // How far along the whole path the story is at time t (in the scene's units), smoothly.
+    function pathRaw(t) {
+        var tb = PATH.table, n = tb.length;
+        if (!n) return 0;
+        if (t <= tb[0].t) return tb[0].s;
+        if (t >= tb[n - 1].t) return tb[n - 1].s;
+        for (var i = 1; i < n; i++) {
+            if (t < tb[i].t) {
+                var u = (t - tb[i - 1].t) / Math.max(0.001, tb[i].t - tb[i - 1].t);
+                return tb[i - 1].s + (tb[i].s - tb[i - 1].s) * u * u * (3 - 2 * u);
+            }
+        }
+        return tb[n - 1].s;
+    }
+    function pathAt(t) {
+        var sum = 0, wsum = 0;
+        for (var i = -4; i <= 4; i++) { var w = 5 - Math.abs(i); sum += w * pathRaw(t + i * 0.12); wsum += w; }
+        return sum / wsum;
+    }
+    function updatePath(t) {
+        if (!PATH.done) return;
+        var S = pathAt(t);
+        PATH.dashes.forEach(function (d) { d.m.material = d.s <= S ? PATH.done : PATH.ahead; });
+        PATH.stops.forEach(function (d) { d.m.material = d.s <= S + 0.05 ? PATH.done : PATH.ahead; });
+        PATH.heads.forEach(function (h) {
+            var on = S >= h.s0 && S < h.s0 + h.len;
+            h.m.visible = on;
+            if (!on) return;
+            var u = clamp((S - h.s0) / h.len, 0, 1), at = h.curve.getPointAt(u), tan = h.curve.getTangentAt(u);
+            h.m.position.set(at.x, 0.03, at.z);
+            h.m.rotation.set(0, Math.atan2(-tan.z, tan.x), -Math.PI / 2);        // flat on the ground, pointing along the path
+        });
+    }
+    window.__s3dPath = function (t) { return PATH.len ? [pathAt(t), PATH.len] : null; };
     // The layout, for the checks: each place's line of things, in order.
     window.__s3dLayout = function () {
         return PLACES.map(function (pl) {
@@ -4621,6 +4724,7 @@
                 });
             });
         });
+        buildPath();
     }
     function sceneWeight(d, t) {
         // A short scene (a 1.5-3 s hook card) cuts straight in and out: no time for a flight.
@@ -5398,6 +5502,7 @@
         animateStage(t, dive, cur ? cur.w * (1 - dive) : 0);
         animateDioramas(t, cur);
         showPlaces();
+        if (LOOK === 'model-world') updatePath(t);
         var cam = stageCamera(t, dive, cur);
         var rw = Math.max(2, Math.round(VIEW[2])), rh = Math.max(2, Math.round(VIEW[3]));
         if (boxed) {

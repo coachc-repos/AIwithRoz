@@ -160,6 +160,8 @@ def check_places() -> None:
                    # story order, a camera that follows it, a painted wall behind every plate; printed things typeset.
                    "function layoutPlace(pl)", "function layoutPlaces()", "function mwCamera(d, t)", "function beatStops(d)",
                    "function camRun(d)", "function camCdf(x, t)", "var fit = fitPose(d, st.items, yaw, el, asp, true);",
+                   "function buildPath()", "function updatePath(t)", "window.__s3dPath = function (t)",
+                   "PATH.dashes.forEach(function (d) { d.m.material = d.s <= S ? PATH.done : PATH.ahead; });",
                    "function backdropTex(setting, PW)", "window.__s3dLayout = function () {",
                    "        sheet: function (o) {", "        newspaper: function (o) {", "function wrapFit(g, text, x, y, maxW",
                    "var MW_THING = 1.3, MW_GRAPHIC = 0.78;",
@@ -314,9 +316,19 @@ def check_render(sc: list) -> None:
             a, b = sc[0]["t0"], sc[-1]["t1"]
             out["path"] = json.loads(await ch.evaluate(
                 f"JSON.stringify(Array.from({{length: {int((b - a) * 30)}}}, function (_, i) {{ return window.__s3dCamera({a} + i / 30); }}))"))
+            out["route"] = json.loads(await ch.evaluate(
+                f"JSON.stringify(Array.from({{length: {int((b - a) * 10)}}}, function (_, i) {{ return window.__s3dPath({a} + i / 10); }}))"))
         return out
     shots = asyncio.run(go())
     layout = shots.pop("layout")
+    # The journey's path (user, 2026-12-04: "Draw a path line from scene to scene to show where the journey of
+    # the video is going"): a route on the ground past every thing and on to the next place. The story's
+    # point on it only ever moves onward, from its start to its last stop.
+    route = shots.pop("route")
+    assert all(r and r[1] > 8 for r in route), ("a path through both places", route[:2])
+    along = [r[0] for r in route]
+    assert all(v >= u - 1e-6 for u, v in zip(along, along[1:])), "the story's point on the path never goes back"
+    assert along[0] < 0.2 * route[0][1] and along[-1] > 0.6 * route[0][1], ("from the start of the path to its last stops", along[0], along[-1], route[0][1])
     # No jerks (user, 2026-12-04: "there is a camera jerk ... make sure there are NO jerks moving forward"):
     # frame by frame through both scenes and the move between them, the camera's speed never changes
     # sharply and it never jumps, also not when a thing pops in.
@@ -354,6 +366,10 @@ def check_render(sc: list) -> None:
     w = shots["wide"][0]
     peek = w.crop((int(w.width * 0.6), 0, w.width, w.height))
     assert share(peek, green) > 0.01 and share(w, wood) > 0.2, ("the next place peeks into the frame", share(peek, green))
+    # The path's red dashes lie on the desk in front of the things.
+    red = lambda r, g, b: r > 150 and g < 0.62 * r and b < 0.55 * r          # noqa: E731
+    low = w.crop((0, int(w.height * 0.45), w.width, w.height))
+    assert share(low, red) > 0.0015, ("the route line shows on the ground", share(low, red))
     # No blank background (user, 2026-12-03): the wall behind the desk is painted (shelves, a window, a
     # pinboard), so the top of the frame is many colours, not one.
     from PIL import ImageStat
