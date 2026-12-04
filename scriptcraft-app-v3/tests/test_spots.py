@@ -73,7 +73,7 @@ def make_project(folder: Path, title: str):
 
 def check_geometry() -> None:
     B = xv.SPOT_BOXES
-    assert set(B) == set(xv.SPOT_LABELS) and len(B) == 12       # the eleven spots and 🎦 the movie screen (2026-12-04)
+    assert set(B) == set(xv.SPOT_LABELS) and len(B) == 13       # the eleven spots, 🎦 the movie screen and 📺 the living room TV (2026-12-04)
     for side, x in (("left", 56), ("right", 1320)):
         col = [B[f"{r}-{side}"] for r in ("upper", "middle", "lower")]
         assert all(b[0] == x and b[2:] == [544, 306] for b in col), col

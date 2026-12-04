@@ -678,6 +678,7 @@ SPOT_LABELS = {
     "left-half": "Left half", "right-half": "Right half", "full": "Full screen",
     "left-tall": "Left tall", "right-tall": "Right tall",
     "screen": "Movie screen",
+    "tv": "Living room TV",
 }
 SPOTS = tuple(SPOT_LABELS)
 # 🎦 The movie screen (user, 2026-12-04: "put the article, clip, presenter, or image on a movie screen
@@ -688,6 +689,16 @@ SPOTS = tuple(SPOT_LABELS)
 SCREEN_SPOT = "screen"
 SCREEN_BOX = [300, 62, 1440, 810]            # 16:9, three quarters of the frame's width
 SCREEN_RADIUS = 6
+# 📺 The living room TV (user, 2026-12-04, with a picture of a large TV on a low console in a calm
+# living room: "add a living room scene to put the clips on as well like this but the screen being
+# larger"): one more screen of its own. Whatever goes on it shows on a large TV in the middle of
+# the wall, the console under it, a sofa, a low table and two chairs in front of it (below the
+# picture, never over it).
+TV_SPOT = "tv"
+TV_BOX = [288, 72, 1344, 756]                # 16:9, seven tenths of the frame's width, in the middle
+# The spots that are a screen in a scene of their own, and which scene each one is.
+SCREEN_SPOTS = (SCREEN_SPOT, TV_SPOT)
+SCREEN_KINDS = {SCREEN_SPOT: "square", TV_SPOT: "living"}
 SPOT_FLOATING = ("upper-left", "middle-left", "lower-left", "upper-right", "middle-right", "lower-right",
                  "left-tall", "right-tall")
 
@@ -705,6 +716,7 @@ def _spot_boxes() -> dict:
     out["right-half"] = [STAGE_W // 2, 0, STAGE_W // 2, STAGE_H]
     out["full"] = [0, 0, STAGE_W, STAGE_H]
     out[SCREEN_SPOT] = list(SCREEN_BOX)
+    out[TV_SPOT] = list(TV_BOX)
     return out
 
 
@@ -860,20 +872,23 @@ def arrangement(data: dict, compiled: dict, extra_clips: Optional[list] = None) 
                 out["hud"][sid] = hide
         # 🎦 Something on the movie screen: the frame is the theatre, the slide's own content is not
         # drawn and no 3D scene plays beside it.
-        on_screen = [part for part, where in (("host", host), ("clip", clip_place(c) if c else ""),
-                                              ("picture", pic.get("spot") or ""), ("article", (art or {}).get("spot") or ""))
-                     if where == SCREEN_SPOT]
-        if on_screen:
-            out["cinema"][sid] = {"box": spot_box(SCREEN_SPOT), "parts": on_screen}
-            out["slides"][sid] = "full"
-            out["boxes3d"].pop(sid, None)
-            out["hud"][sid] = ["left", "right"]
+        # (📺 the living room TV is the same, in its own room; the movie screen comes first when both are asked for)
+        where_is = (("host", host), ("clip", clip_place(c) if c else ""),
+                    ("picture", pic.get("spot") or ""), ("article", (art or {}).get("spot") or ""))
+        for screen in SCREEN_SPOTS:
+            on_screen = [part for part, where in where_is if where == screen]
+            if on_screen:
+                out["cinema"][sid] = {"box": spot_box(screen), "parts": on_screen, "kind": SCREEN_KINDS[screen]}
+                out["slides"][sid] = "full"
+                out["boxes3d"].pop(sid, None)
+                out["hud"][sid] = ["left", "right"]
+                break
     return out
 
 
 def set_slide_spot(project: "Project", slide_id: str, spot: str) -> None:
     """Where the slide itself goes: a spot, or "" for Auto (beside the other parts)."""
-    if spot and (spot not in SPOT_BOXES or spot == SCREEN_SPOT):
+    if spot and (spot not in SPOT_BOXES or spot in SCREEN_SPOTS):
         raise PhotoError("Pick one of the spots for the slide.")
     with project.lock:
         spots = dict(project.data.get("slide_spots") or {})
@@ -939,7 +954,7 @@ def clip_fills(place: str) -> bool:
 def clip_pane_radius(place: str) -> int:
     """Rounded corners of the clip's pane: none for a half (it runs to the frame's edges), none on
     the movie screen (a projection sheet has square corners)."""
-    return 0 if place in ("left-half", "right-half", SCREEN_SPOT) else CLIP_PANE_RADIUS
+    return 0 if place in ("left-half", "right-half", *SCREEN_SPOTS) else CLIP_PANE_RADIUS
 
 
 def clip_pane(place: str, w: float = 1920, h: float = 1080) -> Optional[list]:
@@ -949,8 +964,8 @@ def clip_pane(place: str, w: float = 1920, h: float = 1080) -> Optional[list]:
     if place in SPOT_BOXES:
         if place == "full":
             return None
-        if place == SCREEN_SPOT:
-            # The movie screen: the picture is projected on the whole sheet. A narrow clip shows whole in
+        if place in SCREEN_SPOTS:
+            # The movie screen (and the living room TV): the picture is projected on the whole sheet. A narrow clip shows whole in
             # the sheet's middle with the dark sheet beside it, and 🔍 Zoom grows the clip itself over the
             # sheet (user, 2026-12-04, of a tall clip that had its own narrow pane there: "the zoom is
             # zooming into the video only in the clip not the clips itself as this should begin to fill
@@ -5178,8 +5193,19 @@ def _ready_clip(project: "Project", clip_id: str) -> Optional[dict]:
 def insert_add(project: "Project", after: str, clip_id: str = "", *, known: Optional[set] = None,
                kind: str = "video", text: str = "") -> dict:
     """A video slide after slide `after`, playing clip `clip_id` with its own
-    sound; or (kind "slide") a new slide made from `text`, read by the voice."""
+    sound; or (kind "slide") a new slide made from `text`, read by the voice.
+
+    `after` may also be a video slide or a new slide that is already there (user,
+    2026-12-04: "I need to be able to add a slide after the video clip at the very
+    beginning so I can add a small script to comment about the video that just
+    played"): the new one then follows that one, wherever that one plays. It
+    takes that one's place in the video (the same slide, or the very beginning)
+    and stands right behind it in the list, which is the order they play in;
+    "follows" keeps who it came after, for the page."""
     after = (after or "").strip()
+    ahead = next((v for v in inserts_of(project.data) if v.get("id") == after), None)
+    if ahead is not None:
+        after = str(ahead.get("after") or "")
     if known is not None and after not in known and after != INSERT_START:
         raise InsertError("That slide is not in this version.")
     kind = kind if kind in INSERT_KINDS else "video"
@@ -5191,9 +5217,20 @@ def insert_add(project: "Project", after: str, clip_id: str = "", *, known: Opti
            "talk": {"text": text} if text else {}, "created": time.time()}
     if kind == "slide":
         rec["html"] = ""
+    if ahead is not None:
+        rec["follows"] = ahead["id"]
 
     def add(items):
-        items.append(rec)
+        at = next((k for k, v in enumerate(items) if ahead is not None and v["id"] == ahead["id"]), None)
+        if at is None:
+            items.append(rec)
+        else:
+            # Behind the one it follows, and behind what already follows that one (and what follows those).
+            kin = {ahead["id"]}
+            while at + 1 < len(items) and items[at + 1].get("follows") in kin:
+                kin.add(items[at + 1]["id"])
+                at += 1
+            items.insert(at + 1, rec)
         return dict(rec)
     return _inserts_mutate(project, add)
 
@@ -5233,6 +5270,12 @@ def insert_remove(project: "Project", iid: str) -> None:
             raise InsertError("That video slide is no longer there.")
         gone.update(rec)
         items[:] = [v for v in items if v["id"] != iid]
+        for v in items:                     # what followed it now follows what it followed (or just its slide)
+            if v.get("follows") == iid:
+                if rec.get("follows"):
+                    v["follows"] = rec["follows"]
+                else:
+                    v.pop("follows", None)
     _inserts_mutate(project, edit)
     if gone.get("role") == SUBSCRIBE_ROLE:      # removed: off for this video (it does not come back)
         with project.lock:
@@ -9016,7 +9059,7 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
     # 🎦 The slides whose part is on the movie screen, with their times: the page draws the theatre there.
     cinema_spots = (compiled.get("spots") or {}).get("cinema") or {}
     cinema = [{"id": m.get("id"), "t0": round(float(m.get("t0") or 0), 3), "t1": round(float(m.get("t1") or 0), 3),
-               "box": list(cinema_spots[m.get("id")]["box"])}
+               "box": list(cinema_spots[m.get("id")]["box"]), "kind": cinema_spots[m.get("id")].get("kind") or "square"}
               for m in compiled.get("slides") or [] if m.get("id") in cinema_spots]
     cinema_ids = {c["id"] for c in cinema}
     built3d = []
@@ -9069,7 +9112,7 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
             meshes = _m3d.page_meshes(built3d)
         except Exception:  # noqa: BLE001 - the part models (or a crate) stand in
             meshes = {}
-        if cinema:
+        if any(c.get("kind") != "living" for c in cinema):
             # The movie screen's watchers: the channel's own six Meshy people, when they are made
             # (explainer_models3d.AUDIENCE); without them the page builds people from simple shapes.
             try:

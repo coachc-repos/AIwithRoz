@@ -477,7 +477,7 @@ def check_ui(app: str) -> None:
                    "step(higher, '+', 'Zoom in closer')",
                    # It is on the scene's own row for any clip there (a slide's clip, a video slide's clip), and in 📐 Arrange.
                    "const zoomCells = zclip ? _xvClipZoomSelect(zclip, running) : '';",
-                   "_xvArrangeCell(m, running) + _xvInsertCells(m, running) + zoomCells + '</div>'",
+                   "_xvArrangeCell(m, running) + _xvInsertCells(m, running) + zoomCells",
                    "_xvClipSelect(m.id, running), zoomCells, _xvClipSceneCell(m, running)",
                    "#explainerModal .xv-sctl label.xv-zoomcell { grid-column:span 2; }",
                    # A new zoom or focus shows at once: they are part of what makes the preview load again.

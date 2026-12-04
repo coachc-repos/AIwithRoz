@@ -471,6 +471,130 @@
             scrPerson(q[0], q[1], q[2], 'viewer' + n, t, q[3], !!q[4]);
         });
     }
+    // 📺 The living room TV, drawn flat, for the looks that are not 3D (user, 2026-12-04: "add a living
+    // room scene to put the clips on as well like this but the screen being larger"). The same room as
+    // the 3D one: a pale wall, a long low console with the TV on it, a canvas at its left and a marble
+    // panel with candlesticks at its right; below the picture the sofa's back, a dark table, a leather
+    // chair. A room has its own wall, so it covers the video's background. Nothing reaches into the picture.
+    function paintLivingFlat(c, t) {
+        var b = c.box, L = b[0], T0 = b[1], R = b[0] + b[2], B = b[1] + b[3], mid = (L + R) / 2;
+        var box = function (x, y, w, h, r, fill) {
+            r = Math.min(r, w / 2, h / 2);
+            ctx.fillStyle = fill;
+            ctx.beginPath();
+            ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
+            ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r);
+            ctx.closePath(); ctx.fill();
+        };
+        var soft = function (blur, dx, dy, a, draw) {           // one thing with its soft shadow
+            ctx.save();
+            ctx.shadowColor = 'rgba(40,30,20,' + a + ')'; ctx.shadowBlur = blur; ctx.shadowOffsetX = dx; ctx.shadowOffsetY = dy;
+            draw();
+            ctx.restore();
+        };
+        var tone = function (x0, y0, x1, y1, a, b2) { var g = ctx.createLinearGradient(x0, y0, x1, y1); g.addColorStop(0, a); g.addColorStop(1, b2); return g; };
+        ctx.save();
+        // The wall, lighter where the window's light falls.
+        ctx.fillStyle = '#d6cec1';
+        ctx.fillRect(0, 0, 1920, 1080);
+        var day = ctx.createRadialGradient(380, 160, 40, 380, 160, 1500);
+        day.addColorStop(0, 'rgba(255,249,238,0.55)'); day.addColorStop(1, 'rgba(120,106,90,0.2)');
+        ctx.fillStyle = day;
+        ctx.fillRect(0, 0, 1920, 1080);
+        // The marble panel at the right, floor to ceiling.
+        var mx = R + 150;
+        soft(26, -8, 0, 0.16, function () { box(mx, -20, 1920 - mx + 40, 1100, 0, '#efebe4'); });
+        ctx.save();
+        ctx.beginPath(); ctx.rect(mx, 0, 1920 - mx, 1080); ctx.clip();
+        ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+        for (var v = 0; v < 9; v++) {
+            var vx = mx + hash('vein-x' + v) * (1920 - mx), vy = hash('vein-y' + v) * 900;
+            ctx.strokeStyle = 'rgba(132,88,72,' + (0.22 + 0.4 * hash('vein-a' + v)).toFixed(2) + ')';
+            ctx.lineWidth = 1 + 5 * hash('vein-w' + v);
+            ctx.beginPath(); ctx.moveTo(vx, vy);
+            for (var n = 0; n < 4; n++) { vx += (hash('vein-dx' + v + n) - 0.5) * 150; vy += (hash('vein-dy' + v + n) - 0.25) * 150; ctx.lineTo(vx, vy); }
+            ctx.stroke();
+        }
+        ctx.restore();
+        // The canvas at the left: pale, one dark brush stroke.
+        var ax = L - 248, ay = T0 - 26, aw = 205, ah = 445;
+        soft(18, 8, 10, 0.22, function () { box(ax, ay, aw, ah, 2, '#f0ebe1'); });
+        ctx.strokeStyle = '#3a342e'; ctx.lineWidth = 6; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(ax + aw * 0.56, ay + ah * 0.2);
+        ctx.bezierCurveTo(ax + aw * 0.5, ay + ah * 0.4, ax + aw * 0.6, ay + ah * 0.55, ax + aw * 0.52, ay + ah * 0.72); ctx.stroke();
+        // The console: its top, its front with five fine gaps between the drawers, the dark recess under it.
+        var cTop = B + 40, cFront = cTop + 58, cEnd = 1052;
+        ctx.fillStyle = '#b6a58e';                              // (the floor, where it shows)
+        ctx.fillRect(0, cEnd, 1920, 1080 - cEnd);
+        soft(20, 0, 8, 0.2, function () { ctx.fillStyle = tone(0, cFront, 0, cEnd, '#a89b8e', '#93867a'); ctx.fillRect(-40, cFront, 2000, cEnd - cFront - 14); });
+        ctx.fillStyle = '#2a2420';
+        ctx.fillRect(40, cEnd - 14, 1840, 14);
+        ctx.fillStyle = tone(0, cTop, 0, cFront, '#e6dfd5', '#d9d1c5');
+        ctx.fillRect(-40, cTop, 2000, cFront - cTop);
+        ctx.fillStyle = 'rgba(70,60,50,0.55)';
+        for (var d = 1; d < 6; d++) ctx.fillRect(-40 + 2000 * d / 6, cFront + 6, 2, cEnd - cFront - 26);
+        // The vase with a bare branch; three black candlesticks.
+        ctx.strokeStyle = '#2f2822'; ctx.lineCap = 'round';
+        [[-58, -330, 5], [22, -390, 4], [-110, -250, 3.4]].forEach(function (q) {
+            ctx.lineWidth = q[2];
+            ctx.beginPath(); ctx.moveTo(L - 196, cTop - 40); ctx.quadraticCurveTo(L - 196 + q[0] * 0.3, cTop - 40 + q[1] * 0.6, L - 196 + q[0], cTop - 40 + q[1]); ctx.stroke();
+        });
+        soft(12, 6, 4, 0.2, function () {
+            ctx.fillStyle = tone(L - 230, 0, L - 166, 0, '#ddd5c6', '#bfb5a4');
+            ctx.beginPath(); ctx.moveTo(L - 222, cTop + 18); ctx.lineTo(L - 214, cTop - 64); ctx.lineTo(L - 180, cTop - 64); ctx.lineTo(L - 170, cTop + 18); ctx.closePath(); ctx.fill();
+        });
+        [[104, 96], [140, 150], [176, 116]].forEach(function (q) {
+            var sx = R + q[0], base = cTop + 30;
+            ctx.fillStyle = '#17181b';
+            ctx.fillRect(sx - 2, base - q[1], 4, q[1]);
+            ctx.beginPath(); ctx.ellipse(sx, base, 15, 4.5, 0, 0, 6.283); ctx.fill();
+            ctx.fillStyle = '#f3efe6';
+            ctx.fillRect(sx - 4.5, base - q[1] - 30, 9, 30);
+        });
+        // The TV: its shadow on the wall, a thin black bezel, its dark face, two feet on the console.
+        soft(26, 12, 10, 0.3, function () { box(L - 7, T0 - 7, b[2] + 14, b[3] + 14, 3, '#0b0c0f'); });
+        ctx.fillStyle = '#020308';
+        ctx.fillRect(L, T0, b[2], b[3]);
+        [-0.33, 0.33].forEach(function (u) {
+            ctx.fillStyle = '#26272b';
+            ctx.beginPath(); ctx.moveTo(mid + b[2] * u - 12, B + 7); ctx.lineTo(mid + b[2] * u + 12, B + 7);
+            ctx.lineTo(mid + b[2] * u + 16, cTop + 22); ctx.lineTo(mid + b[2] * u - 16, cTop + 22); ctx.closePath(); ctx.fill();
+        });
+        // The TV's light on the wall around it.
+        var gl = ctx.createRadialGradient(mid, (T0 + B) / 2, b[2] * 0.42, mid, (T0 + B) / 2, b[2] * 0.7);
+        gl.addColorStop(0, 'rgba(223,232,255,' + (0.1 + 0.008 * Math.sin(t * 3.1)).toFixed(3) + ')'); gl.addColorStop(1, 'rgba(223,232,255,0)');
+        ctx.fillStyle = gl;
+        ctx.fillRect(0, 0, 1920, 1080);
+        // In front, below the picture: a dark table with a tray, a carafe and two cups.
+        soft(24, 0, 10, 0.3, function () { box(530, 962, 850, 140, 10, tone(0, 962, 0, 1080, '#3a2820', '#22160f')); });
+        box(962, 980, 238, 52, 5, '#cfc5b4');
+        soft(8, 4, 3, 0.25, function () {
+            ctx.fillStyle = tone(1090, 0, 1148, 0, '#8a6038', '#5e3f22');
+            ctx.beginPath(); ctx.moveTo(1092, 1004); ctx.lineTo(1092, 930); ctx.quadraticCurveTo(1094, 906, 1110, 898); ctx.lineTo(1110, 880); ctx.lineTo(1128, 880);
+            ctx.lineTo(1128, 898); ctx.quadraticCurveTo(1146, 906, 1147, 930); ctx.lineTo(1147, 1004); ctx.closePath(); ctx.fill();
+            box(970, 956, 28, 36, 5, '#ece6db'); box(1004, 972, 28, 34, 5, '#ece6db');
+        });
+        // At the left the sofa's back and one arm (a pale boucle); at the right a leather chair on a black frame.
+        soft(30, 0, -6, 0.2, function () {
+            box(-80, 946, 720, 220, 70, tone(0, 946, 0, 1080, '#e9dfcd', '#cfc2aa'));
+            box(640, 894, 330, 260, 110, tone(640, 894, 970, 1080, '#ece3d2', '#cdbfa6'));
+        });
+        ctx.fillStyle = 'rgba(120,100,78,0.1)';                // (the cloth's nubs)
+        for (var s2 = 0; s2 < 260; s2++) {
+            var nx = hash('nub-x' + s2) * 980 - 60, ny = 905 + hash('nub-y' + s2) * 175;
+            if (nx < 640 && ny < 956) continue;
+            ctx.beginPath(); ctx.arc(nx, ny, 2 + 3 * hash('nub-r' + s2), 0, 6.283); ctx.fill();
+        }
+        ctx.strokeStyle = '#16171a'; ctx.lineWidth = 9; ctx.lineCap = 'butt';
+        ctx.beginPath(); ctx.moveTo(1612, 904); ctx.lineTo(1612, 968); ctx.moveTo(1608, 904); ctx.lineTo(1920, 904);
+        ctx.moveTo(1204, 968); ctx.lineTo(1204, 1080); ctx.moveTo(1420, 972); ctx.lineTo(1404, 1080); ctx.stroke();
+        soft(20, 0, 6, 0.3, function () {
+            ctx.strokeStyle = '#8a5c3c'; ctx.lineWidth = 26; ctx.lineCap = 'round';
+            ctx.beginPath(); ctx.moveTo(1224, 972); ctx.lineTo(1352, 1052); ctx.moveTo(1650, 908); ctx.lineTo(1880, 950); ctx.stroke();
+            box(1432, 978, 560, 160, 16, tone(1432, 978, 1920, 1080, '#9a6842', '#74492c'));
+        });
+        ctx.restore();
+    }
     function drawBg(t, holes, frame) {
         var k = window.devicePixelRatio || 1;
         if (k !== dpr) { dpr = k; canvas.width = 1920 * k; canvas.height = 1080 * k; canvas.style.width = '1920px'; canvas.style.height = '1080px'; }
@@ -495,8 +619,8 @@
             }
             ctx.fill();
         }
-        // The movie screen stands on this same background.
-        if (cin) { paintCinemaFlat(cin, t); return; }
+        // The movie screen stands on this same background; the living room has its own wall.
+        if (cin) { (cin.kind === 'living' ? paintLivingFlat : paintCinemaFlat)(cin, t); return; }
         punchHoles(holes, frame);
     }
 

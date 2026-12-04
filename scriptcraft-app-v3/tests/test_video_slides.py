@@ -225,7 +225,39 @@ def check_start() -> None:
     assert s3d._order(p)[0] == rec["id"] == s3d._order(p, compiled=live)[0], s3d._order(p)
     new = xv.insert_add(p, xv.INSERT_START, "", known=known, kind="slide")
     assert new["kind"] == "slide" and new["after"] == xv.INSERT_START
-    print("ok    a video slide or a new slide at the very beginning: it plays from 0:00, the narration and every slide start after it")
+    # A slide AFTER that video (user, 2026-12-04: "I need to be able to add a slide after the video clip at the
+    # very beginning so I can add a small script to comment about the video that just played and that will
+    # allow me to also add the presenter there as well"): it takes the video's place in the video and stands
+    # right behind it in the order they play in, also ahead of what was added at the beginning later.
+    talk = xv.insert_add(p, rec["id"], "", known=known, kind="slide", text="That was the clip. Here is why it matters.")
+    assert talk["kind"] == "slide" and talk["after"] == xv.INSERT_START and talk["follows"] == rec["id"], talk
+    order = [v["id"] for v in xv.inserts_of(p.data)]
+    assert order == [rec["id"], talk["id"], new["id"]], ("behind the video it follows, ahead of the later one", order)
+    more = xv.insert_add(p, rec["id"], clip["id"], known=known)             # one more after the same video: behind the first follower
+    assert [v["id"] for v in xv.inserts_of(p.data)] == [rec["id"], talk["id"], more["id"], new["id"]]
+    chain = xv.insert_add(p, talk["id"], "", known=known, kind="slide")      # and one after the comment slide itself
+    assert chain["follows"] == talk["id"] and chain["after"] == xv.INSERT_START
+    assert [v["id"] for v in xv.inserts_of(p.data)] == [rec["id"], talk["id"], chain["id"], more["id"], new["id"]]
+    # After a video slide that follows a real slide: the same slide's place.
+    mid = xv.insert_add(p, "s01", clip["id"], known=known)
+    after_mid = xv.insert_add(p, mid["id"], "", known=known, kind="slide")
+    assert after_mid["after"] == "s01" and after_mid["follows"] == mid["id"]
+    # Taking the video away leaves what followed it in its place (it follows nothing, or what the video followed).
+    xv.insert_remove(p, talk["id"])
+    left = {v["id"]: v for v in xv.inserts_of(p.data)}
+    assert left[chain["id"]].get("follows") == rec["id"], "what followed the removed slide now follows what that one followed"
+    xv.insert_remove(p, rec["id"])
+    left = {v["id"]: v for v in xv.inserts_of(p.data)}
+    assert "follows" not in left[chain["id"]] and "follows" not in left[more["id"]] and left[chain["id"]]["after"] == xv.INSERT_START
+    ui = (ROOT / "scriptcraft-app-v3" / "templates" / "index.html").read_text(encoding="utf-8")
+    for needle in ("_xvArrangeCell(m, running) + _xvInsertCells(m, running) + zoomCells\n                    + _xvInsertAddCell(m, running) + '</div>'",
+                   "filter(v => (v.follows || v.after) === m.id && v.kind === 'slide' && !v.ready)",
+                   "/^vi_/.test(after) ? 'after that slide'"):
+        assert needle in ui, needle
+    gui = (ROOT / "scriptcraft-app-v3" / "web_gui.py").read_text(encoding="utf-8")
+    assert '"follows": rec.get("follows") or ""' in gui
+    print("ok    a video slide or a new slide at the very beginning: it plays from 0:00, the narration and every slide start after it; "
+          "a slide can be added after a video slide (or a new slide) and plays right behind it")
 
 
 def check_speech_cut() -> None:
@@ -755,7 +787,7 @@ def check_ui() -> None:
                        "const _XV_START = '@start';", "function _xvStartRow(running)",
                        "list.length ? _xvStartRow(running) + list.map((m, i) => {",
                        "_xvInsertAddCell({ id: _XV_START }, running)", "⏮ At the very beginning",
-                       "function _xvWhere(after) { return after === _XV_START ? 'at the very beginning' : 'after ' + _xvEsc(after); }"):
+                       "function _xvWhere(after) { return after === _XV_START ? 'at the very beginning' : /^vi_/.test(after) ? 'after that slide' : 'after ' + _xvEsc(after); }"):
             assert needle in html, needle
         gui = (ROOT / app / "web_gui.py").read_text(encoding="utf-8")
         assert '@app.route("/api/explainer/<pid>/insert", methods=["POST"])' in gui and '"inserts": _xv_inserts_public(p),' in gui

@@ -354,7 +354,7 @@ def check_route_and_ui() -> None:
     for app in APPS:
         html = (ROOT / app / "templates" / "index.html").read_text(encoding="utf-8")
         assert "function _xvClipSceneCell(" in html and "_xvApi('/clip-scene')" in html and "🎙️ Scene from clip" in html
-        assert "_xvClipSelect(m.id, running), _xvClipSceneCell(m, running)" in html and "h += _xvClipSceneCell(m, running);" in html
+        assert "_xvClipSelect(m.id, running), zoomCells, _xvClipSceneCell(m, running)" in html and "h += _xvClipSceneCell(m, running);" in html
         assert "function _xvVideoScene(" in html and "action: 'place', place: spot" in html
         assert "'<div class=\"xv-sctl\">' + _xvArrangeCell(m, running) + _xvInsertCells(m, running)" in html
         for rel in ("explainer_clipscene.py", "explainer_video.py", "explainer_scenes3d.py", "web_gui.py"):

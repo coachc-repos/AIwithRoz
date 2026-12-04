@@ -12492,7 +12492,7 @@ def _xv_inserts_public(p) -> list:
         after = rec.get("after") or ""
         if rec.get("role") == _xv.SUBSCRIBE_ROLE and rec.get("auto", True) and sub_after is not None:
             after = sub_after
-        out.append({"id": rec["id"], "after": after, "role": rec.get("role") or "", "clip": rec.get("clip") or "",
+        out.append({"id": rec["id"], "after": after, "follows": rec.get("follows") or "", "role": rec.get("role") or "", "clip": rec.get("clip") or "",
                     "clip_label": clip.get("label") or "", "clip_seconds": float(clip.get("seconds") or 0),
                     "has_audio": bool(clip.get("has_audio", True)), "sound": rec.get("sound") or "clip",
                     "text": talk.get("text") or "", "voice_text": talk.get("voice_text") or "",
@@ -13418,7 +13418,8 @@ def explainer_insert(pid):
             rec = _xv.insert_add(p, str(data.get("after") or ""), str(data.get("clip") or ""), known=known,
                                  kind=kind, text=str(data.get("text") or ""))
             _xv_log(("📝 New slide" if kind == "slide" else "🎬 Video slide")
-                    + (" added at the very beginning" if rec["after"] == _xv.INSERT_START else f" added after {rec['after']}"))
+                    + (f" added after {rec['follows']}" if rec.get("follows") else " added at the very beginning"
+                       if rec["after"] == _xv.INSERT_START else f" added after {rec['after']}"))
             return jsonify({"success": True, **_xv_state(p), "insert_id": rec["id"]})
         elif action == "host":
             # Where a new slide's presenter goes ("" for none).

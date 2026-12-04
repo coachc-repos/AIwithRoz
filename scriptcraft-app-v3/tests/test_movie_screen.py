@@ -94,10 +94,10 @@ def check_arrangement() -> None:
           "content hidden, no 3D scene beside it); the slide itself cannot go on the screen")
 
 
-def _project():
-    """s02 is a built 3D scene; its presenter is put on the movie screen."""
+def _project(spot="screen"):
+    """s02 is a built 3D scene; its presenter is put on the movie screen (or on the living room's TV)."""
     raw = ts.RAW.replace('id="s02" data-at="the research bot gets" data-kind="scene"',
-                         'id="s02" data-at="the research bot gets" data-kind="scene" data-host="screen"')
+                         'id="s02" data-at="the research bot gets" data-kind="scene" data-host="%s"' % spot)
     p = ts.FakeProject(raw)
     p.compile = lambda n=None: xv.compile_composition(raw, p.timeline(), duration=p.duration,
                                                       plan={"slides": [], "sections": []}, logos={}, values={},
@@ -152,7 +152,7 @@ def check_page_and_render() -> None:
         html = xv.page_html(comp, mode="render", film_look=look or None, words=p.words, scenes3d=sc if look else None)
         cfg = json.loads(html.split("<script>window.__EXPLAINER = ", 1)[1].split(";</script>", 1)[0])
         assert cfg["cinema"] == [{"id": "s02", "t0": round(float(s02["t0"]), 3), "t1": round(float(s02["t1"]), 3),
-                                  "box": xv.SPOT_BOXES["screen"]}], cfg.get("cinema")
+                                  "box": xv.SPOT_BOXES["screen"], "kind": "square"}], cfg.get("cinema")
         if look:
             film = cfg.get("film") or {}
             assert not [x for x in film.get("scenes") or [] if x["id"] == "s02"], "no 3D scene plays under the cinema"
@@ -181,13 +181,13 @@ def check_page_and_render() -> None:
     assert "drape(" not in js and "Red curtains" not in js, "no indoor theatre any more"
     assert "LOT_EYE" not in js and "var seated = function" not in js and "tail lights" not in js, "no drive-in, no row of cars"
     assert "var truss = function" not in js and "cinemaSetting" not in js, "no truss frame on the scene's plate any more"
-    for needle in ("function paintCinemaFlat(c, t)", "if (cin) { paintCinemaFlat(cin, t); return; }",
+    for needle in ("function paintCinemaFlat(c, t)", "if (cin) { (cin.kind === 'living' ? paintLivingFlat : paintCinemaFlat)(cin, t); return; }",
                    "function scrPerson(x, foot, h, key, t, turn, long)", "var beam = function (ax, ay, len, across) {",
                    "slides.forEach(function (s) { if (CINEMA[s.el.id]) s.el.style.visibility = 'hidden'; });"):
         assert needle in rt, needle
     assert "lotCar" not in rt and "lotChair" not in rt, "no cars or folding chairs in the flat look either"
-    for needle in ("'right-half', 'right-tall', 'upper-right', 'middle-right', 'lower-right', 'screen'];",
-                   "screen: 'Movie screen (large, with people watching)'", "_XV_SPOT_ORDER.filter(k => part !== 'slide' || k !== 'screen')"):
+    for needle in ("'right-half', 'right-tall', 'upper-right', 'middle-right', 'lower-right', 'screen', 'tv'];",
+                   "screen: 'Movie screen (large, with people watching)'", "_XV_SPOT_ORDER.filter(k => part !== 'slide' || !_XV_SCREEN_SPOTS[k])"):
         assert needle in ui, needle
     for name in ("explainer_video.py", "explainer_models3d.py", "static/explainer/scene3d.js", "static/explainer/runtime.js", "templates/index.html"):
         assert (ROOT / APPS[0] / name).read_bytes() == (ROOT / APPS[1] / name).read_bytes(), name
@@ -257,9 +257,107 @@ def check_page_and_render() -> None:
           "the screen in its truss frame on the video's own background; nothing over the screen")
 
 
+def check_living_room() -> None:
+    """📺 The living room TV (user, 2026-12-04, with a picture of a large TV on a low console in a pale living room:
+    "add a living room scene to put the clips on as well like this but the screen being larger")."""
+    x, y, w, h = xv.SPOT_BOXES["tv"]
+    assert xv.SPOT_LABELS["tv"] == "Living room TV" and "tv" in xv.SPOTS and "tv" in xv.YT_PLACES
+    assert abs(w / h - 16 / 9) < 0.01 and w >= 0.68 * xv.STAGE_W, ("large: seven tenths of the frame's width", w, h)
+    assert x + w / 2 == xv.STAGE_W / 2 and y >= 40 and xv.STAGE_H - (y + h) >= 220, "in the middle, room below it for the console and the furniture"
+    assert xv.clip_pane("tv", 1920, 1080) == [x, y, w, h] and xv.clip_pane("tv", 1080, 1920) == [x, y, w, h], "any clip has the whole TV"
+    assert not xv.clip_fills("tv") and xv.clip_pane_radius("tv") == 0
+    assert xv.HOST_LAYOUTS["tv"] == {"x": x, "y": y, "w": w, "h": h, "r": 0}, "the presenter fills the TV"
+    # A part on the TV makes the slide a cinema of the living kind; the movie screen comes first when both are asked for.
+    comp = {"host_on": True, "slides": [{"id": "a", "host": "tv"}, {"id": "b"}, {"id": "c", "host": "tv"}]}
+    clips = [{"id": "yc_1", "slide": "b", "place": "tv", "status": "ready", "width": 1080, "height": 1920},
+             {"id": "yc_2", "slide": "c", "place": "screen", "status": "ready", "width": 1920, "height": 1080}]
+    out = xv.arrangement({}, comp, extra_clips=clips)
+    assert out["cinema"]["a"] == {"box": [x, y, w, h], "parts": ["host"], "kind": "living"}, out["cinema"]
+    assert out["cinema"]["b"] == {"box": [x, y, w, h], "parts": ["clip"], "kind": "living"}, out["cinema"]
+    assert out["cinema"]["c"]["kind"] == "square" and out["cinema"]["c"]["parts"] == ["clip"], out["cinema"]
+    for sid in "ab":
+        assert out["slides"][sid] == "full" and sid not in out["boxes3d"] and out["hud"][sid] == ["left", "right"]
+    try:
+        xv.set_slide_spot(ts.FakeProject(ts.RAW), "s02", "tv")
+    except Exception as e:  # noqa: BLE001 - a plain message
+        assert "spots for the slide" in str(e)
+    else:
+        raise AssertionError("the slide itself does not go on the TV")
+    p, comp = _project("tv")
+    s02 = next(m for m in comp["slides"] if m["id"] == "s02")
+    sc = s3d.payload(p, comp)
+    pages = {}
+    for look in ("model-world", ""):
+        html = xv.page_html(comp, mode="render", film_look=look or None, words=p.words, scenes3d=sc if look else None)
+        cfg = json.loads(html.split("<script>window.__EXPLAINER = ", 1)[1].split(";</script>", 1)[0])
+        assert cfg["cinema"] == [{"id": "s02", "t0": round(float(s02["t0"]), 3), "t1": round(float(s02["t1"]), 3),
+                                  "box": [x, y, w, h], "kind": "living"}], cfg.get("cinema")
+        if look:
+            film = cfg.get("film") or {}
+            assert not [q for q in film.get("scenes") or [] if q["id"] == "s02"], "no 3D scene plays under the TV"
+            assert not film.get("audience"), "nobody stands in the living room: the watchers are not packed for it"
+        folder = Path(tempfile.mkdtemp(prefix="tv-"))
+        (folder / "page.html").write_text(html, encoding="utf-8")
+        pages[look or "flat"] = folder / "page.html"
+    js = (ROOT / APPS[0] / "static" / "explainer" / "scene3d.js").read_text(encoding="utf-8")
+    rt = (ROOT / APPS[0] / "static" / "explainer" / "runtime.js").read_text(encoding="utf-8")
+    ui = (ROOT / APPS[0] / "templates" / "index.html").read_text(encoding="utf-8")
+    for needle in ("var TV_EYE = 0.95, TV_WIDE = 2.5;", "function roundBox(w, h, d, r, n) {", "function buildLiving(box) {",
+                   "var key = c.box.join(',') + (c.kind === 'living' ? '|living' : '');",
+                   "cine = c.kind === 'living' ? buildLiving(c.box) : buildCinema(c.box);",
+                   # the room: the console under the TV, the sofa, the table, two chairs; what is in front is checked against the picture
+                   "var WALL = -Z - 0.09;", "var sofa = new T.Group(), sBack = 0.655;", "var table = new T.Group(), tTop = 0.3;",
+                   "chair(0.64, -1.78, 0.14);", "chair(1.3, -2.2, 0.3);",
+                   "if (row < B && row > Tp) inside++;", "kind: cine.kind || 'square'"):
+        assert needle in js, needle
+    assert "function paintLivingFlat(c, t) {" in rt
+    for needle in ("const _XV_SCREEN_SPOTS = { screen: '🎦', tv: '📺' };", "tv: 'Living room TV (large, in a living room)'",
+                   "screen: [300, 62, 1440, 810], tv: [288, 72, 1344, 756] };",
+                   "_XV_HOST_NAMES[k] = (_XV_SCREEN_SPOTS[k] || '📐') + ' ' + _XV_SPOT_LABELS[k];"):
+        assert needle in ui, needle
+    if not xv.find_chrome():
+        print("skip  living room render: no Chrome")
+        return
+    from PIL import Image, ImageStat
+    t = float(s02["t0"]) + min(2.0, (float(s02["t1"]) - float(s02["t0"])) / 2)
+
+    async def shoot(page):
+        exe, hn = xv.find_chrome()
+        async with xv._Chrome(exe, hn) as ch:
+            await ch.open(page, 1.0)
+            png = await ch.frame(t)
+            get = ("JSON.stringify({err: window.__err || '', review: window.__review || {},"
+                   " slide: getComputedStyle(document.getElementById('s02')).visibility})")
+            return Image.open(io.BytesIO(png)).convert("RGB"), json.loads(await ch.evaluate(get))
+    for name, page in pages.items():
+        img, info = asyncio.run(shoot(page))
+        rv = info["review"]
+        assert not info["err"] and info["slide"] == "hidden", (name, info)
+        st = ImageStat.Stat(img.crop((x + 12, y + 12, x + w - 12, y + h - 12)))
+        assert max(st.mean) < 48 and max(st.stddev) < 8, (name, "the TV's picture is clear: nothing of the room over it", st.mean, st.stddev)
+        if name != "flat":
+            assert rv.get("mode") == "cinema" and rv.get("kind") == "living" and rv.get("people") == 0, (name, rv)
+            assert rv.get("inside") == 0 and rv.get("top") >= y + h + 20, (name, "the sofa, the table and the chairs stay under the picture", rv)
+            assert y + h + 40 <= rv.get("foot") <= 1040, (name, "the console's top is under the TV, in the frame", rv)
+        # A pale wall above and beside the TV; the console's pale top under it; a pale sofa at the lower left,
+        # a brown leather chair at the lower right.
+        wall = ImageStat.Stat(img.crop((300, 8, 1600, 48))).mean
+        assert min(wall) > 170 and max(wall) - min(wall) < 40, (name, "the pale wall above the TV", wall)
+        top = ImageStat.Stat(img.crop((1450, y + h + 34, 1590, y + h + 50))).mean
+        assert min(top) > 125 and top[0] >= top[2], (name, "the console's top beside the TV's foot", top)
+        sofa = ImageStat.Stat(img.crop((120, 1010, 420, 1066))).mean
+        assert min(sofa) > 175 and sofa[0] >= sofa[2], (name, "the sofa's pale back at the lower left", sofa)
+        chair = ImageStat.Stat(img.crop((1560, 1010, 1880, 1066))).mean
+        assert chair[0] > 1.4 * chair[2] and 90 < chair[0] < 220, (name, "the leather chair at the lower right", chair)
+    print("ok    the living room TV is a spot: 16:9, seven tenths of the frame wide, in the middle; a part on it makes the "
+          "slide a cinema of the living kind (the movie screen first when both are asked for), no watchers are packed; "
+          "real renders: a pale wall, the console under the TV, the sofa and a leather chair below the picture, nothing over it")
+
+
 if __name__ == "__main__":
     check_spot()
     check_arrangement()
     check_watchers()
     check_page_and_render()
+    check_living_room()
     print("PASS  the movie screen")

@@ -13689,17 +13689,19 @@ Thank you for watching!`;
         // 📐 Spots (user 2026-11-30): where each part of a slide goes. The geometry
         // comes from the server (state.spot_geom); these are the same numbers.
         // 🎦 screen (user, 2026-12-04): the part shows large on a movie screen with people watching.
+        // 📺 tv (user, 2026-12-04): the part shows large on the TV of a living room.
+        const _XV_SCREEN_SPOTS = { screen: '🎦', tv: '📺' };
         const _XV_SPOT_ORDER = ['upper-left', 'middle-left', 'lower-left', 'left-tall', 'left-half', 'full',
-            'right-half', 'right-tall', 'upper-right', 'middle-right', 'lower-right', 'screen'];
+            'right-half', 'right-tall', 'upper-right', 'middle-right', 'lower-right', 'screen', 'tv'];
         const _XV_SPOT_LABELS = { 'upper-left': 'Upper left', 'middle-left': 'Middle left', 'lower-left': 'Lower left',
             'upper-right': 'Upper right', 'middle-right': 'Middle right', 'lower-right': 'Lower right',
             'left-half': 'Left half', 'right-half': 'Right half', full: 'Full screen', 'left-tall': 'Left tall', 'right-tall': 'Right tall',
-            screen: 'Movie screen (large, with people watching)' };
+            screen: 'Movie screen (large, with people watching)', tv: 'Living room TV (large, in a living room)' };
         const _XV_SPOT_BOXES = { 'upper-left': [56, 56, 544, 306], 'middle-left': [56, 386, 544, 306], 'lower-left': [56, 718, 544, 306],
             'upper-right': [1320, 56, 544, 306], 'middle-right': [1320, 386, 544, 306], 'lower-right': [1320, 718, 544, 306],
             'left-tall': [56, 56, 544, 968], 'right-tall': [1320, 56, 544, 968], 'left-half': [0, 0, 960, 1080],
-            'right-half': [960, 0, 960, 1080], full: [0, 0, 1920, 1080], screen: [300, 62, 1440, 810] };
-        _XV_SPOT_ORDER.forEach(k => { if (k !== 'full') _XV_HOST_NAMES[k] = (k === 'screen' ? '🎦 ' : '📐 ') + _XV_SPOT_LABELS[k]; });
+            'right-half': [960, 0, 960, 1080], full: [0, 0, 1920, 1080], screen: [300, 62, 1440, 810], tv: [288, 72, 1344, 756] };
+        _XV_SPOT_ORDER.forEach(k => { if (k !== 'full') _XV_HOST_NAMES[k] = (_XV_SCREEN_SPOTS[k] || '📐') + ' ' + _XV_SPOT_LABELS[k]; });
         function _xvSpotBox(k) { return (((_xv.state || {}).spot_geom || {}).boxes || {})[k] || _XV_SPOT_BOXES[k] || null; }
         // A slide's or section's layout plus its corner-window device, as a key of _XV_HOST_NAMES.
         function _xvHostKey(layout, frame) { return (layout || '') + (layout === 'pip' && frame ? ':' + frame : ''); }
@@ -16109,7 +16111,11 @@ Thank you for watching!`;
                 const zclip = vs0 ? _xvYtClips().find(c => c.id === vs0.clip)
                     : _xvYtClips().find(c => c.slide === m.id && _xvIsClip(c) && (c.status === 'ready' || c.ready));
                 const zoomCells = zclip ? _xvClipZoomSelect(zclip, running) : '';
-                if (m.kind === 'video' || m.new_slide) return '<div class="xv-sctl">' + _xvArrangeCell(m, running) + _xvInsertCells(m, running) + zoomCells + '</div>'
+                // A video slide or a new slide can have one more after it (user, 2026-12-04: "add a slide after the video
+                // clip at the very beginning so I can add a small script to comment about the video that just played
+                // and ... also add the presenter there"): the same two controls every slide has.
+                if (m.kind === 'video' || m.new_slide) return '<div class="xv-sctl">' + _xvArrangeCell(m, running) + _xvInsertCells(m, running) + zoomCells
+                    + _xvInsertAddCell(m, running) + '</div>'
                     + (_xv.arrangeOpen === m.id ? _xvArrangePanel(m, running) : '');
                 // 📐 Arrange holds the presenter's and the clip's spots (and the picture's and the slide's).
                 const cells = [_xvArrangeCell(m, running), _xv3dPickCell(m, running), _xvClipSelect(m.id, running), zoomCells, _xvClipSceneCell(m, running), _xvArticleSelect(m.id, running), emBox(m), _xvPhotoCells(m, running), _xvPictureCell(m, running), _xvInsertAddCell(m, running)].filter(Boolean);
@@ -16820,7 +16826,7 @@ Thank you for watching!`;
             let h = '<label onclick="event.stopPropagation()" title="' + (first ? 'A new slide before the first scene, with words you write. Your ElevenLabs voice reads them before the narration starts, and Claude makes the slide.'
                     : 'A new slide after this one, with words you write. Your ElevenLabs voice reads them while the narration waits, and Claude makes the slide.') + '">📝 New slide ' + (first ? 'first' : 'after')
                 + '<span class="xv-sbox"><button class="xv-btn small" data-id="' + _xvEsc(m.id) + '"' + dis + ' onclick="xvNewSlideAdd(this.dataset.id)">＋ Add one</button></span></label>';
-            ((_xv.state || {}).inserts || []).filter(v => v.after === m.id && v.kind === 'slide' && !v.ready).forEach(v => {
+            ((_xv.state || {}).inserts || []).filter(v => (v.follows || v.after) === m.id && v.kind === 'slide' && !v.ready).forEach(v => {
                 h += '<div class="xv-talk" onclick="event.stopPropagation()" style="flex-basis:100%;"><div style="color:#fbbf24; margin-bottom:4px;">'
                     + (v.role === 'subscribe' ? '🔔 Subscribe slide after ' + _xvEsc(m.id) + ' (about ' + (((_xv.state || {}).subscribe || {}).target_pct || 25) + '% in; not in the video until its voice is made)'
                         : '📝 New slide ' + _xvWhere(m.id) + ' (not in the video until its voice is made)') + '</div>'
@@ -16884,7 +16890,7 @@ Thank you for watching!`;
         }
         async function xvNewSlideAdd(after) {
             const d = await _xvInsertPost({ action: 'add', kind: 'slide', after: after });
-            if (d.success) _xvStatus('📝 New slide added ' + _xvWhere(after) + ': write its words in its box ' + (after === _XV_START ? 'at the top of the list' : 'under ' + _xvEsc(after)) + ', then 🎙️ Make the voice.', '#34d399');
+            if (d.success) _xvStatus('📝 New slide added ' + _xvWhere(after) + ': write its words in its box ' + (after === _XV_START ? 'at the top of the list' : /^vi_/.test(after) ? 'under that slide' : 'under ' + _xvEsc(after)) + ', then 🎙️ Make the voice. Its presenter is picked in its own row once it is made.', '#34d399');
         }
         async function xvNewSlideMake(id) {
             const box = document.querySelector('.xv-talk-text[data-id="' + CSS.escape(id) + '"]');
@@ -16898,7 +16904,7 @@ Thank you for watching!`;
         // slide has for what comes after it, for what comes before them all. '@start' is the server's
         // name for that place (explainer_video.INSERT_START).
         const _XV_START = '@start';
-        function _xvWhere(after) { return after === _XV_START ? 'at the very beginning' : 'after ' + _xvEsc(after); }
+        function _xvWhere(after) { return after === _XV_START ? 'at the very beginning' : /^vi_/.test(after) ? 'after that slide' : 'after ' + _xvEsc(after); }
         function _xvStartRow(running) {
             return '<div class="xv-slide xv-start" id="xvStartRow" style="cursor:default;" onclick="event.stopPropagation()">'
                 + '<div style="flex:1; min-width:0;"><div><strong style="color:#e2e8f0;">⏮ At the very beginning</strong>'
@@ -16915,7 +16921,7 @@ Thank you for watching!`;
             else h += '<select class="xv-input" data-id="' + _xvEsc(m.id) + '"' + dis + ' onchange="xvInsertAdd(this.dataset.id, this.value)"><option value="">Add one…</option>'
                 + clips.map(c => _xvClipOpt(c, false)).join('') + '</select></label>';
             // A video slide whose clip was deleted cannot play: fix or remove it here.
-            ((_xv.state || {}).inserts || []).filter(v => v.after === m.id && !v.ready && v.kind !== 'slide').forEach(v => {
+            ((_xv.state || {}).inserts || []).filter(v => (v.follows || v.after) === m.id && !v.ready && v.kind !== 'slide').forEach(v => {
                 h += '<label onclick="event.stopPropagation()" style="color:#fbbf24;" title="This video slide has no clip, so it is left out">🎬 Video slide (no clip)'
                     + '<span class="xv-sbox"><select class="xv-input cue" data-id="' + _xvEsc(v.id) + '"' + dis + ' onchange="xvInsertSet(this.dataset.id, {clip: this.value})"><option value="">Pick a clip…</option>'
                     + clips.map(c => _xvClipOpt(c, false)).join('') + '</select>'
@@ -17925,8 +17931,9 @@ Thank you for watching!`;
         // One spot as a small frame with the spot filled.
         function _xvSpotIcon(k, color) {
             const b = _xvSpotBox(k) || [0, 0, 1920, 1080];
-            // The movie screen: its screen, and a row of heads watching below it.
-            const crowd = k !== 'screen' ? '' : [330, 620, 910, 1200, 1490].map(x => '<circle cx="' + x + '" cy="985" r="78" fill="#94a3b8"/>').join('');
+            // The movie screen: its screen, and a row of heads watching below it. The living room TV: its two feet on a long console.
+            const crowd = k === 'screen' ? [330, 620, 910, 1200, 1490].map(x => '<circle cx="' + x + '" cy="985" r="78" fill="#94a3b8"/>').join('')
+                : k === 'tv' ? '<rect x="560" y="828" width="60" height="70" fill="#94a3b8"/><rect x="1300" y="828" width="60" height="70" fill="#94a3b8"/><rect x="120" y="898" width="1680" height="120" rx="20" fill="#94a3b8"/>' : '';
             return '<svg viewBox="0 0 1920 1080" width="44" height="25" aria-hidden="true"><rect x="0" y="0" width="1920" height="1080" rx="60" fill="#0b1220" stroke="#475569" stroke-width="40"/>'
                 + '<rect x="' + b[0] + '" y="' + b[1] + '" width="' + b[2] + '" height="' + b[3] + '" rx="50" fill="' + color + '"/>' + crowd + '</svg>';
         }
@@ -17949,8 +17956,8 @@ Thank you for watching!`;
             const btn = (part, key, cur, label, inner) => '<button type="button" class="xv-spot' + (cur === key ? ' on' : '') + '" title="' + _xvEsc(label) + '"'
                 + ' style="--c:' + _XV_PART[part].color + ';" data-id="' + id + '" data-v="' + _xvEsc(key) + '"' + dis
                 + ' onclick="xvArrange(\'' + part + '\', this.dataset.id, this.dataset.v)">' + inner + '</button>';
-            // (the slide itself does not go on the movie screen: what is on the screen replaces it)
-            const spots = (part, cur) => _XV_SPOT_ORDER.filter(k => part !== 'slide' || k !== 'screen')
+            // (the slide itself does not go on the movie screen or the TV: what is on the screen replaces it)
+            const spots = (part, cur) => _XV_SPOT_ORDER.filter(k => part !== 'slide' || !_XV_SCREEN_SPOTS[k])
                 .map(k => btn(part, k, cur, _XV_SPOT_LABELS[k], _xvSpotIcon(k, cur === k ? _XV_PART[part].color : '#64748b'))).join('');
             const word = (part, key, cur, label) => btn(part, key, cur, label, '<span class="w">' + _xvEsc(label) + '</span>');
             const row = (part, body, note) => '<div class="xv-arr-row"><span class="xv-arr-name" style="color:' + _XV_PART[part].color + ';">' + _XV_PART[part].icon + ' ' + _XV_PART[part].name + '</span>'

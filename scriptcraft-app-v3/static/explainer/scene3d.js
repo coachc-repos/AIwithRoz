@@ -6597,9 +6597,288 @@
         return { scene: sc, cam: cam, people: people, glow: glow, glow0: glow.intensity, key: box.join(','), G: G, inside: inside,
                  foot: Math.round(rowOf(Z, 0)), top: Math.min.apply(null, people.map(function (q) { return q.row; })) };
     }
+    // ---- 📺 The living room TV (user, 2026-12-04, with a picture of a large TV on a low console in a
+    // calm, pale living room, a sofa at the left, a low dark table and two leather chairs in front:
+    // "add a living room scene to put the clips on as well like this but the screen being larger").
+    // The same kind of scene as the movie screen: the TV faces the camera, so its picture is exactly
+    // the spot's rectangle, and it is larger in the frame than in that picture. The camera sits low,
+    // as on the sofa; the console is under the TV, the wall's canvas at its left and a marble panel
+    // at its right, and the tops of the sofa, the table and the chairs come up into the frame below
+    // the picture, never into it. Nobody is in the room.
+    var TV_EYE = 0.95, TV_WIDE = 2.5;             // the camera's eye over the floor; how wide the TV is, in the room's units (metres)
+    // A box with round edges and smooth shading (a cushion, a slab): a finely cut box whose edge and
+    // corner points are pulled onto a round of radius r, each with its own true normal. Its picture
+    // is laid in metres (a cloth looks the same on a long face and on a short one).
+    function roundBox(w, h, d, r, n) {
+        n = n || 4;
+        r = Math.min(r, w / 2, h / 2, d / 2);
+        var seg = 2 * n + 1, geo = new T.BoxGeometry(w, h, d, seg, seg, seg), p = geo.attributes.position, nm = geo.attributes.normal, uv = geo.attributes.uv;
+        var half = [w / 2, h / 2, d / 2], q = [0, 0, 0], c = [0, 0, 0], i, a, len;
+        for (i = 0; i < p.count; i++) {
+            if (Math.abs(nm.getX(i)) > 0.5) uv.setXY(i, uv.getX(i) * d, uv.getY(i) * h);
+            else if (Math.abs(nm.getY(i)) > 0.5) uv.setXY(i, uv.getX(i) * w, uv.getY(i) * d);
+            else uv.setXY(i, uv.getX(i) * w, uv.getY(i) * h);
+        }
+        uv.needsUpdate = true;
+        // (one coordinate: the first n cuts lie in the round at each end, the middle one spans the flat)
+        var place = function (x, hf) {
+            var at = Math.round((x + hf) / (2 * hf) * seg);
+            return at <= n ? -hf + r * (at / n) : hf - r * ((seg - at) / n);
+        };
+        for (i = 0; i < p.count; i++) {
+            q[0] = place(p.getX(i), half[0]); q[1] = place(p.getY(i), half[1]); q[2] = place(p.getZ(i), half[2]);
+            for (a = 0; a < 3; a++) { c[a] = Math.max(-(half[a] - r), Math.min(half[a] - r, q[a])); q[a] -= c[a]; }
+            len = Math.sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2]) || 1;
+            p.setXYZ(i, c[0] + q[0] / len * r, c[1] + q[1] / len * r, c[2] + q[2] / len * r);
+            nm.setXYZ(i, q[0] / len, q[1] / len, q[2] / len);
+        }
+        p.needsUpdate = true;
+        nm.needsUpdate = true;
+        geo.computeBoundingBox();
+        geo.computeBoundingSphere();
+        return geo;
+    }
+    function buildLiving(box) {
+        var G = TV_EYE, th = Math.tan(SCR_FOV * Math.PI / 360), k = TV_WIDE / box[2], Z = k * 540 / th;
+        var L = box[0], Tp = box[1], R = box[0] + box[2], B = box[1] + box[3];
+        var sc = new T.Scene();
+        sc.background = setColor('#cfc6b8');
+        var cam = new T.PerspectiveCamera(SCR_FOV, 1920 / 1080, 0.1, 60);
+        cam.position.set(0, 0, 0);
+        cam.lookAt(0, 0, -1);
+        var px = function (x) { return (x - 960) * k; }, py = function (y) { return (540 - y) * k; };
+        var cx = px((L + R) / 2), cy = py((Tp + B) / 2), w = box[2] * k, h = box[3] * k, floor = -G;
+        var fore = [];                               // what stands in front of the TV (checked against its picture)
+        // A surface's own picture: a base colour and what is drawn on it; rx, ry = how often it repeats.
+        var skin = function (wd, ht, base, draw, rx, ry) {
+            var tx = texCanvas(wd, ht, function (g, W, H) { g.fillStyle = base; g.fillRect(0, 0, W, H); draw(g, W, H); });
+            if (rx) { tx.wrapS = tx.wrapT = T.RepeatWrapping; tx.repeat.set(rx, ry || rx); }
+            tx.anisotropy = 8;                       // (most of the room is seen at a flat angle)
+            return tx;
+        };
+        var stuff = function (map, rough, metal, hex) {
+            return new T.MeshStandardMaterial({ map: map || null, color: setColor(hex || '#ffffff'), roughness: rough == null ? 0.85 : rough, metalness: metal || 0 });
+        };
+        var put = function (geo, mat, x, y, z, into) {
+            var m = new T.Mesh(geo, mat);
+            m.position.set(x, y, z);
+            m.castShadow = true;
+            m.receiveShadow = true;
+            (into || sc).add(m);
+            return m;
+        };
+        var flat = function (hex, rough, metal) { return stuff(null, rough, metal, hex); };
+        var solid = function (wd, ht, dp, mat, x, y, z, into) { return put(new T.BoxGeometry(wd, ht, dp), mat, x, y, z, into); };
+        // The materials: a pale boucle, a tan leather, a greige oak, a dark walnut, black steel.
+        var boucle = stuff(skin(256, 256, '#d9ccb6', function (g, W, H) {
+            var rc = seeded(77), i, x, y, rd;
+            for (i = 0; i < 5200; i++) {
+                x = rc() * W; y = rc() * H; rd = 1.2 + rc() * 2.6;
+                g.fillStyle = rc() < 0.55 ? 'rgba(255,250,240,0.16)' : 'rgba(120,100,78,0.13)';
+                g.beginPath(); g.arc(x, y, rd, 0, 6.2832); g.fill();
+            }
+        }, 3.2, 3.2), 0.98);
+        var leather = stuff(skin(256, 256, '#8a5c3c', function (g, W, H) {
+            var rc = seeded(31), i, x, y, lg;
+            for (i = 0; i < 60; i++) {
+                x = rc() * W; y = rc() * H;
+                lg = g.createRadialGradient(x, y, 2, x, y, 30 + rc() * 50);
+                lg.addColorStop(0, rc() < 0.5 ? 'rgba(190,140,96,0.16)' : 'rgba(60,34,20,0.14)'); lg.addColorStop(1, 'rgba(0,0,0,0)');
+                g.fillStyle = lg; g.fillRect(0, 0, W, H);
+            }
+            g.strokeStyle = 'rgba(50,28,16,0.10)'; g.lineWidth = 0.8;
+            for (i = 0; i < 90; i++) {
+                x = rc() * W; y = rc() * H;
+                g.beginPath(); g.moveTo(x, y); g.lineTo(x + (rc() - 0.5) * 34, y + (rc() - 0.5) * 34); g.stroke();
+            }
+        }, 1.6, 1.6), 0.52);
+        var grain = function (base, line, seed) {
+            return skin(512, 256, base, function (g, W, H) {
+                var rc = seeded(seed), i, y, x;
+                for (i = 0; i < 150; i++) {
+                    y = rc() * H; x = rc() * W;
+                    g.strokeStyle = line.replace('A', (0.05 + rc() * 0.14).toFixed(2)); g.lineWidth = 0.6 + rc() * 1.6;
+                    g.beginPath(); g.moveTo(x, y); g.bezierCurveTo(x + 120, y + (rc() - 0.5) * 6, x + 260, y + (rc() - 0.5) * 6, x + 420 + rc() * 200, y + (rc() - 0.5) * 8); g.stroke();
+                }
+            }, 1, 1);
+        };
+        var oak = stuff(grain('#a3968a', 'rgba(70,58,48,A)', 5), 0.62), walnut = stuff(grain('#33221a', 'rgba(150,110,80,A)', 8), 0.38);
+        walnut.map.repeat.set(0.8, 1.6);              // (the table is a round-edged box: its grain goes by the metre)
+        var steel = flat('#16171a', 0.38, 0.65);
+        // Soft daylight from a window at the left; a warm room.
+        var sun = new T.DirectionalLight(0xfff0dc, 1.25);
+        sun.position.set(-3.4, 3.2, 1.2);
+        sun.target.position.set(0.2, floor + 0.5, -Z * 0.7);
+        sun.castShadow = true;
+        sun.shadow.mapSize.set(2048, 2048);
+        ['left', 'right', 'top', 'bottom'].forEach(function (s) { sun.shadow.camera[s] = s === 'left' || s === 'bottom' ? -4.5 : 4.5; });
+        sun.shadow.camera.near = 0.2;
+        sun.shadow.camera.far = 16;
+        sun.shadow.bias = -0.0005;
+        if ('normalBias' in sun.shadow) sun.shadow.normalBias = 0.012;
+        if ('radius' in sun.shadow) sun.shadow.radius = 6;
+        sc.add(sun);
+        sc.add(sun.target);
+        sc.add(new T.HemisphereLight(0xfff4e6, 0x9c8c78, 0.62));
+        sc.add(new T.AmbientLight(0xffffff, 0.08));
+        // The wall: pale plaster, lighter where the window's light falls; a white skirting board; an oak floor.
+        var wall = new T.Mesh(new T.PlaneGeometry(12, 5.2), stuff(skin(1024, 512, '#d8d0c3', function (g, W, H) {
+            var lg = g.createRadialGradient(W * 0.22, H * 0.2, 20, W * 0.22, H * 0.2, W * 0.75), rc = seeded(9), i;
+            lg.addColorStop(0, 'rgba(255,248,236,0.45)'); lg.addColorStop(1, 'rgba(126,112,96,0.22)');
+            g.fillStyle = lg; g.fillRect(0, 0, W, H);
+            for (i = 0; i < 1100; i++) {
+                g.fillStyle = rc() < 0.5 ? 'rgba(255,255,255,0.03)' : 'rgba(90,75,60,0.028)';
+                g.fillRect(rc() * W, rc() * H, 6 + rc() * 44, 2 + rc() * 5);
+            }
+        }), 0.96));
+        var WALL = -Z - 0.09;                        // the wall, close behind the TV
+        wall.position.set(0, floor + 2.6, WALL);
+        wall.receiveShadow = true;
+        sc.add(wall);
+        solid(12, 0.1, 0.018, flat('#eeeae2', 0.7), 0, floor + 0.05, WALL + 0.01);
+        var ground = new T.Mesh(new T.PlaneGeometry(14, 9), stuff(grain('#b6a58e', 'rgba(80,62,44,A)', 3), 0.7));
+        ground.material.map.repeat.set(4, 12);
+        ground.rotation.x = -Math.PI / 2;
+        ground.position.set(0, floor, -Z + 3.4);
+        ground.receiveShadow = true;
+        sc.add(ground);
+        // The console: long and low, the TV on it; drawer fronts with fine gaps, a dark recess under it.
+        var cTop = py(B) - 0.085, cH = cTop - floor, cW0 = px(L) - 1.05, cW1 = px(R) + 0.5, cD = 0.5, cMid = (cW0 + cW1) / 2;
+        var cZ = WALL + 0.01 + cD / 2;               // (its back against the wall, so the TV stands at the back of its top)
+        solid(cW1 - cW0, cH - 0.05, cD, oak, cMid, floor + 0.05 + (cH - 0.05) / 2, cZ);
+        solid(cW1 - cW0 + 0.02, 0.022, cD + 0.02, stuff(oak.map, 0.5, 0, '#ece6de'), cMid, cTop - 0.011, cZ);
+        solid(cW1 - cW0 - 0.12, 0.05, cD - 0.1, flat('#2a2420', 0.9), cMid, floor + 0.025, cZ);
+        for (var di = 1; di < 6; di++) solid(0.006, cH - 0.1, 0.004, flat('#5a5148', 0.8), cW0 + (cW1 - cW0) * di / 6, floor + 0.05 + (cH - 0.05) / 2, cZ + cD / 2 + 0.002);
+        // The TV: its dark face (what shows before the picture, and beside a narrow one), a thin bezel, two feet.
+        var face = new T.Mesh(new T.PlaneGeometry(w, h), new T.MeshBasicMaterial({ color: 0x020308 }));
+        face.position.set(cx, cy, -Z);
+        sc.add(face);
+        var f = 7 * k, bezel = flat('#0b0c0f', 0.32, 0.45);
+        [[cx, py(Tp) + f / 2, w + 2 * f, f], [cx, py(B) - f / 2, w + 2 * f, f], [px(L) - f / 2, cy, f, h], [px(R) + f / 2, cy, f, h]].forEach(function (s) {
+            solid(s[2], s[3], 0.03, bezel, s[0], s[1], -Z + 0.004);
+        });
+        solid(w + 2 * f, h + 2 * f, 0.04, flat('#141518', 0.5, 0.3), cx, cy, -Z - 0.03);
+        [-0.33, 0.33].forEach(function (u) {
+            var ft = solid(0.045, py(B) - f - cTop + 0.012, 0.2, flat('#34353a', 0.4, 0.6), cx + w * u, (py(B) - f + cTop) / 2, -Z + 0.05);
+            ft.rotation.y = u < 0 ? 0.3 : -0.3;
+        });
+        // At its left on the wall: a tall pale canvas with one dark brush stroke; a bare branch in a vase by it.
+        var ax = px(L) - 0.3, aw = 0.36, ah = 0.82, ay = py(Tp + 190);
+        solid(aw + 0.02, ah + 0.02, 0.03, flat('#f1ece2', 0.9), ax, ay, WALL + 0.02);
+        var art = new T.Mesh(new T.PlaneGeometry(aw, ah), stuff(skin(256, 600, '#ebe5d9', function (g, W, H) {
+            g.strokeStyle = '#3a342e'; g.lineWidth = 7; g.lineCap = 'round';
+            g.beginPath(); g.moveTo(W * 0.56, H * 0.2); g.bezierCurveTo(W * 0.5, H * 0.4, W * 0.6, H * 0.55, W * 0.52, H * 0.72); g.stroke();
+        }), 0.95));
+        art.position.set(ax, ay, WALL + 0.038);
+        sc.add(art);
+        var twig = flat('#2f2822', 0.9);
+        var stick = function (p0, p1, rad) {
+            var d = p1.clone().sub(p0), m = new T.Mesh(new T.CylinderGeometry(rad * 0.6, rad, d.length(), 6), twig);
+            m.position.copy(p0).add(p1).multiplyScalar(0.5);
+            m.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), d.clone().normalize());
+            m.castShadow = true;
+            sc.add(m);
+        };
+        var vx = px(L) - 0.3, vz = cZ + 0.04;
+        put(new T.CylinderGeometry(0.045, 0.06, 0.16, 20), flat('#cfc6b6', 0.6), vx, cTop + 0.08, vz);
+        var stem = new T.Vector3(vx, cTop + 0.15, vz);
+        [[-0.2, 0.42, 0.02], [0.06, 0.5, -0.03], [-0.32, 0.3, 0.04]].forEach(function (s, n) {
+            var mid = stem.clone().add(new T.Vector3(s[0] * 0.5, s[1] * 0.55, s[2])), tip = stem.clone().add(new T.Vector3(s[0], s[1], s[2] * 2));
+            stick(stem, mid, 0.006); stick(mid, tip, 0.004);
+            stick(mid, mid.clone().add(new T.Vector3(s[0] * 0.35 + 0.05 * (n - 1), 0.14, 0.01)), 0.003);
+        });
+        // At its right: a marble panel, floor to ceiling, and three black candlesticks on the console.
+        var mw = 0.9;
+        var slab = put(new T.BoxGeometry(mw, 3.2, 0.05), stuff(skin(512, 1024, '#efebe4', function (g, W, H) {
+            var rc = seeded(41), v, n, x0, y0;
+            for (v = 0; v < 26; v++) {
+                g.strokeStyle = 'rgba(' + (110 + Math.floor(rc() * 40)) + ',' + (70 + Math.floor(rc() * 30)) + ',' + (60 + Math.floor(rc() * 25)) + ',' + (0.25 + rc() * 0.5).toFixed(2) + ')';
+                g.lineWidth = 1 + rc() * 7;
+                x0 = rc() * W; y0 = rc() * H;
+                g.beginPath(); g.moveTo(x0, y0);
+                for (n = 0; n < 5; n++) { x0 += (rc() - 0.5) * 240; y0 += (rc() - 0.3) * 200; g.lineTo(x0, y0); }
+                g.stroke();
+            }
+        }), 0.3), px(R) + 0.34 + mw / 2, floor + 1.6, WALL + 0.03);
+        [[0.09, 0.14], [0.15, 0.22], [0.21, 0.17]].forEach(function (s) {
+            var sx = px(R) + s[0];
+            put(new T.CylinderGeometry(0.004, 0.004, s[1], 6), steel, sx, cTop + s[1] / 2, cZ + 0.06);
+            put(new T.CylinderGeometry(0.02, 0.024, 0.008, 16), steel, sx, cTop + 0.004, cZ + 0.06);
+            put(new T.CylinderGeometry(0.008, 0.008, 0.05, 10), flat('#f3efe6', 0.7), sx, cTop + s[1] + 0.025, cZ + 0.06);
+        });
+        // In front, below the picture. A low walnut table; on it a pale tray with a carafe and two cups.
+        var table = new T.Group(), tTop = 0.3;
+        put(roundBox(1.3, tTop - 0.05, 0.55, 0.014, 2), walnut, 0, 0.05 + (tTop - 0.05) / 2, 0, table);
+        solid(1.1, 0.05, 0.4, flat('#15100d', 0.8), 0, 0.025, 0, table);
+        put(roundBox(0.36, 0.014, 0.22, 0.006, 2), flat('#c9bfae', 0.55), 0.16, tTop + 0.007, 0.02, table);
+        var bottle = [[0, 0], [0.034, 0], [0.04, 0.012], [0.04, 0.085], [0.03, 0.105], [0.016, 0.125], [0.014, 0.16], [0.019, 0.166]].map(function (s) { return new T.Vector2(s[0], s[1]); });
+        put(new T.LatheGeometry(bottle, 28), new T.MeshStandardMaterial({ color: setColor('#6b4a2a'), roughness: 0.12, metalness: 0.15, transparent: true, opacity: 0.9 }), 0.24, tTop + 0.014, 0.02, table);
+        var cup = [[0, 0], [0.016, 0], [0.021, 0.008], [0.023, 0.045], [0.0215, 0.045], [0.019, 0.01], [0, 0.008]].map(function (s) { return new T.Vector2(s[0], s[1]); });
+        [[0.1, 0.06], [0.05, -0.03]].forEach(function (s) { put(new T.LatheGeometry(cup, 20), flat('#e9e3d8', 0.4), s[0], tTop + 0.014, s[1], table); });
+        table.position.set(-0.02, floor, -Z + 0.82);
+        sc.add(table);
+        fore.push(table);
+        // At the left, near the camera: the sofa from behind, turned a little to the TV. Its back and one arm show.
+        var sofa = new T.Group(), sBack = 0.655;
+        put(roundBox(1.95, 0.5, 0.3, 0.1, 5), boucle, 0, sBack - 0.25, 0, sofa);
+        put(roundBox(0.3, 0.44, 0.98, 0.1, 5), boucle, 0.83, 0.3, -0.62, sofa);
+        put(roundBox(1.4, 0.3, 0.86, 0.09, 4), boucle, -0.02, 0.27, -0.56, sofa);
+        solid(1.8, 0.06, 1.1, flat('#2a2420', 0.9), -0.05, 0.03, -0.5, sofa);
+        sofa.position.set(-1.15, floor, -1.32);
+        sofa.rotation.y = -0.2;
+        sc.add(sofa);
+        fore.push(sofa);
+        // At the right: two low leather sling chairs on black steel frames, turned to the TV.
+        var chair = function (x, z, turn) {
+            var g = new T.Group(), back = put(roundBox(0.56, 0.42, 0.05, 0.022, 3), leather, 0, 0.375, 0.21, g);
+            back.rotation.x = 0.26;
+            put(roundBox(0.56, 0.06, 0.5, 0.025, 3), leather, 0, 0.27, -0.06, g).rotation.x = -0.07;
+            [-0.3, 0.3].forEach(function (sx) {
+                var up = solid(0.022, 0.6, 0.022, steel, sx, 0.3, 0.2, g);
+                up.rotation.x = 0.26;
+                solid(0.022, 0.022, 0.66, steel, sx, 0.011, -0.03, g);          // the runner on the floor
+                solid(0.022, 0.44, 0.022, steel, sx, 0.22, -0.34, g);           // the front post
+                solid(0.022, 0.022, 0.6, steel, sx, 0.44, -0.06, g);            // the arm rail
+                put(roundBox(0.05, 0.022, 0.4, 0.01, 2), leather, sx, 0.462, -0.08, g);
+            });
+            g.position.set(x, floor, z);
+            g.rotation.y = turn;
+            sc.add(g);
+            fore.push(g);
+            return g;
+        };
+        chair(0.64, -1.78, 0.14);
+        chair(1.3, -2.2, 0.3);
+        // The TV's own light on the room in front of it.
+        var glow = new T.PointLight(0xdfe8ff, 0.3, 5, 1.4);
+        glow.position.set(cx, cy, -Z + 0.6);
+        sc.add(glow);
+        // Nothing in front of the TV reaches into its picture. Each point of each thing in front of it, as the camera sees it:
+        // how many lie inside the picture, and the highest row any of them has in the picture's columns.
+        sc.updateMatrixWorld(true);
+        cam.updateMatrixWorld(true);
+        var inside = 0, top = 1080, v3 = new T.Vector3();
+        fore.forEach(function (g) {
+            g.traverse(function (m) {
+                if (!m.isMesh) return;
+                var pos = m.geometry.attributes.position, i, col, row;
+                for (i = 0; i < pos.count; i++) {
+                    v3.fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld).project(cam);
+                    col = (v3.x + 1) * 960; row = (1 - v3.y) * 540;
+                    if (col <= L || col >= R || row >= 1080) continue;
+                    if (row < top) top = row;
+                    if (row < B && row > Tp) inside++;
+                }
+            });
+        });
+        var rowOf = function (d, up) { return 540 + (G - up) / (d * th) * 540; };
+        return { scene: sc, cam: cam, people: [], glow: glow, glow0: glow.intensity, key: box.join(',') + '|living', G: G, inside: inside,
+                 foot: Math.round(rowOf(-(cZ + cD / 2), cTop - floor)), top: Math.round(top), kind: 'living' };
+    }
     function paintCinema(ctx, t, c) {
-        var key = c.box.join(',');
-        if (!cine || cine.key !== key) cine = buildCinema(c.box);
+        // (the square with the big outdoor screen, or the living room with its TV)
+        var key = c.box.join(',') + (c.kind === 'living' ? '|living' : '');
+        if (!cine || cine.key !== key) cine = c.kind === 'living' ? buildLiving(c.box) : buildCinema(c.box);
         // People stand as people do: their weight shifts, they breathe, a head turns a little.
         cine.people.forEach(function (q) {
             q.g.rotation.y = q.turn + 0.022 * q.a * Math.sin(t * 0.17 + q.p * 0.6);
@@ -6625,7 +6904,7 @@
             if (dioramas.length && labelsEl) updateOverlays(stage.cam, t, null);
             if (LOOK === 'model-world') updateModelCorner(t, 1);
         }
-        window.__review = { t: t, look: LOOK, mode: 'cinema', scene: '', cinema: c.id, people: cine.people.length,
+        window.__review = { t: t, look: LOOK, mode: 'cinema', scene: '', cinema: c.id, kind: cine.kind || 'square', people: cine.people.length,
                             meshy: cine.people.filter(function (q) { return q.mesh; }).length,
                             inside: cine.inside, top: cine.top, foot: cine.foot };
     }
