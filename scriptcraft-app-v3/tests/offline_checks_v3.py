@@ -2822,8 +2822,13 @@ def _():
                     fxjs = fh.read()
                 assert fxjs in page, js
                 own = own.replace(fxjs, "")
+            # The page's runtime draws the movie screen's drive-in for the flat looks with canvas
+            # gradients too (2026-12-04): it is set aside for that one word only.
+            with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "static", "explainer", "runtime.js"), encoding="utf-8") as fh:
+                rtjs = fh.read()
+            assert rtjs in page, "runtime.js"
             for bad in ("alert(1)", "onclick", "evil.example", "9px red", "lineargradient", "url(#g)"):
-                assert bad not in own.lower(), bad
+                assert bad not in (own.replace(rtjs, "") if bad == "lineargradient" else own).lower(), bad
             assert "Content-Security-Policy" in page and 'data-t0="0.000"' in page and "data:image/png;base64," in page
             assert 'data-logo-missing="openai"' in page and re.search(r'class="[^"]*ph-pending', page) and "#s02 .x" in page
 

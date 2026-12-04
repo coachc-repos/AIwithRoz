@@ -5904,116 +5904,316 @@
     }
 
     // ---- 🎦 The movie screen (user, 2026-12-04: "put the article, clip, presenter, or image on a movie
-    // screen just off center with 3D elements around it like people watching"). While a slide has a
-    // part on the screen spot, the frame is a theatre: the screen faces the camera, so it is exactly
-    // the spot's rectangle (the part shows there as in any spot); red curtains stand beside it and
-    // rows of people sit below it, never over it. Their heads move a little and the screen's light
-    // flickers on them.
+    // screen just off center with 3D elements around it like people watching"; then: "make the people
+    // in the audience look more like humans ... have the screen be more like a drive-in theatre with
+    // cars but also people standing and watching nearby where you don't lose the scene too much").
+    // While a slide has a part on the screen spot, the frame is a drive-in at dusk. The screen faces
+    // the camera, so it is exactly the spot's rectangle (the part shows there as in any spot); it
+    // stands on legs over a lot. A row of cars is parked under it, seen from behind, people sit in
+    // folding chairs between them and others stand by their cars. Nothing reaches into the picture:
+    // every roof, head and raised hand ends below the screen's bottom edge, and what stands taller
+    // (the lamp posts, their strings of lights) stands beside it. Heads move a little and the
+    // screen's light flickers on the lot.
     var CINEMAS = CFG.cinema || [], cine = null;
     function cinemaAt(t) {
         for (var i = 0; i < CINEMAS.length; i++) if (t >= +CINEMAS[i].t0 && t < +CINEMAS[i].t1) return CINEMAS[i];
         return null;
     }
+    var LOT_EYE = 8.1, LOT_FAR = 34, LOT_ROW = 24;   // the camera's height over the lot; how far the screen and the cars' tails are (a car is 2.4 high, a person 2.9)
     function buildCinema(box) {
-        var FOV = 34, Z = 20, th = Math.tan(FOV * Math.PI / 360), k = Z * th / 540;        // k: world units per pixel on the screen's plane
+        var FOV = 34, Z = LOT_FAR, G = LOT_EYE, th = Math.tan(FOV * Math.PI / 360), k = Z * th / 540;   // k: world units per pixel on the screen's plane
         var sc = new T.Scene(), r = seeded(1895);
-        sc.background = setColor('#06070b');
-        var cam = new T.PerspectiveCamera(FOV, 1920 / 1080, 0.1, 140);
+        sc.background = setColor('#080d20');
+        var cam = new T.PerspectiveCamera(FOV, 1920 / 1080, 0.5, 420);
         cam.position.set(0, 0, 0);
         cam.lookAt(0, 0, -1);
         var px = function (x) { return (x - 960) * k; }, py = function (y) { return (540 - y) * k; };
         var L = box[0], Tp = box[1], R = box[0] + box[2], B = box[1] + box[3];
         var cx = px((L + R) / 2), cy = py((Tp + B) / 2), w = box[2] * k, h = box[3] * k;
-        sc.add(new T.AmbientLight(0x93a4c8, 0.42));
-        var glow = new T.PointLight(0xdfe8ff, 2.4, 70, 1.1);
-        glow.position.set(cx, cy, -Z + 2.5);
+        // The lot is flat, G under the camera: the x on it, at distance d, that shows at pixel column
+        // `col`; and the frame row where a point `up` over the ground at distance d shows.
+        var xAt = function (d, col) { return (col - 960) / 540 * d * th; };
+        var rowOf = function (d, up) { return 540 + (G - up) / (d * th) * 540; };
+        var pick = function (list) { return list[Math.floor(r() * list.length) % list.length]; };
+        var part = function (geo, hex, x, y, z, parent, rough, metal) {
+            var m = setMesh(geo, hex, rough == null ? 0.82 : rough, metal || 0);
+            m.position.set(x, y, z);
+            parent.add(m);
+            return m;
+        };
+        var lamp = function (geo, hex, x, y, z, parent) {             // always lit: a bulb, a tail light
+            var m = new T.Mesh(geo, new T.MeshBasicMaterial({ color: setColor(hex), toneMapped: false }));
+            m.position.set(x, y, z);
+            parent.add(m);
+            return m;
+        };
+        var blob = function (rgb) {
+            return texCanvas(128, 128, function (g) {
+                var q = g.createRadialGradient(64, 64, 3, 64, 64, 64);
+                q.addColorStop(0, 'rgba(' + rgb + ',0.95)'); q.addColorStop(0.3, 'rgba(' + rgb + ',0.3)'); q.addColorStop(1, 'rgba(' + rgb + ',0)');
+                g.fillStyle = q; g.fillRect(0, 0, 128, 128);
+            });
+        };
+        var WARM = blob('255,205,130'), RED = blob('255,70,45');
+        var glowAt = function (tex, x, y, z, size, parent) {
+            var m = new T.Mesh(new T.PlaneGeometry(size, size), new T.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false,
+                                                                                         blending: T.AdditiveBlending, toneMapped: false }));
+            m.position.set(x, y, z);
+            (parent || sc).add(m);
+            return m;
+        };
+        // Dusk: a cool sky over the lot, the lot's lamps behind the camera (so the backs read), the screen's light in front.
+        sc.add(new T.HemisphereLight(0x8ea0dc, 0x2c2218, 0.5));
+        var back = new T.DirectionalLight(0xffdcb0, 0.46);
+        back.position.set(-6, 10, 14);
+        sc.add(back);
+        var glow = new T.PointLight(0xdfe8ff, 1.5, 150, 0.9);
+        glow.position.set(cx, cy - h * 0.15, -Z + 6);
         sc.add(glow);
-        var house = new T.DirectionalLight(0x7c8cb8, 0.5);                                  // a faint house light, so the backs read
-        house.position.set(-3, 7, 5);
-        sc.add(house);
+        // The sky: night above, the last light on the horizon (eye level), stars, a thin moon.
+        var sky = new T.Mesh(new T.PlaneGeometry(560, 220), new T.MeshBasicMaterial({ toneMapped: false, map: texCanvas(64, 512, function (g, W, H) {
+            var q = g.createLinearGradient(0, 0, 0, H);
+            q.addColorStop(0, '#050816'); q.addColorStop(0.3, '#0b122e'); q.addColorStop(0.42, '#232a5c'); q.addColorStop(0.47, '#5d4676');
+            q.addColorStop(0.495, '#d98f62'); q.addColorStop(0.51, '#eeb277'); q.addColorStop(1, '#eeb277');
+            g.fillStyle = q; g.fillRect(0, 0, W, H);
+        }) }));
+        sky.position.set(0, 0, -160);
+        sc.add(sky);
+        var stars = [];
+        for (var si = 0; si < 150; si++) stars.push((r() - 0.5) * 190, 4 + r() * 46, -158);
+        var sg = new T.BufferGeometry();
+        sg.setAttribute('position', new T.Float32BufferAttribute(stars, 3));
+        sc.add(new T.Points(sg, new T.PointsMaterial({ color: 0xffffff, size: 2.2, sizeAttenuation: false, transparent: true, opacity: 0.8, toneMapped: false })));
+        var mx = (130 - 960) / 540 * 156 * th, my = (540 - 178) / 540 * 156 * th;
+        lamp(new T.CircleGeometry(3.4, 40), '#f4edd8', mx, my, -156, sc);
+        lamp(new T.CircleGeometry(3.1, 40), '#0c1432', mx + 1.5, my + 0.9, -155.5, sc);
+        // A line of trees on the horizon, dark against the last light.
+        var trees = new T.Mesh(new T.PlaneGeometry(480, 15), new T.MeshBasicMaterial({ toneMapped: false, transparent: true, map: texCanvas(2048, 128, function (g, W, H) {
+            g.clearRect(0, 0, W, H);
+            var q = seeded(404);
+            ['#132430', '#0a141b'].forEach(function (tone, row) {
+                g.fillStyle = tone;
+                for (var x = -20; x < W + 20; x += 5 + q() * 13) {
+                    var rad = 7 + q() * 15, top = 26 + row * 16 + q() * 34;
+                    g.beginPath(); g.arc(x, top + rad, rad, 0, TAU2); g.fill();
+                    g.fillRect(x - rad * 0.8, top + rad, rad * 1.6, H);
+                }
+                g.fillRect(0, 84 + row * 10, W, H);
+            });
+        }) }));
+        trees.position.set(0, -G + 7.5, -110);
+        sc.add(trees);
+        // The lot: dark gravel, in rows.
+        var lotTex = texCanvas(512, 512, function (g, W, H) {
+            g.fillStyle = '#30373b'; g.fillRect(0, 0, W, H);
+            var q = seeded(52);
+            for (var i = 0; i < 2600; i++) { g.fillStyle = q() < 0.5 ? 'rgba(255,255,255,0.045)' : 'rgba(0,0,0,0.09)'; g.fillRect(q() * W, q() * H, 2, 2); }
+            g.fillStyle = 'rgba(255,255,255,0.05)';
+            for (var y = 0; y < H; y += 128) g.fillRect(0, y, W, 10);
+        });
+        lotTex.wrapS = lotTex.wrapT = T.RepeatWrapping;
+        lotTex.repeat.set(40, 24);
+        var lot = new T.Mesh(new T.PlaneGeometry(640, 380), new T.MeshStandardMaterial({ map: lotTex, roughness: 1 }));
+        lot.rotation.x = -Math.PI / 2;
+        lot.position.set(0, -G, -150);
+        sc.add(lot);
+        // The screen: its dark face (what shows before the picture, and beside a narrow one), its
+        // frame, the beam under it, three legs and a low fence at its foot.
         var add = function (mesh, x, y, z) { mesh.position.set(x, y, z); sc.add(mesh); return mesh; };
-        // The wall, the screen's dark face (what shows before the picture, and beside a narrow one) and its frame.
-        add(setMesh(new T.PlaneGeometry(90, 50), '#0c0e15', 1), 0, 0, -Z - 0.4);
         add(new T.Mesh(new T.PlaneGeometry(w, h), new T.MeshBasicMaterial({ color: 0x020308 })), cx, cy, -Z);
         var f = 12 * k;
         [[cx, py(Tp) + f / 2, w + 2 * f, f], [cx, py(B) - f / 2, w + 2 * f, f], [px(L) - f / 2, cy, f, h], [px(R) + f / 2, cy, f, h]].forEach(function (q) {
-            add(setMesh(new T.BoxGeometry(q[2], q[3], 0.3), '#2a2e38', 0.6, 0.2), q[0], q[1], -Z + 0.05);
+            add(setMesh(new T.BoxGeometry(q[2], q[3], 0.5), '#565e6c', 0.6, 0.2), q[0], q[1], -Z + 0.05);
         });
-        // The screen's light on the wall around it.
+        var foot = py(B) - f, legH = foot + G;
+        add(setMesh(new T.BoxGeometry(w + 2 * f, 0.5, 0.9), '#3f4653', 0.6, 0.2), cx, foot - 0.25, -Z - 0.3);
+        [-0.36, 0, 0.36].forEach(function (u) { add(setMesh(new T.BoxGeometry(0.8, legH, 0.8), '#3f4653', 0.6, 0.2), cx + w * u, -G + legH / 2, -Z - 0.3); });
+        add(setMesh(new T.BoxGeometry(w * 1.04, 0.85, 0.3), '#1b242a', 0.95), cx, -G + 0.42, -Z + 1.2);
+        // The screen's light on the evening around it.
         var halo = new T.Mesh(new T.PlaneGeometry(w * 1.5, h * 1.7), new T.MeshBasicMaterial({
             map: texCanvas(256, 256, function (g) {
                 var q = g.createRadialGradient(128, 128, 30, 128, 128, 128);
-                q.addColorStop(0, 'rgba(150,175,235,0.55)'); q.addColorStop(1, 'rgba(150,175,235,0)');
+                q.addColorStop(0, 'rgba(150,175,235,0.5)'); q.addColorStop(1, 'rgba(150,175,235,0)');
                 g.fillStyle = q; g.fillRect(0, 0, 256, 256);
-            }), transparent: true, depthWrite: false, blending: T.AdditiveBlending }));
-        add(halo, cx, cy, -Z - 0.2);
-        // Red curtains beside the screen and a valance over it, in folds.
-        var folds = function (dark) {
-            return texCanvas(512, 256, function (g, W, H) {
-                for (var x = 0; x < W; x++) {
-                    var v = 0.5 + 0.5 * Math.sin(x / W * Math.PI * 2 * 9), c = dark ? 0.6 : 1;
-                    g.fillStyle = 'rgb(' + Math.round((70 + 78 * v) * c) + ',' + Math.round((10 + 14 * v) * c) + ',' + Math.round((18 + 20 * v) * c) + ')';
-                    g.fillRect(x, 0, 1, H);
-                }
-                var q = g.createLinearGradient(0, 0, 0, H);
-                q.addColorStop(0, 'rgba(0,0,0,0.5)'); q.addColorStop(0.3, 'rgba(0,0,0,0)'); q.addColorStop(1, 'rgba(0,0,0,0.55)');
-                g.fillStyle = q; g.fillRect(0, 0, W, H);
-            });
+            }), transparent: true, depthWrite: false, blending: T.AdditiveBlending, toneMapped: false }));
+        add(halo, cx, cy, -Z - 1.5);
+        // A lamp post at each side with a string of bulbs up to the screen's top corner: beside the picture, never over it.
+        var post = function (col, d, up) {
+            var x = xAt(d, col);
+            part(new T.CylinderGeometry(0.1, 0.14, up, 8), '#3a4048', x, -G + up / 2, -d, sc, 0.6, 0.3);
+            lamp(new T.SphereGeometry(0.26, 12, 10), '#ffdca0', x, -G + up, -d, sc);
+            glowAt(WARM, x, -G + up, -d + 0.3, 3.2).material.opacity = 0.7;
+            return new T.Vector3(x, -G + up - 0.2, -d);
         };
-        var drape = function (x0, x1, y0, y1, dark) {
-            var m = new T.Mesh(new T.PlaneGeometry(Math.abs(x1 - x0), Math.abs(y1 - y0)),
-                               new T.MeshStandardMaterial({ map: folds(dark), roughness: 0.95 }));
-            return add(m, (x0 + x1) / 2, (y0 + y1) / 2, -Z + 0.5);
-        };
-        drape(px(-80), px(L - 30), py(1120), py(-40), false);
-        drape(px(R + 30), px(2000), py(1120), py(-40), false);
-        drape(px(-80), px(2000), py(Tp - 24), py(-60), true);
-        // The floor falls away from the screen toward the camera.
-        var floor = setMesh(new T.PlaneGeometry(60, 40), '#0d0f14', 1);
-        floor.rotation.x = -Math.PI / 2 + 0.12;
-        add(floor, 0, py(B + 40) - 1.6, -Z / 2);
-        // Rows of seats with people in them, seen from behind. Each row's heads end below the
-        // screen's bottom edge, the nearer rows lower and larger.
-        var heads = [];
-        var SEAT = ['#3d0f18', '#3a0d15', '#44121c'], COAT = ['#2a2f3a', '#3a2f2a', '#1f2a33', '#40343c', '#2d3a2f', '#33363d', '#4a3a2c'],
-            HAIR = ['#15110e', '#2b1d14', '#4a3320', '#1b1b1f', '#6b5a45', '#2f2f35', '#8a6f4e', '#3a2a22'];
-        [[16.2, B + 20], [12.6, B + 58], [9.6, B + 104], [7.0, B + 160]].forEach(function (row, ri) {
-            var d = row[0], top = -(row[1] - 540) / 540 * d * th, half = d * th * (16 / 9) + 1.4, pitch = 1.32;
-            for (var x = -half + (ri % 2 ? pitch / 2 : 0); x <= half; x += pitch) {
-                var seat = setMesh(new T.BoxGeometry(1.08, 1.5, 0.18), SEAT[Math.floor(r() * 3) % 3], 0.9);
-                add(seat, x, top - 0.52 - 0.75, -d);
-                var cap = setMesh(new T.CylinderGeometry(0.09, 0.09, 1.08, 10), '#4a141f', 0.8);
-                cap.rotation.z = Math.PI / 2;
-                add(cap, x, top - 0.52, -d);
-                if (r() < 0.13) continue;                                          // an empty seat
-                var tall = (r() - 0.5) * 0.16, lean = (r() - 0.5) * 0.16;
-                var sh = setMesh(new T.CapsuleGeometry(0.2, 0.52, 6, 12), COAT[Math.floor(r() * COAT.length) % COAT.length], 0.85);
-                sh.rotation.z = Math.PI / 2;
-                add(sh, x + lean, top - 0.6 + tall, -d + 0.14);
-                var head = setMesh(new T.SphereGeometry(0.245, 20, 14), HAIR[Math.floor(r() * HAIR.length) % HAIR.length], 0.75);
-                add(head, x + lean, top - 0.245 + tall, -d + 0.14);
-                if (r() < 0.3) {
-                    // Longer hair down the back of the head.
-                    var hair = setMesh(new T.SphereGeometry(0.22, 14, 10), '#' + head.material.color.getHexString(), 0.8);
-                    hair.scale.set(1.05, 1.5, 0.8);
-                    add(hair, x + lean, top - 0.5 + tall, -d + 0.2);
-                }
-                heads.push({ m: head, x: x + lean, p: r() * 6.28, a: 0.02 + 0.03 * r() });
+        var string = function (p0, p1, n, sag) {
+            var pts = [];
+            for (var i = 0; i <= n * 3; i++) {
+                var u = i / (n * 3), p = p0.clone().lerp(p1, u);
+                p.y -= sag * Math.sin(Math.PI * u);
+                pts.push(p);
+                if (i % 3 === 1) { lamp(new T.SphereGeometry(0.13, 8, 6), '#ffd98f', p.x, p.y - 0.12, p.z, sc); glowAt(WARM, p.x, p.y - 0.12, p.z + 0.2, 1.3).material.opacity = 0.75; }
             }
+            sc.add(new T.Line(new T.BufferGeometry().setFromPoints(pts), new T.LineBasicMaterial({ color: 0x151a22 })));
+        };
+        string(post(44, 30, 11.4), new T.Vector3(px(L - 10), py(Tp + 4), -Z + 0.8), 9, 1.5);
+        string(post(1884, 30, 11.4), new T.Vector3(px(R + 10), py(Tp + 4), -Z + 0.8), 6, 1.0);
+        // ---- People, seen from behind: legs, a torso wider at the shoulders, arms, a neck, a head with
+        // ears and hair (short, long, a ponytail, a bun, a cap, a beanie, shaved). o.sit: on a chair;
+        // o.bust: from the chest up (in a car); o.kid: a child; o.arm: -1 / 1 the arm that points at the screen.
+        var heads = [];
+        var SKIN = ['#f1c9a5', '#e0ac7e', '#c68642', '#8d5524', '#5c3a21', '#f6d7bd'],
+            HAIR = ['#15110e', '#2b1d14', '#4a3320', '#1b1b1f', '#8a6f4e', '#c9a36a', '#6e3b1e', '#a7abb3'],
+            TOPS = ['#3b5b8c', '#8c3b3b', '#3f7a5a', '#c9a637', '#5a4a7a', '#d9d4c8', '#2f3a4a', '#b0603a', '#4f8fa8', '#a84f6a'],
+            LEGS = ['#232a3a', '#2e2e33', '#3a3226', '#1f2f3f', '#4a4a52'];
+        var person = function (parent, x, y, z, o) {
+            o = o || {};
+            var g = new T.Group(), s = o.kid ? 0.6 + r() * 0.08 : 0.94 + r() * 0.12;
+            var skin = pick(SKIN), hair = pick(HAIR), top = pick(TOPS), leg = pick(LEGS), style = Math.floor(r() * 7);
+            var hip = o.bust ? 0 : o.sit ? 1.0 : 1.38;
+            g.position.set(x, y, z);
+            g.scale.set(s, s, s);
+            g.rotation.y = (r() - 0.5) * 0.3;
+            if (!o.sit && !o.bust) {
+                [-0.17, 0.17].forEach(function (lx) { part(new T.CylinderGeometry(0.135, 0.11, hip, 10), leg, lx, hip / 2, 0, g); });
+                part(new T.SphereGeometry(0.3, 12, 8), leg, 0, hip, 0, g).scale.set(1, 0.55, 0.7);
+            }
+            if (!o.bust) part(new T.CylinderGeometry(0.36, 0.27, 0.95, 16), top, 0, hip + 0.47, 0, g).scale.z = 0.58;
+            var sh = part(new T.CapsuleGeometry(0.155, 0.56, 6, 12), top, 0, hip + 0.9, 0, g);
+            sh.rotation.z = Math.PI / 2;
+            sh.scale.set(1, 1, 0.82);
+            if (!o.bust) [-1, 1].forEach(function (side) {
+                var up = o.arm === side;                                   // pointing at the screen
+                var arm = part(new T.CapsuleGeometry(0.085, 0.74, 4, 8), top, side * (up ? 0.56 : 0.47), hip + (up ? 1.2 : 0.46), 0, g);
+                arm.rotation.z = side * (up ? -0.5 : 0.09);
+                part(new T.SphereGeometry(0.088, 8, 6), skin, side * (up ? 0.79 : 0.515), hip + (up ? 1.66 : 0.0), 0, g);
+            });
+            part(new T.CylinderGeometry(0.085, 0.1, 0.2, 10), skin, 0, hip + 1.1, 0, g);
+            var head = new T.Group();
+            head.position.set(0, hip + 1.37, 0);
+            g.add(head);
+            part(new T.SphereGeometry(0.2, 18, 14), skin, 0, 0, 0, head).scale.set(0.93, 1.1, 0.98);
+            [-1, 1].forEach(function (side) { part(new T.SphereGeometry(0.046, 8, 6), skin, side * 0.186, -0.03, -0.01, head); });
+            if (style !== 6) {
+                // Hair over the top and the back of the head; the nape and the ears stay skin.
+                var cap = style === 4 || style === 5, tone = cap ? pick(TOPS) : hair;
+                part(new T.SphereGeometry(0.21, 18, 14), cap ? hair : tone, 0, 0.035, 0.03, head).scale.set(0.95, 1.06, 1.0);
+                if (style === 1) part(new T.SphereGeometry(0.2, 14, 10), hair, 0, -0.22, 0.07, head).scale.set(1.02, 1.55, 0.6);      // long, down the back
+                if (style === 2) part(new T.SphereGeometry(0.075, 10, 8), hair, 0, -0.1, 0.21, head).scale.set(1, 2.3, 1);           // a ponytail
+                if (style === 3) part(new T.SphereGeometry(0.095, 10, 8), hair, 0, 0.19, 0.11, head);                                // a bun
+                if (cap) part(new T.SphereGeometry(0.218, 18, 10, 0, TAU2, 0, Math.PI * 0.5), tone, 0, 0.05, 0.025, head).scale.set(0.97, 1.02, 1.02);
+                if (style === 5) part(new T.SphereGeometry(0.06, 8, 6), tone, 0, 0.3, 0.02, head);                                   // a beanie's bobble
+            } else {
+                part(new T.SphereGeometry(0.203, 18, 14), hair, 0, 0.03, 0.012, head).scale.set(0.93, 1.06, 0.98);                   // shaved close
+            }
+            parent.add(g);
+            heads.push({ m: head, body: o.sit || o.bust ? null : g, p: r() * 6.28, a: 0.02 + 0.03 * r(), turn: g.rotation.y });
+            return g;
+        };
+        var CHAIR = ['#c2493c', '#3f7fae', '#d9b23f', '#4c9a72', '#d7d2c4'];
+        var seated = function (col, d) {
+            var x = xAt(d, col), tone = pick(CHAIR), g = new T.Group();
+            g.position.set(x, -G, -d);
+            g.rotation.y = (r() - 0.5) * 0.2;
+            // A folding chair: its cloth back (between the camera and whoever sits in it), its seat, its frame.
+            var bk = part(new T.BoxGeometry(1.0, 0.82, 0.05), tone, 0, 1.42, 0.3, g, 0.9);
+            bk.rotation.x = 0.1;
+            part(new T.BoxGeometry(1.0, 0.06, 0.85), tone, 0, 0.98, -0.1, g, 0.9);
+            [-0.5, 0.5].forEach(function (lx) {
+                part(new T.CylinderGeometry(0.035, 0.035, 1.95, 6), '#b9bec6', lx, 0.95, 0.3, g, 0.4, 0.6).rotation.x = 0.1;
+                part(new T.CylinderGeometry(0.035, 0.035, 1.0, 6), '#b9bec6', lx, 0.5, -0.45, g, 0.4, 0.6);
+            });
+            sc.add(g);
+            person(g, 0, 0, 0, { sit: true });
+        };
+        var standing = function (col, d, o) { return person(sc, xAt(d, col), -G, -d, o); };
+        // ---- Cars, seen from behind: the body, a cabin with a dark rear window, tail lights, a plate.
+        var PAINT = ['#6e2a2c', '#2b4468', '#c9c3b2', '#35503f', '#7d838c', '#9c4c2c', '#232b38', '#5c4d76'];
+        var GLASS = new T.MeshStandardMaterial({ roughness: 0.2, metalness: 0.4, map: texCanvas(64, 128, function (g, W, H) {
+            // (the screen's light in the top of the glass)
+            var q = g.createLinearGradient(0, 0, 0, H);
+            q.addColorStop(0, '#5f7fb8'); q.addColorStop(0.3, '#263654'); q.addColorStop(1, '#0d1422');
+            g.fillStyle = q; g.fillRect(0, 0, W, H);
+        }), emissive: setColor('#22365c'), emissiveIntensity: 0.25 });
+        var slab = function (wd, ht, len, rad) {                    // a rounded body, wd across, ht high, len long (its tail at z 0)
+            var q = new T.Shape(), a = wd / 2, b = ht / 2;
+            q.moveTo(-a + rad, -b); q.lineTo(a - rad, -b); q.quadraticCurveTo(a, -b, a, -b + rad); q.lineTo(a, b - rad);
+            q.quadraticCurveTo(a, b, a - rad, b); q.lineTo(-a + rad, b); q.quadraticCurveTo(-a, b, -a, b - rad); q.lineTo(-a, -b + rad);
+            q.quadraticCurveTo(-a, -b, -a + rad, -b);
+            var geo = new T.ExtrudeGeometry(q, { depth: len - 0.3, bevelEnabled: true, bevelSize: 0.15, bevelThickness: 0.15, bevelSegments: 3, curveSegments: 6 });
+            geo.translate(0, 0, -len + 0.15);
+            return geo;
+        };
+        var cars = 0;
+        var car = function (col, kind, on) {
+            var dr = LOT_ROW + r() * 0.6, g = new T.Group(), body = PAINT[cars % PAINT.length];
+            cars++;
+            g.position.set(xAt(dr, col), -G, -dr);
+            g.rotation.y = (r() - 0.5) * 0.06;
+            // In its own space: x across, y up, -z ahead (to the screen); its tail is at z = 0.
+            part(slab(2.7, 0.9, 7.4, 0.3), body, 0, 1.1, 0, g, 0.42, 0.25);
+            part(new T.BoxGeometry(3.08, 0.34, 0.3), '#1b1e24', 0, 0.64, 0.05, g, 0.7);
+            [-1.38, 1.38].forEach(function (wx) { part(new T.CylinderGeometry(0.62, 0.62, 0.36, 16), '#101216', wx, 0.62, -1.3, g).rotation.z = Math.PI / 2; });
+            // The cabin's side outline (along the car, up), as wide as the cabin.
+            var prof = kind === 'hatch' ? [[0.12, 1.7], [0.8, 2.42], [4.7, 2.42], [5.7, 1.7]]
+                : kind === 'pickup' ? [[3.3, 1.7], [3.5, 2.4], [5.0, 2.4], [5.8, 1.7]]
+                : [[1.25, 1.7], [2.3, 2.38], [4.6, 2.38], [5.6, 1.7]];
+            if (kind !== 'open') {
+                var shp = new T.Shape();
+                prof.forEach(function (q, i) { if (i) shp.lineTo(q[0], q[1]); else shp.moveTo(q[0], q[1]); });
+                var cab = part(new T.ExtrudeGeometry(shp, { depth: 2.3, bevelEnabled: true, bevelSize: 0.1, bevelThickness: 0.13, bevelSegments: 2 }), body, -1.15, 0, 0, g, 0.42, 0.25);
+                cab.rotation.y = Math.PI / 2;                                  // (the outline's length runs ahead, its depth across)
+                var p0 = prof[0], p1 = prof[1], ds = p1[0] - p0[0], dh = p1[1] - p0[1], len = Math.hypot(ds, dh);
+                var win = new T.Mesh(new T.PlaneGeometry(2.0, len * 0.78), GLASS);
+                win.rotation.x = -Math.atan2(ds, dh);
+                win.position.set(0, (p0[1] + p1[1]) / 2 + 0.16 * ds / len, -(p0[0] + p1[0]) / 2 + 0.16 * dh / len);     // (clear of the cabin's rounded edge)
+                g.add(win);
+                if (kind === 'pickup') part(new T.BoxGeometry(2.6, 0.04, 3.0), '#14161a', 0, 1.72, -1.65, g, 0.9);          // the open bed
+            } else {
+                // A convertible, its top down: the screen over the dashboard, two seats, two people in them.
+                var ws = new T.Mesh(new T.PlaneGeometry(2.5, 0.62), GLASS);
+                ws.position.set(0, 2.0, -4.7);
+                ws.rotation.x = -0.45;
+                g.add(ws);
+                [-0.66, 0.66].forEach(function (sx) {
+                    part(new T.BoxGeometry(0.92, 0.82, 0.24), '#2a2420', sx, 1.86, -2.5, g, 0.9);
+                    person(g, sx, 1.42, -2.78, { bust: true });
+                });
+            }
+            [-1.1, 1.1].forEach(function (lx) {
+                lamp(new T.BoxGeometry(0.62, 0.25, 0.08), on ? '#ff3b26' : '#6a1712', lx, 1.36, 0.03, g);
+                if (on) glowAt(RED, lx, 1.36, 0.12, 1.9, g);
+            });
+            part(new T.BoxGeometry(0.72, 0.28, 0.04), '#cfcbbb', 0, 0.98, 0.03, g, 0.6);
+            sc.add(g);
+        };
+        // The row: three cars, a few chairs in the open middle, three cars; people by their cars.
+        [[150, 'sedan', true], [425, 'hatch', false], [700, 'open', false], [1235, 'sedan', false], [1505, 'pickup', true], [1778, 'hatch', false]]
+            .forEach(function (q) { car(q[0], q[1], q[2]); });
+        [[884, 24.7], [972, 24.4], [1058, 24.8]].forEach(function (q) { seated(q[0], q[1]); });
+        [[26, 23.6], [288, 23.3], [560, 23.5], [826, 23.2, { arm: 1 }], [1118, 23.4], [1150, 23.1, { kid: true }], [1366, 23.5],
+         [1632, 23.3, { arm: -1 }], [1676, 23.6], [1900, 23.4], [594, 23.2, { kid: true }]].forEach(function (q) { standing(q[0], q[1], q[2]); });
+        // A speaker post between the cars, as a drive-in has.
+        [300, 566, 1372, 1644].forEach(function (col) {
+            var x = xAt(25.2, col + 22);
+            part(new T.CylinderGeometry(0.05, 0.06, 2.2, 6), '#59606b', x, -G + 1.1, -25.2, sc, 0.5, 0.4);
+            part(new T.BoxGeometry(0.34, 0.4, 0.22), '#6b7380', x, -G + 2.3, -25.2, sc, 0.5, 0.4);
         });
-        return { scene: sc, cam: cam, heads: heads, glow: glow, key: box.join(',') };
+        // The tallest thing in the row ends under the screen (a roof's far end, a raised hand).
+        var top = Math.min(rowOf(LOT_ROW + 0.6 + 4.7, 2.42), rowOf(23.1, 3.6));
+        return { scene: sc, cam: cam, heads: heads, glow: glow, key: box.join(','), cars: cars, top: Math.round(top) };
     }
     function paintCinema(ctx, t, c) {
         if (!cine || cine.key !== c.box.join(',')) cine = buildCinema(c.box);
         cine.heads.forEach(function (hd) {
-            hd.m.position.x = hd.x + hd.a * Math.sin(t * 0.43 + hd.p);
             hd.m.rotation.z = 2 * hd.a * Math.sin(t * 0.31 + hd.p * 1.7);
+            hd.m.rotation.y = 3 * hd.a * Math.sin(t * 0.23 + hd.p);
+            if (hd.body) hd.body.rotation.y = hd.turn + hd.a * Math.sin(t * 0.17 + hd.p * 0.6);        // standing: shifting their weight
         });
-        cine.glow.intensity = 2.4 * (1 + 0.07 * Math.sin(t * 3.1) + 0.04 * Math.sin(t * 7.7 + 1));
+        cine.glow.intensity = 1.5 * (1 + 0.07 * Math.sin(t * 3.1) + 0.04 * Math.sin(t * 7.7 + 1));
         pack.renderer.setScissorTest(false);
         pack.renderer.setViewport(0, 0, 1920, 1080);
         pack.renderer.render(cine.scene, cine.cam);
-        ctx.fillStyle = '#06070b';
+        ctx.fillStyle = '#080d20';
         ctx.fillRect(0, 0, 1920, 1080);
         ctx.drawImage(pack.gl, 0, 0, 1920, 1080);
         // The slide's layers lie flat (an article on the screen is where its spot is); no stage labels.
@@ -6024,7 +6224,7 @@
             if (dioramas.length && labelsEl) updateOverlays(stage.cam, t, null);
             if (LOOK === 'model-world') updateModelCorner(t, 1);
         }
-        window.__review = { t: t, look: LOOK, mode: 'cinema', scene: '', cinema: c.id, heads: cine.heads.length };
+        window.__review = { t: t, look: LOOK, mode: 'cinema', scene: '', cinema: c.id, heads: cine.heads.length, cars: cine.cars, top: cine.top };
     }
 
     function paint(ctx, canvas, t) {

@@ -1,13 +1,17 @@
 """🎦 The movie screen (user, 2026-12-04): "give the option to put the article, clip, presenter, or
 image on a movie screen just off center with 3D elements around it like people watching. It should
-be preset large so you can clearly see what is being shown."
+be preset large so you can clearly see what is being shown." Then (same day): "make the people in the
+audience look more like humans and sitting in a theatre but have the screen be more like a drive
+through theatre with cars but also people standing an watching near by where you don't lose the scene
+too much."
 
 Checks: the screen is one more spot: 16:9, three quarters of the frame's width, a little right of
 the middle, with room below it for the people; a clip, the presenter, a picture or an article can
 go on it (the slide itself cannot); a slide with a part on it is a cinema: its own content is not
 drawn and no 3D scene plays beside it; the page gets the cinema's times; a real render in a 3D look
-and in a flat look: curtains beside the screen, rows of people below it, nothing drawn over the
-screen. No network and no Claude.
+and in a flat look: a drive-in at dusk, the evening sky beside the screen, a row of cars seen from
+behind under it with people sitting and standing by them, and nothing drawn over the screen (every
+roof and head ends below its bottom edge). No network and no Claude.
 
     venv314_v2/bin/python3 scriptcraft-app-v3/tests/test_movie_screen.py
 """
@@ -107,9 +111,15 @@ def check_page_and_render() -> None:
     js = (ROOT / APPS[0] / "static" / "explainer" / "scene3d.js").read_text(encoding="utf-8")
     rt = (ROOT / APPS[0] / "static" / "explainer" / "runtime.js").read_text(encoding="utf-8")
     ui = (ROOT / APPS[0] / "templates" / "index.html").read_text(encoding="utf-8")
-    for needle in ("function cinemaAt(t)", "function buildCinema(box)", "if (cin) { paintCinema(ctx, t, cin); window.__err = ''; return; }"):
+    for needle in ("function cinemaAt(t)", "function buildCinema(box)", "if (cin) { paintCinema(ctx, t, cin); window.__err = ''; return; }",
+                   # A drive-in: the lot under the camera, people with a body (not a ball on a seat), cars from behind.
+                   "var LOT_EYE = 8.1, LOT_FAR = 34, LOT_ROW = 24;", "var person = function (parent, x, y, z, o) {",
+                   "var seated = function (col, d) {", "var car = function (col, kind, on) {", "new T.HemisphereLight(",
+                   "var top = Math.min(rowOf(LOT_ROW + 0.6 + 4.7, 2.42), rowOf(23.1, 3.6));"):
         assert needle in js, needle
+    assert "drape(" not in js and "Red curtains" not in js, "no indoor theatre any more"
     for needle in ("function paintCinemaFlat(c, t)", "if (cin) { paintCinemaFlat(cin, t); return; }",
+                   "function lotPerson(x, top, k, key, t, sit, arm)", "function lotCar(x, top, kind, paint, on, t, key)", "function lotChair(x, top, key)",
                    "slides.forEach(function (s) { if (CINEMA[s.el.id]) s.el.style.visibility = 'hidden'; });"):
         assert needle in rt, needle
     for needle in ("'right-half', 'right-tall', 'upper-right', 'middle-right', 'lower-right', 'screen'];",
@@ -130,6 +140,7 @@ def check_page_and_render() -> None:
             png = await ch.frame(t)
             info = json.loads(await ch.evaluate(
                 "JSON.stringify({err: window.__err || '', mode: (window.__review || {}).mode || '', heads: (window.__review || {}).heads || 0,"
+                " cars: (window.__review || {}).cars || 0, top: (window.__review || {}).top || 0,"
                 " slide: getComputedStyle(document.getElementById('s02')).visibility})"))
             return Image.open(io.BytesIO(png)).convert("RGB"), info
     x, y, w, h = xv.SPOT_BOXES["screen"]
@@ -137,21 +148,30 @@ def check_page_and_render() -> None:
         img, info = asyncio.run(shoot(page))
         assert not info["err"] and info["slide"] == "hidden", (name, info)
         if name != "flat":
-            assert info["mode"] == "cinema" and info["heads"] >= 20, (name, info)
+            assert info["mode"] == "cinema" and info["heads"] >= 12 and info["cars"] >= 5, (name, info)
+            assert info["top"] > y + h, (name, "every roof and raised hand ends below the screen's bottom edge", info["top"], y + h)
         # Nothing is drawn over the screen: its inside is one dark surface (the presenter's footage goes there).
         inside = img.crop((x + 12, y + 12, x + w - 12, y + h - 12))
         st = ImageStat.Stat(inside)
         # (in a 3D look her spot is cut out of the page, so the stage's dark colour shows there until her footage is laid in)
-        assert max(st.mean) < 48 and max(st.stddev) < 8, (name, "the screen is clear: no head, curtain or label over it", st.mean, st.stddev)
-        # Red curtains beside it.
-        for side in (img.crop((20, 200, x - 60, 800)), img.crop((x + w + 50, 200, 1900, 800))):
+        assert max(st.mean) < 48 and max(st.stddev) < 8, (name, "the screen is clear: no head, roof or label over it", st.mean, st.stddev)
+        # Outdoors at dusk: the evening sky beside the screen (blue, not a red curtain), warm toward the horizon.
+        for side in (img.crop((20, 70, x - 60, 250)), img.crop((x + w + 50, 70, 1900, 250))):
             r, g, b = ImageStat.Stat(side).mean
-            assert r > 40 and r > 1.8 * g and r > 1.5 * b, (name, "a red curtain beside the screen", (r, g, b))
-        # People below it: the band under the screen is busy (heads, shoulders, seats), not one colour.
-        band = img.crop((0, y + h + 30, 1920, 1080))
-        assert max(ImageStat.Stat(band).stddev) > 18 and len(set(band.resize((96, 12)).quantize(32).getdata())) >= 8, (name, "rows of people below the screen")
+            assert b > 34 and b > 1.25 * r and b > 1.15 * g, (name, "the evening sky beside the screen", (r, g, b))
+        high, low = ImageStat.Stat(img.crop((60, 70, x - 60, 250))).mean, ImageStat.Stat(img.crop((60, 440, x - 60, 500))).mean
+        assert low[0] / max(1, low[2]) > 1.3 * high[0] / max(1, high[2]), (name, "the last light on the horizon: warmer low in the sky", high, low)
+        # Under it: a row of cars from behind (tail lights) with people by them; busy, not one colour.
+        band = img.crop((0, y + h + 14, 1920, 1080))
+        assert max(ImageStat.Stat(band).stddev) > 18 and len(set(band.resize((96, 12)).quantize(32).getdata())) >= 8, (name, "cars and people below the screen")
+        px = band.load()
+        red = sum(1 for yy in range(0, band.size[1], 2) for xx in range(0, 1920, 2) if px[xx, yy][0] > 190 and px[xx, yy][1] < 110 and px[xx, yy][2] < 95)
+        assert red > 250, (name, "lit tail lights", red)
+        skin = sum(1 for yy in range(0, band.size[1], 2) for xx in range(0, 1920, 2)
+                   if px[xx, yy][0] > 150 and 90 < px[xx, yy][1] < 215 and 50 < px[xx, yy][2] < 180 and px[xx, yy][0] - px[xx, yy][2] > 40)
+        assert skin > 300, (name, "people have necks, ears and hands, not only hair", skin)
     print("ok    the page gets the cinema's times and no 3D scene under it; real renders in a 3D look and a flat look: "
-          "red curtains beside the screen, rows of people below it, nothing over the screen; the slide's own content is hidden")
+          "a drive-in at dusk, cars from behind with people sitting and standing by them, nothing over the screen; the slide's own content is hidden")
 
 
 if __name__ == "__main__":
