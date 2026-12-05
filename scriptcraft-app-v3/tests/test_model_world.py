@@ -104,7 +104,9 @@ def check_render() -> None:
     (board, i0), (scene, i1), (after, i2) = asyncio.run(shoot())
     for info in (i0, i1, i2):
         assert not info["err"] and info["look"] == "model-world", info
-    assert i1["scene"] == "s02" and i1["credit"] == "AI with Roz · original 3D animation · artist’s concept", i1
+    # No credit line in the corner (user, 2026-12-04, of "AI with Roz · original 3D animation · artist's concept":
+    # "make sure this is removed").
+    assert i1["scene"] == "s02" and not i1.get("credit"), i1
     # Not a tabletop (2026-12-03): a slide fills the frame (no world, no corner number over it);
     # the 3D scene is the world.
     assert i0["dive"] > 0.95 and i2["dive"] > 0.95 and i1["dive"] < 0.05, (i0, i1, i2)
@@ -126,10 +128,79 @@ def check_render() -> None:
     board.save(folder / "board.png")
     scene.save(folder / "scene.png")
     print(f"ok    a real render: a slide fills the frame (not a tabletop); the 3D scene is a sand world with the red "
-          f"dashed site, the dark stat plate and the credit line; no page error ({folder})")
+          f"dashed site, the dark stat plate and no credit line; no page error ({folder})")
+
+
+def check_backdrop() -> None:
+    """Behind a flat slide in a pane the frame is the 3D world as the last scene left it, out of focus
+    (user, 2026-12-04: "make sure we aren't just using flat grey but the background of the 3D scene")."""
+    if not xv.find_chrome():
+        print("skip  the world behind a slide in a pane: no Chrome")
+        return
+    import json
+    from PIL import Image, ImageChops, ImageStat
+    p = ts.FakeProject(ts.RAW)
+    srcs = s3d.scene_sources(p)
+    p.data["scenes3d"] = {"s02": {"src": srcs["s02"], "spec": s3d.clean_spec(SPEC)}, "s01": {"src": srcs["s01"], "keep": True}}
+    p.data["scenes3d_pick"] = {"s02": "scene"}
+    comp = p.compile()
+    sc = s3d.payload(p, comp)
+    assert [x["id"] for x in sc] == ["s02"], sc
+    s03 = next(s for s in comp["slides"] if s["id"] == "s03")
+    ta, tb = s03["t0"] + 0.8, min(s03["t0"] + 2.0, s03["t1"] - 0.2)
+    folder = Path(tempfile.mkdtemp(prefix="mw-back-"))
+
+    def shoot(name: str, spots: dict):
+        comp["spots"] = xv.arrangement({**p.data, "slide_spots": spots}, comp)
+        page = folder / f"{name}.html"
+        page.write_text(xv.page_html(comp, mode="render", film_look="model-world", words=p.words, scenes3d=sc), encoding="utf-8")
+
+        async def go():
+            exe, hn = xv.find_chrome()
+            out = []
+            async with xv._Chrome(exe, hn) as ch:
+                await ch.open(page, 1.0)
+                for t in (ta, tb):
+                    png = await ch.frame(t)
+                    info = await ch.evaluate(
+                        "JSON.stringify({err: window.__err || '', back: (window.__review || {}).backdrop || '', "
+                        "scene: (window.__review || {}).scene, dive: (window.__review || {}).dive, "
+                        "pills: [].slice.call(document.querySelectorAll('.s3d-pill')).filter(function (e) { return +(e.style.opacity || 0) > 0.01; }).length, "
+                        "cap: +((document.getElementById('s3d-cap') || {style: {}}).style.opacity || 0), "
+                        "pane: window.__xvSlidePane ? window.__xvSlidePane('s03') : 'none'})")
+                    out.append((Image.open(io.BytesIO(png)).convert("RGB"), json.loads(info)))
+            return out
+        return asyncio.run(go())
+
+    (flat, f0), _ = shoot("flat", {})
+    (a, i0), (b, i1) = shoot("pane", {"s03": "left-half"})
+    assert not f0["err"] and not f0["back"] and f0["pane"] is None and f0["dive"] > 0.95, f0
+    for info in (i0, i1):
+        assert not info["err"] and info["back"] == "s02" and info["scene"] == "", info
+        assert isinstance(info["pane"], list) and info["pane"][2] < 1000, info
+        # A backdrop only: no labels and no caption of the scene it shows.
+        assert info["pills"] == 0 and info["cap"] == 0, info
+    # Beside the slide (the right half of the frame): the world, where a slide that fills the frame had its own face.
+    box = (1010, 40, 1900, 1040)
+    side, was = a.crop(box), flat.crop(box)
+    differs = ImageStat.Stat(ImageChops.difference(side, was).convert("L")).mean[0]
+    spread = ImageStat.Stat(side.convert("L")).stddev[0]
+    assert differs > 25 and spread > 6, ("the world shows beside the slide", differs, spread)
+    # It stands still while the slide plays.
+    moved = ImageStat.Stat(ImageChops.difference(side, b.crop(box)).convert("L")).mean[0]
+    assert moved < 0.6, moved
+    a.save(folder / "pane.png")
+    for app in APPS:
+        js = (ROOT / app / "static" / "explainer" / "scene3d.js").read_text(encoding="utf-8")
+        rt = (ROOT / app / "static" / "explainer" / "runtime.js").read_text(encoding="utf-8")
+        assert "function backdropAt(t)" in js and "function backdropPicture(bg, back)" in js and "BACK_PULL" in js, app
+        assert "window.__xvSlidePane = function (id)" in rt, app
+    print(f"ok    behind a slide in a pane: the world as the last 3D scene left it, out of focus and still, with no "
+          f"labels or caption; a slide that fills the frame is unchanged ({folder})")
 
 
 if __name__ == "__main__":
     check_registry()
     check_render()
+    check_backdrop()
     print("PASS  Model world 3D look")

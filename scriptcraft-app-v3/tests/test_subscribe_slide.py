@@ -172,7 +172,7 @@ def check_move_off(p, rec) -> None:
               "-y", str(clip))
     tv.tone(p.dir / "narration.wav", 440, float(p.data["audio_seconds"]))
     comp = p.compile()
-    assert comp["host_on"] and p.page_host(comp) == {"focus": xv.HOST_FOCUS, "missing": []}
+    assert comp["host_on"] and p.page_host(comp) == {"focus": xv.HOST_FOCUS, "missing": [], "waits": []}
     g = next(x for x in comp["clock"]["gaps"] if x["id"] == rec["id"])
     out = p.dir / "sub_host.mp4"
     xv.render_video(p, xv.write_page(p, comp, "render", "render.html"), start=g["wall0"], end=g["wall1"], scale=0.25,

@@ -817,6 +817,7 @@ def arrangement(data: dict, compiled: dict, extra_clips: Optional[list] = None) 
         boxes, new = [], False
         halves = set()          # the halves a part takes: a 3D scene shows in the other one
         host = (m.get("host") or "") if host_on else ""
+        host = host or (m.get("insert_host") or "")          # (a new slide's own presenter)
         if host in SPOT_BOXES and host != "full":
             boxes.append(spot_inner(host))
             new = True
@@ -2880,7 +2881,9 @@ def clip_render_plan(project: "Project", start: float, end: float) -> list:
             import explainer_mockup as _xm
             place, pane, radius = "mockup", list(_xm.SCREEN), _xm.SCREEN_RADIUS
             quiet = True
-            cursor, clicks = _mockup_cursor(project, meta, start)
+            # No drawn arrow and no click ring over the recording: it has its own cursor and its own clicks
+            # (user, 2026-12-04: "there are two cursors here and there should not be a special effect if one
+            # of the cursors is not clicking an object like a button").
         elif clip_pane(place, c.get("width") or 1920, c.get("height") or 1080):
             pane, radius = clip_pane(place, c.get("width") or 1920, c.get("height") or 1080), clip_pane_radius(place)
         elif place in PIP_DEVICES:
@@ -4941,7 +4944,8 @@ def apply_bookends(compiled: dict, *, intro: Optional[dict] = None, end: Optiona
                       "kind": "video", "id": str(v["id"]), "dur": float(v["dur"]),
                       "label": v.get("label") or "Video", "ikind": v.get("kind") or "video",
                       "section": v.get("section"), "spoken": ((v.get("talk") or {}).get("text") or "")[:500],
-                      "host": v.get("host") if v.get("kind") == "slide" else None, "role": v.get("role") or ""})
+                      "host": v.get("host") if v.get("kind") == "slide" else None,
+                      "host_wait": v.get("host_wait") if v.get("kind") == "slide" else None, "role": v.get("role") or ""})
     holds.sort(key=lambda h: (h["k"], {"credibility": -1, "intro": 0}.get(h["kind"], 1)))
     for i, h in enumerate(holds):
         h["cut"] = cut_after(h["k"])
@@ -5017,9 +5021,16 @@ def apply_bookends(compiled: dict, *, intro: Optional[dict] = None, end: Optiona
                                                       and float(w["t1"]) - t0 <= HOST_EXIT_TAIL + 0.02)]
     # A new slide's presenter: her own clip on its own stretch of a made-up clock
     # (INSERT_HOST_BASE), footage time 0 at INSERT_HOST_PAD_IN before her words.
-    ins_hosts = []
+    ins_hosts, ins_waits = [], []
     for h in holds:
         host = h.get("host")
+        wait = h.get("host_wait")
+        if h.get("ikind") == "slide" and not host and wait:
+            # Her spot on a new slide whose clip is not made yet: a window with no footage (the stand-in).
+            g = win[h["id"]]
+            windows.append({"t0": round(g["wall0"], 3), "t1": round(g["wall1"], 3), "layout": wait["layout"],
+                            **({"frame": wait["frame"]} if wait.get("frame") else {}), "insert": h["id"], "pending": True})
+            ins_waits.append({"id": h["id"], "t0": round(g["wall0"], 3), "t1": round(g["wall1"], 3)})
         if h.get("ikind") != "slide" or not host:
             continue
         g = win[h["id"]]
@@ -5032,6 +5043,7 @@ def apply_bookends(compiled: dict, *, intro: Optional[dict] = None, end: Optiona
                           "w": host["w"], "h": host["h"], "at": at,
                           "t0": round(g["wall0"], 3), "t1": round(g["wall1"], 3)})
     compiled["insert_hosts"] = ins_hosts
+    compiled["insert_host_waits"] = ins_waits
     def hold_slide(h: dict) -> dict:
         """The slide of a hold (a bookend, a video slide, a new slide), in its window."""
         g = win[h["id"]]
@@ -5049,6 +5061,9 @@ def apply_bookends(compiled: dict, *, intro: Optional[dict] = None, end: Optiona
             syn.update(kind=sec.get("kind") or "slide", media=False, new_slide=True,
                        made=bool(sec.get("made")), spoken=h.get("spoken") or "",
                        warnings=warns)
+            spot = (h.get("host") or h.get("host_wait") or {}).get("layout") or ""
+            if spot:
+                syn["insert_host"] = spot
             if h.get("role") == _cred.CREDIBILITY_ROLE:
                 syn["kind"] = _cred.CREDIBILITY_KIND
                 syn["new_slide"] = False
@@ -5359,6 +5374,8 @@ def resolve_inserts(project: "Project", subscribe_after: Optional[str] = None) -
                         "dur": round(max(INSERT_MIN, float(talk["seconds"]) + INSERT_SLIDE_TAIL), 3),
                         "label": ("🔔 Subscribe" if sub else "📝 " + first), "clip": None, "sound": "talk", "talk": talk,
                         "html": rec.get("html") or "", "host": insert_host_ready(project, rec),
+                        # Her spot is picked but her clip is not made yet: the stand-in shows there.
+                        "host_wait": insert_host_waiting(project, rec),
                         **({"role": SUBSCRIBE_ROLE} if sub else {})})
             continue
         clip = _ready_clip(project, rec.get("clip") or "")
@@ -5995,6 +6012,16 @@ def insert_host_ready(project: "Project", rec: dict) -> Optional[dict]:
             "seconds": float(host.get("seconds") or 0), "w": int(host.get("w") or 1920), "h": int(host.get("h") or 1080)}
 
 
+def insert_host_waiting(project: "Project", rec: dict) -> Optional[dict]:
+    """A new slide's presenter spot when it is picked but her clip is not made yet (or was made from
+    an older voice): {layout, frame}; else None. The preview shows the stand-in panel there (user,
+    2026-12-04: it "does not show the presenter placeholder when I select the presenter")."""
+    host = rec.get("host") or {}
+    if host.get("layout") not in HOST_LAYOUTS or insert_host_ready(project, rec):
+        return None
+    return {"layout": host["layout"], "frame": host.get("frame") or ""}
+
+
 def insert_set_host(project: "Project", iid: str, layout: str, frame: str = "") -> dict:
     """Where a new slide's presenter goes ("" for none). The slide makes room
     for her once her clip is made (and Claude lays the slide out around her)."""
@@ -6084,8 +6111,8 @@ def compile_insert_section(project: "Project", v: dict, *, plan: dict, logos: di
         if f'id="{v["id"]}"' not in tag:
             tag = tag.replace("<section", f'<section id="{v["id"]}"', 1)
         raw = raw[:m.start()] + tag + raw[m.end():]
-    # Its presenter (when her clip is made) is the one the user placed; none otherwise.
-    host = v.get("host") or {}
+    # Its presenter is the one the user placed (her clip, or her stand-in while the clip is not made yet); none otherwise.
+    host = v.get("host") or v.get("host_wait") or {}
     m = re.search(r"<section\b[^>]*>", raw)
     tag = re.sub(r'\sdata-(host|frame)="[^"]*"', "", m.group(0))
     if host.get("layout"):
@@ -9157,9 +9184,27 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
     in3d = {sc["id"] for sc in built3d}
     order = [s.get("id") for s in compiled.get("slides") or []]
     near3d = in3d | {order[i + 1] for i in range(len(order) - 1) if order[i] in in3d}
+    # Between a 3D scene and a video there is no flight: the camera cannot fly out of, or into, a clip that
+    # fills the frame (a video slide, the intro, the end clip, a demo, a part on the movie screen or the TV).
+    # That change was a hard cut although the editor showed its transition (user, 2026-12-04: "the transition
+    # does not appear to work right before the Intro video", "also not working right after the first video
+    # scene", of a chip that read AUTO Pixel). Its automatic effect plays: fx_keep names those slides.
+    video_ids = {m.get("id") for m in compiled.get("slides") or []
+                 if m.get("kind") in ("intro", "end", "video", "demo") or str(m.get("demo") or "").strip()} | cinema_ids
+    fx_keep = {order[i] for i in range(1, len(order))
+               if (order[i] in video_ids and order[i - 1] in in3d) or (order[i] in in3d and order[i - 1] in video_ids)}
     # A transition the user picked for that change, or a chapter's, still plays.
     fx_list = [f for f in page_fx(compiled.get("slides") or [], look)
-               if f.get("id") not in near3d or f.get("manual") or f.get("chapter")]
+               if f.get("id") not in near3d or f.get("manual") or f.get("chapter") or f.get("id") in fx_keep]
+    # (a 3D look leaves automatic effects out of that list: the ones kept beside a video are put back)
+    listed = {f.get("id") for f in fx_list}
+    fx_keep = {sid for sid in fx_keep if any(m.get("id") == sid and m.get("fx") for m in compiled.get("slides") or [])}
+    for m in compiled.get("slides") or []:
+        if m.get("id") in fx_keep and m.get("id") not in listed:
+            fx_list.append({"id": m.get("id"), "t": m.get("t0"), "dur": m.get("fx_dur"), "style": m.get("fx"),
+                            "amp": m.get("fx_amp") or 1, "why": m.get("fx_reason") or "", "manual": False,
+                            "chapter": bool(m.get("fx_chapter"))})
+    fx_list.sort(key=lambda f: float(f.get("t") or 0))
     if in3d and emphasis:
         # A 3D scene hides its slide's words, so there is nothing to underline on it.
         emphasis = {**emphasis, "marks": [m for m in emphasis.get("marks") or [] if m.get("slide") not in in3d]}
@@ -9183,6 +9228,7 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
                       "articles": articles or [], "emphasis": emphasis or {"marks": []},
                       "demos": demos or [],
                       "cinema": cinema,
+                      "fx_keep": sorted(fx_keep),
                       "mockups": mockups,
                       "bookends": _page_bookends(compiled, bookends, mode),
                       # Where the narration waits (the intro, video slides): the
@@ -9196,6 +9242,8 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
                                "video": video, "sections": compiled.get("host_sections") or [],
                                "fade": HOST_SECTION_FADE, "windows": windows,
                                "frames": _frame_payloads(windows), "missing": host.get("missing") or [],
+                               # A new slide's presenter spot with no clip yet: the stand-in alone shows there.
+                               "waits": host.get("waits") or [],
                                # New slides' presenter clips (the preview plays them; the render composites them).
                                "inserts": [{"id": x["id"], "t0": x["t0"], "t1": x["t1"], "at": x["at"],
                                             "src": (host.get("insert_videos") or {}).get(x["id"], "")}
@@ -10137,6 +10185,8 @@ class Project:
         cov = host_coverage(host) if host else []
         out = []
         for w in compiled.get("host_windows") or []:
+            if w.get("pending"):                    # a new slide's spot with no clip yet: not the narration's footage
+                continue
             lag = float(w.get("narr_lag") or 0)
             t0, t1 = float(w["t0"]) - lag, min(float(w["t1"]) - lag, end)
             if t0 >= end or t1 - t0 < 0.1:
@@ -10157,9 +10207,13 @@ class Project:
         presenter of its own whose new slides have hers (the subscribe slide,
         user 2026-12-02) gets a page that lays out only those."""
         pres = self.presenter()
+        # New slides whose presenter spot is picked but whose clip is not made yet: the stand-in shows there.
+        waits = [[float(x["t0"]), float(x["t1"])] for x in (compiled or {}).get("insert_host_waits") or []]
         if not pres:
-            return {"focus": HOST_FOCUS, "missing": []} if (compiled or {}).get("insert_hosts") else None
-        return {**pres, "missing": [[0.0, 1e9]] if not self.host() else self.missing(compiled, wall=True)}
+            return ({"focus": HOST_FOCUS, "missing": waits, "waits": waits}
+                    if (compiled or {}).get("insert_hosts") or waits else None)
+        missing = [[0.0, 1e9]] if not self.host() else list(self.missing(compiled, wall=True)) + [tuple(x) for x in waits]
+        return {**pres, "missing": missing, "waits": waits}
 
     def host_plan(self, compiled: dict, scale: float) -> Optional[dict]:
         """What a render worker needs to put the presenter under the page."""
@@ -10167,7 +10221,7 @@ class Project:
         ins = compiled.get("insert_hosts") or []
         if not (host or ins) or not compiled.get("host_windows"):
             return None
-        windows = framed_windows(compiled["host_windows"])
+        windows = framed_windows([w for w in compiled["host_windows"] if not w.get("pending")])
         if not host:      # only new slides have a presenter: only their windows
             windows = [w for w in windows if w.get("insert")]
         # New slides' presenter clips, each on its own stretch of the made-up clock.
@@ -10267,9 +10321,10 @@ class Project:
         apply_bookends(out, intro=intro, end=end, at_end=at_end,
                        after=(books.get("intro") or {}).get("after") or "", inserts=inserts,
                        words=timeline.words, credibility=cred)
-        if out.get("insert_hosts"):
+        if out.get("insert_hosts") or out.get("insert_host_waits"):
             # A new slide's presenter clip (the subscribe slide's) shows even when the
             # video has no presenter of its own: the page lays out her windows only.
+            # (also her stand-in, where her spot is picked and her clip is not made yet)
             out["host_on"] = True
         out["bookend_bg"] = {k: bookend_cover_color(spec) for k, spec in (("intro", intro), ("end", end))
                              if (out.get("clock") or {}).get(k)}

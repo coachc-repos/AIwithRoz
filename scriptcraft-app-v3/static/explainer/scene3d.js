@@ -1925,13 +1925,9 @@
         mwChap.id = 'mw-chap';
         mwChap.style.cssText = 'position:absolute; right:64px; top:46px; z-index:32; font:800 48px ' + FONT
             + '; color:#c4603e; opacity:0; pointer-events:none;';
-        mwCredit = document.createElement('div');
-        mwCredit.id = 'mw-credit';
-        mwCredit.style.cssText = 'position:absolute; right:64px; bottom:30px; z-index:32; font:600 17px ' + FONT
-            + '; letter-spacing:0.02em; color:rgba(70,60,45,0.62); opacity:0; pointer-events:none;';
-        mwCredit.textContent = (film.credit || 'AI with Roz') + ' \u00b7 original 3D animation \u00b7 artist\u2019s concept';
+        // (No credit line in the corner any more: user, 2026-12-04, of "AI with Roz \u00b7 original 3D animation \u00b7
+        // artist's concept" at the lower right: "make sure this is removed".)
         st.insertBefore(mwChap, hud);
-        st.insertBefore(mwCredit, hud);
     }
     function updateModelCorner(t, dive) {
         if (!mwChap) return;
@@ -1940,7 +1936,7 @@
         var a = 1 - clamp(dive, 0, 1);
         mwChap.textContent = n ? String(n) : '';
         mwChap.style.opacity = (n ? a : 0).toFixed(3);
-        mwCredit.style.opacity = (0.9 * a).toFixed(3);
+        if (mwCredit) mwCredit.style.opacity = (0.9 * a).toFixed(3);
     }
     function statTex(big, small) {
         return texCanvas(768, 330, function (g, W, H) {
@@ -5914,7 +5910,7 @@
             var up = M;
             if (left && (d.sc.title || d.sc.kicker)) {                                               // above the caption
                 up = (mw ? 56 : 140) + (capEl && capFor === d.sc.id && capEl.offsetHeight ? capEl.offsetHeight : (mw ? 118 : 170)) + 18;
-            } else if (!left && mw) up = 78;                                                          // above the credit line
+            }
             y = b[1] + b[3] - up - h;
         }
         return [x, y, w, h];
@@ -6361,6 +6357,8 @@
                 var back = Math.min(2.2, 0.9 * (16 / 9) / (VIEW[2] / VIEW[3]));
                 if (back > 1) sc = { eye: sc.at.clone().add(sc.eye.clone().sub(sc.at).multiplyScalar(back)), at: sc.at };
             }
+            // (the backdrop behind a flat slide stands back from where the scene ended: more of the place shows)
+            if (BACKDROP.painting && BACK_PULL > 1) sc = { eye: sc.at.clone().add(sc.eye.clone().sub(sc.at).multiplyScalar(BACK_PULL)), at: sc.at };
             eye = eye.clone().lerp(sc.eye, q);
             eye.y += (stage.spot.swoop || 0) * Math.sin(Math.PI * q);
             at = at.clone().lerp(sc.at, q);
@@ -6483,11 +6481,66 @@
         // The labels and the caption lie flat over the frame: they wait until the picture has settled.
         if (inn3d || out3d) FX_VEIL = 1 - ease(fx.p, 0.8, 0.98);
     }
+    // ---- The world behind a flat slide (user, 2026-12-04, of a slide beside its clip on a flat grey frame: "make
+    // sure we aren't just using flat grey but the background of the 3D scene for these videos"). Model world: while
+    // a slide plays that is not a 3D scene and does not fill the frame (it is in a pane, with a clip, a picture or
+    // the presenter in a spot beside it), the frame behind it is the world as it stood when the last 3D scene ended
+    // (before the first one: as the first begins). It is a backdrop: out of focus and a little darker, so the slide
+    // and its clip stand out, with no labels, no caption and no cards, and it stands still. The picture is a
+    // function of the times alone (every render worker draws the same one); it is drawn once and kept.
+    var BACK_DIM = 0.22, BACK_BLUR = 6, BACK_OVER = 0.03, BACK_PULL = 1.6;
+    var BACKDROP = { key: '', ok: false, raw: null, el: null, painting: false };
+    function backdropAt(t) {
+        if (LOOK !== 'model-world' || !dioramas.length || !window.__xvSlidePane) return null;
+        var on = null;
+        BEATS.forEach(function (b) { if (t >= b.t0 - 0.001 && t < b.t1) on = b; });
+        if (!on || !window.__xvSlidePane(on.id)) return null;           // (a slide that fills the frame hides it anyway)
+        var prev = null, next = null;
+        dioramas.forEach(function (d) {
+            var a = d.cutIn != null ? d.cutIn : d.sc.t0, b = d.cutOut != null ? d.cutOut : d.sc.t1;
+            if (b <= t + 0.001 && (!prev || b > prev.b)) prev = { d: d, b: b };
+            if (a > t - 0.001 && (!next || a < next.a)) next = { d: d, a: a };
+        });
+        if (prev) return { t: prev.b - 0.05, id: prev.d.sc.id };
+        return next ? { t: next.a + 0.05, id: next.d.sc.id } : null;
+    }
+    function backdropPicture(bg, back) {
+        var B = BACKDROP, key = back.t.toFixed(3) + '@' + bg.width + 'x' + bg.height;
+        if (B.key === key && B.ok) return B.el;
+        if (!B.el) { B.raw = document.createElement('canvas'); B.el = document.createElement('canvas'); }
+        [B.raw, B.el].forEach(function (c) { if (c.width !== bg.width || c.height !== bg.height) { c.width = bg.width; c.height = bg.height; } });
+        var k = bg.width / 1920, rc = B.raw.getContext('2d'), c2 = B.el.getContext('2d');
+        rc.setTransform(k, 0, 0, k, 0, 0);
+        B.painting = true;
+        try { paintStageAt(rc, back.t, true); } finally { B.painting = false; }
+        // Out of focus: drawn a little larger than the frame, so the blur has picture to take from at the edges.
+        c2.setTransform(1, 0, 0, 1, 0, 0);
+        c2.filter = 'blur(' + (BACK_BLUR * k).toFixed(1) + 'px)';
+        var ox = bg.width * BACK_OVER, oy = bg.height * BACK_OVER;
+        c2.drawImage(B.raw, -ox, -oy, bg.width + 2 * ox, bg.height + 2 * oy);
+        c2.filter = 'none';
+        c2.fillStyle = 'rgba(20,23,28,' + BACK_DIM + ')';
+        c2.fillRect(0, 0, bg.width, bg.height);
+        B.key = key;
+        B.ok = TEX_PENDING === 0;              // (a picture still loading: taken again next frame)
+        return B.el;
+    }
     function paintStage(ctx, t, still) {
+        var back = !(dioramas.length && sceneState(t)) ? backdropAt(t) : null;
+        // (the backdrop's picture first: painting it sets the labels as they were then, and the frame's own paint
+        // below puts them, the slide's surface and the readout back as they are now)
+        var pic = back ? backdropPicture(ctx.canvas, back) : null;
+        paintStageAt(ctx, t, still);
+        if (!pic) return;
+        ctx.drawImage(pic, 0, 0, 1920, 1080);
+        window.__review.backdrop = back.id;
+    }
+    function paintStageAt(ctx, t, still) {
         var dive = diveAt(t);
         var cur = dioramas.length ? sceneState(t) : null;
         if (cur) dive *= 1 - smooth01(cur.w);       // a 3D scene keeps the world: no dive into the slide
-        VIEW = viewAt(cur);
+        // (a backdrop is the whole frame, also where its scene played in a box beside the presenter or a clip)
+        VIEW = BACKDROP.painting ? [0, 0, 1920, 1080] : viewAt(cur);
         var boxed = VIEW[2] < 1919 || VIEW[3] < 1079;
         if (MW_SITE) MW_SITE.visible = !(cur && cur.w > 0.5 && cur.d.sc.setting && cur.d.sc.setting !== 'site');
         setWorld(cur, t);
@@ -6674,37 +6727,116 @@
         }) }));
         sky.position.set(0, 180, -700);
         sc.add(sky);
-        // The square: grey paving stones, laid in rows.
-        var paveTex = texCanvas(512, 512, function (g, W, H) {
-            var rc = seeded(31), rows = 16, bh = H / rows, bw = W / 8;
-            g.fillStyle = '#5f5d59'; g.fillRect(0, 0, W, H);
-            for (var j = 0; j < rows; j++) for (var i = -1; i < 9; i++) {
-                var v = 104 + Math.floor(rc() * 44), xx = i * bw + (j % 2 ? bw / 2 : 0);
-                g.fillStyle = 'rgb(' + v + ',' + (v - 2) + ',' + (v - 6) + ')';
-                g.fillRect(xx + 1.5, j * bh + 1.5, bw - 3, bh - 3);
-                g.fillStyle = 'rgba(255,255,255,0.05)'; g.fillRect(xx + 1.5, j * bh + 1.5, bw - 3, 2);
+        // Stone and brick that look like stone and brick (user, 2026-12-04: "give the ground (stone) and the wall
+        // (bricks) more realistic texture"; they were flat rectangles of one tone each). Each surface is two
+        // pictures drawn together from the same layout: its colours (every stone and every brick its own tone,
+        // mottled, pitted, worn at the edges, stained) and its relief (joints lie deeper, faces are rough), so
+        // the sun picks out every joint.
+        var relief = function (cv) { var t2 = new T.CanvasTexture(cv); t2.needsUpdate = true; return t2; };
+        var grit = function (g, rc, x, y, w, h, n, lo, hi, light, dark) {       // specks inside one stone or brick
+            for (var q = 0; q < n; q++) {
+                g.fillStyle = rc() < 0.5 ? light : dark;
+                var sz = lo + rc() * (hi - lo);
+                g.fillRect(x + rc() * (w - sz), y + rc() * (h - sz), sz, sz * (0.6 + rc() * 0.8));
+            }
+        };
+        // The square: flagstones in courses, each slab its own width and its own grey, sand in the joints.
+        var paveBump = document.createElement('canvas');
+        paveBump.width = paveBump.height = 1024;
+        var paveTex = texCanvas(1024, 1024, function (g, W, H) {
+            var rc = seeded(31), b = paveBump.getContext('2d'), rows = 8, rh = H / rows, x, j, n;
+            g.fillStyle = '#4c4944'; g.fillRect(0, 0, W, H);                   // the joints: dark, sandy
+            b.fillStyle = '#3a3a3a'; b.fillRect(0, 0, W, H);
+            grit(g, rc, 0, 0, W, H, 2600, 1, 3, 'rgba(150,140,120,0.35)', 'rgba(20,18,16,0.3)');
+            for (j = 0; j < rows; j++) {
+                x = -rc() * 90;
+                while (x < W) {
+                    var sw = 96 + Math.floor(rc() * 110), gap = 4 + rc() * 2.5;
+                    var v = 126 + Math.floor(rc() * 46), warm = Math.floor(rc() * 12) - 3, x0 = x + gap / 2, y0 = j * rh + gap / 2, w2 = sw - gap, h2 = rh - gap;
+                    // (drawn again one tile to the left where it runs off the right edge, so the tile repeats without a seam)
+                    for (n = 0; n < 2; n++) {
+                        var xa = x0 - n * W;
+                        if (n && x0 + w2 <= W) break;
+                        var lg = g.createLinearGradient(xa, y0, xa + w2 * 0.3, y0 + h2);
+                        lg.addColorStop(0, 'rgb(' + (v + 8 + warm) + ',' + (v + 6) + ',' + (v + 1 - warm) + ')');
+                        lg.addColorStop(1, 'rgb(' + (v - 10 + warm) + ',' + (v - 12) + ',' + (v - 16 - warm) + ')');
+                        g.fillStyle = lg; g.fillRect(xa, y0, w2, h2);
+                        g.save(); g.beginPath(); g.rect(xa, y0, w2, h2); g.clip();
+                        grit(g, rc, xa, y0, w2, h2, 150, 1, 3.5, 'rgba(255,255,255,0.10)', 'rgba(30,28,26,0.13)');
+                        if (rc() < 0.3) {                                      // a damp or a dirty patch
+                            var pg = g.createRadialGradient(xa + w2 * rc(), y0 + h2 * rc(), 4, xa + w2 * 0.5, y0 + h2 * 0.5, w2 * 0.7);
+                            pg.addColorStop(0, 'rgba(40,36,32,0.22)'); pg.addColorStop(1, 'rgba(40,36,32,0)');
+                            g.fillStyle = pg; g.fillRect(xa, y0, w2, h2);
+                        }
+                        if (rc() < 0.12) {                                     // a hairline crack
+                            g.strokeStyle = 'rgba(30,28,26,0.5)'; g.lineWidth = 1.2;
+                            g.beginPath(); g.moveTo(xa + w2 * rc(), y0);
+                            g.lineTo(xa + w2 * (0.3 + rc() * 0.4), y0 + h2 * 0.5); g.lineTo(xa + w2 * rc(), y0 + h2); g.stroke();
+                        }
+                        g.restore();
+                        g.strokeStyle = 'rgba(255,255,255,0.10)'; g.lineWidth = 1.5;               // the lit edge
+                        g.beginPath(); g.moveTo(xa, y0 + h2); g.lineTo(xa, y0); g.lineTo(xa + w2, y0); g.stroke();
+                        var hv = 150 + Math.floor(rc() * 50);
+                        b.fillStyle = 'rgb(' + hv + ',' + hv + ',' + hv + ')'; b.fillRect(xa + 1, y0 + 1, w2 - 2, h2 - 2);
+                        grit(b, rc, xa + 1, y0 + 1, w2 - 2, h2 - 2, 90, 1.5, 4, 'rgba(255,255,255,0.14)', 'rgba(0,0,0,0.16)');
+                    }
+                    x += sw;
+                }
             }
         });
-        var square = new T.Mesh(new T.PlaneGeometry(520, 520), new T.MeshStandardMaterial({ map: tiled(paveTex, 520 / 2.4, 520 / 2.4), roughness: 0.95 }));
+        var square = new T.Mesh(new T.PlaneGeometry(520, 520), new T.MeshStandardMaterial({
+            map: tiled(paveTex, 520 / 4.8, 520 / 4.8), bumpMap: tiled(relief(paveBump), 520 / 4.8, 520 / 4.8), bumpScale: 0.9, roughness: 0.93 }));
         square.rotation.x = -Math.PI / 2;
         square.position.set(0, -G, -200);
         square.receiveShadow = true;
         sc.add(square);
         // Brick, in running bond; two tones for the two buildings.
+        // A wall's bricks: 3 m of wall to a tile (12 bricks by 40 courses). Each brick has its own tone (most near the
+        // base colour, some burnt dark, some pale), its face mottled and pitted, its edges a little uneven; the mortar
+        // is sandy and lies deeper. Returns {map, bump}.
         var brick = function (base, mortar) {
-            return texCanvas(512, 512, function (g, W, H) {
-                var rc = seeded(base.charCodeAt(1) * 7 + 3), rows = 20, bh = H / rows, bw = W / 6, c0 = new T.Color(base);
+            var bump = document.createElement('canvas');
+            bump.width = bump.height = 1024;
+            var map = texCanvas(1024, 1024, function (g, W, H) {
+                var rc = seeded(base.charCodeAt(1) * 7 + 3), b = bump.getContext('2d'), rows = 40, bh = H / rows, bw = W / 12, c0 = new T.Color(base), n;
                 g.fillStyle = mortar; g.fillRect(0, 0, W, H);
-                for (var j = 0; j < rows; j++) for (var i = -1; i < 7; i++) {
-                    var kk = 0.82 + rc() * 0.36, xx = i * bw + (j % 2 ? bw / 2 : 0);
-                    g.fillStyle = 'rgb(' + Math.round(c0.r * 255 * kk) + ',' + Math.round(c0.g * 255 * kk) + ',' + Math.round(c0.b * 255 * kk) + ')';
-                    g.fillRect(xx + 2, j * bh + 2, bw - 4, bh - 4);
+                b.fillStyle = '#404040'; b.fillRect(0, 0, W, H);
+                grit(g, rc, 0, 0, W, H, 5200, 1, 2.6, 'rgba(255,250,240,0.22)', 'rgba(60,52,44,0.25)');
+                for (var j = 0; j < rows; j++) for (var i = 0; i < 13; i++) {
+                    var roll = rc(), kk = roll < 0.07 ? 0.64 + rc() * 0.12 : roll > 0.96 ? 1.1 + rc() * 0.1 : 0.86 + rc() * 0.24;
+                    var hue = (rc() - 0.5) * 0.09, x0 = i * bw - (j % 2 ? bw / 2 : 0) + 1.5 + rc() * 1.2, y0 = j * bh + 1.4 + rc() * 0.8;
+                    var w2 = bw - 3.4 - rc() * 1.4, h2 = bh - 3 - rc() * 0.9;
+                    var cr = Math.round(clamp(c0.r * kk * (1 + hue), 0, 1) * 255), cgn = Math.round(clamp(c0.g * kk * (1 - hue * 0.6), 0, 1) * 255), cb = Math.round(clamp(c0.b * kk * (1 - hue), 0, 1) * 255);
+                    for (n = 0; n < 2; n++) {                                   // (again at the left where it runs off the right edge)
+                        var xa = x0 + (n ? W : 0);
+                        if (n && x0 >= 0) break;
+                        g.fillStyle = 'rgb(' + cr + ',' + cgn + ',' + cb + ')'; g.fillRect(xa, y0, w2, h2);
+                        g.save(); g.beginPath(); g.rect(xa, y0, w2, h2); g.clip();
+                        grit(g, rc, xa, y0, w2, h2, 26, 1, 3, 'rgba(255,225,200,0.13)', 'rgba(30,14,8,0.18)');
+                        g.fillStyle = 'rgba(0,0,0,0.13)'; g.fillRect(xa, y0 + h2 - 2.2, w2, 2.2);          // its shaded lower edge
+                        g.fillStyle = 'rgba(255,240,225,0.10)'; g.fillRect(xa, y0, w2, 1.6);               // its lit upper edge
+                        g.restore();
+                        var hv = 170 + Math.floor(rc() * 46);
+                        b.fillStyle = 'rgb(' + hv + ',' + hv + ',' + hv + ')'; b.fillRect(xa + 0.6, y0 + 0.6, w2 - 1.2, h2 - 1.2);
+                        grit(b, rc, xa, y0, w2, h2, 10, 1.5, 3.5, 'rgba(255,255,255,0.12)', 'rgba(0,0,0,0.2)');
+                    }
+                }
+                // Weather: a few faint streaks down the wall, darker and paler.
+                for (var q = 0; q < 14; q++) {
+                    var sx = rc() * W, sw2 = 14 + rc() * 60, sg = g.createLinearGradient(sx, 0, sx + sw2, 0), tone = rc() < 0.6 ? '35,26,20' : '235,225,210';
+                    sg.addColorStop(0, 'rgba(' + tone + ',0)'); sg.addColorStop(0.5, 'rgba(' + tone + ',' + (0.05 + rc() * 0.07).toFixed(3) + ')'); sg.addColorStop(1, 'rgba(' + tone + ',0)');
+                    g.fillStyle = sg; g.fillRect(sx, 0, sw2, H);
                 }
             });
+            return { map: map, bump: relief(bump) };
         };
         var wall = function (wd, ht, dp, tex, x, z) {            // a building: a brick box standing on the square, its front at z
-            var mk = function (rx, ry) { var t2 = tex.clone(); t2.needsUpdate = true; return new T.MeshStandardMaterial({ map: tiled(t2, rx, ry), roughness: 0.92 }); };
-            var front = mk(wd / 1.5, ht / 1.5), side = mk(dp / 1.5, ht / 1.5), top = new T.MeshStandardMaterial({ color: setColor('#3a3532'), roughness: 0.9 });
+            var mk = function (rx, ry) {
+                var t2 = tex.map.clone(), b2 = tex.bump.clone();
+                t2.needsUpdate = true; b2.needsUpdate = true;
+                return new T.MeshStandardMaterial({ map: tiled(t2, rx, ry), bumpMap: tiled(b2, rx, ry), bumpScale: 0.7, roughness: 0.9 });
+            };
+            var front = mk(wd / 3, ht / 3), side = mk(dp / 3, ht / 3), top = new T.MeshStandardMaterial({ color: setColor('#3a3532'), roughness: 0.9 });
             var m = new T.Mesh(new T.BoxGeometry(wd, ht, dp), [side, side, top, top, front, front]);
             m.position.set(x, -G + ht / 2, z - dp / 2);
             m.castShadow = true;
@@ -6899,7 +7031,8 @@
             }
             sc.add(g);
             head.rotation.order = 'YXZ';
-            people.push({ g: g, body: body, head: head, p: r() * 6.28, a: 0.6 + 0.6 * r(), turn: g.rotation.y, d: d,
+            people.push({ g: g, body: body, head: head, p: r() * 6.28, a: 0.6 + 0.6 * r(), turn: g.rotation.y, d: d, face: look,
+                          act: WATCH_ACT[people.length % WATCH_ACT.length], x0: g.position.x,
                           look: look - g.rotation.y, up: Math.atan2(cy + G - hgt * 0.93, Math.hypot(cx - g.position.x, Z - d)) * 0.35 });
             return g;
         };
@@ -6907,6 +7040,8 @@
         // realistic enough"; "use meshey to render the people as they don't look good"): a real
         // textured figure from the channel's library (film.audience), turned to the screen. Meshy's
         // people face the camera as they are made, so each is turned round first.
+        // How restless each of the six is, in the order they stand (1 = as before): the fourth is the child.
+        var WATCH_ACT = [1.0, 0.3, 1.6, 2.1, 0.3, 1.4];
         var meshPerson = function (col, d, a) {
             var made = buildMesh({ mesh: a.mesh, span: a.span, motion: 'none' });
             if (!made) return null;
@@ -6916,9 +7051,12 @@
             g.add(body);
             g.position.set(xAt(d, col), -G, -d);
             var look = -Math.atan2(cx - g.position.x, Math.max(0.3, Z - d));
-            g.rotation.y = look * 0.9 + (r() - 0.5) * 0.1;
+            // Some of them stand a little less turned to the screen and turn to it now and then (see paintCinema).
+            var turner = people.length % 3 !== 1;
+            g.rotation.y = look * (turner ? 0.7 : 0.92) + (r() - 0.5) * 0.08;
             sc.add(g);
-            people.push({ g: g, body: body, head: null, mesh: true, p: r() * 6.28, a: 0.5 + 0.5 * r(), turn: g.rotation.y, d: d });
+            people.push({ g: g, body: body, head: null, mesh: true, p: r() * 6.28, a: 0.5 + 0.5 * r(), turn: g.rotation.y, d: d,
+                          face: look * 1.03, turner: turner, act: WATCH_ACT[people.length % WATCH_ACT.length], x0: g.position.x });
             return g;
         };
         // Six on the square in front of the container, three toward each side with a child among them:
@@ -7328,9 +7466,21 @@
         if (!cine || cine.key !== key) cine = c.kind === 'living' ? buildLiving(c.box) : buildCinema(c.box);
         // People stand as people do: their weight shifts, they breathe, a head turns a little.
         cine.people.forEach(function (q) {
-            q.g.rotation.y = q.turn + 0.022 * q.a * Math.sin(t * 0.17 + q.p * 0.6);
-            q.body.rotation.z = 0.012 * q.a * Math.sin(t * 0.29 + q.p);
+            // Some of them turn a little more toward the screen now and then, hold, and ease back, each in their own
+            // slow rhythm (user, 2026-12-04: "make some of the people turn slightly towards the screen on the movie
+            // screen scene (very subtle movements)"): a few degrees, over about two seconds.
+            // And not all alike (user, same day: "have some of the people move more than others"): q.act is how
+            // restless each one is. The child and two of the grown-ups shift their weight, sway and turn more, and
+            // more often, and take the smallest of steps to the side; two of them stand almost still.
+            var more = 0, act = q.act == null ? 1 : q.act;
+            if (q.turner && q.face != null) {
+                var cyc = (13 + 8 * q.a) / (0.55 + 0.45 * act), ph = ((t + q.p * 3.1) / cyc) % 1;
+                more = smooth01(ph / (2.0 / cyc)) * (1 - smooth01((ph - 0.6) / (2.6 / cyc)));
+            }
+            q.g.rotation.y = q.turn + (q.face != null ? (q.face - q.turn) * more : 0) + 0.022 * q.a * act * Math.sin(t * 0.17 + q.p * 0.6);
+            q.body.rotation.z = 0.012 * q.a * act * Math.sin(t * (0.29 + 0.05 * act) + q.p);
             q.body.scale.y = 1 + 0.004 * Math.sin(t * 1.3 + q.p * 2.1);
+            if (q.x0 != null) q.g.position.x = q.x0 + 0.035 * Math.max(0, act - 1) * Math.sin(t * 0.13 + q.p * 1.7);
             if (!q.head) return;                    // (a Meshy figure is one piece: it only shifts its weight)
             q.head.rotation.y = q.look + 0.05 * q.a * Math.sin(t * 0.23 + q.p);
             q.head.rotation.x = q.up;
@@ -7351,6 +7501,11 @@
             if (dioramas.length && labelsEl) updateOverlays(stage.cam, t, null);
             if (LOOK === 'model-world') updateModelCorner(t, 1);
         }
+        // For the checks: each watcher now (how far turned, how restless, a turner or not, where they stand).
+        window.__s3dWatchers = cine.people.map(function (q) {
+            return { yaw: Math.round(q.g.rotation.y * 10000) / 10000, lean: Math.round(q.body.rotation.z * 10000) / 10000,
+                     x: Math.round(q.g.position.x * 10000) / 10000, act: q.act == null ? 1 : q.act, turner: !!q.turner };
+        });
         window.__review = { t: t, look: LOOK, mode: 'cinema', scene: '', cinema: c.id, kind: cine.kind || 'square', people: cine.people.length,
                             meshy: cine.meshy != null ? cine.meshy : cine.people.filter(function (q) { return q.mesh; }).length,
                             inside: cine.inside, top: cine.top, foot: cine.foot, room: cine.room || null, gaps: cine.gaps || null };

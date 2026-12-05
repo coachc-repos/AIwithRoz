@@ -232,8 +232,14 @@ def check_overlay(xv, xm) -> None:
     for (a, b), c in zip(spans, clicks):
         assert a < c["t"] <= b and abs(b - (c["t"] + 0.45)) < 0.002 and c["t"] - a <= 3.0, (a, b, c["t"])
     if len(spans) > 1:
-        assert all(spans[i + 1][0] > spans[i][1] for i in range(len(spans) - 1)) or True
         assert sum(b - a for a, b in spans) < (spans[-1][1] - spans[0][0]) + 1e-6
+    # A real recording in the window has its own cursor and its own clicks: the render lays no drawn arrow and no
+    # ring over it, and the preview hides its arrow and its pulse there (user, 2026-12-04: "there are two cursors
+    # here and there should not be a special effect if one of the cursors is not clicking an object like a button").
+    src = Path(xv.__file__).read_text(encoding="utf-8")
+    assert "cursor, clicks = _mockup_cursor(project, meta, start)" not in src, "no drawn arrow over a recording in the render"
+    rt = (Path(xv.__file__).parent / "static" / "explainer" / "runtime.js").read_text(encoding="utf-8")
+    assert "var shown = !filmed && local >= (+b.move0) - 0.02 && age < 0.45;" in rt and "var hot = !filmed && age >= 0 && age < 0.32;" in rt
 
 
 def main() -> None:

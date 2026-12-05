@@ -49,6 +49,15 @@
         var c = CLIP_BY_SLIDE[id];
         return c && clipPane(c) ? c : null;
     }
+    // Where a slide plays shrunk (its own spot, or beside its clip), or null when it fills the frame.
+    // (scene3d.js asks: behind a slide in a pane the 3D world shows, not the flat stage.)
+    window.__xvSlidePane = function (id) {
+        var my = SLIDE_SPOT[id];
+        if (Array.isArray(my)) return my;
+        if (my) return null;
+        var sp = splitOf(id);
+        return sp && sp.place !== 'mockup' ? slidePaneOf(sp.place) : null;
+    };
     var LAYOUTS = HOST.layouts || {};
     // On top of everything: the corner window, and a presenter in a small or tall spot.
     var HOST_TOP = {}, HOST_FOCUS = {}, HOST_FLOAT = {};
@@ -670,6 +679,16 @@
         }
         // On a new slide with a presenter, her own clip plays instead of the narration's.
         var ins = insHostAt(t);
+        // A new slide whose presenter spot is picked but whose clip is not made yet: only the stand-in, never
+        // the narration's footage (it belongs to other words).
+        var waits = HOST.waits || [];
+        for (var wi = 0; wi < waits.length; wi++) {
+            if (t >= waits[wi][0] && t < waits[wi][1]) {
+                if (hostVid) hostVid.style.visibility = 'hidden';
+                INS_HOST.forEach(function (x) { if (x.el) x.el.style.visibility = 'hidden'; });
+                return;
+            }
+        }
         INS_HOST.forEach(function (x) { if (x.el && x !== ins) x.el.style.visibility = 'hidden'; });
         if (ins && hostVid) hostVid.style.visibility = 'hidden';
         var vid = ins ? ins.el : hostVid;
@@ -1699,7 +1718,14 @@
             cur.style.top = y.toFixed(1) + 'px';
             var age = local - (+b.click);
             var pulse = m.el.querySelector('.mk-pulse');
-            var hot = age >= 0 && age < 0.32;
+            // A recording in the window has its own cursor and its own clicks: the drawn arrow and its pulse are
+            // not laid over it (user, 2026-12-04, of an arrow that clicked on plain text beside the recording's own
+            // cursor: "there are two cursors here and there should not be a special effect if one of the cursors
+            // is not clicking an object like a button"). In the drawn window the arrow shows only for its click:
+            // from the start of its glide until a moment after it.
+            var shown = !filmed && local >= (+b.move0) - 0.02 && age < 0.45;
+            cur.style.display = shown ? 'block' : 'none';
+            var hot = !filmed && age >= 0 && age < 0.32;
             pulse.style.display = hot ? 'block' : 'none';
             if (hot) {
                 var tip = box[0] + aim[0] * box[2];

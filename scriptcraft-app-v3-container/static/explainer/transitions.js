@@ -2693,8 +2693,11 @@
                           cube: 1, curl: 1, zoom: 1, liquid: 1, lightspeed: 1, split: 1, slam: 1 };
             // In a 3D look, into or out of a built 3D scene the camera flight is the
             // transition, unless the user picked one for that change (data-fx-why manual).
-            var film = (window.__EXPLAINER || {}).film || {}, in3d = {};
+            var film = (window.__EXPLAINER || {}).film || {}, in3d = {}, keep = {};
             if (film.mode === 'stage') (film.scenes || []).forEach(function (sc) { in3d[sc.id] = 1; });
+            // (between a 3D scene and a video that fills the frame there is no flight: that change keeps its
+            // automatic effect; the page names those slides in fx_keep)
+            ((window.__EXPLAINER || {}).fx_keep || []).forEach(function (id) { keep[id] = 1; });
             slides.forEach(function (s, i) {
                 var name = (s.el.dataset.fx || '').toLowerCase();
                 // The slide before only counts when this one starts as it ends: the
@@ -2704,7 +2707,7 @@
                 var near = in3d[s.el.id] || (touching && in3d[prev.el.id]);
                 // A chapter's effect (data-fx-chapter) plays there too: it marks a new step.
                 var chapter = s.el.dataset.fxChapter === '1';
-                if (near && s.el.dataset.fxWhy !== 'manual' && !chapter) name = '';
+                if (near && s.el.dataset.fxWhy !== 'manual' && !chapter && !keep[s.el.id]) name = '';
                 s.fx = known[name] ? name : '';
                 s.fxChapter = !!s.fx && chapter;
                 s.fxDur = s.fx ? Math.max(0.2, +s.el.dataset.fxDur || 0.5) : 0;

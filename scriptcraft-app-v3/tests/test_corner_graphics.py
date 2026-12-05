@@ -223,7 +223,7 @@ def check_render() -> None:
     assert 40 < int(card("run3", "s03", "share")["text"]) < 90 and card("done3", "s03", "share")["text"] == "90"
     # The bars: in the corner asked for, grown to their shares (the largest is full width).
     bars = card("done3", "s03", "rank")
-    assert bars["corner"] == "bottom-right" and bars["box"][0] == 1920 - 64 - 400 and bars["box"][1] + bars["box"][3] == 1080 - 78, bars
+    assert bars["corner"] == "bottom-right" and bars["box"][0] == 1920 - 64 - 400 and bars["box"][1] + bars["box"][3] == 1080 - 64, bars
     assert bars["fill"][0] == 388 and abs(bars["fill"][1] - 388 * 61 / 72) < 1 and abs(bars["fill"][2] - 388 * 68 / 72) < 1, bars["fill"]
     grown = card("run3", "s03", "rank")["fill"]
     assert 0 < grown[0] < 388 and grown[2] < grown[0], ("they grow one after another", grown)

@@ -257,6 +257,58 @@ def check_page_and_render() -> None:
           "the screen in its truss frame on the video's own background; nothing over the screen")
 
 
+def check_watchers_move() -> None:
+    """The six watchers stand as people do, and not all alike (user, 2026-12-04: "can you make some of people turn
+    slightly towards the screen on the movie screen scene (very subtle movements)"; "have some of the people move
+    more then others"): some turn a few degrees toward the screen now and then and ease back; the child and two of
+    the grown-ups are restless, two stand almost still."""
+    js = (ROOT / APPS[0] / "static" / "explainer" / "scene3d.js").read_text(encoding="utf-8")
+    for needle in ("var WATCH_ACT = [1.0, 0.3, 1.6, 2.1, 0.3, 1.4];", "var turner = people.length % 3 !== 1;",
+                   "more = smooth01(ph / (2.0 / cyc)) * (1 - smooth01((ph - 0.6) / (2.6 / cyc)));",
+                   "if (q.x0 != null) q.g.position.x = q.x0 + 0.035 * Math.max(0, act - 1) * Math.sin(t * 0.13 + q.p * 1.7);"):
+        assert needle in js, needle
+    if not xv.find_chrome():
+        print("skip  watchers: no Chrome")
+        return
+    p, comp = _project()
+    lib = m3d.library_dir()
+    lib.mkdir(parents=True, exist_ok=True)
+    mesh = m3d.glb_to_mesh(tm3.cube_glb(tm3.texture_png()))
+    for n in range(6):                                 # all six are in the library here
+        m3d._mesh_path(m3d.key_of(m3d.AUDIENCE[n][0])).write_text(json.dumps(mesh), encoding="utf-8")
+    html = xv.page_html(comp, mode="render", film_look="model-world", words=p.words, scenes3d=s3d.payload(p, comp))
+    page = Path(tempfile.mkdtemp(prefix="watch-")) / "page.html"
+    page.write_text(html, encoding="utf-8")
+    s02 = next(m for m in comp["slides"] if m["id"] == "s02")
+    t0 = float(s02["t0"]) + 0.3
+
+    async def go():
+        exe, hn = xv.find_chrome()
+        async with xv._Chrome(exe, hn) as ch:
+            await ch.open(page, 0.5)
+            # (the picture is a function of the time alone: the watchers at many moments of the scene, twice a second)
+            times = [t0 + 0.5 * i for i in range(34)]
+            rows = []
+            for t in times:
+                await ch.frame(min(t, float(s02["t1"]) - 0.05))
+                rows.append(json.loads(await ch.evaluate("JSON.stringify(window.__s3dWatchers || [])")))
+            return rows
+    rows = asyncio.run(go())
+    assert rows and len(rows[0]) == 6, rows[:1]
+    acts = [q["act"] for q in rows[0]]
+    assert acts == [1.0, 0.3, 1.6, 2.1, 0.3, 1.4] and [q["turner"] for q in rows[0]] == [True, False, True, True, False, True]
+    span = lambda key, n: max(r[n][key] for r in rows) - min(r[n][key] for r in rows)        # noqa: E731
+    yaw, lean, step = [span("yaw", n) for n in range(6)], [span("lean", n) for n in range(6)], [span("x", n) for n in range(6)]
+    # The two who stand almost still move far less than the restless ones; nobody moves much.
+    for still in (1, 4):
+        assert yaw[still] < 0.02 and lean[still] < 0.012 and step[still] == 0, (still, yaw[still], lean[still], step[still])
+    assert max(yaw[n] for n in (0, 2, 3, 5)) > 0.05, ("some turn toward the screen within the scene", yaw)
+    assert lean[3] > 2.5 * max(lean[1], lean[4]) and step[3] > 0.01 and step[0] == 0, ("the child is the most restless", lean, step)
+    assert max(yaw) < 0.45 and max(lean) < 0.08 and max(step) < 0.09, ("all of it subtle", yaw, lean, step)
+    print("ok    the watchers: some turn a few degrees to the screen and back, the child and two others are restless, two "
+          "stand almost still; every movement is small")
+
+
 def check_living_room() -> None:
     """📺 The living room TV (user, 2026-12-04, with a picture of a large TV on a low console in a pale living room:
     "add a living room scene to put the clips on as well like this but the screen being larger"; then: "the TV
@@ -410,5 +462,6 @@ if __name__ == "__main__":
     check_arrangement()
     check_watchers()
     check_page_and_render()
+    check_watchers_move()
     check_living_room()
     print("PASS  the movie screen")

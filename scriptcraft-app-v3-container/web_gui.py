@@ -13492,7 +13492,9 @@ def explainer_insert(pid):
                                 "error": "Add your Anthropic API key in 🔑 API Keys first."}), 400
 
             def make_job(proj, cancel, status):
-                return _xv.write_insert_slide(proj, client, cancel, status, _xv_log, iid=iid)
+                res = _xv.write_insert_slide(proj, client, cancel, status, _xv_log, iid=iid)
+                _xv_3d_after_job(proj, client, status, cancel)      # 3D by default: a new slide too
+                return res
 
             if not _xv.start_job(p, "newslide", make_job, _xv_log):
                 return jsonify({"success": False, **_xv_state(p),

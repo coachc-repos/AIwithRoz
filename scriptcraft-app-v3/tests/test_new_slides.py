@@ -208,7 +208,7 @@ def check_ui() -> None:
     for app in APPS:
         html = (ROOT / app / "templates" / "index.html").read_text(encoding="utf-8")
         for s in ("function _xvNewSlideCell(m, running)", "async function xvNewSlideAdd(after)", "async function xvNewSlideMake(id)",
-                  "action: 'make', id: id", "action: 'add', kind: 'slide', after: after", "📝 New slide after",
+                  "action: 'make', id: id", "action: 'add', kind: 'slide', after: after", "📝 New slide ' + (first ?",
                   "if (m.kind === 'video' || m.new_slide)", "function _xvTalkBox(v, running, isNew)",
                   "return h + _xvNewSlideCell(m, running);", "function _xvNewSlideHostCell(v, running)",
                   "action: 'host_make', id: id", "action: 'host', id: id, layout: layout",
@@ -260,6 +260,29 @@ def check_clip_and_host() -> None:
     secs = xv.insert_host_audio(p, rec["id"], audio)
     assert abs(secs - (3.0 + xv.INSERT_HOST_PAD_IN + xv.INSERT_HOST_PAD_OUT)) < 0.1, secs
     assert not xv.insert_host_ready(p, xv.inserts_of(p.data)[0]), "no clip yet: no presenter on it"
+    # Picked, her clip not made yet: her spot shows the stand-in panel and the slide leaves her room
+    # (user, 2026-12-04: it "does not show the presenter placeholder when I select the presenter").
+    assert xv.insert_host_waiting(p, xv.inserts_of(p.data)[0]) == {"layout": "right", "frame": ""}
+    comp = p.compile()
+    g = next(x for x in comp["clock"]["gaps"] if x["id"] == rec["id"])
+    sec = re.search(r'<section\b[^>]*id="' + rec["id"] + r'"[^>]*>', comp["html"]).group(0)
+    assert 'data-host="right"' in sec, sec
+    span = [round(g["wall0"], 3), round(g["wall1"], 3)]
+    assert comp["insert_host_waits"] == [{"id": rec["id"], "t0": span[0], "t1": span[1]}] and not comp["insert_hosts"], comp["insert_host_waits"]
+    win = next(w for w in comp["host_windows"] if w.get("insert") == rec["id"])
+    assert win["pending"] and win["layout"] == "right" and [win["t0"], win["t1"]] == span, win
+    assert next(m for m in comp["slides"] if m["id"] == rec["id"])["insert_host"] == "right"
+    ph = p.page_host(comp)
+    assert ph["waits"] == [span] and tuple(span) in [tuple(m) for m in ph["missing"]], ph
+    # (her spot is not footage the narration's presenter is missing, and no render part is planned for it)
+    assert not [m for m in p.missing(comp, wall=True) if abs(m[0] - span[0]) < 0.01 and abs(m[1] - span[1]) < 0.01]
+    assert not [w for w in (p.host_plan(comp, 0.25) or {}).get("windows") or [] if w.get("pending")]
+    html = xv.page_html(comp, mode="preview", host=ph)
+    cfg = json.loads(html.split("window.__EXPLAINER = ", 1)[1].split(";</script>", 1)[0].replace("<\\/", "</"))
+    assert cfg["host"]["waits"] == [span], cfg["host"].get("waits")
+    for app in APPS:
+        rt = (ROOT / app / "static" / "explainer" / "runtime.js").read_text(encoding="utf-8")
+        assert "var waits = HOST.waits || [];" in rt, app
     made = root / "heygen_clip.mp4"
     tv.ffmpeg("-f", "lavfi", "-i", f"color=c=red:s=320x180:r=25:d={secs:.3f}", "-pix_fmt", "yuv420p", str(made))
     xv.insert_set_host_clip(p, rec["id"], made)
@@ -307,12 +330,61 @@ def check_clip_and_host() -> None:
           f"in the render ({out})")
 
 
+def check_3d() -> None:
+    """A new slide is a 3D scene by default like every other section (user, 2026-12-04, of one added after
+    the opening video: "creating the scene only creates the slide style and not 3D")."""
+    import explainer_scenes3d as s3d
+    root = Path(tempfile.mkdtemp(prefix="ns-3d-"))
+    p = tv.make_project(root / "run" / "explainer" / xv.new_project_id())
+    p.data["film_look"] = "model-world"
+    p.save()
+    rec = xv.insert_add(p, "s01", kind="slide", text=WORDS, known={"s01", "s02"})
+    iid = rec["id"]
+    assert s3d.insert_sections(p) == [], "no voice and no slide yet: nothing to build"
+    with_voice(p, iid, 3.0)
+    assert s3d.insert_sections(p) == [], "its slide is not made yet"
+    xv.insert_set_html(p, iid, f'<section id="{iid}" data-at="Here is the part nobody" data-kind="slide">'
+                               f'<h1 class="h1" data-at="The bot books">The bot books it</h1></section>')
+    secs = s3d.insert_sections(p)
+    assert [x["id"] for x in secs] == [iid] and secs[0]["insert"], secs
+    rows = {r[0]["id"]: r for r in s3d._section_rows(p)}
+    assert iid in rows and rows[iid][2], ("Claude builds it without being asked", rows.get(iid))
+    assert iid in s3d.scene_sources(p)
+    # Its things come in on its own words, in the pause where its voice plays (not on the narration's clock).
+    spec = s3d.clean_spec({"title": "The bot books it", "objects": [
+        {"key": "bot", "kind": "bot", "x": -1, "z": 0, "at": "the part nobody", "label": "Bot"},
+        {"key": "cal", "kind": "calendar", "x": 1, "z": 0, "at": "books the meeting", "label": "Meeting"}]})
+    p.data["scenes3d"] = {iid: {"src": s3d.scene_sources(p)[iid], "spec": spec}}
+    p.data["scenes3d_pick"] = {iid: "scene"}
+    comp = p.compile()
+    ns = next(m for m in comp["slides"] if m["id"] == iid)
+    sc = next(x for x in s3d.payload(p, comp) if x["id"] == iid)
+    ts_ = [o["t"] for o in sc["objects"]]
+    assert all(ns["t0"] <= t <= ns["t1"] for t in ts_) and ts_[0] < ts_[1], (ts_, ns["t0"], ns["t1"])
+    # Its row offers the choice: Slide keeps the card Claude made.
+    s3d.set_pick(p, iid, "slide")
+    assert iid not in [x["id"] for x in s3d.payload(p, p.compile())], "set to Slide: its card plays, not a 3D scene"
+    for app in APPS:
+        ui = (ROOT / app / "templates" / "index.html").read_text(encoding="utf-8")
+        for needle in ("if (v.kind === 'slide') return _xv3dPickCell(m, running) + _xvClipSelect(m.id, running)",
+                       "if (m.new_slide && !can3d) return '';", "if (m.new_slide) return xv3dPick(id, 'slide');"):
+            assert needle in ui, (app, needle)
+    # Made by "Make the slide": the 3D scenes are built right after it, in the same job.
+    for app in APPS:
+        gui = (ROOT / app / "web_gui.py").read_text(encoding="utf-8")
+        at = gui.index("xv.write_insert_slide(")
+        assert "_xv_3d_after_job(proj, client, status, cancel)" in gui[at:at + 900], app
+    print("ok    a new slide with its voice and its slide is a 3D scene by default: in the 3D list, built after "
+          "Make the slide, its things timed to its own words")
+
+
 def main() -> None:
     check_clock()
     p, rec = check_compile()
     check_route(p, rec)
     check_render(p, rec)
     check_clip_and_host()
+    check_3d()
     check_ui()
     print("PASS  new slides: your words, your voice, Claude's slide, in the pause after any slide")
 

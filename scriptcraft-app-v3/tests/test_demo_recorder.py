@@ -241,6 +241,13 @@ def check_cursor(base: str, work: Path) -> None:
         await task
         await xd.asyncio.sleep(0.35)
         out["pointed"] = await page.evaluate("[" + shown + ", getComputedStyle(document.getElementById('__sc_ring')).opacity]")
+        # A click on something that is not a control: no cursor, no ring, no effect.
+        await xd.asyncio.sleep(0.9)
+        await page.click_plain(700.0, 420.0)
+        await xd.asyncio.sleep(0.1)
+        out["plain"] = await page.evaluate("[" + shown + ", getComputedStyle(document.getElementById('__sc_ring')).opacity,"
+                                           " document.querySelectorAll('.__sc_ripple, .__sc_flash').length]")
+        out["plain_on"] = page.cursor_on
         return out
     out = xd.ENGINE.submit(go()).result(timeout=90)
     assert out["start"] == "0" and out["on0"] is False, ("hidden until something is clicked or pointed at", out)
@@ -252,13 +259,20 @@ def check_cursor(base: str, work: Path) -> None:
     assert out["effect"][0] == 2 and out["effect"][1] == 1, ("the click's effect: a flash and two rings from the tip", out["effect"])
     assert out["after"] == "0" and out["on2"] is False, ("it fades after the click", out)
     assert float(out["pointing"][0]) > 0.9 and float(out["pointing"][1]) > 0.9 and out["pointed"] == ["0", "0"], out
+    # The effect is for controls only (user, 2026-12-04: "there should not be a special effect if one of the cursors
+    # is not clicking an object like a button").
+    assert out["plain"] == ["0", "0", 0] and out["plain_on"] is False, ("a click on plain page: no cursor, no effect", out["plain"])
+    for e, want in (({"tag": "button"}, True), ({"tag": "A"}, True), ({"tag": "div", "role": "button"}, True), ({"tag": "input", "edit": True}, True),
+                    ({"tag": "div", "role": ""}, False), ({"tag": "p"}, False), ({"tag": "img"}, False), ({"tag": "span", "role": "tab"}, True)):
+        assert xd.is_control(e) is want, e
     names = [t["name"] for t in xd.TOOLS]
     assert "point" in names and names.index("point") == names.index("type_text") + 1
     assert "No cursor is on camera unless you click or point" in xd.AGENT_PROMPT
     src = (ROOT / APPS[0] / "explainer_demo.py").read_text(encoding="utf-8")
     for needle in ("#__sc_cursor.on{opacity:1}", "#__sc_cursor.press svg{transform:scale(.78)}", ".__sc_flash{",
                    "await page.hide_cursor(0.25)            # (no cursor over the words while they are typed)",
-                   'if a.get("tool") in ("click", "type_text", "point"):', 'self._event("focus", i, box, label)'):
+                   'if a.get("tool") in ("click", "type_text", "point"):', 'self._event("focus", i, box, label)',
+                   "if is_control(e):\n                    await page.click_at(x, y, box)", "await page.click_plain(x, y)"):
         assert needle in src, needle
     print("ok    cursor: hidden until a click or a point; it comes in beside its target, the click presses, flashes and "
           "ripples, then it fades; pointing shows it with a ring for a moment and takes both away")

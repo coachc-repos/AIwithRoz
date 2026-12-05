@@ -303,6 +303,25 @@ def set_pick(project, slide_id: str, pick: str) -> None:
     project.save()
 
 
+def insert_sections(project) -> list:
+    """The new slides the user added (📝 New slide after ...) that have their voice and a slide made:
+    their sections, as split_sections gives them, with the new slide's own id. They are 3D by default
+    like every other section (user, 2026-12-04, of one added after the opening video: "creating the
+    scene only creates the slide style and not 3D"). Not the subscribe slide or the credibility
+    line: those are made as they are."""
+    xv = _xv()
+    out = []
+    for rec in xv.inserts_of(project.data):
+        if rec.get("kind") != "slide" or rec.get("role") or not str(rec.get("html") or "").strip():
+            continue
+        if not xv._talk_ready(project, rec):
+            continue
+        secs = xv.split_sections(rec["html"])
+        if secs:
+            out.append({**secs[0], "id": rec["id"], "insert": True})
+    return out
+
+
 def _section_rows(project, n: Optional[int] = None) -> list:
     """(section, kind, auto) for every section the user can pick 3D or Slide
     for: an illustrated scene, a slide, a hook card, a chapter card or an asset,
@@ -333,6 +352,10 @@ def _section_rows(project, n: Optional[int] = None) -> list:
             # clip, a quote beside its clip and the user's photo stay flat unless picked.
             auto = not (demo or quote or s["id"] in photos)
         rows.append((s, "scene" if kind == "scene" else "slide", auto))
+    for s in insert_sections(project):
+        kind = (s["attrs"].get("data-kind") or "").strip().lower()
+        # Claude builds it on its own in Model world (3D throughout); in another 3D look when the user picks it.
+        rows.append((s, "scene" if kind == "scene" else "slide", model_world))
     return rows
 
 
@@ -362,7 +385,7 @@ def scene_sources(project, n: Optional[int] = None) -> dict:
     xv = _xv()
     kinds = scene_kinds(project, n)
     return {s["id"]: hashlib.sha1(s["raw"].strip().encode("utf-8")).hexdigest()[:16]
-            for s in xv.split_sections(project.composition(n)) if s["id"] in kinds}
+            for s, _kind, _auto in _section_rows(project, n) if s["id"] in kinds}
 
 
 ARTICLE_KIND = "article"
@@ -1074,6 +1097,7 @@ def make_scenes_3d(project, client, cancel, status, log, *, ids: Optional[list] 
     compiled = project.compile()
     timeline = project.timeline()
     by_id = {s["id"]: s for s in xv.split_sections(project.composition())}
+    by_id.update({s["id"]: s for s in insert_sections(project)})        # (the user's new slides)
     slides = {s.get("id"): s for s in compiled.get("slides") or []}
     import explainer_clipscene as _xc
     voiced = _xc.voices(project)
@@ -1089,6 +1113,8 @@ def make_scenes_3d(project, client, cancel, status, log, *, ids: Optional[list] 
         spoken = timeline.window_text(n0, n1)[:1600]
         if sl.get("voice") == "clip" and voiced.get(sid):
             spoken = " ".join(w["text"] for w in voiced[sid])[:1600]
+        if sl.get("new_slide"):                    # a new slide speaks its own words, not the narration's
+            spoken = str(sl.get("spoken") or "")[:1600]
         items.append({"id": sid, "kind": kinds.get(sid, "scene"), "n0": n0, "n1": n1,
                       "user3d": picks.get(sid) == "scene",
                       "picture": (int(pics[sid].get("w") or 1), int(pics[sid].get("h") or 1)) if sid in pics else None,
@@ -1257,6 +1283,8 @@ def revise_scenes_3d(project, client, cancel, status, log, *, ids: list, feedbac
         spoken = timeline.window_text(n0, n1)[:1600]
         if sl.get("voice") == "clip" and voiced.get(sid):          # a scene from its clip's words
             spoken = " ".join(w["text"] for w in voiced[sid])[:1600]
+        if sl.get("new_slide"):                                    # a new slide's own words
+            spoken = str(sl.get("spoken") or "")[:1600]
         return (f"<scene id=\"{sid}\" from=\"{n0:.1f}\" to=\"{n1:.1f}\">\n"
                 f"NARRATION: {spoken}\n"
                 f"CURRENT DESCRIPTION: {json.dumps(_full(spec), ensure_ascii=False)}\n</scene>")
@@ -1405,6 +1433,12 @@ def payload(project, compiled: dict, n: Optional[int] = None) -> list:
         n0, n1 = t0 - shift, t1 - shift
         # A scene from its clip's words: its objects come in on those words (from the slide's start).
         vt = _xv().voice_timeline(voiced[sid], t0) if sl.get("voice") == "clip" and voiced.get(sid) else None
+        if sl.get("new_slide"):
+            # A new slide: its things come in on its own words. They have no measured times, so they are
+            # spread over its voice as the slide's own parts are (talk_timeline), from where its voice starts.
+            lead = float(sl.get("lead") or 0)
+            secs = max(0.5, (t1 - t0) - lead - float(sl.get("trail") or 0))
+            vt = _xv().voice_timeline(_xv().talk_timeline(str(sl.get("spoken") or ""), secs).words, t0 + lead)
 
         def when(at: str, fallback: float) -> float:
             at = (at or "").strip()

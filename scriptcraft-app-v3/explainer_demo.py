@@ -68,6 +68,20 @@ ZOOM = 1.45
 ZOOM_PRE, ZOOM_POST = 1.1, 2.0  # recorded seconds around an action that stay zoomed
 ZOOM_EASE = 0.22                # smoothing time constant, seconds
 STEP_KINDS = ("click", "type", "key", "scroll", "nav")
+# What a click's effect is for: a button, a link, a field, a tab, a switch (user, 2026-12-04: "there should
+# not be a special effect if one of the cursors is not clicking an object like a button"). A click on
+# anything else (a paragraph, a picture, an empty part of the page) is made with no cursor and no effect.
+CONTROL_TAGS = frozenset(("a", "button", "input", "select", "textarea", "summary", "option", "label"))
+CONTROL_ROLES = frozenset(("button", "link", "tab", "menuitem", "menuitemcheckbox", "menuitemradio", "checkbox", "radio",
+                           "switch", "option", "combobox", "textbox", "searchbox", "slider", "treeitem"))
+
+
+def is_control(e: dict) -> bool:
+    """Is this page element something a person presses: a button, a link, a field?"""
+    return bool(e.get("edit")) or str(e.get("tag") or "").lower() in CONTROL_TAGS \
+        or str(e.get("role") or "").lower() in CONTROL_ROLES
+
+
 RING_HOLD = 0.12         # seconds the gold ring stays on after the click (it shows for 0.28 s before it too):
                          # a link that opens a page swaps the page at once, and the ring must not sit on the new one
 
@@ -601,6 +615,13 @@ class DemoPage:
         await asyncio.sleep(POINT_HOLD)
         await self.ring_off()
         await self.hide_cursor()
+
+    async def click_plain(self, x: float, y: float) -> None:
+        """A click on something that is not a control: no cursor on camera, no ring, no effect."""
+        self.cursor = (x, y)
+        await self.call("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": x, "y": y})
+        for kind in ("mousePressed", "mouseReleased"):
+            await self.call("Input.dispatchMouseEvent", {"type": kind, "x": x, "y": y, "button": "left", "clickCount": 1})
 
     async def click_at(self, x: float, y: float, box: Optional[list] = None) -> None:
         await self.show_cursor(x, y)
@@ -1422,7 +1443,10 @@ class DemoRun:
             x, y = box[0] + box[2] / 2, box[1] + box[3] / 2
             if name == "click":
                 self.say(f"  click “{label}”")
-                await page.click_at(x, y, box)
+                if is_control(e):
+                    await page.click_at(x, y, box)
+                else:                               # not a button, a link or a field: no cursor, no effect
+                    await page.click_plain(x, y)
                 self._event("click", i, box, label)
                 self._last_click = self.events[-1]["t"]
                 # The ring marks the click, then goes: left on while the page settled, it sat over

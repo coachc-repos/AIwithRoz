@@ -636,7 +636,7 @@ def check_chapters(xv) -> None:
         assert "s01" in kept and kept["s01"]["chapter"], look
         assert ("s02" in kept) == (look == "waves"), look
     js = (ROOT / "scriptcraft-app-v3" / "static" / "explainer" / "transitions.js").read_text(encoding="utf-8")
-    assert "s.el.dataset.fxWhy !== 'manual' && !chapter" in js and "function chapterPunch" in js
+    assert "s.el.dataset.fxWhy !== 'manual' && !chapter && !keep[s.el.id]" in js and "function chapterPunch" in js
     assert "if (fx.chapter) chapterPunch(" in js and "chapter: !!s.fxChapter" in js
 
 

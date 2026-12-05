@@ -290,7 +290,30 @@ def check_page(made: dict) -> dict:
     cfg = json.loads(html.split("window.__EXPLAINER = ", 1)[1].split(";</script>", 1)[0].replace("<\\/", "</"))
     assert [f["id"] for f in cfg["fx"]] == ["s02", "s03"], cfg["fx"]
     js = (ROOT / APPS[0] / "static" / "explainer" / "transitions.js").read_text(encoding="utf-8")
-    assert "if (near && s.el.dataset.fxWhy !== 'manual' && !chapter) name = '';" in js
+    assert "if (near && s.el.dataset.fxWhy !== 'manual' && !chapter && !keep[s.el.id]) name = '';" in js
+    # Between a 3D scene and a video that fills the frame there is no flight, so that change keeps its automatic
+    # effect (user, 2026-12-04, of a chip that read AUTO Pixel: "the transition is also not working right after the
+    # first video scene"; "does not appear to work right before the Intro video"). Here s02 is the 3D scene: a video
+    # slide before it plays s02's effect, and a video slide after it plays its own.
+    vid = json.loads(json.dumps(comp))
+    for s in vid["slides"]:
+        if s["id"] == "s01":
+            s.update(kind="video")
+        if s["id"] == "s02":
+            s.update(fx="pixel", fx_dur=0.9, fx_origin="auto", fx_reason="scene")
+        if s["id"] == "s03":
+            s.update(kind="video", fx="glitch", fx_dur=0.7, fx_origin="auto", fx_reason="scene")
+    only2 = [x for x in sc if x["id"] == "s02"]
+    html = xv.page_html(vid, mode="render", film_look="model-world", words=p.words, scenes3d=only2)
+    cfg = json.loads(html.split("window.__EXPLAINER = ", 1)[1].split(";</script>", 1)[0].replace("<\\/", "</"))
+    assert [x["id"] for x in cfg["film"]["scenes"]] == ["s02"], "the 3D scene plays between the two videos"
+    assert cfg["fx_keep"] == ["s02", "s03"] and [(f["id"], f["style"], f["manual"]) for f in cfg["fx"]] == [
+        ("s02", "pixel", False), ("s03", "glitch", False)], (cfg["fx_keep"], cfg["fx"])
+    # Not between two 3D scenes, and not beside an ordinary slide: there the camera's own move is the transition.
+    html = xv.page_html(fxc, mode="render", film_look="tilt", words=p.words, scenes3d=sc)
+    cfg = json.loads(html.split("window.__EXPLAINER = ", 1)[1].split(";</script>", 1)[0].replace("<\\/", "</"))
+    assert cfg["fx_keep"] == [], cfg["fx_keep"]
+    assert "((window.__EXPLAINER || {}).fx_keep || []).forEach(function (id) { keep[id] = 1; });" in js
     # A board look or waves ignores them; scenes3d_for only answers for a 3D look.
     flat = xv.page_html(comp, mode="render", film_look="whiteboard", words=p.words, scenes3d=sc)
     assert "section#s02 { opacity: 0" not in flat

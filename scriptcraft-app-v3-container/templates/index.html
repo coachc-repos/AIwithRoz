@@ -15821,13 +15821,15 @@ Thank you for watching!`;
         // needs Claude (a 3D build, a redraw as a 2D scene or a slide) asks first.
         function _xv3dPickCell(m, running) {
             const s = _xv.state || {}, info = s.scenes3d || {}, ids = info.ids || {};
-            if (m.kind === 'intro' || m.kind === 'end' || m.kind === 'video' || m.kind === 'credibility' || m.new_slide) return '';
+            if (m.kind === 'intro' || m.kind === 'end' || m.kind === 'video' || m.kind === 'credibility') return '';
             const can3d = _XV_3D_LOOKS.indexOf(s.film_look) >= 0 && (m.id in ids);
+            // A new slide (2026-12-04): a 3D scene by default like the rest; Slide keeps the card Claude made.
+            if (m.new_slide && !can3d) return '';
             const pick = can3d ? ((info.picks || {})[m.id] || 'auto') : 'slide', st = ids[m.id];
             const flat = m.kind === 'scene' ? 'flat-scene' : 'flat-slide';
             const cur = pick === 'scene' ? 'scene' : pick === 'slide' ? flat : 'auto';
             const opts = (can3d ? [['auto', 'Auto (' + (_XV_3D_STATUS[st] || st) + ')']] : [])
-                .concat([['flat-slide', 'Slide'], ['flat-scene', '2D scene']])
+                .concat(m.new_slide ? [['flat-slide', 'Slide']] : [['flat-slide', 'Slide'], ['flat-scene', '2D scene']])
                 .concat(can3d ? [['scene', '3D scene' + (pick === 'scene' && st !== 'built' ? ' (' + (_XV_3D_STATUS[st] || st) + ')' : '')]] : []);
             return '<label onclick="event.stopPropagation()" title="What this scene is: a slide (words on a card), a 2D scene (an illustrated, animated drawing) or a 3D scene (in a 3D look). The presenter, a clip and a picture go around or over it in 📐 Arrange. Auto: the 3D build decides.">🎬 Scene type'
                 + '<select class="xv-input' + (pick === 'scene' && st !== 'built' ? ' cue' : '') + '" data-id="' + _xvEsc(m.id) + '" data-cur="' + cur + '"' + (running ? ' disabled' : '')
@@ -15841,6 +15843,7 @@ Thank you for watching!`;
             const back = () => { sel.value = was; };
             if (v === 'auto') return xv3dPick(id, 'auto');
             if (v === 'scene') return xv3dPick(id, 'scene');      // marked; ▶ Go builds every marked scene together
+            if (m.new_slide) return xv3dPick(id, 'slide');        // (a new slide's card is the one Claude made: nothing to redraw)
             const want2d = v === 'flat-scene', is2d = m.kind === 'scene';
             const redraw = want2d !== is2d;
             if (redraw && !confirm('Claude redraws ' + id + ' as ' + (want2d ? 'a 2D scene: an illustrated, animated drawing of its idea' : 'a slide: its point as words on a card') + ' (one Claude call, about $0.05 to $0.15).\n\nRedraw it?')) return back();
@@ -16986,7 +16989,7 @@ Thank you for watching!`;
             const v = ((_xv.state || {}).inserts || []).find(x => x.id === m.id);
             if (!v) return '';
             // A new slide: a clip placed like on any slide, its presenter, and its words.
-            if (v.kind === 'slide') return _xvClipSelect(m.id, running) + _xvClipPlaceSelect(m.id, running) + _xvNewSlideHostCell(v, running)
+            if (v.kind === 'slide') return _xv3dPickCell(m, running) + _xvClipSelect(m.id, running) + _xvClipPlaceSelect(m.id, running) + _xvNewSlideHostCell(v, running)
                 + '<div class="xv-talk" onclick="event.stopPropagation()" style="flex-basis:100%;">' + _xvTalkBox(v, running, true) + '</div>';
             const dis = running ? ' disabled' : '', id = _xvEsc(v.id);
             const clips = _xvReadyClips();
