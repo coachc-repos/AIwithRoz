@@ -470,7 +470,7 @@ def check_prompts_and_app() -> None:
     for needle in ('id="xv3dRow"', "async function xvBuild3d()", "function _xvSync3d(", "body.build3d = confirm(",
                    "s.scenes3d && [s.scenes3d.ready, s.scenes3d.stale, s.scenes3d.picks, s.scenes3d.stamp]",
                    "function _xv3dPickCell(m, running)", "action: 'pick', slide: slide, pick: pick",
-                   "_xv3dPickCell(m, running), _xvClipSelect(m.id, running)", "use each scene’s 🎬 Scene type menu"):
+                   "_xv3dPickCell(m, running), _xvGrainCell(m, running), _xvClipSelect(m.id, running)", "use each scene’s 🎬 Scene type menu"):
         assert needle in ui, needle
     for name in ("explainer_scenes3d.py", "explainer_styles.py", "explainer_video.py", "web_gui.py",
                  "templates/index.html", "static/explainer/scene3d.js"):
