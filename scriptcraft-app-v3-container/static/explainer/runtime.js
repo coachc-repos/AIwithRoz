@@ -605,6 +605,7 @@
         ctx.restore();
     }
     function drawBg(t, holes, frame) {
+        if (CHECKING) return;          // the layout check measures the slides' own boxes: no picture is drawn for it
         var k = window.devicePixelRatio || 1;
         if (k !== dpr) { dpr = k; canvas.width = 1920 * k; canvas.height = 1080 * k; canvas.style.width = '1920px'; canvas.style.height = '1080px'; }
         ctx.setTransform(k, 0, 0, k, 0, 0);
@@ -1823,24 +1824,64 @@
     // under the end clip, white under a white intro. Its fade out (after t1)
     // still shows the next slide.
     var bookCover = null;
+    function ensureBookCover() {
+        if (!bookCover) {
+            bookCover = document.createElement('div');
+            bookCover.className = 'xv-bookend-cover';
+            bookCover.style.cssText = 'position:absolute;left:0;top:0;width:1920px;height:1080px;z-index:819;pointer-events:none;display:none;';   // just under the clip (820)
+            stage.appendChild(bookCover);
+        }
+        return bookCover;
+    }
+    // ---- The change INTO the intro, the end clip or the credibility line. They have no section of
+    // their own, so no slide carried the effect picked for them: the frame cut to the cover and the
+    // clip faded in (user, 2026-12-04: "the transition BEFORE the intro clip (Roz intro) is still
+    // not playing"). Each one with an effect now has a stand-in that the effect treats as the
+    // incoming slide: the slide before it (or the 3D scene's last picture) is the outgoing one, the
+    // effect's light is drawn over both, and the incoming picture is the clip itself in the preview
+    // and its cover in the render (where the clip is laid on afterwards).
+    var BOOK_IN = [];
+    ['credibility', 'intro', 'end'].forEach(function (key) {
+        var b = BOOKS[key], e = b && b.enter;
+        if (!window.XVFx || !b || !e || !e.style || !(+e.dur > 0.05)) return;
+        BOOK_IN.push({ key: key, book: b, el: ensureBookCover(), i: -1, t0: +b.t0, t1: +b.t1,
+                       fx: String(e.style).toLowerCase(), fxDur: +e.dur, fxAmp: clamp(+e.amp || 1, 0.15, 1), items: [], cams: [] });
+    });
+    function bookFx(t) {
+        for (var k = 0; k < BOOK_IN.length; k++) {
+            var v = BOOK_IN[k];
+            if (t < v.t0 || t >= v.t0 + v.fxDur - 1e-4) continue;
+            var out = null;
+            for (var i = 0; i < slides.length; i++) if (Math.abs(slides[i].t1 - v.t0) < 0.08) out = slides[i];
+            if (!out) return null;                  // (nothing before it: it comes in from the dark as before)
+            return { inn: v, out: out, p: (t - v.t0) / v.fxDur, style: v.fx, amp: v.fxAmp, dur: v.fxDur, seed: 'xv-' + v.key,
+                     chapter: false, book: v.book };
+        }
+        return null;
+    }
     function placeBookendCover(t) {
         var on = null;
         ['credibility', 'intro', 'end'].forEach(function (key) {
             var b = BOOKS[key];
             if (b && t >= +b.t0 - 0.001 && t < +b.t1) on = b;
         });
-        if (on && !bookCover) {
-            bookCover = document.createElement('div');
-            bookCover.className = 'xv-bookend-cover';
-            bookCover.style.cssText = 'position:absolute;left:0;top:0;width:1920px;height:1080px;z-index:819;pointer-events:none;';   // just under the clip (820)
-            stage.appendChild(bookCover);
-        }
-        if (bookCover) {
-            bookCover.style.display = on ? 'block' : 'none';
-            if (on) bookCover.style.background = on.bg || '#000';
+        if (on) ensureBookCover();
+        if (!bookCover) return;
+        var fx = window.XVFx ? XVFx.current : null;
+        var coming = !!(fx && fx.book && fx.book === on);
+        // While its effect plays the cover is the incoming picture only where there is no clip to be it
+        // (the render); in the preview the clip is, and a cover under a half-shown clip would darken it.
+        var hide = coming && !!(on.el);
+        bookCover.style.display = on && !hide ? 'block' : 'none';
+        if (on) bookCover.style.background = on.bg || '#000';
+        if (window.XVFx) {
+            if (coming && !hide) XVFx.paint(fx.inn, fx);
+            else if (bookCover.__fx) XVFx.clearMedia(bookCover);
+            bookCover.__fx = coming && !hide;
         }
     }
     function placeBookends(t) {
+        ['credibility', 'intro', 'end'].forEach(bookendVideo);      // (the cover asks whether its clip is on the page)
         placeBookendCover(t);
         ['credibility', 'intro', 'end'].forEach(function (key) {
             var b = BOOKS[key];
@@ -2062,7 +2103,7 @@
         // A 3D look: the surface is flat while this frame measures the slides
         // (fits, underlines); XVBoard.place lays it into the world at the end.
         if (BOARD && XVBoard.unplace) XVBoard.unplace();
-        var fx = window.XVFx ? XVFx.active(slides, t) : null;
+        var fx = window.XVFx ? (XVFx.active(slides, t) || bookFx(t)) : null;
         if (window.XVFx) XVFx.current = fx;
         var vis = [], holes = {};
         for (var i = 0; i < slides.length; i++) {
@@ -2579,11 +2620,25 @@
             if (inter(r, L) > 0.3 * L.w * L.h) issues.push('a ' + (e.classList.contains('scene') ? 'scene' : 'background') + ' covers the presenter');
         });
     }
+    // The check visits every slide. In a 3D look each visit drew the whole 3D world, and the page stood
+    // still for seconds after every change that reloads the preview: press Play then and the picture
+    // froze until the check was done (user, 2026-12-04, after trimming a clip: "it gets updated but
+    // freezes for a few seconds before continuing on"). Now no picture is drawn while it measures, and a
+    // slide whose own content is not on screen (it plays as a 3D scene, or on the movie screen) is not
+    // visited: there is nothing of it to overlap.
+    var CHECKING = false;
     function check() {
         var out = [];
         if (window.XVBoard) XVBoard.hold = true;      // a 3D look measures its slides flat
         var k = stageScale();
+        CHECKING = true;
+        try { checkSlides(out, k); } finally { CHECKING = false; }
+        if (window.XVBoard) XVBoard.hold = false;
+        return out;
+    }
+    function checkSlides(out, k) {
         slides.forEach(function (s) {
+            if (SCENE3D[s.el.id] || CINEMA[s.el.id]) return;
             var tt = Math.max(s.t0 + 0.45, s.t1 - 0.05);
             seek(tt);
             var sr = stage.getBoundingClientRect();
@@ -2630,8 +2685,6 @@
             });
             if (issues.length) out.push({ id: s.el.id, issues: issues.filter(function (v, i, arr) { return arr.indexOf(v) === i; }).slice(0, 8) });
         });
-        if (window.XVBoard) XVBoard.hold = false;
-        return out;
     }
 
     // ---- fit the stage to the window in preview mode
@@ -2822,13 +2875,31 @@
                 syncHost(lastT, !!d.playing);
                 var shown = placeClip(lastT, !!d.playing);
                 parent.postMessage({ xv: 'narration', mute: !!(shown && shown.audio === 'clip') }, '*');
+                if (!d.playing) warmLater();
             }
             else if (d.xv === 'check') {
                 var issues = check();
                 seek(lastT);
                 parent.postMessage({ xv: 'checks', issues: issues }, '*');
+                warmLater();
             }
         });
+        // While the preview is paused the 3D scenes are drawn once each, off screen, one per short wait
+        // (scene3d.js __s3dWarm), so a scene's first frame does not stop the picture when it plays. It
+        // stops as soon as the video plays and goes on at the next pause.
+        var warmTimer = 0;
+        function warmLater() {
+            if (warmTimer || !window.__s3dWarm) return;
+            warmTimer = setTimeout(function () {
+                warmTimer = 0;
+                if (bookPlaying) return;
+                var r = 'done';
+                try { r = window.__s3dWarm(lastT); } catch (e) { r = 'done'; }
+                if (r === 'done') return;
+                if (r === 'more') { try { seek(lastT); } catch (e) {} }
+                warmLater();
+            }, 80);
+        }
         window.__ready.then(function () {
             var sfx = [];
             try { sfx = window.__xvSfx(); } catch (e) { sfx = []; }

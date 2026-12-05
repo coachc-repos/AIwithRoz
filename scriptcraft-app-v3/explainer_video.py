@@ -3044,7 +3044,12 @@ def build_overlay_cmd(base: Path, out: Path, clips: list, width: int, height: in
         # `show`, the slide window, so mute / clip / mix do not grow.
         fade = ""
         if head > 0.02 or tail > 0.02:
-            if head > 0.02:
+            if head > 0.02 and c.get("head_swap"):
+                # The intro or the end clip coming in on an effect: the page plays the effect on the picture
+                # before it and on the clip's cover, so the clip comes in around the effect's swap, not as a
+                # ghost over the old picture from the first frame on.
+                fade += f",fade=t=in:st={head * BOOK_SWAP_AT:.3f}:d={head * BOOK_SWAP_SPAN:.3f}:alpha=1"
+            elif head > 0.02:
                 fade += f",fade=t=in:st=0:d={head:.3f}:alpha=1"
             if tail > 0.02:
                 fade += f",fade=t=out:st={show:.3f}:d={tail:.3f}:alpha=1"
@@ -3611,6 +3616,11 @@ def build_paused_mux_cmd(video: Path, narration: Path, out: Path, clock: dict, c
             "-ar", "48000", "-ac", "2", "-t", f"{total:.3f}", "-movflags", "+faststart", str(out)]
 
 
+# Where in its entrance effect the intro or the end clip itself comes in, and for how much of it (the
+# effects swap their two pictures a little before the middle).
+BOOK_SWAP_AT, BOOK_SWAP_SPAN = 0.3, 0.35
+
+
 def bookend_overlay_items(compiled: dict, intro: Optional[dict], end: Optional[dict]) -> list:
     """Full-frame overlays for the intro and the end clip, in wall-clock time."""
     clock = compiled.get("clock") or {}
@@ -3635,6 +3645,8 @@ def bookend_overlay_items(compiled: dict, intro: Optional[dict], end: Optional[d
                 "head_fade": float(slide.get("fx_dur") or 0),
                 "tail": float(nxt.get("fx_dur") or 0) if nxt and nxt.get("fx_from") == slide_id else 0.0,
                 "enter_style": slide.get("fx") or "",
+                # (with an effect and a slide before it, the page plays that effect into the clip: see BOOK_IN in runtime.js)
+                "head_swap": bool(slide.get("fx")) and float(slide.get("fx_dur") or 0) > 0.05 and float(window["wall0"]) > 0.05,
                 "leave_style": (nxt.get("fx") or "") if nxt and nxt.get("fx_from") == slide_id else "",
                 "fx_amp": float(slide.get("fx_amp") or 1)}
 

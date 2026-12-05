@@ -199,8 +199,63 @@ def check_backdrop() -> None:
           f"labels or caption; a slide that fills the frame is unchanged ({folder})")
 
 
+def check_quick_check_and_warm() -> None:
+    """The layout check draws no picture and skips a slide that plays as a 3D scene (it held the preview
+    for seconds after every reload: user, 2026-12-04, "it gets updated but freezes for a few seconds
+    before continuing on"); the 3D scenes are drawn once each, off screen, while the preview is paused."""
+    if not xv.find_chrome():
+        print("skip  the quick layout check and the warm-up: no Chrome")
+        return
+    import json
+    p = ts.FakeProject(ts.RAW)
+    srcs = s3d.scene_sources(p)
+    p.data["scenes3d"] = {"s02": {"src": srcs["s02"], "spec": s3d.clean_spec(SPEC)}, "s01": {"src": srcs["s01"], "keep": True}}
+    p.data["scenes3d_pick"] = {"s02": "scene"}
+    comp = p.compile()
+    sc = s3d.payload(p, comp)
+    s03 = next(s for s in comp["slides"] if s["id"] == "s03")
+    folder = Path(tempfile.mkdtemp(prefix="mw-check-"))
+    page = folder / "mw.html"
+    page.write_text(xv.page_html(comp, mode="render", film_look="model-world", words=p.words, scenes3d=sc), encoding="utf-8")
+
+    async def go():
+        exe, hn = xv.find_chrome()
+        async with xv._Chrome(exe, hn) as ch:
+            await ch.open(page, 1.0)
+            await ch.frame(s03["t0"] + 1.0)
+            return json.loads(await ch.evaluate("""JSON.stringify((function () {
+                var paints = 0, seen = [], keep = XVBoard.paint, keepSeek = window.__seek;
+                XVBoard.paint = function () { paints++; return keep.apply(this, arguments); };
+                var issues = window.__check();
+                var during = paints;
+                XVBoard.paint = keep;
+                var warm = [window.__s3dWarm(0), window.__s3dWarm(0)];
+                window.__seek(%f);
+                return { during: during, ids: issues.map(function (x) { return x.id; }), warm: warm,
+                         t: (window.__review || {}).t, scene: (window.__review || {}).scene, err: window.__err || '',
+                         pills: [].slice.call(document.querySelectorAll('.s3d-pill')).filter(function (e) { return +(e.style.opacity || 0) > 0.01; }).length };
+            })())""" % (s03["t0"] + 1.0)))
+    r = asyncio.run(go())
+    assert not r["err"], r
+    assert r["during"] == 0, ("the layout check draws no picture", r)
+    assert "s02" not in r["ids"], ("a slide that plays as a 3D scene is not visited", r)
+    # One scene to warm: drawn once, then nothing left; the live frame is back as it was (no labels of the warmed scene).
+    assert r["warm"] == ["more", "done"], r
+    assert abs(r["t"] - (s03["t0"] + 1.0)) < 1e-6 and r["scene"] == "" and r["pills"] == 0, r
+    for app in APPS:
+        rt = (ROOT / app / "static" / "explainer" / "runtime.js").read_text(encoding="utf-8")
+        js = (ROOT / app / "static" / "explainer" / "scene3d.js").read_text(encoding="utf-8")
+        for needle in ("if (CHECKING) return;", "if (SCENE3D[s.el.id] || CINEMA[s.el.id]) return;", "function warmLater() {",
+                       "if (bookPlaying) return;"):
+            assert needle in rt, (app, needle)
+        assert "window.__s3dWarm = function (t) {" in js, app
+    print("ok    the layout check draws nothing and skips 3D scenes; the paused warm-up draws each scene once, off screen, "
+          "and leaves the live frame as it was")
+
+
 if __name__ == "__main__":
     check_registry()
     check_render()
     check_backdrop()
+    check_quick_check_and_warm()
     print("PASS  Model world 3D look")

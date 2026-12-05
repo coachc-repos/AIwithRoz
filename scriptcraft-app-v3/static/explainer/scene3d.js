@@ -6535,6 +6535,34 @@
         ctx.drawImage(pic, 0, 0, 1920, 1080);
         window.__review.backdrop = back.id;
     }
+    // ---- Warm-up (the preview, while it is paused). The first time a 3D scene is drawn, its models' pictures
+    // go to the graphics card and its shaders are built: the picture stops for a moment as the scene starts.
+    // The layout check used to draw every scene after each reload (and held the page for seconds); it no
+    // longer draws. So the page draws each scene once here, off screen, one per call, the scene after the
+    // playhead first. Returns 'more' (one was drawn: draw the live frame again), 'wait' or 'done'.
+    var WARMED = {}, warmCv = null;
+    window.__s3dWarm = function (t) {
+        if (!STAGE) return 'done';
+        if (!pack || TEX_PENDING) return 'wait';        // (not drawn once yet, or a picture still loading)
+        var todo = [];
+        dioramas.forEach(function (d) {
+            if (WARMED['s:' + d.sc.id]) return;
+            var a = d.cutIn != null ? d.cutIn : d.sc.t0, b = d.cutOut != null ? d.cutOut : d.sc.t1;
+            todo.push({ key: 's:' + d.sc.id, t0: a, at: Math.max(a + 0.05, b - 0.1), cine: null });     // its end: all of it has come in
+        });
+        CINEMAS.forEach(function (c) {
+            if (c && c.id && !WARMED['c:' + c.id]) todo.push({ key: 'c:' + c.id, t0: +c.t0, at: (+c.t0 + +c.t1) / 2, cine: c });
+        });
+        if (!todo.length) return 'done';
+        todo.sort(function (x, y) { return (x.t0 >= t ? x.t0 - t : 1e6 + x.t0) - (y.t0 >= t ? y.t0 - t : 1e6 + y.t0); });
+        var w = todo[0];
+        WARMED[w.key] = 1;
+        if (!warmCv) { warmCv = document.createElement('canvas'); warmCv.width = 64; warmCv.height = 36; }
+        var c2 = warmCv.getContext('2d');
+        c2.setTransform(64 / 1920, 0, 0, 64 / 1920, 0, 0);
+        if (w.cine) paintCinema(c2, w.at, w.cine); else paintStageAt(c2, w.at, true);
+        return 'more';
+    };
     function paintStageAt(ctx, t, still) {
         var dive = diveAt(t);
         var cur = dioramas.length ? sceneState(t) : null;
