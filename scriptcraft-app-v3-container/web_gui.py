@@ -13628,6 +13628,10 @@ def explainer_youtube(pid):
             _xv_widen_section(p, (data.get("video") or "").strip(), data.get("before") or 0, data.get("after") or 0)
         elif action == "place":
             _xv.yt_set_place(p, (data.get("id") or "").strip(), (data.get("place") or "").strip())
+            try:        # a recorded page's zoom to its passage is made for the new spot's shape now
+                _xv.clip_follow_ready(p, (data.get("id") or "").strip())
+            except Exception as e:  # noqa: BLE001
+                logger.warning("Follow zoom for the moved clip not made: %s", e)
         elif action == "zoom":
             # Zoom into the clip inside its spot. A missing field is left as saved.
             _xv.yt_set_zoom(p, (data.get("id") or "").strip(),
@@ -13726,6 +13730,9 @@ def _xv_demo_build(p, run_dir: Path, place: str = "") -> list:
                     _xv.yt_delete_clip(p, c["id"])
             clip = _xv.yt_add_upload(p, Path(m["path"]), label=f"🤖 Demo {m['slide']}")
             _xv.yt_assign(p, clip["id"], m["slide"], known=known)
+            # The passages the recorder highlighted, on the clip's own clock: the clip's zoom follows them.
+            _xv.yt_set_reads(p, clip["id"], m.get("reads"))
+
             if place in _XV_DEMO_PLACES:
                 _xv.yt_set_place(p, clip["id"], place)
             elif old:
@@ -13738,6 +13745,12 @@ def _xv_demo_build(p, run_dir: Path, place: str = "") -> list:
                 except Exception as e:  # noqa: BLE001 - the clip is placed; its old spot is a nicety
                     logger.warning("Demo clip kept its default place: %s", e)
             placed.append(m["slide"])
+            if m.get("reads"):
+                say(f"Fitting the recording on {m['slide']} to its passage…")
+                try:
+                    _xv.clip_follow_ready(p, clip["id"])
+                except Exception as e:  # noqa: BLE001 - the clip plays as it always did
+                    logger.warning("Demo clip's follow zoom not made: %s", e)
         info = json.loads((run_dir / "run.json").read_text())
         info["built"] = placed
         (run_dir / "run.json").write_text(json.dumps(info, indent=1))

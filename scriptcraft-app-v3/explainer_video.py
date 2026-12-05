@@ -2510,7 +2510,12 @@ def preview_clip_payloads(project: "Project", compiled: dict, url_of: Callable[[
         if _mockup_frame(c, meta):
             import explainer_mockup as _xm
             place, pane = "mockup", list(_xm.SCREEN)
-        view = clip_view(project, c, place, pane)
+        # A recorded page with a highlighted passage: the copy made for this spot (it goes in on the passage).
+        follow = clip_follow(project, c, place, pane)
+        if follow:
+            c = {**c, "file": follow["rel"], "width": follow["w"], "height": follow["h"], "no_auto": True}
+            rel = follow["rel"]
+        view = clip_view(project, c, place, pane, cover=bool(follow))
         if place == "mockup":
             view["radius"] = _xm.SCREEN_RADIUS
         out.append({"id": c["id"], "slide": sid, "label": c.get("label") or "", "src": url_of(rel),
@@ -2827,25 +2832,231 @@ def _mode_colour(img, gray, peak: int) -> tuple:
     return tuple(min(255, int(round(t / n))) for t in total)
 
 
-def clip_view(project: "Project", clip: dict, place: str, pane: Optional[list]) -> dict:
+def clip_view(project: "Project", clip: dict, place: str, pane: Optional[list], cover: bool = False) -> dict:
     """How a clip is drawn in its pane, for the page and the render: fill (it covers the
     pane), radius (the pane's corners), auto (a recorded page's column, unless the user
     zoomed or set the focus by hand), and fit ([x, y, w, h] of the whole scaled picture from
     the pane's corner, with bg, the colour behind it) for the preview."""
-    fill = clip_fills(place) and bool(pane)
+    # (`cover`: a copy made in the pane's own shape, see clip_follow: it covers any pane exactly)
+    fill = (clip_fills(place) or cover) and bool(pane)
     out = {"fill": fill, "radius": clip_pane_radius(place), "auto": None, "fit": None, "bg": ""}
     if not fill:
         return out
     # By hand: a zoom, or a focus point moved off the middle (the middle is where it starts).
     by_hand = clip_zoom_level(clip) != ZOOM_OFF or clip_focus(clip) != FOCUS_CENTER
     rel = clip.get("file") or ""
-    if not by_hand and rel:
+    if not by_hand and rel and not clip.get("no_auto"):
         out["auto"] = clip_auto_fit(project.dir / rel, float(clip.get("seconds") or 0))
     lay = clip_zoom_layout(int(clip.get("width") or 1920) or 1920, int(clip.get("height") or 1080) or 1080,
                            int(pane[2]), int(pane[3]), clip_zoom_level(clip), clip_focus(clip), True, out["auto"])
     out["fit"] = list(lay["rect"])
     out["bg"] = lay["color"] if lay["color"] != "black" else "#000000"
     return out
+
+
+# ---------------------------------------------------------------------------------------------
+# A recorded web page follows the passage it makes its point with (user, 2026-12-04, of an article
+# shown whole and small beside a 3D scene: "the demo suggested for this clip needs to be clear and zoom
+# into the text we are trying to make a point with (we need to make sure zooms do this with demos
+# moving forward if it is a web site)"). The demo recorder marks the passage (its highlight tool) and
+# the clip keeps when and where it is (`reads`: [{t0, t1, box}] on the clip's clock, in its own
+# pixels). For the spot the clip plays in, a copy of the clip is made in that spot's own shape: it
+# starts on the view the clip always had there and goes in until the passage fills the spot's width,
+# then back. The page and the render both play that copy, so they show the same picture.
+FOLLOW_VERSION = 1
+FOLLOW_MAX = 2.6            # at most this many frame pixels for one recorded pixel
+FOLLOW_PAD = 1.1            # the passage with a little room beside it, as a share of its width
+FOLLOW_TALL = 1.5           # ... and room above and below it, as a share of its height
+FOLLOW_LEAD = 0.35          # seconds before its words that the move in begins
+FOLLOW_EASE = 0.3           # seconds (time constant) of the move in and out
+_FOLLOW_LOCK = threading.Lock()
+
+
+def clip_reads_of(clip: Optional[dict]) -> list:
+    """The clip's highlighted passages, cleaned: [{t0, t1, box: [x, y, w, h]}]."""
+    out = []
+    for r in (clip or {}).get("reads") or []:
+        try:
+            t0, t1 = float(r["t0"]), float(r["t1"])
+            box = [float(v) for v in r["box"]][:4]
+        except (KeyError, TypeError, ValueError):
+            continue
+        if t1 - t0 >= 0.2 and len(box) == 4 and box[2] >= 4 and box[3] >= 4:
+            out.append({"t0": t0, "t1": t1, "box": box})
+    return sorted(out, key=lambda r: r["t0"])
+
+
+def yt_set_reads(project: "Project", clip_id: str, reads: Optional[list]) -> None:
+    """Keep where and when a recorded page's highlighted passages are (from the demo recorder)."""
+    clean = clip_reads_of({"reads": reads or []})
+
+    def edit(bundle, _id=clip_id):
+        cur = next((c for c in bundle["clips"] if c.get("id") == _id), None)
+        if cur is not None:
+            if clean:
+                cur["reads"] = clean
+            else:
+                cur.pop("reads", None)
+    _yt_mutate(project, edit)
+
+
+def follow_rects(reads: list, src_w: int, src_h: int, pane_w: int, pane_h: int, base: list,
+                 frames: int, fps: int = FPS) -> list:
+    """The part of the recording each frame of the copy shows, [x, y, w, h] in the recording's pixels
+    (always the pane's shape): `base` while nothing is read, in on each passage while it is, eased."""
+    floor = min(pane_w / float(src_w), pane_h / float(src_h))          # (never smaller than the whole picture)
+    goals = []
+    for r in reads:
+        bx, by, bw, bh = r["box"]
+        s = min(FOLLOW_MAX, pane_w / (bw * FOLLOW_PAD), pane_h / (bh * FOLLOW_TALL))
+        s = max(s, floor)
+        w, h = pane_w / s, pane_h / s
+        x = (src_w - w) / 2 if w >= src_w else min(max(0.0, bx + bw / 2 - w / 2), src_w - w)
+        y = (src_h - h) / 2 if h >= src_h else min(max(0.0, by + bh / 2 - h / 2), src_h - h)
+        goals.append((r["t0"] - FOLLOW_LEAD, r["t1"], [x, y, w, h]))
+    a = 1 - math.exp(-1.0 / (fps * FOLLOW_EASE))
+    cur, out = [float(v) for v in base], []
+    for n in range(frames):
+        t = n / float(fps)
+        goal = base
+        for t0, t1, rect in goals:
+            if t0 <= t < t1:
+                goal = rect
+        cur = [c + (g - c) * a for c, g in zip(cur, goal)]
+        out.append(list(cur))
+    return out
+
+
+def _follow_base(clip: dict, place: str, pane: list, auto: Optional[dict]) -> list:
+    """The view the clip has in its spot without a passage: the part of the recording the pane shows."""
+    W, H = int(clip.get("width") or 1920) or 1920, int(clip.get("height") or 1080) or 1080
+    pw, ph = float(pane[2]), float(pane[3])
+    if clip_fills(place):
+        lay = clip_zoom_layout(W, H, int(pw), int(ph), clip_zoom_level(clip), clip_focus(clip), True, auto)
+        x, y, w, _h = lay["rect"]
+        sx = w / float(W)
+        return [-x / sx, -y / sx, pw / sx, ph / sx]
+    sx = min(pw / W, ph / H)
+    w, h = pw / sx, ph / sx
+    return [(W - w) / 2, (H - h) / 2, w, h]
+
+
+def clip_follow(project: "Project", clip: dict, place: str, pane: Optional[list], build: bool = True) -> Optional[dict]:
+    """The copy of a recorded page made for this spot, which goes in on its highlighted passages:
+    {"rel", "w", "h"}, or None (no passage, no pane, a zoom or focus set by hand, or it could not be
+    made). It is made once for a spot's shape and kept beside the clip."""
+    reads = clip_reads_of(clip)
+    rel = clip.get("file") or ""
+    if not reads or not pane or not rel or clip_zoom_level(clip) != ZOOM_OFF or clip_focus(clip) != FOCUS_CENTER:
+        return None
+    src = project.dir / rel
+    try:
+        st = src.stat()
+    except OSError:
+        return None
+    pw, ph = int(pane[2]), int(pane[3])
+    if pw < 40 or ph < 40:
+        return None
+    k = min(2.0, 1920.0 / pw, 1440.0 / ph)
+    ow, oh = max(2, int(round(pw * k)) // 2 * 2), max(2, int(round(ph * k)) // 2 * 2)
+    auto = clip_auto_fit(src, float(clip.get("seconds") or 0)) if clip_fills(place) else None
+    base = _follow_base(clip, place, [0, 0, pw, ph], auto)
+    token = hashlib.sha1(json.dumps([FOLLOW_VERSION, st.st_size, int(st.st_mtime), pw, ph, reads,
+                                     [round(v, 1) for v in base]]).encode()).hexdigest()[:10]
+    out_rel = f"{rel[:-4] if rel.lower().endswith('.mp4') else rel}.follow_{pw}x{ph}_{token}.mp4"
+    out = project.dir / out_rel
+    if out.is_file() and out.stat().st_size > 1000:
+        return {"rel": out_rel, "w": ow, "h": oh}
+    if not build:
+        return None
+    with _FOLLOW_LOCK:
+        if out.is_file() and out.stat().st_size > 1000:
+            return {"rel": out_rel, "w": ow, "h": oh}
+        try:
+            _follow_write(src, out, reads, base, (pw, ph), (ow, oh), (auto or {}).get("bg") or "#000000")
+        except Exception as e:  # noqa: BLE001 - the clip plays as it always did
+            import logging as _logging
+            _logging.getLogger(__name__).warning("Follow zoom for %s not made: %s", clip.get("id"), str(e)[:200])
+            try:
+                out.unlink()
+            except OSError:
+                pass
+            return None
+        # (older copies of this clip for the same spot's shape are no longer used)
+        for old in out.parent.glob(f"{Path(rel).stem}.follow_{pw}x{ph}_*.mp4"):
+            if old != out:
+                try:
+                    old.unlink()
+                except OSError:
+                    pass
+    return {"rel": out_rel, "w": ow, "h": oh}
+
+
+def clip_follow_ready(project: "Project", clip_id: str) -> bool:
+    """Make the copy a recorded page needs for the spot it is in now (after it is placed or moved), so the
+    preview does not wait for it. True when a copy is in use."""
+    clip = next((c for c in load_youtube(project.data)["clips"] if c.get("id") == clip_id), None)
+    if not clip or not clip_reads_of(clip) or clip.get("status") != "ready":
+        return False
+    try:
+        meta = next((m for m in project.compile().get("slides") or [] if m.get("id") == clip.get("slide")), None)
+    except Exception:  # noqa: BLE001
+        meta = None
+    if not meta:
+        return False
+    place = clip_place(clip)
+    pane = clip_pane(place, clip.get("width") or 1920, clip.get("height") or 1080)
+    if _mockup_frame(clip, meta):
+        import explainer_mockup as _xm
+        place, pane = "mockup", list(_xm.SCREEN)
+    return bool(pane and clip_follow(project, clip, place, pane))
+
+
+def _follow_write(src: Path, out: Path, reads: list, base: list, pane: tuple, size: tuple, bg: str) -> None:
+    from PIL import Image
+    info = probe_video(src) or {}
+    W, H = int(info.get("w") or info.get("width") or 1920), int(info.get("h") or info.get("height") or 1080)
+    seconds = float(info.get("seconds") or 0)
+    frames = max(1, int(round(seconds * FPS)))
+    rects = follow_rects(reads, W, H, pane[0], pane[1], base, frames)
+    ow, oh = size
+    m = re.match(r"^#?([0-9a-fA-F]{6})$", bg or "")
+    fill = tuple(int(m.group(1)[i:i + 2], 16) for i in (0, 2, 4)) if m else (0, 0, 0)
+    dec = subprocess.Popen(["ffmpeg", "-v", "error", "-i", str(src), "-vf", f"fps={FPS},scale={W}:{H}",
+                            "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], stdout=subprocess.PIPE)
+    part = out.with_suffix(".part.mp4")
+    enc = subprocess.Popen(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{ow}x{oh}",
+                            "-r", str(FPS), "-i", "-", "-c:v", "libx264", "-preset", "faster", "-crf", "17",
+                            "-pix_fmt", "yuv420p", "-color_primaries", "bt709", "-color_trc", "bt709",
+                            "-colorspace", "bt709", "-movflags", "+faststart", str(part)], stdin=subprocess.PIPE)
+    size_in, last = W * H * 3, None
+    try:
+        for n in range(frames):
+            buf = dec.stdout.read(size_in)
+            if len(buf) == size_in:
+                last = Image.frombuffer("RGB", (W, H), buf, "raw", "RGB", 0, 1)
+            if last is None:
+                break
+            x, y, w, h = rects[min(n, len(rects) - 1)]
+            if x >= 0 and y >= 0 and x + w <= W and y + h <= H:
+                frame = last.resize((ow, oh), Image.BICUBIC, box=(x, y, x + w, y + h))
+            else:           # part of the view lies outside the recording (a page shown whole in a tall spot)
+                frame = Image.new("RGB", (ow, oh), fill)
+                ix0, iy0, ix1, iy1 = max(0.0, x), max(0.0, y), min(float(W), x + w), min(float(H), y + h)
+                if ix1 > ix0 and iy1 > iy0:
+                    kx, ky = ow / w, oh / h
+                    piece = last.resize((max(1, int(round((ix1 - ix0) * kx))), max(1, int(round((iy1 - iy0) * ky)))),
+                                        Image.BICUBIC, box=(ix0, iy0, ix1, iy1))
+                    frame.paste(piece, (int(round((ix0 - x) * kx)), int(round((iy0 - y) * ky))))
+            enc.stdin.write(frame.tobytes())
+        enc.stdin.close()
+        if enc.wait() != 0:
+            raise RuntimeError("ffmpeg could not write the copy")
+    finally:
+        for proc in (dec, enc):
+            if proc.poll() is None:
+                proc.kill()
+    part.replace(out)
 
 
 def clip_render_plan(project: "Project", start: float, end: float) -> list:
@@ -2908,7 +3119,12 @@ def clip_render_plan(project: "Project", start: float, end: float) -> list:
             pane, radius = clip_pane(place, c.get("width") or 1920, c.get("height") or 1080), clip_pane_radius(place)
         elif place in PIP_DEVICES:
             pane, radius = list(PIP_FRAME_GEOM[place]["screen"]), PIP_FRAME_GEOM[place]["radius"]
-        view = clip_view(project, c, place, pane)
+        # A recorded page with a highlighted passage: the copy made for this spot, as in the preview.
+        follow = clip_follow(project, c, place, pane) if pane else None
+        if follow:
+            path = project.dir / follow["rel"]
+            c = {**c, "file": follow["rel"], "width": follow["w"], "height": follow["h"], "no_auto": True}
+        view = clip_view(project, c, place, pane, cover=bool(follow))
         out.append({"path": str(path), "audio": audio, "t0": t0, "t1": t1, "place": place,
                     "pane": pane, "radius": radius, "cursor": cursor, "clicks": clicks,
                     "zoom": clip_zoom_level(c), "focus": list(clip_focus(c)),

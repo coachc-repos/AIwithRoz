@@ -15028,7 +15028,11 @@ Thank you for watching!`;
             _xvYtMsg('✅ Clip updated in place' + (c ? _xvClipWhere(c) + ': ' + _xvFmtD(c.start) + ' → ' + _xvFmtD(c.end) : '') + '.', '#34d399');
         }
         async function xvClipRename(cid, label) { await _xvYt({ action: 'update', id: cid, label: label }); }
-        async function xvYtPlace(id, place) { await _xvYt({ action: 'place', id: id, place: place }); }
+        async function xvYtPlace(id, place) {
+            // (a recorded page with a highlighted passage is fitted to its new spot's shape: a few seconds)
+            const c = _xvYtClips().find(x => x.id === id);
+            await _xvYt({ action: 'place', id: id, place: place }, c && (c.reads || []).length ? 'Fitting the recording to its new spot…' : '');
+        }
         function _xvDb(v) { v = Math.round(+v || 0); return v > 0 ? '+' + v + ' dB' : v + ' dB'; }
         async function xvClipVolume(id, db, vid) { await _xvYt({ action: 'volume', id: id, db: +db }, 'Setting the clip to ' + _xvDb(db) + '…', vid); }
         async function xvClipLevel(id, vid) { await _xvYt({ action: 'level', id: id }, 'Matching the narration’s loudness…', vid); }
