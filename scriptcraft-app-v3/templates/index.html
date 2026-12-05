@@ -4478,7 +4478,8 @@
                                 <label id="xvReplanWrap" style="display:none;"><input type="checkbox" id="xvReplan"> Re-plan first</label>
                                 <label id="xvSeeWrap"><input type="checkbox" id="xvSee" checked> Let Claude see the slides</label>
                                 <span style="flex:1;"></span>
-                                <button id="xvUndo3dBtn" class="xv-btn" style="display:none;" onclick="xvUndo3d()">↺ Undo 3D edit</button>
+                                <button id="xvUndoBtn" class="xv-btn" disabled onclick="xvUndo(false)" title="Nothing to undo yet">↶ Undo</button>
+                                <button id="xvRedoBtn" class="xv-btn" disabled onclick="xvUndo(true)" title="Nothing to redo">↷ Redo</button>
                                 <button class="xv-btn" onclick="xvFixLayout()" title="Send the slides with layout warnings back to Claude to fix">🛠 Fix flagged slides</button>
                                 <button id="xvReviseBtn" class="xv-btn primary" onclick="xvRevise()">✏️ Revise with Claude</button>
                             </div>
@@ -14083,7 +14084,7 @@ Thank you for watching!`;
                 const yclips = ((s.youtube || {}).clips || []).map(c => [c.id, c.slide, c.audio, c.place, c.file, c.start, c.end, c.status, c.volume_db || 0,
                                                                          +c.zoom || 1, (c.focus || []).join(',')]);
                 const articlesKey = (s.articles || []).map(a => [a.id, a.slide, a.chosen, a.file, a.ocr, a.spot || '']);
-                const key = s.current + '|' + JSON.stringify([s.values, s.logo_choices, s.logos, s.span, s.visual_style, s.film_look, s.transition_mode, s.gap_fx, s.bookends, s.clock, yclips, articlesKey, s.emphasis, s.photos, _xvShownPictures(s), s.slide_spots, s.inserts, s.host && [s.host.created, s.host.focus, s.host.sections], s.scenes3d && [s.scenes3d.ready, s.scenes3d.stale, s.scenes3d.picks, s.scenes3d.stamp], s.comprehension, s.credibility]);
+                const key = s.current + '|' + JSON.stringify([s.values, s.logo_choices, s.logos, s.span, s.visual_style, s.film_look, s.transition_mode, s.gap_fx, s.bookends, s.clock, yclips, articlesKey, s.emphasis, s.photos, _xvShownPictures(s), s.slide_spots, s.inserts, s.host && [s.host.created, s.host.focus, s.host.sections], s.scenes3d && [s.scenes3d.ready, s.scenes3d.stale, s.scenes3d.picks, s.scenes3d.stamp], s.comprehension, s.credibility, (s.undo || {}).rev]);
                 if (key !== _xv.frameKey) {
                     _xv.frameKey = key;
                     document.getElementById('xvFrame').src = _xvApi('/preview?' + _xvQ() + '&v=' + s.current + '&_=' + Date.now());
@@ -14158,25 +14159,41 @@ Thank you for watching!`;
         const _XV_NOTES_3D = 'Notes for Claude: what to change in the 3D scene. Tick scenes on the right (or the one playing is used), e.g. “Make the report larger and go in closer on it”, “Show the calendar only when I say six months”, “Take the coins out”, “Put a red cross on the calendar when I say cancelled”, “Add a counter top right that goes to 40% when I say forty percent”, “Fewer pop-ups here”.';
         function _xvRevise3dRender(s, running) {
             const info = s.scenes3d || {}, n3d = _XV_3D_LOOKS.indexOf(s.film_look) >= 0 ? (info.built || 0) : 0;
-            const wrap = document.getElementById('xvScope3dWrap'), box = document.getElementById('xvFeedback'), undo = document.getElementById('xvUndo3dBtn');
-            if (!wrap || !box || !undo) return;
+            const wrap = document.getElementById('xvScope3dWrap'), box = document.getElementById('xvFeedback');
+            if (!wrap || !box) return;
             wrap.style.display = n3d ? 'inline' : 'none';
             document.getElementById('xvScope3dText').textContent = 'All ' + n3d + ' 3D scenes';
             if (!n3d && (document.querySelector('input[name="xvScope"]:checked') || {}).value === 'all3d')
                 document.querySelector('input[name="xvScope"][value="slides"]').checked = true;
             box.placeholder = n3d ? _XV_NOTES_3D : _XV_NOTES_FLAT;
-            const u = n3d ? info.undo : null;
-            undo.style.display = u ? '' : 'none';
-            undo.disabled = !!running;
-            if (u) undo.title = 'Put ' + u.ids.join(', ') + ' back to how ' + (u.ids.length > 1 ? 'they were' : 'it was') + ' before your last notes' + (u.notes ? ' (“' + u.notes.slice(0, 90) + '”)' : '') + '.';
+            _xvUndoRender(s, running);
         }
-        async function xvUndo3d() {
-            const u = ((_xv.state || {}).scenes3d || {}).undo;
-            if (!u) return;
-            const d = await _xvPost(_xvApi('/scenes3d'), { title: _xv.title, action: 'undo' });
+        // ↶ Undo / ↷ Redo (user, 2026-12-04: "create an undo feature so I can undo the last few changes"). Every change
+        // to the video is a step: an arrangement, a clip's place or zoom, a scene's type, notes for Claude, a new
+        // slide. The buttons say what the next step is; the list of the last ones is in their tooltips.
+        function _xvAgo(at) {
+            const sec = Math.max(0, Date.now() / 1000 - (+at || 0));
+            return sec < 90 ? 'just now' : sec < 3600 ? Math.round(sec / 60) + ' min ago' : sec < 86400 ? Math.round(sec / 3600) + ' h ago' : Math.round(sec / 86400) + ' d ago';
+        }
+        function _xvUndoRender(s, running) {
+            const u = s.undo || {}, undo = document.getElementById('xvUndoBtn'), redo = document.getElementById('xvRedoBtn');
+            if (!undo || !redo) return;
+            const list = (items, verb) => items.map((q, i) => (i ? '   then: ' : verb + ': ') + q.label + ' (' + _xvAgo(q.at) + ')').join('\n');
+            undo.disabled = !!running || !(u.count > 0);
+            redo.disabled = !!running || !(u.redo_count > 0);
+            undo.textContent = '↶ Undo' + (u.count > 0 ? ' (' + u.count + ')' : '');
+            redo.textContent = '↷ Redo' + (u.redo_count > 0 ? ' (' + u.redo_count + ')' : '');
+            undo.title = u.count > 0 ? list(u.steps || [], 'Undo') + (u.count > (u.steps || []).length ? '\n   …' : '') : 'Nothing to undo yet. Each change to this video becomes a step here.';
+            redo.title = u.redo_count > 0 ? list(u.redo || [], 'Do again') : 'Nothing to redo.';
+        }
+        async function xvUndo(redo) {
+            const u = (_xv.state || {}).undo || {};
+            if (!(redo ? u.redo_count : u.count)) return;
+            xvPause();
+            const d = await _xvPost(_xvApi('/undo'), { title: _xv.title, action: redo ? 'redo' : 'undo' });
             if (!d.success) { _xvStatus('❌ ' + _xvEsc(d.error || 'Could not undo.'), '#f87171'); return; }
-            _elLog('↺ Explainer: 3D edit undone (' + (d.undone || []).join(', ') + ')');
-            _xvStatus('↺ ' + _xvEsc(d.note || 'Undone.'), '#86efac');
+            _elLog((redo ? '↷ Explainer: ' : '↶ Explainer: ') + (d.note || ''));
+            _xvStatus((redo ? '↷ ' : '↶ ') + _xvEsc(d.note || 'Done.'), '#86efac');
             _xv.state = Object.assign(_xv.state || {}, d);
             await xvRefresh();
         }
@@ -16714,7 +16731,7 @@ Thank you for watching!`;
             if (all && !confirm('Rewrite every slide with these notes? This is a full rebuild (about as long and costly as the first build).')) return;
             const n3d = (((_xv.state || {}).scenes3d || {}).built) || 0;
             if (all3d && !confirm('Claude changes the ' + n3d + ' 3D scenes by these notes (' + Math.max(1, Math.ceil(n3d / 10)) + ' Claude call' + (n3d > 10 ? 's' : '')
-                + ', about $0.50 to $1 each; a new thing may also need a new 3D model). The script and the slides stay as they are, and ↺ Undo 3D edit puts the scenes back.\n\nGo on?')) return;
+                + ', about $0.50 to $1 each; a new thing may also need a new 3D model). The script and the slides stay as they are, and ↶ Undo puts the scenes back.\n\nGo on?')) return;
             const warnings = {};
             ids.forEach(id => { if (_xv.checks[id]) warnings[id] = _xv.checks[id]; });
             xvPause();

@@ -1745,7 +1745,11 @@ def remove_article(project, aid: str) -> None:
     del items[index]
     _save_items(project, items)
     if file_name:
-        (project.dir / "articles" / Path(file_name).name).unlink(missing_ok=True)
+        page = project.dir / "articles" / Path(file_name).name
+        if hasattr(project, "discard"):
+            project.discard(page)                    # (kept for the step's ↶ Undo)
+        else:
+            page.unlink(missing_ok=True)
 
 
 def reocr(project, aid: str) -> dict:

@@ -133,7 +133,7 @@ def check_edit() -> None:
     with Claude(reply) as c:
         res = s3d.revise_scenes_3d(p, None, None, *quiet, ids=["s02"], feedback=NOTE, stills={"s02": b"png", "s03": b"x"})
     assert res["changed"] == ["s02", "s03"], res
-    assert "s03 shares a thing with what you changed" in res["message"] and "↺ Undo 3D edit" in res["message"], res["message"]
+    assert "s03 shares a thing with what you changed" in res["message"] and "↶ Undo puts them back" in res["message"], res["message"]
     store = p.data["scenes3d"]
     a, b = store["s02"], store["s03"]
     assert a["spec"]["closeup"] == 1.35 and a["spec"]["look_at"] == "rep" and a["spec"]["objects"][1]["size"] == 1.6
@@ -248,12 +248,12 @@ def check_app() -> None:
                    "_xv_log, notes=notes)", 'if data.get("action") == "undo":', "res = _s3d.undo_edit(p)"):
         assert needle in gui, needle
     ui = (ROOT / APPS[0] / "templates" / "index.html").read_text(encoding="utf-8")
-    for needle in ('<input type="radio" name="xvScope" value="all3d" onchange="xvScopeChanged()">', 'id="xvUndo3dBtn"',
-                   "function _xvRevise3dRender(s, running) {", "async function xvUndo3d() {", "action: 'undo'",
+    for needle in ('<input type="radio" name="xvScope" value="all3d" onchange="xvScopeChanged()">', 'id="xvUndoBtn"',
+                   "function _xvRevise3dRender(s, running) {", "async function xvUndo(redo) {",
                    "box.placeholder = n3d ? _XV_NOTES_3D : _XV_NOTES_FLAT;", "“Show the calendar only when I say six months”",
                    "document.getElementById('xvScope3dText').textContent = 'All ' + n3d + ' 3D scenes';",
                    "const all = scope === 'all', all3d = scope === 'all3d';", "{ feedback: feedback, scope: scope, slides: ids,",
-                   "The script and the slides stay as they are, and ↺ Undo 3D edit puts the scenes back."):
+                   "The script and the slides stay as they are, and ↶ Undo puts the scenes back."):
         assert needle in ui, needle
     js = (ROOT / APPS[0] / "static" / "explainer" / "scene3d.js").read_text(encoding="utf-8")
     for needle in ("var ASK_WIN = 3.0;", "function beatAsk(d, t) {", "window.__s3dAsk = function (t) {",

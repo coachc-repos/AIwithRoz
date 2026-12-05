@@ -135,10 +135,15 @@ def check_app() -> None:
                    "updateGfx(t, cur);",
                    # the same card in the next section stays up; its count goes on from where it stood
                    "if (nx) { q.next = nx; nx.prev = q; }", "var from = P && !D.set ? +P.to : +D.from;",
-                   "world * (1 - FX_VEIL);", "function gfxFit(q) {", "var GFX_MIN = 4.0;", "function gfxStay(g) {",
+                   "function gfxFit(q) {", "var GFX_MIN = 4.0;", "function gfxStay(g) {",
                    "window.__s3dSfx = function () {",
                    "q.el.style.setProperty('--when', Math.min(190, Math.ceil(wide) + 10) + 'px');"):
         assert needle in js, needle
+    # A card that stays up over a cut is not hidden while the cut's effect plays (it went away and came back).
+    draw = js[js.index("function updateGfx(t, cur) {"):js.index("window.__s3dGfx = function () {")]
+    assert "FX_VEIL" not in draw.replace("FX_VEIL;", "").split("var world")[1].split("el.style.opacity")[0].replace("// (not hidden", "") \
+        or "* world;" in draw, "the card's opacity does not take the effect's veil"
+    assert "* world;" in draw and "* world * (1 - FX_VEIL)" not in draw
     ui = (ROOT / APPS[0] / "templates" / "index.html").read_text(encoding="utf-8")
     assert "“Add a counter top right that goes to 40% when I say forty percent”" in ui
     for name in ("explainer_scenes3d.py", "explainer_video.py", "explainer_styles.py", "templates/index.html", "static/explainer/scene3d.js",

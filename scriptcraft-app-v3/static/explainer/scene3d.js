@@ -6050,7 +6050,10 @@
             var d = cur && t >= q.own1 ? cur.d : q.d;
             if (cur && t >= t0 && t < t1 && !(d !== q.d && gfxCovered(d, q.corner))) {
                 var world = cur.w == null ? 1 : clamp((cur.w - 0.3) / 0.4, 0, 1);
-                a = (q.prev ? 1 : gfxOut((t - t0) / GFX_IN)) * (q.next ? 1 : 1 - ease(t, t1 - GFX_OUT, t1 - 0.04)) * world * (1 - FX_VEIL);
+                // (not hidden while a transition effect plays, as the labels and the caption are: a card that stays up
+                // over a cut went away for the effect and came back; user, 2026-12-04: "it goes away and then comes
+                // back for a second". It is a solid card on top; the effect plays on the picture under it.)
+                a = (q.prev ? 1 : gfxOut((t - t0) / GFX_IN)) * (q.next ? 1 : 1 - ease(t, t1 - GFX_OUT, t1 - 0.04)) * world;
             }
             el.style.opacity = a.toFixed(3);
             q.a = a;

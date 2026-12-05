@@ -1343,7 +1343,7 @@ SCENES TO CHANGE
         msg = f"{', '.join(changed + also)}: 3D scene{'s' if len(changed + also) > 1 else ''} changed."
         if also:
             msg += f" ({', '.join(also)} share{'s' if len(also) == 1 else ''} a thing with what you changed.)"
-        msg += " ↺ Undo 3D edit puts them back."
+        msg += " ↶ Undo puts them back."
     else:
         msg = "Claude left the 3D scenes as they were."
     return {"message": msg, "changed": changed + also}

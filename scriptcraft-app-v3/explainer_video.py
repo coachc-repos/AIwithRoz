@@ -1939,10 +1939,7 @@ def save_photo(project: "Project", slide_id: str, index: int, upload, filename: 
         project.data["photos"] = photos
         project.save()
     if old and old != rel and old.startswith("working/media/photo_"):
-        try:
-            (project.dir / old).unlink()
-        except OSError:
-            pass
+        _discard(project, project.dir / old)
     return rec
 
 
@@ -1955,10 +1952,7 @@ def remove_photo(project: "Project", slide_id: str, index: int) -> None:
         project.save()
     old = (rec or {}).get("file") or ""
     if old.startswith("working/media/photo_"):
-        try:
-            (project.dir / old).unlink()
-        except OSError:
-            pass
+        _discard(project, project.dir / old)
 
 
 _PHOTO_URIS: dict = {}
@@ -2052,10 +2046,7 @@ def save_picture(project: "Project", slide_id: str, upload, filename: str) -> di
         project.data["pictures"] = pics
         project.save()
     if old and old != rel and old.startswith("working/media/pic_"):
-        try:
-            (project.dir / old).unlink()
-        except OSError:
-            pass
+        _discard(project, project.dir / old)
     return rec
 
 
@@ -2077,10 +2068,7 @@ def remove_picture(project: "Project", slide_id: str) -> None:
         project.save()
     old = (rec or {}).get("file") or ""
     if old.startswith("working/media/pic_"):
-        try:
-            (project.dir / old).unlink()
-        except OSError:
-            pass
+        _discard(project, project.dir / old)
 
 
 def picture_uri(project: "Project", rec: dict) -> str:
@@ -2210,13 +2198,21 @@ def no_clip_ids(data: Optional[dict]) -> set:
     return {c["slide"] for c in load_youtube(data)["clips"] if c.get("status") == CLIP_NONE and c.get("slide")}
 
 
+def _discard(project, path: Path) -> None:
+    """Remove one of the project's files so that ↶ Undo can bring it back (Project.discard)."""
+    if hasattr(project, "discard"):
+        project.discard(path)
+    else:
+        Path(path).unlink(missing_ok=True)
+
+
 def _unlink_rel(project: "Project", rel: str) -> None:
     if not rel or ".." in Path(rel).parts:
         return
     path = project.dir / rel
     try:
         if path.is_file() and (project.dir / "working").resolve() in path.resolve().parents:
-            path.unlink()
+            _discard(project, path)                      # (kept for the step's undo)
             path.with_name(path.name + ".fit.json").unlink(missing_ok=True)      # clip_auto_fit's note
     except OSError:
         pass
@@ -9861,6 +9857,67 @@ def _slide_brief(timeline: Timeline, entry: dict, t0: float, t1: float, sections
 # Project folder
 # ---------------------------------------------------------------------------
 
+# ---- ↶ Undo (user, 2026-12-04: "create an undo feature so I can undo the last few changes").
+# Every change to a video is a step that can be taken back, the last UNDO_KEEP of them, and done
+# again (redo) until something new is changed. A step is what the project held before the change:
+# the project saves on every change, and when a save differs from the one before in anything a
+# person edits, the state from before is kept (<project>/undo/<id>.json, listed in index.json).
+# - One action is one step: the saves of one running job (a build, a Revise with Claude), or saves
+#   within UNDO_GROUP_S seconds of each other.
+# - Not part of a step, and never taken back: what was spent (usage), renders, the narration and
+#   its timing (their files are not kept in steps), the title, times and status.
+# - A file a step removed (a clip, a picture, an article page) is moved to undo/trash, not deleted
+#   (Project.discard), so undoing the step brings it back; it is deleted for good when its step
+#   leaves the list.
+UNDO_KEEP = 20
+UNDO_GROUP_S = 1.5
+UNDO_SKIP = frozenset(("updated", "created", "id", "title", "model", "status", "usage", "renders", "look_test",
+                       "look_tests", "voiceover", "text_source", "timing", "loudness", "audio_seconds", "scenes3d_undo"))
+UNDO_NAMES = {"scenes3d": "3D scenes", "scenes3d_pick": "scene type", "scenes3d_props": "3D props", "youtube": "clips",
+              "articles": "article", "pictures": "picture", "photos": "photo", "inserts": "added slides",
+              "current": "version", "versions": "version", "approved": "approval", "logos": "logos",
+              "logo_choices": "logos", "values": "values", "brands": "brands", "gap_fx": "transitions",
+              "slide_fx": "transitions", "host": "presenter", "host_picks": "presenter", "slide_spots": "arrangement",
+              "emphasis": "emphasis", "credibility": "credibility line", "comprehension": "comprehension",
+              "bookends": "intro and end", "end_card": "end card", "film_look": "look", "visual_style": "style",
+              "transition_mode": "transitions", "span": "test span", "subscribe_off": "subscribe slide",
+              "sfx": "click sounds", "notes": "notes", "answers": "answers"}
+UNDO_JOBS = {"revise": "Revise with Claude", "scenes3d": "3D scenes", "build": "Build", "extend": "Extend",
+             "take": "New take", "demo": "Demo", "clipscene": "Scene from clip"}
+
+
+def undo_view(data: dict) -> dict:
+    """The part of a project's data that a step holds and an undo puts back."""
+    return {k: v for k, v in (data or {}).items() if k not in UNDO_SKIP}
+
+
+def undo_label(before: dict, after: dict) -> "tuple[str, list]":
+    """What changed between two states, in a few words ("3D scenes (s03, s08), clips"), and the keys."""
+    keys = sorted(k for k in set(before) | set(after) if before.get(k) != after.get(k))
+    parts = []
+    # A new version of the slides says itself what it was ("version 10: s05 → left tall").
+    if before.get("current") != after.get("current"):
+        n = after.get("current")
+        made = next((v for v in after.get("versions") or [] if isinstance(v, dict) and v.get("n") == n), None)
+        new = made is not None and not any(isinstance(v, dict) and v.get("n") == n for v in before.get("versions") or [])
+        note = re.sub(r"\s+", " ", str((made or {}).get("note") or (made or {}).get("kind") or "")).strip()
+        parts.append((f"version {n}" + (f": {note[:48]}" if note else "")) if new else f"version {n} shown")
+    for k in keys:
+        if k in ("current", "versions", "approved") and parts and parts[0].startswith("version"):
+            continue
+        name = UNDO_NAMES.get(k, k.replace("_", " "))
+        a, b = before.get(k), after.get(k)
+        ids = []
+        if k != "youtube" and (isinstance(a, dict) or isinstance(b, dict)):
+            a, b = (a if isinstance(a, dict) else {}), (b if isinstance(b, dict) else {})
+            ids = [str(i) for i in sorted(set(a) | set(b), key=str) if a.get(i) != b.get(i) and len(str(i)) <= 14]
+        if ids:
+            name += f" ({', '.join(ids[:3])}{', …' if len(ids) > 3 else ''})"
+        if not any(q == name or q.startswith(name.split(" (")[0] + " (") or q == name.split(" (")[0] for q in parts):
+            parts.append(name)
+    return (", ".join(parts[:4]) + (" …" if len(parts) > 4 else "")) or "change", keys
+
+
 class Project:
     """One explainer video: <run dir>/explainer/<id>/ with project.json."""
 
@@ -9870,6 +9927,10 @@ class Project:
         self._compiled = None
         p = self.dir / "project.json"
         self.data = json.loads(p.read_text(encoding="utf-8")) if p.is_file() else {}
+        self._undo: Optional[dict] = None           # the steps' list (undo/index.json), read when first needed
+        self._undo_last: Optional[str] = None       # what the last save held, as a step would hold it
+        self._undo_quiet = False                    # an undo or a redo is saving: that is not a new step
+        self._undo_open = ""                        # the step the action that goes on belongs to (its id)
 
     @property
     def id(self) -> str:
@@ -9877,10 +9938,159 @@ class Project:
 
     def save(self) -> None:
         with self.lock:
+            try:
+                self._undo_track()
+            except Exception:  # noqa: BLE001 - a step that cannot be kept never stops a save
+                pass
             self.data["updated"] = time.time()
             tmp = self.dir / "project.json.tmp"
             tmp.write_text(json.dumps(self.data, indent=1, ensure_ascii=False), encoding="utf-8")
             tmp.replace(self.dir / "project.json")
+
+    # ---- ↶ Undo: see UNDO_KEEP above.
+    def _undo_state(self) -> dict:
+        if self._undo is None:
+            try:
+                self._undo = json.loads((self.dir / "undo" / "index.json").read_text(encoding="utf-8"))
+            except Exception:  # noqa: BLE001 - no list yet
+                self._undo = {}
+            for k, v in (("steps", []), ("redo", []), ("rev", 0)):
+                self._undo.setdefault(k, v)
+        return self._undo
+
+    def _undo_write(self) -> None:
+        d = self.dir / "undo"
+        d.mkdir(parents=True, exist_ok=True)
+        tmp = d / "index.json.tmp"
+        tmp.write_text(json.dumps(self._undo_state(), indent=1, ensure_ascii=False), encoding="utf-8")
+        tmp.replace(d / "index.json")
+
+    def _undo_drop(self, steps: list) -> None:
+        """Steps that left the list: their kept states and removed files go for good."""
+        for step in steps or []:
+            (self.dir / "undo" / f"{step.get('id')}.json").unlink(missing_ok=True)
+            for f in step.get("trash") or []:
+                (self.dir / "undo" / "trash" / str(f.get("as") or "-")).unlink(missing_ok=True)
+
+    def _undo_track(self) -> None:
+        """Called by save() before it writes: when what a person edits differs from the save before,
+        the state from before becomes a step (or stays the step of the action that goes on)."""
+        now = json.dumps(undo_view(self.data), sort_keys=True, ensure_ascii=False)
+        last = self._undo_last
+        if last is None:                            # first save since the app started: the file is "before"
+            try:
+                last = json.dumps(undo_view(json.loads((self.dir / "project.json").read_text(encoding="utf-8"))),
+                                  sort_keys=True, ensure_ascii=False)
+            except Exception:  # noqa: BLE001 - a new project: nothing before it
+                last = now
+        self._undo_last = now
+        if now == last or self._undo_quiet:
+            return
+        st = self._undo_state()
+        job = _JOBS.get(self.id) or {}
+        running = job.get("status") == "running"
+        tag = f"job:{job.get('started')}" if running else ""
+        t = time.time()
+        top = st["steps"][-1] if st["steps"] else None
+        if top and top.get("id") == self._undo_open and (
+                (tag and top.get("tag") == tag)
+                or (not tag and not top.get("tag") and t - float(top.get("touched") or 0) < UNDO_GROUP_S)):
+            # The same action goes on: its step keeps the state from before the action.
+            try:
+                first = json.loads((self.dir / "undo" / f"{top['id']}.json").read_text(encoding="utf-8"))
+                label, keys = undo_label(first, json.loads(now))
+            except Exception:  # noqa: BLE001
+                label, keys = top.get("label") or "change", top.get("keys") or []
+            top.update(touched=t, keys=keys, label=(top.get("by") + ": " if top.get("by") else "") + label)
+        else:
+            label, keys = undo_label(json.loads(last), json.loads(now))
+            sid = uuid.uuid4().hex[:10]
+            (self.dir / "undo").mkdir(parents=True, exist_ok=True)
+            (self.dir / "undo" / f"{sid}.json").write_text(last, encoding="utf-8")
+            by = UNDO_JOBS.get(str(job.get("kind") or "")) if running else ""
+            st["steps"].append({"id": sid, "at": t, "touched": t, "label": (by + ": " if by else "") + label,
+                                "keys": keys, "tag": tag, "by": by or "", "trash": []})
+            self._undo_open = sid
+            # Something new was changed: what was undone before can no longer be done again.
+            self._undo_drop(st["redo"])
+            st["redo"] = []
+            while len(st["steps"]) > UNDO_KEEP:
+                self._undo_drop([st["steps"].pop(0)])
+        self._undo_write()
+
+    def discard(self, path) -> None:
+        """Take one of this project's files away as part of the step just made: it is moved to
+        undo/trash, so undoing the step puts it back. With no step just made it is deleted."""
+        path = Path(path)
+        with self.lock:
+            try:
+                if not path.is_file():
+                    return
+                st = self._undo_state()
+                top = st["steps"][-1] if st["steps"] else None
+                if not top or time.time() - float(top.get("touched") or 0) > 30:
+                    path.unlink()
+                    return
+                rel = str(path.resolve().relative_to(self.dir.resolve()))
+                dest = self.dir / "undo" / "trash" / f"{top['id']}_{len(top.get('trash') or [])}_{path.name}"
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                path.replace(dest)
+                top.setdefault("trash", []).append({"rel": rel, "as": dest.name})
+                self._undo_write()
+            except (OSError, ValueError):
+                try:
+                    path.unlink(missing_ok=True)
+                except OSError:
+                    pass
+
+    def undo_list(self) -> dict:
+        """For the page: the steps that can be taken back (newest first) and done again."""
+        with self.lock:
+            st = self._undo_state()
+            show = lambda q: {"label": q.get("label") or "change", "at": q.get("at")}          # noqa: E731
+            return {"steps": [show(q) for q in reversed(st["steps"])][:8], "count": len(st["steps"]),
+                    "redo": [show(q) for q in reversed(st["redo"])][:8], "redo_count": len(st["redo"]),
+                    "rev": int(st.get("rev") or 0)}
+
+    def undo(self, redo: bool = False) -> dict:
+        """Take the last step back (or, with `redo`, do the last undone step again). Returns the step.
+        What the project holds now is kept in the step's place, so it can go the other way."""
+        with self.lock:
+            st = self._undo_state()
+            src, dst = (st["redo"], st["steps"]) if redo else (st["steps"], st["redo"])
+            if not src:
+                raise ValueError("Nothing to redo." if redo else "Nothing to undo.")
+            step = src[-1]
+            path = self.dir / "undo" / f"{step['id']}.json"
+            snap = json.loads(path.read_text(encoding="utf-8"))
+            path.write_text(json.dumps(undo_view(self.data), sort_keys=True, ensure_ascii=False), encoding="utf-8")
+            for k in [k for k in self.data if k not in UNDO_SKIP and k not in snap]:
+                del self.data[k]
+            self.data.update(snap)
+            # Its files: back where they were (undo), or away again (redo).
+            for f in step.get("trash") or []:
+                here, kept = self.dir / str(f.get("rel") or "-"), self.dir / "undo" / "trash" / str(f.get("as") or "-")
+                try:
+                    if not redo and kept.is_file() and not here.exists():
+                        here.parent.mkdir(parents=True, exist_ok=True)
+                        kept.replace(here)
+                    elif redo and here.is_file():
+                        kept.parent.mkdir(parents=True, exist_ok=True)
+                        here.replace(kept)
+                except OSError:
+                    pass
+            src.pop()
+            dst.append(step)
+            self._undo_open = ""                    # (the next change is a step of its own)
+            st["rev"] = int(st.get("rev") or 0) + 1
+            self._compiled = None
+            self._undo_quiet = True
+            try:
+                self.save()
+            finally:
+                self._undo_quiet = False
+            self._undo_write()
+            return dict(step)
 
     def read(self, name: str) -> str:
         p = self.dir / name

@@ -12625,6 +12625,10 @@ def _xv_state(p) -> dict:
         out["articles"] = _xa.public_articles(p, [])
         out["emphasis"] = _xa.public_emphasis(p, [], "")
     out["ocr"] = _xa.ocr_status()
+    try:   # ↶ Undo: the last changes that can be taken back, and the ones that can be done again
+        out["undo"] = p.undo_list()
+    except Exception:  # noqa: BLE001 - a project without steps
+        out["undo"] = {"steps": [], "count": 0, "redo": [], "redo_count": 0, "rev": 0}
     return out
 
 
@@ -14333,6 +14337,25 @@ def explainer_logo(pid):
     p.save()
     logger.info(f"🖼️ Explainer logo {key!r} ← {name} ({info['kind']}, recolor {recolor})")
     return jsonify({"success": True, **_xv_state(p)})
+
+
+@app.route("/api/explainer/<pid>/undo", methods=["POST"])
+def explainer_undo(pid):
+    """↶ Undo / ↷ Redo: take the video's last change back, or do the last undone one again
+    (user, 2026-12-04: "create an undo feature so I can undo the last few changes")."""
+    data = request.get_json(silent=True) or {}
+    p = _xv_project((data.get("title") or "").strip(), pid)
+    if p is None:
+        return jsonify({"success": False, "error": "Project not found."}), 404
+    if _xv.job_running(p.id):
+        return jsonify({"success": False, "error": "Something is running for this video. Undo when it has finished."}), 409
+    redo = data.get("action") == "redo"
+    try:
+        step = p.undo(redo=redo)
+    except ValueError as e:
+        return jsonify({"success": False, "error": str(e)}), 400
+    _xv_log(f"{'↷ Redone' if redo else '↶ Undone'}: {step.get('label') or 'change'}")
+    return jsonify({"success": True, **_xv_state(p), "note": ("Done again: " if redo else "Undone: ") + (step.get("label") or "change")})
 
 
 @app.route("/api/explainer/<pid>/revise", methods=["POST"])
