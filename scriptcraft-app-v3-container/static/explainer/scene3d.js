@@ -6482,48 +6482,54 @@
         if (inn3d || out3d) FX_VEIL = 1 - ease(fx.p, 0.8, 0.98);
     }
     // ---- The world behind a flat slide (user, 2026-12-04, of a slide beside its clip on a flat grey frame: "make
-    // sure we aren't just using flat grey but the background of the 3D scene for these videos"). Model world: while
-    // a slide plays that is not a 3D scene and does not fill the frame (it is in a pane, with a clip, a picture or
-    // the presenter in a spot beside it), the frame behind it is the world as it stood when the last 3D scene ended
-    // (before the first one: as the first begins). It is a backdrop: out of focus and a little darker, so the slide
-    // and its clip stand out, with no labels, no caption and no cards, and it stands still. The picture is a
-    // function of the times alone (every render worker draws the same one); it is drawn once and kept.
-    var BACK_DIM = 0.22, BACK_BLUR = 6, BACK_OVER = 0.03, BACK_PULL = 1.6;
+    // sure we aren't just using flat grey but the background of the 3D scene for these videos"; then, of a quote
+    // card and a picture on the plain grey face: "any background that are solid grey should get the faded scene
+    // background we used elsewhere"). Model world: while a slide plays that is not a 3D scene, the frame behind it
+    // is not the plain face but the world as it stood when the last 3D scene ended (before the first one: as the
+    // first begins), from a little farther back. It is a backdrop: out of focus and a little darker, so the cards,
+    // the clip and the picture on it stand out, with no labels, no caption and no cards of its own, and it stands
+    // still. Where the slide's own words lie straight on the background (no card behind them) it is much darker,
+    // so the words read as they did on the dark face. The picture is a function of the times alone (every render
+    // worker draws the same one); it is drawn once and kept.
+    var BACK_DIM = 0.22, BACK_DIM_DEEP = 0.7, BACK_BLUR = 6, BACK_OVER = 0.03, BACK_PULL = 1.6;
     var BACKDROP = { key: '', ok: false, raw: null, el: null, painting: false };
     function backdropAt(t) {
-        if (LOOK !== 'model-world' || !dioramas.length || !window.__xvSlidePane) return null;
-        var on = null;
-        BEATS.forEach(function (b) { if (t >= b.t0 - 0.001 && t < b.t1) on = b; });
-        if (!on || !window.__xvSlidePane(on.id)) return null;           // (a slide that fills the frame hides it anyway)
+        if (LOOK !== 'model-world' || !dioramas.length || !window.__xvBackdropFor) return null;
+        var on = window.__xvBackdropFor(t);                 // (runtime.js: the flat slide on screen, and how its words lie)
+        if (!on) return null;
         var prev = null, next = null;
         dioramas.forEach(function (d) {
             var a = d.cutIn != null ? d.cutIn : d.sc.t0, b = d.cutOut != null ? d.cutOut : d.sc.t1;
             if (b <= t + 0.001 && (!prev || b > prev.b)) prev = { d: d, b: b };
             if (a > t - 0.001 && (!next || a < next.a)) next = { d: d, a: a };
         });
-        if (prev) return { t: prev.b - 0.05, id: prev.d.sc.id };
-        return next ? { t: next.a + 0.05, id: next.d.sc.id } : null;
+        if (prev) return { t: prev.b - 0.05, id: prev.d.sc.id, deep: !!on.deep };
+        return next ? { t: next.a + 0.05, id: next.d.sc.id, deep: !!on.deep } : null;
     }
     function backdropPicture(bg, back) {
         var B = BACKDROP, key = back.t.toFixed(3) + '@' + bg.width + 'x' + bg.height;
-        if (B.key === key && B.ok) return B.el;
-        if (!B.el) { B.raw = document.createElement('canvas'); B.el = document.createElement('canvas'); }
-        [B.raw, B.el].forEach(function (c) { if (c.width !== bg.width || c.height !== bg.height) { c.width = bg.width; c.height = bg.height; } });
-        var k = bg.width / 1920, rc = B.raw.getContext('2d'), c2 = B.el.getContext('2d');
-        rc.setTransform(k, 0, 0, k, 0, 0);
-        B.painting = true;
-        try { paintStageAt(rc, back.t, true); } finally { B.painting = false; }
-        // Out of focus: drawn a little larger than the frame, so the blur has picture to take from at the edges.
-        c2.setTransform(1, 0, 0, 1, 0, 0);
-        c2.filter = 'blur(' + (BACK_BLUR * k).toFixed(1) + 'px)';
-        var ox = bg.width * BACK_OVER, oy = bg.height * BACK_OVER;
-        c2.drawImage(B.raw, -ox, -oy, bg.width + 2 * ox, bg.height + 2 * oy);
-        c2.filter = 'none';
-        c2.fillStyle = 'rgba(20,23,28,' + BACK_DIM + ')';
-        c2.fillRect(0, 0, bg.width, bg.height);
-        B.key = key;
-        B.ok = TEX_PENDING === 0;              // (a picture still loading: taken again next frame)
-        return B.el;
+        if (!B.el) { B.raw = document.createElement('canvas'); B.el = document.createElement('canvas'); B.deep = document.createElement('canvas'); }
+        if (B.key !== key || !B.ok) {
+            [B.raw, B.el, B.deep].forEach(function (c) { if (c.width !== bg.width || c.height !== bg.height) { c.width = bg.width; c.height = bg.height; } });
+            var k = bg.width / 1920, rc = B.raw.getContext('2d');
+            rc.setTransform(k, 0, 0, k, 0, 0);
+            B.painting = true;
+            try { paintStageAt(rc, back.t, true); } finally { B.painting = false; }
+            // Out of focus: drawn a little larger than the frame, so the blur has picture to take from at the edges.
+            [[B.el, BACK_DIM], [B.deep, BACK_DIM_DEEP]].forEach(function (pair) {
+                var c2 = pair[0].getContext('2d');
+                c2.setTransform(1, 0, 0, 1, 0, 0);
+                c2.filter = 'blur(' + (BACK_BLUR * k).toFixed(1) + 'px)';
+                var ox = bg.width * BACK_OVER, oy = bg.height * BACK_OVER;
+                c2.drawImage(B.raw, -ox, -oy, bg.width + 2 * ox, bg.height + 2 * oy);
+                c2.filter = 'none';
+                c2.fillStyle = 'rgba(20,23,28,' + pair[1] + ')';
+                c2.fillRect(0, 0, bg.width, bg.height);
+            });
+            B.key = key;
+            B.ok = TEX_PENDING === 0;              // (a picture still loading: taken again next frame)
+        }
+        return back.deep ? B.deep : B.el;
     }
     function paintStage(ctx, t, still) {
         var back = !(dioramas.length && sceneState(t)) ? backdropAt(t) : null;
@@ -6534,6 +6540,7 @@
         if (!pic) return;
         ctx.drawImage(pic, 0, 0, 1920, 1080);
         window.__review.backdrop = back.id;
+        window.__review.backdropDeep = !!back.deep;
     }
     // ---- Warm-up (the preview, while it is paused). The first time a 3D scene is drawn, its models' pictures
     // go to the graphics card and its shaders are built: the picture stops for a moment as the scene starts.

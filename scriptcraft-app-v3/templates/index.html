@@ -13735,6 +13735,24 @@ Thank you for watching!`;
                 return await r.json();
             } catch (e) { return { success: false, error: e.message }; }
         }
+        // 📷 The channel's photo (the subscribe slide's channel card), kept for every video.
+        async function xvChannelPhoto(input) {
+            const f = input.files && input.files[0];
+            input.value = '';
+            if (!f) return;
+            const d = await _xvForm('/api/explainer/channel-photo', { file: f });
+            if (!d.success) { _xvStatus('❌ ' + _xvEsc(d.error || 'Could not save the photo.'), '#f87171'); return; }
+            _xvStatus('✅ Channel photo saved: it shows on the subscribe slide of every video.', '#34d399');
+            xvRefresh();
+        }
+        async function xvChannelPhotoRemove() {
+            let d;
+            try { d = await (await fetch('/api/explainer/channel-photo', { method: 'DELETE' })).json(); }
+            catch (e) { d = { success: false, error: e.message }; }
+            if (!d.success) { _xvStatus('❌ ' + _xvEsc(d.error || 'Could not remove the photo.'), '#f87171'); return; }
+            _xvStatus('Channel photo removed: the card shows the channel’s initials.', '#94a3b8');
+            xvRefresh();
+        }
         async function _xvForm(path, fields) {
             const fd = new FormData();
             fd.append('title', _xv.title);
@@ -14084,7 +14102,7 @@ Thank you for watching!`;
                 const yclips = ((s.youtube || {}).clips || []).map(c => [c.id, c.slide, c.audio, c.place, c.file, c.start, c.end, c.status, c.volume_db || 0,
                                                                          +c.zoom || 1, (c.focus || []).join(',')]);
                 const articlesKey = (s.articles || []).map(a => [a.id, a.slide, a.chosen, a.file, a.ocr, a.spot || '']);
-                const key = s.current + '|' + JSON.stringify([s.values, s.logo_choices, s.logos, s.span, s.visual_style, s.film_look, s.transition_mode, s.gap_fx, s.bookends, s.clock, yclips, articlesKey, s.emphasis, s.photos, _xvShownPictures(s), s.slide_spots, s.inserts, s.host && [s.host.created, s.host.focus, s.host.sections], s.scenes3d && [s.scenes3d.ready, s.scenes3d.stale, s.scenes3d.picks, s.scenes3d.stamp], s.comprehension, s.credibility, (s.undo || {}).rev]);
+                const key = s.current + '|' + JSON.stringify([s.values, s.logo_choices, s.logos, s.span, s.visual_style, s.film_look, s.transition_mode, s.gap_fx, s.bookends, s.clock, yclips, articlesKey, s.emphasis, s.photos, _xvShownPictures(s), s.slide_spots, s.inserts, s.host && [s.host.created, s.host.focus, s.host.sections], s.scenes3d && [s.scenes3d.ready, s.scenes3d.stale, s.scenes3d.picks, s.scenes3d.stamp], s.comprehension, s.credibility, (s.undo || {}).rev, (s.subscribe || {}).photo]);
                 if (key !== _xv.frameKey) {
                     _xv.frameKey = key;
                     document.getElementById('xvFrame').src = _xvApi('/preview?' + _xvQ() + '&v=' + s.current + '&_=' + Date.now());
@@ -16272,6 +16290,13 @@ Thank you for watching!`;
                     + (sb.on && !sb.auto ? '<button class="xv-btn small" title="Back to the slide break nearest ' + pct + '%" onclick="xvSubscribeSet({move: \'auto\'})">↺ About ' + pct + '%</button>' : '')
                     + '<span style="color:#94a3b8; font-size:0.8em;">' + _xvEsc(where) + (voice ? ' · ' + _xvEsc(voice) : '') + '</span></div>'
                     + (sb.on && sb.id ? _xvSubscribeHostRow(sb) : '')
+                    // The channel's photo on the slide's channel card (2026-12-04), for every video.
+                    + '<div class="xv-sec" style="align-items:center; margin-top:6px;">'
+                    + (sb.photo ? '<img alt="" src="/api/explainer/channel-photo?v=' + sb.photo + '" style="width:34px; height:34px; border-radius:50%; object-fit:cover; border:2px solid #e2e8f0;">' : '')
+                    + '<label class="xv-btn small" title="The picture in the channel card on the subscribe slide, for every video (your initials show when there is none). It stays on this computer.">📷 '
+                    + (sb.photo ? 'Change the channel photo' : 'Channel photo') + '<input type="file" accept="image/jpeg,image/png,image/webp" style="display:none" onchange="xvChannelPhoto(this)"></label>'
+                    + (sb.photo ? '<button class="xv-btn small" title="Back to the channel’s initials" onclick="xvChannelPhotoRemove()">✕</button>' : '')
+                    + '</div>'
                     + '<div style="margin-top:6px; color:#94a3b8; font-size:0.78em;">The words new videos start with (this video’s words are in its box in the slide list):</div>'
                     + '<textarea class="xv-input" id="xvSubDefault" rows="2" style="width:100%; box-sizing:border-box; margin-top:4px;" onblur="xvSubscribeDefault(this.value)">' + _xvEsc(sb.default_text || '') + '</textarea></div>';
             };

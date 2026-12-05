@@ -164,6 +164,7 @@ def check_backdrop() -> None:
                     png = await ch.frame(t)
                     info = await ch.evaluate(
                         "JSON.stringify({err: window.__err || '', back: (window.__review || {}).backdrop || '', "
+                        "deep: (window.__review || {}).backdropDeep, "
                         "scene: (window.__review || {}).scene, dive: (window.__review || {}).dive, "
                         "pills: [].slice.call(document.querySelectorAll('.s3d-pill')).filter(function (e) { return +(e.style.opacity || 0) > 0.01; }).length, "
                         "cap: +((document.getElementById('s3d-cap') || {style: {}}).style.opacity || 0), "
@@ -174,18 +175,25 @@ def check_backdrop() -> None:
 
     (flat, f0), _ = shoot("flat", {})
     (a, i0), (b, i1) = shoot("pane", {"s03": "left-half"})
-    assert not f0["err"] and not f0["back"] and f0["pane"] is None and f0["dive"] > 0.95, f0
+    # A slide that fills the frame has the world behind it too, in place of the plain grey face (user, 2026-12-04:
+    # "any background that are solid grey should get the faded scene background we used elsewhere"); its words lie
+    # straight on the background, so that backdrop is the dark one.
+    assert not f0["err"] and f0["back"] == "s02" and f0["deep"] is True and f0["pane"] is None and f0["dive"] > 0.95, f0
     for info in (i0, i1):
-        assert not info["err"] and info["back"] == "s02" and info["scene"] == "", info
+        assert not info["err"] and info["back"] == "s02" and info["deep"] is False and info["scene"] == "", info
         assert isinstance(info["pane"], list) and info["pane"][2] < 1000, info
         # A backdrop only: no labels and no caption of the scene it shows.
         assert info["pills"] == 0 and info["cap"] == 0, info
-    # Beside the slide (the right half of the frame): the world, where a slide that fills the frame had its own face.
+    # Beside the slide (the right half of the frame): the world, light; behind a slide that fills the frame it is
+    # the same world, much darker (its words lie on it).
     box = (1010, 40, 1900, 1040)
     side, was = a.crop(box), flat.crop(box)
     differs = ImageStat.Stat(ImageChops.difference(side, was).convert("L")).mean[0]
     spread = ImageStat.Stat(side.convert("L")).stddev[0]
+    light, dark = ImageStat.Stat(side.convert("L")).mean[0], ImageStat.Stat(was.convert("L")).mean[0]
     assert differs > 25 and spread > 6, ("the world shows beside the slide", differs, spread)
+    assert light > dark + 40 and dark < 110, ("light beside a slide in a pane, dark behind bare words", light, dark)
+    assert ImageStat.Stat(was.convert("L")).stddev[0] > 2, "not a plain face: the world is in it"
     # It stands still while the slide plays.
     moved = ImageStat.Stat(ImageChops.difference(side, b.crop(box)).convert("L")).mean[0]
     assert moved < 0.6, moved
@@ -194,9 +202,10 @@ def check_backdrop() -> None:
         js = (ROOT / app / "static" / "explainer" / "scene3d.js").read_text(encoding="utf-8")
         rt = (ROOT / app / "static" / "explainer" / "runtime.js").read_text(encoding="utf-8")
         assert "function backdropAt(t)" in js and "function backdropPicture(bg, back)" in js and "BACK_PULL" in js, app
-        assert "window.__xvSlidePane = function (id)" in rt, app
-    print(f"ok    behind a slide in a pane: the world as the last 3D scene left it, out of focus and still, with no "
-          f"labels or caption; a slide that fills the frame is unchanged ({folder})")
+        assert "window.__xvSlidePane = function (id)" in rt and "window.__xvBackdropFor = function (t)" in rt, app
+        assert "!on.el.classList.contains('scene-back')" in rt, app
+    print(f"ok    behind a flat slide: the world as the last 3D scene left it, out of focus and still, with no "
+          f"labels or caption; light beside a slide in a pane, dark behind words that lie on the background ({folder})")
 
 
 def check_quick_check_and_warm() -> None:

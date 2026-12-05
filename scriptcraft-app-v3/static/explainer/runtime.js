@@ -72,7 +72,8 @@
     var TR_IN = 0.85, TR_OUT = 0.5, STG = 0.075;
     var CAM = 1.6;         // camera move
     var DEF = { rise: 0.6, words: 0.5, left: 0.6, right: 0.6, up: 0.6, down: 0.6, pop: 0.55, stamp: 0.35,
-                fade: 0.5, wipe: 0.8, 'wipe-up': 0.8, draw: 1.2, count: 1.2, zoom: 0, ring: 0.9, type: 0 };
+                fade: 0.5, wipe: 0.8, 'wipe-up': 0.8, draw: 1.2, count: 1.2, zoom: 0, ring: 0.9, type: 0,
+                press: 0.32, glide: 0.7, shift: 0.8 };
     // A prompt typed into a chat window (data-anim="type", user 2026-11-28): letters
     // in order at TYPE_CPS, ending before the slide does; a cursor while typing.
     var TYPE_CPS = 22;
@@ -972,6 +973,49 @@
                  items: [], cams: [], prepped: false };
     });
     if (window.XVFx) XVFx.prepare(slides);
+    // The channel's photo in the channel card of the subscribe slide (in place of its initials).
+    if (CFG.channel_photo) Array.prototype.forEach.call(document.querySelectorAll('#slides .sub-av'), function (e) {
+        e.style.backgroundImage = 'url("' + CFG.channel_photo + '")';
+        e.classList.add('has-photo');
+    });
+    // ---- The flat slide on screen at t, for the 3D world's backdrop behind it (scene3d.js backdropAt): null
+    // when the frame is a 3D scene, the movie screen, a full-frame presenter or no slide at all. `deep` says
+    // the slide fills the frame and some of its words lie straight on the background (no card behind them):
+    // the backdrop is then much darker, so those words read as they did on the dark face.
+    var BARE = {};
+    function slideBare(s) {
+        var id = s.el.id;
+        if (BARE[id] != null) return BARE[id];
+        var bare = false, n = 0;
+        var walker = document.createTreeWalker(s.el, NodeFilter.SHOW_TEXT, null);
+        while (!bare && n < 400 && walker.nextNode()) {
+            var node = walker.currentNode, e = node.parentElement;
+            if (!/\S/.test(node.nodeValue || '') || !e || /^(style|script|title|desc)$/i.test(e.tagName)) continue;
+            n++;
+            var backed = false;
+            for (var a = e; a && a !== s.el; a = a.parentElement) {
+                var cs = getComputedStyle(a);
+                if (cs.display === 'none' || cs.visibility === 'hidden') { backed = true; break; }      // (not shown: it does not count)
+                var m = (cs.backgroundColor || '').match(/rgba?\(([^)]+)\)/);
+                var alpha = m ? (m[1].split(',')[3] === undefined ? 1 : +m[1].split(',')[3]) : 0;
+                if (alpha > 0.5 || (cs.backgroundImage && cs.backgroundImage !== 'none')) { backed = true; break; }
+            }
+            if (!backed) bare = true;
+        }
+        return (BARE[id] = bare);
+    }
+    window.__xvBackdropFor = function (t) {
+        var on = null;
+        for (var i = 0; i < slides.length; i++) {
+            var s = slides[i];
+            if (s.t0 > t + 0.001) break;
+            if (t < s.t1) on = s;
+        }
+        if (!on || SCENE3D[on.el.id] || CINEMA[on.el.id] || on.host === 'full') return null;
+        var pane = window.__xvSlidePane(on.el.id);
+        // (a slide made for the faded scene, class scene-back: its words are on its own panels)
+        return { id: on.el.id, pane: pane, deep: !pane && !on.el.classList.contains('scene-back') && slideBare(on) };
+    };
 
     // Photos the user uploaded for a slide's photo spots. Each fills its spot
     // (cropped to the spot, never squashed), comes into focus over about a
@@ -1312,6 +1356,10 @@
                        ph: hash(e.textContent.slice(0, 20) + (e.getAttribute('class') || '') + s.i + seen.size),
                        tout: e.dataset.tout !== undefined ? +e.dataset.tout : null, out: e.dataset.out || 'fade' };
             if (main === 'words') it.words = splitWords(e);
+            if (main === 'glide' || main === 'shift') {          // data-move="dx,dy" in slide pixels
+                var mv = String(e.dataset.move || '0,0').split(',');
+                it.move = [parseFloat(mv[0]) || 0, parseFloat(mv[1]) || 0];
+            }
             if (main === 'type') {
                 it.typing = prepType(e);
                 var cps = +e.dataset.cps || TYPE_CPS;
@@ -1381,6 +1429,15 @@
             case 'pop': o = clamp(r * 3, 0, 1); tf = 'scale(' + (0.5 + 0.5 * E.back(r)).toFixed(4) + ')'; break;
             case 'stamp': o = clamp(r * 4, 0, 1); tf = 'scale(' + (1.7 - 0.7 * p).toFixed(4) + ')'; break;
             case 'zoom': o = clamp((t - it.t) / 0.3 + 1, 0, 1); tf = 'scale(' + (1 + 0.07 * E.inout(r)).toFixed(4) + ')'; break;
+            // A button pressed (user, 2026-12-04: "show animation of the subscribe button and like button being
+            // clicked"): it is there all along, dips as the pointer presses it and comes back.
+            case 'press': tf = r > 0 && r < 1 ? 'scale(' + (1 - 0.1 * Math.sin(r * Math.PI)).toFixed(4) + ')' : ''; break;
+            // A pointer: glide comes in from its data-move offset to its place; shift stays in its place until
+            // its time, then goes on by its data-move offset (its second stop).
+            case 'glide': { var qg = E.inout(r); o = clamp(r * 3.3, 0, 1);
+                tf = 'translate(' + (it.move[0] * (1 - qg)).toFixed(2) + 'px,' + (it.move[1] * (1 - qg)).toFixed(2) + 'px)'; break; }
+            case 'shift': { var qs = E.inout(r);
+                tf = qs > 0 ? 'translate(' + (it.move[0] * qs).toFixed(2) + 'px,' + (it.move[1] * qs).toFixed(2) + 'px)' : ''; break; }
             case 'wipe': clip = r >= 1 ? 'none' : 'inset(-2% ' + ((1 - p) * 102).toFixed(2) + '% -2% -2%)'; break;
             case 'wipe-up': clip = r >= 1 ? 'none' : 'inset(' + ((1 - p) * 102).toFixed(2) + '% -2% -2% -2%)'; break;
             case 'draw':
@@ -2761,7 +2818,8 @@
                     }
                     return;
                 }
-                var kind = sfxIsCheck(it.e) ? 'check' : sfxIsListItem(it.e) ? 'item' : '';
+                // (a thing that says it is clicked, data-sfx="click": the crisp click, as a checkmark has)
+                var kind = it.e.dataset.sfx === 'click' || sfxIsCheck(it.e) ? 'check' : sfxIsListItem(it.e) ? 'item' : '';
                 if (kind) out.push({ t: +it.t.toFixed(3), kind: kind });
             });
         });

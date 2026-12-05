@@ -4369,6 +4369,64 @@ def _bookend_meta_path(kind: str, root: Path) -> Path:
     return root / f"{kind}.json"
 
 
+# The channel's photo (user, 2026-12-04, of the subscribe slide's round "AR" mark: "use this photo where
+# the logo shows AR"): one picture in the channel folder, shown in the channel card of every video's
+# subscribe slide. It stays on this computer (the channel folder), like the intro and the end clip.
+CHANNEL_PHOTO = "photo.jpg"
+CHANNEL_PHOTO_PX = 512
+_CHANNEL_PHOTO_URI: dict = {}
+
+
+def channel_photo_path(root: Optional[Path] = None) -> Path:
+    return channel_root(root) / CHANNEL_PHOTO
+
+
+def save_channel_photo(src: Path, root: Optional[Path] = None) -> dict:
+    """Keep `src` as the channel's photo: its middle square, CHANNEL_PHOTO_PX wide, as a JPEG."""
+    from PIL import Image, ImageOps
+    try:
+        with Image.open(str(src)) as im:
+            im = ImageOps.exif_transpose(im).convert("RGB")
+            side = min(im.size)
+            left, top = (im.width - side) // 2, (im.height - side) // 2
+            im = im.crop((left, top, left + side, top + side)).resize((CHANNEL_PHOTO_PX, CHANNEL_PHOTO_PX), Image.LANCZOS)
+            out = channel_photo_path(root)
+            out.parent.mkdir(parents=True, exist_ok=True)
+            im.save(str(out), "JPEG", quality=90)
+    except (OSError, ValueError) as e:
+        raise ValueError("That file is not a picture this app can read (use a JPG or PNG).") from e
+    return {"file": str(out), "stamp": out.stat().st_mtime}
+
+
+def remove_channel_photo(root: Optional[Path] = None) -> None:
+    try:
+        channel_photo_path(root).unlink()
+    except OSError:
+        pass
+
+
+def channel_photo_uri(size: int = 264, root: Optional[Path] = None) -> str:
+    """The channel's photo as a small data: URI for the page ('' when there is none)."""
+    path = channel_photo_path(root)
+    try:
+        st = path.stat()
+    except OSError:
+        return ""
+    key = (str(path), st.st_mtime, st.st_size, int(size))
+    if key not in _CHANNEL_PHOTO_URI:
+        from PIL import Image
+        try:
+            with Image.open(str(path)) as im:
+                im = im.convert("RGB").resize((int(size), int(size)), Image.LANCZOS)
+                buf = io.BytesIO()
+                im.save(buf, "JPEG", quality=88)
+        except (OSError, ValueError):
+            return ""
+        _CHANNEL_PHOTO_URI.clear()
+        _CHANNEL_PHOTO_URI[key] = "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
+    return _CHANNEL_PHOTO_URI[key]
+
+
 def load_channel_bookend(kind: str, root: Optional[Path] = None) -> dict:
     """The saved channel intro or end clip, or an empty record."""
     kind = "end" if kind == "end" else "intro"
@@ -5850,17 +5908,26 @@ def _sub_icon(name: str, size: int, color: str, attrs: str = "") -> str:
 
 def subscribe_section(iid: str, text: str, seconds: float, channel: str = "", host: str = "") -> str:
     """The built-in subscribe slide, timed on its own words (user 2026-12-02: "a bit more
-    stylized"): a gold kicker, the first sentence of its words as the headline, the
-    channel card whose Subscribe button the cursor presses (it turns into Subscribed with
-    a ring), a Like chip and a bell chip that rings, and twinkling sparks. With her clip
-    made, the presenter stands in the right half (the default, SUBSCRIBE_HOST) and the
-    slide sits on the left with a gold rule between them; a left presenter mirrors it, a
-    corner window keeps its corner clear, a full-frame presenter gets the card alone in a
-    lower row. With no presenter it is centred."""
+    stylized"; 2026-12-04: "The background should be the same blurred background of the scenes,
+    the subscribe button should be red ... show animation of the subscribe button and like
+    button being clicked with click sound").
+
+    One dark panel on the frame (the faded 3D scene shows around it: the section's class scene-back):
+    a gold kicker, the first sentence of its words as the headline and the ask under it; the
+    channel card with the channel's photo (channel_photo_uri; its initials when there is none),
+    its name and a red Subscribe button; a Like chip and a bell chip. A pointer comes in,
+    presses Like (it turns blue), goes on to Subscribe and presses it (it shows the tick, the
+    bell comes on and rings); each press has a click sound (data-sfx="click"). With her clip
+    made, the presenter stands in the right half (the default, SUBSCRIBE_HOST) and the panel
+    sits on the left; a left presenter mirrors it, a corner window keeps its corner clear, a
+    full-frame presenter gets the card alone in a lower row. With no presenter it is centred."""
     secs = max(1.5, float(seconds or 0))
 
     def at(f: float) -> str:
         return f"+{max(0.0, f * secs):.2f}"
+
+    def ats(t: float) -> str:
+        return f"+{max(0.0, t):.2f}"
     info = _channel_info()
     name = channel or info["name"]
     handle = info.get("handle") or ""
@@ -5886,35 +5953,52 @@ def subscribe_section(iid: str, text: str, seconds: float, channel: str = "", ho
     initials = ((names[0][0] + names[-1][0]) if len(names) > 1 else (names[0][:2] if names else "AI")).upper()
     chip_y = card_y + 260
     chip_w = (w - 40) // 2
+    # The pointer's two stops (its tip): on the Like chip, then on the Subscribe button.
+    like_xy = (x0 + chip_w // 2 + 46, chip_y + 52)
+    sub_xy = (btn_x + btn_w // 2 + 30, btn_y + 56)
+    # When things happen, in seconds of the slide's own voice: the pointer comes in, Like, on to Subscribe.
+    glide, shift = min(0.7, 0.14 * secs), min(0.8, 0.16 * secs)
+    t_like = 0.44 * secs
+    t_sub = max(0.70 * secs, t_like + 0.06 * secs + shift + 0.1)
+    if full:                       # (no chips beside a full-frame presenter: the pointer goes straight to Subscribe)
+        t_sub = 0.5 * secs
     css = (
-        f".sub-card {{ position:absolute; left:{x0}px; top:{card_y}px; width:{w}px; height:220px; border-radius:36px; "
-        "background:#121824; border:3px solid #2a3446; }"
+        f".sub-panel {{ position:absolute; left:{x0 - 44}px; top:92px; width:{w + 88}px; height:846px; border-radius:44px; "
+        "background:rgba(11,15,22,0.94); border:2px solid #2a3446; }"
+        f" .sub-card {{ position:absolute; left:{x0}px; top:{card_y}px; width:{w}px; height:220px; border-radius:36px; "
+        "background:#161d2b; border:3px solid #2f3a50; }"
         f" .sub-av {{ position:absolute; left:{x0 + pad}px; top:{card_y + 44}px; width:{av}px; height:{av}px; border-radius:66px; "
-        "background:#f5b83d; color:#090c12; display:flex; align-items:center; justify-content:center; font-size:52px; font-weight:900; }"
+        "background:#f5b83d; color:#090c12; display:flex; align-items:center; justify-content:center; font-size:52px; "
+        "font-weight:900; overflow:hidden; background-size:cover; background-position:center; }"
+        " .sub-av.has-photo { color:transparent; border:4px solid #f2f4f8; box-sizing:border-box; }"
         f" .sub-name {{ position:absolute; left:{x0 + pad + av + 30}px; top:{card_y + 54}px; width:{btn_x - x0 - pad - av - 50}px; "
         "font-size:50px; font-weight:800; color:#f2f4f8; white-space:nowrap; }"
         f" .sub-handle {{ position:absolute; left:{x0 + pad + av + 30}px; top:{card_y + 122}px; font-size:30px; color:#8a94a6; }}"
-        f" .sub-btn {{ position:absolute; left:{btn_x}px; top:{btn_y}px; width:{btn_w}px; height:{btn_h}px; border-radius:50px; "
+        f" .sub-btnbox {{ position:absolute; left:{btn_x}px; top:{btn_y}px; width:{btn_w}px; height:{btn_h}px; }}"
+        " .sub-btn { position:absolute; left:0; top:0; width:100%; height:100%; border-radius:50px; "
         "display:flex; align-items:center; justify-content:center; font-size:38px; font-weight:800; letter-spacing:0.05em; "
-        "white-space:nowrap; }"
-        " .sub-on { background:#ff1f3d; color:#ffffff; }"
-        " .sub-done { background:#2a3446; color:#f2f4f8; }"
-        f" .sub-chip {{ position:absolute; top:{chip_y}px; width:{chip_w}px; height:92px; border-radius:46px; background:#1a2232; "
-        "border:2px solid #2a3446; display:flex; align-items:center; justify-content:center; gap:18px; font-size:36px; "
-        "font-weight:700; color:#f2f4f8; }"
-        f" .sub-cursor {{ position:absolute; left:{btn_x + btn_w // 2 + 30}px; top:{btn_y + 52}px; }}"
+        "white-space:nowrap; color:#ffffff; }"
+        " .sub-on { background:#ff0033; }"
+        " .sub-done { background:#cc0029; }"
+        f" .sub-chipbox {{ position:absolute; top:{chip_y}px; width:{chip_w}px; height:92px; }}"
+        " .sub-chip { position:absolute; left:0; top:0; width:100%; height:100%; box-sizing:border-box; border-radius:46px; "
+        "background:#1a2232; border:2px solid #2f3a50; display:flex; align-items:center; justify-content:center; gap:18px; "
+        "font-size:36px; font-weight:700; color:#f2f4f8; }"
+        " .sub-liked { background:#16284a; border-color:#4c8dff; }"
+        " .sub-cur { position:absolute; width:72px; height:90px; }"
         f" .sub-text {{ position:absolute; left:{x0}px; width:{w}px; }}"
         " .sub-spark { position:absolute; }"
     )
     centred = host not in ("right", "left", "pip") and not full
     align = "text-align:center;" if centred else ""
     # No HUD: a short interstitial, and the top-right tracker would sit over her panel.
-    parts = [f'<section id="{esc(iid)}" data-at="{esc(first, quote=True)}" data-kind="slide" data-hud="off">',
+    parts = [f'<section id="{esc(iid)}" data-at="{esc(first, quote=True)}" class="scene-back" data-kind="slide" data-hud="off">',
              f"<style>{css}</style>"]
     if not full:
+        parts.append('<div class="sub-panel" data-anim="up"></div>')
         # The kicker, a gold rule, the headline and the ask under it, stacked in one column.
         rule_margin = "14px auto 22px" if centred else "14px 0 22px"
-        parts.append(f'<div class="sub-text" style="top:130px; {align}">'
+        parts.append(f'<div class="sub-text" style="top:150px; {align}">'
                      f'<div class="kicker" data-anim="fade">{esc(name)}</div>'
                      f'<svg width="120" height="8" viewBox="0 0 120 8" style="display:block; margin:{rule_margin}">'
                      '<line x1="4" y1="4" x2="116" y2="4" stroke="#f5b83d" stroke-width="6" stroke-linecap="round" '
@@ -5923,41 +6007,46 @@ def subscribe_section(iid: str, text: str, seconds: float, channel: str = "", ho
                      + (f'<p class="lead" data-anim="fade" data-at="{at(0.3)}" style="margin:18px 0 0">{esc(sub)}</p>'
                         if sub else "")
                      + "</div>")
-    if host == "right":      # a gold rule between the slide and her panel
-        parts.append('<svg width="12" height="800" viewBox="0 0 12 800" style="position:absolute; left:1084px; top:140px">'
-                     '<line x1="6" y1="6" x2="6" y2="794" stroke="#f5b83d" stroke-width="4" stroke-linecap="round" '
-                     'data-anim="draw"/></svg>')
-    elif host == "left":
-        parts.append('<svg width="12" height="800" viewBox="0 0 12 800" style="position:absolute; left:830px; top:140px">'
-                     '<line x1="6" y1="6" x2="6" y2="794" stroke="#f5b83d" stroke-width="4" stroke-linecap="round" '
-                     'data-anim="draw"/></svg>')
     parts += [
         f'<div class="sub-card" data-anim="up" data-at="{at(0.04)}"></div>',
-        f'<div class="sub-av" data-anim="pop" data-at="{at(0.1)}">{esc(initials)}</div>',
-        f'<div class="sub-name" data-anim="left" data-at="{at(0.12)}">{esc(name)}</div>',
+        f'<div class="sub-av" data-anim="pop" data-at="{at(0.08)}">{esc(initials)}</div>',
+        f'<div class="sub-name" data-anim="left" data-at="{at(0.10)}">{esc(name)}</div>',
     ]
     if handle:
-        parts.append(f'<div class="sub-handle" data-anim="fade" data-at="{at(0.16)}">{esc(handle)}</div>')
-    parts += [
-        f'<div class="sub-btn sub-on" data-anim="pop" data-at="{at(0.18)}" data-out-at="{at(0.5)}" data-out="fade">SUBSCRIBE</div>',
-        f'<div class="sub-btn sub-done" data-anim="pop ring" data-at="{at(0.5)}">✓ SUBSCRIBED</div>',
-        f'<svg class="sub-cursor" width="72" height="90" viewBox="0 0 24 30" data-anim="up" data-at="{at(0.3)}" '
-        f'data-out-at="{at(0.78)}" data-out="fade"><path d="M3 2 L3 24 L8.6 18.6 L12.4 27.4 L16.2 25.8 L12.4 17 L20 17 Z" '
-        'fill="#f2f4f8" stroke="#090c12" stroke-width="1.6" stroke-linejoin="round"/></svg>',
-    ]
+        parts.append(f'<div class="sub-handle" data-anim="fade" data-at="{at(0.13)}">{esc(handle)}</div>')
+    # The button: red; pressed by the pointer it dips, shows the tick and stays red.
+    parts.append(
+        f'<div class="sub-btnbox" data-anim="press" data-at="{ats(t_sub - 0.12)}">'
+        f'<div class="sub-btn sub-on" data-anim="pop" data-at="{at(0.15)}" data-out-at="{ats(t_sub)}" data-out="fade">SUBSCRIBE</div>'
+        f'<div class="sub-btn sub-done" data-anim="pop ring" data-at="{ats(t_sub)}" data-sfx="click">✓ SUBSCRIBED</div>'
+        "</div>")
     if not full:
         parts += [
-            f'<div class="sub-chip" style="left:{x0}px" data-anim="pop" data-at="{at(0.22)}">'
-            + _sub_icon("like", 44, "#4c8dff", f' data-anim="pop ring" data-at="{at(0.28)}"') + "Like</div>",
-            f'<div class="sub-chip" style="left:{x0 + chip_w + 40}px" data-anim="pop" data-at="{at(0.58)}">'
-            + _sub_icon("bell", 44, "#f5b83d", f' data-anim="pop ring" data-at="{at(0.66)}" data-loop="pulse"')
-            + "Bell on</div>",
+            f'<div class="sub-chipbox" style="left:{x0}px" data-anim="press" data-at="{ats(t_like - 0.12)}">'
+            f'<div class="sub-chip" data-anim="pop" data-at="{at(0.19)}" data-out-at="{ats(t_like)}" data-out="fade">'
+            + _sub_icon("like", 44, "#8a94a6") + "Like</div>"
+            f'<div class="sub-chip sub-liked" data-anim="pop ring" data-at="{ats(t_like)}" data-sfx="click">'
+            + _sub_icon("like", 44, "#4c8dff") + "Liked</div></div>",
+            f'<div class="sub-chipbox" style="left:{x0 + chip_w + 40}px">'
+            f'<div class="sub-chip" data-anim="pop" data-at="{ats(t_sub + 0.14)}">'
+            + _sub_icon("bell", 44, "#f5b83d", f' data-anim="pop ring" data-at="{ats(t_sub + 0.22)}" data-loop="pulse"')
+            + "Bell on</div></div>",
         ]
-        # Sparks around the headline and the card.
-        for k, (dx, dy, size, color) in enumerate(((w - 30, 120, 34, "#f5b83d"), (-46, 330, 26, "#f2f4f8"),
-                                                   (w - 80, 492, 22, "#f2f4f8"), (w + 8, 800, 30, "#f5b83d"))):
-            if host == "right" and x0 + dx > 1040 - size:      # keep clear of her panel
-                dx = 1040 - size - x0
+    # The pointer: in from below to its first stop, then on to the Subscribe button.
+    arrow = ('<svg width="72" height="90" viewBox="0 0 24 30"><path d="M3 2 L3 24 L8.6 18.6 L12.4 27.4 L16.2 25.8 L12.4 17 L20 17 Z" '
+             'fill="#f2f4f8" stroke="#090c12" stroke-width="1.6" stroke-linejoin="round"/></svg>')
+    gone = ats(max(t_sub + 0.7, 0.92 * secs))
+    if full:
+        parts.append(f'<div class="sub-cur" style="left:{sub_xy[0] - 9}px; top:{sub_xy[1] - 6}px" data-anim="glide" data-move="-120,200" '
+                     f'data-at="{ats(t_sub - glide - 0.25)}" data-dur="{glide:.2f}" data-out-at="{gone}" data-out="fade">{arrow}</div>')
+    else:
+        parts.append(f'<div class="sub-cur" style="left:{like_xy[0] - 9}px; top:{like_xy[1] - 6}px" data-anim="glide" data-move="-140,210" '
+                     f'data-at="{ats(t_like - glide - 0.25)}" data-dur="{glide:.2f}" data-out-at="{gone}" data-out="fade">'
+                     f'<div data-anim="shift" data-move="{sub_xy[0] - like_xy[0]},{sub_xy[1] - like_xy[1]}" '
+                     f'data-at="{ats(t_like + 0.06 * secs)}" data-dur="{shift:.2f}">{arrow}</div></div>')
+        # Sparks at the panel's corners.
+        for k, (dx, dy, size, color) in enumerate(((w - 30, 126, 34, "#f5b83d"), (-20, 336, 26, "#f2f4f8"),
+                                                   (w - 80, 486, 22, "#f2f4f8"))):
             parts.append(f'<div class="sub-spark" style="left:{x0 + dx}px; top:{dy}px" data-anim="pop" '
                          f'data-at="{at(0.08 + 0.1 * k)}">' + _sub_icon("spark", size, color, ' data-loop="twinkle"') + "</div>")
     parts.append("</section>")
@@ -7754,7 +7843,10 @@ _CSS_BANNED = ("animation", "transition", "filter", "backdrop-filter", "box-shad
                "text-shadow", "-webkit-box-shadow", "-webkit-filter", "mask-image",
                "-webkit-mask-image", "behavior")
 ANIMS = {"rise", "words", "left", "right", "up", "down", "pop", "stamp", "fade", "zoom", "wipe", "type",
-         "wipe-up", "draw", "count", "ring"}
+         "wipe-up", "draw", "count", "ring",
+         # a button pressed (it dips and comes back), and a pointer that comes in to a place (glide) and
+         # goes on to the next one (shift), each from a data-move="dx,dy" offset
+         "press", "glide", "shift"}
 LOOPS = {"float", "spin", "pulse", "blink", "drift", "twinkle"}
 _NUM_RE = re.compile(r"^[+]?\d+(\.\d+)?$")
 
@@ -9241,6 +9333,9 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
                       "demos": demos or [],
                       "cinema": cinema,
                       "fx_keep": sorted(fx_keep),
+                      # (the channel card on the subscribe slide shows the channel's photo; the runtime lays it in)
+                      **({"channel_photo": channel_photo_uri()} if 'class="sub-av"' in (compiled.get("html") or "")
+                         and channel_photo_uri() else {}),
                       "mockups": mockups,
                       "bookends": _page_bookends(compiled, bookends, mode),
                       # Where the narration waits (the intro, video slides): the

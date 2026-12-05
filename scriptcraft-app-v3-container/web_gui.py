@@ -13401,7 +13401,46 @@ def _xv_subscribe_public(p) -> dict:
             "host_stale": bool(host.get("file")) and not ready,
             "pct": round(100 * at / total) if at is not None and total else None,
             "voiced": bool(rec and _xv._talk_ready(p, rec)), "default_text": _xv_subscribe_default_text(),
-            "target_pct": round(100 * _xv.SUBSCRIBE_AT)}
+            "target_pct": round(100 * _xv.SUBSCRIBE_AT),
+            # The channel's photo on its card (0: none, its initials show).
+            "photo": _xv_channel_photo_stamp()}
+
+
+def _xv_channel_photo_stamp() -> int:
+    try:
+        return int(_xv.channel_photo_path().stat().st_mtime)
+    except OSError:
+        return 0
+
+
+@app.route("/api/explainer/channel-photo", methods=["GET", "POST", "DELETE"])
+def explainer_channel_photo():
+    """The channel's photo, shown in the channel card of every video's subscribe slide."""
+    if request.method == "GET":
+        path = _xv.channel_photo_path()
+        if not path.is_file():
+            return jsonify({"success": False, "error": "No channel photo yet."}), 404
+        return send_file(path, conditional=True)
+    if request.method == "DELETE":
+        _xv.remove_channel_photo()
+        return jsonify({"success": True, "photo": 0})
+    import shutil
+    import tempfile
+    upload = request.files.get("file")
+    if upload is None or not upload.filename:
+        return jsonify({"success": False, "error": "Choose a picture."}), 400
+    suffix = Path(upload.filename).suffix.lower()
+    if suffix not in (".jpg", ".jpeg", ".png", ".webp"):
+        return jsonify({"success": False, "error": "Upload a JPG, PNG or WebP picture."}), 400
+    tmp = Path(tempfile.mkdtemp(prefix="xv-photo-")) / f"up{suffix}"
+    upload.save(tmp)
+    try:
+        _xv.save_channel_photo(tmp)
+    except ValueError as e:
+        return jsonify({"success": False, "error": str(e)}), 400
+    finally:
+        shutil.rmtree(tmp.parent, ignore_errors=True)
+    return jsonify({"success": True, "photo": _xv_channel_photo_stamp()})
 
 
 @app.route("/api/explainer/<pid>/insert", methods=["POST"])

@@ -109,9 +109,19 @@ def check_compile():
               ">If this is useful, please subscribe.</p>"):
         assert s in sec, s
     assert sec.count("data-t=") >= 4, "button, Subscribed, bell and cursor come in on its own clock"
-    assert "background: #ff1f3d" in sec and "\n}" not in sec and "white-space: nowrap" in sec, "every CSS rule survives"
+    # The button is red, before and after the press (user, 2026-12-04: "the subscribe button should be red").
+    assert "background: #ff0033" in sec and "background: #cc0029" in sec and "\n}" not in sec and "white-space: nowrap" in sec, \
+        "every CSS rule survives"
     assert 'data-hud="off"' in sec and "left: 330px; top: 540px; width: 1260px" in sec, "centred until her clip is made"
     assert ">AR<" in sec and "@AIwithRozChannel" in sec and "</svg>Like</div>" in sec and "Bell on" in sec
+    # One panel on the faded scene; a pointer presses Like, then Subscribe, each with a click.
+    assert 'class="slide kind-slide scene-back"' in sec and 'class="sub-panel"' in sec, "its words are on its own panel: the scene shows around it"
+    assert sec.count('data-sfx="click"') == 2 and "</svg>Liked</div>" in sec, "Like and Subscribe are both clicked, each with its sound"
+    like_t = float(re.search(r'class="sub-chip sub-liked"[^>]*data-t="([0-9.]+)"', sec).group(1))
+    sub_t = float(re.search(r'class="sub-btn sub-done"[^>]*data-t="([0-9.]+)"', sec).group(1))
+    assert g["wall0"] < like_t < sub_t < g["wall1"], ("Like first, then Subscribe, both while the slide is up", like_t, sub_t, g)
+    assert sec.count('data-anim="press"') == 2 and 'data-anim="glide"' in sec and 'data-anim="shift"' in sec and "data-move=" in sec
+    assert not [w for w in meta.get("warnings") or [] if "data-anim" in (w.get("msg") or "")], meta.get("warnings")
     assert rec["host"] == {"layout": "right", "frame": ""}, "her place is the right half by default"
     talks = xv.insert_audio_plan(p, comp, 0.0, comp["end"])
     assert len(talks) == 1 and abs(talks[0]["offset"] - (g["wall0"] + xv.INSERT_SLIDE_BEAT_IN)) < 1e-3, talks
@@ -145,7 +155,9 @@ def check_move_off(p, rec) -> None:
     sec = re.search(r'<section\b[^>]*id="' + rec["id"] + r'"[^>]*>[\s\S]*?</section>', p.compile()["html"]).group(0)
     assert ">Made<" in sec and "SUBSCRIBED" not in sec
     right = xv.subscribe_section("vi_abcdef12", xv.SUBSCRIBE_DEFAULT_TEXT, 3.0, "AI with Roz", host="right")
-    assert "left:120px; top:540px; width:920px" in right and "left:1084px" in right, "on the left half, a gold rule by her panel"
+    assert "left:120px; top:540px; width:920px" in right, "on the left half"
+    # Its panel ends where her panel begins (the panel's own edge stands between them; the gold rule is gone).
+    assert ".sub-panel { position:absolute; left:76px; top:92px; width:1008px" in right and "left:1084px" not in right
     lefts = [int(x) for x in re.findall(r"left:(\d+)px", right)]
     assert max(lefts) <= 1084, "nothing in her half"
     full = xv.subscribe_section("vi_abcdef12", xv.SUBSCRIBE_DEFAULT_TEXT, 3.0, "AI with Roz", host="full")
@@ -359,6 +371,93 @@ def check_page() -> None:
           "under its slide with 🎙️ Make the voice and ✕ Turn off")
 
 
+def check_photo_and_clicks() -> None:
+    """The channel's photo on the card, and the pointer pressing Like then Subscribe with a click each
+    (user, 2026-12-04: "use this photo where the logo shows AR ... show animation of the subscribe
+    button and like button being clicked with click sound")."""
+    import asyncio
+    import io
+    from PIL import Image
+    work = Path(tempfile.mkdtemp(prefix="sub-photo-"))
+    xv.remove_channel_photo()
+    assert xv.channel_photo_uri() == "", "no photo yet"
+    src = work / "wide.png"
+    Image.new("RGB", (300, 200), (20, 160, 90)).save(src)
+    saved = xv.save_channel_photo(src)
+    with Image.open(saved["file"]) as im:
+        assert im.size == (xv.CHANNEL_PHOTO_PX, xv.CHANNEL_PHOTO_PX), ("its middle square, one size", im.size)
+    uri = xv.channel_photo_uri()
+    assert uri.startswith("data:image/jpeg;base64,") and len(uri) > 400
+    try:
+        xv.save_channel_photo(work / "missing.png")
+        raise AssertionError("a file that is not a picture was taken")
+    except ValueError:
+        pass
+    secs = 5.0
+    html = xv.subscribe_section("sub1", xv.SUBSCRIBE_DEFAULT_TEXT, secs, channel="AI with Roz")
+    comp = xv.compile_composition(html, xv.talk_timeline(xv.SUBSCRIBE_DEFAULT_TEXT, secs), duration=secs + 0.6,
+                                  plan={"slides": [], "sections": []}, logos={}, values={}, logo_choices={}, host_on=False)
+    page_src = xv.page_html(comp, mode="render")
+    cfg = json.loads(page_src.split("window.__EXPLAINER = ", 1)[1].split(";</script>", 1)[0].replace("<\\/", "</"))
+    assert cfg.get("channel_photo") == uri, "the page gets the photo for the channel card"
+    plain = {**comp, "html": comp["html"].replace('class="sub-av"', 'class="sub-x"')}
+    assert "channel_photo" not in xv.page_html(plain, mode="render").split("window.__EXPLAINER = ", 1)[1].split(";</script>", 1)[0], \
+        "a video with no channel card does not carry it"
+    if not xv.find_chrome():
+        print("skip  the page's part of the photo and the clicks: no Chrome")
+        xv.remove_channel_photo()
+        return
+    page = work / "sub.html"
+    page.write_text(page_src, encoding="utf-8")
+    sec = re.search(r'<section\b[^>]*id="sub1"[^>]*>[\s\S]*?</section>', comp["html"]).group(0)
+    t_like = float(re.search(r'class="sub-chip sub-liked"[^>]*data-t="([0-9.]+)"', sec).group(1))
+    t_sub = float(re.search(r'class="sub-btn sub-done"[^>]*data-t="([0-9.]+)"', sec).group(1))
+    probe = """JSON.stringify((function () {
+        function box(q) { var e = document.querySelector(q); if (!e) return null; var r = e.getBoundingClientRect();
+            return { x: r.left + r.width / 2, y: r.top + r.height / 2, l: r.left, t: r.top, w: r.width, h: r.height, o: +getComputedStyle(e).opacity }; }
+        var av = document.querySelector('.sub-av');
+        return { av: av.classList.contains('has-photo') && /^url\\("data:image\\/jpeg/.test(av.style.backgroundImage),
+                 cur: box('.sub-cur svg'), liked: box('.sub-liked'), like: box('.sub-chipbox'), done: box('.sub-done'), on: box('.sub-on'),
+                 btn: box('.sub-btnbox'), press: (document.querySelector('.sub-btnbox').style.transform || ''),
+                 sfx: window.__xvSfx(), err: window.__err || '' };
+    })())"""
+
+    async def shoot():
+        out = []
+        async with xv._Chrome(*xv.find_chrome()) as ch:
+            await ch.open(page, 1.0, transparent=False)
+            for t in (t_like - 0.6, t_like + 0.25, t_sub - 0.04, t_sub + 0.5):
+                await ch.frame(t)
+                out.append(json.loads(await ch.evaluate(probe)))
+        return out
+    before, liked, pressing, done = asyncio.run(shoot())
+    for info in (before, liked, pressing, done):
+        assert not info["err"] and info["av"], info
+    # Two clicks, at the two presses.
+    clicks = [x["t"] for x in done["sfx"] if x["kind"] == "check"]
+    assert len(clicks) == 2 and abs(clicks[0] - t_like) < 0.01 and abs(clicks[1] - t_sub) < 0.01, (clicks, t_like, t_sub)
+    # Like: not yet, then on, with the pointer's tip on the chip.
+    assert before["liked"]["o"] < 0.05 and liked["liked"]["o"] > 0.9, (before["liked"], liked["liked"])
+    c, k = liked["cur"], liked["like"]
+    assert k["l"] < c["l"] + 9 < k["l"] + k["w"] and k["t"] < c["t"] + 6 < k["t"] + k["h"], ("the pointer is on Like", c, k)
+    # Subscribe: red and being pressed (it dips), then the tick; the pointer has gone on to it.
+    assert pressing["on"]["o"] > 0.9 and "scale(0.9" in pressing["press"], pressing
+    c, k = done["cur"], done["btn"]
+    assert done["done"]["o"] > 0.9 and done["on"]["o"] < 0.05, done
+    assert k["l"] < c["l"] + 9 < k["l"] + k["w"] and k["t"] < c["t"] + 6 < k["t"] + k["h"], ("the pointer is on Subscribe", c, k)
+    xv.remove_channel_photo()
+    assert xv.channel_photo_uri() == "" and "channel_photo" not in xv.page_html(comp, mode="render").split("window.__EXPLAINER = ", 1)[1][:400000].split(";</script>", 1)[0]
+    for app in tv.APPS if hasattr(tv, "APPS") else ("scriptcraft-app-v3", "scriptcraft-app-v3-container"):
+        root = Path(__file__).resolve().parents[2] / app
+        gui = (root / "web_gui.py").read_text(encoding="utf-8")
+        ui = (root / "templates" / "index.html").read_text(encoding="utf-8")
+        assert '@app.route("/api/explainer/channel-photo", methods=["GET", "POST", "DELETE"])' in gui and '"photo": _xv_channel_photo_stamp()' in gui, app
+        for needle in ("async function xvChannelPhoto(input)", "async function xvChannelPhotoRemove()", "(s.subscribe || {}).photo]"):
+            assert needle in ui, (app, needle)
+    print("ok    the channel's photo: its middle square kept for every video, on the card in place of the initials; "
+          "the pointer presses Like, then Subscribe (it dips, shows the tick, stays red), a click at each")
+
+
 def check_sync() -> None:
     for rel in ("explainer_video.py", "web_gui.py", "templates/index.html"):
         assert (ROOT / APPS[0] / rel).read_bytes() == (ROOT / APPS[1] / rel).read_bytes(), rel
@@ -371,5 +470,6 @@ if __name__ == "__main__":
     check_move_off(p, rec)
     check_routes()
     check_page()
+    check_photo_and_clicks()
     check_sync()
     print("PASS  the explainer asks viewers to subscribe about 25% in")
