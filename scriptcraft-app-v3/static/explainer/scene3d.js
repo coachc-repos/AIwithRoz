@@ -5845,6 +5845,27 @@
     // from where it stood. Everything is a function of the time alone, so every render worker draws
     // the same frame.
     var gfxEl = null, GFX = [], GFX_IN = 0.5, GFX_RUN = 1.3, GFX_OUT = 0.4, GFX_STEP = 0.55;
+    // Long enough to read (user, 2026-12-04, of a timeline card in a two-second hook scene: "this graphic barely
+    // is on screen long enough to read it"). A card is up for at least GFX_MIN seconds, and longer when it holds
+    // more words: the time it takes to build, a moment, and its words at about three a second. In a section too
+    // short for that it stays up over the sections that follow, until it has had its time, the 3D picture ends,
+    // or another card comes to its corner.
+    var GFX_MIN = 4.0;
+    function gfxStay(g) {
+        var D = g.data || {}, count = function (v) { return String(v == null ? '' : v).split(/\s+/).filter(Boolean).length; };
+        var n = count(g.title) + count(g.note), build = GFX_IN + 0.2;
+        if (g.kind === 'timeline') {
+            (D.stops || []).forEach(function (s) { n += count(s.when) + count(s.what); });
+            build += GFX_STEP * Math.max(0, (D.stops || []).length - 1);
+        } else if (g.kind === 'bars') {
+            (D.rows || []).forEach(function (r) { n += count(r.label) + 1; });
+            build += 0.16 * (D.rows || []).length + 0.9;
+        } else {
+            n += 2;
+            if (g.kind !== 'number') build += GFX_RUN;
+        }
+        return Math.max(GFX_MIN, build + 0.9 + n / 3.2);
+    }
     var GFX_ORDER = ['top-right', 'top-left', 'bottom-right', 'bottom-left'];
     function gfxNum(v, D) {
         var s = Math.abs(v).toFixed(D.dec || 0);
@@ -5943,6 +5964,24 @@
                 used[q.corner] = 1;
             });
         });
+        // When each card is up: from its words (a card that stayed up: from its section's start) to its section's
+        // end, or longer, over the sections that follow, when that is too soon to read it (see GFX_MIN).
+        GFX.forEach(function (q) {
+            var d = q.d, a0 = d.cutIn != null ? d.cutIn : d.sc.t0;
+            q.t0 = q.prev ? a0 : Math.max(a0, +q.g.t);
+            q.own1 = q.t1 = d.cutOut != null ? d.cutOut : d.sc.t1;
+            if (q.next) return;
+            var need = +q.g.t + gfxStay(q.g);
+            for (var x = d.joinOut; x && q.t1 < need - 0.05; x = x.joinOut) {
+                var x1 = x.cutOut != null ? x.cutOut : x.sc.t1, other = null;
+                (x.gfx || []).forEach(function (r) { if (r !== q && r.corner === q.corner && (!other || +r.g.t < +other.g.t)) other = r; });
+                if (other) {                                     // another card comes to this corner: this one goes just before it
+                    q.t1 = Math.max(q.t1, Math.min(need, (other.prev ? (x.cutIn != null ? x.cutIn : x.sc.t0) : +other.g.t) - 0.25));
+                    break;
+                }
+                q.t1 = Math.min(need, x1);
+            }
+        });
     }
     // Once, when a card first shows: its figure at its longest fits the card's width (a long count is set
     // smaller), and a timeline's dates have a column as wide as the longest of them ("November" and
@@ -6006,10 +6045,10 @@
         gfxBuild();
         if (!gfxEl) return;
         for (var i = 0; i < GFX.length; i++) {
-            var q = GFX[i], d = q.d, el = q.el;
-            var a0 = d.cutIn != null ? d.cutIn : d.sc.t0, t1 = d.cutOut != null ? d.cutOut : d.sc.t1;
-            var t0 = q.prev ? a0 : Math.max(a0, +q.g.t), a = 0;
-            if (cur && t >= t0 && t < t1) {
+            var q = GFX[i], el = q.el, t0 = q.t0, t1 = q.t1, a = 0;
+            // (while it stays up over a later section it sits in that section's picture; not where a part there covers its corner)
+            var d = cur && t >= q.own1 ? cur.d : q.d;
+            if (cur && t >= t0 && t < t1 && !(d !== q.d && gfxCovered(d, q.corner))) {
                 var world = cur.w == null ? 1 : clamp((cur.w - 0.3) / 0.4, 0, 1);
                 a = (q.prev ? 1 : gfxOut((t - t0) / GFX_IN)) * (q.next ? 1 : 1 - ease(t, t1 - GFX_OUT, t1 - 0.04)) * world * (1 - FX_VEIL);
             }
@@ -6029,6 +6068,47 @@
             el.style.transform = 'translate(' + (r[0] + slip).toFixed(1) + 'px,' + r[1].toFixed(1) + 'px)';
         }
     }
+    // 🔊 The cards' sounds (user, 2026-12-04: "when using the counters, meters, etc or any of the graphics use the
+    // sound effects we were using for counting"): the soft tick and the crisp click that the slides' lists and
+    // checkmarks have. A count ticks as its figure runs (a tick for each step it shows, a dozen at most) and
+    // clicks as it lands on its figure; a dial and a bar the same; a bar chart ticks as each bar starts to grow;
+    // a timeline ticks as each date comes on, and clicks on the last; a fixed number clicks once. Worked out
+    // from the scenes' data alone ([{t, kind: 'item' | 'check'}]), so the render, which lists the sounds
+    // before it draws a frame, and the preview play the same ones (runtime.js __xvSfx takes them in).
+    window.__s3dSfx = function () {
+        var out = [], list = (film.scenes || []).slice().sort(function (a, b) { return a.t0 - b.t0; });
+        list.forEach(function (sc, si) {
+            var before = si && Math.abs(sc.t0 - list[si - 1].t1) < 0.25 ? list[si - 1] : null;
+            (sc.overlays || []).forEach(function (g) {
+                if (!g || !g.data) return;
+                var D = g.data, P = null, t0 = +g.t + 0.2, end = sc.t1 - 0.15;
+                if (before) (before.overlays || []).forEach(function (q) { if (q && q.data && q.key === g.key && q.kind === g.kind) P = q.data; });
+                var add = function (t, kind) { if (t < end) out.push({ t: +t.toFixed(3), kind: kind }); };
+                // A figure that runs from -> to: a tick as it shows each step (it is rounded, so half a step
+                // before the step is reached), a click as it shows the figure itself.
+                var run = function (from, to, dec) {
+                    var span = Math.abs(to - from), unit = Math.pow(10, -(dec || 0));
+                    if (!(span > 0)) return;
+                    var steps = Math.min(12, Math.max(1, Math.round(span / unit)));
+                    for (var k = 1; k <= steps; k++) {
+                        var p = clamp((k / steps * span - unit / 2) / span, 0, 1);
+                        add(t0 + GFX_RUN * (1 - Math.pow(1 - p, 1 / 3)), k === steps ? 'check' : 'item');
+                    }
+                };
+                if (g.kind === 'counter' || g.kind === 'money') run(P && !D.set ? +P.to : +D.from, +D.to, D.dec);
+                else if (g.kind === 'meter' || g.kind === 'progress') run(P ? +P.value : 0, +D.value, D.dec);
+                else if (g.kind === 'number') { if (!P) add(+g.t + 0.15, 'check'); }
+                else if (g.kind === 'bars') (D.rows || []).forEach(function (r, i) { add(t0 + 0.16 * i, 'item'); });
+                else if (g.kind === 'timeline') {
+                    var stops = D.stops || [], had = P ? Math.min((P.stops || []).length, stops.length) : 0;
+                    stops.forEach(function (s2, i) {
+                        if (i >= had) add(t0 + GFX_STEP * (i - had + (had ? 1 : 0)), i === stops.length - 1 ? 'check' : 'item');
+                    });
+                }
+            });
+        });
+        return out.sort(function (a, b) { return a.t - b.t; });
+    };
     // For the checks: every card as it is now.
     window.__s3dGfx = function () {
         return GFX.map(function (q) {
@@ -6036,6 +6116,7 @@
                      text: q.n ? q.n.textContent : '', fill: q.fills.map(function (f) { return +f.getAttribute('width'); }),
                      arc: q.arc ? parseFloat(q.arc.getAttribute('stroke-dasharray')) : null,
                      on: q.stops.filter(function (s) { return /\bon\b/.test(s.className); }).length, stays: !!q.next, stayed: !!q.prev,
+                     t0: Math.round(q.t0 * 1000) / 1000, t1: Math.round(q.t1 * 1000) / 1000, own1: Math.round(q.own1 * 1000) / 1000,
                      // (is any of its words cut off: a date wider than its column, a figure wider than the card)
                      cut: q.stops.some(function (s) { return s.firstChild.scrollWidth > s.firstChild.clientWidth + 1; })
                          || !!(q.val && q.val.scrollWidth > q.val.clientWidth + 1) };

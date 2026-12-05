@@ -198,6 +198,72 @@ def check_blur(base: str, work: Path) -> None:
     print(f"ok    blur: {sorted(first)} blurred on a fresh page; new text blurred before the next paint; off for your turn")
 
 
+def check_cursor(base: str, work: Path) -> None:
+    """The drawn cursor is on camera only for a click or for something worth pointing at (user, 2026-12-04: "can
+    we get rid of the cursors on these demos unless there is a click of a button or something worth pointing to and
+    then the click should have a small special effect to show it clicked")."""
+    shown = "getComputedStyle(document.getElementById('__sc_cursor')).opacity"
+
+    async def go():
+        br = xd.ENGINE.get_browser(headless=True, profile=work / "profile")
+        page = await br.new_page()
+        await page.call("Page.navigate", {"url": base + "/profile"})
+        for _ in range(50):
+            if await page.evaluate("document.readyState") == "complete":
+                break
+            await xd.asyncio.sleep(0.05)
+        await page.overlay()
+        out = {"start": await page.evaluate(shown), "on0": page.cursor_on}
+        # A click: it comes in beside the target (not from wherever it last was), glides onto it, clicks.
+        page.cursor = (1500.0, 900.0)
+        asked = []
+        real = page.evaluate
+
+        async def spy(js, *a, **k):
+            asked.append(js)
+            return await real(js, *a, **k)
+        page.evaluate = spy
+        await page.click_at(400.0, 300.0, [360.0, 280.0, 80.0, 40.0])
+        page.evaluate = real
+        out["lead"] = next(js for js in asked if "show(true)" in js)
+        out["at"], out["on1"] = page.cursor, page.cursor_on
+        out["during"] = await page.evaluate(shown)
+        out["effect"] = await page.evaluate("[document.querySelectorAll('.__sc_ripple').length, document.querySelectorAll('.__sc_flash').length,"
+                                            " document.getElementById('__sc_cursor').classList.contains('press')]")
+        await page.ring_off()
+        await page.hide_cursor(xd.CURSOR_STAY)
+        await xd.asyncio.sleep(0.35)
+        out["after"], out["on2"] = await page.evaluate(shown), page.cursor_on
+        # Pointing: the cursor and a ring for a moment, no click, then both go.
+        task = xd.asyncio.ensure_future(page.point_at(900.0, 500.0, [860.0, 480.0, 80.0, 40.0]))
+        await xd.asyncio.sleep(0.25 + xd.POINT_HOLD / 2)
+        out["pointing"] = await page.evaluate("[" + shown + ", getComputedStyle(document.getElementById('__sc_ring')).opacity]")
+        await task
+        await xd.asyncio.sleep(0.35)
+        out["pointed"] = await page.evaluate("[" + shown + ", getComputedStyle(document.getElementById('__sc_ring')).opacity]")
+        return out
+    out = xd.ENGINE.submit(go()).result(timeout=90)
+    assert out["start"] == "0" and out["on0"] is False, ("hidden until something is clicked or pointed at", out)
+    # It came in CURSOR_LEAD from the target, on the side it last was, not from across the page.
+    import re as _re
+    sx, sy = map(float, _re.search(r"move\(([\d.]+),([\d.]+),0\)", out["lead"]).groups())
+    assert abs(((sx - 400) ** 2 + (sy - 300) ** 2) ** 0.5 - xd.CURSOR_LEAD) < 1.0 and sx > 400 and sy > 300, (sx, sy)
+    assert out["at"] == (400.0, 300.0) and out["on1"] is True and float(out["during"]) > 0.9, out
+    assert out["effect"][0] == 2 and out["effect"][1] == 1, ("the click's effect: a flash and two rings from the tip", out["effect"])
+    assert out["after"] == "0" and out["on2"] is False, ("it fades after the click", out)
+    assert float(out["pointing"][0]) > 0.9 and float(out["pointing"][1]) > 0.9 and out["pointed"] == ["0", "0"], out
+    names = [t["name"] for t in xd.TOOLS]
+    assert "point" in names and names.index("point") == names.index("type_text") + 1
+    assert "No cursor is on camera unless you click or point" in xd.AGENT_PROMPT
+    src = (ROOT / APPS[0] / "explainer_demo.py").read_text(encoding="utf-8")
+    for needle in ("#__sc_cursor.on{opacity:1}", "#__sc_cursor.press svg{transform:scale(.78)}", ".__sc_flash{",
+                   "await page.hide_cursor(0.25)            # (no cursor over the words while they are typed)",
+                   'if a.get("tool") in ("click", "type_text", "point"):', 'self._event("focus", i, box, label)'):
+        assert needle in src, needle
+    print("ok    cursor: hidden until a click or a point; it comes in beside its target, the click presses, flashes and "
+          "ripples, then it fades; pointing shows it with a ring for a moment and takes both away")
+
+
 def check_route(base: str, work: Path) -> None:
     """The Demo tab's route: plan, edit, record with the controls, and the clips land on the slides."""
     os.environ.setdefault("SCRIPT_ARTIFACTS_BLOB_CONTAINER", "")
@@ -413,6 +479,7 @@ def main() -> None:
     assert abs(ztrack[-1][2] - fy) < abs(ztrack[0][2] - fy) + 1, "pans toward what appeared"
     check_replay(run, work, fake)
     check_blur(base, work)
+    check_cursor(base, work)
     xd.ENGINE.submit(xd.ENGINE.browser.close()).result(timeout=30)
     check_route(base, work)
     print(f"ok    {len(frames)} frames, {len(events)} actions, run {rec['duration']:.1f} s on the clock; "

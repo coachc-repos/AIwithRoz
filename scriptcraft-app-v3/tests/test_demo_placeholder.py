@@ -36,8 +36,9 @@ def main() -> None:
     assert "if not sid or not note or sid in taken or never_a_demo(s):" in src
     assert 'if c.get("status") == "placeholder" and c.get("source") == "demo" and c.get("slide") in stale]' in src
     demo = (ROOT / APPS[0] / "explainer_demo.py").read_text(encoding="utf-8")
-    assert "await asyncio.sleep(RING_HOLD)\n                await page.ring_off()\n                await page.settle(SETTLE_MAX)" in demo, \
-        "the click ring goes off before the page settles (it sat over the next page's text)"
+    assert ("await asyncio.sleep(RING_HOLD)\n                await page.ring_off()\n                await page.hide_cursor(CURSOR_STAY)\n"
+            "                await page.settle(SETTLE_MAX)") in demo, \
+        "the click ring goes off before the page settles (it sat over the next page's text); then the cursor fades"
     assert 'title=after.get("title") or ""' in demo and 'ev["title"] = str(title)[:120]' in demo
     # A recording made before this fix: where a click's ring overstays, its clips made again show the first clean picture instead.
     import explainer_demo as xd

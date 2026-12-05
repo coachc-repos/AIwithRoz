@@ -2686,6 +2686,9 @@
                 if (kind) out.push({ t: +it.t.toFixed(3), kind: kind });
             });
         });
+        // A 3D scene's corner graphics tick and click too (scene3d.js __s3dSfx): a count as it runs and lands,
+        // bars as they grow, dates as they come on (user, 2026-12-04).
+        try { (window.__s3dSfx ? window.__s3dSfx() : []).forEach(function (x) { out.push(x); }); } catch (e) {}
         out.sort(function (a, b) { return a.t - b.t; });
         // Two within 80 ms are one sound (a check wins). Keystrokes are their own.
         var merged = [];

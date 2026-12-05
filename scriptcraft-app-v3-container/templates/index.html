@@ -17955,12 +17955,28 @@ Thank you for watching!`;
             const h = Math.round(w * 9 / 16);
             let svg = '<svg viewBox="0 0 1920 1080" width="' + w + '" height="' + h + '" style="display:block;" aria-hidden="true">'
                 + '<rect x="0" y="0" width="1920" height="1080" rx="40" fill="#0b1220" stroke="#334155" stroke-width="12"/>';
+            const names = [];
             _xvArrangeParts(m).forEach(p => {
                 if (!p.box) return;
                 const c = _XV_PART[p.part].color, [x, y, bw, bh] = p.box;
                 svg += '<rect x="' + x + '" y="' + y + '" width="' + bw + '" height="' + bh + '" rx="24" fill="' + c + '" fill-opacity="' + (p.part === 'slide' ? 0.28 : 0.6)
                     + '" stroke="' + c + '" stroke-width="10"/>';
-                if (w >= 200) svg += '<text x="' + (x + bw / 2) + '" y="' + (y + bh / 2 + 40) + '" text-anchor="middle" font-size="' + Math.min(120, Math.max(70, bw / 7)) + '" fill="#f8fafc" font-weight="700">' + _XV_PART[p.part].name + '</text>';
+                if (w >= 200) names.push({ x: x + bw / 2, y: y + bh / 2, size: Math.min(120, Math.max(70, bw / 7)), name: _XV_PART[p.part].name });
+            });
+            // Two parts in the same place (the presenter over the whole slide) had their names one on top of the
+            // other (user, 2026-12-04: "the scene editor has two labels on top of each other"). Names that would
+            // touch are set one under the other, around the middle they share; all names are drawn over all boxes.
+            const half = t => t.name.length * t.size * 0.3, groups = [];
+            names.forEach(t => {
+                const g = groups.find(g => g.some(o => Math.abs(o.x - t.x) < half(o) + half(t) && Math.abs(o.y - t.y) < Math.max(o.size, t.size) * 1.1));
+                if (g) g.push(t); else groups.push([t]);
+            });
+            groups.forEach(g => {
+                const line = Math.max(...g.map(t => t.size)) * 1.15, cy = g.reduce((a, t) => a + t.y, 0) / g.length;
+                g.forEach((t, i) => {
+                    svg += '<text x="' + t.x + '" y="' + Math.round(cy + (i - (g.length - 1) / 2) * line + t.size * 0.35) + '" text-anchor="middle" font-size="' + t.size
+                        + '" fill="#f8fafc" font-weight="700" paint-order="stroke" stroke="#0b1220" stroke-opacity="0.55" stroke-width="10">' + t.name + '</text>';
+                });
             });
             return svg + '</svg>';
         }

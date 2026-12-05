@@ -347,9 +347,45 @@ def check_sources() -> None:
     print("ok    the container copy matches")
 
 
+def check_map_names() -> None:
+    """The scene editor's map: two parts in the same place have their names one under the other (user,
+    2026-12-04: "the scene editor has two labels on top of each other": "Presenter" lay on "Slide")."""
+    import shutil
+    import subprocess
+    src = (ROOT / APPS[0] / "templates" / "index.html").read_text(encoding="utf-8")
+    a, b = src.index("        function _xvArrangeMap(m, w) {"), src.index("        // One spot as a small frame with the spot filled.")
+    assert "Names that would" in src[a:b] and "touch are set one under the other" in src[a:b]
+    if not shutil.which("node"):
+        print("skip  the editor map's names: no node")
+        return
+    js = """
+const _XV_PART = { host: {color: '#a78bfa', name: 'Presenter'}, slide: {color: '#f5b83d', name: 'Slide'}, clip: {color: '#4c8dff', name: 'Clip'} };
+let PARTS = [];
+function _xvArrangeParts(m) { return PARTS; }
+""" + src[a:b] + """
+const names = svg => [...svg.matchAll(/<text x="([\\d.]+)" y="([\\d.]+)"[^>]*font-size="([\\d.]+)"[^>]*>([^<]+)</g)].map(q => [q[4], +q[1], +q[2], +q[3]]);
+const out = {};
+PARTS = [{part: 'slide', box: [0, 0, 1920, 1080]}, {part: 'host', box: [0, 0, 1920, 1080]}];
+out.same = names(_xvArrangeMap({}, 300));
+PARTS = [{part: 'slide', box: [0, 0, 960, 1080]}, {part: 'host', box: [960, 0, 960, 1080]}, {part: 'clip', box: [1320, 56, 544, 306]}];
+out.apart = names(_xvArrangeMap({}, 300));
+out.small = _xvArrangeMap({}, 50).includes('<text');
+console.log(JSON.stringify(out));
+"""
+    got = json.loads(subprocess.run(["node", "-e", js], capture_output=True, text=True, timeout=60).stdout)
+    (n1, x1, y1, f1), (n2, x2, y2, f2) = got["same"]
+    assert {n1, n2} == {"Slide", "Presenter"} and x1 == x2 == 960 and abs(y2 - y1) >= max(f1, f2), ("one under the other", got["same"])
+    assert abs((y1 + y2) / 2 - (540 + 0.35 * f1)) < 4, ("around the middle they share", got["same"])
+    apart = {n: (x, y) for n, x, y, _f in got["apart"]}
+    assert apart["Slide"][0] == 480 and apart["Presenter"][0] == 1440 and apart["Clip"][1] < 300, ("names apart stay in their own boxes", apart)
+    assert got["small"] is False, "the small map on a row has no names"
+    print("ok    the editor's map: names of parts in the same place stand one under the other; others stay in their boxes")
+
+
 if __name__ == "__main__":
     check_geometry()
     check_arrangement()
     check_routes_and_page()
     check_sources()
+    check_map_names()
     print("PASS  spots")

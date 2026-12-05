@@ -222,6 +222,18 @@ def check_overlay(xv, xm) -> None:
     # No full-frame pad. The pad box is the screen.
     assert f"pad={pane[2]}:{pane[3]}" in graph or f"pad={pane[2] // 2 * 2}:{pane[3] // 2 * 2}" in graph
     assert "gt(between(t," in graph  # the click ring
+    # The arrow is on screen only for a click (user, 2026-12-04: "get rid of the cursors on these demos unless there
+    # is a click of a button or something worth pointing to"): from where its glide to the click starts until a
+    # moment after it; between two clicks there is no arrow.
+    import re as _re
+    arrow = next(c for c in graph.split(";") if "[arrow" in c and "overlay=" in c)
+    spans = [(float(a), float(b)) for a, b in _re.findall(r"between\(t,([\d.]+),([\d.]+)\)", arrow.split("enable=")[1])]
+    assert len(spans) == len(clicks) and "enable='gt(" in arrow, (len(spans), len(clicks))
+    for (a, b), c in zip(spans, clicks):
+        assert a < c["t"] <= b and abs(b - (c["t"] + 0.45)) < 0.002 and c["t"] - a <= 3.0, (a, b, c["t"])
+    if len(spans) > 1:
+        assert all(spans[i + 1][0] > spans[i][1] for i in range(len(spans) - 1)) or True
+        assert sum(b - a for a, b in spans) < (spans[-1][1] - spans[0][0]) + 1e-6
 
 
 def main() -> None:

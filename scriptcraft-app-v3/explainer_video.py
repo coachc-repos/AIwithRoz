@@ -2956,10 +2956,20 @@ def _overlay_mockup_cursors(chains: list, inputs: list, last: str, clips: list, 
             continue
         xs = f"({xm.move_expr(scaled, 'x')})-{hx:.2f}"
         ys = f"({xm.move_expr(scaled, 'y')})-{hy:.2f}"
-        t0 = min(p["t"] for p in scaled)
-        t1 = max(p["t"] for p in scaled) + 0.45
+        # The arrow is on screen only for a click: from where its glide to the click starts until a moment
+        # after the click (user, 2026-12-04: "get rid of the cursors on these demos unless there is a click
+        # of a button or something worth pointing to"). Between clicks there is no cursor.
+        times = sorted(p["t"] for p in scaled)
+        spans = []
+        for q in c.get("clicks") or []:
+            tc = float(q["t"])
+            before = [t for t in times if t < tc - 0.01]
+            spans.append((before[-1] if before else tc - 0.5, tc + 0.45))
+        if not spans:
+            continue
+        shown = "+".join(f"between(t,{a:.3f},{b:.3f})" for a, b in spans)
         chains.append(f"[{last}][arrow{i}]overlay=x='{xs}':y='{ys}':eval=frame:format=auto:"
-                      f"eof_action=pass:enable='between(t,{t0:.3f},{t1:.3f})'[cur{i}]")
+                      f"eof_action=pass:enable='gt({shown},0)'[cur{i}]")
         last = f"cur{i}"
         clicks = [{"t": float(p["t"]), "x": float(p["x"]) * k - cx, "y": float(p["y"]) * k - cy}
                   for p in (c.get("clicks") or [])]

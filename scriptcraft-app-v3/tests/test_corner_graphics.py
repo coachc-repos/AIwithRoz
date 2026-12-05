@@ -135,12 +135,14 @@ def check_app() -> None:
                    "updateGfx(t, cur);",
                    # the same card in the next section stays up; its count goes on from where it stood
                    "if (nx) { q.next = nx; nx.prev = q; }", "var from = P && !D.set ? +P.to : +D.from;",
-                   "world * (1 - FX_VEIL);", "function gfxFit(q) {",
+                   "world * (1 - FX_VEIL);", "function gfxFit(q) {", "var GFX_MIN = 4.0;", "function gfxStay(g) {",
+                   "window.__s3dSfx = function () {",
                    "q.el.style.setProperty('--when', Math.min(190, Math.ceil(wide) + 10) + 'px');"):
         assert needle in js, needle
     ui = (ROOT / APPS[0] / "templates" / "index.html").read_text(encoding="utf-8")
     assert "“Add a counter top right that goes to 40% when I say forty percent”" in ui
-    for name in ("explainer_scenes3d.py", "explainer_video.py", "explainer_styles.py", "templates/index.html", "static/explainer/scene3d.js"):
+    for name in ("explainer_scenes3d.py", "explainer_video.py", "explainer_styles.py", "templates/index.html", "static/explainer/scene3d.js",
+                 "static/explainer/runtime.js"):
         assert (ROOT / APPS[0] / name).read_bytes() == (ROOT / APPS[1] / name).read_bytes(), name
     print("ok    the app: the stage builds, places and moves the cards; the Revise box shows a card as an example; both apps the same")
 
@@ -179,10 +181,27 @@ def check_render() -> None:
                 if name == "done":
                     png = shot
                 got[name] = json.loads(await ch.evaluate("JSON.stringify({err: window.__err || '', g: window.__s3dGfx()})"))
+            got["sounds"] = json.loads(await ch.evaluate("JSON.stringify({err: '', own: window.__s3dSfx(), all: window.__xvSfx()})"))
             return got, png
     got, png = asyncio.run(go())
     assert not any(v["err"] for v in got.values()), [v["err"] for v in got.values()]
     card = lambda name, scene, key: next(q for q in got[name]["g"] if q["scene"] == scene and q["key"] == key)     # noqa: E731
+    # 🔊 Their sounds (user, 2026-12-04: "when using the counters, meters, etc or any of the graphics use the sound effects
+    # we were using for counting"): the slides' own soft tick and crisp click. The count from 12 to 40 ticks as it
+    # runs (a dozen steps at most) and clicks once, as it shows 40; the same card ticks on from 40 to 90 in the next
+    # section; each bar ticks as it starts to grow. The page hands them to the render and the preview with its other sounds.
+    own, heard = got.pop("sounds")["own"], None
+    run2 = [x for x in own if g2["t"] + 0.15 < x["t"] < g2["t"] + 1.6]
+    assert [x["kind"] for x in run2] == ["item"] * 11 + ["check"], [x["kind"] for x in run2]
+    assert run2 == sorted(run2, key=lambda x: x["t"]) and g2["t"] + 0.9 < run2[-1]["t"] < g2["t"] + 1.5, run2[-1]
+    assert run2[1]["t"] - run2[0]["t"] < run2[-1]["t"] - run2[-2]["t"], "fast at first, slower as it lands"
+    run3 = [x for x in own if g3["t"] + 0.15 < x["t"] < g3["t"] + 1.6 and x["kind"] == "check"]
+    assert len(run3) == 1, ("the count that goes on clicks as it lands on 90", run3)
+    bars_t = s3["overlays"][1]["t"] + 0.2
+    ticks = [x for x in own if x["kind"] == "item" and any(abs(x["t"] - (bars_t + 0.16 * i)) < 0.002 for i in range(3))]
+    assert len(ticks) >= 3, ("a tick as each of the three bars starts to grow", ticks)
+    js = (ROOT / APPS[0] / "static" / "explainer" / "runtime.js").read_text(encoding="utf-8")
+    assert "(window.__s3dSfx ? window.__s3dSfx() : []).forEach(function (x) { out.push(x); });" in js
     # It comes in on its words, from its side, in a corner nothing covers (the upper right is taken on s02).
     assert card("before", "s02", "share")["a"] == 0 and 0 < card("in", "s02", "share")["a"] < 1
     done = card("done", "s02", "share")
@@ -233,6 +252,39 @@ def check_render() -> None:
     cards = {q["key"]: q for q in asyncio.run(long())}
     assert cards["dates"]["a"] == 1 and cards["dates"]["on"] == 2 and not cards["dates"]["cut"], cards["dates"]
     assert cards["big"]["text"] == "1,234,567,890" and not cards["big"]["cut"], cards["big"]
+    # Long enough to read (user, 2026-12-04, of a card in a two-second scene: "this graphic barely is on screen long
+    # enough to read it"). A card whose own section ends too soon stays up over the sections that follow, four seconds
+    # at least and longer for more words; it goes just before another card comes to its corner.
+    stays = {}
+    for name, later in (("alone", []), ("crowded", [ov("next", "number", "#1", "Rank", "+1.5")])):
+        p = tr._project()
+        p.data["scenes3d"]["s01"]["spec"] = tr.stored(tr.spec([tr.o("sign", "sign", 0, 0.5, 1.0, "MARKETS")], "intro", overlays=[
+            ov("late", "timeline", "November: Planned start | January: New start", "Pre-training start", "+3.0", note="At least six weeks, can be extended")]))
+        p.data["scenes3d"]["s02"]["spec"] = tr.stored(tr.spec(tr.things()[:2], overlays=later))
+        comp = p.compile()
+        sc = s3d.payload(p, comp)
+        pg = folder / f"stay-{name}.html"
+        pg.write_text(xv.page_html(comp, mode="render", film_look="model-world", words=p.words, scenes3d=sc), encoding="utf-8")
+        s1 = next(x for x in sc if x["id"] == "s01")
+        g1 = s1["overlays"][0]
+
+        async def read(pg=pg, g1=g1, s1=s1):
+            exe, hn = xv.find_chrome()
+            async with xv._Chrome(exe, hn) as ch:
+                await ch.open(pg, 1.0)
+                out = {}
+                for key, t in (("own", s1["t1"] - 0.05), ("after", s1["t1"] + 1.0)):
+                    await ch.frame(t)
+                    out[key] = [q for q in json.loads(await ch.evaluate("JSON.stringify(window.__s3dGfx())")) if q["key"] == "late"][0]
+                return out
+        stays[name] = (asyncio.run(read()), g1, s1)
+    got1, g1, s1 = stays["alone"]
+    assert s1["t1"] - g1["t"] < 1.5, "its own section ends a second after it comes"
+    assert got1["after"]["a"] == 1 and got1["after"]["own1"] == round(s1["t1"], 3), ("still up a second into the next section", got1["after"])
+    assert got1["after"]["t1"] - g1["t"] >= 4.0 and got1["after"]["t1"] - g1["t"] > 5.5, ("a card with many words gets more than the least", got1["after"])
+    got2, g1, s1 = stays["crowded"]
+    nxt = next(x for x in s3d.payload(tr._project(), tr._project().compile()) if x["id"] == "s02")["t0"] + 1.5
+    assert abs(got2["after"]["t1"] - (nxt - 0.25)) < 0.02 and got2["after"]["t1"] > s1["t1"], ("it goes just before the next card comes to its corner", got2["after"], nxt)
     print("ok    a real page: a card comes in on its words in a free corner, its count runs up and lands on the figure, the same "
           "card stays up into the next section and goes on, bars grow to their shares in the corner asked for, cards leave "
           "with their section; each is a solid plaque over the scene")
