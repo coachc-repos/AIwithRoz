@@ -581,9 +581,51 @@ def summary(project, n: Optional[int] = None) -> dict:
             "ids": status, "picks": {k: v for k, v in picks_of(project).items() if k in status},
             # ↺ Undo 3D edit: the scenes the last Revise with Claude changed, while it can still be put back.
             "undo": undo_info(project),
+            # The people in the built scenes whose own model is not made yet (a stand-in shows).
+            "people_missing": people_missing(project),
             # When a description last changed (an edit keeps the counts): the preview reloads on it.
             "stamp": round(max([float((project.data.get("scenes3d") or {}).get(k, {}).get("made") or 0)
-                                for k in status] or [0.0]), 3)}
+                                for k in status] + [float(project.data.get("scenes3d_models_at") or 0)]), 3)}
+
+
+def people_missing(project) -> list:
+    """The people in this video's built 3D scenes whose own model is not made yet (a stand-in shows):
+    their names, each once."""
+    if _xv().project_look(project) != MODEL_WORLD:
+        return []
+    out, seen = [], set()
+    for rec in (project.data.get("scenes3d") or {}).values():
+        spec = (rec or {}).get("spec") if isinstance(rec, dict) else None
+        for o in (typeset(spec).get("objects") if spec else None) or []:
+            name = o.get("text") or ""
+            if o.get("kind") != "model" or not _m3d().is_person(name) or name in seen:
+                continue
+            seen.add(name)
+            got = _m3d().models_for([o]).get(_m3d().key_of(name))
+            if not _m3d().person_ok(got):
+                out.append(_m3d().person_parts(name)[0] or name)
+    return out
+
+
+def make_models(project, client, cancel=None, status: Callable = lambda *a, **k: None,
+                log: Callable = lambda *a, **k: None) -> dict:
+    """Make the models the built 3D scenes use that the library does not have (a named person whose
+    own figure is not made yet). No scene is written again: Meshy makes each model once."""
+    mw = _xv().project_look(project) == MODEL_WORLD
+    specs = [typeset(rec["spec"]) if mw else rec["spec"]
+             for rec in (project.data.get("scenes3d") or {}).values() if isinstance(rec, dict) and rec.get("spec")]
+    res = _build_models(project, client, specs, status, log, cancel)
+    with project.lock:
+        project.data["scenes3d_models_at"] = time.time()          # (the preview reloads: see summary()["stamp"])
+    project.save()
+    left = people_missing(project)
+    msg = (f"{len(res.get('made') or [])} 3D model(s) made: {', '.join(res.get('made') or [])[:200]}." if res.get("made")
+           else "No new 3D model was made.")
+    if res.get("failed"):
+        msg += f" Not made: {', '.join(res['failed'])[:160]}."
+    if left:
+        msg += f" Still a stand-in: {', '.join(left)[:160]}."
+    return {**summary(project), "message": msg}
 
 
 def clean_props(props) -> list:
@@ -809,6 +851,15 @@ def modelize(spec: dict) -> dict:
         if base:
             label = o.get("label") or (o.get("text") or "")[:28]
             o = {**o, "kind": "model", "text": base, "label": label, "color": ""}
+        elif o.get("kind") == "model":
+            # A named person the writer described ("Full Name: how they look"): the channel keeps that look,
+            # so the same person is the same figure in every scene and every video.
+            who, look = _m3d().person_parts(o.get("text") or "")
+            if who:
+                _m3d().save_person(who, look)
+                kept = _m3d().person_text(who)
+                if kept:
+                    o = {**o, "text": kept, "label": o.get("label") or who}
         objs.append(o)
     return typeset({**spec, "objects": objs})
 
@@ -867,6 +918,15 @@ def typeset(spec: dict) -> dict:
         kind, name, label = o.get("kind"), str(o.get("text") or ""), str(o.get("label") or "")
         if kind == "document":
             o = {**o, "kind": "sheet", "text": (name or label or "Report")[:90]}
+        elif kind == "model" and name and _m3d().is_person(name):
+            # A person stays a person (never a printed thing). One with a generic name whose label names
+            # someone the channel has a look for is that person's own model ("a lab leader in a dark suit"
+            # labelled "Dario Amodei" was a grey office block, user 2026-12-04).
+            if not _m3d().person_parts(name)[0]:
+                # (its key names them where it has no label: the writer labels a person once, then carries the key)
+                own = _m3d().person_text(label) or _m3d().person_text(str(o.get("key") or ""))
+                if own:
+                    o = {**o, "text": own}
         elif kind == "model" and name and not _ON_SCREEN.search(name):
             quoted = [m.strip() for m in _QUOTED.findall(name) if m.strip()]
             if _IS_NEWS.search(name):
@@ -907,7 +967,7 @@ _FOLLOW_MODEL_WORLD = ("Sections that follow each other in the same place are be
 _MODEL_WORLD = """MODEL WORLD (this video's look): EVERY PHYSICAL THING IS A MODEL
 - Every object that is a thing (a device, a vehicle, a building, furniture, a person, a robot, money, a document) is kind model, with text naming exactly that thing. No kit stand-ins next to them: kit kinds are only for graphics (plate for a number, sign, chart, scoreboard, gauge, arrow_up, arrow_down, check, cross, question, bubble, brand, picture, network, cloud, pin).
 - Each model is ONE compact object, as a prop maker would sell it: "a server rack with blinking blue lights", not "a server room"; "a desk calendar", not "an office". Build a bigger place from several models (three server racks in a row is a data center aisle).
-- People are models too ("a researcher in a white lab coat", "a man in a suit at a podium"), generic, never a real person's likeness.
+- People are models too. A person with no name is generic ("a researcher in a white lab coat", "a man in a suit at a podium"). A real person the narration names (a CEO, a researcher, an author) is a model of THAT person: text = "Full Name: how they look", with the features people know them by (hair, glasses, beard, build, what they usually wear), for example "Dario Amodei: a man in his forties with short curly dark brown hair and round glasses, in a navy cardigan over a white T-shirt"; label = their name. Use exactly the same text every time that person appears. Never a building, a logo, a desk or a generic suit for a named person.
 - Reuse plain names for common things ("a desk calendar", "a gold trophy cup", "a modern smartphone") so the same model serves every video; name the script's specific things precisely ("SpaceX Starship rocket").
 
 PLAN THE WORLD FIRST (user, 2026-12-03: "The 3D world needs to be better planned and assume all scenes will be 3D", "they need to tell a story like a connected timeline", the opening was "very jumpy, too many screen switches")
@@ -1476,7 +1536,11 @@ def payload(project, compiled: dict, n: Optional[int] = None) -> list:
             if o.get("kind") == "picture":
                 objs[-1]["aspect"] = round(max(1, int(pic.get("w") or 1)) / max(1, int(pic.get("h") or 1)), 4)
             if o.get("kind") == "model":            # its custom model, from the shared library
-                objs[-1]["model"] = models.get(_m3d().key_of(o.get("text") or "")) if models else None
+                rec = models.get(_m3d().key_of(o.get("text") or "")) if models else None
+                if _m3d().is_person(o.get("text") or "") and not _m3d().person_ok(rec):
+                    # A person whose own model is not made yet (or was made as a thing): a stand-in person.
+                    rec = _m3d().person_standin(o.get("text") or "") or (None if rec and rec.get("mesh") else rec)
+                objs[-1]["model"] = rec
             # The story: where it goes on which words, and when it leaves (after it came in).
             mv, last = [], t
             for m in o.get("moves") or []:

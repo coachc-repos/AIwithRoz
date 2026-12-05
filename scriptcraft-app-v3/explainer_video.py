@@ -950,7 +950,7 @@ CLIP_FILL_PLACES = (*CLIP_FILL_SPOTS, "mockup")       # a demo recording covers 
 AUTO_FIT_MAX_COL = 0.75          # a column wider than this is not a page with margins: plain cover
 AUTO_FIT_PAD = 0.04              # room beside the column, as a share of its width
 AUTO_FIT_MIN_LINES = 10          # ink/blank changes down the column: text, not one solid thing
-AUTO_FIT_VERSION = 3
+AUTO_FIT_VERSION = 4               # (4: the column takes in what reaches beside it)
 
 
 def clip_fills(place: str) -> bool:
@@ -2773,6 +2773,26 @@ def _page_column(path: Path, seconds: float = 0.0) -> Optional[dict]:
         x0, x1 = max(runs, key=lambda r: sum(dens[r[0]:r[1] + 1]))
         if not (0.12 <= (x1 + 1 - x0) / W <= 0.9):
             continue
+        # The column's edges go out as far as anything of the page reaches beside it without a real gap:
+        # pictures at the end of some lines, the end of a search field in the bar on top (user, 2026-12-04,
+        # of a results page whose search field and pictures were cut at the frame's edge: "the windows
+        # isn't fitting in the window frame"). The whole height counts here, the bar too.
+        thin = list(ink.resize((W, 1), Image.BOX).getdata())
+        low = max(2.0, 0.05 * top)
+        for step in (-1, 1):
+            edge, blank, x = (x0 if step < 0 else x1), 0, (x0 if step < 0 else x1) + step
+            while 0 <= x < W and blank <= gap:
+                if thin[x] >= low:
+                    edge, blank = x, 0
+                else:
+                    blank += 1
+                x += step
+            if step < 0:
+                x0 = edge
+            else:
+                x1 = edge
+        if (x1 + 1 - x0) / W > 0.9:
+            continue
         # Text comes in lines: down the column, ink and blank rows take turns many times. A person
         # in front of a plain wall (one block of ink) is not a page.
         rows = list(ink.crop((x0, skip, x1 + 1, H)).resize((1, H - skip), Image.BOX).getdata())
@@ -4029,6 +4049,23 @@ def enters_demo_clip(slide: dict, demo_ids: Optional[set] = None) -> bool:
         if str(slide.get("kind") or "").lower() == "demo" or str(slide.get("demo") or "").strip():
             return True
     return False
+
+
+def plays_3d_ids(project: "Project") -> set:
+    """The slides that play as 3D scenes in a 3D look: the user set them to 3D scene, or their scene is
+    built and they are not set to Slide. (Cheap: no check of whether a built scene is out of date.)"""
+    try:
+        if project_look(project) not in THREE_LOOKS:
+            return set()
+    except Exception:  # noqa: BLE001
+        return set()
+    data = project.data or {}
+    picks = data.get("scenes3d_pick") or {}
+    ids = {str(k) for k, v in picks.items() if v == "scene"}
+    for k, rec in (data.get("scenes3d") or {}).items():
+        if isinstance(rec, dict) and rec.get("spec") and not rec.get("keep") and picks.get(k) != "slide":
+            ids.add(str(k))
+    return ids
 
 
 def demo_ids_of(data: Optional[dict]) -> set:
@@ -10386,7 +10423,8 @@ class Project:
                       for c in (load_channel_bookend("intro"), load_channel_bookend("end"))]
         import explainer_end_screen as _endcard
         end_card_key = _endcard.cache_token(self.data)
-        key = json.dumps([n, self.data.get("values"), self.data.get("logo_choices"),
+        plays3d = plays_3d_ids(self)
+        key = json.dumps([n, sorted(plays3d), self.data.get("values"), self.data.get("logo_choices"),
                           self.data.get("logos"), self.data.get("timing"), self.data.get("span"),
                           bool(host), (host or {}).get("sections"),
                           transition_mode_key(None, self.data.get("transition_mode")),
@@ -10411,6 +10449,9 @@ class Project:
             logo_choices=self.data.get("logo_choices") or {}, span=self.span(), host_on=bool(host),
             host_sections=(host or {}).get("sections") or [], voices=voices,
             comprehension=comprehension_on(None, self.data.get("comprehension", True)))
+        for m in out.get("slides") or []:
+            if m.get("id") in plays3d:
+                m["plays3d"] = True         # (its 3D scene shows: see explainer_mockup.is_demo_slide)
         audio_len = float(self.data.get("audio_seconds") or 0)
         at_end = audio_len <= 0 or float(out.get("end") or 0) >= audio_len - 0.4
         intro = resolve_bookend(self.data, "intro")

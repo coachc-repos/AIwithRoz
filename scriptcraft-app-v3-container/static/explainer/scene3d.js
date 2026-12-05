@@ -6571,6 +6571,17 @@
         return 'more';
     };
     function paintStageAt(ctx, t, still) {
+        // Beside a 3D scene that plays in a box (a clip or the presenter has the other half) the frame is that
+        // same world out of focus, not a plain colour (user, 2026-12-04: "any background that are solid grey
+        // should get the faded scene background"). Its picture is made first: making it draws another frame.
+        var around = null;
+        if (LOOK === 'model-world' && !BACKDROP.painting && dioramas.length && ctx.canvas.width >= 640) {
+            var c0 = sceneState(t), v0 = c0 ? viewAt(c0) : null;
+            if (v0 && (v0[2] < 1919 || v0[3] < 1079)) {
+                var e0 = c0.d.cutOut != null ? c0.d.cutOut : c0.d.sc.t1;
+                around = backdropPicture(ctx.canvas, { t: e0 - 0.05, id: c0.d.sc.id, deep: false });
+            }
+        }
         var dive = diveAt(t);
         var cur = dioramas.length ? sceneState(t) : null;
         if (cur) dive *= 1 - smooth01(cur.w);       // a 3D scene keeps the world: no dive into the slide
@@ -6607,6 +6618,7 @@
         }
         ctx.fillStyle = STAGE_BG[LOOK] || '#000';
         ctx.fillRect(0, 0, 1920, 1080);
+        if (around && boxed) ctx.drawImage(around, 0, 0, 1920, 1080);
         var wb = whipOf(t).blur;
         if (boxed) {
             // The scene in its box, with the stage's colour around it (a presenter's half is

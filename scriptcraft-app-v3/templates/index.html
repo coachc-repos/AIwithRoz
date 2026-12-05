@@ -15903,8 +15903,21 @@ Thank you for watching!`;
             if (!bar) return;
             const wait = _xv3dWaiting(), job = (_xv.state || {}).job || {};
             const building = job.status === 'running' && job.kind === 'scenes3d';
-            if (!wait.length || building) { bar.style.display = 'none'; return; }
             const busy = job.status === 'running';
+            // People named in the built scenes whose own 3D figure is not made yet (2026-12-04): a stand-in
+            // person shows until Meshy makes each one, once, with that person's look.
+            const people = _XV_3D_LOOKS.indexOf((_xv.state || {}).film_look) >= 0 ? (((_xv.state || {}).scenes3d || {}).people_missing || []) : [];
+            if (!wait.length && people.length && !building) {
+                bar.style.display = 'block';
+                bar.innerHTML = '<div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">'
+                    + '<span style="flex:1; min-width:220px;">🧍 <b>' + people.length + (people.length === 1 ? ' person' : ' people') + '</b> in the 3D scenes with no figure of their own yet: '
+                    + people.map(_xvEsc).join(', ') + '. A stand-in person shows.'
+                    + '<span style="display:block; color:#a8a29e; margin-top:2px;">Meshy makes each one once, with that person’s look (about 30 credits and one Grok picture each).</span></span>'
+                    + '<button class="xv-btn" type="button" style="background:#f59e0b; color:#111827; font-weight:700;"' + (busy ? ' disabled title="Something else is running for this video."' : '')
+                    + ' onclick="xv3dModels()">🧍 Make ' + (people.length === 1 ? 'the figure' : 'the ' + people.length + ' figures') + '</button></div>';
+                return;
+            }
+            if (!wait.length || building) { bar.style.display = 'none'; return; }
             bar.style.display = 'block';
             bar.innerHTML = '<div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">'
                 + '<span style="flex:1; min-width:220px;">🧊 <b>' + wait.length + ' scene' + (wait.length === 1 ? '' : 's') + '</b> set to 3D, not built yet: '
@@ -15912,6 +15925,17 @@ Thank you for watching!`;
                 + '<span style="display:block; color:#a8a29e; margin-top:2px;">One Claude call builds them together (about $0.10 to $0.30 a scene). Each new custom object is made once by Meshy (about 30 credits).</span></span>'
                 + '<button class="xv-btn" type="button" style="background:#f59e0b; color:#111827; font-weight:700;"' + (busy ? ' disabled title="Something else is running for this video."' : '')
                 + ' onclick="xv3dGo()">▶ Go: build ' + (wait.length === 1 ? 'it' : 'all ' + wait.length) + ' in 3D</button></div>';
+        }
+        async function xv3dModels() {
+            let d;
+            try { d = await _xvPost(_xvApi('/scenes3d'), { title: _xv.title, action: 'models' }); }
+            catch (e) { d = { success: false, error: e.message }; }
+            if (!d.success) { _xvStatus('❌ ' + _xvEsc(d.error || 'Could not start.'), '#f87171'); return; }
+            _xv.watch3d = true;
+            _xvStatus('<span class="xv-spin"></span>🧍 Meshy is making the figures. The preview shows them when they are done.', '#fbbf24');
+            const prev = _xv.state;
+            _xv.state = Object.assign(_xv.state || {}, d);
+            _xvRenderState(prev);
         }
         async function xv3dGo() {
             const wait = _xv3dWaiting();

@@ -99,7 +99,9 @@ body.host-on.mode-render #viewport { background: transparent; }
 .quote-split blockquote::before, .quote-split blockquote::after { position: absolute; font: 800 230px/1 Georgia, "Times New Roman", serif;
   color: #ffffff; text-shadow: 0 6px 26px rgba(0, 0, 0, 0.45); }
 .quote-split blockquote::before { content: "\201C"; left: -14px; top: -78px; }
-.quote-split blockquote::after { content: "\201D"; right: -8px; bottom: -176px; }
+/* The closing mark hangs under the last line (it stood 54 px up into it and covered the last word of a line
+   that ran to the right edge: user, 2026-12-04, "there is an overlap in the second quote mark"). */
+.quote-split blockquote::after { content: "\201D"; right: -8px; top: 100%; }
 .quote-split figcaption { margin-top: 120px; font-size: 32px; font-weight: 600; color: rgba(255, 255, 255, 0.78); }
 .lower-third { position: absolute; left: 160px; right: 160px; bottom: 110px; background: var(--panel); border: 2px solid var(--line); border-top-color: #4a5c78; border-left: 10px solid var(--gold); border-bottom: 6px solid #070b12; border-radius: 18px; padding: 26px 36px; font-size: 36px; font-weight: 600; box-shadow: 8px 10px 0 rgba(0, 0, 0, 0.38); }
 .overlay-card { background: var(--panel); border: 2px solid var(--gold); border-top-color: #ffe09a; border-bottom: 6px solid #8a6210; border-radius: 22px; padding: 36px 44px 30px; box-shadow: 8px 10px 0 rgba(0, 0, 0, 0.38); }

@@ -401,6 +401,31 @@ def check_sources() -> None:
     print("ok    the demo window's parts have their own class names; the preview lays a filled clip by the page's numbers")
 
 
+def check_column_reach() -> None:
+    """The column takes in what reaches beside its lines without a real gap: pictures at the end of some
+    lines and the end of a search field in the bar on top (user, 2026-12-04, of a results page cut at the
+    frame's edge: "the windows isn't fitting in the window frame"). A thing far across a wide gap stays out."""
+    work = Path(tempfile.mkdtemp(prefix="clip-reach-"))
+    out = work / "results.mp4"
+    W, H = 640, 360
+    boxes = []
+    for i in range(22):                                  # lines of text, 20% to 55% across
+        y = 50 + i * 13
+        boxes.append(f"drawbox=x=128:y={y}:w={224 if i % 4 else 150}:h=5:color=0xe0e0e0:t=fill")
+    for y in (70, 150, 230):                             # three pictures at the end of their lines, to 63%
+        boxes.append(f"drawbox=x=360:y={y}:w=44:h=40:color=0x3060c0:t=fill")
+    boxes.append("drawbox=x=128:y=8:w=290:h=16:color=0x505050:t=fill")        # the bar's search field, to 65%
+    boxes.append("drawbox=x=590:y=120:w=30:h=120:color=0x808080:t=fill")       # a far side panel, past a wide gap
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", f"color=c=0x171717:s={W}x{H}:r=10:d=3",
+                    "-vf", ",".join(boxes), "-c:v", "libx264", "-pix_fmt", "yuv420p", str(out)], check=True)
+    fit = xv._page_column(out, 3.0)
+    assert fit, "a page with a column"
+    x0, x1 = fit["col"]
+    assert x0 <= 0.21 and 0.64 <= x1 <= 0.75, ("the pictures and the field's end are inside; the far panel is not", fit)
+    print(f"ok    a recorded page's column takes in the pictures and the bar's field beside its lines ({x0:.2f} to {x1:.2f}), "
+          "not a panel across a wide gap")
+
+
 def main() -> None:
     if not shutil.which("ffmpeg"):
         print("skip  clips that fill their spot: no ffmpeg")
@@ -411,6 +436,7 @@ def main() -> None:
     check_payloads(p)
     check_frames(p)
     check_sources()
+    check_column_reach()
     for name in ("explainer_video.py", "static/explainer/runtime.js", "static/explainer/design.css"):
         assert (ROOT / APPS[0] / name).read_bytes() == (ROOT / APPS[1] / name).read_bytes(), name
     print("PASS  clips fill a tall or a half spot; a recorded page zooms to its text; the demo window is whole")

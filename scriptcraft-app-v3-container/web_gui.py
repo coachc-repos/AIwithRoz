@@ -14560,6 +14560,20 @@ def explainer_scenes3d(pid):
         if res["undone"]:
             _xv_log(f"↺ 3D edit undone: {', '.join(res['undone'])}")
         return jsonify({"success": True, **_xv_state(p), "note": res["message"], "undone": res["undone"]})
+    if data.get("action") == "models":
+        # The models the built scenes still miss (a named person whose own figure is not made): Meshy makes them.
+        client = _get_anthropic_client(timeout=900.0)
+        if client is None:
+            return jsonify({"success": False, "needs_key": True,
+                            "error": "Add your Anthropic API key in 🔑 API Keys first."}), 400
+
+        def models_job(proj, cancel, status):
+            return _s3d.make_models(proj, client, cancel, status, _xv_log)
+
+        if not _xv.start_job(p, "scenes3d", models_job, _xv_log):
+            return jsonify({"success": False, "error": "Something is already running for this video."}), 409
+        logger.info(f"🧊 Explainer 3D models for {p.id}")
+        return jsonify({"success": True, **_xv_state(p)})
     if data.get("action") == "pick":
         # The scene row's type menu: Auto, 3D scene or Slide. Picking 3D scene only marks the
         # scene (user, 2026-12-03: several scenes are set first, then ▶ Go builds them together

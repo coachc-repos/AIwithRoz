@@ -201,7 +201,7 @@ def load(name: str) -> Optional[dict]:
 
 
 # Fields a Meshy model adds to a record; a new part model keeps them (and the other way round).
-_MESH_FIELDS = ("mesh", "meshy", "meshy_error", "meshy_failed_at", "mesh_span")
+_MESH_FIELDS = ("mesh", "meshy", "meshy_error", "meshy_failed_at", "mesh_span", "person")
 
 
 def save(name: str, model: dict) -> None:
@@ -305,8 +305,136 @@ def _mesh_path(key: str) -> Path:
     return library_dir() / f"{key_of(key)}.mesh.json"
 
 
+# ---------------------------------------------------------------------------------------------
+# People. A model whose name describes a person is made as a person (user, 2026-12-04, of a grey
+# office block labelled "Dario Amodei": "if there is a specific person mentioned that is 3D you
+# need to use a meshy person and put dario's face or characteristics e.g. glasses and brown hair on
+# that person in 3D"). The thing prompts end "no people", so "a lab leader in a dark suit" came back
+# as a dark building. A named person's model is named "Full Name: how they look"; the pictures are
+# asked for by the look alone. The channel keeps each named person's look (people.json), so every
+# scene and every video shows the same figure for the same person.
+_PERSON = re.compile(
+    r"\b(man|woman|person|boy|girl|child|kid|teenager|leader|founder|co-?founder|ceo|cto|cfo|executive|boss|chief|chairman|"
+    r"president|senator|politician|minister|official|diplomat|regulator|researcher|scientist|engineer|developer|programmer|"
+    r"coder|worker|employee|manager|analyst|investor|banker|trader|lawyer|judge|doctor|nurse|teacher|professor|student|"
+    r"author|writer|journalist|reporter|podcaster|interviewer|host|presenter|speaker|artist|designer|farmer|soldier|"
+    r"officer|pilot|driver|chef|athlete|runner|customer|shopper|businessman|businesswoman|entrepreneur|economist|"
+    r"forecaster|whistleblower|guy|lady|gentleman)\b", re.I)
+_NOT_PERSON = re.compile(
+    r"\b(robot|android|humanoid|statue|figurine|mannequin|bust|portrait|photo|photograph|poster|badge|silhouette|"
+    r"cut-?out|logo|building|tower|office|headquarters|campus)\b|['\u2019]s (?:desk|office|chair|house|car|laptop|phone)\b", re.I)
+_NAMED = re.compile(r"^\s*([A-Z][\w.'\u2019-]*(?: [A-Z][\w.'\u2019-]*){0,3})\s*:\s*(\S.+)$", re.S)
+PEOPLE_FILE = "people.json"
+PERSON_METERS = 1.76                # how tall a person's model stands
+
+
+def person_parts(name: str) -> tuple:
+    """("Full Name", "how they look") of a model named "Full Name: how they look"; ("", name) else."""
+    m = _NAMED.match(str(name or ""))
+    if m and _person_head(m.group(2)):
+        return m.group(1).strip(), " ".join(m.group(2).split())
+    return "", str(name or "")
+
+
+_HEAD_END = re.compile(r"\b(?:in|with|at|on|of|for|from|by|behind|beside|near|holding|wearing|carrying|reading|standing|"
+                       r"sitting|looking|pointing|pressing|who|that)\b", re.I)
+
+
+def _person_head(look: str) -> bool:
+    """Is the thing itself a person? The noun the name leads with, before "in a suit", "with a ...", "at a
+    podium": "a lab leader in a dark suit" is; "a coffee mug with the word BOSS", "a doctor's bag", "a
+    student desk" and "a photo of a president" are not."""
+    look = unlettered(str(look or ""))
+    if _NOT_PERSON.search(look):
+        return False
+    head = _HEAD_END.split(look, 1)[0]
+    words = re.findall(r"[A-Za-z][A-Za-z-]*(?:['\u2019]s)?", head)
+    return bool(words) and bool(_PERSON.fullmatch(words[-1]))
+
+
+def is_person(name: str) -> bool:
+    """Does this model's name describe a person (not a robot, a statue, a building, a person's desk)?"""
+    who, look = person_parts(name)
+    return bool(who) or _person_head(look)
+
+
+def person_prompt(name: str) -> str:
+    """The reference picture of a person: whole, upright, from the front, alone (as the audience's)."""
+    return audience_prompt(unlettered(person_parts(name)[1]))
+
+
+def _people_path() -> Path:
+    return _channel_root() / PEOPLE_FILE
+
+
+def people() -> dict:
+    """{name in lower case: {"name", "look"}}: the named people the channel has a look for."""
+    try:
+        raw = json.loads(_people_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return {str(k).lower(): v for k, v in (raw or {}).items()
+            if isinstance(v, dict) and str(v.get("name") or "").strip() and str(v.get("look") or "").strip()}
+
+
+def save_person(name: str, look: str, replace: bool = False) -> bool:
+    """Keep how a named person looks (the first look given stays, unless `replace`)."""
+    name, look = " ".join(str(name or "").split()), " ".join(str(look or "").split())
+    if not name or not look or not is_person(f"{name}: {look}"):
+        return False
+    with _LOCK:
+        got = people()
+        if name.lower() in got and not replace:
+            return False
+        got[name.lower()] = {"name": name, "look": look[:300]}
+        path = _people_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(got, indent=1, ensure_ascii=False), encoding="utf-8")
+    return True
+
+
+def person_text(label: str) -> str:
+    """The model name ("Full Name: look") of the person a label names: their full name, or a family or
+    first name that only one of the channel's people has ("Amodei", "Dario"). "" when none."""
+    words = re.findall(r"[A-Za-z][\w'\u2019-]*", str(label or ""))
+    if not words or len(words) > 4:
+        return ""
+    got = people()
+    hit = got.get(" ".join(words).lower())
+    if not hit:
+        tokens = {w.lower() for w in words}
+        some = [v for v in got.values() if tokens & {t.lower() for t in v["name"].split()}]
+        hit = some[0] if len(some) == 1 else None
+    return f'{hit["name"]}: {hit["look"]}' if hit else ""
+
+
+def person_ok(rec: Optional[dict]) -> bool:
+    """Is this library record a person's model made AS a person (not the thing prompts' guess)?"""
+    return bool(rec and rec.get("person") and rec.get("mesh") and _mesh_path(rec["mesh"]).is_file())
+
+
+def person_standin(name: str) -> Optional[dict]:
+    """Until a person's own model is made: one of the channel's grown-up watchers stands in (the same
+    one for the same name), so a person is never shown as whatever else the library has."""
+    grown = [a for a in audience() if a["span"] >= 1.5]
+    if not grown:
+        return None
+    # A man stands in for a man and a woman for a woman, where the look says which.
+    look = person_parts(name)[1].lower()
+    want = "woman" if re.search(r"\b(woman|lady|girl)\b", look) else "man" if re.search(r"\b(man|guy|gentleman|boy)\b", look) else ""
+    same = [a for a in grown if want and re.search(rf"\b{want}\b", AUDIENCE[a["n"]][1].lower())]
+    grown = same or grown
+    a = grown[sum(ord(c) for c in key_of(name)) % len(grown)]
+    return {"name": name, "mesh": a["mesh"], "mesh_span": stage_span(1.75), "span": stage_span(1.75),
+            "motion": "none", "looks_like": "", "standin": True}
+
+
 def meshy_prompt(name: str, context: str = "") -> str:
     """What Meshy is asked to make: the thing itself, true to life, alone, no words."""
+    if is_person(name):
+        return (f"{unlettered(person_parts(name)[1])}. A realistic full-body 3D figure of this one person, standing "
+                "upright and relaxed with both arms at the sides, true human proportions, natural skin, hair and "
+                "clothes. No ground, base, stand, background, props, text or logos.")[:800]
     p = (f"{name}. An accurate, realistic 3D model of this exact real-world thing: its true shape, "
          "proportions, materials and colours, every signature detail, standing upright on its own. "
          "No ground, base, stand, background, people, text or logos.")
@@ -345,6 +473,8 @@ def unlettered(name: str) -> str:
 
 
 def reference_prompt(name: str, context: str = "") -> str:
+    if is_person(name):                     # (a person is never asked for as "one object, no people")
+        return person_prompt(name)
     # Upright matters: Meshy keeps the pose of the picture (a Starship drawn on a diagonal came
     # out lying on its side, 2026-12-03).
     return (f"A single {unlettered(name)}, shown whole as a high-end 3D product render: the entire object centred in "
@@ -521,7 +651,8 @@ def meshy_make(name: str, context: str = "", key: str = "", cancel=None,
            "meshy": {"task": tid, "credits": task.get("consumed_credits"), "tris": mesh["tris"],
                      "verts": mesh["verts"], "bytes": len(glb), "from": how,
                      **({"ref_error": ref_note} if ref_note else {})},
-           "meshy_error": "", "meshy_failed_at": 0}
+           "meshy_error": "", "meshy_failed_at": 0,
+           "person": bool(is_person(name))}            # (made with the person prompts: see person_ok)
     if not old.get("parts"):
         rec.update({"looks_like": "", "span": rec["mesh_span"], "motion": "none"})
     with _LOCK:
@@ -1084,6 +1215,8 @@ def ensure_models(client, specs: list, status: Callable = lambda *a, **k: None,
         for k, (nm, ctx) in want.items():
             rec = _record(nm)
             has_mesh = bool(rec and rec.get("mesh") and _mesh_path(rec["mesh"]).is_file())
+            if has_mesh and is_person(nm) and not rec.get("person"):
+                has_mesh = False           # a person asked for as a thing (it came back as a building): made again, as a person
             if (redo and k in redo) or (not has_mesh and not _meshy_cooling(rec)):
                 todo.append((k, nm, ctx))
         skipped = todo[MESHY_MAX_PER_BUILD:]
@@ -1139,7 +1272,11 @@ def ensure_models(client, specs: list, status: Callable = lambda *a, **k: None,
                 except Exception as e:  # noqa: BLE001 - the scene still shows, with a plain stand-in
                     failed[nm] = str(e)[:200]
                     log(f"⚠️ 3D model of {nm} not made: {str(e)[:160]}", "warning")
-    # Every model of these scenes gets its real size once.
+    # Every model of these scenes gets its real size once (a person's needs no asking).
+    for _, (nm, _ctx) in want.items():
+        if is_person(nm) and load(nm) is not None and not (_record(nm) or {}).get("sized"):
+            with _LOCK:
+                save(nm, {"sized": True, "meters": PERSON_METERS, "span": stage_span(PERSON_METERS)})
     unsized = [nm for _, (nm, _ctx) in want.items() if not (_record(nm) or {}).get("sized") and load(nm) is not None]
     if unsized and client is not None and not (cancel is not None and cancel.is_set()):
         try:
@@ -1167,5 +1304,6 @@ def models_for(objs: list) -> dict:
                               "span": m.get("span") or m.get("mesh_span") or 2.0,
                               "motion": m.get("motion") or "none",
                               "parts": m.get("parts") or [],
-                              "mesh": m["mesh"] if has_mesh else ""}
+                              "mesh": m["mesh"] if has_mesh else "",
+                              **({"person": True} if m.get("person") else {})}
     return out

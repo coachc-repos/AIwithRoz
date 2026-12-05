@@ -70,6 +70,11 @@ def is_demo_slide(slide: Optional[dict]) -> bool:
         return True
     if str(slide.get("demo") or "").strip():
         return True
+    # A slide that plays as a 3D scene is not turned into a demo window by a phrase in its words (user,
+    # 2026-12-04, of a 3D scene whose narration says "Later I'll show you that an action did follow it": a
+    # browser window lay over its drawing and "the scene doesn't go into 3D when selected").
+    if slide.get("plays3d"):
+        return False
     return bool(DEMO_HINT.search(str(slide.get("spoken") or "")))
 
 
@@ -257,7 +262,8 @@ def scene_for_slide(slide: dict, steps: Optional[list] = None, events: Optional[
     mine = _steps_for(slide, steps or [])
     targets = _targets(mine, dur)
     spans = beat_spans(dur)
-    note = str(slide.get("demo") or slide.get("idea") or "")
+    # (a slide that only happens to have a recording is not described by its drawing's notes)
+    note = str(slide.get("demo") or (slide.get("idea") if str(slide.get("kind") or "").lower() == "demo" else "") or "")
     # A step lands on the beat that contains its click. Empty beats take a
     # step that has not landed yet. A beat with nothing left uses the note,
     # so the label changes with the picture.
