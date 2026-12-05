@@ -373,27 +373,45 @@ def move_expr(keys: list, field: str) -> str:
 
 
 def load_capture(project_dir: Path) -> dict:
-    """The demo plan and the newest run's steps and clicks, or empty pieces.
-    Missing files are an empty capture, not an error."""
+    """The demo plan and, for each slide, the steps and clicks of the newest run that recorded
+    it, or empty pieces. Missing files are an empty capture, not an error."""
     root = Path(project_dir) / "working" / "demo"
     plan: dict = {}
     try:
         plan = json.loads((root / "plan.json").read_text(encoding="utf-8"))
     except Exception:
         plan = {}
-    best = None
+    # Each slide's steps and clicks come from the newest run that recorded that slide (a later run of other
+    # slides only, or of one slide again, does not take the rest away: 2026-12-05).
+    runs = []
     if root.is_dir():
         for p in root.iterdir():
             if p.is_dir() and (p / "events.json").is_file() and (p / "steps.json").is_file():
-                if best is None or p.stat().st_mtime >= best.stat().st_mtime:
-                    best = p
-    events, steps = [], []
-    if best is not None:
+                runs.append(p)
+    runs.sort(key=lambda p: p.stat().st_mtime, reverse=True)
+    best = runs[0] if runs else None
+    events, steps, seen = [], [], set()
+    for run in runs:
         try:
-            events = json.loads((best / "events.json").read_text(encoding="utf-8"))
-            steps = json.loads((best / "steps.json").read_text(encoding="utf-8"))
+            ev = json.loads((run / "events.json").read_text(encoding="utf-8"))
+            st = json.loads((run / "steps.json").read_text(encoding="utf-8"))
         except Exception:
-            events, steps = [], []
+            continue
+        if not isinstance(ev, list) or not isinstance(st, list):
+            continue
+        mine = {str((x or {}).get("slide") or "") for x in st if isinstance(x, dict)} - seen - {""}
+        if not mine:
+            continue
+        seen |= mine
+        for x in st:
+            if not isinstance(x, dict) or str(x.get("slide") or "") not in mine:
+                continue
+            idx = []
+            for k in x.get("events") or []:
+                if isinstance(k, int) and 0 <= k < len(ev) and isinstance(ev[k], dict):
+                    events.append({**ev[k], "step": len(steps)})
+                    idx.append(len(events) - 1)
+            steps.append({**x, "events": idx})
     if not isinstance(events, list):
         events = []
     if not isinstance(steps, list) or not steps:
