@@ -1,4 +1,4 @@
-"""Three small things (user, 2026-12-05).
+"""Four small things (user, 2026-12-05).
 
 1. Clip names: "when clips are made make sure if there is a clip name that already existing there is a (1), (2)
    etc put after it to distinguish it" (the slide's Clip menu listed three clips all called "🤖 Demo s20").
@@ -7,6 +7,10 @@
    Kenney's "UI Audio" pack (Creative Commons Zero), not a made tone.
 3. A new slide's presenter clip: "when I add a presenter to a 'new slide' ... it does not allow me to render the
    presenter clip as an option". The Presenter tab lists the new slides that show her, each with its button.
+
+4. A clip's sound from the scene's own card: "allow me to take a clip on a scene that starts out mute to make it
+   use sound which will mute the narration during the playing of the clip". The card has a Clip sound menu
+   with the three choices the Clips tab has.
 
 No network and no model.
 
@@ -116,11 +120,32 @@ def check_new_slide_presenter() -> None:
     print("ok    the Presenter tab lists the new slides that show the presenter, each with 🎬 Make her clip")
 
 
+def check_clip_sound_on_card() -> None:
+    assert xv.YT_AUDIO_MODES == ("mute", "clip", "mix") and xv.YT_AUDIO_DEFAULT == "mute"
+    # The choice is kept with the clip, and the page is told (it silences the narration while a "clip" one shows).
+    p = tv.make_project(Path(tempfile.mkdtemp(prefix="clip-sound-")) / "p")
+    clip = tv.add_clip(p, cid="yc_snd1")
+    xv.yt_assign(p, clip["id"], "s01", known={"s01", "s02"})
+    assert xv.yt_set_audio(p, clip["id"], "clip")["audio"] == "clip"
+    rows = xv.preview_clip_payloads(xv.open_project(p.dir), xv.open_project(p.dir).compile(), lambda rel: rel)
+    assert [r["audio"] for r in rows if r["id"] == clip["id"]] == ["clip"], rows
+    for app in APPS:
+        html = (ROOT / app / "templates" / "index.html").read_text(encoding="utf-8")
+        for needle in ("function _xvClipSoundCell(c, running)", "['clip', '🔊 Its own sound: the narration is silent while it plays']",
+                       'onchange="xvClipSound(this.dataset.id, this.value)"', "async function xvClipSound(id, mode)",
+                       "_xvClipZoomSelect(zclip, running) + (vs0 ? '' : _xvClipSoundCell(zclip, running))"):
+            assert needle in html, (app, needle)
+        js = (ROOT / app / "static" / "explainer" / "runtime.js").read_text(encoding="utf-8")
+        assert "mute: !!(shown && shown.audio === 'clip')" in js, app
+    print("ok    the scene's card has 🔊 Clip sound: muted, quietly under the narration, or its own sound with the narration silent while it plays")
+
+
 def main() -> None:
     check_names()
     check_button_click()
     check_new_slide_presenter()
-    print("PASS  clip names told apart; a recorded click for buttons; a new slide's presenter clip in the Presenter tab")
+    check_clip_sound_on_card()
+    print("PASS  clip names told apart; a recorded click for buttons; a new slide's presenter clip in the Presenter tab; a clip's sound from its card")
 
 
 if __name__ == "__main__":

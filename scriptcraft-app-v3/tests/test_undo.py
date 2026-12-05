@@ -245,7 +245,7 @@ def check_app() -> None:
     for needle in ('id="xvUndoBtn"', 'id="xvRedoBtn"', "function _xvUndoRender(s, running) {", "async function xvUndo(redo) {",
                    "_xvApi('/undo'), { title: _xv.title, action: redo ? 'redo' : 'undo' }",
                    "undo.textContent = '↶ Undo' + (u.count > 0 ? ' (' + u.count + ')' : '');",
-                   "s.comprehension, s.credibility, (s.undo || {}).rev]);"):
+                   "s.comprehension, s.credibility, (s.undo || {}).rev,"):
         assert needle in ui, needle
     assert "xvUndo3d" not in ui, "one undo: the 3D edit's own button is gone"
     for name in ("explainer_video.py", "explainer_articles.py", "explainer_scenes3d.py", "web_gui.py", "templates/index.html"):

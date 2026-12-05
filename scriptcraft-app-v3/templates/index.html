@@ -14896,6 +14896,27 @@ Thank you for watching!`;
             return x.toFixed(2) + ',' + y.toFixed(2);
         }
         // Zoom and its anchor, beside the spot menu, for whatever spot the clip uses.
+        // 🔊 The clip's sound, on the scene's own card (user, 2026-12-05: "allow me to take a clip on a scene that
+        // starts out mute to make it use sound which will mute the narration during the playing of the clip"). The
+        // same three choices the Clips tab has; a clip put on a slide starts muted.
+        const _XV_CLIP_SOUND = [['mute', '🔇 Muted: only the narration'], ['mix', '🔉 Quietly under the narration'],
+                                ['clip', '🔊 Its own sound: the narration is silent while it plays']];
+        function _xvClipSoundCell(c, running) {
+            if (!c) return '';
+            const mode = c.audio || 'mute', off = running || !c.has_audio;
+            return '<label onclick="event.stopPropagation()" title="' + (c.has_audio
+                    ? 'What you hear while this clip is on the slide. With its own sound, your narration is silent for as long as the clip plays there, then comes back.'
+                    : 'This clip has no sound of its own.') + '">🔊 Clip sound'
+                + '<select class="xv-input" data-id="' + _xvEsc(c.id) + '"' + (off ? ' disabled' : '') + ' onchange="xvClipSound(this.dataset.id, this.value)">'
+                + (c.has_audio ? _XV_CLIP_SOUND.map(o => '<option value="' + o[0] + '"' + (mode === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('')
+                    : '<option>No sound in this clip</option>') + '</select></label>';
+        }
+        async function xvClipSound(id, mode) {
+            await xvYtAudio(id, mode);
+            const c = _xvYtClips().find(x => x.id === id);
+            if (c && (c.audio || 'mute') === mode) _xvStatus(mode === 'clip' ? '🔊 The clip plays with its own sound' + (c.slide ? ' on ' + _xvEsc(c.slide) : '') + ': the narration is silent while it plays.'
+                : mode === 'mix' ? '🔉 The clip’s sound plays quietly under the narration.' : '🔇 The clip is muted: only the narration plays.', '#34d399');
+        }
         function _xvClipZoomSelect(cur, running) {
             const dis = running ? ' disabled' : '';
             if (!cur) {
@@ -16387,7 +16408,7 @@ Thank you for watching!`;
                 const vs0 = m.kind === 'video' ? _xvVideoScene(m.id) : null;
                 const zclip = vs0 ? _xvYtClips().find(c => c.id === vs0.clip)
                     : _xvYtClips().find(c => c.slide === m.id && _xvIsClip(c) && (c.status === 'ready' || c.ready));
-                const zoomCells = zclip ? _xvClipZoomSelect(zclip, running) : '';
+                const zoomCells = zclip ? _xvClipZoomSelect(zclip, running) + (vs0 ? '' : _xvClipSoundCell(zclip, running)) : '';
                 // A video slide or a new slide can have one more after it (user, 2026-12-04: "add a slide after the video
                 // clip at the very beginning so I can add a small script to comment about the video that just played
                 // and ... also add the presenter there"): the same two controls every slide has.

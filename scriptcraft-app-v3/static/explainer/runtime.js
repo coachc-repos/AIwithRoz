@@ -326,13 +326,16 @@
     // only the board and the video's own slides show and fade as usual.
     var BOARD_DRAWS = BOARD && !XVBoard.skin;
     // ---- Film grain on the slides it is turned on for (user, 2026-12-05: "a slightly grainy effect on those
-    // slides ... optionally turn on those effects on certain slides"). Fine speckles over the whole frame,
-    // drawn on a layer of their own on top. A frame's speckles depend on its number alone, so the preview
-    // and every render worker draw the same ones. They are plain light and dark dots with a little
-    // opacity (no blend mode): they lie the same over a slide, a 3D scene and the presenter's area.
+    // slides ... optionally turn on those effects on certain slides"; then, of its first even speckle: "needs to
+    // be dispersed and unequal in density across the scene ... It needs to look like an old movie"). The look is
+    // made in grain.js (XVGrain: grain thick in places and thin in others, dust, scratches, darker corners, a
+    // slight flicker), drawn on a layer of its own on top. A frame's marks depend on its number alone, so the
+    // preview and every render worker draw the same ones; they are plain light and dark marks with a little
+    // opacity (no blend mode), so they lie the same over a slide, a 3D scene and the presenter's area.
     var GRAIN = CFG.grain || [], grainCv = null, grainTiles = null, grainKey = '';
     var GRAIN_TILE = 256, GRAIN_TILES = 5, GRAIN_FADE = 0.2;
     function grainAmount(t) {
+        if (window.XVGrain) return XVGrain.amount(GRAIN, t);
         var a = 0;
         for (var i = 0; i < GRAIN.length; i++) {
             var g = GRAIN[i];
@@ -378,6 +381,12 @@
         var n = Math.round(t * 30), key = n + ':' + a.toFixed(3);
         if (key === grainKey) return;
         grainKey = key;
+        if (window.XVGrain) {                    // the old-film look (grain.js)
+            XVGrain.paint(grainCv, n, a);
+            grainCv.style.display = 'block';
+            return;
+        }
+        // (a page built without grain.js: the plain even speckle)
         var rnd = grainNoise(1 + n * 2654435761), g = grainCv.getContext('2d');
         var ox = Math.floor(rnd() * GRAIN_TILE), oy = Math.floor(rnd() * GRAIN_TILE);
         g.setTransform(1, 0, 0, 1, 0, 0);

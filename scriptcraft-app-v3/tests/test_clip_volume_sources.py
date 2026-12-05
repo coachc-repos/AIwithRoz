@@ -504,7 +504,7 @@ def check_ui() -> None:
         html = (ROOT / app / "templates" / "index.html").read_text(encoding="utf-8")
         for needle in ('class="xv-vol"', "xvClipVolume(", "⚖️ Match narration", "action: 'level'",
                        "⏪ 5 s before", "action: 'widen'", 'id="xvIvSources"', 'id="xvIvTopic"', "sources: sources, topic: topic",
-                       "c.status, c.volume_db || 0]", "'|' + vol) + '\""):
+                       "c.status, c.volume_db || 0,", "'|' + vol) + '\""):
             assert needle in html, (app, needle)
         for rel in ("explainer_video.py", "explainer_interviews.py", "web_gui.py"):
             assert (ROOT / APPS[0] / rel).read_bytes() == (ROOT / app / rel).read_bytes(), (app, rel)

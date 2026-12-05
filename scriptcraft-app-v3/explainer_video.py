@@ -3326,7 +3326,7 @@ def _overlay_mockup_cursors(chains: list, inputs: list, last: str, clips: list, 
 
 
 def build_overlay_cmd(base: Path, out: Path, clips: list, width: int, height: int, crf: int = 18,
-                      tops: Optional[list] = None) -> list:
+                      tops: Optional[list] = None, grains: Optional[list] = None) -> list:
     """Lay each clip over the rendered frames, fitted inside the frame.
 
     A clip shorter than its on-screen window is padded by cloning the last
@@ -3335,6 +3335,10 @@ def build_overlay_cmd(base: Path, out: Path, clips: list, width: int, height: in
     `tops` (presenter_top_patches) are corner-presenter stretches cut from the
     frames before the clips went in and laid back over them, so the corner
     presenter stays on top of every clip.
+
+    `grains` (grain_plates) are pieces of the page's own film grain, laid over the
+    clips that play on a slide with grain: the page's frames have that grain already,
+    a clip that goes in afterwards has not ({rgb, alpha, x, y, t0, t1} at this size).
     """
     tops = list(tops or [])
     inputs: list = ["-i", str(base)]
@@ -3451,6 +3455,17 @@ def build_overlay_cmd(base: Path, out: Path, clips: list, width: int, height: in
         last = nxt
     n_in = len(clips) + 1
     last, n_in = _overlay_mockup_cursors(chains, inputs, last, clips, k, n_in, Path(out).parent)
+    # The film grain over the clips (before the corner presenter goes back on: her piece has the page's grain).
+    for j, gp in enumerate(grains or []):
+        a, b = float(gp["t0"]), float(gp["t1"])
+        inputs += ["-i", str(gp["rgb"]), "-i", str(gp["alpha"])]
+        chains.append(f"[{n_in}:v]setpts=PTS-STARTPTS,fps={FPS},format=yuv444p[gc{j}]")
+        chains.append(f"[{n_in + 1}:v]setpts=PTS-STARTPTS,fps={FPS},format=gray[ga{j}]")
+        chains.append(f"[gc{j}][ga{j}]alphamerge,setpts=PTS-STARTPTS+{a:.3f}/TB[gp{j}]")
+        chains.append(f"[{last}][gp{j}]overlay={int(gp['x'])}:{int(gp['y'])}:eof_action=pass:"
+                      f"enable='between(t,{a:.3f},{b:.3f})'[gr{j}]")
+        last = f"gr{j}"
+        n_in += 2
     for j, tp in enumerate(tops):
         x, y, w, h, r = int(tp["x"]), int(tp["y"]), int(tp["w"]), int(tp["h"]), int(tp.get("r") or 0)
         if tp.get("mask"):           # a laptop or a computer: the device's own outline
@@ -4415,8 +4430,91 @@ def enters_demo_clip(slide: dict, demo_ids: Optional[set] = None) -> bool:
 # hook at once). The page draws fine speckles over the whole frame while that slide plays, the same
 # ones for the same frame in the preview and in every render worker; a clip the render lays over
 # the page afterwards gets a matching grain from ffmpeg.
-GRAIN_LEVELS = {"light": 0.07, "medium": 0.11, "heavy": 0.16}      # how strong the speckles are on the page
-GRAIN_CLIP = {"light": 6, "medium": 10, "heavy": 15}              # ffmpeg's noise strength for a clip laid on afterwards
+GRAIN_LEVELS = {"light": 0.07, "medium": 0.11, "heavy": 0.16}      # how strong the grain is on the page
+GRAIN_CLIP = {"light": 6, "medium": 10, "heavy": 15}              # ffmpeg's noise strength for a clip, when no plate can be made
+# The look (user, 2026-12-05, of the first, even speckle: "the grain effect needs to be dispersed and unequal in
+# density across the scene it can't be too evenly spread. It needs to look like an old movie"): grain thick in
+# places and thin in others, dust, scratches, darker corners and a slight flicker, all made by
+# static/explainer/grain.js from the frame's number alone. A clip that the render lays over the page afterwards
+# gets the SAME marks: the grain layer is drawn again on a page of its own for the clip's box and stretch (a
+# "plate": two small videos, the marks and how see-through they are) and laid over the clip.
+
+
+def grain_plate_html(spans: list) -> str:
+    """A page that draws only the grain layer (nothing else, see-through around it): __seek(t) paints the frame
+    of video time t at the strength `spans` give ([{t0, t1, amount}], as compiled["grain"])."""
+    js = (ASSET_DIR / "grain.js").read_text(encoding="utf-8")
+    spans = [{"t0": float(s["t0"]), "t1": float(s["t1"]), "amount": float(s["amount"])} for s in spans or []]
+    return ("<!doctype html><html><head><meta charset=\"utf-8\"><style>html,body{margin:0;background:transparent;"
+            "overflow:hidden}#grain{position:absolute;left:0;top:0;width:1920px;height:1080px}</style></head><body>"
+            "<canvas id=\"grain\" width=\"1920\" height=\"1080\"></canvas>"
+            f"<script>{js}</script><script>var SPANS = {json.dumps(spans)};"
+            "window.__seek = function (t) { XVGrain.paint(document.getElementById('grain'), XVGrain.frameOf(t), "
+            "XVGrain.amount(SPANS, t)); };window.__ready = Promise.resolve(true);</script></body></html>")
+
+
+async def _grain_plate_async(page: Path, frames: range, box: list, scale: float, rgb: Path, alpha: Path,
+                             exe: str, headless_new: bool) -> None:
+    """The plate page's frames `frames` (video frame numbers), the part in `box` (render pixels), as two videos:
+    `rgb` (the marks) and `alpha` (how much of each shows)."""
+    x, y, w, h = (int(v) for v in box)
+    cmd = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-f", "image2pipe", "-framerate", str(FPS),
+           "-c:v", "png", "-i", "-", "-filter_complex",
+           f"[0:v]format=rgba,crop={w}:{h}:{x}:{y},split[c][m];[c]format=yuv420p[rgb];[m]alphaextract,format=yuv420p[a]",
+           "-map", "[rgb]", "-c:v", "libx264", "-preset", "veryfast", "-crf", "14", "-g", "1", str(rgb),
+           "-map", "[a]", "-c:v", "libx264", "-preset", "veryfast", "-crf", "14", "-g", "1", str(alpha)]
+    ff = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE)
+    try:
+        async with _Chrome(exe, headless_new) as ch:
+            await ch.open(page, scale, transparent=True)
+            for f in frames:
+                ff.stdin.write(await ch.frame(f / FPS))
+        ff.stdin.close()
+        err = ff.stderr.read().decode("utf-8", "replace")
+        if ff.wait() != 0:
+            raise RuntimeError(f"grain plate: {err.strip()[-300:]}")
+    finally:
+        if ff.poll() is None:
+            ff.kill()
+
+
+def grain_plates(spans: list, clips: list, start: float, scale: float, work: Path,
+                 exe: Optional[str] = None, headless_new: bool = False) -> list:
+    """For build_overlay_cmd(grains=...): the page's grain for every clip in `clips` (a render's laid clips, with
+    "offset" and "show" in the render's own time) that plays on a slide with grain. Each such clip's own ffmpeg
+    grain is turned off (c["grain"] = 0): the plate is the same grain the page has around it. A clip keeps
+    ffmpeg's plain grain when its plate cannot be made (no Chrome)."""
+    want = [c for c in clips or [] if c.get("grain")]
+    if not spans or not want:
+        return []
+    if not exe:
+        chrome = find_chrome()
+        if not chrome:
+            return []
+        exe, headless_new = chrome
+    work = Path(work)
+    page = work / "grain_plate.html"
+    page.write_text(grain_plate_html(spans), encoding="utf-8")
+    even = lambda v: int(round(v * scale / 2)) * 2      # noqa: E731
+    out = []
+    for n, c in enumerate(want):
+        off = float(c["offset"])
+        vis = float(c["show"]) + max(0.0, float(c.get("tail") or 0))
+        pane = c.get("pane") if c.get("place") not in (None, "", "full") else None
+        box = [even(v) for v in pane] if pane else [0, 0, even(STAGE_W), even(STAGE_H)]
+        f0 = int(round((float(start) + off) * FPS))
+        count = max(1, int(round(vis * FPS)))
+        rgb, alpha = work / f"grain_{n:02d}_rgb.mp4", work / f"grain_{n:02d}_a.mp4"
+        try:
+            asyncio.run(_grain_plate_async(page, range(f0, f0 + count), box, scale, rgb, alpha, exe, headless_new))
+        except Exception as e:  # noqa: BLE001 - the clip keeps ffmpeg's plain grain
+            import logging as _logging
+            _logging.getLogger(__name__).warning("Grain plate for a clip not made (%s): it gets plain grain.", e)
+            continue
+        c["grain"] = 0
+        out.append({"rgb": str(rgb), "alpha": str(alpha), "x": box[0], "y": box[1], "w": box[2], "h": box[3],
+                    "t0": round(off, 3), "t1": round(off + vis, 3)})
+    return out
 
 
 def slide_grain_of(data: Optional[dict]) -> dict:
@@ -9638,6 +9736,8 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
     dioramas; one that overlaps a presenter or clip stretch stays flat."""
     css = (ASSET_DIR / "design.css").read_text(encoding="utf-8")
     js = (ASSET_DIR / "runtime.js").read_text(encoding="utf-8")
+    # (the old-film grain's own script, on a page where a slide has grain)
+    grainjs = (ASSET_DIR / "grain.js").read_text(encoding="utf-8") if compiled.get("grain") else ""
     fxjs = (ASSET_DIR / "transitions.js").read_text(encoding="utf-8")
     boardjs = (ASSET_DIR / "board.js").read_text(encoding="utf-8")
     host_on = bool(host) and compiled.get("host_on")
@@ -9864,7 +9964,8 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
             "<canvas id=\"fx\" width=\"1920\" height=\"1080\"></canvas>"
             "</div></div>"
             f"<script>window.__EXPLAINER = {cfg};</script><script>{drawjs}</script>"
-            f"<script>{fxjs}</script><script>{js}</script></body></html>")
+            + (f"<script>{grainjs}</script>" if grainjs else "")
+            + f"<script>{fxjs}</script><script>{js}</script></body></html>")
 
 
 # ---------------------------------------------------------------------------
@@ -12473,8 +12574,11 @@ def render_video(project: Project, page: Path, *, start: float, end: float, scal
             busy = [(float(c["offset"]), float(c["offset"]) + float(c["show"]) + max(0.0, float(c.get("tail") or 0)))
                     for c in laid_clips]
             tops = presenter_top_patches(host, float(start), dur, busy, work)
+            # The film grain over the clips: the page's own grain layer for each clip's box and stretch.
+            plates = grain_plates(compiled_now.get("grain") or [], laid_clips, float(start), scale, work,
+                                  exe, headless_new)
             _run(build_overlay_cmd(video, laid, laid_clips, int(round(STAGE_W * scale)),
-                                   int(round(STAGE_H * scale)), crf=crf, tops=tops))
+                                   int(round(STAGE_H * scale)), crf=crf, tops=tops, grains=plates))
             video = laid
         out.parent.mkdir(parents=True, exist_ok=True)
         tmp = out.with_suffix(".part.mp4")
