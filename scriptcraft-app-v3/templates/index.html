@@ -15432,6 +15432,11 @@ Thank you for watching!`;
                     + Object.keys(_XV_DEMO_PLACES).map(k => '<option value="' + k + '">' + _XV_DEMO_PLACES[k] + '</option>').join('') + '</select>'
                     + '<button class="xv-btn go" onclick="xvDemoRecord()"' + dis + '>🎬 Record with Claude</button></div>'
                     + '<div style="color:#64748b; font-size:0.92em; margin-top:6px;">Keep the demo Chrome window open while it records. You can use other windows; the recording is of the page only.</div></div>';
+            } else if ((plan.missing || []).length) {
+                // (a plan with no step at all: every slide needs a page whose address Claude was not given)
+                html += '<div class="xv-item need"><span class="xv-label">3. Steps · none yet</span><div style="color:#f59e0b; font-size:0.9em; line-height:1.4;">'
+                    + plan.missing.map(m => '⚠️ No steps for ' + _xvEsc(m.slide) + ': Claude needs ' + _xvEsc(m.need) + '.').join('<br>')
+                    + '<br><span style="color:#94a3b8;">A demo never searches the web. Put the page’s address in the notes above (or press 💡 for suggestions) and plan again.</span></div></div>';
             }
             const runs = d.runs || [];
             if (runs.length) {
@@ -15469,7 +15474,9 @@ Thank you for watching!`;
             if (!r.success) { _xvDemoMsg(r.error || 'Planning failed.', '#f87171'); return; }
             _xvDemo.sel = null;
             _xvDemoRenderSetup();
-            _xvDemoMsg('✅ ' + ((r.demo.plan || {}).steps || []).length + ' steps. Check them, then record.', '#10b981');
+            const miss = ((r.demo.plan || {}).missing || []).length;
+            _xvDemoMsg('✅ ' + ((r.demo.plan || {}).steps || []).length + ' steps. Check them, then record.'
+                + (miss ? ' ⚠️ ' + miss + ' slide' + (miss > 1 ? 's have' : ' has') + ' no steps: the page’s address is missing (see under the steps).' : ''), miss ? '#fbbf24' : '#10b981');
         }
         function xvDemoAddStep() {
             const box = document.getElementById('xvDemoSteps');

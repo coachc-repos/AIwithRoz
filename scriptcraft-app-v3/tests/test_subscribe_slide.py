@@ -434,7 +434,8 @@ def check_photo_and_clicks() -> None:
     for info in (before, liked, pressing, done):
         assert not info["err"] and info["av"], info
     # Two clicks, at the two presses.
-    clicks = [x["t"] for x in done["sfx"] if x["kind"] == "check"]
+    # (a press is the recorded mouse click, kind "click", since 2026-12-05; a checkmark keeps the made "check")
+    clicks = [x["t"] for x in done["sfx"] if x["kind"] == "click"]
     assert len(clicks) == 2 and abs(clicks[0] - t_like) < 0.01 and abs(clicks[1] - t_sub) < 0.01, (clicks, t_like, t_sub)
     # Like: not yet, then on, with the pointer's tip on the chip.
     assert before["liked"]["o"] < 0.05 and liked["liked"]["o"] > 0.9, (before["liked"], liked["liked"])

@@ -476,7 +476,7 @@ def check_ui(app: str) -> None:
     for needle in ("['0.5', 'Zoom out 0.5×']", "['3', '3×'], ['3.5', '3.5×']];", "step(lower, '−', 'Zoom out: the picture is smaller in its spot, so more of it shows')",
                    "step(higher, '+', 'Zoom in closer')",
                    # It is on the scene's own row for any clip there (a slide's clip, a video slide's clip), and in 📐 Arrange.
-                   "const zoomCells = zclip ? _xvClipZoomSelect(zclip, running) : '';",
+                   "const zoomCells = zclip ? _xvClipZoomSelect(zclip, running) + (vs0 ? '' : _xvClipSoundCell(zclip, running)) : '';",
                    "_xvArrangeCell(m, running) + _xvInsertCells(m, running) + zoomCells",
                    "_xvClipSelect(m.id, running), zoomCells, _xvClipSceneCell(m, running)",
                    "#explainerModal .xv-sctl label.xv-zoomcell { grid-column:span 2; }",
