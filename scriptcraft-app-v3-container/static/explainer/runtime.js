@@ -322,6 +322,72 @@
     // The board draws the words itself (the demo board), or (skin) it paints
     // only the board and the video's own slides show and fade as usual.
     var BOARD_DRAWS = BOARD && !XVBoard.skin;
+    // ---- Film grain on the slides it is turned on for (user, 2026-12-05: "a slightly grainy effect on those
+    // slides ... optionally turn on those effects on certain slides"). Fine speckles over the whole frame,
+    // drawn on a layer of their own on top. A frame's speckles depend on its number alone, so the preview
+    // and every render worker draw the same ones. They are plain light and dark dots with a little
+    // opacity (no blend mode): they lie the same over a slide, a 3D scene and the presenter's area.
+    var GRAIN = CFG.grain || [], grainCv = null, grainTiles = null, grainKey = '';
+    var GRAIN_TILE = 256, GRAIN_TILES = 5, GRAIN_FADE = 0.2;
+    function grainAmount(t) {
+        var a = 0;
+        for (var i = 0; i < GRAIN.length; i++) {
+            var g = GRAIN[i];
+            if (t < g.t0 - 0.001 || t >= g.t1) continue;
+            var u = Math.min(1, (t - g.t0) / GRAIN_FADE + 0.35, (g.t1 - t) / GRAIN_FADE + 0.35);
+            a = Math.max(a, (+g.amount || 0) * clamp(u, 0, 1));
+        }
+        return a;
+    }
+    function grainNoise(seed) {                 // a small steady random source (the same on every machine)
+        var s = seed >>> 0;
+        return function () { s = (s + 0x6D2B79F5) >>> 0; var q = Math.imul(s ^ (s >>> 15), 1 | s);
+            q = (q + Math.imul(q ^ (q >>> 7), 61 | q)) ^ q; return ((q ^ (q >>> 14)) >>> 0) / 4294967296; };
+    }
+    function grainTile(n) {
+        var c = document.createElement('canvas');
+        c.width = c.height = GRAIN_TILE;
+        var x = c.getContext('2d'), img = x.createImageData(GRAIN_TILE, GRAIN_TILE), d = img.data, rnd = grainNoise(9001 + n * 7919);
+        for (var i = 0; i < d.length; i += 4) {
+            var v = rnd() < 0.5 ? 255 : 0;                // a light or a dark dot
+            d[i] = d[i + 1] = d[i + 2] = v;
+            d[i + 3] = Math.round(255 * (0.35 + 0.65 * rnd()));
+        }
+        x.putImageData(img, 0, 0);
+        return c;
+    }
+    function drawGrain(t) {
+        var a = GRAIN.length ? grainAmount(t) : 0;
+        if (a <= 0.001) {
+            if (grainCv && grainKey) { grainCv.style.display = 'none'; grainKey = ''; }
+            return;
+        }
+        if (!grainCv) {
+            grainCv = document.createElement('canvas');
+            grainCv.id = 'grain';
+            grainCv.width = 1920;
+            grainCv.height = 1080;
+            grainCv.style.cssText = 'position:absolute;left:0;top:0;width:1920px;height:1080px;z-index:990;pointer-events:none;';
+            stage.appendChild(grainCv);
+            grainTiles = [];
+            for (var k = 0; k < GRAIN_TILES; k++) grainTiles.push(grainTile(k));
+        }
+        var n = Math.round(t * 30), key = n + ':' + a.toFixed(3);
+        if (key === grainKey) return;
+        grainKey = key;
+        var rnd = grainNoise(1 + n * 2654435761), g = grainCv.getContext('2d');
+        var ox = Math.floor(rnd() * GRAIN_TILE), oy = Math.floor(rnd() * GRAIN_TILE);
+        g.setTransform(1, 0, 0, 1, 0, 0);
+        g.clearRect(0, 0, 1920, 1080);
+        g.globalAlpha = Math.min(1, a);
+        g.fillStyle = g.createPattern(grainTiles[n % GRAIN_TILES], 'repeat');
+        g.translate(-ox, -oy);
+        g.fillRect(ox, oy, 1920, 1080);
+        g.setTransform(1, 0, 0, 1, 0, 0);
+        grainCv.style.display = 'block';
+    }
+    window.__xvGrain = function () { return { on: !!(grainCv && grainKey), key: grainKey }; };
+
     function punchHoles(holes, frame) {
         // Presenter areas: cut out, as far as the slide showing them is faded in.
         // A framed corner cuts the device's screen, not the whole corner.
@@ -2298,6 +2364,7 @@
         placeDemos(t);
         placeMockups(t);
         if (window.XVFx) XVFx.overlay(fx);
+        drawGrain(t);
         placeBookends(t);
         chatFocus(t);
         drawBg(t, holes, frame);

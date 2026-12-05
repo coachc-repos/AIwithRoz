@@ -3182,7 +3182,9 @@ def clip_render_plan(project: "Project", start: float, end: float) -> list:
                     "w": int(c.get("width") or 1920) or 1920, "h": int(c.get("height") or 1080) or 1080,
                     "head_fade": 0 if quiet else round(head_left, 3), "tail": round(tail, 3),
                     "enter_style": "" if quiet else (meta.get("fx") or ""), "leave_style": leave_style,
-                    "fx_amp": float(meta.get("fx_amp") or (nxt or {}).get("fx_amp") or 1)})
+                    "fx_amp": float(meta.get("fx_amp") or (nxt or {}).get("fx_amp") or 1),
+                    # (its slide has film grain: the clip is laid on after the page's frames, so it gets its own)
+                    "grain": GRAIN_CLIP.get(meta.get("grain") or "", 0)})
     return out
 
 
@@ -3342,6 +3344,8 @@ def build_overlay_cmd(base: Path, out: Path, clips: list, width: int, height: in
         # clip that ends before its transition out still fades and dissolves
         # (the channel intro ends on black: held opaque, it hid the change).
         head_chain = (f"[{i + 1}:v]setpts=PTS-STARTPTS,fps={FPS},{fit}{lead_pad},format={fmt}{pad}")
+        if c.get("grain"):          # luma only: the clip's see-through edge and its colours stay as they are
+            fx += f",noise=c0s={int(c['grain'])}:c0f=t+u"
         rest = (f"{fx}{'' if r else fade},"
                 f"trim=duration={vis:.3f},setpts=PTS-STARTPTS{'' if r else f'+{off:.3f}/TB'}[{lab}{'r' if r else ''}]")
         if anim_in or anim_out:
@@ -4303,6 +4307,43 @@ def enters_demo_clip(slide: dict, demo_ids: Optional[set] = None) -> bool:
         if str(slide.get("kind") or "").lower() == "demo" or str(slide.get("demo") or "").strip():
             return True
     return False
+
+
+# ---------------------------------------------------------------------------------------------
+# Film grain on chosen slides (user, 2026-12-05: "Are there special effects we can add to the hook
+# section that gives a slightly grainy effect on those slides? I want to be able to optionally turn on
+# those effects on certain slides."). Off unless the user turns it on for a slide (or for the whole
+# hook at once). The page draws fine speckles over the whole frame while that slide plays, the same
+# ones for the same frame in the preview and in every render worker; a clip the render lays over
+# the page afterwards gets a matching grain from ffmpeg.
+GRAIN_LEVELS = {"light": 0.07, "medium": 0.11, "heavy": 0.16}      # how strong the speckles are on the page
+GRAIN_CLIP = {"light": 6, "medium": 10, "heavy": 15}              # ffmpeg's noise strength for a clip laid on afterwards
+
+
+def slide_grain_of(data: Optional[dict]) -> dict:
+    """{slide id: "light" | "medium" | "heavy"} for the slides the user turned grain on for."""
+    raw = (data or {}).get("slide_grain") if isinstance(data, dict) else None
+    return {str(k): v for k, v in (raw or {}).items() if v in GRAIN_LEVELS} if isinstance(raw, dict) else {}
+
+
+def set_slide_grain(project: "Project", ids: list, level: str) -> dict:
+    """Turn the grain on (light, medium, heavy) or off ("off") for these slides."""
+    level = (level or "off").strip().lower()
+    if level not in GRAIN_LEVELS and level != "off":
+        raise ValueError("Grain is off, light, medium or heavy.")
+    with project.lock:
+        cur = slide_grain_of(project.data)
+        for sid in ids or []:
+            sid = str(sid or "").strip()
+            if not sid:
+                continue
+            if level == "off":
+                cur.pop(sid, None)
+            else:
+                cur[sid] = level
+        project.data["slide_grain"] = cur
+    project.save()
+    return cur
 
 
 def plays_3d_ids(project: "Project") -> set:
@@ -9624,6 +9665,7 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
                       "demos": demos or [],
                       "cinema": cinema,
                       "fx_keep": sorted(fx_keep),
+                      "grain": compiled.get("grain") or [],
                       # (the channel card on the subscribe slide shows the channel's photo; the runtime lays it in)
                       **({"channel_photo": channel_photo_uri()} if 'class="sub-av"' in (compiled.get("html") or "")
                          and channel_photo_uri() else {}),
@@ -10325,6 +10367,7 @@ UNDO_NAMES = {"scenes3d": "3D scenes", "scenes3d_pick": "scene type", "scenes3d_
               "current": "version", "versions": "version", "approved": "approval", "logos": "logos",
               "logo_choices": "logos", "values": "values", "brands": "brands", "gap_fx": "transitions",
               "slide_fx": "transitions", "host": "presenter", "host_picks": "presenter", "slide_spots": "arrangement",
+              "slide_grain": "film grain",
               "emphasis": "emphasis", "credibility": "credibility line", "comprehension": "comprehension",
               "bookends": "intro and end", "end_card": "end card", "film_look": "look", "visual_style": "style",
               "transition_mode": "transitions", "span": "test span", "subscribe_off": "subscribe slide",
@@ -10679,7 +10722,8 @@ class Project:
         import explainer_end_screen as _endcard
         end_card_key = _endcard.cache_token(self.data)
         plays3d = plays_3d_ids(self)
-        key = json.dumps([n, sorted(plays3d), self.data.get("values"), self.data.get("logo_choices"),
+        grain = slide_grain_of(self.data)
+        key = json.dumps([n, sorted(plays3d), sorted(grain.items()), self.data.get("values"), self.data.get("logo_choices"),
                           self.data.get("logos"), self.data.get("timing"), self.data.get("span"),
                           bool(host), (host or {}).get("sections"),
                           transition_mode_key(None, self.data.get("transition_mode")),
@@ -10746,6 +10790,15 @@ class Project:
         if card:
             _endcard.apply_end_card(out, card, tail=TAIL, at_end=True)
         out["spots"] = arrangement(self.data, out, extra_clips=_insert_clip_records(self))
+        # Film grain on the slides it is turned on for: [{id, t0, t1, amount}] for the page, and on each slide.
+        spans = []
+        for m in out.get("slides") or []:
+            level = grain.get(m.get("id") or "")
+            if level:
+                m["grain"] = level
+                spans.append({"id": m["id"], "t0": round(float(m.get("t0") or 0), 3), "t1": round(float(m.get("t1") or 0), 3),
+                              "amount": GRAIN_LEVELS[level]})
+        out["grain"] = spans
         with self.lock:
             self._compiled = (key, out)
         return out

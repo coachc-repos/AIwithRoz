@@ -12532,6 +12532,8 @@ def _xv_state(p) -> dict:
         "pictures": {k: {x: v.get(x) for x in ("file", "name", "w", "h", "updated", "fit", "version", "spot")}
                      for k, v in _xv.pictures_of(d).items()},
         "slide_spots": _xv.slide_spots_of(d),
+        # 🎞️ Film grain on the slides it is turned on for: {slide id: light | medium | heavy}.
+        "slide_grain": _xv.slide_grain_of(d),
         "spot_geom": {"boxes": _xv.SPOT_BOXES, "labels": _xv.SPOT_LABELS, "floating": list(_xv.SPOT_FLOATING)},
         "inserts": _xv_inserts_public(p),
         "subscribe": _xv_subscribe_public(p),
@@ -13799,6 +13801,26 @@ def _xv_suggest_sources(p) -> dict:
         p.data["source_suggestions"] = out
     p.save()
     return out
+
+
+@app.route("/api/explainer/<pid>/grain", methods=["POST"])
+def explainer_grain(pid):
+    """🎞️ Film grain: on (light, medium, heavy) or off for the given slides, or for every slide of the hook."""
+    data = request.get_json(silent=True) or {}
+    p = _xv_project((data.get("title") or "").strip(), pid)
+    if p is None or not p.data.get("current"):
+        return jsonify({"success": False, "error": "Project not found."}), 404
+    slides = p.compile().get("slides") or []
+    known = {m.get("id") for m in slides}
+    ids = [m["id"] for m in slides if m.get("hook")] if data.get("hook") else [str(i) for i in data.get("slides") or []]
+    ids = [i for i in ids if i in known]
+    if not ids:
+        return jsonify({"success": False, "error": "This video has no hook slides." if data.get("hook") else "Pick a slide."}), 400
+    try:
+        _xv.set_slide_grain(p, ids, str(data.get("level") or "off"))
+    except ValueError as e:
+        return jsonify({"success": False, "error": str(e)}), 400
+    return jsonify({"success": True, **_xv_state(p), "changed": ids})
 
 
 @app.route("/api/explainer/<pid>/sources", methods=["POST"])
