@@ -2863,8 +2863,14 @@ def clip_view(project: "Project", clip: dict, place: str, pane: Optional[list], 
 # pixels). For the spot the clip plays in, a copy of the clip is made in that spot's own shape: it
 # starts on the view the clip always had there and goes in until the passage fills the spot's width,
 # then back. The page and the render both play that copy, so they show the same picture.
-FOLLOW_VERSION = 1
+FOLLOW_VERSION = 2
 FOLLOW_MAX = 2.6            # at most this many frame pixels for one recorded pixel
+# While a passage is read, the rest of the page goes soft and only the passage stays sharp (user,
+# 2026-12-05: "can we use a blur mask on the rest of the demo and only have clarity of that section toward
+# the end of the demo?"). It comes on and goes off with the same ease as the move in.
+FOLLOW_BLUR = 7.0           # the blur's radius, in pixels of a copy 1280 wide
+FOLLOW_KEEP = 0.22          # room kept sharp around the passage, as a share of its height (and a few pixels)
+FOLLOW_FEATHER = 5.0        # how soft the edge between sharp and blurred is, in the same pixels
 FOLLOW_PAD = 1.1            # the passage with a little room beside it, as a share of its width
 FOLLOW_TALL = 1.5           # ... and room above and below it, as a share of its height
 FOLLOW_LEAD = 0.35          # seconds before its words that the move in begins
@@ -2924,6 +2930,23 @@ def follow_rects(reads: list, src_w: int, src_h: int, pane_w: int, pane_h: int, 
                 goal = rect
         cur = [c + (g - c) * a for c, g in zip(cur, goal)]
         out.append(list(cur))
+    return out
+
+
+def follow_focus(reads: list, frames: int, fps: int = FPS) -> list:
+    """For each frame of the copy: (how much the rest of the page is blurred, 0 to 1; the passage that stays
+    sharp, [x, y, w, h] in the recording's pixels, or None). It comes on as a passage is highlighted, moves
+    to the next passage when one follows, and goes off when the reading is over."""
+    a = 1 - math.exp(-1.0 / (fps * FOLLOW_EASE))
+    w, box, out = 0.0, None, []
+    for n in range(frames):
+        t = n / float(fps)
+        on = next((r for r in reads if r["t0"] <= t < r["t1"]), None)
+        w += ((1.0 if on else 0.0) - w) * a
+        if on:
+            goal = [float(v) for v in on["box"]]
+            box = goal if box is None else [b + (g - b) * a for b, g in zip(box, goal)]
+        out.append((w if w > 0.004 else 0.0, list(box) if box else None))
     return out
 
 
@@ -3019,7 +3042,10 @@ def _follow_write(src: Path, out: Path, reads: list, base: list, pane: tuple, si
     seconds = float(info.get("seconds") or 0)
     frames = max(1, int(round(seconds * FPS)))
     rects = follow_rects(reads, W, H, pane[0], pane[1], base, frames)
+    focus = follow_focus(reads, frames)
     ow, oh = size
+    from PIL import ImageDraw, ImageFilter
+    unit = ow / 1280.0
     m = re.match(r"^#?([0-9a-fA-F]{6})$", bg or "")
     fill = tuple(int(m.group(1)[i:i + 2], 16) for i in (0, 2, 4)) if m else (0, 0, 0)
     dec = subprocess.Popen(["ffmpeg", "-v", "error", "-i", str(src), "-vf", f"fps={FPS},scale={W}:{H}",
@@ -3048,6 +3074,18 @@ def _follow_write(src: Path, out: Path, reads: list, base: list, pane: tuple, si
                     piece = last.resize((max(1, int(round((ix1 - ix0) * kx))), max(1, int(round((iy1 - iy0) * ky)))),
                                         Image.BICUBIC, box=(ix0, iy0, ix1, iy1))
                     frame.paste(piece, (int(round((ix0 - x) * kx)), int(round((iy0 - y) * ky))))
+            amount, keep = focus[min(n, len(focus) - 1)]
+            if amount > 0 and keep:
+                # The rest of the page, soft (blurred at half size: the same look, a quarter of the work).
+                small = frame.resize((max(2, ow // 2), max(2, oh // 2)), Image.BILINEAR)
+                soft = small.filter(ImageFilter.GaussianBlur(FOLLOW_BLUR * unit * amount / 2)).resize((ow, oh), Image.BILINEAR)
+                kx, ky = ow / w, oh / h
+                pad = keep[3] * FOLLOW_KEEP * ky + 4 * unit
+                x0, y0 = (keep[0] - x) * kx - pad, (keep[1] - y) * ky - pad
+                x1, y1 = (keep[0] + keep[2] - x) * kx + pad, (keep[1] + keep[3] - y) * ky + pad
+                mask = Image.new("L", (ow, oh), 0)
+                ImageDraw.Draw(mask).rounded_rectangle([x0, y0, x1, y1], radius=max(2.0, 8 * unit), fill=255)
+                frame = Image.composite(frame, soft, mask.filter(ImageFilter.GaussianBlur(FOLLOW_FEATHER * unit)))
             enc.stdin.write(frame.tobytes())
         enc.stdin.close()
         if enc.wait() != 0:

@@ -126,6 +126,31 @@ def check_view_and_copy() -> None:
         return sum(1 for r in range(1, 540) if col[r] and not col[r - 1])
     # While the passage is read the picture is in close: it shows far fewer, larger lines than before.
     assert lines(0.2) >= 12 and lines(2.8) <= lines(0.2) * 0.7, (lines(0.2), lines(2.8))
+    # While the passage is read the rest of the page is soft and only the passage is sharp (user, 2026-12-05:
+    # "can we use a blur mask on the rest of the demo and only have clarity of that section").
+    foc = xv.follow_focus(clip["reads"], 120)
+    assert foc[10] == (0.0, None) and foc[84][0] > 0.9 and foc[84][1][:2] == [576.0, 400.0] and foc[-1][0] < 0.35, (foc[10], foc[84], foc[-1])
+    two = xv.follow_focus([{"t0": 1.0, "t1": 2.0, "box": [100, 100, 600, 60]}, {"t0": 2.0, "t1": 3.5, "box": [300, 120, 200, 30]}], 100)
+    assert two[58][0] > 0.9 and two[62][0] > 0.9 and 200 < two[66][1][2] < 600 and abs(two[99][1][2] - 200) < 8, "it moves on to the next passage without letting go"
+    from PIL import Image, ImageFilter, ImageStat
+
+    def frame_at(t: float):
+        raw = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{t:.2f}", "-i", str(out), "-frames:v", "1",
+                              "-f", "rawvideo", "-pix_fmt", "gray", "-"], capture_output=True).stdout
+        return Image.frombytes("L", (got["w"], got["h"]), raw)
+
+    def crisp(img, box) -> float:          # how much fine detail a part of the picture has
+        part = img.crop(tuple(int(v) for v in box))
+        return ImageStat.Stat(part.filter(ImageFilter.FIND_EDGES)).mean[0]
+    n = int(2.8 * xv.FPS)
+    rx, ry, rw, rh = xv.follow_rects(clip["reads"], 1920, 1080, pane[2], pane[3], xv._follow_base(clip, "right-half", pane, xv.clip_auto_fit(page, 4.0)), 120)[n]
+    kx, ky = got["w"] / rw, got["h"] / rh
+    inside = [(576 - rx) * kx + 6, (400 - ry) * ky + 4, (576 + 384 - rx) * kx - 6, (400 + 90 - ry) * ky - 4]
+    below = [inside[0], inside[3] + 90 * ky * 0.6, inside[2], inside[3] + 90 * ky * 1.6]
+    reading, earlier = frame_at(2.8), frame_at(0.2)
+    assert crisp(reading, inside) > 2.5 * crisp(reading, below), ("the passage is sharp, the lines under it are soft",
+                                                                  crisp(reading, inside), crisp(reading, below))
+    assert crisp(earlier, [0, got["h"] * 0.3, got["w"], got["h"] * 0.7]) > 2 * crisp(reading, below), "before the passage, the whole page is sharp"
     # The preview and the render both play the copy, covering the pane.
     xv._yt_mutate(p, lambda b: b["clips"].append(dict(clip)))
     comp = p.compile()
