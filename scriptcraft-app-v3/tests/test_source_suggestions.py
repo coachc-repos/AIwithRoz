@@ -81,6 +81,43 @@ def main() -> None:
     assert again.data["source_suggestions"]["sites"][0]["title"] == "Q3.5 Timelines Update"
     assert "source_suggestions" in xv.UNDO_SKIP
     assert web_gui._xv_state(again).get("sources", {}).get("articles")
+    # The link check asks for the page itself before it calls a link dead (a site that refuses the quick
+    # probe was listed as dead while it opened in a browser, 2026-12-05).
+    import requests
+
+    class Reply:
+        def __init__(self, code):
+            self.status_code = code
+
+        def close(self):
+            pass
+    cases = {"https://a.test/refuses-probe": (requests.exceptions.ConnectionError("reset"), Reply(200), "ok"),
+             "https://a.test/no-head": (Reply(405), Reply(200), "ok"),
+             "https://a.test/gone": (Reply(404), Reply(404), "dead"),
+             "https://a.test/paywall": (Reply(403), Reply(403), "blocked"),
+             "https://a.test/no-site": (requests.exceptions.ConnectionError("dns"), requests.exceptions.ConnectionError("dns"), "dead"),
+             "https://a.test/slow": (requests.exceptions.Timeout("slow"), requests.exceptions.Timeout("slow"), "error"),
+             "https://a.test/fine": (Reply(200), AssertionError("the page is not asked for twice when the probe says it is there"), "ok")}
+    kept = (requests.head, requests.get)
+
+    def answer(which):
+        def call(url, **kw):
+            v = cases[url][which]
+            if isinstance(v, Exception):
+                raise v
+            return v
+        return call
+    requests.head, requests.get = answer(0), answer(1)
+    try:
+        for url, (_h, _g, want) in cases.items():
+            web_gui._LINK_STATUS.pop(url, None)
+            assert web_gui._check_link(url) == want, (url, web_gui._check_link(url), want)
+    finally:
+        requests.head, requests.get = kept
+    # A site that answers the same for any address is listed as not checked, never as fine.
+    assert web_gui._xv_link_state("https://x.com/someone/status/123") == "unchecked" and web_gui._xv_link_state("https://www.twitter.com/a") == "unchecked"
+    web_gui._LINK_STATUS["https://example.org/page"] = "ok"
+    assert web_gui._xv_link_state("https://example.org/page") == "ok"
     for app in APPS:
         gui = (ROOT / app / "web_gui.py").read_text(encoding="utf-8")
         ui = (ROOT / app / "templates" / "index.html").read_text(encoding="utf-8")

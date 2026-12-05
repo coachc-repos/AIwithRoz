@@ -5887,18 +5887,28 @@ def _check_link(url: str) -> str:
     import requests as _rq
     head = {"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) "
                           "Version/17.0 Safari/605.1.15", "Accept": "text/html,application/pdf,*/*"}
+    def code_of(r) -> str:
+        code = r.status_code
+        return ("ok" if code < 400 else "blocked" if code in (401, 402, 403, 429, 451, 999) else
+                "dead" if code in (404, 410) else "error")
+    st = ""
     try:
         r = _rq.head(url, allow_redirects=True, timeout=8, headers=head)
-        if r.status_code in (400, 403, 405, 501) or r.status_code >= 500:
-            r = _rq.get(url, allow_redirects=True, timeout=10, headers=head, stream=True)
+        if r.status_code < 400:
+            st = "ok"
+    except Exception:  # noqa: BLE001 - some sites refuse the quick probe: the page itself is asked for below
+        pass
+    if not st:
+        # The quick probe did not answer "it is there": ask for the page itself before calling it dead (a
+        # site that refuses the probe, or hangs up on it, was listed as dead while it opened in a browser).
+        try:
+            r = _rq.get(url, allow_redirects=True, timeout=12, headers=head, stream=True)
+            st = code_of(r)
             r.close()
-        code = r.status_code
-        st = ("ok" if code < 400 else "blocked" if code in (401, 402, 403, 429, 451, 999) else
-              "dead" if code in (404, 410) else "error")
-    except _rq.exceptions.ConnectionError:
-        st = "dead"
-    except Exception:  # noqa: BLE001 - a timeout: cannot confirm it
-        st = "error"
+        except _rq.exceptions.ConnectionError:
+            st = "dead"
+        except Exception:  # noqa: BLE001 - a timeout: cannot confirm it
+            st = "error"
     _LINK_STATUS[url] = st
     return st
 
@@ -13731,6 +13741,19 @@ _XV_SUGGEST_SYSTEM = (
     "most reputable coverage. If you cannot find a page for something, leave it out.")
 
 
+# Sites that answer "it is there" for any address (the page is built in the browser): a link to one
+# cannot be confirmed by opening it from here, and is listed as not checked instead of as fine.
+_XV_UNCHECKABLE = ("x.com", "twitter.com", "instagram.com", "facebook.com", "threads.net", "linkedin.com", "tiktok.com")
+
+
+def _xv_link_state(url: str) -> str:
+    """ok, blocked, dead or error (see _check_link), or unchecked for a site that cannot be checked."""
+    host = re.sub(r"^www\.", "", (urllib.parse.urlparse(url).hostname or "").lower())
+    if any(host == h or host.endswith("." + h) for h in _XV_UNCHECKABLE):
+        return "unchecked"
+    return _check_link(url)
+
+
 def _xv_suggest_prompt(title: str, slides: list, used: list) -> str:
     rows = "\n".join(f'{m["id"]}: {" ".join(str(m.get("spoken") or "").split())[:320]}' for m in slides if m.get("spoken"))
     return (f"VIDEO: {title}\n\nNARRATION, SLIDE BY SLIDE:\n{rows[:60000]}\n\n"
@@ -13794,8 +13817,8 @@ def _xv_suggest_sources(p) -> dict:
     if rows:
         import concurrent.futures as _cf
         with _cf.ThreadPoolExecutor(max_workers=8) as ex:
-            for row, st in zip(rows, ex.map(lambda r: _check_link(r["url"]), rows)):
-                row["link"] = st                    # ok, blocked (a paywall or a bot wall), dead or error
+            for row, st in zip(rows, ex.map(lambda r: _xv_link_state(r["url"]), rows)):
+                row["link"] = st                    # ok, blocked (a paywall or a bot wall), dead, error or unchecked
     out["made"] = time.time()
     with p.lock:
         p.data["source_suggestions"] = out
@@ -13833,6 +13856,17 @@ def explainer_sources(pid):
     if (data.get("action") or "suggest") == "clear":
         with p.lock:
             p.data.pop("source_suggestions", None)
+        p.save()
+        return jsonify({"success": True, **_xv_state(p)})
+    if data.get("action") == "recheck":
+        # Open every listed link again (no Claude call): a page that was down, or that refused the first check.
+        cur = p.data.get("source_suggestions") or {}
+        rows = list(cur.get("sites") or []) + list(cur.get("articles") or [])
+        for r in rows:
+            _LINK_STATUS.pop(r.get("url") or "", None)
+            r["link"] = _xv_link_state(r.get("url") or "")
+        with p.lock:
+            p.data["source_suggestions"] = cur
         p.save()
         return jsonify({"success": True, **_xv_state(p)})
     if _get_anthropic_client() is None:

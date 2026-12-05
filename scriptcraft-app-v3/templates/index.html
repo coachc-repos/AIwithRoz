@@ -15255,10 +15255,11 @@ Thank you for watching!`;
         // tab), found by Claude with web search for this script, each with its slides; every link was opened once.
         function _xvSourcesBlock(kind, dis) {
             const src = (_xv.state || {}).sources || {}, rows = src[kind] || [], site = kind === 'sites';
-            const note = { blocked: 'opens in a browser, but it blocked the check (a paywall or a bot wall)', dead: 'did not open: check the link', error: 'could not be checked' };
+            const note = { blocked: 'opens in a browser, but it blocked the check (a paywall or a bot wall)', dead: 'did not open: check the link', error: 'could not be checked',
+                           unchecked: 'cannot be checked from here (this site answers the same for any address): open it to confirm' };
             let h = '<div style="margin-top:8px; padding:8px 10px; border:1px solid #334155; border-radius:8px;">'
                 + '<div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">'
-                + '<button class="xv-btn small" type="button" title="One Claude call with web search (about $0.20 to $0.60) reads the narration and names real pages for it. It fills both this list and the one in the ' + (site ? 'Articles' : 'Demo') + ' tab."' + dis + ' onclick="xvSourcesSuggest()">💡 ' + (rows.length ? 'Suggest again' : (site ? 'Suggest pages to record' : 'Suggest articles to show')) + '</button>'
+                + '<button class="xv-btn small" type="button" title="One Claude call with web search reads the narration and names real pages for it (a few minutes, a paid call). It fills both this list and the one in the ' + (site ? 'Articles' : 'Demo') + ' tab."' + dis + ' onclick="xvSourcesSuggest()">💡 ' + (rows.length ? 'Suggest again' : (site ? 'Suggest pages to record' : 'Suggest articles to show')) + '</button>'
                 + '<span id="xvSrcMsg-' + kind + '" style="color:#94a3b8; font-size:0.85em;">' + (rows.length ? rows.length + (site ? ' pages' : ' articles') + ' found for this script' : (site ? 'Not sure which site to record? Let Claude look.' : 'Let Claude find the articles this script talks about.')) + '</span></div>';
             rows.forEach((r, i) => {
                 h += '<div style="margin-top:8px; padding-top:8px; border-top:1px solid #1e293b;">'
@@ -15275,7 +15276,7 @@ Thank you for watching!`;
             return h + '</div>';
         }
         async function xvSourcesSuggest() {
-            ['sites', 'articles'].forEach(k => { const el = document.getElementById('xvSrcMsg-' + k); if (el) el.innerHTML = '<span class="xv-spin"></span>Claude is searching the web for this script’s pages (about a minute)…'; });
+            ['sites', 'articles'].forEach(k => { const el = document.getElementById('xvSrcMsg-' + k); if (el) el.innerHTML = '<span class="xv-spin"></span>Claude is searching the web for this script’s pages. This takes a few minutes (about five on a long script); you can keep working…'; });
             const d = await _xvPost(_xvApi('/sources'), { action: 'suggest' });
             if (!d.success) {
                 ['sites', 'articles'].forEach(k => { const el = document.getElementById('xvSrcMsg-' + k); if (el) el.textContent = '❌ ' + (d.error || 'Could not get suggestions.'); });
