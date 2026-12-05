@@ -148,10 +148,15 @@ def check_route() -> None:
         first = post(action="clip", video="elonVID0001", start=8.0, end=19.0, slide="s02", mode="slide", place="left",
                      label="Elon Musk: “AI will do any job”")
         assert first["clip_state"] == "started" and first["clip_replaced"] == "", first.get("clip_state")
+        # The answer names the moment's own download, so the page shows its progress under the button that was
+        # pressed (user, 2026-12-05: "doesn't work right away and if it is thinking I need a wait bar or cursor").
+        mine = [v for v in first["youtube"]["videos"] if v["id"] == first["clip_video"]]
+        assert len(mine) == 1 and mine[0]["status"] in ("downloading", "ready") and "progress" in mine[0], first.get("clip_video")
         post(action="clip", video="dwarkVID001", start=4.0, end=16.0, slide="s01", mode="after", label="Dwarkesh")
         again = post(action="clip", video="elonVID0001", start=8.0, end=19.0, slide="s02", mode="slide", place="left",
                      label="again")                             # same moment again: no second download
         assert again["clip_state"] in ("downloading", "there", "placed"), again.get("clip_state")
+        assert again["clip_video"] == first["clip_video"], "the same moment is the same download"
         for _ in range(200):
             vids = xv.load_youtube(xv.open_project(p.dir).data)["videos"]
             if len(vids) == 2 and all(v["status"] in ("ready", "error") for v in vids) and \
@@ -190,7 +195,10 @@ def check_route() -> None:
     assert len(ins2) == 1 and ins2[0]["clip"] == ins[0]["clip"] and ins2[0]["clip"] != now[0]["id"], "the video slide keeps its own clip"
     # And back: the first moment again takes the slide back, with the clip that was cut before.
     d = post(action="clip", video="elonVID0001", start=8.0, end=19.0, slide="s02", mode="slide", place="left", label="Elon")
-    assert d["clip_state"] == "placed" and d["clip_replaced"] == "Dwarkesh"
+    # (the second clip cut from the Dwarkesh moment has the first one's name with a number: user, 2026-12-05,
+    # "if there is a clip name that already existing there is a (1), (2) etc put after it")
+    assert d["clip_state"] == "placed" and d["clip_replaced"] == "Dwarkesh (1)", d["clip_replaced"]
+    assert sorted(c2["label"] for c2 in b2["clips"] if c2["video"] == dwark) == ["Dwarkesh", "Dwarkesh (1)"]
     b3 = xv.load_youtube(xv.open_project(p.dir).data)
     assert [c2["id"] for c2 in b3["clips"] if c2.get("slide") == "s02"] == [on_slide["id"]] and len(b3["clips"]) == len(b2["clips"])
     r = c.post(f"/api/explainer/{pid}/interviews", json={"title": title, "action": "clip", "video": "elonVID0001",

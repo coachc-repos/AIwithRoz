@@ -303,6 +303,27 @@ def set_pick(project, slide_id: str, pick: str) -> None:
     project.save()
 
 
+def keep_flat(project, ids: list) -> list:
+    """Slides the user just revised as slides or 2D scenes stay that way (user, 2026-12-05: "when I make a small
+    edit with 'revise with claude' and the scene is 2D don't render the 3D unless I ask it to re-render any scene
+    from the scene card"; a slide they had redrawn as a 2D scene was built in 3D in the same job). Each of `ids`
+    that the 3D build would take on its own, and that the user has not decided for, gets the pick "slide": no
+    later build turns it into a 3D scene, and its card shows Slide / 2D scene, where "3D scene" asks for it.
+    Returns the slides marked."""
+    picks = picks_of(project)
+    srcs = scene_sources(project)
+    mark = [sid for sid in ids if sid in srcs and sid not in picks]
+    if not mark:
+        return []
+    with project.lock:
+        saved = dict(project.data.get("scenes3d_pick") or {})
+        for sid in mark:
+            saved[sid] = "slide"
+        project.data["scenes3d_pick"] = saved
+    project.save()
+    return mark
+
+
 def insert_sections(project) -> list:
     """The new slides the user added (📝 New slide after ...) that have their voice and a slide made:
     their sections, as split_sections gives them, with the new slide's own id. They are 3D by default

@@ -4477,6 +4477,7 @@
                                 <label><input type="radio" name="xvScope" value="all" onchange="xvScopeChanged()"> Whole video (rewrite every slide)</label>
                                 <label id="xvReplanWrap" style="display:none;"><input type="checkbox" id="xvReplan"> Re-plan first</label>
                                 <label id="xvSeeWrap"><input type="checkbox" id="xvSee" checked> Let Claude see the slides</label>
+                                <label id="xvBuild3dWrap" style="display:none;" title="Off (the usual): a slide or 2D scene you revise stays 2D. To build one in 3D, pick 🎬 Scene type → 3D scene on its card. On: every revise also builds the slides it changed as 3D scenes (one more Claude call, and new 3D models where needed). Your choice is remembered."><input type="checkbox" id="xvBuild3d" onchange="xvBuild3dSet(this.checked)"> Always build revised slides in 3D</label>
                                 <span style="flex:1;"></span>
                                 <button id="xvUndoBtn" class="xv-btn" disabled onclick="xvUndo(false)" title="Nothing to undo yet">↶ Undo</button>
                                 <button id="xvRedoBtn" class="xv-btn" disabled onclick="xvUndo(true)" title="Nothing to redo">↷ Redo</button>
@@ -13688,7 +13689,20 @@ Thank you for watching!`;
                       lastStage: '', images: [] };
         window._xv = _xv;
         const _XV_HOST_NAMES = { '': 'No presenter', full: 'Full frame', left: 'Left panel', right: 'Right panel', pip: 'Corner window',
-            'pip:laptop': 'Corner on a laptop', 'pip:monitor': 'Corner on a computer screen' };
+            'pip:laptop': 'Corner on a laptop', 'pip:monitor': 'Corner on a computer screen', 'center-large': 'Middle, large' };
+        // The presenter large in the middle (user, 2026-12-05: "middle large option for placement"): the box a clip takes there.
+        const _XV_HOST_CENTER = [192, 108, 1536, 864];
+        // The slide itself in a spot: a tall spot is the whole half (the slide's own side at full size, user 2026-12-05:
+        // "make the right half tall for the slide or 2D scene"); any other spot shows the whole slide shrunk, 16:9.
+        const _XV_SLIDE_TALL = { 'left-tall': [0, 0, 960, 1080], 'right-tall': [960, 0, 960, 1080] };
+        const _XV_SLIDE_LABELS = { 'left-tall': 'Left half, tall: the slide’s own side fills it at full size', 'right-tall': 'Right half, tall: the slide’s own side fills it at full size',
+            'left-half': 'Left half: the whole slide, shrunk into it', 'right-half': 'Right half: the whole slide, shrunk into it' };
+        function _xvSlideSpotBox(k) {
+            if (_XV_SLIDE_TALL[k]) return _XV_SLIDE_TALL[k];
+            if (k === 'left-half') return [56, 292, 884, 496];
+            if (k === 'right-half') return [980, 292, 884, 496];
+            return null;
+        }
         // 📐 Spots (user 2026-11-30): where each part of a slide goes. The geometry
         // comes from the server (state.spot_geom); these are the same numbers.
         // 🎦 screen (user, 2026-12-04): the part shows large on a movie screen with people watching.
@@ -14060,6 +14074,7 @@ Thank you for watching!`;
             const s = _xv.state;
             const job = s.job || {};
             const running = job.status === 'running';
+            if (typeof _xvIvProgress === 'function') { try { _xvIvProgress(); } catch (e) {} }     // an interview moment on its way: its line under its button
             // Keep checking while a job runs or a video downloads, however it was
             // started. (The look test once started a job without this, so the page
             // showed it running forever and the Clips buttons stayed greyed out.)
@@ -14179,6 +14194,11 @@ Thank you for watching!`;
             const info = s.scenes3d || {}, n3d = _XV_3D_LOOKS.indexOf(s.film_look) >= 0 ? (info.built || 0) : 0;
             const wrap = document.getElementById('xvScope3dWrap'), box = document.getElementById('xvFeedback');
             if (!wrap || !box) return;
+            // "Always build revised slides in 3D": offered in a 3D look, for a revise of chosen slides; as it was left.
+            const b3 = document.getElementById('xvBuild3dWrap'), cb3 = document.getElementById('xvBuild3d');
+            const sc3 = (document.querySelector('input[name="xvScope"]:checked') || {}).value || 'slides';
+            if (b3) b3.style.display = _XV_3D_LOOKS.indexOf(s.film_look) >= 0 && sc3 === 'slides' ? 'inline' : 'none';
+            if (cb3) cb3.checked = _xvBuild3d();
             wrap.style.display = n3d ? 'inline' : 'none';
             document.getElementById('xvScope3dText').textContent = 'All ' + n3d + ' 3D scenes';
             if (!n3d && (document.querySelector('input[name="xvScope"]:checked') || {}).value === 'all3d')
@@ -14375,7 +14395,28 @@ Thank you for watching!`;
             const spans = h.clip_spans || [], gaps = h.missing_wall || h.missing || [];
             let html = '<div class="xv-item" id="xvMakeBox"><div style="font-weight:700; color:#e2e8f0; margin-bottom:4px;">🎬 HeyGen clips for the presenter</div>';
             if (!s.current) return html + '<div style="color:#64748b;">Once the slides are written, the clips needed for the stretches that show the presenter appear here.</div></div>';
-            if (!spans.length) return html + '<div style="color:#34d399;">✅ Every stretch that shows the presenter has a clip.</div></div>';
+            // The new slides you wrote (and the subscribe slide) that show the presenter: her clip for each is made
+            // from that slide's own voice, here as well as on the slide's card (user, 2026-12-05: "when I add a
+            // presenter to a new slide ... it does not allow me to render the presenter clip as an option": this
+            // box said every stretch had a clip and offered nothing for the new slide).
+            const news = (s.inserts || []).filter(v => v.kind === 'slide' && v.host_layout);
+            const waiting = news.filter(v => !v.host_ready);
+            const newsHtml = !news.length ? '' : '<div style="margin:6px 0 8px; padding:6px 8px; border:1px solid #334155; border-radius:6px;">'
+                + '<div style="color:#cbd5e1; font-weight:600; margin-bottom:2px;">📝 Your new slides with the presenter</div>'
+                + news.map(v => {
+                    const name = v.role === 'subscribe' ? '🔔 Subscribe slide' : 'New slide';
+                    const words = String(v.text || '').replace(/\s+/g, ' ').slice(0, 70);
+                    const st = v.host_ready ? '<span style="color:#34d399;">✓ her clip is made</span>'
+                        : !v.talk_seconds ? '<span style="color:#fbbf24;">make the slide’s voice first (🎙️ on its card)</span>'
+                        : v.host_stale ? '<span style="color:#fbbf24;">the voice changed: make her clip again</span>' : '<span style="color:#fbbf24;">no clip yet</span>';
+                    return '<div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; padding:3px 0;">'
+                        + '<span style="color:#e2e8f0;">' + name + '</span><span style="color:#94a3b8; flex:1; min-width:140px;">“' + _xvEsc(words) + (String(v.text || '').length > 70 ? '…' : '') + '” · ' + _xvEsc(_XV_HOST_NAMES[v.host_layout] || v.host_layout) + ' · ' + st + '</span>'
+                        + '<button class="xv-btn small' + (v.host_ready ? '' : ' primary') + '" data-id="' + _xvEsc(v.id) + '"' + (running || !v.talk_seconds ? ' disabled' : '')
+                        + ' title="HeyGen speaks this slide’s voice with your template’s avatar (HeyGen credits)" onclick="xvNewSlideHostMake(this.dataset.id)">🎬 ' + (v.host_ready ? 'Make her clip again' : 'Make her clip') + '</button></div>';
+                }).join('') + '</div>';
+            html += newsHtml;
+            if (!spans.length) return html + '<div style="color:#34d399;">✅ Every stretch of the narration that shows the presenter has a clip.'
+                + (waiting.length ? ' <span style="color:#fbbf24;">' + waiting.length + ' new slide' + (waiting.length > 1 ? 's' : '') + ' above still need' + (waiting.length > 1 ? '' : 's') + ' her clip.</span>' : '') + '</div></div>';
             const secs = spans.reduce((n, x) => n + x[1] - x[0], 0);
             html += '<div style="color:#94a3b8; margin-bottom:6px;">The storyboard shows the presenter with no clip for ' + gaps.map(x => _xvFmt(x[0]) + '–' + _xvFmt(x[1])).join(', ')
                 + '. That is <strong style="color:#e2e8f0;">' + spans.length + ' clip(s), ' + _xvFmt(secs) + '</strong> of the ' + _xvFmt(s.audio_seconds) + ' narration'
@@ -15341,22 +15382,32 @@ Thank you for watching!`;
             if (steps.length) {
                 const opts = id => slides.map(m => '<option value="' + _xvEsc(m.id) + '"' + (m.id === id ? ' selected' : '') + '>' + _xvEsc(m.id) + '</option>').join('');
                 html += '<div class="xv-item"><span class="xv-label">3. Steps · ' + steps.length + '</span>'
-                    + '<div style="color:#64748b; font-size:0.92em; margin:2px 0 6px;">“On the words” is where the action lands in the narration. Tick “You” for steps only you should do (sign-in, codes); the recording pauses for them.</div>'
-                    + '<div id="xvDemoSteps">' + steps.map((st, i) => '<div class="xv-demo-step" style="display:grid; grid-template-columns:22px 70px 1fr 1.6fr 44px 26px; gap:4px; align-items:center; margin-bottom:4px;">'
-                        + '<span style="color:#64748b;">' + (i + 1) + '</span>'
+                    + '<div style="color:#64748b; font-size:0.92em; margin:2px 0 6px;">“On the words” is where the action lands in the narration. Tick “You” for steps only you should do (sign-in, codes); the recording pauses for them. '
+                    + 'The steps run from top to bottom in one browser window, so each starts on the page the one before it left: ▲ ▼ change the order. To mark words on a page, write “Highlight …” and name them (the sentence, the authors, the date).</div>'
+                    + '<div id="xvDemoSteps">' + steps.map((st, i) => '<div class="xv-demo-step" style="display:grid; grid-template-columns:22px 70px 1fr 1.8fr 44px 24px 24px 26px; gap:4px; align-items:center; margin-bottom:4px;">'
+                        + '<span class="xv-demo-n" style="color:#64748b;">' + (i + 1) + '</span>'
                         + '<select class="xv-input" data-k="slide"' + dis + '>' + opts(st.slide) + '</select>'
-                        + '<input class="xv-input" data-k="say" placeholder="On the words…" value="' + _xvEsc(st.say || '') + '"' + dis + '>'
-                        + '<input class="xv-input" data-k="do" placeholder="What Claude does" value="' + _xvEsc(st.do || '') + '"' + dis + '>'
+                        + '<input class="xv-input" data-k="say" placeholder="On the words…" title="' + _xvEsc(st.say || '') + '" value="' + _xvEsc(st.say || '') + '"' + dis + ' oninput="this.title = this.value">'
+                        + '<input class="xv-input" data-k="do" placeholder="What Claude does" title="' + _xvEsc(st.do || '') + '" value="' + _xvEsc(st.do || '') + '"' + dis + ' oninput="this.title = this.value">'
                         + '<label style="font-size:0.9em; white-space:nowrap;" title="You do this step in the window"><input type="checkbox" data-k="user"' + (st.user ? ' checked' : '') + dis + '> You</label>'
-                        + '<button class="xv-btn small" title="Remove this step" onclick="this.closest(\'.xv-demo-step\').remove()"' + dis + '>✕</button></div>').join('') + '</div>'
+                        + '<button class="xv-btn small" style="padding:2px 0;" title="Move this step up: it runs earlier" onclick="xvDemoMove(this, -1)"' + dis + '>▲</button>'
+                        + '<button class="xv-btn small" style="padding:2px 0;" title="Move this step down: it runs later" onclick="xvDemoMove(this, 1)"' + dis + '>▼</button>'
+                        + '<button class="xv-btn small" title="Remove this step" onclick="this.closest(\'.xv-demo-step\').remove(); xvDemoRenumber()"' + dis + '>✕</button>'
+                        + ((d.issues || {})[i] ? '<div class="xv-demo-issue" style="grid-column:1 / -1; color:#f59e0b; font-size:0.85em; margin:-2px 0 2px 26px;">⚠️ ' + _xvEsc(d.issues[i]) + '</div>' : '')
+                        + '</div>').join('') + '</div>'
+                    + ((plan.missing || []).length ? '<div style="color:#f59e0b; font-size:0.9em; margin-top:6px; line-height:1.4;">'
+                        + plan.missing.map(m => '⚠️ No steps for ' + _xvEsc(m.slide) + ': Claude needs ' + _xvEsc(m.need) + '.').join('<br>')
+                        + '<br><span style="color:#94a3b8;">A demo never searches the web. Put the page’s address in the notes above (or press 💡 for suggestions) and plan again, or add a step “Open https://…”.</span></div>' : '')
                     + '<div style="display:flex; gap:6px; margin-top:6px; flex-wrap:wrap; align-items:center;">'
                     + '<button class="xv-btn small" onclick="xvDemoAddStep()"' + dis + '>+ Add a step</button>'
                     + '<button class="xv-btn small" onclick="xvDemoSave()"' + dis + '>💾 Save the steps</button>'
+                    + '<span id="xvDemoStepMsg" style="color:#fbbf24; font-size:0.9em;"></span>'
                     + '<span style="color:#94a3b8;">Sites Claude may open:</span>'
                     + '<input id="xvDemoSites" class="xv-input" style="flex:1; min-width:180px;" value="' + _xvEsc((plan.allowed_sites || []).join(', ')) + '"' + dis + '></div></div>'
                     + '<div class="xv-item"><span class="xv-label">4. Record</span>'
                     + '<div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin-top:4px;">'
-                    + '<span style="color:#94a3b8;">Show the clips</span><select id="xvDemoPlace" class="xv-input" style="width:auto;"' + dis + '>'
+                    + '<span style="color:#94a3b8;">Show the clips</span><select id="xvDemoPlace" class="xv-input" style="width:auto;" title="A slide that already has a demo clip keeps the spot you gave it in 📐 Arrange unless you pick a place here."' + dis + '>'
+                    + '<option value="">Where each slide’s clip is now (a new one: right half)</option>'
                     + Object.keys(_XV_DEMO_PLACES).map(k => '<option value="' + k + '">' + _XV_DEMO_PLACES[k] + '</option>').join('') + '</select>'
                     + '<button class="xv-btn go" onclick="xvDemoRecord()"' + dis + '>🎬 Record with Claude</button></div>'
                     + '<div style="color:#64748b; font-size:0.92em; margin-top:6px;">Keep the demo Chrome window open while it records. You can use other windows; the recording is of the page only.</div></div>';
@@ -15365,8 +15416,10 @@ Thank you for watching!`;
             if (runs.length) {
                 html += '<div class="xv-item"><span class="xv-label">Recordings</span>' + runs.map(r => '<div style="display:flex; gap:8px; align-items:center; padding:3px 0; border-top:1px solid #1e293b;">'
                     + '<span style="color:#e2e8f0; white-space:nowrap;">' + _xvEsc(r.id.slice(0, 8) + ' ' + r.id.slice(9, 11) + ':' + r.id.slice(11, 13)) + '</span>'
-                    + '<span style="color:#94a3b8; flex:1;">' + (r.replay ? '🔁 ' : '') + _xvEsc(r.state || '') + ' · ' + r.steps + ' steps · ' + _xvFmt(r.duration || 0) + ' recorded · $' + Number(r.cost || 0).toFixed(2)
-                    + ((r.built || []).length ? ' · clips on ' + _xvEsc(r.built.join(', ')) : '') + '</span>'
+                    + '<span style="color:#94a3b8; flex:1;">' + (r.replay ? '🔁 ' : '') + _xvEsc({ done: 'recorded', error: 'stopped with an error', stopped: 'stopped' }[r.state] || r.state || '')
+                    + ' · ' + (r.done != null ? r.done + ' of ' + r.steps + ' steps worked' : r.steps + ' steps')
+                    + ((r.slides || []).length ? ' (' + _xvEsc(r.slides.join(', ')) + ')' : '') + ' · ' + _xvFmt(r.duration || 0) + ' recorded · $' + Number(r.cost || 0).toFixed(2)
+                    + ((r.built || []).length ? ' · clips made for ' + _xvEsc(r.built.join(', ')) : '') + '</span>'
                     + '<button class="xv-btn small" onclick="xvDemoReplay(\'' + _xvEsc(r.id) + '\')"' + dis + ' title="Record it again: the same clicks play without Claude (free). Claude only steps in where a button moved.">🔁 Again without Claude</button>'
                     + '<button class="xv-btn small" onclick="xvDemoBuild(\'' + _xvEsc(r.id) + '\')"' + dis + ' title="Cut this recording into slide clips again (after changing the narration or the placement)">🎞️ Make the clips</button></div>').join('') + '</div>';
             }
@@ -15422,15 +15475,37 @@ Thank you for watching!`;
             const r = await _xvDemoCall({ action: 'signin', url: url });
             _xvDemoMsg(r.success ? '🔑 Sign in in the Chrome window that opened. It stays signed in for recordings.' : (r.error || 'Could not open Chrome.'), r.success ? '#10b981' : '#f87171');
         }
+        // ▲ ▼ on a step: the steps run in the order shown, in one browser window (user, 2026-12-05: "how do I
+        // change the order in this dialog or does it matter").
+        function xvDemoRenumber() {
+            document.querySelectorAll('#xvDemoSteps .xv-demo-step').forEach((row, i) => { const n = row.querySelector('.xv-demo-n'); if (n) n.textContent = String(i + 1); });
+        }
+        function xvDemoMove(btn, dir) {
+            const row = btn.closest('.xv-demo-step');
+            if (!row) return;
+            const box = row.parentNode, prev = row.previousElementSibling, next = row.nextElementSibling;
+            if (dir < 0 && prev) box.insertBefore(row, prev);
+            else if (dir > 0 && next) box.insertBefore(next, row);
+            else return;
+            xvDemoRenumber();
+            const m = document.getElementById('xvDemoStepMsg');
+            if (m) m.textContent = 'Order changed: 💾 Save the steps keeps it (🎬 Record saves it too).';
+        }
         async function xvDemoRecord() {
             if (!(await xvDemoSave(true))) return;
-            const place = (document.getElementById('xvDemoPlace') || {}).value || 'right';
+            const place = (document.getElementById('xvDemoPlace') || {}).value || '';
             const r = await _xvDemoCall({ action: 'record', place: place });
             if (!r.success) { _xvDemoMsg(r.error || 'Could not start.', '#f87171'); return; }
             _xvDemoRender();
             _xvDemoPoll();
         }
         async function xvDemoBuild(id) {
+            // An older recording's clips take the place of newer ones: say so first (2026-12-05: clips cut from the
+            // oldest recording replaced a newer one's without a word).
+            const runs = ((_xvDemo.st || {}).runs) || [], rec = runs.find(x => x.id === id) || {};
+            const newer = runs.length && runs[0].id !== id;
+            if (newer && !confirm('This is an older recording (' + id.slice(0, 8) + ' ' + id.slice(9, 11) + ':' + id.slice(11, 13) + '), not the newest one.\n\nIts clips will replace the demo clips now on '
+                + ((rec.slides || []).join(', ') || 'its slides') + '. Make the clips from it?')) return;
             const place = (document.getElementById('xvDemoPlace') || {}).value || '';
             const r = await _xvDemoCall({ action: 'build', run: id, place: place });
             if (!r.success) { _xvDemoMsg(r.error || 'Could not make the clips.', '#f87171'); return; }
@@ -15524,6 +15599,7 @@ Thank you for watching!`;
             const sources = (document.getElementById('xvIvSources') || {}).value || '';
             const topic = (document.getElementById('xvIvTopic') || {}).value || '';
             _xvIv.people = people; _xvIv.days = days; _xvIv.sources = sources; _xvIv.topic = topic;
+            _xvIv.busy = {};          // (a new search is a new list of moments)
             const r = await _xvIvCall({ action: 'find', people: people, days: days, sources: sources, topic: topic });
             if (!r.success) { const m = document.getElementById('xvIvMsg'); if (m) { m.style.color = '#f87171'; m.textContent = r.error || 'Could not start.'; } return; }
             _xvIvRender(); _xvIvPoll();
@@ -15533,14 +15609,59 @@ Thank you for watching!`;
             if (!r.success) { const m = document.getElementById('xvIvMsg'); if (m) { m.style.color = '#f87171'; m.textContent = r.error || 'Could not start.'; } return; }
             _xvIvRender(); _xvIvPoll();
         }
+        // What a moment's button is doing, shown right under it from the click on (user, 2026-12-05: "the 'put on
+        // {slide} (muted)' doesn't work right away and if it is thinking I need a wait bar or cursor"): the download
+        // runs in the background for up to a minute, and the only sign of it was a line at the top of the tab.
+        // _xvIv.busy[k] = {mode, slide, video (once the server names it), text, done, error}.
+        function _xvIvWhere(b) { return b.mode === 'after' ? 'a video slide after ' + b.slide + ', with its sound' : 'on ' + b.slide + ', under the narration'; }
+        function _xvIvStatusHtml(k) {
+            const b = (_xvIv.busy || {})[k];
+            if (!b) return '';
+            if (b.error) return '<span style="color:#f87171;">❌ ' + _xvEsc(b.error) + '</span>';
+            if (b.done) return '<span style="color:#10b981;">' + _xvEsc(b.done) + '</span>';
+            const v = b.video ? ((((_xv.state || {}).youtube || {}).videos) || []).find(x => x.id === b.video) : null;
+            const pct = v && v.status === 'downloading' ? Math.round(Math.max(0, Math.min(1, +v.progress || 0)) * 100) : null;
+            const text = v && v.status === 'downloading' ? 'Downloading this moment… ' + pct + '%' : v && v.status === 'ready' ? 'Cutting the clip and putting it ' + _xvIvWhere(b) + '…' : (b.text || 'Getting this moment…');
+            return '<span class="xv-spin"></span><span style="color:#fbbf24;">' + _xvEsc(text) + '</span>'
+                + '<span style="display:inline-block; vertical-align:middle; width:140px; height:6px; margin-left:8px; background:#1e293b; border-radius:3px; overflow:hidden;">'
+                + '<span style="display:block; height:100%; width:' + (pct == null ? 8 : Math.max(4, pct)) + '%; background:#fbbf24; transition:width 0.4s;"></span></span>';
+        }
+        // Each moment's line and buttons, from what is known now (called on every refresh while one is on its way).
+        function _xvIvProgress() {
+            const busy = _xvIv.busy || {}, yt = ((_xv.state || {}).youtube || {}), vids = yt.videos || [], clips = yt.clips || [];
+            const ins = (_xv.state || {}).inserts || [];
+            Object.keys(busy).forEach(k => {
+                const b = busy[k];
+                if (!b.video || b.done || b.error) return;
+                const v = vids.find(x => x.id === b.video);
+                if (!v) return;
+                if (v.status === 'error') { b.error = v.error || 'The download failed.'; return; }
+                if (v.status !== 'ready') return;
+                const mine = clips.filter(c => c.video === b.video);
+                const placed = b.mode === 'after' ? mine.some(c => ins.some(x => x.clip === c.id)) : mine.some(c => c.slide === b.slide);
+                if (placed) b.done = '✅ In the video now: ' + _xvIvWhere(b) + '.';
+            });
+            document.querySelectorAll('[data-ivst]').forEach(el => {
+                const k = el.dataset.ivst, b = busy[k], on = !!b && !b.done && !b.error;
+                el.innerHTML = _xvIvStatusHtml(k);
+                document.querySelectorAll('[data-iv="' + k + '"]').forEach(x => { x.disabled = on; x.style.cursor = on ? 'progress' : ''; });
+            });
+        }
         async function xvIvClip(k, mode) {
             const m = (((_xvIv.st || {}).result || {}).moments || [])[k];
             if (!m) return;
-            const btns = document.querySelectorAll('[data-iv="' + k + '"]');
-            btns.forEach(b => b.disabled = true);
+            const busy = _xvIv.busy || (_xvIv.busy = {});
+            busy[k] = { mode: mode, slide: m.slide, text: 'Getting this moment (' + _xvFmt(m.end - m.start) + ' of the video)…' };
+            _xvIvProgress();          // (the line and the spinner show before the server answers)
             const label = (m.speaker ? m.speaker + ': ' : '') + '“' + (m.quote || '').slice(0, 50) + (m.quote && m.quote.length > 50 ? '…' : '') + '”';
             const r = await _xvIvCall({ action: 'clip', video: m.video, start: m.start, end: m.end, slide: m.slide, mode: mode,
                 place: mode === 'slide' ? 'left' : '', label: label });
+            const where0 = _xvIvWhere(busy[k]);
+            if (!r.success) busy[k].error = r.error || 'Could not add the clip.';
+            else if (r.clip_state === 'placed') busy[k].done = '✅ In the video now: ' + where0 + '.' + (r.clip_replaced ? ' It took the place of “' + r.clip_replaced + '”.' : '');
+            else if (r.clip_state === 'there') busy[k].done = 'ℹ️ This moment is already there (' + where0 + ').';
+            else { busy[k].video = r.clip_video || ''; busy[k].text = 'Downloading this moment…'; }
+            _xvIvProgress();
             const msg = document.getElementById('xvIvMsg');
             if (msg) {
                 // What the click did (user, 2026-12-04: "when I select 'put on slide X' it isn't adding it to the
@@ -15554,7 +15675,6 @@ Thank you for watching!`;
                     : r.clip_state === 'downloading' ? '⏳ This moment is still downloading. It goes in when it is cut: ' + where + '.' + swap
                     : '⬇️ Downloading ' + _xvFmt(m.end - m.start) + ' of “' + (m.title || 'the interview') + '”. It goes in when it is cut: ' + where + '.' + swap;
             }
-            btns.forEach(b => b.disabled = false);
         }
         function _xvIvRender() {
             const el = document.getElementById('xvIvBox');
@@ -15598,7 +15718,8 @@ Thank you for watching!`;
                         + '<div style="color:#64748b; margin-top:2px;">Fits <a href="#" onclick="xvTab(\'slides\'); xvGoSlide(\'' + _xvEsc(m.slide) + '\'); return false;" style="color:#60a5fa;">' + _xvEsc(m.slide) + '</a>: ' + _xvEsc(m.why || '') + '</div>'
                         + '<div style="display:flex; gap:6px; margin-top:4px; flex-wrap:wrap;">'
                         + '<button class="xv-btn small go" data-iv="' + k + '" onclick="xvIvClip(' + k + ', \'after\')" title="A video slide right after ' + _xvEsc(m.slide) + ': your narration pauses and they speak">🎬 Play after ' + _xvEsc(m.slide) + ' with its sound</button>'
-                        + '<button class="xv-btn small" data-iv="' + k + '" onclick="xvIvClip(' + k + ', \'slide\')" title="On ' + _xvEsc(m.slide) + ' in the left pane, muted under your narration">✂️ Put on ' + _xvEsc(m.slide) + ' (muted)</button></div></div></div>').join('');
+                        + '<button class="xv-btn small" data-iv="' + k + '" onclick="xvIvClip(' + k + ', \'slide\')" title="On ' + _xvEsc(m.slide) + ' in the left pane, muted under your narration">✂️ Put on ' + _xvEsc(m.slide) + ' (muted)</button></div>'
+                        + '<div data-ivst="' + k + '" style="margin-top:4px; font-size:0.92em; min-height:1.1em;">' + _xvIvStatusHtml(k) + '</div></div></div>').join('');
             }
             const vids = res.videos || [];
             if (vids.length) {
@@ -15607,6 +15728,7 @@ Thank you for watching!`;
                         + _xvEsc(v.channel || '') + ' · ' + _xvEsc((v.published || '').slice(0, 10)) + (v.seconds ? ' · ' + _xvFmt(v.seconds) : '') + (v.transcript === false ? ' · no transcript' : '') + '</div>').join('') + '</details>';
             }
             el.innerHTML = h + '</div>';
+            _xvIvProgress();          // (a moment on its way keeps its line and its greyed buttons)
         }
 
         function _xvRenderClips() {
@@ -16832,7 +16954,13 @@ Thank you for watching!`;
             const scope = (document.querySelector('input[name="xvScope"]:checked') || {}).value, all = scope === 'all';
             document.getElementById('xvReplanWrap').style.display = all ? 'inline' : 'none';
             document.getElementById('xvSeeWrap').style.display = all || scope === 'all3d' ? 'none' : 'inline';
+            const b3 = document.getElementById('xvBuild3dWrap');
+            if (b3) b3.style.display = scope === 'slides' && _XV_3D_LOOKS.indexOf((_xv.state || {}).film_look) >= 0 ? 'inline' : 'none';
         }
+        // "Always build revised slides in 3D" (user, 2026-12-05: a revise of a 2D scene must not build it in 3D
+        // unless asked; "Give me the option to always"): off unless ticked, remembered in this browser.
+        function _xvBuild3d() { try { return localStorage.getItem('xvBuild3d') === '1'; } catch (e) { return false; } }
+        function xvBuild3dSet(on) { try { localStorage.setItem('xvBuild3d', on ? '1' : '0'); } catch (e) {} }
         async function xvRevise(fixOnly) {
             const scope = fixOnly ? 'slides' : ((document.querySelector('input[name="xvScope"]:checked') || {}).value || 'slides');
             const all = scope === 'all', all3d = scope === 'all3d';
@@ -16849,7 +16977,8 @@ Thank you for watching!`;
             ids.forEach(id => { if (_xv.checks[id]) warnings[id] = _xv.checks[id]; });
             xvPause();
             const d = await _xvPost(_xvApi('/revise'), { feedback: feedback, scope: scope, slides: ids, warnings: warnings,
-                replan: document.getElementById('xvReplan').checked, see: document.getElementById('xvSee').checked });
+                replan: document.getElementById('xvReplan').checked, see: document.getElementById('xvSee').checked,
+                build3d: _xvBuild3d() });
             if (!d.success) { _xvStatus('❌ ' + _xvEsc(d.error || 'Could not start.'), '#f87171'); return; }
             _elLog('✏️ Explainer revision sent to Claude' + (all ? ' (whole video)' : all3d ? ' (all ' + n3d + ' 3D scenes)' : ' for ' + ids.join(', ')) + (feedback ? ': ' + feedback.slice(0, 160) : ' (layout fixes)'));
             document.getElementById('xvFeedback').value = '';
@@ -17031,7 +17160,7 @@ Thank you for watching!`;
         // A presenter on a new slide: HeyGen speaks its voice with your template's avatar.
         function _xvNewSlideHostCell(v, running) {
             const dis = running ? ' disabled' : '', id = _xvEsc(v.id);
-            const opts = [['', 'No presenter'], ['right', 'Right half'], ['left', 'Left half'], ['pip', 'Corner window'], ['full', 'Full frame']];
+            const opts = [['', 'No presenter'], ['right', 'Right half'], ['left', 'Left half'], ['pip', 'Corner window'], ['center-large', 'Middle, large'], ['full', 'Full frame']];
             let h = '<label onclick="event.stopPropagation()" title="The presenter on this new slide, speaking its words. HeyGen makes her clip from its voice (HeyGen credits); Claude leaves room for her when it makes the slide.">🧑‍💼 Presenter'
                 + '<select class="xv-input" data-id="' + id + '"' + dis + ' onchange="xvNewSlideHost(this.dataset.id, this.value)">'
                 + opts.map(o => '<option value="' + o[0] + '"' + ((v.host_layout || '') === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select></label>';
@@ -18072,7 +18201,7 @@ Thank you for watching!`;
             const vs = _xvVideoScene(m.id);
             const clip = vs ? { pane: vs.pane, place: vs.place } : _xvYtClips().find(c => c.slide === m.id && _xvIsClip(c));
             if (clip) out.push({ part: 'clip', box: Array.isArray(clip.pane) ? clip.pane : clip.place === 'full' ? [0, 0, 1920, 1080] : null, place: clip.place });
-            const L = s.host && m.host ? _xvSpotBox(m.host) || ({ left: [0, 0, 800, 1080], right: [1120, 0, 800, 1080], pip: [1296, 694, 544, 306] })[m.host] : null;
+            const L = s.host && m.host ? _xvSpotBox(m.host) || ({ left: [0, 0, 800, 1080], right: [1120, 0, 800, 1080], pip: [1296, 694, 544, 306], 'center-large': _XV_HOST_CENTER })[m.host] : null;
             if (L) out.push({ part: 'host', box: L });
             return out;
         }
@@ -18111,8 +18240,8 @@ Thank you for watching!`;
             return svg + '</svg>';
         }
         // One spot as a small frame with the spot filled.
-        function _xvSpotIcon(k, color) {
-            const b = _xvSpotBox(k) || [0, 0, 1920, 1080];
+        function _xvSpotIcon(k, color, box) {
+            const b = box || _xvSpotBox(k) || [0, 0, 1920, 1080];
             // The movie screen: its screen, and a row of heads watching below it. The living room TV: its two feet on a long console.
             const crowd = k === 'screen' ? [330, 620, 910, 1200, 1490].map(x => '<circle cx="' + x + '" cy="985" r="78" fill="#94a3b8"/>').join('')
                 : k === 'tv' ? '<rect x="600" y="720" width="60" height="70" fill="#94a3b8"/><rect x="1260" y="720" width="60" height="70" fill="#94a3b8"/><rect x="120" y="790" width="1680" height="150" rx="20" fill="#94a3b8"/>' : '';
@@ -18158,8 +18287,10 @@ Thank you for watching!`;
                 + ' style="--c:' + _XV_PART[part].color + ';" data-id="' + id + '" data-v="' + _xvEsc(key) + '"' + dis
                 + ' onclick="xvArrange(\'' + part + '\', this.dataset.id, this.dataset.v)">' + inner + '</button>';
             // (the slide itself does not go on the movie screen or the TV: what is on the screen replaces it)
+            // (for the slide itself each icon shows where it lands: tall = the whole half, a half = the slide shrunk in it)
             const spots = (part, cur) => _XV_SPOT_ORDER.filter(k => part !== 'slide' || !_XV_SCREEN_SPOTS[k])
-                .map(k => btn(part, k, cur, _XV_SPOT_LABELS[k], _xvSpotIcon(k, cur === k ? _XV_PART[part].color : '#64748b'))).join('');
+                .map(k => btn(part, k, cur, (part === 'slide' && _XV_SLIDE_LABELS[k]) || _XV_SPOT_LABELS[k],
+                    _xvSpotIcon(k, cur === k ? _XV_PART[part].color : '#64748b', part === 'slide' ? _xvSlideSpotBox(k) : null))).join('');
             const word = (part, key, cur, label) => btn(part, key, cur, label, '<span class="w">' + _xvEsc(label) + '</span>');
             const row = (part, body, note) => '<div class="xv-arr-row"><span class="xv-arr-name" style="color:' + _XV_PART[part].color + ';">' + _XV_PART[part].icon + ' ' + _XV_PART[part].name + '</span>'
                 + '<div class="xv-arr-spots">' + body + '</div>' + (note ? '<div class="xv-arr-note">' + note + '</div>' : '') + '</div>';
@@ -18178,10 +18309,10 @@ Thank you for watching!`;
             }
             if (s.host) {
                 const cur = _xvHostKey(m.host, m.frame);
-                rows += row('host', word('host', '', cur, 'Off') + spots('host', cur) + word('host', 'pip', cur, 'Corner window')
+                rows += row('host', word('host', '', cur, 'Off') + spots('host', cur) + word('host', 'center-large', cur, 'Middle, large') + word('host', 'pip', cur, 'Corner window')
                     + word('host', 'pip:laptop', cur, 'Corner on a laptop') + word('host', 'pip:monitor', cur, 'Corner on a computer')
                     + (cur === 'left' || cur === 'right' ? word('host', cur, cur, cur === 'left' ? 'Left panel' : 'Right panel') : ''),
-                    'She fills her spot. A small or tall spot floats on top of everything.');
+                    'She fills her spot. A small or tall spot, and Middle, large, float on top of everything.');
             }
             const clip = _xvYtClips().find(c => c.slide === m.id && _xvIsClip(c));
             if (clip) {
@@ -18206,7 +18337,7 @@ Thank you for watching!`;
             }
             const curS = (s.slide_spots || {})[m.id] || '';
             rows += row('slide', word('slide', '', curS, 'Auto') + spots('slide', curS),
-                'Auto: full size, or beside the parts in spots. A spot shrinks the whole slide into it.');
+                'Auto: full size, or beside the parts in spots. A spot shrinks the whole slide into it. A tall spot does not shrink it: that half shows the slide’s own side, top to bottom, at full size (what is on the other side is cut off).');
             const clash = _xvArrangeClash(m);
             return '<div class="xv-arr" onclick="event.stopPropagation()"><div class="xv-arr-map">' + _xvArrangeMap(m, 288)
                 + (clash ? '<div class="xv-arr-clash">⚠️ ' + _xvEsc(clash) + '</div>' : '') + '</div><div class="xv-arr-rows">' + rows + '</div></div>';

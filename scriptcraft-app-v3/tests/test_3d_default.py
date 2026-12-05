@@ -3,8 +3,9 @@ truly clear that it should be a slide or potentially a 2D scene. I prefer to lea
 have frames, a movie screen, and things like that to put two-dimensional objects in."
 
 Checks: a NEW video starts in the Model world look (the setup picker starts on it and sends it), while a
-video made before keeps its own look; after a build, an extension, a new take or a rewrite in a 3D look,
-the sections with no 3D scene are built in the same job; in Model world every kind of section is 3D on
+video made before keeps its own look; after a build, an extension, a new take or a whole-video rewrite in a
+3D look, the sections with no 3D scene are built in the same job (a revise of chosen slides builds them only
+when the user ticks "Always build revised slides in 3D": tests/test_revise_stays_2d.py); in Model world every kind of section is 3D on
 Auto except a demo, a quote read word for word and a photo slide; the writer is told to keep a slide only
 when it is plainly the right form. No network and no Claude.
 
@@ -41,9 +42,10 @@ def main() -> None:
     pick = pick[:pick.index("</select>")]
     assert re.findall(r'<option value="([^"]+)" selected>', pick) == [xv.FILM_LOOK_NEW], "the setup picker starts on Model world"
     assert "{}).value || 'model-world'," in ui
-    # The 3D scenes are built in the same job as the slides, and follow a rewrite.
+    # The 3D scenes are built in the same job as the slides, and follow a whole-video rewrite (a revise of chosen
+    # slides: only when asked, since 2026-12-05).
     assert 'def _xv_3d_after_job(proj, client, status=None, cancel=None, notes: str = "") -> None:' in gui
-    assert gui.count("_xv_3d_after_job(") >= 6, "after a build, an extension, a new take, a whole rewrite and a slide rewrite"
+    assert gui.count("_xv_3d_after_job(") >= 6, "after a build, an extension, a new take, a whole rewrite and (when asked) a slide rewrite"
     body = gui[gui.index("def _xv_3d_after_job("):gui.index("def _xv_subscribe_after_job(")]
     for needle in ("_xv.project_look(proj) not in _xv.THREE_LOOKS", 'len(info.get("missing") or []) + len(info.get("stale") or [])',
                    "_s3d.make_scenes_3d(proj, client, cancel, status or (lambda *a, **k: None), _xv_log, notes=notes)", "except Exception as e:"):
@@ -65,7 +67,7 @@ def main() -> None:
     for name in ("web_gui.py", "explainer_styles.py", "explainer_video.py", "explainer_scenes3d.py", "templates/index.html"):
         assert (ROOT / APPS[0] / name).read_bytes() == (ROOT / APPS[1] / name).read_bytes(), name
     print("ok    a new video starts in Model world (an older one keeps its look); its 3D scenes are built with its slides "
-          "and follow a rewrite; every kind of section is 3D on Auto but a demo, a quote and a photo slide; the writer "
+          "and follow a whole rewrite; every kind of section is 3D on Auto but a demo, a quote and a photo slide; the writer "
           "keeps a slide only when it is plainly the right form")
     print("PASS  3D by default")
 

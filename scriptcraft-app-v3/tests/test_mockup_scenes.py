@@ -1,9 +1,12 @@
 """Illustrated demo scenes (retention feature 2).
 
 A demo beat is an app window, not a recording laid over the whole frame.
-Beats are 3 to 4 seconds, each with one 2 to 6 word label. The cursor glides
-and clicks. A transition does not cover the start, and a corner presenter
-sits off the window.
+Beats are 3 to 4 seconds. A beat's label is the recorder's own caption of what
+it clicked, typed or highlighted (one to six words), and there is none for a
+step that was not recorded: never the step's instruction, the slide's note or
+the narration (user, 2026-12-05: "the text shows instructions for the demo").
+The cursor glides and clicks. A transition does not cover the start, and a
+corner presenter sits off the window.
 
 No network and no model. Pillow paints the cursor; ffmpeg checks the overlay
 graph. Chrome is not required.
@@ -67,11 +70,16 @@ def check_beats(xm) -> None:
     short = xm.beat_spans(5.0)
     assert short and all(b - a <= xm.BEAT_HI + 0.05 for a, b in short)
 
-    for raw, n in (("Publish", 2), ("Save", 2), ("Create a new bot", 4),
+    for raw, n in (("Publish", 1), ("Save", 1), ("Create a new bot", 4),
                    ("Click the publish button in the corner of the page now please", 6)):
         label = xm.fit_label(raw)
         count = len(words_of(label))
-        assert xm.LABEL_LO <= count <= xm.LABEL_HI, (raw, label)
+        assert xm.LABEL_LO <= count <= xm.LABEL_HI and count == n, (raw, label)
+    # A caption stays as written (a one-word caption is not padded with made-up words, a name keeps its dot),
+    # and no words give no label.
+    assert xm.fit_label("Publish") == "Publish"
+    assert xm.fit_label("Q3.5 Timelines Update post title") == "Q3.5 Timelines Update post title"
+    assert xm.fit_label("") == "" and xm.fit_label("   ") == ""
 
 
 def _slide(i, **kw):
@@ -88,9 +96,9 @@ def check_scene(xm) -> None:
         {"slide": "s01", "do": "Save and use 35% of the weekly limit", "say": "limit", "events": [2]},
     ]
     events = [
-        {"kind": "click", "t": 1.0, "box": [1400, 400, 200, 80]},
-        {"kind": "type", "t": 4.0, "box": [500, 300, 400, 60]},
-        {"kind": "click", "t": 8.0, "box": [900, 700, 160, 50]},
+        {"kind": "click", "t": 1.0, "box": [1400, 400, 200, 80], "label": "Create bot button"},
+        {"kind": "type", "t": 4.0, "box": [500, 300, 400, 60], "label": "Chief of Staff"},
+        {"kind": "click", "t": 8.0, "box": [900, 700, 160, 50], "label": "Save button"},
     ]
     slide = _slide(1, kind="demo", demo="Create a bot", t0=10, t1=22)
     scene = xm.scene_for_slide(slide, steps, events, {"start_url": "https://bothub.example/app"})
@@ -106,8 +114,13 @@ def check_scene(xm) -> None:
     assert len(scene["beats"]) >= 3
     kinds = [b["kind"] for b in scene["beats"]]
     assert len(set(kinds)) >= 2
+    # The labels are the recorder's captions of what it did, in order, and nothing of the instructions.
+    labels = [b["label"] for b in scene["beats"] if b["label"]]
+    assert labels == ["Create bot button", "Chief of Staff", "Save button"], labels
+    said = " ".join(b["label"] for b in scene["beats"]).lower()
+    assert "click" not in said and "type the" not in said and "weekly limit" not in said, said
     for b in scene["beats"]:
-        assert xm.LABEL_LO <= len(words_of(b["label"])) <= xm.LABEL_HI, b["label"]
+        assert len(words_of(b["label"])) <= xm.LABEL_HI, b["label"]
         assert b["kind"] in xm.KINDS
         assert 0.05 <= b["to"][0] <= 0.95 and 0.05 <= b["to"][1] <= 0.95
         assert b["move0"] <= b["click"] <= b["t"] + b["dur"]
@@ -120,9 +133,24 @@ def check_scene(xm) -> None:
     expr = xm.move_expr(keys, "x")
     assert expr.startswith("if(") and "clip(" in expr
 
-    # No capture: the note still becomes a window, including for the final render.
+    # The slide's bug of 2026-12-05: a step that opened a search engine. Its instruction was the label
+    # ("Open https duckduckgo com search Progress"). A step that only opens or scrolls a page has no caption.
+    web = [{"slide": "s01", "do": 'Open https://duckduckgo.com and search for "Progress will still seem fast"', "say": "",
+            "events": [0, 1]},
+           {"slide": "s01", "do": "Highlight the authors of the article", "say": "", "events": [2]}]
+    web_ev = [{"kind": "nav", "t": 1.0, "label": "https://duckduckgo.com/?q=Progress"},
+              {"kind": "scroll", "t": 2.0, "label": "down"},
+              {"kind": "read", "t": 6.0, "box": [500, 300, 400, 30], "label": "The three authors of the post"}]
+    got = [b["label"] for b in xm.scene_for_slide(slide, web, web_ev, {})["beats"]]
+    assert "The three authors of the post" in got and all(x in ("", "The three authors of the post") for x in got), got
+    # Steps that are only planned (nothing recorded yet) give no label at all: their words are instructions.
+    planned = [{"slide": "s01", "do": "Click Create bot", "say": "create"}, {"slide": "s01", "do": "Type the bot name", "say": "name"}]
+    assert all(b["label"] == "" and b["text"] == "" for b in xm.scene_for_slide(slide, planned, [], {})["beats"])
+
+    # No capture: the note still becomes a window, including for the final render; it is never its label.
     plain = xm.scene_for_slide(_slide(2, demo="Let me show the invoice bot", t0=0, t1=11))
-    assert plain["beats"] and all(xm.LABEL_LO <= len(words_of(b["label"])) <= xm.LABEL_HI for b in plain["beats"])
+    assert plain["beats"] and all(b["label"] == "" for b in plain["beats"])
+    assert all(b["kind"] != "text" for b in plain["beats"])            # (no empty typed line in the drawn window)
     payloads = xm.mockup_payloads(
         {"slides": [slide, _slide(3, t0=30, t1=40, spoken="the fund paid too much")]},
         [], {"steps": steps, "events": events, "plan": {}})

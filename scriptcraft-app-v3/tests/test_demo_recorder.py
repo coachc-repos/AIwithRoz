@@ -388,7 +388,7 @@ def check_route(base: str, work: Path) -> None:
             break
         time.sleep(0.2)
     assert d["run"]["state"] == "done" and d["build"]["state"] == "done" and fake.calls == calls, (d["run"], d["build"])
-    assert d["runs"][0]["replay"] and d["runs"][0]["id"] != first_id
+    assert d["runs"][0]["replay"] and d["runs"][0]["id"] != first_id, (first_id, d["runs"])
     r = c.post(f"/api/explainer/{pid}/demo", json={"title": title, "action": "build", "run": "../../etc"})
     assert r.status_code == 400
     xd.ENGINE.submit(xd.ENGINE.browser.close()).result(timeout=30)

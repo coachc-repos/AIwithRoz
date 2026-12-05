@@ -160,7 +160,12 @@ HOST_LAYOUTS = {
     # Bottom-left mirror of the corner window. A demo scene parks the presenter
     # here so she is not on the same corner as the illustrated window.
     "pip-off": {"x": 80, "y": 694, "w": 544, "h": 306, "r": 18},
+    # Large in the middle (user, 2026-12-05: "I want the presenter to have middle large option for placement"):
+    # the box a clip takes in "Middle, large" (80% of the frame, 16:9), a window over the slide with the scene
+    # showing around it.
+    "center-large": {"x": 192, "y": 108, "w": 1536, "h": 864, "r": 18},
 }
+HOST_CENTER = "center-large"
 # % of runtime (screen time, not slide count) the plan aims to show the presenter.
 # "brief" is the default when the project has no saved share. The other keys
 # keep their percentages, so a share the user already saved still wins.
@@ -781,6 +786,21 @@ def free_slide_pane(taken: list) -> Optional[list]:
     return fit_in([left, SPOT_MARGIN, right - left, STAGE_H - 2 * SPOT_MARGIN], STAGE_W, STAGE_H)
 
 
+# The slide itself, TALL in a half (user, 2026-12-05, with the presenter in the left half and the slide a small
+# 16:9 box in the middle of the right one: "I should be able to make the right half tall for the slide or 2D
+# scene"). The slide's two tall spots are that: the slide is not shrunk; the half shows the slide's own side at full
+# size, top to bottom (the page finds where the slide's words and drawings are and shows that part: SLIDE_TALL,
+# runtime.js). Every other spot shows the whole slide, shrunk into it.
+SLIDE_TALL = {"left-tall": "left-half", "right-tall": "right-half"}
+
+
+def slide_spot_box(spot: str) -> list:
+    """Where the slide shows in `spot`: the whole half for a tall spot, else the whole slide as large as fits."""
+    if spot in SLIDE_TALL:
+        return spot_box(SLIDE_TALL[spot])
+    return spot_fit(spot, STAGE_W, STAGE_H)
+
+
 def slide_spots_of(data: Optional[dict]) -> dict:
     """{slide id: spot} the user chose for the slide itself (no entry: Auto)."""
     raw = (data or {}).get("slide_spots") if isinstance(data, dict) else None
@@ -811,7 +831,8 @@ def arrangement(data: dict, compiled: dict, extra_clips: Optional[list] = None) 
             art_by[item["slide"]] = item
     chosen = slide_spots_of(data)
     host_on = bool(compiled.get("host_on"))
-    out: dict = {"slides": {}, "pictures": [], "hud": {}, "articles": {}, "boxes3d": {}, "cinema": {}, "taken": {}}
+    out: dict = {"slides": {}, "pictures": [], "hud": {}, "articles": {}, "boxes3d": {}, "cinema": {}, "taken": {},
+                 "cover": {}}
     for m in compiled.get("slides") or []:
         sid = m.get("id") or ""
         boxes, new = [], False
@@ -820,6 +841,10 @@ def arrangement(data: dict, compiled: dict, extra_clips: Optional[list] = None) 
         host = host or (m.get("insert_host") or "")          # (a new slide's own presenter)
         if host in SPOT_BOXES and host != "full":
             boxes.append(spot_inner(host))
+            new = True
+        elif host == HOST_CENTER:                # (large in the middle: over the slide, which keeps its full size)
+            L = HOST_LAYOUTS[host]
+            boxes.append([L["x"], L["y"], L["w"], L["h"]])
             new = True
         if host in ("left-half", "right-half", "left", "right"):
             halves.add(host.split("-")[0])
@@ -859,13 +884,15 @@ def arrangement(data: dict, compiled: dict, extra_clips: Optional[list] = None) 
         # scene should just render on the left"): the content spot the user picked, else the half
         # the other parts leave; a part in a small or tall spot floats on top of the scene.
         if want and want != "full" and want in SPOT_BOXES:
-            out["boxes3d"][sid] = spot_box(want)
+            out["boxes3d"][sid] = spot_box(SLIDE_TALL.get(want, want))
         elif not want and len(halves) == 1:
             out["boxes3d"][sid] = spot_box("right-half" if "left" in halves else "left-half")
         if want == "full":
             out["slides"][sid] = "full"
         elif want:
-            out["slides"][sid] = spot_fit(want, STAGE_W, STAGE_H)
+            out["slides"][sid] = slide_spot_box(want)
+            if want in SLIDE_TALL:
+                out["cover"][sid] = True        # (not shrunk: the half shows the slide's own side)
         elif new:
             out["slides"][sid] = free_slide_pane(boxes) or "full"
         if new:
@@ -932,7 +959,7 @@ for _s in SPOTS:
     if _s != "full":
         _x, _y, _w, _h = SPOT_BOXES[_s]
         HOST_LAYOUTS[_s] = {"x": _x, "y": _y, "w": _w, "h": _h, "r": SPOT_RADIUS if _s in SPOT_FLOATING else 0}
-HOST_TOP_LAYOUTS = ("pip", "pip-off", *SPOT_FLOATING)
+HOST_TOP_LAYOUTS = ("pip", "pip-off", HOST_CENTER, *SPOT_FLOATING)
 # A clip can go in any spot too (full screen was already a place).
 YT_PLACES = YT_PLACES + tuple(sp for sp in SPOTS if sp not in YT_PLACES)
 # Narrower than her 16:9 footage: cropped around where she sits (HOST_FOCUS), not the middle.
@@ -1509,10 +1536,47 @@ def load_youtube(data: Optional[dict]) -> dict:
     return {"videos": videos, "clips": clips}
 
 
+def distinct_clip_labels(bundle: dict) -> int:
+    """Every clip has a name of its own (user, 2026-12-05, with three clips all called "🤖 Demo s20" in the
+    slide's Clip menu: "if there is a clip name that already existing there is a (1), (2) etc put after it to
+    distinguish it"). A clip whose name a clip before it in the list already has gets " (1)", " (2)" ... after
+    it; the first keeps its name. The name is what the lists show: the clip's label, else its video's title.
+    Empty slots (a Demo video to record, No clip) are not clips and keep their words. Returns how many were
+    renamed. Runs on every change to the clips, so a new clip, a renamed one and an older video's doubles are
+    all told apart."""
+    titles = {v.get("id"): v.get("title") or "" for v in bundle.get("videos") or []}
+    real = [c for c in bundle.get("clips") or [] if c.get("status") not in ("placeholder", CLIP_NONE)]
+
+    def shown(c) -> str:
+        return _clip_label(c.get("label") or titles.get(c.get("video")) or "")
+    every = {shown(c).casefold() for c in real}         # (a new name never lands on one another clip has)
+    seen, changed = set(), 0
+    for c in real:
+        name = shown(c)
+        if not name:
+            continue
+        if name.casefold() not in seen:
+            seen.add(name.casefold())
+            continue
+        n = 1
+        while True:
+            tail = f" ({n})"
+            cand = name[:80 - len(tail)].rstrip() + tail
+            if cand.casefold() not in seen and cand.casefold() not in every:
+                break
+            n += 1
+        c["label"] = cand
+        seen.add(cand.casefold())
+        every.add(cand.casefold())
+        changed += 1
+    return changed
+
+
 def _yt_mutate(project: "Project", fn: Callable):
     with project.lock:
         bundle = load_youtube(project.data)
         result = fn(bundle)
+        distinct_clip_labels(bundle)
         project.data["youtube"] = {"videos": bundle["videos"], "clips": bundle["clips"]}
         project.save()
         return result
@@ -3507,7 +3571,38 @@ SFX_KINDS = {"check": {"hz": 2350.0, "decay": 0.006, "body": 1180.0, "peak": 0.2
              "key1": {"key": True, "hz": 3400.0, "thock": 190.0, "peak": 0.15, "dur": 0.035, "seed": 11},
              "key2": {"key": True, "hz": 2900.0, "thock": 165.0, "peak": 0.13, "dur": 0.035, "seed": 23},
              "key3": {"key": True, "hz": 3800.0, "thock": 210.0, "peak": 0.14, "dur": 0.035, "seed": 37},
-             "space": {"key": True, "hz": 2100.0, "thock": 120.0, "peak": 0.16, "dur": 0.05, "seed": 51}}
+             "space": {"key": True, "hz": 2100.0, "thock": 120.0, "peak": 0.16, "dur": 0.05, "seed": 51},
+             # A button being pressed (user, 2026-12-05, of the Like and Subscribe buttons: "the clicks of the
+             # buttons don't sound like clicks can you find and download them?"): a recorded mouse click, the
+             # button going down and coming up, not a made tone. The file is static/explainer/sfx/click.wav
+             # (from Kenney's "UI Audio" pack, Creative Commons Zero: see the README beside it). Without the
+             # file the crisp made click plays, as it did before.
+             "click": {"file": "click.wav", "file_peak": 0.34,
+                       "hz": 2350.0, "decay": 0.006, "body": 1180.0, "peak": 0.22, "dur": 0.07}}
+SFX_DIR = Path(__file__).resolve().parent / "static" / "explainer" / "sfx"
+_SFX_FILE_CACHE: dict = {}
+
+
+def _sfx_file(name: str, peak: float, sr: int = SFX_SR) -> list:
+    """A recorded sound's samples at `peak` (floats), or [] when the file is missing or is not 48 kHz mono
+    16-bit (then the made sound plays)."""
+    path = SFX_DIR / name
+    try:
+        key = (name, path.stat().st_mtime_ns, round(float(peak), 4), sr)
+    except OSError:
+        return []
+    if key not in _SFX_FILE_CACHE:
+        try:
+            import wave
+            with wave.open(str(path), "rb") as w:
+                ok = w.getnchannels() == 1 and w.getsampwidth() == 2 and w.getframerate() == sr
+            x = _wav_samples(path) if ok else []
+        except Exception:
+            x = []
+        top = max((abs(v) for v in x), default=0.0)
+        _SFX_FILE_CACHE.clear()
+        _SFX_FILE_CACHE[key] = [v / top * float(peak) for v in x] if top > 0 else []
+    return list(_SFX_FILE_CACHE[key])
 
 
 def sfx_click(kind: str, sr: int = SFX_SR) -> list:
@@ -3515,6 +3610,10 @@ def sfx_click(kind: str, sr: int = SFX_SR) -> list:
     dies in a few milliseconds, and a soft low knock under it."""
     import math
     k = SFX_KINDS.get(kind) or SFX_KINDS["check"]
+    if k.get("file"):                   # a recorded sound, when its file is there
+        got = _sfx_file(k["file"], k.get("file_peak") or k["peak"], sr)
+        if got:
+            return got
     n = int(sr * k["dur"])
     if k.get("key"):
         # A key: a sharp plastic tick (high-passed noise) over a short low thock.
@@ -10320,6 +10419,7 @@ The script has {counts.get('scenes', 0)} GROK IMAGINE briefs, {counts.get('verif
 
 
 _WHERE = {"full": "full frame", "left": "left panel", "right": "right panel", "pip": "corner window",
+          HOST_CENTER: "a large window in the middle",
           **{sp: SPOT_LABELS[sp].lower() + (" window" if sp in SPOT_FLOATING else "") for sp in SPOTS if sp != "full"}}
 
 

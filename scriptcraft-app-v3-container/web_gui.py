@@ -13937,9 +13937,18 @@ def _xv_demo_build(p, run_dir: Path, place: str = "") -> list:
         info = json.loads((run_dir / "run.json").read_text())
         info["built"] = placed
         (run_dir / "run.json").write_text(json.dumps(info, indent=1))
+        # Say which slides got no clip, or only part of one, and why (2026-12-05: a slide whose step had not
+        # worked got a clip all the same, and nothing said so).
+        gaps = []
+        for row in _xd.unrecorded(run_dir, slides):
+            first = row["failed"][0]
+            what = f"“{first['do'][:70]}”: {first['why'][:140]}"
+            gaps.append(f"{row['slide']} has no new clip ({what})" if not row["done"]
+                        else f"{row['slide']}: {len(row['failed'])} step(s) did not work, so its clip is not complete ({what})")
         _XV_DEMO_BUILDS[key] = {"state": "done", "error": "", "run": run_dir.name,
-                                "message": f"Demo clips on {', '.join(placed) or 'no slides'}."}
-        logger.info("🤖 Demo clips placed on %s (run %s)", placed, run_dir.name)
+                                "message": f"Demo clips on {', '.join(placed) or 'no slides'}."
+                                           + (" ⚠️ " + "; ".join(gaps) + "." if gaps else "")}
+        logger.info("🤖 Demo clips placed on %s (run %s)%s", placed, run_dir.name, f"; gaps: {gaps}" if gaps else "")
         return placed
     except Exception as e:  # noqa: BLE001 - shown in the Demo tab
         _XV_DEMO_BUILDS[key] = {"state": "error", "message": "", "error": str(e)[:400], "run": run_dir.name}
@@ -13953,6 +13962,8 @@ def _xv_demo_state(p) -> dict:
     plan = _xd.load_plan(p.dir)
     return {"plan": plan, "run": run.status() if run else None,
             "build": _XV_DEMO_BUILDS.get(str(p.dir.resolve())), "runs": _xd.last_runs(p.dir),
+            # Steps that cannot work as written (a web search), by step number, for a note beside each.
+            "issues": {str(k): v for k, v in _xd.step_issues(plan).items()},
             "chrome": bool(_xd.find_browser()), "places": list(_XV_DEMO_PLACES)}
 
 
@@ -14314,9 +14325,9 @@ def _xv_interview_clip(p, yt_id: str, start: float, end: float, slide: str, mode
             if out["state"] == "placed":
                 _xv_log(f"🎙️ Interview clip on {slide}: {label} ({_xv.fmt_secs(start)}–{_xv.fmt_secs(end)})"
                         + (f", in place of {out['replaced']}" if out["replaced"] else ""))
-            return out
+            return {**out, "video": vid}
         _XV_IV_WANT[key] = (slide, mode, place)
-        return {"state": "downloading", "replaced": will_replace}
+        return {"state": "downloading", "replaced": will_replace, "video": vid}
     _XV_IV_WANT[key] = (slide, mode, place)
 
     def work():
@@ -14338,7 +14349,7 @@ def _xv_interview_clip(p, yt_id: str, start: float, end: float, slide: str, mode
             _xv.yt_update_video(p, vid, status="error", error=str(e)[:300], message="")
             logger.error("❌ Interview clip failed: %s", e)
     threading.Thread(target=work, name="interview-clip", daemon=True).start()
-    return {"state": "started", "replaced": will_replace}
+    return {"state": "started", "replaced": will_replace, "video": vid}
 
 
 @app.route("/api/explainer/<pid>/interviews", methods=["POST"])
@@ -14410,7 +14421,8 @@ def explainer_interviews(pid):
                                                     # the script's own sources and topic, as a start
                                                     "sources": _xi.suggest_sources(p.data),
                                                     "topic": ""},
-                    **({**_xv_state(p), "clip_state": placed.get("state"), "clip_replaced": placed.get("replaced") or ""}
+                    **({**_xv_state(p), "clip_state": placed.get("state"), "clip_replaced": placed.get("replaced") or "",
+                        "clip_video": placed.get("video") or ""}
                        if action == "clip" else {})})
 
 
@@ -14664,7 +14676,17 @@ def explainer_revise(pid):
             msgs.append(f"Version {n}: {', '.join(changed)} changed" + (f". {summary}" if summary else ""))
             out.update(version=n)
             out["changed"] += changed
-            _xv_3d_after_job(proj, client, status, cancel)      # a rewritten section's 3D scene follows it
+            if data.get("build3d"):
+                _xv_3d_after_job(proj, client, status, cancel)      # asked for: a rewritten section is built in 3D too
+            elif in3d:
+                # A slide or a 2D scene the user revised stays 2D: no 3D build of it here or later, until
+                # "3D scene" is picked on its card (user, 2026-12-05).
+                stay = _s3d.keep_flat(proj, changed)
+                if stay:
+                    _xv_log(f"🧊 {', '.join(stay)} stay{'s' if len(stay) == 1 else ''} 2D (pick 3D scene on the "
+                            "slide's card to build it in 3D)")
+                    msgs.append(f"{', '.join(stay)} stay{'s' if len(stay) == 1 else ''} 2D: pick 🎬 Scene type → "
+                                "3D scene on its card to build it in 3D.")
         return {"message": " ".join(msgs), **out}
 
     if not _xv.start_job(p, "revise", job, _xv_log):

@@ -37,6 +37,9 @@
     // slide is shrunk into, or "full"}; pictures: [{slide, spot, box}]; hud: {id: ["left"...]}.
     var SPOTS = CFG.spots || {};
     var SLIDE_SPOT = SPOTS.slides || {};
+    // A slide TALL in a half (user, 2026-12-05: "make the right half tall for the slide or 2D scene"): it is not
+    // shrunk; the half shows the slide's own side at full size (coverMeasure finds where its content is).
+    var SLIDE_COVER = SPOTS.cover || {};
     var HUD_HIDE = SPOTS.hud || {};
     var SPOT_PIC = {};
     (SPOTS.pictures || []).forEach(function (p) { SPOT_PIC[p.slide] = p; });
@@ -1079,6 +1082,7 @@
         }
         if (!on || SCENE3D[on.el.id] || CINEMA[on.el.id] || on.host === 'full') return null;
         var pane = window.__xvSlidePane(on.el.id);
+        if (SLIDE_COVER[on.el.id]) pane = null;     // (tall in a half: no card behind it, the faded scene as behind a full slide)
         // (a slide made for the faded scene, class scene-back: its words are on its own panels)
         return { id: on.el.id, pane: pane, deep: !pane && !on.el.classList.contains('scene-back') && slideBare(on) };
     };
@@ -1332,7 +1336,7 @@
         el.appendChild(box);
         s.fitBox = box;
     }
-    function paintedBox(root, r0, k0) {
+    function paintedBox(root, r0, k0, each) {
         var b = [1e9, 1e9, -1e9, -1e9];
         function add(r) {
             if (!r || (r.width < 0.5 && r.height < 0.5)) return;
@@ -1340,6 +1344,7 @@
             if (w >= 1700 && h >= 900) return;          // a backdrop
             b[0] = Math.min(b[0], x); b[1] = Math.min(b[1], y);
             b[2] = Math.max(b[2], x + w); b[3] = Math.max(b[3], y + h);
+            if (each) each(x, y, w, h);
         }
         var walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
             acceptNode: function (n) { return n.nodeType === 1 && FIT_SKIP.test(n.nodeName) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT; }
@@ -1386,6 +1391,40 @@
         var tx = mx - cx * k;
         s.fitBox.style.transform = 'translate(' + tx.toFixed(1) + 'px,' + ty.toFixed(1) + 'px) scale(' + k.toFixed(4) + ')';
         s.fit = { k: k, tx: tx, ty: ty, box: b };
+    }
+    // A slide tall in a half: which part of the slide the half shows. `win` is the half's width in the slide's own
+    // pixels. The part with the most of what is drawn on the slide in it (its words, shapes and pictures; a
+    // backdrop across the frame and a line from edge to edge do not count): a slide laid out beside the presenter
+    // has all of it on one side, and that side is shown whole. Measured once, on the slide's first frame.
+    function coverMeasure(s, win) {
+        var keep = s.el.style.transform;
+        s.el.style.transform = 'none';              // (measured where it lies, not mid-way through a transition)
+        var r0 = s.el.getBoundingClientRect(), k0 = r0.width / 1920;
+        if (!(k0 > 0)) { s.el.style.transform = keep; return; }
+        var rects = [];
+        var b = paintedBox(s.el, r0, k0, function (x, y, w, h) { if (w < 1500) rects.push([x, w, Math.max(1, w * h)]); });
+        s.el.style.transform = keep;
+        var best = (1920 - win) / 2;
+        if (b && rects.length) {
+            if (b[2] - b[0] <= win) best = (b[0] + b[2]) / 2 - win / 2;       // all of it fits: centred on it
+            else {
+                // The part with the most in it. Where a run of parts holds as much (the things on one side fit
+                // with room to spare), the middle of that run: they sit in the middle of the half, not on its edge.
+                var top = -1, lo = 0, hi = 0, open = false;
+                for (var x0 = 0; x0 <= 1920 - win + 0.5; x0 += 10) {
+                    var sum = 0;
+                    for (var i = 0; i < rects.length; i++) {
+                        var q = rects[i], a = Math.max(q[0], x0), e = Math.min(q[0] + q[1], x0 + win);
+                        if (e > a) sum += q[2] * (e - a) / q[1];
+                    }
+                    if (sum > top * 1.002 + 1) { top = sum; lo = hi = x0; open = true; }
+                    else if (open && sum >= top * 0.998 - 1) hi = x0;
+                    else open = false;
+                }
+                best = (lo + hi) / 2;
+            }
+        }
+        s.coverX = clamp(best, 0, 1920 - win);
     }
     function prep(s) {
         if (s.prepped) return;
@@ -2290,7 +2329,9 @@
             var mockupClip = sp && sp.place === 'mockup';
             var SPn = Array.isArray(mySpot) ? mySpot : mySpot ? null : (sp && !mockupClip) ? slidePaneOf(sp.place) : null;
             // A slide playing as a 3D scene has no backing pane: the scene fills its own box.
-            if (SPn && o > paneO && !SCENE3D[s.el.id]) { paneO = o; paneP = SPn; }
+            // (Nor has a slide tall in a half: the scene shows behind its words, as behind a full slide.)
+            var coverS = !!SLIDE_COVER[s.el.id] && Array.isArray(mySpot);
+            if (SPn && o > paneO && !SCENE3D[s.el.id] && !coverS) { paneO = o; paneP = SPn; }
             if (sp && !SPn && mySpot && o > splitO) { splitO = o; splitC = sp; }
             placePicture(s, o, t, picsOn);
             // A demo recording sits in the window's screen. The slide (the label,
@@ -2299,7 +2340,11 @@
                 if (o > splitO) { splitO = o; splitC = sp; }
             } else if (sp && !SPn && !mySpot) {   // a clip in the middle: only the clip shows (the user asked, 2026-11-23)
                 if (o > splitO) { splitO = o; splitC = sp; }
-                if (s.el.__pane) { s.el.style.transformOrigin = ''; s.el.style.borderRadius = ''; s.el.__pane = false; }
+                if (s.el.__pane) {
+                    s.el.style.transformOrigin = ''; s.el.style.borderRadius = '';
+                    if (s.el.__cover) { s.el.style.clipPath = ''; s.el.__cover = false; }
+                    s.el.__pane = false;
+                }
                 // The slide's graphics fade out as the clip fades in, so the
                 // viewer looks at the video; the darkened background stays.
                 var gone = t >= +sp.t0 ? clipFade(sp, t) : 0;
@@ -2307,6 +2352,16 @@
                     var left = o * (1 - gone);
                     s.el.style.opacity = left >= 1 ? '' : left.toFixed(3);
                 }
+            } else if (SPn && coverS) {     // tall in a half: full size, the half shows the slide's own side
+                var PC = SPn, kc = PC[3] / 1080, winC = PC[2] / kc, tfc = s.el.style.transform;
+                if (s.coverX == null) coverMeasure(s, winC);
+                var x0c = s.coverX == null ? (1920 - winC) / 2 : s.coverX;
+                s.el.style.transform = 'translate(' + (PC[0] - x0c * kc).toFixed(2) + 'px,' + PC[1] + 'px) scale(' + kc.toFixed(5) + ')' + (tfc ? ' ' + tfc : '');
+                s.el.style.transformOrigin = '0 0';
+                s.el.style.clipPath = 'inset(0px ' + Math.max(0, 1920 - x0c - winC).toFixed(1) + 'px 0px ' + x0c.toFixed(1) + 'px)';
+                s.el.__pane = true;
+                s.el.__cover = true;
+                if (sp && o > splitO) { splitO = o; splitC = sp; }
             } else if (SPn) {     // the slide plays shrunk in its pane (a transition's own move stays inside it)
                 var P = SPn, kk = P[2] / 1920, tf = s.el.style.transform;
                 s.el.style.transform = 'translate(' + P[0] + 'px,' + P[1] + 'px) scale(' + kk.toFixed(5) + ')' + (tf ? ' ' + tf : '');
@@ -2318,6 +2373,7 @@
                 // Only the pane's own origin is undone (a 3D transition sets its own).
                 s.el.style.transformOrigin = '';
                 s.el.style.borderRadius = '';
+                if (s.el.__cover) { s.el.style.clipPath = ''; s.el.__cover = false; }
                 s.el.__pane = false;
             }
             // Before a pause her area closes over her last word (hostGapFade); a new
@@ -2885,8 +2941,9 @@
                     }
                     return;
                 }
-                // (a thing that says it is clicked, data-sfx="click": the crisp click, as a checkmark has)
-                var kind = it.e.dataset.sfx === 'click' || sfxIsCheck(it.e) ? 'check' : sfxIsListItem(it.e) ? 'item' : '';
+                // (a thing that says it is clicked, data-sfx="click": a recorded mouse click, the button going
+                // down and coming up; a checkmark keeps its crisp made click)
+                var kind = it.e.dataset.sfx === 'click' ? 'click' : sfxIsCheck(it.e) ? 'check' : sfxIsListItem(it.e) ? 'item' : '';
                 if (kind) out.push({ t: +it.t.toFixed(3), kind: kind });
             });
         });

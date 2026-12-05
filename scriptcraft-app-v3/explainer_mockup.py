@@ -28,7 +28,7 @@ LAND = 0.35
 
 BEAT_LO = 3.0
 BEAT_HI = 4.0
-LABEL_LO = 2
+LABEL_LO = 1
 LABEL_HI = 6
 KINDS = ("bars", "ring", "nodes", "text")
 
@@ -48,7 +48,9 @@ DEMO_HINT = re.compile(
     r"walk you through|step by step|on the screen)\b",
     re.I,
 )
-_WORD = re.compile(r"[A-Za-z0-9]+(?:'[A-Za-z]+)?%?")
+# A word keeps what is written inside it ("Q3.5", "AI-driven", "don't", "35%"): cut at every dot, a name read
+# "Q3 5" and an address "https duckduckgo com".
+_WORD = re.compile(r"[A-Za-z0-9]+(?:[.'’\-][A-Za-z0-9]+)*%?")
 _STOP = {"the", "a", "an", "to", "of", "for", "and", "on", "in", "your", "you",
          "it", "is", "this", "that", "with", "from"}
 
@@ -120,24 +122,41 @@ def beat_spans(dur: float) -> list:
     return spans
 
 
-def fit_label(text: str, fallback: str = "Watch this") -> str:
-    """Two to six words. Filler drops out first; a one-word note borrows the
-    fallback so the label is never a single word and never a sentence."""
+def fit_label(text: str, fallback: str = "") -> str:
+    """One to six words of `text`, never a sentence: up to six words stay as written; a longer caption loses
+    its filler words first, then its tail. No words: `fallback` ("" by default: no label is shown; words are
+    not made up to fill the place, and a one-word caption stays one word)."""
     raw = _WORD.findall(text or "")
+    if not raw:
+        return " ".join(_WORD.findall(fallback or "")[:LABEL_HI])
+    if len(raw) <= LABEL_HI:
+        return " ".join(raw)
     words = [w for w in raw if w.lower() not in _STOP]
-    if len(words) < LABEL_LO:
-        words = raw[:]
-    if len(words) < LABEL_LO:
-        have = {w.lower() for w in words}
-        for w in _WORD.findall(fallback or ""):
-            if w.lower() not in have:
-                words.append(w)
-                have.add(w.lower())
-            if len(words) >= LABEL_LO:
-                break
-    if len(words) < LABEL_LO:
-        words = ["Watch", "this"]
-    return " ".join(words[:LABEL_HI])
+    return " ".join((words if len(words) >= 2 else raw)[:LABEL_HI])
+
+
+# What a label may be made from: the words the recorder wrote FOR VIEWERS as it acted (the caption of what it
+# clicked, pointed at or highlighted, and the text it typed on camera). Never the step's instruction, the slide's
+# production note or the narration: those are written for the recorder, the builder and the ear (user, 2026-12-05,
+# of a slide whose label read "Open https duckduckgo com search Progress": "the text shows instructions for the
+# demo"; the window's tab had the same fault on 2026-12-03, "Scroll the").
+CAPTION_KINDS = ("click", "type", "focus", "read")
+_NOT_A_CAPTION = re.compile(r"^(?:https?://|www\.)|^(?:a|div|span|button|input|link|img|svg|li|p)$", re.I)
+
+
+def step_caption(step: Optional[dict], events: Optional[list]) -> str:
+    """What the recording shows during `step`, in the recorder's own caption: the thing it clicked, pointed at
+    or highlighted, or the text it typed. "" for a step that only scrolled or opened a page, and for a step
+    that was planned but not recorded."""
+    events = events or []
+    for k in (step or {}).get("events") or []:
+        if isinstance(k, bool) or not isinstance(k, int) or k < 0 or k >= len(events):
+            continue
+        ev = events[k] or {}
+        text = re.sub(r"\s+", " ", str(ev.get("label") or "")).strip()
+        if ev.get("kind") in CAPTION_KINDS and len(text) >= 3 and not _NOT_A_CAPTION.search(text):
+            return text
+    return ""
 
 
 def _clamp(v: float, lo: float = 0.08, hi: float = 0.92) -> float:
@@ -262,11 +281,8 @@ def scene_for_slide(slide: dict, steps: Optional[list] = None, events: Optional[
     mine = _steps_for(slide, steps or [])
     targets = _targets(mine, dur)
     spans = beat_spans(dur)
-    # (a slide that only happens to have a recording is not described by its drawing's notes)
-    note = str(slide.get("demo") or (slide.get("idea") if str(slide.get("kind") or "").lower() == "demo" else "") or "")
     # A step lands on the beat that contains its click. Empty beats take a
-    # step that has not landed yet. A beat with nothing left uses the note,
-    # so the label changes with the picture.
+    # step that has not landed yet.
     picked = [None] * len(spans)
     claimed = set()
     for k, tv in enumerate(targets):
@@ -288,8 +304,11 @@ def scene_for_slide(slide: dict, steps: Optional[list] = None, events: Optional[
     for i, (a, b) in enumerate(spans):
         step = mine[picked[i]] if picked[i] is not None else None
         kind = _kind(step, i, prev_kind)
-        label_src = str((step or {}).get("do") or "") or note or str(slide.get("spoken") or "")
-        label = fit_label(label_src, "Watch this")
+        # The label names what the recording shows (see step_caption); with nothing recorded there is none,
+        # and the slide's own words stand alone.
+        label = fit_label(step_caption(step, events))
+        if kind == "text" and not label:        # (a typed line needs its words: another drawing, not an empty field)
+            kind = "bars" if prev_kind != "bars" else "nodes"
         pt = _point(step, events or [], i)
         click = min(b - 0.12, max(a + 0.12, a + land))
         beats.append({
