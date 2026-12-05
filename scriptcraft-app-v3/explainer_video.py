@@ -9130,6 +9130,34 @@ def _apply_comprehension_pass(sections: list, timeline: Timeline, t0s: list, las
         s["inner"] = inner
 
 
+# A confirmed value: a figure, a date, or a quote read word for word (up to 45 words). It was cut at 200
+# characters when it was saved, so a longer quote ended in the middle of a word on its slide (user, 2026-12-05,
+# of a quote that stopped at "and the qu": "the quotes are cutting off").
+VALUE_MAX = 1000
+VALUE_OLD_MAX = 200
+
+
+def uncut_values(raw: str, values: Optional[dict]) -> dict:
+    """`values` with the ones the old limit cut made whole again: a value the user confirmed (not one they typed)
+    that is exactly as long as the old limit, and whose slide's own words go on past it, is the slide's own
+    words. Nothing is saved: a video made before reads right, and the next save keeps the whole value."""
+    values = values or {}
+    cut = {k: v for k, v in values.items()
+           if isinstance(v, dict) and v.get("status") in ("confirmed", "filled") and len(str(v.get("value") or "")) == VALUE_OLD_MAX}
+    if not cut:
+        return values
+    out = dict(values)
+    squash = lambda t: re.sub(r"\s+", " ", t).strip()        # noqa: E731
+    for m in re.finditer(r'<(\w+)\b[^>]*\bdata-ph\s*=\s*["\']([^"\']+)["\'][^>]*>(.*?)</\1>', raw or "", flags=re.S):
+        key = ph_key(m.group(2))
+        if key not in cut:
+            continue
+        own = squash(_html.unescape(re.sub(r"<[^>]+>", "", m.group(3))))
+        if len(own) > VALUE_OLD_MAX and own.startswith(squash(str(cut[key]["value"]))):
+            out[key] = {**cut[key], "value": own}
+    return out
+
+
 def compile_composition(raw: str, timeline: Timeline, *, duration: float, plan: dict,
                         logos: dict, values: dict, logo_choices: dict,
                         span: Optional[tuple] = None, host_on: bool = False,
@@ -9144,6 +9172,7 @@ def compile_composition(raw: str, timeline: Timeline, *, duration: float, plan: 
     up, or a stretch with no visual change) are advisory: they are returned
     with the slides and do not fail the compile."""
     plan = plan or {}
+    values = uncut_values(raw, values)          # (a quote the old 200-character limit cut is whole again)
     sections = split_sections(raw)
     total = round(duration + TAIL, 3)
     first, last = (float(span[0]), float(span[1])) if span else (0.0, total)

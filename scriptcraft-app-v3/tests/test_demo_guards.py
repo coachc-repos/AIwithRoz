@@ -175,12 +175,13 @@ def check_clips_from_done_steps() -> None:
     # A recording made before steps had a status still builds.
     assert xd.step_recorded({"slide": "s01"}) and not xd.step_recorded({"status": "failed"}) and not xd.step_recorded({"status": "running"})
     # The list of recordings says what each one holds.
-    root = work.parent / "proj" / "working" / "demo"
+    proj = Path(tempfile.mkdtemp(prefix="demo-proj-"))
+    root = proj / "working" / "demo"
     run_id = "20261205_121012_49a3"
     (root / run_id).mkdir(parents=True)
     for name in ("steps.json", "run.json"):
         (root / run_id / name).write_text((work / name).read_text())
-    row = xd.last_runs(work.parent / "proj")[0]
+    row = xd.last_runs(proj)[0]
     assert row["steps"] == 5 and row["done"] == 2 and row["slides"] == ["s20", "s23"] and row["state"] == "error", row
     for app in APPS:
         gui = (ROOT / app / "web_gui.py").read_text(encoding="utf-8")

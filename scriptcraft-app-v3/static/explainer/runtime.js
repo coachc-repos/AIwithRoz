@@ -1426,6 +1426,34 @@
         }
         s.coverX = clamp(best, 0, 1920 - win);
     }
+    // A long quote fits its card (user, 2026-12-05, of a quote slide: "the quotes are cutting off"). The card has
+    // one size; a quote of 40 words with a two-line source under it is taller than the card at the long quote's
+    // type size, and what did not fit was cut off at the card's edges. The words get a little smaller until the
+    // quote, its closing mark and its source all fit: never cut, never under 30 px. Measured once, on the
+    // slide's first frame (it has to be on the page to be measured).
+    function fitQuotes(s) {
+        s.quoteDone = true;
+        var figs = s.el.querySelectorAll('.quote-split .qs-quote');
+        for (var i = 0; i < figs.length; i++) {
+            var f = figs[i], q = f.querySelector('blockquote');
+            if (!q) continue;
+            if (!f.clientHeight) { s.quoteDone = false; continue; }         // (not laid out yet: next frame)
+            var cs = getComputedStyle(f), room = f.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+            var size = parseFloat(getComputedStyle(q).fontSize) || 48, tries = 0;
+            var need = function () {
+                var h = 0;
+                for (var c = 0; c < f.children.length; c++) {
+                    var k = f.children[c], m = getComputedStyle(k);
+                    h += k.offsetHeight + (parseFloat(m.marginTop) || 0) + (parseFloat(m.marginBottom) || 0);
+                }
+                return h;
+            };
+            while (need() > room + 1 && size > 30 && tries++ < 16) {
+                size = Math.max(30, size * 0.95);
+                q.style.fontSize = size.toFixed(1) + 'px';
+            }
+        }
+    }
     function prep(s) {
         if (s.prepped) return;
         s.prepped = true;
@@ -2287,6 +2315,7 @@
             hookPrep(s);
             s.el.classList.add('on');
             if (s.fitBox && !s.fitDone) refitMeasure(s);
+            if (!s.quoteDone) fitQuotes(s);
             var o = 1, ty = 0;
             var inFx = fx && (s === fx.inn || s === fx.out);
             if (inFx) {

@@ -14529,7 +14529,8 @@ def explainer_values(pid):
             if not v.get("status"):
                 vals.pop(key, None)
             else:
-                vals[key] = {"status": v["status"], "value": str(v.get("value") or "").strip()[:200]}
+                # (a quote is a value too: 200 characters cut one in the middle of a word)
+                vals[key] = {"status": v["status"], "value": str(v.get("value") or "").strip()[:_xv.VALUE_MAX]}
         choices = p.data.setdefault("logo_choices", {})
         for key, c in (data.get("logo_choices") or {}).items():
             key = _xv.logo_key(str(key))
