@@ -12627,6 +12627,8 @@ def _xv_state(p) -> dict:
     out["ocr"] = _xa.ocr_status()
     try:   # ↶ Undo: the last changes that can be taken back, and the ones that can be done again
         out["undo"] = p.undo_list()
+        # 💡 Pages to record and articles to show, as Claude found them for this script (Demo and Articles tabs).
+        out["sources"] = p.data.get("source_suggestions") or None
     except Exception:  # noqa: BLE001 - a project without steps
         out["undo"] = {"steps": [], "count": 0, "redo": [], "redo_count": 0, "rev": 0}
     return out
@@ -13697,6 +13699,131 @@ def explainer_clip_upload(pid):
 # ---- Demo recorder: Claude drives Chrome, the page is recorded, clips land on slides ----
 _XV_DEMO_BUILDS: dict = {}          # project dir -> {"state", "message", "error", "run"}
 _XV_DEMO_PLACES = ("right", "center-large", "full", "laptop", "monitor")
+
+
+# ---------------------------------------------------------------------------------------------
+# 💡 Suggested sources (user, 2026-12-05: "For demos can there be suggestions of website we should
+# record - I added the AI Futures project website for this one ... same with articles"). One Claude
+# call with web search reads the narration slide by slide and names the real pages worth recording
+# as a demo and the articles worth showing, each with the slides it belongs to. Every link is
+# opened once; one that does not open is still listed, marked, so the user can check it by hand.
+_XV_SUGGEST_MAX = 10
+_XV_SUGGEST_SCHEMA = {
+    "type": "object", "additionalProperties": False, "required": ["sites", "articles"],
+    "properties": {
+        "sites": {"type": "array", "items": {
+            "type": "object", "additionalProperties": False, "required": ["url", "title", "slides", "why", "show"],
+            "properties": {"url": {"type": "string"}, "title": {"type": "string"},
+                           "slides": {"type": "array", "items": {"type": "string"}},
+                           "why": {"type": "string"}, "show": {"type": "string"}}}},
+        "articles": {"type": "array", "items": {
+            "type": "object", "additionalProperties": False, "required": ["url", "title", "publisher", "date", "slides", "why", "line"],
+            "properties": {"url": {"type": "string"}, "title": {"type": "string"}, "publisher": {"type": "string"},
+                           "date": {"type": "string"}, "slides": {"type": "array", "items": {"type": "string"}},
+                           "why": {"type": "string"}, "line": {"type": "string"}}}}}}
+_XV_SUGGEST_SYSTEM = (
+    "You find the real web pages a narrated YouTube explainer should show on screen. Use web search for every "
+    "page: give only URLs you saw in search results or opened, the exact page (not a site's home page when the "
+    "narration is about one post, paper or announcement). Never invent or guess a URL. Prefer the primary "
+    "source: the post, paper, dataset, product page or official statement the narration talks about, then the "
+    "most reputable coverage. If you cannot find a page for something, leave it out.")
+
+
+def _xv_suggest_prompt(title: str, slides: list, used: list) -> str:
+    rows = "\n".join(f'{m["id"]}: {" ".join(str(m.get("spoken") or "").split())[:320]}' for m in slides if m.get("spoken"))
+    return (f"VIDEO: {title}\n\nNARRATION, SLIDE BY SLIDE:\n{rows[:60000]}\n\n"
+            + ("PAGES ALREADY IN USE (do not repeat them):\n" + "\n".join(used[:30]) + "\n\n" if used else "")
+            + f"Suggest up to {_XV_SUGGEST_MAX} of each, most useful first, as JSON:\n"
+            "- sites: pages worth RECORDING in a browser while the narration talks about them (a demo): the "
+            "exact post, paper, forecast, dataset, benchmark, product or official page. url, title, slides (the "
+            "slide ids whose narration it fits), why (one plain sentence: what the narration says there), show "
+            "(what to do on the page: the passage to highlight in its own words, or what to click or search).\n"
+            "- articles: news stories, essays or statements worth SHOWING as a page with its key line highlighted. "
+            "url, title, publisher, date (as the page gives it, or \"\"), slides, why, line (the sentence of the "
+            "article to highlight, copied from the page, or \"\").\n"
+            "Only real pages found by search. Slide ids exactly as given.")
+
+
+def _xv_suggest_clean(raw: dict, known: set, used: set) -> dict:
+    out = {"sites": [], "articles": []}
+    seen = set(u.rstrip("/").lower() for u in used)
+    for kind in ("sites", "articles"):
+        for it in (raw or {}).get(kind) or []:
+            if not isinstance(it, dict):
+                continue
+            url = str(it.get("url") or "").strip()
+            if not re.match(r"^https?://[^\s/]+\.[^\s]+$", url) or url.rstrip("/").lower() in seen:
+                continue
+            seen.add(url.rstrip("/").lower())
+            row = {"url": url[:500], "title": " ".join(str(it.get("title") or "").split())[:160] or url,
+                   "slides": [s for s in (str(x) for x in it.get("slides") or []) if s in known][:8],
+                   "why": " ".join(str(it.get("why") or "").split())[:300]}
+            if kind == "sites":
+                row["show"] = " ".join(str(it.get("show") or "").split())[:300]
+            else:
+                row.update(publisher=" ".join(str(it.get("publisher") or "").split())[:80],
+                           date=" ".join(str(it.get("date") or "").split())[:40],
+                           line=" ".join(str(it.get("line") or "").split())[:400])
+            out[kind].append(row)
+        out[kind] = out[kind][:_XV_SUGGEST_MAX]
+    return out
+
+
+def _xv_suggest_sources(p) -> dict:
+    """Ask Claude (with web search) for the pages and articles this video should show; check each link."""
+    slides = _xv_demo_slides(p)
+    if not slides:
+        raise ValueError("Build the slides first.")
+    import explainer_demo as _xd
+    used = [u for u in [(_xd.load_plan(p.dir) or {}).get("start_url") or ""] if u]
+    arts = p.data.get("articles") or []
+    arts = arts.get("items") if isinstance(arts, dict) else arts
+    used += [str(a.get("url") or "") for a in arts or [] if isinstance(a, dict) and a.get("url")]
+    text = _anthropic_complete(_XV_SUGGEST_SYSTEM, _xv_suggest_prompt(p.data.get("title") or p.dir.name, slides, used),
+                               max_tokens=6000, use_web_search=True, max_searches=10, timeout=300.0,
+                               output_schema=_XV_SUGGEST_SCHEMA)
+    m = re.search(r"\{[\s\S]*\}", text or "")
+    try:
+        raw = json.loads(m.group(0)) if m else {}
+    except ValueError:
+        raw = {}
+    out = _xv_suggest_clean(raw, {s["id"] for s in slides}, set(used))
+    rows = out["sites"] + out["articles"]
+    if rows:
+        import concurrent.futures as _cf
+        with _cf.ThreadPoolExecutor(max_workers=8) as ex:
+            for row, st in zip(rows, ex.map(lambda r: _check_link(r["url"]), rows)):
+                row["link"] = st                    # ok, blocked (a paywall or a bot wall), dead or error
+    out["made"] = time.time()
+    with p.lock:
+        p.data["source_suggestions"] = out
+    p.save()
+    return out
+
+
+@app.route("/api/explainer/<pid>/sources", methods=["POST"])
+def explainer_sources(pid):
+    """💡 Suggest the web pages to record and the articles to show for this video."""
+    data = request.get_json(silent=True) or {}
+    p = _xv_project((data.get("title") or "").strip(), pid)
+    if p is None:
+        return jsonify({"success": False, "error": "Project not found."}), 404
+    if (data.get("action") or "suggest") == "clear":
+        with p.lock:
+            p.data.pop("source_suggestions", None)
+        p.save()
+        return jsonify({"success": True, **_xv_state(p)})
+    if _get_anthropic_client() is None:
+        return jsonify({"success": False, "needs_key": True, "error": "Add your Anthropic API key in 🔑 API Keys first."}), 400
+    try:
+        out = _xv_suggest_sources(p)
+    except Exception as e:  # noqa: BLE001 - shown in the tab
+        return jsonify({"success": False, "error": str(e)[:300]}), 400
+    if not out["sites"] and not out["articles"]:
+        return jsonify({"success": False, "error": "The search found no page it could confirm for this script. "
+                                                   "Try again, or add a page by hand."}), 400
+    logger.info("💡 Explainer sources for %s: %d sites, %d articles", p.id, len(out["sites"]), len(out["articles"]))
+    return jsonify({"success": True, **_xv_state(p)})
 
 
 def _xv_demo_slides(p) -> list:

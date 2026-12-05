@@ -15251,6 +15251,60 @@ Thank you for watching!`;
             _xvDemo.sel = new Set(ids);
             return _xvDemo.sel;
         }
+        // 💡 Suggested sources (2026-12-05): the pages to record (Demo tab) and the articles to show (Articles
+        // tab), found by Claude with web search for this script, each with its slides; every link was opened once.
+        function _xvSourcesBlock(kind, dis) {
+            const src = (_xv.state || {}).sources || {}, rows = src[kind] || [], site = kind === 'sites';
+            const note = { blocked: 'opens in a browser, but it blocked the check (a paywall or a bot wall)', dead: 'did not open: check the link', error: 'could not be checked' };
+            let h = '<div style="margin-top:8px; padding:8px 10px; border:1px solid #334155; border-radius:8px;">'
+                + '<div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">'
+                + '<button class="xv-btn small" type="button" title="One Claude call with web search (about $0.20 to $0.60) reads the narration and names real pages for it. It fills both this list and the one in the ' + (site ? 'Articles' : 'Demo') + ' tab."' + dis + ' onclick="xvSourcesSuggest()">💡 ' + (rows.length ? 'Suggest again' : (site ? 'Suggest pages to record' : 'Suggest articles to show')) + '</button>'
+                + '<span id="xvSrcMsg-' + kind + '" style="color:#94a3b8; font-size:0.85em;">' + (rows.length ? rows.length + (site ? ' pages' : ' articles') + ' found for this script' : (site ? 'Not sure which site to record? Let Claude look.' : 'Let Claude find the articles this script talks about.')) + '</span></div>';
+            rows.forEach((r, i) => {
+                h += '<div style="margin-top:8px; padding-top:8px; border-top:1px solid #1e293b;">'
+                    + '<div><a href="' + _xvEsc(r.url) + '" target="_blank" rel="noopener" style="color:#93c5fd; font-weight:600;">' + _xvEsc(r.title) + '</a>'
+                    + (r.publisher || r.date ? ' <span style="color:#94a3b8;">· ' + _xvEsc([r.publisher, r.date].filter(Boolean).join(', ')) + '</span>' : '')
+                    + (r.slides && r.slides.length ? ' <span style="color:#fbbf24;">· ' + r.slides.map(_xvEsc).join(', ') + '</span>' : '') + '</div>'
+                    + '<div style="color:#cbd5e1; font-size:0.85em; margin-top:2px;">' + _xvEsc(r.why || '') + '</div>'
+                    + (site && r.show ? '<div style="color:#94a3b8; font-size:0.82em;">Show: ' + _xvEsc(r.show) + '</div>' : '')
+                    + (!site && r.line ? '<div style="color:#94a3b8; font-size:0.82em;">Line: “' + _xvEsc(r.line) + '”</div>' : '')
+                    + (r.link && r.link !== 'ok' ? '<div style="color:#f59e0b; font-size:0.8em;">⚠️ This link ' + (note[r.link] || 'could not be checked') + '.</div>' : '')
+                    + '<div style="margin-top:4px;"><button class="xv-btn small" type="button"' + dis + ' onclick="xvSourceUse(\'' + kind + '\', ' + i + ')">'
+                    + (site ? '🎬 Record this page' : '📰 Capture this article') + '</button></div></div>';
+            });
+            return h + '</div>';
+        }
+        async function xvSourcesSuggest() {
+            ['sites', 'articles'].forEach(k => { const el = document.getElementById('xvSrcMsg-' + k); if (el) el.innerHTML = '<span class="xv-spin"></span>Claude is searching the web for this script’s pages (about a minute)…'; });
+            const d = await _xvPost(_xvApi('/sources'), { action: 'suggest' });
+            if (!d.success) {
+                ['sites', 'articles'].forEach(k => { const el = document.getElementById('xvSrcMsg-' + k); if (el) el.textContent = '❌ ' + (d.error || 'Could not get suggestions.'); });
+                return;
+            }
+            _xv.state = Object.assign(_xv.state || {}, d);
+            _xvRenderState(_xv.state);
+            _xvDemoRender();
+        }
+        // A suggested page becomes the demo's start page (with its slides ticked and what to show as the notes);
+        // a suggested article goes into the capture box and is captured.
+        function xvSourceUse(kind, i) {
+            const r = (((_xv.state || {}).sources || {})[kind] || [])[i];
+            if (!r) return;
+            if (kind === 'articles') {
+                const box = document.getElementById('xvArtUrl');
+                if (box) { box.value = r.url; xvArticleCapture(); }
+                return;
+            }
+            const url = document.getElementById('xvDemoUrl'), notes = document.getElementById('xvDemoNotes');
+            if (url) url.value = r.url;
+            if (notes && r.show && !notes.value.trim()) notes.value = r.show;
+            (r.slides || []).forEach(id => {
+                const box = document.querySelector('[data-demo-slide="' + CSS.escape(id) + '"]');
+                if (box && !box.checked) { box.checked = true; xvDemoPick(box); }
+            });
+            const msg = document.getElementById('xvDemoMsg');
+            if (msg) msg.textContent = 'Start page set' + ((r.slides || []).length ? ' and ' + r.slides.join(', ') + ' ticked' : '') + '. Press 📝 Plan the steps with Claude.';
+        }
         function _xvDemoRenderSetup() {
             const el = document.getElementById('xvDemoSetup');
             if (!el) return;
@@ -15276,6 +15330,7 @@ Thank you for watching!`;
                 + '<div style="font-weight:600; color:#cbd5e1; margin-bottom:4px;">2. Where it starts and what to show</div>'
                 + '<input id="xvDemoUrl" class="xv-input" placeholder="Start page, e.g. https://grok.com" value="' + _xvEsc(plan.start_url || '') + '"' + dis + '>'
                 + '<textarea id="xvDemoNotes" class="xv-input" rows="3" style="margin-top:6px;" placeholder="Optional: what to show and any text to type on camera, e.g. “Create a bot named Chief of Staff with the instructions: Plan my week every Sunday.” Never put passwords here."' + dis + '>' + _xvEsc(plan.notes || '') + '</textarea>'
+                + _xvSourcesBlock('sites', dis)
                 + '<input id="xvDemoBlur" class="xv-input" style="margin-top:6px;" title="Blurred live in the page, so they never reach the recording" placeholder="Blur on camera (emails and phone numbers always are): your name, @handle, account name…" value="' + _xvEsc((plan.blur || []).join(', ')) + '"' + dis + '>'
                 + '<div style="display:flex; gap:6px; margin-top:6px; flex-wrap:wrap;">'
                 + '<button class="xv-btn primary" onclick="xvDemoPlan()"' + dis + '>📝 Plan the steps with Claude</button>'
@@ -15763,6 +15818,7 @@ Thank you for watching!`;
                 + '<button class="xv-btn small primary" type="submit"' + dis + '>Upload</button></form>'
                 + '<div style="display:flex; gap:6px; margin-top:8px;"><input id="xvArtUrl" class="xv-input" placeholder="Article URL or X post (https://x.com/name/status/…)" onkeydown="if (event.key===\'Enter\') xvArticleCapture()">'
                 + '<button class="xv-btn small" type="button" onclick="xvArticleCapture()"' + dis + '>Capture</button></div>'
+                + _xvSourcesBlock('articles', dis)
                 + '<div style="color:#64748b; font-size:0.75em; margin-top:6px;">If capture fails, the post is unavailable, or the page is paywalled, upload a screenshot. Underlines sit on top of the picture.</div></div>';
             const slides = s.slides || [];
             const slideOpts = '<option value="">Not on a slide</option>' + slides.map(m => '<option value="' + _xvEsc(m.id) + '">' + _xvEsc(m.id) + '</option>').join('');

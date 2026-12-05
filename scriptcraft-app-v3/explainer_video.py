@@ -10280,7 +10280,8 @@ def _slide_brief(timeline: Timeline, entry: dict, t0: float, t1: float, sections
 UNDO_KEEP = 20
 UNDO_GROUP_S = 1.5
 UNDO_SKIP = frozenset(("updated", "created", "id", "title", "model", "status", "usage", "renders", "look_test",
-                       "look_tests", "voiceover", "text_source", "timing", "loudness", "audio_seconds", "scenes3d_undo"))
+                       "look_tests", "voiceover", "text_source", "timing", "loudness", "audio_seconds", "scenes3d_undo",
+                       "source_suggestions"))
 UNDO_NAMES = {"scenes3d": "3D scenes", "scenes3d_pick": "scene type", "scenes3d_props": "3D props", "youtube": "clips",
               "articles": "article", "pictures": "picture", "photos": "photo", "inserts": "added slides",
               "current": "version", "versions": "version", "approved": "approval", "logos": "logos",
