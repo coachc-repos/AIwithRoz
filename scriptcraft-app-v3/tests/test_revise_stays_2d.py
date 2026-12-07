@@ -60,7 +60,7 @@ def check_keep_flat() -> None:
 def check_route_and_page() -> None:
     for app in APPS:
         gui = (ROOT / app / "web_gui.py").read_text(encoding="utf-8")
-        body = gui[gui.index("def explainer_revise(pid):"):gui.index("def explainer_revise(pid):") + 6000]
+        body = gui[gui.index("def explainer_revise(pid):"):gui.index("def explainer_revise(pid):") + 9000]
         flat = body[body.index("if flat_ids:"):]
         # After a revise of chosen slides: the 3D build only when asked, else the slides are kept 2D.
         asked = flat.index('if data.get("build3d"):')

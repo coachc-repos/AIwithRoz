@@ -14651,6 +14651,20 @@ def explainer_revise(pid):
         return jsonify({"success": True, **_xv_state(p)})
     ids3d = _s3d.editable(p, ids) if scope == "slides" and in3d else []
     flat_ids = [i for i in ids if i not in ids3d]
+    # A new slide (📝 New slide: the user's own words) is kept with the inserts, not with the slides Claude wrote
+    # from the narration, so Claude rewrites it on its own by the same notes (user, 2026-12-06: the notes on one
+    # failed with "Pick at least one slide to revise"). A video slide plays a clip: nothing to rewrite there.
+    added = {v["id"]: v for v in _xv.inserts_of(p.data)} if scope == "slides" else {}
+    video_ids = [i for i in flat_ids if i in added and added[i].get("kind") != "slide"]
+    new_ids = [i for i in flat_ids if i in added and i not in video_ids]
+    flat_ids = [i for i in flat_ids if i not in added]
+    wordless = [i for i in new_ids if not ((added[i].get("talk") or {}).get("text") or "").strip()]
+    if wordless:
+        return jsonify({"success": False, "error": f"Write the words of the new slide {wordless[0]} first: Claude "
+                        "makes and changes the slide from them."}), 400
+    if scope == "slides" and video_ids and not (ids3d or flat_ids or new_ids):
+        return jsonify({"success": False, "error": f"{', '.join(video_ids)} is a video slide: it plays a clip, so "
+                        "there is no slide for Claude to change. Change its clip or its place on its card."}), 400
 
     def job(proj, cancel, status):
         if scope == "all":
@@ -14671,12 +14685,22 @@ def explainer_revise(pid):
                                       stills=stills)
             msgs.append(r["message"])
             out["changed"] += r["changed"]
+        changed = []                        # what was rewritten as a slide or a 2D scene (not as a 3D scene)
         if flat_ids:
-            n, changed, summary = _xv.revise(proj, client, cancel, status, _xv_log, feedback=feedback,
-                                             slide_ids=flat_ids, warnings=warnings, stills=stills)
-            msgs.append(f"Version {n}: {', '.join(changed)} changed" + (f". {summary}" if summary else ""))
+            n, done, summary = _xv.revise(proj, client, cancel, status, _xv_log, feedback=feedback,
+                                          slide_ids=flat_ids, warnings=warnings, stills=stills)
+            msgs.append(f"Version {n}: {', '.join(done)} changed" + (f". {summary}" if summary else ""))
             out.update(version=n)
-            out["changed"] += changed
+            changed += done
+        for iid in new_ids:                 # the user's new slides: one Claude request each, no new version
+            if cancel.is_set():
+                break
+            r = _xv.write_insert_slide(proj, client, cancel, status, _xv_log, iid=iid, feedback=feedback,
+                                       still=stills.get(iid), problems=warnings.get(iid))
+            msgs.append(r["message"])
+            changed.append(iid)
+        out["changed"] += changed
+        if changed:
             if data.get("build3d"):
                 _xv_3d_after_job(proj, client, status, cancel)      # asked for: a rewritten section is built in 3D too
             elif in3d:
@@ -14688,6 +14712,9 @@ def explainer_revise(pid):
                             "slide's card to build it in 3D)")
                     msgs.append(f"{', '.join(stay)} stay{'s' if len(stay) == 1 else ''} 2D: pick 🎬 Scene type → "
                                 "3D scene on its card to build it in 3D.")
+        if video_ids:
+            msgs.append(f"{', '.join(video_ids)} {'is a video slide' if len(video_ids) == 1 else 'are video slides'}: "
+                        "nothing for Claude to change there.")
         return {"message": " ".join(msgs), **out}
 
     if not _xv.start_job(p, "revise", job, _xv_log):

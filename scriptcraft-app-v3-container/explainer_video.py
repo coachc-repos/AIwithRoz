@@ -11488,7 +11488,9 @@ def revise(project: Project, client, cancel, status, log, *, feedback: str, slid
     timeline = project.timeline()
     targets = [s for s in current if s["id"] in slide_ids]
     if not targets:
-        raise RuntimeError("Pick at least one slide to revise")
+        asked = ", ".join(str(i) for i in list(slide_ids)[:6])
+        raise RuntimeError(f"{asked or 'The chosen slide'} is not a slide Claude wrote for this version, so there is "
+                           "nothing to revise there. Tick the slide you mean in the list, or play to it.")
     picks = project.data.get("host_picks") or {}
     index = "\n".join(f"- {m['id']} {m['t0']:.1f}-{m['t1']:.1f}s {m['kind']} [{m['section']}]: {m['idea'][:160]}"
                       for m in compiled["slides"])
@@ -11622,16 +11624,43 @@ def fit_picture(project: Project, client, cancel, status, log, *, slide_id: str,
             "version": n, "changed": changed}
 
 
-def write_insert_slide(project: Project, client, cancel, status, log, *, iid: str) -> dict:
+def insert_markup(project: "Project", rec: dict) -> str:
+    """The <section> a new slide shows now: the one Claude made or, for the subscribe ask and the
+    credibility line, the app's own. "" for a new slide that is not made yet (its first line shows)."""
+    raw = str(rec.get("html") or "").strip()
+    if raw and re.search(r"<section\b[^>]*>", raw):
+        return raw
+    talk = rec.get("talk") or {}
+    text, secs = talk.get("text") or "", float(talk.get("seconds") or 0)
+    host = (rec.get("host") or {}).get("layout") or ""
+    if rec.get("role") == _cred.CREDIBILITY_ROLE:
+        return _cred.section_html(rec["id"], text, host=host)
+    if rec.get("role") == SUBSCRIBE_ROLE:
+        return subscribe_section(rec["id"], text, secs, channel=_channel_name(), host=host)
+    return ""
+
+
+def write_insert_slide(project: Project, client, cancel, status, log, *, iid: str, feedback: str = "",
+                       still: Optional[bytes] = None, problems: Optional[list] = None) -> dict:
     """Claude makes a new slide (an insert of kind "slide") from the words the
     user typed for it, in the deck's look, next to the slides around it. The
-    words are its own talk track, not part of the narration."""
+    words are its own talk track, not part of the narration.
+
+    With `feedback` (the notes of ✏️ Revise with Claude) or `problems` (what the layout check found) and
+    a slide that is there, Claude rewrites that slide by them instead: it gets the slide's markup and,
+    when given, a still of it. The slide's words and its voice stay as they are. (User, 2026-12-06: notes
+    on a new slide failed with "Pick at least one slide to revise"; revise() knows only the narration's
+    slides, and a new slide is kept with the inserts.)"""
     rec = next((v for v in inserts_of(project.data) if v["id"] == iid and v.get("kind") == "slide"), None)
     if rec is None:
         raise RuntimeError("That new slide is no longer there.")
     text = ((rec.get("talk") or {}).get("text") or "").strip()
     if not text:
         raise RuntimeError("Write the new slide's words first.")
+    notes = (feedback or "").strip()
+    found = [str(x).strip() for x in (problems or []) if str(x).strip()]
+    old = insert_markup(project, rec) if (notes or found) else ""
+    revising = bool(old)
     current = split_sections(project.composition())
     after = rec.get("after") or ""
     sub = rec.get("role") == SUBSCRIBE_ROLE
@@ -11646,18 +11675,29 @@ def write_insert_slide(project: Project, client, cancel, status, log, *, iid: st
     index = "\n".join(f"- {m['id']} {m['t0']:.1f}-{m['t1']:.1f}s {m['kind']} [{m['section']}]: {m['idea'][:160]}"
                       for m in compiled["slides"])
     first = " ".join(text.split()[:6])
-    parts = [
-        "TASK: WRITE ONE NEW SLIDE",
-        f"The user is adding a slide {'at the very beginning, before the first slide' if at_start else 'right after ' + after}. "
-        "Its words below are NOT in the narration: the user's "
-        "voice reads them as a separate track while the narration waits, then the narration goes on with the "
-        "slide after it. Make the slide that shows these words, like the deck's other slides: a slide, or an "
-        "illustrated scene (data-kind=\"scene\") when the words describe a situation better shown than listed.",
+    spot = "at the very beginning, before the first slide" if at_start else "right after " + after
+    track = ("Its words below are NOT in the narration: the user's voice reads them as a separate track while the "
+             "narration waits, then the narration goes on with the slide after it.")
+    if revising:
+        head = ["TASK: REVISE ONE NEW SLIDE",
+                f"The user added a slide {spot} and reviewed it in the preview. {track} Rewrite the slide "
+                "below to address the notes, keeping everything that already works. Its words stay as they "
+                "are: change only what the slide shows."]
+        asked = ["THE USER'S NOTES", notes or "(none: fix the layout problems below)", ""]
+        if found:
+            asked += ["Problems found: " + "; ".join(found), ""]
+    else:
+        head = ["TASK: WRITE ONE NEW SLIDE",
+                f"The user is adding a slide {spot}. {track} Make the slide that shows these words, like the "
+                "deck's other slides: a slide, or an illustrated scene (data-kind=\"scene\") when the words "
+                "describe a situation better shown than listed."]
+        asked = ["THE USER'S NOTES FOR THIS SLIDE", notes, ""] if notes else []
+    parts = head + [
         "",
         "ITS WORDS (read by the user's voice)",
         text,
         "",
-    ] + ([f"THIS IS THE CHANNEL'S SUBSCRIBE ASK ({_channel_name()}): show a Subscribe button that turns into "
+    ] + asked + ([f"THIS IS THE CHANNEL'S SUBSCRIBE ASK ({_channel_name()}): show a Subscribe button that turns into "
           "Subscribed as the words ask, the bell, and the channel's name. Never draw the YouTube logo.", ""]
          if sub else []) + [
         "RULES",
@@ -11674,29 +11714,43 @@ def write_insert_slide(project: Project, client, cancel, status, log, *, iid: st
          "(the app sets data-host). Keep it about these words only."
          if (rec.get("host") or {}).get("layout") in HOST_LAYOUTS else
          "- No presenter on this slide (no data-host). Keep it about these words only."),
-        "Start your reply with one line: CHANGES: one sentence on the slide. Then the <section>.",
+        ("Start your reply with one line: CHANGES: one or two sentences on what you changed and anything that "
+         "still needs the user's input. Then the <section>." if revising else
+         "Start your reply with one line: CHANGES: one sentence on the slide. Then the <section>."),
         "",
-    ] + ([] if at_start else [f"=== The slide before it ({after}):\n" + current[i]["raw"]])
+    ] + ([f"=== The slide as it is now ({iid}):\n" + old, ""] if revising else []) \
+      + ([] if at_start else [f"=== The slide before it ({after}):\n" + current[i]["raw"]])
     if i + 1 < len(current):
         parts.append(f"\n=== The slide after it ({current[i + 1]['id']}):\n" + current[i + 1]["raw"])
     blocks = _context_blocks(project, timeline) + [_plan_block(project, "CURRENT SLIDES\n" + index)]
     where = "at the very beginning" if at_start else f"after {after}"
-    status("newslide", f"{MODEL_LABEL} is making the new slide {where}…", 0.2)
+    status("newslide", f"{MODEL_LABEL} is {'revising' if revising else 'making'} the new slide {where}…", 0.2)
 
     def prog(t):
         if t.startswith("__retry__"):
             status(message=f"{MODEL_LABEL}: {t[10:]}")
 
-    res = claude_call(client, blocks + [{"type": "text", "text": "\n".join(parts)}], max_tokens=24000,
-                      progress=prog, cancel=cancel)
+    content = []
+    if revising and still:
+        content += [{"type": "text", "text": f"Still of {iid} near its end:"},
+                    {"type": "image", "source": {"type": "base64", "media_type": "image/png",
+                                                 "data": base64.b64encode(still).decode("ascii")}}]
+    content.append({"type": "text", "text": "\n".join(parts)})
+    res = claude_call(client, blocks + content, max_tokens=24000, progress=prog, cancel=cancel)
     project.add_usage(res["usage"])
     got = split_sections(res["text"])
     sec = next((x for x in got if x["id"] == iid), got[0] if got else None)
     if sec is None:
-        raise RuntimeError("Claude returned no slide. Press ✨ Make the slide again.")
+        raise RuntimeError("Claude returned no slide. " + ("Send your notes again." if revising
+                                                          else "Press ✨ Make the slide again."))
     insert_set_html(project, iid, sec["raw"])
     m = re.search(r"CHANGES:\s*(.+)", res["text"].split("<section", 1)[0])
     summary = m.group(1).strip()[:300] if m else ""
+    if revising:
+        log(f"✏️ New slide {iid} {where} changed by your notes (${usage_cost(res['usage']):.2f})"
+            + (f": {summary}" if summary else ""))
+        return {"message": f"The new slide {where} ({iid}) is changed." + (f" {summary}" if summary else ""),
+                "changed": [iid], "summary": summary}
     log(f"📝 New slide {iid} {where} made (${usage_cost(res['usage']):.2f})" + (f": {summary}" if summary else ""))
     return {"message": f"The new slide {where} is ready." + (f" {summary}" if summary else "")}
 
