@@ -467,6 +467,45 @@ def check_controls() -> None:
           "notes with its stills; a video slide and a slide that is not there say why; in a 3D look it leaves the 3D world")
 
 
+def check_pictures() -> None:
+    """A capture the user put on the slide (🗞️ Articles) shows on a screen inside the scene, from the first frame."""
+    import base64
+    import tempfile
+    from PIL import Image
+    if not xv.find_chrome():
+        print("skip  a picture on a screen in a scene: no Chrome")
+        return
+    buf = io.BytesIO()
+    Image.new("RGB", (800, 450), (20, 200, 60)).save(buf, "PNG")         # a plain green "capture"
+    data = {**DATA, "images": {"a1": {"src": "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode("ascii"), "w": 800, "h": 450}}}
+    code = ("S.sky('day'); S.ground();\nS.screen('a1', { w: 12, at: [0, 1, 0] });\nS.screen('nope', { w: 3, at: [10, 1, 0] });\n"
+            "S.shot({ t: 0, pos: [0, 5, 20], look: [0, 4, 0] });")
+    res = fs.check_scene(code, data, sid="s57", at=(0.02, 0.9))
+    assert res["ok"], {k: v for k, v in res.items() if k != "stills"}
+    def green(png):
+        raw = _small(png).tobytes()
+        return sum(1 for i in range(0, len(raw), 3) if raw[i + 1] > 150 and raw[i] < 90 and raw[i + 2] < 120)
+    assert green(res["stills"][0]) > 400 and green(res["stills"][1]) > 400, (green(res["stills"][0]), green(res["stills"][1]))
+    # From a project: the article on the slide is offered to the scene, no wider than the page needs.
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import test_video_slides as tv
+    p = tv.make_project(Path(tempfile.mkdtemp(prefix="free-pic-")) / "run" / "explainer" / xv.new_project_id())
+    (p.dir / "articles").mkdir(parents=True, exist_ok=True)
+    Image.new("RGB", (2400, 1200), (20, 200, 60)).save(p.dir / "articles" / "post.png")
+    import explainer_articles as xa
+    keep = xa._items
+    xa._items = lambda project: [{"id": "a7", "file": "post.png", "name": "The post", "slide": "s01"},
+                                 {"id": "a8", "file": "post.png", "name": "Elsewhere", "slide": "s02"}]
+    try:
+        pics = fs.scene_pictures(p, "s01")
+        assert [(x["key"], x["name"], x["w"], x["h"]) for x in pics] == [("a7", "The post", 1600, 800)] and pics[0]["src"].startswith("data:image/jpeg;base64,")
+        req = fs.scene_request(p, p.compile(), "s01")
+        assert list(req["data"]["images"]) == ["a7"] and "'a7': The post (1600x800)" in fs.task_text(req)
+    finally:
+        xa._items = keep
+    print("ok    a capture on the slide shows on a screen inside its scene from the first frame; a key it does not have is a plain panel")
+
+
 def check_files() -> None:
     for name in ("explainer_freescene.py", "static/explainer/freescene.js"):
         assert (ROOT / APPS[0] / name).read_bytes() == (ROOT / APPS[1] / name).read_bytes(), name
@@ -485,6 +524,7 @@ def main() -> None:
     check_writer()
     check_in_the_video()
     check_controls()
+    check_pictures()
     check_files()
     print("PASS  free 3D scenes: the kit and the locked check")
 
