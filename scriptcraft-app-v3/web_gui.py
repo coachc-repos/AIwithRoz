@@ -12494,6 +12494,10 @@ def _xv_inserts_public(p) -> list:
             sub_after = None
     ready = {v["id"]: v for v in _xv.resolve_inserts(p, subscribe_after=sub_after)}
     clips = {c.get("id"): c for c in _xv.load_youtube(p.data)["clips"]}
+    try:    # ↕️ which way each video slide / new slide can move in the video's order
+        moves = _xv.insert_moves(p) if p.data.get("current") else {}
+    except Exception:  # noqa: BLE001 - the list still shows; the two buttons are off
+        moves = {}
     out = []
     for rec in _xv.inserts_of(p.data):
         if rec.get("role") == _xv.SUBSCRIBE_ROLE and _xv.subscribe_is_off(p.data):
@@ -12509,6 +12513,7 @@ def _xv_inserts_public(p) -> list:
                     "talk_seconds": float(talk.get("seconds") or 0), "talk_preview": talk.get("preview") or "",
                     "voice": talk.get("voice") or "", "dur": r["dur"] if r else 0, "ready": bool(r),
                     "kind": rec.get("kind") or "video", "made": bool(rec.get("html")),
+                    "up": bool((moves.get(rec["id"]) or {}).get("up")), "down": bool((moves.get(rec["id"]) or {}).get("down")),
                     # 🎙️ A scene from the clip's words beside it (and the clip's spot then).
                     "scene": bool(rec.get("scene_html") and rec.get("voice") == "clip"), "place": rec.get("place") or "",
                     # Where its clip plays: its spot, or large in the middle.
@@ -13573,6 +13578,20 @@ def explainer_insert(pid):
         elif action == "update":
             _xv.insert_update(p, iid, clip=data.get("clip"), sound=data.get("sound"),
                               text=data.get("text") if "text" in data else None)
+        elif action == "move":
+            # ↕️ One place earlier or later in the video (user, 2026-12-06: "allow me to move them up or down in
+            # the scene order since they stand on their own"). No Claude call, no new version; ↶ Undo puts it back.
+            try:
+                step = int(data.get("step") or 0)
+            except (TypeError, ValueError):
+                step = 0
+            if not step:
+                return jsonify({"success": False, "error": "Say which way to move it."}), 400
+            got = _xv.insert_move(p, iid, step)
+            where = "at the very beginning" if got["after"] == _xv.INSERT_START else f"after {got['after']}"
+            beside = {"before": f", before {got['beside']}", "behind": f", after {got['beside']}"}.get(got["how"], "")
+            _xv_log(f"↕️ {iid} moved {'earlier' if step < 0 else 'later'}: it plays {where}{beside}")
+            return jsonify({"success": True, **_xv_state(p), "moved": f"{iid} now plays {where}{beside}."})
         elif action == "remove":
             _xv.insert_remove(p, iid)
             _xv_log(f"🎬 Video slide {iid} removed")
@@ -13907,11 +13926,15 @@ def _xv_demo_build(p, run_dir: Path, place: str = "") -> list:
         placed = []
         for m in made:
             old = None
-            for c in list(_xv.load_youtube(p.data)["clips"]):
-                if c.get("slide") == m["slide"] and str(c.get("label") or "").startswith("🤖 Demo"):
+            before = list(_xv.load_youtube(p.data)["clips"])
+            # Its own name each time it is made: "🤖 Demo s22", then "🤖 Demo s22.1", "🤖 Demo s22.2" ... (the
+            # clip before it is replaced, so the same name said nothing had changed; user, 2026-12-06).
+            label = _xv.demo_clip_label(before, m["slide"])
+            for c in before:
+                if c.get("slide") == m["slide"] and str(c.get("label") or "").startswith(_xv.DEMO_CLIP_LABEL):
                     old = old or dict(c)
                     _xv.yt_delete_clip(p, c["id"])
-            clip = _xv.yt_add_upload(p, Path(m["path"]), label=f"🤖 Demo {m['slide']}")
+            clip = _xv.yt_add_upload(p, Path(m["path"]), label=label)
             _xv.yt_assign(p, clip["id"], m["slide"], known=known)
             # The passages the recorder highlighted, on the clip's own clock: the clip's zoom follows them.
             _xv.yt_set_reads(p, clip["id"], m.get("reads"))
@@ -14406,9 +14429,27 @@ def explainer_interviews(pid):
             start, end = float(data.get("start") or 0), float(data.get("end") or 0)
             known = {s["id"] for s in _xv_demo_slides(p)}
             slide = str(data.get("slide") or "")
-            if slide not in known:
-                return jsonify({"success": False, "error": "That slide is not in this version."}), 400
             mode = "after" if data.get("mode") == "after" else "slide"
+            # Any slide, not only the one Claude suggested (user, 2026-12-06: "this says s57 but I want to use
+            # this elsewhere -- allow me to put it on different slide muted or added anywhere"). A video slide
+            # can go after any slide of the narration, after another video slide or new slide, or at the very
+            # beginning; a muted clip goes on a slide of the narration or on one of the user's new slides.
+            metas = {m["id"]: m for m in (p.compile().get("slides") or [])} if p.data.get("current") else {}
+            mine = {v["id"] for v in _xv.inserts_of(p.data)}
+            if mode == "after":
+                ok = slide == _xv.INSERT_START or slide in mine or (slide in metas and not metas[slide].get("insert"))
+                if not ok:
+                    return jsonify({"success": False, "error": "Pick a slide for it to play after (or the very "
+                                    "beginning)." if slide not in metas else "A video slide cannot play after "
+                                    "the intro or the end clip: pick a slide."}), 400
+                known = known | {_xv.INSERT_START}
+            else:
+                m = metas.get(slide)
+                if m is None:
+                    return jsonify({"success": False, "error": "That slide is not in this version."}), 400
+                if m.get("insert") and not m.get("new_slide"):
+                    return jsonify({"success": False, "error": f"{slide} plays a video of its own: put the clip on "
+                                    "a slide, or use 🎬 Play after it."}), 400
             label = re.sub(r"\s+", " ", str(data.get("label") or ""))[:80]
             placed = _xv_interview_clip(p, yt_id, start, end, slide, mode, str(data.get("place") or ""), label, known)
         elif action != "state":

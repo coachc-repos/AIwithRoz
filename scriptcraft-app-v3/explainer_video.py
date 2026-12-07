@@ -1572,6 +1572,26 @@ def distinct_clip_labels(bundle: dict) -> int:
     return changed
 
 
+DEMO_CLIP_LABEL = "🤖 Demo"
+
+
+def demo_clip_label(clips: list, slide: str) -> str:
+    """The name of the next demo clip made for `slide`: "🤖 Demo s22" the first time, then "🤖 Demo s22.1",
+    "🤖 Demo s22.2" ... (user, 2026-12-06: "when creating clips from demos it is still repeating the same clip
+    name as the scene even if there is already a clip with that name -- it needs an updated clip name e.g.
+    demo s22.1"). A new recording's clip takes the place of the slide's earlier one, so the same name said
+    nothing had changed. `clips`: the clips that are there now (ask before the earlier one is removed). A
+    name with the " (1)" that told doubles apart counts as that take."""
+    base = f"{DEMO_CLIP_LABEL} {slide}"
+    pat = re.compile(re.escape(base) + r"(?:\.(\d+)| \((\d+)\))?$")
+    last = -1
+    for c in clips or []:
+        m = pat.match(str(c.get("label") or "").strip())
+        if m:
+            last = max(last, int(m.group(1) or m.group(2) or 0))
+    return base if last < 0 else f"{base}.{last + 1}"
+
+
 def _yt_mutate(project: "Project", fn: Callable):
     with project.lock:
         bundle = load_youtube(project.data)
@@ -2582,6 +2602,7 @@ def preview_clip_payloads(project: "Project", compiled: dict, url_of: Callable[[
         view = clip_view(project, c, place, pane, cover=bool(follow))
         if place == "mockup":
             view["radius"] = _xm.SCREEN_RADIUS
+        end_fade = clip_end_fade(c, meta, place, bool(follow))
         out.append({"id": c["id"], "slide": sid, "label": c.get("label") or "", "src": url_of(rel),
                     "audio": c.get("audio") if c.get("audio") in YT_AUDIO_MODES else YT_AUDIO_DEFAULT,
                     "seconds": float(c.get("seconds") or 0), "t0": meta["t0"], "t1": meta["t1"],
@@ -2591,8 +2612,29 @@ def preview_clip_payloads(project: "Project", compiled: dict, url_of: Callable[[
                     # A spot or a framed place: the pane it plays in (a small spot fits the clip's
                     # own shape; a tall or half spot and a demo window's screen are filled).
                     "pane": pane, "fill": view["fill"], "fit": view["fit"], "bg": view["bg"],
-                    "radius": view["radius"]})
+                    "radius": view["radius"],
+                    # It ends before its slide does: it fades out over its last moments (0: it does not).
+                    "end_fade": end_fade})
     return out
+
+
+def clip_end_fade(clip: dict, meta: Optional[dict], place: str = "", follow: bool = False) -> float:
+    """Seconds over which a clip on a slide fades out at its own end, or 0 when it does not: it lasts to
+    the end of its slide; it is a video slide or a bookend (that slide is as long as its clip or its talk
+    track); it plays on a drawn screen (a demo window, a laptop, a monitor: a screen keeps its last
+    picture); or it is a recorded page that ends on the passage it highlights (the viewer reads that)."""
+    meta = meta or {}
+    if meta.get("insert") and not meta.get("new_slide"):
+        return 0.0
+    if float(meta.get("lead") or 0) > 0 or float(meta.get("trail") or 0) > 0:
+        return 0.0
+    if follow or place == "mockup" or place in PIP_DEVICES:
+        return 0.0
+    secs = float((clip or {}).get("seconds") or 0)
+    window = float(meta.get("t1") or 0) - float(meta.get("t0") or 0)
+    if secs <= 0.2 or window - secs < CLIP_END_MIN:
+        return 0.0
+    return round(min(CLIP_END_FADE, secs / 2), 3)
 
 
 def _mockup_frame(clip: dict, slide: Optional[dict]) -> bool:
@@ -3227,6 +3269,9 @@ def clip_render_plan(project: "Project", start: float, end: float) -> list:
             path = project.dir / follow["rel"]
             c = {**c, "file": follow["rel"], "width": follow["w"], "height": follow["h"], "no_auto": True}
         view = clip_view(project, c, place, pane, cover=bool(follow))
+        end_fade = clip_end_fade(c, meta, place, bool(follow))
+        if end_fade and full and a >= play0 + full - 0.5 / FPS:
+            continue                    # this render starts after the clip has faded out: nothing of it to lay
         out.append({"path": str(path), "audio": audio, "t0": t0, "t1": t1, "place": place,
                     "pane": pane, "radius": radius, "cursor": cursor, "clicks": clicks,
                     "zoom": clip_zoom_level(c), "focus": list(clip_focus(c)),
@@ -3246,6 +3291,8 @@ def clip_render_plan(project: "Project", start: float, end: float) -> list:
                     "w": int(c.get("width") or 1920) or 1920, "h": int(c.get("height") or 1080) or 1080,
                     "head_fade": 0 if quiet else round(head_left, 3), "tail": round(tail, 3),
                     "enter_style": "" if quiet else (meta.get("fx") or ""), "leave_style": leave_style,
+                    # It ends before its slide does: it fades out over its last moments (0: it holds / plays on).
+                    "end_fade": end_fade,
                     "fx_amp": float(meta.get("fx_amp") or (nxt or {}).get("fx_amp") or 1),
                     # (its slide has film grain: the clip is laid on after the page's frames, so it gets its own)
                     "grain": GRAIN_CLIP.get(meta.get("grain") or "", 0)})
@@ -3401,6 +3448,13 @@ def build_overlay_cmd(base: Path, out: Path, clips: list, width: int, height: in
             fade += f",fade=t=in:st=0:d={max(1.0 / FPS, CLIP_ENTER + min(0.0, e0)):.3f}:alpha=1"
         if anim_out:
             fade += f",fade=t=out:st={max(0.0, x0):.3f}:d={xd:.3f}:alpha=1"
+        # A clip that ends before its slide does (clip_end_fade): it fades out over its last moments and is gone,
+        # where it used to stand on its last frame. `lead + remain` is its last frame in its own time here.
+        end_fade = float(c.get("end_fade") or 0)
+        if end_fade > 0.02 and hold > 0.04:
+            gone = lead + remain
+            st = max(0.0, gone - end_fade)
+            fade += f",fade=t=out:st={st:.3f}:d={max(1.0 / FPS, gone - st):.3f}:alpha=1"
         fx = ""
         if head > 0.02 and c.get("enter_style"):
             fx += _clip_fx_filters(c.get("enter_style") or "", float(c.get("fx_amp") or 1), head, 0, show)
@@ -3547,6 +3601,12 @@ CLIP_SOUND_FADE_OUT = 0.7
 # in its last beat. On a laptop or a computer the screen stays put (no rise).
 CLIP_ENTER = 0.7            # seconds
 CLIP_ENTER_RISE = 48        # stage px below its place it starts
+# A clip on a slide that ends before its slide does fades out at its own end; it used to stand on its last
+# frame until the slide changed (user, 2026-12-06: "when a short clip is added muted to a scene when it is
+# done playing have the clip fade out not just pause"). The fade runs over the clip's last moments, so no
+# frame stands still, and the preview and the render use the same numbers.
+CLIP_END_FADE = 0.6         # seconds
+CLIP_END_MIN = 0.75         # the slide goes on at least this long after the clip, or the clip just plays to the cut
 CLIP_ENTER_BLUR = 18        # stage px of blur it starts from
 
 
@@ -4500,6 +4560,8 @@ def grain_plates(spans: list, clips: list, start: float, scale: float, work: Pat
     for n, c in enumerate(want):
         off = float(c["offset"])
         vis = float(c["show"]) + max(0.0, float(c.get("tail") or 0))
+        if float(c.get("end_fade") or 0) > 0.02:    # it fades out at its own end: no grain over the empty spot after
+            vis = min(vis, float(c.get("lead_left") or 0) + float(c.get("seconds") or vis))
         pane = c.get("pane") if c.get("place") not in (None, "", "full") else None
         box = [even(v) for v in pane] if pane else [0, 0, even(STAGE_W), even(STAGE_H)]
         f0 = int(round((float(start) + off) * FPS))
@@ -5910,6 +5972,94 @@ def insert_remove(project: "Project", iid: str) -> None:
     talk = gone.get("talk") or {}
     for key in ("file", "preview"):
         _unlink_rel(project, talk.get(key) or "")
+
+
+# ↕️ Order (user, 2026-12-06: "allow me to change the order of the video slides (allow me to move them up or
+# down in the scene order since they stand on their own"). A video slide or a new slide moves one place
+# earlier or later in the order the video plays: past another one after the same slide (the two change
+# places), or past a slide of the narration (it then plays after the slide before that one, or after the
+# next one). Only the one moves. The subscribe ask and the credibility line have their own controls.
+def _insert_order(project: "Project", compiled: Optional[dict] = None) -> "tuple[list, list]":
+    """(the narration's slide ids in playing order, the inserts that play, in the order they are kept)."""
+    compiled = compiled if compiled is not None else project.compile()
+    narr = [str(m["id"]) for m in compiled.get("slides") or [] if not m.get("insert")]
+    plays = [v for v in resolve_inserts(project, subscribe_after=compiled.get("subscribe_after"))
+             if float(v.get("dur") or 0) > 0.001 and (v.get("after") in narr or v.get("after") == INSERT_START)]
+    return narr, plays
+
+
+def _insert_step(narr: list, plays: list, iid: str, step: int) -> Optional[tuple]:
+    """Where a move takes `iid`: (how, the insert it goes beside or None, the slide it is after then), or
+    None at the video's first or last place. how: "before" / "behind" that insert, or the "end" / the
+    "start" of the inserts after that slide."""
+    me = next((v for v in plays if v["id"] == iid), None)
+    if me is None:
+        return None
+    mates = [v["id"] for v in plays if v["after"] == me["after"]]
+    k = mates.index(iid)
+    r = -1 if me["after"] == INSERT_START else narr.index(me["after"])
+    if step < 0:
+        if k > 0:
+            return "before", mates[k - 1], me["after"]
+        if r < 0:
+            return None
+        return "end", None, (narr[r - 1] if r > 0 else INSERT_START)
+    if k + 1 < len(mates):
+        return "behind", mates[k + 1], me["after"]
+    if r + 1 >= len(narr):
+        return None
+    return "start", None, narr[r + 1]
+
+
+def insert_moves(project: "Project", compiled: Optional[dict] = None) -> dict:
+    """{insert id: {"up": it can move earlier, "down": it can move later}} for the video slides and new
+    slides that play (not the subscribe ask or the credibility line)."""
+    narr, plays = _insert_order(project, compiled)
+    return {v["id"]: {"up": _insert_step(narr, plays, v["id"], -1) is not None,
+                      "down": _insert_step(narr, plays, v["id"], 1) is not None}
+            for v in plays if not v.get("role")}
+
+
+def insert_move(project: "Project", iid: str, step: int) -> dict:
+    """Move a video slide or a new slide one place earlier (step < 0) or later in the video. Returns
+    {"id", "after", "how", "beside"}: the slide it plays after now ("@start": the very beginning)."""
+    narr, plays = _insert_order(project)
+    me = next((v for v in plays if v["id"] == iid), None)
+    if me is None:
+        if not any(v["id"] == iid for v in inserts_of(project.data)):
+            raise InsertError("That video slide is no longer there.")
+        raise InsertError("That slide is not in the video yet: it needs its clip or its voice first.")
+    if me.get("role"):
+        raise InsertError("The subscribe slide moves with ◀ ▶ under 🔔 Subscribe ask.")
+    to = _insert_step(narr, plays, iid, -1 if step < 0 else 1)
+    if to is None:
+        raise InsertError("It is already the " + ("first" if step < 0 else "last") + " thing in the video.")
+    how, beside, after = to
+    plays_after = {v["id"]: v["after"] for v in plays}
+
+    def edit(items):
+        at = next((i for i, v in enumerate(items) if v["id"] == iid), None)
+        if at is None:
+            raise InsertError("That video slide is no longer there.")
+        rec = items.pop(at)
+        for v in items:                     # what followed it stays: it follows what this one followed
+            if v.get("follows") == iid:
+                if rec.get("follows"):
+                    v["follows"] = rec["follows"]
+                else:
+                    v.pop("follows", None)
+        rec.pop("follows", None)
+        rec["after"] = after
+        there = [i for i, v in enumerate(items) if plays_after.get(v["id"], str(v.get("after") or "")) == after]
+        if how in ("before", "behind"):
+            to_i = next(i for i, v in enumerate(items) if v["id"] == beside) + (1 if how == "behind" else 0)
+        elif how == "end":
+            to_i = there[-1] + 1 if there else len(items)
+        else:
+            to_i = there[0] if there else len(items)
+        items.insert(to_i, rec)
+        return {"id": iid, "after": after, "how": how, "beside": beside or ""}
+    return _inserts_mutate(project, edit)
 
 
 def insert_set_talk(project: "Project", iid: str, src: Path, text: str, voice: str = "") -> dict:
@@ -9746,7 +9896,7 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
     clip_cfg = []
     for c in (clips or []):
         row = {k: c.get(k) for k in ("id", "slide", "src", "audio", "seconds", "t0", "t1", "lead", "trail",
-                                     "label", "place", "pane", "fill", "fit", "bg", "radius")}
+                                     "label", "place", "pane", "fill", "fit", "bg", "radius", "end_fade")}
         # Zoom off (and a clip saved before zoom existed) stays 1 with a center
         # focus, so the preview matches the render and an old page stays put.
         row["zoom"] = clip_zoom_level(c)

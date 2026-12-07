@@ -216,6 +216,12 @@
             o = Math.min(o, q);
             sharp = Math.min(sharp, 1 - Math.pow(1 - q, 3));
         }
+        // A clip that ends before its slide does fades out over its last moments and is gone; it used to
+        // stand on its last frame until the slide changed (user, 2026-12-06: "when it is done playing have
+        // the clip fade out not just pause"). end_fade comes from clip_end_fade in explainer_video.py, which
+        // gives the render the same number (0: the clip lasts to the cut, or it is a screen that keeps its picture).
+        var ef = +c.end_fade || 0, secs = +c.seconds || 0;
+        if (ef > 0.02 && secs > 0) o = Math.min(o, clamp((secs - (t - (+c.t0) - (+c.lead || 0))) / ef, 0, 1));
         return { o: o, blur: B * (1 - sharp), dy: rise * (1 - e) };
     }
     // On top of what a transition does to the clip this frame (XVFx sets or clears it each frame).
