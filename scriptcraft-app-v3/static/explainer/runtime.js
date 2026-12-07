@@ -689,6 +689,13 @@
         });
         ctx.restore();
     }
+    // 🎬 A free 3D scene is drawn into this same picture, in its slide's box, before the presenter's window is
+    // cut out of it: so it lies under everything the page lays over a scene (her window, clips, grain, the HUD).
+    function drawFree(t, k) {
+        if (!window.XVFree || !(CFG.free || []).length) return;
+        ctx.setTransform(k, 0, 0, k, 0, 0);
+        try { XVFree.draw(ctx, t, k); } catch (e) { /* a scene that fails is not drawn: the page goes on */ }
+    }
     function drawBg(t, holes, frame) {
         if (CHECKING) return;          // the layout check measures the slides' own boxes: no picture is drawn for it
         var k = window.devicePixelRatio || 1;
@@ -696,6 +703,7 @@
         ctx.setTransform(k, 0, 0, k, 0, 0);
         if (BOARD && XVBoard.paint) {
             XVBoard.paint(ctx, canvas, t);
+            drawFree(t, k);
             punchHoles(holes, frame);
             return;
         }
@@ -716,6 +724,7 @@
         }
         // The movie screen stands on this same background; the living room has its own wall.
         if (cin) { (cin.kind === 'living' ? paintLivingFlat : paintCinemaFlat)(cin, t); return; }
+        drawFree(t, k);
         punchHoles(holes, frame);
     }
 
@@ -1019,6 +1028,8 @@
     // The slides that play as 3D scenes (scene3d.js draws them in their boxes).
     var SCENE3D = {};
     (((CFG.film || {}).scenes) || []).forEach(function (sc) { if (sc && sc.id) SCENE3D[sc.id] = 1; });
+    // 🎬 A free 3D scene (freescene.js) stands in for its slide the same way: no pane behind it, no layout check of its flat drawing.
+    (CFG.free || []).forEach(function (f) { if (f && f.id) SCENE3D[f.id] = 1; });
     function placePanes(c, o, t, SP, so) {
         if (!PANES) return;
         if (SP && so > 0) boxPane(paneSlide, SP, 'var(--bg)', so);

@@ -453,7 +453,7 @@ def check_photo_and_clicks() -> None:
         gui = (root / "web_gui.py").read_text(encoding="utf-8")
         ui = (root / "templates" / "index.html").read_text(encoding="utf-8")
         assert '@app.route("/api/explainer/channel-photo", methods=["GET", "POST", "DELETE"])' in gui and '"photo": _xv_channel_photo_stamp()' in gui, app
-        for needle in ("async function xvChannelPhoto(input)", "async function xvChannelPhotoRemove()", "(s.subscribe || {}).photo, s.slide_grain, s.hidden]"):
+        for needle in ("async function xvChannelPhoto(input)", "async function xvChannelPhotoRemove()", "(s.subscribe || {}).photo, s.slide_grain, s.hidden, s.free_scenes]"):
             assert needle in ui, (app, needle)
     print("ok    the channel's photo: its middle square kept for every video, on the card in place of the initials; "
           "the pointer presses Like, then Subscribe (it dips, shows the tick, stays red), a click at each")

@@ -19,9 +19,9 @@
     'use strict';
     var T = window.THREE;
     if (!T) return;
-    var REG = {}, DATA = {}, LIVE = {}, FAILED = {}, ORDER = [];
+    var REG = {}, DATA = {}, LIVE = {}, FAILED = {}, ORDER = [], PICS = {};
     var canvas = null, renderer = null, pending = 0, shownId = '';
-    var W = 1920, H = 1080;
+    var W = 1920, H = 1080, VIEW = 1920 / 1080;        // VIEW: the shape of the picture the scene being built plays in
     var FONT = 'Inter, "Helvetica Neue", Arial, sans-serif';
 
     function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
@@ -51,8 +51,7 @@
     function ensureRenderer() {
         if (renderer || !canvas) return renderer;
         renderer = new T.WebGLRenderer({ canvas: canvas, antialias: true, alpha: false, preserveDrawingBuffer: true });
-        renderer.setPixelRatio(window.devicePixelRatio || 1);
-        renderer.setSize(W, H, false);
+        renderer.setPixelRatio(1);                       // (the size it draws at is set for each frame's picture)
         renderer.shadowMap.enabled = true;
         renderer.shadowMap.type = T.PCFSoftShadowMap;
         if (T.sRGBEncoding) renderer.outputEncoding = T.sRGBEncoding;      // (r149 reads outputEncoding)
@@ -89,7 +88,7 @@
     // ---- the kit a program gets
     function makeKit(id, data) {
         var scene = new T.Scene();
-        var camera = new T.PerspectiveCamera(32, W / H, 0.1, 4000);
+        var camera = new T.PerspectiveCamera(32, VIEW, 0.1, 4000);
         camera.position.set(0, 6, 22); camera.lookAt(0, 1.5, 0);
         scene.add(camera);
         var root = new T.Group();
@@ -320,13 +319,12 @@
             var ratio = img && img.w && img.h ? img.h / img.w : (+opts.ratio || 0.5625);
             var w = +opts.w || 6, h = w * ratio;
             var mat = new T.MeshBasicMaterial({ color: 0xdfe3e8, toneMapped: false });
-            if (img && img.src) {
-                pending++;
-                var el = new Image();
-                el.onload = function () { var tex = new T.Texture(el); if (T.sRGBEncoding) tex.encoding = T.sRGBEncoding; tex.anisotropy = 8; tex.needsUpdate = true;
-                    mat.map = tex; mat.color.set(0xffffff); mat.needsUpdate = true; textures.push(tex); pending--; if (window.__xvRepaint) window.__xvRepaint(); };
-                el.onerror = function () { pending--; };
-                el.src = img.src;
+            var pic = (PICS[id] || {})[key];
+            if (pic) {
+                var wear = function () { var tex = new T.Texture(pic.el); if (T.sRGBEncoding) tex.encoding = T.sRGBEncoding; tex.anisotropy = 8; tex.needsUpdate = true;
+                    mat.map = tex; mat.color.set(0xffffff); mat.needsUpdate = true; textures.push(tex); };
+                if (pic.ok) wear();                               // loaded with the page: there from the first frame
+                else pic.waiting.push(function () { wear(); if (window.__xvRepaint) window.__xvRepaint(); });
             }
             var g = new T.Group();
             var face = new T.Mesh(new T.PlaneGeometry(w, h), mat);
@@ -427,6 +425,35 @@
         });
         (kit.textures || []).forEach(function (t) { if (t && t.dispose) t.dispose(); });
     }
+    // The scene at t drawn on the kit's canvas, w x h stage pixels at `ratio` canvas pixels each.
+    function renderAt(t, w, h, ratio) {
+        var id = activeAt(t);
+        if (id && FAILED[id]) id = '';
+        if (!id || !ensureRenderer()) return '';
+        var kit = LIVE[id];
+        try {
+            var pw = Math.max(2, Math.round(w * ratio)), ph = Math.max(2, Math.round(h * ratio));
+            if (canvas.width !== pw || canvas.height !== ph) { renderer.setPixelRatio(1); renderer.setSize(pw, ph, false); }
+            if (!kit) {
+                VIEW = w / h;
+                kit = LIVE[id] = build(id);
+                Object.keys(LIVE).forEach(function (k) {              // keep the one playing and its neighbour only
+                    if (k !== id && Math.abs(ORDER.indexOf(k) - ORDER.indexOf(id)) > 1) { free(LIVE[k]); delete LIVE[k]; }
+                });
+            }
+            if (Math.abs(kit.camera.aspect - w / h) > 0.0005) { kit.camera.aspect = w / h; kit.camera.updateProjectionMatrix(); }
+            var local = clamp(t - DATA[id].t0, 0, kit.dur);
+            for (var i = 0; i < kit.anims.length; i++) kit.anims[i](local);
+            kit.runCamera(local);
+            if (kit.update) kit.update(local, kit.S);
+            renderer.render(kit.scene, kit.camera);
+            kit.info = { tris: renderer.info.render.triangles, calls: renderer.info.render.calls };
+        } catch (e) {
+            fail(id, e);
+            return '';
+        }
+        return id;
+    }
     function activeAt(t) {
         for (var i = 0; i < ORDER.length; i++) { var d = DATA[ORDER[i]]; if (d && REG[ORDER[i]] && t >= d.t0 - 1e-6 && t < d.t1) return ORDER[i]; }
         return '';
@@ -436,36 +463,45 @@
         // XVFree.register('s12', function (S, THREE, Math) { ... }) : one program per scene.
         register: function (id, program) { if (typeof program === 'function') { REG[id] = program; delete FAILED[id]; if (LIVE[id]) { free(LIVE[id]); delete LIVE[id]; } } },
         // XVFree.setData({s12: {t0, t1, words: [[word, seconds from the scene's start], ...], images: {key: {src, w, h}}}})
-        setData: function (map) { DATA = map || {}; ORDER = Object.keys(DATA).sort(function (a, b) { return DATA[a].t0 - DATA[b].t0; }); },
-        mount: function (el, w, h) { canvas = el; W = w || 1920; H = h || 1080; return !!ensureRenderer(); },
+        // Each scene may have a `box` [x, y, w, h] (stage pixels): the part of the picture it is drawn in (beside a presenter).
+        setData: function (map) {
+            DATA = map || {};
+            ORDER = Object.keys(DATA).sort(function (a, b) { return DATA[a].t0 - DATA[b].t0; });
+            PICS = {};
+            ORDER.forEach(function (id) {                       // a scene's pictures load now, not at its first frame
+                var imgs = DATA[id].images || {};
+                Object.keys(imgs).forEach(function (key) {
+                    if (!imgs[key] || !imgs[key].src) return;
+                    var pic = { el: new Image(), ok: false, waiting: [] };
+                    pending++;
+                    pic.el.onload = function () { pic.ok = true; pending--; pic.waiting.forEach(function (f) { try { f(); } catch (e) {} }); pic.waiting = []; };
+                    pic.el.onerror = function () { pending--; pic.waiting = []; };
+                    pic.el.src = imgs[key].src;
+                    (PICS[id] = PICS[id] || {})[key] = pic;
+                });
+            });
+        },
+        mount: function (el, w, h) { canvas = el; W = w || 1920; H = h || 1080; VIEW = W / H; return !!ensureRenderer(); },
         has: function (id) { return !!REG[id] && !FAILED[id]; },
         activeAt: activeAt,
-        // Draw the free scene that plays at t (the video's clock). Returns its id, or '' when none plays (the canvas is hidden).
+        // Draw the free scene that plays at t (the video's clock) on the kit's own canvas and show it.
+        // Returns its id, or '' when none plays (the canvas is hidden). The check page uses this.
         paint: function (t) {
-            var id = activeAt(t);
-            if (id && FAILED[id]) id = '';
-            if (!id || !ensureRenderer()) { if (canvas && shownId) { canvas.style.display = 'none'; shownId = ''; } return ''; }
-            var kit = LIVE[id];
-            try {
-                if (!kit) {
-                    kit = LIVE[id] = build(id);
-                    Object.keys(LIVE).forEach(function (k) {              // keep the one playing and its neighbour only
-                        if (k !== id && Math.abs(ORDER.indexOf(k) - ORDER.indexOf(id)) > 1) { free(LIVE[k]); delete LIVE[k]; }
-                    });
-                }
-                var local = clamp(t - DATA[id].t0, 0, kit.dur);
-                for (var i = 0; i < kit.anims.length; i++) kit.anims[i](local);
-                kit.runCamera(local);
-                if (kit.update) kit.update(local, kit.S);
-                renderer.render(kit.scene, kit.camera);
-                kit.info = { tris: renderer.info.render.triangles, calls: renderer.info.render.calls };
-            } catch (e) {
-                fail(id, e);
-                if (canvas) canvas.style.display = 'none';
-                shownId = '';
-                return '';
-            }
+            var id = renderAt(t, W, H, window.devicePixelRatio || 1);
+            if (!id) { if (canvas && shownId) { canvas.style.display = 'none'; shownId = ''; } return ''; }
             if (shownId !== id) { canvas.style.display = 'block'; shownId = id; }
+            return id;
+        },
+        // Lay the free scene that plays at t into another picture (the video page's own 2D canvas, whose
+        // transform is k page pixels to one stage pixel), in the scene's box. The page then cuts the presenter's
+        // window out of that picture and lays its overlays over it, as over any scene. Returns the id or ''.
+        draw: function (ctx, t, k) {
+            var id = activeAt(t);
+            if (!id || FAILED[id]) return '';
+            var b = (DATA[id] || {}).box, box = Array.isArray(b) && b.length === 4 && b[2] > 8 && b[3] > 8 ? b : [0, 0, 1920, 1080];
+            if (!canvas) canvas = document.createElement('canvas');
+            if (!renderAt(t, box[2], box[3], k || 1)) return '';
+            ctx.drawImage(canvas, box[0], box[1], box[2], box[3]);
             return id;
         },
         pending: function () { return pending; },                   // pictures still loading (the render waits for 0)

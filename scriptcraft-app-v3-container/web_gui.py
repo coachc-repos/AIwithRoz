@@ -12549,6 +12549,10 @@ def _xv_state(p) -> dict:
         "slide_spots": _xv.slide_spots_of(d),
         # 🎞️ Film grain on the slides it is turned on for: {slide id: light | medium | heavy}.
         "slide_grain": _xv.slide_grain_of(d),
+        # 🎬 Free 3D scenes: {slide: {idea, on, made, cost, notes}} (the programs stay on the server)
+        "free_scenes": {k: {"idea": v.get("idea") or "", "on": bool(v.get("on", True)), "made": v.get("made") or 0,
+                            "cost": v.get("cost") or 0, "notes": list(v.get("notes") or [])[-3:]}
+                        for k, v in (d.get("free_scenes") or {}).items() if isinstance(v, dict) and v.get("code")},
         "spot_geom": {"boxes": _xv.SPOT_BOXES, "labels": _xv.SPOT_LABELS, "floating": list(_xv.SPOT_FLOATING)},
         "inserts": _xv_inserts_public(p),
         "subscribe": _xv_subscribe_public(p),
@@ -12913,7 +12917,8 @@ def explainer_preview(pid):
                          demos=_xv.demo_payloads(comp, _xv.load_youtube(p.data)["clips"], "preview"),
                          capture=_xv._page_capture(p),      # the demo window as the render draws it (its tab, its beats)
                          bookends=books, scenes3d=_xv.scenes3d_for(p, comp, film_look, n),
-                         props3d=_xv.props3d_for(p, film_look))
+                         props3d=_xv.props3d_for(p, film_look),
+                         free=_xv.free_parts(p, comp))        # 🎬 the free 3D scenes that play
     resp = Response(page, mimetype="text/html")
     resp.headers["Cache-Control"] = "no-store"
     return resp
@@ -13855,6 +13860,68 @@ def _xv_suggest_sources(p) -> dict:
     return out
 
 
+def _xv_free_leave_world(p, sid: str) -> None:
+    """A slide whose free scene plays is not also the 3D world's: its pick there becomes "slide"."""
+    try:
+        import explainer_scenes3d as _s3d
+        if _xv.project_look(p) in _xv.THREE_LOOKS:
+            _s3d.set_pick(p, sid, "slide")
+    except ValueError:
+        pass                    # (not one the world could take: nothing to tell it)
+
+
+@app.route("/api/explainer/<pid>/free-scene", methods=["POST"])
+def explainer_free_scene(pid):
+    """🎬 A free 3D scene for one slide: {slide, action}. make (notes?): Claude writes its program (one Claude
+    call, a second when the check refuses the first; a job). on / off: play it or not (the program is kept).
+    remove: forget it. Nothing is played that did not pass the locked check."""
+    import explainer_freescene as _free
+    data = request.get_json(silent=True) or {}
+    p = _xv_project((data.get("title") or "").strip(), pid)
+    if p is None or not p.data.get("current"):
+        return jsonify({"success": False, "error": "Project not found."}), 404
+    sid = str(data.get("slide") or "").strip()
+    action = (data.get("action") or "make").strip()
+    if action in ("on", "off", "remove"):
+        if _xv.job_running(p.id):
+            return jsonify({"success": False, **_xv_state(p), "error": "Wait for the running job to finish."}), 409
+        if action == "remove":
+            had = _free.remove_scene(p, sid)
+        else:
+            had = _free.set_on(p, sid, action == "on")
+            if had and action == "on":
+                _xv_free_leave_world(p, sid)
+        if not had:
+            return jsonify({"success": False, "error": "That slide has no free scene yet."}), 400
+        _xv_log(f"🎬 Free scene {sid}: {'removed' if action == 'remove' else 'plays' if action == 'on' else 'turned off (its program is kept)'}")
+        return jsonify({"success": True, **_xv_state(p)})
+    if action != "make":
+        return jsonify({"success": False, "error": "Unknown action."}), 400
+    try:
+        _free.scene_request(p, p.compile(), sid)
+    except ValueError as e:
+        return jsonify({"success": False, "error": str(e)}), 400
+    if not _xv.find_chrome():
+        return jsonify({"success": False, "error": "Free scenes need Google Chrome on this computer: every new scene is "
+                        "run there first, before it may play."}), 400
+    client = _get_anthropic_client(timeout=900.0)
+    if client is None:
+        return jsonify({"success": False, "needs_key": True, **_xv_state(p),
+                        "error": "Add your Anthropic API key in 🔑 API Keys first."}), 400
+    notes = (data.get("notes") or "").strip()[:2000]
+
+    def job(proj, cancel, status):
+        res = _free.make_scene(proj, client, cancel, status, _xv_log, sid=sid, notes=notes)
+        _xv_free_leave_world(proj, sid)
+        return {"message": f"🎬 Free scene on {res['message']} (${res['cost']:.2f})", "changed": res["changed"]}
+
+    if not _xv.start_job(p, "freescene", job, _xv_log):
+        return jsonify({"success": False, **_xv_state(p),
+                        "error": "Something is already running for this video. Try again when it is done."}), 409
+    logger.info(f"🎬 Explainer free scene ({sid}){': ' + notes[:160] if notes else ''}")
+    return jsonify({"success": True, **_xv_state(p)})
+
+
 @app.route("/api/explainer/<pid>/hide", methods=["POST"])
 def explainer_hide(pid):
     """🙈 Hide scenes (or show them again): {slides: [ids], hidden: true | false}. A hidden scene is skipped by
@@ -14721,8 +14788,13 @@ def explainer_revise(pid):
             return jsonify({"success": False, "error": "Something is already running for this video."}), 409
         logger.info(f"✏️ Explainer revise (all {len(ids3d)} 3D scenes): {feedback[:200]!r}")
         return jsonify({"success": True, **_xv_state(p)})
+    # 🎬 A slide whose free scene plays: the notes change that scene's program (one Claude call each, checked
+    # before it is saved); such a slide is neither the 3D world's nor a flat slide for this revise.
+    import explainer_freescene as _free
+    free_ids = [i for i in ids if i in _free.playing(p, p.compile())] if scope == "slides" and feedback else []
     ids3d = _s3d.editable(p, ids) if scope == "slides" and in3d else []
-    flat_ids = [i for i in ids if i not in ids3d]
+    ids3d = [i for i in ids3d if i not in free_ids]
+    flat_ids = [i for i in ids if i not in ids3d and i not in free_ids]
     # A new slide (📝 New slide: the user's own words) is kept with the inserts, not with the slides Claude wrote
     # from the narration, so Claude rewrites it on its own by the same notes (user, 2026-12-06: the notes on one
     # failed with "Pick at least one slide to revise"). A video slide plays a clip: nothing to rewrite there.
@@ -14734,7 +14806,7 @@ def explainer_revise(pid):
     if wordless:
         return jsonify({"success": False, "error": f"Write the words of the new slide {wordless[0]} first: Claude "
                         "makes and changes the slide from them."}), 400
-    if scope == "slides" and video_ids and not (ids3d or flat_ids or new_ids):
+    if scope == "slides" and video_ids and not (ids3d or flat_ids or new_ids or free_ids):
         return jsonify({"success": False, "error": f"{', '.join(video_ids)} is a video slide: it plays a clip, so "
                         "there is no slide for Claude to change. Change its clip or its place on its card."}), 400
 
@@ -14752,6 +14824,13 @@ def explainer_revise(pid):
             except Exception as e:
                 _xv_log(f"⚠️ Slide stills skipped: {e}", "warning")
         msgs, out = [], {"changed": []}
+        for sid in free_ids:
+            if cancel.is_set():
+                break
+            r = _free.make_scene(proj, client, cancel, status, _xv_log, sid=sid, notes=feedback,
+                                 look=bool(data.get("see", True)))
+            msgs.append(f"🎬 {r['message']} (${r['cost']:.2f})")
+            out["changed"].append(sid)
         if ids3d:
             r = _s3d.revise_scenes_3d(proj, client, cancel, status, _xv_log, ids=ids3d, feedback=feedback,
                                       stills=stills)

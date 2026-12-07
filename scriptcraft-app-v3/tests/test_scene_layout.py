@@ -45,7 +45,9 @@ def check_boxes() -> None:
     assert "b" not in out, "a corner presenter floats over a full-frame scene"
     assert out["c"] == [960, 0, 960, 1080], "the older left layout counts as the left half"
     assert "d" not in out and "e" not in out, "nothing beside it, or the content set to full: the whole frame"
-    assert out["f"] == xv.spot_box("right-tall"), "the content spot the user picked"
+    # (a tall spot in a half: the scene has that whole half since 2026-12-05, when the slide could be made tall
+    # beside a presenter on the other half; a narrower box cut the scene's sides)
+    assert out["f"] == xv.spot_box("right-half"), "the content spot the user picked"
     assert xv.spans_minus([[0, 10], [20, 30]], [[4, 6], [25, 40]]) == [[0, 4], [6, 10], [20, 25]]
     print("ok    a 3D scene's box: the half the presenter, a clip, a picture or an article leaves, or the "
           "content spot picked; small and tall spots float on top")

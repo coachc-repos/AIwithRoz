@@ -520,8 +520,16 @@ def make_scene(project, client, cancel, status, log, *, sid: str, notes: str = "
         if str(text).startswith("__retry__"):
             status(message=f"{xv.MODEL_LABEL}: {str(text)[10:]}")
 
-    status("freescene", f"{xv.MODEL_LABEL} is writing the scene for {sid}…", 0.15)
-    got = write_scene(client, context, req, notes=notes, old=old, cancel=cancel, progress=prog)
+    # With notes on a scene that is there, Claude may be shown the stills of it (👀 "Let Claude see the slides").
+    seen = []
+    if look and old:
+        for rel in (old.get("stills") or [])[:3]:
+            try:
+                seen.append((project.dir / rel).read_bytes())
+            except OSError:
+                pass
+    status("freescene", f"{xv.MODEL_LABEL} is {'changing' if old else 'writing'} the scene for {sid}…", 0.15)
+    got = write_scene(client, context, req, notes=notes, old=old, stills=seen, cancel=cancel, progress=prog)
     project.add_usage(got["usage"])
     cost += xv.usage_cost(got["usage"])
     status("freescene", f"Running {sid}'s scene in a locked browser before it may play…", 0.6)
@@ -549,7 +557,7 @@ def make_scene(project, client, cancel, status, log, *, sid: str, notes: str = "
         path.write_bytes(png)
         stills.append(str(path.relative_to(project.dir)))
     before = scenes_of(project.data).get(str(sid)) or {}
-    rec = {"code": got["code"], "idea": got["idea"], "made": time.time(), "stats": res.get("stats") or {},
+    rec = {"code": got["code"], "idea": got["idea"], "made": time.time(), "on": True, "stats": res.get("stats") or {},
            "cost": round(float(before.get("cost") or 0) + cost, 4), "stills": stills,
            "notes": (list(before.get("notes") or []) + ([notes.strip()[:300]] if (notes or "").strip() else []))[-8:]}
     save_scene(project, str(sid), rec)
@@ -559,3 +567,77 @@ def make_scene(project, client, cancel, status, log, *, sid: str, notes: str = "
         + (f" (words not found in the scene: {', '.join(misses[:4])})" if misses else ""))
     return {"message": f"{sid}: {got['idea']}" + (" (fixed once after the check)" if tries else ""),
             "changed": [str(sid)], "cost": round(cost, 4), "stills": stills, "idea": got["idea"]}
+
+
+# ---------------------------------------------------------------------------
+# In the video: the free scenes that play, and what the page needs for them. A free scene is drawn into
+# the page's own picture (the canvas the 3D world is drawn into too), in its slide's box, before the
+# presenter's window is cut out of that picture; the slide's flat drawing is hidden while it plays.
+# ---------------------------------------------------------------------------
+def set_on(project, sid: str, on: bool) -> bool:
+    """Play this slide's free scene, or not (its program is kept either way). True when one is there."""
+    with project.lock:
+        store = dict(project.data.get("free_scenes") or {})
+        rec = store.get(str(sid))
+        if not isinstance(rec, dict) or not str(rec.get("code") or "").strip():
+            return False
+        if bool(rec.get("on", True)) != bool(on):
+            store[str(sid)] = {**rec, "on": bool(on)}
+            project.data["free_scenes"] = store
+            project.save()
+    return True
+
+
+def playing(project, compiled: dict) -> dict:
+    """{slide id: its record} for the free scenes that play in this version: made, turned on, and on a
+    slide that is there (not a video slide, not on a movie or TV screen)."""
+    store = scenes_of(project.data)
+    if not store:
+        return {}
+    cinema = ((compiled.get("spots") or {}).get("cinema") or {})
+    out = {}
+    for m in compiled.get("slides") or []:
+        sid = str(m.get("id"))
+        rec = store.get(sid)
+        if not rec or not rec.get("on", True) or sid in cinema or (m.get("insert") and not m.get("new_slide")):
+            continue
+        if float(m["t1"]) - float(m["t0"]) < 0.3:
+            continue
+        out[sid] = rec
+    return out
+
+
+def page_parts(project, compiled: dict) -> dict:
+    """What the video's page adds for its free scenes: {"free": [{id, t0, t1, box}], "scripts": "<script>..."}
+    ({} when none plays). `box` is the part of the picture the scene is drawn in when a presenter, a clip or a
+    picture has the other part (the arrangement's own box for a scene on that slide)."""
+    live = playing(project, compiled)
+    if not live:
+        return {}
+    boxes = ((compiled.get("spots") or {}).get("boxes3d") or {})
+    data, listed, blocks = {}, [], []
+    for sid, rec in live.items():
+        try:
+            req = scene_request(project, compiled, sid)
+        except ValueError:
+            continue
+        d = dict(req["data"])
+        box = boxes.get(sid)
+        if isinstance(box, (list, tuple)) and len(box) == 4:
+            d["box"] = [int(round(float(v))) for v in box]
+        data[sid] = d
+        listed.append({"id": sid, "t0": d["t0"], "t1": d["t1"], **({"box": d["box"]} if d.get("box") else {})})
+        blocks.append(register_script(sid, rec["code"]))
+    if not listed:
+        return {}
+    kit = (ASSET_DIR / "freescene.js").read_text(encoding="utf-8")
+    payload = json.dumps(data).replace("</", "<" + chr(92) + "/")
+    scripts = (f"<script>{_inline(kit)}</script>\n<script>XVFree.setData({payload});</script>\n" + "\n".join(blocks))
+    return {"free": listed, "scripts": scripts, "three": _inline((ASSET_DIR / "three.min.js").read_text(encoding="utf-8"))}
+
+
+def hide_css(ids: list) -> str:
+    """The flat drawing of a slide whose free scene plays stays hidden (in every look)."""
+    ids = [re.sub(r"[^A-Za-z0-9_-]", "", str(i or "")) for i in ids or []]
+    ids = [i for i in ids if i]
+    return (", ".join(f"#slides section#{i}" for i in ids) + " { opacity: 0 !important; }\n") if ids else ""

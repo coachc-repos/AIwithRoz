@@ -213,7 +213,7 @@ def main() -> None:
         rt = (ROOT / app / "static" / "explainer" / "runtime.js").read_text(encoding="utf-8")
         assert '@app.route("/api/explainer/<pid>/grain", methods=["POST"])' in gui and '"slide_grain": _xv.slide_grain_of(d),' in gui, app
         for needle in ("function _xvGrainCell(m, running)", "_xv3dPickCell(m, running), _xvGrainCell(m, running),", "→ whole hook",
-                       "async function xvGrain(ids, level)", "(s.subscribe || {}).photo, s.slide_grain, s.hidden]"):
+                       "async function xvGrain(ids, level)", "(s.subscribe || {}).photo, s.slide_grain, s.hidden, s.free_scenes]"):
             assert needle in ui, (app, needle)
         assert "function drawGrain(t) {" in rt and "var n = Math.round(t * 30)" in rt, app
         assert "XVGrain.paint(grainCv, n, a);" in rt and "if (window.XVGrain) return XVGrain.amount(GRAIN, t);" in rt, app

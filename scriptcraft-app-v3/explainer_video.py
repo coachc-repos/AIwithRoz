@@ -9864,7 +9864,8 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
               emphasis: Optional[dict] = None, bookends: Optional[dict] = None,
               film_look: Optional[str] = None, words: Optional[list] = None,
               photos: Optional[dict] = None, scenes3d: Optional[list] = None,
-              props3d: Optional[list] = None, capture: Optional[dict] = None) -> str:
+              props3d: Optional[list] = None, capture: Optional[dict] = None,
+              free: Optional[dict] = None) -> str:
     """A self-contained page: design CSS, the compiled slides, the runtime.
     The runtime exposes __seek(t), __check() and __ready for the renderer;
     in preview mode it answers postMessage seeks from the dialog. With a
@@ -9996,6 +9997,11 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
             film_cfg["meshes"] = meshes
     # Into or out of a 3D scene the camera flight is the transition: no automatic slide effect there.
     in3d = {sc["id"] for sc in built3d}
+    # 🎬 Free 3D scenes (explainer_freescene.page_parts): each is its own set, so the video cuts to it like to a
+    # 3D scene (no automatic slide effect into or out of it), and its slide's flat drawing stays hidden.
+    free_list = [f for f in ((free or {}).get("free") or []) if f.get("id") and f["id"] not in in3d]
+    free_ids = [f["id"] for f in free_list]
+    in3d = in3d | set(free_ids)
     order = [s.get("id") for s in compiled.get("slides") or []]
     near3d = in3d | {order[i + 1] for i in range(len(order) - 1) if order[i] in in3d}
     # Between a 3D scene and a video there is no flight: the camera cannot fly out of, or into, a clip that
@@ -10043,6 +10049,8 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
                       "demos": demos or [],
                       "cinema": cinema,
                       "fx_keep": sorted(fx_keep),
+                      # 🎬 the free 3D scenes that play: [{id, t0, t1, box?}] (the runtime draws them with XVFree)
+                      "free": free_list,
                       "grain": compiled.get("grain") or [],
                       # (the channel card on the subscribe slide shows the channel's photo; the runtime lays it in)
                       **({"channel_photo": channel_photo_uri()} if 'class="sub-av"' in (compiled.get("html") or "")
@@ -10102,6 +10110,12 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
     if look in THREE_LOOKS:
         drawjs = ((ASSET_DIR / "three.min.js").read_text(encoding="utf-8") + "\n"
                   + (ASSET_DIR / "scene3d.js").read_text(encoding="utf-8"))
+    freejs = ""
+    if free_list:
+        import explainer_freescene as _free
+        css = css + _free.hide_css(free_ids)
+        # (a look without a 3D world has no three.js in the page yet: the free scenes bring it)
+        freejs = ("" if look in THREE_LOOKS else f"<script>{(free or {}).get('three') or ''}</script>") + ((free or {}).get("scripts") or "")
     return (f"<!doctype html><html class=\"{cls}\"><head><meta charset=\"utf-8\">"
             f"<meta http-equiv=\"Content-Security-Policy\" content=\"{csp}\">"
             f"<title>{_html.escape(title)}</title><style>{css}</style></head>"
@@ -10114,6 +10128,7 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
             "<canvas id=\"fx\" width=\"1920\" height=\"1080\"></canvas>"
             "</div></div>"
             f"<script>window.__EXPLAINER = {cfg};</script><script>{drawjs}</script>"
+            + freejs
             + (f"<script>{grainjs}</script>" if grainjs else "")
             + f"<script>{fxjs}</script><script>{js}</script></body></html>")
 
@@ -12829,6 +12844,13 @@ class _Chrome:
                     await asyncio.sleep(0.05)
         except Exception:  # noqa: BLE001 - a page without the 3D runtime
             pass
+        try:        # a free scene's pictures (a capture on a screen) are in before the first frame
+            for _ in range(200):
+                if not await self.evaluate("window.XVFree ? XVFree.pending() : 0"):
+                    break
+                await asyncio.sleep(0.05)
+        except Exception:  # noqa: BLE001
+            pass
 
     async def frame(self, t: float) -> bytes:
         await self.evaluate(f"window.__seek({t:.4f})")
@@ -13369,9 +13391,22 @@ def write_page(project: Project, compiled: dict, mode: str, name: str) -> Path:
                               demos=demo_payloads(compiled, load_youtube(project.data)["clips"], mode),
                               capture=_page_capture(project),
                               scenes3d=scenes3d_for(project, compiled, look),
-                              props3d=props3d_for(project, look)),
+                              props3d=props3d_for(project, look),
+                              free=free_parts(project, compiled)),
                     encoding="utf-8")
     return page
+
+
+def free_parts(project: "Project", compiled: dict) -> dict:
+    """The page's part for the free 3D scenes that play ({} when the video has none, or it cannot be made)."""
+    if not (project.data.get("free_scenes") or {}):
+        return {}
+    try:
+        import explainer_freescene as _free
+        return _free.page_parts(project, compiled)
+    except Exception as e:  # noqa: BLE001 - the video plays without them
+        print(f"Free scenes left out of the page: {e}", file=sys.stderr)
+        return {}
 
 
 STAGE_EDGE_TRIM = 1.0     # seconds of a presenter or clip stretch that only trims a 3D scene's edge

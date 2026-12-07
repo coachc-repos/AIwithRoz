@@ -14122,7 +14122,7 @@ Thank you for watching!`;
                 const yclips = ((s.youtube || {}).clips || []).map(c => [c.id, c.slide, c.audio, c.place, c.file, c.start, c.end, c.status, c.volume_db || 0,
                                                                          +c.zoom || 1, (c.focus || []).join(',')]);
                 const articlesKey = (s.articles || []).map(a => [a.id, a.slide, a.chosen, a.file, a.ocr, a.spot || '']);
-                const key = s.current + '|' + JSON.stringify([s.values, s.logo_choices, s.logos, s.span, s.visual_style, s.film_look, s.transition_mode, s.gap_fx, s.bookends, s.clock, yclips, articlesKey, s.emphasis, s.photos, _xvShownPictures(s), s.slide_spots, s.inserts, s.host && [s.host.created, s.host.focus, s.host.sections], s.scenes3d && [s.scenes3d.ready, s.scenes3d.stale, s.scenes3d.picks, s.scenes3d.stamp], s.comprehension, s.credibility, (s.undo || {}).rev, (s.subscribe || {}).photo, s.slide_grain, s.hidden]);
+                const key = s.current + '|' + JSON.stringify([s.values, s.logo_choices, s.logos, s.span, s.visual_style, s.film_look, s.transition_mode, s.gap_fx, s.bookends, s.clock, yclips, articlesKey, s.emphasis, s.photos, _xvShownPictures(s), s.slide_spots, s.inserts, s.host && [s.host.created, s.host.focus, s.host.sections], s.scenes3d && [s.scenes3d.ready, s.scenes3d.stale, s.scenes3d.picks, s.scenes3d.stamp], s.comprehension, s.credibility, (s.undo || {}).rev, (s.subscribe || {}).photo, s.slide_grain, s.hidden, s.free_scenes]);
                 if (key !== _xv.frameKey) {
                     _xv.frameKey = key;
                     document.getElementById('xvFrame').src = _xvApi('/preview?' + _xvQ() + '&v=' + s.current + '&_=' + Date.now());
@@ -16104,11 +16104,14 @@ Thank you for watching!`;
             if (m.new_slide && !can3d) return '';
             const pick = can3d ? ((info.picks || {})[m.id] || 'auto') : 'slide', st = ids[m.id];
             const flat = m.kind === 'scene' ? 'flat-scene' : 'flat-slide';
-            const cur = pick === 'scene' ? 'scene' : pick === 'slide' ? flat : 'auto';
+            // 🎬 A free 3D scene (2026-12-06): a 3D set Claude writes only for this scene's words; in every look.
+            const fr = (s.free_scenes || {})[m.id];
+            const cur = fr && fr.on ? 'free' : pick === 'scene' ? 'scene' : pick === 'slide' ? flat : 'auto';
             const opts = (can3d ? [['auto', 'Auto (' + (_XV_3D_STATUS[st] || st) + ')']] : [])
                 .concat(m.new_slide ? [['flat-slide', 'Slide']] : [['flat-slide', 'Slide'], ['flat-scene', '2D scene']])
-                .concat(can3d ? [['scene', '3D scene' + (pick === 'scene' && st !== 'built' ? ' (' + (_XV_3D_STATUS[st] || st) + ')' : '')]] : []);
-            return '<label onclick="event.stopPropagation()" title="What this scene is: a slide (words on a card), a 2D scene (an illustrated, animated drawing) or a 3D scene (in a 3D look). The presenter, a clip and a picture go around or over it in 📐 Arrange. Auto: the 3D build decides.">🎬 Scene type'
+                .concat(can3d ? [['scene', '3D scene' + (pick === 'scene' && st !== 'built' ? ' (' + (_XV_3D_STATUS[st] || st) + ')' : '')]] : [])
+                .concat([['free', 'Free 3D scene' + (fr ? (fr.on ? '' : ' (made, off)') : ' (Claude writes it)')]]);
+            return '<label onclick="event.stopPropagation()" title="What this scene is: a slide (words on a card), a 2D scene (an illustrated, animated drawing), a 3D scene (in a 3D look) or a free 3D scene (a 3D set Claude writes only for this scene’s words: one Claude call). The presenter, a clip and a picture go around or over it in 📐 Arrange. Auto: the 3D build decides.">🎬 Scene type'
                 + '<select class="xv-input' + (pick === 'scene' && st !== 'built' ? ' cue' : '') + '" data-id="' + _xvEsc(m.id) + '" data-cur="' + cur + '"' + (running ? ' disabled' : '')
                 + ' onchange="xvSceneType(this)">'
                 + opts.map(o => '<option value="' + o[0] + '"' + (cur === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select></label>';
@@ -16118,6 +16121,13 @@ Thank you for watching!`;
             const s = _xv.state || {}, info = s.scenes3d || {};
             const m = (s.slides || []).find(x => x.id === id) || {};
             const back = () => { sel.value = was; };
+            const fr = (s.free_scenes || {})[id];
+            if (v === 'free') {
+                if (fr) return _xvFreePost({ slide: id, action: 'on' }, '🎬 ' + id + ' plays its free scene again.');      // made before: no Claude call
+                return (await xvFreeMake(id, false)) ? undefined : back();
+            }
+            // Another type: the free scene stops playing (its program is kept, so Free 3D scene brings it back at no cost).
+            if (was === 'free' && fr) await _xvFreePost({ slide: id, action: 'off' });
             if (v === 'auto') return xv3dPick(id, 'auto');
             if (v === 'scene') return xv3dPick(id, 'scene');      // marked; ▶ Go builds every marked scene together
             if (m.new_slide) return xv3dPick(id, 'slide');        // (a new slide's card is the one Claude made: nothing to redraw)
@@ -16134,6 +16144,32 @@ Thank you for watching!`;
             _elLog('🎬 Explainer: ' + id + ' redrawn as ' + (want2d ? 'a 2D scene' : 'a slide'));
             _xvStatus('<span class="xv-spin"></span>Claude is redrawing ' + _xvEsc(id) + ' as ' + (want2d ? 'a 2D scene' : 'a slide') + '…', '#fbbf24');
             await xvRefresh();
+        }
+        // 🎬 Free 3D scene (user, 2026-12-06, of a video whose every scene is a set built for its sentence: "How are
+        // they producing this videos scenes that so closely resemble the script?"): Claude writes a small 3D program
+        // only for this scene's words; the app runs it in a locked browser before it may play.
+        async function _xvFreePost(body, done) {
+            const d = await _xvPost(_xvApi('/free-scene'), Object.assign({ title: _xv.title }, body));
+            await _xvApply(d);
+            if (!d.success) { _xvStatus('❌ ' + _xvEsc(d.error || 'Could not change the free scene.'), '#f87171'); return false; }
+            if (done) _xvStatus(done, '#34d399');
+            return true;
+        }
+        async function xvFreeMake(id, again) {
+            if (!confirm((again ? 'Claude writes ' + id + '’s free scene again from the start' : 'Claude writes a 3D scene made only for ' + id + '’s words')
+                + ' (one Claude call, about $0.15 to $0.40; one more if its first try does not run).\n\nThe app runs the new scene in a locked browser before it may play. ↶ Undo puts back what was there.\n\nWrite it?')) return false;
+            const ok = await _xvFreePost({ slide: id, action: 'make' });
+            if (!ok) return false;
+            _elLog('🎬 Explainer: Claude is writing a free 3D scene for ' + id);
+            _xvStatus('<span class="xv-spin"></span>Claude is writing a free 3D scene for ' + _xvEsc(id) + '…', '#fbbf24');
+            await xvRefresh();
+            return true;
+        }
+        function _xvFreeLine(m, running) {
+            const fr = ((_xv.state || {}).free_scenes || {})[m.id];
+            if (!fr) return '';
+            return '<div class="xv-scue" onclick="event.stopPropagation()">🎬 Free scene' + (fr.on ? '' : ' (off: its slide plays)') + ': ' + _xvEsc(fr.idea || '')
+                + ' <button class="xv-btn small" data-id="' + _xvEsc(m.id) + '"' + (running ? ' disabled' : '') + ' title="Claude writes this scene again from the start (one Claude call). To change it a little, write a note and press ✏️ Revise with Claude." onclick="xvFreeMake(this.dataset.id, true)">🔁 Write again</button></div>';
         }
         async function xv3dPick(slide, pick) {
             const d = await _xvPost(_xvApi('/scenes3d'), { title: _xv.title, action: 'pick', slide: slide, pick: pick });
@@ -16564,7 +16600,7 @@ Thank you for watching!`;
                     + '<div style="flex:1; min-width:0;"><div><strong style="color:#e2e8f0;">' + _xvEsc(m.kind === 'credibility' || m.role === 'credibility' ? 'Credibility' : m.kind === 'intro' ? 'Intro' : m.kind === 'end' ? 'End clip' : m.kind === 'video' ? 'Video slide' : m.role === 'subscribe' ? '🔔 Subscribe' : m.new_slide ? 'New slide' : m.id) + '</strong>' + (m.hidden ? ' <span class="xv-hidtag">🙈 hidden: not in the video</span>' : '') + ' · ' + _xvFmt(m.t0) + '–' + _xvFmt(m.t1)
                     + ' · ' + (icon[m.kind] || (m.kind === 'intro' ? '🎬' : m.kind === 'end' ? '🏁' : '')) + ' ' + _xvEsc(m.kind) + (m.section ? ' · <span style="color:#64748b;">' + _xvEsc(m.section) + '</span>' : '')
                     + (major.length ? ' <span style="color:#fbbf24;">⚠️ ' + major.length + '</span>' : '') + (move ? ' <span style="float:right; display:inline-flex; gap:4px;">' + move + '</span>' : '') + '</div>'
-                    + ctlRow(m) + cueLine(m)
+                    + ctlRow(m) + cueLine(m) + _xvFreeLine(m, running)
                     + '<div style="color:#94a3b8; overflow:hidden; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; line-height:1.45;">' + _xvEsc(m.idea || '') + '</div>'
                     + ws.map(w => '<div style="color:' + (w.minor ? '#64748b' : '#fbbf24') + '; font-size:0.95em;">• ' + _xvEsc(w.msg) + '</div>').join('')
                     + '</div></div>';

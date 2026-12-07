@@ -279,6 +279,194 @@ def check_writer() -> None:
           "refused twice, nothing is saved; notes change a scene that is there")
 
 
+def _blue(png: bytes, box=None) -> int:
+    """How many of a still's (small) pixels are the tower's blue, in a part of the picture (0-1 fractions)."""
+    im = _small(png)
+    w, h = im.size
+    x0, y0, x1, y1 = box or (0, 0, 1, 1)
+    raw = im.crop((int(x0 * w), int(y0 * h), int(x1 * w), int(y1 * h))).tobytes()
+    return sum(1 for i in range(0, len(raw), 3) if raw[i + 2] > 120 and raw[i + 2] > raw[i] + 50 and raw[i + 2] > raw[i + 1] + 30)
+
+
+def check_in_the_video() -> None:
+    """A free scene plays inside the video's own page: drawn into the page's picture in its slide's box, its
+    slide's flat drawing hidden; in the stills, in a real render and in the preview page."""
+    import subprocess
+    import tempfile
+    import threading
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import test_video_slides as tv
+    if not xv.find_chrome():
+        print("skip  a free scene in the video: no Chrome")
+        return
+    title = "Free scene page"
+    p = tv.make_project(Path(tempfile.mkdtemp(prefix="free-page-")) / "run" / "explainer" / xv.new_project_id(), title)
+    comp = p.compile()
+    s01, s02 = (next(m for m in comp["slides"] if m["id"] == i) for i in ("s01", "s02"))
+    assert fs.playing(p, comp) == {} and fs.page_parts(p, comp) == {} and xv.free_parts(p, comp) == {}
+    plain = xv.page_html(comp, mode="render", words=xv.load_words(p))
+    assert "XVFree" not in plain.split("<script>window.__EXPLAINER")[0] and '"free": []' in plain, "no free scene: the page carries none of it"
+    fs.save_scene(p, "s01", {"code": SIMPLE, "idea": "A blue tower.", "on": True, "made": 1.0})
+    parts = fs.page_parts(p, comp)
+    assert parts["free"] == [{"id": "s01", "t0": s01["t0"], "t1": s01["t1"]}], parts["free"]
+    assert parts["scripts"].count('XVFree.register("s01"') == 1 and "XVFree.setData({" in parts["scripts"] and "window.XVFree = {" in parts["scripts"]
+    html = xv.page_html(comp, mode="render", words=xv.load_words(p), free=parts)
+    assert '"free": [{"id": "s01"' in html and "#slides section#s01 { opacity: 0 !important; }" in html
+    assert html.index("window.XVFree = {") < html.index("XVFree.register(\"s01\"") < html.rindex("window.__seek"), "the kit, the program, then the page's own script"
+    assert "THREE={}" in html or "THREE = {}" in html or ".THREE={})" in html, "a look without a 3D world gets three.js from the free scenes"
+    # In the page: the tower on s01, the plain slide on s02.
+    page = xv.write_page(p, comp, "render", "free.html")
+    assert "XVFree.register(\"s01\"" in page.read_text(encoding="utf-8")
+    t_free, t_flat = s01["t0"] + 2.5, s02["t0"] + 2.0
+    a, b = xv.render_stills(page, [t_free, t_flat], 0.25)
+    assert _blue(a) > 60 and _blue(b) == 0, (_blue(a), _blue(b))
+    # Beside a presenter (the arrangement gives the scene the other half): only that half is the scene.
+    half = {**comp, "spots": {**(comp.get("spots") or {}), "boxes3d": {"s01": [960, 0, 960, 1080]}}}
+    hp = fs.page_parts(p, half)
+    assert hp["free"][0]["box"] == [960, 0, 960, 1080]
+    hpage = p.dir / "pages" / "free_half.html"
+    hpage.write_text(xv.page_html(half, mode="render", words=xv.load_words(p), free=hp), encoding="utf-8")
+    c = xv.render_stills(hpage, [t_free], 0.25)[0]
+    assert _blue(c, (0.5, 0, 1, 1)) > 20 and _blue(c, (0, 0, 0.48, 1)) == 0, (_blue(c, (0.5, 0, 1, 1)), _blue(c, (0, 0, 0.48, 1)))
+    # A real render (the chunk workers draw it too).
+    tv.tone(p.dir / "narration.wav", 440, float(p.data["audio_seconds"]))
+    rec = xv.render(p, "sample", threading.Event(), lambda *a, **k: None, lambda *a, **k: None, start=0.0, seconds=6.0)["render"]["files"][0]
+    frame = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{t_free:.2f}", "-i", str(p.dir / rec["path"]), "-frames:v", "1",
+                            "-f", "image2pipe", "-c:v", "png", "-"], capture_output=True, check=True).stdout
+    assert _blue(frame) > 60, _blue(frame)
+    # The preview page carries it; turned off (another scene type picked) it plays no more, its program kept.
+    import web_gui
+    run = p.dir.parent.parent
+    keep = web_gui._get_run_output_dir
+    web_gui._get_run_output_dir = lambda script_title, create=True: run
+    try:
+        client = web_gui.app.test_client()
+        live = client.get(f"/api/explainer/{p.id}/preview", query_string={"title": title}).get_data(as_text=True)
+        assert "XVFree.register(\"s01\"" in live and '"free": [{"id": "s01"' in live
+        assert fs.set_on(p, "s01", False) and fs.playing(p, p.compile()) == {} and "s01" in fs.scenes_of(p.data)
+        off = client.get(f"/api/explainer/{p.id}/preview", query_string={"title": title}).get_data(as_text=True)
+        assert "XVFree.register(" not in off and '"free": []' in off
+        assert fs.set_on(p, "s01", True) and "s01" in fs.playing(p, p.compile()) and not fs.set_on(p, "s99", True)
+    finally:
+        web_gui._get_run_output_dir = keep
+    # A hidden slide's free scene is not in the page either.
+    xv.set_slides_hidden(p, ["s01"])
+    assert fs.page_parts(p, xv.visible_compiled(p.compile(), xv.hidden_slides_of(p.data))) == {}
+    xv.set_slides_hidden(p, ["s01"], False)
+    for app in APPS:
+        js = (ROOT / app / "static" / "explainer" / "runtime.js").read_text(encoding="utf-8")
+        for needle in ("(CFG.free || []).forEach(function (f) { if (f && f.id) SCENE3D[f.id] = 1; });", "function drawFree(t, k) {",
+                       "XVBoard.paint(ctx, canvas, t);\n            drawFree(t, k);\n            punchHoles(holes, frame);",
+                       "drawFree(t, k);\n        punchHoles(holes, frame);\n    }"):
+            assert needle in js, (app, needle)
+    for name in ("explainer_video.py", "web_gui.py", "static/explainer/runtime.js"):
+        assert (ROOT / APPS[0] / name).read_bytes() == (ROOT / APPS[1] / name).read_bytes(), name
+    print("ok    a free scene plays in the video: in the page's own picture (its slide's flat drawing hidden), in its box "
+          "beside a presenter, in a real render and in the preview page; turned off or hidden it is left out")
+
+
+def check_controls() -> None:
+    """The route, the Scene type menu's choice and Revise by notes (Claude is a stand-in)."""
+    import json
+    import tempfile
+    import time
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import test_video_slides as tv
+    if not xv.find_chrome():
+        print("skip  the free scene's controls: no Chrome")
+        return
+    os.environ.setdefault("SCRIPTCRAFT_SETTINGS_FILE", str(Path(tempfile.mkdtemp(prefix="free-settings-")) / "settings.json"))
+    import web_gui
+    import explainer_scenes3d as s3d
+    title = "Free scene route"
+    p = tv.make_project(Path(tempfile.mkdtemp(prefix="free-route-")) / "run" / "explainer" / xv.new_project_id(), title)
+    clip = tv.add_clip(p, seconds=2.0, cid="yc_fr")
+    vid = xv.insert_add(p, "s01", clip["id"], known={"s01", "s02"})["id"]
+    run = p.dir.parent.parent
+    c = web_gui.app.test_client()
+    calls = []
+    keep = (web_gui._get_run_output_dir, web_gui._get_anthropic_client, xv.claude_call, xv._context_blocks)
+
+    def fake(client, blocks, **k):
+        calls.append(blocks)
+        code = SIMPLE if len(calls) == 1 else SIMPLE.replace("'one founder', w: 5", "'one founder', w: 7")
+        return {"text": json.dumps({"idea": f"A blue tower, take {len(calls)}.", "code": code}),
+                "usage": {"input_tokens": 1000, "output_tokens": 2000}, "stop_reason": "end_turn"}
+
+    def post(path="free-scene", **body):
+        r = c.post(f"/api/explainer/{p.id}/{path}", json={"title": title, **body})
+        return r.status_code, r.get_json()
+
+    def wait() -> dict:
+        for _ in range(1200):
+            if not xv.job_running(p.id):
+                return xv.job_status(p.id)
+            time.sleep(0.05)
+        raise AssertionError("job did not finish")
+
+    def preview() -> str:
+        return c.get(f"/api/explainer/{p.id}/preview", query_string={"title": title}).get_data(as_text=True)
+    try:
+        web_gui._get_run_output_dir = lambda script_title, create=True: run
+        web_gui._get_anthropic_client = lambda timeout=None: object()
+        xv.claude_call = fake
+        xv._context_blocks = lambda project, timeline: [{"type": "text", "text": "CONTEXT"}]
+        code, d = post(slide="s01", action="make")
+        assert code == 200 and d["success"], d
+        j = wait()
+        assert j["status"] == "done" and j["result"]["changed"] == ["s01"] and "Free scene on s01: A blue tower, take 1." in j["message"], j
+        st = c.get(f"/api/explainer/{p.id}", query_string={"title": title}).get_json()
+        fr = st["free_scenes"]["s01"]
+        assert fr["idea"] == "A blue tower, take 1." and fr["on"] is True and fr["cost"] > 0 and "code" not in fr, fr
+        assert 'XVFree.register("s01"' in preview()
+        # Off and on again: no Claude call, the program is kept.
+        code, d = post(slide="s01", action="off")
+        assert code == 200 and d["free_scenes"]["s01"]["on"] is False and 'XVFree.register("s01"' not in preview()
+        code, d = post(slide="s01", action="on")
+        assert code == 200 and d["free_scenes"]["s01"]["on"] is True and len(calls) == 1 and 'XVFree.register("s01"' in preview()
+        # ✏️ Revise with Claude on it: the notes change its program (Claude sees its stills), no new version of the slides.
+        version = xv.open_project(p.dir).data["current"]
+        code, d = post("revise", scope="slides", slides=["s01"], feedback="Make the plate larger.", see=True)
+        assert code == 200 and d["success"], d
+        j = wait()
+        assert j["status"] == "done" and j["result"]["changed"] == ["s01"] and "take 2" in j["message"], j
+        text = calls[1][-1]["text"]
+        assert "THE USER'S NOTES: Make the plate larger." in text and "THE PROGRAM AS IT IS NOW (A blue tower, take 1.)" in text
+        assert [b["type"] for b in calls[1]].count("image") == 3, [b["type"] for b in calls[1]]
+        assert xv.open_project(p.dir).data["current"] == version and "w: 7" in fs.scenes_of(xv.open_project(p.dir).data)["s01"]["code"]
+        # What cannot have one, said at once (no Claude call).
+        n = len(calls)
+        code, d = post(slide=vid, action="make")
+        assert code == 400 and "plays a video of its own" in d["error"], d
+        code, d = post(slide="s77", action="make")
+        assert code == 400 and "not in this version" in d["error"], d
+        code, d = post(slide="s02", action="on")
+        assert code == 400 and "no free scene yet" in d["error"] and len(calls) == n, d
+        # In a 3D look the slide leaves the 3D world when its free scene plays.
+        q = xv.open_project(p.dir)
+        q.data["film_look"] = "model-world"
+        q.save()
+        code, d = post(slide="s02", action="make")
+        assert code == 200, d
+        assert wait()["status"] == "done" and s3d.picks_of(xv.open_project(p.dir)).get("s02") == "slide"
+        code, d = post(slide="s02", action="remove")
+        assert code == 200 and "s02" not in d["free_scenes"]
+    finally:
+        (web_gui._get_run_output_dir, web_gui._get_anthropic_client, xv.claude_call, xv._context_blocks) = keep
+    for app in APPS:
+        html = (ROOT / app / "templates" / "index.html").read_text(encoding="utf-8")
+        for needle in ("const cur = fr && fr.on ? 'free' : pick === 'scene' ? 'scene' : pick === 'slide' ? flat : 'auto';",
+                       ".concat([['free', 'Free 3D scene' + (fr ? (fr.on ? '' : ' (made, off)') : ' (Claude writes it)')]]);",
+                       "if (fr) return _xvFreePost({ slide: id, action: 'on' }", "if (was === 'free' && fr) await _xvFreePost({ slide: id, action: 'off' });",
+                       "async function xvFreeMake(id, again)", "function _xvFreeLine(m, running)", "+ ctlRow(m) + cueLine(m) + _xvFreeLine(m, running)",
+                       "s.slide_grain, s.hidden, s.free_scenes]);", "_xvPost(_xvApi('/free-scene'), Object.assign({ title: _xv.title }, body))"):
+            assert needle in html, (app, needle)
+    for name in ("web_gui.py", "templates/index.html", "explainer_freescene.py"):
+        assert (ROOT / APPS[0] / name).read_bytes() == (ROOT / APPS[1] / name).read_bytes(), name
+    print("ok    the controls: Scene type → Free 3D scene writes it as a job; off and on cost nothing; Revise changes it by "
+          "notes with its stills; a video slide and a slide that is not there say why; in a 3D look it leaves the 3D world")
+
+
 def check_files() -> None:
     for name in ("explainer_freescene.py", "static/explainer/freescene.js"):
         assert (ROOT / APPS[0] / name).read_bytes() == (ROOT / APPS[1] / name).read_bytes(), name
@@ -295,6 +483,8 @@ def main() -> None:
     check_run()
     check_refused()
     check_writer()
+    check_in_the_video()
+    check_controls()
     check_files()
     print("PASS  free 3D scenes: the kit and the locked check")
 

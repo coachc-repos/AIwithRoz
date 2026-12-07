@@ -173,7 +173,7 @@ def check_route() -> None:
                        "if (skipTo != null) { _xv.t = Math.min(_xvWallEnd(), skipTo + 0.001); _xv.sfxAt = null; }",
                        "const skipTo = _xvHiddenEnd(a.currentTime);", "a.currentTime = skipTo + 0.001;",
                        # the preview loads again when the hidden scenes change
-                       "(s.subscribe || {}).photo, s.slide_grain, s.hidden]);",
+                       "(s.subscribe || {}).photo, s.slide_grain, s.hidden, s.free_scenes]);",
                        "' hidden: the sample clip, the review cut and the 4K final leave '"):
             assert needle in html, (app, needle)
     print("ok    route and page: 🙈 Hide / 👁 Show on a scene's row; the state marks it and lists the stretch to jump; "
