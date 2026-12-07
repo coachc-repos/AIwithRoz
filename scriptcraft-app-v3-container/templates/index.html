@@ -4356,6 +4356,11 @@
                 #explainerModal .xv-scue { color:#fbbf24; margin:2px 0 4px; }
                 #explainerModal .xv-slide:hover { background:#111b2e; }
                 #explainerModal .xv-slide.cur { border-color:#f59e0b; background:#1a1608; }
+                /* 🙈 a hidden scene: still in the list (to show it again), not in the video */
+                #explainerModal .xv-slide.hid > div { opacity:0.5; }
+                #explainerModal .xv-slide.hid:hover > div { opacity:0.85; }
+                #explainerModal .xv-hidtag { color:#fbbf24; font-weight:600; }
+                #explainerModal .xv-seek .hid { position:absolute; top:6px; height:14px; border-radius:2px; pointer-events:none; background:repeating-linear-gradient(45deg, rgba(15,23,42,0.92) 0 4px, rgba(148,163,184,0.6) 4px 8px); }
                 #explainerModal .xv-logo-tile { display:flex; flex-direction:column; gap:5px; padding:8px; background:#0b1220; border:1px solid #1e293b; border-radius:6px; font-size:0.75em; color:#94a3b8; }
                 #explainerModal .xv-logo-img { height:54px; display:flex; align-items:center; justify-content:center; background:#090c12; border-radius:4px; }
                 #explainerModal .xv-logo-img img { max-height:44px; max-width:100%; object-fit:contain; }
@@ -14117,7 +14122,7 @@ Thank you for watching!`;
                 const yclips = ((s.youtube || {}).clips || []).map(c => [c.id, c.slide, c.audio, c.place, c.file, c.start, c.end, c.status, c.volume_db || 0,
                                                                          +c.zoom || 1, (c.focus || []).join(',')]);
                 const articlesKey = (s.articles || []).map(a => [a.id, a.slide, a.chosen, a.file, a.ocr, a.spot || '']);
-                const key = s.current + '|' + JSON.stringify([s.values, s.logo_choices, s.logos, s.span, s.visual_style, s.film_look, s.transition_mode, s.gap_fx, s.bookends, s.clock, yclips, articlesKey, s.emphasis, s.photos, _xvShownPictures(s), s.slide_spots, s.inserts, s.host && [s.host.created, s.host.focus, s.host.sections], s.scenes3d && [s.scenes3d.ready, s.scenes3d.stale, s.scenes3d.picks, s.scenes3d.stamp], s.comprehension, s.credibility, (s.undo || {}).rev, (s.subscribe || {}).photo, s.slide_grain]);
+                const key = s.current + '|' + JSON.stringify([s.values, s.logo_choices, s.logos, s.span, s.visual_style, s.film_look, s.transition_mode, s.gap_fx, s.bookends, s.clock, yclips, articlesKey, s.emphasis, s.photos, _xvShownPictures(s), s.slide_spots, s.inserts, s.host && [s.host.created, s.host.focus, s.host.sections], s.scenes3d && [s.scenes3d.ready, s.scenes3d.stale, s.scenes3d.picks, s.scenes3d.stamp], s.comprehension, s.credibility, (s.undo || {}).rev, (s.subscribe || {}).photo, s.slide_grain, s.hidden]);
                 if (key !== _xv.frameKey) {
                     _xv.frameKey = key;
                     document.getElementById('xvFrame').src = _xvApi('/preview?' + _xvQ() + '&v=' + s.current + '&_=' + Date.now());
@@ -14166,6 +14171,9 @@ Thank you for watching!`;
                 : (s.span ? '4K render of the test clip only (' + _xvFmt(s.start) + '–' + _xvFmt(s.end) + '). ' : '4K final: ')
                   + '3840×2160, 30 fps, H.264 + AAC at -14 LUFS, plus a 720p phone copy and a 4K PNG of the asset slide.'
                   + (hostLow ? ' ℹ️ The presenter clips are 1080p and will be scaled up: Presenter → Rescan picks up 4K upscales.' : '');
+            // 🙈 Hidden scenes: said beside the render buttons, whatever else the line says.
+            if (s.current && (s.hidden || []).length) fn.innerHTML += ' <span class="xv-hidtag">🙈 ' + s.hidden.length + ' scene' + (s.hidden.length === 1 ? '' : 's')
+                + ' hidden: the sample clip, the review cut and the 4K final leave ' + (s.hidden.length === 1 ? 'it' : 'them') + ' out (' + _xvFmt(s.visible_seconds || 0) + ' of video).</span>';
             document.getElementById('xvNeedsCount').textContent = left ? '(' + left + ')' : '';
             document.getElementById('xvSlidesCount').textContent = (s.slides || []).length ? '(' + s.slides.length + ')' : '';
             const fxMode = document.getElementById('xvFxMode');
@@ -14642,6 +14650,7 @@ Thank you for watching!`;
         }
         function _xvSeekPaint() {
             _xvSeekInit();
+            _xvSeekHidden();
             const [a, b] = _xvSeekRange();
             const p = b > a ? (Math.max(0, Math.min(1, (_xv.t - a) / (b - a))) * 100).toFixed(3) + '%' : '0%';
             const fill = document.getElementById('xvSeekFill'), head = document.getElementById('xvSeekHead');
@@ -16424,6 +16433,51 @@ Thank you for watching!`;
                 } else if (msg) msg.textContent = job.error || job.message || 'The test stopped.';
             }, 1000);
         }
+        // 🙈 Hide a scene (user, 2026-12-06: "I need to be able to hide a scene completely so it just skips ahead
+        // and if I do the final render 4K it won't render hidden slides"). A hidden scene stays in the list with
+        // everything on it; the preview jumps over it and the sample clip, the review cut and the 4K final leave
+        // it out (its part of the narration too). The intro, the end clip and the subscribe ask have their own
+        // switches. s.hidden_ranges: the stretches the hidden scenes take on the video's clock.
+        function _xvCanHide(m) { return !!m && (!m.insert || ((m.kind === 'video' || m.new_slide) && !m.role && /^vi_/.test(m.id))); }
+        function _xvHideBtn(m, running) {
+            if (!_xvCanHide(m)) return '';
+            return '<button class="xv-btn small" data-id="' + _xvEsc(m.id) + '"' + (running ? ' disabled' : '') + ' title="' + (m.hidden
+                ? 'Put this scene back in the video'
+                : 'Leave this scene out of the video: the preview skips it and the sample clip, the review cut and the 4K final do not render it. It stays here, with everything on it, until you show it again.')
+                + '" onclick="event.stopPropagation(); xvHideSlide(this.dataset.id, ' + (m.hidden ? 'false' : 'true') + ')">' + (m.hidden ? '👁 Show' : '🙈 Hide') + '</button>';
+        }
+        async function xvHideSlide(id, hide) {
+            const d = await _xvPost(_xvApi('/hide'), { slides: [id], hidden: !!hide });
+            await _xvApply(d);
+            if (!d.success) { _xvStatus('❌ ' + _xvEsc(d.error || 'Could not change it.'), '#f87171'); return; }
+            const n = (d.hidden || []).length;
+            _xvStatus(hide ? '🙈 ' + _xvEsc(id) + ' is hidden: the preview skips it and the renders leave it out (' + n + ' hidden, ' + _xvFmt(d.visible_seconds || 0) + ' of video left). 👁 Show brings it back.'
+                : '👁 ' + _xvEsc(id) + ' is back in the video.' + (n ? ' ' + n + ' still hidden.' : ''), hide ? '#fbbf24' : '#34d399');
+            _elLog((hide ? '🙈 Explainer: hidden ' : '👁 Explainer: shown again ') + id);
+        }
+        // The end of the hidden stretch the playhead is in, or null.
+        function _xvHiddenEnd(t) {
+            const r = ((_xv.state || {}).hidden_ranges || []).find(x => t >= x[0] - 0.001 && t < x[1] - 0.02);
+            return r ? +r[1] : null;
+        }
+        // The hidden stretches on the seek bar (hatched).
+        function _xvSeekHidden() {
+            const bar = document.getElementById('xvSeek');
+            if (!bar) return;
+            const [a, b] = _xvSeekRange(), rs = (_xv.state || {}).hidden_ranges || [];
+            const key = JSON.stringify([a, b, rs]);
+            if (bar.dataset.hid === key) return;
+            bar.dataset.hid = key;
+            bar.querySelectorAll('.hid').forEach(e => e.remove());
+            if (!(b > a)) return;
+            rs.forEach(r => {
+                const e = document.createElement('div');
+                e.className = 'hid';
+                e.style.left = (Math.max(0, (r[0] - a) / (b - a)) * 100).toFixed(3) + '%';
+                e.style.width = (Math.max(0, (Math.min(b, r[1]) - Math.max(a, r[0])) / (b - a)) * 100).toFixed(3) + '%';
+                bar.appendChild(e);
+            });
+        }
         function _xvRenderSlides() {
             // Typing a talk track: redraw when the box loses focus, so the words are not lost.
             const typing = document.activeElement;
@@ -16503,11 +16557,11 @@ Thank you for watching!`;
             document.getElementById('xvSlideList').innerHTML = list.length ? _xvStartRow(running) + list.map((m, i) => {
                 const ws = _xvAllWarnings(m);
                 const major = ws.filter(w => !w.minor);
-                const move = (m.kind === 'intro' ? '<button class="xv-btn small" onclick="event.stopPropagation(); xvBookMove(\'earlier\')">↑</button><button class="xv-btn small" onclick="event.stopPropagation(); xvBookMove(\'later\')">↓</button>' : '')
+                const move = _xvHideBtn(m, running) + (m.kind === 'intro' ? '<button class="xv-btn small" onclick="event.stopPropagation(); xvBookMove(\'earlier\')">↑</button><button class="xv-btn small" onclick="event.stopPropagation(); xvBookMove(\'later\')">↓</button>' : '')
                     + _xvClipMenu(m, running);
-                return gapChip(list[i - 1], m) + '<div class="xv-slide' + (cur && cur.id === m.id ? ' cur' : '') + '" data-id="' + _xvEsc(m.id) + '" onclick="xvGoSlide(this.dataset.id)">'
+                return gapChip(list[i - 1], m) + '<div class="xv-slide' + (cur && cur.id === m.id ? ' cur' : '') + (m.hidden ? ' hid' : '') + '" data-id="' + _xvEsc(m.id) + '" onclick="xvGoSlide(this.dataset.id)">'
                     + '<input type="checkbox" ' + (_xv.selected.has(m.id) ? 'checked ' : '') + 'onclick="event.stopPropagation(); xvToggleSlide(this.parentNode.dataset.id, this.checked)">'
-                    + '<div style="flex:1; min-width:0;"><div><strong style="color:#e2e8f0;">' + _xvEsc(m.kind === 'credibility' || m.role === 'credibility' ? 'Credibility' : m.kind === 'intro' ? 'Intro' : m.kind === 'end' ? 'End clip' : m.kind === 'video' ? 'Video slide' : m.role === 'subscribe' ? '🔔 Subscribe' : m.new_slide ? 'New slide' : m.id) + '</strong> · ' + _xvFmt(m.t0) + '–' + _xvFmt(m.t1)
+                    + '<div style="flex:1; min-width:0;"><div><strong style="color:#e2e8f0;">' + _xvEsc(m.kind === 'credibility' || m.role === 'credibility' ? 'Credibility' : m.kind === 'intro' ? 'Intro' : m.kind === 'end' ? 'End clip' : m.kind === 'video' ? 'Video slide' : m.role === 'subscribe' ? '🔔 Subscribe' : m.new_slide ? 'New slide' : m.id) + '</strong>' + (m.hidden ? ' <span class="xv-hidtag">🙈 hidden: not in the video</span>' : '') + ' · ' + _xvFmt(m.t0) + '–' + _xvFmt(m.t1)
                     + ' · ' + (icon[m.kind] || (m.kind === 'intro' ? '🎬' : m.kind === 'end' ? '🏁' : '')) + ' ' + _xvEsc(m.kind) + (m.section ? ' · <span style="color:#64748b;">' + _xvEsc(m.section) + '</span>' : '')
                     + (major.length ? ' <span style="color:#fbbf24;">⚠️ ' + major.length + '</span>' : '') + (move ? ' <span style="float:right; display:inline-flex; gap:4px;">' + move + '</span>' : '') + '</div>'
                     + ctlRow(m) + cueLine(m)
@@ -16666,7 +16720,9 @@ Thank you for watching!`;
             const fr = document.getElementById('xvFrame');
             if (fr.contentWindow) fr.contentWindow.postMessage({ xv: 'seek', t: _xv.t, playing: _xv.playing, muted: !!_xv.muted }, '*');
             _xvSeekPaint();
-            document.getElementById('xvTime').textContent = _xvFmt(_xv.t) + ' / ' + (_xv.start ? _xvFmt(_xv.start) + '–' : '') + _xvFmt(end);
+            const shown = (_xv.state || {}).visible_seconds;      // 🙈 with scenes hidden: how long the video is without them
+            document.getElementById('xvTime').textContent = _xvFmt(_xv.t) + ' / ' + (_xv.start ? _xvFmt(_xv.start) + '–' : '') + _xvFmt(end)
+                + (shown != null ? ' · ' + _xvFmt(shown) + ' shown' : '');
             _xvPeekSync();
             const cur = _xvSlideAt(_xv.t);
             const curId = cur ? cur.id : '';
@@ -16687,6 +16743,7 @@ Thank you for watching!`;
         function xvGoSlide(id) {
             const m = ((_xv.state && _xv.state.slides) || []).find(x => x.id === id);
             if (m) xvScrubTo(Math.min(m.t0 + Math.max(0.45, (m.fx_dur || 0) + 0.08), (m.t0 + m.t1) / 2));
+            if (m && m.hidden) _xvStatus('🙈 ' + _xvEsc(id) + ' is hidden, so the preview does not draw it. 👁 Show on its row puts it back.', '#fbbf24');
         }
         function xvStep(dir) {
             const list = (_xv.state && _xv.state.slides) || [];
@@ -16889,6 +16946,8 @@ Thank you for watching!`;
             const dt = Math.min(0.1, (now - (_xv.wallStamp || now)) / 1000);
             _xv.wallStamp = now;
             _xv.t = Math.min(_xvWallEnd(), (_xv.t || 0) + dt);
+            const skipTo = _xvHiddenEnd(_xv.t);         // 🙈 a hidden scene: on to the first moment after it
+            if (skipTo != null) { _xv.t = Math.min(_xvWallEnd(), skipTo + 0.001); _xv.sfxAt = null; }
             const c = (_xv.state || {}).clock || {};
             const a = document.getElementById('xvAudio');
             const inGap = _xvGaps().some(g => _xv.t >= g.wall0 && _xv.t < g.wall1);
@@ -16959,6 +17018,15 @@ Thank you for watching!`;
             if (!_xv.playing) return;
             const a = document.getElementById('xvAudio');
             if (_xv.end && a.currentTime >= _xv.end) { xvPause(); xvSeek(_xv.end); return; }   // end of the test clip
+            const skipTo = _xvHiddenEnd(a.currentTime);     // 🙈 a hidden scene: on to the first moment after it
+            if (skipTo != null) {
+                if (isFinite(a.duration) && skipTo >= a.duration - 0.05) { xvPause(); xvSeek(a.duration); return; }
+                a.currentTime = skipTo + 0.001;
+                _xv.sfxAt = null;
+                xvSeek(skipTo + 0.001);
+                requestAnimationFrame(_xvTick);
+                return;
+            }
             _xvSfxPlay(_xv.sfxAt == null ? a.currentTime : _xv.sfxAt, a.currentTime);
             _xv.sfxAt = a.currentTime;
             xvSeek(a.currentTime);

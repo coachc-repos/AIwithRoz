@@ -12598,7 +12598,13 @@ def _xv_state(p) -> dict:
         out["plan"]["slides"] = len(plan.get("slides") or [])
     if d.get("current"):
         comp = p.compile()
-        out["slides"] = comp["slides"]
+        # 🙈 Hidden scenes: marked in the list (copies: the cached compile is not touched), with the stretches
+        # they take (the preview's player jumps over them) and how long the video is without them.
+        hid = set(_xv.hidden_slides_of(d))
+        out["slides"] = [{**m, "hidden": True} if str(m.get("id")) in hid and _xv.can_hide(m) else m for m in comp["slides"]]
+        out["hidden"] = [m["id"] for m in out["slides"] if m.get("hidden")]
+        out["hidden_ranges"] = [list(r) for r in _xv.hidden_ranges(comp, out["hidden"])]
+        out["visible_seconds"] = _xv.visible_seconds(comp, out["hidden"]) if out["hidden"] else None
         # 📐 Arrange: each slide's spots (where the slide itself went on Auto too).
         out["arrange"] = comp.get("spots") or {}
         # 🎙️ Slides whose clip plays with its sound (a scene can be made from its words).
@@ -12609,7 +12615,9 @@ def _xv_state(p) -> dict:
             out["clip_voice"] = {}
         out["duration"] = comp["duration"]
         out["clock"] = comp.get("clock") or {}
-        out["outstanding"] = p.outstanding(comp)
+        # (what only a hidden scene needs does not hold the 4K render up; it is asked again when the scene shows)
+        out["outstanding"] = [x for x in p.outstanding(comp)
+                              if not x.get("slides") or any(str(i) not in out["hidden"] for i in x["slides"])]
         out["ph"] = comp["ph"]
         out["used_logos"] = comp["logos"]
         n = d["current"]
@@ -12853,7 +12861,9 @@ def explainer_preview(pid):
         n = int(request.args.get("v") or p.data["current"])
     except ValueError:
         n = p.data["current"]
-    comp = p.compile(n)
+    # 🙈 Hidden scenes are not in the page: a scene comes in from the visible one before it, and the player
+    # jumps over the stretch a hidden one takes.
+    comp = _xv.visible_compiled(p.compile(n), _xv.hidden_slides_of(p.data))
     host = p.page_host(comp)
     if host and p.host() and host.get("proxy"):
         host = {**host, "video": (f"/api/explainer/{pid}/file?title={urllib.parse.quote(p.data.get('title') or '')}"
@@ -13843,6 +13853,27 @@ def _xv_suggest_sources(p) -> dict:
         p.data["source_suggestions"] = out
     p.save()
     return out
+
+
+@app.route("/api/explainer/<pid>/hide", methods=["POST"])
+def explainer_hide(pid):
+    """🙈 Hide scenes (or show them again): {slides: [ids], hidden: true | false}. A hidden scene is skipped by
+    the preview and left out of the sample clip, the review cut and the 4K final; it stays in the project.
+    No Claude call and no new version."""
+    data = request.get_json(silent=True) or {}
+    p = _xv_project((data.get("title") or "").strip(), pid)
+    if p is None or not p.data.get("current"):
+        return jsonify({"success": False, "error": "Project not found."}), 404
+    ids = [str(i) for i in data.get("slides") or [] if str(i)][:200]
+    if not ids:
+        return jsonify({"success": False, "error": "Pick a scene."}), 400
+    hide = bool(data.get("hidden", True))
+    try:
+        _xv.set_slides_hidden(p, ids, hide)
+    except ValueError as e:
+        return jsonify({"success": False, "error": str(e)}), 400
+    _xv_log(f"{'🙈 Hidden' if hide else '👁 Shown again'}: {', '.join(ids[:12])}")
+    return jsonify({"success": True, **_xv_state(p), "changed": ids})
 
 
 @app.route("/api/explainer/<pid>/grain", methods=["POST"])

@@ -11075,6 +11075,10 @@ class Project:
             self.write(self.version_name(n), join_sections(sections))
             versions.append({"n": n, "kind": kind, "note": note[:300], "created": time.time(),
                              "slides": len(sections)})
+            if kind in ("build", "rebuild"):
+                # (a whole new build numbers its slides again: an id hidden before would hide another scene;
+                # video slides and new slides keep their ids, so they stay hidden)
+                self.data["hidden_slides"] = [i for i in hidden_slides_of(self.data) if i.startswith("vi_")]
             self.data["current"] = n
             self.data["approved"] = None
             self.save()
@@ -12322,6 +12326,222 @@ def end_times(compiled: dict) -> dict:
     return {m["id"]: round(max(m["t0"] + 0.45, m["t1"] - 0.05), 3) for m in compiled["slides"]}
 
 
+# ---------------------------------------------------------------------------
+# 🙈 Hidden scenes (user, 2026-12-06: "I need to be able to hide a scene completely so it just skips ahead
+# and if I do the final render 4K it won't render hidden slides"). A hidden scene stays in the project with
+# everything on it; one click shows it again. The video's own clock is not changed: the stretch a hidden
+# scene takes is simply never played and never rendered, and its part of the narration goes with it.
+#   - The preview and the render pages are made without the hidden scenes' sections (visible_compiled), so
+#     a scene comes in from the visible scene before it, never from a hidden one.
+#   - The preview's player jumps over the hidden stretches (the page gets them as hidden_ranges).
+#   - A sample clip, the review cut and the 4K final are rendered as the visible stretches and joined
+#     (render_spans): no frame of a hidden scene is drawn, and the sound eases over each join.
+# One slide's own clip (⬇️ Clip) is still made when asked, hidden or not.
+# ---------------------------------------------------------------------------
+HIDE_JOIN_FADE = 0.012      # s: the sound eases out and in at a join, so the cut makes no click
+HIDE_MIN_SPAN = 0.2         # s: a visible stretch shorter than this between hidden scenes is left out too
+
+
+def hidden_slides_of(data: Optional[dict]) -> list:
+    """The ids of the scenes the user hid, in the order they were hidden."""
+    raw = (data or {}).get("hidden_slides") if isinstance(data, dict) else None
+    out = []
+    for x in raw or []:
+        if isinstance(x, str) and x and x not in out:
+            out.append(x)
+    return out
+
+
+def can_hide(meta: Optional[dict]) -> bool:
+    """A slide of the narration, a video slide or a new slide. Not the intro, the end clip, the credibility
+    line or the subscribe ask: each of those has its own switch."""
+    if not meta:
+        return False
+    if not meta.get("insert"):
+        return True
+    return (str(meta.get("id") or "").startswith("vi_") and not meta.get("role")
+            and (meta.get("kind") == "video" or bool(meta.get("new_slide"))))
+
+
+def set_slides_hidden(project: "Project", ids: list, hidden: bool = True) -> list:
+    """Hide these scenes, or show them again. Returns the ids hidden now. No new version: the slides are
+    as they were, so the approval of this version stays."""
+    ids = [str(i) for i in ids or [] if str(i)]
+    if hidden:
+        metas = {str(m.get("id")): m for m in project.compile().get("slides") or []}
+        for i in ids:
+            if i not in metas:
+                raise ValueError("That slide is not in this version.")
+            if not can_hide(metas[i]):
+                raise ValueError(f"{i} has its own on/off switch (the intro, the end clip and the subscribe ask "
+                                 "are turned off where they are set up).")
+    with project.lock:
+        now = [i for i in hidden_slides_of(project.data) if i not in ids] + (ids if hidden else [])
+        project.data["hidden_slides"] = list(dict.fromkeys(now))
+        project.save()
+        return list(project.data["hidden_slides"])
+
+
+def hidden_ranges(compiled: dict, hidden: Optional[list]) -> list:
+    """The stretches of the video (on its own clock) the hidden scenes take, joined where they touch."""
+    want = set(hidden or [])
+    spans = sorted((float(m["t0"]), float(m["t1"])) for m in (compiled or {}).get("slides") or []
+                   if str(m.get("id")) in want and can_hide(m) and float(m["t1"]) - float(m["t0"]) > 0.001)
+    out: list = []
+    for a, b in spans:
+        if out and a <= out[-1][1] + 0.02:
+            out[-1][1] = max(out[-1][1], b)
+        else:
+            out.append([a, b])
+    return [(round(a, 3), round(b, 3)) for a, b in out]
+
+
+def visible_spans(compiled: dict, hidden: Optional[list], a: Optional[float] = None,
+                  b: Optional[float] = None) -> list:
+    """The stretches of [a, b] (the whole video by default) that are not hidden, in order."""
+    first, last = float(compiled.get("start") or 0), float(compiled.get("end") or 0)
+    a = first if a is None else max(first, float(a))
+    b = last if b is None else min(last, float(b))
+    out, pos = [], a
+    for h0, h1 in hidden_ranges(compiled, hidden):
+        if h1 <= pos or h0 >= b:
+            continue
+        if h0 - pos >= HIDE_MIN_SPAN:
+            out.append((round(pos, 3), round(h0, 3)))
+        pos = max(pos, h1)
+    if b - pos >= HIDE_MIN_SPAN:
+        out.append((round(pos, 3), round(b, 3)))
+    return out
+
+
+def visible_seconds(compiled: dict, hidden: Optional[list]) -> float:
+    return round(sum(b - a for a, b in visible_spans(compiled, hidden)), 3)
+
+
+def out_time(ranges: list, t: float) -> float:
+    """A time on the video's own clock as a time in the finished file, which has the hidden stretches cut
+    out (a time inside a hidden stretch is the cut itself)."""
+    t = float(t)
+    return round(t - sum(min(t, h1) - h0 for h0, h1 in ranges or [] if t > h0), 3)
+
+
+def visible_compiled(compiled: dict, hidden: Optional[list]) -> dict:
+    """The compiled video without the hidden scenes' sections and list entries; times are not changed. The
+    same object when nothing in it is hidden. The cached compile is not touched."""
+    want = {str(m.get("id")) for m in (compiled or {}).get("slides") or []
+            if str(m.get("id")) in set(hidden or []) and can_hide(m)}
+    if not want:
+        return compiled
+    html = compiled.get("html") or ""
+    for sid in want:
+        html = re.sub(r'<section\b(?=[^>]*\bid="' + re.escape(sid) + r'")[^>]*>[\s\S]*?</section>\s*', "", html, count=1)
+    return {**compiled, "slides": [m for m in compiled["slides"] if str(m.get("id")) not in want], "html": html}
+
+
+def _video_fingerprint(path: Path) -> str:
+    """What two parts must share to be joined without encoding the picture again: the codec, its own header
+    (the parameter sets), the size, the pixel format and the frame rate. "" when it cannot be read."""
+    try:
+        r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_data_hash", "sha256",
+                            "-show_entries", "stream=codec_name,profile,level,width,height,pix_fmt,r_frame_rate,"
+                            "extradata_hash", "-of", "json", str(path)], capture_output=True, text=True, timeout=60)
+        st = (json.loads(r.stdout or "{}").get("streams") or [{}])[0]
+    except Exception:  # noqa: BLE001 - not read: the join encodes the picture again to be safe
+        return ""
+    if not st.get("extradata_hash"):
+        return ""
+    return json.dumps([st.get(k) for k in ("codec_name", "profile", "level", "width", "height", "pix_fmt",
+                                           "r_frame_rate", "extradata_hash")])
+
+
+def build_join_cmd(parts: list, seconds: list, out: Path, listing: Path) -> list:
+    """ffmpeg: the parts one after another. The pictures are copied as they are. Each part's sound is made
+    exactly as long as its picture (nothing drifts over many joins), eased out and in over HIDE_JOIN_FADE
+    at the joins, and encoded once, like a single render's sound."""
+    listing.write_text("".join(f"file '{p}'\n" for p in parts), encoding="utf-8")
+    cmd = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", str(listing)]
+    chains, last = [], len(parts) - 1
+    for i, (part, secs) in enumerate(zip(parts, seconds)):
+        cmd += ["-i", str(part)]
+        f = HIDE_JOIN_FADE
+        ease = (f",afade=t=in:st=0:d={f:.3f}" if i else "") + \
+               (f",afade=t=out:st={max(0.0, secs - f):.3f}:d={f:.3f}" if i < last else "")
+        chains.append(f"[{i + 1}:a]aresample=48000,apad,atrim=duration={secs:.4f}{ease},asetpts=PTS-STARTPTS[a{i}]")
+    chains.append("".join(f"[a{i}]" for i in range(len(parts))) + f"concat=n={len(parts)}:v=0:a=1[aout]")
+    return cmd + ["-filter_complex", ";".join(chains), "-map", "0:v:0", "-map", "[aout]", "-c:v", "copy",
+                  "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2", "-movflags", "+faststart", str(out)]
+
+
+def join_parts(parts: list, seconds: list, out: Path, *, crf: int) -> Path:
+    """Join rendered parts into one file. Parts that went through different encoders (one had clips laid on,
+    another had none) cannot be copied end to end, so those are encoded once more with the encoder the
+    others used; parts that match are copied."""
+    parts = [Path(p) for p in parts]
+    prints = [_video_fingerprint(p) for p in parts]
+    if len(set(prints)) > 1 or not prints[0]:
+        same = parts[0].with_name(parts[0].stem + "_same.mp4")
+        _run(_reencode_cmd(parts[0], same, crf))
+        ref = _video_fingerprint(same)
+        fixed = [same]
+        for part, fp in zip(parts[1:], prints[1:]):
+            if fp and fp == ref:
+                fixed.append(part)
+                continue
+            again = part.with_name(part.stem + "_same.mp4")
+            _run(_reencode_cmd(part, again, crf))
+            fixed.append(again)
+        parts = fixed
+    out = Path(out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    tmp = out.with_suffix(".part.mp4")
+    _run(build_join_cmd(parts, seconds, tmp, parts[0].with_name("parts.txt")))
+    tmp.replace(out)
+    return out
+
+
+def _reencode_cmd(src: Path, dst: Path, crf: int) -> list:
+    """One part encoded again with the encoder a part with clips gets (build_overlay_cmd), sound kept."""
+    return ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-i", str(src), "-map", "0:v:0", "-map", "0:a?",
+            "-c:v", "libx264", "-preset", "veryfast", "-crf", str(int(crf)), "-pix_fmt", "yuv420p",
+            "-c:a", "copy", str(dst)]
+
+
+def render_spans(project: "Project", page: Path, spans: list, *, scale: float, crf: int, out: Path,
+                 status: Callable, cancel: threading.Event, label: str, progress_span=(0.0, 1.0),
+                 host: Optional[dict] = None) -> Path:
+    """render_video for the visible stretches of a video with hidden scenes: each stretch is rendered on
+    its own (its clips, its presenter and its sound as in any render) and they are joined in order. One
+    stretch is a plain render_video."""
+    spans = [(float(a), float(b)) for a, b in spans]
+    if len(spans) == 1:
+        return render_video(project, page, start=spans[0][0], end=spans[0][1], scale=scale, crf=crf, out=out,
+                            status=status, cancel=cancel, label=label, progress_span=progress_span, host=host)
+    lo, hi = progress_span
+    total = sum(b - a for a, b in spans) or 1.0
+    work = Path(tempfile.mkdtemp(prefix="xv-spans-", dir=str(project.dir)))
+    try:
+        parts, secs, done = [], [], 0.0
+        for k, (a, b) in enumerate(spans):
+            if cancel.is_set():
+                raise Cancelled()
+            part = work / f"part_{k:02d}.mp4"
+            p0 = lo + (hi - lo) * 0.97 * done / total
+            p1 = lo + (hi - lo) * 0.97 * (done + b - a) / total
+            render_video(project, page, start=a, end=b, scale=scale, crf=crf, out=part, status=status,
+                         cancel=cancel, label=f"{label}, part {k + 1} of {len(spans)}", progress_span=(p0, p1),
+                         host=host)
+            parts.append(part)
+            secs.append(max(1, int(round(b * FPS)) - int(round(a * FPS))) / FPS)
+            done += b - a
+        if cancel.is_set():
+            raise Cancelled()
+        status(message=f"{label}: joining {len(parts)} parts (the hidden scenes are left out)…",
+               progress=lo + (hi - lo) * 0.98)
+        return join_parts(parts, secs, out, crf=crf)
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
 def render(project: Project, kind: str, cancel, status, log, start: float = 0.0,
            seconds: float = 30.0, slide: str = "", fmt: str = "mp4", scale: int = 1) -> dict:
     """sample: a 1080p clip from `start`; review: the whole 1080p cut; final:
@@ -12337,17 +12557,32 @@ def render(project: Project, kind: str, cancel, status, log, start: float = 0.0,
     test = project.span() is not None
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     safe = _safe_name(project.data.get("title")) + ("_test" if test else "")
-    page = write_page(project, compiled, "render", f"render_v{n:03d}.html")
+    # 🙈 Hidden scenes are not in the page and not in the render (one slide's own clip is made all the same).
+    hidden = hidden_slides_of(project.data)
+    seen = visible_compiled(compiled, hidden)
+    cut = hidden_ranges(compiled, hidden)
+    page = write_page(project, seen, "render", f"render_v{n:03d}.html")
     files, levels = [], None
     t_start = time.time()
+    left_out = (f"; {len(compiled['slides']) - len(seen['slides'])} hidden scene(s) left out, "
+                f"{fmt_secs(sum(b - a for a, b in cut))}") if cut else ""
+    if cut and kind in ("review", "final"):
+        total = visible_seconds(compiled, hidden)
+        if total < 1.0:
+            raise RuntimeError("Every scene is hidden. Show at least one scene (🙈 on its card) before rendering.")
     if kind == "sample":
         a = max(first, min(float(start), last - 1.0))
         b = min(last, a + max(5.0, float(seconds)))
+        spans = visible_spans(compiled, hidden, a, b)
+        if not spans:
+            raise RuntimeError("Every scene in this stretch is hidden. Move the playhead to a scene that shows, "
+                               "or show one of these (🙈 on its card).")
         out = project.dir / "renders" / f"sample_v{n:03d}_{int(a) // 60:02d}m{int(a) % 60:02d}s_{stamp}.mp4"
-        log(f"\U0001f39e\ufe0f Sample clip {fmt_secs(a)}\u2013{fmt_secs(b)} of version {n} (1080p)\u2026")
-        render_video(project, page, start=a, end=b, scale=1, crf=18, out=out, status=status,
+        log(f"\U0001f39e\ufe0f Sample clip {fmt_secs(a)}\u2013{fmt_secs(b)} of version {n} (1080p{left_out})\u2026")
+        render_spans(project, page, spans, scale=1, crf=18, out=out, status=status,
                      cancel=cancel, label="Sample clip", host=project.host_plan(compiled, 1))
-        files.append({"kind": "sample", "path": str(out.relative_to(project.dir)), "seconds": round(b - a, 2)})
+        files.append({"kind": "sample", "path": str(out.relative_to(project.dir)),
+                      "seconds": round(sum(y - x for x, y in spans), 2)})
     elif kind == "slide":
         # One slide as its own clip (user, 2026-12-03: "download any slide as a video clip").
         m = next((x for x in compiled.get("slides") or [] if str(x.get("id")) == str(slide)), None)
@@ -12376,27 +12611,30 @@ def render(project: Project, kind: str, cancel, status, log, start: float = 0.0,
                       "path": str(out.relative_to(project.dir)), "seconds": round(b - a, 2)})
     elif kind == "review":
         out = project.dir / "renders" / f"{safe}_review_1080p_v{n:03d}_{stamp}.mp4"
-        log(f"\U0001f4fc 1080p review cut of version {n} ({fmt_secs(total)}{', test clip' if test else ''})\u2026")
-        render_video(project, page, start=first, end=last, scale=1, crf=17, out=out, status=status,
-                     cancel=cancel, label="1080p review", host=project.host_plan(compiled, 1))
+        log(f"\U0001f4fc 1080p review cut of version {n} ({fmt_secs(total)}{', test clip' if test else ''}{left_out})\u2026")
+        render_spans(project, page, visible_spans(compiled, hidden, first, last), scale=1, crf=17, out=out,
+                     status=status, cancel=cancel, label="1080p review", host=project.host_plan(compiled, 1))
         files.append({"kind": "review", "path": str(out.relative_to(project.dir)), "seconds": total})
     elif kind == "final":
-        left = project.outstanding(compiled)
+        gone = {str(m.get("id")) for m in compiled["slides"]} - {str(m.get("id")) for m in seen["slides"]}
+        # (what only a hidden scene needs does not hold the render up)
+        left = [x for x in project.outstanding(compiled)
+                if not x.get("slides") or any(str(sid) not in gone for sid in x["slides"])]
         if left:
             raise RuntimeError(f"{len(left)} item(s) still need your input before the 4K render")
         if project.data.get("approved") != n:
             raise RuntimeError("Approve this version first")
         final_dir = project.dir / "final"
         out = final_dir / f"{safe}_explainer_4K_v{n:03d}_{stamp}.mp4"
-        log(f"\U0001f3ac 4K {'test' if test else 'final'} of version {n} ({fmt_secs(total)}, 3840x2160, 30 fps)\u2026")
-        render_video(project, page, start=first, end=last, scale=2, crf=16, out=out, status=status,
-                     cancel=cancel, label="4K test" if test else "4K final", progress_span=(0.0, 0.86),
-                     host=project.host_plan(compiled, 2))
+        log(f"\U0001f3ac 4K {'test' if test else 'final'} of version {n} ({fmt_secs(total)}, 3840x2160, 30 fps{left_out})\u2026")
+        render_spans(project, page, visible_spans(compiled, hidden, first, last), scale=2, crf=16, out=out,
+                     status=status, cancel=cancel, label="4K test" if test else "4K final",
+                     progress_span=(0.0, 0.86), host=project.host_plan(compiled, 2))
         files.append({"kind": "final", "path": str(out.relative_to(project.dir)), "seconds": total})
         status("phone", "Making the 720p phone copy\u2026", 0.88)
         phone = phone_copy(out, final_dir / f"{safe}_explainer_720p_phone_v{n:03d}_{stamp}.mp4")
         files.append({"kind": "phone", "path": str(phone.relative_to(project.dir)), "seconds": total})
-        assets = [m for m in compiled["slides"] if m["kind"] == "asset"]
+        assets = [m for m in seen["slides"] if m["kind"] == "asset"]
         if assets:
             status("asset", "Saving the asset slide as a 4K PNG\u2026", 0.95)
             ends = end_times(compiled)
@@ -12426,7 +12664,7 @@ def render(project: Project, kind: str, cancel, status, log, start: float = 0.0,
 def contact_sheets(project: Project, status, cancel, per_sheet: int = 24) -> list:
     """Stills of every slide, fully built, as contact sheets (4 across)."""
     n = project.data.get("current")
-    compiled = project.compile()
+    compiled = visible_compiled(project.compile(), hidden_slides_of(project.data))    # (hidden scenes are not in the video)
     page = write_page(project, compiled, "render", f"render_v{n:03d}.html")
     ends = end_times(compiled)
     slides = compiled["slides"]
