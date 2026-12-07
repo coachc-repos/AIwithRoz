@@ -264,3 +264,298 @@ def scene_words(words: list, n0: float, n1: float) -> list:
         if n0 - 1e-6 <= t < n1:
             out.append([str(w.get("text") or ""), round(t - n0, 3)])
     return out
+
+
+# ---------------------------------------------------------------------------
+# The scene writer: Claude writes one program for one beat (the kit's reference and the rules below are
+# what it is given), the check runs it, a refused program goes back once with the reason, and only a
+# program that plays is saved. One Claude call a scene, two when it needs the repair.
+# ---------------------------------------------------------------------------
+SCHEMA = {"type": "object", "additionalProperties": False, "required": ["idea", "code"],
+          "properties": {"idea": {"type": "string", "description": "One plain sentence: what the viewer sees."},
+                         "code": {"type": "string", "description": "The program: the body of function (S, THREE, Math)."}}}
+PICTURE_PX = 1600           # a capture on a screen is at most this wide in the page
+PICTURES_MAX = 3
+WRITE_MAX_TOKENS = 20000
+
+KIT_DOC = """THE KIT (S). Units are metres, y is up. A thing's position `at: [x, y, z]` is the middle of its BASE: y 0 stands on the ground.
+The camera sees with a 32 degree lens: at a distance d it sees about 1.0 x d metres across and 0.57 x d metres high.
+
+The place
+- S.sky(name) : 'day', 'noon', 'dusk', 'night', 'studio' (light and plain), 'dark', 'space', 'desert'; or S.sky(['#top', '#bottom']). S.sky(name, {haze: 300}) fades far things into the horizon.
+- S.sun({from: [x, y, z], reach: 60, power: 2.1, shadows: true}) : where the light comes from; `reach` is how far from the middle shadows are drawn (cover your set).
+- S.ground({color: '#cfd4da', size: 600, grid: 4, line: 'rgba(0,0,0,0.15)'}) : the floor; `grid` draws lines every so many metres.
+
+Shapes (each returns a THREE.Mesh already in the scene; the colour is a CSS colour)
+- S.box(w, h, d, color, at)   S.cyl(r, h, color, at, {top: r2, sides: 32})   S.cone(r, h, color, at)   S.ball(r, color, at)
+- S.slab(w, d, color, at) : a flat mark on the ground (a road, a pad, a painted line).
+- S.tube([[x, y, z], ...], r, color) : a pipe or a cable through points (here y is the real height).
+- S.group(at) : an empty holder; pass {parent: group} as the last argument of a shape to build a thing from parts, then move the group.
+- S.mat(color, {gloss: 0.6, metal: 0.8, glow: true, opacity: 0.5}) : a material you can pass in place of a colour.
+- S.rows(mesh, {nx, nz, ny, dx, dz, dy, at, shadows, each}) : MANY copies of one mesh in a grid, drawn as one thing. Use it for anything you need more than about 20 of (racks, houses, panels, seats, trucks). `each(p, ix, iy, iz, i)` may change p.x, p.y, p.z, p.turn, p.scale or set p.skip = true for one copy.
+- Anything else: THREE is three.js r149 (THREE.Mesh, THREE.Shape, THREE.ExtrudeGeometry, THREE.LatheGeometry ...). Add what you make to S.root.
+
+Words and pictures (always through the kit: never build letters from shapes)
+- S.plate({big: '770,000', small: 'chips by October', w: 5, at, face: true}) : a number on a dark plaque; `w` is its width, `at` its lower edge, `face: true` keeps it turned to the camera; {tone: 'light'} for a light plaque.
+- S.hud({big, small, corner: 'tr' | 'tl' | 'br' | 'bl', size: 0.22}) : the same plaque fixed in a corner of the picture.
+- S.setPlate(plate, big, small) : change its words.   S.count(plate, {from: 0, to: 770000, t0: 'words', t1: seconds}) : a number that runs.
+- S.label('Colossus 2', {at, w: 4}) : a small name tag that faces the camera.
+- S.floorText('TRAINING', {size: 4, at, turn: 0, color: '#16191d'}) : words painted flat on the ground.
+- S.screen(key, {w: 6, at, turn: 0, frame: '#16191d'}) : one of THIS SCENE'S PICTURES (listed in the task) on a screen or a board; `at` is its lower edge. Use only the keys listed. S.screen(null, {...}) is a plain panel.
+
+Time (t is seconds from the scene's start; S.dur is the scene's length)
+- S.at('words from the narration') : the second those words are said in THIS scene (copy them exactly from the scene's words). S.at('words') + 0.4 is a little later.
+- S.pop(thing, when, 0.6) : the thing comes up at that moment (`when` is seconds or words).   S.show(thing, from, until) : there only between two moments.
+- S.move(thing, {to: [x, y, z], t0, t1, from})   S.spin(thing, turnsPerSecond, 'y')   S.fade(thing, {t0, t1, from: 0, to: 1})
+- S.shot({t: 0, pos: [x, y, z], look: [x, y, z]}, {t: 'words', pos, look}, ...) : the camera; it eases from one key to the next. Always give a first key at t 0.
+- For anything else: `return function (t) { ... }` at the end and set things from t (never add to them frame by frame).
+- S.rand() is a random number that is the same every time (also S.rand.range(a, b), S.rand.pick(list), S.rand.int(a, b)). Math.random() is the same thing here.
+- S.ease.out(p), S.ease.inout(p), S.ease.back(p), S.clamp(v, a, b), S.lerp(a, b, p)."""
+
+RULES = """RULES
+1. Show the thing the words are about, as itself: the place, the object, the number, the document. Use a comparison only when the narration itself makes one.
+2. One idea a scene. A set that fills the picture: a floor, the thing itself large in the middle third, and enough around it that the picture is not empty. Build big numbers of things with S.rows.
+3. Things come up when their words are said (S.pop with S.at). The first thing is there at t 0: never an empty picture.
+4. Every number and every name on screen is in the scene's words or in its slide. Never make one up, never write a sentence on screen, never cut a phrase short. At most three plates and four labels.
+5. Two to four camera keys. Keep what the words are about inside the picture at every moment, and plates clear of each other and of the things. Slow moves; end on a shot that holds for at least a second.
+6. The program is plain JavaScript, the body of `function (S, THREE, Math)`. No import, no document or window, no timers, no clock, no network: draw everything from t. Do not write `function` wrappers around the whole program.
+7. Keep it light: under 150,000 triangles, under 16,000 characters. S.rows(..., {shadows: false}) for very large grids."""
+
+EXAMPLE_IDEA = "A year of weeks as floor tiles; the six weeks of the delay rise in amber, then the camera pulls back to the whole year."
+EXAMPLE_WORDS = "It is an action with a date and a length. Six weeks alone does not move a forecast by a year."
+EXAMPLE_CODE = """S.sky('studio');
+S.sun({ from: [16, 34, 22], reach: 34 });
+S.ground({ color: '#d7dce2', grid: 4 });
+var COLS = 13, ROWS = 4, dx = 1.6, dz = 2.6;
+function cell(i) { return [((i % COLS) - (COLS - 1) / 2) * dx, 0, (Math.floor(i / COLS) - (ROWS - 1) / 2) * dz]; }
+S.rows(S.box(1.3, 0.14, 2.1, '#8f99a8'), { nx: COLS, nz: ROWS, dx: dx, dz: dz });          // the year: 52 tiles
+var tLen = S.at('length');
+for (var k = 0; k < 6; k++) {                                                              // the six weeks rise one by one
+  var c = cell(k);
+  S.pop(S.box(1.3, 1.5, 2.1, '#e8962a', [c[0], 0.14, c[2]]), tLen + k * 0.12, 0.5);
+}
+var mid = [(cell(0)[0] + cell(5)[0]) / 2, 0, cell(0)[2]];
+S.pop(S.plate({ big: '6 weeks', w: 5.4, at: [mid[0], 2.3, mid[2] - 0.2], face: true }), S.at('Six weeks'), 0.6);
+S.pop(S.plate({ big: '1 year', small: '52 weeks', w: 6.6, at: [5.4, 0.3, 7.4], face: true }), S.at('a year'), 0.7);
+S.shot(
+  { t: 0, pos: [mid[0] + 4.5, 3.6, mid[2] + 12.5], look: [mid[0], 0.9, mid[2]] },
+  { t: S.at('does not move'), pos: [mid[0] + 2.5, 4.4, mid[2] + 13.5], look: [mid[0], 0.9, mid[2]] },
+  { t: S.at('a year') + 1.3, pos: [1.5, 21, 25], look: [0.4, 0, 0.6] }
+);"""
+
+
+def guide() -> str:
+    """What the scene writer is told every time: its job, the kit, the rules and one worked scene."""
+    return ("TASK: WRITE ONE FREE 3D SCENE\n"
+            "You write a small three.js program that draws ONE beat of a narrated explainer video: the set, the things in "
+            "it, the numbers on plates and the camera, made only for these words. The app plays it under the narration, "
+            "in the preview and in the 4K render. It runs the program in a locked browser first: a program that throws, "
+            "never ends, shows nothing or is too heavy is refused and comes back to you with the reason.\n\n"
+            + KIT_DOC + "\n\n" + RULES + "\n\n"
+            "A WORKED SCENE\n"
+            f"Words: {EXAMPLE_WORDS}\nIdea: {EXAMPLE_IDEA}\nProgram:\n{EXAMPLE_CODE}\n\n"
+            "Answer with the idea (one plain sentence: what the viewer sees) and the program.")
+
+
+def scenes_of(data: Optional[dict]) -> dict:
+    """{slide id: {"code", "idea", "made", "stats", "notes", "cost"}} for the free scenes of a project."""
+    raw = (data or {}).get("free_scenes") if isinstance(data, dict) else None
+    return {str(k): dict(v) for k, v in (raw or {}).items() if isinstance(v, dict) and str(v.get("code") or "").strip()}
+
+
+def save_scene(project, sid: str, rec: dict) -> dict:
+    with project.lock:
+        store = dict(project.data.get("free_scenes") or {})
+        store[str(sid)] = rec
+        project.data["free_scenes"] = store
+        project.save()
+    return rec
+
+
+def remove_scene(project, sid: str) -> bool:
+    with project.lock:
+        store = dict(project.data.get("free_scenes") or {})
+        had = store.pop(str(sid), None) is not None
+        project.data["free_scenes"] = store
+        if had:
+            project.save()
+    return had
+
+
+def _picture_uri(path: Path) -> Optional[dict]:
+    """A capture as the page gets it: a JPEG no wider than PICTURE_PX, as a data URI, with its size."""
+    try:
+        import base64
+        from PIL import Image
+        im = Image.open(path).convert("RGB")
+        if im.width > PICTURE_PX:
+            im = im.resize((PICTURE_PX, max(1, round(im.height * PICTURE_PX / im.width))), Image.LANCZOS)
+        buf = io.BytesIO()
+        im.save(buf, "JPEG", quality=86)
+        return {"src": "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode("ascii"), "w": im.width, "h": im.height}
+    except Exception:  # noqa: BLE001 - a capture that cannot be read is not offered
+        return None
+
+
+def scene_pictures(project, sid: str) -> list:
+    """The captures the user put on this slide (🗞️ Articles): [{"key", "name", "src", "w", "h"}]."""
+    try:
+        import explainer_articles as xa
+        items = [x for x in xa._items(project) if (x.get("slide") or "") == sid]
+    except Exception:  # noqa: BLE001
+        return []
+    out = []
+    for item in items[:PICTURES_MAX]:
+        pic = _picture_uri(project.dir / "articles" / Path(item.get("file") or "").name)
+        if pic:
+            out.append({"key": str(item.get("id")), "name": str(item.get("name") or "")[:120], **pic})
+    return out
+
+
+def scene_request(project, compiled: dict, sid: str) -> dict:
+    """What the writer is told about one beat, and what the page gives its program:
+    {"id", "kind", "dur", "spoken", "words", "before", "after", "markup", "pictures", "data"}."""
+    import explainer_video as xv
+    slides = list(compiled.get("slides") or [])
+    k = next((i for i, m in enumerate(slides) if str(m.get("id")) == str(sid)), None)
+    if k is None:
+        raise ValueError("That slide is not in this version.")
+    m = slides[k]
+    if m.get("insert") and not m.get("new_slide"):
+        raise ValueError(f"{sid} plays a video of its own: a free scene goes on a slide.")
+    t0, t1 = float(m["t0"]), float(m["t1"])
+    dur = round(t1 - t0, 3)
+    if m.get("new_slide"):                      # its own words, read by the user's voice in the pause
+        lead = float(m.get("lead") or 0)
+        secs = max(0.5, dur - lead - float(m.get("trail") or 0))
+        spoken = str(m.get("spoken") or "")
+        words = [[w["text"], round(float(w["start"]) + lead, 3)] for w in xv.talk_timeline(spoken, secs).words]
+    else:
+        n0 = t0 - xv.narr_lag(compiled.get("clock"), t0)
+        words = scene_words(xv.load_words(project), n0, n0 + dur)
+        spoken = " ".join(w[0] for w in words)
+
+    def said(meta) -> str:
+        if not meta or meta.get("insert"):
+            return ""
+        a = float(meta["t0"]) - xv.narr_lag(compiled.get("clock"), float(meta["t0"]))
+        return " ".join(w[0] for w in scene_words(xv.load_words(project), a, a + float(meta["t1"]) - float(meta["t0"])))
+    before = next((said(x) for x in reversed(slides[:k]) if not x.get("insert")), "")
+    after = next((said(x) for x in slides[k + 1:] if not x.get("insert")), "")
+    try:
+        markup = next((s["raw"] for s in xv.split_sections(project.composition()) if s["id"] == sid), "")
+        if not markup and m.get("new_slide"):
+            markup = next((str(v.get("html") or "") for v in xv.inserts_of(project.data) if v.get("id") == sid), "")
+    except Exception:  # noqa: BLE001
+        markup = ""
+    pictures = scene_pictures(project, sid)
+    data = {"t0": round(t0, 3), "t1": round(t1, 3), "words": words,
+            "images": {p["key"]: {"src": p["src"], "w": p["w"], "h": p["h"]} for p in pictures}}
+    return {"id": str(sid), "kind": m.get("kind") or "slide", "dur": dur, "spoken": spoken, "words": words,
+            "before": before[-400:], "after": after[:400], "markup": markup[:6000], "pictures": pictures, "data": data}
+
+
+def task_text(req: dict, *, notes: str = "", old: Optional[dict] = None, error: str = "") -> str:
+    """The part of the request that is about this one scene."""
+    words = " ".join(f"{w}[{t:.1f}]" for w, t in req["words"])
+    parts = [f"THE SCENE: {req['id']}, {req['dur']:.1f} seconds.",
+             "Its words, each with the second it is said (S.at finds them):", words or "(no words)", ""]
+    if req.get("before"):
+        parts += ["Said just before it (another scene shows that): " + req["before"], ""]
+    if req.get("after"):
+        parts += ["Said just after it (another scene shows that): " + req["after"], ""]
+    if req.get("markup"):
+        parts += ["The slide this scene takes the place of (its facts and numbers are checked; use them, not its layout):",
+                  req["markup"], ""]
+    pics = req.get("pictures") or []
+    parts += ["THIS SCENE'S PICTURES (S.screen keys): " + ("; ".join(f"'{p['key']}': {p['name']} ({p['w']}x{p['h']})" for p in pics)
+                                                          if pics else "none: do not use S.screen with a key."), ""]
+    if old and (old.get("code") or "").strip():
+        parts += ["THE PROGRAM AS IT IS NOW (" + (old.get("idea") or "no idea line") + "):", old["code"], ""]
+    if error:
+        parts += ["IT WAS REFUSED BY THE CHECK: " + error,
+                  "Fix that and return the whole program again (keep what worked).", ""]
+    if (notes or "").strip():
+        parts += ["THE USER'S NOTES: " + notes.strip(), ""]
+    if not old and not error:
+        parts.append("Write the program for this scene.")
+    return "\n".join(parts)
+
+
+def write_scene(client, context: list, req: dict, *, notes: str = "", old: Optional[dict] = None, error: str = "",
+                stills: Optional[list] = None, cancel=None, progress=None) -> dict:
+    """One Claude call: {"idea", "code", "usage"}."""
+    import base64
+    import explainer_video as xv
+    content = []
+    for k, png in enumerate(stills or []):
+        content.append({"type": "text", "text": f"Still {k + 1} of the program as it is now:"})
+        content.append({"type": "image", "source": {"type": "base64", "media_type": "image/png",
+                                                    "data": base64.b64encode(png).decode("ascii")}})
+    content.append({"type": "text", "text": guide() + "\n\n" + task_text(req, notes=notes, old=old, error=error)})
+    res = xv.claude_call(client, list(context) + content, max_tokens=WRITE_MAX_TOKENS, schema=SCHEMA,
+                         progress=progress, cancel=cancel)
+    if res.get("stop_reason") == "max_tokens":
+        raise RuntimeError("Claude's scene was cut off at the token limit. Try again.")
+    answer = json.loads(res["text"])
+    return {"idea": str(answer.get("idea") or "").strip()[:300], "code": str(answer.get("code") or "").strip(),
+            "usage": res.get("usage") or {}}
+
+
+def make_scene(project, client, cancel, status, log, *, sid: str, notes: str = "", look: bool = False) -> dict:
+    """Claude writes (or, with notes on a scene that is there, changes) the free scene of one slide. The
+    program is checked before it is saved; a refused one goes back once with the reason. Nothing is
+    saved unless a program plays. Returns {"message", "changed", "cost", "stills"}."""
+    import explainer_video as xv
+    if not xv.find_chrome():
+        raise RuntimeError("Free scenes need Google Chrome on this computer: every new scene is run there first, "
+                           "before it may play.")
+    compiled = project.compile()
+    req = scene_request(project, compiled, sid)
+    old = scenes_of(project.data).get(str(sid)) if (notes or "").strip() else None
+    context = xv._context_blocks(project, project.timeline())
+    cost, tries = 0.0, []
+
+    def prog(text):
+        if str(text).startswith("__retry__"):
+            status(message=f"{xv.MODEL_LABEL}: {str(text)[10:]}")
+
+    status("freescene", f"{xv.MODEL_LABEL} is writing the scene for {sid}…", 0.15)
+    got = write_scene(client, context, req, notes=notes, old=old, cancel=cancel, progress=prog)
+    project.add_usage(got["usage"])
+    cost += xv.usage_cost(got["usage"])
+    status("freescene", f"Running {sid}'s scene in a locked browser before it may play…", 0.6)
+    res = check_scene(got["code"], req["data"], sid=str(sid))
+    if not res["ok"]:
+        tries.append(res["error"])
+        log(f"🧪 Free scene {sid}: the first program was refused ({res['error'][:200]}); asking once more")
+        if cancel is not None and cancel.is_set():
+            raise xv.Cancelled()
+        status("freescene", f"{xv.MODEL_LABEL} is fixing {sid}'s scene…", 0.7)
+        got = write_scene(client, context, req, notes=notes, old={"code": got["code"], "idea": got["idea"]},
+                          error=res["error"], cancel=cancel, progress=prog)
+        project.add_usage(got["usage"])
+        cost += xv.usage_cost(got["usage"])
+        status("freescene", f"Running {sid}'s fixed scene in the locked browser…", 0.9)
+        res = check_scene(got["code"], req["data"], sid=str(sid))
+        if not res["ok"]:
+            raise RuntimeError(f"Claude's scene for {sid} could not be played, twice ({res['error']}). Nothing was "
+                               f"changed. Try again, or give it a note (${cost:.2f} spent).")
+    folder = project.dir / "working" / "free"
+    folder.mkdir(parents=True, exist_ok=True)
+    stills = []
+    for k, png in enumerate(res.get("stills") or []):
+        path = folder / f"{sid}_{k}.png"
+        path.write_bytes(png)
+        stills.append(str(path.relative_to(project.dir)))
+    before = scenes_of(project.data).get(str(sid)) or {}
+    rec = {"code": got["code"], "idea": got["idea"], "made": time.time(), "stats": res.get("stats") or {},
+           "cost": round(float(before.get("cost") or 0) + cost, 4), "stills": stills,
+           "notes": (list(before.get("notes") or []) + ([notes.strip()[:300]] if (notes or "").strip() else []))[-8:]}
+    save_scene(project, str(sid), rec)
+    misses = (res.get("stats") or {}).get("misses") or []
+    log(f"🎬 Free scene {sid} {'changed' if old else 'written'} (${cost:.2f}"
+        + (", after one fix" if tries else "") + f"): {got['idea']}"
+        + (f" (words not found in the scene: {', '.join(misses[:4])})" if misses else ""))
+    return {"message": f"{sid}: {got['idea']}" + (" (fixed once after the check)" if tries else ""),
+            "changed": [str(sid)], "cost": round(cost, 4), "stills": stills, "idea": got["idea"]}

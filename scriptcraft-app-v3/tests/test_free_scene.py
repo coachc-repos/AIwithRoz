@@ -179,6 +179,106 @@ def check_refused() -> None:
           "way), nothing on screen, too many triangles, a loop that never ends")
 
 
+SIMPLE = """S.sky('day'); S.ground({ color: '#cfd4da', grid: 4 });
+var tower = S.box(3, 9, 3, '#3b6fd1', [0, 0, 0]);
+S.pop(S.box(2, 5, 2, '#e8962a', [5, 0, 0]), S.at('one founder'), 0.5);
+S.pop(S.plate({ big: 'one founder', w: 5, at: [0, 9.6, 0], face: true }), S.at('one founder') + 0.3, 0.6);
+S.shot({ t: 0, pos: [10, 8, 26], look: [1, 4, 0] }, { t: S.dur, pos: [6, 9, 30], look: [1, 4, 0] });"""
+
+
+def check_writer() -> None:
+    """Claude (a stand-in here) writes the program; the check runs it; a refused one goes back once with the
+    reason; only a program that plays is saved."""
+    import json
+    import tempfile
+    import threading
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import test_video_slides as tv
+    # The guide Claude gets names only things the kit has, and its worked scene is a program that passes.
+    js = (ROOT / APPS[0] / "static" / "explainer" / "freescene.js").read_text(encoding="utf-8")
+    import re
+    guide = fs.guide()
+    names = sorted(set(re.findall(r"\bS\.([a-zA-Z]+)", guide)))
+    assert len(names) > 25 and not [n for n in names if not re.search(r"S\." + n + r"\s*=", js)], names
+    assert fs.lint(fs.EXAMPLE_CODE) == [] and fs.syntax_error(fs.EXAMPLE_CODE) == ""
+    for rule in ("Show the thing the words are about, as itself", "Never make one up", "No import, no document or window", "S.rows"):
+        assert rule in guide, rule
+    if not xv.find_chrome():
+        print("skip  the scene writer: no Chrome (free scenes are not made without it)")
+        return
+    ex = fs.check_scene(fs.EXAMPLE_CODE, DATA, sid="s57", at=(0.5, 0.97))
+    assert ex["ok"] and ex["stats"]["misses"] == [], {k: v for k, v in ex.items() if k != "stills"}
+
+    p = tv.make_project(Path(tempfile.mkdtemp(prefix="free-writer-")) / "run" / "explainer" / xv.new_project_id())
+    req = fs.scene_request(p, p.compile(), "s01")
+    s01 = next(m for m in p.compile()["slides"] if m["id"] == "s01")
+    assert req["dur"] == round(s01["t1"] - s01["t0"], 3) and req["words"][0] == ["Elon", 0.0] and req["words"][3][0] == "one"
+    assert req["data"]["t0"] == s01["t0"] and req["data"]["words"] == req["words"] and req["data"]["images"] == {}
+    assert req["before"] == "" and "then we test it" in req["after"] and "The claim" in req["markup"]
+    for bad in ("s77",):
+        try:
+            fs.scene_request(p, p.compile(), bad)
+            raise AssertionError("made a request for a slide that is not there")
+        except ValueError:
+            pass
+
+    calls, replies = [], []
+    keep = (xv.claude_call, xv._context_blocks)
+
+    def fake(client, blocks, **k):
+        calls.append(blocks)
+        code = replies.pop(0)
+        return {"text": json.dumps({"idea": "A blue tower; an amber one comes up for the founder.", "code": code}),
+                "usage": {"input_tokens": 1000, "output_tokens": 2000}, "stop_reason": "end_turn"}
+    xv.claude_call = fake
+    xv._context_blocks = lambda project, timeline: [{"type": "text", "text": "CONTEXT"}]
+    logs = []
+    go = lambda **kw: fs.make_scene(p, object(), threading.Event(), lambda *a, **k: None, lambda m, *a, **k: logs.append(m), **kw)  # noqa: E731
+    try:
+        # First try plays: one call, saved with its stills and its cost.
+        replies[:] = [SIMPLE]
+        r = go(sid="s01")
+        rec = fs.scenes_of(xv.open_project(p.dir).data)["s01"]
+        assert len(calls) == 1 and r["changed"] == ["s01"] and rec["code"] == SIMPLE and rec["idea"].startswith("A blue tower")
+        assert abs(r["cost"] - xv.usage_cost({"input_tokens": 1000, "output_tokens": 2000})) < 1e-6 and rec["stats"]["tris"] > 20
+        assert len(rec["stills"]) == 3 and all((p.dir / x).is_file() for x in rec["stills"]) and rec["notes"] == []
+        text = calls[0][-1]["text"]
+        assert calls[0][0]["text"] == "CONTEXT" and "TASK: WRITE ONE FREE 3D SCENE" in text and "THE KIT (S)" in text
+        assert "THE SCENE: s01" in text and "Elon[0.0] Musk[0.3] said[0.6] one[0.9]" in text and "Said just after it" in text
+        assert "none: do not use S.screen with a key." in text and "Write the program for this scene." in text
+        # Refused once (it throws): it goes back with the reason and the program, and the fixed one is saved.
+        calls.clear()
+        replies[:] = ["S.sky('day');\nS.nope(1);", SIMPLE.replace("#3b6fd1", "#2f9e6b")]
+        r = go(sid="s02")
+        assert len(calls) == 2 and "(fixed once after the check)" in r["message"], r["message"]
+        second = calls[1][-1]["text"]
+        assert "IT WAS REFUSED BY THE CHECK: The program stopped" in second and "S.nope(1);" in second and "return the whole program" in second
+        assert "#2f9e6b" in fs.scenes_of(xv.open_project(p.dir).data)["s02"]["code"]
+        # Refused twice: said plainly, with what was spent, and what was there stays.
+        calls.clear()
+        replies[:] = ["S.sky('studio');", "fetch('http://x');"]
+        try:
+            go(sid="s02")
+            raise AssertionError("saved a program that does not play")
+        except RuntimeError as e:
+            assert "could not be played, twice" in str(e) and "Nothing was changed" in str(e) and "network" in str(e), str(e)
+        assert "#2f9e6b" in fs.scenes_of(xv.open_project(p.dir).data)["s02"]["code"] and len(calls) == 2
+        # Notes on a scene that is there: Claude gets the program and the notes; the notes and the cost are kept.
+        calls.clear()
+        replies[:] = [SIMPLE.replace("'one founder', w: 5", "'one founder', w: 7")]
+        go(sid="s01", notes="Make the plate larger.")
+        third = calls[0][-1]["text"]
+        assert "THE PROGRAM AS IT IS NOW (A blue tower" in third and "THE USER'S NOTES: Make the plate larger." in third and "Write the program for this scene." not in third
+        rec2 = fs.scenes_of(xv.open_project(p.dir).data)["s01"]
+        assert "w: 7" in rec2["code"] and rec2["notes"] == ["Make the plate larger."] and abs(rec2["cost"] - 2 * r["cost"] / 1) < 0.2
+        assert rec2["cost"] > rec["cost"]
+        assert fs.remove_scene(p, "s01") and "s01" not in fs.scenes_of(xv.open_project(p.dir).data) and not fs.remove_scene(p, "s01")
+    finally:
+        xv.claude_call, xv._context_blocks = keep
+    print("ok    the scene writer: one call when the program plays; a refused program goes back once with the reason; "
+          "refused twice, nothing is saved; notes change a scene that is there")
+
+
 def check_files() -> None:
     for name in ("explainer_freescene.py", "static/explainer/freescene.js"):
         assert (ROOT / APPS[0] / name).read_bytes() == (ROOT / APPS[1] / name).read_bytes(), name
@@ -194,6 +294,7 @@ def main() -> None:
     check_lint()
     check_run()
     check_refused()
+    check_writer()
     check_files()
     print("PASS  free 3D scenes: the kit and the locked check")
 
