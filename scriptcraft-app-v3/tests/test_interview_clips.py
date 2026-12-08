@@ -93,6 +93,9 @@ def check_pieces() -> None:
 
 def check_route() -> None:
     import web_gui
+    # No ElevenLabs call from a test: the whole-sentences pass says it was not checked (tests/test_clip_sentences.py
+    # covers the pass itself, with a stand-in for Speech-to-Text).
+    web_gui._eleven_key = lambda: ""
     import test_video_slides as tv
     root = Path(tempfile.mkdtemp(prefix="iv-gui-"))
     title = "Interview route"
@@ -176,9 +179,12 @@ def check_route() -> None:
         xi.fetch_transcript = real_fetch
     q = xv.open_project(p.dir)
     bundle = xv.load_youtube(q.data)
-    assert [(u, s) for u, s in got] == [("https://www.youtube.com/watch?v=elonVID0001", (8.0, 19.0)),
-                                        ("https://www.youtube.com/watch?v=dwarkVID001", (4.0, 16.0))], got
-    assert sorted(v["section"] for v in bundle["videos"]) == [[4.0, 16.0], [8.0, 19.0]]
+    # (with room around each moment: 8 s before it, as far as the interview's start, and 15 s after it, for the
+    # whole-sentences pass; the clip is still the moment itself)
+    assert [(u, s) for u, s in got] == [("https://www.youtube.com/watch?v=elonVID0001", (0.0, 34.0)),
+                                        ("https://www.youtube.com/watch?v=dwarkVID001", (0.0, 31.0))], got
+    assert sorted(v["section"] for v in bundle["videos"]) == [[0.0, 31.0], [0.0, 34.0]]
+    assert sorted(v["want"] for v in bundle["videos"]) == [[4.0, 16.0], [8.0, 19.0]]
     on_slide = next(c2 for c2 in bundle["clips"] if c2.get("slide") == "s02")
     assert on_slide["status"] == "ready" and on_slide["place"] == "left" and abs(on_slide["seconds"] - 10.95) < 0.2, on_slide
     ins = xv.inserts_of(q.data)
@@ -195,7 +201,7 @@ def check_route() -> None:
     assert len(got) == 2, "nothing was downloaded again"
     b2 = xv.load_youtube(xv.open_project(p.dir).data)
     now = [c2 for c2 in b2["clips"] if c2.get("slide") == "s02"]
-    dwark = next(v["id"] for v in b2["videos"] if v["section"] == [4.0, 16.0])
+    dwark = next(v["id"] for v in b2["videos"] if v["section"] == [0.0, 31.0])
     assert len(now) == 1 and now[0]["video"] == dwark and now[0]["place"] == "left", now
     assert next(c2 for c2 in b2["clips"] if c2["id"] == on_slide["id"])["slide"] == "", "the clip it replaced is off the slide, still in the list"
     ins2 = xv.inserts_of(xv.open_project(p.dir).data)

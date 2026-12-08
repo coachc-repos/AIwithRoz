@@ -142,6 +142,44 @@ def _safe(msg: str, key: str) -> str:
     return msg.replace(key, "••••" + key[-4:]) if key and len(key) > 8 else msg
 
 
+def _stt(audio: Path, key: str, post: Callable, status: Optional[Callable], what: str = "the clip") -> tuple:
+    """(ElevenLabs' reply, the model) for an audio file. Raises ClipSceneError."""
+    last = ""
+    for model in STT_MODELS:
+        if status:
+            status(message=f"Transcribing {what} with ElevenLabs ({model})…")
+        with open(audio, "rb") as fh:
+            try:
+                resp = post(STT_URL, headers={"xi-api-key": key},
+                            data={"model_id": model, "timestamps_granularity": "word", "tag_audio_events": "false"},
+                            files={"file": ("clip.mp3", fh, "audio/mpeg")}, timeout=STT_TIMEOUT)
+            except Exception as e:
+                raise ClipSceneError(_safe(f"Could not reach ElevenLabs: {e}", key)) from e
+        code = getattr(resp, "status_code", 0)
+        if code == 200:
+            return resp.json(), model
+        body = (getattr(resp, "text", "") or "")[:300]
+        if code == 401:
+            raise ClipSceneError("ElevenLabs rejected the API key (401). Check it in 🔑 API Keys.")
+        if code in (402, 429) or "quota" in body.lower():
+            raise ClipSceneError("ElevenLabs says the account is out of credits or busy. Try again later.")
+        last = f"{code}: {_safe(body, key)}"
+        if code in (400, 404, 422) and "model" in body.lower():
+            continue          # this account does not have that model: try the next
+        break
+    raise ClipSceneError(f"ElevenLabs could not transcribe {what} ({last}).")
+
+
+def _to_mp3(src: Path, audio: Path, start: Optional[float] = None, end: Optional[float] = None) -> None:
+    span = (["-ss", f"{max(0.0, float(start)):.3f}"] if start is not None else []) + \
+           (["-to", f"{float(end):.3f}"] if end is not None else [])
+    r = subprocess.run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", *span, "-i", str(src), "-vn", "-ac", "1",
+                        "-ar", "16000", "-c:a", "libmp3lame", "-b:a", "64k", str(audio)],
+                       capture_output=True, text=True)
+    if r.returncode != 0 or not audio.is_file() or audio.stat().st_size < 200:
+        raise ClipSceneError("The clip has no sound to transcribe.")
+
+
 def transcribe(project, clip: dict, key: str, *, post: Optional[Callable] = None,
                status: Optional[Callable] = None) -> list:
     """Word times for the clip's sound (cached). Raises ClipSceneError."""
@@ -158,42 +196,51 @@ def transcribe(project, clip: dict, key: str, *, post: Optional[Callable] = None
         post = requests.post
     with tempfile.TemporaryDirectory(prefix="xv-stt-") as tmp:
         audio = Path(tmp) / "clip.mp3"
-        r = subprocess.run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-i", str(src), "-vn", "-ac", "1",
-                            "-ar", "16000", "-c:a", "libmp3lame", "-b:a", "64k", str(audio)],
-                           capture_output=True, text=True)
-        if r.returncode != 0 or not audio.is_file() or audio.stat().st_size < 200:
-            raise ClipSceneError("The clip has no sound to transcribe.")
-        last = ""
-        for model in STT_MODELS:
-            if status:
-                status(message=f"Transcribing the clip with ElevenLabs ({model})…")
-            with open(audio, "rb") as fh:
-                try:
-                    resp = post(STT_URL, headers={"xi-api-key": key},
-                                data={"model_id": model, "timestamps_granularity": "word", "tag_audio_events": "false"},
-                                files={"file": ("clip.mp3", fh, "audio/mpeg")}, timeout=STT_TIMEOUT)
-                except Exception as e:
-                    raise ClipSceneError(_safe(f"Could not reach ElevenLabs: {e}", key)) from e
-            code = getattr(resp, "status_code", 0)
-            if code == 200:
-                data = resp.json()
-                words = words_from_reply(data)
-                f = _words_file(project, clip)
-                f.parent.mkdir(parents=True, exist_ok=True)
-                f.write_text(json.dumps({"words": words, "text": data.get("text") or "", "model": model,
-                                         "language": data.get("language_code") or "", "at": time.time()},
-                                        ensure_ascii=False), encoding="utf-8")
-                return words
-            body = (getattr(resp, "text", "") or "")[:300]
-            if code == 401:
-                raise ClipSceneError("ElevenLabs rejected the API key (401). Check it in 🔑 API Keys.")
-            if code in (402, 429) or "quota" in body.lower():
-                raise ClipSceneError("ElevenLabs says the account is out of credits or busy. Try again later.")
-            last = f"{code}: {_safe(body, key)}"
-            if code in (400, 404, 422) and "model" in body.lower():
-                continue          # this account does not have that model: try the next
-            break
-        raise ClipSceneError(f"ElevenLabs could not transcribe the clip ({last}).")
+        _to_mp3(src, audio)
+        data, model = _stt(audio, key, post, status)
+    words = words_from_reply(data)
+    f = _words_file(project, clip)
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(json.dumps({"words": words, "text": data.get("text") or "", "model": model,
+                             "language": data.get("language_code") or "", "at": time.time()},
+                            ensure_ascii=False), encoding="utf-8")
+    return words
+
+
+def transcribe_range(src: Path, key: str, start: float, end: float, *, cache_dir: Optional[Path] = None,
+                     post: Optional[Callable] = None, status: Optional[Callable] = None) -> list:
+    """Word times (seconds in `src`, punctuation kept) for src's sound from `start` to `end`: the ✂️ whole-sentences
+    pass hears a clip with room on each side. Cached in `cache_dir` by the file and the stretch. Raises
+    ClipSceneError."""
+    src = Path(src)
+    try:
+        st = src.stat()
+    except OSError:
+        raise ClipSceneError("The video file is missing. Download it again.")
+    cache = None
+    if cache_dir is not None:
+        name = re.sub(r"[^A-Za-z0-9_-]", "", src.stem)[:40]
+        cache = Path(cache_dir) / f"{name}_{st.st_size}_{int(st.st_mtime)}_{start:.2f}_{end:.2f}.json"
+        if cache.is_file():
+            try:
+                return json.loads(cache.read_text(encoding="utf-8")).get("words") or []
+            except (OSError, ValueError):
+                pass
+    if not key:
+        raise ClipSceneError("Add your ElevenLabs API key in 🔑 API Keys: it hears the clip to find whole sentences.")
+    if post is None:
+        import requests
+        post = requests.post
+    with tempfile.TemporaryDirectory(prefix="xv-stt-") as tmp:
+        audio = Path(tmp) / "range.mp3"
+        _to_mp3(src, audio, start, end)
+        data, model = _stt(audio, key, post, status, "the stretch around the clip")
+    words = [{**w, "start": round(w["start"] + start, 3), "end": round(w["end"] + start, 3)} for w in words_from_reply(data)]
+    if cache is not None:
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        cache.write_text(json.dumps({"words": words, "model": model, "at": time.time()}, ensure_ascii=False),
+                         encoding="utf-8")
+    return words
 
 
 def transcript_lines(words: list, per: int = 9) -> str:

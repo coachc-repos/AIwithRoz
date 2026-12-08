@@ -13795,6 +13795,16 @@ def explainer_youtube(pid):
             _xv.yt_update_clip(p, (data.get("id") or "").strip(), volume=db)
         elif action == "level":      # as loud as the narration
             _xv.yt_match_volume(p, (data.get("id") or "").strip())
+        elif action == "sentences":  # ✂️ the whole-sentences pass on one clip (in the background)
+            _xv_sentence_fit_bg(p, [(data.get("id") or "").strip()])
+        elif action == "sentences_all":   # ... on every clip with sound in the video that is not checked yet
+            used = {v.get("clip") for v in _xv.inserts_of(p.data)}
+            ids = [c["id"] for c in _xv.load_youtube(p.data)["clips"]
+                   if c.get("status") == "ready" and c.get("has_audio", True) and (c.get("slide") or c["id"] in used)
+                   and not (c.get("sentences") or {}).get("ok") and (c.get("sentences") or {}).get("state") != "working"]
+            if not ids:
+                return jsonify({"success": False, "error": "Every clip in the video is already cut on whole sentences."}), 400
+            _xv_sentence_fit_bg(p, ids)
         elif action == "widen":      # an interview moment: more of it before and / or after
             _xv_widen_section(p, (data.get("video") or "").strip(), data.get("before") or 0, data.get("after") or 0)
         elif action == "place":
@@ -14531,6 +14541,96 @@ def _xv_widen_section(p, video_id: str, before, after) -> None:
     threading.Thread(target=work, name="widen-section", daemon=True).start()
 
 
+def _xv_widen_now(p, video_id: str, before: float, after: float) -> bool:
+    """A wider stretch of an interview moment, downloaded now (the whole-sentences pass needs room around its
+    clip). False when it could not be had (the old stretch stays)."""
+    plan = _xv.yt_widen_begin(p, video_id, before, after)
+    tmp = p.dir / (plan["file"] + ".wide.mp4")
+    try:
+        info = _xv.yt_download(plan["url"], tmp, video_id=video_id, section=tuple(plan["section"]))
+        vid_rec = next((v for v in _xv.load_youtube(p.data)["videos"] if v.get("id") == video_id), {})
+        info["title"] = vid_rec.get("title") or info.get("title") or ""
+        _xv.yt_widen_finish(p, video_id, tmp, info, plan)
+        return True
+    except Exception as e:  # noqa: BLE001 - the pass goes on with what is there
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
+        _xv.yt_widen_failed(p, video_id, str(e))
+        logger.warning("⚠️ Could not get more of the interview for whole sentences: %s", e)
+        return False
+
+
+def _xv_sentence_fit(p, clip_id: str, *, post=None) -> dict:
+    """✂️ Second pass on a clip (user, 2026-12-08: "do a second pass to make sure that clip doesn't cut mid
+    sentence"): hear it with room on each side (ElevenLabs Speech-to-Text) and cut it again from the start of
+    its first sentence to the end of its last. An interview moment downloaded as a stretch that is too tight
+    gets more of the interview first. Returns the clip's "sentences" record (never raises for a missing key,
+    no sound or no sentence ends: the record says why)."""
+    import explainer_clipscene as _xc
+    key = _eleven_key()
+    if not key:
+        return _xv.yt_set_sentences(p, clip_id, {"ok": False, "why": (
+            "not checked: add your ElevenLabs API key in 🔑 API Keys (it hears the clip to find whole sentences)")})
+
+    def find():
+        bundle = _xv.load_youtube(p.data)
+        c = next((x for x in bundle["clips"] if x.get("id") == clip_id), None)
+        if c is None:
+            raise _xv.YoutubeError("That clip is no longer in the list.")
+        return c, next((v for v in bundle["videos"] if v.get("id") == c.get("video")), None) or {}
+    clip, video = find()
+    if not clip.get("has_audio", True) or not video.get("has_audio", True):
+        return _xv.yt_set_sentences(p, clip_id, {"ok": False, "why": "not checked: the clip has no sound"})
+    if not video.get("file") or not (p.dir / video["file"]).is_file():
+        return _xv.yt_set_sentences(p, clip_id, {"ok": False, "why": "not checked: the video file is missing"})
+    secs = float(video.get("seconds") or 0)
+    sec = video.get("section")
+    if isinstance(sec, list) and len(sec) == 2 and video.get("url"):
+        before = max(0.0, _xv.SENTENCE_PAD_HEAD - float(clip["start"])) if float(sec[0]) > 0.5 else 0.0
+        after = max(0.0, _xv.SENTENCE_PAD_TAIL - (secs - float(clip["end"])))
+        if before > 1.0 or after > 1.0:
+            _xv_widen_now(p, video["id"], round(before, 2), round(after, 2))
+            clip, video = find()
+            secs, sec = float(video.get("seconds") or 0), video.get("section")
+    a, b = float(clip["start"]), float(clip["end"])
+    lo = max(0.0, a - _xv.SENTENCE_PAD_HEAD)
+    hi = min(secs, b + _xv.SENTENCE_PAD_TAIL) if secs else b + _xv.SENTENCE_PAD_TAIL
+    try:
+        words = _xc.transcribe_range(p.dir / video["file"], key, lo, hi, cache_dir=p.dir / "working" / "clipwords",
+                                     post=post)
+    except _xc.ClipSceneError as e:
+        return _xv.yt_set_sentences(p, clip_id, {"ok": False, "why": "not checked: " + _redact_secret(str(e), key)})
+    # The very start of the video: a section from 0, or a whole download / upload.
+    true_start = lo < 0.3 and (not isinstance(sec, list) or float(sec[0]) < 0.5)
+    fit = _xv.fit_to_sentences(words, a, b, secs or hi, heard_from=lo, true_start=true_start)
+    if fit.get("ok") and (abs(fit["start"] - a) > 0.04 or abs(fit["end"] - b) > 0.04):
+        _xv.yt_update_clip(p, clip_id, start=f"{fit['start']:.3f}", end=f"{fit['end']:.3f}")
+    if fit.get("ok"):
+        _xv_log(f"✂️ {clip.get('label') or clip_id}: whole sentences, {_xv.fmt_secs(fit['start'])}–{_xv.fmt_secs(fit['end'])}"
+                f" (start {fit['moved_start']:+.1f} s, end {fit['moved_end']:+.1f} s)")
+    return _xv.yt_set_sentences(p, clip_id, fit)
+
+
+def _xv_sentence_fit_bg(p, clip_ids: list) -> None:
+    """The whole-sentences pass on these clips, one after another, in the background (the page polls)."""
+    for cid in clip_ids:
+        _xv.yt_set_sentences(p, cid, {"state": "working"})
+
+    def work():
+        for cid in clip_ids:
+            try:
+                _xv_sentence_fit(p, cid)
+            except Exception as e:  # noqa: BLE001 - shown on the clip
+                logger.error("❌ Whole-sentences pass failed for %s: %s", cid, e)
+                try:
+                    _xv.yt_set_sentences(p, cid, {"ok": False, "why": "not checked: " + str(e)[:200]})
+                except Exception:  # noqa: BLE001 - the clip may be gone
+                    pass
+    threading.Thread(target=work, name="sentence-fit", daemon=True).start()
+
+
 _XV_IV_WANT: dict = {}        # (project folder, video id) -> (slide, mode, place): where a moment still downloading goes when it is cut
 
 
@@ -14552,6 +14652,10 @@ def _xv_interview_place(p, vid: str, slide: str, mode: str, place: str, label: s
         if got:
             return got
         secs = max(1.0, float(video.get("seconds") or 0) or 1.0)
+        want = video.get("fit") or video.get("want")
+        if isinstance(want, list) and len(want) == 2:
+            return _xv.yt_add_clip(p, vid, f"{float(want[0]):.3f}", f"{min(float(want[1]), secs - 0.05):.3f}",
+                                   label=label or video.get("title") or "")
         return _xv.yt_add_clip(p, vid, "0", f"{secs - 0.05:.2f}", label=label or video.get("title") or "")
 
     if mode == "after":
@@ -14580,7 +14684,9 @@ def _xv_interview_clip(p, yt_id: str, start: float, end: float, slide: str, mode
     downloaded: it is in the video now) or "there" (it is already where it was asked)."""
     import explainer_interviews as _xi
     url = _xi.watch_url(yt_id)
-    rec, created = _xv.yt_begin_section(p, url, start, end, label)
+    # With room around it (the second pass finds where its first sentence starts and its last one ends).
+    pad0 = min(float(start), _xv.SENTENCE_PAD_HEAD)
+    rec, created = _xv.yt_begin_section(p, url, float(start) - pad0, float(end) + _xv.SENTENCE_PAD_TAIL, label)
     vid = rec["id"]
     key = (str(p.dir.resolve()), vid)
     if known is None:
@@ -14605,10 +14711,21 @@ def _xv_interview_clip(p, yt_id: str, start: float, end: float, slide: str, mode
         try:
             def progress(frac, msg):
                 _xv.yt_update_video(p, vid, progress=round(frac, 3), message=msg)
-            info = _xv.yt_download(url, p.dir / rec["file"], on_progress=progress, video_id=vid, section=(start, end))
+            info = _xv.yt_download(url, p.dir / rec["file"], on_progress=progress, video_id=vid,
+                                   section=tuple(rec.get("section") or (start, end)))
             info["title"] = label or info.get("title") or ""
             _xv.yt_finish_video(p, vid, info)
-            _xv.yt_add_clip(p, vid, "0", f"{max(1.0, float(info.get('seconds') or (end - start))) - 0.05:.2f}", label=label)
+            got = max(1.0, float(info.get("seconds") or (end - start + pad0)))
+            want = [round(pad0, 3), round(min(pad0 + float(end) - float(start), got - 0.05), 3)]
+            _xv.yt_update_video(p, vid, want=want)
+            clip = _xv.yt_add_clip(p, vid, f"{want[0]:.3f}", f"{want[1]:.3f}", label=label)
+            # ✂️ The second pass: whole sentences (the clip is cut again on them).
+            _xv.yt_update_video(p, vid, message="✂️ Hearing the clip for whole sentences…")
+            fit = _xv_sentence_fit(p, clip["id"])
+            if (fit.get("sentences") or {}).get("ok"):
+                done = next((c for c in _xv.load_youtube(p.data)["clips"] if c.get("id") == clip["id"]), None)
+                if done:
+                    _xv.yt_update_video(p, vid, fit=[float(done["start"]), float(done["end"])])
             # Where the last click asked for it (a second click while it downloaded may have changed it).
             w_slide, w_mode, w_place = _XV_IV_WANT.pop(key, (slide, mode, place))
             now_known = {m["id"] for m in p.compile().get("slides") or []}

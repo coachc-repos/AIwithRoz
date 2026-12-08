@@ -1899,6 +1899,111 @@ def yt_widen_failed(project: "Project", video_id: str, error: str) -> None:
                     error=("Could not get more: " + str(error))[:300])
 
 
+# ---------------------------------------------------------------------------------------------
+# ✂️ Whole sentences (user, 2026-12-08: "the video clips are sometimes ending mid sentence -- be much more
+# diligent on what clip ranges are being used -- do a second pass to make sure that clip doesn't cut mid
+# sentence"). The Clips finder picks a moment from caption lines about 15 s apart, so its start and end can
+# land inside a sentence. The second pass hears the clip with room on each side (ElevenLabs Speech-to-Text:
+# each word's time, with its punctuation) and cuts it again from the first word of its first sentence to the
+# last word of its last one: a sentence it ends in is finished (up to SENTENCE_MAX long), else it ends where
+# the sentence before ended.
+SENTENCE_PAD_HEAD = 8.0     # seconds heard before the clip (where its first sentence starts)
+SENTENCE_PAD_TAIL = 15.0    # ... and after it (where its last sentence finishes)
+SENTENCE_LEAD = 0.12        # the cut before the first word (less in a short breath)
+SENTENCE_TAIL = 0.35        # ... and after the last word
+SENTENCE_MAX = 60.0         # a clip grows to finish its sentence up to this long
+SENTENCE_MIN = 4.0
+_WORD_SENT_END = re.compile(r"[.!?…][\"'”’)\]]*$")
+# Words with a full stop that do not end a sentence (titles, initials, U.S., e.g.).
+_NOT_SENT_END = re.compile(r"^(?:mr|mrs|ms|dr|prof|st|vs|etc|inc|ltd|jr|sr|no|e\.g|i\.e|u\.s|u\.k|[a-z])\.$", re.I)
+
+
+def speech_sentences(words: list) -> list:
+    """Sentences from word times with punctuation: [{start, end, text, closed}] (the last one may run on past
+    the words heard: closed False)."""
+    out, cur = [], []
+
+    def close(closed: bool) -> None:
+        out.append({"start": float(cur[0]["start"]), "end": float(cur[-1]["end"]), "closed": closed,
+                    "text": " ".join(str(w.get("text") or "").strip() for w in cur)})
+
+    for w in words or []:
+        t = str(w.get("text") or "").strip()
+        try:
+            float(w["start"]), float(w["end"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if not t:
+            continue
+        cur.append(w)
+        if _WORD_SENT_END.search(t) and not _NOT_SENT_END.match(t.strip("\"'”’)]")):
+            close(True)
+            cur = []
+    if cur:
+        close(False)
+    return out
+
+
+def fit_to_sentences(words: list, a: float, b: float, length: float, *, heard_from: float = 0.0,
+                     true_start: bool = False) -> dict:
+    """Where a clip [a, b] (seconds in the same file as `words`) is cut so it holds whole sentences:
+    {"ok": True, "start", "end", "moved_start", "moved_end", "first", "last"} or {"ok": False, "why"}.
+    `heard_from`: where the words heard begin; `true_start`: that is the very start of the video, so a sentence
+    there begins there (else one running in from before is not taken: its start was not heard)."""
+    sents = speech_sentences(words)
+    if not sents:
+        return {"ok": False, "why": "no speech was heard around the clip"}
+    if not any(x["closed"] for x in sents):
+        return {"ok": False, "why": "the speech-to-text gave no sentence ends"}
+    i0 = next((i for i, x in enumerate(sents) if x["end"] > a + 0.2), None)
+    if i0 is None:
+        return {"ok": False, "why": "nothing is said after the clip's start"}
+    # The first sentence heard may have begun before what was heard (no pause before it): start at the next one.
+    if (i0 == 0 and not (true_start and heard_from < 0.3) and sents[0]["start"] - heard_from < 0.6
+            and len(sents) > 1 and sents[1]["start"] < b):
+        i0 = 1
+    i1 = next((i for i, x in enumerate(sents) if x["end"] >= b - 0.25), len(sents) - 1)
+    i1 = max(i1, i0)
+    if not sents[i1]["closed"]:
+        # It goes on past what could be heard: end where the sentence before it ended.
+        done = [i for i in range(i0, i1) if sents[i]["closed"]]
+        if not done:
+            return {"ok": False, "why": "its sentence goes on past the part of the video that could be downloaded"}
+        i1 = done[-1]
+    start = sents[i0]["start"]
+    while i1 > i0 and sents[i1]["end"] - start > SENTENCE_MAX and sents[i1 - 1]["closed"]:
+        i1 -= 1                                    # finishing it would be too long: end on the sentence before
+    while sents[i1]["end"] - start < SENTENCE_MIN and i1 + 1 < len(sents) and sents[i1 + 1]["closed"]:
+        i1 += 1                                    # too short to show: take the next sentence too
+    end = sents[i1]["end"]
+    before = [float(w["end"]) for w in words if float(w["start"]) < start - 0.001]
+    after = [float(w["start"]) for w in words if float(w["start"]) > end - 0.001 and float(w["end"]) > end + 0.001]
+    cut0 = start - SENTENCE_LEAD
+    if before:
+        cut0 = max(cut0, start - max(0.03, (start - max(before)) * 0.6))
+    cut1 = end + SENTENCE_TAIL
+    if after:
+        cut1 = min(cut1, end + max(0.05, (min(after) - end) * 0.6))
+    cut0, cut1 = max(0.0, cut0), min(float(length), cut1) if length else cut1
+    return {"ok": True, "start": round(cut0, 3), "end": round(cut1, 3), "moved_start": round(cut0 - a, 2),
+            "moved_end": round(cut1 - b, 2), "first": sents[i0]["text"][:90], "last": sents[i1]["text"][-90:]}
+
+
+def yt_set_sentences(project: "Project", clip_id: str, info: dict) -> dict:
+    """Keep what the whole-sentences pass found on the clip (the page shows it): {"state": "working"} while
+    it runs, then {"ok", "moved_start", "moved_end", "first", "last"} or {"ok": False, "why"}."""
+    rec = {k: info[k] for k in ("state", "ok", "moved_start", "moved_end", "first", "last", "why") if k in info}
+    rec["at"] = round(time.time(), 1)
+
+    def edit(bundle, _id=clip_id):
+        cur = next((c for c in bundle["clips"] if c.get("id") == _id), None)
+        if cur is None:
+            raise YoutubeError("That clip is no longer in the list.")
+        cur["sentences"] = rec
+        return dict(cur)
+    return _yt_mutate(project, edit)
+
+
 def yt_set_audio(project: "Project", clip_id: str, mode: str) -> dict:
     if mode not in YT_AUDIO_MODES:
         raise YoutubeError("Audio must be mute (keep narration), clip audio only, or mix.")
@@ -2373,6 +2478,8 @@ def yt_public(project: "Project") -> dict:
                       # Highlighted passages of a recorded page: it plays a copy made for its spot, so a new zoom
                       # loads the preview again (the 🔍 slider moves any other clip in the preview live).
                       "passages": len(clip_reads_of(c)),
+                      # ✂️ What the whole-sentences pass found (None: not checked yet).
+                      "sentences": c.get("sentences") or None,
                       "ready": bool(rel) and (project.dir / rel).is_file() and c.get("status") == "ready"})
     return {"videos": videos, "clips": clips, "timing": CLIP_TIMING_NOTE}
 

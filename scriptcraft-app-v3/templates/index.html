@@ -4382,6 +4382,10 @@
                 #explainerModal .xv-sctl .xv-pcell button.xv-btn { height:28px; padding:0 9px; }
                 #explainerModal .xv-scue { color:#fbbf24; margin:2px 0 4px; }
                 #explainerModal .xv-swait { color:#93c5fd; margin:2px 0 4px; font-size:0.95em; }
+                #explainerModal .xv-sent { margin:4px 0; font-size:0.92em; color:#94a3b8; display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
+                #explainerModal .xv-sent.ok { color:#34d399; }
+                #explainerModal .xv-sent.no { color:#fbbf24; }
+                #explainerModal .xv-sent.work { color:#93c5fd; }
                 #explainerModal .xv-slide:hover { background:#111b2e; }
                 #explainerModal .xv-slide.cur { border-color:#f59e0b; background:#1a1608; }
                 /* 🙈 a hidden scene: still in the list (to show it again), not in the video */
@@ -14115,7 +14119,7 @@ Thank you for watching!`;
             const prev = _xv.state;
             _xv.state = d;
             _xvRenderState(prev);
-            const downloading = ((d.youtube || {}).videos || []).some(v => v.status === 'downloading');
+            const downloading = _xvClipWork(d.youtube);
             const running = (d.job && d.job.status === 'running') || downloading;
             if (running && !_xv.poll) _xv.poll = setInterval(xvRefresh, 2000);
             if (!running && _xv.poll) { clearInterval(_xv.poll); _xv.poll = null; }
@@ -14131,7 +14135,7 @@ Thank you for watching!`;
             // Keep checking while a job runs or a video downloads, however it was
             // started. (The look test once started a job without this, so the page
             // showed it running forever and the Clips buttons stayed greyed out.)
-            const fetching = ((s.youtube || {}).videos || []).some(v => v.status === 'downloading');
+            const fetching = _xvClipWork(s.youtube);
             if ((running || fetching) && _xv.pid && !_xv.poll) _xv.poll = setInterval(xvRefresh, 2000);
             const cost = (s.usage || {}).cost;
             document.getElementById('xvCost').textContent = cost ? 'Claude so far: $' + cost.toFixed(2) : '';
@@ -15241,7 +15245,7 @@ Thank you for watching!`;
             _xv.state = Object.assign(_xv.state || {}, d);
             _xv.clipKey = '';
             _xvRenderState(_xv.state);
-            const downloading = ((d.youtube || {}).videos || []).some(v => v.status === 'downloading');
+            const downloading = _xvClipWork(d.youtube);
             if (downloading && !_xv.poll) _xv.poll = setInterval(xvRefresh, 2000);
             return d;
         }
@@ -15394,6 +15398,35 @@ Thank you for watching!`;
         const _XV_AUDIO = [['mute', '🔇', 'Muted: only the narration plays over this clip'],
                            ['mix', '🔉', 'Clip sound quietly under the narration'],
                            ['clip', '🔊', 'Clip sound only: the narration is silent while the clip plays']];
+        // A download, or a clip being heard for whole sentences: the page keeps checking until it is done.
+        function _xvClipWork(yt) {
+            yt = yt || {};
+            return (yt.videos || []).some(v => v.status === 'downloading') || (yt.clips || []).some(c => (c.sentences || {}).state === 'working');
+        }
+        // ✂️ Whole sentences (user, 2026-12-08: "the video clips are sometimes ending mid sentence -- be much more
+        // diligent on what clip ranges are being used -- do a second pass"): what the second pass found on a clip,
+        // or the button that runs it. A new interview moment gets it by itself.
+        function _xvSentLine(c, dis) {
+            if (!c || c.has_audio === false || !_xvIsClip(c)) return '';
+            const s = c.sentences || null, cid = _xvEsc(c.id);
+            const btn = (label, tip) => '<button class="xv-btn small" data-yt-work title="' + tip + '"' + dis
+                + ' onclick="event.stopPropagation(); xvClipSentences(\'' + cid + '\')">' + label + '</button>';
+            if (s && s.state === 'working') return '<div class="xv-sent work"><span class="xv-spin"></span>✂️ Hearing the clip to cut it on whole sentences…</div>';
+            if (s && s.ok) {
+                const mv = (x, w) => Math.abs(+x || 0) >= 0.05 ? w + ' ' + (x > 0 ? '+' : '') + (+x).toFixed(1) + ' s' : '';
+                const moved = [mv(s.moved_start, 'start'), mv(s.moved_end, 'end')].filter(Boolean).join(', ');
+                const last = String(s.last || '');
+                return '<div class="xv-sent ok" title="' + _xvEsc('Starts: ' + (s.first || '') + '\nEnds: ' + last) + '">✂️ Whole sentences'
+                    + (moved ? ' (' + moved + ')' : ' (it already was)') + (last ? ': ends on “' + _xvEsc(last.length > 60 ? '…' + last.slice(-60) : last) + '”' : '') + '</div>';
+            }
+            if (s && s.why) return '<div class="xv-sent no">⚠️ Whole sentences ' + _xvEsc(s.why) + ' ' + btn('✂️ Try again', 'Hear the clip again and cut it on whole sentences') + '</div>';
+            return '<div class="xv-sent">' + btn('✂️ Whole sentences', 'Hear the clip (ElevenLabs Speech-to-Text, a cent or two) and cut it again from the start of its first sentence to the end of its last, so it never stops mid-sentence') + '</div>';
+        }
+        async function xvClipSentences(id) { await _xvYt({ action: 'sentences', id: id }); }
+        async function xvClipSentencesAll() {
+            const d = await _xvYt({ action: 'sentences_all' });
+            if (d && d.success) _xvStatus('✂️ Hearing the clips in the video to cut each on whole sentences…', '#93c5fd');
+        }
         function _xvClipRow(c, slides, dis, editing) {
             const on = slides.find(m => m.id === c.slide);
             const place = (_XV_CLIP_PLACES.find(p => p[0] === (c.place || 'right')) || [0, ''])[1];
@@ -15419,7 +15452,7 @@ Thank you for watching!`;
                 + '<div style="min-width:0;"><input class="xv-input lab" value="' + _xvEsc(c.label || '') + '" placeholder="Clip name"' + dis
                 + ' onkeydown="if (event.key===\'Enter\') this.blur()" onchange="xvClipRename(\'' + _xvEsc(c.id) + '\', this.value)">'
                 + '<div class="meta">' + _xvFmtD(c.start) + ' → ' + _xvFmtD(c.end) + ' · ' + (+c.seconds || 0).toFixed(1) + ' s' + (c.has_audio ? '' : ' · no sound') + '</div>'
-                + '<div class="where">' + where + '</div>'
+                + '<div class="where">' + where + '</div>' + _xvSentLine(c, dis)
                 + '<div class="btns">' + seg + volBox
                 + '<button class="xv-btn small" data-yt-work title="Move the markers above to this clip and change it"' + dis + ' onclick="xvClipTrim(\'' + _xvEsc(c.video) + '\', \'' + _xvEsc(c.id) + '\')">✏️ Trim</button>'
                 + '<button class="xv-btn small del" title="Delete this clip (asks first)"' + dis + ' onclick="xvClipDelete(\'' + _xvEsc(c.id) + '\')">🗑️ Delete</button></div>'
@@ -15811,7 +15844,7 @@ Thank you for watching!`;
                 if (typeof _xvRenderClips === 'function') _xvRenderClips();
                 // The page follows the download, so the slide shows the clip when it is cut (before, nothing
                 // on the page changed until it was loaded again).
-                const downloading = (r.youtube.videos || []).some(v => v.status === 'downloading');
+                const downloading = _xvClipWork(r.youtube);
                 if (downloading && !_xv.poll) _xv.poll = setInterval(xvRefresh, 2000);
                 else if (r.clip_state === 'placed') xvRefresh();
             }
@@ -16081,6 +16114,14 @@ Thank you for watching!`;
                         return '<div class="xv-cue"><a href="#" style="white-space:nowrap;" onclick="xvTab(\'slides\'); xvGoSlide(\'' + _xvEsc(c.slide) + '\'); return false;">' + _xvEsc(c.slide) + (m ? ' · ' + _xvFmt(m.t0) : '') + '</a>'
                             + '<span style="color:#cbd5e1;">' + _xvEsc(c.note || 'A demo or video') + '</span></div>';
                     }).join('') + '</div>';
+            }
+            const usedIds = new Set(((s.inserts || []).map(v => v.clip)).concat(clips.filter(c => c.slide).map(c => c.id)));
+            const unchecked = clips.filter(c => usedIds.has(c.id) && c.has_audio !== false && c.status === 'ready' && !(c.sentences || {}).ok && (c.sentences || {}).state !== 'working');
+            if (unchecked.length) {
+                html += '<div class="xv-item"><span class="xv-label">✂️ Whole sentences</span><div style="color:#94a3b8; font-size:0.92em; margin:2px 0 6px;">'
+                    + unchecked.length + ' clip' + (unchecked.length === 1 ? '' : 's') + ' in the video ' + (unchecked.length === 1 ? 'is' : 'are') + ' not checked yet, so '
+                    + (unchecked.length === 1 ? 'it' : 'they') + ' may start or stop mid-sentence. Each is heard (ElevenLabs Speech-to-Text, a cent or two) and cut again on whole sentences.</div>'
+                    + '<button class="xv-btn" data-yt-work' + dis + ' onclick="xvClipSentencesAll()">✂️ Check ' + (unchecked.length === 1 ? 'it' : 'all ' + unchecked.length) + '</button></div>';
             }
             videos.forEach(v => { html += _xvVideoGroup(v, clips.filter(c => c.video === v.id && _xvIsClip(c)), slides, dis); });
             if (!videos.length) html += '<div style="color:#64748b; font-size:0.8em; padding:4px 2px 10px;">No videos yet.</div>';
@@ -16778,15 +16819,16 @@ Thank you for watching!`;
                 const zclip = vs0 ? _xvYtClips().find(c => c.id === vs0.clip)
                     : _xvYtClips().find(c => c.slide === m.id && _xvIsClip(c) && (c.status === 'ready' || c.ready));
                 const zoomCells = zclip ? _xvClipZoomSelect(zclip, running, m.id) + (vs0 ? '' : _xvClipSoundCell(zclip, running)) : '';
+                const sentLine = zclip && (vs0 || (zclip.audio || 'mute') !== 'mute') ? _xvSentLine(zclip, running ? ' disabled' : '') : '';
                 // A video slide or a new slide can have one more after it (user, 2026-12-04: "add a slide after the video
                 // clip at the very beginning so I can add a small script to comment about the video that just played
                 // and ... also add the presenter there"): the same two controls every slide has.
                 if (m.kind === 'video' || m.new_slide) return '<div class="xv-sctl">' + _xvArrangeCell(m, running) + _xvInsertCells(m, running) + zoomCells
-                    + _xvInsertAddCell(m, running) + '</div>'
+                    + _xvInsertAddCell(m, running) + '</div>' + sentLine
                     + (_xv.arrangeOpen === m.id ? _xvArrangePanel(m, running) : '');
                 // 📐 Arrange holds the presenter's and the clip's spots (and the picture's and the slide's).
                 const cells = [_xvArrangeCell(m, running), _xv3dPickCell(m, running), _xvGrainCell(m, running), _xvClipSelect(m.id, running), zoomCells, _xvClipSceneCell(m, running), _xvArticleSelect(m.id, running), emBox(m), _xvPhotoCells(m, running), _xvPictureCell(m, running), _xvInsertAddCell(m, running)].filter(Boolean);
-                return (cells.length ? '<div class="xv-sctl">' + cells.join('') + '</div>' : '')
+                return (cells.length ? '<div class="xv-sctl">' + cells.join('') + '</div>' : '') + sentLine
                     + (_xv.arrangeOpen === m.id ? _xvArrangePanel(m, running) : '');
             };
             // ⏸ Put after a slide that stops mid-sentence, a video slide waits for the end of that sentence
@@ -18266,7 +18308,8 @@ Thank you for watching!`;
             }
             host.classList.add('xv-pl', marks ? 'marks' : compact ? 'compact' : 'plain');
             const ib = (act, title) => '<button type="button" class="pb" data-act="' + act + '" title="' + title + '" aria-label="' + title + '">' + _XV_ICO[act] + '</button>';
-            const btns = ib('play', 'Play (space)') + ib('stop', marks ? 'Stop: back to the Start marker' : 'Stop: back to the beginning');
+            const btns = ib('play', marks ? 'Play (space): stops on the End marker, so you hear the word it ends on; play again to go on past it' : 'Play (space)')
+                + ib('stop', marks ? 'Stop: back to the Start marker' : 'Stop: back to the beginning');
             const trk = '<div class="trk" tabindex="0" data-trk title="' + (marks
                     ? 'Drag on the strip to scrub. Drag a marker by its square grip or its time flag. Arrow keys move the last marker you touched by 0.1 s (Shift: 1 s, Option/Alt: one frame). + and − zoom; ⌘/Ctrl + scroll or a pinch zooms where you point; scroll sideways to move along.'
                     : 'Drag to scrub') + '">'
@@ -18403,7 +18446,7 @@ Thank you for watching!`;
                 if (shownPaused !== video.paused) {
                     shownPaused = video.paused;
                     playBtn.innerHTML = video.paused ? _XV_ICO.play : _XV_ICO.pause;
-                    playBtn.title = video.paused ? 'Play (space)' : 'Pause (space)';
+                    playBtn.title = video.paused ? (marks ? 'Play (space): stops on the End marker, so you hear the word it ends on; play again to go on past it' : 'Play (space)') : 'Pause (space)';
                     playBtn.setAttribute('aria-label', playBtn.title);
                 }
             };
@@ -18433,9 +18476,25 @@ Thank you for watching!`;
                 seek(which === 'a' ? st.a : st.b);
             };
             const changed = () => { if (opts.onMarks) opts.onMarks(st.a, st.b); };
+            // Playing up to the End marker stops ON it (user, 2026-12-08: "make sure the player stops when it hit the
+            // end of a clip that you marked - you have to hit play again to continue outside of it - when making a
+            // clip I need to hear what word it ends on"). Play again from there goes on past it. A jump past the
+            // marker while it plays (a scrub) lets it play on.
+            let stopAt = null;
             const tick = () => {
                 if (video.paused) { paint(); return; }
                 st.t = video.currentTime || 0;
+                if (stopAt !== null) {
+                    if (st.t > stopAt + 0.25) stopAt = null;
+                    else if (st.t >= stopAt - 0.012) {
+                        video.pause();
+                        st.t = stopAt;
+                        stopAt = null;
+                        try { video.currentTime = st.t; } catch (e) {}
+                        paint();
+                        return;
+                    }
+                }
                 if (st.zoom && !drag) reveal(st.t, 0.1);   // zoomed in, the strip pages along with the playhead
                 paint();
                 requestAnimationFrame(tick);
@@ -18443,8 +18502,9 @@ Thank you for watching!`;
             const toggle = () => {
                 if (video.paused) {
                     if (dur && st.t >= dur - 0.05) seek(marks ? st.a : 0);
+                    stopAt = marks && st.b > 0 && st.t < st.b - 0.05 ? st.b : null;
                     video.play().then(() => requestAnimationFrame(tick)).catch(() => {});
-                } else { video.pause(); }
+                } else { video.pause(); stopAt = null; }
             };
             video.addEventListener('loadedmetadata', () => {
                 if (isFinite(video.duration) && video.duration > 0) dur = video.duration;
