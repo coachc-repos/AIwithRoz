@@ -160,6 +160,57 @@
         clipVid.style.transformOrigin = ox.toFixed(2) + 'px ' + oy.toFixed(2) + 'px';
         clipVid.style.transform = 'scale(' + z + ')';
     }
+    // 🔍 The zoom slider (user, 2026-12-08: "I need a more custom zoom (slider) for the very first video clip"):
+    // the dialog sends a clip's new zoom (and focus) while the slider moves, and the clip takes it at once; the
+    // page does not load again. A filled pane gets the same numbers as _clip_fill_layout in explainer_video.py
+    // (the render crops by those). The fit the page came with at zoom 1 is kept: it may be a recorded web
+    // page's zoom to its text, which only the server works out.
+    CLIPS.forEach(function (c) {
+        var f = c.focus || [];
+        if (c.fill && Array.isArray(c.fit) && Math.abs((+c.zoom || 1) - 1) < 1e-6
+            && Math.abs((+f[0] || 0.5) - 0.5) < 1e-6 && Math.abs((+f[1] || 0.5) - 0.5) < 1e-6) {
+            c.fit0 = c.fit.slice();
+            c.bg0 = c.bg;
+        }
+    });
+    function fillFit(c, bw, bh, z, fx, fy) {
+        bw = Math.max(2, Math.floor(bw / 2) * 2);
+        bh = Math.max(2, Math.floor(bh / 2) * 2);
+        var sw = Math.max(1, +c.w || 1920), sh = Math.max(1, +c.h || 1080);
+        var k = Math.max(bw / sw, bh / sh) * z;
+        var zw = Math.max(2, Math.floor(Math.round(sw * k) / 2) * 2), zh = Math.max(2, Math.floor(Math.round(sh * k) / 2) * 2);
+        if (z >= 1) { zw = Math.max(zw, bw); zh = Math.max(zh, bh); }
+        function edge(size, room, f) {
+            if (size <= room) return Math.floor(Math.floor((room - size) / 2) / 2) * 2;
+            return Math.floor(Math.round(Math.min(0, Math.max(room - size, room / 2 - f * size))) / 2) * 2;
+        }
+        var left = edge(zw, bw, fx), top = edge(zh, bh, fy);
+        if (zw > bw) left = Math.max(left, bw - zw);
+        if (zh > bh) top = Math.max(top, bh - zh);
+        return [left, top, zw, zh];
+    }
+    // false: this picture needs the server (the page loads again once the change is saved).
+    function setClipZoom(c, z, f) {
+        if (!(z > 0)) return true;
+        z = Math.round(Math.min(3.5, Math.max(0.5, z)) * 1000) / 1000;
+        var fx = c.focus && c.focus.length === 2 ? +c.focus[0] : 0.5, fy = c.focus && c.focus.length === 2 ? +c.focus[1] : 0.5;
+        if (f && f.length === 2 && isFinite(+f[0]) && isFinite(+f[1])) { fx = clamp(+f[0], 0, 1); fy = clamp(+f[1], 0, 1); }
+        // (the same zoom and focus again, as the dialog sends them all when a page is ready: nothing to do)
+        if (Math.abs((+c.zoom || 1) - z) < 1e-6 && c.focus && c.focus.length === 2
+            && Math.abs(+c.focus[0] - fx) < 1e-6 && Math.abs(+c.focus[1] - fy) < 1e-6) return true;
+        c.zoom = z;
+        c.focus = [fx, fy];
+        if (c.follow) return false;              // a recorded page's copy made for its spot: a new zoom is a new copy
+        if (!c.fill) return true;                // contained (or on a device): applyClipZoom draws it from zoom and focus
+        if (Math.abs(z - 1) < 1e-6 && Math.abs(fx - 0.5) < 1e-6 && Math.abs(fy - 0.5) < 1e-6) {
+            if (c.fit0) { c.fit = c.fit0.slice(); c.bg = c.bg0; return true; }
+        }
+        var D = deviceOf(c), P = D ? [D.sx, D.sy, D.sw, D.sh] : clipPane(c);
+        if (!P) return false;
+        c.fit = fillFit(c, P[2], P[3], z, fx, fy);
+        c.bg = '#000000';
+        return !(Math.abs(z - 1) < 1e-6 && Math.abs(fx - 0.5) < 1e-6 && Math.abs(fy - 0.5) < 1e-6);
+    }
     function applyClip() {
         if (!clipVid || !clipId) return;
         var dur = clipVid.duration;
@@ -3113,6 +3164,17 @@
                 var shown = placeClip(lastT, !!d.playing);
                 parent.postMessage({ xv: 'narration', mute: !!(shown && shown.audio === 'clip') }, '*');
                 if (!d.playing) warmLater();
+            }
+            else if (d.xv === 'clipzoom') {
+                // 🔍 A clip's zoom (and focus) from the dialog's slider: every place this clip plays takes it.
+                var hit = 0, stale = false;
+                for (var ci = 0; ci < CLIPS.length; ci++) {
+                    if ((CLIPS[ci].cid || CLIPS[ci].id) !== d.id) continue;
+                    hit++;
+                    if (!setClipZoom(CLIPS[ci], +d.zoom, d.focus)) stale = true;
+                }
+                if (hit && clipMask) placeClip(lastT, bookPlaying);
+                if (stale) parent.postMessage({ xv: 'clipzoom-stale', id: d.id }, '*');
             }
             else if (d.xv === 'check') {
                 var issues = check();

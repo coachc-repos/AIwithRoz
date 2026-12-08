@@ -133,7 +133,7 @@ def check_clip_sound_on_card() -> None:
         html = (ROOT / app / "templates" / "index.html").read_text(encoding="utf-8")
         for needle in ("function _xvClipSoundCell(c, running)", "['clip', '🔊 Its own sound: the narration is silent while it plays']",
                        'onchange="xvClipSound(this.dataset.id, this.value)"', "async function xvClipSound(id, mode)",
-                       "_xvClipZoomSelect(zclip, running) + (vs0 ? '' : _xvClipSoundCell(zclip, running))"):
+                       "_xvClipZoomSelect(zclip, running, m.id) + (vs0 ? '' : _xvClipSoundCell(zclip, running))"):
             assert needle in html, (app, needle)
         js = (ROOT / app / "static" / "explainer" / "runtime.js").read_text(encoding="utf-8")
         assert "mute: !!(shown && shown.audio === 'clip')" in js, app

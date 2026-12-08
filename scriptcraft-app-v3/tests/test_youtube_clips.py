@@ -471,17 +471,20 @@ def check_ui(app: str) -> None:
     # Sound per clip: mute (narration only), under the narration, or clip sound only.
     assert "['mute', '🔇'" in html and "['mix', '🔉'" in html and "['clip', '🔊'" in html
     assert "['left-tall', '◀ Left half tall']" in html and "['right-tall', '▶ Right half tall']" in html
-    assert "function _xvClipZoomSelect(" in html and "Zoom in 1.5×" in html
-    # Out too, and a − and a + beside the menu.
-    for needle in ("['0.5', 'Zoom out 0.5×']", "['3', '3×'], ['3.5', '3.5×']];", "step(lower, '−', 'Zoom out: the picture is smaller in its spot, so more of it shows')",
-                   "step(higher, '+', 'Zoom in closer')",
+    # 🔍 Zoom is a slider (2026-12-08), 0.5× to 3.5× by hundredths, with a − and a + (0.05× each) beside it.
+    assert "function _xvClipZoomSelect(cur, running, slideId)" in html and 'type="range" class="xv-zoomrange"' in html
+    for needle in ("const _XV_ZOOM_MIN = 0.5, _XV_ZOOM_MAX = 3.5, _XV_ZOOM_NUDGE = 0.05;",
+                   "step(-1, '−', 'Zoom out a little (0.05×): the picture is smaller in its spot, so more of it shows')",
+                   "step(1, '+', 'Zoom in a little (0.05×)')",
                    # It is on the scene's own row for any clip there (a slide's clip, a video slide's clip), and in 📐 Arrange.
-                   "const zoomCells = zclip ? _xvClipZoomSelect(zclip, running) + (vs0 ? '' : _xvClipSoundCell(zclip, running)) : '';",
+                   "const zoomCells = zclip ? _xvClipZoomSelect(zclip, running, m.id) + (vs0 ? '' : _xvClipSoundCell(zclip, running)) : '';",
                    "_xvArrangeCell(m, running) + _xvInsertCells(m, running) + zoomCells",
                    "_xvClipSelect(m.id, running), zoomCells, _xvClipSceneCell(m, running)",
-                   "#explainerModal .xv-sctl label.xv-zoomcell { grid-column:span 2; }",
-                   # A new zoom or focus shows at once: they are part of what makes the preview load again.
-                   "+c.zoom || 1, (c.focus || []).join(',')]);"):
+                   "#explainerModal .xv-sctl .xv-zoomcell { grid-column:span 2; }",
+                   # A new zoom or focus shows at once: the preview is told (no reload), except for a recorded
+                   # page with highlighted passages, whose zoom is part of what makes the preview load again.
+                   "...(_xvZoomLiveOK(c) ? ['live'] : [+c.zoom || 1, (c.focus || []).join(',')])]);",
+                   "} else _xvZoomSync(s);"):
         assert needle in html, needle
     assert "async function xvYtZoom(" in html and "action: 'zoom'" in html
     assert "async function xvYtFocus(" in html and "◎ Focus" in html

@@ -2370,6 +2370,9 @@ def yt_public(project: "Project") -> dict:
                       # Where it plays on its slide (📐 Arrange draws it): [x, y, w, h], or None (full screen, a device).
                       "pane": clip_pane(clip_place(c), c.get("width") or 1920, c.get("height") or 1080),
                       "fill": clip_fills(clip_place(c)),
+                      # Highlighted passages of a recorded page: it plays a copy made for its spot, so a new zoom
+                      # loads the preview again (the 🔍 slider moves any other clip in the preview live).
+                      "passages": len(clip_reads_of(c)),
                       "ready": bool(rel) and (project.dir / rel).is_file() and c.get("status") == "ready"})
     return {"videos": videos, "clips": clips, "timing": CLIP_TIMING_NOTE}
 
@@ -2603,7 +2606,10 @@ def preview_clip_payloads(project: "Project", compiled: dict, url_of: Callable[[
         if place == "mockup":
             view["radius"] = _xm.SCREEN_RADIUS
         end_fade = clip_end_fade(c, meta, place, bool(follow))
-        out.append({"id": c["id"], "slide": sid, "label": c.get("label") or "", "src": url_of(rel),
+        # cid: the clip (a video slide's entry has the slide's id); follow: this is the copy made for the spot,
+        # so a new zoom needs a new copy and the page loads again (the 🔍 Zoom slider moves the others live).
+        out.append({"id": c["id"], "cid": c.get("cid") or c["id"], "follow": bool(follow),
+                    "slide": sid, "label": c.get("label") or "", "src": url_of(rel),
                     "audio": c.get("audio") if c.get("audio") in YT_AUDIO_MODES else YT_AUDIO_DEFAULT,
                     "seconds": float(c.get("seconds") or 0), "t0": meta["t0"], "t1": meta["t1"],
                     "lead": float(meta.get("lead") or 0), "trail": float(meta.get("trail") or 0),
@@ -6926,8 +6932,9 @@ def _insert_clip_records(project: "Project") -> list:
         if not c:          # a new slide: no clip
             continue
         audio = "clip" if v["sound"] == "clip" and c.get("has_audio", True) else "mute"
-        out.append({**c, "id": v["id"], "slide": v["id"], "place": v.get("place") or INSERT_PLACE, "audio": audio,
-                    "video_slide": True})
+        # (cid: the clip itself, so the page's 🔍 Zoom slider finds this copy of it in the preview)
+        out.append({**c, "id": v["id"], "cid": c.get("id") or "", "slide": v["id"], "place": v.get("place") or INSERT_PLACE,
+                    "audio": audio, "video_slide": True})
     return out
 
 
@@ -9896,7 +9903,7 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
     windows = framed_windows(compiled.get("host_windows") or []) if host_on else []
     clip_cfg = []
     for c in (clips or []):
-        row = {k: c.get(k) for k in ("id", "slide", "src", "audio", "seconds", "t0", "t1", "lead", "trail",
+        row = {k: c.get(k) for k in ("id", "cid", "follow", "slide", "src", "audio", "seconds", "t0", "t1", "lead", "trail",
                                      "label", "place", "pane", "fill", "fit", "bg", "radius", "end_fade")}
         # Zoom off (and a clip saved before zoom existed) stays 1 with a center
         # focus, so the preview matches the render and an old page stays put.
