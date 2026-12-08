@@ -4382,6 +4382,7 @@
                 #explainerModal .xv-sctl .xv-pcell button.xv-btn { height:28px; padding:0 9px; }
                 #explainerModal .xv-scue { color:#fbbf24; margin:2px 0 4px; }
                 #explainerModal .xv-swait { color:#93c5fd; margin:2px 0 4px; font-size:0.95em; }
+                #explainerModal .xv-sctl label.xv-moveto { grid-column:span 2; }
                 #explainerModal .xv-sent { margin:4px 0; font-size:0.92em; color:#94a3b8; display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
                 #explainerModal .xv-sent.ok { color:#34d399; }
                 #explainerModal .xv-sent.no { color:#fbbf24; }
@@ -17710,7 +17711,30 @@ Thank you for watching!`;
                 + ' title="' + tip + '" onclick="xvInsertMove(this.dataset.id, ' + step + ')">' + text + '</button>';
             return '<label onclick="event.stopPropagation()" title="Where this slide plays in the video. It stands on its own, so it can go before or after any slide.">↕️ Order<span class="xv-sbox">'
                 + btn(-1, v.up, '▲ Earlier', 'One place earlier in the video' + (v.up ? '' : ' (it is the first thing in the video)'))
-                + btn(1, v.down, '▼ Later', 'One place later in the video' + (v.down ? '' : ' (it is the last thing in the video)')) + '</span></label>';
+                + btn(1, v.down, '▼ Later', 'One place later in the video' + (v.down ? '' : ' (it is the last thing in the video)')) + '</span></label>'
+                + _xvInsertMoveTo(v, running);
+        }
+        // ↪ Move to: straight to any place in the video (user, 2026-12-08: "I need to be able to change the order of a
+        // video clip scene (aka Video Slide) e.g. I want to move it earlier or later in the explainer"). The places
+        // are the very beginning and the end of each sentence (a video slide never cuts a sentence in two).
+        function _xvInsertMoveTo(v, running) {
+            const targets = (_xv.state || {}).insert_targets || [];
+            if (!v || v.role || !v.ready || targets.length < 2) return '';
+            // Where it plays now: the narration slide just before it in the video (none: the very beginning).
+            const list = (_xv.state || {}).slides || [];
+            let cur = '@start';
+            for (const m of list) { if (m.id === v.id) break; if (!m.insert) cur = m.id; }
+            const opts = targets.map(t => '<option value="' + _xvEsc(t.after) + '"' + (t.after === cur ? ' selected' : '') + '>'
+                + (t.after === '@start' ? '⏮ The very beginning' : 'After ' + _xvEsc(t.after) + ' · ' + _xvFmt(t.t) + (t.words ? ' · “' + _xvEsc(t.words) + '”' : ''))
+                + '</option>').join('');
+            return '<label class="xv-moveto" onclick="event.stopPropagation()" title="Move it straight to another place in the video: after any slide where a sentence ends.">↪ Move to'
+                + '<select class="xv-input" data-id="' + _xvEsc(v.id) + '"' + (running ? ' disabled' : '') + ' onchange="xvInsertMoveTo(this.dataset.id, this.value)">' + opts + '</select></label>';
+        }
+        async function xvInsertMoveTo(id, after) {
+            const d = await _xvInsertPost({ action: 'move_to', id: id, after: after });
+            if (!d.success) { _xvStatus('⚠️ ' + _xvEsc(d.error || 'Could not move it.'), '#fbbf24'); _xvRenderSlides(); return; }
+            _xvStatus('↪ ' + _xvEsc(d.moved || 'Moved.') + ' ↶ Undo puts it back.', '#34d399');
+            xvGoSlide(id);          // the preview goes to where it plays now
         }
         async function xvInsertMove(id, step) {
             const d = await _xvInsertPost({ action: 'move', id: id, step: step });

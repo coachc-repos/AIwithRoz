@@ -12651,6 +12651,13 @@ def _xv_inserts_public(p) -> list:
     return out
 
 
+def _xv_insert_targets(p) -> list:
+    try:
+        return _xv.insert_targets(p) if p.data.get("current") and _xv.inserts_of(p.data) else []
+    except Exception:  # noqa: BLE001 - the menu is left off; ▲ ▼ still work
+        return []
+
+
 def _xv_state(p) -> dict:
     d = p.data
     try:   # the narration copy's version: the preview loads it again when it changes (a fix, a clean-up)
@@ -12678,6 +12685,8 @@ def _xv_state(p) -> dict:
                         for k, v in (d.get("free_scenes") or {}).items() if isinstance(v, dict) and v.get("code")},
         "spot_geom": {"boxes": _xv.SPOT_BOXES, "labels": _xv.SPOT_LABELS, "floating": list(_xv.SPOT_FLOATING)},
         "inserts": _xv_inserts_public(p),
+        # ↪ Where a video slide / new slide can be moved to (the very beginning, or after a sentence's end).
+        "insert_targets": _xv_insert_targets(p),
         "subscribe": _xv_subscribe_public(p),
         "credibility": _xv_credibility_public(p),
         "logos": {k: {**{x: v.get(x) for x in ("name", "kind", "aspect", "recolored", "recolor", "source", "updated")},
@@ -13730,6 +13739,15 @@ def explainer_insert(pid):
             beside = {"before": f", before {got['beside']}", "behind": f", after {got['beside']}"}.get(got["how"], "")
             _xv_log(f"↕️ {iid} moved {'earlier' if step < 0 else 'later'}: it plays {where}{beside}")
             return jsonify({"success": True, **_xv_state(p), "moved": f"{iid} now plays {where}{beside}."})
+        elif action == "move_to":
+            # ↪ Straight to a place in the video (user, 2026-12-08: "I need to be able to change the order of a
+            # video clip scene ... move it earlier or later in the explainer"): no stepping one place at a time.
+            got = _xv.insert_move_to(p, iid, str(data.get("after") or ""))
+            where = "at the very beginning" if got["after"] == _xv.INSERT_START else f"after {got['after']}"
+            if got["how"] != "same":
+                _xv_log(f"↪ {iid} moved: it plays {where}")
+            return jsonify({"success": True, **_xv_state(p),
+                            "moved": (f"{iid} already plays {where}." if got["how"] == "same" else f"{iid} now plays {where}.")})
         elif action == "remove":
             _xv.insert_remove(p, iid)
             _xv_log(f"🎬 Video slide {iid} removed")

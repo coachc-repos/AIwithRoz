@@ -6222,6 +6222,16 @@ def insert_move(project: "Project", iid: str, step: int) -> dict:
     """Move a video slide or a new slide one place earlier (step < 0) or later in the video. Returns
     {"id", "after", "how", "beside"}: the slide it plays after now ("@start": the very beginning)."""
     narr, plays = _insert_order(project)
+    _movable(project, plays, iid)
+    to = _insert_step(narr, plays, iid, -1 if step < 0 else 1)
+    if to is None:
+        raise InsertError("It is already the " + ("first" if step < 0 else "last") + " thing in the video.")
+    how, beside, after = to
+    return _insert_put(project, plays, iid, how, beside, after)
+
+
+def _movable(project: "Project", plays: list, iid: str) -> dict:
+    """The insert `iid` as it plays, if it can be moved (raises InsertError why not)."""
     me = next((v for v in plays if v["id"] == iid), None)
     if me is None:
         if not any(v["id"] == iid for v in inserts_of(project.data)):
@@ -6229,10 +6239,50 @@ def insert_move(project: "Project", iid: str, step: int) -> dict:
         raise InsertError("That slide is not in the video yet: it needs its clip or its voice first.")
     if me.get("role"):
         raise InsertError("The subscribe slide moves with ◀ ▶ under 🔔 Subscribe ask.")
-    to = _insert_step(narr, plays, iid, -1 if step < 0 else 1)
-    if to is None:
-        raise InsertError("It is already the " + ("first" if step < 0 else "last") + " thing in the video.")
-    how, beside, after = to
+    return me
+
+
+def insert_targets(project: "Project", compiled: Optional[dict] = None) -> list:
+    """Every place a video slide or a new slide can play (user, 2026-12-08: "I need to be able to change the
+    order of a video clip scene ... move it earlier or later in the explainer"): the very beginning, then after
+    each slide that ends a sentence (sentence_end_index). [{"after", "t" (where that slide ends in the video),
+    "words" (the last words said on it)}]."""
+    compiled = compiled if compiled is not None else project.compile()
+    slides = [m for m in compiled.get("slides") or [] if not m.get("insert")]
+    words = load_words(project)
+    ends = sentence_ends(slides, words)
+    out = [{"after": INSERT_START, "t": 0.0, "words": ""}]
+    for j, m in enumerate(slides):
+        if sentence_end_index(slides, j, None, ends) != j:
+            continue
+        said = _slide_words(slides, j, words) or " ".join(str(m.get("spoken") or "").split())
+        out.append({"after": str(m["id"]), "t": round(float(m.get("t1") or 0), 1),
+                    "words": ("…" + said[-56:].split(" ", 1)[-1]) if len(said) > 56 else said})
+    return out
+
+
+def insert_move_to(project: "Project", iid: str, after: str) -> dict:
+    """Move a video slide or a new slide straight to after slide `after` (or INSERT_START), behind whatever
+    already plays there. A slide that stops mid-sentence means the slide where that sentence ends. Returns
+    {"id", "after", "how", "beside"} ("how" "same": it already plays there)."""
+    compiled = project.compile()
+    narr, plays = _insert_order(project, compiled)
+    me = _movable(project, plays, iid)
+    after = str(after or "").strip()
+    if after != INSERT_START:
+        slides = [m for m in compiled.get("slides") or [] if not m.get("insert")]
+        ids = [str(m["id"]) for m in slides]
+        if after not in ids:
+            raise InsertError("That slide is not in this version.")
+        after = ids[sentence_end_index(slides, ids.index(after), load_words(project))]
+    if after == me["after"]:
+        return {"id": iid, "after": after, "how": "same", "beside": ""}
+    return _insert_put(project, plays, iid, "end", None, after)
+
+
+def _insert_put(project: "Project", plays: list, iid: str, how: str, beside: Optional[str], after: str) -> dict:
+    """Put insert `iid` after slide `after`: "before" / "behind" the insert `beside`, or at the "end" / the
+    "start" of the inserts that play after that slide."""
     plays_after = {v["id"]: v["after"] for v in plays}
 
     def edit(items):

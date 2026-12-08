@@ -110,13 +110,73 @@ def check_moves(p, vid: str, vid2: str) -> None:
     print("ok    ▲ / ▼ step between sentence ends: every press moves the video (s01 and s04 are skipped)")
 
 
+def check_move_to(p, vid: str, vid2: str) -> None:
+    """↪ Move to (user, 2026-12-08: "I need to be able to change the order of a video clip scene (aka Video
+    Slide) e.g. I want to move it earlier or later in the explainer"): straight to any sentence end."""
+    targets = xv.insert_targets(xv.open_project(p.dir))
+    assert [t["after"] for t in targets] == [xv.INSERT_START, "s02", "s03", "s05", "s06"], targets
+    s02 = next(t for t in targets if t["after"] == "s02")
+    assert s02["words"] == "failed in several countries." and s02["t"] > 0, s02
+    order = lambda: [m["id"] for m in xv.open_project(p.dir).compile()["slides"]]   # noqa: E731
+    got = xv.insert_move_to(xv.open_project(p.dir), vid, "s05")          # from the very beginning to after s05
+    o = order()
+    assert got["after"] == "s05" and o.index(vid) == o.index("s05") + 2 and o.index(vid2) == o.index("s05") + 1, o
+    # A slide that stops mid-sentence means where that sentence ends: s04 → after s05, where it already is.
+    assert xv.insert_move_to(xv.open_project(p.dir), vid, "s04")["how"] == "same"
+    xv.insert_move_to(xv.open_project(p.dir), vid, "s02")
+    o = order()
+    assert o.index(vid) == o.index("s02") + 1, o
+    xv.insert_move_to(xv.open_project(p.dir), vid, xv.INSERT_START)
+    assert order()[0] == vid
+    try:
+        xv.insert_move_to(xv.open_project(p.dir), vid, "s99")
+        raise AssertionError("an unknown slide was taken")
+    except xv.InsertError as e:
+        assert "not in this version" in str(e)
+    print("ok    ↪ Move to: the very beginning or after any sentence end, straight there (a mid-sentence slide "
+          "means where its sentence ends)")
+
+
+def check_move_route() -> None:
+    import web_gui
+    root = Path(tempfile.mkdtemp(prefix="moveto-gui-"))
+    web_gui._get_run_output_dir = lambda script_title, create=True: root / "run"
+    pid = xv.new_project_id()
+    folder = root / "run" / "explainer" / pid
+    folder.parent.mkdir(parents=True)
+    words, t = [], 0.0
+    for w in SAID.split():
+        words.append({"text": w, "start": round(t, 3), "end": round(t + 0.24, 3)})
+        t += 0.3 + (0.25 if w.endswith(".") else 0)
+    folder.mkdir()
+    p = xv.open_project(folder)
+    p.write("words.json", json.dumps(words))
+    p.data.update(title="Sentence test", audio_seconds=round(t + 0.6, 3))
+    p.add_version(xv.split_sections(RAW), "build", "first")
+    clip = tv.add_clip(xv.open_project(folder), seconds=2.0, cid="yc_route1")
+    vid = xv.insert_add(xv.open_project(folder), "s03", clip["id"], known={"s01", "s02", "s03", "s04", "s05", "s06"})["id"]
+    c = web_gui.app.test_client()
+    st = c.get(f"/api/explainer/{pid}?title=Sentence%20test").get_json()
+    assert [x["after"] for x in st["insert_targets"]] == [xv.INSERT_START, "s02", "s03", "s05", "s06"], st.get("insert_targets")
+    r = c.post(f"/api/explainer/{pid}/insert", json={"title": "Sentence test", "action": "move_to", "id": vid, "after": "s05"})
+    d = r.get_json()
+    assert r.status_code == 200 and d["success"] and d["moved"] == f"{vid} now plays after s05.", d
+    o = [m["id"] for m in d["slides"]]
+    assert o.index(vid) == o.index("s05") + 1, o
+    r = c.post(f"/api/explainer/{pid}/insert", json={"title": "Sentence test", "action": "move_to", "id": vid, "after": "nope"})
+    assert r.status_code == 400 and not r.get_json()["success"], r.get_json()
+    print("ok    the page gets the places a video slide can go, and ↪ Move to moves it there")
+
+
 def check_page_and_sync() -> None:
     html = (ROOT / APPS[0] / "templates" / "index.html").read_text(encoding="utf-8")
     for needle in ("const waitLine = m => !m.waits ? '' :", "where the sentence ends (“",
                    "a video slide never cuts a sentence in two.", "+ waitLine(m) + ctlRow(m) + cueLine(m)",
-                   "#explainerModal .xv-swait {"):
+                   "#explainerModal .xv-swait {", "function _xvInsertMoveTo(v, running)",
+                   "onchange=\"xvInsertMoveTo(this.dataset.id, this.value)\"", "action: 'move_to'", "'⏮ The very beginning'",
+                   "+ _xvInsertMoveTo(v, running);"):
         assert needle in html, needle
-    for rel in ("explainer_video.py", "templates/index.html"):
+    for rel in ("explainer_video.py", "templates/index.html", "web_gui.py"):
         assert (ROOT / APPS[0] / rel).read_bytes() == (ROOT / APPS[1] / rel).read_bytes(), rel
     print("ok    the video slide's card says where it waits and why; the container has the same code")
 
@@ -125,5 +185,7 @@ if __name__ == "__main__":
     check_ends()
     p, vid, vid2 = check_video_waits()
     check_moves(p, vid, vid2)
+    check_move_to(p, vid, vid2)
+    check_move_route()
     check_page_and_sync()
     print("PASS  a video slide plays between sentences, never inside one")
