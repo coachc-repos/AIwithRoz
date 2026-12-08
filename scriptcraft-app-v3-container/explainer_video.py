@@ -5486,6 +5486,77 @@ def _shift_windows(windows: list, hook_end: float, delta: float, seam: Optional[
     return out
 
 
+# A video slide (or a new slide with its own talk track) plays between sentences, never inside one (user,
+# 2026-12-08, of a video added after s01: it "seemed to cut short the scene or scene 1 end abruptly"). The
+# hook's quick cards split one sentence ("In November, Microsoft three sixty five" | "failed in several
+# countries."), so the narration stopped mid-sentence for the 28 s clip. After a slide whose last word does
+# not end a sentence, it waits for the slide where that sentence ends, at most INSERT_SENTENCE_REACH slides
+# on; without word times, or with no sentence end that near, it stays after the slide it was put after.
+INSERT_SENTENCE_REACH = 4
+_SENTENCE_END = re.compile(r"[.!?…][\"'”’)\]]*$")
+
+
+def sentence_ends(slides: list, words: Optional[list]) -> list:
+    """For each of the narration's slides: whether the last word said on it (before the next slide's first
+    word) ends a sentence; None when that is not known (a slide without words). All None when the words
+    carry no sentence ends at all (a transcript without punctuation): then nothing is moved."""
+    from bisect import bisect_left
+    out: list = [None] * len(slides)
+    pts = []
+    for w in words or []:
+        try:
+            pts.append((float(w["start"]), str(w.get("text") or "").strip()))
+        except (KeyError, TypeError, ValueError):
+            continue
+    pts.sort()
+    if not slides or not any(_SENTENCE_END.search(t) for _, t in pts):
+        return out
+    starts = [st for st, _ in pts]
+    out[-1] = True                                  # the last slide ends the narration
+    for j in range(len(slides) - 1):
+        a, b = slides[j].get("w0"), slides[j + 1].get("w0")
+        if a is None or b is None:
+            continue
+        i = bisect_left(starts, float(b) - 0.01) - 1
+        if i >= 0 and starts[i] >= float(a) - 0.01:
+            out[j] = bool(_SENTENCE_END.search(pts[i][1]))
+    return out
+
+
+def _slide_words(slides: list, k: int, words: Optional[list]) -> str:
+    """The words said on slide k (from its first word to the next slide's), or "" without word times."""
+    a = slides[k].get("w0") if 0 <= k < len(slides) else None
+    b = slides[k + 1].get("w0") if k + 1 < len(slides) else float("inf")
+    if a is None or b is None or not words:
+        return ""
+    out = []
+    for w in words:
+        try:
+            st = float(w["start"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if float(a) - 0.01 <= st < float(b) - 0.01:
+            out.append(str(w.get("text") or "").strip())
+    return " ".join(t for t in out if t)
+
+
+def sentence_end_index(slides: list, k: int, words: Optional[list], ends: Optional[list] = None) -> int:
+    """The slide (index in the narration's own `slides`) a video slide put after slide k plays after: k when
+    k ends a sentence (or that is not known), else the slide where that sentence ends, at most
+    INSERT_SENTENCE_REACH slides on (k again when it ends further on). `ends`: sentence_ends, if known."""
+    if k < 0 or k >= len(slides):
+        return k
+    ends = ends if ends is not None else sentence_ends(slides, words)
+    j = k
+    for _ in range(INSERT_SENTENCE_REACH + 1):
+        if j >= len(slides) or ends[j] is None:
+            return k
+        if ends[j]:
+            return j
+        j += 1
+    return k
+
+
 def speech_cut(words: Optional[list], boundary: float, next_word: Optional[float] = None,
                hi: Optional[float] = None) -> float:
     """Narration time where a slide's speech is done, for a video (or the
@@ -5606,8 +5677,10 @@ def apply_bookends(compiled: dict, *, intro: Optional[dict] = None, end: Optiona
     if intro_dur:
         holds.append({"k": anchor, "kind": "intro", "id": INTRO_ID, "dur": intro_dur,
                       "label": (intro or {}).get("label") or "Intro"})
+    ends = sentence_ends(real, words) if videos else []
     for v in videos:
-        holds.append({"k": -1 if v["after"] == INSERT_START else ids.index(v["after"]),
+        picked = -1 if v["after"] == INSERT_START else ids.index(v["after"])
+        holds.append({"k": sentence_end_index(real, picked, words, ends), "picked": picked,
                       "kind": "video", "id": str(v["id"]), "dur": float(v["dur"]),
                       "label": v.get("label") or "Video", "ikind": v.get("kind") or "video",
                       "section": v.get("section"), "spoken": ((v.get("talk") or {}).get("text") or "")[:500],
@@ -5718,6 +5791,11 @@ def apply_bookends(compiled: dict, *, intro: Optional[dict] = None, end: Optiona
                          sid=h["id"] if h["kind"] in ("video", "credibility") else "")
         if h["kind"] == "video":
             syn["lead"], syn["trail"] = h["beat_in"], h["beat_out"]
+            if h.get("picked", h["k"]) >= 0 and h["picked"] != h["k"]:
+                # Put after a slide that ends mid-sentence: it waits for the sentence's end (the card says so).
+                said = _slide_words(real, h["k"], words) or " ".join(str(real[h["k"]].get("spoken") or "").split())
+                syn["waits"] = {"picked": ids[h["picked"]], "after": ids[h["k"]],
+                                "words": ("…" + said[-70:].split(" ", 1)[-1]) if len(said) > 70 else said}
             if h.get("section") and h.get("ikind") != "slide":     # 🎙️ a scene from its clip's words
                 syn["voice"] = "clip"
         if h.get("ikind") == "slide":       # a new slide: a slide, with its words as its talk track
@@ -5988,9 +6066,16 @@ def insert_remove(project: "Project", iid: str) -> None:
 def _insert_order(project: "Project", compiled: Optional[dict] = None) -> "tuple[list, list]":
     """(the narration's slide ids in playing order, the inserts that play, in the order they are kept)."""
     compiled = compiled if compiled is not None else project.compile()
-    narr = [str(m["id"]) for m in compiled.get("slides") or [] if not m.get("insert")]
+    slides = [m for m in compiled.get("slides") or [] if not m.get("insert")]
+    full = [str(m["id"]) for m in slides]
     plays = [v for v in resolve_inserts(project, subscribe_after=compiled.get("subscribe_after"))
-             if float(v.get("dur") or 0) > 0.001 and (v.get("after") in narr or v.get("after") == INSERT_START)]
+             if float(v.get("dur") or 0) > 0.001 and (v.get("after") in full or v.get("after") == INSERT_START)]
+    # It plays between sentences (sentence_end_index): each one is where it really plays, and a move goes
+    # to the previous or the next slide that ends a sentence (a press always moves it).
+    ends = sentence_ends(slides, load_words(project))
+    snap = [sentence_end_index(slides, j, None, ends) for j in range(len(full))]
+    narr = [full[j] for j in range(len(full)) if snap[j] == j]
+    plays = [dict(v, after=full[snap[full.index(v["after"])]]) if v["after"] != INSERT_START else v for v in plays]
     return narr, plays
 
 

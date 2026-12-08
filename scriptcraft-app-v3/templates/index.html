@@ -4381,6 +4381,7 @@
                 #explainerModal .xv-sctl .xv-pcell img { height:26px; width:40px; object-fit:cover; border-radius:3px; background:#000; flex:0 0 40px; }
                 #explainerModal .xv-sctl .xv-pcell button.xv-btn { height:28px; padding:0 9px; }
                 #explainerModal .xv-scue { color:#fbbf24; margin:2px 0 4px; }
+                #explainerModal .xv-swait { color:#93c5fd; margin:2px 0 4px; font-size:0.95em; }
                 #explainerModal .xv-slide:hover { background:#111b2e; }
                 #explainerModal .xv-slide.cur { border-color:#f59e0b; background:#1a1608; }
                 /* 🙈 a hidden scene: still in the list (to show it again), not in the video */
@@ -16788,6 +16789,11 @@ Thank you for watching!`;
                 return (cells.length ? '<div class="xv-sctl">' + cells.join('') + '</div>' : '')
                     + (_xv.arrangeOpen === m.id ? _xvArrangePanel(m, running) : '');
             };
+            // ⏸ Put after a slide that stops mid-sentence, a video slide waits for the end of that sentence
+            // (user, 2026-12-08: the hook's quick cards split one sentence, and a clip after s01 cut it in two).
+            const waitLine = m => !m.waits ? '' : '<div class="xv-swait">⏸ Plays after <strong>' + _xvEsc(m.waits.after)
+                + '</strong>, where the sentence ends (“' + _xvEsc(m.waits.words) + '”). You put it after ' + _xvEsc(m.waits.picked)
+                + ', which stops mid-sentence; a video slide never cuts a sentence in two.</div>';
             const cueLine = m => {
                 const clips = _xvYtClips();
                 const cue = clips.find(c => c.slide === m.id && c.status === 'placeholder');
@@ -16832,7 +16838,7 @@ Thank you for watching!`;
                     + '<div style="flex:1; min-width:0;"><div><strong style="color:#e2e8f0;">' + _xvEsc(m.kind === 'credibility' || m.role === 'credibility' ? 'Credibility' : m.kind === 'intro' ? 'Intro' : m.kind === 'end' ? 'End clip' : m.kind === 'video' ? 'Video slide' : m.role === 'subscribe' ? '🔔 Subscribe' : m.new_slide ? 'New slide' : m.id) + '</strong>' + (m.hidden ? ' <span class="xv-hidtag">🙈 hidden: not in the video</span>' : '') + ' · ' + _xvFmt(m.t0) + '–' + _xvFmt(m.t1)
                     + ' · ' + (icon[m.kind] || (m.kind === 'intro' ? '🎬' : m.kind === 'end' ? '🏁' : '')) + ' ' + _xvEsc(m.kind) + (m.section ? ' · <span style="color:#64748b;">' + _xvEsc(m.section) + '</span>' : '')
                     + (major.length ? ' <span style="color:#fbbf24;">⚠️ ' + major.length + '</span>' : '') + (move ? ' <span style="float:right; display:inline-flex; gap:4px;">' + move + '</span>' : '') + '</div>'
-                    + ctlRow(m) + cueLine(m) + _xvFreeLine(m, running)
+                    + waitLine(m) + ctlRow(m) + cueLine(m) + _xvFreeLine(m, running)
                     + '<div style="color:#94a3b8; overflow:hidden; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; line-height:1.45;">' + _xvEsc(m.idea || '') + '</div>'
                     + ws.map(w => '<div style="color:' + (w.minor ? '#64748b' : '#fbbf24') + '; font-size:0.95em;">• ' + _xvEsc(w.msg) + '</div>').join('')
                     + '</div></div>';
