@@ -8537,6 +8537,24 @@ Time management content here...`;
             if (el) el.style.display = 'none';
         }
 
+        // The script Create just wrote becomes THE script (user 2026-12-07: "when
+        // shortening a script that was just created in the script processor it is
+        // shortening the script prior NOT the script we just created"). Process
+        // Script runs on the script box, and the box still held the script open
+        // before this one: the Script Processor fills it only when it is empty.
+        // That older script's file name (the shortened file is named after it) and
+        // its B-roll table (a run reuses it) go with it.
+        function _adoptCreatedScript(text, brollTable) {
+            const ta = document.getElementById('scriptInput');
+            if (ta && ta.value !== text) {
+                ta.value = text;
+                if (typeof updateScriptInputDurationBadge === 'function') { try { updateScriptInputDurationBadge(); } catch (_) {} }
+                if (typeof renderScriptInputPreview === 'function') { try { renderScriptInputPreview(); } catch (_) {} }
+            }
+            window.currentScriptFilename = '';
+            window._currentBrollTable = (brollTable || '').trim() ? brollTable : null;
+        }
+
         async function createScript() {
             const topicInput = document.getElementById('createTopic');
             const descriptionInput = document.getElementById('createDescription');
@@ -8820,6 +8838,7 @@ Time management content here...`;
                         window.currentScript = finalScript;
                         // Mark Process Script pipeline as having a script available
                         if (finalScript && finalScript.trim()) {
+                            _adoptCreatedScript(finalScript, brollTable);
                             window._spsScriptLoaded = true;
                             try {
                                 if (window._spsStages && window._spsStages.load) {
