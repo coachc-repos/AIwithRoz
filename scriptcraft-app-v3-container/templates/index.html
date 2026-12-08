@@ -15796,6 +15796,20 @@ Thank you for watching!`;
                     : '⬇️ Downloading ' + _xvFmt(m.end - m.start) + ' of “' + (m.title || 'the interview') + '”. It goes in when it is cut: ' + where + '.' + swap;
             }
         }
+        // A channel's subscribers the way YouTube shows them (1.49M, 386K, 8.1K, 42), and why its clips are
+        // offered: the brand's own channel, or its size.
+        function _xvIvSubs(n) {
+            if (typeof n !== 'number' || !isFinite(n)) return '';
+            if (n >= 1e6) return (n / 1e6).toPrecision(3).replace(/\.?0+$/, '') + 'M';
+            if (n >= 1e4) return Math.round(n / 1e3) + 'K';
+            if (n >= 1e3) return (n / 1e3).toFixed(1).replace(/\.0$/, '') + 'K';
+            return String(n);
+        }
+        function _xvIvWho(o) {
+            if (o && o.own) return ' (' + _xvEsc(o.own) + '’s own channel)';
+            const s = _xvIvSubs(o && o.subs);
+            return s ? ' (' + s + ' subscribers)' : '';
+        }
         function _xvIvRender() {
             const el = document.getElementById('xvIvBox');
             if (!el) return;
@@ -15806,7 +15820,7 @@ Thank you for watching!`;
             const sources = _xvIv.sources !== undefined ? _xvIv.sources : (res.sources || d.sources || []).join(', ');
             const topic = _xvIv.topic !== undefined ? _xvIv.topic : (res.topic || d.topic || '');
             let h = '<div class="xv-item"><span class="xv-label">🎙️ Interview and source clips for this script</span>'
-                + '<div style="color:#94a3b8; font-size:0.95em; margin:3px 0 8px; line-height:1.45;">Claude reads the script for its main topics and the sources it cites. Then it finds these people’s recent interviews (on the topic too), videos of anyone talking about the topic, and the sources’ own YouTube channels, reads their transcripts, and lists the moments that fit your slides: the exact words, who says them, and where. One click downloads just that moment and puts it on the slide (under your narration) or right after it as a video slide (your narration pauses and they speak). Each moment’s menu starts on the slide Claude suggests; pick any other slide there, or the very beginning. Then 🔊 sets its volume and ⏪ ⏩ gets more of it to trim. Claude costs about 20–50¢ a search.</div>'
+                + '<div style="color:#94a3b8; font-size:0.95em; margin:3px 0 8px; line-height:1.45;">Claude reads the script for its main topics and the sources it cites. Then it finds these people’s recent interviews (on the topic too), videos of anyone talking about the topic, and the sources’ own YouTube channels, reads their transcripts, and lists the moments that fit your slides: the exact words, who says them, and where. Clips come only from a brand’s own channel (a company the script names, like Forrester) or from a channel with 1M+ subscribers. One click downloads just that moment and puts it on the slide (under your narration) or right after it as a video slide (your narration pauses and they speak). Each moment’s menu starts on the slide Claude suggests; pick any other slide there, or the very beginning. Then 🔊 sets its volume and ⏪ ⏩ gets more of it to trim. Claude costs about 20–50¢ a search.</div>'
                 + '<div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;"><span style="color:#94a3b8;">🧑 People</span>'
                 + '<input id="xvIvPeople" class="xv-input" style="flex:1; min-width:240px;" value="' + _xvEsc(people) + '" placeholder="Elon Musk, Dwarkesh Patel, Dario Amodei, Sam Altman, Lex Fridman"' + (running ? ' disabled' : '') + '>'
                 + '<select id="xvIvDays" class="xv-input" style="width:auto;"' + (running ? ' disabled' : '') + '>'
@@ -15826,14 +15840,34 @@ Thank you for watching!`;
             if (used.length) h += '<div style="margin-top:4px; color:#64748b; font-size:0.92em;">Searched: ' + used.join(' &nbsp; ') + '</div>';
             const missing = (res.videos || []).filter(v => v.transcript === false).length;
             if (missing && !running) h += '<div style="margin-top:6px;"><button class="xv-btn small" onclick="xvIvMore()" title="Ask YouTube again for the transcripts it refused (saved ones are free), then Claude picks again from all of them">📥 Read the rest (' + missing + ' without a transcript)</button></div>';
+            if (d.vet_error) h += '<div style="margin-top:6px; color:#fbbf24;">⚠️ ' + _xvEsc(d.vet_error) + '</div>';
+            // Whose clips are offered (user, 2026-12-07: "don't recommend video clips ... from a podcast or youtube
+            // channel that is either not directly tied to the brands mentioned e.g. forrester or any regular youtuber
+            // with less than 1M subscribers"): the others are named here. An earlier list keeps its moments in the
+            // file, marked left_out, so each moment keeps its number (k) for the buttons.
             const moments = res.moments || [];
-            if (moments.length) {
-                h += '<div style="margin-top:8px; font-weight:600; color:#cbd5e1;">Moments that fit your slides · ' + moments.length
+            const shown = moments.filter(m => !m.left_out).length, hidden = moments.length - shown;
+            const gone = res.left_out || [];
+            if (gone.length) {
+                const seenCh = new Set(), names = [];
+                gone.forEach(r => {
+                    const ch = String(r.channel || '').trim() || 'an unknown channel';
+                    if (seenCh.has(ch.toLowerCase())) return;
+                    seenCh.add(ch.toLowerCase());
+                    names.push(_xvEsc(ch) + (typeof r.subs === 'number' ? ' · ' + _xvIvSubs(r.subs) : ''));
+                });
+                h += '<div data-ivgone="1" style="margin-top:6px; color:#64748b; font-size:0.92em;" title="Only clips from a brand’s own channel (a company the script names) or from a channel with 1M+ subscribers are offered.">🚫 Not offered'
+                    + (hidden ? ' (' + hidden + ' moment' + (hidden > 1 ? 's' : '') + ')' : '') + ': ' + gone.length + ' video' + (gone.length > 1 ? 's' : '')
+                    + ' from channels that are neither a brand’s own nor 1M+ subscribers: ' + names.slice(0, 8).join(', ')
+                    + (names.length > 8 ? ' and ' + (names.length - 8) + ' more' : '') + '</div>';
+            }
+            if (shown) {
+                h += '<div style="margin-top:8px; font-weight:600; color:#cbd5e1;">Moments that fit your slides · ' + shown
                     + (res.cost ? ' <span style="color:#64748b; font-weight:400;">(Claude $' + Number(res.cost).toFixed(2) + ')</span>' : '') + '</div>'
-                    + moments.map((m, k) => '<div style="display:flex; gap:8px; padding:6px 0; border-top:1px solid #1e293b;">'
+                    + moments.map((m, k) => m.left_out ? '' : '<div data-ivmoment="' + k + '" style="display:flex; gap:8px; padding:6px 0; border-top:1px solid #1e293b;">'
                         + '<img src="https://i.ytimg.com/vi/' + _xvEsc(m.video) + '/mqdefault.jpg" alt="" style="width:120px; height:68px; object-fit:cover; border-radius:4px; flex:none;">'
                         + '<div style="flex:1; min-width:0;"><div style="color:#e2e8f0;">“' + _xvEsc(m.quote) + '”</div>'
-                        + '<div style="color:#94a3b8; margin-top:2px;">' + _xvEsc(m.speaker || '') + ' · ' + _xvEsc(m.title || '') + ' · ' + _xvEsc(m.channel || '') + ' · ' + _xvEsc((m.published || '').slice(0, 10))
+                        + '<div style="color:#94a3b8; margin-top:2px;">' + _xvEsc(m.speaker || '') + ' · ' + _xvEsc(m.title || '') + ' · ' + _xvEsc(m.channel || '') + _xvIvWho(m) + ' · ' + _xvEsc((m.published || '').slice(0, 10))
                         + ' · <a href="' + _xvEsc(m.url) + '" target="_blank" rel="noopener" style="color:#60a5fa;">▶ ' + _xvFmt(m.start) + '–' + _xvFmt(m.end) + '</a></div>'
                         + '<div style="color:#64748b; margin-top:2px;">Fits <a href="#" onclick="xvTab(\'slides\'); xvGoSlide(\'' + _xvEsc(m.slide) + '\'); return false;" style="color:#60a5fa;">' + _xvEsc(m.slide) + '</a>: ' + _xvEsc(m.why || '') + '</div>'
                         + '<div style="display:flex; gap:6px; margin-top:4px; flex-wrap:wrap; align-items:center;">' + _xvIvSelect(k, m)
@@ -15844,7 +15878,7 @@ Thank you for watching!`;
             if (vids.length) {
                 h += '<details style="margin-top:8px;"><summary style="cursor:pointer; color:#cbd5e1;">All ' + vids.length + ' videos found</summary>'
                     + vids.map(v => '<div style="padding:3px 0; color:#94a3b8;">' + _xvEsc(v.person || '') + ' · <a href="https://www.youtube.com/watch?v=' + _xvEsc(v.id) + '" target="_blank" rel="noopener" style="color:#60a5fa;">' + _xvEsc(v.title || v.id) + '</a> · '
-                        + _xvEsc(v.channel || '') + ' · ' + _xvEsc((v.published || '').slice(0, 10)) + (v.seconds ? ' · ' + _xvFmt(v.seconds) : '') + (v.transcript === false ? ' · no transcript' : '') + '</div>').join('') + '</details>';
+                        + _xvEsc(v.channel || '') + _xvIvWho(v) + ' · ' + _xvEsc((v.published || '').slice(0, 10)) + (v.seconds ? ' · ' + _xvFmt(v.seconds) : '') + (v.transcript === false ? ' · no transcript' : '') + '</div>').join('') + '</details>';
             }
             el.innerHTML = h + '</div>';
             _xvIvProgress();          // (a moment on its way keeps its line and its greyed buttons)

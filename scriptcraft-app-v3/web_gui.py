@@ -14317,10 +14317,12 @@ def _iso_seconds(d: str) -> float:
     return float(dd * 86400 + h * 3600 + mi * 60 + se)
 
 
-def _xv_youtube_search(person: str, q: str, days: int, limit: int = 8) -> list:
+def _xv_youtube_search(person: str, q: str, days: int, limit: int = 20) -> list:
     """Recent long videos for `q`, newest relevant first: the Google key when it
     has YouTube access, else the channel's YouTube sign-in. Shorts and clips
-    under 8 minutes are left out (an interview is longer)."""
+    under 8 minutes are left out (an interview is longer). 20 come back (the same
+    quota as 8): the finder offers only a brand's own channel or one of 1M+
+    subscribers, and each search's first few that pass are read."""
     from datetime import timezone, timedelta
     after = (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
     # A topic searched on its own (user 2026-12-01: "more videos that have a leader talking about
@@ -14371,7 +14373,7 @@ def _xv_youtube_search(person: str, q: str, days: int, limit: int = 8) -> list:
         if not vid or (secs and secs.get(vid, 0) < (180 if on_topic else 480)):
             continue
         out.append({"id": vid, "title": _html_unescape(sn.get("title") or "")[:160],
-                    "channel": _html_unescape(sn.get("channelTitle") or "")[:80],
+                    "channel": _html_unescape(sn.get("channelTitle") or "")[:80], "channel_id": sn.get("channelId") or "",
                     "published": sn.get("publishedAt") or "", "seconds": secs.get(vid, 0)})
     return out
 
@@ -14454,7 +14456,32 @@ def _xv_youtube_channel_videos(ref: dict, topic: str, days: int, limit: int = 8)
         sn = snip[vid]
         out.append({"id": vid, "title": _html_unescape(sn.get("title") or "")[:160],
                     "channel": _html_unescape(sn.get("channelTitle") or "")[:80],
+                    "channel_id": sn.get("channelId") or cid,
                     "published": sn.get("publishedAt") or "", "seconds": secs.get(vid, 0)})
+    return out
+
+
+def _xv_channels_for(videos: list) -> dict:
+    """{channel id: {title, handle, subs, hidden}} for the videos' channels, 50 a call (1 quota
+    unit each). A video without its channel id (a search saved before 2026-12-07) gets it first."""
+    need = [v["id"] for v in videos if v.get("id") and not v.get("channel_id")]
+    for i in range(0, len(need), 50):
+        items = _yt_data("videos", {"part": "snippet", "id": ",".join(need[i:i + 50])}).get("items") or []
+        cid_of = {it.get("id"): (it.get("snippet") or {}).get("channelId") or "" for it in items}
+        for v in videos:
+            if v.get("id") in cid_of and cid_of[v["id"]]:
+                v["channel_id"] = cid_of[v["id"]]
+    cids = sorted({v.get("channel_id") for v in videos if v.get("channel_id")})
+    out = {}
+    for i in range(0, len(cids), 50):
+        for it in _yt_data("channels", {"part": "snippet,statistics", "id": ",".join(cids[i:i + 50])}).get("items") or []:
+            st, sn = it.get("statistics") or {}, it.get("snippet") or {}
+            try:
+                subs = int(st["subscriberCount"]) if st.get("subscriberCount") is not None else None
+            except (TypeError, ValueError):
+                subs = None
+            out[it.get("id")] = {"title": _html_unescape(sn.get("title") or "")[:80], "handle": sn.get("customUrl") or "",
+                                 "subs": subs, "hidden": bool(st.get("hiddenSubscriberCount"))}
     return out
 
 
@@ -14624,10 +14651,11 @@ def explainer_interviews(pid):
             topic = str(data.get("topic") or "").strip()
             if topic.lower() == str(p.data.get("title") or "").strip().lower():
                 topic = ""                  # the whole title (an older search's default) is not a search phrase
+            # Only a brand's own channel or one of 1M+ subscribers is offered (user, 2026-12-07).
             _xi.start_find(p.dir, search=_xv_youtube_search, client=client, title=p.data.get("title") or "",
                            slides=slides, people=people, days=int(data.get("days") or _xi.DEFAULT_DAYS),
                            sources=sources, topic=topic, channel_search=_xv_youtube_channel_videos,
-                           plan_client=client)
+                           plan_client=client, channels=_xv_channels_for, brands=_xi.brands_of(p.data))
             logger.info("🎙️ Clips: searching people %s, sources %s, topic %r", people, sources, topic)
         elif action == "more":
             client = _get_anthropic_client(timeout=600.0)
@@ -14637,7 +14665,8 @@ def explainer_interviews(pid):
             tl = p.timeline()
             for s in slides:
                 s["spoken"] = tl.window_text(s["t0"], s["t1"]) or s["spoken"]
-            _xi.start_more(p.dir, client=client, title=p.data.get("title") or "", slides=slides)
+            _xi.start_more(p.dir, client=client, title=p.data.get("title") or "", slides=slides,
+                           channels=_xv_channels_for, brands=_xi.brands_of(p.data))
             logger.info("🎙️ Clips: reading the rest of the transcripts")
         elif action == "clip":
             yt_id = str(data.get("video") or "")
@@ -14673,7 +14702,21 @@ def explainer_interviews(pid):
             return jsonify({"success": False, "error": "Unknown action."}), 400
     except (_xi.InterviewError, _xv.YoutubeError, ValueError) as e:
         return jsonify({"success": False, "error": str(e)}), 400
-    return jsonify({"success": True, "interviews": {"job": _xi.job_status(p.dir), "result": _xi.load_result(p.dir),
+    result, vet_error = _xi.load_result(p.dir), ""
+    # A list found before the channel rule (user, 2026-12-07) is checked once when the tab opens:
+    # moments from channels that are neither a brand's own nor 1M+ are no longer offered.
+    if (action == "state" and result.get("videos") and result.get("vetted") != _xi.VETTED
+            and (_xi.job_status(p.dir) or {}).get("state") != "running"):
+        try:
+            result = _xi.vet_result(p.dir, _xv_channels_for, _xi.brands_of(p.data))
+            gone = [m for m in result.get("moments") or [] if m.get("left_out")]
+            logger.info("🎙️ Clips: earlier list checked, %d of %d moments no longer offered (%s)", len(gone),
+                        len(result.get("moments") or []), _xi.left_out_text(result.get("left_out") or []))
+        except Exception as e:  # noqa: BLE001 - shown on the tab; the list is shown unchecked
+            vet_error = "Could not check the channels of this list on YouTube: " + str(e)[:160]
+            logger.warning("⚠️ %s", vet_error)
+    return jsonify({"success": True, "interviews": {"job": _xi.job_status(p.dir), "result": result,
+                                                    "vet_error": vet_error, "min_subscribers": _xi.MIN_SUBSCRIBERS,
                                                     "defaults": _xi.DEFAULT_PEOPLE, "days": _xi.DEFAULT_DAYS,
                                                     "people_suggested": _xi.people_for(_xi.load_result(p.dir)),
                                                     # the script's own sources and topic, as a start

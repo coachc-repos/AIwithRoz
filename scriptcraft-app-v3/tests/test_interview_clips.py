@@ -102,6 +102,13 @@ def check_route() -> None:
     fake = FakeClaude()
     web_gui._get_anthropic_client = lambda timeout=None: fake
     web_gui._xv_youtube_search = fake_search
+
+    def big_channels(videos):            # (the channel rule has its own test: test_clip_channel_rule.py)
+        for v in videos:
+            v["channel_id"] = "UC" + v["id"]
+        return {"UC" + v["id"]: {"title": v.get("channel") or "Show", "handle": "", "subs": 2_000_000, "hidden": False}
+                for v in videos}
+    web_gui._xv_channels_for = big_channels
     xi.fetch_transcript.__defaults__  # (module function patched below keeps its signature)
     real_fetch = xi.fetch_transcript
     xi.fetch_transcript = lambda vid, cache=None, fetcher=None, **kw: real_fetch(vid, cache, fake_fetch, shared=None)
