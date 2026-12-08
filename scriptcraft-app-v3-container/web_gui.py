@@ -5215,7 +5215,8 @@ def _anthropic_complete(system: str, user: str, max_tokens: int = 4000,
                         documents=None, effort: str = None,
                         thinking: bool = False,
                         require_complete: bool = False,
-                        output_schema: dict = None) -> str:
+                        output_schema: dict = None,
+                        stream: bool = False) -> str:
     """Run one Claude turn, draining the server-side web_search loop.
 
     `model` defaults to ANTHROPIC_MODEL (Opus 4.8). `timeout` (seconds) bounds
@@ -5229,6 +5230,9 @@ def _anthropic_complete(system: str, user: str, max_tokens: int = 4000,
     cut off at max_tokens — for callers that replace a whole script with it.
     `output_schema` asks for JSON in that shape (structured output); if the
     endpoint rejects it, the call is retried without it.
+    `stream` (user 2026-12-07) streams the reply, so `timeout` only counts silence:
+    without it a reply longer than `timeout` is cut off and tried again (the idea
+    generator's 12,000-token batches were cut at 2 minutes, four times over).
     """
     _model = model or ANTHROPIC_MODEL
     client = _get_anthropic_client(timeout=timeout)
@@ -5274,7 +5278,11 @@ def _anthropic_complete(system: str, user: str, max_tokens: int = 4000,
                 kwargs.setdefault("output_config", {})["format"] = {"type": "json_schema", "schema": output_schema}
             if with_extras and thinking:
                 kwargs["thinking"] = {"type": "adaptive"}
-            resp = client.messages.create(**kwargs)
+            if stream and callable(getattr(client.messages, "stream", None)):
+                with client.messages.stream(**kwargs) as _stream:
+                    resp = _stream.get_final_message()
+            else:
+                resp = client.messages.create(**kwargs)
             # Surface what the model actually did this round-trip.
             searches = [
                 getattr(b, "input", {}).get("query", "")
@@ -5646,7 +5654,7 @@ def api_ideas_refine():
     try:
         raw = _anthropic_complete(_REFINE_IDEA_SYSTEM + "\n\n" + _cp.title_rules() + "\n\n" + _cp.truth_rules(), user,
                                   max_tokens=8000, use_web_search=True,
-                                  max_searches=4, model=IDEA_MODEL, timeout=150.0)
+                                  max_searches=4, model=IDEA_MODEL, timeout=150.0, stream=True)
         raw = re.sub(r'^```(?:json)?\s*|\s*```$', '', _strip_reminder_tags(raw).strip())
         got = json.loads(raw[raw.index("{"):raw.rindex("}") + 1])
     except Exception as e:  # noqa: BLE001
@@ -6042,7 +6050,7 @@ def _score_idea_batch(ideas: list, topic: str = "", mode: str = "auto", fix: boo
         raw = _anthropic_complete(_cp.score_system(fix, cfg), _cp.score_user(ideas, topic, mode, searched),
                                   max_tokens=20000, use_web_search=False, model=IDEA_MODEL,
                                   effort=str(cfg["scoring"].get("effort") or "medium"), thinking=True,
-                                  timeout=240.0, output_schema=_cp.SCORE_SCHEMA)
+                                  timeout=240.0, output_schema=_cp.SCORE_SCHEMA, stream=True)
         raw = re.sub(r'^```(?:json)?\s*|\s*```$', '', _strip_reminder_tags(raw).strip())
         reply = json.loads(raw[raw.index("{"):raw.rindex("}") + 1])
         if not isinstance(reply, dict) or not isinstance(reply.get("ideas"), list):
@@ -6294,6 +6302,7 @@ def api_ideas_generate():
             "adjacency_urls": request.form.get("adjacency_urls", ""),
             "lane": request.form.get("lane", ""),
             "idea_format": request.form.get("idea_format", ""),
+            "background": request.form.get("background", ""),
         }
         try:
             idea_doc, idea_doc_name, idea_doc_text = _idea_document_block(
@@ -6302,6 +6311,23 @@ def api_ideas_generate():
             return jsonify({"success": False, "error": str(e)}), 400
     else:
         data = request.get_json(silent=True) or {}
+    # The page runs a batch as a background job and asks how it is going (user
+    # 2026-12-07: "the container version ... is not returning"): a batch takes
+    # minutes, and the cloud closes any request at 4 minutes.
+    if str(data.get("background") or "").strip().lower() in ("1", "true", "yes", "on"):
+        def work(progress):
+            return _ideas_generate_run(data, idea_doc, idea_doc_name, idea_doc_text, progress)
+        return jsonify({"success": True, "job": _idea_job_start(work)})
+    payload, status = _ideas_generate_run(data, idea_doc, idea_doc_name, idea_doc_text)
+    return jsonify(payload), status
+
+
+def _ideas_generate_run(data: dict, idea_doc, idea_doc_name: str, idea_doc_text: str,
+                        progress: Optional[Callable[[str], None]] = None) -> tuple:
+    """Write one batch of ideas with Claude and Grok; each model's ideas are scored as
+    soon as they are in. Returns (payload, HTTP status). Runs in the request or a job."""
+    progress = progress or (lambda _s: None)
+    progress("Looking up what is on YouTube now…")
     user_request = (data.get("request") or "").strip()
     # Did the producer actually type a specific topic OR attach a file? Either
     # becomes the HARD anchor for all 10 ideas (vary angle/format, never the
@@ -6556,11 +6582,13 @@ def api_ideas_generate():
         # window) and a longer per-request timeout for the extra search rounds.
         # 16,000 tokens: on 2026-10-29 a run spent 4,000 on searches and its
         # notes and stopped before writing the JSON (0 Claude ideas).
+        # Streamed (2026-12-07): a batch of idea packages runs past 2 minutes, and
+        # the timeout now counts only silence.
         raw = _anthropic_complete(system, user, max_tokens=16000,
                                   use_web_search=True, max_searches=8,
                                   model=IDEA_MODEL,
                                   documents=[idea_doc] if idea_doc else None,
-                                  timeout=180.0 if idea_doc else 120.0)
+                                  timeout=180.0 if idea_doc else 120.0, stream=True)
         return _clean_ideas(raw, _CLAUDE_SOURCE), raw
 
     def _gen_grok():
@@ -6577,32 +6605,56 @@ def api_ideas_generate():
                              search_days=IDEA_RECENCY_DAYS)
         return _clean_ideas(raw, _GROK_SOURCE), raw
 
-    import concurrent.futures as _futures
-    claude_ideas, grok_ideas = [], []
-    warnings = []
-    claude_raw = grok_raw = ""
-    with _futures.ThreadPoolExecutor(max_workers=2) as _ex:
-        _fut_c = _ex.submit(_gen_claude)
-        _fut_g = _ex.submit(_gen_grok)
-        try:
-            claude_ideas, claude_raw = _fut_c.result()
-        except Exception as e:
-            logger.error(f"❌ Claude idea generation failed: {e}")
-            warnings.append(f"Claude Opus 5.5 failed: {e}")
-        try:
-            grok_ideas, grok_raw = _fut_g.result()
-        except Exception as e:
-            _msg = _redact_secret(str(e), _resolve_xai_api_key())
-            logger.error("Grok idea generation failed: %s", _msg)
-            warnings.append(f"Grok failed: {_msg}")
-
-    # Claude group first, then Grok — the UI groups by source in this order.
-    clean = claude_ideas + grok_ideas
     # Score every idea on the channel's leans; rewrite or drop the low-tension ones.
-    scoring = {}
-    feedback = _channel_feedback()          # nudges the weights first, when new Studio exports are there
-    if clean:
-        clean, scoring = _score_idea_batch(clean, user_request if has_request else "", perf_mode)
+    # Each model's ideas are scored as soon as they are in (user 2026-12-07: a batch
+    # took 8 minutes), so Grok's are scored while Claude is still writing. The Studio
+    # feedback loop nudges the weights first, when new exports are there.
+    import concurrent.futures as _futures
+    got, scored, reports, raws = {}, {}, {}, {}
+    warnings = []
+    names = {"claude": "Claude", "grok": "Grok"}
+    progress("Claude and Grok are each writing 10 ideas with web search (2 to 3 minutes)…")
+    with _futures.ThreadPoolExecutor(max_workers=5) as _ex:
+        fb_fut = _ex.submit(_channel_feedback)
+        gen = {_ex.submit(_gen_claude): "claude", _ex.submit(_gen_grok): "grok"}
+        score_futs = {}
+        for fut in _futures.as_completed(gen):
+            who = gen[fut]
+            try:
+                got[who], raws[who] = fut.result()
+            except Exception as e:
+                got[who], raws[who] = [], ""
+                if who == "claude":
+                    logger.error(f"❌ Claude idea generation failed: {e}")
+                    warnings.append(f"Claude Opus 5.5 failed: {e}")
+                else:
+                    _msg = _redact_secret(str(e), _resolve_xai_api_key())
+                    logger.error("Grok idea generation failed: %s", _msg)
+                    warnings.append(f"Grok failed: {_msg}")
+            if got[who]:
+                fb_fut.result()             # the feedback loop may rewrite the weights the scorer reads
+                score_futs[who] = _ex.submit(_score_idea_batch, got[who],
+                                             user_request if has_request else "", perf_mode)
+            still = [names[w] for f, w in gen.items() if not f.done()]
+            progress(f"{names[who]} wrote {len(got[who])} ideas"
+                     + (", scoring them" if got[who] else "")
+                     + (f"; {still[0]} is still writing…" if still else "…"))
+        feedback = fb_fut.result()
+        for who, f in score_futs.items():
+            try:
+                scored[who], reports[who] = f.result()
+            except Exception as e:  # noqa: BLE001 - the ideas still come back, unscored
+                logger.warning(f"⚠️ Scoring {names[who]}'s ideas failed: {str(e)[:200]}")
+                scored[who], reports[who] = got[who], {"scored": 0, "error": f"Scoring skipped: {str(e)[:160]}"}
+    claude_ideas, grok_ideas = got.get("claude") or [], got.get("grok") or []
+    claude_raw, grok_raw = raws.get("claude", ""), raws.get("grok", "")
+    # Claude group first, then Grok — the UI groups by source in this order.
+    clean = scored.get("claude", claude_ideas) + scored.get("grok", grok_ideas)
+    scoring = _merge_scoring([reports[w] for w in ("claude", "grok") if w in reports])
+    if scoring.get("scored"):
+        warnings += [f"{names[w]}'s ideas were not scored ({reports[w]['error']})"
+                     for w in ("claude", "grok") if (reports.get(w) or {}).get("error")]
+    progress("Saving the batch…")
     if not clean:
         # Log a head + tail sample of the raw model output so a recurrence is
         # diagnosable without guessing (parser hardened, but keep the receipts).
@@ -6611,11 +6663,11 @@ def api_ideas_generate():
             "⚠️ Idea generation returned no parseable ideas "
             "(raw %d chars). HEAD=%r TAIL=%r",
             len(_raw), _raw[:400], _raw[-200:])
-        return jsonify({
+        return {
             "success": False,
             "error": ("Idea generation failed. " + " ".join(warnings)) if warnings
             else "No parseable ideas were returned. Please try again.",
-        }), 502
+        }, 502
     source_document = (
         {"name": idea_doc_name, "text": idea_doc_text}
         if (has_doc and idea_doc_text.strip()) else None
@@ -6625,7 +6677,7 @@ def api_ideas_generate():
     logger.info("✅ Idea generation produced %d ideas (Claude=%d, Grok=%d; batch %s%s)",
                 len(clean), len(claude_ideas), len(grok_ideas), batch["id"][:8],
                 f", doc={idea_doc_name}" if source_document else "")
-    return jsonify({
+    return {
         "success": True, "ideas": clean, "batch_id": batch["id"],
         "top_youtube": top_videos,
         "topic_youtube": topic_videos,     # what the distinctive takes stand apart from
@@ -6639,7 +6691,74 @@ def api_ideas_generate():
                        "channel": v["channel"],
                        "has_transcript": bool(v.get("transcript"))}
                       for v in adjacency],
-    })
+    }, 200
+
+
+def _merge_scoring(reports: list) -> dict:
+    """One scoring report from each model's (they are scored apart since 2026-12-07)."""
+    reports = [r for r in reports if r]
+    if len(reports) <= 1:
+        return reports[0] if reports else {}
+    out = {"scored": 0, "sharpened": 0, "dropped": [], "shown_below_cutoff": 0, "unverified": 0}
+    for r in reports:
+        for k in ("scored", "sharpened", "shown_below_cutoff", "unverified"):
+            out[k] += int(r.get(k) or 0)
+        out["dropped"] += list(r.get("dropped") or [])
+        if r.get("searched") is not None:
+            out["searched"] = out.get("searched", 0) + int(r.get("searched") or 0)
+        if r.get("cutoff") is not None:
+            out["cutoff"] = r["cutoff"]
+        if r.get("error") and not out.get("error"):
+            out["error"] = r["error"]
+    return out
+
+
+# ---- idea runs as background jobs (user 2026-12-07) -------------------------
+# A batch takes minutes (two models with web search, then the scoring), and the
+# cloud closes any request at 4 minutes, so the page starts a job and asks how it
+# is going. Jobs live in this process: the cloud runs one worker on one replica.
+_IDEA_JOBS: dict = {}
+_IDEA_JOBS_LOCK = threading.Lock()
+_IDEA_JOB_KEEP_S = 3600            # a finished run's result is kept this long
+
+
+def _idea_job_start(work: Callable) -> str:
+    """Run work(progress) -> (payload, status) on its own thread; returns the job id."""
+    jid = uuid.uuid4().hex[:12]
+    job = {"state": "running", "stage": "Starting…", "started": time.time(), "result": None}
+    with _IDEA_JOBS_LOCK:
+        now = time.time()
+        for k in [k for k, j in _IDEA_JOBS.items()
+                  if j.get("finished") and now - j["finished"] > _IDEA_JOB_KEEP_S]:
+            _IDEA_JOBS.pop(k, None)
+        _IDEA_JOBS[jid] = job
+
+    def run():
+        try:
+            payload, _status = work(lambda s: job.__setitem__("stage", str(s)[:300]))
+            job["result"] = payload
+        except Exception as e:  # noqa: BLE001 - the page shows it
+            logger.exception("❌ Idea run failed")
+            job["result"] = {"success": False, "error": f"Idea generation failed: {str(e)[:300]}"}
+        job["finished"] = time.time()
+        job["state"] = "done"
+    threading.Thread(target=run, name=f"ideas-{jid}", daemon=True).start()
+    logger.info("💡 Idea run %s started in the background", jid)
+    return jid
+
+
+@app.route("/api/ideas/generate/<jid>", methods=["GET"])
+def api_ideas_generate_job(jid):
+    """How a background idea run is going, and its result once it is done."""
+    job = _IDEA_JOBS.get(str(jid))
+    if not job:
+        return jsonify({"success": False, "running": False,
+                        "error": ("This idea run is not on the server any more (the app restarted?). "
+                                  "If it finished, its ideas are under Recent.")}), 404
+    secs = int(time.time() - job["started"])
+    if job["state"] != "done":
+        return jsonify({"success": True, "running": True, "stage": job["stage"], "seconds": secs})
+    return jsonify({**(job["result"] or {}), "running": False, "seconds": secs})
 
 
 @app.route("/api/ideas/history", methods=["GET"])
@@ -6806,7 +6925,7 @@ def api_ideas_describe():
                                    use_web_search=True, max_searches=4,
                                    model=IDEA_MODEL,
                                    documents=doc_blocks,
-                                   timeout=180.0 if doc_blocks else 150.0)
+                                   timeout=180.0 if doc_blocks else 150.0, stream=True)
         text = _extract_brief(text)
     except Exception as e:
         logger.error(f"❌ Idea brief generation failed: {e}")

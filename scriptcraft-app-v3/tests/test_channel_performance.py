@@ -203,7 +203,12 @@ def check_generate() -> dict:
     searches = [p for r, p in yt if r == "search" and p.get("order") == "relevance" and p.get("maxResults") == 5 and p["q"] != "AI pilots"]
     assert {p["q"] for p in searches} >= {IDEA_A["title"], IDEA_B["title"]}, searches
     assert sorted(set(checked)) == ["https://example.org/dead", "https://example.org/mit", "https://example.org/xai"], checked
-    sys_s, user_s, kw = next(cl for cl in calls if cp.SCORE_MARK in cl[0])
+    # Each model's ideas are scored in their own call (2026-12-07), streamed like the writing.
+    scoring_calls = [cl for cl in calls if cl[0] != "grok" and cp.SCORE_MARK in cl[0]]
+    assert len(scoring_calls) == 2, [cl[1][:80] for cl in scoring_calls]
+    sys_s, user_s, kw = next(cl for cl in scoring_calls if IDEA_A["title"] in cl[1])
+    assert IDEA_B["title"] in user_s and "Grok 5 Wins" not in user_s
+    assert gen[2].get("stream") and all(cl[2].get("stream") for cl in scoring_calls)
     assert kw["output_schema"] == cp.SCORE_SCHEMA and "TOP YOUTUBE VIDEOS (searched)" in user_s and "[ok]" in user_s and "[dead]" in user_s
     a = next(i for i in d["ideas"] if i["title"] == IDEA_A["title"])
     assert a["thumbnail"] == {"text": "95% FAIL? Not quite", "subject": "a red stamp on a report"}, "at most 4 words"

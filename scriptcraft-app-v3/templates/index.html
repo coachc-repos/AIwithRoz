@@ -2286,6 +2286,28 @@
                 onIdeaFileChange();
             }
 
+            // A batch runs as a job on the server (user 2026-12-07: the cloud closes any
+            // request at 4 minutes and a batch takes longer); ask how it is going.
+            async function _waitIdeaJob(id, statusEl) {
+                const t0 = Date.now();
+                let misses = 0;
+                for (;;) {
+                    await new Promise(res => setTimeout(res, 3000));
+                    let d;
+                    try {
+                        const r = await fetch('/api/ideas/generate/' + encodeURIComponent(id));
+                        d = await r.json();
+                        misses = 0;
+                    } catch (e) {
+                        if (++misses >= 10) return { success: false, error: 'Lost touch with the server (' + e + '). If the run finishes, its ideas will be under Recent.' };
+                        continue;
+                    }
+                    if (!d.running) return d;
+                    if (Date.now() - t0 > 20 * 60 * 1000) return { success: false, error: 'Still writing after 20 minutes. If it finishes, its ideas will be under Recent.' };
+                    if (d.stage) statusEl.textContent = '⏳ ' + d.stage;
+                }
+            }
+
             async function generateIdeas() {
                 const inp = document.getElementById('ideaGenRequest');
                 const req = (inp.value || '').trim();
@@ -2302,10 +2324,10 @@
                 _ideaGenState.adjacencyUrls = adjUrls;
                 const timer = _startBtnTimer(btn, 'Generating');
                 statusEl.innerHTML = (file
-                    ? '📎 Reading ' + (file.name || 'your file') + ' &amp; brainstorming with Claude Opus 5.5 + Grok (~30-60s)…'
+                    ? '📎 Reading ' + (file.name || 'your file') + ' &amp; brainstorming with Claude Opus 5.5 + Grok (about 3 to 4 minutes)…'
                     : adjUrls
-                    ? '🎯 Fetching your adjacency videos (title + transcript) &amp; brainstorming with Claude Opus 5.5 + Grok (~25-45s)…'
-                    : '🔎 Pulling the top AI videos on YouTube &amp; brainstorming with Claude Opus 5.5 + Grok (~20-40s)…');
+                    ? '🎯 Fetching your adjacency videos (title + transcript) &amp; brainstorming with Claude Opus 5.5 + Grok (about 3 to 4 minutes)…'
+                    : '🔎 Pulling the top AI videos on YouTube &amp; brainstorming with Claude Opus 5.5 + Grok (about 3 to 4 minutes)…');
                 listEl.innerHTML = '';
                 document.getElementById('ideaGenUseRow').style.display = 'none'; _resetRefine();
                 try {
@@ -2319,15 +2341,17 @@
                         fd.append('adjacency_urls', adjUrls);
                         fd.append('lane', lane);
                         fd.append('idea_format', ideaFormat);
+                        fd.append('background', '1');
                         r = await fetch('/api/ideas/generate', { method: 'POST', body: fd });
                     } else {
                         r = await fetch('/api/ideas/generate', {
                             method: 'POST',
                             headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({ request: req, adjacency_urls: adjUrls, lane: lane, idea_format: ideaFormat })
+                            body: JSON.stringify({ request: req, adjacency_urls: adjUrls, lane: lane, idea_format: ideaFormat, background: true })
                         });
                     }
-                    const data = await r.json();
+                    let data = await r.json();
+                    if (data && data.job) data = await _waitIdeaJob(data.job, statusEl);
                     if (!data.success) { statusEl.textContent = '❌ ' + (data.error || 'Failed to generate ideas'); return; }
                     _ideaGenState.ideas = data.ideas || [];
                     _ideaGenState.adjacency = data.adjacency || [];
