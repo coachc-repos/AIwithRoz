@@ -71,11 +71,55 @@ DEFAULT_CATEGORY_ID = "28"  # Science & Technology
 
 VALID_PRIVACY = {"private", "public", "unlisted"}
 
-# YouTube hard limits
+# YouTube hard limits (Data API videos resource, read 2026-12-08)
 MAX_TITLE_LEN = 100
 MAX_DESCRIPTION_LEN = 5000
-MAX_TAG_LEN = 500       # individual tag
-MAX_TAGS_TOTAL = 500    # combined chars across all tags
+# Tags: "a maximum total length of 500 characters, checked before filtering"; each separator between
+# tags counts, and a tag with a space counts 2 more (as if in quotes). Tags over 100 characters,
+# one-character tags and duplicates are "silently dropped" by YouTube.
+MAX_TAG_LEN = 100       # individual tag (longer ones are dropped, by YouTube and here)
+MAX_TAGS_TOTAL = 500    # the whole list, as YouTube counts it (tag_list_chars)
+
+# A title or description with < or > is refused by YouTube: arrows and comparisons get their own
+# characters, a <https://...> link is unwrapped, a quote mark at a line start goes, any other < > becomes ‹ ›
+# (the same as the upload-details check in youtube_upload_details_agent_client.py).
+_ANGLE_SWAPS = (("<->", "↔"), ("->", "→"), ("<-", "←"), ("=>", "⇒"), (">=", "≥"), ("<=", "≤"))
+
+
+def without_angle_brackets(text: str) -> str:
+    if "<" not in (text or "") and ">" not in (text or ""):
+        return text or ""
+    text = re.sub(r"<(https?://[^\s<>]+)>", r"\1", text)
+    text = re.sub(r"(?m)^([ \t]*)>[ \t]?", r"\1", text)
+    for old, new in _ANGLE_SWAPS:
+        text = text.replace(old, new)
+    return text.replace("<", "‹").replace(">", "›")
+
+
+def tag_list_chars(tags: List[str]) -> int:
+    """Characters YouTube counts for a tag list: each tag, 2 more for a tag with a space, 1 per separator."""
+    tags = [t for t in tags or [] if t]
+    return sum(len(t) + (2 if " " in t else 0) for t in tags) + max(0, len(tags) - 1)
+
+
+def _fit_description(text: str, limit: int = MAX_DESCRIPTION_LEN) -> str:
+    """At most `limit` characters, cut at a line break (else a space), never mid-word; the hashtag line at
+    the end stays. Logged when anything is left out (it used to be cut off silently)."""
+    if len(text) <= limit:
+        return text
+    lines = text.split("\n")
+    tail = lines.pop() if lines and re.fullmatch(r"(\s*#\w+)+\s*", lines[-1] or "") else ""
+    room = limit - (len(tail) + 2 if tail else 0)
+    body = "\n".join(lines).rstrip()
+    if len(body) > room:
+        cut = body.rfind("\n", 0, room + 1)
+        if cut < room * 0.6:
+            cut = body.rfind(" ", 0, room + 1)
+        body = body[:cut if cut > 0 else room].rstrip()
+    out = (body + "\n\n" + tail) if tail else body
+    logger.warning(f"⚠️ YouTube description was {len(text)} characters; YouTube takes {limit}, "
+                   f"so the last {len(text) - len(out)} characters were left out.")
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -100,26 +144,25 @@ class YouTubeMetadata:
     public_stats_viewable: bool = True
 
     def composed_description(self) -> str:
-        """Return the description with hashtags appended on a final line
-        (YouTube renders the first 3 hashtags above the title)."""
-        desc = (self.description or "").rstrip()
-        if not self.hashtags:
-            return desc[:MAX_DESCRIPTION_LEN]
-        tag_line = " ".join(
-            ("#" + h.lstrip("#").strip().replace(" ", ""))
-            for h in self.hashtags if h and h.strip()
-        )
-        if not tag_line:
-            return desc[:MAX_DESCRIPTION_LEN]
-        if desc:
-            combined = f"{desc}\n\n{tag_line}"
-        else:
-            combined = tag_line
-        return combined[:MAX_DESCRIPTION_LEN]
+        """Return the description with any hashtags it does not already have
+        on a final line (YouTube shows up to three of them above the title).
+        The hashtags the agent wrote into the description were added a second
+        time before (user OK 2026-12-08 to fix it)."""
+        desc = without_angle_brackets((self.description or "").rstrip())
+        have = {h.lower() for h in _HASHTAG_TOKEN_RE.findall(desc)}
+        extra: List[str] = []
+        for h in self.hashtags or []:
+            tag = re.sub(r"\s+", "", (h or "").lstrip("#").strip())
+            if tag and tag.lower() not in have:
+                have.add(tag.lower())
+                extra.append("#" + tag)
+        tag_line = " ".join(extra)
+        combined = f"{desc}\n\n{tag_line}" if desc and tag_line else (desc or tag_line)
+        return _fit_description(combined)
 
     def to_request_body(self) -> Dict[str, Any]:
         snippet: Dict[str, Any] = {
-            "title": self.title[:MAX_TITLE_LEN],
+            "title": _fit_title(without_angle_brackets(self.title)),
             "description": self.composed_description(),
             "tags": self.tags,
             "categoryId": self.category_id,
@@ -194,57 +237,56 @@ def _extract_first_meaningful_line(body: str) -> str:
     return ""
 
 
+def _fit_title(title: str) -> str:
+    """At most 100 characters, cut at a space (it was cut mid-word)."""
+    title = (title or "").strip()
+    if len(title) <= MAX_TITLE_LEN:
+        return title
+    cut = title.rfind(" ", 0, MAX_TITLE_LEN + 1)
+    return title[:cut if cut >= MAX_TITLE_LEN * 0.6 else MAX_TITLE_LEN].rstrip(" -–—:,")
+
+
+def _tag_key(tag: str) -> str:
+    """One key for "Claude Code Review", "claude-code-review" and "claude_code review"."""
+    return re.sub(r"[\s\-_]+", " ", tag.lower()).strip()
+
+
 def _parse_tags(body: str) -> List[str]:
-    # Take everything after the first colon if present, else the whole body.
-    body = body.strip()
-    # Some agents emit tags on multiple lines - flatten.
-    flat = " ".join(line.strip() for line in body.splitlines() if line.strip()
-                    and not line.strip().startswith(("-", "*", "+")) is False
-                    or line.strip())
-    flat = re.sub(r"\s+", " ", flat)
-    # Drop any leading "Tags:" / colon.
-    flat = re.sub(r"^[^:]*:\s*", "", flat) if ":" in flat[:40] else flat
-    raw_tags = [t.strip().strip("#").strip("`") for t in flat.split(",")]
+    """The agent's tags as YouTube takes them (user OK 2026-12-08): a tag keeps its spaces, as people type
+    it ("claude code review"; they were hyphenated into "claude-code-review", which matches nothing anyone
+    types, and every tag was cut at 30 characters). Duplicates go first, then tags are kept in order while
+    the list fits YouTube's 500 characters as YouTube counts them (tag_list_chars). A tag over 100
+    characters or of one character is left out, as YouTube would drop it anyway."""
+    raw_tags: List[str] = []
+    for n, line in enumerate(l.strip() for l in (body or "").splitlines()):
+        if not line:
+            continue
+        if n == 0 or ":" in line[:12]:
+            line = re.sub(r"^\s*(?:\*\*)?\s*tags?\s*(?:\*\*)?\s*:\s*", "", line, flags=re.I)
+        line = re.sub(r"^\s*(?:[-*+•]|\d+[.)])\s+", "", line)     # a bullet or number in a list of tags
+        raw_tags.extend(line.split(","))
     tags: List[str] = []
-    total = 0
-    for t in raw_tags:
-        # Sanitize: drop characters YouTube rejects in tags (<, >, quotes,
-        # backslashes, control chars). Keep letters, digits, spaces, and
-        # a small set of safe punctuation, then collapse internal whitespace
-        # into single hyphens ("AI generated video" -> "AI-generated-video").
-        t = re.sub(r"[<>\"\\\u0000-\u001f]", "", t)
-        # Strip surrounding bold/italic markdown leftovers.
-        t = re.sub(r"^[*_`]+|[*_`]+$", "", t).strip()
-        # Drop wrapping straight or smart quotes.
-        t = t.strip("'\u2018\u2019\u201c\u201d").strip()
-        if not t:
-            continue
-        # Hyphenate multi-word tags.
-        t = re.sub(r"\s+", "-", t)
-        # Collapse repeat hyphens and trim.
-        t = re.sub(r"-{2,}", "-", t).strip("-")
-        if not t:
-            continue
-        # Cap individual tag at YouTube's per-tag practical limit (30 chars).
-        if len(t) > 30:
-            t = t[:30].rstrip("-")
-        if len(t) > MAX_TAG_LEN:
-            continue
-        # YouTube counts quoted multi-word tags with quotes; keep simple.
-        if total + len(t) + 2 > MAX_TAGS_TOTAL:
-            break
-        tags.append(t)
-        total += len(t) + 2
-    # De-duplicate (case-insensitive) while preserving order.
     seen: set = set()
-    deduped: List[str] = []
-    for t in tags:
-        key = t.lower()
+    for t in raw_tags:
+        # Drop characters YouTube rejects in tags (<, >, quotes, backslashes, control characters).
+        t = re.sub(r"[<>\"\\\u0000-\u001f]", "", t)
+        # Markdown leftovers, wrapping quotes, a hashtag mark.
+        t = re.sub(r"^[*_`]+|[*_`]+$", "", t.strip()).strip()
+        t = t.strip("'\u2018\u2019\u201c\u201d").strip().lstrip("#").strip()
+        t = re.sub(r"\s+", " ", t)
+        if len(t) < 2:
+            continue
+        if len(t) > MAX_TAG_LEN:
+            logger.warning(f"⚠️ Tag left out (over {MAX_TAG_LEN} characters): {t[:60]}…")
+            continue
+        key = _tag_key(t)
         if key in seen:
             continue
+        if tag_list_chars(tags + [t]) > MAX_TAGS_TOTAL:
+            continue                       # a shorter tag further on may still fit
         seen.add(key)
-        deduped.append(t)
-    return deduped
+        tags.append(t)
+    return tags
 
 
 _HASHTAG_TOKEN_RE = re.compile(r"#([A-Za-z0-9_]+)")
