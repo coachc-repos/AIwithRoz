@@ -612,6 +612,84 @@ def biggest_drops(points: List[dict], n: int = 3) -> List[dict]:
 
 
 # ---------------------------------------------------------------------------
+# YouTube search terms: what viewers typed before they watched
+# ---------------------------------------------------------------------------
+# The YouTube Analytics API's traffic source detail report: with
+# filters=insightTrafficSourceType==YT_SEARCH, insightTrafficSourceDetail is
+# "the search term that led viewers to the video", at most 25 rows a query
+# (developers.google.com/youtube/analytics/channel_reports, /dimensions).
+# The upload-details agent uses these as real search wording for keywords.
+SEARCH_TERM_WINDOWS = ("90", "365", "lifetime")   # widened in turn, never narrowed
+SEARCH_TERMS_ENOUGH = 12                          # stop widening once this many are found
+SEARCH_TERMS_MAX = 25                             # the API's limit for this report
+
+
+def search_terms(range_key: str = "90", max_results: int = SEARCH_TERMS_MAX, services=None) -> dict:
+    """The channel's top YouTube search terms in one window, most views first:
+    {"start", "end", "range", "terms": [{"term", "views", "minutes"}]}."""
+    yta, _yt = services or _services()
+    start, end = window(range_key)
+    resp = yta.reports().query(
+        ids="channel==MINE", startDate=start, endDate=end,
+        metrics="views,estimatedMinutesWatched",
+        dimensions="insightTrafficSourceDetail",
+        filters="insightTrafficSourceType==YT_SEARCH",
+        sort="-views", maxResults=max(1, min(int(max_results or SEARCH_TERMS_MAX), SEARCH_TERMS_MAX))).execute()
+    terms = []
+    for r in _rows(resp):
+        term = " ".join(str(r.get("insightTrafficSourceDetail") or "").split())
+        if term:
+            terms.append({"term": term, "views": int(r.get("views") or 0),
+                          "minutes": round(float(r.get("estimatedMinutesWatched") or 0), 1)})
+    return {"start": start, "end": end, "range": str(range_key), "terms": terms}
+
+
+def channel_search_terms(windows=SEARCH_TERM_WINDOWS, max_results: int = SEARCH_TERMS_MAX,
+                         services=None) -> dict:
+    """Search terms from the most recent window first, widened to longer windows
+    until SEARCH_TERMS_ENOUGH are found (a short window on a small channel can be
+    empty). Never raises: with no terms, "reason" says why, and "tried" lists the
+    windows searched.
+
+    Returns {"terms", "span", "start", "end", "tried", "reason"}."""
+    if services is None and not is_connected():
+        return {"terms": [], "tried": [], "reason": (
+            "YouTube Analytics is not connected (📊 Analytics > Connect), so the channel's "
+            "own search terms were not read.")}
+    tried: List[str] = []
+    terms: List[dict] = []
+    seen = set()
+    start = end = ""
+    widest = ""
+    try:
+        services = services or _services()
+        for key in windows:
+            found = search_terms(key, max_results, services=services)
+            tried.append(f"{found['start']} to {found['end']}")
+            end = found["end"]
+            for t in found["terms"]:
+                k = t["term"].casefold()
+                if k not in seen:
+                    seen.add(k)
+                    terms.append(t)
+            if found["terms"]:
+                start, widest = found["start"], str(key)
+            if len(terms) >= min(SEARCH_TERMS_ENOUGH, max(1, int(max_results or SEARCH_TERMS_MAX))):
+                break
+    except Exception as e:
+        if not terms:
+            return {"terms": [], "tried": tried,
+                    "reason": "Reading the channel's YouTube search terms failed: " + explain_error(e)}
+        logger.warning(f"⚠️ search terms: kept {len(terms)}, a longer window failed: {explain_error(e)}")
+    if not terms:
+        return {"terms": [], "tried": tried,
+                "reason": "No views came from YouTube search in " + "; ".join(tried) + "."}
+    span = f"all time to {end}" if RANGES.get(widest, 0) is None else f"{start} to {end}"
+    return {"terms": terms[:SEARCH_TERMS_MAX], "span": span, "start": start, "end": end,
+            "tried": tried, "reason": ""}
+
+
+# ---------------------------------------------------------------------------
 # Impressions and CTR from a YouTube Studio export
 # ---------------------------------------------------------------------------
 def load_reach() -> dict:

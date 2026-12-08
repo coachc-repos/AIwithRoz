@@ -2894,6 +2894,9 @@ async def process_script_creation(session_id, topic, audience, tone,
                         video_length=video_length,
                         primary_keywords=None,
                         channel_focus=None,
+                        # The channel's own YouTube search terms (local app with
+                        # 📊 Analytics connected); otherwise the request says why not.
+                        channel_search_terms=True,
                         timeout=180
                     )
 
@@ -3935,6 +3938,7 @@ async def process_existing_script(
                         script_title=script_title,
                         target_audience=audience,
                         video_length=video_length,
+                        channel_search_terms=True,
                         timeout=180
                     )
 
@@ -18727,6 +18731,7 @@ def api_youtube_generate_details_from_transcript():
             video_length=video_length,
             primary_keywords=None,
             channel_focus=None,
+            channel_search_terms=True,
             timeout=300,
         )
         if not result or not result.get("success"):
