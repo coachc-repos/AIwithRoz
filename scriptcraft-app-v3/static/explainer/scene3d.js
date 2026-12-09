@@ -3269,13 +3269,20 @@
             else fit(g, '?', 128, 136, 200, 170, 800, '#ffffff');
         });
     }
+    var LOGO_SRC = null;        // logos that come with a 3D thing (a product the user named: no slide has its picture)
     function logoSource(key) {
         if (!key) return null;
         var el = document.querySelector('img[data-logo="' + key + '"]');
         if (el && el.getAttribute('src')) return el.getAttribute('src');
         var im = document.querySelector('image[data-logo="' + key + '"]');
         if (im) return im.getAttribute('href') || im.getAttributeNS('http://www.w3.org/1999/xlink', 'href');
-        return null;
+        if (!LOGO_SRC) {
+            LOGO_SRC = {};
+            (film.scenes || []).forEach(function (sc) {
+                (sc.objects || []).forEach(function (o) { if (o.logo && o.logo_src) LOGO_SRC[o.logo] = o.logo_src; });
+            });
+        }
+        return LOGO_SRC[key] || null;
     }
     function brandTex(key, name) {
         var canvas = document.createElement('canvas');

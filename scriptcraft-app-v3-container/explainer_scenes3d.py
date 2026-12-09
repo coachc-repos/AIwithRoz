@@ -1520,6 +1520,9 @@ def payload(project, compiled: dict, n: Optional[int] = None) -> list:
         spec = rec.get("spec") or {}
         if mw:
             spec = typeset(spec)          # scenes built before the app typeset printed things itself
+        # A product the script does not name (an "AI coding assistant") with the logo the user gave it.
+        import explainer_brands as _xb
+        spec = _xb.with_product_logos(spec, project.data.get("logos") or {}, str(sl.get("spoken") or ""))
         t0, t1 = float(sl["t0"]), float(sl["t1"])
         shift = _shift_of(sl, compiled)
         n0, n1 = t0 - shift, t1 - shift
@@ -1565,6 +1568,12 @@ def payload(project, compiled: dict, n: Optional[int] = None) -> list:
             index[o["key"]] = len(objs)
             objs.append({**{k: o.get(k) for k in ("key", "kind", "x", "z", "lift", "size", "turn", "color", "label",
                                                    "text", "logo", "shape", "enter", "loop")}, "t": round(t, 3)})
+            if str(o.get("key") or "").startswith(_xb.PRODUCT_COIN_PREFIX):
+                # Its picture goes with it: no flat slide of the video has this logo for the page to read.
+                lf = (project.data.get("logos") or {}).get(o.get("logo")) or {}
+                lp = project.dir / "logos" / str(lf.get("file") or "")
+                if lf.get("file") and lp.is_file():
+                    objs[-1]["logo_src"] = _xv().data_uri(lp)
             if o.get("kind") == "picture":
                 objs[-1]["aspect"] = round(max(1, int(pic.get("w") or 1)) / max(1, int(pic.get("h") or 1)), 4)
             if o.get("kind") == "model":            # its custom model, from the shared library

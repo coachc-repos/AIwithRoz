@@ -12773,6 +12773,7 @@ def _xv_state(p) -> dict:
         except Exception:
             pass
         out["brands"] = _xv_brand_rows(p)
+        out["products"] = _xv_product_rows(p, comp)
         if out["host"]:
             # Stretches that show the presenter with no clip yet, and the clips that would cover them.
             out["host"]["missing"] = p.missing(comp)
@@ -13127,6 +13128,22 @@ def explainer_audio(pid):
     if path is None or not path.is_file():
         return jsonify({"success": False, "error": "Audio not ready."}), 404
     return send_file(path, mimetype="audio/mp4", conditional=True)
+
+
+def _xv_product_rows(p, comp: dict) -> list:
+    """Products the video speaks of without a name (an "AI coding assistant"): each can get a name and a
+    logo from the user, shown on a coin over the thing in its 3D scenes."""
+    import explainer_brands as _xb
+    logos = p.data.get("logos") or {}
+    rows = []
+    for row in _xb.product_kinds_in(comp.get("slides") or [], p.data.get("scenes3d") or {}):
+        rec = logos.get(row["key"]) or {}
+        f = rec.get("file") or ""
+        path = p.dir / "logos" / f if f else None
+        if path is not None and path.is_file():
+            row.update(path="logos/" + f, v=int(path.stat().st_mtime), name=rec.get("name") or "")
+        rows.append(row)
+    return rows
 
 
 def _xv_brand_rows(p) -> list:

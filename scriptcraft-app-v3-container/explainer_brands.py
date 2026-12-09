@@ -18,6 +18,8 @@ from typing import Callable, Optional
 # slug is the Simple Icons file name. color is only a glow and a fallback.
 BRANDS = (
     ("microsoft-copilot", "Microsoft Copilot", "microsoftcopilot", "#7b68ee"),
+    ("github-copilot", "GitHub Copilot", "githubcopilot", "#8957e5"),
+    ("claude-code", "Claude Code", "anthropic", "#d97757"),
     ("chatgpt", "ChatGPT", "openai", "#10a37f"),
     ("openai", "OpenAI", "openai", "#412991"),
     ("anthropic", "Anthropic", "anthropic", "#d97757"),
@@ -34,6 +36,70 @@ BRANDS = (
 _BY_KEY = {row[0]: row for row in BRANDS}
 _ICON = "https://cdn.jsdelivr.net/npm/simple-icons@11.14.0/icons/{slug}.svg"
 _FETCHED = "simpleicons"
+
+
+# A kind of product the narration speaks of without a name (user, 2026-12-08: "when mentioning code assistant
+# in the explainer it should allow me to upload a logo for that code assistant e.g. claude code"). The user
+# names the product and uploads its logo under the kind's key; the 3D scenes that show the thing get the logo
+# on a coin over it. (key, what the script calls it, how it is spoken or labelled, products to suggest)
+PRODUCT_KINDS = (
+    ("code-assistant", "AI coding assistant",
+     r"(?<!\w)(?:AI[- ]+)?(?:code|coding)[- ]+(?:assistants?|agents?|tools?)(?!\w)", "Claude Code, Cursor, GitHub Copilot"),
+)
+_KIND_RX = {row[0]: re.compile(row[2], re.I) for row in PRODUCT_KINDS}
+PRODUCT_COIN_PREFIX = "pl_"
+
+
+def product_kinds_in(slides: list, specs: Optional[dict] = None) -> list:
+    """The unnamed product kinds in a video: [{key, kind, examples, slides}], from each slide's narration and
+    from what its 3D scene shows (labels and drawn words). `slides` are compiled slide records."""
+    out = []
+    for key, kind, _rx, examples in PRODUCT_KINDS:
+        rx, ids = _KIND_RX[key], []
+        for m in slides or []:
+            sid = m.get("id")
+            spec = ((specs or {}).get(sid) or {}).get("spec") or {}
+            words = [str(m.get("spoken") or "")] + [f"{o.get('label') or ''} | {o.get('text') or ''}"
+                                                   for o in spec.get("objects") or [] if isinstance(o, dict)]
+            if sid and any(rx.search(w) for w in words) and sid not in ids:
+                ids.append(sid)
+        if ids:
+            out.append({"key": key, "kind": kind, "examples": examples, "slides": ids})
+    return out
+
+
+def with_product_logos(spec: dict, logos: Optional[dict], spoken: str = "") -> dict:
+    """A 3D scene's description with a logo coin over each thing that is an unnamed product kind the user gave
+    a logo (a laptop labelled "AI coding assistant" gets the Claude Code coin). The stored scene is not
+    changed: the coin is added each time the page is made, so taking the logo away takes the coin away."""
+    objs = [o for o in (spec or {}).get("objects") or [] if isinstance(o, dict)]
+    add = []
+    for key, _kind, _rx, _ex in PRODUCT_KINDS:
+        rec = (logos or {}).get(key) or {}
+        if not rec.get("file") or any(o.get("logo") == key for o in objs):
+            continue
+        rx = _KIND_RX[key]
+        host = next((o for o in objs if rx.search(f"{o.get('label') or ''} | {o.get('text') or ''}")), None)
+        said = rx.search(spoken or "")
+        if host is None and not said:
+            continue
+        coin = {"key": PRODUCT_COIN_PREFIX + key, "kind": "brand", "x": 2.6, "z": 0.8, "lift": 1.9, "size": 0.8,
+                "turn": 0, "color": "", "label": str(rec.get("name") or "")[:40], "text": "", "logo": key, "shape": "",
+                "at": said.group(0) if said else "+0.3", "enter": "pop", "loop": "float", "moves": [], "leave": "",
+                "leave_how": "shrink"}
+        if host is not None:
+            size = float(host.get("size") or 1)
+            coin.update(x=host.get("x") or 0, z=host.get("z") or 0, at="+0.3",
+                        lift=round(float(host.get("lift") or 0) + 0.9 + 0.75 * size, 2))
+        add.append((host, coin))
+    if not add:
+        return spec
+    out = []
+    for o in (spec.get("objects") or []):
+        out.append(o)
+        out.extend(c for h, c in add if h is o)
+    out.extend(c for h, c in add if h is None)
+    return {**spec, "objects": out}
 
 
 def brands_in_text(text: str) -> list:
