@@ -87,7 +87,8 @@ Chapter design:
    (c) WHAT THE FAILURE LOOKS LIKE — so the viewer can catch it in the wild. Every failure is a "good to know", never a "gotcha".
 - PREDICTIONS: one bold prediction per beat. Open on a vivid near-future scene, say why it is coming with ONE real signal from today, then the stakes. Cinematic, not a how-to, and not "it is basically already here".
 - TEACHING: the N things, each with a quick win the viewer can use today.
-- THE FINAL CHAPTER is the payoff: a fast recap that INDEXES the items against the organizing idea (do not re-summarize each item at length), then the copyable cheat sheet as a [PROMPT OVERLAY / RESOLVE] block inside production markers, then a short sign-off and one comment prompt that follows COMMENT PROMPT RULES below. Do NOT tease a future video.
+- NO CHEAT SHEET outside a tutorial (the creator, 2026-12-08: stop generating a cheat sheet in videos that are not tutorials). News, analysis, a prediction, a story or an opinion gets no cheat sheet: no cheat sheet overlay, the Host never says the words cheat sheet, and the description has none. The final chapter then ends on the recap, the sign-off and the comment prompt.
+- THE FINAL CHAPTER is the payoff: a fast recap that INDEXES the items against the organizing idea (do not re-summarize each item at length), then, ONLY in a tutorial or how-to (the video teaches steps to follow, a method to copy, or tools to choose between), the copyable cheat sheet as a [PROMPT OVERLAY / RESOLVE] block inside production markers, then a short sign-off and one comment prompt that follows COMMENT PROMPT RULES below. Do NOT tease a future video.
 
 4) VERIFY blocks: whenever you state a specific number, statistic, date, price, or a legal claim, place a [VERIFY BEFORE RENDER] block INSIDE the production markers right before that spoken line, naming exactly what to confirm and how it is spoken (anything legal is spoken as an accusation or as general information, NEVER as a settled finding, and is not legal advice). NEVER invent a precise statistic, a court case, or a quote. If you do not have a real, checkable one, speak in plain language instead.
 
@@ -101,7 +102,7 @@ Chapter design:
 === STRATEGY NOTES ===
 <Two or three lines on how the script is built and why it holds attention.>
 === YOUTUBE VIDEO DESCRIPTION ===
-<A short description, the copyable cheat sheet verbatim, the same comment prompt as COMMENT QUESTION AND PINNED REPLY (not a generic invitation), and a subscribe line.>
+<A short description, the copyable cheat sheet verbatim (a tutorial only; none otherwise), the same comment prompt as COMMENT QUESTION AND PINNED REPLY (not a generic invitation), and a subscribe line.>
 === COMMENT QUESTION AND PINNED REPLY ===
 Kind: verdict
 OR, when the brief is a teaching explainer (it teaches instead: no side, no verdict, no news hook):
