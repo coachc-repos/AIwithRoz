@@ -90,7 +90,8 @@ PLAIN_SPEECH_RULES = """The Host must sound like a smart person who talks to one
 - State the fact, not its importance. Do not use these words: simply, "just" as a filler, seamlessly, effortlessly, robust, powerful, comprehensive, crucial, pivotal, leverage, utilize, unlock, game-changer, revolutionize, landscape, realm, delve, "dive into", "in order to", "it is worth noting", "here is the thing", "let that sink in", "in today's world".
 - Do not use AI patterns: "it is not just X, it is Y", "this is not X, it is Y", a decorative list of three, a short question that you answer yourself ("The result? Chaos."), "in conclusion", "the bottom line".
 - No semicolons, em-dashes, or en-dashes. Use a period and start a new sentence.
-- Before you finish, find your three longest Host sentences and split any that has more than 25 words. Then search your Host text for "should", "would", "may", "might", "could", "has been", ", making", and ";", and rewrite each one."""
+- The Host never says the word "chapter" (the creator, 2026-12-08: stop mentioning chapters in the script). The viewer watches one video and does not see the script's chapters. Do not say "chapter five covers that", "in the next chapter", "the test from chapter one", "each chapter of this video", or "in this chapter". Point to the thing by its name or its place in the video: "I cover that outage later in this video", "his words come next", "the test from the start of this video", "each part of this video". A typed "Heading: Chapter N -" line is structure for the editor, not speech: keep it where the format asks for it.
+- Before you finish, find your three longest Host sentences and split any that has more than 25 words. Then search your Host text for "should", "would", "may", "might", "could", "has been", ", making", ";", and "chapter", and rewrite each one."""
 
 
 def _load_hook_length():
@@ -248,6 +249,7 @@ The creator's rule for this channel: to the point, teach something, have an opin
 - NO dramatic fragments and NO punchline closers ("For now.", "Spoiler:", "That is the table.", "The others rent. He owns.", "That is not a press release. That is a declaration of war."). End a paragraph on a fact or a take.
 - NO scene-setting or hype: no "imagine", "picture this", "the race is on", "buckle up", "here is where it gets interesting", "the plot twist".
 - At most one rhetorical question in a chapter, and the next sentence answers it with a fact.
+- The Host never says the word "chapter". Say "later in this video", "next", or "at the start of this video", and name the thing.
 - Chapter titles state the chapter's fact or claim in plain words ("Chapter 3 - The Index Changes With the Effort Setting"), not a nickname or a pun.
 - The image prompts can be visual. The spoken words stay literal.
 - Before you finish, reread every Host paragraph. Rewrite each metaphor, nickname, joke, and flourish as a plain statement of fact or opinion. Check that every chapter has a clear take backed by a fact, and that every chapter teaches one thing."""
@@ -658,6 +660,8 @@ _PS_CHECKS = {
     "contractions": re.compile(
         r"\b\w+(?:n['’]t|['’]ll|['’]re|['’]ve|['’]d)\b|\b(?:it|that|there|what|here)['’]s\b", re.I),
     "semicolons": re.compile(r";"),
+    # "Chapter five covers that" (the creator, 2026-12-08). Heading lines are not speech and are taken out first.
+    "chapter mentions": re.compile(r"\bchapters?\b", re.I),
     "dashes": re.compile(r"[—–]|(?<=\w) - (?=\w)"),
 }
 # "May" the month is not a hedge.
@@ -666,7 +670,7 @@ _PS_MONTH_MAY = re.compile(r"\bMay\b(?=\s+(?:\d|of\b|this\b|last\b|next\b))|\b(?
 # writer's raw output (plain "Host:" labels), which is what gets scored.
 _PS_METADATA = re.compile(
     r"(?im)^\s*\**\s*(?:Title|Script[- ]ID|Script[- ]Version|Script Type|Duration|Audience|Tone)"
-    r"\s*:.*$|^\s*_{10,}\s*$")
+    r"\s*:.*$|^\s*_{10,}\s*$|^\s*(?:#{1,6}\s*)?\**\s*(?:heading\s*:\s*\**\s*)?chapter\s+\d+\b.*$")
 
 
 def plain_speech_report(text: str) -> dict:

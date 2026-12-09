@@ -15,6 +15,8 @@ KEEP these, even when the script is still over the word budget. Do not spend the
 - RECAP BRIDGES. Keep the opening transition at the start of every chapter after chapter 1: the lines that recap what was just covered before the new topic (for example "Now that we've covered…"). Do not delete that bridge and do not make the chapter jump straight into the new content.
 - FIRST-USE CONCEPT DEFINITIONS. The first time a concept is explained, keep that definition, including a short 101-level gloss. A later restatement of the same definition may be cut. Do not assume the viewer already knows a term the script has not defined yet.
 
+NEVER let the Host say the word "chapter" (the creator, 2026-12-08). Where a Host line says it ("chapter five covers that", "in the next chapter", "the test from chapter one"), reword that line: "I cover that later in this video", "that comes next", "the test from the start of this video". Typed "Heading: Chapter N -" lines stay as they are.
+
 Reach the word budget with the cuts below, in this order, and stop as soon as the target is reached:
 1. Cut EXTRA EXAMPLES of the same concept. If a point is illustrated with two or three examples that make the same case, keep the strongest ONE and delete the others.
 2. Cut REDUNDANT SENTENCES that repeat a point already made in the same chapter and add no new fact, name, number, or action.
