@@ -327,7 +327,7 @@ def dialog_checks(web_gui, pid: str, title: str) -> None:
     finally:
         srv.shutdown()
     assert first["panel"] and first["cell"] and first["map"] >= 4, first
-    assert [r.split(" ", 1)[1] for r in first["rows"]] == ["Presenter", "Clip", "Picture", "Slide"], first["rows"]
+    assert [r.split(" ", 1)[-1] for r in first["rows"]] == ["Presenter", "Clip", "Picture", "Slide"], first["rows"]     # (the properties card shows them without icons)
     assert "host:left-tall" in first["on"] and "clip:upper-right" in first["on"] and "slide:" in first["on"], first["on"]
     assert after["spot"] == "right-half" and after["place"] == "lower-right" and after["open"] == "s01", after
     assert "slide:right-half" in after["on"] and "clip:lower-right" in after["on"], after["on"]

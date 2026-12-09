@@ -4422,6 +4422,30 @@
                 #explainerModal #xvSlideList.props { margin-bottom:10px; }
                 #explainerModal #xvSlideList.props .xv-slide { cursor:default; border-color:#334155; background:#0b1220; }
                 #explainerModal #xvSlideList.props .xv-idea { display:block !important; }
+                /* The properties card, tidy (user, 2026-12-08: "formatted cleaner, spaced better, remove the icons, make it
+                   look more professional"): a head with the scene's name and its actions, then two even columns of
+                   fields with small caps labels, then the description. The icons are taken out by _xvPropsTidy. */
+                #explainerModal #xvSlideList.props .xv-slide { padding:14px 16px 12px; border-radius:8px; font-size:0.8em; }
+                #explainerModal #xvSlideList.props .xv-slide > input[type=checkbox] { display:none; }
+                #explainerModal #xvSlideList.props .xv-slide > div > div:first-child { color:#94a3b8; line-height:1.5; padding-bottom:12px; margin-bottom:14px; border-bottom:1px solid #1e293b; }
+                #explainerModal #xvSlideList.props .xv-slide > div > div:first-child > strong { font-size:1.2em; }
+                #explainerModal #xvSlideList.props .xv-slide > div > div:first-child > span[style*="float"] { float:none !important; display:flex !important; gap:8px !important; margin-top:10px; }
+                #explainerModal #xvSlideList.props .xv-slide > div > div:first-child .xv-btn, #explainerModal #xvSlideList.props .xv-clipsel { height:30px; padding:0 12px; font-size:0.95em; }
+                #explainerModal #xvSlideList.props .xv-clipsel { width:auto; }
+                #explainerModal #xvSlideList.props .xv-sctl { grid-template-columns:repeat(2, minmax(0, 1fr)); gap:14px 12px; margin:0 0 14px; align-items:start; }
+                #explainerModal #xvSlideList.props .xv-sctl label, #explainerModal #xvSlideList.props .xv-zoomcell, #explainerModal #xvSlideList.props .xv-sctl .xv-pcell { gap:6px; font-size:0.78em; font-weight:600; letter-spacing:0.07em; text-transform:uppercase; color:#7c8aa0; }
+                #explainerModal #xvSlideList.props .xv-sctl select, #explainerModal #xvSlideList.props .xv-sctl .xv-sbox, #explainerModal #xvSlideList.props .xv-sctl .xv-btn,
+                #explainerModal #xvSlideList.props .xv-zoomcell .xv-zoomval, #explainerModal #xvSlideList.props .xv-sctl textarea, #explainerModal #xvSlideList.props .xv-sctl input { font-size:1.26em; font-weight:400; letter-spacing:0; text-transform:none; }
+                #explainerModal #xvSlideList.props .xv-sctl select { height:32px; padding:0 8px; }
+                #explainerModal #xvSlideList.props .xv-sctl .xv-sbox { height:32px; gap:6px; color:#cbd5e1; }
+                #explainerModal #xvSlideList.props .xv-sctl .xv-btn { height:32px; padding:0 12px; font-weight:500; }
+                #explainerModal #xvSlideList.props .xv-sctl .xv-sbox .xv-btn { font-size:1em; }
+                #explainerModal #xvSlideList.props .xv-sctl .xv-zoomcell, #explainerModal #xvSlideList.props .xv-sctl label.xv-moveto, #explainerModal #xvSlideList.props .xv-sctl .xv-talk { grid-column:1 / -1; }
+                #explainerModal #xvSlideList.props .xv-zoomcell .xv-zoomval { color:#e2e8f0; font-weight:600; }
+                #explainerModal #xvSlideList.props .xv-sent { margin:0 0 12px; }
+                #explainerModal #xvSlideList.props .xv-swait, #explainerModal #xvSlideList.props .xv-scue { margin:0 0 12px; line-height:1.5; }
+                #explainerModal #xvSlideList.props .xv-idea { padding-top:12px; border-top:1px solid #1e293b; color:#cbd5e1 !important; line-height:1.6 !important; }
+                #explainerModal #xvSlideList.props .xv-idea:empty { display:none !important; }
                 #explainerModal .xv-gapcap { font-size:0.7em; color:#64748b; margin:4px 0 -2px 2px; }
                 #explainerModal .xv-seek .hid { position:absolute; top:6px; height:14px; border-radius:2px; pointer-events:none; background:repeating-linear-gradient(45deg, rgba(15,23,42,0.92) 0 4px, rgba(148,163,184,0.6) 4px 8px); }
                 #explainerModal .xv-logo-tile { display:flex; flex-direction:column; gap:5px; padding:8px; background:#0b1220; border:1px solid #1e293b; border-radius:6px; font-size:0.75em; color:#94a3b8; }
@@ -16825,7 +16849,7 @@ Thank you for watching!`;
                 ? 'Put this scene back in the video'
                 : 'Leave this scene out of the video: the preview skips it and the sample clip, the review cut and the 4K final do not render it. It stays here, with everything on it, until you show it again.')
                 + '" onclick="event.stopPropagation(); xvHideSlide(this.dataset.id, ' + (m.hidden ? 'false' : 'true') + ')">' + (m.hidden ? '👁 Show' : '🙈 Hide') + '</button>'
-                + '<button class="xv-btn small" data-id="' + _xvEsc(m.id) + '"' + (running ? ' disabled' : '') + ' title="Delete this scene: out of the video and out of the scene strip. Undo brings it back." onclick="event.stopPropagation(); xvStripDelete([this.dataset.id])">🗑</button>';
+                + '<button class="xv-btn small" data-id="' + _xvEsc(m.id) + '"' + (running ? ' disabled' : '') + ' title="Delete this scene: out of the video and out of the scene strip. Undo brings it back." onclick="event.stopPropagation(); xvStripDelete([this.dataset.id])" data-plain="Delete">🗑</button>';
         }
         async function xvHideSlide(id, hide) {
             const d = await _xvPost(_xvApi('/hide'), { slides: [id], hidden: !!hide });
@@ -16999,6 +17023,25 @@ Thank you for watching!`;
             const cap = t => '<div class="xv-gapcap">' + t + '</div>';
             el.innerHTML = (i === 0 ? _xvStartRow(running) : cap('Transition into this scene')) + row(sel, i)
                 + (list[i + 1] ? cap('Transition out, into ' + _xvEsc(_xvSceneName(list[i + 1]))) + gapChip(sel, list[i + 1]) : '');
+            _xvPropsTidy(el);
+            if (head) _xvPropsTidy(head);
+        }
+        // The properties card without the little pictures (user, 2026-12-08: "remove the icons, make it look more
+        // professional"): every emoji and pointer mark is taken out of its labels, buttons and menus. What you type
+        // (a talk track) is left alone. A button that was only a picture gets its word.
+        const _XV_ICON_RX = /(?:[\p{Extended_Pictographic}\u{1F1E6}-\u{1F1FF}◎▣][\uFE0F\u200D]*)+\s*/gu;
+        function _xvPropsTidy(root) {
+            const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+            const nodes = [];
+            while (walk.nextNode()) nodes.push(walk.currentNode);
+            nodes.forEach(n => {
+                const host = n.parentElement;
+                if (!host || host.closest('textarea, .xv-gap')) return;
+                const t = n.nodeValue.replace(_XV_ICON_RX, '');
+                if (t !== n.nodeValue) n.nodeValue = t;
+            });
+            root.querySelectorAll('button[data-plain]').forEach(b => { if (!b.textContent.trim()) b.textContent = b.dataset.plain; });
+            root.querySelectorAll('select.xv-clipsel option[value=""]').forEach(o => { o.textContent = 'Save as clip…'; });
         }
         function xvSceneMode(all) {
             _xv.sceneList = !!all;
