@@ -15402,6 +15402,36 @@ def explainer_shorts(pid):
     return jsonify({"success": True, "shorts": _xs.public_state(p), **_xv_state(p)})
 
 
+@app.route("/api/explainer/<pid>/thumbs", methods=["GET"])
+def explainer_thumbs(pid):
+    """The filmstrip's thumbnails: which scenes have one, and the background work for the rest (user,
+    2026-12-08: "a scene gallery with smaller thumbnail for each scene ... like a timeline right below the
+    viewer"). No Claude call; a few seconds of Chrome on this computer per dozen scenes."""
+    p = _xv_project(_xv_title(), pid)
+    if p is None:
+        return jsonify({"success": False, "error": "Project not found."}), 404
+    import explainer_thumbs as _xt
+    try:
+        return jsonify({"success": True, **_xt.state(p)})
+    except Exception as e:  # noqa: BLE001 - the strip shows plain tiles
+        logger.warning(f"Explainer thumbnails: {e}")
+        return jsonify({"success": False, "error": str(e)[:200]}), 500
+
+
+@app.route("/api/explainer/<pid>/thumb", methods=["GET"])
+def explainer_thumb(pid):
+    """One scene's thumbnail (a small JPEG). The page adds the thumbnail's signature to the address, so a
+    browser may keep it."""
+    p = _xv_project(_xv_title(), pid)
+    import explainer_thumbs as _xt
+    path = _xt.thumb_file(p, request.args.get("id") or "") if p is not None else None
+    if path is None:
+        return jsonify({"success": False, "error": "No thumbnail."}), 404
+    resp = send_file(path, mimetype="image/jpeg", conditional=True)
+    resp.headers["Cache-Control"] = "private, max-age=86400"
+    return resp
+
+
 @app.route("/api/explainer/<pid>/stills", methods=["POST"])
 def explainer_stills(pid):
     data = request.get_json(silent=True) or {}

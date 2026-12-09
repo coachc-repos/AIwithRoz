@@ -4393,6 +4393,36 @@
                 #explainerModal .xv-slide.hid > div { opacity:0.5; }
                 #explainerModal .xv-slide.hid:hover > div { opacity:0.85; }
                 #explainerModal .xv-hidtag { color:#fbbf24; font-weight:600; }
+                /* 🎞 The filmstrip under the viewer: one small picture per scene (2026-12-08) */
+                #explainerModal .xv-stripbox { background:#0b1220; border:1px solid #1e293b; border-radius:6px; padding:6px 8px 3px; }
+                #explainerModal .xv-striphead { display:flex; align-items:center; gap:8px; font-size:0.74em; color:#94a3b8; margin-bottom:4px; flex-wrap:wrap; }
+                #explainerModal .xv-strip { display:flex; gap:7px; overflow-x:auto; overflow-y:hidden; padding:3px 4px 6px; outline:none; }
+                #explainerModal .xv-th { flex:0 0 auto; width:var(--thw, 124px); cursor:pointer; position:relative; user-select:none; -webkit-user-select:none; }
+                #explainerModal .xv-th .im { position:relative; width:100%; height:calc(var(--thw, 124px) * 0.5645); border-radius:5px; overflow:hidden; background:#111b2e; border:2px solid #1e293b; box-sizing:border-box; display:flex; align-items:center; justify-content:center; }
+                #explainerModal .xv-th img { width:100%; height:100%; object-fit:cover; display:block; pointer-events:none; }
+                #explainerModal .xv-th .ph { font-size:1.5em; opacity:0.7; }
+                #explainerModal .xv-th.stale img { opacity:0.6; }
+                #explainerModal .xv-th.cur .im { border-color:#38bdf8; }
+                #explainerModal .xv-th.sel .im { border-color:#f59e0b; box-shadow:0 0 0 2px rgba(245,158,11,0.35); }
+                #explainerModal .xv-th.hid img, #explainerModal .xv-th.hid .ph { opacity:0.25; filter:grayscale(1); }
+                #explainerModal .xv-th .cap { font-size:0.68em; color:#94a3b8; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-top:2px; }
+                #explainerModal .xv-th.sel .cap { color:#fde68a; }
+                #explainerModal .xv-th .tk { position:absolute; left:4px; top:4px; margin:0; opacity:0; }
+                #explainerModal .xv-th:hover .tk, #explainerModal .xv-th.tick .tk { opacity:1; }
+                #explainerModal .xv-th .hb { position:absolute; right:3px; top:3px; opacity:0; padding:1px 4px; font-size:11px; line-height:1.3; border-radius:4px; border:1px solid #334155; background:rgba(15,23,42,0.92); color:#e2e8f0; cursor:pointer; }
+                #explainerModal .xv-th:hover .hb, #explainerModal .xv-th.hid .hb { opacity:1; }
+                #explainerModal .xv-th .wr, #explainerModal .xv-th .kd { position:absolute; bottom:3px; font-size:10px; line-height:1.4; background:rgba(15,23,42,0.85); border-radius:3px; padding:0 3px; pointer-events:none; }
+                #explainerModal .xv-th .wr { left:4px; color:#fbbf24; }
+                #explainerModal .xv-th .kd { right:4px; color:#cbd5e1; }
+                #explainerModal .xv-th.mov { cursor:grab; }
+                #explainerModal .xv-th.dropL::before, #explainerModal .xv-th.dropR::after { content:''; position:absolute; top:0; height:calc(var(--thw, 124px) * 0.5645); width:3px; background:#34d399; border-radius:2px; }
+                #explainerModal .xv-th.dropL::before { left:-5px; }
+                #explainerModal .xv-th.dropR::after { right:-5px; }
+                #explainerModal .xv-shead { display:flex; align-items:center; gap:6px; margin:0 0 6px; font-size:0.8em; color:#94a3b8; }
+                #explainerModal #xvSlideList.props { margin-bottom:10px; }
+                #explainerModal #xvSlideList.props .xv-slide { cursor:default; border-color:#334155; background:#0b1220; }
+                #explainerModal #xvSlideList.props .xv-idea { display:block !important; }
+                #explainerModal .xv-gapcap { font-size:0.7em; color:#64748b; margin:4px 0 -2px 2px; }
                 #explainerModal .xv-seek .hid { position:absolute; top:6px; height:14px; border-radius:2px; pointer-events:none; background:repeating-linear-gradient(45deg, rgba(15,23,42,0.92) 0 4px, rgba(148,163,184,0.6) 4px 8px); }
                 #explainerModal .xv-logo-tile { display:flex; flex-direction:column; gap:5px; padding:8px; background:#0b1220; border:1px solid #1e293b; border-radius:6px; font-size:0.75em; color:#94a3b8; }
                 #explainerModal .xv-logo-img { height:54px; display:flex; align-items:center; justify-content:center; background:#090c12; border-radius:4px; }
@@ -4472,7 +4502,7 @@
                 <!-- Workspace: live preview, notes, renders + side tabs -->
                 <div id="xvWork" style="display:none; flex:1; min-height:0; gap:14px; grid-template-columns:minmax(0, 1fr) 430px;">
                     <div style="display:flex; flex-direction:column; min-height:0; min-width:0; gap:8px;">
-                        <div style="position:relative; width:100%; max-height:58vh; aspect-ratio:16/9; background:#000; border:1px solid #1e293b; border-radius:6px; overflow:hidden; align-self:center;">
+                        <div style="position:relative; width:100%; max-height:50vh; aspect-ratio:16/9; background:#000; border:1px solid #1e293b; border-radius:6px; overflow:hidden; align-self:center;">
                             <iframe id="xvFrame" sandbox="allow-scripts" allow="autoplay" title="Explainer preview" style="position:absolute; inset:0; width:100%; height:100%; border:0;"></iframe>
                             <datalist id="xvZoomTicks"><option value="1"></option></datalist>
                             <div id="xvFrameNote" style="position:absolute; inset:0; display:flex; align-items:center; justify-content:center; text-align:center; padding:30px; color:#64748b; font-size:0.9em;"></div>
@@ -4507,6 +4537,22 @@
                             <button id="xvMuteBtn" class="xv-btn" onclick="xvMute()" title="Mute the narration" style="min-width:40px;">🔊</button>
                         </div>
                         <div id="xvNow" style="font-size:0.78em; color:#94a3b8; min-height:1.2em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;"></div>
+                        <!-- 🎞 Scenes as a filmstrip (user, 2026-12-08: "a scene gallery with smaller thumbnail for each scene ... more like a timeline right below the viewer and have a properties window on the right"). A click selects the scene: the viewer goes to it and its settings show in the Scenes tab. -->
+                        <div id="xvStripBox" class="xv-stripbox" style="display:none;">
+                            <div class="xv-striphead">
+                                <strong style="color:#e2e8f0;">🎞 Scenes</strong>
+                                <span id="xvStripCount"></span>
+                                <button class="xv-btn small" id="xvStripHideBtn" onclick="xvStripHide(true)" title="Leave the selected scene (or every ticked scene) out of the video. H does the same.">🙈 Hide</button>
+                                <button class="xv-btn small" id="xvStripShowBtn" onclick="xvStripHide(false)" title="Put the selected scene (or every ticked scene) back in the video">👁 Show</button>
+                                <button class="xv-btn small" id="xvStripClearBtn" onclick="xvSelectNone()" title="Clear the ticks" style="display:none;">Clear ticks</button>
+                                <span style="flex:1;"></span>
+                                <span id="xvStripNote"></span>
+                                <label style="display:flex; align-items:center; gap:4px;" title="How large the pictures are">size <input type="range" id="xvStripSize" min="84" max="220" step="4" value="124" style="width:80px;" oninput="xvStripSize(this.value)"></label>
+                                <span style="color:#64748b;" title="Click: select the scene and go to it. Shift+click: tick every scene from the selected one to this one. Tick boxes pick scenes for Hide, Show and Revise. Drag a video slide or a new slide to another place. ← → step, H hides or shows.">click to select · drag a video slide to move it</span>
+                            </div>
+                            <div id="xvStrip" class="xv-strip" tabindex="0" onkeydown="xvStripKey(event)" ondragover="xvStripDragOver(event)" ondrop="xvStripDrop(event)" ondragleave="_xvStripDropClear()" ondragend="_xvStripDragEnd()"
+                                onwheel="if (!event.shiftKey && Math.abs(event.deltaY) > Math.abs(event.deltaX)) { this.scrollLeft += event.deltaY; event.preventDefault(); }"></div>
+                        </div>
                         <div id="xvSpanBar" style="display:none; align-items:center; gap:10px; background:#0b1a12; border:1px solid #14532d; border-radius:6px; padding:8px 10px; font-size:0.8em; color:#bbf7d0;"></div>
                         <div style="background:#0b1220; border:1px solid #1e293b; border-radius:6px; padding:10px;">
                             <textarea id="xvFeedback" rows="3" class="xv-input" placeholder="Notes for Claude: what to change. Tick slides on the right (or the one playing is used), e.g. “Make the 6.36% bigger and red, and show the three accounts as cards instead of a list.”" style="resize:vertical; min-height:58px; font-family:inherit;"></textarea>
@@ -4559,6 +4605,7 @@
                         </div>
                         <div id="xvPane-needs" class="xv-pane on"></div>
                         <div id="xvPane-slides" class="xv-pane">
+                            <div id="xvSceneHead" class="xv-shead"></div>
                             <div id="xvLookBox" class="xv-item" style="margin-bottom:8px;">
                                 <span class="xv-label">Look</span>
                                 <div style="color:#64748b; font-size:0.78em; margin:2px 0 6px;">To compare looks: pick one (the preview redraws in it right away; waves is the default) and make a 2-minute test of the start of the video. Do the same for each look you want to see. Every test is kept below and plays in the big player, where ◀ ▶ step through them. <b>Use</b> picks a look for the full render.</div>
@@ -14132,6 +14179,7 @@ Thank you for watching!`;
             const s = _xv.state;
             const job = s.job || {};
             const running = job.status === 'running';
+            _xvThumbsSoon(running ? 8000 : 700, running);
             if (typeof _xvIvProgress === 'function') { try { _xvIvProgress(); } catch (e) {} }     // an interview moment on its way: its line under its button
             // Keep checking while a job runs or a video downloads, however it was
             // started. (The look test once started a job without this, so the page
@@ -16789,6 +16837,7 @@ Thank you for watching!`;
             });
         }
         function _xvRenderSlides() {
+            _xvRenderStrip();
             // Typing a talk track: redraw when the box loses focus, so the words are not lost.
             const typing = document.activeElement;
             if (typing && typing.classList && typing.classList.contains('xv-talk-text')) { _xv.slidesLater = true; return; }
@@ -16871,7 +16920,7 @@ Thank you for watching!`;
                     + (running ? ' disabled' : '') + ' onclick="event.stopPropagation(); xvGapOpen(this)">' + label + '</button></div>';
             };
             _xvRenderEmphasis();
-            document.getElementById('xvSlideList').innerHTML = list.length ? _xvStartRow(running) + list.map((m, i) => {
+            const row = (m, i) => {
                 const ws = _xvAllWarnings(m);
                 const major = ws.filter(w => !w.minor);
                 const move = _xvHideBtn(m, running) + (m.kind === 'intro' ? '<button class="xv-btn small" onclick="event.stopPropagation(); xvBookMove(\'earlier\')">↑</button><button class="xv-btn small" onclick="event.stopPropagation(); xvBookMove(\'later\')">↓</button>' : '')
@@ -16882,12 +16931,234 @@ Thank you for watching!`;
                     + ' · ' + (icon[m.kind] || (m.kind === 'intro' ? '🎬' : m.kind === 'end' ? '🏁' : '')) + ' ' + _xvEsc(m.kind) + (m.section ? ' · <span style="color:#64748b;">' + _xvEsc(m.section) + '</span>' : '')
                     + (major.length ? ' <span style="color:#fbbf24;">⚠️ ' + major.length + '</span>' : '') + (move ? ' <span style="float:right; display:inline-flex; gap:4px;">' + move + '</span>' : '') + '</div>'
                     + waitLine(m) + ctlRow(m) + cueLine(m) + _xvFreeLine(m, running)
-                    + '<div style="color:#94a3b8; overflow:hidden; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; line-height:1.45;">' + _xvEsc(m.idea || '') + '</div>'
+                    + '<div class="xv-idea" style="color:#94a3b8; overflow:hidden; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; line-height:1.45;">' + _xvEsc(m.idea || '') + '</div>'
                     + ws.map(w => '<div style="color:' + (w.minor ? '#64748b' : '#fbbf24') + '; font-size:0.95em;">• ' + _xvEsc(w.msg) + '</div>').join('')
                     + '</div></div>';
-            }).join('') : '<div style="font-size:0.8em; color:#64748b;">No slides yet.</div>';
+            };
+            _xvScenePane(list, row, gapChip, running);
             _xvRenderBookends();
             _xvScopeLabel();
+        }
+        // ---- 🎞 Filmstrip + scene properties (user, 2026-12-08: "a scene gallery with smaller thumbnail for each scene
+        // ... that I can arrange, hide, etc much easier ... a timeline right below the viewer and have a properties
+        // window on the right where the original scene settings show as I select each thumbnail"; "when I click on
+        // the timeline it selected the scene or when I select the scene it goes to that spot in the timeline in the
+        // viewer"). _xv.sel is the selected scene; _xv.selected stays the ticked ones (Revise, Hide, Show).
+        function _xvSceneSel(list) {
+            list = list || (_xv.state && _xv.state.slides) || [];
+            const cur = _xvSlideAt(_xv.t);
+            return list.find(m => m.id === _xv.sel) || (cur && list.find(m => m.id === cur.id)) || list[0] || null;
+        }
+        function _xvSceneName(m) {
+            return m.kind === 'credibility' || m.role === 'credibility' ? 'Credibility' : m.kind === 'intro' ? 'Intro' : m.kind === 'end' ? 'End clip'
+                : m.role === 'subscribe' ? '🔔 Subscribe' : m.kind === 'video' ? '🎬 ' + String(m.section || 'Video slide').replace(/^🎬\s*/, '') : m.new_slide ? 'New slide' : m.id;
+        }
+        // The Scenes tab: the selected scene's settings (the usual), or every scene in a list.
+        function _xvScenePane(list, row, gapChip, running) {
+            const el = document.getElementById('xvSlideList'), head = document.getElementById('xvSceneHead');
+            const look = document.getElementById('xvLookBox'), go = document.getElementById('xv3dGo');
+            const props = !_xv.sceneList;
+            if (props) { if (look && el.nextElementSibling !== look) look.parentNode.insertBefore(el, look); }
+            else if (go && el.previousElementSibling !== go) go.parentNode.insertBefore(el, go.nextSibling);
+            el.classList.toggle('props', props);
+            if (!list.length) { if (head) head.innerHTML = ''; el.innerHTML = '<div style="font-size:0.8em; color:#64748b;">No slides yet.</div>'; return; }
+            const sel = _xvSceneSel(list), i = list.indexOf(sel);
+            if (head) head.innerHTML = props
+                ? '<button class="xv-btn small" onclick="xvSceneStep(-1)" title="The scene before this one"' + (i <= 0 ? ' disabled' : '') + '>◀</button>'
+                    + '<button class="xv-btn small" onclick="xvSceneStep(1)" title="The next scene"' + (i >= list.length - 1 ? ' disabled' : '') + '>▶</button>'
+                    + '<strong style="color:#e2e8f0;">Scene properties</strong><span>' + _xvEsc(_xvSceneName(sel)) + ' · ' + (i + 1) + ' of ' + list.length + '</span><span style="flex:1;"></span>'
+                    + '<button class="xv-btn small" onclick="xvSceneMode(true)" title="Every scene in one long list, as before">☰ All scenes</button>'
+                : '<strong style="color:#e2e8f0;">All scenes</strong><span>' + list.length + '</span><span style="flex:1;"></span>'
+                    + '<button class="xv-btn small" onclick="xvSceneMode(false)" title="Only the scene you select in the filmstrip under the viewer">▣ One scene (properties)</button>';
+            if (!props) { el.innerHTML = _xvStartRow(running) + list.map(row).join(''); return; }
+            const cap = t => '<div class="xv-gapcap">' + t + '</div>';
+            el.innerHTML = (i === 0 ? _xvStartRow(running) : cap('Transition into this scene')) + row(sel, i)
+                + (list[i + 1] ? cap('Transition out, into ' + _xvEsc(_xvSceneName(list[i + 1]))) + gapChip(sel, list[i + 1]) : '');
+        }
+        function xvSceneMode(all) {
+            _xv.sceneList = !!all;
+            try { localStorage.setItem('xvSceneList', all ? '1' : ''); } catch (e) {}
+            _xvRenderSlides();
+            if (all) { const r = document.querySelector('#xvSlideList .xv-slide[data-id="' + CSS.escape((_xvSceneSel() || {}).id || '') + '"]'); if (r) r.scrollIntoView({ block: 'center' }); }
+        }
+        try { _xv.sceneList = localStorage.getItem('xvSceneList') === '1'; } catch (e) {}
+        // Select a scene: the strip marks it and the Scenes tab shows its settings. (Going to it in the viewer is xvGoSlide.)
+        function _xvSelect(id) {
+            if (!id || id === _xv.sel) { _xvStripMarks(true); return; }
+            _xv.sel = id;
+            _xvStripMarks(true);
+            if (!_xv.sceneList) _xvRenderSlides();
+        }
+        function xvSceneStep(dir) {
+            const list = (_xv.state && _xv.state.slides) || [], sel = _xvSceneSel(list);
+            const next = list[Math.max(0, Math.min(list.length - 1, list.indexOf(sel) + dir))];
+            if (next) { _xvSelect(next.id); xvGoSlide(next.id); }
+        }
+        // How large the strip's pictures are (kept for next time).
+        function xvStripSize(px, quiet) {
+            px = Math.max(84, Math.min(220, +px || 124));
+            const el = document.getElementById('xvStrip'), sl = document.getElementById('xvStripSize');
+            if (el) el.style.setProperty('--thw', px + 'px');
+            if (sl && +sl.value !== px) sl.value = px;
+            if (!quiet) { try { localStorage.setItem('xvStripSize', String(px)); } catch (e) {} _xvStripMarks(true); }
+        }
+        function _xvThumbUrl(id, v) {
+            return _xvApi('/thumb') + '?title=' + encodeURIComponent(_xv.title || '') + '&id=' + encodeURIComponent(id) + '&v=' + encodeURIComponent(v);
+        }
+        function _xvRenderStrip() {
+            const box = document.getElementById('xvStripBox'), el = document.getElementById('xvStrip');
+            if (!box || !el) return;
+            if (!el.dataset.sized) { el.dataset.sized = '1'; let px = 124; try { px = +localStorage.getItem('xvStripSize') || 124; } catch (e) {} xvStripSize(px, true); }
+            const s = _xv.state || {}, list = s.slides || [];
+            box.style.display = list.length ? '' : 'none';
+            if (!list.length) { el.innerHTML = ''; el.dataset.key = ''; return; }
+            const th = (_xv.thumbs && _xv.thumbs.pid === _xv.pid && _xv.thumbs.thumbs) || {};
+            const movable = new Set((s.inserts || []).filter(v => !v.role && v.ready).map(v => v.id));
+            const running = !!(s.job && s.job.status === 'running');
+            const icon = { scene: '🌃', chapter: '📖', asset: '📋', slide: '🟦', video: '🎬', intro: '🎬', end: '🏁', demo: '🤖', 'hook-card': '⚡' };
+            const rows = list.map(m => [m.id, m.kind, m.hidden ? 1 : 0, Math.round(m.t0 * 10), Math.round(m.t1 * 10), _xvAllWarnings(m).filter(w => !w.minor).length,
+                (th[m.id] || {}).have || '', (th[m.id] || {}).ready ? 1 : 0, movable.has(m.id) && !running ? 1 : 0, _xvSceneName(m)]);
+            const key = JSON.stringify([_xv.pid, running, rows]);
+            if (el.dataset.key !== key) {
+                el.dataset.key = key;
+                const left = el.scrollLeft;
+                el.innerHTML = rows.map(r => {
+                    const [id, kind, hid, t0, t1, warn, have, ready, mov, name] = r, eid = _xvEsc(id);
+                    return '<div class="xv-th' + (hid ? ' hid' : '') + (mov ? ' mov' : '') + (have && !ready ? ' stale' : '') + '" data-id="' + eid + '"' + (mov ? ' draggable="true" ondragstart="xvStripDragStart(event, this.dataset.id)"' : '')
+                        + ' onclick="xvStripClick(event, this.dataset.id)" title="' + _xvEsc(name) + ' · ' + _xvFmt(t0 / 10) + '–' + _xvFmt(t1 / 10) + ' · ' + _xvEsc(kind)
+                        + (hid ? ' · hidden: not in the video' : '') + (mov ? ' · drag it to another place' : '') + '">'
+                        + '<div class="im">' + (have ? '<img loading="lazy" alt="" draggable="false" src="' + _xvEsc(_xvThumbUrl(id, have)) + '">' : '<span class="ph">' + (icon[kind] || '🟦') + '</span>')
+                        + '<input type="checkbox" class="tk" title="Tick it (for Hide, Show and Revise)" onclick="event.stopPropagation(); xvToggleSlide(this.closest(\'.xv-th\').dataset.id, this.checked)">'
+                        + (kind === 'intro' || kind === 'end' ? '' : '<button class="hb" type="button"' + (running ? ' disabled' : '') + ' title="' + (hid ? 'Put this scene back in the video' : 'Leave this scene out of the video') + '" onclick="event.stopPropagation(); xvHideSlide(this.closest(\'.xv-th\').dataset.id, ' + (hid ? 'false' : 'true') + ')">' + (hid ? '👁' : '🙈') + '</button>')
+                        + (warn ? '<span class="wr">⚠️ ' + warn + '</span>' : '')
+                        + '<span class="kd">' + (icon[kind] || '') + ' ' + ((t1 - t0) / 10).toFixed(1) + 's</span></div>'
+                        + '<div class="cap">' + (hid ? '🙈 ' : '') + '<b>' + _xvEsc(name) + '</b> · ' + _xvFmt(t0 / 10) + '</div></div>';
+                }).join('');
+                el.scrollLeft = left;
+            }
+            _xvStripMarks();
+            const hidden = list.filter(m => m.hidden).length, t = _xv.thumbs && _xv.thumbs.pid === _xv.pid ? _xv.thumbs : null;
+            document.getElementById('xvStripCount').textContent = list.length + (hidden ? ' · ' + hidden + ' hidden' : '');
+            document.getElementById('xvStripNote').textContent = !t ? '' : !t.chrome ? 'No pictures here: they need Chrome on this computer.'
+                : t.waiting ? '🖼 ' + t.pending + ' pictures wait for the running job' : t.pending ? '🖼 drawing ' + t.pending + ' picture' + (t.pending === 1 ? '' : 's') + '…' : '';
+        }
+        // The marks on the strip: selected (amber), on screen (blue), ticked. `show` scrolls the marked scene into view.
+        function _xvStripMarks(show) {
+            const el = document.getElementById('xvStrip');
+            if (!el || !el.childElementCount) return;
+            const sel = (_xvSceneSel() || {}).id || '', cur = _xv.curId || '';
+            let target = null;
+            el.querySelectorAll('.xv-th').forEach(n => {
+                const id = n.dataset.id, on = _xv.selected.has(id);
+                n.classList.toggle('sel', id === sel);
+                n.classList.toggle('cur', id === cur);
+                n.classList.toggle('tick', on);
+                const box = n.querySelector('.tk');
+                if (box && box.checked !== on) box.checked = on;
+                if (id === (_xv.playing ? cur : sel)) target = n;
+            });
+            const ticks = _xv.selected.size, clear = document.getElementById('xvStripClearBtn');
+            if (clear) clear.style.display = ticks ? '' : 'none';
+            const hb = document.getElementById('xvStripHideBtn'), sb = document.getElementById('xvStripShowBtn');
+            if (hb) hb.textContent = '🙈 Hide' + (ticks ? ' ' + ticks + ' ticked' : '');
+            if (sb) sb.textContent = '👁 Show' + (ticks ? ' ' + ticks + ' ticked' : '');
+            if (show && target && !_xv.dragId) {
+                const a = target.offsetLeft - el.offsetLeft, b = a + target.offsetWidth;
+                if (a < el.scrollLeft + 8 || b > el.scrollLeft + el.clientWidth - 8)
+                    el.scrollTo({ left: Math.max(0, a - (el.clientWidth - target.offsetWidth) / 2), behavior: 'smooth' });
+            }
+        }
+        function xvStripClick(ev, id) {
+            const list = (_xv.state && _xv.state.slides) || [];
+            if (ev && ev.shiftKey) {                 // every scene from the selected one to this one gets a tick
+                const a = list.indexOf(_xvSceneSel(list)), b = list.findIndex(m => m.id === id);
+                if (a >= 0 && b >= 0) for (let k = Math.min(a, b); k <= Math.max(a, b); k++) _xv.selected.add(list[k].id);
+                _xvScopeLabel();
+                if (_xv.sceneList) _xvRenderSlides(); else _xvStripMarks();
+                return;
+            }
+            _xvSelect(id);
+            xvTab('slides');
+            xvGoSlide(id);
+        }
+        // 🙈 / 👁 the ticked scenes, or the selected one when nothing is ticked.
+        async function xvStripHide(hide) {
+            const list = (_xv.state && _xv.state.slides) || [];
+            let ids = _xv.selected.size ? Array.from(_xv.selected) : [(_xvSceneSel(list) || {}).id];
+            ids = ids.filter(id => { const m = list.find(x => x.id === id); return m && m.kind !== 'intro' && m.kind !== 'end' && !!m.hidden !== !!hide; });
+            if (!ids.length) { _xvStatus(hide ? 'Nothing to hide: select or tick a scene that is in the video.' : 'Nothing to show: select or tick a hidden scene.', '#fbbf24'); return; }
+            const d = await _xvPost(_xvApi('/hide'), { slides: ids, hidden: !!hide });
+            await _xvApply(d);
+            if (!d.success) { _xvStatus('❌ ' + _xvEsc(d.error || 'Could not change it.'), '#f87171'); return; }
+            const n = (d.hidden || []).length;
+            _xvStatus((hide ? '🙈 Hidden: ' : '👁 Back in the video: ') + _xvEsc(ids.join(', ')) + '. ' + n + ' hidden' + (d.visible_seconds != null ? ', ' + _xvFmt(d.visible_seconds) + ' of video shown' : '') + '. ↶ Undo puts it back.', hide ? '#fbbf24' : '#34d399');
+            _elLog((hide ? '🙈 Explainer: hidden ' : '👁 Explainer: shown again ') + ids.join(', '));
+        }
+        function xvStripKey(ev) {
+            const k = ev.key;
+            if (k === 'ArrowLeft' || k === 'ArrowRight') xvSceneStep(k === 'ArrowLeft' ? -1 : 1);
+            else if (k === 'h' || k === 'H') { const m = _xvSceneSel(); if (m) xvStripHide(!m.hidden); }
+            else if (k === ' ') xvPlayPause();
+            else return;
+            ev.preventDefault();
+        }
+        // Drag a video slide or a new slide to another place: it lands after the scene it is dropped behind
+        // (after the end of that scene's sentence: a video slide never cuts a sentence in two).
+        function xvStripDragStart(ev, id) {
+            _xv.dragId = id;
+            try { ev.dataTransfer.effectAllowed = 'move'; ev.dataTransfer.setData('text/plain', id); } catch (e) {}
+        }
+        function _xvStripDropClear() { document.querySelectorAll('#xvStrip .dropL, #xvStrip .dropR').forEach(n => n.classList.remove('dropL', 'dropR')); }
+        function _xvStripDragEnd() { _xv.dragId = ''; _xvStripDropClear(); }
+        function _xvStripDropAt(ev) {
+            const it = ev.target && ev.target.closest ? ev.target.closest('.xv-th') : null;
+            if (!it) return null;
+            const r = it.getBoundingClientRect();
+            return { it: it, right: ev.clientX > r.left + r.width / 2 };
+        }
+        function xvStripDragOver(ev) {
+            if (!_xv.dragId) return;
+            const at = _xvStripDropAt(ev);
+            if (!at) return;
+            ev.preventDefault();
+            _xvStripDropClear();
+            if (at.it.dataset.id !== _xv.dragId) at.it.classList.add(at.right ? 'dropR' : 'dropL');
+            const el = document.getElementById('xvStrip'), r = el.getBoundingClientRect();      // near an end: the strip scrolls on
+            if (ev.clientX < r.left + 50) el.scrollLeft -= 14; else if (ev.clientX > r.right - 50) el.scrollLeft += 14;
+        }
+        // The narration scene a dropped slide plays after ('@start': before everything).
+        function _xvStripAfter(list, dropId, right, moving) {
+            let k = list.findIndex(m => m.id === dropId) - (right ? 0 : 1);
+            for (; k >= 0; k--) {
+                const m = list[k];
+                if (m.id !== moving && !m.insert && !/^(intro|end|credibility)$/.test(m.kind) && m.role !== 'credibility') return m.id;
+            }
+            return '@start';
+        }
+        function xvStripDrop(ev) {
+            const id = _xv.dragId, at = _xvStripDropAt(ev);
+            _xvStripDragEnd();
+            if (!id || !at || at.it.dataset.id === id) return;
+            ev.preventDefault();
+            _xvSelect(id);
+            xvInsertMoveTo(id, _xvStripAfter((_xv.state && _xv.state.slides) || [], at.it.dataset.id, at.right, id));
+        }
+        // The pictures: asked for a moment after each change; the server draws the missing ones in the background.
+        function _xvThumbsSoon(ms, keep) {
+            if (keep && _xv.thumbTimer) return;
+            clearTimeout(_xv.thumbTimer);
+            _xv.thumbTimer = setTimeout(() => { _xv.thumbTimer = 0; _xvThumbsLoad(); }, ms == null ? 700 : ms);
+        }
+        async function _xvThumbsLoad() {
+            const pid = _xv.pid, s = _xv.state, modal = document.getElementById('explainerModal');
+            if (!pid || !s || !s.current || !modal || modal.style.display === 'none') return;
+            let d;
+            try { d = await (await fetch(_xvApi('/thumbs') + '?title=' + encodeURIComponent(_xv.title || ''))).json(); } catch (e) { return; }
+            if (pid !== _xv.pid || !d || !d.success) return;
+            d.pid = pid;
+            _xv.thumbs = d;
+            _xvRenderStrip();
+            if (d.pending > 0 && d.chrome) _xvThumbsSoon(d.waiting ? 8000 : 2500);
         }
         function _xvRenderBookends() {
             const el = document.getElementById('xvBookends');
@@ -17049,6 +17320,9 @@ Thank you for watching!`;
                 document.getElementById('xvNow').innerHTML = meta ? '<strong style="color:#e2e8f0;">' + _xvEsc(meta.id) + '</strong> · ' + _xvEsc(meta.kind) + (meta.section ? ' · ' + _xvEsc(meta.section) : '') + ' · ' + _xvEsc(meta.idea || '') : '';
                 document.querySelectorAll('#xvSlideList .xv-slide').forEach(r => r.classList.toggle('cur', r.dataset.id === curId));
                 _xvScopeLabel();
+                // A click or a drag on the timeline selects the scene there (user, 2026-12-08). While the
+                // video plays the strip only marks the scene on screen: the properties stay put under the mouse.
+                if (curId && !_xv.playing) _xvSelect(curId); else _xvStripMarks(true);
             }
         }
         function xvScrubTo(t) {
@@ -17307,6 +17581,7 @@ Thank you for watching!`;
             _xvTalkSound(_xv.t, false);
             _xvCredSound(_xv.t, false);
             _xvPlayBtn(false);
+            if (was) { const here = _xvSlideAt(_xv.t); if (here) _xvSelect(here.id); }      // paused: the scene on screen is the selected one
             const fr = document.getElementById('xvFrame');
             if (was && fr && fr.contentWindow) fr.contentWindow.postMessage({ xv: 'seek', t: _xv.t, playing: false, muted: !!_xv.muted }, '*');
             if (_xv.checkLater) _xvLayoutCheck();
@@ -17387,7 +17662,7 @@ Thank you for watching!`;
         });
 
         // ---- Notes for Claude
-        function xvToggleSlide(id, on) { if (on) _xv.selected.add(id); else _xv.selected.delete(id); _xvScopeLabel(); }
+        function xvToggleSlide(id, on) { if (on) _xv.selected.add(id); else _xv.selected.delete(id); _xvScopeLabel(); _xvStripMarks(); }
         function xvSelectNone() { _xv.selected.clear(); _xvRenderSlides(); }
         function _xvFlagged() {
             return ((_xv.state && _xv.state.slides) || []).filter(m => _xvAllWarnings(m).some(w => !w.minor && !w.order && !/^logo file missing/.test(w.msg))).map(m => m.id);

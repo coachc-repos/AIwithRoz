@@ -188,6 +188,7 @@ def check_dialog(web_gui, pid: str, pdir: Path, vid: str) -> None:
                 }};
                 document.getElementById('explainerModal').style.display = 'flex';
                 _xv.pid = {json.dumps(pid)}; _xv.title = {json.dumps(TITLE)};
+                _xv.sceneList = true;        // ☰ All scenes: every scene's row is drawn (the usual view shows the selected one)
                 _xvShow('work');
                 await xvRefresh();
                 let e = document.getElementById('xvSlideList');             // the scene rows are on screen
