@@ -924,11 +924,17 @@ def face_of(o: dict, logos: Optional[dict] = None) -> tuple:
         return "", False
     device, paper = bool(_DEVICE.search(name)), bool(_PAPER.search(name)) and not _DEVICE.search(name)
     shows = str(o.get("screen") or "").strip()
-    if not shows and device:
+    if device:
         import explainer_brands as _xb
         kind = next((k for k, rx in _xb._KIND_RX.items() if rx.search(label)), "")
+        # The user's own logo for the product wins over the code symbol the writer put there (user,
+        # 2026-12-09: "for code assistant please let me upload a logo e.g. claude code and put that in the
+        # center of the screen"); steps or a checklist the writer wrote stay.
+        if kind and ((logos or {}).get(kind) or {}).get("file") and not re.match(r"(?i)\s*(steps|checklist)\s*:", shows):
+            shows = f"logo: {kind}"
+    if not shows and device:
         if kind:
-            shows = f"logo: {kind}" if ((logos or {}).get(kind) or {}).get("file") else "</>"
+            shows = "</>"
         elif _CODE_WORD.search(label):
             shows = "</>"
         elif label:

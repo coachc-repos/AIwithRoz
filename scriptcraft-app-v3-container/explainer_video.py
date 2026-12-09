@@ -4718,6 +4718,27 @@ def set_slide_grain(project: "Project", ids: list, level: str) -> dict:
     return cur
 
 
+def slide_sfx_off_of(data: Optional[dict]) -> list:
+    """The slides whose click sounds the user turned off (user, 2026-12-09: Revise was asked to "remove the
+    sound effects for this slide" and had no way to: "revise with claude rarely works e.g. ... no sound
+    changes")."""
+    raw = (data or {}).get("slide_sfx_off") if isinstance(data, dict) else None
+    return sorted({str(i) for i in raw if i}) if isinstance(raw, list) else []
+
+
+def set_slide_sfx(project: "Project", ids: list, on: bool) -> list:
+    """Click sounds on or off for these slides (checks, list ticks, clicks, typing, corner graphics)."""
+    with project.lock:
+        cur = set(slide_sfx_off_of(project.data))
+        for sid in ids or []:
+            sid = str(sid or "").strip()
+            if sid:
+                (cur.discard if on else cur.add)(sid)
+        project.data["slide_sfx_off"] = sorted(cur)
+    project.save()
+    return sorted(cur)
+
+
 def plays_3d_ids(project: "Project") -> set:
     """The slides that play as 3D scenes in a 3D look: the user set them to 3D scene, or their scene is
     built and they are not set to Slide. (Cheap: no check of whether a built scene is out of date.)"""
@@ -10301,6 +10322,7 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
                       # 🎬 the free 3D scenes that play: [{id, t0, t1, box?}] (the runtime draws them with XVFree)
                       "free": free_list,
                       "grain": compiled.get("grain") or [],
+                      "sfx_off": compiled.get("sfx_off") or [],
                       # (the channel card on the subscribe slide shows the channel's photo; the runtime lays it in)
                       **({"channel_photo": channel_photo_uri()} if 'class="sub-av"' in (compiled.get("html") or "")
                          and channel_photo_uri() else {}),
@@ -11011,7 +11033,7 @@ UNDO_NAMES = {"scenes3d": "3D scenes", "scenes3d_pick": "scene type", "scenes3d_
               "current": "version", "versions": "version", "approved": "approval", "logos": "logos",
               "logo_choices": "logos", "values": "values", "brands": "brands", "gap_fx": "transitions",
               "slide_fx": "transitions", "host": "presenter", "host_picks": "presenter", "slide_spots": "arrangement",
-              "slide_grain": "film grain",
+              "slide_grain": "film grain", "slide_sfx_off": "click sounds",
               "emphasis": "emphasis", "credibility": "credibility line", "comprehension": "comprehension",
               "bookends": "intro and end", "end_card": "end card", "film_look": "look", "visual_style": "style",
               "transition_mode": "transitions", "span": "test span", "subscribe_off": "subscribe slide",
@@ -11372,7 +11394,8 @@ class Project:
         end_card_key = _endcard.cache_token(self.data)
         plays3d = plays_3d_ids(self)
         grain = slide_grain_of(self.data)
-        key = json.dumps([n, sorted(plays3d), sorted(grain.items()), self.data.get("values"), self.data.get("logo_choices"),
+        quiet = set(slide_sfx_off_of(self.data))
+        key = json.dumps([n, sorted(plays3d), sorted(grain.items()), sorted(quiet), self.data.get("values"), self.data.get("logo_choices"),
                           self.data.get("logos"), self.data.get("timing"), self.data.get("span"),
                           bool(host), (host or {}).get("sections"),
                           transition_mode_key(None, self.data.get("transition_mode")),
@@ -11448,6 +11471,10 @@ class Project:
                 spans.append({"id": m["id"], "t0": round(float(m.get("t0") or 0), 3), "t1": round(float(m.get("t1") or 0), 3),
                               "amount": GRAIN_LEVELS[level]})
         out["grain"] = spans
+        # Slides with their click sounds off: [{id, t0, t1}] (the page leaves those moments out of its list,
+        # so the preview and every render are silent there).
+        out["sfx_off"] = [{"id": m["id"], "t0": round(float(m.get("t0") or 0), 3), "t1": round(float(m.get("t1") or 0), 3)}
+                          for m in out.get("slides") or [] if m.get("id") in quiet]
         with self.lock:
             # (where its narration is: a hidden scene's cuts are moved to quiet moments, see hidden_ranges)
             out["narration_file"] = str(self.dir / "narration.m4a")
@@ -11921,7 +11948,12 @@ def revise(project: Project, client, cancel, status, log, *, feedback: str, slid
              "everything that already works. Return only the <section> elements that change, in "
              "time order. To split a slide, return both parts (s12 and s12b) with their own data-at. "
              "To remove a slide, return <section id=\"s12\" data-delete=\"1\"></section>. "
-             "Copy every data-at phrase exactly from the spoken words. Start your reply with one line: "
+             "Copy every data-at phrase exactly from the spoken words. "
+             "SOUND: the app plays click sounds as checkmarks, list items, clicked buttons, typed text and "
+             "corner figures come on. To take them off a slide, put data-sfx=\"off\" on its <section> "
+             "(data-sfx=\"on\" puts them back) and change nothing else for that: do not swap animations to "
+             "make a slide quiet. The app has no other sounds on a slide; the narration is not yours to change. "
+             "Start your reply with one line: "
              "CHANGES: one or two sentences on what you changed and anything that still needs the user's input.", "",
              "THE USER'S NOTES", feedback.strip() or "(none: fix the layout problems below)", ""]
     for s in targets:
@@ -11959,6 +11991,12 @@ def revise(project: Project, client, cancel, status, log, *, feedback: str, slid
         raise RuntimeError("Claude returned no slides for this revision")
     merged, changed = merge_sections(current, returned)
     merged, kept = keep_host_picks(project, merged)
+    # The sound lever: data-sfx="off" / "on" on a returned section sets the slide's click sounds.
+    for want in ("off", "on"):
+        ids = [r["id"] for r in returned if str((r.get("attrs") or {}).get("data-sfx") or "").strip().lower() == want]
+        if ids:
+            set_slide_sfx(project, ids, want == "on")
+            log(f"🔊 Click sounds {want} on {', '.join(ids)}")
     m = re.search(r"CHANGES:\s*(.+)", res["text"].split("<section", 1)[0])
     summary = m.group(1).strip()[:400] if m else ""
     if kept:

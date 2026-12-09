@@ -14251,7 +14251,7 @@ Thank you for watching!`;
                 const yclips = ((s.youtube || {}).clips || []).map(c => [c.id, c.slide, c.audio, c.place, c.file, c.start, c.end, c.status, c.volume_db || 0,
                                                                          ...(_xvZoomLiveOK(c) ? ['live'] : [+c.zoom || 1, (c.focus || []).join(',')])]);
                 const articlesKey = (s.articles || []).map(a => [a.id, a.slide, a.chosen, a.file, a.ocr, a.spot || '']);
-                const key = s.current + '|' + JSON.stringify([s.values, s.logo_choices, s.logos, s.span, s.visual_style, s.film_look, s.transition_mode, s.gap_fx, s.bookends, s.clock, yclips, articlesKey, s.emphasis, s.photos, _xvShownPictures(s), s.slide_spots, s.inserts, s.host && [s.host.created, s.host.focus, s.host.sections], s.scenes3d && [s.scenes3d.ready, s.scenes3d.stale, s.scenes3d.picks, s.scenes3d.stamp], s.comprehension, s.credibility, (s.undo || {}).rev, (s.subscribe || {}).photo, s.slide_grain, s.hidden, s.free_scenes]);
+                const key = s.current + '|' + JSON.stringify([s.values, s.logo_choices, s.logos, s.span, s.visual_style, s.film_look, s.transition_mode, s.gap_fx, s.bookends, s.clock, yclips, articlesKey, s.emphasis, s.photos, _xvShownPictures(s), s.slide_spots, s.slide_sfx_off, s.inserts, s.host && [s.host.created, s.host.focus, s.host.sections], s.scenes3d && [s.scenes3d.ready, s.scenes3d.stale, s.scenes3d.picks, s.scenes3d.stamp], s.comprehension, s.credibility, (s.undo || {}).rev, (s.subscribe || {}).photo, s.slide_grain, s.hidden, s.free_scenes]);
                 if (key !== _xv.frameKey) {
                     _xv.frameKey = key;
                     _xvZoomFrameLoaded(s);
@@ -16494,6 +16494,18 @@ Thank you for watching!`;
                 + ' onchange="xvSceneType(this)">'
                 + opts.map(o => '<option value="' + o[0] + '"' + (cur === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select></label>';
         }
+        // The product a scene shows, on the scene's own card (user, 2026-12-09: "for code assistant please let me
+        // upload a logo e.g. claude code and put that in the center of the screen"): the same upload as Needs you,
+        // where the scene is. The logo fills the middle of the device's screen in the 3D scene.
+        function _xvProductCell(m, running) {
+            const prods = ((_xv.state || {}).products || []).filter(b => (b.slides || []).indexOf(m.id) >= 0);
+            return prods.map(b => {
+                const first = (b.examples || '').split(',')[0].trim() || b.kind;
+                return '<label class="xv-btn small" onclick="event.stopPropagation()" title="This scene shows ' + _xvEsc(b.kind) + ' without a name. Upload the logo of the one you want (for example ' + _xvEsc(b.examples || '') + '): it shows in the middle of its screen in every 3D scene that has it. No Claude call."'
+                    + (running ? ' style="opacity:0.5; pointer-events:none;"' : '') + '>' + _xvEsc(b.kind) + ' logo: ' + (b.path ? _xvEsc(b.name || 'uploaded') + ' (replace)' : 'upload')
+                    + '<input type="file" accept=".png,.svg,.webp,.jpg,.jpeg" style="display:none;" data-key="' + _xvEsc(b.key) + '" data-name="' + _xvEsc(b.name || first) + '" onchange="xvProductLogo(this)"></label>';
+            }).join('');
+        }
         async function xvSceneType(sel) {
             const id = sel.dataset.id, v = sel.value, was = sel.dataset.cur;
             const s = _xv.state || {}, info = s.scenes3d || {};
@@ -16934,7 +16946,7 @@ Thank you for watching!`;
                     + _xvInsertAddCell(m, running) + '</div>' + sentLine
                     + (_xv.arrangeOpen === m.id ? _xvArrangePanel(m, running) : '');
                 // 📐 Arrange holds the presenter's and the clip's spots (and the picture's and the slide's).
-                const cells = [_xvArrangeCell(m, running), _xv3dPickCell(m, running), _xvGrainCell(m, running), _xvClipSelect(m.id, running), zoomCells, _xvClipSceneCell(m, running), _xvArticleSelect(m.id, running), emBox(m), _xvPhotoCells(m, running), _xvPictureCell(m, running), _xvInsertAddCell(m, running)].filter(Boolean);
+                const cells = [_xvArrangeCell(m, running), _xv3dPickCell(m, running), _xvProductCell(m, running), _xvGrainCell(m, running), _xvSfxCell(m, running), _xvClipSelect(m.id, running), zoomCells, _xvClipSceneCell(m, running), _xvArticleSelect(m.id, running), emBox(m), _xvPhotoCells(m, running), _xvPictureCell(m, running), _xvInsertAddCell(m, running)].filter(Boolean);
                 return (cells.length ? '<div class="xv-sctl">' + cells.join('') + '</div>' : '') + sentLine
                     + (_xv.arrangeOpen === m.id ? _xvArrangePanel(m, running) : '');
             };
@@ -18288,7 +18300,7 @@ Thank you for watching!`;
             input.dataset.recolor = 'original';
             const name = input.dataset.name;
             await xvLogoUpload(input);
-            _xvStatus('✅ ' + _xvEsc(name) + ' is the product shown now: its logo is on a coin in the 3D scenes that show it. ↶ Undo takes it off.', '#34d399');
+            _xvStatus('✅ ' + _xvEsc(name) + ' is the product shown now: its logo is on the screen (or on a coin over the thing) in the 3D scenes that show it. ↶ Undo takes it off.', '#34d399');
         }
         async function xvLogoPick(sel) {
             if (!sel.value) return;
@@ -19188,6 +19200,22 @@ Thank you for watching!`;
                 + (m.hook ? '<button class="xv-btn small" type="button" style="margin-left:4px;" title="Give every slide of the opening (the hook) this slide’s grain"' + (running ? ' disabled' : '')
                     + ' data-level="' + cur + '" onclick="xvGrain(null, this.dataset.level)">→ whole hook</button>' : '')
                 + '</label>';
+        }
+        // Click sounds per slide (user, 2026-12-09: "remove the sound effects for this slide" had no control).
+        function _xvSfxCell(m, running) {
+            const s = _xv.state || {};
+            if (m.kind === 'intro' || m.kind === 'end' || m.kind === 'video' || s.sfx === false) return '';
+            const off = (s.slide_sfx_off || []).indexOf(m.id) >= 0;
+            return '<label onclick="event.stopPropagation()" title="The click sounds on this slide: checkmarks, list items, clicked buttons, typed text and the figures in the corner. Off: the preview and every render are silent here. No Claude call.">Click sounds'
+                + '<select class="xv-input" data-id="' + _xvEsc(m.id) + '"' + (running ? ' disabled' : '') + ' onchange="xvSlideSfx(this.dataset.id, this.value === \'on\')">'
+                + '<option value="on"' + (off ? '' : ' selected') + '>On</option><option value="off"' + (off ? ' selected' : '') + '>Off</option></select></label>';
+        }
+        async function xvSlideSfx(id, on) {
+            const d = await _xvPost(_xvApi('/slide-sfx'), { slides: [id], on: on });
+            if (!d.success) { _xvStatus('❌ ' + _xvEsc(d.error || 'Could not change the click sounds.'), '#f87171'); return; }
+            _xv.state = Object.assign(_xv.state || {}, d);
+            _xvRenderState(_xv.state);
+            _xvStatus('Click sounds ' + (on ? 'on' : 'off') + ' on ' + _xvEsc(id) + '. ↶ Undo puts it back.', '#34d399');
         }
         async function xvGrain(ids, level) {
             const d = await _xvPost(_xvApi('/grain'), ids ? { slides: ids, level: level } : { hook: true, level: level });

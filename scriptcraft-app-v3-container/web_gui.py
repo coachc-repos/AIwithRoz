@@ -12645,6 +12645,10 @@ def _xv_inserts_public(p) -> list:
                     # A new slide's presenter: where, and whether her clip is made from the current voice.
                     "host_layout": (rec.get("host") or {}).get("layout") or "",
                     "host_frame": (rec.get("host") or {}).get("frame") or "",
+                    # Which clip of her it is: a new one takes the old one's place, and the preview must load
+                    # again (user, 2026-12-09: "I updated the presenter clip in the subscribe scene and it is
+                    # frozen": the open preview still asked for the clip that was replaced).
+                    "host_file": (rec.get("host") or {}).get("file") or "",
                     "host_ready": bool(_xv.insert_host_ready(p, rec)) if rec.get("kind") == "slide" else False,
                     "host_stale": bool((rec.get("host") or {}).get("file")) and not (
                         _xv.insert_host_ready(p, rec) if rec.get("kind") == "slide" else True)})
@@ -12679,6 +12683,8 @@ def _xv_state(p) -> dict:
         "slide_spots": _xv.slide_spots_of(d),
         # 🎞️ Film grain on the slides it is turned on for: {slide id: light | medium | heavy}.
         "slide_grain": _xv.slide_grain_of(d),
+        # 🔊 The slides whose click sounds are off.
+        "slide_sfx_off": _xv.slide_sfx_off_of(d),
         # 🎬 Free 3D scenes: {slide: {idea, on, made, cost, notes}} (the programs stay on the server)
         "free_scenes": {k: {"idea": v.get("idea") or "", "on": bool(v.get("on", True)), "made": v.get("made") or 0,
                             "cost": v.get("cost") or 0, "notes": list(v.get("notes") or [])[-3:]}
@@ -14136,6 +14142,23 @@ def explainer_grain(pid):
         _xv.set_slide_grain(p, ids, str(data.get("level") or "off"))
     except ValueError as e:
         return jsonify({"success": False, "error": str(e)}), 400
+    return jsonify({"success": True, **_xv_state(p), "changed": ids})
+
+
+@app.route("/api/explainer/<pid>/slide-sfx", methods=["POST"])
+def explainer_slide_sfx(pid):
+    """🔊 Click sounds on or off for the given slides. No Claude call."""
+    data = request.get_json(silent=True) or {}
+    p = _xv_project((data.get("title") or "").strip(), pid)
+    if p is None or not p.data.get("current"):
+        return jsonify({"success": False, "error": "Project not found."}), 404
+    known = {m.get("id") for m in p.compile().get("slides") or []}
+    ids = [str(i) for i in data.get("slides") or [] if str(i) in known]
+    if not ids:
+        return jsonify({"success": False, "error": "Pick a slide."}), 400
+    on = data.get("on") not in (False, "false", 0, "0", None)
+    _xv.set_slide_sfx(p, ids, on)
+    logger.info(f"🔊 Explainer {pid}: click sounds {'on' if on else 'off'} on {', '.join(ids)}")
     return jsonify({"success": True, **_xv_state(p), "changed": ids})
 
 

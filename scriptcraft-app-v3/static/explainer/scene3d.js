@@ -3604,7 +3604,7 @@
     // or blank screen"). o.screen says what: "</>" (code), "steps: A | B | C", "checklist: A | x B | C",
     // "logo: key", or a short title. The face is found on the model itself: its largest flat side (a device's
     // screen stands up and faces its keyboard; a stack of paper shows its top sheet).
-    var MESH_FACE = {};
+    var MESH_FACE = {}, FACE_FILL = 0.94;          // how much of the side the picture covers
     function modelFace(body, key, paper) {
         var id = key + (paper ? ':p' : ':s');
         if (MESH_FACE[id] !== undefined) return MESH_FACE[id];
@@ -3613,37 +3613,39 @@
         var span = Math.max(size.x, size.y, size.z, 0.001), cell = span * 0.035, bins = {};
         var a = new T.Vector3(), b = new T.Vector3(), c = new T.Vector3(), ab = new T.Vector3(), ac = new T.Vector3(), n = new T.Vector3();
         var inv = new T.Matrix4().copy(body.parent.matrixWorld).invert(), mw = new T.Matrix4();
-        body.traverse(function (m) {
-            if (!m.isMesh || !m.geometry || !m.geometry.attributes.position) return;
-            var pos = m.geometry.attributes.position, idx = m.geometry.index;
-            mw.multiplyMatrices(inv, m.matrixWorld);
-            var count = idx ? idx.count : pos.count, stride = Math.max(1, Math.floor(count / 3 / 60000)) * 3;
-            for (var i = 0; i + 2 < count; i += stride) {
-                a.fromBufferAttribute(pos, idx ? idx.getX(i) : i).applyMatrix4(mw);
-                b.fromBufferAttribute(pos, idx ? idx.getX(i + 1) : i + 1).applyMatrix4(mw);
-                c.fromBufferAttribute(pos, idx ? idx.getX(i + 2) : i + 2).applyMatrix4(mw);
-                n.crossVectors(ab.subVectors(b, a), ac.subVectors(c, a));
-                var area = n.length() / 2;
-                if (area < 1e-9) continue;
-                n.normalize();
-                if (paper ? n.y < 0.3 : Math.abs(n.y) > 0.8) continue;       // paper: a side that looks up; a screen: one that stands
-                var d = n.x * a.x + n.y * a.y + n.z * a.z;
-                var k = Math.round(n.x * 5) + ',' + Math.round(n.y * 5) + ',' + Math.round(n.z * 5) + ',' + Math.round(d / cell);
-                var bin = bins[k] || (bins[k] = { area: 0, n: new T.Vector3(), pts: [] });
-                bin.area += area;
-                bin.n.addScaledVector(n, area);
-                if (bin.pts.length < 6000) bin.pts.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z);
-            }
+        function eachTri(fn) {
+            body.traverse(function (m) {
+                if (!m.isMesh || !m.geometry || !m.geometry.attributes.position) return;
+                var pos = m.geometry.attributes.position, idx = m.geometry.index;
+                mw.multiplyMatrices(inv, m.matrixWorld);
+                var count = idx ? idx.count : pos.count, stride = Math.max(1, Math.floor(count / 3 / 60000)) * 3;
+                for (var i = 0; i + 2 < count; i += stride) {
+                    a.fromBufferAttribute(pos, idx ? idx.getX(i) : i).applyMatrix4(mw);
+                    b.fromBufferAttribute(pos, idx ? idx.getX(i + 1) : i + 1).applyMatrix4(mw);
+                    c.fromBufferAttribute(pos, idx ? idx.getX(i + 2) : i + 2).applyMatrix4(mw);
+                    n.crossVectors(ab.subVectors(b, a), ac.subVectors(c, a));
+                    var area = n.length() / 2;
+                    if (area < 1e-9) continue;
+                    n.normalize();
+                    fn(area, n.x * a.x + n.y * a.y + n.z * a.z);
+                }
+            });
+        }
+        eachTri(function (area, d) {
+            if (paper ? n.y < 0.3 : Math.abs(n.y) > 0.8) return;             // paper: a side that looks up; a screen: one that stands
+            var k = Math.round(n.x * 5) + ',' + Math.round(n.y * 5) + ',' + Math.round(n.z * 5) + ',' + Math.round(d / cell);
+            var bin = bins[k] || (bins[k] = { area: 0, n: new T.Vector3(), c: new T.Vector3() });
+            bin.area += area;
+            bin.n.addScaledVector(n, area);
+            bin.c.addScaledVector(a, area / 3).addScaledVector(b, area / 3).addScaledVector(c, area / 3);
         });
         var best = null, bestScore = 0;
         Object.keys(bins).forEach(function (k) {
-            var bin = bins[k], nn = bin.n.clone().normalize(), cx = 0, cy = 0, cz = 0, m = bin.pts.length / 3;
-            for (var i = 0; i < bin.pts.length; i += 3) { cx += bin.pts[i]; cy += bin.pts[i + 1]; cz += bin.pts[i + 2]; }
-            var cen = new T.Vector3(cx / m, cy / m, cz / m);
+            var bin = bins[k], nn = bin.n.clone().normalize(), cen = bin.c.clone().multiplyScalar(1 / bin.area);
             // A screen faces the rest of its device (the keyboard, the stand's front); a lid's back does not.
             var toward = nn.dot(new T.Vector3().subVectors(mid, cen).setY(0)) / span;
             var score = bin.area * (paper ? 1 + (cen.y - bb.min.y) / span : 1 + clamp(toward * 6, -0.6, 0.6) + (Math.abs(toward) < 0.02 && nn.z > 0 ? 0.3 : 0));
-            if (score > bestScore) { bestScore = score; best = { n: nn, cen: cen, pts: bin.pts, area: bin.area }; }
+            if (score > bestScore) { bestScore = score; best = { n: nn, cen: cen, area: bin.area }; }
         });
         var face = null;
         if (best && best.area > span * span * 0.03) {
@@ -3651,16 +3653,22 @@
             if (Math.abs(best.n.y) > 0.9) up.set(0, 0, -1);                 // lying flat: the far edge is its top
             up.addScaledVector(best.n, -up.dot(best.n)).normalize();
             var right = new T.Vector3().crossVectors(up, best.n).normalize();
-            var us = [], vs = [], p = new T.Vector3();
-            for (var j = 0; j < best.pts.length; j += 3) {
-                p.set(best.pts[j], best.pts[j + 1], best.pts[j + 2]).sub(best.cen);
-                us.push(p.dot(right)); vs.push(p.dot(up));
-            }
+            // The whole side is measured, every triangle of it (user, 2026-12-09: "the banking app is not centered
+            // on the phone": a sample of the side's first triangles covered one corner of the screen only).
+            var us = [], vs = [], p = new T.Vector3(), d0 = best.n.dot(best.cen);
+            eachTri(function (area, d) {
+                if (n.dot(best.n) < 0.94) return;
+                [a, b, c].forEach(function (v) {
+                    if (Math.abs(best.n.dot(v) - d0) > cell * 1.5) return;
+                    p.copy(v).sub(best.cen);
+                    us.push(p.dot(right)); vs.push(p.dot(up));
+                });
+            });
             us.sort(function (x, y) { return x - y; }); vs.sort(function (x, y) { return x - y; });
             var q = function (arr, f) { return arr[Math.min(arr.length - 1, Math.max(0, Math.round(f * (arr.length - 1))))]; };
             var u0 = q(us, 0.02), u1 = q(us, 0.98), v0 = q(vs, 0.02), v1 = q(vs, 0.98);
             if (u1 - u0 > span * 0.15 && v1 - v0 > span * 0.1) {
-                face = { n: best.n, up: up, right: right, w: (u1 - u0) * 0.9, h: (v1 - v0) * 0.9,
+                face = { n: best.n, up: up, right: right, w: (u1 - u0) * FACE_FILL, h: (v1 - v0) * FACE_FILL,
                          at: best.cen.clone().addScaledVector(right, (u0 + u1) / 2).addScaledVector(up, (v0 + v1) / 2).addScaledVector(best.n, span * 0.006) };
             }
         }
@@ -3668,7 +3676,7 @@
         return face;
     }
     function screenTex(spec, paper, aspect) {
-        var W = 1024, H = Math.max(360, Math.min(1400, Math.round(W / Math.max(0.5, Math.min(2.6, aspect || 1.6)))));
+        var W = 1024, H = Math.max(360, Math.min(2400, Math.round(W / Math.max(0.42, Math.min(2.6, aspect || 1.6)))));
         var raw = String(spec || '').trim(), m = /^(steps|checklist|logo|title)\s*:\s*(.*)$/i.exec(raw);
         var mode = /^<\s*\/\s*>$|^code$/i.test(raw) ? 'code' : m ? m[1].toLowerCase() : 'title', rest = m ? m[2] : raw;
         var ink = paper ? '#1d2433' : '#e8edf7', soft = paper ? '#c9d1de' : '#33415c', accent = paper ? '#2f6fd6' : '#6cb2ff';
@@ -3677,6 +3685,12 @@
         var g = c.getContext('2d');
         var bar = paper ? 0 : Math.round(H * 0.1);
         function base() {
+            if (!paper) {                                                   // a screen has round corners, as the device has
+                var r = Math.min(W, H) * 0.07;
+                g.beginPath();
+                g.moveTo(r, 0); g.arcTo(W, 0, W, H, r); g.arcTo(W, H, 0, H, r); g.arcTo(0, H, 0, 0, r); g.arcTo(0, 0, W, 0, r);
+                g.closePath(); g.clip();
+            }
             g.fillStyle = paper ? '#fbfaf6' : '#0f1626';
             g.fillRect(0, 0, W, H);
             if (!paper) {
@@ -3743,7 +3757,7 @@
         try {
             var paper = !!o.screen_paper, face = modelFace(body, key, paper);
             if (!face) return;
-            var m = new T.Mesh(new T.PlaneGeometry(face.w, face.h), new T.MeshBasicMaterial({ map: screenTex(o.screen, paper, face.w / face.h), toneMapped: false }));
+            var m = new T.Mesh(new T.PlaneGeometry(face.w, face.h), new T.MeshBasicMaterial({ map: screenTex(o.screen, paper, face.w / face.h), toneMapped: false, transparent: !paper }));
             m.position.copy(face.at);
             m.quaternion.setFromRotationMatrix(new T.Matrix4().makeBasis(face.right, face.up, face.n));
             made.g.add(m);

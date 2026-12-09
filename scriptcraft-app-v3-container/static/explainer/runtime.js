@@ -3064,7 +3064,11 @@
             if (last && x.t - last.t < 0.08) { if (x.kind === 'check') last.kind = 'check'; return; }
             merged.push(x);
         });
-        return merged.concat(keys).sort(function (a, b) { return a.t - b.t; });
+        // Slides with their click sounds turned off (CFG.sfx_off, 2026-12-09): none of their moments are listed.
+        var quiet = CFG.sfx_off || [];
+        return merged.concat(keys).filter(function (x) {
+            return !quiet.some(function (q) { return x.t >= q.t0 - 0.06 && x.t < q.t1; });
+        }).sort(function (a, b) { return a.t - b.t; });
     };
     window.__check = check;
     // One-colour logos and icons (user 2026-12-01: "color the icons black if using a white

@@ -34,6 +34,12 @@ def check_faces() -> None:
     assert f(thing("an open silver laptop", "AI patching tool")) == ("AI patching tool", False)
     assert f(thing("a desktop computer monitor", "Code review")) == ("</>", False)
     assert f(thing("an open silver laptop")) == ("", False)
+    # The user's logo for the product wins over the writer's code symbol (2026-12-09); written steps stay.
+    lg = {"code-assistant": {"file": "logos/code-assistant.png", "name": "Claude Code"}}
+    assert f(thing("an open silver laptop", "AI coding assistant", "</>"), lg) == ("logo: code-assistant", False)
+    assert f(thing("an open silver laptop", "AI coding assistant"), lg) == ("logo: code-assistant", False)
+    assert f(thing("an open silver laptop", "AI coding assistant", "</>")) == ("</>", False)
+    assert f(thing("an open silver laptop", "AI coding assistant", "steps: Ask | Read | Run"), lg)[0].startswith("steps:")
     # Code on paper: the symbol on the top sheet. Other paper, other things and people: nothing drawn.
     assert f(thing("a tall stack of printed code pages", "AI-written code")) == ("</>", True)
     assert f(thing("a tall stack of paper", "New code")) == ("</>", True)
@@ -61,6 +67,8 @@ def check_writer_and_kit() -> None:
 def check_runtime() -> None:
     for app in APPS:
         js = (ROOT / app / "static" / "explainer" / "scene3d.js").read_text(encoding="utf-8")
+        # The whole side is measured (2026-12-09: a screen picture sat in one corner of a phone and of a laptop).
+        assert "bin.pts" not in js and "function eachTri(fn)" in js and "FACE_FILL = 0.94" in js, app
         for needle in ("function modelFace(body, key, paper)", "function screenTex(spec, paper, aspect)", "if (o && o.screen && !made.spin) addFace(made, body, m.mesh, o);",
                        "star: function () { return disc('star'", "star: 1.2",
                        "Math.max(Math.min(2.7, a.p0.lift), baseItem.top + 0.4) + Math.max(0, stack - 1) * 1.0"):
