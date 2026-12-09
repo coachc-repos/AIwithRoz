@@ -3049,7 +3049,7 @@
     var FONT = 'Inter, "Helvetica Neue", Arial, sans-serif';
     var BOT_COLORS = [0xa78bfa, 0x4c8dff, 0x5dbea3, 0x6bcb77, 0xa07858];
     var SHIRTS = [0xe25b2a, 0x2456d6, 0x1f9d55, 0xf2b705, 0x9b5de5];
-    var FLOATS = { cloud: 2.0, browser: 0.9, bubble: 1.7, check: 1.2, cross: 1.2, question: 1.2, brand: 0.3, shield: 0.35 };
+    var FLOATS = { cloud: 2.0, browser: 0.9, bubble: 1.7, check: 1.2, cross: 1.2, question: 1.2, star: 1.2, brand: 0.3, shield: 0.35 };
 
     function hexOr(c, d) {
         return (typeof c === 'string' && /^#[0-9a-fA-F]{6}$/.test(c)) ? parseInt(c.slice(1), 16) : d;
@@ -3266,6 +3266,13 @@
             g.beginPath();
             if (sym === 'check') { g.moveTo(70, 132); g.lineTo(112, 172); g.lineTo(188, 88); g.stroke(); }
             else if (sym === 'cross') { g.moveTo(80, 80); g.lineTo(176, 176); g.moveTo(176, 80); g.lineTo(80, 176); g.stroke(); }
+            else if (sym === 'star') {
+                for (var si = 0; si < 10; si++) {
+                    var sr = si % 2 ? 38 : 92, sa = -Math.PI / 2 + si * Math.PI / 5;
+                    g[si ? 'lineTo' : 'moveTo'](128 + sr * Math.cos(sa), 134 + sr * Math.sin(sa));
+                }
+                g.closePath(); g.fill();
+            }
             else fit(g, '?', 128, 136, 200, 170, 800, '#ffffff');
         });
     }
@@ -3279,7 +3286,7 @@
         if (!LOGO_SRC) {
             LOGO_SRC = {};
             (film.scenes || []).forEach(function (sc) {
-                (sc.objects || []).forEach(function (o) { if (o.logo && o.logo_src) LOGO_SRC[o.logo] = o.logo_src; });
+                (sc.objects || []).forEach(function (o) { var lk = o.logo || o.screen_logo; if (lk && o.logo_src) LOGO_SRC[lk] = o.logo_src; });
             });
         }
         return LOGO_SRC[key] || null;
@@ -3590,7 +3597,159 @@
         } catch (e) { STUDIO_ENV = false; }
         return STUDIO_ENV;
     }
-    function buildMesh(m) {
+
+    // ---- What a thing shows on its own face (user, 2026-12-08: "when you use a laptop make sure to put the symbol,
+    // icon, logo, or text on the screen to represent that thing ... a dialog box on the screen of the laptop with
+    // check boxes or numbered steps"; "for code shows the code icon </> on the paper or on screen not blank paper
+    // or blank screen"). o.screen says what: "</>" (code), "steps: A | B | C", "checklist: A | x B | C",
+    // "logo: key", or a short title. The face is found on the model itself: its largest flat side (a device's
+    // screen stands up and faces its keyboard; a stack of paper shows its top sheet).
+    var MESH_FACE = {};
+    function modelFace(body, key, paper) {
+        var id = key + (paper ? ':p' : ':s');
+        if (MESH_FACE[id] !== undefined) return MESH_FACE[id];
+        body.updateMatrixWorld(true);
+        var bb = new T.Box3().setFromObject(body), size = bb.getSize(new T.Vector3()), mid = bb.getCenter(new T.Vector3());
+        var span = Math.max(size.x, size.y, size.z, 0.001), cell = span * 0.035, bins = {};
+        var a = new T.Vector3(), b = new T.Vector3(), c = new T.Vector3(), ab = new T.Vector3(), ac = new T.Vector3(), n = new T.Vector3();
+        var inv = new T.Matrix4().copy(body.parent.matrixWorld).invert(), mw = new T.Matrix4();
+        body.traverse(function (m) {
+            if (!m.isMesh || !m.geometry || !m.geometry.attributes.position) return;
+            var pos = m.geometry.attributes.position, idx = m.geometry.index;
+            mw.multiplyMatrices(inv, m.matrixWorld);
+            var count = idx ? idx.count : pos.count, stride = Math.max(1, Math.floor(count / 3 / 60000)) * 3;
+            for (var i = 0; i + 2 < count; i += stride) {
+                a.fromBufferAttribute(pos, idx ? idx.getX(i) : i).applyMatrix4(mw);
+                b.fromBufferAttribute(pos, idx ? idx.getX(i + 1) : i + 1).applyMatrix4(mw);
+                c.fromBufferAttribute(pos, idx ? idx.getX(i + 2) : i + 2).applyMatrix4(mw);
+                n.crossVectors(ab.subVectors(b, a), ac.subVectors(c, a));
+                var area = n.length() / 2;
+                if (area < 1e-9) continue;
+                n.normalize();
+                if (paper ? n.y < 0.3 : Math.abs(n.y) > 0.8) continue;       // paper: a side that looks up; a screen: one that stands
+                var d = n.x * a.x + n.y * a.y + n.z * a.z;
+                var k = Math.round(n.x * 5) + ',' + Math.round(n.y * 5) + ',' + Math.round(n.z * 5) + ',' + Math.round(d / cell);
+                var bin = bins[k] || (bins[k] = { area: 0, n: new T.Vector3(), pts: [] });
+                bin.area += area;
+                bin.n.addScaledVector(n, area);
+                if (bin.pts.length < 6000) bin.pts.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z);
+            }
+        });
+        var best = null, bestScore = 0;
+        Object.keys(bins).forEach(function (k) {
+            var bin = bins[k], nn = bin.n.clone().normalize(), cx = 0, cy = 0, cz = 0, m = bin.pts.length / 3;
+            for (var i = 0; i < bin.pts.length; i += 3) { cx += bin.pts[i]; cy += bin.pts[i + 1]; cz += bin.pts[i + 2]; }
+            var cen = new T.Vector3(cx / m, cy / m, cz / m);
+            // A screen faces the rest of its device (the keyboard, the stand's front); a lid's back does not.
+            var toward = nn.dot(new T.Vector3().subVectors(mid, cen).setY(0)) / span;
+            var score = bin.area * (paper ? 1 + (cen.y - bb.min.y) / span : 1 + clamp(toward * 6, -0.6, 0.6) + (Math.abs(toward) < 0.02 && nn.z > 0 ? 0.3 : 0));
+            if (score > bestScore) { bestScore = score; best = { n: nn, cen: cen, pts: bin.pts, area: bin.area }; }
+        });
+        var face = null;
+        if (best && best.area > span * span * 0.03) {
+            var up = new T.Vector3(0, 1, 0);
+            if (Math.abs(best.n.y) > 0.9) up.set(0, 0, -1);                 // lying flat: the far edge is its top
+            up.addScaledVector(best.n, -up.dot(best.n)).normalize();
+            var right = new T.Vector3().crossVectors(up, best.n).normalize();
+            var us = [], vs = [], p = new T.Vector3();
+            for (var j = 0; j < best.pts.length; j += 3) {
+                p.set(best.pts[j], best.pts[j + 1], best.pts[j + 2]).sub(best.cen);
+                us.push(p.dot(right)); vs.push(p.dot(up));
+            }
+            us.sort(function (x, y) { return x - y; }); vs.sort(function (x, y) { return x - y; });
+            var q = function (arr, f) { return arr[Math.min(arr.length - 1, Math.max(0, Math.round(f * (arr.length - 1))))]; };
+            var u0 = q(us, 0.02), u1 = q(us, 0.98), v0 = q(vs, 0.02), v1 = q(vs, 0.98);
+            if (u1 - u0 > span * 0.15 && v1 - v0 > span * 0.1) {
+                face = { n: best.n, up: up, right: right, w: (u1 - u0) * 0.9, h: (v1 - v0) * 0.9,
+                         at: best.cen.clone().addScaledVector(right, (u0 + u1) / 2).addScaledVector(up, (v0 + v1) / 2).addScaledVector(best.n, span * 0.006) };
+            }
+        }
+        MESH_FACE[id] = face;
+        return face;
+    }
+    function screenTex(spec, paper, aspect) {
+        var W = 1024, H = Math.max(360, Math.min(1400, Math.round(W / Math.max(0.5, Math.min(2.6, aspect || 1.6)))));
+        var raw = String(spec || '').trim(), m = /^(steps|checklist|logo|title)\s*:\s*(.*)$/i.exec(raw);
+        var mode = /^<\s*\/\s*>$|^code$/i.test(raw) ? 'code' : m ? m[1].toLowerCase() : 'title', rest = m ? m[2] : raw;
+        var ink = paper ? '#1d2433' : '#e8edf7', soft = paper ? '#c9d1de' : '#33415c', accent = paper ? '#2f6fd6' : '#6cb2ff';
+        var c = document.createElement('canvas');
+        c.width = W; c.height = H;
+        var g = c.getContext('2d');
+        var bar = paper ? 0 : Math.round(H * 0.1);
+        function base() {
+            g.fillStyle = paper ? '#fbfaf6' : '#0f1626';
+            g.fillRect(0, 0, W, H);
+            if (!paper) {
+                g.fillStyle = '#1c2740';
+                g.fillRect(0, 0, W, bar);
+                ['#f05252', '#f5b83d', '#3cc878'].forEach(function (col, i) { g.fillStyle = col; g.beginPath(); g.arc(bar * 0.55 + i * bar * 0.5, bar / 2, bar * 0.16, 0, Math.PI * 2); g.fill(); });
+            }
+        }
+        function lines(x, y0, rows, rowH, widths) {
+            for (var i = 0; i < rows; i++) {
+                g.fillStyle = i % 3 === 1 ? accent : soft;
+                g.globalAlpha = i % 3 === 1 ? 0.55 : 1;
+                g.fillRect(x + (i % 4 === 2 ? W * 0.05 : 0), y0 + i * rowH, W * widths[i % widths.length], rowH * 0.36);
+                g.globalAlpha = 1;
+            }
+        }
+        base();
+        var tex = markSRGB(new T.CanvasTexture(c));
+        if (mode === 'code') {
+            fit(g, '</>', W / 2, bar + (H - bar) * 0.46, W * 0.62, H * 0.42, 800, accent);
+            lines(W * 0.1, bar + (H - bar) * 0.76, 3, (H - bar) * 0.07, [0.5, 0.72, 0.38]);
+        } else if (mode === 'steps' || mode === 'checklist') {
+            var parts = rest.split(/\s*[;:]\s*/), title = parts.length > 1 && rest.indexOf('|') > rest.indexOf(parts[0]) + parts[0].length ? parts.shift() : '';
+            var items = (title ? rest.slice(rest.indexOf(parts[0])) : rest).split('|').map(function (s) { return s.trim(); }).filter(Boolean).slice(0, 5);
+            var top = bar + (H - bar) * (title ? 0.24 : 0.08), rowH = (H - top - H * 0.06) / Math.max(3, items.length), bx = W * 0.09, sz = Math.min(rowH * 0.62, W * 0.075);
+            if (title) fit(g, title, W / 2, bar + (H - bar) * 0.13, W * 0.84, (H - bar) * 0.12, 800, ink);
+            items.forEach(function (t, i) {
+                var cy = top + rowH * (i + 0.5), done = /^x\s+/i.test(t);
+                t = t.replace(/^x\s+/i, '');
+                g.lineWidth = Math.max(4, sz * 0.12);
+                if (mode === 'steps') {
+                    g.fillStyle = accent; g.beginPath(); g.arc(bx + sz / 2, cy, sz * 0.52, 0, Math.PI * 2); g.fill();
+                    fit(g, String(i + 1), bx + sz / 2, cy + sz * 0.04, sz * 0.8, sz * 0.72, 800, paper ? '#ffffff' : '#0f1626');
+                } else {
+                    g.strokeStyle = done ? '#3cc878' : (paper ? '#5b6577' : '#8ea0c0');
+                    g.strokeRect(bx, cy - sz / 2, sz, sz);
+                    if (done) { g.beginPath(); g.moveTo(bx + sz * 0.2, cy); g.lineTo(bx + sz * 0.43, cy + sz * 0.24); g.lineTo(bx + sz * 0.82, cy - sz * 0.26); g.stroke(); }
+                }
+                fit(g, t, bx + sz * 1.5, cy + sz * 0.04, W * 0.9 - bx - sz * 1.5, sz * 0.78, 600, ink, 'left');
+            });
+        } else if (mode === 'logo') {
+            var src = logoSource(rest.trim().toLowerCase());
+            fit(g, '</>', W / 2, bar + (H - bar) * 0.5, W * 0.5, H * 0.34, 800, accent);        // until the logo is in (or when there is none)
+            if (src) {
+                var img = new Image();
+                img.onload = function () {
+                    g.fillStyle = '#ffffff'; g.fillRect(0, 0, W, H);
+                    var k = Math.min(W * 0.62 / img.naturalWidth, H * 0.66 / img.naturalHeight), w = img.naturalWidth * k, h = img.naturalHeight * k;
+                    g.drawImage(img, (W - w) / 2, (H - h) / 2, w, h);
+                    tex.needsUpdate = true;
+                };
+                img.src = src;
+            }
+        } else {
+            var words = rest.split('|').map(function (s) { return s.trim(); }).filter(Boolean);
+            fit(g, words[0] || '', W / 2, bar + (H - bar) * (words[1] ? 0.36 : 0.44), W * 0.84, (H - bar) * 0.2, 800, ink);
+            if (words[1]) fit(g, words[1], W / 2, bar + (H - bar) * 0.58, W * 0.8, (H - bar) * 0.11, 500, paper ? '#4a5568' : '#a9b6d1');
+            lines(W * 0.18, bar + (H - bar) * 0.76, 2, (H - bar) * 0.07, [0.64, 0.44]);
+        }
+        tex.needsUpdate = true;
+        return tex;
+    }
+    function addFace(made, body, key, o) {
+        try {
+            var paper = !!o.screen_paper, face = modelFace(body, key, paper);
+            if (!face) return;
+            var m = new T.Mesh(new T.PlaneGeometry(face.w, face.h), new T.MeshBasicMaterial({ map: screenTex(o.screen, paper, face.w / face.h), toneMapped: false }));
+            m.position.copy(face.at);
+            m.quaternion.setFromRotationMatrix(new T.Matrix4().makeBasis(face.right, face.up, face.n));
+            made.g.add(m);
+        } catch (e) { /* the thing shows without it */ }
+    }
+    function buildMesh(m, o) {
         var data = MESHES[m.mesh];
         if (!data || !data.prims || !data.prims.length || !data.box) return null;
         var g = new T.Group(), body = new T.Group();
@@ -3623,7 +3782,9 @@
             body.add(mesh);
         });
         fitBody(body, m.span);
-        return { g: g, spin: m.motion === 'spin' ? body : null };
+        var made = { g: g, spin: m.motion === 'spin' ? body : null };
+        if (o && o.screen && !made.spin) addFace(made, body, m.mesh, o);
+        return made;
     }
     var KIT = {
         bot: function (o, i) {
@@ -4167,7 +4328,7 @@
         // mesh, else Claude's part model; until one is made, a plain crate stands in for it.
         model: function (o, seed) {
             if (o.model && o.model.mesh) {
-                var mm = buildMesh(o.model);         // Meshy's textured model
+                var mm = buildMesh(o.model, o);      // Meshy's textured model
                 if (mm) return mm;
             }
             if (o.model && o.model.parts && o.model.parts.length) return buildModel(o.model);
@@ -4550,6 +4711,7 @@
         check: function () { return disc('check', '#3cc878', 0x2a9d5c); },
         cross: function () { return disc('cross', '#f05252', 0xc23b3b); },
         question: function () { return disc('?', '#4c8dff', 0x2f6fd6); },
+        star: function () { return disc('star', '#f5b83d', 0xc99a1e); },       // where a city is, over its country's map
         brand: function (o) {
             var g = new T.Group(), coin = new T.Group();
             coin.position.y = 0.75;
@@ -4769,7 +4931,12 @@
             th.beside = d0 >= 0.36;
             th.off = th.beside ? [clamp(baseItem.r, 0.5, 1.6) + clamp(a.r, 0.3, 0.7) + 0.1, 0.3]
                 : [(+a.o.x || 0) - (+baseItem.o.x || 0), (+a.o.z || 0) - (+baseItem.o.z || 0)];
-            th.lift = !floats ? null : th.beside ? clamp(a.p0.lift, 0.9, 1.5) : Math.min(2.7, Math.max(a.p0.lift, baseItem.top + 0.4));
+            // Over a thing it clears the thing's top, however tall (user, 2026-12-08: a cross sat half inside a
+            // tower's roof: the old ceiling of 2.7 was under the roof). A second mark over the same thing goes
+            // above the first, not into it.
+            var stack = (base.riders = (base.riders || 0) + (floats && !th.beside ? 1 : 0));
+            th.lift = !floats ? null : th.beside ? clamp(a.p0.lift, 0.9, 1.5)
+                : Math.max(Math.min(2.7, a.p0.lift), baseItem.top + 0.4) + Math.max(0, stack - 1) * 1.0;
         };
         threads.forEach(function (th) {
             var a = th.root, floats = a.p0.lift > 0.05, base = null, bestD = 1e9, at = null;

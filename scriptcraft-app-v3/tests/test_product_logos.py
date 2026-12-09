@@ -44,7 +44,7 @@ def check_rules() -> None:
     assert [b["key"] for b in xb.brands_in_text("Claude Code and Claude and GitHub Copilot")] == ["claude-code", "claude", "github-copilot"]
     spec = {"title": "t", "objects": [
         {"key": "wb", "kind": "whiteboard", "x": -2, "z": -1, "size": 1, "label": "", "text": "Writes code"},
-        {"key": "laptop", "kind": "model", "x": 0.5, "z": 1.0, "lift": 0, "size": 1.4, "label": "AI coding assistant", "text": "an open silver laptop"},
+        {"key": "laptop", "kind": "model", "x": 0.5, "z": 1.0, "lift": 0, "size": 1.4, "label": "AI coding assistant", "text": "a friendly desk robot"},
         {"key": "pile", "kind": "model", "x": 3, "z": 0, "size": 1, "label": "Code", "text": "a stack of paper"}]}
     logos = {"code-assistant": {"name": "Claude Code", "file": "code-assistant.png"}}
     assert xb.with_product_logos(spec, {}) is spec and xb.with_product_logos(spec, {"code-assistant": {"name": "x"}}) is spec
@@ -54,6 +54,11 @@ def check_rules() -> None:
     assert coin["kind"] == "brand" and coin["logo"] == "code-assistant" and coin["label"] == "Claude Code", coin
     assert (coin["x"], coin["z"]) == (0.5, 1.0) and coin["lift"] > 1.4 and coin["at"] == "+0.3", coin
     assert xb.with_product_logos(out, logos) is out, "one coin, never two"
+    # On a device the logo goes on the device's own screen, not on a coin over it.
+    import explainer_scenes3d as s3d
+    lap = {"key": "lap", "kind": "model", "x": 0, "z": 0, "size": 1, "label": "AI coding assistant", "text": "an open silver laptop"}
+    assert xb.with_product_logos({"objects": [lap]}, logos)["objects"] == [lap]
+    assert s3d.face_of(lap, logos) == ("logo: code-assistant", False) and s3d.face_of(lap, {}) == ("</>", False)
     # Spoken but not drawn: the coin comes in on the words. Neither: nothing.
     bare = {"objects": [{"key": "pile", "kind": "model", "label": "Code", "text": "paper"}]}
     said = xb.with_product_logos(bare, logos, "Then the coding assistant sends it.")

@@ -92,6 +92,7 @@ KINDS = {
              "'125,000 | ACRES' or '10 | PLANNED PADS'; only real numbers from the narration or the script)",
     "arrow_up": "a thick arrow pointing up (growth; color)",
     "arrow_down": "a thick arrow pointing down (a drop; color)",
+    "star": "a round gold star badge (where a city is, floating over its country's map)",
     "check": "a round green check badge",
     "cross": "a round red cross badge",
     "question": "a round question-mark badge",
@@ -157,7 +158,7 @@ MAX_LINKS = 12
 MAX_CAMERA = 6
 MAX_PROPS = 6
 # Props stand around the board all video long: things, not people or badges.
-PROP_KINDS = tuple(k for k in KINDS if k not in ("person", "crowd", "check", "cross", "question", "bubble", "plate",
+PROP_KINDS = tuple(k for k in KINDS if k not in ("person", "crowd", "check", "cross", "question", "star", "bubble", "plate",
                                                  "arrow_up", "arrow_down", "sign", "whiteboard", "picture"))
 
 SCHEMA = {
@@ -186,7 +187,7 @@ SCHEMA = {
             "title": {"type": "string"},
             "objects": {"type": "array", "items": {
                 "type": "object", "additionalProperties": False,
-                "required": ["key", "kind", "x", "z", "lift", "size", "turn", "color", "label", "text",
+                "required": ["key", "kind", "x", "z", "lift", "size", "turn", "color", "label", "text", "screen",
                              "logo", "shape", "at", "enter", "loop", "moves", "leave", "leave_how"],
                 "properties": {
                     "key": {"type": "string"},
@@ -194,6 +195,7 @@ SCHEMA = {
                     "x": {"type": "number"}, "z": {"type": "number"}, "lift": {"type": "number"},
                     "size": {"type": "number"}, "turn": {"type": "number"},
                     "color": {"type": "string"}, "label": {"type": "string"}, "text": {"type": "string"},
+                    "screen": {"type": "string"},
                     "logo": {"type": "string"},
                     "shape": {"type": "string", "enum": list(SHAPES)},
                     "at": {"type": "string"},
@@ -815,6 +817,7 @@ def clean_spec(spec: dict) -> dict:
             "label": _text(o.get("label"), 28),
             "text": _text(o.get("text"), 90 if kind in ("chart", "scoreboard", "sheet") else 80 if kind == "model"
                           else 60 if kind in ("podium", "whiteboard", "sign") else 40),
+            "screen": _text(o.get("screen"), 140) if kind in ("model", "laptop", "monitor", "phone") else "",
             "logo": re.sub(r"[^a-z0-9_-]", "", str(o.get("logo") or "").lower())[:30],
             "shape": o.get("shape") if o.get("shape") in SHAPES else "",
             "at": _text(o.get("at"), 80),
@@ -903,6 +906,40 @@ def _gfx_text() -> str:
     return "\n".join(f"  - {k}: {v}" for k, v in GFX_KINDS.items())
 
 
+# What a model shows on its own face (user, 2026-12-08: "when you use a laptop make sure to put the symbol, icon,
+# logo, or text on the screen to represent that thing"; "for code shows the code icon </> on the paper or on
+# screen not blank paper or blank screen"; "for code assistant use the Claude Code Logo"). The scene's writer
+# sets `screen`; for scenes written before that, the app reads it from the thing's name and label.
+_DEVICE = re.compile(r"\b(laptop|notebook computer|monitor|computer screen|desktop computer|smartphone|phone|tablet)\b", re.I)
+_PAPER = re.compile(r"\b(paper|papers|pages?|sheets?|printout|documents?|notepad|clipboard)\b", re.I)
+_CODE_WORD = re.compile(r"\b(code|coding|source code|software|program)\b", re.I)
+
+
+def face_of(o: dict, logos: Optional[dict] = None) -> tuple:
+    """(what a model shows on its face, True when the face is paper). ("", False): nothing is drawn on it."""
+    if not isinstance(o, dict) or o.get("kind") != "model":
+        return "", False
+    name, label = str(o.get("text") or ""), str(o.get("label") or "")
+    if _m3d().is_person(name):
+        return "", False
+    device, paper = bool(_DEVICE.search(name)), bool(_PAPER.search(name)) and not _DEVICE.search(name)
+    shows = str(o.get("screen") or "").strip()
+    if not shows and device:
+        import explainer_brands as _xb
+        kind = next((k for k, rx in _xb._KIND_RX.items() if rx.search(label)), "")
+        if kind:
+            shows = f"logo: {kind}" if ((logos or {}).get(kind) or {}).get("file") else "</>"
+        elif _CODE_WORD.search(label):
+            shows = "</>"
+        elif label:
+            shows = label
+    if not shows and paper and (_CODE_WORD.search(name) or _CODE_WORD.search(label)):
+        shows = "</>"
+    if not shows or not (device or paper):
+        return "", False
+    return shows[:140], paper
+
+
 def modelize(spec: dict) -> dict:
     """Model world: every physical kit object becomes a Meshy model with a plain, reusable name
     (its drawn words go on its label). Graphics (plates, signs, charts, arrows, logos) and printed
@@ -912,7 +949,9 @@ def modelize(spec: dict) -> dict:
         base = KIT_MODEL.get(o.get("kind"))
         if base:
             label = o.get("label") or (o.get("text") or "")[:28]
-            o = {**o, "kind": "model", "text": base, "label": label, "color": ""}
+            # (a device keeps what its screen shows: the app draws it on the model's screen)
+            shows = (o.get("screen") or o.get("text") or "") if o.get("kind") in ("laptop", "monitor", "phone") else ""
+            o = {**o, "kind": "model", "text": base, "label": label, "color": "", "screen": str(shows)[:140]}
         elif o.get("kind") == "model":
             # A named person the writer described ("Full Name: how they look"): the channel keeps that look,
             # so the same person is the same figure in every scene and every video.
@@ -1027,7 +1066,7 @@ _FOLLOW_MODEL_WORLD = ("Sections that follow each other in the same place are be
                        "last one.")
 
 _MODEL_WORLD = """MODEL WORLD (this video's look): EVERY PHYSICAL THING IS A MODEL
-- Every object that is a thing (a device, a vehicle, a building, furniture, a person, a robot, money, a document) is kind model, with text naming exactly that thing. No kit stand-ins next to them: kit kinds are only for graphics (plate for a number, sign, chart, scoreboard, gauge, arrow_up, arrow_down, check, cross, question, bubble, brand, picture, network, cloud, pin).
+- Every object that is a thing (a device, a vehicle, a building, furniture, a person, a robot, money, a document) is kind model, with text naming exactly that thing. No kit stand-ins next to them: kit kinds are only for graphics (plate for a number, sign, chart, scoreboard, gauge, arrow_up, arrow_down, check, cross, question, star, bubble, brand, picture, network, cloud, pin).
 - Each model is ONE compact object, as a prop maker would sell it: "a server rack with blinking blue lights", not "a server room"; "a desk calendar", not "an office". Build a bigger place from several models (three server racks in a row is a data center aisle).
 - People are models too. A person with no name is generic ("a researcher in a white lab coat", "a man in a suit at a podium"). A real person the narration names (a CEO, a researcher, an author) is a model of THAT person: text = "Full Name: how they look", with the features people know them by (hair, glasses, beard, build, what they usually wear), for example "Dario Amodei: a man in his forties with short curly dark brown hair and round glasses, in a navy cardigan over a white T-shirt"; label = their name. Use exactly the same text every time that person appears. Never a building, a logo, a desk or a generic suit for a named person.
 - Reuse plain names for common things ("a desk calendar", "a gold trophy cup", "a modern smartphone") so the same model serves every video; name the script's specific things precisely ("SpaceX Starship rocket").
@@ -1039,6 +1078,9 @@ PLAN THE WORLD FIRST (user, 2026-12-03: "The 3D world needs to be better planned
 - THE CAST. Plan 12 to 20 models for the whole video and reuse them with exactly the same text: the report, the calendar, the lab's rack come back whenever they are spoken about, also in a later place. Do not invent a new object for every sentence.
 - A FULL PLACE (user, 2026-12-03: the objects were "small, hard to read details, barren"; "each scene should be rich, tell the story"). A place is a model base plate about 8 wide and 5 deep: keep everything within x -4 to 4 and z -2.6 to 2.6. 4 to 7 things on it at any time, in two rows (some at the back, z -2 to -0.8; the newest and most important at the front, z 0.4 to 2), 1.6 to 2.2 apart, not one line across. Never one object alone on an empty plate.
 - THE PATH (user, same day: "move to next scene right off of camera, almost peeking so you can see the journey the story is taking"). The places stand side by side along one path; the place after the one on screen already shows at the edge of the frame. So a place's FIRST beat brings its two or three key models in at once (at "+0.1" to "+1.2"), and they tell at a glance what that place is about. The place before stays standing as its last beat left it.
+- A SCREEN SHOWS THE THING, NEVER NOTHING (user, 2026-12-08: a laptop labelled "Your step" for "the step at the end of this video" was "too generic ... you should have a dialog box on the screen of the laptop with check boxes or numbered steps"). A laptop, monitor, phone or tablet model has screen = what its screen shows, and the app draws that sharp on the model's own screen. Write it from the script's own words, one of: "steps: First thing | Second thing | Third thing" (numbered steps, 2 to 4, each 2 to 5 words); "checklist: One | x Two | Three" (tick boxes; "x " ticks one); "</>" (code); "logo: key" (a brand or product logo, the brand key); or a short title ("Status page | All systems normal"). The label over a device then names it only when that adds something; never a bare generic label with a blank screen. Things that are not a device or paper have screen "".
+- CODE SHOWS THE CODE SYMBOL (user, same day: "for code shows the code icon </> on the paper or on screen not blank paper or blank screen"). Whatever stands for code, written code or a program carries "</>": a laptop or monitor with screen "</>", or printed code as a model of paper ("a tall stack of printed code pages") with screen "</>", which the app prints on its top sheet. An AI coding assistant is a laptop with screen "logo: code-assistant" (the app shows the logo of the product the user picked, or "</>" until there is one).
+- COUNTRIES AND CITIES ARE MAPS (user, same day: "for cities or countries render those geographically ... a map object in shape of the country and you can use a star where the city is"). A country the narration names is a model of its map: text = "a thick flat cut-out map in the true outline shape of <Country>, one plain colour, standing upright facing forward, no text, no flag". A city is its country's map with a star on it: kind star at the map's x and z, lift a little above the map's middle, moved a little toward where the city lies (east is +x, west is -x; north is higher lift, south is lower), size 0.5, with the city's name as its label. Several countries in one place: one map each, side by side. Never a generic skyline, pin or building for a named country or city.
 - PRINTED THINGS ARE TYPESET, NOT MODELLED (user, 2026-12-03: a modelled newspaper read "DELAYE?", a modelled report was "terrible - why can't we do a large forecast sheet or chart?"). Anything whose point is its words or its numbers is one of these kinds, which the app prints large and sharp: sheet (a report, a paper, an essay: text "TITLE | the one line to highlight", the script's exact words), newspaper (text: its headline, 1 to 3 words), calendar (text: the date or year it shows), chart (its numbers), plate (a number and its caption), sign and whiteboard (a complete phrase: never cut a sentence short). Never ask for a model of a report, a paper, a newspaper, a calendar or a poster, and never put words in a model's text: models cannot spell. Never ask for a blank or empty thing.
 - A section shorter than 3 seconds is one quick beat: one new thing (or one move), no camera change beyond a small glide.
 - THE CAMERA IS THE APP'S (user, 2026-12-04: "the camera is still moving too much and too fast -- we need less distractions so the viewer can focus"). In this look the app moves the camera itself: it holds on a group of about three neighbouring things and pushes in slowly, then makes one slow move to the next group. The camera list is not used: return one entry (at "start", focus "all", zoom 1, orbit 0, shot wide). Two fields steer it for a section: closeup (1 = as the app frames it; use 1 unless the user's notes ask for something else; 1.2 to 1.5 = nearer, slowly, so words on a thing can be read; 0.8 = more of the place) and look_at (the key of the one object the camera centres on in this section, "" = the group).
@@ -1583,6 +1625,7 @@ def payload(project, compiled: dict, n: Optional[int] = None) -> list:
             return round(min(t1 - 0.3, max(t0, hit[0] + shift)), 3)
 
         objs, index, prev = [], {}, t0
+        logos_now = project.data.get("logos") or {}
         pic = pics.get(sid)
         models = _m3d().models_for(spec.get("objects") or [])
         for o in spec.get("objects") or []:
@@ -1598,6 +1641,18 @@ def payload(project, compiled: dict, n: Optional[int] = None) -> list:
             index[o["key"]] = len(objs)
             objs.append({**{k: o.get(k) for k in ("key", "kind", "x", "z", "lift", "size", "turn", "color", "label",
                                                    "text", "logo", "shape", "enter", "loop")}, "t": round(t, 3)})
+            shows, paper = face_of(o, logos_now)
+            if shows:
+                # What the thing shows on its own face (a laptop's screen, a stack of paper's top sheet).
+                objs[-1]["screen"] = shows
+                if paper:
+                    objs[-1]["screen_paper"] = True
+                lk = re.match(r"logo:\s*([a-z0-9_-]+)", shows)
+                lf = logos_now.get(lk.group(1)) if lk else None
+                lp = project.dir / "logos" / str((lf or {}).get("file") or "")
+                if lf and lf.get("file") and lp.is_file():
+                    objs[-1]["screen_logo"] = lk.group(1)
+                    objs[-1]["logo_src"] = _xv().data_uri(lp)
             if str(o.get("key") or "").startswith(_xb.PRODUCT_COIN_PREFIX):
                 # Its picture goes with it: no flat slide of the video has this logo for the page to read.
                 lf = (project.data.get("logos") or {}).get(o.get("logo")) or {}

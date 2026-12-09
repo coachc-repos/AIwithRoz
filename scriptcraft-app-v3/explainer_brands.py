@@ -47,6 +47,7 @@ PRODUCT_KINDS = (
      r"(?<!\w)(?:AI[- ]+)?(?:code|coding)[- ]+(?:assistants?|agents?|tools?)(?!\w)", "Claude Code, Cursor, GitHub Copilot"),
 )
 _KIND_RX = {row[0]: re.compile(row[2], re.I) for row in PRODUCT_KINDS}
+_SCREEN_THING = re.compile(r"\b(laptop|notebook computer|monitor|computer screen|desktop computer|smartphone|phone|tablet)\b", re.I)
 PRODUCT_COIN_PREFIX = "pl_"
 
 
@@ -80,6 +81,8 @@ def with_product_logos(spec: dict, logos: Optional[dict], spoken: str = "") -> d
             continue
         rx = _KIND_RX[key]
         host = next((o for o in objs if rx.search(f"{o.get('label') or ''} | {o.get('text') or ''}")), None)
+        if host is not None and _SCREEN_THING.search(str(host.get("text") or "")):
+            continue            # a device: the logo goes on its own screen (explainer_scenes3d.face_of)
         said = rx.search(spoken or "")
         if host is None and not said:
             continue
