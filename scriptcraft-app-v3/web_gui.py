@@ -13682,24 +13682,7 @@ def explainer_insert(pid):
 
             def host_job(proj, cancel, status):
                 avatar = _heygen_template_avatar(hkey, template_id)
-                media = proj.dir / "working" / "media"
-                media.mkdir(parents=True, exist_ok=True)
-                audio = media / f"newslide_voice_{iid}.mp3"
-                secs = _xv.insert_host_audio(proj, iid, audio)
-                stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-                out = root / "heygen" / f"{_safe_title_for_paths(ptitle) or 'Video'}_newslide_{iid}_{stamp}.mp4"
-                out.parent.mkdir(parents=True, exist_ok=True)
-                clips = [{"audio": audio, "video": out, "title": f"{ptitle} new slide {iid}"[:200],
-                          "label": f"new slide {iid} ({secs:.1f} s)"}]
-                try:
-                    _hg_render_clips(hkey, avatar, resolution, clips, status, cancel)
-                finally:
-                    audio.unlink(missing_ok=True)
-                c = clips[0]
-                if c["status"] != "done":
-                    raise RuntimeError(f"HeyGen: {c.get('error') or 'the clip was not made'}")
-                _xv.insert_set_host_clip(proj, iid, out)
-                _xv_log(f"🧑‍💼 Presenter clip for new slide {iid}: {out.name} ({secs:.1f} s, {resolution})")
+                secs = _xv_newslide_host_clip(proj, iid, hkey, avatar, resolution, ptitle, root, status, cancel)
                 return {"message": f"Presenter clip made for the new slide ({secs:.1f} s). She shows on it now."}
 
             if not _xv.start_job(p, "newslide_host", host_job, _xv_log):
@@ -15853,6 +15836,47 @@ def explainer_heygen_options():
         return jsonify(out), 500
 
 
+def _xv_newslide_host_clip(proj, iid: str, hkey: str, avatar: dict, resolution: str, ptitle: str, root: Path,
+                           status, cancel) -> float:
+    """HeyGen speaks one new slide's voice (the subscribe slide's too) with the template's avatar, and the
+    clip is put on that slide. Returns its seconds."""
+    media = proj.dir / "working" / "media"
+    media.mkdir(parents=True, exist_ok=True)
+    audio = media / f"newslide_voice_{iid}.mp3"
+    secs = _xv.insert_host_audio(proj, iid, audio)
+    stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    out = root / "heygen" / f"{_safe_title_for_paths(ptitle) or 'Video'}_newslide_{iid}_{stamp}.mp4"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    clips = [{"audio": audio, "video": out, "title": f"{ptitle} new slide {iid}"[:200],
+              "label": f"new slide {iid} ({secs:.1f} s)"}]
+    try:
+        _hg_render_clips(hkey, avatar, resolution, clips, status, cancel)
+    finally:
+        audio.unlink(missing_ok=True)
+    c = clips[0]
+    if c["status"] != "done":
+        raise RuntimeError(f"HeyGen: {c.get('error') or 'the clip was not made'}")
+    _xv.insert_set_host_clip(proj, iid, out)
+    _xv_log(f"🧑‍💼 Presenter clip for new slide {iid}: {out.name} ({secs:.1f} s, {resolution})")
+    return secs
+
+
+def _xv_newslide_host_todo(p) -> list:
+    """The new slides (and the subscribe slide) that show the presenter, have their voice and have no clip of
+    her yet: they are made with the other presenter clips, in one go (user, 2026-12-08: "if the subscribe scene
+    has a presenter clips just add that to the presenter clips total so I can just render all presenter clips
+    at once")."""
+    out = []
+    for rec in _xv.inserts_of(p.data):
+        if rec.get("kind") != "slide" or not (rec.get("host") or {}).get("layout"):
+            continue
+        if not _xv._talk_ready(p, rec) or _xv.insert_host_ready(p, rec):
+            continue
+        out.append({"id": rec["id"], "role": rec.get("role") or "",
+                    "seconds": round(float((rec.get("talk") or {}).get("seconds") or 0), 1)})
+    return out
+
+
 def _xv_make_clips(proj, cancel, status, *, key: str, avatar: dict, resolution: str, spans: list, audio: Path,
                    title: str, root: Path, topaz_key: str = "", model: str = _xv.TOPAZ_MODEL) -> dict:
     """The heygen-make job: cut each span out of the MP3 (voiceover/clips/),
@@ -15914,20 +15938,22 @@ def explainer_heygen_make(pid):
     if not p.presenter():
         return jsonify({"success": False, "error": "Plan the presenter first."}), 400
     audio = _voiceover_dir(title) / Path(p.data.get("voiceover") or "-").name
-    if not audio.is_file():
-        return jsonify({"success": False, "error": "The ElevenLabs MP3 this video was built on is no longer in "
-                        "the script folder's voiceover/."}), 400
     gaps = p.missing(p.compile())
     spans = _xv.clip_spans(gaps, float(p.data.get("audio_seconds") or 0), timeline=p.timeline())
+    news = _xv_newslide_host_todo(p)        # the new slides' own presenter clips go in the same run
+    if spans and not audio.is_file():
+        return jsonify({"success": False, "error": "The ElevenLabs MP3 this video was built on is no longer in "
+                        "the script folder's voiceover/."}), 400
     model = data.get("model") if data.get("model") in _xv.TOPAZ_MODELS else _xv.TOPAZ_MODEL
     upscale = bool(data.get("upscale"))
     tq = [_xv.topaz_quote(b - a, HEYGEN_FPS, model) for a, b in spans]
-    quote = {"gaps": gaps, "spans": spans, "seconds": round(sum(b - a for a, b in spans), 1), "upscale": upscale,
+    quote = {"gaps": gaps, "spans": spans, "new_slides": news, "clips": len(spans) + len(news),
+             "seconds": round(sum(b - a for a, b in spans) + sum(n["seconds"] for n in news), 1), "upscale": upscale,
              "model": model, "label": _xv.TOPAZ_MODELS[model]["label"],
              "credits": sum(q["credits"] for q in tq), "dollars": round(sum(q["dollars"] for q in tq), 2)}
     if not data.get("confirm"):
         return jsonify({"success": True, "quote": quote})
-    if not spans:
+    if not spans and not news:
         return jsonify({"success": False, "error": "Every stretch that shows the presenter already has a clip."}), 400
     key = _heygen_key()
     if not key:
@@ -15954,12 +15980,26 @@ def explainer_heygen_make(pid):
     root = _get_run_output_dir(title)
 
     def job(proj, cancel, status):
-        return _xv_make_clips(proj, cancel, status, key=key, avatar=avatar, resolution=resolution, spans=spans,
-                              audio=audio, title=title, root=root, topaz_key=tkey, model=model)
+        res = _xv_make_clips(proj, cancel, status, key=key, avatar=avatar, resolution=resolution, spans=spans,
+                             audio=audio, title=title, root=root, topaz_key=tkey, model=model) if spans else {}
+        made, failed = 0, []
+        for n in news:
+            if cancel.is_set():
+                break
+            try:
+                _xv_newslide_host_clip(proj, n["id"], key, avatar, resolution, title, root, status, cancel)
+                made += 1
+            except Exception as e:  # noqa: BLE001 - the others are still made
+                failed.append(f"{n['id']}: {_redact_secret(str(e), key)[:120]}")
+        if news:
+            extra = f"{made} of {len(news)} new-slide presenter clip(s) made." + (f" Not made: {'; '.join(failed)}." if failed else "")
+            res = {**(res or {}), "message": (str((res or {}).get("message") or "") + " " + extra).strip()}
+        return res
 
     if not _xv.start_job(p, "heygen", job, _xv_log):
         return jsonify({"success": False, "error": "Something is already running for this video."}), 409
-    logger.info(f"🎬 Explainer {pid}: making {len(spans)} HeyGen presenter clip(s), {_xv.fmt_secs(quote['seconds'])} "
+    logger.info(f"🎬 Explainer {pid}: making {len(spans) + len(news)} HeyGen presenter clip(s) "
+                f"({len(news)} for new slides), {_xv.fmt_secs(quote['seconds'])} "
                 f"of the {_xv.fmt_secs(p.data.get('audio_seconds') or 0)} narration ("
                 + ", ".join(f"{_xv.fmt_secs(a)}-{_xv.fmt_secs(b)}" for a, b in spans)
                 + f"), template {avatar['template_name']!r} → avatar {avatar['avatar_name']!r}, {resolution}"

@@ -12924,6 +12924,48 @@ def _reencode_cmd(src: Path, dst: Path, crf: int) -> list:
             "-c:a", "copy", str(dst)]
 
 
+# A breath before the end clip when the scenes before it are hidden (user, 2026-12-08: "make sure there is a
+# pause right before the end clip so its a smoother transition in case I'm hiding slides"). With its last
+# scenes hidden, a video went from the middle of a thought straight into the end clip. The last picture
+# before the cut is held for END_PAUSE seconds with no sound (the last word ends over it), then the end clip.
+END_PAUSE = 0.8
+
+
+def end_pause_joins(compiled: dict, spans: list) -> list:
+    """The joins (index of the part before) where the next part is the end clip and something hidden lies
+    between: a pause goes there."""
+    end = ((compiled or {}).get("clock") or {}).get("end") or {}
+    try:
+        wall0 = float(end["wall0"])
+    except (KeyError, TypeError, ValueError):
+        return []
+    return [k for k in range(len(spans) - 1)
+            if abs(float(spans[k + 1][0]) - wall0) <= 0.4 and float(spans[k][1]) < wall0 - 0.05]
+
+
+def build_hold_cmd(still: Path, out: Path, seconds: float, crf: int) -> list:
+    """ffmpeg: one picture held for `seconds` with no sound, encoded like a rendered part (_x264_cmd), so the
+    join can copy it."""
+    return ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-loop", "1", "-framerate", str(FPS), "-i", str(still),
+            "-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=48000", "-t", f"{float(seconds):.4f}",
+            "-vf", "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p",
+            "-c:v", "libx264", "-preset", "faster", "-crf", str(int(crf)),
+            "-x264-params", "aq-mode=3:rc-lookahead=12", "-threads", "3",
+            "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709",
+            "-c:a", "aac", "-b:a", "192k", "-shortest", str(out)]
+
+
+def hold_part(part: Path, crf: int, seconds: float = END_PAUSE) -> Path:
+    """A part that holds `part`'s last picture for `seconds`, silent."""
+    part = Path(part)
+    still = part.with_name(part.stem + "_last.png")
+    _run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-sseof", "-0.5", "-i", str(part), "-an",
+          "-update", "1", "-frames:v", "600", str(still)])          # every frame of the last half second: the last one stays
+    out = part.with_name(part.stem + "_hold.mp4")
+    _run(build_hold_cmd(still, out, seconds, crf))
+    return out
+
+
 def render_spans(project: "Project", page: Path, spans: list, *, scale: float, crf: int, out: Path,
                  status: Callable, cancel: threading.Event, label: str, progress_span=(0.0, 1.0),
                  host: Optional[dict] = None) -> Path:
@@ -12956,7 +12998,13 @@ def render_spans(project: "Project", page: Path, spans: list, *, scale: float, c
         status(message=f"{label}: joining {len(parts)} parts (the hidden scenes are left out)…",
                progress=lo + (hi - lo) * 0.98)
         narration = project.dir / "narration.m4a"
-        tails = join_tails(project.compile(), spans, secs) if narration.is_file() else None
+        compiled = project.compile()
+        tails = join_tails(compiled, spans, secs) if narration.is_file() else [None] * (len(parts) - 1)
+        for k in reversed(end_pause_joins(compiled, spans)):          # a breath before the end clip
+            hold_secs = round(END_PAUSE * FPS) / FPS
+            parts.insert(k + 1, hold_part(parts[k], crf, hold_secs))
+            secs.insert(k + 1, hold_secs)
+            tails.insert(k + 1, None)                                 # (the last word, if any, ends over the hold)
         if tails and any(tails):
             status(message=f"{label}: joining {len(parts)} parts (a last word ends over {sum(1 for t in tails if t)} "
                            "of the joins)…", progress=lo + (hi - lo) * 0.985)

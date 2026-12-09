@@ -106,10 +106,43 @@ def check_join(path: Path, b: float, tails: list) -> None:
           f"({level(new, 1.16, 1.33):.0f} dB) until the next scene speaks")
 
 
+
+
+def check_end_pause(path: Path) -> None:
+    """A breath before the end clip when the scenes before it are hidden (user, 2026-12-08: "make sure there is a
+    pause right before the end clip so its a smoother transition in case I'm hiding slides")."""
+    comp = {"clock": {"end": {"wall0": 10.0, "wall1": 14.0}}}
+    assert xv.end_pause_joins(comp, [(0.0, 4.0), (6.0, 8.0), (10.0, 14.0)]) == [1]          # hidden: 8-10, then the end clip
+    assert xv.end_pause_joins(comp, [(0.0, 4.0), (6.0, 14.0)]) == [], "nothing hidden before the end clip: no pause"
+    assert xv.end_pause_joins(comp, [(0.0, 4.0), (10.0, 14.0)]) == [0]
+    assert xv.end_pause_joins({"clock": {}}, [(0.0, 4.0), (10.0, 14.0)]) == [], "no end clip: no pause"
+    part = TMP / "pp_00.mp4"
+    ffmpeg("-f", "lavfi", "-i", "testsrc2=size=160x90:rate=30:duration=1.0", "-ss", "0", "-t", "1.0", "-i", str(path),
+           "-vf", "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p", "-c:v", "libx264", "-preset", "faster", "-crf", "30",
+           "-x264-params", "aq-mode=3:rc-lookahead=12", "-threads", "3", "-color_primaries", "bt709", "-color_trc", "bt709",
+           "-colorspace", "bt709", "-c:a", "aac", "-shortest", str(part))
+    hold = xv.hold_part(part, 30, round(xv.END_PAUSE * 30) / 30)
+    dur = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(hold)],
+                               capture_output=True, text=True).stdout)
+    assert abs(dur - xv.END_PAUSE) < 0.08 and level(hold, 0.1, xv.END_PAUSE - 0.1) < -80, dur
+    assert xv._video_fingerprint(hold) == xv._video_fingerprint(part) != "", "the hold is copied into the join like any part"
+    # The held picture is the part's last frame.
+    def frame(src: Path, at: str) -> bytes:
+        return subprocess.run(["ffmpeg", "-v", "error", *at.split(), "-i", str(src), "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "gray", "-"],
+                              capture_output=True, check=True).stdout
+    last, held, first = frame(part, "-sseof -0.04"), frame(hold, "-ss 0.4"), frame(part, "-ss 0")
+    diff = lambda a, b: sum(abs(x - y) for x, y in zip(a, b)) / max(1, len(a))        # noqa: E731
+    assert diff(last, held) < 4 < diff(first, held), (diff(last, held), diff(first, held))
+    out = xv.join_parts([part, hold, part], [1.0, round(xv.END_PAUSE * 30) / 30, 1.0], TMP / "paused.mp4", crf=30)
+    assert level(out, 1.1, 1.0 + xv.END_PAUSE - 0.1) < -60 and level(out, 1.0 + xv.END_PAUSE + 0.2, 1.0 + xv.END_PAUSE + 0.8) > -25
+    print(f"ok    hidden scenes before the end clip: the last picture is held {xv.END_PAUSE} s in silence, then the end clip")
+
+
 if __name__ == "__main__":
     src = narration()
     b, tails = check_quiet(src)
     check_join(src, b, tails)
+    check_end_pause(src)
     for name in ("explainer_video.py",):
         assert (ROOT / APPS[0] / name).read_bytes() == (ROOT / APPS[1] / name).read_bytes(), name
     print("PASS  hidden scenes: no sound of them in the video, and no word cut short beside them")

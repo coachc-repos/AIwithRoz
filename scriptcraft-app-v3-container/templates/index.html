@@ -14553,12 +14553,20 @@ Thank you for watching!`;
                         + ' title="HeyGen speaks this slide’s voice with your template’s avatar (HeyGen credits)" onclick="xvNewSlideHostMake(this.dataset.id)">🎬 ' + (v.host_ready ? 'Make her clip again' : 'Make her clip') + '</button></div>';
                 }).join('') + '</div>';
             html += newsHtml;
-            if (!spans.length) return html + '<div style="color:#34d399;">✅ Every stretch of the narration that shows the presenter has a clip.'
-                + (waiting.length ? ' <span style="color:#fbbf24;">' + waiting.length + ' new slide' + (waiting.length > 1 ? 's' : '') + ' above still need' + (waiting.length > 1 ? '' : 's') + ' her clip.</span>' : '') + '</div></div>';
+            // The new slides' own presenter clips count with the rest and are made in the same run (user, 2026-12-08:
+            // "if the subscribe scene has a presenter clips just add that to the presenter clips total so I can just
+            // render all presenter clips at once"). One whose voice is not made yet waits for its voice.
+            const more = waiting.filter(v => v.talk_seconds), moreSecs = more.reduce((n, v) => n + (+v.talk_seconds || 0), 0);
+            const total = spans.length + more.length;
+            if (!total) return html + '<div style="color:#34d399;">✅ Every stretch of the narration that shows the presenter has a clip.'
+                + (waiting.length ? ' <span style="color:#fbbf24;">' + waiting.length + ' new slide' + (waiting.length > 1 ? 's' : '') + ' above still need' + (waiting.length > 1 ? '' : 's') + ' her clip (make the voice first).</span>' : '') + '</div></div>';
             const secs = spans.reduce((n, x) => n + x[1] - x[0], 0);
-            html += '<div style="color:#94a3b8; margin-bottom:6px;">The storyboard shows the presenter with no clip for ' + gaps.map(x => _xvFmt(x[0]) + '–' + _xvFmt(x[1])).join(', ')
+            const moreNote = !more.length ? '' : (spans.length ? ' Plus ' : '') + '<strong style="color:#e2e8f0;">' + more.length + ' clip' + (more.length > 1 ? 's' : '') + ' for '
+                + more.map(v => v.role === 'subscribe' ? 'the subscribe slide' : 'a new slide').join(', ') + ' (' + _xvFmt(moreSecs) + ')</strong>, spoken from ' + (more.length > 1 ? 'their' : 'its') + ' own voice.';
+            html += '<div style="color:#94a3b8; margin-bottom:6px;">' + (spans.length ? 'The storyboard shows the presenter with no clip for ' + gaps.map(x => _xvFmt(x[0]) + '–' + _xvFmt(x[1])).join(', ')
                 + '. That is <strong style="color:#e2e8f0;">' + spans.length + ' clip(s), ' + _xvFmt(secs) + '</strong> of the ' + _xvFmt(s.audio_seconds) + ' narration'
-                + ' (each starts and ends half a second off screen; stretches under 3 s apart share a clip). Each is cut from the ElevenLabs MP3, so it lip-syncs to the narration.</div>';
+                + ' (each starts and ends half a second off screen; stretches under 3 s apart share a clip). Each is cut from the ElevenLabs MP3, so it lip-syncs to the narration.' : '')
+                + moreNote + ' <strong style="color:#e2e8f0;">' + total + ' clip(s) in all, ' + _xvFmt(secs + moreSecs) + '.</strong></div>';
             const m = _xv.mk || (_xv.mk = { loaded: false, loading: false, templates: [], template: '', resolution: '1080p', topaz: false, up: null, avatar: '', avatarOk: false, avatarImg: '', error: '' });
             if (!m.loaded && !m.loading) setTimeout(_xvMkLoad, 0);
             if (m.error) return html + '<div style="color:#f87171;">❌ ' + _xvEsc(m.error) + (m.needsKey ? ' <a href="#" onclick="closeExplainerModal(); openApiKeysModal(); return false;">🔑 API Keys</a>' : '') + '</div></div>';
@@ -14571,7 +14579,7 @@ Thank you for watching!`;
                 + '<div style="display:flex; gap:8px; align-items:center; margin:6px 0; color:#94a3b8;">' + (m.avatarImg ? '<img src="' + _xvEsc(m.avatarImg) + '" alt="" referrerpolicy="no-referrer" style="height:44px; border-radius:4px;">' : '') + '<span>' + _xvEsc(m.avatar || '') + '</span></div>'
                 + '<label style="display:flex; gap:6px; align-items:center; flex-wrap:wrap; color:#cbd5e1;"><input type="checkbox" id="xvMkUp"' + (m.up ? ' checked' : '') + (m.topaz ? '' : ' disabled') + ' onchange="_xv.mk.up = this.checked; _xvRenderPresenter(true)"> ⬆️ Then upscale them to 4K with Topaz ' + _xvTopazModelSel()
                 + '<span style="color:#64748b;">' + (m.topaz ? 'about ' + credits + ' credits (~$' + (credits * 49.75 / 750).toFixed(2) + ')' : '(add your Topaz API key in 🔑 API Keys)') + '</span></label>'
-                + '<div style="display:flex; gap:6px; margin-top:8px; align-items:center;"><button class="xv-btn small go" onclick="xvMakeClips()"' + (running || !m.template || !m.avatarOk ? ' disabled' : '') + '>🎬 Make ' + spans.length + ' HeyGen clip(s)</button>'
+                + '<div style="display:flex; gap:6px; margin-top:8px; align-items:center;"><button class="xv-btn small go" onclick="xvMakeClips()"' + (running || !m.template || !m.avatarOk ? ' disabled' : '') + '>🎬 Make ' + total + ' HeyGen clip(s)</button>'
                 + '<span style="color:#64748b;">Nothing is sent until you confirm. HeyGen charges API credits for the length it renders.</span></div></div>';
             return html;
         }
@@ -14611,9 +14619,11 @@ Thank you for watching!`;
             const q = await _xvPost(_xvApi('/heygen-make'), { upscale: up, model: model });
             if (!q.success) { _xvStatus('❌ ' + _xvEsc(q.error || 'Could not work out the clips.'), '#f87171'); return; }
             const qq = q.quote;
-            if (!qq.spans.length) { _xvStatus('✅ Every stretch that shows the presenter has a clip.', '#34d399'); await xvRefresh(); return; }
-            if (!confirm('Make ' + qq.spans.length + ' HeyGen clip(s) with “' + tplName + '” (' + m.resolution + '): ' + _xvFmt(qq.seconds) + ' of the ' + _xvFmt(s.audio_seconds) + ' narration?\n\n'
-                + qq.spans.map(x => '• ' + _xvFmt(x[0]) + '–' + _xvFmt(x[1]) + ' (' + (x[1] - x[0]).toFixed(1) + ' s)').join('\n')
+            const extra = qq.new_slides || [], count = qq.spans.length + extra.length;
+            if (!count) { _xvStatus('✅ Every stretch that shows the presenter has a clip.', '#34d399'); await xvRefresh(); return; }
+            if (!confirm('Make ' + count + ' HeyGen clip(s) with “' + tplName + '” (' + m.resolution + '): ' + _xvFmt(qq.seconds) + ' in all?\n\n'
+                + qq.spans.map(x => '• ' + _xvFmt(x[0]) + '–' + _xvFmt(x[1]) + ' (' + (x[1] - x[0]).toFixed(1) + ' s)').concat(
+                    extra.map(n => '• ' + (n.role === 'subscribe' ? 'the subscribe slide' : 'a new slide') + ' (' + (+n.seconds || 0).toFixed(1) + ' s, its own voice' + (up ? ', not upscaled' : '') + ')')).join('\n')
                 + '\n\nHeyGen charges API credits for the length it renders.' + (up ? '\nThen Topaz ' + qq.label + ': about ' + qq.credits + ' credits (~$' + qq.dollars.toFixed(2) + '), charged only for upscales that finish.' : '')
                 + '\n\nEach clip is cut from the ElevenLabs MP3 (so it lip-syncs to the narration) and placed where it was cut.')) return;
             xvPause();
@@ -14622,7 +14632,7 @@ Thank you for watching!`;
                 _xvStatus('❌ ' + _xvEsc(d.error || 'Could not start.') + (d.needs_key ? ' <a href="#" onclick="closeExplainerModal(); openApiKeysModal(); return false;">🔑 API Keys</a>' : ''), '#f87171');
                 return;
             }
-            _elLog('🎬 Explainer: making ' + qq.spans.length + ' HeyGen presenter clip(s), ' + _xvFmt(qq.seconds) + ' of the narration, with “' + tplName + '”'
+            _elLog('🎬 Explainer: making ' + count + ' HeyGen presenter clip(s), ' + _xvFmt(qq.seconds) + ', with “' + tplName + '”'
                 + (up ? ', then Topaz ' + qq.label + ' (about ' + qq.credits + ' credits)' : ''));
             _xv.state = Object.assign(_xv.state || {}, d);
             await xvRefresh();
