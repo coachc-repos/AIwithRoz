@@ -15300,6 +15300,18 @@ def explainer_scenes3d(pid):
         if res["undone"]:
             _xv_log(f"↺ 3D edit undone: {', '.join(res['undone'])}")
         return jsonify({"success": True, **_xv_state(p), "note": res["message"], "undone": res["undone"]})
+    if data.get("action") == "swap_model":
+        # 🧊 Another model for a thing in the 3D scenes: {from, to, slides}. No Claude call and nothing is
+        # made here; action "models" makes the new model when the library has none.
+        if _xv.job_running(p.id):
+            return jsonify({"success": False, "error": "Something is already running for this video."}), 409
+        try:
+            res = _s3d.swap_model(p, str(data.get("from") or ""), str(data.get("to") or ""),
+                                  [str(i) for i in data.get("slides") or []])
+        except ValueError as e:
+            return jsonify({"success": False, "error": str(e)}), 400
+        _xv_log(f"🧊 3D model changed to {res['new']!r} on {len(res['changed'])} thing(s)")
+        return jsonify({"success": True, **_xv_state(p), "changed": res["changed"]})
     if data.get("action") == "models":
         # The models the built scenes still miss (a named person whose own figure is not made): Meshy makes them.
         client = _get_anthropic_client(timeout=900.0)

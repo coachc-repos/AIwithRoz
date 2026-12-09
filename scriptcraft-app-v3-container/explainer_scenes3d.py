@@ -628,6 +628,36 @@ def people_missing(project) -> list:
     return out
 
 
+def swap_model(project, old: str, new: str, ids: Optional[list] = None) -> dict:
+    """Another model for a thing in the built 3D scenes (user, 2026-12-08: "change the 3D graphic for Patch ...
+    it should look like a bandaid or clothing patch not a red suitcase"). Every model thing described as `old`
+    in the scenes `ids` (all scenes when none are given) is described as `new` from now on; its place, size,
+    label and words stay. Nothing is made here: make_models makes the new model (Meshy) when the library has
+    none. One undo step. Returns {"changed": [[scene, key], ...], "new": the text kept}."""
+    old_key = _m3d().key_of(old or "")
+    new = re.sub(r"\s+", " ", str(new or "")).strip()[:160]
+    if not old_key or not new:
+        raise ValueError("Say which model to change and what it becomes.")
+    if _m3d().key_of(new) == old_key:
+        raise ValueError("That is the model it already is.")
+    want = {str(i) for i in ids or []}
+    changed = []
+    with project.lock:
+        store = project.data.get("scenes3d") or {}
+        for sid, rec in store.items():
+            if (want and sid not in want) or not isinstance(rec, dict) or not isinstance(rec.get("spec"), dict):
+                continue
+            for o in rec["spec"].get("objects") or []:
+                if isinstance(o, dict) and o.get("kind") == "model" and _m3d().key_of(o.get("text") or "") == old_key:
+                    o["text"] = new
+                    changed.append([sid, o.get("key")])
+        if not changed:
+            raise ValueError("No thing in those 3D scenes is that model.")
+        project.data["scenes3d_models_at"] = time.time()
+    project.save()
+    return {"changed": changed, "new": new}
+
+
 def make_models(project, client, cancel=None, status: Callable = lambda *a, **k: None,
                 log: Callable = lambda *a, **k: None) -> dict:
     """Make the models the built 3D scenes use that the library does not have (a named person whose
