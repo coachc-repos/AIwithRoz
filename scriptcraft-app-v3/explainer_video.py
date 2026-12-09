@@ -11343,6 +11343,7 @@ class Project:
                 # (a whole new build numbers its slides again: an id hidden before would hide another scene;
                 # video slides and new slides keep their ids, so they stay hidden)
                 self.data["hidden_slides"] = [i for i in hidden_slides_of(self.data) if i.startswith("vi_")]
+                self.data["deleted_slides"] = []        # (deleted scenes are narration slides: their ids are new too)
             self.data["current"] = n
             self.data["approved"] = None
             self.save()
@@ -12644,6 +12645,42 @@ def set_slides_hidden(project: "Project", ids: list, hidden: bool = True) -> lis
         project.data["hidden_slides"] = list(dict.fromkeys(now))
         project.save()
         return list(project.data["hidden_slides"])
+
+
+def deleted_slides_of(data: Optional[dict]) -> list:
+    """The ids of the scenes the user deleted (each is hidden too, so nothing plays or renders it)."""
+    raw = (data or {}).get("deleted_slides") if isinstance(data, dict) else None
+    out = []
+    for x in raw or []:
+        if isinstance(x, str) and x and x not in out:
+            out.append(x)
+    return out
+
+
+def set_slides_deleted(project: "Project", ids: list, deleted: bool = True) -> list:
+    """🗑 Delete scenes of the narration, or put them back (user, 2026-12-08: "I should be able to not only hide
+    but delete a scene"). A deleted scene is out of the video like a hidden one (the preview skips it, the
+    renders leave it and its part of the narration out) and it is also out of the scene strip and the scene
+    list. Its slide stays in the version, so putting it back, or ↶ Undo, brings it back whole. A video slide
+    or a new slide is deleted with insert_remove. Returns the ids deleted now."""
+    ids = [str(i) for i in ids or [] if str(i)]
+    if deleted:
+        metas = {str(m.get("id")): m for m in project.compile().get("slides") or []}
+        for i in ids:
+            if i not in metas:
+                raise ValueError("That slide is not in this version.")
+            if metas[i].get("insert") or not can_hide(metas[i]):
+                raise ValueError(f"{i} is not a slide of the narration: remove it where it is set up.")
+        live = [i for i, m in metas.items() if not m.get("insert") and i not in deleted_slides_of(project.data)]
+        if not [i for i in live if i not in ids]:
+            raise ValueError("A video needs at least one scene.")
+    with project.lock:
+        gone = [i for i in deleted_slides_of(project.data) if i not in ids] + (ids if deleted else [])
+        hid = [i for i in hidden_slides_of(project.data) if i not in ids] + (ids if deleted else [])
+        project.data["deleted_slides"] = list(dict.fromkeys(gone))
+        project.data["hidden_slides"] = list(dict.fromkeys(hid))
+        project.save()
+        return list(project.data["deleted_slides"])
 
 
 def hidden_ranges(compiled: dict, hidden: Optional[list]) -> list:

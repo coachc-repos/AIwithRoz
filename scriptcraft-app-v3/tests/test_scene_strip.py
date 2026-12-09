@@ -82,6 +82,20 @@ def check_thumbs(web_gui, pid: str, pdir: Path, vid: str) -> None:
     xv.yt_set_zoom(p, CLIP, zoom=2.0)
     zoomed = th.signatures(p, p.compile())
     assert [k for k in before if before[k] != zoomed[k]] == [vid], "only the video slide's picture changes with its zoom"
+    # 🗑 Delete: out of the video like a hidden scene, kept to put back; never the last scene, never a video slide.
+    narr = [m["id"] for m in p.compile()["slides"] if not m.get("insert")]
+    assert xv.set_slides_deleted(p, [narr[1]]) == [narr[1]] and xv.hidden_slides_of(p.data) == [narr[1]]
+    st = web_gui._xv_state(p)
+    assert [g["id"] for g in st["deleted"]] == [narr[1]] and st["hidden"] == [narr[1]] and len(st["hidden_ranges"]) == 1
+    assert next(m for m in st["slides"] if m["id"] == narr[1])["deleted"] is True
+    for bad in ([vid], ["nope"], narr):
+        try:
+            xv.set_slides_deleted(p, bad)
+            raise AssertionError(f"deleting {bad} must be refused")
+        except ValueError:
+            pass
+    r = web_gui.app.test_client().post(f"/api/explainer/{pid}/delete", json={"title": TITLE, "slides": [narr[1]], "deleted": False}).get_json()
+    assert r["success"] and r["deleted"] == [] and r["hidden"] == [], (r.get("deleted"), r.get("hidden"))
     if not xv.find_chrome():
         assert th.state(p)["pending"] == 0 and not th.state(p)["chrome"]
         print("skip  thumbnails: no Chrome (the strip shows plain tiles)")
@@ -230,6 +244,19 @@ def check_page(web_gui, pid: str, pdir: Path, vid: str) -> None:
             await asyncio.sleep(0.3)
             out["dropped"] = await snap(ch)
             out["mark"] = await ch.evaluate("window.__mark")
+            # 🗑 Delete: a scene of the narration leaves the strip and the video; the list above the strip puts it back.
+            await ch.evaluate(f"(async () => {{ window.confirm = () => true; _xvSelect('{narr[4]}'); await xvStripDelete(); return true; }})()", await_promise=True)
+            out["deleted"] = await snap(ch)
+            out["deleted_state"] = json.loads(await ch.evaluate("JSON.stringify({gone: (_xv.state.deleted || []).map(g => g.id), ranges: (_xv.state.hidden_ranges || []).length, menu: document.getElementById('xvStripGone').options.length, strip: [...document.querySelectorAll('#xvStrip .xv-th')].map(n => n.dataset.id)})"))
+            await ch.evaluate(f"xvStripRestore('{narr[4]}')", await_promise=True)
+            out["restored"] = json.loads(await ch.evaluate("JSON.stringify({gone: (_xv.state.deleted || []).length, hid: _xv.state.hidden || [], strip: [...document.querySelectorAll('#xvStrip .xv-th')].map(n => n.dataset.id).length})"))
+            # A deleted video slide is removed.
+            await ch.evaluate(f"(async () => {{ await xvStripDelete(['{vid}']); return true; }})()", await_promise=True)
+            await wait_for(ch, f"(_xv.state.slides || []).every(m => m.id !== '{vid}')")
+            out["no_video"] = await snap(ch)
+            await ch.evaluate("(async () => { await xvUndo(false); return true; })()", await_promise=True)
+            await wait_for(ch, f"(_xv.state.slides || []).some(m => m.id === '{vid}')")
+            await ch.evaluate(f"(() => {{ _xvSelect('{vid}'); xvGoSlide('{vid}'); return true; }})()")
             # ☰ All scenes: the long list is still there.
             await ch.evaluate("(() => { xvSceneMode(true); return true; })()")
             out["list"] = await snap(ch)
@@ -258,6 +285,11 @@ def check_page(web_gui, pid: str, pdir: Path, vid: str) -> None:
     d = out["dropped"]
     assert out["mark"] is True and d["order"][0] != vid and d["order"].index(vid) > d["order"].index(narr[2]), d
     assert d["sel"] == [vid] and d["at"] == vid and d["rows"] == [vid], d
+    g = out["deleted_state"]
+    assert g["gone"] == [narr[4]] and narr[4] not in g["strip"] and len(g["strip"]) == len(ids) - 1 and g["ranges"] == 1 and g["menu"] == 2, g
+    assert out["deleted"]["sel"] == [narr[5]] and out["deleted"]["at"] == narr[5], out["deleted"]
+    assert out["restored"] == {"gone": 0, "hid": [], "strip": len(ids)}, out["restored"]
+    assert vid not in out["no_video"]["order"], out["no_video"]
     assert [r for r in out["list"]["rows"]] == d["order"] and "All scenes" in out["list"]["head"], out["list"]
     assert out["one"]["rows"] == [vid], out["one"]
     print("ok    the strip is under the viewer; a click on a thumbnail or on the timeline selects the scene, moves "

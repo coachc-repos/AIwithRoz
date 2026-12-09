@@ -12739,6 +12739,11 @@ def _xv_state(p) -> dict:
         hid = set(_xv.hidden_slides_of(d))
         out["slides"] = [{**m, "hidden": True} if str(m.get("id")) in hid and _xv.can_hide(m) else m for m in comp["slides"]]
         out["hidden"] = [m["id"] for m in out["slides"] if m.get("hidden")]
+        # 🗑 Deleted scenes: out of the video (hidden) and out of the strip and the list; kept to put back.
+        gone = set(_xv.deleted_slides_of(d))
+        out["slides"] = [{**m, "deleted": True} if m.get("hidden") and str(m.get("id")) in gone else m for m in out["slides"]]
+        out["deleted"] = [{"id": m["id"], "t0": m.get("t0"), "idea": str(m.get("idea") or "")[:80]}
+                          for m in out["slides"] if m.get("deleted")]
         out["hidden_ranges"] = [list(r) for r in _xv.hidden_ranges(comp, out["hidden"])]
         out["visible_seconds"] = _xv.visible_seconds(comp, out["hidden"]) if out["hidden"] else None
         # 📐 Arrange: each slide's spots (where the slide itself went on Auto too).
@@ -14091,6 +14096,26 @@ def explainer_hide(pid):
     except ValueError as e:
         return jsonify({"success": False, "error": str(e)}), 400
     _xv_log(f"{'🙈 Hidden' if hide else '👁 Shown again'}: {', '.join(ids[:12])}")
+    return jsonify({"success": True, **_xv_state(p), "changed": ids})
+
+
+@app.route("/api/explainer/<pid>/delete", methods=["POST"])
+def explainer_delete(pid):
+    """🗑 Delete scenes of the narration (or put them back): {slides: [ids], deleted: true | false}. Out of the
+    video and out of the scene strip; the slide stays in the version, so it can come back. No Claude call."""
+    data = request.get_json(silent=True) or {}
+    p = _xv_project((data.get("title") or "").strip(), pid)
+    if p is None or not p.data.get("current"):
+        return jsonify({"success": False, "error": "Project not found."}), 404
+    ids = [str(i) for i in data.get("slides") or [] if str(i)][:200]
+    if not ids:
+        return jsonify({"success": False, "error": "Pick a scene."}), 400
+    gone = bool(data.get("deleted", True))
+    try:
+        _xv.set_slides_deleted(p, ids, gone)
+    except ValueError as e:
+        return jsonify({"success": False, "error": str(e)}), 400
+    _xv_log(f"{'🗑 Deleted' if gone else '↩️ Put back'}: {', '.join(ids[:12])}")
     return jsonify({"success": True, **_xv_state(p), "changed": ids})
 
 

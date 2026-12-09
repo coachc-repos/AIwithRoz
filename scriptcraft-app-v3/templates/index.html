@@ -4544,6 +4544,8 @@
                                 <span id="xvStripCount"></span>
                                 <button class="xv-btn small" id="xvStripHideBtn" onclick="xvStripHide(true)" title="Leave the selected scene (or every ticked scene) out of the video. H does the same.">🙈 Hide</button>
                                 <button class="xv-btn small" id="xvStripShowBtn" onclick="xvStripHide(false)" title="Put the selected scene (or every ticked scene) back in the video">👁 Show</button>
+                                <button class="xv-btn small" id="xvStripDelBtn" onclick="xvStripDelete()" title="Delete the selected scene (or every ticked scene): out of the video and out of this strip. Undo, or the deleted list here, brings it back. The Delete key does the same.">🗑 Delete</button>
+                                <select id="xvStripGone" class="xv-input" style="display:none; width:auto; height:24px; padding:0 4px; font-size:1em;" title="Deleted scenes: pick one to put it back in the video" onchange="xvStripRestore(this.value)"></select>
                                 <button class="xv-btn small" id="xvStripClearBtn" onclick="xvSelectNone()" title="Clear the ticks" style="display:none;">Clear ticks</button>
                                 <span style="flex:1;"></span>
                                 <span id="xvStripNote"></span>
@@ -16802,7 +16804,8 @@ Thank you for watching!`;
             return '<button class="xv-btn small" data-id="' + _xvEsc(m.id) + '"' + (running ? ' disabled' : '') + ' title="' + (m.hidden
                 ? 'Put this scene back in the video'
                 : 'Leave this scene out of the video: the preview skips it and the sample clip, the review cut and the 4K final do not render it. It stays here, with everything on it, until you show it again.')
-                + '" onclick="event.stopPropagation(); xvHideSlide(this.dataset.id, ' + (m.hidden ? 'false' : 'true') + ')">' + (m.hidden ? '👁 Show' : '🙈 Hide') + '</button>';
+                + '" onclick="event.stopPropagation(); xvHideSlide(this.dataset.id, ' + (m.hidden ? 'false' : 'true') + ')">' + (m.hidden ? '👁 Show' : '🙈 Hide') + '</button>'
+                + '<button class="xv-btn small" data-id="' + _xvEsc(m.id) + '"' + (running ? ' disabled' : '') + ' title="Delete this scene: out of the video and out of the scene strip. Undo brings it back." onclick="event.stopPropagation(); xvStripDelete([this.dataset.id])">🗑</button>';
         }
         async function xvHideSlide(id, hide) {
             const d = await _xvPost(_xvApi('/hide'), { slides: [id], hidden: !!hide });
@@ -16845,7 +16848,7 @@ Thank you for watching!`;
             _xv.slidesLater = false;
             xvSyncLookBox();
             _xv3dGoSync();
-            const list = (_xv.state && _xv.state.slides) || [];
+            const list = _xvLiveSlides();
             const icon = { scene: '🌃', chapter: '📖', asset: '📋', slide: '🟦', video: '🎬' };
             const cur = _xvSlideAt(_xv.t);
             const hostOn = !!(_xv.state && _xv.state.host);
@@ -16944,8 +16947,10 @@ Thank you for watching!`;
         // window on the right where the original scene settings show as I select each thumbnail"; "when I click on
         // the timeline it selected the scene or when I select the scene it goes to that spot in the timeline in the
         // viewer"). _xv.sel is the selected scene; _xv.selected stays the ticked ones (Revise, Hide, Show).
+        // The scenes that are in the strip and the list: all but the deleted ones.
+        function _xvLiveSlides() { return ((_xv.state && _xv.state.slides) || []).filter(m => !m.deleted); }
         function _xvSceneSel(list) {
-            list = list || (_xv.state && _xv.state.slides) || [];
+            list = list || _xvLiveSlides();
             const cur = _xvSlideAt(_xv.t);
             return list.find(m => m.id === _xv.sel) || (cur && list.find(m => m.id === cur.id)) || list[0] || null;
         }
@@ -16990,7 +16995,7 @@ Thank you for watching!`;
             if (!_xv.sceneList) _xvRenderSlides();
         }
         function xvSceneStep(dir) {
-            const list = (_xv.state && _xv.state.slides) || [], sel = _xvSceneSel(list);
+            const list = _xvLiveSlides(), sel = _xvSceneSel(list);
             const next = list[Math.max(0, Math.min(list.length - 1, list.indexOf(sel) + dir))];
             if (next) { _xvSelect(next.id); xvGoSlide(next.id); }
         }
@@ -17009,7 +17014,7 @@ Thank you for watching!`;
             const box = document.getElementById('xvStripBox'), el = document.getElementById('xvStrip');
             if (!box || !el) return;
             if (!el.dataset.sized) { el.dataset.sized = '1'; let px = 124; try { px = +localStorage.getItem('xvStripSize') || 124; } catch (e) {} xvStripSize(px, true); }
-            const s = _xv.state || {}, list = s.slides || [];
+            const s = _xv.state || {}, list = _xvLiveSlides();
             box.style.display = list.length ? '' : 'none';
             if (!list.length) { el.innerHTML = ''; el.dataset.key = ''; return; }
             const th = (_xv.thumbs && _xv.thumbs.pid === _xv.pid && _xv.thumbs.thumbs) || {};
@@ -17039,6 +17044,12 @@ Thank you for watching!`;
             _xvStripMarks();
             const hidden = list.filter(m => m.hidden).length, t = _xv.thumbs && _xv.thumbs.pid === _xv.pid ? _xv.thumbs : null;
             document.getElementById('xvStripCount').textContent = list.length + (hidden ? ' · ' + hidden + ' hidden' : '');
+            const gone = s.deleted || [], back = document.getElementById('xvStripGone');
+            if (back) {
+                back.style.display = gone.length ? '' : 'none';
+                back.innerHTML = '<option value="">🗑 ' + gone.length + ' deleted: put back…</option>' + gone.map(g => '<option value="' + _xvEsc(g.id) + '">' + _xvEsc(g.id) + ' · ' + _xvFmt(g.t0 || 0) + ' · ' + _xvEsc(g.idea || '') + '</option>').join('')
+                    + (gone.length > 1 ? '<option value="*">All ' + gone.length + '</option>' : '');
+            }
             document.getElementById('xvStripNote').textContent = !t ? '' : !t.chrome ? 'No pictures here: they need Chrome on this computer.'
                 : t.waiting ? '🖼 ' + t.pending + ' pictures wait for the running job' : t.pending ? '🖼 drawing ' + t.pending + ' picture' + (t.pending === 1 ? '' : 's') + '…' : '';
         }
@@ -17062,6 +17073,8 @@ Thank you for watching!`;
             const hb = document.getElementById('xvStripHideBtn'), sb = document.getElementById('xvStripShowBtn');
             if (hb) hb.textContent = '🙈 Hide' + (ticks ? ' ' + ticks + ' ticked' : '');
             if (sb) sb.textContent = '👁 Show' + (ticks ? ' ' + ticks + ' ticked' : '');
+            const db = document.getElementById('xvStripDelBtn');
+            if (db) db.textContent = '🗑 Delete' + (ticks ? ' ' + ticks + ' ticked' : '');
             if (show && target && !_xv.dragId) {
                 const a = target.offsetLeft - el.offsetLeft, b = a + target.offsetWidth;
                 if (a < el.scrollLeft + 8 || b > el.scrollLeft + el.clientWidth - 8)
@@ -17069,7 +17082,7 @@ Thank you for watching!`;
             }
         }
         function xvStripClick(ev, id) {
-            const list = (_xv.state && _xv.state.slides) || [];
+            const list = _xvLiveSlides();
             if (ev && ev.shiftKey) {                 // every scene from the selected one to this one gets a tick
                 const a = list.indexOf(_xvSceneSel(list)), b = list.findIndex(m => m.id === id);
                 if (a >= 0 && b >= 0) for (let k = Math.min(a, b); k <= Math.max(a, b); k++) _xv.selected.add(list[k].id);
@@ -17083,7 +17096,7 @@ Thank you for watching!`;
         }
         // 🙈 / 👁 the ticked scenes, or the selected one when nothing is ticked.
         async function xvStripHide(hide) {
-            const list = (_xv.state && _xv.state.slides) || [];
+            const list = _xvLiveSlides();
             let ids = _xv.selected.size ? Array.from(_xv.selected) : [(_xvSceneSel(list) || {}).id];
             ids = ids.filter(id => { const m = list.find(x => x.id === id); return m && m.kind !== 'intro' && m.kind !== 'end' && !!m.hidden !== !!hide; });
             if (!ids.length) { _xvStatus(hide ? 'Nothing to hide: select or tick a scene that is in the video.' : 'Nothing to show: select or tick a hidden scene.', '#fbbf24'); return; }
@@ -17094,10 +17107,50 @@ Thank you for watching!`;
             _xvStatus((hide ? '🙈 Hidden: ' : '👁 Back in the video: ') + _xvEsc(ids.join(', ')) + '. ' + n + ' hidden' + (d.visible_seconds != null ? ', ' + _xvFmt(d.visible_seconds) + ' of video shown' : '') + '. ↶ Undo puts it back.', hide ? '#fbbf24' : '#34d399');
             _elLog((hide ? '🙈 Explainer: hidden ' : '👁 Explainer: shown again ') + ids.join(', '));
         }
+        // 🗑 Delete the ticked scenes, or the selected one (user, 2026-12-08: "I should be able to not only hide but
+        // delete a scene"). A scene of the narration goes out of the video with its words and out of the strip
+        // (🗑 deleted: put back…, or ↶ Undo, brings it back). A video slide or a new slide is removed.
+        async function xvStripDelete(ids) {
+            const list = _xvLiveSlides();
+            ids = (ids || (_xv.selected.size ? Array.from(_xv.selected) : [(_xvSceneSel(list) || {}).id])).filter(id => list.some(m => m.id === id));
+            const metas = ids.map(id => list.find(m => m.id === id));
+            const fixed = metas.filter(m => m.kind === 'intro' || m.kind === 'end' || m.role);
+            if (fixed.length) { _xvStatus('The intro, the end clip, the credibility line and the subscribe ask are turned off where they are set up (Scenes tab, under the scene properties).', '#fbbf24'); return; }
+            if (!ids.length) { _xvStatus('Select or tick a scene first.', '#fbbf24'); return; }
+            const ins = metas.filter(m => m.insert).map(m => m.id), narr = metas.filter(m => !m.insert).map(m => m.id);
+            if (!confirm('Delete ' + (ids.length === 1 ? _xvSceneName(metas[0]) : ids.length + ' scenes (' + ids.slice(0, 8).join(', ') + (ids.length > 8 ? '…' : '') + ')') + '?\n\n'
+                + (narr.length ? 'The video leaves ' + (narr.length === 1 ? 'it' : 'them') + ' out, with ' + (narr.length === 1 ? 'its' : 'their') + ' part of the narration.\n' : '')
+                + (ins.length ? 'A video slide is removed (its clip stays in the Clips tab).\n' : '')
+                + 'Undo brings ' + (ids.length === 1 ? 'it' : 'them') + ' back.')) return;
+            const at = list.findIndex(m => m.id === ids[0]);
+            const next = list.slice(at).find(m => ids.indexOf(m.id) < 0) || list.slice(0, at).reverse().find(m => ids.indexOf(m.id) < 0);
+            let ok = true;
+            for (const id of ins) { const d = await _xvInsertPost({ action: 'remove', id: id }); ok = ok && !!d.success; }
+            if (narr.length) {
+                const d = await _xvPost(_xvApi('/delete'), { slides: narr, deleted: true });
+                await _xvApply(d);
+                if (!d.success) { _xvStatus('❌ ' + _xvEsc(d.error || 'Could not delete it.'), '#f87171'); return; }
+            }
+            ids.forEach(id => _xv.selected.delete(id));
+            if (next) { _xv.sel = ''; _xvSelect(next.id); xvGoSlide(next.id); }
+            _xvRenderSlides();
+            if (ok) _xvStatus('🗑 Deleted: ' + _xvEsc(ids.join(', ')) + '. ↶ Undo' + (narr.length ? ' or “🗑 deleted: put back…” above the strip' : '') + ' brings ' + (ids.length === 1 ? 'it' : 'them') + ' back.', '#fbbf24');
+            _elLog('🗑 Explainer: deleted ' + ids.join(', '));
+        }
+        async function xvStripRestore(id) {
+            if (!id) return;
+            const ids = id === '*' ? ((_xv.state || {}).deleted || []).map(g => g.id) : [id];
+            const d = await _xvPost(_xvApi('/delete'), { slides: ids, deleted: false });
+            await _xvApply(d);
+            if (!d.success) { _xvStatus('❌ ' + _xvEsc(d.error || 'Could not put it back.'), '#f87171'); return; }
+            _xvStatus('↩️ Back in the video: ' + _xvEsc(ids.join(', ')) + '.', '#34d399');
+            _xvSelect(ids[0]); xvGoSlide(ids[0]);
+        }
         function xvStripKey(ev) {
             const k = ev.key;
             if (k === 'ArrowLeft' || k === 'ArrowRight') xvSceneStep(k === 'ArrowLeft' ? -1 : 1);
             else if (k === 'h' || k === 'H') { const m = _xvSceneSel(); if (m) xvStripHide(!m.hidden); }
+            else if (k === 'Delete' || k === 'Backspace') xvStripDelete();
             else if (k === ' ') xvPlayPause();
             else return;
             ev.preventDefault();
