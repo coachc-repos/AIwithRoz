@@ -1874,6 +1874,33 @@
     // ======================================================================
     var FLAT = film.flat || [];
     var BEATS = film.beats || [];
+    // ---- The narration's clock (user, 2026-12-08: "after I added a video after scene 'Video Slide After' it changed
+    // the rendered 3D scene and now it does not look good"). A video slide (or a new slide, a credibility line)
+    // holds the narration; a 3D place's run of scenes, its stops and its camera count time without those holds,
+    // so the scenes on either side of one stay one run with the camera they had before it was added. Only the
+    // holds that are not 3D scenes themselves are taken out.
+    var HOLDS = (CFG.gaps || []).map(function (g) { return [+g.wall0, +g.wall1]; }).filter(function (h) {
+        return isFinite(h[0]) && isFinite(h[1]) && h[1] > h[0] + 0.05
+            && !(film.scenes || []).some(function (sc) { return +sc.t0 < h[1] - 0.05 && +sc.t1 > h[0] + 0.05; });
+    }).sort(function (a, b) { return a[0] - b[0]; });
+    function storyT(t) {
+        var s = t;
+        for (var i = 0; i < HOLDS.length; i++) {
+            var h = HOLDS[i];
+            if (t >= h[1]) s -= h[1] - h[0];
+            else { if (t > h[0]) s -= t - h[0]; break; }
+        }
+        return s;
+    }
+    // Back from the narration's clock to the video's (a time on a hold's edge is its start).
+    function wallT(s) {
+        var t = s;
+        for (var i = 0; i < HOLDS.length; i++) {
+            if (storyT(HOLDS[i][0]) < s - 1e-6) t += HOLDS[i][1] - HOLDS[i][0];
+            else break;
+        }
+        return t;
+    }
     var SW = 0, SH = 0;                 // the face's size in world units (16:9)
     var stage = null;                   // { cam, at, el, yaw0, dist, face, ... }
     var surfaceEl = null, surfaceT = '', surfaceShow = true, surfaceBlur = 0;
@@ -4569,7 +4596,9 @@
         SCENES.forEach(function (sc, si) {
             if (LOOK === 'model-world') {
                 var pkey = sc.place || sc.id;
-                if (pi < 0 || pkey !== lastKey || lastT1 === null || Math.abs(sc.t0 - lastT1) >= 0.25) {
+                // (back to back on the narration's clock: a video slide between two sections of a place does not split it)
+                if (pi < 0 || pkey !== lastKey || lastT1 === null
+                        || (Math.abs(sc.t0 - lastT1) >= 0.25 && Math.abs(storyT(sc.t0) - storyT(lastT1)) >= 0.25)) {
                     pi++;
                     // Where it stands and its set come once its things are laid out (layoutPlaces).
                     PLACES.push({ pos: sp.at.clone(), set: null, setting: sc.setting || 'site', ds: [], n: pi,
@@ -4647,10 +4676,13 @@
         dioramas.sort(function (a, b) { return a.sc.t0 - b.sc.t0; });
         for (var j = 1; j < dioramas.length; j++) {
             var A = dioramas[j - 1], B = dioramas[j];
-            if (Math.abs(B.sc.t0 - A.sc.t1) < 0.25) {
+            // (with only a video slide or another hold between them they are back to back on the narration's clock)
+            var held = Math.abs(B.sc.t0 - A.sc.t1) >= 0.25 && Math.abs(storyT(B.sc.t0) - storyT(A.sc.t1)) < 0.25;
+            if (Math.abs(B.sc.t0 - A.sc.t1) < 0.25 || held) {
                 var cut = (A.sc.t1 + B.sc.t0) / 2;
-                A.cutOut = cut;
-                B.cutIn = cut;
+                A.cutOut = held ? A.sc.t1 : cut;
+                B.cutIn = held ? B.sc.t0 : cut;
+                B.heldIn = held;
                 B.joinIn = A;
                 A.joinOut = B;
                 B.samePlace = A.nextSame = !!(A.place && A.place === B.place);
@@ -5578,8 +5610,10 @@
             th.kids.forEach(function (kid) {
                 if (seg && kid.root.bi >= seg.beat && (!nxt || kid.root.bi < nxt.beat)) kids.push(kid.root);
             });
-            ents.push({ it: it, kids: kids, t: way[i].t, x0: way[i].x - way[i].r, x1: way[i].x + way[i].r });
+            ents.push({ it: it, kids: kids, t: storyT(way[i].t), x0: way[i].x - way[i].r, x1: way[i].x + way[i].r });
         });
+        var aw = a, bw = b;                         // (the video's clock; the stops are worked out on the narration's)
+        a = storyT(a); b = storyT(b);
         ents.sort(function (p, q) { return p.t - q.t || p.x0 - q.x0; });
         var groups = [], g = null;
         ents.forEach(function (e) {
@@ -5596,8 +5630,8 @@
             d.items.forEach(function (it) {
                 var art = it.o.kind === 'article' && !it.carry ? ART3D[it.o.art] : null;
                 if (!art) return;
-                var r0 = Math.max(+art.t0 || 0, a), r1 = Math.min(b, +art.read1 || +art.t1 || 0);
-                reads.push([r0, readEnd(d, it, art, r0, r1, b)]);
+                var r0 = Math.max(+art.t0 || 0, aw), r1 = Math.min(bw, +art.read1 || +art.t1 || 0);
+                reads.push([storyT(r0), storyT(readEnd(d, it, art, r0, r1, bw))]);
             });
         });
         var span = function (k) {
@@ -5627,8 +5661,8 @@
         return groups.map(function (grp, k2) {
             var sp2 = span(k2), items = [];
             grp.list.forEach(function (e) { items.push(e.it); e.kids.forEach(function (q) { if (items.indexOf(q) < 0) items.push(q); }); });
-            var at = pl.ds.filter(function (d) { return beatStart(d) <= sp2.t0 + 0.01; }).pop() || pl.ds[0];
-            return { d: at, st: { t: sp2.t0, items: items, shot: 'wide', station: true }, t0: sp2.t0, t1: sp2.t1 };
+            var at = pl.ds.filter(function (d) { return storyT(beatStart(d)) <= sp2.t0 + 0.01; }).pop() || pl.ds[0];
+            return { d: at, st: { t: wallT(sp2.t0), items: items, shot: 'wide', station: true }, t0: wallT(sp2.t0), t1: wallT(sp2.t1) };
         }).filter(function (q) { return q.t1 > q.t0 + 0.01; });
     }
     function camRun(d) {
@@ -5655,6 +5689,9 @@
             });
         }
         segs = readHolds(first, segs);
+        if (HOLDS.length) segs = segs.map(function (g) {
+            return Object.assign({}, g, { t0: storyT(g.t0), t1: storyT(g.t1), w0: g.t0, w1: g.t1 });
+        });
         for (x = first; x; x = x.joinOut) x.run = segs;
         return segs;
     }
@@ -5680,7 +5717,7 @@
         if (!first.asks) return null;
         var sum = 0, close = 0, lx = 0, ly = 0, lz = 0, lw = 0;
         for (x = first; x; x = x.joinOut) {
-            var a = x.cutIn != null ? x.cutIn : x.sc.t0, b = x.cutOut != null ? x.cutOut : x.sc.t1;
+            var a = storyT(x.cutIn != null ? x.cutIn : x.sc.t0), b = storyT(x.cutOut != null ? x.cutOut : x.sc.t1);
             var w = (x.joinOut ? camCdf(b, t, ASK_WIN) : 1) - (x.joinIn ? camCdf(a, t, ASK_WIN) : 0);
             if (w <= 1e-6) continue;
             sum += w;
@@ -5699,9 +5736,11 @@
     // For the checks: the asks in force at time t ({close, look: {x, y, z, w}} or null).
     window.__s3dAsk = function (t) {
         var cur = dioramas.length ? sceneState(t) : null;
-        return cur && cur.d.place ? beatAsk(cur.d, t) : null;
+        return cur && cur.d.place ? beatAsk(cur.d, storyT(t)) : null;
     };
     function mwCamera(d, t) {
+        var tw = t;                 // (the video's clock, for the slow breath; the shots are on the narration's)
+        t = storyT(tw);
         var sp = stage.spot, segs = camRun(d), n = segs.length, win = camWindow(segs, t);
         var tx = 0, ty = 0, tz = 0, dist = 0, el = 0, yaw = 0, drop = 0, wsum = 0, reading = 0;
         for (var i = 0; i < n; i++) {
@@ -5732,9 +5771,9 @@
             }
         }
         // A slow breath, on the video's own clock (it never restarts).
-        dist *= 1 + 0.003 * Math.sin(t * 0.21);
-        el += 0.004 * Math.sin(t * 0.23);
-        yaw += 0.005 * Math.sin(t * 0.19 + 0.7);
+        dist *= 1 + 0.003 * Math.sin(tw * 0.21);
+        el += 0.004 * Math.sin(tw * 0.23);
+        yaw += 0.005 * Math.sin(tw * 0.19 + 0.7);
         var target = new T.Vector3(tx, ty - drop * dist, tz);           // the things sit above the caption (lower on a desk: its front shows)
         return { eye: new T.Vector3(target.x + dist * Math.sin(yaw) * Math.cos(el), target.y + dist * Math.sin(el),
                                     target.z + dist * Math.cos(yaw) * Math.cos(el)), at: target };
@@ -5742,6 +5781,7 @@
     // How much of the camera at time t is an article's reading shot: 0..1.
     function readShare(d, t) {
         if (!d || !d.place) return 0;
+        t = storyT(t);
         var segs = camRun(d), n = segs.length, sum = 0, all = 0, win = camWindow(segs, t);
         for (var i = 0; i < n; i++) {
             var w = (i === n - 1 ? 1 : camCdf(segs[i].t1, t, win)) - (i === 0 ? 0 : camCdf(segs[i].t0, t, win));
@@ -5757,7 +5797,7 @@
         if (!cur || !cur.d.place) return null;
         return camRun(cur.d).map(function (g) {
             var P = g.st.pose || (g.st.pose = stopPose(g.d, g.st));
-            return { scene: g.d.sc.id, t0: Math.round(g.t0 * 100) / 100, t1: Math.round(g.t1 * 100) / 100, shot: g.st.shot || 'wide',
+            return { scene: g.d.sc.id, t0: Math.round((g.w0 != null ? g.w0 : g.t0) * 100) / 100, t1: Math.round((g.w1 != null ? g.w1 : g.t1) * 100) / 100, shot: g.st.shot || 'wide',
                      x: Math.round(P.target.x * 100) / 100, z: Math.round(P.target.z * 100) / 100, dist: Math.round(P.dist * 100) / 100,
                      things: g.st.items.map(function (it) { return it.o.key || it.o.kind; }) };
         });
@@ -5942,7 +5982,7 @@
         });
         // The same card in the section that follows: it stays up.
         dioramas.forEach(function (d) {
-            if (!d.joinOut) return;
+            if (!d.joinOut || d.joinOut.heldIn) return;
             d.gfx.forEach(function (q) {
                 var nx = (d.joinOut.gfx || []).filter(function (r) { return !r.prev && r.g.key === q.g.key && r.g.kind === q.g.kind; })[0];
                 if (nx) { q.next = nx; nx.prev = q; }
@@ -5968,7 +6008,7 @@
             q.own1 = q.t1 = d.cutOut != null ? d.cutOut : d.sc.t1;
             if (q.next) return;
             var need = +q.g.t + gfxStay(q.g);
-            for (var x = d.joinOut; x && q.t1 < need - 0.05; x = x.joinOut) {
+            for (var x = d.joinOut; x && !x.heldIn && q.t1 < need - 0.05; x = x.joinOut) {
                 var x1 = x.cutOut != null ? x.cutOut : x.sc.t1, other = null;
                 (x.gfx || []).forEach(function (r) { if (r !== q && r.corner === q.corner && (!other || +r.g.t < +other.g.t)) other = r; });
                 if (other) {                                     // another card comes to this corner: this one goes just before it
@@ -6491,7 +6531,9 @@
     // still. Where the slide's own words lie straight on the background (no card behind them) it is much darker,
     // so the words read as they did on the dark face. The picture is a function of the times alone (every render
     // worker draws the same one); it is drawn once and kept.
-    var BACK_DIM = 0.22, BACK_DIM_DEEP = 0.7, BACK_BLUR = 6, BACK_OVER = 0.03, BACK_PULL = 1.6;
+    // (darker under cards than it was, 0.22: user, 2026-12-08, of a slide's cards on the blurred scene: "darken the
+    // background a bit more so the graphics on top stand out more")
+    var BACK_DIM = 0.42, BACK_DIM_DEEP = 0.7, BACK_BLUR = 6, BACK_OVER = 0.03, BACK_PULL = 1.6;
     var BACKDROP = { key: '', ok: false, raw: null, el: null, painting: false };
     function backdropAt(t) {
         if (LOOK !== 'model-world' || !dioramas.length || !window.__xvBackdropFor) return null;

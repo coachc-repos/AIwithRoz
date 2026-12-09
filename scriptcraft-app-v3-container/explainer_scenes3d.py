@@ -452,7 +452,7 @@ def stand_articles(scenes: list, articles: list, model_world: bool = True) -> tu
         j, end = i, float(sc.get("t1") or 0)
         while j + 1 < len(scenes):
             nxt = scenes[j + 1]
-            if abs(float(nxt.get("t0") or 0) - end) >= 0.25 or (nxt.get("place") or nxt.get("id")) != (sc.get("place") or sc.get("id")):
+            if not _back_to_back({**scenes[j], "t1": end}, nxt) or (nxt.get("place") or nxt.get("id")) != (sc.get("place") or sc.get("id")):
                 break
             more = [dict(o) for o in nxt.get("objects") or []]
             more.append({**thing, "t": round(float(nxt.get("t0") or 0), 3), "carry": len(scenes[j]["objects"]) - 1})
@@ -838,6 +838,17 @@ def _build_models(project, client, specs: list, status, log, cancel) -> dict:
         if u:
             project.add_usage(u)
     return res
+
+
+def _back_to_back(prev: dict, cur: dict) -> bool:
+    """Two 3D scenes that play one after the other: on the video's clock, or on the narration's when only a hold
+    (a video slide, a new slide that is not a 3D scene) plays between them (user, 2026-12-08: "after I added a
+    video after scene ... it changed the rendered 3D scene and now it does not look good": the things the two
+    scenes share were no longer the same things, so the place's line of things was laid out again)."""
+    if abs(float(cur.get("t0") or 0) - float(prev.get("t1") or 0)) < 0.25:
+        return True
+    a, b = prev.get("n1"), cur.get("n0")
+    return a is not None and b is not None and abs(float(b) - float(a)) < 0.25
 
 
 def _shift_of(slide: dict, compiled: dict) -> float:
@@ -1593,7 +1604,10 @@ def payload(project, compiled: dict, n: Optional[int] = None) -> list:
                 ob.pop("moves", None)
                 ob.pop("leave", None)
             cams = [{**cams[-1], "t": round(t0, 3)}]
-        out.append({"id": sid, "t0": round(t0, 3), "t1": round(t1, 3), "kicker": spec.get("kicker") or "",
+        out.append({"id": sid, "t0": round(t0, 3), "t1": round(t1, 3),
+                    # (on the narration's clock, holds taken out; none for a new slide: it is a hold itself)
+                    "n0": None if sl.get("new_slide") else round(n0, 3), "n1": None if sl.get("new_slide") else round(n1, 3),
+                    "kicker": spec.get("kicker") or "",
                     "title": spec.get("title") or "", "setting": spec.get("setting") or "site",
                     "place": spec.get("place") or sid, "objects": objs, "links": links, "camera": cams,
                     # The user's asks of this section's camera (Model world): how near, and on which one thing.
@@ -1618,7 +1632,7 @@ def payload(project, compiled: dict, n: Optional[int] = None) -> list:
                 return True
         return False
     for prev, cur in zip(out, out[1:]):
-        if abs(cur["t0"] - prev["t1"]) >= 0.25:
+        if not _back_to_back(prev, cur):
             continue
         used = set()
         for ob in cur["objects"]:

@@ -168,6 +168,26 @@ def check_move_route() -> None:
     print("ok    the page gets the places a video slide can go, and ↪ Move to moves it there")
 
 
+def check_3d_unbroken() -> None:
+    """A video slide between two 3D scenes changes nothing in them (user, 2026-12-08: "after I added a video
+    after scene ... it changed the rendered 3D scene and now it does not look good"): on the narration's clock
+    they are still back to back, so they stay one place, one run of the camera, with the same things."""
+    import explainer_scenes3d as s3d
+    a = {"t0": 15.15, "t1": 17.02, "n0": 4.15, "n1": 6.02}
+    b = {"t0": 42.42, "t1": 45.33, "n0": 6.02, "n1": 8.93}           # after a 25.4 s video slide
+    assert s3d._back_to_back(a, b) and s3d._back_to_back({"t0": 0, "t1": 5}, {"t0": 5.1, "t1": 9})
+    assert not s3d._back_to_back(a, {**b, "n0": 9.0}) and not s3d._back_to_back(a, {**b, "n0": None})
+    js = (ROOT / APPS[0] / "static" / "explainer" / "scene3d.js").read_text(encoding="utf-8")
+    for needle in ("function storyT(t)", "var HOLDS = (CFG.gaps || [])",
+                   "Math.abs(sc.t0 - lastT1) >= 0.25 && Math.abs(storyT(sc.t0) - storyT(lastT1)) >= 0.25",
+                   "var held = Math.abs(B.sc.t0 - A.sc.t1) >= 0.25 && Math.abs(storyT(B.sc.t0) - storyT(A.sc.t1)) < 0.25;",
+                   "t: storyT(way[i].t)", "if (!d.joinOut || d.joinOut.heldIn) return;", "var BACK_DIM = 0.42,"):
+        assert needle in js, needle
+    for rel in ("static/explainer/scene3d.js", "explainer_scenes3d.py"):
+        assert (ROOT / APPS[0] / rel).read_bytes() == (ROOT / APPS[1] / rel).read_bytes(), rel
+    print("ok    two 3D scenes with only a video slide between them are still back to back (server and page)")
+
+
 def check_page_and_sync() -> None:
     html = (ROOT / APPS[0] / "templates" / "index.html").read_text(encoding="utf-8")
     for needle in ("const waitLine = m => !m.waits ? '' :", "where the sentence ends (“",
@@ -187,5 +207,6 @@ if __name__ == "__main__":
     check_moves(p, vid, vid2)
     check_move_to(p, vid, vid2)
     check_move_route()
+    check_3d_unbroken()
     check_page_and_sync()
     print("PASS  a video slide plays between sentences, never inside one")
