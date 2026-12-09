@@ -11449,6 +11449,8 @@ class Project:
                               "amount": GRAIN_LEVELS[level]})
         out["grain"] = spans
         with self.lock:
+            # (where its narration is: a hidden scene's cuts are moved to quiet moments, see hidden_ranges)
+            out["narration_file"] = str(self.dir / "narration.m4a")
             self._compiled = (key, out)
         return out
 
@@ -12683,8 +12685,79 @@ def set_slides_deleted(project: "Project", ids: list, deleted: bool = True) -> l
         return list(project.data["deleted_slides"])
 
 
+# A cut at a hidden scene lands on a quiet moment (user, 2026-12-08: "when slides are hidden there is sometimes
+# an audio artifact that peaks through - make sure those are removed or faded out as I don't want them in final
+# render"). A slide starts 0.35 s before its first word, and the last word of the slide before it often runs
+# about 0.1 s past that point. Cut exactly there, the visible scene after a hidden one began with the end of
+# the hidden scene's last word, and the visible scene before one lost the end of its own last word. So:
+#   - the END of a hidden stretch moves on to where that word has ended, the first quiet moment, at most
+#     QUIET_REACH on (hidden_ranges: the preview and every render);
+#   - at its START the picture is cut where it was (a scene drawn past its end goes dark), and a render lets
+#     the visible scene's last word end over the join (join_tails, build_join_cmd).
+# Nothing moves when it is quiet at the cut, when the sound does not stop within reach (speech that runs on),
+# or beside a video slide, the intro or the end clip (what plays there is not the narration).
+QUIET_DB = -52.0            # dBFS (10 ms RMS): under this the narration is silent
+QUIET_RUN = 0.04            # s it stays under it
+QUIET_REACH = 0.30          # s: no cut moves more than this (a slide's first word comes 0.35 s after its start)
+_QUIET_CACHE: dict = {}
+
+
+def quiet_after(path: str, n: float) -> float:
+    """How long after narration second `n` the sound playing there takes to end: 0 when it is quiet at `n`,
+    when it does not end within QUIET_REACH, or when the file cannot be read. Cached per file and moment."""
+    try:
+        key = (path, os.stat(path).st_mtime_ns, round(float(n), 2))
+    except OSError:
+        return 0.0
+    if key in _QUIET_CACHE:
+        return _QUIET_CACHE[key]
+    got = 0.0
+    try:
+        raw = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{max(0.0, float(n)):.3f}",
+                              "-t", f"{QUIET_REACH + QUIET_RUN + 0.02:.3f}", "-i", path, "-ac", "1", "-ar", "16000",
+                              "-f", "s16le", "-"], capture_output=True, timeout=30).stdout
+        import array
+        pcm = array.array("h")
+        pcm.frombytes(raw[:len(raw) // 2 * 2])
+        step = 160                                   # 10 ms
+        thr = 32768.0 * 10 ** (QUIET_DB / 20.0)
+        quiet = [math.sqrt(sum(x * x for x in pcm[i:i + step]) / step) < thr
+                 for i in range(0, len(pcm) - step + 1, step)]
+        need = max(1, int(round(QUIET_RUN / 0.01)))
+        if quiet and not all(quiet[:2]):
+            for i in range(0, len(quiet) - need + 1):
+                if all(quiet[i:i + need]):
+                    got = round(i * 0.01 + 0.01, 3) if i * 0.01 <= QUIET_REACH else 0.0
+                    break
+    except Exception:  # noqa: BLE001 - not read: the cut stays where it was
+        got = 0.0
+    if len(_QUIET_CACHE) > 4000:
+        _QUIET_CACHE.clear()
+    _QUIET_CACHE[key] = got
+    return got
+
+
+def _quiet_shift(compiled: dict, t: float) -> float:
+    """How far the cut at video second `t` moves on, to the end of the word the narration is saying there."""
+    path = (compiled or {}).get("narration_file") or ""
+    clock = (compiled or {}).get("clock") or {}
+    if not path or not os.path.isfile(path):
+        return 0.0
+    for g in clock.get("gaps") or []:               # beside a hold, or in one: not the narration's sound
+        try:
+            if float(g["wall0"]) - QUIET_REACH - 0.05 <= t <= float(g["wall1"]) + 0.4:
+                return 0.0
+        except (KeyError, TypeError, ValueError):
+            return 0.0
+    n = float(t) - narr_lag(clock, t)
+    if n < 0 or n > float(clock.get("narr_end") or 1e9):
+        return 0.0
+    return quiet_after(path, n)
+
+
 def hidden_ranges(compiled: dict, hidden: Optional[list]) -> list:
-    """The stretches of the video (on its own clock) the hidden scenes take, joined where they touch."""
+    """The stretches of the video (on its own clock) the hidden scenes take, joined where they touch, each
+    ending on a quiet moment of the narration (see quiet_after)."""
     want = set(hidden or [])
     spans = sorted((float(m["t0"]), float(m["t1"])) for m in (compiled or {}).get("slides") or []
                    if str(m.get("id")) in want and can_hide(m) and float(m["t1"]) - float(m["t0"]) > 0.001)
@@ -12694,7 +12767,36 @@ def hidden_ranges(compiled: dict, hidden: Optional[list]) -> list:
             out[-1][1] = max(out[-1][1], b)
         else:
             out.append([a, b])
-    return [(round(a, 3), round(b, 3)) for a, b in out]
+    end = float((compiled or {}).get("end") or 0)
+    moved: list = []
+    for a, b in out:
+        a2, b2 = a, b + _quiet_shift(compiled, b)
+        if end and b2 > end:
+            b2 = b
+        if b2 - a2 < 0.05:
+            a2, b2 = a, b
+        if moved and a2 <= moved[-1][1] + 0.02:
+            moved[-1][1] = max(moved[-1][1], b2)
+        else:
+            moved.append([a2, b2])
+    return [(round(a, 3), round(b, 3)) for a, b in moved]
+
+
+JOIN_TAIL_MAX = 0.25        # s: the most of a last word that is carried over a join
+JOIN_TAIL_LAP = 0.012       # s: it comes in under the part's own fade out
+
+
+def join_tails(compiled: dict, spans: list, seconds: list) -> list:
+    """For each rendered part but the last: the end of the word the narration is saying where the part is cut
+    ({"n": narration second it goes on from, "d": how long}), or None when it is quiet there. A part's sound
+    ends `seconds` after its start, so that is where the word goes on."""
+    clock = (compiled or {}).get("clock") or {}
+    out = []
+    for (a, b), secs in list(zip(spans, seconds))[:-1]:
+        d = min(JOIN_TAIL_MAX, _quiet_shift(compiled, float(b)))
+        end = float(a) + float(secs)
+        out.append({"n": round(end - narr_lag(clock, end - 0.001), 3), "d": round(d, 3)} if d >= 0.03 else None)
+    return out
 
 
 def visible_spans(compiled: dict, hidden: Optional[list], a: Optional[float] = None,
@@ -12755,10 +12857,12 @@ def _video_fingerprint(path: Path) -> str:
                                            "r_frame_rate", "extradata_hash")])
 
 
-def build_join_cmd(parts: list, seconds: list, out: Path, listing: Path) -> list:
+def build_join_cmd(parts: list, seconds: list, out: Path, listing: Path, tails: Optional[list] = None,
+                   narration: Optional[Path] = None) -> list:
     """ffmpeg: the parts one after another. The pictures are copied as they are. Each part's sound is made
     exactly as long as its picture (nothing drifts over many joins), eased out and in over HIDE_JOIN_FADE
-    at the joins, and encoded once, like a single render's sound."""
+    at the joins, and encoded once, like a single render's sound. `tails` (join_tails) lets a word that was
+    being said at a cut end over the start of the next part, read from `narration`."""
     listing.write_text("".join(f"file '{p}'\n" for p in parts), encoding="utf-8")
     cmd = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", str(listing)]
     chains, last = [], len(parts) - 1
@@ -12768,12 +12872,25 @@ def build_join_cmd(parts: list, seconds: list, out: Path, listing: Path) -> list
         ease = (f",afade=t=in:st=0:d={f:.3f}" if i else "") + \
                (f",afade=t=out:st={max(0.0, secs - f):.3f}:d={f:.3f}" if i < last else "")
         chains.append(f"[{i + 1}:a]aresample=48000,apad,atrim=duration={secs:.4f}{ease},asetpts=PTS-STARTPTS[a{i}]")
-    chains.append("".join(f"[a{i}]" for i in range(len(parts))) + f"concat=n={len(parts)}:v=0:a=1[aout]")
+    carried = [(i, t) for i, t in enumerate(tails or []) if t and narration and i < last]
+    chains.append("".join(f"[a{i}]" for i in range(len(parts)))
+                  + f"concat=n={len(parts)}:v=0:a=1[{'acat' if carried else 'aout'}]")
+    for k, (i, t) in enumerate(carried):
+        lap, d = JOIN_TAIL_LAP, float(t["d"])
+        cmd += ["-ss", f"{max(0.0, float(t['n']) - lap):.3f}", "-t", f"{d + lap:.3f}", "-i", str(narration)]
+        at = int(round((sum(seconds[:i + 1]) - lap) * 1000))
+        chains.append(f"[{len(parts) + 1 + k}:a]aresample=48000,aformat=channel_layouts=stereo,"
+                      f"afade=t=in:st=0:d={lap:.3f},afade=t=out:st={max(0.0, d + lap - 0.03):.3f}:d=0.030,"
+                      f"adelay={at}|{at}[t{k}]")
+    if carried:
+        chains.append("[acat]" + "".join(f"[t{k}]" for k in range(len(carried)))
+                      + f"amix=inputs={len(carried) + 1}:duration=first:normalize=0[aout]")
     return cmd + ["-filter_complex", ";".join(chains), "-map", "0:v:0", "-map", "[aout]", "-c:v", "copy",
                   "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2", "-movflags", "+faststart", str(out)]
 
 
-def join_parts(parts: list, seconds: list, out: Path, *, crf: int) -> Path:
+def join_parts(parts: list, seconds: list, out: Path, *, crf: int, tails: Optional[list] = None,
+               narration: Optional[Path] = None) -> Path:
     """Join rendered parts into one file. Parts that went through different encoders (one had clips laid on,
     another had none) cannot be copied end to end, so those are encoded once more with the encoder the
     others used; parts that match are copied."""
@@ -12795,7 +12912,7 @@ def join_parts(parts: list, seconds: list, out: Path, *, crf: int) -> Path:
     out = Path(out)
     out.parent.mkdir(parents=True, exist_ok=True)
     tmp = out.with_suffix(".part.mp4")
-    _run(build_join_cmd(parts, seconds, tmp, parts[0].with_name("parts.txt")))
+    _run(build_join_cmd(parts, seconds, tmp, parts[0].with_name("parts.txt"), tails, narration))
     tmp.replace(out)
     return out
 
@@ -12838,7 +12955,12 @@ def render_spans(project: "Project", page: Path, spans: list, *, scale: float, c
             raise Cancelled()
         status(message=f"{label}: joining {len(parts)} parts (the hidden scenes are left out)…",
                progress=lo + (hi - lo) * 0.98)
-        return join_parts(parts, secs, out, crf=crf)
+        narration = project.dir / "narration.m4a"
+        tails = join_tails(project.compile(), spans, secs) if narration.is_file() else None
+        if tails and any(tails):
+            status(message=f"{label}: joining {len(parts)} parts (a last word ends over {sum(1 for t in tails if t)} "
+                           "of the joins)…", progress=lo + (hi - lo) * 0.985)
+        return join_parts(parts, secs, out, crf=crf, tails=tails, narration=narration)
     finally:
         shutil.rmtree(work, ignore_errors=True)
 
