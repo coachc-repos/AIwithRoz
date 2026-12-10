@@ -3766,7 +3766,27 @@ SFX_KINDS = {"check": {"hz": 2350.0, "decay": 0.006, "body": 1180.0, "peak": 0.2
              # (from Kenney's "UI Audio" pack, Creative Commons Zero: see the README beside it). Without the
              # file the crisp made click plays, as it did before.
              "click": {"file": "click.wav", "file_peak": 0.34,
-                       "hz": 2350.0, "decay": 0.006, "body": 1180.0, "peak": 0.22, "dur": 0.07}}
+                       "hz": 2350.0, "decay": 0.006, "body": 1180.0, "peak": 0.22, "dur": 0.07},
+             # A sound for each kind of content (user, 2026-12-10: "other sounds for slides other than the
+             # default pong sound eg sub lists ... not random just different sounds for different slide
+             # content types"). The page names the kind from what the thing is (runtime.js sfxKindOf); each
+             # is a different SHAPE of sound, not the same tick at another pitch:
+             # a row under a row: the list tick, lighter and higher, with no knock under it
+             "sub": {"hz": 2700.0, "decay": 0.004, "body": 1350.0, "peak": 0.13, "dur": 0.045, "knock": 0.0},
+             # a numbered row: a wooden tock, lower and longer than the tick
+             "step": {"hz": 880.0, "decay": 0.013, "body": 440.0, "peak": 0.24, "dur": 0.11, "knock": 0.55, "tap": 0.3},
+             # a big figure landing: a low thud that falls in pitch, a short tap on top
+             "stat": {"shape": "thud", "hz": 210.0, "to": 95.0, "decay": 0.060, "peak": 0.30, "dur": 0.26},
+             # a label or a badge popping in: a short bubble that rises
+             "chip": {"shape": "sweep", "hz": 520.0, "to": 1250.0, "decay": 0.022, "peak": 0.14, "dur": 0.075},
+             # a piece of a drawing coming on in a run: the same bubble, lower and softer
+             "part": {"shape": "sweep", "hz": 300.0, "to": 560.0, "decay": 0.020, "peak": 0.13, "dur": 0.065},
+             # a bar of a chart growing: a longer, slower rise
+             "bar": {"shape": "sweep", "hz": 380.0, "to": 900.0, "decay": 0.085, "peak": 0.10, "dur": 0.20, "slow": True},
+             # a card sliding in: a soft swish of air, no pitch
+             "card": {"shape": "swish", "hz": 1500.0, "peak": 0.13, "dur": 0.20, "seed": 77},
+             # a quoted line: two soft notes a fifth apart that ring out
+             "quote": {"shape": "chime", "hz": 660.0, "decay": 0.13, "peak": 0.15, "dur": 0.48}}
 SFX_DIR = Path(__file__).resolve().parent / "static" / "explainer" / "sfx"
 _SFX_FILE_CACHE: dict = {}
 
@@ -3818,14 +3838,50 @@ def sfx_click(kind: str, sr: int = SFX_SR) -> list:
             out.append((tick + ring + thock) * fade)
         top = max(abs(v) for v in out) or 1.0
         return [v / top * k["peak"] for v in out]
+    shape = k.get("shape") or ""
+    if shape:
+        seed, out, ph, lp, bp = int(k.get("seed") or 1) * 7919, [], 0.0, 0.0, 0.0
+        dur = n / sr
+        for i in range(n):
+            t = i / sr
+            u = t / dur
+            seed = (seed * 1103515245 + 12345) & 0x7FFFFFFF
+            w = seed / 0x7FFFFFFF * 2 - 1
+            if shape == "thud":             # a low note that falls, a short tap as it lands
+                f = k["to"] + (k["hz"] - k["to"]) * math.exp(-t / 0.035)
+                ph += 2 * math.pi * f / sr
+                v = ((math.sin(ph) + 0.3 * math.sin(2 * ph)) * math.exp(-t / k["decay"])
+                     + w * math.exp(-t / 0.0025) * 0.35)
+                v *= min(1.0, t / 0.0015)
+            elif shape == "sweep":          # a note that rises: quick (a bubble) or slow (a bar growing)
+                g = u if k.get("slow") else 1 - math.exp(-t / (dur * 0.25))
+                f = k["hz"] + (k["to"] - k["hz"]) * min(1.0, g)
+                ph += 2 * math.pi * f / sr
+                env = (math.sin(math.pi * min(1.0, u)) ** 0.7 if k.get("slow")
+                       else min(1.0, t / 0.003) * math.exp(-t / k["decay"]))
+                v = (math.sin(ph) + 0.22 * math.sin(2 * ph)) * env
+            elif shape == "swish":          # air: noise through a band that opens and closes
+                c = 0.03 + 0.13 * math.sin(math.pi * u)
+                lp += c * (w - lp)
+                bp += 0.5 * (lp - bp)
+                v = (lp - bp * 0.6) * math.sin(math.pi * u) ** 1.6
+            else:                           # chime: two soft notes a fifth apart, the second a moment later
+                a = math.sin(2 * math.pi * k["hz"] * t) * math.exp(-t / k["decay"])
+                t2 = t - 0.07
+                b = math.sin(2 * math.pi * k["hz"] * 1.5 * t2) * math.exp(-t2 / k["decay"]) * 0.8 if t2 > 0 else 0.0
+                v = (a * min(1.0, t / 0.004) + b * min(1.0, max(0.0, t2) / 0.004)
+                     + 0.12 * math.sin(2 * math.pi * k["hz"] * 3 * t) * math.exp(-t / (k["decay"] * 0.4)))
+            out.append(v * min(1.0, (n - i) / (sr * 0.012)))
+        top = max(abs(v) for v in out) or 1.0
+        return [v / top * k["peak"] for v in out]
     seed, out = 12345, []
     for i in range(n):
         t = i / sr
         seed = (seed * 1103515245 + 12345) & 0x7FFFFFFF
-        noise = (seed / 0x7FFFFFFF * 2 - 1) * math.exp(-t / 0.0009) * 0.55
+        noise = (seed / 0x7FFFFFFF * 2 - 1) * math.exp(-t / 0.0009) * k.get("tap", 0.55)
         ring = math.sin(2 * math.pi * k["hz"] * t) * math.exp(-t / k["decay"])
         body = math.sin(2 * math.pi * k["body"] * t) * math.exp(-t / (k["decay"] * 2.2)) * 0.45
-        knock = math.sin(2 * math.pi * 170.0 * t) * math.exp(-t / 0.016) * 0.3
+        knock = math.sin(2 * math.pi * 170.0 * t) * math.exp(-t / 0.016) * k.get("knock", 0.3)
         fade = min(1.0, (n - i) / (sr * 0.004))
         out.append((noise + ring + body + knock) * fade)
     top = max(abs(v) for v in out) or 1.0

@@ -99,7 +99,7 @@ def check_button_click() -> None:
     assert "kenney.nl/assets/ui-audio" in readme and "Creative Commons Zero" in readme
     for app in APPS:
         js = (ROOT / app / "static" / "explainer" / "runtime.js").read_text(encoding="utf-8")
-        assert "it.e.dataset.sfx === 'click' ? 'click' : sfxIsCheck(it.e) ? 'check'" in js, app
+        assert "click: 1, check: 1," in js and "if (SFX_NAMED[named]) return named;" in js, app
         assert (ROOT / app / "static" / "explainer" / "sfx" / "click.wav").read_bytes() == path.read_bytes(), app
     # The subscribe slide's two presses are marked as clicks.
     html = xv.subscribe_section("vi_sub", "Please subscribe.", 6.0, "AI with Roz", "")

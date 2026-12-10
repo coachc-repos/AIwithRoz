@@ -3054,6 +3054,63 @@
         var par = e.parentElement;
         return !!par && /(^|\s)(list|items|checklist|steps|bullets)(\s|$)/i.test(par.getAttribute('class') || '');
     }
+    // A sound for each kind of content (user, 2026-12-10: "other sounds for slides other than the default
+    // pong sound eg sub lists ... not random just different sounds for different slide content types").
+    // What the thing IS picks the sound, so the same content sounds the same in every video:
+    //   check  a checkmark                         item  a row of a list
+    //   sub    a row under a row (a sub list)      step  a numbered row
+    //   part   a piece of a drawing, in a run      bar   a bar of a chart growing
+    //   stat   a big figure landing                chip  a label or a badge popping in
+    //   card   a card sliding in                   quote a quoted line
+    // data-sfx="<kind>" on an element names its sound; data-sfx="none" keeps it quiet.
+    var SFX_NAMED = { click: 1, check: 1, item: 1, sub: 1, step: 1, part: 1, bar: 1, stat: 1, chip: 1, card: 1, quote: 1 };
+    var SFX_SUB_RE = /(^|\s)(sub|subs|sublist|sub-list|subitem|sub-item|child|nested|detail)(\s|$)/i;
+    var SFX_NUM_RE = /(^|\s)(nb|no|idx|index|step-n|stepnum|step-num|number|numeral|order)(\s|$)/i;
+    function sfxCls(e) { return (e && e.getAttribute && e.getAttribute('class')) || ''; }
+    function sfxIsStep(e) {
+        if (e.tagName === 'LI' && e.parentElement && e.parentElement.tagName === 'OL') return true;
+        var par = e.parentElement;
+        if (par && /(^|\s)steps(\s|$)/i.test(sfxCls(par))) return true;
+        var k = e.firstElementChild;                         // a number badge leads the row: (1) Forecast
+        if (k && !/^svg$/i.test(k.tagName)) {
+            var txt = (k.textContent || '').trim();
+            if (/^\d{1,2}[.)]?$/.test(txt) && (SFX_NUM_RE.test(sfxCls(k)) || k !== e.lastElementChild)) return true;
+        }
+        return /^\s*\d{1,2}[.)]\s+\S/.test(e.textContent || '');
+    }
+    function sfxIsSub(e, sec) {
+        if (SFX_SUB_RE.test(sfxCls(e))) return true;
+        var listy = sfxIsListItem(e) || sfxIsStep(e);
+        for (var p = e.parentElement; p && p !== sec; p = p.parentElement) {
+            if (SFX_SUB_RE.test(sfxCls(p))) return true;
+            // a row inside a row: a list in a list item, a run of rows inside a row of a run
+            if (listy && (p.tagName === 'LI' || (p.dataset && p.dataset.sfxList))) return true;
+        }
+        return false;
+    }
+    function sfxKindOf(it, s) {
+        var e = it.e, named = (e.dataset && e.dataset.sfx) || '';
+        if (named === 'none' || named === 'off') return '';
+        if (SFX_NAMED[named]) return named;
+        if (sfxIsCheck(e)) return 'check';
+        var cls = sfxCls(e), anim = ' ' + ((e.dataset && e.dataset.anim) || '') + ' ', main = it.main || '';
+        var svgPart = !!e.ownerSVGElement;                   // a piece inside a drawing (not the <svg> itself)
+        var list = sfxIsListItem(e), step = !svgPart && sfxIsStep(e);
+        if ((list || step) && sfxIsSub(e, s.el)) return 'sub';
+        if (step) return 'step';
+        if (/(^|\s)bar(\s|$)/i.test(cls) || main === 'wipe-up') return 'bar';
+        if (list) return svgPart ? 'part' : 'item';
+        if (svgPart) return '';                              // one piece of a drawing on its own: quiet
+        if (main === 'stamp' || main === 'count' || / (stamp|count) /.test(anim) ||
+            /(^|\s)(stat|huge|big)(\s|$)/i.test(cls)) return 'stat';
+        if (e.tagName === 'BLOCKQUOTE' || /(^|\s)quote(\s|$)/i.test(cls)) return 'quote';
+        if (/(^|\s)(chip|badge|sc-pill|pill|tag)(\s|$)/i.test(cls) && /^(pop|stamp|wipe)$/.test(main)) return 'chip';
+        if (/(^|\s)(card|overlay-card|lower-third)(\s|$)/i.test(cls) && /^(left|right|up|down)$/.test(main)) return 'card';
+        return '';
+    }
+    // When two fall within 80 ms one plays: the one that says most (a check, then a figure, then a row).
+    var SFX_RANK = { check: 9, click: 9, stat: 8, step: 7, item: 6, sub: 5, bar: 4, quote: 4, chip: 3, card: 2, part: 1 };
+    window.__xvSfxKindOf = sfxKindOf;
     window.__xvSfx = function () {
         var in3d = {}, out = [], keys = [];
         (((CFG.film || {}).scenes) || []).forEach(function (sc) { in3d[sc.id] = 1; });
@@ -3078,7 +3135,7 @@
                 }
                 // (a thing that says it is clicked, data-sfx="click": a recorded mouse click, the button going
                 // down and coming up; a checkmark keeps its crisp made click)
-                var kind = it.e.dataset.sfx === 'click' ? 'click' : sfxIsCheck(it.e) ? 'check' : sfxIsListItem(it.e) ? 'item' : '';
+                var kind = sfxKindOf(it, s);
                 if (kind) out.push({ t: +it.t.toFixed(3), kind: kind });
             });
         });
@@ -3090,7 +3147,7 @@
         var merged = [];
         out.forEach(function (x) {
             var last = merged[merged.length - 1];
-            if (last && x.t - last.t < 0.08) { if (x.kind === 'check') last.kind = 'check'; return; }
+            if (last && x.t - last.t < 0.08) { if ((SFX_RANK[x.kind] || 0) > (SFX_RANK[last.kind] || 0)) last.kind = x.kind; return; }
             merged.push(x);
         });
         // Slides with their click sounds turned off (CFG.sfx_off, 2026-12-09): none of their moments are listed.
