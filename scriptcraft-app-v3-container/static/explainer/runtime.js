@@ -1169,8 +1169,28 @@
         var pane = window.__xvSlidePane(on.el.id);
         if (SLIDE_COVER[on.el.id]) pane = null;     // (tall in a half: no card behind it, the faded scene as behind a full slide)
         // (a slide made for the faded scene, class scene-back: its words are on its own panels)
-        return { id: on.el.id, pane: pane, deep: !pane && !on.el.classList.contains('scene-back') && slideBare(on) };
+        return { id: on.el.id, pane: pane, deep: runDeep(on) };
     };
+    // How dark the backdrop is under a slide is one answer for the whole run of flat slides that share it
+    // (the slides between two 3D scenes): it went darker in the middle of a list when the list's next slide
+    // had bare words and the one before had not (user, 2026-12-09: "the first image background goes darker
+    // as in the second image"). Much darker for all of them when one of them needs it.
+    function flatBack(s) { return !!s && !SCENE3D[s.el.id] && !CINEMA[s.el.id] && s.host !== 'full'; }
+    function deepAlone(s) {
+        var pane = window.__xvSlidePane(s.el.id);
+        if (SLIDE_COVER[s.el.id]) pane = null;
+        return !pane && !s.el.classList.contains('scene-back') && slideBare(s);
+    }
+    var RUN_DEEP = {};
+    function runDeep(on) {
+        if (RUN_DEEP[on.el.id] != null) return RUN_DEEP[on.el.id];
+        var a = on.i, b = on.i, k, deep = false;
+        while (a > 0 && flatBack(slides[a - 1]) && Math.abs(slides[a - 1].t1 - slides[a].t0) < 0.08) a--;
+        while (b < slides.length - 1 && flatBack(slides[b + 1]) && Math.abs(slides[b + 1].t0 - slides[b].t1) < 0.08) b++;
+        for (k = a; k <= b && !deep; k++) deep = deepAlone(slides[k]);
+        for (k = a; k <= b; k++) RUN_DEEP[slides[k].el.id] = deep;
+        return deep;
+    }
 
     // Photos the user uploaded for a slide's photo spots. Each fills its spot
     // (cropped to the spot, never squashed), comes into focus over about a

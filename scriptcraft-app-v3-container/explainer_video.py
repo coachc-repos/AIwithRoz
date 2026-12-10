@@ -12895,7 +12895,7 @@ def join_host_windows(compiled: dict, ranges: list) -> dict:
     her slide's end, so she is still there while the next scene's effect plays. With the next scenes hidden,
     that tail lay inside the hidden stretch: the effect then turned from a black frame, and the grain an
     effect draws over the picture showed on the black as white specks. Each window cut by the start of a
-    hidden stretch gets its tail back after the stretch, with her footage going on from where it was cut.
+    hidden stretch gets its tail back after the stretch, as one held frame: the last one before the cut.
     The same object when there is nothing to add."""
     wins = list((compiled or {}).get("host_windows") or [])
     add = []
@@ -12914,8 +12914,13 @@ def join_host_windows(compiled: dict, ranges: list) -> dict:
                 b = max(b, float(nxt.get("t0") or 0) + float(nxt.get("fx_dur") or 0) + 0.1)
             if any(float(x.get("t0") or 0) < b and float(x.get("t1") or 0) > a for x in wins):
                 continue                             # (the scene after the stretch has her itself)
-            add.append({**w, "t0": round(a, 3), "t1": round(b, 3),
-                        "narr_lag": round(float(w.get("narr_lag") or 0) + float(h1) - float(h0), 3), "join": True})
+            # (her last frame before the cut, held: the words she went on to say are hidden, and with her
+            # footage running on she mouthed them under the next scene's narration. User, 2026-12-09: "you
+            # can see her talking to different words as the next scene begins to play")
+            # (narr_lag moved with the cut all the same: the check for missing footage reads the window by it)
+            add.append({**w, "t0": round(a, 3), "t1": round(b, 3), "join": True,
+                        "narr_lag": round(float(w.get("narr_lag") or 0) + float(h1) - float(h0), 3),
+                        "still": round(max(0.0, float(h0) - float(w.get("narr_lag") or 0) - 1.0 / FPS), 3)})
     if not add:
         return compiled
     return {**compiled, "host_windows": sorted(wins + add, key=lambda x: float(x.get("t0") or 0))}

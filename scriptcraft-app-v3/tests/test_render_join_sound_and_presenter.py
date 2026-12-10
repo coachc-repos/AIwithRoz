@@ -82,7 +82,7 @@ def test_presenter():
     a, b = add
     assert a["t0"] == 164.296 and abs(a["t1"] - (164.296 + 1.33 + 0.1)) < 0.002 and a["layout"] == "full"
     # Her footage goes on from where it was cut: the same footage second at the start of the tail.
-    assert abs((a["t0"] - a["narr_lag"]) - (141.136 - 75.586)) < 0.002
+    assert abs(a["still"] - (141.136 - 75.586 - 1 / 30)) < 0.002, "her last frame before the cut, held"
     assert b["t0"] == 308.726 and abs(b["t1"] - (308.706 + 1.61 + 0.1)) < 0.002
     assert len(comp["host_windows"]) == 4, "the compiled video itself is not changed"
     assert xv.join_host_windows(comp, []) is comp and xv.join_host_windows({"slides": []}, cut)["slides"] == []
@@ -114,6 +114,7 @@ def test_old_slide_stays():
     assert "(s.newSlide || (s.jn != null && t >= s.jn - 0.06) ? 1 : hostGapFade(t))" in rt, "her area stays open"
     assert "(fx.out.jn != null ? fx.out.t1 : fx.inn.t0) - 0.002" in s3, "a 3D scene's still is from its own end"
     assert "box, 'dark');    // paper tooth" in fx and "function darkGrain()" in fx, "no light specks from the ink wipe"
+    assert "deep: runDeep(on)" in rt and "function runDeep(on)" in rt, "one backdrop darkness per run of flat slides"
     print("ok: the slide before a hidden stretch stays under the next effect")
 
 
