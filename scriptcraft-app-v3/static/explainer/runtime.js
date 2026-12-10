@@ -1119,6 +1119,14 @@
                  items: [], cams: [], prepped: false };
     });
     if (window.XVFx) XVFx.prepare(slides);
+    // Hidden scenes in a render (CFG.joins: each hidden stretch [from, to] on the video's clock). The last slide
+    // before a stretch is the old picture of the effect the scene after it comes in with: it stays, as it stood
+    // at its end, while that effect plays (s.jn: where the stretch ends). Without it the effect played over the
+    // bare backdrop or over black, and its grain showed there as static (user, 2026-12-09, of a 4K final).
+    (CFG.joins || []).forEach(function (j) {
+        slides.forEach(function (s) { if (Math.abs(s.t1 - (+j[0])) < 0.08) s.jn = +j[1]; });
+    });
+    function endsAt(s, x) { return Math.abs(s.t1 - x) < 0.08 || (s.jn != null && Math.abs(s.jn - x) < 0.08); }
     // The channel's photo in the channel card of the subscribe slide (in place of its initials).
     if (CFG.channel_photo) Array.prototype.forEach.call(document.querySelectorAll('#slides .sub-av'), function (e) {
         e.style.backgroundImage = 'url("' + CFG.channel_photo + '")';
@@ -2119,7 +2127,7 @@
             var v = BOOK_IN[k];
             if (t < v.t0 || t >= v.t0 + v.fxDur - 1e-4) continue;
             var out = null;
-            for (var i = 0; i < slides.length; i++) if (Math.abs(slides[i].t1 - v.t0) < 0.08) out = slides[i];
+            for (var i = 0; i < slides.length; i++) if (endsAt(slides[i], v.t0)) out = slides[i];
             if (!out) return null;                  // (nothing before it: it comes in from the dark as before)
             return { inn: v, out: out, p: (t - v.t0) / v.fxDur, style: v.fx, amp: v.fxAmp, dur: v.fxDur, seed: 'xv-' + v.key,
                      chapter: false, book: v.book };
@@ -2181,9 +2189,9 @@
         });
     }
     function slideTail(s) {
-        if (BOOKS.credibility && Math.abs(s.t1 - (+BOOKS.credibility.t0)) < 0.08) return (BOOKS.credibility.enter && +BOOKS.credibility.enter.dur) || 0;
-        if (BOOKS.intro && Math.abs(s.t1 - (+BOOKS.intro.t0)) < 0.08) return (BOOKS.intro.enter && +BOOKS.intro.enter.dur) || 0;
-        if (BOOKS.end && Math.abs(s.t1 - (+BOOKS.end.t0)) < 0.08) return (BOOKS.end.enter && +BOOKS.end.enter.dur) || 0;
+        if (BOOKS.credibility && endsAt(s, +BOOKS.credibility.t0)) return (BOOKS.credibility.enter && +BOOKS.credibility.enter.dur) || 0;
+        if (BOOKS.intro && endsAt(s, +BOOKS.intro.t0)) return (BOOKS.intro.enter && +BOOKS.intro.enter.dur) || 0;
+        if (BOOKS.end && endsAt(s, +BOOKS.end.t0)) return (BOOKS.end.enter && +BOOKS.end.enter.dur) || 0;
         var tr = MOVES && transitionOf(s) === 'push' ? TR_OUT : TR;
         return window.XVFx ? XVFx.tail(s, slides, tr) : (transitionOf(s) === 'cut' ? 0 : tr);
     }
@@ -2377,6 +2385,7 @@
             var s = slides[i];
             var tail = slideTail(s);
             if (t >= s.t0 && t < s.t1 + tail) vis.push(s);
+            else if (fx && s === fx.out && s.jn != null && t >= s.jn - 0.06) vis.push(s);     // (after a hidden stretch)
             else if (s.t0 > t + 1) break;
         }
         active.forEach(function (s) {
@@ -2484,7 +2493,7 @@
             }
             // Before a pause her area closes over her last word (hostGapFade); a new
             // slide's own presenter is the one speaking in that pause.
-            if (s.host) holes[s.host] = Math.max(holes[s.host] || 0, o * (s.newSlide ? 1 : hostGapFade(t)));
+            if (s.host) holes[s.host] = Math.max(holes[s.host] || 0, o * (s.newSlide || (s.jn != null && t >= s.jn - 0.06) ? 1 : hostGapFade(t)));
             s.el.style.zIndex = String(s.i + 1);
             for (var j = 0; j < s.items.length; j++) apply(s, s.items[j], t);
             photoMotion(s, t);

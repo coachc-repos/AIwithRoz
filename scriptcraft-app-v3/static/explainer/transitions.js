@@ -312,6 +312,21 @@
         grainTile = c;
         return c;
     }
+    // The same specks, the dark ones only: paper tooth. On a dark picture it does not show (the light specks
+    // of the full grain read there as static: user, 2026-12-09, of an ink wipe over a dark scene).
+    var darkGrainTile = null;
+    function darkGrain() {
+        if (darkGrainTile) return darkGrainTile;
+        var c = document.createElement('canvas');
+        c.width = 256; c.height = 256;
+        var g = c.getContext('2d');
+        g.drawImage(grain(), 0, 0);
+        var img = g.getImageData(0, 0, 256, 256), d = img.data;
+        for (var i = 0; i < d.length; i += 4) if (d[i] > 127) d[i + 3] = 0;
+        g.putImageData(img, 0, 0);
+        darkGrainTile = c;
+        return c;
+    }
     // Grain for light (the light leak): dense warm specks of every strength,
     // so a soft glow reads as exposed film, not a clean gradient.
     var lightGrainTile = null;
@@ -339,7 +354,7 @@
         if (grainScaled[key]) return grainScaled[key];
         var c = document.createElement('canvas');
         c.width = n; c.height = n;
-        c.getContext('2d').drawImage(kind === 'light' ? lightGrain() : grain(), 0, 0, n, n);
+        c.getContext('2d').drawImage(kind === 'light' ? lightGrain() : kind === 'dark' ? darkGrain() : grain(), 0, 0, n, n);
         grainScaled[key] = c;
         return c;
     }
@@ -1654,7 +1669,7 @@
                 ctx.stroke();
             }
         }
-        drawGrain(ctx, 0.25 * bell(p) * amp, 3, 1.25, box);    // paper tooth
+        drawGrain(ctx, 0.25 * bell(p) * amp, 3, 1.25, box, 'dark');    // paper tooth
     }
 
     // Film burn, over the pictures. From the hole outward the film is: a white-hot line at

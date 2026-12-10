@@ -98,8 +98,28 @@ def test_container_copy():
     print("ok: the container copy matches")
 
 
+def test_old_slide_stays():
+    """After a hidden stretch the page keeps the slide before it under the next scene's effect (2026-12-09: a
+    4K final showed three joins where the effect played over a bare backdrop or a dark frame, with static)."""
+    here = Path(__file__).resolve().parent.parent
+    py = (here / "explainer_video.py").read_text(encoding="utf-8")
+    rt = (here / "static/explainer/runtime.js").read_text(encoding="utf-8")
+    s3 = (here / "static/explainer/scene3d.js").read_text(encoding="utf-8")
+    fx = (here / "static/explainer/transitions.js").read_text(encoding="utf-8")
+    assert 'seen = {**seen, "joins": [list(x) for x in cut]}' in py, "the render tells the page the hidden stretches"
+    assert '"joins": [[round(float(a), 3), round(float(b), 3)] for a, b in compiled.get("joins") or []]' in py
+    assert "(CFG.joins || []).forEach" in rt and "s.jn = +j[1]" in rt, "the page marks the slide before a stretch"
+    assert "fx && s === fx.out && s.jn != null && t >= s.jn - 0.06" in rt, "that slide shows as the effect's old side"
+    assert "if (endsAt(slides[i], v.t0)) out = slides[i];" in rt, "the end clip's effect finds it too"
+    assert "(s.newSlide || (s.jn != null && t >= s.jn - 0.06) ? 1 : hostGapFade(t))" in rt, "her area stays open"
+    assert "(fx.out.jn != null ? fx.out.t1 : fx.inn.t0) - 0.002" in s3, "a 3D scene's still is from its own end"
+    assert "box, 'dark');    // paper tooth" in fx and "function darkGrain()" in fx, "no light specks from the ink wipe"
+    print("ok: the slide before a hidden stretch stays under the next effect")
+
+
 if __name__ == "__main__":
     test_sound()
     test_presenter()
+    test_old_slide_stays()
     test_container_copy()
     print("ALL OK")

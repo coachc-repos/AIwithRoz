@@ -10326,6 +10326,9 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
                       "demos": demos or [],
                       "cinema": cinema,
                       "fx_keep": sorted(fx_keep),
+                      # (a render with hidden scenes: each hidden stretch, so the slide before it stays under the
+                      # effect of the scene after it)
+                      "joins": [[round(float(a), 3), round(float(b), 3)] for a, b in compiled.get("joins") or []],
                       # 🎬 the free 3D scenes that play: [{id, t0, t1, box?}] (the runtime draws them with XVFree)
                       "free": free_list,
                       "grain": compiled.get("grain") or [],
@@ -13110,6 +13113,8 @@ def render(project: Project, kind: str, cancel, status, log, start: float = 0.0,
     seen = visible_compiled(compiled, hidden)
     cut = hidden_ranges(compiled, hidden)
     seen = join_host_windows(seen, cut)             # (the presenter under a scene that comes in after a hidden one)
+    if cut:
+        seen = {**seen, "joins": [list(x) for x in cut]}     # (the page keeps the slide before each stretch under the next effect)
     page = write_page(project, seen, "render", f"render_v{n:03d}.html")
     files, levels = [], None
     t_start = time.time()

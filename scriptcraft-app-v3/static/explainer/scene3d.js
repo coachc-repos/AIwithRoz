@@ -6695,7 +6695,8 @@
             var key = fx.inn.t0.toFixed(3);
             if (o.key !== key || !o.ok) {
                 o.ctx.setTransform(bg.width / 1920, 0, 0, bg.width / 1920, 0, 0);
-                var tOld = fx.inn.t0 - 0.002, cOld = cinemaAt(tOld);
+                // (after a hidden stretch in a render the old scene ended where the stretch began: runtime.js, s.jn)
+                var tOld = (fx.out.jn != null ? fx.out.t1 : fx.inn.t0) - 0.002, cOld = cinemaAt(tOld);
                 if (cOld) paintCinema(o.ctx, tOld, cOld); else paintStage(o.ctx, tOld, true);
                 o.key = key;
                 o.ok = TEX_PENDING === 0;          // (a picture still loading: taken again next frame)
