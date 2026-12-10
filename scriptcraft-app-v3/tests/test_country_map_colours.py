@@ -7,10 +7,15 @@ The app colours the map model itself (scene3d.js mapTint), so models already mad
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
+
+os.environ.setdefault("SCRIPT_ARTIFACTS_BLOB_CONTAINER", "")
+os.environ["SCRIPTCRAFT_CHANNEL_DIR"] = tempfile.mkdtemp(prefix="xv-channel-")
 
 ROOT = Path(__file__).resolve().parents[2]
 APPS = ("scriptcraft-app-v3", "scriptcraft-app-v3-container")
@@ -23,7 +28,37 @@ def tints(js: str, objs: list) -> list:
     return json.loads(subprocess.run(["node", "-e", code], capture_output=True, text=True, check=True).stdout)
 
 
+def check_reworded_map() -> None:
+    """A map described in other words (a Revise note made it "solid red") is the map already made for that
+    country, not a stand-in box (user, 2026-12-10: "there is a pink box in the viewer ... it should be red
+    country shape not box"). No new model is asked for."""
+    sys.path.insert(0, str(ROOT / APPS[0]))
+    import explainer_models3d as m3d
+    first = MAP.format("China")
+    assert m3d.map_country(first) == "China" and m3d.map_country("a server rack") == ""
+    assert m3d.map_country("a thick flat cut-out map in the true outline shape of the United States, blue") == "United States"
+    assert m3d.load(first) is None
+    lib = m3d.library_dir()
+    lib.mkdir(parents=True, exist_ok=True)
+    key = m3d.key_of(first)
+    m3d._mesh_path(key).write_text("{}", encoding="utf-8")
+    (lib / f"{key}.json").write_text(json.dumps({"name": "China", "asked": first, "mesh": key, "made": 5}), encoding="utf-8")
+    again = "a thick flat cut-out map in the true outline shape of China, solid red, standing upright facing forward"
+    assert m3d.key_of(again) != key
+    got = m3d.load(again)
+    assert got and got["mesh"] == key, got
+    objs = [{"kind": "model", "text": again}]
+    assert m3d.models_for(objs)[m3d.key_of(again)]["mesh"] == key
+    assert m3d.load(MAP.format("France")) is None and m3d.load("a red box") is None       # another country, another thing
+    assert m3d.load("a thick flat cut-out map in the true outline shape of Chinatown, red") is None
+    for app in APPS:
+        py = (ROOT / app / "explainer_models3d.py").read_text(encoding="utf-8")
+        assert "def _map_sibling(name: str)" in py and "return _map_sibling(name)" in py, app
+    print("ok    a country map described in other words uses the map already made for that country")
+
+
 def main() -> None:
+    check_reworded_map()
     for app in APPS:
         js = (ROOT / app / "static" / "explainer" / "scene3d.js").read_text(encoding="utf-8")
         assert "var tint = mapTint(o);" in js and "color: tint ? srgb(tint) : tex ? 0xffffff" in js, app

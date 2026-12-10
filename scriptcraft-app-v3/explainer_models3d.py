@@ -185,13 +185,49 @@ def clean_model(m: dict, name: str = "") -> dict:
             "parts": parts, "meshes": meshes}
 
 
+_MAP_RE = re.compile(r"\bmap\b[^,.]*?\b(?:shape|outline) of\s+(?:the\s+)?([^,.]+)", re.I)
+
+
+def map_country(name: str) -> str:
+    """The country a model's description is a map of ("... cut-out map in the true outline shape of China,
+    solid red ..." gives "China"), or ""."""
+    m = _MAP_RE.search(str(name or ""))
+    return m.group(1).strip() if m else ""
+
+
+def _map_sibling(name: str) -> Optional[dict]:
+    """A country's map that is already made, whatever words asked for it (user, 2026-12-10: after a Revise
+    note reworded the map's description, "there is a pink box in the viewer ... it should be red country
+    shape not box"). The library names a model by its exact description, so "solid red" was a new thing
+    with no model; a country has one outline, and the app colours it. The newest one with a mesh wins."""
+    country = key_of(map_country(name))
+    if not country:
+        return None
+    pat = re.compile(r"(^|-)map-.*(shape|outline)-of-(the-)?" + re.escape(country) + r"(-|$)")
+    best = None
+    try:
+        files = [p for p in library_dir().glob("*.json") if not p.name.endswith(".mesh.json") and pat.search(p.stem)]
+    except OSError:
+        return None
+    for p in files:
+        try:
+            d = json.loads(p.read_text(encoding="utf-8"))
+        except Exception:  # noqa: BLE001
+            continue
+        if isinstance(d, dict) and d.get("mesh") and _mesh_path(d["mesh"]).is_file():
+            if best is None or float(d.get("made") or 0) > float(best.get("made") or 0):
+                best = d
+    return best
+
+
 def _record(name: str) -> Optional[dict]:
-    """The library's record of `name` as saved (a part model, a Meshy mesh, a Meshy failure)."""
+    """The library's record of `name` as saved (a part model, a Meshy mesh, a Meshy failure). A country's
+    map with no record of its own under these words: the map of that country already made."""
     try:
         d = json.loads(_path(name).read_text(encoding="utf-8"))
         return d if isinstance(d, dict) else None
     except Exception:  # noqa: BLE001
-        return None
+        return _map_sibling(name)
 
 
 def load(name: str) -> Optional[dict]:
