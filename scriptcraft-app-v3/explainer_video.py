@@ -4116,7 +4116,14 @@ def build_paused_mux_cmd(video: Path, narration: Path, out: Path, clock: dict, c
     cover any of it.
     """
     total = float(clock.get("total") or 0)
-    inputs = ["-i", str(video), "-i", str(narration)]
+    # The narration is read from where this stretch's first piece starts, not skipped to inside the mix (user,
+    # 2026-12-09: a 4K final had 74 s with no sound). A part of a render with hidden scenes began with a new
+    # slide's own voice, and its narration came in 6 s later from 153 s into the file: the mixer's first input
+    # had nothing while ffmpeg read up to there, the sound's timestamps went backward and the part was written
+    # with 0.03 s of sound. The join then filled the part with silence.
+    narr_pieces = [x for x in clock.get("pieces") or [] if x.get("kind") == "narr"]
+    seek = max(0.0, min([float(x["narr0"]) for x in narr_pieces] or [0.0]))
+    inputs = ["-i", str(video)] + (["-ss", f"{seek:.3f}"] if seek > 0.0005 else []) + ["-i", str(narration)]
     audible = []
     for c in clips or []:
         mode = c.get("audio") if c.get("audio") in BOOKEND_AUDIO or c.get("audio") in ("clip", "mix", "mute") else "mute"
@@ -4129,7 +4136,7 @@ def build_paused_mux_cmd(video: Path, narration: Path, out: Path, clock: dict, c
             continue
         lab = f"n{i}"
         delay = int(round(float(piece["wall0"]) * 1000))
-        n0, n1 = float(piece["narr0"]), float(piece["narr1"])
+        n0, n1 = float(piece["narr0"]) - seek, float(piece["narr1"]) - seek
         # Where the narration stops for a bookend or a video slide, and where
         # it goes on: a few milliseconds of fade so the edge cannot click.
         edges = ""
@@ -12879,6 +12886,38 @@ def visible_compiled(compiled: dict, hidden: Optional[list]) -> dict:
     return {**compiled, "slides": [m for m in compiled["slides"] if str(m.get("id")) not in want], "html": html}
 
 
+def join_host_windows(compiled: dict, ranges: list) -> dict:
+    """The presenter stays under her slide while the scene after a hidden stretch comes in (user, 2026-12-09,
+    of a 4K final: "the transitions are adding static and noisy artifacts"). Her window runs a little past
+    her slide's end, so she is still there while the next scene's effect plays. With the next scenes hidden,
+    that tail lay inside the hidden stretch: the effect then turned from a black frame, and the grain an
+    effect draws over the picture showed on the black as white specks. Each window cut by the start of a
+    hidden stretch gets its tail back after the stretch, with her footage going on from where it was cut.
+    The same object when there is nothing to add."""
+    wins = list((compiled or {}).get("host_windows") or [])
+    add = []
+    for h0, h1 in ranges or []:
+        for w in wins:
+            if w.get("pending") or w.get("still") is not None:
+                continue
+            t0, t1 = float(w.get("t0") or 0), float(w.get("t1") or 0)
+            if not (t0 < h0 - 0.2 and h0 - 0.02 <= t1 <= h1 + 0.02) or t1 - h0 < 0.04:
+                continue
+            a, b = float(h1), float(h1) + (t1 - float(h0))
+            # (to the end of the effect the scene after the stretch comes in with, when that is longer)
+            nxt = next((m for m in sorted((compiled or {}).get("slides") or [], key=lambda m: float(m.get("t0") or 0))
+                        if float(m.get("t0") or 0) >= float(h1) - QUIET_REACH - 0.06), None)
+            if nxt is not None and float(nxt.get("t0") or 0) <= float(h1) + 0.06:
+                b = max(b, float(nxt.get("t0") or 0) + float(nxt.get("fx_dur") or 0) + 0.1)
+            if any(float(x.get("t0") or 0) < b and float(x.get("t1") or 0) > a for x in wins):
+                continue                             # (the scene after the stretch has her itself)
+            add.append({**w, "t0": round(a, 3), "t1": round(b, 3),
+                        "narr_lag": round(float(w.get("narr_lag") or 0) + float(h1) - float(h0), 3), "join": True})
+    if not add:
+        return compiled
+    return {**compiled, "host_windows": sorted(wins + add, key=lambda x: float(x.get("t0") or 0))}
+
+
 def _video_fingerprint(path: Path) -> str:
     """What two parts must share to be joined without encoding the picture again: the codec, its own header
     (the parameter sets), the size, the pixel format and the frame rate. "" when it cannot be read."""
@@ -13070,6 +13109,7 @@ def render(project: Project, kind: str, cancel, status, log, start: float = 0.0,
     hidden = hidden_slides_of(project.data)
     seen = visible_compiled(compiled, hidden)
     cut = hidden_ranges(compiled, hidden)
+    seen = join_host_windows(seen, cut)             # (the presenter under a scene that comes in after a hidden one)
     page = write_page(project, seen, "render", f"render_v{n:03d}.html")
     files, levels = [], None
     t_start = time.time()
@@ -13089,7 +13129,7 @@ def render(project: Project, kind: str, cancel, status, log, start: float = 0.0,
         out = project.dir / "renders" / f"sample_v{n:03d}_{int(a) // 60:02d}m{int(a) % 60:02d}s_{stamp}.mp4"
         log(f"\U0001f39e\ufe0f Sample clip {fmt_secs(a)}\u2013{fmt_secs(b)} of version {n} (1080p{left_out})\u2026")
         render_spans(project, page, spans, scale=1, crf=18, out=out, status=status,
-                     cancel=cancel, label="Sample clip", host=project.host_plan(compiled, 1))
+                     cancel=cancel, label="Sample clip", host=project.host_plan(seen, 1))
         files.append({"kind": "sample", "path": str(out.relative_to(project.dir)),
                       "seconds": round(sum(y - x for x, y in spans), 2)})
     elif kind == "slide":
@@ -13122,7 +13162,7 @@ def render(project: Project, kind: str, cancel, status, log, start: float = 0.0,
         out = project.dir / "renders" / f"{safe}_review_1080p_v{n:03d}_{stamp}.mp4"
         log(f"\U0001f4fc 1080p review cut of version {n} ({fmt_secs(total)}{', test clip' if test else ''}{left_out})\u2026")
         render_spans(project, page, visible_spans(compiled, hidden, first, last), scale=1, crf=17, out=out,
-                     status=status, cancel=cancel, label="1080p review", host=project.host_plan(compiled, 1))
+                     status=status, cancel=cancel, label="1080p review", host=project.host_plan(seen, 1))
         files.append({"kind": "review", "path": str(out.relative_to(project.dir)), "seconds": total})
     elif kind == "final":
         gone = {str(m.get("id")) for m in compiled["slides"]} - {str(m.get("id")) for m in seen["slides"]}
@@ -13138,7 +13178,7 @@ def render(project: Project, kind: str, cancel, status, log, start: float = 0.0,
         log(f"\U0001f3ac 4K {'test' if test else 'final'} of version {n} ({fmt_secs(total)}, 3840x2160, 30 fps{left_out})\u2026")
         render_spans(project, page, visible_spans(compiled, hidden, first, last), scale=2, crf=16, out=out,
                      status=status, cancel=cancel, label="4K test" if test else "4K final",
-                     progress_span=(0.0, 0.86), host=project.host_plan(compiled, 2))
+                     progress_span=(0.0, 0.86), host=project.host_plan(seen, 2))
         files.append({"kind": "final", "path": str(out.relative_to(project.dir)), "seconds": total})
         status("phone", "Making the 720p phone copy\u2026", 0.88)
         phone = phone_copy(out, final_dir / f"{safe}_explainer_720p_phone_v{n:03d}_{stamp}.mp4")
