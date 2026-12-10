@@ -1136,10 +1136,44 @@
     // when the frame is a 3D scene, the movie screen, a full-frame presenter or no slide at all. `deep` says
     // the slide fills the frame and some of its words lie straight on the background (no card behind them):
     // the backdrop is then much darker, so those words read as they did on the dark face.
+    // 🪟 Glass panels (user, 2026-12-10): on a dark deck the panel colours are see-through (design.css
+    // body.glass) and each outermost panel of a slide frosts what is behind it. A panel is anything whose
+    // background is one of the two panel colours: the app's cards and chips, and a slide's own boxes.
+    var GLASS = false, GLASS_BG = null, GLASSED = {};
+    (function () {
+        var m = String(CFG.surface || '#090c12').match(/^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i);
+        var lum = m ? (0.299 * parseInt(m[1], 16) + 0.587 * parseInt(m[2], 16) + 0.114 * parseInt(m[3], 16)) / 255 : 0;
+        GLASS = CFG.glass !== false && lum < 0.4 && !!document.body;     // (a light deck keeps its solid cards)
+        if (GLASS) document.body.classList.add('glass');
+    })();
+    function glassMark(s) {
+        if (!GLASS || GLASSED[s.el.id]) return;
+        GLASSED[s.el.id] = 1;
+        if (!GLASS_BG) {
+            GLASS_BG = {};
+            ['--panel', '--panel-2'].forEach(function (v) {
+                var probe = document.createElement('div');
+                probe.style.cssText = 'position:absolute; visibility:hidden; background:var(' + v + ')';
+                document.body.appendChild(probe);
+                GLASS_BG[getComputedStyle(probe).backgroundColor] = 1;
+                document.body.removeChild(probe);
+            });
+        }
+        var all = s.el.querySelectorAll('*');
+        for (var i = 0; i < all.length; i++) {
+            var e = all[i];
+            if (e.ownerSVGElement || /^(svg|style|script)$/i.test(e.tagName)) continue;
+            if (!GLASS_BG[getComputedStyle(e).backgroundColor]) continue;
+            if (e.parentElement && e.parentElement.closest('.xv-glass')) continue;       // inside a panel: its blur serves
+            e.classList.add('xv-glass');
+        }
+    }
+    window.__xvGlass = function () { return GLASS; };
     var BARE = {};
     function slideBare(s) {
         var id = s.el.id;
         if (BARE[id] != null) return BARE[id];
+        glassMark(s);
         var bare = false, n = 0;
         var walker = document.createTreeWalker(s.el, NodeFilter.SHOW_TEXT, null);
         while (!bare && n < 400 && walker.nextNode()) {
@@ -1153,6 +1187,7 @@
                 var m = (cs.backgroundColor || '').match(/rgba?\(([^)]+)\)/);
                 var alpha = m ? (m[1].split(',')[3] === undefined ? 1 : +m[1].split(',')[3]) : 0;
                 if (alpha > 0.5 || (cs.backgroundImage && cs.backgroundImage !== 'none')) { backed = true; break; }
+                if (a.classList.contains('xv-glass')) { backed = true; break; }      // (words on a glass panel are on a panel)
             }
             if (!backed) bare = true;
         }
@@ -1563,6 +1598,7 @@
         if (s.prepped) return;
         s.prepped = true;
         var el = s.el;
+        glassMark(s);
         refitWrap(s);
         s.pieces = piecesOf(el);
         // Staggered containers hand their animation to their children.

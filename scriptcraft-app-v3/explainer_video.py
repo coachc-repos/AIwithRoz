@@ -4781,6 +4781,13 @@ def set_slide_grain(project: "Project", ids: list, level: str) -> dict:
     return cur
 
 
+def glass_on(data: Optional[dict]) -> bool:
+    """🪟 Glass panels (user, 2026-12-10: "a more semi transparent (glassy) look to graphics on slides and
+    even 2D scenes"): cards, chips and labels let what is behind them show through, frosted. On unless the
+    project turns it off ("glass": false)."""
+    return (data or {}).get("glass", True) is not False
+
+
 def slide_sfx_off_of(data: Optional[dict]) -> list:
     """The slides whose click sounds the user turned off (user, 2026-12-09: Revise was asked to "remove the
     sound effects for this slide" and had no way to: "revise with claude rarely works e.g. ... no sound
@@ -10389,6 +10396,8 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
                       "free": free_list,
                       "grain": compiled.get("grain") or [],
                       "sfx_off": compiled.get("sfx_off") or [],
+                      # 🪟 glass panels: cards, chips and labels are see-through and frosted (off: solid, as before)
+                      "glass": compiled.get("glass", True) is not False,
                       # (the channel card on the subscribe slide shows the channel's photo; the runtime lays it in)
                       **({"channel_photo": channel_photo_uri()} if 'class="sub-av"' in (compiled.get("html") or "")
                          and channel_photo_uri() else {}),
@@ -11469,7 +11478,7 @@ class Project:
                           self.data.get("slide_fx") or {}, self.data.get("gap_fx") or {},
                           books, end_card_key, media_key, article_key, self.data.get("host_picks") or {},
                           inserts_of(self.data), spot_key, bool(self.data.get("subscribe_off")),
-                          self.data.get("credibility") or {}, chan_books],
+                          self.data.get("credibility") or {}, chan_books, glass_on(self.data)],
                          sort_keys=True, default=str)
         with self.lock:
             if self._compiled and self._compiled[0] == key:
@@ -11539,6 +11548,7 @@ class Project:
         out["grain"] = spans
         # Slides with their click sounds off: [{id, t0, t1}] (the page leaves those moments out of its list,
         # so the preview and every render are silent there).
+        out["glass"] = glass_on(self.data)
         out["sfx_off"] = [{"id": m["id"], "t0": round(float(m.get("t0") or 0), 3), "t1": round(float(m.get("t1") or 0), 3)}
                           for m in out.get("slides") or [] if m.get("id") in quiet]
         with self.lock:

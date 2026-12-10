@@ -12708,6 +12708,7 @@ def _xv_state(p) -> dict:
         "transition_mode": _xv.transition_mode_key(None, d.get("transition_mode")),
         "comprehension": _xv.comprehension_on(None, d.get("comprehension", True)),
         "sfx": d.get("sfx", True) is not False,
+        "glass": _xv.glass_on(d),
         "typing_sound": _xv_typing_public(),
         "gap_fx": _xv.normalize_gaps(d.get("gap_fx")),
         "slide_fx": {k: _xv.slide_fx_key(v) for k, v in (d.get("slide_fx") or {}).items()
@@ -16083,6 +16084,13 @@ def explainer_transitions(pid):
             p.data["comprehension"] = _xv.comprehension_on(data.get("comprehension"), True)
         p.save()
         logger.info(f"Explainer {pid}: comprehension {'on' if p.data['comprehension'] else 'off'}")
+        if not any(k in data for k in ("mode", "from", "fx", "dur", "sfx", "glass")):
+            return jsonify({"success": True, **_xv_state(p)})
+    if "glass" in data:       # 🪟 glass panels on slides and 2D scenes
+        with p.lock:
+            p.data["glass"] = data.get("glass") not in (False, "false", 0, "0", None)
+        p.save()
+        logger.info(f"🪟 Explainer {pid}: glass panels {'on' if p.data['glass'] else 'off'}")
         if not any(k in data for k in ("mode", "from", "fx", "dur", "sfx")):
             return jsonify({"success": True, **_xv_state(p)})
     if "sfx" in data:         # click sounds on checkmarks and list items
