@@ -3763,8 +3763,39 @@
             made.g.add(m);
         } catch (e) { /* the thing shows without it */ }
     }
+    // A country's map has a colour, never white (user, 2026-12-10: "make all of the country shapes colored
+    // instead of white. for bad countries like China make it red for european countries use green or blue").
+    // The model of a map comes back from Meshy near white whatever colour was asked for, so the app colours
+    // it: the object's own colour when it has one that is not white or grey, else by the country: red for the
+    // story's rival states, green or blue for Europe (the same country always the same one), blue for the
+    // United States, and one of four other colours for the rest.
+    var MAP_RED = /\b(china|prc|russia|north korea|dprk|iran|belarus)\b/i;
+    var MAP_EUROPE = /\b(europe|european union|eu|uk|united kingdom|britain|england|scotland|wales|ireland|france|germany|spain|portugal|italy|netherlands|holland|belgium|luxembourg|switzerland|austria|denmark|norway|sweden|finland|iceland|poland|czechia|czech republic|slovakia|hungary|romania|bulgaria|greece|croatia|slovenia|serbia|estonia|latvia|lithuania|ukraine|malta|cyprus)\b/i;
+    var MAP_OTHER = ['#f5a623', '#14b8a6', '#a855f7', '#e879a6'];
+    function mapCountry(o) {
+        if (!o || o.kind !== 'model') return '';
+        var m = String(o.text || '').match(/\bmap\b[^,.]*?\b(?:shape|outline) of\s+(?:the\s+)?([^,.]+)/i);
+        return m ? m[1].trim() : '';
+    }
+    function mapTint(o) {
+        var name = mapCountry(o);
+        if (!name) return '';
+        var c = String(o.color || '').match(/^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i);
+        if (c) {
+            var r = parseInt(c[1], 16), g = parseInt(c[2], 16), b = parseInt(c[3], 16);
+            if (Math.max(r, g, b) - Math.min(r, g, b) > 40) return '#' + c[1] + c[2] + c[3];       // a real colour: keep it
+        }
+        var h = 0, key = name.toLowerCase();
+        for (var i = 0; i < key.length; i++) h = (h * 31 + key.charCodeAt(i)) >>> 0;
+        if (MAP_RED.test(name)) return '#e5484d';
+        if (MAP_EUROPE.test(name)) return h % 2 ? '#3cc878' : '#4c8dff';
+        if (/\b(united states|usa|u\.s\.|us|america)\b/i.test(name)) return '#4c8dff';
+        return MAP_OTHER[h % MAP_OTHER.length];
+    }
+    window.__s3dMapTint = mapTint;
     function buildMesh(m, o) {
         var data = MESHES[m.mesh];
+        var tint = mapTint(o);
         if (!data || !data.prims || !data.prims.length || !data.box) return null;
         var g = new T.Group(), body = new T.Group();
         g.add(body);
@@ -3780,8 +3811,9 @@
                     nmap.flipY = false;
                 }
             }
+            // (a map: its colour over the model's own near-white texture, so the shading of its edges stays)
             var material = new T.MeshStandardMaterial({
-                color: tex ? 0xffffff : srgb(p.color || '#cfcfcf'), map: tex,
+                color: tint ? srgb(tint) : tex ? 0xffffff : srgb(p.color || '#cfcfcf'), map: tex,
                 metalness: +p.metal || 0, roughness: p.rough == null ? 0.7 : +p.rough,
                 side: p.two ? T.DoubleSide : T.FrontSide
             });
