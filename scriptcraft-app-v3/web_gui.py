@@ -12662,6 +12662,103 @@ def _xv_insert_targets(p) -> list:
         return []
 
 
+def _xv_broll_state(p) -> dict:
+    import explainer_broll as _xbr
+    try:
+        quote_title = urllib.parse.quote(p.data.get("title") or "")
+
+        def url_of(rel):
+            try:
+                stamp = int((p.dir / rel).stat().st_mtime)
+            except OSError:
+                stamp = 0
+            return f"/api/explainer/{p.id}/file?title={quote_title}&path={urllib.parse.quote(rel)}&v={stamp}"
+        comp = p.compile()
+        taken = _xv.media_ids_of(p.data)
+        st = _xbr.public_state(p, comp, url_of)
+        st["can"] = [s for s in st["can"] if s not in taken]
+        st["picks"] = [s for s in st["picks"] if s not in taken]
+        return st
+    except Exception as e:  # noqa: BLE001 - a video with no build yet has no slides
+        return {"on": _xbr.broll_on(p.data), "slides": {}, "prompts": {}, "can": [], "picks": []}
+
+
+@app.route("/api/explainer/<pid>/broll", methods=["POST"])
+def explainer_broll(pid):
+    """🎥 B-roll backgrounds: a real-world video behind a flat slide's graphics. Actions: on (the switch),
+    prompt (what a slide's video shows), remove, make (one Grok clip per slide: paid, only on this press),
+    and a file upload (form: title, slide, file): your own video, no generation."""
+    import explainer_broll as _xbr
+    up = request.files.get("file") if request.files else None
+    data = request.form.to_dict() if up is not None else (request.get_json(silent=True) or {})
+    p = _xv_project((data.get("title") or "").strip(), pid)
+    if p is None:
+        return jsonify({"success": False, "error": "Project not found."}), 404
+    if _xv.job_status(pid).get("status") == "running":
+        return jsonify({"success": False, "error": "Wait for the running job to finish."}), 409
+    try:
+        comp = p.compile()
+    except Exception as e:  # noqa: BLE001
+        return jsonify({"success": False, "error": "Build the video first."}), 400
+    by = {str(m.get("id")): m for m in comp.get("slides") or []}
+    taken = _xv.media_ids_of(p.data)
+    action = "upload" if up is not None else (data.get("action") or "").strip()
+    try:
+        if action == "on":
+            _xbr.set_on(p, data.get("on") not in (False, "false", 0, "0", None))
+            logger.info(f"🎥 Explainer {pid}: b-roll backgrounds {'on' if _xbr.broll_on(p.data) else 'off'}")
+        elif action == "prompt":
+            _xbr.set_prompt(p, str(data.get("slide") or ""), str(data.get("prompt") or ""))
+        elif action == "remove":
+            _xbr.remove(p, str(data.get("slide") or ""))
+        elif action == "upload":
+            sid = str(data.get("slide") or "")
+            m = by.get(sid)
+            if not m or not _xbr.can_take(m, taken):
+                return jsonify({"success": False, "error": "That slide cannot take a video background."}), 400
+            if not up.filename:
+                return jsonify({"success": False, "error": "Choose a video file."}), 400
+            _xv.require_ffmpeg()
+            raw = p.dir / "working" / "media" / f"br_up_{uuid.uuid4().hex[:8]}{Path(up.filename).suffix.lower()[:6] or '.mp4'}"
+            raw.parent.mkdir(parents=True, exist_ok=True)
+            up.save(str(raw))
+            try:
+                _xbr.build_background(p, sid, raw, need=float(m["t1"]) - float(m["t0"]), source="upload")
+            finally:
+                try:
+                    raw.unlink()
+                except OSError:
+                    pass
+            _xv_log(f"🎥 B-roll background on {sid}: your video")
+        elif action == "make":
+            ids = [str(s) for s in (data.get("slides") or []) if str(s) in by and _xbr.can_take(by[str(s)], taken)]
+            if not ids:
+                return jsonify({"success": False, "error": "None of those slides can take a video background."}), 400
+            key = _env_key("XAI_API_KEY")
+            if not key:
+                return jsonify({"success": False, "error": "There is no xAI (Grok) key. Add it under API keys."}), 400
+            shots = {str(k): str(v) for k, v in (data.get("shots") or {}).items() if str(v or "").strip()}
+            client = _get_anthropic_client(timeout=180.0)
+            title = p.data.get("title") or ""
+            writer = (lambda items: _xbr.write_shots(client, title=title, items=items)) if client is not None else None
+
+            def job(proj, cancel, status):
+                res = _xbr.make(proj, ids, shots=shots, writer=writer, api_key=key, cancel=cancel, status=status)
+                for sid, why in (res.get("failed") or {}).items():
+                    _xv_log(f"⚠️ B-roll for {sid} was not made: {why[:200]}")
+                n = len(res.get("made") or [])
+                return {"message": f"🎥 {n} b-roll background(s) made" + (f", {len(res['failed'])} not made" if res.get("failed") else ""), **res}
+
+            if not _xv.start_job(p, "broll", job, _xv_log):
+                return jsonify({"success": False, "error": "Something is already running for this video."}), 409
+            _xv_log(f"🎥 B-roll: making {len(ids)} background(s) with Grok ({', '.join(ids)})")
+        else:
+            return jsonify({"success": False, "error": "Unknown action."}), 400
+    except (_xbr.BrollError, _xv.YoutubeError) as e:
+        return jsonify({"success": False, "error": str(e)}), 400
+    return jsonify({"success": True, **_xv_state(p)})
+
+
 def _xv_state(p) -> dict:
     d = p.data
     try:   # the narration copy's version: the preview loads it again when it changes (a fix, a clean-up)
@@ -12685,6 +12782,8 @@ def _xv_state(p) -> dict:
         "slide_grain": _xv.slide_grain_of(d),
         # 🔊 The slides whose click sounds are off.
         "slide_sfx_off": _xv.slide_sfx_off_of(d),
+        # 🎥 B-roll backgrounds: on or off, the slides that have one, the ones that can, the app's picks.
+        "broll": _xv_broll_state(p),
         # 🎬 Free 3D scenes: {slide: {idea, on, made, cost, notes}} (the programs stay on the server)
         "free_scenes": {k: {"idea": v.get("idea") or "", "on": bool(v.get("on", True)), "made": v.get("made") or 0,
                             "cost": v.get("cost") or 0, "notes": list(v.get("notes") or [])[-3:]}
@@ -13056,6 +13155,7 @@ def explainer_preview(pid):
         books["credibility_audio"] = "clip"
     page = _xv.page_html(comp, mode="preview", title=p.data.get("title") or "Explainer", host=host,
                          clips=_xv.preview_clip_payloads(p, comp, _clip_url),
+                         broll_src={r["slide"]: _clip_url(r["file"]) for r in comp.get("broll") or []},
                          media_origin=origin, visual={"style": visual_style},
                          film_look=film_look, words=_xv.load_words(p), photos=_xv.photo_payloads(p),
                          articles=article_layer, emphasis=emphasis_layer,

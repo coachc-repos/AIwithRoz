@@ -4677,6 +4677,9 @@
                                 </select>
                                 <label title="A sound for each kind of content as it comes in: a click on a checkmark, a tick on a list row, a lighter tick on a sub-item, a tock on a numbered row, a thud on a big figure, a pop on a label, a rise on a chart bar, two notes on a quote. Nothing sounds while a slide is still coming in (in the preview and the render)" style="display:flex; align-items:center; gap:4px; font-size:0.75em; color:#94a3b8; cursor:pointer;"><input type="checkbox" id="xvSfx" checked onchange="xvSfxToggle(this.checked)"> 🔊 Click sounds</label>
                                 <label title="Cards, chips and labels on slides and 2D scenes are see-through and frosted, so the scene or video behind them shows through (in the preview and the render). Off: solid panels." style="display:flex; align-items:center; gap:4px; font-size:0.75em; color:#94a3b8; cursor:pointer;"><input type="checkbox" id="xvGlass" checked onchange="xvGlassToggle(this.checked)"> 🪟 Glass panels</label>
+                                <label title="A real-world video behind the graphics of some flat slides, like a documentary. The app proposes the slides (about one in six, never two in a row); nothing is made until you press Make b-roll. Off: the slides play without their videos (the videos are kept)." style="display:flex; align-items:center; gap:4px; font-size:0.75em; color:#94a3b8; cursor:pointer;"><input type="checkbox" id="xvBrollOn" checked onchange="xvBrollToggle(this.checked)"> 🎥 B-roll backgrounds</label>
+                                <input type="file" id="xvBrollFile" accept="video/*,.mp4,.mov,.m4v,.webm,.mkv" style="display:none;" onchange="xvBrollUpload(this)">
+                                <button class="xv-btn small" type="button" id="xvBrollMake" style="display:none;" onclick="xvBrollMakeAll()" title="Make a b-roll background for each slide the app proposes: one Grok video per slide and one short Claude call that writes the shots. Paid, only on this press."></button>
                                 <label title="A term card the first time a concept is defined, and one bridge line on each chapter after the first" style="display:flex; align-items:center; gap:4px; font-size:0.75em; color:#94a3b8; cursor:pointer;"><input type="checkbox" id="xvComprehensionWork" checked onchange="xvComprehensionToggle(this.checked)"> Comprehension</label>
                                 <span id="xvTypingSound" style="display:flex; align-items:center; gap:6px; font-size:0.85em; color:#cbd5e1;"></span>
                                 <span id="xvChecking" style="font-size:0.72em; color:#64748b; align-self:center;"></span>
@@ -14252,7 +14255,7 @@ Thank you for watching!`;
                 const yclips = ((s.youtube || {}).clips || []).map(c => [c.id, c.slide, c.audio, c.place, c.file, c.start, c.end, c.status, c.volume_db || 0,
                                                                          ...(_xvZoomLiveOK(c) ? ['live'] : [+c.zoom || 1, (c.focus || []).join(',')])]);
                 const articlesKey = (s.articles || []).map(a => [a.id, a.slide, a.chosen, a.file, a.ocr, a.spot || '']);
-                const key = s.current + '|' + JSON.stringify([s.values, s.logo_choices, s.logos, s.span, s.visual_style, s.film_look, s.transition_mode, s.gap_fx, s.bookends, s.clock, yclips, articlesKey, s.emphasis, s.photos, _xvShownPictures(s), s.slide_spots, s.slide_sfx_off, s.inserts, s.host && [s.host.created, s.host.focus, s.host.sections], s.scenes3d && [s.scenes3d.ready, s.scenes3d.stale, s.scenes3d.picks, s.scenes3d.stamp], s.comprehension, s.credibility, (s.undo || {}).rev, (s.subscribe || {}).photo, s.slide_grain, s.hidden, s.free_scenes, s.glass]);
+                const key = s.current + '|' + JSON.stringify([s.values, s.logo_choices, s.logos, s.span, s.visual_style, s.film_look, s.transition_mode, s.gap_fx, s.bookends, s.clock, yclips, articlesKey, s.emphasis, s.photos, _xvShownPictures(s), s.slide_spots, s.slide_sfx_off, s.inserts, s.host && [s.host.created, s.host.focus, s.host.sections], s.scenes3d && [s.scenes3d.ready, s.scenes3d.stale, s.scenes3d.picks, s.scenes3d.stamp], s.comprehension, s.credibility, (s.undo || {}).rev, (s.subscribe || {}).photo, s.slide_grain, s.hidden, s.free_scenes, s.glass, s.broll && [s.broll.on, s.broll.slides]]);
                 if (key !== _xv.frameKey) {
                     _xv.frameKey = key;
                     _xvZoomFrameLoaded(s);
@@ -14313,6 +14316,14 @@ Thank you for watching!`;
             if (sfxBox) sfxBox.checked = s.sfx !== false;
             const glassBox = document.getElementById('xvGlass');
             if (glassBox && document.activeElement !== glassBox) glassBox.checked = s.glass !== false;
+            const br = s.broll || {}, brBox = document.getElementById('xvBrollOn'), brBtn = document.getElementById('xvBrollMake');
+            if (brBox && document.activeElement !== brBox) brBox.checked = br.on !== false;
+            if (brBtn) {
+                const n = br.on !== false ? (br.picks || []).length : 0;
+                brBtn.style.display = n ? '' : 'none';
+                brBtn.textContent = '🎥 Make b-roll (' + n + ')';
+                brBtn.disabled = (s.job || {}).status === 'running';
+            }
             const compBox = document.getElementById('xvComprehensionWork');
             if (compBox && document.activeElement !== compBox) compBox.checked = s.comprehension !== false;
             _xvTypingRender(s.typing_sound);
@@ -16949,7 +16960,7 @@ Thank you for watching!`;
                     + _xvInsertAddCell(m, running) + '</div>' + sentLine
                     + (_xv.arrangeOpen === m.id ? _xvArrangePanel(m, running) : '');
                 // 📐 Arrange holds the presenter's and the clip's spots (and the picture's and the slide's).
-                const cells = [_xvArrangeCell(m, running), _xv3dPickCell(m, running), _xvProductCell(m, running), _xvGrainCell(m, running), _xvSfxCell(m, running), _xvClipSelect(m.id, running), zoomCells, _xvClipSceneCell(m, running), _xvArticleSelect(m.id, running), emBox(m), _xvPhotoCells(m, running), _xvPictureCell(m, running), _xvInsertAddCell(m, running)].filter(Boolean);
+                const cells = [_xvArrangeCell(m, running), _xv3dPickCell(m, running), _xvProductCell(m, running), _xvGrainCell(m, running), _xvSfxCell(m, running), _xvBrollCell(m, running), _xvClipSelect(m.id, running), zoomCells, _xvClipSceneCell(m, running), _xvArticleSelect(m.id, running), emBox(m), _xvPhotoCells(m, running), _xvPictureCell(m, running), _xvInsertAddCell(m, running)].filter(Boolean);
                 return (cells.length ? '<div class="xv-sctl">' + cells.join('') + '</div>' : '') + sentLine
                     + (_xv.arrangeOpen === m.id ? _xvArrangePanel(m, running) : '');
             };
@@ -18543,6 +18554,68 @@ Thank you for watching!`;
             try { d = await (await fetch('/api/explainer/sfx/typing', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'reset' }) })).json(); }
             catch (e) { d = { success: false, error: e.message }; }
             await _xvTypingSaved(d, '⌨️ Back to the built-in keystrokes.');
+        }
+        // 🎥 B-roll backgrounds: a real-world video behind a flat slide's graphics. The switch, the app's
+        // picks made in one press (paid: one Grok video per slide), and each slide's own menu.
+        async function _xvBrollPost(body, okMsg) {
+            const d = await _xvPost(_xvApi('/broll'), body);
+            if (!d.success) { _xvStatus('❌ ' + _xvEsc(d.error || 'Could not change the b-roll.'), '#f87171'); return null; }
+            const prev = _xv.state;
+            _xv.state = Object.assign(_xv.state || {}, d);
+            _xvRenderState(prev);
+            if (okMsg) _xvStatus(okMsg, '#34d399');
+            return d;
+        }
+        async function xvBrollToggle(on) { await _xvBrollPost({ action: 'on', on: !!on }, on ? '🎥 B-roll backgrounds on.' : 'B-roll backgrounds off. The videos are kept.'); }
+        async function xvBrollMakeAll() {
+            const ids = (((_xv.state || {}).broll || {}).picks || []).slice();
+            if (!ids.length) return;
+            if (!confirm('Make ' + ids.length + ' b-roll background' + (ids.length === 1 ? '' : 's') + ' (' + ids.join(', ') + ')?\n\nPaid: one Grok video per slide (' + ids.length + '), and one short Claude call that writes what each video shows.')) return;
+            if (await _xvBrollPost({ action: 'make', slides: ids })) await xvRefresh();
+        }
+        async function xvBrollPick(sel) {
+            const id = sel.dataset.id, what = sel.value, br = (_xv.state || {}).broll || {};
+            sel.value = '';
+            if (what === 'remove') { await _xvBrollPost({ action: 'remove', slide: id }, 'B-roll background removed from ' + _xvEsc(id) + '. ↶ Undo puts it back.'); return; }
+            if (what === 'upload') { const inp = document.getElementById('xvBrollFile'); if (inp) { inp.dataset.id = id; inp.click(); } return; }
+            if (what !== 'make') return;
+            const had = (br.prompts || {})[id] || ((br.slides || {})[id] || {}).prompt || '';
+            const shot = prompt('What should the video behind ' + id + ' show? One real-world shot, for example:\n"a server hall with rows of racks and blue status lights, slow push in".\n\nLeave it empty and Claude writes it from what the narration says there.', had);
+            if (shot === null) return;
+            if (!confirm('Make this b-roll background for ' + id + '?\n\nPaid: one Grok video' + (shot.trim() ? '.' : ', and one short Claude call that writes the shot.'))) return;
+            const body = { action: 'make', slides: [id] };
+            if (shot.trim()) body.shots = { [id]: shot.trim() };
+            if (await _xvBrollPost(body)) await xvRefresh();
+        }
+        function xvBrollUpload(input) {
+            const file = input.files && input.files[0], id = input.dataset.id || '';
+            input.value = '';
+            if (!file || !id || !_xv.pid) return;
+            const fd = new FormData();
+            fd.append('title', _xv.title);
+            fd.append('slide', id);
+            fd.append('file', file);
+            _xvStatus('<span class="xv-spin"></span>Making the background for ' + _xvEsc(id) + ' from ' + _xvEsc(file.name) + '…', '#fbbf24');
+            fetch(_xvApi('/broll'), { method: 'POST', body: fd }).then(r => r.json()).then(d => {
+                if (!d.success) { _xvStatus('❌ ' + _xvEsc(d.error || 'Could not use that video.'), '#f87171'); return; }
+                const prev = _xv.state;
+                _xv.state = Object.assign(_xv.state || {}, d);
+                _xvRenderState(prev);
+                _xvStatus('🎥 B-roll background on ' + _xvEsc(id) + '.', '#34d399');
+            }).catch(() => _xvStatus('❌ The upload did not finish.', '#f87171'));
+        }
+        function _xvBrollCell(m, running) {
+            const br = (_xv.state || {}).broll || {}, has = (br.slides || {})[m.id];
+            if (!has && (br.can || []).indexOf(m.id) < 0) return '';
+            const pick = (br.picks || []).indexOf(m.id) >= 0;
+            const tip = has ? 'This slide has a b-roll background' + (has.prompt ? ': ' + has.prompt : '') + '.'
+                : 'A real-world video behind this slide’s graphics. Grok makes it (paid, one video), or use a video of your own.' + (pick ? ' The app proposes this slide.' : '');
+            return '<label onclick="event.stopPropagation()" title="' + _xvEsc(tip) + '">🎥 B-roll'
+                + '<select class="xv-input" data-id="' + _xvEsc(m.id) + '"' + (running ? ' disabled' : '') + ' onchange="xvBrollPick(this)">'
+                + '<option value="">' + (has ? 'On' : pick ? 'Proposed' : 'None') + '</option>'
+                + '<option value="make">' + (has ? 'Make again with Grok…' : 'Make with Grok…') + '</option>'
+                + '<option value="upload">Use my video…</option>'
+                + (has ? '<option value="remove">Remove</option>' : '') + '</select></label>';
         }
         async function xvGlassToggle(on) { await _xvApply(await _xvPost(_xvApi('/transitions'), { glass: !!on })); }
         async function xvSfxToggle(on) { await _xvApply(await _xvPost(_xvApi('/transitions'), { sfx: !!on })); }

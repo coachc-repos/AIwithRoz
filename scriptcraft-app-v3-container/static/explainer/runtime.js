@@ -755,6 +755,7 @@
         if (BOARD && XVBoard.paint) {
             XVBoard.paint(ctx, canvas, t);
             drawFree(t, k);
+            punchUnder(underNow);
             punchHoles(holes, frame);
             return;
         }
@@ -776,10 +777,74 @@
         // The movie screen stands on this same background; the living room has its own wall.
         if (cin) { (cin.kind === 'living' ? paintLivingFlat : paintCinemaFlat)(cin, t); return; }
         drawFree(t, k);
+        punchUnder(underNow);
         punchHoles(holes, frame);
     }
 
     // ---- presenter video in the preview (the renderer composites the real footage)
+    // 🎥 B-roll backgrounds (user, 2026-12-09: "realistic video that looks like b-roll ... used as background
+    // for some of the scenes using 'slide' style so the graphics and some text go on top of the video similar
+    // to what you see in a documentary"). Under such a slide the frame is cut see-through and a dark veil is
+    // laid over the cut, so the words read; the video itself lies under the page: a <video> under the canvas
+    // in the preview, laid in by ffmpeg in a render (explainer_video._host_filter, plan.under). The file is
+    // as long as its slide and has no jump, so it just plays from the slide's start.
+    var BROLL = {}, BROLL_LIST = CFG.broll || [], BROLL_VEIL = 0.5, BROLL_VEIL_DEEP = 0.62, underNow = null;
+    BROLL_LIST.forEach(function (b) { BROLL[b.slide] = b; });
+    window.__xvBroll = function () { return BROLL_LIST.map(function (b) { return b.slide; }); };
+    var brollVid = null, brollFor = null;
+    if (MODE === 'preview' && BROLL_LIST.some(function (b) { return b.src; })) {
+        brollVid = document.createElement('video');
+        brollVid.muted = true; brollVid.playsInline = true; brollVid.preload = 'auto';
+        brollVid.style.cssText = 'position:absolute; left:0; top:0; width:1920px; height:1080px; object-fit:cover; visibility:hidden;';
+        stage.insertBefore(brollVid, stage.firstChild);
+    }
+    function brollAt(t) {
+        // (it stays a little past its slide: the next scene's effect plays over it)
+        for (var i = 0; i < BROLL_LIST.length; i++) {
+            var b = BROLL_LIST[i];
+            if (t >= b.t0 - 0.05 && t < b.t1 + 1.2) return b;
+        }
+        return null;
+    }
+    function syncBroll(t, playing) {
+        if (!brollVid) return;
+        var b = brollAt(t);
+        if (!b || !b.src) {
+            if (brollFor) { brollVid.pause(); brollVid.style.visibility = 'hidden'; brollFor = null; }
+            return;
+        }
+        if (brollFor !== b) {
+            brollFor = b;
+            brollVid.src = b.src;
+            brollVid.load();
+        }
+        brollVid.style.visibility = 'visible';
+        var dur = brollVid.duration, want = Math.max(0, t - b.t0);
+        if (dur && isFinite(dur)) want = Math.min(want, Math.max(0, dur - 0.05));
+        if (!playing || (dur && isFinite(dur) && want >= dur - 0.06)) {
+            if (!brollVid.paused) brollVid.pause();
+            if (Math.abs(brollVid.currentTime - want) > 0.05) { try { brollVid.currentTime = want; } catch (e) {} }
+        } else if (brollVid.paused) {
+            try { brollVid.currentTime = want; } catch (e) {}
+            var pr = brollVid.play();
+            if (pr && pr.catch) pr.catch(function () {});
+        } else if (Math.abs(brollVid.currentTime - want) > 0.3) { try { brollVid.currentTime = want; } catch (e) {} }
+    }
+    // The cut and the veil: `u` = {o: how far the slide is in (0..1), deep: its words lie straight on the picture}.
+    function punchUnder(u) {
+        if (!u || !(u.o > 0)) return;
+        var o = Math.min(1, u.o);
+        ctx.save();
+        ctx.globalCompositeOperation = 'destination-out';
+        ctx.globalAlpha = o;
+        ctx.fillStyle = '#000';
+        ctx.fillRect(0, 0, 1920, 1080);
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.globalAlpha = o * (u.deep ? BROLL_VEIL_DEEP : BROLL_VEIL);
+        ctx.fillStyle = '#080b11';
+        ctx.fillRect(0, 0, 1920, 1080);
+        ctx.restore();
+    }
     var hostVid = null;
     if (HOST.on && HOST.video && MODE === 'preview') {
         hostVid = document.createElement('video');
@@ -1200,7 +1265,7 @@
             if (s.t0 > t + 0.001) break;
             if (t < s.t1) on = s;
         }
-        if (!on || SCENE3D[on.el.id] || CINEMA[on.el.id] || on.host === 'full') return null;
+        if (!on || SCENE3D[on.el.id] || CINEMA[on.el.id] || on.host === 'full' || BROLL[on.el.id]) return null;
         var pane = window.__xvSlidePane(on.el.id);
         if (SLIDE_COVER[on.el.id]) pane = null;     // (tall in a half: no card behind it, the faded scene as behind a full slide)
         // (a slide made for the faded scene, class scene-back: its words are on its own panels)
@@ -1210,7 +1275,7 @@
     // (the slides between two 3D scenes): it went darker in the middle of a list when the list's next slide
     // had bare words and the one before had not (user, 2026-12-09: "the first image background goes darker
     // as in the second image"). Much darker for all of them when one of them needs it.
-    function flatBack(s) { return !!s && !SCENE3D[s.el.id] && !CINEMA[s.el.id] && s.host !== 'full'; }
+    function flatBack(s) { return !!s && !SCENE3D[s.el.id] && !CINEMA[s.el.id] && s.host !== 'full' && !BROLL[s.el.id]; }
     function deepAlone(s) {
         var pane = window.__xvSlidePane(s.el.id);
         if (SLIDE_COVER[s.el.id]) pane = null;
@@ -2437,6 +2502,7 @@
         var fx = window.XVFx ? (XVFx.active(slides, t) || bookFx(t)) : null;
         if (window.XVFx) XVFx.current = fx;
         var vis = [], holes = {};
+        underNow = null;
         for (var i = 0; i < slides.length; i++) {
             var s = slides[i];
             var tail = slideTail(s);
@@ -2549,6 +2615,7 @@
             }
             // Before a pause her area closes over her last word (hostGapFade); a new
             // slide's own presenter is the one speaking in that pause.
+            if (BROLL[s.el.id] && (!underNow || o > underNow.o)) underNow = { o: o, deep: slideBare(s) };
             if (s.host) holes[s.host] = Math.max(holes[s.host] || 0, o * (s.newSlide || (s.jn != null && t >= s.jn - 0.06) ? 1 : hostGapFade(t)));
             s.el.style.zIndex = String(s.i + 1);
             for (var j = 0; j < s.items.length; j++) apply(s, s.items[j], t);
@@ -3292,6 +3359,7 @@
                 if (d.muted !== undefined) userMuted = !!d.muted;
                 seek(lastT);
                 syncHost(lastT, !!d.playing);
+                syncBroll(lastT, !!d.playing);
                 var shown = placeClip(lastT, !!d.playing);
                 parent.postMessage({ xv: 'narration', mute: !!(shown && shown.audio === 'clip') }, '*');
                 if (!d.playing) warmLater();

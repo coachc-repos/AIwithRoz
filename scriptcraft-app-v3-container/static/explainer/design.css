@@ -24,6 +24,10 @@ section.slide.on { display: block; }
 /* Presenter video under the page: the canvas leaves its area see-through */
 html.host-on, html.host-on body, .host-on #stage { background: transparent; }
 body.host-on.mode-render #viewport { background: transparent; }
+/* 🎥 A b-roll background under a slide: the same see-through frame (runtime.js punchUnder) */
+html.under-on, html.under-on body, .under-on #stage { background: transparent; }
+body.under-on.mode-render #viewport { background: transparent; }
+body.under-on.mode-preview #viewport { background: #000; }
 #hud.over-left #hud-left:not(:empty), #hud.over-right #hud-right:not(:empty) { background: rgba(9, 12, 18, 0.78); border-radius: 8px; padding: 8px 14px; margin: -8px -14px; }
 
 /* HUD: section label, tracker, progress bar (drawn by the runtime) */

@@ -92,7 +92,7 @@ def main() -> None:
         assert '"glass": _xv.glass_on(d),' in gui and 'if "glass" in data:' in gui, app
         html = (ROOT / app / "templates" / "index.html").read_text(encoding="utf-8")
         for needle in ('id="xvGlass" checked onchange="xvGlassToggle(this.checked)"', "async function xvGlassToggle(on)",
-                       "glassBox.checked = s.glass !== false;", "s.hidden, s.free_scenes, s.glass]);"):
+                       "glassBox.checked = s.glass !== false;", "s.hidden, s.free_scenes, s.glass,"):
             assert needle in html, (app, needle)
     print("ok    glass panels: cards, chips, a slide's own boxes and a 2D scene's caption band are see-through and frosted; off = solid")
 

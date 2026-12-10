@@ -8350,6 +8350,9 @@ def composite_host(png: bytes, t: float, windows: list, segs: list, focus: float
     return buf.getvalue()
 
 
+BROLL_TAIL = 1.2          # a b-roll background stays this long past its slide: the next scene's effect plays over it
+
+
 def _host_filter(plan: dict, a_t: float, b_t: float) -> "tuple[list, str]":
     """ffmpeg inputs (after the page pipe, input 0) and filter graph that put
     the presenter under the page frames of [a_t, b_t): each piece of footage
@@ -8374,6 +8377,21 @@ def _host_filter(plan: dict, a_t: float, b_t: float) -> "tuple[list, str]":
     # The first render frame at or after a wall time: a frame shows the
     # footage whose stretch holds its time (t0 <= t < t1, as the page does).
     frame = lambda t: int(math.ceil((t - a_t) * FPS - 1e-6))      # noqa: E731
+    # 🎥 B-roll backgrounds first, so the presenter lies over them: the slide's own file from its start,
+    # the whole frame, its last frame held if the slide outlasts it.
+    for u in plan.get("under") or []:
+        a, b = max(float(u["t0"]), a_t), min(float(u["t1"]), b_t)
+        f0, f1 = frame(a), frame(b)
+        if f1 <= f0:
+            continue
+        skip = max(0.0, a - float(u["t0"]))
+        inputs += ["-ss", f"{skip:.4f}", "-i", u["file"]]
+        chains.append(f"[{n}:v]setpts=PTS-STARTPTS,fps={FPS},scale={W}:{H}:flags=lanczos:out_range=tv,setsar=1,"
+                      f"format=yuv420p,tpad=stop_mode=clone:stop_duration={(f1 - f0) / FPS + 0.5:.4f},"
+                      f"trim=end_frame={f1 - f0},settb=1/{FPS},setpts=PTS-STARTPTS+{f0}[p{j}]")
+        chains.append(f"[{base}][p{j}]overlay=0:0:eof_action=pass:"
+                      f"enable='between(t,{(f0 - 0.5) / FPS:.4f},{(f1 - 0.5) / FPS:.4f})'[b{j + 1}]")
+        base, j, n = f"b{j + 1}", j + 1, n + 1
     for win in plan["windows"]:
         a, b = max(win["t0"], a_t), min(win["t1"], b_t)
         if b - a < 0.5 / FPS:
@@ -10205,7 +10223,7 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
               film_look: Optional[str] = None, words: Optional[list] = None,
               photos: Optional[dict] = None, scenes3d: Optional[list] = None,
               props3d: Optional[list] = None, capture: Optional[dict] = None,
-              free: Optional[dict] = None) -> str:
+              free: Optional[dict] = None, broll_src: Optional[dict] = None) -> str:
     """A self-contained page: design CSS, the compiled slides, the runtime.
     The runtime exposes __seek(t), __check() and __ready for the renderer;
     in preview mode it answers postMessage seeks from the dialog. With a
@@ -10396,6 +10414,9 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
                       "free": free_list,
                       "grain": compiled.get("grain") or [],
                       "sfx_off": compiled.get("sfx_off") or [],
+                      # 🎥 b-roll backgrounds: the video under these slides (src: the file, in the preview)
+                      "broll": [{"slide": r["slide"], "t0": r["t0"], "t1": r["t1"], "seconds": r["seconds"],
+                                 "src": (broll_src or {}).get(r["slide"]) or ""} for r in compiled.get("broll") or []],
                       # 🪟 glass panels: cards, chips and labels are see-through and frosted (off: solid, as before)
                       "glass": compiled.get("glass", True) is not False,
                       # (the channel card on the subscribe slide shows the channel's photo; the runtime lays it in)
@@ -10421,7 +10442,7 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
                                             "src": (host.get("insert_videos") or {}).get(x["id"], "")}
                                            for x in compiled.get("insert_hosts") or []] if mode == "preview" else []}
                       if host_on else {"on": False}}).replace("</", "<\\/")
-    media = bool(video) or any(c.get("src") for c in clip_cfg) or any(
+    media = bool(video) or bool(broll_src) or any(c.get("src") for c in clip_cfg) or any(
         (bookends or {}).get(k) for k in ("intro", "end"))
     origin = media_origin if str(media_origin).startswith(("http://", "https://")) else ""
     csp = ("default-src 'none'; img-src data:; style-src 'unsafe-inline'; "
@@ -10431,7 +10452,8 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
     # and lettering (see explainer_styles.skin_markup). The demo board has no
     # slides of its own to show, so it still draws everything itself.
     skin = look in BOARD_LOOKS and film_cfg.get("mode") == "skin"
-    cls = (f"mode-{mode}" + (" host-on" if host_on else "") + (" film-board" if look != "waves" else "")
+    cls = (f"mode-{mode}" + (" host-on" if host_on else "") + (" under-on" if compiled.get("broll") else "")
+           + (" film-board" if look != "waves" else "")
            + (f" film-skin look-{look}" if skin else "") + (f" film-stage look-{look}" if stage else ""))
     drawjs = boardjs
     slides_html = compiled["html"]
@@ -11108,7 +11130,8 @@ UNDO_NAMES = {"scenes3d": "3D scenes", "scenes3d_pick": "scene type", "scenes3d_
               "current": "version", "versions": "version", "approved": "approval", "logos": "logos",
               "logo_choices": "logos", "values": "values", "brands": "brands", "gap_fx": "transitions",
               "slide_fx": "transitions", "host": "presenter", "host_picks": "presenter", "slide_spots": "arrangement",
-              "slide_grain": "film grain", "slide_sfx_off": "click sounds",
+              "slide_grain": "film grain", "slide_sfx_off": "click sounds", "broll": "b-roll background",
+              "broll_on": "b-roll backgrounds", "broll_prompts": "b-roll shot",
               "emphasis": "emphasis", "credibility": "credibility line", "comprehension": "comprehension",
               "bookends": "intro and end", "end_card": "end card", "film_look": "look", "visual_style": "style",
               "transition_mode": "transitions", "span": "test span", "subscribe_off": "subscribe slide",
@@ -11402,8 +11425,12 @@ class Project:
         """What a render worker needs to put the presenter under the page."""
         host = self.host()
         ins = compiled.get("insert_hosts") or []
+        # 🎥 B-roll backgrounds go under the page the same way: [{t0, t1, file, w, h}] (see _host_filter).
+        under = [{"t0": float(r["t0"]) - 0.05, "t1": float(r["t1"]) + BROLL_TAIL, "file": str(self.dir / r["file"]),
+                  "w": 1920, "h": 1080} for r in compiled.get("broll") or [] if (self.dir / r["file"]).is_file()]
         if not (host or ins) or not compiled.get("host_windows"):
-            return None
+            return {"k": scale, "W": int(round(1920 * scale)), "H": int(round(1080 * scale)), "focus": HOST_FOCUS,
+                    "segments": [], "windows": [], "under": under} if under else None
         windows = framed_windows([w for w in compiled["host_windows"] if not w.get("pending")])
         if not host:      # only new slides have a presenter: only their windows
             windows = [w for w in windows if w.get("insert")]
@@ -11413,7 +11440,7 @@ class Project:
         return {"k": scale, "W": int(round(1920 * scale)), "H": int(round(1080 * scale)),
                 "focus": float((host or {}).get("focus", HOST_FOCUS)),
                 "segments": (host_segments(host) if host else []) + extra,
-                "windows": windows + host_still_windows(windows, compiled.get("clock"))}
+                "windows": windows + host_still_windows(windows, compiled.get("clock")), "under": under}
 
     def version_name(self, n: int) -> str:
         return f"versions/v{int(n):03d}.html"
@@ -11478,7 +11505,8 @@ class Project:
                           self.data.get("slide_fx") or {}, self.data.get("gap_fx") or {},
                           books, end_card_key, media_key, article_key, self.data.get("host_picks") or {},
                           inserts_of(self.data), spot_key, bool(self.data.get("subscribe_off")),
-                          self.data.get("credibility") or {}, chan_books, glass_on(self.data)],
+                          self.data.get("credibility") or {}, chan_books, glass_on(self.data),
+                          __import__("explainer_broll").cache_key(self.data)],
                          sort_keys=True, default=str)
         with self.lock:
             if self._compiled and self._compiled[0] == key:
@@ -11549,6 +11577,11 @@ class Project:
         # Slides with their click sounds off: [{id, t0, t1}] (the page leaves those moments out of its list,
         # so the preview and every render are silent there).
         out["glass"] = glass_on(self.data)
+        # 🎥 B-roll backgrounds: [{slide, t0, t1, file, seconds}] for the flat slides that have one (a slide
+        # with a clip or an article on it keeps its frame for that).
+        import explainer_broll as _xb
+        taken = media_ids_of(self.data)
+        out["broll"] = [r for r in _xb.rows(self.data, out.get("slides") or [], self.dir) if r["slide"] not in taken]
         out["sfx_off"] = [{"id": m["id"], "t0": round(float(m.get("t0") or 0), 3), "t1": round(float(m.get("t1") or 0), 3)}
                           for m in out.get("slides") or [] if m.get("id") in quiet]
         with self.lock:
@@ -13483,7 +13516,7 @@ def _x264_cmd(out: Path, crf: int, host: Optional[dict] = None, a_t: float = 0.0
     tail = ["-c:v", "libx264", "-preset", "faster", "-crf", str(crf),
             "-x264-params", "aq-mode=3:rc-lookahead=12", "-threads", "3",
             "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", str(out)]
-    if host and any(w["t1"] > a_t and w["t0"] < b_t for w in host["windows"]):
+    if host and any(w["t1"] > a_t and w["t0"] < b_t for w in list(host["windows"]) + list(host.get("under") or [])):
         inputs, graph = _host_filter(host, a_t, b_t)
         return head + inputs + ["-filter_complex", graph, "-map", "[v]"] + tail
     return head + ["-vf", "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p"] + tail
