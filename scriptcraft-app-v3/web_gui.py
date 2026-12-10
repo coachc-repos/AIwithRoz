@@ -15438,7 +15438,13 @@ def explainer_shorts(pid):
     action = (data.get("action") or "state").strip()
     try:
         if action == "plan":
-            _xs.plan_project(p, hook=data.get("hook"), full_url=(data.get("full_url") or "").strip())
+            # Claude picks the moments (one short call per press); with no key the wording alone decides.
+            picker = None
+            client = _get_anthropic_client(timeout=180.0)
+            if client is not None:
+                def picker(title, rows):
+                    return _xs.pick_with_claude(client, title=title, rows=rows)
+            _xs.plan_project(p, hook=data.get("hook"), full_url=(data.get("full_url") or "").strip(), picker=picker)
         elif action == "cut":
             ids = data.get("ids")
             if ids is not None and not isinstance(ids, list):

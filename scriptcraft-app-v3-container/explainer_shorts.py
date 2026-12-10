@@ -11,8 +11,9 @@ and the description carries #Shorts.
 Moment choice uses the hook text (the Hook-and-Summary agent's "hook" /
 "hook1", or the opening when that line was not spoken) and, when the
 Clips tab has already run, the moments explainer_interviews.pick_moments
-saved. rank_with_picker can ask pick_moments about this episode's own
-narration; the plan route does not, so opening the dialog stays offline.
+saved. Since 2026-12-09 the Plan button asks Claude for the moments
+(pick_with_claude) and every cut is placed by where its words are in the
+finished file (stretches): see the note above `stretches`.
 """
 from __future__ import annotations
 
@@ -300,6 +301,162 @@ def caption_cues(words: list, t0: float, t1: float, *, max_words: int = 5, max_c
     return cues
 
 
+# ---- Where the narration is in the finished file (user, 2026-12-09: "the shorts cuts are not good ... words
+# are being cut off, they are not top cuts and having it cut where there are video clips doesn't make sense").
+# The cuts were chosen on the narration's clock and cut from the finished file at those same seconds. The
+# file also holds the intro and the video slides (the narration waits for each) and leaves the hidden scenes
+# out, so every Short after the first of those was cut seconds away from its words. A stretch is a run of
+# narration the file plays in one piece: {"n0", "n1": narration seconds, "f0": where n0 is in the file}.
+# A Short lies inside one stretch, so it never runs across a video slide, the intro or a hidden scene.
+EDGE_LEAD = 0.12          # the cut starts this long before its first word (never inside the word before)
+EDGE_TAIL = 0.30          # and ends this long after its last word (never inside the next one)
+PICK_MIN, PICK_MAX = 12.0, 55.0
+
+
+def stretches(compiled: Optional[dict], hidden: Optional[list] = None) -> list:
+    """The narration stretches of the finished file, in order. `hidden`: the hidden stretches [(from, to)] on
+    the video's clock that the file leaves out."""
+    clock = (compiled or {}).get("clock") or {}
+    first = float((compiled or {}).get("start") or 0)
+    last = float((compiled or {}).get("end") or 0) or 1e9
+    cuts = sorted((float(a), float(b)) for a, b in hidden or [])
+    base = xv.out_time(cuts, first)
+    out = []
+    for piece in clock.get("pieces") or []:
+        if piece.get("kind") != "narr":
+            continue
+        n0, n1, w0 = float(piece["narr0"]), float(piece["narr1"]), float(piece["wall0"])
+        spans, pos = [], max(w0, first)
+        end = min(w0 + (n1 - n0), last)
+        for h0, h1 in cuts:
+            if h1 <= pos or h0 >= end:
+                continue
+            if h0 > pos:
+                spans.append((pos, h0))
+            pos = max(pos, h1)
+        if end > pos:
+            spans.append((pos, end))
+        for a, b in spans:
+            if b - a < 1.0:
+                continue
+            out.append({"n0": round(n0 + a - w0, 3), "n1": round(n0 + b - w0, 3),
+                        "f0": round(xv.out_time(cuts, a) - base, 3)})
+    return out
+
+
+def _stretch_of(parts: Optional[list], a: float, b: float) -> Optional[dict]:
+    for st in parts or []:
+        if a >= st["n0"] - 0.05 and b <= st["n1"] + 0.05:
+            return st
+    return None
+
+
+def _edges(words: list, a: float, b: float, st: Optional[dict]) -> tuple:
+    """The cut's edges around its words [a, b]: a little room before the first and after the last, never into
+    a neighbouring word and never out of the stretch."""
+    prev_end, next_start = None, None
+    for w in words or []:
+        try:
+            ws, we = float(w["start"]), float(w["end"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if we <= a + 0.01:
+            prev_end = we if prev_end is None else max(prev_end, we)
+        if ws >= b - 0.01 and next_start is None:
+            next_start = ws
+    a2 = a - EDGE_LEAD
+    if prev_end is not None:
+        a2 = max(a2, min(a, prev_end + 0.03))
+    b2 = b + EDGE_TAIL
+    if next_start is not None:
+        b2 = min(b2, max(b, next_start - 0.03))
+    if st:
+        a2, b2 = max(a2, st["n0"]), min(b2, st["n1"])
+    return round(max(0.0, min(a2, a)), 3), round(max(b2, b), 3)
+
+
+PICK_MODEL = "claude-opus-5-5"
+PICK_PROMPT = """You pick the moments of a narrated YouTube explainer that work best as YouTube Shorts.
+
+You get the video's title and its narration as numbered sentences, in groups. A Short is a run of whole,
+consecutive sentences from ONE group (the picture between groups is something else, so a run never crosses
+a group). Pick the 4 best runs, strongest first.
+
+A strong Short:
+- makes sense to a viewer who has seen nothing else: it does not open on "and", "but", "so", "that", "this",
+  "it" or "they" pointing at something said earlier, and it does not need a name or a term defined before it;
+- opens on its most gripping sentence: a surprising fact, a number, a named company or person, a clear claim;
+- finishes its thought: the last sentence lands the point and does not set up the next topic;
+- is 15 to 45 seconds long (the seconds are given with each sentence);
+- is not the video's opening lines (those are already a Short), a recap, a list of what is coming, a
+  subscribe request or a sign-off.
+
+For each run give the first and the last sentence number, a title of at most 8 words for the Short, and one
+plain sentence on why it works."""
+PICK_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["picks"], "properties": {"picks": {
+    "type": "array", "items": {"type": "object", "additionalProperties": False,
+                               "required": ["first", "last", "title", "why"],
+                               "properties": {"first": {"type": "integer"}, "last": {"type": "integer"},
+                                              "title": {"type": "string"}, "why": {"type": "string"}}}}}}
+
+
+def pick_rows(timeline: xv.Timeline, parts: Optional[list]) -> list:
+    """The narration's sentences as the picker sees them: [{"n", "group", "a", "b", "text"}], only those the
+    finished file plays whole (inside one stretch)."""
+    rows = []
+    for s0, s1, text in timeline.sentences():
+        st = _stretch_of(parts, float(s0), float(s1)) if parts else {"n0": 0.0}
+        if st is None:
+            continue
+        group = parts.index(st) + 1 if parts else 1
+        rows.append({"n": len(rows) + 1, "group": group, "a": float(s0), "b": float(s1), "text": text})
+    return rows
+
+
+def pick_with_claude(client, *, title: str, rows: list, cancel=None) -> dict:
+    """Claude's best runs of sentences: {"picks": [{"a", "b", "title", "why"}], "usage": {...}}, strongest
+    first; each checked (one group, whole sentences, a sensible length)."""
+    if not rows:
+        return {"picks": [], "usage": {}}
+    lines, group = [], None
+    for r in rows:
+        if r["group"] != group:
+            group = r["group"]
+            lines.append(f"\nGROUP {group}")
+        lines.append(f'{r["n"]}. [{r["a"]:.0f}s, {r["b"] - r["a"]:.0f}s] {r["text"]}')
+    user = f"TITLE: {title}\n" + "\n".join(lines)
+    msg = client.messages.create(model=PICK_MODEL, max_tokens=8000, system=PICK_PROMPT,
+                                 messages=[{"role": "user", "content": user}], thinking={"type": "adaptive"},
+                                 output_config={"effort": "medium",
+                                                "format": {"type": "json_schema", "schema": PICK_SCHEMA}})
+    text = "".join(getattr(b, "text", "") for b in msg.content if getattr(b, "type", "") == "text")
+    import json
+    try:
+        raw = json.loads(text).get("picks") or []
+    except ValueError:
+        raise ShortsError("Claude's list of Shorts was not readable. Try again.")
+    by_n = {r["n"]: r for r in rows}
+    picks = []
+    for x in raw:
+        try:
+            fa, la = by_n[int(x["first"])], by_n[int(x["last"])]
+        except (KeyError, TypeError, ValueError):
+            continue
+        if la["n"] < fa["n"] or fa["group"] != la["group"]:
+            continue
+        a, b = fa["a"], la["b"]
+        while b - a > PICK_MAX and la["n"] > fa["n"]:          # too long: whole sentences come off the end
+            la = by_n[la["n"] - 1]
+            b = la["b"]
+        if not (PICK_MIN * 0.66 <= b - a <= PICK_MAX + 5):
+            continue
+        said = " ".join(by_n[n]["text"] for n in range(fa["n"], la["n"] + 1))
+        picks.append({"a": a, "b": b, "text": said, "title": re.sub(r"\s+", " ", str(x.get("title") or "")).strip()[:80],
+                      "why": re.sub(r"\s+", " ", str(x.get("why") or "")).strip()[:200]})
+    u = msg.usage
+    return {"picks": picks, "usage": {k: int(getattr(u, k, 0) or 0) for k in ("input_tokens", "output_tokens")}}
+
+
 def _moment_boosts(moments: list) -> tuple:
     """slide id -> (boost, why). pick_moments returns the strongest first."""
     boost, why = {}, {}
@@ -316,7 +473,8 @@ def _moment_boosts(moments: list) -> tuple:
 
 
 def choose_cuts(timeline: xv.Timeline, slides: Optional[list] = None, *,
-                hook=None, moments: Optional[list] = None, full_url: str = "") -> dict:
+                hook=None, moments: Optional[list] = None, full_url: str = "",
+                parts: Optional[list] = None, picks: Optional[list] = None) -> dict:
     """Two or three cuts. The first is the hook. Later ones are the strongest
     non-overlapping stretches. A third cut is kept only when it is actually
     strong, or when pick_moments already chose that slide."""
@@ -325,6 +483,11 @@ def choose_cuts(timeline: xv.Timeline, slides: Optional[list] = None, *,
     if not timeline.words or limit < 3:
         return {"cuts": [], "note": "This episode has no word timing yet."}
     sentences = timeline.sentences()
+    if parts:
+        # (only the sentences the finished file plays whole; the hook stays inside the stretch it starts in)
+        sentences = [x for x in sentences if _stretch_of(parts, float(x[0]), float(x[1]))]
+        if not sentences:
+            return {"cuts": [], "note": "The finished video has no whole sentence of the narration to cut."}
     hook_text = hook_text_of(hook)
     matched = False
     anchor = 0.0
@@ -334,18 +497,50 @@ def choose_cuts(timeline: xv.Timeline, slides: Optional[list] = None, *,
         if hit and hit[0] <= 20:
             anchor = float(hit[0])
             matched = True
-    hook_a, hook_b = _cover(sentences, anchor, TARGET_MIN, TARGET_MAX, limit)
-    if hook_b - hook_a < MIN_NARRATION and limit - hook_a >= MIN_NARRATION:
-        hook_b = min(limit, hook_a + TARGET_MIN)
-    hook_b = min(hook_b, hook_a + TARGET_MAX, limit)
+    if parts:
+        st0 = next((st for st in parts if st["n1"] > anchor + 1.0), parts[0])
+        anchor = max(anchor, st0["n0"])
+        own = [x for x in sentences if _stretch_of([st0], float(x[0]), float(x[1]))]
+        hook_a, hook_b = _cover(own, anchor, TARGET_MIN, TARGET_MAX, min(limit, st0["n1"]))
+        ends = [float(x[1]) for x in own if float(x[1]) <= hook_b + 0.02 and float(x[1]) > hook_a]
+        if ends:
+            hook_b = max(ends)                       # (a whole sentence, never the middle of one)
+    else:
+        hook_a, hook_b = _cover(sentences, anchor, TARGET_MIN, TARGET_MAX, limit)
+        if hook_b - hook_a < MIN_NARRATION and limit - hook_a >= MIN_NARRATION:
+            hook_b = min(limit, hook_a + TARGET_MIN)
+        hook_b = min(hook_b, hook_a + TARGET_MAX, limit)
     boost, why = _moment_boosts(moments or [])
     hook_slide = _slide_for(slides, hook_a, hook_b)
     hook_txt = timeline.window_text(hook_a, hook_b)
     cuts = [_pack("hook", hook_a, hook_b, hook_txt, hook_slide, timeline,
                   why="Hook" + (" matched the hook line." if matched else " from the opening."),
-                  full_url=full_url)]
+                  full_url=full_url, parts=parts)]
+    hook_note = ""
+    if parts and hook_b - hook_a < MIN_NARRATION:
+        # A video slide or the intro comes in before the opening has said enough to stand alone: no hook
+        # Short (it would be a few seconds long); a strong moment takes its place.
+        cuts, hook_a, hook_b = [], -1.0, -1.0
+        hook_note = " The opening runs into a video clip after a few seconds, so there is no hook Short."
     candidates = []
-    for a, b, text in _clusters(sentences, TARGET_MIN, TARGET_MAX, limit):
+    # Claude's picks first, in its order (the strongest first); the word count only fills what is left.
+    for k, pk in enumerate(picks or []):
+        a, b = float(pk["a"]), float(pk["b"])
+        if _overlaps(a, b, hook_a, hook_b) or (parts and not _stretch_of(parts, a, b)):
+            continue
+        candidates.append({"start": a, "end": b, "text": pk.get("text") or timeline.window_text(a, b),
+                           "slide": _slide_for(slides, a, b), "score": 1000 - k, "boost": 1,
+                           "why": pk.get("why") or "Picked as a strong moment.", "title": pk.get("title") or "",
+                           "long": True})
+    clusters = []
+    if parts:
+        for st in parts:
+            own = [x for x in sentences if _stretch_of([st], float(x[0]), float(x[1]))]
+            clusters += [c for c in _clusters(own, TARGET_MIN, TARGET_MAX, st["n1"])
+                         if any(abs(float(x[1]) - c[1]) < 0.02 for x in own)]      # (ends on a sentence's end)
+    else:
+        clusters = _clusters(sentences, TARGET_MIN, TARGET_MAX, limit)
+    for a, b, text in clusters:
         if _overlaps(a, b, hook_a, hook_b):
             continue
         if b - a < MIN_NARRATION * 0.75:
@@ -367,27 +562,53 @@ def choose_cuts(timeline: xv.Timeline, slides: Optional[list] = None, *,
         if not chosen:
             chosen.append(c)
             continue
-        if len(chosen) >= COUNT_MAX - 1:
+        if len(chosen) >= COUNT_MAX - len(cuts):
             break
         if c["score"] >= STRONG_SCORE or c["boost"] > 0:
             chosen.append(c)
     for c in chosen:
         cuts.append(_pack("moment", c["start"], c["end"], c["text"], c["slide"], timeline,
-                          why=c["why"], full_url=full_url))
+                          why=c["why"], full_url=full_url, parts=parts, title=c.get("title") or "",
+                          cap=PICK_MAX + 5 if c.get("long") else TARGET_MAX))
     cuts.sort(key=lambda c: (c["start"], c["end"]))
     for i, c in enumerate(cuts, start=1):
         c["id"] = f"s{i}"
-    note = _note(cuts, matched, bool(hook_text))
+    note = _note(cuts, matched, bool(hook_text)) if not hook_note else \
+        (f"{len(cuts)} Short(s) from the strongest moments." + hook_note)
     return {"cuts": cuts, "note": note}
 
 
-def _pack(role, a, b, text, slide, timeline, *, why, full_url) -> dict:
+def _pack(role, a, b, text, slide, timeline, *, why, full_url, parts=None, title="", cap=TARGET_MAX) -> dict:
     a, b = round(float(a), 3), round(float(b), 3)
-    if b - a > TARGET_MAX:
-        b = round(a + TARGET_MAX, 3)
+    if b - a > cap:
+        b = round(a + cap, 3)
     hold = END_HOLD
     if (b - a) + hold >= HARD_MAX:
         b = round(a + HARD_MAX - hold - 0.05, 3)
+    shift = 0.0
+    if parts:
+        # The words are [a, b] on the narration's clock; the cut is taken from the finished file, where this
+        # stretch of the narration sits `shift` seconds later (or earlier), with a little room round the words.
+        st = _stretch_of(parts, a, b)
+        words0, words1 = a, b
+        a, b = _edges(timeline.words, a, b, st)
+        shift = (st["f0"] - st["n0"]) if st else 0.0
+        seconds = round(b - a + hold, 3)
+        cues = caption_cues(timeline.words, words0, words1)
+        for cue in cues:
+            cue["start"] = round(cue["start"] + words0 - a, 3)
+            cue["end"] = round(cue["end"] + words0 - a, 3)
+        hold_at = round(max(0.0, seconds - hold), 3)
+        for cue in cues:
+            cue["end"] = min(cue["end"], hold_at)
+            if cue["end"] <= cue["start"]:
+                cue["end"] = round(min(hold_at, cue["start"] + 0.15), 3)
+        return {
+            "role": role, "start": round(a + shift, 3), "end": round(b + shift, 3), "seconds": seconds, "hold": hold,
+            "narr": [a, b], "title": title or _title(text), "text": text[:500], "slide": slide or "",
+            "why": why, "end_line": END_LINE, "end_url": (full_url or "").strip(),
+            "burn": burn_end(full_url), "cues": cues,
+        }
     seconds = round(b - a + hold, 3)
     cues = caption_cues(timeline.words, a, b)
     hold_at = round(max(0.0, seconds - hold), 3)
@@ -664,8 +885,18 @@ def _hook_file(project_dir: Path) -> str:
     return ""
 
 
+def _render_hidden(project, source: str) -> Optional[list]:
+    """The hidden stretches the finished file `source` was rendered without, or None when its record does
+    not say (a file from before 2026-12-09)."""
+    for rec in project.data.get("renders") or []:
+        if isinstance(rec, dict) and any(isinstance(f, dict) and f.get("path") == source for f in rec.get("files") or []):
+            if isinstance(rec.get("hidden"), list):
+                return [(float(a), float(b)) for a, b in rec["hidden"]]
+    return None
+
+
 def plan_project(project, *, hook=None, full_url: str = "", moments: Optional[list] = None,
-                 client=None, pick: Optional[Callable] = None) -> dict:
+                 client=None, pick: Optional[Callable] = None, picker: Optional[Callable] = None) -> dict:
     """Choose the cuts and save them. Does not render and does not upload.
 
     `client` is optional. When it is passed, rank_with_picker asks
@@ -687,9 +918,28 @@ def plan_project(project, *, hook=None, full_url: str = "", moments: Optional[li
         ranked_note = " Moments ranked with the interview picker."
     hook_text = hook_text_of(hook) or hook_text_of(project.data.get("hook")) or hook_text_of(_hook_file(project.dir))
     url = (full_url or project.data.get("youtube_url") or project.data.get("full_video_url") or "").strip()
-    chosen = choose_cuts(timeline, slides, hook=hook_text, moments=moments, full_url=url)
     source = episode_source(project)
-    note = (chosen.get("note") or "") + ranked_note
+    # Where the narration is in the finished file: its video slides, intro and hidden scenes (those the file
+    # was rendered with; a file from before that was recorded is read with the scenes hidden now).
+    parts = None
+    if project.data.get("current"):
+        compiled = project.compile()
+        cut = _render_hidden(project, source)
+        if cut is None:
+            cut = xv.hidden_ranges(compiled, xv.hidden_slides_of(project.data))
+        parts = stretches(compiled, cut) or None
+    picks, pick_note = [], ""
+    if picker is not None and parts:
+        try:
+            got = picker(title=project.data.get("title") or "", rows=pick_rows(timeline, parts))
+            picks = list(got.get("picks") or [])
+            pick_note = " Moments picked by Claude." if picks else ""
+        except ShortsError as e:
+            pick_note = f" Claude's pick failed ({e}); the strongest lines by wording are used."
+        except Exception as e:  # noqa: BLE001 - the plan still comes out, by wording
+            pick_note = f" Claude's pick failed ({str(e)[:120]}); the strongest lines by wording are used."
+    chosen = choose_cuts(timeline, slides, hook=hook_text, moments=moments, full_url=url, parts=parts, picks=picks)
+    note = (chosen.get("note") or "") + ranked_note + pick_note
     if not source:
         note = (note + " " if note else "") + "No review cut or 4K final yet, so these can be planned but not cut."
     with project.lock:

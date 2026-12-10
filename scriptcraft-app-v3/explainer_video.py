@@ -13211,6 +13211,8 @@ def render(project: Project, kind: str, cancel, status, log, start: float = 0.0,
         f["size"] = p.stat().st_size if p.is_file() else 0
     rec = {"kind": kind, "version": n, "created": time.time(), "elapsed": round(time.time() - t_start),
            "files": files, "levels": levels}
+    if kind in ("review", "final"):
+        rec["hidden"] = [[round(float(a), 3), round(float(b), 3)] for a, b in cut]     # (Shorts find the words by it)
     with project.lock:
         project.data.setdefault("renders", []).append(rec)
     project.save()
