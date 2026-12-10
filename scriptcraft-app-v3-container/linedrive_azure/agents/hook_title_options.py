@@ -161,8 +161,8 @@ def system_prompt(before: bool = False, hook_words=None, examples: Optional[dict
     # The cold open (user 2026-12-02): the claim or the stake in the first 10 seconds, nothing before it.
     # The first words are a showable example (user 2026-12-10). Title guidance above is advisory.
     out = out.replace("\nTITLES\n", f"\nCOLD OPEN (channel rule): each hook's first {channel_performance.cold_open_words()} "
-                      "spoken words (about 10 seconds) state the claim or the stake, and they open on a specific, "
-                      "real, showable example (a clip, a headline, a screenshot, a number, or a named incident). "
+                      "spoken words (about 10 seconds) are a contradiction with a real number or a name. "
+                      "A scene, a clip, or a real person starts by 0:20, and the question is spoken by 0:30. "
                       "Nothing comes before them: no intro, no \"welcome back\", no \"in this video\". "
                       "Setup stays under 20 seconds.\n\nTITLES\n", 1)
     out = out.replace("{length}", _length_clause(hook_words)).replace("{mode}", _BEFORE if before else _AFTER).replace(

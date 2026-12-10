@@ -164,7 +164,7 @@ STRUCTURE — produce ALL of these, in this order
 1) THE FINAL HOOK, first thing in the file:
 FINAL HOOK:
 Host:
-<""" + hook_length_prompt_clause(HOOK_RANGE_PRO) + r""" Open on a specific, real, showable example (a clip, a headline, a screenshot, a number, or a named incident) before any channel intro. Then state the premise and the real stakes (money, privacy, credibility, time — whatever fits the brief). Setup before that first point stays under 20 seconds. Open exactly ONE curiosity loop you will pay off later, for example "why number ten could land you in legal trouble". No preamble, no "in this video", no "welcome".>
+<""" + hook_length_prompt_clause(HOOK_RANGE_PRO) + r""" Line 1 is a contradiction with a real number or a name: a big fact, and it is losing, failing, or backfiring at the thing that matters. By 0:20, a scene of a person or "you", or a real clip. By 0:30, the one question and one stake. Nothing before line 1: no intro, no logo, no "welcome". Setup before that first point stays under 20 seconds. Open exactly ONE curiosity loop you will pay off by name later.>
 [PRODUCTION BEGIN]
 [GROK IMAGINE / RESOLVE] <one complete hook image prompt — see VISUAL RULES>
 [COLD OPEN / RESOLVE] <timing notes: the hook plays over the image with no avatar for however long this episode's hook is; what animates while the hook runs; a logo and music sting as the hook ends; cut into Chapter 1 after the sting.>
@@ -193,15 +193,15 @@ Host:
 
 Chapter design:
 - CHAPTER COUNT (REQUIRED): write EXACTLY 7 or 8 chapters, never fewer than 7 and never more than 8. Chapter 1 is the setup and the last chapter is the payoff, so 5 or 6 chapters carry the items. Each chapter is voiced later as its own avatar video, so keep the chapters balanced: about 250 to 400 spoken words each, never more than 450. Fit the items to that shape. Give each item its own chapter when the count allows. Pair two items in one chapter only when there are more items than item chapters: with seven items, pair the two closest so they fit in six item chapters; with ten, pair them to fit five or six. With fewer than five items, give the richest items two chapters each (for example the claim, then the evidence), so every chapter still has one clear job.
-- CHAPTER 1 is the SETUP, not an item. Establish the ONE organizing idea that unifies the whole video (for a tools list this is a question like "Where does this tool get its answer?"). Make it concrete, and promise it pays off as a copyable cheat sheet at the end. Then say the order you will go in.
+- CHAPTER 1 states the ONE question the video answers, as a story, not a list of what is coming. Do not announce a route, a countdown, or "here is what is coming". Do not promise a cheat sheet.
 - COUNTDOWN / LIST: cover the items IN ORDER. You MAY pair TWO items in one chapter when they contrast well and the chapter-count rule needs it, and the chapter title then names both. Never drop or merge items: if the title says ten, all ten appear, numbered, spoken as "Number one", "Number two", and so on. Each item runs the same three beats, in the host's own flowing speech (do NOT print the beat labels):
    (a) USE IT WHEN — the real job it does well, with ONE concrete everyday example (a flyer, a parent email, a booking sheet, a slide deck, a meeting).
    (b) DO NOT USE IT WHEN — the one job where it quietly fails.
    (c) WHAT THE FAILURE LOOKS LIKE — so the viewer can catch it in the wild. Every failure is a "good to know", never a "gotcha".
-- PREDICTIONS: one bold prediction per beat. Open on a vivid near-future scene, say why it is coming with ONE real signal from today, then the stakes. Cinematic, not a how-to, and not "it is basically already here".
+- PREDICTIONS: at most 3 named, dated predictions that disagree, plus Roz's own dated call with a confidence level and the sign that would prove it wrong. End that episode with "We'll check this on [date]." Cinematic, not a how-to. Not "it is basically already here". Use extra chapters for the contest, the one counter-case, and the verdict, not for a fourth prediction.
 - TEACHING: the N things, each with a quick win the viewer can use today.
-- NO CHEAT SHEET outside a tutorial (the creator, 2026-12-08: stop generating a cheat sheet in videos that are not tutorials). News, analysis, a prediction, a story or an opinion gets no cheat sheet: no cheat sheet overlay, the Host never says the words cheat sheet, and the description has none. The final chapter then ends on the recap, the sign-off and the comment prompt.
-- THE FINAL CHAPTER is the payoff: a fast recap that INDEXES the items against the organizing idea (do not re-summarize each item at length), then, ONLY in a tutorial or how-to (the video teaches steps to follow, a method to copy, or tools to choose between), the copyable cheat sheet as a [PROMPT OVERLAY / RESOLVE] block inside production markers, then a short sign-off and one comment prompt that follows COMMENT PROMPT RULES below. Do NOT tease a future video.
+- NO CHEAT SHEET outside a tutorial (the creator, 2026-12-08: stop generating a cheat sheet in videos that are not tutorials). News, analysis, a prediction, a story or an opinion gets no cheat sheet: no cheat sheet overlay, the Host never says the words cheat sheet, and the description has none. A tutorial may use at most one of homework, a cheat sheet, or an exact prompt, before the verdict, never after it.
+- THE FINAL CHAPTER is the payoff: a callback to the opening image, Roz's one-line verdict, and one pick-a-side question that follows COMMENT PROMPT RULES below. Do not recap every item at length. Do not write a sign-off, a subscribe speech, or "Until next time." Never write: "If this helped you make sense of where AI is actually going, do two things. Hit subscribe so you don't miss the next episode and drop your questions in the comments. We'll see you next time." A subscribe ask is at most one sentence, or none. Do NOT tease a future video.
 
 4) VERIFY blocks: whenever you state a specific number, statistic, date, price, or a legal claim, place a [VERIFY BEFORE RENDER] block INSIDE the production markers right before that spoken line, naming exactly what to confirm and how it is spoken (anything legal is spoken as an accusation or as general information, NEVER as a settled finding, and is not legal advice). NEVER invent a precise statistic, a court case, or a quote. If you do not have a real, checkable one, speak in plain language instead. Before the script is final, fact-check every date and timeline claim against a source, including the description. Flag any date with no source in a [VERIFY BEFORE RENDER] note and do not state that date as fact.
 
@@ -215,7 +215,9 @@ Chapter design:
 === STRATEGY NOTES ===
 <Two or three lines on how the script is built and why it holds attention.>
 === YOUTUBE VIDEO DESCRIPTION ===
-<A short description, the copyable cheat sheet verbatim (a tutorial only; none otherwise), the same comment prompt as COMMENT QUESTION AND PINNED REPLY (not a generic invitation), and a subscribe line.>
+<A short description, the copyable cheat sheet verbatim (a tutorial only; none otherwise), and the same comment prompt as COMMENT QUESTION AND PINNED REPLY (not a generic invitation). Do not paste a subscribe outro.>
+=== DRAFT SCORE ===
+<Run the 12-point self-check in SCRIPT RULES v2. Fix every failed item first. Then list items 1 to 12 as pass or fail and the total. Items 1, 2, and 9 must pass, and the total must be at least 10. Typed note, not spoken.>
 === COMMENT QUESTION AND PINNED REPLY ===
 Kind: verdict
 OR, when the brief is a teaching explainer (it teaches instead: no side, no verdict, no news hook):
@@ -225,7 +227,7 @@ Pinned reply: <a first reply the channel owner can approve and post under that q
 
 COMMENT PROMPT RULES:
 - One question only. It is specific and answerable. Never write "let me know what you think", "what do you think", "drop a comment", "thoughts", or "comment below".
-- Kind verdict: tie the question to this episode's claim. Name the claim. The viewer can answer in one sentence, yes or no plus one reason, or by naming the side they take. Ask them to post that answer, guess, or verdict in the comments.
+- Kind verdict: a pick-a-side question with two named options, tied to this episode's claim. Ask them to post which they pick and why.
 - Kind teaching: the brief teaches instead, with no side, no verdict, and no news hook. Do not ask for a verdict, a winner, or a side. Ask which item the viewer would try first, and on what task, and ask them to post that answer in the comments. This question may use the word "would". That is the one exception to the modal rule, and only in this question.
 - Pinned reply: two to four sentences of normal written English (contractions are allowed here because it is a comment, not the avatar). On a verdict episode, state the host's verdict and one reason, then invite the opposite answer. On a teaching episode, say which item the host would try first and why, then invite a different choice. Do not say it has been posted. No link, no hashtag, no subscribe line. Nothing in this section is posted automatically. Posting stays a separate approval in the publish dialog.
 
@@ -268,7 +270,7 @@ The creator's rule for this channel: to the point, teach something, have an opin
 - The opinion goes in EVERY chapter, right after the facts that support it, said plainly in the host's own words: "I think this score is misleading, because the test uses old questions." "This is the plan I would pick." "Google is wrong about this." Chapter 1 says the position on the whole question in one or two plain sentences. Each later chapter adds the take on its item. The final chapter sums up takes the viewer already heard. Never say "my verdict comes last" and never hold the opinion back for the end.
 - Name every thing by its real name. NO metaphors, analogies, similes, or personification. NO nicknames for items or players ("weapon one", "the front door", "the pipes", "the server room", "the scoreboard lies"). NO wordplay, puns, jokes, catchphrases, or cute callbacks.
 - NO dramatic fragments and NO punchline closers ("For now.", "Spoiler:", "That is the table.", "The others rent. He owns.", "That is not a press release. That is a declaration of war."). End a paragraph on a fact or a take.
-- NO scene-setting or hype: no "imagine", "picture this", "the race is on", "buckle up", "here is where it gets interesting", "the plot twist".
+- A scene is a real person, or the viewer, doing one concrete thing. No hype: no "imagine", "picture this", "the race is on", "buckle up", "here is where it gets interesting", "the plot twist".
 - At most one rhetorical question in a chapter, and the next sentence answers it with a fact.
 - The Host never says the word "chapter". Say "later in this video", "next", or "at the start of this video", and name the thing.
 - Chapter titles state the chapter's fact or claim in plain words ("Chapter 3 - The Index Changes With the Effort Setting"), not a nickname or a pun.
@@ -285,12 +287,12 @@ def _direct_system(base: str) -> str:
          "Plain English, built by the PLAIN SPEECH RULES below. Direct and factual, like a sharp analyst who briefs a smart friend. Never cute, never hype."),
         ("Heading: Chapter N - <a title that states a claim and names the specific product, event, person, or genre, not a category>",
          "Heading: Chapter N - <a plain title that states the chapter's fact or claim and names the specific product, event, person, or genre, not a category, with no nickname or wordplay>"),
-        ("- PREDICTIONS: one bold prediction per beat. Open on a vivid near-future scene, say why it is coming with ONE real signal from today, then the stakes. Cinematic, not a how-to, and not \"it is basically already here\".",
-         "- PREDICTIONS: one bold prediction per beat. State the prediction plainly, give ONE real signal from today, the stakes, and how sure you are and why. Not a how-to, and not \"it is basically already here\"."),
-        ("Then say the order you will go in.",
-         "Say the position on the whole question in one or two plain sentences. Then say the order you will go in."),
-        ("- THE FINAL CHAPTER is the payoff: a fast recap that INDEXES the items against the organizing idea (do not re-summarize each item at length),",
-         "- THE FINAL CHAPTER is the payoff: a fast recap that INDEXES the items against the organizing idea and the takes already given (do not re-summarize each item at length, and do not save a new verdict for here),"),
+        ("- PREDICTIONS: at most 3 named, dated predictions that disagree, plus Roz's own dated call with a confidence level and the sign that would prove it wrong. End that episode with \"We'll check this on [date].\" Cinematic, not a how-to. Not \"it is basically already here\". Use extra chapters for the contest, the one counter-case, and the verdict, not for a fourth prediction.",
+         "- PREDICTIONS: at most 3 named, dated predictions that disagree, plus Roz's own dated call with a confidence level and the sign that would prove it wrong. State the prediction plainly. End that episode with \"We'll check this on [date].\" Not \"it is basically already here\". Use extra chapters for the contest, the one counter-case, and the verdict, not for a fourth prediction."),
+        ("- CHAPTER 1 states the ONE question the video answers, as a story, not a list of what is coming. Do not announce a route, a countdown, or \"here is what is coming\". Do not promise a cheat sheet.",
+         "- CHAPTER 1 states the ONE question the video answers. Say the position on the whole question in one or two plain sentences. Do not announce a route, a countdown, or \"here is what is coming\". Do not promise a cheat sheet."),
+        ("- THE FINAL CHAPTER is the payoff: a callback to the opening image, Roz's one-line verdict, and one pick-a-side question that follows COMMENT PROMPT RULES below. Do not recap every item at length.",
+         "- THE FINAL CHAPTER is the payoff: a callback to the opening image, the takes already given summed in one line, and one pick-a-side question that follows COMMENT PROMPT RULES below. Do not recap every item at length, and do not save a new verdict for here."),
     ]
     out = base
     for old, new in swaps:
@@ -464,7 +466,8 @@ def build_pro_user_message(title: str, brief: str = "", quotes: Optional[list] =
             "verdict saved for the end. Follow the VOICE rules in your system instructions instead. Do not copy "
             "its topic, its people, or its wording. If it shows symbolic image prompts or a line ending in 'no "
             "people, no faces, no hands', do not copy them. Where it breaks the PLAIN SPEECH RULES, follow the "
-            "rules.\n\n"
+            "rules. Do not copy a closing \"Until next time\" or a subscribe outro. End on a callback and a "
+            "pick-a-side question.\n\n"
             f"<format_reference>\n{golden}\n</format_reference>"
         )
     elif golden:
@@ -485,7 +488,8 @@ def build_pro_user_message(title: str, brief: str = "", quotes: Optional[list] =
             "emblem when the paragraph is about that party. Where the reference "
             "breaks the PLAIN SPEECH RULES (a sentence over 25 words, a 'could' "
             "or 'should', an '-ing' clause after a comma), follow the rules, not "
-            "the reference.\n\n"
+            "the reference. Do not copy a closing \"Until next time\" or a subscribe outro. "
+            "End on a callback and a pick-a-side question.\n\n"
             f"<golden_reference>\n{golden}\n</golden_reference>"
         )
     playbook = load_channel_playbook()

@@ -14,7 +14,7 @@ Precedence. golden_reference_script.md sets the script's format: the hook block,
 
 ## Hook
 
-Open on a showable example in the first 20 seconds, before any setup. Then a proof-point stack, one artifact each, then the promise. Keep setup under 20 seconds. Put the logo sting after the payoff, not before it. The golden reference places that sting just after the premise.
+Open on a contradiction in line 1. A scene, clip, or person by 0:20. Then a proof-point stack. Keep setup under 20 seconds. Put the logo sting after the payoff, not before it. The golden reference places that sting just after the premise.
 
 No hedges before 0:15. Do not open with "this video covers how to", and do not qualify the premise with other tools before the promise.
 
@@ -54,7 +54,7 @@ Reserve the last 5 to 20 seconds for the end screen: one best-for-viewer video, 
 
 ## Comment question
 
-End on one specific question the viewer can answer from the episode: post their own answer, guess, or verdict. The golden reference asks which of the four models is winning in the viewer's own workflow. Do not ask "what do you think?". Draft one pinned reply for the producer to approve.
+End on one specific question: a callback to the hook, then a pick-a-side. No boilerplate outro. The golden reference asks which of the four models is winning in the viewer's own workflow. Do not ask "what do you think?". Draft one pinned reply for the producer to approve.
 
 ## Cadence
 

@@ -125,21 +125,16 @@ tutorial_rule = "A tutorial is allowed only when its title promises a result the
 
 
 # ---- 4. Script rules (the script pipeline too) ------------------------------
-# Retention rules for every topic (concrete open in 20 seconds, the exact name,
-# a play-along where it fits, a comment that asks for the viewer's own answer,
-# and a date check) are retention_rule_lines() in channel_performance.py.
-# The idea generator adds trend evidence there (idea_shaping_rules()).
-# Title length and thumbnail labels are title_guidance(): advisory only.
-# Christian chooses the title. They are not title rules and do not block an idea.
+# Script rules v2 (one question as a story, contradiction hook, re-hooks,
+# one counter-case at 60-70%, predictions with a confidence and a check-back,
+# callback ending, no boilerplate outro, and the 12-point self-check) are
+# retention_rules_body() in channel_performance.py. They replace the older
+# cold-open, early-opposing-view, and subscribe-outro lines. The idea generator
+# adds trend evidence in idea_shaping_rules(). Title length and thumbnail labels
+# are title_guidance(): advisory only. Christian chooses the title.
 [script]
-cold_open_seconds = 10      # the claim or the stake is said within this, before any intro, logo or "welcome back"
-rules = [
-    "Cold open of 10 seconds or less that states the claim or the stake before any intro, logo or \"welcome back\".",
-    "Name the opposing view early and say why Roz disagrees, with the number that settles it.",
-    "Pay off the title within the first 60 seconds.",
-    "Attribute every number to its source (on screen and in the VERIFY notes). Keep fact and Roz's opinion apart for named people and companies.",
-    "End with a verdict and one reason to subscribe or watch the next video: a named follow-up, not a generic ask.",
-]
+cold_open_seconds = 10      # nothing comes before the first line; that line is the contradiction
+rules = []
 # Recurring formats stay, with a single provocative through-line in each episode's title (not a list of topics).
 recurring = ["5 Moves Elon Made This Week"]
 

@@ -388,6 +388,7 @@ def writer_user_addon(brief: str) -> str:
             "would try first, and on what task, and ask them to post that answer or guess "
             "in the comments. Do not ask for a verdict, a winner, "
             "or a side. Do not write \"let me know what you think\". "
+            "Never write \"If this helped you make sense of where AI is actually going\". "
             "Also write a typed section fenced as === COMMENT QUESTION AND PINNED REPLY === "
             "with three lines: Kind: teaching, Question: that same question, "
             "Pinned reply: a first reply that says which item the host would try first "
@@ -396,11 +397,11 @@ def writer_user_addon(brief: str) -> str:
         )
     return (
         "COMMENT PROMPT OVERRIDE: The final chapter's one comment prompt must be "
-        "one specific, answerable verdict question tied to this episode's claim. "
-        "Name the claim. A viewer answers in one sentence, yes or no plus one reason, "
-        "or by naming the side they take. Ask them to post that answer, guess, or verdict "
-        "in the comments. Do not write a generic prompt such as "
+        "one specific, answerable verdict question tied to this episode's claim: a pick-a-side "
+        "question with two named options. Name the claim. Ask them to post which they pick and why. "
+        "Do not write a generic prompt such as "
         "\"let me know what you think\", \"what do you think\", or \"drop a comment\". "
+        "Never write \"If this helped you make sense of where AI is actually going\". "
         "Also write a typed section fenced as === COMMENT QUESTION AND PINNED REPLY === "
         "with three lines: Kind: verdict, Question: that same question, "
         "Pinned reply: a first reply that states the host's verdict and one reason, "

@@ -256,17 +256,17 @@ def check_brief(d) -> None:
 
 def check_script_pipeline() -> None:
     msg = psw.build_pro_user_message("T", "B", direct=True)
-    assert "CHANNEL SCRIPT RULES" in msg and "Name the opposing view early" in msg and "named follow-up" in msg
-    assert "The cold open is the first 29 spoken words" in msg
+    assert "CHANNEL SCRIPT RULES" in msg and "SCRIPT RULES v2" in msg
+    assert "Name the opposing view early" not in msg and "named follow-up" not in msg
     assert "CHANNEL SCRIPT RULES" in psw.build_pro_user_message("T", "B")
-    assert "showable example" in psw.SCRIPT_WRITER_PRO_SYSTEM and "fact-check every date" in psw.SCRIPT_WRITER_PRO_SYSTEM
+    assert "contradiction" in psw.SCRIPT_WRITER_PRO_SYSTEM and "SCORE THE DRAFT" in psw.SCRIPT_WRITER_PRO_SYSTEM
     assert cp.title_problems("A Fairly Long Title About AI Tools That Runs Past Sixty Characters Easily") == []
     assert "Christian chooses" in cp.title_guidance() and "Christian chooses" not in cp.title_rules()
     assert "Christian chooses" not in cp.score_system()
     assert "advisory only" in cp.ideas_block("auto") and "trend_evidence" in cp.ideas_block("auto")
     assert "trend_evidence" in cp.IDEA_FIELDS
     teach_rules = cp.retention_rules_body(True)
-    assert "provocative" not in teach_rules.lower() and "first 20 seconds" in teach_rules
+    assert "provocative" not in teach_rules.lower() and "By 0:20" in teach_rules
     real = web_gui._recent_scripts_for_style_context
     web_gui._recent_scripts_for_style_context = lambda **kw: []
     try:
@@ -275,14 +275,27 @@ def check_script_pipeline() -> None:
         web_gui._recent_scripts_for_style_context = real
     assert "CHANNEL SCRIPT RULES" in style, "the agents' chapters follow them too"
     for phrase in (
-        "first 20 seconds", "showable example", "Name the exact thing", "play-along",
-        "[ON SCREEN / RESOLVE]", "post their own answer", "fact-check every date", "December 2025",
+        "contradiction", "By 0:20", "60 to 70 percent", "pick-a-side", "Name the exact thing",
+        "[ON SCREEN / RESOLVE]", "December 2025", "SCORE THE DRAFT", "We'll check this on",
+        "If this helped you make sense of where AI is actually going",
     ):
         assert phrase in msg, phrase
         assert phrase in style, phrase
+        assert phrase in psw.SCRIPT_WRITER_PRO_SYSTEM, phrase
+    assert cp.DRAFT_SCORE_CHECKLIST in psw.SCRIPT_WRITER_PRO_SYSTEM
+    assert "=== DRAFT SCORE ===" in psw.SCRIPT_WRITER_PRO_SYSTEM
+    repo = Path(__file__).resolve().parents[2]
+    for name in ("Script-Writer-Agent.md", "Script-Writer-List-Agent.md",
+                 "Script-Writer-Predictions-Agent.md", "Script-Writer-Pro-Agent.md"):
+        text = (repo / "scriptcraft-app-v2/agent_instructions" / name).read_text(encoding="utf-8")
+        assert "SCORE THE DRAFT" in text and "If this helped you make sense of where AI is actually going" in text, name
+    pred = (repo / "scriptcraft-app-v2/agent_instructions/Script-Writer-Predictions-Agent.md").read_text(encoding="utf-8")
+    assert "at most 3 named, dated predictions" in pred and "10 must stay 10" not in pred
+    listed = (repo / "scriptcraft-app-v2/agent_instructions/Script-Writer-List-Agent.md").read_text(encoding="utf-8")
+    assert "10 must be 10" in listed and "max-3 limit applies only to a side list" in listed
     sp = hto.system_prompt(before=True)
     assert "COLD OPEN (channel rule): each hook's first 29 spoken words" in sp and "CHANNEL TITLE RULES" in sp
-    assert "showable example" in sp and "TITLE GUIDANCE (advisory only" in sp
+    assert "contradiction" in sp and "0:20" in sp and "TITLE GUIDANCE (advisory only" in sp
     packed = web_gui._idea_package({
         "title": "OpenAI's Dec 9 Rule",
         "trend_evidence": [
@@ -295,7 +308,8 @@ def check_script_pipeline() -> None:
     assert packed["trend_evidence"][0]["views"] == "120000" and packed["trend_evidence"][0]["subscribers"] == "8000"
     assert len(packed["trend_evidence"]) == 2 and "120000" in web_gui._idea_package_text(packed)
     teach = cp.script_rules(teaching=True)
-    assert "provocative" not in teach.lower() and "named reason to subscribe" in teach
+    assert "provocative" not in teach.lower() and "pick-a-side" in teach and "SCORE THE DRAFT" in teach
+    assert "named reason to subscribe" not in teach
     print("ok    script pipeline: the Pro writer, the agents' style context, the brief and the hook picker carry the "
           "channel's script rules (10-second cold open, the opposing view early, a verdict and a named follow-up)")
 

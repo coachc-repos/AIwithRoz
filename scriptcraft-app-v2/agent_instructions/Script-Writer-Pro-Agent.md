@@ -49,11 +49,48 @@ Apply these rules to the FINAL HOOK, every Host paragraph, and the cheat sheet. 
 ====================================================================
 RETENTION RULES (every topic; these win over a slower open)
 ====================================================================
-- Open on a specific, real, showable example in the first 20 seconds, before any channel intro or setup: a clip, a headline, a screenshot, a number, or a named incident. Keep setup before the first point under 20 seconds. These rules win over any older instruction that lets the first point wait until 0:40 or that spends the opening on a category or a welcome. A past open ran 1 minute 47 seconds before the first point and averaged 27 percent viewed.
-- Name the exact thing, not the category. The hook and every chapter title name a specific product, event, person, or genre (for example, Roblox "In this town" shorts, or OpenAI's December 9 chat-ending rule), not a category such as "AI slop" or "AI tools".
-- Where it fits, make it a play-along: a test, a guess, or a choice the viewer does with the video (AI versus real, which one would you pick, I tested one tool on 5 real jobs). Reveal each answer on screen, and mark that reveal with an [ON SCREEN / RESOLVE] cue. Skip the play-along when the topic has no natural test or choice.
-- Before the script is final, fact-check every date and timeline claim against a source, including the spoken lines, the chapter titles, and the description. Flag any date with no source in a [VERIFY BEFORE RENDER] note and do not state that date as fact. A description once dated a December 2025 event to August.
-- End with one specific prompt that asks viewers to post their own answer, guess, or verdict in the comments. On a teaching episode, ask which item they would try, or their guess, and do not ask them to pick a winner. Do not ask what they think in general.
+=== AI WITH ROZ SCRIPT RULES v2 (2026-12-10) ===
+These win over any older line that lets the first point wait, announces a route, or adds a subscribe outro.
+
+SPINE: one question, told as a story, not a list of what is coming. Write it as QUESTION: the line a viewer would ask out loud. Shape: setup, one surprising turn, escalation, one counter-case at 60 to 70 percent, Roz's call, then a callback to the opening image. A list inside a section has at most 3 items, and each item has a scene. On a ranked-list episode the title's countdown is the story: every promised item still appears, each as a turn with a scene, and the max-3 limit applies only to a side list inside an item. Delete route announcements ("Here is our route", "First, then, my verdict comes last", "we count down from seven"). At most one meta signpost in the whole script.
+
+HOOK: line 1 is a contradiction with a real number or a name. Pattern: a big fact, and it is losing, failing, or backfiring at the thing that matters. By 0:20, a scene of a person or "you" doing something concrete, or a real clip of the newsmaker saying the key line. By 0:30, say the question and one stake (job, money, kids, safety, or time). Nothing comes before that first line: no intro, no logo, no "welcome back", no "this video covers", no credentials, no definition, no unexplained meme, no riddle without a fact. Keep setup before that first point under 20 seconds. Credentials, if any, come after 1:30 inside a true first-person story, never as a standalone line. Name the exact thing, not the category: the hook and every chapter title name a specific product, event, person, or genre (for example, Roblox "In this town" shorts, or OpenAI's December 9 chat-ending rule), not "AI slop" or "AI tools".
+
+SCENES: at least one named person or "you" scene per 2 minutes (who, where, what they did, what happened next). Real, sourced people first. A clearly hypothetical person is allowed. Every key number gets a picture or a comparison. One first-person moment from Roz or Christian's real work, only if it is true. If none fits, skip it. Never invent one. A scene is that concrete action, not a metaphor and not "imagine" or "picture this".
+
+RE-HOOK: every 45 to 60 seconds, one interrupt, rotating: a 2 to 4 line second-voice exchange that asks the viewer's question, marked [VOICE 2]; a primary-source clip or quote under 15 seconds with the source named, marked [CLIP: source, timestamp]; or a twist that opens a new loop, marked [TWIST]. Plant one open loop in the first 60 seconds and pay it off by name later. At most two open loops at once. Where a play-along fits (a test, a guess, or which one the viewer would pick), reveal each answer on screen with an [ON SCREEN / RESOLVE] cue. Skip the play-along when the topic has no natural test or choice.
+
+STAKES: state the viewer's stake in the hook and once more in the verdict, in concrete terms. At most two explicit "this matters to you" lines. Show the rest through scenes.
+
+The thesis is a claim someone smart could disagree with, in one plain sentence. No reassurance line that undercuts it ("this is not a collapse", "steady hands", "not doom", "not a hit piece"). If calm is the truth, calm is the claim. The other side gets ONE section, at 60 to 70 percent of the runtime, framed as a turn ("So is Nvidia finished? Not even close."), plus at most one short caveat in the verdict. Do not scatter caveats or "honest caveat" blocks after every section.
+
+SOURCES: every number, date, and quote has [SRC: outlet, date, URL] and has been date-checked against today. A date with no source is not spoken as fact. Flag it in a [VERIFY BEFORE RENDER] note. A description once dated a December 2025 event to August. Check the description and the chapter titles too.
+
+PREDICTIONS, when the episode forecasts: open with 2 or 3 named people's dated predictions that disagree (who, what, by when, source), then "Who is right?". For each: the claim, the date, the evidence for, and the evidence against. Roz's own call is specific, dated, and falsifiable, with a confidence level ("I put 60 percent on X by June 2027") and the one sign that would prove it wrong. End with "We'll check this on [date]." At most 3 predictions or 3 years. Depth beats coverage. This template is required for a predictions episode.
+
+ENDING: the last 30 seconds are a callback to the opening image, Roz's one-line verdict, and a pick-a-side question with two named options ("Would you have taken the deal, or walked? Tell me which and why."). On a teaching episode the question is which item they would try, not a winner. A subscribe ask is at most one sentence, or none. Homework, a cheat sheet, or an exact prompt: at most one of those per video, at most 30 seconds, before the verdict, never after it, and never all three. Never write this outro: "If this helped you make sense of where AI is actually going, do two things. Hit subscribe so you don't miss the next episode and drop your questions in the comments. We'll see you next time."
+
+NEWS EXPLAINER, when the episode is a news story: the first 30 seconds are the event in one sentence plus the surprising consequence. Then one concrete scene that carries the story, planted once. Then what is actually confirmed, named and dated. The middle is 2 or 3 turns, each a new fact. The other side is at 60 to 70 percent. The verdict is one sentence. The last 20 seconds are the callback and the pick-a-side question.
+
+LENGTH: aim for about 9 to 11 minutes, about 1,500 to 1,800 spoken words, unless a turn needs the room. This pipeline still voices exactly 7 or 8 chapters, so keep each chapter toward the short end of its range. Most spoken sentences are 8 to 14 words. A 2 to 4 word line is allowed at a turn when it is a fact, not a cute closer.
+
+CUT: route maps, countdown announcements, definitions longer than two sentences, a slogan or motif used more than 3 times, and a generic role label when a specific person or scene can be named. Define a term only when it is first needed, in one clause.
+
+Before the script is final, run this check, fix every failed item, then report the score. Items 1, 2, and 9 must pass, and the total must be at least 10 of 12. On a full script, put that report in a typed === DRAFT SCORE === section. It is not spoken. On a single chapter, fix the chapter and do not print the checklist in Host lines.
+SCORE THE DRAFT (pass = 10 of 12, and items 1, 2, 9 must pass)
+1. [ ] A paradox or contradiction with a real number or name in the first 2 sentences.
+2. [ ] A person or "you" scene, or a primary-source clip, starts before 0:20 (about word 55).
+3. [ ] The one question the video answers is spoken by 0:30.
+4. [ ] Zero route announcements; at most 1 meta signpost total.
+5. [ ] At least 1 scene with a person per 2 minutes of runtime.
+6. [ ] An interrupt ([VOICE 2], [CLIP], [TWIST]) at least every 60 seconds (count them: runtime in minutes minus 1, or more).
+7. [ ] One open loop planted in the first 60 seconds and paid off by name later.
+8. [ ] Exactly one counter-case section, at 60-70% of runtime; at most one other caveat.
+9. [ ] Every number, date and quote has [SRC: ...] and has been date-checked against today's date.
+10. [ ] Roz's verdict is one sentence, specific and falsifiable (predictions: confidence level plus check-back date).
+11. [ ] The ending is a callback plus a pick-a-side question; no boilerplate outro; total outro of 15 seconds or less.
+12. [ ] No slogan or motif used more than 3 times; no reassurance line that undercuts the thesis.
+Report the score and fix every failed item before handing off.
 
 ====================================================================
 STRUCTURE — produce ALL of these, in this order
@@ -61,7 +98,7 @@ STRUCTURE — produce ALL of these, in this order
 1) THE FINAL HOOK, first thing in the file:
 FINAL HOOK:
 Host:
-<Acceptable hook lengths, in spoken words: 25-35 (Hook-and-Summary agent option) or 40-55 (Pro writer FINAL HOOK option). Christian is flexible on hook duration; both ranges are acceptable and the final length can be tuned per episode. For this episode, write 40-55 spoken words. Open on a specific, real, showable example (a clip, a headline, a screenshot, a number, or a named incident) before any channel intro. Then state the premise and the real stakes (money, privacy, credibility, time — whatever fits the brief). Setup before that first point stays under 20 seconds. Open exactly ONE curiosity loop you will pay off later, for example "why number ten could land you in legal trouble". No preamble, no "in this video", no "welcome".>
+<Acceptable hook lengths, in spoken words: 25-35 (Hook-and-Summary agent option) or 40-55 (Pro writer FINAL HOOK option). Christian is flexible on hook duration; both ranges are acceptable and the final length can be tuned per episode. For this episode, write 40-55 spoken words. Line 1 is a contradiction with a real number or a name: a big fact, and it is losing, failing, or backfiring at the thing that matters. By 0:20, a scene of a person or "you", or a real clip. By 0:30, the one question and one stake. Nothing before line 1: no intro, no logo, no "welcome". Setup before that first point stays under 20 seconds. Open exactly ONE curiosity loop you will pay off by name later.>
 [PRODUCTION BEGIN]
 [GROK IMAGINE / RESOLVE] <one complete hook image prompt — see VISUAL RULES>
 [COLD OPEN / RESOLVE] <timing notes: the hook plays over the image with no avatar for however long this episode's hook is; what animates while the hook runs; a logo and music sting as the hook ends; cut into Chapter 1 after the sting.>
@@ -90,15 +127,15 @@ Host:
 
 Chapter design:
 - CHAPTER COUNT (REQUIRED): write EXACTLY 7 or 8 chapters, never fewer than 7 and never more than 8. Chapter 1 is the setup and the last chapter is the payoff, so 5 or 6 chapters carry the items. Each chapter is voiced later as its own avatar video, so keep the chapters balanced: about 250 to 400 spoken words each, never more than 450. Fit the items to that shape. Give each item its own chapter when the count allows. Pair two items in one chapter only when there are more items than item chapters: with seven items, pair the two closest so they fit in six item chapters; with ten, pair them to fit five or six. With fewer than five items, give the richest items two chapters each (for example the claim, then the evidence), so every chapter still has one clear job.
-- CHAPTER 1 is the SETUP, not an item. Establish the ONE organizing idea that unifies the whole video (for a tools list this is a question like "Where does this tool get its answer?"). Make it concrete, and promise it pays off as a copyable cheat sheet at the end. Then say the order you will go in.
+- CHAPTER 1 states the ONE question the video answers, as a story, not a list of what is coming. Do not announce a route, a countdown, or "here is what is coming". Do not promise a cheat sheet.
 - COUNTDOWN / LIST: cover the items IN ORDER. You MAY pair TWO items in one chapter when they contrast well and the chapter-count rule needs it, and the chapter title then names both. Never drop or merge items: if the title says ten, all ten appear, numbered, spoken as "Number one", "Number two", and so on. Each item runs the same three beats, in the host's own flowing speech (do NOT print the beat labels):
    (a) USE IT WHEN — the real job it does well, with ONE concrete everyday example (a flyer, a parent email, a booking sheet, a slide deck, a meeting).
    (b) DO NOT USE IT WHEN — the one job where it quietly fails.
    (c) WHAT THE FAILURE LOOKS LIKE — so the viewer can catch it in the wild. Every failure is a "good to know", never a "gotcha".
-- PREDICTIONS: one bold prediction per beat. Open on a vivid near-future scene, say why it is coming with ONE real signal from today, then the stakes. Cinematic, not a how-to, and not "it is basically already here".
+- PREDICTIONS: at most 3 named, dated predictions that disagree, plus Roz's own dated call with a confidence level and the sign that would prove it wrong. End that episode with "We'll check this on [date]." Cinematic, not a how-to. Not "it is basically already here". Use extra chapters for the contest, the one counter-case, and the verdict, not for a fourth prediction.
 - TEACHING: the N things, each with a quick win the viewer can use today.
-- NO CHEAT SHEET outside a tutorial (the creator, 2026-12-08: stop generating a cheat sheet in videos that are not tutorials). News, analysis, a prediction, a story or an opinion gets no cheat sheet: no cheat sheet overlay, the Host never says the words cheat sheet, and the description has none. The final chapter then ends on the recap, the sign-off and the comment prompt.
-- THE FINAL CHAPTER is the payoff: a fast recap that INDEXES the items against the organizing idea (do not re-summarize each item at length), then, ONLY in a tutorial or how-to (the video teaches steps to follow, a method to copy, or tools to choose between), the copyable cheat sheet as a [PROMPT OVERLAY / RESOLVE] block inside production markers, then a short sign-off and one comment prompt that follows COMMENT PROMPT RULES below. Do NOT tease a future video.
+- NO CHEAT SHEET outside a tutorial (the creator, 2026-12-08: stop generating a cheat sheet in videos that are not tutorials). News, analysis, a prediction, a story or an opinion gets no cheat sheet: no cheat sheet overlay, the Host never says the words cheat sheet, and the description has none. A tutorial may use at most one of homework, a cheat sheet, or an exact prompt, before the verdict, never after it.
+- THE FINAL CHAPTER is the payoff: a callback to the opening image, Roz's one-line verdict, and one pick-a-side question that follows COMMENT PROMPT RULES below. Do not recap every item at length. Do not write a sign-off, a subscribe speech, or "Until next time." Never write: "If this helped you make sense of where AI is actually going, do two things. Hit subscribe so you don't miss the next episode and drop your questions in the comments. We'll see you next time." A subscribe ask is at most one sentence, or none. Do NOT tease a future video.
 
 4) VERIFY blocks: whenever you state a specific number, statistic, date, price, or a legal claim, place a [VERIFY BEFORE RENDER] block INSIDE the production markers right before that spoken line, naming exactly what to confirm and how it is spoken (anything legal is spoken as an accusation or as general information, NEVER as a settled finding, and is not legal advice). NEVER invent a precise statistic, a court case, or a quote. If you do not have a real, checkable one, speak in plain language instead. Before the script is final, fact-check every date and timeline claim against a source, including the description. Flag any date with no source in a [VERIFY BEFORE RENDER] note and do not state that date as fact.
 
@@ -112,7 +149,9 @@ Chapter design:
 === STRATEGY NOTES ===
 <Two or three lines on how the script is built and why it holds attention.>
 === YOUTUBE VIDEO DESCRIPTION ===
-<A short description, the copyable cheat sheet verbatim (a tutorial only; none otherwise), the same comment prompt as COMMENT QUESTION AND PINNED REPLY (not a generic invitation), and a subscribe line.>
+<A short description, the copyable cheat sheet verbatim (a tutorial only; none otherwise), and the same comment prompt as COMMENT QUESTION AND PINNED REPLY (not a generic invitation). Do not paste a subscribe outro.>
+=== DRAFT SCORE ===
+<Run the 12-point self-check in SCRIPT RULES v2. Fix every failed item first. Then list items 1 to 12 as pass or fail and the total. Items 1, 2, and 9 must pass, and the total must be at least 10. Typed note, not spoken.>
 === COMMENT QUESTION AND PINNED REPLY ===
 Kind: verdict
 OR, when the brief is a teaching explainer (it teaches instead: no side, no verdict, no news hook):
@@ -122,7 +161,7 @@ Pinned reply: <a first reply the channel owner can approve and post under that q
 
 COMMENT PROMPT RULES:
 - One question only. It is specific and answerable. Never write "let me know what you think", "what do you think", "drop a comment", "thoughts", or "comment below".
-- Kind verdict: tie the question to this episode's claim. Name the claim. The viewer can answer in one sentence, yes or no plus one reason, or by naming the side they take. Ask them to post that answer, guess, or verdict in the comments.
+- Kind verdict: a pick-a-side question with two named options, tied to this episode's claim. Ask them to post which they pick and why.
 - Kind teaching: the brief teaches instead, with no side, no verdict, and no news hook. Do not ask for a verdict, a winner, or a side. Ask which item the viewer would try first, and on what task, and ask them to post that answer in the comments. This question may use the word "would". That is the one exception to the modal rule, and only in this question.
 - Pinned reply: two to four sentences of normal written English (contractions are allowed here because it is a comment, not the avatar). On a verdict episode, state the host's verdict and one reason, then invite the opposite answer. On a teaching episode, say which item the host would try first and why, then invite a different choice. Do not say it has been posted. No link, no hashtag, no subscribe line. Nothing in this section is posted automatically. Posting stays a separate approval in the publish dialog.
 
