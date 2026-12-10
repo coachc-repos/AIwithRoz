@@ -5,6 +5,9 @@ ticks lighter, a numbered row tocks, a big figure thuds, a label pops, a card sw
 rises, a quote chimes, a piece of a drawing in a run pops softly. The same page gives the same
 sounds every time, in the preview and the render.
 
+The same day: "I don't want sounds on transitions just points and special effects once the slides are
+showing": nothing sounds under a slide's entrance effect, and a card sliding in has no sound.
+
     python scriptcraft-app-v3/tests/test_content_sounds.py
 """
 from __future__ import annotations
@@ -50,7 +53,7 @@ RAW = ('<section id="s01" data-at="Elon Musk said one" data-kind="slide">'
        '<div class="list" data-anim="rise" data-stagger="0.2" data-at="+8.6"><div>One a</div><div>One b</div></div></div>'
        '<div class="it">Two</div></div>'
        '</section>\n')
-WANT = [(0.5, "item"), (1.0, "sub"), (1.5, "step"), (2.0, "stat"), (2.5, "chip"), (3.0, "card"), (3.5, "bar"),
+WANT = [(0.5, "item"), (1.0, "sub"), (1.5, "step"), (2.0, "stat"), (2.5, "chip"), (3.5, "bar"),
         (4.0, "quote"), (4.5, "part"), (5.0, "part"), (5.3, "quote"), (6.0, "stat"), (8.0, "item"), (8.3, "item"),
         (8.6, "sub"), (8.8, "sub")]
 
@@ -114,7 +117,8 @@ def main() -> None:
     for app in APPS:
         js = (ROOT / app / "static" / "explainer" / "runtime.js").read_text(encoding="utf-8")
         for needle in ("function sfxKindOf(it, s) {", "var kind = sfxKindOf(it, s);", "if (named === 'none' || named === 'off') return '';",
-                       "if ((list || step) && sfxIsSub(e, s.el)) return 'sub';", "(SFX_RANK[x.kind] || 0) > (SFX_RANK[last.kind] || 0)"):
+                       "if ((list || step) && sfxIsSub(e, s.el)) return 'sub';", "(SFX_RANK[x.kind] || 0) > (SFX_RANK[last.kind] || 0)",
+                       "if (it.t < showing - 0.02) return;", "var showing = s.t0 + (s.fx && s.fx !== 'cut'"):
             assert needle in js, (app, needle)
         py = (ROOT / app / "explainer_video.py").read_text(encoding="utf-8")
         for k in NEW:

@@ -3097,7 +3097,7 @@
     //   sub    a row under a row (a sub list)      step  a numbered row
     //   part   a piece of a drawing, in a run      bar   a bar of a chart growing
     //   stat   a big figure landing                chip  a label or a badge popping in
-    //   card   a card sliding in                   quote a quoted line
+    //   quote  a quoted line                       (card: a swish, only where data-sfx names it)
     // data-sfx="<kind>" on an element names its sound; data-sfx="none" keeps it quiet.
     var SFX_NAMED = { click: 1, check: 1, item: 1, sub: 1, step: 1, part: 1, bar: 1, stat: 1, chip: 1, card: 1, quote: 1 };
     var SFX_SUB_RE = /(^|\s)(sub|subs|sublist|sub-list|subitem|sub-item|child|nested|detail)(\s|$)/i;
@@ -3141,7 +3141,7 @@
             /(^|\s)(stat|huge|big)(\s|$)/i.test(cls)) return 'stat';
         if (e.tagName === 'BLOCKQUOTE' || /(^|\s)quote(\s|$)/i.test(cls)) return 'quote';
         if (/(^|\s)(chip|badge|sc-pill|pill|tag)(\s|$)/i.test(cls) && /^(pop|stamp|wipe)$/.test(main)) return 'chip';
-        if (/(^|\s)(card|overlay-card|lower-third)(\s|$)/i.test(cls) && /^(left|right|up|down)$/.test(main)) return 'card';
+        // (a card sliding in has no sound of its own: it is a move, not a point. data-sfx="card" still names one.)
         return '';
     }
     // When two fall within 80 ms one plays: the one that says most (a check, then a figure, then a row).
@@ -3153,6 +3153,7 @@
         slides.forEach(function (s) {
             if (in3d[s.el.id]) return;
             try { prep(s); } catch (e) { return; }
+            var showing = s.t0 + (s.fx && s.fx !== 'cut' && s.fx !== 'none' && s.fxDur > 0 ? s.fxDur : 0);
             s.items.forEach(function (it) {
                 if (!(it.t >= s.t0 - 0.05 && it.t < s.t1)) return;
                 if (it.main === 'type' && it.typing) {
@@ -3171,6 +3172,10 @@
                 }
                 // (a thing that says it is clicked, data-sfx="click": a recorded mouse click, the button going
                 // down and coming up; a checkmark keeps its crisp made click)
+                // Nothing sounds while the slide is still coming in (user, 2026-12-10: "I don't want sounds on
+                // transitions just points and special effects once the slides are showing"): a thing that
+                // arrives with the slide, under its entrance effect, is part of the transition.
+                if (it.t < showing - 0.02) return;
                 var kind = sfxKindOf(it, s);
                 if (kind) out.push({ t: +it.t.toFixed(3), kind: kind });
             });
