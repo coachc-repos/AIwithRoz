@@ -244,8 +244,8 @@ def check_direct_voice() -> None:
     assert "VOICE: MATTER OF FACT. TEACH. GIVE THE TAKE ALL THE WAY THROUGH." in d
     assert d.index("VOICE: MATTER OF FACT") < d.index("PLAIN SPEECH RULES (ASD-STE100")
     for gone in ("Rhetorical questions are good", "Confident, practical, warm", "Cinematic, not a how-to",
-                 "a title that states a claim, not a bland label"):
-        assert gone in base and gone not in d, gone                         # the agent's prompt is unchanged
+                 "a title that states a claim and names the specific product, event, person, or genre, not a category"):
+        assert gone in base and gone not in d, gone                         # the direct voice rewrites this line
     for want in ("Direct and factual", "Never say \"my verdict comes last\"", "NO metaphors, analogies, similes",
                  "Say the position on the whole question", "do not save a new verdict for here", "State the prediction plainly"):
         assert want in d, want

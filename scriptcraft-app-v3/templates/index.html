@@ -2453,7 +2453,14 @@
                 ].filter(r => r[1]);
                 const top = idea.top_videos || idea.existing || [];
                 const srcs = idea.sources || [];
-                if (more.length || top.length || srcs.length || idea.scores) {
+                const trends = idea.trend_evidence || [];
+                if (trends.length) {
+                    const first = trends[0];
+                    _ideaRow(body, 'idea-pk', '📈 Trending on small channels:',
+                        trends.length + ' recent video' + (trends.length > 1 ? 's' : '')
+                        + (first.title ? ': "' + first.title + '"' : ''));
+                }
+                if (more.length || top.length || srcs.length || trends.length || idea.scores) {
                     const det = document.createElement('details');
                     det.className = 'idea-more';
                     det.onclick = e => e.stopPropagation();
@@ -2474,6 +2481,24 @@
                             a.textContent = x.title || x.url;
                             a.title = x.url + (x.status ? ' (' + x.status + ')' : '');
                             row.appendChild(a);
+                            det.appendChild(row);
+                        });
+                    }
+                    if (trends.length) {
+                        _ideaRow(det, 'idea-pk', '📈 Small channels, high views per subscriber:', '', true);
+                        trends.forEach(v => {
+                            const row = document.createElement('div');
+                            row.className = 'idea-src';
+                            if (v.url) {
+                                const a = document.createElement('a');
+                                a.href = v.url; a.target = '_blank'; a.rel = 'noopener noreferrer';
+                                a.textContent = v.title || v.url;
+                                row.appendChild(a);
+                            } else {
+                                row.appendChild(document.createTextNode(v.title || 'video'));
+                            }
+                            const bits = [v.channel, v.views ? (v.views + ' views') : '', v.subscribers ? (v.subscribers + ' subscribers') : '', v.uploaded].filter(Boolean);
+                            if (bits.length) row.appendChild(document.createTextNode(' · ' + bits.join(' · ')));
                             det.appendChild(row);
                         });
                     }

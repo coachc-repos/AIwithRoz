@@ -125,6 +125,12 @@ tutorial_rule = "A tutorial is allowed only when its title promises a result the
 
 
 # ---- 4. Script rules (the script pipeline too) ------------------------------
+# Retention rules for every topic (concrete open in 20 seconds, the exact name,
+# a play-along where it fits, a comment that asks for the viewer's own answer,
+# and a date check) are retention_rule_lines() in channel_performance.py.
+# The idea generator adds trend evidence there (idea_shaping_rules()).
+# Title length and thumbnail labels are title_guidance(): advisory only.
+# Christian chooses the title. They are not title rules and do not block an idea.
 [script]
 cold_open_seconds = 10      # the claim or the stake is said within this, before any intro, logo or "welcome back"
 rules = [

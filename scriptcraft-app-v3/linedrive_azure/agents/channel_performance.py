@@ -210,6 +210,110 @@ def title_rules(cfg: Optional[dict] = None) -> str:
     return "\n".join(lines)
 
 
+def title_guidance() -> str:
+    """Advisory packaging. Not a title rule: title_problems() and the scorer do not enforce it.
+
+    Christian chooses the title. Do not drop, reject, or sharpen an idea for these.
+    """
+    return (
+        "TITLE GUIDANCE (advisory only. Christian chooses the title himself. "
+        "Do not drop, reject, sharpen, or block an idea because of this guidance): "
+        "prefer a specific product, event, person, or genre over a category; "
+        "keep a title under about 60 characters; a thumbnail has at most two labeled items."
+    )
+
+
+def retention_rule_lines(teaching: bool = False) -> list:
+    """The six script rules that apply to every topic. teaching: the comment close
+    asks for an answer or a guess, not a winner. No use of the word provocative,
+    so a teaching brief can include the lines."""
+    lines = [
+        "Open on a specific, real, showable example in the first 20 seconds, before any channel intro or setup: "
+        "a clip, a headline, a screenshot, a number, or a named incident. Keep setup before the first point under "
+        "20 seconds. These rules win over any older instruction that lets the first point wait until 0:40 or that "
+        "spends the opening on a category or a welcome. A past open ran 1 minute 47 seconds before the first point "
+        "and averaged 27 percent viewed.",
+        "Name the exact thing, not the category. The hook and every chapter title name a specific product, event, "
+        "person, or genre (for example, Roblox \"In this town\" shorts, or OpenAI's December 9 chat-ending rule), "
+        "not a category such as \"AI slop\" or \"AI tools\".",
+        "Where it fits, make it a play-along: a test, a guess, or a choice the viewer does with the video "
+        "(AI versus real, which one would you pick, I tested one tool on 5 real jobs). Reveal each answer on screen, "
+        "and mark that reveal with an [ON SCREEN / RESOLVE] cue. Skip the play-along when the topic has no natural "
+        "test or choice.",
+        "Before the script is final, fact-check every date and timeline claim against a source, including the spoken "
+        "lines, the chapter titles, and the description. Flag any date with no source in a [VERIFY BEFORE RENDER] note "
+        "and do not state that date as fact. A description once dated a December 2025 event to August.",
+    ]
+    if teaching:
+        lines.append(
+            "End with one specific prompt that asks viewers to post their own answer or guess in the comments "
+            "(which item they would try, or their result on the test). Do not ask what they think in general, "
+            "and do not ask them to pick a winner."
+        )
+    else:
+        lines.append(
+            "End with one specific prompt that asks viewers to post their own answer, guess, or verdict in the comments. "
+            "On a teaching episode, ask which item they would try, or their guess, and do not ask them to pick a winner. "
+            "Do not ask what they think in general."
+        )
+    return lines
+
+
+def retention_rules_body(teaching: bool = False) -> str:
+    """Bullet list of the retention rules, for the script writer and the idea generator."""
+    return _bullets(retention_rule_lines(teaching))
+
+
+def idea_shaping_rules() -> str:
+    """Rules 2, 3, and 6 for the idea generator: a named subject, a play-along where it fits,
+    and evidence that the subject is trending on small channels right now."""
+    return "\n".join([
+        "HOW TO SHAPE EACH IDEA:",
+        "- Favor a subject that is trending right now, unless the producer locked a topic or this batch is an "
+        "evergreen explainer. An explainer can still use a subject people are talking about, without turning it "
+        "into a news reaction. When the topic is locked, keep that subject.",
+        "- Name the exact thing, not the category: a specific product, event, person, or genre (for example, "
+        "Roblox \"In this town\" shorts, or OpenAI's December 9 chat-ending rule), not \"AI slop\" or \"AI tools\".",
+        "- Where it fits, the angle is a play-along the viewer does with the video: a test, a guess, or a choice "
+        "(AI versus real, which one would you pick, I tested one tool on 5 real jobs), and say that each answer is "
+        "revealed on screen. Skip it when there is no natural test or choice.",
+        "- Show the evidence in trend_evidence: one to three recent videos from small channels with high views per "
+        "subscriber. Each entry needs the YouTube link, the view count, the channel's subscriber count, and the "
+        "upload date. Use videos you found by search. Never invent a link, a view count, a subscriber count, or a "
+        "date. If you cannot find one, use an empty list. Missing evidence does not drop the idea.",
+    ])
+
+
+def clean_trend_evidence(raw) -> list:
+    """Up to three small-channel videos the idea cites. Empty when the model found none.
+    Missing evidence is kept as an empty list; it does not reject the idea."""
+    out = []
+    if not isinstance(raw, list):
+        return out
+
+    def clip(v, n: int) -> str:
+        return " ".join(str(v if v is not None else "").split())[:n]
+
+    for x in raw:
+        if not isinstance(x, dict):
+            continue
+        url = clip(x.get("url") or x.get("link"), 500)
+        title = clip(x.get("title"), 180)
+        if not title and not url.startswith("http"):
+            continue
+        out.append({
+            "title": title,
+            "url": url if url.startswith("http") else "",
+            "channel": clip(x.get("channel"), 80),
+            "views": clip(x.get("views"), 40),
+            "subscribers": clip(x.get("subscribers") or x.get("subscriber_count"), 40),
+            "uploaded": clip(x.get("uploaded") or x.get("upload_date") or x.get("date"), 40),
+        })
+        if len(out) >= 3:
+            break
+    return out
+
+
 def truth_rules(cfg: Optional[dict] = None) -> str:
     c = cfg or load()
     return "PROVOCATIVE, NOT MISLEADING (hard rules):\n" + _bullets((c.get("truth") or {}).get("rules"))
@@ -228,7 +332,8 @@ def script_rules(cfg: Optional[dict] = None, with_truth: bool = True, teaching: 
                 "\"welcome back\").\n"
                 "- Deliver what the title promises within the first 60 seconds.\n"
                 "- Attribute every number to its source, on screen and in the VERIFY notes. No invented numbers or quotes.\n"
-                "- End with a recap and one named reason to subscribe or to watch a named next video, not a generic ask.")
+                "- End with a recap and one named reason to subscribe or to watch a named next video, not a generic ask.\n"
+                + retention_rules_body(True))
     rec = [str(x) for x in s.get("recurring") or [] if str(x).strip()]
     out = ["CHANNEL SCRIPT RULES (from what has performed on the channel; they come before format examples):",
            _bullets(s.get("rules")),
@@ -240,6 +345,7 @@ def script_rules(cfg: Optional[dict] = None, with_truth: bool = True, teaching: 
                    "has ONE provocative through-line, stated in the title and the cold open, not a list of topics.")
     if with_truth:
         out.append(truth_rules(c))
+    out.append(retention_rules_body(False))
     return "\n".join(x for x in out if x)
 
 
@@ -294,6 +400,7 @@ def ideas_block(mode: str = "auto", cfg: Optional[dict] = None) -> str:
         out += ["", "In this teaching batch the tension comes from what the viewer finds out: a surprising number, the "
                 "finding that contradicts what they assume, or the result they get. Roz still gives a verdict on what "
                 "to pick or skip, which is what makes it distinctive. Tutorials promise the result, not the method."]
+    out += ["", idea_shaping_rules(), "", title_guidance()]
     return "\n".join(out) + "\n\n"
 
 
@@ -304,7 +411,7 @@ IDEA_FIELDS = (
     '  "claim": the claim the video tests, in one sentence\n'
     '  "opposing": {"who": "who disagrees (a named person, company or the common belief)", "why": "why, and the '
     'number that settles it for Roz"}\n'
-    '  "cold_open": what Roz says in the first 10 seconds: the claim or the stake, no intro or "welcome back"\n'
+    '  "cold_open": the first words are a specific showable example (a clip, headline, screenshot, number, or named incident) plus the claim or the stake, no intro or "welcome back". Setup stays under 20 seconds\n'
     '  "format": the format name (report breakdown, verdict, news reaction, experiment, tutorial, ...)\n'
     '  "sources": [{"title": "...", "url": "https://..."}] the real pages the claim stands on, found by your search '
     '(at least one; never invent one)\n'
@@ -313,6 +420,11 @@ IDEA_FIELDS = (
     '  "edge": the provocative claim and the fact it stands on, in one line\n'
     '  "why_beat_median": one line on why this should beat the channel\'s median, tied to the data above (browse, '
     'search, CTR, a named person or report)\n'
+    '  "trend_evidence": [{"title": "...", "url": "https://www.youtube.com/watch?v=...", "channel": "...", '
+    '"views": "120000", "subscribers": "8000", "uploaded": "Dec 8, 2026"}] one to three RECENT videos from SMALL '
+    'channels with high views per subscriber that show this subject is trending now. Real videos you found by search. '
+    'Never invent a link, a view count, a subscriber count, or a date. Use [] if you cannot find one. Missing evidence '
+    'does not drop the idea\n'
 )
 
 

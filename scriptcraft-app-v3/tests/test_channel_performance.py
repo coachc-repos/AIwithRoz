@@ -193,8 +193,10 @@ def check_generate() -> dict:
               "search 4,172 (5.3% CTR)", "EVERY idea must be DISTINCTIVE and PROVOCATIVE", "DISTINCTIVENESS:", "VERIFIABILITY:",
               "SEARCHABILITY:", "PROVOCATIVE, NOT MISLEADING", "within the first 60 seconds", "2 title options per idea",
               "at most 4 words of text", "At least 5 are breakdowns", "At most 2 tutorials", "5 Moves Elon Made This Week",
-              "CHANNEL SCRIPT RULES", "Roz's verdict"):
+              "CHANNEL SCRIPT RULES", "Roz's verdict", "HOW TO SHAPE EACH IDEA", "trend_evidence",
+              "TITLE GUIDANCE (advisory only"):
         assert s in system, s
+    assert '"trend_evidence"' in user
     for s in ('"title_b"', '"thumbnail"', '"claim"', '"opposing"', '"cold_open"', '"sources"', '"existing"', '"why_beat_median"',
               "DISTINCTIVE AND PROVOCATIVE, EVERY IDEA"):
         assert s in user, s
@@ -257,6 +259,14 @@ def check_script_pipeline() -> None:
     assert "CHANNEL SCRIPT RULES" in msg and "Name the opposing view early" in msg and "named follow-up" in msg
     assert "The cold open is the first 29 spoken words" in msg
     assert "CHANNEL SCRIPT RULES" in psw.build_pro_user_message("T", "B")
+    assert "showable example" in psw.SCRIPT_WRITER_PRO_SYSTEM and "fact-check every date" in psw.SCRIPT_WRITER_PRO_SYSTEM
+    assert cp.title_problems("A Fairly Long Title About AI Tools That Runs Past Sixty Characters Easily") == []
+    assert "Christian chooses" in cp.title_guidance() and "Christian chooses" not in cp.title_rules()
+    assert "Christian chooses" not in cp.score_system()
+    assert "advisory only" in cp.ideas_block("auto") and "trend_evidence" in cp.ideas_block("auto")
+    assert "trend_evidence" in cp.IDEA_FIELDS
+    teach_rules = cp.retention_rules_body(True)
+    assert "provocative" not in teach_rules.lower() and "first 20 seconds" in teach_rules
     real = web_gui._recent_scripts_for_style_context
     web_gui._recent_scripts_for_style_context = lambda **kw: []
     try:
@@ -264,8 +274,26 @@ def check_script_pipeline() -> None:
     finally:
         web_gui._recent_scripts_for_style_context = real
     assert "CHANNEL SCRIPT RULES" in style, "the agents' chapters follow them too"
+    for phrase in (
+        "first 20 seconds", "showable example", "Name the exact thing", "play-along",
+        "[ON SCREEN / RESOLVE]", "post their own answer", "fact-check every date", "December 2025",
+    ):
+        assert phrase in msg, phrase
+        assert phrase in style, phrase
     sp = hto.system_prompt(before=True)
     assert "COLD OPEN (channel rule): each hook's first 29 spoken words" in sp and "CHANNEL TITLE RULES" in sp
+    assert "showable example" in sp and "TITLE GUIDANCE (advisory only" in sp
+    packed = web_gui._idea_package({
+        "title": "OpenAI's Dec 9 Rule",
+        "trend_evidence": [
+            {"title": "In this town", "url": "https://www.youtube.com/watch?v=abcdefghijk",
+             "views": 120000, "subscribers": 8000, "uploaded": "Dec 8, 2026", "channel": "Small"},
+            {"title": "no link"},
+            "skip",
+        ],
+    })
+    assert packed["trend_evidence"][0]["views"] == "120000" and packed["trend_evidence"][0]["subscribers"] == "8000"
+    assert len(packed["trend_evidence"]) == 2 and "120000" in web_gui._idea_package_text(packed)
     teach = cp.script_rules(teaching=True)
     assert "provocative" not in teach.lower() and "named reason to subscribe" in teach
     print("ok    script pipeline: the Pro writer, the agents' style context, the brief and the hook picker carry the "
