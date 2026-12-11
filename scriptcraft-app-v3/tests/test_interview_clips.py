@@ -123,7 +123,7 @@ def check_route() -> None:
         assert r.status_code == 200 and d["success"], d
         return d
     d = post(action="state")["interviews"]
-    assert d["defaults"] == ["Elon Musk", "Dwarkesh Patel", "Dario Amodei", "Sam Altman", "Lex Fridman"] and d["result"] == {}
+    assert d["defaults"] == ["Elon Musk", "Dwarkesh Patel", "Dario Amodei", "Sam Altman", "Lex Fridman", "All-In Podcast"] and d["result"] == {}
     assert d["people_suggested"] == d["defaults"]
     post(action="find", people="Elon Musk, Dwarkesh Patel", days=90)
     for _ in range(100):

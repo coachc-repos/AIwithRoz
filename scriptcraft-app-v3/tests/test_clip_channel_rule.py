@@ -416,8 +416,23 @@ def check_sync() -> None:
     print("ok    the container has the same code")
 
 
+def test_all_in_podcast_is_searched_and_offered():
+    """User, 2026-12-11: "the explainer is not pulling clips from the ALL in Podcast"."""
+    import explainer_interviews as xi
+    assert "All-In Podcast" in xi.DEFAULT_PEOPLE
+    assert xi.queries(["All-In Podcast"])[0]["q"] == "All-In Podcast" and xi.queries(["all in"])[0]["q"] == "All-In Podcast"
+    old = {"people": ["Elon Musk"], "defaults_seen": ["Elon Musk", "Dwarkesh Patel", "Dario Amodei", "Sam Altman", "Lex Fridman"]}
+    assert xi.people_for(old) == ["Elon Musk", "All-In Podcast"]              # a video searched before today gets it
+    v = {"channel_id": "c"}
+    assert xi.channel_verdict(v, {"c": {"title": "All-In Podcast", "handle": "@allin", "subs": 900_000}}, []) == ""
+    assert v["own"] == "All-In Podcast"                                        # its own channel, whatever its size
+    fan = {"channel_id": "c"}
+    assert xi.channel_verdict(fan, {"c": {"title": "All-In Fans Daily", "handle": "@allinfans", "subs": 900}}, []) != ""
+
+
 if __name__ == "__main__":
     check_rule()
+    test_all_in_podcast_is_searched_and_offered()
     check_find()
     check_old_list()
     check_route_and_helpers()

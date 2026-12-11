@@ -27,7 +27,11 @@ from typing import Callable, Optional
 MODEL = "claude-opus-5-5"
 EFFORT = "medium"
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
-DEFAULT_PEOPLE = ["Elon Musk", "Dwarkesh Patel", "Dario Amodei", "Sam Altman", "Lex Fridman"]   # Lex: user 2026-12-02
+# Lex: user 2026-12-02. All-In: user 2026-12-11 ("the explainer is not pulling clips from the ALL in Podcast":
+# no search ever asked YouTube for it).
+DEFAULT_PEOPLE = ["Elon Musk", "Dwarkesh Patel", "Dario Amodei", "Sam Altman", "Lex Fridman", "All-In Podcast"]
+# The shows searched by name: a clip from the show's own channel is offered whatever its size.
+TRUSTED_SHOWS = ["All-In Podcast", "All-In", "Dwarkesh Patel", "Dwarkesh Podcast", "Lex Fridman", "Lex Clips"]
 _FIRST_DEFAULTS = ["Elon Musk", "Dwarkesh Patel", "Dario Amodei", "Sam Altman"]                # before 2026-12-02
 DEFAULT_DAYS = 90
 PER_PERSON = 3                  # videos read per person
@@ -57,6 +61,8 @@ def queries(people: list) -> list:
             q = "Dwarkesh Podcast"
         elif "fridman" in low or "friedman" in low:
             q = "Lex Fridman Podcast"           # his guests are the interviews
+        elif re.search(r"\ball[\s-]?in\b", low):
+            q = "All-In Podcast"                # the besties and their guests
         elif re.search(r"\b(podcast|show|interview)\b", low):
             q = name
         else:
@@ -180,10 +186,14 @@ def channel_verdict(v: dict, channels: Optional[dict], brands: list) -> str:
     if own:
         v["own"] = own
         return ""
+    if v.get("subs") is not None and v["subs"] >= MIN_SUBSCRIBERS:
+        return ""
+    show = brand_channel(info, TRUSTED_SHOWS)           # a show searched by name, on its own channel
+    if show:
+        v["own"] = show
+        return ""
     if v.get("subs") is None:
         return "subscribers hidden"
-    if v["subs"] >= MIN_SUBSCRIBERS:
-        return ""
     return f"{fmt_subs(v['subs'])} subscribers"
 
 
