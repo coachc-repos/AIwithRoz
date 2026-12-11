@@ -371,6 +371,155 @@ def find_real_quotes(title: str, brief: str = "", days: int = QUOTE_DAYS, model:
     return out[:6]
 
 
+FACT_DAYS = 365
+FACT_MAX = 24
+
+
+def find_script_facts(title: str, brief: str = "", model: str = "") -> list:
+    """Specific, sourced facts for a script, found by Grok searching the web and X (the creator,
+    2026-12-11: the scripts are thin and repeat themselves; they "need to be much meatier ... denser").
+    The writer had only the title, the brief and a few quotes to write ten minutes from. Returns
+    [{fact, kind, source, date, url}] (up to FACT_MAX); [] when Grok is not set up or finds none.
+    Set SCRIPTCRAFT_PRO_FACTS=0 to skip it."""
+    import json as _json
+    import datetime as _dt
+    if os.getenv("SCRIPTCRAFT_PRO_FACTS", "1").strip() == "0":
+        return []
+    key = (os.getenv("XAI_API_KEY") or os.getenv("GROK_API_KEY") or "").strip().strip('"').strip("'")
+    if not key:
+        print("   ℹ️ No Grok key: the script is written without a searched fact sheet.")
+        return []
+    try:
+        import xai_sdk
+        from xai_sdk.chat import system as _sys, user as _usr
+        from xai_sdk.tools import web_search, x_search
+    except ImportError as e:
+        print(f"   ℹ️ Grok search unavailable ({e}): no searched fact sheet.")
+        return []
+    today = _dt.datetime.now()
+    since = today - _dt.timedelta(days=FACT_DAYS)
+    ask = (f"Research a YouTube script so it is dense with specific facts.\nTODAY: {today:%B %d, %Y}\n"
+           f"TITLE: {title}\nBRIEF: {(brief or '')[:3500]}\n\n"
+           "Search the web and X. Read the primary reports, filings, official pages and the best coverage. "
+           f"Return {FACT_MAX - 6} to {FACT_MAX} DIFFERENT facts a viewer would not already know, as a JSON array "
+           "of objects with: fact (one or two plain sentences with the exact number, name, date, amount or "
+           "wording), kind (one of: number, event, person, mechanism, money, rule, history, counter, next), "
+           "source (the outlet or the organisation), date (YYYY-MM-DD of the source), url.\n"
+           "Cover every kind: the key figures; who did what and when; HOW the thing works step by step "
+           "(mechanism, at least four); the money (who pays whom, how much); the rule, law or contract and its "
+           "terms; the history that led here with dates; the nearest earlier case and how it ended; the "
+           "strongest evidence AGAINST the title's claim (counter, at least two); and what is scheduled next "
+           "with dates. No two facts say the same thing. Only what you read in a search result, with its link; "
+           "no estimates of your own. Return only the JSON array.")
+    try:
+        client = xai_sdk.Client(api_key=key)
+        chat = client.chat.create(model=model or os.getenv("IDEA_GROK_MODEL", "grok-4.5"), temperature=0.2,
+                                  tools=[web_search(), x_search(from_date=since)], max_turns=8)
+        chat.append(_sys("You research sourced facts. You answer with a JSON array only."))
+        chat.append(_usr(ask))
+        text = (getattr(chat.sample(), "content", "") or "").strip()
+    except Exception as e:
+        msg = str(e).replace(key, "•••")[:160]
+        print(f"   ⚠️ Grok fact search failed ({msg}); writing without a searched fact sheet.")
+        return []
+    return clean_facts(text)
+
+
+def clean_facts(text) -> list:
+    """The fact rows from the search reply: each with a fact of some length and a link, no two the same."""
+    import json as _json
+    if isinstance(text, list):
+        raw = text
+    else:
+        m = re.search(r"\[.*\]", str(text or ""), re.S)
+        try:
+            raw = _json.loads(m.group(0)) if m else []
+        except ValueError:
+            raw = []
+    out, seen = [], set()
+    for f in raw if isinstance(raw, list) else []:
+        if not isinstance(f, dict):
+            continue
+        fact = re.sub(r"\s+", " ", str(f.get("fact") or "")).strip()[:420]
+        url = str(f.get("url") or "").strip()
+        key = re.sub(r"[^a-z0-9]+", " ", fact.lower()).strip()[:80]
+        if len(fact.split()) < 6 or not re.match(r"^https?://", url) or key in seen:
+            continue
+        seen.add(key)
+        out.append({"fact": fact, "kind": re.sub(r"[^a-z]", "", str(f.get("kind") or "").lower())[:12] or "fact",
+                    "source": re.sub(r"\s+", " ", str(f.get("source") or "")).strip()[:80],
+                    "date": str(f.get("date") or "")[:10].strip(), "url": url[:300]})
+    return out[:FACT_MAX]
+
+
+def facts_block(facts: list) -> str:
+    """The searched facts as the writer's material ('' when none). It goes after the brief."""
+    if not facts:
+        return ""
+    rows = "\n".join(f'{i}. [{f["kind"]}] {f["fact"]} ({f.get("source") or "source"}, {f.get("date") or "n.d."}, {f["url"]})'
+                     for i, f in enumerate(facts, 1))
+    need = max(1, (2 * len(facts) + 2) // 3)
+    return (
+        "\n\nRESEARCH FACT SHEET: found just now by a live search of the web and X for this script. This is "
+        f"the meat of the script. Use at least {need} of these {len(facts)} facts, spread over all the "
+        "sections, each one ONCE, in plain spoken words with its source named where it matters. Put the "
+        "[SRC: outlet, date, URL] note for each inside the production block before its paragraph. Use the "
+        "mechanism facts to explain HOW the thing works, the counter facts in the one counter-case section, "
+        "and the next facts near the verdict. Do not pad around them and do not say one twice. A figure or a "
+        "date that is not on this sheet or in the brief is not stated as fact.\n<facts>\n" + rows + "\n</facts>"
+    )
+
+
+_DENSE_NUM = re.compile(r"\b\d[\d,.]*\b|\b(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|"
+                        r"twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|million|billion|"
+                        r"trillion|percent|half|double|dozen)\b", re.I)
+_DENSE_NAME = re.compile(r"(?<![.!?]\s)(?<!^)\b[A-Z][a-zA-Z]{2,}\b")
+_DENSE_STOP = set("the a an and or but of to in on at for with by from as is are was were be been it its this that "
+                  "these those they them their there here he she his her you your we our i my not no do does did "
+                  "have has had will can so if then than which who what when how why about into over more most "
+                  "one all also only just".split())
+
+
+def density_report(text: str) -> dict:
+    """How dense and how repetitive the spoken words are (the creator, 2026-12-11): specifics per 100
+    spoken words (figures and names), sentences that say again what an earlier sentence said (most of
+    their content words are the same), and paragraphs with no specific at all."""
+    text = _PS_METADATA.sub("", text or "")
+    try:
+        from console_ui.text_processing import spoken_text
+        spoken = spoken_text(text)
+    except ImportError:
+        spoken = text
+    paras = [p.strip() for p in re.split(r"\n\s*\n", spoken) if len(p.split()) >= 8]
+    sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+|\n+", spoken) if len(s.split()) >= 5]
+    words = len(spoken.split())
+    specifics = len(_DENSE_NUM.findall(spoken)) + len(_DENSE_NAME.findall(spoken))
+    bags, repeats = [], []
+    for s in sentences:
+        bag = {w for w in re.findall(r"[a-z0-9']+", s.lower()) if w not in _DENSE_STOP and len(w) > 2}
+        if len(bag) >= 4:
+            for earlier, first in bags:
+                if len(bag & earlier) / len(bag | earlier) >= 0.6:
+                    repeats.append((first, s))
+                    break
+        bags.append((bag, s))
+    empty = [p for p in paras if not _DENSE_NUM.search(p) and not _DENSE_NAME.search(p)]
+    return {"words": words, "specifics": specifics,
+            "per_100": round(100.0 * specifics / words, 1) if words else 0.0,
+            "repeats": repeats, "empty_paragraphs": len(empty), "paragraphs": len(paras)}
+
+
+def density_summary(text: str) -> str:
+    """One Progress Log line for density_report()."""
+    r = density_report(text)
+    line = (f"🥩 Density: {r['per_100']} specifics (figures and names) per 100 spoken words; "
+            f"{len(r['repeats'])} sentence(s) say an earlier one again; "
+            f"{r['empty_paragraphs']} of {r['paragraphs']} paragraphs have no figure or name")
+    if r["repeats"]:
+        line += '. First repeat: "' + r["repeats"][0][1][:90] + '"'
+    return line
+
+
 def quotes_block(quotes: list) -> str:
     """The searched quotes as instructions for the writer ('' when none)."""
     if not quotes:

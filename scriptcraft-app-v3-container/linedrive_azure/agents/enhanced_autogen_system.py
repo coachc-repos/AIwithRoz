@@ -1269,16 +1269,30 @@ class EnhancedAutoGenSystem:
                                       for q in _quotes))
                 else:
                     print("🗣️ No searched quotes this time; the writer quotes no one it cannot source.")
+                # A fact sheet for a dense script (the creator, 2026-12-11: "much meatier, less repetitive"):
+                # the writer had only the title, the brief and the quotes to write ten minutes from.
+                from linedrive_azure.agents.pro_script_writer import find_script_facts, facts_block
+                print("🥩 Grok is researching specific facts for this script (numbers, people, how it works, money, history)…")
+                _facts = find_script_facts(script_topic, topic_description)
+                if _facts:
+                    _kinds = {}
+                    for _f in _facts:
+                        _kinds[_f["kind"]] = _kinds.get(_f["kind"], 0) + 1
+                    print(f"🥩 Fact sheet: {len(_facts)} sourced facts ("
+                          + ", ".join(f"{n} {k}" for k, n in sorted(_kinds.items())) + ")")
+                else:
+                    print("🥩 No searched fact sheet this time; the writer works from the brief.")
+                _brief_and_facts = (topic_description or "") + facts_block(_facts)
                 print("-" * 50)
                 if pro_writer == "agent":
                     pro_text = write_pro_script_agent(
-                        title=script_topic, brief=topic_description, quotes=_quotes,
+                        title=script_topic, brief=_brief_and_facts, quotes=_quotes,
                         hook_words=hook_words)
                 else:
                     if pro_hook and pro_hook.get("text"):
                         print("🎯 The writer opens on the hook you picked, word for word.")
                     pro_text = write_pro_script(
-                        title=script_topic, brief=topic_description, quotes=_quotes,
+                        title=script_topic, brief=_brief_and_facts, quotes=_quotes,
                         hook=pro_hook, hook_words=hook_words)
                 if pro_text and len(pro_text) >= 800:
                     _n_ch = len(re.findall(

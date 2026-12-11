@@ -247,6 +247,42 @@ BOILERPLATE_OUTRO = (
 )
 
 
+# The creator, 2026-12-11: "the density of content within the 10 minutes of the video has gone down. It
+# seems to repeat itself. There isn't new information or specific information in there to make it meatier.
+# These scripts need to be much meatier, less repetitive, has a lot to be absorbed, and just be denser".
+DENSITY_RULES = (
+    "DENSITY (the creator, 2026-12-11: the scripts repeat themselves and are thin; they must be meatier, "
+    "with a lot to take in). A viewer learns something new in every paragraph.\n"
+    "- NEW IN EVERY PARAGRAPH: each Host paragraph gives at least one specific the viewer has not heard yet "
+    "in this video: a number with its unit, a name, a date, what a person or company did, how a thing works "
+    "step by step, a price, a rule's exact wording, an example with its details. A paragraph with no new "
+    "specific is cut or replaced.\n"
+    "- EACH SECTION carries at least four new specifics, one explanation of HOW or WHY it works (the "
+    "mechanism, not only the result), and one consequence with a figure or a named party. Two sections never "
+    "rest on the same fact.\n"
+    "- SAY IT ONCE. A fact, a figure, a claim and an example are each said one time. The thesis is said in "
+    "full once near the start and once in the verdict, in different words. No recap of an earlier section, "
+    "no \"as I said\", no \"remember\", no closing line that says the section's point again, no sentence "
+    "that says the same thing as the one before it in other words. A callback names the thing in a few "
+    "words and adds what is new about it.\n"
+    "- NO FILLER SENTENCES: cut a sentence that only says a thing matters, is big, is interesting, or is "
+    "coming next. Cut a question whose answer the viewer already heard. Say the fact that shows it.\n"
+    "- GO DEEPER, NOT WIDER AND NOT AGAIN. When the material runs short, do not stretch it and do not say "
+    "it again. Add depth on the same story: how the thing works inside, the history that led here with "
+    "dates, the money (who pays, how much, to whom), the people and what each one did or said, the rule or "
+    "law and its exact terms, the nearest earlier case and how it ended, the strongest evidence against "
+    "Roz's view, and what happens next with a date.\n"
+    "- USE THE RESEARCH. When the request has a RESEARCH FACT SHEET, it is the meat of the script: use at "
+    "least two thirds of its facts, spread over all the sections, each one once, with its source. A fact "
+    "that is not on the sheet, in the brief, or common knowledge is not stated as fact.\n"
+    "- A motif or a slogan is used at most twice in the whole script.\n"
+    "- DENSITY CHECK before the script is final (fix, then do not print it in Host lines): for each "
+    "section, list its new specifics; a section with fewer than four gets more from the research or is "
+    "merged into its neighbour's story. Then read the spoken lines once for anything said twice and cut "
+    "the second one."
+)
+
+
 def retention_rules_body(teaching: bool = False) -> str:
     """Script rules v2 merged with the six retention rules.
 
@@ -302,6 +338,8 @@ def retention_rules_body(teaching: bool = False) -> str:
         "teach something in every section, Roz's take in every section right after its facts (the verdict at the "
         "end sums up takes the viewer already heard, it is not saved for the end), no metaphors, no nicknames, "
         "no cute closers. The Host never says the word \"chapter\".",
+        "",
+        DENSITY_RULES,
         "",
         "SPINE: one question, told as a story, not a list of what is coming. "
         "Write it as QUESTION: the line a viewer would ask out loud. "
@@ -377,7 +415,7 @@ def retention_rules_body(teaching: bool = False) -> str:
         "Most spoken sentences are 8 to 14 words. A 2 to 4 word line is allowed at a turn when it is a fact, not a cute closer.",
         "",
         "CUT: route maps, countdown announcements, definitions longer than two sentences, a slogan or motif used "
-        "more than 3 times, and a generic role label when a specific person or scene can be named. "
+        "more than twice, and a generic role label when a specific person or scene can be named. "
         "Define a term only when it is first needed, in one clause.",
         "",
         "Before the script is final, run this check, fix every failed item, then report the score. "

@@ -515,6 +515,42 @@ def test_marks_are_typed_notes_and_never_spoken():
     assert cp.tuck_stray_marks(clean) == clean
 
 
+def test_scripts_are_dense_and_do_not_repeat():
+    """The creator, 2026-12-11: the scripts repeat themselves and are thin; they "need to be much meatier,
+    less repetitive, has a lot to be absorbed, and just be denser overall"."""
+    for body in (cp.retention_rules_body(False), cp.retention_rules_body(True), cp.script_rules(), psw.SCRIPT_WRITER_PRO_SYSTEM):
+        for needle in ("NEW IN EVERY PARAGRAPH", "SAY IT ONCE", "GO DEEPER, NOT WIDER AND NOT AGAIN",
+                       "at least four new specifics", "USE THE RESEARCH", "DENSITY CHECK"):
+            assert needle in body, needle
+    # The fact sheet: sourced rows only, no two the same, and the writer is told how many to use.
+    rows = [{"fact": f"Fact number {i} says the agency briefed lab {i} on a named date.", "kind": "Event",
+             "source": "Outlet", "date": "2026-12-08", "url": f"https://example.com/{i}"} for i in range(30)]
+    rows += [{"fact": "too short", "url": "https://example.com/x"}, {"fact": "A long enough fact with no link at all here.", "url": ""},
+             dict(rows[0], url="https://example.com/again")]
+    facts = psw.clean_facts(rows)
+    assert len(facts) == psw.FACT_MAX and facts[0]["kind"] == "event"
+    assert len({f["fact"] for f in facts}) == len(facts)
+    block = psw.facts_block(facts)
+    assert f"Use at least {(2 * len(facts) + 2) // 3} of these {len(facts)} facts" in block and "each one ONCE" in block
+    assert psw.facts_block([]) == "" and psw.clean_facts("no json here") == []
+    os.environ["SCRIPTCRAFT_PRO_FACTS"] = "0"
+    try:
+        assert psw.find_script_facts("Any title", "Any brief") == []       # off: no search is made
+    finally:
+        os.environ.pop("SCRIPTCRAFT_PRO_FACTS", None)
+    # The density check finds a sentence that says an earlier one again, and counts specifics.
+    script = ("FINAL HOOK:\nHost:\nOfficials say five labs now receive the briefings from the agency.\n\n"
+              "Heading: Chapter 1 - The Briefings\nHost:\nThe Washington Post reported it on December 8, 2026.\n"
+              "Officials say five labs now receive these briefings from the agency.\n\n"
+              "It matters a great deal and it is very interesting to think about for everyone.\n")
+    r = psw.density_report(script)
+    assert len(r["repeats"]) == 1 and "these briefings" in r["repeats"][0][1], r["repeats"]
+    assert r["specifics"] >= 4 and r["per_100"] > 0
+    assert "say an earlier one again" in psw.density_summary(script)
+    src = (ROOT / APPS[0] / "linedrive_azure" / "agents" / "enhanced_autogen_system.py").read_text(encoding="utf-8")
+    assert "find_script_facts(script_topic, topic_description)" in src and src.count("brief=_brief_and_facts") == 2
+
+
 if __name__ == "__main__":
     check_config()
     check_titles()
@@ -528,4 +564,5 @@ if __name__ == "__main__":
     check_sync()
     test_ruling_principle_and_voice_come_with_the_v2_rules()
     test_marks_are_typed_notes_and_never_spoken()
+    test_scripts_are_dense_and_do_not_repeat()
     print("PASS  every idea distinctive, provocative and backed by the channel's data")

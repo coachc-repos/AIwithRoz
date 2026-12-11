@@ -2280,6 +2280,10 @@ async def process_script_creation(session_id, topic, audience, tone,
                 _ps = plain_speech_summary(raw_script_content)
                 print(_ps)
                 streamer.send_update(_ps, 98)
+                from linedrive_azure.agents.pro_script_writer import density_summary
+                _ds = density_summary(raw_script_content)
+                print(_ds)
+                streamer.send_update(_ds, 98)
             except Exception as _pse:
                 logger.warning(f"Plain speech check skipped: {_pse}")
 
