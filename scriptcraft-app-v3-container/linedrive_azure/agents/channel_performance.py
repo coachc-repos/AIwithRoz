@@ -210,6 +210,285 @@ def title_rules(cfg: Optional[dict] = None) -> str:
     return "\n".join(lines)
 
 
+def title_guidance() -> str:
+    """Advisory packaging. Not a title rule: title_problems() and the scorer do not enforce it.
+
+    Christian chooses the title. Do not drop, reject, or sharpen an idea for these.
+    """
+    return (
+        "TITLE GUIDANCE (advisory only. Christian chooses the title himself. "
+        "Do not drop, reject, sharpen, or block an idea because of this guidance): "
+        "prefer a specific product, event, person, or genre over a category; "
+        "keep a title under about 60 characters; a thumbnail has at most two labeled items."
+    )
+
+
+# Verbatim pre-final check from the 2026-12-10 script comparison. Do not paraphrase.
+DRAFT_SCORE_CHECKLIST = """SCORE THE DRAFT (pass = 10 of 12, and items 1, 2, 9 must pass)
+1. [ ] A paradox or contradiction with a real number or name in the first 2 sentences.
+2. [ ] A person or "you" scene, or a primary-source clip, starts before 0:20 (about word 55).
+3. [ ] The one question the video answers is spoken by 0:30.
+4. [ ] Zero route announcements; at most 1 meta signpost total.
+5. [ ] At least 1 scene with a person per 2 minutes of runtime.
+6. [ ] An interrupt ([VOICE 2], [CLIP], [TWIST]) at least every 60 seconds (count them: runtime in minutes minus 1, or more).
+7. [ ] One open loop planted in the first 60 seconds and paid off by name later.
+8. [ ] Exactly one counter-case section, at 60-70% of runtime; at most one other caveat.
+9. [ ] Every number, date and quote has [SRC: ...] and has been date-checked against today's date.
+10. [ ] Roz's verdict is one sentence, specific and falsifiable (predictions: confidence level plus check-back date).
+11. [ ] The ending is a callback plus a pick-a-side question; no boilerplate outro; total outro of 15 seconds or less.
+12. [ ] No slogan or motif used more than 3 times; no reassurance line that undercuts the thesis.
+Report the score and fix every failed item before handing off."""
+
+# Spoken outro that 5 of 6 videos repeated. Writers must not generate it.
+BOILERPLATE_OUTRO = (
+    "If this helped you make sense of where AI is actually going, do two things. "
+    "Hit subscribe so you don't miss the next episode and drop your questions in the comments. "
+    "We'll see you next time."
+)
+
+
+def retention_rules_body(teaching: bool = False) -> str:
+    """Script rules v2 merged with the six retention rules.
+
+    A v2 line replaces the older line it refines (the open, the ending, the
+    opposing view, the date check). teaching omits the word provocative so an
+    explainer brief can include the block. The 12-point check is verbatim.
+    """
+    if teaching:
+        close = (
+            "ENDING: the last 30 seconds are a callback to the opening image (go back to the same person, number, or example and say what is now known about it, as a plain fact, not a cute line) plus the one question "
+            "asking which item the viewer would try, or their guess, with two named options. "
+            "Ask them to post that answer. Do not ask them to pick a winner. "
+            "Do not write a subscribe speech, a homework block, or a cheat sheet after that question. "
+            f'Never write this outro: "{BOILERPLATE_OUTRO}"'
+        )
+        tension = (
+            "Hold the lesson. One other reading, once, at 60 to 70 percent of the runtime. "
+            "Do not add a caveat after every section. No reassurance line that undercuts the lesson."
+        )
+    else:
+        close = (
+            "ENDING: the last 30 seconds are a callback to the opening image (go back to the same person, number, or example and say what is now known about it, as a plain fact, not a cute line), Roz's one-line verdict, "
+            "and a pick-a-side question with two named options "
+            '("Would you have taken the deal, or walked? Tell me which and why."). '
+            "On a teaching episode the question is which item they would try, not a winner. "
+            "A subscribe ask is at most one sentence, or none. "
+            "Homework, a cheat sheet, or an exact prompt: only in a tutorial or how-to, never in news, analysis, "
+            "a prediction, a story, or an opinion video. In a tutorial, at most one of those, at most 30 seconds, "
+            "before the verdict, never after it, and never all three. "
+            f'Never write this outro: "{BOILERPLATE_OUTRO}"'
+        )
+        tension = (
+            "The thesis is a claim someone smart could disagree with, in one plain sentence. "
+            "No reassurance line that undercuts it (\"this is not a collapse\", \"steady hands\", \"not doom\", "
+            "\"not a hit piece\"). If calm is the truth, calm is the claim. "
+            "The other side gets ONE section, at 60 to 70 percent of the runtime, framed as a turn "
+            "(\"So is Nvidia finished? Not even close.\"), plus at most one short caveat in the verdict. "
+            "Do not scatter caveats or \"honest caveat\" blocks after every section."
+        )
+    return "\n".join([
+        "=== AI WITH ROZ SCRIPT RULES v2 (2026-12-10) ===",
+        "These win over any older line that lets the first point wait, announces a route, or adds a subscribe outro.",
+        "",
+        "RULING PRINCIPLE (the creator, 2026-12-10): be specific in a way the viewer relates to, and do it first. "
+        "The first 30 seconds show ONE very specific example the viewer can see: a named product, person, or event, "
+        "with what happened. This matters most on a broad topic (AI and jobs, AI safety, the AI race): never open a "
+        "broad topic on the category. Open on the one case, then widen. "
+        "Specific does not mean insider. The example uses names a general viewer already knows (ChatGPT, Google, "
+        "Roblox, a twenty dollar plan) or a thing they can picture after one plain clause. A test name, an acronym, "
+        "or a model version number is not a relatable example; explain those later, where they are needed.",
+        "",
+        "VOICE: these rules set the structure. The channel's voice rules still set the words: matter of fact, "
+        "teach something in every section, Roz's take in every section right after its facts (the verdict at the "
+        "end sums up takes the viewer already heard, it is not saved for the end), no metaphors, no nicknames, "
+        "no cute closers. The Host never says the word \"chapter\".",
+        "",
+        "SPINE: one question, told as a story, not a list of what is coming. "
+        "Write it as QUESTION: the line a viewer would ask out loud. "
+        "Shape: setup, one surprising turn, escalation, one counter-case at 60 to 70 percent, Roz's call, "
+        "then a callback to the opening image. "
+        "A list inside a section has at most 3 items, and each item has a scene. "
+        "On a ranked-list episode the title's countdown is the story: every promised item still appears, "
+        "each as a turn with a scene, and the max-3 limit applies only to a side list inside an item. "
+        "Delete route announcements (\"Here is our route\", \"First, then, my verdict comes last\", "
+        "\"we count down from seven\"). At most one meta signpost in the whole script.",
+        "",
+        "HOOK: line 1 is a contradiction with a real number or a name. Pattern: a big fact, and it is losing, "
+        "failing, or backfiring at the thing that matters. "
+        "By 0:20, a scene of a person or \"you\" doing something concrete, or a real clip of the newsmaker "
+        "saying the key line. By 0:30, say the question and one stake (job, money, kids, safety, or time). "
+        "Nothing comes before that first line: no intro, no logo, no \"welcome back\", no \"this video covers\", "
+        "no credentials, no definition, no unexplained meme, no riddle without a fact. "
+        "Keep setup before that first point under 20 seconds. "
+        "In this pipeline the FINAL HOOK is all that plays before the channel intro. So the contradiction and "
+        "the specific example are both inside the FINAL HOOK, in its word slot. The question and the stake are in "
+        "the hook too, or in the first two sentences after it. "
+        "Credentials, if any, come after 1:30 inside a true first-person story, never as a standalone line. "
+        "Name the exact thing, not the category: the hook and every chapter title name a specific product, "
+        "event, person, or genre (for example, Roblox \"In this town\" shorts, or OpenAI's December 9 "
+        "chat-ending rule), not \"AI slop\" or \"AI tools\".",
+        "",
+        "SCENES: at least one named person or \"you\" scene per 2 minutes (who, where, what they did, what happened "
+        "next). Real, sourced people first. A clearly hypothetical person is allowed. "
+        "Every key number gets a picture or a comparison. "
+        "One first-person moment from Roz or Christian's real work, only if it is true. If none fits, skip it. "
+        "Never invent one. A scene is that concrete action, not a metaphor and not \"imagine\" or \"picture this\".",
+        "",
+        "RE-HOOK: every 45 to 60 seconds, one interrupt, rotating: a 2 to 4 line second-voice exchange that asks "
+        "the viewer's question, marked [VOICE 2]; a primary-source clip or quote under 15 seconds with the source "
+        "named, marked [CLIP: source, timestamp]; or a twist that opens a new loop, marked [TWIST]. "
+        "Plant one open loop in the first 60 seconds and pay it off by name later. At most two open loops at once. "
+        "MARKS ARE TYPED NOTES, NEVER SPOKEN. This pipeline has ONE voice, and it speaks every word outside "
+        "the production markers. So [VOICE 2], [CLIP: ...], [TWIST], and [SRC: ...] each go on "
+        "their own line inside the production block right before the paragraph they mark. Never put one in a Host "
+        "line. For [VOICE 2] the Host says the viewer's question himself in one sentence, and the next sentence "
+        "answers it with a fact. For [CLIP] also write the [QUOTE / RESOLVE] or [VIDEO CLIP / RESOLVE] line this "
+        "script format already uses. [SRC: ...] sits with the [VERIFY BEFORE RENDER] note for that fact. "
+        "A [TWIST] is a new fact that changes the story, said plainly, with no hype words. "
+        "Where a play-along fits (a test, a guess, or which one the viewer would pick), reveal each answer on "
+        "screen with an [ON SCREEN / RESOLVE] cue. Skip the play-along when the topic has no natural test or choice.",
+        "",
+        "STAKES: state the viewer's stake in the hook and once more in the verdict, in concrete terms. "
+        "At most two explicit \"this matters to you\" lines. Show the rest through scenes.",
+        "",
+        tension,
+        "",
+        "SOURCES: every number, date, and quote has [SRC: outlet, date, URL] and has been date-checked against "
+        "today. A date with no source is not spoken as fact. Flag it in a [VERIFY BEFORE RENDER] note. "
+        "A description once dated a December 2025 event to August. Check the description and the chapter titles too.",
+        "",
+        "PREDICTIONS, when the episode forecasts: open with 2 or 3 named people's dated predictions that disagree "
+        "(who, what, by when, source), then \"Who is right?\". For each: the claim, the date, the evidence for, "
+        "and the evidence against. Roz's own call is specific, dated, and falsifiable, with a confidence level "
+        "(\"I put 60 percent on X by June 2027\") and the one sign that would prove it wrong. "
+        "End with \"We'll check this on [date].\" At most 3 predictions or 3 years. Depth beats coverage. "
+        "This template is required for a predictions episode.",
+        "",
+        close,
+        "",
+        "NEWS EXPLAINER, when the episode is a news story: the first 30 seconds are the event in one sentence plus the "
+        "surprising consequence. Then one concrete scene that carries the story, planted once. Then what is actually "
+        "confirmed, named and dated. The middle is 2 or 3 turns, each a new fact. The other side is at 60 to 70 percent. "
+        "The verdict is one sentence. The last 20 seconds are the callback and the pick-a-side question.",
+        "",
+        "LENGTH: when the producer set a length for this video, that length wins. Otherwise "
+        "aim for about 9 to 11 minutes, about 1,500 to 1,800 spoken words, unless a turn needs the room. "
+        "This pipeline still voices exactly 7 or 8 chapters, so keep each chapter toward the short end of its range. "
+        "Most spoken sentences are 8 to 14 words. A 2 to 4 word line is allowed at a turn when it is a fact, not a cute closer.",
+        "",
+        "CUT: route maps, countdown announcements, definitions longer than two sentences, a slogan or motif used "
+        "more than 3 times, and a generic role label when a specific person or scene can be named. "
+        "Define a term only when it is first needed, in one clause.",
+        "",
+        "Before the script is final, run this check, fix every failed item, then report the score. "
+        "Items 1, 2, and 9 must pass, and the total must be at least 10 of 12. "
+        "On a full script, put that report in a typed === DRAFT SCORE === section. It is not spoken. "
+        "On a single chapter, fix the chapter and do not print the checklist in Host lines.",
+        DRAFT_SCORE_CHECKLIST,
+    ])
+
+
+_STRAY_MARK_RE = re.compile(r"[ \t]*\[(?:SRC|CLIP|VOICE ?2|TWIST)\b[^\]\n]{0,400}\]", re.IGNORECASE)
+_PROD_BLOCK_RE = re.compile(r"\[PRODUCTION\s+BEGIN\].*?\[PRODUCTION\s+END\]", re.IGNORECASE | re.DOTALL)
+_SECTION_RE = re.compile(r"^[ \t]*={3,}[ \t]*[A-Za-z]", re.MULTILINE)
+SOURCE_NOTES_HEADER = "=== SOURCE AND RE-HOOK NOTES ==="
+
+
+def tuck_stray_marks(script: str) -> str:
+    """Take [SRC: ...], [CLIP: ...], [VOICE 2] and [TWIST] out of the spoken lines.
+
+    The one voice speaks every word outside a production block, so a mark left in a Host
+    line would be read aloud (a source link included). Marks inside production blocks and
+    in the typed === sections stay. A mark with content (a source, a clip) is kept in a
+    typed === SOURCE AND RE-HOOK NOTES === section before the other typed sections, with
+    the words it stood beside. Returns the script unchanged when no spoken line has one."""
+    text = script or ""
+    m = _SECTION_RE.search(text)
+    body, tail = (text[:m.start()], text[m.start():]) if m else (text, "")
+    notes, out, pos = [], [], 0
+
+    def clean(chunk: str) -> str:
+        lines = []
+        for line in chunk.split("\n"):
+            found = _STRAY_MARK_RE.findall(line)
+            if not found:
+                lines.append(line)
+                continue
+            rest = re.sub(r"[ \t]{2,}", " ", _STRAY_MARK_RE.sub("", line)).strip()
+            rest = re.sub(r"\s+([.,;:!?])", r"\1", rest)
+            for f in found:
+                f = f.strip()
+                if ":" in f:
+                    beside = " ".join(rest.split()[:10])
+                    notes.append(f + (f" (beside: {beside} ...)" if beside else ""))
+            if rest:
+                lines.append(rest)
+        return "\n".join(lines)
+
+    for b in _PROD_BLOCK_RE.finditer(body):
+        out.append(clean(body[pos:b.start()]))
+        out.append(b.group(0))
+        pos = b.end()
+    out.append(clean(body[pos:]))
+    new_body = "".join(out)
+    if new_body == body:
+        return text
+    if notes:
+        block = SOURCE_NOTES_HEADER + "\n" + "\n".join(notes) + "\n"
+        new_body = new_body.rstrip("\n") + "\n\n" + block + ("\n" if tail else "")
+    return new_body + tail
+
+
+def idea_shaping_rules() -> str:
+    """Rules 2, 3, and 6 for the idea generator: a named subject, a play-along where it fits,
+    and evidence that the subject is trending on small channels right now."""
+    return "\n".join([
+        "HOW TO SHAPE EACH IDEA:",
+        "- Favor a subject that is trending right now, unless the producer locked a topic or this batch is an "
+        "evergreen explainer. An explainer can still use a subject people are talking about, without turning it "
+        "into a news reaction. When the topic is locked, keep that subject.",
+        "- Name the exact thing, not the category: a specific product, event, person, or genre (for example, "
+        "Roblox \"In this town\" shorts, or OpenAI's December 9 chat-ending rule), not \"AI slop\" or \"AI tools\".",
+        "- Where it fits, the angle is a play-along the viewer does with the video: a test, a guess, or a choice "
+        "(AI versus real, which one would you pick, I tested one tool on 5 real jobs), and say that each answer is "
+        "revealed on screen. Skip it when there is no natural test or choice.",
+        "- Show the evidence in trend_evidence: one to three recent videos from small channels with high views per "
+        "subscriber. Each entry needs the YouTube link, the view count, the channel's subscriber count, and the "
+        "upload date. Use videos you found by search. Never invent a link, a view count, a subscriber count, or a "
+        "date. If you cannot find one, use an empty list. Missing evidence does not drop the idea.",
+    ])
+
+
+def clean_trend_evidence(raw) -> list:
+    """Up to three small-channel videos the idea cites. Empty when the model found none.
+    Missing evidence is kept as an empty list; it does not reject the idea."""
+    out = []
+    if not isinstance(raw, list):
+        return out
+
+    def clip(v, n: int) -> str:
+        return " ".join(str(v if v is not None else "").split())[:n]
+
+    for x in raw:
+        if not isinstance(x, dict):
+            continue
+        url = clip(x.get("url") or x.get("link"), 500)
+        title = clip(x.get("title"), 180)
+        if not title and not url.startswith("http"):
+            continue
+        out.append({
+            "title": title,
+            "url": url if url.startswith("http") else "",
+            "channel": clip(x.get("channel"), 80),
+            "views": clip(x.get("views"), 40),
+            "subscribers": clip(x.get("subscribers") or x.get("subscriber_count"), 40),
+            "uploaded": clip(x.get("uploaded") or x.get("upload_date") or x.get("date"), 40),
+        })
+        if len(out) >= 3:
+            break
+    return out
+
+
 def truth_rules(cfg: Optional[dict] = None) -> str:
     c = cfg or load()
     return "PROVOCATIVE, NOT MISLEADING (hard rules):\n" + _bullets((c.get("truth") or {}).get("rules"))
@@ -223,23 +502,19 @@ def script_rules(cfg: Optional[dict] = None, with_truth: bool = True, teaching: 
     s = c["script"]
     if teaching:
         return ("CHANNEL SCRIPT RULES for this teaching video:\n"
-                f"- The first {cold_open_words(c)} spoken words (about {_num(s.get('cold_open_seconds'), 10):g} seconds) "
-                "state what the viewer will learn and why it matters, with nothing before them (no intro, logo or "
+                "The first line is a contradiction with a real number or name. A scene, a clip, or a person starts "
+                "by 0:20. The question is spoken by 0:30. Nothing comes before that line (no intro, logo, or "
                 "\"welcome back\").\n"
-                "- Deliver what the title promises within the first 60 seconds.\n"
-                "- Attribute every number to its source, on screen and in the VERIFY notes. No invented numbers or quotes.\n"
-                "- End with a recap and one named reason to subscribe or to watch a named next video, not a generic ask.")
+                + retention_rules_body(True))
     rec = [str(x) for x in s.get("recurring") or [] if str(x).strip()]
     out = ["CHANNEL SCRIPT RULES (from what has performed on the channel; they come before format examples):",
-           _bullets(s.get("rules")),
-           f"- The cold open is the first {cold_open_words(c)} spoken words (about {_num(s.get('cold_open_seconds'), 10):g} "
-           "seconds): they state the claim or the stake, and nothing comes before them (no intro, logo, \"welcome back\" "
-           "or \"in this video\"). The rest of the hook may follow with its proof points."]
+           _bullets(s.get("rules"))]
     if rec:
         out.append("- Recurring formats (" + ", ".join(f'"{r}"' for r in rec) + ") keep their shape, but each episode "
                    "has ONE provocative through-line, stated in the title and the cold open, not a list of topics.")
     if with_truth:
         out.append(truth_rules(c))
+    out.append(retention_rules_body(False))
     return "\n".join(x for x in out if x)
 
 
@@ -294,6 +569,7 @@ def ideas_block(mode: str = "auto", cfg: Optional[dict] = None) -> str:
         out += ["", "In this teaching batch the tension comes from what the viewer finds out: a surprising number, the "
                 "finding that contradicts what they assume, or the result they get. Roz still gives a verdict on what "
                 "to pick or skip, which is what makes it distinctive. Tutorials promise the result, not the method."]
+    out += ["", idea_shaping_rules(), "", title_guidance()]
     return "\n".join(out) + "\n\n"
 
 
@@ -304,7 +580,7 @@ IDEA_FIELDS = (
     '  "claim": the claim the video tests, in one sentence\n'
     '  "opposing": {"who": "who disagrees (a named person, company or the common belief)", "why": "why, and the '
     'number that settles it for Roz"}\n'
-    '  "cold_open": what Roz says in the first 10 seconds: the claim or the stake, no intro or "welcome back"\n'
+    '  "cold_open": line 1 is a contradiction with a real number or name; a scene, clip, or person by 0:20; the question by 0:30; no intro or "welcome back"\n'
     '  "format": the format name (report breakdown, verdict, news reaction, experiment, tutorial, ...)\n'
     '  "sources": [{"title": "...", "url": "https://..."}] the real pages the claim stands on, found by your search '
     '(at least one; never invent one)\n'
@@ -313,6 +589,11 @@ IDEA_FIELDS = (
     '  "edge": the provocative claim and the fact it stands on, in one line\n'
     '  "why_beat_median": one line on why this should beat the channel\'s median, tied to the data above (browse, '
     'search, CTR, a named person or report)\n'
+    '  "trend_evidence": [{"title": "...", "url": "https://www.youtube.com/watch?v=...", "channel": "...", '
+    '"views": "120000", "subscribers": "8000", "uploaded": "Dec 8, 2026"}] one to three RECENT videos from SMALL '
+    'channels with high views per subscriber that show this subject is trending now. Real videos you found by search. '
+    'Never invent a link, a view count, a subscriber count, or a date. Use [] if you cannot find one. Missing evidence '
+    'does not drop the idea\n'
 )
 
 

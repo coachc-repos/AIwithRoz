@@ -2297,6 +2297,12 @@ async def process_script_creation(session_id, topic, audience, tone,
 
             # Use enhanced script as final content (EXACT COPY)
             final_script_content = enhanced_script_content
+            # Script rules v2 marks ([SRC], [CLIP], [VOICE 2], [TWIST]) are typed notes:
+            # one the writer left in a spoken line is moved out before anything voices it.
+            try:
+                final_script_content = _cp.tuck_stray_marks(final_script_content)
+            except Exception as _e_marks:
+                print(f"⚠️ Could not move stray marks out of the spoken lines: {_e_marks}")
 
             # OPTIONAL: Shorten script to fit requested video_length.
             # Same logic as in process_existing_script — agent-based condense.
@@ -5575,14 +5581,14 @@ def _save_idea_batch(user_request: str, ideas: list,
 _REFINE_IDEA_SYSTEM = """You reshape one YouTube video idea for the @AIwithRoz channel: AI videos for a general audience that teach something and take a side. The creator tells you what to change. Keep what they did not ask to change, change what they asked for, and make the result sharper, not longer. Every idea stays distinctive (Roz says what the top YouTube videos do not) and provocative (a claim someone could argue with, backed by a linked source).
 - title (option A) and title_b (option B): two titles with different angles, about 50 to 60 characters, "AI" visible, the claim, conflict or surprising number in it plus a searchable noun; plain words, no clickbait.
 - angle: one sentence in the same form as the original angle: the format and the cold-open hook, then why it earns the click, and the same kind of ending the original has ("Covers: ..." or "Builds on: <news>, <date>.").
-- thumbnail: {"text": at most 4 words, "subject": the one face or object}; claim: the claim the video tests; opposing: {"who", "why"} who disagrees and the number that settles it; cold_open: the first 10 seconds; format; sources: [{"title", "url"}] real pages you found by search; existing: up to 5 top YouTube videos on it; gap: what Roz says that they do not; edge: the provocative claim and its fact; why_beat_median: one line tied to the channel's data.
+- thumbnail: {"text": at most 4 words, "subject": the one face or object}; claim: the claim the video tests; opposing: {"who", "why"} who disagrees and the number that settles it; cold_open: the first words are a specific showable example, then the claim or the stake; format; sources: [{"title", "url"}] real pages you found by search; existing: up to 5 top YouTube videos on it; gap: what Roz says that they do not; edge: the provocative claim and its fact; why_beat_median: one line tied to the channel's data; trend_evidence: keep the list of recent small-channel videos (link, views, subscriber count, upload date) unless the creator asked to change the evidence. Never invent a link or a count. Name the exact product, event, person, or genre. Where it fits, keep a play-along angle.
 - When the creator asks for new levers (money, investments, entertainment, transport, new kinds of work, the economy...), use real, recent facts from the reports and news the idea is built on: search the web to check them. Never invent a number, a report, a source or a quote.
 Reply with ONLY one JSON object with those fields."""
 
 
 # The idea package and its scores, kept in the saved batch (user 2026-12-02).
 _PACKAGE_FIELDS = ("title", "title_b", "angle", "thumbnail", "claim", "opposing", "cold_open", "format", "sources",
-                   "existing", "why_beat_median", "distinctive", "gap", "provocative", "edge")
+                   "existing", "why_beat_median", "distinctive", "gap", "provocative", "edge", "trend_evidence")
 _SCORE_FIELDS = ("scores", "score", "reasons", "kind", "roz_take", "same_take", "title_issues", "verified",
                  "verify_note", "sharpened_from", "top_videos", "below_cutoff")
 
@@ -5605,6 +5611,15 @@ def _idea_package_text(i: dict) -> str:
     if srcs:
         lines.append("SOURCES (attribute every number to one of these, on screen):")
         lines += [f"- {x.get('title') or x.get('url')}: {x.get('url')}" for x in srcs if x.get("url")]
+    evidence = i.get("trend_evidence") or []
+    if evidence:
+        lines.append("TREND EVIDENCE (recent small-channel videos; do not invent counts or dates):")
+        for x in evidence:
+            bits = [b for b in (x.get("title"), x.get("channel"), 
+                                (str(x.get("views")) + " views") if x.get("views") else "",
+                                (str(x.get("subscribers")) + " subscribers") if x.get("subscribers") else "",
+                                x.get("uploaded"), x.get("url")) if b]
+            lines.append("- " + " | ".join(bits))
     return "\n".join(lines)
 
 
@@ -5656,7 +5671,8 @@ def api_ideas_refine():
             + (f"\nThe topic the creator asked for: {data.get('request')}\n" if (data.get("request") or "").strip() else "")
             + f"\nWHAT THE CREATOR WANTS CHANGED:\n{note}\n\nReply with the reshaped idea as JSON only.")
     try:
-        raw = _anthropic_complete(_REFINE_IDEA_SYSTEM + "\n\n" + _cp.title_rules() + "\n\n" + _cp.truth_rules(), user,
+        raw = _anthropic_complete(_REFINE_IDEA_SYSTEM + "\n\n" + _cp.title_guidance() + "\n\n"
+                                  + _cp.title_rules() + "\n\n" + _cp.truth_rules(), user,
                                   max_tokens=8000, use_web_search=True,
                                   max_searches=4, model=IDEA_MODEL, timeout=150.0, stream=True)
         raw = re.sub(r'^```(?:json)?\s*|\s*```$', '', _strip_reminder_tags(raw).strip())
@@ -5885,6 +5901,7 @@ def _idea_package(i: dict) -> dict:
             "opposing": {"who": _one_line(opp.get("who"), 160), "why": _one_line(opp.get("why"), 400)},
             "cold_open": _one_line(i.get("cold_open"), 400), "format": _one_line(i.get("format"), 60),
             "sources": srcs[:5], "existing": existing, "why_beat_median": _one_line(i.get("why_beat_median"), 300),
+            "trend_evidence": _cp.clean_trend_evidence(i.get("trend_evidence")),
             "gap": gap, "edge": edge, "distinctive": bool(gap), "provocative": bool(edge)}
 
 

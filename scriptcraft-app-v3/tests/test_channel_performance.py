@@ -193,8 +193,10 @@ def check_generate() -> dict:
               "search 4,172 (5.3% CTR)", "EVERY idea must be DISTINCTIVE and PROVOCATIVE", "DISTINCTIVENESS:", "VERIFIABILITY:",
               "SEARCHABILITY:", "PROVOCATIVE, NOT MISLEADING", "within the first 60 seconds", "2 title options per idea",
               "at most 4 words of text", "At least 5 are breakdowns", "At most 2 tutorials", "5 Moves Elon Made This Week",
-              "CHANNEL SCRIPT RULES", "Roz's verdict"):
+              "CHANNEL SCRIPT RULES", "Roz's verdict", "HOW TO SHAPE EACH IDEA", "trend_evidence",
+              "TITLE GUIDANCE (advisory only"):
         assert s in system, s
+    assert '"trend_evidence"' in user
     for s in ('"title_b"', '"thumbnail"', '"claim"', '"opposing"', '"cold_open"', '"sources"', '"existing"', '"why_beat_median"',
               "DISTINCTIVE AND PROVOCATIVE, EVERY IDEA"):
         assert s in user, s
@@ -254,9 +256,17 @@ def check_brief(d) -> None:
 
 def check_script_pipeline() -> None:
     msg = psw.build_pro_user_message("T", "B", direct=True)
-    assert "CHANNEL SCRIPT RULES" in msg and "Name the opposing view early" in msg and "named follow-up" in msg
-    assert "The cold open is the first 29 spoken words" in msg
+    assert "CHANNEL SCRIPT RULES" in msg and "SCRIPT RULES v2" in msg
+    assert "Name the opposing view early" not in msg and "named follow-up" not in msg
     assert "CHANNEL SCRIPT RULES" in psw.build_pro_user_message("T", "B")
+    assert "contradiction" in psw.SCRIPT_WRITER_PRO_SYSTEM and "SCORE THE DRAFT" in psw.SCRIPT_WRITER_PRO_SYSTEM
+    assert cp.title_problems("A Fairly Long Title About AI Tools That Runs Past Sixty Characters Easily") == []
+    assert "Christian chooses" in cp.title_guidance() and "Christian chooses" not in cp.title_rules()
+    assert "Christian chooses" not in cp.score_system()
+    assert "advisory only" in cp.ideas_block("auto") and "trend_evidence" in cp.ideas_block("auto")
+    assert "trend_evidence" in cp.IDEA_FIELDS
+    teach_rules = cp.retention_rules_body(True)
+    assert "provocative" not in teach_rules.lower() and "By 0:20" in teach_rules
     real = web_gui._recent_scripts_for_style_context
     web_gui._recent_scripts_for_style_context = lambda **kw: []
     try:
@@ -264,10 +274,42 @@ def check_script_pipeline() -> None:
     finally:
         web_gui._recent_scripts_for_style_context = real
     assert "CHANNEL SCRIPT RULES" in style, "the agents' chapters follow them too"
+    for phrase in (
+        "contradiction", "By 0:20", "60 to 70 percent", "pick-a-side", "Name the exact thing",
+        "[ON SCREEN / RESOLVE]", "December 2025", "SCORE THE DRAFT", "We'll check this on",
+        "If this helped you make sense of where AI is actually going",
+    ):
+        assert phrase in msg, phrase
+        assert phrase in style, phrase
+        assert phrase in psw.SCRIPT_WRITER_PRO_SYSTEM, phrase
+    assert cp.DRAFT_SCORE_CHECKLIST in psw.SCRIPT_WRITER_PRO_SYSTEM
+    assert "=== DRAFT SCORE ===" in psw.SCRIPT_WRITER_PRO_SYSTEM
+    repo = Path(__file__).resolve().parents[2]
+    for name in ("Script-Writer-Agent.md", "Script-Writer-List-Agent.md",
+                 "Script-Writer-Predictions-Agent.md", "Script-Writer-Pro-Agent.md"):
+        text = (repo / "scriptcraft-app-v2/agent_instructions" / name).read_text(encoding="utf-8")
+        assert "SCORE THE DRAFT" in text and "If this helped you make sense of where AI is actually going" in text, name
+    pred = (repo / "scriptcraft-app-v2/agent_instructions/Script-Writer-Predictions-Agent.md").read_text(encoding="utf-8")
+    assert "at most 3 named, dated predictions" in pred and "10 must stay 10" not in pred
+    listed = (repo / "scriptcraft-app-v2/agent_instructions/Script-Writer-List-Agent.md").read_text(encoding="utf-8")
+    assert "10 must be 10" in listed and "max-3 limit applies only to a side list" in listed
     sp = hto.system_prompt(before=True)
     assert "COLD OPEN (channel rule): each hook's first 29 spoken words" in sp and "CHANNEL TITLE RULES" in sp
+    assert "contradiction" in sp and "0:20" in sp and "TITLE GUIDANCE (advisory only" in sp
+    packed = web_gui._idea_package({
+        "title": "OpenAI's Dec 9 Rule",
+        "trend_evidence": [
+            {"title": "In this town", "url": "https://www.youtube.com/watch?v=abcdefghijk",
+             "views": 120000, "subscribers": 8000, "uploaded": "Dec 8, 2026", "channel": "Small"},
+            {"title": "no link"},
+            "skip",
+        ],
+    })
+    assert packed["trend_evidence"][0]["views"] == "120000" and packed["trend_evidence"][0]["subscribers"] == "8000"
+    assert len(packed["trend_evidence"]) == 2 and "120000" in web_gui._idea_package_text(packed)
     teach = cp.script_rules(teaching=True)
-    assert "provocative" not in teach.lower() and "named reason to subscribe" in teach
+    assert "provocative" not in teach.lower() and "pick-a-side" in teach and "SCORE THE DRAFT" in teach
+    assert "named reason to subscribe" not in teach
     print("ok    script pipeline: the Pro writer, the agents' style context, the brief and the hook picker carry the "
           "channel's script rules (10-second cold open, the opposing view early, a verdict and a named follow-up)")
 
@@ -427,6 +469,52 @@ def check_sync() -> None:
     print("ok    the container has the same code and config")
 
 
+def test_ruling_principle_and_voice_come_with_the_v2_rules():
+    """The creator, 2026-12-10: a specific, relatable example in the first 30 seconds,
+    most of all on a broad topic. The v2 structure keeps the channel's voice rules."""
+    for body in (cp.retention_rules_body(False), cp.retention_rules_body(True), cp.script_rules()):
+        assert "RULING PRINCIPLE" in body
+        assert "first 30 seconds show ONE very specific example" in body
+        assert "broad topic" in body and "Specific does not mean insider" in body
+        assert "Roz's take in every section" in body and "no metaphors" in body
+        assert "FINAL HOOK is all that plays before the channel intro" in body
+        assert "as a plain fact, not a cute line" in body
+    verdict = cp.retention_rules_body(False)
+    assert "only in a tutorial or how-to" in verdict            # the cheat sheet rule of 2026-12-08
+    assert "when the producer set a length for this video, that length wins" in verdict
+    assert "RULING PRINCIPLE" in psw.SCRIPT_WRITER_PRO_SYSTEM
+    assert "ONE very specific" in hto.system_prompt(before=True)
+
+
+def test_marks_are_typed_notes_and_never_spoken():
+    """One voice speaks every word outside a production block, so [SRC], [CLIP],
+    [VOICE 2] and [TWIST] must not reach it."""
+    from console_ui.text_processing import spoken_text
+    assert "MARKS ARE TYPED NOTES, NEVER SPOKEN" in cp.retention_rules_body(False)
+    script = (
+        "FINAL HOOK:\nHost:\nNvidia made 57 billion dollars [SRC: Reuters, Nov 19 2026, https://x.y/z] last quarter.\n"
+        "[PRODUCTION BEGIN]\n[GROK IMAGINE / RESOLVE] a chip\n[SRC: kept here]\n[TWIST]\n[PRODUCTION END]\n"
+        "____________\nHeading: Chapter 1 - Nvidia Loses Google\nHost:\nGoogle trained Gemini on its own chips.\n"
+        "[VOICE 2] Does Google still buy Nvidia?\nYes. It still buys them.\n"
+        "[CLIP: Jensen Huang, CNBC, 0:42] \"We are sold out.\"\n[TWIST]\nThen Meta called Google.\n\n"
+        "=== YOUTUBE VIDEO DESCRIPTION ===\nA description.\n=== DRAFT SCORE ===\n9. pass [SRC: ...]\n")
+    said = spoken_text(script)                       # the scrubber alone keeps them out of the voice
+    for mark in ("[SRC", "[CLIP", "[VOICE", "[TWIST", "https://", "DRAFT SCORE", "A description"):
+        assert mark not in said, mark
+    assert "Nvidia made 57 billion dollars last quarter." in said
+    assert "Does Google still buy Nvidia?" in said and "Then Meta called Google." in said
+    out = cp.tuck_stray_marks(script)
+    assert spoken_text(out) == said
+    assert "[SRC: kept here]\n[TWIST]\n[PRODUCTION END]" in out           # production blocks are left alone
+    assert "9. pass [SRC: ...]" in out                                    # typed sections too
+    notes = out.split(cp.SOURCE_NOTES_HEADER)[1].split("=== YOUTUBE")[0]
+    assert "[SRC: Reuters, Nov 19 2026, https://x.y/z]" in notes and "[CLIP: Jensen Huang, CNBC, 0:42]" in notes
+    assert out.index(cp.SOURCE_NOTES_HEADER) < out.index("=== YOUTUBE VIDEO DESCRIPTION ===")
+    assert cp.tuck_stray_marks(out) == out                                # a second pass changes nothing
+    clean = "Host:\nPlain words.\n[PRODUCTION BEGIN]\n[SRC: a, b]\n[PRODUCTION END]\n"
+    assert cp.tuck_stray_marks(clean) == clean
+
+
 if __name__ == "__main__":
     check_config()
     check_titles()
@@ -438,4 +526,6 @@ if __name__ == "__main__":
     check_feedback()
     check_page()
     check_sync()
+    test_ruling_principle_and_voice_come_with_the_v2_rules()
+    test_marks_are_typed_notes_and_never_spoken()
     print("PASS  every idea distinctive, provocative and backed by the channel's data")

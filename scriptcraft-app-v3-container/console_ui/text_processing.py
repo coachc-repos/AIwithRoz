@@ -742,6 +742,13 @@ def scrub_heygen_text(text: str) -> str:
             continue
         if any(rx.match(s) for rx in compiled):
             continue
+        # Script rules v2 marks ([SRC: ...], [CLIP: ...], [VOICE 2], [TWIST]) are typed
+        # notes. One left in a spoken line is never read aloud.
+        if '[' in s:
+            s = re.sub(r'\s+([.,;:!?])', r'\1', re.sub(
+                r'\s*\[(?:SRC|CLIP|VOICE ?2|TWIST)\b[^\]\n]{0,400}\]', '', s, flags=re.IGNORECASE)).strip()
+            if not s:
+                continue
         # Strip leading "Summary:" / "Host:" labels but keep the rest.
         s = re.sub(r'^\s*(?:Summary|Host)\s*:\s*', '', s, flags=re.IGNORECASE)
         if not s:

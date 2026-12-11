@@ -156,11 +156,19 @@ def system_prompt(before: bool = False, hook_words=None, examples: Optional[dict
     out = SYSTEM.replace("{examples}", examples_block(examples))
     # The channel's title rules (user 2026-12-02), from agent_instructions/channel_performance.toml.
     out = out.replace("\n- why: one short line on the angle.",
-                      "\n- why: one short line on the angle.\n\n" + channel_performance.title_rules(), 1)
+                      "\n- why: one short line on the angle.\n\n" + channel_performance.title_rules()
+                      + "\n\n" + channel_performance.title_guidance(), 1)
     # The cold open (user 2026-12-02): the claim or the stake in the first 10 seconds, nothing before it.
+    # The first words are a showable example (user 2026-12-10). Title guidance above is advisory.
     out = out.replace("\nTITLES\n", f"\nCOLD OPEN (channel rule): each hook's first {channel_performance.cold_open_words()} "
-                      "spoken words (about 10 seconds) state the claim or the stake. Nothing comes before them: no intro, "
-                      "no \"welcome back\", no \"in this video\".\n\nTITLES\n", 1)
+                      "spoken words (about 10 seconds) are a contradiction with a real number or a name. "
+                      "A scene, a clip, or a real person starts by 0:20, and the question is spoken by 0:30. "
+                      "The hook is all that plays before the channel intro, so its words hold ONE very specific "
+                      "example the viewer can see (a named product, person, or event, and what happened), most of all "
+                      "on a broad topic: open on the one case, not the category. Specific is not insider: WHO IS "
+                      "LISTENING still decides which names the hook may use. "
+                      "Nothing comes before them: no intro, no \"welcome back\", no \"in this video\". "
+                      "Setup stays under 20 seconds.\n\nTITLES\n", 1)
     out = out.replace("{length}", _length_clause(hook_words)).replace("{mode}", _BEFORE if before else _AFTER).replace(
         "{payoff}", "what the script must show to answer it (one line)" if before
         else "where the script answers it (for example \"Chapter 6: the test the experts threw out\")")

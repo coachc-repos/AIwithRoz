@@ -127,6 +127,11 @@ def main() -> None:
             "plain-speech rules",
             "One focal idea",
             "what it proves and what comes next",
+            "contradiction in line 1",
+            "by 0:20",
+            "Keep setup under 20 seconds",
+            "pick-a-side",
+            "No boilerplate outro",
         ):
             assert phrase in text, (app, phrase)
         msg = writer.build_pro_user_message("Test title", "Test brief")
