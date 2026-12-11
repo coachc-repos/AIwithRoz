@@ -72,7 +72,7 @@ low = "A neutral topic label (\"What Is Grok?\") or a method (\"How to Use ChatG
 
 [distinctiveness]
 what = "Roz takes a side or gives a verdict that nobody on the first page of YouTube results for this title and topic has. Say in one line what Roz says that the top 5 videos do not."
-signature = "Prefer the \"Roz's rule\" or \"Roz's verdict\" framing for a repeatable signature."
+signature = "Say what Roz's take is in plain words. Do not use \"Roz's verdict\" or \"Roz's rule\" in a title, in the script or on screen (the creator, 2026-12-11)."
 low = "Five channels already say the same thing."
 
 [substance]

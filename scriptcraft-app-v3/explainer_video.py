@@ -364,6 +364,7 @@ Section attributes
 - data-at: the slide starts on these spoken words, copied exactly from the timed transcript (3 to 8 consecutive words: the first words this slide illustrates). The first slide uses the first words of the narration.
 - data-kind: slide | scene | chapter | asset | hook-card | demo.
 - NO CHAPTER TITLES ON SCREEN (the creator, 2026-12-11): the viewer watches one video and never sees the script's chapters. Never show the word "Chapter", a chapter number, or a chapter's heading as a title card, in a kicker, a headline, a label, or the HUD. data-kind="chapter" only tells the app that a new part of the video starts here. Build that slide like any other: it shows what the narration says in that beat (the fact, the person, the number, the thing), not the heading from the script.
+- NO "VERDICT" LABELS (the creator, 2026-12-11: "Stop calling it Roz's verdict and stick to telling the story"): never show "Roz's verdict", "My verdict", "The verdict", "Roz's call", "Roz's recommendation", "Roz's rule" or "Roz's take" as a kicker, a headline, a label or a caption, and never name Roz in the third person on screen. Show what the story says at that moment: the fact, the person, the number, what happens next.
 - data-section: the section key from the plan (sets the HUD label).
 - Optional: data-hud="off" (hide the HUD; chapter cards hide it automatically), data-tracker="text" (replaces the top-right tracker on this slide, e.g. "Own 2 / Rent 3"), data-transition="push|fade|cut", data-host (below).
 
@@ -9774,9 +9775,19 @@ _CHAPTER_PREFIX_EL_RE = re.compile(
 _CHAPTER_PREFIX_RE = re.compile(r"^\s*" + _CHAPTER_NUM + r"\s*(?:[:.\-–—]\s*|$)", re.I)
 
 
+# No "Roz's verdict" label either (the creator, 2026-12-11: "Stop calling it Roz's verdict and stick to
+# telling the story"): a label that only names a verdict, a call or a recommendation is not shown.
+_VERDICT_LABEL = (r"(?:(?:roz(?:'|’|&#39;|&#x27;|&apos;)?s|my|the|our|final)\s+)+(?:final\s+)?"
+                  r"(?:verdict|call|recommendation|rule|take|ruling|judg(?:e)?ment)")
+_VERDICT_LABEL_EL_RE = re.compile(
+    r"<(div|p|span|h[1-6]|text|tspan)\b[^>]*>\s*" + _VERDICT_LABEL + r"\s*[:.\-–—]?\s*</\1>\s*", re.I)
+_VERDICT_ONLY_RE = re.compile(r"^\s*" + _VERDICT_LABEL.replace("(?:'|’|&#39;|&#x27;|&apos;)", "['’]") + r"\s*[:.\-–—]?\s*$", re.I)
+
+
 def strip_chapter_prefix(text: str) -> str:
-    """'Chapter 2 - The briefings' -> 'The briefings'; 'Chapter 2' -> ''."""
-    return _CHAPTER_PREFIX_RE.sub("", str(text or "")).strip()
+    """'Chapter 2 - The briefings' -> 'The briefings'; 'Chapter 2' -> ''; "Roz's verdict" -> ''."""
+    out = _CHAPTER_PREFIX_RE.sub("", str(text or "")).strip()
+    return "" if _VERDICT_ONLY_RE.match(out) else out
 
 
 def strip_chapter_labels(body: str) -> str:
@@ -9784,7 +9795,12 @@ def strip_chapter_labels(body: str) -> str:
     in the explainer). An element that holds only "Chapter 2" is removed, and a
     "Chapter 2:" in front of other words is cut. Done when a video is compiled, so
     videos built before the rule lose the label too. Other words are not touched."""
-    if not body or "hapter" not in body and "HAPTER" not in body and "Ch." not in body:
+    if not body:
+        return body
+    low = body.lower()
+    if any(w in low for w in ("verdict", "recommendation", "s call", "s rule", "s take", "ruling", "judgment", "judgement")):
+        body = _VERDICT_LABEL_EL_RE.sub("", body)
+    if "hapter" not in body and "HAPTER" not in body and "Ch." not in body:
         return body
     return _CHAPTER_PREFIX_EL_RE.sub(r"\1", _CHAPTER_LABEL_EL_RE.sub("", body))
 
@@ -11532,7 +11548,7 @@ class Project:
                           books, end_card_key, media_key, article_key, self.data.get("host_picks") or {},
                           inserts_of(self.data), spot_key, bool(self.data.get("subscribe_off")),
                           self.data.get("credibility") or {}, chan_books, glass_on(self.data),
-                          __import__("explainer_broll").cache_key(self.data), "no-chapter-labels-1"],
+                          __import__("explainer_broll").cache_key(self.data), "no-chapter-labels-2"],
                          sort_keys=True, default=str)
         with self.lock:
             if self._compiled and self._compiled[0] == key:

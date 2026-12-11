@@ -234,7 +234,7 @@ DRAFT_SCORE_CHECKLIST = """SCORE THE DRAFT (pass = 10 of 12, and items 1, 2, 9 m
 7. [ ] One open loop planted in the first 60 seconds and paid off by name later.
 8. [ ] Exactly one counter-case section, at 60-70% of runtime; at most one other caveat.
 9. [ ] Every number, date and quote has [SRC: ...] and has been date-checked against today's date.
-10. [ ] Roz's verdict is one sentence, specific and falsifiable (predictions: confidence level plus check-back date).
+10. [ ] The story's ending says where it lands in one sentence, specific and falsifiable, in the Host's own first-person words, and is never called a verdict (predictions: confidence level plus check-back date).
 11. [ ] The ending is a callback plus a pick-a-side question; no boilerplate outro; total outro of 15 seconds or less.
 12. [ ] No slogan or motif used more than 3 times; no reassurance line that undercuts the thesis.
 Report the score and fix every failed item before handing off."""
@@ -261,7 +261,7 @@ DENSITY_RULES = (
     "mechanism, not only the result), and one consequence with a figure or a named party. Two sections never "
     "rest on the same fact.\n"
     "- SAY IT ONCE. A fact, a figure, a claim and an example are each said one time. The thesis is said in "
-    "full once near the start and once in the verdict, in different words. No recap of an earlier section, "
+    "full once near the start and once at the end of the story, in different words. No recap of an earlier section, "
     "no \"as I said\", no \"remember\", no closing line that says the section's point again, no sentence "
     "that says the same thing as the one before it in other words. A callback names the thing in a few "
     "words and adds what is new about it.\n"
@@ -304,14 +304,14 @@ def retention_rules_body(teaching: bool = False) -> str:
         )
     else:
         close = (
-            "ENDING: the last 30 seconds are a callback to the opening image (go back to the same person, number, or example and say what is now known about it, as a plain fact, not a cute line), Roz's one-line verdict, "
+            "ENDING: the last 30 seconds are a callback to the opening image (go back to the same person, number, or example and say what is now known about it, as a plain fact, not a cute line), how the story ends in one plain first-person sentence (where things stand and what the Host thinks of it, never named a verdict), "
             "and a pick-a-side question with two named options "
             '("Would you have taken the deal, or walked? Tell me which and why."). '
             "On a teaching episode the question is which item they would try, not a winner. "
             "A subscribe ask is at most one sentence, or none. "
             "Homework, a cheat sheet, or an exact prompt: only in a tutorial or how-to, never in news, analysis, "
             "a prediction, a story, or an opinion video. In a tutorial, at most one of those, at most 30 seconds, "
-            "before the verdict, never after it, and never all three. "
+            "before the story's ending, never after it, and never all three. "
             f'Never write this outro: "{BOILERPLATE_OUTRO}"'
         )
         tension = (
@@ -319,7 +319,7 @@ def retention_rules_body(teaching: bool = False) -> str:
             "No reassurance line that undercuts it (\"this is not a collapse\", \"steady hands\", \"not doom\", "
             "\"not a hit piece\"). If calm is the truth, calm is the claim. "
             "The other side gets ONE section, at 60 to 70 percent of the runtime, framed as a turn "
-            "(\"So is Nvidia finished? Not even close.\"), plus at most one short caveat in the verdict. "
+            "(\"So is Nvidia finished? Not even close.\"), plus at most one short caveat at the end. "
             "Do not scatter caveats or \"honest caveat\" blocks after every section."
         )
     return "\n".join([
@@ -335,15 +335,24 @@ def retention_rules_body(teaching: bool = False) -> str:
         "or a model version number is not a relatable example; explain those later, where they are needed.",
         "",
         "VOICE: these rules set the structure. The channel's voice rules still set the words: matter of fact, "
-        "teach something in every section, Roz's take in every section right after its facts (the verdict at the "
-        "end sums up takes the viewer already heard, it is not saved for the end), no metaphors, no nicknames, "
+        "teach something in every section, the Host's own view in every section right after its facts, said as part of the story (the ending "
+        "follows from views the viewer already heard, nothing is saved for it), no metaphors, no nicknames, "
         "no cute closers. The Host never says the word \"chapter\".",
+        "",
+        "TELL THE STORY. NO \"VERDICT\" (the creator, 2026-12-11: \"Stop calling it Roz's verdict and stick to "
+        "telling the story\"). The Host is Roz and speaks in the first person. The Host never says \"Roz's "
+        "verdict\", \"my verdict\", \"the verdict\", \"my final call\", \"Roz's take\", \"Roz's rule\" or "
+        "\"Roz's recommendation\", and never speaks of Roz in the third person. No section, heading, caption or "
+        "on-screen label is named a verdict, a call or a recommendation. The script does not stop the story to "
+        "announce an opinion: what happened, how it works, who gains and who loses, and what comes next carry the "
+        "view. Where the Host gives an opinion it is one plain sentence inside the story (\"I think this rule "
+        "will not hold, because ...\"), right after the fact it rests on.",
         "",
         DENSITY_RULES,
         "",
         "SPINE: one question, told as a story, not a list of what is coming. "
         "Write it as QUESTION: the line a viewer would ask out loud. "
-        "Shape: setup, one surprising turn, escalation, one counter-case at 60 to 70 percent, Roz's call, "
+        "Shape: setup, one surprising turn, escalation, one counter-case at 60 to 70 percent, how it ends, "
         "then a callback to the opening image. "
         "A list inside a section has at most 3 items, and each item has a scene. "
         "On a ranked-list episode the title's countdown is the story: every promised item still appears, "
@@ -386,7 +395,7 @@ def retention_rules_body(teaching: bool = False) -> str:
         "Where a play-along fits (a test, a guess, or which one the viewer would pick), reveal each answer on "
         "screen with an [ON SCREEN / RESOLVE] cue. Skip the play-along when the topic has no natural test or choice.",
         "",
-        "STAKES: state the viewer's stake in the hook and once more in the verdict, in concrete terms. "
+        "STAKES: state the viewer's stake in the hook and once more at the end of the story, in concrete terms. "
         "At most two explicit \"this matters to you\" lines. Show the rest through scenes.",
         "",
         tension,
@@ -397,7 +406,7 @@ def retention_rules_body(teaching: bool = False) -> str:
         "",
         "PREDICTIONS, when the episode forecasts: open with 2 or 3 named people's dated predictions that disagree "
         "(who, what, by when, source), then \"Who is right?\". For each: the claim, the date, the evidence for, "
-        "and the evidence against. Roz's own call is specific, dated, and falsifiable, with a confidence level "
+        "and the evidence against. The Host's own prediction is specific, dated, and falsifiable, with a confidence level "
         "(\"I put 60 percent on X by June 2027\") and the one sign that would prove it wrong. "
         "End with \"We'll check this on [date].\" At most 3 predictions or 3 years. Depth beats coverage. "
         "This template is required for a predictions episode.",
@@ -407,7 +416,7 @@ def retention_rules_body(teaching: bool = False) -> str:
         "NEWS EXPLAINER, when the episode is a news story: the first 30 seconds are the event in one sentence plus the "
         "surprising consequence. Then one concrete scene that carries the story, planted once. Then what is actually "
         "confirmed, named and dated. The middle is 2 or 3 turns, each a new fact. The other side is at 60 to 70 percent. "
-        "The verdict is one sentence. The last 20 seconds are the callback and the pick-a-side question.",
+        "The ending is one sentence on where the story stands. The last 20 seconds are the callback and the pick-a-side question.",
         "",
         "LENGTH: when the producer set a length for this video, that length wins. Otherwise "
         "aim for about 9 to 11 minutes, about 1,500 to 1,800 spoken words, unless a turn needs the room. "
@@ -623,7 +632,7 @@ IDEA_FIELDS = (
     '  "sources": [{"title": "...", "url": "https://..."}] the real pages the claim stands on, found by your search '
     '(at least one; never invent one)\n'
     '  "existing": [{"title": "...", "channel": "..."}] up to 5 of the top YouTube videos already on this title and topic\n'
-    '  "gap": what Roz says that those videos do not, in one line ("Roz\'s verdict: ...")\n'
+    '  "gap": what Roz says that those videos do not, in one line ("Roz\'s take: ...")\n'
     '  "edge": the provocative claim and the fact it stands on, in one line\n'
     '  "why_beat_median": one line on why this should beat the channel\'s median, tied to the data above (browse, '
     'search, CTR, a named person or report)\n'
@@ -688,8 +697,7 @@ def score_system(fix: bool = True, cfg: Optional[dict] = None) -> str:
             f"- action \"sharpen\" when tension is below {int(_num(s.get('min_tension'), 3))}, when distinctiveness is below "
             f"{int(_num(s.get('min_distinctiveness'), 3))}, when {int(_num(s.get('same_take_reject'), 5))} or more of the top "
             "videos already say the same thing, when a title breaks a title rule, or when a tutorial title promises a "
-            "method. Keep the subject, the facts and the sources; give Roz a side the top videos do not take (\"Roz's "
-            "verdict\" / \"Roz's rule\"). new_title and new_title_b: two titles with different angles. new_claim, "
+            "method. Keep the subject, the facts and the sources; give Roz a side the top videos do not take. new_title and new_title_b: two titles with different angles. new_claim, "
             "new_cold_open (at most 10 seconds), new_angle (the format name first, same ending as the old angle). "
             "Never invent a number, a report or a quote. Score the sharpened version in new_scores.",
             "- action \"reject\" when no true, distinct version exists.",

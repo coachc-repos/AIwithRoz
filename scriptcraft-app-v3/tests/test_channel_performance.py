@@ -193,7 +193,7 @@ def check_generate() -> dict:
               "search 4,172 (5.3% CTR)", "EVERY idea must be DISTINCTIVE and PROVOCATIVE", "DISTINCTIVENESS:", "VERIFIABILITY:",
               "SEARCHABILITY:", "PROVOCATIVE, NOT MISLEADING", "within the first 60 seconds", "2 title options per idea",
               "at most 4 words of text", "At least 5 are breakdowns", "At most 2 tutorials", "5 Moves Elon Made This Week",
-              "CHANNEL SCRIPT RULES", "Roz's verdict", "HOW TO SHAPE EACH IDEA", "trend_evidence",
+              "CHANNEL SCRIPT RULES", "TELL THE STORY. NO \"VERDICT\"", "HOW TO SHAPE EACH IDEA", "trend_evidence",
               "TITLE GUIDANCE (advisory only"):
         assert s in system, s
     assert '"trend_evidence"' in user
@@ -476,7 +476,7 @@ def test_ruling_principle_and_voice_come_with_the_v2_rules():
         assert "RULING PRINCIPLE" in body
         assert "first 30 seconds show ONE very specific example" in body
         assert "broad topic" in body and "Specific does not mean insider" in body
-        assert "Roz's take in every section" in body and "no metaphors" in body
+        assert "the Host's own view in every section" in body and "no metaphors" in body
         assert "FINAL HOOK is all that plays before the channel intro" in body
         assert "as a plain fact, not a cute line" in body
     verdict = cp.retention_rules_body(False)
@@ -551,6 +551,25 @@ def test_scripts_are_dense_and_do_not_repeat():
     assert "find_script_facts(script_topic, topic_description)" in src and src.count("brief=_brief_and_facts") == 2
 
 
+def test_no_verdict_label_tell_the_story():
+    """The creator, 2026-12-11: "Stop calling it Roz's verdict and stick to telling the story"."""
+    import explainer_video as xv
+    for body in (cp.retention_rules_body(False), cp.retention_rules_body(True), cp.script_rules(), psw.SCRIPT_WRITER_PRO_SYSTEM):
+        assert 'TELL THE STORY. NO "VERDICT"' in body
+        assert "Roz's one-line verdict" not in body and "Roz's call" not in body and "Roz's own call" not in body
+        assert "never called a verdict" in body                              # the draft check, item 10
+    assert "Roz's verdict\" framing for a repeatable signature" not in cp.ideas_block()
+    r = psw.plain_speech_report("Host:\nHere is my verdict on the deal. Roz's verdict is simple. The court gave a verdict in May.\n")
+    assert r["counts"]["verdict labels"] == 2, r["counts"]
+    html = ('<div class="kicker">Roz&#x27;s verdict</div><h1>The rule will not hold</h1><span>THE VERDICT:</span>'
+            '<p>The court gave its verdict in March.</p><div class="kicker">Roz\'s Recommendation</div>')
+    out = xv.strip_chapter_labels(html)
+    assert out == '<h1>The rule will not hold</h1><p>The court gave its verdict in March.</p>', out
+    assert xv.strip_chapter_prefix("ROZ'S RECOMMENDATION") == "" and xv.strip_chapter_prefix("The verdict") == ""
+    assert xv.strip_chapter_prefix("Beijing's claims") == "Beijing's claims"
+    assert 'NO "VERDICT" LABELS' in xv.SYSTEM_PROMPT
+
+
 if __name__ == "__main__":
     check_config()
     check_titles()
@@ -565,4 +584,5 @@ if __name__ == "__main__":
     test_ruling_principle_and_voice_come_with_the_v2_rules()
     test_marks_are_typed_notes_and_never_spoken()
     test_scripts_are_dense_and_do_not_repeat()
+    test_no_verdict_label_tell_the_story()
     print("PASS  every idea distinctive, provocative and backed by the channel's data")

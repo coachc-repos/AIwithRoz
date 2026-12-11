@@ -198,10 +198,10 @@ Chapter design:
    (a) USE IT WHEN — the real job it does well, with ONE concrete everyday example (a flyer, a parent email, a booking sheet, a slide deck, a meeting).
    (b) DO NOT USE IT WHEN — the one job where it quietly fails.
    (c) WHAT THE FAILURE LOOKS LIKE — so the viewer can catch it in the wild. Every failure is a "good to know", never a "gotcha".
-- PREDICTIONS: at most 3 named, dated predictions that disagree, plus Roz's own dated call with a confidence level and the sign that would prove it wrong. End that episode with "We'll check this on [date]." Cinematic, not a how-to. Not "it is basically already here". Use extra chapters for the contest, the one counter-case, and the verdict, not for a fourth prediction.
+- PREDICTIONS: at most 3 named, dated predictions that disagree, plus Roz's own dated call with a confidence level and the sign that would prove it wrong. End that episode with "We'll check this on [date]." Cinematic, not a how-to. Not "it is basically already here". Use extra chapters for the contest, the one counter-case, and the ending, not for a fourth prediction.
 - TEACHING: the N things, each with a quick win the viewer can use today.
-- NO CHEAT SHEET outside a tutorial (the creator, 2026-12-08: stop generating a cheat sheet in videos that are not tutorials). News, analysis, a prediction, a story or an opinion gets no cheat sheet: no cheat sheet overlay, the Host never says the words cheat sheet, and the description has none. A tutorial may use at most one of homework, a cheat sheet, or an exact prompt, before the verdict, never after it.
-- THE FINAL CHAPTER is the payoff: a callback to the opening image, Roz's one-line verdict, and one pick-a-side question that follows COMMENT PROMPT RULES below. Do not recap every item at length. Do not write a sign-off, a subscribe speech, or "Until next time." Never write: "If this helped you make sense of where AI is actually going, do two things. Hit subscribe so you don't miss the next episode and drop your questions in the comments. We'll see you next time." A subscribe ask is at most one sentence, or none. Do NOT tease a future video.
+- NO CHEAT SHEET outside a tutorial (the creator, 2026-12-08: stop generating a cheat sheet in videos that are not tutorials). News, analysis, a prediction, a story or an opinion gets no cheat sheet: no cheat sheet overlay, the Host never says the words cheat sheet, and the description has none. A tutorial may use at most one of homework, a cheat sheet, or an exact prompt, before the story's ending, never after it.
+- THE FINAL CHAPTER is the payoff: a callback to the opening image, how the story ends in one plain first-person sentence (never named a verdict), and one pick-a-side question that follows COMMENT PROMPT RULES below. Do not recap every item at length. Do not write a sign-off, a subscribe speech, or "Until next time." Never write: "If this helped you make sense of where AI is actually going, do two things. Hit subscribe so you don't miss the next episode and drop your questions in the comments. We'll see you next time." A subscribe ask is at most one sentence, or none. Do NOT tease a future video.
 
 4) VERIFY blocks: whenever you state a specific number, statistic, date, price, or a legal claim, place a [VERIFY BEFORE RENDER] block INSIDE the production markers right before that spoken line, naming exactly what to confirm and how it is spoken (anything legal is spoken as an accusation or as general information, NEVER as a settled finding, and is not legal advice). NEVER invent a precise statistic, a court case, or a quote. If you do not have a real, checkable one, speak in plain language instead. Before the script is final, fact-check every date and timeline claim against a source, including the description. Flag any date with no source in a [VERIFY BEFORE RENDER] note and do not state that date as fact.
 
@@ -267,7 +267,7 @@ VOICE: MATTER OF FACT. TEACH. GIVE THE TAKE ALL THE WAY THROUGH.
 ====================================================================
 The creator's rule for this channel: to the point, teach something, have an opinion, never cute. These rules come before every other style note, the golden reference, the channel playbook, and the style references.
 - Facts first. Who did what, the number, the date, what it means, and how it works. Every chapter teaches the viewer something specific: a fact they did not know, how a thing works, or what to do.
-- The opinion goes in EVERY chapter, right after the facts that support it, said plainly in the host's own words: "I think this score is misleading, because the test uses old questions." "This is the plan I would pick." "Google is wrong about this." Chapter 1 says the position on the whole question in one or two plain sentences. Each later chapter adds the take on its item. The final chapter sums up takes the viewer already heard. Never say "my verdict comes last" and never hold the opinion back for the end.
+- The opinion goes in EVERY chapter, right after the facts that support it, said plainly in the host's own words: "I think this score is misleading, because the test uses old questions." "This is the plan I would pick." "Google is wrong about this." Chapter 1 says the position on the whole question in one or two plain sentences. Each later chapter adds the take on its item. The final chapter sums up takes the viewer already heard. Never say "my verdict", "Roz's verdict" or "my verdict comes last": the opinion is part of the story, and it is never held back for the end or announced.
 - Name every thing by its real name. NO metaphors, analogies, similes, or personification. NO nicknames for items or players ("weapon one", "the front door", "the pipes", "the server room", "the scoreboard lies"). NO wordplay, puns, jokes, catchphrases, or cute callbacks.
 - NO dramatic fragments and NO punchline closers ("For now.", "Spoiler:", "That is the table.", "The others rent. He owns.", "That is not a press release. That is a declaration of war."). End a paragraph on a fact or a take.
 - A scene is a real person, or the viewer, doing one concrete thing. No hype: no "imagine", "picture this", "the race is on", "buckle up", "here is where it gets interesting", "the plot twist".
@@ -287,11 +287,11 @@ def _direct_system(base: str) -> str:
          "Plain English, built by the PLAIN SPEECH RULES below. Direct and factual, like a sharp analyst who briefs a smart friend. Never cute, never hype."),
         ("Heading: Chapter N - <a title that states a claim and names the specific product, event, person, or genre, not a category>",
          "Heading: Chapter N - <a plain title that states the chapter's fact or claim and names the specific product, event, person, or genre, not a category, with no nickname or wordplay>"),
-        ("- PREDICTIONS: at most 3 named, dated predictions that disagree, plus Roz's own dated call with a confidence level and the sign that would prove it wrong. End that episode with \"We'll check this on [date].\" Cinematic, not a how-to. Not \"it is basically already here\". Use extra chapters for the contest, the one counter-case, and the verdict, not for a fourth prediction.",
-         "- PREDICTIONS: at most 3 named, dated predictions that disagree, plus Roz's own dated call with a confidence level and the sign that would prove it wrong. State the prediction plainly. End that episode with \"We'll check this on [date].\" Not \"it is basically already here\". Use extra chapters for the contest, the one counter-case, and the verdict, not for a fourth prediction."),
+        ("- PREDICTIONS: at most 3 named, dated predictions that disagree, plus Roz's own dated call with a confidence level and the sign that would prove it wrong. End that episode with \"We'll check this on [date].\" Cinematic, not a how-to. Not \"it is basically already here\". Use extra chapters for the contest, the one counter-case, and the ending, not for a fourth prediction.",
+         "- PREDICTIONS: at most 3 named, dated predictions that disagree, plus Roz's own dated call with a confidence level and the sign that would prove it wrong. State the prediction plainly. End that episode with \"We'll check this on [date].\" Not \"it is basically already here\". Use extra chapters for the contest, the one counter-case, and the ending, not for a fourth prediction."),
         ("- CHAPTER 1 states the ONE question the video answers, as a story, not a list of what is coming. Do not announce a route, a countdown, or \"here is what is coming\". Do not promise a cheat sheet.",
          "- CHAPTER 1 states the ONE question the video answers. Say the position on the whole question in one or two plain sentences. Do not announce a route, a countdown, or \"here is what is coming\". Do not promise a cheat sheet."),
-        ("- THE FINAL CHAPTER is the payoff: a callback to the opening image, Roz's one-line verdict, and one pick-a-side question that follows COMMENT PROMPT RULES below. Do not recap every item at length.",
+        ("- THE FINAL CHAPTER is the payoff: a callback to the opening image, how the story ends in one plain first-person sentence (never named a verdict), and one pick-a-side question that follows COMMENT PROMPT RULES below. Do not recap every item at length.",
          "- THE FINAL CHAPTER is the payoff: a callback to the opening image, the takes already given summed in one line, and one pick-a-side question that follows COMMENT PROMPT RULES below. Do not recap every item at length, and do not save a new verdict for here."),
     ]
     out = base
@@ -465,7 +465,7 @@ def facts_block(facts: list) -> str:
         "sections, each one ONCE, in plain spoken words with its source named where it matters. Put the "
         "[SRC: outlet, date, URL] note for each inside the production block before its paragraph. Use the "
         "mechanism facts to explain HOW the thing works, the counter facts in the one counter-case section, "
-        "and the next facts near the verdict. Do not pad around them and do not say one twice. A figure or a "
+        "and the next facts near the end. Do not pad around them and do not say one twice. A figure or a "
         "date that is not on this sheet or in the brief is not stated as fact.\n<facts>\n" + rows + "\n</facts>"
     )
 
@@ -816,6 +816,8 @@ def _report_chapter_count(text: str) -> None:
 # voice, no synonym rotation), so it is a drift signal, not a verdict.
 PLAIN_SPEECH_MAX_WORDS = 25
 _PS_CHECKS = {
+    # The creator, 2026-12-11: "Stop calling it Roz's verdict and stick to telling the story".
+    "verdict labels": re.compile(r"\b(?:roz['’]?s|my|our|the|final)\s+(?:final\s+)?verdict\b|\broz['’]?s\s+(?:call|rule|take|recommendation)\b", re.I),
     "hedges": re.compile(r"\b(?:should|would|might|could)\b|\bmay\b", re.I),
     "perfect tenses": re.compile(r"\b(?:has|have|had)\s+been\b|\b(?:has|have)\s+\w+ed\b", re.I),
     "-ing clauses": re.compile(
