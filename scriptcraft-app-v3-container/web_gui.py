@@ -15425,6 +15425,15 @@ def explainer_scenes3d(pid):
         if res["undone"]:
             _xv_log(f"↺ 3D edit undone: {', '.join(res['undone'])}")
         return jsonify({"success": True, **_xv_state(p), "note": res["message"], "undone": res["undone"]})
+    if data.get("action") == "variety":
+        # 🔀 Mix the forms: built 3D scenes that look nearly the same as the one before or an earlier one
+        # play as their slide or 2D scene. No Claude call. One undo step.
+        if _xv.job_running(p.id):
+            return jsonify({"success": False, "error": "Something is already running for this video."}), 409
+        res = _s3d.apply_variety(p)
+        _xv_log(f"🔀 Scene types mixed: {len(res['flat'])} 3D scene(s) play as a slide or 2D scene"
+                + (": " + ", ".join(sorted(res["flat"])) if res["flat"] else ""))
+        return jsonify({"success": True, **_xv_state(p), "variety": res})
     if data.get("action") == "swap_model":
         # 🧊 Another model for a thing in the 3D scenes: {from, to, slides}. No Claude call and nothing is
         # made here; action "models" makes the new model when the library has none.

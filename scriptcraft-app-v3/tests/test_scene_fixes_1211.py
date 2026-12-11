@@ -65,6 +65,59 @@ def test_things_make_sense():
     assert "Never a clear, glass, acrylic, transparent or plain white thing" in src
 
 
+def test_mix_the_forms():
+    """A 3D scene that repeats its neighbours plays as its slide (user: "if the 3D scene is nearly
+    identical to the scene before, after or earlier/later in the video mix it up")."""
+    import threading
+    import explainer_scenes3d as s3
+
+    def obj(*names):
+        return {"objects": [{"kind": "model", "text": n} for n in names], "place": "room"}
+
+    class P:
+        lock = threading.RLock()
+        saved = 0
+        data = {"scenes3d": {
+            "s1": {"spec": obj("a desk", "a lamp")},
+            "s2": {"spec": obj("a desk", "a lamp", "a phone")},                 # one new thing: nearly the same
+            "s3": {"spec": obj("a desk", "a lamp", "a phone", "a map", "a globe")},
+            "s4": {"spec": obj("a desk", "a map", "a globe", "a clock", "a safe")},
+            "s5": {"spec": obj("a safe", "a clock", "a ladder", "a crate of files")},
+            "s6": {"spec": obj("a ladder", "a van", "a gate", "a guard")},
+            "s7": {"spec": obj("a van", "a gate", "a drone", "a fence")},
+            "q1": {"spec": obj("a desk", "a lamp")},                            # a quick cut: left alone
+        }, "scenes3d_pick": {}}
+
+        def save(self):
+            self.saved += 1
+
+        def compile(self):
+            return {"slides": [{"id": k, "t0": 0, "t1": 2 if k == "q1" else 9} for k in self.data["scenes3d"]]}
+
+    rows = [({"id": k}, "scene" if k == "s6" else "slide", True) for k in ("s1", "q1", "s2", "s3", "s4", "s5", "s6", "s7")]
+    real = s3._section_rows
+    s3._section_rows = lambda project, n=None: rows
+    try:
+        p = P()
+        got = s3.variety_picks(p)
+        assert "s2" in got and "nearly the same" in got["s2"], got
+        assert "q1" not in got and "s1" not in got and "s6" not in got        # quick cut, first of its place, a 2D drawing
+        ids = [r[0]["id"] for r in rows]
+        flat = [i for i, k in enumerate(ids) if k in got]
+        assert all(b - a > 1 for a, b in zip(flat, flat[1:])), got            # never two in a row
+        assert any("in a row" in w for w in got.values()), got                # the long run gets one slide
+        res = s3.apply_variety(p)
+        assert res["flat"] == got and all(p.data["scenes3d_pick"][k] == "slide" for k in got)
+        assert s3.variety_picks(p) == got                                     # the same answer the second time
+        p.data["scenes3d_pick"]["s2"] = "scene"                               # the user's own pick wins
+        p.data["scenes3d_variety"].pop("s2")
+        assert "s2" not in s3.variety_picks(p)
+    finally:
+        s3._section_rows = real
+    src = (APP / "explainer_scenes3d.py").read_text(encoding="utf-8")
+    assert "MIX THE FORMS" in src and "3D is the default, not a rule" in src
+
+
 def test_container_copy():
     for name in ("explainer_mockup.py", "explainer_scenes3d.py", "explainer_video.py", "explainer_articles.py",
                  "web_gui.py", "templates/index.html", "static/explainer/scene3d.js"):
@@ -76,5 +129,6 @@ if __name__ == "__main__":
     test_star_sits_on_the_map()
     test_no_chapter_number_or_label_in_3d()
     test_things_make_sense()
+    test_mix_the_forms()
     test_container_copy()
     print("PASS  no demo window on a No clip scene; a city's star on its map; no chapter number in 3D; things that make sense")

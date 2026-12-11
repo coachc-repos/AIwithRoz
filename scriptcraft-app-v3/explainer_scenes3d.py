@@ -302,7 +302,131 @@ def set_pick(project, slide_id: str, pick: str) -> None:
         else:
             picks[slide_id] = pick
         project.data["scenes3d_pick"] = picks
+        variety = dict(project.data.get("scenes3d_variety") or {})
+        if variety.pop(slide_id, None) is not None:
+            project.data["scenes3d_variety"] = variety
     project.save()
+
+
+# ---- Mix the forms (user, 2026-12-11: "the default scene type is still 3D -- use best judgement on which
+# scene make more sense as a 2D or slide style instead of 3D e.g. if the 3D scene is nearly identical to the
+# scene before, after or earlier/later in the video mix it up by using either a 2D scene or slide").
+VARIETY_SAME = 0.8          # share of a scene's things that an earlier scene already showed = nearly the same
+VARIETY_RUN = 4             # this many 3D scenes in a row in one place: one of them plays flat
+VARIETY_MIN_S = 4.0         # a quick cut (the hook's cards) is left alone
+_VARIETY_MARKS = {"check", "cross", "question", "bubble", "arrow_up", "arrow_down", "pin", "star"}
+
+
+def _thing_ids(spec: dict) -> set:
+    """What a 3D scene shows, as comparable names: each thing by what it is, each graphic by its words."""
+    out = set()
+    for o in (spec or {}).get("objects") or []:
+        if not isinstance(o, dict) or o.get("kind") in _VARIETY_MARKS:
+            continue
+        name = re.sub(r"[^a-z0-9]+", " ", str(o.get("text") or o.get("label") or "").lower()).strip()
+        out.add(f'{o.get("kind")}:{name[:60]}')
+    return out
+
+
+def variety_picks(project) -> dict:
+    """{slide id: why} for the built 3D scenes whose slide or 2D scene plays instead, so the video mixes
+    its forms:
+    - a scene that shows nearly the same things as the 3D scene before it (at most one new thing) or as
+      an earlier one;
+    - in a run of VARIETY_RUN or more 3D scenes in one place, the one in the middle with the fewest new
+      things.
+    Only a section whose flat form is a slide. Never two flat in a row, never the first scene of a place, never a quick cut (under VARIETY_MIN_S
+    seconds: the hook's cards), never a scene the user decided for. Reads the built scenes only: no model
+    call."""
+    picks = picks_of(project)
+    variety = dict(project.data.get("scenes3d_variety") or {})
+    store = project.data.get("scenes3d") or {}
+    try:
+        secs = {m["id"]: float(m.get("t1") or 0) - float(m.get("t0") or 0) for m in project.compile().get("slides") or []}
+    except Exception:  # noqa: BLE001
+        secs = {}
+    rows = []                                  # every section in order: 3D ones with what they show
+    for s, _kind, _auto in _section_rows(project):
+        sid = s["id"]
+        rec = store.get(sid)
+        mine = picks.get(sid) if sid not in variety else None      # a pick this rule made earlier is judged again
+        is3d = isinstance(rec, dict) and bool(rec.get("spec")) and not rec.get("keep") and mine != "slide"
+        rows.append({"id": sid, "3d": is3d, "user": mine == "scene", "slide": _kind == "slide",
+                     "things": _thing_ids(rec["spec"]) if is3d else set(),
+                     "place": str((rec.get("spec") or {}).get("place") or sid) if is3d else "",
+                     "quick": secs.get(sid, 99.0) < VARIETY_MIN_S})
+    out = {}
+
+    def free(i: int) -> bool:                  # may this one go flat: both neighbours stay as they are and 3D
+        r = rows[i]
+        if not r["3d"] or r["user"] or r["quick"] or r["id"] in out or not r["things"]:
+            return False
+        if not r["slide"]:
+            return False                       # only where a designed slide is ready to play (an old 2D drawing can be thin)
+        before = rows[i - 1] if i else None
+        after = rows[i + 1] if i + 1 < len(rows) else None
+        if before is None or not before["3d"] or before["id"] in out or before["place"] != r["place"]:
+            return False                       # the first scene of a place, or right after a flat one
+        return after is None or (after["3d"] and after["id"] not in out)
+
+    # 1. Nearly the same as the one before, or as an earlier one.
+    last, seen = None, []
+    for i, r in enumerate(rows):
+        if not r["3d"]:
+            continue
+        why = ""
+        if free(i):
+            fresh = len(r["things"] - last["things"]) if last else len(r["things"])
+            if last and (fresh <= 1 or len(r["things"] & last["things"]) / len(r["things"]) >= VARIETY_SAME):
+                why = f"nearly the same as {last['id']} before it"
+            else:
+                for e in seen[:-1]:
+                    if len(r["things"] & e["things"]) / max(1, len(r["things"] | e["things"])) >= VARIETY_SAME:
+                        why = f"nearly the same as {e['id']} earlier"
+                        break
+        if why:
+            out[r["id"]] = why
+            continue                           # (a flat one is not what the next scene is compared with)
+        last = r
+        seen.append(r)
+    # 2. A long run of 3D scenes in one place: the middle one with the fewest new things goes flat.
+    while True:
+        run, pick = [], None
+        for i, r in enumerate(rows + [{"3d": False, "id": "", "place": ""}]):
+            if r["3d"] and r["id"] not in out and (not run or rows[run[-1]]["place"] == r["place"]):
+                run.append(i)
+                continue
+            if len(run) >= VARIETY_RUN:
+                inner = [k for k in run[1:-1] if free(k)]
+                if inner:
+                    pick = min(inner, key=lambda k: (len(rows[k]["things"] - rows[k - 1]["things"]), abs(k - run[len(run) // 2])))
+                    break
+            run = [i] if r["3d"] and r["id"] not in out else []
+        if pick is None:
+            break
+        out[rows[pick]["id"]] = f"one of {len(run)} 3D scenes in a row in the same place"
+    return out
+
+
+def apply_variety(project) -> dict:
+    """Set the scenes variety_picks names to Slide (their slide or 2D scene plays). The user's own picks are
+    never touched; a pick this rule made earlier and no longer holds goes back to Auto. One undo step.
+    Returns {"flat": {id: why}, "back": [ids]}."""
+    want = variety_picks(project)
+    with project.lock:
+        picks = dict(project.data.get("scenes3d_pick") or {})
+        before = dict(project.data.get("scenes3d_variety") or {})
+        back = [sid for sid in before if sid not in want and picks.get(sid) == "slide"]
+        for sid in back:
+            picks.pop(sid, None)
+        for sid in want:
+            picks[sid] = "slide"
+        changed = picks != (project.data.get("scenes3d_pick") or {}) or want != before
+        project.data["scenes3d_pick"] = picks
+        project.data["scenes3d_variety"] = want
+    if changed:
+        project.save()
+    return {"flat": want, "back": back}
 
 
 def keep_flat(project, ids: list) -> list:
@@ -1080,7 +1204,7 @@ _MODEL_WORLD = """MODEL WORLD (this video's look): EVERY PHYSICAL THING IS A MOD
 - Reuse plain names for common things ("a desk calendar", "a gold trophy cup", "a modern smartphone") so the same model serves every video; name the script's specific things precisely ("SpaceX Starship rocket").
 
 PLAN THE WORLD FIRST (user, 2026-12-03: "The 3D world needs to be better planned and assume all scenes will be 3D", "they need to tell a story like a connected timeline", the opening was "very jumpy, too many screen switches")
-- 3D BY DEFAULT (user, 2026-12-04: "all scenes by default 3D unless it's truly clear that it should be a slide or potentially a 2D scene"). Every section below is a 3D scene (keep_slide false). Keep a slide ONLY when it is plainly the right form: a long quote read word for word, a list of five or more items, a dense table. When in doubt, build it in 3D. Flat material does not make a section a slide: a figure goes on a plate or a chart, a line of text on a sheet, a sign or a whiteboard, and the user's clip, picture, article or presenter sits in its own spot or on the movie screen while the scene plays.
+- 3D BY DEFAULT (user, 2026-12-04: "all scenes by default 3D unless it's truly clear that it should be a slide or potentially a 2D scene"). Every section below is a 3D scene (keep_slide false). Keep a slide ONLY when it is plainly the right form: a long quote read word for word, a list of five or more items, a dense table. When in doubt, build it in 3D. MIX THE FORMS (user, 2026-12-11: "use best judgement on which scene make more sense as a 2D or slide style instead of 3D e.g. if the 3D scene is nearly identical to the scene before, after or earlier/later in the video mix it up"): 3D is the default, not a rule. When this section's 3D scene would look nearly the same as the scene before or after it, or as an earlier or later one (the same place and the same things, with nothing new to pop up), set keep_slide true so its slide or 2D scene plays instead. Never keep two sections in a row flat for this reason, and never the first scene of a place. Flat material does not make a section a slide: a figure goes on a plate or a chart, a line of text on a sheet, a sign or a whiteboard, and the user's clip, picture, article or presenter sits in its own spot or on the movie screen while the scene plays.
 - PLACES. Before writing any scene, split the sections, in order, into a few places (place = a short id: "desk", "lab", "map2"). A place is one set where 3 to 8 sections in a row play as beats of ONE continuous scene: the camera never cuts and the things stay on stage. The whole opening before the first chapter card is one place. Start a new place only when the topic moves on (a new chapter, a new subject): the camera then travels there. All sections of a place have the same place id and the same setting.
 - BEATS. Inside a place each section is the next beat, not a new stage: repeat the things that stay (the same key, kind and text; the same x, z to stay put, or new ones to glide there), add one or two new things for this section's point, and leave out what is done (it shrinks away). Never rebuild the stage from nothing inside a place; never show the same thing twice in one beat.
 - THE CAST. Plan 12 to 20 models for the whole video and reuse them with exactly the same text: the report, the calendar, the lab's rack come back whenever they are spoken about, also in a later place. Do not invent a new object for every sentence.
@@ -1330,7 +1454,8 @@ def make_scenes_3d(project, client, cancel, status, log, *, ids: Optional[list] 
                 spec = clean_spec(sc)
                 if look == MODEL_WORLD:
                     spec = modelize(spec)
-                if it["kind"] == "slide" and not it["user3d"] and (sc.get("keep_slide") or not spec["objects"]):
+                if it["kind"] in ("slide", "scene") and not it["user3d"] and (sc.get("keep_slide") or not spec["objects"]) \
+                        and (it["kind"] == "slide" or sc.get("keep_slide")):
                     # Claude kept it a slide: decided, so it is not asked again until it changes.
                     store[it["id"]] = {"src": srcs[it["id"]], "keep": True, "made": time.time(),
                                        **({"notes": it["notes"]} if it["notes"] else {})}
@@ -1362,6 +1487,15 @@ def make_scenes_3d(project, client, cancel, status, log, *, ids: Optional[list] 
         msg += f" {len(models['made'])} custom 3D model(s) built: {', '.join(models['made'])[:200]}."
     if models["failed"]:
         msg += f" Not built (a plain stand-in shows): {', '.join(models['failed'])[:160]}."
+    if ids is None:
+        # Mix the forms: after a whole build, a 3D scene that repeats its neighbours plays as its slide.
+        try:
+            mixed = apply_variety(project)
+            if mixed["flat"]:
+                msg += f" {len(mixed['flat'])} play as slides so the video mixes its forms: {', '.join(sorted(mixed['flat']))}."
+                log(f"\U0001F500 Scene types mixed: {', '.join(sorted(mixed['flat']))} play as slides")
+        except Exception as e:  # noqa: BLE001
+            log(f"Scene types were not mixed: {e}")
     return {**out, "made": made, "kept_ids": kept, "message": msg, "models": models}
 
 

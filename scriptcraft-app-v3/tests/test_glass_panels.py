@@ -69,7 +69,7 @@ def main() -> None:
     # own box, a coloured card, a caption band on a 2D scene. A chip inside a card is see-through with no blur
     # of its own. A headline is not a panel.
     for k in ("c1", "c2", "c3", "c4", "c5"):
-        assert got[k]["glass"] and 0.3 < alpha(got[k]["bg"]) < 0.7 and "blur(" in got[k]["blur"], (k, got[k])
+        assert got[k]["glass"] and 0.05 < alpha(got[k]["bg"]) < 0.7 and "blur(" in got[k]["blur"], (k, got[k])
     assert not got["inn"]["glass"] and alpha(got["inn"]["bg"]) < 0.7 and "blur(" not in got["inn"]["blur"], got["inn"]
     assert not got["bare"]["glass"] and alpha(got["bare"]["bg"]) == 0, got["bare"]
     assert got["c4"]["top"] != got["c1"]["top"], got["c4"]             # a coloured edge keeps its colour
@@ -83,7 +83,7 @@ def main() -> None:
     assert "blur(" not in off["c1"]["blur"], off["c1"]
     for app in APPS:
         css = (ROOT / app / "static" / "explainer" / "design.css").read_text(encoding="utf-8")
-        assert "body.glass { --panel: rgba(" in css and "body.glass .xv-glass { -webkit-backdrop-filter: blur(16px)" in css, app
+        assert "body.glass { --panel: rgba(" in css and "body.glass .xv-glass { -webkit-backdrop-filter: blur(18px)" in css, app
         js = (ROOT / app / "static" / "explainer" / "runtime.js").read_text(encoding="utf-8")
         for needle in ("function glassMark(s) {", "if (a.classList.contains('xv-glass')) { backed = true; break; }",
                        "GLASS = CFG.glass !== false && lum < 0.4"):

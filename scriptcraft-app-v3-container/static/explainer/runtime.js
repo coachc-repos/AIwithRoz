@@ -3214,6 +3214,33 @@
     // When two fall within 80 ms one plays: the one that says most (a check, then a figure, then a row).
     var SFX_RANK = { check: 9, click: 9, stat: 8, step: 7, item: 6, sub: 5, bar: 4, quote: 4, chip: 3, card: 2, part: 1 };
     window.__xvSfxKindOf = sfxKindOf;
+    // Few sounds on a slide (user, 2026-12-11: "when sounds are on for a slide there are too many things being
+    // added as sounds and there should be different sounds per object type per slide"): at most SFX_PER_SLIDE,
+    // SFX_GAP seconds apart, a run of drawing pieces sounds twice at most, and each kind of thing on the slide is
+    // heard before any kind is heard again (so a list, a figure and a label each keep their own sound).
+    var SFX_PER_SLIDE = 5, SFX_GAP = 0.4, SFX_PARTS = 2;
+    function sfxThin(list) {
+        list = list.slice().sort(function (a, b) { return a.t - b.t; });
+        var spaced = [], parts = 0;
+        list.forEach(function (x) {
+            var last = spaced[spaced.length - 1];
+            if (last && x.t - last.t < SFX_GAP) {
+                if ((SFX_RANK[x.kind] || 0) > (SFX_RANK[last.kind] || 0)) last.kind = x.kind;
+                return;
+            }
+            spaced.push({ t: x.t, kind: x.kind });
+        });
+        spaced = spaced.filter(function (x) { return x.kind !== 'part' || ++parts <= SFX_PARTS; });
+        if (spaced.length <= SFX_PER_SLIDE) return spaced;
+        // Too many still: the first of each kind (the kinds that say most first), then the earliest of the rest.
+        var keep = [], firsts = {}, rest = [];
+        spaced.forEach(function (x) { if (!firsts[x.kind]) { firsts[x.kind] = x; } else rest.push(x); });
+        Object.keys(firsts).sort(function (a, b) { return (SFX_RANK[b] || 0) - (SFX_RANK[a] || 0); })
+            .forEach(function (k) { if (keep.length < SFX_PER_SLIDE) keep.push(firsts[k]); });
+        rest.forEach(function (x) { if (keep.length < SFX_PER_SLIDE) keep.push(x); });
+        return keep.sort(function (a, b) { return a.t - b.t; });
+    }
+    window.__xvSfxThin = sfxThin;
     window.__xvSfx = function () {
         var in3d = {}, out = [], keys = [];
         (((CFG.film || {}).scenes) || []).forEach(function (sc) { in3d[sc.id] = 1; });
@@ -3221,6 +3248,7 @@
             if (in3d[s.el.id]) return;
             try { prep(s); } catch (e) { return; }
             var showing = s.t0 + (s.fx && s.fx !== 'cut' && s.fx !== 'none' && s.fxDur > 0 ? s.fxDur : 0);
+            var mine = [];
             s.items.forEach(function (it) {
                 if (!(it.t >= s.t0 - 0.05 && it.t < s.t1)) return;
                 if (it.main === 'type' && it.typing) {
@@ -3244,8 +3272,9 @@
                 // arrives with the slide, under its entrance effect, is part of the transition.
                 if (it.t < showing - 0.02) return;
                 var kind = sfxKindOf(it, s);
-                if (kind) out.push({ t: +it.t.toFixed(3), kind: kind });
+                if (kind) mine.push({ t: +it.t.toFixed(3), kind: kind });
             });
+            sfxThin(mine).forEach(function (x) { out.push(x); });
         });
         // A 3D scene's corner graphics tick and click too (scene3d.js __s3dSfx): a count as it runs and lands,
         // bars as they grow, dates as they come on (user, 2026-12-04).

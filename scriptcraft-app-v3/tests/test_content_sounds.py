@@ -53,9 +53,10 @@ RAW = ('<section id="s01" data-at="Elon Musk said one" data-kind="slide">'
        '<div class="list" data-anim="rise" data-stagger="0.2" data-at="+8.6"><div>One a</div><div>One b</div></div></div>'
        '<div class="it">Two</div></div>'
        '</section>\n')
-WANT = [(0.5, "item"), (1.0, "sub"), (1.5, "step"), (2.0, "stat"), (2.5, "chip"), (3.5, "bar"),
-        (4.0, "quote"), (4.5, "part"), (5.0, "part"), (5.3, "quote"), (6.0, "stat"), (8.0, "item"), (8.3, "item"),
-        (8.6, "sub"), (8.8, "sub")]
+# The slide has fifteen things that could sound. Few sounds on a slide (user, 2026-12-11: "there are too many
+# things being added as sounds and there should be different sounds per object type per slide"): five are
+# kept, one for each kind of thing, the kinds that say most first.
+WANT = [(0.5, "item"), (1.0, "sub"), (1.5, "step"), (2.0, "stat"), (3.5, "bar")]
 
 
 def samples(path: Path) -> array.array:
@@ -101,6 +102,7 @@ def main() -> None:
     t0 = next(s for s in comp["slides"] if s["id"] == "s01")["t0"]
     ev = [(round(e["t"] - t0, 1), e["kind"]) for e in xv.sfx_events(page)]
     assert ev == WANT, ev
+    assert len({k for _t, k in ev}) == len(ev)                                 # each kind once: no kind repeats
     assert xv.sfx_events(page) == xv.sfx_events(page)                          # not random
     # The render's track has each sound at its moment.
     track = Path(tempfile.mkdtemp(prefix="xv-kinds-t-")) / "sfx.wav"
