@@ -429,6 +429,33 @@ def apply_variety(project) -> dict:
     return {"flat": want, "back": back}
 
 
+LOGO_LEAD = 0.12            # a logo starts to come in this long before its name, so it lands on the word
+
+
+def spoken_forms(*names) -> list:
+    """How a logo's name may be heard in the narration: as written ("Fox News"), as its letters
+    ("xAI" -> "x a i", "GPT" -> "g p t"), and with a spoken "AI" apart ("OpenAI" -> "open ai")."""
+    out = []
+    for name in names:
+        name = re.sub(r"[^A-Za-z0-9 ]+", " ", str(name or "")).strip()
+        if not name:
+            continue
+        forms = [name]
+        tight = name.replace(" ", "")
+        if 2 <= len(tight) <= 5 and " " not in name:
+            forms.append(" ".join(tight))
+        low = tight.lower()
+        if low.endswith("ai") and len(low) > 3:
+            forms.append(tight[:-2] + " ai")
+            forms.append(tight[:-2] + " a i")
+        if low.startswith("x") and low.endswith("ai") and len(low) == 3:
+            forms.append("x ai")
+        for f in forms:
+            if f.lower() not in [x.lower() for x in out]:
+                out.append(f)
+    return out
+
+
 def keep_flat(project, ids: list) -> list:
     """Slides the user just revised as slides or 2D scenes stay that way (user, 2026-12-05: "when I make a small
     edit with 'revise with claude' and the scene is 2D don't render the 3D unless I ask it to re-render any scene
@@ -1766,6 +1793,20 @@ def payload(project, compiled: dict, n: Optional[int] = None) -> list:
                 return round(fallback, 3)
             return round(min(t1 - 0.3, max(t0, hit[0] + shift)), 3)
 
+        def named_at(o: dict):
+            """When this logo's own name is spoken in the section (None when it is not, or it is no logo)."""
+            if o.get("kind") != "brand" and not o.get("logo"):
+                return None
+            best = None
+            for said in spoken_forms(o.get("label"), o.get("text") if o.get("kind") == "brand" else "", o.get("logo")):
+                if vt is not None:
+                    hit, add = vt.find(said, floor=max(0.0, t0 - 0.3), limit=t1), 0.0
+                else:
+                    hit, add = timeline.find(said, floor=max(0.0, n0 - 0.3), limit=n1), shift
+                if hit and hit[2] == "exact" and (best is None or hit[0] + add < best):
+                    best = hit[0] + add
+            return None if best is None else round(min(t1 - 0.3, max(t0, best - LOGO_LEAD)), 3)
+
         objs, index, prev = [], {}, t0
         logos_now = project.data.get("logos") or {}
         pic = pics.get(sid)
@@ -1779,6 +1820,12 @@ def payload(project, compiled: dict, n: Optional[int] = None) -> list:
                 t = round(min(t1 - 0.3, prev + _num(at[1:], 0, 30, 0.4)), 3)
             else:
                 t = when(at, prev + 0.4 if objs else t0 + 0.35)
+            # A logo comes in when its own name is said (user, 2026-12-11: "the order of the logos appearing
+            # in 3D style should be aligned with the audio some of the logos are out of order or not timed
+            # correctly": five logos came in 0.6 s apart from the words before the list, ahead of their names).
+            said = named_at(o)
+            if said is not None:
+                t = said
             prev = t
             index[o["key"]] = len(objs)
             objs.append({**{k: o.get(k) for k in ("key", "kind", "x", "z", "lift", "size", "turn", "color", "label",

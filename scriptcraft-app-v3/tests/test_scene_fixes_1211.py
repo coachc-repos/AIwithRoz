@@ -118,6 +118,18 @@ def test_mix_the_forms():
     assert "MIX THE FORMS" in src and "3D is the default, not a rule" in src
 
 
+def test_logo_comes_in_on_its_name():
+    """A logo in a 3D scene comes in when its own name is said (user: "the order of the logos appearing
+    in 3D style should be aligned with the audio")."""
+    import explainer_scenes3d as s3
+    assert s3.spoken_forms("xAI") == ["xAI", "x A I", "x ai"]
+    assert "G P T" in s3.spoken_forms("GPT") and "open ai" in [f.lower() for f in s3.spoken_forms("openai")]
+    assert s3.spoken_forms("Fox News", "", None) == ["Fox News"]
+    src = (APP / "explainer_scenes3d.py").read_text(encoding="utf-8")
+    assert "said = named_at(o)" in src and 'hit[2] == "exact"' in src        # only a sure match moves a logo
+    assert src.index("said = named_at(o)") < src.index("prev = t\n            index[o[\"key\"]] = len(objs)")
+
+
 def test_container_copy():
     for name in ("explainer_mockup.py", "explainer_scenes3d.py", "explainer_video.py", "explainer_articles.py",
                  "web_gui.py", "templates/index.html", "static/explainer/scene3d.js"):
@@ -130,5 +142,6 @@ if __name__ == "__main__":
     test_no_chapter_number_or_label_in_3d()
     test_things_make_sense()
     test_mix_the_forms()
+    test_logo_comes_in_on_its_name()
     test_container_copy()
     print("PASS  no demo window on a No clip scene; a city's star on its map; no chapter number in 3D; things that make sense")

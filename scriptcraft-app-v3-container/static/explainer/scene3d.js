@@ -5134,7 +5134,8 @@
                 kid.items.forEach(function (it) {
                     var q = spotOf(th, it.d);
                     put(it, q.x + kid.off[0] + fan, q.z + kid.off[1] + (kid.beside ? k * 0.5 : 0),
-                        kid.lift != null && kid.beside ? kid.lift + k * 0.75 : kid.lift);
+                        // (one above the other, a whole one apart: a logo coin does not sit half over the one under it)
+                        kid.lift != null && kid.beside ? kid.lift + k * Math.max(0.75, 2.1 * (kid.r || 0)) : kid.lift);
                 });
             });
             var q0 = spotOf(th, th.root.d);
