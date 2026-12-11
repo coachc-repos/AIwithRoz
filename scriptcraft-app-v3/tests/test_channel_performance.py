@@ -570,6 +570,31 @@ def test_no_verdict_label_tell_the_story():
     assert 'NO "VERDICT" LABELS' in xv.SYSTEM_PROMPT
 
 
+def test_ideas_are_for_a_wide_audience():
+    """The creator, 2026-12-11: the ideas were "so advanced they are unrecognizable for anyone not super deep
+    in the sub topic"; "I want distinctive takes", not ideas "so fringe that only those really deep in the
+    subject will like it"."""
+    for mode in ("auto", "explainer"):
+        block = cp.ideas_block(mode)
+        for needle in ("WHO THE IDEA IS FOR", "At least 7 of the 10 ideas are WIDE", "At most 2 are DEEP",
+                       "DISTINCTIVE IS THE TAKE, NOT THE SUBJECT", "THE STRANGER TEST",
+                       "when the general viewer knows that thing"):
+            assert needle in block, (mode, needle)
+        assert block.index("WHO THE IDEA IS FOR") < block.index("HOW TO SHAPE EACH IDEA")
+    assert '"reach": "wide"' in cp.IDEA_FIELDS and '"who_for"' in cp.IDEA_FIELDS
+    assert "At least 4 of the 5 ideas are WIDE" in cp.reach_rules(5) and "At most 1 are DEEP" in cp.reach_rules(5)
+    assert cp.clean_reach(" Wide ") == "wide" and cp.clean_reach("DEEP") == "deep" and cp.clean_reach("fringe") == ""
+    assert "a general viewer types" in cp.load()["searchability"]["what"]       # the score no longer rewards insider names
+    pk = web_gui._idea_package({"title": "AI Passed the Test for Your Job", "reach": "WIDE",
+                                "who_for": "Office workers who wonder if AI can do their job."}) \
+        if hasattr(web_gui, "_idea_package") else None
+    if pk is not None:
+        assert pk["reach"] == "wide" and pk["who_for"].startswith("Office workers")
+    assert "reach" in web_gui._PACKAGE_FIELDS and "who_for" in web_gui._PACKAGE_FIELDS
+    page = (ROOT / APPS[0] / "templates" / "index.html").read_text(encoding="utf-8")
+    assert "🌍 For a wide audience:" in page and "🔬 For people deep in the topic:" in page
+
+
 if __name__ == "__main__":
     check_config()
     check_titles()
@@ -585,4 +610,5 @@ if __name__ == "__main__":
     test_marks_are_typed_notes_and_never_spoken()
     test_scripts_are_dense_and_do_not_repeat()
     test_no_verdict_label_tell_the_story()
+    test_ideas_are_for_a_wide_audience()
     print("PASS  every idea distinctive, provocative and backed by the channel's data")

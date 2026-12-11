@@ -5585,14 +5585,15 @@ def _save_idea_batch(user_request: str, ideas: list,
 _REFINE_IDEA_SYSTEM = """You reshape one YouTube video idea for the @AIwithRoz channel: AI videos for a general audience that teach something and take a side. The creator tells you what to change. Keep what they did not ask to change, change what they asked for, and make the result sharper, not longer. Every idea stays distinctive (Roz says what the top YouTube videos do not) and provocative (a claim someone could argue with, backed by a linked source).
 - title (option A) and title_b (option B): two titles with different angles, about 50 to 60 characters, "AI" visible, the claim, conflict or surprising number in it plus a searchable noun; plain words, no clickbait.
 - angle: one sentence in the same form as the original angle: the format and the cold-open hook, then why it earns the click, and the same kind of ending the original has ("Covers: ..." or "Builds on: <news>, <date>.").
-- thumbnail: {"text": at most 4 words, "subject": the one face or object}; claim: the claim the video tests; opposing: {"who", "why"} who disagrees and the number that settles it; cold_open: the first words are a specific showable example, then the claim or the stake; format; sources: [{"title", "url"}] real pages you found by search; existing: up to 5 top YouTube videos on it; gap: what Roz says that they do not; edge: the provocative claim and its fact; why_beat_median: one line tied to the channel's data; trend_evidence: keep the list of recent small-channel videos (link, views, subscriber count, upload date) unless the creator asked to change the evidence. Never invent a link or a count. Name the exact product, event, person, or genre. Where it fits, keep a play-along angle.
+- thumbnail: {"text": at most 4 words, "subject": the one face or object}; claim: the claim the video tests; opposing: {"who", "why"} who disagrees and the number that settles it; cold_open: the first words are a specific showable example, then the claim or the stake; format; sources: [{"title", "url"}] real pages you found by search; existing: up to 5 top YouTube videos on it; gap: what Roz says that they do not; edge: the provocative claim and its fact; why_beat_median: one line tied to the channel's data; trend_evidence: keep the list of recent small-channel videos (link, views, subscriber count, upload date) unless the creator asked to change the evidence. Never invent a link or a count. Name the exact product, event, person, or genre when a general viewer knows it; a name only people deep in the sub topic know stays out of the title. Keep reach ("wide" or "deep") and who_for unless the creator asks to change who the idea is for. Where it fits, keep a play-along angle.
 - When the creator asks for new levers (money, investments, entertainment, transport, new kinds of work, the economy...), use real, recent facts from the reports and news the idea is built on: search the web to check them. Never invent a number, a report, a source or a quote.
 Reply with ONLY one JSON object with those fields."""
 
 
 # The idea package and its scores, kept in the saved batch (user 2026-12-02).
 _PACKAGE_FIELDS = ("title", "title_b", "angle", "thumbnail", "claim", "opposing", "cold_open", "format", "sources",
-                   "existing", "why_beat_median", "distinctive", "gap", "provocative", "edge", "trend_evidence")
+                   "existing", "why_beat_median", "distinctive", "gap", "provocative", "edge", "trend_evidence",
+                   "reach", "who_for")
 _SCORE_FIELDS = ("scores", "score", "reasons", "kind", "roz_take", "same_take", "title_issues", "verified",
                  "verify_note", "sharpened_from", "top_videos", "below_cutoff")
 
@@ -5608,7 +5609,8 @@ def _idea_package_text(i: dict) -> str:
     for label, val in (("CLAIM", i.get("claim")), ("WHO DISAGREES", " — ".join(x for x in (op.get("who"), op.get("why")) if x)),
                        ("COLD OPEN (first 10 seconds)", i.get("cold_open")), ("FORMAT", i.get("format")),
                        ("ROZ'S TAKE (what the top videos do not say)", i.get("roz_take") or i.get("gap")),
-                       ("THE EDGE", i.get("edge")), ("WHY THIS SHOULD BEAT OUR MEDIAN", i.get("why_beat_median"))):
+                       ("THE EDGE", i.get("edge")), ("WHO IT IS FOR", i.get("who_for")),
+                       ("WHY THIS SHOULD BEAT OUR MEDIAN", i.get("why_beat_median"))):
         if val:
             lines.append(f"{label}: {val}")
     srcs = i.get("sources") or []
@@ -5906,6 +5908,7 @@ def _idea_package(i: dict) -> dict:
             "cold_open": _one_line(i.get("cold_open"), 400), "format": _one_line(i.get("format"), 60),
             "sources": srcs[:5], "existing": existing, "why_beat_median": _one_line(i.get("why_beat_median"), 300),
             "trend_evidence": _cp.clean_trend_evidence(i.get("trend_evidence")),
+            "reach": _cp.clean_reach(i.get("reach")), "who_for": _one_line(i.get("who_for"), 240),
             "gap": gap, "edge": edge, "distinctive": bool(gap), "provocative": bool(edge)}
 
 

@@ -486,6 +486,47 @@ def tuck_stray_marks(script: str) -> str:
     return new_body + tail
 
 
+# The creator, 2026-12-11: "All ideas generate are very specific - there also needs to be more that aren't
+# targeted to a very specific set of viewers - I want distinctive takes not make the idea so fringe that only
+# those really deep in the subject will like it. The new ideas are so advanced they are unrecognizable for
+# anyone not super deep in the sub topic."
+REACH_WIDE_OF_10 = 7        # of ten ideas, this many are for the general viewer
+REACH_DEEP_MAX = 2          # and at most this many are for people deep in a sub topic
+
+
+def reach_rules(n: int = 10) -> str:
+    """Who an idea is for. Distinctive is the take, not an obscure subject."""
+    wide = max(1, round(n * REACH_WIDE_OF_10 / 10))
+    deep = max(0, min(REACH_DEEP_MAX, n - wide))
+    return "\n".join([
+        "WHO THE IDEA IS FOR (the creator, 2026-12-11: the ideas were \"so advanced they are unrecognizable for "
+        "anyone not super deep in the sub topic\"; \"I want distinctive takes\", not ideas \"so fringe that only "
+        "those really deep in the subject will like it\"). This rule comes before the others about naming and "
+        "searchability:",
+        "- THE VIEWER is a general adult who uses AI at work or at home and follows the news a little. They know "
+        "ChatGPT, Google, Apple, Microsoft, Meta, Elon Musk, Sam Altman, Nvidia, their own job, their bills, "
+        "their kids' school and their phone. They do not know a benchmark's name, a model's version number, a "
+        "paper, an agency program, a lab's internal team or an industry acronym.",
+        f"- At least {wide} of the {n} ideas are WIDE: that viewer understands the title and the thumbnail at "
+        "once, with no term to look up, and sees why it touches their money, job, family, safety or time. "
+        f"At most {deep} are DEEP (for people who already follow the sub topic). Set \"reach\" to \"wide\" or "
+        "\"deep\" on each idea and put the wide ones first.",
+        "- DISTINCTIVE IS THE TAKE, NOT THE SUBJECT. Take a subject many people already care about (AI and "
+        "jobs, ChatGPT at school, AI and your bills, AI and privacy, who controls AI, is the AI boom real) and "
+        "say the thing nobody on the first page says about it, with the one fact that earns it. Do not go "
+        "looking for an obscure subject to be different.",
+        "- A SPECIFIC STORY IS THE WAY IN, NOT THE TITLE'S SUBJECT. A named report, rule, test or event is the "
+        "proof inside the video and the example in the first 30 seconds. In a wide idea's title it appears only "
+        "when that viewer already knows the name; otherwise the title says what it means for them in plain "
+        "words, and the name goes in \"claim\", \"sources\" and the cold open. Wrong: \"The GDPval Gap Nobody "
+        "Models\". Right: \"AI Passed the Test for Your Job. Here Is What It Still Cannot Do.\"",
+        "- THE STRANGER TEST for a wide idea: read the title to someone who has never followed AI news. They "
+        "can say what the video is about and why they would click. If they would ask \"what is that?\", the "
+        "idea is deep or it needs a plainer title.",
+        "- In \"who_for\" say in one line who watches this and what they get from it.",
+    ])
+
+
 def idea_shaping_rules() -> str:
     """Rules 2, 3, and 6 for the idea generator: a named subject, a play-along where it fits,
     and evidence that the subject is trending on small channels right now."""
@@ -494,8 +535,10 @@ def idea_shaping_rules() -> str:
         "- Favor a subject that is trending right now, unless the producer locked a topic or this batch is an "
         "evergreen explainer. An explainer can still use a subject people are talking about, without turning it "
         "into a news reaction. When the topic is locked, keep that subject.",
-        "- Name the exact thing, not the category: a specific product, event, person, or genre (for example, "
-        "Roblox \"In this town\" shorts, or OpenAI's December 9 chat-ending rule), not \"AI slop\" or \"AI tools\".",
+        "- Name the exact thing, not the category, when the general viewer knows that thing: a specific product, "
+        "event, person, or genre (for example, Roblox \"In this town\" shorts, or ChatGPT's new chat-ending rule), "
+        "not \"AI slop\" or \"AI tools\". A thing they have never heard of is named inside the video, not in the "
+        "title (see WHO THE IDEA IS FOR).",
         "- Where it fits, the angle is a play-along the viewer does with the video: a test, a guess, or a choice "
         "(AI versus real, which one would you pick, I tested one tool on 5 real jobs), and say that each answer is "
         "revealed on screen. Skip it when there is no natural test or choice.",
@@ -504,6 +547,12 @@ def idea_shaping_rules() -> str:
         "upload date. Use videos you found by search. Never invent a link, a view count, a subscriber count, or a "
         "date. If you cannot find one, use an empty list. Missing evidence does not drop the idea.",
     ])
+
+
+def clean_reach(raw) -> str:
+    """"wide" or "deep" ("" when the idea does not say)."""
+    r = str(raw or "").strip().lower()
+    return r if r in ("wide", "deep") else ""
 
 
 def clean_trend_evidence(raw) -> list:
@@ -616,7 +665,7 @@ def ideas_block(mode: str = "auto", cfg: Optional[dict] = None) -> str:
         out += ["", "In this teaching batch the tension comes from what the viewer finds out: a surprising number, the "
                 "finding that contradicts what they assume, or the result they get. Roz still gives a verdict on what "
                 "to pick or skip, which is what makes it distinctive. Tutorials promise the result, not the method."]
-    out += ["", idea_shaping_rules(), "", title_guidance()]
+    out += ["", reach_rules(), "", idea_shaping_rules(), "", title_guidance()]
     return "\n".join(out) + "\n\n"
 
 
@@ -636,6 +685,9 @@ IDEA_FIELDS = (
     '  "edge": the provocative claim and the fact it stands on, in one line\n'
     '  "why_beat_median": one line on why this should beat the channel\'s median, tied to the data above (browse, '
     'search, CTR, a named person or report)\n'
+    '  "reach": "wide" (a general viewer understands the title at once and it touches their life) or "deep" '
+    '(for people who already follow this sub topic)\n'
+    '  "who_for": one line: who watches this and what they get from it\n'
     '  "trend_evidence": [{"title": "...", "url": "https://www.youtube.com/watch?v=...", "channel": "...", '
     '"views": "120000", "subscribers": "8000", "uploaded": "Dec 8, 2026"}] one to three RECENT videos from SMALL '
     'channels with high views per subscriber that show this subject is trending now. Real videos you found by search. '

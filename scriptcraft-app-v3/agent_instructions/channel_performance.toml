@@ -80,8 +80,8 @@ what = "A specific report, number, test or demo the video walks through, so the 
 low = "A list of headlines, a vague trend, or a promise the video cannot fill."
 
 [searchability]
-what = "The title contains an exact phrase people type: a named report, tool, person or statistic, so search and browse both work. Pair the provocative claim with a searchable noun, such as the model or the report name."
-low = "No noun anyone would type into search."
+what = "The title contains an exact phrase a general viewer types: a subject, tool, company or person they already know (ChatGPT, AI and jobs, Elon Musk, Nvidia), so search and browse both work. A report, benchmark, model version or program name counts only when it is widely known; an insider name in the title scores low (the creator, 2026-12-11: ideas must not be so deep that only people in the sub topic recognise them)."
+low = "No noun anyone would type into search, or only a name that people outside the sub topic have never heard."
 
 [verifiability]
 what = "Every claim has a real, linked, checkable source."

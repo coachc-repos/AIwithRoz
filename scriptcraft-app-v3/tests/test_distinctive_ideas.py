@@ -133,12 +133,12 @@ def check_lex() -> None:
     q = {x["person"]: x["q"] for x in xi.queries(["Lex Fridman", "Lex Friedman"])}
     assert q == {"Lex Fridman": "Lex Fridman Podcast", "Lex Friedman": "Lex Fridman Podcast"}, q
     old = {"people": ["Elon Musk", "Sam Altman"]}                                   # searched before Lex was added
-    assert xi.people_for(old) == ["Elon Musk", "Sam Altman", "Lex Fridman"]
+    assert xi.people_for(old) == ["Elon Musk", "Sam Altman", "Lex Fridman", "All-In Podcast"]
     removed = {"people": ["Elon Musk"], "defaults_seen": list(xi.DEFAULT_PEOPLE)}  # the user took him out
     assert xi.people_for(removed) == ["Elon Musk"] and xi.people_for(None) == xi.DEFAULT_PEOPLE
     for app in APPS:
         src = (ROOT / app / "explainer_interviews.py").read_text(encoding="utf-8")
-        assert '"Lex Fridman"]' in src
+        assert '"Lex Fridman", "All-In Podcast"]' in src
     print("ok    Lex Fridman is searched for clips (as the Lex Fridman Podcast); a project searched before keeps its "
           "people and gains him; a person the user removed stays out")
 
