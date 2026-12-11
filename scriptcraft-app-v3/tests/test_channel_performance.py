@@ -595,6 +595,46 @@ def test_ideas_are_for_a_wide_audience():
     assert "🌍 For a wide audience:" in page and "🔬 For people deep in the topic:" in page
 
 
+def test_the_point_is_the_biggest_consequence():
+    """The creator, 2026-12-11: a script "buried the lead" under a side point (no public rules) and scripts
+    were "picking the wrong point to focus on and not the ones that are most consequential"."""
+    from linedrive_azure.agents import pro_script_writer as psw, hook_title_options as hto
+    body = cp.retention_rules_body()
+    for want in ("THE POINT IS THE BIGGEST CONSEQUENCE", "PICK THE POINT BEFORE YOU WRITE",
+                 "A PROCESS POINT IS NOT THE POINT", "LEAD WITH IT", "GIVE IT THE ROOM", "POINTS NOT CHOSEN"):
+        assert want in body and want in cp.retention_rules_body(teaching=True), want
+    assert body.index("THE POINT IS THE BIGGEST CONSEQUENCE") < body.index("DENSITY (")      # it comes first
+    assert cp.POINT_RULES in cp.script_rules()                                               # chapter writers too
+    for system in (psw.SCRIPT_WRITER_PRO_SYSTEM, psw.SCRIPT_WRITER_PRO_SYSTEM_DIRECT):
+        assert cp.POINT_RULES in system and '"POINT: <the point of this video' in system
+    assert "never a process point" in psw.SCRIPT_WRITER_PRO_SYSTEM_DIRECT
+    # The hook and title are picked before the script: they carry the rule and see the research.
+    for before in (True, False):
+        assert "THE POINT IS THE BIGGEST CONSEQUENCE" in hto.system_prompt(before)
+    facts = [{"fact": "The program began in 2026 at the agency.", "kind": "history", "source": "Post", "date": "2026-12-08", "url": "https://a"},
+             {"fact": "Smaller labs get no briefing and compete without it.", "kind": "consequence", "source": "Gizmodo", "date": "2026-12-09", "url": "https://b"}]
+    hooks = psw.facts_for_hooks(facts)
+    assert hooks.index("[consequence]") < hooks.index("[history]") and psw.facts_for_hooks([]) == ""
+    assert "consequence facts to choose THE POINT" in psw.facts_block(facts)
+    # The idea carries the stakes, and its claim is the consequence.
+    ideas = cp.ideas_block()
+    assert "THE CLAIM IS THE BIGGEST CONSEQUENCE" in ideas and '"stakes"' in cp.IDEA_FIELDS
+    assert "PRODUCTION BEGIN" not in ideas
+    assert "stakes" in web_gui._PACKAGE_FIELDS
+    text = web_gui._idea_package_text({"title": "T", "stakes": "Five labs gain; every other lab and its investors lose."})
+    assert "WHO GAINS AND WHO LOSES (lead with this): Five labs gain" in text
+    # The point the writer reports is read back for the log.
+    assert cp.point_line("x\n=== DRAFT SCORE ===\nPOINT: Five labs get it, the rest compete without it.\n"
+                         "POINTS NOT CHOSEN: no public rule (a process point)") == \
+        "Five labs get it, the rest compete without it."
+    assert cp.point_line("no report here") == ""
+    for app in APPS:
+        page = (ROOT / app / "templates" / "index.html").read_text(encoding="utf-8")
+        assert "🎯 Who gains, who loses:" in page, app
+        gui = (ROOT / app / "web_gui.py").read_text(encoding="utf-8")
+        assert "pro_facts=_pro_facts" in gui and "🎯 The point of this script: " in gui, app
+
+
 if __name__ == "__main__":
     check_config()
     check_titles()
@@ -611,4 +651,5 @@ if __name__ == "__main__":
     test_scripts_are_dense_and_do_not_repeat()
     test_no_verdict_label_tell_the_story()
     test_ideas_are_for_a_wide_audience()
+    test_the_point_is_the_biggest_consequence()
     print("PASS  every idea distinctive, provocative and backed by the channel's data")

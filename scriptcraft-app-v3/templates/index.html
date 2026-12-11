@@ -2451,6 +2451,8 @@
                     ['🏷️ Format:', idea.format || idea.kind],
                     // Who the idea is for (user, 2026-12-11: ideas were too deep in a sub topic for most viewers).
                     [idea.reach === 'deep' ? '🔬 For people deep in the topic:' : '🌍 For a wide audience:', idea.reach ? (idea.who_for || (idea.reach === 'deep' ? 'a deep-dive idea' : 'a general viewer gets the title at once')) : (idea.who_for || '')],
+                    // The story's biggest consequence (user, 2026-12-11: scripts picked a side point, not the one that matters most).
+                    ['🎯 Who gains, who loses:', idea.stakes],
                     ['📈 Why it should beat our median:', idea.why_beat_median],
                 ].filter(r => r[1]);
                 const top = idea.top_videos || idea.existing || [];

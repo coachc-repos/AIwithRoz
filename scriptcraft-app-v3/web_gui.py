@@ -2149,11 +2149,28 @@ async def process_script_creation(session_id, topic, audience, tone,
             # script. Put this in the first whole script pass first and we can do the
             # agents on the backend later"). The writer opens on the hook word for word.
             _picked_first = None
+            _pro_facts = None
             _saved_hooks = {"hooks": [], "titles": []}
             if (_is_pro and pro_writer == "classic" and checkboxes.get("pick_hook_title", True)):
                 sys.stdout = original_stdout
                 try:
-                    _picked_first = _create_pick_first(session_id, streamer, topic, description,
+                    # The research comes BEFORE the hook and title (user 2026-12-11: the scripts "are picking
+                    # the wrong point to focus on and not the ones that are most consequential"). The hook fixes
+                    # what the video is about, so it sees who gains and who loses. The writer reuses the sheet.
+                    _pick_brief = description
+                    try:
+                        from linedrive_azure.agents.pro_script_writer import find_script_facts, facts_for_hooks
+                        streamer.send_update("🥩 Grok is researching the story first (who gains, who loses, the "
+                                             "numbers), so the hooks open on its biggest consequence…", 5)
+                        _pro_facts = find_script_facts(topic, description) or None
+                        if _pro_facts:
+                            streamer.send_update(f"🥩 Fact sheet: {len(_pro_facts)} sourced facts, "
+                                                 f"{sum(1 for f in _pro_facts if f.get('kind') == 'consequence')} "
+                                                 "on who gains and who loses.", 5)
+                            _pick_brief = (description or "") + facts_for_hooks(_pro_facts)
+                    except Exception as _fe:  # noqa: BLE001 - the pick goes on from the brief alone
+                        logger.warning(f"⚠️ Research before the hook pick failed: {_fe}")
+                    _picked_first = _create_pick_first(session_id, streamer, topic, _pick_brief,
                                                        hook_words=checkboxes.get("hook_words") or None)
                 finally:
                     sys.stdout = console_capture
@@ -2204,6 +2221,7 @@ async def process_script_creation(session_id, topic, audience, tone,
                         script_format=script_format,
                         pro_writer=pro_writer,
                         pro_hook=(_picked_first or {}).get("hook"),
+                        pro_facts=_pro_facts,
                         hook_words=checkboxes.get("hook_words") or None,
                     ),
                     # 20 minutes - accounts for Script Writer (~5min) + Script Review (~12min)
@@ -2284,6 +2302,12 @@ async def process_script_creation(session_id, topic, audience, tone,
                 _ds = density_summary(raw_script_content)
                 print(_ds)
                 streamer.send_update(_ds, 98)
+                # The point the writer chose (user 2026-12-11: scripts picked the wrong point to focus on).
+                from linedrive_azure.agents import channel_performance as _cpp
+                _pt = _cpp.point_line(raw_script_content)
+                _pl = ("🎯 The point of this script: " + _pt) if _pt else "🎯 The writer did not report the script's point."
+                print(_pl)
+                streamer.send_update(_pl, 98)
             except Exception as _pse:
                 logger.warning(f"Plain speech check skipped: {_pse}")
 
@@ -5585,7 +5609,7 @@ def _save_idea_batch(user_request: str, ideas: list,
 _REFINE_IDEA_SYSTEM = """You reshape one YouTube video idea for the @AIwithRoz channel: AI videos for a general audience that teach something and take a side. The creator tells you what to change. Keep what they did not ask to change, change what they asked for, and make the result sharper, not longer. Every idea stays distinctive (Roz says what the top YouTube videos do not) and provocative (a claim someone could argue with, backed by a linked source).
 - title (option A) and title_b (option B): two titles with different angles, about 50 to 60 characters, "AI" visible, the claim, conflict or surprising number in it plus a searchable noun; plain words, no clickbait.
 - angle: one sentence in the same form as the original angle: the format and the cold-open hook, then why it earns the click, and the same kind of ending the original has ("Covers: ..." or "Builds on: <news>, <date>.").
-- thumbnail: {"text": at most 4 words, "subject": the one face or object}; claim: the claim the video tests; opposing: {"who", "why"} who disagrees and the number that settles it; cold_open: the first words are a specific showable example, then the claim or the stake; format; sources: [{"title", "url"}] real pages you found by search; existing: up to 5 top YouTube videos on it; gap: what Roz says that they do not; edge: the provocative claim and its fact; why_beat_median: one line tied to the channel's data; trend_evidence: keep the list of recent small-channel videos (link, views, subscriber count, upload date) unless the creator asked to change the evidence. Never invent a link or a count. Name the exact product, event, person, or genre when a general viewer knows it; a name only people deep in the sub topic know stays out of the title. Keep reach ("wide" or "deep") and who_for unless the creator asks to change who the idea is for. Where it fits, keep a play-along angle.
+- thumbnail: {"text": at most 4 words, "subject": the one face or object}; claim: the claim the video tests (the story's biggest consequence: who gains or loses and what changes for them, never a process point such as "no rule was published"); stakes: one line on who gains, who loses and what changes for them; opposing: {"who", "why"} who disagrees and the number that settles it; cold_open: the first words are a specific showable example, then the claim or the stake; format; sources: [{"title", "url"}] real pages you found by search; existing: up to 5 top YouTube videos on it; gap: what Roz says that they do not; edge: the provocative claim and its fact; why_beat_median: one line tied to the channel's data; trend_evidence: keep the list of recent small-channel videos (link, views, subscriber count, upload date) unless the creator asked to change the evidence. Never invent a link or a count. Name the exact product, event, person, or genre when a general viewer knows it; a name only people deep in the sub topic know stays out of the title. Keep reach ("wide" or "deep") and who_for unless the creator asks to change who the idea is for. Where it fits, keep a play-along angle.
 - When the creator asks for new levers (money, investments, entertainment, transport, new kinds of work, the economy...), use real, recent facts from the reports and news the idea is built on: search the web to check them. Never invent a number, a report, a source or a quote.
 Reply with ONLY one JSON object with those fields."""
 
@@ -5593,7 +5617,7 @@ Reply with ONLY one JSON object with those fields."""
 # The idea package and its scores, kept in the saved batch (user 2026-12-02).
 _PACKAGE_FIELDS = ("title", "title_b", "angle", "thumbnail", "claim", "opposing", "cold_open", "format", "sources",
                    "existing", "why_beat_median", "distinctive", "gap", "provocative", "edge", "trend_evidence",
-                   "reach", "who_for")
+                   "reach", "who_for", "stakes")
 _SCORE_FIELDS = ("scores", "score", "reasons", "kind", "roz_take", "same_take", "title_issues", "verified",
                  "verify_note", "sharpened_from", "top_videos", "below_cutoff")
 
@@ -5610,6 +5634,7 @@ def _idea_package_text(i: dict) -> str:
                        ("COLD OPEN (first 10 seconds)", i.get("cold_open")), ("FORMAT", i.get("format")),
                        ("ROZ'S TAKE (what the top videos do not say)", i.get("roz_take") or i.get("gap")),
                        ("THE EDGE", i.get("edge")), ("WHO IT IS FOR", i.get("who_for")),
+                       ("WHO GAINS AND WHO LOSES (lead with this)", i.get("stakes")),
                        ("WHY THIS SHOULD BEAT OUR MEDIAN", i.get("why_beat_median"))):
         if val:
             lines.append(f"{label}: {val}")
@@ -5909,6 +5934,7 @@ def _idea_package(i: dict) -> dict:
             "sources": srcs[:5], "existing": existing, "why_beat_median": _one_line(i.get("why_beat_median"), 300),
             "trend_evidence": _cp.clean_trend_evidence(i.get("trend_evidence")),
             "reach": _cp.clean_reach(i.get("reach")), "who_for": _one_line(i.get("who_for"), 240),
+            "stakes": _one_line(i.get("stakes"), 300),
             "gap": gap, "edge": edge, "distinctive": bool(gap), "provocative": bool(edge)}
 
 

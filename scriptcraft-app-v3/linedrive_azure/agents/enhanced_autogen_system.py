@@ -1164,6 +1164,7 @@ class EnhancedAutoGenSystem:
         script_format: str = SCRIPT_FORMAT_TEACHING,
         pro_writer: str = "classic",
         pro_hook: Optional[Dict[str, Any]] = None,
+        pro_facts: Optional[List[Dict[str, Any]]] = None,
         hook_words=None,
     ) -> Dict[str, Any]:
         """
@@ -1272,8 +1273,11 @@ class EnhancedAutoGenSystem:
                 # A fact sheet for a dense script (the creator, 2026-12-11: "much meatier, less repetitive"):
                 # the writer had only the title, the brief and the quotes to write ten minutes from.
                 from linedrive_azure.agents.pro_script_writer import find_script_facts, facts_block
-                print("🥩 Grok is researching specific facts for this script (numbers, people, how it works, money, history)…")
-                _facts = find_script_facts(script_topic, topic_description)
+                if pro_facts:       # searched before the hook and title pick, which they also feed
+                    _facts = pro_facts
+                else:
+                    print("🥩 Grok is researching specific facts for this script (who gains and who loses, numbers, people, how it works, money, history)…")
+                    _facts = find_script_facts(script_topic, topic_description)
                 if _facts:
                     _kinds = {}
                     for _f in _facts:

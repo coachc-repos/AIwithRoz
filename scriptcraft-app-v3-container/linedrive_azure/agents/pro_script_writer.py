@@ -217,7 +217,7 @@ Chapter design:
 === YOUTUBE VIDEO DESCRIPTION ===
 <A short description, the copyable cheat sheet verbatim (a tutorial only; none otherwise), and the same comment prompt as COMMENT QUESTION AND PINNED REPLY (not a generic invitation). Do not paste a subscribe outro.>
 === DRAFT SCORE ===
-<Run the 12-point self-check in SCRIPT RULES v2. Fix every failed item first. Then list items 1 to 12 as pass or fail and the total. Items 1, 2, and 9 must pass, and the total must be at least 10. Typed note, not spoken.>
+<First two lines: "POINT: <the point of this video in one sentence: because of X, a named group now gains, loses, can or cannot Y>" and "POINTS NOT CHOSEN: <each other point you weighed, in a few words, and why it is smaller>". Then run the 12-point self-check in SCRIPT RULES v2. Fix every failed item first. Then list items 1 to 12 as pass or fail and the total. Items 1, 2, and 9 must pass, and the total must be at least 10. Typed note, not spoken.>
 === COMMENT QUESTION AND PINNED REPLY ===
 Kind: verdict
 OR, when the brief is a teaching explainer (it teaches instead: no side, no verdict, no news hook):
@@ -290,7 +290,7 @@ def _direct_system(base: str) -> str:
         ("- PREDICTIONS: at most 3 named, dated predictions that disagree, plus Roz's own dated call with a confidence level and the sign that would prove it wrong. End that episode with \"We'll check this on [date].\" Cinematic, not a how-to. Not \"it is basically already here\". Use extra chapters for the contest, the one counter-case, and the ending, not for a fourth prediction.",
          "- PREDICTIONS: at most 3 named, dated predictions that disagree, plus Roz's own dated call with a confidence level and the sign that would prove it wrong. State the prediction plainly. End that episode with \"We'll check this on [date].\" Not \"it is basically already here\". Use extra chapters for the contest, the one counter-case, and the ending, not for a fourth prediction."),
         ("- CHAPTER 1 states the ONE question the video answers, as a story, not a list of what is coming. Do not announce a route, a countdown, or \"here is what is coming\". Do not promise a cheat sheet.",
-         "- CHAPTER 1 states the ONE question the video answers. Say the position on the whole question in one or two plain sentences. Do not announce a route, a countdown, or \"here is what is coming\". Do not promise a cheat sheet."),
+         "- CHAPTER 1 states the ONE question the video answers. Say the position on the whole question in one or two plain sentences: the story's biggest consequence, with the group that gains or loses named (see THE POINT IS THE BIGGEST CONSEQUENCE), never a process point. Do not announce a route, a countdown, or \"here is what is coming\". Do not promise a cheat sheet."),
         ("- THE FINAL CHAPTER is the payoff: a callback to the opening image, how the story ends in one plain first-person sentence (never named a verdict), and one pick-a-side question that follows COMMENT PROMPT RULES below. Do not recap every item at length.",
          "- THE FINAL CHAPTER is the payoff: a callback to the opening image, the takes already given summed in one line, and one pick-a-side question that follows COMMENT PROMPT RULES below. Do not recap every item at length, and do not save a new verdict for here."),
     ]
@@ -403,9 +403,11 @@ def find_script_facts(title: str, brief: str = "", model: str = "") -> list:
            "Search the web and X. Read the primary reports, filings, official pages and the best coverage. "
            f"Return {FACT_MAX - 6} to {FACT_MAX} DIFFERENT facts a viewer would not already know, as a JSON array "
            "of objects with: fact (one or two plain sentences with the exact number, name, date, amount or "
-           "wording), kind (one of: number, event, person, mechanism, money, rule, history, counter, next), "
+           "wording), kind (one of: consequence, number, event, person, mechanism, money, rule, history, counter, next), "
            "source (the outlet or the organisation), date (YYYY-MM-DD of the source), url.\n"
-           "Cover every kind: the key figures; who did what and when; HOW the thing works step by step "
+           "Start with the CONSEQUENCES (consequence, at least five): who gains and who loses because of this "
+           "(competitors, smaller companies, investors, customers, workers, the public), what each one gains or "
+           "loses, how much, and who said so. Then cover every other kind: the key figures; who did what and when; HOW the thing works step by step "
            "(mechanism, at least four); the money (who pays whom, how much); the rule, law or contract and its "
            "terms; the history that led here with dates; the nearest earlier case and how it ended; the "
            "strongest evidence AGAINST the title's claim (counter, at least two); and what is scheduled next "
@@ -452,6 +454,24 @@ def clean_facts(text) -> list:
     return out[:FACT_MAX]
 
 
+FACT_KIND_ORDER = ("consequence", "money", "number", "event", "person", "mechanism", "rule", "history", "counter", "next")
+
+
+def facts_for_hooks(facts: list, limit: int = 16) -> str:
+    """The searched facts for the hook and title step, which runs before the script is written and decides
+    what the video is about (the creator, 2026-12-11: scripts picked the wrong point; one buried the lead).
+    The consequence facts come first. '' when there are none."""
+    if not facts:
+        return ""
+    rank = {k: n for n, k in enumerate(FACT_KIND_ORDER)}
+    rows = sorted(facts, key=lambda f: rank.get(f.get("kind"), len(rank)))[:limit]
+    return ("\n\nRESEARCHED FACTS: found just now by a live search of the web and X. They are part of the BRIEF, "
+            "so a hook or a title may use them. Use the consequence and money facts to find the story's biggest "
+            "consequence (who gains, who loses, what changes for them).\n"
+            + "\n".join(f'- [{f["kind"]}] {f["fact"]} ({f.get("source") or "source"}, {f.get("date") or "n.d."})'
+                        for f in rows))
+
+
 def facts_block(facts: list) -> str:
     """The searched facts as the writer's material ('' when none). It goes after the brief."""
     if not facts:
@@ -464,7 +484,7 @@ def facts_block(facts: list) -> str:
         f"the meat of the script. Use at least {need} of these {len(facts)} facts, spread over all the "
         "sections, each one ONCE, in plain spoken words with its source named where it matters. Put the "
         "[SRC: outlet, date, URL] note for each inside the production block before its paragraph. Use the "
-        "mechanism facts to explain HOW the thing works, the counter facts in the one counter-case section, "
+        "consequence facts to choose THE POINT and to lead with it, the mechanism facts to explain HOW the thing works, the counter facts in the one counter-case section, "
         "and the next facts near the end. Do not pad around them and do not say one twice. A figure or a "
         "date that is not on this sheet or in the brief is not stated as fact.\n<facts>\n" + rows + "\n</facts>"
     )

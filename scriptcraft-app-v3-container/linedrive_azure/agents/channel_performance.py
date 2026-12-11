@@ -283,6 +283,76 @@ DENSITY_RULES = (
 )
 
 
+# The creator, 2026-12-11, on a script about the CIA briefing five AI labs: it "buried the lead way in the
+# video where it affects the other labs from competing and those of us from investing. too much of the video
+# (especially up front) is devoted to saying that there is no public rules for which labs are chosen which I
+# think misses the point ... the script are picking the wrong point to focus on and not the ones that are
+# most consequential".
+POINT_RULES = (
+    "THE POINT IS THE BIGGEST CONSEQUENCE (the creator, 2026-12-11: a script \"buried the lead\", spent its "
+    "opening on a side point, and scripts were \"picking the wrong point to focus on and not the ones that are "
+    "most consequential\"). This rule decides WHAT the video is about. Every other rule decides how it is told.\n"
+    "- PICK THE POINT BEFORE YOU WRITE. List at least four different points this story could be about. For "
+    "each one answer: who is affected beyond the people in the story, how many of them, what they gain or lose "
+    "(money, an investment, a job, a company's ability to compete, a price, safety, access, time), how large "
+    "it is, and how hard it is to undo. The point is the one with the largest real effect on the people the "
+    "viewer is or cares about. On this channel that is most often who wins and who loses the competition, "
+    "where the money goes, and what changes for the viewer's job, bills, investments or choices.\n"
+    "- A PROCESS POINT IS NOT THE POINT. \"No rule was published\", \"nobody knows the criteria\", \"it is not "
+    "transparent\", \"the sources are unnamed\", \"the company did not comment\", \"questions remain\" and "
+    "\"they must disclose more\" are supporting facts. Each one gets one short paragraph at the place where it "
+    "explains the consequence. A process point is never the hook, the question, the thesis, the first "
+    "section's position or the ending.\n"
+    "- THE TEST. Say the point as: \"Because of X, [a named group] now gains, loses, can or cannot Y.\" A point "
+    "that cannot name the group and what changes for it is not the point. Then ask \"so what?\" of it. When the "
+    "answer is bigger than the point, the answer is the point. Wrong: \"The C I A published no rule for which "
+    "labs it briefs.\" Right: \"Five labs now get C I A intelligence on China, so every other lab competes "
+    "without it, and money put into those labs is a worse bet.\"\n"
+    "- LEAD WITH IT. The point is inside the hook, and it is the position the first section states. The group "
+    "that pays or gains (competitors, investors, customers, workers, the viewer) is named in the first 60 "
+    "seconds with what changes for it. The consequence is never saved for a late section.\n"
+    "- GIVE IT THE ROOM. At least half of the spoken words are about the consequence: who gains, who loses, "
+    "how it happens step by step, how much, the nearest earlier case, and what those people can do now. Every "
+    "section moves the point forward with a new consequence or a new part of how it works. What is unknown or "
+    "unconfirmed about the story is said once, in one short passage of about 60 spoken words, and is never a "
+    "section of its own.\n"
+    "- THE BRIEF. Test the brief's claim, take and edge the same way. When the brief's claim is a process point "
+    "and the story has a larger consequence, keep the brief's subject and facts, lead with the consequence, and "
+    "use the brief's claim as support. A line the producer typed as THE POINT or MAIN POINT wins over this "
+    "choice. In a tutorial the point is the result the viewer gets.\n"
+    "- REPORT IT (typed, never spoken). On a full script the DRAFT SCORE section starts with two lines: "
+    "\"POINT: <the point in one sentence>\" and \"POINTS NOT CHOSEN: <each other point in a few words, and why "
+    "it is smaller>\"."
+)
+
+
+def idea_point_rules() -> str:
+    """The same rule for an idea: its claim is the story's biggest consequence, not a side point."""
+    return "\n".join([
+        "THE CLAIM IS THE BIGGEST CONSEQUENCE (the creator, 2026-12-11: scripts were \"picking the wrong point "
+        "to focus on and not the ones that are most consequential\"; one \"buried the lead\" under a side point):",
+        "- For each story, ask who is affected beyond the people in it, how many, and what they gain or lose "
+        "(money, an investment, a job, a company's ability to compete, a price, safety, access, time). The "
+        "idea's claim, title, thumbnail and cold open are about the largest of those effects.",
+        "- A process point is not the claim: \"no rule was published\", \"nobody knows the criteria\", \"it is "
+        "not transparent\", \"the sources are unnamed\", \"questions remain\". Those are facts inside the video.",
+        "- The test: the claim reads \"Because of X, [a named group] now gains, loses, can or cannot Y.\" Ask "
+        "\"so what?\" of it. When the answer is bigger, the answer is the claim. Wrong: \"The C I A picked five "
+        "AI labs with no public rule.\" Right: \"Five AI labs now get C I A intelligence on China, so every "
+        "other lab competes without it.\"",
+        "- In \"stakes\" say in one line who gains, who loses and what changes for them.",
+    ])
+
+
+_POINT_LINE_RE = re.compile(r"^[ \t>*#-]*POINT[ \t]*:[ \t]*\**[ \t]*(.+)$", re.MULTILINE)
+
+
+def point_line(script: str) -> str:
+    """The point the writer reported in the typed DRAFT SCORE section ('' when there is none)."""
+    m = _POINT_LINE_RE.search(script or "")
+    return re.sub(r"\s+", " ", m.group(1)).strip(" *")[:400] if m else ""
+
+
 def retention_rules_body(teaching: bool = False) -> str:
     """Script rules v2 merged with the six retention rules.
 
@@ -333,6 +403,8 @@ def retention_rules_body(teaching: bool = False) -> str:
         "Specific does not mean insider. The example uses names a general viewer already knows (ChatGPT, Google, "
         "Roblox, a twenty dollar plan) or a thing they can picture after one plain clause. A test name, an acronym, "
         "or a model version number is not a relatable example; explain those later, where they are needed.",
+        "",
+        POINT_RULES,
         "",
         "VOICE: these rules set the structure. The channel's voice rules still set the words: matter of fact, "
         "teach something in every section, the Host's own view in every section right after its facts, said as part of the story (the ending "
@@ -665,7 +737,7 @@ def ideas_block(mode: str = "auto", cfg: Optional[dict] = None) -> str:
         out += ["", "In this teaching batch the tension comes from what the viewer finds out: a surprising number, the "
                 "finding that contradicts what they assume, or the result they get. Roz still gives a verdict on what "
                 "to pick or skip, which is what makes it distinctive. Tutorials promise the result, not the method."]
-    out += ["", reach_rules(), "", idea_shaping_rules(), "", title_guidance()]
+    out += ["", reach_rules(), "", idea_point_rules(), "", idea_shaping_rules(), "", title_guidance()]
     return "\n".join(out) + "\n\n"
 
 
@@ -688,6 +760,8 @@ IDEA_FIELDS = (
     '  "reach": "wide" (a general viewer understands the title at once and it touches their life) or "deep" '
     '(for people who already follow this sub topic)\n'
     '  "who_for": one line: who watches this and what they get from it\n'
+    '  "stakes": one line: who gains, who loses and what changes for them (the biggest consequence of the story; '
+    'the claim is about this)\n'
     '  "trend_evidence": [{"title": "...", "url": "https://www.youtube.com/watch?v=...", "channel": "...", '
     '"views": "120000", "subscribers": "8000", "uploaded": "Dec 8, 2026"}] one to three RECENT videos from SMALL '
     'channels with high views per subscriber that show this subject is trending now. Real videos you found by search. '
