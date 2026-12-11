@@ -844,7 +844,8 @@ def clean_spec(spec: dict) -> dict:
                      "zoom": _num(c.get("zoom"), 1, 2.6, 1), "orbit": _num(c.get("orbit"), -50, 50, 0),
                      "shot": c.get("shot") if c.get("shot") in SHOTS else "wide"})
     look_at = str(spec.get("look_at") or "")
-    return {"kicker": _text(spec.get("kicker"), 30), "title": _text(spec.get("title"), 60),
+    strip = __import__("explainer_video").strip_chapter_prefix      # no chapter label on screen
+    return {"kicker": strip(_text(spec.get("kicker"), 30)), "title": strip(_text(spec.get("title"), 60)),
             "setting": spec.get("setting") if spec.get("setting") in SETTINGS else "site",
             "place": re.sub(r"[^A-Za-z0-9_-]", "", str(spec.get("place") or ""))[:24],
             # What the user may ask of a section's camera (see CLOSEUP_MIN): how near, and on which one thing.
@@ -1108,7 +1109,7 @@ FIELDS
 - at: the spoken words that bring it in, copied exactly from this scene's narration (3 to 6 words), or "+seconds" after the object before it (after the scene starts, for the first). enter: pop, drop (falls in), rise (grows from the ground), slide (moves in from the left), grow (bars and stacks). loop: none, float, spin (gears, coins), bob.
 - links: dotted connectors for something that flows (tasks, data, money, messages) from one object to another; style dots on the ground or arc through the air; at = the words that start it, or "+seconds" after the scene starts.
 - camera: 1 to 4 moves; at = spoken words, "start", or "+seconds" after the scene starts. The first is "start" on "all" at zoom 1. Then move in on the object being talked about (focus = its key, zoom 1.4 to 2.2) on its words, and back out to "all" for a summing-up line. orbit: -35 to 35 degrees around the scene, for variety between moves.
-- kicker and title: the scene's caption, 2 to 6 words each, from its own text ("" when it has none). A kicker is a short label in capitals (STEP 4, THE CLAIM); a title is the point in plain words.
+- kicker and title: the scene's caption, 2 to 6 words each, from its own text ("" when it has none). A kicker is a short label in capitals (STEP 4, THE CLAIM); a title is the point in plain words. Never the word "Chapter", a chapter number, or the script's chapter heading: the viewer never sees the script's chapters.
 - place: the id of the place this section plays in ("" for a scene on its own).
 - closeup and look_at: used in the Model world look only (see there); in every other look return closeup 1 and look_at "".
 - overlays: the section's corner graphics (see CORNER GRAPHICS); [] for none.
