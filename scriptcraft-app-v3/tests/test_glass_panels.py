@@ -97,5 +97,17 @@ def main() -> None:
     print("ok    glass panels: cards, chips, a slide's own boxes and a 2D scene's caption band are see-through and frosted; off = solid")
 
 
+def test_3d_overlays_are_glass():
+    """The caption plaque and the corner graphics over a 3D scene (user, 2026-12-11: "I want these
+    overlay graphics glassy (semi - transparent)")."""
+    from pathlib import Path as _P
+    css = (_P(__file__).resolve().parents[1] / "explainer_styles.py").read_text(encoding="utf-8")
+    rule = css[css.index("body.glass #s3d-cap, body.glass.look-model-world #s3d-cap, body.glass #s3d-gfx .gfx {"):]
+    rule = rule[:rule.index("}")]
+    assert "backdrop-filter: blur(" in rule and "rgba(17, 22, 32, 0.46)" in rule
+
+
 if __name__ == "__main__":
     main()
+    test_3d_overlays_are_glass()
+    print("PASS  the 3D caption and corner graphics are glass")

@@ -522,6 +522,18 @@ body.look-model-world #s3d-cap { background: #23272c; border-left: 0; border-rad
 body.look-model-world #s3d-cap .k { color: #e8a07e; font-size: 17px; margin-bottom: 6px; }
 body.look-model-world #s3d-cap .t { color: #f4efe6; text-transform: uppercase; letter-spacing: 0.01em; font-size: 36px; }
 body.look-model-world #s3d-labels .s3d-pill { font-size: 22px; padding: 8px 16px 7px; }
+/* Glass (user, 2026-12-11, of the caption plaque over a 3D scene: "I want these overlay graphics glassy
+   (semi - transparent)"): with 🪟 Glass panels on, the caption and the corner graphics let the scene show
+   through, frosted so the words stay easy to read. Off = the solid cards. */
+body.glass #s3d-cap, body.glass.look-model-world #s3d-cap, body.glass #s3d-gfx .gfx {
+    background: rgba(17, 22, 32, 0.46);
+    -webkit-backdrop-filter: blur(14px) saturate(1.3); backdrop-filter: blur(14px) saturate(1.3);
+    border: 1px solid rgba(255, 255, 255, 0.22); border-bottom-color: rgba(3, 6, 12, 0.35);
+    box-shadow: 0 14px 34px rgba(0, 0, 0, 0.26), inset 0 1.5px 0 rgba(255, 255, 255, 0.2); }
+body.glass #s3d-cap .t, body.glass #s3d-cap .k, body.glass #s3d-gfx .gfx { text-shadow: 0 1px 6px rgba(0, 0, 0, 0.45); }
+body.glass #s3d-gfx .gfx { border-top: 6px solid var(--accent); }
+body.glass.look-model-world #s3d-cap .k { color: #ffc29e; }
+body.glass:not(.look-model-world) #s3d-cap { border-left: 6px solid var(--gold); }
 /* Corner graphics (user, 2026-12-04: "graphics overlays on the corner that show counters, meters, numbers,
    bars, timelines, dollars ... a solid graphic on top of the 3D scene"): a solid card in a corner of the
    frame, in the caption's own material. scene3d.js places each one and moves its figure. */
