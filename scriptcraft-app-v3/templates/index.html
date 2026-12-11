@@ -16312,6 +16312,7 @@ Thank you for watching!`;
         function xvEmphasisGlobal(on) { _xvEmphasis({ action: 'global', enabled: !!on }); }
         function xvEmphasisSlide(slide, on) { _xvEmphasis({ action: 'slide', slide: slide, enabled: !!on }); }
         function xvEmphasisRemove(slide, phrase) { _xvEmphasis({ action: 'remove', slide: slide, phrase: phrase }); }
+        function xvEmphasisGo(slide, t) { try { xvPause(); } catch (e) {} xvSeek(t); try { document.getElementById('xvFrame').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } catch (e) {} }
         function xvEmphasisAdd() {
             const phrase = (document.getElementById('xvEmPhrase') || {}).value || '';
             const slide = (document.getElementById('xvEmSlide') || {}).value || '';
@@ -16328,7 +16329,7 @@ Thank you for watching!`;
             const dis = running ? ' disabled' : '';
             const slides = s.slides || [];
             let h = '<div class="xv-item"><label style="color:#e2e8f0; font-weight:650;"><input type="checkbox"' + (em.enabled !== false ? ' checked' : '') + dis + ' onchange="xvEmphasisGlobal(this.checked)"> Emphasis underlines</label>'
-                + '<div style="color:#64748b; font-size:0.78em; margin-top:4px;">A marker stroke draws under a word that is already on the slide, at the moment it is spoken. Detection uses **bold**, *italics*, a few CAPS words, SSML &lt;emphasis&gt;, and words that stand out in the narration. Turn it off here or on one slide. If the phrase is not on the slide, nothing is drawn.</div>';
+                + '<div style="color:#64748b; font-size:0.78em; margin-top:4px;">A marker stroke draws under a word that is already on the slide, at the moment it is spoken. Only a few are kept: one on a slide, well apart, and only a figure, a turning word (not, only, zero) or a phrase the script marks. Click one to go to it in the viewer. Add your own below.</div>';
             const marks = em.marks || [];
             if (!marks.length) h += '<div style="color:#64748b; font-size:0.78em; margin-top:6px;">Nothing detected on these slides yet.</div>';
             marks.forEach(m => {
@@ -16336,8 +16337,12 @@ Thank you for watching!`;
                 if (!m.on_slide) bits.push('not on the slide');
                 if (m.t === null || m.t === undefined) bits.push('no spoken time');
                 if (m.enabled === false) bits.push('slide off');
-                h += '<div style="display:flex; gap:6px; align-items:center; margin-top:6px;"><span style="flex:1; min-width:0; color:#e2e8f0;">' + _xvEsc(m.phrase)
-                    + ' <span style="color:#64748b;">' + _xvEsc(bits.join(' · ')) + '</span></span>'
+                // Click a row: the viewer goes to the moment the stroke is drawn (user, 2026-12-11: "when I click one of
+                // the underlined text for a slide it should take me there so I know what it is trying to underline").
+                const sl = slides.find(x => x.id === m.slide) || {};
+                const at = (m.t === null || m.t === undefined) ? (+sl.t0 || 0) + 0.2 : Math.min(+m.t + 0.9, Math.max(+m.t, (+sl.t1 || +m.t + 1) - 0.1));
+                h += '<div style="display:flex; gap:6px; align-items:center; margin-top:6px;"><span role="button" tabindex="0" title="Show this underline in the viewer" style="flex:1; min-width:0; color:#e2e8f0; cursor:pointer;" data-slide="' + _xvEsc(m.slide) + '" data-t="' + at.toFixed(2) + '" onclick="xvEmphasisGo(this.dataset.slide, +this.dataset.t)"><u style="text-decoration-color:#f5b83d; text-underline-offset:3px;">' + _xvEsc(m.phrase)
+                    + '</u> <span style="color:#64748b;">' + _xvEsc(bits.join(' · ')) + '</span></span>'
                     + '<button class="xv-btn small" type="button"' + dis + ' data-slide="' + _xvEsc(m.slide) + '" data-phrase="' + _xvEsc(m.phrase) + '" onclick="xvEmphasisRemove(this.dataset.slide, this.dataset.phrase)">Remove</button></div>';
             });
             const opts = slides.map(m => '<option value="' + _xvEsc(m.id) + '">' + _xvEsc(m.id) + '</option>').join('');

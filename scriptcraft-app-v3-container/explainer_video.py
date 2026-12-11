@@ -10248,7 +10248,8 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
               film_look: Optional[str] = None, words: Optional[list] = None,
               photos: Optional[dict] = None, scenes3d: Optional[list] = None,
               props3d: Optional[list] = None, capture: Optional[dict] = None,
-              free: Optional[dict] = None, broll_src: Optional[dict] = None) -> str:
+              free: Optional[dict] = None, broll_src: Optional[dict] = None,
+              no_clip=None) -> str:
     """A self-contained page: design CSS, the compiled slides, the runtime.
     The runtime exposes __seek(t), __check() and __ready for the renderer;
     in preview mode it answers postMessage seeks from the dialog. With a
@@ -10411,7 +10412,7 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
     if in3d and emphasis:
         # A 3D scene hides its slide's words, so there is nothing to underline on it.
         emphasis = {**emphasis, "marks": [m for m in emphasis.get("marks") or [] if m.get("slide") not in in3d]}
-    mockups = _page_mockups(compiled, clips, capture)
+    mockups = _page_mockups(compiled, clips, capture, no_clip)
     covered = {m.get("slide") for m in mockups}
     if demos and covered:
         demos = [d for d in demos if d.get("slide") not in covered]
@@ -14033,14 +14034,19 @@ def _page_capture(project: "Project") -> dict:
         return {}
 
 
-def _page_mockups(compiled: dict, clips: Optional[list], capture: Optional[dict]) -> list:
+def no_clip_slides(project: "Project") -> set:
+    """Slides the user set to "No clip": no clip, no Demo video frame and no demo window."""
+    return no_clip_ids(project.data)
+
+
+def _page_mockups(compiled: dict, clips: Optional[list], capture: Optional[dict], skip=None) -> list:
     """Illustrated demo windows for every demo slide. The same list is used
     in the preview and in the final render."""
     try:
         import explainer_mockup as xm
     except Exception:
         return []
-    return xm.mockup_payloads(compiled, clips, capture)
+    return xm.mockup_payloads(compiled, clips, capture, skip)
 
 
 def write_page(project: Project, compiled: dict, mode: str, name: str) -> Path:
@@ -14059,7 +14065,7 @@ def write_page(project: Project, compiled: dict, mode: str, name: str) -> Path:
                               photos=photo_payloads(project),
                               articles=article_layer, emphasis=emphasis_layer,
                               demos=demo_payloads(compiled, load_youtube(project.data)["clips"], mode),
-                              capture=_page_capture(project),
+                              capture=_page_capture(project), no_clip=no_clip_slides(project),
                               scenes3d=scenes3d_for(project, compiled, look),
                               props3d=props3d_for(project, look),
                               free=free_parts(project, compiled)),

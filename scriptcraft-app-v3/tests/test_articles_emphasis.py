@@ -218,8 +218,25 @@ def check_emphasis(mod) -> None:
     phrases = {(m["slide"], mod.norm_phrase(m["phrase"])) for m in marks}
     assert ("s1", "perfectly clear") in phrases
     assert ("s2", "honed") in phrases
-    assert ("s3", "must") in phrases
-    assert ("s3", "same day") in phrases
+    # Sparing (user, 2026-12-11: "way too many and many don't make sense"): a word that cannot be drawn
+    # is not listed, and a second found word within SPARE_GAP seconds of the last one is left out.
+    assert ("s3", "must") not in phrases
+    assert ("s3", "same day") not in phrases
+    worth = lambda phrase, kind: mod.worth_underlining({"phrase": phrase, "kind": kind})
+    for noun in ("LABS", "THEM", "RULE", "OpenAI", "PUBLIC", "current", "Google,"):
+        assert not worth(noun, "caps") and not worth(noun, "bold") and not worth(noun, "audio"), noun
+    for good in ("zero", "NOT", "only", "five", "40%", "$3 billion", "not one rule"):
+        assert worth(good, "caps"), good
+    assert worth("perfectly clear", "bold") and worth("honed", "italic")
+    many = [{"slide": f"s{i}", "phrase": w, "kind": "caps", "t": 5.0 * i, "on_slide": True, "enabled": True}
+            for i, w in enumerate(["zero", "only", "never", "zero", "five", "LABS", "not", "every", "must", "first"])]
+    kept = mod.spare_marks(many + [{"slide": "s0", "phrase": "none", "kind": "caps", "t": 1.0, "on_slide": True, "enabled": True},
+                                   {"slide": "s9", "phrase": "half", "kind": "caps", "t": None, "on_slide": True, "enabled": True},
+                                   {"slide": "s8", "phrase": "twice", "kind": "caps", "t": 41.0, "on_slide": False, "enabled": True}])
+    times = [m["t"] for m in kept]
+    assert times == sorted(times) and all(b - a >= mod.SPARE_GAP for a, b in zip(times, times[1:])), times
+    assert len({m["slide"] for m in kept}) == len(kept) and len(kept) <= 3
+    assert not any(m["phrase"] in ("LABS", "half", "twice") for m in kept)
     drawn = mod.drawable_marks(marks, slides)
     assert any(m["phrase"].lower().startswith("perfectly") for m in drawn)
     # "same day" is spoken on s3 but the card only says "Put the tools back."

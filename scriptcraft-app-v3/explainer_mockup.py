@@ -342,15 +342,19 @@ def wants_mockup(slide: dict, clips: Optional[list] = None) -> bool:
     return False
 
 
-def mockup_payloads(compiled: dict, clips: Optional[list] = None, capture: Optional[dict] = None) -> list:
-    """One scene per demo slide, for the preview and the final render."""
+def mockup_payloads(compiled: dict, clips: Optional[list] = None, capture: Optional[dict] = None,
+                    skip=None) -> list:
+    """One scene per demo slide, for the preview and the final render. `skip` holds the
+    slides set to "No clip": they get no window (user, 2026-12-11: the demo placeholder
+    still showed on a scene set to no clip)."""
+    skip = set(skip or ())
     cap = capture or {}
     steps = cap.get("steps") or (cap.get("plan") or {}).get("steps") or []
     events = cap.get("events") or []
     plan = cap.get("plan") or {}
     out = []
     for s in (compiled or {}).get("slides") or []:
-        if not wants_mockup(s, clips):
+        if not wants_mockup(s, clips) or s.get("id") in skip:
             continue
         if float(s.get("t1") or 0) - float(s.get("t0") or 0) < 0.3:
             continue

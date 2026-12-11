@@ -1958,8 +1958,9 @@
     }
     function updateModelCorner(t, dive) {
         if (!mwChap) return;
+        // No chapter number in the corner (user, 2026-12-11: "why is the explainer putting chapter titles --
+        // PLEASE STOP IT"): the viewer never sees the script's chapters.
         var n = 0;
-        BEATS.forEach(function (b) { if (b.kind === 'chapter' && b.t0 <= t + 0.01) n++; });
         var a = 1 - clamp(dive, 0, 1);
         mwChap.textContent = n ? String(n) : '';
         mwChap.style.opacity = (n ? a : 0).toFixed(3);
@@ -3777,6 +3778,29 @@
         var m = String(o.text || '').match(/\bmap\b[^,.]*?\b(?:shape|outline) of\s+(?:the\s+)?([^,.]+)/i);
         return m ? m[1].trim() : '';
     }
+    // A city's star sits ON its country's map, where the city is (user, 2026-12-11: "if there is a city
+    // on a country the star should show up on the map itself": Beijing's star floated beside China).
+    // [east-west, south-north] as shares of the map's width (-0.5 west .. 0.5 east) and height (0 .. 1).
+    var MAP_CITIES = {
+        beijing: [0.27, 0.68], shanghai: [0.36, 0.42], shenzhen: [0.25, 0.12], 'hong kong': [0.26, 0.1],
+        wuhan: [0.2, 0.38], chengdu: [0.0, 0.36], hangzhou: [0.34, 0.38],
+        moscow: [-0.42, 0.35], 'st petersburg': [-0.44, 0.5], 'saint petersburg': [-0.44, 0.5],
+        washington: [0.36, 0.5], 'new york': [0.4, 0.62], 'san francisco': [-0.45, 0.5], 'silicon valley': [-0.45, 0.47],
+        'los angeles': [-0.4, 0.3], seattle: [-0.42, 0.9], austin: [-0.02, 0.15], memphis: [0.15, 0.4],
+        chicago: [0.17, 0.65], boston: [0.44, 0.7],
+        london: [0.3, 0.15], paris: [0.05, 0.75], berlin: [0.3, 0.7], brussels: [0.0, 0.6], kyiv: [-0.1, 0.75],
+        tehran: [-0.1, 0.75], pyongyang: [-0.2, 0.35], seoul: [-0.15, 0.75], tokyo: [0.2, 0.4],
+        'new delhi': [-0.1, 0.72], delhi: [-0.1, 0.72], bengaluru: [-0.1, 0.2], bangalore: [-0.1, 0.2],
+        taipei: [0.2, 0.9], riyadh: [0.1, 0.55], 'abu dhabi': [-0.1, 0.4], dubai: [0.2, 0.6]
+    };
+    var MAP_STAR_FRONT = 0.24;                   // in front of the map's face, so the star is not inside it
+    function cityOnMap(o, dx) {
+        var name = String((o && (o.label || o.text)) || '').toLowerCase().replace(/[^a-z ]+/g, ' ').replace(/\s+/g, ' ').trim();
+        for (var k in MAP_CITIES) if (name === k || (' ' + name + ' ').indexOf(' ' + k + ' ') >= 0) return MAP_CITIES[k];
+        // A city the table does not know: on the map, toward the side the scene put it.
+        return [dx > 0.15 ? 0.2 : dx < -0.15 ? -0.2 : 0, 0.6];
+    }
+    window.__s3dCityOnMap = cityOnMap;
     function mapTint(o) {
         var name = mapCountry(o);
         if (!name) return '';
@@ -4974,6 +4998,16 @@
             var a = th.root, floats = a.p0.lift > 0.05;
             th.onto = base;
             th.baseItem = baseItem;
+            if (a.o.kind === 'star' && mapCountry(baseItem.o)) {
+                // On the map's face, where the city is.
+                var uv = cityOnMap(a.o, (+a.o.x || 0) - (+baseItem.o.x || 0));
+                var mw = 2 * baseItem.r * 0.8, m0 = baseItem.base || 0, mh = Math.max(0.3, baseItem.top - m0);
+                th.onMap = true;
+                th.beside = false;
+                th.off = [uv[0] * mw, MAP_STAR_FRONT];
+                th.lift = m0 + clamp(uv[1], 0.12, 0.88) * mh - 0.45 * a.holder.scale.y;
+                return;
+            }
             th.beside = d0 >= 0.36;
             th.off = th.beside ? [clamp(baseItem.r, 0.5, 1.6) + clamp(a.r, 0.3, 0.7) + 0.1, 0.3]
                 : [(+a.o.x || 0) - (+baseItem.o.x || 0), (+a.o.z || 0) - (+baseItem.o.z || 0)];
@@ -4990,8 +5024,11 @@
             threads.forEach(function (tb) {
                 if (tb === th) return;
                 var b = tb.items.filter(function (x) { return x.d === a.d; })[0];
+                // A star goes to a country's map in its place, even one an earlier scene set down.
+                var onMap = a.o.kind === 'star' && mapCountry(tb.root.o);
+                if (!b && onMap) b = tb.root;
                 if (!b || !isThing(b) || b.p0.lift > 0.05) return;
-                var dd = near(a, b);
+                var dd = onMap ? -1 : near(a, b);
                 if (dd < bestD && (floats || dd < 0.36)) { bestD = dd; base = tb; at = b; }
             });
             if (!base) { free.push(th); return; }
@@ -5090,10 +5127,10 @@
         free.forEach(function (th) {
             th.items.forEach(function (it) { var q = spotOf(th, it.d); put(it, q.x, q.z, null); });
             // Several things riding on one fan out, so they do not sit on each other.
-            var on = th.kids.filter(function (k) { return !k.beside; }), by = th.kids.filter(function (k) { return k.beside; });
+            var on = th.kids.filter(function (k) { return !k.beside && !k.onMap; }), by = th.kids.filter(function (k) { return k.beside; });
             th.kids.forEach(function (kid) {
                 var list = kid.beside ? by : on, k = list.indexOf(kid);
-                var fan = kid.beside ? 0 : list.length > 1 ? (k - (list.length - 1) / 2) * 0.62 : 0;
+                var fan = kid.beside || kid.onMap ? 0 : list.length > 1 ? (k - (list.length - 1) / 2) * 0.62 : 0;
                 kid.items.forEach(function (it) {
                     var q = spotOf(th, it.d);
                     put(it, q.x + kid.off[0] + fan, q.z + kid.off[1] + (kid.beside ? k * 0.5 : 0),

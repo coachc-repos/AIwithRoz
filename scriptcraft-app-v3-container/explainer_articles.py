@@ -50,8 +50,19 @@ HOLD_AFTER = 1.5
 ARTICLE_MIN = 5.0       # an article is on screen at least this long
 CARRY_MAX = 6.0         # how far past its own slide it may stay (over the next scene) to get that time
 MAX_BYTES = 20 * 1024 * 1024
-MAX_MARKS = 4           # markup plus audio, per slide
+MAX_MARKS = 4           # markup plus audio, per slide (found; SPARE_* decides how few are kept)
 MAX_AUDIO = 2           # audio-only hits, per slide
+# Sparing (user, 2026-12-11: "be much more sparing on the number of underlines there are way too many
+# and many don't make sense ... underlining nouns does not usually make sense e.g. labs, them").
+SPARE_PER_SLIDE = 1     # one underline on a slide
+SPARE_GAP = 20.0        # and at least this many seconds between two underlines
+# A single word is underlined only when it is a figure or a word that turns the sentence.
+_SPARE_TURN = {"not", "never", "no", "none", "zero", "nobody", "nothing", "only", "every", "all", "any", "always",
+               "must", "cannot", "without", "first", "last", "most", "least", "more", "less", "fewer", "half",
+               "double", "twice", "free", "secret", "banned", "illegal", "unverified", "unconfirmed", "wrong", "false"}
+_SPARE_NUMBER = re.compile(r"^(?:[$€£]?\d[\d,.]*%?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|"
+                           r"twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|million|billion|"
+                           r"trillion|percent|dozen)$", re.I)
 LINE_SCORE = 0.62
 MAX_SUGGESTED = 4
 
@@ -631,6 +642,7 @@ def collect_marks(script: str, slides: list, words: list, wav_path=None, prefs: 
                     "on_slide": visible_hit, "enabled": on,
                 })
                 count += 1
+    marks = spare_marks(marks)
     for extra in prefs.get("added") or []:
         sid = str(extra.get("slide") or "")
         phrase = _clean_phrase(extra.get("phrase") or "")
@@ -651,6 +663,40 @@ def collect_marks(script: str, slides: list, words: list, wav_path=None, prefs: 
             "on_slide": contains_phrase(visible, phrase), "enabled": slide_enabled(prefs, sid),
         })
     return marks
+
+
+def worth_underlining(mark: dict) -> bool:
+    """A phrase the writer marked on purpose (italics, SSML, a proof quote), a phrase of two words or
+    more with a figure or a turn word in it, or one word that is a figure or a turn word. A lone
+    noun, name or pronoun ("labs", "them", "OpenAI", "rule") is not."""
+    kind = mark.get("kind") or ""
+    if kind in ("added", "proof", "ssml", "italic"):
+        return True
+    words = tokens(mark.get("phrase") or "")
+    hit = any(w in _SPARE_TURN or _SPARE_NUMBER.match(w) for w in words)
+    if len(words) == 1:
+        return hit
+    return hit or kind == "bold" and len(words) <= 5
+
+
+def spare_marks(marks: list) -> list:
+    """Few underlines, each one worth it: only marks that can be drawn (on the slide, with a spoken
+    time), one per slide, a phrase once in a video, and SPARE_GAP seconds between two."""
+    out, seen, per, last = [], set(), {}, None
+    for m in sorted(marks or [], key=lambda x: (x.get("t") is None, float(x.get("t") or 0))):
+        if not m.get("on_slide") or m.get("t") is None or not worth_underlining(m):
+            continue
+        key, sid, t = norm_phrase(m.get("phrase") or ""), m.get("slide"), float(m["t"])
+        if key in seen or per.get(sid, 0) >= SPARE_PER_SLIDE:
+            continue
+        marked = m.get("kind") in ("proof", "ssml", "italic", "added")     # the writer's own marks keep their place
+        if last is not None and t - last < SPARE_GAP and not marked:
+            continue
+        seen.add(key)
+        per[sid] = per.get(sid, 0) + 1
+        last = t
+        out.append(m)
+    return out
 
 
 def drawable_marks(marks: list, slides: list) -> list:
