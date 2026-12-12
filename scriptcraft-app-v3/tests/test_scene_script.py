@@ -254,7 +254,25 @@ def check_the_page_and_the_routes() -> None:
         assert r.status_code == 400 and "same as before" in r.get_json()["error"]
         r = c.post(f"/api/explainer/{p.id}/script", json={"title": "Script Test", "action": "reread", "slide": "s02", "text": "new words."})
         assert r.status_code == 400 and "voice" in r.get_json()["error"]      # no voice on record and none sent: nothing is read
-        assert web_gui._xv_state(p)["script"] == {"edits": 0, "rebuild": [], "notes": {}, "note": "", "rev": 0, "last": None}
+        assert web_gui._xv_state(p)["script"] == {"edits": 0, "rebuild": [], "notes": {}, "note": "", "rev": 0, "last": None,
+                                                    "proxy_stale": False}
+        # The presenter's preview copy lies on the narration's timeline: a script change makes it again
+        # (2026-12-11: after two changes "the presentation clips ... flash on but don't play").
+        made = []
+        keep_prev = xv._host_preview
+        xv._host_preview = lambda project, host, status: made.append(len(host["parts"]))
+        try:
+            assert rr.refresh_proxy(p) is False and made == []                      # no presenter: nothing to do
+            p.data["host"] = {"parts": [{"file": "a.mp4", "offset": 3.0, "seconds": 2.0}], "proxy": "host/proxy.mp4", "created": 1.0}
+            p.data["narration_rev"] = 2
+            assert rr.proxy_stale(p) and rr.refresh_proxy(p) and made == [1]
+            assert p.data["host"]["created"] > 1.0 and not rr.proxy_stale(p)
+        finally:
+            xv._host_preview = keep_prev
+            p.data.pop("host", None)
+            p.data["narration_rev"] = 0
+        gui_src = (ROOT / APPS[0] / "web_gui.py").read_text(encoding="utf-8")
+        assert "_rr.refresh_proxy(proj, status)" in gui_src and 'if action == "proxy":' in gui_src
     finally:
         web_gui._xv_project, web_gui._eleven_key = keep
     for app in APPS:

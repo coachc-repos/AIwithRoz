@@ -12852,7 +12852,7 @@ def _xv_state(p) -> dict:
         "slide_grain": _xv.slide_grain_of(d),
         # 🔊 The slides whose click sounds are off.
         "slide_sfx_off": _xv.slide_sfx_off_of(d),
-        "script": __import__("explainer_reread").state(p),
+        "script": {**__import__("explainer_reread").state(p), "proxy_stale": __import__("explainer_reread").proxy_stale(p)},
         # 🎥 B-roll backgrounds: on or off, the slides that have one, the ones that can, the app's picks.
         "broll": _xv_broll_state(p),
         # 🎬 Free 3D scenes: {slide: {idea, on, made, cost, notes}} (the programs stay on the server)
@@ -15529,6 +15529,9 @@ def _xv_script_job(proj, cancel, status, *, plan: dict, key: str, voice: dict) -
             raise _xv.Cancelled()
         status("save", "Saving the new narration (the scenes after it move with it)…", 0.8)
         done = _rr.apply(proj, plan, new_wav=new_wav, new_m4a=new_m4a, fresh=fresh, cuts=cuts, seconds=seconds)
+    if (proj.data.get("host") or {}).get("parts"):
+        status("presenter", "Moving the presenter's preview copy to the new timing…", 0.92)
+        _rr.refresh_proxy(proj, status)
     how = f"{abs(done['delta']):.1f} s {'longer' if done['delta'] >= 0 else 'shorter'}"
     msg = (f"{sid} now says “{plan['new'][:90]}”. The narration is {how} ({_xv.fmt_secs(seconds)}); "
            "every scene after it moved with it. ↶ Undo puts the old reading back.")
@@ -15557,6 +15560,11 @@ def explainer_script(pid):
     try:
         if action == "get":
             return jsonify({"success": True, "script": _rr.scene_script(p, sid)})
+        if action == "proxy":                    # the presenter's preview copy, on the narration as it is now
+            if _xv.job_running(p.id):
+                return jsonify({"success": False, "error": "Something is already running for this video."}), 409
+            ok = _rr.refresh_proxy(p)
+            return jsonify({"success": True, "made": ok, **_xv_state(p)})
         if action == "rebuilt":                  # the scene's picture was made again from the new words
             _rr.rebuilt(p, [str(i) for i in data.get("slides") or [sid]])
             return jsonify({"success": True, **_xv_state(p)})

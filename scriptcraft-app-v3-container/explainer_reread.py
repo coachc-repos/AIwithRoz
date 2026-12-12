@@ -324,6 +324,10 @@ def sync_files(project) -> bool:
             project.data[k] = meta[k]
     _set_files_rev(project, want)
     project._compiled = None
+    try:
+        refresh_proxy(project)                      # (the presenter's preview copy follows the narration)
+    except Exception:  # noqa: BLE001
+        pass
     return True
 
 
@@ -406,6 +410,32 @@ def apply(project, plan: dict, *, new_wav: Path, new_m4a: Path, fresh: list, cut
         _set_files_rev(project, rev + 1)
         prune(project)
     return {"delta": delta, "clips_off": off, "version": n, "at": at, "seconds": round(seconds, 3)}
+
+
+def refresh_proxy(project, status=None) -> bool:
+    """The presenter's small preview copy lies on the narration's timeline: after the narration changed length
+    (a script change, or an undo of one) it is made again, or the preview shows her at the old times (found
+    2026-12-11: "the presentation clips ... flash on but don't play"). Renders use the clips themselves."""
+    host = project.data.get("host")
+    if not isinstance(host, dict) or not host.get("parts") or not host.get("proxy"):
+        return False
+    xv = _xv()
+    try:
+        xv._host_preview(project, host, status or (lambda *a, **k: None))
+    except Exception:  # noqa: BLE001 - the preview copy stays as it was; the render is not touched by it
+        return False
+    with project.lock:
+        host["created"] = time.time()               # (the page loads the new copy)
+        project.data["host"] = host
+        project.data["host_proxy_rev"] = int(project.data.get("narration_rev") or 0)
+    project.save()
+    return True
+
+
+def proxy_stale(project) -> bool:
+    host = project.data.get("host")
+    return bool(isinstance(host, dict) and host.get("parts") and host.get("proxy")
+                and int(project.data.get("host_proxy_rev") or 0) != int(project.data.get("narration_rev") or 0))
 
 
 def _phrase_in(phrase: str, text: str) -> bool:
