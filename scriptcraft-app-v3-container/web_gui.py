@@ -11408,7 +11408,9 @@ def _eleven_fix_projects(title: str, mp3: Path) -> list:
     for info in _xv.list_projects(root, title):
         if info.get("voiceover") == mp3.name:
             p = _xv_project(title, info["id"])
-            if p is not None:
+            # 📜 A video whose script was changed scene by scene has its own narration now: a fix
+            # of the MP3 must not write over it.
+            if p is not None and not p.data.get("narration_rev"):
                 out.append(p)
     return out
 
@@ -12832,6 +12834,7 @@ def _xv_state(p) -> dict:
         "slide_grain": _xv.slide_grain_of(d),
         # 🔊 The slides whose click sounds are off.
         "slide_sfx_off": _xv.slide_sfx_off_of(d),
+        "script": __import__("explainer_reread").state(p),
         # 🎥 B-roll backgrounds: on or off, the slides that have one, the ones that can, the app's picks.
         "broll": _xv_broll_state(p),
         # 🎬 Free 3D scenes: {slide: {idea, on, made, cost, notes}} (the programs stay on the server)
@@ -15367,12 +15370,202 @@ def explainer_revise(pid):
         if video_ids:
             msgs.append(f"{', '.join(video_ids)} {'is a video slide' if len(video_ids) == 1 else 'are video slides'}: "
                         "nothing for Claude to change there.")
+        if out["changed"]:                  # 📜 a scene whose words changed has its picture made again now
+            __import__("explainer_reread").rebuilt(proj, out["changed"])
         return {"message": " ".join(msgs), **out}
 
     if not _xv.start_job(p, "revise", job, _xv_log):
         return jsonify({"success": False, "error": "Something is already running for this video."}), 409
     logger.info(f"✏️ Explainer revise ({scope}{', ' + ', '.join(ids[:10]) if ids else ''}): {feedback[:200]!r}")
     return jsonify({"success": True, **_xv_state(p)})
+
+
+# ---- 📜 A scene's script: read it, change some words, read that part again ----
+# (user, 2026-12-11: "showing the script (check box) for the scene so i can read the transcript for that
+# scene AND let me change some of the words and allow me to regenerate that audio and the video for that
+# scene with that change"). The sentence the scene's words sit in is read again by the voice the narration
+# was made with, at its own length; explainer_reread.py moves what comes after it.
+def _xv_script_voice(p, title: str, data: dict) -> dict:
+    """The voice this video's narration was read with: the .voice.json beside its MP3, else what the page sent."""
+    mp3 = _voiceover_dir(title) / Path(p.data.get("voiceover") or "-").name
+    voice = {}
+    side = mp3.with_name(mp3.stem + ".voice.json")
+    if side.is_file():
+        try:
+            voice = json.loads(side.read_text(encoding="utf-8"))
+        except ValueError:
+            voice = {}
+    voice_id = str(voice.get("voice_id") or data.get("voice_id") or "").strip()
+    if not re.fullmatch(r"[A-Za-z0-9_-]{6,64}", voice_id):
+        raise ValueError("The voice this narration was read with is not on record (an older voiceover). Open "
+                         "🎙️ ElevenLabs Audio, pick the voice, and try again.")
+    model_id = str(voice.get("model_id") or data.get("model_id") or ELEVEN_DEFAULT_MODEL).strip()
+    if model_id not in {m for m, _ in ELEVEN_MODELS}:
+        model_id = ELEVEN_DEFAULT_MODEL
+    try:
+        similarity = round(float(voice.get("similarity", data.get("similarity", ELEVEN_DEFAULT_SIMILARITY))), 2)
+        clone = round(float(voice.get("clone_strength") or data.get("clone_strength") or 0.0), 2)
+    except (TypeError, ValueError):
+        similarity, clone = ELEVEN_DEFAULT_SIMILARITY, 0.0
+    return {"voice_id": voice_id, "model_id": model_id, "similarity": min(1.0, max(0.0, similarity)),
+            "clone_strength": min(1.0, max(0.0, clone)) if model_id in ELEVEN_CLONE_STRENGTH_MODELS else None,
+            "cleaned": bool(mp3.is_file() and _eleven_revoice_entry(mp3)),
+            "noise": bool(mp3.is_file() and (_eleven_revoice_entry(mp3) or {}).get("noise"))}
+
+
+def _xv_script_read(key: str, voice: dict, text: str, context: dict) -> bytes:
+    """One ElevenLabs reading of `text` in the narration's voice (a paid request)."""
+    vs = _eleven_voice_settings(key, voice["voice_id"], voice["similarity"], voice["clone_strength"])
+    try:
+        audio, _rid = _eleven_tts_part(key, voice["voice_id"], voice["model_id"], text, [], vs, context or None)
+    except RuntimeError as e:
+        if not context or not re.search(r"previous_text|next_text", str(e)):
+            raise
+        audio, _rid = _eleven_tts_part(key, voice["voice_id"], voice["model_id"], text, [], vs)
+    if voice.get("cleaned") and voice["model_id"] in ELEVEN_REVOICE_FOR_MODELS:
+        audio = _eleven_revoice_bytes(audio, key, voice["voice_id"], voice["similarity"], bool(voice.get("noise")))
+    return audio
+
+
+def _xv_script_splice(narration: Path, take_wav: Path, cuts: dict, gain_db: float, out_wav: Path) -> dict:
+    """The narration with a..b cut out and the take in its place at the take's own length: the old
+    pause before it, the take, the old pause after it. A 48 kHz stereo WAV like the narration."""
+    import subprocess
+    take_len = _audio_seconds(take_wav)
+    lead = max(0.0, cuts["s0"] - _ELEVEN_FIX_EDGE - cuts["a"])
+    tail = max(0.0, cuts["b"] - cuts["e1"] - _ELEVEN_FIX_EDGE)
+    seg = lead + take_len + tail
+    fade = min(0.015, take_len / 4)
+    fmt = "aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo"
+    graph = (f"[0:a]{fmt},asplit=2[o1][o2];"
+             f"[o1]atrim=end={cuts['a']:.6f},asetpts=PTS-STARTPTS[pa];"
+             f"[o2]atrim=start={cuts['b']:.6f},asetpts=PTS-STARTPTS[pc];"
+             f"[1:a]{fmt},volume={gain_db:.2f}dB,"
+             f"afade=t=in:d={fade:.3f},afade=t=out:st={max(0.0, take_len - fade):.3f}:d={fade:.3f},"
+             f"alimiter=limit=0.84:attack=5:release=50:level=0:latency=1,"
+             f"adelay={int(round(lead * 1000))}:all=1,apad=whole_dur={seg:.6f},"
+             f"atrim=end={seg:.6f},asetpts=PTS-STARTPTS[pb];"
+             f"[pa][pb][pc]concat=n=3:v=0:a=1[out]")
+    if cuts["a"] <= 0.0005:                      # the very start of the narration: nothing before the take
+        graph = graph.replace("[pa][pb][pc]concat=n=3", "[pb][pc]concat=n=2").replace(
+            f"[o1]atrim=end={cuts['a']:.6f},asetpts=PTS-STARTPTS[pa];", "[o1]anullsink;")
+    r = subprocess.run(["ffmpeg", "-y", "-nostats", "-hide_banner", "-loglevel", "error", "-i", str(narration),
+                        "-i", str(take_wav), "-filter_complex", graph, "-map", "[out]", "-ar", "48000", "-ac", "2",
+                        "-c:a", "pcm_s16le", str(out_wav)], capture_output=True, text=True, timeout=900)
+    if r.returncode != 0:
+        Path(out_wav).unlink(missing_ok=True)
+        raise RuntimeError(f"ffmpeg: {r.stderr.strip()[-300:]}")
+    return {"lead": round(lead, 3), "take_seconds": round(take_len, 3), "offset": round(cuts["a"] + lead, 3)}
+
+
+def _xv_script_job(proj, cancel, status, *, plan: dict, key: str, voice: dict) -> dict:
+    """Read the changed sentences again and put the reading in the narration."""
+    import subprocess
+    import tempfile
+    import explainer_reread as _rr
+    sid = plan["slide"]
+    narration = proj.dir / "narration.wav"
+    words = json.loads(proj.read("words.json") or "[]")
+    duration = _audio_seconds(narration)
+    first, last = {"w0": plan["s0"], "w1": plan["s0"] + 1}, {"w0": plan["s1"] - 1, "w1": plan["s1"]}
+    cuts = _eleven_fix_heard(narration, _eleven_fix_cuts(words, first, last, duration))
+    status("voice", f"ElevenLabs is reading the changed sentence again ({len(plan['read']):,} characters)…", 0.1)
+    context = {k: plan[k] for k in ("previous_text", "next_text") if plan.get(k)}
+    audio = _xv_script_read(key, voice, plan["read"], context)
+    if cancel.is_set():
+        raise _xv.Cancelled()
+    with tempfile.TemporaryDirectory(dir=str(proj.dir)) as td:
+        raw = Path(td) / ("take_raw.wav" if audio[:4] == b"RIFF" else "take_raw.mp3")
+        take = Path(td) / "take.wav"
+        raw.write_bytes(audio)
+        _eleven_fix_trim(raw, take)
+        take_len = _audio_seconds(take)
+        if take_len < 0.2:
+            raise RuntimeError("The new reading came back empty. Try again.")
+        try:        # as loud as the reading it replaces (a very short one: as loud as the narration around it)
+            a0, b0 = cuts["s0"], cuts["e1"]
+            if b0 - a0 < 1.5:
+                a0, b0 = max(0.0, a0 - 6.0), min(duration, b0 + 6.0)
+            old_lufs, new_lufs = _eleven_fix_lufs(narration, a0, b0), _eleven_fix_lufs(take)
+            gain = max(-12.0, min(18.0, old_lufs - new_lufs)) if old_lufs > -69 and new_lufs > -69 else 0.0
+        except RuntimeError:
+            gain = 0.0
+        status("timing", "Timing the new words…", 0.45)
+        timed = None
+        try:
+            timed, _loss = _xv.align_words(take, plan["read"], key, timeout=120)
+        except Exception as e:  # noqa: BLE001 - the words are spread over the reading instead
+            _xv_log(f"⚠️ Script change on {sid}: the new words were timed by an estimate ({str(e)[:120]})", "warning")
+        status("audio", "Putting the new reading in the narration…", 0.6)
+        new_wav, new_m4a = Path(td) / "narration.new.wav", Path(td) / "narration.new.m4a"
+        fit = _xv_script_splice(narration, take, cuts, gain, new_wav)
+        r = subprocess.run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-i", str(new_wav), "-c:a", "aac",
+                            "-b:a", "160k", "-movflags", "+faststart", str(new_m4a)],
+                           capture_output=True, text=True, timeout=900)
+        if r.returncode != 0:
+            raise RuntimeError(f"ffmpeg: {r.stderr.strip()[-300:]}")
+        seconds = _audio_seconds(new_wav)
+        fresh = _rr.take_words(plan["read"], timed, fit["offset"], take_len)
+        if cancel.is_set():
+            raise _xv.Cancelled()
+        status("save", "Saving the new narration (the scenes after it move with it)…", 0.8)
+        done = _rr.apply(proj, plan, new_wav=new_wav, new_m4a=new_m4a, fresh=fresh, cuts=cuts, seconds=seconds)
+    how = f"{abs(done['delta']):.1f} s {'longer' if done['delta'] >= 0 else 'shorter'}"
+    msg = (f"{sid} now says “{plan['new'][:90]}”. The narration is {how} ({_xv.fmt_secs(seconds)}); "
+           "every scene after it moved with it. ↶ Undo puts the old reading back.")
+    if done["clips_off"]:
+        msg += (" Presenter clip " + ", ".join(str(c["n"]) for c in done["clips_off"])
+                + " plays over the changed words: its lips no longer match. Remove it and make it again.")
+    _xv_log(f"📜 Script change on {sid} ({proj.id}): {len(plan['read']):,} characters read again, {gain:+.1f} dB, "
+            f"narration {how}, version {done['version']}"
+            + ("" if timed else ", words timed by an estimate"))
+    return {"message": msg, "slide": sid, "delta": done["delta"], "version": done["version"],
+            "clips_off": done["clips_off"], "rebuild": {"slides": [sid], "feedback": _rr.rebuild_notes(plan)}}
+
+
+@app.route("/api/explainer/<pid>/script", methods=["POST"])
+def explainer_script(pid):
+    """A scene's words (action get), or read them again after a change (action reread: an ElevenLabs
+    request, started only by the user's own press)."""
+    import explainer_reread as _rr
+    data = request.get_json(silent=True) or {}
+    title = (data.get("title") or "").strip()
+    p = _xv_project(title, pid)
+    if p is None or not p.data.get("current"):
+        return jsonify({"success": False, "error": "Project not found."}), 404
+    sid = str(data.get("slide") or "").strip()
+    action = data.get("action") or "get"
+    try:
+        if action == "get":
+            return jsonify({"success": True, "script": _rr.scene_script(p, sid)})
+        if action == "rebuilt":                  # the scene's picture was made again from the new words
+            _rr.rebuilt(p, [str(i) for i in data.get("slides") or [sid]])
+            return jsonify({"success": True, **_xv_state(p)})
+        if action != "reread":
+            return jsonify({"success": False, "error": "Unknown action."}), 400
+        if _xv.job_running(p.id):
+            return jsonify({"success": False, "error": "Something is already running for this video."}), 409
+        if not (p.dir / "narration.wav").is_file():
+            return jsonify({"success": False, "error": "This video's narration file is missing."}), 400
+        key = _eleven_key()
+        if not key:
+            return jsonify({"success": False, "needs_key": True,
+                            "error": "Add your ElevenLabs API key in 🔑 API Keys first."}), 400
+        plan = _rr.plan_reread(p, sid, data.get("text"))
+        voice = _xv_script_voice(p, title, data)
+    except ValueError as e:
+        return jsonify({"success": False, "error": str(e)}), 400
+
+    def job(proj, cancel, status):
+        try:
+            return _xv_script_job(proj, cancel, status, plan=plan, key=key, voice=voice)
+        except RuntimeError as e:
+            raise RuntimeError(_redact_secret(str(e), key))
+
+    if not _xv.start_job(p, "reread", job, _xv_log):
+        return jsonify({"success": False, "error": "Something is already running for this video."}), 409
+    logger.info(f"📜 Explainer script change on {sid}: {plan['text'][:120]!r} → {plan['new'][:120]!r}")
+    return jsonify({"success": True, "chars": len(plan["read"]), **_xv_state(p)})
 
 
 def _explainer_look_test(pid):
@@ -16128,6 +16321,8 @@ def explainer_heygen_make(pid):
     if not p.presenter():
         return jsonify({"success": False, "error": "Plan the presenter first."}), 400
     audio = _voiceover_dir(title) / Path(p.data.get("voiceover") or "-").name
+    if p.data.get("narration_rev"):         # 📜 its script was changed: the clips are cut from its own narration
+        audio = p.dir / "narration.wav"
     gaps = p.missing(p.compile())
     spans = _xv.clip_spans(gaps, float(p.data.get("audio_seconds") or 0), timeline=p.timeline())
     news = _xv_newslide_host_todo(p)        # the new slides' own presenter clips go in the same run

@@ -14264,6 +14264,7 @@ Thank you for watching!`;
                 if (job.status === 'done') {
                     _xvStatus('✅ ' + _xvEsc(job.message || 'Done') + (job.elapsed ? ' (' + _xvFmt(job.elapsed) + ')' : ''), '#34d399');
                     _elLog('✅ Explainer: ' + (job.message || 'done'), 'success');
+                    if (job.kind === 'reread') _xvScriptDone(job.result);
                     if (job.kind === 'render-slide') _xvClipDone(job.result);
                     else if (/^render|stills/.test(job.kind || '')) xvTab('files');
                 } else if (job.status === 'error') {
@@ -16957,7 +16958,7 @@ Thank you for watching!`;
             _xvRenderStrip();
             // Typing a talk track: redraw when the box loses focus, so the words are not lost.
             const typing = document.activeElement;
-            if (typing && typing.classList && typing.classList.contains('xv-talk-text')) { _xv.slidesLater = true; return; }
+            if (typing && typing.classList && (typing.classList.contains('xv-talk-text') || typing.classList.contains('xv-script-text'))) { _xv.slidesLater = true; return; }
             if (_xvZoomUi().drag) { _xv.slidesLater = true; return; }
             _xv.slidesLater = false;
             xvSyncLookBox();
@@ -16994,9 +16995,10 @@ Thank you for watching!`;
                     + _xvInsertAddCell(m, running) + '</div>' + sentLine
                     + (_xv.arrangeOpen === m.id ? _xvArrangePanel(m, running) : '');
                 // 📐 Arrange holds the presenter's and the clip's spots (and the picture's and the slide's).
-                const cells = [_xvArrangeCell(m, running), _xv3dPickCell(m, running), _xvProductCell(m, running), _xvGrainCell(m, running), _xvSfxCell(m, running), _xvBrollCell(m, running), _xvClipSelect(m.id, running), zoomCells, _xvClipSceneCell(m, running), _xvArticleSelect(m.id, running), emBox(m), _xvPhotoCells(m, running), _xvPictureCell(m, running), _xvInsertAddCell(m, running)].filter(Boolean);
+                const cells = [_xvArrangeCell(m, running), _xv3dPickCell(m, running), _xvProductCell(m, running), _xvGrainCell(m, running), _xvSfxCell(m, running), _xvScriptCell(m, running), _xvBrollCell(m, running), _xvClipSelect(m.id, running), zoomCells, _xvClipSceneCell(m, running), _xvArticleSelect(m.id, running), emBox(m), _xvPhotoCells(m, running), _xvPictureCell(m, running), _xvInsertAddCell(m, running)].filter(Boolean);
                 return (cells.length ? '<div class="xv-sctl">' + cells.join('') + '</div>' : '') + sentLine
-                    + (_xv.arrangeOpen === m.id ? _xvArrangePanel(m, running) : '');
+                    + (_xv.arrangeOpen === m.id ? _xvArrangePanel(m, running) : '')
+                    + _xvScriptPanel(m, running);
             };
             // ⏸ Put after a slide that stops mid-sentence, a video slide waits for the end of that sentence
             // (user, 2026-12-08: the hook's quick cards split one sentence, and a clip after s01 cut it in two).
@@ -19311,6 +19313,105 @@ Thank you for watching!`;
                 + (m.hook ? '<button class="xv-btn small" type="button" style="margin-left:4px;" title="Give every slide of the opening (the hook) this slide’s grain"' + (running ? ' disabled' : '')
                     + ' data-level="' + cur + '" onclick="xvGrain(null, this.dataset.level)">→ whole hook</button>' : '')
                 + '</label>';
+        }
+        // 📜 A scene's script (user, 2026-12-11: "showing the script (check box) for the scene so i can read the
+        // transcript for that scene AND let me change some of the words and allow me to regenerate that audio and
+        // the video for that scene"). The tick box shows what the scene says. Change the words and press the
+        // button: ElevenLabs reads the sentence again in the narration's voice, the scenes after it move with the
+        // new length, and Claude makes this scene again from the new words.
+        try { _xv.scriptShow = localStorage.getItem('xvScriptShow') === '1'; } catch (e) {}
+        _xv.scriptCache = {}; _xv.scriptDraft = {}; _xv.scriptChain = null;
+        function _xvScriptKey(id) { const s = _xv.state || {}; return id + '|' + (s.current || 0) + '|' + ((s.script || {}).rev || 0) + '|' + (s.audio_v || 0); }
+        function _xvScriptCell(m, running) {
+            if (m.kind === 'intro' || m.kind === 'end' || m.kind === 'video' || m.kind === 'endcard' || m.new_slide) return '';
+            return '<label onclick="event.stopPropagation()" title="Show what this scene says. You can change the words and have that part read again.">Script'
+                + '<span class="xv-sbox"><input type="checkbox" ' + (_xv.scriptShow ? 'checked ' : '') + 'onchange="xvScriptShow(this.checked)"> show</span></label>';
+        }
+        function xvScriptShow(on) {
+            _xv.scriptShow = !!on;
+            try { localStorage.setItem('xvScriptShow', on ? '1' : ''); } catch (e) {}
+            _xvRenderSlides();
+        }
+        function _xvScriptPanel(m, running) {
+            if (m.kind === 'intro' || m.kind === 'end' || m.kind === 'video' || m.kind === 'endcard' || m.new_slide) return '';
+            const todo = (((_xv.state || {}).script || {}).rebuild || []).indexOf(m.id) >= 0;
+            const stale = todo ? '<div class="xv-swait" onclick="event.stopPropagation()">The words of this scene changed and its picture still shows the old ones. '
+                + '<button class="xv-btn small" type="button" data-id="' + _xvEsc(m.id) + '"' + (running ? ' disabled' : '') + ' onclick="xvScriptRebuild(this.dataset.id)">Make the scene again</button></div>' : '';
+            if (!_xv.scriptShow) return stale;
+            const key = _xvScriptKey(m.id), sc = _xv.scriptCache[key];
+            if (!sc) {
+                _xvScriptLoad(m.id, key);
+                return stale + '<div class="xv-script" onclick="event.stopPropagation()" style="margin:6px 0;color:#94a3b8;font-size:0.9em;">' + _xvEsc(m.spoken || 'Loading the script…') + '</div>';
+            }
+            if (sc.error) return stale + '<div class="xv-script" onclick="event.stopPropagation()" style="margin:6px 0;color:#94a3b8;font-size:0.9em;">' + _xvEsc(sc.error) + '</div>';
+            const draft = _xv.scriptDraft[m.id];
+            const text = draft != null ? draft : sc.text;
+            const changed = draft != null && draft.replace(/\s+/g, ' ').trim() !== sc.text.replace(/\s+/g, ' ').trim();
+            const grey = t => t ? '<span style="color:#64748b;">' + _xvEsc(t) + '</span>' : '';
+            return stale + '<div class="xv-script" onclick="event.stopPropagation()" style="margin:6px 0;padding:8px 10px;border:1px solid rgba(148,163,184,0.25);border-radius:6px;font-size:0.92em;line-height:1.45;">'
+                + '<div style="color:#94a3b8;font-size:0.85em;letter-spacing:0.04em;text-transform:uppercase;margin-bottom:4px;">Script of ' + _xvEsc(m.id) + ' · ' + _xvFmt(sc.start) + '–' + _xvFmt(sc.end) + ' · ' + sc.words + ' words</div>'
+                + (sc.before ? '<div>' + grey('… ' + sc.before) + '</div>' : '')
+                + '<textarea class="xv-input xv-script-text" rows="' + Math.max(2, Math.min(8, Math.ceil(text.length / 70))) + '" style="width:100%;box-sizing:border-box;margin:4px 0;resize:vertical;" data-id="' + _xvEsc(m.id) + '"'
+                + (running ? ' disabled' : '') + ' oninput="_xvScriptTyped(this)" onblur="if (_xv.slidesLater) _xvRenderSlides()">' + _xvEsc(text) + '</textarea>'
+                + (sc.after ? '<div>' + grey(sc.after + ' …') + '</div>' : '')
+                + '<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:6px;">'
+                + '<button class="xv-btn small xv-script-go" type="button" data-id="' + _xvEsc(m.id) + '"' + (running || !changed ? ' disabled' : '') + ' title="ElevenLabs reads the changed sentence again in the narration’s voice (a paid request), and the scene is made again from the new words." onclick="xvScriptReread(this.dataset.id)">Read again and remake this scene</button>'
+                + '<label style="display:inline-flex;align-items:center;gap:4px;color:#94a3b8;" title="Off: only the sound changes; the scene’s picture stays as it is until you make it again."><input type="checkbox" id="xvScriptRemake" ' + (_xv.scriptNoRemake ? '' : 'checked ') + 'onchange="_xv.scriptNoRemake = !this.checked"> remake the picture too (Claude)</label>'
+                + (changed ? '<button class="xv-btn small" type="button" data-id="' + _xvEsc(m.id) + '" onclick="delete _xv.scriptDraft[this.dataset.id]; _xvRenderSlides()">Put the words back</button>' : '')
+                + '</div>'
+                + '<div style="color:#64748b;font-size:0.85em;margin-top:4px;">Change the words in the box. The grey words are the rest of the sentence: they are read again with it, unchanged. The scenes after this one move with the new length.</div>'
+                + '</div>';
+        }
+        function _xvScriptTyped(el) {
+            _xv.scriptDraft[el.dataset.id] = el.value;
+            const sc = _xv.scriptCache[_xvScriptKey(el.dataset.id)];
+            const go = el.closest('.xv-script').querySelector('.xv-script-go');
+            if (go && sc) go.disabled = el.value.replace(/\s+/g, ' ').trim() === sc.text.replace(/\s+/g, ' ').trim() || !el.value.trim();
+        }
+        async function _xvScriptLoad(id, key) {
+            if (_xv.scriptCache[key + '?']) return;
+            _xv.scriptCache[key + '?'] = true;
+            const d = await _xvPost(_xvApi('/script'), { action: 'get', slide: id });
+            _xv.scriptCache[key] = d.success ? d.script : { error: d.error || 'The script of this scene could not be read.' };
+            const typing = document.activeElement;
+            if (typing && typing.classList && typing.classList.contains('xv-script-text')) { _xv.slidesLater = true; return; }
+            _xvRenderSlides();
+        }
+        async function xvScriptReread(id) {
+            const sc = _xv.scriptCache[_xvScriptKey(id)], text = (_xv.scriptDraft[id] || '').replace(/\s+/g, ' ').trim();
+            if (!sc || !text) return;
+            const remake = !_xv.scriptNoRemake;
+            const chars = [sc.before, text, sc.after].filter(Boolean).join(' ').length;
+            if (!confirm('Read this again?\n\nWas: ' + sc.text + '\n\nNow: ' + text + '\n\nElevenLabs reads the sentence again (' + chars + ' characters, a paid request). '
+                + 'The narration gets longer or shorter by the difference, and every scene after this one moves with it.'
+                + (remake ? ' Then Claude makes ' + id + ' again from the new words (a paid request).' : '')
+                + ' ↶ Undo puts the old reading back.')) return;
+            xvPause();
+            const d = await _xvPost(_xvApi('/script'), { action: 'reread', slide: id, text: text });
+            if (!d.success) { _xvStatus('❌ ' + _xvEsc(d.error || 'Could not start.'), '#f87171'); return; }
+            _xv.scriptChain = remake ? id : null;
+            delete _xv.scriptDraft[id];
+            _elLog('📜 Explainer: the script of ' + id + ' changed; ElevenLabs is reading it again (' + chars + ' characters)');
+            _xv.state = Object.assign(_xv.state || {}, d);
+            await xvRefresh();
+        }
+        // The reading is in: make the scene again from its new words (when asked).
+        function _xvScriptDone(result) {
+            const id = _xv.scriptChain;
+            _xv.scriptChain = null;
+            _xv.scriptCache = {};
+            if (id && result && result.slide === id) setTimeout(() => xvScriptRebuild(id, true), 400);
+        }
+        async function xvScriptRebuild(id, chained) {
+            const notes = ((((_xv.state || {}).script || {}).notes) || {})[id];
+            if (!notes) { if (!chained) _xvStatus('This scene already shows its new words.', '#94a3b8'); return; }
+            xvPause();
+            const d = await _xvPost(_xvApi('/revise'), { feedback: notes, scope: 'slides', slides: [id], warnings: {}, replan: false,
+                see: true, build3d: _xvBuild3d() });
+            if (!d.success) { _xvStatus('❌ The new reading is in, but the scene could not be made again: ' + _xvEsc(d.error || '') + ' Press “Make the scene again” on its card.', '#f87171'); return; }
+            _elLog('📜 Explainer: Claude is making ' + id + ' again from its new words');
+            _xv.state = Object.assign(_xv.state || {}, d);
+            await xvRefresh();
         }
         // Click sounds per slide (user, 2026-12-09: "remove the sound effects for this slide" had no control).
         function _xvSfxCell(m, running) {

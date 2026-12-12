@@ -1,0 +1,444 @@
+"""📜 A scene's script: read it, change some words, and have that part read again.
+
+The creator, 2026-12-11: "add the feature of showing the script (check box) for the scene so i
+can read the transcript for that scene AND let me change some of the words and allow me to
+regenerate that audio and the video for that scene with that change."
+
+A scene often holds only part of a sentence, and a voice cannot read half a sentence well. So
+the whole sentence (or sentences) the scene's words sit in is read again, with the scene's new
+words in place, and that reading takes the old one's place in the narration. The new reading has
+its own length: everything after it moves by the difference. Slides, 3D scenes and their beats
+are placed by spoken phrase, so they follow the new word times on their own; what is kept in
+seconds (the presenter clips, a test clip's span) is moved here.
+
+This module holds the parts with no network in them: which words a scene speaks, the text to
+read, the new word list, the project's new state, and the copies that let ↶ Undo put the
+narration back. web_gui.py makes the reading (ElevenLabs) and the new narration file.
+"""
+from __future__ import annotations
+
+import json
+import re
+import shutil
+import subprocess
+import time
+from pathlib import Path
+from typing import Optional
+
+SENT_END_RE = re.compile(r"[.!?…][\"'”’)\]*_]*$")
+MAX_SCENE_CHARS = 1200          # of a scene's new words
+MAX_READ_CHARS = 2500           # of the sentences read again (one ElevenLabs request)
+KEEP_REVS = 6                   # narration copies kept for ↶ Undo (each holds the narration as FLAC)
+FILES = ("narration.m4a", "words.json", "plan.json", "spoken.txt")   # + narration.wav, kept as FLAC
+EDIT_LOG = 30                   # script changes remembered in project.json
+
+
+class ScriptError(ValueError):
+    """A plain message for the page."""
+
+
+def _xv():
+    import explainer_video
+    return explainer_video
+
+
+def _clean(text) -> str:
+    """What the user typed, as one line of spoken words."""
+    t = str(text or "").replace("—", ", ").replace("–", ", ")
+    t = re.sub(r"\*\*|__|[<>\[\]{}]", "", t)
+    return re.sub(r"\s+", " ", t).strip()
+
+
+def _tokens(text: str) -> list:
+    return re.findall(r"[a-z0-9']+", (text or "").lower())
+
+
+def scene_window(project, compiled: dict, sid: str) -> "tuple[float, float]":
+    """The stretch of the narration (seconds, on the narration's own clock) a slide plays over."""
+    import explainer_scenes3d as _s3d
+    sl = next((m for m in compiled.get("slides") or [] if m.get("id") == sid), None)
+    if sl is None:
+        raise ScriptError(f"{sid} is not a scene of this version.")
+    if sl.get("kind") in ("intro", "end", "video") or sl.get("insert") or sl.get("new_slide"):
+        raise ScriptError("This scene plays a clip or its own words, not the narration. Change its words on its card.")
+    if sl.get("voice") == "clip":
+        raise ScriptError("This scene is timed to its clip's words, not the narration.")
+    shift = _s3d._shift_of(sl, compiled)
+    n0, n1 = float(sl["t0"]) - shift, float(sl["t1"]) - shift
+    # A slide comes in a moment before its first word, so the window can catch the last word of the
+    # scene before it: the scene's words start at the phrase it comes in on, and stop at the next one's.
+    tl = project.timeline()
+
+    def first_word(m, t):
+        hit = tl.find(str(m.get("at") or ""), floor=max(0.0, t - 0.2), limit=t + 2.0) if m.get("at") else None
+        return hit[0] if hit else t
+
+    rows = [m for m in compiled.get("slides") or []
+            if m.get("kind") not in ("intro", "end", "video") and not m.get("insert") and not m.get("new_slide")]
+    k = next(i for i, m in enumerate(rows) if m.get("id") == sid)
+    n0 = first_word(sl, n0)
+    if k + 1 < len(rows):
+        nxt = rows[k + 1]
+        n1 = max(n0 + 0.05, first_word(nxt, float(nxt["t0"]) - _s3d._shift_of(nxt, compiled)))
+    return n0, n1
+
+
+def word_range(words: list, n0: float, n1: float) -> "tuple[int, int]":
+    """The words that start in n0..n1: (first index, one past the last)."""
+    idx = [k for k, w in enumerate(words) if n0 - 0.01 <= float(w["start"]) < n1]
+    if not idx:
+        raise ScriptError("No words are spoken in this scene.")
+    return idx[0], idx[-1] + 1
+
+
+def sentence_range(words: list, w0: int, w1: int) -> "tuple[int, int]":
+    """The whole sentences that hold words w0..w1: (first index, one past the last)."""
+    s0 = w0
+    while s0 > 0 and not SENT_END_RE.search(words[s0 - 1].get("text") or ""):
+        s0 -= 1
+    s1 = w1
+    while s1 < len(words) and not SENT_END_RE.search(words[s1 - 1].get("text") or ""):
+        s1 += 1
+    return s0, s1
+
+
+def _join(words: list, a: int, b: int) -> str:
+    return " ".join(str(w.get("text") or "") for w in words[a:b])
+
+
+def scene_script(project, sid: str, compiled: Optional[dict] = None) -> dict:
+    """What a scene says, for its card: its own words, the rest of its sentence before and after
+    them (read again with it, shown grey), and where it is in the narration."""
+    compiled = compiled or project.compile()
+    words = json.loads(project.read("words.json") or "[]")
+    if not words:
+        raise ScriptError("This video's words are not timed yet.")
+    n0, n1 = scene_window(project, compiled, sid)
+    w0, w1 = word_range(words, n0, n1)
+    s0, s1 = sentence_range(words, w0, w1)
+    return {"slide": sid, "text": _join(words, w0, w1), "before": _join(words, s0, w0), "after": _join(words, w1, s1),
+            "w0": w0, "w1": w1, "s0": s0, "s1": s1,
+            "start": round(float(words[w0]["start"]), 2), "end": round(float(words[w1 - 1]["end"]), 2),
+            "words": w1 - w0, "edits": len(project.data.get("script_edits") or []),
+            "rev": int(project.data.get("narration_rev") or 0)}
+
+
+def plan_reread(project, sid: str, new_text: str, compiled: Optional[dict] = None) -> dict:
+    """What a change to a scene's words means: the sentences to read again (`read`), the text
+    around them for the voice's tone, and the word indexes they replace."""
+    new = _clean(new_text)
+    if not new:
+        raise ScriptError("Write the scene's words first. To take a scene out, hide or delete it.")
+    if len(new) > MAX_SCENE_CHARS:
+        raise ScriptError(f"That is {len(new):,} characters; a scene's words go up to {MAX_SCENE_CHARS:,}.")
+    cur = scene_script(project, sid, compiled)
+    if _tokens(new) == _tokens(cur["text"]) and new == _clean(cur["text"]):
+        raise ScriptError("The words are the same as before. Change them first.")
+    words = json.loads(project.read("words.json") or "[]")
+    read = " ".join(x for x in (_clean(cur["before"]), new, _clean(cur["after"])) if x)
+    if len(read) > MAX_READ_CHARS:
+        raise ScriptError(f"The sentences around this scene are {len(read):,} characters, over the "
+                          f"{MAX_READ_CHARS:,} one reading takes. Shorten the words.")
+    prev0 = cur["s0"]
+    for _ in range(2):                                   # two sentences each side, for the voice's tone
+        if prev0 > 0:
+            prev0, _x = sentence_range(words, prev0 - 1, prev0)
+    nxt1 = cur["s1"]
+    for _ in range(2):
+        if nxt1 < len(words):
+            _x, nxt1 = sentence_range(words, nxt1, nxt1 + 1)
+    return {**cur, "new": new, "read": read, "old_read": _join(words, cur["s0"], cur["s1"]),
+            "previous_text": _clean(_join(words, prev0, cur["s0"])), "next_text": _clean(_join(words, cur["s1"], nxt1))}
+
+
+def spread_words(text: str, t0: float, t1: float) -> list:
+    """Word times when the reading could not be timed: spread over t0..t1 by each word's length."""
+    parts = text.split()
+    total = sum(len(p) + 1 for p in parts) or 1
+    out, pos = [], 0
+    span = max(0.05, t1 - t0)
+    for p in parts:
+        a = t0 + span * pos / total
+        pos += len(p) + 1
+        out.append({"text": p, "start": round(a, 3), "end": round(t0 + span * (pos - 0.6) / total, 3)})
+    return out
+
+
+def take_words(text: str, timed: Optional[list], offset: float, length: float) -> list:
+    """The new reading's words on the narration's clock. `timed` are its words from the forced
+    alignment (seconds from the reading's start); when they are missing or do not match the text,
+    the words are spread over the reading."""
+    if timed and len(timed) >= max(1, len(text.split()) // 2):
+        out, last = [], offset
+        for t in timed:
+            word = str(t.get("text") or "").strip()
+            if not word:
+                continue
+            a = min(offset + length, max(last, offset + float(t.get("start") or 0)))
+            b = min(offset + length + 0.05, max(a + 0.02, offset + float(t.get("end") or 0)))
+            out.append({"text": word, "start": round(a, 3), "end": round(b, 3)})
+            last = a
+        if out:
+            return out
+    return spread_words(text, offset + 0.02, offset + max(0.1, length - 0.02))
+
+
+def new_word_list(words: list, s0: int, s1: int, fresh: list, b: float, delta: float) -> list:
+    """The narration's words after the reading took the place of words s0..s1: those before as
+    they were, the reading's own, and those after moved by `delta`."""
+    after = []
+    for w in words[s1:]:
+        after.append({**w, "start": round(float(w["start"]) + delta, 3), "end": round(float(w["end"]) + delta, 3)})
+    out = [dict(w) for w in words[:s0]] + fresh + after
+    for k in range(1, len(out)):                         # (never out of order)
+        if out[k]["start"] < out[k - 1]["start"]:
+            out[k]["start"] = out[k - 1]["start"]
+            out[k]["end"] = max(out[k]["end"], out[k]["start"] + 0.02)
+    return out
+
+
+def shift_host(host: Optional[dict], a: float, b: float, delta: float) -> "tuple[Optional[dict], list]":
+    """The presenter clips after a change at a..b of the narration: one that starts after it moves
+    by `delta`; one that plays over it now speaks other words. Returns (host, the clips that are off)."""
+    if not host or not host.get("parts"):
+        return host, []
+    off, parts = [], []
+    for k, part in enumerate(sorted(host["parts"], key=lambda x: float(x.get("offset") or 0)), 1):
+        t0 = float(part.get("offset") or 0)
+        t1 = t0 + float(part.get("seconds") or 0)
+        q = dict(part)
+        if t0 >= b - 0.05:
+            q["offset"] = round(t0 + delta, 3)
+        elif t1 > a + 0.05:
+            off.append({"n": k, "name": Path(str(part.get("orig") or part.get("file") or "")).name,
+                        "start": round(t0, 2), "end": round(t1, 2)})
+        parts.append(q)
+    return {**host, "parts": parts}, off
+
+
+def opening_words(text: str, like: str = "", least: int = 3, most: int = 6) -> str:
+    """The first words of a scene's new text, as many as its old anchor phrase had."""
+    n = max(least, min(most, len((like or "").split()) or 4))
+    return " ".join(text.split()[:n])
+
+
+_OPEN_TAG_RE = re.compile(r"<section\b[^>]*>")
+
+
+def retag_section(raw: str, phrase: str) -> str:
+    """A slide's markup with its data-at (the words it comes in on) set to `phrase`."""
+    m = _OPEN_TAG_RE.search(raw or "")
+    if not m:
+        return raw
+    tag = m.group(0)
+    safe = phrase.replace('"', "'").replace("<", "").replace(">", "")
+    if re.search(r'\bdata-at="[^"]*"', tag):
+        new = re.sub(r'\bdata-at="[^"]*"', f'data-at="{safe}"', tag, count=1)
+    else:
+        new = tag[:-1] + f' data-at="{safe}">'
+    return raw[:m.start()] + new + raw[m.end():]
+
+
+# ---- copies of the narration, so ↶ Undo and ↷ Redo move it too ------------------------------
+
+def _rev_dir(project, rev: int) -> Path:
+    return project.dir / "narration_edits" / f"r{int(rev):03d}"
+
+
+def _flac(src: Path, dst: Path) -> None:
+    r = subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(src), "-c:a", "flac", str(dst)],
+                       capture_output=True, text=True, timeout=900)
+    if r.returncode != 0:
+        raise RuntimeError(f"ffmpeg: {r.stderr.strip()[-300:]}")
+
+
+def _unflac(src: Path, dst: Path) -> None:
+    tmp = dst.with_name(dst.name + ".part.wav")
+    r = subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(src), "-ar", "48000", "-ac", "2",
+                        "-c:a", "pcm_s16le", str(tmp)], capture_output=True, text=True, timeout=900)
+    if r.returncode != 0:
+        tmp.unlink(missing_ok=True)
+        raise RuntimeError(f"ffmpeg: {r.stderr.strip()[-300:]}")
+    tmp.replace(dst)
+
+
+def keep_copy(project, rev: int) -> None:
+    """Keep the narration as it is now (its sound, word times, plan and text) as copy `rev`."""
+    d = _rev_dir(project, rev)
+    if (d / "meta.json").is_file():
+        return
+    d.mkdir(parents=True, exist_ok=True)
+    wav = project.dir / "narration.wav"
+    if wav.is_file():
+        _flac(wav, d / "narration.flac")
+    for name in FILES:
+        src = project.dir / name
+        if src.is_file():
+            shutil.copy2(src, d / name)
+    (d / "meta.json").write_text(json.dumps({
+        "rev": rev, "audio_seconds": project.data.get("audio_seconds"), "timing": project.data.get("timing"),
+        "loudness": project.data.get("loudness"), "kept": time.time()}), encoding="utf-8")
+
+
+def files_rev(project) -> int:
+    """Which copy the narration files on disk are."""
+    try:
+        return int((project.dir / "narration_edits" / "current").read_text(encoding="utf-8").strip() or 0)
+    except (OSError, ValueError):
+        return 0
+
+
+def _set_files_rev(project, rev: int) -> None:
+    d = project.dir / "narration_edits"
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "current").write_text(str(int(rev)), encoding="utf-8")
+
+
+def prune(project, keep: int = KEEP_REVS) -> None:
+    root = project.dir / "narration_edits"
+    cur = int(project.data.get("narration_rev") or 0)
+    revs = sorted(int(p.name[1:]) for p in root.glob("r[0-9][0-9][0-9]") if p.is_dir())
+    for r in revs[:-keep] if len(revs) > keep else []:
+        if r != cur and r != 0:                          # (the first narration is always kept)
+            shutil.rmtree(_rev_dir(project, r), ignore_errors=True)
+
+
+def sync_files(project) -> bool:
+    """After ↶ Undo or ↷ Redo changed which narration the project means (narration_rev): put that
+    copy's files back. True when files changed."""
+    want = int(project.data.get("narration_rev") or 0)
+    root = project.dir / "narration_edits"
+    if not root.is_dir() or files_rev(project) == want:
+        return False
+    d = _rev_dir(project, want)
+    if not (d / "meta.json").is_file():
+        raise RuntimeError(f"The narration from before that script change is no longer kept (copy {want}).")
+    if (d / "narration.flac").is_file():
+        _unflac(d / "narration.flac", project.dir / "narration.wav")
+    for name in FILES:
+        if (d / name).is_file():
+            shutil.copy2(d / name, project.dir / name)
+    meta = json.loads((d / "meta.json").read_text(encoding="utf-8"))
+    for k in ("audio_seconds", "timing", "loudness"):
+        if meta.get(k) is not None:
+            project.data[k] = meta[k]
+    _set_files_rev(project, want)
+    project._compiled = None
+    return True
+
+
+# ---- the change itself ----------------------------------------------------------------------
+
+def apply(project, plan: dict, *, new_wav: Path, new_m4a: Path, fresh: list, cuts: dict, seconds: float) -> dict:
+    """Put a new reading in the project. `plan` is plan_reread()'s; `new_wav` / `new_m4a` the whole
+    narration with the reading in place; `fresh` the reading's words on the narration's clock;
+    `cuts` where the old reading was cut out (a, b); `seconds` the new narration's length.
+    Returns what changed: {delta, clips_off, version, at}."""
+    xv = _xv()
+    sid = plan["slide"]
+    with project.lock:
+        words = json.loads(project.read("words.json") or "[]")
+        old_seconds = float(project.data.get("audio_seconds") or 0)
+        delta = round(seconds - old_seconds, 3)
+        rev = int(project.data.get("narration_rev") or 0)
+        keep_copy(project, rev)                          # the narration from before, for ↶ Undo
+        _set_files_rev(project, rev)
+        for later in (project.dir / "narration_edits").glob("r[0-9][0-9][0-9]"):
+            if int(later.name[1:]) > rev:                # (copies of changes that were undone: gone for good)
+                shutil.rmtree(later, ignore_errors=True)
+
+        new_words = new_word_list(words, plan["s0"], plan["s1"], fresh, float(cuts["b"]), delta)
+        Path(new_wav).replace(project.dir / "narration.wav")
+        Path(new_m4a).replace(project.dir / "narration.m4a")
+        project.write("words.json", json.dumps(new_words))
+        spoken = project.read("spoken.txt")
+        if spoken and plan["old_read"] in spoken:
+            project.write("spoken.txt", spoken.replace(plan["old_read"], plan["read"], 1))
+
+        # The slide comes in on its first words: they may be new.
+        old_at = ""
+        sections = xv.split_sections(project.composition())
+        for s in sections:
+            if s["id"] == sid:
+                old_at = str((s.get("attrs") or {}).get("data-at") or "")
+        at = old_at
+        if old_at and not _phrase_in(old_at, plan["new"]):
+            at = opening_words(plan["new"], old_at)
+            import hashlib
+            src_of = lambda raw: hashlib.sha1(raw.strip().encode("utf-8")).hexdigest()[:16]      # noqa: E731
+            was_src = next((src_of(s["raw"]) for s in sections if s["id"] == sid), "")
+            sections = [{**s, "raw": retag_section(s["raw"], at)} if s["id"] == sid else s for s in sections]
+            # Its 3D scene is still this section's scene (explainer_scenes3d.scene_sources): it is changed
+            # by the remake, not thrown away as out of date.
+            rec3d = (project.data.get("scenes3d") or {}).get(sid)
+            if isinstance(rec3d, dict) and rec3d.get("src") == was_src:
+                rec3d["src"] = next(src_of(s["raw"]) for s in sections if s["id"] == sid)
+            pl = project.plan()
+            for entry in pl.get("slides") or []:
+                if entry.get("id") == sid:
+                    entry["at"] = at
+            project.write("plan.json", json.dumps(pl, indent=1, ensure_ascii=False))
+            pick = (project.data.get("host_picks") or {}).get(sid)
+            if isinstance(pick, dict) and pick.get("at"):
+                pick["at"] = at
+
+        host, off = shift_host(project.data.get("host"), float(cuts["a"]), float(cuts["b"]), delta)
+        if host is not None:
+            project.data["host"] = host
+        if project.data.get("span"):
+            a0, b0 = (float(x) for x in project.data["span"])
+            project.data["span"] = [round(a0 + (delta if a0 >= cuts["b"] else 0), 3),
+                                    round(b0 + (delta if b0 >= cuts["a"] else 0), 3)]
+        timing = dict(project.data.get("timing") or {})
+        timing.update(words=len(new_words), edits=int(timing.get("edits") or 0) + 1)
+        project.data.update(audio_seconds=round(seconds, 3), timing=timing, narration_rev=rev + 1)
+        log = list(project.data.get("script_edits") or [])
+        log.append({"slide": sid, "was": plan["text"][:600], "now": plan["new"][:600], "at": round(float(cuts["a"]), 2),
+                    "delta": delta, "rev": rev + 1, "when": time.time()})
+        project.data["script_edits"] = log[-EDIT_LOG:]
+        # The scene's picture still shows the old words until it is made again.
+        todo = [x for x in project.data.get("script_rebuild") or [] if x != sid] + [sid]
+        project.data["script_rebuild"] = todo[-40:]
+        project._compiled = None
+        note = f"Script of {sid}: “{plan['text'][:60]}” → “{plan['new'][:60]}”"
+        n = project.add_version(sections, "script", note)        # (saves; one ↶ Undo step)
+        keep_copy(project, rev + 1)                      # the narration from now on, for ↷ Redo
+        _set_files_rev(project, rev + 1)
+        prune(project)
+    return {"delta": delta, "clips_off": off, "version": n, "at": at, "seconds": round(seconds, 3)}
+
+
+def _phrase_in(phrase: str, text: str) -> bool:
+    p, t = _tokens(phrase), _tokens(text)
+    return bool(p) and any(t[i:i + len(p)] == p for i in range(len(t) - len(p) + 1))
+
+
+def rebuilt(project, ids: list) -> None:
+    """These scenes' pictures were made again from the new words."""
+    left = [x for x in project.data.get("script_rebuild") or [] if x not in set(ids)]
+    if left != (project.data.get("script_rebuild") or []):
+        project.data["script_rebuild"] = left
+        project.save()
+
+
+def rebuild_notes(plan_or_edit: dict) -> str:
+    """The notes Claude gets to make a scene again after its words changed."""
+    was = plan_or_edit.get("text") or plan_or_edit.get("was") or ""
+    now = plan_or_edit.get("new") or plan_or_edit.get("now") or ""
+    return ("The narration of this scene was changed and read again. It said: \"" + was + "\". It now says: \""
+            + now + "\". Make the scene match the new words: change what it shows and the words on screen where "
+            "the meaning changed, take every timing phrase (data-at, at) from the new words exactly, and keep "
+            "everything that still fits (the layout, the look, the things that are still spoken of).")
+
+
+def state(project) -> dict:
+    """For the page."""
+    edits = project.data.get("script_edits") or []
+    todo = list(project.data.get("script_rebuild") or [])
+    notes = {}
+    for e in edits:                                      # (the last change of each scene still to be made again)
+        if e.get("slide") in todo:
+            notes[e["slide"]] = rebuild_notes(e)
+    return {"edits": len(edits), "rebuild": todo, "notes": notes, "note": project.data.get("narration_note") or "",
+            "rev": int(project.data.get("narration_rev") or 0),
+            "last": ({k: edits[-1].get(k) for k in ("slide", "was", "now", "delta")} if edits else None)}

@@ -11178,7 +11178,7 @@ UNDO_NAMES = {"scenes3d": "3D scenes", "scenes3d_pick": "scene type", "scenes3d_
               "bookends": "intro and end", "end_card": "end card", "film_look": "look", "visual_style": "style",
               "transition_mode": "transitions", "span": "test span", "subscribe_off": "subscribe slide",
               "sfx": "click sounds", "notes": "notes", "answers": "answers"}
-UNDO_JOBS = {"revise": "Revise with Claude", "scenes3d": "3D scenes", "build": "Build", "extend": "Extend",
+UNDO_JOBS = {"reread": "Script change", "revise": "Revise with Claude", "scenes3d": "3D scenes", "build": "Build", "extend": "Extend",
              "take": "New take", "demo": "Demo", "clipscene": "Scene from clip"}
 
 
@@ -11363,6 +11363,12 @@ class Project:
             for k in [k for k in self.data if k not in UNDO_SKIP and k not in snap]:
                 del self.data[k]
             self.data.update(snap)
+            # 📜 A script change read part of the narration again: its files go back (or forth) with it.
+            try:
+                import explainer_reread as _rr
+                _rr.sync_files(self)
+            except Exception as e:  # noqa: BLE001 - the step is still taken; the page says what is missing
+                self.data["narration_note"] = str(e)[:200]
             # Its files: back where they were (undo), or away again (redo).
             for f in step.get("trash") or []:
                 here, kept = self.dir / str(f.get("rel") or "-"), self.dir / "undo" / "trash" / str(f.get("as") or "-")
