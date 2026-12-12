@@ -725,6 +725,20 @@ def _literalize_grok_prompts(text: Optional[str]) -> Optional[str]:
         return text
 
 
+# Why the last Pro run gave no script, in plain words (shown on the page in place of a guess).
+# The creator, 2026-12-12, on the cloud app: "Pro single-pass writer returned no/short output (check
+# ANTHROPIC_API_KEY...)" after a 7 minute run whose key was fine: the reason was never recorded.
+LAST_FAILURE = ""
+PRO_SHORT_CHARS = 800            # less text than this is not a script
+PRO_RETRY_EFFORT = "medium"      # the second try when thinking used up the output budget
+
+
+def _failure(reason: str) -> None:
+    global LAST_FAILURE
+    LAST_FAILURE = reason
+    print(f"   ❌ Pro writer: {reason}", flush=True)
+
+
 def write_pro_script(title: str, brief: str = "",
                      model: str = PRO_WRITER_MODEL,
                      effort: str = PRO_WRITER_EFFORT,
@@ -741,14 +755,16 @@ def write_pro_script(title: str, brief: str = "",
     (required for large max_tokens) and degrades to a plain request if the model
     rejects effort/thinking.
     """
+    global LAST_FAILURE
+    LAST_FAILURE = ""
     api_key = (os.getenv("ANTHROPIC_API_KEY") or "").strip()
     if not api_key:
-        print("   ⚠️ Pro writer unavailable: ANTHROPIC_API_KEY not set")
+        _failure("the Anthropic API key is not set (🔑 API Keys)")
         return None
     try:
         import anthropic
     except ImportError:
-        print("   ⚠️ Pro writer unavailable: anthropic SDK not installed")
+        _failure("the anthropic SDK is not installed")
         return None
 
     user = build_pro_user_message(title, brief, quotes, hook_words=hook_words, hook=hook, direct=True)
@@ -777,8 +793,15 @@ def write_pro_script(title: str, brief: str = "",
         txt = "".join(
             b.text for b in msg.content if getattr(b, "type", None) == "text"
         ).strip()
-        return txt or "".join(acc).strip()
+        txt = txt or "".join(acc).strip()
+        # How the call ended, always in the log: a run with no script must say why.
+        last["stop"] = str(getattr(msg, "stop_reason", "") or "")
+        last["out"] = int(getattr(getattr(msg, "usage", None), "output_tokens", 0) or 0)
+        print(f"   🅿️ Pro writer ended: stop={last['stop'] or '?'}, {last['out']:,} output tokens "
+              f"(limit {max_tokens:,}), {len(txt):,} characters of script", flush=True)
+        return txt
 
+    last = {"stop": "", "out": 0}
     try:
         print(f"   🅿️ Pro writer: {model} (effort={effort}) streaming…")
         try:
@@ -788,8 +811,21 @@ def write_pro_script(title: str, brief: str = "",
             print(f"   ⚠️ Pro writer: effort/thinking rejected "
                   f"({str(_be)[:80]}); retrying plain")
             text = _stream()
+        if len(text) < PRO_SHORT_CHARS and last["stop"] == "max_tokens" and effort != PRO_RETRY_EFFORT:
+            # The thinking used the whole output budget and no script was written: once more with
+            # less thinking, which leaves the budget for the script.
+            print(f"   ⚠️ Pro writer: the thinking used the whole output budget ({last['out']:,} tokens) "
+                  f"and no script was written; trying again at effort={PRO_RETRY_EFFORT}", flush=True)
+            text = _stream(output_config={"effort": PRO_RETRY_EFFORT}, thinking={"type": "adaptive"})
     except Exception as e:
-        print(f"   ❌ Pro writer failed: {e}")
+        _failure(f"the call to Claude failed: {str(e)[:300]}")
+        return None
+    if len(text) < PRO_SHORT_CHARS:
+        _failure({"max_tokens": f"Claude used its whole output budget ({last['out']:,} tokens) on thinking and wrote "
+                                "no script, twice. Run it again; a shorter brief helps.",
+                  "refusal": "Claude declined to write this script (stop reason: refusal). Change the title or brief."
+                  }.get(last["stop"], f"Claude returned {len(text)} characters of script "
+                                      f"(stop reason: {last['stop'] or 'unknown'}, {last['out']:,} output tokens)."))
         return None
 
     if text.startswith("```"):

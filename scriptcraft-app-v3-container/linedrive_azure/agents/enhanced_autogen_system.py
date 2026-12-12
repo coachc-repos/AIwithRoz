@@ -1336,9 +1336,15 @@ class EnhancedAutoGenSystem:
                         "comparison_file": None,
                         "chapter_comparisons": None,
                     }
+                try:        # the writer's own reason (a key that is not set, a failed call, a used-up budget)
+                    from linedrive_azure.agents import pro_script_writer as _psw
+                    _why = (_psw.LAST_FAILURE or "") if pro_writer != "agent" else ""
+                except Exception:  # noqa: BLE001
+                    _why = ""
                 return {
                     "success": False,
-                    "error": "Pro single-pass writer returned no/short output "
+                    "error": ("The Pro writer gave no script: " + _why) if _why else
+                             "Pro single-pass writer returned no/short output "
                              "(check ANTHROPIC_API_KEY and the claude-opus-5-5 "
                              "model alias).",
                 }
