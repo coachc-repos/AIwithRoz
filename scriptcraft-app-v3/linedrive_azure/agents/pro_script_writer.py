@@ -731,6 +731,11 @@ def _literalize_grok_prompts(text: Optional[str]) -> Optional[str]:
 LAST_FAILURE = ""
 PRO_SHORT_CHARS = 800            # less text than this is not a script
 PRO_RETRY_EFFORT = "medium"      # the second try when thinking used up the output budget
+# Thinking and the script share one output budget. At effort high, with the fact sheet and the
+# point rules, the thinking alone took about 45,000 tokens: a 48,000 budget left a script cut off
+# after chapter 1 (the creator, 2026-12-12: "only one chapter, the first chapter, was returned").
+# The model allows 128,000.
+PRO_MAX_TOKENS = int(os.environ.get("SCRIPTCRAFT_PRO_MAX_TOKENS") or 96000)
 
 
 def _failure(reason: str) -> None:
@@ -742,7 +747,7 @@ def _failure(reason: str) -> None:
 def write_pro_script(title: str, brief: str = "",
                      model: str = PRO_WRITER_MODEL,
                      effort: str = PRO_WRITER_EFFORT,
-                     max_tokens: int = 48000,
+                     max_tokens: int = PRO_MAX_TOKENS,
                      timeout: float = 600.0,
                      quotes: Optional[list] = None,
                      hook_words=None,
@@ -811,18 +816,21 @@ def write_pro_script(title: str, brief: str = "",
             print(f"   ⚠️ Pro writer: effort/thinking rejected "
                   f"({str(_be)[:80]}); retrying plain")
             text = _stream()
-        if len(text) < PRO_SHORT_CHARS and last["stop"] == "max_tokens" and effort != PRO_RETRY_EFFORT:
-            # The thinking used the whole output budget and no script was written: once more with
-            # less thinking, which leaves the budget for the script.
-            print(f"   ⚠️ Pro writer: the thinking used the whole output budget ({last['out']:,} tokens) "
-                  f"and no script was written; trying again at effort={PRO_RETRY_EFFORT}", flush=True)
+        if last["stop"] == "max_tokens" and effort != PRO_RETRY_EFFORT:
+            # The output budget ran out: the script is missing or cut off part way (a cut-off script
+            # is never handed back as a finished one). Once more with less thinking, which leaves
+            # the budget for the script.
+            print(f"   ⚠️ Pro writer: the output budget ran out ({last['out']:,} tokens, most of it thinking) "
+                  f"and the script is {'missing' if len(text) < PRO_SHORT_CHARS else 'cut off part way'}; "
+                  f"writing it again at effort={PRO_RETRY_EFFORT}", flush=True)
             text = _stream(output_config={"effort": PRO_RETRY_EFFORT}, thinking={"type": "adaptive"})
     except Exception as e:
         _failure(f"the call to Claude failed: {str(e)[:300]}")
         return None
-    if len(text) < PRO_SHORT_CHARS:
-        _failure({"max_tokens": f"Claude used its whole output budget ({last['out']:,} tokens) on thinking and wrote "
-                                "no script, twice. Run it again; a shorter brief helps.",
+    if len(text) < PRO_SHORT_CHARS or last["stop"] == "max_tokens":
+        _failure({"max_tokens": f"Claude used its whole output budget ({last['out']:,} tokens), most of it on thinking, "
+                                "and the script was missing or cut off part way, twice. Run it again; a shorter "
+                                "brief helps.",
                   "refusal": "Claude declined to write this script (stop reason: refusal). Change the title or brief."
                   }.get(last["stop"], f"Claude returned {len(text)} characters of script "
                                       f"(stop reason: {last['stop'] or 'unknown'}, {last['out']:,} output tokens)."))

@@ -569,7 +569,7 @@ in `../agent_instructions/Script-Writer-Pro-Agent.md`. Regenerate the copy with
 offline check fails when the two differ. The app sends the same user message
 as the classic writer, golden reference included. The agent runs
 `claude-opus-5-5` through the Foundry Responses path with reasoning effort
-"high" and 48,000 max tokens.
+"high" and 96,000 max tokens.
 
 - **Reasoning effort works on the Responses path.** On a short prompt, effort
   low, default, and high gave 170, 257, and 312 output tokens.

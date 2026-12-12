@@ -10,7 +10,7 @@ compared side by side in the v3 GUI:
   two identical).
 - Request: the app sends the same user message as the classic writer (title,
   brief, and the golden reference), built by pro_script_writer.build_pro_user_message.
-- Model settings: claude-opus-5-5, reasoning effort "high", 48,000 max tokens.
+- Model settings: claude-opus-5-5, reasoning effort "high", 96,000 max tokens (thinking and the script share it; 48,000 cut scripts off, 2026-12-12).
   The classic writer asks Anthropic for effort "high" with adaptive thinking.
 
 Two Foundry endpoints can serve it; MAF_PRO_PATH picks one at build time:
@@ -39,7 +39,7 @@ from agents._common import CLAUDE_MODEL, FoundryClaudeChatClient, load_instructi
 from observability import PROJECT_ENDPOINT, make_credential
 
 AGENT_NAME = "Script-Writer-Pro-Agent"
-MAX_TOKENS = int(os.environ.get("MAF_PRO_MAX_TOKENS", "48000"))
+MAX_TOKENS = int(os.environ.get("MAF_PRO_MAX_TOKENS", "96000"))
 EFFORT = os.environ.get("MAF_PRO_EFFORT", "high")
 PRO_PATH = os.environ.get("MAF_PRO_PATH", "anthropic").strip().lower()
 FOUNDRY_RESOURCE = os.environ.get("MAF_FOUNDRY_RESOURCE", "Linedrive-ai-foundry")

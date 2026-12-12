@@ -2156,7 +2156,7 @@ async def process_script_creation(session_id, topic, audience, tone,
                       f"(format: {script_format})")
 
             # Run the workflow with timeout to prevent hanging
-            print("🚀 Starting script workflow with 20-minute timeout...")
+            print("🚀 Starting script workflow with 30-minute timeout...")
 
             # DEBUG: Add detailed logging for hang investigation
             print("🔍 DEBUG: About to call async workflow method")
@@ -2247,8 +2247,9 @@ async def process_script_creation(session_id, topic, audience, tone,
                         pro_facts=_pro_facts,
                         hook_words=checkboxes.get("hook_words") or None,
                     ),
-                    # 20 minutes - accounts for Script Writer (~5min) + Script Review (~12min)
-                    timeout=1200
+                    # 30 minutes: Script Writer + Script Review, or a Pro script written a second
+                    # time after its first try ran out of output budget (2026-12-12)
+                    timeout=1800
                 )
                 print("🔍 DEBUG: Async workflow completed successfully")
                 if isinstance(result, dict) and result.get("hook_generated"):
