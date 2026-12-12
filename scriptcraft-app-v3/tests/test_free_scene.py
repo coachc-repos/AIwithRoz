@@ -171,7 +171,7 @@ def check_refused() -> None:
         refused(GOOD, "too heavy")
     finally:
         fs.TRI_MAX = keep_max
-    assert fs.TRI_MAX == 400_000 and fs.FRAME_S_MAX == 4.0
+    assert fs.TRI_MAX == 900_000 and fs.FRAME_S_MAX == 4.0
     # A loop that never ends (written so the lint does not see it) is stopped by the clock.
     r = refused("S.sky('day');\nvar i = 0; while (i < 1) { i = i * 1; }", "did not finish drawing", timeout=12.0)
     assert r["stage"] == "run"
@@ -230,8 +230,25 @@ def check_writer() -> None:
     rich_words = fs.RICH_WORDS.split()
     rich = fs.check_scene(fs.RICH_CODE, {"t0": 10.0, "t1": 18.0, "words": [[w, round(0.3 + i * 0.5, 2)] for i, w in enumerate(rich_words)]},
                           sid="s77", at=(0.55,))
-    assert rich["ok"] and rich["stats"]["misses"] == [] and 100_000 < rich["stats"]["tris"] < fs.TRI_MAX, {k: v for k, v in rich.items() if k != "stills"}
+    assert rich["ok"] and rich["stats"]["misses"] == [] and 20_000 < rich["stats"]["tris"] < fs.TRI_MAX, {k: v for k, v in rich.items() if k != "stills"}
     assert fs._spread(rich["stills"][0]) > 20
+
+    # Real models (user, 2026-12-11: "basic models of people (which makes no sense since we already had meshy
+    # models for people), the sizes are not right, the colors are washed out"): the library is offered by key,
+    # a program that names a key gets that mesh, an unknown key is refused, and the picture is graded.
+    for want in ("REAL MODELS FIRST", "TRUE SIZES, IN METRES", "COLOUR WITH DEPTH", "S.model('key'", "S.crowd('key'", "S.hasModel('key')"):
+        assert want in guide, want
+    cat = [{"key": "a-lab-leader-in-a-dark-suit", "name": "a lab leader in a dark suit", "person": True, "meters": 1.76},
+           {"key": "a-glass-office-tower", "name": "a glass office tower", "person": False, "meters": 150.0}]
+    text = fs.catalog_text(cat)
+    assert "- 'a-lab-leader-in-a-dark-suit': a lab leader in a dark suit [PERSON] (1.76 m tall)" in text and "(150 m)" in text
+    assert fs.used_models("S.model('a-glass-office-tower', {at: [0, 0, 0]}); S.model('not-in-it');", cat) == ["a-glass-office-tower"]
+    assert fs.with_models({"t0": 0}, "S.box(1, 1, 1);", cat) == {"t0": 0}
+    assert "The MODEL LIBRARY" not in fs.catalog_text([]) and "empty" in fs.catalog_text([])
+    bad = fs.check_scene("S.sky('day'); S.ground(); S.model('a-thing-that-is-not-there', {at: [0, 0, 0]}); S.box(2, 2, 2, '#3b6fd1', [3, 0, 0]);"
+                         "S.shot({t: 0, pos: [0, 5, 16], look: [0, 1, 0]});", DATA, sid="s57", at=(0.5,))
+    assert not bad["ok"] and "not in the library: a-thing-that-is-not-there" in bad["error"], bad
+    assert "var GRADE = 'saturate(" in js and "ctx.filter = GRADE;" in js
 
     calls, replies = [], []
     keep = (xv.claude_call, xv._context_blocks)

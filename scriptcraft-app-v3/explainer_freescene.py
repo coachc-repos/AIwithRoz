@@ -30,7 +30,7 @@ from typing import Optional
 
 ASSET_DIR = Path(__file__).resolve().parent / "static" / "explainer"
 CODE_MAX = 40000            # characters of one program (a detailed set is a few hundred lines)
-TRI_MAX = 400_000           # triangles drawn in one frame (the render draws in software: more is minutes a scene)
+TRI_MAX = 900_000           # triangles drawn in one frame (a library model is about 26,000; the slow-frame check still guards the render)
 FRAME_S_MAX = 4.0           # seconds to draw one still in the check: slower than this is too slow to render
 BUILD_MS_MAX = 6000         # a program builds its set in this long, or it is too heavy for a render worker
 CHECK_TIMEOUT = 75.0        # seconds for the whole check (a loop that never ends is stopped here)
@@ -200,6 +200,7 @@ def check_scene(code: str, data: dict, *, sid: str = "scene", at: tuple = (0.06,
         return {"ok": False, "stage": "run", "error": "The scene has no length."}
     work = Path(tempfile.mkdtemp(prefix="free-check-"))
     page = work / "scene.html"
+    data = with_models(data, code)                  # (the library models the program names)
     page.write_text(check_page({sid: {"code": code, "data": data}}), encoding="utf-8")
     times = [t0 + (t1 - t0) * f for f in at]
 
@@ -241,6 +242,11 @@ def check_scene(code: str, data: dict, *, sid: str = "scene", at: tuple = (0.06,
     if not res.get("ok"):
         return res
     stats = res["stats"]
+    unknown = sorted({str(x)[6:] for x in stats.get("misses") or [] if str(x).startswith("model:")})
+    if unknown:
+        return {"ok": False, "stage": "run", "error": "The program asks for models that are not in the library: "
+                + ", ".join(unknown[:6]) + ". Use only keys from THE MODEL LIBRARY, written exactly, or build that "
+                "thing from the kit's shapes."}
     if int(stats.get("tris") or 0) > TRI_MAX:
         return {"ok": False, "stage": "run", "error": f"The scene is too heavy: {int(stats['tris']):,} triangles in a frame "
                 f"(at most {TRI_MAX:,}). Use simpler shapes or fewer copies."}
@@ -319,7 +325,10 @@ Finer things (use these: a set of plain boxes is not good enough)
 - S.lathe([[radius, height], ...], color, at) : anything round, from the bottom up (a bottle, a tower, a dish, a post, a rocket).
 - S.texture(function (g, w, h) { ... }, {w: 512, h: 512, repeat: [4, 4]}) : a surface you draw with a 2D canvas context g (fillRect, arc, lineTo, gradients): bricks, panels, vents, keys, dials, road marks, wood grain, circuit traces. Use it as S.mat(color, {map: tex}); {lights: tex2} makes the bright parts of a second drawing glow (windows, LEDs). Never draw words the viewer must read on it.
 - S.building(w, h, d, color, at, {lit: 0.4, windows: '#9fc3e6', glow: '#ffe2a0'}) : a building with rows of windows, some lit. One mesh: S.rows(S.building(...), {...}) makes a city.
-- S.person([x, y, z], {h: 1.75, color: shirt, legs, skin, hair, turn: radians, pose: 'stand' | 'walk' | 'sit' | 'point'}) : a figure with a head, body, arms and legs. Returns a group. People give a set its scale and its story.
+- S.model('key', {at: [x, y, z], turn: radians}) : a REAL textured 3D model from THE MODEL LIBRARY in the task (people, buildings, devices, documents, vehicles), standing on its base at its true size. {h: metres} sets its height, {size: metres} its longest side. Returns a group (S.pop, S.move, S.bob work on it). A model is about 26,000 triangles: at most 12 in a scene.
+- S.crowd('key' or ['key', ...], [[x, z], ...] or {count: 60, box: [w, d], at: [x, 0, z]}) : a far crowd made of pictures of library models, one upright card each, always turned to the camera. Hundreds cost almost nothing. Use it for any group of more than about eight; put S.model people in front of it.
+- S.hasModel('key') says whether the library has it.
+- S.person([x, y, z], {h: 1.75, color: shirt, legs, skin, hair, turn: radians, pose: 'stand' | 'walk' | 'sit' | 'point'}) : a plain block figure. ONLY when the library has no person at all: it looks like a toy next to a real model.
 - S.tree([x, y, z], {h: 5, kind: 'round' | 'pine', color})   S.rack([x, y, z], {h: 2.1, leds: '#39d98a'}) : a server rack with rows of small lights (S.rows makes a hall of them).
 - S.arrow([x, y, z], [x, y, z], color, {r: 0.1}) : a thick arrow from one point to another (a flow, a direction).
 - S.light(color, [x, y, z], {power: 40, reach: 18, bulb: 0.15}) : a lamp in the scene (a street light, a screen's glow, a doorway). At most six; `bulb` shows the lamp itself.
@@ -333,14 +342,17 @@ RULES = """RULES
 4. Every number and every name on screen is in the scene's words or in its slide. Never make one up, never write a sentence on screen, never cut a phrase short. At most three plates and four labels.
 5. Two to four camera keys. Keep what the words are about inside the picture at every moment, and plates clear of each other and of the things. Slow moves; end on a shot that holds for at least a second.
 6. The program is plain JavaScript, the body of `function (S, THREE, Math)`. No import, no document or window, no timers, no clock, no network: draw everything from t. Do not write `function` wrappers around the whole program.
-7. Its budget: under 300,000 triangles and 32,000 characters, built with loops and small helper functions of your own. S.rows(..., {shadows: false}) for very large grids; at most six S.light.
+7. Its budget: under 600,000 triangles (a library model is about 26,000) and 32,000 characters, built with loops and small helper functions of your own. S.rows(..., {shadows: false}) for very large grids; at most six S.light.
 THE BAR: A SET A FILM CREW BUILT, NOT A DIAGRAM (the creator, 2026-12-11: the free scenes need to be "MUCH more detailed with high fidelity and creativity")
 - IDEA FIRST. Before you write, think of three different pictures for these words and take the one a viewer would remember: a real place with something happening in it, a surprising scale, a cut-away, a moment caught in the middle. The first idea that comes (a row of blocks, a bar chart in 3D, a logo on a pedestal) is the one every other video has. The picture still shows the real thing the words are about.
 - BUILD THE HERO FROM PARTS. The thing the words are about is made of at least 25 parts with the right proportions: a server is a frame, drawers, handles, vents, lights and cables, not a box; a desk has legs, a monitor on a stand, a keyboard, a mug, a lamp. Use S.rbox, S.lathe, S.extrude and S.texture. Nothing a viewer looks at is a bare S.box.
 - THREE DEPTHS. Something near the camera (a railing, a lamp post, a plant, a person's shoulder), the hero in the middle, and a far background that says where this is (a skyline, a hall of racks, hills, a wall with windows). Use {haze} on the sky so the far things fade.
 - SURFACES. Every large surface has a drawn texture or a material with gloss or metal: paving, floor tiles, wall panels, screens with a drawn interface, window grids. No large flat single-colour faces.
 - LIGHT WITH A MOOD. Pick the hour and the mood the words have (a low warm sun, a dusk city, a dark hall lit by screens) and light for it: S.sun from the side for long shadows, two to six S.light lamps where light would really be, glow on what is lit.
-- PEOPLE AND SCALE. When the words are about people, companies, workers, viewers or customers, put figures in the set doing the thing (S.person with poses, turned to what they look at). A crowd is 15 or more.
+- REAL MODELS FIRST. Before you build a thing from shapes, look in THE MODEL LIBRARY: a person, a building, a device, a document or a vehicle that is there is ALWAYS stood as S.model (it is a real textured model; anything you build from boxes looks like a toy beside it). People are S.model for the few the story is about and S.crowd for a group; never S.person when the library has people. Build from shapes only what the library does not have (the ground, the architecture of the place, furniture, signs), and build it as carefully as the models beside it.
+- TRUE SIZES, IN METRES. Everything is at its real size, measured against a person of 1.75 m: a door 2.1 high, a desk 0.75 high, a car 4.5 long and 1.5 high, one storey 3.2, a street lane 3.5 wide, a running lane 1.22 wide, a stadium stand 20 to 40 high, an office tower 100 to 200. A library model already has its true size: do not pass {h} or {size} unless the task says its size is not set. Nothing the story is about is smaller than a tenth of the picture's height in the shot that shows it; nobody is a giant or a doll next to the set.
+- PEOPLE AND THE STORY. When the words are about people, companies, workers, viewers or customers, people are in the set doing the thing, turned to what they look at.
+- COLOUR WITH DEPTH. Deep, saturated colours on the things the story is about and a darker or quieter set behind them, so they stand out. No pale pastel floors, no large near-white surfaces, no grey-on-grey: a night scene has black shadows and bright pools of light, a day scene a strong blue sky and warm sunlit sides. At most six S.light and none stronger than power 40, or the picture washes out.
 - IT LIVES. Besides the things that come up on their words, at least three things move the whole time: lights blink, a fan spins, people walk (S.move), dust drifts, a screen changes, a crane turns. The camera always moves a little.
 - A PALETTE. Two or three main colours and one accent that is kept for the thing the words are about.
 - Use the room you have: a good scene is 150 to 400 lines."""
@@ -369,8 +381,8 @@ S.shot(
 
 
 RICH_WORDS = "Five labs get the briefings. Every other lab starts behind and competes without it."
-RICH_IDEA = ("Dusk outside a briefing hall: five people in colour go in through five lit doors, a grey crowd waits "
-             "behind a rope, the city's lit towers behind.")
+RICH_IDEA = ("Dusk outside a briefing hall: five real people (library models) stand at five lit doors, a crowd of real "
+             "people waits behind a rope, the city's lit towers behind.")
 RICH_CODE = """S.sky('dusk', { haze: 260 });
 S.sun({ from: [-40, 26, 30], reach: 70, power: 1.7 });
 var paving = S.texture(function (g, w, h) {
@@ -394,7 +406,8 @@ for (var i = 0; i < 5; i++) {
   var x = (i - 2) * 5.6;
   S.rbox(2.6, 4.2, 0.4, S.mat('#ffd98a', { glow: '#ffc04d', glowPower: 1.5 }), [x, 0.9, 6.3], { parent: hall, r: 0.12 });
   S.light('#ffc56b', [x, 3, -2.2], { power: 30, reach: 14 });
-  var who = S.person([x, 0, -1.5], { color: ['#3f6fb5', '#b5523f', '#3f9c6b', '#8a5fb8', '#c79a2e'][i], pose: i % 2 ? 'stand' : 'walk', turn: Math.PI });
+  var HERO = ['a-lab-leader-in-a-dark-suit', 'an-investor-in-a-navy-suit-holding-a-leather-briefcase', 'a-researcher-in-a-white-lab-coat', 'a-manager-in-a-grey-suit-holding-a-tablet', 'an-analyst-in-a-blue-shirt'];
+  var who = S.hasModel(HERO[i]) ? S.model(HERO[i], { at: [x, 0.9, 7.6], turn: Math.PI }) : S.person([x, 0.9, 7.6], { color: '#3f6fb5', turn: Math.PI });
   S.pop(who, 0.3 + i * 0.25, 0.5);
 }
 // The steps and the rope line.
@@ -403,11 +416,15 @@ for (var p = -5; p <= 5; p++) {
   S.lathe([[0.18, 0], [0.2, 0.05], [0.05, 0.1], [0.04, 1.0], [0.09, 1.05], [0.0, 1.12]], S.mat('#d2b25a', { metal: 0.9, gloss: 0.8 }), [p * 3.2, 0, 4.2]);
 }
 S.tube([[-16, 0.9, 4.2], [-8, 0.72, 4.2], [0, 0.9, 4.2], [8, 0.72, 4.2], [16, 0.9, 4.2]], 0.045, '#8c1f2c');
-// The others: a crowd outside the rope, in grey.
-var crowd = [];
-for (var c = 0; c < 26; c++) {
-  var px = S.rand.range(-17, 17), pz = S.rand.range(6.2, 14);
-  crowd.push(S.person([px, 0, pz], { color: S.rand.pick(['#7b828d', '#666d78', '#8d949e']), legs: '#3b4048', h: S.rand.range(1.6, 1.86), turn: Math.PI + S.rand.range(-0.3, 0.3) }));
+// The others: a crowd outside the rope (pictures of real models), three real people at the front.
+var CROWD = ['screen-audience-1', 'screen-audience-2', 'screen-audience-3', 'screen-audience-5', 'screen-audience-6', 'a-software-engineer-in-a-green-sweater'].filter(S.hasModel);
+if (CROWD.length) {
+  S.crowd(CROWD, { count: 70, box: [36, 9], at: [0, 0, 12] });
+  S.model(CROWD[0], { at: [-3, 0, 17.5], turn: Math.PI });
+  S.model(CROWD[1 % CROWD.length], { at: [2.2, 0, 18.2], turn: Math.PI - 0.3 });
+  S.model(CROWD[2 % CROWD.length], { at: [6, 0, 16.8], turn: Math.PI + 0.2 });
+} else {
+  for (var c = 0; c < 26; c++) S.person([S.rand.range(-17, 17), 0, S.rand.range(6.2, 14)], { color: '#7b828d', turn: Math.PI });
 }
 S.tree([-22, 0, 2], { h: 7 }); S.tree([23, 0, 3], { h: 6, kind: 'pine' }); S.tree([-26, 0, -4], { h: 8 });
 for (var l = -2; l <= 2; l++) { S.cyl(0.07, 5, '#30343b', [l * 11, 0, 5.4], { sides: 12 }); S.light('#fff1d0', [l * 11, 5.1, 5.4], { power: 22, reach: 12, bulb: 0.16 }); }
@@ -425,7 +442,7 @@ LOOK_NOTES = ("LOOK AT YOUR SCENE. The three stills above are your program at it
               "Judge them as a director would, against THE BAR: is the idea one a viewer would remember; is the hero "
               "built from parts; are there three depths; do the surfaces have texture, gloss or metal; is the light a "
               "mood; do people give it scale; is anything empty, flat, too small, cut off, hidden behind a plate, too "
-              "dark or washed out; does the camera end on the thing the words are about. Then return the whole "
+              "dark or washed out; are the people and things real library models where the library has them; is every thing at its true size next to a person; are the colours deep, with the story's things standing out from a quieter set; does the camera end on the thing the words are about. Then return the whole "
               "program again, clearly richer and better composed: add the detail that is missing, fix what the stills "
               "show is wrong, and keep what works. Do not make it simpler.")
 
@@ -450,6 +467,68 @@ def guide() -> str:
             "A WORKED SCENE AT THE BAR (the least a finished scene has: a place, depth, surfaces, light, people, motion)\n"
             f"Words: {RICH_WORDS}\nIdea: {RICH_IDEA}\nProgram:\n{RICH_CODE}\n\n"
             "Answer with the idea (one plain sentence: what the viewer sees) and the program.")
+
+
+# ---------------------------------------------------------------------------
+# Real models in a free scene (user, 2026-12-11, of a scene of stick figures: "basic models of people (which
+# makes no sense since we already had meshy models for people), the sizes are not right, the colors are washed
+# out"). The channel's library of Meshy models (explainer_models3d: every one a textured mesh with its real
+# size) is offered to the scene writer by key; the ones a program names are given to its page.
+# ---------------------------------------------------------------------------
+MODELS_LISTED = 140          # of the library named in the task
+MODELS_PER_SCENE = 14        # different models one scene may stand (each is a few megabytes in the page)
+
+
+def model_catalog() -> list:
+    """[{key, name, person, meters}] of the library's models that have a mesh, people first."""
+    try:
+        import explainer_models3d as m3
+        out = []
+        for row in m3.library():
+            if not row.get("mesh"):
+                continue
+            rec = m3.load(row["name"]) or {}
+            key = str(rec.get("mesh") or row["key"])
+            person = bool(rec.get("person")) or key.startswith("screen-audience")
+            out.append({"key": key, "name": str(row.get("name") or key)[:110], "person": person,
+                        "meters": float(m3.PERSON_METERS if person else (rec.get("meters") or 0) or 0)})
+        return sorted(out, key=lambda r: (not r["person"], r["name"].lower()))[:MODELS_LISTED]
+    except Exception:  # noqa: BLE001 - no library: scenes are built from the kit's own shapes
+        return []
+
+
+def used_models(code: str, catalog: Optional[list] = None) -> list:
+    """The library keys a program names (as a quoted string), in the order of the catalog."""
+    catalog = model_catalog() if catalog is None else catalog
+    quoted = set(re.findall(r"""['"]([a-z0-9][a-z0-9-]{2,120})['"]""", str(code or "")))
+    return [r["key"] for r in catalog if r["key"] in quoted][:MODELS_PER_SCENE]
+
+
+def with_models(data: dict, code: str, catalog: Optional[list] = None) -> dict:
+    """A scene's page data with the meshes of the models its program names."""
+    catalog = model_catalog() if catalog is None else catalog
+    keys = used_models(code, catalog)
+    if not keys:
+        return data
+    import explainer_models3d as m3
+    by = {r["key"]: r for r in catalog}
+    models = {}
+    for k in keys:
+        mesh = m3.mesh_data(k)
+        if mesh:
+            models[k] = {**mesh, "person": by[k]["person"], "meters": by[k]["meters"] or None}
+    return {**data, "models": models} if models else data
+
+
+def catalog_text(catalog: list) -> str:
+    if not catalog:
+        return "THE MODEL LIBRARY: empty. Build everything from the kit's shapes."
+    rows = []
+    for r in catalog:
+        size = f"{r['meters']:g} m" + (" tall" if r["person"] else "") if r["meters"] else "size not set: give {h} or {size}"
+        rows.append(f"- '{r['key']}': {r['name']}" + (" [PERSON]" if r["person"] else "") + f" ({size})")
+    return ("THE MODEL LIBRARY (S.model and S.crowd keys: real textured 3D models, each at its true size). "
+            "Use the key exactly as written.\n" + "\n".join(rows))
 
 
 def scenes_of(data: Optional[dict]) -> dict:
@@ -547,7 +626,8 @@ def scene_request(project, compiled: dict, sid: str) -> dict:
     data = {"t0": round(t0, 3), "t1": round(t1, 3), "words": words,
             "images": {p["key"]: {"src": p["src"], "w": p["w"], "h": p["h"]} for p in pictures}}
     return {"id": str(sid), "kind": m.get("kind") or "slide", "dur": dur, "spoken": spoken, "words": words,
-            "before": before[-400:], "after": after[:400], "markup": markup[:6000], "pictures": pictures, "data": data}
+            "before": before[-400:], "after": after[:400], "markup": markup[:6000], "pictures": pictures, "data": data,
+            "catalog": model_catalog()}
 
 
 def task_text(req: dict, *, notes: str = "", old: Optional[dict] = None, error: str = "") -> str:
@@ -565,6 +645,7 @@ def task_text(req: dict, *, notes: str = "", old: Optional[dict] = None, error: 
     pics = req.get("pictures") or []
     parts += ["THIS SCENE'S PICTURES (S.screen keys): " + ("; ".join(f"'{p['key']}': {p['name']} ({p['w']}x{p['h']})" for p in pics)
                                                           if pics else "none: do not use S.screen with a key."), ""]
+    parts += [catalog_text(req.get("catalog") or []), ""]
     if old and (old.get("code") or "").strip():
         parts += ["THE PROGRAM AS IT IS NOW (" + (old.get("idea") or "no idea line") + "):", old["code"], ""]
     if error:
@@ -737,7 +818,7 @@ def page_parts(project, compiled: dict) -> dict:
             req = scene_request(project, compiled, sid)
         except ValueError:
             continue
-        d = dict(req["data"])
+        d = with_models(dict(req["data"]), rec.get("code") or "", req.get("catalog"))
         box = boxes.get(sid)
         if isinstance(box, (list, tuple)) and len(box) == 4:
             d["box"] = [int(round(float(v))) for v in box]

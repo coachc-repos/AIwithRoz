@@ -19,7 +19,8 @@
     'use strict';
     var T = window.THREE;
     if (!T) return;
-    var REG = {}, DATA = {}, LIVE = {}, FAILED = {}, ORDER = [], PICS = {};
+    var REG = {}, DATA = {}, LIVE = {}, FAILED = {}, ORDER = [], PICS = {}, MPICS = {};
+    var GRADE = 'saturate(1.28) contrast(1.1)';        // laid over every free scene: richer colour, deeper darks
     var canvas = null, renderer = null, pending = 0, shownId = '';
     var W = 1920, H = 1080, VIEW = 1920 / 1080;        // VIEW: the shape of the picture the scene being built plays in
     var FONT = 'Inter, "Helvetica Neue", Arial, sans-serif';
@@ -442,6 +443,142 @@
         S.pulse = function (o, amount, seconds) { anims.push(function (t) { var k = 1 + Math.sin(t / (seconds || 2) * Math.PI * 2) * (amount == null ? 0.04 : amount); if (o.visible && o.scale.x > 0.5) o.scale.setScalar(k); }); return o; };
         S.blink = function (o, seconds, on) { anims.push(function (t) { var p = (t / (seconds || 1)) % 1; o.traverse(function (x) { if (x.material && x.material.emissive) x.material.emissiveIntensity = p < (on == null ? 0.5 : on) ? 1.4 : 0.1; }); }); return o; };
 
+        // ---- real models (user, 2026-12-11, of a scene of stick figures: "basic models of people (which makes no
+        // sense since we already had meshy models for people)"): the channel's library of Meshy models, each a
+        // real textured mesh at its true size. S.model stands one in the scene; S.crowd fills a far crowd with
+        // pictures of them (one flat card each, turned to the camera), so hundreds cost almost nothing.
+        var MODELS = data.models || {}, modelGeo = {}, modelTex = {};
+        function b64u8(str) { var bin = atob(str || ''), n = bin.length, u = new Uint8Array(n); for (var i = 0; i < n; i++) u[i] = bin.charCodeAt(i); return u; }
+        function geoOf(key, i, p, box) {
+            var gid = key + ':' + i;
+            if (modelGeo[gid]) return modelGeo[gid];
+            var n = p.n, k, q = new Int16Array(b64u8(p.pos).buffer), pos = new Float32Array(n * 3);
+            var lo = [box[0], box[1], box[2]], ext = [box[3] - box[0], box[4] - box[1], box[5] - box[2]];
+            for (k = 0; k < n * 3; k++) pos[k] = lo[k % 3] + ((q[k] + 32767) / 65534) * ext[k % 3];
+            var geo = new T.BufferGeometry();
+            geo.setAttribute('position', new T.BufferAttribute(pos, 3));
+            if (p.nrm) { var qn = new Int8Array(b64u8(p.nrm).buffer), nr = new Float32Array(n * 3); for (k = 0; k < n * 3; k++) nr[k] = qn[k] / 127; geo.setAttribute('normal', new T.BufferAttribute(nr, 3)); }
+            if (p.uv && p.uvbox) {
+                var qu = new Uint16Array(b64u8(p.uv).buffer), ub = p.uvbox, uv = new Float32Array(n * 2);
+                for (k = 0; k < n * 2; k++) uv[k] = k % 2 ? ub[1] + (qu[k] / 65535) * (ub[3] - ub[1]) : ub[0] + (qu[k] / 65535) * (ub[2] - ub[0]);
+                geo.setAttribute('uv', new T.BufferAttribute(uv, 2));
+            }
+            var ib = b64u8(p.idx).buffer;
+            geo.setIndex(new T.BufferAttribute(p.i32 ? new Uint32Array(ib) : new Uint16Array(ib), 1));
+            if (!p.nrm) geo.computeVertexNormals();
+            return (modelGeo[gid] = geo);
+        }
+        function texOf(key, i, normal) {
+            var tid = key + ':' + i + (normal ? ':n' : '');
+            if (modelTex[tid]) return modelTex[tid];
+            var pic = ((MPICS[id] || {})[key] || {})[i + (normal ? 'n' : '')];
+            if (!pic) return null;
+            var tex = new T.Texture(pic.el);
+            tex.flipY = false; tex.anisotropy = 8;
+            if (!normal && T.sRGBEncoding) tex.encoding = T.sRGBEncoding;
+            if (pic.ok) tex.needsUpdate = true;
+            else pic.waiting.push(function () { tex.needsUpdate = true; S.__texStamp = (S.__texStamp || 0) + 1; if (window.__xvRepaint) window.__xvRepaint(); });
+            textures.push(tex);
+            return (modelTex[tid] = tex);
+        }
+        function modelBody(key) {                    // the model at its real size, standing on y 0, centred on x and z
+            var m = MODELS[key];
+            if (!m || !m.prims || !m.box) return null;
+            var body = new T.Group(), box = m.box;
+            m.prims.forEach(function (p, i) {
+                var tex = p.tex && p.uv ? texOf(key, i, false) : null, nm = p.nmap && p.uv ? texOf(key, i, true) : null;
+                var mat = new T.MeshStandardMaterial({ color: tex ? 0xffffff : color(p.color || '#cfcfcf'), map: tex, metalness: +p.metal || 0,
+                                                       roughness: p.rough == null ? 0.7 : +p.rough, side: p.two ? T.DoubleSide : T.FrontSide });
+                if (nm) mat.normalMap = nm;
+                mat.envMapIntensity = 0.7 * envK;
+                var mesh = new T.Mesh(geoOf(key, i, p, box), mat);
+                mesh.castShadow = true; mesh.receiveShadow = true;
+                body.add(mesh);
+            });
+            body.__box = box;
+            return body;
+        }
+        function modelScale(m, opts) {               // metres: opts.h (its height), opts.size (its longest side), else its real size
+            var b = m.box, w = b[3] - b[0], h = b[4] - b[1], d = b[5] - b[2], longest = Math.max(w, h, d, 1e-6);
+            if (opts && opts.h) return +opts.h / Math.max(h, 1e-6);
+            if (opts && opts.size) return +opts.size / longest;
+            return (+m.meters || 1.6) / (m.person ? Math.max(h, 1e-6) : longest);
+        }
+        S.models = Object.keys(MODELS);
+        S.hasModel = function (key) { return !!MODELS[key]; };
+        S.model = function (key, opts) {
+            opts = opts || {};
+            var g = S.group(opts.at, opts), m = MODELS[key], body = modelBody(key);
+            if (!body) {                             // not in the library: a plain block stands in, and the check says so
+                S.misses.push('model:' + key);
+                S.rbox(0.5, opts.h || 1.7, 0.35, '#9aa3b2', [0, 0, 0], { parent: g });
+                return g;
+            }
+            var k = modelScale(m, opts), b = m.box;
+            body.scale.setScalar(k);
+            body.position.set(-(b[0] + b[3]) / 2 * k, -b[1] * k, -(b[2] + b[5]) / 2 * k);
+            g.add(body);
+            if (opts.turn) g.rotation.y = +opts.turn;
+            g.__size = [(b[3] - b[0]) * k, (b[4] - b[1]) * k, (b[5] - b[2]) * k];
+            return g;
+        };
+        // A far crowd of real people (or things): pictures of library models, one upright card each, always
+        // turned to the camera. keys: one key or a list; spots: [[x, z], ...] or {count, box: [w, d], at: [x, 0, z]}.
+        S.crowd = function (keys, spots, opts) {
+            opts = opts || {};
+            keys = (Array.isArray(keys) ? keys : [keys]).filter(function (k) { return !!MODELS[k]; });
+            var holder = S.group([0, 0, 0], opts);
+            if (!keys.length) { S.misses.push('model:crowd'); return holder; }
+            if (!Array.isArray(spots)) {
+                var c = spots || {}, n = Math.min(600, Math.max(1, c.count | 0 || 40)), bx = c.box || [20, 10], ca = c.at || [0, 0, 0], r3 = seeded(hashOf(id + ':crowd' + n));
+                spots = [];
+                for (var q = 0; q < n; q++) spots.push([ca[0] + (r3() - 0.5) * bx[0], ca[2] + (r3() - 0.5) * bx[1]]);
+            }
+            var r = ensureRenderer(), cards = [];
+            keys.forEach(function (key, ki) {
+                var m = MODELS[key], body = modelBody(key), b = m.box, k = modelScale(m, opts);
+                var w = Math.max(b[3] - b[0], b[5] - b[2]) * k * 1.08, h = (b[4] - b[1]) * k * 1.04;
+                var rt = new T.WebGLRenderTarget(256, Math.max(64, Math.min(1024, Math.round(256 * h / Math.max(w, 0.01)))));
+                if (T.sRGBEncoding) rt.texture.encoding = T.sRGBEncoding;
+                var sc = new T.Scene(), cam = new T.OrthographicCamera(-w / 2, w / 2, h, 0, 0.1, 50);
+                cam.position.set(0, 0, 20); cam.lookAt(0, 0, 0); cam.position.y = 0; cam.updateProjectionMatrix();
+                sc.add(new T.HemisphereLight(0xffffff, 0x777777, 1.0));
+                var key1 = new T.DirectionalLight(0xffffff, 1.6); key1.position.set(4, 8, 10); sc.add(key1);
+                body.scale.setScalar(k); body.position.set(-(b[0] + b[3]) / 2 * k, -b[1] * k, -(b[2] + b[5]) / 2 * k);
+                body.traverse(function (x) { if (x.material) { x.material = x.material.clone(); x.material.envMapIntensity = 0; } });
+                sc.add(body);
+                var shot = function () {
+                    if (!r) return;
+                    var was = r.getRenderTarget(), col = new T.Color(); r.getClearColor(col); var al = r.getClearAlpha();
+                    r.setRenderTarget(rt); r.setClearColor(0x000000, 0); r.clear(); r.render(sc, cam);
+                    r.setRenderTarget(was); r.setClearColor(col, al);
+                };
+                shot();
+                var mat = new T.MeshBasicMaterial({ map: rt.texture, transparent: true, alphaTest: 0.5, side: T.DoubleSide, toneMapped: true });
+                var mine = spots.filter(function (_s, i) { return i % keys.length === ki; });
+                var geo = new T.PlaneGeometry(w, h); geo.translate(0, h / 2, 0);
+                var inst = new T.InstancedMesh(geo, mat, Math.max(1, mine.length));
+                inst.count = mine.length; inst.frustumCulled = false;
+                holder.add(inst);
+                cards.push({ inst: inst, spots: mine, shot: shot, stamp: -1, sizes: mine.map(function () { return 0.92 + rand() * 0.16; }) });
+                textures.push(rt.texture);
+            });
+            var m4 = new T.Matrix4(), qq = new T.Quaternion(), ee = new T.Euler(), pp = new T.Vector3(), ss = new T.Vector3();
+            anims.push(function () {
+                cards.forEach(function (cd) {
+                    if (cd.stamp !== (S.__texStamp || 0)) { cd.stamp = S.__texStamp || 0; cd.shot(); }      // (its textures came in: take the picture again)
+                    for (var i = 0; i < cd.spots.length; i++) {
+                        var x = cd.spots[i][0], z = cd.spots[i][1];
+                        ee.set(0, Math.atan2(camera.position.x - x, camera.position.z - z), 0); qq.setFromEuler(ee);
+                        pp.set(x, 0, z); ss.setScalar(cd.sizes[i]); m4.compose(pp, qq, ss);
+                        cd.inst.setMatrixAt(i, m4);
+                    }
+                    cd.inst.instanceMatrix.needsUpdate = true;
+                });
+            });
+            return holder;
+        };
+
         // ---- words and pictures (always typeset here)
         function plateTex(big, small, tone) {
             var dark = tone !== 'light';
@@ -673,7 +810,23 @@
         setData: function (map) {
             DATA = map || {};
             ORDER = Object.keys(DATA).sort(function (a, b) { return DATA[a].t0 - DATA[b].t0; });
-            PICS = {};
+            PICS = {}; MPICS = {};
+            ORDER.forEach(function (id) {                       // a scene's models' textures load now too
+                var models = DATA[id].models || {};
+                Object.keys(models).forEach(function (key) {
+                    ((models[key] || {}).prims || []).forEach(function (p, i) {
+                        [['', p.tex], ['n', p.nmap]].forEach(function (pair) {
+                            if (!pair[1] || !p.uv) return;
+                            var pic = { el: new Image(), ok: false, waiting: [] };
+                            pending++;
+                            pic.el.onload = function () { pic.ok = true; pending--; pic.waiting.forEach(function (f) { try { f(); } catch (e) {} }); pic.waiting = []; };
+                            pic.el.onerror = function () { pending--; pic.waiting = []; };
+                            pic.el.src = pair[1];
+                            ((MPICS[id] = MPICS[id] || {})[key] = MPICS[id][key] || {})[i + pair[0]] = pic;
+                        });
+                    });
+                });
+            });
             ORDER.forEach(function (id) {                       // a scene's pictures load now, not at its first frame
                 var imgs = DATA[id].images || {};
                 Object.keys(imgs).forEach(function (key) {
@@ -687,7 +840,7 @@
                 });
             });
         },
-        mount: function (el, w, h) { canvas = el; W = w || 1920; H = h || 1080; VIEW = W / H; return !!ensureRenderer(); },
+        mount: function (el, w, h) { canvas = el; W = w || 1920; H = h || 1080; VIEW = W / H; try { el.style.filter = GRADE; } catch (e) {} return !!ensureRenderer(); },
         has: function (id) { return !!REG[id] && !FAILED[id]; },
         activeAt: activeAt,
         // Draw the free scene that plays at t (the video's clock) on the kit's own canvas and show it.
@@ -707,7 +860,12 @@
             var b = (DATA[id] || {}).box, box = Array.isArray(b) && b.length === 4 && b[2] > 8 && b[3] > 8 ? b : [0, 0, 1920, 1080];
             if (!canvas) canvas = document.createElement('canvas');
             if (!renderAt(t, box[2], box[3], k || 1)) return '';
+            // (user, 2026-12-11: "the colors are washed out": the film tone curve lifts shadows and dulls colour, so
+            // the picture is laid in with more colour and contrast)
+            var keep = ctx.filter;
+            ctx.filter = GRADE;
             ctx.drawImage(canvas, box[0], box[1], box[2], box[3]);
+            ctx.filter = keep || 'none';
             return id;
         },
         pending: function () { return pending; },                   // pictures still loading (the render waits for 0)
