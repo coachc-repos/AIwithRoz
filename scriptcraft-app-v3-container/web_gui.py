@@ -15528,7 +15528,20 @@ def _xv_script_job(proj, cancel, status, *, plan: dict, key: str, voice: dict) -
         if cancel.is_set():
             raise _xv.Cancelled()
         status("save", "Saving the new narration (the scenes after it move with it)…", 0.8)
+        before = proj.compile()
         done = _rr.apply(proj, plan, new_wav=new_wav, new_m4a=new_m4a, fresh=fresh, cuts=cuts, seconds=seconds)
+    # Nothing else may move: every other scene and the presenter's stretches are where they were (or later
+    # by exactly the new length). If not, the change is taken back whole.
+    status("check", "Checking that no other scene moved…", 0.88)
+    try:
+        wrong = _rr.untouched_problems(before, proj.compile(), float(cuts["a"]), float(cuts["b"]), done["delta"])
+    except Exception as e:  # noqa: BLE001
+        wrong = [f"the video could not be put together again ({str(e)[:120]})"]
+    if wrong:
+        proj.undo()
+        _xv_log(f"↩️ Script change on {sid} taken back: {'; '.join(wrong)}", "warning")
+        raise RuntimeError("The change was taken back, because it would have moved other scenes: " + "; ".join(wrong[:3])
+                           + ". Nothing was changed.")
     if (proj.data.get("host") or {}).get("parts"):
         status("presenter", "Moving the presenter's preview copy to the new timing…", 0.92)
         _rr.refresh_proxy(proj, status)

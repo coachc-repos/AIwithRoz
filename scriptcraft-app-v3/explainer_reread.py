@@ -341,6 +341,10 @@ def apply(project, plan: dict, *, new_wav: Path, new_m4a: Path, fresh: list, cut
     xv = _xv()
     sid = plan["slide"]
     with project.lock:
+        try:
+            pin_subscribe(project, project.compile())
+        except Exception:  # noqa: BLE001
+            pass
         words = json.loads(project.read("words.json") or "[]")
         old_seconds = float(project.data.get("audio_seconds") or 0)
         delta = round(seconds - old_seconds, 3)
@@ -387,6 +391,7 @@ def apply(project, plan: dict, *, new_wav: Path, new_m4a: Path, fresh: list, cut
                 pick["at"] = at
 
         host, off = shift_host(project.data.get("host"), float(cuts["a"]), float(cuts["b"]), delta)
+        host = shift_sections(host, float(cuts["b"]), delta)
         if host is not None:
             project.data["host"] = host
         if project.data.get("span"):
@@ -410,6 +415,80 @@ def apply(project, plan: dict, *, new_wav: Path, new_m4a: Path, fresh: list, cut
         _set_files_rev(project, rev + 1)
         prune(project)
     return {"delta": delta, "clips_off": off, "version": n, "at": at, "seconds": round(seconds, 3)}
+
+
+# ---- nothing else may move (user, 2026-12-11: "we need to make sure the presentation clips nor any other
+# scenes are not impacted from me adding / editing script and generating a new slide / scene from it") --------
+
+def scene_times(compiled: dict) -> list:
+    """[(id, start on the video's clock, start on the narration's clock)] of every scene, in playing order."""
+    import explainer_scenes3d as _s3d
+    out = []
+    for m in (compiled or {}).get("slides") or []:
+        try:
+            t0 = float(m["t0"])
+            out.append((str(m.get("id")), t0, t0 - _s3d._shift_of(m, compiled)))
+        except (KeyError, TypeError, ValueError):
+            continue
+    return out
+
+
+def untouched_problems(before: dict, after: dict, a: float, b: float, delta: float, tol: float = 0.12) -> list:
+    """What a script change did to the rest of the video, in words; [] when it did only what it may:
+    every scene is still there in the same order, a scene before the changed sentence starts when it did,
+    a scene after it starts later (or earlier) by exactly the change in length, and the presenter has the
+    same number of stretches. Scenes inside the changed sentence (narration a..b) may move within it."""
+    was, now = scene_times(before), scene_times(after)
+    problems = []
+    if [x[0] for x in was] != [x[0] for x in now]:
+        gone = [i for i in (x[0] for x in was) if i not in {y[0] for y in now}]
+        new = [i for i in (y[0] for y in now) if i not in {x[0] for x in was}]
+        problems.append("the scenes are not the same or not in the same order"
+                        + (f" (gone: {', '.join(gone[:5])})" if gone else "") + (f" (new: {', '.join(new[:5])})" if new else ""))
+        return problems
+    for (sid, w0, n0), (_sid, w1, _n1) in zip(was, now):
+        if a - 0.6 <= n0 <= b + 0.6:
+            continue                                # (inside the sentence that was read again)
+        want = w0 if n0 < a else w0 + delta
+        if abs(w1 - want) > tol:
+            problems.append(f"{sid} would start {w1 - want:+.2f} s away from where it belongs")
+    wins = lambda c: [w for w in (c or {}).get("host_windows") or [] if not w.get("insert")]      # noqa: E731
+    if len(wins(before)) != len(wins(after)):
+        problems.append(f"the presenter would have {len(wins(after))} stretches, not {len(wins(before))}")
+    return problems[:8]
+
+
+def pin_subscribe(project, compiled: dict) -> None:
+    """The subscribe slide sits a quarter of the way in: a narration that got longer would let it jump to
+    another scene, and every scene between would move. It stays after the scene it is after now."""
+    xv = _xv()
+    try:
+        rec = xv.subscribe_record(project.data)
+        if rec is None or not rec.get("auto", True) or xv.subscribe_is_off(project.data):
+            return
+        anchor = xv.subscribe_after(project, compiled.get("slides") or [])
+        if not anchor:
+            return
+        for v in project.data.get("inserts") or []:
+            if isinstance(v, dict) and v.get("id") == rec.get("id"):
+                v["after"], v["auto"] = anchor, False
+    except Exception:  # noqa: BLE001 - the guard below still catches a scene that moved
+        pass
+
+
+def shift_sections(host: Optional[dict], b: float, delta: float) -> Optional[dict]:
+    """The presenter sections the user placed (seconds on the narration): one after the change moves with it."""
+    if not host or not host.get("sections"):
+        return host
+    out = []
+    for x in host["sections"]:
+        try:
+            t0, t1 = float(x["t0"]), float(x["t1"])
+        except (KeyError, TypeError, ValueError):
+            out.append(x)
+            continue
+        out.append({**x, "t0": round(t0 + (delta if t0 >= b - 0.05 else 0), 3), "t1": round(t1 + (delta if t1 >= b - 0.05 else 0), 3)})
+    return {**host, "sections": out}
 
 
 def refresh_proxy(project, status=None) -> bool:

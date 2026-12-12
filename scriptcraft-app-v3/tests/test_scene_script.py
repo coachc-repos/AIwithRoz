@@ -286,6 +286,18 @@ def check_the_page_and_the_routes() -> None:
     gui = (ROOT / APPS[0] / "web_gui.py").read_text(encoding="utf-8")
     assert 'if p is not None and not p.data.get("narration_rev"):' in gui       # a fix of the MP3 does not write over it
     assert 'audio = p.dir / "narration.wav"' in gui                               # presenter clips are cut from its own narration
+    # Nothing else may move (2026-12-11: "make sure the presentation clips nor any other scenes are not impacted").
+    mk = lambda rows, wins=1: {"slides": [{"id": i, "t0": t, "t1": t + 1} for i, t in rows],        # noqa: E731
+                               "host_windows": [{"t0": 0, "t1": 1, "layout": "full"}] * wins, "clock": {"gaps": []}}
+    was = mk([("s01", 0.0), ("s02", 10.0), ("s03", 20.0), ("s04", 30.0)])
+    assert rr.untouched_problems(was, mk([("s01", 0.0), ("s02", 10.0), ("s03", 22.5), ("s04", 32.5)]), 10.0, 14.0, 2.5) == []
+    assert "s04" in rr.untouched_problems(was, mk([("s01", 0.0), ("s02", 10.0), ("s03", 22.5), ("s04", 39.0)]), 10.0, 14.0, 2.5)[0]
+    assert "s01" in rr.untouched_problems(was, mk([("s01", 1.0), ("s02", 10.0), ("s03", 22.5), ("s04", 32.5)]), 10.0, 14.0, 2.5)[0]
+    assert "same order" in rr.untouched_problems(was, mk([("s01", 0.0), ("s03", 10.0), ("s02", 22.5), ("s04", 32.5)]), 10.0, 14.0, 2.5)[0]
+    assert "presenter" in rr.untouched_problems(was, mk([("s01", 0.0), ("s02", 10.0), ("s03", 22.5), ("s04", 32.5)], wins=2), 10.0, 14.0, 2.5)[0]
+    assert rr.shift_sections({"sections": [{"t0": 2.0, "t1": 5.0, "layout": "full"}, {"t0": 20.0, "t1": 25.0, "layout": "left"}]}, 14.0, 2.5)["sections"] \
+        == [{"t0": 2.0, "t1": 5.0, "layout": "full"}, {"t0": 22.5, "t1": 27.5, "layout": "left"}]
+    assert "_rr.untouched_problems(before, proj.compile()" in gui_src and "proj.undo()" in gui_src
     print("ok    the routes refuse before anything is paid for; the page has the Script tick box, the box and the button")
 
 
