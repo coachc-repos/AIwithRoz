@@ -12904,6 +12904,7 @@ def _xv_state(p) -> dict:
                        "seconds": x["seconds"], "w": x["w"], "h": x["h"], "score": x["score"],
                        "drift": x.get("drift"), "upscaled": x.get("upscaled"),
                        "topaz": _xv.topaz_model_of(x["file"])} for x in host["parts"]],
+            "new_slides": _xv.insert_host_clips(p),      # the new slides' own clips (the subscribe slide's)
             "sections": host.get("sections") or [], "coverage": _xv.host_coverage(host),
             "refused": host.get("refused") or [], "notes": host.get("notes") or []}
     plan = p.plan()
@@ -13192,8 +13193,8 @@ def explainer_preview(pid):
         vids = {}
         for x in comp["insert_hosts"]:
             try:
-                rel = Path(x["file"]).resolve().relative_to(p.dir.resolve()).as_posix()
-            except ValueError:
+                rel = Path(x.get("preview") or x["file"]).resolve().relative_to(p.dir.resolve()).as_posix()
+            except ValueError:               # (the clip HeyGen made: a 4K copy is for renders only)
                 continue
             vids[x["id"]] = (f"/api/explainer/{pid}/file?title={urllib.parse.quote(p.data.get('title') or '')}"
                              f"&path={urllib.parse.quote(rel)}")
@@ -16184,15 +16185,17 @@ def explainer_topaz(pid):
     if p is None:
         return jsonify({"success": False, "error": "Project not found."}), 404
     host = p.host()
-    if not host:
+    if not host and not _xv.insert_host_clips(p):
         return jsonify({"success": False, "error": "Add presenter clips first."}), 400
     key = _topaz_key()
     model = data.get("model") if data.get("model") in _xv.TOPAZ_MODELS else _xv.TOPAZ_MODEL
-    todo = _xv.topaz_todo(host, model)
+    # The new slides' presenter clips (the subscribe slide's) are upscaled with the others.
+    todo = (_xv.topaz_todo(host, model) if host else []) + _xv.insert_topaz_todo(p, model)
     quotes = []
     for x in todo:
         info = _xv.probe_video(Path(x["orig"])) or {}
         quotes.append({"name": Path(x["orig"]).name, "seconds": x["seconds"], "height": x.get("h"),
+                       "new_slide": x.get("insert") or "", "role": x.get("role") or "",
                        "redo": _xv.topaz_model_of(x["file"]),
                        **_xv.topaz_quote(x["seconds"], info.get("fps") or HEYGEN_FPS, model)})
     quote = {"clips": quotes, "credits": sum(q["credits"] for q in quotes),
@@ -16371,7 +16374,8 @@ def explainer_heygen_make(pid):
                         "the script folder's voiceover/."}), 400
     model = data.get("model") if data.get("model") in _xv.TOPAZ_MODELS else _xv.TOPAZ_MODEL
     upscale = bool(data.get("upscale"))
-    tq = [_xv.topaz_quote(b - a, HEYGEN_FPS, model) for a, b in spans]
+    tq = [_xv.topaz_quote(b - a, HEYGEN_FPS, model) for a, b in spans] \
+        + [_xv.topaz_quote(n["seconds"] + 1.0, HEYGEN_FPS, model) for n in news]      # they are upscaled too
     quote = {"gaps": gaps, "spans": spans, "new_slides": news, "clips": len(spans) + len(news),
              "seconds": round(sum(b - a for a, b in spans) + sum(n["seconds"] for n in news), 1), "upscale": upscale,
              "model": model, "label": _xv.TOPAZ_MODELS[model]["label"],
@@ -16407,17 +16411,26 @@ def explainer_heygen_make(pid):
     def job(proj, cancel, status):
         res = _xv_make_clips(proj, cancel, status, key=key, avatar=avatar, resolution=resolution, spans=spans,
                              audio=audio, title=title, root=root, topaz_key=tkey, model=model) if spans else {}
-        made, failed = 0, []
+        made, failed, ok_ids = 0, [], []
         for n in news:
             if cancel.is_set():
                 break
             try:
                 _xv_newslide_host_clip(proj, n["id"], key, avatar, resolution, title, root, status, cancel)
                 made += 1
+                ok_ids.append(n["id"])
             except Exception as e:  # noqa: BLE001 - the others are still made
                 failed.append(f"{n['id']}: {_redact_secret(str(e), key)[:120]}")
         if news:
             extra = f"{made} of {len(news)} new-slide presenter clip(s) made." + (f" Not made: {'; '.join(failed)}." if failed else "")
+            if tkey and ok_ids and not cancel.is_set():      # upscaled like the other clips of this run
+                try:
+                    r = _xv.presenter_topaz(proj, tkey, root, status, cancel, _xv_log, model=model, insert_ids=ok_ids)
+                    extra += " " + r["message"] + "."
+                except _xv.Cancelled:
+                    raise
+                except Exception as e:  # noqa: BLE001 - the clips are made; the upscale can be pressed again
+                    extra += f" Their 4K upscale failed: {_redact_secret(str(e), tkey)[:160]}."
             res = {**(res or {}), "message": (str((res or {}).get("message") or "") + " " + extra).strip()}
         return res
 

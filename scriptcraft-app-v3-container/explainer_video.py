@@ -5979,7 +5979,8 @@ def apply_bookends(compiled: dict, *, intro: Optional[dict] = None, end: Optiona
         windows.append({"t0": round(g["wall0"], 3), "t1": round(g["wall1"], 3), "layout": host["layout"],
                         **({"frame": host["frame"]} if host.get("frame") else {}),
                         "narr_lag": round(at - base, 3), "insert": h["id"]})
-        ins_hosts.append({"id": h["id"], "file": host["file"], "base": base, "seconds": host["seconds"],
+        ins_hosts.append({"id": h["id"], "file": host["file"], "preview": host.get("preview") or host["file"],
+                          "base": base, "seconds": host["seconds"],
                           "w": host["w"], "h": host["h"], "at": at,
                           "t0": round(g["wall0"], 3), "t1": round(g["wall1"], 3)})
     compiled["insert_hosts"] = ins_hosts
@@ -7129,7 +7130,10 @@ def insert_host_ready(project: "Project", rec: dict) -> Optional[dict]:
     path = project.dir / host["file"]
     if not path.is_file() or abs(float(host.get("voice_made") or 0) - float(talk.get("made") or -1)) > 0.001:
         return None
+    orig = project.dir / host["orig"] if host.get("orig") else path
     return {"layout": host["layout"], "frame": host.get("frame") or "", "file": str(path),
+            # (a 4K copy is for renders; the preview plays the clip HeyGen made)
+            "preview": str(orig if orig.is_file() else path),
             "seconds": float(host.get("seconds") or 0), "w": int(host.get("w") or 1920), "h": int(host.get("h") or 1080)}
 
 
@@ -7194,7 +7198,8 @@ def insert_set_host_clip(project: "Project", iid: str, clip: Path) -> dict:
         if rec is None or rec.get("kind") != "slide":
             raise InsertError("That new slide is no longer there.")
         old.update(rec.get("host") or {})
-        rec["host"] = {**old, "file": dest_rel, "seconds": round(media_seconds(dest), 3), "w": w, "h": h,
+        rec["host"] = {**{k: v for k, v in old.items() if k != "orig"},
+                       "file": dest_rel, "seconds": round(media_seconds(dest), 3), "w": w, "h": h,
                        "voice_made": float((rec.get("talk") or {}).get("made") or 0), "made": time.time()}
         return dict(rec)
     try:
@@ -7202,9 +7207,76 @@ def insert_set_host_clip(project: "Project", iid: str, clip: Path) -> dict:
     except InsertError:
         _unlink_rel(project, dest_rel)
         raise
-    if old.get("file") and old["file"] != dest_rel:
-        _unlink_rel(project, old["file"])
+    for gone in {old.get("file"), old.get("orig")} - {None, "", dest_rel}:      # the old clip and its 4K copy
+        _unlink_rel(project, gone)
     return rec
+
+
+def insert_topaz_todo(project: "Project", model: Optional[str] = None, names: Optional[list] = None,
+                      ids: Optional[list] = None) -> list:
+    """The new slides' presenter clips (the subscribe slide's too) to upscale with `model`: those not 4K
+    yet, and those whose 4K copy came from a lesser Topaz model. Shaped like a presenter clip:
+    {insert, orig, file, w, h, seconds} with absolute paths. (User, 2026-12-11: "the presenter clips in
+    the scene for subscribe now never got upscaled to 4K": the upscale only looked at the main clips.)"""
+    model = model or TOPAZ_MODEL
+    order, out = list(TOPAZ_MODELS), []
+    for rec in inserts_of(project.data):
+        ready = insert_host_ready(project, rec) if rec.get("kind") == "slide" else None
+        if not ready or (ids is not None and rec["id"] not in ids):
+            continue
+        orig = Path(ready["preview"])
+        made = topaz_model_of(ready["file"])
+        if not (ready["h"] < 2000 or (made is not None and order.index(made) > order.index(model))):
+            continue
+        if names and orig.name not in names:
+            continue
+        out.append({"insert": rec["id"], "role": rec.get("role") or "", "orig": str(orig), "file": ready["file"],
+                    "w": ready["w"], "h": ready["h"], "seconds": ready["seconds"]})
+    return out
+
+
+def insert_host_clips(project: "Project") -> list:
+    """Every new slide's presenter clip, for the Presenter tab: [{id, role, name, seconds, h, upscaled, topaz}]."""
+    out = []
+    for rec in inserts_of(project.data):
+        ready = insert_host_ready(project, rec) if rec.get("kind") == "slide" else None
+        if ready:
+            out.append({"id": rec["id"], "role": rec.get("role") or "", "name": Path(ready["preview"]).name,
+                        "seconds": ready["seconds"], "h": ready["h"], "upscaled": ready["preview"] != ready["file"],
+                        "topaz": topaz_model_of(ready["file"])})
+    return out
+
+
+def insert_set_host_upscale(project: "Project", iid: str, up: Path) -> dict:
+    """Use a 4K copy of a new slide's presenter clip in renders, after checking it is the same footage at
+    the same length. The clip HeyGen made is kept (the preview plays it; a better model starts from it)."""
+    rec = next((v for v in inserts_of(project.data) if v["id"] == iid and v.get("kind") == "slide"), None)
+    ready = insert_host_ready(project, rec) if rec else None
+    if not ready:
+        raise InsertError("That new slide has no presenter clip.")
+    orig, up = Path(ready["preview"]), Path(up)
+    info = probe_video(up) or {}
+    if not info.get("h") or abs(float(info.get("seconds") or 0) - ready["seconds"]) > 0.25 \
+            or not _same_footage(orig, up, ready["seconds"]):
+        raise InsertError(f"{up.name} is not an upscale of {orig.name}.")
+    try:
+        up_rel = up.resolve().relative_to(project.dir.resolve()).as_posix()
+        orig_rel = orig.resolve().relative_to(project.dir.resolve()).as_posix()
+    except ValueError:
+        raise InsertError("The 4K copy must be in the project.") from None
+    old: dict = {}
+
+    def edit(items):
+        r = next((v for v in items if v["id"] == iid), None)
+        if r is None or r.get("kind") != "slide":
+            raise InsertError("That new slide is no longer there.")
+        old.update(r.get("host") or {})
+        r["host"] = {**old, "orig": orig_rel, "file": up_rel, "w": int(info["w"]), "h": int(info["h"])}
+        return dict(r)
+    out = _inserts_mutate(project, edit)
+    if old.get("file") not in (None, "", up_rel, orig_rel):          # a 4K copy from a lesser model
+        _unlink_rel(project, old["file"])
+    return out
 
 
 def compile_insert_section(project: "Project", v: dict, *, plan: dict, logos: dict, values: dict,
@@ -8831,28 +8903,38 @@ def _topaz_tries(key: str, src: Path, out: Path, status: Callable, cancel, log: 
 
 
 def presenter_topaz(project: "Project", key: str, root: Path, status: Callable, cancel, log: Callable,
-                    names: Optional[list] = None, model: str = TOPAZ_MODEL) -> dict:
+                    names: Optional[list] = None, model: str = TOPAZ_MODEL,
+                    insert_ids: Optional[list] = None) -> dict:
     """Upscale the presenter clips that are not 4K yet, or have a copy from a
     lesser Topaz model (or the named ones), with Topaz, then swap each 4K
     copy in after checking it by its audio (a newer copy of the same
-    resolution wins)."""
+    resolution wins). The new slides' presenter clips are upscaled with them;
+    with `insert_ids`, only those slides' clips."""
     host = project.host()
-    if not host:
+    mine = topaz_todo(host, model, names) if host and insert_ids is None else []
+    todo = mine + insert_topaz_todo(project, model, names, insert_ids)     # new slides' clips (the subscribe slide's)
+    if not host and not insert_host_clips(project):
         raise RuntimeError("This video has no presenter clips")
-    todo = topaz_todo(host, model, names)
     if not todo:
         return {"upscaled": 0, "message": "Every presenter clip is already 4K"}
     done, failed, broke = 0, [], False
+
+    def placed(p: dict, out: Path) -> None:
+        """A new slide's 4K copy goes on its slide (the other clips are found by the rescan below)."""
+        if p.get("insert"):
+            insert_set_host_upscale(project, p["insert"], out)
+            log(f"\U0001f9d1\u200d\U0001f4bc {out.name} is the 4K copy of new slide {p['insert']}'s presenter clip")
+
     for k, p in enumerate(todo, 1):
         src = Path(p["orig"])
         out = topaz_out_path(src, model)
         status("topaz", f"Topaz: clip {k} of {len(todo)} ({src.name})\u2026", (k - 1) / len(todo))
-        if out.is_file():
-            log(f"\u2b06\ufe0f {out.name} is already there; using it")
-            done += 1
-            continue
         try:
-            _topaz_tries(key, src, out, status, cancel, log, model, credit_retry=not broke)
+            if out.is_file():
+                log(f"\u2b06\ufe0f {out.name} is already there; using it")
+            else:
+                _topaz_tries(key, src, out, status, cancel, log, model, credit_retry=not broke)
+            placed(p, out)
             done += 1
         except Cancelled:
             raise
@@ -8862,8 +8944,10 @@ def presenter_topaz(project: "Project", key: str, root: Path, status: Callable, 
             log(f"\u274c Topaz upscale of {src.name} failed: {e}", "error")
     if failed and not done:
         raise RuntimeError(f"Topaz upscale failed for {len(failed)} clip(s): {failed[0]}")
-    r = rescan_upscales(project, root, status, log)
-    msg = f"{done} clip(s) upscaled with Topaz {TOPAZ_MODELS[model]['label']}; {r['upscaled']} of {r['clips']} clip(s) now 4K"
+    r = rescan_upscales(project, root, status, log) if host else {"upscaled": 0, "clips": 0}
+    news = insert_host_clips(project)
+    msg = (f"{done} clip(s) upscaled with Topaz {TOPAZ_MODELS[model]['label']}; "
+           f"{r['upscaled'] + sum(1 for n in news if n['h'] >= 2000)} of {r['clips'] + len(news)} clip(s) now 4K")
     if failed:
         msg += f"; {len(failed)} failed: {failed[0]}"
     return {"upscaled": done, "failed": failed, "message": msg}
