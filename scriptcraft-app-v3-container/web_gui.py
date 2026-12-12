@@ -2008,9 +2008,30 @@ class ProgressStreamer:
 
     def __init__(self, session_id: str):
         self.session_id = session_id
-        self.queue = queue.Queue()
+        # Every update of the run is KEPT, in order (user 2026-12-12: the run must go on "even if the
+        # browser times out"). The page reads them by number, so a page that lost its connection (a
+        # sleeping screen, a dropped network) comes back and gets what it missed, the hook and title
+        # pick and the finished script included. A queue gave each update to one reader only: one
+        # that went to a dead connection was lost and the page waited for ever.
+        self.events: list = []
+        self._more = threading.Condition()
+        self.queue = self                # (older callers: streamer.queue.put(json))
         self.result = None
         self.done = False
+
+    def put(self, update: str) -> None:
+        with self._more:
+            self.events.append(update)
+            self._more.notify_all()
+
+    def read(self, index: int, timeout: float = 20.0) -> str:
+        """Update number `index`, waiting up to `timeout` for it (queue.Empty when it has not come)."""
+        with self._more:
+            if index >= len(self.events):
+                self._more.wait(timeout)
+            if index >= len(self.events):
+                raise queue.Empty()
+            return self.events[index]
 
     def send_update(self, message: str, progress: int = None):
         """Send a progress update"""
@@ -9271,13 +9292,22 @@ def progress_stream(session_id):
         return "Session not found", 404
 
     streamer = progress_streams[session_id]
+    # Where this reader starts: after the last update it got (EventSource sends Last-Event-ID when it
+    # reconnects by itself; the page sends ?from= when it opens a new connection).
+    try:
+        start = int(request.args.get("from") or 0) if request.args.get("from") is not None \
+            else int(request.headers.get("Last-Event-ID") or -1) + 1
+    except ValueError:
+        start = 0
+    cursor = [max(0, start)]
 
     def generate():
         try:
             while True:  # Changed from while not streamer.done
                 try:
-                    # Get update with timeout
-                    update = streamer.queue.get(timeout=30)
+                    # The next update this reader has not had (kept for every reader; see ProgressStreamer)
+                    update = streamer.read(cursor[0], timeout=20)
+                    cursor[0] += 1
                     logger.info(f"🔄 SSE sending: {update}")
 
                     # Parse the update to check if it's the completion message
@@ -9415,7 +9445,7 @@ def progress_stream(session_id):
                             logger.error(
                                 f"❌ Sending error completion: {error_msg}")
 
-                        yield f"data: {json.dumps(completion_msg)}\n\n"
+                        yield f"id: {cursor[0] - 1}\ndata: {json.dumps(completion_msg)}\n\n"
                         logger.info(
                             f"🎯 SSE completion message sent for session {session_id}")
                         break
@@ -9429,11 +9459,11 @@ def progress_stream(session_id):
                         if update_data.get("choose"):       # the hook and title pick (Create Script)
                             progress_msg["status"] = "choose"
                             progress_msg["choose"] = update_data["choose"]
-                        yield f"data: {json.dumps(progress_msg)}\n\n"
+                        yield f"id: {cursor[0] - 1}\ndata: {json.dumps(progress_msg)}\n\n"
 
                 except queue.Empty:
                     # Only check done status if queue is empty
-                    if streamer.done:
+                    if streamer.done and cursor[0] >= len(streamer.events):
                         logger.info(
                             f"🏁 SSE ending - streamer marked done for session {session_id}")
                         break
@@ -9459,6 +9489,16 @@ def progress_stream(session_id):
     response.headers['Connection'] = 'keep-alive'
     response.headers['X-Accel-Buffering'] = 'no'  # Disable nginx buffering
     return response
+
+
+@app.route("/api/progress/<session_id>/state")
+def progress_state(session_id):
+    """Whether a run is still on the server, for a page that lost its connection: it reconnects while
+    the run is there and stops asking once it is not (the app restarted)."""
+    streamer = progress_streams.get(session_id)
+    if streamer is None:
+        return jsonify({"exists": False}), 404
+    return jsonify({"exists": True, "done": bool(streamer.done), "updates": len(streamer.events)})
 
 
 @app.route("/result/<session_id>")

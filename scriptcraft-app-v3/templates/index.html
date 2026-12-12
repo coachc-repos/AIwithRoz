@@ -2286,26 +2286,122 @@
                 onIdeaFileChange();
             }
 
+            // The screen stays on while a run is going (user 2026-12-12: "I have to keep touching the
+            // screen so it keeps going during idea generation and script writing"). The run itself is on
+            // the server and goes on without the page; this only keeps the page there to show it.
+            const _keepAwake = { runs: 0, lock: null };
+            async function _awakeGet() {
+                if (!_keepAwake.runs || _keepAwake.lock || document.hidden || !('wakeLock' in navigator)) return;
+                try {
+                    const lock = await navigator.wakeLock.request('screen');
+                    if (!_keepAwake.runs) { lock.release().catch(() => {}); return; }
+                    _keepAwake.lock = lock;
+                    lock.addEventListener('release', () => { if (_keepAwake.lock === lock) _keepAwake.lock = null; });
+                } catch (_) { /* low battery, or the browser does not allow it: the run still goes on */ }
+            }
+            window._awakeOn = function () { _keepAwake.runs++; _awakeGet(); };
+            window._awakeOff = function () {
+                _keepAwake.runs = Math.max(0, _keepAwake.runs - 1);
+                if (!_keepAwake.runs && _keepAwake.lock) { _keepAwake.lock.release().catch(() => {}); _keepAwake.lock = null; }
+            };
+            document.addEventListener('visibilitychange', () => { if (!document.hidden) _awakeGet(); });
+
+            // A run's progress, in place of a bare EventSource: when the connection drops (the screen
+            // slept, the browser timed out, the network changed) it connects again by itself and asks for
+            // the updates after the last one it got, so nothing is missed: not the hook and title pick,
+            // not the finished script. It reports an error only when the run is gone from the server.
+            window._progressSource = function (sessionId) {
+                const src = { onmessage: null, onerror: null, closed: false, last: -1, es: null };
+                let failSince = 0, seen = Date.now(), timer = null, hiddenAt = 0;
+                const stop = () => {
+                    if (src.closed) return;
+                    src.closed = true;
+                    clearTimeout(timer); clearInterval(watch);
+                    document.removeEventListener('visibilitychange', onShow);
+                    window.removeEventListener('online', reopen);
+                    if (src.es) { try { src.es.close(); } catch (_) {} }
+                    window._awakeOff();
+                };
+                const fail = (why) => { if (src.closed) return; stop(); if (src.onerror) src.onerror(why || new Error('lost')); };
+                const open = () => {
+                    if (src.closed) return;
+                    clearTimeout(timer);
+                    if (src.es) { try { src.es.close(); } catch (_) {} }
+                    const es = src.es = new EventSource('/progress/' + encodeURIComponent(sessionId) + '?from=' + (src.last + 1));
+                    es.onmessage = (ev) => {
+                        if (src.closed || es !== src.es) return;
+                        failSince = 0; seen = Date.now();
+                        let status = '';
+                        try { status = (JSON.parse(ev.data) || {}).status || ''; } catch (_) {}
+                        if (status === 'keepalive') return;
+                        const i = ev.lastEventId === '' ? NaN : +ev.lastEventId;
+                        if (!isNaN(i)) { if (i <= src.last) return; src.last = i; }      // (never the same update twice)
+                        try { if (src.onmessage) src.onmessage(ev); }
+                        finally { if (status === 'complete' || status === 'error') stop(); }      // the run's last word
+                    };
+                    es.onerror = () => {
+                        if (src.closed || es !== src.es) return;
+                        try { es.close(); } catch (_) {}
+                        if (!failSince) failSince = Date.now();
+                        again();
+                    };
+                };
+                const again = async () => {
+                    if (src.closed || document.hidden) return;                 // (hidden: it connects when the page shows again)
+                    try {
+                        const r = await fetch('/api/progress/' + encodeURIComponent(sessionId) + '/state');
+                        if (r.status === 404) return fail(new Error('This run is not on the server any more.'));
+                    } catch (_) { /* no network yet: keep trying */ }
+                    if (src.closed) return;
+                    if (failSince && Date.now() - failSince > 15 * 60 * 1000) return fail(new Error('No connection for 15 minutes.'));
+                    clearTimeout(timer);
+                    timer = setTimeout(open, 2000);
+                };
+                const reopen = () => { if (!src.closed && !document.hidden) { failSince = 0; open(); } };
+                const onShow = () => {
+                    if (document.hidden) { hiddenAt = Date.now(); return; }
+                    // Back after the screen was off: the old connection may look open and be dead.
+                    if (!src.es || src.es.readyState !== 1 || (hiddenAt && Date.now() - hiddenAt > 10000)) reopen();
+                    seen = Date.now();
+                };
+                // The server speaks at least every 20 s; a minute of silence on a showing page is a dead connection.
+                const watch = setInterval(() => { if (!src.closed && !document.hidden && Date.now() - seen > 60000) { seen = Date.now(); reopen(); } }, 15000);
+                document.addEventListener('visibilitychange', onShow);
+                window.addEventListener('online', reopen);
+                src.close = stop;
+                window._awakeOn();
+                open();
+                return src;
+            };
+
             // A batch runs as a job on the server (user 2026-12-07: the cloud closes any
             // request at 4 minutes and a batch takes longer); ask how it is going.
             async function _waitIdeaJob(id, statusEl) {
                 const t0 = Date.now();
-                let misses = 0;
-                for (;;) {
-                    await new Promise(res => setTimeout(res, 3000));
-                    let d;
-                    try {
-                        const r = await fetch('/api/ideas/generate/' + encodeURIComponent(id));
-                        d = await r.json();
-                        misses = 0;
-                    } catch (e) {
-                        if (++misses >= 10) return { success: false, error: 'Lost touch with the server (' + e + '). If the run finishes, its ideas will be under Recent.' };
-                        continue;
+                let missSince = 0;
+                window._awakeOn();
+                try {
+                    for (;;) {
+                        await new Promise(res => setTimeout(res, 3000));
+                        let d;
+                        try {
+                            const r = await fetch('/api/ideas/generate/' + encodeURIComponent(id));
+                            d = await r.json();
+                            missSince = 0;
+                        } catch (e) {
+                            // The screen was off or the network dropped: the run goes on at the server. Keep
+                            // asking; give up only after 5 minutes of no answer with the page showing.
+                            if (document.hidden) { missSince = 0; continue; }
+                            if (!missSince) missSince = Date.now();
+                            if (Date.now() - missSince > 5 * 60 * 1000) return { success: false, error: 'Lost touch with the server (' + e + '). If the run finishes, its ideas will be under Recent.' };
+                            statusEl.textContent = '⏳ Connecting again… (the run goes on at the server)';
+                            continue;
+                        }
+                        if (!d.running) return d;
+                        if (Date.now() - t0 > 40 * 60 * 1000) return { success: false, error: 'Still writing after 40 minutes. If it finishes, its ideas will be under Recent.' };
+                        if (d.stage) statusEl.textContent = '⏳ ' + d.stage;
                     }
-                    if (!d.running) return d;
-                    if (Date.now() - t0 > 20 * 60 * 1000) return { success: false, error: 'Still writing after 20 minutes. If it finishes, its ideas will be under Recent.' };
-                    if (d.stage) statusEl.textContent = '⏳ ' + d.stage;
-                }
+                } finally { window._awakeOff(); }
             }
 
             async function generateIdeas() {
@@ -8135,7 +8231,7 @@ Time management content here...`;
                 // Connect to SSE progress stream
                 const sessionId = data.session_id;
                 window.currentProcessingSessionId = sessionId;
-                const eventSource = new EventSource(`/progress/${sessionId}`);
+                const eventSource = window._progressSource(sessionId);
                 
                 eventSource.onmessage = function(event) {
                     const message = JSON.parse(event.data);
@@ -8453,7 +8549,7 @@ Time management content here...`;
                     window.currentProcessingSessionId = null;
                     updateFooterProgress(0, 'Ready');
                     progressDiv.style.display = 'none';
-                    resultDiv.innerHTML = `<h3>❌ Connection Error</h3><p>Lost connection to server. Please try again.</p>`;
+                    resultDiv.innerHTML = `<h3>❌ Connection Error</h3><p>Lost the connection to the server and could not get it back${error && error.message ? ' (' + error.message + ')' : ''}. If the script was finished, it is in your script library.</p>`;
                     resultDiv.className = 'result error';
                     resultDiv.style.display = 'block';
                     addProgressMessage('❌ Connection error', 'error');
@@ -8809,7 +8905,7 @@ Time management content here...`;
                     stopThumbBtnAtStart.disabled = false;
                     stopThumbBtnAtStart.textContent = '🛑 Stop Thumbnails';
                 }
-                const eventSource = new EventSource(`/progress/${sessionId}`);
+                const eventSource = window._progressSource(sessionId);
                 let finalScript = '';
                 
                 eventSource.onmessage = function(event) {
@@ -9151,7 +9247,7 @@ Time management content here...`;
                     }
                     window.currentProcessingSessionId = null;
                     progressDiv.style.display = 'none';
-                    resultDiv.innerHTML = `<h3>❌ Connection Error</h3><p>Lost connection to server. Please try again.</p>`;
+                    resultDiv.innerHTML = `<h3>❌ Connection Error</h3><p>Lost the connection to the server and could not get it back${error && error.message ? ' (' + error.message + ')' : ''}. If the script was finished, it is in your script library.</p>`;
                     resultDiv.className = 'result error';
                     resultDiv.style.display = 'block';
                 };
