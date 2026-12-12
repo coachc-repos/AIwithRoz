@@ -104,7 +104,11 @@ def test_3d_overlays_are_glass():
     css = (_P(__file__).resolve().parents[1] / "explainer_styles.py").read_text(encoding="utf-8")
     rule = css[css.index("body.glass #s3d-cap, body.glass.look-model-world #s3d-cap, body.glass #s3d-gfx .gfx {"):]
     rule = rule[:rule.index("}")]
-    assert "backdrop-filter: blur(" in rule and "rgba(17, 22, 32, 0.46)" in rule
+    assert "backdrop-filter: blur(" in rule
+    # (2026-12-11: "looks washed out -- make this pop more but still semi-translucent": the scene behind is
+    # darkened and kept in colour, the tint is deep but never solid)
+    assert "brightness(0.62)" in rule and "saturate(1.9)" in rule and "rgba(6, 10, 22, 0.74)" in rule
+    assert "rgba(17, 22, 32, 0.46)" not in rule
 
 
 if __name__ == "__main__":

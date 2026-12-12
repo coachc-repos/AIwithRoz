@@ -161,6 +161,7 @@
             var far = opts && opts.haze === false ? 0 : (opts && +opts.haze) || 0;
             scene.fog = far > 0 ? new T.Fog(color(pair[1]), far * 0.35, far) : null;
             if (name === 'night' || name === 'space' || name === 'dark') { hemi.intensity = 0.22; sun.intensity = Math.min(sun.intensity, 1.1); }
+            S.__sky = name;
             return S;
         };
         S.sky('day');
@@ -235,6 +236,211 @@
             inst.count = i;
             return add(inst, opts);
         };
+
+        // ---- finer things (user, 2026-12-11: free scenes "MUCH more detailed with high fidelity and creativity").
+        // Reflections: glossy and metal things mirror a soft studio (a bright ceiling panel, two side panels, a warm
+        // floor), made once for the scene. Without it metal is black and gloss is only a white dot.
+        (function () {
+            try {
+                var r = ensureRenderer();
+                if (!r || !T.PMREMGenerator) return;
+                var env = new T.Scene();
+                env.background = new T.Color(0x4a515c).convertSRGBToLinear();
+                var panel = function (w, h, d, x, y, z, c, power) {
+                    var m = new T.Mesh(new T.BoxGeometry(w, h, d), new T.MeshBasicMaterial({ color: new T.Color(c).multiplyScalar(power) }));
+                    m.position.set(x, y, z); env.add(m);
+                };
+                panel(30, 0.5, 30, 0, 18, 0, 0xffffff, 2.4);          // ceiling light
+                panel(0.5, 14, 26, -22, 6, 0, 0xcfe0ff, 1.3);         // cool side
+                panel(0.5, 14, 26, 22, 6, 0, 0xffe6c4, 1.3);          // warm side
+                panel(26, 14, 0.5, 0, 6, -22, 0xffffff, 0.7);       // back
+                panel(60, 0.5, 60, 0, -8, 0, 0x6b6257, 1);          // floor
+                var gen = new T.PMREMGenerator(r);
+                var rt = gen.fromScene(env, 0.04);
+                scene.environment = rt.texture;
+                textures.push(rt.texture);
+                gen.dispose();
+                env.traverse(function (o) { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); });
+            } catch (e) { scene.environment = null; }
+        })();
+        var baseMat = S.mat, envK = 1;        // (how bright the room's reflections are: a night sky dims them)
+        S.mat = function (c, opts) {
+            opts = opts || {};
+            var m = baseMat(c, opts);
+            // (a matt thing takes a little of the room's light; a glossy or metal one mirrors it)
+            m.envMapIntensity = envK * (0.18 + 0.82 * clamp(Math.max(+opts.metal || 0, ((opts.gloss || 0) - 0.3) / 0.6), 0, 1));
+            if (opts.map) { m.map = opts.map; m.color = new T.Color(0xffffff); }
+            if (opts.lights) { m.emissiveMap = opts.lights; m.emissive = new T.Color(0xffffff); m.emissiveIntensity = opts.glowPower == null ? 1.0 : +opts.glowPower; }
+            if (opts.flat) m.flatShading = true;
+            return m;
+        };
+        var baseSky = S.sky;
+        S.sky = function (name, opts) { var r = baseSky(name, opts); envK = (name === 'night' || name === 'space' || name === 'dark') ? 0.3 : name === 'dusk' ? 0.6 : 1; return r; };
+        S.glass = function (c, opts) { return S.mat(c || '#cfe6f5', { gloss: 0.96, metal: 0.1, opacity: (opts && opts.opacity) || 0.32 }); };
+        // A surface you draw: g is a 2D drawing context w x h pixels (fillRect, arc, lines, gradients, text is NOT for
+        // words the viewer reads: use S.plate / S.label for those). Returns a texture for S.mat(c, {map: tex}).
+        S.texture = function (draw, opts) {
+            opts = opts || {};
+            var tex = canvasTex(Math.min(2048, opts.w || 512), Math.min(2048, opts.h || 512), function (g, w, h) { draw(g, w, h); });
+            if (opts.repeat) { tex.wrapS = tex.wrapT = T.RepeatWrapping; tex.repeat.set(+opts.repeat[0] || 1, +opts.repeat[1] || 1); }
+            textures.push(tex);
+            return tex;
+        };
+        // A box with rounded edges (a device, a block, a car body, furniture): it catches the light on its edges.
+        S.rbox = function (w, h, d, c, at, opts) {
+            var r = Math.min((opts && opts.r != null) ? +opts.r : Math.min(w, h, d) * 0.12, Math.min(w, h, d) / 2 - 0.001);
+            var x = w / 2 - r, z = d / 2 - r, sh = new T.Shape();
+            sh.moveTo(-x, -d / 2 + r - r); sh.absarc(x, -z, r, -Math.PI / 2, 0, false); sh.absarc(x, z, r, 0, Math.PI / 2, false);
+            sh.absarc(-x, z, r, Math.PI / 2, Math.PI, false); sh.absarc(-x, -z, r, Math.PI, Math.PI * 1.5, false);
+            var b = Math.min(r, h / 2 - 0.001);
+            var geo = new T.ExtrudeGeometry(sh, { depth: Math.max(0.001, h - 2 * b), bevelEnabled: true, bevelThickness: b, bevelSize: b * 0.9,
+                                                  bevelSegments: 3, curveSegments: 6 });
+            geo.rotateX(-Math.PI / 2); geo.translate(0, b - h / 2, 0);
+            return solid(geo, c, at, h / 2, opts);
+        };
+        // Any outline as a solid: points [[x, z], ...] on the ground, raised h (a country's shape, an arrow, a floor plan).
+        S.extrude = function (points, h, c, at, opts) {
+            var sh = new T.Shape();
+            points.forEach(function (p, i) { if (i) sh.lineTo(p[0], -p[1]); else sh.moveTo(p[0], -p[1]); });
+            var bevel = opts && opts.bevel ? Math.min(+opts.bevel, h / 2 - 0.001) : 0;
+            var geo = new T.ExtrudeGeometry(sh, { depth: Math.max(0.001, h - 2 * bevel), bevelEnabled: bevel > 0, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 2 });
+            geo.rotateX(-Math.PI / 2); geo.translate(0, bevel, 0);
+            return solid(geo, c, at, 0, opts);
+        };
+        // Anything round, turned on a lathe: profile [[radius, height], ...] from the bottom up (a bottle, a tower, a dish, a vase).
+        S.lathe = function (profile, c, at, opts) {
+            var pts = profile.map(function (p) { return new T.Vector2(Math.max(0.0001, p[0]), p[1]); });
+            return solid(new T.LatheGeometry(pts, (opts && opts.sides) || 40), c, at, 0, opts);
+        };
+        // A light in the scene (a lamp, a screen's glow, a fire): at most six. {power, reach, bulb: radius}
+        var lamps = 0;
+        S.light = function (c, at, opts) {
+            opts = opts || {};
+            var g = new T.Group();
+            if (lamps++ < 6) { var L = new T.PointLight(color(c || '#ffffff'), opts.power == null ? 40 : +opts.power, +opts.reach || 18, 2); g.add(L); g.__light = L; }
+            if (opts.bulb) g.add(new T.Mesh(new T.SphereGeometry(+opts.bulb, 20, 14), new T.MeshBasicMaterial({ color: color(c || '#ffffff') })));
+            g.position.set(at[0], at[1], at[2]);
+            return add(g, opts);
+        };
+        // A building with rows of windows, some lit: one mesh, so S.rows makes a city of it.
+        S.building = function (w, h, d, c, at, opts) {
+            opts = opts || {};
+            var floors = Math.max(1, Math.round(h / (opts.floor || 3.2))), cols = Math.max(1, Math.round(Math.max(w, d) / (opts.bay || 2.4)));
+            var lit = opts.lit == null ? 0.35 : +opts.lit, win = opts.windows || '#9fc3e6', glow = opts.glow || '#ffe2a0', rnd = seeded(hashOf(id + ':b:' + w + h + d + lamps));
+            var draw = function (lights) {
+                return function (g, W, H) {
+                    g.fillStyle = lights ? '#000000' : (c || '#c9ced6'); g.fillRect(0, 0, W, H);
+                    var cw = W / cols, fh = H / floors, r2 = seeded(hashOf(id + ':w:' + w + h + d));
+                    for (var f = 0; f < floors; f++) for (var k = 0; k < cols; k++) {
+                        var on = r2() < lit;
+                        g.fillStyle = lights ? (on ? glow : '#000000') : (on ? glow : win);
+                        g.fillRect(k * cw + cw * 0.16, f * fh + fh * 0.2, cw * 0.68, fh * 0.56);
+                    }
+                    if (!lights) { g.fillStyle = 'rgba(0,0,0,0.10)'; for (var f2 = 0; f2 <= floors; f2++) g.fillRect(0, f2 * fh - 1, W, 2); }
+                };
+            };
+            var size = { w: Math.min(1024, cols * 48), h: Math.min(2048, floors * 48) };
+            var m = S.mat('#ffffff', { map: S.texture(draw(false), size), lights: lit > 0 ? S.texture(draw(true), size) : null, gloss: 0.35, glowPower: opts.glowPower == null ? 0.9 : +opts.glowPower });
+            var roof = S.mat(opts.roof || '#5d6470');
+            var mesh = new T.Mesh(new T.BoxGeometry(w, h, d), [m, m, roof, roof, m, m]);
+            mesh.castShadow = true; mesh.receiveShadow = true; mesh.__lift = h / 2; void rnd;
+            return add(place(mesh, at), opts);
+        };
+        // A person (a simple figure with a head, a body, arms and legs): {h: 1.75, color: shirt, legs, skin, hair, turn, pose: 'stand' | 'sit' | 'walk' | 'point'}
+        S.person = function (at, opts) {
+            opts = opts || {};
+            var g = S.group(at, opts), k = (+opts.h || 1.75) / 1.75, part = { parent: g };
+            var shirt = opts.color || '#3f6fb5', legs = opts.legs || '#2a2f3a', skin = opts.skin || '#e0b592', hair = opts.hair || '#2b211b';
+            var sit = opts.pose === 'sit', walk = opts.pose === 'walk', point = opts.pose === 'point';
+            var hip = sit ? 0.5 * k : 0.9 * k;
+            var leg = function (x, sw) {
+                var m = S.cyl(0.085 * k, (sit ? 0.5 : 0.9) * k, legs, [x * k, 0, sit ? 0.42 * k : 0], part);
+                if (walk) { m.rotation.x = sw * 0.35; m.position.z = -sw * 0.14 * k; }
+                if (sit) { var th = S.cyl(0.09 * k, 0.45 * k, legs, [x * k, hip - 0.09 * k, 0.2 * k], part); th.rotation.x = Math.PI / 2; th.position.y = hip; th.position.z = 0.2 * k; }
+                S.rbox(0.13 * k, 0.07 * k, 0.26 * k, '#1b1d22', [x * k, 0, (sit ? 0.46 : 0.04) * k], part);
+            };
+            leg(-0.1, 1); leg(0.1, -1);
+            S.rbox(0.42 * k, 0.6 * k, 0.24 * k, shirt, [0, hip, 0], { parent: g, r: 0.09 * k });
+            var arm = function (x, sw, up) {
+                var a = S.cyl(0.06 * k, 0.56 * k, shirt, [x * k, hip + 0.02 * k, 0], part);
+                a.geometry = a.geometry.clone(); a.geometry.translate(0, -0.28 * k, 0); a.position.y = hip + 0.56 * k;
+                a.rotation.z = x < 0 ? -0.08 : 0.08;
+                if (up) a.rotation.x = -1.35; else if (walk) a.rotation.x = -sw * 0.4; else if (sit) a.rotation.x = -0.6;
+                var hand = S.ball(0.055 * k, skin, [0, 0, 0], { parent: a }); hand.position.set(0, -0.58 * k, 0);
+            };
+            arm(-0.27, 1, false); arm(0.27, -1, point);
+            S.cyl(0.05 * k, 0.08 * k, skin, [0, hip + 0.6 * k, 0], part);
+            var head = S.ball(0.125 * k, skin, [0, hip + 0.66 * k, 0], part); head.scale.set(0.92, 1.08, 0.98);
+            var cap = S.ball(0.132 * k, hair, [0, hip + 0.7 * k, -0.012 * k], part); cap.scale.set(0.95, 0.82, 1.0);
+            if (opts.turn) g.rotation.y = +opts.turn;
+            return g;
+        };
+        // A tree: {h: 5, color: leaves, kind: 'round' | 'pine'}
+        S.tree = function (at, opts) {
+            opts = opts || {};
+            var g = S.group(at, opts), h = +opts.h || 5, leaf = opts.color || '#4f8a4a', part = { parent: g };
+            S.cyl(h * 0.035, h * 0.45, '#6b4e37', [0, 0, 0], { parent: g, top: h * 0.025, sides: 10 });
+            if (opts.kind === 'pine') { for (var i = 0; i < 3; i++) S.cone(h * (0.26 - i * 0.06), h * 0.34, leaf, [0, h * (0.25 + i * 0.2), 0], part); }
+            else { var c = [[0, 0.42, 0, 0.26], [0.14, 0.5, 0.06, 0.2], [-0.13, 0.52, -0.05, 0.19], [0.02, 0.62, 0.02, 0.18]];
+                   c.forEach(function (q) { var b = S.ball(h * q[3], leaf, [h * q[0], h * q[1], h * q[2]], part); b.material.flatShading = false; }); }
+            return g;
+        };
+        // A server rack with rows of small lights on its front: {h: 2.1, leds: '#39d98a'}. One mesh: S.rows makes a hall of them.
+        S.rack = function (at, opts) {
+            opts = opts || {};
+            var h = +opts.h || 2.1, w = +opts.w || 0.7, d = +opts.d || 1.1, led = opts.leds || '#39d98a';
+            var face = function (lights) {
+                return function (g, W, H) {
+                    g.fillStyle = lights ? '#000' : '#15181d'; g.fillRect(0, 0, W, H);
+                    var r2 = seeded(hashOf(id + ':rack')), n = 18;
+                    for (var u = 0; u < n; u++) {
+                        var y = 10 + u * (H - 20) / n;
+                        if (!lights) { g.fillStyle = '#262b33'; g.fillRect(12, y, W - 24, (H - 20) / n - 4); g.fillStyle = '#0c0e11'; for (var v = 0; v < 9; v++) g.fillRect(64 + v * 16, y + 4, 10, (H - 20) / n - 12); }
+                        for (var q = 0; q < 3; q++) { g.fillStyle = r2() < 0.75 ? led : (lights ? '#000' : '#3a2a12'); g.fillRect(20 + q * 12, y + 5, 7, 5); }
+                    }
+                };
+            };
+            var front = S.mat('#ffffff', { map: S.texture(face(false), { w: 256, h: 512 }), lights: S.texture(face(true), { w: 256, h: 512 }), gloss: 0.5, glowPower: 1.6 });
+            var body = S.mat(opts.color || '#1d2127', { gloss: 0.55, metal: 0.6 });
+            var mesh = new T.Mesh(new T.BoxGeometry(w, h, d), [body, body, body, body, front, body]);
+            mesh.castShadow = true; mesh.receiveShadow = true; mesh.__lift = h / 2;
+            return add(place(mesh, at), opts);
+        };
+        // A thick arrow along the ground or through the air, from one point to another.
+        S.arrow = function (from, to, c, opts) {
+            var a = new T.Vector3(from[0], from[1], from[2]), b = new T.Vector3(to[0], to[1], to[2]);
+            var len = Math.max(0.01, a.distanceTo(b)), r = (opts && +opts.r) || Math.max(0.05, len * 0.025), head = Math.min(len * 0.4, r * 5);
+            var g = new T.Group(), m = c && c.isMaterial ? c : S.mat(c || '#e8962a', opts);
+            var shaft = new T.Mesh(new T.CylinderGeometry(r, r, len - head, 16), m); shaft.position.y = (len - head) / 2;
+            var tip = new T.Mesh(new T.ConeGeometry(r * 2.4, head, 20), m); tip.position.y = len - head / 2;
+            shaft.castShadow = tip.castShadow = true; g.add(shaft); g.add(tip);
+            g.position.copy(a); g.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), b.clone().sub(a).normalize());
+            return add(g, opts);
+        };
+        // Small things in the air (dust in a light, snow, sparks, data): {count, box: [w, h, d], at, color, size, drift: [x, y, z] metres a second}
+        S.particles = function (opts) {
+            opts = opts || {};
+            var n = Math.min(4000, Math.max(1, opts.count | 0 || 300)), box = opts.box || [20, 8, 20], at = opts.at || [0, 0, 0], drift = opts.drift || [0, 0.15, 0];
+            var base = new Float32Array(n * 3), pos = new Float32Array(n * 3), r2 = seeded(hashOf(id + ':p' + n));
+            for (var i = 0; i < n; i++) { base[i * 3] = r2() * box[0]; base[i * 3 + 1] = r2() * box[1]; base[i * 3 + 2] = r2() * box[2]; }
+            var geo = new T.BufferGeometry(); geo.setAttribute('position', new T.BufferAttribute(pos, 3));
+            var pts = new T.Points(geo, new T.PointsMaterial({ color: color(opts.color || '#ffffff'), size: +opts.size || 0.06, transparent: true, opacity: opts.opacity == null ? 0.8 : +opts.opacity, depthWrite: false }));
+            pts.frustumCulled = false;
+            var wrap = function (v, m) { return ((v % m) + m) % m; };
+            anims.push(function (t) {
+                for (var i = 0; i < n; i++) {
+                    pos[i * 3] = at[0] - box[0] / 2 + wrap(base[i * 3] + drift[0] * t, box[0]);
+                    pos[i * 3 + 1] = at[1] + wrap(base[i * 3 + 1] + drift[1] * t, box[1]);
+                    pos[i * 3 + 2] = at[2] - box[2] / 2 + wrap(base[i * 3 + 2] + drift[2] * t, box[2]);
+                }
+                geo.attributes.position.needsUpdate = true;
+            });
+            return add(pts, opts);
+        };
+        // Small motions that keep a set alive (all from t): a thing that floats, breathes or blinks.
+        S.bob = function (o, amount, seconds) { var y0 = null; anims.push(function (t) { if (y0 == null) y0 = o.position.y; o.position.y = y0 + Math.sin(t / (seconds || 3) * Math.PI * 2) * (amount == null ? 0.1 : amount); }); return o; };
+        S.pulse = function (o, amount, seconds) { anims.push(function (t) { var k = 1 + Math.sin(t / (seconds || 2) * Math.PI * 2) * (amount == null ? 0.04 : amount); if (o.visible && o.scale.x > 0.5) o.scale.setScalar(k); }); return o; };
+        S.blink = function (o, seconds, on) { anims.push(function (t) { var p = (t / (seconds || 1)) % 1; o.traverse(function (x) { if (x.material && x.material.emissive) x.material.emissiveIntensity = p < (on == null ? 0.5 : on) ? 1.4 : 0.1; }); }); return o; };
 
         // ---- words and pictures (always typeset here)
         function plateTex(big, small, tone) {

@@ -29,7 +29,7 @@ from pathlib import Path
 from typing import Optional
 
 ASSET_DIR = Path(__file__).resolve().parent / "static" / "explainer"
-CODE_MAX = 24000            # characters of one program
+CODE_MAX = 40000            # characters of one program (a detailed set is a few hundred lines)
 TRI_MAX = 400_000           # triangles drawn in one frame (the render draws in software: more is minutes a scene)
 FRAME_S_MAX = 4.0           # seconds to draw one still in the check: slower than this is too slow to render
 BUILD_MS_MAX = 6000         # a program builds its set in this long, or it is too heavy for a render worker
@@ -276,7 +276,7 @@ SCHEMA = {"type": "object", "additionalProperties": False, "required": ["idea", 
                          "code": {"type": "string", "description": "The program: the body of function (S, THREE, Math)."}}}
 PICTURE_PX = 1600           # a capture on a screen is at most this wide in the page
 PICTURES_MAX = 3
-WRITE_MAX_TOKENS = 20000
+WRITE_MAX_TOKENS = 40000
 
 KIT_DOC = """THE KIT (S). Units are metres, y is up. A thing's position `at: [x, y, z]` is the middle of its BASE: y 0 stands on the ground.
 The camera sees with a 32 degree lens: at a distance d it sees about 1.0 x d metres across and 0.57 x d metres high.
@@ -310,16 +310,40 @@ Time (t is seconds from the scene's start; S.dur is the scene's length)
 - S.shot({t: 0, pos: [x, y, z], look: [x, y, z]}, {t: 'words', pos, look}, ...) : the camera; it eases from one key to the next. Always give a first key at t 0.
 - For anything else: `return function (t) { ... }` at the end and set things from t (never add to them frame by frame).
 - S.rand() is a random number that is the same every time (also S.rand.range(a, b), S.rand.pick(list), S.rand.int(a, b)). Math.random() is the same thing here.
-- S.ease.out(p), S.ease.inout(p), S.ease.back(p), S.clamp(v, a, b), S.lerp(a, b, p)."""
+- S.ease.out(p), S.ease.inout(p), S.ease.back(p), S.clamp(v, a, b), S.lerp(a, b, p).
+
+Finer things (use these: a set of plain boxes is not good enough)
+- Glossy and metal things mirror a soft studio on their own: S.mat(color, {gloss: 0.8}) for paint, plastic and screens, S.mat(color, {metal: 0.9, gloss: 0.8}) for steel, chrome and gold, S.glass(color, {opacity: 0.35}) for glass.
+- S.rbox(w, h, d, color, at, {r: 0.1}) : a box with rounded edges (a device, a car body, furniture, a block). Prefer it to S.box for anything a hand could touch.
+- S.extrude([[x, z], ...], h, color, at, {bevel: 0.05}) : any outline raised into a solid (a country, an arrow, a floor plan, a logo-like mark).
+- S.lathe([[radius, height], ...], color, at) : anything round, from the bottom up (a bottle, a tower, a dish, a post, a rocket).
+- S.texture(function (g, w, h) { ... }, {w: 512, h: 512, repeat: [4, 4]}) : a surface you draw with a 2D canvas context g (fillRect, arc, lineTo, gradients): bricks, panels, vents, keys, dials, road marks, wood grain, circuit traces. Use it as S.mat(color, {map: tex}); {lights: tex2} makes the bright parts of a second drawing glow (windows, LEDs). Never draw words the viewer must read on it.
+- S.building(w, h, d, color, at, {lit: 0.4, windows: '#9fc3e6', glow: '#ffe2a0'}) : a building with rows of windows, some lit. One mesh: S.rows(S.building(...), {...}) makes a city.
+- S.person([x, y, z], {h: 1.75, color: shirt, legs, skin, hair, turn: radians, pose: 'stand' | 'walk' | 'sit' | 'point'}) : a figure with a head, body, arms and legs. Returns a group. People give a set its scale and its story.
+- S.tree([x, y, z], {h: 5, kind: 'round' | 'pine', color})   S.rack([x, y, z], {h: 2.1, leds: '#39d98a'}) : a server rack with rows of small lights (S.rows makes a hall of them).
+- S.arrow([x, y, z], [x, y, z], color, {r: 0.1}) : a thick arrow from one point to another (a flow, a direction).
+- S.light(color, [x, y, z], {power: 40, reach: 18, bulb: 0.15}) : a lamp in the scene (a street light, a screen's glow, a doorway). At most six; `bulb` shows the lamp itself.
+- S.particles({count: 400, box: [w, h, d], at, color, size: 0.06, drift: [x, y, z]}) : small things in the air (dust in a light, snow, sparks, data).
+- S.bob(thing, 0.1, 3) floats it, S.pulse(thing, 0.04, 2) breathes it, S.blink(thing, 1) blinks its glow: small motions that keep a set alive."""
 
 RULES = """RULES
 1. Show the thing the words are about, as itself: the place, the object, the number, the document. Use a comparison only when the narration itself makes one.
-2. One idea a scene. A set that fills the picture: a floor, the thing itself large in the middle third, and enough around it that the picture is not empty. Build big numbers of things with S.rows.
+2. One idea a scene, shown as a whole place: a floor with a surface, the thing itself large in the middle third, things near the camera and a far background. No part of the picture is empty or one flat colour. Build big numbers of things with S.rows.
 3. Things come up when their words are said (S.pop with S.at). The first thing is there at t 0: never an empty picture.
 4. Every number and every name on screen is in the scene's words or in its slide. Never make one up, never write a sentence on screen, never cut a phrase short. At most three plates and four labels.
 5. Two to four camera keys. Keep what the words are about inside the picture at every moment, and plates clear of each other and of the things. Slow moves; end on a shot that holds for at least a second.
 6. The program is plain JavaScript, the body of `function (S, THREE, Math)`. No import, no document or window, no timers, no clock, no network: draw everything from t. Do not write `function` wrappers around the whole program.
-7. Keep it light: under 150,000 triangles, under 16,000 characters. S.rows(..., {shadows: false}) for very large grids."""
+7. Its budget: under 300,000 triangles and 32,000 characters, built with loops and small helper functions of your own. S.rows(..., {shadows: false}) for very large grids; at most six S.light.
+THE BAR: A SET A FILM CREW BUILT, NOT A DIAGRAM (the creator, 2026-12-11: the free scenes need to be "MUCH more detailed with high fidelity and creativity")
+- IDEA FIRST. Before you write, think of three different pictures for these words and take the one a viewer would remember: a real place with something happening in it, a surprising scale, a cut-away, a moment caught in the middle. The first idea that comes (a row of blocks, a bar chart in 3D, a logo on a pedestal) is the one every other video has. The picture still shows the real thing the words are about.
+- BUILD THE HERO FROM PARTS. The thing the words are about is made of at least 25 parts with the right proportions: a server is a frame, drawers, handles, vents, lights and cables, not a box; a desk has legs, a monitor on a stand, a keyboard, a mug, a lamp. Use S.rbox, S.lathe, S.extrude and S.texture. Nothing a viewer looks at is a bare S.box.
+- THREE DEPTHS. Something near the camera (a railing, a lamp post, a plant, a person's shoulder), the hero in the middle, and a far background that says where this is (a skyline, a hall of racks, hills, a wall with windows). Use {haze} on the sky so the far things fade.
+- SURFACES. Every large surface has a drawn texture or a material with gloss or metal: paving, floor tiles, wall panels, screens with a drawn interface, window grids. No large flat single-colour faces.
+- LIGHT WITH A MOOD. Pick the hour and the mood the words have (a low warm sun, a dusk city, a dark hall lit by screens) and light for it: S.sun from the side for long shadows, two to six S.light lamps where light would really be, glow on what is lit.
+- PEOPLE AND SCALE. When the words are about people, companies, workers, viewers or customers, put figures in the set doing the thing (S.person with poses, turned to what they look at). A crowd is 15 or more.
+- IT LIVES. Besides the things that come up on their words, at least three things move the whole time: lights blink, a fan spins, people walk (S.move), dust drifts, a screen changes, a crane turns. The camera always moves a little.
+- A PALETTE. Two or three main colours and one accent that is kept for the thing the words are about.
+- Use the room you have: a good scene is 150 to 400 lines."""
 
 EXAMPLE_IDEA = "A year of weeks as floor tiles; the six weeks of the delay rise in amber, then the camera pulls back to the whole year."
 EXAMPLE_WORDS = "It is an action with a date and a length. Six weeks alone does not move a forecast by a year."
@@ -344,6 +368,74 @@ S.shot(
 );"""
 
 
+RICH_WORDS = "Five labs get the briefings. Every other lab starts behind and competes without it."
+RICH_IDEA = ("Dusk outside a briefing hall: five people in colour go in through five lit doors, a grey crowd waits "
+             "behind a rope, the city's lit towers behind.")
+RICH_CODE = """S.sky('dusk', { haze: 260 });
+S.sun({ from: [-40, 26, 30], reach: 70, power: 1.7 });
+var paving = S.texture(function (g, w, h) {
+  g.fillStyle = '#585e68'; g.fillRect(0, 0, w, h);
+  g.strokeStyle = 'rgba(0,0,0,0.28)'; g.lineWidth = 3;
+  for (var i = 0; i <= 4; i++) { g.strokeRect(i * w / 4, 0, w / 4, h / 2); g.strokeRect(i * w / 4 - w / 8, h / 2, w / 4, h / 2); }
+  for (var k = 0; k < 500; k++) { g.fillStyle = 'rgba(255,255,255,' + (0.02 + S.rand() * 0.04) + ')'; g.fillRect(S.rand() * w, S.rand() * h, 2, 2); }
+}, { w: 512, h: 512, repeat: [90, 90] });
+var floor = S.ground({ color: '#ffffff', size: 600, gloss: 0.35 });
+floor.material.map = paving;
+// The city behind: lit towers, far to near.
+S.rows(S.building(9, 34, 9, '#59616e', null, { lit: 0.5 }), { nx: 9, nz: 3, dx: 15, dz: 16, at: [0, 0, -62],
+  each: function (p, ix, iy, iz) { p.scale = 0.7 + S.rand() * 0.9; p.y = 17 * p.scale; p.x += S.rand.range(-2, 2); } });
+// The briefing hall: a glass-fronted building with five lit doors.
+var hall = S.group([0, 0, -10]);
+S.rbox(34, 9, 12, S.mat('#2a3038', { gloss: 0.6, metal: 0.4 }), [0, 0, 0], { parent: hall, r: 0.5 });
+S.box(30, 5.4, 0.3, S.glass('#9cc7e8', { opacity: 0.45 }), [0, 0.9, 6.1], { parent: hall });
+S.rbox(36, 0.7, 14, '#1b1f25', [0, 9, 0], { parent: hall, r: 0.2 });
+var names = ['A', 'B', 'C', 'D', 'E'];
+for (var i = 0; i < 5; i++) {
+  var x = (i - 2) * 5.6;
+  S.rbox(2.6, 4.2, 0.4, S.mat('#ffd98a', { glow: '#ffc04d', glowPower: 1.5 }), [x, 0.9, 6.3], { parent: hall, r: 0.12 });
+  S.light('#ffc56b', [x, 3, -2.2], { power: 30, reach: 14 });
+  var who = S.person([x, 0, -1.5], { color: ['#3f6fb5', '#b5523f', '#3f9c6b', '#8a5fb8', '#c79a2e'][i], pose: i % 2 ? 'stand' : 'walk', turn: Math.PI });
+  S.pop(who, 0.3 + i * 0.25, 0.5);
+}
+// The steps and the rope line.
+for (var s = 0; s < 4; s++) S.rbox(38 - s * 1.2, 0.22, 1.1, '#8b919b', [0, s * 0.22, -3.2 - s * 1.0 + 3.4], { r: 0.05 });
+for (var p = -5; p <= 5; p++) {
+  S.lathe([[0.18, 0], [0.2, 0.05], [0.05, 0.1], [0.04, 1.0], [0.09, 1.05], [0.0, 1.12]], S.mat('#d2b25a', { metal: 0.9, gloss: 0.8 }), [p * 3.2, 0, 4.2]);
+}
+S.tube([[-16, 0.9, 4.2], [-8, 0.72, 4.2], [0, 0.9, 4.2], [8, 0.72, 4.2], [16, 0.9, 4.2]], 0.045, '#8c1f2c');
+// The others: a crowd outside the rope, in grey.
+var crowd = [];
+for (var c = 0; c < 26; c++) {
+  var px = S.rand.range(-17, 17), pz = S.rand.range(6.2, 14);
+  crowd.push(S.person([px, 0, pz], { color: S.rand.pick(['#7b828d', '#666d78', '#8d949e']), legs: '#3b4048', h: S.rand.range(1.6, 1.86), turn: Math.PI + S.rand.range(-0.3, 0.3) }));
+}
+S.tree([-22, 0, 2], { h: 7 }); S.tree([23, 0, 3], { h: 6, kind: 'pine' }); S.tree([-26, 0, -4], { h: 8 });
+for (var l = -2; l <= 2; l++) { S.cyl(0.07, 5, '#30343b', [l * 11, 0, 5.4], { sides: 12 }); S.light('#fff1d0', [l * 11, 5.1, 5.4], { power: 22, reach: 12, bulb: 0.16 }); }
+S.particles({ count: 500, box: [50, 9, 28], at: [0, 0.3, 4], color: '#ffe9c0', size: 0.05, drift: [0.25, 0.1, 0], opacity: 0.5 });
+S.pop(S.plate({ big: '5 labs', small: 'get the briefings', w: 6.4, at: [0, 10.6, -4], face: true }), S.at('Five labs'), 0.6);
+S.pop(S.plate({ big: 'Everyone else', small: 'starts behind', w: 7.2, at: [9, 2.6, 12.5], face: true, tone: 'light' }), S.at('Every other'), 0.6);
+S.shot(
+  { t: 0, pos: [-10, 3.2, 30], look: [0, 3.5, -6] },
+  { t: S.at('Every other'), pos: [6, 5.5, 31], look: [1, 2.2, 2] },
+  { t: S.dur - 1.2, pos: [16, 11, 36], look: [0, 2.5, 0] }
+);"""
+
+# 👀 The look pass: Claude sees three stills of the scene it just wrote and makes it better (one more call).
+LOOK_NOTES = ("LOOK AT YOUR SCENE. The three stills above are your program at its start, its middle and its end. "
+              "Judge them as a director would, against THE BAR: is the idea one a viewer would remember; is the hero "
+              "built from parts; are there three depths; do the surfaces have texture, gloss or metal; is the light a "
+              "mood; do people give it scale; is anything empty, flat, too small, cut off, hidden behind a plate, too "
+              "dark or washed out; does the camera end on the thing the words are about. Then return the whole "
+              "program again, clearly richer and better composed: add the detail that is missing, fix what the stills "
+              "show is wrong, and keep what works. Do not make it simpler.")
+
+
+def look_pass_on() -> bool:
+    """The look pass runs unless SCRIPTCRAFT_FREE_LOOK=0."""
+    import os
+    return os.getenv("SCRIPTCRAFT_FREE_LOOK", "1").strip() != "0"
+
+
 def guide() -> str:
     """What the scene writer is told every time: its job, the kit, the rules and one worked scene."""
     return ("TASK: WRITE ONE FREE 3D SCENE\n"
@@ -353,7 +445,10 @@ def guide() -> str:
             "never ends, shows nothing or is too heavy is refused and comes back to you with the reason.\n\n"
             + KIT_DOC + "\n\n" + RULES + "\n\n"
             "A WORKED SCENE\n"
-            f"Words: {EXAMPLE_WORDS}\nIdea: {EXAMPLE_IDEA}\nProgram:\n{EXAMPLE_CODE}\n\n"
+            f"Words: {EXAMPLE_WORDS}\nIdea: {EXAMPLE_IDEA}\nProgram:\n{EXAMPLE_CODE}\n"
+            "(That one shows how timing and the camera work. It is far too plain to be a finished scene.)\n\n"
+            "A WORKED SCENE AT THE BAR (the least a finished scene has: a place, depth, surfaces, light, people, motion)\n"
+            f"Words: {RICH_WORDS}\nIdea: {RICH_IDEA}\nProgram:\n{RICH_CODE}\n\n"
             "Answer with the idea (one plain sentence: what the viewer sees) and the program.")
 
 
@@ -549,6 +644,26 @@ def make_scene(project, client, cancel, status, log, *, sid: str, notes: str = "
         if not res["ok"]:
             raise RuntimeError(f"Claude's scene for {sid} could not be played, twice ({res['error']}). Nothing was "
                                f"changed. Try again, or give it a note (${cost:.2f} spent).")
+    # 👀 The look pass (user, 2026-12-11: "MUCH more detailed with high fidelity and creativity"): Claude sees
+    # the stills of what it wrote and returns a richer program. It is kept only when it plays; else the first stays.
+    polished = False
+    if look_pass_on() and not old and res.get("stills") and not (cancel is not None and cancel.is_set()):   # (a new scene; a note changes only what it asks)
+        status("freescene", f"{xv.MODEL_LABEL} is looking at {sid}'s scene and adding detail…", 0.75)
+        try:
+            better = write_scene(client, context, req, notes=LOOK_NOTES,
+                                 old={"code": got["code"], "idea": got["idea"]}, stills=res["stills"], cancel=cancel, progress=prog)
+            project.add_usage(better["usage"])
+            cost += xv.usage_cost(better["usage"])
+            status("freescene", f"Running {sid}'s richer scene in the locked browser…", 0.92)
+            res2 = check_scene(better["code"], req["data"], sid=str(sid))
+            if res2["ok"]:
+                got, res, polished = better, res2, True
+            else:
+                log(f"🧪 Free scene {sid}: the richer program was refused ({res2['error'][:160]}); the first one is kept")
+        except xv.Cancelled:
+            raise
+        except Exception as e:  # noqa: BLE001 - the first program plays: it is kept
+            log(f"🧪 Free scene {sid}: the look pass failed ({str(e)[:160]}); the first program is kept")
     folder = project.dir / "working" / "free"
     folder.mkdir(parents=True, exist_ok=True)
     stills = []
@@ -563,7 +678,8 @@ def make_scene(project, client, cancel, status, log, *, sid: str, notes: str = "
     save_scene(project, str(sid), rec)
     misses = (res.get("stats") or {}).get("misses") or []
     log(f"🎬 Free scene {sid} {'changed' if old else 'written'} (${cost:.2f}"
-        + (", after one fix" if tries else "") + f"): {got['idea']}"
+        + (", after one fix" if tries else "") + (", made richer after a look at its stills" if polished else "")
+        + f", {int((res.get('stats') or {}).get('tris') or 0):,} triangles): {got['idea']}"
         + (f" (words not found in the scene: {', '.join(misses[:4])})" if misses else ""))
     return {"message": f"{sid}: {got['idea']}" + (" (fixed once after the check)" if tries else ""),
             "changed": [str(sid)], "cost": round(cost, 4), "stills": stills, "idea": got["idea"]}

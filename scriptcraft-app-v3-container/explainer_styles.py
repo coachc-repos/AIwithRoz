@@ -526,13 +526,22 @@ body.look-model-world #s3d-labels .s3d-pill { font-size: 22px; padding: 8px 16px
    (semi - transparent)"): with 🪟 Glass panels on, the caption and the corner graphics let the scene show
    through, frosted so the words stay easy to read. Off = the solid cards. */
 body.glass #s3d-cap, body.glass.look-model-world #s3d-cap, body.glass #s3d-gfx .gfx {
-    background: rgba(17, 22, 32, 0.46);
-    -webkit-backdrop-filter: blur(14px) saturate(1.3); backdrop-filter: blur(14px) saturate(1.3);
-    border: 1px solid rgba(255, 255, 255, 0.22); border-bottom-color: rgba(3, 6, 12, 0.35);
-    box-shadow: 0 14px 34px rgba(0, 0, 0, 0.26), inset 0 1.5px 0 rgba(255, 255, 255, 0.2); }
-body.glass #s3d-cap .t, body.glass #s3d-cap .k, body.glass #s3d-gfx .gfx { text-shadow: 0 1px 6px rgba(0, 0, 0, 0.45); }
+    /* (user, 2026-12-11: over a light scene the glass "looks washed out -- make this pop more but still
+       semi-translucent". A grey veil over a white scene is mid grey. So the scene behind is darkened and its
+       colour kept before the tint goes on: deep ink glass with the scene still moving in it, a bright rim,
+       an accent edge and pure white words.) */
+    background: linear-gradient(180deg, rgba(10, 16, 34, 0.62) 0%, rgba(6, 10, 22, 0.74) 100%);
+    -webkit-backdrop-filter: blur(16px) saturate(1.9) brightness(0.62) contrast(1.15);
+    backdrop-filter: blur(16px) saturate(1.9) brightness(0.62) contrast(1.15);
+    border: 1.5px solid rgba(255, 255, 255, 0.42); border-bottom-color: rgba(255, 255, 255, 0.16);
+    border-radius: 12px;
+    box-shadow: 0 18px 44px rgba(0, 0, 0, 0.42), 0 2px 6px rgba(0, 0, 0, 0.3), inset 0 1.5px 0 rgba(255, 255, 255, 0.34); }
+body.glass #s3d-cap .t, body.glass #s3d-cap .k, body.glass #s3d-gfx .gfx { text-shadow: 0 2px 8px rgba(0, 0, 0, 0.6); }
+body.glass #s3d-cap .t, body.glass.look-model-world #s3d-cap .t { color: #ffffff; }
+body.glass #s3d-gfx .gfx, body.glass.look-model-world #s3d-gfx .gfx { --text: #ffffff; --muted: #d5dbe8; --line: rgba(255, 255, 255, 0.22); }
 body.glass #s3d-gfx .gfx { border-top: 6px solid var(--accent); }
-body.glass.look-model-world #s3d-cap .k { color: #ffc29e; }
+body.glass.look-model-world #s3d-cap .k { color: #ffb489; }
+body.glass.look-model-world #s3d-cap { border-left: 6px solid #ff9a62; }
 body.glass:not(.look-model-world) #s3d-cap { border-left: 6px solid var(--gold); }
 /* Corner graphics (user, 2026-12-04: "graphics overlays on the corner that show counters, meters, numbers,
    bars, timelines, dollars ... a solid graphic on top of the 3D scene"): a solid card in a corner of the

@@ -85,7 +85,7 @@ def check_project() -> None:
     assert (info["w"], info["h"]) == (1920, 1080) and not info["audio"] and abs(info["fps"] - 30) < 0.01, info
     assert need + xb.TAIL - 0.2 <= info["seconds"] <= need + xb.TAIL + 0.3, (info, need)
     cmd = " ".join(xb.background_cmd(src, Path("o.mp4"), 640, 360, 2.0, 12.0))
-    assert "reverse" in cmd and "concat=n=2" in cmd and f"setpts={xb.SLOW}*PTS" in cmd and " -an " in cmd, cmd
+    assert "reverse" in cmd and "concat=n=2" in cmd and f"setpts={xb.SLOW_MAX:.4f}*PTS" in cmd and " -an " in cmd, cmd      # (a 2 s clip for 12 s: as slow as it goes, then back)
     try:
         xb.build_background(p, "s01", p.dir / "words.json", need=need)
         raise AssertionError("a file that is not a video was taken")
@@ -258,16 +258,118 @@ def check_wiring() -> None:
             assert needle in gui, (app, needle)
         html = (base / "templates" / "index.html").read_text(encoding="utf-8")
         for needle in ('id="xvBrollOn" checked onchange="xvBrollToggle(this.checked)"', 'id="xvBrollMake"', "function _xvBrollCell(m, running)",
-                       "_xvSfxCell(m, running), _xvBrollCell(m, running),", "Paid: one Grok video per slide",
+                       "_xvScriptCell(m, running), _xvBrollCell(m, running),", "<option value=\"off\">Off for this scene</option>", "action: 'off', slide: id, off: what === 'off'", "function xvBrollRefit(id)", "Stop the hop: play it once, slower (free)", "background:#ef4444; box-shadow", "bar(m.t0, m.t1, '#ef4444')", "New video: Claude picks a new shot (' + secs + ' s)…", "{ action: 'make', slides: [id], rewrite: true }", "Paid: one Grok video per slide",
                        "async function xvBrollMakeAll()", "function xvBrollUpload(input)"):
             assert needle in html, (app, needle)
     print("ok    b-roll is wired in both apps: page, styles, render, route, controls")
+
+
+def check_long_and_off(p, src: Path) -> None:
+    """User, 2026-12-11: "for broll the longer scenes needs a longer broll video and I need to be able to
+    disable the broll for that scene"."""
+    # A longer scene asks Grok for a longer clip: enough to cover it at the slower speed, up to 15 s.
+    assert xb.clip_seconds(4) == 6 and xb.clip_seconds(8) == 8 and xb.clip_seconds(12) == 12 and xb.clip_seconds(40) == 15
+    assert xb.GROK_MAX_SECONDS == 15
+    asked = []
+
+    def gen(shot, out, *, api_key, cancel=None, seconds=0):
+        asked.append(seconds)
+        out.write_bytes(src.read_bytes())
+        return out
+
+    m = next(x for x in p.compile()["slides"] if x["id"] == "s01")
+    res = xb.make(p, ["s01"], shots={"s01": "a server hall, slow push in"}, api_key="k", generator=gen)
+    assert res["made"] == ["s01"] and asked == [xb.clip_seconds(m["t1"] - m["t0"])], (res, asked)
+    rec = xb.broll_of(p.data)["s01"]
+    assert rec["shot_seconds"] > 0
+    assert xb.loops({"shot_seconds": 6.0}, 20.0) and not xb.loops({"shot_seconds": 15.0}, 16.0) and xb.loops({}, 5.0) is False
+    assert xb.loops({"file": "x.mp4"}, 12.0) and not xb.loops({"file": "x.mp4"}, 7.0)      # one made before today: 6 s, 1.25x
+    # A long clip is used whole for a long slide (it was cut to 12 s before).
+    cmd = " ".join(xb.background_cmd(Path("a.mp4"), Path("b.mp4"), 1280, 720, 15.0, 20.0))
+    assert "trim=duration=15.000" in cmd and "reverse" not in cmd and "setpts=1.3333*PTS" in cmd, cmd
+    # "most of a broll clips are too short and just hop back and forth": a short clip is slowed (up to 3x) so
+    # that it plays ONCE through its slide; it turns back only when even that is too short.
+    once = " ".join(xb.background_cmd(Path("a.mp4"), Path("b.mp4"), 1280, 720, 6.0, 14.0))
+    assert "reverse" not in once and "setpts=2.3333*PTS" in once, once
+    far = " ".join(xb.background_cmd(Path("a.mp4"), Path("b.mp4"), 1280, 720, 6.0, 30.0))
+    assert "reverse" in far and "setpts=3.0000*PTS" in far
+    assert xb.slow_for(6, 14) == 14 / 6 and xb.slow_for(15, 10) == xb.SLOW and xb.slow_for(6, 60) == xb.SLOW_MAX
+    assert xb.loops({"shot_seconds": 6.0, "slow": 2.4}, 14.0) is False and xb.loops({"shot_seconds": 6.0, "slow": 3.0}, 30.0)
+    assert "trim=duration=12.000" in " ".join(xb.background_cmd(Path("a.mp4"), Path("b.mp4"), 1280, 720, 30.0, 8.0))
+    # Off for one scene: its video is kept and does not play; the app does not propose that scene; on again plays it.
+    slides = p.compile()["slides"]
+    assert [r["slide"] for r in xb.rows(p.data, slides)] == ["s01"]
+    assert xb.set_off(p, "s01") and not xb.set_off(p, "s01")
+    assert xb.rows(p.data, slides) == [] and "s01" in xb.broll_of(p.data) and (p.dir / rec["file"]).is_file()
+    st = xb.public_state(p)
+    assert st["off"] == ["s01"] and st["slides"]["s01"]["off"] is True and "s01" in st["clip_seconds"]
+    assert xb.cache_key(p.data)[1] == ["s01"]
+    many = [slide(i) for i in range(36)]
+    base = xb.picks({}, many)
+    assert base[0] not in xb.picks({"broll_off": [base[0]]}, many)
+    assert xb.set_off(p, "s01", False) and [r["slide"] for r in xb.rows(p.data, slides)] == ["s01"]
+    # A new video for a scene that was off turns it on.
+    xb.set_off(p, "s01")
+    xb.make(p, ["s01"], shots={"s01": "a server hall, slow push in"}, api_key="k", generator=gen)
+    assert xb.off_ids(p.data) == set()
+    # The route.
+    import web_gui
+    keep = web_gui._xv_project
+    web_gui._xv_project = lambda title, pid: p if pid == p.id else None
+    try:
+        c = web_gui.app.test_client()
+        r = c.post(f"/api/explainer/{p.id}/broll", json={"title": "t", "action": "off", "slide": "s01"})
+        assert r.status_code == 200 and r.get_json()["broll"]["off"] == ["s01"], r.get_json()
+        r = c.post(f"/api/explainer/{p.id}/broll", json={"title": "t", "action": "off", "slide": "s01", "off": False})
+        assert r.get_json()["broll"]["off"] == []
+        assert c.post(f"/api/explainer/{p.id}/broll", json={"title": "t", "action": "off", "slide": "zz"}).status_code == 400
+    finally:
+        web_gui._xv_project = keep
+    # "the broll is way too generic" (2026-12-11): the shot writer gets the whole story and the words around the
+    # slide, must name this story's own places and things, and fails a stock shot.
+    for want in ("could ONLY belong to this story", "THE STOCK TEST", "a manila folder on a desk", "by name",
+                 "Do not ask for a logo", "never ask for a named real person's face"):
+        assert want in xb.SHOT_PROMPT, want
+    items = xb.slide_texts(p.compile(), ["s01"])
+    assert set(items[0]) == {"slide", "text", "before", "after"}
+    items[0]["after"] = items[0]["after"] or "then we test it"
+    sent = {}
+
+    class _Msgs:
+        def create(self, **kw):
+            sent.update(kw)
+            import types
+            return types.SimpleNamespace(content=[types.SimpleNamespace(type="text", text='{"shots": [{"n": 1, "shot": "The C I A headquarters in Langley at dawn, slow push in."}]}')],
+                                         usage=types.SimpleNamespace(input_tokens=10, output_tokens=5))
+    import types as _t
+    got = xb.write_shots(_t.SimpleNamespace(messages=_Msgs()), title="T", items=items, story="The C I A briefs five labs.",
+                         taken=["an old shot of a folder"])
+    user = sent["messages"][0]["content"]
+    assert got["shots"] == {"s01": "The C I A headquarters in Langley at dawn, slow push in."}
+    assert "THE WHOLE STORY (the narration):" in user and "The C I A briefs five labs." in user
+    assert "SHOTS THE VIDEO ALREADY HAS" in user and "an old shot of a folder" in user and "(said just after it:" in user
+    assert sent["output_config"]["effort"] == "medium"
+    # "I also need a way to regenerate the broll for a specific scene": a rewrite does not reuse the saved shot.
+    wrote = []
+
+    def writer2(its):
+        wrote.extend(its)
+        return {"shots": {it["slide"]: "the Capitol dome from the Mall at dusk, slow tilt up" for it in its}}
+    assert xb.prompts_of(p.data).get("s01")
+    res = xb.make(p, ["s01"], writer=writer2, api_key="k", generator=gen, rewrite=True)
+    assert res["made"] == ["s01"] and [w["slide"] for w in wrote] == ["s01"]
+    assert xb.broll_of(p.data)["s01"]["prompt"].startswith("the Capitol dome") and xb.prompts_of(p.data)["s01"].startswith("the Capitol dome")
+    wrote.clear()
+    xb.make(p, ["s01"], writer=writer2, api_key="k", generator=gen)            # (without it, the saved shot is used)
+    assert wrote == []
+    print("ok    a longer scene gets a longer clip (up to 15 s, used whole); b-roll can be turned off for one scene")
 
 
 def main() -> None:
     check_picks()
     p, src = check_project()
     check_make(p, src)
+    check_long_and_off(p, src)
     check_3d_slide()
     check_wiring()
     print("PASS  b-roll backgrounds")

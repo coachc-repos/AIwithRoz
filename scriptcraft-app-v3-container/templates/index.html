@@ -4708,6 +4708,7 @@
                                 <label title="Cards, chips and labels on slides and 2D scenes are see-through and frosted, so the scene or video behind them shows through (in the preview and the render). Off: solid panels." style="display:flex; align-items:center; gap:4px; font-size:0.75em; color:#94a3b8; cursor:pointer;"><input type="checkbox" id="xvGlass" checked onchange="xvGlassToggle(this.checked)"> 🪟 Glass panels</label>
                                 <label title="A real-world video behind the graphics of some flat slides, like a documentary. The app proposes the slides (about one in six, never two in a row); nothing is made until you press Make b-roll. Off: the slides play without their videos (the videos are kept)." style="display:flex; align-items:center; gap:4px; font-size:0.75em; color:#94a3b8; cursor:pointer;"><input type="checkbox" id="xvBrollOn" checked onchange="xvBrollToggle(this.checked)"> 🎥 B-roll backgrounds</label>
                                 <input type="file" id="xvBrollFile" accept="video/*,.mp4,.mov,.m4v,.webm,.mkv" style="display:none;" onchange="xvBrollUpload(this)">
+                                <button class="xv-btn small" type="button" id="xvBrollRefit" style="display:none;" onclick="xvBrollRefit()" title="Some b-roll videos are shorter than their scene, so they play forward and then back. This slows each one so it plays once through its whole scene. No cost: it uses the video you already have."></button>
                                 <button class="xv-btn small" type="button" id="xvBrollMake" style="display:none;" onclick="xvBrollMakeAll()" title="Make a b-roll background for each slide the app proposes: one Grok video per slide and one short Claude call that writes the shots. Paid, only on this press."></button>
                                 <label title="A term card the first time a concept is defined, and one bridge line on each chapter after the first" style="display:flex; align-items:center; gap:4px; font-size:0.75em; color:#94a3b8; cursor:pointer;"><input type="checkbox" id="xvComprehensionWork" checked onchange="xvComprehensionToggle(this.checked)"> Comprehension</label>
                                 <span id="xvTypingSound" style="display:flex; align-items:center; gap:6px; font-size:0.85em; color:#cbd5e1;"></span>
@@ -14354,6 +14355,13 @@ Thank you for watching!`;
                 brBtn.textContent = '🎥 Make b-roll (' + n + ')';
                 brBtn.disabled = (s.job || {}).status === 'running';
             }
+            const brFit = document.getElementById('xvBrollRefit');
+            if (brFit) {
+                const hop = Object.keys(br.slides || {}).filter(k => (br.slides[k] || {}).can_refit && !(br.slides[k] || {}).off);
+                brFit.style.display = hop.length ? '' : 'none';
+                brFit.textContent = '🎥 Stop ' + hop.length + ' b-roll video' + (hop.length === 1 ? '' : 's') + ' hopping (free)';
+                brFit.disabled = (s.job || {}).status === 'running';
+            }
             const compBox = document.getElementById('xvComprehensionWork');
             if (compBox && document.activeElement !== compBox) compBox.checked = s.comprehension !== false;
             _xvTypingRender(s.typing_sound);
@@ -14807,7 +14815,9 @@ Thank you for watching!`;
                 if (Math.abs(v.currentTime - want) > 0.05) v.currentTime = want;
             }
         }
-        // Under the rail: gold = sections you placed, blue = slides with the presenter.
+        // Under the rail: gold = sections you placed, red = slides with the presenter, a red point = a slide with
+        // b-roll (user, 2026-12-11: "mark in a red point on the timeline where b-roll exists and turn the markers
+        // that show a small blue tick on the timeline for Roz clips to red").
         // Below that, one dot per transition (click to change it). Neither blocks dragging.
         function _xvRenderMarks() {
             const el = document.getElementById('xvMarks'), gl = document.getElementById('xvGapMarks');
@@ -14817,8 +14827,11 @@ Thank you for watching!`;
             if (!(b > a)) { el.innerHTML = ''; gl.innerHTML = ''; return; }
             const pct = t => (Math.max(0, Math.min(1, (t - a) / (b - a))) * 100).toFixed(3) + '%';
             const bar = (t0, t1, color) => '<div style="position:absolute; top:0; height:3px; border-radius:2px; left:' + pct(t0) + '; width:calc(' + pct(t1) + ' - ' + pct(t0) + '); background:' + color + ';"></div>';
-            el.innerHTML = (s.slides || []).filter(m => m.host).map(m => bar(m.t0, m.t1, '#3b82f6')).join('')
-                + ((s.host || {}).sections || []).map(x => bar(x.t0, x.t1, '#f59e0b')).join('');
+            const brs = (s.broll || {}).on === false ? {} : ((s.broll || {}).slides || {});
+            const dot = m => '<div title="B-roll on ' + _xvEsc(m.id) + '" style="position:absolute; top:-2px; width:7px; height:7px; margin-left:-3.5px; border-radius:50%; background:#ef4444; box-shadow:0 0 0 1.5px #0f172a; left:' + pct((m.t0 + m.t1) / 2) + ';"></div>';
+            el.innerHTML = (s.slides || []).filter(m => m.host).map(m => bar(m.t0, m.t1, '#ef4444')).join('')
+                + ((s.host || {}).sections || []).map(x => bar(x.t0, x.t1, '#f59e0b')).join('')
+                + (s.slides || []).filter(m => brs[m.id] && !brs[m.id].off).map(dot).join('');
             gl.innerHTML = (s.slides || []).slice(1).map((m, i) => {
                 const prev = s.slides[i];
                 const manual = (s.gap_fx || {})[prev.id + '>' + m.id];
@@ -16596,7 +16609,7 @@ Thank you for watching!`;
         }
         async function xvFreeMake(id, again) {
             if (!confirm((again ? 'Claude writes ' + id + '’s free scene again from the start' : 'Claude writes a 3D scene made only for ' + id + '’s words')
-                + ' (one Claude call, about $0.15 to $0.40; one more if its first try does not run).\n\nThe app runs the new scene in a locked browser before it may play. ↶ Undo puts back what was there.\n\nWrite it?')) return false;
+                + ' (two Claude calls, about $0.50 to $1.20 in all: it writes the scene, then looks at stills of it and makes it richer; one more call if its first try does not run).\n\nThe app runs the new scene in a locked browser before it may play. ↶ Undo puts back what was there.\n\nWrite it?')) return false;
             const ok = await _xvFreePost({ slide: id, action: 'make' });
             if (!ok) return false;
             _elLog('🎬 Explainer: Claude is writing a free 3D scene for ' + id);
@@ -18603,6 +18616,11 @@ Thank you for watching!`;
             return d;
         }
         async function xvBrollToggle(on) { await _xvBrollPost({ action: 'on', on: !!on }, on ? '🎥 B-roll backgrounds on.' : 'B-roll backgrounds off. The videos are kept.'); }
+        // (user, 2026-12-11: "most of a broll clips are too short and just hop back and forth")
+        async function xvBrollRefit(id) {
+            _xvStatus('<span class="xv-spin"></span>Fitting the b-roll to ' + (id ? _xvEsc(id) : 'its scenes') + '…', '#fbbf24');
+            await _xvBrollPost(id ? { action: 'refit', slides: [id] } : { action: 'refit' }, 'The b-roll now plays once through ' + (id ? _xvEsc(id) : 'each scene') + ', slower, with no hop back. ↶ Undo puts the old one back.');
+        }
         async function xvBrollMakeAll() {
             const ids = (((_xv.state || {}).broll || {}).picks || []).slice();
             if (!ids.length) return;
@@ -18612,13 +18630,26 @@ Thank you for watching!`;
         async function xvBrollPick(sel) {
             const id = sel.dataset.id, what = sel.value, br = (_xv.state || {}).broll || {};
             sel.value = '';
+            if (what === 'off' || what === 'on') {
+                await _xvBrollPost({ action: 'off', slide: id, off: what === 'off' }, what === 'off'
+                    ? 'B-roll is off for ' + _xvEsc(id) + '. Its video is kept; pick On to play it again.' : 'B-roll is on again for ' + _xvEsc(id) + '.');
+                return;
+            }
             if (what === 'remove') { await _xvBrollPost({ action: 'remove', slide: id }, 'B-roll background removed from ' + _xvEsc(id) + '. ↶ Undo puts it back.'); return; }
+            if (what === 'refit') { await xvBrollRefit(id); return; }
+            if (what === 'fresh') {
+                const secs0 = (br.clip_seconds || {})[id] || 6;
+                if (!confirm('Make a new b-roll video for ' + id + '?\n\nClaude writes a new shot for this scene from the story (not the one it has now), and Grok films it.\n\nPaid: one short Claude call and one Grok video of ' + secs0 + ' seconds. ↶ Undo puts the old video back.')) return;
+                if (await _xvBrollPost({ action: 'make', slides: [id], rewrite: true })) await xvRefresh();
+                return;
+            }
             if (what === 'upload') { const inp = document.getElementById('xvBrollFile'); if (inp) { inp.dataset.id = id; inp.click(); } return; }
             if (what !== 'make') return;
             const had = (br.prompts || {})[id] || ((br.slides || {})[id] || {}).prompt || '';
             const shot = prompt('What should the video behind ' + id + ' show? One real-world shot, for example:\n"a server hall with rows of racks and blue status lights, slow push in".\n\nLeave it empty and Claude writes it from what the narration says there.', had);
             if (shot === null) return;
-            if (!confirm('Make this b-roll background for ' + id + '?\n\nPaid: one Grok video' + (shot.trim() ? '.' : ', and one short Claude call that writes the shot.'))) return;
+            const secs = (br.clip_seconds || {})[id] || 6;
+            if (!confirm('Make this b-roll background for ' + id + '?\n\nPaid: one Grok video of ' + secs + ' seconds (a longer scene gets a longer video; the price goes with its length)' + (shot.trim() ? '.' : ', and one short Claude call that writes the shot.'))) return;
             const body = { action: 'make', slides: [id] };
             if (shot.trim()) body.shots = { [id]: shot.trim() };
             if (await _xvBrollPost(body)) await xvRefresh();
@@ -18642,14 +18673,23 @@ Thank you for watching!`;
         }
         function _xvBrollCell(m, running) {
             const br = (_xv.state || {}).broll || {}, has = (br.slides || {})[m.id];
-            if (!has && (br.can || []).indexOf(m.id) < 0) return '';
+            const off = (br.off || []).indexOf(m.id) >= 0;
+            if (!has && !off && (br.can || []).indexOf(m.id) < 0) return '';
             const pick = (br.picks || []).indexOf(m.id) >= 0;
-            const tip = has ? 'This slide has a b-roll background' + (has.prompt ? ': ' + has.prompt : '') + '.'
-                : 'A real-world video behind this slide’s graphics. Grok makes it (paid, one video), or use a video of your own.' + (pick ? ' The app proposes this slide.' : '');
+            const secs = (br.clip_seconds || {})[m.id] || 6;
+            // (user, 2026-12-11: "the longer scenes needs a longer broll video and I need to be able to disable the
+            // broll for that scene")
+            const tip = off ? 'B-roll is off for this scene' + (has ? ': its video is kept and does not play.' : ': the app does not propose it.') + ' Pick On to allow it again.'
+                : has ? 'This slide has a b-roll background' + (has.prompt ? ': ' + has.prompt : '') + '.'
+                    + (has.loops ? ' The scene is longer than its video, so the video plays forward and then back. Make again with Grok for a ' + secs + ' second video.' : '')
+                : 'A real-world video behind this slide’s graphics. Grok makes it (paid, one video of ' + secs + ' seconds for this scene), or use a video of your own.' + (pick ? ' The app proposes this slide.' : '');
             return '<label onclick="event.stopPropagation()" title="' + _xvEsc(tip) + '">🎥 B-roll'
                 + '<select class="xv-input" data-id="' + _xvEsc(m.id) + '"' + (running ? ' disabled' : '') + ' onchange="xvBrollPick(this)">'
-                + '<option value="">' + (has ? 'On' : pick ? 'Proposed' : 'None') + '</option>'
-                + '<option value="make">' + (has ? 'Make again with Grok…' : 'Make with Grok…') + '</option>'
+                + '<option value="">' + (off ? 'Off for this scene' : has ? (has.loops ? 'On (short video, repeats)' : 'On') : pick ? 'Proposed' : 'None') + '</option>'
+                + (off ? '<option value="on">On</option>' : '<option value="off">Off for this scene</option>')
+                + (has && has.can_refit ? '<option value="refit">Stop the hop: play it once, slower (free)</option>' : '')
+                + (has ? '<option value="fresh">New video: Claude picks a new shot (' + secs + ' s)…</option>' : '')
+                + '<option value="make">' + (has ? 'New video: I describe the shot (' + secs + ' s)…' : 'Make with Grok (' + secs + ' s)…') + '</option>'
                 + '<option value="upload">Use my video…</option>'
                 + (has ? '<option value="remove">Remove</option>' : '') + '</select></label>';
         }

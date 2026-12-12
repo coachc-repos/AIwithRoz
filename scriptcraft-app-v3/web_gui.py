@@ -12763,6 +12763,19 @@ def explainer_broll(pid):
             _xbr.set_prompt(p, str(data.get("slide") or ""), str(data.get("prompt") or ""))
         elif action == "remove":
             _xbr.remove(p, str(data.get("slide") or ""))
+        elif action == "refit":             # backgrounds that hop back and forth: slowed to cover their slide once (free)
+            _xv.require_ffmpeg()
+            want = [str(s) for s in (data.get("slides") or list(_xbr.broll_of(p.data)))]
+            done = [sid for sid in want if sid in by
+                    and _xbr.refit(p, sid, float(by[sid]["t1"]) - float(by[sid]["t0"]))]
+            _xv_log(f"🎥 B-roll fitted to its scene again (no hop): {', '.join(done) or 'none needed it'}")
+        elif action == "off":               # this scene plays without its video (kept), or with it again
+            sid = str(data.get("slide") or "")
+            if sid not in by:
+                return jsonify({"success": False, "error": "That slide is not in this version."}), 400
+            off = data.get("off") not in (False, "false", 0, "0")
+            _xbr.set_off(p, sid, off)
+            _xv_log(f"🎥 B-roll {'off' if off else 'on'} for {sid}")
         elif action == "upload":
             sid = str(data.get("slide") or "")
             m = by.get(sid)
@@ -12786,16 +12799,21 @@ def explainer_broll(pid):
             ids = [str(s) for s in (data.get("slides") or []) if str(s) in by and _xbr.can_take(by[str(s)], taken)]
             if not ids:
                 return jsonify({"success": False, "error": "None of those slides can take a video background."}), 400
+            if data.get("rewrite") and _get_anthropic_client(timeout=30.0) is None:
+                return jsonify({"success": False, "needs_key": True, "error": "A new shot is written by Claude: add your Anthropic API key in 🔑 API Keys first, or describe the shot yourself."}), 400
             key = _env_key("XAI_API_KEY")
             if not key:
                 return jsonify({"success": False, "error": "There is no xAI (Grok) key. Add it under API keys."}), 400
             shots = {str(k): str(v) for k, v in (data.get("shots") or {}).items() if str(v or "").strip()}
             client = _get_anthropic_client(timeout=180.0)
             title = p.data.get("title") or ""
-            writer = (lambda items: _xbr.write_shots(client, title=title, items=items)) if client is not None else None
+            story = p.read("spoken.txt") or " ".join(str(m.get("spoken") or "") for m in comp.get("slides") or [])
+            have_shots = [v.get("prompt") for k, v in _xbr.broll_of(p.data).items() if v.get("prompt")]      # (also the one a slide has now: its new shot is another)
+            writer = (lambda items: _xbr.write_shots(client, title=title, items=items, story=story, taken=have_shots)) if client is not None else None
 
             def job(proj, cancel, status):
-                res = _xbr.make(proj, ids, shots=shots, writer=writer, api_key=key, cancel=cancel, status=status)
+                res = _xbr.make(proj, ids, shots=shots, writer=writer, api_key=key, cancel=cancel, status=status,
+                                rewrite=bool(data.get("rewrite")))
                 for sid, why in (res.get("failed") or {}).items():
                     _xv_log(f"⚠️ B-roll for {sid} was not made: {why[:200]}")
                 n = len(res.get("made") or [])

@@ -79,7 +79,7 @@ def check_lint() -> None:
     ok = "// the window of risk, a date: fetch it from the document\nS.label('The window closes: fetch the date', {at: [0, 2, 0]});\nS.plate({big: `${3 + 3} weeks`});"
     assert fs.lint(ok) == [], fs.lint(ok)
     assert fs.lint("S.label(`${document.title}`)"), "code inside a template string is still code"
-    assert any("characters long" in g for g in fs.lint("S.sky('day');\n" + "var a = 1;\n" * 3000))
+    assert any("characters long" in g for g in fs.lint("S.sky('day');\n" + "var a = 1;\n" * 5000))
     # Its own script block: a closing tag in the text cannot end it, and the names it may not use are empty.
     block = fs.register_script("s12", "var a = '</script>'; S.sky('day');")
     assert block.count("</script>") == 1 and "<\\/script>" in block and block.startswith('<script>XVFree.register("s12", function (S, THREE, Math, Date, performance, window, document')
@@ -222,8 +222,20 @@ def check_writer() -> None:
         except ValueError:
             pass
 
+    # The worked scene at the bar: a place with depth, surfaces, light, people and motion; it plays.
+    for want in ("THE BAR: A SET A FILM CREW BUILT", "IDEA FIRST", "BUILD THE HERO FROM PARTS", "THREE DEPTHS", "IT LIVES",
+                 "A WORKED SCENE AT THE BAR", "S.person(", "S.building(", "S.texture(", "S.light(", "S.rbox("):
+        assert want in guide, want
+    assert fs.lint(fs.RICH_CODE) == [] and fs.syntax_error(fs.RICH_CODE) == "" and fs.CODE_MAX >= 40000
+    rich_words = fs.RICH_WORDS.split()
+    rich = fs.check_scene(fs.RICH_CODE, {"t0": 10.0, "t1": 18.0, "words": [[w, round(0.3 + i * 0.5, 2)] for i, w in enumerate(rich_words)]},
+                          sid="s77", at=(0.55,))
+    assert rich["ok"] and rich["stats"]["misses"] == [] and 100_000 < rich["stats"]["tris"] < fs.TRI_MAX, {k: v for k, v in rich.items() if k != "stills"}
+    assert fs._spread(rich["stills"][0]) > 20
+
     calls, replies = [], []
     keep = (xv.claude_call, xv._context_blocks)
+    os.environ["SCRIPTCRAFT_FREE_LOOK"] = "0"            # (the look pass has its own part below)
 
     def fake(client, blocks, **k):
         calls.append(blocks)
@@ -273,8 +285,32 @@ def check_writer() -> None:
         assert "w: 7" in rec2["code"] and rec2["notes"] == ["Make the plate larger."] and abs(rec2["cost"] - 2 * r["cost"] / 1) < 0.2
         assert rec2["cost"] > rec["cost"]
         assert fs.remove_scene(p, "s01") and "s01" not in fs.scenes_of(xv.open_project(p.dir).data) and not fs.remove_scene(p, "s01")
+        # 👀 The look pass (user, 2026-12-11: free scenes "MUCH more detailed with high fidelity and creativity"):
+        # a new scene is shown to Claude as three stills and comes back richer; that one is saved.
+        os.environ["SCRIPTCRAFT_FREE_LOOK"] = "1"
+        calls.clear()
+        richer = SIMPLE.replace("#3b6fd1", "#7a3bd1")
+        replies[:] = [SIMPLE, richer]
+        r = go(sid="s01")
+        assert len(calls) == 2 and fs.scenes_of(xv.open_project(p.dir).data)["s01"]["code"] == richer
+        look = calls[1]
+        assert sum(1 for b in look if b.get("type") == "image") == 3 and "LOOK AT YOUR SCENE" in look[-1]["text"]
+        assert "THE PROGRAM AS IT IS NOW" in look[-1]["text"] and "Do not make it simpler" in look[-1]["text"]
+        assert any("made richer after a look at its stills" in m for m in logs)
+        # A richer program that does not play: the first one is kept, and nothing fails.
+        calls.clear()
+        replies[:] = [SIMPLE, "S.sky('day');\nS.nope(1);"]
+        go(sid="s01")
+        assert len(calls) == 2 and fs.scenes_of(xv.open_project(p.dir).data)["s01"]["code"] == SIMPLE
+        assert any("the first one is kept" in m for m in logs)
+        # A note on a scene that is there changes only what it asks: no look pass.
+        calls.clear()
+        replies[:] = [SIMPLE.replace("'one founder', w: 5", "'one founder', w: 6")]
+        go(sid="s01", notes="A little larger.")
+        assert len(calls) == 1
     finally:
         xv.claude_call, xv._context_blocks = keep
+        os.environ["SCRIPTCRAFT_FREE_LOOK"] = "0"
     print("ok    the scene writer: one call when the program plays; a refused program goes back once with the reason; "
           "refused twice, nothing is saved; notes change a scene that is there")
 
@@ -356,8 +392,8 @@ def check_in_the_video() -> None:
     for app in APPS:
         js = (ROOT / app / "static" / "explainer" / "runtime.js").read_text(encoding="utf-8")
         for needle in ("(CFG.free || []).forEach(function (f) { if (f && f.id) SCENE3D[f.id] = 1; });", "function drawFree(t, k) {",
-                       "XVBoard.paint(ctx, canvas, t);\n            drawFree(t, k);\n            punchHoles(holes, frame);",
-                       "drawFree(t, k);\n        punchHoles(holes, frame);\n    }"):
+                       "XVBoard.paint(ctx, canvas, t);\n            drawFree(t, k);\n            punchUnder(underNow);\n            punchHoles(holes, frame);",
+                       "drawFree(t, k);\n        punchUnder(underNow);\n        punchHoles(holes, frame);\n    }"):
             assert needle in js, (app, needle)
     for name in ("explainer_video.py", "web_gui.py", "static/explainer/runtime.js"):
         assert (ROOT / APPS[0] / name).read_bytes() == (ROOT / APPS[1] / name).read_bytes(), name
@@ -459,7 +495,7 @@ def check_controls() -> None:
                        ".concat([['free', 'Free 3D scene' + (fr ? (fr.on ? '' : ' (made, off)') : ' (Claude writes it)')]]);",
                        "if (fr) return _xvFreePost({ slide: id, action: 'on' }", "if (was === 'free' && fr) await _xvFreePost({ slide: id, action: 'off' });",
                        "async function xvFreeMake(id, again)", "function _xvFreeLine(m, running)", "+ ctlRow(m) + cueLine(m) + _xvFreeLine(m, running)",
-                       "s.slide_grain, s.hidden, s.free_scenes]);", "_xvPost(_xvApi('/free-scene'), Object.assign({ title: _xv.title }, body))"):
+                       "s.slide_grain, s.hidden, s.free_scenes,", "_xvPost(_xvApi('/free-scene'), Object.assign({ title: _xv.title }, body))"):
             assert needle in html, (app, needle)
     for name in ("web_gui.py", "templates/index.html", "explainer_freescene.py"):
         assert (ROOT / APPS[0] / name).read_bytes() == (ROOT / APPS[1] / name).read_bytes(), name

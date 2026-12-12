@@ -36,12 +36,15 @@ SHARE = 6                   # about one slide in this many gets a b-roll backgro
 MIN_SECONDS = 4.0           # a shorter slide is over before a real picture reads
 TAIL = 2.0                  # the file runs this much past its slide (the next scene's effect plays over it)
 SLOW = 1.25                 # the clip plays this much slower: calm under words
+SLOW_MAX = 3.0              # a clip shorter than its slide is slowed up to this much, so it plays once through
 GROK_MODEL = "grok-imagine-video"
-GROK_SECONDS = 6
+GROK_SECONDS = 6            # the shortest clip asked of Grok
+GROK_MAX_SECONDS = 15       # the longest one clip can be (xai_sdk video.generate: 1-15)
 SHOT_MODEL = "claude-opus-5-5"
 FLAT_KINDS = ("slide", "chapter")
 REAL = (" Photorealistic live-action documentary b-roll, filmed on a cinema camera with natural light and a"
-        " shallow depth of field, one slow steady camera move, a real place and real materials. No text, no"
+        " shallow depth of field, one slow steady camera move, the real place named above shown accurately,"
+        " with its true architecture and details, real materials. No text, no"
         " captions, no logos, no watermarks, no screens with readable words, no graphics, no cartoon or"
         " animation look. Silent.")
 
@@ -71,8 +74,43 @@ def prompts_of(data: Optional[dict]) -> dict:
     return {str(k): str(v) for k, v in (raw or {}).items() if str(v or "").strip()} if isinstance(raw, dict) else {}
 
 
+def off_ids(data: Optional[dict]) -> set:
+    """The slides whose b-roll the user turned off (user, 2026-12-11: "I need to be able to disable the broll
+    for that scene"): a background made for one is kept but not played, and the app never proposes one."""
+    raw = (data or {}).get("broll_off")
+    return {str(x) for x in raw} if isinstance(raw, (list, tuple, set)) else set()
+
+
+def clip_seconds(slide_seconds: float) -> int:
+    """How long a clip to ask Grok for, for a slide of this length (user, 2026-12-11: "the longer scenes needs
+    a longer broll video"): enough that, played SLOW, it covers the slide and its tail without starting again,
+    up to the longest one clip can be. A slide longer than that still plays it forward, then back."""
+    import math
+    want = math.ceil((max(MIN_SECONDS, float(slide_seconds or 0)) + TAIL) / SLOW)
+    return int(max(GROK_SECONDS, min(GROK_MAX_SECONDS, want)))
+
+
+def slow_for(shot_seconds: float, need: float) -> float:
+    """How much slower a clip plays so that it covers `need` seconds in ONE pass (user, 2026-12-11: "most of
+    a broll clips are too short and just hop back and forth"): SLOW when it is long enough, more when it is
+    short, never more than SLOW_MAX."""
+    return max(SLOW, min(SLOW_MAX, float(need) / max(0.5, float(shot_seconds))))
+
+
+def loops(rec: Optional[dict], slide_seconds: float) -> bool:
+    """True when a slide's background plays forward and then back: its own footage, slowed as far as it
+    goes, is still shorter than the slide (or it was made before clips were fitted to their slide)."""
+    if not rec:
+        return False
+    shot = float(rec.get("shot_seconds") or 0)
+    if shot <= 0:                                   # (made before 2026-12-11: a 6 s clip, forward then back)
+        return GROK_SECONDS * SLOW + 0.3 < float(slide_seconds or 0)
+    return shot * float(rec.get("slow") or SLOW) + 0.3 < float(slide_seconds or 0)
+
+
 def cache_key(data: Optional[dict]) -> list:
-    return [broll_on(data), sorted((k, v.get("file"), v.get("seconds")) for k, v in broll_of(data).items())]
+    return [broll_on(data), sorted(off_ids(data)),
+            sorted((k, v.get("file"), v.get("seconds")) for k, v in broll_of(data).items())]
 
 
 def can_take(meta: dict, taken: Optional[set] = None) -> bool:
@@ -103,10 +141,10 @@ def rows(data: Optional[dict], slides: list, root: Optional[Path] = None) -> lis
     and can show it, when b-roll is on."""
     if not broll_on(data):
         return []
-    have, out = broll_of(data), []
+    have, out, off = broll_of(data), [], off_ids(data)
     for m in slides or []:
         rec = have.get(str(m.get("id")))
-        if not rec or not eligible(m):
+        if not rec or not eligible(m) or str(m.get("id")) in off:
             continue
         if root is not None and not (Path(root) / rec["file"]).is_file():
             continue
@@ -123,7 +161,9 @@ def picks(data: Optional[dict], slides: list, taken: Optional[set] = None) -> li
     want = max(0, round(len(slides) / SHARE) - sum(1 for m in slides if str(m.get("id")) in have and eligible(m)))
     order = {str(m.get("id")): i for i, m in enumerate(slides)}
     hidden = {str(x) for x in (data or {}).get("hidden_slides") or []}        # (a hidden scene is not in the video)
-    pool = [m for m in slides if can_take(m, taken) and str(m.get("id")) not in have and str(m.get("id")) not in hidden]
+    off = off_ids(data)
+    pool = [m for m in slides if can_take(m, taken) and str(m.get("id")) not in have and str(m.get("id")) not in hidden
+            and str(m.get("id")) not in off]
     used = {order[s] for s in have if s in order}
     out = []
     if want <= 0 or not pool:
@@ -152,6 +192,31 @@ def set_on(project, on: bool) -> None:
     with project.lock:
         project.data["broll_on"] = bool(on)
     project.save()
+
+
+def set_off(project, slide: str, off: bool = True) -> bool:
+    """Turn one slide's b-roll off (its video is kept, not played; the app stops proposing the slide) or on
+    again. A slide that played as a 3D scene before it got a video plays in 3D again while it is off."""
+    sid = str(slide)
+    with project.lock:
+        cur = off_ids(project.data)
+        if bool(off) == (sid in cur):
+            return False
+        cur = (cur | {sid}) if off else (cur - {sid})
+        project.data["broll_off"] = sorted(cur)
+        rec = broll_of(project.data).get(sid)
+        if rec and rec.get("was_pick"):
+            picks3d = dict(project.data.get("scenes3d_pick") or {})
+            if off and picks3d.get(sid) == "slide":
+                if rec["was_pick"] == "auto":
+                    picks3d.pop(sid, None)
+                else:
+                    picks3d[sid] = rec["was_pick"]
+            elif not off:
+                picks3d[sid] = "slide"
+            project.data["scenes3d_pick"] = picks3d
+    project.save()
+    return True
 
 
 def set_prompt(project, slide: str, prompt: str) -> None:
@@ -190,24 +255,56 @@ def remove(project, slide: str) -> bool:
     return True
 
 
+def refit(project, slide: str, need: float) -> bool:
+    """Fit a background that hops back and forth to its slide again, from its own file and at no cost: its
+    forward pass is slowed until it covers the slide once. False when there is nothing to gain."""
+    rec = broll_of(project.data).get(str(slide))
+    if not rec or not loops(rec, need):
+        return False
+    src = project.dir / rec["file"]
+    if not src.is_file():
+        return False
+    shot = float(rec.get("shot_seconds") or GROK_SECONDS)       # (before 2026-12-11: a 6 s Grok clip)
+    was = float(rec.get("slow") or SLOW)
+    if was >= SLOW_MAX - 0.01:
+        return False                                # (already as slow as it goes)
+    tmp = src.with_name("refit_" + src.name)
+    import shutil
+    shutil.copy2(src, tmp)                          # (build_background puts the old file in the undo trash)
+    try:
+        build_background(project, slide, tmp, need=need, prompt=rec.get("prompt") or "",
+                         source=rec.get("source") or "grok", forward=shot * was, pre_slow=was)
+    finally:
+        tmp.unlink(missing_ok=True)
+    return True
+
+
 # ---------------------------------------------------------------------------
 # The background file
 # ---------------------------------------------------------------------------
 
-def background_cmd(src: Path, out: Path, sw: int, sh: int, src_seconds: float, need: float) -> list:
-    """ffmpeg: `src` cropped to cover the frame, slowed by SLOW, played forward then backward (no jump where
-    it starts again), repeated to `need` seconds, silent, 30 fps."""
+def background_cmd(src: Path, out: Path, sw: int, sh: int, src_seconds: float, need: float,
+                   pre_slow: float = 1.0) -> list:
+    """ffmpeg: `src` cropped to cover the frame and slowed so that ONE pass covers `need` seconds (SLOW at
+    least, SLOW_MAX at most), silent, 30 fps. Only when the clip is too short even then does it play forward
+    and then backward (no jump where it starts again). `pre_slow`: the source is already this much slower
+    than it was filmed (a background made before, being fitted again)."""
     k = max(W / max(1, sw), H / max(1, sh))
     w2, h2 = int(round(sw * k / 2) * 2), int(round(sh * k / 2) * 2)
     w2, h2 = max(W, w2), max(H, h2)
-    take = max(0.5, min(float(src_seconds), 12.0))
-    one = take * SLOW * 2                      # one forward-and-back pass
-    loops = max(0, int(need / one + 0.999) - 1)
+    # (as much of the clip as the slide needs: a long slide uses a long clip whole, before it turns back)
+    take = max(0.5, min(float(src_seconds), max(12.0, float(need) / SLOW)))
+    slow = max(SLOW / pre_slow, min(SLOW_MAX / pre_slow, float(need) / take))       # (on top of pre_slow)
     fit = (f"trim=duration={take:.3f},setpts=PTS-STARTPTS,scale={w2}:{h2}:flags=lanczos,"
            f"crop={W}:{H}:{(w2 - W) // 2}:{(h2 - H) // 2},setsar=1,"
-           f"minterpolate=fps={FPS}:mi_mode=blend,setpts={SLOW}*PTS,fps={FPS},format=yuv420p")
-    graph = (f"[0:v]{fit},split[a][b];[b]reverse[r];[a][r]concat=n=2:v=1:a=0[pp];"
-             f"[pp]loop=loop={loops}:size={int(one * FPS) + 2}:start=0,trim=duration={need:.3f},setpts=PTS-STARTPTS[v]")
+           f"minterpolate=fps={FPS}:mi_mode=blend,setpts={slow:.4f}*PTS,fps={FPS},format=yuv420p")
+    if take * slow + 0.05 >= need:              # one pass covers the slide: it never turns back
+        graph = f"[0:v]{fit},trim=duration={need:.3f},setpts=PTS-STARTPTS[v]"
+    else:
+        one = take * slow * 2                   # one forward-and-back pass
+        loops = max(0, int(need / one + 0.999) - 1)
+        graph = (f"[0:v]{fit},split[a][b];[b]reverse[r];[a][r]concat=n=2:v=1:a=0[pp];"
+                 f"[pp]loop=loop={loops}:size={int(one * FPS) + 2}:start=0,trim=duration={need:.3f},setpts=PTS-STARTPTS[v]")
     return ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-i", str(src), "-filter_complex", graph,
             "-map", "[v]", "-an", "-c:v", "libx264", "-preset", "medium", "-crf", "17", "-pix_fmt", "yuv420p",
             "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709",
@@ -215,7 +312,7 @@ def background_cmd(src: Path, out: Path, sw: int, sh: int, src_seconds: float, n
 
 
 def build_background(project, slide: str, src: Path, *, need: float, prompt: str = "", source: str = "upload",
-                     probe: Optional[Callable] = None) -> dict:
+                     probe: Optional[Callable] = None, forward: Optional[float] = None, pre_slow: float = 1.0) -> dict:
     """Make `slide`'s background file from the video `src` and save its record. Returns the record."""
     if probe is None:
         import explainer_video as xv
@@ -228,12 +325,15 @@ def build_background(project, slide: str, src: Path, *, need: float, prompt: str
     media.mkdir(parents=True, exist_ok=True)
     rel = f"working/media/br_{re.sub(r'[^A-Za-z0-9_-]', '', str(slide))}_{uuid.uuid4().hex[:6]}.mp4"
     out = project.dir / rel
-    r = subprocess.run(background_cmd(Path(src), out, int(info["w"]), int(info["h"]), float(info["seconds"]), need),
+    src_seconds = min(float(info["seconds"]), forward) if forward else float(info["seconds"])
+    r = subprocess.run(background_cmd(Path(src), out, int(info["w"]), int(info["h"]), src_seconds, need, pre_slow),
                        capture_output=True, text=True, timeout=900)
     if r.returncode != 0 or not out.is_file():
         raise BrollError("The background video could not be made: " + (r.stderr or "").strip()[-200:])
     made = probe(out) or {}
     rec = {"file": rel, "seconds": round(float(made.get("seconds") or need), 3), "w": W, "h": H,
+           "shot_seconds": round(min(src_seconds, max(12.0, need / SLOW)) / pre_slow, 3),
+           "slow": round(slow_for(min(src_seconds, max(12.0, need / SLOW)) / pre_slow, need), 3),
            "prompt": str(prompt or "")[:600], "source": source, "created": time.time()}
     import explainer_video as _xv
     plays3d = str(slide) in _xv.plays_3d_ids(project)
@@ -250,6 +350,8 @@ def build_background(project, slide: str, src: Path, *, need: float, prompt: str
             project.data["scenes3d_pick"] = picks3d
         cur[str(slide)] = rec
         project.data["broll"] = cur
+        if str(slide) in off_ids(project.data):         # (a new video for a slide means it is wanted there)
+            project.data["broll_off"] = sorted(off_ids(project.data) - {str(slide)})
     if old and old.get("file") and old["file"] != rel:
         try:
             project.discard(project.dir / old["file"])
@@ -263,28 +365,55 @@ def build_background(project, slide: str, src: Path, *, need: float, prompt: str
 # The shots (Claude) and the clips (Grok)
 # ---------------------------------------------------------------------------
 
-SHOT_PROMPT = """You choose documentary b-roll for a narrated explainer video. For each numbered stretch of narration, write ONE real-world shot that a camera could film and that shows what the words are about: a place, people at work, a machine, hands doing a task, a street, a building. It plays dimmed behind on-screen graphics, so it must be calm and plain to read at a glance.
+# The creator, 2026-12-11: "the broll is way too generic". The first prompt asked for "real kinds of places and
+# things, not brands", and saw only each slide's own words: it wrote a manila folder, index cards, a glass office
+# tower. A shot now has to be of THIS story: the named place, institution, city, machine or event the words are
+# about, written by name so the picture is that one and not any office.
+SHOT_PROMPT = """You are the documentary researcher who picks b-roll for a narrated explainer video. For each numbered stretch of narration, write ONE shot of real footage that could ONLY belong to this story. It plays dimmed behind on-screen graphics.
 
-Rules
-- One sentence, 12 to 30 words: the subject, where it is, the light, and one slow camera move (push in, slide, tilt, rack focus).
-- A literal picture of the topic, not a metaphor. Name real kinds of places and things ("a server hall with rows of racks and blue status lights"), not brands or logos.
-- No named real people, no faces in close-up, no readable text, signs, screens of text, logos or flags.
-- No graphics, charts, holograms, robots or anything that looks animated. It must look like filmed footage.
-- Each shot different from the others."""
+HOW TO PICK IT
+1. Read THE WHOLE STORY first. List for yourself its real, named things: the institutions and their buildings, the cities and countries, the companies and their campuses or products, the machines, the events, the kinds of people involved.
+2. For each stretch, pick the most specific real thing ITS words are about and film that, by name: "the C I A headquarters building in Langley, Virginia, its white concrete entrance arch", "the United States Capitol dome from the National Mall", "the Washington Post newsroom", "Beijing's Zhongguancun technology district at night", "an Nvidia H100 server rack being slid into a cage", "a TSMC clean room with workers in white suits". A named landmark, district, product, machine or event beats any generic room.
+3. When the words name nothing you can film, film the specific ACTION they describe, with the details of this story (who, where, doing what, with which object), never a mood object on a desk.
+4. THE STOCK TEST: if the shot could sit behind a video on any other topic, it fails. Failing shots: a manila folder on a desk, index cards, hands typing on a laptop, a generic glass office tower, people in a meeting room, a city time lapse, a server hall with blue lights (unless the words are about that very data center, and then name whose and where), a newspaper stack, a handshake, a chess board, a globe. Rewrite until the story is in the picture.
+5. Over the whole list, cover the story's different real things; do not show the same building or room twice, and vary the scale (a landmark from afar, a room, a machine close up, people at work).
+
+HOW TO WRITE IT
+- One or two sentences, 20 to 45 words: the named subject and where it is, what is happening in it, two or three concrete details a viewer would recognise (architecture, equipment, clothing, weather, time of day), the light, and one slow camera move (push in, slide, tilt, crane up, rack focus).
+- Real companies and institutions are shown by their real buildings, campuses, products and machines, named in the shot. Do not ask for a logo, a sign or any readable words: the generator garbles them. People are seen from behind, from afar or as hands; never ask for a named real person's face.
+- A literal picture, not a metaphor. No graphics, charts, holograms, robots or anything that looks animated. It must look like filmed news or documentary footage."""
 SHOT_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["shots"],
                "properties": {"shots": {"type": "array", "items": {
                    "type": "object", "additionalProperties": False, "required": ["n", "shot"],
                    "properties": {"n": {"type": "integer"}, "shot": {"type": "string"}}}}}}
 
 
-def write_shots(client, *, title: str, items: list) -> dict:
-    """Claude's shot for each item ({"slide", "text"}): {"shots": {slide: shot}, "usage": {...}}."""
+STORY_CHARS = 14000         # of the whole narration given to the shot writer
+
+
+def write_shots(client, *, title: str, items: list, story: str = "", taken: Optional[list] = None) -> dict:
+    """Claude's shot for each item ({"slide", "text", "before", "after"}): {"shots": {slide: shot}, "usage": {...}}.
+    `story` is the whole narration (so a shot is of this story's own places and things), `taken` the shots
+    other slides already have (so none is made twice)."""
     if not items:
         return {"shots": {}, "usage": {}}
-    user = f"VIDEO: {title}\n\n" + "\n".join(f'{i + 1}. {it["text"]}' for i, it in enumerate(items))
-    msg = client.messages.create(model=SHOT_MODEL, max_tokens=4000, system=SHOT_PROMPT,
+    parts = [f"VIDEO: {title}"]
+    story = re.sub(r"\s+", " ", str(story or "")).strip()
+    if story:
+        parts += ["", "THE WHOLE STORY (the narration):", story[:STORY_CHARS]]
+    if taken:
+        parts += ["", "SHOTS THE VIDEO ALREADY HAS (write different ones):"] + [f"- {t}" for t in list(taken)[:30]]
+    parts += ["", "THE STRETCHES TO WRITE A SHOT FOR:"]
+    for i, it in enumerate(items):
+        parts.append(f'{i + 1}. {it["text"]}')
+        if it.get("before"):
+            parts.append(f'   (said just before it: {it["before"]})')
+        if it.get("after"):
+            parts.append(f'   (said just after it: {it["after"]})')
+    user = "\n".join(parts)
+    msg = client.messages.create(model=SHOT_MODEL, max_tokens=8000, system=SHOT_PROMPT,
                                  messages=[{"role": "user", "content": user}], thinking={"type": "adaptive"},
-                                 output_config={"effort": "low", "format": {"type": "json_schema", "schema": SHOT_SCHEMA}})
+                                 output_config={"effort": "medium", "format": {"type": "json_schema", "schema": SHOT_SCHEMA}})
     text = "".join(getattr(b, "text", "") for b in msg.content if getattr(b, "type", "") == "text")
     try:
         raw = json.loads(text).get("shots") or []
@@ -296,7 +425,7 @@ def write_shots(client, *, title: str, items: list) -> dict:
             it = items[int(x["n"]) - 1]
         except (KeyError, TypeError, ValueError, IndexError):
             continue
-        shot = re.sub(r"\s+", " ", str(x.get("shot") or "")).strip()[:400]
+        shot = re.sub(r"\s+", " ", str(x.get("shot") or "")).strip()[:600]
         if shot and int(x["n"]) >= 1:
             shots[it["slide"]] = shot
     u = msg.usage
@@ -307,8 +436,8 @@ def grok_prompt(shot: str) -> str:
     return re.sub(r"\s+", " ", str(shot or "")).strip().rstrip(".") + "." + REAL
 
 
-def generate(shot: str, out: Path, *, api_key: str, cancel=None) -> Path:
-    """One Grok clip of `shot`, saved to `out`. A paid call."""
+def generate(shot: str, out: Path, *, api_key: str, cancel=None, seconds: int = GROK_SECONDS) -> Path:
+    """One Grok clip of `shot`, `seconds` long, saved to `out`. A paid call."""
     if not (api_key or "").strip():
         raise BrollError("There is no xAI (Grok) key. Add it under API keys.")
     try:
@@ -319,7 +448,8 @@ def generate(shot: str, out: Path, *, api_key: str, cancel=None) -> Path:
     import requests
     client = xai_sdk.Client(api_key=api_key.strip())
     try:
-        resp = client.video.generate(prompt=grok_prompt(shot), model=GROK_MODEL, duration=GROK_SECONDS,
+        resp = client.video.generate(prompt=grok_prompt(shot), model=GROK_MODEL,
+                                     duration=int(max(1, min(GROK_MAX_SECONDS, seconds or GROK_SECONDS))),
                                      aspect_ratio="16:9", resolution="720p")
     except Exception as e:       # noqa: BLE001 - the SDK raises its own kinds; the user sees the reason
         raise BrollError("Grok could not make the clip: " + str(e)[:240])
@@ -341,18 +471,31 @@ def generate(shot: str, out: Path, *, api_key: str, cancel=None) -> Path:
 def slide_texts(compiled: dict, ids: list) -> list:
     """[{slide, text}]: the narration each slide plays over."""
     out = []
-    by = {str(m.get("id")): m for m in compiled.get("slides") or []}
+    slides = [m for m in compiled.get("slides") or [] if isinstance(m, dict)]
+    by = {str(m.get("id")): (k, m) for k, m in enumerate(slides)}
+    one = lambda m: re.sub(r"\s+", " ", str(m.get("spoken") or "")).strip()        # noqa: E731
+
+    def near(k: int, step: int) -> str:
+        j = k + step
+        while 0 <= j < len(slides):                 # (the nearest slide that says something)
+            if one(slides[j]):
+                return one(slides[j])[:240]
+            j += step
+        return ""
+
     for sid in ids:
-        m = by.get(str(sid))
-        if not m:
+        if str(sid) not in by:
             continue
+        k, m = by[str(sid)]
         said = str(m.get("spoken") or m.get("idea") or m.get("at") or "")
-        out.append({"slide": str(sid), "text": re.sub(r"\s+", " ", said).strip()[:700]})
+        out.append({"slide": str(sid), "text": re.sub(r"\s+", " ", said).strip()[:700],
+                    "before": near(k, -1), "after": near(k, 1)})
     return out
 
 
 def make(project, ids: list, *, shots: Optional[dict] = None, writer: Optional[Callable] = None,
-         api_key: str = "", cancel=None, status: Optional[Callable] = None, generator: Optional[Callable] = None) -> dict:
+         api_key: str = "", cancel=None, status: Optional[Callable] = None, generator: Optional[Callable] = None,
+         rewrite: bool = False) -> dict:
     """Make a background for each slide in `ids`: its shot (typed, or written by `writer` for the ones with
     none), one Grok clip each, then the background file. Returns {"made": [...], "failed": {slide: why}}."""
     generator = generator or generate
@@ -361,7 +504,10 @@ def make(project, ids: list, *, shots: Optional[dict] = None, writer: Optional[C
     ids = [str(s) for s in ids if str(s) in by and can_take(by[str(s)])]
     if not ids:
         raise BrollError("None of those slides can take a video background (a flat slide of 4 seconds or more).")
-    shots = {**prompts_of(project.data), **{str(k): v for k, v in (shots or {}).items() if str(v or "").strip()}}
+    # `rewrite` (🔁 a new video for a scene: user, 2026-12-11, "I also need a way to regenerate the broll for a
+    # specific scene"): the shot saved for these slides is not used again; Claude writes a new one.
+    saved = {} if rewrite else prompts_of(project.data)
+    shots = {**saved, **{str(k): v for k, v in (shots or {}).items() if str(v or "").strip()}}
     need = [s for s in ids if s not in shots]
     if need:
         if writer is None:
@@ -384,8 +530,12 @@ def make(project, ids: list, *, shots: Optional[dict] = None, writer: Optional[C
             status(message=f"B-roll {i + 1} of {len(ids)}: Grok films “{shot[:70]}”…", progress=i / len(ids))
         raw = tmp / f"br_src_{sid}_{uuid.uuid4().hex[:6]}.mp4"
         try:
-            generator(shot, raw, api_key=api_key, cancel=cancel)
             m = by[sid]
+            secs = clip_seconds(float(m["t1"]) - float(m["t0"]))
+            try:
+                generator(shot, raw, api_key=api_key, cancel=cancel, seconds=secs)
+            except TypeError:               # (a stand-in generator that takes no length)
+                generator(shot, raw, api_key=api_key, cancel=cancel)
             build_background(project, sid, raw, need=float(m["t1"]) - float(m["t0"]), prompt=shot, source="grok")
             made.append(sid)
         except BrollError as e:
@@ -403,9 +553,15 @@ def public_state(project, compiled: Optional[dict] = None, url_of: Optional[Call
     compiled = compiled or project.compile()
     slides = compiled.get("slides") or []
     have = broll_of(project.data)
-    return {"on": broll_on(project.data),
+    length = {str(m.get("id")): float(m.get("t1") or 0) - float(m.get("t0") or 0) for m in slides}
+    off = off_ids(project.data)
+    return {"on": broll_on(project.data), "off": sorted(off),
             "slides": {k: {"prompt": v.get("prompt") or "", "source": v.get("source") or "",
+                           "off": k in off, "loops": loops(v, length.get(k, 0)),
+                           "can_refit": loops(v, length.get(k, 0)) and float(v.get("slow") or SLOW) < SLOW_MAX - 0.01,
+                           "clip_seconds": clip_seconds(length.get(k, 0)),
                            "url": url_of(v["file"]) if url_of else ""} for k, v in have.items()},
+            "clip_seconds": {k: clip_seconds(v) for k, v in length.items()},
             "prompts": prompts_of(project.data),
             "can": [str(m["id"]) for m in slides if can_take(m)],
             "picks": picks(project.data, slides)}
