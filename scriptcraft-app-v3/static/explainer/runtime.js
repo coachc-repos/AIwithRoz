@@ -68,6 +68,8 @@
     (HOST.focus_layouts || ['left', 'right']).forEach(function (n) { HOST_FOCUS[n] = 1; });
     var SECS = HOST.sections || [];      // presenter sections the user placed: {t0, t1, layout}
     var SFADE = +HOST.fade || 0.3;
+    var PUNCH = (HOST.punch && HOST.punch.at) || [], PUNCH_Z = +(HOST.punch || {}).zoom || 1.14, PUNCH_R = +(HOST.punch || {}).ramp || 0.12,
+        PUNCH_F = (HOST.punch || {}).focus || [0.5, 0.36];
     var TR = 0.4;          // slide transition (fade)
     // Layered slide changes (2026-11-25): an ordinary change moves the slide's
     // pieces one after another, in depth and with a little motion blur.
@@ -917,6 +919,17 @@
         var st = hostVid.style;
         st.visibility = ''; st.left = L.x + 'px'; st.top = L.y + 'px'; st.width = L.w + 'px'; st.height = L.h + 'px';
         st.objectPosition = pct.toFixed(2) + '% 50%';
+        // 🔎 Zoom punch: full screen, the picture pushes in for the sentence that carries the point (the render does the same).
+        var pz = 1;
+        if (!ins && best === 'full' && PUNCH.length) {
+            var nt = narrAt(t);
+            for (var pi = 0; pi < PUNCH.length; pi++) {
+                var pa = PUNCH[pi][0], pb = PUNCH[pi][1];
+                if (nt > pa && nt < pb) { pz = 1 + (PUNCH_Z - 1) * Math.min(1, clamp((nt - pa) / PUNCH_R, 0, 1) * clamp((pb - nt) / PUNCH_R, 0, 1)); break; }
+            }
+        }
+        st.transformOrigin = (PUNCH_F[0] * 100) + '% ' + (PUNCH_F[1] * 100) + '%';
+        st.transform = pz > 1.0005 ? 'scale(' + pz.toFixed(4) + ')' : '';
         st.borderRadius = (L.r || 0) + 'px';
         st.zIndex = zTop; st.opacity = oTop;
         hostVid = hostVidSaved;

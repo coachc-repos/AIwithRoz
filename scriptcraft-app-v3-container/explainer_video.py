@@ -8448,8 +8448,13 @@ def _host_filter(plan: dict, a_t: float, b_t: float) -> "tuple[list, str]":
             take = max(0.0, min(e, seg["t1"]) - origin)        # footage decoded
             pad = max(0.0, (e - origin) - take) + 0.5            # then its last frame, cloned
             inputs += ["-ss", f"{seg['src'] + origin - seg['t0']:.4f}", "-t", f"{take + 0.5:.4f}", "-i", seg["file"]]
+            # 🔎 Zoom punch: where she fills the frame, the picture pushes in for the sentence that carries the point.
+            punch = ""
+            if win["layout"] == "full" and plan.get("punch") and not win.get("insert"):
+                import explainer_punch as _xp
+                punch = _xp.punch_filter(plan["punch"], origin, s, e, box["w"], box["h"], FPS)
             chains.append(f"[{n}:v]setpts=PTS-STARTPTS,fps={FPS},scale={sw}:{sh}:flags=lanczos:out_range=tv,"
-                          f"crop={box['w']}:{box['h']}:{x}:{y},setsar=1,format=yuv420p,"
+                          f"crop={box['w']}:{box['h']}:{x}:{y},setsar=1,format=yuv420p,{punch}"
                           f"tpad=stop_mode=clone:stop_duration={pad:.4f},"
                           + (f"trim=start={s - origin:.4f}," if s - origin > 0.0005 else "")
                           + f"setpts=PTS-STARTPTS,trim=end_frame={f1 - f0},"
@@ -10475,7 +10480,7 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
                       "host": {"on": True, "layouts": HOST_LAYOUTS, "focus": float(host.get("focus", HOST_FOCUS)),
                                "top": list(HOST_TOP_LAYOUTS), "focus_layouts": list(HOST_FOCUS_LAYOUTS),
                                "video": video, "sections": compiled.get("host_sections") or [],
-                               "fade": HOST_SECTION_FADE, "windows": windows,
+                               "fade": HOST_SECTION_FADE, "windows": windows, "punch": host.get("punch") or {},
                                "frames": _frame_payloads(windows), "missing": host.get("missing") or [],
                                # A new slide's presenter spot with no clip yet: the stand-in alone shows there.
                                "waits": host.get("waits") or [],
@@ -11467,7 +11472,10 @@ class Project:
             return ({"focus": HOST_FOCUS, "missing": waits, "waits": waits}
                     if (compiled or {}).get("insert_hosts") or waits else None)
         missing = [[0.0, 1e9]] if not self.host() else list(self.missing(compiled, wall=True)) + [tuple(x) for x in waits]
-        return {**pres, "missing": missing, "waits": waits}
+        import explainer_punch as _xp
+        return {**pres, "missing": missing, "waits": waits,
+                "punch": {"at": _xp.punches(self, compiled) if self.host() else [], "zoom": _xp.ZOOM, "ramp": _xp.RAMP,
+                          "focus": list(_xp.FOCUS)}}
 
     def host_plan(self, compiled: dict, scale: float) -> Optional[dict]:
         """What a render worker needs to put the presenter under the page."""
@@ -11488,6 +11496,7 @@ class Project:
         return {"k": scale, "W": int(round(1920 * scale)), "H": int(round(1080 * scale)),
                 "focus": float((host or {}).get("focus", HOST_FOCUS)),
                 "segments": (host_segments(host) if host else []) + extra,
+                "punch": __import__("explainer_punch").punches(self, compiled) if host else [],
                 "windows": windows + host_still_windows(windows, compiled.get("clock")), "under": under}
 
     def version_name(self, n: int) -> str:
