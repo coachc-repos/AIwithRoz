@@ -2018,6 +2018,8 @@ class ProgressStreamer:
         self.queue = self                # (older callers: streamer.queue.put(json))
         self.result = None
         self.done = False
+        self.label = ""                  # what the run is about, for the page's Runs list
+        self.started = time.time()
 
     def put(self, update: str) -> None:
         with self._more:
@@ -6392,7 +6394,9 @@ def api_ideas_generate():
     if str(data.get("background") or "").strip().lower() in ("1", "true", "yes", "on"):
         def work(progress):
             return _ideas_generate_run(data, idea_doc, idea_doc_name, idea_doc_text, progress)
-        return jsonify({"success": True, "job": _idea_job_start(work)})
+        label = (idea_doc_name or (data.get("request") or "").strip()
+                 or (data.get("adjacency_urls") or "").strip() or "Top AI videos")
+        return jsonify({"success": True, "job": _idea_job_start(work, label)})
     payload, status = _ideas_generate_run(data, idea_doc, idea_doc_name, idea_doc_text)
     return jsonify(payload), status
 
@@ -6797,10 +6801,13 @@ _IDEA_JOBS_LOCK = threading.Lock()
 _IDEA_JOB_KEEP_S = 3600            # a finished run's result is kept this long
 
 
-def _idea_job_start(work: Callable) -> str:
-    """Run work(progress) -> (payload, status) on its own thread; returns the job id."""
+def _idea_job_start(work: Callable, label: str = "") -> str:
+    """Run work(progress) -> (payload, status) on its own thread; returns the job id. Any number
+    of runs go at once (user 2026-12-12: "fire off several idea generation and script writing at
+    once"): each has its own thread and its own record."""
     jid = uuid.uuid4().hex[:12]
-    job = {"state": "running", "stage": "Starting…", "started": time.time(), "result": None}
+    job = {"state": "running", "stage": "Starting…", "started": time.time(), "result": None,
+           "label": str(label or "")[:160]}
     with _IDEA_JOBS_LOCK:
         now = time.time()
         for k in [k for k, j in _IDEA_JOBS.items()
@@ -9226,6 +9233,7 @@ def create():
 
     # Create progress streamer
     progress_streams[session_id] = ProgressStreamer(session_id)
+    progress_streams[session_id].label = str(topic or "")[:160]
 
     logger.info(f"🎬 Starting script creation: {session_id}")
     logger.info(f"📝 Topic: {topic}, Audience: {audience}, Tone: {tone}")
@@ -9491,6 +9499,22 @@ def progress_stream(session_id):
     return response
 
 
+@app.route("/api/runs")
+def api_runs():
+    """The idea runs and script runs the server has, going or finished, for the page's Runs list (a
+    page that was reloaded, or a second device, finds them again)."""
+    now = time.time()
+    ideas = [{"id": k, "label": j.get("label") or "", "running": j.get("state") != "done",
+              "stage": j.get("stage") or "", "seconds": int(now - j["started"]),
+              "ok": bool((j.get("result") or {}).get("success")) if j.get("state") == "done" else None}
+             for k, j in list(_IDEA_JOBS.items())]
+    scripts = [{"id": k, "label": st.label, "running": not st.done, "updates": len(st.events),
+                "seconds": int(now - st.started),
+                "ok": bool((st.result or {}).get("success")) if st.done else None}
+               for k, st in list(progress_streams.items()) if now - st.started < 6 * 3600]
+    return jsonify({"success": True, "ideas": ideas, "scripts": scripts})
+
+
 @app.route("/api/progress/<session_id>/state")
 def progress_state(session_id):
     """Whether a run is still on the server, for a page that lost its connection: it reconnects while
@@ -9633,6 +9657,7 @@ def process_script():
 
         # Create progress streamer
         progress_streams[session_id] = ProgressStreamer(session_id)
+        progress_streams[session_id].label = ("Process: " + (provided_title or "a script"))[:160]
 
         logger.info(f"🎬 Starting script processing: {session_id}")
 

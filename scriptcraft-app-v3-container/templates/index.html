@@ -2306,12 +2306,205 @@
             };
             document.addEventListener('visibilitychange', () => { if (!document.hidden) _awakeGet(); });
 
+            // 🏃 Runs: several idea runs and script runs at once (user 2026-12-12: "fire off several idea
+            // generation and script writing at once"). Every run has a row in the Runs list (bottom right)
+            // with how it is going. The page shows one script run and one idea run at a time (the newest,
+            // or the one picked in the list); the others go on at the server and keep their updates, and
+            // Open / Show brings one to the page.
+            window._runs = { list: [], fg: null, ideasFg: null, closed: false, rows: new Map() };
+            function _runsSeen(change) {            // ids this browser started, so a reloaded page finds them again
+                let ids = [];
+                try { ids = JSON.parse(localStorage.getItem('scriptcraft_runs') || '[]'); } catch (_) {}
+                if (change) { ids = change(ids).slice(-40); try { localStorage.setItem('scriptcraft_runs', JSON.stringify(ids)); } catch (_) {} }
+                return ids;
+            }
+            window._runAdd = function (kind, id, label, quiet) {
+                const run = { kind: kind, id: id, label: String(label || '').trim() || (kind === 'ideas' ? 'Ideas' : 'Script'),
+                              state: 'running', text: 'Starting…', pct: null, events: [], t0: Date.now(), handle: null,
+                              choose: null, render: null };
+                window._runs.list.push(run);
+                if (!quiet) { if (kind === 'ideas') window._runs.ideasFg = run; else window._runs.fg = run; }
+                _runsSeen(ids => ids.filter(x => x !== id).concat([id]));
+                window._runsRender();
+                return run;
+            };
+            window._runDrop = function (run) {
+                window._runs.list = window._runs.list.filter(r => r !== run);
+                if (window._runs.fg === run) window._runs.fg = null;
+                if (window._runs.ideasFg === run) window._runs.ideasFg = null;
+                _runsSeen(ids => ids.filter(x => x !== run.id));
+                window._runsRender();
+            };
+            // One update of a script run: kept with the run; shown now when the run is the one on the page.
+            window._runFeed = function (run, data, handle) {
+                let m = {};
+                try { m = JSON.parse(data) || {}; } catch (_) {}
+                run.events.push(data);
+                if (handle) run.handle = handle;
+                if (m.status === 'progress') {
+                    run.text = m.message || run.text;
+                    if (m.progress !== undefined && m.progress !== null) run.pct = m.progress;
+                    if (run.state === 'pick') run.state = 'running';
+                } else if (m.status === 'choose') {
+                    run.state = 'pick'; run.choose = m.choose || {}; run.text = 'Needs your hook and title pick';
+                } else if (m.status === 'complete') {
+                    run.state = 'done'; run.pct = 100;
+                    run.text = m.awaiting_hook_selection ? 'Hook options ready: open to pick one' : 'Script ready';
+                } else if (m.status === 'error') {
+                    run.state = 'error'; run.text = m.error || 'Failed';
+                }
+                try {
+                    if (window._runs.fg === run) {
+                        if (run.handle) run.handle({ data: data });
+                    } else if (m.status === 'progress') {
+                        if (window._createPick && window._createPick.sessionId === run.id && window._createPick.runMovedOn) window._createPick.runMovedOn('');
+                    } else if (m.status === 'choose' && !document.getElementById('createPickModal') && typeof openCreatePicker === 'function') {
+                        openCreatePicker(run.id, run.choose);          // no other pick is open: ask now
+                    }
+                } finally { window._runsRender(); }
+            };
+            window._runPick = function (run) { if (run.choose && typeof openCreatePicker === 'function') openCreatePicker(run.id, run.choose); };
+            // Bring a run to the page: an idea run's ideas, or a script run's progress and script.
+            window._runShow = function (run) {
+                if (run.kind === 'ideas') {
+                    if (run.render) { window._runs.ideasFg = run; run.render(); }
+                    window._runsRender();
+                    return;
+                }
+                if (!run.handle) return;
+                window._runs.fg = run;
+                const live = run.state === 'running' || run.state === 'pick';
+                try { if (typeof clearProgressLog === 'function') clearProgressLog(); } catch (_) {}
+                const prog = document.getElementById('progress'), res = document.getElementById('result');
+                if (prog) prog.style.display = live ? 'block' : 'none';
+                if (res && live) res.style.display = 'none';
+                try { window.currentProcessingSessionId = live ? run.id : null; } catch (_) {}
+                if (live) { try { startProgressTimer(''); _progressTimerStart = run.t0; } catch (_) {} }
+                const n = run.events.length;
+                run.events.forEach((data, i) => {
+                    let st = '';
+                    try { st = (JSON.parse(data) || {}).status || ''; } catch (_) {}
+                    if (st === 'choose' && (i < n - 1 || run.state !== 'pick')) return;      // a pick already made
+                    try { run.handle({ data: data }); } catch (e) { console.error(e); }
+                });
+                window._runsRender();
+            };
+            window._runsRender = function () {
+                const R = window._runs;
+                let box = document.getElementById('runsPanel');
+                if (!R.list.length) { if (box) box.remove(); R.rows.clear(); return; }
+                if (!box) {
+                    box = document.createElement('div');
+                    box.id = 'runsPanel';
+                    box.style.cssText = 'position:fixed; right:14px; bottom:56px; z-index:10090; width:340px; max-width:calc(100vw - 28px); max-height:46vh; overflow:auto; background:#0f172a; border:1px solid #334155; border-radius:10px; box-shadow:0 10px 30px rgba(0,0,0,0.5); font-size:12.5px; color:#cbd5e1;';
+                    const head = document.createElement('div');
+                    head.id = 'runsHead';
+                    head.style.cssText = 'padding:7px 10px; cursor:pointer; font-weight:600; color:#e2e8f0; display:flex; gap:8px; align-items:center; position:sticky; top:0; background:#0f172a;';
+                    head.title = 'Runs going at the server. Click to fold.';
+                    head.onclick = () => { R.closed = !R.closed; window._runsRender(); };
+                    const body = document.createElement('div');
+                    body.id = 'runsBody';
+                    box.appendChild(head); box.appendChild(body);
+                    document.body.appendChild(box);
+                    R.rows.clear();
+                }
+                const going = R.list.filter(r => r.state === 'running' || r.state === 'pick').length;
+                const picks = R.list.filter(r => r.state === 'pick').length;
+                document.getElementById('runsHead').textContent = (R.closed ? '▸ ' : '▾ ') + 'Runs · ' + (going ? going + ' going' : 'all finished')
+                    + (picks ? ' · 🎯 ' + picks + ' need a pick' : '');
+                const body = document.getElementById('runsBody');
+                body.style.display = R.closed ? 'none' : 'block';
+                R.rows.forEach((row, run) => { if (!R.list.includes(run)) { row.el.remove(); R.rows.delete(run); } });
+                R.list.forEach(run => {
+                    let row = R.rows.get(run);
+                    if (!row) {
+                        const el = document.createElement('div');
+                        el.style.cssText = 'padding:7px 10px; border-top:1px solid #1e293b;';
+                        const top = document.createElement('div');
+                        top.style.cssText = 'display:flex; gap:6px; align-items:center;';
+                        const name = document.createElement('span');
+                        name.style.cssText = 'flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:#e2e8f0;';
+                        const act = document.createElement('button');
+                        act.type = 'button';
+                        act.style.cssText = 'background:#1d4ed8; color:#fff; border:none; border-radius:5px; padding:3px 9px; font-size:12px; cursor:pointer;';
+                        const x = document.createElement('button');
+                        x.type = 'button'; x.textContent = '✕'; x.title = 'Take this finished run off the list';
+                        x.style.cssText = 'background:none; border:none; color:#64748b; cursor:pointer; font-size:13px; padding:2px 4px;';
+                        x.onclick = () => window._runDrop(run);
+                        const sub = document.createElement('div');
+                        sub.style.cssText = 'color:#94a3b8; margin-top:2px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;';
+                        top.appendChild(name); top.appendChild(act); top.appendChild(x);
+                        el.appendChild(top); el.appendChild(sub);
+                        body.appendChild(el);
+                        row = { el: el, name: name, act: act, x: x, sub: sub };
+                        R.rows.set(run, row);
+                    }
+                    const live = run.state === 'running' || run.state === 'pick';
+                    const shown = run.kind === 'ideas' ? R.ideasFg === run : R.fg === run;
+                    row.name.textContent = (run.kind === 'ideas' ? '💡 ' : '🎬 ') + run.label;
+                    row.name.title = run.label;
+                    const secs = Math.floor(((live ? Date.now() : (run.t1 || (run.t1 = Date.now()))) - run.t0) / 1000);
+                    const clock = Math.floor(secs / 60) + ':' + String(secs % 60).padStart(2, '0');
+                    row.sub.textContent = (run.state === 'done' ? '✅ ' : run.state === 'error' ? '❌ ' : run.state === 'pick' ? '🎯 ' : '⏳ ')
+                        + run.text + (live && run.pct !== null && run.pct > 0 ? ' (' + Math.round(run.pct) + '%)' : '') + ' · ' + clock
+                        + (shown && (run.kind !== 'ideas' || run.render) ? ' · on the page' : '');
+                    row.sub.title = run.text;
+                    row.x.style.display = live ? 'none' : '';
+                    let label = '', fn = null;
+                    if (run.state === 'pick') { label = '🎯 Pick'; fn = () => window._runPick(run); }
+                    else if (run.kind === 'ideas') { if (run.render && !shown) { label = 'Show'; fn = () => window._runShow(run); } }
+                    else if (run.handle && (!shown || run.state === 'done')) { label = run.state === 'done' ? 'Open' : 'Show'; fn = () => window._runShow(run); }
+                    row.act.style.display = label ? '' : 'none';
+                    row.act.textContent = label;
+                    row.act.onclick = fn;
+                });
+            };
+            setInterval(() => { if (window._runs.list.some(r => r.state === 'running' || r.state === 'pick')) window._runsRender(); }, 1000);
+
+            // A page that was loaded again (the phone dropped the tab, a reload) finds the runs it started
+            // still going at the server: idea runs are followed to their ideas; a script run is followed to
+            // its end, and its script is then in the script library.
+            window._runsFromServer = async function () {
+                let d;
+                try { d = await (await fetch('/api/runs')).json(); } catch (_) { return; }
+                const mine = _runsSeen(), have = new Set(window._runs.list.map(r => r.id));
+                ((d && d.ideas) || []).forEach(j => {
+                    if (!mine.includes(j.id) || have.has(j.id)) return;
+                    const run = window._runAdd('ideas', j.id, j.label, true);
+                    run.t0 = Date.now() - (j.seconds || 0) * 1000;
+                    _waitIdeaJob(j.id, null, run).then(data => window._ideasRunDone(run, data, '', false));
+                });
+                ((d && d.scripts) || []).forEach(j => {
+                    if (!mine.includes(j.id) || have.has(j.id)) return;
+                    const run = window._runAdd('script', j.id, j.label, true);
+                    run.t0 = Date.now() - (j.seconds || 0) * 1000;
+                    const end = (ok) => { run.state = ok ? 'done' : 'error'; run.text = ok ? 'Finished: the script is in your script library' : 'Ended without a script'; window._runsRender(); };
+                    if (!j.running) { end(j.ok); return; }
+                    run.text = 'Going on at the server (started before this page was loaded)';
+                    const watch = setInterval(async () => {
+                        if (!window._runs.list.includes(run)) { clearInterval(watch); return; }
+                        try {
+                            const r = await fetch('/api/progress/' + encodeURIComponent(j.id) + '/state');
+                            if (r.status === 404) { clearInterval(watch); end(false); return; }
+                            const st = await r.json();
+                            if (st.done) { clearInterval(watch); end(true); }
+                        } catch (_) {}
+                    }, 5000);
+                });
+                // (ids the server no longer has are forgotten)
+                const known = new Set(((d && d.ideas) || []).concat((d && d.scripts) || []).map(j => j.id));
+                _runsSeen(ids => ids.filter(x => known.has(x)));
+            };
+            if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => window._runsFromServer());
+            else setTimeout(() => window._runsFromServer(), 0);
+
             // A run's progress, in place of a bare EventSource: when the connection drops (the screen
             // slept, the browser timed out, the network changed) it connects again by itself and asks for
             // the updates after the last one it got, so nothing is missed: not the hook and title pick,
             // not the finished script. It reports an error only when the run is gone from the server.
-            window._progressSource = function (sessionId) {
+            window._progressSource = function (sessionId, label) {
                 const src = { onmessage: null, onerror: null, closed: false, last: -1, es: null };
+                const run = src.run = window._runAdd('script', sessionId, label);
                 let failSince = 0, seen = Date.now(), timer = null, hiddenAt = 0;
                 const stop = () => {
                     if (src.closed) return;
@@ -2321,8 +2514,17 @@
                     window.removeEventListener('online', reopen);
                     if (src.es) { try { src.es.close(); } catch (_) {} }
                     window._awakeOff();
+                    if (run.state === 'running' || run.state === 'pick') { run.state = 'error'; run.text = 'Stopped'; }     // closed before its end
+                    window._runsRender();
                 };
-                const fail = (why) => { if (src.closed) return; stop(); if (src.onerror) src.onerror(why || new Error('lost')); };
+                const fail = (why) => {
+                    if (src.closed) return;
+                    stop();
+                    const shown = window._runs.fg === run;
+                    run.state = 'error'; run.text = 'Lost the connection' + (why && why.message ? ': ' + why.message : '');
+                    window._runsRender();
+                    if (shown && src.onerror) src.onerror(why || new Error('lost'));      // (only the run on the page may touch the page)
+                };
                 const open = () => {
                     if (src.closed) return;
                     clearTimeout(timer);
@@ -2336,7 +2538,7 @@
                         if (status === 'keepalive') return;
                         const i = ev.lastEventId === '' ? NaN : +ev.lastEventId;
                         if (!isNaN(i)) { if (i <= src.last) return; src.last = i; }      // (never the same update twice)
-                        try { if (src.onmessage) src.onmessage(ev); }
+                        try { window._runFeed(run, ev.data, src.onmessage); }
                         finally { if (status === 'complete' || status === 'error') stop(); }      // the run's last word
                     };
                     es.onerror = () => {
@@ -2376,7 +2578,11 @@
 
             // A batch runs as a job on the server (user 2026-12-07: the cloud closes any
             // request at 4 minutes and a batch takes longer); ask how it is going.
-            async function _waitIdeaJob(id, statusEl) {
+            async function _waitIdeaJob(id, statusEl, run) {
+                const say = (text) => {
+                    if (run) { run.text = text.replace(/^⏳ /, ''); window._runsRender(); }
+                    if (statusEl && (!run || window._runs.ideasFg === run)) statusEl.textContent = text;
+                };
                 const t0 = Date.now();
                 let missSince = 0;
                 window._awakeOn();
@@ -2394,12 +2600,12 @@
                             if (document.hidden) { missSince = 0; continue; }
                             if (!missSince) missSince = Date.now();
                             if (Date.now() - missSince > 5 * 60 * 1000) return { success: false, error: 'Lost touch with the server (' + e + '). If the run finishes, its ideas will be under Recent.' };
-                            statusEl.textContent = '⏳ Connecting again… (the run goes on at the server)';
+                            say('⏳ Connecting again… (the run goes on at the server)');
                             continue;
                         }
                         if (!d.running) return d;
                         if (Date.now() - t0 > 40 * 60 * 1000) return { success: false, error: 'Still writing after 40 minutes. If it finishes, its ideas will be under Recent.' };
-                        if (d.stage) statusEl.textContent = '⏳ ' + d.stage;
+                        if (d.stage) say('⏳ ' + d.stage);
                     }
                 } finally { window._awakeOff(); }
             }
@@ -2447,7 +2653,38 @@
                         });
                     }
                     let data = await r.json();
-                    if (data && data.job) data = await _waitIdeaJob(data.job, statusEl);
+                    if (data && data.job) {
+                        // A run of its own: the button is free for the next one right away.
+                        const run = window._runAdd('ideas', data.job, file ? (file.name || 'your file') : (req || adjUrls || 'Top AI videos'));
+                        _stopBtnTimer(btn, timer);
+                        data = await _waitIdeaJob(data.job, statusEl, run);
+                        await window._ideasRunDone(run, data, file ? (file.name || '') : '', window._runs.ideasFg === run);
+                        return;
+                    }
+                    await _ideasShow(data, file ? (file.name || '') : '');
+                } catch (e) {
+                    statusEl.textContent = '❌ ' + e;
+                } finally {
+                    _stopBtnTimer(btn, timer);
+                }
+            }
+
+            // A finished idea run: its ideas go on the page when it is the newest run (or when Show is
+            // pressed in the Runs list); the batch is under Recent either way.
+            window._ideasRunDone = async function (run, data, fileName, show) {
+                data = data || {};
+                run.state = data.success ? 'done' : 'error';
+                run.text = data.success ? (data.ideas || []).length + ' ideas ready' : (data.error || 'Failed to generate ideas');
+                run.render = data.success ? (() => _ideasShow(data, fileName)) : null;
+                window._runsRender();
+                if (show) { try { await _ideasShow(data, fileName); } catch (e) { console.error(e); } }
+                else if (data.success) { try { await loadIdeaHistory(false); } catch (_) {} }
+            };
+
+            async function _ideasShow(data, fileName) {
+                const statusEl = document.getElementById('ideaGenStatus');
+                const file = fileName ? { name: fileName } : null;
+                {
                     if (!data.success) { statusEl.textContent = '❌ ' + (data.error || 'Failed to generate ideas'); return; }
                     _ideaGenState.ideas = data.ideas || [];
                     _ideaGenState.adjacency = data.adjacency || [];
@@ -2475,10 +2712,6 @@
                         const sel = document.getElementById('ideaGenRecent');
                         if (sel) sel.value = data.batch_id;
                     }
-                } catch (e) {
-                    statusEl.textContent = '❌ ' + e;
-                } finally {
-                    _stopBtnTimer(btn, timer);
                 }
             }
 
@@ -8231,7 +8464,7 @@ Time management content here...`;
                 // Connect to SSE progress stream
                 const sessionId = data.session_id;
                 window.currentProcessingSessionId = sessionId;
-                const eventSource = window._progressSource(sessionId);
+                const eventSource = window._progressSource(sessionId, 'Process a script');
                 
                 eventSource.onmessage = function(event) {
                     const message = JSON.parse(event.data);
@@ -8905,7 +9138,7 @@ Time management content here...`;
                     stopThumbBtnAtStart.disabled = false;
                     stopThumbBtnAtStart.textContent = '🛑 Stop Thumbnails';
                 }
-                const eventSource = window._progressSource(sessionId);
+                const eventSource = window._progressSource(sessionId, topic);
                 let finalScript = '';
                 
                 eventSource.onmessage = function(event) {

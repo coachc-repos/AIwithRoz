@@ -168,6 +168,36 @@ async def browser() -> None:
         await ch.evaluate("window.src.close()")
         print("ok    a connection the server side closed is opened again by itself")
 
+        # Several runs at once (user 2026-12-12): the page shows the newest; the other keeps its updates
+        # and has a row in the Runs list; Open brings it to the page.
+        s3 = web_gui.progress_streams["b3"] = web_gui.ProgressStreamer("b3")
+        s4 = web_gui.progress_streams["b4"] = web_gui.ProgressStreamer("b4")
+        await ch.evaluate("""window.shown = {b3: [], b4: []};
+            ['b3', 'b4'].forEach(id => { const es = window._progressSource(id, 'Run ' + id);
+                es.onmessage = ev => { const m = JSON.parse(ev.data); window.shown[id].push(m.status + ':' + (m.script || m.message || '')); }; });""")
+        s3.send_update("three a", 10)
+        s4.send_update("four a", 10)
+        s3.send_update("three b", 50)
+        s3.result = {"success": True, "enhanced_script": "SCRIPT THREE", "script_title": "T3"}
+        s3.send_update("done", 100)
+        await wait(ch, "window.shown.b4.length === 1 && window._runs.list.find(r => r.id === 'b3').state === 'done'")
+        assert await ch.evaluate("window.shown.b3.length") == 0                     # not on the page: nothing drawn
+        row = await ch.evaluate("""(function(){ const r = window._runs.list.find(r => r.id === 'b3'), row = window._runs.rows.get(r);
+            return row.name.textContent + ' | ' + row.sub.textContent + ' | ' + row.act.textContent; })()""")
+        assert "Run b3" in row and "Script ready" in row and row.endswith("Open"), row
+        assert "1 going" in await ch.evaluate("document.getElementById('runsHead').textContent")
+        await ch.evaluate("window._runs.rows.get(window._runs.list.find(r => r.id === 'b3')).act.click()")
+        got3 = json.loads(await ch.evaluate("JSON.stringify(window.shown.b3)"))
+        assert got3 == ["progress:three a", "progress:three b", "complete:SCRIPT THREE"], got3
+        s4.send_update("four b", 60)                                                # b4 is now the one in the back
+        await wait(ch, "window._runs.list.find(r => r.id === 'b4').text === 'four b'")
+        assert await ch.evaluate("window.shown.b4.length") == 1
+        await ch.evaluate("window._runShow(window._runs.list.find(r => r.id === 'b4'))")
+        assert json.loads(await ch.evaluate("JSON.stringify(window.shown.b4)")) == \
+            ["progress:four a", "progress:four a", "progress:four b"]              # (its progress, drawn again from the start)
+        await ch.evaluate("window._runs.list.slice().forEach(r => { if (r.state !== 'running') window._runDrop(r); })")
+        print("ok    two script runs at once: the one in the back keeps its updates, Open brings it to the page")
+
         # A run the server does not have: an error, not a wait for ever.
         await ch.evaluate("window.got = []; window.failed = null; window.start('gone')")
         await wait(ch, "window.failed !== null")
@@ -185,11 +215,57 @@ def check_browser() -> None:
         srv.shutdown()
 
 
+def check_several() -> None:
+    """Several idea runs and several script runs go at the same time on the server, each to its own result."""
+    gate = threading.Event()
+
+    def work(n):
+        def run(progress):
+            progress(f"writing {n}")
+            gate.wait(10)
+            return {"success": True, "ideas": [{"title": f"idea of run {n}"}]}, 200
+        return run
+    jids = [web_gui._idea_job_start(work(n), f"request {n}") for n in range(3)]
+    c = web_gui.app.test_client()
+    time.sleep(0.3)
+    going = {j["id"]: j for j in c.get("/api/runs").get_json()["ideas"]}
+    assert all(going[j]["running"] and going[j]["label"] == f"request {n}" and going[j]["stage"] == f"writing {n}"
+               for n, j in enumerate(jids)), going
+    gate.set()
+    for n, j in enumerate(jids):
+        for _ in range(50):
+            d = c.get(f"/api/ideas/generate/{j}").get_json()
+            if not d["running"]:
+                break
+            time.sleep(0.1)
+        assert d["success"] and d["ideas"][0]["title"] == f"idea of run {n}", d
+    # Three script runs started together (the free test mode): each ends with its own script.
+    sids = []
+    for n in range(3):
+        r = c.post("/create", json={"topic": f"Topic {n}", "test_mode": True}).get_json()
+        assert r["success"], r
+        sids.append(r["session_id"])
+    assert len(set(sids)) == 3
+    labels = {j["id"]: j["label"] for j in c.get("/api/runs").get_json()["scripts"]}
+    assert [labels[x] for x in sids] == ["Topic 0", "Topic 1", "Topic 2"], labels
+    t0 = time.time()
+    while time.time() - t0 < 60 and not all(web_gui.progress_streams[x].done for x in sids):
+        time.sleep(0.5)
+    for x in sids:
+        got = events(c.get(f"/progress/{x}").get_data(as_text=True))
+        assert got and got[-1][1]["status"] == "complete" and got[-1][1]["script"], (x, got[-1:])
+    print("ok    three idea runs and three script runs at once: each ends with its own result")
+
+
 def check_wiring() -> None:
     for app in APPS:
         page = (ROOT / app / "templates" / "index.html").read_text(encoding="utf-8")
         assert "new EventSource(`/progress/" not in page, app                 # every script run uses the new source
-        assert page.count("const eventSource = window._progressSource(sessionId);") == 2, app
+        assert "window._progressSource(sessionId, topic)" in page and "window._progressSource(sessionId, 'Process a script')" in page, app
+        for want in ("window._runAdd('ideas', data.job,", "_stopBtnTimer(btn, timer);\n                        data = await _waitIdeaJob(",
+                     "window._runsFromServer", "id = 'runsPanel'"):
+            assert want in page, (app, want)
+        assert '"/api/runs"' in (ROOT / app / "web_gui.py").read_text(encoding="utf-8"), app
         for want in ("navigator.wakeLock.request('screen')", "window._awakeOn();", "finally { window._awakeOff(); }",
                      "if (document.hidden) { missSince = 0; continue; }", "'/state'"):
             assert want in page, (app, want)
@@ -204,5 +280,6 @@ if __name__ == "__main__":
     check_streamer()
     check_route()
     check_browser()
+    check_several()
     check_wiring()
     print("\nAll run-survives-the-browser checks passed.")
