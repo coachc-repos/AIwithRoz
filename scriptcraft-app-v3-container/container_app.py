@@ -143,6 +143,55 @@ def _upload_settings_to_blob() -> bool:
 _restore_settings_from_blob()
 
 
+# The saved idea sets (the Idea Generator's Recent list) are kept the same way: the container's disk
+# is new at every deploy and restart, so without this the list was empty after each one (user
+# 2026-12-12: "I don't see the drop down with the previous idea gen runs like the local version").
+_IDEAS_BLOB_NAME = "idea_generator.json"
+_IDEAS_PATH = Path(
+    os.environ.get("SCRIPTCRAFT_IDEAS_HISTORY_FILE")
+    or (Path.home() / ".scriptcraft" / "idea_generator.json")
+).expanduser()
+
+
+def _restore_ideas_from_blob() -> None:
+    if not _SETTINGS_BLOB_CONTAINER:
+        return
+    from azure.core.exceptions import ResourceNotFoundError
+    try:
+        data = _settings_blob_service().get_blob_client(
+            _SETTINGS_BLOB_CONTAINER, _IDEAS_BLOB_NAME).download_blob().readall()
+    except ResourceNotFoundError:
+        print("💡 No saved idea sets in storage yet")
+        return
+    except Exception as e:
+        print(f"⚠️ Could not restore the saved idea sets from blob: {e}")
+        return
+    _IDEAS_PATH.parent.mkdir(parents=True, exist_ok=True)
+    _IDEAS_PATH.write_bytes(data)
+    print(f"💡 Restored the saved idea sets from blob {_SETTINGS_BLOB_CONTAINER}/{_IDEAS_BLOB_NAME}")
+
+
+def _upload_ideas_to_blob() -> bool:
+    if not _SETTINGS_BLOB_CONTAINER:
+        return True
+    from azure.core.exceptions import ResourceNotFoundError
+    try:
+        container = _settings_blob_service().get_container_client(_SETTINGS_BLOB_CONTAINER)
+        data = _IDEAS_PATH.read_bytes()
+        try:
+            container.upload_blob(_IDEAS_BLOB_NAME, data, overwrite=True)
+        except ResourceNotFoundError:
+            container.create_container()
+            container.upload_blob(_IDEAS_BLOB_NAME, data, overwrite=True)
+        return True
+    except Exception as e:
+        print(f"❌ Could not upload the saved idea sets to blob: {e}")
+        return False
+
+
+_restore_ideas_from_blob()
+
+
 # --- 4. Import the unmodified web app ---------------------------------------
 
 import web_gui  # noqa: E402  (must come AFTER stubs/sys.path setup)
@@ -161,6 +210,8 @@ def _save_settings_and_upload(settings: dict) -> bool:
 
 
 web_gui._save_scriptcraft_settings = _save_settings_and_upload
+# Every change to the saved idea sets (a new batch, a brief, a reshaped idea, Clear) goes to the blob.
+web_gui._idea_history_saved = _upload_ideas_to_blob
 
 
 # --- 5. Disable routes that require local-only resources --------------------

@@ -5587,6 +5587,22 @@ def _load_idea_history() -> list:
     return []
 
 
+def _idea_history_saved() -> None:
+    """Called after every change to the saved idea sets. The cloud app replaces it to copy the file
+    to private storage: the container's disk is new at every deploy, so the Recent list was empty
+    after each one (user 2026-12-12: "I don't see the drop down with the previous idea gen runs")."""
+
+
+def _write_idea_history(history: list) -> None:
+    _IDEAS_HISTORY_PATH.parent.mkdir(parents=True, exist_ok=True)
+    with open(_IDEAS_HISTORY_PATH, "w", encoding="utf-8") as f:
+        json.dump(history, f, indent=2)
+    try:
+        _idea_history_saved()
+    except Exception as e:  # noqa: BLE001 - the local file is saved
+        logger.warning(f"⚠️ Could not copy the idea history to storage: {e}")
+
+
 def _find_idea_batch(batch_id: str):
     """Return the saved batch dict with this id, or None."""
     bid = (batch_id or "").strip()
@@ -5621,9 +5637,7 @@ def _save_idea_batch(user_request: str, ideas: list,
     history = [batch] + _load_idea_history()
     history = history[:_IDEAS_HISTORY_MAX]
     try:
-        _IDEAS_HISTORY_PATH.parent.mkdir(parents=True, exist_ok=True)
-        with open(_IDEAS_HISTORY_PATH, "w", encoding="utf-8") as f:
-            json.dump(history, f, indent=2)
+        _write_idea_history(history)
     except Exception as e:
         logger.error(f"❌ Could not save idea history: {e}")
     return batch
@@ -5695,8 +5709,7 @@ def _replace_idea_in_batch(batch_id: str, old_title: str, new_idea: dict) -> boo
                     keep.update({f: new_idea[f] for f in ("brief", "brief_format") if new_idea.get(f)})
                     batch["ideas"][k] = {**keep, **{f: new_idea.get(f) for f in _PACKAGE_FIELDS if f in new_idea}}
                     batch["ideas"][k].update({f: new_idea[f] for f in _SCORE_FIELDS if f in new_idea})
-                    with open(_IDEAS_HISTORY_PATH, "w", encoding="utf-8") as f:
-                        json.dump(history, f, indent=2)
+                    _write_idea_history(history)
                     return True
     except Exception as e:
         logger.warning(f"⚠️ Could not save the reshaped idea: {e}")
@@ -5769,8 +5782,7 @@ def _save_brief_to_batch(batch_id: str, title: str, brief: str,
                     break
             break
         if changed:
-            with open(_IDEAS_HISTORY_PATH, "w", encoding="utf-8") as f:
-                json.dump(history, f, indent=2)
+            _write_idea_history(history)
             logger.info("💾 Saved brief onto idea %r in batch %s", title, bid)
     except Exception as e:
         logger.warning(f"⚠️ could not save brief to batch: {e}")
@@ -6854,6 +6866,7 @@ def api_ideas_history_clear():
     """Delete all saved idea batches."""
     try:
         if _IDEAS_HISTORY_PATH.exists():
+            _write_idea_history([])              # (an empty list, so the cloud's stored copy is cleared too)
             _IDEAS_HISTORY_PATH.unlink()
     except Exception as e:
         return jsonify({"success": False, "error": str(e)}), 500
