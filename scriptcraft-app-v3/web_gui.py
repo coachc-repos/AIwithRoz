@@ -2240,7 +2240,7 @@ async def process_script_creation(session_id, topic, audience, tone,
                         tone=tone,
                         script_length=video_length,
                         max_chapters=1 if quick_test else 8,
-                        hook_summary=checkboxes.get("hook_summary", False),
+                        hook_summary=False,      # the old Hook & Summary agent is retired (2026-12-12); the pick above covers hooks
                         script_format=script_format,
                         pro_writer=pro_writer,
                         pro_hook=(_picked_first or {}).get("hook"),
@@ -3482,13 +3482,9 @@ async def process_existing_script(
 
         # Initialize output variables (will build final_output after all sections are generated)
         final_output = ""
-        hook_text = ""
-        summary_text = ""
-        flow_analysis = ""
         heygen_script = None
         curl_commands = None
         shortened_script = ""  # the Shorten stage's script, sent back to the script box
-        hook_result = {}  # Initialize to empty dict to prevent undefined variable errors
         thumbnail_hook_text = ""
         thumbnail_hook_text_options: list[str] = []
 
@@ -3699,250 +3695,22 @@ async def process_existing_script(
                 streamer.send_update(
                     f"⚠️ Grok Imagine step error: {_gi_err}", 14)
 
-        # HOOK-ONLY MODE: when only the Hook checkbox is set (no other section
-        # generators), we generate 3 hook options and return them to the UI for
-        # interactive selection. The user picks one in a modal, then
-        # /api/finalize-hook writes the final script with a single FINAL HOOK
-        # section and strips any prior OPENING HOOK OPTIONS block.
-        _section_flags = [
-            "youtube_details", "broll", "broll_images", "heygen", "curl",
-            "demo", "thumbnails", "flow_analysis", "grok_videos", "grok_imagine",
-        ]
-        _hook_only_mode = (
-            checkboxes.get("hook_summary", False)
-            and not any(checkboxes.get(_f, False) for _f in _section_flags)
-        )
-
-        # Generate Hook & Summary if requested
+        # 🎯 New hooks (user 2026-12-12: "go back into any script and regenerate 6 hooks";
+        # it replaces the old Hook & Summary step). The same six hooks as Create Script
+        # (hook_title_options.make_options): the run waits for the pick, the picked hook
+        # becomes the FINAL HOOK, the one it replaces and the other five stay saved in
+        # the script's ALTERNATE HOOKS section (🎯 Switch hook).
         if checkboxes.get("hook_summary", False):
-            streamer.send_update("🎯 Generating Hook & Summary...", 15)
-            try:
-                from linedrive_azure.agents import HookAndSummaryAgentClient
-
-                hook_agent = HookAndSummaryAgentClient()
-                hook_result = hook_agent.generate_hook_and_summary(
-                    script_content=cleaned_script,
-                    script_title=script_title,
-                    target_audience=audience,
-                    tone=tone,
-                    video_length=video_length,
-                    timeout=180,
-                    hook_words=checkboxes.get("hook_words") or None,
-                )
-
-                if hook_result.get("success", False):
-                    hook_text = hook_result.get("hook", "")
-                    summary_text = hook_result.get("summary", "")
-                    flow_analysis = hook_result.get("flow_analysis", "")
-                    thumbnail_hook_text_options = _extract_thumbnail_hook_text_options(
-                        hook_result=hook_result
-                    )
-                    thumbnail_hook_text = thumbnail_hook_text_options[
-                        0] if thumbnail_hook_text_options else ""
-                    logger.info(
-                        f"🔍 DEBUG: process_existing_script hook_result keys: {list(hook_result.keys())}")
-                    if thumbnail_hook_text_options:
-                        logger.info(
-                            f"🏷️ Thumbnail hook text options detected: {thumbnail_hook_text_options}")
-                        print(
-                            f"🏷️ Thumbnail hook text options detected: {thumbnail_hook_text_options}")
-                        streamer.send_update(
-                            f"🏷️ Thumbnail hook options: {', '.join(thumbnail_hook_text_options)}", 15
-                        )
-                    else:
-                        logger.warning(
-                            "⚠️ Thumbnail hook text missing in Hook-and-Summary response")
-                        raw_response = hook_result.get(
-                            "full_response", "") or hook_result.get("raw_response", "")
-                        print(
-                            "⚠️ Thumbnail hook text missing in Hook-and-Summary response")
-                        print(
-                            f"🔍 DEBUG: THUMBNAIL_HOOK_TEXT marker present: {'THUMBNAIL_HOOK_TEXT' in raw_response}")
-                        print(
-                            f"🔍 DEBUG: THUMBNAIL HOOK section present: {'THUMBNAIL HOOK' in raw_response.upper()}")
-                        streamer.send_update(
-                            "⚠️ Thumbnail hook text missing in Hook-and-Summary response",
-                            15,
-                        )
-                    completed_steps += 1
-                    progress = 15 + (completed_steps * progress_per_step)
-                    streamer.send_update(
-                        f"✅ Hook & Summary generated "
-                        f"({len(hook_text)} + {len(summary_text)} chars)",
-                        int(progress)
-                    )
-                else:
-                    logger.warning(f"⚠️ Hook & summary failed")
-            except Exception as e:
-                logger.error(f"❌ Hook & summary error: {e}")
-
-        # Build script with hooks and summary
-        hook1_text = ""
-        hook2_text = ""
-        hook3_text = ""
-        opening_statement = ""
-
-        if hook_result.get("success", False):
-            _stages_run.add("hook")
-            # Extract all three hooks from the result
-            # Use hook1 or fallback to hook (for backward compatibility)
-            hook1_text = hook_result.get("hook1", hook_result.get("hook", ""))
-            hook2_text = hook_result.get("hook2", "")
-            hook3_text = hook_result.get("hook3", "")
-            opening_statement = hook_result.get("opening_statement", "")
-
-            # DEBUG: Log what we actually got
-            logger.info(
-                f"🔍 DEBUG: hook_result keys: {list(hook_result.keys())}")
-            logger.info(
-                f"🔍 DEBUG: hook1_text length: {len(hook1_text) if hook1_text else 0}")
-            logger.info(
-                f"🔍 DEBUG: hook2_text length: {len(hook2_text) if hook2_text else 0}")
-            logger.info(
-                f"🔍 DEBUG: hook3_text length: {len(hook3_text) if hook3_text else 0}")
-
-            logger.info(
-                f"📌 Adding {3 if hook3_text else (2 if hook2_text else 1)} hook option(s) to output")
-
-            # HOOK-ONLY MODE: short-circuit here and return hooks to UI for
-            # interactive selection instead of writing the full output file.
-            if _hook_only_mode:
-                _hooks_list = [h for h in (hook1_text, hook2_text, hook3_text) if h]
-
-                # Defensive: if the agent returned success but produced zero
-                # usable hook texts, surface an actionable error rather than
-                # silently completing with nothing for the UI to render.
-                if not _hooks_list:
-                    _raw = (
-                        hook_result.get("full_response")
-                        or hook_result.get("raw_response")
-                        or ""
-                    )
-                    # Common case: the source script contains an Azure content-
-                    # filter refusal (e.g. "I'm sorry, but I cannot assist with
-                    # that request.") so the Hook agent refused the whole job.
-                    _refusal_marker = "cannot assist with that request"
-                    if _refusal_marker in (script_content or "").lower():
-                        _err = (
-                            "Source script contains Azure content-filter refusal text "
-                            "('I'm sorry, but I cannot assist with that request.'). "
-                            "Remove those lines from the script (or re-run script "
-                            "creation) before generating hooks."
-                        )
-                    elif _refusal_marker in _raw.lower():
-                        _err = (
-                            "Hook agent refused the request (Azure content filter). "
-                            "Soften wording in the script or retry."
-                        )
-                    else:
-                        _err = (
-                            "Hook agent returned no usable hooks. Try again, or "
-                            "check the agent's raw response for parsing issues."
-                        )
-                    logger.warning(f"⚠️ Hook-only mode: {_err}")
-                    streamer.result = {"success": False, "error": _err}
-                    streamer.send_update(f"❌ {_err}", -1)
-                    return
-
-                # If the source script already has a **🎯 FINAL HOOK:** section,
-                # extract its Host body and prepend it as a "Keep current"
-                # option so the user can re-pick the existing hook.
-                _existing_hook_text = ""
-                try:
-                    # Find the start of any "FINAL HOOK" section (tolerant of
-                    # markdown bold, leading emoji, "the", trailing colon, etc.)
-                    _start_re = re.compile(
-                        r"(?:^|\n)\s*(?:#{1,6}\s*)?\*{0,2}\s*(?:🎯\s*)?(?:THE\s+)?FINAL\s+HOOK\s*:?\s*\*{0,2}\s*\n",
-                        flags=re.IGNORECASE,
-                    )
-                    _m = _start_re.search(script_content)
-                    if _m:
-                        _body = script_content[_m.end():]
-                        # Optional "Host:" / "**Host:**" label line
-                        _body = re.sub(
-                            r"^\s*\*{0,2}\s*Host\s*:?\s*\*{0,2}\s*\n+",
-                            "",
-                            _body,
-                            count=1,
-                            flags=re.IGNORECASE,
-                        )
-                        # Terminator: --- rule, next markdown heading, next
-                        # "Heading:" marker, next labeled section (e.g.
-                        # "**Chapter 1:**", "OPENING HOOK OPTIONS"), or EOF.
-                        _end_re = re.compile(
-                            r"\n(?:---+\s*\n|"
-                            r"#{1,6}\s|"
-                            r"\s*Heading\s*:|"
-                            r"\s*\*{1,2}\s*(?:Chapter|Part|Section|Opening|Hook|Summary|Conclusion|Outro|Intro)[^\n]*\*{1,2}|"
-                            r"\s*\*{1,2}\s*🎬|"
-                            r"\s*\*{1,2}\s*🎯|"
-                            r"\s*(?:🎬|🎯)\s+\w|"
-                            r"\s*FINAL\s+HOOK\s*:)",
-                            flags=re.IGNORECASE,
-                        )
-                        _e = _end_re.search(_body)
-                        _hook_body = _body[: _e.start()] if _e else _body
-                        _existing_hook_text = _hook_body.strip()
-                        # Sanity: drop if absurdly long (likely matched past the hook)
-                        if len(_existing_hook_text) > 1200:
-                            logger.info(
-                                f"ℹ️ Existing FINAL HOOK candidate too long ({len(_existing_hook_text)} chars); ignoring"
-                            )
-                            _existing_hook_text = ""
-                except Exception as _ex:
-                    logger.warning(f"⚠️ Existing FINAL HOOK extract failed: {_ex}")
-                logger.info(
-                    f"🔎 Existing FINAL HOOK extraction: {'FOUND ' + str(len(_existing_hook_text)) + ' chars' if _existing_hook_text else 'not found'}"
-                )
-                _hook_labels = [f"Option {i+1}" for i in range(len(_hooks_list))]
-                if _existing_hook_text:
-                    _hooks_list = [_existing_hook_text] + _hooks_list
-                    _hook_labels = ["Current FINAL HOOK"] + _hook_labels
-
-                logger.info(
-                    f"🎯 Hook-only mode: returning {len(_hooks_list)} hooks for UI selection"
-                    + (" (incl. existing FINAL HOOK)" if _existing_hook_text else "")
-                )
-                streamer.result = {
-                    "success": True,
-                    "awaiting_hook_selection": True,
-                    "hooks": _hooks_list,
-                    "hook_labels": _hook_labels,
-                    "script_title": script_title,
-                    "original_script": script_content,
-                    "session_id": session_id,
-                    "stages_run": sorted({"load", "hook"} | _stages_run),
-                }
-                streamer.send_update(
-                    f"🎯 {len(_hooks_list)} hook options ready — pick one to finalize",
-                    100,
-                )
-                return
-
-            final_output += "**🎬 OPENING HOOK OPTIONS**\n\n"
-            final_output += "*Choose one of these three hooks for your video:*\n\n"
-
-            # Add Hook Option 1
-            final_output += "**OPTION 1:**\n\n"
-            final_output += f"**Host:**\n\n{hook1_text}\n\n"
-
-            # Add Hook Option 2 if available
-            if hook2_text:
-                final_output += "---\n\n**OPTION 2:**\n\n"
-                final_output += f"**Host:**\n\n{hook2_text}\n\n"
-
-            # Add Hook Option 3 if available
-            if hook3_text:
-                final_output += "---\n\n**OPTION 3:**\n\n"
-                final_output += f"**Host:**\n\n{hook3_text}\n\n"
-
-            final_output += "---\n\n"
-
-            # Add opening statement after hooks
-            if opening_statement:
-                final_output += "**📺 OPENING STATEMENT**\n\n"
-                final_output += f"**Host:**\n\n{opening_statement}\n\n"
-                final_output += "---\n\n"
+            cleaned_script, _hooks_made = _process_pick_hook(
+                session_id, streamer, cleaned_script, script_title,
+                hook_words=checkboxes.get("hook_words") or None)
+            if _hooks_made:
+                _stages_run.add("hook")
+                # The script box gets the script with its new hook and saved hooks,
+                # so the next run starts from it (as after Shorten).
+                cleaned_script = _ensure_title_heading(cleaned_script, script_title)
+                shortened_script = cleaned_script
+            completed_steps += 1
 
         # Add script title with line break and bold formatting, unless the script
         # already opens on its '# Title' heading (since 2026-11-30 it does after
@@ -3954,18 +3722,6 @@ async def process_existing_script(
         final_output += cleaned_script
         logger.info(
             f"📌 After adding cleaned_script, final_output length: {len(final_output)} chars")
-
-        if summary_text:
-            logger.info(
-                f"📌 Adding summary to output ({len(summary_text)} chars)")
-            final_output += "\n\n---\n\n**📝 CONCLUSION/SUMMARY**\n\n"
-            final_output += f"**Host:**\n\n{summary_text}\n\n"
-
-        if flow_analysis:
-            logger.info(
-                f"📌 Adding flow analysis to output ({len(flow_analysis)} chars)")
-            final_output += f"\n\n{'=' * 80}\n# 📊 FLOW ANALYSIS\n"
-            final_output += f"{'=' * 80}\n\n{flow_analysis}"
 
         # Generate YouTube Upload Details if requested
         youtube_details = None
@@ -9417,10 +9173,6 @@ def progress_stream(session_id):
                                 "broll_table": streamer.result.get("broll_table"),
                                 "broll_rows": streamer.result.get("broll_rows"),
                                 "youtube_details": streamer.result.get("youtube_details"),
-                                "awaiting_hook_selection": streamer.result.get("awaiting_hook_selection", False),
-                                "hooks": streamer.result.get("hooks", []),
-                                "hook_labels": streamer.result.get("hook_labels", []),
-                                "original_script": streamer.result.get("original_script", ""),
                                 "shortened_script": streamer.result.get("shortened_script", ""),
                             }
 
@@ -9783,10 +9535,13 @@ _CREATE_PICKS: dict = {}            # session_id -> {event, choice, options, scr
 PICK_WAIT_SECONDS = 3600          # user 2026-12-02: 30 minutes ran out while they chose
 
 
-def _pick_options_payload(opts: dict, script: str, title: str, before: bool = False) -> dict:
+def _pick_options_payload(opts: dict, script: str, title: str, before: bool = False,
+                          hooks_only: bool = False) -> dict:
+    """hooks_only: the 🎯 New hooks step of Process Script (the title is not asked)."""
     from linedrive_azure.agents import hook_title_options as _hto
-    return {"hooks": opts.get("hooks") or [], "titles": opts.get("titles") or [],
-            "current_hook": "" if before else _hto.current_hook(script), "current_title": title, "before": before}
+    return {"hooks": opts.get("hooks") or [], "titles": [] if hooks_only else (opts.get("titles") or []),
+            "current_hook": "" if before else _hto.current_hook(script), "current_title": title, "before": before,
+            "hooks_only": bool(hooks_only)}
 
 
 _APPROVED_HOOKS_KEY = "approved_hooks"      # in the settings file (the cloud keeps it in its settings blob)
@@ -9838,16 +9593,21 @@ def _hook_check_note(text: str) -> str:
 
 
 def _wait_for_pick(session_id: str, streamer, script: str, title: str, brief: str, before: bool,
-                   hook_words=None):
-    """Claude's three hooks and three titles, shown in the page; the run waits for the
-    pick. Returns {"choice", "options"}, or None (no key, Claude failed, no pick in time)."""
+                   hook_words=None, hooks_only: bool = False, pct=None, made: Optional[dict] = None):
+    """Claude's six hooks and three titles, shown in the page; the run waits for the
+    pick. Returns {"choice", "options"}, or None (no key, Claude failed, no pick in time).
+    hooks_only: only the hooks are asked (Process Script). `made` (a dict) gets every
+    hook written in "hooks", also when no pick came in time."""
     from linedrive_azure.agents import hook_title_options as _hto
+    if pct is None:
+        pct = 6 if before else 98
     client = _get_anthropic_client(timeout=300.0)
     if client is None:
-        streamer.send_update("⚠️ No Anthropic key: no hook and title options.", 98 if not before else 6)
+        streamer.send_update("⚠️ No Anthropic key: no hook options. Add it in API Keys." if hooks_only
+                             else "⚠️ No Anthropic key: no hook and title options.", pct)
         return None
-    pct = 6 if before else 98
-    streamer.send_update("🎯 Claude is writing six hooks and three titles"
+    streamer.send_update("🎯 Claude is reading the script and writing six hooks for you to pick from…" if hooks_only
+                         else "🎯 Claude is writing six hooks and three titles"
                          + (" from your brief (the script is written around your pick)…" if before
                             else " for you to pick from…"), pct)
     try:
@@ -9855,19 +9615,23 @@ def _wait_for_pick(session_id: str, streamer, script: str, title: str, brief: st
                                  examples=_hook_examples())
     except Exception as e:  # noqa: BLE001 - the run goes on without a pick
         logger.warning(f"⚠️ Hook and title options failed: {e}")
-        streamer.send_update(f"⚠️ Hook and title options failed ({str(e)[:160]}).", pct)
+        streamer.send_update(f"⚠️ {'Hook' if hooks_only else 'Hook and title'} options failed ({str(e)[:160]}).", pct)
         return None
     entry = {"event": threading.Event(), "choice": None, "options": opts, "script": script, "title": title,
-             "brief": brief, "before": before, "hook_words": hook_words,
+             "brief": brief, "before": before, "hook_words": hook_words, "hooks_only": hooks_only,
              # every round (user 2026-12-02: store all of the hooks so I can switch them out)
              "all_hooks": list(opts.get("hooks") or []), "all_titles": list(opts.get("titles") or [])}
     _CREATE_PICKS[session_id] = entry
     streamer.queue.put(json.dumps({
-        "message": "🎯 Pick a hook and a title. The run waits for you.", "progress": pct, "timestamp": time.time(),
-        "done": False, "error": False,
-        "choose": {**_pick_options_payload(opts, script, title, before), "wait_seconds": PICK_WAIT_SECONDS}}))
+        "message": "🎯 Pick a hook. The run waits for you." if hooks_only
+                   else "🎯 Pick a hook and a title. The run waits for you.",
+        "progress": pct, "timestamp": time.time(), "done": False, "error": False,
+        "choose": {**_pick_options_payload(opts, script, title, before, hooks_only),
+                   "wait_seconds": PICK_WAIT_SECONDS}}))
     picked = entry["event"].wait(PICK_WAIT_SECONDS)
     _CREATE_PICKS.pop(session_id, None)
+    if made is not None:
+        made["hooks"] = list(entry["all_hooks"])
     if not picked:
         streamer.send_update(f"⏭ No pick within {PICK_WAIT_SECONDS // 60} minutes: going on without one. The hooks "
                              "are saved with the script: 🎯 Switch hook puts one in later.", pct)
@@ -9940,6 +9704,37 @@ def _create_pick_hook_and_title(session_id: str, streamer, script: str, title: s
     return script, title
 
 
+def _process_pick_hook(session_id: str, streamer, script: str, title: str, hook_words=None) -> tuple:
+    """🎯 New hooks in Process Script (user 2026-12-12: "go back into any script and
+    regenerate 6 hooks"): the six hooks of Create Script, written from the finished
+    script; the run waits for the pick. Returns (script, made): the picked hook is the
+    FINAL HOOK, the hook it replaces and every hook written are in the script's
+    ALTERNATE HOOKS section. made is False when no hooks were written (no key, Claude
+    failed): the script is then unchanged."""
+    from linedrive_azure.agents import hook_title_options as _hto
+    made: dict = {}
+    got = _wait_for_pick(session_id, streamer, script, title, "", before=False, hook_words=hook_words,
+                         hooks_only=True, pct=15, made=made)
+    if not made.get("hooks"):
+        return script, False
+    choice, opts = (got or {}).get("choice") or {}, (got or {}).get("options") or {}
+    hook = " ".join(str(choice.get("hook") or "").split())
+    k = choice.get("hook_index")
+    if hook and _hto._norm(hook) != _hto._norm(_hto.current_hook(script)):
+        hooks = opts.get("hooks") or []
+        h = hooks[k] if isinstance(k, int) and 0 <= k < len(hooks) else {}
+        script = _hto.switch_hook(script, hook, image=h.get("image") or "", verify=h.get("verify") if h else None)
+        streamer.send_update(f"✅ Hook picked ({h.get('angle') or 'your own words'}): {hook[:90]}… It is the FINAL HOOK now.", 15)
+        note = _hook_check_note(hook)
+        if note:
+            streamer.send_update(note, 15)
+    elif got:
+        streamer.send_update("✅ Keeping the hook the script has.", 15)
+    script = _hto.with_saved_hooks(script, made["hooks"], [])
+    streamer.send_update(f"💾 {len(made['hooks'])} new hooks saved with the script (🎯 Switch hook puts any of them in).", 15)
+    return script, True
+
+
 @app.route("/api/create/<session_id>/pick", methods=["POST"])
 def api_create_pick(session_id):
     """The hook and title pick for a waiting create run: {"action": "pick", "hook_index",
@@ -9965,7 +9760,8 @@ def api_create_pick(session_id):
         entry["all_hooks"] += list(opts.get("hooks") or [])
         entry["all_titles"] += list(opts.get("titles") or [])
         return jsonify({"success": True, "choose": _pick_options_payload(opts, entry["script"], entry["title"],
-                                                                         entry.get("before", False))})
+                                                                         entry.get("before", False),
+                                                                         entry.get("hooks_only", False))})
     title = " ".join(str(data.get("title") or "").split())
     if len(title) > 100:
         return jsonify({"success": False, "error": "YouTube titles can be at most 100 characters."}), 400
@@ -10111,228 +9907,6 @@ def api_titles_apply():
     updated, changes = _apply_script_title(script, title)
     return jsonify({"success": True, "script": updated, "title": title,
                     "old_title": old, "changes": changes})
-
-
-@app.route("/api/finalize-hook", methods=["POST"])
-def finalize_hook():
-    """Apply a user-chosen hook to a script and save the final output.
-
-    Called by the frontend after the user picks one of the three hooks
-    generated in hook-only mode. We strip any prior **🎬 OPENING HOOK
-    OPTIONS** block from the source script, prepend a single
-    **🎯 FINAL HOOK:** section with the chosen hook, and save md/docx.
-    """
-    import re as _re
-    try:
-        data = request.json or {}
-        chosen_hook = (data.get("hook_text") or "").strip()
-        original_script = (data.get("original_script") or "").strip()
-        script_title = (data.get("script_title") or "Untitled Script").strip()
-
-        if not chosen_hook:
-            return jsonify({"success": False, "error": "hook_text is required"}), 400
-        if not original_script:
-            return jsonify({"success": False, "error": "original_script is required"}), 400
-
-        # Strip ALL existing OPENING HOOK OPTIONS / FINAL HOOK blocks so we
-        # never stack hooks on repeated picks. We can't rely on a `---`
-        # terminator being present, so we scan for each section header and
-        # delete through a tolerant end-of-section marker: next markdown
-        # heading, `Heading:` marker, `---` rule, next labeled section
-        # (Chapter/Part/Opening/Hook/Summary/Outro), or EOF.
-        stripped = original_script
-
-        def _strip_sections(text, header_re):
-            _end_re = _re.compile(
-                r"\n(?:---+\s*\n|"
-                r"#{1,6}\s|"
-                r"\s*Heading\s*:|"
-                r"\s*\*{1,2}\s*(?:Chapter|Part|Section|Opening|Hook|Summary|Conclusion|Outro|Intro)[^\n]*\*{1,2}|"
-                r"\s*\*{1,2}\s*🎬|"
-                r"\s*\*{1,2}\s*🎯|"
-                r"\s*(?:🎬|🎯)\s+\w)",
-                flags=_re.IGNORECASE,
-            )
-            out = text
-            # Iterate until no more matches (handles multiple stacked sections)
-            for _ in range(20):
-                m = header_re.search(out)
-                if not m:
-                    break
-                tail = out[m.end():]
-                e = _end_re.search(tail)
-                # If end found, drop through end marker's leading newline only,
-                # keeping the terminator line intact. If no end, drop to EOF.
-                if e:
-                    out = out[: m.start()] + tail[e.start() + 1 :]
-                else:
-                    out = out[: m.start()]
-            return out
-
-        # **🎬 OPENING HOOK OPTIONS** header (with optional emoji/bold).
-        # The OPENING HOOK OPTIONS block has a known internal structure:
-        #     # 🎬 OPENING HOOK OPTIONS
-        #     *Choose one of these three hooks for your video:*
-        #     **OPTION 1:** ... ---
-        #     **OPTION 2:** ... ---
-        #     **OPTION 3:** ... ---
-        # The generic _strip_sections terminator includes `---`, so it would
-        # only delete through the FIRST `---` and leave OPTION 2/3 behind.
-        # Use a dedicated stripper that walks past those internal `---`
-        # separators and consumes every **OPTION N:** sub-block until we hit
-        # the next real section.
-        _opening_hdr = _re.compile(
-            r"(?:^|\n)\s*(?:={3,}\s*\n)?\s*(?:#{1,6}\s*)?\*{0,2}\s*(?:🎬\s*)?OPENING\s+HOOK\s+OPTIONS\s*\*{0,2}\s*\n(?:\s*={3,}\s*\n)?",
-            flags=_re.IGNORECASE,
-        )
-        _option_block_re = _re.compile(
-            r"\A\s*(?:\*{1,2}\s*)?OPTION\s*\d+\s*:?\s*\*{0,2}\s*\n",
-            flags=_re.IGNORECASE,
-        )
-        _hook_block_terminator = _re.compile(
-            r"\n(?:#{1,6}\s|"
-            r"\s*Heading\s*:|"
-            r"\s*\*{0,2}\s*(?:Chapter|Part|Section|Visual\s*Cue|B-?Roll|Summary|Conclusion|Outro|Intro|Host)\s*[:\-]|"
-            r"\s*\*{0,2}\s*🎯\s*(?:THE\s+)?FINAL\s+HOOK|"
-            r"\s*={3,}\s*\n\s*#)",
-            flags=_re.IGNORECASE,
-        )
-
-        def _strip_opening_hook_options(text: str) -> str:
-            out = text
-            for _ in range(5):
-                m = _opening_hdr.search(out)
-                if not m:
-                    break
-                start = m.start()
-                cursor = m.end()
-                # Optionally consume an intro line like "*Choose one of these three hooks for your video:*"
-                intro_m = _re.match(r"[ \t]*\*[^\n]*\n+", out[cursor:])
-                if intro_m:
-                    cursor += intro_m.end()
-                # Now consume one or more **OPTION N:** ... --- blocks.
-                consumed_any_option = False
-                for _ in range(10):
-                    tail = out[cursor:]
-                    if not _option_block_re.match(tail):
-                        break
-                    # Find end of this OPTION block — next `---` line.
-                    sep_m = _re.search(r"\n\s*---+\s*(?:\n|$)", tail)
-                    if not sep_m:
-                        # No trailing separator — consume to end of paragraph
-                        # or until a real terminator.
-                        term = _hook_block_terminator.search(tail)
-                        cursor += term.start() + 1 if term else len(tail)
-                        consumed_any_option = True
-                        break
-                    cursor += sep_m.end()
-                    consumed_any_option = True
-                # Also consume any trailing blank lines + stray `---` that
-                # remain right after the OPTION blocks.
-                blank_m = _re.match(r"(?:[ \t]*\n)+", out[cursor:])
-                if blank_m:
-                    cursor += blank_m.end()
-                if not consumed_any_option:
-                    # Header found but no options — fall back to terminator scan.
-                    tail = out[cursor:]
-                    term = _hook_block_terminator.search(tail)
-                    cursor += term.start() + 1 if term else len(tail)
-                out = out[:start] + "\n" + out[cursor:]
-            return out
-
-        stripped = _strip_opening_hook_options(stripped)
-
-        # Defensive sweep: also kill any stray **OPTION N:** ... --- blocks
-        # that may still be sitting at the top of the script (e.g. when the
-        # OPENING HOOK OPTIONS header was already trimmed by an earlier pass
-        # but its sub-options remained). This is bounded to the first 6KB so
-        # we never touch genuine in-chapter content.
-        _head, _rest = stripped[:6000], stripped[6000:]
-        _head = _re.sub(
-            r"(?:^|\n)\s*(?:\*{1,2}\s*)?OPTION\s*\d+\s*:?\s*\*{0,2}\s*\n[\s\S]*?\n\s*---+\s*(?:\n|$)",
-            "\n",
-            _head,
-            flags=_re.IGNORECASE,
-        )
-        stripped = _head + _rest
-
-        # FINAL HOOK header — tolerant: optional `#`, optional bold, optional
-        # 🎯 emoji, optional `THE`, optional trailing colon. Match leading
-        # newline OR start-of-string OR end of a previous line (handles cases
-        # where the header is glued onto the prior line, e.g.
-        # "# Title**🎯 FINAL HOOK:**").
-        _final_hdr = _re.compile(
-            r"(?:^|\n|(?<=\*\*))\s*(?:#{1,6}\s*)?\*{0,2}\s*(?:🎯\s*)?(?:THE\s+)?FINAL\s+HOOK\s*:?\s*\*{0,2}\s*\n",
-            flags=_re.IGNORECASE,
-        )
-        stripped = _strip_sections(stripped, _final_hdr)
-
-        # Also strip a stray "**Host:**" / "Host:" line if it was left behind
-        # immediately after we removed a FINAL HOOK header. Only operate on
-        # the very top of the script (before the first chapter / heading), and
-        # only remove the bare Host: label line itself — NEVER the prose line
-        # that follows it (that prose is the first sentence of a chapter).
-        _lead_match = _re.match(
-            r"\A([\s\S]*?)(?=\n\s*(?:#{1,6}\s|Heading\s*:|\*{1,2}\s*(?:Chapter|Part|Section)\b))",
-            stripped,
-            flags=_re.IGNORECASE,
-        )
-        if _lead_match:
-            _lead = _lead_match.group(1)
-            _tail = stripped[_lead_match.end():]
-            _lead = _re.sub(
-                r"(?:^|\n)\s*\*{0,2}\s*Host\s*:\s*\*{0,2}\s*(?=\n)",
-                "\n",
-                _lead,
-                count=1,
-                flags=_re.IGNORECASE,
-            )
-            stripped = _lead + _tail
-        stripped = stripped.lstrip("\n")
-
-        hook_block = (
-            "**🎯 FINAL HOOK:**\n\n"
-            "**Host:**\n\n"
-            f"{chosen_hook}\n\n"
-            "---\n\n"
-        )
-
-        # Insert AFTER the title heading if the first non-blank line is a
-        # markdown heading (`# Title`). Otherwise prepend.
-        title_match = _re.match(r"\s*(#{1,6}[^\n]*\n+)", stripped)
-        if title_match:
-            title_line = title_match.group(1)
-            rest = stripped[title_match.end():]
-            final_output = f"{title_line}\n{hook_block}{rest.lstrip()}"
-        else:
-            final_output = f"{hook_block}{stripped}"
-
-        # Save md/docx using the same helper as the main pipeline
-        try:
-            saved_md, saved_docx = asyncio.run(
-                _save_script_md_and_docx(script_title, final_output)
-            )
-        except RuntimeError:
-            # Already inside an event loop — schedule synchronously
-            loop = asyncio.new_event_loop()
-            try:
-                saved_md, saved_docx = loop.run_until_complete(
-                    _save_script_md_and_docx(script_title, final_output)
-                )
-            finally:
-                loop.close()
-
-        return jsonify({
-            "success": True,
-            "script": final_output,
-            "script_title": script_title,
-            "markdown_path": saved_md,
-            "docx_path": saved_docx,
-        })
-
-    except Exception as e:
-        logger.error(f"❌ /api/finalize-hook error: {e}")
-        return jsonify({"success": False, "error": str(e)}), 500
 
 
 @app.route("/export_markdown", methods=["POST"])
@@ -23010,8 +22584,6 @@ def _persist_version_artifacts(script_id: str, version_id: str, result: dict,
             "edl_content": result.get("edl_content"),
             "edl_filename": result.get("edl_filename"),
             "curl_commands": result.get("curl_commands"),
-            "hooks": result.get("hooks"),
-            "hook_labels": result.get("hook_labels"),
             "stages_run": result.get("stages_run"),
             "thumbnails": thumb_entries,
             "broll_images": broll_entries,

@@ -511,13 +511,13 @@ def _():
     src = open(os.path.join(APP, "web_gui.py"), encoding="utf-8").read()
     assert '{"script"} | _stages_run | _artifact_stages(streamer.result)' in src, "create result"
     assert '{"load"} | _stages_run | _artifact_stages(streamer.result)' in src, "process result"
-    assert '"stages_run": sorted({"load", "hook"} | _stages_run),' in src, "hook-only result"
+    assert "awaiting_hook_selection" not in src and "/api/finalize-hook" not in src, "the old hook-only result is gone"
     assert '"stages_run": result.get("stages_run"),' in src, "version manifest"
     for stage in ("hook", "shorten", "flow", "grok", "heygen", "demo"):
         assert f'_stages_run.add("{stage}")' in src, stage
     eas = open(os.path.join(APP, "linedrive_azure", "agents", "enhanced_autogen_system.py"), encoding="utf-8").read()
     assert eas.count('"hook_generated":') == 2, "Pro and agentic returns both report hook_generated"
-    return "artifact stages mapped; create, process, hook-only and saved versions carry stages_run"
+    return "artifact stages mapped; create, process and saved versions carry stages_run"
 
 
 @check("Pipeline reference: every diagram step has a stage key, and finished runs record them")
@@ -530,9 +530,9 @@ def _():
                          "grok", "heygen", "youtube", "demo"}, set(keys)
     assert "function recordStagesRun(scriptId, stages)" in html
     assert "function renderPipelineHighlights()" in html
-    assert html.count("recordStagesRun(window.currentScriptId, message.stages_run);") == 4
+    assert html.count("recordStagesRun(window.currentScriptId, message.stages_run);") == 2
     assert "recordStagesRun(window.currentScriptId, ['load'].concat((ver && ver.stages_run) || []));" in html
-    return "19 steps keyed; create, process, both hook-only paths, and script load record stages"
+    return "19 steps keyed; create, process, and script load record stages"
 
 
 @check("LinkedIn drafts never say 'my' (the profile promotes the channel but didn't make it)")
@@ -911,7 +911,7 @@ def _():
     assert added == 4 and new.count("NEW prompt.") == 4, (added, new)
     assert new.count("[VERIFY BEFORE RENDER]") == 1 and spoken_text(new).split() == spoken_text(s).split()
     src = open(os.path.join(APP, "web_gui.py"), encoding="utf-8").read()
-    stage = src[src.index('if checkboxes.get("grok_imagine", False):'):src.index("# HOOK-ONLY MODE")]
+    stage = src[src.index('if checkboxes.get("grok_imagine", False):'):src.index("# 🎯 New hooks (user 2026-12-12")]
     assert 'checkboxes.get("grok_imagine_replace", False)' in stage and "cleaned_script = _gi_before" in stage
     html = open(os.path.join(APP, "templates", "index.html"), encoding="utf-8").read()
     assert 'id="spsGrokImagineReplace"' in html and 'id="checkGrokImagineReplace"' in html

@@ -2346,10 +2346,10 @@
                     if (m.progress !== undefined && m.progress !== null) run.pct = m.progress;
                     if (run.state === 'pick') run.state = 'running';
                 } else if (m.status === 'choose') {
-                    run.state = 'pick'; run.choose = m.choose || {}; run.text = 'Needs your hook and title pick';
+                    run.state = 'pick'; run.choose = m.choose || {}; run.text = run.choose.hooks_only ? 'Needs your hook pick' : 'Needs your hook and title pick';
                 } else if (m.status === 'complete') {
                     run.state = 'done'; run.pct = 100;
-                    run.text = m.awaiting_hook_selection ? 'Hook options ready: open to pick one' : 'Script ready';
+                    run.text = 'Script ready';
                 } else if (m.status === 'error') {
                     run.state = 'error'; run.text = m.error || 'Failed';
                 }
@@ -8472,6 +8472,11 @@ Time management content here...`;
                     if (message.status === 'progress') {
                         const msgText = message.message || '🔄 Processing your script...';
                         progressText.textContent = msgText;
+                        // The run moved on (a pick from another tab, or no pick in time): close the pick panel.
+                        if (window._createPick && window._createPick.sessionId === sessionId) {
+                            window._createPick.runMovedOn(/No pick within/.test(msgText)
+                                ? '⏭ No pick in time: the run went on with the hook the script has. The new hooks are saved with it (🎯 Switch hook).' : '');
+                        }
                         
                         // Update footer progress if percentage is provided
                         if (message.progress !== undefined) {
@@ -8514,6 +8519,11 @@ Time management content here...`;
                         }
                         
                         addProgressMessage(msgText, msgType);
+                    } else if (message.status === 'choose') {
+                        // 🎯 New hooks (user 2026-12-12): six hooks for this script; the run waits for the pick.
+                        progressText.textContent = message.message || '🎯 Pick a hook';
+                        addProgressMessage(message.message || '🎯 Pick a hook', 'info');
+                        openCreatePicker(sessionId, message.choose || {});
                     } else if (message.status === 'complete') {
                         eventSource.close(); stopProgressTimer();
                         const stopBtn = document.getElementById('stopBrollImagesBtn');
@@ -8540,22 +8550,6 @@ Time management content here...`;
                                 if (typeof renderScriptInputPreview === 'function') { try { renderScriptInputPreview(); } catch (_) {} }
                                 if (typeof spsRefreshLoadStatus === 'function') { try { spsRefreshLoadStatus(); } catch (_) {} }
                             }
-                        }
-
-                        // HOOK-ONLY MODE: backend generated 3 hook options and is
-                        // waiting for the user to pick one. Open the picker modal
-                        // instead of rendering script output. Clear the in-progress
-                        // UI first so the spinner doesn't hang while the modal is up.
-                        if (message.awaiting_hook_selection && Array.isArray(message.hooks) && message.hooks.length > 0) {
-                            recordStagesRun(window.currentScriptId, message.stages_run);
-                            try {
-                                addProgressMessage('🎯 Hook options generated — pick one to finalize.', 'success');
-                                updateFooterProgress(100, '🎯 Pick a hook');
-                                preserveDebugLog();
-                                if (progressDiv) progressDiv.style.display = 'none';
-                            } catch (_e) { /* non-fatal */ }
-                            openHookPickerModal(message.hooks, scriptTitle, message.original_script || '', message.hook_labels || []);
-                            return;
                         }
 
                         const thumbnails = (message.thumbnails && message.thumbnails.length > 0)
@@ -9218,25 +9212,6 @@ Time management content here...`;
                         }
                         window.currentProcessingSessionId = null;
                         finalScript = message.script || '';
-
-                        // HOOK-ONLY MODE: backend generated 3 hook options and is
-                        // waiting for the user to pick one. Open the picker modal
-                        // instead of rendering script output. Clear the in-progress
-                        // UI first so the spinner doesn't hang while the modal is up.
-                        if (message.awaiting_hook_selection && Array.isArray(message.hooks) && message.hooks.length > 0) {
-                            recordStagesRun(window.currentScriptId, message.stages_run);
-                            try {
-                                addProgressMessage('🎯 Hook options generated — pick one to finalize.', 'success');
-                                updateFooterProgress(100, '🎯 Pick a hook');
-                                preserveDebugLog();
-                                if (progressDiv) progressDiv.style.display = 'none';
-                            } catch (_e) { /* non-fatal */ }
-                            const scriptTitleForHook = message.script_title
-                                || document.getElementById('createTopic')?.value.trim()
-                                || 'Processed Script';
-                            openHookPickerModal(message.hooks, scriptTitleForHook, message.original_script || '', message.hook_labels || []);
-                            return;
-                        }
 
                         const thumbnails = (message.thumbnails && message.thumbnails.length > 0)
                             ? message.thumbnails
@@ -12816,10 +12791,6 @@ Thank you for watching!`;
             }
         }
 
-        // ---- Hook Picker modal (hook-only mode) ----
-        // Opened when the user runs hook generation by itself. Lets them pick
-        // one of the three generated hooks and POSTs to /api/finalize-hook to
-        // produce a final script with a single **🎯 FINAL HOOK:** section.
         // ---- Title Picker (last Process Script stage) ----
         // Claude suggests 5 titles for the script; the chosen (or typed) one
         // replaces its title. The script is updated in place: the script box,
@@ -12977,7 +12948,7 @@ Thank you for watching!`;
             modal.innerHTML = `
                 <div style="background:#0f172a; border:1px solid #334155; border-radius:10px; max-width:900px; width:100%; max-height:92vh; overflow:auto; padding:20px 22px; color:#e2e8f0; box-sizing:border-box;">
                     <div style="display:flex; align-items:flex-start; gap:10px;">
-                        <h2 style="margin:0 0 4px 0; color:#10b981; font-size:1.2em; flex:1;">🎯 Pick your hook and title</h2>
+                        <h2 class="cp-head" style="margin:0 0 4px 0; color:#10b981; font-size:1.2em; flex:1;">🎯 Pick your hook and title</h2>
                         <button type="button" class="cp-close" title="Close (Esc)" aria-label="Close" style="background:none; border:none; color:#94a3b8; font-size:1.5em; line-height:1; cursor:pointer; padding:0 4px;">✕</button>
                     </div>
                     <p class="cp-intro" style="margin:0 0 6px 0; color:#94a3b8; font-size:0.88em;"></p>
@@ -12988,6 +12959,7 @@ Thank you for watching!`;
                         <div style="display:flex; justify-content:space-between; color:#94a3b8; font-size:0.85em; margin-bottom:4px;"><span>✏️ The hook that goes in (edit it if you like)</span><span class="cp-hook-len"></span></div>
                         <textarea class="cp-hook-text" rows="4" style="width:100%; box-sizing:border-box; padding:8px 10px; border-radius:6px; border:1px solid #374151; background:#111827; color:#f9fafb; font-family:inherit; font-size:14px; line-height:1.45;"></textarea>
                     </div>
+                    <div class="cp-title-part">
                     <div style="font-weight:600; color:#cbd5e1; margin-bottom:6px;">Title</div>
                     <div class="cp-titles"></div>
                     <label style="display:flex; align-items:center; gap:10px; margin-top:6px; padding:9px 12px; background:#1e293b; border:1px solid #334155; border-radius:6px; cursor:pointer;">
@@ -12995,6 +12967,7 @@ Thank you for watching!`;
                         <input class="cp-title-custom" type="text" maxlength="100" placeholder="Or type your own title" style="flex:1; height:34px; box-sizing:border-box; padding:0 10px; border-radius:6px; border:1px solid #374151; background:#111827; color:#f9fafb; font-size:14px;">
                         <span class="cp-title-len" style="color:#64748b; font-size:0.8em; min-width:48px; text-align:right;"></span>
                     </label>
+                    </div>
                     <!-- Use these on its own, Skip far from it (user 2026-12-02: on an iPhone the pick was lost to Skip). -->
                     <button type="button" class="tg-btn tg-btn-primary cp-apply" style="display:block; width:100%; margin-top:16px; padding:14px; font-size:1.05em;">✅ Use this hook and title</button>
                     <div style="display:flex; gap:8px; justify-content:space-between; margin-top:12px; flex-wrap:wrap;">
@@ -13006,8 +12979,20 @@ Thank you for watching!`;
             document.body.appendChild(modal);
             const $ = (sel) => modal.querySelector(sel);
             const status = (color, text) => { $('.cp-status').style.color = color; $('.cp-status').textContent = text; };
+            // 🎯 New hooks in Process Script (user 2026-12-12): six hooks for a script that exists; no title pick.
+            const only = !!opts.hooks_only;
+            if (only) {
+                $('.cp-head').textContent = '🎯 Pick your hook';
+                $('.cp-title-part').style.display = 'none';
+                $('.cp-apply').textContent = '✅ Use this hook';
+                $('.cp-more').textContent = '↻ Six new hooks';
+                $('.cp-more').title = 'Claude writes six new hooks from this script (about 10¢)';
+                $('.cp-skip').title = 'Keep the hook the script has';
+            }
             // Before the writer (Pro one-pass, user 2026-12-01): the script is built around the pick.
-            $('.cp-intro').innerHTML = opts.before
+            $('.cp-intro').innerHTML = only
+                ? 'Claude read this script and wrote six new hooks for it. The one you pick becomes its <b>FINAL HOOK</b> (with its own image prompt). The hook it replaces and the other five stay saved with the script, so <b>🎯 Switch hook</b> can put any of them in later. The run waits for you.'
+                : opts.before
                 ? 'Pick these first. The writer then builds the whole script around them: it opens on your hook <b>word for word</b> as the <b>FINAL HOOK</b> and delivers what your title promises. The run waits for you.'
                 : 'The script is written. The hook you pick becomes its <b>FINAL HOOK</b> (with its own image prompt), and the title you pick becomes its title, before the YouTube details, thumbnails and B-roll are made. The run waits for you.';
             if (opts.before) $('.cp-skip').title = 'Let the writer write its own hook, and keep your working title';
@@ -13015,7 +13000,8 @@ Thank you for watching!`;
             const waitS = +(opts.wait_seconds || 3600);
             const until = new Date(Date.now() + waitS * 1000);
             $('.cp-wait').textContent = 'The run waits for your pick until ' + until.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
-                + '. After that it goes on with the writer\u2019s own hook, and these hooks stay saved with the script (🎯 Switch hook).';
+                + (only ? '. After that it goes on with the hook the script has, and these hooks stay saved with the script (🎯 Switch hook).'
+                        : '. After that it goes on with the writer\u2019s own hook, and these hooks stay saved with the script (🎯 Switch hook).');
             let gone = false;
             const closeNow = (note) => {
                 document.removeEventListener('keydown', onKey);
@@ -13025,7 +13011,8 @@ Thank you for watching!`;
             };
             const askClose = () => {
                 if (gone) { closeNow(''); return; }
-                const ask = opts.before ? 'Close without picking? The writer will write its own hook, and your working title stays. These hooks stay saved with the script.'
+                const ask = only ? 'Close without picking? The script keeps its hook. The six new hooks stay saved with the script.'
+                          : opts.before ? 'Close without picking? The writer will write its own hook, and your working title stays. These hooks stay saved with the script.'
                                         : 'Close without picking? The writer\u2019s hook and your working title stay.';
                 if (!window.confirm(ask)) return;
                 finish({ action: 'pick', hook_index: -1, hook: '', title: '' }, '⏭ Closed without a pick.');
@@ -13065,7 +13052,7 @@ Thank you for watching!`;
                     <label style="display:block; margin-bottom:8px; padding:8px 12px; background:#111827; border:1px dashed #334155; border-radius:6px; cursor:pointer;">
                         <div style="display:flex; align-items:center; gap:10px;">
                             <input type="radio" name="cpHook" value="-1" style="margin:0;">
-                            <b style="color:#94a3b8;">KEEP THE WRITER'S HOOK</b>
+                            <b style="color:#94a3b8;">${opts.hooks_only ? 'KEEP THE HOOK THE SCRIPT HAS' : "KEEP THE WRITER'S HOOK"}</b>
                         </div>
                         <div style="margin-top:4px; color:#94a3b8; font-size:0.88em; line-height:1.45;">${escapeHtml(opts.current_hook)}</div>
                     </label>` : '');
@@ -13106,12 +13093,12 @@ Thank you for watching!`;
             };
             $('.cp-more').onclick = async () => {
                 $('.cp-more').disabled = true;
-                status('#94a3b8', '⏳ Claude is writing six new hooks and three new titles…');
+                status('#94a3b8', only ? '⏳ Claude is writing six new hooks…' : '⏳ Claude is writing six new hooks and three new titles…');
                 try {
                     const d = await send({ action: 'more' });
                     opts = d.choose || opts;
                     render();
-                    status('#34d399', '✅ New hooks and titles.');
+                    status('#34d399', only ? '✅ Six new hooks.' : '✅ New hooks and titles.');
                 } catch (err) {
                     status('#f87171', '❌ ' + err.message);
                 } finally {
@@ -13136,11 +13123,13 @@ Thank you for watching!`;
                 }
             };
             $('.cp-skip').onclick = () => {
-                const ask = opts.before ? 'Skip the pick? The writer will write its own hook, and your working title stays.'
+                const ask = only ? 'Skip the pick? The script keeps its hook. The six new hooks stay saved with the script.'
+                          : opts.before ? 'Skip the pick? The writer will write its own hook, and your working title stays.'
                                         : 'Skip the pick? The writer’s hook and your working title stay.';
                 if (!window.confirm(ask)) return;
                 finish({ action: 'pick', hook_index: -1, hook: '', title: '' },
-                       opts.before ? '⏭ Skipped: the writer writes its own hook; your title stays.'
+                       only ? '⏭ Skipped: the script keeps its hook. The new hooks are saved with it.'
+                       : opts.before ? '⏭ Skipped: the writer writes its own hook; your title stays.'
                                    : '⏭ Skipped: keeping the writer’s hook and your title.');
             };
             $('.cp-apply').onclick = () => {
@@ -13152,7 +13141,8 @@ Thank you for watching!`;
                 let title = '';
                 if (tr && tr.value === 'custom') title = custom.value.trim();
                 else if (tr && tr.value !== 'keep') title = ((opts.titles || [])[+tr.value] || {}).title || '';
-                if (tr && tr.value === 'custom' && !title) { status('#fbbf24', 'Type your title, or pick one.'); return; }
+                if (only) title = '';
+                else if (tr && tr.value === 'custom' && !title) { status('#fbbf24', 'Type your title, or pick one.'); return; }
                 finish({ action: 'pick', hook_index: k, hook: hook, title: title },
                        '🎯 Picked the hook “' + hook.slice(0, 70) + (hook.length > 70 ? '…' : '') + '”'
                        + (title ? ' and the title “' + title + '”' : '') + '. The run goes on.');
@@ -13276,155 +13266,6 @@ Thank you for watching!`;
             };
             try { render(await post({ action: 'list' })); }
             catch (err) { $('.sh-list').innerHTML = ''; status('#f87171', '❌ ' + escapeHtml(err.message)); }
-        }
-
-        function openHookPickerModal(hooks, scriptTitle, originalScript, hookLabels) {
-            // Tear down any previous instance
-            const prev = document.getElementById('hookPickerModal');
-            if (prev) prev.remove();
-
-            const modal = document.createElement('div');
-            modal.id = 'hookPickerModal';
-            modal.style.cssText = 'position:fixed; inset:0; background:rgba(0,0,0,0.75); z-index:10000; display:flex; align-items:center; justify-content:center; padding:20px;';
-
-            const inner = document.createElement('div');
-            inner.style.cssText = 'background:#0f172a; border:1px solid #334155; border-radius:8px; max-width:900px; width:100%; max-height:90vh; overflow:auto; padding:20px; color:#e2e8f0; font-family: ui-sans-serif, system-ui;';
-
-            let html = '<h2 style="margin:0 0 4px 0; color:#10b981;">🎯 Pick Your Opening Hook</h2>';
-            html += '<p style="margin:0 0 16px 0; color:#94a3b8; font-size:0.9em;">'
-                  + 'Select one to add as the <b>FINAL HOOK:</b> section in your script. '
-                  + 'The previously chosen hook (if any) will be replaced.</p>';
-
-            const labels = Array.isArray(hookLabels) ? hookLabels : [];
-            (hooks || []).forEach((hookText, i) => {
-                const words = (hookText || '').trim().split(/\s+/).filter(Boolean).length;
-                const seconds = Math.round((words / HEYGEN_WPM) * 60);
-                const mmss = Math.floor(seconds / 60) + ':' + (seconds % 60 < 10 ? '0' : '') + (seconds % 60);
-                const labelRaw = (labels[i] || ('OPTION ' + (i + 1)));
-                const isCurrent = /current/i.test(labelRaw);
-                const labelColor = isCurrent ? '#fbbf24' : '#38bdf8';
-                html += '<label style="display:block; margin-bottom:12px; padding:12px; background:'
-                      + (isCurrent ? '#1f2937' : '#1e293b')
-                      + '; border:1px solid '
-                      + (isCurrent ? '#fbbf24' : '#334155')
-                      + '; border-radius:6px; cursor:pointer;">'
-                      + '<div style="display:flex; align-items:center; gap:10px; margin-bottom:8px;">'
-                      +   '<input type="radio" name="hookPickerChoice" value="' + i + '"' + (i === 0 ? ' checked' : '') + ' style="margin:0;">'
-                      +   '<b style="color:' + labelColor + ';">' + escapeHtml(String(labelRaw).toUpperCase()) + '</b>'
-                      +   '<span style="color:#94a3b8; font-size:0.85em;">~' + mmss + ' · ' + words + ' words</span>'
-                      + '</div>'
-                      + '<div style="white-space:pre-wrap; color:#e2e8f0; font-size:0.95em; line-height:1.5;">'
-                      +   escapeHtml(hookText)
-                      + '</div>'
-                      + '</label>';
-            });
-
-            html += '<div style="display:flex; justify-content:flex-end; gap:8px; margin-top:16px;">'
-                  + '<button id="hookPickerCancelBtn" style="padding:8px 16px; background:#334155; color:#e2e8f0; border:none; border-radius:4px; cursor:pointer;">Cancel</button>'
-                  + '<button id="hookPickerApplyBtn" style="padding:8px 16px; background:linear-gradient(135deg,#10b981,#059669); color:white; border:none; border-radius:4px; cursor:pointer; font-weight:600;">✅ Use This Hook</button>'
-                  + '</div>'
-                  + '<div id="hookPickerStatus" style="margin-top:10px; font-size:0.85em; color:#94a3b8;"></div>';
-
-            inner.innerHTML = html;
-            modal.appendChild(inner);
-            document.body.appendChild(modal);
-
-            document.getElementById('hookPickerCancelBtn').addEventListener('click', () => {
-                modal.remove();
-            });
-
-            document.getElementById('hookPickerApplyBtn').addEventListener('click', async () => {
-                const choice = document.querySelector('input[name="hookPickerChoice"]:checked');
-                if (!choice) return;
-                const idx = parseInt(choice.value, 10);
-                const chosenText = (hooks[idx] || '').trim();
-                const status = document.getElementById('hookPickerStatus');
-                status.textContent = '⏳ Saving final script…';
-                status.style.color = '#94a3b8';
-
-                try {
-                    const resp = await fetch('/api/finalize-hook', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({
-                            hook_text: chosenText,
-                            script_title: scriptTitle || 'Untitled Script',
-                            original_script: originalScript || ''
-                        })
-                    });
-                    const data = await resp.json();
-                    if (!data.success) {
-                        status.textContent = '❌ ' + (data.error || 'Failed to save');
-                        status.style.color = '#ef4444';
-                        return;
-                    }
-                    status.textContent = '✅ Saved. Updating script…';
-                    status.style.color = '#10b981';
-
-                    // Replace the script input with the final output and close.
-                    const ta = document.getElementById('scriptInput');
-                    if (ta) {
-                        ta.value = data.script || '';
-                        if (typeof updateScriptInputDurationBadge === 'function') {
-                            updateScriptInputDurationBadge();
-                        }
-                        if (typeof renderScriptInputPreview === 'function') {
-                            renderScriptInputPreview();
-                        }
-                        if (typeof switchScriptInputTab === 'function') {
-                            switchScriptInputTab('preview');
-                        }
-                    }
-
-                    // Also render the final script in the bottom results area
-                    // so the user can see it (matches the normal processing flow).
-                    try {
-                        window.currentScript = data.script || '';
-                        _syncScriptIdsFromText(window.currentScript);
-                        window.currentScriptTitle = data.script_title || scriptTitle;
-                        const resultDiv = document.getElementById('result');
-                        if (resultDiv && typeof createTabbedInterface === 'function') {
-                            const tabbedHTML = createTabbedInterface(
-                                data.script || '',
-                                null, [], null, null, null, null,
-                                null, null, null, null, null, '', null
-                            );
-                            resultDiv.innerHTML =
-                                '<h3>🎯 Final Hook Applied</h3>'
-                                + '<p><strong>Title:</strong> '
-                                + (data.script_title || scriptTitle || 'Script')
-                                + '</p>' + tabbedHTML;
-                            resultDiv.className = 'result';
-                            resultDiv.style.display = 'block';
-                            setTimeout(() => {
-                                const contentDiv = document.getElementById('mainScriptContent');
-                                if (contentDiv) {
-                                    contentDiv.setAttribute('data-original-markdown', data.script || '');
-                                }
-                                if (typeof renderMarkdownContent === 'function') {
-                                    renderMarkdownContent(data.script || '', null);
-                                }
-                                resultDiv.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                                spsNextDialog(data.script || '');   // Hook + dialog stages selected
-                            }, 150);
-                            // Reveal common toolbar buttons.
-                            ['wordBtn', 'markdownBtn', 'saveBtn'].forEach(id => {
-                                const el = document.getElementById(id);
-                                if (el) el.style.display = 'inline-block';
-                            });
-                        }
-                    } catch (_e) { /* non-fatal render error */ }
-
-                    addProgressMessage('🎯 FINAL HOOK applied to script', 'success');
-                    if (data.markdown_path) {
-                        addProgressMessage('💾 Saved → ' + data.markdown_path, 'info');
-                    }
-                    setTimeout(() => modal.remove(), 600);
-                } catch (e) {
-                    status.textContent = '❌ ' + (e.message || e);
-                    status.style.color = '#ef4444';
-                }
-            });
         }
 
         // ---- Shared "last-wins" Output Directory (per-dialog) ----
@@ -21435,15 +21276,15 @@ Thank you for watching!`;
             </div>
           </div>
 
-          <!-- Stage 4: Hook & Summary -->
+          <!-- Stage 4: New hooks (the six-hook pick of Create Script, for a script that exists; user 2026-12-12) -->
           <div class="sps-stage" data-sps-stage="hook" style="background:#1e293b; border:1px solid #334155; border-radius:8px; overflow:hidden;">
             <div class="sps-stage-header" onclick="spsToggleStage('hook')" style="display:flex; align-items:center; gap:10px; padding:10px 14px; cursor:pointer; user-select:none;">
-              <strong style="flex:1;">Hook &amp; Summary</strong>
+              <strong style="flex:1;">New hooks (pick 1 of 6)</strong>
               <span class="sps-stage-status" data-sps-status="hook" style="font-size:0.8em; color:#64748b;">Pending</span>
               <span class="sps-stage-caret" style="color:#64748b;">▸</span>
             </div>
             <div class="sps-stage-body" data-sps-body="hook" style="display:none; padding:12px 14px; border-top:1px solid #0f172a;">
-              <p style="margin:0 0 10px 0; color:#94a3b8; font-size:0.85em;">Generate an attention-grabbing hook and a concise summary.</p>
+              <p style="margin:0 0 10px 0; color:#94a3b8; font-size:0.85em;">Claude reads the script and writes six new hooks, the same way Create Script does. The run waits while you pick one: it becomes the FINAL HOOK. The hook it replaces and the other five stay saved with the script (🎯 Switch hook). About 10¢ a run.</p>
               <div style="display:flex; gap:8px; flex-wrap:wrap;">
               </div>
               <div data-sps-result="hook" style="margin-top:10px; font-size:0.85em; color:#10b981; display:none;"></div>
@@ -21627,7 +21468,7 @@ Thank you for watching!`;
       flow:         { label: 'Script Flow Quality',               icon: _spsIco('flow'), status: 'pending' },
       shorten:      { label: 'Shorten Script',                    icon: _spsIco('shorten'), status: 'pending' },
       grok_imagine: { label: 'Grok Imagine Prompts',              icon: _spsIco('imagine'), status: 'pending' },
-      hook:         { label: 'Hook & Summary',                    icon: _spsIco('hook'), status: 'pending' },
+      hook:         { label: 'New hooks (pick 1 of 6)',                    icon: _spsIco('hook'), status: 'pending' },
       broll_table:  { label: 'B-Roll Table & Shutterstock Links', icon: _spsIco('broll'), status: 'pending' },
       broll_images: { label: 'B-Roll Images',                     icon: _spsIco('palette'), status: 'pending' },
       grok:         { label: 'Grok Videos',                       icon: _spsIco('robot'), status: 'pending' },

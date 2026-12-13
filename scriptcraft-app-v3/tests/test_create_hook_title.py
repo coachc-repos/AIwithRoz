@@ -188,9 +188,7 @@ def check_pick_flow() -> None:
         if sid in web_gui._CREATE_PICKS:
             break
         time.sleep(0.05)
-    msgs = []
-    while not streamer.queue.empty():
-        msgs.append(json.loads(streamer.queue.get()))
+    msgs = [json.loads(e) for e in streamer.events]      # every update of the run is kept (2026-12-12)
     choose = next(m["choose"] for m in msgs if m.get("choose"))
     assert len(choose["hooks"]) == 3 and len(choose["titles"]) == 3 and choose["current_title"].startswith("Can AI")
     assert choose["current_hook"].startswith("Benchmarks are a scoreboard")
@@ -229,7 +227,7 @@ def check_pick_flow() -> None:
     s3.result = {"success": False, "error": "stop here"}
     s3.send_update("❌ stop", -1)
     body = c.get(f"/progress/{sid3}").get_data(as_text=True)
-    first = json.loads(body.split("\n\n")[0][len("data: "):])
+    first = json.loads(next(ln for ln in body.split("\n\n")[0].split("\n") if ln.startswith("data: "))[len("data: "):])
     assert first["status"] == "choose" and len(first["choose"]["hooks"]) == 3, first
     print("ok    the create run waits for the pick: the hook (edited) goes in as the FINAL HOOK with its image, the title "
           "replaces the working title; ↻ more writes three new; Skip keeps both; the progress stream carries the pick")
