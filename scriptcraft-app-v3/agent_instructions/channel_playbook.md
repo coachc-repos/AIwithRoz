@@ -24,23 +24,23 @@ Open one loop only. Name what you will pay off later, feed it once in the middle
 
 On this channel, conflict, news, and verdict topics outperform family how-to on the main feed. A main-feed episode names a player, a contested question, and who wins or who loses. The model title is "Musk Will Win the AI Race - Here is Why". Family how-to does not belong there: meal planning, homeschool lessons, kids' safety, and story-skill lessons. How-to belongs in Shorts or its own playlist, not as the weekly main upload.
 
-Teaching exception. The Explainer / tutorial idea format teaches first and needs no news hook. Do not reframe it as a fight, a bet, or a winner and a loser. It still gives the host's opinion where it helps: what to pick, what to skip. Walk each item in plain words, give an everyday example, say why it matters, recap, and end with one thing to try.
+Teaching exception. The Explainer / tutorial idea format teaches first and needs no news hook. Do not reframe it as a fight, a bet, or a winner and a loser. It still gives the host's opinion where it helps: what to pick, what to skip. End with one thing to try.
 
 ## Title shapes
 
-A main-feed title states a verdict, a conflict, or the news, and names the player or the number the video is built on. Shapes: "X Will Win ... - Here is Why", who gets rich or who pays, and a named event plus what it means. Promise only what the script delivers. About 50 to 60 characters. Front-load the interesting word.
+A main-feed title states a verdict, a conflict, or the news, and names the player or the number the video is built on. Shapes: "X Will Win ... - Here is Why", who gets rich or who pays, and a named event plus what it means. Promise only what the script delivers. 55 to 65 characters, never over 70, subject words in the first 40. Use a category noun ("AI labs") when the story names more than three companies. Do not write Intel for intelligence. Christian chooses the final title. Front-load the interesting word.
 
 An explainer title says what the viewer will learn. It does not promise a fight.
 
 ## Thumbnails
 
-One focal idea: one face, one number, or the verdict in a few words. Not a busy collage. The strongest here: a giant 3D gold number with a red neon inlay on crimson, beside a public figure or the host.
+One focal idea: one face, one number, or the verdict in a few words. Not a busy collage.
 
 ## Chapters and recap
 
 Each chapter says what it proves and what comes next. After the proof, a short recap, then the next question.
 
-On an opinion episode, say the position in chapter 1 and give the take on each point in the chapter that proves it. Do not hold the opinion back for the end. The final chapter sums up the takes the viewer already heard. Do not add a separate summary dump.
+On an opinion episode, say the position in chapter 1. Do not hold the opinion back for the end.
 
 ## Plain speech
 
@@ -48,18 +48,18 @@ Host text follows the writer's plain-speech rules. One new fact per sentence, ac
 
 ## Description, end screen, and Watch Next
 
-Open the description with the premise in two sentences, then the copyable prompt if the episode has one, then chapter timestamps that match the chapters. Add four Watch Next links to the best next videos and the series playlist. Close with the comment question.
+Open the description with one grammatical sentence under 150 characters that contains the main phrase. Never start with a code fence. Then the copyable prompt if the episode has one, then 6 to 8 chapter timestamps. Add four Watch Next links once. Do not repeat that block or a no-prompts line. Source links are article URLs, not home pages. Exactly 3 hashtags, a searched phrase first. 12 to 15 tags, main phrase first, under 450 characters. No other business name or link. Close with the comment question. Pin a comment that ends on a question. A Short is 45 to 60 seconds and ends on the long video.
 
 Reserve the last 5 to 20 seconds for the end screen: one best-for-viewer video, the series playlist, and the subscribe element. Do not start a new topic there.
 
 ## Comment question
 
-End on one specific question: a callback to the hook, then a pick-a-side. No boilerplate outro. The golden reference asks which of the four models is winning in the viewer's own workflow. Do not ask "what do you think?". Draft one pinned reply for the producer to approve.
+End on one specific question: a callback to the hook, then a pick-a-side. No boilerplate outro. Do not ask "what do you think?". Draft one pinned reply for the producer to approve.
 
 ## Cadence
 
-Publish the long video in one fixed weekly slot. Shorts are extra cuts from the hook and the strongest moments, each linking to the full video. They do not replace the weekly upload.
+Publish the long video in one fixed weekly slot. Shorts link to the full video.
 
 ## Provocative, not false
 
-On the main feed, take a side, name who wins and who loses, and say it plainly in every chapter. Every fact, number, and quote stays true and attributed. A strong title never invents a claim the script does not support.
+On the main feed, take a side, name who wins and who loses, and say it plainly in every chapter. A strong title never invents a claim the script does not support.

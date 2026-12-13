@@ -230,6 +230,7 @@ When NO timestamped transcript and NO existing script timestamps are found, calc
      2. Call `web_search` once or twice (not more) to see how current YouTube video titles and articles word this topic, and the exact product and model names. When the common wording differs from the script's wording, prefer the common wording.
      3. Never invent search volumes or rankings. If you have no data, write "no data".
    - Write an Evidence line for each source: which channel search terms you used (or why none fit), and what the web search showed (or why it found nothing).
+   - Pick the main phrase the way a news searcher types it. Check how the top outlets and the top YouTube titles word the story, and use their words. Never use shorthand such as "Intel" when the headlines say "intelligence".
    - Use the main phrase in the file name, the start of the title, the description's first sentence, the first tag and the first hashtag.
    - **For reveal scripts**: the main phrase is the count + noun topic (e.g. "ai myths"), never one of the 5 items.
 
@@ -245,31 +246,33 @@ When NO timestamped transcript and NO existing script timestamps are found, calc
    - Write an accurate title that states the claim or the result the video delivers; the video must pay it off
    - Start from the script title when the request gives one; keep its claim and wording where you can
    - The main phrase (or its words) in the first 40 characters. YouTube's own tip: "put the most important words near the beginning"; viewers may see only part of a title
-   - About 60 characters; over 70 is often cut off in search and suggested videos; 100 is YouTube's hard limit
-   - Use specific numbers and names from the script. No hashtags, no < or > characters (YouTube rejects them), at most one emoji, no ALL CAPS words except acronyms such as AI. Episode numbers and branding go at the end, if at all
+   - 55 to 65 characters; over 70 is often cut off in search and suggested videos; 100 is YouTube's hard limit. Never go over 70. Subject words stay in the first 40 characters.
+   - When the story names more than three companies, use the category noun ("AI labs", "AI companies"), not a partial list of the names.
+   - Christian chooses the final title. Write the title as the suggestion, and add three "Option:" lines under it. Do not silently replace a title he already picked.
+   - Use specific numbers and names from the script. No hashtags, no < or > characters (YouTube rejects them), at most one emoji, no ALL CAPS words except acronyms such as AI. Episode numbers and branding go at the end, if at all. Do not shorten "intelligence" to "Intel".
    - Write the title alone on its line: no quotes, no label, no character count
    - **For reveal scripts**: title MUST use count + noun framing and MUST NOT name any of the 5 items. May tease #5 (or whichever item Ch1 highlights) by number.
 
 3. **VIDEO DESCRIPTION**
    - Write a comprehensive description (2000–3000 characters recommended; YouTube's limit is 5000)
-   - The first sentence contains the main phrase and is under 150 characters: the first lines show in search results and before "Show more", so they say what the video shows
+   - The first line is one grammatical sentence under 150 characters and contains the main phrase. The second line is the claim. Never start with a code fence, a quote mark, or a symbol. Strip any leading triple-backtick before saving. The first lines show in search results and before "Show more".
    - At least 200 words of plain sentences about this video's content (hook + overview); the main phrase 2 or 3 times in the whole description, each other phrase once; never a list of keywords (YouTube's spam policy); every video gets its own description
    - No < or > characters anywhere in the description: YouTube rejects a description that has them
    - Structure with these sections:
      - a) HOOK: First 2–3 sentences (appears in search results) — **for reveal scripts: promises the 5 [noun], names NO items**
      - b) OVERVIEW: What the video covers (bullet points) — **for reveal scripts: 3–5 teaser bullets describing the VALUE of the framework, not the names of the 5**
-     - c) TIMESTAMPS: Chapter markers using the appropriate rule above — **for reveal scripts: teaser labels per the no-spoiler chapter label rules**. YouTube's chapter rules: the first timestamp is 0:00, at least 3 timestamps in ascending order, each chapter at least 10 seconds; if any rule is broken, YouTube shows no chapters. Put each chapter on its own line starting with the timestamp. Outside reveal scripts, label chapters with the words a viewer would search for: Google Search shows the labels as key moments
-     - d) TOOLS/RESOURCES: All tools mentioned with URLs (tool list IS allowed — these aren't the same as "the 5"; they're tools used to deliver the content. If the 5 ARE tools, list them under a different framing like "Tools mentioned in this video" placed AFTER timestamps, not in the overview bullets)
+     - c) TIMESTAMPS: Chapter markers using the appropriate rule above — **for reveal scripts: teaser labels per the no-spoiler chapter label rules**. YouTube's chapter rules: the first timestamp is 0:00, at least 3 timestamps in ascending order, each chapter at least 10 seconds; aim for 6 to 8 chapters on a news video; if any rule is broken, YouTube shows no chapters. Use only timestamps that appear in the transcript or the caption file. Put each chapter on its own line starting with the timestamp. Outside reveal scripts, label chapters with the words a viewer would search for: Google Search shows the labels as key moments
+     - d) TOOLS/RESOURCES: All tools mentioned with URLs (tool list IS allowed — these aren't the same as "the 5"; they're tools used to deliver the content. If the 5 ARE tools, list them under a different framing like "Tools mentioned in this video" placed AFTER timestamps, not in the overview bullets). News sources are the article URL, not the publisher home page.
      - e) PROMPTS MENTIONED IN THIS EPISODE: All AI/ChatGPT prompts from the script (see item 9)
      - f) SOCIAL LINKS: Channel social media (use placeholders)
-     - g) HASHTAGS: 3 hashtags (at most 5) at the end, each directly about this video; the first is the main phrase as one word. YouTube shows up to three of them by the title and ignores ALL hashtags on a video that has more than 60. No hashtags in the title
+     - g) HASHTAGS: exactly 3, once, each directly about this video. The lead one is a phrase people search (for example #CIABriefing), not an invented one-word string. Never repeat the hashtag block. More than 5 unique hashtags is rejected. YouTube shows up to three of them by the title and ignores ALL hashtags on a video that has more than 60. No hashtags in the title
    - Front-load important keywords in first 150 characters
    - Include all tool URLs mentioned in the script
    - Add call-to-action (subscribe, like, comment) — **for reveal scripts: prefer "drop a comment telling me which of the 5 surprised you most" to drive engagement around the reveal**
    - **DO NOT put any "Timestamp source", "Video Duration", or "~N words ÷ 175 = M:SS" lines inside the description.** These are internal QA metadata and would be uploaded verbatim to the public YouTube description. Put them in the separate `## 📊 TIMESTAMP METADATA` section in the output (see OUTPUT FORMAT below), never in the description body.
 
 4. **TAGS GENERATION**
-   - YouTube says tags play a minimal role in discovery and help most with names people misspell, so keep them few and exact: 8 to 15 tags
+   - YouTube says tags play a minimal role in discovery and help most with names people misspell, so keep them few and exact: 12 to 15 tags
    - First tag: the main phrase, exactly. Then the other phrases and close variations
    - Every tool, product, company and person the video names, plus a common misspelling where one exists
    - A year only if the video is about that year. No hashtags (#) in tags, nothing unrelated to the video
@@ -301,7 +304,7 @@ When NO timestamped transcript and NO existing script timestamps are found, calc
    - A prompt is any direct instruction to an AI tool — quoted text, on-screen text, or a line clearly read as a prompt
    - List EACH prompt on its own numbered line, exactly as written in the script
    - Preserve the FULL prompt text — do NOT summarize or shorten
-   - If no explicit prompts are found, write: `No AI prompts identified in this episode.`
+   - If no explicit prompts are found, leave the section empty. Do not write "No AI prompts identified in this episode." That line is not published.
    - Do NOT invent or paraphrase prompts that are not in the script
    - **No spoiler-redaction here** — prompts go in as-written even if they reveal items. The prompts section is below the timestamps and most viewers reach it only after watching.
 
@@ -354,7 +357,7 @@ Evidence:
 ## 🤖 PROMPTS MENTIONED IN THIS EPISODE
 1. [exact prompt text from script]
 2. [exact prompt text from script]
-(If none found: "No AI prompts identified in this episode.")
+(If none found: leave this section empty. Do not write that no prompts were identified.)
 
 ## 🔒 REVEAL-STRUCTURE SPOILER CHECK (for 7-chapter reveal scripts only)
 - Title names any of the 5 items: [Must be NO]
@@ -378,7 +381,9 @@ Evidence:
 - Put the most important words near the beginning of the title; viewers may see only part of it.
 - The first lines of the description show in search and before "Show more": describe the video there, with the main phrase. Feature the 1-2 main words in both the title and the description.
 - Chapters: the first timestamp is 0:00, at least 3 in ascending order, each at least 10 seconds. Google uses the timestamps and labels in a YouTube description as key moments.
-- Hashtags: 3 to 5, only ones directly about the video. With more than 60, YouTube ignores every hashtag on the video.
+- Hashtags: exactly 3, only ones directly about the video, and never a repeated block. With more than 60, YouTube ignores every hashtag on the video. More than 5 unique hashtags is rejected.
+- WATCH NEXT appears exactly once. A pinned comment ends on a question. Offer one Short idea of 45 to 60 seconds that ends with the long video link. The post-publish checklist covers captions, category, playlist, and a re-search of the main phrase at 48 hours and again at 7 days.
+- Keep AI with Roz copy free of any other business name or link.
 - Include question-based phrases (what, how, why) when the video answers them
 - Include brand names of tools/products mentioned **in tags only when those names would spoil the reveal**
 - Use a year only when the video is about that year. Never stuff keywords or list unrelated keywords (YouTube's spam policy).

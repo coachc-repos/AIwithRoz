@@ -178,7 +178,7 @@ Evidence:
 claude-code-review-three-tasks
 
 ## 🎬 VIDEO TITLE
-Claude Code Review: 3 Tasks It Still Gets Wrong
+Claude Code Review: 3 Real Coding Tasks It Still Gets Wrong
 
 ## 📝 DESCRIPTION
 **HOOK (first 150 characters show under the video in search):**
@@ -195,6 +195,7 @@ It compares the results with Cursor on the same repository.
 3:05 Task 2: a database migration
 5:20 Task 3: a refactor across files
 7:40 Verdict: where Claude Code still fails
+9:00 What to check before a merge
 
 **TOOLS & RESOURCES:**
 🔗 Claude Code: https://claude.com/product/claude-code
@@ -207,7 +208,20 @@ Subscribe for the next test.
 #ClaudeCode #AICoding #Anthropic
 
 ## 🏷️ TAGS
-claude code review, claude code, claude code vs cursor, ai coding agent, anthropic, claude cod, cursor
+claude code review, claude code, claude code vs cursor, ai coding agent, anthropic, claude cod, cursor, ai coding, code review, software agent, programming agent, ai tools
+
+## 📌 PINNED COMMENT
+Claude Code still fails three real coding tasks. Should a team check the agent's tests by hand before it merges?
+
+## 📱 SHORT IDEA
+A 45 to 60 second Short. Open on the coding task Claude Code still gets wrong, then end with the long video link.
+
+## ✅ POST-PUBLISH CHECKLIST
+- [ ] Captions: upload the script as an English caption file
+- [ ] Category: Science & Technology
+- [ ] Playlist: add the video to a playlist
+- [ ] Re-search the main phrase on YouTube at 48 hours. If it is not in the top 10, adjust the title or the description.
+- [ ] Re-search the main phrase on YouTube at 7 days. If it is not in the top 10, adjust the title or the description.
 
 ## 📂 CATEGORY
 Science & Technology
@@ -385,14 +399,14 @@ def check_good_reply() -> None:
     assert text.startswith(GOOD.rstrip())
     assert text.count(yu.SEARCH_CHECK_HEADING) == 1
     assert _has(check, "Title", "ok", "starts at character 1")
-    assert _has(check, "Chapters", "ok", "5 chapters")
+    assert _has(check, "Chapters", "ok", "6 chapters")
     assert _has(check, "Tags", "ok", "characters of YouTube's 500")
     # Running it again replaces the section instead of adding a second one.
     again = yu.check_search_metadata(text, script_content=SCRIPT, estimated_seconds=600, today=TODAY)
     assert again["text"] == text
     # The publisher uploads neither the keyword notes nor the check.
     meta = yp.parse_youtube_details_markdown(text)
-    assert meta.title == "Claude Code Review: 3 Tasks It Still Gets Wrong"
+    assert meta.title == "Claude Code Review: 3 Real Coding Tasks It Still Gets Wrong"
     for internal in ("Main phrase", "SEARCH CHECK", "Evidence", "Names to spell right"):
         assert internal not in meta.description, internal
     assert "0:00 What this Claude Code review tests" in meta.description
@@ -402,7 +416,7 @@ def check_good_reply() -> None:
 
 def check_title_rules() -> None:
     bad = GOOD.replace(
-        "Claude Code Review: 3 Tasks It Still Gets Wrong",
+        "Claude Code Review: 3 Real Coding Tasks It Still Gets Wrong",
         "**\"AMAZING TOOLS EXPLAINED -> Every AI Coding Tool You Need in 2025, and the Claude Code "
         "review results for every task #ai #coding\"** (131 characters)")
     check = yu.check_search_metadata(bad, script_content=SCRIPT, estimated_seconds=600, today=TODAY)
@@ -417,11 +431,11 @@ def check_title_rules() -> None:
     assert _has(check, "Title", "warn", "2025")
     assert _has(check, "Title", "warn", '"Explained"')
     # The phrase's words in the opening, not as one phrase, still count.
-    split = GOOD.replace("Claude Code Review: 3 Tasks It Still Gets Wrong", "Review of Claude Code: 3 Tasks It Gets Wrong")
+    split = GOOD.replace("Claude Code Review: 3 Real Coding Tasks It Still Gets Wrong", "Review of Claude Code: 3 Tasks It Gets Wrong")
     loose = yu.check_search_metadata(split, script_content=SCRIPT, estimated_seconds=600, today=TODAY)
     assert _has(loose, "Title", "ok", "words of the main phrase"), loose["items"]
     # 71 to 100 characters: a warning about the cut-off, not an error.
-    longish = GOOD.replace("Claude Code Review: 3 Tasks It Still Gets Wrong",
+    longish = GOOD.replace("Claude Code Review: 3 Real Coding Tasks It Still Gets Wrong",
                            "Claude Code Review: Three Real Coding Tasks It Still Gets Wrong in Practice")
     long_check = yu.check_search_metadata(longish, script_content=SCRIPT, estimated_seconds=600, today=TODAY)
     assert _has(long_check, "Title", "warn", "cut off") and not _item(long_check, "Title", "error")
@@ -452,7 +466,8 @@ def check_description_rules() -> None:
 def check_chapter_rules() -> None:
     chapters = ("0:00 What this Claude Code review tests\n1:10 Task 1: fixing a failing test\n"
                 "3:05 Task 2: a database migration\n5:20 Task 3: a refactor across files\n"
-                "7:40 Verdict: where Claude Code still fails")
+                "7:40 Verdict: where Claude Code still fails\n"
+                "9:00 What to check before a merge")
 
     def with_chapters(block: str, seconds: int = 600) -> dict:
         return yu.check_search_metadata(GOOD.replace(chapters, block), script_content=SCRIPT,
@@ -471,7 +486,7 @@ def check_chapter_rules() -> None:
     generic = with_chapters(chapters.replace("Task 2: a database migration", "Chapter 3"))
     assert _has(generic, "Chapters", "warn", "Chapter 3")
     bullets = with_chapters("\n".join("- " + line for line in chapters.splitlines()))
-    assert _has(bullets, "Chapters", "ok", "5 chapters")
+    assert _has(bullets, "Chapters", "ok", "6 chapters")
     missing = with_chapters("")
     assert _has(missing, "Chapters", "warn", "No chapters")
     tiny = yu.check_search_metadata(GOOD.replace(chapters, ""), script_content=SCRIPT,
@@ -537,15 +552,15 @@ def check_main_phrase_and_speech() -> None:
 
 
 def check_generate_end_to_end() -> None:
-    reply = GOOD.replace("Claude Code Review: 3 Tasks It Still Gets Wrong",
-                         "Claude Code Review: 3 Tasks It Still Gets Wrong (47 characters)")
+    reply = GOOD.replace("Claude Code Review: 3 Real Coding Tasks It Still Gets Wrong",
+                         "Claude Code Review: 3 Real Coding Tasks It Still Gets Wrong (47 characters)")
     agent = _Local(reply)
     result = agent.generate_upload_details(SCRIPT, script_title="Claude Code Review", series="example")
     details = result["upload_details"]
     check = result["search_check"]
     assert check["main_phrase"] == "claude code review"
     assert details.count(yu.SEARCH_CHECK_HEADING) == 1
-    assert agent.extract_title(details) == "Claude Code Review: 3 Tasks It Still Gets Wrong"
+    assert agent.extract_title(details) == "Claude Code Review: 3 Real Coding Tasks It Still Gets Wrong"
     assert "**WATCH NEXT:**" in details, "the Watch Next block is still added"
     assert result["metadata"]["main_phrase"] == "claude code review"
     # The check runs after the Watch Next block, so its links count in the description.
