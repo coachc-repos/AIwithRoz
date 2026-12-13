@@ -393,6 +393,8 @@ def _build_description(sections: Dict[str, str]) -> str:
         # whether or not it has a leading label.
         if re.search(r"\bwords\s*[÷/]\s*150\b", stripped_for_check, re.I):
             continue
+        if re.match(r"(?i)^no ai prompts identified in this episode\.?$", stripped_for_check):
+            continue
         cleaned_lines.append(line)
     description = "\n".join(cleaned_lines).strip()
     # Collapse 3+ blank lines but keep single blank-line spacing.
@@ -414,7 +416,11 @@ def _build_description(sections: Dict[str, str]) -> str:
     # viewers can copy the exact prompts shown in the video.
     prompts_body = (sections.get("prompts mentioned in this episode", "")
                     or "").strip()
-    if prompts_body:
+    prompts_body = "\n".join(
+        line for line in prompts_body.splitlines()
+        if not re.match(r"(?i)^\s*no ai prompts identified in this episode\.?\s*$", line)
+    ).strip()
+    if prompts_body and re.sub(r"[\s*_#\-:]+", "", prompts_body):
         # Strip inline bold markers from the prompts block too.
         prompts_clean = re.sub(r"\*\*([^*]+)\*\*", r"\1", prompts_body).strip()
         description = (description.rstrip()

@@ -17,6 +17,7 @@ rules without a model (check_search_metadata) and adds an internal
 "SEARCH CHECK" section that the publisher never uploads.
 """
 
+import os
 import re
 import time
 from datetime import date
@@ -24,6 +25,22 @@ from typing import Dict, Any, List, Optional, Tuple
 
 from .base_agent_client import BaseAgentClient
 from ..speaking_pace import HEYGEN_WPM
+from .youtube_search_ready import (
+    TAGS_MAX_COUNT,
+    TAGS_MIN_COUNT,
+    TAGS_TARGET_CHARS,
+    drop_no_prompts_line,
+    ensure_publish_extras,
+    fetch_http_status,
+    normalize_hashtags,
+    publish_extra_findings,
+    sentence_problems,
+    source_link_findings,
+    strip_leading_fence,
+    strip_other_business,
+    suggested_titles,
+    title_search_flags,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -433,7 +450,8 @@ def _stale_years(text: str, script: str, today: date) -> List[str]:
 def check_search_metadata(upload_details: str, *, script_content: str = "",
                           primary_keywords: Optional[List[str]] = None,
                           estimated_seconds: int = 0,
-                          today: Optional[date] = None) -> Dict[str, Any]:
+                          today: Optional[date] = None,
+                          link_fetch: Any = None) -> Dict[str, Any]:
     """Check the reply's search fields against YouTube's rules, without a model.
 
     Fixes only what has one right answer: a title line with a label, quotes or a
@@ -453,6 +471,12 @@ def check_search_metadata(upload_details: str, *, script_content: str = "",
         text = (text[:old[0]].rstrip() + "\n\n" + text[old[2]:].lstrip()).rstrip() + "\n"
     items: List[Dict[str, str]] = []
     fixes: List[str] = []
+    text, dropped_prompts = drop_no_prompts_line(text)
+    if dropped_prompts:
+        fixes.append("Prompts: removed the \"No AI prompts identified\" line. When there are none, that line is not published.")
+    text, dropped_business = strip_other_business(text)
+    if dropped_business:
+        fixes.append("Removed The Line Drive and linedrive links. AI with Roz copy does not mention another business.")
 
     def add(level: str, field: str, message: str) -> None:
         items.append({"level": level, "field": field, "message": message})
@@ -536,11 +560,23 @@ def check_search_metadata(upload_details: str, *, script_content: str = "",
             add("warn", "Title", f"says {year}, but today is {today.isoformat()} and the script never says {year}.")
         for problem in _channel_title_problems(title):
             add("warn", "Title", f"{problem}, which the channel's title rules (channel_performance.toml) ban.")
+        for flag in title_search_flags(title, script=script, phrase=phrase):
+            add("warn", "Title", flag + " This check does not replace the title.")
+
+    text, extra_notes = ensure_publish_extras(text, phrase, title)
+    for note in extra_notes:
+        fixes.append("Output: " + note + ".")
 
     # Description ----------------------------------------------------------------
     span = _section_span(text, "DESCRIPTION")
     description = text[span[1]:span[2]] if span else ""
     if span:
+        unfenced, had_fence = strip_leading_fence(description)
+        if had_fence:
+            fixes.append("Description: removed a leading code fence so the first line is the sentence.")
+            description = unfenced
+            text = text[:span[1]] + description + text[span[2]:]
+            span = _section_span(text, "DESCRIPTION")
         fixed, brackets = _without_angle_brackets(description)
         if brackets:
             fixes.append(f"Description: replaced {brackets} < or > character(s); YouTube rejects a "
@@ -554,6 +590,11 @@ def check_search_metadata(upload_details: str, *, script_content: str = "",
         if size > DESCRIPTION_MAX_CHARS:
             add("error", "Description", f"{size:,} characters, over YouTube's 5,000-character limit.")
         plain = _plain_lines(description)
+        if plain:
+            for problem in sentence_problems(plain[0]):
+                add("warn", "Description", "the first line " + problem + ".")
+            if phrase and find_phrase(phrase, plain[0]) < 0 and not has_phrase_words(phrase, plain[0]):
+                add("warn", "Description", f'the first line does not contain "{phrase}".')
         opening = " ".join(plain)[:DESCRIPTION_OPENING_CHARS]
         if phrase:
             if has_phrase_words(phrase, opening):
@@ -617,20 +658,42 @@ def check_search_metadata(upload_details: str, *, script_content: str = "",
                         "chapter labels as key moments.")
             if not broken:
                 add("ok", "Chapters", f"{len(chapters)} chapters, the first at 0:00, each at least 10 seconds.")
+            if not estimated_seconds or estimated_seconds >= 360:
+                if not (6 <= len(chapters) <= 8):
+                    add("warn", "Chapters", f"{len(chapters)} chapters; use 6 to 8, each with a searchable label, "
+                        "taken from timestamps in the transcript.")
 
         # Hashtags ---------------------------------------------------------------
-        hashtags = description_hashtags(description)
+        before_tags = description_hashtags(description)
+        normalized = normalize_hashtags(description, phrase)
+        if normalized["changed"]:
+            description = normalized["text"]
+            text = text[:span[1]] + description + text[span[2]:]
+            span = _section_span(text, "DESCRIPTION")
+        if normalized["notes"]:
+            fixes.append("Hashtags: " + "; ".join(normalized["notes"]) + ".")
+        hashtags = before_tags
         if not hashtags:
             add("warn", "Hashtags", "No hashtags in the description; add 3 that are directly about this video "
                 "(YouTube shows up to three by the title).")
         elif len(hashtags) > HASHTAGS_IGNORED_OVER:
             add("error", "Hashtags", f"{len(hashtags)} hashtags; with more than 60, YouTube ignores every hashtag "
                 "on the video.")
+            add("error", "Hashtags", f"Rejected: {len(hashtags)} unique hashtags. More than 5 unique hashtags is rejected.")
         elif len(hashtags) > HASHTAGS_MAX:
-            add("warn", "Hashtags", f"{len(hashtags)} hashtags; keep 3 to 5 that are directly about this video "
+            add("error", "Hashtags", f"Rejected: {len(hashtags)} unique hashtags. More than 5 unique hashtags is rejected.")
+            add("warn", "Hashtags", f"{len(hashtags)} hashtags; keep exactly 3 that are directly about this video "
                 "(YouTube's policy: no unrelated hashtags, not too many).")
+        elif len(hashtags) != 3:
+            add("warn", "Hashtags", f"{len(hashtags)} hashtags; use exactly 3, and do not repeat the block.")
         else:
             add("ok", "Hashtags", f"{len(hashtags)} hashtags.")
+        if normalized["repeated"]:
+            add("warn", "Hashtags", "The hashtag block was repeated. It is kept once.")
+        if normalized["lead_problem"]:
+            add("warn", "Hashtags", normalized["lead_problem"])
+        for finding in source_link_findings(text, fetch=link_fetch):
+            add(finding["level"], finding["field"], finding["message"])
 
     # Tags -----------------------------------------------------------------------
     raw_tags = _tags_from(text)
@@ -647,8 +710,17 @@ def check_search_metadata(upload_details: str, *, script_content: str = "",
             continue
         seen.add(tag.casefold())
         tags.append(tag)
+    phrase_was_early = bool(phrase) and any(_same_phrase(phrase, tag) for tag in tags[:3])
+    moved_phrase = False
+    if phrase and tags and not _same_phrase(phrase, tags[0]):
+        idx = next((i for i, tag in enumerate(tags) if _same_phrase(phrase, tag)), None)
+        if idx is None:
+            tags.insert(0, phrase)
+        else:
+            tags.insert(0, tags.pop(idx))
+        moved_phrase = True
     dropped = 0
-    while tags and tags_total_chars(tags) > TAGS_MAX_CHARS:
+    while tags and (tags_total_chars(tags) > TAGS_TARGET_CHARS or len(tags) > TAGS_MAX_COUNT):
         tags.pop()
         dropped += 1
     if raw_tags and tags != raw_tags:
@@ -662,15 +734,20 @@ def check_search_metadata(upload_details: str, *, script_content: str = "",
         if hashes:
             what.append("took the # off tags (hashtags belong in the description)")
         if dropped:
-            what.append(f"dropped the last {dropped} tag(s) to fit YouTube's 500-character limit")
+            what.append(f"dropped the last {dropped} tag(s) to stay under 450 characters (YouTube's 500-character limit) "
+                        f"and at most {TAGS_MAX_COUNT} tags")
+        if moved_phrase:
+            what.append("put the main phrase first")
         if not what:
             what.append("cleaned markdown and quotes from the tags")
         fixes.append("Tags: " + "; ".join(what) + ".")
     if not tags:
         add("warn", "Tags", "No tags. Tags play a minimal role, but they help with names people misspell.")
     else:
-        if phrase and not any(_same_phrase(phrase, t) for t in tags[:3]):
+        if phrase and not phrase_was_early:
             add("warn", "Tags", f'"{phrase}" is not among the first tags; make it the first tag.')
+        if not (TAGS_MIN_COUNT <= len(tags) <= TAGS_MAX_COUNT):
+            add("warn", "Tags", f"{len(tags)} tags; use 12 to 15, the main phrase first, under 450 characters.")
         add("ok", "Tags", f"{len(tags)} tags, {tags_total_chars(tags)} characters of YouTube's 500.")
         for year in _stale_years(", ".join(tags), script, today):
             add("warn", "Tags", f"a tag says {year}, but today is {today.isoformat()} and the script never says {year}.")
@@ -698,10 +775,14 @@ def check_search_metadata(upload_details: str, *, script_content: str = "",
             add("warn", "Spoken", f'the script never says "{phrase}". YouTube also matches what is said in the '
                 "video (captions); pick a phrase the video says, or say it once early.")
 
+    for finding in publish_extra_findings(text):
+        add(finding["level"], finding["field"], finding["message"])
+
     errors = sum(1 for i in items if i["level"] == "error")
     warnings = sum(1 for i in items if i["level"] == "warn")
     result = {"main_phrase": phrase, "main_phrase_source": source, "items": items, "fixes": fixes,
-              "errors": errors, "warnings": warnings}
+              "errors": errors, "warnings": warnings,
+              "suggestions": suggested_titles(phrase, script) if phrase else []}
     result["text"] = text.rstrip() + "\n\n" + render_search_check(result)
     return result
 
@@ -724,6 +805,12 @@ def render_search_check(check: Dict[str, Any]) -> str:
         lines.append(f"- 🔧 Fixed. {fix}")
     for item in sorted(check.get("items") or [], key=lambda i: _LEVEL_ORDER.get(i["level"], 3)):
         lines.append(f"- {_LEVEL_ICON.get(item['level'], '•')} {item['field']}: {item['message']}")
+    suggestions = check.get("suggestions") or []
+    if suggestions:
+        lines.append("")
+        lines.append("Title options (a person chooses; this check does not replace the title):")
+        for option in suggestions:
+            lines.append(f"- {option}")
     return "\n".join(lines) + "\n"
 
 
@@ -934,12 +1021,19 @@ class YouTubeUploadDetailsAgentClient(BaseAgentClient):
         - Example format: "claude-code-review-three-tasks"
 
         ## 🎬 VIDEO TITLE
-        Write ONE title on its own line (no quotes, no label, no character count):
+        Write ONE title on its own line (no quotes, no label, no character count).
+        Christian chooses the final title. This line is a suggestion. Also list three other
+        options under it, each on its own line starting with "Option:". Do not treat one
+        option as the only title, and do not silently replace a title he already picked.
         - Start from the Script Title above; keep its claim and wording where you can.
+        - Use the words a news searcher types, the way the top outlets word the story this week.
+          Never shorten "intelligence" to "Intel".
         - The main phrase (or its words) appears in the first 40 characters. YouTube: "put the most
           important words near the beginning"; viewers may see only part of a title.
-        - TARGET about 60 characters; over 70 is often cut off in search and suggested videos.
-          HARD LIMIT 100 characters (YouTube's maximum).
+        - 55 to 65 characters. Over 70 is often cut off in search and suggested videos.
+          HARD LIMIT 100 characters (YouTube's maximum). Never over 70 when you can say it in 65.
+        - When the story names more than three companies, use the category noun ("AI labs" or
+          "AI companies"), not a partial list of the names.
         - State the claim or the result the video delivers, with the searchable name in it.
           The video must pay it off.
         - No hashtags, no < or > characters (YouTube rejects them), at most one emoji, and no
@@ -952,8 +1046,11 @@ class YouTubeUploadDetailsAgentClient(BaseAgentClient):
         sections. Use no < or > characters anywhere in it: YouTube rejects a description with them.
 
         **HOOK (first 150 characters show under the video in search):**
-        Two plain sentences that say what this video shows. The first sentence contains the main
-        phrase and is under 150 characters. These lines show in search and before "Show more".
+        The first line is one grammatical sentence under 150 characters. It contains the main
+        phrase and reads as a complete sentence (not "CIA give"). Line 2 is the claim or the verdict.
+        Never start the description with a code fence, a quote mark, or a symbol. If a fence is
+        there, strip the leading triple-backtick before you finish. These lines show in search
+        and before "Show more".
 
         **OVERVIEW:**
         What viewers will learn (use bullet points). Use each of the other phrases once, where it
@@ -968,7 +1065,7 @@ class YouTubeUploadDetailsAgentClient(BaseAgentClient):
            those are RAW SEGMENTS, not chapters. Collapse them into a small number of major chapters.
         📌 STRICT chapter-count limits:
            - Always start with a 0:00 chapter (a short descriptive label beats "Introduction")
-           - Videos under 20 minutes: target 5–8 chapters total
+           - Videos under 20 minutes: target 6 to 8 chapters total
            - Videos 20–60 minutes: target 8–12 chapters total
            - NEVER exceed 12 chapters regardless of length
            - Each chapter must be at least 60 seconds long; merge adjacent topics if shorter
@@ -990,15 +1087,18 @@ class YouTubeUploadDetailsAgentClient(BaseAgentClient):
         **TOOLS & RESOURCES:**
         🔗 List all tools mentioned with full URLs
         Include any resources referenced in the script
+        News sources go under a SOURCES heading. Each one is the article URL, not the publisher's
+        home page (not https://www.washingtonpost.com/ by itself). The article must be a real URL.
 
         **CONNECT WITH US:**
         📱 [Your Social Media Placeholders]
         
         **HASHTAGS:**
-        3 hashtags (at most 5) on the last line, each directly about this video; the first is the
-        main phrase as one word (for example #ClaudeCode). No spaces inside a hashtag.
-        YouTube shows up to three of them by the title, and ignores ALL hashtags on a video with
-        more than 60. Do not put hashtags in the title.
+        Exactly 3 hashtags on one line, once. Do not repeat the hashtag block anywhere in the
+        description. The lead hashtag is a phrase people search (#CIABriefing), not an invented
+        one-word string (#CIAAICompaniesChina). More than 5 unique hashtags is rejected. No spaces
+        inside a hashtag. YouTube shows up to three of them by the title, and ignores ALL hashtags
+        on a video with more than 60. Do not put hashtags in the title.
 
         **CALL TO ACTION:**
         Encourage likes, subscribes, and comments
@@ -1006,7 +1106,7 @@ class YouTubeUploadDetailsAgentClient(BaseAgentClient):
         {watch_next_in_description}
 
         ## 🏷️ TAGS
-        8 to 15 tags, comma-separated, on one line. YouTube says tags play a minimal role in
+        12 to 15 tags, comma-separated, on one line. YouTube says tags play a minimal role in
         discovery and help most with names people misspell, so keep them few and exact:
         - First tag: the main phrase, exactly
         - Then the other phrases and close variations
@@ -1094,9 +1194,8 @@ class YouTubeUploadDetailsAgentClient(BaseAgentClient):
         - Aim for completeness: a 10-minute AI-tutorial episode typically has
           3–8 prompts. If you found 0–1 in such an episode, RE-SCAN — you are
           almost certainly missing narrated prompts.
-        - Only write "No AI prompts identified in this episode." if the script
-          genuinely contains no AI instructions of any kind (e.g. a non-AI
-          topic).
+        - If the script has no AI prompt, leave this section empty. Do not write
+          "No AI prompts identified in this episode." That line is not published.
         - Do NOT invent prompts that are not in the script.
 
         ## � COMMUNITY POST (day-of-publish)
@@ -1109,6 +1208,22 @@ class YouTubeUploadDetailsAgentClient(BaseAgentClient):
         Provide the post text inside a fenced code block so it's easy to copy.
 
         {comment_block}
+
+        ## 📌 PINNED COMMENT
+        A comment the channel can pin. One or two sentences, and the last character is a
+        question mark. A real question about this story, not "what do you think?".
+
+        ## 📱 SHORT IDEA
+        One Short, 45 to 60 seconds, cut from this video. Say the hook in one sentence.
+        The Short ends with the long video link.
+
+        ## ✅ POST-PUBLISH CHECKLIST
+        Render as a markdown checklist. Include each of these, filled in for this video:
+        - [ ] Captions: upload the script as an English caption file
+        - [ ] Category: News & Politics when this is a news video, otherwise the category above
+        - [ ] Playlist: add the video to a playlist (name it)
+        - [ ] Re-search the main phrase on YouTube at 48 hours. If the video is not in the top 10, adjust the title or the description.
+        - [ ] Re-search the main phrase on YouTube at 7 days. If the video is not in the top 10, adjust the title or the description.
 
         ## 💡 ADDITIONAL NOTES
         Provide upload tips:
@@ -1197,8 +1312,8 @@ class YouTubeUploadDetailsAgentClient(BaseAgentClient):
         - [ ] Title: main phrase in the first 40 characters, about 60 characters (100 max)
         - [ ] Description first 150 chars contain the main phrase
         - [ ] Chapters: first at 0:00, at least 3, each at least 10 seconds
-        - [ ] Tags: main phrase first, 8 to 15 tags, under 500 characters
-        - [ ] Hashtags: 3 to 5, all about this video, none in the title
+        - [ ] Tags: main phrase first, 12 to 15 tags, under 450 characters
+        - [ ] Hashtags: exactly 3, the lead one a phrase people search, the block not repeated
         - [ ] Thumbnail uploaded (1280×720, < 2 MB, high contrast, matches THUMBNAIL section)
         - [ ] Made for Kids set (REQUIRED)
         - [ ] Altered content disclosure set (REQUIRED if HeyGen avatar narration)
@@ -1235,6 +1350,9 @@ class YouTubeUploadDetailsAgentClient(BaseAgentClient):
         15. Mid-roll ad timestamps MUST come from the TIMESTAMPS section's chapter boundaries.
         16. Write SEARCH KEYWORDS first, and use its main phrase in the file name, the title, the
             description's first sentence, the first tag and the first hashtag.
+        17. Do not name The Line Drive, thelinedrive.com, or any other business in this output.
+            AI with Roz stays separate.
+        18. WATCH NEXT appears exactly once. Do not paste that block twice.
 
         SEARCH RULES (YouTube Help and Google Search Central):
         - YouTube ranks search results by how well the title, tags, description and the video's
@@ -1385,9 +1503,12 @@ class YouTubeUploadDetailsAgentClient(BaseAgentClient):
         search_check: Dict[str, Any] = {"skipped": True}
         if response_text and reply_sections >= 2:
             try:
+                skip_links = os.environ.get("YOUTUBE_DETAILS_SKIP_LINK_CHECK", "").strip().lower() in {
+                    "1", "true", "yes", "skip"}
                 search_check = self._validate_search(
                     response_text, script_content=script_content,
-                    primary_keywords=primary_keywords, estimated_seconds=estimated_seconds)
+                    primary_keywords=primary_keywords, estimated_seconds=estimated_seconds,
+                    link_fetch=None if skip_links else fetch_http_status)
                 response_text = search_check.pop("text")
             except Exception as _search_err:
                 search_check = {"skipped": True, "error": str(_search_err)}
