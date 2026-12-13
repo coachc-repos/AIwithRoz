@@ -353,6 +353,86 @@ def point_line(script: str) -> str:
     return re.sub(r"\s+", " ", m.group(1)).strip(" *")[:400] if m else ""
 
 
+# The creator, 2026-12-13: stop ending a hook on "by the end, you will know..."
+# unless the episode is a tutorial or how-to. Hook prompts, the hook enforcer,
+# and the script rules all use this sentence.
+PAYOFF_PROMISE_RULE = (
+    "NO PAYOFF-PROMISE LINE (the creator, 2026-12-13: stop using \"by the end\" or saying the viewer will "
+    "learn something; it is cheesy unless the episode is a tutorial). Do not use \"by the end\", "
+    "\"by the end of this video\", \"you'll learn\", \"you will learn\", \"you will know\", "
+    "\"stick around to find out\", \"in this video you will learn\", or a similar promise of what the viewer "
+    "will learn or be able to do. End the hook on the open question or the tension itself "
+    "(\"So can you believe him?\") or on a concrete stake. A tutorial or how-to may name the result the viewer gets."
+)
+
+# Spoken phrases the rule bans in a non-tutorial hook or opening. "You'll" and
+# "you will" both count. "by the end" covers "by the end of this video".
+_PAYOFF_PROMISE_RE = re.compile(
+    r"\bby the end\b"
+    r"|\byou(?:['’]ll| will) (?:learn|know|find out|be able to)\b"
+    r"|\byou are going to (?:learn|know)\b"
+    r"|\bstick around\b"
+    r"|\bstay tuned\b"
+    r"|\bin this video you will learn\b"
+    r"|\bwhat you will learn\b",
+    re.I,
+)
+
+# Idea format "explainer" and script format "teaching" are the tutorial paths.
+# predictions, list, levels, news, teardown, and verdict are not. "pro" is not
+# in either set: a Pro episode is a tutorial only when the brief, the script,
+# or the title says so (see episode_is_tutorial).
+_TUTORIAL_FORMATS = frozenset({"teaching", "explainer", "tutorial", "how-to", "howto"})
+_NOT_TUTORIAL_FORMATS = frozenset({"predictions", "list", "levels", "news", "teardown", "verdict"})
+_TUTORIAL_MARKERS = re.compile(
+    r"TEACHING EXPLAINER(?:\s*/\s*TUTORIAL)?"
+    r"|\bKind\s*:\s*teaching\b"
+    r"|\b(?:this|the) (?:episode|video) is a (?:tutorial|how-to|how to)\b"
+    r"|\bScript Type\s*:\s*(?:tutorial|teaching|how-?to)\b",
+    re.I,
+)
+_HOWTO_TITLE = re.compile(r"^\s*(?:how to|how-to)\b|\btutorial\b|\bstep[- ]by[- ]step\b", re.I)
+
+
+def payoff_promise_hits(text: str) -> list:
+    """Payoff-promise phrases in `text`, lowercased, in order, without duplicates.
+
+    Empty when the text does not use one. This does not decide whether the
+    episode is a tutorial; the caller does.
+    """
+    found, seen = [], set()
+    for match in _PAYOFF_PROMISE_RE.finditer(text or ""):
+        phrase = re.sub(r"\s+", " ", match.group(0)).strip().lower().replace("’", "'")
+        if phrase not in seen:
+            seen.add(phrase)
+            found.append(phrase)
+    return found
+
+
+def episode_is_tutorial(*, is_tutorial=None, format: str = "", script: str = "",
+                        brief: str = "", title: str = "") -> bool:
+    """Whether this episode may end a hook on what the viewer will learn.
+
+    An explicit is_tutorial True or False wins. Otherwise the format is the
+    signal the pipeline already has: teaching, explainer, tutorial, and how-to
+    are tutorials; predictions, list, levels, news, teardown, and verdict are
+    not. Pro has no format of its own, so the brief and the script are read
+    next: the explainer brief says "TEACHING EXPLAINER / TUTORIAL", and a
+    teaching script labels itself "Kind: teaching". A title that is a how-to,
+    a tutorial, or step-by-step is a tutorial. Anything else is not.
+    """
+    if is_tutorial is True or is_tutorial is False:
+        return bool(is_tutorial)
+    fmt = str(format or "").strip().lower().replace("_", "-")
+    if fmt in _TUTORIAL_FORMATS or fmt == "how-to":
+        return True
+    if fmt in _NOT_TUTORIAL_FORMATS:
+        return False
+    if _TUTORIAL_MARKERS.search("\n".join(str(x or "") for x in (brief, script))):
+        return True
+    return bool(_HOWTO_TITLE.search(str(title or "")))
+
+
 def retention_rules_body(teaching: bool = False) -> str:
     """Script rules v2 merged with the six retention rules.
 
@@ -447,6 +527,8 @@ def retention_rules_body(teaching: bool = False) -> str:
         "event, person, or genre (for example, Roblox \"In this town\" shorts, or OpenAI's December 9 "
         "chat-ending rule), not \"AI slop\" or \"AI tools\".",
         "",
+        PAYOFF_PROMISE_RULE,
+        "",
         "SCENES: at least one named person or \"you\" scene per 2 minutes (who, where, what they did, what happened "
         "next). Real, sourced people first. A clearly hypothetical person is allowed. "
         "Every key number gets a picture or a comparison. "
@@ -500,6 +582,8 @@ def retention_rules_body(teaching: bool = False) -> str:
         "Define a term only when it is first needed, in one clause.",
         "",
         "Before the script is final, run this check, fix every failed item, then report the score. "
+        "The hook also fails the draft when it uses a payoff-promise line (see NO PAYOFF-PROMISE LINE) "
+        "and the episode is not a tutorial or how-to. Rewrite that line before you score. "
         "Items 1, 2, and 9 must pass, and the total must be at least 10 of 12. "
         "On a full script, put that report in a typed === DRAFT SCORE === section. It is not spoken. "
         "On a single chapter, fix the chapter and do not print the checklist in Host lines.",

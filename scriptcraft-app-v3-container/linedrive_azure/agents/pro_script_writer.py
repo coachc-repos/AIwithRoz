@@ -164,7 +164,7 @@ STRUCTURE — produce ALL of these, in this order
 1) THE FINAL HOOK, first thing in the file:
 FINAL HOOK:
 Host:
-<""" + hook_length_prompt_clause(HOOK_RANGE_PRO) + r""" Line 1 is a contradiction with a real number or a name: a big fact, and it is losing, failing, or backfiring at the thing that matters. By 0:20, a scene of a person or "you", or a real clip. By 0:30, the one question and one stake. Nothing before line 1: no intro, no logo, no "welcome". Setup before that first point stays under 20 seconds. Open exactly ONE curiosity loop you will pay off by name later.>
+<""" + hook_length_prompt_clause(HOOK_RANGE_PRO) + r""" Line 1 is a contradiction with a real number or a name: a big fact, and it is losing, failing, or backfiring at the thing that matters. By 0:20, a scene of a person or "you", or a real clip. By 0:30, the one question and one stake. Nothing before line 1: no intro, no logo, no "welcome". Setup before that first point stays under 20 seconds. Open exactly ONE curiosity loop you will pay off by name later. Do not end on "by the end", "you will know", "you will learn", or "stick around" unless this episode is a tutorial or how-to. End on the open question or a concrete stake.>
 [PRODUCTION BEGIN]
 [GROK IMAGINE / RESOLVE] <one complete hook image prompt — see VISUAL RULES>
 [COLD OPEN / RESOLVE] <timing notes: the hook plays over the image with no avatar for however long this episode's hook is; what animates while the hook runs; a logo and music sting as the hook ends; cut into Chapter 1 after the sting.>

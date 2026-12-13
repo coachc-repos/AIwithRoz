@@ -18,6 +18,8 @@ Open on a contradiction in line 1. A scene, clip, or person by 0:20. Then a proo
 
 No hedges before 0:15. Do not open with "this video covers how to", and do not qualify the premise with other tools before the promise.
 
+Do not end a non-tutorial hook on "by the end", "you will know", or "stick around". End on the question. A tutorial may name the result.
+
 Open one loop only. Name what you will pay off later, feed it once in the middle, and pay it off. Do not open a second loop in the cold open.
 
 ## Topic lanes

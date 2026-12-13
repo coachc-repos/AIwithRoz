@@ -2194,7 +2194,8 @@ async def process_script_creation(session_id, topic, audience, tone,
                     except Exception as _fe:  # noqa: BLE001 - the pick goes on from the brief alone
                         logger.warning(f"⚠️ Research before the hook pick failed: {_fe}")
                     _picked_first = _create_pick_first(session_id, streamer, topic, _pick_brief,
-                                                       hook_words=checkboxes.get("hook_words") or None)
+                                                       hook_words=checkboxes.get("hook_words") or None,
+                                                       episode_format=script_format)
                 finally:
                     sys.stdout = console_capture
                 _saved_hooks["hooks"] += (_picked_first.get("saved") or {}).get("hooks") or []
@@ -2435,7 +2436,8 @@ async def process_script_creation(session_id, topic, audience, tone,
             elif _picked_first is None and checkboxes.get("pick_hook_title", True):
                 _old_title = topic
                 final_script_content, topic = _create_pick_hook_and_title(
-                    session_id, streamer, final_script_content, topic, description, saved=_saved_hooks)
+                    session_id, streamer, final_script_content, topic, description, saved=_saved_hooks,
+                    episode_format=script_format)
                 if topic != _old_title:
                     _stages_run.add("title")
                     try:        # the folder made for the working title, if it is still empty
@@ -4924,7 +4926,7 @@ def _explainer_ideas_system(lane_block: str) -> str:
         "and tutorials that make an AI subject clear to a beginner. An explainer "
         "does not need to take a side, name winners and losers, or reach a "
         "verdict, and it does not need a news hook: its value is that the viewer "
-        "understands something, or can do something, by the end. Stay true: no "
+        "understands something, or can do a task, when the lesson is done. Stay true: no "
         "invented facts, numbers, or quotes.\n\n"
         + lane_block +
         "FORMAT REQUIREMENT — EXPLAINER / TUTORIAL (this overrides every other "
@@ -6399,7 +6401,7 @@ def _ideas_generate_run(data: dict, idea_doc, idea_doc_name: str, idea_doc_text:
         '  "title": title option A: a scroll-stopping title (~50–60 chars, keep "AI" visible) with the claim, the '
         'conflict or the surprising number in it, a searchable noun (the model, report, tool or person), and no format name\n'
         + ('  "angle": one sentence naming the format + the cold-open hook / what the viewer will '
-           'understand or be able to do by the end, ending with what it covers (e.g. "Covers: '
+           'understand or be able to do, ending with what it covers (e.g. "Covers: '
            '<the terms, benchmarks, or steps it walks through>.")\n' if explainer else
            '  "angle": one sentence naming the format + the cold-open hook / why it earns the click, '
            'ending with the news it builds on and that news\'s date (e.g. "Builds on: <news>, <Mon D, YYYY>.")\n')
@@ -6759,7 +6761,7 @@ def api_ideas_describe():
         "headers other than the capitalized labels shown:\n"
         + ("1. An opening paragraph (4–6 sentences) describing the episode in a "
            "warm, clear, confident voice that says what the viewer will "
-           "understand or be able to do by the end.\n" if explainer else
+           "understand or be able to do.\n" if explainer else
            "1. An opening paragraph (4–6 sentences) describing the episode in a "
            "provocative, confident, momentum-building voice that states the side "
            "the video takes and the verdict it builds to.\n") +
@@ -9574,10 +9576,14 @@ def _hook_examples() -> dict:
             "edits": [(x["draft"], x["text"]) for x in items if x.get("draft") and x.get("text")][:4]}
 
 
-def _hook_check_note(text: str) -> str:
-    """'' when the hook passes the hook enforcer (PR #32), else what it flags."""
+def _hook_check_note(text: str, is_tutorial: bool = False) -> str:
+    """'' when the hook passes the hook enforcer (PR #32), else what it flags.
+
+    is_tutorial: a tutorial or how-to may name the result. Otherwise a payoff
+    promise ("by the end", "you will know") is flagged.
+    """
     from linedrive_azure.agents import hook_title_options as _hto
-    c = _hto.check_hook(text)
+    c = _hto.check_hook(text, is_tutorial=is_tutorial)
     if not c or c["ok"]:
         return ""
     bits = []
@@ -9587,13 +9593,16 @@ def _hook_check_note(text: str) -> str:
         bits.append("hedges: " + ", ".join(c["hedges"]))
     if c["logo_before_payoff"]:
         bits.append("the channel name comes before the payoff")
+    if c.get("payoff_promises"):
+        bits.append("payoff promise: " + ", ".join(c["payoff_promises"]))
     for w, n in c.get("repeats") or []:
         bits.append(f"“{w}” {n} times")
     return "⚠️ The hook enforcer flags this hook (" + "; ".join(bits) + "). It is used as you picked it."
 
 
 def _wait_for_pick(session_id: str, streamer, script: str, title: str, brief: str, before: bool,
-                   hook_words=None, hooks_only: bool = False, pct=None, made: Optional[dict] = None):
+                   hook_words=None, hooks_only: bool = False, pct=None, made: Optional[dict] = None,
+                   episode_format: str = ""):
     """Claude's six hooks and three titles, shown in the page; the run waits for the
     pick. Returns {"choice", "options"}, or None (no key, Claude failed, no pick in time).
     hooks_only: only the hooks are asked (Process Script). `made` (a dict) gets every
@@ -9612,13 +9621,14 @@ def _wait_for_pick(session_id: str, streamer, script: str, title: str, brief: st
                             else " for you to pick from…"), pct)
     try:
         opts = _hto.make_options(client, script, title, brief, before=before, hook_words=hook_words,
-                                 examples=_hook_examples())
+                                 examples=_hook_examples(), episode_format=episode_format)
     except Exception as e:  # noqa: BLE001 - the run goes on without a pick
         logger.warning(f"⚠️ Hook and title options failed: {e}")
         streamer.send_update(f"⚠️ {'Hook' if hooks_only else 'Hook and title'} options failed ({str(e)[:160]}).", pct)
         return None
     entry = {"event": threading.Event(), "choice": None, "options": opts, "script": script, "title": title,
              "brief": brief, "before": before, "hook_words": hook_words, "hooks_only": hooks_only,
+             "episode_format": episode_format,
              # every round (user 2026-12-02: store all of the hooks so I can switch them out)
              "all_hooks": list(opts.get("hooks") or []), "all_titles": list(opts.get("titles") or [])}
     _CREATE_PICKS[session_id] = entry
@@ -9640,11 +9650,13 @@ def _wait_for_pick(session_id: str, streamer, script: str, title: str, brief: st
             "all_hooks": entry["all_hooks"], "all_titles": entry["all_titles"]}
 
 
-def _create_pick_first(session_id: str, streamer, title: str, brief: str = "", hook_words=None) -> dict:
+def _create_pick_first(session_id: str, streamer, title: str, brief: str = "", hook_words=None,
+                       episode_format: str = "") -> dict:
     """Before the Pro writer (user 2026-12-01: "focus WAY more on getting the right hook
     and title right before we even finalized the script"): the pick from the brief.
     Returns {"hook": {"text", "payoff"} or None, "title": the picked title or ""}."""
-    got = _wait_for_pick(session_id, streamer, "", title, brief, before=True, hook_words=hook_words)
+    got = _wait_for_pick(session_id, streamer, "", title, brief, before=True, hook_words=hook_words,
+                         episode_format=episode_format)
     if not got:
         return {"hook": None, "title": "", "saved": {"hooks": [], "titles": []}}
     choice, opts = got["choice"], got["options"]
@@ -9654,7 +9666,8 @@ def _create_pick_first(session_id: str, streamer, title: str, brief: str = "", h
     new_title = " ".join(str(choice.get("title") or "").split())[:100]
     if hook:
         streamer.send_update(f"✅ Hook picked ({h.get('angle') or 'your own words'}): {hook[:90]}… The writer opens on it.", 6)
-        note = _hook_check_note(hook)
+        note = _hook_check_note(hook, is_tutorial=_cp.episode_is_tutorial(
+            format=episode_format, brief=brief, title=title))
         if note:
             streamer.send_update(note, 6)
     else:
@@ -9667,12 +9680,13 @@ def _create_pick_first(session_id: str, streamer, title: str, brief: str = "", h
 
 
 def _create_pick_hook_and_title(session_id: str, streamer, script: str, title: str, brief: str = "",
-                                saved: Optional[dict] = None) -> tuple:
+                                saved: Optional[dict] = None, episode_format: str = "") -> tuple:
     """Pause a create run for the hook and title pick. Returns (script, title):
     the chosen hook in the FINAL HOOK and the chosen title, or both unchanged
     (no Anthropic key, Claude failed, Skip, or no pick within 30 minutes)."""
     from linedrive_azure.agents import hook_title_options as _hto
-    got = _wait_for_pick(session_id, streamer, script, title, brief, before=False)
+    got = _wait_for_pick(session_id, streamer, script, title, brief, before=False,
+                         episode_format=episode_format)
     if not got:
         streamer.send_update("Keeping the writer's hook and your title.", 98)
         return script, title
@@ -9691,7 +9705,8 @@ def _create_pick_hook_and_title(session_id: str, streamer, script: str, title: s
         h = (opts.get("hooks") or [])[k] if isinstance(k, int) and 0 <= k < len(opts.get("hooks") or []) else {}
         script = _hto.apply_hook(script, hook, image=h.get("image") or "", verify=h.get("verify") if h else None)
         streamer.send_update(f"✅ Hook picked ({h.get('angle') or 'your own words'}): {hook[:90]}…", 98)
-        note = _hook_check_note(hook)
+        note = _hook_check_note(hook, is_tutorial=_cp.episode_is_tutorial(
+            format=episode_format, script=script, brief=brief, title=title))
         if note:
             streamer.send_update(note, 98)
     else:
@@ -9725,7 +9740,7 @@ def _process_pick_hook(session_id: str, streamer, script: str, title: str, hook_
         h = hooks[k] if isinstance(k, int) and 0 <= k < len(hooks) else {}
         script = _hto.switch_hook(script, hook, image=h.get("image") or "", verify=h.get("verify") if h else None)
         streamer.send_update(f"✅ Hook picked ({h.get('angle') or 'your own words'}): {hook[:90]}… It is the FINAL HOOK now.", 15)
-        note = _hook_check_note(hook)
+        note = _hook_check_note(hook, is_tutorial=_cp.episode_is_tutorial(script=script, title=title))
         if note:
             streamer.send_update(note, 15)
     elif got:
@@ -9753,7 +9768,7 @@ def api_create_pick(session_id):
         try:
             opts = _hto.make_options(client, entry["script"], entry["title"], entry["brief"],
                                      before=entry.get("before", False), hook_words=entry.get("hook_words"),
-                                     examples=_hook_examples())
+                                     examples=_hook_examples(), episode_format=entry.get("episode_format") or "")
         except Exception as e:  # noqa: BLE001
             return jsonify({"success": False, "error": str(e)[:300]}), 500
         entry["options"] = opts
@@ -9797,11 +9812,12 @@ def api_script_hooks():
     def listing(text: str) -> dict:
         cur = _hto.current_hook(text)
         got = _hto.saved_hooks(text)
+        tutorial = _cp.episode_is_tutorial(script=text)
         hooks = []
         for h in got["hooks"]:
-            hooks.append({**h, "check": _hto.check_hook(h["text"]),
+            hooks.append({**h, "check": _hto.check_hook(h["text"], is_tutorial=tutorial),
                           "in_use": bool(cur) and _hto._norm(h["text"]) == _hto._norm(cur)})
-        return {"current": cur, "current_check": _hto.check_hook(cur) if cur else None,
+        return {"current": cur, "current_check": _hto.check_hook(cur, is_tutorial=tutorial) if cur else None,
                 "hooks": hooks, "titles": got["titles"]}
 
     if action == "list":
@@ -9820,7 +9836,9 @@ def api_script_hooks():
                                    verify=h.get("verify") if h.get("verify") else None)
         _record_hook(text, h.get("text") or "", "switch")
         logger.info(f"🎯 Switch hook: index {k}, {len(text.split())} words")
-        return jsonify({"success": True, "script": updated, "note": _hook_check_note(text), **listing(updated)})
+        return jsonify({"success": True, "script": updated,
+                        "note": _hook_check_note(text, is_tutorial=_cp.episode_is_tutorial(script=updated)),
+                        **listing(updated)})
     if action == "learn":
         # A hand edit changed the hook: the old one is the draft, the new one the creator's.
         before = _hto.current_hook(str(data.get("before") or ""))
@@ -9835,7 +9853,8 @@ def api_script_hooks():
             return jsonify({"success": False, "error": "Add your Anthropic key in API Keys first."}), 400
         title = _extract_script_title_for_output(script, fallback=str(data.get("title") or ""))
         try:
-            opts = _hto.make_options(client, script, title, "", before=False, examples=_hook_examples())
+            opts = _hto.make_options(client, script, title, "", before=False, examples=_hook_examples(),
+                                     episode_format="")
         except Exception as e:  # noqa: BLE001
             return jsonify({"success": False, "error": str(e)[:300]}), 500
         updated = _hto.with_saved_hooks(script, opts["hooks"], opts["titles"])

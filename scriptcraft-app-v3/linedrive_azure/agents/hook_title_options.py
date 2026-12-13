@@ -62,12 +62,12 @@ WHO IS LISTENING: a general viewer who uses AI but has never heard this topic's 
 - The first sentence has fewer than 12 words and states something concrete from the viewer's world. No warm-up.
 - At least two proof points come early: sentences that each carry a number or a name the viewer knows ("OpenAI says it.", "You pay twenty dollars a month for an AI plan.").
 - Then the take, said as a plain statement ("Most of those scores are not about you."), never as "I think" or "maybe": the opening 15 seconds has no hedges.
-- Open exactly ONE question the video answers later, said plainly. The LAST sentence is the payoff: what the viewer will learn or be able to do by the end ("By the end, you will know which scores matter for you."). The channel name never comes before it. In "payoff", say {payoff}.
-- Six different angles, one each, named in "angle": "The claim" (what the viewer keeps hearing, such as every company saying its model is best), "The stakes" (what the viewer wins or loses: money, time, a job, trust), "The fit" (the right tool for one person is the wrong tool for another), "The take" (the host's opinion on the main question), "The question" (the question the viewer is already asking, which the video answers), "The promise" (what the viewer will be able to do by the end).
+- Open exactly ONE question the video answers later, said plainly. The LAST sentence is that open question or the tension itself ("So can you believe him?"), or a concrete stake (the job, the money, the safety, the time). It is not a promise of what the viewer will learn. The channel name never comes before it. In "payoff", say {payoff}.
+- Six different angles, one each, named in "angle": "The claim" (what the viewer keeps hearing, such as every company saying its model is best), "The stakes" (what the viewer wins or loses: money, time, a job, trust), "The fit" (the right tool for one person is the wrong tool for another), "The take" (the host's opinion on the main question), "The question" (the question the viewer is already asking, which the video answers), "The promise" (the concrete stake the viewer is left holding; on a tutorial or how-to only, the result they get).
 - Never invent a specific number, score, date or quote. Common knowledge a general viewer already has (well-known companies and products, everyday prices such as a twenty dollar monthly plan) is fine.
 
 HOOK CRAFT (what keeps viewers past the first 15 seconds)
-- Confirm the click, then open one question. Three beats in about 15 seconds: (1) the familiar thing, in the title's own terms, so the viewer knows they clicked the right video (first 3 seconds); (2) the turn: the gap between what they assume and what is true, the "wait, what?" moment (by 10 seconds); (3) the promise: what they will be able to do by the end. One subject, one question.
+- Confirm the click, then open one question. Three beats in about 15 seconds: (1) the familiar thing, in the title's own terms, so the viewer knows they clicked the right video (first 3 seconds); (2) the turn: the gap between what they assume and what is true, the "wait, what?" moment (by 10 seconds); (3) the last beat is the open question or the stake, not a promise of what they will learn. On a tutorial or how-to, that beat may name the result. One subject, one question.
 - It must FLOW when read aloud. Vary the sentence length: a longer setup, then a short punch of two to five words ("They cannot all win."). End each sentence on its strongest word. No list of three adjectives, no filler.
 - Do not lean on one word. Use a content word at most twice. After that, say "them", "it", "these", or build the sentence another way. (A hook that said "scores" four times in five sentences read as clumsy; the creator rewrote it.)
 - Clever, never corny: one sharp turn of logic, such as a reversal ("thirty numbers, three that matter"), a contrast of sizes, or a last line that answers the first. No puns, jokes, rhymes or metaphors.
@@ -120,11 +120,16 @@ def _length_clause(hook_words=None) -> str:
 # The creator's own hooks teach the generator (user 2026-12-02: "The hook is incredibly
 # important ... let's get this right moving forward"). The first ones: the benchmarks
 # hook the creator rewrote, and the draft it replaced.
+# The 2026-12-02 approved hook ended on "By the end, you will know...". The creator,
+# 2026-12-13: that payoff-promise line is cheesy unless the episode is a tutorial.
+# The approved hook now ends on the question. The draft in the edit still shows the
+# old ending, so the generator can see the line to cut. The draft also still says
+# "scores" four times; that repeat is what the repair call is tested against.
 SEED_EXAMPLES = {
     "approved": [
         "Every new AI launch comes with a chart of benchmarks. OpenAI, Google and Anthropic all publish these "
         "charts. One chart can list up to thirty of them. Most of them do not measure your work. So which ones "
-        "matter for you? By the end, you will know your three scores and how to read them.",
+        "matter for you?",
     ],
     "edits": [
         ("Every new AI launch comes with a chart of scores. OpenAI, Google and Anthropic all publish these charts. "
@@ -132,7 +137,7 @@ SEED_EXAMPLES = {
          "By the end, you will know your three scores and how to read them.",
          "Every new AI launch comes with a chart of benchmarks. OpenAI, Google and Anthropic all publish these "
          "charts. One chart can list up to thirty of them. Most of them do not measure your work. So which ones "
-         "matter for you? By the end, you will know your three scores and how to read them."),
+         "matter for you?"),
     ],
 }
 
@@ -149,15 +154,19 @@ def examples_block(examples: Optional[dict] = None) -> str:
     if not approved and not edits:
         return ""
     out = ["", "HOOKS THIS CREATOR WROTE OR APPROVED (match their plain voice, rhythm and flow; never copy their "
-           "topic or wording):"]
+           "topic or wording). Do not copy a last line that promises what the viewer will learn "
+           "(\"By the end, you will know...\"). Cut that line unless this episode is a tutorial or how-to. "
+           "End on the question or the stake:"]
     out += [f'- "{a}"' for a in approved]
     if edits:
-        out += ["", "WHAT THE CREATOR CHANGED (a draft, then the creator's version; learn what they fixed):"]
+        out += ["", "WHAT THE CREATOR CHANGED (a draft, then the version to match; the draft's "
+                "\"By the end, you will know\" line is the one to cut unless this episode is a tutorial):"]
         out += [f'- Draft: "{d}"\n  Creator: "{f}"' for d, f in edits]
     return "\n".join(out) + "\n"
 
 
-def system_prompt(before: bool = False, hook_words=None, examples: Optional[dict] = None) -> str:
+def system_prompt(before: bool = False, hook_words=None, examples: Optional[dict] = None,
+                  is_tutorial: bool = False) -> str:
     out = SYSTEM.replace("{examples}", examples_block(examples))
     # The channel's title rules (user 2026-12-02), from agent_instructions/channel_performance.toml.
     out = out.replace("\n- why: one short line on the angle.",
@@ -181,7 +190,8 @@ def system_prompt(before: bool = False, hook_words=None, examples: Optional[dict
     if clause:
         # The same opening rules the Process Script hook agent follows and the enforcer checks.
         out = out.replace("\nPLAIN SPEECH RULES for the hooks:",
-                          "\nTHE HOOK ENFORCER checks every hook against these opening rules: " + clause()
+                          "\nTHE HOOK ENFORCER checks every hook against these opening rules: "
+                          + clause(is_tutorial=is_tutorial)
                           + "\n\nPLAIN SPEECH RULES for the hooks:", 1)
     return out
 
@@ -213,9 +223,11 @@ def repeated_words(text: str, limit: int = 4) -> list:
     return [[shown[k], n] for k, n in sorted(counts.items(), key=lambda kv: -kv[1]) if n >= limit]
 
 
-REPAIR_PROMPT = """You edit opening hooks for a YouTube video. Each hook below leans on one word (listed). Rewrite each so no content word appears more than twice: use "them", "it", "these", or build the sentence another way. Keep its meaning, its facts, its angle and its length (within five words). Keep the same plain, spoken voice: no contractions, no dashes, no metaphors, no puns. It must flow when read aloud, with one short punchy sentence. Return the hooks in the same order."""
+REPAIR_PROMPT = """You edit opening hooks for a YouTube video. Each hook below leans on one word (listed). Rewrite each so no content word appears more than twice: use "them", "it", "these", or build the sentence another way. Keep its meaning, its facts, its angle and its length (within five words). Keep the same plain, spoken voice: no contractions, no dashes, no metaphors, no puns. It must flow when read aloud, with one short punchy sentence. Do not add "by the end", "you will know", "you will learn", or "stick around". Return the hooks in the same order."""
 REPAIR_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["hooks"],
                  "properties": {"hooks": {"type": "array", "items": {"type": "string"}}}}
+
+PAYOFF_REPAIR_PROMPT = """You edit opening hooks for a YouTube video that is not a tutorial. Each hook below promises what the viewer will learn ("by the end", "you will know", "you will learn", "stick around to find out", or similar). Rewrite each so that promise is gone. End on the open question or the tension itself (for example "So can you believe him?") or on a concrete stake. Keep the facts, the angle, and the length within five words. Keep the same plain, spoken voice: no contractions, no dashes, no metaphors, no puns. Return the hooks in the same order."""
 
 
 def repair_repeats(client, hooks: list, usage: Optional[dict] = None) -> list:
@@ -245,20 +257,51 @@ def repair_repeats(client, hooks: list, usage: Optional[dict] = None) -> list:
     return out
 
 
-def check_hook(text: str) -> Optional[dict]:
+def repair_payoff_promises(client, hooks: list, usage: Optional[dict] = None) -> list:
+    """One short Claude call that rewrites a non-tutorial hook ending on a payoff
+    promise. A rewrite that still has the phrase is not kept. A failed call keeps
+    the hooks, and the checker still flags them."""
+    bad = [i for i, h in enumerate(hooks) if channel_performance.payoff_promise_hits(h.get("text") or "")]
+    if not bad or client is None:
+        return hooks
+    rows = "\n".join(f'{n}. ({", ".join(channel_performance.payoff_promise_hits(hooks[i]["text"]))}) {hooks[i]["text"]}'
+                     for n, i in enumerate(bad, 1))
+    try:
+        msg = client.beta.messages.create(
+            model=MODEL, max_tokens=4000, system=PAYOFF_REPAIR_PROMPT, messages=[{"role": "user", "content": rows}],
+            output_config={"effort": "low", "format": {"type": "json_schema", "schema": REPAIR_SCHEMA}})
+        text = "".join(getattr(b, "text", "") for b in msg.content if getattr(b, "type", "") == "text")
+        fixed = [_voice_safe(x) if isinstance(x, str) else "" for x in json.loads(text).get("hooks") or []]
+        u = getattr(msg, "usage", None)
+        if usage is not None and u is not None:
+            for k in ("input_tokens", "output_tokens"):
+                usage[k] = usage.get(k, 0) + int(getattr(u, k, 0) or 0)
+    except Exception:
+        return hooks
+    out = [dict(h) for h in hooks]
+    for i, new in zip(bad, fixed):
+        if new and not channel_performance.payoff_promise_hits(new):
+            out[i]["text"] = new
+    return out
+
+
+def check_hook(text: str, *, is_tutorial: bool = False) -> Optional[dict]:
     """The enforcer's verdict on one hook, short enough for the picker: ok, proof
-    points found and needed, hedges, the channel name before the payoff, words."""
+    points found and needed, hedges, the channel name before the payoff, payoff
+    promises (empty on a tutorial), words."""
     check, _clause = _enforcer()
     if not check:
         return None
     try:
-        r = check(text, hook_words="pro")
+        r = check(text, hook_words="pro", is_tutorial=is_tutorial)
     except Exception:
         return None
     reps = repeated_words(text)
+    promises = list(r.get("payoff_promises") or [])
     return {"ok": bool(r.get("ok")) and not reps, "proof_points": len(r.get("proof_points") or []),
             "proof_points_needed": r.get("proof_points_needed"), "hedges": list(r.get("hedges") or [])[:4],
-            "logo_before_payoff": bool(r.get("logo_before_payoff")), "words": r.get("word_count"),
+            "logo_before_payoff": bool(r.get("logo_before_payoff")), "payoff_promises": promises,
+            "is_tutorial": bool(is_tutorial), "words": r.get("word_count"),
             "repeats": reps}
 
 
@@ -283,10 +326,15 @@ def _image(prompt: str) -> str:
 
 
 def make_options(client, script: str, title: str, brief: str = "", current: str = "",
-                 before: bool = False, hook_words=None, examples: Optional[dict] = None) -> dict:
+                 before: bool = False, hook_words=None, examples: Optional[dict] = None,
+                 is_tutorial=None, episode_format: str = "") -> dict:
     """{"hooks": [{angle, text, payoff, image, verify}], "titles": [{title, why}], "usage"}
     from one Claude call (structured output). before=True: from the title idea and
-    the brief, before the script is written (the writer then builds on the pick)."""
+    the brief, before the script is written (the writer then builds on the pick).
+    is_tutorial and episode_format follow episode_is_tutorial. A non-tutorial hook
+    that promises what the viewer will learn is rewritten once."""
+    tutorial = channel_performance.episode_is_tutorial(
+        is_tutorial=is_tutorial, format=episode_format, script=script, brief=brief, title=title)
     if before:
         user = (f"TITLE IDEA: {title or '(none)'}\n\n"
                 f"BRIEF:\n{(brief or '').strip()[:BRIEF_CHARS] or '(no brief: work from the title idea)'}")
@@ -297,7 +345,8 @@ def make_options(client, script: str, title: str, brief: str = "", current: str 
                 + (f"CURRENT HOOK:\n{current}\n\n" if current else "")
                 + f"SCRIPT:\n{(script or '')[:SCRIPT_CHARS]}")
     msg = client.beta.messages.create(
-        model=MODEL, max_tokens=16000, system=system_prompt(before, hook_words, examples), messages=[{"role": "user", "content": user}],
+        model=MODEL, max_tokens=16000, system=system_prompt(before, hook_words, examples, is_tutorial=tutorial),
+        messages=[{"role": "user", "content": user}],
         thinking={"type": "adaptive"},
         output_config={"effort": EFFORT, "format": {"type": "json_schema", "schema": SCHEMA}})
     if getattr(msg, "stop_reason", "") == "refusal":
@@ -313,7 +362,8 @@ def make_options(client, script: str, title: str, brief: str = "", current: str 
         if t and t.lower() not in seen:
             seen.add(t.lower())
             hooks.append({"angle": re.sub(r"\s+", " ", str(h.get("angle") or "")).strip()[:40],
-                          "text": t, "payoff": str(h.get("payoff") or "").strip()[:200], "check": check_hook(t),
+                          "text": t, "payoff": str(h.get("payoff") or "").strip()[:200],
+                          "check": check_hook(t, is_tutorial=tutorial),
                           "image": _image(h.get("image")),
                           "verify": [re.sub(r"\s+", " ", str(v)).strip()[:400] for v in (h.get("verify") or []) if str(v).strip()][:4]})
     titles, seen = [], set()
@@ -333,8 +383,10 @@ def make_options(client, script: str, title: str, brief: str = "", current: str 
     u = getattr(msg, "usage", None)
     usage = {k: int(getattr(u, k, 0) or 0) for k in ("input_tokens", "output_tokens")}
     hooks = repair_repeats(client, hooks[:HOOK_COUNT], usage)
+    if not tutorial:
+        hooks = repair_payoff_promises(client, hooks, usage)
     for h in hooks:
-        h["check"] = check_hook(h["text"])
+        h["check"] = check_hook(h["text"], is_tutorial=tutorial)
     return {"hooks": hooks[:HOOK_COUNT], "titles": titles[:TITLE_COUNT], "usage": usage}
 
 

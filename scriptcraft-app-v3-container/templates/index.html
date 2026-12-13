@@ -12935,6 +12935,7 @@ Thank you for watching!`;
             if (c.proof_points < (c.proof_points_needed || 2)) bits.push(c.proof_points + ' of ' + (c.proof_points_needed || 2) + ' proof points');
             if ((c.hedges || []).length) bits.push('hedges: ' + c.hedges.map(escapeHtml).join(', '));
             if (c.logo_before_payoff) bits.push('channel name before the payoff');
+            if ((c.payoff_promises || []).length) bits.push('payoff promise: ' + c.payoff_promises.map(escapeHtml).join(', '));
             (c.repeats || []).forEach(r => bits.push('“' + escapeHtml(r[0]) + '” ' + r[1] + ' times'));
             return '<div style="margin-top:4px; color:#fbbf24; font-size:0.82em;">⚠️ Hook rules: ' + bits.join(' · ') + '</div>';
         }
