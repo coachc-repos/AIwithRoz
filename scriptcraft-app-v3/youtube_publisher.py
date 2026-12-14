@@ -27,6 +27,7 @@ import logging
 import os
 import re
 import threading
+import time
 from dataclasses import dataclass, field, asdict
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -528,7 +529,34 @@ def has_client_secret() -> bool:
     return CLIENT_SECRET_PATH.exists()
 
 
+# A sign-in that nobody answers must not hold a job for ever (2026-12-14: a clip search sat on
+# "Searching YouTube…" for 47 minutes behind a sign-in window nobody saw).
+SIGN_IN_WAIT_SECONDS = 300
+_SIGN_IN_LOCK = threading.Lock()
+_SIGN_IN = {"since": 0.0, "url": ""}
+
+
+class SignInNeeded(RuntimeError):
+    """The channel's YouTube sign-in has expired and was not renewed."""
+
+
+def sign_in_waiting() -> float:
+    """Seconds a YouTube sign-in window has been waiting for the user (0 = none is open)."""
+    since = _SIGN_IN["since"]
+    return max(0.1, time.time() - since) if since else 0.0
+
+
+def sign_in_url() -> str:
+    """The Google page of the sign-in that is waiting ('' = none): a link for when no window came up."""
+    return _SIGN_IN["url"] if _SIGN_IN["since"] else ""
+
+
 def _load_credentials():
+    with _SIGN_IN_LOCK:                 # one sign-in window at a time; the next caller uses its token
+        return _load_credentials_locked()
+
+
+def _load_credentials_locked():
     libs = _import_google_libs()
     Credentials = libs["Credentials"]
     Request = libs["Request"]
@@ -563,18 +591,42 @@ def _load_credentials():
     flow = InstalledAppFlow.from_client_secrets_file(
         str(CLIENT_SECRET_PATH), SCOPES)
     # Opens the user's browser. Bind to an ephemeral port on localhost.
-    creds = flow.run_local_server(
-        port=0,
-        prompt="consent",
-        authorization_prompt_message=(
-            "Authorize the AI for Roz YouTube channel "
-            "(christian.thilmany@gmail.com) in the browser window that opened."
-        ),
-        success_message=(
-            "Authorization complete — you can close this tab and return to "
-            "ScriptCraft."
-        ),
-    )
+    import webbrowser
+    try:
+        webbrowser.get()
+    except webbrowser.Error:            # a server with no browser (the cloud app) cannot sign in here
+        raise SignInNeeded("The YouTube sign-in has expired, and this computer has no browser to sign in "
+                           "again. Sign in on the local app.")
+    _SIGN_IN["since"], _SIGN_IN["url"] = time.time(), ""
+    _auth_url = flow.authorization_url
+
+    def _keep_url(*a, **k):             # the page the browser is sent to, kept for a link in the app
+        out = _auth_url(*a, **k)
+        _SIGN_IN["url"] = str(out[0])
+        return out
+    flow.authorization_url = _keep_url
+    try:
+        creds = flow.run_local_server(
+            port=0,
+            prompt="consent",
+            timeout_seconds=SIGN_IN_WAIT_SECONDS,
+            authorization_prompt_message=(
+                "Authorize the AI for Roz YouTube channel "
+                "(christian.thilmany@gmail.com) in the browser window that opened."
+            ),
+            success_message=(
+                "Authorization complete — you can close this tab and return to "
+                "ScriptCraft."
+            ),
+        )
+    except Exception as e:
+        if "timed out" in str(e).lower():
+            raise SignInNeeded(f"The YouTube sign-in has expired. A browser window opened to sign in again, but "
+                               f"nobody did within {SIGN_IN_WAIT_SECONDS // 60} minutes. Start again and sign in "
+                               "in that window.") from e
+        raise
+    finally:
+        _SIGN_IN["since"], _SIGN_IN["url"] = 0.0, ""
     _save_credentials(creds)
     return creds
 

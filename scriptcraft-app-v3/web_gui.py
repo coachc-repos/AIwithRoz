@@ -14258,6 +14258,8 @@ def _xv_youtube_search(person: str, q: str, days: int, limit: int = 20) -> list:
             svc = yp._build_service()
             items = svc.search().list(**params).execute().get("items") or []
         except Exception as e:
+            if type(e).__name__ == "SignInNeeded":
+                raise RuntimeError(str(e))          # the expired sign-in, said plainly
             raise RuntimeError("YouTube search needs YouTube access: enable the YouTube Data API for the Google "
                                "key, or connect the channel in the YouTube tab. " + str(e)[:120])
     ids = [it["id"]["videoId"] for it in items if (it.get("id") or {}).get("videoId")]
@@ -14306,6 +14308,8 @@ def _yt_data(resource: str, params: dict) -> dict:
         svc = yp._build_service()
         return getattr(svc, resource)().list(**params).execute() or {}
     except Exception as e:
+        if type(e).__name__ == "SignInNeeded":
+            raise RuntimeError(str(e))              # the expired sign-in, said plainly
         raise RuntimeError("YouTube search needs YouTube access: enable the YouTube Data API for the Google "
                            "key, or connect the channel in the YouTube tab. " + str(e)[:120])
 
@@ -14730,7 +14734,22 @@ def explainer_interviews(pid):
         except Exception as e:  # noqa: BLE001 - shown on the tab; the list is shown unchecked
             vet_error = "Could not check the channels of this list on YouTube: " + str(e)[:160]
             logger.warning("⚠️ %s", vet_error)
-    return jsonify({"success": True, "interviews": {"job": _xi.job_status(p.dir), "result": result,
+    job = _xi.job_status(p.dir)
+    # A search that waits on the YouTube sign-in says so (2026-12-14: it sat on "Searching YouTube…"
+    # behind a sign-in window nobody saw).
+    if job and job.get("state") == "running":
+        try:
+            import youtube_publisher as _yp
+            waited = _yp.sign_in_waiting()
+            if waited:
+                left = max(0, int(_yp.SIGN_IN_WAIT_SECONDS - waited))
+                job = {**job, "sign_in_url": _yp.sign_in_url(),
+                       "message": "The YouTube sign-in has expired: sign in again in the browser window "
+                                  f"that opened ({left // 60}:{left % 60:02d} left). The search goes on "
+                                  "when you have."}
+        except Exception:  # noqa: BLE001 - the job's own message is shown
+            pass
+    return jsonify({"success": True, "interviews": {"job": job, "result": result,
                                                     "vet_error": vet_error, "min_subscribers": _xi.MIN_SUBSCRIBERS,
                                                     "defaults": _xi.DEFAULT_PEOPLE, "days": _xi.DEFAULT_DAYS,
                                                     "people_suggested": _xi.people_for(_xi.load_result(p.dir)),

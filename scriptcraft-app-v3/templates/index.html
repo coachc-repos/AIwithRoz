@@ -16357,7 +16357,7 @@ Thank you for watching!`;
                 + '<span style="color:#94a3b8;">🏷️ Topic</span><input id="xvIvTopic" class="xv-input" style="flex:1; min-width:240px;" value="' + _xvEsc(topic) + '" title="Optional. Claude reads the script for short search phrases (and the sources it cites); a topic typed here is searched first." placeholder="Optional: Claude picks search phrases from the script (e.g. AI benchmarks)"' + (running ? ' disabled' : '') + '>'
                 + '<button class="xv-btn primary" onclick="xvIvFind()"' + (running ? ' disabled' : '') + '>🔎 Find interview clips</button></div>'
                 + '<div id="xvIvMsg" style="margin-top:6px; color:' + (j.state === 'error' ? '#f87171' : '#94a3b8') + ';">'
-                + (running ? '⏳ ' + _xvEsc(j.message || 'Working…') : (j.state === 'error' ? '❌ ' + _xvEsc(j.error) : (j.state === 'done' ? '✅ ' + _xvEsc(j.message || '') : ''))) + '</div>';
+                + (running ? '⏳ ' + _xvEsc(j.message || 'Working…') + (j.sign_in_url ? ' <a href="' + _xvEsc(j.sign_in_url) + '" target="_blank" rel="noopener" style="color:#60a5fa; font-weight:600;">Open the YouTube sign-in</a>' : '') : (j.state === 'error' ? '❌ ' + _xvEsc(j.error) : (j.state === 'done' ? '✅ ' + _xvEsc(j.message || '') : ''))) + '</div>';
             // What was searched (user 2026-12-01): the script's phrases and sources, and a retry for refused transcripts.
             const used = [];
             if ((res.phrases || []).length) used.push('🏷️ ' + res.phrases.map(_xvEsc).join(' · '));
