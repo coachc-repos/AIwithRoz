@@ -345,6 +345,7 @@ DESIGN SYSTEM
 - Illustrated scenes: flat navy sky (the scene class), a few faint stars (small circles with data-loop="twinkle"), and the ground as one rect. Do not draw a house, building, car, tree, factory, data center, server, phone, chart monitor or power line out of boxes. Place the app's object instead, inside the scene svg:
   <svg class="sc" data-sc="house" data-depth="1" x="200" y="640" width="220" height="170" viewBox="0 0 220 170"><use href="#sc-house"/></svg>
   data-sc is one of: house, building, datacenter, car, tree, factory, server, phone, chart, powerline. Set that symbol's viewBox (house 220x170, building 190x240, datacenter 340x180, car 400x130, tree 140x170, factory 220x170, server 80x160, phone 82x168, chart 200x130, powerline 220x110) and size width/height to match. data-depth is 0.4 for something far, 1 for the middle, 1.6 or more for something close. The hook (before the first chapter card) should put more objects close to the camera. The app draws the flat or the detailed version. Logos inside scenes use <image data-logo>. A few short labels only.
+- THINGS IN A SCENE ARE REAL MODEL PICTURES (the creator, 2026-12-14: "the 2D chairs don't look like chairs -- the 2D scenes must have much more fidelity"). Every physical thing in an illustrated scene that is not one of the app's objects above (a person, a chair, a desk, a camera, a microphone, a podium, a TV, a document, a ballot box, a trophy, any device, tool, furniture or prop) is a picture of a 3D model, never something you draw from rectangles, circles and lines. Place it inside the scene svg as <image data-model="a video camera on a tripod with a ring light" x="420" y="520" width="240" height="420" data-anim="pop" data-at="..."/> (or in HTML as <img data-model="..." style="position:absolute; left:..px; top:..px; height:..px">). The picture stands on the bottom of its box, centred, whole, with nothing behind it; give the box the thing's rough proportions (a person about 1 wide to 2.6 tall, a camera on a tripod 1 to 2, a table 2 to 1) and a real size on the 1920x1080 frame (a person 420-560 px tall in the middle distance). data-model is the model's name: copy one EXACTLY from MODEL PICTURES THE APP HAS when one fits; when none fits, write a plain reusable name of ONE compact object as a prop maker would sell it ("an empty leather armchair", "a studio microphone on a boom arm"), the same name each time the thing returns, and the app has it made. A real person the narration names is "Full Name: how they look", copied exactly from the list when they are in it. Never write src or href. Do not draw a second, hand-made version of a thing beside its picture, and do not scatter the app's buildings in a scene that is not about buildings. What you still draw yourself: the sky, the ground, lines, arrows, dials, charts, speech bubbles, type and simple icons.
 - Topic pictures, not a generic street: draw the script's own things. A bot character stands ONLY for an AI agent or a bot (software that does a job for someone, or the video's own named bot); never use bots for AI in general, a model, compute, chips, data, a company or a benchmark (user, 2026-11-30). For those draw the thing itself, and vary the pictures from scene to scene: a model is a neural network or a chip; compute is chips, server racks, a data center; a score or a test is a chart with its numbers, a leaderboard, a test paper, a dial; a ranking is a podium; a win is a trophy or a medal; a trade-off is a balance scale; money is coins; users are people. When the script is about agents or bots, build the scene from bot characters instead of houses and cars. A bot is <svg class="sc sc-bot" data-sc="bot" data-shape="circle|squircle|blob|drop" width="140" height="140" viewBox="0 0 160 160" style="color:#a78bfa"><use href="#sc-bot-circle"/></svg> (the href matches the shape; color is one pastel: #a78bfa purple, #4c8dff blue, #5dbea3 teal, #6bcb77 green, #a07858 brown). Under it, a <div class="sc-pill">Label from the narration</div>. For a grid ("lots of bots"), several of these with data-anim="pop" and data-t="+0.3", "+0.5", "+0.7"... For a hub ("one rule for every bot"), a <div class="sc-message">the rule</div>, one bot, a <div class="sc-hub">Agent Tracker</div>, dotted <line stroke-dasharray="1 10" data-anim="draw"> connectors, and <svg ... data-anim="pop"><use href="#sc-check"/></svg> badges. Labels are the script's own names, not invented ones. Other topics can use the same idea for a product: a phone or chart object plus a sc-pill with the product name.
 - Quote slide: when the narration quotes a named person word for word (an interview, a post, a talk; often after a [QUOTE / RESOLVE] or [QUOTE CARD / RESOLVE] note), give that quote a slide of its own that starts on the words introducing it, with nothing else on it:
   <div class="quote-split"><div class="qs-media"><div class="photo-spot"></div></div><figure class="qs-quote"><blockquote data-at="first words of the quote">the exact quoted words</blockquote><figcaption>— Speaker, where it was said, Month Year</figcaption></figure></div>
@@ -9140,7 +9141,7 @@ class _Composer(HTMLParser):
             return
         if self.capture and tag == self.capture[0] and not closed:
             self.capture[1] += 1
-        if tag in _SKIP or (tag in ("img", "image") and not any(k == "data-logo" for k, _ in attrs)):
+        if tag in _SKIP or (tag in ("img", "image") and not any(k in ("data-logo", "data-model") for k, _ in attrs)):
             if tag in ("script", "iframe", "object"):
                 self.warn(f"removed <{tag}>")
             if not closed and tag not in _HTML_VOID:
@@ -9973,6 +9974,8 @@ def compile_composition(raw: str, timeline: Timeline, *, duration: float, plan: 
             order.append(key)
 
     used_logos: dict = {}
+    used_models: dict = {}          # 🖼 the model pictures the 2D scenes ask for: {key: {name, slides, has}}
+    model_uris: dict = {}
     used_ph: dict = {}
     slides_meta, out_html = [], []
     windows: list = []
@@ -10070,6 +10073,30 @@ def compile_composition(raw: str, timeline: Timeline, *, duration: float, plan: 
                 else:
                     attrs["href"] = uri
                     attrs.setdefault("preserveAspectRatio", "xMidYMid meet")
+            # 🖼 A thing in a 2D scene is a picture of its 3D model (user, 2026-12-14: "the 2D chairs don't look
+            # like chairs -- the 2D scenes must have much more fidelity"): data-model names a library model.
+            model = re.sub(r"\s+", " ", str(attrs.get("data-model") or "")).strip()[:160]
+            if model and tag in ("img", "image") and not logo:
+                attrs["data-model"] = model
+                import explainer_sprites as _sp
+                pic = _sp.picture(model)
+                rec = used_models.setdefault(_sp._m3d().key_of(model), {"name": model, "slides": [], "has": bool(pic)})
+                if _sid not in rec["slides"]:
+                    rec["slides"].append(_sid)
+                if pic:
+                    uri = model_uris.get(str(pic)) or data_uri(pic)
+                    model_uris[str(pic)] = uri
+                else:
+                    uri = _sp.placeholder_uri(model)
+                    attrs["data-model-missing"] = "1"
+                if tag == "img":
+                    attrs["src"] = uri
+                    if "sc-model" not in attrs.get("class", "").split():
+                        attrs["class"] = (attrs.get("class", "") + " sc-model").strip()
+                    attrs.setdefault("alt", "")
+                else:
+                    attrs["href"] = uri
+                    attrs.setdefault("preserveAspectRatio", "xMidYMax meet")      # (it stands on the bottom of its box)
             needs = [ph_key(n) for n in (attrs.get("data-needs") or "").split()]
             if needs and any((values.get(n) or {}).get("status") == "dropped" for n in needs):
                 attrs["style"] = ("display: none; " + attrs.get("style", "")).strip()
@@ -10198,7 +10225,7 @@ def compile_composition(raw: str, timeline: Timeline, *, duration: float, plan: 
         if not rec["insert"] and "[insert]" in (rec.get("default") or "").lower():
             rec["insert"] = True
     compiled = {"html": "\n".join(out_html), "slides": slides_meta, "warnings": warnings,
-                "logos": used_logos, "ph": used_ph, "duration": total, "start": first, "end": last,
+                "logos": used_logos, "models": used_models, "ph": used_ph, "duration": total, "start": first, "end": last,
                 "host_on": bool(host_on), "host_windows": windows, "host_sections": placed,
                 "comprehension": comp_on,
                 "sections": [sec_labels.get(k) or k for k in order]}
@@ -10709,6 +10736,15 @@ def _claude_stream(client, kwargs: dict, progress, cancel, on_start) -> dict:
     return {"text": text, "usage": usage, "stop_reason": msg.stop_reason}
 
 
+def _model_rows() -> str:
+    """The library's models a 2D scene can show, one name per line."""
+    try:
+        import explainer_sprites as _sp
+        return "\n".join(f"- {m['name']}" for m in _sp.catalog())
+    except Exception:  # noqa: BLE001 - the writer names new ones
+        return ""
+
+
 def _context_blocks(project: "Project", timeline: Timeline) -> list:
     """Script + timed transcript + logo files (+ the presenter still): the
     cached prefix of every call."""
@@ -10719,7 +10755,8 @@ def _context_blocks(project: "Project", timeline: Timeline) -> list:
         "SCRIPT (as written, production notes included)\n<script>\n" + project.read("script.txt") + "\n</script>\n\n"
         f"TIMED TRANSCRIPT (what the narration says; [seconds] at each sentence start; total {fmt_secs(timeline.duration)})\n"
         "<transcript>\n" + timeline.transcript() + "\n</transcript>\n\n"
-        "LOGO FILES THE USER HAS (data-logo key: brand, shape)\n" + ("\n".join(rows) or "- none yet") + "\n")
+        "LOGO FILES THE USER HAS (data-logo key: brand, shape)\n" + ("\n".join(rows) or "- none yet") + "\n\n"
+        "MODEL PICTURES THE APP HAS (data-model name, copied exactly)\n" + (_model_rows() or "- none yet") + "\n")
     blocks = []
     host = project.presenter()
     still = project.dir / "host" / "still.jpg"

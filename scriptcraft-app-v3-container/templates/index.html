@@ -16840,6 +16840,18 @@ Thank you for watching!`;
                     + ' onclick="xv3dModels()">🧍 Make ' + (people.length === 1 ? 'the figure' : 'the ' + people.length + ' figures') + '</button></div>';
                 return;
             }
+            // 🖼 Things the 2D scenes show as model pictures that the library has no model of yet (2026-12-14).
+            const things = ((_xv.state || {}).scenes3d || {}).things_missing || [];
+            if (!wait.length && things.length && !building) {
+                bar.style.display = 'block';
+                bar.innerHTML = '<div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">'
+                    + '<span style="flex:1; min-width:220px;">🖼 <b>' + things.length + (things.length === 1 ? ' thing' : ' things') + '</b> in the 2D scenes with no model yet: '
+                    + things.map(_xvEsc).join(', ') + '. An outline shows in its place.'
+                    + '<span style="display:block; color:#a8a29e; margin-top:2px;">Meshy makes each one once (about 30 credits and one Grok picture each, ' + (things.length * 30) + ' credits for these).</span></span>'
+                    + '<button class="xv-btn" type="button" style="background:#f59e0b; color:#111827; font-weight:700;"' + (busy ? ' disabled title="Something else is running for this video."' : '')
+                    + ' onclick="xv3dModels()">🖼 Make ' + (things.length === 1 ? 'the model' : 'the ' + things.length + ' models') + '</button></div>';
+                return;
+            }
             if (!wait.length || building) { bar.style.display = 'none'; return; }
             bar.style.display = 'block';
             bar.innerHTML = '<div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">'

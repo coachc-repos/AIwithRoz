@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import copy
 import json
 import re
 import time
@@ -73,6 +74,8 @@ KINDS = {
     "trophy": "a gold trophy (a win; text: an engraving on its plate, 1 or 2 words, or empty)",
     "shield": "a shield (security, safety)",
     "network": "a neural network: glowing nodes in layers joined by lines (an AI model, training, 'the AI'; not a bot)",
+    "weights": "an AI model's weights: a dark panel of rows of numbers with a small neural network on it (model weights, "
+               "parameters, a trained model's file, what a lab guards or a rival would copy; text: empty)",
     "podium": "a winners' podium, 2-1-3 (a ranking; text: the names first to third, separated by commas)",
     "scoreboard": "a leaderboard on legs (text: 'name score' pairs best first, separated by commas, 2 to 5; only real numbers)",
     "gauge": "a dial with a needle (speed, a level, a score out of 100; text: the reading, e.g. '78%')",
@@ -757,6 +760,8 @@ def summary(project, n: Optional[int] = None) -> dict:
             "undo": undo_info(project),
             # The people in the built scenes whose own model is not made yet (a stand-in shows).
             "people_missing": people_missing(project),
+            # 🖼 The things the 2D scenes show as model pictures that the library has no model of yet.
+            "things_missing": things_missing(project),
             # When a description last changed (an edit keeps the counts): the preview reloads on it.
             "stamp": round(max([float((project.data.get("scenes3d") or {}).get(k, {}).get("made") or 0)
                                 for k in status] + [float(project.data.get("scenes3d_models_at") or 0)]), 3)}
@@ -779,6 +784,55 @@ def people_missing(project) -> list:
             if not _m3d().person_ok(got):
                 out.append(_m3d().person_parts(name)[0] or name)
     return out
+
+
+def set_thing(project, sid: str, key: str, fields: Optional[dict] = None, add: Optional[list] = None) -> dict:
+    """Change one thing of a built 3D scene by hand, with no Claude call (user, 2026-12-14, of a hard
+    drive that should be the model's weights and a clipboard that should be a check or a cross):
+    `fields` (kind, text, label, color, size) go on the thing `key`; each of `add` is one more thing
+    ({key, kind, ...}; a place left out is beside `key`). One undo step (↺ Undo 3D edit)."""
+    allowed = ("kind", "text", "label", "color", "size", "logo", "screen")
+    with project.lock:
+        store = project.data.get("scenes3d") or {}
+        old = store.get(sid)
+        if not isinstance(old, dict) or not isinstance(old.get("spec"), dict):
+            raise ValueError("That scene has no 3D scene.")
+        spec = copy.deepcopy(old["spec"])
+        objs = spec.get("objects") or []
+        o = next((x for x in objs if x.get("key") == key), None)
+        if o is None:
+            raise ValueError("That scene has no such thing.")
+        for k, v in (fields or {}).items():
+            if k in allowed:
+                o[k] = v
+        for i, extra in enumerate(add or []):
+            if not isinstance(extra, dict) or len(objs) >= MAX_OBJECTS:
+                continue
+            new = {**o, "moves": [], **{k: v for k, v in extra.items() if k in allowed + ("key", "x", "z", "lift", "turn")}}
+            new.setdefault("key", f"{key}{i + 2}")
+            if "x" not in extra:
+                new["x"] = float(o.get("x") or 0) + 0.95 * (i + 1)
+            objs.append(new)
+        spec["objects"] = objs
+        spec = clean_spec(spec)
+        if o.get("kind") not in KINDS:
+            raise ValueError("Unknown kind of thing.")
+        stamp = time.time()
+        store[sid] = {**old, "spec": spec, "made": stamp, "edit": stamp, "edited": "by hand"}
+        project.data["scenes3d"] = store
+        project.data["scenes3d_undo"] = {"at": stamp, "notes": f"{sid}: {key} changed by hand", "was": {sid: old}}
+    project.save()
+    return {"scene": sid, "things": [x.get("key") for x in spec["objects"]]}
+
+
+def things_missing(project) -> list:
+    """The model pictures this video's 2D scenes ask for that the library has no model of: their
+    names, each once (an outline shows until Meshy makes each one)."""
+    try:
+        models = (project.compile().get("models") or {}) if project.data.get("current") else {}
+    except Exception:  # noqa: BLE001
+        return []
+    return [m["name"] for m in models.values() if not m.get("has")]
 
 
 def swap_model(project, old: str, new: str, ids: Optional[list] = None) -> dict:
@@ -818,9 +872,14 @@ def make_models(project, client, cancel=None, status: Callable = lambda *a, **k:
     mw = _xv().project_look(project) == MODEL_WORLD
     specs = [typeset(rec["spec"]) if mw else rec["spec"]
              for rec in (project.data.get("scenes3d") or {}).values() if isinstance(rec, dict) and rec.get("spec")]
+    # 🖼 and the things the 2D scenes show as model pictures
+    flat = things_missing(project)
+    if flat:
+        specs = specs + [{"kicker": "", "title": "", "objects": [{"kind": "model", "text": n} for n in flat]}]
     res = _build_models(project, client, specs, status, log, cancel)
     with project.lock:
         project.data["scenes3d_models_at"] = time.time()          # (the preview reloads: see summary()["stamp"])
+    project._compiled = None                                       # (the 2D scenes take their new pictures)
     project.save()
     left = people_missing(project)
     msg = (f"{len(res.get('made') or [])} 3D model(s) made: {', '.join(res.get('made') or [])[:200]}." if res.get("made")
@@ -1224,7 +1283,9 @@ _FOLLOW_MODEL_WORLD = ("Sections that follow each other in the same place are be
                        "last one.")
 
 _MODEL_WORLD = """MODEL WORLD (this video's look): EVERY PHYSICAL THING IS A MODEL
-- Every object that is a thing (a device, a vehicle, a building, furniture, a person, a robot, money, a document) is kind model, with text naming exactly that thing. No kit stand-ins next to them: kit kinds are only for graphics (plate for a number, sign, chart, scoreboard, gauge, arrow_up, arrow_down, check, cross, question, star, bubble, brand, picture, network, cloud, pin).
+- Every object that is a thing (a device, a vehicle, a building, furniture, a person, a robot, money, a document) is kind model, with text naming exactly that thing. No kit stand-ins next to them: kit kinds are only for graphics (plate for a number, sign, chart, scoreboard, gauge, arrow_up, arrow_down, check, cross, question, star, bubble, brand, picture, network, weights, cloud, pin).
+- AN OUTCOME IS A MARK, NOT AN OBJECT (user, 2026-12-14, of "Pass or fail?" shown as a clipboard: "this 3D object should be a green check or red X graphic"). Pass or fail, yes or no, allowed or blocked, true or false, kept or broken, approved or refused: kind check (green) for the good outcome and kind cross (red) for the bad one, large; an open question between the two is a check and a cross side by side (label on one, "" on the other). Never a clipboard, a form, a stamp or a box for an outcome.
+- SOFTWARE AND DATA ARE NOT HARDWARE (user, 2026-12-14, of "Model weights" shown as a hard drive: "model weights should be something like AI and numbers"). Model weights, parameters, a trained model, a checkpoint or "the model's file" is kind weights (the panel of numbers), never a hard drive, a USB stick, a disk, a server or a box. An AI model or "the AI" is kind network. Code is a laptop or a monitor whose screen shows </>.
 - A THING MUST MAKE SENSE WITHOUT ITS LABEL (user, 2026-12-11, of a blank white box that stood for "who qualifies" and for "your verdict": "this object does not make sense"). A model is a thing the narration names, or the plain everyday object a viewer links to that idea at once: a rule or who qualifies = a clipboard with a checklist or a rule book; a verdict or a judgement = a balance scale or a gavel; a question with no thing = only the sign and the question mark, no model. No loose symbol for an abstract idea (a ballot box when nobody votes, a box, a crate, a parcel, a pedestal). Never a clear, glass, acrylic, transparent or plain white thing: it is made as a blank white block. Say the thing's real colours and material in its text (wood, brass, steel, red, blue).
 - Each model is ONE compact object, as a prop maker would sell it: "a server rack with blinking blue lights", not "a server room"; "a desk calendar", not "an office". Build a bigger place from several models (three server racks in a row is a data center aisle).
 - People are models too. A person with no name is generic ("a researcher in a white lab coat", "a man in a suit at a podium"). A real person the narration names (a CEO, a researcher, an author) is a model of THAT person: text = "Full Name: how they look", with the features people know them by (hair, glasses, beard, build, what they usually wear), for example "Dario Amodei: a man in his forties with short curly dark brown hair and round glasses, in a navy cardigan over a white T-shirt"; label = their name. Use exactly the same text every time that person appears. Never a building, a logo, a desk or a generic suit for a named person.
@@ -1289,7 +1350,7 @@ THE SCRIPT'S OWN THINGS (user, 2026-12-02: "I want more customized 3D objects be
 
 THE RIGHT THINGS (user, 2026-11-30: too many bots, be more creative)
 - A bot stands only for an AI agent or a bot: software that does a job for someone, or the video's own named bot. Never use a bot for AI in general, a model, compute, chips, data, a company, a benchmark or a person. If the slide's drawing has bots for something else, replace them with the thing itself.
-- Show the thing itself, in a fitting kit object: an AI model or "the AI" is a network (or a chip, a lightbulb for an idea); compute, GPUs and training are chip, server and datacenter; a score, a test or a benchmark is a chart with its numbers, a scoreboard, a document (the test paper) or a gauge; a ranking is a podium, a ladder or a scoreboard; winning is a trophy or a medal; accuracy is a target; a trade-off is a scale; a hard goal is a mountain or a flag; speed is a gauge or a clock; money is coins, cash or a bank; users and teams are person and crowd; research is magnifier and document; a launch is a rocket; growth or a drop is a chart or an arrow.
+- Show the thing itself, in a fitting kit object: an AI model or "the AI" is a network (or a chip, a lightbulb for an idea); model weights or parameters are weights (never a hard drive or a box); compute, GPUs and training are chip, server and datacenter; a score, a test or a benchmark is a chart with its numbers, a scoreboard, a document (the test paper) or a gauge; a ranking is a podium, a ladder or a scoreboard; winning is a trophy or a medal; accuracy is a target; a trade-off is a scale; a hard goal is a mountain or a flag; speed is a gauge or a clock; money is coins, cash or a bank; users and teams are person and crowd; research is magnifier and document; a launch is a rocket; growth or a drop is a chart or an arrow.
 - Be inventive with the kit: build a small metaphor from several objects (a race of cars for a leaderboard, a ladder with people on its rungs, a scale with coins on one side and a clock on the other, a mountain with a flag and a crowd at its foot). Vary: do not give two scenes in a row the same hero kind, and use many different kinds across the video.
 
 {_STORY}

@@ -2441,7 +2441,7 @@
         // For the checks: what the page shows now.
         window.__s3dArticle = { t: t, top: !!top, drawn: made.marks.map(function (k) { return k.m.visible ? k.drawn : 0; }) };
     }
-    var MW_PRINT = { sheet: 1, newspaper: 1, calendar: 1, whiteboard: 1, chart: 1, scoreboard: 1, article: 1 };   // printed and drawn things read as things
+    var MW_PRINT = { sheet: 1, newspaper: 1, calendar: 1, whiteboard: 1, chart: 1, scoreboard: 1, article: 1, weights: 1 };   // printed and drawn things read as things
     var MW_EL = 0.56;                            // the camera looks down on the plate: things in depth fill the frame
     // The places are furniture in a room (user, 2026-12-04: "If this is going to be a desk, it should have
     // like an edge or a shadow or a chair that kind of moves by, or legs of the desk itself, or some
@@ -4406,7 +4406,22 @@
                 if (mm) return mm;
             }
             if (o.model && o.model.parts && o.model.parts.length) return buildModel(o.model);
-            return KIT.box(o, seed);
+            return KIT.pending(o, seed);
+        },
+        // A thing whose model is not made yet (user, 2026-12-14, of two cardboard crates labelled "Anthropic
+        // HQ" and "Hunger striker" while a build was still making its models: "why are these 3D objects
+        // boxes???"). A crate reads as the thing itself; this reads as a place kept for it: a low pale
+        // base with a see-through outline of a block over it.
+        pending: function () {
+            var g = new T.Group();
+            addMesh(new T.CylinderGeometry(0.46, 0.5, 0.06, 36), mat(0xdfe3ea, 0.8), 0, 0.03, 0, g);
+            var ghost = new T.MeshStandardMaterial({ color: srgb(0xc9d3e3), roughness: 0.9, transparent: true, opacity: 0.22, depthWrite: false });
+            var body = addMesh(new T.BoxGeometry(0.62, 0.9, 0.62), ghost, 0, 0.53, 0, g);
+            body.castShadow = false;
+            var edges = new T.LineSegments(new T.EdgesGeometry(body.geometry), new T.LineBasicMaterial({ color: srgb(0x8fa0ba), transparent: true, opacity: 0.7 }));
+            edges.position.copy(body.position);
+            g.add(edges);
+            return { g: g, pending: true };
         },
         // A stat plate (user 2026-12-02, after JoshSullivanSpace's "10 PLANNED PADS"): a dark
         // slab on two short legs, a big number over a small caption ("125,000 | ACRES").
@@ -4732,6 +4747,42 @@
             d.rotation.x = Math.PI / 2;
             clearPlate(0.46, 0.46, boardTex(o.text || '★', '', '#7a4b12', 256, 256, o.text ? 72 : 150), 0, 0.85, 0.036, g, true);
             box(0.06, 0.6, 0.06, 0x64748b, 0, 0.3, -0.1, g);
+            return { g: g };
+        },
+        // An AI model's weights (user, 2026-12-14, of "Model weights" shown as a hard drive: "model weights
+        // should be something like AI and numbers"): a dark panel on legs, rows of numbers on it (a few of
+        // them lit), and a small neural network drawn at its left.
+        weights: function (o) {
+            var g = new T.Group(), col = '#' + new T.Color(hexOr(o.color, 0x4c8dff)).getHexString();
+            [-0.85, 0.85].forEach(function (x) { cyl(0.035, 0.035, 0.9, 0x475569, x, 0.45, 0, g, 8); });
+            box(2.1, 1.3, 0.1, 0x111827, 0, 1.4, 0, g);
+            var rnd = seeded(7331);
+            var tex = texCanvas(840, 520, function (c, W, H) {
+                c.fillStyle = '#0b1220'; c.fillRect(0, 0, W, H);
+                // the network, at the left
+                var layers = [3, 4, 2], pts = [];
+                layers.forEach(function (n, li) {
+                    var colP = [];
+                    for (var k = 0; k < n; k++) colP.push([70 + li * 95, H / 2 + (k - (n - 1) / 2) * 92]);
+                    pts.push(colP);
+                });
+                c.strokeStyle = 'rgba(148,163,184,0.5)'; c.lineWidth = 2;
+                for (var li = 0; li + 1 < pts.length; li++) pts[li].forEach(function (a) {
+                    pts[li + 1].forEach(function (b) { c.beginPath(); c.moveTo(a[0], a[1]); c.lineTo(b[0], b[1]); c.stroke(); });
+                });
+                pts.forEach(function (colP) { colP.forEach(function (p) {
+                    c.fillStyle = col; c.beginPath(); c.arc(p[0], p[1], 17, 0, Math.PI * 2); c.fill();
+                }); });
+                // the numbers, in rows
+                c.font = '600 34px ui-monospace, Menlo, Consolas, monospace';
+                c.textAlign = 'right'; c.textBaseline = 'middle';
+                for (var r = 0; r < 8; r++) for (var q = 0; q < 3; q++) {
+                    var v = (rnd() * 2 - 1), lit = rnd() < 0.16;
+                    c.fillStyle = lit ? '#f5b83d' : (v < 0 ? '#7c8aa3' : '#cbd5e1');
+                    c.fillText((v < 0 ? '-' : '') + Math.abs(v).toFixed(3), 490 + q * 160, 52 + r * 60);
+                }
+            });
+            plate(2.0, 1.2, tex, 0, 1.4, 0.052, g);
             return { g: g };
         },
         network: function (o) {
@@ -5137,9 +5188,10 @@
                 var fan = kid.beside || kid.onMap ? 0 : list.length > 1 ? (k - (list.length - 1) / 2) * 0.62 : 0;
                 kid.items.forEach(function (it) {
                     var q = spotOf(th, it.d);
-                    put(it, q.x + kid.off[0] + fan, q.z + kid.off[1] + (kid.beside ? k * 0.5 : 0),
-                        // (one above the other, a whole one apart: a logo coin does not sit half over the one under it)
-                        kid.lift != null && kid.beside ? kid.lift + k * Math.max(0.75, 2.1 * (kid.r || 0)) : kid.lift);
+                    // Several beside one thing stand in a row, a whole one apart, at one height (user, 2026-12-14,
+                    // of two logo coins and a network over one camera: things stacked on one spot). They were put
+                    // one above the other and half a step back, and from the camera's side they covered each other.
+                    put(it, q.x + kid.off[0] + fan + (kid.beside ? k * Math.max(1.0, 2.3 * (kid.r || 0)) : 0), q.z + kid.off[1], kid.lift);
                 });
             });
             var q0 = spotOf(th, th.root.d);
