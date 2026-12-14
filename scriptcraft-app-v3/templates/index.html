@@ -16804,7 +16804,7 @@ Thank you for watching!`;
             if (!d.success) { _xvStatus('❌ ' + _xvEsc(d.error || 'Could not save the 3D choice.'), '#f87171'); return; }
             const st = ((d.scenes3d || {}).ids || {})[slide];
             if (pick === 'scene' && st !== 'built' && !d.building) {
-                _xvStatus('🧊 ' + _xvEsc(slide) + ' is set to 3D. Set any other scenes you want, then press ▶ Go above the scene list.', '#fbbf24');
+                _xvStatus('🧊 ' + _xvEsc(slide) + ' is set to 3D. Set any other scenes you want, then press ▶ Go at the top of this panel.', '#fbbf24');
             } else if (d.building) {
                 _xv.watch3d = true;
                 _xvStatus('<span class="xv-spin"></span>🧊 Claude is building ' + _xvEsc(slide) + ' as a 3D scene. The preview shows it when it is done.', '#fbbf24');
@@ -17280,8 +17280,17 @@ Thank you for watching!`;
             const el = document.getElementById('xvSlideList'), head = document.getElementById('xvSceneHead');
             const look = document.getElementById('xvLookBox'), go = document.getElementById('xv3dGo');
             const props = !_xv.sceneList;
-            if (props) { if (look && el.nextElementSibling !== look) look.parentNode.insertBefore(el, look); }
-            else if (go && el.previousElementSibling !== go) go.parentNode.insertBefore(el, go.nextSibling);
+            // The ▶ Go bar (scenes set to 3D, not built yet) is right over the scene in both views (user, 2026-12-14:
+            // "make sure I can click generate 3D scenes when in single scene view on the right panel"). In the one
+            // scene view it stayed far down the panel, where the long list used to be.
+            const books = document.getElementById('xvBookends');
+            if (props) {
+                if (look && el.nextElementSibling !== look) look.parentNode.insertBefore(el, look);
+                if (go && el.previousElementSibling !== go) el.parentNode.insertBefore(go, el);
+            } else {
+                if (go && books && books.nextElementSibling !== go) books.parentNode.insertBefore(go, books.nextSibling);
+                if (go && el.previousElementSibling !== go) go.parentNode.insertBefore(el, go.nextSibling);
+            }
             el.classList.toggle('props', props);
             if (!list.length) { if (head) head.innerHTML = ''; el.innerHTML = '<div style="font-size:0.8em; color:#64748b;">No slides yet.</div>'; return; }
             const sel = _xvSceneSel(list), i = list.indexOf(sel);
