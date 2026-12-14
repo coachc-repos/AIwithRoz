@@ -556,9 +556,10 @@ def check_bookends(xv) -> None:
     assert ids[-1] == xv.END_ID
     intro_slide = compiled["slides"][2]
     body = next(s for s in compiled["slides"] if s["id"] == "body")
-    assert abs(intro_slide["t0"] - 7.0) < 0.01 and abs(intro_slide["t1"] - 9.5) < 0.01
-    assert abs(body["t0"] - (8.5 + 2.5)) < 0.01  # narration resumes after the intro
-    assert 'data-t="11.500"' in compiled["html"]  # 9.000 + 2.5
+    ib = xv.INTRO_BEAT_IN                # the breath before the intro (2026-12-14)
+    assert abs(intro_slide["t0"] - (7.0 + ib)) < 0.01 and abs(intro_slide["t1"] - (9.5 + ib)) < 0.01
+    assert abs(body["t0"] - (8.5 + 2.5 + ib)) < 0.01  # narration resumes after the intro
+    assert f'data-t="{9.0 + 2.5 + ib:.3f}"' in compiled["html"]
     clock = compiled["clock"]
     covered = clock["narr_covered"]
     assert covered[0][0] == 0.0 and abs(covered[-1][1] - 14.0) < 0.01
@@ -568,7 +569,7 @@ def check_bookends(xv) -> None:
         assert abs(a - cursor) < 0.02
         cursor = b
     assert abs(cursor - 14.0) < 0.02
-    assert abs(clock["total"] - (14.0 + 2.5 + 2.0)) < 0.05
+    assert abs(clock["total"] - (14.0 + ib + 2.5 + 2.0)) < 0.05
     # Trim round-trip: the scrubber stores the same numbers the clip cutter uses.
     start, stop = xv.clamp_trim(1.25, 6.5, 10)
     text_a, text_b = xv.format_trim(start), xv.format_trim(stop)

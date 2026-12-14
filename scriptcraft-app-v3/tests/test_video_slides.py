@@ -135,10 +135,18 @@ def check_bookends() -> None:
     out2 = xv.apply_bookends(comp2, intro={"source": "custom", "file": "/tmp/i.mp4", "seconds": 2.0}, after="s01",
                              inserts=[{"id": "vi_aaaaaa", "after": "s01", "dur": 4.0}])
     assert [s["id"] for s in out2["slides"]] == ["s01", xv.INTRO_ID, "vi_aaaaaa", "s02"]
-    assert out2["slides"][0]["t1"] == out2["slides"][1]["t0"] == round(s1["t1"], 3)
+    # A breath before the intro (user, 2026-12-14: "a slightly longer pause right before the intro video is
+    # added after the hook"): the slide before it stays up through it, with no sound; the clip plays after it.
+    ib = xv.INTRO_BEAT_IN
+    assert ib == 0.5
+    assert out2["slides"][0]["t1"] == out2["slides"][1]["t0"] == round(s1["t1"] + ib, 3)
+    assert out2["clock"]["intro"] == {"wall0": round(s1["t1"] + ib, 3), "wall1": round(s1["t1"] + ib + 2.0, 3), "dur": 2.0}
     assert out2["slides"][2]["t0"] == out2["slides"][1]["t1"] and out2["slides"][3]["t0"] == out2["slides"][2]["t1"]
-    assert abs(out2["slides"][3]["t0"] - (s2["t0"] + 6 + bo)) < 1e-6
-    assert len(out2["clock"]["gaps"]) == 2 and abs(out2["clock"]["gap_dur"] - (6.0 + bo)) < 1e-6
+    assert abs(out2["slides"][3]["t0"] - (s2["t0"] + ib + 6 + bo)) < 1e-6
+    assert len(out2["clock"]["gaps"]) == 2 and abs(out2["clock"]["gap_dur"] - (ib + 6.0 + bo)) < 1e-6
+    # (the narration stops at the slide's last word and goes on after the clip: none of it plays in the breath)
+    n = [x for x in out2["clock"]["pieces"] if x["kind"] == "narr"]
+    assert n[0]["narr1"] == n[1]["narr0"] == round(s1["t1"], 3) and abs(n[1]["wall0"] - (s1["t1"] + ib + 6 + bo)) < 1e-6
     # The beats can be turned off: the old timing.
     comp3 = json.loads(json.dumps(p.compile()))
     out3 = xv.apply_bookends(comp3, inserts=[{"id": "vi_aaaaaa", "after": "s01", "dur": 4.0}], beat_in=0, beat_out=0)

@@ -1736,6 +1736,7 @@
                              suffix: e.dataset.suffix !== undefined ? e.dataset.suffix : (m ? txt.slice(m.index + m[0].length) : ''),
                              comma: e.dataset.comma === '1' || (m && m[0].indexOf(',') >= 0) };
             }
+            quickItem(s, el, it);
             s.items.push(it);
         });
         var typed = s.items.filter(function (x) { return x.main === 'type'; });
@@ -1746,6 +1747,23 @@
             if (keys.length) s.cams.push({ e: c, keys: keys });
         });
         markLive(s);
+    }
+
+    // The opening plays fast (user, 2026-12-14: "during the hook the animations of each slide can't even
+    // finish before the next slide is showing - animation NEED to be faster during the hook phase"). A reveal
+    // took its usual 0.5-1.2 s on a card that is up for two seconds, and one cued late was cut off by the
+    // next card. On a slide of the opening (data-beat="hook") a reveal takes at most 0.4 s; on any slide
+    // shorter than 3 s it takes at most a fifth of the slide, and starts early enough to be still for the
+    // last third of it. (A zoom runs the whole slide and typing has its own pace: both keep theirs.)
+    function quickItem(s, el, it) {
+        var len = s.t1 - s.t0, hook = el.dataset.beat === 'hook', short = len < 3.0;
+        if ((!hook && !short) || it.main === 'zoom' || it.main === 'type' || !it.main) return;
+        var cap = short ? Math.max(0.18, Math.min(0.4, len * 0.2)) : 0.4;
+        if (it.dur > cap) it.dur = cap;
+        if (short) {
+            var latest = s.t0 + len * 0.66 - it.dur;
+            if (it.t > latest) it.t = Math.max(s.t0 + 0.06, latest);
+        }
     }
 
     function ringFor(s, it) {

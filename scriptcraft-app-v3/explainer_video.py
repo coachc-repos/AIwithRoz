@@ -5899,9 +5899,14 @@ def apply_bookends(compiled: dict, *, intro: Optional[dict] = None, end: Optiona
         # (nothing is said before a video at the very beginning: no beat of silence before it)
         h["beat_in"] = round(min(b_in, INSERT_SLIDE_BEAT_IN) if new else b_in, 3) if inner and first and h["k"] >= 0 else 0.0
         h["beat_out"] = round(min(b_out, INSERT_SLIDE_BEAT_OUT) if new else b_out, 3) if inner and last else 0.0
+        if h["kind"] == "intro" and h["k"] >= 0 and first:
+            # A breath between the hook and the intro (user, 2026-12-14: "a slightly longer pause right before
+            # the intro video is added after the hook"): the hook's last picture holds, with no sound.
+            h["beat_in"] = INTRO_BEAT_IN
         h["total"] = round(h["dur"] + h["beat_in"] + h["beat_out"], 3)
+    intro_total = next((h["total"] for h in holds if h["kind"] == "intro"), intro_dur)
     hook_end = next((h["cut"] for h in holds if h["kind"] == "intro"), float(real[anchor]["t1"]))
-    clock = narration_clock(narr_end, hook_end=hook_end if intro_dur else 0.0, intro_dur=intro_dur,
+    clock = narration_clock(narr_end, hook_end=hook_end if intro_dur else 0.0, intro_dur=intro_total,
                             end_dur=0.0, tail=0.0,
                             gaps=[{"kind": h["kind"] if h["kind"] == "credibility" else "video",
                                    "id": h["id"], "at": h["cut"], "dur": h["total"]}
@@ -5950,7 +5955,8 @@ def apply_bookends(compiled: dict, *, intro: Optional[dict] = None, end: Optiona
     for k in sorted({h["k"] for h in holds}):
         at_k = [h for h in holds if h["k"] == k]
         if k >= 0:
-            t1 = round(win[at_k[0]["id"]]["wall0"], 3)
+            # (the slide before the intro stays up through the breath before it)
+            t1 = round(win[at_k[0]["id"]]["wall0"] + (at_k[0]["beat_in"] if at_k[0]["kind"] == "intro" else 0.0), 3)
             real[k]["t1"] = t1
             html = _set_section_time(html, ids[k], "data-t1", t1)
         if k + 1 < len(real):
@@ -5991,7 +5997,7 @@ def apply_bookends(compiled: dict, *, intro: Optional[dict] = None, end: Optiona
     def hold_slide(h: dict) -> dict:
         """The slide of a hold (a bookend, a video slide, a new slide), in its window."""
         g = win[h["id"]]
-        syn = _synthetic(h["kind"], g["wall0"], g["wall1"], h["label"],
+        syn = _synthetic(h["kind"], g["wall0"] + (h["beat_in"] if h["kind"] == "intro" else 0.0), g["wall1"], h["label"],
                          sid=h["id"] if h["kind"] in ("video", "credibility") else "")
         if h["kind"] == "video":
             syn["lead"], syn["trail"] = h["beat_in"], h["beat_out"]
@@ -6133,6 +6139,7 @@ INSERT_HOST_BASE = 1.0e6
 INSERT_HOST_STEP = 1.0e4
 INSERT_PLACE = "center-large"
 INSERT_TAIL = 0.35          # the picture holds this long after a talk track ends
+INTRO_BEAT_IN = 0.5         # silence after the hook's last word, before the intro clip starts
 INSERT_BEAT_IN = 0.5        # silence after the slide's last word, before a video slide starts
 INSERT_BEAT_OUT = 0.5       # and after it, before the narration goes on
 SPEECH_CUT_PAD = 0.08       # the narration stops this long after a slide's last word ends

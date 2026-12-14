@@ -2681,10 +2681,14 @@
             }
         }
         if (setting === 'studio') {
-            // A seamless backdrop behind: a curved paper sweep.
-            var wall = setMesh(new T.CylinderGeometry(5.0, 5.0, 4.6, 48, 1, true, Math.PI * 0.62, Math.PI * 0.76), '#e6e2da', 0.95);
+            // A seamless backdrop behind: a paper sweep with a slight curve, along the BACK of the plate only
+            // (user, 2026-12-14: "the 3D render background is overlapping the pathway"). The sweep was a
+            // half-round of radius 5 whose two ends came forward to the middle of the plate, across the path
+            // that now runs from place to place. Its ends stay 0.8 in front of its middle, behind everything.
+            var SWEEP_R = 14, sweepHalf = Math.asin(Math.min(0.99, (PLATE_W / 2) / SWEEP_R));
+            var wall = setMesh(new T.CylinderGeometry(SWEEP_R, SWEEP_R, 4.6, 48, 1, true, Math.PI - sweepHalf, 2 * sweepHalf), '#e6e2da', 0.95);
             wall.material.side = T.DoubleSide;
-            wall.position.set(0, 2.3, 1.85);
+            wall.position.set(0, 2.3, -PLATE_D / 2 + 0.05 + SWEEP_R);
             wall.scale.x = PW / PLATE_W;
             g.add(wall);
         } else if (setting === 'lab') {
@@ -5367,7 +5371,25 @@
         if (it.pop0 != null) return it.pop0;
         var h = it;
         while (h.prev) h = h.prev;
-        return (it.pop0 = h.popT != null ? h.popT : h.t);
+        return (it.pop0 = quickPop(h, h.popT != null ? h.popT : h.t));
+    }
+    // A short beat (a 1.5-3 s scene of the opening) plays its things quickly (user, 2026-12-14: "during the
+    // hook the animations of each slide can't even finish before the next slide is showing - animation NEED
+    // to be faster during the hook phase"). A thing took 1.35 s to pop up whatever the beat's length, so one
+    // named half a second into a two-second beat was still growing when the beat ended. In a beat shorter
+    // than QUICK_BEAT a thing pops in about a quarter of the beat, and starts early enough to stand still
+    // for the last third of it.
+    var QUICK_BEAT = 3.0;
+    function beatLen(it) { var sc = it && it.d && it.d.sc; return sc ? sc.t1 - sc.t0 : 99; }
+    function popLen(it) {
+        var len = beatLen(it);
+        return len < QUICK_BEAT ? clamp(len * 0.24, 0.3, POP_S) : POP_S;
+    }
+    function quickPop(it, a) {
+        var len = beatLen(it);
+        if (!(len < QUICK_BEAT)) return a;
+        var t0 = beatStart(it.d);
+        return Math.max(t0, Math.min(a, t0 + len * 0.66 - popLen(it)));
     }
     // Model world: where a thing stands at time t. The beat that has it now settles it, in the time
     // of a beat's glide, from how the beat before left it (a function of the time alone: every render
@@ -5384,8 +5406,8 @@
     // A thing pops up when the story names it: a soft start, a hair past full size, then at rest
     // (user, 2026-12-04: "they can pop up a bit slower ... pop up smoothly when mentioned").
     var POP_S = 1.35;
-    function popUp(t, a) {
-        var u = clamp((t - a) / POP_S, 0, 1);
+    function popUp(t, a, len) {
+        var u = clamp((t - a) / (len || POP_S), 0, 1);
         if (u <= 0) return 0;
         if (u >= 1) return 1;
         var v = u * u * (3 - 2 * u);
@@ -5476,7 +5498,7 @@
                 inner.position.set(0, 0, 0);
                 inner.rotation.set(0, 0, 0);
                 inner.scale.set(1, 1, 1);
-                var p = MW ? popUp(t, it.thread ? popTime(it) : te) : it.carry ? 1 : arrive(t, te, te + 0.62);
+                var p = MW ? popUp(t, it.thread ? popTime(it) : quickPop(it, te), popLen(it)) : it.carry ? 1 : arrive(t, te, te + 0.62);
                 if (MW) {
                     // Every thing comes the same way: it pops up, smoothly, where it will stand.
                     if (o.enter !== 'grow' || !it.made.bars) {
