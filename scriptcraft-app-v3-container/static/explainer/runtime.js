@@ -1614,6 +1614,26 @@
     // pixels. The part with the most of what is drawn on the slide in it (its words, shapes and pictures; a
     // backdrop across the frame and a line from edge to edge do not count): a slide laid out beside the presenter
     // has all of it on one side, and that side is shown whole. Measured once, on the slide's first frame.
+    // Is everything the slide draws clear of its presenter's box? Measured once, where the slide lies.
+    function hostClear(s) {
+        if (s.hostClear != null) return s.hostClear;
+        var boxes = (SPOTS.taken || {})[s.el.id];            // the spots her window and the other parts take
+        if (!Array.isArray(boxes) || !boxes.length) return (s.hostClear = false);
+        var keep = s.el.style.transform;
+        s.el.style.transform = 'none';
+        var r0 = s.el.getBoundingClientRect(), k0 = r0.width / 1920;
+        if (!(k0 > 0)) { s.el.style.transform = keep; return false; }          // (not on the page yet: asked again)
+        var hit = false, any = false, pad = 16;
+        paintedBox(s.el, r0, k0, function (x, y, w, h) {
+            any = true;
+            boxes.forEach(function (box) {
+                if (x < box[0] + box[2] + pad && x + w > box[0] - pad && y < box[1] + box[3] + pad && y + h > box[1] - pad) hit = true;
+            });
+        });
+        s.el.style.transform = keep;
+        return (s.hostClear = any && !hit);
+    }
+    var COVER_MIN = 0.62, COVER_PAD = 24;
     function coverMeasure(s, win) {
         var keep = s.el.style.transform;
         s.el.style.transform = 'none';              // (measured where it lies, not mid-way through a transition)
@@ -1623,6 +1643,16 @@
         var b = paintedBox(s.el, r0, k0, function (x, y, w, h) { if (w < 1500) rects.push([x, w, Math.max(1, w * h)]); });
         s.el.style.transform = keep;
         var best = (1920 - win) / 2;
+        // Wider than the half, but not by much: the whole of it, a little smaller, so no word is cut off at
+        // the half's edge (user, 2026-12-14, of a slide laid out 1280 wide beside a tall presenter: "it is not
+        // formatting correctly around the presenter area"; its headline lost its first letters). Down to
+        // COVER_MIN of its size; a slide wider than that keeps its size and shows its fullest part, as before.
+        s.coverK = 1;
+        if (b && b[2] - b[0] > win && win / (b[2] - b[0] + 2 * COVER_PAD) >= COVER_MIN) {
+            s.coverK = win / (b[2] - b[0] + 2 * COVER_PAD);
+            s.coverX = clamp(b[0] - COVER_PAD, 0, Math.max(0, 1920 - win / s.coverK));
+            return;
+        }
         if (b && rects.length) {
             if (b[2] - b[0] <= win) best = (b[0] + b[2]) / 2 - win / 2;       // all of it fits: centred on it
             else {
@@ -2596,6 +2626,11 @@
             var mySpot = SLIDE_SPOT[s.el.id];
             var mockupClip = sp && sp.place === 'mockup';
             var SPn = Array.isArray(mySpot) ? mySpot : mySpot ? null : (sp && !mockupClip) ? slidePaneOf(sp.place) : null;
+            // A slide that is already laid out around its presenter plays at full size (user, 2026-12-14, of a
+            // slide Claude wrote 1280 wide beside a tall presenter at the right: "it is not formatting correctly
+            // around the presenter area"). Claude is told the presenter's box and keeps it clear; the app then
+            // shrank the whole slide into the room beside her as well, so it was small with an empty third.
+            if (SPn && s.host && !sp && !SLIDE_COVER[s.el.id] && hostClear(s)) SPn = null;
             // A slide playing as a 3D scene has no backing pane: the scene fills its own box.
             // (Nor has a slide tall in a half: the scene shows behind its words, as behind a full slide.)
             var coverS = !!SLIDE_COVER[s.el.id] && Array.isArray(mySpot);
@@ -2624,9 +2659,10 @@
                 var PC = SPn, kc = PC[3] / 1080, winC = PC[2] / kc, tfc = s.el.style.transform;
                 if (s.coverX == null) coverMeasure(s, winC);
                 var x0c = s.coverX == null ? (1920 - winC) / 2 : s.coverX;
-                s.el.style.transform = 'translate(' + (PC[0] - x0c * kc).toFixed(2) + 'px,' + PC[1] + 'px) scale(' + kc.toFixed(5) + ')' + (tfc ? ' ' + tfc : '');
+                var kq = s.coverK || 1, kz = kc * kq, winQ = winC / kq;        // (a little smaller when it is wider than the half)
+                s.el.style.transform = 'translate(' + (PC[0] - x0c * kz).toFixed(2) + 'px,' + (PC[1] + (PC[3] - 1080 * kz) / 2).toFixed(2) + 'px) scale(' + kz.toFixed(5) + ')' + (tfc ? ' ' + tfc : '');
                 s.el.style.transformOrigin = '0 0';
-                s.el.style.clipPath = 'inset(0px ' + Math.max(0, 1920 - x0c - winC).toFixed(1) + 'px 0px ' + x0c.toFixed(1) + 'px)';
+                s.el.style.clipPath = 'inset(0px ' + Math.max(0, 1920 - x0c - winQ).toFixed(1) + 'px 0px ' + x0c.toFixed(1) + 'px)';
                 s.el.__pane = true;
                 s.el.__cover = true;
                 if (sp && o > splitO) { splitO = o; splitC = sp; }
