@@ -18,6 +18,7 @@ from typing import Optional
 
 from . import channel_performance
 from .pro_script_writer import GROK_IMAGINE_STYLE_TAG, PLAIN_SPEECH_RULES
+from .youtube_search_ready import title_search_flags
 
 MODEL = "claude-opus-5-5"
 EFFORT = "high"                 # the hook and title decide the video (user 2026-12-01)
@@ -85,7 +86,10 @@ For each hook:
 - verify: each specific number, date, price, ranking or legal claim the hook states, as one short line naming what to confirm and how it is spoken. An empty list when there is none.
 
 TITLES
-- 3 titles, each under 70 characters, so nothing is cut off in search.
+- 3 titles. Christian chooses the final title. These are options. Do not silently replace a title he already picked. Flag a problem in "why"; leave the title text as the option.
+- 55 to 65 characters, never over 70. The subject words go in the first 40 characters.
+- Use the words a news searcher types. Do not shorten "intelligence" to "Intel".
+- When the story names more than three companies, use the category noun ("AI labs" or "AI companies"), not a partial list of the names.
 - State the take or the fact, plainly, and name the person, product or number the video is built on: "Musk Will Win the AI Race - Here is Why", "Everyone Fears AI Taking Jobs - Nobody Sees the Raise", "The Top AI Score Changes With One Setting". Neutral topic labels ("What Is Grok Bot?") draw far fewer clicks.
 - No wordplay, puns, metaphors, or clickbait phrases. Front-load the most interesting word.
 - No test names, acronyms or jargon the viewer has not heard of; the companies and products everyone knows are fine.
@@ -318,10 +322,11 @@ def make_options(client, script: str, title: str, brief: str = "", current: str 
         if x and x.lower() not in seen:
             seen.add(x.lower())
             issues = channel_performance.title_problems(x)
+            flags = title_search_flags(x, script=script or brief)
             why = str(t.get("why") or "").strip()[:200]
             if issues:
                 why = (why + " (⚠️ breaks a channel title rule: " + "; ".join(issues) + ")").strip()
-            titles.append({"title": x, "why": why, "issues": issues})
+            titles.append({"title": x, "why": why, "issues": issues, "search_flags": flags})
     titles.sort(key=lambda t: bool(t["issues"]))       # a title that breaks a rule goes last
     if not hooks:
         raise RuntimeError("Claude wrote no hooks. Try again.")

@@ -222,9 +222,9 @@ def prompt_inserts(series: str = "", *, channel_focus: str = "",
                               latest_video_id=latest_video_id or "",
                               latest_video_title=latest_video_title or "", path=path)
     description = _prompt_insert(
-        "Paste this block into the description verbatim, after the call to action.\n"
-        "Do not invent a video id or a playlist id. Do not tease a future episode;\n"
-        "these lines are links only.\n\n"
+        "Paste this block into the description once, verbatim, after the call to action.\n"
+        "Do not paste it a second time. Do not invent a video id or a playlist id.\n"
+        "Do not tease a future episode; these lines are links only.\n\n"
         + spec["block"]
     )
     section = _prompt_insert(
@@ -253,19 +253,83 @@ def ensure_description_watch_next(upload_details: str, block: str) -> str:
     return text[:match.start(2)] + body + text[match.end(2):]
 
 
-def _place_block(body: str, block: str) -> str:
-    found = re.search(r"\*\*WATCH NEXT:\*\*.*?(?=\n\*\*[A-Z]|\Z)", body, re.I | re.S)
-    if found:
-        return body[:found.start()] + block.strip() + "\n" + body[found.end():]
+# A Watch Next header, not a sentence that happens to start with those words.
+# The old guard matched only the first "**WATCH NEXT:**" and stopped at the next
+# bold header. A second "**WATCH NEXT:**" is itself a bold header, so the first
+# match ended before it and the duplicate stayed. A plain "WATCH NEXT:" line
+# did not match at all, so the guard appended a second block beside it.
+_WATCH_NEXT_HEADER = re.compile(
+    r"(?im)^[ \t]*"
+    r"(?:"
+    r"#{1,6}[ \t]+\**[ \t]*watch[ \t]+next\b[^\n]*"
+    r"|"
+    r"(?:\*\*|__)?[ \t]*watch[ \t]+next[ \t]*:?[ \t]*(?:\*\*|__)?[ \t]*$"
+    r")"
+)
+
+
+def watch_next_header_count(text: str) -> int:
+    """How many Watch Next headers are in this text."""
+    return len(_WATCH_NEXT_HEADER.findall(text or ""))
+
+
+def _is_watch_link_line(line: str) -> bool:
+    stripped = line.strip()
+    if re.match(r"^[-•]\s+", stripped) or re.match(r"^\*\s+", stripped):
+        return True
+    return "youtube.com/" in stripped or "youtu.be/" in stripped
+
+
+def _strip_watch_next_blocks(body: str) -> str:
+    """Remove every Watch Next block, including a second copy and a plain-text header."""
+    lines = (body or "").split("\n")
+    out = []
+    index = 0
+    total = len(lines)
+    while index < total:
+        if _WATCH_NEXT_HEADER.match(lines[index]):
+            index += 1
+            while index < total:
+                if _is_watch_link_line(lines[index]):
+                    index += 1
+                    continue
+                if lines[index].strip():
+                    break
+                nxt = index + 1
+                while nxt < total and not lines[nxt].strip():
+                    nxt += 1
+                if nxt < total and (_is_watch_link_line(lines[nxt]) or _WATCH_NEXT_HEADER.match(lines[nxt])):
+                    index += 1
+                    continue
+                break
+            continue
+        out.append(lines[index])
+        index += 1
+    return "\n".join(out)
+
+
+def _insert_watch_block(body: str, block: str) -> str:
+    """Put one canonical block after the call to action, or before the hashtags."""
+    block = block.strip()
     call = re.search(r"\*\*CALL TO ACTION:\*\*", body, re.I)
     if call:
         nxt = re.search(r"\n\*\*[A-Z]", body[call.end():])
         at = call.end() + nxt.start() if nxt else len(body)
-        return body[:at].rstrip() + "\n\n" + block.strip() + "\n" + body[at:]
+        return body[:at].rstrip() + "\n\n" + block + "\n" + body[at:]
     hashes = re.search(r"\*\*HASHTAGS:\*\*", body, re.I)
     if hashes:
-        return body[:hashes.start()].rstrip() + "\n\n" + block.strip() + "\n\n" + body[hashes.start():]
-    return body.rstrip() + "\n\n" + block.strip() + "\n"
+        return body[:hashes.start()].rstrip() + "\n\n" + block + "\n\n" + body[hashes.start():]
+    return body.rstrip() + "\n\n" + block + "\n"
+
+
+def _place_block(body: str, block: str) -> str:
+    """One Watch Next block. Existing copies, in any header spelling, are removed first."""
+    body = _strip_watch_next_blocks(body)
+    placed = _insert_watch_block(body, block)
+    if watch_next_header_count(placed) == 1:
+        return placed
+    placed = _strip_watch_next_blocks(placed).rstrip() + "\n\n" + block.strip() + "\n"
+    return placed
 
 
 def fill_end_screen_slots(upload_details: str, spec: dict) -> str:
