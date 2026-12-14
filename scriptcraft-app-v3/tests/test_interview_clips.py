@@ -167,13 +167,28 @@ def check_route() -> None:
                      label="again")                             # same moment again: no second download
         assert again["clip_state"] in ("downloading", "there", "placed"), again.get("clip_state")
         assert again["clip_video"] == first["clip_video"], "the same moment is the same download"
-        for _ in range(200):
+        gaps, followed = [], 0
+        for _ in range(400):
+            # The page follows a moment until it is IN the video (2026-12-14: it stopped looking between the
+            # download and the cut, and a placed clip showed "Cutting the clip…" for good): a downloaded moment
+            # that is not placed yet is marked `placing`, and the mark is gone once it is in.
+            qq = xv.open_project(p.dir)
+            pub, ins_now = xv.yt_public(qq), xv.inserts_of(qq.data)
+            for v in pub["videos"]:
+                mine_c = [c2 for c2 in pub["clips"] if c2["video"] == v["id"]]
+                in_video = any(c2.get("slide") for c2 in mine_c) or any(x.get("clip") == c2["id"] for c2 in mine_c for x in ins_now)
+                if v["status"] == "ready" and not in_video:
+                    followed += 1
+                    if not v["placing"]:
+                        gaps.append(v["id"])
             vids = xv.load_youtube(xv.open_project(p.dir).data)["videos"]
             if len(vids) == 2 and all(v["status"] in ("ready", "error") for v in vids) and \
                     len(xv.load_youtube(xv.open_project(p.dir).data)["clips"]) >= 2:
                 break
-            time.sleep(0.1)
+            time.sleep(0.05)
         time.sleep(0.5)
+        assert not gaps, f"a downloaded moment was not marked as being placed: {gaps}"
+        assert not any(v["placing"] for v in xv.yt_public(xv.open_project(p.dir))["videos"]), "the placing mark stays on"
     finally:
         xv.yt_download = keep
         xi.fetch_transcript = real_fetch

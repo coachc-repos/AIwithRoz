@@ -2464,6 +2464,9 @@ def yt_public(project: "Project") -> dict:
                        "section": v.get("section") if isinstance(v.get("section"), list) else None,
                        "widened": v.get("widened") or 0,
                        "note": v.get("note") or "",
+                       # An interview moment on its way into the video (downloaded, being cut and placed): the
+                       # page follows it until it is in. The clock is for an app that stopped mid-way.
+                       "placing": 0 < time.time() - float(v.get("placing") or 0) < 900,
                        "ready": bool(rel) and (project.dir / rel).is_file() and v.get("status") == "ready"})
     for c in bundle["clips"]:
         rel = c.get("file") or ""

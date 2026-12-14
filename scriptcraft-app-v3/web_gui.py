@@ -14609,10 +14609,14 @@ def _xv_interview_clip(p, yt_id: str, start: float, end: float, slide: str, mode
         try:
             def progress(frac, msg):
                 _xv.yt_update_video(p, vid, progress=round(frac, 3), message=msg)
+            _xv.yt_update_video(p, vid, placing=time.time())
             info = _xv.yt_download(url, p.dir / rec["file"], on_progress=progress, video_id=vid,
                                    section=tuple(rec.get("section") or (start, end)))
             info["title"] = label or info.get("title") or ""
             _xv.yt_finish_video(p, vid, info)
+            # The page keeps following until the clip is IN the video (2026-12-14: it stopped looking between
+            # the download and the cut, so a placed clip showed "Cutting the clip…" for good).
+            _xv.yt_update_video(p, vid, placing=time.time())
             got = max(1.0, float(info.get("seconds") or (end - start + pad0)))
             want = [round(pad0, 3), round(min(pad0 + float(end) - float(start), got - 0.05), 3)]
             _xv.yt_update_video(p, vid, want=want)
@@ -14634,6 +14638,11 @@ def _xv_interview_clip(p, yt_id: str, start: float, end: float, slide: str, mode
             _XV_IV_WANT.pop(key, None)
             _xv.yt_update_video(p, vid, status="error", error=str(e)[:300], message="")
             logger.error("❌ Interview clip failed: %s", e)
+        finally:
+            try:
+                _xv.yt_update_video(p, vid, placing=0)
+            except Exception:  # noqa: BLE001 - the page stops following by the clock
+                pass
     threading.Thread(target=work, name="interview-clip", daemon=True).start()
     return {"state": "started", "replaced": will_replace, "video": vid}
 

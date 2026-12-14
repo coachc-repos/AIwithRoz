@@ -15738,7 +15738,8 @@ Thank you for watching!`;
         // A download, or a clip being heard for whole sentences: the page keeps checking until it is done.
         function _xvClipWork(yt) {
             yt = yt || {};
-            return (yt.videos || []).some(v => v.status === 'downloading') || (yt.clips || []).some(c => (c.sentences || {}).state === 'working');
+            // (placing: a downloaded moment that is being cut and put in the video)
+            return (yt.videos || []).some(v => v.status === 'downloading' || v.placing) || (yt.clips || []).some(c => (c.sentences || {}).state === 'working');
         }
         // ✂️ Whole sentences (user, 2026-12-08: "the video clips are sometimes ending mid sentence -- be much more
         // diligent on what clip ranges are being used -- do a second pass"): what the second pass found on a clip,
