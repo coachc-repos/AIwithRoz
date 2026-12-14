@@ -6867,7 +6867,22 @@
     // (darker under cards than it was, 0.22: user, 2026-12-08, of a slide's cards on the blurred scene: "darken the
     // background a bit more so the graphics on top stand out more")
     var BACK_DIM = 0.42, BACK_DIM_DEEP = 0.7, BACK_BLUR = 6, BACK_OVER = 0.03, BACK_PULL = 1.6;
+    var BACK_LEVEL = 0.27, BACK_LEVEL_DEEP = 0.17;      // how light the bright parts of the backdrop may be (0 black, 1 white)
     var BACKDROP = { key: '', ok: false, raw: null, el: null, painting: false };
+    // How light the picture's bright parts are: the level 80% of it lies under (0..1), from a small copy.
+    var levelCv = null;
+    function backdropLevel(cv) {
+        try {
+            if (!levelCv) { levelCv = document.createElement('canvas'); levelCv.width = 64; levelCv.height = 36; }
+            var g = levelCv.getContext('2d', { willReadFrequently: true });
+            g.setTransform(1, 0, 0, 1, 0, 0);
+            g.drawImage(cv, 0, 0, 64, 36);
+            var d = g.getImageData(0, 0, 64, 36).data, hist = new Array(64).fill(0), n = d.length / 4, i, acc = 0;
+            for (i = 0; i < d.length; i += 4) hist[Math.min(63, ((0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]) / 255 * 64) | 0)]++;
+            for (i = 0; i < 64; i++) { acc += hist[i]; if (acc >= n * 0.8) return (i + 1) / 64; }
+        } catch (e) { /* a canvas that cannot be read: the fixed veil */ }
+        return 0;
+    }
     function backdropAt(t) {
         if (LOOK !== 'model-world' || !dioramas.length || !window.__xvBackdropFor) return null;
         var on = window.__xvBackdropFor(t);                 // (runtime.js: the flat slide on screen, and how its words lie)
@@ -6890,15 +6905,28 @@
             rc.setTransform(k, 0, 0, k, 0, 0);
             B.painting = true;
             try { paintStageAt(rc, back.t, true); } finally { B.painting = false; }
+            // The same darkness whatever the world looks like (user, 2026-12-14, of a slide on a pale studio and
+            // data-hall floor: "the background is still too light so the text doesn't stand out ... we need to make
+            // sure that the background is consistent in its darkness ... make that check every time there is going
+            // to be content over the top of it"). One fixed veil left a white floor mid grey and a night scene
+            // nearly black. The picture's bright parts are measured (the level 80% of it lies under) and the veil
+            // is as strong as it takes to bring them down to BACK_LEVEL (BACK_LEVEL_DEEP under bare words); never
+            // weaker than the veil was.
+            var lum = backdropLevel(B.raw);
+            var veil = function (base, level) {
+                var dark = 0.085;                       // (the veil's own colour, as a level)
+                return lum > level + 0.01 ? clamp((lum - level) / (lum - dark), base, 0.93) : base;
+            };
+            B.veil = [veil(BACK_DIM, BACK_LEVEL), veil(BACK_DIM_DEEP, BACK_LEVEL_DEEP)];
             // Out of focus: drawn a little larger than the frame, so the blur has picture to take from at the edges.
-            [[B.el, BACK_DIM], [B.deep, BACK_DIM_DEEP]].forEach(function (pair) {
+            [[B.el, B.veil[0]], [B.deep, B.veil[1]]].forEach(function (pair) {
                 var c2 = pair[0].getContext('2d');
                 c2.setTransform(1, 0, 0, 1, 0, 0);
                 c2.filter = 'blur(' + (BACK_BLUR * k).toFixed(1) + 'px)';
                 var ox = bg.width * BACK_OVER, oy = bg.height * BACK_OVER;
                 c2.drawImage(B.raw, -ox, -oy, bg.width + 2 * ox, bg.height + 2 * oy);
                 c2.filter = 'none';
-                c2.fillStyle = 'rgba(20,23,28,' + pair[1] + ')';
+                c2.fillStyle = 'rgba(20,23,28,' + pair[1].toFixed(3) + ')';
                 c2.fillRect(0, 0, bg.width, bg.height);
             });
             B.key = key;
@@ -6915,6 +6943,7 @@
         if (!pic) return;
         ctx.drawImage(pic, 0, 0, 1920, 1080);
         window.__review.backdrop = back.id;
+        window.__review.backdropVeil = BACKDROP.veil || null;
         window.__review.backdropDeep = !!back.deep;
     }
     // ---- Warm-up (the preview, while it is paused). The first time a 3D scene is drawn, its models' pictures
