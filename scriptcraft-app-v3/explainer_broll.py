@@ -51,6 +51,7 @@ FLAT_KINDS = ("slide", "chapter")
 STILL_MODELS = ("grok-imagine-image-2.0", "grok-imagine-image-pro")     # (as the 3D reference pictures use)
 STILL_TRIES = 3             # stills drawn for one slide at most: the shot, the shot again, the simpler shot
 STILL_PASS = 7              # Claude's score (0-10) from which a still is used without another try
+STILL_MIN = 5               # below this no clip is made from the best still: a wrong video costs more than none
 MOVE = (" Bring this exact picture to life as filmed footage: one slow steady camera move, and only small"
         " natural motion (light, air, people shifting a little). Everything stays what and where it is in the"
         " picture: nothing new appears, nothing changes shape, nobody walks into or out of the frame, no"
@@ -496,7 +497,7 @@ def still(shot: str, *, api_key: str) -> bytes:
 CHECK_PROMPT = """You check one still picture before it becomes b-roll in a documentary-style video. It was drawn by an image generator from the SHOT below, for the NARRATION below. Be strict: a wrong picture in a factual video is worse than a plain one.
 
 Judge three things:
-1. THE SHOT: is the picture what the shot asks for (its subject, place and action)? Does it fit the narration?
+1. THE SHOT: is the picture what the shot asks for (its subject, place and action)? Does it fit the narration? (With no narration given, the editor chose the shot: do not judge its fit, only whether the picture is that shot.)
 2. TRUTH: when the shot names a real place or building, is the picture really that place as you know it? An invented building standing in for a real named one fails. A named famous landmark with the wrong shape fails.
 3. DEFECTS: malformed or extra hands, fingers, limbs or faces; garbled letters, signs or screens; objects that merge, float or could not exist; repeated copies of one thing; anything that looks drawn, rendered or animated; anything a viewer would notice as fake.
 
@@ -525,16 +526,48 @@ def check_still(client, *, shot: str, text: str, jpeg: bytes) -> dict:
     return {"score": score, "ok": score >= STILL_PASS, "why": re.sub(r"\s+", " ", str(got.get("why") or "")).strip()[:240]}
 
 
+FIX_PROMPT = """A b-roll shot for a documentary-style video was drawn twice by an image generator and failed a check both times. Rewrite the shot so the next picture passes.
+
+- Keep what the shot is for (the NARRATION, when given), but remove what made it fail.
+- "An invented building for a real named place": the generator cannot draw that place. Do not name it. Show instead the work, the equipment or the kind of room of this story, with nothing that claims to be that exact building.
+- Garbled words: ask for no signs, banners, screens or pages with words.
+- Malformed people or hands: fewer people, seen from behind or far off, no hands close up.
+- "Does not fit the narration": choose a different literal subject from the narration.
+- One clear subject, few things in the frame, one slow camera move. 20 to 40 words. Reply with the shot only."""
+
+
+def fix_shot(client, *, shot: str, text: str, why: str) -> str:
+    """Claude's new shot after two failed stills (a small paid call). "" when it gives none."""
+    msg = client.messages.create(
+        model=SHOT_MODEL, max_tokens=400, system=FIX_PROMPT,
+        messages=[{"role": "user", "content": f"SHOT: {shot}\n\nWHY IT FAILED: {why or 'the picture was wrong'}\n\nNARRATION: {text or '(not given: keep the shot’s own subject)'}"}],
+        output_config={"effort": "low"})
+    out = "".join(getattr(b, "text", "") for b in msg.content if getattr(b, "type", "") == "text")
+    return re.sub(r"\s+", " ", out).strip().strip('"')[:600]
+
+
 def pick_still(shot: str, safe: str, text: str, *, stiller: Callable, checker: Optional[Callable],
-               cancel=None, note: Optional[Callable] = None) -> Optional[dict]:
+               cancel=None, note: Optional[Callable] = None, fixer: Optional[Callable] = None) -> Optional[dict]:
     """The best still for a slide: {"jpeg", "shot" (the one it was drawn from), "score", "why", "tries"}, or
     None when no picture could be drawn (the clip is then made from the words alone, as before). The shot is
     drawn, checked, drawn once more when it fails, then the simpler `safe` shot is tried."""
-    order = [shot, shot] + ([safe] if safe else [])
+    # The third try: the shot rewritten from the check's own words (`fixer(shot, text, why)`), else the simpler one.
+    order = [shot, shot, None]
     best, tries = None, 0
     for cand in order[:STILL_TRIES]:
         if cancel is not None and cancel.is_set():
             break
+        if cand is None:
+            if fixer is not None and best is not None:
+                try:
+                    cand = fixer(shot, text, best["why"]) or ""
+                except Exception:       # noqa: BLE001 - no rewrite: the simpler shot, if there is one
+                    cand = ""
+                if cand and note:
+                    note(f"the shot is rewritten: {cand[:160]}")
+            cand = cand or safe
+            if not cand:
+                break
         try:
             jpeg = stiller(cand)
         except BrollError as e:
@@ -626,7 +659,7 @@ def slide_texts(compiled: dict, ids: list) -> list:
 def make(project, ids: list, *, shots: Optional[dict] = None, writer: Optional[Callable] = None,
          api_key: str = "", cancel=None, status: Optional[Callable] = None, generator: Optional[Callable] = None,
          rewrite: bool = False, stiller: Optional[Callable] = None, checker: Optional[Callable] = None,
-         log: Optional[Callable] = None) -> dict:
+         log: Optional[Callable] = None, fixer: Optional[Callable] = None) -> dict:
     """Make a background for each slide in `ids`: its shot (typed, or written by `writer` for the ones with
     none), a checked still (`stiller(shot) -> JPEG`, `checker(shot, text, jpeg) -> {"score", "ok", "why"}`),
     one Grok clip from that still, then the background file. With a stand-in `generator` and no `stiller`
@@ -643,6 +676,7 @@ def make(project, ids: list, *, shots: Optional[dict] = None, writer: Optional[C
     # `rewrite` (🔁 a new video for a scene: user, 2026-12-11, "I also need a way to regenerate the broll for a
     # specific scene"): the shot saved for these slides is not used again; Claude writes a new one.
     saved = {} if rewrite else prompts_of(project.data)
+    typed = {str(k) for k, v in (shots or {}).items() if str(v or "").strip()}     # (the user's own words: their fit is theirs to judge)
     shots = {**saved, **{str(k): v for k, v in (shots or {}).items() if str(v or "").strip()}}
     need = [s for s in ids if s not in shots]
     if need:
@@ -676,12 +710,17 @@ def make(project, ids: list, *, shots: Optional[dict] = None, writer: Optional[C
             if stiller is not None:
                 if status:
                     status(message=f"B-roll {i + 1} of {len(ids)}: a still of “{shot[:60]}” is drawn and checked…", progress=i / len(ids))
-                pic = pick_still(shot, safes.get(sid, ""), said.get(sid, ""), stiller=stiller, checker=checker, cancel=cancel,
+                pic = pick_still(shot, safes.get(sid, ""), "" if sid in typed else said.get(sid, ""), stiller=stiller,
+                                 checker=checker, cancel=cancel, fixer=fixer,
                                  note=(lambda line, _sid=sid: log(f"🎥 B-roll {_sid}: {line}")) if log else None)
                 if cancel is not None and cancel.is_set():
                     break
             if pic:
                 checks[sid] = {"score": pic["score"], "why": pic["why"], "tries": pic["tries"], "safe": pic["shot"] != shot}
+                if pic["score"] < STILL_MIN:
+                    # No clip from a wrong picture (2026-12-14: a 3/10 still of an invented office was filmed anyway).
+                    raise BrollError(f"no picture was right after {pic['tries']} tries ({pic['why'] or 'it did not match'}). "
+                                     "No video was made. Describe the shot yourself, or upload a video.")
                 if pic["shot"] != shot:
                     shot = pic["shot"]              # (the simpler shot's picture was the better one: that is the shot now)
                     set_prompt(project, sid, shot)

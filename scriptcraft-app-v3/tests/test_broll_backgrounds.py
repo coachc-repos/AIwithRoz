@@ -243,6 +243,27 @@ def check_make(p, src: Path) -> None:
     assert res["made"] == ["s01"] and res["checks"] == {} and filmed[0][1] is None, (res, filmed)
     best = xb.pick_still("a", "", "t", stiller=stiller, checker=lambda *a: {"score": 2, "ok": False, "why": "bad"})
     assert best["tries"] == 2 and best["score"] == 2, best                                  # (no simpler shot: two tries, the best is kept)
+    # Two failed stills: Claude rewrites the shot from the check's words (before the simpler shot); a best still
+    # under STILL_MIN makes NO clip (a 3/10 picture of an invented office was filmed anyway, 2026-12-14); a shot
+    # the user typed is not judged against the narration.
+    fixes, seen = [], []
+
+    def fixer(shot, text, why):
+        fixes.append((shot, text, why))
+        return "a rack of servers, no signs"
+
+    def checker2(shot, text, jpeg):
+        seen.append(text)
+        return checker(shot, text or "Elon Musk", jpeg)
+    drawn.clear(); filmed.clear()
+    res = xb.make(p, ["s01"], shots={"s01": "the office of a lab"}, api_key="k", generator=gen2, stiller=stiller, checker=checker2, fixer=fixer)
+    assert res["made"] == ["s01"] and drawn[-1] == "a rack of servers, no signs" and filmed[0][0] == "a rack of servers, no signs", (res, drawn)
+    assert fixes == [("the office of a lab", "", "an invented building")] and seen == ["", "", ""], (fixes, seen)
+    filmed.clear()
+    res = xb.make(p, ["s01"], shots={"s01": "the office of a lab"}, api_key="k", generator=gen2, stiller=stiller, checker=checker2,
+                  fixer=lambda *a: "the office of another lab")
+    assert res["made"] == [] and not filmed and "No video was made" in res["failed"]["s01"] and "invented building" in res["failed"]["s01"], res
+    assert xb.STILL_MIN < xb.STILL_PASS and "do not judge its fit" in xb.CHECK_PROMPT and "fixer=" in (ROOT / "scriptcraft-app-v3" / "web_gui.py").read_text()
     # The rules behind it: no real building by name unless the whole world knows its shape; a simpler second shot;
     # the clip only brings the still to life; the check's reply is read (and no reply never blocks a clip).
     assert "NEVER name any other real building" in xb.SHOT_PROMPT and '"safe"' in xb.SHOT_PROMPT and "At most two people" in xb.SHOT_PROMPT
@@ -323,7 +344,7 @@ def check_wiring() -> None:
             assert needle in gui, (app, needle)
         html = (base / "templates" / "index.html").read_text(encoding="utf-8")
         for needle in ('id="xvBrollOn" checked onchange="xvBrollToggle(this.checked)"', 'id="xvBrollMake"', "function _xvBrollCell(m, running)",
-                       "_xvScriptCell(m, running), _xvBrollCell(m, running),", "<option value=\"off\">Off for this scene</option>", "action: 'off', slide: id, off: what === 'off'", "function xvBrollRefit(id)", "Stop the hop: play it once, slower (free)", "background:#ef4444; box-shadow", "bar(m.t0, m.t1, '#ef4444')", "New video: Claude picks a new shot (' + secs + ' s)…", "{ action: 'make', slides: [id], rewrite: true }", "Paid: one Grok video per slide",
+                       "_xvScriptCell(m, running), _xvBrollCell(m, running),", "<option value=\"off\">Off for this scene</option>", "action: 'off', slide: id, off: what === 'off'", "function xvBrollRefit(id)", "Stop the hop: play it once, slower (free)", "background:#ef4444; box-shadow", "bar(m.t0, m.t1, '#ef4444')", "New video: Claude picks a new shot (' + secs + ' s)…", "{ action: 'make', slides: [id], rewrite: true }", "Paid: per slide one Grok video",
                        "async function xvBrollMakeAll()", "function xvBrollUpload(input)"):
             assert needle in html, (app, needle)
     print("ok    b-roll is wired in both apps: page, styles, render, route, controls")

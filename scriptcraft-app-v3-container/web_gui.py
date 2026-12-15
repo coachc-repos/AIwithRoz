@@ -12468,7 +12468,8 @@ def explainer_broll(pid):
                 # Each shot is drawn as a still and looked at by Claude before the clip is made from it.
                 checker = (lambda shot, text, jpeg: _xbr.check_still(client, shot=shot, text=text, jpeg=jpeg)) if client is not None else None
                 res = _xbr.make(proj, ids, shots=shots, writer=writer, api_key=key, cancel=cancel, status=status,
-                                rewrite=bool(data.get("rewrite")), checker=checker, log=_xv_log)
+                                rewrite=bool(data.get("rewrite")), checker=checker, log=_xv_log,
+                                fixer=(lambda shot, text, why: _xbr.fix_shot(client, shot=shot, text=text, why=why)) if client is not None else None)
                 for sid, c in (res.get("checks") or {}).items():
                     if c.get("score", 10) < _xbr.STILL_PASS:
                         _xv_log(f"⚠️ B-roll for {sid}: the best of {c.get('tries')} picture(s) scored {c.get('score')}/10 ({c.get('why')}). Look at it; 🔁 makes another.")
