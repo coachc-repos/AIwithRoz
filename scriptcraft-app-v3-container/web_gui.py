@@ -12465,8 +12465,13 @@ def explainer_broll(pid):
             writer = (lambda items: _xbr.write_shots(client, title=title, items=items, story=story, taken=have_shots)) if client is not None else None
 
             def job(proj, cancel, status):
+                # Each shot is drawn as a still and looked at by Claude before the clip is made from it.
+                checker = (lambda shot, text, jpeg: _xbr.check_still(client, shot=shot, text=text, jpeg=jpeg)) if client is not None else None
                 res = _xbr.make(proj, ids, shots=shots, writer=writer, api_key=key, cancel=cancel, status=status,
-                                rewrite=bool(data.get("rewrite")))
+                                rewrite=bool(data.get("rewrite")), checker=checker, log=_xv_log)
+                for sid, c in (res.get("checks") or {}).items():
+                    if c.get("score", 10) < _xbr.STILL_PASS:
+                        _xv_log(f"⚠️ B-roll for {sid}: the best of {c.get('tries')} picture(s) scored {c.get('score')}/10 ({c.get('why')}). Look at it; 🔁 makes another.")
                 for sid, why in (res.get("failed") or {}).items():
                     _xv_log(f"⚠️ B-roll for {sid} was not made: {why[:200]}")
                 n = len(res.get("made") or [])

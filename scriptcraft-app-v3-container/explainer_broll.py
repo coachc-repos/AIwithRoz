@@ -8,8 +8,14 @@ slides with live video and text graphics already as the default which I can turn
 How it works
 - The app proposes the slides (`picks`): flat slides only, about one slide in six of the video, never two
   in a row. Nothing is made, and nothing is spent, until the user presses the button.
-- One Claude call writes a real-world shot for each slide from its narration (`write_shots`); Grok makes a
-  6 second silent clip of it (`generate`). The user can type the shot, or upload a video of their own.
+- One Claude call writes a real-world shot for each slide from its narration (`write_shots`), and a
+  simpler second shot that needs no real place. The user can type the shot, or upload a video of their own.
+- Picture first (user, 2026-12-14: "half of the initial generations are not very close to the correct
+  scene or there are hallucinations in them"; the clips showed invented buildings under real names):
+  Grok draws a still of the shot (`still`), Claude looks at it (`check_still`: is it the shot, is a named
+  place the real one, is anything malformed), a failed still is drawn again and then the simpler shot is
+  tried (STILL_TRIES); the best still becomes the clip's first frame (`generate` with `image`), so the
+  video cannot wander off to another scene.
 - The clip becomes the slide's background file (`build_background`): cropped to the frame, slowed a
   little, played forward then backward so it has no jump, as long as the slide. The preview and the render
   then just play that file from the slide's start.
@@ -42,6 +48,13 @@ GROK_SECONDS = 6            # the shortest clip asked of Grok
 GROK_MAX_SECONDS = 15       # the longest one clip can be (xai_sdk video.generate: 1-15)
 SHOT_MODEL = "claude-opus-5-5"
 FLAT_KINDS = ("slide", "chapter")
+STILL_MODELS = ("grok-imagine-image-2.0", "grok-imagine-image-pro")     # (as the 3D reference pictures use)
+STILL_TRIES = 3             # stills drawn for one slide at most: the shot, the shot again, the simpler shot
+STILL_PASS = 7              # Claude's score (0-10) from which a still is used without another try
+MOVE = (" Bring this exact picture to life as filmed footage: one slow steady camera move, and only small"
+        " natural motion (light, air, people shifting a little). Everything stays what and where it is in the"
+        " picture: nothing new appears, nothing changes shape, nobody walks into or out of the frame, no"
+        " text appears. Photorealistic live action. Silent.")
 REAL = (" Photorealistic live-action documentary b-roll, filmed on a cinema camera with natural light and a"
         " shallow depth of field, one slow steady camera move, the real place named above shown accurately,"
         " with its true architecture and details, real materials. No text, no"
@@ -312,7 +325,8 @@ def background_cmd(src: Path, out: Path, sw: int, sh: int, src_seconds: float, n
 
 
 def build_background(project, slide: str, src: Path, *, need: float, prompt: str = "", source: str = "upload",
-                     probe: Optional[Callable] = None, forward: Optional[float] = None, pre_slow: float = 1.0) -> dict:
+                     probe: Optional[Callable] = None, forward: Optional[float] = None, pre_slow: float = 1.0,
+                     extra: Optional[dict] = None) -> dict:
     """Make `slide`'s background file from the video `src` and save its record. Returns the record."""
     if probe is None:
         import explainer_video as xv
@@ -348,6 +362,8 @@ def build_background(project, slide: str, src: Path, *, need: float, prompt: str
             rec["was_pick"] = picks3d.get(str(slide)) or "auto"
             picks3d[str(slide)] = "slide"
             project.data["scenes3d_pick"] = picks3d
+        if extra:
+            rec.update(extra)           # (the picture check's verdict: "check")
         cur[str(slide)] = rec
         project.data["broll"] = cur
         if str(slide) in off_ids(project.data):         # (a new video for a slide means it is wanted there)
@@ -373,26 +389,30 @@ SHOT_PROMPT = """You are the documentary researcher who picks b-roll for a narra
 
 HOW TO PICK IT
 1. Read THE WHOLE STORY first. List for yourself its real, named things: the institutions and their buildings, the cities and countries, the companies and their campuses or products, the machines, the events, the kinds of people involved.
-2. For each stretch, pick the most specific real thing ITS words are about and film that, by name: "the C I A headquarters building in Langley, Virginia, its white concrete entrance arch", "the United States Capitol dome from the National Mall", "the Washington Post newsroom", "Beijing's Zhongguancun technology district at night", "an Nvidia H100 server rack being slid into a cage", "a TSMC clean room with workers in white suits". A named landmark, district, product, machine or event beats any generic room.
+2. For each stretch, pick the most specific real thing ITS words are about and film that: "the United States Capitol dome from the National Mall", "a rack of GPU servers being slid into a data center cage by a technician seen from behind", "a chip factory clean room with two workers in white suits", "a television interview set, two empty chairs under studio lights, a camera in the foreground".
+2a. REAL PLACES. The picture is drawn by a generator that has never seen most real buildings. It draws a place truly only when the whole world knows its shape: the US Capitol, the White House, the Pentagon from the air, the Golden Gate Bridge, Times Square, the Statue of Liberty, Big Ben, the Eiffel Tower, the Kremlin, the Great Wall, a city's famous skyline from afar. Name one of those when the words are about it. NEVER name any other real building, office, campus, studio set or street as the subject (a company's headquarters, a lab's office, a TV programme's set, a newspaper's newsroom, a district): the result is an invented building shown as the real one, which is false. For those, film what happens there in a way that needs no likeness: the kind of room, the equipment, the work, a close detail, with nothing that claims to be that exact building.
 3. When the words name nothing you can film, film the specific ACTION they describe, with the details of this story (who, where, doing what, with which object), never a mood object on a desk.
 4. THE STOCK TEST: if the shot could sit behind a video on any other topic, it fails. Failing shots: a manila folder on a desk, index cards, hands typing on a laptop, a generic glass office tower, people in a meeting room, a city time lapse, a server hall with blue lights (unless the words are about that very data center, and then name whose and where), a newspaper stack, a handshake, a chess board, a globe. Rewrite until the story is in the picture.
 5. Over the whole list, cover the story's different real things; do not show the same building or room twice, and vary the scale (a landmark from afar, a room, a machine close up, people at work).
 
 HOW TO WRITE IT
+- EASY TO DRAW RIGHT: one clear subject and few things in the frame. At most two people, still or nearly still, seen from behind or far off; never a crowd, never people walking through the frame. No hands handling paper, no fingers close up, no screens or pages with content on them, no signs, no fountains or traffic. A wrong detail in a busy frame is the usual failure.
+- For each stretch also write "safe": a second, simpler shot for the same words with no named real place and no people, a close or medium view of one object, machine or empty room of this story, 15 to 30 words. It is used when the first picture comes out wrong.
 - One or two sentences, 20 to 45 words: the named subject and where it is, what is happening in it, two or three concrete details a viewer would recognise (architecture, equipment, clothing, weather, time of day), the light, and one slow camera move (push in, slide, tilt, crane up, rack focus).
-- Real companies and institutions are shown by their real buildings, campuses, products and machines, named in the shot. Do not ask for a logo, a sign or any readable words: the generator garbles them. People are seen from behind, from afar or as hands; never ask for a named real person's face.
+- Real companies and institutions are shown by their products, their machines and the work done there (rule 2a: never a building passed off as theirs). Do not ask for a logo, a sign or any readable words: the generator garbles them. People are seen from behind, from afar or as hands; never ask for a named real person's face.
 - A literal picture, not a metaphor. No graphics, charts, holograms, robots or anything that looks animated. It must look like filmed news or documentary footage."""
 SHOT_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["shots"],
                "properties": {"shots": {"type": "array", "items": {
-                   "type": "object", "additionalProperties": False, "required": ["n", "shot"],
-                   "properties": {"n": {"type": "integer"}, "shot": {"type": "string"}}}}}}
+                   "type": "object", "additionalProperties": False, "required": ["n", "shot", "safe"],
+                   "properties": {"n": {"type": "integer"}, "shot": {"type": "string"}, "safe": {"type": "string"}}}}}}
 
 
 STORY_CHARS = 14000         # of the whole narration given to the shot writer
 
 
 def write_shots(client, *, title: str, items: list, story: str = "", taken: Optional[list] = None) -> dict:
-    """Claude's shot for each item ({"slide", "text", "before", "after"}): {"shots": {slide: shot}, "usage": {...}}.
+    """Claude's shot for each item ({"slide", "text", "before", "after"}): {"shots": {slide: shot},
+    "safe": {slide: simpler shot}, "usage": {...}}.
     `story` is the whole narration (so a shot is of this story's own places and things), `taken` the shots
     other slides already have (so none is made twice)."""
     if not items:
@@ -419,7 +439,7 @@ def write_shots(client, *, title: str, items: list, story: str = "", taken: Opti
         raw = json.loads(text).get("shots") or []
     except ValueError:
         raise BrollError("Claude's list of shots was not readable. Try again.")
-    shots = {}
+    shots, safe = {}, {}
     for x in raw:
         try:
             it = items[int(x["n"]) - 1]
@@ -428,16 +448,121 @@ def write_shots(client, *, title: str, items: list, story: str = "", taken: Opti
         shot = re.sub(r"\s+", " ", str(x.get("shot") or "")).strip()[:600]
         if shot and int(x["n"]) >= 1:
             shots[it["slide"]] = shot
+            alt = re.sub(r"\s+", " ", str(x.get("safe") or "")).strip()[:400]
+            if alt:
+                safe[it["slide"]] = alt
     u = msg.usage
-    return {"shots": shots, "usage": {k: int(getattr(u, k, 0) or 0) for k in ("input_tokens", "output_tokens")}}
+    return {"shots": shots, "safe": safe, "usage": {k: int(getattr(u, k, 0) or 0) for k in ("input_tokens", "output_tokens")}}
 
 
 def grok_prompt(shot: str) -> str:
     return re.sub(r"\s+", " ", str(shot or "")).strip().rstrip(".") + "." + REAL
 
 
-def generate(shot: str, out: Path, *, api_key: str, cancel=None, seconds: int = GROK_SECONDS) -> Path:
-    """One Grok clip of `shot`, `seconds` long, saved to `out`. A paid call."""
+def still(shot: str, *, api_key: str) -> bytes:
+    """Grok's still picture of `shot` (16:9), as JPEG bytes. A paid call (a picture costs far less than a clip)."""
+    if not (api_key or "").strip():
+        raise BrollError("There is no xAI (Grok) key. Add it under API keys.")
+    try:
+        import xai_sdk
+    except ImportError as e:
+        raise BrollError(f"xai_sdk is not installed: {e}")
+    import base64
+    import io
+    client = xai_sdk.Client(api_key=api_key.strip())
+    last = None
+    for model in STILL_MODELS:
+        try:
+            resp = client.image.sample(prompt=grok_prompt(shot), model=model, image_format="base64",
+                                       aspect_ratio="16:9", resolution="1k")
+            data = resp.image
+            if isinstance(data, str):
+                data = base64.b64decode(data.split(",", 1)[-1])
+            if not data:
+                continue
+            from PIL import Image
+            im = Image.open(io.BytesIO(data)).convert("RGB")
+            im.thumbnail((1280, 1280))
+            buf = io.BytesIO()
+            im.save(buf, "JPEG", quality=90)
+            return buf.getvalue()
+        except Exception as e:       # noqa: BLE001 - the SDK raises its own kinds
+            last = e
+            if "moderation" in str(e).lower():
+                break
+    raise BrollError("Grok could not draw the picture: " + str(last)[:200])
+
+
+CHECK_PROMPT = """You check one still picture before it becomes b-roll in a documentary-style video. It was drawn by an image generator from the SHOT below, for the NARRATION below. Be strict: a wrong picture in a factual video is worse than a plain one.
+
+Judge three things:
+1. THE SHOT: is the picture what the shot asks for (its subject, place and action)? Does it fit the narration?
+2. TRUTH: when the shot names a real place or building, is the picture really that place as you know it? An invented building standing in for a real named one fails. A named famous landmark with the wrong shape fails.
+3. DEFECTS: malformed or extra hands, fingers, limbs or faces; garbled letters, signs or screens; objects that merge, float or could not exist; repeated copies of one thing; anything that looks drawn, rendered or animated; anything a viewer would notice as fake.
+
+score: 0 to 10. 9-10 right and clean; 7-8 right with a small flaw nobody would notice under dimmed graphics; 4-6 partly right or a visible flaw; 0-3 wrong subject, a false real place or a bad defect.
+why: one plain sentence naming the worst problem, or "fine"."""
+CHECK_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["score", "why"],
+                "properties": {"score": {"type": "integer"}, "why": {"type": "string"}}}
+
+
+def check_still(client, *, shot: str, text: str, jpeg: bytes) -> dict:
+    """Claude's look at a still: {"score": 0-10, "ok": score >= STILL_PASS, "why": one sentence}. A paid call (small)."""
+    import base64
+    msg = client.messages.create(
+        model=SHOT_MODEL, max_tokens=600, system=CHECK_PROMPT,
+        messages=[{"role": "user", "content": [
+            {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg",
+                                         "data": base64.b64encode(jpeg).decode("ascii")}},
+            {"type": "text", "text": f"SHOT: {shot}\n\nNARRATION: {text or '(none)'}"}]}],
+        output_config={"effort": "low", "format": {"type": "json_schema", "schema": CHECK_SCHEMA}})
+    raw = "".join(getattr(b, "text", "") for b in msg.content if getattr(b, "type", "") == "text")
+    try:
+        got = json.loads(raw)
+        score = max(0, min(10, int(got.get("score"))))
+    except (ValueError, TypeError):
+        return {"score": STILL_PASS, "ok": True, "why": "the check gave no answer"}      # (no verdict: do not block the clip)
+    return {"score": score, "ok": score >= STILL_PASS, "why": re.sub(r"\s+", " ", str(got.get("why") or "")).strip()[:240]}
+
+
+def pick_still(shot: str, safe: str, text: str, *, stiller: Callable, checker: Optional[Callable],
+               cancel=None, note: Optional[Callable] = None) -> Optional[dict]:
+    """The best still for a slide: {"jpeg", "shot" (the one it was drawn from), "score", "why", "tries"}, or
+    None when no picture could be drawn (the clip is then made from the words alone, as before). The shot is
+    drawn, checked, drawn once more when it fails, then the simpler `safe` shot is tried."""
+    order = [shot, shot] + ([safe] if safe else [])
+    best, tries = None, 0
+    for cand in order[:STILL_TRIES]:
+        if cancel is not None and cancel.is_set():
+            break
+        try:
+            jpeg = stiller(cand)
+        except BrollError as e:
+            if note:
+                note(f"the picture was not drawn ({str(e)[:120]})")
+            continue
+        tries += 1
+        v = {"score": STILL_PASS, "ok": True, "why": ""}
+        if checker is not None:
+            try:
+                v = checker(cand, text, jpeg)
+            except Exception as e:      # noqa: BLE001 - a failed check never stops the clip
+                v = {"score": STILL_PASS, "ok": True, "why": f"not checked ({str(e)[:80]})"}
+        if note:
+            note(f"picture {tries}: {v['score']}/10" + (f", {v['why']}" if v.get("why") else ""))
+        if best is None or v["score"] > best["score"]:
+            best = {"jpeg": jpeg, "shot": cand, "score": int(v["score"]), "why": v.get("why") or ""}
+        if v.get("ok"):
+            break
+    if best:
+        best["tries"] = tries
+    return best
+
+
+def generate(shot: str, out: Path, *, api_key: str, cancel=None, seconds: int = GROK_SECONDS,
+             image: Optional[bytes] = None) -> Path:
+    """One Grok clip of `shot`, `seconds` long, saved to `out`. With `image` (a JPEG) that picture is the
+    clip's first frame and the clip only brings it to life. A paid call."""
     if not (api_key or "").strip():
         raise BrollError("There is no xAI (Grok) key. Add it under API keys.")
     try:
@@ -447,10 +572,15 @@ def generate(shot: str, out: Path, *, api_key: str, cancel=None, seconds: int = 
     import certifi
     import requests
     client = xai_sdk.Client(api_key=api_key.strip())
+    extra, prompt = {}, grok_prompt(shot)
+    if image:
+        import base64
+        extra["image_url"] = "data:image/jpeg;base64," + base64.b64encode(image).decode("ascii")
+        prompt = re.sub(r"\s+", " ", str(shot or "")).strip().rstrip(".") + "." + MOVE
     try:
-        resp = client.video.generate(prompt=grok_prompt(shot), model=GROK_MODEL,
+        resp = client.video.generate(prompt=prompt, model=GROK_MODEL,
                                      duration=int(max(1, min(GROK_MAX_SECONDS, seconds or GROK_SECONDS))),
-                                     aspect_ratio="16:9", resolution="720p")
+                                     aspect_ratio="16:9", resolution="720p", **extra)
     except Exception as e:       # noqa: BLE001 - the SDK raises its own kinds; the user sees the reason
         raise BrollError("Grok could not make the clip: " + str(e)[:240])
     url = getattr(resp, "url", "") or ""
@@ -495,9 +625,15 @@ def slide_texts(compiled: dict, ids: list) -> list:
 
 def make(project, ids: list, *, shots: Optional[dict] = None, writer: Optional[Callable] = None,
          api_key: str = "", cancel=None, status: Optional[Callable] = None, generator: Optional[Callable] = None,
-         rewrite: bool = False) -> dict:
+         rewrite: bool = False, stiller: Optional[Callable] = None, checker: Optional[Callable] = None,
+         log: Optional[Callable] = None) -> dict:
     """Make a background for each slide in `ids`: its shot (typed, or written by `writer` for the ones with
-    none), one Grok clip each, then the background file. Returns {"made": [...], "failed": {slide: why}}."""
+    none), a checked still (`stiller(shot) -> JPEG`, `checker(shot, text, jpeg) -> {"score", "ok", "why"}`),
+    one Grok clip from that still, then the background file. With a stand-in `generator` and no `stiller`
+    the clip is made from the words alone. Returns {"made": [...], "failed": {slide: why},
+    "checks": {slide: {"score", "why", "tries", "safe"}}}."""
+    if generator is None and stiller is None:
+        stiller = lambda shot: still(shot, api_key=api_key)        # noqa: E731
     generator = generator or generate
     compiled = project.compile()
     by = {str(m.get("id")): m for m in compiled.get("slides") or []}
@@ -516,7 +652,11 @@ def make(project, ids: list, *, shots: Optional[dict] = None, writer: Optional[C
             status(message=f"B-roll: Claude writes {len(need)} shot(s)…")
         got = writer(slide_texts(compiled, need))
         shots.update(got.get("shots") or {})
-    made, failed = [], {}
+        safes = {str(k): str(v) for k, v in (got.get("safe") or {}).items()}
+    else:
+        safes = {}
+    said = {x["slide"]: x["text"] for x in slide_texts(compiled, ids)}
+    made, failed, checks = [], {}, {}
     tmp = project.dir / "working" / "media"
     for i, sid in enumerate(ids):
         if cancel is not None and cancel.is_set():
@@ -532,11 +672,29 @@ def make(project, ids: list, *, shots: Optional[dict] = None, writer: Optional[C
         try:
             m = by[sid]
             secs = clip_seconds(float(m["t1"]) - float(m["t0"]))
-            try:
-                generator(shot, raw, api_key=api_key, cancel=cancel, seconds=secs)
-            except TypeError:               # (a stand-in generator that takes no length)
-                generator(shot, raw, api_key=api_key, cancel=cancel)
-            build_background(project, sid, raw, need=float(m["t1"]) - float(m["t0"]), prompt=shot, source="grok")
+            pic = None
+            if stiller is not None:
+                if status:
+                    status(message=f"B-roll {i + 1} of {len(ids)}: a still of “{shot[:60]}” is drawn and checked…", progress=i / len(ids))
+                pic = pick_still(shot, safes.get(sid, ""), said.get(sid, ""), stiller=stiller, checker=checker, cancel=cancel,
+                                 note=(lambda line, _sid=sid: log(f"🎥 B-roll {_sid}: {line}")) if log else None)
+                if cancel is not None and cancel.is_set():
+                    break
+            if pic:
+                checks[sid] = {"score": pic["score"], "why": pic["why"], "tries": pic["tries"], "safe": pic["shot"] != shot}
+                if pic["shot"] != shot:
+                    shot = pic["shot"]              # (the simpler shot's picture was the better one: that is the shot now)
+                    set_prompt(project, sid, shot)
+                if status:
+                    status(message=f"B-roll {i + 1} of {len(ids)}: Grok films the checked picture…", progress=(i + 0.5) / len(ids))
+                generator(shot, raw, api_key=api_key, cancel=cancel, seconds=secs, image=pic["jpeg"])
+            else:
+                try:
+                    generator(shot, raw, api_key=api_key, cancel=cancel, seconds=secs)
+                except TypeError:               # (a stand-in generator that takes no length)
+                    generator(shot, raw, api_key=api_key, cancel=cancel)
+            build_background(project, sid, raw, need=float(m["t1"]) - float(m["t0"]), prompt=shot, source="grok",
+                             extra={"check": dict(checks[sid])} if sid in checks else None)
             made.append(sid)
         except BrollError as e:
             failed[sid] = str(e)
@@ -545,7 +703,7 @@ def make(project, ids: list, *, shots: Optional[dict] = None, writer: Optional[C
                 raw.unlink()
             except OSError:
                 pass
-    return {"made": made, "failed": failed}
+    return {"made": made, "failed": failed, "checks": checks}
 
 
 def public_state(project, compiled: Optional[dict] = None, url_of: Optional[Callable] = None) -> dict:

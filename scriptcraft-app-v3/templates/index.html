@@ -5039,7 +5039,7 @@
                                 <label title="A real-world video behind the graphics of some flat slides, like a documentary. The app proposes the slides (about one in six, never two in a row); nothing is made until you press Make b-roll. Off: the slides play without their videos (the videos are kept)." style="display:flex; align-items:center; gap:4px; font-size:0.75em; color:#94a3b8; cursor:pointer;"><input type="checkbox" id="xvBrollOn" checked onchange="xvBrollToggle(this.checked)"> 🎥 B-roll backgrounds</label>
                                 <input type="file" id="xvBrollFile" accept="video/*,.mp4,.mov,.m4v,.webm,.mkv" style="display:none;" onchange="xvBrollUpload(this)">
                                 <button class="xv-btn small" type="button" id="xvBrollRefit" style="display:none;" onclick="xvBrollRefit()" title="Some b-roll videos are shorter than their scene, so they play forward and then back. This slows each one so it plays once through its whole scene. No cost: it uses the video you already have."></button>
-                                <button class="xv-btn small" type="button" id="xvBrollMake" style="display:none;" onclick="xvBrollMakeAll()" title="Make a b-roll background for each slide the app proposes: one Grok video per slide and one short Claude call that writes the shots. Paid, only on this press."></button>
+                                <button class="xv-btn small" type="button" id="xvBrollMake" style="display:none;" onclick="xvBrollMakeAll()" title="Make a b-roll background for each slide the app proposes: one Grok video per slide, made from a still picture that Claude checks first (one to three pictures per slide), and one Claude call that writes the shots. Paid, only on this press."></button>
                                 <label title="A term card the first time a concept is defined, and one bridge line on each chapter after the first" style="display:flex; align-items:center; gap:4px; font-size:0.75em; color:#94a3b8; cursor:pointer;"><input type="checkbox" id="xvComprehensionWork" checked onchange="xvComprehensionToggle(this.checked)"> Comprehension</label>
                                 <span id="xvTypingSound" style="display:flex; align-items:center; gap:6px; font-size:0.85em; color:#cbd5e1;"></span>
                                 <span id="xvChecking" style="font-size:0.72em; color:#64748b; align-self:center;"></span>
@@ -14538,7 +14538,7 @@ Thank you for watching!`;
                 if (ids.length) brGo.innerHTML = '<div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">'
                     + '<span style="flex:1; min-width:220px;">🎥 <b>' + ids.length + ' slide' + (ids.length === 1 ? '' : 's') + '</b> picked for a b-roll background, not made yet: '
                     + ids.map(_xvEsc).join(', ') + '.'
-                    + '<span style="display:block; color:#a8a29e; margin-top:2px;">Paid: one Grok video per slide and one short Claude call that writes the shots. Nothing is made until you press the button.</span></span>'
+                    + '<span style="display:block; color:#a8a29e; margin-top:2px;">Paid: per slide one Grok video and one to three checked Grok pictures, and one Claude call that writes the shots. Nothing is made until you press the button.</span></span>'
                     + '<button class="xv-btn" type="button" style="background:#f59e0b; color:#111827; font-weight:700;"' + (busy ? ' disabled title="Something else is running for this video."' : '')
                     + ' onclick="xvBrollMakeAll()">🎥 Make b-roll (' + ids.length + ')</button></div>';
             }
@@ -18839,7 +18839,7 @@ Thank you for watching!`;
         async function xvBrollMakeAll() {
             const ids = (((_xv.state || {}).broll || {}).picks || []).slice();
             if (!ids.length) return;
-            if (!confirm('Make ' + ids.length + ' b-roll background' + (ids.length === 1 ? '' : 's') + ' (' + ids.join(', ') + ')?\n\nPaid: one Grok video per slide (' + ids.length + '), and one short Claude call that writes what each video shows.')) return;
+            if (!confirm('Make ' + ids.length + ' b-roll background' + (ids.length === 1 ? '' : 's') + ' (' + ids.join(', ') + ')?\n\nPaid: per slide one Grok video and one to three Grok pictures (each picture is checked by a short Claude call before its video is made), and one Claude call that writes what each video shows.')) return;
             if (await _xvBrollPost({ action: 'make', slides: ids })) await xvRefresh();
         }
         async function xvBrollPick(sel) {

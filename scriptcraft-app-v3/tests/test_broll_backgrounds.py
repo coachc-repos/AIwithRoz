@@ -162,7 +162,7 @@ def check_make(p, src: Path) -> None:
         return {"shots": {it["slide"]: "engineers in a control room at night, slow push in" for it in items}}
 
     res = xb.make(p, ["s01", "nope"], writer=writer, api_key="k", generator=gen)
-    assert res == {"made": ["s01"], "failed": {}} and len(calls) == 1 and calls[0][1] == "k", res
+    assert res == {"made": ["s01"], "failed": {}, "checks": {}} and len(calls) == 1 and calls[0][1] == "k", res
     assert asked and asked[0]["slide"] == "s01" and "Elon Musk" in asked[0]["text"], asked
     assert xb.broll_of(p.data)["s01"]["source"] == "grok" and xb.prompts_of(p.data)["s01"].startswith("engineers")
     assert "Photorealistic" in xb.grok_prompt("a port") and "No text" in xb.grok_prompt("a port.")
@@ -200,7 +200,72 @@ def check_make(p, src: Path) -> None:
 
     got = xb.write_shots(Client(), title="T", items=[{"slide": "s01", "text": "ships"}])
     assert got["shots"] == {"s01": "a port at dawn"} and got["usage"]["input_tokens"] == 10, got
-    print("ok    Make: typed or written shots, one clip per slide, failures reported, nothing without a key")
+    assert got["safe"] == {}, got
+    # Picture first (user, 2026-12-14: "half of the initial generations are not very close to the correct scene or
+    # there are hallucinations in them"): a still of the shot is drawn and checked; a failed one is drawn again,
+    # then the simpler shot is tried; the clip is made FROM the best still; the verdict is kept with the background.
+    drawn, filmed, notes = [], [], []
+
+    def stiller(shot):
+        drawn.append(shot)
+        return b"jpeg-" + str(len(drawn)).encode()
+
+    def checker(shot, text, jpeg):
+        assert "Elon Musk" in text, text            # (the check sees the narration)
+        return {"score": 8, "ok": True, "why": "fine"} if shot.startswith("a rack") else {"score": 3, "ok": False, "why": "an invented building"}
+
+    def gen2(shot, out, *, api_key, cancel=None, seconds=0, image=None):
+        filmed.append((shot, image))
+        out.write_bytes(src.read_bytes())
+        return out
+
+    def writer3(items):
+        return {"shots": {it["slide"]: "the headquarters of a lab, slow push in" for it in items},
+                "safe": {it["slide"]: "a rack of servers, close, slow tilt up" for it in items}}
+
+    res = xb.make(p, ["s01"], writer=writer3, api_key="k", generator=gen2, stiller=stiller, checker=checker,
+                  rewrite=True, log=notes.append)
+    assert res["made"] == ["s01"] and res["checks"]["s01"] == {"score": 8, "why": "fine", "tries": 3, "safe": True}, res
+    assert drawn == ["the headquarters of a lab, slow push in"] * 2 + ["a rack of servers, close, slow tilt up"], drawn
+    assert filmed == [("a rack of servers, close, slow tilt up", b"jpeg-3")], filmed        # the clip starts on the checked still
+    rec = xb.broll_of(p.data)["s01"]
+    assert rec["check"]["score"] == 8 and rec["prompt"].startswith("a rack") and xb.prompts_of(p.data)["s01"].startswith("a rack"), rec
+    assert len(notes) == 3 and "3/10" in notes[0] and "invented building" in notes[0], notes
+    # A good first still: one picture, no second try. No picture at all: the clip is made from the words, as before.
+    drawn.clear(); filmed.clear()
+    res = xb.make(p, ["s01"], shots={"s01": "a rack of GPU servers in a cage"}, api_key="k", generator=gen2, stiller=stiller, checker=checker)
+    assert len(drawn) == 1 and res["checks"]["s01"]["tries"] == 1 and not res["checks"]["s01"]["safe"] and filmed[0][1] == b"jpeg-1", (drawn, res)
+
+    def no_still(shot):
+        raise xb.BrollError("Grok could not draw the picture: moderation")
+    filmed.clear()
+    res = xb.make(p, ["s01"], shots={"s01": "a rack of GPU servers in a cage"}, api_key="k", generator=gen2, stiller=no_still, checker=checker)
+    assert res["made"] == ["s01"] and res["checks"] == {} and filmed[0][1] is None, (res, filmed)
+    best = xb.pick_still("a", "", "t", stiller=stiller, checker=lambda *a: {"score": 2, "ok": False, "why": "bad"})
+    assert best["tries"] == 2 and best["score"] == 2, best                                  # (no simpler shot: two tries, the best is kept)
+    # The rules behind it: no real building by name unless the whole world knows its shape; a simpler second shot;
+    # the clip only brings the still to life; the check's reply is read (and no reply never blocks a clip).
+    assert "NEVER name any other real building" in xb.SHOT_PROMPT and '"safe"' in xb.SHOT_PROMPT and "At most two people" in xb.SHOT_PROMPT
+    assert "safe" in xb.SHOT_SCHEMA["properties"]["shots"]["items"]["required"]
+    assert "nothing new appears" in xb.MOVE and "invented building" in xb.CHECK_PROMPT.lower()
+
+    class CMsg:
+        content = [type("B", (), {"type": "text", "text": '{"score": 4, "why": "the  dome is the wrong shape"}'})()]
+
+    class CClient:
+        class messages:
+            @staticmethod
+            def create(**kw):
+                part = kw["messages"][0]["content"]
+                assert part[0]["type"] == "image" and part[0]["source"]["media_type"] == "image/jpeg" and "SHOT: a dome" in part[1]["text"]
+                return CMsg()
+    v = xb.check_still(CClient(), shot="a dome", text="words", jpeg=b"x")
+    assert v == {"score": 4, "ok": False, "why": "the dome is the wrong shape"}, v
+    CMsg.content = [type("B", (), {"type": "text", "text": "not json"})()]
+    assert xb.check_still(CClient(), shot="a dome", text="words", jpeg=b"x")["ok"] is True
+    import inspect
+    assert "image_url" in inspect.getsource(xb.generate) and "checker=checker" in (ROOT / "scriptcraft-app-v3" / "web_gui.py").read_text()
+    print("ok    Make: typed or written shots, a checked still first (again, then the simpler shot), the clip from the still, failures reported, nothing without a key")
 
 
 def check_3d_slide() -> None:
@@ -327,7 +392,7 @@ def check_long_and_off(p, src: Path) -> None:
         web_gui._xv_project = keep
     # "the broll is way too generic" (2026-12-11): the shot writer gets the whole story and the words around the
     # slide, must name this story's own places and things, and fails a stock shot.
-    for want in ("could ONLY belong to this story", "THE STOCK TEST", "a manila folder on a desk", "by name",
+    for want in ("could ONLY belong to this story", "THE STOCK TEST", "a manila folder on a desk", "REAL PLACES",
                  "Do not ask for a logo", "never ask for a named real person's face"):
         assert want in xb.SHOT_PROMPT, want
     items = xb.slide_texts(p.compile(), ["s01"])
