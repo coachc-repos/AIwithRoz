@@ -4421,14 +4421,18 @@ TRANSITION_DURS = {
     "slam": 0.42,
 }
 TRANSITION_MAX_SHARE = 0.6   # at most this share of the incoming slide
+# User 2026-12-15: "Stop using the ink transition so much and light leak a lot more". The ink
+# wipe ("paint") led every plain scene change and was in the chapter and clip-exit lists too.
+# It is now one of eight scene changes and nowhere else; light leak is in every list, most
+# often on scene changes (three of eight). The same style never plays twice in a row.
 _STYLE_CYCLE = {
     # Whole-frame moves that read as a new chapter.
-    "chapter": ("zoom", "cube", "burn", "split", "lightspeed", "paint"),
-    "presenter": ("lightleak", "zoom", "glitch", "cube", "warp"),
-    "media-enter": ("glitch", "lightspeed", "pixel", "zoom", "warp"),
-    "media-leave": ("pixel", "split", "paint", "curl", "glitch"),
-    "step": ("pixel", "cube", "lightleak", "split", "shatter"),
-    "scene": ("paint", "liquid", "warp", "curl", "burn"),
+    "chapter": ("zoom", "lightleak", "cube", "burn", "split", "lightspeed"),
+    "presenter": ("lightleak", "zoom", "glitch", "lightleak", "cube", "warp"),
+    "media-enter": ("glitch", "lightleak", "lightspeed", "pixel", "zoom", "warp"),
+    "media-leave": ("lightleak", "pixel", "split", "curl", "glitch"),
+    "step": ("pixel", "lightleak", "cube", "split", "lightleak", "shatter"),
+    "scene": ("lightleak", "liquid", "warp", "lightleak", "curl", "burn", "lightleak", "paint"),
 }
 _STEP_RE = re.compile(
     r"(?:^|[^\w])(?:step\s*#?\s*\d+|step\s+(?:one|two|three|four|five|six|seven|eight|nine|ten)|#\s*\d{1,2})\b",
@@ -4970,6 +4974,7 @@ def plan_slide_transitions(slides: list, *, mode: str = "full", overrides: Optio
     events, last, counts = [], -10 ** 6, {}
     real = None       # the last slide that is not the intro, the end clip or a video slide
     hook_n, hook_prev = 0, ""      # the opening's transitions so far, and the last one's style
+    auto_prev = ""                 # the style of the last transition that played (hand-picked ones too)
     hook_k = 0                     # the opening's cards so far (the first slams in)
     for i, slide in enumerate(slides or []):
         prev = slides[i - 1] if i else None
@@ -5002,7 +5007,7 @@ def plan_slide_transitions(slides: list, *, mode: str = "full", overrides: Optio
                     style = HOOK_CYCLE[(hook_n + 1) % len(HOOK_CYCLE)]
                 hook_n += 1
                 reason, dur_key = "hook", "short"
-            hook_prev = style
+            hook_prev = auto_prev = style
             dur = transition_duration(style, mode, dur_key)
             amp = transition_intensity(mode)
             try:
@@ -5041,6 +5046,9 @@ def plan_slide_transitions(slides: list, *, mode: str = "full", overrides: Optio
             counts[primary] = n + 1
             cycle = _STYLE_CYCLE[primary]
             style, reason, dur_key = cycle[n % len(cycle)], primary, "normal"
+            if style == auto_prev:           # never the same automatic style twice in a row
+                counts[primary] = n + 2
+                style = cycle[(n + 1) % len(cycle)]
         dur = transition_duration(style, mode, dur_key, manual=manual and reason == "manual")
         amp = 1.0 if reason == "manual" else transition_intensity("full" if mode == "off" else mode)
         if chapter:       # a hand-picked style on a chapter keeps its look and gets the chapter's weight
@@ -5058,6 +5066,7 @@ def plan_slide_transitions(slides: list, *, mode: str = "full", overrides: Optio
                        "dur": dur, "amp": amp, "dur_key": dur_key, "reason": reason, "reasons": reasons,
                        "blocked": "", "origin": "manual" if reason == "manual" else "auto",
                        "chapter": chapter})
+        auto_prev = style
         last = i
     return events
 

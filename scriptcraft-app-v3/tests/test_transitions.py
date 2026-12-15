@@ -68,8 +68,8 @@ def check_rules(xv) -> None:
     steps = [_slide(i, text=f"Step {i + 1}") for i in range(8)]
     ev = xv.plan_slide_transitions(steps, mode="full")
     assert ev[0]["style"] == "" and ev[0]["blocked"] == "first"
-    # Steps rotate pixel, cube, light leak, split, strobe (cube and split added 2026-11-25).
-    assert fired(ev) == [(1, "pixel", "step"), (4, "cube", "step"), (7, "lightleak", "step")]
+    # Steps rotate pixel, light leak, cube, split, light leak, strobe (2026-12-15: more light leak).
+    assert fired(ev) == [(1, "pixel", "step"), (4, "lightleak", "step"), (7, "cube", "step")]
     assert ev[2]["blocked"] == "spacing" and "step" in ev[2]["reasons"]
     assert ev[3]["blocked"] == "spacing"
 
@@ -85,7 +85,7 @@ def check_rules(xv) -> None:
     media = [_slide(0, text="Intro"), _slide(1, media=True, text="Screen recording of the tool"),
              _slide(2, text="Back to the point")]
     ev = xv.plan_slide_transitions(media, mode="full")
-    assert fired(ev) == [(1, "glitch", "media-enter"), (2, "pixel", "media-leave")]
+    assert fired(ev) == [(1, "glitch", "media-enter"), (2, "lightleak", "media-leave")]
 
     # A demo clip stays a cut. A stylized entrance covered the first moments
     # of the recording. A YouTube clip and an article still get one.
@@ -160,8 +160,11 @@ def check_rules(xv) -> None:
         clips.append(_slide(i, media=bool(i % 2), text="A clip" if i % 2 else "A slide"))
     ev = xv.plan_slide_transitions(clips, mode="full")
     enters = [e["style"] for e in ev if e["reason"] == "media-enter"]
-    # Clips coming in rotate glitch, light speed, pixel, zoom, warp (two added 2026-11-25).
-    assert enters == ["glitch", "lightspeed", "pixel"]
+    # Clips coming in rotate glitch, light leak, light speed, pixel, zoom, warp; a style that would
+    # repeat the one before it (the clip's exit) is stepped over (2026-12-15).
+    assert enters[0] == "glitch" and len(set(enters)) == 3 and set(enters) <= set(xv._STYLE_CYCLE["media-enter"]), enters
+    played = [e["style"] for e in ev if e["style"]]
+    assert all(a != b for a, b in zip(played, played[1:])), played
 
 
 def check_compile_keeps_text(xv) -> None:
@@ -499,10 +502,21 @@ def check_renders(xv) -> None:
     assert by["s10"]["fx"] == "" and by["s10"]["fx_blocked"] == "demo"
     assert by["s11"]["fx_reason"] == "chapter" and "media-leave" in by["s11"]["fx_reasons"]   # the outro section
     assert by["s12"]["fx"] == ""
-    # The demo shows a varied mix: at least five different styles, the core ones
-    # among them (2026-11-25: the rotation also brings in the newer styles).
+    # The demo shows a mix with the core styles among them (2026-12-15: light leak takes more of
+    # the cuts, so this short demo has three styles, not five).
     used = {m["fx"] for m in comp["slides"] if m["fx"]}
-    assert len(used) >= 5 and {"paint", "pixel", "lightleak", "zoom"} <= used, used
+    assert len(used) >= 3 and {"pixel", "lightleak", "zoom"} <= used, used
+    # User 2026-12-15: "Stop using the ink transition so much and light leak a lot more". Ink is one of
+    # eight plain scene changes and in no other list; light leak is in every list; no style twice in a row.
+    assert xv._STYLE_CYCLE["scene"].count("paint") == 1 and xv._STYLE_CYCLE["scene"][-1] == "paint"
+    assert all("paint" not in c for k, c in xv._STYLE_CYCLE.items() if k != "scene")
+    assert all("lightleak" in c for c in xv._STYLE_CYCLE.values()) and xv._STYLE_CYCLE["scene"].count("lightleak") == 3
+    many = [_slide(i, text=f"Scene {i}", scene_type=("house", "bot", "chart")[i % 3]) for i in range(60)]
+    many_ev = [e for e in xv.plan_slide_transitions(many, mode="full") if e["style"]]
+    styles = [e["style"] for e in many_ev]
+    assert len(styles) >= 12, styles
+    assert all(a != b for a, b in zip(styles, styles[1:])), styles
+    assert styles.count("lightleak") >= 3 * max(1, styles.count("paint")) and styles.count("paint") <= len(styles) // 7, styles
     page = work / "demo.html"
     page.write_text(xv.page_html(comp, mode="render", title="Transitions demo",
                                  visual={"style": "classic"}), encoding="utf-8")
