@@ -192,6 +192,45 @@ def _upload_ideas_to_blob() -> bool:
 _restore_ideas_from_blob()
 
 
+# The times of earlier runs, for the progress bars (run_progress.py; user 2026-12-15: "an accurate
+# progress bar"): kept the same way, or every deploy would start again from the seed times.
+_TIMINGS_BLOB_NAME = "run_timings.json"
+_TIMINGS_PATH = Path(
+    os.environ.get("SCRIPTCRAFT_RUN_TIMINGS_FILE")
+    or (Path.home() / ".scriptcraft" / "run_timings.json")
+).expanduser()
+
+
+def _restore_timings_from_blob() -> None:
+    if not _SETTINGS_BLOB_CONTAINER:
+        return
+    from azure.core.exceptions import ResourceNotFoundError
+    try:
+        data = _settings_blob_service().get_blob_client(
+            _SETTINGS_BLOB_CONTAINER, _TIMINGS_BLOB_NAME).download_blob().readall()
+    except ResourceNotFoundError:
+        return
+    except Exception as e:
+        print(f"⚠️ Could not restore the run times from blob: {e}")
+        return
+    _TIMINGS_PATH.parent.mkdir(parents=True, exist_ok=True)
+    _TIMINGS_PATH.write_bytes(data)
+    print(f"⏱ Restored the run times from blob {_SETTINGS_BLOB_CONTAINER}/{_TIMINGS_BLOB_NAME}")
+
+
+def _upload_timings_to_blob() -> None:
+    if not _SETTINGS_BLOB_CONTAINER:
+        return
+    try:
+        _settings_blob_service().get_container_client(_SETTINGS_BLOB_CONTAINER).upload_blob(
+            _TIMINGS_BLOB_NAME, _TIMINGS_PATH.read_bytes(), overwrite=True)
+    except Exception as e:
+        print(f"⚠️ Could not upload the run times to blob: {e}")
+
+
+_restore_timings_from_blob()
+
+
 # --- 4. Import the unmodified web app ---------------------------------------
 
 import web_gui  # noqa: E402  (must come AFTER stubs/sys.path setup)
@@ -212,6 +251,11 @@ def _save_settings_and_upload(settings: dict) -> bool:
 web_gui._save_scriptcraft_settings = _save_settings_and_upload
 # Every change to the saved idea sets (a new batch, a brief, a reshaped idea, Clear) goes to the blob.
 web_gui._idea_history_saved = _upload_ideas_to_blob
+# The cloud app times its runs and keeps the times in storage (only with storage set up: a local
+# trial of this file must not write run times).
+if _SETTINGS_BLOB_CONTAINER:
+    web_gui._run_progress.RECORD = True
+    web_gui._run_progress.on_saved = _upload_timings_to_blob
 
 
 # --- 5. Disable routes that require local-only resources --------------------

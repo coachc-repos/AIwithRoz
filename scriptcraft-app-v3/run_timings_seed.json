@@ -1,0 +1,345 @@
+{
+ "v": 1,
+ "note": "Times of earlier runs (seconds, mark names). run_progress.py uses them until this machine has its own.",
+ "runs": {
+  "ideas": [
+   {
+    "sig": "",
+    "total": 232.5,
+    "marks": {
+     "main|start": 0.0
+    }
+   },
+   {
+    "sig": "",
+    "total": 254.7,
+    "marks": {
+     "main|start": 0.0
+    }
+   },
+   {
+    "sig": "",
+    "total": 262.5,
+    "marks": {
+     "main|start": 0.0
+    }
+   }
+  ],
+  "brief": [
+   {
+    "sig": "",
+    "total": 121.4,
+    "marks": {
+     "main|start": 0.0
+    }
+   },
+   {
+    "sig": "",
+    "total": 66.2,
+    "marks": {
+     "main|start": 0.0
+    }
+   },
+   {
+    "sig": "",
+    "total": 41.6,
+    "marks": {
+     "main|start": 0.0
+    }
+   },
+   {
+    "sig": "",
+    "total": 49.7,
+    "marks": {
+     "main|start": 0.0
+    }
+   },
+   {
+    "sig": "",
+    "total": 61.0,
+    "marks": {
+     "main|start": 0.0
+    }
+   },
+   {
+    "sig": "",
+    "total": 48.6,
+    "marks": {
+     "main|start": 0.0
+    }
+   },
+   {
+    "sig": "",
+    "total": 58.5,
+    "marks": {
+     "main|start": 0.0
+    }
+   },
+   {
+    "sig": "",
+    "total": 149.7,
+    "marks": {
+     "main|start": 0.0
+    }
+   }
+  ],
+  "script": [
+   {
+    "sig": "pro|classic|10 minutes|script",
+    "total": 529.3,
+    "marks": {
+     "main|start": 0.0,
+     "main|p5": 0.0,
+     "main|m:initializing script": 0.0,
+     "main|m:console capture": 0.0,
+     "main|p8": 0.0,
+     "main|m:pro mode": 0.0,
+     "main|p6": 1.0,
+     "main|m:claude is": 1.0,
+     "main|pick": 108.5,
+     "main|picked": 108.5,
+     "main|m:hook picked": 108.5,
+     "main|p12": 115.9,
+     "main|m:pro single": 115.9,
+     "main|p18": 115.9,
+     "main|m:loading the": 115.9,
+     "main|m:claude opus": 115.9,
+     "main|m:pro writer": 142.4,
+     "main|p55": 424.1,
+     "main|m:writing spoken": 424.1,
+     "main|w200": 442.5,
+     "main|w400": 451.4,
+     "main|w600": 451.4,
+     "main|w800": 460.1,
+     "main|w1000": 468.2,
+     "main|w1200": 477.3,
+     "main|w1400": 485.8,
+     "main|w1600": 485.8,
+     "main|w1800": 494.4,
+     "main|w2000": 503.3,
+     "main|p90": 526.0,
+     "main|m:pro script": 526.0,
+     "main|p20": 526.0,
+     "main|m:skipped topic": 526.0,
+     "main|p98": 526.1,
+     "main|m:plain speech": 526.1,
+     "main|m:script enhanced": 526.1,
+     "main|m:put your": 526.1,
+     "main|p99": 526.1,
+     "main|m:extracted tool": 526.1
+    }
+   },
+   {
+    "sig": "pro|classic|10 minutes|script",
+    "total": 518.6,
+    "marks": {
+     "main|start": 0.0,
+     "main|p5": 0.0,
+     "main|m:initializing script": 0.0,
+     "main|m:console capture": 0.0,
+     "main|p8": 0.0,
+     "main|m:pro mode": 0.0,
+     "main|p6": 1.0,
+     "main|m:claude is": 1.0,
+     "main|pick": 103.2,
+     "main|picked": 103.2,
+     "main|m:hook picked": 103.2,
+     "main|m:title picked": 103.2,
+     "main|p12": 116.7,
+     "main|m:pro single": 116.7,
+     "main|p18": 116.7,
+     "main|m:loading the": 116.7,
+     "main|m:claude opus": 116.7,
+     "main|m:pro writer": 144.3,
+     "main|p55": 391.6,
+     "main|m:writing spoken": 391.6,
+     "main|w200": 410.7,
+     "main|w400": 419.5,
+     "main|w600": 429.3,
+     "main|w800": 438.8,
+     "main|w1000": 457.5,
+     "main|w1200": 466.5,
+     "main|w1400": 475.3,
+     "main|w1600": 484.6,
+     "main|w1800": 493.8,
+     "main|p90": 515.2,
+     "main|m:pro script": 515.2,
+     "main|p20": 515.2,
+     "main|m:skipped topic": 515.2,
+     "main|p98": 515.3,
+     "main|m:plain speech": 515.3,
+     "main|m:script enhanced": 515.3,
+     "main|p99": 515.3,
+     "main|m:extracted tool": 515.3
+    }
+   },
+   {
+    "sig": "pro|classic|10 minutes|curl+heygen",
+    "total": 513.2,
+    "marks": {
+     "main|start": 0.0,
+     "main|p5": 0.0,
+     "main|m:initializing script": 0.0,
+     "main|m:console capture": 0.0,
+     "main|p8": 0.0,
+     "main|m:pro mode": 0.0,
+     "main|p6": 0.9,
+     "main|m:claude is": 0.9,
+     "main|pick": 95.3,
+     "main|picked": 95.3,
+     "main|m:hook picked": 95.3,
+     "main|p12": 105.0,
+     "main|m:pro single": 105.0,
+     "main|p18": 105.0,
+     "main|m:loading the": 105.0,
+     "main|m:claude opus": 105.0,
+     "main|m:pro writer": 139.7,
+     "main|p55": 391.9,
+     "main|m:writing spoken": 391.9,
+     "main|w200": 402.1,
+     "main|w400": 411.5,
+     "main|w600": 421.0,
+     "main|w800": 430.3,
+     "main|w1000": 430.3,
+     "main|w1200": 439.8,
+     "main|w1400": 449.0,
+     "main|w1600": 458.3,
+     "main|w1800": 458.3,
+     "main|w2000": 467.4,
+     "main|w2200": 476.8,
+     "main|w2400": 486.4,
+     "main|p90": 510.0,
+     "main|m:pro script": 510.0,
+     "main|p20": 510.0,
+     "main|m:skipped topic": 510.0,
+     "main|p98": 510.0,
+     "main|m:plain speech": 510.0,
+     "main|m:script enhanced": 510.0,
+     "main|p99": 510.0,
+     "main|m:extracted tool": 510.0
+    }
+   },
+   {
+    "sig": "pro|classic|10 minutes|curl+heygen",
+    "total": 572.4,
+    "marks": {
+     "main|start": 0.0,
+     "main|p5": 0.0,
+     "main|m:initializing script": 0.0,
+     "main|m:console capture": 0.0,
+     "main|p8": 0.0,
+     "main|m:pro mode": 0.0,
+     "main|p6": 1.7,
+     "main|m:claude is": 1.7,
+     "main|pick": 101.5,
+     "main|picked": 101.5,
+     "main|m:hook picked": 101.5,
+     "main|m:title picked": 101.5,
+     "main|p12": 110.3,
+     "main|m:pro single": 110.3,
+     "main|p18": 110.3,
+     "main|m:loading the": 110.3,
+     "main|m:claude opus": 110.3,
+     "main|m:pro writer": 159.1,
+     "main|p98": 570.2,
+     "main|m:plain speech": 570.2,
+     "main|m:script enhanced": 570.2,
+     "main|p99": 570.2,
+     "main|m:extracted tool": 570.2
+    }
+   },
+   {
+    "sig": "pro|classic|5 minutes|",
+    "total": 440.5,
+    "marks": {
+     "main|start": 0.0,
+     "main|p5": 0.0,
+     "main|m:initializing script": 0.0,
+     "main|m:console capture": 0.0,
+     "main|p8": 0.0,
+     "main|m:pro mode": 0.0,
+     "main|p6": 1.4,
+     "main|m:claude is": 1.4,
+     "main|pick": 105.3,
+     "main|picked": 105.3,
+     "main|m:hook picked": 105.3,
+     "main|m:title picked": 105.3,
+     "main|p12": 115.4,
+     "main|m:pro single": 115.4,
+     "main|p18": 115.4,
+     "main|m:loading the": 115.4,
+     "main|m:claude opus": 115.4,
+     "main|m:pro writer": 138.0,
+     "main|p55": 322.2,
+     "main|m:writing spoken": 322.2,
+     "main|w200": 341.4,
+     "main|w400": 350.3,
+     "main|w600": 360.3,
+     "main|w800": 369.3,
+     "main|w1000": 378.5,
+     "main|w1200": 387.9,
+     "main|w1400": 407.0,
+     "main|w1600": 416.8,
+     "main|p90": 436.8,
+     "main|m:pro script": 436.8,
+     "main|p20": 436.8,
+     "main|m:skipped topic": 436.8,
+     "main|p98": 436.8,
+     "main|m:plain speech": 436.8,
+     "main|m:script enhanced": 436.8,
+     "main|m:put your": 436.8,
+     "main|p99": 436.8,
+     "main|m:extracted tool": 436.8
+    }
+   },
+   {
+    "sig": "pro|classic|10 minutes|script",
+    "total": 611.2,
+    "marks": {
+     "main|start": 0.0,
+     "main|p5": 0.0,
+     "main|m:initializing script": 0.0,
+     "main|m:console capture": 0.0,
+     "main|p8": 0.0,
+     "main|m:pro mode": 0.0,
+     "main|m:grok is": 2.2,
+     "main|m:fact sheet": 47.4,
+     "main|p6": 47.4,
+     "main|m:claude is": 47.4,
+     "main|pick": 144.2,
+     "main|picked": 144.2,
+     "main|m:hook picked": 144.2,
+     "main|m:title picked": 144.2,
+     "main|p12": 155.1,
+     "main|m:pro single": 155.1,
+     "main|p18": 155.1,
+     "main|m:loading the": 155.1,
+     "main|m:claude opus": 155.1,
+     "main|m:pro writer": 190.7,
+     "main|p55": 468.0,
+     "main|m:writing spoken": 468.0,
+     "main|w200": 488.1,
+     "main|w400": 498.6,
+     "main|w600": 508.0,
+     "main|w800": 517.0,
+     "main|w1000": 526.9,
+     "main|w1200": 536.6,
+     "main|w1400": 546.9,
+     "main|w1600": 555.8,
+     "main|w1800": 575.8,
+     "main|p90": 608.1,
+     "main|m:pro script": 608.1,
+     "main|p20": 608.1,
+     "main|m:skipped topic": 608.1,
+     "main|p98": 608.1,
+     "main|m:plain speech": 608.1,
+     "main|m:density specifics": 608.1,
+     "main|m:the point": 608.1,
+     "main|m:script enhanced": 608.1,
+     "main|p99": 608.1,
+     "main|m:extracted tool": 608.1
+    }
+   }
+  ]
+ }
+}

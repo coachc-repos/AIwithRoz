@@ -1544,6 +1544,7 @@
                     </div>
                 </div>
                 <div id="ideaGenStatus" style="margin-top:10px; color:#94a3b8; font-size:0.88em; min-height:18px;"></div>
+                <div id="ideaGenBar" style="display:none; margin-top:8px; max-width:560px;"></div>
                 <div id="ideaGenList" style="margin-top:8px; display:flex; flex-direction:column; gap:8px;"></div>
                 <!-- One row: the selected idea (shrinks, with an ellipsis), the Script
                      Writer choice, then the buttons. Wraps only when the window is
@@ -2306,6 +2307,98 @@
             };
             document.addEventListener('visibilitychange', () => { if (!document.hidden) _awakeGet(); });
 
+            // 📊 Run bars (user 2026-12-15: "an accurate progress bar on idea generation, briefing creation,
+            // and script creation"). The server times each run against the runs before it and sends the
+            // percent, the seconds gone and the seconds left (run_progress.py). Between two answers the
+            // page goes on by the clock with the same rule, so the bar moves every second. A run that
+            // waits for a pick stands still; a run later than the runs before it holds and says so.
+            window._clockSet = function (run, m) {
+                if (!run || !m || m.progress === undefined || m.progress === null) return;
+                run.pct = m.progress;
+                run.clock = { pct: +m.progress, eta: (m.eta === undefined ? null : m.eta), elapsed: +m.elapsed || 0,
+                              paused: !!m.paused, late: !!m.late, at: Date.now() };
+                try { if (window._barsDraw && window._runs) window._barsDraw(); } catch (_) {}
+            };
+            window._clockNow = function (c) {
+                if (!c) return null;
+                if (c.paused || c.eta === null) return { pct: c.pct, eta: c.eta, late: c.late, paused: c.paused };
+                const dt = (Date.now() - c.at) / 1000, e = c.elapsed + dt;
+                let left = c.eta - dt, late = c.late;
+                if (left < 1) { const over = 1 - left; left = 1 + 0.3 * over; late = late || over > 5; }
+                return { pct: Math.max(c.pct, Math.min(99, 100 * e / (e + left))), eta: left, late: late, paused: false };
+            };
+            window._etaText = function (n) {
+                if (!n) return '';
+                if (n.paused) return 'waiting for you';
+                if (n.eta === null || n.eta === undefined) return '';
+                if (n.late) return 'taking longer than usual';
+                if (n.eta < 8) return 'almost done';
+                if (n.eta < 45) return 'less than a minute left';
+                if (n.eta < 90) return 'about a minute left';
+                return 'about ' + Math.round(n.eta / 60) + ' min left';
+            };
+            // Draw a bar in `box` (made on the first call): the fill, then "62% · about 2 min left".
+            window._barPaint = function (box, n) {
+                if (!box) return;
+                if (!n || n.pct === null || n.pct === undefined) { box.style.display = 'none'; return; }
+                if (!box.firstChild) {
+                    box.innerHTML = '<div style="flex:1; height:8px; background:#1e293b; border-radius:4px; overflow:hidden;">'
+                        + '<div class="run-bar-fill" style="height:100%; width:0%; background:linear-gradient(90deg,#2563eb,#38bdf8); border-radius:4px; transition:width 0.9s linear;"></div></div>'
+                        + '<span class="run-bar-text" style="flex:0 0 auto; color:#cbd5e1; font-size:12.5px; font-variant-numeric:tabular-nums; white-space:nowrap;"></span>';
+                }
+                box.style.display = 'flex'; box.style.alignItems = 'center'; box.style.gap = '10px';
+                const pct = Math.max(0, Math.min(100, n.pct));
+                box.querySelector('.run-bar-fill').style.width = pct.toFixed(1) + '%';
+                box.querySelector('.run-bar-fill').style.background = n.late ? 'linear-gradient(90deg,#b45309,#f59e0b)' : 'linear-gradient(90deg,#2563eb,#38bdf8)';
+                const eta = window._etaText(n);
+                box.querySelector('.run-bar-text').textContent = Math.floor(pct) + '%' + (eta ? ' · ' + eta : '');
+            };
+            // Once a second, and with every update: the bar of the script run on the page (Progress Log
+            // and footer) and of the idea run on the page.
+            window._barsDraw = () => {
+                const R = window._runs;
+                if (!R) return;
+                const fg = R.fg, sBox = document.getElementById('runBar');
+                const sLive = fg && (fg.state === 'running' || fg.state === 'pick') && fg.clock;
+                if (sBox) {
+                    if (sLive) {
+                        const n = window._clockNow(fg.clock);
+                        if (fg.state === 'pick') n.paused = true;
+                        window._barPaint(sBox, n);
+                        const fill = document.getElementById('footerProgressFill'), foot = document.getElementById('footerProgress');
+                        if (fill && foot && foot.classList.contains('active')) fill.style.width = n.pct.toFixed(1) + '%';
+                    } else sBox.style.display = 'none';
+                }
+                const ig = R.ideasFg, iBox = document.getElementById('ideaGenBar');
+                if (iBox) {
+                    if (ig && ig.state === 'running' && ig.clock) window._barPaint(iBox, window._clockNow(ig.clock));
+                    else iBox.style.display = 'none';
+                }
+            };
+            setInterval(window._barsDraw, 1000);
+            // The bar of one open request (the brief). The request carries the id; the page asks for the
+            // bar while it waits. Returns the function that takes the bar away.
+            window._requestBar = function (afterEl, id) {
+                if (!afterEl || !afterEl.parentNode) return () => {};
+                const box = document.createElement('div');
+                box.style.cssText = 'display:none; margin-top:8px; max-width:560px;';
+                afterEl.parentNode.insertBefore(box, afterEl.nextSibling);
+                let clock = null, over = false;
+                const ask = async () => {
+                    try {
+                        const r = await fetch('/api/run-clock/' + encodeURIComponent(id));
+                        if (!r.ok) return;
+                        const d = await r.json();
+                        if (over || d.progress === undefined || d.progress === null) return;
+                        clock = { pct: +d.progress, eta: (d.eta === undefined ? null : d.eta), elapsed: +d.elapsed || 0, paused: false, late: !!d.late, at: Date.now() };
+                    } catch (_) {}
+                };
+                const poll = setInterval(ask, 1500), draw = setInterval(() => { if (clock) window._barPaint(box, window._clockNow(clock)); }, 500);
+                setTimeout(ask, 300);
+                return () => { over = true; clearInterval(poll); clearInterval(draw); box.remove(); };
+            };
+            window._runId = function () { return 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10); };
+
             // 🏃 Runs: several idea runs and script runs at once (user 2026-12-12: "fire off several idea
             // generation and script writing at once"). Every run has a row in the Runs list (bottom right)
             // with how it is going. The page shows one script run and one idea run at a time (the newest,
@@ -2344,8 +2437,10 @@
                 if (m.status === 'progress') {
                     run.text = m.message || run.text;
                     if (m.progress !== undefined && m.progress !== null) run.pct = m.progress;
+                    window._clockSet(run, m);
                     if (run.state === 'pick') run.state = 'running';
                 } else if (m.status === 'choose') {
+                    window._clockSet(run, m);
                     run.state = 'pick'; run.choose = m.choose || {}; run.text = run.choose.hooks_only ? 'Needs your hook pick' : 'Needs your hook and title pick';
                 } else if (m.status === 'complete') {
                     run.state = 'done'; run.pct = 100;
@@ -2433,10 +2528,15 @@
                         x.onclick = () => window._runDrop(run);
                         const sub = document.createElement('div');
                         sub.style.cssText = 'color:#94a3b8; margin-top:2px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;';
+                        const bar = document.createElement('div');
+                        bar.style.cssText = 'display:none; height:4px; background:#1e293b; border-radius:2px; overflow:hidden; margin-top:5px;';
+                        const fill = document.createElement('div');
+                        fill.style.cssText = 'height:100%; width:0%; background:linear-gradient(90deg,#2563eb,#38bdf8); transition:width 0.9s linear;';
+                        bar.appendChild(fill);
                         top.appendChild(name); top.appendChild(act); top.appendChild(x);
-                        el.appendChild(top); el.appendChild(sub);
+                        el.appendChild(top); el.appendChild(sub); el.appendChild(bar);
                         body.appendChild(el);
-                        row = { el: el, name: name, act: act, x: x, sub: sub };
+                        row = { el: el, name: name, act: act, x: x, sub: sub, bar: bar, fill: fill };
                         R.rows.set(run, row);
                     }
                     const live = run.state === 'running' || run.state === 'pick';
@@ -2445,8 +2545,14 @@
                     row.name.title = run.label;
                     const secs = Math.floor(((live ? Date.now() : (run.t1 || (run.t1 = Date.now()))) - run.t0) / 1000);
                     const clock = Math.floor(secs / 60) + ':' + String(secs % 60).padStart(2, '0');
+                    const now = live && run.clock ? window._clockNow(run.clock) : null;
+                    if (now && run.state === 'pick') now.paused = true;
+                    const eta = now ? window._etaText(now) : '';
+                    row.bar.style.display = now ? 'block' : 'none';
+                    if (now) row.fill.style.width = Math.max(0, Math.min(100, now.pct)).toFixed(1) + '%';
                     row.sub.textContent = (run.state === 'done' ? '✅ ' : run.state === 'error' ? '❌ ' : run.state === 'pick' ? '🎯 ' : '⏳ ')
-                        + run.text + (live && run.pct !== null && run.pct > 0 ? ' (' + Math.round(run.pct) + '%)' : '') + ' · ' + clock
+                        + (now ? Math.floor(now.pct) + '%' + (eta && run.state !== 'pick' ? ', ' + eta : '') + ' · ' : '')
+                        + run.text + (!now && live && run.pct !== null && run.pct > 0 ? ' (' + Math.round(run.pct) + '%)' : '') + ' · ' + clock
                         + (shown && (run.kind !== 'ideas' || run.render) ? ' · on the page' : '');
                     row.sub.title = run.text;
                     row.x.style.display = live ? 'none' : '';
@@ -2472,12 +2578,14 @@
                     if (!mine.includes(j.id) || have.has(j.id)) return;
                     const run = window._runAdd('ideas', j.id, j.label, true);
                     run.t0 = Date.now() - (j.seconds || 0) * 1000;
+                    window._clockSet(run, j);
                     _waitIdeaJob(j.id, null, run).then(data => window._ideasRunDone(run, data, '', false));
                 });
                 ((d && d.scripts) || []).forEach(j => {
                     if (!mine.includes(j.id) || have.has(j.id)) return;
                     const run = window._runAdd('script', j.id, j.label, true);
                     run.t0 = Date.now() - (j.seconds || 0) * 1000;
+                    window._clockSet(run, j);
                     const end = (ok) => { run.state = ok ? 'done' : 'error'; run.text = ok ? 'Finished: the script is in your script library' : 'Ended without a script'; window._runsRender(); };
                     if (!j.running) { end(j.ok); return; }
                     run.text = 'Going on at the server (started before this page was loaded)';
@@ -2487,6 +2595,7 @@
                             const r = await fetch('/api/progress/' + encodeURIComponent(j.id) + '/state');
                             if (r.status === 404) { clearInterval(watch); end(false); return; }
                             const st = await r.json();
+                            window._clockSet(run, st);
                             if (st.done) { clearInterval(watch); end(true); }
                         } catch (_) {}
                     }, 5000);
@@ -2534,8 +2643,9 @@
                         if (src.closed || es !== src.es) return;
                         failSince = 0; seen = Date.now();
                         let status = '';
-                        try { status = (JSON.parse(ev.data) || {}).status || ''; } catch (_) {}
-                        if (status === 'keepalive') return;
+                        let got = null;
+                        try { got = JSON.parse(ev.data) || {}; status = got.status || ''; } catch (_) {}
+                        if (status === 'keepalive') { window._clockSet(run, got); return; }      // (the bar, between two updates)
                         const i = ev.lastEventId === '' ? NaN : +ev.lastEventId;
                         if (!isNaN(i)) { if (i <= src.last) return; src.last = i; }      // (never the same update twice)
                         try { window._runFeed(run, ev.data, src.onmessage); }
@@ -2604,6 +2714,7 @@
                             continue;
                         }
                         if (!d.running) return d;
+                        if (run) window._clockSet(run, d);
                         if (Date.now() - t0 > 40 * 60 * 1000) return { success: false, error: 'Still writing after 40 minutes. If it finishes, its ideas will be under Recent.' };
                         if (d.stage) say('⏳ ' + d.stage);
                     }
@@ -2626,10 +2737,10 @@
                 _ideaGenState.adjacencyUrls = adjUrls;
                 const timer = _startBtnTimer(btn, 'Generating');
                 statusEl.innerHTML = (file
-                    ? '📎 Reading ' + (file.name || 'your file') + ' &amp; brainstorming with Claude Opus 5.5 + Grok (about 3 to 4 minutes)…'
+                    ? '📎 Reading ' + (file.name || 'your file') + ' &amp; brainstorming with Claude Opus 5.5 + Grok…'
                     : adjUrls
-                    ? '🎯 Fetching your adjacency videos (title + transcript) &amp; brainstorming with Claude Opus 5.5 + Grok (about 3 to 4 minutes)…'
-                    : '🔎 Pulling the top AI videos on YouTube &amp; brainstorming with Claude Opus 5.5 + Grok (about 3 to 4 minutes)…');
+                    ? '🎯 Fetching your adjacency videos (title + transcript) &amp; brainstorming with Claude Opus 5.5 + Grok…'
+                    : '🔎 Pulling the top AI videos on YouTube &amp; brainstorming with Claude Opus 5.5 + Grok…');
                 listEl.innerHTML = '';
                 document.getElementById('ideaGenUseRow').style.display = 'none'; _resetRefine();
                 try {
@@ -3026,12 +3137,13 @@
                 const reused = !!briefText;
                 if (!briefText) {
                     const timer = _startBtnTimer(useBtn, 'Writing brief');
-                    statusEl.innerHTML = '✍️ Writing the detailed brief with Claude (web search, ~15-30s)…';
+                    statusEl.innerHTML = '✍️ Writing the detailed brief with Claude (web search)…';
+                    const barId = window._runId(), barOff = window._requestBar(statusEl, barId);
                     try {
                         const r = await fetch('/api/ideas/describe', {
                             method: 'POST',
                             headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({ title: idea.title, angle: _ideaForBrief(idea), idea: idea, request: _ideaGenState.request, adjacency_urls: _ideaGenState.adjacencyUrls, batch_id: _ideaGenState.batchId, idea_format: (((document.getElementById('ideaGenFormat') || {}).value) || _ideaGenState.ideaFormat || 'auto') })
+                            body: JSON.stringify({ progress_id: barId, title: idea.title, angle: _ideaForBrief(idea), idea: idea, request: _ideaGenState.request, adjacency_urls: _ideaGenState.adjacencyUrls, batch_id: _ideaGenState.batchId, idea_format: (((document.getElementById('ideaGenFormat') || {}).value) || _ideaGenState.ideaFormat || 'auto') })
                         });
                         const data = await r.json();
                         if (!data.success) { statusEl.textContent = '❌ ' + (data.error || 'Failed to write brief'); return; }
@@ -3041,6 +3153,7 @@
                     } catch (e) {
                         statusEl.textContent = '❌ ' + e; return;
                     } finally {
+                        barOff();
                         _stopBtnTimer(useBtn, timer);
                     }
                 }
@@ -3078,12 +3191,13 @@
                 const descEl = document.getElementById('createDescription');
                 if (!idea) { if (statusEl) statusEl.textContent = 'Select an idea first.'; return; }
                 const timer = _startBtnTimer(btn, 'Regenerating brief');
-                if (statusEl) statusEl.textContent = '✍️ Writing a fresh brief with Claude (~15-30s)…';
+                if (statusEl) statusEl.textContent = '✍️ Writing a fresh brief with Claude…';
+                const barId = window._runId(), barOff = window._requestBar(statusEl || btn, barId);
                 try {
                     const r = await fetch('/api/ideas/describe', {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ title: idea.title, angle: _ideaForBrief(idea), request: idea.request, adjacency_urls: _ideaGenState.adjacencyUrls, batch_id: (idea.batchId || _ideaGenState.batchId), idea_format: (_ideaGenState.ideaFormat || 'auto') })
+                        body: JSON.stringify({ progress_id: barId, title: idea.title, angle: _ideaForBrief(idea), request: idea.request, adjacency_urls: _ideaGenState.adjacencyUrls, batch_id: (idea.batchId || _ideaGenState.batchId), idea_format: (_ideaGenState.ideaFormat || 'auto') })
                     });
                     const data = await r.json();
                     if (!data.success) { if (statusEl) statusEl.textContent = '❌ ' + (data.error || 'Failed to write brief'); return; }
@@ -3096,6 +3210,7 @@
                 } catch (e) {
                     if (statusEl) statusEl.textContent = '❌ ' + e;
                 } finally {
+                    barOff();
                     _stopBtnTimer(btn, timer);
                 }
             }
@@ -5346,6 +5461,7 @@
                         🛑 Stop Grok Videos
                     </button>
                 </div>
+                <div id="runBar" style="display:none; margin:2px 0 10px 0;"></div>
                 <div id="progressLog" class="progress-log">
                     <!-- Progress messages will be appended here -->
                 </div>

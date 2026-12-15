@@ -33,6 +33,7 @@ print(f"✅ Prioritized local dir in sys.path: {current_dir}")
 
 # Single speaking-pace clock (175). templates/index.html repeats the same number.
 from linedrive_azure.speaking_pace import HEYGEN_WPM  # noqa: E402
+import run_progress as _run_progress  # noqa: E402
 
 REPO_ROOT = Path(__file__).parent.parent
 if str(REPO_ROOT) not in sys.path:
@@ -2020,6 +2021,26 @@ class ProgressStreamer:
         self.done = False
         self.label = ""                  # what the run is about, for the page's Runs list
         self.started = time.time()
+        self.clock = None                # how far the run is and how long it has left (run_progress)
+
+    def start_clock(self, kind: str, sig: str = "") -> None:
+        """Time this run: the percent of every update then comes from what past runs took (user
+        2026-12-15: "an accurate progress bar"), not from the fixed number the step was given."""
+        try:
+            self.clock = _run_progress.RunClock(kind, sig)
+        except Exception as e:  # noqa: BLE001 - the run goes on with the fixed numbers
+            logger.warning(f"⚠️ No run clock: {e}")
+
+    def clock_fields(self, fixed=None) -> dict:
+        """The bar now, for an update: progress (percent), eta and elapsed (seconds), paused, late."""
+        if self.clock is None:
+            return {}
+        snap = self.clock.snapshot(fallback=fixed)
+        out = {"eta": snap["eta"], "elapsed": snap["elapsed"], "paused": snap["paused"],
+               "late": snap["late"], "timed": snap["timed"]}
+        if snap["pct"] is not None:
+            out["progress"] = snap["pct"]
+        return out
 
     def put(self, update: str) -> None:
         with self._more:
@@ -2051,6 +2072,26 @@ class ProgressStreamer:
             "done": is_terminal,
             "error": progress is not None and progress < 0,
         }
+        if self.clock is not None:
+            try:
+                if is_terminal:
+                    self.clock.finish(progress == 100 and bool((self.result or {}).get("success")))
+                else:
+                    # Each fixed number a step was given is a mark, and so is every 200 words written.
+                    self.clock.mark(f"p{int(progress)}")
+                    # So is each kind of message, by its first two words ("fact sheet", "hook picked"):
+                    # the steps between two fixed numbers. Not a warning: it can come at any time.
+                    _words = re.findall(r"[A-Za-z]{2,}", str(message or ""))[:2]
+                    if len(_words) == 2 and not str(message or "").lstrip().startswith(("⚠", "❌")):
+                        self.clock.mark("m:" + " ".join(_words).lower())
+                    _w = re.search(r"~([\d,]+) spoken words", str(message or ""))
+                    if _w:
+                        for _n in range(200, int(_w.group(1).replace(",", "")) + 1, 200):
+                            self.clock.mark(f"w{_n}")
+                    update["fixed"] = progress
+                    update.update(self.clock_fields(progress))
+            except Exception as e:  # noqa: BLE001 - the update goes out with its fixed number
+                logger.warning(f"⚠️ Run clock: {e}")
 
         try:
             logger.info(
@@ -5034,8 +5075,12 @@ def _anthropic_complete(system: str, user: str, max_tokens: int = 4000,
                         thinking: bool = False,
                         require_complete: bool = False,
                         output_schema: dict = None,
-                        stream: bool = False) -> str:
+                        stream: bool = False,
+                        on_progress: Optional[Callable] = None) -> str:
     """Run one Claude turn, draining the server-side web_search loop.
+
+    `on_progress` (with `stream`) is called as the reply comes in: ("search", n) when web
+    search n starts and ("text", piece) for each piece of written text, for a progress bar.
 
     `model` defaults to ANTHROPIC_MODEL (Opus 4.8). `timeout` (seconds) bounds
     each request — raise it for long inputs where web search takes a while.
@@ -5069,6 +5114,8 @@ def _anthropic_complete(system: str, user: str, max_tokens: int = 4000,
     else:
         user_content = user
 
+    _searches_seen = [0]
+
     def _run(with_tools: bool, with_extras: bool = True):
         # The server runs the web_search loop and returns pause_turn if it hits
         # its iteration cap; re-send to resume. Cap our own resumes as a guard.
@@ -5098,6 +5145,18 @@ def _anthropic_complete(system: str, user: str, max_tokens: int = 4000,
                 kwargs["thinking"] = {"type": "adaptive"}
             if stream and callable(getattr(client.messages, "stream", None)):
                 with client.messages.stream(**kwargs) as _stream:
+                    if on_progress:
+                        for _ev in _stream:
+                            try:
+                                _kind = getattr(_ev, "type", "")
+                                if _kind == "text":
+                                    on_progress("text", getattr(_ev, "text", "") or "")
+                                elif (_kind == "content_block_start"
+                                      and getattr(getattr(_ev, "content_block", None), "type", "") == "server_tool_use"):
+                                    _searches_seen[0] += 1
+                                    on_progress("search", _searches_seen[0])
+                            except Exception:  # noqa: BLE001 - the bar never stops the reply
+                                pass
                     resp = _stream.get_final_message()
             else:
                 resp = client.messages.create(**kwargs)
@@ -6161,20 +6220,32 @@ def api_ideas_generate():
     # 2026-12-07: "the container version ... is not returning"): a batch takes
     # minutes, and the cloud closes any request at 4 minutes.
     if str(data.get("background") or "").strip().lower() in ("1", "true", "yes", "on"):
-        def work(progress):
-            return _ideas_generate_run(data, idea_doc, idea_doc_name, idea_doc_text, progress)
+        def work(progress, clock=None):
+            return _ideas_generate_run(data, idea_doc, idea_doc_name, idea_doc_text, progress, clock)
         label = (idea_doc_name or (data.get("request") or "").strip()
                  or (data.get("adjacency_urls") or "").strip() or "Top AI videos")
-        return jsonify({"success": True, "job": _idea_job_start(work, label)})
+        # Runs of the same shape are timed together (a file or links to read first take longer).
+        sig = "|".join(["doc" if idea_doc is not None else "request" if (data.get("request") or "").strip() else "open",
+                        "adjacent" if (data.get("adjacency_urls") or "") else "",
+                        str(data.get("idea_format") or "auto").strip().lower()])
+        return jsonify({"success": True, "job": _idea_job_start(work, label, sig)})
     payload, status = _ideas_generate_run(data, idea_doc, idea_doc_name, idea_doc_text)
     return jsonify(payload), status
 
 
 def _ideas_generate_run(data: dict, idea_doc, idea_doc_name: str, idea_doc_text: str,
-                        progress: Optional[Callable[[str], None]] = None) -> tuple:
+                        progress: Optional[Callable[[str], None]] = None, clock=None) -> tuple:
     """Write one batch of ideas with Claude and Grok; each model's ideas are scored as
-    soon as they are in. Returns (payload, HTTP status). Runs in the request or a job."""
+    soon as they are in. Returns (payload, HTTP status). Runs in the request or a job.
+    `clock` (run_progress.RunClock) gets a mark for each thing the run reaches, for the bar."""
     progress = progress or (lambda _s: None)
+
+    def mark(key: str, track: str = "main", end: bool = False) -> None:
+        if clock is not None:
+            try:
+                clock.mark(key, track, end)
+            except Exception:  # noqa: BLE001 - the bar never stops the run
+                pass
     progress("Looking up what is on YouTube now…")
     user_request = (data.get("request") or "").strip()
     # Did the producer actually type a specific topic OR attach a file? Either
@@ -6432,16 +6503,37 @@ def _ideas_generate_run(data: dict, idea_doc, idea_doc_name: str, idea_doc_text:
         # notes and stopped before writing the JSON (0 Claude ideas).
         # Streamed (2026-12-07): a batch of idea packages runs past 2 minutes, and
         # the timeout now counts only silence.
+        # The bar: every web search and every idea that is written is a mark.
+        seen = {"text": "", "ideas": 0}
+
+        def on_progress(kind, value):
+            if kind == "search":
+                mark(f"search{value}", "claude")
+                progress(f"Claude is searching the web (search {value}); Grok is writing its ideas…"
+                         if "grok" not in got else f"Claude is searching the web (search {value})…")
+            elif kind == "text":
+                seen["text"] += value
+                n = len(re.findall(r'"title"\s*:', seen["text"]))
+                if n > seen["ideas"]:
+                    for k in range(seen["ideas"] + 1, n + 1):
+                        mark(f"idea{k}", "claude")
+                    seen["ideas"] = n
+                    progress(f"Claude is writing idea {min(n, 10)} of 10"
+                             + ("; Grok is writing its ideas…" if "grok" not in got else "…"))
+
+        mark("start", "claude")
         raw = _anthropic_complete(system, user, max_tokens=16000,
                                   use_web_search=True, max_searches=8,
                                   model=IDEA_MODEL,
                                   documents=[idea_doc] if idea_doc else None,
-                                  timeout=180.0 if idea_doc else 120.0, stream=True)
+                                  timeout=180.0 if idea_doc else 120.0, stream=True,
+                                  on_progress=on_progress)
         return _clean_ideas(raw, _CLAUDE_SOURCE), raw
 
     def _gen_grok():
         # Grok can't take the PDF block, so inline the extracted text (if any)
         # into its prompt so it's grounded in the same source as Claude.
+        mark("start", "grok")
         grok_user = user
         if has_doc and idea_doc_text.strip():
             grok_user = (
@@ -6461,7 +6553,15 @@ def _ideas_generate_run(data: dict, idea_doc, idea_doc_name: str, idea_doc_text:
     got, scored, reports, raws = {}, {}, {}, {}
     warnings = []
     names = {"claude": "Claude", "grok": "Grok"}
-    progress("Claude and Grok are each writing 10 ideas with web search (2 to 3 minutes)…")
+    mark("write")
+    progress("Claude and Grok are each writing 10 ideas with web search…")
+
+    def _score(who: str, ideas: list) -> tuple:
+        try:
+            return _score_idea_batch(ideas, user_request if has_request else "", perf_mode)
+        finally:
+            mark("scored", who, end=True)
+
     with _futures.ThreadPoolExecutor(max_workers=5) as _ex:
         fb_fut = _ex.submit(_channel_feedback)
         gen = {_ex.submit(_gen_claude): "claude", _ex.submit(_gen_grok): "grok"}
@@ -6479,10 +6579,10 @@ def _ideas_generate_run(data: dict, idea_doc, idea_doc_name: str, idea_doc_text:
                     _msg = _redact_secret(str(e), _resolve_xai_api_key())
                     logger.error("Grok idea generation failed: %s", _msg)
                     warnings.append(f"Grok failed: {_msg}")
+            mark("written", who, end=not got[who])
             if got[who]:
                 fb_fut.result()             # the feedback loop may rewrite the weights the scorer reads
-                score_futs[who] = _ex.submit(_score_idea_batch, got[who],
-                                             user_request if has_request else "", perf_mode)
+                score_futs[who] = _ex.submit(_score, who, got[who])
             still = [names[w] for f, w in gen.items() if not f.done()]
             progress(f"{names[who]} wrote {len(got[who])} ideas"
                      + (", scoring them" if got[who] else "")
@@ -6502,6 +6602,7 @@ def _ideas_generate_run(data: dict, idea_doc, idea_doc_name: str, idea_doc_text:
     if scoring.get("scored"):
         warnings += [f"{names[w]}'s ideas were not scored ({reports[w]['error']})"
                      for w in ("claude", "grok") if (reports.get(w) or {}).get("error")]
+    mark("save")
     progress("Saving the batch…")
     if not clean:
         # Log a head + tail sample of the raw model output so a recurrence is
@@ -6570,13 +6671,17 @@ _IDEA_JOBS_LOCK = threading.Lock()
 _IDEA_JOB_KEEP_S = 3600            # a finished run's result is kept this long
 
 
-def _idea_job_start(work: Callable, label: str = "") -> str:
+def _idea_job_start(work: Callable, label: str = "", sig: str = "") -> str:
     """Run work(progress) -> (payload, status) on its own thread; returns the job id. Any number
     of runs go at once (user 2026-12-12: "fire off several idea generation and script writing at
     once"): each has its own thread and its own record."""
     jid = uuid.uuid4().hex[:12]
     job = {"state": "running", "stage": "Starting…", "started": time.time(), "result": None,
-           "label": str(label or "")[:160]}
+           "label": str(label or "")[:160], "clock": None}
+    try:
+        job["clock"] = _run_progress.RunClock("ideas", sig)        # the bar (user 2026-12-15)
+    except Exception as e:  # noqa: BLE001 - the run goes on without a bar
+        logger.warning(f"⚠️ No run clock: {e}")
     with _IDEA_JOBS_LOCK:
         now = time.time()
         for k in [k for k, j in _IDEA_JOBS.items()
@@ -6586,11 +6691,21 @@ def _idea_job_start(work: Callable, label: str = "") -> str:
 
     def run():
         try:
-            payload, _status = work(lambda s: job.__setitem__("stage", str(s)[:300]))
+            say = lambda s: job.__setitem__("stage", str(s)[:300])      # noqa: E731
+            try:                         # (a work function that takes only the stage text has no bar marks)
+                import inspect as _inspect
+                takes_clock = len(_inspect.signature(work).parameters) >= 2
+            except (TypeError, ValueError):
+                takes_clock = False
+            payload, _status = work(say, job["clock"]) if takes_clock else work(say)
             job["result"] = payload
         except Exception as e:  # noqa: BLE001 - the page shows it
             logger.exception("❌ Idea run failed")
             job["result"] = {"success": False, "error": f"Idea generation failed: {str(e)[:300]}"}
+        if job["clock"] is not None:
+            # Only a run where both models wrote adds its times (a failed model ends the run early).
+            _r = job["result"] or {}
+            job["clock"].finish(bool(_r.get("success")) and not _r.get("warnings"))
         job["finished"] = time.time()
         job["state"] = "done"
     threading.Thread(target=run, name=f"ideas-{jid}", daemon=True).start()
@@ -6608,8 +6723,27 @@ def api_ideas_generate_job(jid):
                                   "If it finished, its ideas are under Recent.")}), 404
     secs = int(time.time() - job["started"])
     if job["state"] != "done":
-        return jsonify({"success": True, "running": True, "stage": job["stage"], "seconds": secs})
+        return jsonify({"success": True, "running": True, "stage": job["stage"], "seconds": secs,
+                        **_clock_fields(job.get("clock"))})
     return jsonify({**(job["result"] or {}), "running": False, "seconds": secs})
+
+
+def _clock_fields(clock) -> dict:
+    """A run clock's bar for the page: progress (percent), eta and elapsed (seconds), late."""
+    if clock is None:
+        return {}
+    snap = clock.snapshot()
+    return {"progress": snap["pct"], "eta": snap["eta"], "elapsed": snap["elapsed"],
+            "paused": snap["paused"], "late": snap["late"], "timed": snap["timed"]}
+
+
+@app.route("/api/run-clock/<cid>", methods=["GET"])
+def api_run_clock(cid):
+    """The bar of a run that is one open request (the brief): the page asks while it waits."""
+    clock = _run_progress.find_clock(cid)
+    if clock is None:
+        return jsonify({"success": False}), 404
+    return jsonify({"success": True, "done": bool(clock.done), **_clock_fields(clock)})
 
 
 @app.route("/api/ideas/history", methods=["GET"])
@@ -6771,17 +6905,44 @@ def api_ideas_describe():
     )
     logger.info("✍️ Brief requested for: %r%s", title,
                 f" (grounded in {src_doc_name or 'source doc'})" if doc_blocks else "")
+    # The bar (user 2026-12-15): the page gives an id and asks /api/run-clock/<id> while this request
+    # is open. Every web search and every 500 characters of the brief is a mark.
+    clock = None
+    if str(data.get("progress_id") or "").strip():
+        try:
+            clock = _run_progress.open_clock(str(data.get("progress_id")).strip(), "brief",
+                                             ("doc" if doc_blocks else "") + "|" + str(idea_format or "auto"))
+        except Exception as e:  # noqa: BLE001 - the brief is written without a bar
+            logger.warning(f"⚠️ No run clock: {e}")
+    wrote = [0]
+
+    def on_progress(kind, value):
+        if clock is None:
+            return
+        if kind == "search":
+            clock.mark(f"search{value}")
+        elif kind == "text":
+            before = wrote[0] // 500
+            wrote[0] += len(value)
+            for k in range(before + 1, wrote[0] // 500 + 1):
+                clock.mark(f"c{k * 500}")
+
     try:
         # v3: web search on (v2 wrote briefs from the model's own knowledge).
         text = _anthropic_complete(system, user, max_tokens=4000,
                                    use_web_search=True, max_searches=4,
                                    model=IDEA_MODEL,
                                    documents=doc_blocks,
-                                   timeout=180.0 if doc_blocks else 150.0, stream=True)
+                                   timeout=180.0 if doc_blocks else 150.0, stream=True,
+                                   on_progress=on_progress)
         text = _extract_brief(text)
     except Exception as e:
         logger.error(f"❌ Idea brief generation failed: {e}")
+        if clock is not None:
+            clock.finish(False)
         return jsonify({"success": False, "error": str(e)}), 500
+    if clock is not None:
+        clock.finish(bool(text))
 
     if not text:
         logger.warning("⚠️ Brief generation returned empty text")
@@ -9004,6 +9165,12 @@ def create():
     # Create progress streamer
     progress_streams[session_id] = ProgressStreamer(session_id)
     progress_streams[session_id].label = str(topic or "")[:160]
+    # Runs with the same writer, format, length and steps are timed together.
+    # (The 10-second test run and the one-chapter quick test are kinds of their own.)
+    progress_streams[session_id].start_clock(
+        "script-test" if test_mode else "script-quick" if quick_test else "script",
+        "|".join([str(video_format), str(pro_writer), str(video_length),
+                  "+".join(sorted(k for k, v in checkboxes.items() if v is True))]))
 
     logger.info(f"🎬 Starting script creation: {session_id}")
     logger.info(f"📝 Topic: {topic}, Audience: {audience}, Tone: {tone}")
@@ -9084,7 +9251,7 @@ def progress_stream(session_id):
             while True:  # Changed from while not streamer.done
                 try:
                     # The next update this reader has not had (kept for every reader; see ProgressStreamer)
-                    update = streamer.read(cursor[0], timeout=20)
+                    update = streamer.read(cursor[0], timeout=10)
                     cursor[0] += 1
                     logger.info(f"🔄 SSE sending: {update}")
 
@@ -9230,6 +9397,8 @@ def progress_stream(session_id):
                             "message": update_data.get("message", "Processing..."),
                             "progress": update_data.get("progress", 0)
                         }
+                        # The bar as it is NOW (an update read again later has the same message, the live bar).
+                        progress_msg.update(streamer.clock_fields(update_data.get("fixed", update_data.get("progress"))))
                         if update_data.get("choose"):       # the hook and title pick (Create Script)
                             progress_msg["status"] = "choose"
                             progress_msg["choose"] = update_data["choose"]
@@ -9243,7 +9412,7 @@ def progress_stream(session_id):
                         break
                     # Send keepalive
                     logger.debug(f"💓 SSE keepalive for session {session_id}")
-                    yield f"data: {json.dumps({'status': 'keepalive'})}\n\n"
+                    yield f"data: {json.dumps({'status': 'keepalive', **streamer.clock_fields()})}\n\n"
                     continue
 
         except Exception as e:
@@ -9272,10 +9441,11 @@ def api_runs():
     now = time.time()
     ideas = [{"id": k, "label": j.get("label") or "", "running": j.get("state") != "done",
               "stage": j.get("stage") or "", "seconds": int(now - j["started"]),
+              **(_clock_fields(j.get("clock")) if j.get("state") != "done" else {}),
               "ok": bool((j.get("result") or {}).get("success")) if j.get("state") == "done" else None}
              for k, j in list(_IDEA_JOBS.items())]
     scripts = [{"id": k, "label": st.label, "running": not st.done, "updates": len(st.events),
-                "seconds": int(now - st.started),
+                "seconds": int(now - st.started), **({} if st.done else st.clock_fields()),
                 "ok": bool((st.result or {}).get("success")) if st.done else None}
                for k, st in list(progress_streams.items()) if now - st.started < 6 * 3600]
     return jsonify({"success": True, "ideas": ideas, "scripts": scripts})
@@ -9288,7 +9458,8 @@ def progress_state(session_id):
     streamer = progress_streams.get(session_id)
     if streamer is None:
         return jsonify({"exists": False}), 404
-    return jsonify({"exists": True, "done": bool(streamer.done), "updates": len(streamer.events)})
+    return jsonify({"exists": True, "done": bool(streamer.done), "updates": len(streamer.events),
+                    **({} if streamer.done else streamer.clock_fields())})
 
 
 @app.route("/result/<session_id>")
@@ -9424,6 +9595,8 @@ def process_script():
         # Create progress streamer
         progress_streams[session_id] = ProgressStreamer(session_id)
         progress_streams[session_id].label = ("Process: " + (provided_title or "a script"))[:160]
+        progress_streams[session_id].start_clock("process", "+".join(
+            sorted(k for k, v in (checkboxes or {}).items() if v is True)))
 
         logger.info(f"🎬 Starting script processing: {session_id}")
 
@@ -9622,14 +9795,21 @@ def _wait_for_pick(session_id: str, streamer, script: str, title: str, brief: st
              # every round (user 2026-12-02: store all of the hooks so I can switch them out)
              "all_hooks": list(opts.get("hooks") or []), "all_titles": list(opts.get("titles") or [])}
     _CREATE_PICKS[session_id] = entry
+    _clock = getattr(streamer, "clock", None)
+    if _clock is not None:
+        _clock.mark("pick" if before else "pick_after")
+        _clock.pause()                  # the clock stops while the run waits for the user
     streamer.queue.put(json.dumps({
         "message": "🎯 Pick a hook. The run waits for you." if hooks_only
                    else "🎯 Pick a hook and a title. The run waits for you.",
-        "progress": pct, "timestamp": time.time(), "done": False, "error": False,
+        "progress": pct, "fixed": pct, "timestamp": time.time(), "done": False, "error": False,
         "choose": {**_pick_options_payload(opts, script, title, before, hooks_only),
                    "wait_seconds": PICK_WAIT_SECONDS}}))
     picked = entry["event"].wait(PICK_WAIT_SECONDS)
     _CREATE_PICKS.pop(session_id, None)
+    if _clock is not None:
+        _clock.resume()
+        _clock.mark("picked" if before else "picked_after")
     if made is not None:
         made["hooks"] = list(entry["all_hooks"])
     if not picked:
@@ -24322,6 +24502,7 @@ if __name__ == "__main__":
     # Use environment variable for port, default to 8080 for local, 5007 for container
     # v3 defaults to 8082 so the v2 GUI (8080) can run side by side.
     port = int(os.environ.get("PORT", "8082"))
+    _run_progress.RECORD = os.environ.get("SCRIPTCRAFT_RUN_TIMINGS", "1") != "0"     # the real app times its runs
 
     logger.info("🎬 Starting ScriptCraft v3 Web GUI (MAF hosted agents)...")
     try:

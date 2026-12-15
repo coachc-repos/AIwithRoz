@@ -294,7 +294,7 @@ def check_page() -> None:
             seen, cards = asyncio.run(go())
         finally:
             srv.shutdown()
-    assert "about 3 to 4 minutes" in seen[0], seen
+    assert "brainstorming with Claude Opus 5.5 + Grok" in seen[0], seen       # (2026-12-15: the bar says how long)
     assert any(t.startswith("⏳ Grok wrote 2 ideas, scoring them; Claude is still writing") for t in seen), seen
     assert seen[-1].startswith("✨ 5 ideas") and "Scored on five channel measures" in seen[-1] and cards == 5, (seen, cards)
     print("ok    page: Generate starts the run, shows each stage (" + seen[1][:60].rstrip("…") + "…), then the 5 ideas")
