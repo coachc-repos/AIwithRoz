@@ -5046,6 +5046,7 @@
                             </div>
                             <div id="xvEmphasis"></div>
                             <div id="xvBookends"></div>
+                            <div id="xvBrollGo" style="display:none; margin:0 0 8px; padding:9px 12px; border-radius:10px; background:#1c1a10; border:1px solid #f59e0b; font-size:0.8em; color:#fde68a;"></div>
                             <div id="xv3dGo" style="display:none; position:sticky; top:0; z-index:6; margin:0 0 8px; padding:9px 12px; border-radius:10px; background:#1c1a10; border:1px solid #f59e0b; font-size:0.8em; color:#fde68a;"></div>
                             <div id="xvSlideList"></div>
                             <div id="xvGapPop" class="xv-pop" style="display:none;"></div>
@@ -14528,6 +14529,19 @@ Thank you for watching!`;
                 brBtn.textContent = '🎥 Make b-roll (' + n + ')';
                 brBtn.disabled = (s.job || {}).status === 'running';
             }
+            // The same reminder at the top of the scene panel, like the ▶ Go bar for 3D scenes (user, 2026-12-14:
+            // "the make b-roll needs to be highlighted at the top of the scene viewer ... so I don't forget it").
+            const brGo = document.getElementById('xvBrollGo');
+            if (brGo) {
+                const ids = br.on !== false ? (br.picks || []) : [], busy = (s.job || {}).status === 'running';
+                brGo.style.display = ids.length ? 'block' : 'none';
+                if (ids.length) brGo.innerHTML = '<div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">'
+                    + '<span style="flex:1; min-width:220px;">🎥 <b>' + ids.length + ' slide' + (ids.length === 1 ? '' : 's') + '</b> picked for a b-roll background, not made yet: '
+                    + ids.map(_xvEsc).join(', ') + '.'
+                    + '<span style="display:block; color:#a8a29e; margin-top:2px;">Paid: one Grok video per slide and one short Claude call that writes the shots. Nothing is made until you press the button.</span></span>'
+                    + '<button class="xv-btn" type="button" style="background:#f59e0b; color:#111827; font-weight:700;"' + (busy ? ' disabled title="Something else is running for this video."' : '')
+                    + ' onclick="xvBrollMakeAll()">🎥 Make b-roll (' + ids.length + ')</button></div>';
+            }
             const brFit = document.getElementById('xvBrollRefit');
             if (brFit) {
                 const hop = Object.keys(br.slides || {}).filter(k => (br.slides[k] || {}).can_refit && !(br.slides[k] || {}).off);
@@ -17284,13 +17298,17 @@ Thank you for watching!`;
             // "make sure I can click generate 3D scenes when in single scene view on the right panel"). In the one
             // scene view it stayed far down the panel, where the long list used to be.
             const books = document.getElementById('xvBookends');
+            const bgo = document.getElementById('xvBrollGo');       // (the 🎥 Make b-roll bar: always right over the ▶ Go bar)
             if (props) {
                 if (look && el.nextElementSibling !== look) look.parentNode.insertBefore(el, look);
                 if (go && el.previousElementSibling !== go) el.parentNode.insertBefore(go, el);
             } else {
-                if (go && books && books.nextElementSibling !== go) books.parentNode.insertBefore(go, books.nextSibling);
+                const first = bgo || go;
+                if (first && books && books.nextElementSibling !== first) books.parentNode.insertBefore(first, books.nextSibling);
+                if (go && bgo && bgo.nextElementSibling !== go) bgo.parentNode.insertBefore(go, bgo.nextSibling);
                 if (go && el.previousElementSibling !== go) go.parentNode.insertBefore(el, go.nextSibling);
             }
+            if (go && bgo && go.previousElementSibling !== bgo) go.parentNode.insertBefore(bgo, go);
             el.classList.toggle('props', props);
             if (!list.length) { if (head) head.innerHTML = ''; el.innerHTML = '<div style="font-size:0.8em; color:#64748b;">No slides yet.</div>'; return; }
             const sel = _xvSceneSel(list), i = list.indexOf(sel);

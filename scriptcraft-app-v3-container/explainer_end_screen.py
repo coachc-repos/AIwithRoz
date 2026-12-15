@@ -380,21 +380,21 @@ def series_key_from_project(data: Optional[dict]) -> str:
 
 
 def should_apply_end_card(data: Optional[dict], *, at_end: bool) -> bool:
-    """On for a full video of at least 25 seconds, or when the project asks.
+    """Only when the project asks for it by name: end_card {"source": "on"} (or
+    {"enabled": true}).
 
-    A short compile (the offline tests build those) and a test clip that does
-    not reach the real ending stay unchanged. source "off" always wins.
+    Off for every other video (user, 2026-12-14: "stop adding the slide ...
+    that acts as end card -- get rid of that"): the video ends on the script's
+    last scene, then the end clip. {"source": "series"}, which every new video
+    was stamped with until then, does not ask for the card. A test clip that
+    does not reach the real ending never has one. source "off" always wins.
     """
-    if not at_end or _is_off((data or {}).get("end_card", None)):
-        return False
     raw = (data or {}).get("end_card", None)
-    if raw not in (None, ""):
-        return True
-    try:
-        audio = float((data or {}).get("audio_seconds") or 0)
-    except (TypeError, ValueError):
+    if not at_end or _is_off(raw):
         return False
-    return audio >= YOUTUBE_END_SCREEN_MIN_SECONDS
+    if isinstance(raw, dict):
+        return raw.get("enabled") is True or str(raw.get("source") or "").strip().lower() == "on"
+    return isinstance(raw, str) and raw.strip().lower() == "on"
 
 
 def card_for_project(data: Optional[dict], *, at_end: bool, path: Optional[Path] = None) -> Optional[dict]:

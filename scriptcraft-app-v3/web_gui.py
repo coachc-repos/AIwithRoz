@@ -12780,7 +12780,6 @@ def explainer_start():
                         model=_xv.MODEL, status="running",
                         visual_style=visual_style, transition_mode=transition_mode,
                         film_look=film_look, comprehension=comprehension,
-                        end_card={"source": "series"},
                         credibility={"on": cred_on, "text": cred_text})
     if planned:
         project.data["host"] = _xv.planned_host(share)

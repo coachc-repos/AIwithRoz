@@ -909,7 +909,8 @@
         if (!L) { vid.style.visibility = 'hidden'; return; }
         // Past the end of the footage there is no presenter yet: show nothing
         // (or the stand-in panel), never the last frame held still.
-        if (!ins && hostVid.duration && narrAt(t) > hostVid.duration - 0.03) { hostVid.style.visibility = 'hidden'; return; }
+        // (footage that ends a little before its slide does holds its last frame, as the render does: HOST_TAIL_HOLD)
+        if (!ins && hostVid.duration && narrAt(t) > hostVid.duration + 3.0) { hostVid.style.visibility = 'hidden'; return; }
         var hostVidSaved = hostVid;
         hostVid = vid;
         var asp = hostVid.videoWidth && hostVid.videoHeight ? hostVid.videoWidth / hostVid.videoHeight : 16 / 9;
@@ -1012,7 +1013,8 @@
             want = narrAt(+g.wall0) + Math.min(into, run);
             if (into >= run) playing = false;
         } else want = narrAt(t);
-        want = clamp(want, 0, hostVid.duration || want);
+        want = clamp(want, 0, hostVid.duration ? hostVid.duration - 0.04 : want);
+        if (hostVid.duration && want >= hostVid.duration - 0.05) playing = false;      // (her last frame holds)
         if (playing) {
             if (hostVid.paused) {
                 hostVid.currentTime = want;
@@ -2337,7 +2339,29 @@
             bookCover.__fx = coming && !hide;
         }
     }
+    // The last scene before the end clip fades out, its presenter and everything on it together
+    // (BOOKS.end.fade), and the frame stays empty until the end clip starts (user, 2026-12-14).
+    // A veil in the end clip's own first colour over the whole frame: the presenter lies under the
+    // page in the render, so the page's veil takes her out at the same rate.
+    var endVeil = null;
+    function placeEndVeil(t) {
+        var b = BOOKS.end, f = b && b.fade;
+        var o = f && t >= +f.t0 && t < +b.t0 ? clamp((t - (+f.t0)) / Math.max(0.05, +f.t1 - (+f.t0)), 0, 1) : 0;
+        if (!endVeil) {
+            if (o <= 0) return;
+            endVeil = document.createElement('div');
+            endVeil.className = 'xv-end-veil';
+            endVeil.style.cssText = 'position:absolute;left:0;top:0;width:1920px;height:1080px;z-index:1001;pointer-events:none;display:none;';
+            stage.appendChild(endVeil);
+        }
+        endVeil.style.display = o > 0 ? 'block' : 'none';
+        if (o > 0) {
+            endVeil.style.background = b.bg || '#000';
+            endVeil.style.opacity = (o * o * (3 - 2 * o)).toFixed(3);
+        }
+    }
     function placeBookends(t) {
+        placeEndVeil(t);
         ['credibility', 'intro', 'end'].forEach(bookendVideo);      // (the cover asks whether its clip is on the page)
         placeBookendCover(t);
         ['credibility', 'intro', 'end'].forEach(function (key) {

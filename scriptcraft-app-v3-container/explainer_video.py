@@ -3391,6 +3391,10 @@ def clip_render_plan(project: "Project", start: float, end: float) -> list:
         end_fade = clip_end_fade(c, meta, place, bool(follow))
         if end_fade and full and a >= play0 + full - 0.5 / FPS:
             continue                    # this render starts after the clip has faded out: nothing of it to lay
+        # On the last scene before the end clip: it fades out with the scene (END_FADE).
+        scene_out = (compiled.get("clock") or {}).get("end_fade") or {}
+        if scene_out and trail <= 0.02 and t0 < float(scene_out["t0"]) < t1 and abs(t1 - float(scene_out["t1"]) - END_PAUSE) < 0.05:
+            play1, trail = float(scene_out["t0"]), float(scene_out["t1"]) - float(scene_out["t0"])
         out.append({"path": str(path), "audio": audio, "t0": t0, "t1": t1, "place": place,
                     "pane": pane, "radius": radius, "cursor": cursor, "clicks": clicks,
                     "zoom": clip_zoom_level(c), "focus": list(clip_focus(c)),
@@ -5086,6 +5090,9 @@ def apply_transition_plan(compiled: dict, *, mode: str = "full", overrides: Opti
                                     demo_ids=demo_ids)
     html = compiled.get("html") or ""
     fired = []
+    if (compiled.get("clock") or {}).get("end_fade"):
+        # The last scene fades out and the end clip starts after a pause: no effect between them.
+        events = [ev for ev in events if ev.get("id") != END_ID]
     by_id = {ev["id"]: ev for ev in events}
     for meta in slides:
         ev = by_id.get(meta.get("id")) or {}
@@ -5935,6 +5942,16 @@ def apply_bookends(compiled: dict, *, intro: Optional[dict] = None, end: Optiona
     else:
         clock["total"] = picture_before_end
         clock["picture_end"] = picture_before_end
+    # The last scene fades out, its presenter with it, then a pause, then the end clip (user, 2026-12-14:
+    # her window went black while the slide stayed; "they need to fade out together"). Inside the hold
+    # after the last word (TAIL), so no clock moves. Not after a video slide at the very end (it has
+    # its own way out).
+    clock["end_fade"] = None
+    if end_dur and not any(h["k"] >= len(real) - 1 for h in holds):
+        f1 = round(picture_before_end - END_PAUSE, 3)
+        f0 = round(f1 - END_FADE, 3)
+        if float(real[-1]["t1"]) - float(real[-1]["t0"]) >= END_FADE + END_PAUSE + 0.3:
+            clock["end_fade"] = {"t0": f0, "t1": f1}
     html = compiled.get("html") or ""
     windows = compiled.get("host_windows") or []
     moved, before = [0.0] * len(real), 0.0
@@ -6141,6 +6158,8 @@ INSERT_HOST_STEP = 1.0e4
 INSERT_PLACE = "center-large"
 INSERT_TAIL = 0.35          # the picture holds this long after a talk track ends
 INTRO_BEAT_IN = 0.5         # silence after the hook's last word, before the intro clip starts
+END_FADE = 0.7              # the last scene (its presenter with it) fades out over this long ...
+END_PAUSE = 0.5             # ... then the frame stays empty this long, then the end clip starts
 INSERT_BEAT_IN = 0.5        # silence after the slide's last word, before a video slide starts
 INSERT_BEAT_OUT = 0.5       # and after it, before the narration goes on
 SPEECH_CUT_PAD = 0.08       # the narration stops this long after a slide's last word ends
@@ -10363,6 +10382,7 @@ def _page_bookends(compiled: dict, urls: Optional[dict], mode: str) -> dict:
                 nxt = slides[i + 1]
         exit_fx = nxt if nxt and nxt.get("fx_from") == sid else {}
         return {"t0": window["wall0"], "t1": window["wall1"], "bg": bgs.get(key) or "#000000",
+                **({"fade": dict(clock["end_fade"])} if key == "end" and clock.get("end_fade") else {}),
                 "src": (urls.get(key) or "") if mode == "preview" else "",
                 "audio": (urls.get(key + "_audio") or "clip"),
                 "enter": {"style": slide.get("fx") or "", "dur": slide.get("fx_dur") or 0, "amp": slide.get("fx_amp") or 1},

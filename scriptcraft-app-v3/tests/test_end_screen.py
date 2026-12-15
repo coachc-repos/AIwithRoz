@@ -211,12 +211,16 @@ def check_prompt_writer() -> None:
 
 def check_gate() -> None:
     assert es.should_apply_end_card({"audio_seconds": 8}, at_end=True) is False
-    assert es.should_apply_end_card({"audio_seconds": 40}, at_end=True) is True
+    # Off unless the project asks for it by name (user, 2026-12-14: "get rid of that").
+    assert es.should_apply_end_card({"audio_seconds": 40}, at_end=True) is False
+    assert es.should_apply_end_card({"audio_seconds": 40, "end_card": {"source": "series"}}, at_end=True) is False
+    assert es.should_apply_end_card({"audio_seconds": 40, "end_card": {"source": "on"}}, at_end=True) is True
+    assert es.should_apply_end_card({"audio_seconds": 40, "end_card": {"source": "on"}}, at_end=False) is False
     assert es.should_apply_end_card({"audio_seconds": 40}, at_end=False) is False
-    assert es.should_apply_end_card({"audio_seconds": 8, "end_card": {"source": "series"}}, at_end=True) is True
+    assert es.should_apply_end_card({"audio_seconds": 8, "end_card": {"enabled": True}}, at_end=True) is True
     assert es.should_apply_end_card({"audio_seconds": 40, "end_card": {"source": "off"}}, at_end=True) is False
     assert es.should_apply_end_card({"audio_seconds": 40, "end_card": "off"}, at_end=True) is False
-    print("ok    end card is on for a full video of at least 25s, off for a short compile or a test clip")
+    print("ok    end card is off unless the project asks by name, and off for a test clip")
 
 
 def _compiled(end: float, *, clip: bool = False) -> dict:
@@ -278,7 +282,12 @@ def check_compile_leaves_script() -> None:
     short = _project(Path(tempfile.mkdtemp(prefix="xv-end-short-")) / "p", 8)
     comp = short.compile()
     assert [s["id"] for s in comp["slides"]] == ["s01", "s02"], [s["id"] for s in comp["slides"]]
-    long = _project(Path(tempfile.mkdtemp(prefix="xv-end-long-")) / "p", 40)
+    plain = _project(Path(tempfile.mkdtemp(prefix="xv-end-plain-")) / "p", 40)
+    assert es.END_CARD_ID not in [s["id"] for s in plain.compile()["slides"]], "a video has no end card unless asked"
+    stamped = _project(Path(tempfile.mkdtemp(prefix="xv-end-stamped-")) / "p", 40, {"source": "series"})
+    assert es.END_CARD_ID not in [s["id"] for s in stamped.compile()["slides"]], "the old automatic stamp still adds the card"
+    assert 'end_card={"source": "series"}' not in (ROOT / "scriptcraft-app-v3" / "web_gui.py").read_text(), "new videos are stamped with the end card"
+    long = _project(Path(tempfile.mkdtemp(prefix="xv-end-long-")) / "p", 40, {"source": "on"})
     version = long.version_name(long.data["current"])
     before = long.read(version)
     comp = long.compile()
@@ -297,7 +306,7 @@ def check_compile_leaves_script() -> None:
     assert 'id="xv-endcard"' in page and "kind-endcard > *" in page
     off = _project(Path(tempfile.mkdtemp(prefix="xv-end-off-")) / "p", 40, {"source": "off"})
     assert es.END_CARD_ID not in [s["id"] for s in off.compile()["slides"]]
-    print("ok    a long compile reserves 20s and does not write the card into the script; off leaves it out")
+    print("ok    no end card unless the project asks (source on): then 20s after the video, the script untouched; off leaves it out")
 
 
 def check_trees() -> None:
