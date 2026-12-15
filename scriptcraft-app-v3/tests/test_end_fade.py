@@ -56,10 +56,13 @@ def main() -> None:
     clock = comp["clock"]
     end, fade = clock["end"], clock["end_fade"]
     assert abs(comp["end"] - end["wall1"]) < 1e-6, (comp["end"], end)
-    assert fade and abs(end["wall0"] - fade["t1"] - xv.END_PAUSE) < 1e-6 and abs(fade["t1"] - fade["t0"] - xv.END_FADE) < 1e-6, fade
-    audio = float(p.data["audio_seconds"])
+    assert fade and abs(end["wall0"] - fade["t1"] - xv.END_CLIP_PAUSE) < 1e-6 and abs(fade["t1"] - fade["t0"] - xv.END_FADE) < 1e-6, fade
+    # It starts right after the last word (user, 2026-12-14: "just freezes on her face too long -- please fade
+    # out much much sooner"), not after the old 1.5 s hold.
+    said = max(float(w["end"]) for w in p.timeline().words)
     lag = xv.narr_lag(clock, fade["t0"])
-    assert fade["t0"] - lag >= audio - 0.05, ("the fade starts after the last word", fade, audio, lag)
+    assert abs(fade["t0"] - lag - (said + xv.END_HOLD)) < 0.02, ("the fade starts right after the last word", fade, said, lag)
+    assert xv.END_HOLD <= 0.15 and xv.END_FADE <= 0.5
     last = comp["slides"][-2]
     assert abs(last["t1"] - end["wall0"]) < 1e-6, last
     end_meta = comp["slides"][-1]

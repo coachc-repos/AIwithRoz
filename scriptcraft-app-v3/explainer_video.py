@@ -3393,7 +3393,7 @@ def clip_render_plan(project: "Project", start: float, end: float) -> list:
             continue                    # this render starts after the clip has faded out: nothing of it to lay
         # On the last scene before the end clip: it fades out with the scene (END_FADE).
         scene_out = (compiled.get("clock") or {}).get("end_fade") or {}
-        if scene_out and trail <= 0.02 and t0 < float(scene_out["t0"]) < t1 and abs(t1 - float(scene_out["t1"]) - END_PAUSE) < 0.05:
+        if scene_out and trail <= 0.02 and t0 < float(scene_out["t0"]) < t1 and abs(t1 - float(scene_out["t1"]) - END_CLIP_PAUSE) < 0.05:
             play1, trail = float(scene_out["t0"]), float(scene_out["t1"]) - float(scene_out["t0"])
         out.append({"path": str(path), "audio": audio, "t0": t0, "t1": t1, "place": place,
                     "pane": pane, "radius": radius, "cursor": cursor, "clicks": clicks,
@@ -5866,6 +5866,22 @@ def apply_bookends(compiled: dict, *, intro: Optional[dict] = None, end: Optiona
         slide["narr_t1"] = round(float(slide["t1"]), 3)
     anchor = intro_anchor_index(real, after if (intro_dur > 0 or cred_dur > 0.001) else None)
     narr_end = float(compiled.get("end") or real[-1]["t1"])
+    # Before the end clip the last scene goes right after its last word: END_HOLD, the fade, the pause (user,
+    # 2026-12-14: "the last clip with the presenter just freezes on her face too long -- please fade out much
+    # much sooner"; the picture held TAIL after the narration, past the end of her footage).
+    if end_dur and words and not any(str(v.get("after")) == ids[-1] for v in videos):
+        try:
+            said = max(float(w.get("end") or 0) for w in words if float(w.get("start") or 0) < narr_end)
+        except (TypeError, ValueError, AttributeError):
+            said = 0.0
+        last = real[-1]
+        new_end = round(said + END_HOLD + END_FADE + END_CLIP_PAUSE, 3)
+        if float(last["t0"]) + 0.3 < said and abs(float(last["t1"]) - narr_end) < 0.05 and new_end < narr_end - 0.05:
+            last["t1"] = last["narr_t1"] = narr_end = new_end
+            compiled["end"] = new_end
+            compiled["html"] = _set_section_time(compiled.get("html") or "", last["id"], "data-t1", new_end)
+            compiled["host_windows"] = [{**w, "t1": min(float(w["t1"]), new_end)} for w in compiled.get("host_windows") or []
+                                        if float(w["t0"]) < new_end]
 
     def cut_after(k: int) -> float:
         """Where the narration stops after slide k (narration time); k -1: before the first slide."""
@@ -5948,9 +5964,9 @@ def apply_bookends(compiled: dict, *, intro: Optional[dict] = None, end: Optiona
     # its own way out).
     clock["end_fade"] = None
     if end_dur and not any(h["k"] >= len(real) - 1 for h in holds):
-        f1 = round(picture_before_end - END_PAUSE, 3)
+        f1 = round(picture_before_end - END_CLIP_PAUSE, 3)
         f0 = round(f1 - END_FADE, 3)
-        if float(real[-1]["t1"]) - float(real[-1]["t0"]) >= END_FADE + END_PAUSE + 0.3:
+        if float(real[-1]["t1"]) - float(real[-1]["t0"]) >= END_FADE + END_CLIP_PAUSE + 0.3:
             clock["end_fade"] = {"t0": f0, "t1": f1}
     html = compiled.get("html") or ""
     windows = compiled.get("host_windows") or []
@@ -6158,8 +6174,9 @@ INSERT_HOST_STEP = 1.0e4
 INSERT_PLACE = "center-large"
 INSERT_TAIL = 0.35          # the picture holds this long after a talk track ends
 INTRO_BEAT_IN = 0.5         # silence after the hook's last word, before the intro clip starts
-END_FADE = 0.7              # the last scene (its presenter with it) fades out over this long ...
-END_PAUSE = 0.5             # ... then the frame stays empty this long, then the end clip starts
+END_HOLD = 0.1              # the last scene stays this long after its last word, then ...
+END_FADE = 0.5              # ... it fades out (its presenter with it) over this long ...
+END_CLIP_PAUSE = 0.5             # ... then the frame stays empty this long, then the end clip starts
 INSERT_BEAT_IN = 0.5        # silence after the slide's last word, before a video slide starts
 INSERT_BEAT_OUT = 0.5       # and after it, before the narration goes on
 SPEECH_CUT_PAD = 0.08       # the narration stops this long after a slide's last word ends
@@ -13319,7 +13336,7 @@ def _reencode_cmd(src: Path, dst: Path, crf: int) -> list:
 # A breath before the end clip when the scenes before it are hidden (user, 2026-12-08: "make sure there is a
 # pause right before the end clip so its a smoother transition in case I'm hiding slides"). With its last
 # scenes hidden, a video went from the middle of a thought straight into the end clip. The last picture
-# before the cut is held for END_PAUSE seconds with no sound (the last word ends over it), then the end clip.
+# before the cut is held for END_CLIP_PAUSE seconds with no sound (the last word ends over it), then the end clip.
 END_PAUSE = 0.8
 
 
