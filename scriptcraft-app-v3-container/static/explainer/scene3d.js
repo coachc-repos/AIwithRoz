@@ -3688,6 +3688,23 @@
         MESH_FACE[id] = face;
         return face;
     }
+    // Is an uploaded "logo" really a picture of a screen (a screenshot, a photo)? A logo is small, or has a
+    // see-through or plain white ground around it; a screenshot is large and painted to all four corners.
+    function screenShot(img) {
+        try {
+            if (Math.min(img.naturalWidth, img.naturalHeight) < 320) return false;
+            var c = document.createElement('canvas'), n = 24;
+            c.width = n; c.height = n;
+            var g = c.getContext('2d');
+            g.drawImage(img, 0, 0, n, n);
+            var d = g.getImageData(0, 0, n, n).data, plain = 0;
+            [[1, 1], [n - 2, 1], [1, n - 2], [n - 2, n - 2]].forEach(function (p) {
+                var i = (p[1] * n + p[0]) * 4;
+                if (d[i + 3] < 200 || (d[i] > 238 && d[i + 1] > 238 && d[i + 2] > 238)) plain++;
+            });
+            return plain <= 1;
+        } catch (e) { return false; }
+    }
     function screenTex(spec, paper, aspect) {
         var W = 1024, H = Math.max(360, Math.min(2400, Math.round(W / Math.max(0.42, Math.min(2.6, aspect || 1.6)))));
         var raw = String(spec || '').trim(), m = /^(steps|checklist|logo|title)\s*:\s*(.*)$/i.exec(raw);
@@ -3750,10 +3767,20 @@
             if (src) {
                 var img = new Image();
                 img.onload = function () {
-                    g.fillStyle = '#ffffff'; g.fillRect(0, 0, W, H);
-                    var k = Math.min(W * 0.62 / img.naturalWidth, H * 0.66 / img.naturalHeight), w = img.naturalWidth * k, h = img.naturalHeight * k;
-                    g.drawImage(img, (W - w) / 2, (H - h) / 2, w, h);
+                    var k, w, h;
+                    if (screenShot(img)) {
+                        // What was uploaded is a picture of the product's screen, not a logo: it fills the device's
+                        // screen edge to edge (user, 2026-12-16: "the laptop images are not filling up the screen").
+                        g.fillStyle = '#05070b'; g.fillRect(0, 0, W, H);
+                        k = Math.max(W / img.naturalWidth, H / img.naturalHeight); w = img.naturalWidth * k; h = img.naturalHeight * k;
+                        g.drawImage(img, (W - w) / 2, Math.min(0, (H - h) * 0.12), w, h);     // (a tall page: its top part)
+                    } else {
+                        g.fillStyle = '#ffffff'; g.fillRect(0, 0, W, H);
+                        k = Math.min(W * 0.62 / img.naturalWidth, H * 0.66 / img.naturalHeight); w = img.naturalWidth * k; h = img.naturalHeight * k;
+                        g.drawImage(img, (W - w) / 2, (H - h) / 2, w, h);
+                    }
                     tex.needsUpdate = true;
+                    if (window.__xvRepaint) window.__xvRepaint();
                 };
                 img.src = src;
             }
@@ -3786,8 +3813,10 @@
         img.onerror = function () { TEX_PENDING = Math.max(0, TEX_PENDING - 1); };
         img.onload = function () {
             TEX_PENDING = Math.max(0, TEX_PENDING - 1);
-            var k = Math.min(W / img.naturalWidth, H / img.naturalHeight), w = img.naturalWidth * k, h = img.naturalHeight * k;
-            g.drawImage(img, (W - w) / 2, (H - h) / 2, w, h);
+            // The picture fills the screen edge to edge (user, 2026-12-16: "the laptop images are not filling up the
+            // screen"); of a picture taller than the screen, the top part shows.
+            var k = Math.max(W / img.naturalWidth, H / img.naturalHeight), w = img.naturalWidth * k, h = img.naturalHeight * k;
+            g.drawImage(img, (W - w) / 2, Math.min(0, (H - h) * 0.12), w, h);
             tex.needsUpdate = true;
             if (window.__xvRepaint) window.__xvRepaint();
         };
