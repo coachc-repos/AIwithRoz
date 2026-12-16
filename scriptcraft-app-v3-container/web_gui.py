@@ -12291,6 +12291,63 @@ def _cut_audio(path: Path, start: float, end: float, out: Path) -> None:
         raise RuntimeError(f"ffmpeg could not cut {out.name}: {(r.stderr or '').strip()[:200]}")
 
 
+def generate_intro_disclosure(line: str = "", force: bool = False) -> dict:
+    """Make the cached channel intro: one HeyGen disclosure line, then the existing intro.
+
+    With no HeyGen key or template, writes nothing and says which button or command to run.
+    """
+    spoken = _xv.intro_disclosure_line(line)
+    key = _heygen_key()
+    settings = _load_scriptcraft_settings()
+    template = (settings.get("heygen_audio_template_id") or os.environ.get("HEYGEN_TEMPLATE_ID") or "").strip()
+    eleven = _eleven_key()
+    voice = (settings.get("heygen_voice_id") or os.environ.get("ELEVENLABS_VOICE_ID")
+             or os.environ.get("HEYGEN_VOICE_ID") or "").strip()
+    plan = _xv.disclosure_intro_plan(line=spoken, template_id=template)
+    if not key or not template or not eleven or not voice:
+        return {"ready": False, "wrote": False, "needs_key": not bool(key), "needs_template": not bool(template),
+                "needs_voice": not bool(eleven and voice), "line": spoken,
+                "command": _xv.INTRO_DISCLOSURE_COMMAND, "button": _xv.INTRO_DISCLOSURE_BUTTON,
+                "message": plan["note"]}
+    import tempfile
+    work = Path(tempfile.mkdtemp(prefix="intro-disclosure-"))
+
+    def speak(text: str) -> Path:
+        audio, _rid = _eleven_tts_part(eleven, voice, "eleven_multilingual_v2", text, [])
+        path = work / "line.mp3"
+        path.write_bytes(audio)
+        return path
+
+    def render(audio: Path) -> Path:
+        out = work / "line.mp4"
+        clips = [{"audio": Path(audio), "video": out, "title": "Intro disclosure", "label": "disclosure"}]
+        avatar = _heygen_template_avatar(key, template)
+        _hg_render_clips(key, avatar, "1080p", clips, lambda *a, **k: None, threading.Event())
+        if clips[0].get("status") != "done" or not out.is_file():
+            raise RuntimeError(clips[0].get("error") or "HeyGen did not finish the disclosure clip.")
+        return out
+
+    try:
+        made = _xv.make_disclosure_intro(speak=speak, render=render, line=spoken,
+                                         template_id=template, force=force)
+    except Exception as e:
+        return {"ready": False, "wrote": False, "line": spoken, "command": _xv.INTRO_DISCLOSURE_COMMAND,
+                "button": _xv.INTRO_DISCLOSURE_BUTTON, "message": str(e)[:300]}
+    made["wrote"] = not made.get("cached")
+    made["message"] = "Disclosure intro is ready." if made.get("ready") else "Disclosure intro was not written."
+    made["command"] = _xv.INTRO_DISCLOSURE_COMMAND
+    made["button"] = _xv.INTRO_DISCLOSURE_BUTTON
+    return made
+
+
+@app.route("/api/explainer/intro-disclosure", methods=["POST"])
+def explainer_intro_disclosure():
+    """Generate the disclosure intro once. Without a HeyGen key, writes no file."""
+    data = request.get_json(silent=True) or {}
+    result = generate_intro_disclosure(line=data.get("line") or "", force=bool(data.get("force")))
+    return jsonify({"success": bool(result.get("ready")), **result}), (200 if result.get("ready") else 400)
+
+
 def _hg_render_clips(key: str, avatar: dict, resolution: str, clips: list, status: Callable, cancel) -> None:
     """Have the template's avatar speak each clip's MP3: every MP3 is
     uploaded before any render starts (a failed upload costs no credits),
@@ -12742,6 +12799,8 @@ def _xv_state(p) -> dict:
         "gap_fx": _xv.normalize_gaps(d.get("gap_fx")),
         "slide_fx": {k: _xv.slide_fx_key(v) for k, v in (d.get("slide_fx") or {}).items()
                      if _xv.slide_fx_key(v) != "auto"},
+        "include_intro": _xv.include_intro_on(d.get("include_intro", True)),
+        "intro_disclosure": _xv.disclosure_intro_plan(line=d.get("intro_disclosure_line") or ""),
         "bookends": {
             "intro": _xv_public_bookend(p, "intro"),
             "end": _xv_public_bookend(p, "end"),
@@ -12988,6 +13047,7 @@ def explainer_start():
                         visual_style=visual_style, transition_mode=transition_mode,
                         film_look=film_look, comprehension=comprehension,
                         avatar_share=share,
+                        include_intro=_xv.include_intro_on(data.get("include_intro", True)),
                         credibility={"on": cred_on, "text": cred_text})
     if planned:
         project.data["host"] = _xv.planned_host(share)
@@ -16005,7 +16065,7 @@ def explainer_host(pid):
             return jsonify({"success": False, "error": "Unknown picture style."}), 400
         if "film_look" in data and data.get("film_look") not in _xv.FILM_LOOKS:
             return jsonify({"success": False, "error": "Unknown look."}), 400
-        if not any(k in data for k in ("focus", "share", "avatar_share", "remove", "source")):
+        if not any(k in data for k in ("focus", "share", "avatar_share", "include_intro", "remove", "source")):
             with p.lock:
                 if "visual_style" in data:
                     p.data["visual_style"] = data["visual_style"]
@@ -16013,6 +16073,13 @@ def explainer_host(pid):
                     p.data["film_look"] = data["film_look"]
             p.save()
             return jsonify({"success": True, **_xv_state(p)})
+    if "include_intro" in data and not any(k in data for k in ("focus", "share", "avatar_share", "remove", "source", "rescan")):
+        with p.lock:
+            p.data["include_intro"] = _xv.include_intro_on(data.get("include_intro"))
+            if data.get("disclosure_line"):
+                p.data["intro_disclosure_line"] = _xv.intro_disclosure_line(data.get("disclosure_line"))
+        p.save()
+        return jsonify({"success": True, **_xv_state(p)})
     if "focus" in data or "share" in data or "avatar_share" in data:
         if not host:
             return jsonify({"success": False, "error": "This video has no presenter yet."}), 400

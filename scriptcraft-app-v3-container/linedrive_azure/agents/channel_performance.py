@@ -1439,7 +1439,8 @@ def window_is_verdict(window: dict) -> bool:
     return "verdict" in blob
 
 
-def cap_avatar_windows(windows, duration: float, pct: float, hold: float = AVATAR_HOLD_SECONDS) -> list:
+def cap_avatar_windows(windows, duration: float, pct: float, hold: float = AVATAR_HOLD_SECONDS,
+                       intro_disclosure_seconds: float = 0) -> list:
     """Avatar windows after the hold, within pct percent of runtime.
 
     Nothing starts before `hold` seconds (the first 20). A window that crosses
@@ -1447,7 +1448,12 @@ def cap_avatar_windows(windows, duration: float, pct: float, hold: float = AVATA
     to that share. A verdict moment is kept ahead of other windows, and its time
     counts inside the share. pct 0 (\"only where I put it\") still applies the hold
     and does not apply a percent cap. The input windows are not mutated.
+
+    intro_disclosure_seconds is the fixed HeyGen line at the front of the channel
+    intro. That bookend is not a narration window, so those seconds are not added
+    to the used time and they do not shrink the share.
     """
+    del intro_disclosure_seconds  # excluded from the budget on purpose
     try:
         duration = max(0.0, float(duration or 0))
     except (TypeError, ValueError):
@@ -1463,6 +1469,9 @@ def cap_avatar_windows(windows, duration: float, pct: float, hold: float = AVATA
     kept = []
     for raw in windows or []:
         if not isinstance(raw, dict):
+            continue
+        if str(raw.get("role") or "") == "disclosure" or str(raw.get("bookend") or "") in ("intro", "disclosure") \
+                or raw.get("exclude_from_cap"):
             continue
         try:
             t0, t1 = float(raw.get("t0") or 0), float(raw.get("t1") or 0)

@@ -4969,6 +4969,7 @@
                     <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:6px;">
                         <select id="xvHostSel" class="xv-input" style="max-width:620px; height:34px;" onchange="_xvHostNote(); _xvCostNote()"></select>
                         <select id="xvHostShare" class="xv-input" style="width:auto; height:34px;" title="avatar_share: HeyGen avatar as a percent of runtime. Default is about 5% unless you set this."><option value="default" selected>avatar: default (~5%)</option><option value="mine">only where I put it</option><option value="10">avatar: 10%</option><option value="15">avatar: 15%</option><option value="20">avatar: 20%</option><option value="25">avatar: 25%</option><option value="30">avatar: 30%</option><option value="40">avatar: 40%</option><option value="50">avatar: 50%</option></select>
+                        <select id="xvIncludeIntro" class="xv-input" style="width:auto; height:34px;" title="include_intro: channel intro after the hook. On by default. The disclosure line in that intro does not count toward avatar share."><option value="on" selected>intro: on</option><option value="off">intro: off</option></select>
                         <select id="xvVisual" class="xv-input" style="width:auto; height:34px;" title="Classic draws scene objects flat. Cinematic draws the same cars, buildings and houses with volume and motion. Text slides stay as they are."><option value="classic" selected>scenes: classic</option><option value="cinematic">scenes: cinematic</option></select>
                         <select id="xvTransition" class="xv-input" style="width:auto; height:34px;" title="Stylized transitions on presenter entrances, clips, numbered steps and section changes. Other slides keep the simple push. Full is the default."><option value="full" selected>transitions: full</option><option value="subtle">transitions: subtle</option><option value="off">transitions: off</option></select>
                         <select id="xvComprehension" class="xv-input" style="width:auto; height:34px;" title="Puts the term and its gloss on screen the first time a concept is defined, and one bridge line on each chapter card after the first. On by default."><option value="on" selected>comprehension: on</option><option value="off">comprehension: off</option></select>
@@ -14488,12 +14489,13 @@ Thank you for watching!`;
             const test = isTest ? { start: startAt, minutes: +document.getElementById('xvTestLen').value || 2 } : null;
             const presenter = document.getElementById('xvHostSel').value;
             const share = document.getElementById('xvHostShare').value;
+            const includeIntro = ((document.getElementById('xvIncludeIntro') || {}).value || 'on') !== 'off';
             const visual = document.getElementById('xvVisual').value;
             const transitionMode = (document.getElementById('xvTransition') || {}).value || 'full';
             const credOn = (document.getElementById('xvCredOn') || {}).value !== 'off';
             const credText = (document.getElementById('xvCredText') || {}).value || '';
             const d = await _xvPost('/api/explainer/start', { voiceover: audio, script: script, text: extractHeyGenSection(script) || '', logos: logos,
-                test: test, presenter: presenter, share: share, avatar_share: share, visual_style: visual, film_look: (document.getElementById('xvSetupLook') || document.getElementById('xvFilmLook') || {}).value || 'model-world', transition_mode: transitionMode, comprehension: (document.getElementById('xvComprehension') || {}).value || 'on',
+                test: test, presenter: presenter, share: share, avatar_share: share, include_intro: includeIntro, visual_style: visual, film_look: (document.getElementById('xvSetupLook') || document.getElementById('xvFilmLook') || {}).value || 'model-world', transition_mode: transitionMode, comprehension: (document.getElementById('xvComprehension') || {}).value || 'on',
                 credibility_on: credOn, credibility_text: credText });
             if (!d.success) {
                 btn.disabled = false;
@@ -17777,6 +17779,16 @@ Thank you for watching!`;
                     + '<label class="xv-btn small" title="The channel clip: this video and every video after it use it">⬆️ Upload for every video<input type="file" accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm,.m4v" style="display:none;" onchange="xvBookUpload(\'' + kind + '\', this, true)"></label>'
                     + '<label class="xv-btn small" title="Only this video uses it; the others keep the channel clip">This video only<input type="file" accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm,.m4v" style="display:none;" onchange="xvBookUpload(\'' + kind + '\', this, false)"></label>'
                     + '<span style="color:#64748b; font-size:0.75em;">' + (b.ready ? _xvFmt(b.seconds || 0) : 'No file yet') + '</span></div>'
+                    + (kind === 'intro' ? (function () {
+                        const d = s.intro_disclosure || {};
+                        const on = s.include_intro !== false;
+                        return '<div class="xv-sec" style="margin-top:6px; flex-wrap:wrap; align-items:center;">'
+                            + '<select class="xv-input" title="include_intro" onchange="xvIncludeIntro(this.value === \'on\')">'
+                            + '<option value="on"' + (on ? ' selected' : '') + '>Intro on</option>'
+                            + '<option value="off"' + (on ? '' : ' selected') + '>Intro off</option></select>'
+                            + '<button class="xv-btn small" type="button" onclick="xvIntroDisclosure()">Make disclosure intro</button>'
+                            + '<span style="color:#64748b; font-size:0.75em;">' + _xvEsc(d.ready ? 'Disclosure intro is ready.' : (d.note || 'Disclosure line plays in front of this intro, after the hook.')) + '</span></div>';
+                    })() : '')
                     + (b.ready ? '<div id="xvScrub-' + kind + '" class="xv-scrub" style="margin-top:8px;" data-pkey="' + _xvEsc('b|' + kind + '|' + b.url + '|' + (b.seconds || 0)) + '" data-url="' + _xvEsc(b.url) + '" data-dur="' + (b.seconds || 0) + '" data-kind="' + kind + '"></div>' : '')
                     + '</div>';
             };
@@ -18974,6 +18986,13 @@ Thank you for watching!`;
         }
         async function xvHostFocus(v) { await _xvApply(await _xvPost(_xvApi('/host'), { focus: +v })); }
         async function xvHostShare(v) { await _xvApply(await _xvPost(_xvApi('/host'), { avatar_share: v, share: v })); }
+        async function xvIncludeIntro(on) { await _xvApply(await _xvPost(_xvApi('/host'), { include_intro: !!on })); }
+        async function xvIntroDisclosure() {
+            const d = await _xvPost('/api/explainer/intro-disclosure', {});
+            const msg = (d && (d.message || d.command)) || 'Could not make the disclosure intro.';
+            _xvStatus(d && d.success ? msg : msg, d && d.success ? '#34d399' : '#fbbf24');
+            if (_xv.pid) await xvRefresh();
+        }
         async function xvLook(key, v) { const body = {}; body[key] = v; await _xvApply(await _xvPost(_xvApi('/host'), body)); }
         async function xvTransitionMode(v) { await _xvApply(await _xvPost(_xvApi('/transitions'), { mode: v })); }
         function _xvTypingRender(t) {

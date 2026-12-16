@@ -193,3 +193,95 @@ def test_roz_photo_library_rotates_and_an_empty_folder_is_only_a_note(tmp_path):
     assert cp.roz_photo_library_note(photos) == ""
     only = cp.assign_roz_photos(2, [photos[0]], last_used="a.jpg")
     assert [Path(p).name for p in only] == ["a.jpg", "a.jpg"]
+
+
+def test_intro_is_on_after_the_hook_and_outside_the_avatar_cap(tmp_path, monkeypatch):
+    monkeypatch.setenv("SCRIPTCRAFT_CHANNEL_DIR", str(tmp_path / "channel"))
+    monkeypatch.delenv("HEYGEN_API_KEY", raising=False)
+    monkeypatch.delenv("HEYGEN_TEMPLATE_ID", raising=False)
+    sys.path.insert(0, str(ROOT / "scriptcraft-app-v3"))
+    import explainer_video as xv
+
+    assert xv.include_intro_on(None) is True
+    assert xv.include_intro_on("off") is False
+    assert xv.intro_disclosure_line(None) == "I'm Roz's digital twin."
+    assert xv._cli(["make-intro-disclosure"]) == 2
+    assert not (tmp_path / "channel" / xv.INTRO_WITH_DISCLOSURE).exists()
+    try:
+        xv.make_disclosure_intro(speak=None, render=None)
+        raise AssertionError("a missing HeyGen call should not write an intro")
+    except RuntimeError as exc:
+        assert "not configured" in str(exc).lower()
+
+    work = tmp_path / "work"
+    work.mkdir()
+
+    def clip(path: Path, seconds: float) -> Path:
+        import subprocess
+        subprocess.run(
+            ["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i",
+             f"testsrc2=size=320x180:rate=30:duration={seconds}",
+             "-f", "lavfi", "-i", f"sine=frequency=440:sample_rate=48000:duration={seconds}",
+             "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", str(path)],
+            check=True)
+        return path
+
+    base = clip(work / "intro.mp4", 3)
+    disc = clip(work / "disc.mp4", 2)
+    xv.save_channel_bookend("intro", base)
+    calls = {"n": 0}
+
+    def speak(text):
+        calls["n"] += 1
+        path = work / "line.mp3"
+        path.write_bytes(b"audio")
+        return path
+
+    def render(audio):
+        calls["n"] += 1
+        return disc
+
+    made = xv.make_disclosure_intro(speak=speak, render=render, template_id="tpl")
+    assert made["ready"] and not made["cached"]
+    assert Path(made["file"]).is_file() and Path(made["file"]).stat().st_size > 1000
+    again = xv.make_disclosure_intro(speak=speak, render=render, template_id="tpl")
+    assert again["cached"] and calls["n"] == 2
+
+    on = xv.resolve_bookend({"include_intro": True}, "intro")
+    assert on["source"] == "channel" and "intro_with_disclosure" in on["file"]
+    off = xv.resolve_bookend({"include_intro": False}, "intro")
+    assert off["source"] == "off" and not off["file"]
+
+    compiled = {
+        "slides": [
+            {"id": "s01", "kind": "slide", "role": "hook", "section": "Hook", "t0": 0.0, "t1": 12.0, "w0": 0.0},
+            {"id": "s02", "kind": "slide", "t0": 12.0, "t1": 40.0, "w0": 12.0},
+        ],
+        "end": 40.0, "html": "",
+        "host_windows": [
+            {"t0": 0.0, "t1": 10.0, "layout": "full"},
+            {"t0": 25.0, "t1": 35.0, "layout": "full", "role": "verdict"},
+        ],
+    }
+    xv.apply_bookends(compiled, intro=on)
+    intro = next(s for s in compiled["slides"] if s.get("kind") == "intro")
+    hook = next(s for s in compiled["slides"] if s["id"] == "s01")
+    assert intro["t0"] + 0.05 >= 12.0
+    assert intro.get("host") in ("", None)
+    assert hook["t0"] < 20
+
+    windows = [
+        {"t0": 0.0, "t1": 10.0, "layout": "full"},
+        {"t0": 30.0, "t1": 48.0, "layout": "full", "role": "verdict"},
+        {"t0": 5.0, "t1": 13.0, "layout": "full", "role": "disclosure", "bookend": "intro"},
+    ]
+    plain = cp.cap_avatar_windows(windows, 600, 5)
+    with_intro = cp.cap_avatar_windows(windows, 600, 5, intro_disclosure_seconds=8)
+
+    def used(rows):
+        return round(sum(w["t1"] - w["t0"] for w in rows), 3)
+
+    assert used(plain) == used(with_intro)
+    assert used(plain) <= 30
+    assert all(w["t0"] >= 20 for w in with_intro)
+    assert all(w.get("role") != "disclosure" for w in with_intro)
