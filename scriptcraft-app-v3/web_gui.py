@@ -12687,6 +12687,8 @@ def _xv_state(p) -> dict:
         "pictures": {k: {x: v.get(x) for x in ("file", "name", "w", "h", "updated", "fit", "version", "spot", "in3d", "frame")}
                      for k, v in _xv.pictures_of(d).items()},
         "slide_spots": _xv.slide_spots_of(d),
+        # 🪄 Words behind the presenter: {"can": this computer can cut her out, "slides": {id: on | off | making}}.
+        "say_behind": _xv_behind_state(p),
         # 🖼️ The devices in each 3D scene (laptop, tablet, phone, computer, TV): a picture can go on any of them.
         "scene_devices": __import__("explainer_scenes3d").scene_devices(p),
         # 🎞️ Film grain on the slides it is turned on for: {slide id: light | medium | heavy}.
@@ -13042,6 +13044,10 @@ def explainer_preview(pid):
     if host and p.host() and host.get("proxy"):
         host = {**host, "video": (f"/api/explainer/{pid}/file?title={urllib.parse.quote(p.data.get('title') or '')}"
                                   f"&path={urllib.parse.quote(host['proxy'])}&v={int(host.get('created') or 0)}")}
+    if host and host.get("behind"):           # 🪄 words behind the presenter: her see-through clip per slide
+        import explainer_behind as _bh
+        host = {**host, "behind": _bh.payload(p, comp, lambda rel: (
+            f"/api/explainer/{pid}/file?title={urllib.parse.quote(p.data.get('title') or '')}&path={urllib.parse.quote(rel)}"))}
     if host and comp.get("insert_hosts"):     # new slides' presenter clips, served from the project
         vids = {}
         for x in comp["insert_hosts"]:
@@ -13206,6 +13212,50 @@ def _xv_brand_rows(p) -> list:
                 pass
         rows.append(row)
     return rows
+
+
+def _xv_behind_state(p) -> dict:
+    try:
+        import explainer_behind as _bh
+        return _bh.state(p, p.compile()) if p.data.get("current") else {"can": _bh.can_cut(), "slides": {}}
+    except Exception as e:  # noqa: BLE001 - the dialog still opens
+        logger.warning(f"Words behind the presenter: state not read ({e})")
+        return {"can": False, "slides": {}}
+
+
+@app.route("/api/explainer/<pid>/say-behind", methods=["POST"])
+def explainer_say_behind(pid):
+    """🪄 Words behind the presenter (user, 2026-12-16: "put text that goes behind Roz's head and body ... as an
+    option I can set"): turn it on or off for a slide where she fills the frame and a painted caption is on it.
+    On: her clip for that slide is cut out once on this Mac (a job, no paid service), then the preview and every
+    render show the words behind her. No Claude call."""
+    data = request.get_json(silent=True) or {}
+    p = _xv_project((data.get("title") or "").strip(), pid)
+    if p is None or not p.data.get("current"):
+        return jsonify({"success": False, "error": "Project not found."}), 404
+    import explainer_behind as _bh
+    slide, on = str(data.get("slide") or "").strip(), bool(data.get("on"))
+    comp = p.compile()
+    if slide not in _bh.candidates(comp):
+        return jsonify({"success": False, **_xv_state(p),
+                        "error": "Words go behind the presenter only on a slide where she fills the frame and a "
+                                 "caption is on it."}), 400
+    if on and not _bh.can_cut():
+        return jsonify({"success": False, **_xv_state(p),
+                        "error": "This computer cannot cut the presenter out (it needs the app on your Mac)."}), 400
+    _bh.set_on(p, slide, on)
+    _xv_log(f"🪄 Words on {slide}: {'behind the presenter' if on else 'in front of the presenter'}")
+    if on and _bh.state(p, comp)["slides"].get(slide) == "making":
+        def job(proj, cancel, status):
+            res = _bh.ensure(proj, proj.compile(), [slide], status=status, cancel=cancel, log=_xv_log)
+            if res["missing"]:
+                raise RuntimeError(f"The presenter could not be cut out for {', '.join(res['missing'])}; its words stay in front.")
+            return {"message": f"🪄 {slide}: the words go behind the presenter (preview and renders)", "changed": [slide]}
+
+        if not _xv.start_job(p, "behind", job, _xv_log):
+            _bh.set_on(p, slide, False)
+            return jsonify({"success": False, **_xv_state(p), "error": "Something is already running for this video."}), 409
+    return jsonify({"success": True, **_xv_state(p)})
 
 
 @app.route("/api/explainer/<pid>/file", methods=["GET"])

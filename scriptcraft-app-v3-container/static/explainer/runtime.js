@@ -971,6 +971,54 @@
         st.zIndex = zTop; st.opacity = oTop;
         hostVid = hostVidSaved;
     }
+    // 🪄 Words behind the presenter (explainer_behind.py; user, 2026-12-16: "put text that goes behind Roz's head and
+    // body ... as an option I can set"). A render lays her cut-out over the caption with ffmpeg. The preview does
+    // the same with a small see-through clip of her for the slide: it sits in the slide, over the caption's box
+    // only, laid out exactly like the footage under the page and kept in step with it.
+    var BEHIND = (HOST && HOST.behind) || {}, BEHIND_PAD = 14, behindOn = {};
+    Object.keys(BEHIND).forEach(function (id) {
+        var sec = document.getElementById(id), cap = sec && sec.querySelector('.host-say');
+        if (cap) cap.classList.add('behind');
+    });
+    function placeBehind(t, playing) {
+        if (MODE !== 'preview') return;
+        for (var id in BEHIND) {
+            var b = BEHIND[id], sec = document.getElementById(id);
+            if (!sec || !b.src) continue;
+            var on = sec.classList.contains('on') && hostVid && hostVid.style.visibility !== 'hidden';
+            var st = behindOn[id];
+            if (!on) { if (st) { st.box.style.display = 'none'; if (!st.vid.paused) st.vid.pause(); } continue; }
+            if (!st) {
+                var cap = sec.querySelector('.host-say');
+                if (!cap) continue;
+                var box = document.createElement('div'), inner = document.createElement('div'), vid = document.createElement('video');
+                box.style.cssText = 'position:absolute; overflow:hidden; z-index:31; pointer-events:none;';
+                inner.style.cssText = 'position:absolute; width:1920px; height:1080px;';
+                vid.muted = true; vid.playsInline = true; vid.preload = 'auto'; vid.src = b.src;
+                inner.appendChild(vid); box.appendChild(inner); sec.appendChild(box);
+                st = behindOn[id] = { box: box, inner: inner, vid: vid, cap: cap };
+            }
+            // The caption's box, in the slide's own 1920 x 1080 units (the words hold their place while they paint on).
+            var x0 = st.cap.offsetLeft - BEHIND_PAD, y0 = st.cap.offsetTop - BEHIND_PAD;
+            var w = st.cap.offsetWidth + 2 * BEHIND_PAD, h = st.cap.offsetHeight + 2 * BEHIND_PAD;
+            st.box.style.display = 'block';
+            st.box.style.left = x0 + 'px'; st.box.style.top = y0 + 'px'; st.box.style.width = w + 'px'; st.box.style.height = h + 'px';
+            st.inner.style.left = (-x0) + 'px'; st.inner.style.top = (-y0) + 'px';
+            var hs = hostVid.style, vs = st.vid.style;
+            vs.position = 'absolute'; vs.left = hs.left; vs.top = hs.top; vs.width = hs.width; vs.height = hs.height;
+            vs.objectFit = 'cover'; vs.objectPosition = hs.objectPosition; vs.transformOrigin = hs.transformOrigin; vs.transform = hs.transform;
+            if (st.vid.readyState < 1) continue;
+            var want = clamp(narrAt(t) - b.n0, 0, st.vid.duration ? st.vid.duration - 0.04 : 1e9);
+            if (playing) {
+                if (st.vid.paused) { st.vid.currentTime = want; var pr = st.vid.play(); if (pr && pr.catch) pr.catch(function () {}); }
+                else if (Math.abs(st.vid.currentTime - want) > 0.12) st.vid.currentTime = want;
+            } else {
+                if (!st.vid.paused) st.vid.pause();
+                if (Math.abs(st.vid.currentTime - want) > 0.03) st.vid.currentTime = want;
+            }
+        }
+    }
+    window.__xvBehind = function () { return Object.keys(BEHIND); };
     var HOST_TOP_Z = 835;     // above clips (800), their devices and panes, and the intro / end clips (820)
     // Wall time to narration time: the narration waits during the intro and
     // each video slide, and the presenter's footage keeps the narration's time.
@@ -1537,13 +1585,19 @@
         }
         CUT_SLIDES.push({ s: s, im: im, h: h, words: words });
     });
+    var CUT_RISE = 0.95;            // seconds the speaker takes to come up
     function placeCutouts(t) {
         for (var i = 0; i < CUT_SLIDES.length; i++) {
             var q = CUT_SLIDES[i], s = q.s;
             if (t < s.t0 - 1.5 || t > s.t1 + 1.5) continue;
             // (no overshoot: a cut-out that rises past its place shows its cut lower edge)
-            var e = 1 - Math.pow(1 - clamp((t - s.t0 - 0.12) / 0.75, 0, 1), 4);
-            q.im.style.transform = 'translateY(' + ((1 - e) * (q.h + 60)).toFixed(1) + 'px)';
+            // Eased at both ends (user, 2026-12-16: "have the animation that comes up use easing"): it starts
+            // slowly, gathers pace, and settles into place with a small turn upright; it never jumps into motion
+            // and never stops dead.
+            var u = clamp((t - s.t0 - 0.1) / CUT_RISE, 0, 1), e = u * u * u * (u * (u * 6 - 15) + 10);
+            var settle = 1 - Math.pow(1 - clamp((t - s.t0 - 0.1) / (CUT_RISE * 1.25), 0, 1), 3);
+            q.im.style.transformOrigin = '50% 100%';
+            q.im.style.transform = 'translateY(' + ((1 - e) * (q.h + 60)).toFixed(1) + 'px) rotate(' + ((1 - settle) * -3.2).toFixed(2) + 'deg)';
             for (var j = 0; j < q.words.length; j++) {
                 var w = q.words[j], a = clamp((t - w.t + 0.05) / 0.16, 0, 1);
                 w.el.style.opacity = (0.16 + 0.84 * a).toFixed(3);
@@ -4070,6 +4124,7 @@
                 if (d.muted !== undefined) userMuted = !!d.muted;
                 seek(lastT);
                 syncHost(lastT, !!d.playing);
+                placeBehind(lastT, !!d.playing);
                 syncBroll(lastT, !!d.playing);
                 var shown = placeClip(lastT, !!d.playing);
                 parent.postMessage({ xv: 'narration', mute: !!(shown && shown.audio === 'clip') }, '*');

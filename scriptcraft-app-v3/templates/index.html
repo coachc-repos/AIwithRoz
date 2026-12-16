@@ -14592,7 +14592,7 @@ Thank you for watching!`;
                 const yclips = ((s.youtube || {}).clips || []).map(c => [c.id, c.slide, c.audio, c.place, c.frame || '', c.file, c.start, c.end, c.status, c.volume_db || 0,
                                                                          ...(_xvZoomLiveOK(c) ? ['live'] : [+c.zoom || 1, (c.focus || []).join(',')])]);
                 const articlesKey = (s.articles || []).map(a => [a.id, a.slide, a.chosen, a.file, a.ocr, a.spot || '']);
-                const key = s.current + '|' + JSON.stringify([s.values, s.logo_choices, s.logos, s.span, s.visual_style, s.film_look, s.transition_mode, s.gap_fx, s.bookends, s.clock, yclips, articlesKey, s.emphasis, s.photos, _xvShownPictures(s), s.slide_spots, s.slide_sfx_off, s.inserts, s.host && [s.host.created, s.host.focus, s.host.sections], s.scenes3d && [s.scenes3d.ready, s.scenes3d.stale, s.scenes3d.picks, s.scenes3d.stamp], s.comprehension, s.credibility, (s.undo || {}).rev, (s.subscribe || {}).photo, s.slide_grain, s.hidden, s.free_scenes, s.app_demos, s.app_demo_tag, s.quote_cuts, s.punch_lines, s.glass, s.host_punch, s.broll && [s.broll.on, s.broll.slides]]);
+                const key = s.current + '|' + JSON.stringify([s.values, s.logo_choices, s.logos, s.span, s.visual_style, s.film_look, s.transition_mode, s.gap_fx, s.bookends, s.clock, yclips, articlesKey, s.emphasis, s.photos, _xvShownPictures(s), s.slide_spots, s.slide_sfx_off, s.inserts, s.host && [s.host.created, s.host.focus, s.host.sections], s.scenes3d && [s.scenes3d.ready, s.scenes3d.stale, s.scenes3d.picks, s.scenes3d.stamp], s.comprehension, s.credibility, (s.undo || {}).rev, (s.subscribe || {}).photo, s.slide_grain, s.hidden, s.free_scenes, s.say_behind, s.app_demos, s.app_demo_tag, s.quote_cuts, s.punch_lines, s.glass, s.host_punch, s.broll && [s.broll.on, s.broll.slides]]);
                 if (key !== _xv.frameKey) {
                     _xv.frameKey = key;
                     _xvZoomFrameLoaded(s);
@@ -19982,7 +19982,8 @@ Thank you for watching!`;
                 const cur = _xvHostKey(m.host, m.frame);
                 rows += row('host', word('host', '', cur, 'Off') + spots('host', cur) + word('host', 'center-large', cur, 'Middle, large') + word('host', 'pip', cur, 'Corner window')
                     + word('host', 'pip:laptop', cur, 'Corner on a laptop') + word('host', 'pip:monitor', cur, 'Corner on a computer')
-                    + (cur === 'left' || cur === 'right' ? word('host', cur, cur, cur === 'left' ? 'Left panel' : 'Right panel') : ''),
+                    + (cur === 'left' || cur === 'right' ? word('host', cur, cur, cur === 'left' ? 'Left panel' : 'Right panel') : '')
+                    + _xvBehindCell(m, running),
                     'She fills her spot. A small or tall spot, and Middle, large, float on top of everything.');
             }
             const clip = _xvYtClips().find(c => c.slide === m.id && _xvIsClip(c));
@@ -20059,6 +20060,29 @@ Thank you for watching!`;
             const pick = opts.some(o => o[0] === cur) ? cur : cur.indexOf('screen') === 0 ? opts[1][0] : '';
             return '<span class="xv-arr-zoom"><label title="Where this picture goes when its slide plays as a 3D scene: on an easel, or on the screen of a device in that scene (laptop, tablet, phone, computer, TV). It stays on that device through the scenes that follow, until you take it off. No Claude call." style="display:inline-flex; gap:5px; align-items:center; color:#94a3b8;">In 3D: <select class="xv-input" data-id="' + _xvEsc(m.id) + '"' + (running ? ' disabled' : '') + ' onchange="xvPic3d(this.dataset.id, this.value)">'
                 + opts.map(o => '<option value="' + _xvEsc(o[0]) + '"' + (o[0] === pick ? ' selected' : '') + '>' + _xvEsc(o[1]) + '</option>').join('') + '</select></label></span>';
+        }
+        // 🪄 Words behind the presenter (user, 2026-12-16: "put text that goes behind Roz's head and body ... as an
+        // option I can set"): on a slide where she fills the frame and a painted caption is on it. Ticking it cuts her
+        // out of that slide's clip once on this Mac (a short job, no paid service); the preview and every render
+        // then show the words behind her.
+        function _xvBehindCell(m, running) {
+            const sb = (_xv.state || {}).say_behind || {}, st = (sb.slides || {})[m.id];
+            if (!st) return '';
+            const tip = sb.can ? 'The caption on this slide goes BEHIND her head and shoulders, in front of her background. The first time, her clip for this slide is cut out on this Mac (about as long as the clip; no paid service, no Claude call). Shown in the preview and in every render.'
+                               : 'Needs the app on your Mac: this computer cannot cut the presenter out of her clip.';
+            return '<span class="xv-arr-zoom"><label title="' + tip + '" style="display:inline-flex; gap:5px; align-items:center; color:#94a3b8;">'
+                + '<input type="checkbox" data-id="' + _xvEsc(m.id) + '"' + (st !== 'off' ? ' checked' : '') + (running || !sb.can ? ' disabled' : '') + ' onchange="xvSayBehind(this.dataset.id, this.checked)"> Words behind her'
+                + (st === 'making' ? ' <span style="color:#fbbf24;">(cutting her out…)</span>' : '') + '</label></span>';
+        }
+        async function xvSayBehind(id, on) {
+            const d = await _xvPost(_xvApi('/say-behind'), { title: _xv.title, slide: id, on: !!on });
+            await _xvApply(d);
+            if (!d.success) { _xvStatus('❌ ' + _xvEsc(d.error || 'Could not change it.'), '#f87171'); return; }
+            _elLog('🪄 ' + id + ': the words go ' + (on ? 'behind' : 'in front of') + ' the presenter');
+            if (on && (((d.say_behind || {}).slides || {})[id] === 'making')) {
+                _xvStatus('<span class="xv-spin"></span>Cutting the presenter out of her clip for ' + _xvEsc(id) + '…', '#fbbf24');
+                await xvRefresh();
+            } else _xvStatus(on ? '🪄 ' + _xvEsc(id) + ': the words go behind the presenter.' : _xvEsc(id) + ': the words are in front of the presenter again.', '#34d399');
         }
         async function xvPic3d(id, where) {
             const d = await _xvPost(_xvApi('/picture'), { slide: id, action: 'in3d', where: where });

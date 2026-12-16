@@ -67,7 +67,7 @@ def _person_mask(path: Path):
         return Image.open(out).convert("RGB").split()[0].copy()
 
 
-TORN_WIDE = 2.7            # the torn sheet reaches this much further than the old even outline
+TORN_WIDE = 1.9            # the torn sheet reaches this much further than the old even outline
 TORN_CUT = 46              # where the sheet ends, on the blurred mask (0-255)
 FRAY_REACH = 9             # how far past the edge loose fibres reach, on the same scale
 
@@ -197,7 +197,7 @@ def cutout_file(project, sid: str) -> Optional[Path]:
         return None
     stamp = int(src.stat().st_mtime)
     safe = re.sub(r"[^A-Za-z0-9_-]", "", str(sid))
-    dest = project.dir / "working" / "cutouts" / f"{safe}_{stamp}_torn2.png"
+    dest = project.dir / "working" / "cutouts" / f"{safe}_{stamp}_torn3.png"
     none = dest.with_suffix(".none")
     if dest.is_file():
         return dest

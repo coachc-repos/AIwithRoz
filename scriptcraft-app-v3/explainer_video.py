@@ -8576,6 +8576,9 @@ def composite_host(png: bytes, t: float, windows: list, segs: list, focus: float
 BROLL_TAIL = 1.2          # a b-roll background stays this long past its slide: the next scene's effect plays over it
 
 
+MATTE_LUT = "lutyuv=y='clip((val-70)*255/110,0,255)'"       # (the presenter's matte as used: see explainer_behind.py)
+
+
 def _host_filter(plan: dict, a_t: float, b_t: float) -> "tuple[list, str]":
     """ffmpeg inputs (after the page pipe, input 0) and filter graph that put
     the presenter under the page frames of [a_t, b_t): each piece of footage
@@ -8597,6 +8600,7 @@ def _host_filter(plan: dict, a_t: float, b_t: float) -> "tuple[list, str]":
     k, W, H = plan["k"], plan["W"], plan["H"]
     inputs, chains, n = [], [f"color=c=black:s={W}x{H}:r={FPS}:d={b_t - a_t:.4f},format=yuv420p[b0]"], 1
     base, j = "b0", 0
+    pieces = []          # 🪄 every full-frame piece of footage laid in this render (for the words behind her)
     # The first render frame at or after a wall time: a frame shows the
     # footage whose stretch holds its time (t0 <= t < t1, as the page does).
     frame = lambda t: int(math.ceil((t - a_t) * FPS - 1e-6))      # noqa: E731
@@ -8674,6 +8678,10 @@ def _host_filter(plan: dict, a_t: float, b_t: float) -> "tuple[list, str]":
             if win["layout"] == "full" and plan.get("punch") and not win.get("insert"):
                 import explainer_punch as _xp
                 punch = _xp.punch_filter(plan["punch"], origin, s, e, box["w"], box["h"], FPS)
+            if win["layout"] == "full" and not win.get("insert"):
+                pieces.append({"seg": seg, "ss": seg["src"] + origin - seg["t0"], "take": take, "pad": pad, "trim": s - origin,
+                               "f0": f0, "f1": f1, "sw": sw, "sh": sh, "x": x, "y": y, "bw": box["w"], "bh": box["h"],
+                               "bx": box["x"], "by": box["y"], "punch": punch})
             chains.append(f"[{n}:v]setpts=PTS-STARTPTS,fps={FPS},scale={sw}:{sh}:flags=lanczos:out_range=tv,"
                           f"crop={box['w']}:{box['h']}:{x}:{y},setsar=1,format=yuv420p,{punch}"
                           f"tpad=stop_mode=clone:stop_duration={pad:.4f},"
@@ -8684,7 +8692,46 @@ def _host_filter(plan: dict, a_t: float, b_t: float) -> "tuple[list, str]":
                           f"enable='between(t,{(f0 - 0.5) / FPS:.4f},{(f1 - 0.5) / FPS:.4f})'[b{j + 1}]")
             base, j, n = f"b{j + 1}", j + 1, n + 1
     chains.append("[0:v]scale=out_color_matrix=bt709:out_range=tv,format=yuva444p[pg]")
-    chains.append(f"[{base}]format=yuv444p[bb];[bb][pg]overlay=0:0:format=yuv444:shortest=1,format=yuv420p[v]")
+    # 🪄 Words behind the presenter (explainer_behind.py; user, 2026-12-16: "put text that goes behind Roz's head
+    # and body"): the page, with the caption on it, lies over her footage; then she is laid AGAIN, cut out by her
+    # matte, over the caption's box only, so the words are behind her and nothing beside her is covered. Each
+    # such piece is decoded exactly as it was for the layer under the page (the same crop, zoom and frames).
+    layers = []
+    mattes = plan.get("mattes") or {}
+    for bh in plan.get("behind") or []:
+        g0, g1 = frame(max(float(bh["t0"]), a_t)), frame(min(float(bh["t1"]), b_t))
+        cx, cy, cw, ch = [int(round(v * k)) for v in bh["box"]]
+        cw, ch = cw - cw % 2, ch - ch % 2
+        for pc in pieces:
+            matte = mattes.get(pc["seg"]["file"])
+            h0, h1 = max(g0, pc["f0"]), min(g1, pc["f1"])
+            # (the caption's box, inside this piece's own area)
+            ox, oy = cx - pc["bx"], cy - pc["by"]
+            if not matte or h1 <= h0 or cw < 8 or ch < 8 or ox < 0 or oy < 0 or ox + cw > pc["bw"] or oy + ch > pc["bh"]:
+                continue
+            tail = (f"tpad=stop_mode=clone:stop_duration={pc['pad']:.4f},"
+                    + (f"trim=start={pc['trim']:.4f}," if pc["trim"] > 0.0005 else "")
+                    + f"setpts=PTS-STARTPTS,trim=end_frame={pc['f1'] - pc['f0']},settb=1/{FPS},setpts=PTS-STARTPTS+{pc['f0']}")
+            inputs += ["-ss", f"{pc['ss']:.4f}", "-t", f"{pc['take'] + 0.5:.4f}", "-i", pc["seg"]["file"],
+                       "-ss", f"{pc['ss']:.4f}", "-t", f"{pc['take'] + 0.5:.4f}", "-i", matte]
+            m = len(layers)
+            chains.append(f"[{n}:v]setpts=PTS-STARTPTS,fps={FPS},scale={pc['sw']}:{pc['sh']}:flags=lanczos:out_range=tv,"
+                          f"crop={pc['bw']}:{pc['bh']}:{pc['x']}:{pc['y']},setsar=1,format=yuv444p,{pc['punch']}{tail},"
+                          f"crop={cw}:{ch}:{ox}:{oy}[qf{m}]")
+            chains.append(f"[{n + 1}:v]setpts=PTS-STARTPTS,fps={FPS},scale={pc['sw']}:{pc['sh']}:flags=bicubic,"
+                          f"crop={pc['bw']}:{pc['bh']}:{pc['x']}:{pc['y']},setsar=1,format=gray,{pc['punch']}{tail},"
+                          f"crop={cw}:{ch}:{ox}:{oy},{MATTE_LUT},gblur=sigma={max(0.8, 1.6 * k):.2f}[qm{m}]")
+            chains.append(f"[qf{m}][qm{m}]alphamerge[qa{m}]")
+            layers.append((f"qa{m}", cx, cy, h0, h1))
+            n += 2
+    out = "v" if not layers else "v0"
+    chains.append(f"[{base}]format=yuv444p[bb];[bb][pg]overlay=0:0:format=yuv444:shortest=1"
+                  + (",format=yuv420p[v]" if not layers else "[v0]"))
+    for m, (lab, cx, cy, h0, h1) in enumerate(layers):
+        last = m == len(layers) - 1
+        chains.append(f"[v{m}][{lab}]overlay={cx}:{cy}:format=yuv444:eof_action=pass:"
+                      f"enable='between(t,{(h0 - 0.5) / FPS:.4f},{(h1 - 0.5) / FPS:.4f})'"
+                      + (",format=yuv420p[v]" if last else f"[v{m + 1}]"))
     return inputs, ";".join(chains)
 
 
@@ -10792,6 +10839,8 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
                                "top": list(HOST_TOP_LAYOUTS), "focus_layouts": list(HOST_FOCUS_LAYOUTS),
                                "video": video, "sections": compiled.get("host_sections") or [],
                                "fade": HOST_SECTION_FADE, "windows": windows, "punch": host.get("punch") or {},
+                               # 🪄 Slides whose painted caption goes behind the presenter: {slide: {src, n0}}.
+                               "behind": host.get("behind") or {},
                                "frames": _frame_payloads(windows), "missing": host.get("missing") or [],
                                # A new slide's presenter spot with no clip yet: the stand-in alone shows there.
                                "waits": host.get("waits") or [],
@@ -11512,9 +11561,10 @@ UNDO_NAMES = {"scenes3d": "3D scenes", "scenes3d_pick": "scene type", "scenes3d_
               "bookends": "intro and end", "end_card": "end card", "film_look": "look", "visual_style": "style",
               "transition_mode": "transitions", "span": "test span", "subscribe_off": "subscribe slide",
               "sfx": "click sounds", "notes": "notes", "answers": "answers",
-              "app_demos": "simulated demo", "app_demo_tag": "simulated demo tag", "quote_cut_off": "quote style", "punch_lines_off": "punch lines"}
+              "app_demos": "simulated demo", "app_demo_tag": "simulated demo tag", "quote_cut_off": "quote style", "punch_lines_off": "punch lines",
+              "say_behind": "words behind the presenter"}
 UNDO_JOBS = {"reread": "Script change", "revise": "Revise with Claude", "scenes3d": "3D scenes", "build": "Build", "extend": "Extend",
-             "take": "New take", "demo": "Demo", "clipscene": "Scene from clip", "appdemo": "Simulated demo"}
+             "take": "New take", "demo": "Demo", "clipscene": "Scene from clip", "appdemo": "Simulated demo", "behind": "Words behind the presenter"}
 
 
 def undo_view(data: dict) -> dict:
@@ -11803,7 +11853,13 @@ class Project:
                     if (compiled or {}).get("insert_hosts") or waits else None)
         missing = [[0.0, 1e9]] if not self.host() else list(self.missing(compiled, wall=True)) + [tuple(x) for x in waits]
         import explainer_punch as _xp
-        return {**pres, "missing": missing, "waits": waits,
+        try:        # 🪄 words behind the presenter (explainer_behind.py): the slides whose mattes are made
+            import explainer_behind as _bh
+            behind = _bh.payload(self, compiled, lambda rel: "") if _bh.on_ids(self.data) and self.host() else {}
+        except Exception as e:  # noqa: BLE001 - the words stay in front
+            print(f"Words behind the presenter left out of the page: {e}", file=sys.stderr)
+            behind = {}
+        return {**pres, "missing": missing, "waits": waits, "behind": behind,
                 "punch": {"at": _xp.punches(self, compiled) if self.host() else [], "zoom": _xp.ZOOM, "ramp": _xp.RAMP,
                           "focus": list(_xp.FOCUS)}}
 
@@ -11823,11 +11879,21 @@ class Project:
         # New slides' presenter clips, each on its own stretch of the made-up clock.
         extra = [{"file": x["file"], "src": 0.0, "t0": x["base"], "t1": round(x["base"] + x["seconds"], 4),
                   "w": x["w"], "h": x["h"]} for x in ins]
-        return {"k": scale, "W": int(round(1920 * scale)), "H": int(round(1080 * scale)),
+        plan = {"k": scale, "W": int(round(1920 * scale)), "H": int(round(1080 * scale)),
                 "focus": float((host or {}).get("focus", HOST_FOCUS)),
                 "segments": (host_segments(host) if host else []) + extra,
                 "punch": __import__("explainer_punch").punches(self, compiled) if host else [],
                 "windows": windows + host_still_windows(windows, compiled.get("clock")), "under": under}
+        # 🪄 Words behind the presenter: her cut-out is laid over each such caption's box (see _host_filter).
+        try:
+            import explainer_behind as _bh
+            ids = [i for i in _bh.on_ids(self.data) if i in _bh.candidates(compiled)] if host else []
+            if ids:
+                page = write_page(self, compiled, "render", "behind_measure.html")
+                plan.update(_bh.render_plan(self, compiled, _bh.measure(page, ids)))
+        except Exception as e:  # noqa: BLE001 - the words stay in front
+            print(f"Words behind the presenter left out of the render: {e}", file=sys.stderr)
+        return plan
 
     def version_name(self, n: int) -> str:
         return f"versions/v{int(n):03d}.html"

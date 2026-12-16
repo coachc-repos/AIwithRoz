@@ -631,7 +631,15 @@ def task_text(req: dict, *, notes: str = "", old: Optional[dict] = None, error: 
         "would fit any slide (\"what is the status today?\"). The reply, the log lines, the table rows or the built page carry this "
         "slide's own facts and names from the script. When the words are not about asking the bot, do not use a "
         "chat: use the screen that fits (a build log for work being done, a table for a report, a form for "
-        "settings or a profile, a site for the finished page).")
+        "settings or a profile, a site for the finished page).\n"
+        "WHAT IS TYPED IS NEVER THE SAME TWICE (the user, 2026-12-16: \"the same prompt is still being used almost "
+        "every time 'status of the kids today?' make this prompt different ask a different question or make a "
+        "command\"). Across the video the typed lines must differ in their words AND in their form: where the "
+        "demo before asked a question, this one gives a command (\"Make physics 15 to 20 minutes.\", \"Show "
+        "today's planner for my daughter.\", \"Rewrite the lazy quiz question.\", \"Run the walk-through "
+        "test on his phone.\"), and the other way round. Never type a line that asks for a general status, an "
+        "update or a summary unless THIS slide's own words are a status report; and never a line that shares "
+        "its first three words with a line already typed in another demo.")
     if req.get("others"):
         rows = "\n".join(f"- {o['id']}: {o['idea']}" + (f" (typed: {'; '.join(o['typed'])})" if o.get("typed") else "")
                          for o in req["others"])
