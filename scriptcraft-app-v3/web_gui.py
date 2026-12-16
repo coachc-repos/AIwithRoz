@@ -15382,7 +15382,8 @@ def explainer_revise(pid):
         changed = []                        # what was rewritten as a slide or a 2D scene (not as a 3D scene)
         if flat_ids:
             n, done, summary = _xv.revise(proj, client, cancel, status, _xv_log, feedback=feedback,
-                                          slide_ids=flat_ids, warnings=warnings, stills=stills)
+                                          slide_ids=flat_ids, warnings=warnings, stills=stills,
+                                          agents=bool(data.get("agents")))
             msgs.append(f"Version {n}: {', '.join(done)} changed" + (f". {summary}" if summary else ""))
             out.update(version=n)
             changed += done

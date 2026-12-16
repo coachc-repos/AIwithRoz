@@ -347,7 +347,7 @@ DESIGN SYSTEM
   data-sc is one of: house, building, datacenter, car, tree, factory, server, phone, chart, powerline. Set that symbol's viewBox (house 220x170, building 190x240, datacenter 340x180, car 400x130, tree 140x170, factory 220x170, server 80x160, phone 82x168, chart 200x130, powerline 220x110) and size width/height to match. data-depth is 0.4 for something far, 1 for the middle, 1.6 or more for something close. The hook (before the first chapter card) should put more objects close to the camera. The app draws the flat or the detailed version. Logos inside scenes use <image data-logo>. A few short labels only.
 - A 2D SCENE IS TRUE 2D, WITH A GLASS LOOK (the creator, 2026-12-16: "go back to true 2D and remove the 3D elements just have a more glassy look and feel"). Nothing in an illustrated scene is 3D, a photo, or a picture of a 3D model: never write data-model. A physical thing (a laptop, a phone, a table, a chair, a book, coins, a calendar, a camera, a person as a plain figure, any device, tool or prop) is one of the app's flat glass icons, never something you build from rectangles, circles and lines. Place it inside the scene svg as <image data-ico="laptop" x="1260" y="440" width="280" height="280" data-anim="pop" data-at="..."/> (or in HTML as <img data-ico="laptop" style="position:absolute; left:..px; top:..px; width:..px; height:..px">). data-ico is a name copied EXACTLY from 2D ICONS THE APP DRAWS; the icon is square, so give it a square box (160 to 420 px on the 1920x1080 frame; one hero icon larger, the rest smaller), and it stands on the bottom of its box. data-tint="#rrggbb" changes its colour when two of the same icon must differ (one per child, one per company). When no icon fits the thing, show the idea another way (a chart, a dial, a number, a label on a glass plate) and do not fake the thing from shapes. Do not draw a second, hand-made version of a thing beside its icon. Glass look: group related things and put words on a frosted plate, <div class="g-plate" style="left:..px; top:..px">words</div> (HTML, over the svg), or in the svg a rounded rect with fill="rgba(255,255,255,0.10)" stroke="rgba(255,255,255,0.34)" stroke-width="2" rx="26"; keep the plates few and large, with clear space between them. What you still draw yourself: the sky, the ground, plates, lines, arrows, dials, charts, speech bubbles, type and simple marks. Leave the scene uncrowded: three to six things, each on its spoken words.
 - WORDS OVER THE PRESENTER (the creator, 2026-12-16: "the text you are putting on the presenter clips is terrible. It should be much more stylized and paint on while talking or in a message bubble"). On a slide with data-host="full" the presenter fills the frame, so anything you write sits on her footage. Never put a kicker, a small label, a paragraph or a narrow column of letter-spaced capitals there. Write at most ONE line, in one of two forms, and often none: <div class="host-say" data-at="its first spoken words" style="position:absolute; left:110px; top:150px">A planner you <em>own</em> wins</div> is a caption in big capitals that the app paints on word by word as she says it: 3 to 7 of her own words, copied in the order she says them, with the one or two words that carry the point in <em> (the app sets them on a gold brush stroke). <div class="host-bubble" data-at="..." style="position:absolute; left:110px; top:560px">Done means it passes the test</div> is a message bubble, for a rule, a quote of what someone typed or said, or a short aside: at most 10 words. Give neither a font size, a colour or a width (the app sets them); place it in the left or right third at the height of her shoulders or above her head, never across her face. A figure or one card beside her is still fine; a stack of text is not.
-- CARTOON SCENE (only when the task asks for a cartoon scene; never on your own): a scene with data-kind="scene" data-style="cartoon" on its section tells its point with cartoon PEOPLE: who is involved, what each one does, how each one feels. The backdrop is warm paper (the app paints it: do not draw a navy sky, stars or a dark rect; a ground line or a soft floor band in #f3d3a6 is enough). You do not draw the people. Place each one inside the scene svg as <svg data-toon="woman" data-pose="wave" data-mood="happy" x="420" y="330" width="330" height="550" data-shirt="#4c8dff" data-skin="light" data-hair="brown" data-anim="pop" data-at="..."/> and the app draws them. data-toon: woman, man, girl, boy. data-pose: stand, wave, point (points to the viewer's right), think, cheer, slump (defeated), shrug, phone (looks at a phone), sit (on a stool, hands forward: put a desk or laptop icon in front), walk. data-mood: happy, neutral, sad, angry, surprised, thinking. data-skin: light, tan, brown, dark. data-hair: black, brown, blonde, red, grey. data-shirt is any colour. data-flip="1" mirrors a person (to face or point left). The box is 3 wide to 5 tall and the person stands on its bottom edge: an adult 500 to 640 px tall, a child the same box (the app draws a child shorter); two to four people, feet on one ground line near y=900, never overlapping. The SAME person keeps the same data-toon, shirt, skin and hair in every cartoon scene of the video (a parent is one look, each child one look); a change of pose or mood is how the story moves, so a person whose feeling changes is two tags in the same place, the first with data-out-at on the words where the second comes in. Speech and thought: <div class="toon-bubble" style="left:..px; top:..px" data-anim="pop" data-at="...">a few of the narration's own words</div> above the speaker (class "toon-bubble right" puts the tail on the right, "toon-bubble think" is a thought); a name plate is <div class="toon-sign" style="left:..px; top:..px">MOM</div>. Things the people use are the app's icons, <image data-ico="laptop" .../>, drawn flat with a dark outline in a cartoon scene. Text you write yourself in a cartoon scene is dark (#1b2233), never white. Never caricature a real, named person: a cartoon person stands for a role (a parent, a child, a teacher, a customer, a founder), and a real person keeps their photo or logo elsewhere.
+- CARTOON SCENE (only when the task asks for a cartoon scene; never on your own): a scene with data-kind="scene" data-style="cartoon" on its section tells its point with cartoon PEOPLE who move: who is involved, what each one does, how each one feels. It is drawn in the deck's own colours so it sits beside the slides and 2D scenes with no jump (the creator, 2026-12-16: "the color pallette needs to be consistent and not so jarring when I use different styles in one video - this is critical"): the app paints the navy sky and the ground (do not draw a backdrop, a sky, a ground rect or stars); every outline and every word you add is the deck's light ink #f2f4f8; the accent is gold #f5b83d; the only other colours are the deck's set #a78bfa, #5dbea3, #f05252, #4c8dff, #6bcb77, #f08fc0. Never cream, beige, brown paper or any pastel background. You do not draw the people. Place each one inside the scene svg as <svg data-toon="woman" data-pose="wave" data-mood="happy" x="420" y="330" width="330" height="550" data-shirt="#a78bfa" data-skin="light" data-hair="brown" data-at="the words they come in on" data-enter="left"/> and the app builds a jointed figure and moves it: it breathes, looks about and blinks, and its pose is a motion, not a still. data-toon: woman, man, girl, boy. data-pose (each one moves): stand (shifts weight), wave (the arm waves), point (jabs to the viewer's right), think (hand at the chin, head tilting), cheer (both arms pump, a small jump), slump (sags, sighs), shrug (shoulders and palms lift), phone (thumbs a phone, looking down), sit (on a stool, typing: put a desk or laptop icon in front), walk (walks on the spot), talk (hands move as they speak). data-mood: happy, neutral, sad, angry, surprised, thinking. data-skin: light, tan, brown, dark. data-hair: black, brown, blonde, red, grey. data-shirt is one of the deck's colours above. data-flip="1" mirrors a person (to face or point left). data-enter="left" or "right" walks them in from that side on their data-at words (leave it out and they rise in). data-say-at="the first words they say" moves their mouth for a few seconds from those words: give it to whoever speaks a bubble, with the same words as the bubble's data-at. Never put data-anim on a person. The box is 3 wide to 5 tall and the person stands on its bottom edge: an adult 620 to 740 px tall (people are the picture: make them large), a child the same box (the app draws a child shorter); two to four people, feet on the ground line at y=900 (so y + height = 900), never overlapping, with room between them for arms. The SAME person keeps the same data-toon, shirt, skin and hair in every cartoon scene of the video; a change of pose or mood is how the story moves, so a person whose feeling changes is two tags in the same place, the first with data-out-at on the words where the second comes in (the second with those words as data-at and no data-enter). Speech and thought: <div class="toon-bubble" style="left:..px; top:..px" data-anim="pop" data-at="...">a few of the narration's own words</div> above the speaker (class "toon-bubble right" puts the tail on the right, "toon-bubble think" is a thought); a name plate is <div class="toon-sign" style="left:..px; top:..px">MOM</div> under the feet. Things the people use are the app's icons, <image data-ico="laptop" .../>. A place may have a few large flat set pieces you draw yourself (a window, a doorway, a wall screen, a desk top), each one shape filled with rgba(255,255,255,0.08) and stroked #f2f4f8 at stroke-width 5, behind the people. Never caricature a real, named person: a cartoon person stands for a role (a parent, a child, a teacher, a customer, a founder), and a real person keeps their photo or logo elsewhere.
 - Topic pictures, not a generic street: draw the script's own things. A bot character stands ONLY for an AI agent or a bot (software that does a job for someone, or the video's own named bot); never use bots for AI in general, a model, compute, chips, data, a company or a benchmark (user, 2026-11-30). For those draw the thing itself, and vary the pictures from scene to scene: a model is a neural network or a chip; compute is chips, server racks, a data center; a score or a test is a chart with its numbers, a leaderboard, a test paper, a dial; a ranking is a podium; a win is a trophy or a medal; a trade-off is a balance scale; money is coins; users are people. When the script is about agents or bots, build the scene from bot characters instead of houses and cars. A bot is <svg class="sc sc-bot" data-sc="bot" data-shape="circle|squircle|blob|drop" width="140" height="140" viewBox="0 0 160 160" style="color:#a78bfa"><use href="#sc-bot-circle"/></svg> (the href matches the shape; color is one pastel: #a78bfa purple, #4c8dff blue, #5dbea3 teal, #6bcb77 green, #a07858 brown). Under it, a <div class="sc-pill">Label from the narration</div>. For a grid ("lots of bots"), several of these with data-anim="pop" and data-t="+0.3", "+0.5", "+0.7"... For a hub ("one rule for every bot"), a <div class="sc-message">the rule</div>, one bot, a <div class="sc-hub">Agent Tracker</div>, dotted <line stroke-dasharray="1 10" data-anim="draw"> connectors, and <svg ... data-anim="pop"><use href="#sc-check"/></svg> badges. Labels are the script's own names, not invented ones. Other topics can use the same idea for a product: a phone or chart object plus a sc-pill with the product name.
 - Quote slide: when the narration quotes a named person word for word (an interview, a post, a talk; often after a [QUOTE / RESOLVE] or [QUOTE CARD / RESOLVE] note), give that quote a slide of its own that starts on the words introducing it, with nothing else on it:
   <div class="quote-split"><div class="qs-media"><div class="photo-spot"></div></div><figure class="qs-quote"><blockquote data-at="first words of the quote">the exact quoted words</blockquote><figcaption>— Speaker, where it was said, Month Year</figcaption></figure></div>
@@ -10226,7 +10226,7 @@ def compile_composition(raw: str, timeline: Timeline, *, duration: float, plan: 
                 attrs["data-ico"] = name or ""
                 if not name:
                     warn(f"no 2D icon for “{ico[:40]}”: it is left out (draw it, or pick an icon from the list)", minor=True)
-                uri = _ico.uri(name, str(attrs.get("data-tint") or ""), toon=_toon) if name else _ico.empty_uri()
+                uri = _ico.uri(name, str(attrs.get("data-tint") or "")) if name else _ico.empty_uri()
                 if tag == "img":
                     attrs["src"] = uri
                     if "sc-ico" not in attrs.get("class", "").split():
@@ -10247,6 +10247,15 @@ def compile_composition(raw: str, timeline: Timeline, *, duration: float, plan: 
                 attrs["data-toon"] = who
                 attrs["data-pose"] = pose if pose in _toons.POSES else "stand"
                 attrs["data-mood"] = mood if mood in _toons.MOODS else "neutral"
+                if attrs.get("data-enter") not in _toons.ENTERS:
+                    attrs.pop("data-enter", None)
+                if attrs.get("data-say-at"):
+                    # When this person speaks: seconds from the slide's start (a slide moved later keeps them).
+                    said = cue(attrs.get("data-say-at"), "speech")
+                    if said is not None:
+                        attrs["data-say-r"] = f"{max(0.0, said - t0):.3f}"
+                # A person comes in by walking or by a quick rise the page plays; never the deck's pop.
+                attrs.pop("data-anim", None)
                 if "sc-toon" not in attrs.get("class", "").split():
                     attrs["class"] = (attrs.get("class", "") + " sc-toon").strip()
             needs = [ph_key(n) for n in (attrs.get("data-needs") or "").split()]
@@ -12415,9 +12424,17 @@ def build_slides(project: Project, client, cancel, status, log, feedback: str = 
     return sections
 
 
+REVISE_AGENTS = 4          # Claude calls at a time when each slide has its own (revise agents=True)
+
+
 def revise(project: Project, client, cancel, status, log, *, feedback: str, slide_ids: list,
-           warnings: dict, stills: Optional[dict] = None) -> "tuple[int, list]":
-    """Rewrite the chosen slides from the user's notes. Returns (version, changed ids)."""
+           warnings: dict, stills: Optional[dict] = None, agents: bool = False) -> "tuple[int, list]":
+    """Rewrite the chosen slides from the user's notes. Returns (version, changed ids, summary).
+
+    `agents`: each slide is rewritten by its own Claude call, several at a time (REVISE_AGENTS), and all of
+    them land in ONE new version (user, 2026-12-16: "I need to be able to fire up scene style changes in
+    agents so I can select multiple scene to change style at the same time"). A slide whose call fails is
+    left as it was and named in the summary; the others are saved."""
     current = split_sections(project.composition())
     compiled = project.compile()
     meta = {m["id"]: m for m in compiled["slides"]}
@@ -12431,7 +12448,7 @@ def revise(project: Project, client, cancel, status, log, *, feedback: str, slid
     index = "\n".join(f"- {m['id']} {m['t0']:.1f}-{m['t1']:.1f}s {m['kind']} [{m['section']}]: {m['idea'][:160]}"
                       for m in compiled["slides"])
     blocks = _context_blocks(project, timeline) + [_plan_block(project, "CURRENT SLIDES\n" + index)]
-    parts = ["TASK: REVISE SLIDES",
+    head = ["TASK: REVISE SLIDES",
              "The user reviewed the preview. Rewrite the slides below to address the notes, keeping "
              "everything that already works. Return only the <section> elements that change, in "
              "time order. To split a slide, return both parts (s12 and s12b) with their own data-at. "
@@ -12449,32 +12466,38 @@ def revise(project: Project, client, cancel, status, log, *, feedback: str, slid
         over_broll = set(_xbr.broll_of(project.data)) - _xbr.off_ids(project.data) if _xbr.broll_on(project.data) else set()
     except Exception:  # noqa: BLE001
         over_broll = set()
-    for s in targets:
-        m = meta.get(s["id"]) or {}
-        t0, t1 = m.get("t0", 0), m.get("t1", 0)
-        parts.append(f"=== {s['id']} {t0:.1f}-{t1:.1f} s ({t1 - t0:.1f} s), {m.get('kind', '')}"
-                     + (" (a cartoon scene: keep data-style=\"cartoon\" and its cartoon people unless the notes "
-                        "ask for another kind)" if m.get("cartoon") else "")
-                     + (" (PLAYS OVER B-ROLL FOOTAGE: the footage is the picture, so write far less. At most a "
-                        "kicker and one or two cards of words or one big figure, in the left or right third or "
-                        "the lower third. No drawings, icons, diagrams, dials, mock screens or data-ico pictures "
-                        "on this slide.)" if s["id"] in over_broll else ""))
-        parts.append(f"Spoken: {timeline.window_text(t0, t1)}" + _sections_note(m.get("sections") or []))
-        found = ([w["msg"] for w in m.get("warnings") or [] if not w.get("minor") and not w.get("order")]
-                 + list(warnings.get(s["id"]) or []))
-        if found:
-            parts.append("Problems found: " + "; ".join(found))
-        note = _pick_note(picks.get(s["id"]))
-        if note:
-            parts.append(note)
-        parts.append("Current markup:\n" + s["raw"])
-        parts.append("")
-    content = []
-    for sid, png in (stills or {}).items():
-        content.append({"type": "text", "text": f"Still of {sid} near its end:"})
-        content.append({"type": "image", "source": {"type": "base64", "media_type": "image/png",
-                                                    "data": base64.b64encode(png).decode("ascii")}})
-    content.append({"type": "text", "text": "\n".join(parts)})
+    def _content(tgts: list) -> list:
+        parts = list(head)
+        for s in tgts:
+            m = meta.get(s["id"]) or {}
+            t0, t1 = m.get("t0", 0), m.get("t1", 0)
+            parts.append(f"=== {s['id']} {t0:.1f}-{t1:.1f} s ({t1 - t0:.1f} s), {m.get('kind', '')}"
+                         + (" (a cartoon scene: keep data-style=\"cartoon\" and its cartoon people unless the notes "
+                            "ask for another kind)" if m.get("cartoon") else "")
+                         + (" (PLAYS OVER B-ROLL FOOTAGE: the footage is the picture, so write far less. At most a "
+                            "kicker and one or two cards of words or one big figure, in the left or right third or "
+                            "the lower third. No drawings, icons, diagrams, dials, mock screens or data-ico pictures "
+                            "on this slide.)" if s["id"] in over_broll else ""))
+            parts.append(f"Spoken: {timeline.window_text(t0, t1)}" + _sections_note(m.get("sections") or []))
+            found = ([w["msg"] for w in m.get("warnings") or [] if not w.get("minor") and not w.get("order")]
+                     + list(warnings.get(s["id"]) or []))
+            if found:
+                parts.append("Problems found: " + "; ".join(found))
+            note = _pick_note(picks.get(s["id"]))
+            if note:
+                parts.append(note)
+            parts.append("Current markup:\n" + s["raw"])
+            parts.append("")
+        content = []
+        for sid, png in ((stills or {}).items()):
+            if sid not in {x["id"] for x in tgts}:
+                continue
+            content.append({"type": "text", "text": f"Still of {sid} near its end:"})
+            content.append({"type": "image", "source": {"type": "base64", "media_type": "image/png",
+                                                        "data": base64.b64encode(png).decode("ascii")}})
+        content.append({"type": "text", "text": "\n".join(parts)})
+        return content
+
     status("revise", f"{MODEL_LABEL} is revising {len(targets)} slide(s)…", 0.2)
 
     def prog(text):
@@ -12483,11 +12506,38 @@ def revise(project: Project, client, cancel, status, log, *, feedback: str, slid
             return
         status(message=f"{MODEL_LABEL} is revising… {text.count('</section>')} slide(s) rewritten")
 
-    res = claude_call(client, blocks + content, max_tokens=BUILD_MAX_TOKENS, progress=prog, cancel=cancel)
-    project.add_usage(res["usage"])
-    returned = split_sections(res["text"])
+    groups = [[s] for s in targets] if agents and len(targets) > 1 else [targets]
+    results, failed = [], []
+    if len(groups) == 1:
+        results.append(claude_call(client, blocks + _content(targets), max_tokens=BUILD_MAX_TOKENS, progress=prog, cancel=cancel))
+    else:
+        from concurrent.futures import ThreadPoolExecutor, as_completed
+        status("revise", f"{MODEL_LABEL}: {len(groups)} agents, one a slide, {min(REVISE_AGENTS, len(groups))} at a time…", 0.2)
+        with ThreadPoolExecutor(max_workers=min(REVISE_AGENTS, len(groups))) as pool:
+            jobs = {pool.submit(claude_call, client, blocks + _content(g), max_tokens=BUILD_MAX_TOKENS, cancel=cancel): g[0]["id"]
+                    for g in groups}
+            for done in as_completed(jobs):
+                sid = jobs[done]
+                try:
+                    results.append(done.result())
+                except Exception as e:  # noqa: BLE001 - the other slides are still saved
+                    failed.append(sid)
+                    log(f"⚠️ Agent for {sid} failed: {str(e)[:200]}", "warning")
+                status("revise", f"{MODEL_LABEL}: {len(results) + len(failed)} of {len(groups)} slides back"
+                       + (f" ({len(failed)} failed)" if failed else "") + "…", 0.2 + 0.7 * (len(results) + len(failed)) / len(groups))
+        if not results:
+            raise RuntimeError("No agent returned a slide (" + ", ".join(failed[:8]) + " failed)")
+    returned, notes, usage_total = [], [], 0.0
+    for r in results:
+        project.add_usage(r["usage"])
+        usage_total += usage_cost(r["usage"])
+        returned += split_sections(r["text"])
+        cm = re.search(r"CHANGES:\s*(.+)", r["text"].split("<section", 1)[0])
+        if cm:
+            notes.append(cm.group(1).strip())
     if not returned:
         raise RuntimeError("Claude returned no slides for this revision")
+    res = {"text": ("CHANGES: " + " ".join(notes)[:380] + "\n") if notes else "", "usage": None}
     merged, changed = merge_sections(current, returned)
     merged, kept = keep_host_picks(project, merged)
     # The sound lever: data-sfx="off" / "on" on a returned section sets the slide's click sounds.
@@ -12498,12 +12548,14 @@ def revise(project: Project, client, cancel, status, log, *, feedback: str, slid
             log(f"🔊 Click sounds {want} on {', '.join(ids)}")
     m = re.search(r"CHANGES:\s*(.+)", res["text"].split("<section", 1)[0])
     summary = m.group(1).strip()[:400] if m else ""
+    if failed:
+        summary = (summary + " " if summary else "") + f"(Not changed, try again: {', '.join(failed)}.)"
     if kept:
         log(f"\U0001f9d1\u200d\U0001f4bc Explainer: Claude changed the presenter you placed on {', '.join(kept)}; put back")
         summary = (summary + " " if summary else "") + f"(Presenter kept where you placed it: {', '.join(kept)}.)"
     n = project.add_version(merged, "revise", (feedback or "Layout fixes") + (f" → {summary}" if summary else ""))
     log(f"✏️ Version {n}: {len(changed)} slide(s) changed ({', '.join(changed[:12])}) "
-        f"(${usage_cost(res['usage']):.2f})" + (f": {summary}" if summary else ""))
+        f"(${usage_total:.2f})" + (f": {summary}" if summary else ""))
     return n, changed, summary
 
 

@@ -370,8 +370,6 @@ def sprite(style: str) -> str:
             f'{parts[name]}</symbol>'
         )
     symbols.extend(_bot_symbols(style == "cinematic"))
-    import explainer_toons as _toons                    # 🧑‍🎨 the cartoon people of a Cartoon scene
-    symbols.append(_toons.symbols())
     return (
         '<svg id="sc-lib" width="0" height="0" shape-rendering="geometricPrecision" '
         'stroke-linejoin="round" stroke-linecap="round" '

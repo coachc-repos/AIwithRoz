@@ -1,6 +1,6 @@
 """2D scenes are true 2D with flat glass icons (no 3D model pictures); 🧑‍🎨 the Cartoon scene style draws
 cartoon people; a 3D scene built before survives a flat redraw of its section (user, 2026-12-16)."""
-import asyncio, os, re, sys, tempfile
+import asyncio, json, os, re, sys, tempfile
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -21,15 +21,13 @@ for text, want in (("a stack of gold coins", "coins"), ("a wooden kitchen table"
 assert ico.uri("laptop") != ico.uri("laptop", "#ff0000") != ico.uri("laptop", toon=True)
 assert ico.uri("nope") == ico.empty_uri()
 
-# ---- the cartoon kit
-syms = tn.symbols()
-assert syms.count("<symbol") == len(tn.WHO) * len(tn.POSES) + 2 * len(tn.MOODS)
-for who in tn.WHO:
-    for pose in tn.POSES:
-        assert f'id="sc-toon-{who}-{pose}"' in syms
-assert "currentColor" in syms and "var(--skin" in syms and "var(--hair" in syms
-assert set(tn.heads()) == {f"{w}-{p}" for w in tn.WHO for p in tn.POSES}
-assert tn.heads()["girl-stand"][1] > tn.heads()["woman-stand"][1], "a child is shorter: the head is lower"
+# ---- the cartoon kit: a table for the page; the figures are built and moved there
+cfg = json.loads(tn.config())
+assert cfg["who"] == list(tn.WHO) and "talk" in cfg["poses"] and "walk" in cfg["poses"] and cfg["ink"] == "#f2f4f8"
+css_all = (ROOT / "static/explainer/design.css").read_text()
+for colour in cfg["shirts"]:
+    assert colour.lower() in (css_all + Path(xv.__file__).read_text()).lower(), colour + ": a deck colour"
+assert not hasattr(tn, "symbols") and "sc-toon-" not in __import__("explainer_scenes").sprite("cinematic")
 
 # ---- compile: a 2D scene and a cartoon scene
 p = xv.ensure_sample_project(tmp, "Flat and cartoon test")
@@ -43,7 +41,7 @@ flat = ('<div class="scene"><svg class="fill" viewBox="0 0 1920 1080">'
         '<image href="https://example.com/x.png" x="0" y="0" width="10" height="10"/></svg></div>'
         '<img data-ico="coins" data-tint="#ff8800" style="position:absolute; left:900px; top:300px; height:300px">')
 toon = ('<div class="scene"><svg class="fill" viewBox="0 0 1920 1080">'
-        '<svg data-toon="girl" data-pose="cheer" data-mood="happy" x="300" y="300" width="360" height="600" data-flip="1"/>'
+        '<svg data-toon="girl" data-pose="cheer" data-mood="happy" x="300" y="300" width="360" height="600" data-flip="1" data-anim="pop" data-enter="left" data-say-at="start"/>'
         '<svg data-toon="wizard" data-pose="fly" data-mood="odd" x="900" y="300" width="360" height="600"/>'
         '<image data-ico="laptop" x="1300" y="500" width="300" height="300"/></svg></div>'
         '<div class="toon-bubble" style="left:300px; top:120px">Hello</div>')
@@ -59,42 +57,46 @@ meta = {m["id"]: m for m in c["slides"]}
 ida, idb = a.group(1), b.group(1)
 assert meta[ida]["kind"] == "scene" and not meta[ida]["cartoon"] and meta[idb]["cartoon"], (meta[ida], meta[idb])
 assert "data-model" not in html and c["models"] == {}, "no model picture and no model order in a 2D scene"
-assert html.count(ico.uri("laptop")) == 1 and html.count(ico.uri("laptop", toon=True)) == 1, "glass in 2D, outlined in a cartoon scene"
+assert html.count(ico.uri("laptop")) == 2, "the same glass icon in a 2D scene and in a cartoon scene: one palette"
 assert ico.uri("chair") in html and ico.uri("coins", "#ff8800") in html and ico.empty_uri() in html
 assert "example.com" not in html
 assert f'kind-scene style-cartoon' in html and 'data-toon="girl" data-pose="cheer" data-mood="happy"' in html
+girl = re.search(r'<svg[^>]*data-toon="girl"[^>]*>', html).group(0)
+assert 'data-enter="left"' in girl and 'data-say-r="0.000"' in girl and "data-anim" not in girl, girl
 assert 'data-toon="woman" data-pose="stand" data-mood="neutral"' in html, "unknown words fall back"
 assert any("no 2D icon" in w["msg"] for w in meta[ida]["warnings"])
 
-# ---- the page draws the people, the same at the same time
+# ---- the page builds the people and moves them; a frame is the same at the same time
 page_html = xv.page_html(c, mode="render")
-assert '"toons": {' in page_html and 'id="sc-toon-girl-cheer"' in page_html
+assert '"toons": {' in page_html
 plain = xv.page_html({**c, "html": c["html"].replace("data-toon=", "data-tune=")}, mode="render")
 assert '"toons": null' in plain
 page = tmp / "page.html"
 page.write_text(page_html)
-t = (meta[idb]["t0"] + meta[idb]["t1"]) / 2
-probe = ("(function(){var n=document.querySelectorAll('svg[data-toon]');var o=[];for(var i=0;i<n.length;i++){var s=n[i];"
-         "o.push([s.getAttribute('viewBox'),s.querySelectorAll('path').length>8,!!s.__toon,"
-         "s.style.color!=='',s.querySelector('g').getAttribute('transform')||'',"
-         "s.__toon?s.__toon.g.getAttribute('transform'):'',s.__toon?s.__toon.open.style.display:''])}return JSON.stringify(o)})()")
+t = meta[idb]["t0"] + 2.0
+probe = ("(function(){var n=document.querySelectorAll('svg[data-toon]');var o=[];for(var i=0;i<n.length;i++){var s=n[i],m=s.__toon;"
+         "o.push(m?[s.getAttribute('viewBox'),s.querySelectorAll('line').length,m.flipped,m.arms[1].fill.g2.getAttribute('transform'),"
+         "m.arms[1].fill.g1.getAttribute('transform'),m.root.getAttribute('transform'),m.face.talk.style.display,m.body.getAttribute('transform')]:null)}return JSON.stringify(o)})()")
 
 
 async def look():
     async with xv._Chrome(*xv.find_chrome()) as ch:
         await ch.open(page, 0.5)
-        await ch.evaluate(f"window.__seek({t:.3f})")
-        one = await ch.evaluate(probe)
-        await ch.evaluate(f"window.__seek({t + 1.7:.3f})")
-        await ch.evaluate(f"window.__seek({t:.3f})")
-        return one, await ch.evaluate(probe)
+        out = []
+        for at in (t, t + 0.21, t, meta[idb]["t0"] + 0.3):
+            await ch.evaluate(f"window.__seek({at:.3f})")
+            out.append(await ch.evaluate(probe))
+        return out
 
-import json
-one, two = asyncio.run(look())
+one, moved, two, early = asyncio.run(look())
 assert one == two, "a frame is a pure function of the time"
-rows = json.loads(one)
-assert len(rows) == 2 and all(r[0] == "0 0 240 400" and r[1] and r[2] and r[3] for r in rows), rows
-assert "scale(-1 1)" in rows[0][4] and "scale(-1 1)" not in rows[1][4], "data-flip mirrors one person"
+rows, later, first = json.loads(one), json.loads(moved), json.loads(early)
+assert len(rows) == 2 and all(r and r[0] == "0 0 240 400" and r[1] >= 12 for r in rows), rows
+assert rows[0][2] is True and rows[1][2] is False, "data-flip mirrors one person"
+assert rows[0][3] != later[0][3] and rows[0][7] != later[0][7], "a cheering person's arms and body move"
+assert rows[1][4] != later[1][4], "a standing person shifts too"
+assert first[0][5] != "translate(0.0 0)" and rows[0][5] == "translate(0.0 0)", "data-enter walks them in"
+assert first[0][6] == "" and rows[0][6] == "", "the mouth moves while they speak"
 
 # ---- the writer's rules and the menu
 src = Path(xv.__file__).read_text()
@@ -105,6 +107,37 @@ tpl = (ROOT / "templates/index.html").read_text()
 assert "['flat-cartoon', 'Cartoon scene']" in tpl and 'data-style=\\"cartoon\\"' in tpl.replace('data-style="cartoon"', 'data-style=\\"cartoon\\"')
 css = (ROOT / "static/explainer/design.css").read_text()
 assert ".kind-scene.style-cartoon .scene" in css and ".toon-bubble" in css and "img.sc-ico" in css
+cartoon_css = css[css.index("/* 🧑‍🎨 Cartoon scenes"):css.index("/* 🖌️ Words over the presenter")]
+assert "var(--navy)" in cartoon_css and "var(--gold)" in cartoon_css and "#fdf3e1" not in css, "the deck's colours, no cream paper"
+assert "function xvStyleTicked(sel)" in tpl and "agents: true" in tpl and 'id="xvStyleTicked"' in tpl
+
+# ---- agents: one Claude call a slide, several at a time, one new version
+import threading
+calls, lock = [], threading.Lock()
+ids3 = [m.group(1) for m in secs[2:5]]
+def fake(client, blocks, **kw):
+    text = blocks[-1]["text"]
+    sid = re.findall(r"=== (\S+) ", text)
+    with lock:
+        calls.append(sid)
+    if sid == [ids3[1]]:
+        raise RuntimeError("boom")
+    return {"text": "CHANGES: did " + sid[0] + '\n<section id="' + sid[0] + '" data-at="start" data-kind="slide"><h1>New ' + sid[0] + "</h1></section>",
+            "usage": {"input_tokens": 10, "output_tokens": 10}}
+keep_call = xv.claude_call
+xv.claude_call = fake
+try:
+    before = p.data.get("current")
+    n, changed, summary = xv.revise(p, object(), threading.Event(), lambda *a, **k: None, lambda *a, **k: None,
+                                    feedback="Make this a slide", slide_ids=ids3, warnings={}, agents=True)
+finally:
+    xv.claude_call = keep_call
+assert sorted(calls) == sorted([[i] for i in ids3]), calls
+assert n == before + 1 and sorted(changed) == sorted([ids3[0], ids3[2]]) and ids3[1] in summary, (n, changed, summary)
+now_html = p.read(f"versions/v{n:03d}.html")
+assert "New " + ids3[0] in now_html and "New " + ids3[2] in now_html and "New " + ids3[1] not in now_html
+gui2 = (ROOT / "web_gui.py").read_text()
+assert 'agents=bool(data.get("agents"))' in gui2
 
 # ---- a 3D scene built before is kept through a flat redraw
 now = s3.source_hashes(p)
@@ -112,7 +145,8 @@ p.data["scenes3d"] = {ida: {"src": now[ida], "made": 1, "spec": {}}, idb: {"src"
 p.save()
 assert s3.fresh_ids(p) == {ida}
 fresh = s3.fresh_ids(p)
-p.write("versions/v001.html", p.read("versions/v001.html").replace('data-ico="laptop" x="100"', 'data-ico="tablet" x="100"'))
+vfile = f"versions/v{p.data['current']:03d}.html"
+p.write(vfile, p.read(vfile).replace('data-ico="laptop" x="100"', 'data-ico="tablet" x="100"'))
 p._compiled = None
 assert s3.source_hashes(p)[ida] != now[ida] and s3.fresh_ids(p) == set(), "the redraw made it stale"
 assert s3.keep_built(p, [i for i in (ida, idb) if i in fresh]) == [ida]

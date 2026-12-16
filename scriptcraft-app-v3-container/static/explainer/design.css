@@ -289,21 +289,23 @@ svg image[data-ico] { filter: drop-shadow(0 10px 14px rgba(0, 0, 0, 0.26)); }
     -webkit-backdrop-filter: blur(16px) saturate(1.3); backdrop-filter: blur(16px) saturate(1.3); color: #f2f4f8; font-weight: 650; }
 
 /* 🧑‍🎨 Cartoon scenes (user, 2026-12-16: "another scene style called cartoon that we will use symbolize people
-   as cartoons to get the point across"): warm paper, people with a dark outline, speech bubbles. */
-.kind-scene.style-cartoon .scene { background: linear-gradient(180deg, #fdf3e1 0%, #f9e0c0 100%); }
-.kind-scene.style-cartoon { color: #1b2233; }
-.kind-scene.style-cartoon .kicker { color: #b4541a; }
+   as cartoons to get the point across"; then "the color scheme breaks from the colors we are using" and "the
+   color pallette needs to be consistent ... when I use different styles in one video - this is critical"):
+   the navy sky and ground of a 2D scene, the deck's light ink for outlines, gold for what matters. */
+.kind-scene.style-cartoon .scene { background:
+    radial-gradient(ellipse 70% 46% at 50% 34%, rgba(76, 141, 255, 0.16), rgba(76, 141, 255, 0) 70%),
+    linear-gradient(180deg, var(--navy) 0%, var(--sky-3) 83.2%, var(--navy-2) 83.4%, #0e1a30 100%); }
+.kind-scene.style-cartoon .scene::after { content: ""; position: absolute; left: 0; right: 0; top: 83.3%; height: 3px; background: rgba(242, 244, 248, 0.5); }
 svg.sc-toon { overflow: visible; }
-.style-cartoon svg image[data-ico], .style-cartoon img.sc-ico { filter: none; }
-.toon-bubble { position: absolute; max-width: 520px; padding: 18px 28px; border-radius: 30px; background: #fff; border: 5px solid #1b2233;
-    color: #1b2233; font-size: 34px; font-weight: 800; line-height: 1.2; box-shadow: 8px 8px 0 rgba(27, 34, 51, 0.16); }
-.toon-bubble::after { content: ""; position: absolute; left: 54px; bottom: -24px; width: 30px; height: 30px; background: #fff;
-    border-right: 5px solid #1b2233; border-bottom: 5px solid #1b2233; transform: skewX(18deg) rotate(45deg); transform-origin: 100% 100%; }
+.toon-bubble { position: absolute; max-width: 520px; padding: 18px 28px; border-radius: 30px; background: #f2f4f8; border: 4px solid #f2f4f8;
+    color: #0c1526; font-size: 34px; font-weight: 800; line-height: 1.2; box-shadow: 0 14px 30px rgba(0, 0, 0, 0.35); z-index: 20; }
+.toon-bubble::after { content: ""; position: absolute; left: 54px; bottom: -20px; width: 28px; height: 28px; background: #f2f4f8;
+    transform: skewX(18deg) rotate(45deg); transform-origin: 100% 100%; }
 .toon-bubble.right::after { left: auto; right: 54px; transform: skewX(-18deg) rotate(45deg); }
 .toon-bubble.think { border-radius: 60px; }
-.toon-bubble.think::after { width: 22px; height: 22px; border: 5px solid #1b2233; border-radius: 50%; bottom: -34px; transform: none; }
-.toon-sign { position: absolute; padding: 10px 24px; border-radius: 16px; background: #1b2233; color: #fff7e8; font-size: 28px; font-weight: 800;
-    letter-spacing: 0.04em; text-transform: uppercase; box-shadow: 6px 6px 0 rgba(27, 34, 51, 0.18); }
+.toon-bubble.think::after { width: 20px; height: 20px; border-radius: 50%; bottom: -32px; transform: none; }
+.toon-sign { position: absolute; padding: 8px 22px; border-radius: 14px; background: var(--gold); color: #0c1526; font-size: 26px; font-weight: 800;
+    letter-spacing: 0.06em; text-transform: uppercase; box-shadow: 0 10px 22px rgba(0, 0, 0, 0.3); z-index: 20; }
 
 /* 🖌️ Words over the presenter (user, 2026-12-16: "the text you are putting on the presenter clips is terrible. It
    should be much more stylized and paint on while talking or in a message bubble"): explainer_hostsay.py splits

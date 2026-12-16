@@ -5043,6 +5043,8 @@
                                 <button class="xv-btn small" id="xvStripShowBtn" onclick="xvStripHide(false)" title="Put the selected scene (or every ticked scene) back in the video">👁 Show</button>
                                 <button class="xv-btn small" id="xvStripDelBtn" onclick="xvStripDelete()" title="Delete the selected scene (or every ticked scene): out of the video and out of this strip. Undo, or the deleted list here, brings it back. The Delete key does the same.">🗑 Delete</button>
                                 <select id="xvStripGone" class="xv-input" style="display:none; width:auto; height:24px; padding:0 4px; font-size:1em;" title="Deleted scenes: pick one to put it back in the video" onchange="xvStripRestore(this.value)"></select>
+                                <select class="xv-input" id="xvStyleTicked" onchange="xvStyleTicked(this)" title="Change the style of every ticked scene at once (or of the selected one). Slide, 2D scene and Cartoon scene: one Claude agent a scene, four at a time, saved as one new version. 3D scene: marks them; one built before plays at once." style="max-width:190px;">
+                                    <option value="">🎬 Style of ticked…</option><option value="flat-slide">Slide</option><option value="flat-scene">2D scene</option><option value="flat-cartoon">Cartoon scene</option><option value="scene">3D scene</option></select>
                                 <button class="xv-btn small" id="xvStripClearBtn" onclick="xvSelectNone()" title="Clear the ticks" style="display:none;">Clear ticks</button>
                                 <span style="flex:1;"></span>
                                 <span id="xvStripNote"></span>
@@ -16899,6 +16901,46 @@ Thank you for watching!`;
                     + '<input type="file" accept=".png,.svg,.webp,.jpg,.jpeg" style="display:none;" data-key="' + _xvEsc(b.key) + '" data-name="' + _xvEsc(b.name || first) + '" onchange="xvProductLogo(this)"></label>';
             }).join('');
         }
+        // What Claude is asked for when a scene changes kind (one scene from its card, or every ticked scene at once).
+        function _xvStyleNote(want) {
+            return {
+                'cartoon': 'Make this a cartoon scene: data-kind="scene" and data-style="cartoon" on the section, drawn by the CARTOON SCENE rule in the deck\'s own colours. Cartoon people (data-toon) act out the point: who is involved, what each one does and how each one feels, each with a pose that moves, with a speech bubble and data-say-at where someone speaks. Keep the same data-at cue, the same point and any numbers.',
+                '2d': 'Make this an illustrated 2D scene (data-kind="scene", and no data-style on the section): a full-frame animated SVG drawing that shows the idea in true 2D with the glass look (the app\'s data-ico icons for things, frosted plates), with motion, not a text card and no cartoon people. Keep the same data-at cue, the same point and any numbers.',
+                'slide': 'Make this a slide (data-kind="slide", and no data-style on the section): its point as a few clear words on a card, with any numbers as big stats, animated in. Keep the same data-at cue and the same point.' }[want];
+        }
+        // 🎬 The style of every ticked scene at once (user, 2026-12-16: "I need to be able to fire up scene style
+        // changes in agents so I can select multiple scene to change style at the same time"): one Claude agent a
+        // scene, four at a time, all saved as one new version (one ↶ Undo). 3D scene marks them; a 3D scene built
+        // before plays at once and ▶ Go builds the rest.
+        async function xvStyleTicked(sel) {
+            const v = sel.value;
+            sel.value = '';
+            if (!v) return;
+            const s = _xv.state || {}, info = s.scenes3d || {}, list = _xvLiveSlides();
+            let ids = _xv.selected.size ? Array.from(_xv.selected) : [(_xvSceneSel(list) || {}).id];
+            const rows = ids.map(id => list.find(m => m.id === id)).filter(m => m && ['intro', 'end', 'video', 'credibility'].indexOf(m.kind) < 0 && !m.new_slide);
+            if (!rows.length) { _xvStatus('Tick the scenes to change first (the boxes on the filmstrip or in ☰ All scenes).', '#fbbf24'); return; }
+            const in3d = _XV_3D_LOOKS.indexOf(s.film_look) >= 0;
+            if (v === 'scene') {
+                const can = rows.filter(m => in3d && (m.id in (info.ids || {})));
+                if (!can.length) { _xvStatus('None of the ticked scenes can be a 3D scene in this look.', '#fbbf24'); return; }
+                for (const m of can) await xv3dPick(m.id, 'scene');
+                _xvStatus('🎬 ' + can.length + ' scene(s) set to 3D scene. One built before plays at once; ▶ Go builds the others.', '#34d399');
+                return;
+            }
+            const want = v === 'flat-cartoon' ? 'cartoon' : v === 'flat-scene' ? '2d' : 'slide';
+            const kindOf = m => m.kind === 'scene' ? (m.cartoon ? 'cartoon' : '2d') : 'slide';
+            const need = rows.filter(m => kindOf(m) !== want).map(m => m.id);
+            const short = { 'cartoon': 'cartoon scenes', '2d': '2D scenes', 'slide': 'slides' }[want];
+            if (need.length && !confirm('Claude redraws ' + need.length + ' scene(s) as ' + short + ': ' + need.join(', ') + '.\n\nOne agent a scene, four at a time (' + need.length + ' Claude call(s), about $0.05 to $0.15 each). They are saved together as one new version.\n\nStart?')) return;
+            for (const m of rows) if (in3d && (m.id in (info.ids || {}))) await xv3dPick(m.id, 'slide');
+            if (!need.length) { _xvStatus('🎬 The ticked scenes are ' + short + ' already.', '#34d399'); return; }
+            const d = await _xvPost(_xvApi('/revise'), { feedback: _xvStyleNote(want), scope: 'slides', slides: need, warnings: {}, agents: true, see: false });
+            if (!d.success) { _xvStatus('❌ ' + _xvEsc(d.error || 'Could not start the redraw.'), '#f87171'); return; }
+            _elLog('🎬 Explainer: ' + need.length + ' scene(s) redrawn as ' + short + ' by agents (' + need.join(', ') + ')');
+            _xvStatus('<span class="xv-spin"></span>' + need.length + ' Claude agent(s) are redrawing ' + _xvEsc(need.join(', ')) + ' as ' + short + '…', '#fbbf24');
+            await xvRefresh();
+        }
         async function xvSceneType(sel) {
             const id = sel.dataset.id, v = sel.value, was = sel.dataset.cur;
             const s = _xv.state || {}, info = s.scenes3d || {};
@@ -16931,10 +16973,7 @@ Thank you for watching!`;
             if (redraw && !confirm('Claude redraws ' + id + ' as ' + what + ' (one Claude call, about $0.05 to $0.15).\n\nRedraw it?')) return back();
             if (_XV_3D_LOOKS.indexOf(s.film_look) >= 0 && (id in (info.ids || {}))) await xv3dPick(id, 'slide');
             if (!redraw) return;
-            const fb = {
-                'cartoon': 'Make this a cartoon scene: data-kind="scene" and data-style="cartoon" on the section, drawn by the CARTOON SCENE rule. Cartoon people (data-toon) act out the point: who is involved, what each one does and how each one feels, with a speech bubble where someone speaks. Keep the same data-at cue, the same point and any numbers.',
-                '2d': 'Make this an illustrated 2D scene (data-kind="scene", and no data-style on the section): a full-frame animated SVG drawing that shows the idea in true 2D with the glass look (the app\'s data-ico icons for things, frosted plates), with motion, not a text card and no cartoon people. Keep the same data-at cue, the same point and any numbers.',
-                'slide': 'Make this a slide (data-kind="slide", and no data-style on the section): its point as a few clear words on a card, with any numbers as big stats, animated in. Keep the same data-at cue and the same point.' }[want];
+            const fb = _xvStyleNote(want);
             const d = await _xvPost(_xvApi('/revise'), { feedback: fb, scope: 'slides', slides: [id], warnings: {} });
             if (!d.success) { _xvStatus('❌ ' + _xvEsc(d.error || 'Could not start the redraw.'), '#f87171'); return back(); }
             const short = { 'cartoon': 'a cartoon scene', '2d': 'a 2D scene', 'slide': 'a slide' }[want];
