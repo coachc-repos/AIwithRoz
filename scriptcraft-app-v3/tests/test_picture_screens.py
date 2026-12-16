@@ -95,8 +95,34 @@ def check_3d_screen() -> None:
     assert key == "userpic" and objs[0] == sign, objs
     assert objs[1]["kind"] == "model" and objs[1]["text"] == "laptop" and objs[1]["screen"] == "picture" and objs[1]["x"] == 0.0 and objs[1]["z"] == 0.8, objs[1]
     assert s3d.picture_on_screen([sign], {**pic, "in3d": "screen"}) == ([sign], "")
+    # It stays on that device for as long as the device is in the story (user, 2026-12-15: "only for a one or
+    # two seconds then goes back to default"; "keep it on each screen unless I take it off"): the same key in
+    # the same place, in every later section, also after a section that leaves the device out.
+    def story():
+        return [{"id": "s01", "place": "hook", "objects": [{"key": "lap", "screen": "</>"}]},
+                {"id": "s02", "place": "hook", "objects": [{"key": "g"}, {"key": "lap", "screen": "picture"}]},
+                {"id": "s03", "place": "hook", "objects": [{"key": "lap", "screen": "logo: grok", "screen_logo": "grok", "logo_src": "data:x"},
+                                                           {"key": "tab", "screen": "Lesson 1"}]},
+                {"id": "s04", "place": "hook", "objects": [{"key": "tab", "screen": "Lesson 1"}]},
+                {"id": "s05", "place": "hook", "objects": [{"key": "lap", "screen": "</>"}]},
+                {"id": "s07", "place": "home", "objects": [{"key": "lap", "screen": "</>"}, {"key": "lap2", "screen": "</>"}]}]
+    kept = s3d.keep_screen_pictures(story())
+    assert kept[0]["objects"][0] == {"key": "lap", "screen": "</>"}, "not before its own slide"
+    assert kept[1]["objects"][1] == {"key": "lap", "screen": "picture"}
+    assert kept[2]["objects"][0] == {"key": "lap", "screen": "picture", "screen_pic": "s02"}, kept[2]["objects"][0]
+    assert kept[2]["objects"][1]["screen"] == "Lesson 1" and kept[3]["objects"][0]["screen"] == "Lesson 1", "another device keeps its own"
+    assert kept[4]["objects"][0] == {"key": "lap", "screen": "picture", "screen_pic": "s02"}, "also after a section without the device"
+    assert [o["screen"] for o in kept[5]["objects"]] == ["</>", "</>"], "a device in another place is another device"
+    # Taken off its slide (no object shows it): nothing is kept. A later slide's own picture replaces it.
+    off = story()
+    off[1]["objects"][1]["screen"] = "</>"
+    assert all(o.get("screen") != "picture" for sc in s3d.keep_screen_pictures(off) for o in sc["objects"])
+    two = story()
+    two[4]["objects"][0]["screen"] = "picture"
+    two.append({"id": "s06", "place": "hook", "objects": [{"key": "lap", "screen": "</>"}]})
+    assert s3d.keep_screen_pictures(two)[-1]["objects"][0]["screen_pic"] == "s05"
     js = (ROOT / APPS[0] / "static" / "explainer" / "scene3d.js").read_text(encoding="utf-8")
-    for needle in ("if (o.screen === 'picture') o = Object.assign({}, o, { screen_src: pic });",
+    for needle in ("screen_src: o.screen_pic ? (((CFG.photos || {})[o.screen_pic] || {}).pic || pic) : pic });",
                    "map: o.screen === 'picture' ? screenPicTex(o.screen_src, face.w / face.h) : screenTex(",
                    "function screenPicTex(uri, aspect)", "var k = Math.min(W / img.naturalWidth, H / img.naturalHeight)"):
         assert needle in js, needle

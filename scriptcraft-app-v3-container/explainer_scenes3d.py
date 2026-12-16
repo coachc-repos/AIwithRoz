@@ -2015,4 +2015,30 @@ def payload(project, compiled: dict, n: Optional[int] = None) -> list:
                     ob["carry"] = i
                     used.add(i)
                     break
-    return out
+    return keep_screen_pictures(out)
+
+
+def keep_screen_pictures(scenes: list) -> list:
+    """The user's picture stays on a device's screen for as long as that device is in the story.
+
+    A thing that stands through several sections is one object per section. The picture was put on the object
+    of its own slide only, so it showed for that slide's last second or two and the screen went back to what
+    the scene's writer gave it (user, 2026-12-15: "image appears on one of the computers in the 3D scene but
+    only for a one or two seconds then goes back to default"; "I have to add it to several scenes -- I should
+    be able to add it and keep it on each screen unless I take it off"). From its slide on, the same device
+    (the same key in the same place) shows it in every later section. `screen_pic` names the slide the picture
+    came from. A later slide's own picture on that device replaces it; taking the picture off its slide, or
+    back onto the easel, takes it off every one of them."""
+    showing: dict = {}
+    for sc in scenes:
+        place = sc.get("place") or sc.get("id")
+        for ob in sc.get("objects") or []:
+            who = (place, ob.get("key"))
+            if ob.get("screen") == "picture":
+                showing[who] = ob.get("screen_pic") or sc.get("id")
+            elif who in showing and ob.get("key"):
+                ob["screen"] = "picture"
+                ob["screen_pic"] = showing[who]
+                for k in ("screen_paper", "screen_logo", "logo_src"):
+                    ob.pop(k, None)
+    return scenes

@@ -4937,7 +4937,9 @@
             var pic = ((CFG.photos || {})[sc.id] || {}).pic || '';
             var items = (sc.objects || []).map(function (o, i) {
                 if (o.kind === 'picture') o = Object.assign({}, o, { src: pic });
-                if (o.screen === 'picture') o = Object.assign({}, o, { screen_src: pic });       // the user's picture on this thing's screen
+                // The user's picture on this thing's screen (o.screen_pic: the slide it came from, while the
+                // same device stays in the story after that slide).
+                if (o.screen === 'picture') o = Object.assign({}, o, { screen_src: o.screen_pic ? (((CFG.photos || {})[o.screen_pic] || {}).pic || pic) : pic });
                 var made = (KIT[o.kind] || KIT.box)(o, i);
                 var holder = new T.Group();
                 var lift = +o.lift || FLOATS[o.kind] || 0;
