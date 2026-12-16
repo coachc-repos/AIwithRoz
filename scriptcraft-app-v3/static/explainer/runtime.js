@@ -1368,6 +1368,95 @@
             s.photos.push(img);
         });
     });
+    // ---- ✂️ Quote slides with the speaker cut out of their photo (explainer_cutout.py; user, 2026-12-15: "have
+    // more style with the quotes and pictures of those quoting", with a frame of a cut-out speaker beside a
+    // quote in big capitals). The cut-out, with its white outline, slides up from the bottom right; the quote
+    // is on the left in big capitals; each word comes on as it is spoken; the words that carry the point are
+    // in the accent colour (the writer's <em>, else the longest words). Every frame is a function of t.
+    var CUTS = CFG.cutouts || {}, CUT_SLIDES = [];
+    var CUT_STOP = /^(the|and|that|this|with|from|have|will|they|them|their|there|what|when|were|been|would|could|should|about|which|because|into|than|then|your|our|you|for|are|was|not|but|all|can|its|his|her|she|him|has|had|who|how|why|just|very|really|actually|going|being|those|these|some|more|most|also|over|only|even|much|many|such|does|did|done|here|every|other)$/;
+    function cutNorm(w) { return String(w || '').toLowerCase().replace(/[^a-z0-9]+/g, ''); }
+    slides.forEach(function (s) {
+        var c = CUTS[s.el.id], split = s.el.querySelector('.quote-split'), bq = split && split.querySelector('blockquote');
+        if (!c || !c.src || !split || !bq) return;
+        s.el.classList.add('qs-cutout');
+        var k = Math.min(830 / c.h, 760 / c.w), w = Math.round(c.w * k), h = Math.round(c.h * k);
+        var im = document.createElement('img');
+        im.className = 'qs-person';
+        im.alt = '';
+        im.decoding = 'sync';
+        im.src = c.src;
+        im.style.width = w + 'px';
+        im.style.height = h + 'px';
+        split.appendChild(im);
+        // The quote, word by word (the writer's <em> words are the key ones).
+        var words = [], marked = false;
+        (function walk(node, key) {
+            Array.prototype.slice.call(node.childNodes).forEach(function (ch) {
+                if (ch.nodeType === 3) {
+                    var frag = document.createDocumentFragment();
+                    String(ch.nodeValue).split(/(\s+)/).forEach(function (piece) {
+                        if (!piece) return;
+                        if (/^\s+$/.test(piece)) { frag.appendChild(document.createTextNode(' ')); return; }
+                        var sp = document.createElement('span');
+                        sp.className = 'qw' + (key ? ' key' : '');
+                        sp.textContent = piece;
+                        frag.appendChild(sp);
+                        words.push({ el: sp, n: cutNorm(piece), key: key, t: null });
+                        if (key) marked = true;
+                    });
+                    node.replaceChild(frag, ch);
+                } else if (ch.nodeType === 1) walk(ch, key || /^(EM|STRONG|B|MARK)$/.test(ch.tagName));
+            });
+        })(bq, false);
+        if (!words.length) return;
+        if (!marked) {
+            var pick = words.filter(function (x) { return x.n.length >= 4 && !CUT_STOP.test(x.n); })
+                .sort(function (a, b) { return b.n.length - a.n.length; }).slice(0, Math.max(1, Math.min(4, Math.round(words.length * 0.2))));
+            pick.forEach(function (x) { x.key = true; x.el.className = 'qw key'; });
+        }
+        var n = words.length;
+        bq.classList.add(n <= 9 ? 'q-xl' : n <= 16 ? 'q-l' : n <= 26 ? 'q-m' : n <= 36 ? 'q-s' : 'q-xs');
+        // When each word is spoken: the quote's words found in order in the slide's narration.
+        var tq = parseFloat(bq.getAttribute('data-t'));
+        if (!isFinite(tq)) tq = s.t0 + 0.4;
+        bq.removeAttribute('data-anim');                // (the words bring the quote on, not one move of the whole block)
+        var said = (c.words || []).map(function (x) { return [cutNorm(x[0]), +x[1]]; }).filter(function (x) { return x[0]; });
+        var from = 0;
+        for (var a = 0; a < said.length; a++) { if (said[a][1] >= tq - 0.6 && said[a][0] === words[0].n) { from = a; break; } }
+        words.forEach(function (x) {
+            for (var j = from; j < Math.min(said.length, from + 7); j++) {
+                if (said[j][0] === x.n) { x.t = said[j][1]; from = j + 1; return; }
+            }
+        });
+        var found = words.filter(function (x) { return x.t != null; }).length;
+        if (found < Math.max(2, n * 0.5)) {              // the narration reads other words: spread them over the slide
+            var span = Math.max(1, s.t1 - 0.5 - tq);
+            words.forEach(function (x, i) { x.t = tq + span * i / n; });
+        } else {
+            words.forEach(function (x, i) {              // a word that was not found comes on between its neighbours
+                if (x.t != null) return;
+                var p = i - 1, q = i + 1;
+                while (q < n && words[q].t == null) q++;
+                var ta = p >= 0 ? words[p].t : tq, tb = q < n ? words[q].t : ta + 0.3 * (q - p);
+                x.t = ta + (tb - ta) / (q - p);
+            });
+        }
+        CUT_SLIDES.push({ s: s, im: im, h: h, words: words });
+    });
+    function placeCutouts(t) {
+        for (var i = 0; i < CUT_SLIDES.length; i++) {
+            var q = CUT_SLIDES[i], s = q.s;
+            if (t < s.t0 - 1.5 || t > s.t1 + 1.5) continue;
+            // (no overshoot: a cut-out that rises past its place shows its cut lower edge)
+            var e = 1 - Math.pow(1 - clamp((t - s.t0 - 0.12) / 0.75, 0, 1), 4);
+            q.im.style.transform = 'translateY(' + ((1 - e) * (q.h + 60)).toFixed(1) + 'px)';
+            for (var j = 0; j < q.words.length; j++) {
+                var w = q.words[j], a = clamp((t - w.t + 0.05) / 0.16, 0, 1);
+                w.el.style.opacity = (0.16 + 0.84 * a).toFixed(3);
+            }
+        }
+    }
     var PHOTO_FOCUS = 1.1, PHOTO_BLUR = 5, PHOTO_PUSH = 0.12;
     function photoMotion(s, t) {
         if (!s.photos || !s.photos.length) return;
@@ -2767,6 +2856,7 @@
         sceneMotion(t);
         placeDemos(t);
         placeMockups(t);
+        placeCutouts(t);
         if (window.XVApp) XVApp.seek(t);       // 🖥️ simulated demos (appdemo.js): the drawn app window at this time
         if (window.XVFx) XVFx.overlay(fx);
         drawGrain(t);

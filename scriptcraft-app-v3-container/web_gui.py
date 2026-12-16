@@ -12706,6 +12706,8 @@ def _xv_state(p) -> dict:
                       for k, v in (d.get("app_demos") or {}).items()
                       if isinstance(v, dict) and isinstance(v.get("spec"), dict)},
         "app_demo_tag": bool(d.get("app_demo_tag")),
+        # ✂️ Quote slides with a photo: {slide: "on" | "off" | "none"} (cut out, kept plain, no person found)
+        "quote_cuts": _xv_quote_cuts(p),
         "spot_geom": {"boxes": _xv.SPOT_BOXES, "labels": _xv.SPOT_LABELS, "floating": list(_xv.SPOT_FLOATING)},
         "inserts": _xv_inserts_public(p),
         # ↪ Where a video slide / new slide can be moved to (the very beginning, or after a sentence's end).
@@ -13084,7 +13086,8 @@ def explainer_preview(pid):
                          bookends=books, scenes3d=_xv.scenes3d_for(p, comp, film_look, n),
                          props3d=_xv.props3d_for(p, film_look),
                          free=_xv.free_parts(p, comp),        # 🎬 the free 3D scenes that play
-                         sims=_xv.sim_parts(p, comp))        # 🖥️ the simulated demos that play
+                         sims=_xv.sim_parts(p, comp),        # 🖥️ the simulated demos that play
+                         cutouts=_xv.cutout_parts(p, comp))  # ✂️ quote slides: the speaker cut out of the photo
     resp = Response(page, mimetype="text/html")
     resp.headers["Cache-Control"] = "no-store"
     return resp
@@ -13276,6 +13279,16 @@ def explainer_own_video(pid):
     return jsonify({"success": True, "video": rec["id"], **_xv_state(p)})
 
 
+def _xv_quote_cuts(p) -> dict:
+    if not (p.data.get("photos") or {}):
+        return {}
+    try:
+        import explainer_cutout as _cut
+        return _cut.status(p)
+    except Exception:  # noqa: BLE001
+        return {}
+
+
 @app.route("/api/explainer/<pid>/photo", methods=["POST"])
 def explainer_photo(pid):
     """A photo for a slide's photo spot: upload one (form: title, slide,
@@ -13288,7 +13301,12 @@ def explainer_photo(pid):
     slide = (data.get("slide") or request.form.get("slide") or "").strip()
     index = data.get("index", request.form.get("index", 0))
     try:
-        if data.get("remove"):
+        if "cutout" in data:
+            # ✂️ A quote slide: the speaker cut out of the photo beside the quote (on), or the plain photo (off).
+            import explainer_cutout as _cut
+            _cut.set_off(p, slide, not data.get("cutout"))
+            _xv_log(f"✂️ Quote on slide {slide}: " + ("the speaker cut out of the photo" if data.get("cutout") else "the plain photo"))
+        elif data.get("remove"):
             _xv.remove_photo(p, slide, index)
             _xv_log(f"🖼️ Photo removed from slide {slide}")
         else:

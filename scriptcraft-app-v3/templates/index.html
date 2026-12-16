@@ -14574,7 +14574,7 @@ Thank you for watching!`;
                 const yclips = ((s.youtube || {}).clips || []).map(c => [c.id, c.slide, c.audio, c.place, c.file, c.start, c.end, c.status, c.volume_db || 0,
                                                                          ...(_xvZoomLiveOK(c) ? ['live'] : [+c.zoom || 1, (c.focus || []).join(',')])]);
                 const articlesKey = (s.articles || []).map(a => [a.id, a.slide, a.chosen, a.file, a.ocr, a.spot || '']);
-                const key = s.current + '|' + JSON.stringify([s.values, s.logo_choices, s.logos, s.span, s.visual_style, s.film_look, s.transition_mode, s.gap_fx, s.bookends, s.clock, yclips, articlesKey, s.emphasis, s.photos, _xvShownPictures(s), s.slide_spots, s.slide_sfx_off, s.inserts, s.host && [s.host.created, s.host.focus, s.host.sections], s.scenes3d && [s.scenes3d.ready, s.scenes3d.stale, s.scenes3d.picks, s.scenes3d.stamp], s.comprehension, s.credibility, (s.undo || {}).rev, (s.subscribe || {}).photo, s.slide_grain, s.hidden, s.free_scenes, s.app_demos, s.app_demo_tag, s.glass, s.host_punch, s.broll && [s.broll.on, s.broll.slides]]);
+                const key = s.current + '|' + JSON.stringify([s.values, s.logo_choices, s.logos, s.span, s.visual_style, s.film_look, s.transition_mode, s.gap_fx, s.bookends, s.clock, yclips, articlesKey, s.emphasis, s.photos, _xvShownPictures(s), s.slide_spots, s.slide_sfx_off, s.inserts, s.host && [s.host.created, s.host.focus, s.host.sections], s.scenes3d && [s.scenes3d.ready, s.scenes3d.stale, s.scenes3d.picks, s.scenes3d.stamp], s.comprehension, s.credibility, (s.undo || {}).rev, (s.subscribe || {}).photo, s.slide_grain, s.hidden, s.free_scenes, s.app_demos, s.app_demo_tag, s.quote_cuts, s.glass, s.host_punch, s.broll && [s.broll.on, s.broll.slides]]);
                 if (key !== _xv.frameKey) {
                     _xv.frameKey = key;
                     _xvZoomFrameLoaded(s);
@@ -18335,9 +18335,22 @@ Thank you for watching!`;
                     + '<input type="file" accept="image/jpeg,image/png,image/webp" style="display:none;"' + (running ? ' disabled' : '')
                     + ' data-id="' + _xvEsc(m.id) + '" data-n="' + i + '" onchange="xvPhotoUpload(this)"></label>'
                     + (ph ? '<button class="xv-btn small" title="Remove this photo" data-id="' + _xvEsc(m.id) + '" data-n="' + i + '"' + (running ? ' disabled' : '') + ' onclick="xvPhotoRemove(this.dataset.id, +this.dataset.n)">✕</button>' : '')
-                    + '</span></div>';
+                    + '</span>' + (i === 0 ? _xvQuoteCutCell(m, running) : '') + '</div>';
             }
             return h;
+        }
+        // ✂️ A quote slide's photo (user, 2026-12-15: "have more style with the quotes and pictures of those quoting"):
+        // the speaker is cut out of the photo, with a white outline, and slides up beside the quote in big capitals.
+        function _xvQuoteCutCell(m, running) {
+            const st = ((_xv.state || {}).quote_cuts || {})[m.id];
+            if (!st) return '';
+            if (st === 'none') return '<span style="color:#94a3b8; margin-left:8px;" title="The speaker is cut out of the photo when it shows a person clearly (on this Mac). This photo stays as it is.">no person found to cut out</span>';
+            return '<label style="display:inline-flex; gap:5px; align-items:center; margin-left:8px; color:#cbd5e1;" title="On: the speaker is cut out of this photo, with a white outline, and slides up beside the quote; the quote is in big capitals and its words come on as they are spoken. Off: the plain photo in its frame."><input type="checkbox"' + (st === 'on' ? ' checked' : '') + (running ? ' disabled' : '') + ' data-id="' + _xvEsc(m.id) + '" onchange="xvQuoteCut(this.dataset.id, this.checked)"> ✂️ Cut out the speaker</label>';
+        }
+        async function xvQuoteCut(slide, on) {
+            const d = await _xvPost(_xvApi('/photo'), { title: _xv.title, slide: slide, index: 0, cutout: !!on });
+            if (d.success) _xvStatus(on ? '✂️ ' + _xvEsc(slide) + ': the speaker is cut out of the photo.' : _xvEsc(slide) + ' keeps its plain photo.', '#34d399');
+            await _xvApply(d);
         }
         async function xvPhotoUpload(input) {
             const file = input.files && input.files[0];

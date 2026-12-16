@@ -349,7 +349,7 @@ DESIGN SYSTEM
 - Topic pictures, not a generic street: draw the script's own things. A bot character stands ONLY for an AI agent or a bot (software that does a job for someone, or the video's own named bot); never use bots for AI in general, a model, compute, chips, data, a company or a benchmark (user, 2026-11-30). For those draw the thing itself, and vary the pictures from scene to scene: a model is a neural network or a chip; compute is chips, server racks, a data center; a score or a test is a chart with its numbers, a leaderboard, a test paper, a dial; a ranking is a podium; a win is a trophy or a medal; a trade-off is a balance scale; money is coins; users are people. When the script is about agents or bots, build the scene from bot characters instead of houses and cars. A bot is <svg class="sc sc-bot" data-sc="bot" data-shape="circle|squircle|blob|drop" width="140" height="140" viewBox="0 0 160 160" style="color:#a78bfa"><use href="#sc-bot-circle"/></svg> (the href matches the shape; color is one pastel: #a78bfa purple, #4c8dff blue, #5dbea3 teal, #6bcb77 green, #a07858 brown). Under it, a <div class="sc-pill">Label from the narration</div>. For a grid ("lots of bots"), several of these with data-anim="pop" and data-t="+0.3", "+0.5", "+0.7"... For a hub ("one rule for every bot"), a <div class="sc-message">the rule</div>, one bot, a <div class="sc-hub">Agent Tracker</div>, dotted <line stroke-dasharray="1 10" data-anim="draw"> connectors, and <svg ... data-anim="pop"><use href="#sc-check"/></svg> badges. Labels are the script's own names, not invented ones. Other topics can use the same idea for a product: a phone or chart object plus a sc-pill with the product name.
 - Quote slide: when the narration quotes a named person word for word (an interview, a post, a talk; often after a [QUOTE / RESOLVE] or [QUOTE CARD / RESOLVE] note), give that quote a slide of its own that starts on the words introducing it, with nothing else on it:
   <div class="quote-split"><div class="qs-media"><div class="photo-spot"></div></div><figure class="qs-quote"><blockquote data-at="first words of the quote">the exact quoted words</blockquote><figcaption>— Speaker, where it was said, Month Year</figcaption></figure></div>
-  Copy the words exactly as spoken, at most 45 (mark a cut with …; never reword); add class long to the blockquote when it is over 25 words. The left pane is for the speaker's interview clip, the article or a photo the user adds: never draw a likeness or a fake screenshot there.
+  Copy the words exactly as spoken, at most 45 (mark a cut with …; never reword); add class long to the blockquote when it is over 25 words. Wrap the 2 to 4 words that carry the quote's point in <em> (they are shown in the accent colour). The left pane is for the speaker's interview clip, the article or a photo the user adds: never draw a likeness or a fake screenshot there.
 - Demo video: when a [VIDEO CLIP / RESOLVE] note sits before these words, or the narration says it will show something ("let me show you", "here's how", a walkthrough), set data-kind="demo" and data-demo="what the recording should show" on that section. Do not draw a fake screen recording and do not cover the frame. The app draws an illustrated app window on the right (traffic-light dots, a title tab, grey skeleton bars, one live element) and one 2 to 6 word label on the left. Leave the bottom-left corner clear: a corner presenter is parked there. data-host may still be pip. Keep any other words out of the window.
 - Brands, for any script: when the narration names a company or product (Nvidia, Tesla, ChatGPT, Claude, YouTube, and the rest), give that slide a brand picture instead of a generic street. One brand: a large hero, <svg class="sc sc-brand" data-sc="brand" width="520" height="520" viewBox="0 0 520 520"><image data-logo="nvidia" x="150" y="136" width="220" height="220"/></svg> with a <div class="sc-pill">Nvidia</div>, data-anim="pop". Two brands: the same pair, left and right, with a sc-hub that says vs. Several brands: each in a <div class="sc-orb"> around one sc-hub. data-logo is the brand key (nvidia, chatgpt, claude, gemini, tesla, youtube, grok, heygen). The app supplies the logo file, or a monogram if it has none. You still never draw the logo yourself. A bot can wear the brand color (style="color:#76b900") with the brand name in its sc-pill.
 
@@ -10447,7 +10447,7 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
               photos: Optional[dict] = None, scenes3d: Optional[list] = None,
               props3d: Optional[list] = None, capture: Optional[dict] = None,
               free: Optional[dict] = None, broll_src: Optional[dict] = None,
-              no_clip=None, sims: Optional[dict] = None) -> str:
+              no_clip=None, sims: Optional[dict] = None, cutouts: Optional[dict] = None) -> str:
     """A self-contained page: design CSS, the compiled slides, the runtime.
     The runtime exposes __seek(t), __check() and __ready for the renderer;
     in preview mode it answers postMessage seeks from the dialog. With a
@@ -10652,6 +10652,8 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
                       # 🎬 the free 3D scenes that play: [{id, t0, t1, box?}] (the runtime draws them with XVFree)
                       "free": free_list,
                       "sims": sim_list,
+                      # ✂️ quote slides whose speaker is cut out of their photo (explainer_cutout.payloads)
+                      "cutouts": cutouts or {},
                       "grain": compiled.get("grain") or [],
                       "sfx_off": compiled.get("sfx_off") or [],
                       # 🎥 b-roll backgrounds: the video under these slides (src: the file, in the preview)
@@ -11389,7 +11391,7 @@ UNDO_NAMES = {"scenes3d": "3D scenes", "scenes3d_pick": "scene type", "scenes3d_
               "bookends": "intro and end", "end_card": "end card", "film_look": "look", "visual_style": "style",
               "transition_mode": "transitions", "span": "test span", "subscribe_off": "subscribe slide",
               "sfx": "click sounds", "notes": "notes", "answers": "answers",
-              "app_demos": "simulated demo", "app_demo_tag": "simulated demo tag"}
+              "app_demos": "simulated demo", "app_demo_tag": "simulated demo tag", "quote_cut_off": "quote style"}
 UNDO_JOBS = {"reread": "Script change", "revise": "Revise with Claude", "scenes3d": "3D scenes", "build": "Build", "extend": "Extend",
              "take": "New take", "demo": "Demo", "clipscene": "Scene from clip", "appdemo": "Simulated demo"}
 
@@ -14307,9 +14309,22 @@ def write_page(project: Project, compiled: dict, mode: str, name: str) -> Path:
                               scenes3d=scenes3d_for(project, compiled, look),
                               props3d=props3d_for(project, look),
                               free=free_parts(project, compiled),
-                              sims=sim_parts(project, compiled)),
+                              sims=sim_parts(project, compiled),
+                              cutouts=cutout_parts(project, compiled)),
                     encoding="utf-8")
     return page
+
+
+def cutout_parts(project: "Project", compiled: dict) -> dict:
+    """The speakers cut out of their photos, for the quote slides ({} when there is none, or it cannot be made)."""
+    if not (project.data.get("photos") or {}):
+        return {}
+    try:
+        import explainer_cutout as _cut
+        return _cut.payloads(project, compiled)
+    except Exception as e:  # noqa: BLE001 - the slides keep their photos
+        print(f"Quote cut-outs left out of the page: {e}", file=sys.stderr)
+        return {}
 
 
 def sim_parts(project: "Project", compiled: dict) -> dict:
