@@ -336,6 +336,39 @@ def _parse_made_for_kids(studio_body: str) -> bool:
     return m.group(1).lower() == "yes"
 
 
+# Emoji, bullets and other symbols a line may open with before its words.
+_LEADING_SYMBOLS_RE = re.compile(r"^[^\w#*_\[(@\"']+", re.U)
+
+# Text in square brackets that asks someone to fill it in: "[Your Instagram]",
+# "[producer to add four Watch Next links]", "[link]", "[TBD]".
+_PLACEHOLDER_RE = re.compile(
+    r"\[[^\]\n]*\b(your|placeholder|insert|producer|tbd|todo|to add|add (a |the |your )?link|"
+    r"link here|url here|handle|channel link|social)\b[^\]\n]*\]"
+    r"|\[\s*(link|url|links)\s*\]"
+    r"|@your\w*|@\[?handle\]?\b|@channel\w*handle",
+    re.I)
+
+_SOCIAL_NAMES = (r"x\s*/\s*twitter|twitter\s*/\s*x|twitter|x|instagram|insta|tiktok|tik tok|linkedin|"
+                 r"facebook|threads|discord|snapchat|pinterest|bluesky|mastodon|telegram|whatsapp|"
+                 r"newsletter|website|web site|email|e-mail|podcast|patreon|substack|twitch|reddit")
+# A line that is only a social account: "📸 Instagram: @someone", "- X / Twitter: @AIwithRoz",
+# "Follow us on Twitter, Instagram and LinkedIn". A source that happens to be ON a
+# social site ("HolonIQ startup count: https://www.linkedin.com/pulse/...") is not one.
+_SOCIAL_LINE_RE = re.compile(
+    rf"^(?:follow|find|connect with)\b.*\b(?:{_SOCIAL_NAMES})\b"
+    rf"|^(?:{_SOCIAL_NAMES})\s*(?:\([^)]*\))?\s*[:\-\u2013\u2014|]",
+    re.I)
+
+
+def _is_placeholder_line(line: str) -> bool:
+    return bool(_PLACEHOLDER_RE.search(line or ""))
+
+
+def _is_social_line(line: str) -> bool:
+    text = _LEADING_SYMBOLS_RE.sub("", (line or "").replace("*", "").replace("_", " ")).strip()
+    return bool(text and _SOCIAL_LINE_RE.search(text))
+
+
 def _build_description(sections: Dict[str, str]) -> str:
     """Compose the YouTube description body from the agent's
     'description' section. We deliberately only use the description
@@ -363,7 +396,12 @@ def _build_description(sections: Dict[str, str]) -> str:
         "follow", "follow me", "follow us",
         "find me", "find us",
         "links", "my links",
+        "stay connected", "stay in touch", "let's connect", "lets connect",
+        "socials", "our socials", "my socials", "follow along",
+        "find me online", "find us online", "where to find me", "where to find us",
     )
+    # A label under which bracketed text is real content (a prompt's "[your task]").
+    prompt_labels = ("prompts", "prompt")
     # Match any of these label shapes (the raw label text is captured):
     #   **OVERVIEW:**       **OVERVIEW**:        **OVERVIEW**
     #   ## OVERVIEW         ### OVERVIEW:        OVERVIEW:
@@ -377,6 +415,8 @@ def _build_description(sections: Dict[str, str]) -> str:
     ]
 
     def _match_label(line: str) -> Optional[str]:
+        # A label may open with an emoji or a symbol ("📱 **CONNECT WITH US:**").
+        line = _LEADING_SYMBOLS_RE.sub("", line)
         for pat in label_patterns:
             m = pat.match(line)
             if m:
@@ -385,6 +425,7 @@ def _build_description(sections: Dict[str, str]) -> str:
 
     cleaned_lines: List[str] = []
     skipping = False
+    in_prompts = False
     for raw in body.splitlines():
         line = raw.rstrip()
         stripped = line.strip()
@@ -392,6 +433,7 @@ def _build_description(sections: Dict[str, str]) -> str:
         if label_text is not None:
             label_norm = re.sub(r"\s*\([^)]*\)\s*", "",
                                 label_text).strip().lower().rstrip(":")
+            in_prompts = label_norm.startswith(prompt_labels)
             # "Connect with Us" (and similar) is dropped entirely — skip
             # the label and all of its body lines until the next label.
             if any(label_norm.startswith(d) for d in dropped_labels):
@@ -417,6 +459,11 @@ def _build_description(sections: Dict[str, str]) -> str:
             cleaned_lines.append(label_text.rstrip(":"))
             continue
         if skipping:
+            continue
+        # A line with a placeholder left to fill in, or a social account line
+        # ("Instagram: @YourHandle"), is never published: the one real account
+        # is added below.
+        if not in_prompts and (_is_placeholder_line(stripped) or _is_social_line(stripped)):
             continue
         # Strip inline bold markers but keep the text.
         line = re.sub(r"\*\*([^*]+)\*\*", r"\1", line)

@@ -1091,7 +1091,10 @@ class YouTubeUploadDetailsAgentClient(BaseAgentClient):
         home page (not https://www.washingtonpost.com/ by itself). The article must be a real URL.
 
         **CONNECT WITH US:**
-        📱 [Your Social Media Placeholders]
+        Exactly this one line and nothing else: X / Twitter: @AIwithRoz
+        The channel has no other account. Never list Instagram, TikTok, LinkedIn, Facebook,
+        a website or a newsletter, and never write a placeholder in square brackets
+        ("[Your ...]", "[link]", "[producer to add ...]") anywhere in the description.
         
         **HASHTAGS:**
         Exactly 3 hashtags on one line, once. Do not repeat the hashtag block anywhere in the

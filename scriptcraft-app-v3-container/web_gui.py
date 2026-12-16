@@ -14211,7 +14211,11 @@ def explainer_app_demo(pid):
             _xv_sim_takes_slide(proj, sid)
             msgs.append(res["message"])
             cost += res["cost"]
-        return {"message": f"🖥️ Simulated demo on {'; '.join(msgs)} (${cost:.2f})", "changed": sids}
+        if len(msgs) < 2:
+            return {"message": f"🖥️ Simulated demo on {'; '.join(msgs)} (${cost:.2f})", "changed": sids}
+        # Several slides: one line each, which the status shows as a list in a scroll box.
+        return {"message": f"🖥️ Simulated demo on {len(msgs)} slides (${cost:.2f})\n" + "\n".join(msgs),
+                "changed": sids}
 
     if not _xv.start_job(p, "appdemo", job, _xv_log):
         return jsonify({"success": False, **_xv_state(p),
