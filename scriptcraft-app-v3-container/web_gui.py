@@ -12687,6 +12687,8 @@ def _xv_state(p) -> dict:
         "pictures": {k: {x: v.get(x) for x in ("file", "name", "w", "h", "updated", "fit", "version", "spot", "in3d", "frame")}
                      for k, v in _xv.pictures_of(d).items()},
         "slide_spots": _xv.slide_spots_of(d),
+        # 🖼️ The devices in each 3D scene (laptop, tablet, phone, computer, TV): a picture can go on any of them.
+        "scene_devices": __import__("explainer_scenes3d").scene_devices(p),
         # 🎞️ Film grain on the slides it is turned on for: {slide id: light | medium | heavy}.
         "slide_grain": _xv.slide_grain_of(d),
         # 🔊 The slides whose click sounds are off.
@@ -13357,14 +13359,17 @@ def explainer_picture(pid):
         return jsonify({"success": True, **_xv_state(p)})
     if action == "in3d":
         # 🖼️ In a 3D scene: on an easel (the default), or on the screen of the scene's laptop or computer.
-        where = "screen" if str(data.get("where") or "") == "screen" else ""
+        # where: "" (easel), "screen" (the scene's first device) or "screen:<key>" (the device the user picked).
+        where = str(data.get("where") or "")
+        where = where if re.fullmatch(r"screen(:[A-Za-z0-9_-]{1,24})?", where) else ""
         if slide not in _xv.pictures_of(p.data):
             return jsonify({"success": False, "error": "Add a picture to that slide first."}), 400
         if where:
             _xv.set_picture_spot(p, slide, "")       # on the scene's screen: not also in a spot over the frame
         _xv.set_picture_fit(p, slide, in3d=where)
         _xv_log(f"🖼️ Picture on slide {slide} in a 3D scene: "
-                + ("on the laptop or computer screen" if where else "on the easel"))
+                + (f"on a device's screen ({where.split(':', 1)[1]})" if ":" in where else
+                   "on the scene's device screen" if where else "on the easel"))
         return jsonify({"success": True, **_xv_state(p)})
     if action == "spot":
         # 📐 Arrange: the picture in a spot of its own (no Claude call), or back in the slide ("").
@@ -14207,7 +14212,7 @@ def explainer_app_demo(pid):
             if cancel.is_set():
                 break
             status("appdemo", f"Simulated demo {k + 1} of {len(sids)} ({sid}) …", k / max(1, len(sids)))
-            res = _sim.make_demo(proj, client, cancel, status, _xv_log, sid=sid, notes=notes)
+            res = _sim.make_demo(proj, client, cancel, status, _xv_log, sid=sid, notes=notes, batch=sids)
             _xv_sim_takes_slide(proj, sid)
             msgs.append(res["message"])
             cost += res["cost"]

@@ -554,6 +554,31 @@ def hide_css(ids: list) -> str:
 # ---------------------------------------------------------------------------
 # Claude writes one
 # ---------------------------------------------------------------------------
+def _typed(spec: dict) -> list:
+    """What a demo's user types and sends: the part of it a viewer remembers."""
+    out = []
+    for st in (spec or {}).get("steps") or []:
+        if st.get("do") == "type" and _s(st.get("text"), 120):
+            out.append(_s(st.get("text"), 120))
+    return out[:3]
+
+
+def others_of(project, compiled: dict, sid: str, skip=()) -> list:
+    """The video's other simulated demos, in order: [{"id", "idea", "typed"}]. The writer is shown them so
+    that each demo shows its own slide's point (user, 2026-12-16: "the demo simulation keeps adding the same
+    animation for different scenes - it needs to be relevent to the script in the scene"). `skip`: slides of
+    this same run that are about to be written again."""
+    store = demos_of(project.data)
+    out = []
+    for m in compiled.get("slides") or []:
+        k = str(m.get("id"))
+        rec = store.get(k)
+        if k == str(sid) or k in skip or not rec or not rec.get("on", True):
+            continue
+        out.append({"id": k, "idea": _s(rec.get("idea"), 220), "typed": _typed(rec.get("spec") or {})})
+    return out[-12:]
+
+
 def demo_request(project, compiled: dict, sid: str) -> dict:
     """What the writer is told about one slide: {"id", "dur", "spoken", "words", "before", "after", "note",
     "prev"} (prev: the demo on the slide before, when one plays there)."""
@@ -594,7 +619,27 @@ def task_text(req: dict, *, notes: str = "", old: Optional[dict] = None, error: 
     if error:
         parts.append(f"YOUR LAST SPEC WAS REFUSED BY THE CHECK: {error}\nFix that and send the whole spec again.")
     if (notes or "").strip():
-        parts.append(f"THE USER'S NOTES (what to show, or what to change):\n{notes.strip()[:1500]}")
+        parts.append(f"THE USER'S NOTES (what to show, or what to change):\n{notes.strip()[:1500]}"
+                     + (f"\nThese notes were given once for {req['batch']} slides together. They say which app this is "
+                        "and how it is set up. They are NOT the action of every slide: do what they describe only "
+                        "where THIS slide's words are about it." if int(req.get("batch") or 0) > 1 and not old else ""))
+    parts.append(
+        "THIS SLIDE'S OWN POINT: the demo shows what THIS slide's words say, and nothing a viewer has already "
+        "watched. Read ITS WORDS, find the one thing they describe (what is asked for, built, changed, checked, "
+        "broken or reported in these sentences), and show that happening in the app. What the user types is a "
+        "request about these sentences' subject in the script's own terms, never a general question that "
+        "would fit any slide (\"what is the status today?\"). The reply, the log lines, the table rows or the built page carry this "
+        "slide's own facts and names from the script. When the words are not about asking the bot, do not use a "
+        "chat: use the screen that fits (a build log for work being done, a table for a report, a form for "
+        "settings or a profile, a site for the finished page).")
+    if req.get("others"):
+        rows = "\n".join(f"- {o['id']}: {o['idea']}" + (f" (typed: {'; '.join(o['typed'])})" if o.get("typed") else "")
+                         for o in req["others"])
+        parts.append("THE VIDEO'S OTHER SIMULATED DEMOS (already shown or about to be: do NOT repeat them). Yours "
+                     "must differ from every one of these in what is typed, in what comes back, and where the app "
+                     "allows it in the kind of screen. Do not open, sign in to or select the same thing again when "
+                     "the slide before left the app there: start where it is and go straight to this slide's "
+                     "action.\n" + rows)
     return "\n\n".join(parts)
 
 
@@ -607,13 +652,19 @@ def write_demo(client, context: list, req: dict, *, notes: str = "", old: Option
     return {"idea": _s(answer.get("idea"), 300), "spec": answer.get("spec"), "usage": res.get("usage") or {}}
 
 
-def make_demo(project, client, cancel, status, log, *, sid: str, notes: str = "") -> dict:
+def make_demo(project, client, cancel, status, log, *, sid: str, notes: str = "", batch=()) -> dict:
     """Claude writes (or, with notes on a demo that is there, changes) the simulated demo of one slide. The
     spec is checked before it is saved; a refused one goes back once with the reason. Returns
     {"message", "changed", "cost", "idea"}."""
     import explainer_video as xv
     compiled = project.compile()
     req = demo_request(project, compiled, sid)
+    # `batch`: every slide of this run. The ones after this slide are about to be written again, so their
+    # old demos are not shown to the writer; the ones before it were just written and are.
+    batch = [str(x) for x in batch or []]
+    later = set(batch[batch.index(str(sid)) + 1:]) if str(sid) in batch else set()
+    req["others"] = others_of(project, compiled, sid, skip=later)
+    req["batch"] = len(batch)
     old = demos_of(project.data).get(str(sid))
     changing = bool(old and (notes or "").strip())
     context = xv._context_blocks(project, project.timeline())

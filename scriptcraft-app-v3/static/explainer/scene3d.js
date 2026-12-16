@@ -3649,7 +3649,10 @@
             var bin = bins[k], nn = bin.n.clone().normalize(), cen = bin.c.clone().multiplyScalar(1 / bin.area);
             // A screen faces the rest of its device (the keyboard, the stand's front); a lid's back does not.
             var toward = nn.dot(new T.Vector3().subVectors(mid, cen).setY(0)) / span;
-            var score = bin.area * (paper ? 1 + (cen.y - bb.min.y) / span : 1 + clamp(toward * 6, -0.6, 0.6) + (Math.abs(toward) < 0.02 && nn.z > 0 ? 0.3 : 0));
+            // A model stands with its front to the viewer (+z): of a slab's two sides (a tablet on a stand, whose stand is
+            // BEHIND the screen) the front one is the screen (user, 2026-12-16: "if there is an ipad you need to put
+            // something on the screen": its checklist was drawn on the tablet's back).
+            var score = bin.area * (paper ? 1 + (cen.y - bb.min.y) / span : 1 + clamp(toward * 6, -0.6, 0.6) + (Math.abs(toward) < 0.02 && nn.z > 0 ? 0.3 : 0) + clamp(nn.z, -1, 1) * 0.7);
             if (score > bestScore) { bestScore = score; best = { n: nn, cen: cen, area: bin.area }; }
         });
         var face = null;
@@ -3660,8 +3663,11 @@
             var right = new T.Vector3().crossVectors(up, best.n).normalize();
             // The whole side is measured, every triangle of it (user, 2026-12-09: "the banking app is not centered
             // on the phone": a sample of the side's first triangles covered one corner of the screen only).
-            var us = [], vs = [], p = new T.Vector3(), d0 = best.n.dot(best.cen);
+            var us = [], vs = [], lifts = [], p = new T.Vector3(), d0 = best.n.dot(best.cen);
             eachTri(function (area, d) {
+                // A made model's screen is not perfectly flat: how far its bumps stand out, so the picture sits in
+                // front of all of them and none shows through it (a laptop's screen showed through its checklist).
+                if (n.dot(best.n) > 0.5) [a, b, c].forEach(function (v) { var h = best.n.dot(v) - d0; if (h > 0 && h < cell * 3) lifts.push(h); });
                 if (n.dot(best.n) < 0.94) return;
                 [a, b, c].forEach(function (v) {
                     if (Math.abs(best.n.dot(v) - d0) > cell * 1.5) return;
@@ -3672,9 +3678,11 @@
             us.sort(function (x, y) { return x - y; }); vs.sort(function (x, y) { return x - y; });
             var q = function (arr, f) { return arr[Math.min(arr.length - 1, Math.max(0, Math.round(f * (arr.length - 1))))]; };
             var u0 = q(us, 0.02), u1 = q(us, 0.98), v0 = q(vs, 0.02), v1 = q(vs, 0.98);
+            lifts.sort(function (x, y) { return x - y; });
+            var lift = lifts.length ? Math.min(span * 0.05, q(lifts, 0.97)) : 0;
             if (u1 - u0 > span * 0.15 && v1 - v0 > span * 0.1) {
                 face = { n: best.n, up: up, right: right, w: (u1 - u0) * FACE_FILL, h: (v1 - v0) * FACE_FILL,
-                         at: best.cen.clone().addScaledVector(right, (u0 + u1) / 2).addScaledVector(up, (v0 + v1) / 2).addScaledVector(best.n, span * 0.006) };
+                         at: best.cen.clone().addScaledVector(right, (u0 + u1) / 2).addScaledVector(up, (v0 + v1) / 2).addScaledVector(best.n, span * 0.006 + lift) };
             }
         }
         MESH_FACE[id] = face;

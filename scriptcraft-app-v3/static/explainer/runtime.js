@@ -793,6 +793,42 @@
     var BROLL = {}, BROLL_LIST = CFG.broll || [], BROLL_VEIL = 0.5, BROLL_VEIL_DEEP = 0.62, underNow = null;
     BROLL_LIST.forEach(function (b) { BROLL[b.slide] = b; });
     window.__xvBroll = function () { return BROLL_LIST.map(function (b) { return b.slide; }); };
+    // Over b-roll the footage is the picture (user, 2026-12-16: "for scenes that have b-roll you don't need as
+    // many graphics and the 2D graphics you are putting on those scene is terrible"): a slide that plays over
+    // b-roll keeps its words, figures and small marks, and its drawings are left out: the app's icons, and
+    // any drawing 110 px or larger that holds no words, with a box that held nothing else. No Claude call.
+    var BROLL_ART = 110;
+    function thinBroll(sec) {
+        if (!sec || sec.__thin) return;
+        sec.__thin = true;
+        sec.classList.add('has-broll');
+        var hide = function (el) { el.style.display = 'none'; el.setAttribute('data-broll-off', '1'); };
+        var words = function (el) {
+            var n = 0;
+            Array.prototype.forEach.call(el.childNodes, function (c) {
+                if (c.nodeType === 3) n += c.nodeValue.trim().length;
+                else if (c.nodeType === 1 && c.tagName.toLowerCase() !== 'style' && !c.hasAttribute('data-broll-off')) n += words(c);
+            });
+            return n;
+        };
+        Array.prototype.forEach.call(sec.querySelectorAll('img.sc-ico, img[data-ico]'), hide);
+        Array.prototype.forEach.call(sec.querySelectorAll('svg'), function (svg) {
+            if (svg.ownerSVGElement || svg.querySelector('text')) return;
+            var vb = svg.viewBox && svg.viewBox.baseVal;
+            var w = parseFloat(svg.getAttribute('width')) || (vb && vb.width) || 0, h = parseFloat(svg.getAttribute('height')) || (vb && vb.height) || 0;
+            if (Math.max(w, h) < BROLL_ART) return;                      // a small mark beside words stays
+            // A mark drawn over the words (a strike, an arrow, an underline: lines only, nothing filled) stays too.
+            var filled = Array.prototype.some.call(svg.querySelectorAll('rect, circle, ellipse, polygon, path, image, use'), function (n) {
+                var tag = n.tagName.toLowerCase(), f = n.getAttribute('fill') || (n.parentNode && n.parentNode.getAttribute && n.parentNode.getAttribute('fill')) || '';
+                return tag === 'image' || tag === 'use' || f !== 'none';
+            });
+            if (!filled) return;
+            hide(svg);
+            var box = svg.parentNode;
+            while (box && box !== sec && !words(box)) { hide(box); box = box.parentNode; }
+        });
+    }
+    BROLL_LIST.forEach(function (b) { thinBroll(document.getElementById(b.slide)); });
     var brollVid = null, brollFor = null;
     if (MODE === 'preview' && BROLL_LIST.some(function (b) { return b.src; })) {
         brollVid = document.createElement('video');
@@ -1566,7 +1602,38 @@
         stage.appendChild(punchEl);
     })();
     window.__xvPunch = function () { return PUNCH.map(function (p) { return { slide: p.slide, t0: p.t0, t1: p.t1, text: p.words.map(function (w) { return w.text; }).join(' ') }; }); };
+    // 🖌️ Words over the presenter paint on as she says them (explainer_hostsay.py gives each word its second):
+    // a wipe from the left with a small rise, one word after the other; a message bubble pops in first, then
+    // its words paint the same way. Every frame is set from t alone.
+    var HOSTSAY = null, SAY_PAINT = 0.24, SAY_LEAD = 0.07;
+    function placeHostSay(t) {
+        if (HOSTSAY === null) {
+            HOSTSAY = [];
+            Array.prototype.forEach.call(document.querySelectorAll('.host-say, .host-bubble'), function (el) {
+                var sec = el.closest('section'), s0 = sec ? (+sec.dataset.t0 || 0) : 0;
+                var words = Array.prototype.map.call(el.querySelectorAll('.hw'), function (w) { return { el: w, t: s0 + (+w.dataset.wr || 0) }; });
+                if (words.length && sec) HOSTSAY.push({ el: el, sec: sec, words: words, first: s0 + (+el.dataset.first || 0), bubble: el.classList.contains('host-bubble') });
+            });
+        }
+        for (var i = 0; i < HOSTSAY.length; i++) {
+            var h = HOSTSAY[i];
+            if (!h.sec.classList.contains('on')) continue;
+            if (h.bubble) {
+                var b = clamp((t - (h.first - 0.3)) / 0.3, 0, 1), be = 1 - Math.pow(1 - b, 3);
+                h.el.style.opacity = b.toFixed(3);
+                h.el.style.transform = b >= 1 ? '' : 'scale(' + (0.7 + 0.3 * be).toFixed(4) + ')';
+            }
+            for (var j = 0; j < h.words.length; j++) {
+                var w = h.words[j], a = clamp((t - (w.t - SAY_LEAD)) / SAY_PAINT, 0, 1), e = 1 - Math.pow(1 - a, 3);
+                if (a <= 0) { w.el.style.opacity = '0'; continue; }
+                w.el.style.opacity = '1';
+                w.el.style.clipPath = a >= 1 ? '' : 'inset(-20% ' + ((1 - e) * 104).toFixed(1) + '% -20% -8%)';
+                w.el.style.transform = a >= 1 ? '' : 'translateY(' + ((1 - e) * 12).toFixed(1) + 'px) rotate(' + ((1 - e) * -2.5).toFixed(2) + 'deg)';
+            }
+        }
+    }
     function placePunch(t) {
+        placeHostSay(t);
         if (!punchEl) return;
         var k = -1;
         for (var i = 0; i < PUNCH.length; i++) { if (t >= PUNCH[i].t0 - 0.3 && t < PUNCH[i].t1 + 0.35) { k = i; break; } }

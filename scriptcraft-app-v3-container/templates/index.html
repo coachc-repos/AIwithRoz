@@ -19965,7 +19965,7 @@ Thank you for watching!`;
                     + (cur && cur !== 'full' && cur !== 'monitor' && cur !== 'laptop' && !_XV_SCREEN_SPOTS[cur]
                         ? '<span class="xv-arr-zoom"><label title="How the picture is framed in its spot: the deck’s own frame, an angled white-edged square, an instant photo, taped on, a glowing edge, no frame, or a circle." style="display:inline-flex; gap:5px; align-items:center; color:#94a3b8;">Frame: <select class="xv-input" data-id="' + _xvEsc(m.id) + '"' + (running ? ' disabled' : '') + ' onchange="xvPicFrame(this.dataset.id, this.value)">'
                             + ((s.picture_frames || [['', 'Plain']]).map(f => '<option value="' + f[0] + '"' + ((pic.frame || '') === f[0] ? ' selected' : '') + '>' + _xvEsc(f[1]) + '</option>').join('')) + '</select></label></span>' : '')
-                    + '<span class="xv-arr-zoom"><label title="Where this picture goes when its slide plays as a 3D scene: on an easel, or on the screen of the laptop or computer in that scene (a laptop is put there when the scene has none)." style="display:inline-flex; gap:5px; align-items:center; color:#94a3b8;">In 3D: <select class="xv-input" data-id="' + _xvEsc(m.id) + '"' + (running ? ' disabled' : '') + ' onchange="xvPic3d(this.dataset.id, this.value)"><option value=""' + (pic.in3d === 'screen' ? '' : ' selected') + '>On an easel</option><option value="screen"' + (pic.in3d === 'screen' ? ' selected' : '') + '>On the laptop or computer screen</option></select></label></span>',
+                    + _xvPic3dCell(m, pic, running),
                     'In a spot it shows whole over the slide (no Claude call). Computer screen and Laptop put it on that device in the right corner, where the presenter’s can stand. In the slide, ✨ Fit lays the slide out around it.');
             } else rows += row('pic', '', 'No picture on this slide. Add one in 🖼️ Picture.');
             const art = (s.articles || []).find(x => x.slide === m.id);
@@ -20003,11 +20003,29 @@ Thank you for watching!`;
             if (!d.success) _xvStatus('❌ ' + _xvEsc(d.error || 'Could not change the frame.'), '#f87171');
             else _elLog('🖼️ ' + id + ': picture frame → ' + (((d.picture_frames || []).find(f => f[0] === frame) || ['', 'Plain'])[1]).toLowerCase());
         }
+        // 🖼️ A picture on a device of the 3D scene (user, 2026-12-16: "I want to be able to add a picture to a device
+        // on the 3D scene anytime I need"): the menu lists the scene's own devices (laptop, tablet, phone,
+        // computer, TV); with none, a laptop is put where the easel stood. No Claude call.
+        function _xvPic3dCell(m, pic, running) {
+            const devs = (((_xv.state || {}).scene_devices || {})[m.id]) || [];
+            const cur = pic.in3d || '';
+            const count = {};
+            devs.forEach(d => { count[d.name] = (count[d.name] || 0) + 1; });
+            const seen = {};
+            const opts = [['', 'On an easel']].concat(devs.length
+                ? devs.map(d => { seen[d.name] = (seen[d.name] || 0) + 1;
+                    return ['screen:' + d.key, 'On the ' + d.name + (d.label ? ' (' + d.label + ')' : count[d.name] > 1 ? ' ' + seen[d.name] : '') + ' screen']; })
+                : [['screen', 'On a laptop screen (one is put in the scene)']]);
+            // A saved choice the menu does not list (the first device, or a device since taken out) shows as the first screen.
+            const pick = opts.some(o => o[0] === cur) ? cur : cur.indexOf('screen') === 0 ? opts[1][0] : '';
+            return '<span class="xv-arr-zoom"><label title="Where this picture goes when its slide plays as a 3D scene: on an easel, or on the screen of a device in that scene (laptop, tablet, phone, computer, TV). It stays on that device through the scenes that follow, until you take it off. No Claude call." style="display:inline-flex; gap:5px; align-items:center; color:#94a3b8;">In 3D: <select class="xv-input" data-id="' + _xvEsc(m.id) + '"' + (running ? ' disabled' : '') + ' onchange="xvPic3d(this.dataset.id, this.value)">'
+                + opts.map(o => '<option value="' + _xvEsc(o[0]) + '"' + (o[0] === pick ? ' selected' : '') + '>' + _xvEsc(o[1]) + '</option>').join('') + '</select></label></span>';
+        }
         async function xvPic3d(id, where) {
             const d = await _xvPost(_xvApi('/picture'), { slide: id, action: 'in3d', where: where });
             await _xvApply(d);
             if (!d.success) _xvStatus('❌ ' + _xvEsc(d.error || 'Could not change it.'), '#f87171');
-            else _elLog('🖼️ ' + id + ': the picture in 3D → ' + (where === 'screen' ? 'on the laptop or computer screen' : 'on an easel'));
+            else _elLog('🖼️ ' + id + ': the picture in 3D → ' + (where ? 'on a device’s screen' : 'on an easel'));
         }
         async function xvArrange(part, id, spot) {
             if (part === 'host') return xvSlideHost(id, spot);

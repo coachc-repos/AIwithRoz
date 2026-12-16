@@ -1162,23 +1162,54 @@ _CODE_WORD = re.compile(r"\b(code|coding|source code|software|program)\b", re.I)
 
 
 _PIC_SCREEN = re.compile(r"\b(laptop|notebook computer|macbook|monitor|computer screen|desktop computer|computer|imac|"
-                         r"television|tv)\b", re.I)
+                         r"television|tv|tablet|ipad|smartphone|phone|iphone)\b", re.I)
+_PIC_DEVICE_NAMES = (("laptop|notebook computer|macbook", "laptop"), ("tablet|ipad", "tablet"),
+                     ("smartphone|phone|iphone", "phone"), ("television|tv", "TV"),
+                     ("monitor|computer screen|desktop computer|computer|imac", "computer"))
+
+
+def devices_of(objects: list) -> list:
+    """The things in a scene whose screen can show a picture: [{"key", "name", "label"}] in the scene's own
+    order. name is laptop, tablet, phone, TV or computer."""
+    out = []
+    for o in objects or []:
+        text = str(o.get("text") or "")
+        if o.get("kind") != "model" or not o.get("key") or not _PIC_SCREEN.search(text) or _m3d().is_person(text):
+            continue
+        name = next((n for pat, n in _PIC_DEVICE_NAMES if re.search(rf"\b({pat})\b", text, re.I)), "screen")
+        out.append({"key": str(o["key"]), "name": name, "label": str(o.get("label") or "")})
+    return out
+
+
+def scene_devices(project) -> dict:
+    """{slide id: devices_of(its 3D scene)} for every scene that has a device: what the picture's
+    "In 3D" menu offers."""
+    out = {}
+    for sid, rec in (project.data.get("scenes3d") or {}).items():
+        devs = devices_of(((rec or {}).get("spec") or {}).get("objects") or []) if isinstance(rec, dict) else []
+        if devs:
+            out[str(sid)] = devs
+    return out
 
 
 def picture_on_screen(objects: list, pic: Optional[dict]) -> tuple:
     """(the scene's objects, the key of the thing whose screen shows the user's picture or "").
 
-    A picture the user set to "On the laptop or computer screen" (user, 2026-12-15: "if I add a picture to a
-    scene I want to be able to put it on the screen of the laptop or computers in the 3D animations") is shown
-    by the scene's own laptop or computer, and the easel that held it is left out. A scene with no such
-    device gets a laptop where the easel stood. Any other picture stays on its easel."""
+    A picture the user set to a screen (user, 2026-12-15: "if I add a picture to a scene I want to be able to
+    put it on the screen of the laptop or computers in the 3D animations"; 2026-12-16: "I want to be able to
+    add a picture to a device on the 3D scene anytime I need") is shown by a device of the scene: a laptop,
+    a computer, a TV, a tablet or a phone. in3d is "screen" (the scene's first device) or "screen:<key>" (the
+    one the user picked; when the scene no longer has it, the first). The easel that held the picture is
+    left out. A scene with no device gets a laptop where the easel stood. Any other picture stays on its easel."""
     objects = list(objects or [])
-    if not pic or pic.get("in3d") != "screen":
+    where = str((pic or {}).get("in3d") or "")
+    if not pic or not where.startswith("screen"):
         return objects, ""
-    dev = next((o for o in objects if o.get("kind") == "model" and _PIC_SCREEN.search(str(o.get("text") or ""))
-                and not _m3d().is_person(str(o.get("text") or ""))), None)
+    devs = devices_of(objects)
+    want = where.split(":", 1)[1] if ":" in where else ""
+    dev = next((d for d in devs if d["key"] == want), None) or (devs[0] if devs else None)
     if dev is not None:
-        return [o for o in objects if o.get("kind") != "picture"], str(dev.get("key") or "")
+        return [o for o in objects if o.get("kind") != "picture"], dev["key"]
     easel = next((o for o in objects if o.get("kind") == "picture"), None)
     if easel is None:
         return objects, ""

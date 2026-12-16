@@ -220,9 +220,63 @@ def _map_sibling(name: str) -> Optional[dict]:
     return best
 
 
+# Words that add nothing to what a thing is: "an open silver laptop computer" is "an open silver laptop".
+_FILLER = {"computer", "device", "pc", "modern", "new", "standard", "ordinary", "typical", "simple", "plain",
+           "regular", "generic", "normal", "common", "basic", "everyday", "unit", "machine"}
+_ARTICLES = {"a", "an", "the"}
+_NAMES_CACHE: dict = {}
+
+
+def _name_tokens(name: str) -> frozenset:
+    return frozenset(w for w in re.findall(r"[a-z0-9]+", str(name or "").lower()) if w not in _ARTICLES)
+
+
+def _made_names() -> list:
+    """[(tokens, name)] of the library's models that have a mesh (read again when the folder changes)."""
+    d = library_dir()
+    try:
+        stamp = (str(d), d.stat().st_mtime_ns)
+    except OSError:
+        return []
+    if _NAMES_CACHE.get("stamp") != stamp:
+        rows = []
+        for f in d.glob("*.json"):
+            if f.name.endswith(".mesh.json"):
+                continue
+            try:
+                m = json.loads(f.read_text(encoding="utf-8"))
+            except Exception:  # noqa: BLE001
+                continue
+            if isinstance(m, dict) and m.get("mesh") and not m.get("person") and _mesh_path(m["mesh"]).is_file():
+                name = m.get("asked") or f.stem.replace("-", " ")
+                rows.append((_name_tokens(name), name))
+        _NAMES_CACHE.update(stamp=stamp, rows=rows)
+    return _NAMES_CACHE.get("rows") or []
+
+
+def canonical(name: str) -> str:
+    """The library's own name for a thing asked for in more words: the same thing plus filler ("an open
+    silver laptop computer" -> "an open silver laptop"). The user, 2026-12-16, asked for a laptop in place
+    of a tablet; the writer named it with one more word, so a second, worse laptop was ordered and a glass
+    box stood there until it came. The model already made wins. Any other name comes back as it is."""
+    want = _name_tokens(name)
+    if len(want) < 2 or is_person(str(name or "")):
+        return name
+    best = None
+    for have, made in _made_names():
+        if have and have < want and (want - have) <= _FILLER and (best is None or len(have) > len(best[0])):
+            best = (have, made)
+    return best[1] if best else name
+
+
 def _record(name: str) -> Optional[dict]:
     """The library's record of `name` as saved (a part model, a Meshy mesh, a Meshy failure). A country's
-    map with no record of its own under these words: the map of that country already made."""
+    map with no record of its own under these words: the map of that country already made. A thing named
+    with filler words is the model already made under the shorter name (canonical)."""
+    try:
+        name = canonical(name)
+    except Exception:  # noqa: BLE001 - the name as asked
+        pass
     try:
         d = json.loads(_path(name).read_text(encoding="utf-8"))
         return d if isinstance(d, dict) else None

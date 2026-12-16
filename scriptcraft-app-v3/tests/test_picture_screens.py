@@ -162,7 +162,7 @@ def check_route() -> None:
     for app in APPS:
         html = (ROOT / app / "templates" / "index.html").read_text(encoding="utf-8")
         for needle in ("word('pic', 'monitor', cur, 'Computer screen') + word('pic', 'laptop', cur, 'Laptop')",
-                       "onchange=\"xvPic3d(this.dataset.id, this.value)\"", "On the laptop or computer screen</option>",
+                       "onchange=\"xvPic3d(this.dataset.id, this.value)\"", "function _xvPic3dCell(m, pic, running)",
                        "async function xvPic3d(id, where)"):
             assert needle in html, (app, needle)
     for name in ("explainer_video.py", "explainer_scenes3d.py", "web_gui.py", "templates/index.html",
