@@ -79,6 +79,27 @@ assert "say_behind" in xv.UNDO_NAMES and "behind" in xv.UNDO_JOBS
 # ---- the quote cut-out comes up eased at both ends
 assert "u * u * u * (u * (u * 6 - 15) + 10)" in rt and "var CUT_RISE = 0.95" in rt
 
+# ---- the avatar's share (PR #38) limits what the app plans, never what the user placed or has footage for
+wins = [{"t0": 5.0, "t1": 15.0, "layout": "full"}, {"t0": 100.0, "t1": 140.0, "layout": "left"},
+        {"t0": 300.0, "t1": 340.0, "layout": "right"}, {"t0": 400.0, "t1": 430.0, "layout": "full"}]
+c = {"host_windows": [dict(w) for w in wins], "host_sections": [{"t0": 5.0, "t1": 15.0, "layout": "full"}], "slides": [], "html": ""}
+xv.enforce_avatar_budget(c, "default", 600.0)                         # as the pull request wrote it: all of it is capped
+assert sum(w["t1"] - w["t0"] for w in c["host_windows"]) <= 30.1 and all(w["t0"] >= 20 for w in c["host_windows"])
+c = {"host_windows": [dict(w) for w in wins], "host_sections": [{"t0": 5.0, "t1": 15.0, "layout": "full"}], "slides": [], "html": ""}
+xv.enforce_avatar_budget(c, "default", 600.0, keep=lambda w: w["t0"] in (5.0, 100.0))
+assert c["host_windows"][:2] == wins[:2], "a stretch the user placed (in the first 20 s too) and one with footage stay whole"
+assert len(c["host_windows"]) == 2, "their time fills the share: nothing more is planned on top"
+assert c["host_sections"] == [{"t0": 5.0, "t1": 15.0, "layout": "full"}], "the user's own sections are never capped"
+c = {"host_windows": [dict(w) for w in wins], "slides": [], "html": ""}
+xv.enforce_avatar_budget(c, "20", 600.0, keep=lambda w: w["t0"] == 100.0)
+assert c["host_windows"] == wins[1:], "with room in the share the app\'s own stretches stay too, but not in the first 20 seconds"
+c = {"host_windows": [dict(w) for w in wins], "slides": [], "html": ""}
+xv.enforce_avatar_budget(c, "10", 600.0, keep=lambda w: w["t0"] == 100.0)
+assert wins[1] in c["host_windows"] and abs(sum(w["t1"] - w["t0"] for w in c["host_windows"]) - 60.0) < 0.2, c["host_windows"]
+assert [w["t1"] for w in c["host_windows"]] == sorted(w["t1"] for w in c["host_windows"]), "in their own order"
+assert "cap_avatar_windows(\n                windows, float(compiled.get(\"duration\")" not in Path(xv.__file__).read_text(), \
+    "the share is applied once, at compile: a second cap at render time cut her out under an open frame"
+
 for f in ("explainer_behind.py", "explainer_video.py", "explainer_cutout.py", "explainer_appdemo.py", "static/explainer/runtime.js",
           "templates/index.html", "web_gui.py"):
     assert (ROOT / f).read_bytes() == (ROOT.parent / "scriptcraft-app-v3-container" / f).read_bytes(), f + ": the cloud copy differs"

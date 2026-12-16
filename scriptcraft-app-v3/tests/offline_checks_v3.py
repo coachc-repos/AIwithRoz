@@ -2510,6 +2510,11 @@ def _():
                  "end": round(5 * i + 4.5 * (k + 0.8) / len(sn.split()), 3)}
                 for i, sn in enumerate(sents) for k, w_ in enumerate(sn.split())], 0.1)
             xv.presenter_topaz = fake_presenter_topaz
+            # This talk is 30 seconds long. The avatar's own rules (none in the first 20 seconds, about 5% of the
+            # runtime: tests/test_avatar_promise_guardrails.py) would leave no planned stretch to make a clip for,
+            # so they are off here: this check is about planning first and making clips for those stretches.
+            xv._budget_was = xv.enforce_avatar_budget
+            xv.enforce_avatar_budget = lambda comp, *a, **kw: comp
             os.environ["ANTHROPIC_API_KEY"] = "sk-ant-test"
             c = web_gui.app.test_client()
             o = c.get("/api/explainer/options?title=Talk").get_json()
@@ -2621,6 +2626,7 @@ def _():
             (web_gui.SCRIPTCRAFT_SETTINGS_PATH, web_gui._get_run_output_dir, web_gui._get_anthropic_client, web_gui._eleven_key,
              web_gui._heygen_key, web_gui._topaz_key, web_gui._hg_download, web_gui.requests.get, web_gui.requests.post,
              web_gui._HG_AUDIO_POLL_SECONDS, xv.align_words, xv.presenter_topaz, k) = keep
+            xv.enforce_avatar_budget = xv.__dict__.pop("_budget_was", xv.enforce_avatar_budget)
             if k is None:
                 os.environ.pop("ANTHROPIC_API_KEY", None)
             else:

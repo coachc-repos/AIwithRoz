@@ -11234,22 +11234,42 @@ def _avatar_choice(host: Optional[dict]) -> str:
     return host.get("avatar_share") or host.get("share") or ""
 
 
-def enforce_avatar_budget(compiled: dict, share, duration: float, intro_disclosure_seconds: float = 0) -> dict:
-    """Drop HeyGen avatar time in the first 20 seconds and past the share cap.
+def enforce_avatar_budget(compiled: dict, share, duration: float, intro_disclosure_seconds: float = 0,
+                          keep: Optional[Callable] = None) -> dict:
+    """Keep the HeyGen avatar the app plans out of the first 20 seconds and inside the share cap.
 
-    User-placed sections are included. A share of 0 ("only where I put it")
-    still clears the first 20 seconds and does not apply a percent cap.
-    Slides that no longer overlap a window lose data-host so the frame is not
-    left open with no footage.
+    The cap is for what the app plans by itself (a slide Claude gave her). It never takes away what
+    the user decided or paid for: `keep(window)` is True for a stretch the user placed as a section, a
+    slide whose presenter the user set on its card, and any stretch that already has her footage; those
+    stay whole, first 20 seconds included, and their time is counted before the rest is fitted into the
+    share (user, 2026-12-11: "make sure the presentation clips nor any other scenes are not impacted";
+    2026-12-16, merging PR #38: as written it removed a made clip's stretch from the user's video).
+    The user's own sections are never capped. A share of 0 ("only where I put it") still clears the
+    first 20 seconds of what the app planned and applies no percent cap. Slides that no longer overlap
+    a window lose data-host so the frame is not left open with no footage.
     """
     if not compiled:
         return compiled
     rules = _avatar_rules()
     pct = rules.avatar_share_pct(share)
-    compiled["host_windows"] = rules.cap_avatar_windows(
-        compiled.get("host_windows"), duration, pct, intro_disclosure_seconds=intro_disclosure_seconds)
-    compiled["host_sections"] = rules.cap_avatar_windows(
-        compiled.get("host_sections"), duration, pct, intro_disclosure_seconds=intro_disclosure_seconds)
+    held, free = [], []
+    for w in compiled.get("host_windows") or []:
+        (held if keep is not None and isinstance(w, dict) and keep(w) else free).append(w)
+    try:
+        dur = max(0.0, float(duration or 0))
+    except (TypeError, ValueError):
+        dur = 0.0
+    used = sum(float(w.get("t1") or 0) - float(w.get("t0") or 0) for w in held)
+    if pct > 0 and dur > 0:
+        left = dur * pct / 100.0 - used
+        free = rules.cap_avatar_windows(free, dur, 100.0 * left / dur, intro_disclosure_seconds=intro_disclosure_seconds) \
+            if left > 0.4 else []
+    else:
+        free = rules.cap_avatar_windows(free, dur, pct, intro_disclosure_seconds=intro_disclosure_seconds)
+    # The windows keep the order they came in (a window the cap shortened is found by its end and layout).
+    order = {(round(float(w.get("t1") or 0), 3), w.get("layout")): i for i, w in enumerate(compiled.get("host_windows") or [])
+             if isinstance(w, dict)}
+    compiled["host_windows"] = sorted(held + list(free), key=lambda w: order.get((round(float(w.get("t1") or 0), 3), w.get("layout")), 1e9))
     windows = compiled["host_windows"]
     html = compiled.get("html") or ""
     for slide in compiled.get("slides") or []:
@@ -12113,10 +12133,9 @@ class Project:
         windows = framed_windows([w for w in compiled["host_windows"] if not w.get("pending")])
         if not host:      # only new slides have a presenter: only their windows
             windows = [w for w in windows if w.get("insert")]
-        else:
-            windows = _avatar_rules().cap_avatar_windows(
-                windows, float(compiled.get("duration") or compiled.get("end") or 0),
-                host_share_pct(_avatar_choice(host)))
+        # (The avatar's share is applied once, when the video compiles (enforce_avatar_budget), where the stretches
+        # the user placed or has footage for are known and kept. Capping again here, without that, cut her out of
+        # the render under a page that still left her frame open.)
         # New slides' presenter clips, each on its own stretch of the made-up clock.
         extra = [{"file": x["file"], "src": 0.0, "t0": x["base"], "t1": round(x["base"] + x["seconds"], 4),
                   "w": x["w"], "h": x["h"]} for x in ins]
@@ -12286,11 +12305,26 @@ class Project:
         disc_seconds = 0.0
         if include_intro_on(self.data.get("include_intro", True)):
             disc_seconds = float(load_disclosure_meta().get("disclosure_seconds") or 0)
+        # What the user placed, set by hand or already has footage for is never taken away (see the function).
+        placed = [(float(x["t0"]), float(x["t1"])) for x in out.get("host_sections") or []]
+        picked = [(float(m.get("t0") or 0), float(m.get("t1") or 0)) for m in out.get("slides") or []
+                  if str(m.get("id")) in (self.data.get("host_picks") or {})]
+        filmed = host_coverage(host) if host and host.get("parts") else []
+        new_hosts = [(float(x["base"]), float(x["base"]) + float(x["seconds"])) for x in out.get("insert_hosts") or []]
+
+        def keep_window(w, _user=placed + picked, _filmed=filmed + new_hosts):
+            a, b, lag = float(w.get("t0") or 0), float(w.get("t1") or 0), float(w.get("narr_lag") or 0)
+            if w.get("insert") or w.get("pending"):
+                return True                 # a new slide's presenter: the user asked for it there
+            if any(x0 < b - 0.05 and x1 > a + 0.05 for x0, x1 in _user):
+                return True
+            return any(c0 < b - lag - 0.05 and c1 > a - lag + 0.05 for c0, c1 in _filmed)
+
         enforce_avatar_budget(
             out,
             self.data.get("avatar_share") or (host or {}).get("avatar_share") or (host or {}).get("share"),
             float(self.data.get("audio_seconds") or out.get("duration") or 0),
-            intro_disclosure_seconds=disc_seconds)
+            intro_disclosure_seconds=disc_seconds, keep=keep_window)
         with self.lock:
             # (where its narration is: a hidden scene's cuts are moved to quiet moments, see hidden_ranges)
             out["narration_file"] = str(self.dir / "narration.m4a")
