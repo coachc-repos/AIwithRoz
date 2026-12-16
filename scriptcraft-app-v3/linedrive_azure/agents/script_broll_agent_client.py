@@ -8,6 +8,7 @@ This agent analyzes scripts and generates contextual search terms for B-roll vid
 from typing import Dict, Any, List
 from .base_agent_client import BaseAgentClient
 from ..speaking_pace import HEYGEN_WPM
+from .channel_performance import avatar_placement_rule
 
 
 class ScriptBRollAgentClient(BaseAgentClient):
@@ -89,6 +90,9 @@ Focus on extracting:
 - Abstract concepts that need visual metaphors
 
 Target approximately {max_terms} core search terms in the final list, but feel free to provide more if the script warrants it.
+
+{avatar_placement_rule()}
+The first 20 seconds are B-roll or a strong visual, not the HeyGen avatar.
 """
 
         # Create thread and send message
@@ -213,6 +217,7 @@ REQUIREMENTS:
 5. Use proper Markdown table formatting
 6. Focus on actionable, searchable terms
 7. Include variety: products/apps, actions, concepts, UI elements, objects
+8. {avatar_placement_rule()} Do not schedule the HeyGen avatar in the first 20 seconds or on a thumbnail. Those shots are B-roll or a strong visual.
 
 Generate the comprehensive B-roll table:
 """
@@ -303,6 +308,7 @@ REQUIREMENTS:
     KPI counters, flow arrows, checkmarks) so they can be rendered as 2D/3D
     business-graphics clips. Aim for at least one such infographic-friendly row
     for every major point in the script.
+12. {avatar_placement_rule()} The first 20 seconds are B-roll or a strong visual, not the HeyGen avatar. Do not plan the avatar on a thumbnail.
 
 IMPORTANT: 
 - Analyze the script text to find where each term is mentioned

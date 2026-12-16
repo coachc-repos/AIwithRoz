@@ -167,10 +167,24 @@ HOST_LAYOUTS = {
 }
 HOST_CENTER = "center-large"
 # % of runtime (screen time, not slide count) the plan aims to show the presenter.
-# "brief" is the default when the project has no saved share. The other keys
-# keep their percentages, so a share the user already saved still wins.
-HOST_SHARES = {"mine": 0, "brief": 10, "little": 15, "some": 30, "lots": 50}
-HOST_DEFAULT_SHARE = "brief"
+# The numbers live in channel_performance.AVATAR_SHARE_PCT so the cap, the GUI,
+# and the episode field avatar_share share one table. "default" is about 5%
+# when the user has not set avatar_share. A saved key still keeps its percent.
+def _avatar_rules():
+    """channel_performance, loaded from its file so this module does not import the agent package."""
+    mod = sys.modules.get("linedrive_azure.agents.channel_performance")
+    if mod is not None and hasattr(mod, "avatar_share_pct"):
+        return mod
+    path = Path(__file__).resolve().parent / "linedrive_azure" / "agents" / "channel_performance.py"
+    spec = importlib.util.spec_from_file_location("_xv_channel_performance", path)
+    loaded = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(loaded)
+    return loaded
+
+
+_AVATAR = _avatar_rules()
+HOST_SHARES = dict(_AVATAR.AVATAR_SHARE_PCT)
+HOST_DEFAULT_SHARE = _AVATAR.AVATAR_DEFAULT_KEY
 HOST_SECTION_FADE = 0.3          # a placed presenter section fades in and out over this long
 HOST_VIDEO_EXTS = {".mp4", ".mov", ".m4v", ".mkv"}
 HOST_MIN_BYTES = 20 * 1048576    # smaller files are not presenter footage
@@ -5384,6 +5398,150 @@ def save_channel_bookend(kind: str, src: Optional[Path] = None, *, start=0, end=
     return {**rec, "kind": kind, "file": str(video) if video.is_file() else ""}
 
 
+# The channel intro opens with one short HeyGen line, then the existing intro.
+# The line is configurable. The joined file is cached in the channel folder and
+# reused. Real HeyGen output is never invented here: without a clip from the
+# avatar tool, nothing is written.
+INTRO_DISCLOSURE_DEFAULT = "I'm Roz's digital twin."
+INTRO_DISCLOSURE_CLIP = "intro_disclosure.mp4"
+INTRO_WITH_DISCLOSURE = "intro_with_disclosure.mp4"
+INTRO_DISCLOSURE_META = "intro_disclosure.json"
+INTRO_DISCLOSURE_COMMAND = "python3 scriptcraft-app-v3/explainer_video.py make-intro-disclosure"
+INTRO_DISCLOSURE_BUTTON = "Make disclosure intro"
+
+
+def intro_disclosure_line(text=None) -> str:
+    """The spoken disclosure. Blank or missing uses the default."""
+    spoken = " ".join(str(text if text is not None else "").split())
+    return spoken or INTRO_DISCLOSURE_DEFAULT
+
+
+def include_intro_on(value=None) -> bool:
+    """Whether this episode plays the channel intro after the hook. Default on."""
+    if value is None or value == "":
+        return True
+    if isinstance(value, str):
+        return value.strip().lower() not in ("0", "off", "false", "no")
+    return bool(value)
+
+
+def _disclosure_paths(root: Optional[Path] = None) -> "tuple[Path, Path, Path]":
+    folder = channel_root(root)
+    return folder / INTRO_DISCLOSURE_CLIP, folder / INTRO_WITH_DISCLOSURE, folder / INTRO_DISCLOSURE_META
+
+
+def load_disclosure_meta(root: Optional[Path] = None) -> dict:
+    _, _, meta_path = _disclosure_paths(root)
+    try:
+        data = json.loads(meta_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def disclosure_intro_ready(root: Optional[Path] = None, *, line: str = "", template_id: str = "",
+                           intro_stamp: float = 0) -> bool:
+    """True when the joined intro matches this line, template, and base intro."""
+    _, joined, _ = _disclosure_paths(root)
+    meta = load_disclosure_meta(root)
+    if not joined.is_file() or joined.stat().st_size < 1000:
+        return False
+    if line and meta.get("line") != intro_disclosure_line(line):
+        return False
+    if template_id and meta.get("template_id") != template_id:
+        return False
+    if intro_stamp and float(meta.get("intro_stamp") or 0) != float(intro_stamp):
+        return False
+    return True
+
+
+def disclosure_intro_plan(root: Optional[Path] = None, *, line: str = "", template_id: str = "") -> dict:
+    """What is cached, and how to generate it. Does not write a video."""
+    spoken = intro_disclosure_line(line)
+    base = load_channel_bookend("intro", root)
+    ready = disclosure_intro_ready(root, line=spoken, template_id=template_id,
+                                   intro_stamp=float(base.get("stamp") or 0))
+    _, joined, _ = _disclosure_paths(root)
+    return {
+        "line": spoken,
+        "ready": ready,
+        "file": str(joined) if ready else "",
+        "base": base.get("file") or "",
+        "command": INTRO_DISCLOSURE_COMMAND,
+        "button": INTRO_DISCLOSURE_BUTTON,
+        "note": ("" if ready else
+                 "The disclosure clip is not generated yet. Press Make disclosure intro, or run "
+                 + INTRO_DISCLOSURE_COMMAND + " on a machine with the HeyGen key."),
+    }
+
+
+def join_disclosure_intro(disclosure: Path, base: Path, out: Path) -> None:
+    """Put the disclosure clip in front of the channel intro. Both files must already exist."""
+    disclosure, base, out = Path(disclosure), Path(base), Path(out)
+    if not disclosure.is_file():
+        raise FileNotFoundError("The HeyGen disclosure clip is not on disk. Nothing was joined.")
+    if not base.is_file():
+        raise FileNotFoundError("The channel intro is not on disk. Upload it before joining the disclosure.")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    listing = out.with_suffix(".concat.txt")
+    listing.write_text("file '{}'\nfile '{}'\n".format(
+        str(disclosure).replace("'", "'\\''"), str(base).replace("'", "'\\''")), encoding="utf-8")
+    tmp = out.with_suffix(".part.mp4")
+    try:
+        _run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-f", "concat", "-safe", "0",
+              "-i", str(listing), "-c", "copy", str(tmp)])
+        if not tmp.is_file() or tmp.stat().st_size < 1000:
+            raise RuntimeError("ffmpeg did not write the joined intro.")
+        tmp.replace(out)
+    finally:
+        listing.unlink(missing_ok=True)
+        if tmp.is_file():
+            tmp.unlink(missing_ok=True)
+
+
+def make_disclosure_intro(root: Optional[Path] = None, *, speak: Optional[Callable] = None,
+                          render: Optional[Callable] = None, line: str = "", template_id: str = "",
+                          force: bool = False) -> dict:
+    """Build the cached intro: HeyGen disclosure, then the existing intro.
+
+    `speak(text) -> audio path` and `render(audio path) -> mp4 path` are the
+    repo's voice and HeyGen avatar calls. If either is missing, this raises and
+    writes no file. A cache hit returns the existing joined intro without calling them.
+    """
+    spoken = intro_disclosure_line(line)
+    base = load_channel_bookend("intro", root)
+    stamp = float(base.get("stamp") or 0)
+    if disclosure_intro_ready(root, line=spoken, template_id=template_id, intro_stamp=stamp) and not force:
+        _, joined, _ = _disclosure_paths(root)
+        meta = load_disclosure_meta(root)
+        return {"ready": True, "cached": True, "file": str(joined), "line": spoken,
+                "disclosure_seconds": float(meta.get("disclosure_seconds") or 0),
+                "seconds": float(meta.get("seconds") or 0)}
+    if speak is None or render is None:
+        raise RuntimeError("HeyGen is not configured, so the disclosure clip was not generated. "
+                           f"Press {INTRO_DISCLOSURE_BUTTON}, or run {INTRO_DISCLOSURE_COMMAND} "
+                           "where HEYGEN_API_KEY and HEYGEN_TEMPLATE_ID are set.")
+    if not base.get("file"):
+        raise FileNotFoundError("Upload the channel intro before generating the disclosure. No file was written.")
+    audio = Path(speak(spoken))
+    clip = Path(render(audio))
+    if not clip.is_file() or clip.stat().st_size < 1000:
+        raise RuntimeError("HeyGen did not return a disclosure clip. The intro file was left unchanged.")
+    disc, joined, meta_path = _disclosure_paths(root)
+    disc.parent.mkdir(parents=True, exist_ok=True)
+    if clip.resolve() != disc.resolve():
+        shutil.copyfile(clip, disc)
+    join_disclosure_intro(disc, Path(base["file"]), joined)
+    info = probe_video(joined) or {}
+    disc_info = probe_video(disc) or {}
+    rec = {"line": spoken, "template_id": template_id or "", "intro_stamp": stamp,
+           "disclosure_seconds": float(disc_info.get("seconds") or 0),
+           "seconds": float(info.get("seconds") or 0), "made": time.time()}
+    meta_path.write_text(json.dumps(rec), encoding="utf-8")
+    return {"ready": True, "cached": False, "file": str(joined), "line": spoken,
+            "disclosure_seconds": rec["disclosure_seconds"], "seconds": rec["seconds"]}
+
+
 # One proof card is not a stack. Two is the floor both hook ranges can meet.
 MIN_HOOK_CARDS = 2
 _PAYOFF_MARK = re.compile(r"\bpayoff\b", re.I)
@@ -5577,8 +5735,16 @@ def check_hook_opening(slides: list) -> dict:
 
 
 def resolve_bookend(data: Optional[dict], kind: str, root: Optional[Path] = None) -> dict:
-    """Channel asset, a per-project file, or off. Project trim wins when set."""
+    """Channel asset, a per-project file, or off. Project trim wins when set.
+
+    include_intro defaults on. An explicit off leaves the intro out. When the
+    cached disclosure intro exists, the channel intro is that joined file.
+    """
     kind = "end" if kind == "end" else "intro"
+    if kind == "intro" and isinstance(data, dict) and "include_intro" in data \
+            and not include_intro_on(data.get("include_intro")):
+        return {"source": "off", "file": "", "seconds": 0, "start": 0, "end": None, "audio": "clip",
+                "label": "Intro"}
     saved = ((data or {}).get("bookends") or {}).get(kind) or {}
     if not isinstance(saved, dict):
         saved = {}
@@ -5595,6 +5761,12 @@ def resolve_bookend(data: Optional[dict], kind: str, root: Optional[Path] = None
                 "volume": saved.get("volume") or 0,
                 "label": saved.get("label") or ("Intro" if kind == "intro" else "End clip")}
     chan = load_channel_bookend(kind, root)
+    if kind == "intro" and chan.get("file") and disclosure_intro_ready(
+            root, intro_stamp=float(chan.get("stamp") or 0)):
+        _, joined, _ = _disclosure_paths(root)
+        info = probe_video(joined) or {}
+        chan = {**chan, "file": str(joined), "seconds": float(info.get("seconds") or chan.get("seconds") or 0),
+                "start": 0, "end": None, "label": chan.get("label") or "Intro"}
     audio = saved.get("audio") if saved.get("audio") in BOOKEND_AUDIO else chan.get("audio") or "clip"
     # The video's own trim counts only for the channel clip it was made on: a newly uploaded
     # channel clip plays with its own trim in every video.
@@ -8232,10 +8404,11 @@ def attach_clips(project: "Project", items: list, status: Callable, log: Callabl
         raise RuntimeError("; ".join(refused) or "No presenter clips to use")
     if refused and replace and ordered:
         raise RuntimeError("Presenter " + "; ".join(refused))
+    chosen = host_share_key(share, old.get("avatar_share") or old.get("share"))
     host = {"source": source or old.get("source") or "clips", "label": label or old.get("label") or "Presenter clips",
             "parts": sorted(parts, key=lambda x: x["offset"]), "sections": list(old.get("sections") or []),
             "focus": old.get("focus", HOST_FOCUS),
-            "share": host_share_key(share, old.get("share")),
+            "share": chosen, "avatar_share": chosen,
             "planned": bool(old.get("planned")) and not replace,
             "refused": refused, "notes": notes, "created": time.time()}
     _host_preview(project, host, status)
@@ -8381,8 +8554,9 @@ def host_segments(host: dict, originals: bool = False) -> list:
 def planned_host(share: Optional[str] = None) -> dict:
     """A HeyGen presenter with no clips yet: the plan and the user place it,
     then clips are made for only those stretches of the narration."""
+    chosen = host_share_key(share)
     return {"source": "heygen", "label": "HeyGen presenter", "planned": True, "parts": [], "sections": [],
-            "focus": HOST_FOCUS, "share": host_share_key(share),
+            "focus": HOST_FOCUS, "share": chosen, "avatar_share": chosen,
             "refused": [], "notes": [], "created": time.time()}
 
 
@@ -11039,21 +11213,76 @@ def _plan_block(project: "Project", extra: str = "") -> dict:
 
 
 def host_share_key(share: Optional[str] = None, saved: Optional[str] = None) -> str:
-    """Which HOST_SHARES key to plan with.
+    """Which avatar_share key to plan with.
 
     An explicit choice wins, then a share already saved on the project, then
-    HOST_DEFAULT_SHARE (about 10% of runtime). An unknown value is not a choice.
+    "default" (about 5% of runtime). An unknown value is not a choice.
+    Values are default, 10, 15, 20, and so on. Older keys (brief, little, some,
+    lots, mine) still resolve.
     """
-    if share in HOST_SHARES:
-        return share
-    if saved in HOST_SHARES:
-        return saved
-    return HOST_DEFAULT_SHARE
+    return _avatar_rules().avatar_share_key(share, saved)
 
 
 def host_share_pct(share: Optional[str] = None, saved: Optional[str] = None) -> int:
     """Target presenter screen time, as a percent of runtime."""
-    return HOST_SHARES[host_share_key(share, saved)]
+    return _avatar_rules().avatar_share_pct(share, saved)
+
+
+def _avatar_choice(host: Optional[dict]) -> str:
+    """The episode's avatar_share, then the older share key."""
+    host = host or {}
+    return host.get("avatar_share") or host.get("share") or ""
+
+
+def enforce_avatar_budget(compiled: dict, share, duration: float, intro_disclosure_seconds: float = 0) -> dict:
+    """Drop HeyGen avatar time in the first 20 seconds and past the share cap.
+
+    User-placed sections are included. A share of 0 ("only where I put it")
+    still clears the first 20 seconds and does not apply a percent cap.
+    Slides that no longer overlap a window lose data-host so the frame is not
+    left open with no footage.
+    """
+    if not compiled:
+        return compiled
+    rules = _avatar_rules()
+    pct = rules.avatar_share_pct(share)
+    compiled["host_windows"] = rules.cap_avatar_windows(
+        compiled.get("host_windows"), duration, pct, intro_disclosure_seconds=intro_disclosure_seconds)
+    compiled["host_sections"] = rules.cap_avatar_windows(
+        compiled.get("host_sections"), duration, pct, intro_disclosure_seconds=intro_disclosure_seconds)
+    windows = compiled["host_windows"]
+    html = compiled.get("html") or ""
+    for slide in compiled.get("slides") or []:
+        if not slide.get("host"):
+            continue
+        try:
+            t0, t1 = float(slide.get("t0") or 0), float(slide.get("t1") or 0)
+        except (TypeError, ValueError):
+            continue
+        if any(float(w.get("t0") or 0) < t1 - 0.05 and float(w.get("t1") or 0) > t0 + 0.05 for w in windows):
+            continue
+        slide["host"] = ""
+        slide["frame"] = ""
+        if slide.get("sections"):
+            slide["sections"] = [s for s in slide["sections"] if any(
+                float(w.get("t0") or 0) < float(s.get("t1") or 0) - 0.05
+                and float(w.get("t1") or 0) > float(s.get("t0") or 0) + 0.05 for w in windows)]
+        html = _strip_slide_host(html, str(slide.get("id") or ""))
+    compiled["html"] = html
+    return compiled
+
+
+def _strip_slide_host(html: str, sid: str) -> str:
+    """Take data-host (and a corner device) off one slide."""
+    if not sid:
+        return html or ""
+    pat = re.compile(r'(<section\b[^>]*\bid="' + re.escape(sid) + r'"[^>]*)>')
+    match = pat.search(html or "")
+    if not match:
+        return html or ""
+    tag = re.sub(r'\sdata-host="[^"]*"', "", match.group(1))
+    tag = re.sub(r'\sdata-frame="[^"]*"', "", tag)
+    return (html or "")[:match.start()] + tag + ">" + (html or "")[match.end():]
 
 
 def split_layout(key: Optional[str]) -> "tuple[str, str]":
@@ -11465,17 +11694,25 @@ def write_look_samples(folder: Path) -> list:
 def _host_guide(host: Optional[dict]) -> str:
     if not host:
         return "- host: none on every slide (no presenter video)."
-    pct = host_share_pct(host.get("share"))
+    pct = host_share_pct(_avatar_choice(host))
+    hold = int(_avatar_rules().AVATAR_HOLD_SECONDS)
     if not pct:
         return ("- host: none on every slide. The user places the presenter themselves (PRESENTER SECTIONS in a "
-                "slide's brief); keep those areas clear.")
-    return (f"- host: the presenter is on screen for about {pct}% of the runtime. "
-            "That figure is screen time, and it is the budget. Spend it where the host talks "
-            "to the viewer, in this order, and drop later items before going much past "
-            f"{pct}%: the opening line, a chapter's first beat after its chapter card, opinions and asides, "
-            "direct \"you\" moments, the call to action and the sign-off. full for short direct-address beats "
-            "(4 to 10 s); left or right when one simple graphic supports what the host says; pip only now and then "
-            "over a regular slide. Never on scenes, chapter cards or the asset slide. none for every other slide.")
+                f"slide's brief); keep those areas clear. Never in the first {hold} seconds, and never on the "
+                "opening line. The opening is the concrete example with Roz's narration. A short verdict after "
+                "that hook is allowed when she places it, and it counts inside her share. Real filmed footage "
+                "of Roz is optional. Do not ask for it, and do not warn if none was filmed.")
+    return (f"- host: the HeyGen avatar is on screen for about {pct}% of the runtime or less. "
+            "That figure is screen time, and it is the cap. The first "
+            f"{hold} seconds are the concrete example (a headline, a screenshot, or a scene) with Roz's "
+            "narration, and the avatar stays off the opening line. After that hook, spend the cap on short "
+            f"moments, including her short verdict, and drop earlier items before going past {pct}%. "
+            "The verdict counts inside the cap. It is not extra time. Real filmed footage of Roz is optional. "
+            "Do not ask for it, and do not warn if none was filmed. Never put the avatar on a thumbnail. "
+            "full for short direct-address beats (4 to 10 s) after that hold; left or right when one simple "
+            "graphic supports what the host says; pip only now and then over a regular slide. Never on the "
+            "hook, scenes, chapter cards, thumbnails, or the asset slide. none for every other slide. "
+            "The sign-off does not get the avatar.")
 
 
 def _plan_task(duration: float, counts: dict, host: Optional[dict] = None,
@@ -11876,6 +12113,10 @@ class Project:
         windows = framed_windows([w for w in compiled["host_windows"] if not w.get("pending")])
         if not host:      # only new slides have a presenter: only their windows
             windows = [w for w in windows if w.get("insert")]
+        else:
+            windows = _avatar_rules().cap_avatar_windows(
+                windows, float(compiled.get("duration") or compiled.get("end") or 0),
+                host_share_pct(_avatar_choice(host)))
         # New slides' presenter clips, each on its own stretch of the made-up clock.
         extra = [{"file": x["file"], "src": 0.0, "t0": x["base"], "t1": round(x["base"] + x["seconds"], 4),
                   "w": x["w"], "h": x["h"]} for x in ins]
@@ -11958,6 +12199,8 @@ class Project:
                           comprehension_on(None, self.data.get("comprehension", True)),
                           self.data.get("slide_fx") or {}, self.data.get("gap_fx") or {},
                           books, end_card_key, media_key, article_key, self.data.get("host_picks") or {},
+                          self.data.get("avatar_share") or (host or {}).get("avatar_share") or (host or {}).get("share"),
+                          self.data.get("include_intro", True),
                           inserts_of(self.data), spot_key, bool(self.data.get("subscribe_off")),
                           self.data.get("credibility") or {}, chan_books, glass_on(self.data),
                           __import__("explainer_broll").cache_key(self.data), "no-chapter-labels-2"],
@@ -12038,6 +12281,16 @@ class Project:
         out["broll"] = [r for r in _xb.rows(self.data, out.get("slides") or [], self.dir) if r["slide"] not in taken]
         out["sfx_off"] = [{"id": m["id"], "t0": round(float(m.get("t0") or 0), 3), "t1": round(float(m.get("t1") or 0), 3)}
                           for m in out.get("slides") or [] if m.get("id") in quiet]
+        # HeyGen avatar: out of the first 20 seconds, and within avatar_share (default about 5%).
+        # The intro disclosure is a bookend and is not part of that share.
+        disc_seconds = 0.0
+        if include_intro_on(self.data.get("include_intro", True)):
+            disc_seconds = float(load_disclosure_meta().get("disclosure_seconds") or 0)
+        enforce_avatar_budget(
+            out,
+            self.data.get("avatar_share") or (host or {}).get("avatar_share") or (host or {}).get("share"),
+            float(self.data.get("audio_seconds") or out.get("duration") or 0),
+            intro_disclosure_seconds=disc_seconds)
         with self.lock:
             # (where its narration is: a hidden scene's cuts are moved to quiet moments, see hidden_ranges)
             out["narration_file"] = str(self.dir / "narration.m4a")
@@ -14690,7 +14943,23 @@ def _cli(argv: list) -> int:
     rc.add_argument("--chrome", required=True)
     rc.add_argument("--headless-new", action="store_true")
     rc.add_argument("--host", default="")
+    mk = sub.add_parser("make-intro-disclosure")
+    mk.add_argument("--line", default="", help="Spoken disclosure. Default: I'm Roz's digital twin.")
+    mk.add_argument("--force", action="store_true")
     a = ap.parse_args(argv)
+    if a.cmd == "make-intro-disclosure":
+        key = os.environ.get("HEYGEN_API_KEY", "").strip()
+        template = os.environ.get("HEYGEN_TEMPLATE_ID", "").strip()
+        if not key or not template:
+            print("HeyGen is not configured here, so no intro file was written.")
+            print(f"In the explainer, on the Intro row, press “{INTRO_DISCLOSURE_BUTTON}”.")
+            print("Or on a machine that has the keys:")
+            print(f"  HEYGEN_API_KEY=... HEYGEN_TEMPLATE_ID=... ELEVENLABS_API_KEY=... {INTRO_DISCLOSURE_COMMAND}")
+            return 2
+        import web_gui
+        result = web_gui.generate_intro_disclosure(line=a.line, force=a.force)
+        print(result.get("message") or result.get("file") or "Disclosure intro is ready.")
+        return 0 if result.get("ready") else 2
     host = json.loads(Path(a.host).read_text(encoding="utf-8")) if a.host else None
     asyncio.run(_render_chunk_async(Path(a.page), a.f0, a.f1, a.scale, Path(a.out), a.crf,
                                     a.chrome, a.headless_new, host))

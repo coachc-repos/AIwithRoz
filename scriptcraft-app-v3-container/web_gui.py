@@ -5472,7 +5472,8 @@ _PACKAGE_FIELDS = ("title", "title_b", "angle", "thumbnail", "claim", "opposing"
                    "existing", "why_beat_median", "distinctive", "gap", "provocative", "edge", "trend_evidence",
                    "reach", "who_for", "stakes")
 _SCORE_FIELDS = ("scores", "score", "reasons", "kind", "roz_take", "same_take", "title_issues", "verified",
-                 "verify_note", "sharpened_from", "top_videos", "below_cutoff")
+                 "verify_note", "sharpened_from", "top_videos", "below_cutoff", "deprioritized",
+                 "title_ending_notes")
 
 
 def _idea_package_text(i: dict) -> str:
@@ -5963,7 +5964,12 @@ def _score_idea_batch(ideas: list, topic: str = "", mode: str = "auto", fix: boo
     except Exception as e:  # noqa: BLE001 - the ideas still come back
         logger.warning(f"⚠️ Idea scoring skipped: {str(e)[:200]}")
         return unscored(f"Scoring skipped: {str(e)[:160]}", True)
-    out, report = _cp.apply_scores(ideas, reply, fix=fix, cfg=cfg)
+    recent_titles = []
+    for _batch in _load_idea_history():
+        for _idea in (_batch.get("ideas") or []) if isinstance(_batch, dict) else []:
+            if isinstance(_idea, dict) and (_idea.get("title") or "").strip():
+                recent_titles.append(_idea["title"])
+    out, report = _cp.apply_scores(ideas, reply, fix=fix, cfg=cfg, recent_titles=recent_titles)
     for idea in out:                            # what the YouTube search found, for the card
         old = idea.get("sharpened_from") or idea.get("title")
         k = next((n for n, x in enumerate(ideas) if x.get("title") == old), None)
@@ -12285,6 +12291,63 @@ def _cut_audio(path: Path, start: float, end: float, out: Path) -> None:
         raise RuntimeError(f"ffmpeg could not cut {out.name}: {(r.stderr or '').strip()[:200]}")
 
 
+def generate_intro_disclosure(line: str = "", force: bool = False) -> dict:
+    """Make the cached channel intro: one HeyGen disclosure line, then the existing intro.
+
+    With no HeyGen key or template, writes nothing and says which button or command to run.
+    """
+    spoken = _xv.intro_disclosure_line(line)
+    key = _heygen_key()
+    settings = _load_scriptcraft_settings()
+    template = (settings.get("heygen_audio_template_id") or os.environ.get("HEYGEN_TEMPLATE_ID") or "").strip()
+    eleven = _eleven_key()
+    voice = (settings.get("heygen_voice_id") or os.environ.get("ELEVENLABS_VOICE_ID")
+             or os.environ.get("HEYGEN_VOICE_ID") or "").strip()
+    plan = _xv.disclosure_intro_plan(line=spoken, template_id=template)
+    if not key or not template or not eleven or not voice:
+        return {"ready": False, "wrote": False, "needs_key": not bool(key), "needs_template": not bool(template),
+                "needs_voice": not bool(eleven and voice), "line": spoken,
+                "command": _xv.INTRO_DISCLOSURE_COMMAND, "button": _xv.INTRO_DISCLOSURE_BUTTON,
+                "message": plan["note"]}
+    import tempfile
+    work = Path(tempfile.mkdtemp(prefix="intro-disclosure-"))
+
+    def speak(text: str) -> Path:
+        audio, _rid = _eleven_tts_part(eleven, voice, "eleven_multilingual_v2", text, [])
+        path = work / "line.mp3"
+        path.write_bytes(audio)
+        return path
+
+    def render(audio: Path) -> Path:
+        out = work / "line.mp4"
+        clips = [{"audio": Path(audio), "video": out, "title": "Intro disclosure", "label": "disclosure"}]
+        avatar = _heygen_template_avatar(key, template)
+        _hg_render_clips(key, avatar, "1080p", clips, lambda *a, **k: None, threading.Event())
+        if clips[0].get("status") != "done" or not out.is_file():
+            raise RuntimeError(clips[0].get("error") or "HeyGen did not finish the disclosure clip.")
+        return out
+
+    try:
+        made = _xv.make_disclosure_intro(speak=speak, render=render, line=spoken,
+                                         template_id=template, force=force)
+    except Exception as e:
+        return {"ready": False, "wrote": False, "line": spoken, "command": _xv.INTRO_DISCLOSURE_COMMAND,
+                "button": _xv.INTRO_DISCLOSURE_BUTTON, "message": str(e)[:300]}
+    made["wrote"] = not made.get("cached")
+    made["message"] = "Disclosure intro is ready." if made.get("ready") else "Disclosure intro was not written."
+    made["command"] = _xv.INTRO_DISCLOSURE_COMMAND
+    made["button"] = _xv.INTRO_DISCLOSURE_BUTTON
+    return made
+
+
+@app.route("/api/explainer/intro-disclosure", methods=["POST"])
+def explainer_intro_disclosure():
+    """Generate the disclosure intro once. Without a HeyGen key, writes no file."""
+    data = request.get_json(silent=True) or {}
+    result = generate_intro_disclosure(line=data.get("line") or "", force=bool(data.get("force")))
+    return jsonify({"success": bool(result.get("ready")), **result}), (200 if result.get("ready") else 400)
+
+
 def _hg_render_clips(key: str, avatar: dict, resolution: str, clips: list, status: Callable, cancel) -> None:
     """Have the template's avatar speak each clip's MP3: every MP3 is
     uploaded before any render starts (a failed upload costs no credits),
@@ -12740,6 +12803,8 @@ def _xv_state(p) -> dict:
         "gap_fx": _xv.normalize_gaps(d.get("gap_fx")),
         "slide_fx": {k: _xv.slide_fx_key(v) for k, v in (d.get("slide_fx") or {}).items()
                      if _xv.slide_fx_key(v) != "auto"},
+        "include_intro": _xv.include_intro_on(d.get("include_intro", True)),
+        "intro_disclosure": _xv.disclosure_intro_plan(line=d.get("intro_disclosure_line") or ""),
         "bookends": {
             "intro": _xv_public_bookend(p, "intro"),
             "end": _xv_public_bookend(p, "end"),
@@ -12752,7 +12817,9 @@ def _xv_state(p) -> dict:
     if host:
         out["host"] = {
             "source": host.get("source"), "label": host.get("label"), "focus": host.get("focus"),
-            "share": host.get("share"), "created": host.get("created"),
+            "share": host.get("avatar_share") or host.get("share"),
+            "avatar_share": host.get("avatar_share") or host.get("share") or "default",
+            "created": host.get("created"),
             "planned": bool(host.get("planned")),
             "proxy": host.get("proxy") if (p.dir / (host.get("proxy") or "-")).is_file() else "",
             "still": "host/still.jpg" if (p.dir / "host" / "still.jpg").is_file() else "",
@@ -12961,7 +13028,7 @@ def explainer_start():
                           if x["id"] == data["presenter"]), None)
         if presenter is None:
             return jsonify({"success": False, "error": "That presenter video is no longer in the script folder."}), 400
-    share = _xv.host_share_key(data.get("share"))
+    share = _xv.host_share_key(data.get("avatar_share") or data.get("share"))
     visual_style = _xv.visual_style_key(data.get("visual_style"))
     transition_mode = _xv.transition_mode_key(data.get("transition_mode"))
     # (The setup picker starts on the 3D Model world and always sends its value: FILM_LOOK_NEW. A
@@ -12983,6 +13050,8 @@ def explainer_start():
                         model=_xv.MODEL, status="running",
                         visual_style=visual_style, transition_mode=transition_mode,
                         film_look=film_look, comprehension=comprehension,
+                        avatar_share=share,
+                        include_intro=_xv.include_intro_on(data.get("include_intro", True)),
                         credibility={"on": cred_on, "text": cred_text})
     if planned:
         project.data["host"] = _xv.planned_host(share)
@@ -16062,7 +16131,7 @@ def explainer_host(pid):
             return jsonify({"success": False, "error": "Unknown picture style."}), 400
         if "film_look" in data and data.get("film_look") not in _xv.FILM_LOOKS:
             return jsonify({"success": False, "error": "Unknown look."}), 400
-        if not any(k in data for k in ("focus", "share", "remove", "source")):
+        if not any(k in data for k in ("focus", "share", "avatar_share", "include_intro", "remove", "source")):
             with p.lock:
                 if "visual_style" in data:
                     p.data["visual_style"] = data["visual_style"]
@@ -16070,7 +16139,14 @@ def explainer_host(pid):
                     p.data["film_look"] = data["film_look"]
             p.save()
             return jsonify({"success": True, **_xv_state(p)})
-    if "focus" in data or "share" in data:
+    if "include_intro" in data and not any(k in data for k in ("focus", "share", "avatar_share", "remove", "source", "rescan")):
+        with p.lock:
+            p.data["include_intro"] = _xv.include_intro_on(data.get("include_intro"))
+            if data.get("disclosure_line"):
+                p.data["intro_disclosure_line"] = _xv.intro_disclosure_line(data.get("disclosure_line"))
+        p.save()
+        return jsonify({"success": True, **_xv_state(p)})
+    if "focus" in data or "share" in data or "avatar_share" in data:
         if not host:
             return jsonify({"success": False, "error": "This video has no presenter yet."}), 400
         with p.lock:
@@ -16079,8 +16155,10 @@ def explainer_host(pid):
                     host["focus"] = round(min(0.9, max(0.1, float(data["focus"]))), 3)
                 except (TypeError, ValueError):
                     return jsonify({"success": False, "error": "Framing must be a number."}), 400
-            if data.get("share") in _xv.HOST_SHARES:
-                host["share"] = data["share"]
+            chosen = data.get("avatar_share") or data.get("share")
+            if chosen in _xv.HOST_SHARES:
+                host["share"] = chosen
+                host["avatar_share"] = chosen
         p.save()
         return jsonify({"success": True, **_xv_state(p)})
     if data.get("rescan"):
@@ -16121,7 +16199,8 @@ def explainer_host(pid):
             if host:
                 host["planned"] = True
             else:
-                p.data["host"] = _xv.planned_host(data.get("share_new"))
+                p.data["host"] = _xv.planned_host(data.get("avatar_share") or data.get("share_new"))
+                p.data["avatar_share"] = (p.data["host"] or {}).get("avatar_share") or p.data.get("avatar_share")
         p.save()
         if not (p.dir / "host" / "still.jpg").is_file():
             _xv_avatar_still(p)
@@ -16130,7 +16209,8 @@ def explainer_host(pid):
     source = next((x for x in _xv_presenters(title, [p.data.get("audio_seconds") or 0]) if x["id"] == source_id), None)
     if source is None:
         return jsonify({"success": False, "error": "That presenter video is no longer in the script folder."}), 400
-    share = _xv.host_share_key(data.get("share_new"), (host or {}).get("share"))
+    share = _xv.host_share_key(data.get("avatar_share") or data.get("share_new"),
+                               (host or {}).get("avatar_share") or (host or {}).get("share"))
     root = _get_run_output_dir(title, create=False)
 
     def job(proj, cancel, status):
@@ -20230,6 +20310,22 @@ def youtube_publish():
         if "contains_synthetic_media" in overrides:
             meta.contains_synthetic_media = bool(
                 overrides["contains_synthetic_media"])
+        # Default is on. A realistic AI image of a real person cannot turn it off.
+        thumb_note = " ".join(str(data.get(k) or "") for k in ("thumbnail_note", "thumbnail_prompt"))
+        try:
+            from linedrive_azure.agents.channel_performance import thumbnail_real_person_flags
+            forced = bool(data.get("thumbnail_needs_disclosure")) or bool(thumbnail_real_person_flags(thumb_note))
+        except Exception:
+            forced = bool(data.get("thumbnail_needs_disclosure"))
+        _thumb_for_flag = (data.get("thumbnail_path") or "").strip()
+        side = Path(_thumb_for_flag).with_suffix(".disclosure.json") if _thumb_for_flag else None
+        if side is not None and side.is_file():
+            try:
+                forced = forced or bool(json.loads(side.read_text(encoding="utf-8")).get("needs_ai_disclosure"))
+            except Exception:
+                forced = True
+        if forced:
+            meta.contains_synthetic_media = True
         if overrides.get("default_language"):
             meta.default_language = str(overrides["default_language"])
         if overrides.get("default_audio_language"):

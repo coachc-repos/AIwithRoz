@@ -137,7 +137,9 @@ class YouTubeMetadata:
     privacy_status: str = "private"
     hashtags: List[str] = field(default_factory=list)
     # Newer YouTube API fields
-    contains_synthetic_media: bool = False  # "Altered content" disclosure
+    contains_synthetic_media: bool = True  # "Altered content" disclosure. On by default:
+    # the channel's HeyGen avatar and generated images are AI. A realistic AI
+    # image of a real person, if one is used anyway, also requires this flag.
     default_language: str = "en-US"          # snippet metadata language
     default_audio_language: str = "en-US"    # spoken-audio language
     recording_date: Optional[str] = None     # ISO-8601 e.g. 2026-05-14T00:00:00Z

@@ -207,6 +207,8 @@ def title_rules(cfg: Optional[dict] = None) -> str:
     if t.get("tutorial_rule"):
         lines.append(f"- {t['tutorial_rule']}")
     lines.append("- Promise only what the video pays off in its first minute: no exaggeration it cannot back up.")
+    lines.append("- Do not reuse an ending a recent title already used. \"Here is Why\" is one of those endings. "
+                 "The browse winner \"Musk Will Win the AI Race - Here is Why\" is history, not a pattern to copy.")
     return "\n".join(lines)
 
 
@@ -219,12 +221,14 @@ def title_guidance() -> str:
         "TITLE GUIDANCE (advisory only. Christian chooses the title himself. "
         "Do not drop, reject, sharpen, or block an idea because of this guidance): "
         "prefer a specific product, event, person, or genre over a category; "
-        "keep a title under about 60 characters; a thumbnail has at most two labeled items."
+        "keep a title under about 60 characters; a thumbnail has at most two labeled items. "
+        "A repeated title ending (such as \"Here is Why\" against a recent title) is advisory only. "
+        "Do not replace the title the user chose."
     )
 
 
 # Verbatim pre-final check from the 2026-12-10 script comparison. Do not paraphrase.
-DRAFT_SCORE_CHECKLIST = """SCORE THE DRAFT (pass = 10 of 12, and items 1, 2, 9 must pass)
+DRAFT_SCORE_CHECKLIST = """SCORE THE DRAFT (pass = 10 of 12, and items 1, 2, 9, and 13 must pass)
 1. [ ] A paradox or contradiction with a real number or name in the first 2 sentences.
 2. [ ] A person or "you" scene, or a primary-source clip, starts before 0:20 (about word 55).
 3. [ ] The one question the video answers is spoken by 0:30.
@@ -237,6 +241,7 @@ DRAFT_SCORE_CHECKLIST = """SCORE THE DRAFT (pass = 10 of 12, and items 1, 2, 9 m
 10. [ ] The story's ending says where it lands in one sentence, specific and falsifiable, in the Host's own first-person words, and is never called a verdict (predictions: confidence level plus check-back date).
 11. [ ] The ending is a callback plus a pick-a-side question; no boilerplate outro; total outro of 15 seconds or less.
 12. [ ] No slogan or motif used more than 3 times; no reassurance line that undercuts the thesis.
+13. [ ] The script is one story, not a list of topics. The ending is a callback that returns to the hook. No boilerplate outro.
 Report the score and fix every failed item before handing off."""
 
 # Spoken outro that 5 of 6 videos repeated. Writers must not generate it.
@@ -362,7 +367,7 @@ def retention_rules_body(teaching: bool = False) -> str:
     """
     if teaching:
         close = (
-            "ENDING: the last 30 seconds are a callback to the opening image (go back to the same person, number, or example and say what is now known about it, as a plain fact, not a cute line) plus the one question "
+            "ENDING: the last 30 seconds are a callback that returns to the hook (go back to the same person, number, or example the hook opened on and say what is now known about it, as a plain fact, not a cute line) plus the one question "
             "asking which item the viewer would try, or their guess, with two named options. "
             "Ask them to post that answer. Do not ask them to pick a winner. "
             "Do not write a subscribe speech, a homework block, or a cheat sheet after that question. "
@@ -374,7 +379,7 @@ def retention_rules_body(teaching: bool = False) -> str:
         )
     else:
         close = (
-            "ENDING: the last 30 seconds are a callback to the opening image (go back to the same person, number, or example and say what is now known about it, as a plain fact, not a cute line), how the story ends in one plain first-person sentence (where things stand and what the Host thinks of it, never named a verdict), "
+            "ENDING: the last 30 seconds are a callback that returns to the hook (go back to the same person, number, or example the hook opened on and say what is now known about it, as a plain fact, not a cute line), how the story ends in one plain first-person sentence (where things stand and what the Host thinks of it, never named a verdict), "
             "and a pick-a-side question with two named options "
             '("Would you have taken the deal, or walked? Tell me which and why."). '
             "On a teaching episode the question is which item they would try, not a winner. "
@@ -422,7 +427,7 @@ def retention_rules_body(teaching: bool = False) -> str:
         "",
         DENSITY_RULES,
         "",
-        "SPINE: one question, told as a story, not a list of what is coming. "
+        "SPINE: one question, told as ONE story, not a list of topics or a list of what is coming. "
         "Write it as QUESTION: the line a viewer would ask out loud. "
         "Shape: setup, one surprising turn, escalation, one counter-case at 60 to 70 percent, how it ends, "
         "then a callback to the opening image. "
@@ -484,6 +489,14 @@ def retention_rules_body(teaching: bool = False) -> str:
         "This template is required for a predictions episode.",
         "",
         close,
+        "",
+        channel_promise_rule(),
+        "",
+        deprioritize_rule(),
+        "",
+        money_advice_rule(),
+        "",
+        one_story_rule(),
         "",
         "NEWS EXPLAINER, when the episode is a news story: the first 30 seconds are the event in one sentence plus the "
         "surprising consequence. Then one concrete scene that carries the story, planted once. Then what is actually "
@@ -710,7 +723,8 @@ def ideas_block(mode: str = "auto", cfg: Optional[dict] = None) -> str:
     c = cfg or load()
     f = c["formats"]
     t = c["titles"]
-    out = ["WHAT HAS ACTUALLY PERFORMED ON THIS CHANNEL:", data_lines(c), "",
+    out = [channel_promise_rule(), deprioritize_rule(), "",
+           "WHAT HAS ACTUALLY PERFORMED ON THIS CHANNEL:", data_lines(c), "",
            "EVERY idea must be DISTINCTIVE and PROVOCATIVE, and backed by that data. After you answer, the app "
            "searches YouTube for each idea's title and topic, checks every source link, and scores each idea 0 to 5 "
            "on these five; an idea under the cutoff is dropped:", _dim_lines(c), "",
@@ -815,7 +829,7 @@ def score_system(fix: bool = True, cfg: Optional[dict] = None) -> str:
         "no source, scores low. Never assume a source exists.",
         "- kind: what the idea is. report_breakdown = a named report or study; tutorial = the viewer learns a task; "
         "skills_series = an \"AI Skills for ...\" episode; recurring = a recurring format such as \"5 Moves Elon Made This Week\".",
-        "", truth_rules(c), "", title_rules(c),
+        "", truth_rules(c), "", deprioritize_rule(), "", title_rules(c),
     ]
     if fix:
         rules += [
@@ -871,7 +885,8 @@ def links_ok(idea: dict) -> bool:
     return any((s.get("status") in ("ok", "blocked")) for s in idea.get("sources") or [])
 
 
-def apply_scores(ideas: list, reply: dict, fix: bool = True, cfg: Optional[dict] = None) -> tuple:
+def apply_scores(ideas: list, reply: dict, fix: bool = True, cfg: Optional[dict] = None,
+                 recent_titles: Optional[list] = None) -> tuple:
     """(ideas, report). Each idea gets "scores" (five 0-5), "reasons", "score" (0-100), "kind",
     "roz_take", "same_take", "title_issues" and "verified" (False = "unverified": it never goes
     to scripting); a sharpened one keeps "sharpened_from" (its old title A). With fix, ideas
@@ -891,6 +906,7 @@ def apply_scores(ideas: list, reply: dict, fix: bool = True, cfg: Optional[dict]
         r = by_index.get(i)
         if not r:
             idea["title_issues"] = title_problems(idea.get("title", ""), c)
+            idea["title_ending_notes"] = title_ending_notes(idea.get("title", ""), recent_titles)
             idea["verified"] = False
             idea["verify_note"] = "not scored"
             out.append(idea)
@@ -915,6 +931,7 @@ def apply_scores(ideas: list, reply: dict, fix: bool = True, cfg: Optional[dict]
         idea["roz_take"] = " ".join(str(r.get("roz_take") or "").split())[:300]
         idea["same_take"] = max(0, int(_num(r.get("same_take"), 0)))
         idea["title_issues"] = title_problems(idea["title"], c)
+        idea["title_ending_notes"] = title_ending_notes(idea.get("title", ""), recent_titles)
         ok_links = links_ok(idea)
         idea["verified"] = ok_links and sc["verifiability"] >= mins["verifiability"]
         idea["verify_note"] = ("" if idea["verified"] else
@@ -923,6 +940,11 @@ def apply_scores(ideas: list, reply: dict, fix: bool = True, cfg: Optional[dict]
         below = (idea["score"] < cut or sc["tension"] < mins["tension"]
                  or sc["distinctiveness"] < mins["distinctiveness"]
                  or (idea["same_take"] >= same_max and not sharpened))
+        why_down = idea_depriority_reason(idea)
+        if why_down:
+            # Rank it behind the others. Do not drop it only for being a promo or a lifestyle how-to.
+            idea["deprioritized"] = why_down
+            idea["score"] = max(0, idea["score"] - DEPRIORITY_POINTS)
         if fix and (action == "reject" or below):
             idea["below_cutoff"] = True
             dropped.append(idea)
@@ -1278,3 +1300,438 @@ def feedback_run(score_titles: Optional[Callable[[list], dict]] = None, cfg: Opt
 
 def last_report() -> dict:
     return _load_state().get("report") or {}
+
+
+# ---- avatar share, title endings, money advice, thumbnail variety ----------
+# One place for the four channel rules added after the v2 script rules. Callers
+# (the explainer, the idea scorer, thumbnail generation, upload details) use
+# these functions. They do not keep a second copy of the rules.
+
+AVATAR_DEFAULT_PCT = 5
+AVATAR_HOLD_SECONDS = 20.0
+AVATAR_DEFAULT_KEY = "default"
+# Percent of runtime. "default" is the minimum (about 5%). A number is a user
+# override. The older explainer keys (brief, little, some, lots, mine) still
+# resolve, so a share already saved on a project keeps its percent.
+AVATAR_SHARE_PCT = {
+    "default": AVATAR_DEFAULT_PCT,
+    "mine": 0,
+    "brief": 10, "10": 10,
+    "little": 15, "15": 15,
+    "20": 20,
+    "25": 25,
+    "some": 30, "30": 30,
+    "40": 40,
+    "lots": 50, "50": 50,
+}
+# Steps the episode control offers, in order. "mine" is "only where I put it".
+AVATAR_SHARE_CHOICES = ("default", "mine", "10", "15", "20", "25", "30", "40", "50")
+
+DEPRIORITY_POINTS = 15
+
+# Last words that count as a title ending. Short function words stay, so
+# "Here is Why" stays three words and can match another title's ending.
+_TITLE_ENDING_WORDS = 3
+
+_MONEY_ADVICE_RE = re.compile(
+    r"\bcheck your fund\b"
+    r"|\binvest in\b"
+    r"|\byour portfolio\b"
+    r"|\bbuy\b"
+    r"|\bsell\b",
+    re.I,
+)
+
+_PROMO_RE = re.compile(r"\bgrok bot\b|\bproduct promo\b", re.I)
+_LIFESTYLE_RE = re.compile(
+    r"\b(?:morning routine|daily routine|night routine|lifestyle how-?to|life hack)\b",
+    re.I,
+)
+
+# Named people a thumbnail must not render as a realistic AI face. Roz's own
+# supplied photos are not in this list.
+_REAL_PERSON_RE = re.compile(
+    r"\b(?:elon(?:\s+musk)?|musk|sam altman|altman|mark zuckerberg|zuckerberg|"
+    r"jensen huang|donald trump|joe biden|tim cook|satya nadella|sundar pichai|"
+    r"demis hassabis|dario amodei)\b"
+    r"|\b(?:photorealistic|realistic)\b[^.]{0,40}\b(?:portrait|photo|face|likeness|image)\b"
+    r"|\b(?:portrait|photo|face|likeness)\b[^.]{0,40}\b(?:photorealistic|realistic)\b",
+    re.I,
+)
+
+THUMBNAIL_LAYOUTS = ("big_number", "headline_text", "mystery_scene", "comparison")
+THUMBNAIL_COLOR_SCHEMES = (
+    {"id": "navy_gold", "background": "deep navy, darker at the edges, with one gold highlight. Not a crimson-red field."},
+    {"id": "teal_charcoal", "background": "charcoal with a teal rim light. Not a crimson-red field."},
+    {"id": "blue_amber", "background": "a blue and amber split. Not an all-red field."},
+    {"id": "forest_cream", "background": "forest green fading into warm cream. Not a crimson-red field."},
+    {"id": "violet_white", "background": "violet dusk with white type. Not a crimson-red field."},
+)
+
+
+def channel_promise_rule() -> str:
+    """The one promise for the idea generator and every script prompt."""
+    return ("CHANNEL PROMISE: AI news for people outside tech, from two software insiders. "
+            "Every idea and every script serves that promise.")
+
+
+def deprioritize_rule() -> str:
+    """Product promos and lifestyle how-tos rank behind a news story."""
+    return ("DEPRIORITIZE product promos (for example Grok Bot) and lifestyle how-tos "
+            "(a routine, a habit, or a life hack with no news stake). They can be a fact inside a news story. "
+            "They are not the episode, and they score behind a news story with a stake for someone outside tech.")
+
+
+def money_advice_rule() -> str:
+    """Roz does not tell the viewer what to do with money."""
+    return ("NO MONEY ADVICE. Roz does not give money or investing advice. Do not say \"check your fund\", "
+            "\"invest in\", \"your portfolio\", or tell the viewer to buy or sell. Report what a company, a fund, "
+            "or a market did. The viewer decides.")
+
+
+def one_story_rule() -> str:
+    """A script is one story. The ending returns to the hook."""
+    return ("ONE STORY, NOT A LIST. Build the script as one story: a beginning, a turn, and an ending that "
+            "returns to the hook (the same person, number, or example the hook opened on). It is not a list of "
+            "topics, tips, or chapters that could stand alone. On a ranked-list episode each item is a turn in "
+            "that one story. Do not write the boilerplate outro.")
+
+
+def avatar_placement_rule() -> str:
+    """Where the HeyGen avatar may appear. The explainer, B-roll plan, and thumbnails use this.
+
+    Real filmed footage of Roz is optional. The pipeline does not ask for it and does not
+    warn when none was filmed. Her narration plays over the opening either way.
+    """
+    return (f"AVATAR PLACEMENT: the first {int(AVATAR_HOLD_SECONDS)} seconds are the concrete example "
+            "(a headline, a screenshot, or a scene) with Roz's narration. The HeyGen avatar stays out of "
+            "that opening and out of thumbnails, then comes in briefly after the hook. One of those moments "
+            f"is her short verdict, and that time counts inside the default share of about {AVATAR_DEFAULT_PCT} "
+            "percent of runtime. It is not extra time. A higher avatar_share, set by the user, raises the cap. "
+            "Real filmed footage of Roz is optional. Do not ask for it, and do not warn when none was filmed.")
+
+
+def _avatar_token(value) -> str:
+    return str(value if value is not None else "").strip().lower().rstrip("%").strip()
+
+
+def avatar_share_key(value=None, saved=None) -> str:
+    """The avatar_share key in use. An explicit value wins, then a saved one, else \"default\"."""
+    for raw in (value, saved):
+        key = _avatar_token(raw)
+        if key in AVATAR_SHARE_PCT:
+            return key
+    return AVATAR_DEFAULT_KEY
+
+
+def avatar_share_pct(value=None, saved=None) -> int:
+    """Percent of runtime for the HeyGen avatar. Missing or \"default\" is 5. \"20\" is 20."""
+    return AVATAR_SHARE_PCT[avatar_share_key(value, saved)]
+
+
+def window_is_verdict(window: dict) -> bool:
+    """A short moment where Roz states what she thinks. The avatar is allowed here, inside the cap."""
+    if not isinstance(window, dict):
+        return False
+    if window.get("verdict") is True:
+        return True
+    blob = " ".join(str(window.get(k) or "") for k in ("role", "kind", "label", "idea")).lower()
+    return "verdict" in blob
+
+
+def cap_avatar_windows(windows, duration: float, pct: float, hold: float = AVATAR_HOLD_SECONDS,
+                       intro_disclosure_seconds: float = 0) -> list:
+    """Avatar windows after the hold, within pct percent of runtime.
+
+    Nothing starts before `hold` seconds (the first 20). A window that crosses
+    the hold starts at the hold. When pct is above 0, total screen time is cut
+    to that share. A verdict moment is kept ahead of other windows, and its time
+    counts inside the share. pct 0 (\"only where I put it\") still applies the hold
+    and does not apply a percent cap. The input windows are not mutated.
+
+    intro_disclosure_seconds is the fixed HeyGen line at the front of the channel
+    intro. That bookend is not a narration window, so those seconds are not added
+    to the used time and they do not shrink the share.
+    """
+    del intro_disclosure_seconds  # excluded from the budget on purpose
+    try:
+        duration = max(0.0, float(duration or 0))
+    except (TypeError, ValueError):
+        duration = 0.0
+    try:
+        pct_n = float(pct)
+    except (TypeError, ValueError):
+        pct_n = float(AVATAR_DEFAULT_PCT)
+    try:
+        hold_n = max(0.0, float(hold))
+    except (TypeError, ValueError):
+        hold_n = AVATAR_HOLD_SECONDS
+    kept = []
+    for raw in windows or []:
+        if not isinstance(raw, dict):
+            continue
+        if str(raw.get("role") or "") == "disclosure" or str(raw.get("bookend") or "") in ("intro", "disclosure") \
+                or raw.get("exclude_from_cap"):
+            continue
+        try:
+            t0, t1 = float(raw.get("t0") or 0), float(raw.get("t1") or 0)
+        except (TypeError, ValueError):
+            continue
+        t0 = max(t0, hold_n)
+        if t1 - t0 < 0.3:
+            continue
+        kept.append({**raw, "t0": round(t0, 3), "t1": round(t1, 3)})
+    kept.sort(key=lambda w: (1 if window_is_verdict(w) else 0, w["t0"], w["t1"]))
+    if pct_n <= 0 or duration <= 0:
+        # pct 0 is "only where I put it". A missing runtime still clears the
+        # first 20 seconds and does not throw the later windows away.
+        return kept
+    budget = duration * pct_n / 100.0
+    total = sum(w["t1"] - w["t0"] for w in kept)
+    while kept and total > budget + 0.05:
+        span = kept[0]["t1"] - kept[0]["t0"]
+        overflow = total - budget
+        if span - overflow >= 0.4:
+            kept[0] = {**kept[0], "t0": round(kept[0]["t0"] + overflow, 3)}
+            total = budget
+        else:
+            total -= span
+            kept.pop(0)
+    return kept
+
+
+def title_ending(title: str, words: int = _TITLE_ENDING_WORDS) -> str:
+    """The normalized last words of a title, used to spot a repeated ending."""
+    parts = [w for w in _norm(title).split() if w]
+    if len(parts) < 2:
+        return ""
+    return " ".join(parts[-max(2, words):])
+
+
+def title_ending_notes(title: str, recent_titles=None) -> list:
+    """Advisory flags when this title's ending matches a recent title.
+
+    Empty when the ending is new, or when no recent titles were passed.
+    This does not reject or replace a title. title_problems() does not call it.
+    """
+    end = title_ending(title)
+    if not end:
+        return []
+    me = _norm(title)
+    hits = []
+    for other in recent_titles or []:
+        if title_ending(str(other)) != end:
+            continue
+        if _norm(other) == me:
+            continue
+        hits.append(" ".join(str(other).split())[:140])
+        break
+    if not hits:
+        return []
+    return [f'ending "{end}" repeats "{hits[0]}". Advisory only: this does not replace the title.']
+
+
+def money_advice_flags(text: str) -> list:
+    """Lines that give money or investing advice, and the phrase that matched.
+
+    Each item is {\"line\", \"phrase\"}. A line with no such phrase is not listed.
+    """
+    out = []
+    for raw in re.split(r"[\n\r]+|(?<=[.!?])\s+", text or ""):
+        line = " ".join(raw.split())
+        if not line:
+            continue
+        found = []
+        for match in _MONEY_ADVICE_RE.finditer(line):
+            phrase = match.group(0).lower()
+            if phrase not in found:
+                found.append(phrase)
+        if found:
+            out.append({"line": line[:400], "phrase": found[0], "phrases": found})
+    return out
+
+
+def idea_depriority_reason(idea: dict) -> str:
+    """Why an idea ranks behind the others, or \"\" when it does not."""
+    if not isinstance(idea, dict):
+        return ""
+    blob = " ".join(str(idea.get(k) or "") for k in ("title", "title_b", "claim", "angle", "format", "cold_open"))
+    if _PROMO_RE.search(blob):
+        return "product promo (for example Grok Bot); the channel is AI news, not a product pitch"
+    if _LIFESTYLE_RE.search(blob):
+        return "lifestyle how-to; the channel is AI news for people outside tech"
+    return ""
+
+
+def pick_thumbnail_look(last_layout: str = "", last_scheme: str = "", index: int = 0) -> dict:
+    """The next thumbnail layout and color scheme.
+
+    Skips last_layout and last_scheme when another choice exists, so a batch
+    does not repeat the previous thumbnail's layout or its color scheme.
+    """
+    layouts = list(THUMBNAIL_LAYOUTS)
+    schemes = list(THUMBNAIL_COLOR_SCHEMES)
+    start = int(index or 0)
+    layout = layouts[start % len(layouts)]
+    for step in range(len(layouts)):
+        cand = layouts[(start + step) % len(layouts)]
+        if cand != (last_layout or ""):
+            layout = cand
+            break
+    scheme = schemes[start % len(schemes)]
+    for step in range(len(schemes)):
+        cand = schemes[(start + step) % len(schemes)]
+        if cand["id"] != (last_scheme or ""):
+            scheme = cand
+            break
+    return {"layout": layout, "scheme": scheme["id"], "background": scheme["background"]}
+
+
+def vary_thumbnail_plans(n: int, last_layout: str = "", last_scheme: str = "") -> list:
+    """n thumbnail plans. None repeats the previous plan's layout or color scheme."""
+    out = []
+    prev_layout, prev_scheme = last_layout or "", last_scheme or ""
+    for i in range(max(0, int(n))):
+        look = pick_thumbnail_look(prev_layout, prev_scheme, i)
+        # pick_thumbnail_look skips the previous one, then the next index may
+        # land on it again. Walk forward until this plan differs from the last.
+        if out and (look["layout"] == prev_layout or look["scheme"] == prev_scheme):
+            for step in range(1, len(THUMBNAIL_LAYOUTS) * len(THUMBNAIL_COLOR_SCHEMES)):
+                nxt = pick_thumbnail_look(prev_layout, prev_scheme, i + step)
+                if nxt["layout"] != prev_layout and nxt["scheme"] != prev_scheme:
+                    look = nxt
+                    break
+        out.append(look)
+        prev_layout, prev_scheme = look["layout"], look["scheme"]
+    return out
+
+
+_OTHER_PERSON_RE = re.compile(
+    r"\b(?:elon(?:\s+musk)?|musk|sam altman|altman|mark zuckerberg|zuckerberg|"
+    r"jensen huang|donald trump|joe biden|tim cook|satya nadella|sundar pichai|"
+    r"demis hassabis|dario amodei)\b",
+    re.I,
+)
+
+
+def thumbnail_real_person_flags(text: str, supplied_roz_photo: bool = False) -> list:
+    """Phrases that ask for a realistic AI image of a real person.
+
+    Empty when the text does not. An approved photo of Roz is not an AI image,
+    so it is not flagged (pass supplied_roz_photo=True when that photo is used).
+    A named person other than Roz, such as an AI-generated Elon, still is.
+    A flag means the thumbnail must keep YouTube's altered-content disclosure on.
+    """
+    found, seen = [], set()
+    for match in _REAL_PERSON_RE.finditer(text or ""):
+        phrase = " ".join(match.group(0).split()).lower()
+        if supplied_roz_photo and not _OTHER_PERSON_RE.search(phrase):
+            continue
+        if phrase not in seen:
+            seen.add(phrase)
+            found.append(phrase)
+    return found
+
+
+def thumbnail_needs_disclosure(text: str = "", flagged: bool = False) -> bool:
+    """YouTube's altered-content disclosure stays on for this channel.
+
+    The HeyGen avatar and the generated images are AI, so the flag defaults on.
+    A realistic AI image of a real person, if one is used anyway, is another
+    reason it cannot be turned off. `text` and `flagged` record that reason
+    for the caller; the answer here is still on.
+    """
+    if flagged or thumbnail_real_person_flags(text):
+        return True
+    return True
+
+
+def read_thumbnail_layout_state(path: str) -> dict:
+    """{\"layout\", \"scheme\", \"photo\"} last used, or empty strings when the file is missing."""
+    empty = {"layout": "", "scheme": "", "photo": ""}
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return dict(empty)
+    if not isinstance(data, dict):
+        return dict(empty)
+    return {"layout": str(data.get("layout") or ""), "scheme": str(data.get("scheme") or ""),
+            "photo": str(data.get("photo") or "")}
+
+
+def write_thumbnail_layout_state(path: str, layout: str, scheme: str = "", photo: str = "") -> None:
+    """Remember the last thumbnail layout, color scheme, and Roz photo so the next one differs."""
+    folder = os.path.dirname(path)
+    if folder:
+        os.makedirs(folder, exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump({"layout": layout or "", "scheme": scheme or "", "photo": photo or ""}, f)
+
+
+# Approved stills of Roz for thumbnails. Photo files stay out of git.
+# Set SCRIPTCRAFT_ROZ_PHOTOS to use another folder. An empty folder is normal:
+# thumbnails then stay visual, with no avatar and no warning.
+ROZ_PHOTO_EXTS = (".jpg", ".jpeg", ".png", ".webp")
+ROZ_PHOTO_NOTE = ("Thumbnails are visual only until approved Roz photos are added to the photo folder.")
+
+
+def default_roz_photo_dir() -> str:
+    """scriptcraft-app-v3/data/roz_photos, next to this app."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    return os.path.normpath(os.path.join(here, "..", "..", "data", "roz_photos"))
+
+
+def roz_photo_dir(override: Optional[str] = None) -> str:
+    """The folder of approved Roz photos. An explicit path, then SCRIPTCRAFT_ROZ_PHOTOS, then the default."""
+    chosen = (override or os.environ.get("SCRIPTCRAFT_ROZ_PHOTOS") or "").strip()
+    return chosen or default_roz_photo_dir()
+
+
+def list_roz_photos(folder: Optional[str] = None) -> list:
+    """Approved photo files in the library, by name. Empty when the folder is missing or has none."""
+    root = roz_photo_dir(folder)
+    if not os.path.isdir(root):
+        return []
+    names = []
+    for name in sorted(os.listdir(root)):
+        if name.startswith("."):
+            continue
+        if os.path.splitext(name)[1].lower() in ROZ_PHOTO_EXTS and os.path.isfile(os.path.join(root, name)):
+            names.append(os.path.join(root, name))
+    return names
+
+
+def assign_roz_photos(n: int, photos, last_used: str = "") -> list:
+    """One photo per thumbnail. The same photo is not used back to back when another exists.
+
+    An empty library returns empty strings, which means a visual thumbnail with no person
+    and no avatar. A library of one photo may repeat, because there is no other photo.
+    """
+    files = [str(p) for p in photos or [] if str(p).strip()]
+    count = max(0, int(n))
+    if not files:
+        return [""] * count
+    last = os.path.basename(str(last_used or ""))
+    start = 0
+    for i, path in enumerate(files):
+        if os.path.basename(path) != last:
+            start = i
+            break
+    out = []
+    for i in range(count):
+        choice = files[(start + i) % len(files)]
+        if out and os.path.basename(choice) == os.path.basename(out[-1]) and len(files) > 1:
+            choice = files[(start + i + 1) % len(files)]
+        out.append(choice)
+    return out
+
+
+def roz_photo_library_note(photos) -> str:
+    """One gentle line when the library is empty. Nothing when photos are there.
+
+    Not a warning: the pipeline does not block, and it does not ask for footage.
+    """
+    if photos:
+        return ""
+    return ROZ_PHOTO_NOTE
