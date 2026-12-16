@@ -539,7 +539,7 @@ def extract_heygen_host_script(script_content: str, verbose: bool = True) -> str
         # Check if this line starts with a "Host" speaker label, in any form:
         # Host:, **Host:**, **Host**:, **Host**, *Host* (bold markers anywhere,
         # colon optional).
-        if re.match(r"^\s*\*{0,2}\s*Host\s*\*{0,2}\s*:?\s*\*{0,2}\s*$", stripped, re.IGNORECASE):
+        if re.match(r"^\s*\*{0,2}\s*Host(?![\w-])\s*\*{0,2}\s*:?\s*\*{0,2}\s*$", stripped, re.IGNORECASE):
             # "Host" label on its own line - start collecting from next line.
             # A speaker label also starts a new paragraph, so a heading line
             # right above it ("Chapter 1 - ...") can't glue onto the dialogue
@@ -553,7 +553,7 @@ def extract_heygen_host_script(script_content: str, verbose: bool = True) -> str
             if debug:
                 print(f"[DEBUG] Found Host: marker (standalone)")
             continue
-        elif re.match(r"^\s*\*{0,2}\s*Host\s*\*{0,2}\s*:?\s*\*{0,2}", stripped, re.IGNORECASE):
+        elif re.match(r"^\s*\*{0,2}\s*Host(?![\w-])\s*\*{0,2}\s*:?\s*\*{0,2}", stripped, re.IGNORECASE):
             # "Host" label with text on same line (also starts a new paragraph)
             if current_paragraph:
                 paragraph_text = " ".join(current_paragraph)
@@ -565,7 +565,7 @@ def extract_heygen_host_script(script_content: str, verbose: bool = True) -> str
                 print(f"[DEBUG] Found Host: marker (with text)")
             # Extract text after the "Host" label
             host_text = re.sub(
-                r"^\s*\*{0,2}\s*Host\s*\*{0,2}\s*:?\s*\*{0,2}\s*",
+                r"^\s*\*{0,2}\s*Host(?![\w-])\s*\*{0,2}\s*:?\s*\*{0,2}\s*",
                 "",
                 stripped,
                 flags=re.IGNORECASE
@@ -874,9 +874,9 @@ def generate_heygen_curl_commands(
             # leading Host label from a spoken line — in every form: Host:,
             # **Host:**, **Host**:, **Host**, *Host* (bold markers anywhere,
             # colon optional). HeyGen must get only the dialogue, never "Host".
-            if re.match(r'^\*{0,2}\s*Host\s*\*{0,2}\s*:?\s*\*{0,2}\s*$', s, re.IGNORECASE):
+            if re.match(r'^\*{0,2}\s*Host(?![\w-])\s*\*{0,2}\s*:?\s*\*{0,2}\s*$', s, re.IGNORECASE):
                 continue
-            s = re.sub(r'^\*{0,2}\s*Host\s*\*{0,2}\s*:?\s*\*{0,2}\s*', '', s, flags=re.IGNORECASE)
+            s = re.sub(r'^\*{0,2}\s*Host(?![\w-])\s*\*{0,2}\s*:?\s*\*{0,2}\s*', '', s, flags=re.IGNORECASE)
             # Strip a leading "Summary:" label (keep the sentence after it).
             s = re.sub(r'^\s*Summary\s*:\s*', '', s, flags=re.IGNORECASE)
             out_lines.append(s)
@@ -1122,7 +1122,7 @@ def generate_heygen_curl_commands(
         _peel_re = re.compile(
             r"^\s*(?:"
             r"\*{1,2}[^\n]+\*{1,2}"
-            r"|\*{0,2}\s*Host\s*\*{0,2}\s*:?\s*\*{0,2}"
+            r"|\*{0,2}\s*Host(?![\w-])\s*\*{0,2}\s*:?\s*\*{0,2}"
             r"|\*{0,2}\s*(?:🎯\s*)?FINAL\s+HOOK\s*:?\s*\*{0,2}"
             r")\s*$",
             re.IGNORECASE,

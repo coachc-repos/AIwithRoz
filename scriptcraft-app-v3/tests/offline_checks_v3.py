@@ -683,6 +683,11 @@ One two three four five. Six seven eight. Nine ten. Eleven twelve. A second copy
 """
 
 
+_HOST_WORD_SAMPLE = ("**Host:**\nOne two.\n\n# YOUTUBE VIDEO DESCRIPTION\n\nSources:\n"
+                     "Khanmigo pricing: https://example.com/a\nHostinger pricing: https://example.com/b\n"
+                     "ElevenLabs pricing: https://example.com/c\nHost-led tours: https://example.com/d\n")
+
+
 @check("Word counts: spoken words only (Host content), the same on the server and the page's duration badge")
 def _():
     import shutil
@@ -698,6 +703,10 @@ def _():
     # A production block still streaming in (no END yet) is not counted either.
     assert spoken_word_count("**Host:**\nOne two.\n[PRODUCTION BEGIN]\nnot spoken yet") == 2
     assert spoken_word_count("**Host:**\nOne [[PRODUCTION_BLOCK_0]] two.") == 2
+    # A longer word that starts with "Host" is not the speaker label: a sources line such as
+    # "Hostinger pricing: <link>" after the script must not be read aloud (2026-12-15).
+    assert spoken_word_count(_HOST_WORD_SAMPLE) == 2, spoken_text(_HOST_WORD_SAMPLE)
+    assert "pricing" not in spoken_text(_HOST_WORD_SAMPLE)
     web = open(os.path.join(APP, "web_gui.py"), encoding="utf-8").read()
     assert '"word_count": _spoken_word_count(final_script_with_tools),' in web
     assert '"word_count": _spoken_word_count(script_text) if script_text else 0,' in web
@@ -721,6 +730,15 @@ def _():
         out = subprocess.run([node, prog, sample], capture_output=True, text=True, timeout=30)
     assert out.returncode == 0, out.stderr[:300]
     assert out.stdout.strip() == "16", out.stdout
+    with tempfile.TemporaryDirectory() as d:
+        sample = os.path.join(d, "sample.md")
+        open(sample, "w", encoding="utf-8").write(_HOST_WORD_SAMPLE)
+        prog = os.path.join(d, "host.js")
+        open(prog, "w", encoding="utf-8").write(js + "\nconst fs = require('fs');\n"
+            "console.log(JSON.stringify(spokenTextForHeyGen(fs.readFileSync(process.argv[2], 'utf8')).text));\n")
+        out = subprocess.run([node, prog, sample], capture_output=True, text=True, timeout=30)
+    assert out.returncode == 0, out.stderr[:300]
+    assert out.stdout.strip() == '"One two."', out.stdout
     assert "const est = estimateHeyGenDuration(rawTxt, wpm);" in html, "Load Script panel uses the same count"
     return "16 spoken words on the sample from the server and the badge port; metadata, headings, trailing sections and the HeyGen copy excluded"
 

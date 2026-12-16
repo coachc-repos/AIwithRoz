@@ -7656,11 +7656,11 @@ Time management content here...`;
                 if (stripped.startsWith('#') || stripped.startsWith('==')) { skipSection = false; inHost = false; continue; }
                 if (skipSection) continue;
                 if (/^\s*\*{0,2}\s*Heading\s*:/i.test(stripped)) { flush(); inHost = true; continue; }
-                if (/^\s*\*{0,2}\s*Host\s*\*{0,2}\s*:?\s*\*{0,2}\s*$/i.test(stripped)) { flush(); inHost = true; continue; }
-                if (/^\s*\*{0,2}\s*Host\s*\*{0,2}\s*:?\s*\*{0,2}/i.test(stripped)) {
+                if (/^\s*\*{0,2}\s*Host(?![\w-])\s*\*{0,2}\s*:?\s*\*{0,2}\s*$/i.test(stripped)) { flush(); inHost = true; continue; }
+                if (/^\s*\*{0,2}\s*Host(?![\w-])\s*\*{0,2}\s*:?\s*\*{0,2}/i.test(stripped)) {
                     flush();
                     inHost = true;
-                    const t = stripped.replace(/^\s*\*{0,2}\s*Host\s*\*{0,2}\s*:?\s*\*{0,2}\s*/i, '');
+                    const t = stripped.replace(/^\s*\*{0,2}\s*Host(?![\w-])\s*\*{0,2}\s*:?\s*\*{0,2}\s*/i, '');
                     if (t) current.push(t);
                     continue;
                 }
