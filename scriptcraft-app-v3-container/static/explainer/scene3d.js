@@ -5420,30 +5420,86 @@
                                                            toneMapped: false, polygonOffset: true, polygonOffsetFactor: -1,
                                                            polygonOffsetUnits: -1 }));
     }
+    // Where the walk crosses from place a to the next place b, as a z on a's plate (b stands PLACE_DZ back, so
+    // on b it is that plus PLACE_DZ): midway between where the two waves would end, kept on both plates.
+    function pathCross(a, b) {
+        var lim = PLATE_D / 2 - ROAD_W / 2 - 0.15;
+        return clamp((windZ(a, a.w / 2) + windZ(b, -b.w / 2) - PLACE_DZ) / 2, -lim, lim - PLACE_DZ);
+    }
     function buildPath() {
         var total = 0, withWay = function (pl) { return pl && pl.set && pl.way && pl.way.length; };
         PLACES.forEach(function (pl, n) {
             if (!withWay(pl)) return;
             var W = pl.w, next = PLACES[n + 1], prev = PLACES[n - 1], mat = roadMats(pl.setting), i;
-            // Its centre line: straight under the things, then a bend over to the next place's line
-            // (the next plate stands a step back). The bend's far end lies on the next plate.
-            var xs = withWay(prev) ? -W / 2 + ROAD_END : -W / 2 + 0.06, xe = withWay(next) ? W / 2 - ROAD_END : W / 2 - 0.06;
-            var pts = [], nMain = Math.ceil((xe - xs) / 0.25);
-            for (i = 0; i <= nMain; i++) { var px = xs + (xe - xs) * i / nMain; pts.push([px, windZ(pl, px)]); }
-            if (withWay(next)) {
-                // From this place's wave to the next one's, leaving and arriving in each one's own direction.
-                var xn = W / 2 + PLACE_GAP + ROAD_END, L = xn - xe, nx0 = -next.w / 2 + ROAD_END;
-                var z0 = windZ(pl, xe), m0 = windSlope(pl, xe), z1 = -PLACE_DZ + windZ(next, nx0), m1 = windSlope(next, nx0);
-                for (i = 1; i <= 20; i++) {
-                    var u = i / 20, u2 = u * u, u3 = u2 * u;
-                    pts.push([xe + L * u, (2 * u3 - 3 * u2 + 1) * z0 + (u3 - 2 * u2 + u) * L * m0 + (-2 * u3 + 3 * u2) * z1 + (u3 - u2) * L * m1]);
-                }
+            // Its centre line: under the things, from this plate's own edge to its other edge. It does not
+            // run over the gap onto the next plate (user, 2026-12-15, of a fan of crossed lines where the walk
+            // bent from a floor onto a notebook: "one scene type path ends on the edge and then the path for the
+            // new scene type starts from the other edge"). That bend lay at this plate's height, turned in less
+            // room than the walk is wide (its two sides crossed), and was drawn in this ground's tone on the next
+            // one. Now each walk eases to the point both plates share and meets its edge square, so the next
+            // plate's walk starts straight across from where this one stops.
+            var xs = -W / 2 + 0.04, xe = W / 2 - 0.04;
+            var zOut = withWay(next) ? pathCross(pl, next) : null, zIn = withWay(prev) ? pathCross(prev, pl) + PLACE_DZ : null;
+            // A walk moves over only as far as it can without a turn tighter than half its own width (such a
+            // turn folds its inner side over itself, or pinches the walk to a point): where the two waves
+            // end far apart, each comes part of the way, and the two ends face each other a little apart
+            // across the gap. The wave alone never turns that tightly.
+            var easeIn = clamp(W * 0.46, 2.2, 4.6), easeOut = easeIn;
+            function eased(px, zi, zo) {
+                var z = windZ(pl, px), u;
+                // The wave itself, moved over by a smooth step (no jump in its bend at either end): moved by
+                // nothing it is the plain wave, which never turns tightly.
+                if (zi != null && px < xs + easeIn) { u = clamp(1 - (px - xs) / easeIn, 0, 1); z += (zi - windZ(pl, xs)) * u * u * u * (u * (6 * u - 15) + 10); }
+                if (zo != null && px > xe - easeOut) { u = clamp(1 - (xe - px) / easeOut, 0, 1); z += (zo - windZ(pl, xe)) * u * u * u * (u * (6 * u - 15) + 10); }
+                return z;
             }
+            function tightest(zi, zo, x0, x1) {             // the smallest turn radius of the walk between x0 and x1
+                var h = 0.05, r = 1e9;
+                for (var px = x0 + h; px <= x1 - h + 1e-6; px += 0.05) {
+                    var za = eased(px - h, zi, zo), zb = eased(px, zi, zo), zc = eased(px + h, zi, zo);
+                    var d1 = (zc - za) / (2 * h), d2 = (zc - 2 * zb + za) / (h * h);
+                    if (Math.abs(d2) > 1e-6) r = Math.min(r, Math.pow(1 + d1 * d1, 1.5) / Math.abs(d2));
+                }
+                return r;
+            }
+            function reach(target, atIn) {                   // as far toward the shared point as stays a smooth turn
+                var home = windZ(pl, atIn ? xs : xe), lo = 0, hi = 1, need = ROAD_W / 2 + 0.25;
+                for (var k = 0; k < 9; k++) {
+                    var f = (lo + hi) / 2, zt = home + (target - home) * f;
+                    var ok = (atIn ? tightest(zt, null, xs, xs + easeIn) : tightest(null, zt, xe - easeOut, xe)) >= need;
+                    if (ok) lo = f; else hi = f;
+                }
+                return home + (target - home) * lo;
+            }
+            if (zIn != null) zIn = reach(zIn, true);
+            if (zOut != null) zOut = reach(zOut, false);
+            function wayZ(px) { return eased(px, zIn, zOut); }
+            var pts = [], nMain = Math.ceil((xe - xs) / 0.25);
+            for (i = 0; i <= nMain; i++) { var px = xs + (xe - xs) * i / nMain; pts.push([px, wayZ(px)]); }
+            pl.wayEnds = [pts[0].map(function (v) { return +v.toFixed(3); }), pts[pts.length - 1].map(function (v) { return +v.toFixed(3); })];
             var lens = [0];
             for (i = 1; i < pts.length; i++) lens.push(lens[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
             var len = lens[lens.length - 1], g = new T.Group();
             g.position.y = 0.008;                           // on the plate, under the things' shadows
             pl.set.add(g);
+            // The walk's two sides. On the inside of a turn tighter than half its width the side would run
+            // backwards and cross the other one (a bow-tie); there it waits at the corner while the outside
+            // sweeps round, as a real kerb does.
+            var sideA = [], sideB = [], tans = [];
+            for (i = 0; i < pts.length; i++) {
+                var pa = pts[Math.max(0, i - 1)], pb = pts[Math.min(pts.length - 1, i + 1)];
+                var ux = pb[0] - pa[0], uz = pb[1] - pa[1], ul = Math.hypot(ux, uz) || 1;
+                ux /= ul; uz /= ul;
+                if (i === 0 || i === pts.length - 1) { ux = 1; uz = 0; }      // its ends are cut along the plate's edge
+                tans.push([ux, uz]);
+                sideA.push([pts[i][0] - uz * ROAD_W / 2, pts[i][1] + ux * ROAD_W / 2]);
+                sideB.push([pts[i][0] + uz * ROAD_W / 2, pts[i][1] - ux * ROAD_W / 2]);
+            }
+            [sideA, sideB].forEach(function (side) {
+                for (var j = 1; j < side.length; j++) {
+                    if ((side[j][0] - side[j - 1][0]) * tans[j][0] + (side[j][1] - side[j - 1][1]) * tans[j][1] <= 0) side[j] = side[j - 1];
+                }
+            });
             // In stretches a slab long.
             var from = 0;
             while (from < pts.length - 1) {
@@ -5451,10 +5507,8 @@
                 while (to < pts.length - 1 && lens[to] - lens[from] < ROAD_SEG) to++;
                 var pos = [], uv = [], idx = [];
                 for (i = from; i <= to; i++) {
-                    var a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)];
-                    var tx = b[0] - a[0], tz = b[1] - a[1], tl = Math.hypot(tx, tz) || 1;
-                    var nx = -tz / tl * ROAD_W / 2, nz = tx / tl * ROAD_W / 2, v = (total + lens[i]) / (2 * ROAD_SLAB);
-                    pos.push(pts[i][0] + nx, 0, pts[i][1] + nz, pts[i][0] - nx, 0, pts[i][1] - nz);
+                    var v = (total + lens[i]) / (2 * ROAD_SLAB);
+                    pos.push(sideA[i][0], 0, sideA[i][1], sideB[i][0], 0, sideB[i][1]);
                     uv.push(0, v, 1, v);
                     if (i > from) { var q = (i - from - 1) * 2; idx.push(q, q + 2, q + 1, q + 1, q + 2, q + 3); }
                 }
@@ -5501,6 +5555,13 @@
         for (var i = -4; i <= 4; i++) { var w = 5 - Math.abs(i); sum += w * pathRaw(t + i * 0.12); wsum += w; }
         return sum / wsum;
     }
+    // (for checks: each place's plate and the ends of its walk, in the world's units)
+    window.__s3dPathPlaces = function () {
+        return PLACES.map(function (pl) {
+            return { n: pl.n, w: pl.w, x: pl.pos ? +pl.pos.x.toFixed(3) : null, z: pl.pos ? +pl.pos.z.toFixed(3) : null,
+                     setting: pl.setting, ends: pl.wayEnds || null };
+        });
+    };
     window.__s3dPath = function (t) { return PATH.len ? [pathAt(t), PATH.len, PATH.dashes.length, PATH.sway || 0] : null; };
     // The things on show in the frame drawn last, for the checks: [{scene, place, key, kind, x, z, size}]
     // (where each stands in the world, and how far it has popped up: 1 when it is whole).
