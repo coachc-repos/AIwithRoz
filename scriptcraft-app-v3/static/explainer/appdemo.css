@@ -1,0 +1,131 @@
+/* 🖥️ Simulated demos (appdemo.js): a drawn app window. Its colours are the product's, not the deck's. */
+.sc-appdemo { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; display: none; z-index: 828; pointer-events: none;
+  font-family: Inter, "Inter Display", -apple-system, "Helvetica Neue", Arial, sans-serif; font-size: 25px; line-height: 1.35; letter-spacing: 0;
+  --ad-bg: #0e1014; --ad-panel: #171a21; --ad-panel2: #1f232c; --ad-line: #2a2f3a; --ad-text: #eceff4; --ad-muted: #8f97a6; --ad-chrome: #20242d; --ad-on: #ffffff; --ad-ok: #3fcf8e; }
+.sc-appdemo.ad-light { --ad-bg: #ffffff; --ad-panel: #f5f6f8; --ad-panel2: #eceef2; --ad-line: #d9dde4; --ad-text: #14171c; --ad-muted: #68707d; --ad-chrome: #e9ebef; --ad-on: #ffffff; --ad-ok: #16a567; }
+.sc-appdemo * { box-sizing: border-box; }
+.sc-appdemo .ad-win { position: absolute; border-radius: 20px; overflow: hidden; background: var(--ad-bg); color: var(--ad-text);
+  border: 2px solid var(--ad-line); box-shadow: 0 40px 110px rgba(0, 0, 0, 0.55), 0 8px 24px rgba(0, 0, 0, 0.35); transform-origin: 50% 60%; }
+.sc-appdemo .ad-bar { position: absolute; left: 0; top: 0; right: 0; height: 62px; background: var(--ad-chrome); border-bottom: 2px solid var(--ad-line);
+  display: flex; align-items: center; gap: 18px; padding: 0 22px; }
+.sc-appdemo .ad-lights { display: flex; gap: 10px; flex: none; }
+.sc-appdemo .ad-lights i { width: 16px; height: 16px; border-radius: 50%; background: #ff5f57; }
+.sc-appdemo .ad-lights i:nth-child(2) { background: #febc2e; }
+.sc-appdemo .ad-lights i:nth-child(3) { background: #28c840; }
+.sc-appdemo .ad-tab { display: flex; align-items: center; gap: 10px; height: 42px; padding: 0 18px; border-radius: 12px; background: var(--ad-bg);
+  font-size: 21px; font-weight: 600; white-space: nowrap; flex: none; }
+.sc-appdemo .ad-url { flex: 1 1 auto; min-width: 0; height: 40px; border-radius: 20px; background: var(--ad-bg); color: var(--ad-muted); font-size: 20px;
+  display: flex; align-items: center; gap: 10px; padding: 0 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sc-appdemo .ad-url svg { width: 18px; height: 18px; flex: none; }
+.sc-appdemo .ad-tag { flex: none; font-size: 17px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ad-muted);
+  border: 2px solid var(--ad-line); border-radius: 8px; padding: 3px 10px; }
+.sc-appdemo .ad-logo { display: inline-block; flex: none; object-fit: contain; vertical-align: middle; }
+.sc-appdemo .ad-mono { border-radius: 26%; background: var(--ad-accent); color: #0b0d10; font-weight: 800; text-align: center; }
+.sc-appdemo .ad-body { position: absolute; left: 0; right: 0; top: 62px; bottom: 0; overflow: hidden; }
+.sc-appdemo .ad-screen { position: absolute; left: 0; top: 0; right: 0; bottom: 0; }
+.sc-appdemo .ad-center { position: absolute; left: 0; top: 0; right: 0; bottom: 0; display: flex; align-items: center; justify-content: center; }
+.sc-appdemo .ad-card { background: var(--ad-panel); border: 2px solid var(--ad-line); border-radius: 22px; padding: 40px 44px; width: 620px; max-width: 88%;
+  display: flex; flex-direction: column; gap: 20px; box-shadow: 0 24px 70px rgba(0, 0, 0, 0.35); }
+.sc-appdemo .ad-signin { align-items: stretch; text-align: center; }
+.sc-appdemo .ad-signin .ad-logo { align-self: center; }
+.sc-appdemo .ad-form { width: 760px; }
+.sc-appdemo .ad-h1 { font-size: 40px; font-weight: 750; line-height: 1.15; }
+.sc-appdemo .ad-h2 { font-size: 32px; font-weight: 720; line-height: 1.2; }
+.sc-appdemo .ad-field { display: flex; flex-direction: column; gap: 8px; text-align: left; }
+.sc-appdemo .ad-lab { font-size: 20px; font-weight: 600; color: var(--ad-muted); }
+.sc-appdemo .ad-input, .sc-appdemo .ad-box { display: block; min-height: 60px; padding: 13px 18px; border-radius: 14px; background: var(--ad-bg);
+  border: 2px solid var(--ad-line); font-size: 25px; white-space: pre-wrap; overflow-wrap: anywhere; text-align: left; }
+.sc-appdemo .ad-multi { min-height: 150px; }
+.sc-appdemo .ad-focus { border-color: var(--ad-accent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--ad-accent) 28%, transparent); }
+.sc-appdemo .ad-caret { display: inline-block; width: 3px; height: 1.1em; margin-left: 2px; vertical-align: -0.18em; background: var(--ad-accent); }
+.sc-appdemo .ad-caret.ad-off { opacity: 0; }
+.sc-appdemo .ad-caret.ad-block { width: 12px; background: var(--ad-text); opacity: 0.75; margin-left: 6px; }
+.sc-appdemo .ad-row { display: flex; gap: 14px; }
+.sc-appdemo .ad-end { justify-content: flex-end; margin-top: 6px; }
+.sc-appdemo .ad-btn { display: inline-flex; align-items: center; justify-content: center; height: 58px; padding: 0 28px; border-radius: 14px; font-size: 24px;
+  font-weight: 650; background: var(--ad-panel2); border: 2px solid var(--ad-line); color: var(--ad-text); white-space: nowrap; }
+.sc-appdemo .ad-wide { display: flex; width: 100%; }
+.sc-appdemo .ad-primary { background: var(--ad-accent); border-color: var(--ad-accent); color: #0b0d10; }
+.sc-appdemo .ad-ghost { background: transparent; }
+.sc-appdemo .ad-hover { filter: brightness(1.14); }
+.sc-appdemo .ad-press { transform: scale(0.965); filter: brightness(0.88); }
+.sc-appdemo .ad-ring { outline: 4px solid var(--ad-accent); outline-offset: 5px; border-radius: 14px; }
+.sc-appdemo .ad-or { display: flex; align-items: center; gap: 14px; color: var(--ad-muted); font-size: 19px; }
+.sc-appdemo .ad-or::before, .sc-appdemo .ad-or::after { content: ""; flex: 1; height: 2px; background: var(--ad-line); }
+/* chat */
+.sc-appdemo .ad-chat, .sc-appdemo .ad-build { position: absolute; left: 0; top: 0; right: 0; bottom: 0; display: flex; }
+.sc-appdemo .ad-side, .sc-appdemo .ad-files { flex: none; width: 320px; background: var(--ad-panel); border-right: 2px solid var(--ad-line); padding: 24px 18px;
+  display: flex; flex-direction: column; gap: 8px; overflow: hidden; }
+.sc-appdemo .ad-brand { display: flex; align-items: center; gap: 12px; font-size: 27px; padding: 0 8px 12px; }
+.sc-appdemo .ad-new { height: 52px; font-size: 22px; margin-bottom: 10px; }
+.sc-appdemo .ad-sidehead { font-size: 17px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ad-muted); padding: 10px 10px 4px; }
+.sc-appdemo .ad-item, .sc-appdemo .ad-file { padding: 11px 14px; border-radius: 12px; font-size: 23px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sc-appdemo .ad-file { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 20px; color: var(--ad-muted); padding: 7px 12px; }
+.sc-appdemo .ad-item.ad-active { background: var(--ad-panel2); font-weight: 650; }
+.sc-appdemo .ad-item.ad-fresh { background: color-mix(in srgb, var(--ad-accent) 30%, transparent); }
+.sc-appdemo .ad-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; padding: 0 56px 34px; }
+.sc-appdemo .ad-title { flex: none; height: 70px; display: flex; align-items: center; font-size: 26px; font-weight: 680; border-bottom: 2px solid var(--ad-line); margin: 0 -56px; padding: 0 56px; }
+.sc-appdemo .ad-thread { flex: 1 1 auto; min-height: 0; position: relative; overflow: hidden; }
+.sc-appdemo .ad-msgs { position: absolute; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; gap: 24px; padding: 26px 0 22px; max-width: 1080px; margin: 0 auto; }
+.sc-appdemo .ad-log { gap: 12px; max-width: none; }
+.sc-appdemo .ad-empty { align-self: center; display: flex; flex-direction: column; align-items: center; gap: 18px; font-size: 34px; font-weight: 700; padding-bottom: 150px; color: var(--ad-text); }
+.sc-appdemo .ad-msg { display: flex; gap: 16px; align-items: flex-start; }
+.sc-appdemo .ad-user { justify-content: flex-end; }
+.sc-appdemo .ad-bubble { max-width: 78%; background: var(--ad-panel2); border-radius: 22px 22px 6px 22px; padding: 16px 22px; font-size: 26px; overflow-wrap: anywhere; }
+.sc-appdemo .ad-says { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 10px; padding-top: 3px; }
+.sc-appdemo .ad-text { font-size: 26px; overflow-wrap: anywhere; }
+.sc-appdemo .ad-work { display: flex; align-items: center; gap: 12px; font-size: 22px; color: var(--ad-muted); }
+.sc-appdemo .ad-work i { flex: none; width: 22px; height: 22px; border-radius: 50%; border: 3px solid var(--ad-line); border-top-color: var(--ad-accent); }
+.sc-appdemo .ad-work.ad-done { color: var(--ad-text); }
+.sc-appdemo .ad-work.ad-done i { border: 0; background: var(--ad-ok) url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='M6 12.5l4 4 8-9' fill='none' stroke='%230b0d10' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'/></svg>") center / 16px no-repeat; }
+.sc-appdemo .ad-dots { display: flex; gap: 8px; padding: 10px 0; }
+.sc-appdemo .ad-dots i { width: 12px; height: 12px; border-radius: 50%; background: var(--ad-muted); }
+.sc-appdemo .ad-dots i:nth-child(2) { opacity: 0.7; }
+.sc-appdemo .ad-dots i:nth-child(3) { opacity: 0.4; }
+.sc-appdemo .ad-composer { flex: none; display: flex; align-items: flex-end; gap: 14px; max-width: 1080px; width: 100%; margin: 0 auto; }
+.sc-appdemo .ad-box { flex: 1 1 auto; min-height: 68px; border-radius: 24px; padding: 17px 24px; background: var(--ad-panel); }
+.sc-appdemo .ad-ph { color: var(--ad-muted); }
+.sc-appdemo .ad-send { flex: none; width: 68px; height: 68px; border-radius: 50%; background: var(--ad-panel2); color: var(--ad-muted); display: flex; align-items: center; justify-content: center; }
+.sc-appdemo .ad-send svg { width: 32px; height: 32px; }
+.sc-appdemo .ad-send.ad-ready { background: var(--ad-accent); color: #0b0d10; }
+.sc-appdemo .ad-progress { flex: none; max-width: 1080px; width: 100%; margin: 0 auto 20px; }
+.sc-appdemo .ad-plab { display: flex; justify-content: space-between; font-size: 21px; color: var(--ad-muted); margin-bottom: 8px; }
+.sc-appdemo .ad-plab b { color: var(--ad-text); font-variant-numeric: tabular-nums; }
+.sc-appdemo .ad-track { height: 14px; border-radius: 7px; background: var(--ad-panel2); overflow: hidden; }
+.sc-appdemo .ad-track i { display: block; height: 100%; border-radius: 7px; background: var(--ad-accent); }
+/* a dialog over the screen, a notice */
+.sc-appdemo .ad-veil { position: absolute; left: 0; top: 0; right: 0; bottom: 0; background: rgba(4, 6, 10, 0.62); }
+.sc-appdemo .ad-over { position: absolute; left: 0; top: 0; right: 0; bottom: 0; display: flex; align-items: center; justify-content: center; }
+.sc-appdemo .ad-toast { position: absolute; left: 50%; top: 22px; margin-left: -260px; width: 520px; text-align: center; background: var(--ad-text); color: var(--ad-bg);
+  border-radius: 14px; padding: 13px 22px; font-size: 23px; font-weight: 650; box-shadow: 0 14px 40px rgba(0, 0, 0, 0.4); }
+/* the finished site, a table */
+.sc-appdemo .ad-site { position: absolute; left: 0; top: 0; right: 0; bottom: 0; display: flex; flex-direction: column; }
+.sc-appdemo .ad-sitebar { flex: none; height: 74px; display: flex; align-items: center; justify-content: space-between; padding: 0 56px; border-bottom: 2px solid var(--ad-line); font-size: 28px; }
+.sc-appdemo .ad-nav { display: flex; gap: 30px; font-size: 22px; color: var(--ad-muted); }
+.sc-appdemo .ad-nav .ad-on { color: var(--ad-text); font-weight: 650; }
+.sc-appdemo .ad-sitebody { flex: 1 1 auto; min-height: 0; padding: 40px 56px; display: flex; flex-direction: column; gap: 28px; overflow: hidden; }
+.sc-appdemo .ad-cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 22px; }
+.sc-appdemo .ad-tile { background: var(--ad-panel); border: 2px solid var(--ad-line); border-radius: 18px; padding: 24px 26px; display: flex; flex-direction: column; gap: 8px; min-height: 150px; }
+.sc-appdemo .ad-tile b { font-size: 27px; }
+.sc-appdemo .ad-tile span { font-size: 22px; color: var(--ad-muted); }
+.sc-appdemo .ad-table { border: 2px solid var(--ad-line); border-radius: 18px; overflow: hidden; }
+.sc-appdemo .ad-tr { display: flex; border-top: 2px solid var(--ad-line); }
+.sc-appdemo .ad-tr:first-child { border-top: 0; }
+.sc-appdemo .ad-tr span { flex: 1 1 0; min-width: 0; padding: 16px 22px; font-size: 24px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sc-appdemo .ad-th { background: var(--ad-panel); }
+.sc-appdemo .ad-th span { font-size: 19px; font-weight: 700; letter-spacing: 0.07em; text-transform: uppercase; color: var(--ad-muted); }
+/* the cursor, its click, the step's caption beside a corner presenter */
+.sc-appdemo .ad-cur { position: absolute; width: 46px; height: 46px; margin-left: -3px; margin-top: -3px; transform-origin: 3px 3px; filter: drop-shadow(0 3px 5px rgba(0, 0, 0, 0.5)); }
+.sc-appdemo .ad-pulse { position: absolute; display: none; width: 120px; height: 120px; margin-left: -60px; margin-top: -60px; border: 5px solid var(--ad-accent); border-radius: 50%; }
+.sc-appdemo .ad-cap { position: absolute; display: none; color: var(--text, #f2f4f8); font-size: 54px; font-weight: 760; line-height: 1.12; }
+/* a window in half the frame (beside a presenter or a clip): a slim side list, less padding */
+.sc-appdemo.ad-narrow .ad-side, .sc-appdemo.ad-narrow .ad-files { width: 216px; padding: 20px 12px; }
+.sc-appdemo.ad-narrow .ad-brand { font-size: 23px; }
+.sc-appdemo.ad-narrow .ad-item { font-size: 20px; padding: 10px 12px; }
+.sc-appdemo.ad-narrow .ad-new { font-size: 19px; padding: 0 10px; }
+.sc-appdemo.ad-narrow .ad-main { padding: 0 28px 28px; }
+.sc-appdemo.ad-narrow .ad-title { margin: 0 -28px; padding: 0 28px; }
+.sc-appdemo.ad-narrow .ad-sitebar, .sc-appdemo.ad-narrow .ad-sitebody { padding-left: 30px; padding-right: 30px; }
+.sc-appdemo.ad-narrow .ad-cards { grid-template-columns: repeat(2, 1fr); }
+.sc-appdemo.ad-narrow .ad-url { display: none; }
+.sc-appdemo.ad-narrow .ad-bubble { max-width: 90%; }

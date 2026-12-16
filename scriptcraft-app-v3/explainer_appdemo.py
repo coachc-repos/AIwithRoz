@@ -1,0 +1,647 @@
+"""🖥️ Simulated demos for the explainer: a drawn app window that plays like the real thing.
+
+A real demo needs a recording: a sign-in, a site that lets an automated browser in, and a page that shows
+nothing private. The user (2026-12-15, after Grok refused every sign-in in the demo Chrome): "instead of
+having to record an actual demo, can we simulate and show graphical windows ... I don't want to have to
+create actual web site app demos but simulate them in graphics that are of a similar experience of the real
+thing."
+
+One slide's simulated demo is a SPEC: the app (its name, logo, address, colours) and a list of timed steps
+(show a screen, glide and click, type, send, a streamed reply, log lines, a progress bar ...). Claude writes
+the spec from the slide's words and the user's note; `clean_spec` checks it and gives every step its clock.
+The page's player (static/explainer/appdemo.js) draws the window from the spec as a pure function of the
+video time, so the preview and every render worker show the same frame.
+
+Only the standard library is imported at load.
+"""
+from __future__ import annotations
+
+import json
+import re
+import time
+from pathlib import Path
+from typing import Optional
+
+ASSET_DIR = Path(__file__).resolve().parent / "static" / "explainer"
+STORE = "app_demos"
+WRITE_MAX_TOKENS = 12000
+
+# The clocks the player uses (appdemo.js reads them from each step: none is repeated there).
+GLIDE = 0.55            # the cursor's way to a button, before the click
+FADE = 0.30             # a screen coming on
+TYPE_CPS = 20.0         # typed letters a second (faster when the words leave less time)
+TYPE_CPS_MAX = 60.0
+REPLY_WAIT = 0.6        # the three dots before a reply starts
+REPLY_CPS = 55.0        # a streamed reply
+LINE_GAP = 0.45         # between two log lines
+GAP = 0.12              # a step ends this long before the next starts
+MIN_STEP = 0.25
+MAX_STEPS = 40
+KINDS = ("signin", "chat", "form", "build", "site", "table")
+DOES = ("screen", "click", "type", "send", "reply", "log", "add", "progress", "close", "highlight", "toast")
+BUILTIN = ("input", "send")
+
+# Where the window sits on the 1920x1080 stage.
+WINDOW_FULL = (120, 56, 1680, 968)
+WINDOW_PIP = (56, 56, 1200, 968)       # a corner presenter keeps the bottom right
+CAPTION_PIP = (1296, 96, 568, 560)     # the step's caption, above her
+PIP_ZONE = (1296, 694, 544, 306)
+INSET = 28
+
+SCHEMA = {"type": "object", "additionalProperties": False, "required": ["idea", "spec"],
+          "properties": {"idea": {"type": "string"}, "spec": {"type": "string"}}}
+
+GUIDE = """TASK: WRITE ONE SIMULATED APP DEMO
+The video shows a drawn app window in place of a screen recording. You write what happens in it, step by
+step, timed to the narration. The app draws it: a real-looking window, a cursor that glides and clicks,
+letters typed one by one, replies that stream in. Viewers should feel they watch the real product in use.
+
+Answer with JSON: {"idea": one sentence saying what the demo shows, "spec": a JSON STRING holding the spec}.
+
+THE SPEC
+{"app": {"name": "Grok", "brand": "grok", "url": "grok.com", "theme": "dark", "accent": "#f5b83d"},
+ "steps": [ ... ]}
+- app.name: the product's real name. app.brand: its lowercase key for the logo ("grok", "chatgpt",
+  "claude", "github", "notion" ...), "" for an invented or private app. app.url: the address shown in the
+  address bar. theme: "dark" or "light", as the real product looks. accent: its button colour.
+
+EVERY STEP has "t" (seconds from the start of this slide, when the action BEGINS) and "do". Optional on any
+step: "caption" (2 to 6 words that name the action for the viewer, such as "Create the bot").
+- {"do":"screen","screen":{...}}  the window shows this screen (replaces the one before). Screens:
+    {"kind":"signin","heading":"Sign in to Grok","fields":[{"id":"email","label":"Email"},
+       {"id":"password","label":"Password","secret":true}],"buttons":[{"id":"signin","label":"Sign in","primary":true}],
+       "providers":[{"id":"x","label":"Continue with X"}]}
+    {"kind":"chat","title":"Homeschool","sidebar":{"heading":"Bots","items":[{"id":"hs","label":"Homeschool","active":true}],
+       "button":{"id":"new","label":"New bot"}},"messages":[{"from":"user","text":"..."},{"from":"bot","text":"..."}],
+       "placeholder":"Ask anything"}        (its message box has the id "input", its send button "send")
+    {"kind":"form","over":true,"heading":"Create a bot","fields":[{"id":"name","label":"Name"},
+       {"id":"rules","label":"Instructions","multiline":true}],"buttons":[{"id":"cancel","label":"Cancel"},
+       {"id":"create","label":"Create","primary":true}]}      ("over": a dialog on top of the screen before)
+    {"kind":"build","title":"Building the site","files":["index.html","lessons/physics.html"],"lines":[]}
+    {"kind":"site","url":"oursite.com","title":"Our School","nav":["Today","Lessons","Reports"],
+       "heading":"Good morning","cards":[{"id":"c1","title":"Physics","text":"Lesson 4 of 144"}]}
+    {"kind":"table","title":"Status","columns":["Child","Today","Stars"],"rows":[["Daughter","3 of 4 done","12"]]}
+- {"do":"click","target":"<id>"}     the cursor glides to that button, field, list item or card and clicks.
+                                    A click changes nothing by itself: the NEXT step shows the result.
+- {"do":"type","target":"<id>","text":"..."}   letters appear in that field (or the chat's "input").
+- {"do":"send"}                      the cursor clicks send: the typed message joins the chat as the user's.
+- {"do":"reply","text":"...","steps":["Reading the lesson plan","Writing 12 pages"]}
+                                    the bot answers: three dots, the optional work steps tick off, then the text streams.
+- {"do":"log","lines":["Created index.html","Tests passed"]}   lines appear one by one (a build screen's log,
+                                    or under the bot's last message in a chat).
+- {"do":"add","list":"sidebar","item":{"id":"hs","label":"Homeschool","active":true}}   a new item appears in the side list.
+- {"do":"progress","label":"Building","to":100}    a progress bar runs to that percent until the next step.
+- {"do":"close"}                     closes the dialog that is over the screen.
+- {"do":"highlight","target":"<id>"} a ring around that thing while it is spoken about.
+- {"do":"toast","text":"Bot created"}  a short notice at the top.
+
+RULES
+1. Follow the narration. You get every spoken word with its second. Put each action where its words are
+   said; an action that takes time (typing, a reply) starts early enough to be done when the next begins.
+2. The first step is a "screen" at t 0. When a demo on the slide before is given, start on ITS last screen,
+   as it ended: the two slides must read as one continuous session.
+3. Show what the user's note and the narration say happened. Do not invent results, numbers, names of
+   people or features the product does not have. Children are never named: use "Daughter", "Son".
+4. No real passwords, emails, phone numbers or keys: an email field gets a made-up address at example.com,
+   a secret field any text (it is drawn as dots).
+5. Text on screen is short and exact: what a person would really type, what the product would really answer,
+   in at most 240 characters a message. Never copy an instruction or a production note onto the screen.
+6. 4 to 14 steps for a slide. Give typing about 1 second per 20 letters and a reply about 1 second per 55.
+   Leave the last second of the slide still.
+7. Every "target" is the id of something on the screen at that moment.
+"""
+
+
+# ---------------------------------------------------------------------------
+# The spec: checked, and every step given its clock
+# ---------------------------------------------------------------------------
+def _s(v, limit: int = 240) -> str:
+    return re.sub(r"\s+", " ", str(v if v is not None else "")).strip()[:limit]
+
+
+def _id(v) -> str:
+    return re.sub(r"[^A-Za-z0-9_-]", "", str(v or ""))[:40]
+
+
+def _color(v, default: str) -> str:
+    v = str(v or "").strip()
+    return v if re.fullmatch(r"#[0-9a-fA-F]{6}", v) else default
+
+
+def _items(rows, *, limit: int = 12, text_key: str = "label", extra: tuple = ()) -> list:
+    out = []
+    for k, r in enumerate(rows or []):
+        if isinstance(r, str):
+            r = {text_key: r}
+        if not isinstance(r, dict):
+            continue
+        text = _s(r.get(text_key), 80)
+        if not text:
+            continue
+        item = {"id": _id(r.get("id")) or f"i{k + 1}", text_key: text}
+        for key in extra:
+            if key in ("active", "primary", "secret", "multiline"):
+                if r.get(key):
+                    item[key] = True
+            elif r.get(key) not in (None, ""):
+                item[key] = _s(r.get(key), 400)
+        out.append(item)
+        if len(out) >= limit:
+            break
+    return out
+
+
+def clean_screen(raw) -> dict:
+    """One screen, with only what the player draws. Raises ValueError for a screen it cannot draw."""
+    if not isinstance(raw, dict):
+        raise ValueError("a screen step needs a screen")
+    kind = str(raw.get("kind") or "").strip().lower()
+    if kind not in KINDS:
+        raise ValueError(f"screen kind '{kind}' is not one of {', '.join(KINDS)}")
+    out = {"kind": kind}
+    if kind == "signin":
+        out["heading"] = _s(raw.get("heading"), 80) or "Sign in"
+        out["fields"] = _items(raw.get("fields"), limit=4, extra=("value", "secret"))
+        out["buttons"] = _items(raw.get("buttons"), limit=3, extra=("primary",))
+        out["providers"] = _items(raw.get("providers"), limit=4)
+    elif kind == "chat":
+        out["title"] = _s(raw.get("title"), 80)
+        side = raw.get("sidebar") if isinstance(raw.get("sidebar"), dict) else {}
+        button = side.get("button") if isinstance(side.get("button"), dict) else {}
+        out["sidebar"] = {"heading": _s(side.get("heading"), 40),
+                          "items": _items(side.get("items"), limit=9, extra=("active",)),
+                          "button": ({"id": _id(button.get("id")) or "new", "label": _s(button.get("label"), 40)}
+                                     if _s(button.get("label"), 40) else None)}
+        msgs = []
+        for m in raw.get("messages") or []:
+            if isinstance(m, dict) and _s(m.get("text"), 600):
+                msgs.append({"from": "user" if str(m.get("from")) == "user" else "bot", "text": _s(m.get("text"), 600)})
+        out["messages"] = msgs[-8:]
+        out["placeholder"] = _s(raw.get("placeholder"), 60) or "Message"
+    elif kind == "form":
+        out["over"] = bool(raw.get("over"))
+        out["heading"] = _s(raw.get("heading"), 80)
+        out["fields"] = _items(raw.get("fields"), limit=5, extra=("value", "secret", "multiline"))
+        out["buttons"] = _items(raw.get("buttons"), limit=3, extra=("primary",))
+    elif kind == "build":
+        out["title"] = _s(raw.get("title"), 80)
+        out["files"] = [_s(f, 60) for f in (raw.get("files") or []) if _s(f, 60)][:10]
+        out["lines"] = [_s(x, 110) for x in (raw.get("lines") or []) if _s(x, 110)][:10]
+    elif kind == "site":
+        out["url"] = _s(raw.get("url"), 80)
+        out["title"] = _s(raw.get("title"), 60)
+        out["nav"] = [_s(n, 30) for n in (raw.get("nav") or []) if _s(n, 30)][:6]
+        out["heading"] = _s(raw.get("heading"), 90)
+        out["cards"] = _items(raw.get("cards"), limit=6, text_key="title", extra=("text",))
+    elif kind == "table":
+        out["title"] = _s(raw.get("title"), 80)
+        out["columns"] = [_s(c, 30) for c in (raw.get("columns") or []) if _s(c, 30)][:5]
+        rows = []
+        for r in raw.get("rows") or []:
+            if isinstance(r, (list, tuple)) and r:
+                rows.append([_s(c, 60) for c in r][:max(1, len(out["columns"]) or 5)])
+        out["rows"] = rows[:8]
+    return out
+
+
+def screen_ids(screen: Optional[dict]) -> set:
+    """Everything on a screen a step may point at."""
+    if not screen:
+        return set()
+    ids = set()
+    for key in ("fields", "buttons", "providers", "cards"):
+        ids |= {i["id"] for i in screen.get(key) or []}
+    side = screen.get("sidebar") or {}
+    ids |= {i["id"] for i in side.get("items") or []}
+    if side.get("button"):
+        ids.add(side["button"]["id"])
+    if screen.get("kind") == "chat":
+        ids |= set(BUILTIN)
+    return ids
+
+
+def clean_spec(raw, dur: float) -> dict:
+    """The spec as the player gets it: {"app", "steps": [{"t", "dur", "do", ...}]}, steps in order, each with the
+    seconds it takes, none past the slide's end. Raises ValueError with a reason the writer can act on."""
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw)
+        except ValueError as e:
+            raise ValueError(f"the spec is not JSON ({e})")
+    if not isinstance(raw, dict):
+        raise ValueError("the spec is not an object")
+    dur = max(1.0, float(dur))
+    app = raw.get("app") if isinstance(raw.get("app"), dict) else {}
+    theme = "light" if str(app.get("theme") or "").lower() == "light" else "dark"
+    out_app = {"name": _s(app.get("name"), 40) or "App", "brand": _id(str(app.get("brand") or "").lower()),
+               "url": _s(app.get("url"), 80), "theme": theme,
+               "accent": _color(app.get("accent"), "#4f8cff")}
+    rows = [r for r in (raw.get("steps") or []) if isinstance(r, dict)]
+    if not rows:
+        raise ValueError("the spec has no steps")
+
+    def clock(r):
+        try:
+            return float(r.get("t") or 0)
+        except (TypeError, ValueError):
+            return 0.0
+    rows = sorted(rows, key=clock)[:MAX_STEPS]
+    steps, base, over, t_last = [], None, None, -1.0
+    for k, r in enumerate(rows):
+        do = str(r.get("do") or "").strip().lower()
+        if do not in DOES:
+            raise ValueError(f"step {k + 1}: '{do}' is not one of {', '.join(DOES)}")
+        t = min(max(clock(r), 0.0, t_last + MIN_STEP if steps else 0.0), max(0.0, dur - MIN_STEP))
+        step = {"t": round(t, 3), "do": do}
+        cap = _s(r.get("caption"), 48)
+        if cap:
+            step["caption"] = cap
+        now = over or base
+        if do == "screen":
+            scr = clean_screen(r.get("screen"))
+            if scr["kind"] == "form" and scr.get("over") and base:
+                over = scr
+            else:
+                scr.pop("over", None)
+                base, over = scr, None
+            step["screen"] = scr
+        elif not base:
+            raise ValueError("the first step must be a screen")
+        elif do in ("click", "type", "highlight"):
+            target = _id(r.get("target"))
+            if target not in screen_ids(now):
+                raise ValueError(f"step {k + 1}: nothing with the id '{target}' is on the screen then "
+                                 f"(there: {', '.join(sorted(screen_ids(now))) or 'nothing'})")
+            step["target"] = target
+            if do == "type":
+                text = _s(r.get("text"), 400)
+                if not text:
+                    raise ValueError(f"step {k + 1}: a type step needs text")
+                step["text"] = text
+        elif do == "send":
+            if (now or {}).get("kind") != "chat":
+                raise ValueError(f"step {k + 1}: send works on a chat screen")
+        elif do == "reply":
+            if (now or {}).get("kind") != "chat":
+                raise ValueError(f"step {k + 1}: reply works on a chat screen")
+            step["text"] = _s(r.get("text"), 600)
+            step["steps"] = [_s(x, 70) for x in (r.get("steps") or []) if _s(x, 70)][:5]
+            if not step["text"] and not step["steps"]:
+                raise ValueError(f"step {k + 1}: a reply needs text")
+        elif do == "log":
+            step["lines"] = [_s(x, 110) for x in (r.get("lines") or []) if _s(x, 110)][:8]
+            if not step["lines"]:
+                raise ValueError(f"step {k + 1}: a log step needs lines")
+        elif do == "add":
+            item = r.get("item") if isinstance(r.get("item"), dict) else {}
+            got = _items([item], extra=("active",))
+            if not got or (base or {}).get("kind") != "chat":
+                raise ValueError(f"step {k + 1}: add puts a labelled item in a chat screen's side list")
+            step["item"] = got[0]
+            base = {**base, "sidebar": {**base["sidebar"], "items": list(base["sidebar"]["items"]) + [got[0]]}}
+        elif do == "progress":
+            step["label"] = _s(r.get("label"), 50)
+            try:
+                step["to"] = max(0.0, min(100.0, float(r.get("to") if r.get("to") is not None else 100)))
+            except (TypeError, ValueError):
+                step["to"] = 100.0
+        elif do == "close":
+            over = None
+        elif do == "toast":
+            step["text"] = _s(r.get("text"), 80)
+            if not step["text"]:
+                raise ValueError(f"step {k + 1}: a toast needs text")
+        steps.append(step)
+        t_last = t
+    if steps[0]["do"] != "screen":
+        raise ValueError("the first step must be a screen")
+    steps[0]["t"] = 0.0
+    for k, st in enumerate(steps):
+        room = (steps[k + 1]["t"] if k + 1 < len(steps) else dur) - st["t"] - GAP
+        room = max(MIN_STEP - GAP, room)
+        do = st["do"]
+        if do == "screen":
+            want = FADE
+        elif do in ("click", "send"):
+            want = GLIDE
+        elif do == "type":
+            want = max(0.3, len(st["text"]) / TYPE_CPS)
+            if want > room:
+                want = max(len(st["text"]) / TYPE_CPS_MAX, room)
+        elif do == "reply":
+            ticks = len(st["steps"]) * LINE_GAP
+            want = REPLY_WAIT + ticks + len(st["text"]) / REPLY_CPS
+            st["wait"] = REPLY_WAIT
+            st["ticks"] = round(ticks, 3)
+        elif do == "log":
+            want = len(st["lines"]) * LINE_GAP
+        elif do == "progress":
+            want = max(0.5, room)
+        elif do == "highlight":
+            want = max(0.8, min(2.5, room))
+        elif do == "toast":
+            want = 2.4
+        else:
+            want = 0.3
+        if do not in ("toast", "highlight"):
+            want = min(want, max(0.12, room))
+        if do == "reply" and want < st["wait"] + st["ticks"] + 0.2:      # little room: the answer still streams
+            st["wait"] = round(min(st["wait"], want * 0.2), 3)
+            st["ticks"] = round(min(st["ticks"], want * 0.3), 3)
+        st["dur"] = round(max(0.05, want), 3)
+    return {"app": out_app, "steps": steps}
+
+
+def last_screen(spec: dict) -> dict:
+    """The app as a demo leaves it: its base screen at the end (side list additions and sent messages in)."""
+    base, typed = None, ""
+    for st in (spec or {}).get("steps") or []:
+        do = st.get("do")
+        if do == "screen" and not (st["screen"].get("kind") == "form" and st["screen"].get("over")):
+            base = json.loads(json.dumps(st["screen"]))
+            typed = ""
+        elif not base:
+            continue
+        elif do == "add" and base.get("kind") == "chat":
+            if st["item"].get("active"):
+                for it in base["sidebar"]["items"]:
+                    it.pop("active", None)
+            base["sidebar"]["items"].append(dict(st["item"]))
+        elif do == "type" and st.get("target") == "input":
+            typed = st.get("text") or ""
+        elif do == "send" and base.get("kind") == "chat" and typed:
+            base["messages"].append({"from": "user", "text": typed})
+            typed = ""
+        elif do == "reply" and base.get("kind") == "chat":
+            base["messages"].append({"from": "bot", "text": st.get("text") or "; ".join(st.get("steps") or [])})
+        elif do == "log" and base.get("kind") == "build":
+            base["lines"] = (list(base.get("lines") or []) + list(st.get("lines") or []))[-10:]
+    return base or {}
+
+
+# ---------------------------------------------------------------------------
+# The store: project.data["app_demos"][slide id]
+# ---------------------------------------------------------------------------
+def demos_of(data: Optional[dict]) -> dict:
+    """{slide id: {"spec", "idea", "made", "on", "notes", "cost"}} for the simulated demos of a project."""
+    raw = (data or {}).get(STORE) if isinstance(data, dict) else None
+    return {str(k): dict(v) for k, v in (raw or {}).items()
+            if isinstance(v, dict) and isinstance(v.get("spec"), dict) and v["spec"].get("steps")}
+
+
+def save_demo(project, sid: str, rec: dict) -> dict:
+    with project.lock:
+        store = dict(project.data.get(STORE) or {})
+        store[str(sid)] = rec
+        project.data[STORE] = store
+        project.save()
+    return rec
+
+
+def remove_demo(project, sid: str) -> bool:
+    with project.lock:
+        store = dict(project.data.get(STORE) or {})
+        had = store.pop(str(sid), None) is not None
+        if had:
+            project.data[STORE] = store
+            project.save()
+    return had
+
+
+def set_on(project, sid: str, on: bool) -> bool:
+    """Play this slide's simulated demo, or not (it is kept either way). True when one is there."""
+    with project.lock:
+        store = dict(project.data.get(STORE) or {})
+        rec = store.get(str(sid))
+        if not isinstance(rec, dict) or not isinstance(rec.get("spec"), dict):
+            return False
+        if bool(rec.get("on", True)) != bool(on):
+            store[str(sid)] = {**rec, "on": bool(on)}
+            project.data[STORE] = store
+            project.save()
+    return True
+
+
+def set_tag(project, on: bool) -> None:
+    """The small "Simulated" tag in the window's corner, for the whole video."""
+    with project.lock:
+        if bool(project.data.get("app_demo_tag")) != bool(on):
+            project.data["app_demo_tag"] = bool(on)
+            project.save()
+
+
+def set_spec(project, sid: str, spec, *, idea: str = "", note: str = "") -> dict:
+    """Put a spec on a slide by hand (no Claude call): checked against the slide's length first."""
+    compiled = project.compile()
+    m = next((x for x in compiled.get("slides") or [] if str(x.get("id")) == str(sid)), None)
+    if m is None:
+        raise ValueError("That slide is not in this version.")
+    clean = clean_spec(spec, float(m["t1"]) - float(m["t0"]))
+    before = demos_of(project.data).get(str(sid)) or {}
+    rec = {"spec": clean, "idea": _s(idea, 300) or before.get("idea") or "", "made": time.time(), "on": True,
+           "cost": before.get("cost") or 0.0,
+           "notes": (list(before.get("notes") or []) + ([_s(note, 300)] if _s(note, 300) else []))[-8:]}
+    return save_demo(project, str(sid), rec)
+
+
+def playing(project, compiled: dict) -> dict:
+    """{slide id: its record} for the simulated demos that play in this version: made, turned on, and on a
+    slide that is there (not a video slide, not on a movie or TV screen)."""
+    store = demos_of(project.data)
+    if not store:
+        return {}
+    cinema = ((compiled.get("spots") or {}).get("cinema") or {})
+    out = {}
+    for m in compiled.get("slides") or []:
+        sid = str(m.get("id"))
+        rec = store.get(sid)
+        if not rec or not rec.get("on", True) or sid in cinema or (m.get("insert") and not m.get("new_slide")):
+            continue
+        if float(m["t1"]) - float(m["t0"]) < 1.0:
+            continue
+        out[sid] = rec
+    return out
+
+
+# ---------------------------------------------------------------------------
+# In the page
+# ---------------------------------------------------------------------------
+def _pip_on(compiled: dict, t0: float, t1: float) -> bool:
+    for w in compiled.get("host_windows") or []:
+        try:
+            a, b = float(w.get("t0") or 0), float(w.get("t1") or 0)
+        except (TypeError, ValueError):
+            continue
+        if str(w.get("layout") or "") == "pip" and min(b, t1) - max(a, t0) > 0.4:
+            return True
+    return False
+
+
+def layout(compiled: dict, m: dict) -> dict:
+    """Where the window (and a step's caption) sit for one slide: the arrangement's box when a presenter, a
+    clip or a picture has the other part; beside a corner presenter; else the whole frame."""
+    sid = str(m.get("id"))
+    box = ((compiled.get("spots") or {}).get("boxes3d") or {}).get(sid)
+    if isinstance(box, (list, tuple)) and len(box) == 4:
+        x, y, w, h = [float(v) for v in box]
+        return {"window": [int(x + INSET), int(y + INSET * 2), int(w - INSET * 2), int(h - INSET * 4)], "caption": None}
+    if _pip_on(compiled, float(m["t0"]), float(m["t1"])):
+        return {"window": list(WINDOW_PIP), "caption": list(CAPTION_PIP)}
+    return {"window": list(WINDOW_FULL), "caption": None}
+
+
+def _logo_uri(project, app: dict) -> str:
+    """The product's logo as a data URI ('' when it has none: the window shows the name's first letter)."""
+    key = app.get("brand") or ""
+    if not key:
+        return ""
+    try:
+        import base64
+        import explainer_brands as xb
+        row = getattr(xb, "_BY_KEY", {}).get(key)
+        known = (project.data.get("logos") or {}).get(key)
+        if not row and not known:
+            return ""
+        ink = "#f2f4f8" if app.get("theme") == "dark" else "#111318"
+        svg = xb.brand_svg(project, key, ink, app.get("name") or key)
+        if not svg:
+            return ""
+        return "data:image/svg+xml;base64," + base64.b64encode(svg.encode("utf-8")).decode("ascii")
+    except Exception:  # noqa: BLE001 - the letter stands in
+        return ""
+
+
+def _inline(js: str) -> str:
+    return js.replace("</", "<" + chr(92) + "/")
+
+
+def page_parts(project, compiled: dict) -> dict:
+    """What the video's page adds for its simulated demos: {"sims": [{id, t0, t1}], "scripts", "css"} ({} when
+    none plays)."""
+    live = playing(project, compiled)
+    if not live:
+        return {}
+    rows = []
+    for m in compiled.get("slides") or []:
+        sid = str(m.get("id"))
+        rec = live.get(sid)
+        if not rec:
+            continue
+        t0, t1 = float(m["t0"]), float(m["t1"])
+        try:
+            spec = clean_spec(rec["spec"], t1 - t0)        # the slide may be shorter now: its steps still fit
+        except ValueError:
+            continue
+        rows.append({"id": sid, "t0": round(t0, 3), "t1": round(t1, 3), **layout(compiled, m),
+                     "app": {**spec["app"], "logo": _logo_uri(project, spec["app"])}, "steps": spec["steps"],
+                     "tag": bool(project.data.get("app_demo_tag"))})
+    if not rows:
+        return {}
+    js = (ASSET_DIR / "appdemo.js").read_text(encoding="utf-8")
+    payload = _inline(json.dumps(rows))
+    return {"sims": [{"id": r["id"], "t0": r["t0"], "t1": r["t1"]} for r in rows],
+            "scripts": f"<script>window.__APPDEMOS = {payload};</script>\n<script>{_inline(js)}</script>",
+            "css": (ASSET_DIR / "appdemo.css").read_text(encoding="utf-8") + hide_css([r["id"] for r in rows])}
+
+
+def hide_css(ids: list) -> str:
+    """The flat drawing of a slide whose simulated demo plays stays hidden."""
+    ids = [re.sub(r"[^A-Za-z0-9_-]", "", str(i or "")) for i in ids or []]
+    ids = [i for i in ids if i]
+    return ("\n" + ", ".join(f"#slides section#{i}" for i in ids) + " { opacity: 0 !important; }\n") if ids else ""
+
+
+# ---------------------------------------------------------------------------
+# Claude writes one
+# ---------------------------------------------------------------------------
+def demo_request(project, compiled: dict, sid: str) -> dict:
+    """What the writer is told about one slide: {"id", "dur", "spoken", "words", "before", "after", "note",
+    "prev"} (prev: the demo on the slide before, when one plays there)."""
+    import explainer_freescene as _free
+    req = _free.scene_request(project, compiled, sid)
+    slides = list(compiled.get("slides") or [])
+    k = next(i for i, m in enumerate(slides) if str(m.get("id")) == str(sid))
+    store = demos_of(project.data)
+    prev = None
+    for m in reversed(slides[:k]):
+        if m.get("insert") and not m.get("new_slide"):
+            continue
+        rec = store.get(str(m.get("id")))
+        if rec and rec.get("on", True):
+            prev = {"id": str(m.get("id")), "app": rec["spec"].get("app") or {}, "screen": last_screen(rec["spec"])}
+        break
+    return {"id": req["id"], "dur": req["dur"], "spoken": req["spoken"], "words": req["words"],
+            "before": req["before"], "after": req["after"], "note": _s(slides[k].get("demo"), 180), "prev": prev}
+
+
+def task_text(req: dict, *, notes: str = "", old: Optional[dict] = None, error: str = "") -> str:
+    words = " ".join(f"{w}[{s:g}]" for w, s in req["words"])
+    parts = [GUIDE,
+             f"THE SLIDE: {req['id']}, {req['dur']:g} seconds.",
+             f"ITS WORDS, each with its second from the slide's start:\n{words or '(no words)'}",
+             f"SAID JUST BEFORE: {req['before'] or '(nothing)'}",
+             f"SAID JUST AFTER: {req['after'] or '(nothing)'}"]
+    if req.get("note"):
+        parts.append(f"THE SCRIPT'S DEMO NOTE FOR THIS SLIDE: {req['note']}")
+    if req.get("prev"):
+        parts.append("THE DEMO ON THE SLIDE BEFORE ENDED LIKE THIS (same app; start on this screen):\n"
+                     + json.dumps(req["prev"], ensure_ascii=False))
+    if old:
+        parts.append("THE DEMO AS IT IS NOW (change only what the notes ask):\n"
+                     + json.dumps({"app": old["spec"].get("app"),
+                                   "steps": [{k: v for k, v in st.items() if k not in ("dur", "wait", "ticks")}
+                                             for st in old["spec"].get("steps") or []]}, ensure_ascii=False))
+    if error:
+        parts.append(f"YOUR LAST SPEC WAS REFUSED BY THE CHECK: {error}\nFix that and send the whole spec again.")
+    if (notes or "").strip():
+        parts.append(f"THE USER'S NOTES (what to show, or what to change):\n{notes.strip()[:1500]}")
+    return "\n\n".join(parts)
+
+
+def write_demo(client, context: list, req: dict, *, notes: str = "", old: Optional[dict] = None, error: str = "",
+               cancel=None, progress=None) -> dict:
+    import explainer_video as xv
+    blocks = list(context) + [{"type": "text", "text": task_text(req, notes=notes, old=old, error=error)}]
+    res = xv.claude_call(client, blocks, max_tokens=WRITE_MAX_TOKENS, schema=SCHEMA, progress=progress, cancel=cancel)
+    answer = json.loads(res["text"])
+    return {"idea": _s(answer.get("idea"), 300), "spec": answer.get("spec"), "usage": res.get("usage") or {}}
+
+
+def make_demo(project, client, cancel, status, log, *, sid: str, notes: str = "") -> dict:
+    """Claude writes (or, with notes on a demo that is there, changes) the simulated demo of one slide. The
+    spec is checked before it is saved; a refused one goes back once with the reason. Returns
+    {"message", "changed", "cost", "idea"}."""
+    import explainer_video as xv
+    compiled = project.compile()
+    req = demo_request(project, compiled, sid)
+    old = demos_of(project.data).get(str(sid))
+    changing = bool(old and (notes or "").strip())
+    context = xv._context_blocks(project, project.timeline())
+    cost, error, got, spec = 0.0, "", None, None
+
+    def prog(text):
+        if str(text).startswith("__retry__"):
+            status(message=f"{xv.MODEL_LABEL}: {str(text)[10:]}")
+
+    for attempt in (1, 2):
+        status(message=f"Claude is writing the simulated demo for {sid}" + (" (fixing it)" if attempt == 2 else "") + " …")
+        got = write_demo(client, context, req, notes=notes, old=old if changing else None, error=error,
+                         cancel=cancel, progress=prog)
+        project.add_usage(got["usage"])
+        cost += xv.usage_cost(got["usage"])
+        try:
+            spec = clean_spec(got["spec"], req["dur"])
+            break
+        except ValueError as e:
+            error = str(e)
+            log(f"🖥️ Simulated demo {sid}: the spec was refused ({error[:160]})")
+            if attempt == 2:
+                raise RuntimeError(f"Claude's demo for {sid} could not be drawn: {error}")
+    before = demos_of(project.data).get(str(sid)) or {}
+    rec = {"spec": spec, "idea": got["idea"], "made": time.time(), "on": True,
+           "cost": round(float(before.get("cost") or 0) + cost, 4),
+           "notes": (list(before.get("notes") or []) + ([_s(notes, 300)] if _s(notes, 300) else []))[-8:]}
+    save_demo(project, str(sid), rec)
+    log(f"🖥️ Simulated demo {sid} {'changed' if changing else 'written'} (${cost:.2f}, {len(spec['steps'])} steps, "
+        f"{spec['app']['name']}): {got['idea']}")
+    return {"message": f"{sid}: {got['idea']}", "changed": [str(sid)], "cost": round(cost, 4), "idea": got["idea"]}

@@ -12698,6 +12698,14 @@ def _xv_state(p) -> dict:
         "free_scenes": {k: {"idea": v.get("idea") or "", "on": bool(v.get("on", True)), "made": v.get("made") or 0,
                             "cost": v.get("cost") or 0, "notes": list(v.get("notes") or [])[-3:]}
                         for k, v in (d.get("free_scenes") or {}).items() if isinstance(v, dict) and v.get("code")},
+        # 🖥️ Simulated demos: {slide: {idea, on, made, cost, notes, app, steps}} (the specs stay on the server)
+        "app_demos": {k: {"idea": v.get("idea") or "", "on": bool(v.get("on", True)), "made": v.get("made") or 0,
+                          "cost": v.get("cost") or 0, "notes": list(v.get("notes") or [])[-3:],
+                          "app": ((v.get("spec") or {}).get("app") or {}).get("name") or "",
+                          "steps": len((v.get("spec") or {}).get("steps") or [])}
+                      for k, v in (d.get("app_demos") or {}).items()
+                      if isinstance(v, dict) and isinstance(v.get("spec"), dict)},
+        "app_demo_tag": bool(d.get("app_demo_tag")),
         "spot_geom": {"boxes": _xv.SPOT_BOXES, "labels": _xv.SPOT_LABELS, "floating": list(_xv.SPOT_FLOATING)},
         "inserts": _xv_inserts_public(p),
         # ↪ Where a video slide / new slide can be moved to (the very beginning, or after a sentence's end).
@@ -13075,7 +13083,8 @@ def explainer_preview(pid):
                          capture=_xv._page_capture(p),      # the demo window as the render draws it (its tab, its beats)
                          bookends=books, scenes3d=_xv.scenes3d_for(p, comp, film_look, n),
                          props3d=_xv.props3d_for(p, film_look),
-                         free=_xv.free_parts(p, comp))        # 🎬 the free 3D scenes that play
+                         free=_xv.free_parts(p, comp),        # 🎬 the free 3D scenes that play
+                         sims=_xv.sim_parts(p, comp))        # 🖥️ the simulated demos that play
     resp = Response(page, mimetype="text/html")
     resp.headers["Cache-Control"] = "no-store"
     return resp
@@ -14095,6 +14104,85 @@ def explainer_free_scene(pid):
                         "error": "Something is already running for this video. Try again when it is done."}), 409
     logger.info(f"🎬 Explainer free scene ({sid}){': ' + notes[:160] if notes else ''}")
     return jsonify({"success": True, **_xv_state(p)})
+
+
+@app.route("/api/explainer/<pid>/app-demo", methods=["POST"])
+def explainer_app_demo(pid):
+    """🖥️ A simulated demo (a drawn app window that plays like the real product) for slides:
+    {slide | slides, action}. make (notes?): Claude writes each slide's steps, in the video's order, so a demo
+    carries on from the slide before (one Claude call a slide, a second when the check refuses the first; a
+    job). on / off: play it or not (it is kept). remove: forget it. tag {on}: the small "Simulated" tag in
+    the window, for the whole video. Nothing is opened, signed in to or recorded."""
+    import explainer_appdemo as _sim
+    data = request.get_json(silent=True) or {}
+    p = _xv_project((data.get("title") or "").strip(), pid)
+    if p is None or not p.data.get("current"):
+        return jsonify({"success": False, "error": "Project not found."}), 404
+    action = (data.get("action") or "make").strip()
+    asked = [str(x).strip() for x in (data.get("slides") or [data.get("slide")]) if str(x or "").strip()]
+    if action in ("on", "off", "remove", "tag"):
+        if _xv.job_running(p.id):
+            return jsonify({"success": False, **_xv_state(p), "error": "Wait for the running job to finish."}), 409
+        if action == "tag":
+            _sim.set_tag(p, bool(data.get("on")))
+            return jsonify({"success": True, **_xv_state(p)})
+        done = []
+        for sid in asked:
+            had = _sim.remove_demo(p, sid) if action == "remove" else _sim.set_on(p, sid, action == "on")
+            if had:
+                done.append(sid)
+                if action == "on":
+                    _xv_sim_takes_slide(p, sid)
+        if not done:
+            return jsonify({"success": False, "error": "That slide has no simulated demo yet."}), 400
+        _xv_log(f"🖥️ Simulated demo {', '.join(done)}: "
+                f"{'removed' if action == 'remove' else 'plays' if action == 'on' else 'turned off (it is kept)'}")
+        return jsonify({"success": True, **_xv_state(p)})
+    if action != "make":
+        return jsonify({"success": False, "error": "Unknown action."}), 400
+    comp = p.compile()
+    order = [str(m.get("id")) for m in comp.get("slides") or []]
+    sids = [i for i in order if i in asked]
+    if not sids:
+        return jsonify({"success": False, "error": "Pick the slide (or slides) the demo plays on."}), 400
+    try:
+        for sid in sids:
+            _sim.demo_request(p, comp, sid)
+    except ValueError as e:
+        return jsonify({"success": False, "error": str(e).replace("a free scene", "a simulated demo")}), 400
+    client = _get_anthropic_client(timeout=600.0)
+    if client is None:
+        return jsonify({"success": False, "needs_key": True, **_xv_state(p),
+                        "error": "Add your Anthropic API key in 🔑 API Keys first."}), 400
+    notes = (data.get("notes") or "").strip()[:2000]
+
+    def job(proj, cancel, status):
+        msgs, cost = [], 0.0
+        for k, sid in enumerate(sids):
+            if cancel.is_set():
+                break
+            status("appdemo", f"Simulated demo {k + 1} of {len(sids)} ({sid}) …", k / max(1, len(sids)))
+            res = _sim.make_demo(proj, client, cancel, status, _xv_log, sid=sid, notes=notes)
+            _xv_sim_takes_slide(proj, sid)
+            msgs.append(res["message"])
+            cost += res["cost"]
+        return {"message": f"🖥️ Simulated demo on {'; '.join(msgs)} (${cost:.2f})", "changed": sids}
+
+    if not _xv.start_job(p, "appdemo", job, _xv_log):
+        return jsonify({"success": False, **_xv_state(p),
+                        "error": "Something is already running for this video. Try again when it is done."}), 409
+    logger.info(f"🖥️ Explainer simulated demo ({', '.join(sids)}){': ' + notes[:160] if notes else ''}")
+    return jsonify({"success": True, **_xv_state(p)})
+
+
+def _xv_sim_takes_slide(p, sid: str) -> None:
+    """A slide whose simulated demo plays is not also a free 3D scene or the 3D world's."""
+    try:
+        import explainer_freescene as _free
+        _free.set_on(p, sid, False)
+    except Exception:  # noqa: BLE001
+        pass
+    _xv_free_leave_world(p, sid)
 
 
 @app.route("/api/explainer/<pid>/hide", methods=["POST"])
@@ -15183,8 +15271,11 @@ def explainer_revise(pid):
     import explainer_freescene as _free
     free_ids = [i for i in ids if i in _free.playing(p, p.compile())] if scope == "slides" and feedback else []
     ids3d = _s3d.editable(p, ids) if scope == "slides" and in3d else []
-    ids3d = [i for i in ids3d if i not in free_ids]
-    flat_ids = [i for i in ids if i not in ids3d and i not in free_ids]
+    # 🖥️ A slide whose simulated demo plays: the notes change that demo's steps (one Claude call each).
+    import explainer_appdemo as _sim
+    sim_ids = [i for i in ids if i in _sim.playing(p, p.compile()) and i not in free_ids] if scope == "slides" and feedback else []
+    ids3d = [i for i in ids3d if i not in free_ids and i not in sim_ids]
+    flat_ids = [i for i in ids if i not in ids3d and i not in free_ids and i not in sim_ids]
     # A new slide (📝 New slide: the user's own words) is kept with the inserts, not with the slides Claude wrote
     # from the narration, so Claude rewrites it on its own by the same notes (user, 2026-12-06: the notes on one
     # failed with "Pick at least one slide to revise"). A video slide plays a clip: nothing to rewrite there.
@@ -15196,7 +15287,7 @@ def explainer_revise(pid):
     if wordless:
         return jsonify({"success": False, "error": f"Write the words of the new slide {wordless[0]} first: Claude "
                         "makes and changes the slide from them."}), 400
-    if scope == "slides" and video_ids and not (ids3d or flat_ids or new_ids or free_ids):
+    if scope == "slides" and video_ids and not (ids3d or flat_ids or new_ids or free_ids or sim_ids):
         return jsonify({"success": False, "error": f"{', '.join(video_ids)} is a video slide: it plays a clip, so "
                         "there is no slide for Claude to change. Change its clip or its place on its card."}), 400
 
@@ -15220,6 +15311,12 @@ def explainer_revise(pid):
             r = _free.make_scene(proj, client, cancel, status, _xv_log, sid=sid, notes=feedback,
                                  look=bool(data.get("see", True)))
             msgs.append(f"🎬 {r['message']} (${r['cost']:.2f})")
+            out["changed"].append(sid)
+        for sid in sim_ids:
+            if cancel.is_set():
+                break
+            r = _sim.make_demo(proj, client, cancel, status, _xv_log, sid=sid, notes=feedback)
+            msgs.append(f"🖥️ {r['message']} (${r['cost']:.2f})")
             out["changed"].append(sid)
         if ids3d:
             r = _s3d.revise_scenes_3d(proj, client, cancel, status, _xv_log, ids=ids3d, feedback=feedback,

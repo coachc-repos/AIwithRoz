@@ -10437,7 +10437,7 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
               photos: Optional[dict] = None, scenes3d: Optional[list] = None,
               props3d: Optional[list] = None, capture: Optional[dict] = None,
               free: Optional[dict] = None, broll_src: Optional[dict] = None,
-              no_clip=None) -> str:
+              no_clip=None, sims: Optional[dict] = None) -> str:
     """A self-contained page: design CSS, the compiled slides, the runtime.
     The runtime exposes __seek(t), __check() and __ready for the renderer;
     in preview mode it answers postMessage seeks from the dialog. With a
@@ -10459,6 +10459,18 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
     dioramas; one that overlaps a presenter or clip stretch stays flat."""
     css = (ASSET_DIR / "design.css").read_text(encoding="utf-8")
     js = (ASSET_DIR / "runtime.js").read_text(encoding="utf-8")
+    # 🖥️ Simulated demos (explainer_appdemo.page_parts): a drawn app window has the slide. Its flat drawing is
+    # hidden, and no 3D scene, free scene, illustrated demo window or "Demo video" frame plays there too.
+    sim_list = [r for r in ((sims or {}).get("sims") or []) if r.get("id")]
+    sim_ids = {r["id"] for r in sim_list}
+    if sim_ids:
+        scenes3d = [sc for sc in scenes3d or [] if sc.get("id") not in sim_ids]
+        if free:
+            free = {**free, "free": [f for f in free.get("free") or [] if f.get("id") not in sim_ids]}
+        demos = [d for d in demos or [] if d.get("slide") not in sim_ids]
+        no_clip = set(no_clip or ()) | sim_ids
+        if emphasis:
+            emphasis = {**emphasis, "marks": [m for m in emphasis.get("marks") or [] if m.get("slide") not in sim_ids]}
     # (the old-film grain's own script, on a page where a slide has grain)
     grainjs = (ASSET_DIR / "grain.js").read_text(encoding="utf-8") if compiled.get("grain") else ""
     fxjs = (ASSET_DIR / "transitions.js").read_text(encoding="utf-8")
@@ -10626,6 +10638,7 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
                       "joins": [[round(float(a), 3), round(float(b), 3)] for a, b in compiled.get("joins") or []],
                       # 🎬 the free 3D scenes that play: [{id, t0, t1, box?}] (the runtime draws them with XVFree)
                       "free": free_list,
+                      "sims": sim_list,
                       "grain": compiled.get("grain") or [],
                       "sfx_off": compiled.get("sfx_off") or [],
                       # 🎥 b-roll backgrounds: the video under these slides (src: the file, in the preview)
@@ -10692,6 +10705,8 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
     if look in THREE_LOOKS:
         drawjs = ((ASSET_DIR / "three.min.js").read_text(encoding="utf-8") + "\n"
                   + (ASSET_DIR / "scene3d.js").read_text(encoding="utf-8"))
+    if sim_list:
+        css = css + ((sims or {}).get("css") or "")
     freejs = ""
     if free_list:
         import explainer_freescene as _free
@@ -10711,6 +10726,7 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
             "</div></div>"
             f"<script>window.__EXPLAINER = {cfg};</script><script>{drawjs}</script>"
             + freejs
+            + ((sims or {}).get("scripts") or "" if sim_list else "")
             + (f"<script>{grainjs}</script>" if grainjs else "")
             + f"<script>{fxjs}</script><script>{js}</script></body></html>")
 
@@ -11359,9 +11375,10 @@ UNDO_NAMES = {"scenes3d": "3D scenes", "scenes3d_pick": "scene type", "scenes3d_
               "emphasis": "emphasis", "credibility": "credibility line", "comprehension": "comprehension",
               "bookends": "intro and end", "end_card": "end card", "film_look": "look", "visual_style": "style",
               "transition_mode": "transitions", "span": "test span", "subscribe_off": "subscribe slide",
-              "sfx": "click sounds", "notes": "notes", "answers": "answers"}
+              "sfx": "click sounds", "notes": "notes", "answers": "answers",
+              "app_demos": "simulated demo", "app_demo_tag": "simulated demo tag"}
 UNDO_JOBS = {"reread": "Script change", "revise": "Revise with Claude", "scenes3d": "3D scenes", "build": "Build", "extend": "Extend",
-             "take": "New take", "demo": "Demo", "clipscene": "Scene from clip"}
+             "take": "New take", "demo": "Demo", "clipscene": "Scene from clip", "appdemo": "Simulated demo"}
 
 
 def undo_view(data: dict) -> dict:
@@ -14276,9 +14293,22 @@ def write_page(project: Project, compiled: dict, mode: str, name: str) -> Path:
                               capture=_page_capture(project), no_clip=no_clip_slides(project),
                               scenes3d=scenes3d_for(project, compiled, look),
                               props3d=props3d_for(project, look),
-                              free=free_parts(project, compiled)),
+                              free=free_parts(project, compiled),
+                              sims=sim_parts(project, compiled)),
                     encoding="utf-8")
     return page
+
+
+def sim_parts(project: "Project", compiled: dict) -> dict:
+    """The page's part for the simulated demos that play ({} when the video has none, or it cannot be made)."""
+    if not (project.data.get("app_demos") or {}):
+        return {}
+    try:
+        import explainer_appdemo as _sim
+        return _sim.page_parts(project, compiled)
+    except Exception as e:  # noqa: BLE001 - the video plays without them
+        print(f"Simulated demos left out of the page: {e}", file=sys.stderr)
+        return {}
 
 
 def free_parts(project: "Project", compiled: dict) -> dict:

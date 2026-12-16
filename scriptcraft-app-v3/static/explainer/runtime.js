@@ -2748,6 +2748,7 @@
         sceneMotion(t);
         placeDemos(t);
         placeMockups(t);
+        if (window.XVApp) XVApp.seek(t);       // 🖥️ simulated demos (appdemo.js): the drawn app window at this time
         if (window.XVFx) XVFx.overlay(fx);
         drawGrain(t);
         placeBookends(t);
@@ -3335,6 +3336,8 @@
     window.__xvSfx = function () {
         var in3d = {}, out = [], keys = [];
         (((CFG.film || {}).scenes) || []).forEach(function (sc) { in3d[sc.id] = 1; });
+        // (a slide whose simulated demo plays is hidden: its own things make no sound, the demo's clicks and keys do)
+        (CFG.sims || []).forEach(function (d) { in3d[d.id] = 1; });
         slides.forEach(function (s) {
             if (in3d[s.el.id]) return;
             try { prep(s); } catch (e) { return; }
@@ -3380,6 +3383,7 @@
         });
         // Slides with their click sounds turned off (CFG.sfx_off, 2026-12-09): none of their moments are listed.
         var quiet = CFG.sfx_off || [];
+        try { (window.XVApp ? XVApp.sfx() : []).forEach(function (x) { (/^(key\d|space|typing)$/.test(x.kind) ? keys : merged).push(x); }); } catch (e) {}
         return merged.concat(keys).filter(function (x) {
             return !quiet.some(function (q) { return x.t >= q.t0 - 0.06 && x.t < q.t1; });
         }).sort(function (a, b) { return a.t - b.t; });
