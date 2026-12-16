@@ -1126,6 +1126,32 @@ _PAPER = re.compile(r"\b(paper|papers|pages?|sheets?|printout|documents?|notepad
 _CODE_WORD = re.compile(r"\b(code|coding|source code|software|program)\b", re.I)
 
 
+_PIC_SCREEN = re.compile(r"\b(laptop|notebook computer|macbook|monitor|computer screen|desktop computer|computer|imac|"
+                         r"television|tv)\b", re.I)
+
+
+def picture_on_screen(objects: list, pic: Optional[dict]) -> tuple:
+    """(the scene's objects, the key of the thing whose screen shows the user's picture or "").
+
+    A picture the user set to "On the laptop or computer screen" (user, 2026-12-15: "if I add a picture to a
+    scene I want to be able to put it on the screen of the laptop or computers in the 3D animations") is shown
+    by the scene's own laptop or computer, and the easel that held it is left out. A scene with no such
+    device gets a laptop where the easel stood. Any other picture stays on its easel."""
+    objects = list(objects or [])
+    if not pic or pic.get("in3d") != "screen":
+        return objects, ""
+    dev = next((o for o in objects if o.get("kind") == "model" and _PIC_SCREEN.search(str(o.get("text") or ""))
+                and not _m3d().is_person(str(o.get("text") or ""))), None)
+    if dev is not None:
+        return [o for o in objects if o.get("kind") != "picture"], str(dev.get("key") or "")
+    easel = next((o for o in objects if o.get("kind") == "picture"), None)
+    if easel is None:
+        return objects, ""
+    laptop = {**easel, "kind": "model", "text": "laptop", "label": "", "color": "", "screen": "picture",
+              "size": max(1.3, float(easel.get("size") or 1.3))}
+    return [laptop if o is easel else o for o in objects], str(laptop.get("key") or "")
+
+
 def face_of(o: dict, logos: Optional[dict] = None) -> tuple:
     """(what a model shows on its face, True when the face is paper). ("", False): nothing is drawn on it."""
     if not isinstance(o, dict) or o.get("kind") != "model":
@@ -1871,8 +1897,9 @@ def payload(project, compiled: dict, n: Optional[int] = None) -> list:
         objs, index, prev = [], {}, t0
         logos_now = project.data.get("logos") or {}
         pic = pics.get(sid)
-        models = _m3d().models_for(spec.get("objects") or [])
-        for o in spec.get("objects") or []:
+        spec_objs, pic_on = picture_on_screen(spec.get("objects") or [], pic)
+        models = _m3d().models_for(spec_objs)
+        for o in spec_objs:
             if o.get("kind") == "picture" and not pic:
                 continue                    # the picture was taken off: no empty board
             at = (o.get("at") or "").strip()
@@ -1892,6 +1919,8 @@ def payload(project, compiled: dict, n: Optional[int] = None) -> list:
             objs.append({**{k: o.get(k) for k in ("key", "kind", "x", "z", "lift", "size", "turn", "color", "label",
                                                    "text", "logo", "shape", "enter", "loop")}, "t": round(t, 3)})
             shows, paper = face_of(o, logos_now)
+            if pic_on and o.get("key") == pic_on:
+                shows, paper = "picture", False          # the user's picture is what this screen shows
             if shows:
                 # What the thing shows on its own face (a laptop's screen, a stack of paper's top sheet).
                 objs[-1]["screen"] = shows

@@ -3758,11 +3758,39 @@
         tex.needsUpdate = true;
         return tex;
     }
+    // The user's own picture on a device's screen (user, 2026-12-15: "put it on the screen of the laptop or
+    // computers in the 3D animations"): the whole picture, on a dark screen with the device's round corners.
+    function screenPicTex(uri, aspect) {
+        var W = 1536, H = Math.max(480, Math.min(2400, Math.round(W / Math.max(0.42, Math.min(2.6, aspect || 1.6)))));
+        var c = document.createElement('canvas');
+        c.width = W; c.height = H;
+        var g = c.getContext('2d'), r = Math.min(W, H) * 0.05;
+        g.beginPath();
+        g.moveTo(r, 0); g.arcTo(W, 0, W, H, r); g.arcTo(W, H, 0, H, r); g.arcTo(0, H, 0, 0, r); g.arcTo(0, 0, W, 0, r);
+        g.closePath(); g.clip();
+        g.fillStyle = '#05070b';
+        g.fillRect(0, 0, W, H);
+        var tex = markSRGB(new T.CanvasTexture(c));
+        if (!uri) return tex;
+        var img = new Image();
+        img.decoding = 'sync';
+        TEX_PENDING++;
+        img.onerror = function () { TEX_PENDING = Math.max(0, TEX_PENDING - 1); };
+        img.onload = function () {
+            TEX_PENDING = Math.max(0, TEX_PENDING - 1);
+            var k = Math.min(W / img.naturalWidth, H / img.naturalHeight), w = img.naturalWidth * k, h = img.naturalHeight * k;
+            g.drawImage(img, (W - w) / 2, (H - h) / 2, w, h);
+            tex.needsUpdate = true;
+            if (window.__xvRepaint) window.__xvRepaint();
+        };
+        img.src = uri;
+        return tex;
+    }
     function addFace(made, body, key, o) {
         try {
             var paper = !!o.screen_paper, face = modelFace(body, key, paper);
             if (!face) return;
-            var m = new T.Mesh(new T.PlaneGeometry(face.w, face.h), new T.MeshBasicMaterial({ map: screenTex(o.screen, paper, face.w / face.h), toneMapped: false, transparent: !paper }));
+            var m = new T.Mesh(new T.PlaneGeometry(face.w, face.h), new T.MeshBasicMaterial({ map: o.screen === 'picture' ? screenPicTex(o.screen_src, face.w / face.h) : screenTex(o.screen, paper, face.w / face.h), toneMapped: false, transparent: !paper }));
             m.position.copy(face.at);
             m.quaternion.setFromRotationMatrix(new T.Matrix4().makeBasis(face.right, face.up, face.n));
             made.g.add(m);
@@ -4909,6 +4937,7 @@
             var pic = ((CFG.photos || {})[sc.id] || {}).pic || '';
             var items = (sc.objects || []).map(function (o, i) {
                 if (o.kind === 'picture') o = Object.assign({}, o, { src: pic });
+                if (o.screen === 'picture') o = Object.assign({}, o, { screen_src: pic });       // the user's picture on this thing's screen
                 var made = (KIT[o.kind] || KIT.box)(o, i);
                 var holder = new T.Group();
                 var lift = +o.lift || FLOATS[o.kind] || 0;

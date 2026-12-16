@@ -873,6 +873,15 @@ def arrangement(data: dict, compiled: dict, extra_clips: Optional[list] = None) 
             if pic["spot"] in ("left-half", "right-half"):
                 halves.add(pic["spot"].split("-")[0])
             new = True
+        elif pic.get("spot") in PIP_DEVICES:
+            # 🖼️ On the screen of the drawn laptop or computer in the right corner, where the presenter's
+            # devices stand (user, 2026-12-15: "put the picture in a laptop or computer in the right corner of
+            # the screen as well like the presenter can"). The slide keeps its full size, as it does for her.
+            geom = PIP_FRAME_GEOM[pic["spot"]]
+            out["pictures"].append({"slide": sid, "spot": pic["spot"], "box": [int(v) for v in geom["screen"]],
+                                    "device": pic["spot"], "outer": [int(v) for v in geom["outer"]],
+                                    "radius": int(geom["radius"])})
+            out["taken"][sid] = [[int(v) for v in geom["outer"]]]
         art = art_by.get(sid)
         if art:
             box = spot_fit(art["spot"], art.get("width") or 1, art.get("height") or 1)
@@ -906,7 +915,7 @@ def arrangement(data: dict, compiled: dict, extra_clips: Optional[list] = None) 
         if boxes:
             # What lies over the frame on this slide (a presenter, a clip, a picture, an article in its
             # spot): a 3D scene's corner graphic takes a corner none of them covers.
-            out["taken"][sid] = [[int(round(v)) for v in b] for b in boxes]
+            out["taken"][sid] = (out["taken"].get(sid) or []) + [[int(round(v)) for v in b] for b in boxes]
         # 🎦 Something on the movie screen: the frame is the theatre, the slide's own content is not
         # drawn and no 3D scene plays beside it.
         # (📺 the living room TV is the same, in its own room; the movie screen comes first when both are asked for)
@@ -940,7 +949,7 @@ def set_slide_spot(project: "Project", slide_id: str, spot: str) -> None:
 def set_picture_spot(project: "Project", slide_id: str, spot: str) -> None:
     """Where the slide's picture goes: a spot (shown whole, no Claude call), or
     "" for in the slide (where Claude lays it out with ✨ Fit)."""
-    if spot and spot not in SPOT_BOXES:
+    if spot and spot not in SPOT_BOXES and spot not in PIP_DEVICES:
         raise PhotoError("Pick one of the spots for the picture.")
     with project.lock:
         pics = dict(project.data.get("pictures") or {})
@@ -949,6 +958,7 @@ def set_picture_spot(project: "Project", slide_id: str, spot: str) -> None:
         rec = dict(pics[slide_id])
         if spot:
             rec["spot"] = spot
+            rec.pop("in3d", None)       # (in a spot it is over the frame: not also on a 3D scene's screen)
         else:
             rec.pop("spot", None)
         pics[slide_id] = rec
@@ -10624,6 +10634,9 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
                       "spots": compiled.get("spots") or {},
                       "clip_sound_fade": [CLIP_SOUND_FADE_IN, CLIP_SOUND_FADE_OUT],
                       "clip_enter": [CLIP_ENTER, CLIP_ENTER_RISE, CLIP_ENTER_BLUR],
+                      # (a picture on the corner laptop or computer: the same device graphics)
+                      "pic_devices": _frame_payloads([{"frame": p.get("device")} for p in
+                                                      (compiled.get("spots") or {}).get("pictures") or [] if p.get("device")]),
                       "clip_devices": _frame_payloads([{"frame": c.get("place")} for c in clip_cfg
                                                        if c.get("place") in PIP_DEVICES]),
                       "visual": visual_cfg, "film": film_cfg, "photos": photos or {},
@@ -11734,7 +11747,7 @@ class Project:
         import explainer_clipscene as _xc
         voices = _xc.voices(self)
         spot_key = [slide_spots_of(self.data), sorted((k, len(v)) for k, v in voices.items()),
-                    sorted((k, v.get("spot") or "", v.get("w"), v.get("h")) for k, v in pictures_of(self.data).items())]
+                    sorted((k, v.get("spot") or "", v.get("w"), v.get("h"), v.get("in3d") or "") for k, v in pictures_of(self.data).items())]
         arts = self.data.get("articles") or []
         if isinstance(arts, dict):
             arts = arts.get("items") or []

@@ -1093,7 +1093,26 @@
         img.decoding = 'sync';
         img.src = uri;
         img.style.cssText = 'display:block; width:100%; height:100%; object-fit:contain;' + (full ? '' : ' border-radius:' + rad + 'px;');
-        d.appendChild(img);
+        var dev = p.device && Array.isArray(p.outer) ? (CFG.pic_devices || {})[p.device] : null;
+        if (dev) {
+            // On the corner laptop or computer (user, 2026-12-15): the picture whole on the device's screen,
+            // the device drawn around it (its screen area is see-through, so it goes on top).
+            var O = p.outer;
+            d.style.cssText = 'position:absolute; display:none; left:' + O[0] + 'px; top:' + O[1] + 'px; width:' + O[2] + 'px; height:' + O[3] + 'px;';
+            var scr = document.createElement('div');
+            scr.className = 'spot-pic-screen';
+            scr.style.cssText = 'position:absolute; overflow:hidden; background:#05070b; left:' + (B[0] - O[0]) + 'px; top:' + (B[1] - O[1])
+                + 'px; width:' + B[2] + 'px; height:' + B[3] + 'px; border-radius:' + (p.radius || 0) + 'px;';
+            img.style.cssText = 'display:block; width:100%; height:100%; object-fit:contain;';
+            scr.appendChild(img);
+            d.appendChild(scr);
+            var frame = document.createElement('img');
+            frame.alt = '';
+            frame.decoding = 'sync';
+            frame.src = dev.uri;
+            frame.style.cssText = 'position:absolute; left:0; top:0; width:100%; height:100%;';
+            d.appendChild(frame);
+        } else d.appendChild(img);
         picLayer.appendChild(d);
         PIC_EL[sid] = d;
     });

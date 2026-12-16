@@ -18177,7 +18177,7 @@ Thank you for watching!`;
         function _xvShownPictures(s) {
             const out = {};
             Object.entries((s && s.pictures) || {}).forEach(([k, v]) => {
-                if (v && (v.spot || v.fit === 'done')) out[k] = [v.file, v.spot || '', v.version || 0, v.updated || 0];
+                if (v && (v.spot || v.fit === 'done' || v.in3d)) out[k] = [v.file, v.spot || '', v.version || 0, v.updated || 0, v.in3d || ''];
             });
             return out;
         }
@@ -19916,8 +19916,10 @@ Thank you for watching!`;
             const pic = (s.pictures || {})[m.id];
             if (pic) {
                 const cur = pic.spot || '';
-                rows += row('pic', word('pic', '', cur, 'In the slide') + spots('pic', cur),
-                    'In a spot it shows whole over the slide (no Claude call). In the slide, ✨ Fit lays the slide out around it.');
+                rows += row('pic', word('pic', '', cur, 'In the slide') + spots('pic', cur)
+                    + word('pic', 'monitor', cur, 'Computer screen') + word('pic', 'laptop', cur, 'Laptop')
+                    + '<span class="xv-arr-zoom"><label title="Where this picture goes when its slide plays as a 3D scene: on an easel, or on the screen of the laptop or computer in that scene (a laptop is put there when the scene has none)." style="display:inline-flex; gap:5px; align-items:center; color:#94a3b8;">In 3D: <select class="xv-input" data-id="' + _xvEsc(m.id) + '"' + (running ? ' disabled' : '') + ' onchange="xvPic3d(this.dataset.id, this.value)"><option value=""' + (pic.in3d === 'screen' ? '' : ' selected') + '>On an easel</option><option value="screen"' + (pic.in3d === 'screen' ? ' selected' : '') + '>On the laptop or computer screen</option></select></label></span>',
+                    'In a spot it shows whole over the slide (no Claude call). Computer screen and Laptop put it on that device in the right corner, where the presenter’s can stand. In the slide, ✨ Fit lays the slide out around it.');
             } else rows += row('pic', '', 'No picture on this slide. Add one in 🖼️ Picture.');
             const art = (s.articles || []).find(x => x.slide === m.id);
             if (art) {
@@ -19946,6 +19948,13 @@ Thank you for watching!`;
             }
             return '';
         }
+        // 🖼️ A picture in a 3D scene: on an easel, or on the scene's laptop or computer screen (user, 2026-12-15).
+        async function xvPic3d(id, where) {
+            const d = await _xvPost(_xvApi('/picture'), { slide: id, action: 'in3d', where: where });
+            await _xvApply(d);
+            if (!d.success) _xvStatus('❌ ' + _xvEsc(d.error || 'Could not change it.'), '#f87171');
+            else _elLog('🖼️ ' + id + ': the picture in 3D → ' + (where === 'screen' ? 'on the laptop or computer screen' : 'on an easel'));
+        }
         async function xvArrange(part, id, spot) {
             if (part === 'host') return xvSlideHost(id, spot);
             if (part === 'clip' && _xvVideoScene(id)) {
@@ -19969,7 +19978,7 @@ Thank you for watching!`;
                 : await _xvPost(_xvApi('/slide-spot'), { slide: id, spot: spot });
             await _xvApply(d);
             if (!d.success) _xvStatus('❌ ' + _xvEsc(d.error || 'Could not move it.'), '#f87171');
-            else _elLog('📐 ' + id + ': ' + _XV_PART[part].name.toLowerCase() + ' → ' + (_XV_SPOT_LABELS[spot] || (part === 'pic' ? 'in the slide' : part === 'art' ? 'the middle' : 'Auto')));
+            else _elLog('📐 ' + id + ': ' + _XV_PART[part].name.toLowerCase() + ' → ' + (_XV_SPOT_LABELS[spot] || { monitor: 'the corner computer', laptop: 'the corner laptop' }[spot] || (part === 'pic' ? 'in the slide' : part === 'art' ? 'the middle' : 'Auto')));
         }
         async function xvSlideHost(id, layout) {
             const d = await _xvPost(_xvApi('/layout'), { slide: id, host: layout });

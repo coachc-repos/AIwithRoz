@@ -12684,7 +12684,7 @@ def _xv_state(p) -> dict:
         "answers": d.get("answers") or {}, "renders": d.get("renders") or [],
         "photos": {k: {x: v.get(x) for x in ("file", "name", "w", "h", "updated")}
                    for k, v in (d.get("photos") or {}).items() if isinstance(v, dict)},
-        "pictures": {k: {x: v.get(x) for x in ("file", "name", "w", "h", "updated", "fit", "version", "spot")}
+        "pictures": {k: {x: v.get(x) for x in ("file", "name", "w", "h", "updated", "fit", "version", "spot", "in3d")}
                      for k, v in _xv.pictures_of(d).items()},
         "slide_spots": _xv.slide_spots_of(d),
         # 🎞️ Film grain on the slides it is turned on for: {slide id: light | medium | heavy}.
@@ -13323,15 +13323,28 @@ def explainer_picture(pid):
         _xv_log(f"🖼️ Picture removed from slide {slide}")
         return jsonify({"success": True, **_xv_state(p)})
     spot = str(data.get("spot") or request.form.get("spot") or "").strip()
-    if spot and spot not in _xv.SPOT_BOXES:
+    if spot and spot not in _xv.SPOT_BOXES and spot not in _xv.PIP_DEVICES:
         return jsonify({"success": False, "error": "Unknown spot."}), 400
+    if action == "in3d":
+        # 🖼️ In a 3D scene: on an easel (the default), or on the screen of the scene's laptop or computer.
+        where = "screen" if str(data.get("where") or "") == "screen" else ""
+        if slide not in _xv.pictures_of(p.data):
+            return jsonify({"success": False, "error": "Add a picture to that slide first."}), 400
+        if where:
+            _xv.set_picture_spot(p, slide, "")       # on the scene's screen: not also in a spot over the frame
+        _xv.set_picture_fit(p, slide, in3d=where)
+        _xv_log(f"🖼️ Picture on slide {slide} in a 3D scene: "
+                + ("on the laptop or computer screen" if where else "on the easel"))
+        return jsonify({"success": True, **_xv_state(p)})
     if action == "spot":
         # 📐 Arrange: the picture in a spot of its own (no Claude call), or back in the slide ("").
         try:
             _xv.set_picture_spot(p, slide, spot)
         except _xv.PhotoError as e:
             return jsonify({"success": False, "error": str(e)}), 400
-        _xv_log(f"🖼️ Picture on slide {slide}: {_xv.SPOT_LABELS.get(spot, 'in the slide')}")
+        _xv_log(f"🖼️ Picture on slide {slide}: "
+                + {"laptop": "on the corner laptop", "monitor": "on the corner computer"}.get(spot)
+                if spot in _xv.PIP_DEVICES else f"🖼️ Picture on slide {slide}: {_xv.SPOT_LABELS.get(spot, 'in the slide')}")
         return jsonify({"success": True, **_xv_state(p)})
     if action == "upload":
         up = request.files.get("file")
