@@ -565,6 +565,41 @@ def scene_sources(project, n: Optional[int] = None) -> dict:
             for s, _kind, _auto in _section_rows(project, n) if s["id"] in kinds}
 
 
+def source_hashes(project, n: Optional[int] = None) -> dict:
+    """{id: hash} of every section's flat source, whatever the user picked for it."""
+    return {s["id"]: hashlib.sha1(s["raw"].strip().encode("utf-8")).hexdigest()[:16]
+            for s, _kind, _auto in _section_rows(project, n)}
+
+
+def fresh_ids(project) -> set:
+    """The slides whose 3D scene was built from the section as it is now."""
+    now = source_hashes(project)
+    store = project.data.get("scenes3d") or {}
+    return {sid for sid, rec in store.items() if isinstance(rec, dict) and rec.get("src") and rec.get("src") == now.get(sid)}
+
+
+def keep_built(project, ids) -> list:
+    """A section Claude redrew flat (as a slide, a 2D scene or a cartoon scene) keeps the 3D scene that
+    was built for it: the scene now counts as built from the new section, so picking 3D scene again
+    plays it with no new build (user, 2026-12-16: "when I switch back to 3D style if that was
+    originally rendered it should NOT have to render again"). `ids` are the slides whose 3D scene
+    was up to date before the redraw. Returns the ones kept."""
+    now = source_hashes(project)
+    kept = []
+    with project.lock:
+        store = dict(project.data.get("scenes3d") or {})
+        for sid in ids or []:
+            rec = store.get(sid)
+            if isinstance(rec, dict) and rec.get("src") and now.get(sid) and rec["src"] != now[sid]:
+                store[sid] = {**rec, "src": now[sid]}
+                kept.append(sid)
+        if kept:
+            project.data["scenes3d"] = store
+    if kept:
+        project.save()
+    return kept
+
+
 ARTICLE_KIND = "article"
 
 

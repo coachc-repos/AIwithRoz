@@ -2235,7 +2235,62 @@
             glint.setAttribute('transform', 'translate(' + ((-40 + u * 560).toFixed(1)) + ' 0)');
         }
     }
+    // 🧑‍🎨 Cartoon people (user, 2026-12-16: "another scene style called cartoon that we will use symbolize
+    // people as cartoons to get the point across"). A scene places <svg data-toon="woman" data-pose="wave"
+    // data-mood="happy">; the body and the face are the app's own drawings (explainer_toons.py), copied in
+    // here once. They breathe and blink by the clock, so a frame is the same in the preview and a render.
+    var TOONS = (window.__EXPLAINER || {}).toons || null;
+    function toonHex(v) { return /^#[0-9a-fA-F]{6}$/.test(v || '') ? v : ''; }
+    function toonCopy(id) {
+        var g = document.createElementNS(SVGNS, 'g'), sym = document.getElementById(id);
+        if (sym) Array.prototype.forEach.call(sym.childNodes, function (n) { g.appendChild(n.cloneNode(true)); });
+        return g;
+    }
+    function toonMount(svg, n) {
+        if (svg.__toon !== undefined) return svg.__toon;
+        svg.__toon = null;
+        if (!TOONS) return null;
+        var d = svg.dataset;
+        var who = TOONS.who.indexOf(d.toon) >= 0 ? d.toon : 'woman';
+        var pose = TOONS.poses.indexOf(d.pose) >= 0 ? d.pose : 'stand';
+        var mood = TOONS.moods.indexOf(d.mood) >= 0 ? d.mood : 'neutral';
+        var head = TOONS.heads[who + '-' + pose];
+        if (!head || !document.getElementById('sc-toon-' + who + '-' + pose)) return null;
+        while (svg.firstChild) svg.removeChild(svg.firstChild);
+        svg.setAttribute('viewBox', '0 0 ' + TOONS.w + ' ' + TOONS.h);
+        svg.setAttribute('preserveAspectRatio', 'xMidYMax meet');      // (they stand on the bottom of their box)
+        svg.setAttribute('overflow', 'visible');
+        svg.style.overflow = 'visible';
+        svg.style.color = toonHex(d.shirt) || TOONS.shirts[n % TOONS.shirts.length];
+        svg.style.setProperty('--skin', TOONS.skins[d.skin] || toonHex(d.skin) || TOONS.skins.light);
+        svg.style.setProperty('--hair', TOONS.hairs[d.hair] || toonHex(d.hair) || TOONS.hairs.brown);
+        var flip = document.createElementNS(SVGNS, 'g');
+        if (d.flip === '1') flip.setAttribute('transform', 'translate(' + TOONS.w + ' 0) scale(-1 1)');
+        var g = toonCopy('sc-toon-' + who + '-' + pose);
+        var face = document.createElementNS(SVGNS, 'g');
+        face.setAttribute('transform', 'rotate(' + head[3] + ' ' + head[0] + ' ' + (head[1] + head[2]) + ') translate(' +
+            head[0] + ' ' + head[1] + ') scale(' + (head[2] / 46).toFixed(4) + ')');
+        var open = toonCopy('sc-toon-face-' + mood), shut = toonCopy('sc-toon-face-' + mood + '-blink');
+        face.appendChild(open); face.appendChild(shut);
+        g.appendChild(face); flip.appendChild(g); svg.appendChild(flip);
+        svg.__toon = { g: g, open: open, shut: shut, phase: n * 1.37 };
+        return svg.__toon;
+    }
+    function toonMotion(t) {
+        if (!TOONS) return;
+        var nodes = document.querySelectorAll('svg[data-toon]');
+        for (var i = 0; i < nodes.length; i++) {
+            var m = toonMount(nodes[i], i);
+            if (!m) continue;
+            var s = 1 + 0.012 * Math.sin(t * 1.9 + m.phase);            // breathing, from the feet up
+            m.g.setAttribute('transform', 'translate(120 390) scale(1 ' + s.toFixed(4) + ') translate(-120 -390)');
+            var period = 3.4, closed = ((t + m.phase) % period) > period - 0.13;
+            m.open.style.display = closed ? 'none' : '';
+            m.shut.style.display = closed ? '' : 'none';
+        }
+    }
     function sceneMotion(t) {
+        toonMotion(t);
         if (STYLE !== 'cinematic') return;
         var nodes = document.querySelectorAll('svg.sc');
         for (var i = 0; i < nodes.length; i++) {

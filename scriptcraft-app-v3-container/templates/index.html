@@ -16871,18 +16871,18 @@ Thank you for watching!`;
             // A new slide (2026-12-04): a 3D scene by default like the rest; Slide keeps the card Claude made.
             if (m.new_slide && !can3d) return '';
             const pick = can3d ? ((info.picks || {})[m.id] || 'auto') : 'slide', st = ids[m.id];
-            const flat = m.kind === 'scene' ? 'flat-scene' : 'flat-slide';
+            const flat = m.kind === 'scene' ? (m.cartoon ? 'flat-cartoon' : 'flat-scene') : 'flat-slide';
             // 🎬 A free 3D scene (2026-12-06): a 3D set Claude writes only for this scene's words; in every look.
             const fr = (s.free_scenes || {})[m.id];
             // 🖥️ A simulated demo (2026-12-15): a drawn app window that plays like the real product, no recording.
             const sm = (s.app_demos || {})[m.id];
             const cur = sm && sm.on ? 'sim' : fr && fr.on ? 'free' : pick === 'scene' ? 'scene' : pick === 'slide' ? flat : 'auto';
             const opts = (can3d ? [['auto', 'Auto (' + (_XV_3D_STATUS[st] || st) + ')']] : [])
-                .concat(m.new_slide ? [['flat-slide', 'Slide']] : [['flat-slide', 'Slide'], ['flat-scene', '2D scene']])
+                .concat(m.new_slide ? [['flat-slide', 'Slide']] : [['flat-slide', 'Slide'], ['flat-scene', '2D scene'], ['flat-cartoon', 'Cartoon scene']])
                 .concat(can3d ? [['scene', '3D scene' + (pick === 'scene' && st !== 'built' ? ' (' + (_XV_3D_STATUS[st] || st) + ')' : '')]] : [])
                 .concat([['free', 'Free 3D scene' + (fr ? (fr.on ? '' : ' (made, off)') : ' (Claude writes it)')]])
                 .concat(m.new_slide ? [] : [['sim', 'Simulated demo' + (sm ? (sm.on ? '' : ' (made, off)') : ' (Claude writes it)')]]);
-            return '<label onclick="event.stopPropagation()" title="What this scene is: a slide (words on a card), a 2D scene (an illustrated, animated drawing), a 3D scene (in a 3D look) or a free 3D scene (a 3D set Claude writes only for this scene’s words: one Claude call). The presenter, a clip and a picture go around or over it in 📐 Arrange. Auto: the 3D build decides.">🎬 Scene type'
+            return '<label onclick="event.stopPropagation()" title="What this scene is: a slide (words on a card), a 2D scene (a flat, glassy animated drawing), a cartoon scene (cartoon people act out the point), a 3D scene (in a 3D look) or a free 3D scene (a 3D set Claude writes only for this scene’s words: one Claude call). The presenter, a clip and a picture go around or over it in 📐 Arrange. Auto: the 3D build decides.">🎬 Scene type'
                 + '<select class="xv-input' + (pick === 'scene' && st !== 'built' ? ' cue' : '') + '" data-id="' + _xvEsc(m.id) + '" data-cur="' + cur + '"' + (running ? ' disabled' : '')
                 + ' onchange="xvSceneType(this)">'
                 + opts.map(o => '<option value="' + o[0] + '"' + (cur === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select></label>';
@@ -16921,18 +16921,25 @@ Thank you for watching!`;
             if (v === 'auto') return xv3dPick(id, 'auto');
             if (v === 'scene') return xv3dPick(id, 'scene');      // marked; ▶ Go builds every marked scene together
             if (m.new_slide) return xv3dPick(id, 'slide');        // (a new slide's card is the one Claude made: nothing to redraw)
-            const want2d = v === 'flat-scene', is2d = m.kind === 'scene';
-            const redraw = want2d !== is2d;
-            if (redraw && !confirm('Claude redraws ' + id + ' as ' + (want2d ? 'a 2D scene: an illustrated, animated drawing of its idea' : 'a slide: its point as words on a card') + ' (one Claude call, about $0.05 to $0.15).\n\nRedraw it?')) return back();
+            // Slide, 2D scene and Cartoon scene are three drawings of the same idea: Claude redraws the section
+            // only when the kind changes. A 3D scene built before stays as it was built, so going back to
+            // 3D scene needs no new build (user, 2026-12-16).
+            const want = v === 'flat-cartoon' ? 'cartoon' : v === 'flat-scene' ? '2d' : 'slide';
+            const is = m.kind === 'scene' ? (m.cartoon ? 'cartoon' : '2d') : 'slide';
+            const redraw = want !== is;
+            const what = { 'cartoon': 'a cartoon scene: cartoon people act out its point', '2d': 'a 2D scene: a flat, glassy animated drawing of its idea', 'slide': 'a slide: its point as words on a card' }[want];
+            if (redraw && !confirm('Claude redraws ' + id + ' as ' + what + ' (one Claude call, about $0.05 to $0.15).\n\nRedraw it?')) return back();
             if (_XV_3D_LOOKS.indexOf(s.film_look) >= 0 && (id in (info.ids || {}))) await xv3dPick(id, 'slide');
             if (!redraw) return;
-            const fb = want2d
-                ? 'Make this an illustrated 2D scene (data-kind="scene"): a full-frame animated SVG drawing that shows the idea, with motion, not a text card. Keep the same data-at cue, the same point and any numbers.'
-                : 'Make this a slide (data-kind="slide"): its point as a few clear words on a card, with any numbers as big stats, animated in. Keep the same data-at cue and the same point.';
+            const fb = {
+                'cartoon': 'Make this a cartoon scene: data-kind="scene" and data-style="cartoon" on the section, drawn by the CARTOON SCENE rule. Cartoon people (data-toon) act out the point: who is involved, what each one does and how each one feels, with a speech bubble where someone speaks. Keep the same data-at cue, the same point and any numbers.',
+                '2d': 'Make this an illustrated 2D scene (data-kind="scene", and no data-style on the section): a full-frame animated SVG drawing that shows the idea in true 2D with the glass look (the app\'s data-ico icons for things, frosted plates), with motion, not a text card and no cartoon people. Keep the same data-at cue, the same point and any numbers.',
+                'slide': 'Make this a slide (data-kind="slide", and no data-style on the section): its point as a few clear words on a card, with any numbers as big stats, animated in. Keep the same data-at cue and the same point.' }[want];
             const d = await _xvPost(_xvApi('/revise'), { feedback: fb, scope: 'slides', slides: [id], warnings: {} });
             if (!d.success) { _xvStatus('❌ ' + _xvEsc(d.error || 'Could not start the redraw.'), '#f87171'); return back(); }
-            _elLog('🎬 Explainer: ' + id + ' redrawn as ' + (want2d ? 'a 2D scene' : 'a slide'));
-            _xvStatus('<span class="xv-spin"></span>Claude is redrawing ' + _xvEsc(id) + ' as ' + (want2d ? 'a 2D scene' : 'a slide') + '…', '#fbbf24');
+            const short = { 'cartoon': 'a cartoon scene', '2d': 'a 2D scene', 'slide': 'a slide' }[want];
+            _elLog('🎬 Explainer: ' + id + ' redrawn as ' + short);
+            _xvStatus('<span class="xv-spin"></span>Claude is redrawing ' + _xvEsc(id) + ' as ' + short + '…', '#fbbf24');
             await xvRefresh();
         }
         // 🎬 Free 3D scene (user, 2026-12-06, of a video whose every scene is a set built for its sentence: "How are

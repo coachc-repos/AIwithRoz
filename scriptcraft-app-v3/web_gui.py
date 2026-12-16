@@ -15346,6 +15346,8 @@ def explainer_revise(pid):
                               replan=bool(data.get("replan")))
             _xv_3d_after_job(proj, client, status, cancel, notes=feedback)    # the same notes reach the 3D scenes
             return res
+        # The 3D scenes that are up to date now: a flat redraw of their section must not make them stale.
+        fresh3d = _s3d.fresh_ids(proj) if in3d else set()
         stills = {}
         if data.get("see", True):
             status("stills", "Rendering the slides for Claude to see…", 0.05)
@@ -15387,6 +15389,10 @@ def explainer_revise(pid):
             msgs.append(r["message"])
             changed.append(iid)
         out["changed"] += changed
+        if changed and fresh3d and not data.get("build3d"):
+            kept3d = _s3d.keep_built(proj, [i for i in changed if i in fresh3d])
+            if kept3d:
+                _xv_log(f"🧊 {', '.join(kept3d)}: the 3D scene built before is kept (3D scene plays it with no new build)")
         if changed:
             if data.get("build3d"):
                 _xv_3d_after_job(proj, client, status, cancel)      # asked for: a rewritten section is built in 3D too

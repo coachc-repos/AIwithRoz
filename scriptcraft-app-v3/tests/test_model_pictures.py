@@ -29,19 +29,12 @@ p.write("versions/v001.html", raw)
 p._compiled = None
 c = p.compile()
 html = c["html"]
+# Since 2026-12-16 a 2D scene is true 2D: a data-model name shows the app's flat glass icon, no model picture
+# is put in and no model is ordered (tests/test_flat_cartoon.py covers the icons).
 uri = "data:image/png;base64," + base64.b64encode(png.read_bytes()).decode()
-assert html.count(uri) == 2, "the model's picture is put in (svg image and img)"
-assert 'preserveAspectRatio="xMidYMax meet"' in html and "sc-model" in html
-assert "example.com" not in html, "a picture with no data-model or data-logo is still removed"
-assert 'data-model-missing="1"' in html and "data:image/svg+xml;base64," in html, "no model: an outline"
-models = c["models"]
-assert {m["name"]: m["has"] for m in models.values()} == {"a video camera on a tripod": True, "an empty leather armchair": False}, models
-assert all(m["slides"] == [sid] for m in models.values())
-assert s3.things_missing(p) == ["an empty leather armchair"]
-
-# The writer is told: rules and the list of pictures.
-assert "THINGS IN A SCENE ARE REAL MODEL PICTURES" in xv.__dict__.get("SYSTEM", "") + Path(xv.__file__).read_text()
-assert "MODEL PICTURES THE APP HAS" in Path(xv.__file__).read_text()
+assert uri not in html and "data-model" not in html and "sc-model" not in html
+assert "example.com" not in html, "a picture with no data-ico or data-logo is still removed"
+assert c["models"] == {} and s3.things_missing(p) == []
 
 # One 3D thing changed by hand, one undo step.
 p.data["scenes3d"] = {sid: {"src": "x", "made": 1, "spec": s3.clean_spec({
@@ -69,7 +62,7 @@ js = (ROOT / "static/explainer/scene3d.js").read_text()
 for needle in ("weights: function", "pending: function", "return KIT.pending(o, seed)", "quickPop(", "SWEEP_R"):
     assert needle in js, needle
 assert "weights" in s3.KINDS and "AN OUTCOME IS A MARK" in Path(s3.__file__).read_text()
-for f in ("explainer_sprites.py", "explainer_scenes3d.py", "explainer_video.py", "static/explainer/scene3d.js",
+for f in ("explainer_sprites.py", "explainer_icons2d.py", "explainer_toons.py", "explainer_scenes3d.py", "explainer_video.py", "static/explainer/scene3d.js",
           "static/explainer/runtime.js", "templates/index.html", "web_gui.py"):
     assert (ROOT / f).read_bytes() == (ROOT.parent / "scriptcraft-app-v3-container" / f).read_bytes(), f + ": the cloud copy differs"
 print("PASS  model pictures in 2D scenes, missing list, a 3D thing changed by hand")
