@@ -622,7 +622,7 @@ class DemoPage:
 
     async def navigate(self, url: str) -> None:
         self.loading = True
-        await self.call("Page.navigate", {"url": url})
+        await self.call("Page.navigate", {"url": full_url(url)})
         await self.settle(SETTLE_MAX + 4)
 
     async def settle(self, limit: float = SETTLE_MAX) -> None:
@@ -1066,7 +1066,7 @@ def step_issues(plan: dict) -> dict:
 def clean_plan(raw: dict, slides: list, *, start_url: str = "", usage: Optional[dict] = None) -> dict:
     ids = [s["id"] for s in slides]
     spoken = {s["id"]: s.get("spoken") or "" for s in slides}
-    url = (start_url or str(raw.get("start_url") or "")).strip()
+    url = full_url(start_url or str(raw.get("start_url") or ""))
     own_search = is_search_site(start_url)          # the producer starts on a search engine: a demo of it
     steps, cut, missing = [], set(), {}
     for st in raw.get("steps") or []:
@@ -1103,6 +1103,15 @@ def clean_plan(raw: dict, slides: list, *, start_url: str = "", usage: Optional[
 
 def _norm(s: str) -> str:
     return " ".join(re.findall(r"[a-z0-9']+", (s or "").lower().replace("’", "'")))
+
+
+def full_url(x: str) -> str:
+    """A page address Chrome can open: "grok.com" becomes "https://grok.com". Chrome refuses an address with
+    no scheme ("Cannot navigate to invalid URL"), and a producer types the short form."""
+    x = (x or "").strip()
+    if not x or re.match(r"^[a-z][a-z0-9+.-]*:", x, re.IGNORECASE) and not re.match(r"^[^/:]+:\d+(?:/|$)", x):
+        return x
+    return "https://" + x.lstrip("/")
 
 
 def _site(x: str) -> str:
@@ -1371,7 +1380,7 @@ class DemoRun:
             self.recorder = _Recorder(br.cdp, self.page.session, self.dir)
             await self.page.set_blur(True, self.plan.get("blur") or [])
             await self.recorder.start()
-            url = self.plan.get("start_url") or ""
+            url = full_url(self.plan.get("start_url") or "")       # a plan saved with "grok.com"
             if url:
                 self.say(f"Opening {url}")
                 await self.page.navigate(url)
@@ -2238,7 +2247,7 @@ def edit_plan(plan: dict, *, steps: Optional[list] = None, start_url: Optional[s
                           "do": do[:400], "user": bool(s.get("user"))})
         out["steps"] = clean
     if start_url is not None:
-        out["start_url"] = start_url.strip()
+        out["start_url"] = full_url(start_url)
     if sites is not None:
         out["allowed_sites"] = sorted({_site(x) for x in sites if _site(x)})
     if blur is not None:

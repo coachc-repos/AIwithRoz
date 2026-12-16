@@ -304,7 +304,35 @@ def check_dialog() -> None:
     print("ok    the Demo tab: ▲ ▼ change a step's order, a step that cannot work has a note, an older recording asks before its clips replace newer ones")
 
 
+def check_short_address() -> None:
+    """A start page typed as "grok.com" is opened as https://grok.com: Chrome refuses an address with no
+    scheme, and the recording stopped at 0 of 7 steps (2026-12-15)."""
+    for typed, want in (("grok.com", "https://grok.com"), (" grok.com/chat ", "https://grok.com/chat"),
+                        ("https://grok.com", "https://grok.com"), ("http://a.b", "http://a.b"),
+                        ("about:blank", "about:blank"), ("localhost:8082/x", "https://localhost:8082/x"), ("", "")):
+        assert xd.full_url(typed) == want, (typed, xd.full_url(typed))
+    assert xd.edit_plan({"start_url": "", "steps": []}, start_url="grok.com")["start_url"] == "https://grok.com"
+    plan = xd.clean_plan({"start_url": "grok.com", "allowed_sites": ["grok.com"], "steps": []}, [], start_url="grok.com")
+    assert plan["start_url"] == "https://grok.com" and "grok.com" in plan["allowed_sites"], plan
+    sent = []
+
+    class _P(xd.DemoPage):
+        def __init__(self):
+            self.loading = False
+
+        async def call(self, method, params=None):
+            sent.append((method, params))
+
+        async def settle(self, *_a, **_k):
+            return None
+
+    asyncio.run(_P().navigate("grok.com"))                   # a plan saved before the fix
+    assert sent == [("Page.navigate", {"url": "https://grok.com"})], sent
+    print("ok    a start page typed without https:// is opened with it, in a new plan, an edited plan and a saved one")
+
+
 def main() -> None:
+    check_short_address()
     check_error_results()
     check_one_step_fails()
     check_clips_from_done_steps()
