@@ -77,8 +77,14 @@ def check_outline() -> None:
         return next(x for x in range(w) if px[x, y][3] > 128)
     reaches = [reach(y) for y in range(h // 2, h - 4, 3)]
     assert max(reaches) - min(reaches) >= 3, reaches
-    soft = sum(1 for y in range(h // 2, h - 4, 3) for x in range(0, 4 * r) if 30 < px[x, y][3] < 225)
-    assert soft <= 3 * len(reaches), (soft, len(reaches), "a crisp edge, not a fade")
+    # Frayed (user, 2026-12-16: "more detail showing the paper fraying"): loose fibres past the solid edge, so
+    # along a row the paper starts, breaks and starts again; and a greyer torn core inside the edge.
+    def runs(y):
+        on = [px[x, y][3] > 100 for x in range(0, 4 * r)]
+        return sum(1 for i in range(1, len(on)) if on[i] and not on[i - 1])
+    assert sum(1 for y in range(h // 2, h - 4, 2) if runs(y) >= 2) >= 5, "fibres stand free of the sheet"
+    tones = {px[x, y][:3] for y in range(h // 2, h - 4, 3) for x in range(0, 4 * r) if px[x, y][3] == 255 and min(px[x, y][:3]) > 200}
+    assert len(tones) >= 3, tones
     assert cut.outlined(pic, _mask()).tobytes() == out.tobytes(), "the same photo tears the same way"
     assert px[1, 1][3] == 0, "clear outside the outline"
     assert px[w // 2, h - 1][3] == 255 and px[w // 2, h - 1][:3] != (255, 255, 255), "no outline under a person the photo cuts off: they stand on the frame's edge"

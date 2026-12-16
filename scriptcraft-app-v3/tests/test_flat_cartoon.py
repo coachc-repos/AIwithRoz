@@ -75,8 +75,9 @@ page = tmp / "page.html"
 page.write_text(page_html)
 t = meta[idb]["t0"] + 2.0
 probe = ("(function(){var n=document.querySelectorAll('svg[data-toon]');var o=[];for(var i=0;i<n.length;i++){var s=n[i],m=s.__toon;"
-         "o.push(m?[s.getAttribute('viewBox'),s.querySelectorAll('line').length,m.flipped,m.arms[1].fill.g2.getAttribute('transform'),"
-         "m.arms[1].fill.g1.getAttribute('transform'),m.root.getAttribute('transform'),m.face.talk.style.display,m.body.getAttribute('transform')]:null)}return JSON.stringify(o)})()")
+         "o.push(m?[s.getAttribute('viewBox'),s.querySelectorAll('path').length,m.flipped,m.arms[1].g2.getAttribute('transform'),"
+         "m.arms[1].g1.getAttribute('transform'),m.root.getAttribute('transform'),m.face.talk.style.display,m.body.getAttribute('transform'),"
+         "s.querySelectorAll('[stroke=\"#f2f4f8\"]').length]:null)}return JSON.stringify(o)})()")
 
 
 async def look():
@@ -93,6 +94,7 @@ assert one == two, "a frame is a pure function of the time"
 rows, later, first = json.loads(one), json.loads(moved), json.loads(early)
 assert len(rows) == 2 and all(r and r[0] == "0 0 240 400" and r[1] >= 12 for r in rows), rows
 assert rows[0][2] is True and rows[1][2] is False, "data-flip mirrors one person"
+assert all(r[1] >= 20 and r[8] == 0 for r in rows), "drawn as shaded shapes (limbs, hands, shoes, hair), with no outline"
 assert rows[0][3] != later[0][3] and rows[0][7] != later[0][7], "a cheering person's arms and body move"
 assert rows[1][4] != later[1][4], "a standing person shifts too"
 assert first[0][5] != "translate(0.0 0)" and rows[0][5] == "translate(0.0 0)", "data-enter walks them in"

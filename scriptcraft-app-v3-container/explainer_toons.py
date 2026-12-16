@@ -31,7 +31,7 @@ HAIRS = {"black": "#1c2030", "brown": "#5b3a26", "blonde": "#e8bd58", "red": "#b
 # The deck's accents (design.css :root and the bot colours): what a person wears when no colour is given.
 SHIRTS = ("#f5b83d", "#a78bfa", "#5dbea3", "#f05252", "#4c8dff", "#6bcb77", "#f08fc0")
 INK = "#f2f4f8"            # the deck's text colour: every outline
-LEGS = "#46557a"
+LEGS = "#5a6c9a"
 SAY_SECONDS = 2.8          # how long a mouth moves from its data-say-at words
 
 

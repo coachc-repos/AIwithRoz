@@ -67,8 +67,9 @@ def _person_mask(path: Path):
         return Image.open(out).convert("RGB").split()[0].copy()
 
 
-TORN_WIDE = 2.1            # the torn sheet reaches this much further than the old even outline
-TORN_CUT = 44              # where the sheet ends, on the blurred mask (0-255)
+TORN_WIDE = 2.7            # the torn sheet reaches this much further than the old even outline
+TORN_CUT = 46              # where the sheet ends, on the blurred mask (0-255)
+FRAY_REACH = 9             # how far past the edge loose fibres reach, on the same scale
 
 
 def outlined(picture, mask):
@@ -102,13 +103,29 @@ def outlined(picture, mask):
         small = Image.frombytes("L", (w, h), bytes(rnd.getrandbits(8) for _ in range(w * h)))
         return small.resize(big.size, Image.BICUBIC)
 
-    rough = ImageChops.add(noise(r * 1.6).point(lambda v: v // 4), noise(r * 0.4).point(lambda v: v // 7), 1.0, 0)
-    torn = ImageChops.add(field, rough, 1.0, -50)                       # (the noise is 0..99 round its middle, 50)
-    near = field.point(lambda v: 255 if v > 14 else 0)                   # no scrap of paper far from the person
-    ring = ImageChops.multiply(torn.point(lambda v: 255 if v > TORN_CUT else 0), near).filter(ImageFilter.GaussianBlur(0.7))
-    # The fibre a tear leaves: a narrow band just inside the torn edge, a little greyer than the sheet.
-    inner = ImageChops.multiply(torn.point(lambda v: 255 if v > TORN_CUT + 12 else 0), near).filter(ImageFilter.GaussianBlur(0.9))
-    paper = Image.new("RGBA", big.size, (236, 232, 222, 255))
+    # Three sizes of roughness: large bites, small nicks, and the fine tooth of torn fibre.
+    rough = ImageChops.add(noise(r * 1.5).point(lambda v: v // 4), noise(r * 0.36).point(lambda v: v // 7), 1.0, 0)
+    rough = ImageChops.add(rough, noise(max(1.5, r * 0.1)).point(lambda v: v // 9), 1.0, 0)
+    torn = ImageChops.add(field, rough, 1.0, -64)                       # (the noise is 0..127 round its middle, 64)
+    near = field.point(lambda v: 255 if v > 12 else 0)                   # no scrap of paper far from the person
+    solid = ImageChops.multiply(torn.point(lambda v: 255 if v > TORN_CUT else 0), near)
+    # The fray (user, 2026-12-16: "the torn paper edges should have more detail showing the paper fraying a bit
+    # more"): past the sheet's solid edge, loose fibres: thin, broken, thinning out, so the edge is feathered
+    # with paper and not cut clean.
+    hairs = noise(max(1.1, r * 0.055))
+    fray = ImageChops.multiply(torn.point(lambda v: 255 if TORN_CUT - FRAY_REACH < v <= TORN_CUT else 0),
+                               hairs.point(lambda v: 255 if v > 128 else 0))
+    thin = ImageChops.multiply(torn.point(lambda v: 255 if TORN_CUT - FRAY_REACH * 2 < v <= TORN_CUT - FRAY_REACH else 0),
+                               hairs.point(lambda v: 150 if v > 178 else 0))
+    fray = ImageChops.multiply(ImageChops.lighter(fray.point(lambda v: v * 215 // 255), thin), near)
+    ring = ImageChops.lighter(solid, fray).filter(ImageFilter.GaussianBlur(0.55))
+    # The paper's torn core: a wide, rough band inside the edge, greyer and speckled, where the top layer
+    # pulled away; the smooth sheet starts inside it.
+    core = ImageChops.add(torn, hairs.point(lambda v: v // 6), 1.0, -21)
+    inner = ImageChops.multiply(core.point(lambda v: 255 if v > TORN_CUT + 24 else 0), near).filter(ImageFilter.GaussianBlur(0.8))
+    paper = Image.new("RGBA", big.size, (226, 221, 208, 255))
+    speck = hairs.point(lambda v: 255 if v > 150 else 0)                 # (lighter fibres in the torn core)
+    paper.paste(Image.new("RGBA", big.size, (241, 237, 227, 255)), (0, 0), speck)
     paper.paste(Image.new("RGBA", big.size, (252, 251, 247, 255)), (0, 0), inner)
     paper.putalpha(ring)
     out = Image.alpha_composite(Image.new("RGBA", big.size, (255, 255, 255, 0)), paper)
@@ -180,7 +197,7 @@ def cutout_file(project, sid: str) -> Optional[Path]:
         return None
     stamp = int(src.stat().st_mtime)
     safe = re.sub(r"[^A-Za-z0-9_-]", "", str(sid))
-    dest = project.dir / "working" / "cutouts" / f"{safe}_{stamp}_torn.png"
+    dest = project.dir / "working" / "cutouts" / f"{safe}_{stamp}_torn2.png"
     none = dest.with_suffix(".none")
     if dest.is_file():
         return dest

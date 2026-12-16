@@ -2303,24 +2303,31 @@
         }
     }
     // 🧑‍🎨 Cartoon people (user, 2026-12-16: "another scene style called cartoon that we will use symbolize
-    // people as cartoons to get the point across"; then "the characters don't move and the color scheme breaks
-    // from the colors we are using"). A scene places <svg data-toon="woman" data-pose="wave" data-mood="happy">.
-    // The page builds a jointed figure (shoulder, elbow, hip, knee, neck) in the deck's own colours and moves it
-    // by the clock: every pose is a motion, the eyes look about and blink, the mouth moves while that person
-    // speaks, and data-enter walks them in. Every frame is set from t alone, so the preview and a render agree.
+    // people as cartoons to get the point across"; "the characters don't move and the color scheme breaks from
+    // the colors we are using"; then "it still looks pretty primitive and amateur -- this needs to look
+    // professionally done"). A scene places <svg data-toon="woman" data-pose="wave" data-mood="happy">. The page
+    // builds a jointed figure in the deck's own colours, drawn as flat shapes with no outline: tapered limbs,
+    // hands, shoes, a neckline, cut hair with a light streak, and a second tone on every part for depth. It
+    // moves by the clock: every pose is a motion, the eyes look about and blink, the mouth moves while that
+    // person speaks, and data-enter walks them in. Every frame is set from t alone.
     var TOONS = (window.__EXPLAINER || {}).toons || null;
     var TOON_BUILD = {
-        adult: { hr: 56, hy: 92, sy: 162, hip: 262, sw: 44, hw: 33, a1: 50, a2: 46, aw: 25, l1: 56, l2: 54, lw: 29 },
-        child: { hr: 54, hy: 178, sy: 246, hip: 310, sw: 35, hw: 28, a1: 36, a2: 33, aw: 21, l1: 32, l2: 32, lw: 25 }
+        adult: { rx: 45, ry: 49, hy: 90, sy: 164, waist: 226, hip: 262, sw: 45, ww: 35, hw: 37, a1: 50, a2: 46, ar: [13, 11, 9], l1: 58, l2: 52, lr: [16, 13, 10], hand: 11 },
+        child: { rx: 45, ry: 47, hy: 184, sy: 246, waist: 284, hip: 310, sw: 35, ww: 30, hw: 31, a1: 35, a2: 32, ar: [10.5, 9, 7.5], l1: 32, l2: 30, lr: [13, 11, 9], hand: 9.5 }
     };
     // Per pose: the arm angles in degrees [left shoulder, left elbow, right shoulder, right elbow]. 0 hangs
     // straight down; a shoulder angle lifts the arm out from the body; an elbow angle carries on the same way.
     var TOON_POSE = {
-        stand: [7, 8, 7, 8], wave: [7, 8, 152, -18], point: [7, 8, 86, 4], think: [18, 84, 30, 168],
-        cheer: [150, 16, 150, 16], slump: [3, 2, 3, 2], shrug: [30, 96, 30, 96], phone: [7, 8, 26, 142],
-        sit: [22, -62, 22, -62], walk: [10, 14, 10, 14], talk: [24, 88, 24, 88]
+        stand: [8, 10, 8, 10], wave: [8, 10, 150, -16], point: [8, 10, 86, 4], think: [16, 86, 30, 166],
+        cheer: [148, 18, 148, 18], slump: [3, 3, 3, 3], shrug: [30, 96, 30, 96], phone: [8, 10, 26, 140],
+        sit: [22, -60, 22, -60], walk: [10, 16, 10, 16], talk: [24, 86, 24, 86]
     };
     function toonHex(v) { return /^#[0-9a-fA-F]{6}$/.test(v || '') ? v : ''; }
+    function toonMix(a, b, k) {
+        var pa = parseInt(a.slice(1), 16), pb = parseInt(b.slice(1), 16), out = 0;
+        for (var s = 16; s >= 0; s -= 8) out = out * 256 + Math.round(((pa >> s) & 255) * (1 - k) + ((pb >> s) & 255) * k);
+        return '#' + ('000000' + out.toString(16)).slice(-6);
+    }
     function toonEl(tag, attrs, parent) {
         var e = document.createElementNS(SVGNS, tag);
         for (var k in attrs) e.setAttribute(k, attrs[k]);
@@ -2328,58 +2335,59 @@
         return e;
     }
     function toonRand(n, phase) { var x = Math.sin(n * 127.1 + phase * 311.7) * 43758.5453; return x - Math.floor(x); }
-    // A two-part limb hanging from (x, y): returns its two joints. `ink` is the outline pass (drawn first, wider).
-    function toonLimb(parent, len1, len2, w, color, ink) {
-        var g1 = toonEl('g', {}, parent);
-        var sw = ink ? w + 9 : w, col = ink ? TOONS.ink : color;
-        toonEl('line', { x1: 0, y1: 0, x2: 0, y2: len1, stroke: col, 'stroke-width': sw, 'stroke-linecap': 'round' }, g1);
-        var g2 = toonEl('g', {}, g1);
-        toonEl('line', { x1: 0, y1: 0, x2: 0, y2: len2, stroke: col, 'stroke-width': sw, 'stroke-linecap': 'round' }, g2);
-        return { g1: g1, g2: g2, len1: len1 };
+    // One tapered part of a limb, hanging from (0, 0) to (0, len): round at both ends, with a darker inner side.
+    function toonSeg(parent, len, r1, r2, fill, shade, side) {
+        toonEl('circle', { r: r1, fill: fill }, parent);
+        toonEl('path', { d: 'M' + (-r1) + ' 0 L' + r1 + ' 0 L' + r2 + ' ' + len + ' L' + (-r2) + ' ' + len + ' Z', fill: fill }, parent);
+        toonEl('circle', { cy: len, r: r2, fill: fill }, parent);
+        toonEl('path', { d: 'M0 ' + (-r1 * 0.2) + ' L' + (-side * r1) + ' 0 L' + (-side * r2) + ' ' + len + ' L0 ' + (len + r2 * 0.2) + ' Z', fill: shade, opacity: 0.55 }, parent);
     }
-    function toonHair(who, r, front, parent) {
-        var a = { fill: 'var(--hair)', stroke: TOONS.ink, 'stroke-width': 4.5, 'stroke-linejoin': 'round' }, d;
-        var path = function (dd) { a.d = dd; toonEl('path', a, parent); };
+    function toonHair(who, front, parent, col, lite, band) {
+        var p = function (d, fill) { return toonEl('path', { d: d, fill: fill || col }, parent); };
+        var streak = function (d) { toonEl('path', { d: d, fill: 'none', stroke: lite, 'stroke-width': 5, 'stroke-linecap': 'round', opacity: 0.7 }, parent); };
         if (!front) {
-            if (who === 'woman') path('M' + (-r - 6) + ' -4 C' + (-r - 10) + ' ' + (-r - 22) + ' ' + (r + 10) + ' ' + (-r - 22) + ' ' + (r + 6) + ' -4 L' + (r + 10) + ' ' + (r + 22) + ' Q0 ' + (r + 36) + ' ' + (-r - 10) + ' ' + (r + 22) + ' Z');
-            if (who === 'girl') [-1, 1].forEach(function (s) {
-                toonEl('ellipse', { cx: s * (r + 12), cy: 4, rx: 16, ry: 25, transform: 'rotate(' + (s * -16) + ' ' + (s * (r + 12)) + ' 4)', fill: 'var(--hair)', stroke: TOONS.ink, 'stroke-width': 4.5 }, parent);
-            });
-            return;
+            if (who === 'woman') p('M-51 -10 C-58 -70 58 -70 51 -10 L55 40 C44 60 22 56 18 36 L-18 36 C-22 56 -44 60 -55 40 Z');
+            return null;
         }
-        var t = -r;
-        if (who === 'woman') d = 'M' + (-r - 3) + ' -2 C' + (-r - 4) + ' ' + (t - 17) + ' ' + (r + 4) + ' ' + (t - 17) + ' ' + (r + 3) + ' -2 C' + (r - 6) + ' -27 8 ' + (t + 15) + ' -6 ' + (t + 13) + ' C-22 ' + (t + 23) + ' ' + (-r + 2) + ' -21 ' + (-r - 3) + ' -2 Z';
-        else if (who === 'man') d = 'M' + (-r - 2) + ' -12 C' + (-r - 2) + ' ' + (t - 15) + ' ' + (r + 2) + ' ' + (t - 15) + ' ' + (r + 2) + ' -12 C' + (r - 10) + ' -32 14 ' + (t + 17) + ' -10 ' + (t + 19) + ' C-26 ' + (t + 21) + ' ' + (-r + 6) + ' -26 ' + (-r - 2) + ' -12 Z';
-        else if (who === 'girl') d = 'M' + (-r - 3) + ' -4 C' + (-r - 4) + ' ' + (t - 17) + ' ' + (r + 4) + ' ' + (t - 17) + ' ' + (r + 3) + ' -4 C' + (r - 14) + ' -23 16 ' + (t + 23) + ' 0 ' + (t + 15) + ' C-16 ' + (t + 23) + ' ' + (-r + 14) + ' -23 ' + (-r - 3) + ' -4 Z';
-        else d = 'M' + (-r - 2) + ' -13 C' + (-r) + ' ' + (t - 13) + ' -6 ' + (t - 19) + ' 6 ' + (t - 7) + ' C14 ' + (t - 21) + ' ' + (r + 4) + ' ' + (t - 7) + ' ' + (r + 2) + ' -13 C' + (r - 12) + ' -29 10 ' + (t + 21) + ' -14 ' + (t + 23) + ' C-28 ' + (t + 23) + ' ' + (-r + 6) + ' -25 ' + (-r - 2) + ' -13 Z';
-        path(d);
+        if (who === 'woman') { p('M-47 -4 C-52 -60 26 -72 47 -18 C30 -36 6 -42 -12 -38 C-30 -32 -42 -20 -47 -4 Z'); streak('M-30 -34 C-14 -48 8 -50 24 -42'); }
+        else if (who === 'man') { p('M-47 -12 C-54 -64 50 -68 47 -10 C42 -28 28 -40 4 -40 C-20 -42 -40 -32 -47 -12 Z'); p('M-47 -14 L-47 6 C-43 2 -42 -6 -42 -14 Z'); p('M47 -14 L47 6 C43 2 42 -6 42 -14 Z'); streak('M-26 -40 C-8 -52 14 -52 30 -42'); }
+        else if (who === 'girl') { p('M-47 -2 C-52 -60 52 -60 47 -2 C36 -28 16 -36 0 -24 C-16 -36 -36 -28 -47 -2 Z'); streak('M-28 -32 C-18 -44 -4 -46 6 -40'); }
+        else { p('M-47 -8 C-52 -62 46 -68 47 -14 C38 -30 26 -28 16 -40 C6 -26 -8 -28 -18 -38 C-28 -26 -40 -22 -47 -8 Z'); streak('M-24 -38 C-10 -50 10 -52 26 -44'); }
+        return null;
     }
-    function toonFace(mood, r, head) {
-        var dark = '#151a26', f = r / 56;
-        var face = toonEl('g', { transform: 'scale(' + f.toFixed(3) + ')' }, head);
-        var line = { fill: 'none', stroke: dark, 'stroke-width': 5, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' };
-        var brows = { happy: 'M-34 -30 Q-22 -38 -10 -31 M10 -31 Q22 -38 34 -30', neutral: 'M-33 -30 L-10 -30 M10 -30 L33 -30',
-                      sad: 'M-34 -25 L-10 -34 M10 -34 L34 -25', angry: 'M-34 -36 L-9 -25 M9 -25 L34 -36',
-                      surprised: 'M-34 -39 Q-22 -47 -10 -40 M10 -40 Q22 -47 34 -39', thinking: 'M-34 -28 L-10 -30 M9 -38 Q22 -45 34 -37' }[mood];
+    function toonFace(mood, head, skinShade, hair, child) {
+        var dark = '#1b2233', face = toonEl('g', {}, head);
+        var line = { fill: 'none', stroke: dark, 'stroke-width': 3.6, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' };
+        if (mood === 'happy' || child) [-1, 1].forEach(function (s) { toonEl('ellipse', { cx: s * 28, cy: 17, rx: 8.5, ry: 5.5, fill: '#ff8f8f', opacity: 0.3 }, face); });
+        var brows = { happy: 'M-25 -13 Q-17 -18 -9 -14 M9 -14 Q17 -18 25 -13', neutral: 'M-25 -13 L-9 -13 M9 -13 L25 -13',
+                      sad: 'M-25 -10 L-9 -15 M9 -15 L25 -10', angry: 'M-25 -17 L-8 -10 M8 -10 L25 -17',
+                      surprised: 'M-25 -19 Q-17 -24 -9 -20 M9 -20 Q17 -24 25 -19', thinking: 'M-25 -12 L-9 -13 M9 -18 Q17 -23 25 -18' }[mood];
         var browG = toonEl('g', {}, face);
-        toonEl('path', Object.assign({ d: brows }, line), browG);
-        var big = mood === 'surprised' ? 1.16 : 1, eyes = [], pupils = [];
+        toonEl('path', { d: brows, fill: 'none', stroke: toonMix(hair, '#1b2233', 0.35), 'stroke-width': 3.8, 'stroke-linecap': 'round' }, browG);
+        var big = mood === 'surprised' ? 1.18 : 1, eyes = [];
         [-1, 1].forEach(function (s) {
-            var g = toonEl('g', { transform: 'translate(' + (s * 21) + ' -6)' }, face);
-            toonEl('circle', { r: 14 * big, fill: '#ffffff', stroke: dark, 'stroke-width': 4 }, g);
-            pupils.push(toonEl('circle', { r: mood === 'surprised' ? 4.2 : 5.4, fill: dark }, g));
-            eyes.push(g);
+            var g = toonEl('g', {}, face);
+            toonEl('ellipse', { rx: 5.2 * big, ry: 7 * big, fill: dark }, g);
+            toonEl('circle', { cx: 1.7, cy: -2.6, r: 1.9, fill: '#ffffff' }, g);
+            eyes.push({ g: g, s: s });
         });
+        toonEl('path', { d: 'M1 11 q5 6 -3 8', fill: 'none', stroke: skinShade, 'stroke-width': 3.2, 'stroke-linecap': 'round' }, face);
         var mouthG = toonEl('g', {}, face);
-        if (mood === 'happy') { toonEl('path', { d: 'M-18 16 Q0 38 18 16 Z', fill: '#7a2434', stroke: dark, 'stroke-width': 5, 'stroke-linejoin': 'round' }, mouthG); }
-        else if (mood === 'sad') toonEl('path', Object.assign({ d: 'M-14 29 Q0 16 14 29' }, line), mouthG);
-        else if (mood === 'angry') { toonEl('path', Object.assign({ d: 'M-14 29 Q0 17 14 29' }, line), mouthG); toonEl('path', Object.assign({ d: 'M-10 24 L10 24' }, line), mouthG); }
-        else if (mood === 'surprised') toonEl('ellipse', { cx: 0, cy: 25, rx: 9, ry: 12, fill: '#7a2434', stroke: dark, 'stroke-width': 5 }, mouthG);
-        else if (mood === 'thinking') toonEl('path', Object.assign({ d: 'M-2 24 Q9 19 17 25' }, line), mouthG);
-        else toonEl('path', Object.assign({ d: 'M-11 23 L11 23' }, line), mouthG);
-        var talk = toonEl('ellipse', { cx: 0, cy: 24, rx: 10, ry: 6, fill: '#7a2434', stroke: dark, 'stroke-width': 5 }, face);
+        if (mood === 'happy') {
+            toonEl('path', { d: 'M-14 24 Q0 28 14 24 Q10 41 0 41 Q-10 41 -14 24 Z', fill: '#5e1f2b' }, mouthG);
+            toonEl('path', { d: 'M-12 25 Q0 28.5 12 25 L11 29 Q0 32 -11 29 Z', fill: '#ffffff' }, mouthG);
+            toonEl('ellipse', { cx: 0, cy: 37, rx: 6.5, ry: 3.4, fill: '#e8727f' }, mouthG);
+        }
+        else if (mood === 'sad') toonEl('path', Object.assign({ d: 'M-10 32 Q0 25 10 32' }, line), mouthG);
+        else if (mood === 'angry') toonEl('path', Object.assign({ d: 'M-11 32 Q0 24 11 32' }, line), mouthG);
+        else if (mood === 'surprised') toonEl('ellipse', { cx: 0, cy: 31, rx: 6, ry: 8.5, fill: '#5e1f2b' }, mouthG);
+        else if (mood === 'thinking') toonEl('path', Object.assign({ d: 'M-3 30 Q6 27 12 31' }, line), mouthG);
+        else toonEl('path', Object.assign({ d: 'M-9 28 Q0 33 9 28' }, line), mouthG);
+        var talk = toonEl('g', {}, face);
+        var talkLip = toonEl('ellipse', { cx: 0, cy: 30, rx: 9, ry: 6, fill: '#5e1f2b' }, talk);
+        var talkTongue = toonEl('ellipse', { cx: 0, cy: 33, rx: 5, ry: 2.6, fill: '#e8727f' }, talk);
         talk.style.display = 'none';
-        return { eyes: eyes, pupils: pupils, mouth: mouthG, talk: talk, brows: browG };
+        return { eyes: eyes, mouth: mouthG, talk: talk, talkLip: talkLip, talkTongue: talkTongue, brows: browG, big: big };
     }
     function toonMount(svg, n) {
         if (svg.__toon !== undefined) return svg.__toon;
@@ -2389,65 +2397,96 @@
         var who = TOONS.who.indexOf(d.toon) >= 0 ? d.toon : 'woman';
         var pose = TOON_POSE[d.pose] ? d.pose : 'stand';
         var mood = TOONS.moods.indexOf(d.mood) >= 0 ? d.mood : 'neutral';
-        var b = TOON_BUILD[who === 'girl' || who === 'boy' ? 'child' : 'adult'], cx = TOONS.w / 2;
+        var child = who === 'girl' || who === 'boy';
+        var b = TOON_BUILD[child ? 'child' : 'adult'], cx = TOONS.w / 2;
         while (svg.firstChild) svg.removeChild(svg.firstChild);
         svg.setAttribute('viewBox', '0 0 ' + TOONS.w + ' ' + TOONS.h);
         svg.setAttribute('preserveAspectRatio', 'xMidYMax meet');      // (they stand on the bottom of their box)
         svg.setAttribute('overflow', 'visible');
         svg.style.overflow = 'visible';
-        var shirt = toonHex(d.shirt) || TOONS.shirts[n % TOONS.shirts.length];
-        var skin = TOONS.skins[d.skin] || toonHex(d.skin) || TOONS.skins.light;
-        svg.style.setProperty('--hair', TOONS.hairs[d.hair] || toonHex(d.hair) || TOONS.hairs.brown);
-        var ink = TOONS.ink, sit = pose === 'sit', drop = sit ? b.l1 * 0.72 : 0;
+        var shirt = toonHex(d.shirt) || TOONS.shirts[n % TOONS.shirts.length], shirtShade = toonMix(shirt, '#0c1526', 0.26), shirtLite = toonMix(shirt, '#ffffff', 0.22);
+        var skin = TOONS.skins[d.skin] || toonHex(d.skin) || TOONS.skins.light, skinShade = toonMix(skin, '#7a3b2e', 0.28);
+        var hair = TOONS.hairs[d.hair] || toonHex(d.hair) || TOONS.hairs.brown, hairLite = toonMix(hair, '#ffffff', 0.3);
+        var legs = TOONS.legs, legShade = toonMix(legs, '#0c1526', 0.3);
+        var sit = pose === 'sit', drop = sit ? b.l1 * 0.72 : 0, sw = b.sw + (who === 'man' ? 4 : 0);
         var root = toonEl('g', {}, svg);                                 // comes in, leaves
         var flip = toonEl('g', d.flip === '1' ? { transform: 'translate(' + TOONS.w + ' 0) scale(-1 1)' } : {}, root);
         var foot = b.hip + b.l1 + b.l2;
-        toonEl('ellipse', { cx: cx, cy: foot + 12, rx: b.sw + 36, ry: 9, fill: '#05080f', opacity: 0.4 }, flip);
-        var body = toonEl('g', {}, flip);                                 // hops, sways, sits lower
+        toonEl('ellipse', { cx: cx, cy: foot + 16, rx: sw + 40, ry: 9, fill: '#05080f', opacity: 0.45 }, flip);
         if (sit) {
-            toonEl('rect', { x: cx - b.hw - 24, y: b.hip + drop + 2, width: 2 * b.hw + 48, height: 18, rx: 8, fill: '#46557a', stroke: ink, 'stroke-width': 4.5 }, flip);
-            toonEl('path', { d: 'M' + (cx - b.hw - 12) + ' ' + (b.hip + drop + 20) + ' L' + (cx - b.hw - 18) + ' ' + (foot + 8) + ' M' + (cx + b.hw + 12) + ' ' + (b.hip + drop + 20) + ' L' + (cx + b.hw + 18) + ' ' + (foot + 8), fill: 'none', stroke: ink, 'stroke-width': 8, 'stroke-linecap': 'round' }, flip);
-            flip.appendChild(body);
+            toonEl('rect', { x: cx - b.hw - 26, y: b.hip + drop + 4, width: 2 * b.hw + 52, height: 16, rx: 8, fill: '#6f7fa6' }, flip);
+            toonEl('rect', { x: cx - b.hw - 26, y: b.hip + drop + 12, width: 2 * b.hw + 52, height: 8, rx: 4, fill: '#46557a' }, flip);
+            toonEl('path', { d: 'M' + (cx - b.hw - 12) + ' ' + (b.hip + drop + 20) + ' L' + (cx - b.hw - 20) + ' ' + (foot + 12) + ' M' + (cx + b.hw + 12) + ' ' + (b.hip + drop + 20) + ' L' + (cx + b.hw + 20) + ' ' + (foot + 12), fill: 'none', stroke: '#46557a', 'stroke-width': 9, 'stroke-linecap': 'round' }, flip);
         }
+        var body = toonEl('g', {}, flip);                                 // hops, sways, sits lower
         var hairBack = toonEl('g', {}, body);
-        toonHair(who, b.hr, false, hairBack);
-        // Legs (outline pass, then colour), each a hip and a knee.
-        var legs = [], legLayer = toonEl('g', {}, body);
-        var thigh = sit ? b.l1 * 0.3 : b.l1;
-        [-1, 1].forEach(function (s) { legs.push({ s: s, ink: toonLimb(legLayer, thigh, b.l2, b.lw, '', true) }); });
-        legs.forEach(function (L) {
-            L.fill = toonLimb(legLayer, thigh, b.l2, b.lw, TOONS.legs, false);
-            [L.ink, L.fill].forEach(function (p, i) {
-                toonEl('ellipse', { cx: L.s * 5, cy: b.l2 + 2, rx: b.lw * 0.8 + (i ? 0 : 4.5), ry: b.lw * 0.42 + (i ? 0 : 4.5), fill: i ? '#1c2438' : ink }, p.g2);
-            });
+        toonHair(who, false, hairBack, toonMix(hair, '#0c1526', 0.2), hairLite);
+        var tails = [];
+        if (who === 'girl') [-1, 1].forEach(function (s) {
+            var g = toonEl('g', {}, hairBack);
+            toonEl('ellipse', { cx: s * 14, cy: 20, rx: 15, ry: 25, fill: hair }, g);
+            toonEl('ellipse', { cx: s * 17, cy: 14, rx: 5, ry: 12, fill: hairLite, opacity: 0.5 }, g);
+            toonEl('rect', { x: s * 2 - 6, y: -7, width: 12, height: 10, rx: 4, fill: '#f5b83d' }, g);
+            tails.push({ g: g, s: s });
         });
-        // The torso, wider at the hem for the girl.
-        var flare = who === 'girl' && !sit ? 20 : 0, top = b.sy - 13, hem = b.hip + (flare ? 22 : 12);
-        var torso = toonEl('path', { d: 'M' + (cx - b.sw) + ' ' + (b.sy + 9) + ' Q' + (cx - b.sw) + ' ' + top + ' ' + (cx - b.sw + 20) + ' ' + top + ' L' + (cx + b.sw - 20) + ' ' + top +
-            ' Q' + (cx + b.sw) + ' ' + top + ' ' + (cx + b.sw) + ' ' + (b.sy + 9) + ' L' + (cx + b.hw + flare) + ' ' + (hem - 10) + ' Q' + (cx + b.hw + flare) + ' ' + hem + ' ' + (cx + b.hw + flare - 12) + ' ' + hem +
-            ' L' + (cx - b.hw - flare + 12) + ' ' + hem + ' Q' + (cx - b.hw - flare) + ' ' + hem + ' ' + (cx - b.hw - flare) + ' ' + (hem - 10) + ' Z', fill: shirt, stroke: ink, 'stroke-width': 4.5, 'stroke-linejoin': 'round' }, body);
-        toonEl('rect', { x: cx - 13, y: b.hy + b.hr - 12, width: 26, height: Math.max(10, top - (b.hy + b.hr - 12) + 8), rx: 8, fill: skin, stroke: ink, 'stroke-width': 4.5 }, body);
+        // Legs: a thigh and a shin each, then the shoe.
+        var legArr = [], legLayer = toonEl('g', {}, body), thigh = sit ? b.l1 * 0.3 : b.l1;
+        [-1, 1].forEach(function (s) {
+            var g1 = toonEl('g', {}, legLayer);
+            toonSeg(g1, thigh, b.lr[0], b.lr[1], legs, legShade, s);
+            var g2 = toonEl('g', {}, g1);
+            toonSeg(g2, b.l2, b.lr[1], b.lr[2], legs, legShade, s);
+            var shoe = toonEl('g', { transform: 'translate(0 ' + b.l2 + ') scale(' + s + ' 1)' }, g2), k = b.lr[2] / 10;
+            toonEl('path', { d: 'M' + (-11 * k) + ' ' + (-3 * k) + ' L' + (9 * k) + ' ' + (-3 * k) + ' Q' + (25 * k) + ' ' + (1 * k) + ' ' + (25 * k) + ' ' + (11 * k) + ' Q' + (25 * k) + ' ' + (15 * k) + ' ' + (20 * k) + ' ' + (15 * k) + ' L' + (-11 * k) + ' ' + (15 * k) + ' Q' + (-15 * k) + ' ' + (15 * k) + ' ' + (-15 * k) + ' ' + (10 * k) + ' L' + (-15 * k) + ' ' + (1 * k) + ' Q' + (-15 * k) + ' ' + (-3 * k) + ' ' + (-11 * k) + ' ' + (-3 * k) + ' Z', fill: '#eef1f8' }, shoe);
+            toonEl('rect', { x: -15 * k, y: 11 * k, width: 40 * k, height: 4 * k, rx: 2 * k, fill: '#9aa6c2' }, shoe);
+            legArr.push({ s: s, g1: g1, g2: g2 });
+        });
+        toonEl('rect', { x: cx - b.hw + 2, y: b.hip - 14, width: 2 * b.hw - 4, height: 26, rx: 11, fill: legs }, legLayer);
+        // The torso: shoulders, a waist, a hem (a flared dress for the girl), a neckline, and a darker side.
+        var dress = who === 'girl' && !sit, hem = b.hip + (dress ? 28 : 12), hw = b.hw + (dress ? 17 : 0), top = b.sy - 13, ww = who === 'woman' ? b.ww - 3 : b.ww;
+        var edgeR = ' L' + (cx + sw - 22) + ' ' + top + ' Q' + (cx + sw) + ' ' + (top + 1) + ' ' + (cx + sw) + ' ' + (b.sy + 12) + ' L' + (cx + ww) + ' ' + b.waist + ' L' + (cx + hw) + ' ' + (hem - 12) + ' Q' + (cx + hw) + ' ' + hem + ' ' + (cx + hw - 12) + ' ' + hem;
+        var torso = toonEl('g', {}, body);
+        toonEl('path', { d: 'M' + (cx - sw) + ' ' + (b.sy + 12) + ' Q' + (cx - sw) + ' ' + (top + 1) + ' ' + (cx - sw + 22) + ' ' + top + edgeR + ' L' + (cx - hw + 12) + ' ' + hem + ' Q' + (cx - hw) + ' ' + hem + ' ' + (cx - hw) + ' ' + (hem - 12) + ' L' + (cx - ww) + ' ' + b.waist + ' Z', fill: shirt }, torso);
+        toonEl('path', { d: 'M' + (cx + sw * 0.3) + ' ' + top + edgeR + ' L' + (cx + hw * 0.3) + ' ' + hem + ' Z', fill: shirtShade, opacity: 0.5 }, torso);
+        if (dress) toonEl('path', { d: 'M' + (cx - hw + 3) + ' ' + (hem - 13) + ' L' + (cx + hw - 3) + ' ' + (hem - 13) + ' L' + (cx + hw) + ' ' + (hem - 12) + ' Q' + (cx + hw) + ' ' + hem + ' ' + (cx + hw - 12) + ' ' + hem + ' L' + (cx - hw + 12) + ' ' + hem + ' Q' + (cx - hw) + ' ' + hem + ' ' + (cx - hw) + ' ' + (hem - 12) + ' Z', fill: shirtLite }, torso);
+        // Neck and neckline.
+        var nw = child ? 10 : 12, neckY = b.hy + b.ry - 10;
+        toonEl('rect', { x: cx - nw, y: neckY, width: 2 * nw, height: top - neckY + 12, rx: nw * 0.7, fill: skin }, torso);
+        toonEl('rect', { x: cx - nw, y: neckY, width: 2 * nw, height: 12, fill: skinShade, opacity: 0.55 }, torso);
+        if (who === 'woman') toonEl('path', { d: 'M' + (cx - 20) + ' ' + top + ' Q' + cx + ' ' + (top + 26) + ' ' + (cx + 20) + ' ' + top + ' Z', fill: skin }, torso);
+        else {
+            toonEl('path', { d: 'M' + (cx - nw - 6) + ' ' + top + ' Q' + cx + ' ' + (top + 17) + ' ' + (cx + nw + 6) + ' ' + top + ' Z', fill: skin }, torso);
+            toonEl('path', { d: 'M' + (cx - nw - 7) + ' ' + (top - 0.5) + ' Q' + cx + ' ' + (top + 19) + ' ' + (cx + nw + 7) + ' ' + (top - 0.5), fill: 'none', stroke: shirtLite, 'stroke-width': 4.5, 'stroke-linecap': 'round' }, torso);
+        }
+        // The head: ears, the face's own shape with a shadow side, the hair, then the features.
         var head = toonEl('g', {}, body);
-        [-1, 1].forEach(function (s) { toonEl('circle', { cx: s * (b.hr - 1), cy: 5, r: 9, fill: skin, stroke: ink, 'stroke-width': 4.5 }, head); });
-        toonEl('circle', { r: b.hr, fill: skin, stroke: ink, 'stroke-width': 4.5 }, head);
-        toonHair(who, b.hr, true, head);
-        var face = toonFace(mood, b.hr, head);
-        // Arms last: they pass in front. Sleeves in the shirt's colour, hands in skin.
+        [-1, 1].forEach(function (s) { toonEl('ellipse', { cx: s * (b.rx - 1), cy: 6, rx: 7.5, ry: 9.5, fill: s > 0 ? skinShade : skin }, head); });
+        toonEl('ellipse', { rx: b.rx, ry: b.ry, fill: skin }, head);
+        toonEl('path', { d: 'M0 ' + (-b.ry) + ' A' + b.rx + ' ' + b.ry + ' 0 0 1 0 ' + b.ry + ' A' + (b.rx * 0.66) + ' ' + b.ry + ' 0 0 0 0 ' + (-b.ry) + ' Z', fill: skinShade, opacity: 0.42 }, head);
+        toonHair(who, true, head, hair, hairLite);
+        var face = toonFace(mood, head, skinShade, hair, child);
+        // Arms last: they pass in front. A sleeve, a forearm (bare for a child), a cuff, a hand with a thumb.
         var arms = [], armLayer = toonEl('g', {}, body);
-        [-1, 1].forEach(function (s) { arms.push({ s: s, ink: toonLimb(armLayer, b.a1, b.a2, b.aw, '', true) }); });
-        arms.forEach(function (A) {
-            A.fill = toonLimb(armLayer, b.a1, b.a2, b.aw, shirt, false);
-            if (pose === 'point' && A.s === 1) {
-                toonEl('line', { x1: 0, y1: b.a2, x2: 0, y2: b.a2 + 26, stroke: ink, 'stroke-width': 16, 'stroke-linecap': 'round' }, A.fill.g2);
-                toonEl('line', { x1: 0, y1: b.a2, x2: 0, y2: b.a2 + 26, stroke: skin, 'stroke-width': 8, 'stroke-linecap': 'round' }, A.fill.g2);
+        [-1, 1].forEach(function (s) {
+            var g1 = toonEl('g', {}, armLayer);
+            toonSeg(g1, b.a1, b.ar[0], b.ar[1], shirt, shirtShade, s);
+            var g2 = toonEl('g', {}, g1);
+            toonSeg(g2, b.a2, b.ar[1], b.ar[2], child ? skin : shirt, child ? skinShade : shirtShade, s);
+            if (!child) toonEl('rect', { x: -b.ar[2] - 1, y: b.a2 - 8, width: 2 * b.ar[2] + 2, height: 8, rx: 3, fill: shirtLite }, g2);
+            else toonEl('rect', { x: -b.ar[1] - 1.5, y: -5, width: 2 * b.ar[1] + 3, height: 9, rx: 4, fill: shirtLite }, g2);
+            var hand = toonEl('g', { transform: 'translate(0 ' + (b.a2 + b.hand * 0.55) + ')' }, g2);
+            if (pose === 'phone' && s === 1) {
+                toonEl('rect', { x: -15, y: -8, width: 30, height: 50, rx: 7, fill: '#1c2438' }, hand);
+                toonEl('rect', { x: -11, y: -3, width: 22, height: 38, rx: 3, fill: '#4c8dff' }, hand);
+                toonEl('rect', { x: -7, y: 3, width: 14, height: 4, rx: 2, fill: '#cfe0ff' }, hand);
             }
-            toonEl('circle', { cx: 0, cy: b.a2, r: b.aw * 0.58, fill: skin, stroke: ink, 'stroke-width': 4.5 }, A.fill.g2);
-            if (pose === 'phone' && A.s === 1) {
-                toonEl('rect', { x: -14, y: b.a2 - 4, width: 28, height: 46, rx: 6, fill: '#1c2438', stroke: ink, 'stroke-width': 4.5 }, A.fill.g2);
-                toonEl('rect', { x: -9, y: b.a2 + 2, width: 18, height: 30, rx: 2, fill: '#4c8dff' }, A.fill.g2);
-            }
+            if (pose === 'point' && s === 1) toonEl('rect', { x: -4.2, y: 2, width: 8.4, height: b.hand * 2.1, rx: 4.2, fill: skin }, hand);
+            toonEl('ellipse', { rx: b.hand * 0.92, ry: b.hand, fill: skin }, hand);
+            toonEl('ellipse', { cx: s * b.hand * 0.82, cy: -b.hand * 0.1, rx: b.hand * 0.36, ry: b.hand * 0.56, transform: 'rotate(' + (s * -24) + ')', fill: skin }, hand);
+            toonEl('path', { d: 'M' + (-s * b.hand * 0.9) + ' 0 A' + (b.hand * 0.92) + ' ' + b.hand + ' 0 0 ' + (s > 0 ? 0 : 1) + ' 0 ' + b.hand + ' L0 0 Z', fill: skinShade, opacity: 0.3 }, hand);
+            arms.push({ s: s, g1: g1, g2: g2 });
         });
-        svg.__toon = { root: root, body: body, head: head, hairBack: hairBack, torso: torso, arms: arms, legs: legs, face: face, b: b, cx: cx,
+        svg.__toon = { root: root, body: body, head: head, hairBack: hairBack, tails: tails, torso: torso, arms: arms, legs: legArr, face: face, b: b, cx: cx, sw: sw,
                        pose: pose, mood: mood, sit: sit, drop: drop, thigh: thigh, phase: n * 1.37 + 0.4,
                        t0: d.t !== undefined ? +d.t : null, enter: d.enter === 'left' ? -1 : d.enter === 'right' ? 1 : 0,
                        sayR: d.sayR !== undefined ? +d.sayR : null, flipped: d.flip === '1', sec: svg.closest('section') };
@@ -2463,40 +2502,38 @@
             var b = m.b, ph = m.phase, sin = Math.sin, pose = m.pose;
             var s0 = m.sec ? (+m.sec.dataset.t0 || 0) : 0, born = m.t0 !== null ? m.t0 : s0;
             // Coming in: a walk from the side, or a quick rise.
-            var dx = 0, rise = 0, alpha = 1, walking = pose === 'walk' ? 1 : 0;
+            var alpha = 1, walking = pose === 'walk' ? 1 : 0;
             if (m.enter) {
                 var a = clamp((t - born) / TOON_WALK_IN, 0, 1), e = 1 - Math.pow(1 - a, 2);
                 alpha = t < born ? 0 : 1;
-                dx = m.enter * (1 - e) * 460 * (m.flipped ? -1 : 1);
                 if (a < 1) walking = Math.max(walking, 1 - a * a);
                 m.root.setAttribute('transform', 'translate(' + (m.enter * (1 - e) * 460).toFixed(1) + ' 0)');
             } else {
                 var r = clamp((t - born) / TOON_RISE, 0, 1), re = 1 - Math.pow(1 - r, 3);
                 alpha = m.t0 !== null ? r : 1;
-                rise = m.t0 !== null ? (1 - re) * 46 : 0;
-                m.root.setAttribute('transform', 'translate(0 ' + rise.toFixed(1) + ')');
+                m.root.setAttribute('transform', 'translate(0 ' + (m.t0 !== null ? (1 - re) * 46 : 0).toFixed(1) + ')');
             }
             m.root.style.opacity = alpha >= 1 ? '' : alpha.toFixed(3);
             if (alpha <= 0) continue;
             var P = TOON_POSE[pose], sl = P[0], el = P[1], sr = P[2], er = P[3];
             var hop = 0, lean = 0, headTilt = sin(t * 0.9 + ph) * 1.8, headDrop = 0, look = [0, 0];
-            var hip = [3, 3], knee = [0, 0], bob = sin(t * 1.9 + ph);
+            var hip = [4, 4], knee = [0, 0], bob = sin(t * 1.9 + ph);
             // Speaking: the mouth, and for "talk" the hands.
             var saying = m.sayR !== null && t >= s0 + m.sayR - 0.05 && t < s0 + m.sayR + TOONS.say;
             if (pose === 'talk' && m.sayR === null) saying = true;
             if (pose === 'stand') { lean = sin(t * 0.7 + ph) * 1.6; sl += sin(t * 1.1 + ph) * 3; sr += sin(t * 1.1 + ph + 2) * 3; }
             else if (pose === 'wave') { er += sin(t * 9 + ph) * 24; sr += sin(t * 4.5 + ph) * 5; headTilt += 4; lean = 1.5; }
-            else if (pose === 'point') { var jab = Math.max(0, sin(t * 3.2 + ph)); sr += jab * 5; er += jab * 4; lean = -2; look = [5, 0]; }
-            else if (pose === 'think') { headTilt = -7 + sin(t * 0.8 + ph) * 3; er += sin(t * 2.4 + ph) * 3; look = [4, -4]; }
+            else if (pose === 'point') { var jab = Math.max(0, sin(t * 3.2 + ph)); sr += jab * 5; er += jab * 4; lean = -2; look = [2, 0]; }
+            else if (pose === 'think') { headTilt = -7 + sin(t * 0.8 + ph) * 3; er += sin(t * 2.4 + ph) * 3; look = [1.6, -1.8]; }
             else if (pose === 'cheer') { var pump = sin(t * 8 + ph); sl += pump * 9; sr -= pump * 9; el += pump * 10; er -= pump * 10; hop = -Math.abs(sin(t * 4 + ph)) * 16; knee = [hop < -8 ? 0 : 6, hop < -8 ? 0 : 6]; }
-            else if (pose === 'slump') { headDrop = 13 + bob * 2.5; headTilt = 9; lean = 3; look = [0, 5]; sl += bob; sr -= bob; }
+            else if (pose === 'slump') { headDrop = 13 + bob * 2.5; headTilt = 9; lean = 3; look = [0, 2]; sl += bob; sr -= bob; }
             else if (pose === 'shrug') { var up = Math.max(0, sin(t * 2.3 + ph)); sl += up * 12; sr += up * 12; el -= up * 8; er -= up * 8; headTilt = up * 6 * (i % 2 ? 1 : -1); headDrop = up * 3; }
-            else if (pose === 'phone') { headDrop = 6; headTilt = 5; look = [3, 6]; er += sin(t * 7 + ph) * 2.2; sr += sin(t * 1.3 + ph) * 2; }
-            else if (pose === 'sit') { el += sin(t * 13 + ph) * 5; er += sin(t * 13 + ph + 1.9) * 5; look = [0, 5]; headDrop = 3; hip = [10, 10]; }
+            else if (pose === 'phone') { headDrop = 6; headTilt = 5; look = [1.2, 2.4]; er += sin(t * 7 + ph) * 2.2; sr += sin(t * 1.3 + ph) * 2; }
+            else if (pose === 'sit') { el += sin(t * 13 + ph) * 5; er += sin(t * 13 + ph + 1.9) * 5; look = [0, 2]; headDrop = 3; hip = [10, 10]; }
             else if (pose === 'talk') { sl += sin(t * 3.1 + ph) * 9; sr += sin(t * 3.1 + ph + 1.7) * 9; el += sin(t * 4.3 + ph) * 12; er += sin(t * 4.3 + ph + 2.2) * 12; headTilt += sin(t * 2.6 + ph) * 3; }
             if (walking > 0) {
                 var w = sin(t * 7.5 + ph), w2 = Math.cos(t * 7.5 + ph);
-                hip = [3 + Math.max(0, w) * 15 * walking, 3 + Math.max(0, -w) * 15 * walking];
+                hip = [4 + Math.max(0, w) * 15 * walking, 4 + Math.max(0, -w) * 15 * walking];
                 knee = [-Math.max(0, w) * 26 * walking, -Math.max(0, -w) * 26 * walking];
                 sl += w2 * 14 * walking; sr -= w2 * 14 * walking;
                 hop += -Math.abs(w) * 5 * walking; lean += w * 2.4 * walking;
@@ -2506,35 +2543,36 @@
             m.body.setAttribute('transform', 'translate(' + m.cx + ' ' + foot + ') rotate(' + lean.toFixed(2) + ') translate(' + (-m.cx) + ' ' + (-foot + hop + m.drop).toFixed(2) + ')');
             m.torso.setAttribute('transform', 'translate(0 ' + b.hip + ') scale(1 ' + breathe.toFixed(4) + ') translate(0 ' + (-b.hip) + ')');
             var hy = b.hy + headDrop - (breathe - 1) * (b.hip - b.hy);
-            var ht = 'translate(' + m.cx + ' ' + (hy + b.hr).toFixed(2) + ') rotate(' + headTilt.toFixed(2) + ') translate(0 ' + (-b.hr) + ')';
+            var ht = 'translate(' + m.cx + ' ' + (hy + b.ry).toFixed(2) + ') rotate(' + headTilt.toFixed(2) + ') translate(0 ' + (-b.ry) + ')';
             m.head.setAttribute('transform', ht);
             m.hairBack.setAttribute('transform', ht);
-            var sy = b.sy + 2 - (breathe - 1) * (b.hip - b.sy);
+            for (var z = 0; z < m.tails.length; z++) {      // a girl's bunches swing a beat behind her head
+                var T2 = m.tails[z];
+                T2.g.setAttribute('transform', 'translate(' + (T2.s * (b.rx + 2)) + ' -4) rotate(' + (T2.s * -14 + sin(t * 2.2 + ph - 0.6) * 5 - headTilt * 0.6 - hop * 0.5).toFixed(2) + ')');
+            }
+            var sy = b.sy + 3 - (breathe - 1) * (b.hip - b.sy);
             for (var k = 0; k < 2; k++) {
                 var A = m.arms[k], S = k ? sr : sl, E = k ? er : el;
-                var t1 = 'translate(' + (m.cx + A.s * (b.sw - 7)) + ' ' + sy.toFixed(2) + ') rotate(' + (-A.s * S).toFixed(2) + ')';
-                var t2 = 'translate(0 ' + b.a1 + ') rotate(' + (-A.s * E).toFixed(2) + ')';
-                A.ink.g1.setAttribute('transform', t1); A.fill.g1.setAttribute('transform', t1);
-                A.ink.g2.setAttribute('transform', t2); A.fill.g2.setAttribute('transform', t2);
+                A.g1.setAttribute('transform', 'translate(' + (m.cx + A.s * (m.sw - b.ar[0] * 0.75)) + ' ' + sy.toFixed(2) + ') rotate(' + (-A.s * S).toFixed(2) + ')');
+                A.g2.setAttribute('transform', 'translate(0 ' + b.a1 + ') rotate(' + (-A.s * E).toFixed(2) + ')');
                 var L = m.legs[k];
-                var l1 = 'translate(' + (m.cx + L.s * b.hw * 0.55) + ' ' + (b.hip - 5) + ') rotate(' + (-L.s * hip[k]).toFixed(2) + ')';
-                var l2 = 'translate(0 ' + m.thigh.toFixed(1) + ') rotate(' + (L.s * hip[k] + knee[k] * (m.sit ? 0 : 1)).toFixed(2) + ')';
-                L.ink.g1.setAttribute('transform', l1); L.fill.g1.setAttribute('transform', l1);
-                L.ink.g2.setAttribute('transform', l2); L.fill.g2.setAttribute('transform', l2);
+                L.g1.setAttribute('transform', 'translate(' + (m.cx + L.s * (b.hw - b.lr[0] + 1)) + ' ' + (b.hip - 4) + ') rotate(' + (-L.s * hip[k]).toFixed(2) + ')');
+                L.g2.setAttribute('transform', 'translate(0 ' + m.thigh.toFixed(1) + ') rotate(' + (L.s * hip[k] + knee[k] * (m.sit ? 0 : 1)).toFixed(2) + ')');
             }
             // The face: a glance now and then, a blink, the mouth while speaking.
             var beat = Math.floor((t + ph) / 2.1), part = ((t + ph) / 2.1) - beat, gl = toonRand(beat, ph);
-            var gx = look[0] + (gl > 0.55 ? (toonRand(beat + 9, ph) - 0.5) * 12 : 0) * Math.min(1, part * 6);
-            var gy = look[1] + (gl > 0.8 ? -3 : 0);
+            var gx = look[0] + (gl > 0.55 ? (toonRand(beat + 9, ph) - 0.5) * 5 : 0) * Math.min(1, part * 6);
+            var gy = look[1] + (gl > 0.8 ? -1.2 : 0);
             var period = 3.3, closed = ((t + ph * 2) % period) > period - 0.13;
             for (var q = 0; q < 2; q++) {
-                m.face.pupils[q].setAttribute('transform', 'translate(' + clamp(gx, -7, 7).toFixed(2) + ' ' + clamp(gy, -6, 6).toFixed(2) + ')');
-                m.face.eyes[q].setAttribute('transform', 'translate(' + ((q ? 1 : -1) * 21) + ' -6) scale(1 ' + (closed ? 0.1 : 1) + ')');
+                var E2 = m.face.eyes[q];
+                E2.g.setAttribute('transform', 'translate(' + (E2.s * 17 + clamp(gx, -3, 3)).toFixed(2) + ' ' + (2 + clamp(gy, -3, 3)).toFixed(2) + ') scale(1 ' + (closed ? 0.12 : 1) + ')');
             }
             if (saying) {
                 var open = 0.25 + 0.75 * Math.abs(sin(t * 11.5 + ph) * sin(t * 3.7 + ph * 2));
-                m.face.talk.setAttribute('ry', (3 + 10 * open).toFixed(2));
-                m.face.talk.setAttribute('rx', (11 - 3 * open).toFixed(2));
+                m.face.talkLip.setAttribute('ry', (2.5 + 8 * open).toFixed(2));
+                m.face.talkLip.setAttribute('rx', (10 - 2.5 * open).toFixed(2));
+                m.face.talkTongue.setAttribute('opacity', open > 0.5 ? '1' : '0');
             }
             m.face.talk.style.display = saying ? '' : 'none';
             m.face.mouth.style.display = saying ? 'none' : '';
