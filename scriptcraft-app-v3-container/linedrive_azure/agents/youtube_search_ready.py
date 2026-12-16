@@ -154,7 +154,7 @@ def suggested_titles(phrase: str, script: str = "") -> List[str]:
         display = "AI Labs"
     raw = (
         f"{display}: Who Wins, Who Pays, and Why",
-        f"{display} - Here is Why It Matters",
+        f"{display}: The Part Nobody Checked",
         f"What {display} Changes, and Who Pays",
     )
     out: List[str] = []

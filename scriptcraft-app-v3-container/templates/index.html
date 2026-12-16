@@ -2883,6 +2883,8 @@
                 _ideaRow(body, 'idea-pk', '🆚 Roz says what the top videos do not:', idea.roz_take ? idea.roz_take + (idea.same_take ? ' (' + idea.same_take + ' of them say the same)' : '') : '');
                 if (idea.sharpened_from) _ideaRow(body, 'idea-was', '', '✍️ Sharpened. Was: "' + idea.sharpened_from + '"');
                 if (idea.title_issues && idea.title_issues.length) _ideaRow(body, 'idea-issue', '', '⚠️ Title ' + idea.title_issues.join('; '));
+                if (idea.title_ending_notes && idea.title_ending_notes.length) _ideaRow(body, 'idea-issue', '', 'ℹ️ ' + idea.title_ending_notes.join(' '));
+                if (idea.deprioritized) _ideaRow(body, 'idea-issue', '', 'ℹ️ Deprioritized: ' + idea.deprioritized);
                 const th = idea.thumbnail || {}, op = idea.opposing || {};
                 const more = [
                     ['🖼️ Thumbnail:', th.text ? '"' + th.text + '"' + (th.subject ? ' with ' + th.subject : '') : ''],
@@ -4966,7 +4968,7 @@
                     <span class="xv-label">Presenter <span style="color:#64748b; font-weight:normal;">(your HeyGen avatar: plan where it shows, then make clips for just those stretches; or use clips of this narration already in the script folder)</span></span>
                     <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:6px;">
                         <select id="xvHostSel" class="xv-input" style="max-width:620px; height:34px;" onchange="_xvHostNote(); _xvCostNote()"></select>
-                        <select id="xvHostShare" class="xv-input" style="width:auto; height:34px;" title="How much of the runtime Claude puts the presenter on screen"><option value="mine">only where I put it</option><option value="brief" selected>on screen briefly (~10%)</option><option value="little">on screen a little (~15%)</option><option value="some">on screen some (~30%)</option><option value="lots">on screen a lot (~50%)</option></select>
+                        <select id="xvHostShare" class="xv-input" style="width:auto; height:34px;" title="avatar_share: HeyGen avatar as a percent of runtime. Default is about 5% unless you set this."><option value="default" selected>avatar: default (~5%)</option><option value="mine">only where I put it</option><option value="10">avatar: 10%</option><option value="15">avatar: 15%</option><option value="20">avatar: 20%</option><option value="25">avatar: 25%</option><option value="30">avatar: 30%</option><option value="40">avatar: 40%</option><option value="50">avatar: 50%</option></select>
                         <select id="xvVisual" class="xv-input" style="width:auto; height:34px;" title="Classic draws scene objects flat. Cinematic draws the same cars, buildings and houses with volume and motion. Text slides stay as they are."><option value="classic" selected>scenes: classic</option><option value="cinematic">scenes: cinematic</option></select>
                         <select id="xvTransition" class="xv-input" style="width:auto; height:34px;" title="Stylized transitions on presenter entrances, clips, numbered steps and section changes. Other slides keep the simple push. Full is the default."><option value="full" selected>transitions: full</option><option value="subtle">transitions: subtle</option><option value="off">transitions: off</option></select>
                         <select id="xvComprehension" class="xv-input" style="width:auto; height:34px;" title="Puts the term and its gloss on screen the first time a concept is defined, and one bridge line on each chapter card after the first. On by default."><option value="on" selected>comprehension: on</option><option value="off">comprehension: off</option></select>
@@ -14491,7 +14493,7 @@ Thank you for watching!`;
             const credOn = (document.getElementById('xvCredOn') || {}).value !== 'off';
             const credText = (document.getElementById('xvCredText') || {}).value || '';
             const d = await _xvPost('/api/explainer/start', { voiceover: audio, script: script, text: extractHeyGenSection(script) || '', logos: logos,
-                test: test, presenter: presenter, share: share, visual_style: visual, film_look: (document.getElementById('xvSetupLook') || document.getElementById('xvFilmLook') || {}).value || 'model-world', transition_mode: transitionMode, comprehension: (document.getElementById('xvComprehension') || {}).value || 'on',
+                test: test, presenter: presenter, share: share, avatar_share: share, visual_style: visual, film_look: (document.getElementById('xvSetupLook') || document.getElementById('xvFilmLook') || {}).value || 'model-world', transition_mode: transitionMode, comprehension: (document.getElementById('xvComprehension') || {}).value || 'on',
                 credibility_on: credOn, credibility_text: credText });
             if (!d.success) {
                 btn.disabled = false;
@@ -14874,7 +14876,7 @@ Thank you for watching!`;
                     + '<input type="range" min="0.1" max="0.9" step="0.01" value="' + (+h.focus || 0.45) + '" style="width:100%; accent-color:#f59e0b;" onchange="xvHostFocus(this.value)">'
                     + '<div style="display:flex; justify-content:space-between; color:#64748b;"><span>◀ left of the frame</span><span>right ▶</span></div>'
                     + '<span class="xv-label" style="margin-top:8px;">Where Claude puts the presenter (next plan or rebuild)</span>'
-                    + '<select class="xv-input" onchange="xvHostShare(this.value)">' + ['mine|Only where I put it', 'brief|Briefly (~10%)', 'little|A little (~15%)', 'some|Some (~30%)', 'lots|A lot (~50%)'].map(o => { const [v, l] = o.split('|'); return '<option value="' + v + '"' + ((h.share || 'brief') === v ? ' selected' : '') + '>' + l + '</option>'; }).join('') + '</select></div>';
+                    + '<select class="xv-input" onchange="xvHostShare(this.value)">' + ['default|Avatar default (~5%)', 'mine|Only where I put it', '10|Avatar 10%', '15|Avatar 15%', '20|Avatar 20%', '25|Avatar 25%', '30|Avatar 30%', '40|Avatar 40%', '50|Avatar 50%'].map(o => { const [v, l] = o.split('|'); return '<option value="' + v + '"' + (_xvShareValue(h) === v ? ' selected' : '') + '>' + l + '</option>'; }).join('') + '</select></div>';
             }
             html += _xvHgPanel(running);
             el.innerHTML = html;
@@ -18965,8 +18967,13 @@ Thank you for watching!`;
             if (!confirm('Remove the presenter from this video? Slides marked for the presenter go back to slides only (you can add it again).')) return;
             await _xvApply(await _xvPost(_xvApi('/host'), { source: '' }));
         }
+        function _xvShareValue(h) {
+            const map = { brief: '10', little: '15', some: '30', lots: '50' };
+            const raw = (h && (h.avatar_share || h.share)) || 'default';
+            return map[raw] || raw;
+        }
         async function xvHostFocus(v) { await _xvApply(await _xvPost(_xvApi('/host'), { focus: +v })); }
-        async function xvHostShare(v) { await _xvApply(await _xvPost(_xvApi('/host'), { share: v })); }
+        async function xvHostShare(v) { await _xvApply(await _xvPost(_xvApi('/host'), { avatar_share: v, share: v })); }
         async function xvLook(key, v) { const body = {}; body[key] = v; await _xvApply(await _xvPost(_xvApi('/host'), body)); }
         async function xvTransitionMode(v) { await _xvApply(await _xvPost(_xvApi('/transitions'), { mode: v })); }
         function _xvTypingRender(t) {

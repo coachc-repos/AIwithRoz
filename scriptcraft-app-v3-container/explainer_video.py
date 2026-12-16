@@ -167,10 +167,24 @@ HOST_LAYOUTS = {
 }
 HOST_CENTER = "center-large"
 # % of runtime (screen time, not slide count) the plan aims to show the presenter.
-# "brief" is the default when the project has no saved share. The other keys
-# keep their percentages, so a share the user already saved still wins.
-HOST_SHARES = {"mine": 0, "brief": 10, "little": 15, "some": 30, "lots": 50}
-HOST_DEFAULT_SHARE = "brief"
+# The numbers live in channel_performance.AVATAR_SHARE_PCT so the cap, the GUI,
+# and the episode field avatar_share share one table. "default" is about 5%
+# when the user has not set avatar_share. A saved key still keeps its percent.
+def _avatar_rules():
+    """channel_performance, loaded from its file so this module does not import the agent package."""
+    mod = sys.modules.get("linedrive_azure.agents.channel_performance")
+    if mod is not None and hasattr(mod, "avatar_share_pct"):
+        return mod
+    path = Path(__file__).resolve().parent / "linedrive_azure" / "agents" / "channel_performance.py"
+    spec = importlib.util.spec_from_file_location("_xv_channel_performance", path)
+    loaded = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(loaded)
+    return loaded
+
+
+_AVATAR = _avatar_rules()
+HOST_SHARES = dict(_AVATAR.AVATAR_SHARE_PCT)
+HOST_DEFAULT_SHARE = _AVATAR.AVATAR_DEFAULT_KEY
 HOST_SECTION_FADE = 0.3          # a placed presenter section fades in and out over this long
 HOST_VIDEO_EXTS = {".mp4", ".mov", ".m4v", ".mkv"}
 HOST_MIN_BYTES = 20 * 1048576    # smaller files are not presenter footage
@@ -8230,10 +8244,11 @@ def attach_clips(project: "Project", items: list, status: Callable, log: Callabl
         raise RuntimeError("; ".join(refused) or "No presenter clips to use")
     if refused and replace and ordered:
         raise RuntimeError("Presenter " + "; ".join(refused))
+    chosen = host_share_key(share, old.get("avatar_share") or old.get("share"))
     host = {"source": source or old.get("source") or "clips", "label": label or old.get("label") or "Presenter clips",
             "parts": sorted(parts, key=lambda x: x["offset"]), "sections": list(old.get("sections") or []),
             "focus": old.get("focus", HOST_FOCUS),
-            "share": host_share_key(share, old.get("share")),
+            "share": chosen, "avatar_share": chosen,
             "planned": bool(old.get("planned")) and not replace,
             "refused": refused, "notes": notes, "created": time.time()}
     _host_preview(project, host, status)
@@ -8379,8 +8394,9 @@ def host_segments(host: dict, originals: bool = False) -> list:
 def planned_host(share: Optional[str] = None) -> dict:
     """A HeyGen presenter with no clips yet: the plan and the user place it,
     then clips are made for only those stretches of the narration."""
+    chosen = host_share_key(share)
     return {"source": "heygen", "label": "HeyGen presenter", "planned": True, "parts": [], "sections": [],
-            "focus": HOST_FOCUS, "share": host_share_key(share),
+            "focus": HOST_FOCUS, "share": chosen, "avatar_share": chosen,
             "refused": [], "notes": [], "created": time.time()}
 
 
@@ -10954,21 +10970,74 @@ def _plan_block(project: "Project", extra: str = "") -> dict:
 
 
 def host_share_key(share: Optional[str] = None, saved: Optional[str] = None) -> str:
-    """Which HOST_SHARES key to plan with.
+    """Which avatar_share key to plan with.
 
     An explicit choice wins, then a share already saved on the project, then
-    HOST_DEFAULT_SHARE (about 10% of runtime). An unknown value is not a choice.
+    "default" (about 5% of runtime). An unknown value is not a choice.
+    Values are default, 10, 15, 20, and so on. Older keys (brief, little, some,
+    lots, mine) still resolve.
     """
-    if share in HOST_SHARES:
-        return share
-    if saved in HOST_SHARES:
-        return saved
-    return HOST_DEFAULT_SHARE
+    return _avatar_rules().avatar_share_key(share, saved)
 
 
 def host_share_pct(share: Optional[str] = None, saved: Optional[str] = None) -> int:
     """Target presenter screen time, as a percent of runtime."""
-    return HOST_SHARES[host_share_key(share, saved)]
+    return _avatar_rules().avatar_share_pct(share, saved)
+
+
+def _avatar_choice(host: Optional[dict]) -> str:
+    """The episode's avatar_share, then the older share key."""
+    host = host or {}
+    return host.get("avatar_share") or host.get("share") or ""
+
+
+def enforce_avatar_budget(compiled: dict, share, duration: float) -> dict:
+    """Drop HeyGen avatar time in the first 20 seconds and past the share cap.
+
+    User-placed sections are included. A share of 0 ("only where I put it")
+    still clears the first 20 seconds and does not apply a percent cap.
+    Slides that no longer overlap a window lose data-host so the frame is not
+    left open with no footage.
+    """
+    if not compiled:
+        return compiled
+    rules = _avatar_rules()
+    pct = rules.avatar_share_pct(share)
+    compiled["host_windows"] = rules.cap_avatar_windows(compiled.get("host_windows"), duration, pct)
+    compiled["host_sections"] = rules.cap_avatar_windows(compiled.get("host_sections"), duration, pct)
+    windows = compiled["host_windows"]
+    html = compiled.get("html") or ""
+    for slide in compiled.get("slides") or []:
+        if not slide.get("host"):
+            continue
+        try:
+            t0, t1 = float(slide.get("t0") or 0), float(slide.get("t1") or 0)
+        except (TypeError, ValueError):
+            continue
+        if any(float(w.get("t0") or 0) < t1 - 0.05 and float(w.get("t1") or 0) > t0 + 0.05 for w in windows):
+            continue
+        slide["host"] = ""
+        slide["frame"] = ""
+        if slide.get("sections"):
+            slide["sections"] = [s for s in slide["sections"] if any(
+                float(w.get("t0") or 0) < float(s.get("t1") or 0) - 0.05
+                and float(w.get("t1") or 0) > float(s.get("t0") or 0) + 0.05 for w in windows)]
+        html = _strip_slide_host(html, str(slide.get("id") or ""))
+    compiled["html"] = html
+    return compiled
+
+
+def _strip_slide_host(html: str, sid: str) -> str:
+    """Take data-host (and a corner device) off one slide."""
+    if not sid:
+        return html or ""
+    pat = re.compile(r'(<section\b[^>]*\bid="' + re.escape(sid) + r'"[^>]*)>')
+    match = pat.search(html or "")
+    if not match:
+        return html or ""
+    tag = re.sub(r'\sdata-host="[^"]*"', "", match.group(1))
+    tag = re.sub(r'\sdata-frame="[^"]*"', "", tag)
+    return (html or "")[:match.start()] + tag + ">" + (html or "")[match.end():]
 
 
 def split_layout(key: Optional[str]) -> "tuple[str, str]":
@@ -11380,17 +11449,21 @@ def write_look_samples(folder: Path) -> list:
 def _host_guide(host: Optional[dict]) -> str:
     if not host:
         return "- host: none on every slide (no presenter video)."
-    pct = host_share_pct(host.get("share"))
+    pct = host_share_pct(_avatar_choice(host))
+    hold = int(_avatar_rules().AVATAR_HOLD_SECONDS)
     if not pct:
         return ("- host: none on every slide. The user places the presenter themselves (PRESENTER SECTIONS in a "
-                "slide's brief); keep those areas clear.")
-    return (f"- host: the presenter is on screen for about {pct}% of the runtime. "
-            "That figure is screen time, and it is the budget. Spend it where the host talks "
-            "to the viewer, in this order, and drop later items before going much past "
-            f"{pct}%: the opening line, a chapter's first beat after its chapter card, opinions and asides, "
-            "direct \"you\" moments, the call to action and the sign-off. full for short direct-address beats "
-            "(4 to 10 s); left or right when one simple graphic supports what the host says; pip only now and then "
-            "over a regular slide. Never on scenes, chapter cards or the asset slide. none for every other slide.")
+                f"slide's brief); keep those areas clear. Never in the first {hold} seconds, and never on the "
+                "opening line. The hook uses a strong visual, or real Roz footage when the user supplied it.")
+    return (f"- host: the HeyGen avatar is on screen for about {pct}% of the runtime or less. "
+            "That figure is screen time, and it is a cap. Spend it in short mid-video moments, mainly where "
+            f"the host states what she thinks, and drop earlier items before going past {pct}%. "
+            f"Never in the first {hold} seconds and never on the opening line (the hook is a strong visual, "
+            "or real Roz footage when the user supplied it, not the HeyGen avatar). "
+            "full for short direct-address beats (4 to 10 s) after that hold; left or right when one simple "
+            "graphic supports what the host says; pip only now and then over a regular slide. Never on the "
+            "hook, scenes, chapter cards, thumbnails, or the asset slide. none for every other slide. "
+            "The sign-off does not get the avatar.")
 
 
 def _plan_task(duration: float, counts: dict, host: Optional[dict] = None,
@@ -11784,6 +11857,10 @@ class Project:
         windows = framed_windows([w for w in compiled["host_windows"] if not w.get("pending")])
         if not host:      # only new slides have a presenter: only their windows
             windows = [w for w in windows if w.get("insert")]
+        else:
+            windows = _avatar_rules().cap_avatar_windows(
+                windows, float(compiled.get("duration") or compiled.get("end") or 0),
+                host_share_pct(_avatar_choice(host)))
         # New slides' presenter clips, each on its own stretch of the made-up clock.
         extra = [{"file": x["file"], "src": 0.0, "t0": x["base"], "t1": round(x["base"] + x["seconds"], 4),
                   "w": x["w"], "h": x["h"]} for x in ins]
@@ -11856,6 +11933,7 @@ class Project:
                           comprehension_on(None, self.data.get("comprehension", True)),
                           self.data.get("slide_fx") or {}, self.data.get("gap_fx") or {},
                           books, end_card_key, media_key, article_key, self.data.get("host_picks") or {},
+                          self.data.get("avatar_share") or (host or {}).get("avatar_share") or (host or {}).get("share"),
                           inserts_of(self.data), spot_key, bool(self.data.get("subscribe_off")),
                           self.data.get("credibility") or {}, chan_books, glass_on(self.data),
                           __import__("explainer_broll").cache_key(self.data), "no-chapter-labels-2"],
@@ -11936,6 +12014,11 @@ class Project:
         out["broll"] = [r for r in _xb.rows(self.data, out.get("slides") or [], self.dir) if r["slide"] not in taken]
         out["sfx_off"] = [{"id": m["id"], "t0": round(float(m.get("t0") or 0), 3), "t1": round(float(m.get("t1") or 0), 3)}
                           for m in out.get("slides") or [] if m.get("id") in quiet]
+        # HeyGen avatar: out of the first 20 seconds, and within avatar_share (default about 5%).
+        enforce_avatar_budget(
+            out,
+            self.data.get("avatar_share") or (host or {}).get("avatar_share") or (host or {}).get("share"),
+            float(self.data.get("audio_seconds") or out.get("duration") or 0))
         with self.lock:
             # (where its narration is: a hidden scene's cuts are moved to quiet moments, see hidden_ranges)
             out["narration_file"] = str(self.dir / "narration.m4a")

@@ -25,20 +25,23 @@ def load(name: str, app: str):
 
 
 def check_module(xv, app: str) -> None:
-    assert xv.HOST_DEFAULT_SHARE == "brief", app
-    assert xv.HOST_SHARES == {"mine": 0, "brief": 10, "little": 15, "some": 30, "lots": 50}, app
-    assert xv.HOST_SHARES[xv.HOST_DEFAULT_SHARE] == 10, app
-    # Saved keys keep the percentages they had before the 10% default.
+    assert xv.HOST_DEFAULT_SHARE == "default", app
+    assert xv.HOST_SHARES["default"] == 5, app
+    assert xv.HOST_SHARES["mine"] == 0 and xv.HOST_SHARES["20"] == 20, app
+    assert xv.HOST_SHARES[xv.HOST_DEFAULT_SHARE] == 5, app
+    # Saved keys keep the percentages they had. "brief" is still 10% when the user set it.
+    assert xv.host_share_pct("brief") == 10
     assert xv.host_share_pct("little") == 15
     assert xv.host_share_pct("some") == 30
     assert xv.host_share_pct("lots") == 50
     assert xv.host_share_pct("mine") == 0
+    assert xv.host_share_pct("20") == 20
 
-    # No choice, and no saved share: the default.
-    assert xv.host_share_key(None, None) == "brief"
-    assert xv.host_share_key("", None) == "brief"
-    assert xv.host_share_key("nope", None) == "brief"
-    assert xv.host_share_pct(None) == 10
+    # No choice, and no saved share: the minimal default, about 5%.
+    assert xv.host_share_key(None, None) == "default"
+    assert xv.host_share_key("", None) == "default"
+    assert xv.host_share_key("nope", None) == "default"
+    assert xv.host_share_pct(None) == 5
 
     # An explicit choice beats a saved share. A saved share beats the default.
     assert xv.host_share_key("some", "brief") == "some"
@@ -46,37 +49,43 @@ def check_module(xv, app: str) -> None:
     assert xv.host_share_key(None, "some") == "some"
     assert xv.host_share_key("nope", "little") == "little"
     assert xv.host_share_key("", "lots") == "lots"
+    assert xv.host_share_key("20", "default") == "20"
     # A planned HeyGen presenter (clips made after the storyboard) gets the same default.
-    assert xv.planned_host()["share"] == "brief" and xv.planned_host("lots")["share"] == "lots", app
+    assert xv.planned_host()["share"] == "default" and xv.planned_host()["avatar_share"] == "default", app
+    assert xv.planned_host("lots")["share"] == "lots" and xv.planned_host("20")["avatar_share"] == "20", app
 
     unset = xv._host_guide({"parts": [1]})
-    assert "about 10% of the runtime" in unset, unset
+    assert "about 5% of the runtime" in unset, unset
+    assert "first 20 seconds" in unset
     assert "opening line" in unset
     assert "screen time" in unset
-    assert "drop later items before going much past 10%" in unset
-    # The opening is the first place to spend the budget, not extra time on top of it.
+    assert "before going past 5%" in unset
+    # The opening is kept clear. The sign-off is not where the avatar goes.
     assert unset.index("opening line") < unset.index("sign-off")
 
     chosen = xv._host_guide({"share": "some", "parts": [1]})
     assert "about 30% of the runtime" in chosen, chosen
     assert "about 10%" not in chosen
+    assert "about 5%" not in chosen
     assert "about 50% of the runtime" in xv._host_guide({"share": "lots"})
     assert "about 15% of the runtime" in xv._host_guide({"share": "little"})
     assert "about 10% of the runtime" in xv._host_guide({"share": "brief"})
+    assert "about 20% of the runtime" in xv._host_guide({"avatar_share": "20", "share": "brief"})
 
-    # "Only where I put it" stays a user-placement rule, not the 10% budget.
+    # "Only where I put it" stays a user-placement rule, not the 5% budget.
     mine = xv._host_guide({"share": "mine", "parts": [1]})
     assert "user places the presenter themselves" in mine
-    assert "about 10%" not in mine
+    assert "about 10%" not in mine and "about 5%" not in mine
+    assert "first 20 seconds" in mine
     assert xv._host_guide(None).startswith("- host: none on every slide (no presenter video).")
 
     # The first plan and the "rest of the video" plan both use this guide.
     task = xv._plan_task(600.0, {}, {"parts": [1]})
-    assert "about 10% of the runtime" in task
-    assert "opening line" in task
+    assert "about 5% of the runtime" in task
+    assert "first 20 seconds" in task
     override = xv._plan_task(600.0, {}, {"share": "some"})
     assert "about 30% of the runtime" in override
-    assert "about 10%" not in override
+    assert "about 5%" not in override
     assert "_host_guide(host)" in Path(xv.__file__).read_text(encoding="utf-8").split("def extend(", 1)[1].split("\ndef ", 1)[0]
 
     # A section the user placed is composited even though the plan budget is 10%.
@@ -98,23 +107,24 @@ def check_module(xv, app: str) -> None:
 def check_copies(local, container) -> None:
     assert local.HOST_SHARES == container.HOST_SHARES
     assert local.HOST_DEFAULT_SHARE == container.HOST_DEFAULT_SHARE
-    for host in (None, {}, {"share": "mine"}, {"share": "brief"}, {"share": "some"}, {"share": "lots"}):
+    for host in (None, {}, {"share": "mine"}, {"share": "brief"}, {"share": "some"}, {"share": "lots"},
+                 {"avatar_share": "20", "share": "brief"}):
         assert local._host_guide(host) == container._host_guide(host), host
 
 
 def check_ui(app: str) -> None:
     html = (ROOT / app / "templates" / "index.html").read_text(encoding="utf-8")
     start = html.split('id="xvHostShare"', 1)[1].split("</select>", 1)[0]
-    assert 'value="brief" selected' in start, app
+    assert 'value="default" selected' in start, app
     assert 'value="some" selected' not in start, app
-    assert 'on screen briefly (~10%)' in start
-    assert 'on screen some (~30%)' in start
-    assert "brief|Briefly (~10%)" in html
-    assert "some|Some (~30%)" in html
-    assert "(h.share || 'brief')" in html
+    assert 'avatar: default (~5%)' in start
+    assert 'value="20"' in start
+    assert "default|Avatar default (~5%)" in html
+    assert "20|Avatar 20%" in html
+    assert "_xvShareValue(h)" in html
     gui = (ROOT / app / "web_gui.py").read_text(encoding="utf-8")
-    assert 'share = _xv.host_share_key(data.get("share"))' in gui
-    assert 'share = _xv.host_share_key(data.get("share_new"), (host or {}).get("share"))' in gui
+    assert 'share = _xv.host_share_key(data.get("avatar_share") or data.get("share"))' in gui
+    assert 'data.get("avatar_share") or data.get("share_new")' in gui
     assert 'in _xv.HOST_SHARES else "some"' not in gui
     assert '.get("share", "some")' not in gui
 
@@ -127,7 +137,7 @@ def main() -> None:
     check_copies(local, container)
     for app in APPS:
         check_ui(app)
-    print("PASS  host share default is 10% of runtime; an explicit or saved share still overrides it")
+    print("PASS  avatar share default is about 5% of runtime; an explicit avatar_share still overrides it")
 
 
 if __name__ == "__main__":

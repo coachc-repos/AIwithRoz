@@ -230,13 +230,65 @@ def _normalize(value, keys, words, default):
     return default
 
 
+def _channel_performance():
+    """The shared channel rules, loaded from their file.
+
+    A repo-root linedrive_azure package can sit ahead of scriptcraft-app-v3 on
+    the path and does not contain this module. Loading the file keeps one copy
+    of the rules.
+    """
+    import importlib.util
+    import sys
+    cached = sys.modules.get("channel_performance_shared")
+    if cached is not None:
+        return cached
+    here = Path(__file__).resolve()
+    candidates = []
+    for folder in list(here.parents) + [p / "scriptcraft-app-v3" for p in here.parents]:
+        path = folder / "linedrive_azure" / "agents" / "channel_performance.py"
+        if path.is_file():
+            candidates.append(path)
+    path = next((p for p in candidates if "scriptcraft-app-v3" in str(p) and "container" not in str(p)), None)
+    path = path or (candidates[0] if candidates else None)
+    if path is None:
+        raise ImportError("channel_performance.py was not found")
+    spec = importlib.util.spec_from_file_location("channel_performance_shared", path)
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules["channel_performance_shared"] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _scheme_for(index: int, last_scheme: str = "") -> dict:
+    return _channel_performance().pick_thumbnail_look("", last_scheme, index)
+
+
+def _flag_real_person(concept: dict) -> dict:
+    """Mark a realistic AI face of a real person, and stop the prompt asking for one."""
+    cp = _channel_performance()
+    blob = " ".join(str(concept.get(k) or "") for k in ("layout", "hero", "text", "support", "why", "gesture"))
+    flags = cp.thumbnail_real_person_flags(blob)
+    if concept.get("layout") == "public_figure":
+        flags = flags or ["public figure"]
+    if not flags:
+        concept["real_person_flag"] = []
+        concept["needs_ai_disclosure"] = False
+        return concept
+    concept["real_person_flag"] = flags
+    concept["needs_ai_disclosure"] = True
+    concept["hero"] = ("the person's name in large type, or a silhouette, not a photorealistic face. "
+                       + str(concept.get("hero") or "")).strip()
+    return concept
+
+
 def _clean_concept(c: dict, option_index: int, hook: str) -> dict:
     layout = _normalize(c.get("layout"), LAYOUTS, _LAYOUT_WORDS, "headline_text")
     expr = _normalize(c.get("expression"), EXPRESSIONS, _EXPRESSION_WORDS, "shocked")
     side = "left" if str(c.get("host_side", "")).lower() == "left" else "right"
     raw = c.get("text")
     text = (" ".join((hook or "").split()[:4]) if raw is None else str(raw)).strip().strip('"')
-    return {
+    scheme = _scheme_for(option_index)
+    out = {
         "option_index": option_index,
         "layout": layout,
         "text": text[:40],
@@ -245,10 +297,13 @@ def _clean_concept(c: dict, option_index: int, hook: str) -> dict:
         "gesture": str(c.get("gesture") or "pointing her index finger at the hero element"),
         "hero": str(c.get("hero") or LAYOUTS[layout]),
         "support": str(c.get("support") or ""),
-        "background": str(c.get("background") or "deep crimson-red gradient"),
+        "background": str(c.get("background") or "").strip() or scheme.get("background")
+        or "deep navy with one gold highlight. Not a crimson-red field.",
+        "scheme": str(c.get("scheme") or "").strip() or scheme.get("scheme") or "",
         "why": str(c.get("why") or ""),
         "style": str(c.get("style") or "").strip(),
     }
+    return _flag_real_person(out)
 
 
 def _counts(options: list, per_option: int, count: int = 0) -> list:
@@ -291,8 +346,29 @@ def fallback_concepts(options: list, per_option: int, counts: list = None) -> li
         for k in range(per_option):
             layout, expr, side = plan[k % len(plan)]
             out.append(_clean_concept({"layout": layout, "text": text, "expression": expr,
-                                       "host_side": side}, oi, text))
-    return out
+                                       "host_side": side}, oi * 10 + k, text))
+    return _paint_schemes(out)
+
+
+def _paint_schemes(concepts: list, last_scheme: str = "") -> list:
+    """Give each concept a color scheme, not the same one as the concept before it."""
+    prev = last_scheme or ""
+    for i, concept in enumerate(concepts or []):
+        look = _channel_performance().pick_thumbnail_look("", prev, i)
+        concept["background"] = look["background"]
+        concept["scheme"] = look["scheme"]
+        prev = look["scheme"]
+    return concepts
+
+
+def _avoid_last_layout(concepts: list, last_layout: str) -> list:
+    """Rotate so the first concept does not repeat the last layout used."""
+    if not last_layout or not concepts or concepts[0].get("layout") != last_layout:
+        return concepts
+    for i in range(1, len(concepts)):
+        if concepts[i].get("layout") != last_layout:
+            return concepts[i:] + concepts[:i]
+    return concepts
 
 
 def plan_concepts(title: str, options: list, per_option: int, script_excerpt: str = "",
@@ -309,7 +385,11 @@ def plan_concepts(title: str, options: list, per_option: int, script_excerpt: st
         plan = "; ".join(f"{c} for hook {i}" for i, c in enumerate(counts, 1))
         user = (f"Video title / topic: {title}\n\nHook texts:\n{hooks}\n\n"
                 f"Plan {sum(counts)} thumbnail concepts in all ({plan}); set option_index to the hook's "
-                f"number. Make them clearly different from each other.")
+                f"number. Make them clearly different from each other. Vary the layout and the color scheme. "
+                "Do not put every thumbnail on the same crimson-red field. Do not ask for a photorealistic "
+                "face of a real person (for example an AI-generated Elon). Use the name in large type or a "
+                "silhouette. The HeyGen avatar stays out of the thumbnail. Use a strong visual, or real Roz "
+                "footage when a reference photo of her is supplied.")
         if styles:
             user += ("\n\nSTYLES TO USE: the creator's own thumbnails. Base each concept on ONE of them and "
                      "set \"style\" to its file name. Take its layout, typography, colors and lighting (never "
@@ -331,7 +411,7 @@ def plan_concepts(title: str, options: list, per_option: int, script_excerpt: st
             mine = [c for c in concepts if int(c.get("option_index") or 0) == oi][:n]
             mine += [{}] * (n - len(mine))       # pad if Claude came up short
             out += [_clean_concept(c, oi, hook or "") for c in mine]
-        return assign_styles(out, styles)
+        return assign_styles(_paint_schemes(out), styles)
     except Exception as e:
         log(f"   ⚠️ Concept planning with Claude failed ({e}); using the built-in layouts")
         return assign_styles(fallback_concepts(options, per_option, counts), styles)
@@ -358,6 +438,9 @@ def build_render_prompt(concept: dict) -> str:
         f"Layout: {LAYOUTS[concept['layout']]}. On the {other} side: {concept['hero']}.{support} "
         f"{text_rule} Background: {concept['background']}. High contrast, crisp studio lighting "
         "on her face, cinematic and uncluttered. No logos, no watermarks, no other words."
+        + (" Do not render a photorealistic face of a real person. If a real person is part of "
+           "the idea, show their name in large type or a silhouette. This thumbnail still requires "
+           "YouTube's altered-content disclosure." if concept.get("needs_ai_disclosure") else "")
     )
 
 
@@ -472,7 +555,11 @@ class GrokThumbnailGenerator:
         room = MAX_SOURCE_IMAGES - 1 - len(includes)
         host_refs = ([r for r in self.refs if r["host"]][:min(2, room)]
                      if _MENTIONS_HOST_RE.search(instruction) else [])
+        flags = _channel_performance().thumbnail_real_person_flags(instruction)
         prompt = build_edit_prompt(instruction, len(host_refs), len(includes))
+        if flags:
+            prompt += (" Do not render a photorealistic face of a real person. Show the name in large type "
+                       "or a silhouette. YouTube's altered-content disclosure stays on for this image.")
         uris = ([_source_data_uri(source)] + [_include_data_uri(b) for b in includes]
                 + [_data_uri(self.refs_dir / r["file"]) for r in host_refs])
         data, used_model = self._sample(prompt, uris)
@@ -481,10 +568,15 @@ class GrokThumbnailGenerator:
         base = re.sub(r"(?:_edit)?_\d{8}_\d{6}$", "", base)[:70] or "thumbnail"
         out = Path(out_dir) if out_dir else self.output_dir / "edits"
         path, full_path = self._save(data, out, f"{base}_edit_{datetime.now():%Y%m%d_%H%M%S}")
+        if flags:
+            path.with_suffix(".disclosure.json").write_text(
+                json.dumps({"needs_ai_disclosure": True, "flags": flags}), encoding="utf-8")
         return {
             "number": 0, "emotion": "✏️ Edit", "text": instruction, "engine": "grok",
             "model": used_model, "instruction": instruction, "source": source.name,
             "included_images": len(includes),
+            "needs_ai_disclosure": bool(flags),
+            "real_person_flag": flags,
             "references": [r["file"] for r in host_refs], "prompt": prompt,
             "filename": path.name, "filepath": str(path), "full_path": str(full_path),
             "dimensions": list(YOUTUBE_SIZE),
@@ -528,8 +620,12 @@ class GrokThumbnailGenerator:
         styles = [r for r in self.refs if r["file"] in set(style_files or [])] or None
         notify(f"🎨 Planning {sum(counts)} thumbnail concept(s)"
                + (f" on {len(styles)} of your styles…" if styles else " in the channel's style…"))
+        state_path = self.output_dir / "last_layout.json"
+        last = _channel_performance().read_thumbnail_layout_state(str(state_path))
         concepts = plan_concepts(script_title, options, per_option, script_content or "", log=notify,
                                  counts=counts, styles=styles)
+        concepts = _avoid_last_layout(concepts, last.get("layout") or "")
+        concepts = _paint_schemes(concepts, last.get("scheme") or "")
         total = len(concepts)
         notify(f"🖼️ Rendering {total} thumbnail(s) with Grok Imagine ({self.model}), "
                f"{min(MAX_PARALLEL, total)} at a time…")
@@ -555,6 +651,10 @@ class GrokThumbnailGenerator:
                     results["errors"].append({"number": num, "error": reason})
                 return None
             path, full_path = self._save(data, self.output_dir, f"{safe_title}_grok{num:02d}_{stamp}")
+            if concept.get("needs_ai_disclosure"):
+                path.with_suffix(".disclosure.json").write_text(json.dumps({
+                    "needs_ai_disclosure": True, "flags": concept.get("real_person_flag") or [],
+                }), encoding="utf-8")
             filename = path.name
             notify(f"   ✅ Thumbnail {num}/{total} saved: {filename}")
             hook = options[concept["option_index"] - 1] if options[0] is not None else None
@@ -563,7 +663,10 @@ class GrokThumbnailGenerator:
                 "emotion": label, "text": concept["text"],
                 "expression": EXPRESSIONS[concept["expression"]],
                 "outfit": "black crew-neck t-shirt", "background": concept["background"],
-                "layout": concept["layout"], "engine": "grok", "model": used_model, "style": concept.get("style") or "",
+                "layout": concept["layout"], "scheme": concept.get("scheme") or "",
+                "needs_ai_disclosure": bool(concept.get("needs_ai_disclosure")),
+                "real_person_flag": concept.get("real_person_flag") or [],
+                "engine": "grok", "model": used_model, "style": concept.get("style") or "",
                 "references": [r["file"] for r in refs], "why": concept["why"], "prompt": prompt,
                 "filename": filename, "filepath": str(path), "full_path": str(full_path),
                 "dimensions": list(YOUTUBE_SIZE),
@@ -577,6 +680,13 @@ class GrokThumbnailGenerator:
                     results["variations"].append(v)
         results["variations"].sort(key=lambda v: v["number"])
         results["cancelled"] = cancelled()
+        if concepts:
+            tail = concepts[-1]
+            try:
+                _channel_performance().write_thumbnail_layout_state(
+                    str(state_path), tail.get("layout") or "", tail.get("scheme") or "")
+            except OSError:
+                pass
         if results["cancelled"]:
             notify(f"🛑 Thumbnail generation cancelled after {len(results['variations'])}/{total}")
 

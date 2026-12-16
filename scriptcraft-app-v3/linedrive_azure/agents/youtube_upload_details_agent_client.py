@@ -451,7 +451,8 @@ def check_search_metadata(upload_details: str, *, script_content: str = "",
                           primary_keywords: Optional[List[str]] = None,
                           estimated_seconds: int = 0,
                           today: Optional[date] = None,
-                          link_fetch: Any = None) -> Dict[str, Any]:
+                          link_fetch: Any = None,
+                          recent_titles: Optional[List[str]] = None) -> Dict[str, Any]:
     """Check the reply's search fields against YouTube's rules, without a model.
 
     Fixes only what has one right answer: a title line with a label, quotes or a
@@ -560,6 +561,12 @@ def check_search_metadata(upload_details: str, *, script_content: str = "",
             add("warn", "Title", f"says {year}, but today is {today.isoformat()} and the script never says {year}.")
         for problem in _channel_title_problems(title):
             add("warn", "Title", f"{problem}, which the channel's title rules (channel_performance.toml) ban.")
+        try:
+            from . import channel_performance as _cp_end
+            for note in _cp_end.title_ending_notes(title, recent_titles):
+                add("warn", "Title", note)
+        except Exception:
+            pass
         for flag in title_search_flags(title, script=script, phrase=phrase):
             add("warn", "Title", flag + " This check does not replace the title.")
 
@@ -1235,8 +1242,9 @@ class YouTubeUploadDetailsAgentClient(BaseAgentClient):
         Emit concrete recommended values for each Studio field, derived from the script.
         Do NOT write generic instructions — fill in the actual value or recommendation.
         - Audience — Made for Kids: No / Yes  (REQUIRED — cannot publish without setting this)
-        - Altered content (synthetic media disclosure): Yes — uses AI-generated avatar narration (HeyGen) / No
-          (REQUIRED in Studio. If the script is narrated by a HeyGen avatar, mark Yes.)
+        - Altered content (synthetic media disclosure): Yes
+          (REQUIRED. Default Yes. The channel uses a HeyGen avatar and AI images, so this stays Yes.
+          If a thumbnail uses a realistic AI image of a real person, it stays Yes.)
         - Video language: English (United States)
         - Captions: Upload `.srt` if available (OPTIONAL — leave auto-captions on if no SRT yet).
           Or upload the script as a transcript file ("Without timing"): YouTube sets the timing
@@ -1316,7 +1324,7 @@ class YouTubeUploadDetailsAgentClient(BaseAgentClient):
         - [ ] Hashtags: exactly 3, the lead one a phrase people search, the block not repeated
         - [ ] Thumbnail uploaded (1280×720, < 2 MB, high contrast, matches THUMBNAIL section)
         - [ ] Made for Kids set (REQUIRED)
-        - [ ] Altered content disclosure set (REQUIRED if HeyGen avatar narration)
+        - [ ] Altered content disclosure set to Yes (default; required for the HeyGen avatar, AI images, and any realistic AI image of a real person)
         - [ ] Video language set
         - [ ] Captions reviewed (auto-caps OK; upload `.srt` or the script as a transcript — proper nouns checked)
         - [ ] Category + playlists set
@@ -1344,8 +1352,8 @@ class YouTubeUploadDetailsAgentClient(BaseAgentClient):
         12. STUDIO DETAILS, AD SUITABILITY, MONETIZATION, CARDS, VISIBILITY, and CHECKLIST sections
             MUST contain concrete recommended values derived from THIS script — not placeholders
             or generic instructions. Every line should be ready to copy-paste into YouTube Studio.
-        13. If the script clearly indicates HeyGen avatar narration ("**Host:**" sections targeted
-            at an avatar template), set Altered Content disclosure to Yes in STUDIO DETAILS.
+        13. Set Altered Content disclosure to Yes in STUDIO DETAILS. That is the default. The HeyGen
+            avatar, AI images, and any realistic AI image of a real person all require it.
         14. AD SUITABILITY ratings MUST be evidence-based: quote the script line, or mark None.
         15. Mid-roll ad timestamps MUST come from the TIMESTAMPS section's chapter boundaries.
         16. Write SEARCH KEYWORDS first, and use its main phrase in the file name, the title, the

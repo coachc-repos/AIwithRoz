@@ -5472,7 +5472,8 @@ _PACKAGE_FIELDS = ("title", "title_b", "angle", "thumbnail", "claim", "opposing"
                    "existing", "why_beat_median", "distinctive", "gap", "provocative", "edge", "trend_evidence",
                    "reach", "who_for", "stakes")
 _SCORE_FIELDS = ("scores", "score", "reasons", "kind", "roz_take", "same_take", "title_issues", "verified",
-                 "verify_note", "sharpened_from", "top_videos", "below_cutoff")
+                 "verify_note", "sharpened_from", "top_videos", "below_cutoff", "deprioritized",
+                 "title_ending_notes")
 
 
 def _idea_package_text(i: dict) -> str:
@@ -5963,7 +5964,12 @@ def _score_idea_batch(ideas: list, topic: str = "", mode: str = "auto", fix: boo
     except Exception as e:  # noqa: BLE001 - the ideas still come back
         logger.warning(f"⚠️ Idea scoring skipped: {str(e)[:200]}")
         return unscored(f"Scoring skipped: {str(e)[:160]}", True)
-    out, report = _cp.apply_scores(ideas, reply, fix=fix, cfg=cfg)
+    recent_titles = []
+    for _batch in _load_idea_history():
+        for _idea in (_batch.get("ideas") or []) if isinstance(_batch, dict) else []:
+            if isinstance(_idea, dict) and (_idea.get("title") or "").strip():
+                recent_titles.append(_idea["title"])
+    out, report = _cp.apply_scores(ideas, reply, fix=fix, cfg=cfg, recent_titles=recent_titles)
     for idea in out:                            # what the YouTube search found, for the card
         old = idea.get("sharpened_from") or idea.get("title")
         k = next((n for n, x in enumerate(ideas) if x.get("title") == old), None)
@@ -12748,7 +12754,9 @@ def _xv_state(p) -> dict:
     if host:
         out["host"] = {
             "source": host.get("source"), "label": host.get("label"), "focus": host.get("focus"),
-            "share": host.get("share"), "created": host.get("created"),
+            "share": host.get("avatar_share") or host.get("share"),
+            "avatar_share": host.get("avatar_share") or host.get("share") or "default",
+            "created": host.get("created"),
             "planned": bool(host.get("planned")),
             "proxy": host.get("proxy") if (p.dir / (host.get("proxy") or "-")).is_file() else "",
             "still": "host/still.jpg" if (p.dir / "host" / "still.jpg").is_file() else "",
@@ -12957,7 +12965,7 @@ def explainer_start():
                           if x["id"] == data["presenter"]), None)
         if presenter is None:
             return jsonify({"success": False, "error": "That presenter video is no longer in the script folder."}), 400
-    share = _xv.host_share_key(data.get("share"))
+    share = _xv.host_share_key(data.get("avatar_share") or data.get("share"))
     visual_style = _xv.visual_style_key(data.get("visual_style"))
     transition_mode = _xv.transition_mode_key(data.get("transition_mode"))
     # (The setup picker starts on the 3D Model world and always sends its value: FILM_LOOK_NEW. A
@@ -12979,6 +12987,7 @@ def explainer_start():
                         model=_xv.MODEL, status="running",
                         visual_style=visual_style, transition_mode=transition_mode,
                         film_look=film_look, comprehension=comprehension,
+                        avatar_share=share,
                         credibility={"on": cred_on, "text": cred_text})
     if planned:
         project.data["host"] = _xv.planned_host(share)
@@ -15996,7 +16005,7 @@ def explainer_host(pid):
             return jsonify({"success": False, "error": "Unknown picture style."}), 400
         if "film_look" in data and data.get("film_look") not in _xv.FILM_LOOKS:
             return jsonify({"success": False, "error": "Unknown look."}), 400
-        if not any(k in data for k in ("focus", "share", "remove", "source")):
+        if not any(k in data for k in ("focus", "share", "avatar_share", "remove", "source")):
             with p.lock:
                 if "visual_style" in data:
                     p.data["visual_style"] = data["visual_style"]
@@ -16004,7 +16013,7 @@ def explainer_host(pid):
                     p.data["film_look"] = data["film_look"]
             p.save()
             return jsonify({"success": True, **_xv_state(p)})
-    if "focus" in data or "share" in data:
+    if "focus" in data or "share" in data or "avatar_share" in data:
         if not host:
             return jsonify({"success": False, "error": "This video has no presenter yet."}), 400
         with p.lock:
@@ -16013,8 +16022,10 @@ def explainer_host(pid):
                     host["focus"] = round(min(0.9, max(0.1, float(data["focus"]))), 3)
                 except (TypeError, ValueError):
                     return jsonify({"success": False, "error": "Framing must be a number."}), 400
-            if data.get("share") in _xv.HOST_SHARES:
-                host["share"] = data["share"]
+            chosen = data.get("avatar_share") or data.get("share")
+            if chosen in _xv.HOST_SHARES:
+                host["share"] = chosen
+                host["avatar_share"] = chosen
         p.save()
         return jsonify({"success": True, **_xv_state(p)})
     if data.get("rescan"):
@@ -16055,7 +16066,8 @@ def explainer_host(pid):
             if host:
                 host["planned"] = True
             else:
-                p.data["host"] = _xv.planned_host(data.get("share_new"))
+                p.data["host"] = _xv.planned_host(data.get("avatar_share") or data.get("share_new"))
+                p.data["avatar_share"] = (p.data["host"] or {}).get("avatar_share") or p.data.get("avatar_share")
         p.save()
         if not (p.dir / "host" / "still.jpg").is_file():
             _xv_avatar_still(p)
@@ -16064,7 +16076,8 @@ def explainer_host(pid):
     source = next((x for x in _xv_presenters(title, [p.data.get("audio_seconds") or 0]) if x["id"] == source_id), None)
     if source is None:
         return jsonify({"success": False, "error": "That presenter video is no longer in the script folder."}), 400
-    share = _xv.host_share_key(data.get("share_new"), (host or {}).get("share"))
+    share = _xv.host_share_key(data.get("avatar_share") or data.get("share_new"),
+                               (host or {}).get("avatar_share") or (host or {}).get("share"))
     root = _get_run_output_dir(title, create=False)
 
     def job(proj, cancel, status):
@@ -20164,6 +20177,22 @@ def youtube_publish():
         if "contains_synthetic_media" in overrides:
             meta.contains_synthetic_media = bool(
                 overrides["contains_synthetic_media"])
+        # Default is on. A realistic AI image of a real person cannot turn it off.
+        thumb_note = " ".join(str(data.get(k) or "") for k in ("thumbnail_note", "thumbnail_prompt"))
+        try:
+            from linedrive_azure.agents.channel_performance import thumbnail_real_person_flags
+            forced = bool(data.get("thumbnail_needs_disclosure")) or bool(thumbnail_real_person_flags(thumb_note))
+        except Exception:
+            forced = bool(data.get("thumbnail_needs_disclosure"))
+        _thumb_for_flag = (data.get("thumbnail_path") or "").strip()
+        side = Path(_thumb_for_flag).with_suffix(".disclosure.json") if _thumb_for_flag else None
+        if side is not None and side.is_file():
+            try:
+                forced = forced or bool(json.loads(side.read_text(encoding="utf-8")).get("needs_ai_disclosure"))
+            except Exception:
+                forced = True
+        if forced:
+            meta.contains_synthetic_media = True
         if overrides.get("default_language"):
             meta.default_language = str(overrides["default_language"])
         if overrides.get("default_audio_language"):
