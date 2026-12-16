@@ -11454,12 +11454,16 @@ def _host_guide(host: Optional[dict]) -> str:
     if not pct:
         return ("- host: none on every slide. The user places the presenter themselves (PRESENTER SECTIONS in a "
                 f"slide's brief); keep those areas clear. Never in the first {hold} seconds, and never on the "
-                "opening line. The hook uses a strong visual, or real Roz footage when the user supplied it.")
+                "opening line. The opening is the concrete example with Roz's narration. A short verdict after "
+                "that hook is allowed when she places it, and it counts inside her share. Real filmed footage "
+                "of Roz is optional. Do not ask for it, and do not warn if none was filmed.")
     return (f"- host: the HeyGen avatar is on screen for about {pct}% of the runtime or less. "
-            "That figure is screen time, and it is a cap. Spend it in short mid-video moments, mainly where "
-            f"the host states what she thinks, and drop earlier items before going past {pct}%. "
-            f"Never in the first {hold} seconds and never on the opening line (the hook is a strong visual, "
-            "or real Roz footage when the user supplied it, not the HeyGen avatar). "
+            "That figure is screen time, and it is the cap. The first "
+            f"{hold} seconds are the concrete example (a headline, a screenshot, or a scene) with Roz's "
+            "narration, and the avatar stays off the opening line. After that hook, spend the cap on short "
+            f"moments, including her short verdict, and drop earlier items before going past {pct}%. "
+            "The verdict counts inside the cap. It is not extra time. Real filmed footage of Roz is optional. "
+            "Do not ask for it, and do not warn if none was filmed. Never put the avatar on a thumbnail. "
             "full for short direct-address beats (4 to 10 s) after that hold; left or right when one simple "
             "graphic supports what the host says; pip only now and then over a regular slide. Never on the "
             "hook, scenes, chapter cards, thumbnails, or the asset slide. none for every other slide. "

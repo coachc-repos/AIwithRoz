@@ -1398,11 +1398,17 @@ def one_story_rule() -> str:
 
 
 def avatar_placement_rule() -> str:
-    """Where the HeyGen avatar may appear. The explainer, B-roll plan, and thumbnails use this."""
-    return (f"AVATAR PLACEMENT: the HeyGen Roz avatar appears only in short mid-video moments, mainly where she "
-            f"states what she thinks. Keep it out of the first {int(AVATAR_HOLD_SECONDS)} seconds and out of "
-            f"thumbnails. Without an avatar_share override, use about {AVATAR_DEFAULT_PCT} percent of runtime or less. "
-            "The hook and the thumbnail use a strong visual, or real Roz footage when that footage is supplied.")
+    """Where the HeyGen avatar may appear. The explainer, B-roll plan, and thumbnails use this.
+
+    Real filmed footage of Roz is optional. The pipeline does not ask for it and does not
+    warn when none was filmed. Her narration plays over the opening either way.
+    """
+    return (f"AVATAR PLACEMENT: the first {int(AVATAR_HOLD_SECONDS)} seconds are the concrete example "
+            "(a headline, a screenshot, or a scene) with Roz's narration. The HeyGen avatar stays out of "
+            "that opening and out of thumbnails, then comes in briefly after the hook. One of those moments "
+            f"is her short verdict, and that time counts inside the default share of about {AVATAR_DEFAULT_PCT} "
+            "percent of runtime. It is not extra time. A higher avatar_share, set by the user, raises the cap. "
+            "Real filmed footage of Roz is optional. Do not ask for it, and do not warn when none was filmed.")
 
 
 def _avatar_token(value) -> str:
@@ -1423,13 +1429,23 @@ def avatar_share_pct(value=None, saved=None) -> int:
     return AVATAR_SHARE_PCT[avatar_share_key(value, saved)]
 
 
+def window_is_verdict(window: dict) -> bool:
+    """A short moment where Roz states what she thinks. The avatar is allowed here, inside the cap."""
+    if not isinstance(window, dict):
+        return False
+    if window.get("verdict") is True:
+        return True
+    blob = " ".join(str(window.get(k) or "") for k in ("role", "kind", "label", "idea")).lower()
+    return "verdict" in blob
+
+
 def cap_avatar_windows(windows, duration: float, pct: float, hold: float = AVATAR_HOLD_SECONDS) -> list:
     """Avatar windows after the hold, within pct percent of runtime.
 
     Nothing starts before `hold` seconds (the first 20). A window that crosses
     the hold starts at the hold. When pct is above 0, total screen time is cut
-    to that share by dropping the earliest windows first, so what remains is
-    later in the video. pct 0 (\"only where I put it\") still applies the hold
+    to that share. A verdict moment is kept ahead of other windows, and its time
+    counts inside the share. pct 0 (\"only where I put it\") still applies the hold
     and does not apply a percent cap. The input windows are not mutated.
     """
     try:
@@ -1456,7 +1472,7 @@ def cap_avatar_windows(windows, duration: float, pct: float, hold: float = AVATA
         if t1 - t0 < 0.3:
             continue
         kept.append({**raw, "t0": round(t0, 3), "t1": round(t1, 3)})
-    kept.sort(key=lambda w: (w["t0"], w["t1"]))
+    kept.sort(key=lambda w: (1 if window_is_verdict(w) else 0, w["t0"], w["t1"]))
     if pct_n <= 0 or duration <= 0:
         # pct 0 is "only where I put it". A missing runtime still clears the
         # first 20 seconds and does not throw the later windows away.
@@ -1581,15 +1597,27 @@ def vary_thumbnail_plans(n: int, last_layout: str = "", last_scheme: str = "") -
     return out
 
 
-def thumbnail_real_person_flags(text: str) -> list:
+_OTHER_PERSON_RE = re.compile(
+    r"\b(?:elon(?:\s+musk)?|musk|sam altman|altman|mark zuckerberg|zuckerberg|"
+    r"jensen huang|donald trump|joe biden|tim cook|satya nadella|sundar pichai|"
+    r"demis hassabis|dario amodei)\b",
+    re.I,
+)
+
+
+def thumbnail_real_person_flags(text: str, supplied_roz_photo: bool = False) -> list:
     """Phrases that ask for a realistic AI image of a real person.
 
-    Empty when the text does not. Roz's own supplied photos are not flagged.
+    Empty when the text does not. An approved photo of Roz is not an AI image,
+    so it is not flagged (pass supplied_roz_photo=True when that photo is used).
+    A named person other than Roz, such as an AI-generated Elon, still is.
     A flag means the thumbnail must keep YouTube's altered-content disclosure on.
     """
     found, seen = [], set()
     for match in _REAL_PERSON_RE.finditer(text or ""):
         phrase = " ".join(match.group(0).split()).lower()
+        if supplied_roz_photo and not _OTHER_PERSON_RE.search(phrase):
+            continue
         if phrase not in seen:
             seen.add(phrase)
             found.append(phrase)
@@ -1610,21 +1638,91 @@ def thumbnail_needs_disclosure(text: str = "", flagged: bool = False) -> bool:
 
 
 def read_thumbnail_layout_state(path: str) -> dict:
-    """{\"layout\", \"scheme\"} last used, or empty strings when the file is missing."""
+    """{\"layout\", \"scheme\", \"photo\"} last used, or empty strings when the file is missing."""
+    empty = {"layout": "", "scheme": "", "photo": ""}
     try:
         with open(path, encoding="utf-8") as f:
             data = json.load(f)
     except (OSError, ValueError):
-        return {"layout": "", "scheme": ""}
+        return dict(empty)
     if not isinstance(data, dict):
-        return {"layout": "", "scheme": ""}
-    return {"layout": str(data.get("layout") or ""), "scheme": str(data.get("scheme") or "")}
+        return dict(empty)
+    return {"layout": str(data.get("layout") or ""), "scheme": str(data.get("scheme") or ""),
+            "photo": str(data.get("photo") or "")}
 
 
-def write_thumbnail_layout_state(path: str, layout: str, scheme: str = "") -> None:
-    """Remember the last thumbnail layout and color scheme so the next one differs."""
+def write_thumbnail_layout_state(path: str, layout: str, scheme: str = "", photo: str = "") -> None:
+    """Remember the last thumbnail layout, color scheme, and Roz photo so the next one differs."""
     folder = os.path.dirname(path)
     if folder:
         os.makedirs(folder, exist_ok=True)
     with open(path, "w", encoding="utf-8") as f:
-        json.dump({"layout": layout or "", "scheme": scheme or ""}, f)
+        json.dump({"layout": layout or "", "scheme": scheme or "", "photo": photo or ""}, f)
+
+
+# Approved stills of Roz for thumbnails. Photo files stay out of git.
+# Set SCRIPTCRAFT_ROZ_PHOTOS to use another folder. An empty folder is normal:
+# thumbnails then stay visual, with no avatar and no warning.
+ROZ_PHOTO_EXTS = (".jpg", ".jpeg", ".png", ".webp")
+ROZ_PHOTO_NOTE = ("Thumbnails are visual only until approved Roz photos are added to the photo folder.")
+
+
+def default_roz_photo_dir() -> str:
+    """scriptcraft-app-v3/data/roz_photos, next to this app."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    return os.path.normpath(os.path.join(here, "..", "..", "data", "roz_photos"))
+
+
+def roz_photo_dir(override: Optional[str] = None) -> str:
+    """The folder of approved Roz photos. An explicit path, then SCRIPTCRAFT_ROZ_PHOTOS, then the default."""
+    chosen = (override or os.environ.get("SCRIPTCRAFT_ROZ_PHOTOS") or "").strip()
+    return chosen or default_roz_photo_dir()
+
+
+def list_roz_photos(folder: Optional[str] = None) -> list:
+    """Approved photo files in the library, by name. Empty when the folder is missing or has none."""
+    root = roz_photo_dir(folder)
+    if not os.path.isdir(root):
+        return []
+    names = []
+    for name in sorted(os.listdir(root)):
+        if name.startswith("."):
+            continue
+        if os.path.splitext(name)[1].lower() in ROZ_PHOTO_EXTS and os.path.isfile(os.path.join(root, name)):
+            names.append(os.path.join(root, name))
+    return names
+
+
+def assign_roz_photos(n: int, photos, last_used: str = "") -> list:
+    """One photo per thumbnail. The same photo is not used back to back when another exists.
+
+    An empty library returns empty strings, which means a visual thumbnail with no person
+    and no avatar. A library of one photo may repeat, because there is no other photo.
+    """
+    files = [str(p) for p in photos or [] if str(p).strip()]
+    count = max(0, int(n))
+    if not files:
+        return [""] * count
+    last = os.path.basename(str(last_used or ""))
+    start = 0
+    for i, path in enumerate(files):
+        if os.path.basename(path) != last:
+            start = i
+            break
+    out = []
+    for i in range(count):
+        choice = files[(start + i) % len(files)]
+        if out and os.path.basename(choice) == os.path.basename(out[-1]) and len(files) > 1:
+            choice = files[(start + i + 1) % len(files)]
+        out.append(choice)
+    return out
+
+
+def roz_photo_library_note(photos) -> str:
+    """One gentle line when the library is empty. Nothing when photos are there.
+
+    Not a warning: the pipeline does not block, and it does not ask for footage.
+    """
+    if photos:
+        return ""
+    return ROZ_PHOTO_NOTE

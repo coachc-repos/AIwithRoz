@@ -52,6 +52,20 @@ def test_avatar_cap_keeps_the_first_20_seconds_clear_unless_the_share_is_raised(
     # The early stub (20-25s) is dropped before the later moments.
     assert min(w["t0"] for w in capped) >= 200.0
 
+    # Her short verdict is allowed and counts inside the 5 percent, not on top of it.
+    verdict = [
+        {"t0": 40.0, "t1": 80.0, "layout": "full", "role": "aside"},
+        {"t0": 300.0, "t1": 312.0, "layout": "full", "role": "verdict"},
+    ]
+    kept = cp.cap_avatar_windows(verdict, duration, cp.avatar_share_pct("default"))
+    assert any(cp.window_is_verdict(w) for w in kept), kept
+    assert sum(w["t1"] - w["t0"] for w in kept) <= duration * 0.05 + 0.2
+    rule = cp.avatar_placement_rule()
+    assert "verdict" in rule and "optional" in rule
+    assert "when that footage is supplied" not in rule
+    assert "required" not in rule.lower()
+    assert "warn when" in rule
+
     raised = cp.cap_avatar_windows(windows, duration, cp.avatar_share_pct("20"))
     assert all(w["t0"] >= 20.0 for w in raised)
     raised_total = sum(w["t1"] - w["t0"] for w in raised)
@@ -138,6 +152,9 @@ def test_thumbnail_layouts_and_colors_do_not_repeat_the_last_one():
     assert cp.thumbnail_real_person_flags("a photorealistic portrait of Elon Musk")
     assert cp.thumbnail_real_person_flags("use Elon instead of Roz")
     assert cp.thumbnail_real_person_flags("Roz pointing at a gold number") == []
+    assert cp.thumbnail_real_person_flags("place the approved photo of Roz", supplied_roz_photo=True) == []
+    assert cp.thumbnail_real_person_flags(
+        "photorealistic portrait of Elon Musk beside Roz", supplied_roz_photo=True)
     assert cp.thumbnail_needs_disclosure("an AI-generated Elon") is True
     state = Path(__file__).resolve().parent / "_thumb_state_tmp.json"
     try:
@@ -148,3 +165,31 @@ def test_thumbnail_layouts_and_colors_do_not_repeat_the_last_one():
     finally:
         if state.exists():
             state.unlink()
+
+
+def test_roz_photo_library_rotates_and_an_empty_folder_is_only_a_note(tmp_path):
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    assert cp.list_roz_photos(str(empty)) == []
+    note = cp.roz_photo_library_note([])
+    assert note == cp.ROZ_PHOTO_NOTE
+    assert "\n" not in note
+    lowered = note.lower()
+    for banned in ("warning", "missing", "required", "error", "must film", "upload"):
+        assert banned not in lowered
+    assert cp.assign_roz_photos(3, []) == ["", "", ""]
+
+    library = tmp_path / "photos"
+    library.mkdir()
+    for name in ("a.jpg", "b.png", "notes.txt", "c.webp"):
+        (library / name).write_bytes(b"x")
+    photos = cp.list_roz_photos(str(library))
+    assert [Path(p).name for p in photos] == ["a.jpg", "b.png", "c.webp"]
+    first = cp.assign_roz_photos(3, photos, last_used="a.jpg")
+    assert [Path(p).name for p in first] == ["b.png", "c.webp", "a.jpg"]
+    again = cp.assign_roz_photos(2, photos, last_used=Path(first[-1]).name)
+    assert Path(again[0]).name != "a.jpg"
+    assert Path(again[0]).name != Path(again[1]).name
+    assert cp.roz_photo_library_note(photos) == ""
+    only = cp.assign_roz_photos(2, [photos[0]], last_used="a.jpg")
+    assert [Path(p).name for p in only] == ["a.jpg", "a.jpg"]

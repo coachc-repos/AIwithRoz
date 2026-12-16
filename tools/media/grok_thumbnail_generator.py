@@ -388,8 +388,8 @@ def plan_concepts(title: str, options: list, per_option: int, script_excerpt: st
                 f"number. Make them clearly different from each other. Vary the layout and the color scheme. "
                 "Do not put every thumbnail on the same crimson-red field. Do not ask for a photorealistic "
                 "face of a real person (for example an AI-generated Elon). Use the name in large type or a "
-                "silhouette. The HeyGen avatar stays out of the thumbnail. Use a strong visual, or real Roz "
-                "footage when a reference photo of her is supplied.")
+                "silhouette. Never put the HeyGen avatar on the thumbnail. A person appears only when an "
+                "approved photo of Roz is supplied. Otherwise the thumbnail is a visual with no person.")
         if styles:
             user += ("\n\nSTYLES TO USE: the creator's own thumbnails. Base each concept on ONE of them and "
                      "set \"style\" to its file name. Take its layout, typography, colors and lighting (never "
@@ -418,6 +418,21 @@ def plan_concepts(title: str, options: list, per_option: int, script_excerpt: st
 
 
 def build_render_prompt(concept: dict) -> str:
+    text = concept.get("text") or ""
+    text_rule = (f'The only text in the image is "{text}", spelled exactly like that, huge, bold and '
+                 f'fully visible.' if text else "There is no text anywhere in the image.")
+    layout = LAYOUTS.get(concept.get("layout") or "", LAYOUTS["headline_text"])
+    background = concept.get("background") or "deep navy with one gold highlight. Not a crimson-red field."
+    if concept.get("visual_only"):
+        return ("Create a NEW YouTube thumbnail (16:9). No person and no avatar. "
+                f"Layout: {layout}. Hero: {concept.get('hero') or layout}. {text_rule} "
+                f"Background: {background}. High contrast, cinematic and uncluttered. "
+                "No logos, no watermarks, no other words, no face.")
+    if concept.get("roz_photo"):
+        return ("Create a NEW YouTube thumbnail (16:9). Place the supplied photograph of Roz. "
+                "Use that photo. Do not invent a face and do not use an avatar. "
+                f"Layout: {layout}. {text_rule} Background: {background}. "
+                "High contrast and uncluttered. No logos, no watermarks, no other words.")
     side = concept["host_side"]
     other = "left" if side == "right" else "right"
     text = concept["text"]
@@ -489,17 +504,24 @@ class GrokThumbnailGenerator:
         self.model = model or IMAGE_MODEL
         self.refs_dir = Path(refs_dir)
         self.refs = load_references(self.refs_dir)
-        if not any(r["host"] for r in self.refs):
-            raise RuntimeError(f"No host references in {self.refs_dir}")
+        # Host photos in the style folder are not required. Approved Roz photos, when
+        # present, come from the photo library. An empty library means a visual thumbnail.
+        cp = _channel_performance()
+        self.roz_photo_dir = cp.roz_photo_dir()
+        self.roz_photos = cp.list_roz_photos(self.roz_photo_dir)
+        self.photo_note = cp.roz_photo_library_note(self.roz_photos)
         self.template_path = str(self.refs_dir)   # logged by the GUI
         self.output_dir = Path(output_dir or os.path.expanduser("~/Dev/Thumbnails"))
         self.output_dir.mkdir(parents=True, exist_ok=True)
         from xai_sdk import Client
         self.client = Client(api_key=self.api_key)
 
-    def render(self, prompt: str, refs: list[dict]) -> tuple[bytes, str]:
+    def render(self, prompt: str, refs: list[dict], extra_paths: list = None) -> tuple[bytes, str]:
         """PNG bytes and the model that made them. Tries the fallback model once."""
-        return self._sample(prompt, [_data_uri(self.refs_dir / r["file"]) for r in refs])
+        uris = [_data_uri(self.refs_dir / r["file"]) for r in refs]
+        for extra in extra_paths or []:
+            uris.append(_data_uri(Path(extra)))
+        return self._sample(prompt, uris)
 
     def _sample(self, prompt: str, uris: list[str]) -> tuple[bytes, str]:
         last = None
@@ -626,6 +648,25 @@ class GrokThumbnailGenerator:
                                  counts=counts, styles=styles)
         concepts = _avoid_last_layout(concepts, last.get("layout") or "")
         concepts = _paint_schemes(concepts, last.get("scheme") or "")
+        library = getattr(self, "roz_photos", None)
+        if library is not None:
+            photos = _channel_performance().assign_roz_photos(
+                len(concepts), library, last.get("photo") or "")
+            for concept, photo in zip(concepts, photos):
+                concept["roz_photo"] = photo
+                concept["visual_only"] = not photo
+                if photo:
+                    # An approved photo of Roz is not an AI face and is not the avatar.
+                    blob = " ".join(str(concept.get(k) or "") for k in ("hero", "text", "why"))
+                    flags = _channel_performance().thumbnail_real_person_flags(blob, supplied_roz_photo=True)
+                    concept["needs_ai_disclosure"] = bool(flags)
+                    concept["real_person_flag"] = flags
+            note = getattr(self, "photo_note", "") or ""
+            if note:
+                notify(note)
+            results["photo_note"] = note
+        else:
+            results["photo_note"] = ""
         total = len(concepts)
         notify(f"🖼️ Rendering {total} thumbnail(s) with Grok Imagine ({self.model}), "
                f"{min(MAX_PARALLEL, total)} at a time…")
@@ -635,6 +676,11 @@ class GrokThumbnailGenerator:
             if cancelled():
                 return None
             refs = pick_references(concept, self.refs)
+            extra_paths = []
+            if concept.get("roz_photo") or concept.get("visual_only"):
+                refs = [r for r in refs if not r.get("host")]
+            if concept.get("roz_photo"):
+                extra_paths = [concept["roz_photo"]]
             prompt = build_render_prompt(concept)
             label = f"{concept['expression'].upper()} · {LAYOUT_LABELS[concept['layout']]}"
             text_note = f' "{concept["text"]}"' if concept["text"] else ""
@@ -642,7 +688,7 @@ class GrokThumbnailGenerator:
             with lock:
                 results["total_attempted"] += 1
             try:
-                data, used_model = self.render(prompt, refs)
+                data, used_model = self.render(prompt, refs, extra_paths)
             except Exception as e:
                 reason = ("blocked by xAI moderation" if "moderation" in str(e).lower()
                           else str(e)[:200])
@@ -667,6 +713,8 @@ class GrokThumbnailGenerator:
                 "needs_ai_disclosure": bool(concept.get("needs_ai_disclosure")),
                 "real_person_flag": concept.get("real_person_flag") or [],
                 "engine": "grok", "model": used_model, "style": concept.get("style") or "",
+                "roz_photo": os.path.basename(concept.get("roz_photo") or ""),
+                "visual_only": bool(concept.get("visual_only")),
                 "references": [r["file"] for r in refs], "why": concept["why"], "prompt": prompt,
                 "filename": filename, "filepath": str(path), "full_path": str(full_path),
                 "dimensions": list(YOUTUBE_SIZE),
@@ -683,8 +731,10 @@ class GrokThumbnailGenerator:
         if concepts:
             tail = concepts[-1]
             try:
+                used = [c.get("roz_photo") or "" for c in concepts if c.get("roz_photo")]
                 _channel_performance().write_thumbnail_layout_state(
-                    str(state_path), tail.get("layout") or "", tail.get("scheme") or "")
+                    str(state_path), tail.get("layout") or "", tail.get("scheme") or "",
+                    os.path.basename(used[-1]) if used else "")
             except OSError:
                 pass
         if results["cancelled"]:

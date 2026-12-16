@@ -234,3 +234,10 @@ tools/media/thumbnail_refs/*.jpg
 tools/media/thumbnail_refs/*.jpeg
 tools/media/thumbnail_refs/*.png
 tools/media/thumbnail_refs/*.webp
+
+# Approved stills of Roz for thumbnails. The folder and its README stay.
+# Drop photos in scriptcraft-app-v3/data/roz_photos, or set SCRIPTCRAFT_ROZ_PHOTOS.
+scriptcraft-app-v3/data/roz_photos/*
+!scriptcraft-app-v3/data/roz_photos/README.md
+scriptcraft-app-v3-container/data/roz_photos/*
+!scriptcraft-app-v3-container/data/roz_photos/README.md

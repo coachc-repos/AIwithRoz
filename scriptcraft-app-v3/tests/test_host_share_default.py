@@ -60,6 +60,8 @@ def check_module(xv, app: str) -> None:
     assert "opening line" in unset
     assert "screen time" in unset
     assert "before going past 5%" in unset
+    assert "verdict" in unset and "optional" in unset
+    assert "when the user supplied" not in unset and "footage is supplied" not in unset
     # The opening is kept clear. The sign-off is not where the avatar goes.
     assert unset.index("opening line") < unset.index("sign-off")
 
@@ -77,6 +79,7 @@ def check_module(xv, app: str) -> None:
     assert "user places the presenter themselves" in mine
     assert "about 10%" not in mine and "about 5%" not in mine
     assert "first 20 seconds" in mine
+    assert "optional" in mine and "do not warn" in mine
     assert xv._host_guide(None).startswith("- host: none on every slide (no presenter video).")
 
     # The first plan and the "rest of the video" plan both use this guide.
