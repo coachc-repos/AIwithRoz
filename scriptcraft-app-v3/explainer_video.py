@@ -10528,7 +10528,8 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
               photos: Optional[dict] = None, scenes3d: Optional[list] = None,
               props3d: Optional[list] = None, capture: Optional[dict] = None,
               free: Optional[dict] = None, broll_src: Optional[dict] = None,
-              no_clip=None, sims: Optional[dict] = None, cutouts: Optional[dict] = None) -> str:
+              no_clip=None, sims: Optional[dict] = None, cutouts: Optional[dict] = None,
+              punch: Optional[list] = None) -> str:
     """A self-contained page: design CSS, the compiled slides, the runtime.
     The runtime exposes __seek(t), __check() and __ready for the renderer;
     in preview mode it answers postMessage seeks from the dialog. With a
@@ -10735,6 +10736,9 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
                       "sims": sim_list,
                       # ✂️ quote slides whose speaker is cut out of their photo (explainer_cutout.payloads)
                       "cutouts": cutouts or {},
+                      # ⚡ punchy spoken sentences the page may show in big words (explainer_punchline.payload)
+                      "punch_lines": [q for q in (punch or []) if q.get("slide") not in sim_ids and q.get("slide") not in (cutouts or {})],
+                      "punch_limits": __import__("explainer_punchline").limits(compiled),
                       "grain": compiled.get("grain") or [],
                       "sfx_off": compiled.get("sfx_off") or [],
                       # 🎥 b-roll backgrounds: the video under these slides (src: the file, in the preview)
@@ -11472,7 +11476,7 @@ UNDO_NAMES = {"scenes3d": "3D scenes", "scenes3d_pick": "scene type", "scenes3d_
               "bookends": "intro and end", "end_card": "end card", "film_look": "look", "visual_style": "style",
               "transition_mode": "transitions", "span": "test span", "subscribe_off": "subscribe slide",
               "sfx": "click sounds", "notes": "notes", "answers": "answers",
-              "app_demos": "simulated demo", "app_demo_tag": "simulated demo tag", "quote_cut_off": "quote style"}
+              "app_demos": "simulated demo", "app_demo_tag": "simulated demo tag", "quote_cut_off": "quote style", "punch_lines_off": "punch lines"}
 UNDO_JOBS = {"reread": "Script change", "revise": "Revise with Claude", "scenes3d": "3D scenes", "build": "Build", "extend": "Extend",
              "take": "New take", "demo": "Demo", "clipscene": "Scene from clip", "appdemo": "Simulated demo"}
 
@@ -14392,9 +14396,20 @@ def write_page(project: Project, compiled: dict, mode: str, name: str) -> Path:
                               props3d=props3d_for(project, look),
                               free=free_parts(project, compiled),
                               sims=sim_parts(project, compiled),
-                              cutouts=cutout_parts(project, compiled)),
+                              cutouts=cutout_parts(project, compiled),
+                              punch=punch_lines(project, compiled)),
                     encoding="utf-8")
     return page
+
+
+def punch_lines(project: "Project", compiled: dict) -> list:
+    """The punchy spoken sentences the page may show in big words ([] when the video has them off)."""
+    try:
+        import explainer_punchline as _punch
+        return _punch.payload(project, compiled)
+    except Exception as e:  # noqa: BLE001 - the video plays without them
+        print(f"Punch lines left out of the page: {e}", file=sys.stderr)
+        return []
 
 
 def cutout_parts(project: "Project", compiled: dict) -> dict:

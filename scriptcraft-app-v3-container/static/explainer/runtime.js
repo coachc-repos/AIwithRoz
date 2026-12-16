@@ -1514,6 +1514,82 @@
             }
         }
     }
+    // ---- ⚡ Punch lines (explainer_punchline.py; user, 2026-12-15: "if there is not a visual being animated or drawn
+    // you can just have the caption of the scripts being read in stylized words on the screen from time to
+    // time ... Not very often but when there is a punchy dialog to read"). A line plays only where nothing on
+    // its slide comes in while it is spoken, and not on a slide that plays a clip, a picture in a spot or a
+    // quote. The frame dims a little; the sentence stands in big capitals, each word on as it is said.
+    var PUNCH = [], punchEl = null, punchNow = -1;
+    (function () {
+        var raw = CFG.punch_lines || [];
+        if (!raw.length) return;
+        var scenes3d = {};
+        (((CFG.film || {}).scenes) || []).forEach(function (sc) { scenes3d[sc.id] = sc; });
+        raw.forEach(function (p) {
+            var s = null;
+            for (var i = 0; i < slides.length; i++) { if (slides[i].el.id === p.slide) { s = slides[i]; break; } }
+            if (!s || !p.words || !p.words.length) return;
+            if (CLIP_BY_SLIDE[p.slide] || SPOT_PIC[p.slide] || s.el.querySelector('.quote-split, .quote, blockquote, video, .chatui')) return;
+            // Busy: something comes in (or goes out) on the slide while the line is being spoken. A thing that
+            // is already there, and one still settling from just before, do not count.
+            var a = +p.t0 - 0.3, b = +p.t1 - 0.25, busy = false;
+            try { prep(s); } catch (e) { return; }
+            if (!scenes3d[p.slide]) {
+                (s.items || []).forEach(function (it) {
+                    if (!it.loop && +it.t > a && +it.t < b) busy = true;
+                    if (it.tout != null && +it.tout > a && +it.tout < b) busy = true;
+                });
+            } else {
+                (scenes3d[p.slide].objects || []).forEach(function (o) {
+                    if (+o.t > a && +o.t < b) busy = true;
+                    (o.moves || []).forEach(function (mv) { if (+mv.t > a && +mv.t < b) busy = true; });
+                });
+            }
+            if (busy) return;
+            var words = p.words.map(function (w) { return { text: String(w[0]), n: cutNorm(w[0]), t: +w[1], key: false }; });
+            words.filter(function (x) { return (x.n.length >= 4 && !CUT_STOP.test(x.n)) || /\d/.test(x.n); })
+                .sort(function (x, y) { return (/\d/.test(y.n) ? 99 : y.n.length) - (/\d/.test(x.n) ? 99 : x.n.length); })
+                .slice(0, Math.max(1, Math.min(3, Math.round(words.length * 0.3)))).forEach(function (x) { x.key = true; });
+            PUNCH.push({ t0: +p.t0, t1: +p.t1, words: words, slide: p.slide, score: +p.score || 0 });
+        });
+        // Not often: the punchiest of the lines that may play, far apart (explainer_punchline.pick does the same).
+        var lim = CFG.punch_limits || { most: 4, gap: 38 }, kept = [];
+        PUNCH.slice().sort(function (x, y) { return (y.score - x.score) || (x.t0 - y.t0); }).forEach(function (c) {
+            if (kept.length >= lim.most) return;
+            if (kept.every(function (q) { return Math.abs(c.t0 - q.t0) >= lim.gap; })) kept.push(c);
+        });
+        PUNCH = kept.sort(function (x, y) { return x.t0 - y.t0; });
+        if (!PUNCH.length) return;
+        punchEl = document.createElement('div');
+        punchEl.id = 'xv-punch';
+        punchEl.innerHTML = '<div class="pl-veil"></div><div class="pl-line"></div>';
+        stage.appendChild(punchEl);
+    })();
+    window.__xvPunch = function () { return PUNCH.map(function (p) { return { slide: p.slide, t0: p.t0, t1: p.t1, text: p.words.map(function (w) { return w.text; }).join(' ') }; }); };
+    function placePunch(t) {
+        if (!punchEl) return;
+        var k = -1;
+        for (var i = 0; i < PUNCH.length; i++) { if (t >= PUNCH[i].t0 - 0.3 && t < PUNCH[i].t1 + 0.35) { k = i; break; } }
+        if (k < 0) { if (punchNow !== -1) { punchEl.style.display = 'none'; punchNow = -1; } return; }
+        var p = PUNCH[k], line = punchEl.lastChild;
+        if (punchNow !== k) {
+            punchNow = k;
+            var n = p.words.length;
+            line.className = 'pl-line ' + (n <= 4 ? 'pl-xl' : n <= 6 ? 'pl-l' : 'pl-m');
+            line.innerHTML = p.words.map(function (w) {
+                return '<span class="pw' + (w.key ? ' key' : '') + '">' + String(w.text).replace(/&/g, '&amp;').replace(/\x3c/g, '&lt;') + '</span>';
+            }).join(' ');
+            punchEl.style.display = 'block';
+        }
+        var o = Math.min(clamp((t - (p.t0 - 0.3)) / 0.3, 0, 1), clamp((p.t1 + 0.35 - t) / 0.35, 0, 1));
+        punchEl.style.opacity = o.toFixed(3);
+        var spans = line.children;
+        for (var j = 0; j < spans.length; j++) {
+            var a = clamp((t - p.words[j].t + 0.06) / 0.16, 0, 1), e = 1 - Math.pow(1 - a, 3);
+            spans[j].style.opacity = (0.14 + 0.86 * a).toFixed(3);
+            spans[j].style.transform = a >= 1 ? '' : 'translateY(' + ((1 - e) * 22).toFixed(1) + 'px) scale(' + (0.94 + 0.06 * e).toFixed(4) + ')';
+        }
+    }
     var PHOTO_FOCUS = 1.1, PHOTO_BLUR = 5, PHOTO_PUSH = 0.12;
     function photoMotion(s, t) {
         if (!s.photos || !s.photos.length) return;
@@ -2914,6 +2990,7 @@
         placeDemos(t);
         placeMockups(t);
         placeCutouts(t);
+        placePunch(t);
         if (window.XVApp) XVApp.seek(t);       // 🖥️ simulated demos (appdemo.js): the drawn app window at this time
         if (window.XVFx) XVFx.overlay(fx);
         drawGrain(t);

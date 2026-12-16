@@ -12730,6 +12730,7 @@ def _xv_state(p) -> dict:
         "comprehension": _xv.comprehension_on(None, d.get("comprehension", True)),
         "sfx": d.get("sfx", True) is not False,
         "glass": _xv.glass_on(d),
+        "punch_lines": not bool(d.get("punch_lines_off")),
         "host_punch": d.get("host_punch", True) is not False,
         "typing_sound": _xv_typing_public(),
         "gap_fx": _xv.normalize_gaps(d.get("gap_fx")),
@@ -13089,7 +13090,8 @@ def explainer_preview(pid):
                          props3d=_xv.props3d_for(p, film_look),
                          free=_xv.free_parts(p, comp),        # 🎬 the free 3D scenes that play
                          sims=_xv.sim_parts(p, comp),        # 🖥️ the simulated demos that play
-                         cutouts=_xv.cutout_parts(p, comp))  # ✂️ quote slides: the speaker cut out of the photo
+                         cutouts=_xv.cutout_parts(p, comp),  # ✂️ quote slides: the speaker cut out of the photo
+                         punch=_xv.punch_lines(p, comp))     # ⚡ punchy spoken sentences in big words
     resp = Response(page, mimetype="text/html")
     resp.headers["Cache-Control"] = "no-store"
     return resp
@@ -16511,7 +16513,7 @@ def explainer_transitions(pid):
             p.data["comprehension"] = _xv.comprehension_on(data.get("comprehension"), True)
         p.save()
         logger.info(f"Explainer {pid}: comprehension {'on' if p.data['comprehension'] else 'off'}")
-        if not any(k in data for k in ("mode", "from", "fx", "dur", "sfx", "glass")):
+        if not any(k in data for k in ("mode", "from", "fx", "dur", "sfx", "glass", "punch_lines")):
             return jsonify({"success": True, **_xv_state(p)})
     if "host_punch" in data:  # 🔎 zoom punch on the presenter's full-screen stretches
         with p.lock:
@@ -16519,8 +16521,12 @@ def explainer_transitions(pid):
             p._compiled = None
         p.save()
         logger.info(f"🔎 Explainer {pid}: zoom punch {'on' if p.data['host_punch'] else 'off'}")
-        if not any(k in data for k in ("mode", "from", "fx", "dur", "sfx", "glass")):
+        if not any(k in data for k in ("mode", "from", "fx", "dur", "sfx", "glass", "punch_lines")):
             return jsonify({"success": True, **_xv_state(p)})
+    if "punch_lines" in data:       # ⚡ punchy spoken sentences in big words, now and then
+        import explainer_punchline as _punch
+        _punch.set_on(p, data.get("punch_lines") not in (False, "false", 0, "0", None))
+        logger.info(f"⚡ Explainer {pid}: punch lines {'on' if _punch.on(p.data) else 'off'}")
     if "glass" in data:       # 🪟 glass panels on slides and 2D scenes
         with p.lock:
             p.data["glass"] = data.get("glass") not in (False, "false", 0, "0", None)

@@ -127,6 +127,18 @@ body.glass .photo-spot, body.glass .pic-spot { box-shadow: 0 16px 36px rgba(0, 0
    that ran to the right edge: user, 2026-12-04, "there is an overlap in the second quote mark"). */
 .quote-split blockquote::after { content: "\201D"; right: -8px; top: 100%; }
 .quote-split figcaption { margin-top: 120px; font-size: 32px; font-weight: 600; color: rgba(255, 255, 255, 0.78); }
+/* ⚡ A punch line (runtime.js placePunch): a punchy spoken sentence in big capitals over the dimmed frame. */
+#xv-punch { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; display: none; pointer-events: none; z-index: 840; }
+#xv-punch .pl-veil { position: absolute; inset: 0; background: radial-gradient(ellipse 80% 70% at 50% 50%, rgba(6, 8, 13, 0.80), rgba(6, 8, 13, 0.52)); }
+#xv-punch .pl-line { position: absolute; left: 190px; right: 190px; top: 50%; transform: translateY(-50%); text-align: center;
+  font-family: "Avenir Next Condensed", "DIN Condensed", "Helvetica Neue Condensed", "Arial Narrow", Inter, sans-serif; font-weight: 800;
+  font-stretch: condensed; text-transform: uppercase; letter-spacing: 0.004em; line-height: 1.04; color: #ffffff; font-size: 120px;
+  text-shadow: 0 6px 30px rgba(0, 0, 0, 0.6); }
+#xv-punch .pl-line.pl-xl { font-size: 176px; }
+#xv-punch .pl-line.pl-l { font-size: 142px; }
+#xv-punch .pl-line.pl-m { font-size: 112px; }
+#xv-punch .pw { display: inline-block; opacity: 0.14; }
+#xv-punch .pw.key { color: var(--gold); }
 /* ✂️ A quote slide with the speaker cut out of their photo (runtime.js placeCutouts): the quote in big capitals on
    the left, each word on as it is spoken, the key words in the accent colour; the speaker at the bottom right. */
 .qs-cutout .quote-split .qs-media { display: none; }
