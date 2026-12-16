@@ -3888,6 +3888,153 @@
         if (o && o.screen && !made.spin) addFace(made, body, m.mesh, o);
         return made;
     }
+    // ---- Coins that look like real money (user, 2026-12-15: "make the coins have more fidelity in 3D -- look
+    // like real money"; the library's stack of gold coins was a pale, smooth pile). The app builds them: struck
+    // metal that mirrors the room, a reeded edge, a raised rim, a ring of beads and a stamped mark on each
+    // face, stacked a little unevenly with loose coins beside the stack. Every number comes from a seed, so
+    // each render worker builds the same stack.
+    var COIN_RX = /\bcoins?\b/i, COIN_TEX = {};
+    function isCoins(o, m) {
+        var name = String((o && o.text) || (m && m.name) || '');
+        return COIN_RX.test(name) && !/\b(person|man|woman|girl|boy|holding|purse|jar|bag|piggy|machine|slot)\b/i.test(name);
+    }
+    function coinMetal(name) {
+        if (/\b(silver|nickel|dime|quarter|platinum)\b/i.test(name)) return { color: 0xd9dde3, deep: '#7b828c', lit: '#f4f6f8' };
+        if (/\b(copper|bronze|penny|pennies|cent)\b/i.test(name)) return { color: 0xd98a5c, deep: '#7a4326', lit: '#f3b58c' };
+        return { color: 0xf7b733, deep: '#94600c', lit: '#ffdf85' };
+    }
+    // A height picture (white is raised) turned into a normal map.
+    function heightToNormal(c, strength) {
+        var W = c.width, H = c.height, src = c.getContext('2d').getImageData(0, 0, W, H).data;
+        var out = document.createElement('canvas');
+        out.width = W; out.height = H;
+        var g = out.getContext('2d'), img = g.createImageData(W, H), d = img.data;
+        function h(x, y) { x = (x + W) % W; y = y < 0 ? 0 : y >= H ? H - 1 : y; return src[(y * W + x) * 4] / 255; }
+        for (var y = 0; y < H; y++) {
+            for (var x = 0; x < W; x++) {
+                var dx = (h(x + 1, y) - h(x - 1, y)) * strength, dy = (h(x, y + 1) - h(x, y - 1)) * strength;
+                var l = Math.sqrt(dx * dx + dy * dy + 1), i = (y * W + x) * 4;
+                d[i] = Math.round((-dx / l * 0.5 + 0.5) * 255);
+                d[i + 1] = Math.round((dy / l * 0.5 + 0.5) * 255);
+                d[i + 2] = Math.round((1 / l * 0.5 + 0.5) * 255);
+                d[i + 3] = 255;
+            }
+        }
+        g.putImageData(img, 0, 0);
+        return new T.CanvasTexture(out);
+    }
+    function coinTextures(metal, key) {
+        if (COIN_TEX[key]) return COIN_TEX[key];
+        var S = 512, R = S / 2;
+        // The face's relief: a raised rim, a ring of beads, a ring of small stars and the mark in the middle.
+        var hc = document.createElement('canvas');
+        hc.width = S; hc.height = S;
+        var g = hc.getContext('2d');
+        g.fillStyle = '#000'; g.fillRect(0, 0, S, S);
+        g.fillStyle = '#5a5a5a'; g.beginPath(); g.arc(R, R, R * 0.985, 0, Math.PI * 2); g.fill();          // the field
+        g.strokeStyle = '#ffffff'; g.lineWidth = R * 0.085; g.beginPath(); g.arc(R, R, R * 0.94, 0, Math.PI * 2); g.stroke();   // the rim
+        g.fillStyle = '#d8d8d8';
+        for (var b = 0; b < 72; b++) {
+            var ba = b / 72 * Math.PI * 2;
+            g.beginPath(); g.arc(R + Math.cos(ba) * R * 0.845, R + Math.sin(ba) * R * 0.845, R * 0.016, 0, Math.PI * 2); g.fill();
+        }
+        g.strokeStyle = '#a8a8a8'; g.lineWidth = R * 0.012; g.beginPath(); g.arc(R, R, R * 0.79, 0, Math.PI * 2); g.stroke();
+        function star(cx, cy, r) {
+            g.beginPath();
+            for (var k = 0; k < 10; k++) {
+                var a = -Math.PI / 2 + k * Math.PI / 5, rr = k % 2 ? r * 0.42 : r;
+                g[k ? 'lineTo' : 'moveTo'](cx + Math.cos(a) * rr, cy + Math.sin(a) * rr);
+            }
+            g.closePath(); g.fill();
+        }
+        g.fillStyle = '#e6e6e6';
+        for (var st = 0; st < 13; st++) {
+            var sa = Math.PI * (0.12 + st / 12 * 0.76) + Math.PI;                 // an arc over the top
+            star(R + Math.cos(sa) * R * 0.66, R + Math.sin(sa) * R * 0.66, R * 0.045);
+        }
+        g.fillStyle = '#f4f4f4';
+        g.textAlign = 'center'; g.textBaseline = 'middle';
+        g.font = '800 ' + Math.round(R * 0.86) + 'px Georgia, "Times New Roman", serif';
+        g.fillText('$', R, R * 1.04);
+        g.strokeStyle = '#c8c8c8'; g.lineWidth = R * 0.02;
+        g.beginPath(); g.arc(R, R, R * 0.6, Math.PI * 0.18, Math.PI * 0.82); g.stroke();                     // a line under the mark
+        g.filter = 'blur(1.6px)'; g.drawImage(hc, 0, 0); g.filter = 'none';                                 // struck metal has soft shoulders
+        var faceN = heightToNormal(hc, 3.2);
+        // Its colour: the metal, a little darker where it is low (the dirt a handled coin keeps), fine wear.
+        var ac = document.createElement('canvas');
+        ac.width = S; ac.height = S;
+        var a2 = ac.getContext('2d');
+        var hd = g.getImageData(0, 0, S, S).data, im = a2.createImageData(S, S), ad = im.data;
+        function chan(hex, i) { return parseInt(hex.slice(1 + i * 2, 3 + i * 2), 16); }
+        var rnd = seeded(7331);
+        for (var p = 0; p < S * S; p++) {
+            var hv = hd[p * 4] / 255, wear = 0.94 + rnd() * 0.06, lift = Math.max(0, hv - 0.35) / 0.65;
+            for (var ch = 0; ch < 3; ch++) {
+                var low = chan(metal.deep, ch), hi = chan(metal.lit, ch);
+                ad[p * 4 + ch] = Math.round((low + (hi - low) * (0.55 + 0.45 * lift)) * wear);
+            }
+            ad[p * 4 + 3] = 255;
+        }
+        a2.putImageData(im, 0, 0);
+        var faceC = markSRGB(new T.CanvasTexture(ac));
+        // The edge: fine upright ridges all the way round.
+        var ec = document.createElement('canvas');
+        ec.width = 1024; ec.height = 8;
+        var eg = ec.getContext('2d');
+        for (var x = 0; x < 1024; x++) {
+            var v = Math.round((0.5 + 0.5 * Math.sin(x / 1024 * Math.PI * 2 * 128)) * 255);
+            eg.fillStyle = 'rgb(' + v + ',' + v + ',' + v + ')';
+            eg.fillRect(x, 0, 1, 8);
+        }
+        var edgeN = heightToNormal(ec, 2.4);
+        edgeN.wrapS = T.RepeatWrapping;
+        if (pack && pack.renderer) faceC.anisotropy = faceN.anisotropy = pack.renderer.capabilities.getMaxAnisotropy();
+        return (COIN_TEX[key] = { faceC: faceC, faceN: faceN, edgeN: edgeN });
+    }
+    function goldCoins(m, o) {
+        var name = String((o && o.text) || (m && m.name) || 'gold coins');
+        var metal = coinMetal(name), key = String(metal.color), tx = coinTextures(metal, key), env = studioEnv();
+        function metalMat(extra) {
+            var mm = new T.MeshStandardMaterial(Object.assign({ color: srgb(metal.color), metalness: 1, roughness: 0.27 }, extra));
+            if (env) { mm.envMap = env; mm.envMapIntensity = 1.1; }
+            return mm;
+        }
+        var side = metalMat({ normalMap: tx.edgeN, roughness: 0.34 });
+        side.normalScale = new T.Vector2(0.9, 0.9);
+        var face = metalMat({ color: 0xffffff, map: tx.faceC, normalMap: tx.faceN });
+        face.normalScale = new T.Vector2(1.25, 1.25);
+        var R = 0.5, TH = 0.085, geo = new T.CylinderGeometry(R, R, TH, 72, 1);
+        var g = new T.Group(), body = new T.Group(), rnd = seeded(4242);
+        g.add(body);
+        function coin(x, y, z, tiltX, tiltZ) {
+            var c = new T.Mesh(geo, [side, face, face]);
+            c.position.set(x, y, z);
+            c.rotation.set(tiltX || 0, rnd() * Math.PI * 2, tiltZ || 0);
+            c.castShadow = true;
+            c.receiveShadow = true;
+            body.add(c);
+            return c;
+        }
+        function stack(x, z, n) {
+            for (var k = 0; k < n; k++) coin(x + (rnd() - 0.5) * 0.07, TH / 2 + k * (TH + 0.004), z + (rnd() - 0.5) * 0.07, (rnd() - 0.5) * 0.012, (rnd() - 0.5) * 0.012);
+            return n * (TH + 0.004);
+        }
+        var single = /\bcoin\b/i.test(name) && !/\b(coins|stack|pile|heap)\b/i.test(name);
+        if (single) {
+            stack(0, 0, 2);
+            coin(0.2, TH * 2 + R * 0.52, 0.05, 0, Math.PI * 0.36);                   // one leaning on the two
+        } else {
+            var top = stack(0, 0, 20);
+            stack(1.06, 0.2, 9);
+            stack(0.38, 1.0, 4);
+            coin(0.1, top + TH * 0.5 + 0.03, 0.05, 0.09, 0.05);                      // the top one, not quite square
+            coin(1.34, R * 0.5 + 0.02, 1.0, 0, Math.PI * 0.5 - 0.62);                // one leaning on the short stack
+        }
+        // As tall as the library's stack stood (its height was its span), so it keeps its place in the scene.
+        var span = (m && m.span) || 1.3, bb = new T.Box3().setFromObject(body), size = bb.getSize(new T.Vector3());
+        fitBody(body, single ? span : span * 0.8 * Math.max(size.x, size.y, size.z) / Math.max(size.y, 0.001));
+        return { g: g, spin: null, coins: true };
+    }
     var KIT = {
         bot: function (o, i) {
             var g = new T.Group(), c = hexOr(o.color, BOT_COLORS[i % BOT_COLORS.length]), top = 1.0, faceY = 0.58;
@@ -4178,15 +4325,8 @@
             }
             return { g: g, bars: bars };
         },
-        coins: function () {
-            var g = new T.Group();
-            [[-0.35, 0, 5], [0.2, 0.1, 8], [0.62, -0.15, 3]].forEach(function (s) {
-                for (var k = 0; k < s[2]; k++) {
-                    var coin = cyl(0.22, 0.22, 0.06, 0xf5b83d, s[0], 0.035 + k * 0.065, s[1], g, 24);
-                    coin.material = mat(0xf5b83d, 0.3, 0.55);
-                }
-            });
-            return { g: g };
+        coins: function (o) {
+            return goldCoins(null, { text: (o && o.text && COIN_RX.test(o.text)) ? o.text : 'a stack of gold coins' });
         },
         cash: function () {
             var g = new T.Group();
@@ -4429,6 +4569,7 @@
         // A custom model of a named thing from the script (explainer_models3d): Meshy's textured
         // mesh, else Claude's part model; until one is made, a plain crate stands in for it.
         model: function (o, seed) {
+            if (isCoins(o, o.model)) return goldCoins(o.model, o);       // coins are built here, as struck metal
             if (o.model && o.model.mesh) {
                 var mm = buildMesh(o.model, o);      // Meshy's textured model
                 if (mm) return mm;
