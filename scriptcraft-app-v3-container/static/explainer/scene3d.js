@@ -3609,7 +3609,7 @@
     // or blank screen"). o.screen says what: "</>" (code), "steps: A | B | C", "checklist: A | x B | C",
     // "logo: key", or a short title. The face is found on the model itself: its largest flat side (a device's
     // screen stands up and faces its keyboard; a stack of paper shows its top sheet).
-    var MESH_FACE = {}, FACE_FILL = 0.94;          // how much of the side the picture covers
+    var MESH_FACE = {}, FACE_FILL = 0.97;          // how much of the side the picture covers
     function modelFace(body, key, paper) {
         var id = key + (paper ? ':p' : ':s');
         if (MESH_FACE[id] !== undefined) return MESH_FACE[id];
@@ -3667,7 +3667,7 @@
             eachTri(function (area, d) {
                 // A made model's screen is not perfectly flat: how far its bumps stand out, so the picture sits in
                 // front of all of them and none shows through it (a laptop's screen showed through its checklist).
-                if (n.dot(best.n) > 0.5) [a, b, c].forEach(function (v) { var h = best.n.dot(v) - d0; if (h > 0 && h < cell * 3) lifts.push(h); });
+                if (n.dot(best.n) > 0.5) [a, b, c].forEach(function (v) { var h = best.n.dot(v) - d0; if (h > 0 && h < cell * 3) { p.copy(v).sub(best.cen); lifts.push([h, p.dot(right), p.dot(up)]); } });
                 if (n.dot(best.n) < 0.94) return;
                 [a, b, c].forEach(function (v) {
                     if (Math.abs(best.n.dot(v) - d0) > cell * 1.5) return;
@@ -3678,8 +3678,14 @@
             us.sort(function (x, y) { return x - y; }); vs.sort(function (x, y) { return x - y; });
             var q = function (arr, f) { return arr[Math.min(arr.length - 1, Math.max(0, Math.round(f * (arr.length - 1))))]; };
             var u0 = q(us, 0.02), u1 = q(us, 0.98), v0 = q(vs, 0.02), v1 = q(vs, 0.98);
-            lifts.sort(function (x, y) { return x - y; });
-            var lift = lifts.length ? Math.min(span * 0.05, q(lifts, 0.97)) : 0;
+            // The picture sits ON the screen (user, 2026-12-16: "the image is not showing aligned in the laptop frame -
+            // there are gaps": lifted clear of the lid's raised rim it floated in front of the lid and slid off it
+            // when seen from the side). Only what stands out INSIDE the screen counts (a tablet's glass over its
+            // panel), never the rim round it; the depth offset in addFace wins the small bumps.
+            var mu = (u1 - u0) * 0.14, mv = (v1 - v0) * 0.14;
+            var inside = lifts.filter(function (L) { return L[1] > u0 + mu && L[1] < u1 - mu && L[2] > v0 + mv && L[2] < v1 - mv; })
+                .map(function (L) { return L[0]; }).sort(function (x, y) { return x - y; });
+            var lift = inside.length > 8 ? Math.min(span * 0.03, q(inside, 0.9)) : 0;
             if (u1 - u0 > span * 0.15 && v1 - v0 > span * 0.1) {
                 face = { n: best.n, up: up, right: right, w: (u1 - u0) * FACE_FILL, h: (v1 - v0) * FACE_FILL,
                          at: best.cen.clone().addScaledVector(right, (u0 + u1) / 2).addScaledVector(up, (v0 + v1) / 2).addScaledVector(best.n, span * 0.006 + lift) };
@@ -3827,7 +3833,9 @@
         try {
             var paper = !!o.screen_paper, face = modelFace(body, key, paper);
             if (!face) return;
-            var m = new T.Mesh(new T.PlaneGeometry(face.w, face.h), new T.MeshBasicMaterial({ map: o.screen === 'picture' ? screenPicTex(o.screen_src, face.w / face.h) : screenTex(o.screen, paper, face.w / face.h), toneMapped: false, transparent: !paper }));
+            var m = new T.Mesh(new T.PlaneGeometry(face.w, face.h), new T.MeshBasicMaterial({ map: o.screen === 'picture' ? screenPicTex(o.screen_src, face.w / face.h) : screenTex(o.screen, paper, face.w / face.h), toneMapped: false, transparent: !paper,
+                polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -24 }));      // (drawn over the screen's own bumps)
+            m.renderOrder = 3;
             m.position.copy(face.at);
             m.quaternion.setFromRotationMatrix(new T.Matrix4().makeBasis(face.right, face.up, face.n));
             made.g.add(m);

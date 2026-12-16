@@ -42,6 +42,8 @@ out, key = s3.picture_on_screen([{"key": "pic", "kind": "picture"}], {"in3d": "s
 assert key == "pic" and out[0]["text"] == "laptop", "no device: a laptop where the easel stood"
 js3 = (ROOT / "static/explainer/scene3d.js").read_text()
 assert "clamp(nn.z, -1, 1) * 0.7" in js3 and "span * 0.006 + lift" in js3, "the screen is the front side, clear of its bumps"
+assert "var inside = lifts.filter(" in js3 and "Math.min(span * 0.03, q(inside, 0.9))" in js3 and "polygonOffsetFactor: -6" in js3, \
+    "the picture sits on the screen: only bumps inside the screen lift it, never the lid's rim"
 assert "function screenShot(img)" in js3 and "if (screenShot(img)) {" in js3 and js3.count("Math.min(0, (H - h) * 0.12)") == 2, \
     "a screenshot uploaded as a logo, and a picture, fill the device's screen"
 gui = (ROOT / "web_gui.py").read_text()
