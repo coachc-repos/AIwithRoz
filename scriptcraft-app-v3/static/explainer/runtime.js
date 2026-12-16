@@ -1059,6 +1059,27 @@
     var paneDim = paneEl(797);
     paneDim.style.cssText += 'left:0; top:0; width:1920px; height:1080px; background:rgba(8, 11, 17, 0.78);';
     if (PANES) { stage.insertBefore(paneSlide, slidesTop); stage.appendChild(paneDim); stage.appendChild(paneClip); }
+    // 🎞️ A clip's own frame (explainer_video.CLIP_FRAMES; user, 2026-12-15: "an angled square, different frames"):
+    // drawn round the pane the footage fills, turned with it when it is angled.
+    function clipFrame(d, c, P) {
+        var fr = c && c.frame, turn = c && +c.tilt ? 'rotate(' + (+c.tilt) + 'deg)' : '';
+        if (d.__fr !== (fr || '') + turn) { d.__fr = (fr || '') + turn; d.style.transform = turn; d.style.transformOrigin = '50% 50%'; }
+        if (!fr) return;
+        var r = fr === 'tilt' ? 14 : fr === 'polaroid' ? 16 : fr === 'glow' ? 4 : 0;
+        d.style.left = (P[0] - r) + 'px'; d.style.top = (P[1] - r) + 'px';
+        d.style.width = (P[2] + 2 * r) + 'px';
+        d.style.height = (P[3] + 2 * r + (fr === 'polaroid' ? Math.round(Math.max(54, P[3] * 0.16)) - r : 0)) + 'px';
+        d.style.borderRadius = fr === 'glow' ? '20px' : fr === 'bare' ? clipRadius(c) + 'px' : '8px';
+        if (fr === 'tilt') { d.style.border = r + 'px solid #ffffff'; d.style.boxShadow = '0 26px 60px rgba(0, 0, 0, 0.55), 0 4px 10px rgba(0, 0, 0, 0.35)'; }
+        else if (fr === 'polaroid') {
+            d.style.border = r + 'px solid #fbfaf6';
+            d.style.borderBottomWidth = Math.round(Math.max(54, P[3] * 0.16)) + 'px';
+            d.style.boxShadow = '0 22px 50px rgba(0, 0, 0, 0.5), 0 3px 8px rgba(0, 0, 0, 0.3)';
+        } else if (fr === 'glow') {
+            d.style.border = r + 'px solid var(--gold)';
+            d.style.boxShadow = '0 0 34px 6px color-mix(in srgb, var(--gold) 55%, transparent), 0 0 90px 12px color-mix(in srgb, var(--gold) 26%, transparent)';
+        } else { d.style.border = 'none'; d.style.boxShadow = '0 24px 60px rgba(0, 0, 0, 0.5)'; }
+    }
     function boxPane(d, P, fill, o, flat) {
         // flat: a clip in a half runs to the frame's edges (no ring, no corners, no shadow).
         var r = flat ? 0 : PANES.ring;
@@ -1093,6 +1114,39 @@
         img.decoding = 'sync';
         img.src = uri;
         img.style.cssText = 'display:block; width:100%; height:100%; object-fit:contain;' + (full ? '' : ' border-radius:' + rad + 'px;');
+        // 🖼️ Its frame (user, 2026-12-15: "an angled square, different frames"). The picture stays whole in each.
+        var FR = !full && p.frame ? p.frame : '', left = B[0] + B[2] / 2 < 960, turn = 0;
+        if (FR) {
+            var base = 'position:absolute; display:none; box-sizing:border-box; overflow:hidden; left:' + B[0] + 'px; top:' + B[1] + 'px; width:' + B[2] + 'px; height:' + B[3] + 'px; ';
+            img.style.borderRadius = '0';
+            d.className = 'spot-pic spot-pic-' + FR;
+            if (FR === 'tilt') {
+                turn = left ? -4 : 4;
+                d.style.cssText = base + 'background:#ffffff; border:14px solid #ffffff; border-radius:10px; box-shadow:0 26px 60px rgba(0, 0, 0, 0.55), 0 4px 10px rgba(0, 0, 0, 0.35);';
+            } else if (FR === 'polaroid') {
+                turn = left ? -2.5 : 2.5;
+                d.style.cssText = base + 'background:#fbfaf6; border:16px solid #fbfaf6; border-bottom-width:' + Math.round(Math.max(54, B[3] * 0.16)) + 'px; border-radius:6px; box-shadow:0 22px 50px rgba(0, 0, 0, 0.5), 0 3px 8px rgba(0, 0, 0, 0.3);';
+            } else if (FR === 'taped') {
+                turn = left ? 2 : -2;
+                d.style.cssText = base + 'overflow:visible; background:#ffffff; border:12px solid #ffffff; border-radius:4px; box-shadow:0 18px 44px rgba(0, 0, 0, 0.5);';
+                [['left:-30px; top:-22px; transform:rotate(-38deg);'], ['right:-30px; top:-22px; transform:rotate(38deg);']].forEach(function (pos) {
+                    var tape = document.createElement('i');
+                    tape.style.cssText = 'position:absolute; width:120px; height:38px; background:rgba(245, 232, 180, 0.86); box-shadow:0 2px 6px rgba(0, 0, 0, 0.3); z-index:2; ' + pos[0];
+                    d.appendChild(tape);
+                });
+            } else if (FR === 'glow') {
+                d.style.cssText = base + 'background:#000; border:4px solid var(--gold); border-radius:20px; box-shadow:0 0 34px 6px color-mix(in srgb, var(--gold) 55%, transparent), 0 0 90px 12px color-mix(in srgb, var(--gold) 26%, transparent);';
+                img.style.borderRadius = '15px';
+            } else if (FR === 'bare') {
+                d.style.cssText = base + 'background:transparent; border-radius:18px; box-shadow:0 24px 60px rgba(0, 0, 0, 0.5);';
+            } else if (FR === 'circle') {
+                var side = Math.min(B[2], B[3]);
+                d.style.cssText = 'position:absolute; display:none; box-sizing:border-box; overflow:hidden; left:' + (B[0] + (B[2] - side) / 2) + 'px; top:' + (B[1] + (B[3] - side) / 2)
+                    + 'px; width:' + side + 'px; height:' + side + 'px; background:#000; border:10px solid #ffffff; border-radius:50%; box-shadow:0 22px 54px rgba(0, 0, 0, 0.5);';
+                img.style.objectFit = 'cover';
+            }
+            if (turn) d.__turn = 'rotate(' + turn + 'deg)';
+        }
         var dev = p.device && Array.isArray(p.outer) ? (CFG.pic_devices || {})[p.device] : null;
         if (dev) {
             // On the corner laptop or computer (user, 2026-12-15): the picture whole on the device's screen,
@@ -1125,7 +1179,7 @@
         var dy = (1 - k) * (+ENTER[1] || 0), blur = (1 - k) * (+ENTER[2] || 0);
         d.style.display = 'block';
         d.style.opacity = o * k >= 0.999 ? '' : (o * k).toFixed(3);
-        d.style.transform = dy > 0.05 ? 'translateY(' + dy.toFixed(2) + 'px)' : '';
+        d.style.transform = (dy > 0.05 ? 'translateY(' + dy.toFixed(2) + 'px) ' : '') + (d.__turn || '');
         d.style.filter = blur > 0.05 ? 'blur(' + blur.toFixed(2) + 'px)' : '';
     }
     // A presenter in a small or tall spot is on top of the slide too: the slides
@@ -1188,7 +1242,10 @@
         var an = clipAnim(c, t), f = t >= +c.t0 ? clipFade(c, t) * an.o : 0;
         var CP = clipPane(c);
         // The clip's frame rises into place with it (the render lays the clip into it the same way).
-        if (f > 0 && CP) boxPane(paneClip, an.dy > 0.05 ? [CP[0], CP[1] + an.dy, CP[2], CP[3]] : CP, (c.fill && c.bg) || '#000', f, clipRadius(c) === 0);
+        if (f > 0 && CP) {
+            boxPane(paneClip, an.dy > 0.05 ? [CP[0], CP[1] + an.dy, CP[2], CP[3]] : CP, (c.fill && c.bg) || '#000', f, clipRadius(c) === 0);
+            clipFrame(paneClip, c, an.dy > 0.05 ? [CP[0], CP[1] + an.dy, CP[2], CP[3]] : CP);
+        }
         else paneClip.style.display = 'none';
         // Large or medium in the middle: the background darkens behind it.
         var mid = !SLIDE_SPOT[c.slide] && PANES.slide && PANES.slide[c.place] === null;

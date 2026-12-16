@@ -867,7 +867,9 @@ def arrangement(data: dict, compiled: dict, extra_clips: Optional[list] = None) 
         pic = pics.get(sid) or {}
         if pic.get("spot") in SPOT_BOXES:
             box = spot_fit(pic["spot"], pic.get("w") or 1, pic.get("h") or 1)
-            out["pictures"].append({"slide": sid, "spot": pic["spot"], "box": box})
+            out["pictures"].append({"slide": sid, "spot": pic["spot"], "box": box,
+                                    **({"frame": pic["frame"]} if pic.get("frame") in PICTURE_FRAMES and pic["spot"] != "full"
+                                       and pic["spot"] not in SCREEN_SPOTS else {})})
             if pic["spot"] != "full":
                 boxes.append(box)
             if pic["spot"] in ("left-half", "right-half"):
@@ -2047,6 +2049,45 @@ def yt_set_place(project: "Project", clip_id: str, place: str) -> dict:
     return _yt_mutate(project, edit)
 
 
+# 🎞️ How a clip in a framed spot is framed (user, 2026-12-15: "different positions to put images, videos,
+# presenters such as an angled square, different frames"). "" is the deck's own ring.
+#   tilt: a white-edged frame set at an angle (the footage is turned with it, in the preview and in renders);
+#   polaroid: an instant photo's white edge, deep under the picture;  glow: an edge of light;  bare: no edge.
+CLIP_FRAMES = ("tilt", "polaroid", "glow", "bare")
+CLIP_FRAME_LABELS = {"": "Plain", "tilt": "Angled", "polaroid": "Polaroid", "glow": "Glow", "bare": "No frame"}
+CLIP_TILT_DEG = 4.0
+
+
+def yt_set_frame(project: "Project", clip_id: str, frame: str) -> dict:
+    if frame and frame not in CLIP_FRAMES:
+        raise YoutubeError("Pick one of the frames for the clip.")
+
+    def edit(bundle, _id=clip_id, _frame=frame):
+        cur = next((c for c in bundle["clips"] if c.get("id") == _id), None)
+        if cur is None:
+            raise YoutubeError("That clip is no longer in the list.")
+        if _frame:
+            cur["frame"] = _frame
+        else:
+            cur.pop("frame", None)
+        return cur
+    return _yt_mutate(project, edit)
+
+
+def clip_frame(c: dict, place: str, pane, radius) -> dict:
+    """{"frame", "tilt"} for a clip in a framed pane ({} for the deck's own ring, a clip that runs to the frame's
+    edges, one on a device, in a demo window or on the movie screen). tilt: degrees, clockwise, away from the
+    frame's nearer side."""
+    frame = (c or {}).get("frame") or ""
+    if (frame not in CLIP_FRAMES or not pane or not (float(radius or 0) > 0) or place in PIP_DEVICES
+            or place in ("mockup", "full") or place in SCREEN_SPOTS):
+        return {}
+    out = {"frame": frame}
+    if frame == "tilt":
+        out["tilt"] = -CLIP_TILT_DEG if float(pane[0]) + float(pane[2]) / 2 < STAGE_W / 2 else CLIP_TILT_DEG
+    return out
+
+
 def yt_set_zoom(project: "Project", clip_id: str, zoom=None, focus=None) -> dict:
     """Zoom into the clip inside its spot, or out of it. The spot box does not change.
 
@@ -2251,6 +2292,34 @@ def save_picture(project: "Project", slide_id: str, upload, filename: str) -> di
     if old and old != rel and old.startswith("working/media/pic_"):
         _discard(project, project.dir / old)
     return rec
+
+
+# 🖼️ How a picture in a spot is framed (user, 2026-12-15: "different positions to put images, videos, presenters
+# such as an angled square, different frames"). "" is the deck's own frame (a thin ring, round corners).
+#   tilt: a white-edged square set at an angle;  polaroid: an instant photo, a little askew;
+#   taped: a white edge, taped on at its top corners;  glow: an edge of light in the accent colour;
+#   bare: no edge, a soft shadow;  circle: a round cut, with a white ring.
+PICTURE_FRAMES = ("tilt", "polaroid", "taped", "glow", "bare", "circle")
+PICTURE_FRAME_LABELS = {"": "Plain", "tilt": "Angled", "polaroid": "Polaroid", "taped": "Taped on", "glow": "Glow",
+                        "bare": "No frame", "circle": "Circle"}
+
+
+def set_picture_frame(project: "Project", slide_id: str, frame: str) -> None:
+    """The frame of a slide's picture in its spot: one of PICTURE_FRAMES, or "" for the deck's own."""
+    if frame and frame not in PICTURE_FRAMES:
+        raise PhotoError("Pick one of the frames for the picture.")
+    with project.lock:
+        pics = dict(project.data.get("pictures") or {})
+        if slide_id not in pics:
+            raise PhotoError("Add a picture to that slide first.")
+        rec = dict(pics[slide_id])
+        if frame:
+            rec["frame"] = frame
+        else:
+            rec.pop("frame", None)
+        pics[slide_id] = rec
+        project.data["pictures"] = pics
+        project.save()
 
 
 def set_picture_fit(project: "Project", slide_id: str, **fields) -> None:
@@ -2742,6 +2811,7 @@ def preview_clip_payloads(project: "Project", compiled: dict, url_of: Callable[[
                     # own shape; a tall or half spot and a demo window's screen are filled).
                     "pane": pane, "fill": view["fill"], "fit": view["fit"], "bg": view["bg"],
                     "radius": view["radius"],
+                    **clip_frame(c, place, pane, view["radius"]),
                     # It ends before its slide does: it fades out over its last moments (0: it does not).
                     "end_fade": end_fade})
     return out
@@ -3407,6 +3477,7 @@ def clip_render_plan(project: "Project", start: float, end: float) -> list:
             play1, trail = float(scene_out["t0"]), float(scene_out["t1"]) - float(scene_out["t0"])
         out.append({"path": str(path), "audio": audio, "t0": t0, "t1": t1, "place": place,
                     "pane": pane, "radius": radius, "cursor": cursor, "clicks": clicks,
+                    **clip_frame(c, place, pane, radius),
                     "zoom": clip_zoom_level(c), "focus": list(clip_focus(c)),
                     # A tall or half spot and a demo window's screen: the picture covers the pane.
                     "fill": view["fill"], "auto": view["auto"],
@@ -3630,6 +3701,16 @@ def build_overlay_cmd(base: Path, out: Path, clips: list, width: int, height: in
             chains.append(f"color=c=black:s={bw}x{bh}:r={FPS}:d={1.0 / FPS:.4f},format=gray,"
                           f"geq=lum='255*clip({r}+0.5-{edge},0,1)'[m{i}]")
             chains.append(f"[{lab}r][m{i}]alphamerge{fade},setpts=PTS-STARTPTS+{off:.3f}/TB[{lab}]")
+        tilt = float(c.get("tilt") or 0) if pane else 0.0
+        if abs(tilt) > 0.05:
+            # An angled frame: the footage is turned with it, about the pane's middle (the page drew the frame
+            # turned the same way). The turned picture needs a bigger box: it is laid that much up and left.
+            rad = math.radians(tilt)
+            rw = int(math.ceil((bw * abs(math.cos(rad)) + bh * abs(math.sin(rad))) / 2)) * 2
+            rh = int(math.ceil((bw * abs(math.sin(rad)) + bh * abs(math.cos(rad))) / 2)) * 2
+            chains.append(f"[{lab}]format=yuva420p,rotate={rad:.6f}:ow={rw}:oh={rh}:c=black@0[{lab}t]")
+            lab = f"{lab}t"
+            bx, by = bx - (rw - bw) // 2, by - (rh - bh) // 2
         # It rises into place as it comes in (render time t; the page moves its frame the same way).
         rise = float(c.get("rise", CLIP_ENTER_RISE) or 0) * k if anim_in else 0.0
         if rise > 0.5:
@@ -10491,7 +10572,7 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
     clip_cfg = []
     for c in (clips or []):
         row = {k: c.get(k) for k in ("id", "cid", "follow", "slide", "src", "audio", "seconds", "t0", "t1", "lead", "trail",
-                                     "label", "place", "pane", "fill", "fit", "bg", "radius", "end_fade")}
+                                     "label", "place", "pane", "fill", "fit", "bg", "radius", "end_fade", "frame", "tilt")}
         # Zoom off (and a clip saved before zoom existed) stays 1 with a center
         # focus, so the preview matches the render and an old page stays put.
         row["zoom"] = clip_zoom_level(c)
@@ -11749,7 +11830,8 @@ class Project:
         import explainer_clipscene as _xc
         voices = _xc.voices(self)
         spot_key = [slide_spots_of(self.data), sorted((k, len(v)) for k, v in voices.items()),
-                    sorted((k, v.get("spot") or "", v.get("w"), v.get("h"), v.get("in3d") or "") for k, v in pictures_of(self.data).items())]
+                    sorted((k, v.get("spot") or "", v.get("w"), v.get("h"), v.get("in3d") or "", v.get("frame") or "")
+                           for k, v in pictures_of(self.data).items())]
         arts = self.data.get("articles") or []
         if isinstance(arts, dict):
             arts = arts.get("items") or []

@@ -12684,7 +12684,7 @@ def _xv_state(p) -> dict:
         "answers": d.get("answers") or {}, "renders": d.get("renders") or [],
         "photos": {k: {x: v.get(x) for x in ("file", "name", "w", "h", "updated")}
                    for k, v in (d.get("photos") or {}).items() if isinstance(v, dict)},
-        "pictures": {k: {x: v.get(x) for x in ("file", "name", "w", "h", "updated", "fit", "version", "spot", "in3d")}
+        "pictures": {k: {x: v.get(x) for x in ("file", "name", "w", "h", "updated", "fit", "version", "spot", "in3d", "frame")}
                      for k, v in _xv.pictures_of(d).items()},
         "slide_spots": _xv.slide_spots_of(d),
         # 🎞️ Film grain on the slides it is turned on for: {slide id: light | medium | heavy}.
@@ -12708,6 +12708,8 @@ def _xv_state(p) -> dict:
         "app_demo_tag": bool(d.get("app_demo_tag")),
         # ✂️ Quote slides with a photo: {slide: "on" | "off" | "none"} (cut out, kept plain, no person found)
         "quote_cuts": _xv_quote_cuts(p),
+        "picture_frames": [[k, _xv.PICTURE_FRAME_LABELS[k]] for k in ("",) + _xv.PICTURE_FRAMES],
+        "clip_frames": [[k, _xv.CLIP_FRAME_LABELS[k]] for k in ("",) + _xv.CLIP_FRAMES],
         "spot_geom": {"boxes": _xv.SPOT_BOXES, "labels": _xv.SPOT_LABELS, "floating": list(_xv.SPOT_FLOATING)},
         "inserts": _xv_inserts_public(p),
         # ↪ Where a video slide / new slide can be moved to (the very beginning, or after a sentence's end).
@@ -13343,6 +13345,14 @@ def explainer_picture(pid):
     spot = str(data.get("spot") or request.form.get("spot") or "").strip()
     if spot and spot not in _xv.SPOT_BOXES and spot not in _xv.PIP_DEVICES:
         return jsonify({"success": False, "error": "Unknown spot."}), 400
+    if action == "frame":
+        # 🖼️ The frame of the picture in its spot: plain, angled, polaroid, taped on, glow, no frame, circle.
+        try:
+            _xv.set_picture_frame(p, slide, str(data.get("frame") or ""))
+        except _xv.PhotoError as e:
+            return jsonify({"success": False, "error": str(e)}), 400
+        _xv_log(f"🖼️ Picture on slide {slide}: frame {_xv.PICTURE_FRAME_LABELS.get(str(data.get('frame') or ''), 'Plain').lower()}")
+        return jsonify({"success": True, **_xv_state(p)})
     if action == "in3d":
         # 🖼️ In a 3D scene: on an easel (the default), or on the screen of the scene's laptop or computer.
         where = "screen" if str(data.get("where") or "") == "screen" else ""
@@ -13889,6 +13899,8 @@ def explainer_youtube(pid):
             _xv_sentence_fit_bg(p, ids)
         elif action == "widen":      # an interview moment: more of it before and / or after
             _xv_widen_section(p, (data.get("video") or "").strip(), data.get("before") or 0, data.get("after") or 0)
+        elif action == "frame":      # 🎞️ the clip's frame in its spot: plain, angled, polaroid, glow, none
+            _xv.yt_set_frame(p, (data.get("id") or "").strip(), (data.get("frame") or "").strip())
         elif action == "place":
             _xv.yt_set_place(p, (data.get("id") or "").strip(), (data.get("place") or "").strip())
             try:        # a recorded page's zoom to its passage is made for the new spot's shape now

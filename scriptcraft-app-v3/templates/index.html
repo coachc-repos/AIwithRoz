@@ -14571,7 +14571,7 @@ Thank you for watching!`;
                 // switch to a different position of the clip in the scene and switch back"): since the 🔍 slider
                 // (2026-12-08) the page is told (_xvZoomSync) and does not load again, except for a recorded page
                 // with highlighted passages, whose copy for the spot is made again.
-                const yclips = ((s.youtube || {}).clips || []).map(c => [c.id, c.slide, c.audio, c.place, c.file, c.start, c.end, c.status, c.volume_db || 0,
+                const yclips = ((s.youtube || {}).clips || []).map(c => [c.id, c.slide, c.audio, c.place, c.frame || '', c.file, c.start, c.end, c.status, c.volume_db || 0,
                                                                          ...(_xvZoomLiveOK(c) ? ['live'] : [+c.zoom || 1, (c.focus || []).join(',')])]);
                 const articlesKey = (s.articles || []).map(a => [a.id, a.slide, a.chosen, a.file, a.ocr, a.spot || '']);
                 const key = s.current + '|' + JSON.stringify([s.values, s.logo_choices, s.logos, s.span, s.visual_style, s.film_look, s.transition_mode, s.gap_fx, s.bookends, s.clock, yclips, articlesKey, s.emphasis, s.photos, _xvShownPictures(s), s.slide_spots, s.slide_sfx_off, s.inserts, s.host && [s.host.created, s.host.focus, s.host.sections], s.scenes3d && [s.scenes3d.ready, s.scenes3d.stale, s.scenes3d.picks, s.scenes3d.stamp], s.comprehension, s.credibility, (s.undo || {}).rev, (s.subscribe || {}).photo, s.slide_grain, s.hidden, s.free_scenes, s.app_demos, s.app_demo_tag, s.quote_cuts, s.glass, s.host_punch, s.broll && [s.broll.on, s.broll.slides]]);
@@ -15768,6 +15768,8 @@ Thank you for watching!`;
             _xvYtMsg('✅ Clip updated in place' + (c ? _xvClipWhere(c) + ': ' + _xvFmtD(c.start) + ' → ' + _xvFmtD(c.end) : '') + '.', '#34d399');
         }
         async function xvClipRename(cid, label) { await _xvYt({ action: 'update', id: cid, label: label }); }
+        // 🎞️ The frame of a clip in its spot (user, 2026-12-15: "an angled square, different frames").
+        async function xvClipFrame(id, frame) { await _xvYt({ action: 'frame', id: id, frame: frame }, ''); }
         async function xvYtPlace(id, place) {
             // (a recorded page with a highlighted passage is fitted to its new spot's shape: a few seconds)
             const c = _xvYtClips().find(x => x.id === id);
@@ -18177,7 +18179,7 @@ Thank you for watching!`;
         function _xvShownPictures(s) {
             const out = {};
             Object.entries((s && s.pictures) || {}).forEach(([k, v]) => {
-                if (v && (v.spot || v.fit === 'done' || v.in3d)) out[k] = [v.file, v.spot || '', v.version || 0, v.updated || 0, v.in3d || ''];
+                if (v && (v.spot || v.fit === 'done' || v.in3d)) out[k] = [v.file, v.spot || '', v.version || 0, v.updated || 0, v.in3d || '', v.frame || ''];
             });
             return out;
         }
@@ -19923,7 +19925,9 @@ Thank you for watching!`;
                 rows += row('clip', spots('clip', cur) + word('clip', 'center-large', cur, 'Middle, large') + word('clip', 'center-medium', cur, 'Middle, medium')
                     + word('clip', 'monitor', cur, 'Computer screen') + word('clip', 'laptop', cur, 'Laptop')
                     + (_XV_SPOT_LABELS[cur] || ['center-large', 'center-medium', 'monitor', 'laptop'].indexOf(cur) >= 0 ? '' : word('clip', cur, cur, (_XV_CLIP_PLACES.find(o => o[0] === cur) || [cur, cur])[1]))
-                    + '<span class="xv-arr-zoom">' + _xvClipZoomSelect(clip, running, m.id) + '</span>',
+                    + '<span class="xv-arr-zoom">' + _xvClipZoomSelect(clip, running, m.id) + '</span>'
+                    + '<span class="xv-arr-zoom"><label title="How the clip is framed in a small or middle spot: the deck’s own ring, an angled white-edged frame (the footage is turned with it), an instant photo’s edge, a glowing edge, or none. A clip that fills a half, the full screen or a device has no frame." style="display:inline-flex; gap:5px; align-items:center; color:#94a3b8;">Frame: <select class="xv-input" data-id="' + _xvEsc(clip.id) + '"' + (running ? ' disabled' : '') + ' onchange="xvClipFrame(this.dataset.id, this.value)">'
+                        + ((s.clip_frames || [['', 'Plain']]).map(f => '<option value="' + f[0] + '"' + ((clip.frame || '') === f[0] ? ' selected' : '') + '>' + _xvEsc(f[1]) + '</option>').join('')) + '</select></label></span>',
                     'A tall or a half spot is filled: the clip is cropped around ◎ Focus, and a recorded web page zooms to its text. A small spot shows the clip whole. 🔍 Zoom: drag the slider (or − and +) to go in closer or back out, in any spot.');
             } else rows += row('clip', '', 'No clip on this slide. Pick one in 🎞️ Clip.');
             const pic = (s.pictures || {})[m.id];
@@ -19931,6 +19935,9 @@ Thank you for watching!`;
                 const cur = pic.spot || '';
                 rows += row('pic', word('pic', '', cur, 'In the slide') + spots('pic', cur)
                     + word('pic', 'monitor', cur, 'Computer screen') + word('pic', 'laptop', cur, 'Laptop')
+                    + (cur && cur !== 'full' && cur !== 'monitor' && cur !== 'laptop' && !_XV_SCREEN_SPOTS[cur]
+                        ? '<span class="xv-arr-zoom"><label title="How the picture is framed in its spot: the deck’s own frame, an angled white-edged square, an instant photo, taped on, a glowing edge, no frame, or a circle." style="display:inline-flex; gap:5px; align-items:center; color:#94a3b8;">Frame: <select class="xv-input" data-id="' + _xvEsc(m.id) + '"' + (running ? ' disabled' : '') + ' onchange="xvPicFrame(this.dataset.id, this.value)">'
+                            + ((s.picture_frames || [['', 'Plain']]).map(f => '<option value="' + f[0] + '"' + ((pic.frame || '') === f[0] ? ' selected' : '') + '>' + _xvEsc(f[1]) + '</option>').join('')) + '</select></label></span>' : '')
                     + '<span class="xv-arr-zoom"><label title="Where this picture goes when its slide plays as a 3D scene: on an easel, or on the screen of the laptop or computer in that scene (a laptop is put there when the scene has none)." style="display:inline-flex; gap:5px; align-items:center; color:#94a3b8;">In 3D: <select class="xv-input" data-id="' + _xvEsc(m.id) + '"' + (running ? ' disabled' : '') + ' onchange="xvPic3d(this.dataset.id, this.value)"><option value=""' + (pic.in3d === 'screen' ? '' : ' selected') + '>On an easel</option><option value="screen"' + (pic.in3d === 'screen' ? ' selected' : '') + '>On the laptop or computer screen</option></select></label></span>',
                     'In a spot it shows whole over the slide (no Claude call). Computer screen and Laptop put it on that device in the right corner, where the presenter’s can stand. In the slide, ✨ Fit lays the slide out around it.');
             } else rows += row('pic', '', 'No picture on this slide. Add one in 🖼️ Picture.');
@@ -19962,6 +19969,13 @@ Thank you for watching!`;
             return '';
         }
         // 🖼️ A picture in a 3D scene: on an easel, or on the scene's laptop or computer screen (user, 2026-12-15).
+        // 🖼️ The frame of a picture in its spot (user, 2026-12-15: "an angled square, different frames").
+        async function xvPicFrame(id, frame) {
+            const d = await _xvPost(_xvApi('/picture'), { slide: id, action: 'frame', frame: frame });
+            await _xvApply(d);
+            if (!d.success) _xvStatus('❌ ' + _xvEsc(d.error || 'Could not change the frame.'), '#f87171');
+            else _elLog('🖼️ ' + id + ': picture frame → ' + (((d.picture_frames || []).find(f => f[0] === frame) || ['', 'Plain'])[1]).toLowerCase());
+        }
         async function xvPic3d(id, where) {
             const d = await _xvPost(_xvApi('/picture'), { slide: id, action: 'in3d', where: where });
             await _xvApply(d);
