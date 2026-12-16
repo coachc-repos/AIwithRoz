@@ -67,10 +67,15 @@ def _person_mask(path: Path):
         return Image.open(out).convert("RGB").split()[0].copy()
 
 
+TORN_WIDE = 2.1            # the torn sheet reaches this much further than the old even outline
+TORN_CUT = 44              # where the sheet ends, on the blurred mask (0-255)
+
+
 def outlined(picture, mask):
-    """The person on a clear ground with a white outline round them (an RGBA picture, trimmed to the outline).
+    """The person on a clear ground with a sheet of torn white paper round them (an RGBA picture, trimmed to the outline).
     None when the mask holds no person."""
-    from PIL import Image, ImageFilter
+    import random
+    from PIL import Image, ImageChops, ImageFilter
     W, H = picture.size
     mask = mask.resize((W, H))
     share = sum(mask.histogram()[128:]) / float(W * H)
@@ -79,17 +84,34 @@ def outlined(picture, mask):
     alpha = mask.point(lambda v: 0 if v < 40 else min(255, int((v - 40) * 255 / 150)))      # a firm edge
     cut = picture.convert("RGBA")
     cut.putalpha(alpha)
-    r = max(4, int(min(W, H) * OUTLINE))
+    r = max(5, int(min(W, H) * OUTLINE * TORN_WIDE))
     pad = r * 3
     # The outline does not run along the bottom when the person is cut off there (they stand on the frame's edge).
     grounded = alpha.crop((0, H - 2, W, H)).getbbox() is not None
     big = Image.new("L", (W + pad * 2, H + pad * (1 if grounded else 2)), 0)
     big.paste(alpha, (pad, pad))
-    ring = big.filter(ImageFilter.GaussianBlur(r)).point(lambda v: 255 if v > 28 else int(v * 255 / 28))
-    ring = ring.filter(ImageFilter.GaussianBlur(1.2))
-    white = Image.new("RGBA", big.size, (255, 255, 255, 255))
-    white.putalpha(ring)
-    out = Image.alpha_composite(Image.new("RGBA", big.size, (255, 255, 255, 0)), white)
+    # The white is a sheet of paper torn round the person, not a glow (user, 2026-12-16: "instead of a glow
+    # around the picture have the white part look like torn paper edges"): how far the paper reaches changes
+    # along the edge, in large bites and small nicks, and the edge itself is crisp. The same photo always
+    # tears the same way.
+    field = big.filter(ImageFilter.GaussianBlur(r))
+    rnd = random.Random(W * 7919 + H * 104729)
+
+    def noise(cell: float) -> "Image.Image":
+        w, h = max(2, int(big.size[0] / cell)), max(2, int(big.size[1] / cell))
+        small = Image.frombytes("L", (w, h), bytes(rnd.getrandbits(8) for _ in range(w * h)))
+        return small.resize(big.size, Image.BICUBIC)
+
+    rough = ImageChops.add(noise(r * 1.6).point(lambda v: v // 4), noise(r * 0.4).point(lambda v: v // 7), 1.0, 0)
+    torn = ImageChops.add(field, rough, 1.0, -50)                       # (the noise is 0..99 round its middle, 50)
+    near = field.point(lambda v: 255 if v > 14 else 0)                   # no scrap of paper far from the person
+    ring = ImageChops.multiply(torn.point(lambda v: 255 if v > TORN_CUT else 0), near).filter(ImageFilter.GaussianBlur(0.7))
+    # The fibre a tear leaves: a narrow band just inside the torn edge, a little greyer than the sheet.
+    inner = ImageChops.multiply(torn.point(lambda v: 255 if v > TORN_CUT + 12 else 0), near).filter(ImageFilter.GaussianBlur(0.9))
+    paper = Image.new("RGBA", big.size, (236, 232, 222, 255))
+    paper.paste(Image.new("RGBA", big.size, (252, 251, 247, 255)), (0, 0), inner)
+    paper.putalpha(ring)
+    out = Image.alpha_composite(Image.new("RGBA", big.size, (255, 255, 255, 0)), paper)
     layer = Image.new("RGBA", big.size, (0, 0, 0, 0))
     layer.paste(cut, (pad, pad), cut)
     out = Image.alpha_composite(out, layer)
@@ -158,7 +180,7 @@ def cutout_file(project, sid: str) -> Optional[Path]:
         return None
     stamp = int(src.stat().st_mtime)
     safe = re.sub(r"[^A-Za-z0-9_-]", "", str(sid))
-    dest = project.dir / "working" / "cutouts" / f"{safe}_{stamp}.png"
+    dest = project.dir / "working" / "cutouts" / f"{safe}_{stamp}_torn.png"
     none = dest.with_suffix(".none")
     if dest.is_file():
         return dest

@@ -66,12 +66,20 @@ def check_outline() -> None:
     out = cut.outlined(pic, _mask())
     assert out is not None and out.mode == "RGBA"
     w, h = out.size
-    r = max(4, int(600 * cut.OUTLINE))
-    assert 240 + 2 * r <= w <= 240 + 6 * r + 4 and 480 <= h <= 480 + 3 * r + 4, (out.size, r)       # trimmed to the person and the outline
+    r = max(5, int(600 * cut.OUTLINE * cut.TORN_WIDE))
+    assert 240 + r <= w <= 240 + 6 * r + 4 and 480 <= h <= 480 + 3 * r + 4, (out.size, r)       # trimmed to the person and the paper
     px = out.load()
     assert px[w // 2, h // 2][3] == 255 and px[w // 2, h // 2][:3] != (255, 255, 255), "the person, in the photo's own colours"
     edge = [px[x, h // 2] for x in range(0, 4 * r)]
-    assert any(p[3] > 200 and p[:3] == (255, 255, 255) for p in edge), "a white outline beside the person"
+    assert any(p[3] > 200 and min(p[:3]) > 215 for p in edge), "white paper beside the person"
+    # Torn, not a glow (user, 2026-12-16): the paper's reach changes along the edge, and the edge is crisp.
+    def reach(y):
+        return next(x for x in range(w) if px[x, y][3] > 128)
+    reaches = [reach(y) for y in range(h // 2, h - 4, 3)]
+    assert max(reaches) - min(reaches) >= 3, reaches
+    soft = sum(1 for y in range(h // 2, h - 4, 3) for x in range(0, 4 * r) if 30 < px[x, y][3] < 225)
+    assert soft <= 3 * len(reaches), (soft, len(reaches), "a crisp edge, not a fade")
+    assert cut.outlined(pic, _mask()).tobytes() == out.tobytes(), "the same photo tears the same way"
     assert px[1, 1][3] == 0, "clear outside the outline"
     assert px[w // 2, h - 1][3] == 255 and px[w // 2, h - 1][:3] != (255, 255, 255), "no outline under a person the photo cuts off: they stand on the frame's edge"
     empty = Image.new("L", (800, 600), 0)
