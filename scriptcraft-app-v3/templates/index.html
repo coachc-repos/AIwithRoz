@@ -1946,8 +1946,7 @@
                 const R = window._reader;
                 try { const saved = JSON.parse(localStorage.getItem(_readerKey()) || '{}'); R.notes = saved.notes || {}; R.general = saved.general || ''; } catch (_) { R.notes = {}; R.general = ''; }
                 try { R.size = +localStorage.getItem('scriptcraft_reader_size') || 19; R.rate = localStorage.getItem('scriptcraft_reader_rate') || '1'; } catch (_) {}
-                R.listen = { on: false, at: 0, token: (R.listen || {}).token || 0 };
-                try { if (window.speechSynthesis) speechSynthesis.getVoices(); } catch (_) {}      // (the voices load on first ask)
+                R.listen = R.listen || { on: false, at: 0 };
                 R.changed = new Set();
                 let box = document.getElementById('scriptReader');
                 if (!box) {
@@ -1962,7 +1961,7 @@
                 _readerRender();
             }
             function closeScriptReader() {
-                try { _readerListenStop(true); _voiceStop(); } catch (_) {}
+                try { _readerListenStop(); _voiceStop(); } catch (_) {}
                 const box = document.getElementById('scriptReader');
                 if (box) box.style.display = 'none';
                 document.body.style.overflow = '';
@@ -1985,7 +1984,7 @@
                     }).join('<br>');
                     const note = R.notes[b], has = !!note, mark = R.changed.has(b);
                     rows += '<div class="rd-row rd-grid" data-i="' + i + '" style="padding:2px 0;">'
-                        + '<div class="rd-p" data-i="' + i + '" title="Click to write a note on this passage. Mark some words first to point at them." onclick="_readerNote(' + i + ')" style="cursor:text; padding:7px 14px; border-left:3px solid ' + (has ? '#bf8700' : mark ? '#2da44e' : 'transparent') + '; background:' + (has ? '#fff8c5' : mark ? '#e6ffec' : 'transparent') + '; border-radius:3px; '
+                        + '<div class="rd-p" data-i="' + i + '" title="Click to write a note on this passage. Mark some words first to point at them." onclick="_readerNote(' + i + ')" ondblclick="_readerJump(' + i + ')" style="cursor:text; padding:7px 14px; border-left:3px solid ' + (has ? '#bf8700' : mark ? '#2da44e' : 'transparent') + '; background:' + (has ? '#fff8c5' : mark ? '#e6ffec' : 'transparent') + '; border-radius:3px; '
                         + (head ? 'font-size:1.28em; font-weight:700; margin-top:22px; ' + ui : 'margin:0;') + '">' + html + '</div>'
                         + '<div class="rd-n" data-i="' + i + '" style="' + ui + '">' + (has ? _readerNoteHtml(i, note) : '') + '</div></div>';
                 });
@@ -1998,14 +1997,15 @@
                     + '<div class="rd-bar" style="' + ui + 'display:flex; gap:10px; align-items:center; padding:10px 22px; border-bottom:1px solid #d8dee4; background:#f6f8fa; flex-wrap:wrap;">'
                     + '<strong style="font-size:15px; flex:1; min-width:200px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">📖 ' + _readerEsc(window.currentScriptTitle || 'Script') + '</strong>'
                     + '<span style="color:#57606a; font-size:13px;">' + words.toLocaleString() + ' words · about ' + Math.max(1, Math.round(words / 175)) + ' min spoken</span>'
-                    + '<button type="button" id="readerListen" style="' + btn + 'font-weight:600;" title="Read the script aloud from the passage at the top of the screen. Press again to pause; it keeps its place." onclick="_readerListen()">🔊 Listen</button>'
-                    + '<select id="readerRate" style="' + btn + 'width:auto; flex:none;" title="Reading speed" onchange="try { localStorage.setItem(\'scriptcraft_reader_rate\', this.value); } catch (e) {} if (window._reader.listen && window._reader.listen.on) { _readerListenStop(true); _readerListen(); }">'
+                    + '<button type="button" id="readerListen" style="' + btn + 'font-weight:600;" title="Play this script\'s ElevenLabs voiceover (made first, after you confirm the cost, when there is none). Press again to pause. Double-click a passage to hear it from there." onclick="_readerListen()">🔊 Listen</button>'
+                    + '<select id="readerRate" style="' + btn + 'width:auto; flex:none;" title="Reading speed" onchange="window._reader.rate = this.value; try { localStorage.setItem(\'scriptcraft_reader_rate\', this.value); } catch (e) {} if (window._sv.audio) window._sv.audio.playbackRate = +this.value;">'
                     + ['0.9', '1', '1.15', '1.3', '1.5'].map(v => '<option value="' + v + '"' + (v === (R.rate || '1') ? ' selected' : '') + '>' + v + '×</option>').join('') + '</select>'
                     + '<button type="button" id="readerSpeakNote" style="' + btn + '" title="Say a note on the passage being read (or the one at the top of the screen). Listening pauses; press 🔊 to go on." onclick="_readerSpeakNote(this)">🎙️ Speak a note</button>'
                     + '<button type="button" style="' + btn + '" title="Smaller text" onclick="_readerSize(-1)">A−</button><button type="button" style="' + btn + '" title="Larger text" onclick="_readerSize(1)">A+</button>'
                     + '<select id="readerModel" style="' + btn + 'width:auto; flex:none;" title="Who applies the notes"><option value="claude">Claude</option><option value="grok">Grok</option></select>'
                     + '<button type="button" id="readerSend" style="' + btn + 'background:#1f883d; border-color:#1f883d; color:#fff; font-weight:600;" onclick="_readerSend()"></button>'
                     + '<button type="button" style="' + btn + '" title="Back to the app (Esc). Your notes are kept." onclick="closeScriptReader()">✕ Close</button></div>'
+                    + '<div id="readerVoiceBar" style="' + ui + 'display:' + (window._sv.loaded || window._sv.note ? 'flex' : 'none') + '; gap:10px; align-items:center; flex-wrap:wrap; padding:7px 22px; border-bottom:1px solid #d8dee4; background:#ffffff;">' + _svBarHtml('readerVoiceNote', true) + '</div>'
                     + '<div id="readerStatus" style="' + ui + 'display:none; padding:8px 22px; font-size:13px; border-bottom:1px solid #d8dee4;"></div>'
                     + '<div id="readerScroll" style="flex:1; overflow:auto; padding:34px 22px 120px;"><div style="max-width:1160px; margin:0 auto; font-size:' + R.size + 'px; line-height:1.72;">'
                     + '<div class="rd-grid" style="margin-bottom:18px;"><div style="' + ui + 'color:#57606a; font-size:13px; padding:0 14px;">Click a passage to write a note beside it. To point at exact words, mark them first, then click. Send gives every note to the refiner at once; nothing changes until then.</div>'
@@ -2014,8 +2014,8 @@
                     + '<textarea id="readerGeneral" rows="2" placeholder="For example: shorter sentences everywhere" oninput="window._reader.general = this.value; _readerKeep()" style="width:100%; box-sizing:border-box; border:1px solid #d0d7de; border-radius:6px; padding:7px 9px; font-size:13px; resize:vertical; background:#ffffff; color:#1f2328;' + ui + '">' + _readerEsc(R.general) + '</textarea></div></div>'
                     + rows + '</div></div>';
                 _readerCount();
-                _readerListenLook();
-                if (R.listen && (R.listen.on || R.listen.at)) _readerMark(R.listen.at);
+                _readerListenLook(); _svBars();
+                if (R.listen && R.listen.marked && window._sv.loaded) _readerMark(R.listen.at);
             }
             function _readerNoteHtml(i, note) {
                 return '<div style="border:1px solid #d4a72c; background:#fffdf0; border-radius:8px; padding:8px 9px;">'
@@ -2069,7 +2069,7 @@
             async function _readerSend() {
                 const R = window._reader, st = document.getElementById('readerStatus');
                 const say = (html, bg) => { st.style.display = 'block'; st.style.background = bg || '#ddf4ff'; st.innerHTML = html; };
-                try { _readerListenStop(true); _voiceStop(); } catch (_) {}
+                try { _readerListenStop(); _voiceStop(); } catch (_) {}
                 const text = _readerInstructions();
                 if (!text) return;
                 const ta = document.getElementById('refineInstructions'), sel = document.getElementById('refineModel');
@@ -2107,8 +2107,8 @@
 
             // ---- 🎙️ Speak instead of typing, and 🔊 listen to the script (user, 2026-12-17: "add a button to listen to
             // the script and to provide notes using my voice. Do the same for the idea generator"). Both use the
-            // browser's own speech (no key, no cost): dictation is Chrome's speech recognition, which sends the sound
-            // to the browser maker's speech service; listening is the computer's own reading voice.
+            // browser's own speech recognition for dictation (no key, no cost; the sound goes to the browser maker's
+            // speech service). Listening plays the script's ElevenLabs voiceover: see scriptListen below.
             window._voice = { rec: null, btn: null, el: null };
             function _voiceStop() {
                 const V = window._voice;
@@ -2127,7 +2127,7 @@
                 if (!el) return;
                 if (!SR) { alert('This browser cannot take dictation. Use Chrome (or Edge or Safari) for the 🎙️ buttons.'); return; }
                 if (V.rec) { const same = V.el === el; _voiceStop(); if (same) return; }
-                try { if (window._reader && window._reader.listen && window._reader.listen.on) _readerListenStop(true); } catch (_) {}
+                try { _readerListenStop(); } catch (_) {}
                 if (btn && !btn.dataset.label) { btn.dataset.label = btn.textContent; btn.dataset.bg = btn.style.background; btn.dataset.fg = btn.style.color; }
                 const rec = new SR();
                 rec.continuous = true; rec.interimResults = true; rec.lang = navigator.language || 'en-US';
@@ -2154,17 +2154,184 @@
                 try { rec.start(); } catch (err) { V.rec = null; _voiceBtnLook(btn, false); alert('Dictation could not start: ' + err.message); }
             }
 
-            // 🔊 Listen: the reader reads the script aloud passage by passage, marks the one being read, and keeps
-            // its place when stopped, so a note can be spoken on what was just heard.
-            function _readerSpoken(b) {
+                        function _readerSpoken(b) {
                 return b.split('\n').map(l => l.replace(/^\s*(Host|Guest|Narrator|Voice ?\d*)\s*:\s*/i, '').replace(/^#{1,4}\s+/, '').replace(/^Heading\s*:\s*/i, '').replace(/\*\*/g, '')).join(' ').replace(/\s+/g, ' ').trim();
             }
-            function _readerVoice() {
-                const all = (window.speechSynthesis && speechSynthesis.getVoices()) || [];
-                const en = all.filter(v => /^en[-_]/i.test(v.lang));
-                const want = ['Ava (Premium)', 'Ava (Enhanced)', 'Zoe (Premium)', 'Samantha (Enhanced)', 'Evan (Enhanced)', 'Google US English', 'Samantha', 'Ava', 'Microsoft Aria'];
-                for (const w of want) { const v = en.find(x => x.name.indexOf(w) === 0 || x.name === w); if (v) return v; }
-                return en.find(v => v.localService) || en[0] || null;
+            // 🔊 Listen = this script's ElevenLabs voiceover (user, 2026-12-17: "I'm unable to listen to the script being
+            // read. I want you to render the voice using elevenlabs and we can use that for the explainer later ... from
+            // the reader, the script menu, and allow it to be used in the explainer later"). The newest voiceover MP3
+            // of the open script is played; when there is none it is made first with the saved voiceover voice (paid:
+            // only after the credit estimate is confirmed). The MP3 is saved as the script's voiceover, which is the
+            // file the Explainer finds by the script's title.
+            window._sv = { title: '', file: null, audio: null, loaded: false, busy: false, where: '' };
+            function _svUrl(name) { return '/api/elevenlabs/fix/audio?title=' + encodeURIComponent(window._sv.title) + '&file=' + encodeURIComponent(name) + '&_=' + (window._sv.file ? window._sv.file.modified : 0); }
+            function _svSay(html, color) {
+                const S = window._sv;
+                S.note = html; S.noteColor = color || '';
+                ['readerVoiceNote', 'scriptVoiceNote'].forEach(id => { const el = document.getElementById(id); if (el) { el.innerHTML = html; el.style.color = color || ''; } });
+            }
+            async function _svFind() {
+                const S = window._sv, src = _elSource();
+                if (src.empty || !src.title) throw new Error('Open a script with a title first.');
+                if (S.title !== src.title) { S.title = src.title; S.file = null; _svUnload(); }
+                const d = await (await fetch('/api/elevenlabs/fix/files?title=' + encodeURIComponent(src.title))).json();
+                if (!d.success) throw new Error(d.error || 'Could not look for the voiceover.');
+                const newest = (d.files || [])[0] || null;
+                if (newest && (!S.file || S.file.name !== newest.name || S.file.modified !== newest.modified)) { S.file = newest; _svUnload(); }
+                if (!newest) S.file = null;
+                return S.file;
+            }
+            // Make the voiceover: the saved voiceover voice, the credit estimate first.
+            async function _svMake() {
+                const S = window._sv, src = _elSource();
+                const v = await (await fetch('/api/elevenlabs/voices')).json();
+                if (!v.success) throw new Error(v.error || 'ElevenLabs could not be reached.');
+                if (!v.voice_id) throw new Error('No voiceover voice is saved yet. Pick it once in 🎙️ ElevenLabs Audio, then press Listen again.');
+                const voice = (v.voices || []).find(x => x.voice_id === v.voice_id) || { name: 'the saved voice' };
+                const p = await (await fetch('/api/elevenlabs/prepare', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(src.body) })).json();
+                if (!p.success) throw new Error(p.error || 'No spoken text was found in this script.');
+                const mins = p.words / 175, clean = !!v.revoice && (v.revoice_models || []).includes(v.model_id);
+                const extra = clean ? Math.round(mins * (v.revoice_credits_per_min || 0)) : 0;
+                const left = v.balance ? ' You have ' + v.balance.remaining.toLocaleString() + ' credits left.' : '';
+                if (!confirm('Read this script with ElevenLabs?\n\nVoice: ' + voice.name + ' (' + v.model_id + ')\n' + p.words.toLocaleString() + ' words, about ' + Math.max(1, Math.round(mins)) + ' min\n'
+                    + 'Cost: about ' + p.chars.toLocaleString() + ' credits' + (extra ? ' + about ' + extra.toLocaleString() + ' for the sound clean-up' : '') + '.' + left
+                    + '\n\nThe MP3 is saved as this script\'s voiceover. The Explainer uses the same file later.')) return null;
+                const d = await (await fetch('/api/elevenlabs/tts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({}, src.body, {
+                    title: src.title, voice_id: v.voice_id, voice_name: voice.name, model_id: v.model_id,
+                    similarity: typeof v.similarity === 'number' ? v.similarity : 0.75, clone_strength: typeof v.clone_strength === 'number' ? v.clone_strength : 0,
+                    revoice: !!v.revoice, revoice_noise: !!v.revoice_noise })) })).json();
+                if (!d.success) throw new Error(d.error || 'The read could not start.');
+                if (typeof _elLog === 'function') _elLog('🎙️ ElevenLabs voiceover started from Listen: ' + d.chars.toLocaleString() + ' characters, voice “' + voice.name + '”');
+                const t0 = Date.now();
+                for (;;) {
+                    await new Promise(r => setTimeout(r, 1500));
+                    let s;
+                    try { s = await (await fetch('/api/elevenlabs/tts/' + d.job_id)).json(); } catch (_) { continue; }
+                    const secs = Math.round((Date.now() - t0) / 1000);
+                    if (s.success && s.status === 'running') { _svSay('⏳ ' + _readerEsc(s.message || 'Reading…') + ' · part ' + (s.done || 0) + ' of ' + (s.total || d.parts) + ' · ' + secs + ' s'); continue; }
+                    if (!s.success || s.status !== 'done') throw new Error(s.error || 'The read failed.');
+                    if (typeof _elLog === 'function') _elLog('✅ ElevenLabs voiceover saved: ' + String(s.path || '').split(/[\\/]/).pop(), 'success');
+                    return true;
+                }
+            }
+            function _svUnload() { const S = window._sv; S.loaded = false; if (S.audio) { try { S.audio.pause(); } catch (_) {} } }
+            // The one player. It is made (and started once, silent) inside the press itself: a phone lets a page
+            // play sound later only from a player that a press has started.
+            function _svEl(unlock) {
+                const S = window._sv;
+                if (S.audio) return S.audio;
+                const a = new Audio();
+                a.preload = 'auto';
+                if (unlock) { try { a.src = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA='; const p = a.play(); if (p && p.catch) p.catch(() => {}); } catch (_) {} }
+                a.addEventListener('timeupdate', _svTick);
+                ['play', 'pause', 'ended'].forEach(ev => a.addEventListener(ev, () => { _readerListenLook(); _svBars(); if (ev === 'ended') { try { window._reader.listen.at = 0; _readerMark(-1); } catch (_) {} } }));
+                a.addEventListener('error', () => { if (S.loaded) _svSay('❌ The voiceover file could not be played.', '#cf222e'); });
+                S.audio = a;
+                return a;
+            }
+            function _svAudio() {
+                const S = window._sv, a = _svEl(false);
+                if (!S.loaded && S.file) { a.src = _svUrl(S.file.name); S.loaded = true; }
+                return a;
+            }
+            // Where the voice is in the script: by the share of the spoken words read so far (headings are not read).
+            function _svWeights() {
+                const blocks = _readerBlocks();
+                const w = blocks.map(b => /^(#{1,4}\s|Heading\s*:|FINAL HOOK\s*:?$|HOOK\s*:?$)/i.test(b.split('\n')[0].trim()) && b.length < 160 ? 0 : _readerSpoken(b).length);
+                const total = w.reduce((x, y) => x + y, 0) || 1;
+                let run = 0;
+                return w.map(x => { const a = run / total; run += x; return [a, run / total, x]; });
+            }
+            function _svTick() {
+                const S = window._sv, R = window._reader, a = S.audio;
+                if (!a || !S.loaded || !a.duration || !R.listen) return;
+                const share = a.currentTime / a.duration, W = _svWeights();
+                let i = W.findIndex(x => x[2] > 0 && share >= x[0] && share < x[1]);
+                if (i < 0) i = R.listen.at || 0;
+                if (i !== R.listen.at || !R.listen.marked) { R.listen.at = i; R.listen.marked = true; if (document.getElementById('scriptReader') && document.getElementById('scriptReader').style.display !== 'none') _readerMark(i); }
+                _svBars();
+            }
+            function _svFmt(t) { t = Math.max(0, Math.floor(t || 0)); return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); }
+            function _svBars() {
+                const S = window._sv, a = S.loaded ? S.audio : null;
+                document.querySelectorAll('.sv-seek').forEach(r => { if (a && a.duration && document.activeElement !== r) r.value = String(Math.round(1000 * a.currentTime / a.duration)); r.disabled = !a; });
+                document.querySelectorAll('.sv-time').forEach(el => { el.textContent = a && a.duration ? _svFmt(a.currentTime) + ' / ' + _svFmt(a.duration) : ''; });
+                const sb = document.getElementById('scriptListenBtn');
+                if (sb) sb.querySelector('span').textContent = a && !a.paused ? '⏸ Pause' : '🔊 Listen';
+            }
+            function _svSeek(v) { const a = window._sv.loaded ? window._sv.audio : null; if (a && a.duration) { a.currentTime = a.duration * (+v) / 1000; _svTick(); } }
+            function _svBarHtml(noteId, light) {
+                const S = window._sv, c = light ? '#57606a' : '#94a3b8';
+                return '<input type="range" class="sv-seek" min="0" max="1000" value="0" oninput="_svSeek(this.value)" style="flex:1; min-width:120px; accent-color:#0969da;" title="Where the voice is in the script">'
+                    + '<span class="sv-time" style="font-size:12px; color:' + c + '; white-space:nowrap; font-variant-numeric:tabular-nums;"></span>'
+                    + '<span id="' + noteId + '" style="font-size:12px; color:' + (S.noteColor || c) + ';">' + (S.note || '') + '</span>'
+                    + '<a href="#" onclick="scriptVoiceAgain(); return false;" style="font-size:12px; color:' + (light ? '#0969da' : '#93c5fd') + '; white-space:nowrap;" title="Read the script again with ElevenLabs (after you changed the words). The old MP3 is kept in the voiceover folder.">↻ Make the voice again</a>';
+            }
+            // Play or pause; the first press finds the voiceover or makes it.
+            async function scriptListen(where) {
+                const S = window._sv, R = window._reader;
+                if (S.busy) return;
+                R.listen = R.listen || { on: false, at: 0, token: 0 };
+                if (S.loaded && S.audio && !S.audio.paused) { S.audio.pause(); return; }
+                try { _voiceStop(); } catch (_) {}
+                S.where = where;
+                if (S.loaded && S.audio && S.title === _elSource().title) {        // (the voice is here already: go on at once, inside the press)
+                    _svShow(where);
+                    S.audio.playbackRate = +((document.getElementById('readerRate') || {}).value || R.rate || 1);
+                    S.audio.play().catch(e => _svSay('❌ ' + _readerEsc(e.message || e), '#cf222e'));
+                    return;
+                }
+                _svEl(true);
+                S.busy = true;
+                try {
+                    _svShow(where);
+                    if (!S.loaded) _svSay('⏳ Looking for this script\'s voiceover…');
+                    let f = await _svFind();
+                    if (!f) {
+                        _svSay('⏳ No voiceover yet for this script.');
+                        const made = await _svMake();
+                        if (!made) { _svSay('No voiceover was made.'); return; }
+                        f = await _svFind();
+                        if (!f) throw new Error('The voiceover was made but its file was not found.');
+                    }
+                    const a = _svAudio();
+                    a.playbackRate = +((document.getElementById('readerRate') || {}).value || R.rate || 1);
+                    _svSay('🎙️ ' + _readerEsc(f.name.replace(/\.mp3$/i, '').slice(-46)) + ' · made ' + new Date(f.modified * 1000).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }));
+                    try { await a.play(); }
+                    catch (e) { if (e && e.name === 'NotAllowedError') _svSay('The voice is ready. Press 🔊 Listen once more to start it.', '#9a6700'); else throw e; }
+                } catch (e) {
+                    _svSay('❌ ' + _readerEsc(e.message || e), '#cf222e');
+                } finally { S.busy = false; _readerListenLook(); _svBars(); }
+            }
+            async function scriptVoiceAgain() {
+                const S = window._sv;
+                if (S.busy) return;
+                S.busy = true;
+                try {
+                    _svUnload();
+                    const src = _elSource();
+                    S.title = src.title;
+                    const made = await _svMake();
+                    if (!made) return;
+                    S.file = null;
+                    await _svFind();
+                    _svSay('✅ A new voiceover is ready. Press 🔊 Listen.', '#1a7f37');
+                } catch (e) { _svSay('❌ ' + _readerEsc(e.message || e), '#cf222e'); }
+                finally { S.busy = false; _svBars(); }
+            }
+            // The player strip: in the reader under its top bar; in the script view under the script's buttons.
+            function _svShow(where) {
+                if (where === 'reader') { const el = document.getElementById('readerVoiceBar'); if (el) el.style.display = 'flex'; return; }
+                let bar = document.getElementById('scriptVoiceBar');
+                if (!bar) {
+                    const h = document.querySelector('#mainScriptTab h3');
+                    if (!h) return;
+                    bar = document.createElement('div');
+                    bar.id = 'scriptVoiceBar';
+                    bar.style.cssText = 'display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin:-4px 0 12px 0; padding:8px 12px; background:#0f172a; border:1px solid #334155; border-radius:8px;';
+                    h.insertAdjacentElement('afterend', bar);
+                }
+                bar.innerHTML = _svBarHtml('scriptVoiceNote', false);
             }
             function _readerTopVisible() {
                 const sc = document.getElementById('readerScroll'), top = sc.getBoundingClientRect().top;
@@ -2178,56 +2345,30 @@
                 if (p) { const r = p.getBoundingClientRect(), h = window.innerHeight; if (r.top < 90 || r.bottom > h - 60) p.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
             }
             function _readerListenLook() {
-                const R = window._reader, b = document.getElementById('readerListen');
-                if (b) { const on = R.listen && R.listen.on; b.textContent = on ? '⏸ Pause' : (R.listen && R.listen.at > 0 ? '🔊 Go on' : '🔊 Listen'); b.style.background = on ? '#0969da' : '#f6f8fa'; b.style.color = on ? '#ffffff' : '#1f2328'; }
+                const S = window._sv, b = document.getElementById('readerListen');
+                if (!b) return;
+                const on = !!(S.loaded && S.audio && !S.audio.paused);
+                b.textContent = S.busy && !on ? '⏳ Voice…' : on ? '⏸ Pause' : (S.loaded && S.audio && S.audio.currentTime > 0.5 ? '🔊 Go on' : '🔊 Listen');
+                b.style.background = on ? '#0969da' : '#f6f8fa'; b.style.color = on ? '#ffffff' : '#1f2328';
+                if (window._reader.listen) window._reader.listen.on = on;
             }
-            function _readerListenStop(keepPlace) {
-                const R = window._reader;
-                if (!R.listen) return;
-                R.listen.on = false; R.listen.token++;
-                try { speechSynthesis.cancel(); } catch (_) {}
-                if (!keepPlace) { R.listen.at = 0; _readerMark(-1); }
-                _readerListenLook();
-            }
-            function _readerListen() {
-                const R = window._reader;
-                if (!window.speechSynthesis) { alert('This browser cannot read text aloud.'); return; }
-                R.listen = R.listen || { on: false, at: 0, token: 0 };
-                if (R.listen.on) { _readerListenStop(true); return; }
-                _voiceStop();
-                const vis = _readerTopVisible();
-                if (!R.listen.at || Math.abs(R.listen.at - vis) > 6) R.listen.at = vis;      // (scrolled away: read from what is on screen)
-                R.listen.on = true;
-                _readerListenLook();
-                _readerSay(R.listen.at, ++R.listen.token);
-            }
-            function _readerSay(i, token) {
-                const R = window._reader, blocks = _readerBlocks();
-                if (!R.listen || token !== R.listen.token) return;
-                if (i >= blocks.length) { _readerListenStop(false); return; }
-                R.listen.at = i;
-                _readerMark(i);
-                // One sentence at a time: a long passage in one go is cut short by some browser voices.
-                const parts = (_readerSpoken(blocks[i]).match(/[^.!?]+[.!?]+["')\]]*|[^.!?]+$/g) || []).map(x => x.trim()).filter(Boolean);
-                const rate = +((document.getElementById('readerRate') || {}).value || 1), voice = _readerVoice();
-                let k = 0;
-                const next = () => {
-                    if (token !== R.listen.token) return;
-                    if (k >= parts.length) { setTimeout(() => _readerSay(i + 1, token), /^(#|Heading|FINAL HOOK)/i.test(blocks[i]) ? 350 : 180); return; }
-                    const u = new SpeechSynthesisUtterance(parts[k++]);
-                    if (voice) u.voice = voice;
-                    u.rate = rate; u.lang = (voice && voice.lang) || 'en-US';
-                    u.onend = next; u.onerror = (e) => { if (e.error !== 'interrupted' && e.error !== 'canceled') next(); };
-                    speechSynthesis.speak(u);
-                };
-                next();
+            function _readerListenStop() { const S = window._sv; if (S.loaded && S.audio && !S.audio.paused) S.audio.pause(); _readerListenLook(); }
+            function _readerListen() { scriptListen('reader'); }
+            // Double-click a passage: the voice goes to it.
+            function _readerJump(i) {
+                const a = window._sv.loaded ? window._sv.audio : null, W = _svWeights();
+                if (!a || !a.duration || !W[i]) return;
+                let k = i;
+                while (k < W.length - 1 && W[k][2] === 0) k++;
+                a.currentTime = a.duration * W[k][0];
+                _svTick();
             }
             // 🎙️ A spoken note on the passage being read (or the one at the top of the screen).
             function _readerSpeakNote(btn) {
                 const R = window._reader;
                 if (window._voice.rec) { _voiceStop(); return; }
-                const i = R.listen && (R.listen.on || R.listen.at) ? R.listen.at : _readerTopVisible();
-                if (R.listen && R.listen.on) _readerListenStop(true);
+                const i = R.listen && R.listen.marked && window._sv.loaded ? R.listen.at : _readerTopVisible();
+                _readerListenStop();
                 const b = _readerBlocks()[i];
                 if (b === undefined) return;
                 if (!R.notes[b]) { R.notes[b] = { text: '', quote: '' }; const at = document.getElementById('readerScroll').scrollTop; _readerKeep(); _readerRender(); document.getElementById('readerScroll').scrollTop = at; _readerMark(i); }
@@ -8417,6 +8558,10 @@ Time management content here...`;
                   + '<button id="refineScriptBtn" class="script-hdr-btn" onclick="toggleRefinePanel()" '
                   + 'title="Give Claude or Grok a specific change (swap an example, add a more recent one from X, tighten a line) and get the updated script back.">'
                   + '<span>Refine with AI</span>'
+                  + '</button>'
+                  + '<button id="scriptListenBtn" class="script-hdr-btn" onclick="scriptListen(\'script\')" '
+                  + 'title="Hear this script in its ElevenLabs voice. The voiceover is made first when there is none (you see the cost before it starts); the Explainer uses the same file later.">'
+                  + '<span>🔊 Listen</span>'
                   + '</button>'
                   + '<button id="readerScriptBtn" class="script-hdr-btn" onclick="openScriptReader()" '
                   + 'title="Read the script as a white, full-screen page, write notes beside any passage, and send them all to the refiner.">'

@@ -11,10 +11,15 @@ for need in ('onclick="openScriptReader()"', "function openScriptReader()", "fun
 # 🔊 listen and 🎙️ speak (user, 2026-12-17: "a button to listen to the script and to provide notes using my voice. Do the
 # same for the idea generator"): the browser's own speech, in the reader and beside both idea boxes.
 for need in ("function voiceInto(elOrId, btn)", "window.SpeechRecognition || window.webkitSpeechRecognition", "function _readerListen()",
-             "new SpeechSynthesisUtterance(", 'id="readerListen"', 'id="readerSpeakNote"', "function _readerSpeakNote(btn)", 'class="rd-mic"',
-             """onclick="voiceInto('ideaGenRequest', this)\"""", """onclick="voiceInto('ideaRefineText', this)\"""", "el.dispatchEvent(new Event('input', { bubbles: true }))"):
+             'id="readerListen"', 'id="readerSpeakNote"', "function _readerSpeakNote(btn)", 'class="rd-mic"',
+             """onclick="voiceInto('ideaGenRequest', this)\"""", """onclick="voiceInto('ideaRefineText', this)\"""", "el.dispatchEvent(new Event('input', { bubbles: true }))",
+             # 🔊 Listen is the script's ElevenLabs voiceover (user, 2026-12-17: "render the voice using elevenlabs ... from the reader,
+             # the script menu, and allow it to be used in the explainer later"): found by the title, made only after the cost is confirmed.
+             "async function scriptListen(where)", "/api/elevenlabs/fix/files?title=", "/api/elevenlabs/fix/audio?title=", "async function _svMake()",
+             "if (!confirm('Read this script with ElevenLabs?", "The Explainer uses the same file later", 'id="scriptListenBtn"', "function _readerJump(i)"):
     assert need in tpl, need
 assert "@media (max-width: 900px) { #scriptReader .rd-grid { grid-template-columns:minmax(0, 1fr)" in tpl, "one column on a phone"
+assert "speechSynthesis" not in tpl and "SpeechSynthesisUtterance" not in tpl, "listening is the real voice, not the browser's"
 a, b = tpl.index("// ---- 📖 Reader"), tpl.index("// ---- Edit the script by hand")
 with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False) as f:
     f.write(tpl[a:b])
