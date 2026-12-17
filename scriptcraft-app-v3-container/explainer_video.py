@@ -361,7 +361,7 @@ DESIGN SYSTEM
   data-sc is one of: house, building, datacenter, car, tree, factory, server, phone, chart, powerline. Set that symbol's viewBox (house 220x170, building 190x240, datacenter 340x180, car 400x130, tree 140x170, factory 220x170, server 80x160, phone 82x168, chart 200x130, powerline 220x110) and size width/height to match. data-depth is 0.4 for something far, 1 for the middle, 1.6 or more for something close. The hook (before the first chapter card) should put more objects close to the camera. The app draws the flat or the detailed version. Logos inside scenes use <image data-logo>. A few short labels only.
 - A 2D SCENE IS TRUE 2D, WITH A GLASS LOOK (the creator, 2026-12-16: "go back to true 2D and remove the 3D elements just have a more glassy look and feel"). Nothing in an illustrated scene is 3D, a photo, or a picture of a 3D model: never write data-model. A physical thing (a laptop, a phone, a table, a chair, a book, coins, a calendar, a camera, a person as a plain figure, any device, tool or prop) is one of the app's flat glass icons, never something you build from rectangles, circles and lines. Place it inside the scene svg as <image data-ico="laptop" x="1260" y="440" width="280" height="280" data-anim="pop" data-at="..."/> (or in HTML as <img data-ico="laptop" style="position:absolute; left:..px; top:..px; width:..px; height:..px">). data-ico is a name copied EXACTLY from 2D ICONS THE APP DRAWS; the icon is square, so give it a square box (160 to 420 px on the 1920x1080 frame; one hero icon larger, the rest smaller), and it stands on the bottom of its box. data-tint="#rrggbb" changes its colour when two of the same icon must differ (one per child, one per company). When no icon fits the thing, show the idea another way (a chart, a dial, a number, a label on a glass plate) and do not fake the thing from shapes. Do not draw a second, hand-made version of a thing beside its icon. Glass look: group related things and put words on a frosted plate, <div class="g-plate" style="left:..px; top:..px">words</div> (HTML, over the svg), or in the svg a rounded rect with fill="rgba(255,255,255,0.10)" stroke="rgba(255,255,255,0.34)" stroke-width="2" rx="26"; keep the plates few and large, with clear space between them. What you still draw yourself: the sky, the ground, plates, lines, arrows, dials, charts, speech bubbles, type and simple marks. Leave the scene uncrowded: three to six things, each on its spoken words.
 - WORDS OVER THE PRESENTER (the creator, 2026-12-16: "the text you are putting on the presenter clips is terrible. It should be much more stylized and paint on while talking or in a message bubble"). On a slide with data-host="full" the presenter fills the frame, so anything you write sits on her footage. Never put a kicker, a small label, a paragraph or a narrow column of letter-spaced capitals there. Write at most ONE line, in one of two forms, and often none: <div class="host-say" data-at="its first spoken words" style="position:absolute; left:110px; top:150px">A planner you <em>own</em> wins</div> is a caption in big capitals that the app paints on word by word as she says it: 3 to 7 of her own words, copied in the order she says them, with the one or two words that carry the point in <em> (the app sets them on a gold brush stroke). <div class="host-bubble" data-at="..." style="position:absolute; left:110px; top:560px">Done means it passes the test</div> is a message bubble, for a rule, a quote of what someone typed or said, or a short aside: at most 10 words. Give neither a font size, a colour or a width (the app sets them); place it in the left or right third at the height of her shoulders or above her head, never across her face. A figure or one card beside her is still fine; a stack of text is not.
-- CARTOON SCENE (only when the task asks for a cartoon scene; never on your own): a scene with data-kind="scene" data-style="cartoon" on its section tells its point with cartoon PEOPLE who move: who is involved, what each one does, how each one feels. It is drawn in the deck's own colours so it sits beside the slides and 2D scenes with no jump (the creator, 2026-12-16: "the color pallette needs to be consistent and not so jarring when I use different styles in one video - this is critical"): the app paints the navy sky and the ground (do not draw a backdrop, a sky, a ground rect or stars); every outline and every word you add is the deck's light ink #f2f4f8; the accent is gold #f5b83d; the only other colours are the deck's set #a78bfa, #5dbea3, #f05252, #4c8dff, #6bcb77, #f08fc0. Never cream, beige, brown paper or any pastel background. You do not draw the people. Place each one inside the scene svg as <svg data-toon="woman" data-pose="wave" data-mood="happy" x="420" y="330" width="330" height="550" data-shirt="#a78bfa" data-skin="light" data-hair="brown" data-at="the words they come in on" data-enter="left"/> and the app builds a jointed figure and moves it: it breathes, looks about and blinks, and its pose is a motion, not a still. data-toon: woman, man, girl, boy. data-pose (each one moves): stand (shifts weight), wave (the arm waves), point (jabs to the viewer's right), think (hand at the chin, head tilting), cheer (both arms pump, a small jump), slump (sags, sighs), shrug (shoulders and palms lift), phone (thumbs a phone, looking down), sit (on a stool, typing: put a desk or laptop icon in front), walk (walks on the spot), talk (hands move as they speak). data-mood: happy, neutral, sad, angry, surprised, thinking. data-skin: light, tan, brown, dark. data-hair: black, brown, blonde, red, grey. data-shirt is one of the deck's colours above. data-flip="1" mirrors a person (to face or point left). data-enter="left" or "right" walks them in from that side on their data-at words (leave it out and they rise in). data-say-at="the first words they say" moves their mouth for a few seconds from those words: give it to whoever speaks a bubble, with the same words as the bubble's data-at. Never put data-anim on a person. The box is 3 wide to 5 tall and the person stands on its bottom edge: an adult 620 to 740 px tall (people are the picture: make them large), a child the same box (the app draws a child shorter); two to four people, feet on the ground line at y=900 (so y + height = 900), never overlapping, with room between them for arms. The SAME person keeps the same data-toon, shirt, skin and hair in every cartoon scene of the video; a change of pose or mood is how the story moves, so a person whose feeling changes is two tags in the same place, the first with data-out-at on the words where the second comes in (the second with those words as data-at and no data-enter). Speech and thought: <div class="toon-bubble" style="left:..px; top:..px" data-anim="pop" data-at="...">a few of the narration's own words</div> above the speaker (class "toon-bubble right" puts the tail on the right, "toon-bubble think" is a thought); a name plate is <div class="toon-sign" style="left:..px; top:..px">MOM</div> under the feet. Things the people use are the app's icons, <image data-ico="laptop" .../>. A place may have a few large flat set pieces you draw yourself (a window, a doorway, a wall screen, a desk top), each one shape filled with rgba(255,255,255,0.08) and stroked #f2f4f8 at stroke-width 5, behind the people. Never caricature a real, named person: a cartoon person stands for a role (a parent, a child, a teacher, a customer, a founder), and a real person keeps their photo or logo elsewhere.
+- CARTOON SCENE (only when the task asks for a cartoon scene; never on your own): a scene with data-kind="scene" data-style="cartoon" on its section tells its point with cartoon PEOPLE who move: who is involved, what each one does, how each one feels. It is drawn in the deck's own colours so it sits beside the slides and 2D scenes with no jump (the creator, 2026-12-16: "the color pallette needs to be consistent and not so jarring when I use different styles in one video - this is critical"): the app draws the whole place in layers with depth, lamp light and a slow camera (do not draw a backdrop, a sky, a wall, a floor, a window, furniture, lamps or stars): name the place with data-set on the section, one of home (a living room at night: a window on the city, a sofa, shelves, a floor lamp); kitchen (a kitchen: counter, cabinets, a fridge, hanging lamps); office (an office: a wall of windows on the skyline, desks with monitors); classroom (a classroom: a board, desks, a clock, shelves); street (a city street at dusk: shop fronts, street lamps, a bench); park (a park at night: trees, hills, a path, a bench); stage (a keynote stage: curtains, a big screen, spotlights, an audience in front); servers (a data center: rows of server racks with blinking lights, a console desk) (pick the place the narration is about; the SAME people in the same story stay in the same place from scene to scene, and a new place means the story moved); the floor the people stand on runs from y=800 to the bottom, and furniture stands against the back wall behind them; every outline and every word you add is the deck's light ink #f2f4f8; the accent is gold #f5b83d; the only other colours are the deck's set #a78bfa, #5dbea3, #f05252, #4c8dff, #6bcb77, #f08fc0. Never cream, beige, brown paper or any pastel background. You do not draw the people. Place each one inside the scene svg as <svg data-toon="woman" data-pose="wave" data-mood="happy" x="420" y="330" width="330" height="550" data-shirt="#a78bfa" data-skin="light" data-hair="brown" data-at="the words they come in on" data-enter="left"/> and the app builds a jointed figure and moves it: it breathes, looks about and blinks, and its pose is a motion, not a still. data-toon: woman, man, girl, boy. data-pose (each one moves): stand (shifts weight), wave (the arm waves), point (jabs to the viewer's right), think (hand at the chin, head tilting), cheer (both arms pump, a small jump), slump (sags, sighs), shrug (shoulders and palms lift), phone (thumbs a phone, looking down), sit (on a stool, typing: put a desk or laptop icon in front), walk (walks on the spot), talk (hands move as they speak). data-mood: happy, neutral, sad, angry, surprised, thinking. data-skin: light, tan, brown, dark. data-hair: black, brown, blonde, red, grey. data-shirt is one of the deck's colours above. data-flip="1" mirrors a person (to face or point left). data-enter="left" or "right" walks them in from that side on their data-at words (leave it out and they rise in). data-say-at="the first words they say" moves their mouth for a few seconds from those words: give it to whoever speaks a bubble, with the same words as the bubble's data-at. Never put data-anim on a person. The box is 3 wide to 5 tall and the person stands on its bottom edge: an adult 620 to 740 px tall (people are the picture: make them large), a child the same box (the app draws a child shorter); two to four main people, feet on the floor at y=900 to 940 (so y + height is 900 to 940), never overlapping, with room between them for arms. The SAME person keeps the same data-toon, shirt, skin and hair in every cartoon scene of the video; a change of pose or mood is how the story moves, so a person whose feeling changes is two tags in the same place, the first with data-out-at on the words where the second comes in (the second with those words as data-at and no data-enter). Speech and thought: <div class="toon-bubble" style="left:..px; top:..px" data-anim="pop" data-at="...">a few of the narration's own words</div> above the speaker (class "toon-bubble right" puts the tail on the right, "toon-bubble think" is a thought); a name plate is <div class="toon-sign" style="left:..px; top:..px">MOM</div> under the feet. Things the people use are the app's icons, <image data-ico="laptop" .../>. Depth: the main people stand in front (feet at y=900 to 940). One or two extra people may stand far back as part of the place (a colleague at a desk, a passer-by): give them data-depth="back", a box 190 to 230 px wide, feet at y=820 to 840, never a bubble; the app dims them. Add at most ONE set piece of your own, only when the story needs a thing the place does not have (a whiteboard with the plan, a robot, a product on a table): flat shapes in the deck colours, behind the main people. Keep the top 120 px and both bottom corners free of words: things close to the camera pass there. Never caricature a real, named person: a cartoon person stands for a role (a parent, a child, a teacher, a customer, a founder), and a real person keeps their photo or logo elsewhere.
 - Topic pictures, not a generic street: draw the script's own things. A bot character stands ONLY for an AI agent or a bot (software that does a job for someone, or the video's own named bot); never use bots for AI in general, a model, compute, chips, data, a company or a benchmark (user, 2026-11-30). For those draw the thing itself, and vary the pictures from scene to scene: a model is a neural network or a chip; compute is chips, server racks, a data center; a score or a test is a chart with its numbers, a leaderboard, a test paper, a dial; a ranking is a podium; a win is a trophy or a medal; a trade-off is a balance scale; money is coins; users are people. When the script is about agents or bots, build the scene from bot characters instead of houses and cars. A bot is <svg class="sc sc-bot" data-sc="bot" data-shape="circle|squircle|blob|drop" width="140" height="140" viewBox="0 0 160 160" style="color:#a78bfa"><use href="#sc-bot-circle"/></svg> (the href matches the shape; color is one pastel: #a78bfa purple, #4c8dff blue, #5dbea3 teal, #6bcb77 green, #a07858 brown). Under it, a <div class="sc-pill">Label from the narration</div>. For a grid ("lots of bots"), several of these with data-anim="pop" and data-t="+0.3", "+0.5", "+0.7"... For a hub ("one rule for every bot"), a <div class="sc-message">the rule</div>, one bot, a <div class="sc-hub">Agent Tracker</div>, dotted <line stroke-dasharray="1 10" data-anim="draw"> connectors, and <svg ... data-anim="pop"><use href="#sc-check"/></svg> badges. Labels are the script's own names, not invented ones. Other topics can use the same idea for a product: a phone or chart object plus a sc-pill with the product name.
 - Quote slide: when the narration quotes a named person word for word (an interview, a post, a talk; often after a [QUOTE / RESOLVE] or [QUOTE CARD / RESOLVE] note), give that quote a slide of its own that starts on the words introducing it, with nothing else on it:
   <div class="quote-split"><div class="qs-media"><div class="photo-spot"></div></div><figure class="qs-quote"><blockquote data-at="first words of the quote">the exact quoted words</blockquote><figcaption>— Speaker, where it was said, Month Year</figcaption></figure></div>
@@ -10529,6 +10529,14 @@ def compile_composition(raw: str, timeline: Timeline, *, duration: float, plan: 
             warn("a hook card is one artifact: keep the presenter off it")
         if host and "data-cam" in inner:
             warn("camera moves on a presenter slide drift over the presenter", minor=True)
+        # 🎭 A cartoon scene's place: the one it names, else the one its words point to (user, 2026-12-17).
+        toon_set = ""
+        if cartoon:
+            import explainer_toons as _toons
+            toon_set = (a.get("data-set") or "").strip().lower()
+            if toon_set not in _toons.SETS and toon_set != "none":
+                toon_set = _toons.pick_set(tl.window_text(t0, t1))
+            toon_set = "" if toon_set == "none" else toon_set
         sec_idx = order.index(skey) if skey in order else -1
         hud = "off" if (a.get("data-hud") == "off" or kind == "chapter") else "on"
         trans = a.get("data-transition") if a.get("data-transition") in ("push", "fade", "cut") else "push"
@@ -10539,6 +10547,7 @@ def compile_composition(raw: str, timeline: Timeline, *, duration: float, plan: 
             f'id="{_html.escape(sid)}" data-kind="{kind}" data-t0="{t0:.3f}" data-t1="{t1:.3f}" data-sidx="{sec_idx}" '
             f'data-slabel="{_html.escape(label or "", quote=True)}" data-hud="{hud}" '
             f'data-transition="{trans}" data-tracker="{_html.escape(tracker, quote=True)}"'
+            + (f' data-set="{toon_set}"' if toon_set else "")
             + (f' data-host="{host}"' if host else "") + (f' data-frame="{frame}"' if frame else "")
             + (' data-refit="1"' if a.get("data-refit") == "1" and not host and kind != "scene" else "")
             + f">{body}</section>")
@@ -12404,34 +12413,52 @@ def list_projects(root: Path, title: str) -> list:
 
 
 # ---------------------------------------------------------------------------
-# Jobs: prepare -> plan -> build, revise, render. One at a time per project.
+# Jobs: prepare -> plan -> build, revise, render.
+#
+# The user, 2026-12-17: "I need to be able to file long running tasks of the explainer into agent so I can
+# work on multiple things as once e.g. render 4K, broll, style changes takes forever -- I want it to to be
+# multi-agent". So a video has LANES, and each lane runs one job at a time:
+#   ""        the edit lane: what rewrites the slides (build, revise, 3D, presenter ...). While it runs the
+#             video cannot be edited by hand (job_running(pid)), as before.
+#   "render"  renders. A render works from a FROZEN copy of the video (FrozenProject), so the video can be
+#             edited, revised and rendered again while it goes. One render at a time on the computer
+#             (render_turn): two would only fight for the processor.
+#   "broll"   b-roll backgrounds: each one is saved under its own slide from fresh data.
+# A task asked for while its lane is busy can wait its turn (queue=True) and then starts by itself.
 # ---------------------------------------------------------------------------
 
 _JOBS: dict = {}
 _JOBS_LOCK = threading.Lock()
+_QUEUE: dict = {}            # job key -> the tasks waiting for that lane, in order
+JOB_LANES = ("", "render", "broll")
+JOBS_KEEP = 30 * 60.0        # a finished lane job stays in the list this long
 
 
-def job_status(pid: str) -> dict:
+def _job_key(pid: str, lane: str = "") -> str:
+    return f"{pid}#{lane}" if lane else pid
+
+
+def job_status(pid: str, lane: str = "") -> dict:
     with _JOBS_LOCK:
-        j = dict(_JOBS.get(pid) or {})
+        j = dict(_JOBS.get(_job_key(pid, lane)) or {})
     j.pop("cancel", None)
     j.pop("procs", None)
     return j
 
 
-def _job_set(pid: str, **kw) -> None:
+def _job_set(key: str, **kw) -> None:
     with _JOBS_LOCK:
-        _JOBS.setdefault(pid, {}).update(kw)
+        _JOBS.setdefault(key, {}).update(kw)
 
 
-def job_running(pid: str) -> bool:
+def job_running(pid: str, lane: str = "") -> bool:
     with _JOBS_LOCK:
-        return (_JOBS.get(pid) or {}).get("status") == "running"
+        return (_JOBS.get(_job_key(pid, lane)) or {}).get("status") == "running"
 
 
-def cancel_job(pid: str) -> bool:
+def cancel_job(pid: str, lane: str = "") -> bool:
     with _JOBS_LOCK:
-        j = _JOBS.get(pid)
+        j = _JOBS.get(_job_key(pid, lane))
         if not j or j.get("status") != "running":
             return False
         j["cancel"].set()
@@ -12443,14 +12470,102 @@ def cancel_job(pid: str) -> bool:
         return True
 
 
-def start_job(project: Project, kind: str, fn: Callable, log: Callable) -> bool:
-    """Run fn(project, cancel, status) on a thread; False if one is running."""
-    pid = project.id
-    cancel = threading.Event()
+def drop_queued(pid: str, job_id: str) -> bool:
+    """Take a waiting task off its lane's queue."""
     with _JOBS_LOCK:
-        if (_JOBS.get(pid) or {}).get("status") == "running":
-            return False
-        _JOBS[pid] = {"status": "running", "kind": kind, "stage": "", "message": "Starting…",
+        for lane in JOB_LANES:
+            q = _QUEUE.get(_job_key(pid, lane)) or []
+            for item in q:
+                if item["id"] == job_id:
+                    q.remove(item)
+                    return True
+    return False
+
+
+def _job_row(pid: str, lane: str, j: dict) -> dict:
+    return {"id": j.get("id") or "", "pid": pid, "lane": lane, "kind": j.get("kind") or "", "label": j.get("label") or j.get("kind") or "",
+            "title": j.get("title") or "", "status": j.get("status") or "", "message": j.get("message") or "",
+            "progress": float(j.get("progress") or 0), "started": j.get("started"), "elapsed": j.get("elapsed"),
+            "error": j.get("error") or "", "result": j.get("result") if j.get("status") == "done" else None}
+
+
+def jobs_of(pid: str) -> list:
+    """A video's lane jobs (going, or finished a short while ago) and every task waiting for a lane."""
+    now, out = time.time(), []
+    with _JOBS_LOCK:
+        for lane in JOB_LANES:
+            j = _JOBS.get(_job_key(pid, lane)) or {}
+            if lane and j.get("id") and (j.get("status") == "running" or now - float(j.get("ended") or now) < JOBS_KEEP):
+                out.append(_job_row(pid, lane, j))
+            for item in _QUEUE.get(_job_key(pid, lane)) or []:
+                out.append({"id": item["id"], "pid": pid, "lane": lane, "kind": item["kind"], "label": item["label"], "title": item["title"],
+                            "status": "queued", "message": "Waiting for its turn", "progress": 0.0, "started": item["queued"],
+                            "elapsed": None, "error": "", "result": None})
+    return out
+
+
+def all_jobs() -> list:
+    """Every video's jobs, for the page's Runs list: the edit lane's too."""
+    now, out = time.time(), []
+    with _JOBS_LOCK:
+        keys = list(_JOBS) + [k for k in _QUEUE if k not in _JOBS]
+    for key in keys:
+        pid, _, lane = key.partition("#")
+        if not lane:
+            with _JOBS_LOCK:
+                j = dict(_JOBS.get(key) or {})
+            if j.get("id") and (j.get("status") == "running" or now - float(j.get("ended") or now) < JOBS_KEEP):
+                out.append(_job_row(pid, "", j))
+    seen = set()
+    for key in keys:
+        pid = key.partition("#")[0]
+        if pid not in seen:
+            seen.add(pid)
+            out.extend(jobs_of(pid))
+    return out
+
+
+_RENDER_GATE = threading.Lock()
+
+
+class render_turn:
+    """One render at a time on this computer: a second one waits here (and can be stopped while it waits)."""
+
+    def __init__(self, cancel, status):
+        self.cancel, self.status = cancel, status
+
+    def __enter__(self):
+        told = False
+        while not _RENDER_GATE.acquire(timeout=1.0):
+            if self.cancel.is_set():
+                raise Cancelled()
+            if not told:
+                self.status("wait", "Waiting for another render to finish\u2026", 0.0)
+                told = True
+        return self
+
+    def __exit__(self, *exc):
+        _RENDER_GATE.release()
+        return False
+
+
+def start_job(project: Project, kind: str, fn: Callable, log: Callable, lane: str = "", queue: bool = False,
+              label: str = ""):
+    """Run fn(project, cancel, status) on a thread in the video's lane. True when it started; "queued" when
+    the lane is busy and queue is set (it starts by itself after the job before it); False when refused."""
+    pid = project.id
+    key = _job_key(pid, lane)
+    cancel = threading.Event()
+    title = str(project.data.get("title") or "")
+    with _JOBS_LOCK:
+        if (_JOBS.get(key) or {}).get("status") == "running":
+            if not queue:
+                return False
+            _QUEUE.setdefault(key, []).append({"id": uuid.uuid4().hex[:10], "project": project, "kind": kind, "fn": fn, "log": log,
+                                               "label": label or kind, "title": title, "queued": time.time()})
+            return "queued"
+        _JOBS[key] = {"status": "running", "kind": kind, "stage": "", "message": "Starting\u2026", "id": uuid.uuid4().hex[:10],
+                      "lane": lane, "label": label or kind, "title": title,
                       "progress": 0.0, "started": time.time(), "cancel": cancel, "procs": []}
 
     def status(stage=None, message=None, progress=None):
@@ -12461,33 +12576,81 @@ def start_job(project: Project, kind: str, fn: Callable, log: Callable) -> bool:
             kw["message"] = message
         if progress is not None:
             kw["progress"] = max(0.0, min(1.0, progress))
-        _job_set(pid, **kw)
+        _job_set(key, **kw)
 
     def run():
         try:
             result = fn(project, cancel, status) or {}
-            _job_set(pid, status="done", progress=1.0, result=result,
-                     message=result.get("message") or "Done", elapsed=round(time.time() - _JOBS[pid]["started"]))
+            _job_set(key, status="done", progress=1.0, result=result,
+                     message=result.get("message") or "Done", elapsed=round(time.time() - _JOBS[key]["started"]))
         except Cancelled:
-            log(f"⏹️ Explainer {kind} stopped")
-            _job_set(pid, status="cancelled", message="Stopped")
+            log(f"\u23f9\ufe0f Explainer {kind} stopped")
+            _job_set(key, status="cancelled", message="Stopped")
         except Exception as e:  # noqa: BLE001 - shown to the user
-            log(f"❌ Explainer {kind} failed: {e}", "error")
-            _job_set(pid, status="error", error=str(e), message=str(e))
+            log(f"\u274c Explainer {kind} failed: {e}", "error")
+            _job_set(key, status="error", error=str(e), message=str(e))
         finally:
-            project.data["status"] = job_status(pid).get("status", "")
-            try:
-                project.save()
-            except Exception:
-                pass
+            _job_set(key, ended=time.time())
+            if not lane:                      # (the video's own status is the edit lane's)
+                project.data["status"] = job_status(pid).get("status", "")
+                try:
+                    project.save()
+                except Exception:
+                    pass
+            # The next task waiting for this lane starts now.
+            with _JOBS_LOCK:
+                q = _QUEUE.get(key) or []
+                nxt = q.pop(0) if q else None
+            if nxt is not None:
+                try:
+                    start_job(nxt["project"], nxt["kind"], nxt["fn"], nxt["log"], lane=lane, label=nxt["label"])
+                except Exception as e:  # noqa: BLE001
+                    log(f"\u274c Explainer {nxt['kind']} could not start: {e}", "error")
 
-    threading.Thread(target=run, daemon=True, name=f"explainer-{kind}-{pid}").start()
+    threading.Thread(target=run, daemon=True, name=f"explainer-{kind}-{key}").start()
     return True
 
 
-def _register_proc(pid: str, proc) -> None:
+class FrozenProject(Project):
+    """A video as it was when a render was asked for. A render reads this copy, so the video itself can be
+    edited, revised and rendered again while the render goes; what the render made (its files, its record)
+    is added to the real video at the end. The files are the real video's own folder."""
+
+    def __init__(self, real: Project):
+        self.real = real
+        self.dir = real.dir
+        self.lock = threading.RLock()
+        with real.lock:
+            self._pinned = real.compile()
+            self.data = json.loads(json.dumps(real.data))
+        self._compiled = None
+        self._undo, self._undo_last, self._undo_quiet, self._undo_open = None, None, True, ""
+        self.page_tag = "_" + uuid.uuid4().hex[:6]            # its own page files: another job cannot rewrite them
+        self.job_key = _job_key(real.id, "render")
+
+    def compile(self, n: Optional[int] = None) -> dict:
+        return self._pinned
+
+    def save(self) -> None:
+        with self.real.lock:
+            have = {r.get("created") for r in self.real.data.get("renders") or []}
+            new = [r for r in self.data.get("renders") or [] if r.get("created") not in have]
+            if new:
+                self.real.data.setdefault("renders", []).extend(new)
+        if new:
+            self.real.save()
+
+    def close(self) -> None:
+        for f in (self.dir / "pages").glob(f"*{self.page_tag}.html"):
+            try:
+                f.unlink()
+            except OSError:
+                pass
+
+
+def _register_proc(key: str, proc) -> None:
     with _JOBS_LOCK:
-        (_JOBS.get(pid) or {}).setdefault("procs", []).append(proc)
+        (_JOBS.get(key) or {}).setdefault("procs", []).append(proc)
 
 
 def pick_span(timeline: Timeline, start: float, seconds: float) -> Optional[tuple]:
@@ -14014,7 +14177,7 @@ def render(project: Project, kind: str, cancel, status, log, start: float = 0.0,
     seen = join_host_windows(seen, cut)             # (the presenter under a scene that comes in after a hidden one)
     if cut:
         seen = {**seen, "joins": [list(x) for x in cut]}     # (the page keeps the slide before each stretch under the next effect)
-    page = write_page(project, seen, "render", f"render_v{n:03d}.html")
+    page = write_page(project, seen, "render", f"render_v{n:03d}{getattr(project, 'page_tag', '')}.html")
     files, levels = [], None
     t_start = time.time()
     left_out = (f"; {len(compiled['slides']) - len(seen['slides'])} hidden scene(s) left out, "
@@ -14047,7 +14210,7 @@ def render(project: Project, kind: str, cancel, status, log, start: float = 0.0,
         sc = 2 if int(scale or 1) == 2 else 1
         tag = "4K" if sc == 2 else "1080p"
         mov = fmt == "mov"
-        clip_page = write_page(project, slide_clip_compiled(compiled, m["id"]), "render", f"clip_v{n:03d}.html")
+        clip_page = write_page(project, slide_clip_compiled(compiled, m["id"]), "render", f"clip_v{n:03d}{getattr(project, 'page_tag', '')}.html")
         out = project.dir / "renders" / "clips" / f"{safe}_{_safe_name(m['id'])}_{tag}_v{n:03d}_{stamp}.mp4"
         out.parent.mkdir(parents=True, exist_ok=True)
         log(f"\U0001f3ac Slide clip {m['id']} ({fmt_secs(a)}\u2013{fmt_secs(b)}) of version {n} "
@@ -14404,7 +14567,7 @@ def render_video(project: Project, page: Path, *, start: float, end: float, scal
                 cmd += ["--host", str(host_file)]
             p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
             procs.append(p)
-            _register_proc(project.id, p)
+            _register_proc(getattr(project, "job_key", project.id), p)
 
         def read(k, p):
             for line in p.stdout:

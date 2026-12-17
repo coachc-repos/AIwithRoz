@@ -1918,6 +1918,173 @@
                 }
             }
 
+            // ---- 📖 Reader (user, 2026-12-17: "a 'reader' view for the script ... a white document full screen that
+            // I can easily read and make notes on the right to have the refiner correct"). The pure script (no
+            // production blocks) as a white page; a note beside any passage (with the words you marked, if any) and
+            // one for the whole script; Send gives them all to Refine with AI in one go, and the page shows the
+            // new script with the changed passages marked.
+            window._reader = { notes: {}, general: '', size: 19, changed: new Set() };
+            function _readerEsc(t) { return String(t === undefined || t === null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+            function _readerBlocks() {
+                const text = _pureScriptSplit(window.currentScript || '').text;
+                return text.split(/\n\s*\n/).map(b => b.replace(/\s+$/, '')).filter(b => b.trim());
+            }
+            function _readerKey() { return 'scriptcraft_reader_notes:' + (window.currentScriptId || window.currentScriptTitle || ''); }
+            function _readerKeep() {
+                try { localStorage.setItem(_readerKey(), JSON.stringify({ notes: window._reader.notes, general: window._reader.general })); } catch (_) {}
+                _readerCount();
+            }
+            function _readerCount() {
+                const R = window._reader, n = Object.values(R.notes).filter(x => (x.text || '').trim()).length + (R.general.trim() ? 1 : 0);
+                const b = document.getElementById('readerSend');
+                if (b) { b.textContent = n ? '✏️ Send ' + n + ' note' + (n === 1 ? '' : 's') + ' to the refiner' : '✏️ Send notes to the refiner'; b.disabled = !n || !!R.busy; b.style.opacity = b.disabled ? '0.5' : '1'; }
+            }
+            function openScriptReader() {
+                if (!(window.currentScript || '').trim()) { alert('Open or create a script first.'); return; }
+                const R = window._reader;
+                try { const saved = JSON.parse(localStorage.getItem(_readerKey()) || '{}'); R.notes = saved.notes || {}; R.general = saved.general || ''; } catch (_) { R.notes = {}; R.general = ''; }
+                try { R.size = +localStorage.getItem('scriptcraft_reader_size') || 19; } catch (_) {}
+                R.changed = new Set();
+                let box = document.getElementById('scriptReader');
+                if (!box) {
+                    box = document.createElement('div');
+                    box.id = 'scriptReader';
+                    box.style.cssText = 'position:fixed; inset:0; z-index:10200; background:#ffffff; color:#1f2328; display:flex; flex-direction:column; font-family:Georgia, "Iowan Old Style", "Times New Roman", serif;';
+                    document.body.appendChild(box);
+                    document.addEventListener('keydown', e => { if (e.key === 'Escape' && document.getElementById('scriptReader') && document.getElementById('scriptReader').style.display !== 'none' && !/TEXTAREA|INPUT/.test((e.target || {}).tagName || '')) closeScriptReader(); });
+                }
+                box.style.display = 'flex';
+                document.body.style.overflow = 'hidden';
+                _readerRender();
+            }
+            function closeScriptReader() {
+                const box = document.getElementById('scriptReader');
+                if (box) box.style.display = 'none';
+                document.body.style.overflow = '';
+            }
+            function _readerRender() {
+                const R = window._reader, box = document.getElementById('scriptReader');
+                if (!box) return;
+                const blocks = _readerBlocks(), ui = 'font-family:-apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif;';
+                const btn = 'border:1px solid #d0d7de; background:#f6f8fa; color:#1f2328; border-radius:6px; padding:5px 11px; font-size:13px; cursor:pointer;' + ui;
+                const words = blocks.join(' ').split(/\s+/).filter(Boolean).length;
+                let rows = '';
+                blocks.forEach((b, i) => {
+                    const lines = b.split('\n'), first = lines[0].trim();
+                    const head = /^(#{1,4}\s|Heading\s*:|Chapter\s+\d+|FINAL HOOK\s*:?$|HOOK\s*:?$)/i.test(first) && b.length < 160;
+                    const html = lines.map(l => {
+                        const m = /^\s*(Host|Guest|Narrator|Voice ?\d*)\s*:\s*(.*)$/i.exec(l);
+                        let t = _readerEsc(m ? m[2] : l.replace(/^#{1,4}\s+/, '').replace(/^Heading\s*:\s*/i, ''));
+                        t = t.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+                        return (m ? '<span style="' + ui + 'font-size:11px; letter-spacing:0.08em; text-transform:uppercase; color:#8c959f; margin-right:8px;">' + _readerEsc(m[1]) + '</span>' : '') + t;
+                    }).join('<br>');
+                    const note = R.notes[b], has = !!note, mark = R.changed.has(b);
+                    rows += '<div class="rd-row" data-i="' + i + '" style="display:grid; grid-template-columns:minmax(0, 760px) 360px; gap:36px; align-items:start; padding:2px 0;">'
+                        + '<div class="rd-p" data-i="' + i + '" title="Click to write a note on this passage. Mark some words first to point at them." onclick="_readerNote(' + i + ')" style="cursor:text; padding:7px 14px; border-left:3px solid ' + (has ? '#bf8700' : mark ? '#2da44e' : 'transparent') + '; background:' + (has ? '#fff8c5' : mark ? '#e6ffec' : 'transparent') + '; border-radius:3px; '
+                        + (head ? 'font-size:1.28em; font-weight:700; margin-top:22px; ' + ui : 'margin:0;') + '">' + html + '</div>'
+                        + '<div class="rd-n" data-i="' + i + '" style="' + ui + '">' + (has ? _readerNoteHtml(i, note) : '') + '</div></div>';
+                });
+                box.innerHTML = '<div style="' + ui + 'display:flex; gap:10px; align-items:center; padding:10px 22px; border-bottom:1px solid #d8dee4; background:#f6f8fa; flex-wrap:wrap;">'
+                    + '<strong style="font-size:15px; flex:1; min-width:200px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">📖 ' + _readerEsc(window.currentScriptTitle || 'Script') + '</strong>'
+                    + '<span style="color:#57606a; font-size:13px;">' + words.toLocaleString() + ' words · about ' + Math.max(1, Math.round(words / 175)) + ' min spoken</span>'
+                    + '<button type="button" style="' + btn + '" title="Smaller text" onclick="_readerSize(-1)">A−</button><button type="button" style="' + btn + '" title="Larger text" onclick="_readerSize(1)">A+</button>'
+                    + '<select id="readerModel" style="' + btn + 'width:auto; flex:none;" title="Who applies the notes"><option value="claude">Claude</option><option value="grok">Grok</option></select>'
+                    + '<button type="button" id="readerSend" style="' + btn + 'background:#1f883d; border-color:#1f883d; color:#fff; font-weight:600;" onclick="_readerSend()"></button>'
+                    + '<button type="button" style="' + btn + '" title="Back to the app (Esc). Your notes are kept." onclick="closeScriptReader()">✕ Close</button></div>'
+                    + '<div id="readerStatus" style="' + ui + 'display:none; padding:8px 22px; font-size:13px; border-bottom:1px solid #d8dee4;"></div>'
+                    + '<div id="readerScroll" style="flex:1; overflow:auto; padding:34px 22px 120px;"><div style="max-width:1160px; margin:0 auto; font-size:' + R.size + 'px; line-height:1.72;">'
+                    + '<div style="display:grid; grid-template-columns:minmax(0, 760px) 360px; gap:36px; margin-bottom:18px;"><div style="' + ui + 'color:#57606a; font-size:13px; padding:0 14px;">Click a passage to write a note beside it. To point at exact words, mark them first, then click. Send gives every note to the refiner at once; nothing changes until then.</div>'
+                    + '<div style="' + ui + '"><div style="font-size:11px; letter-spacing:0.08em; text-transform:uppercase; color:#8c959f; margin-bottom:4px;">Note for the whole script</div>'
+                    + '<textarea id="readerGeneral" rows="2" placeholder="For example: shorter sentences everywhere" oninput="window._reader.general = this.value; _readerKeep()" style="width:100%; box-sizing:border-box; border:1px solid #d0d7de; border-radius:6px; padding:7px 9px; font-size:13px; resize:vertical; background:#ffffff; color:#1f2328;' + ui + '">' + _readerEsc(R.general) + '</textarea></div></div>'
+                    + rows + '</div></div>';
+                _readerCount();
+            }
+            function _readerNoteHtml(i, note) {
+                return '<div style="border:1px solid #d4a72c; background:#fffdf0; border-radius:8px; padding:8px 9px;">'
+                    + (note.quote ? '<div style="font-size:12px; color:#7d4e00; margin-bottom:5px; border-left:2px solid #d4a72c; padding-left:7px;">“' + _readerEsc(note.quote) + '”</div>' : '')
+                    + '<textarea rows="3" placeholder="What should change here?" oninput="_readerType(' + i + ', this.value)" style="width:100%; box-sizing:border-box; border:1px solid #d0d7de; border-radius:6px; padding:6px 8px; font-size:13px; resize:vertical; font-family:inherit; background:#ffffff; color:#1f2328;">' + _readerEsc(note.text || '') + '</textarea>'
+                    + '<div style="text-align:right; margin-top:4px;"><a href="#" style="font-size:12px; color:#cf222e; text-decoration:none;" onclick="_readerDrop(' + i + '); return false;">Remove note</a></div></div>';
+            }
+            function _readerNote(i) {
+                const R = window._reader, b = _readerBlocks()[i];
+                if (b === undefined) return;
+                const sel = window.getSelection ? window.getSelection() : null;
+                let quote = '';
+                const p = document.querySelector('#scriptReader .rd-p[data-i="' + i + '"]');
+                if (sel && !sel.isCollapsed && p && p.contains(sel.anchorNode) && p.contains(sel.focusNode)) quote = String(sel).replace(/\s+/g, ' ').trim().slice(0, 300);
+                if (R.notes[b] && !quote) { const t = document.querySelector('#scriptReader .rd-n[data-i="' + i + '"] textarea'); if (t) t.focus(); return; }
+                R.notes[b] = { text: (R.notes[b] || {}).text || '', quote: quote || (R.notes[b] || {}).quote || '' };
+                const at = document.getElementById('readerScroll').scrollTop;
+                _readerKeep(); _readerRender();
+                document.getElementById('readerScroll').scrollTop = at;
+                const ta = document.querySelector('#scriptReader .rd-n[data-i="' + i + '"] textarea');
+                if (ta) ta.focus();
+            }
+            function _readerType(i, v) { const b = _readerBlocks()[i]; if (b !== undefined && window._reader.notes[b]) { window._reader.notes[b].text = v; _readerKeep(); } }
+            function _readerDrop(i) {
+                const b = _readerBlocks()[i], at = document.getElementById('readerScroll').scrollTop;
+                delete window._reader.notes[b];
+                _readerKeep(); _readerRender();
+                document.getElementById('readerScroll').scrollTop = at;
+            }
+            function _readerSize(d) {
+                const R = window._reader, at = document.getElementById('readerScroll').scrollTop;
+                R.size = Math.max(14, Math.min(30, R.size + d));
+                try { localStorage.setItem('scriptcraft_reader_size', String(R.size)); } catch (_) {}
+                _readerRender();
+                document.getElementById('readerScroll').scrollTop = at;
+            }
+            // The notes as one instruction for Refine with AI: each with its passage, in the script's order.
+            function _readerInstructions() {
+                const R = window._reader, blocks = _readerBlocks(), out = [];
+                blocks.forEach(b => {
+                    const n = R.notes[b];
+                    if (!n || !(n.text || '').trim()) return;
+                    out.push('NOTE ' + (out.length + 1) + '. On this passage of the script:\n"""\n' + (b.length > 1200 ? b.slice(0, 1200) + ' …' : b) + '\n"""\n'
+                        + (n.quote ? 'About these words in it: "' + n.quote + '"\n' : '') + 'Change asked for: ' + n.text.trim());
+                });
+                if (!out.length && !R.general.trim()) return '';
+                return 'These are my notes from reading the script. Apply every one. Change only what a note asks for and leave every other line exactly as it is (the production blocks too).\n\n'
+                    + out.join('\n\n') + (R.general.trim() ? '\n\nNOTE FOR THE WHOLE SCRIPT: ' + R.general.trim() : '');
+            }
+            async function _readerSend() {
+                const R = window._reader, st = document.getElementById('readerStatus');
+                const say = (html, bg) => { st.style.display = 'block'; st.style.background = bg || '#ddf4ff'; st.innerHTML = html; };
+                const text = _readerInstructions();
+                if (!text) return;
+                const ta = document.getElementById('refineInstructions'), sel = document.getElementById('refineModel');
+                if (!ta) { say('❌ The script view is not on the page. Close the reader, open the script, and try again.', '#ffebe9'); return; }
+                const before = window.currentScript || '', old = new Set(_readerBlocks());
+                const who = document.getElementById('readerModel').value;
+                ta.value = text;
+                if (sel) sel.value = who;
+                R.busy = true; _readerCount();
+                const t0 = Date.now(), tick = setInterval(() => say('✏️ ' + (who === 'grok' ? 'Grok' : 'Claude') + ' is applying your notes… ' + Math.round((Date.now() - t0) / 1000) + ' s (a long script can take a minute or two)'), 1000);
+                try { await refineMainScript(); } catch (e) { console.error(e); }
+                clearInterval(tick);
+                R.busy = false;
+                const status = (document.getElementById('refineScriptStatus') || {}).innerHTML || '';
+                if ((window.currentScript || '') !== before) {
+                    R.changed = new Set(_readerBlocks().filter(b => !old.has(b)));
+                    R.notes = {}; R.general = '';
+                    ta.value = '';
+                    _readerKeep(); _readerRender();
+                    const st2 = document.getElementById('readerStatus');
+                    st2.style.display = 'block'; st2.style.background = '#dafbe1';
+                    st2.innerHTML = '✅ Notes applied: ' + R.changed.size + ' passage(s) changed, marked in green. <a href="#" onclick="_readerUndo(); return false;">Undo</a>';
+                    const first = document.querySelector('#scriptReader .rd-p[style*="#e6ffec"]');
+                    if (first) first.scrollIntoView({ block: 'center', behavior: 'smooth' });
+                } else {
+                    say(status || '❌ The script was not changed.', '#ffebe9');
+                    _readerCount();
+                }
+            }
+            function _readerUndo() {
+                try { revertPolishedScript(); } catch (e) { console.error(e); }
+                window._reader.changed = new Set();
+                setTimeout(_readerRender, 50);
+            }
+
             // ---- Edit the script by hand, then apply it or save it to the cloud ----
             // The editor holds the full text, production blocks included even
             // when the viewer hides them. "Save to cloud" adds a new version of
@@ -2541,7 +2708,7 @@
                     }
                     const live = run.state === 'running' || run.state === 'pick';
                     const shown = run.kind === 'ideas' ? R.ideasFg === run : R.fg === run;
-                    row.name.textContent = (run.kind === 'ideas' ? '💡 ' : '🎬 ') + run.label;
+                    row.name.textContent = (run.kind === 'ideas' ? '💡 ' : run.kind === 'video' ? '🎞️ ' : '🎬 ') + run.label;
                     row.name.title = run.label;
                     const secs = Math.floor(((live ? Date.now() : (run.t1 || (run.t1 = Date.now()))) - run.t0) / 1000);
                     const clock = Math.floor(secs / 60) + ':' + String(secs % 60).padStart(2, '0');
@@ -2558,6 +2725,7 @@
                     row.x.style.display = live ? 'none' : '';
                     let label = '', fn = null;
                     if (run.state === 'pick') { label = '🎯 Pick'; fn = () => window._runPick(run); }
+                    else if (run.kind === 'video') { if (window._runVideoCanShow(run)) { label = 'Show'; fn = () => window._runVideoShow(run); } }
                     else if (run.kind === 'ideas') { if (run.render && !shown) { label = 'Show'; fn = () => window._runShow(run); } }
                     else if (run.handle && (!shown || run.state === 'done')) { label = run.state === 'done' ? 'Open' : 'Show'; fn = () => window._runShow(run); }
                     row.act.style.display = label ? '' : 'none';
@@ -2604,6 +2772,46 @@
                 const known = new Set(((d && d.ideas) || []).concat((d && d.scripts) || []).map(j => j.id));
                 _runsSeen(ids => ids.filter(x => known.has(x)));
             };
+            // 🧵 Explainer jobs of every video (renders, b-roll, revises: going, waiting, just finished) are in
+            // the Runs list too, so a job on another video is still in view (user, 2026-12-17: "multi-agent").
+            window._runVideoCanShow = function (run) {
+                try { const src = _elSource(); return !src.empty && src.title === run.title; } catch (_) { return false; }
+            };
+            window._runVideoShow = async function (run) {
+                try { await openExplainerModal(); if (_xv.pid !== run.pid) { const sel = document.getElementById('xvProject'); if (sel) sel.value = run.pid; await xvPickProject(run.pid); } } catch (e) { console.error(e); }
+            };
+            window._runsVideos = async function () {
+                let d;
+                try { d = await (await fetch('/api/runs')).json(); } catch (_) { return; }
+                const R = window._runs, gone = window._runsVideoGone || (window._runsVideoGone = new Set());
+                ((d && d.explainer) || []).forEach(j => {
+                    if (!j.id || gone.has(j.id)) return;
+                    let run = R.list.find(r => r.kind === 'video' && r.id === j.id);
+                    const live = j.status === 'running' || j.status === 'queued';
+                    if (!run) {
+                        if (!live) return;
+                        run = { kind: 'video', id: j.id, label: '', state: 'running', text: '', pct: null, events: [], t0: Date.now(), handle: null, choose: null, render: null };
+                        R.list.push(run);
+                    }
+                    run.label = j.label + (j.title ? ' · ' + j.title : '');
+                    run.pid = j.pid; run.title = j.title; run.lane = j.lane;
+                    if (j.started) run.t0 = j.started * 1000;
+                    run.state = live ? 'running' : j.status === 'done' ? 'done' : 'error';
+                    run.pct = j.status === 'running' ? (j.progress || 0) * 100 : null;
+                    run.text = j.status === 'queued' ? 'Waiting for its turn' : j.status === 'cancelled' ? 'Stopped' : j.status === 'error' ? (j.error || 'Failed') : (j.message || '');
+                });
+                window._runsRender();
+            };
+            (function () {
+                const drop = window._runDrop;
+                window._runDrop = function (run) { if (run.kind === 'video') (window._runsVideoGone || (window._runsVideoGone = new Set())).add(run.id); return drop(run); };
+                let n = 0;
+                setInterval(() => {            // every 3 s while a video job is in the list, else every 15 s
+                    n++;
+                    if (document.hidden) return;
+                    if (window._runs.list.some(r => r.kind === 'video' && r.state === 'running') || n % 5 === 0) window._runsVideos();
+                }, 3000);
+            })();
             if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => window._runsFromServer());
             else setTimeout(() => window._runsFromServer(), 0);
 
@@ -5188,6 +5396,7 @@
                         <div id="xvStatus" style="flex:1; min-width:0; font-size:0.82em; color:#94a3b8; min-height:1.1em; max-height:9.5em; overflow-y:auto; overscroll-behavior:contain;"></div>
                         <button id="xvStopBtn" class="xv-btn small" onclick="xvCancel()" style="display:none;">⏹ Stop</button>
                     </div>
+                    <div id="xvJobs" style="display:none; margin-top:6px; border:1px solid #1e293b; border-radius:8px; overflow:hidden; font-size:0.8em;"></div>
                 </div>
             </div>
         </div>
@@ -8058,6 +8267,10 @@ Time management content here...`;
                   + '<button id="refineScriptBtn" class="script-hdr-btn" onclick="toggleRefinePanel()" '
                   + 'title="Give Claude or Grok a specific change (swap an example, add a more recent one from X, tighten a line) and get the updated script back.">'
                   + '<span>Refine with AI</span>'
+                  + '</button>'
+                  + '<button id="readerScriptBtn" class="script-hdr-btn" onclick="openScriptReader()" '
+                  + 'title="Read the script as a white, full-screen page, write notes beside any passage, and send them all to the refiner.">'
+                  + '<span>📖 Reader</span>'
                   + '</button>'
                   + '<button id="switchHookBtn" class="script-hdr-btn" onclick="openSwitchHook()" '
                   + 'title="Every hook written for this script is saved with it. Put another one in as the FINAL HOOK (the one it replaces stays saved), or have Claude write six more.">'
@@ -14539,11 +14752,60 @@ Thank you for watching!`;
             _xv.state = d;
             _xvRenderState(prev);
             const downloading = _xvClipWork(d.youtube);
-            const running = (d.job && d.job.status === 'running') || downloading;
+            const running = (d.job && d.job.status === 'running') || downloading || _xvJobsLive(d);
             if (running && !_xv.poll) _xv.poll = setInterval(xvRefresh, 2000);
             if (!running && _xv.poll) { clearInterval(_xv.poll); _xv.poll = null; }
             // A build just ended: its subscribe slide gets its voice now.
             if (prev && prev.job && prev.job.status === 'running' && !(d.job && d.job.status === 'running')) { _xvSubscribeMaybe(); _xvCredibilityMaybe(); }
+        }
+
+        // 🧵 Background jobs (user, 2026-12-17: "file long running tasks of the explainer into agent so I can work
+        // on multiple things as once e.g. render 4K, broll, style changes"). A render works from a frozen copy
+        // of the video in its own lane, b-roll has its own lane, and a task whose lane is busy waits its turn.
+        // Each has a row here with its bar and a Stop; the video stays free to edit while they go.
+        function _xvJobsLive(s) { return ((s || {}).jobs || []).some(j => j.status === 'running' || j.status === 'queued'); }
+        function _xvJobIcon(j) { return /^render/.test(j.kind) ? '🎞️' : j.kind === 'broll' ? '🎥' : j.kind === 'revise' ? '✏️' : '🧵'; }
+        function _xvRenderJobs(prev) {
+            const s = _xv.state || {}, box = document.getElementById('xvJobs');
+            if (!box) return;
+            _xv.jobsHidden = _xv.jobsHidden || new Set();
+            const was = new Map((((prev || {}).jobs) || []).map(j => [j.id, j]));
+            (s.jobs || []).forEach(j => {             // a background job just ended: say so, and hand over what it made
+                const p = was.get(j.id);
+                if (!p || p.status !== 'running' || j.status === 'running') return;
+                if (j.status === 'done') {
+                    _elLog('✅ Explainer: ' + j.label + ': ' + (j.message || 'done'), 'success');
+                    if (!(s.job && s.job.status === 'running')) _xvStatus('✅ ' + _xvEsc(j.label) + ': ' + _xvEsc(j.message || 'Done') + (j.elapsed ? ' (' + _xvFmt(j.elapsed) + ')' : ''), '#34d399');
+                    if (j.kind === 'render-slide') _xvClipDone(j.result);
+                } else if (j.status === 'error') {
+                    _elLog('❌ Explainer ' + j.label + ' failed: ' + (j.error || ''), 'error');
+                    if (!(s.job && s.job.status === 'running')) _xvStatus('❌ ' + _xvEsc(j.label) + ': ' + _xvEsc(j.error || 'Failed'), '#f87171');
+                }
+            });
+            const rows = (s.jobs || []).filter(j => !_xv.jobsHidden.has(j.id));
+            box.style.display = rows.length ? 'block' : 'none';
+            box.innerHTML = rows.map(j => {
+                const live = j.status === 'running', wait = j.status === 'queued';
+                const secs = live && j.started ? Math.round(Date.now() / 1000 - j.started) : (j.elapsed || 0);
+                const mark = live ? '⏳' : wait ? '🕓' : j.status === 'done' ? '✅' : j.status === 'cancelled' ? '⏹' : '❌';
+                const text = wait ? 'Waiting for its turn' : j.status === 'error' ? (j.error || 'Failed') : (j.message || '');
+                return '<div style="padding:5px 9px; border-top:1px solid #1e293b; display:flex; gap:8px; align-items:center;">'
+                    + '<span style="white-space:nowrap; color:#e2e8f0;">' + _xvJobIcon(j) + ' ' + _xvEsc(j.label) + '</span>'
+                    + '<span style="flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:' + (j.status === 'error' ? '#f87171' : '#94a3b8') + ';" title="' + _xvEsc(text) + '">'
+                    + mark + ' ' + _xvEsc(text) + (secs ? ' <span style="color:#64748b;">(' + _xvFmt(secs) + ')</span>' : '') + '</span>'
+                    + (live ? '<span style="width:90px; height:5px; background:#1e293b; border-radius:3px; overflow:hidden;"><span style="display:block; height:100%; width:' + Math.round((j.progress || 0) * 100) + '%; background:linear-gradient(90deg,#f59e0b,#8b5cf6);"></span></span>'
+                             + '<span style="color:#94a3b8; width:34px; text-align:right;">' + Math.round((j.progress || 0) * 100) + '%</span>' : '')
+                    + (live || wait ? '<button class="xv-btn small" data-id="' + _xvEsc(j.id) + '" data-lane="' + _xvEsc(j.lane) + '" data-wait="' + (wait ? 1 : 0) + '" onclick="xvJobStop(this)">' + (wait ? '✕ Remove' : '⏹ Stop') + '</button>'
+                                    : '<button class="xv-btn small" data-id="' + _xvEsc(j.id) + '" title="Take this finished job off the list" onclick="_xv.jobsHidden.add(this.dataset.id); _xvRenderJobs(_xv.state)">✕</button>')
+                    + '</div>';
+            }).join('');
+            if (box.firstElementChild) box.firstElementChild.style.borderTop = 'none';
+        }
+        async function xvJobStop(btn) {
+            const body = btn.dataset.wait === '1' ? { job: btn.dataset.id, lane: btn.dataset.lane } : { lane: btn.dataset.lane };
+            btn.disabled = true;
+            await _xvPost(_xvApi('/cancel'), body);
+            setTimeout(xvRefresh, 600);
         }
 
         function _xvRenderState(prev) {
@@ -14556,7 +14818,8 @@ Thank you for watching!`;
             // started. (The look test once started a job without this, so the page
             // showed it running forever and the Clips buttons stayed greyed out.)
             const fetching = _xvClipWork(s.youtube);
-            if ((running || fetching) && _xv.pid && !_xv.poll) _xv.poll = setInterval(xvRefresh, 2000);
+            if ((running || fetching || _xvJobsLive(s)) && _xv.pid && !_xv.poll) _xv.poll = setInterval(xvRefresh, 2000);
+            _xvRenderJobs(prev);
             const cost = (s.usage || {}).cost;
             document.getElementById('xvCost').textContent = cost ? 'Claude so far: $' + cost.toFixed(2) : '';
             const opt = document.querySelector('#xvProject option[value="' + CSS.escape(s.id) + '"]');
@@ -18930,7 +19193,8 @@ Thank you for watching!`;
             xvPause();
             const d = await _xvPost(_xvApi('/render'), { kind: kind, start: _xv.t, seconds: seconds });
             if (!d.success) { _xvStatus('❌ ' + _xvEsc(d.error || 'Could not start the render.'), '#f87171'); return; }
-            _elLog('🎞️ Explainer ' + (kind === 'sample' ? seconds + ' s sample clip from ' + _xvFmt(_xv.t) : kind === 'review' ? '1080p review cut' : '4K final') + ' rendering (version ' + s.current + ')');
+            _elLog('🎞️ Explainer ' + (kind === 'sample' ? seconds + ' s sample clip from ' + _xvFmt(_xv.t) : kind === 'review' ? '1080p review cut' : '4K final') + (d.queued ? ' waits for the render before it' : ' rendering') + ' (version ' + s.current + ')');
+            _xvStatus((d.queued ? '🕓 That render waits for the one before it. ' : '🎞️ Rendering in the background from the video as it is now. ') + 'You can keep working on the video; the job is in the list below.', '#93c5fd');
             await xvRefresh();
         }
         // ⬇️ Clip (user, 2026-12-03): any slide as its own video clip, with everything on it (its

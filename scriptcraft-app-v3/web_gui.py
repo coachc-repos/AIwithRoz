@@ -9508,7 +9508,11 @@ def api_runs():
                 "seconds": int(now - st.started), **({} if st.done else st.clock_fields()),
                 "ok": bool((st.result or {}).get("success")) if st.done else None}
                for k, st in list(progress_streams.items()) if now - st.started < 6 * 3600]
-    return jsonify({"success": True, "ideas": ideas, "scripts": scripts})
+    try:        # 🧵 every video's explainer jobs (going, waiting, just finished)
+        videos = [{k: v for k, v in j.items() if k != "result"} for j in _xv.all_jobs()]
+    except Exception:  # noqa: BLE001 - the list is a convenience
+        videos = []
+    return jsonify({"success": True, "ideas": ideas, "scripts": scripts, "explainer": videos})
 
 
 @app.route("/api/progress/<session_id>/state")
@@ -12713,7 +12717,10 @@ def explainer_broll(pid):
     p = _xv_project((data.get("title") or "").strip(), pid)
     if p is None:
         return jsonify({"success": False, "error": "Project not found."}), 404
-    if _xv.job_status(pid).get("status") == "running":
+    peek = "upload" if up is not None else (data.get("action") or "").strip()
+    if _xv.job_running(pid, "broll"):
+        return jsonify({"success": False, "error": "B-roll backgrounds are being made. Wait for them, or stop that job."}), 409
+    if peek != "make" and _xv.job_status(pid).get("status") == "running":       # (making b-roll goes beside an edit: 🧵 its own lane)
         return jsonify({"success": False, "error": "Wait for the running job to finish."}), 409
     try:
         comp = p.compile()
@@ -12792,8 +12799,8 @@ def explainer_broll(pid):
                 n = len(res.get("made") or [])
                 return {"message": f"🎥 {n} b-roll background(s) made" + (f", {len(res['failed'])} not made" if res.get("failed") else ""), **res}
 
-            if not _xv.start_job(p, "broll", job, _xv_log):
-                return jsonify({"success": False, "error": "Something is already running for this video."}), 409
+            if not _xv.start_job(p, "broll", job, _xv_log, lane="broll", label=f"B-roll for {len(ids)} scene(s)"):
+                return jsonify({"success": False, "error": "B-roll backgrounds are already being made for this video."}), 409
             _xv_log(f"🎥 B-roll: making {len(ids)} background(s) with Grok ({', '.join(ids)})")
         else:
             return jsonify({"success": False, "error": "Unknown action."}), 400
@@ -12857,7 +12864,7 @@ def _xv_state(p) -> dict:
         "logos": {k: {**{x: v.get(x) for x in ("name", "kind", "aspect", "recolored", "recolor", "source", "updated")},
                       "path": f"logos/{v.get('file')}"}
                   for k, v in (d.get("logos") or {}).items()},
-        "job": _xv.job_status(p.id), "chrome": bool(_xv.find_chrome()), "model": _xv.MODEL_LABEL,
+        "job": _xv.job_status(p.id), "jobs": _xv.jobs_of(p.id), "chrome": bool(_xv.find_chrome()), "model": _xv.MODEL_LABEL,
         "span": d.get("span"), "host": None,
         "visual_style": _xv.visual_style_key(None, d.get("visual_style")),
         "film_look": _xv.film_look_key(None, d.get("film_look")),
@@ -15608,8 +15615,13 @@ def explainer_revise(pid):
             __import__("explainer_reread").rebuilt(proj, out["changed"])
         return {"message": " ".join(msgs), **out}
 
-    if not _xv.start_job(p, "revise", job, _xv_log):
+    started = _xv.start_job(p, "revise", job, _xv_log, queue=True,
+                            label=("Style change" if data.get("agents") else "Revise") + (f": {len(ids)} scene(s)" if ids else ""))
+    if not started:
         return jsonify({"success": False, "error": "Something is already running for this video."}), 409
+    if started == "queued":
+        _xv_log(f"🧵 Revise waits for the running job, then starts by itself ({scope}{', ' + ', '.join(ids[:10]) if ids else ''})")
+        return jsonify({"success": True, "queued": True, **_xv_state(p)})
     logger.info(f"✏️ Explainer revise ({scope}{', ' + ', '.join(ids[:10]) if ids else ''}): {feedback[:200]!r}")
     return jsonify({"success": True, **_xv_state(p)})
 
@@ -15817,6 +15829,8 @@ def explainer_script(pid):
         except RuntimeError as e:
             raise RuntimeError(_redact_secret(str(e), key))
 
+    if _xv.job_running(p.id, "render"):
+        return jsonify({"success": False, "error": "A render is using the narration. Read the words again when it has finished."}), 409
     if not _xv.start_job(p, "reread", job, _xv_log):
         return jsonify({"success": False, "error": "Something is already running for this video."}), 409
     logger.info(f"📜 Explainer script change on {sid}: {plan['text'][:120]!r} → {plan['new'][:120]!r}")
@@ -16037,14 +16051,29 @@ def explainer_render(pid):
     except (TypeError, ValueError):
         start, seconds = 0.0, 30.0
 
-    def job(proj, cancel, status):
-        if kind == "slide":
-            return _xv.render(proj, kind, cancel, status, _xv_log, slide=slide, fmt=fmt, scale=scale)
-        return _xv.render(proj, kind, cancel, status, _xv_log, start=start, seconds=min(180.0, seconds))
+    # 🧵 A render has its own lane and reads a frozen copy of the video (user, 2026-12-17: "file long running
+    # tasks ... into agent so I can work on multiple things as once e.g. render 4K"): the video can be
+    # edited, revised and rendered again while it goes. A second render waits its turn.
+    try:
+        frozen = _xv.FrozenProject(p)
+    except Exception as e:  # noqa: BLE001
+        return jsonify({"success": False, "error": f"The video could not be read for the render: {e}"}), 400
 
-    if not _xv.start_job(p, f"render-{kind}", job, _xv_log):
-        return jsonify({"success": False, "error": "Something is already running for this video."}), 409
-    return jsonify({"success": True, **_xv_state(p)})
+    def job(proj, cancel, status):
+        try:
+            with _xv.render_turn(cancel, status):
+                if kind == "slide":
+                    return _xv.render(frozen, kind, cancel, status, _xv_log, slide=slide, fmt=fmt, scale=scale)
+                return _xv.render(frozen, kind, cancel, status, _xv_log, start=start, seconds=min(180.0, seconds))
+        finally:
+            frozen.close()
+
+    what = {"sample": "Sample clip", "review": "1080p review", "final": "4K render", "slide": f"Clip of {slide}"}[kind]
+    started = _xv.start_job(p, f"render-{kind}", job, _xv_log, lane="render", queue=True,
+                            label=f"{what} of v{p.data.get('current')}")
+    if started == "queued":
+        _xv_log(f"🧵 {what} of version {p.data.get('current')} waits for the render before it")
+    return jsonify({"success": True, "queued": started == "queued", **_xv_state(p)})
 
 
 @app.route("/api/explainer/<pid>/shorts", methods=["POST"])
@@ -17221,7 +17250,12 @@ def explainer_cancel(pid):
     p = _xv_project((data.get("title") or "").strip(), pid)
     if p is None:
         return jsonify({"success": False, "error": "Project not found."}), 404
-    return jsonify({"success": _xv.cancel_job(p.id)})
+    lane = str(data.get("lane") or "")
+    if lane not in _xv.JOB_LANES:
+        return jsonify({"success": False, "error": "Unknown job."}), 400
+    if data.get("job") and _xv.drop_queued(p.id, str(data.get("job"))):        # a task that was still waiting
+        return jsonify({"success": True, **_xv_state(p)})
+    return jsonify({"success": _xv.cancel_job(p.id, lane)})
 
 
 @app.route("/api/grok/test-video", methods=["POST"])

@@ -61,6 +61,13 @@ assert html.count(ico.uri("laptop")) == 2, "the same glass icon in a 2D scene an
 assert ico.uri("chair") in html and ico.uri("coins", "#ff8800") in html and ico.empty_uri() in html
 assert "example.com" not in html
 assert f'kind-scene style-cartoon' in html and 'data-toon="girl" data-pose="cheer" data-mood="happy"' in html
+# 🎭 The place: named on the section, else picked from the scene's words (user, 2026-12-17: backgrounds and depth).
+sec_b = re.search(r'<section[^>]*id="' + idb + r'"[^>]*>', html).group(0)
+assert re.search(r'data-set="(%s)"' % "|".join(tn.SETS), sec_b), sec_b
+assert tn.pick_set("my mom asked about it at christmas") == "home" and tn.pick_set("gpus in a data center") == "servers" and tn.pick_set("") == "office"
+rt = (ROOT / "static/explainer/runtime.js").read_text()
+assert all((name + ": function (st)") in rt for name in tn.SETS), "every place has a drawing"
+assert all(name in src_rule for name in tn.SETS) if (src_rule := Path(xv.__file__).read_text()) else False, "the writer is told every place"
 girl = re.search(r'<svg[^>]*data-toon="girl"[^>]*>', html).group(0)
 assert 'data-enter="left"' in girl and 'data-say-r="0.000"' in girl and "data-anim" not in girl, girl
 assert 'data-toon="woman" data-pose="stand" data-mood="neutral"' in html, "unknown words fall back"
@@ -87,9 +94,16 @@ async def look():
         for at in (t, t + 0.21, t, meta[idb]["t0"] + 0.3):
             await ch.evaluate(f"window.__seek({at:.3f})")
             out.append(await ch.evaluate(probe))
-        return out
+        sets = await ch.evaluate("(function(){var s=document.querySelector('section.style-cartoon .scene');var q=function(c){return s.querySelectorAll(c).length};"
+                                 "var b=s.querySelector('svg.ts-back');return JSON.stringify([q('svg.ts-back'),q('svg.ts-fore'),q('svg.ts-light'),b?b.querySelectorAll('g[transform]').length:0,"
+                                 "b?b.querySelectorAll('*').length:0,s.firstElementChild===b])})()")
+        return out + [sets]
 
-one, moved, two, early = asyncio.run(look())
+*frames, sets = asyncio.run(look())
+one, moved, two, early = frames
+n_back, n_fore, n_light, n_moving, n_shapes, first = json.loads(sets)
+assert (n_back, n_fore, n_light) == (1, 1, 1) and first, "the place: layers behind the people, a close layer and light in front"
+assert n_moving >= 2 and n_shapes > 150, ("the layers slide against each other; the place is drawn in detail", n_moving, n_shapes)
 assert one == two, "a frame is a pure function of the time"
 rows, later, first = json.loads(one), json.loads(moved), json.loads(early)
 assert len(rows) == 2 and all(r and r[0] == "0 0 240 400" and r[1] >= 12 for r in rows), rows

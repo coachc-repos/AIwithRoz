@@ -2469,7 +2469,7 @@ def _():
     def wait(c, pid):
         for _ in range(4000):
             s = c.get(f"/api/explainer/{pid}?title=Talk").get_json()
-            if (s.get("job") or {}).get("status") != "running":
+            if (s.get("job") or {}).get("status") != "running" and not any(j.get("status") in ("running", "queued") for j in s.get("jobs") or []):     # (a render has its own lane)
                 return s
             _thr.Event().wait(0.05)
         raise AssertionError("explainer job never finished")
@@ -2763,7 +2763,7 @@ def _():
     def wait(c, pid):
         for _ in range(3000):
             s = c.get(f"/api/explainer/{pid}?title=Talk").get_json()
-            if (s.get("job") or {}).get("status") != "running":
+            if (s.get("job") or {}).get("status") != "running" and not any(j.get("status") in ("running", "queued") for j in s.get("jobs") or []):     # (a render has its own lane)
                 return s
             _thr.Event().wait(0.05)
         raise AssertionError("explainer job never finished")
@@ -3078,7 +3078,7 @@ def _():
     def wait(c, pid):
         for _ in range(4000):
             s = c.get(f"/api/explainer/{pid}?title=Talk").get_json()
-            if (s.get("job") or {}).get("status") != "running":
+            if (s.get("job") or {}).get("status") != "running" and not any(j.get("status") in ("running", "queued") for j in s.get("jobs") or []):     # (a render has its own lane)
                 return s
             _thr.Event().wait(0.05)
         raise AssertionError("explainer job never finished")
@@ -3450,7 +3450,7 @@ def _():
     def wait(c, pid):
         for _ in range(4000):
             s = c.get(f"/api/explainer/{pid}?title=Talk").get_json()
-            if (s.get("job") or {}).get("status") != "running":
+            if (s.get("job") or {}).get("status") != "running" and not any(j.get("status") in ("running", "queued") for j in s.get("jobs") or []):     # (a render has its own lane)
                 return s
             _thr.Event().wait(0.05)
         raise AssertionError("explainer job never finished")

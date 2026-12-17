@@ -2443,6 +2443,18 @@
         talk.style.display = 'none';
         return { eyes: eyes, mouth: mouthG, talk: talk, talkLip: talkLip, talkTongue: talkTongue, brows: browG, big: big };
     }
+    function toonInkFilter() {
+        if (!document.getElementById('toonInk')) {
+            var host = toonEl('svg', { width: 0, height: 0, style: 'position:absolute' }, document.body);
+            var f = toonEl('filter', { id: 'toonInk', x: '-12%', y: '-12%', width: '124%', height: '124%', 'color-interpolation-filters': 'sRGB' }, toonEl('defs', {}, host));
+            toonEl('feMorphology', { 'in': 'SourceAlpha', operator: 'dilate', radius: 2.3, result: 'fat' }, f);
+            toonEl('feFlood', { 'flood-color': '#070b16', result: 'ink' }, f);
+            toonEl('feComposite', { 'in': 'ink', in2: 'fat', operator: 'in', result: 'edge' }, f);
+            var m = toonEl('feMerge', {}, f);
+            toonEl('feMergeNode', { 'in': 'edge' }, m); toonEl('feMergeNode', { 'in': 'SourceGraphic' }, m);
+        }
+        return 'toonInk';
+    }
     function toonMount(svg, n) {
         if (svg.__toon !== undefined) return svg.__toon;
         svg.__toon = null;
@@ -2472,7 +2484,7 @@
             toonEl('rect', { x: cx - b.hw - 26, y: b.hip + drop + 12, width: 2 * b.hw + 52, height: 8, rx: 4, fill: '#46557a' }, flip);
             toonEl('path', { d: 'M' + (cx - b.hw - 12) + ' ' + (b.hip + drop + 20) + ' L' + (cx - b.hw - 20) + ' ' + (foot + 12) + ' M' + (cx + b.hw + 12) + ' ' + (b.hip + drop + 20) + ' L' + (cx + b.hw + 20) + ' ' + (foot + 12), fill: 'none', stroke: '#46557a', 'stroke-width': 9, 'stroke-linecap': 'round' }, flip);
         }
-        var body = toonEl('g', {}, flip);                                 // hops, sways, sits lower
+        var body = toonEl('g', { filter: 'url(#' + toonInkFilter() + ')' }, flip);     // hops, sways, sits lower; ✒️ one ink edge round the whole figure
         var hairBack = toonEl('g', {}, body);
         toonHair(who, false, hairBack, toonMix(hair, '#0c1526', 0.2), hairLite);
         var tails = [];
@@ -2632,7 +2644,427 @@
             m.face.mouth.style.display = saying ? 'none' : '';
         }
     }
+    // 🎭 Cartoon sets (user, 2026-12-17: "the cartoon style still needs a lot of work -- it isn't as rich ... with
+    // backgrounds and depth", with screenshots of staged rooms, a skyline through a window, lamps, light rays and
+    // small people far back; "have my own style spin to it ... I dont' want an exact copy cat"). A cartoon scene
+    // names a place (data-set on its section) and the page draws that place in layers, in the deck's own navy and
+    // gold: the view through the window, the back wall, the furniture, the floor the people stand on, things close
+    // to the camera (out of focus), then light: lamp glow, rays, dust, dark corners. The layers slide against each
+    // other as the camera drifts, lamps flicker, clouds move, lights blink. Our own look: a place at blue hour,
+    // lit by warm lamps, with thin light-ink edges and no black outline. Every frame is set from t alone.
+    var TS_FLOOR = 800, TS_NAVY = '#0c1526';
+    var TSC = { wall: '#1f2f52', wallTop: '#15213c', trim: '#2f4470', floor: '#2b3557', floorFar: '#1c2440', wood: '#46406a', woodLite: '#5a5484',
+                dark: '#111a30', glass: '#274172', gold: '#f5b83d', ink: '#f2f4f8', soft: '#33497a', softLite: '#415a92' };
+    var TS_OL = { stroke: '#f2f4f8', 'stroke-opacity': 0.24, 'stroke-width': 3, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' };
+    function tsMerge(a, b) { var o = {}, k; for (k in a) o[k] = a[k]; for (k in (b || {})) o[k] = b[k]; return o; }
+    // ✒️ The ink line (user, 2026-12-17, of the reference video: "this is the referenc model for my cartoon look
+    // and feel"): every solid thing in a place has a dark drawn edge, as a pen would leave. Soft light, tints
+    // and tiny details have none.
+    var TS_INK = '#070b16';
+    function tsInk(fill, o, big) {
+        if (!big || typeof fill !== 'string' || fill.charAt(0) !== '#' || (o && (o.stroke || o.style || (o.opacity !== undefined && o.opacity < 0.6)))) return o;
+        return tsMerge({ stroke: TS_INK, 'stroke-width': 3.6, 'stroke-linejoin': 'round', 'paint-order': 'stroke' }, o);
+    }
+    function tsR(p, x, y, w, h, fill, o) { return toonEl('rect', tsMerge({ x: x, y: y, width: w, height: h, fill: fill }, tsInk(fill, o, w * h > 1400 && w > 9 && h > 9)), p); }
+    function tsP(p, d, fill, o) { return toonEl('path', tsMerge({ d: d, fill: fill }, tsInk(fill, o, true)), p); }
+    function tsC(p, cx, cy, r, fill, o) { return toonEl('circle', tsMerge({ cx: cx, cy: cy, r: r, fill: fill }, tsInk(fill, o, r > 9)), p); }
+    function tsE(p, cx, cy, rx, ry, fill, o) { return toonEl('ellipse', tsMerge({ cx: cx, cy: cy, rx: rx, ry: ry, fill: fill }, tsInk(fill, o, rx > 12 && ry > 8)), p); }
+    function tsTint(c, k) { return toonMix(c, TS_NAVY, k === undefined ? 0.4 : k); }
+    function tsGrad(st, kind, attrs, stops) {
+        var id = 'tsg' + st.n + '_' + (st.gid++), el = toonEl(kind, tsMerge({ id: id }, attrs), st.defs);
+        stops.forEach(function (s) { toonEl('stop', { offset: s[0], 'stop-color': s[1], 'stop-opacity': s[2] === undefined ? 1 : s[2] }, el); });
+        return 'url(#' + id + ')';
+    }
+    function tsLayer(st, f, parent, rel) {             // a depth layer: f = 1 is where the people stand
+        var g = toonEl('g', {}, parent || st.back);
+        st.layers.push({ g: g, k: f - (rel === undefined ? 1 : rel) });
+        return g;
+    }
+    function tsSky(st, g, dusk) {
+        var top = dusk ? '#141d3d' : '#0a1222', mid = dusk ? toonMix('#a78bfa', TS_NAVY, 0.6) : '#1b2c4a';
+        var low = dusk ? toonMix('#f08fc0', '#33265a', 0.35) : '#2c4a86', rim = dusk ? toonMix('#f5b83d', '#f08fc0', 0.45) : '#4c79c9';
+        tsR(g, -300, -200, 2520, 1200, tsGrad(st, 'linearGradient', { x1: 0, y1: 0, x2: 0, y2: 1 }, [[0, top], [0.42, mid], [0.7, low], [0.86, rim]]));
+        for (var i = 0; i < 46; i++) {
+            var c = tsC(g, -200 + toonRand(i, 3.1) * 2320, -60 + toonRand(i, 5.7) * (dusk ? 330 : 520), 1.2 + toonRand(i, 8.3) * 1.8, '#f2f4f8', { opacity: 0.7 });
+            st.blink.push({ el: c, sp: 0.7 + toonRand(i, 1.9) * 1.6, ph: i * 2.3, lo: 0.25, hi: 0.9 });
+        }
+        var mx = 1380, my = 190;
+        tsC(g, mx, my, 150, tsGrad(st, 'radialGradient', {}, [[0, '#f2f4f8', 0.3], [1, '#f2f4f8', 0]]));
+        tsC(g, mx, my, 52, '#f6f1dc');
+        tsC(g, mx - 16, my - 12, 9, '#dcd6bd', { opacity: 0.7 }); tsC(g, mx + 14, my + 14, 13, '#dcd6bd', { opacity: 0.55 });
+        for (var k = 0; k < 4; k++) {                  // long flat clouds, stacked in two tones
+            var cg = toonEl('g', {}, g), cy = 150 + k * 105 + toonRand(k, 2.2) * 40, w = 260 + toonRand(k, 4.4) * 240;
+            tsE(cg, 0, 0, w, 22, dusk ? toonMix('#a78bfa', '#33265a', 0.3) : '#31497c', { opacity: 0.7 });
+            tsE(cg, w * 0.18, 13, w * 0.72, 15, dusk ? toonMix('#f08fc0', '#33265a', 0.2) : '#3f5c98', { opacity: 0.6 });
+            st.drift.push({ g: cg, x: -300 + toonRand(k, 9.9) * 2400, y: cy, v: 5 + toonRand(k, 6.1) * 7 });
+        }
+    }
+    function tsSkyline(st, g, base, seed, fill, lo, hi, lit) {
+        for (var x = -260, i = 0; x < 2200; i++) {
+            var w = 80 + toonRand(i, seed) * 110, h = lo + toonRand(i, seed + 3) * (hi - lo);
+            tsR(g, x, base - h, w, h + 400, fill);
+            if (toonRand(i, seed + 5) > 0.6) tsR(g, x + w * 0.3, base - h - 26, w * 0.4, 28, fill);
+            if (lit) for (var r = 0; r < Math.floor(h / 46); r++) for (var c = 0; c < Math.floor(w / 34); c++) {
+                var v = toonRand(i * 37 + r * 7 + c, seed + 9);
+                if (v < 0.36) continue;
+                var win = tsR(g, x + 12 + c * 34, base - h + 16 + r * 46, 16, 24, v > 0.86 ? '#f2f4f8' : '#f5b83d', { opacity: v > 0.86 ? 0.5 : 0.72, rx: 2 });
+                if (v > 0.93) st.blink.push({ el: win, sp: 0.35, ph: v * 40, lo: 0.08, hi: 0.72 });
+            }
+            x += w + 6 + toonRand(i, seed + 7) * 30;
+        }
+    }
+    // A window in the back wall: the view sits further away and slides behind the frame.
+    function tsWindow(st, wall, x, y, w, h, panes, view, curtains) {
+        var id = 'tsc' + st.n + '_' + (st.gid++), cp = toonEl('clipPath', { id: id }, st.defs);
+        tsR(cp, x, y, w, h, '#fff', { rx: 6 });
+        var hole = toonEl('g', { 'clip-path': 'url(#' + id + ')' }, wall), far = tsLayer(st, 0.3, hole, st.wallF);
+        view(far);
+        tsP(hole, 'M' + (x + w * 0.16) + ' ' + y + ' l' + (w * 0.13) + ' 0 l' + (-h * 0.42) + ' ' + h + ' l' + (-w * 0.13) + ' 0 Z M' + (x + w * 0.62) + ' ' + y + ' l' + (w * 0.05) + ' 0 l' + (-h * 0.42) + ' ' + h + ' l' + (-w * 0.05) + ' 0 Z', '#ffffff', { opacity: 0.07 });
+        tsR(wall, x, y, w, h, 'none', { stroke: '#3d5486', 'stroke-width': 16, rx: 6 });
+        tsR(wall, x, y, w, h, 'none', { stroke: '#f2f4f8', 'stroke-opacity': 0.22, 'stroke-width': 3, rx: 6 });
+        for (var i = 1; i < panes; i++) tsR(wall, x + w * i / panes - 5, y, 10, h, '#3d5486');
+        tsR(wall, x, y + h * 0.36, w, 8, '#3d5486');
+        tsR(wall, x - 26, y + h + 4, w + 52, 22, '#4a639a', { rx: 5 });
+        tsR(wall, x - 26, y + h + 4, w + 52, 5, '#f2f4f8', { opacity: 0.22, rx: 2 });
+        if (curtains) [-1, 1].forEach(function (s) {
+            var cx = s < 0 ? x - 46 : x + w + 46, cw = 110, col = tsTint(curtains, 0.42), g = toonEl('g', {}, wall);
+            tsP(g, 'M' + (cx - cw / 2) + ' ' + (y - 44) + ' L' + (cx + cw / 2) + ' ' + (y - 44) + ' Q' + (cx + cw / 2 - s * 22) + ' ' + (y + h * 0.5) + ' ' + (cx + cw / 2 + s * 6) + ' ' + (y + h + 70) + ' L' + (cx - cw / 2 + s * 6) + ' ' + (y + h + 70) + ' Q' + (cx - cw / 2 - s * 22) + ' ' + (y + h * 0.5) + ' ' + (cx - cw / 2) + ' ' + (y - 44) + ' Z', col);
+            for (var f = 0; f < 3; f++) tsP(g, 'M' + (cx - 30 + f * 30) + ' ' + (y - 40) + ' q' + (-s * 14) + ' ' + (h * 0.5) + ' ' + (s * 4) + ' ' + (h + 104), 'none', { stroke: toonMix(col, '#000814', 0.35), 'stroke-width': 7, opacity: 0.6 });
+        });
+        if (curtains) tsR(wall, x - 130, y - 58, w + 260, 14, '#5a5484', { rx: 7 });
+        // Its light on the floor.
+        tsP(st.floor, 'M' + (x + w * 0.1) + ' ' + TS_FLOOR + ' L' + (x + w * 0.9) + ' ' + TS_FLOOR + ' L' + (x + w * 1.25 + 260) + ' 1100 L' + (x - w * 0.05 + 260) + ' 1100 Z', '#8fb4ff', { opacity: 0.07 });
+    }
+    function tsRoom(st, opt) {                          // wall, floor and the join between them
+        opt = opt || {};
+        var wall = st.wall;
+        tsR(wall, -300, -200, 2520, TS_FLOOR + 200, tsGrad(st, 'linearGradient', { x1: 0, y1: 0, x2: 0, y2: 1 }, [[0, opt.wallTop || TSC.wallTop], [1, opt.wall || TSC.wall]]));
+        if (opt.panels !== false) {
+            for (var x = -200; x < 2200; x += 260) tsR(wall, x, 70, 220, TS_FLOOR - 260, 'none', { stroke: '#f2f4f8', 'stroke-opacity': 0.06, 'stroke-width': 3, rx: 8 });
+            tsR(wall, -300, TS_FLOOR - 150, 2520, 6, '#f2f4f8', { opacity: 0.07 });
+        }
+        var fl = st.floor;
+        tsR(fl, -300, TS_FLOOR, 2520, 400, tsGrad(st, 'linearGradient', { x1: 0, y1: 0, x2: 0, y2: 1 }, [[0, opt.floorFar || TSC.floorFar], [1, opt.floor || TSC.floor]]));
+        var vy = TS_FLOOR - 300;
+        for (var i = -16; i <= 16; i++) {
+            var xb = 960 + i * 200, xt = 960 + (xb - 960) * (TS_FLOOR - vy) / (1100 - vy);
+            tsP(fl, 'M' + xt.toFixed(1) + ' ' + TS_FLOOR + ' L' + xb + ' 1100', 'none', { stroke: '#0c1526', 'stroke-opacity': 0.42, 'stroke-width': 3 });
+        }
+        if (opt.tiles) for (var k = 1; k < 6; k++) { var yy = TS_FLOOR + k * k * 11 + 8; tsR(fl, -300, yy, 2520, 2.5, '#0c1526', { opacity: 0.42 }); }
+        tsR(fl, -300, TS_FLOOR - 24, 2520, 26, TSC.trim);
+        tsR(fl, -300, TS_FLOOR - 24, 2520, 4, '#f2f4f8', { opacity: 0.2 });
+        tsR(fl, -300, TS_FLOOR, 2520, 40, tsGrad(st, 'linearGradient', { x1: 0, y1: 0, x2: 0, y2: 1 }, [[0, '#060a14', 0.5], [1, '#060a14', 0]]));
+    }
+    function tsGlow(st, g, x, y, r, col, k) {
+        var c = tsC(g, x, y, r, tsGrad(st, 'radialGradient', {}, [[0, col, k], [0.45, col, k * 0.36], [1, col, 0]]), { style: 'mix-blend-mode:screen' });
+        st.flick.push({ el: c, ph: x * 0.013 });
+        return c;
+    }
+    function tsPool(st, x, rx) { tsE(st.floor, x, 930, rx, rx * 0.19, tsGrad(st, 'radialGradient', {}, [[0, '#f5b83d', 0.2], [1, '#f5b83d', 0]])); }
+    function tsPendant(st, g, x, len, glow) {
+        tsR(g, x - 2, -100, 4, len + 100, '#5a6c9a');
+        tsP(g, 'M' + (x - 26) + ' ' + len + ' L' + (x + 26) + ' ' + len + ' L' + (x + 62) + ' ' + (len + 44) + ' L' + (x - 62) + ' ' + (len + 44) + ' Z', '#f5b83d');
+        tsP(g, 'M' + x + ' ' + len + ' L' + (x + 26) + ' ' + len + ' L' + (x + 62) + ' ' + (len + 44) + ' L' + (x + 16) + ' ' + (len + 44) + ' Z', '#c98a1c', { opacity: 0.6 });
+        tsE(g, x, len + 46, 50, 9, '#fff3d0');
+        if (glow !== false) { tsGlow(st, st.glow, x, len + 60, 330, '#ffd27a', 0.5); tsPool(st, x, 360); }
+        st.rays.push(tsP(st.glow, 'M' + (x - 52) + ' ' + (len + 48) + ' L' + (x + 52) + ' ' + (len + 48) + ' L' + (x + 330) + ' 1000 L' + (x - 330) + ' 1000 Z',
+            tsGrad(st, 'linearGradient', { x1: 0, y1: 0, x2: 0, y2: 1 }, [[0, '#ffd27a', 0.2], [1, '#ffd27a', 0]]), { style: 'mix-blend-mode:screen' }));
+    }
+    function tsFloorLamp(st, g, x, base) {
+        tsR(g, x - 4, base - 330, 8, 330, '#6c7ca6'); tsE(g, x, base, 46, 10, '#6c7ca6');
+        tsP(g, 'M' + (x - 38) + ' ' + (base - 420) + ' L' + (x + 38) + ' ' + (base - 420) + ' L' + (x + 66) + ' ' + (base - 320) + ' L' + (x - 66) + ' ' + (base - 320) + ' Z', '#f5b83d');
+        tsP(g, 'M' + (x + 4) + ' ' + (base - 420) + ' L' + (x + 38) + ' ' + (base - 420) + ' L' + (x + 66) + ' ' + (base - 320) + ' L' + (x + 20) + ' ' + (base - 320) + ' Z', '#c98a1c', { opacity: 0.55 });
+        tsGlow(st, st.glow, x, base - 350, 380, '#ffd27a', 0.55); tsPool(st, x, 330);
+    }
+    function tsPlant(g, x, base, s, col) {
+        var leaf = tsTint(col || '#6bcb77', 0.28), dark = tsTint(col || '#6bcb77', 0.5), pot = tsTint('#f05252', 0.38);
+        [[-52, -150, -1], [-22, -220, -1], [8, -250, 1], [36, -200, 1], [60, -130, 1]].forEach(function (L, i) {
+            tsP(g, 'M' + x + ' ' + (base - 60 * s) + ' Q' + (x + L[0] * s * 0.2) + ' ' + (base + L[1] * s * 0.7) + ' ' + (x + L[0] * s) + ' ' + (base + L[1] * s) + ' Q' + (x + L[0] * s * 0.75 + L[2] * 16 * s) + ' ' + (base + L[1] * s * 0.5) + ' ' + x + ' ' + (base - 60 * s) + ' Z', i % 2 ? dark : leaf);
+        });
+        tsP(g, 'M' + (x - 44 * s) + ' ' + (base - 70 * s) + ' L' + (x + 44 * s) + ' ' + (base - 70 * s) + ' L' + (x + 34 * s) + ' ' + base + ' L' + (x - 34 * s) + ' ' + base + ' Z', pot);
+        tsP(g, 'M' + (x + 6 * s) + ' ' + (base - 70 * s) + ' L' + (x + 44 * s) + ' ' + (base - 70 * s) + ' L' + (x + 34 * s) + ' ' + base + ' L' + (x + 4 * s) + ' ' + base + ' Z', '#0c1526', { opacity: 0.25 });
+        tsR(g, x - 50 * s, base - 80 * s, 100 * s, 16 * s, toonMix(pot, '#ffffff', 0.12), { rx: 5 });
+    }
+    function tsShelf(g, x, y, w, seed) {
+        var cols = ['#f05252', '#4c8dff', '#f5b83d', '#5dbea3', '#a78bfa', '#f08fc0', '#6bcb77'];
+        for (var bx = x + 14, i = 0; bx < x + w - 40; i++) {
+            var bw = 20 + toonRand(i, seed) * 20, bh = 70 + toonRand(i, seed + 2) * 60, lean = toonRand(i, seed + 4) > 0.86;
+            if (toonRand(i, seed + 6) > 0.84) { bx += 40; continue; }
+            var c = tsTint(cols[Math.floor(toonRand(i, seed + 8) * cols.length)], 0.36);
+            var b = tsR(g, bx, y - bh, bw, bh, c, { rx: 3 });
+            if (lean) b.setAttribute('transform', 'rotate(-12 ' + bx + ' ' + y + ')');
+            tsR(g, bx + 4, y - bh + 12, bw - 8, 5, '#f2f4f8', { opacity: 0.3, transform: lean ? 'rotate(-12 ' + bx + ' ' + y + ')' : '' });
+            bx += bw + 3 + (lean ? 16 : 0);
+        }
+        tsR(g, x, y, w, 16, TSC.wood, { rx: 4 }); tsR(g, x, y, w, 4, '#f2f4f8', { opacity: 0.2 });
+        tsR(g, x + 24, y + 16, 10, 26, TSC.dark); tsR(g, x + w - 34, y + 16, 10, 26, TSC.dark);
+    }
+    function tsFrame(g, x, y, w, h, col) {
+        tsR(g, x, y, w, h, TSC.wood, { rx: 6 }); tsR(g, x + 12, y + 12, w - 24, h - 24, tsTint(col, 0.55));
+        tsP(g, 'M' + (x + 12) + ' ' + (y + h - 12) + ' l' + (w * 0.3) + ' ' + (-h * 0.4) + ' l' + (w * 0.2) + ' ' + (h * 0.22) + ' l' + (w * 0.14) + ' ' + (-h * 0.16) + ' L' + (x + w - 12) + ' ' + (y + h - 12) + ' Z', tsTint(col, 0.3));
+        tsC(g, x + w * 0.72, y + h * 0.32, h * 0.09, '#f5b83d', { opacity: 0.8 });
+    }
+    function tsMonitor(st, g, x, base, w, col, wave) {
+        var h = w * 0.6;
+        tsR(g, x - 8, base - 34, 16, 34, '#6c7ca6'); tsR(g, x - w * 0.22, base - 8, w * 0.44, 8, '#6c7ca6', { rx: 4 });
+        tsR(g, x - w / 2, base - 34 - h, w, h, '#0a101f', { rx: 8 });
+        tsR(g, x - w / 2 + 8, base - 26 - h, w - 16, h - 16, tsTint(col, 0.72), { rx: 4 });
+        var d = '', n = 9;
+        for (var i = 0; i <= n; i++) d += (i ? ' L' : 'M') + (x - w / 2 + 18 + (w - 36) * i / n).toFixed(1) + ' ' + (base - 34 - h / 2 + (toonRand(i, wave) - 0.5) * h * 0.5).toFixed(1);
+        tsP(g, d, 'none', { stroke: col, 'stroke-width': 4, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
+        st.blink.push({ el: tsGlow(st, st.glow, x, base - 34 - h / 2, w * 0.9, col, 0.22), sp: 0.9, ph: wave, lo: 0.75, hi: 1 });
+    }
+    function tsDesk(g, x, base, w, h) {
+        tsR(g, x + 16, base - h + 14, 14, h - 14, TSC.dark); tsR(g, x + w - 30, base - h + 14, 14, h - 14, TSC.dark);
+        tsR(g, x, base - h, w, 18, TSC.woodLite, { rx: 5 }); tsR(g, x, base - h, w, 4, '#f2f4f8', { opacity: 0.25, rx: 2 });
+        tsR(g, x + 8, base - h + 18, w - 16, 10, '#0c1526', { opacity: 0.35 });
+    }
+    function tsBench(g, x, base, w) {
+        [x + 26, x + w - 40].forEach(function (lx) { tsR(g, lx, base - 150, 14, 150, '#111a30'); });
+        for (var i = 0; i < 3; i++) tsR(g, x, base - 190 + i * 34, w, 22, tsTint('#f5b83d', 0.5 + i * 0.05), { rx: 6 });
+        tsR(g, x - 8, base - 84, w + 16, 24, tsTint('#f5b83d', 0.42), { rx: 7 });
+    }
+    function tsPost(st, g, x, base, h) {                // a street lamp
+        tsR(g, x - 7, base - h, 14, h, '#2b3a5e'); tsR(g, x - 18, base - 16, 36, 16, '#2b3a5e', { rx: 4 });
+        tsP(g, 'M' + x + ' ' + (base - h) + ' q0 -40 60 -40 l40 0', 'none', { stroke: '#2b3a5e', 'stroke-width': 12, 'stroke-linecap': 'round' });
+        tsP(g, 'M' + (x + 76) + ' ' + (base - h - 44) + ' l60 0 l-10 22 l-40 0 Z', '#f5b83d');
+        tsGlow(st, st.glow, x + 106, base - h - 16, 300, '#ffd27a', 0.5);
+        st.rays.push(tsP(st.glow, 'M' + (x + 82) + ' ' + (base - h - 22) + ' l48 0 L' + (x + 400) + ' ' + (base + 60) + ' L' + (x - 190) + ' ' + (base + 60) + ' Z',
+            tsGrad(st, 'linearGradient', { x1: 0, y1: 0, x2: 0, y2: 1 }, [[0, '#ffd27a', 0.22], [1, '#ffd27a', 0]]), { style: 'mix-blend-mode:screen' }));
+        tsE(st.floor, x + 106, base + 70, 330, 62, tsGrad(st, 'radialGradient', {}, [[0, '#f5b83d', 0.2], [1, '#f5b83d', 0]]));
+    }
+    function tsTree(g, x, base, s, col) {
+        tsP(g, 'M' + (x - 12 * s) + ' ' + base + ' L' + (x - 7 * s) + ' ' + (base - 170 * s) + ' L' + (x + 7 * s) + ' ' + (base - 170 * s) + ' L' + (x + 12 * s) + ' ' + base + ' Z', '#2a2f4d');
+        var a = tsTint(col, 0.45), b = tsTint(col, 0.6);
+        tsC(g, x, base - 250 * s, 110 * s, b); tsC(g, x - 70 * s, base - 200 * s, 74 * s, b); tsC(g, x + 76 * s, base - 196 * s, 70 * s, b);
+        tsC(g, x - 20 * s, base - 270 * s, 80 * s, a); tsC(g, x + 40 * s, base - 226 * s, 56 * s, a);
+    }
+    function tsFore(st, d, o) { return tsP(st.fore, d, '#070c18', tsMerge({ opacity: 0.94 }, o)); }
+
+    var TS_SETS = {
+        home: function (st) {
+            tsRoom(st);
+            tsWindow(st, st.wall, 210, 130, 640, 430, 2, function (far) { tsSky(st, far, false); tsSkyline(st, far, 640, 4.2, '#16223f', 120, 330, true); }, '#a78bfa');
+            tsFrame(st.wall, 1040, 170, 190, 150, '#5dbea3'); tsFrame(st.wall, 1270, 210, 130, 110, '#f08fc0');
+            tsShelf(st.wall, 1470, 330, 360, 7.7); tsShelf(st.wall, 1470, 500, 360, 3.3);
+            var m = st.mid;
+            tsE(st.floor, 960, 950, 700, 92, tsTint('#a78bfa', 0.62)); tsE(st.floor, 960, 950, 640, 78, 'none', { stroke: '#f2f4f8', 'stroke-opacity': 0.16, 'stroke-width': 4 });
+            // A sofa against the wall.
+            tsR(m, 930, 560, 600, 190, TSC.soft, { rx: 36 }); tsR(m, 930, 560, 600, 40, TSC.softLite, { rx: 20, opacity: 0.6 });
+            tsR(m, 900, 640, 90, 190, TSC.softLite, { rx: 30 }); tsR(m, 1470, 640, 90, 190, TSC.softLite, { rx: 30 });
+            tsR(m, 975, 700, 510, 110, '#3c5489', { rx: 26 }); tsR(m, 1228, 704, 4, 100, '#0c1526', { opacity: 0.3 });
+            tsR(m, 1000, 640, 120, 92, tsTint('#f5b83d', 0.3), { rx: 18, transform: 'rotate(-8 1060 690)' });
+            tsR(m, 950, 808, 20, 26, TSC.dark); tsR(m, 1490, 808, 20, 26, TSC.dark);
+            tsFloorLamp(st, m, 1660, 836); tsPlant(m, 130, 836, 1.5);
+            tsFore(st, 'M-80 1100 L-80 900 Q130 850 330 930 Q420 990 400 1100 Z');
+            tsFore(st, 'M1500 1100 L1520 1010 L2000 980 L2000 1100 Z');
+            tsFore(st, 'M1660 1000 q-50 -160 -130 -210 q120 30 150 190 Z M1700 990 q20 -190 120 -260 q-40 130 -80 262 Z');
+        },
+        kitchen: function (st) {
+            tsRoom(st, { panels: false, tiles: true });
+            for (var x = -260; x < 2200; x += 90) tsR(st.wall, x, 330, 2.5, 320, '#f2f4f8', { opacity: 0.07 });
+            for (var y = 330; y < 660; y += 64) tsR(st.wall, -300, y, 2520, 2.5, '#f2f4f8', { opacity: 0.07 });
+            tsWindow(st, st.wall, 700, 150, 520, 360, 2, function (far) { tsSky(st, far, true); tsSkyline(st, far, 560, 9.1, '#1c1d47', 80, 240, true); });
+            [[120, 440], [1340, 300]].forEach(function (c) {       // wall cabinets
+                tsR(st.wall, c[0], 90, c[1], 220, TSC.trim, { rx: 8 }); tsR(st.wall, c[0], 90, c[1], 6, '#f2f4f8', { opacity: 0.2 });
+                for (var i = 1; i < Math.round(c[1] / 150); i++) tsR(st.wall, c[0] + i * c[1] / Math.round(c[1] / 150) - 2, 100, 4, 200, '#0c1526', { opacity: 0.4 });
+                for (var j = 0; j < Math.round(c[1] / 150); j++) tsR(st.wall, c[0] + (j + 0.5) * c[1] / Math.round(c[1] / 150) - 16, 270, 32, 7, '#f5b83d', { rx: 3, opacity: 0.85 });
+            });
+            var m = st.mid;
+            tsR(m, 1680, 170, 300, 666, '#3c5489', { rx: 14 }); tsR(m, 1680, 440, 300, 6, '#0c1526', { opacity: 0.45 });   // fridge
+            tsR(m, 1706, 250, 12, 130, '#f2f4f8', { opacity: 0.5, rx: 6 }); tsR(m, 1706, 480, 12, 180, '#f2f4f8', { opacity: 0.5, rx: 6 });
+            tsR(m, -100, 620, 1740, 216, TSC.wood); tsR(m, -120, 596, 1780, 30, '#6a6596', { rx: 8 }); tsR(m, -120, 596, 1780, 6, '#f2f4f8', { opacity: 0.28 });
+            for (var d = 0; d < 7; d++) { tsR(m, -60 + d * 240, 650, 210, 160, TSC.woodLite, { rx: 8, opacity: 0.75 }); tsR(m, 20 + d * 240, 668, 50, 8, '#f5b83d', { rx: 4, opacity: 0.85 }); }
+            tsR(m, 330, 520, 90, 78, '#f05252', { rx: 14, opacity: 0.8 }); tsR(m, 356, 500, 38, 24, '#f2f4f8', { opacity: 0.6, rx: 6 });     // a pot
+            tsR(m, 480, 470, 60, 128, '#5dbea3', { rx: 12, opacity: 0.75 }); tsR(m, 1330, 540, 150, 58, '#f2f4f8', { rx: 10, opacity: 0.55 });
+            tsPlant(m, 1560, 598, 0.8);
+            tsPendant(st, m, 600, 120); tsPendant(st, m, 1320, 120);
+            tsFore(st, 'M-80 1100 L-80 980 L760 960 L800 1100 Z');
+            tsE(st.fore, 320, 962, 150, 44, '#070c18', { opacity: 0.94 }); tsC(st.fore, 260, 920, 44, '#070c18', { opacity: 0.94 }); tsC(st.fore, 340, 906, 50, '#070c18', { opacity: 0.94 }); tsC(st.fore, 410, 926, 40, '#070c18', { opacity: 0.94 });
+        },
+        office: function (st) {
+            tsRoom(st, { panels: false, tiles: true, floor: '#2a3050', floorFar: '#1a2038' });
+            tsWindow(st, st.wall, 140, 90, 1640, 520, 4, function (far) { tsSky(st, far, true); tsSkyline(st, far, 640, 2.6, '#1c1d47', 160, 470, true); });
+            var m = st.mid;
+            tsDesk(m, 250, 836, 470, 170); tsMonitor(st, m, 400, 666, 200, '#6bcb77', 1.3); tsMonitor(st, m, 600, 666, 170, '#4c8dff', 2.9);
+            tsDesk(m, 1200, 836, 470, 170); tsMonitor(st, m, 1350, 666, 170, '#f08fc0', 4.1); tsMonitor(st, m, 1540, 666, 200, '#5dbea3', 5.5);
+            tsR(m, 860, 606, 200, 230, TSC.trim, { rx: 10 }); tsR(m, 880, 630, 160, 60, '#0c1526', { opacity: 0.35, rx: 6 }); tsR(m, 880, 706, 160, 60, '#0c1526', { opacity: 0.35, rx: 6 });
+            tsPlant(m, 960, 606, 0.7); tsPlant(m, 60, 836, 1.6); tsPlant(m, 1850, 836, 1.6);
+            tsPendant(st, m, 480, 70); tsPendant(st, m, 960, 70); tsPendant(st, m, 1440, 70);
+            tsFore(st, 'M-80 1100 L-80 850 Q-80 820 -50 820 L330 820 Q360 820 360 850 L360 1100 Z'); tsFore(st, 'M120 1100 L150 1040 L230 1040 L260 1100 Z');
+            tsFore(st, 'M1560 1100 L1560 1000 Q1700 960 1990 990 L1990 1100 Z');
+        },
+        classroom: function (st) {
+            tsRoom(st);
+            tsWindow(st, st.wall, 90, 150, 330, 420, 2, function (far) { tsSky(st, far, false); tsSkyline(st, far, 660, 6.4, '#16223f', 60, 200, true); });
+            var w = st.wall, board = tsTint('#5dbea3', 0.72);
+            tsR(w, 520, 150, 900, 430, TSC.woodLite, { rx: 10 }); tsR(w, 538, 168, 864, 394, board, { rx: 4 });
+            tsP(w, 'M600 250 q60 -40 120 0 t120 0 t120 0 M600 330 l380 0 M600 390 l260 0 M1100 470 l60 -150 l60 150 M1126 410 l68 0 M1240 250 a44 44 0 1 0 0.1 0', 'none', { stroke: '#f2f4f8', 'stroke-opacity': 0.5, 'stroke-width': 6, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
+            tsR(w, 520, 580, 900, 16, TSC.wood, { rx: 5 }); tsR(w, 590, 570, 44, 10, '#f2f4f8', { opacity: 0.8, rx: 3 }); tsR(w, 660, 570, 44, 10, '#f5b83d', { rx: 3 });
+            tsC(w, 1560, 210, 62, '#f2f4f8', { opacity: 0.9 }); tsC(w, 1560, 210, 62, 'none', { stroke: '#3d5486', 'stroke-width': 10 });
+            st.hands = [tsR(w, 1557, 168, 6, 44, '#0c1526', { rx: 3 }), tsR(w, 1558, 178, 4, 34, '#f05252', { rx: 2 })]; st.clock = [1560, 210];
+            tsShelf(w, 1500, 420, 330, 5.2); tsShelf(w, 1500, 580, 330, 8.8);
+            var m = st.mid;
+            [200, 800, 1400].forEach(function (x, i) { tsDesk(m, x, 836, 380, 130); tsR(m, x + 60 + i * 30, 690, 90, 16, tsTint(['#4c8dff', '#f05252', '#a78bfa'][i], 0.3), { rx: 4 }); });
+            tsPendant(st, m, 520, 60); tsPendant(st, m, 1400, 60);
+            tsFore(st, 'M-80 1100 L-80 990 L620 960 L680 1100 Z'); tsFore(st, 'M80 962 l230 -12 l10 -44 l-230 10 Z M120 908 l200 -10 l6 -36 l-200 8 Z');
+            tsFore(st, 'M1500 1100 L1540 1000 L2000 980 L2000 1100 Z');
+        },
+        street: function (st) {
+            var sky = tsLayer(st, 0.12), far = tsLayer(st, 0.35), near = tsLayer(st, 0.65);
+            tsSky(st, sky, true);
+            tsSkyline(st, far, 700, 3.7, '#231f4d', 150, 420, true);
+            // Nearer shop fronts.
+            for (var i = 0, x = -240; x < 2200; i++) {
+                var w = 300 + toonRand(i, 2.4) * 160, h = 300 + toonRand(i, 4.6) * 160, col = ['#27325a', '#2d2a5c', '#233a5c'][i % 3];
+                tsR(near, x, TS_FLOOR - h, w, h + 20, col); tsR(near, x, TS_FLOOR - h, w, 10, '#f2f4f8', { opacity: 0.14 });
+                var aw = tsTint(['#f05252', '#5dbea3', '#f5b83d', '#a78bfa'][i % 4], 0.3);
+                tsP(near, 'M' + (x + 20) + ' ' + (TS_FLOOR - 190) + ' L' + (x + w - 20) + ' ' + (TS_FLOOR - 190) + ' L' + (x + w - 4) + ' ' + (TS_FLOOR - 146) + ' L' + (x + 4) + ' ' + (TS_FLOOR - 146) + ' Z', aw);
+                tsR(near, x + 36, TS_FLOOR - 134, w * 0.5, 104, '#f5b83d', { opacity: 0.5, rx: 4 }); tsR(near, x + w * 0.68, TS_FLOOR - 134, w * 0.2, 134, '#151d36', { rx: 4 });
+                for (var r = 0; r < 2; r++) for (var c = 0; c < 3; c++) if (toonRand(i * 9 + r * 3 + c, 7.7) > 0.3)
+                    tsR(near, x + 36 + c * (w - 72) / 3, TS_FLOOR - h + 34 + r * 74, (w - 72) / 3 - 22, 46, toonRand(i * 5 + r + c, 1.1) > 0.5 ? '#f5b83d' : '#31497c', { opacity: 0.6, rx: 3 });
+                x += w + 8;
+            }
+            var fl = st.floor;
+            tsR(fl, -300, TS_FLOOR, 2520, 400, tsGrad(st, 'linearGradient', { x1: 0, y1: 0, x2: 0, y2: 1 }, [[0, '#272c50'], [1, '#343a63']]));
+            tsR(fl, -300, TS_FLOOR, 2520, 5, '#f2f4f8', { opacity: 0.18 });
+            for (var s = -3; s < 14; s++) tsP(fl, 'M' + (s * 190 + 60) + ' ' + TS_FLOOR + ' L' + (s * 190 - 30) + ' 990', 'none', { stroke: '#0c1526', 'stroke-opacity': 0.35, 'stroke-width': 3 });
+            tsR(fl, -300, 990, 2520, 16, '#4a5486'); tsR(fl, -300, 1006, 2520, 100, '#161b33');
+            for (var q = -2; q < 12; q++) tsR(fl, q * 200, 1040, 110, 12, '#f5b83d', { opacity: 0.85, rx: 3 });
+            var m = st.mid;
+            tsPost(st, m, 330, 840, 520); tsPost(st, m, 1500, 840, 520);
+            tsBench(m, 760, 846, 360); tsTree(m, 1800, 840, 1.25, '#6bcb77'); tsTree(m, 60, 840, 1.1, '#5dbea3');
+            st.birds = [toonEl('g', {}, sky), toonEl('g', {}, sky)];
+            st.birds.forEach(function (g) { tsP(g, 'M-16 0 q8 -12 16 0 q8 -12 16 0', 'none', { stroke: '#f2f4f8', 'stroke-opacity': 0.7, 'stroke-width': 4, 'stroke-linecap': 'round' }); });
+            tsFore(st, 'M-80 1100 L-80 760 q80 -40 150 10 q110 -30 160 60 q90 30 70 130 q60 70 -20 140 Z');
+            tsFore(st, 'M1700 1100 q-40 -130 60 -170 q20 -90 130 -80 q70 -40 130 10 L2020 1100 Z');
+        },
+        park: function (st) {
+            var sky = tsLayer(st, 0.12), far = tsLayer(st, 0.35), near = tsLayer(st, 0.65);
+            tsSky(st, sky, false);
+            tsSkyline(st, far, 720, 8.2, '#15213c', 60, 220, true);
+            tsP(far, 'M-300 760 Q200 560 700 700 T1500 660 T2300 700 L2300 900 L-300 900 Z', '#1a3350');
+            tsP(near, 'M-300 800 Q300 660 900 760 T2300 720 L2300 900 L-300 900 Z', '#1d3f52');
+            [[240, 1.5], [620, 1.1], [1360, 1.3], [1760, 1.7]].forEach(function (T, i) { tsTree(near, T[0], 800, T[1], i % 2 ? '#5dbea3' : '#6bcb77'); });
+            var fl = st.floor;
+            tsR(fl, -300, TS_FLOOR, 2520, 400, tsGrad(st, 'linearGradient', { x1: 0, y1: 0, x2: 0, y2: 1 }, [[0, '#1d3f52'], [1, '#27506a']]));
+            tsP(fl, 'M-300 900 Q600 850 1200 900 T2300 880 L2300 1010 Q1300 1040 -300 1000 Z', '#3a416a'); tsP(fl, 'M-300 900 Q600 850 1200 900 T2300 880', 'none', { stroke: '#f2f4f8', 'stroke-opacity': 0.16, 'stroke-width': 4 });
+            for (var i = 0; i < 46; i++) { var gx = -200 + i * 52 + toonRand(i, 3.3) * 30, gy = 812 + toonRand(i, 5.5) * 36; tsP(fl, 'M' + gx + ' ' + gy + ' l-8 -26 M' + gx + ' ' + gy + ' l2 -34 M' + gx + ' ' + gy + ' l10 -24', 'none', { stroke: tsTint('#6bcb77', 0.3), 'stroke-width': 4, 'stroke-linecap': 'round' }); }
+            var m = st.mid;
+            tsPost(st, m, 1130, 846, 500); tsBench(m, 420, 850, 380);
+            st.birds = [toonEl('g', {}, sky)];
+            tsP(st.birds[0], 'M-16 0 q8 -12 16 0 q8 -12 16 0', 'none', { stroke: '#f2f4f8', 'stroke-opacity': 0.7, 'stroke-width': 4, 'stroke-linecap': 'round' });
+            tsFore(st, 'M-80 -80 L620 -80 q-40 110 -170 100 q-30 90 -150 60 q-90 80 -200 10 q-60 40 -80 -20 Z');
+            tsFore(st, 'M-80 1100 L-80 940 q120 -60 220 20 q120 -20 160 140 Z'); tsFore(st, 'M1640 1100 q40 -150 180 -130 q110 -60 200 30 L2020 1100 Z');
+        },
+        stage: function (st) {
+            tsRoom(st, { panels: false, wall: '#231d4a', wallTop: '#120f2a', floor: '#3a3358', floorFar: '#221d3c' });
+            var w = st.wall, cur = tsTint('#a78bfa', 0.66);
+            for (var x = -260; x < 2200; x += 120) { tsR(w, x, -100, 120, TS_FLOOR + 80, cur); tsR(w, x + 70, -100, 50, TS_FLOOR + 80, '#0c1526', { opacity: 0.3 }); tsR(w, x + 8, -100, 8, TS_FLOOR + 80, '#f2f4f8', { opacity: 0.05 }); }
+            tsR(w, 500, 130, 920, 500, '#0a101f', { rx: 14 });
+            tsR(w, 516, 146, 888, 468, tsGrad(st, 'linearGradient', { x1: 0, y1: 0, x2: 1, y2: 1 }, [[0, '#27477f'], [1, '#1b2c4a']]), { rx: 6 });
+            tsR(w, 580, 220, 360, 30, '#f2f4f8', { opacity: 0.55, rx: 8 }); tsR(w, 580, 280, 520, 16, '#f2f4f8', { opacity: 0.25, rx: 8 }); tsR(w, 580, 316, 440, 16, '#f2f4f8', { opacity: 0.25, rx: 8 });
+            [0, 1, 2, 3].forEach(function (i) { tsR(w, 600 + i * 110, 540 - (60 + i * 38), 76, 60 + i * 38, i === 3 ? '#f5b83d' : '#4c8dff', { opacity: 0.85, rx: 6 }); });
+            st.blink.push({ el: tsGlow(st, st.glow, 960, 380, 760, '#4c8dff', 0.3), sp: 0.5, ph: 1, lo: 0.8, hi: 1 });
+            var m = st.mid;
+            tsP(m, 'M1540 836 L1560 610 L1720 610 L1740 836 Z', TSC.woodLite); tsR(m, 1540, 596, 200, 22, '#6a6596', { rx: 6 }); tsR(m, 1600, 680, 80, 60, '#f5b83d', { opacity: 0.8, rx: 8 });
+            [[380, 0.2], [960, 0.24], [1540, 0.2]].forEach(function (S) {
+                st.rays.push(tsP(st.glow, 'M' + (S[0] - 40) + ' -100 L' + (S[0] + 40) + ' -100 L' + (S[0] + 330) + ' 1000 L' + (S[0] - 330) + ' 1000 Z', tsGrad(st, 'linearGradient', { x1: 0, y1: 0, x2: 0, y2: 1 }, [[0, '#ffe2a6', S[1]], [1, '#ffe2a6', 0.02]]), { style: 'mix-blend-mode:screen' }));
+                tsPool(st, S[0], 380);
+            });
+            for (var h = 0; h < 9; h++) {                  // the audience, close to the camera
+                var hx = -40 + h * 250 + toonRand(h, 3.9) * 60, hy = 1010 + toonRand(h, 5.1) * 40;
+                tsC(st.fore, hx, hy, 62, '#070c18', { opacity: 0.95 }); tsP(st.fore, 'M' + (hx - 130) + ' 1100 q10 -80 130 -74 q120 -6 130 74 Z', '#070c18', { opacity: 0.95 });
+            }
+        },
+        servers: function (st) {
+            tsRoom(st, { panels: false, tiles: true, wall: '#182744', wallTop: '#0d1629', floor: '#24304f', floorFar: '#141c33' });
+            var w = st.wall, m = st.mid, cols = ['#6bcb77', '#4c8dff', '#f5b83d', '#5dbea3', '#f05252'];
+            tsR(w, -300, 60, 2520, 30, '#2b3a5e'); for (var c = -260; c < 2200; c += 46) tsR(w, c, 60, 4, 30, '#0c1526', { opacity: 0.5 });
+            [300, 960, 1620].forEach(function (x) { tsR(w, x - 150, 20, 300, 14, '#cfe0ff', { rx: 7, opacity: 0.85 }); tsGlow(st, st.glow, x, 30, 420, '#8fb4ff', 0.34); });
+            for (var r = 0; r < 7; r++) {
+                var x = 30 + r * 268, tall = 560, top = 836 - tall;
+                if (r === 3) continue;                   // an aisle in the middle
+                tsR(m, x, top, 220, tall, '#101a31', { rx: 8 }); tsR(m, x, top, 220, 8, '#f2f4f8', { opacity: 0.2, rx: 4 });
+                tsR(m, x + 150, top + 8, 70, tall - 8, '#0c1526', { opacity: 0.3 });
+                for (var u = 0; u < 11; u++) {
+                    var uy = top + 26 + u * 48;
+                    tsR(m, x + 16, uy, 188, 36, '#1d2b4b', { rx: 4 });
+                    for (var l = 0; l < 5; l++) {
+                        var v = toonRand(r * 131 + u * 17 + l, 6.6);
+                        var led = tsC(m, x + 34 + l * 18, uy + 18, 4.5, cols[Math.floor(v * 4.99)], { opacity: 0.9 });
+                        if (v > 0.35) st.blink.push({ el: led, sp: 1.5 + v * 5, ph: v * 90, lo: 0.12, hi: 1 });
+                    }
+                    tsR(m, x + 130, uy + 13, 62, 10, '#0c1526', { opacity: 0.55, rx: 3 });
+                }
+            }
+            tsDesk(m, 800, 846, 330, 150); tsMonitor(st, m, 900, 696, 170, '#6bcb77', 2.2); tsMonitor(st, m, 1050, 696, 150, '#4c8dff', 6.1);
+            for (var k = 0; k < 4; k++) tsR(st.floor, -300, 860 + k * 58, 2520, 4, '#4c8dff', { opacity: 0.16 });
+            tsFore(st, 'M-80 -80 L210 -80 L250 1100 L-80 1100 Z'); tsFore(st, 'M1760 -80 L2000 -80 L2000 1100 L1720 1100 Z');
+            for (var f = 0; f < 9; f++) st.blink.push({ el: tsC(st.fore, 150, 120 + f * 100, 9, cols[f % 5]), sp: 2 + f * 0.37, ph: f * 3.1, lo: 0.1, hi: 1 });
+        }
+    };
+    function tsMount(sec, n) {
+        if (sec.__tset !== undefined) return sec.__tset;
+        sec.__tset = null;
+        var scene = sec.querySelector('.scene'), draw = TS_SETS[sec.dataset.set];
+        if (!scene || !draw) return null;
+        var mk = function (cls) { return toonEl('svg', { 'class': 'ts ' + cls, viewBox: '0 0 1920 1080', preserveAspectRatio: 'xMidYMid slice' }, null); };
+        var back = mk('ts-back'), fore = mk('ts-fore'), light = mk('ts-light');
+        var st = { n: n, gid: 0, layers: [], blink: [], drift: [], flick: [], rays: [], motes: [], back: back, defs: toonEl('defs', {}, back), wallF: 0.6,
+                   t0: +sec.dataset.t0 || 0, t1: +sec.dataset.t1 || 0, sec: sec };
+        st.wall = tsLayer(st, st.wallF); st.floor = tsLayer(st, 1); st.mid = tsLayer(st, 0.88); st.glow = tsLayer(st, 0.88);
+        st.fore = toonEl('g', {}, fore); st.layers.push({ g: st.fore, k: 0.7 });
+        draw(st);
+        back.appendChild(st.floor); back.appendChild(st.mid); back.appendChild(st.glow);   // the floor, then furniture and its light, over everything further away
+        // Light over everything: slanting rays, dust in the air, dark corners.
+        var ldefs = toonEl('defs', {}, light), keep = st.defs; st.defs = ldefs;
+        for (var r = 0; r < 3; r++) {
+            var x = 520 + r * 430, wd = 150 + r * 60;
+            st.rays.push(tsP(light, 'M' + x + ' -60 L' + (x + wd) + ' -60 L' + (x + wd - 640) + ' 1140 L' + (x - 640) + ' 1140 Z', '#fff0d2', { 'fill-opacity': 0.055, style: 'mix-blend-mode:screen' }));
+        }
+        for (var i = 0; i < 30; i++) st.motes.push({ el: tsC(light, 0, 0, 1.4 + toonRand(i, 4.4) * 2.4, '#fff3d6'), x: toonRand(i, 1.7) * 1920, y: toonRand(i, 2.9) * 1000, vx: 5 + toonRand(i, 6.3) * 9, vy: 2 + toonRand(i, 7.1) * 4, ph: i * 1.9 });
+        tsR(light, 0, 0, 1920, 1080, tsGrad(st, 'radialGradient', { cx: 0.5, cy: 0.46, r: 0.78 }, [[0.52, '#05080f', 0], [1, '#05080f', 0.66]]));
+        st.defs = keep;
+        scene.insertBefore(back, scene.firstChild);
+        scene.appendChild(fore); scene.appendChild(light);
+        scene.classList.add('has-set');
+        sec.__tset = st;
+        return st;
+    }
+    var TS_PAN = 34;
+    function toonSets(t) {
+        var secs = document.querySelectorAll('section.style-cartoon[data-set]');
+        for (var i = 0; i < secs.length; i++) {
+            var sec = secs[i];
+            if (!sec.classList.contains('on')) continue;
+            var st = tsMount(sec, i);
+            if (!st) continue;
+            // The camera: one slow move across the scene, with a little float.
+            var u = t - st.t0, p = clamp(u / Math.max(4, st.t1 - st.t0), 0, 1), e = p * p * (3 - 2 * p);
+            var cam = (i % 2 ? 1 : -1) * (TS_PAN * (2 * e - 1)) + Math.sin(u * 0.31 + i) * 5;
+            for (var a = 0; a < st.layers.length; a++) { var L = st.layers[a]; if (L.k) L.g.setAttribute('transform', 'translate(' + (L.k * cam).toFixed(2) + ' 0)'); }
+            for (var b = 0; b < st.blink.length; b++) { var B = st.blink[b], on = 0.5 + 0.5 * Math.sin(u * B.sp + B.ph); B.el.setAttribute('opacity', (B.lo + (B.hi - B.lo) * (B.sp > 1.4 ? (on > 0.45 ? 1 : 0) : on)).toFixed(2)); }
+            for (var c = 0; c < st.drift.length; c++) { var D = st.drift[c]; D.g.setAttribute('transform', 'translate(' + (((D.x + u * D.v + 600) % 3000) - 600).toFixed(1) + ' ' + D.y.toFixed(1) + ')'); }
+            for (var f = 0; f < st.flick.length; f++) { var F = st.flick[f]; F.el.style.opacity = (0.9 + 0.06 * Math.sin(u * 2.3 + F.ph) + 0.04 * Math.sin(u * 7.9 + F.ph * 3)).toFixed(3); }
+            for (var r = 0; r < st.rays.length; r++) st.rays[r].style.opacity = (0.72 + 0.28 * Math.sin(u * 0.45 + r * 1.7)).toFixed(3);
+            for (var m = 0; m < st.motes.length; m++) {
+                var M = st.motes[m], mx = (M.x + u * M.vx + Math.sin(u * 0.5 + M.ph) * 26) % 1920, my = (M.y - u * M.vy + 4000) % 1000;
+                M.el.setAttribute('cx', mx.toFixed(1)); M.el.setAttribute('cy', my.toFixed(1));
+                M.el.setAttribute('opacity', (0.1 + 0.34 * (0.5 + 0.5 * Math.sin(u * 0.9 + M.ph))).toFixed(2));
+            }
+            if (st.birds) for (var q = 0; q < st.birds.length; q++) {
+                var bx = ((u * (46 + q * 17) + q * 900 + 300) % 2600) - 300, by = 150 + q * 90 + Math.sin(u * 0.8 + q) * 22, flap = 0.55 + 0.45 * Math.sin(u * 9 + q * 2);
+                st.birds[q].setAttribute('transform', 'translate(' + bx.toFixed(1) + ' ' + by.toFixed(1) + ') scale(1 ' + flap.toFixed(2) + ')');
+            }
+            if (st.hands) {
+                st.hands[0].setAttribute('transform', 'rotate(' + (300 + u * 0.1).toFixed(2) + ' ' + st.clock[0] + ' ' + st.clock[1] + ')');
+                st.hands[1].setAttribute('transform', 'rotate(' + (40 + u * 6).toFixed(2) + ' ' + st.clock[0] + ' ' + st.clock[1] + ')');
+            }
+        }
+    }
     function sceneMotion(t) {
+        toonSets(t);
         toonMotion(t);
         if (STYLE !== 'cinematic') return;
         var nodes = document.querySelectorAll('svg.sc');
