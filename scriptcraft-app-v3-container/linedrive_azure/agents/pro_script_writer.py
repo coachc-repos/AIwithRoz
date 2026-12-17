@@ -134,6 +134,17 @@ def _primer_rules() -> str:
         return mod.primer_rules()
 
 
+def _is_primer(title: str, brief: str = "") -> bool:
+    """Is this a primer for a beginner (channel_performance.wants_primer)? Its research steps are left out:
+    quotes from executives and a sheet of who gains and who loses pull it back into a news report (the
+    creator, 2026-12-16)."""
+    try:
+        from . import channel_performance as _cp
+        return bool(_cp.wants_primer(title, brief))
+    except Exception:  # noqa: BLE001 - when in doubt, the usual research runs
+        return False
+
+
 def _retention_rules_body() -> str:
     """The shared retention rules. A sibling import covers maf --sync, which
     loads this file with no app package on sys.path."""
@@ -341,6 +352,9 @@ def find_real_quotes(title: str, brief: str = "", days: int = QUOTE_DAYS, model:
     or finds none. Set SCRIPTCRAFT_PRO_QUOTES=0 to skip it."""
     import json as _json
     import datetime as _dt
+    if _is_primer(title, brief):
+        print("   🎓 A primer: no search for executives' quotes (it explains; it does not report).")
+        return []
     if os.getenv("SCRIPTCRAFT_PRO_QUOTES", "1").strip() == "0":
         return []
     key = (os.getenv("XAI_API_KEY") or os.getenv("GROK_API_KEY") or "").strip().strip('"').strip("'")
@@ -404,6 +418,9 @@ def find_script_facts(title: str, brief: str = "", model: str = "") -> list:
     Set SCRIPTCRAFT_PRO_FACTS=0 to skip it."""
     import json as _json
     import datetime as _dt
+    if _is_primer(title, brief):
+        print("   🎓 A primer: no fact sheet of who gains and who loses (the brief carries what it teaches).")
+        return []
     if os.getenv("SCRIPTCRAFT_PRO_FACTS", "1").strip() == "0":
         return []
     key = (os.getenv("XAI_API_KEY") or os.getenv("GROK_API_KEY") or "").strip().strip('"').strip("'")

@@ -2224,8 +2224,12 @@ async def process_script_creation(session_id, topic, audience, tone,
                     _pick_brief = description
                     try:
                         from linedrive_azure.agents.pro_script_writer import find_script_facts, facts_for_hooks
-                        streamer.send_update("🥩 Grok is researching the story first (who gains, who loses, the "
-                                             "numbers), so the hooks open on its biggest consequence…", 5)
+                        if _cp.wants_primer(topic, description):
+                            streamer.send_update("🎓 This is a primer: it explains, so there is no research into who "
+                                                 "gains and who loses; the hooks open on the learner's question.", 5)
+                        else:
+                            streamer.send_update("🥩 Grok is researching the story first (who gains, who loses, the "
+                                                 "numbers), so the hooks open on its biggest consequence…", 5)
                         _pro_facts = find_script_facts(topic, description) or None
                         if _pro_facts:
                             streamer.send_update(f"🥩 Fact sheet: {len(_pro_facts)} sourced facts, "
@@ -6983,11 +6987,13 @@ def api_ideas_describe():
 
     try:
         # v3: web search on (v2 wrote briefs from the model's own knowledge).
-        text = _anthropic_complete(system, user, max_tokens=4000,
+        # (A primer's brief names the learner and five to seven questions with four parts each: it is about
+        # twice as long as a news brief. At 4,000 tokens one came back empty and the next was cut off.)
+        text = _anthropic_complete(system, user, max_tokens=9000 if primer else 4000,
                                    use_web_search=True, max_searches=4,
                                    model=IDEA_MODEL,
                                    documents=doc_blocks,
-                                   timeout=180.0 if doc_blocks else 150.0, stream=True,
+                                   timeout=(300.0 if primer else 180.0) if (doc_blocks or primer) else 150.0, stream=True,
                                    on_progress=on_progress)
         text = _extract_brief(text)
     except Exception as e:
