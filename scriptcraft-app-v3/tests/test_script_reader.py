@@ -8,6 +8,13 @@ for need in ('onclick="openScriptReader()"', "function openScriptReader()", "fun
              "_pureScriptSplit(window.currentScript || '').text", "await refineMainScript()", "background:#ffffff", "NOTE FOR THE WHOLE SCRIPT",
              "Change only what a note asks for and leave every other line exactly as it is", "function _readerUndo()"):
     assert need in tpl, need
+# 🔊 listen and 🎙️ speak (user, 2026-12-17: "a button to listen to the script and to provide notes using my voice. Do the
+# same for the idea generator"): the browser's own speech, in the reader and beside both idea boxes.
+for need in ("function voiceInto(elOrId, btn)", "window.SpeechRecognition || window.webkitSpeechRecognition", "function _readerListen()",
+             "new SpeechSynthesisUtterance(", 'id="readerListen"', 'id="readerSpeakNote"', "function _readerSpeakNote(btn)", 'class="rd-mic"',
+             """onclick="voiceInto('ideaGenRequest', this)\"""", """onclick="voiceInto('ideaRefineText', this)\"""", "el.dispatchEvent(new Event('input', { bubbles: true }))"):
+    assert need in tpl, need
+assert "@media (max-width: 900px) { #scriptReader .rd-grid { grid-template-columns:minmax(0, 1fr)" in tpl, "one column on a phone"
 a, b = tpl.index("// ---- 📖 Reader"), tpl.index("// ---- Edit the script by hand")
 with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False) as f:
     f.write(tpl[a:b])

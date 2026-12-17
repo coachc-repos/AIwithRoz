@@ -1511,6 +1511,7 @@
                 </div>
                 <div style="display:flex; gap:10px; align-items:flex-start;">
                     <textarea id="ideaGenRequest" rows="2" placeholder="Optional — leave blank to use the current top 10 AI videos on YouTube, or steer it (e.g. 'Elon Musk's AI posts on X this week')" style="flex:1; padding:10px; background:#1e293b; color:#e2e8f0; border:1px solid #334155; border-radius:6px; font-size:0.95em; resize:vertical; box-sizing:border-box;"></textarea>
+                    <button type="button" id="ideaGenMic" onclick="voiceInto('ideaGenRequest', this)" title="Say your idea instead of typing it. Press again to stop." style="white-space:nowrap; padding:10px 12px; background:#1e293b; color:#e2e8f0; border:1px solid #334155; border-radius:6px; font-weight:600; cursor:pointer;">🎙️ Speak</button>
                     <button id="ideaGenBtn" onclick="generateIdeas()" style="white-space:nowrap; padding:10px 16px; background:#6366f1; color:#fff; border:none; border-radius:6px; font-weight:600; cursor:pointer;">Generate 10 Ideas</button>
                 </div>
                 <div style="margin-top:10px; display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
@@ -1565,6 +1566,7 @@
                     <label for="ideaRefineText" style="display:block; color:#cbd5e1; font-size:0.85em; font-weight:600; margin-bottom:6px;">✏️ Shape this idea: say what to change</label>
                     <textarea id="ideaRefineText" rows="3" style="width:100%; box-sizing:border-box; padding:8px; background:#0f172a; color:#e2e8f0; border:1px solid #475569; border-radius:6px; font-size:0.9em; resize:vertical;" placeholder="e.g. Jobs are overdone. Widen it to other parts of life: money, investments, entertainment, transport, and new kinds of work (robot maintenance, slop editing). Pull those levers from the same reports."></textarea>
                     <div style="display:flex; align-items:center; gap:8px; margin-top:8px; flex-wrap:wrap;">
+                        <button type="button" id="ideaRefineMic" onclick="voiceInto('ideaRefineText', this)" title="Say what to change instead of typing it. Press again to stop." style="padding:7px 12px; background:#1e293b; color:#e2e8f0; border:1px solid #475569; border-radius:6px; font-weight:600; cursor:pointer;">🎙️ Speak</button>
                         <button id="ideaRefineBtn" onclick="refineSelectedIdea()" style="padding:7px 12px; background:#7c3aed; color:#fff; border:none; border-radius:6px; font-weight:600; cursor:pointer;" title="Claude rewrites this idea with your changes (it checks facts on the web). The old brief is dropped, since it was for the old idea.">✨ Reshape this idea</button>
                         <button id="ideaRefineUndoBtn" onclick="undoRefineIdea()" style="display:none; padding:7px 10px; background:#334155; color:#e2e8f0; border:none; border-radius:6px; font-weight:600; cursor:pointer;" title="Put the previous version of this idea back">↺ Undo</button>
                         <span id="ideaRefineStatus" style="color:#94a3b8; font-size:0.85em;"></span>
@@ -1943,7 +1945,9 @@
                 if (!(window.currentScript || '').trim()) { alert('Open or create a script first.'); return; }
                 const R = window._reader;
                 try { const saved = JSON.parse(localStorage.getItem(_readerKey()) || '{}'); R.notes = saved.notes || {}; R.general = saved.general || ''; } catch (_) { R.notes = {}; R.general = ''; }
-                try { R.size = +localStorage.getItem('scriptcraft_reader_size') || 19; } catch (_) {}
+                try { R.size = +localStorage.getItem('scriptcraft_reader_size') || 19; R.rate = localStorage.getItem('scriptcraft_reader_rate') || '1'; } catch (_) {}
+                R.listen = { on: false, at: 0, token: (R.listen || {}).token || 0 };
+                try { if (window.speechSynthesis) speechSynthesis.getVoices(); } catch (_) {}      // (the voices load on first ask)
                 R.changed = new Set();
                 let box = document.getElementById('scriptReader');
                 if (!box) {
@@ -1958,6 +1962,7 @@
                 _readerRender();
             }
             function closeScriptReader() {
+                try { _readerListenStop(true); _voiceStop(); } catch (_) {}
                 const box = document.getElementById('scriptReader');
                 if (box) box.style.display = 'none';
                 document.body.style.overflow = '';
@@ -1979,31 +1984,45 @@
                         return (m ? '<span style="' + ui + 'font-size:11px; letter-spacing:0.08em; text-transform:uppercase; color:#8c959f; margin-right:8px;">' + _readerEsc(m[1]) + '</span>' : '') + t;
                     }).join('<br>');
                     const note = R.notes[b], has = !!note, mark = R.changed.has(b);
-                    rows += '<div class="rd-row" data-i="' + i + '" style="display:grid; grid-template-columns:minmax(0, 760px) 360px; gap:36px; align-items:start; padding:2px 0;">'
+                    rows += '<div class="rd-row rd-grid" data-i="' + i + '" style="padding:2px 0;">'
                         + '<div class="rd-p" data-i="' + i + '" title="Click to write a note on this passage. Mark some words first to point at them." onclick="_readerNote(' + i + ')" style="cursor:text; padding:7px 14px; border-left:3px solid ' + (has ? '#bf8700' : mark ? '#2da44e' : 'transparent') + '; background:' + (has ? '#fff8c5' : mark ? '#e6ffec' : 'transparent') + '; border-radius:3px; '
                         + (head ? 'font-size:1.28em; font-weight:700; margin-top:22px; ' + ui : 'margin:0;') + '">' + html + '</div>'
                         + '<div class="rd-n" data-i="' + i + '" style="' + ui + '">' + (has ? _readerNoteHtml(i, note) : '') + '</div></div>';
                 });
-                box.innerHTML = '<div style="' + ui + 'display:flex; gap:10px; align-items:center; padding:10px 22px; border-bottom:1px solid #d8dee4; background:#f6f8fa; flex-wrap:wrap;">'
+                // Two columns on a wide screen; on a phone the note goes under its passage and the script has the
+                // whole width (user, 2026-12-17: "the reader on the phone ... you cann't see the script").
+                box.innerHTML = '<style>#scriptReader .rd-grid { display:grid; grid-template-columns:minmax(0, 760px) 360px; gap:36px; align-items:start; }'
+                    + ' @media (max-width: 900px) { #scriptReader .rd-grid { grid-template-columns:minmax(0, 1fr); gap:6px; } #scriptReader .rd-n:empty { display:none; }'
+                    + ' #scriptReader #readerScroll { padding:14px 8px 140px !important; } #scriptReader .rd-p { padding:6px 10px !important; } #scriptReader .rd-bar { padding:8px 10px !important; gap:7px !important; }'
+                    + ' #scriptReader .rd-bar strong { flex-basis:100% !important; white-space:normal !important; } }</style>'
+                    + '<div class="rd-bar" style="' + ui + 'display:flex; gap:10px; align-items:center; padding:10px 22px; border-bottom:1px solid #d8dee4; background:#f6f8fa; flex-wrap:wrap;">'
                     + '<strong style="font-size:15px; flex:1; min-width:200px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">📖 ' + _readerEsc(window.currentScriptTitle || 'Script') + '</strong>'
                     + '<span style="color:#57606a; font-size:13px;">' + words.toLocaleString() + ' words · about ' + Math.max(1, Math.round(words / 175)) + ' min spoken</span>'
+                    + '<button type="button" id="readerListen" style="' + btn + 'font-weight:600;" title="Read the script aloud from the passage at the top of the screen. Press again to pause; it keeps its place." onclick="_readerListen()">🔊 Listen</button>'
+                    + '<select id="readerRate" style="' + btn + 'width:auto; flex:none;" title="Reading speed" onchange="try { localStorage.setItem(\'scriptcraft_reader_rate\', this.value); } catch (e) {} if (window._reader.listen && window._reader.listen.on) { _readerListenStop(true); _readerListen(); }">'
+                    + ['0.9', '1', '1.15', '1.3', '1.5'].map(v => '<option value="' + v + '"' + (v === (R.rate || '1') ? ' selected' : '') + '>' + v + '×</option>').join('') + '</select>'
+                    + '<button type="button" id="readerSpeakNote" style="' + btn + '" title="Say a note on the passage being read (or the one at the top of the screen). Listening pauses; press 🔊 to go on." onclick="_readerSpeakNote(this)">🎙️ Speak a note</button>'
                     + '<button type="button" style="' + btn + '" title="Smaller text" onclick="_readerSize(-1)">A−</button><button type="button" style="' + btn + '" title="Larger text" onclick="_readerSize(1)">A+</button>'
                     + '<select id="readerModel" style="' + btn + 'width:auto; flex:none;" title="Who applies the notes"><option value="claude">Claude</option><option value="grok">Grok</option></select>'
                     + '<button type="button" id="readerSend" style="' + btn + 'background:#1f883d; border-color:#1f883d; color:#fff; font-weight:600;" onclick="_readerSend()"></button>'
                     + '<button type="button" style="' + btn + '" title="Back to the app (Esc). Your notes are kept." onclick="closeScriptReader()">✕ Close</button></div>'
                     + '<div id="readerStatus" style="' + ui + 'display:none; padding:8px 22px; font-size:13px; border-bottom:1px solid #d8dee4;"></div>'
                     + '<div id="readerScroll" style="flex:1; overflow:auto; padding:34px 22px 120px;"><div style="max-width:1160px; margin:0 auto; font-size:' + R.size + 'px; line-height:1.72;">'
-                    + '<div style="display:grid; grid-template-columns:minmax(0, 760px) 360px; gap:36px; margin-bottom:18px;"><div style="' + ui + 'color:#57606a; font-size:13px; padding:0 14px;">Click a passage to write a note beside it. To point at exact words, mark them first, then click. Send gives every note to the refiner at once; nothing changes until then.</div>'
-                    + '<div style="' + ui + '"><div style="font-size:11px; letter-spacing:0.08em; text-transform:uppercase; color:#8c959f; margin-bottom:4px;">Note for the whole script</div>'
+                    + '<div class="rd-grid" style="margin-bottom:18px;"><div style="' + ui + 'color:#57606a; font-size:13px; padding:0 14px;">Click a passage to write a note beside it. To point at exact words, mark them first, then click. Send gives every note to the refiner at once; nothing changes until then.</div>'
+                    + '<div style="' + ui + '"><div style="font-size:11px; letter-spacing:0.08em; text-transform:uppercase; color:#8c959f; margin-bottom:4px; display:flex; align-items:center; gap:8px;"><span style="flex:1;">Note for the whole script</span>'
+                    + '<button type="button" style="' + btn + 'padding:2px 8px; text-transform:none; letter-spacing:0;" title="Say this note instead of typing it" onclick="voiceInto(\'readerGeneral\', this)">🎙️</button></div>'
                     + '<textarea id="readerGeneral" rows="2" placeholder="For example: shorter sentences everywhere" oninput="window._reader.general = this.value; _readerKeep()" style="width:100%; box-sizing:border-box; border:1px solid #d0d7de; border-radius:6px; padding:7px 9px; font-size:13px; resize:vertical; background:#ffffff; color:#1f2328;' + ui + '">' + _readerEsc(R.general) + '</textarea></div></div>'
                     + rows + '</div></div>';
                 _readerCount();
+                _readerListenLook();
+                if (R.listen && (R.listen.on || R.listen.at)) _readerMark(R.listen.at);
             }
             function _readerNoteHtml(i, note) {
                 return '<div style="border:1px solid #d4a72c; background:#fffdf0; border-radius:8px; padding:8px 9px;">'
                     + (note.quote ? '<div style="font-size:12px; color:#7d4e00; margin-bottom:5px; border-left:2px solid #d4a72c; padding-left:7px;">“' + _readerEsc(note.quote) + '”</div>' : '')
-                    + '<textarea rows="3" placeholder="What should change here?" oninput="_readerType(' + i + ', this.value)" style="width:100%; box-sizing:border-box; border:1px solid #d0d7de; border-radius:6px; padding:6px 8px; font-size:13px; resize:vertical; font-family:inherit; background:#ffffff; color:#1f2328;">' + _readerEsc(note.text || '') + '</textarea>'
-                    + '<div style="text-align:right; margin-top:4px;"><a href="#" style="font-size:12px; color:#cf222e; text-decoration:none;" onclick="_readerDrop(' + i + '); return false;">Remove note</a></div></div>';
+                    + '<textarea id="readerNote_' + i + '" rows="3" placeholder="What should change here? Type it, or press 🎙️ and say it." oninput="_readerType(' + i + ', this.value)" style="width:100%; box-sizing:border-box; border:1px solid #d0d7de; border-radius:6px; padding:6px 8px; font-size:13px; resize:vertical; font-family:inherit; background:#ffffff; color:#1f2328;">' + _readerEsc(note.text || '') + '</textarea>'
+                    + '<div style="display:flex; align-items:center; margin-top:4px;"><button type="button" class="rd-mic" style="border:1px solid #d0d7de; background:#f6f8fa; color:#1f2328; border-radius:6px; padding:3px 10px; font-size:12px; cursor:pointer;" title="Say this note instead of typing it. Press again to stop." onclick="voiceInto(\'readerNote_' + i + '\', this)">🎙️ Speak</button>'
+                    + '<span style="flex:1;"></span><a href="#" style="font-size:12px; color:#cf222e; text-decoration:none;" onclick="_readerDrop(' + i + '); return false;">Remove note</a></div></div>';
             }
             function _readerNote(i) {
                 const R = window._reader, b = _readerBlocks()[i];
@@ -2050,6 +2069,7 @@
             async function _readerSend() {
                 const R = window._reader, st = document.getElementById('readerStatus');
                 const say = (html, bg) => { st.style.display = 'block'; st.style.background = bg || '#ddf4ff'; st.innerHTML = html; };
+                try { _readerListenStop(true); _voiceStop(); } catch (_) {}
                 const text = _readerInstructions();
                 if (!text) return;
                 const ta = document.getElementById('refineInstructions'), sel = document.getElementById('refineModel');
@@ -2083,6 +2103,136 @@
                 try { revertPolishedScript(); } catch (e) { console.error(e); }
                 window._reader.changed = new Set();
                 setTimeout(_readerRender, 50);
+            }
+
+            // ---- 🎙️ Speak instead of typing, and 🔊 listen to the script (user, 2026-12-17: "add a button to listen to
+            // the script and to provide notes using my voice. Do the same for the idea generator"). Both use the
+            // browser's own speech (no key, no cost): dictation is Chrome's speech recognition, which sends the sound
+            // to the browser maker's speech service; listening is the computer's own reading voice.
+            window._voice = { rec: null, btn: null, el: null };
+            function _voiceStop() {
+                const V = window._voice;
+                if (V.rec) { try { V.rec.stop(); } catch (_) {} }
+            }
+            function _voiceBtnLook(btn, on) {
+                if (!btn) return;
+                btn.textContent = on ? '⏹ Stop' : (btn.dataset.label || '🎙️');
+                btn.style.background = on ? '#cf222e' : (btn.dataset.bg || '');
+                btn.style.color = on ? '#ffffff' : (btn.dataset.fg || '');
+            }
+            // Press once to start, speak, press again to stop. The words go to the end of the box as you say them.
+            function voiceInto(elOrId, btn) {
+                const el = typeof elOrId === 'string' ? document.getElementById(elOrId) : elOrId;
+                const V = window._voice, SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+                if (!el) return;
+                if (!SR) { alert('This browser cannot take dictation. Use Chrome (or Edge or Safari) for the 🎙️ buttons.'); return; }
+                if (V.rec) { const same = V.el === el; _voiceStop(); if (same) return; }
+                try { if (window._reader && window._reader.listen && window._reader.listen.on) _readerListenStop(true); } catch (_) {}
+                if (btn && !btn.dataset.label) { btn.dataset.label = btn.textContent; btn.dataset.bg = btn.style.background; btn.dataset.fg = btn.style.color; }
+                const rec = new SR();
+                rec.continuous = true; rec.interimResults = true; rec.lang = navigator.language || 'en-US';
+                const base = el.value && !/\s$/.test(el.value) ? el.value + ' ' : el.value;
+                let done = '';
+                const put = (interim) => { el.value = base + done + interim; el.dispatchEvent(new Event('input', { bubbles: true })); };
+                rec.onresult = (e) => {
+                    let interim = '';
+                    for (let i = e.resultIndex; i < e.results.length; i++) {
+                        const t = e.results[i][0].transcript;
+                        if (e.results[i].isFinal) done += (done && !/\s$/.test(done) ? ' ' : '') + t.trim().replace(/^./, c => (!done && !base.trim()) || /[.!?]\s*$/.test(done || base) ? c.toUpperCase() : c);
+                        else interim += t;
+                    }
+                    put(interim ? (done ? ' ' : '') + interim.trim() : '');
+                };
+                rec.onerror = (e) => {
+                    const why = e.error === 'not-allowed' || e.error === 'service-not-allowed' ? 'The microphone is blocked for this page. Allow it in the address bar (the camera/microphone icon), then press 🎙️ again.'
+                        : e.error === 'no-speech' ? '' : e.error === 'audio-capture' ? 'No microphone was found.' : e.error === 'network' ? 'Dictation needs the internet (the browser sends the sound to its speech service).' : '';
+                    if (why) alert(why);
+                };
+                rec.onend = () => { put(''); _voiceBtnLook(V.btn, false); V.rec = null; V.btn = null; V.el = null; try { el.focus(); } catch (_) {} };
+                V.rec = rec; V.btn = btn || null; V.el = el;
+                _voiceBtnLook(btn, true);
+                try { rec.start(); } catch (err) { V.rec = null; _voiceBtnLook(btn, false); alert('Dictation could not start: ' + err.message); }
+            }
+
+            // 🔊 Listen: the reader reads the script aloud passage by passage, marks the one being read, and keeps
+            // its place when stopped, so a note can be spoken on what was just heard.
+            function _readerSpoken(b) {
+                return b.split('\n').map(l => l.replace(/^\s*(Host|Guest|Narrator|Voice ?\d*)\s*:\s*/i, '').replace(/^#{1,4}\s+/, '').replace(/^Heading\s*:\s*/i, '').replace(/\*\*/g, '')).join(' ').replace(/\s+/g, ' ').trim();
+            }
+            function _readerVoice() {
+                const all = (window.speechSynthesis && speechSynthesis.getVoices()) || [];
+                const en = all.filter(v => /^en[-_]/i.test(v.lang));
+                const want = ['Ava (Premium)', 'Ava (Enhanced)', 'Zoe (Premium)', 'Samantha (Enhanced)', 'Evan (Enhanced)', 'Google US English', 'Samantha', 'Ava', 'Microsoft Aria'];
+                for (const w of want) { const v = en.find(x => x.name.indexOf(w) === 0 || x.name === w); if (v) return v; }
+                return en.find(v => v.localService) || en[0] || null;
+            }
+            function _readerTopVisible() {
+                const sc = document.getElementById('readerScroll'), top = sc.getBoundingClientRect().top;
+                const ps = Array.from(document.querySelectorAll('#scriptReader .rd-p'));
+                const p = ps.find(x => x.getBoundingClientRect().bottom > top + 30);
+                return p ? +p.dataset.i : 0;
+            }
+            function _readerMark(i) {
+                document.querySelectorAll('#scriptReader .rd-p').forEach(p => { p.style.boxShadow = +p.dataset.i === i ? 'inset 0 0 0 2px #0969da' : ''; });
+                const p = i >= 0 ? document.querySelector('#scriptReader .rd-p[data-i="' + i + '"]') : null;
+                if (p) { const r = p.getBoundingClientRect(), h = window.innerHeight; if (r.top < 90 || r.bottom > h - 60) p.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
+            }
+            function _readerListenLook() {
+                const R = window._reader, b = document.getElementById('readerListen');
+                if (b) { const on = R.listen && R.listen.on; b.textContent = on ? '⏸ Pause' : (R.listen && R.listen.at > 0 ? '🔊 Go on' : '🔊 Listen'); b.style.background = on ? '#0969da' : '#f6f8fa'; b.style.color = on ? '#ffffff' : '#1f2328'; }
+            }
+            function _readerListenStop(keepPlace) {
+                const R = window._reader;
+                if (!R.listen) return;
+                R.listen.on = false; R.listen.token++;
+                try { speechSynthesis.cancel(); } catch (_) {}
+                if (!keepPlace) { R.listen.at = 0; _readerMark(-1); }
+                _readerListenLook();
+            }
+            function _readerListen() {
+                const R = window._reader;
+                if (!window.speechSynthesis) { alert('This browser cannot read text aloud.'); return; }
+                R.listen = R.listen || { on: false, at: 0, token: 0 };
+                if (R.listen.on) { _readerListenStop(true); return; }
+                _voiceStop();
+                const vis = _readerTopVisible();
+                if (!R.listen.at || Math.abs(R.listen.at - vis) > 6) R.listen.at = vis;      // (scrolled away: read from what is on screen)
+                R.listen.on = true;
+                _readerListenLook();
+                _readerSay(R.listen.at, ++R.listen.token);
+            }
+            function _readerSay(i, token) {
+                const R = window._reader, blocks = _readerBlocks();
+                if (!R.listen || token !== R.listen.token) return;
+                if (i >= blocks.length) { _readerListenStop(false); return; }
+                R.listen.at = i;
+                _readerMark(i);
+                // One sentence at a time: a long passage in one go is cut short by some browser voices.
+                const parts = (_readerSpoken(blocks[i]).match(/[^.!?]+[.!?]+["')\]]*|[^.!?]+$/g) || []).map(x => x.trim()).filter(Boolean);
+                const rate = +((document.getElementById('readerRate') || {}).value || 1), voice = _readerVoice();
+                let k = 0;
+                const next = () => {
+                    if (token !== R.listen.token) return;
+                    if (k >= parts.length) { setTimeout(() => _readerSay(i + 1, token), /^(#|Heading|FINAL HOOK)/i.test(blocks[i]) ? 350 : 180); return; }
+                    const u = new SpeechSynthesisUtterance(parts[k++]);
+                    if (voice) u.voice = voice;
+                    u.rate = rate; u.lang = (voice && voice.lang) || 'en-US';
+                    u.onend = next; u.onerror = (e) => { if (e.error !== 'interrupted' && e.error !== 'canceled') next(); };
+                    speechSynthesis.speak(u);
+                };
+                next();
+            }
+            // 🎙️ A spoken note on the passage being read (or the one at the top of the screen).
+            function _readerSpeakNote(btn) {
+                const R = window._reader;
+                if (window._voice.rec) { _voiceStop(); return; }
+                const i = R.listen && (R.listen.on || R.listen.at) ? R.listen.at : _readerTopVisible();
+                if (R.listen && R.listen.on) _readerListenStop(true);
+                const b = _readerBlocks()[i];
+                if (b === undefined) return;
+                if (!R.notes[b]) { R.notes[b] = { text: '', quote: '' }; const at = document.getElementById('readerScroll').scrollTop; _readerKeep(); _readerRender(); document.getElementById('readerScroll').scrollTop = at; _readerMark(i); }
+                const ta = document.getElementById('readerNote_' + i), mic = document.querySelector('#scriptReader .rd-n[data-i="' + i + '"] .rd-mic');
+                if (ta) { ta.scrollIntoView({ block: 'center', behavior: 'smooth' }); voiceInto(ta, mic); }
             }
 
             // ---- Edit the script by hand, then apply it or save it to the cloud ----
