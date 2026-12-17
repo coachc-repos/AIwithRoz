@@ -83,7 +83,7 @@ HOOK REQUIREMENTS (GENERATE 3 VARIATIONS):
 - Each hook should be unique but equally effective
 - First 3 seconds must stop the scroll using one of the proven patterns
 - Include pattern interrupt at 5-7 seconds
-- End with commitment statement (7-10 seconds)
+- End on the open question or the tension, or on a concrete stake. Do not use "by the end", "you will learn", "you will know", or "stick around to find out" unless this episode is a tutorial or how-to
 - Total: 25-35 words spoken naturally
 - Reference specific elements from the script
 - Match the video's tone and audience level

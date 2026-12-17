@@ -119,6 +119,21 @@ def _load_hook_length():
 HOOK_RANGE_PRO, hook_length_prompt_clause, resolve_hook_words = _load_hook_length()
 
 
+def _primer_rules() -> str:
+    """The rules for a primer for a beginner (channel_performance.PRIMER_RULES), loaded as the retention
+    rules are (see _retention_rules_body)."""
+    try:
+        from . import channel_performance as _cp
+        return _cp.primer_rules()
+    except ImportError:
+        import importlib.util
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "channel_performance.py")
+        spec = importlib.util.spec_from_file_location("_scriptcraft_channel_performance", path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod.primer_rules()
+
+
 def _retention_rules_body() -> str:
     """The shared retention rules. A sibling import covers maf --sync, which
     loads this file with no app package on sys.path."""
@@ -159,12 +174,18 @@ RETENTION RULES (every topic; these win over a slower open)
 """ + _retention_rules_body() + r"""
 
 ====================================================================
+WHEN THE VIDEO IS A PRIMER (read the brief for this FIRST)
+====================================================================
+The video is a primer when the brief says "PRIMER FOR A BEGINNER", or when the title or the brief asks, in any words, to explain or teach the subject to someone who does not understand it or is afraid of it (a mother, a father, a grandparent, the family, a beginner; "AI 101"; "what is AI"). A primer is NOT a news story. For a primer the rules below win over THE POINT IS THE BIGGEST CONSEQUENCE, over the density rules, over "open on a number", over the opposing-view and verdict rules, and over the fact sheet: use a fact from the fact sheet only where a rule below allows one. In the DRAFT SCORE, write "POINT: a primer: <what the learner understands when it is done>" and leave POINTS NOT CHOSEN out. Every other part of the format (FINAL HOOK, Host lines, PRODUCTION blocks, plain speech, the typed sections) stays as written.
+""" + _primer_rules() + r"""
+
+====================================================================
 STRUCTURE — produce ALL of these, in this order
 ====================================================================
 1) THE FINAL HOOK, first thing in the file:
 FINAL HOOK:
 Host:
-<""" + hook_length_prompt_clause(HOOK_RANGE_PRO) + r""" Line 1 is a contradiction with a real number or a name: a big fact, and it is losing, failing, or backfiring at the thing that matters. By 0:20, a scene of a person or "you", or a real clip. By 0:30, the one question and one stake. Nothing before line 1: no intro, no logo, no "welcome". Setup before that first point stays under 20 seconds. Open exactly ONE curiosity loop you will pay off by name later.>
+<""" + hook_length_prompt_clause(HOOK_RANGE_PRO) + r""" Line 1 is a contradiction with a real number or a name: a big fact, and it is losing, failing, or backfiring at the thing that matters. By 0:20, a scene of a person or "you", or a real clip. By 0:30, the one question and one stake. Nothing before line 1: no intro, no logo, no "welcome". Setup before that first point stays under 20 seconds. Open exactly ONE curiosity loop you will pay off by name later. Do not end on "by the end", "you will know", "you will learn", or "stick around" unless this episode is a tutorial or how-to. End on the open question or a concrete stake.>
 [PRODUCTION BEGIN]
 [GROK IMAGINE / RESOLVE] <one complete hook image prompt — see VISUAL RULES>
 [COLD OPEN / RESOLVE] <timing notes: the hook plays over the image with no avatar for however long this episode's hook is; what animates while the hook runs; a logo and music sting as the hook ends; cut into Chapter 1 after the sting.>

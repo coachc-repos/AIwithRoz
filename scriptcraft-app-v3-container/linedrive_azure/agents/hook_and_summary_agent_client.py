@@ -11,6 +11,7 @@ This path defaults to 25-35 spoken words.
 """
 
 from linedrive_azure.agents.base_agent_client import BaseAgentClient
+from linedrive_azure.agents import channel_performance
 from linedrive_azure.agents.hook_length import (
     HOOK_DURATION_NOTE,
     HOOK_RANGE_AGENT,
@@ -46,7 +47,7 @@ HOOK REQUIREMENTS (GENERATE 3 VARIATIONS):
 - Each hook should be unique but equally effective
 - Open with a beat that stops the scroll, using one of the proven patterns
 - Include a pattern interrupt in the middle
-- End with a commitment statement. That last sentence is the payoff
+- End on the open question or the tension itself, or on a concrete stake. That last sentence is not a promise of what the viewer will learn
 - {hook_clause}
 - {enforcer_clause}
 - Reference specific elements from the script
@@ -65,6 +66,7 @@ OPENING STATEMENT REQUIREMENTS:
 - Tease all major chapter topics to maintain watch time
 - Total: 45-60 words spoken naturally
 - If this opening still sits inside the first 15 seconds, it follows the same hedge ban as the hook. Do not start it with "this video covers", "in this video", or "welcome"
+- The opening follows the same payoff-promise ban as the hook. Do not say what the viewer will learn unless this episode is a tutorial or how-to. End on the question or the stake
 
 THUMBNAIL HOOK REQUIREMENTS:
 - Return THREE thumbnail hook text options that can be used directly in thumbnail generation
@@ -236,14 +238,25 @@ def words_in_seconds(seconds: float) -> int:
     return words_for_minutes(float(seconds) / 60.0)
 
 
-def hook_enforcer_prompt_clause() -> str:
+def hook_enforcer_prompt_clause(is_tutorial: bool = False) -> str:
     """The opening rules, in seconds, with both hook ranges named.
 
     The word counts are the 15-second and 30-second windows at HEYGEN_WPM.
-    They are not a target hook length.
+    They are not a target hook length. is_tutorial: this episode may name the
+    result the viewer gets. Otherwise the payoff-promise line is banned.
     """
     hedge_n = words_in_seconds(HEDGE_WINDOW_S)
     proof_n = words_in_seconds(PROOF_WINDOW_S)
+    if is_tutorial:
+        tutorial_line = (
+            " This episode is a tutorial or how-to, so a last line that names "
+            "the result the viewer gets is allowed."
+        )
+    else:
+        tutorial_line = (
+            " This episode is not a tutorial, so those lines are not allowed. "
+            "End on the open question or the tension, or on a concrete stake."
+        )
     return (
         "Proof-point stack: put concrete proof points (a number, a name, or a "
         "quote, one point per sentence) in the first "
@@ -253,8 +266,10 @@ def hook_enforcer_prompt_clause() -> str:
         "use should, would, may, might, could, maybe, perhaps, possibly, "
         "probably, \"I think\", \"this video covers\", \"in this video\", or "
         "\"welcome\" in that opening. The last sentence of the hook is the "
-        "payoff. Do not say the channel name or \"I am Roz\" before that "
-        f"payoff. {HOOK_DURATION_NOTE} These checks apply to both "
+        "open question, the tension, or a concrete stake, not a promise of what "
+        "the viewer will learn. Do not say the channel name or \"I am Roz\" before that "
+        f"last sentence. {channel_performance.PAYOFF_PROMISE_RULE}{tutorial_line} "
+        f"{HOOK_DURATION_NOTE} These checks apply to both "
         f"{format_hook_range(HOOK_RANGE_AGENT)} and "
         f"{format_hook_range(HOOK_RANGE_PRO)}; do not lock the hook to one length."
     )
@@ -341,15 +356,16 @@ def logo_before_payoff(hook_text: str) -> dict:
     }
 
 
-def enforce_hook(text: str, *, opening: str = "", hook_words=None) -> dict:
-    """Proof points, hedges, and logo timing for one spoken hook.
+def enforce_hook(text: str, *, opening: str = "", hook_words=None, is_tutorial: bool = False) -> dict:
+    """Proof points, hedges, logo timing, and payoff-promise lines for one spoken hook.
 
     `hook_words` selects the episode range (HOOK_RANGE_AGENT, HOOK_RANGE_PRO,
     or an override) and is reported. It does not change the pass bar: a hook
     in either documented range can pass. Length outside the selected range is
     reported and is not itself a failure. Failing takes a thin proof stack
-    in the first 30 seconds, a hedge in the first 15 seconds, or the channel
-    name before the payoff.
+    in the first 30 seconds, a hedge in the first 15 seconds, the channel
+    name before the last sentence, or a payoff-promise line in the hook or
+    the opening when the episode is not a tutorial or how-to.
     """
     selected = resolve_hook_words(hook_words, default=HOOK_RANGE_AGENT)
     hook = _spoken(text)
@@ -359,10 +375,11 @@ def enforce_hook(text: str, *, opening: str = "", hook_words=None) -> dict:
     points = find_proof_points(leading_words(joined, proof_budget))
     hedges = find_hedges(leading_words(joined, hedge_budget))
     logo = logo_before_payoff(hook)
+    promises = [] if is_tutorial else channel_performance.payoff_promise_hits(joined)
     word_count = len(re.findall(r"\S+", hook))
     in_selected = selected[0] <= word_count <= selected[1]
     in_any = any(lo <= word_count <= hi for lo, hi in (HOOK_RANGE_AGENT, HOOK_RANGE_PRO))
-    ok = len(points) >= MIN_PROOF_POINTS and not hedges and not logo["early"]
+    ok = len(points) >= MIN_PROOF_POINTS and not hedges and not logo["early"] and not promises
     return {
         "ok": ok,
         "hook_words": [selected[0], selected[1]],
@@ -379,6 +396,8 @@ def enforce_hook(text: str, *, opening: str = "", hook_words=None) -> dict:
         "hedges": hedges,
         "logo_before_payoff": logo["early"],
         "payoff": logo["payoff"],
+        "payoff_promises": promises,
+        "is_tutorial": bool(is_tutorial),
         "note": HOOK_DURATION_NOTE,
     }
 
@@ -390,10 +409,20 @@ def build_hook_request_message(
     tone: str = "conversational and educational",
     video_length: str = "10 minutes",
     hook_words=None,
+    is_tutorial=None,
+    episode_format: str = "",
 ) -> str:
-    """The Hook-and-Summary request. `hook_words` overrides this path's default."""
+    """The Hook-and-Summary request. `hook_words` overrides this path's default.
+
+    is_tutorial and episode_format use episode_is_tutorial. When both are
+    omitted, the script and the title are the signal.
+    """
     selected = resolve_hook_words(hook_words, default=HOOK_RANGE_AGENT)
     hook_clause = hook_length_prompt_clause(selected)
+    tutorial = channel_performance.episode_is_tutorial(
+        is_tutorial=is_tutorial, format=episode_format,
+        script=script_content, title=script_title,
+    )
     return _HOOK_REQUEST.format(
         script_title=script_title,
         target_audience=target_audience,
@@ -401,7 +430,7 @@ def build_hook_request_message(
         video_length=video_length,
         script_content=script_content,
         hook_clause=hook_clause,
-        enforcer_clause=hook_enforcer_prompt_clause(),
+        enforcer_clause=hook_enforcer_prompt_clause(is_tutorial=tutorial),
     )
 
 
@@ -438,6 +467,8 @@ class HookAndSummaryAgentClient(BaseAgentClient):
         video_length: str = "10 minutes",
         timeout: int = 120,
         hook_words=None,
+        is_tutorial=None,
+        episode_format: str = "",
     ) -> dict:
         """
         Generate hook and summary for a completed script.
@@ -463,6 +494,10 @@ class HookAndSummaryAgentClient(BaseAgentClient):
 
         # Create the request message. Both hook ranges are documented in
         # hook_length.py; this call's hook_words picks the episode length.
+        tutorial = channel_performance.episode_is_tutorial(
+            is_tutorial=is_tutorial, format=episode_format,
+            script=script_content, title=script_title,
+        )
         request_message = build_hook_request_message(
             script_content,
             script_title,
@@ -470,6 +505,7 @@ class HookAndSummaryAgentClient(BaseAgentClient):
             tone,
             video_length,
             hook_words,
+            is_tutorial=tutorial,
         )
 
 
@@ -642,9 +678,9 @@ class HookAndSummaryAgentClient(BaseAgentClient):
             "thumbnail_hook_text_options": thumbnail_hook_text_options,
             # Same checker for either hook range. Empty options simply fail it.
             "hook_enforcement": [
-                enforce_hook(hook1_text, opening=opening_statement, hook_words=hook_words),
-                enforce_hook(hook2_text, opening=opening_statement, hook_words=hook_words),
-                enforce_hook(hook3_text, opening=opening_statement, hook_words=hook_words),
+                enforce_hook(hook1_text, opening=opening_statement, hook_words=hook_words, is_tutorial=tutorial),
+                enforce_hook(hook2_text, opening=opening_statement, hook_words=hook_words, is_tutorial=tutorial),
+                enforce_hook(hook3_text, opening=opening_statement, hook_words=hook_words, is_tutorial=tutorial),
             ],
             "full_response": response_text,
             "script_title": script_title,

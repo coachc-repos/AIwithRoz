@@ -137,7 +137,7 @@ Either inside the transition or immediately after it, the 2nd OR 3rd sentence of
 **Tease List phrasing examples (pick a different one per hook, never name a specific item):**
 
 - "I'm about to break down the 5 myths killing your prompts."
-- "Stick around — I'm uncovering the 5 free tools nobody is talking about."
+- "Here are the 5 free tools nobody is talking about."
 - "In the next few minutes I'll expose the 5 mistakes costing you hours."
 - "I've pulled together the 5 prompts pros actually use."
 - "There are 5 steps to this — and most people skip number 4."
@@ -167,13 +167,13 @@ Break the expected pattern to maintain attention. Use ONE of these techniques (t
 - "...and it costs absolutely nothing."
 - "...and it's 10x faster than the popular method."
 
-**SECONDS 7-10 (THE COMMITMENT):**
+**SECONDS 7-10 (THE CLOSE):**
 
-Lock in their attention by validating their decision to watch:
+End on the open question or the tension, or on a concrete stake. Do not use "by the end", "by the end of this video", "you'll learn", "you will learn", "you will know", "stick around to find out", or "in this video you will learn". This agent writes the teaching "5 things" listicle, which is a tutorial, so one plain result line is allowed ("You leave with the five prompts."). Prefer the question.
 
-- "Stick around because I'm breaking down all 5, one at a time."
-- "In the next few minutes, you'll see every single one."
-- "Stay with me — number 5 alone will change how you work."
+- "So which of the five are you skipping?"
+- "The last one is the one that costs you the hour."
+- "You leave with the five prompts." (tutorial result line; do not put "by the end" in front of it)
 
 ### Hook Quality Checklist (for each option)
 
@@ -183,7 +183,7 @@ Lock in their attention by validating their decision to watch:
 - Is the tease count + noun identical across all three hook options for this script?
 - **Does the hook avoid naming any of the 5 items?**
 - Is there a clear pattern interrupt at 5-7 seconds?
-- Does it make a promise the video will deliver on?
+- Does it end on a question or a stake, not on what the viewer will learn?
 - Is it conversational and authentic (not salesy)?
 - Does it align with the YouTube title and thumbnail strategy?
 - Would you personally keep watching after hearing this?
@@ -233,7 +233,7 @@ End with excitement and a hand-off into Chapter 1:
 - "Let's dive in."
 - "Here we go."
 - "Let's get started."
-- "Stick with me — number 5 alone is worth the watch."
+- "Number 5 is the one worth the watch."
 
 ### Opening Statement Format Requirements
 
@@ -244,7 +244,8 @@ End with excitement and a hand-off into Chapter 1:
 - Use active, engaging language
 - Maintain conversational tone matching the hook
 - Flow naturally from the hook into Chapter 1's hook/setup
-- Use present tense and direct address ("you'll see", "we're covering")
+- Use present tense and direct address ("we cover", "number five is the one")
+- Do not end on "by the end", "you will learn", "you will know", or "stick around". A tutorial may name the result in one plain line ("You leave with the five prompts.")
 
 ### Opening Statement Quality Checklist
 

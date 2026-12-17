@@ -463,7 +463,9 @@ def check_page() -> None:
 
 def check_sync() -> None:
     for rel in ("web_gui.py", "templates/index.html", "agent_instructions/channel_performance.toml",
+                "agent_instructions/channel_playbook.md",
                 "linedrive_azure/agents/channel_performance.py", "linedrive_azure/agents/hook_title_options.py",
+                "linedrive_azure/agents/hook_and_summary_agent_client.py",
                 "linedrive_azure/agents/pro_script_writer.py"):
         assert (ROOT / APPS[0] / rel).read_bytes() == (ROOT / APPS[1] / rel).read_bytes(), rel
     print("ok    the container has the same code and config")

@@ -156,10 +156,16 @@ def check_options() -> None:
     assert "For this episode, write 40-55 spoken words." in sp
     assert "For this episode, write 25-35 spoken words." in hto.system_prompt(True, "agent")
     assert all(isinstance(h["check"], dict) and "ok" in h["check"] for h in hooks), hooks
-    good = hto.check_hook("Sixty five is the top score on the Artificial Analysis Index. Google says Gemini four Neon "
-                          "tied it at sixty two. That ranking is misleading. By the end, you will know which test you can trust.")
+    clean = ("Sixty five is the top score on the Artificial Analysis Index. Google says Gemini four Neon "
+             "tied it at sixty two. That ranking is misleading.")
+    promised = clean + " By the end, you will know which test you can trust."
+    good = hto.check_hook(clean)
+    flagged = hto.check_hook(promised)
+    allowed = hto.check_hook(promised, is_tutorial=True)
     bad = hto.check_hook("I think benchmarks might be broken. This video covers why. Welcome to AI with Roz.")
-    assert good["ok"] and not bad["ok"] and "might" in bad["hedges"] and bad["proof_points"] == 0
+    assert good["ok"] and allowed["ok"] and not flagged["ok"], (good, flagged, allowed)
+    assert "by the end" in flagged["payoff_promises"] and "you will know" in flagged["payoff_promises"]
+    assert not bad["ok"] and "might" in bad["hedges"] and bad["proof_points"] == 0
     import web_gui
     assert web_gui._hook_check_note("Sixty five is the top score on the Artificial Analysis Index. Google says Gemini "
                                     "four Neon tied it at sixty two. That ranking is misleading.") == ""

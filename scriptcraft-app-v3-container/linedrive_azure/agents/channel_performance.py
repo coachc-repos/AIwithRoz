@@ -331,6 +331,91 @@ POINT_RULES = (
 )
 
 
+# ---- a primer for a beginner -------------------------------------------------
+# The creator, 2026-12-16, of a script made from "a primer for family members who do not understand AI and
+# may fear it, Christmas themed": "The script is terrible. My intent was ... a script that is good for teaching
+# AI to family members, like my mother or my father ... really good explanations of AI for those who just don't
+# understand it." The pipeline had made a news piece: survey percentages, layoff counts, an F T C settlement,
+# and "five sourced sentences", and it never said what AI is. The channel's news rules (the point is the
+# biggest consequence, pack in facts, open on a number) are wrong for this kind of video, so these rules
+# replace them when the request is a primer.
+PRIMER_MARK = "PRIMER FOR A BEGINNER"
+_PRIMER_ASK = re.compile(
+    r"\bprimer\b|\b(?:ai|a\.i\.|artificial intelligence|chatgpt)\s+101\b|\bfor (?:total |complete |absolute )?beginners?\b"
+    r"|\bfrom (?:zero|scratch)\b"
+    r"|\b(?:explain|explains|explaining|teach|teaches|teaching|introduce|introducing)\b[^.\n]{0,80}\b(?:to|for)\b[^.\n]{0,40}"
+    r"\b(?:my|your|a|an|the|our)?\s*(?:mom|mum|mother|dad|father|parents?|grand(?:ma|pa|mother|father|parents?)|family|relatives?|"
+    r"in-?laws?|aunt|uncle|kids?|children|friends?|beginners?|someone|people|anyone)\b"
+    r"|\b(?:do(?:es)?n[\u2019']?t|do(?:es)? not|never)\s+(?:really\s+)?(?:understand|get|know|used?)\b[^.\n]{0,30}\b(?:ai|a\.i\.|it|chatgpt)\b"
+    r"|\b(?:afraid|scared|fearful|nervous|worried|skeptical|suspicious)\s+(?:of|about)\s+(?:ai|a\.i\.|artificial intelligence|it|chatgpt)\b"
+    r"|\bwhat (?:is|are) (?:ai|a\.i\.|artificial intelligence)\b",
+    re.I)
+
+
+def wants_primer(*texts) -> bool:
+    """Is this a request for a primer: a video that teaches the subject to someone who does not know it
+    (and may fear it)? True for the marker a brief carries, and for a request in the producer's own words
+    ("teach AI to my mother", "a primer for family who do not understand AI", "AI 101", "for beginners")."""
+    text = "\n".join(str(t or "") for t in texts)
+    return bool(text.strip()) and (PRIMER_MARK.lower() in text.lower() or bool(_PRIMER_ASK.search(text)))
+
+
+PRIMER_RULES = (
+    PRIMER_MARK + " (the creator, 2026-12-16: \"really good explanations of AI for those who just don't understand "
+    "it\"; a primer came back as a news report full of survey numbers and never said what AI is). This video "
+    "teaches the subject to ONE person who does not know it and may be afraid of it. When the request is a "
+    "primer, these rules REPLACE the channel's news rules: do not pick \"the biggest consequence\", do not name "
+    "winners and losers, do not build to a verdict, do not open on a statistic, and do not pack in facts.\n"
+    "- THE VIEWER AND THE LEARNER. The viewer wants to explain this to someone they love. The learner is that "
+    "person: name them once and keep them (a mother of seventy who has never opened a chat app, a father who "
+    "thinks it is a robot). They are smart and they know nothing about this subject. Never talk down to them, "
+    "and never make a joke at their cost.\n"
+    "- ONE QUESTION PER SECTION, IN THE ORDER A BEGINNER NEEDS IT. Each section answers a question the learner "
+    "really asks, in their words, and the heading is that question. Start with what the thing IS before anything "
+    "about what it does to the world. For AI the usual order is: What is it? Is it alive, does it think? Where "
+    "does it get its answers? Why is it sometimes wrong? Is it listening to me, and what does it know about me? "
+    "Is that voice or picture real? Will it take a job in our family? How do I try it safely? Use the questions "
+    "this learner would ask; five to seven of them.\n"
+    "- EVERY SECTION HAS THE SAME FOUR PARTS. (1) The answer in plain words first: one or two sentences the "
+    "viewer can say at the table tonight, with no term that is not explained in the same sentence. (2) ONE "
+    "everyday example from the learner's own life that works the same way and that they already trust or use: "
+    "the phone that suggests the next word of a text, the email that sorts junk mail, the map that picks a "
+    "route, the bank that calls about a strange charge. Show it step by step. It is a real thing that works "
+    "the same way, never a poetic comparison. (3) What is true in the fear and what is not: say the real risk "
+    "plainly, then its real size, then what a person does about it. (4) One small thing to try together, with "
+    "the exact words to type or say.\n"
+    "- THE EXPLANATION IS THE CONTENT. At least two thirds of the spoken words explain how the thing works or "
+    "show the example. A number is spoken only when it changes what the learner should do, and at most one in a "
+    "section. No survey percentages, layoff counts, lawsuits, settlements, market shares, company rankings or "
+    "quotes from executives. Name a product only when the learner will see that name on their own phone.\n"
+    "- THE OCCASION IS THE SETTING, NOT A COAT OF PAINT. When the request names an occasion (Christmas, "
+    "Thanksgiving, a birthday, a visit home), the whole video happens there: the hook opens on a real moment at "
+    "that occasion, each example uses what is in the room (the new tablet under the tree, the smart speaker "
+    "someone was given, the family group text, the recipe, the photo of the grandchildren), and the ending "
+    "returns to that moment. Do not add jokes about the season, and do not mention it only in the first and "
+    "last lines.\n"
+    "- THE HOOK. It opens on the learner's own question or a real moment (\"My mother asked me if the computer "
+    "is alive.\"), and it ends on the question the video answers. It has no statistic. It does not promise what "
+    "the viewer will learn or have by the end.\n"
+    "- THE ENDING. Go back to the learner and the moment in the hook, and give three things to try together "
+    "before the visit is over, in order of how easy they are. No verdict, no warning to end on, no list of "
+    "what was covered.\n"
+    "- STILL TRUE. Every statement about how the thing works is correct today. Where experts do not agree, or "
+    "nobody knows, say that in one plain sentence. Sources stay in the typed notes, never in the Host lines, "
+    "except one that the learner should look at."
+)
+
+
+PLAIN_PRIMER_CLOSE = (
+    "Nothing comes before the hook (no intro, logo or \"welcome back\"). Marks such as [SRC], [CLIP], [VOICE 2] and "
+    "[TWIST] are typed, never spoken. " + '')
+
+
+def primer_rules() -> str:
+    """The rules for a primer (see PRIMER_RULES): for the idea, the brief and every script writer."""
+    return PRIMER_RULES
+
+
 def idea_point_rules() -> str:
     """The same rule for an idea: its claim is the story's biggest consequence, not a side point."""
     return "\n".join([
@@ -356,6 +441,88 @@ def point_line(script: str) -> str:
     """The point the writer reported in the typed DRAFT SCORE section ('' when there is none)."""
     m = _POINT_LINE_RE.search(script or "")
     return re.sub(r"\s+", " ", m.group(1)).strip(" *")[:400] if m else ""
+
+
+# The creator, 2026-12-13: stop ending a hook on "by the end, you will know..."
+# unless the episode is a tutorial or how-to. Hook prompts, the hook enforcer,
+# and the script rules all use this sentence.
+PAYOFF_PROMISE_RULE = (
+    "NO PAYOFF-PROMISE LINE (the creator, 2026-12-13: stop using \"by the end\" or saying the viewer will "
+    "learn something; it is cheesy unless the episode is a tutorial). Do not use \"by the end\", "
+    "\"by the end of this video\", \"you'll learn\", \"you will learn\", \"you will know\", "
+    "\"stick around to find out\", \"in this video you will learn\", or a similar promise of what the viewer "
+    "will learn or be able to do. End the hook on the open question or the tension itself "
+    "(\"So can you believe him?\") or on a concrete stake. A tutorial or how-to may name the result the viewer gets."
+)
+
+# Spoken phrases the rule bans in a non-tutorial hook or opening. "You'll" and
+# "you will" both count. "by the end" covers "by the end of this video".
+_PAYOFF_PROMISE_RE = re.compile(
+    r"\bby the end\b"
+    r"|\byou(?:['’]ll| will) (?:learn|know|find out|be able to)\b"
+    r"|\byou are going to (?:learn|know)\b"
+    r"|\bstick around\b"
+    r"|\bstay tuned\b"
+    r"|\bin this video you will learn\b"
+    r"|\bwhat you will learn\b",
+    re.I,
+)
+
+# Idea format "explainer" and script format "teaching" are the tutorial paths.
+# predictions, list, levels, news, teardown, and verdict are not. "pro" is not
+# in either set: a Pro episode is a tutorial only when the brief, the script,
+# or the title says so (see episode_is_tutorial).
+_TUTORIAL_FORMATS = frozenset({"teaching", "explainer", "tutorial", "how-to", "howto"})
+_NOT_TUTORIAL_FORMATS = frozenset({"predictions", "list", "levels", "news", "teardown", "verdict"})
+_TUTORIAL_MARKERS = re.compile(
+    r"TEACHING EXPLAINER(?:\s*/\s*TUTORIAL)?"
+    r"|\bKind\s*:\s*teaching\b"
+    r"|\b(?:this|the) (?:episode|video) is a (?:tutorial|how-to|how to)\b"
+    r"|\bScript Type\s*:\s*(?:tutorial|teaching|how-?to)\b",
+    re.I,
+)
+_HOWTO_TITLE = re.compile(r"^\s*(?:how to|how-to)\b|\btutorial\b|\bstep[- ]by[- ]step\b", re.I)
+
+
+def payoff_promise_hits(text: str) -> list:
+    """Payoff-promise phrases in `text`, lowercased, in order, without duplicates.
+
+    Empty when the text does not use one. This does not decide whether the
+    episode is a tutorial; the caller does.
+    """
+    found, seen = [], set()
+    for match in _PAYOFF_PROMISE_RE.finditer(text or ""):
+        phrase = re.sub(r"\s+", " ", match.group(0)).strip().lower().replace("’", "'")
+        if phrase not in seen:
+            seen.add(phrase)
+            found.append(phrase)
+    return found
+
+
+def episode_is_tutorial(*, is_tutorial=None, format: str = "", script: str = "",
+                        brief: str = "", title: str = "") -> bool:
+    """Whether this episode may end a hook on what the viewer will learn.
+
+    An explicit is_tutorial True or False wins. Otherwise the format is the
+    signal the pipeline already has: teaching, explainer, tutorial, and how-to
+    are tutorials; predictions, list, levels, news, teardown, and verdict are
+    not. Pro has no format of its own, so the brief and the script are read
+    next: the explainer brief says "TEACHING EXPLAINER / TUTORIAL", and a
+    teaching script labels itself "Kind: teaching". A title that is a how-to,
+    a tutorial, or step-by-step is a tutorial. Anything else is not.
+    """
+    if is_tutorial is True or is_tutorial is False:
+        return bool(is_tutorial)
+    if wants_primer(brief, title):
+        return False            # a primer explains; its hook ends on the learner's question, with no promise
+    fmt = str(format or "").strip().lower().replace("_", "-")
+    if fmt in _TUTORIAL_FORMATS or fmt == "how-to":
+        return True
+    if fmt in _NOT_TUTORIAL_FORMATS:
+        return False
+    if _TUTORIAL_MARKERS.search("\n".join(str(x or "") for x in (brief, script))):
+        return True
+    return bool(_HOWTO_TITLE.search(str(title or "")))
 
 
 def retention_rules_body(teaching: bool = False) -> str:
@@ -452,6 +619,8 @@ def retention_rules_body(teaching: bool = False) -> str:
         "event, person, or genre (for example, Roblox \"In this town\" shorts, or OpenAI's December 9 "
         "chat-ending rule), not \"AI slop\" or \"AI tools\".",
         "",
+        PAYOFF_PROMISE_RULE,
+        "",
         "SCENES: at least one named person or \"you\" scene per 2 minutes (who, where, what they did, what happened "
         "next). Real, sourced people first. A clearly hypothetical person is allowed. "
         "Every key number gets a picture or a comparison. "
@@ -513,6 +682,8 @@ def retention_rules_body(teaching: bool = False) -> str:
         "Define a term only when it is first needed, in one clause.",
         "",
         "Before the script is final, run this check, fix every failed item, then report the score. "
+        "The hook also fails the draft when it uses a payoff-promise line (see NO PAYOFF-PROMISE LINE) "
+        "and the episode is not a tutorial or how-to. Rewrite that line before you score. "
         "Items 1, 2, and 9 must pass, and the total must be at least 10 of 12. "
         "On a full script, put that report in a typed === DRAFT SCORE === section. It is not spoken. "
         "On a single chapter, fix the chapter and do not print the checklist in Host lines.",
@@ -675,12 +846,15 @@ def truth_rules(cfg: Optional[dict] = None) -> str:
     return "PROVOCATIVE, NOT MISLEADING (hard rules):\n" + _bullets((c.get("truth") or {}).get("rules"))
 
 
-def script_rules(cfg: Optional[dict] = None, with_truth: bool = True, teaching: bool = False) -> str:
+def script_rules(cfg: Optional[dict] = None, with_truth: bool = True, teaching: bool = False,
+                 primer: bool = False) -> str:
     """The channel's script rules for every script writer (Pro, agents, briefs). teaching:
     the subset for a teaching video (no side to argue): the cold open, the payoff in the
     first minute, every number attributed, and a named reason to watch the next video."""
     c = cfg or load()
     s = c["script"]
+    if primer:
+        return ("CHANNEL SCRIPT RULES for this primer:\n" + PRIMER_RULES + "\n" + PLAIN_PRIMER_CLOSE)
     if teaching:
         return ("CHANNEL SCRIPT RULES for this teaching video:\n"
                 "The first line is a contradiction with a real number or name. A scene, a clip, or a person starts "
