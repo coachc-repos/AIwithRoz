@@ -368,11 +368,17 @@ CLIP_PRICE_LOW, CLIP_PRICE_HIGH = 0.07, 0.08    # dollars a second of clip (xAI 
 CLIP_WORKERS = 5
 RATE_MIN, RATE_MAX = 0.6, 1.15              # how much slower or faster a clip may play to fit its shot
 ANIM = ("Animate this exact drawing as hand-drawn 2D cartoon animation, like a classic limited-animation TV cartoon. "
-        "{act} Keep the drawing as it is: the same thick ink outlines, the same flat colours, the same characters, "
-        "the same place and props. A mouth opens and closes while its owner talks; eyes blink; arms, hands and bodies "
-        "move in simple clear poses. Nobody and nothing new comes in unless the action says so. The camera holds "
-        "steady with only a very slow push-in: no cut, no zoom out, no shake, no morphing, no change of style, no "
-        "photo realism. No text, no letters, no numbers, no captions, no speech bubbles appear.")
+        "{act} Keep the drawing as it is: the same thick ink outlines, the same flat colours, the same place and props. "
+        "{people}The camera holds steady with only a very slow push-in: no cut, no zoom out, no shake, no morphing, no "
+        "change of style, no photo realism. No text, no letters, no numbers, no captions, no speech bubbles appear.")
+# (Seen in the first whole video, 2026-12-18: an insert of a book or a laptop got eyes and a mouth, a third person
+# walked into a two-person scene, and faces gained eyelashes. Each kind of shot is told what may not change.)
+ANIM_PEOPLE = ("The same people, and only them: nobody new comes in and nobody leaves. Each keeps the look of the drawing: "
+               "the same simple round head, small dot eyes with no eyelashes, the same hair shape, the same bean body "
+               "and thin stick arms. A mouth opens and closes while its owner talks; eyes blink; arms, hands and bodies "
+               "move in simple clear poses. Things are things: no object gets eyes, a mouth or a face. ")
+ANIM_THINGS = ("Only what is already in the drawing moves. Things are things: no object gets eyes, a mouth or a face, "
+               "and no character appears. No person comes into the frame; a hand that is already there may move. ")
 _ACT_DEFAULT = {
     "wide": "The people talk and gesture to each other, and they blink; small things in the place move a little.",
     "close": "The person talks: the mouth opens and closes, the eyes blink, the head nods and tilts a little.",
@@ -389,7 +395,7 @@ def act_prompt(shot: dict) -> str:
     brief = " ".join(str(shot.get("draw") or "").split()).rstrip(".")
     kind = shot.get("shot") if shot.get("shot") in _ACT_DEFAULT else "wide"
     text = (act + "." if act else _ACT_DEFAULT[kind]) + (f" (The drawing shows: {brief}.)" if brief else "")
-    return ANIM.format(act=text)
+    return ANIM.format(act=text, people=ANIM_THINGS if kind == "insert" else ANIM_PEOPLE)
 
 
 def clip_seconds(shot: dict) -> int:
