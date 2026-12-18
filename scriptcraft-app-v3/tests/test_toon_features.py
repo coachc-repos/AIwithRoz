@@ -228,18 +228,25 @@ m4 = re.search(r'data-talk="([^"]+)"', c4["html"]).group(1).split(";")
 assert len(m4) >= 2 and all(len(x.split(",")) == 3 and float(x.split(",")[1]) > float(x.split(",")[0]) for x in m4), m4
 for s in s4:
     td.path_of(p4.dir, s["key"]).parent.mkdir(parents=True, exist_ok=True)
-    Image.new("RGB", (640, 360), (240, 200, 160)).save(td.path_of(p4.dir, s["key"]), "JPEG")
-mc = _Client('{"found": true, "x": 0.5, "y": 0.6, "w": 0.04}')
-assert td.find_mouths(p4, c4, mc, log=log) == 1 and mc.calls == 1, "only the shot where a line is said"
+    face = Image.new("RGB", (640, 360), (240, 200, 160))
+    face.paste((20, 16, 14), (308, 213, 332, 219))            # a small dark mouth on skin, at (0.5, 0.6)
+    face.save(td.path_of(p4.dir, s["key"]), "JPEG", quality=95)
+mc = _Client('{"found": true, "x": 0.5, "y": 0.6, "w": 0.04, "eyes_y": 0.3}')
+assert td.find_mouths(p4, c4, mc, log=log) == 1 and mc.calls == 2, "only the shot where a line is said: the whole drawing, then a close crop"
 mouth = p4.data["toon_mouths"][s4[0]["key"]]
-assert (mouth["x"], mouth["y"], mouth["w"]) == (0.5, 0.6, 0.04) and re.fullmatch(r"#[0-9a-f]{6}", mouth["skin"])
+assert abs(mouth["x"] - 0.5) < 0.01 and abs(mouth["y"] - 0.6) < 0.012 and re.fullmatch(r"#[0-9a-f]{6}", mouth["skin"]), mouth
+im4 = Image.open(td.path_of(p4.dir, s4[0]["key"])).convert("RGB")
+assert td._check_mouth(im4, 0.5, 0.6, 0.04) and td._check_mouth(im4, 0.2, 0.3, 0.04) is None, "bare skin with no mark is not a mouth"
+grey = Image.new("RGB", (640, 360), (150, 150, 160)); grey.paste((20, 16, 14), (308, 213, 332, 219))
+assert td._check_mouth(grey, 0.5, 0.6, 0.04) is None, "a mark on hair or a wall is not a mouth"
+assert td.find_mouth(_Client('{"found": true, "x": 0.5, "y": 0.6, "w": 0.04, "eyes_y": 0.58}'), td.path_of(p4.dir, s4[0]["key"]).read_bytes(), "Mom") is None, "a mouth is under the eyes"
 p4._compiled = None
 c4 = p4.compile()
-assert 'data-mouth="0.5000,0.6000,0.0400,' in c4["html"]
+assert 'data-mouth="0.' in c4["html"]
 made4 = []
 td.animate(p4, c4, filmer=lambda *a, **k: (made4.append(1), filmer(*a, **k))[1], log=log)
 assert len(made4) == 1 and td.anim_state(p4, p4.compile())["spoken"] == 1, "the spoken shot gets no clip"
-assert td.find_mouths(p4, c4, _Client('{"found": false}'), again=True, log=log) == 0
+assert td.find_mouths(p4, c4, _Client('{"found": false}'), again=True, log=log) == 1 and not p4.data["toon_mouths"], "looked for again and not found: the mouth is taken off"
 for need in ("toon-mouth", "S.mouth.words" if False else "ws[wi][2]", "data-talk"):
     assert need in rt, need
 for need in ("toonUnderAt(s.el, t)", "veil: 0", "rec.vid.className = 'toon-vid'", "TOON_UNDER"):

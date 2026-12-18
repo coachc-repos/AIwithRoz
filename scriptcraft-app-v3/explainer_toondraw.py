@@ -762,31 +762,125 @@ def _skin_at(jpeg: bytes, x: float, y: float, w: float) -> str:
     return f"#{r:02x}{g:02x}{b:02x}"
 
 
-def find_mouth(client, jpeg: bytes, who: str) -> Optional[dict]:
-    """{x, y, w, skin}: the middle of `who`'s mouth and its width, as shares of the picture. One Claude call."""
+def _ask_json(client, jpeg: bytes, text: str) -> dict:
     import json
-    small = _small_jpeg(jpeg, 1280)
     msg = client.messages.create(
         model=MOUTH_MODEL, max_tokens=300,
         messages=[{"role": "user", "content": [
-            {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": base64.b64encode(small).decode("ascii")}},
-            {"type": "text", "text": (
-                f"This cartoon drawing shows {who}" + " (and maybe others). Find the MOUTH of " + who + ": the small dark line or "
-                "shape on their face under the eyes. Reply with JSON only: {\"found\": true or false, \"x\": the mouth's "
-                "centre as a share of the picture's width (0 at the left edge, 1 at the right), \"y\": its centre as a share "
-                "of the picture's height (0 at the top), \"w\": the mouth's width as a share of the picture's width}. "
-                "found is false when their face or mouth is not in the picture (seen from behind, cut off, hidden).")}]}])
-    text = "".join(getattr(b, "text", "") for b in msg.content)
-    m = re.search(r"\{[\s\S]*\}", text)
+            {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": base64.b64encode(jpeg).decode("ascii")}},
+            {"type": "text", "text": text}]}])
+    out = "".join(getattr(b, "text", "") for b in msg.content)
+    m = re.search(r"\{[\s\S]*\}", out)
     try:
-        d = json.loads(m.group(0)) if m else {}
-        x, y, w = float(d.get("x")), float(d.get("y")), float(d.get("w"))
+        return json.loads(m.group(0)) if m else {}
+    except ValueError:
+        return {}
+
+
+def _check_mouth(im, x: float, y: float, w: float) -> Optional[dict]:
+    """(x, y) checked against the drawing: the place must be skin with a small dark mark on it (the drawn mouth);
+    the mouth is then put on that mark. None when it is not: hair, glasses, clothes, background, or bare skin.
+    `im`: the drawing (PIL RGB); x, y, w are shares of its width / height / width."""
+    W, H = im.size
+    half_w, half_h = max(14, int(1.05 * w * W)), max(11, int(0.8 * w * W))
+    cx, cy = int(x * W), int(y * H)
+    x0, x1, y0, y1 = max(0, cx - half_w), min(W, cx + half_w), max(0, cy - half_h), min(H, cy + half_h)
+    if x1 - x0 < 8 or y1 - y0 < 8:
+        return None
+    px = im.crop((x0, y0, x1, y1)).load()
+    light, dark, total = [], [], 0
+    step = max(1, (x1 - x0) // 70)
+    for j in range(0, y1 - y0, step):
+        for i in range(0, x1 - x0, step):
+            r, g, b = px[i, j]
+            total += 1
+            lum = 0.299 * r + 0.587 * g + 0.114 * b
+            if lum < 100:
+                dark.append((i, j))
+            elif r - b > 22 and r >= g - 6 and r > 110:
+                light.append((r, g, b))
+    if len(light) < 0.55 * total:
+        return None                                 # (not on bare face: hair, glasses, clothes or background)
+    if not (0.003 * total <= len(dark) <= 0.30 * total):
+        return None                                 # (no mouth mark here, or a block of ink)
+    light.sort(key=lambda c: c[0] + c[1] + c[2])
+    r, g, b = light[len(light) // 2]
+    # The mark itself: the dark shape nearest the middle that does not run off the window (a glasses rim or the
+    # chin line comes in from an edge; the mouth lies inside).
+    left, groups = set(dark), []
+    while left:
+        todo, grp = [left.pop()], []
+        while todo:
+            i, j = todo.pop()
+            grp.append((i, j))
+            for di in (-step, 0, step):
+                for dj in (-step, 0, step):
+                    q = (i + di, j + dj)
+                    if q in left:
+                        left.remove(q)
+                        todo.append(q)
+        groups.append(grp)
+    mid = ((x1 - x0) / 2, (y1 - y0) / 2)
+    edge = lambda grp: any(i <= step or j <= step or i >= x1 - x0 - 2 * step or j >= y1 - y0 - 2 * step for i, j in grp)   # noqa: E731
+    cent = lambda grp: (sum(i for i, _ in grp) / len(grp), sum(j for _, j in grp) / len(grp))                              # noqa: E731
+    inside = [grp for grp in groups if len(grp) >= 3 and not edge(grp)] or [grp for grp in groups if len(grp) >= 3]
+    if not inside:
+        return None
+    best = min(inside, key=lambda grp: (cent(grp)[0] - mid[0]) ** 2 + (cent(grp)[1] - mid[1]) ** 2)
+    bx, by = cent(best)
+    span = (max(i for i, _ in best) - min(i for i, _ in best) + step) / W
+    return {"x": round((x0 + bx) / W, 4), "y": round((y0 + by) / H, 4),
+            "w": round(max(0.012, min(0.09, max(0.7 * w, min(1.3 * w, span * 1.1)))), 4), "skin": f"#{r:02x}{g:02x}{b:02x}"}
+
+
+_MOUTH_ASK = ("Find the MOUTH of {who}: the small dark line or shape on their face under the eyes (not the glasses, not the "
+              "eyebrows, not the nose). Reply with JSON only: {{\"found\": true or false, \"x\": the mouth's centre as a share "
+              "of the picture's width (0 at the left edge, 1 at the right), \"y\": its centre as a share of the picture's "
+              "height (0 at the top), \"w\": the mouth's width as a share of the picture's width}}. found is false when "
+              "their mouth is not in the picture (seen from behind or from the side, cut off, hidden, or not drawn).")
+
+
+def find_mouth(client, jpeg: bytes, who: str) -> Optional[dict]:
+    """{x, y, w, skin}: the middle of `who`'s mouth and its width, as shares of the picture. Two Claude calls
+    (the whole drawing, then a close crop around the answer for a finer one), then the place is checked against
+    the drawing itself: it must be bare skin with a small dark mark. None when the check fails (the user,
+    2026-12-18: "her mouth on the side of her face and that is what is animating not her mouth"): no moving
+    mouth is better than one in the wrong place."""
+    from PIL import Image
+    im = Image.open(io.BytesIO(jpeg)).convert("RGB")
+    W, H = im.size
+    first = _ask_json(client, _small_jpeg(jpeg, 1280), f"This cartoon drawing shows {who} (and maybe others). " + _MOUTH_ASK.format(who=who))
+    try:
+        x, y, w = float(first.get("x")), float(first.get("y")), float(first.get("w"))
     except (TypeError, ValueError):
         return None
-    if not d.get("found") or not (0.02 < x < 0.98 and 0.02 < y < 0.98):
+    if not first.get("found") or not (0.02 < x < 0.98 and 0.02 < y < 0.98):
         return None
     w = max(0.012, min(0.09, w))
-    return {"x": round(x, 4), "y": round(y, 4), "w": round(w, 4), "skin": _skin_at(jpeg, x, y, w)}
+    side = max(0.09, 4.5 * w) * W                    # a square around the answer, in pixels
+    bx0, by0 = max(0, int(x * W - side / 2)), max(0, int(y * H - side / 2))
+    bx1, by1 = min(W, int(bx0 + side)), min(H, int(by0 + side))
+    crop = im.crop((bx0, by0, bx1, by1))
+    k = 800 / max(crop.size)
+    buf = io.BytesIO()
+    crop.resize((max(8, int(crop.width * k)), max(8, int(crop.height * k))), Image.LANCZOS).save(buf, "JPEG", quality=92)
+    try:
+        second = _ask_json(client, buf.getvalue(), "This is a close crop of a cartoon face. " + _MOUTH_ASK.format(who="this face")
+                           + " Add \"eyes_y\": the height of the eyes as a share of the picture's height (null when no eye is in it).")
+        if second.get("found"):
+            cx, cy, cw = float(second.get("x")), float(second.get("y")), float(second.get("w"))
+            try:
+                eyes = float(second.get("eyes_y"))
+            except (TypeError, ValueError):
+                eyes = None
+            if eyes is not None and cy < eyes + 0.06:
+                return None                          # (a mouth is under the eyes: this answer is an eye or the glasses)
+            if 0.0 < cx < 1.0 and 0.0 < cy < 1.0:
+                x, y = (bx0 + cx * (bx1 - bx0)) / W, (by0 + cy * (by1 - by0)) / H
+                w = max(0.012, min(0.09, cw * (bx1 - bx0) / W))
+    except Exception:  # noqa: BLE001 - the first answer is checked instead
+        pass
+    return _check_mouth(im, x, y, w)
 
 
 def find_mouths(project, compiled: dict, client, *, slides: Optional[list] = None, again: bool = False, log=print) -> int:
@@ -807,7 +901,9 @@ def find_mouths(project, compiled: dict, client, *, slides: Optional[list] = Non
             have[k] = got
             n += 1
         else:
-            log(f"👄 {s['slide']}: the speaker's mouth is not in the drawing; the shot plays as it is")
+            if have.pop(k, None) is not None:
+                n += 1                              # (a mouth that was in the wrong place is taken off)
+            log(f"👄 {s['slide']}: the speaker's mouth is not clear in the drawing; the shot plays as it is, with no moving mouth")
     if n:
         with project.lock:
             project.data["toon_mouths"] = have

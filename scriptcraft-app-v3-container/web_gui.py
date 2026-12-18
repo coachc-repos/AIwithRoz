@@ -12745,6 +12745,17 @@ def explainer_toon_draw(pid):
     if "still" in data:                            # 🎞️ these scenes show their still pictures again, or their clips
         _xtd.set_still(p, [str(x) for x in data.get("still") or []], bool(data.get("on", True)))
         return jsonify({"success": True, **_xv_state(p)})
+    if data.get("mouths"):                         # 👄 look again for the speakers' mouths (a few small Claude calls)
+        if _xv.job_running(p.id, "anim"):
+            return jsonify({"success": False, "error": "The cartoon is being animated. Look for the mouths when that is done."}), 409
+
+        def mouth_job(proj, cancel, status):
+            status(message="Finding the mouths of the people who say a line…", progress=0.1)
+            n = _xtd.find_mouths(proj, proj.compile(), _get_anthropic_client(timeout=120.0), slides=slides, again=True, log=_xv_log)
+            return {"message": f"👄 {n} spoken shot(s) checked again: a mouth moves only where it was found on the face"}
+
+        _xv.start_job(p, "mouths", mouth_job, _xv_log, lane="anim", label="Find the speakers' mouths")
+        return jsonify({"success": True, **_xv_state(p)})
     if data.get("animate"):                        # 🎞️ a Grok clip for every drawn shot (paid, only on this press)
         if not _xtd.xai_key():
             return jsonify({"success": False, "needs_key": True, "error": "Add your xAI (Grok) key in 🔑 API Keys first: Grok animates the shots."}), 400
@@ -12790,6 +12801,10 @@ def explainer_toon_draw(pid):
     def job(proj, cancel, status):
         res = _xtd.make(proj, proj.compile(), slides=slides, api_key=_xtd.xai_key(), cancel=cancel, status=status, log=_xv_log,
                         client=_get_anthropic_client(timeout=120.0))      # (one small Claude call groups the shots by place)
+        try:        # 👄 a new drawing of a spoken shot: where the speaker's mouth is in it
+            _xtd.find_mouths(proj, proj.compile(), _get_anthropic_client(timeout=120.0), slides=slides, log=_xv_log)
+        except Exception as e:  # noqa: BLE001 - the shot plays with no moving mouth
+            _xv_log(f"👄 The mouths were not looked for: {str(e)[:120]}")
         return {"message": f"🖍️ {res['made']} drawing(s) made" + (f", {res['failed']} not made (see the log; Draw again tries them)" if res["failed"] else ""), **res}
 
     if not _xv.start_job(p, "draw", job, _xv_log, lane="draw", label=f"Cartoon drawings for {len(todo)} scene(s)"):

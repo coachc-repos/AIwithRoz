@@ -3123,7 +3123,7 @@
                 else if (clip && clip.src && CFG.mode === 'preview') {
                     rec.clip = clip;
                     rec.vid = document.createElement('video');
-                    rec.vid.className = 'toon-vid'; rec.vid.muted = true; rec.vid.playsInline = true; rec.vid.preload = 'metadata';
+                    rec.vid.className = 'toon-vid'; rec.vid.muted = true; rec.vid.playsInline = true; rec.vid.preload = list.length || n ? 'none' : 'auto';
                     rec.vid.src = clip.src;
                     rec.vid.style.visibility = 'hidden';
                     el.insertBefore(rec.vid, rec.img.nextSibling);
@@ -3174,6 +3174,13 @@
                     S.mouth.lip.style.width = lw.toFixed(1) + 'px';
                     S.mouth.lip.style.height = lh.toFixed(1) + 'px';
                     S.mouth.lip.style.borderRadius = open > 0.05 ? '50%' : (lh / 2).toFixed(1) + 'px';
+                }
+                // The next shot's clip is fetched while this one plays (user, 2026-12-18: "some of the scenes will freeze
+                // then begin playing": a clip that starts loading when its shot starts shows a held picture first).
+                if (!S.ahead) {
+                    S.ahead = true;
+                    var nx = list[j + 1] || (function () { var ns = toonSecs && toonSecs[toonIndex(sec) + 1]; var nl = ns ? toonShotMount(ns, toonIndex(ns)) : []; return nl[0]; })();
+                    if (nx && nx.vid && nx.vid.preload !== 'auto') { nx.vid.preload = 'auto'; try { nx.vid.load(); } catch (e) {} }
                 }
                 if (S.vid) {
                     // The clip on the shot's clock: it shows once its first frame is there (the still shows till then).

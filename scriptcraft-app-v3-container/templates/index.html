@@ -15122,6 +15122,7 @@ Thank you for watching!`;
                 if (ta.running) html += '<span class="xv-spin"></span>Grok is animating…';
                 else if (ta.can) html += '<button class="xv-btn small primary" onclick="xvToonAnimate()" title="Every drawn shot becomes a short clip that starts on its drawing: mouths move as people talk, people gesture and walk, things move. One Grok clip a shot, five at a time. The lettering stays on top.">🎞️ Animate ' + ta.can + ' shot(s) (about $' + (+ta.low).toFixed(2) + ' to $' + (+ta.high).toFixed(2) + ')</button>';
                 html += ' <button class="xv-btn small" onclick="xvToonAnimate(true)"' + (ta.running ? ' disabled' : '') + ' title="Only the selected scene (or the ticked scenes): animate its shots, or make new clips when it has them.">🎞️ Animate the selected scene</button>';
+                html += ' <button class="xv-btn small" onclick="xvToonMouths()"' + (ta.running ? ' disabled' : '') + ' title="Where someone says a line, the app moves that person’s mouth on the words. This looks again for the mouth in the selected scene’s drawings (or the ticked scenes; none selected: every scene). A mouth that is not clear on the face is left still. A few small Claude calls.">👄 Find the mouths again</button>';
                 html += ' <button class="xv-btn small" onclick="xvToonStill()" title="The selected scene (or the ticked scenes) shows its still drawings again, or its clips again. The clips are kept. No cost.">🖼 Stills ⇄ clips</button>';
                 if ((ta.errors || []).length) html += '<div style="color:#fca5a5; margin-top:4px;">Not animated: ' + ta.errors.map(e => _xvEsc(e.slide + ': ' + e.msg)).join(' · ') + '</div>';
                 html += '</div>';
@@ -15154,6 +15155,13 @@ Thank you for watching!`;
             if (!d.success) { _xvStatus('❌ ' + _xvEsc(d.error || 'Could not start the animation.'), '#f87171'); return; }
             if (d.nothing) { _xvStatus('Every drawn shot is animated already. Draw the missing pictures first if some are not.', '#fbbf24'); await _xvApply(d); return; }
             _elLog('🎞️ Explainer: Grok animates the cartoon shots');
+            await xvRefresh();
+        }
+        async function xvToonMouths() {
+            const ids = _xvToonPicked();
+            const d = await _xvPost(_xvApi('/toon-draw'), ids.length ? { mouths: true, slides: ids } : { mouths: true });
+            if (!d.success) { _xvStatus('❌ ' + _xvEsc(d.error || 'Could not start.'), '#f87171'); return; }
+            _xvStatus('<span class="xv-spin"></span>Looking for the speakers’ mouths' + (ids.length ? ' in ' + _xvEsc(ids.join(', ')) : '') + '…', '#fbbf24');
             await xvRefresh();
         }
         async function xvToonStill() {
