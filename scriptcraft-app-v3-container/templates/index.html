@@ -15115,6 +15115,7 @@ Thank you for watching!`;
                 else if (td.missing) html += '<button class="xv-btn small primary" onclick="xvToonDraw()" title="One Grok picture a shot, and one for the cast sheet the first time. Four at a time.">🖍️ Draw ' + td.missing + ' picture(s) (about $' + (+td.low).toFixed(2) + ' to $' + (+td.high).toFixed(2) + ')</button>';
                 html += ' <button class="xv-btn small" onclick="xvToonDraw(true)"' + (busy ? ' disabled' : '') + ' title="New drawings for the selected scene (or the ticked scenes): a new take of each of its shots. The old drawings are kept: ↶ Undo brings them back.">🔁 Draw the selected scene again</button>';
                 html += ' <button class="xv-btn small" onclick="xvToonCast()"' + (busy ? ' disabled' : '') + ' title="How each person of the video looks, in your words. A change draws a new cast sheet and new pictures of the shots they are in.">👥 The people</button>';
+                if ((td.weak || []).length) html += '<div style="color:#fbbf24; margin-top:4px;">🔎 Checked and still not right after three drawings: ' + td.weak.map(w => _xvEsc(w.slide + ' (' + w.why + ')')).join(' · ') + '. 🔁 Draw the selected scene again tries a new take.</div>';
                 if ((td.errors || []).length) html += '<div style="color:#fca5a5; margin-top:4px;">Not drawn: ' + td.errors.map(e => _xvEsc(e.slide + ': ' + e.msg)).join(' · ') + '</div>';
                 html += '</div>';
                 // 🎞️ Animation: a short Grok clip a shot, from its drawing (mouths, gestures, walking, things that move).

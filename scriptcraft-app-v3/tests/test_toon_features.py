@@ -193,7 +193,7 @@ def filmer(prompt, image, out, *, api_key, seconds):
 
 
 res = td.animate(p2, c2, filmer=filmer, log=log)
-assert res == {"made": 2, "failed": 0} and len(asked) == 2 and all(a[2] == td.CLIP_MIN and a[1] > 500 for a in asked)
+assert (res["made"], res["failed"]) == (2, 0) and len(asked) == 2 and all(a[2] == td.CLIP_MIN and a[1] > 500 for a in asked)
 p2._compiled = None
 c2 = p2.compile()
 st = td.anim_state(p2, c2)
@@ -376,6 +376,40 @@ for need in ("function xvToonLineAdd(n)", "function xvToonLineSuggest()", "3. Ad
 for need in ("function xvToonVoices()", "function xvToonVoiceApply()", "action: 'find'", "🗣️ Character voices…"):
     assert need in tpl, need
 assert '@app.route("/api/explainer/<pid>/toon-voices"' in src and "_eleven_sts(key, voice_id, Path(path), settings[voice_id])" in src
+
+# ---- 🔎 every new drawing is looked at, and drawn again with the correction when it is not right
+p7 = xv.ensure_sample_project(tmp / "check", "Check test")
+p7.write(p7.version_name(1), put(p7.read(p7.version_name(1)), 0, '<div class="toon-shot" data-shot="close" data-at="start" data-who="" data-place="the kitchen" data-draw="Mom holds her phone."></div>', extra="")); p7._compiled = None
+c7 = p7.compile()
+drawn7, marks = [], iter([3, 5, 9])
+
+
+class _Checker:
+    def __init__(self): self.messages = self; self.asked = []
+    def create(self, **kw):
+        self.asked.append(kw["messages"][0]["content"][-1]["text"])
+        n = next(marks)
+        return _Msg(json.dumps({"score": n, "why": "the phone is see-through" if n < 7 else "", "fix": "Draw the phone solid, its back to the camera." if n < 7 else ""}))
+
+
+def fake_draw(prompt, refs=None, *, api_key, size=2816):
+    drawn7.append(prompt)
+    buf = __import__("io").BytesIO(); Image.new("RGB", (320, 180), (40 * len(drawn7), 90, 120)).save(buf, "JPEG"); return buf.getvalue()
+
+
+real_draw, td.draw = td.draw, fake_draw
+real_sheet, td.sheet = td.sheet, lambda *a, **k: None
+real_group, td.group_by_claude = td.group_by_claude, lambda client, shots: {}
+try:
+    ck = _Checker()
+    res7 = td.make(p7, c7, api_key="k", client=ck, log=log)
+finally:
+    td.draw, td.sheet, td.group_by_claude = real_draw, real_sheet, real_group
+assert len(drawn7) == 3 and res7["made"] == 1 and res7["redrawn"] == 1 and res7["weak"] == [], res7
+assert "a first drawing got this wrong: Draw the phone solid, its back to the camera." in drawn7[1] and "never see-through" in drawn7[0]
+assert "THE BRIEF the illustrator got: Mom holds her phone." in ck.asked[0] and "faces its user" in ck.asked[0]
+assert td.check_picture(_Client("no json"), Image.open(td.path_of(p7.dir, td.shots_of(c7)[0]["key"])).tobytes()[:0] or td.path_of(p7.dir, td.shots_of(c7)[0]["key"]).read_bytes(), td.shots_of(c7)[0], [])["score"] == td.CHECK_PASS, "no answer: the picture is used"
+assert "frames of a short ANIMATED clip" in (lambda c: (td.check_picture(c, td.path_of(p7.dir, td.shots_of(c7)[0]["key"]).read_bytes(), td.shots_of(c7)[0], [], clip=True), c.kw["messages"][0]["content"][-1]["text"])[1])(_Client('{"score": 8}'))
 
 # ---- 📱 📧 simulated demos that look like the real apps: a phone's message thread, an email app
 import explainer_appdemo as adm

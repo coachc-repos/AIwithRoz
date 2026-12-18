@@ -66,8 +66,55 @@ _WHO_NAMES = {"woman": "a woman", "man": "a man", "girl": "a young girl, smaller
 _SKIN_NAMES = {"light": "light", "tan": "tan", "brown": "brown", "dark": "dark brown"}
 
 
+# (The user, 2026-12-18, of a close-up where Mom's phone showed its lit screen to the camera and her hands
+# showed through it: "the device is still backwards and not transparent".)
+DEVICES = ("A phone, tablet or laptop that a person holds or uses is a solid object, never see-through, and its screen "
+           "faces the person who uses it: the camera sees its plain back or its edge, unless this text says the screen "
+           "is shown. ")
+
+
 class DrawError(RuntimeError):
     pass
+
+
+# ---------------------------------------------------------------------------------------------
+# 🔎 A look at every new drawing and clip before it is used (user, 2026-12-18: "can you do a run through after
+# render to check and then run again automatically if it isn't right?"). Claude sees the picture with its brief
+# and the house rules, gives it a mark and names what is wrong; a picture under the pass mark is made again
+# with the correction in its prompt, up to CHECK_TRIES pictures, and the best one is kept.
+CHECK_MODEL = os.environ.get("TOON_CHECK_MODEL", "claude-opus-5-5")
+CHECK_TRIES = 3             # pictures drawn for one shot at most
+CHECK_PASS = 7              # the mark (0 to 10) from which a picture is used without another try
+CHECK_RULES = (
+    "- It shows what the brief says: the place, the people named, what each does, the things named.\n"
+    "- The people are the cast as described, each ONCE, on the side the brief gives them; nobody extra in front.\n"
+    "- Bodies make sense: two arms and two hands a person, hands on the things they hold, nothing fused or doubled.\n"
+    "- A phone, tablet or laptop a person holds or uses is solid (never see-through: no hand or body showing through "
+    "it) and faces its user: the camera sees its back or edge, unless the brief says the screen is shown.\n"
+    "- Things are things: no object has eyes, a mouth or a face.\n"
+    "- No lettering: no readable words, letters or numbers (blank lines and shapes on a screen or a page are fine).\n"
+    "- One whole picture: no split panels, no blank band, no border.\n")
+
+
+def check_picture(client, jpeg: bytes, shot: dict, cast: list, *, clip: bool = False) -> dict:
+    """{score: 0-10, why, fix}: Claude's look at a drawing (or, with `clip`, at frames of a clip side by side)
+    against its brief and the rules. One Claude call."""
+    people = "; ".join(person_line(c) for c in _named(str(shot.get("draw") or ""), shot.get("who") or "", cast)) or "(none of the cast)"
+    extra = ("These are frames of a short ANIMATED clip of the drawing, in order, side by side. Also check across the "
+             "frames: the people stay the same people with the same look (nobody appears or vanishes, no face changes "
+             "style), every mouth stays closed, and nothing melts or morphs.\n" if clip else "")
+    got = _ask_json(client, _small_jpeg(jpeg, 1568), (
+        "You check one drawing of a hand-drawn cartoon explainer before it is used. " + extra
+        + "THE BRIEF the illustrator got: " + " ".join(str(shot.get("draw") or "").split())[:900]
+        + "\nTHE CAST in it: " + people + "\nTHE RULES:\n" + CHECK_RULES
+        + "Reply with JSON only: {\"score\": 0 to 10 (10 = right; 6 or less = a viewer would notice something wrong), "
+        "\"why\": the one or two worst faults in at most 25 words (\"\" when fine), \"fix\": one plain sentence the "
+        "illustrator must follow next time to avoid them (\"\" when fine)}."))
+    try:
+        score = max(0.0, min(10.0, float(got.get("score"))))
+    except (TypeError, ValueError):
+        score = float(CHECK_PASS)                   # (no answer: the picture is used)
+    return {"score": score, "why": " ".join(str(got.get("why") or "").split())[:200], "fix": " ".join(str(got.get("fix") or "").split())[:300]}
 
 
 def person_line(c: dict) -> str:
@@ -126,7 +173,8 @@ def shot_prompt(shot: dict, cast: list, has_sheet: bool, has_place: bool = False
         place += ("The last reference picture is this same place, drawn before: keep its walls, furniture, props, colours, "
                   "light and time of day, and keep every person on the same side and in the same seat as there; show them "
                   "from this shot's own camera, in this shot's own framing. ")
-    return LEAD[kind] + text + who + place + STYLE
+    things = "" if kind == "insert" else DEVICES
+    return LEAD[kind] + text + who + place + things + STYLE
 
 
 # ---------------------------------------------------------------------------------------------
@@ -239,7 +287,9 @@ def state(project, compiled: dict) -> dict:
     missing = [k for k in keys if not path_of(project.dir, k).is_file()]
     errors = {k: v for k, v in (project.data.get("toon_draw_errors") or {}).items() if k in missing}
     n = len(missing) + (1 if missing and not path_of(project.dir, cast_key(cast_of(project))).is_file() else 0)
-    return {"shots": len(keys), "made": len(keys) - len(missing), "missing": len(missing),
+    weak = [{"slide": c.get("slide") or "", "score": c.get("score"), "why": c.get("why") or ""}
+            for k, c in (project.data.get("toon_checks") or {}).items() if k in keys and float(c.get("score") or 10) < CHECK_PASS]
+    return {"shots": len(keys), "made": len(keys) - len(missing), "missing": len(missing), "weak": weak,
             "slides": sorted({s["slide"] for s in shots if s["key"] in missing}),
             "errors": [{"slide": next((s["slide"] for s in shots if s["key"] == k), ""), "msg": v} for k, v in errors.items()],
             "pictures": n, "low": round(n * PRICE_LOW, 2), "high": round(n * PRICE_HIGH, 2)}
@@ -295,6 +345,7 @@ def make(project, compiled: dict, *, slides: Optional[list] = None, again: bool 
     ref = sheet(project, api_key, log)
     refs = [ref] if ref else None
     done, failed, lock = [0], {}, threading.Lock()
+    checks: dict = {}
     (Path(project.dir) / DIR).mkdir(parents=True, exist_ok=True)
     # The places: every shot of the video (drawn or not), so a new shot finds the drawing of its place.
     every = list({s["key"]: s for s in shots_of(compiled)}.values())
@@ -330,8 +381,35 @@ def make(project, compiled: dict, *, slides: Optional[list] = None, again: bool 
             return
         try:
             pref = place_ref(s)
-            data = draw(shot_prompt(s, cast, bool(refs), bool(pref), staging.get(_place_name(s.get("place")), "")),
-                        (refs or []) + ([pref] if pref else []) or None, api_key=api_key)
+            prompt = shot_prompt(s, cast, bool(refs), bool(pref), staging.get(_place_name(s.get("place")), ""))
+            data, best, fix = None, None, ""
+            for attempt in range(CHECK_TRIES if client is not None else 1):
+                if cancel is not None and cancel.is_set():
+                    break
+                got = draw((("IMPORTANT, a first drawing got this wrong: " + fix + " ") if fix else "") + prompt,
+                           (refs or []) + ([pref] if pref else []) or None, api_key=api_key)
+                if client is None:
+                    data = got
+                    break
+                try:
+                    res = check_picture(client, got, s, cast)
+                except Exception as e:      # noqa: BLE001 - the picture is used unchecked
+                    log(f"🔎 {s['slide']}: the drawing was not checked ({str(e)[:100]})")
+                    data = got
+                    break
+                if best is None or res["score"] > best[1]["score"]:
+                    best = (got, res)
+                if res["score"] >= CHECK_PASS:
+                    break
+                fix = res["fix"] or res["why"]
+                log(f"🔎 {s['slide']}: drawing {attempt + 1} scored {res['score']:g}/10 ({res['why']})"
+                    + ("; drawn again" if attempt + 1 < CHECK_TRIES else "; the best one is kept"))
+            if data is None:
+                if best is None:
+                    raise DrawError("Stopped.")
+                data = best[0]
+                with lock:
+                    checks[s["key"]] = {"score": best[1]["score"], "why": best[1]["why"], "tries": attempt + 1, "slide": s["slide"]}
             tmp = path_of(project.dir, s["key"]).with_suffix(".part")
             tmp.write_bytes(data)
             tmp.replace(path_of(project.dir, s["key"]))
@@ -351,9 +429,15 @@ def make(project, compiled: dict, *, slides: Optional[list] = None, again: bool 
         errs = {k: v for k, v in (project.data.get("toon_draw_errors") or {}).items() if k not in seen}
         errs.update(failed)
         project.data["toon_draw_errors"] = errs
+        kept = {k: v for k, v in (project.data.get("toon_checks") or {}).items() if k not in seen}
+        kept.update(checks)
+        project.data["toon_checks"] = kept
         project.data["toon_draw_v"] = int(project.data.get("toon_draw_v") or 0) + 1
     project.save()
-    return {"made": len(todo) - len(failed), "failed": len(failed)}
+    again_n = sum(1 for c in checks.values() if c["tries"] > 1)
+    weak = [c for c in checks.values() if c["score"] < CHECK_PASS]
+    return {"made": len(todo) - len(failed), "failed": len(failed), "redrawn": again_n,
+            "weak": [{"slide": c["slide"], "score": c["score"], "why": c["why"]} for c in weak]}
 
 
 # ---------------------------------------------------------------------------------------------
@@ -426,6 +510,8 @@ def clips_of(project, compiled: dict) -> dict:
             continue
         if s.get("talk") and k in (project.data.get("toon_mouths") or {}):
             continue                # 👄 someone says a line here: the drawing stays and the app moves the mouth on the words
+        if k in (project.data.get("toon_clip_off") or []):
+            continue                # 🔎 its clip did not pass the check twice: the drawing stays
         p = clip_path(project.dir, k)
         if p.is_file() and not float(lens.get(k) or 0) > 0.5:       # (a clip made before its length was written down)
             secs = _probe_seconds(p)
@@ -593,7 +679,8 @@ def _small_jpeg(data: bytes, width: int = 1280) -> bytes:
 
 
 def animate(project, compiled: dict, *, slides: Optional[list] = None, again: bool = False, api_key: str = "",
-            cancel=None, status=None, log=print, filmer: Optional[Callable] = None, only_people: bool = False) -> dict:
+            cancel=None, status=None, log=print, filmer: Optional[Callable] = None, only_people: bool = False,
+            client=None) -> dict:
     """Animate the drawn shots that have a picture and no clip yet (`slides`: only theirs; `again`: new clips for
     those slides). Paid: one Grok clip a shot. Returns {"made", "failed"}."""
     api_key = (api_key or xai_key() or "").strip()
@@ -641,7 +728,42 @@ def animate(project, compiled: dict, *, slides: Optional[list] = None, again: bo
 
     with ThreadPoolExecutor(CLIP_WORKERS) as ex:
         list(ex.map(one, todo))
+    # 🔎 Every new clip is looked at (three frames side by side): one that changed the people, opened a mouth, put a
+    # face on a thing or made a device see-through is made once more with the correction; if that one is not right
+    # either, the shot keeps its still drawing.
+    off, remade = [], 0
+    if client is not None:
+        cast = cast_of(project)
+        for n_done, s in enumerate([x for x in todo if x["key"] in lens]):
+            if cancel is not None and cancel.is_set():
+                break
+            if status:
+                status(message=f"Checking the clips: {n_done + 1} of {len(lens)}", progress=0.9 + 0.1 * n_done / max(1, len(lens)))
+            out = clip_path(project.dir, s["key"])
+            for attempt in range(2):
+                try:
+                    res = check_picture(client, _clip_frames(out, lens[s["key"]]), s, cast, clip=True)
+                except Exception as e:      # noqa: BLE001 - the clip is used unchecked
+                    log(f"🔎 {s['slide']}: the clip was not checked ({str(e)[:100]})")
+                    break
+                if res["score"] >= CHECK_PASS:
+                    break
+                log(f"🔎 {s['slide']}: clip {attempt + 1} scored {res['score']:g}/10 ({res['why']})"
+                    + ("; made again" if attempt == 0 else "; the shot keeps its still drawing"))
+                if attempt == 1:
+                    off.append(s["key"])
+                    break
+                try:
+                    filmer("IMPORTANT, a first clip got this wrong: " + (res["fix"] or res["why"]) + " " + act_prompt(s),
+                           _small_jpeg(path_of(project.dir, s["key"]).read_bytes()), out, api_key=api_key, seconds=clip_seconds(s))
+                    lens[s["key"]] = round(_probe_seconds(out), 3)
+                    remade += 1
+                except Exception as e:      # noqa: BLE001
+                    log(f"⚠️ {s['slide']}: {str(e)[:160]}")
+                    off.append(s["key"])
+                    break
     with project.lock:
+        project.data["toon_clip_off"] = [k for k in (project.data.get("toon_clip_off") or []) if k not in seen] + off
         clips = dict(project.data.get("toon_clips") or {})
         clips.update(lens)
         project.data["toon_clips"] = clips
@@ -652,7 +774,23 @@ def animate(project, compiled: dict, *, slides: Optional[list] = None, again: bo
             project.data["toon_still"] = [x for x in (project.data.get("toon_still") or []) if x not in slides]
         project.data["toon_draw_v"] = int(project.data.get("toon_draw_v") or 0) + 1
     project.save()
-    return {"made": len(lens), "failed": len(failed)}
+    return {"made": len(lens), "failed": len(failed), "remade": remade, "kept_still": len(off)}
+
+
+def _clip_frames(path: Path, seconds: float) -> bytes:
+    """Three frames of a clip (near its start, middle and end) side by side, as one JPEG."""
+    import subprocess
+    out = Path(path).with_suffix(".check.jpg")
+    times = [max(0.0, seconds * f) for f in (0.2, 0.55, 0.92)]
+    sel = "+".join(f"eq(n\\,{int(t * 24)})" for t in times)
+    r = subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(path), "-vf", f"select='{sel}',scale=640:-1,tile=3x1",
+                        "-frames:v", "1", "-q:v", "3", str(out)], capture_output=True, text=True, timeout=120)
+    try:
+        if r.returncode != 0 or not out.is_file():
+            raise DrawError("the clip's frames could not be read")
+        return out.read_bytes()
+    finally:
+        out.unlink(missing_ok=True)
 
 
 def set_still(project, slides: list, still: bool) -> None:

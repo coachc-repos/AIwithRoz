@@ -85,7 +85,7 @@ fake_draw.failed = False
 td.draw = fake_draw
 logs = []
 res = td.make(p, c, api_key="k", cancel=threading.Event(), status=lambda **k: None, log=logs.append)
-assert res == {"made": 2, "failed": 1}, res
+assert (res["made"], res["failed"]) == (2, 1), res
 assert calls[0][0].startswith("Character sheet") and calls[0][1] == 0
 assert calls[1][0].startswith("Wide shot") and "living room" in calls[1][0] and calls[1][1] == 1, "the place's first wide shot: the cast sheet alone"
 close = next(x for x in calls if x[0].startswith("Close-up"))
@@ -93,9 +93,9 @@ assert close[1] == 2 and "this same place, drawn before" in close[0], "a later s
 st = td.state(p, p.compile())
 assert (st["made"], st["missing"]) == (2, 1) and st["errors"] and "moderation" in st["errors"][0]["msg"] and st["pictures"] == 1
 n = len(calls)
-assert td.make(p, p.compile(), api_key="k", log=logs.append) == {"made": 1, "failed": 0} and len(calls) == n + 1, "only the missing shot, no new cast sheet"
+assert td.make(p, p.compile(), api_key="k", log=logs.append) | {"redrawn": 0, "weak": []} == {"made": 1, "failed": 0, "redrawn": 0, "weak": []} and len(calls) == n + 1, "only the missing shot, no new cast sheet"
 assert td.state(p, p.compile())["missing"] == 0 and not td.state(p, p.compile())["errors"]
-assert td.make(p, p.compile(), api_key="k", log=logs.append) == {"made": 0, "failed": 0} and len(calls) == n + 1
+assert td.make(p, p.compile(), api_key="k", log=logs.append) | {"redrawn": 0, "weak": []} == {"made": 0, "failed": 0, "redrawn": 0, "weak": []} and len(calls) == n + 1
 try:
     td.make(p, p.compile(), api_key="", log=logs.append, again=True, slides=[s0["id"]]); raise SystemExit("no key must be refused")
 except td.DrawError:

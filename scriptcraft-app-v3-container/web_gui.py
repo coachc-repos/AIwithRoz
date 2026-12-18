@@ -12774,8 +12774,11 @@ def explainer_toon_draw(pid):
             if found:
                 _xv_log(f"👄 {found} spoken line(s): the speaker's mouth follows the words")
             res = _xtd.animate(proj, proj.compile(), slides=slides, again=again, api_key=_xtd.xai_key(), cancel=cancel,
-                               status=status, log=_xv_log, only_people=bool(data.get("only_people")))
-            return {"message": f"🎞️ {res['made']} shot(s) animated" + (f", {res['failed']} not made (see the log; Animate tries them again)" if res["failed"] else ""), **res}
+                               status=status, log=_xv_log, only_people=bool(data.get("only_people")),
+                               client=_get_anthropic_client(timeout=120.0))      # 🔎 (every new clip is looked at)
+            return {"message": f"🎞️ {res['made']} shot(s) animated" + (f", {res['failed']} not made (see the log; Animate tries them again)" if res["failed"] else "")
+                    + (f"; {res['remade']} made again after the check" if res.get("remade") else "")
+                    + (f"; {res['kept_still']} keep their still drawing (the clip was not right twice)" if res.get("kept_still") else ""), **res}
 
         if not _xv.start_job(p, "animate", anim_job, _xv_log, lane="anim", label=f"Cartoon animation for {len(todo)} scene(s)"):
             return jsonify({"success": False, "error": "The cartoon is being animated already."}), 409
@@ -12805,7 +12808,9 @@ def explainer_toon_draw(pid):
             _xtd.find_mouths(proj, proj.compile(), _get_anthropic_client(timeout=120.0), slides=slides, log=_xv_log)
         except Exception as e:  # noqa: BLE001 - the shot plays with no moving mouth
             _xv_log(f"👄 The mouths were not looked for: {str(e)[:120]}")
-        return {"message": f"🖍️ {res['made']} drawing(s) made" + (f", {res['failed']} not made (see the log; Draw again tries them)" if res["failed"] else ""), **res}
+        return {"message": f"🖍️ {res['made']} drawing(s) made" + (f", {res['failed']} not made (see the log; Draw again tries them)" if res["failed"] else "")
+                + (f"; {res['redrawn']} drawn again after the check" if res.get("redrawn") else "")
+                + (("; still not right: " + ", ".join(f"{w['slide']} ({w['why']})" for w in res["weak"][:4])) if res.get("weak") else ""), **res}
 
     if not _xv.start_job(p, "draw", job, _xv_log, lane="draw", label=f"Cartoon drawings for {len(todo)} scene(s)"):
         return jsonify({"success": False, "error": "The cartoon is being drawn already."}), 409
