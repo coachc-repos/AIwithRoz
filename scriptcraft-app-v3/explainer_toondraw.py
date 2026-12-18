@@ -373,15 +373,19 @@ ANIM = ("Animate this exact drawing as hand-drawn 2D cartoon animation, like a c
         "change of style, no photo realism. No text, no letters, no numbers, no captions, no speech bubbles appear.")
 # (Seen in the first whole video, 2026-12-18: an insert of a book or a laptop got eyes and a mouth, a third person
 # walked into a two-person scene, and faces gained eyelashes. Each kind of shot is told what may not change.)
+# (The user, 2026-12-18: "the mouth needs to move less and when it is speaking words needs to match those words".
+# A clip cannot follow the words, so nobody talks in a clip: mouths stay shut. A shot where someone says a line
+# keeps its drawing, and the app moves that person's mouth on the line's own words: see find_mouths.)
 ANIM_PEOPLE = ("The same people, and only them: nobody new comes in and nobody leaves. Each keeps the look of the drawing: "
                "the same simple round head, small dot eyes with no eyelashes, the same hair shape, the same bean body "
-               "and thin stick arms. A mouth opens and closes while its owner talks; eyes blink; arms, hands and bodies "
-               "move in simple clear poses. Things are things: no object gets eyes, a mouth or a face. ")
+               "and thin stick arms. NOBODY TALKS: every mouth stays closed and still for the whole clip, a small "
+               "closed line, never open. Eyes blink now and then; heads, arms, hands and bodies move in simple, calm, "
+               "clear poses. Things are things: no object gets eyes, a mouth or a face. ")
 ANIM_THINGS = ("Only what is already in the drawing moves. Things are things: no object gets eyes, a mouth or a face, "
                "and no character appears. No person comes into the frame; a hand that is already there may move. ")
 _ACT_DEFAULT = {
-    "wide": "The people talk and gesture to each other, and they blink; small things in the place move a little.",
-    "close": "The person talks: the mouth opens and closes, the eyes blink, the head nods and tilts a little.",
+    "wide": "The people look at each other and gesture a little, and they blink; small things in the place move a little.",
+    "close": "The person listens and thinks: the eyes blink, the head nods and tilts a little.",
     "insert": "The thing moves a little, as it would in use: it lights up, shakes, turns or is touched by a hand.",
 }
 
@@ -392,6 +396,9 @@ def clip_path(project_dir, key: str) -> Path:
 
 def act_prompt(shot: dict) -> str:
     act = " ".join(str(shot.get("act") or "").split()).rstrip(".")
+    # (what the writer said about talking is left out: mouths are the app's)
+    act = re.sub(r",?\s*(?:and\s+)?(?:her|his|their|the)\s+mouth\s+(?:moves|opens(?:\s+and\s+closes)?)\b", "", act, flags=re.I)
+    act = re.sub(r"\b(talks|speaks|says something|is talking|is speaking)\b", "looks up", act, flags=re.I).strip(" ,")
     brief = " ".join(str(shot.get("draw") or "").split()).rstrip(".")
     kind = shot.get("shot") if shot.get("shot") in _ACT_DEFAULT else "wide"
     text = (act + "." if act else _ACT_DEFAULT[kind]) + (f" (The drawing shows: {brief}.)" if brief else "")
@@ -417,6 +424,8 @@ def clips_of(project, compiled: dict) -> dict:
         k = s["key"]
         if k in out or s["slide"] in off:
             continue
+        if s.get("talk") and k in (project.data.get("toon_mouths") or {}):
+            continue                # 👄 someone says a line here: the drawing stays and the app moves the mouth on the words
         p = clip_path(project.dir, k)
         if p.is_file() and not float(lens.get(k) or 0) > 0.5:       # (a clip made before its length was written down)
             secs = _probe_seconds(p)
@@ -500,11 +509,12 @@ def anim_state(project, compiled: dict) -> dict:
     """What the page shows about the animation: how many drawn shots move, what the rest would cost."""
     shots = {s["key"]: s for s in shots_of(compiled)}
     have = clips_of(project, compiled)
-    made_files = {k for k in shots if clip_path(project.dir, k).is_file()}
+    spoken = {k for k, s in shots.items() if s.get("talk") and k in (project.data.get("toon_mouths") or {})}
+    made_files = {k for k in shots if clip_path(project.dir, k).is_file()} | spoken
     can = [s for k, s in shots.items() if k not in made_files and path_of(project.dir, k).is_file()]
     secs = sum(clip_seconds(s) for s in can)
     errors = {k: v for k, v in (project.data.get("toon_anim_errors") or {}).items() if k in shots and k not in made_files}
-    return {"moving": len(have), "can": len(can), "seconds": secs, "slides": sorted({s["slide"] for s in can}),
+    return {"moving": len(have), "spoken": len(spoken), "can": len(can), "seconds": secs, "slides": sorted({s["slide"] for s in can}),
             "still": sorted(stills_off(project)), "low": round(secs * CLIP_PRICE_LOW, 2), "high": round(secs * CLIP_PRICE_HIGH, 2),
             "errors": [{"slide": shots[k]["slide"], "msg": v} for k, v in errors.items()]}
 
@@ -583,7 +593,7 @@ def _small_jpeg(data: bytes, width: int = 1280) -> bytes:
 
 
 def animate(project, compiled: dict, *, slides: Optional[list] = None, again: bool = False, api_key: str = "",
-            cancel=None, status=None, log=print, filmer: Optional[Callable] = None) -> dict:
+            cancel=None, status=None, log=print, filmer: Optional[Callable] = None, only_people: bool = False) -> dict:
     """Animate the drawn shots that have a picture and no clip yet (`slides`: only theirs; `again`: new clips for
     those slides). Paid: one Grok clip a shot. Returns {"made", "failed"}."""
     api_key = (api_key or xai_key() or "").strip()
@@ -595,6 +605,10 @@ def animate(project, compiled: dict, *, slides: Optional[list] = None, again: bo
         if (slides and s["slide"] not in slides) or s["key"] in seen:
             continue
         seen.add(s["key"])
+        if s.get("talk") and s["key"] in (project.data.get("toon_mouths") or {}):
+            continue                # (a spoken line: no clip, the app moves the mouth)
+        if only_people and s.get("shot") == "insert":
+            continue
         if path_of(project.dir, s["key"]).is_file() and (again or not clip_path(project.dir, s["key"]).is_file()):
             todo.append(s)
     if not todo:
@@ -716,3 +730,87 @@ def _ensure_places(project, client, log) -> list:
         project.save()
         log("🗺️ The video's places: " + ", ".join(p["name"] for p in rows))
     return rows
+
+
+# ---------------------------------------------------------------------------------------------
+# 👄 A mouth that says the words (user, 2026-12-18: "the mouth needs to move less and when it is speaking words
+# needs to match those words"). A shot in which someone says a line (a speech bubble) keeps its drawing; one
+# Claude call looks at the drawing and says where the speaker's mouth is; the page lays a small drawn mouth over it
+# that opens on every spoken word of the line and is shut between words and after it.
+MOUTH_MODEL = os.environ.get("TOON_MOUTH_MODEL", "claude-opus-5-5")
+
+
+def speaker_of(shot: dict, cast: list) -> str:
+    """Who says the line of a shot: the person its action says talks, else the first person in it."""
+    people = _named(str(shot.get("draw") or ""), shot.get("who") or "", cast)
+    act = " " + re.sub(r"[^a-z0-9]+", " ", str(shot.get("act") or "").lower()) + " "
+    for c in people:
+        name = re.sub(r"[^a-z0-9]+", " ", str(c.get("name") or "").lower()).strip()
+        if re.search(rf" {re.escape(name)} (?:talks|speaks|says|asks|answers|tells)\b", act):
+            return c["name"]
+    return people[0]["name"] if people else "the person"
+
+
+def _skin_at(jpeg: bytes, x: float, y: float, w: float) -> str:
+    """The face colour beside the mouth (the patch that hides the drawn mouth is this colour)."""
+    from PIL import Image
+    im = Image.open(io.BytesIO(jpeg)).convert("RGB")
+    W, H = im.size
+    pts = [(x - 0.95 * w, y), (x + 0.95 * w, y), (x - 0.8 * w, y - 0.35 * w * W / H), (x + 0.8 * w, y - 0.35 * w * W / H), (x, y - 0.75 * w * W / H)]
+    cols = sorted(im.getpixel((max(0, min(W - 1, int(px * W))), max(0, min(H - 1, int(py * H))))) for px, py in pts)
+    r, g, b = cols[len(cols) // 2]
+    return f"#{r:02x}{g:02x}{b:02x}"
+
+
+def find_mouth(client, jpeg: bytes, who: str) -> Optional[dict]:
+    """{x, y, w, skin}: the middle of `who`'s mouth and its width, as shares of the picture. One Claude call."""
+    import json
+    small = _small_jpeg(jpeg, 1280)
+    msg = client.messages.create(
+        model=MOUTH_MODEL, max_tokens=300,
+        messages=[{"role": "user", "content": [
+            {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": base64.b64encode(small).decode("ascii")}},
+            {"type": "text", "text": (
+                f"This cartoon drawing shows {who}" + " (and maybe others). Find the MOUTH of " + who + ": the small dark line or "
+                "shape on their face under the eyes. Reply with JSON only: {\"found\": true or false, \"x\": the mouth's "
+                "centre as a share of the picture's width (0 at the left edge, 1 at the right), \"y\": its centre as a share "
+                "of the picture's height (0 at the top), \"w\": the mouth's width as a share of the picture's width}. "
+                "found is false when their face or mouth is not in the picture (seen from behind, cut off, hidden).")}]}])
+    text = "".join(getattr(b, "text", "") for b in msg.content)
+    m = re.search(r"\{[\s\S]*\}", text)
+    try:
+        d = json.loads(m.group(0)) if m else {}
+        x, y, w = float(d.get("x")), float(d.get("y")), float(d.get("w"))
+    except (TypeError, ValueError):
+        return None
+    if not d.get("found") or not (0.02 < x < 0.98 and 0.02 < y < 0.98):
+        return None
+    w = max(0.012, min(0.09, w))
+    return {"x": round(x, 4), "y": round(y, 4), "w": round(w, 4), "skin": _skin_at(jpeg, x, y, w)}
+
+
+def find_mouths(project, compiled: dict, client, *, slides: Optional[list] = None, again: bool = False, log=print) -> int:
+    """Find the speaker's mouth in every drawn shot where a line is said and none is known yet. Returns how many."""
+    if client is None:
+        return 0
+    cast, have, n = cast_of(project), dict(project.data.get("toon_mouths") or {}), 0
+    for s in shots_of(compiled):
+        k = s["key"]
+        if not s.get("talk") or (slides and s["slide"] not in slides) or (k in have and not again) or not path_of(project.dir, k).is_file():
+            continue
+        try:
+            got = find_mouth(client, path_of(project.dir, k).read_bytes(), speaker_of(s, cast))
+        except Exception as e:       # noqa: BLE001 - the shot keeps its clip or its still
+            log(f"👄 {s['slide']}: the mouth was not found ({str(e)[:120]})")
+            continue
+        if got:
+            have[k] = got
+            n += 1
+        else:
+            log(f"👄 {s['slide']}: the speaker's mouth is not in the drawing; the shot plays as it is")
+    if n:
+        with project.lock:
+            project.data["toon_mouths"] = have
+            project.data["toon_draw_v"] = int(project.data.get("toon_draw_v") or 0) + 1
+        project.save()
+    return n

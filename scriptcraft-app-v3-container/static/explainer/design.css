@@ -326,6 +326,8 @@ svg[data-toon][data-depth="back"] { filter: brightness(0.62) saturate(0.75); }
    little larger than the frame so the slow camera move never shows an edge. */
 .toon-shot { position: absolute; inset: 0; overflow: hidden; visibility: hidden; z-index: 3; }
 .toon-shot .toon-img { position: absolute; inset: 0; background-size: cover; background-position: center; transform-origin: 50% 50%; will-change: transform; }
+.toon-mouth { position: absolute; transform: translate(-50%, -50%); border-radius: 50%; display: flex; align-items: center; justify-content: center; }
+.toon-lip { background: #3a1616; border: 4px solid #17130f; box-sizing: border-box; }
 .toon-shot .toon-vid { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .toon-shot.card { background: #070b16; display: flex; align-items: center; justify-content: center; }
 .toon-card-line { max-width: 1400px; padding: 0 120px; color: #f7f5ee; font-family: "Chalkboard SE", "Marker Felt", "Comic Sans MS", "Comic Neue", cursive;

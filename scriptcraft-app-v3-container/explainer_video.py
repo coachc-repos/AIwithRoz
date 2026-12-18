@@ -10428,6 +10428,9 @@ def compile_composition(raw: str, timeline: Timeline, *, duration: float, plan: 
                     else:
                         rec["key"] = _draw.shot_key(rec, toon.get("cast") or [])
                         attrs["data-key"] = rec["key"]
+                        mouth = (toon.get("mouths") or {}).get(rec["key"])
+                        if mouth:           # 👄 where the speaker's mouth is in the drawing (explainer_toondraw.find_mouths)
+                            attrs["data-mouth"] = "{x:.4f},{y:.4f},{w:.4f},{skin}".format(**mouth)
                 _shots.append(rec)
                 toon_shots.append(rec)
                 if "data-at" not in attrs and len(_shots) > 1:
@@ -10462,6 +10465,24 @@ def compile_composition(raw: str, timeline: Timeline, *, duration: float, plan: 
                     attrs["data-t"] = f"{t:.3f}"
                     if tag == "div" and _shots and "toon-shot" in (attrs.get("class") or "").split():
                         _shots[-1]["t"] = round(float(t), 3)
+                    # 👄 A line someone says in a drawn shot: the times of its words (from the bubble's own start),
+                    # so the speaker's mouth opens on each word and is shut between them (user, 2026-12-18: "the
+                    # mouth needs to move less and when it is speaking words needs to match those words").
+                    cls = (attrs.get("class") or "").split()
+                    if tag == "div" and _shots and "toon-bubble" in cls and "think" not in cls and _shots[-1].get("key"):
+                        said = []
+                        for w in tl.words:
+                            ws, we = float(w.get("start") or 0), float(w.get("end") or 0)
+                            if ws < float(t) - 0.12:
+                                continue
+                            if ws > t1 + 0.3 or len(said) >= 40:
+                                break
+                            said.append(f"{max(0.0, ws - float(t)):.2f},{max(0.05, we - float(t)):.2f},{max(1, len(re.findall(r'[aeiouy]+', str(w.get('text') or '').lower())))}")
+                            if re.search(r"[.!?…][\"'”’)\]]*$", str(w.get("text") or "")):
+                                break
+                        if said:
+                            attrs["data-talk"] = ";".join(said)
+                            _shots[-1]["talk"] = True
             if "data-out-at" in attrs:
                 t = cue(attrs.get("data-out-at"), "exit")
                 if t is not None:
@@ -11915,7 +11936,7 @@ def _slide_brief(timeline: Timeline, entry: dict, t0: float, t1: float, sections
 UNDO_KEEP = 20
 UNDO_GROUP_S = 1.5
 UNDO_SKIP = frozenset(("updated", "created", "id", "title", "model", "status", "usage", "renders", "look_test",
-                       "look_tests", "voiceover", "text_source", "timing", "loudness", "audio_seconds", "scenes3d_undo", "toon_draw_errors", "toon_draw_v", "toon_clips", "toon_anim_errors",
+                       "look_tests", "voiceover", "text_source", "timing", "loudness", "audio_seconds", "scenes3d_undo", "toon_draw_errors", "toon_draw_v", "toon_clips", "toon_anim_errors", "toon_mouths",
                        "source_suggestions"))
 UNDO_NAMES = {"scenes3d": "3D scenes", "scenes3d_pick": "scene type", "scenes3d_props": "3D props", "youtube": "clips",
               "articles": "article", "pictures": "picture", "photos": "photo", "inserts": "added slides",
@@ -12328,7 +12349,8 @@ class Project:
         grain = slide_grain_of(self.data)
         quiet = set(slide_sfx_off_of(self.data))
         import explainer_toondraw as _draw
-        toon_cfg = {"cast": _draw.cast_of(self), "takes": dict(self.data.get("toon_takes") or {}), "dir": str(self.dir)}
+        toon_cfg = {"cast": _draw.cast_of(self), "takes": dict(self.data.get("toon_takes") or {}), "dir": str(self.dir),
+                    "mouths": dict(self.data.get("toon_mouths") or {})}
         key = json.dumps([n, toon_cfg, sorted(plays3d), sorted(grain.items()), sorted(quiet), self.data.get("values"), self.data.get("logo_choices"),
                           self.data.get("logos"), self.data.get("timing"), self.data.get("span"),
                           bool(host), (host or {}).get("sections"),
@@ -12340,7 +12362,7 @@ class Project:
                           self.data.get("include_intro", True),
                           inserts_of(self.data), spot_key, bool(self.data.get("subscribe_off")),
                           self.data.get("credibility") or {}, chan_books, glass_on(self.data),
-                          __import__("explainer_broll").cache_key(self.data), "no-chapter-labels-2", "scene-box-1", "toon-sides-1"],
+                          __import__("explainer_broll").cache_key(self.data), "no-chapter-labels-2", "scene-box-1", "toon-sides-1", "toon-talk-1"],
                          sort_keys=True, default=str)
         with self.lock:
             if self._compiled and self._compiled[0] == key:

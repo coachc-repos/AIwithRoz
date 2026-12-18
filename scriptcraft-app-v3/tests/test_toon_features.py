@@ -174,7 +174,8 @@ shots = td.shots_of(c2)
 assert len(shots) == 2 and shots[0]["act"].startswith("Mom walks in") and shots[0]["t1"] == shots[1]["t0"] and shots[0]["t1"] - shots[0]["t0"] == 2.0
 wins = td.shot_windows(c2)
 assert [w["key"] for w in wins[:2]] == [s["key"] for s in shots] and wins[0]["t1"] == wins[1]["t0"], "the page's own clock"
-assert "Mom walks in from the left and sits down." in td.act_prompt(shots[0]) and "mouth opens and closes" in td.act_prompt(shots[1])
+assert "Mom walks in from the left and sits down." in td.act_prompt(shots[0]) and "NOBODY TALKS" in td.act_prompt(shots[1])
+assert "talks" not in td.act_prompt({"shot": "wide", "act": "Mom talks, her mouth moves, and she lifts her phone"}).split("Keep the drawing")[0], "mouths are the app's: no clip shows talking"
 assert "No text" in td.act_prompt(shots[0]) and td.clip_seconds(shots[0]) == td.CLIP_MIN and td.clip_seconds({"t0": 0, "t1": 7.2}) == 8
 assert td.anim_state(p2, c2)["can"] == 0, "a shot is animated from its drawing: no drawing, no clip"
 for s in shots:
@@ -214,6 +215,33 @@ td.set_still(p2, [shots[0]["slide"]], True)
 assert td.anim_state(p2, p2.compile())["moving"] == 0 and td.under(p2, p2.compile()) == [], "back to the stills; the clips are kept"
 td.set_still(p2, [shots[0]["slide"]], False)
 assert len(td.under(p2, p2.compile())) == 2
+# 👄 a line someone says: the drawing stays, the mouth follows the words (no clip); a clip never shows talking
+talk_body = ('<div class="toon-shot" data-shot="close" data-at="start" data-who="" data-place="the kitchen" data-draw="Mom at the table." data-act="Mom talks.">'
+             '<div class="toon-bubble" style="left:900px; top:100px" data-anim="pop" data-at="start">Hello there</div></div>'
+             '<div class="toon-shot" data-shot="wide" data-at="+2.0" data-who="" data-place="the kitchen" data-draw="The kitchen."><div class="toon-bubble think" style="left:900px; top:100px" data-at="+2.1">Hmm</div></div>')
+p4 = xv.ensure_sample_project(tmp / "talk", "Talk test")
+p4.write(p4.version_name(1), put(p4.read(p4.version_name(1)), 0, talk_body, extra="")); p4._compiled = None
+c4 = p4.compile()
+s4 = td.shots_of(c4)
+assert s4[0].get("talk") and not s4[1].get("talk"), "a spoken bubble talks; a thought does not"
+m4 = re.search(r'data-talk="([^"]+)"', c4["html"]).group(1).split(";")
+assert len(m4) >= 2 and all(len(x.split(",")) == 3 and float(x.split(",")[1]) > float(x.split(",")[0]) for x in m4), m4
+for s in s4:
+    td.path_of(p4.dir, s["key"]).parent.mkdir(parents=True, exist_ok=True)
+    Image.new("RGB", (640, 360), (240, 200, 160)).save(td.path_of(p4.dir, s["key"]), "JPEG")
+mc = _Client('{"found": true, "x": 0.5, "y": 0.6, "w": 0.04}')
+assert td.find_mouths(p4, c4, mc, log=log) == 1 and mc.calls == 1, "only the shot where a line is said"
+mouth = p4.data["toon_mouths"][s4[0]["key"]]
+assert (mouth["x"], mouth["y"], mouth["w"]) == (0.5, 0.6, 0.04) and re.fullmatch(r"#[0-9a-f]{6}", mouth["skin"])
+p4._compiled = None
+c4 = p4.compile()
+assert 'data-mouth="0.5000,0.6000,0.0400,' in c4["html"]
+made4 = []
+td.animate(p4, c4, filmer=lambda *a, **k: (made4.append(1), filmer(*a, **k))[1], log=log)
+assert len(made4) == 1 and td.anim_state(p4, p4.compile())["spoken"] == 1, "the spoken shot gets no clip"
+assert td.find_mouths(p4, c4, _Client('{"found": false}'), again=True, log=log) == 0
+for need in ("toon-mouth", "S.mouth.words" if False else "ws[wi][2]", "data-talk"):
+    assert need in rt, need
 for need in ("toonUnderAt(s.el, t)", "veil: 0", "rec.vid.className = 'toon-vid'", "TOON_UNDER"):
     assert need in rt, need
 assert "setpts=(PTS-STARTPTS)/" in (ROOT / "explainer_video.py").read_text(encoding="utf-8")
@@ -301,6 +329,43 @@ try:
     raise AssertionError("no line: refused")
 except vo.VoiceError:
     pass
+# ---- 💬 a new line for a person: where it goes, the sound with it in, the lines list after it, suggestions
+ideas = vo.suggest_lines(_Client(json.dumps([{"slide": "[s01]", "after": 1, "who": "mom", "text": "So it only guesses?", "why": "the viewer's own question"},
+                                             {"slide": "s01", "after": 1, "who": "Mom", "text": "twice in one scene"}, {"slide": "s99", "who": "Mom", "text": "no such scene"},
+                                             {"slide": "s02", "who": "Nobody", "text": "not in the cast"}])),
+                         [{"id": "s01", "text": "One."}, {"id": "s02", "text": "Two."}], td.cast_of(p3))
+assert ideas == [{"slide": "s01", "after": 1, "who": "Mom", "text": "So it only guesses?", "why": "the viewer's own question"}], ideas
+p5 = xv.ensure_sample_project(tmp / "line", "Line test")
+c5 = p5.compile()
+sid5 = c5["slides"][1]["id"]
+w5 = json.loads(p5.read("words.json"))
+plan = vo.plan_line(p5, sid5, "Mom", "So it only guesses", 0, c5)
+assert plan["line"] == "So it only guesses." and plan["s0"] == plan["s1"] == plan["w"] and plan["read"] == plan["old_read"] + " So it only guesses."
+assert float(w5[plan["w"] - 1]["end"]) <= plan["at"] <= (float(w5[plan["w"]]["start"]) if plan["w"] < len(w5) else 1e9)
+try:
+    vo.plan_line(p5, sid5, "Mom", "   ", 0, c5); raise AssertionError("an empty line is refused")
+except vo.VoiceError:
+    pass
+if (p5.dir / "narration.wav").is_file():
+    take5 = tmp / "take5.wav"
+    with wave.open(str(take5), "wb") as w:
+        w.setnchannels(2); w.setsampwidth(2); w.setframerate(48000); w.writeframes(tone(660, 1.0))
+    with wave.open(str(p5.dir / "narration.wav"), "rb") as w:
+        len0 = w.getnframes() / w.getframerate()
+    out5 = tmp / "with_line.wav"
+    delta5 = vo.insert_audio(p5.dir / "narration.wav", take5, plan["at"], 0.0, out5)
+    with wave.open(str(out5), "rb") as w:
+        len1 = w.getnframes() / w.getframerate()
+    assert abs(delta5 - (1.0 + vo.PAUSE_BEFORE + vo.PAUSE_AFTER)) < 0.01 and abs((len1 - len0) - delta5) < 0.02, (delta5, len1 - len0)
+p5.data["toon_lines"] = [{"who": "Mom", "w0": plan["w"] + 3, "w1": plan["w"] + 5, "t0": 9.0, "t1": 10.0, "text": "later"}, {"who": "Mom", "w0": 0, "w1": 1, "t0": 0.1, "t1": 0.5, "text": "early"}]
+vo.after_insert(p5, plan, 4, 1.68, 5.0, 6.0, {"voice_id": "voiceMom123", "name": "Granny"})
+l5 = p5.data["toon_lines"]
+assert [l["text"] for l in l5] == ["early", "So it only guesses.", "later"] and l5[2]["w0"] == plan["w"] + 7 and l5[2]["t0"] == 10.68 and l5[1]["added"] and l5[1]["voice"] == "Granny"
+assert "toon-bubble" in vo.line_note(plan) and "So it only guesses." in vo.line_note(plan)
+for need in ('if action == "add":', 'if action == "suggest":', "_xvo.insert_audio(narration, take48", "_xvo.line_note(plan)"):
+    assert need in src, need
+for need in ("function xvToonLineAdd(n)", "function xvToonLineSuggest()", "3. Add a line to a scene"):
+    assert need in tpl, need
 for need in ("function xvToonVoices()", "function xvToonVoiceApply()", "action: 'find'", "🗣️ Character voices…"):
     assert need in tpl, need
 assert '@app.route("/api/explainer/<pid>/toon-voices"' in src and "_eleven_sts(key, voice_id, Path(path), settings[voice_id])" in src

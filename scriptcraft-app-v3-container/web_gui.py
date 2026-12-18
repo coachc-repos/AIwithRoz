@@ -12751,13 +12751,19 @@ def explainer_toon_draw(pid):
         if _xv.job_running(p.id, "anim"):
             return jsonify({"success": False, "error": "The cartoon is being animated already."}), 409
         st = _xtd.anim_state(p, p.compile())
-        todo = slides if again else [k for k in st["slides"] if not slides or k in slides]
+        again = bool(data.get("again"))            # (with no scenes named: new clips for the whole video)
+        todo = (slides or sorted({s["slide"] for s in _xtd.shots_of(p.compile())})) if again else [k for k in st["slides"] if not slides or k in slides]
         if not todo:
             return jsonify({"success": True, "nothing": True, **_xv_state(p)})
 
         def anim_job(proj, cancel, status):
+            # 👄 first the shots where someone says a line: the app moves that mouth on the words, so they need no clip
+            status(message="Finding the mouths of the people who say a line…", progress=0.02)
+            found = _xtd.find_mouths(proj, proj.compile(), _get_anthropic_client(timeout=120.0), slides=slides, log=_xv_log)
+            if found:
+                _xv_log(f"👄 {found} spoken line(s): the speaker's mouth follows the words")
             res = _xtd.animate(proj, proj.compile(), slides=slides, again=again, api_key=_xtd.xai_key(), cancel=cancel,
-                               status=status, log=_xv_log)
+                               status=status, log=_xv_log, only_people=bool(data.get("only_people")))
             return {"message": f"🎞️ {res['made']} shot(s) animated" + (f", {res['failed']} not made (see the log; Animate tries them again)" if res["failed"] else ""), **res}
 
         if not _xv.start_job(p, "animate", anim_job, _xv_log, lane="anim", label=f"Cartoon animation for {len(todo)} scene(s)"):
@@ -12865,6 +12871,119 @@ def explainer_toon_voices(pid):
         if not _xv.start_job(p, "voice-apply", apply_job, _xv_log, lane="voice", label=f"Character voices for {len(picks)} line(s)"):
             return jsonify({"success": False, "error": "The voices are being worked on."}), 409
         _xv_log(f"🗣️ Character voices: ElevenLabs re-voices {len(picks)} line(s)")
+        return jsonify({"success": True, **_xv_state(p)})
+    if action == "suggest":                        # 💬 lines the people could say that the script does not have yet
+        client = _get_anthropic_client(timeout=180.0)
+        if client is None:
+            return jsonify({"success": False, "error": "The Claude key is missing."}), 400
+
+        def suggest_job(proj, cancel, status):
+            status(message="Claude reads the scenes for lines the people could say…", progress=0.2)
+            comp = proj.compile()
+            import explainer_reread as _rr
+            scenes = []
+            for m in comp.get("slides") or []:
+                if m.get("cartoon"):
+                    try:
+                        scenes.append({"id": m["id"], "text": _rr.scene_script(proj, m["id"], comp)["text"]})
+                    except Exception:  # noqa: BLE001
+                        pass
+            ideas = _xvo.suggest_lines(client, scenes, _xtd.cast_of(proj), _xvo.state(proj)["lines"])
+            with proj.lock:
+                proj.data["toon_line_ideas"] = ideas
+            proj.save()
+            return {"message": f"💬 {len(ideas)} line(s) suggested"}
+
+        if not _xv.start_job(p, "voice-suggest", suggest_job, _xv_log, lane="voice", label="Suggest lines for the people"):
+            return jsonify({"success": False, "error": "The voices are being worked on."}), 409
+        return jsonify({"success": True, **_xv_state(p)})
+    if action == "drop-idea":
+        with p.lock:
+            p.data["toon_line_ideas"] = [i for k, i in enumerate(p.data.get("toon_line_ideas") or []) if k != int(data.get("n") or -1)]
+        p.save()
+        return jsonify({"success": True, **_xv_state(p)})
+    if action == "add":                            # 💬 a new line for a person in one scene: read, put in, drawn
+        key = _eleven_key()
+        if not key:
+            return jsonify({"success": False, "needs_key": True, "error": "Add your ElevenLabs API key in 🔑 API Keys first."}), 400
+        client = _get_anthropic_client()
+        if client is None:
+            return jsonify({"success": False, "error": "The Claude key is missing."}), 400
+        if _xv.job_running(p.id, "render") or _xv.busy_scenes(p.id):
+            return jsonify({"success": False, "error": "A render or a scene rewrite is running. Add the line when it is done."}), 409
+        sid, who = str(data.get("slide") or ""), " ".join(str(data.get("who") or "").split())
+        cast = {str(c.get("name") or "").strip().lower(): c for c in _xtd.cast_of(p)}
+        if who.lower() not in cast:
+            return jsonify({"success": False, "error": "Pick who says the line."}), 400
+        who = cast[who.lower()]["name"]
+        try:
+            plan = _xvo.plan_line(p, sid, who, data.get("text"), int(data.get("after") or 0))
+            voice = dict(_xv_script_voice(p, (data.get("title") or "").strip(), data))       # (the narration's own voice and model)
+        except (ValueError, _xvo.VoiceError) as e:
+            return jsonify({"success": False, "error": str(e)}), 400
+        own = _xvo.voices_of(p).get(who.lower())
+        if own:
+            voice.update(voice_id=own["voice_id"], name=own["name"], cleaned=False)
+        idea_n = data.get("idea")
+
+        def add_job(proj, cancel, status):
+            import tempfile
+            import explainer_reread as _rr
+            narration = proj.dir / "narration.wav"
+            status("voice", f"ElevenLabs reads {who}'s line…", 0.1)
+            try:
+                audio = _xv_script_read(key, voice, plan["line"], {"previous_text": plan["after_text"][-300:]})
+            except RuntimeError as e:
+                raise RuntimeError(_redact_secret(str(e), key))
+            with tempfile.TemporaryDirectory(dir=str(proj.dir)) as td:
+                raw = Path(td) / ("take_raw.wav" if audio[:4] == b"RIFF" else "take_raw.mp3")
+                take, take48 = Path(td) / "take.wav", Path(td) / "take48.wav"
+                raw.write_bytes(audio)
+                _eleven_fix_trim(raw, take)
+                if _audio_seconds(take) < 0.2:
+                    raise RuntimeError("The line came back empty. Try again.")
+                try:        # as loud as the narration around it
+                    old_lufs = _eleven_fix_lufs(narration, max(0.0, plan["at"] - 6.0), plan["at"] + 6.0)
+                    new_lufs = _eleven_fix_lufs(take)
+                    gain = max(-12.0, min(18.0, old_lufs - new_lufs)) if old_lufs > -69 and new_lufs > -69 else 0.0
+                except RuntimeError:
+                    gain = 0.0
+                timed = None
+                try:
+                    timed, _loss = _xv.align_words(take, plan["line"], key, timeout=120)
+                except Exception:  # noqa: BLE001 - the words are spread over the reading instead
+                    pass
+                import subprocess
+                subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(take), "-ar", "48000", "-ac", "2", "-c:a", "pcm_s16le", str(take48)], check=True, capture_output=True, timeout=120)
+                status("audio", "Putting the line in the narration…", 0.4)
+                new_wav, new_m4a = Path(td) / "narration.new.wav", Path(td) / "narration.new.m4a"
+                delta = _xvo.insert_audio(narration, take48, plan["at"], gain, new_wav)
+                subprocess.run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-i", str(new_wav), "-c:a", "aac", "-b:a", "160k",
+                                "-movflags", "+faststart", str(new_m4a)], check=True, capture_output=True, timeout=900)
+                take_len = _audio_seconds(take)
+                t0 = plan["at"] + _xvo.PAUSE_BEFORE
+                fresh = _rr.take_words(plan["line"], timed, t0, take_len)
+                seconds = _audio_seconds(new_wav)
+                done = _rr.apply(proj, plan, new_wav=new_wav, new_m4a=new_m4a, fresh=fresh, cuts={"a": plan["at"], "b": plan["at"]}, seconds=seconds)
+            _xvo.after_insert(proj, plan, len(fresh), done["delta"], t0, t0 + take_len, own or {})
+            if idea_n is not None:
+                with proj.lock:
+                    proj.data["toon_line_ideas"] = [i for k, i in enumerate(proj.data.get("toon_line_ideas") or []) if k != int(idea_n)]
+            if (proj.data.get("host") or {}).get("parts"):
+                _rr.refresh_proxy(proj, status)
+            status("revise", f"Claude draws {sid} again with the line…", 0.6)
+            msg = f"💬 {who} now says “{plan['line'][:80]}” in {sid} (+{done['delta']:.1f} s; every scene after it moved with it)."
+            try:
+                n, changed, summary = _xv.revise(proj, client, cancel, status, _xv_log, feedback=_xvo.line_note(plan), slide_ids=[sid], warnings={})
+                _rr.rebuilt(proj, [sid])
+                msg += f" Version {n}: {sid} drawn again." + (" Press 🖍️ Draw for its new pictures." if proj.data.get("cartoon_draw") else "")
+            except Exception as e:  # noqa: BLE001 - the line is in; the scene can be redrawn by hand
+                msg += f" The scene was not drawn again ({str(e)[:120]}): revise {sid} to show the line."
+            _xv_log(msg)
+            return {"message": msg + " ↶ Undo takes the line out again.", "slide": sid}
+
+        if not _xv.start_job(p, "add-line", add_job, _xv_log):
+            return jsonify({"success": False, "error": "Something is already running for this video."}), 409
         return jsonify({"success": True, **_xv_state(p)})
     return jsonify({"success": False, "error": "Unknown action."}), 400
 

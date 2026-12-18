@@ -15217,7 +15217,51 @@ Thank you for watching!`;
                 });
                 if (lines.some(l => !l.voice_id)) html += '<div style="margin-top:10px;"><button class="xv-btn primary"' + (tv.running ? ' disabled' : '') + ' onclick="xvToonVoiceApply()">🗣️ Voice the ticked lines</button> <span style="color:#94a3b8;">about ' + (tv.seconds || 0) + ' s of sound; ElevenLabs bills the Voice Changer by its length.</span></div>';
             }
+            // 💬 A new line for a person in one scene (user, 2026-12-18: "allow me to add dialog for the characters per
+            // scene if needed with different voice and message bubble if cartoon is selected").
+            if (cast.length) {
+                const sel = _xvSceneSel(_xvLiveSlides()) || {}, ok = !!sel.cartoon, busy = tv.running || (s.job && s.job.status === 'running');
+                html += '<div style="font-weight:600; margin:14px 0 4px;">3. Add a line to a scene</div>'
+                    + '<div style="color:#94a3b8; margin-bottom:6px;">The line is read new by ElevenLabs in the person’s voice (the narrator’s voice for a person without one) and put into the narration after a sentence of the scene; every scene after it moves later by its length. Claude then draws the scene again with the line in a speech bubble.</div>'
+                    + '<div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">'
+                    + '<span>Scene <b>' + _xvEsc(sel.id || '?') + '</b>' + (ok ? '' : ' <span style="color:#fbbf24;">(select a cartoon scene)</span>') + '</span>'
+                    + '<select id="xvLineWho" class="xv-input" style="width:auto;">' + cast.map(c => '<option>' + _xvEsc(c.name) + '</option>').join('') + '</select>'
+                    + '<input id="xvLineText" class="xv-input" style="flex:1; min-width:240px;" maxlength="220" placeholder="What they say, for example: So it is just guessing?">'
+                    + '<label title="After which sentence of the scene the line is said. 0 = after its last sentence.">after sentence <input id="xvLineAfter" class="xv-input" type="number" min="0" max="9" value="0" style="width:56px;"></label>'
+                    + '<button class="xv-btn small primary"' + (ok && !busy ? '' : ' disabled') + ' onclick="xvToonLineAdd()">💬 Add the line</button></div>'
+                    + '<div style="margin-top:8px;"><button class="xv-btn small"' + (busy ? ' disabled' : '') + ' onclick="xvToonLineSuggest()" title="One Claude call (about $0.05 to $0.20) suggests short lines the people could say. Nothing is added until you press Add.">💡 Suggest lines (one Claude call)</button>'
+                    + (tv.running && tv.job === 'voice-suggest' ? ' <span class="xv-spin"></span>Claude is reading the scenes…' : '') + '</div>';
+                (tv.ideas || []).forEach((it, n) => {
+                    html += '<div style="display:flex; gap:8px; align-items:flex-start; margin:4px 0;"><span style="flex:1;"><b>' + _xvEsc(it.who) + '</b> in ' + _xvEsc(it.slide) + ': “' + _xvEsc(it.text) + '”'
+                        + (it.why ? ' <span style="color:#94a3b8;">(' + _xvEsc(it.why) + ')</span>' : '') + '</span>'
+                        + '<button class="xv-btn small"' + (busy ? ' disabled' : '') + ' onclick="xvToonLineAdd(' + n + ')">Add</button>'
+                        + '<button class="xv-btn small" onclick="xvToonLineDrop(' + n + ')" title="Take this suggestion off the list">✕</button></div>';
+                });
+            }
             box.innerHTML = html;
+        }
+        async function xvToonLineAdd(n) {
+            const tv = (_xv.state || {}).toon_voices || {}, it = n === undefined ? null : (tv.ideas || [])[n];
+            const body = it ? { slide: it.slide, who: it.who, text: it.text, after: it.after || 0, idea: n }
+                : { slide: (_xvSceneSel(_xvLiveSlides()) || {}).id, who: (document.getElementById('xvLineWho') || {}).value,
+                    text: ((document.getElementById('xvLineText') || {}).value || '').trim(), after: +((document.getElementById('xvLineAfter') || {}).value || 0) };
+            if (!body.text) { _xvStatus('Write the line first.', '#fbbf24'); return; }
+            if (!confirm(body.who + ' says in ' + body.slide + ':\n\n“' + body.text + '”\n\nElevenLabs reads the line (paid by its length), it goes into the narration and every scene after it moves later by its length. Claude draws ' + body.slide + ' again with the line in a bubble (one Claude call, about $0.05 to $0.25)'
+                + ((_xv.state || {}).cartoon_draw ? '; its new pictures are drawn when you press 🖍️ Draw' : '') + '. ↶ Undo takes the line out.\n\nAdd it?')) return;
+            const d = await _xvPost(_xvApi('/toon-voices'), Object.assign({ action: 'add' }, body));
+            if (!d.success) { _xvStatus('❌ ' + _xvEsc(d.error || 'Could not add the line.'), '#f87171'); return; }
+            _elLog('💬 Explainer: ' + body.who + ' gets a line in ' + body.slide);
+            const dlg = document.getElementById('xvVoicesDlg');
+            if (dlg) dlg.remove();
+            await xvRefresh();
+        }
+        async function xvToonLineSuggest() {
+            const d = await _xvPost(_xvApi('/toon-voices'), { action: 'suggest' });
+            if (!d.success) { _xvStatus('❌ ' + _xvEsc(d.error || 'Could not start.'), '#f87171'); return; }
+            await xvRefresh();
+        }
+        async function xvToonLineDrop(n) {
+            await _xvApply(await _xvPost(_xvApi('/toon-voices'), { action: 'drop-idea', n: n }));
         }
         async function xvToonVoiceSet(sel) {
             const v = ((_xv.elVoices || []).find(x => x.voice_id === sel.value)) || {};

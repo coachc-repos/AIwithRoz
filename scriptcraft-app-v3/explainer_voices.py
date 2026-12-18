@@ -149,6 +149,7 @@ def state(project) -> dict:
     lines = [l for l in (project.data.get("toon_lines") or []) if isinstance(l, dict)]
     secs = sum(float(l["t1"]) - float(l["t0"]) for l in lines if not l.get("voice_id"))
     return {"voices": voices, "lines": lines, "found": project.data.get("toon_lines") is not None,
+            "ideas": [i for i in (project.data.get("toon_line_ideas") or []) if isinstance(i, dict)],
             "todo": sum(1 for l in lines if not l.get("voice_id")), "seconds": round(secs, 1)}
 
 
@@ -299,3 +300,120 @@ def apply(project, picks: list, *, changer: Callable, cancel=None, status=None, 
         rr.prune(project)
     shutil.rmtree(work, ignore_errors=True)
     return {"made": len(made), "failed": len(failed), "credits": credits}
+
+
+# ---------------------------------------------------------------------------------------------
+# 💬 A new line for a person (user, 2026-12-18: "allow me to add dialog for the characters per scene if needed
+# with different voice and message bubble if cartoon is selected"). The line is not in the narration, so it is
+# read new (ElevenLabs, in the person's voice) and put into the narration after a sentence of the scene: a
+# short pause, the line, a short pause. Everything after it moves later by that much (the same way a script
+# change moves it, explainer_reread.apply), and the scene is drawn again with the line in a bubble.
+PAUSE_BEFORE, PAUSE_AFTER = 0.30, 0.38
+MAX_ADD_CHARS = 220
+
+
+def plan_line(project, sid: str, who: str, text: str, after: int = 0, compiled: Optional[dict] = None) -> dict:
+    """Where a new line goes: after sentence `after` of the scene (1 = its first sentence; 0 = its last).
+    A plan explainer_reread.apply() takes, plus {who, line, at: the insertion time, w: the word index}."""
+    rr = _reread()
+    line = " ".join(str(text or "").split())
+    if not line:
+        raise VoiceError("Write the line first.")
+    if len(line) > MAX_ADD_CHARS:
+        raise VoiceError(f"A line goes up to {MAX_ADD_CHARS} characters; this one has {len(line)}.")
+    if not SENT_END_RE.search(line):
+        line += "."
+    cur = rr.scene_script(project, sid, compiled)
+    words = json.loads(project.read("words.json") or "[]")
+    sents = [s for s in sentences(words) if s["w1"] >= cur["s0"] and s["w0"] < cur["s1"]]
+    if not sents:
+        raise VoiceError("That scene has no words.")
+    pick = sents[-1] if not after or after > len(sents) else sents[after - 1]
+    w = pick["w1"] + 1                                   # the line's words go in before this word
+    end = float(words[pick["w1"]]["end"])
+    nxt = float(words[w]["start"]) if w < len(words) else end + 0.4
+    at = round(end + min(0.12, max(0.0, (nxt - end) / 2)), 3)
+    return {"slide": sid, "s0": w, "s1": w, "old_read": pick["text"], "read": pick["text"] + " " + line,
+            "text": cur["text"], "new": (cur["text"] + " " + line).strip(), "who": who, "line": line, "at": at, "w": w,
+            "after_text": pick["text"]}
+
+
+def insert_audio(narration: Path, take: Path, at: float, gain_db: float, out_wav: Path) -> float:
+    """The narration with the take put in at `at` (a pause, the take, a pause). Returns the seconds added."""
+    graph = (f"[0:a]atrim=end={at:.4f},asetpts=PTS-STARTPTS[a];[0:a]atrim=start={at:.4f},asetpts=PTS-STARTPTS[c];"
+             f"[1:a]aresample=48000,aformat=channel_layouts=stereo,volume={gain_db:.2f}dB,"
+             f"adelay={int(PAUSE_BEFORE * 1000)}:all=1,apad=pad_dur={PAUSE_AFTER:.3f}[b];[a][b][c]concat=n=3:v=0:a=1[out]")
+    _run(["ffmpeg", "-y", "-nostats", "-hide_banner", "-loglevel", "error", "-i", str(narration), "-i", str(take),
+          "-filter_complex", graph, "-map", "[out]", "-ar", "48000", "-ac", "2", "-c:a", "pcm_s16le", str(out_wav)])
+    with wave.open(str(take), "rb") as wf:
+        return round(PAUSE_BEFORE + wf.getnframes() / wf.getframerate() + PAUSE_AFTER, 3)
+
+
+def after_insert(project, plan: dict, n_words: int, delta: float, t0: float, t1: float, voice: dict) -> None:
+    """The lines list after a line went in: the lines after it moved, and the new one is on it, in its voice."""
+    with project.lock:
+        lines = []
+        for l in project.data.get("toon_lines") or []:
+            l = dict(l)
+            if int(l.get("w0") or 0) >= plan["w"]:
+                l.update(w0=l["w0"] + n_words, w1=l["w1"] + n_words, t0=round(float(l["t0"]) + delta, 3), t1=round(float(l["t1"]) + delta, 3))
+            lines.append(l)
+        lines.append({"who": plan["who"], "w0": plan["w"], "w1": plan["w"] + n_words - 1, "t0": round(t0, 3), "t1": round(t1, 3),
+                      "text": plan["line"], "voice_id": voice.get("voice_id") or "", "voice": voice.get("name") or "the narrator's voice",
+                      "added": True, "slide": plan["slide"], "when": time.time()})
+        project.data["toon_lines"] = sorted(lines, key=lambda l: l["w0"])
+    project.save()
+
+
+def line_note(plan: dict) -> str:
+    """What Claude is told when it draws the scene again with the new line."""
+    return (f'The script of this scene has a new line: after "{plan["after_text"][:160]}" {plan["who"]} now SAYS ALOUD, in '
+            f'their own voice: "{plan["line"]}". Show it: {plan["who"]} is in the scene and says it, with the line (or its '
+            "first 3 to 9 words) in a toon-bubble whose data-at is the line's own first words, copied exactly. In a drawn "
+            "cartoon scene give the line its own shot (a close-up of the speaker, or the wide shot with them turned to "
+            "the listener), with data-act saying they talk. Keep everything else of the scene: its other shots or people, "
+            "its place, its data-at cue and its other words.")
+
+
+SUGGEST_MODEL = os.environ.get("TOON_LINES_MODEL", "claude-opus-5-5")
+
+
+def suggest_lines(client, scenes: list, cast: list, have: Optional[list] = None) -> list:
+    """Lines the people could say that are not in the script yet: [{slide, after, who, text, why}]. One Claude
+    call. `scenes`: [{id, text}] in order."""
+    rows = "\n".join(f'[{s["id"]}] {s["text"]}' for s in scenes if s.get("text"))
+    people = "\n".join(f'- {c["name"]}' + (f' ({c.get("look")})' if c.get("look") else "") for c in cast)
+    said = "\n".join(f'- {l["who"]}: {l["text"]}' for l in (have or []))
+    msg = client.messages.create(
+        model=SUGGEST_MODEL, max_tokens=3000,
+        system=("A narrated cartoon video tells a story with a few people in it. The narrator tells it in one voice; "
+                "now and then a person says a short line of their own, in their own voice, with a speech bubble. "
+                "Suggest 5 to 8 NEW short lines the people could say that make the story warmer and clearer: a "
+                "question a viewer would also ask, a small reaction, a plain answer. Each line is 3 to 12 words of "
+                "plain spoken English, true to what the narration around it says, and adds NO new fact, number, "
+                "product name or claim. Spread them over the video; at most one in a scene; none where a line is said "
+                "already. Reply with JSON only: a list of {\"slide\": the scene id in brackets, \"after\": which "
+                "sentence of that scene the line follows (1 = the first), \"who\": the person's name exactly as "
+                "given, \"text\": the line, \"why\": 6 to 12 words on what it adds}."),
+        messages=[{"role": "user", "content": "THE PEOPLE\n" + people + ("\n\nLINES SAID ALREADY\n" + said if said else "")
+                   + "\n\nTHE SCENES AND THEIR NARRATION\n" + rows}])
+    text = "".join(getattr(b, "text", "") for b in msg.content)
+    m = re.search(r"\[[\s\S]*\]", text)
+    try:
+        rows = json.loads(m.group(0)) if m else []
+    except ValueError:
+        rows = []
+    ids = {s["id"] for s in scenes}
+    names = {str(c["name"]).strip().lower(): c["name"] for c in cast}
+    out = []
+    for r in rows if isinstance(rows, list) else []:
+        sid = str((r or {}).get("slide") or "").strip("[] ")
+        who = names.get(str((r or {}).get("who") or "").strip().lower())
+        line = " ".join(str((r or {}).get("text") or "").split())[:MAX_ADD_CHARS]
+        if sid in ids and who and line and all(o["slide"] != sid for o in out):
+            try:
+                after = max(0, int((r or {}).get("after") or 0))
+            except (TypeError, ValueError):
+                after = 0
+            out.append({"slide": sid, "after": after, "who": who, "text": line, "why": " ".join(str((r or {}).get("why") or "").split())[:120]})
+    return out[:8]

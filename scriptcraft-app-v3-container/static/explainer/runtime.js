@@ -3102,7 +3102,23 @@
                 rec.img = document.createElement('div'); rec.img.className = 'toon-img';
                 rec.img.style.backgroundImage = 'url("' + src + '")';
                 el.insertBefore(rec.img, el.firstChild);
-                var clip = TOON_CLIPS[key];
+                // 👄 Someone says a line in this shot (user, 2026-12-18: "the mouth needs to move less and when it is
+                // speaking words needs to match those words"): the drawing stays, and a small drawn mouth over the
+                // speaker's own opens on each word of the line (its syllables) and is shut between words and after.
+                var mo = (el.dataset.mouth || '').split(','), bub = el.querySelector('.toon-bubble[data-talk]');
+                if (mo.length === 4 && bub) {
+                    var mx = +mo[0], my = +mo[1], mw = Math.max(0.012, +mo[2]), wpx = mw * 1920;
+                    var box = document.createElement('div');
+                    box.className = 'toon-mouth';
+                    box.style.cssText = 'left:' + (mx * 100).toFixed(3) + '%; top:' + (my * 100).toFixed(3) + '%; width:' + (wpx * 1.9).toFixed(1) + 'px; height:' + (wpx * 1.5).toFixed(1) + 'px; background:' + mo[3] + ';';
+                    var lip = document.createElement('div');
+                    lip.className = 'toon-lip';
+                    box.appendChild(lip);
+                    rec.img.appendChild(box);
+                    rec.mouth = { lip: lip, w: wpx, t: bub.dataset.t !== undefined ? +bub.dataset.t : rec.t,
+                                  words: bub.dataset.talk.split(';').map(function (x) { var q = x.split(','); return [+q[0], +q[1], Math.max(1, +q[2] || 1)]; }) };
+                }
+                var clip = rec.mouth ? null : TOON_CLIPS[key];
                 if (clip && TOON_UNDER) { rec.clip = clip; rec.under = true; rec.img.style.display = 'none'; }
                 else if (clip && clip.src && CFG.mode === 'preview') {
                     rec.clip = clip;
@@ -3143,6 +3159,22 @@
                 if (!on) { if (S.vid && !S.vid.paused) S.vid.pause(); continue; }
                 var t0 = j === 0 ? Math.min(S.t, +sec.dataset.t0 || S.t) : S.t, t1 = j + 1 < list.length ? list[j + 1].t : end;
                 var u = Math.max(0, t - t0), p = clamp(u / Math.max(2.5, t1 - t0), 0, 1);
+                if (S.mouth) {
+                    // How far the mouth is open now: once per syllable inside a word, shut outside the words.
+                    var mt = t - S.mouth.t, open = 0, ws = S.mouth.words;
+                    for (var wi = 0; wi < ws.length; wi++) {
+                        if (mt >= ws[wi][0] && mt <= ws[wi][1]) {
+                            var f = (mt - ws[wi][0]) / Math.max(0.05, ws[wi][1] - ws[wi][0]);
+                            open = 0.3 + 0.7 * Math.abs(Math.sin(Math.PI * ws[wi][2] * f));
+                            open *= Math.min(1, f * 6, (1 - f) * 6);
+                            break;
+                        }
+                    }
+                    var lw = S.mouth.w * (1 - 0.18 * open), lh = Math.max(S.mouth.w * 0.09, S.mouth.w * 0.62 * open);
+                    S.mouth.lip.style.width = lw.toFixed(1) + 'px';
+                    S.mouth.lip.style.height = lh.toFixed(1) + 'px';
+                    S.mouth.lip.style.borderRadius = open > 0.05 ? '50%' : (lh / 2).toFixed(1) + 'px';
+                }
                 if (S.vid) {
                     // The clip on the shot's clock: it shows once its first frame is there (the still shows till then).
                     var V = S.vid, len = S.clip.seconds, rate = clamp(len / Math.max(0.3, t1 - t0), 0.6, 1.15);      // (a longer clip is cut at its end, not rushed)
