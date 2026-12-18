@@ -2931,7 +2931,7 @@ def _():
             task = calls[-1]["messages"][0]["content"][-1]["text"]
             assert "Split the stat out" in task and "overlaps" in task and 'data-logo="openai"' in task
             assert [v["n"] for v in s["versions"]] == [1, 2] and s["versions"][1]["kind"] == "revise"
-            assert s["versions"][1]["note"] == "Split the stat out \u2192 Split the stat onto its own slide." and "Split the stat onto" in s["job"]["message"], s["versions"][1]
+            assert s["versions"][1]["note"] == "Split the stat out \u2192 Split the stat onto its own slide." and "Split the stat onto" in " ".join(j["message"] for j in s["jobs"]), s["versions"][1]
             assert c.post(f"/api/explainer/{pid}/version", json={"title": "Talk", "n": 1}).get_json()["current"] == 1
             assert c.post(f"/api/explainer/{pid}/version", json={"title": "Talk", "n": 2}).get_json()["current"] == 2
 

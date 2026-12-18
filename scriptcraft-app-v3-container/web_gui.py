@@ -12737,6 +12737,28 @@ def explainer_toon_draw(pid):
             return jsonify({"success": True, **_xv_state(p)})
     slides = [str(x) for x in data.get("slides") or []] or None
     again = bool(data.get("again")) and bool(slides)
+    if "still" in data:                            # 🎞️ these scenes show their still pictures again, or their clips
+        _xtd.set_still(p, [str(x) for x in data.get("still") or []], bool(data.get("on", True)))
+        return jsonify({"success": True, **_xv_state(p)})
+    if data.get("animate"):                        # 🎞️ a Grok clip for every drawn shot (paid, only on this press)
+        if not _xtd.xai_key():
+            return jsonify({"success": False, "needs_key": True, "error": "Add your xAI (Grok) key in 🔑 API Keys first: Grok animates the shots."}), 400
+        if _xv.job_running(p.id, "anim"):
+            return jsonify({"success": False, "error": "The cartoon is being animated already."}), 409
+        st = _xtd.anim_state(p, p.compile())
+        todo = slides if again else [k for k in st["slides"] if not slides or k in slides]
+        if not todo:
+            return jsonify({"success": True, "nothing": True, **_xv_state(p)})
+
+        def anim_job(proj, cancel, status):
+            res = _xtd.animate(proj, proj.compile(), slides=slides, again=again, api_key=_xtd.xai_key(), cancel=cancel,
+                               status=status, log=_xv_log)
+            return {"message": f"🎞️ {res['made']} shot(s) animated" + (f", {res['failed']} not made (see the log; Animate tries them again)" if res["failed"] else ""), **res}
+
+        if not _xv.start_job(p, "animate", anim_job, _xv_log, lane="anim", label=f"Cartoon animation for {len(todo)} scene(s)"):
+            return jsonify({"success": False, "error": "The cartoon is being animated already."}), 409
+        _xv_log(f"🎞️ Drawn cartoon: Grok animates the shots of {len(todo)} scene(s)")
+        return jsonify({"success": True, **_xv_state(p)})
     if not _xtd.xai_key():
         return jsonify({"success": False, "needs_key": True, "error": "Add your xAI (Grok) key in 🔑 API Keys first: Grok draws the pictures."}), 400
     if _xv.job_running(p.id, "draw"):
@@ -12763,6 +12785,83 @@ def explainer_toon_draw(pid):
         return jsonify({"success": False, "error": "The cartoon is being drawn already."}), 409
     _xv_log(f"🖍️ Drawn cartoon: Grok draws the shots of {len(todo)} scene(s)")
     return jsonify({"success": True, **_xv_state(p)})
+
+
+@app.route("/api/explainer/<pid>/toon-voices", methods=["POST"])
+def explainer_toon_voices(pid):
+    """🗣️ Character voices (user, 2026-12-18: "use other voices from eleven labs to have the characters talk in
+    those voices where it makes sense for the script e.g. mom asking about AI"). Actions: set (a person's voice),
+    find (one Claude call lists the lines the people with a voice say aloud), lines (the user's own list),
+    apply (the ElevenLabs Voice Changer turns each picked line into its person's voice, at the same length:
+    paid, only on this press)."""
+    import explainer_voices as _xvo
+    data = request.get_json(silent=True) or {}
+    p = _xv_project((data.get("title") or "").strip(), pid)
+    if p is None or not p.data.get("current"):
+        return jsonify({"success": False, "error": "Project not found."}), 404
+    action = str(data.get("action") or "").strip()
+    if _xv.job_running(p.id, "voice"):
+        return jsonify({"success": False, "error": "The voices are being worked on. Wait for that, or stop it in the job list."}), 409
+    if action == "set":
+        _xvo.set_voices(p, data.get("voices") if isinstance(data.get("voices"), dict) else {})
+        return jsonify({"success": True, **_xv_state(p)})
+    if action == "lines":                          # the user took lines out (or put a person on another line)
+        keep = [int(i) for i in data.get("keep") or [] if str(i).lstrip("-").isdigit()]
+        cur = _xvo.state(p)["lines"]
+        _xvo.save_lines(p, [l for i, l in enumerate(cur) if i in keep or l.get("voice_id")])
+        return jsonify({"success": True, **_xv_state(p)})
+    if action == "find":
+        client = _get_anthropic_client(timeout=180.0)
+        if client is None:
+            return jsonify({"success": False, "error": "The Claude key is missing."}), 400
+        if not _xvo.voices_of(p):
+            return jsonify({"success": False, "error": "Give at least one person a voice first."}), 400
+
+        def find_job(proj, cancel, status):
+            status(message="Claude reads the narration for the lines the people say…", progress=0.2)
+            words = json.loads(proj.read("words.json") or "[]")
+            found = _xvo.find_lines(client, words, _xtd.cast_of(proj), _xvo.voices_of(proj))
+            done = [l for l in _xvo.state(proj)["lines"] if l.get("voice_id")]       # (lines voiced before stay on the list)
+            have = {(l["w0"], l["w1"]) for l in done}
+            _xvo.save_lines(proj, sorted(done + [l for l in found if (l["w0"], l["w1"]) not in have], key=lambda l: l["w0"]))
+            return {"message": f"🗣️ {len(found)} line(s) found that the people say"}
+
+        if not _xv.start_job(p, "voice-find", find_job, _xv_log, lane="voice", label="Find the people's lines"):
+            return jsonify({"success": False, "error": "The voices are being worked on."}), 409
+        return jsonify({"success": True, **_xv_state(p)})
+    if action == "apply":
+        key = _eleven_key()
+        if not key:
+            return jsonify({"success": False, "needs_key": True, "error": "Add your ElevenLabs API key in 🔑 API Keys first."}), 400
+        if _xv.job_running(p.id) or _xv.job_running(p.id, "render"):
+            return jsonify({"success": False, "error": "The narration is in use by a running job or a render. Voice the lines when it is done."}), 409
+        picks = [int(i) for i in data.get("lines") or [] if str(i).isdigit()]
+        st = _xvo.state(p)
+        picks = picks or [i for i, l in enumerate(st["lines"]) if not l.get("voice_id")]
+        if not picks:
+            return jsonify({"success": False, "error": "There is no line to voice."}), 400
+        settings: dict = {}
+
+        def changer(path, voice_id):
+            if voice_id not in settings:
+                settings[voice_id] = _eleven_sts_settings(key, voice_id, None)
+            return _eleven_sts(key, voice_id, Path(path), settings[voice_id])
+
+        def apply_job(proj, cancel, status):
+            res = _xvo.apply(proj, picks, changer=changer, cancel=cancel, status=status, log=_xv_log)
+            try:
+                __import__("explainer_reread").refresh_proxy(proj)
+            except Exception:  # noqa: BLE001
+                pass
+            return {"message": f"🗣️ {res['made']} line(s) now in their people's voices"
+                    + (f", {res['failed']} not made (see the log)" if res["failed"] else "")
+                    + (f" ({res['credits']:,} ElevenLabs credits)" if res["credits"] else "") + ". ↶ Undo puts the narration back.", **res}
+
+        if not _xv.start_job(p, "voice-apply", apply_job, _xv_log, lane="voice", label=f"Character voices for {len(picks)} line(s)"):
+            return jsonify({"success": False, "error": "The voices are being worked on."}), 409
+        _xv_log(f"🗣️ Character voices: ElevenLabs re-voices {len(picks)} line(s)")
+        return jsonify({"success": True, **_xv_state(p)})
+    return jsonify({"success": False, "error": "Unknown action."}), 400
 
 
 @app.route("/api/explainer/<pid>/broll", methods=["POST"])
@@ -12923,7 +13022,7 @@ def _xv_state(p) -> dict:
         "logos": {k: {**{x: v.get(x) for x in ("name", "kind", "aspect", "recolored", "recolor", "source", "updated")},
                       "path": f"logos/{v.get('file')}"}
                   for k, v in (d.get("logos") or {}).items()},
-        "job": _xv.job_status(p.id), "jobs": _xv.jobs_of(p.id), "chrome": bool(_xv.find_chrome()), "model": _xv.MODEL_LABEL,
+        "job": _xv.job_status(p.id), "jobs": _xv.jobs_of(p.id), "busy_scenes": sorted(_xv.busy_scenes(p.id)), "chrome": bool(_xv.find_chrome()), "model": _xv.MODEL_LABEL,
         "span": d.get("span"), "host": None,
         "visual_style": _xv.visual_style_key(None, d.get("visual_style")),
         "film_look": _xv.project_look(p), "cartoon_all": bool(d.get("cartoon_all")), "cartoon_draw": bool(d.get("cartoon_draw")),
@@ -12978,8 +13077,13 @@ def _xv_state(p) -> dict:
         # 🙈 Hidden scenes: marked in the list (copies: the cached compile is not touched), with the stretches
         # they take (the preview's player jumps over them) and how long the video is without them.
         # 🖍️ Drawn cartoon: how many shots have their drawing, what the rest would cost, the drawings' version.
-        out["toon_cast"] = [{"name": c.get("name"), "look": c.get("look") or "", "line": _xtd.person_line(c)} for c in _xtd.cast_of(p)] if comp.get("toon_shots") else []
+        out["toon_cast"] = [{"name": c.get("name"), "look": c.get("look") or "", "line": _xtd.person_line(c)} for c in _xtd.cast_of(p)] if (comp.get("toon_shots") or d.get("cartoon_all") or d.get("cartoon_cast")) else []
         out["toon_draw"] = {**_xtd.state(p, comp), "v": int(d.get("toon_draw_v") or 0), "running": _xv.job_running(p.id, "draw")}
+        out["toon_anim"] = {**_xtd.anim_state(p, comp), "running": _xv.job_running(p.id, "anim")}
+        out["toon_places"] = _xtd.places_of(p)
+        import explainer_voices as _xvo
+        out["toon_voices"] = {**_xvo.state(p), "running": _xv.job_running(p.id, "voice"),
+                              "job": _xv.job_status(p.id, "voice").get("kind") or ""}
         hid = set(_xv.hidden_slides_of(d))
         out["slides"] = [{**m, "hidden": True} if str(m.get("id")) in hid and _xv.can_hide(m) else m for m in comp["slides"]]
         out["hidden"] = [m["id"] for m in out["slides"] if m.get("hidden")]
@@ -13215,6 +13319,8 @@ def explainer_start():
     def job(p, cancel, status):
         if planned:
             _xv_avatar_still(p)
+        if cartoon_draw:            # 🗺️ a drawn cartoon: its places are fixed first, so every scene draws the same rooms
+            _xtd.ensure_places(p, client, _xv_log)
         res = _xv.run_create(p, client, audio_src=audio, spoken_text=spoken, eleven_key=_eleven_key(),
                              pauses=_audio_pauses, logos=logos, images_dir=_xv_images_dir(title),
                              cancel=cancel, status=status, log=_xv_log, test=test, presenter=presenter,
@@ -13317,7 +13423,8 @@ def explainer_preview(pid):
                          sims=_xv.sim_parts(p, comp),        # 🖥️ the simulated demos that play
                          cutouts=_xv.cutout_parts(p, comp),  # ✂️ quote slides: the speaker cut out of the photo
                          punch=_xv.punch_lines(p, comp),     # ⚡ punchy spoken sentences in big words
-                         toon_src=_clip_url)                 # 🖍️ the drawn cartoon's drawings
+                         toon_src=_clip_url,                 # 🖍️ the drawn cartoon's drawings
+                         toon_clips=_xv._toon_clips(p, comp, _clip_url))     # 🎞️ and its animated shots
     resp = Response(page, mimetype="text/html")
     resp.headers["Cache-Control"] = "no-store"
     return resp
@@ -15649,6 +15756,8 @@ def explainer_revise(pid):
             out["changed"] += r["changed"]
         changed = []                        # what was rewritten as a slide or a 2D scene (not as a 3D scene)
         if flat_ids:
+            if proj.data.get("cartoon_draw") or "DRAWN CARTOON" in feedback.upper():
+                _xtd.ensure_places(proj, client, _xv_log)      # 🗺️ one staging a place, before any scene is written
             n, done, summary = _xv.revise(proj, client, cancel, status, _xv_log, feedback=feedback,
                                           slide_ids=flat_ids, warnings=warnings, stills=stills,
                                           agents=bool(data.get("agents")))
@@ -15686,8 +15795,24 @@ def explainer_revise(pid):
             __import__("explainer_reread").rebuilt(proj, out["changed"])
         return {"message": " ".join(msgs), **out}
 
-    started = _xv.start_job(p, "revise", job, _xv_log, queue=True,
-                            label=("Style change" if data.get("agents") else "Revise") + (f": {len(ids)} scene(s)" if ids else ""))
+    label = ("Style change" if data.get("agents") else "Revise") + (f": {len(ids)} scene(s)" if ids else "")
+    # Claude rewriting some scenes as slides, 2D or cartoon scenes runs beside everything else: the video stays
+    # free to edit, and other scenes can be sent to Claude at the same time (user, 2026-12-18). Its scenes are
+    # busy until it is back. A whole rebuild, a 3D revise and a free scene still take the edit lane.
+    side = (scope == "slides" and bool(flat_ids or new_ids) and not (ids3d or free_ids or sim_ids)
+            and not data.get("build3d") and not _xv.job_running(p.id))
+    busy = _xv.busy_scenes(p.id)
+    if busy & set(ids):
+        return jsonify({"success": False, "error": f"Claude is still working on {', '.join(sorted(busy & set(ids)))}. "
+                        "Wait for that to finish (or stop it in the job list), then change it again."}), 409
+    if busy and not side:
+        return jsonify({"success": False, "error": "Claude is still rewriting some scenes (see the job list). "
+                        "This change needs the whole video: start it when they are done."}), 409
+    if side:
+        _xv.start_job(p, "revise", job, _xv_log, lane="scene", label=label + (" (" + ", ".join(ids[:6]) + ("…" if len(ids) > 6 else "") + ")"), scenes=list(ids))
+        logger.info(f"✏️ Explainer revise beside the video ({', '.join(ids[:10])}): {feedback[:200]!r}")
+        return jsonify({"success": True, "side": True, **_xv_state(p)})
+    started = _xv.start_job(p, "revise", job, _xv_log, queue=True, label=label)
     if not started:
         return jsonify({"success": False, "error": "Something is already running for this video."}), 409
     if started == "queued":
@@ -17329,7 +17454,7 @@ def explainer_cancel(pid):
     if p is None:
         return jsonify({"success": False, "error": "Project not found."}), 404
     lane = str(data.get("lane") or "")
-    if lane not in _xv.JOB_LANES:
+    if not _xv.is_lane(lane):
         return jsonify({"success": False, "error": "Unknown job."}), 400
     if data.get("job") and _xv.drop_queued(p.id, str(data.get("job"))):        # a task that was still waiting
         return jsonify({"success": True, **_xv_state(p)})

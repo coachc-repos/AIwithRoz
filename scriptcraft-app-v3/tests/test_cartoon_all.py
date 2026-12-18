@@ -46,7 +46,7 @@ assert 'cartoon_all = cartoon_draw or data.get("cartoon_all") in (True, "true", 
 assert "cartoon_all=cartoon_all," in gui and '"cartoon_all": bool(d.get("cartoon_all"))' in gui
 assert xv.FILM_LOOK_DEFAULT not in xv.THREE_LOOKS
 tpl = (ROOT / "templates/index.html").read_text()
-assert '<option value="cartoon">look: cartoon, the whole video (people and dialog)</option>' in tpl
+assert '<option value="cartoon">look: Cartoon · Puppet Stage, the whole video (jointed people that move, built-in places)</option>' in tpl
 assert "_xvSetupLookValue() === 'cartoon'," in tpl and "/^cartoon/.test(_xvSetupLookValue()) ? 'waves'" in tpl
 css = (ROOT / "static/explainer/design.css").read_text()
 assert ".toon-board {" in css
@@ -102,7 +102,7 @@ assert not xv.set_cartoon_all(q, False)["on"] and xv.project_look(q) == "model-w
 r = xv.open_project(tmp / "open2"); r.write("script.txt", script); r.data["current"] = None
 assert xv.set_cartoon_all(r, True)["cast"] == [], "a script with its own cast line keeps it"
 assert '"film_look": _xv.project_look(p)' in gui and 'if "cartoon_all" in data:' in gui and "_xv.set_cartoon_all(p," in gui
-assert '<option value="cartoon">Cartoon, the whole video (people and dialog)</option>' in tpl
+assert '<option value="cartoon">Cartoon · Puppet Stage, the whole video (jointed people that move)</option>' in tpl
 assert "if (v === 'cartoon' || v === 'cartoon-drawn') return xvCartoonAll(v === 'cartoon-drawn');" in tpl and "sel.value = s.cartoon_all ? (s.cartoon_draw ? 'cartoon-drawn' : 'cartoon') : s.film_look" in tpl
 assert "cartoon_all: false, film_look: v" in tpl and "Redraw them now?" in tpl
 print("PASS (open video)")

@@ -120,7 +120,7 @@ assert "A 2D SCENE IS TRUE 2D, WITH A GLASS LOOK" in src and "CARTOON SCENE (onl
 assert "THINGS IN A SCENE ARE REAL MODEL PICTURES" not in src and "MODEL PICTURES THE APP HAS" not in src
 assert "2D ICONS THE APP DRAWS" in src and "laptop" in xv._icon_rows()
 tpl = (ROOT / "templates/index.html").read_text()
-assert "['flat-cartoon', 'Cartoon scene']" in tpl and 'data-style=\\"cartoon\\"' in tpl.replace('data-style="cartoon"', 'data-style=\\"cartoon\\"')
+assert "['flat-cartoon', XV_TOON_STYLES.puppet]" in tpl and 'data-style=\\"cartoon\\"' in tpl.replace('data-style="cartoon"', 'data-style=\\"cartoon\\"')
 css = (ROOT / "static/explainer/design.css").read_text()
 assert ".kind-scene.style-cartoon .scene" in css and ".toon-bubble" in css and "img.sc-ico" in css
 cartoon_css = css[css.index("/* 🧑‍🎨 Cartoon scenes"):css.index("/* 🖌️ Words over the presenter")]

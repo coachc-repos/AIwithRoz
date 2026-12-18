@@ -130,8 +130,8 @@ js = (ROOT / "static/explainer/runtime.js").read_text(); css = (ROOT / "static/e
 for need in ('"/api/explainer/<pid>/toon-draw"', '"toons")', 'cartoon_draw = data.get("cartoon_all") == "drawn"', "toon_src=_clip_url", 'out["toon_draw"] =',
              'lane="draw"', "_xtd.xai_key = lambda: _saved_or_env_key"):
     assert need in gui, need
-for need in ('<option value="flat-drawn">Drawn cartoon scene</option>', "['flat-drawn', 'Drawn cartoon scene']", "look: drawn cartoon, the whole video",
-             "Drawn cartoon, the whole video (a new drawing every sentence)", "cartoon_all: drawn ? 'drawn' : true", 'id="xvDrawBar"', "function xvToonDraw(again)",
+for need in ('<option value="flat-drawn">Cartoon · Stick & Ink</option>', "['flat-drawn', XV_TOON_STYLES.ink]", "look: Cartoon · Stick & Ink, the whole video",
+             "Cartoon · Stick & Ink, the whole video (hand-drawn, stick arms)", "cartoon_all: drawn ? 'drawn' : true", 'id="xvDrawBar"', "function xvToonDraw(again)",
              "_xvApi('/toon-draw')", "'drawn': 'Make this a drawn cartoon scene:", "s.toon_draw && [s.toon_draw.v, s.toon_draw.made]"):
     assert need in tpl, need
 for need in ("function toonShots(t)", "CFG.toon_imgs", "toon-drawn-full"):

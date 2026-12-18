@@ -105,7 +105,7 @@ def _named(text: str, who: str, cast: list) -> list:
 _EMPTY_RE = re.compile(r"(?:(?<=[.!?])\s+|^)[^.!?]*\b(?:upper|top|left|right|corner)\b[^.!?]*\b(?:empty|blank|plain|bare)\b[^.!?]*[.!?]", re.I)
 
 
-def shot_prompt(shot: dict, cast: list, has_sheet: bool, has_place: bool = False) -> str:
+def shot_prompt(shot: dict, cast: list, has_sheet: bool, has_place: bool = False, staging: str = "") -> str:
     kind = shot.get("shot") if shot.get("shot") in LEAD else "wide"
     text = " ".join(str(shot.get("draw") or "").split()).rstrip(".") + ". "
     # (A brief that asks for an empty part of the frame gets a flat dark block painted there: left out.)
@@ -120,9 +120,12 @@ def shot_prompt(shot: dict, cast: list, has_sheet: bool, has_place: bool = False
         who = ("Use the reference picture only for its drawing style. None of its characters are in this picture"
                + ("" if kind == "insert" else "; any person here is a new simple character in the same style") + ". ")
     place = ""
+    if staging and kind != "insert":
+        place = "The place, the same in every shot of it: " + " ".join(staging.split()).rstrip(".") + ". "
     if has_place:
-        place = ("The last reference picture is this same place, drawn before: keep its walls, furniture, props, colours "
-                 "and light, and show them from this shot's own camera. Do not copy its people or its framing. ")
+        place += ("The last reference picture is this same place, drawn before: keep its walls, furniture, props, colours, "
+                  "light and time of day, and keep every person on the same side and in the same seat as there; show them "
+                  "from this shot's own camera, in this shot's own framing. ")
     return LEAD[kind] + text + who + place + STYLE
 
 
@@ -135,7 +138,7 @@ _PLACE_STOP = frozenset("the a an of in at on same this that cozy cosy warm old 
 
 
 def _place_name(text: str) -> str:
-    return " ".join(w for w in re.findall(r"[a-z0-9]+", (text or "").lower()) if w not in _PLACE_STOP)
+    return " ".join(w for w in re.findall(r"[a-z0-9]+", (text or "").lower().replace("'", "").replace("\u2019", "")) if w not in _PLACE_STOP)
 
 
 def group_by_name(shots: list) -> dict:
@@ -296,7 +299,9 @@ def make(project, compiled: dict, *, slides: Optional[list] = None, again: bool 
     # The places: every shot of the video (drawn or not), so a new shot finds the drawing of its place.
     every = list({s["key"]: s for s in shots_of(compiled)}.values())
     places = group_by_name(every)
-    if client is not None and len(every) > 1:
+    staging = {p["name"]: p["look"] for p in places_of(project)}
+    planned = bool(staging) and all(places.get(s["key"]) in staging for s in every)
+    if client is not None and len(every) > 1 and not planned:        # (planned places have one name each already)
         try:
             places = group_by_claude(client, every)
         except Exception as e:      # noqa: BLE001 - the names the writer gave still work
@@ -325,7 +330,8 @@ def make(project, compiled: dict, *, slides: Optional[list] = None, again: bool 
             return
         try:
             pref = place_ref(s)
-            data = draw(shot_prompt(s, cast, bool(refs), bool(pref)), (refs or []) + ([pref] if pref else []) or None, api_key=api_key)
+            data = draw(shot_prompt(s, cast, bool(refs), bool(pref), staging.get(_place_name(s.get("place")), "")),
+                        (refs or []) + ([pref] if pref else []) or None, api_key=api_key)
             tmp = path_of(project.dir, s["key"]).with_suffix(".part")
             tmp.write_bytes(data)
             tmp.replace(path_of(project.dir, s["key"]))
@@ -348,3 +354,328 @@ def make(project, compiled: dict, *, slides: Optional[list] = None, again: bool 
         project.data["toon_draw_v"] = int(project.data.get("toon_draw_v") or 0) + 1
     project.save()
     return {"made": len(todo) - len(failed), "failed": len(failed)}
+
+
+# ---------------------------------------------------------------------------------------------
+# 🎞️ Animated shots (user, 2026-12-18: "I want full animation on the new stick arm style with mouth moving,
+# close ups, animations on objects, walking, etc."). A drawn shot's picture is the first frame of a short Grok
+# clip that moves what the shot's data-act says: who talks, who walks, what a thing does. The clip plays in place
+# of the still for the shot's stretch (a little faster or slower so it fits); the lettering stays the app's, on
+# top. A shot with no clip keeps its still and the slow camera move. Paid: one Grok clip a shot.
+VIDEO_MODEL = "grok-imagine-video"
+CLIP_MIN, CLIP_MAX = 3, 15                  # seconds a clip can be asked for
+CLIP_PRICE_LOW, CLIP_PRICE_HIGH = 0.07, 0.08    # dollars a second of clip (xAI lists $0.07 a second at 720p; an estimate, xAI bills the real price)
+CLIP_WORKERS = 5
+RATE_MIN, RATE_MAX = 0.6, 1.15              # how much slower or faster a clip may play to fit its shot
+ANIM = ("Animate this exact drawing as hand-drawn 2D cartoon animation, like a classic limited-animation TV cartoon. "
+        "{act} Keep the drawing as it is: the same thick ink outlines, the same flat colours, the same characters, "
+        "the same place and props. A mouth opens and closes while its owner talks; eyes blink; arms, hands and bodies "
+        "move in simple clear poses. Nobody and nothing new comes in unless the action says so. The camera holds "
+        "steady with only a very slow push-in: no cut, no zoom out, no shake, no morphing, no change of style, no "
+        "photo realism. No text, no letters, no numbers, no captions, no speech bubbles appear.")
+_ACT_DEFAULT = {
+    "wide": "The people talk and gesture to each other, and they blink; small things in the place move a little.",
+    "close": "The person talks: the mouth opens and closes, the eyes blink, the head nods and tilts a little.",
+    "insert": "The thing moves a little, as it would in use: it lights up, shakes, turns or is touched by a hand.",
+}
+
+
+def clip_path(project_dir, key: str) -> Path:
+    return Path(project_dir) / DIR / f"{key}.mp4"
+
+
+def act_prompt(shot: dict) -> str:
+    act = " ".join(str(shot.get("act") or "").split()).rstrip(".")
+    brief = " ".join(str(shot.get("draw") or "").split()).rstrip(".")
+    kind = shot.get("shot") if shot.get("shot") in _ACT_DEFAULT else "wide"
+    text = (act + "." if act else _ACT_DEFAULT[kind]) + (f" (The drawing shows: {brief}.)" if brief else "")
+    return ANIM.format(act=text)
+
+
+def clip_seconds(shot: dict) -> int:
+    """How long a clip the shot asks Grok for: its own stretch, in whole seconds."""
+    need = float(shot.get("t1") or 0) - float(shot.get("t0") or 0)
+    import math
+    return int(max(CLIP_MIN, min(CLIP_MAX, math.ceil(need if need > 0 else 5))))
+
+
+def stills_off(project) -> set:
+    """The scenes the user set back to still pictures (their clips are kept)."""
+    return {str(x) for x in (project.data.get("toon_still") or [])}
+
+
+def clips_of(project, compiled: dict) -> dict:
+    """{shot key: {"file", "seconds"}} for the shots whose clip is made and plays."""
+    lens, off, out = project.data.get("toon_clips") or {}, stills_off(project), {}
+    for s in shots_of(compiled):
+        k = s["key"]
+        if k in out or s["slide"] in off:
+            continue
+        p = clip_path(project.dir, k)
+        if p.is_file() and float(lens.get(k) or 0) > 0.5:
+            out[k] = {"file": str(p), "seconds": float(lens[k])}
+    return out
+
+
+def rate_for(clip_len: float, shot_len: float) -> float:
+    """How fast the clip plays so it fills its shot (1 = as made)."""
+    if shot_len <= 0.2 or clip_len <= 0.2:
+        return 1.0
+    return max(RATE_MIN, min(RATE_MAX, clip_len / shot_len))
+
+
+def clip_payload(project, compiled: dict, url: Optional[Callable] = None) -> dict:
+    """{key: {src, seconds}} for the page. `url(rel)`: the preview's file address (a render gets no address: its
+    clips are laid under the page by ffmpeg, see under())."""
+    out = {}
+    for k, c in clips_of(project, compiled).items():
+        p = Path(c["file"])
+        out[k] = {"src": url(f"{DIR}/{p.name}") if url else "", "seconds": round(c["seconds"], 3)}
+    return out
+
+
+_SEC_OPEN_RE = re.compile(r"<section\b[^>]*>", re.I)
+_SHOT_OPEN_RE = re.compile(r"<div\b[^>]*\bclass=\"[^\"]*\btoon-shot\b[^\"]*\"[^>]*>", re.I)
+
+
+def _attrs(tag: str) -> dict:
+    return {k.lower(): v for k, v in re.findall(r'([\w-]+)\s*=\s*"([^"]*)"', tag)}
+
+
+def shot_windows(compiled: dict) -> list:
+    """[{key, t0, t1, slide}] on the page's own clock: each drawn shot from its words to the next shot's, read
+    from the compiled page itself (an intro, a video slide or a hidden scene moves the clock after the shots
+    are written down, so the page is the one place that is always right)."""
+    html, out = compiled.get("html") or "", []
+    secs = list(_SEC_OPEN_RE.finditer(html))
+    for n, m in enumerate(secs):
+        a = _attrs(m.group(0))
+        body = html[m.end(): secs[n + 1].start() if n + 1 < len(secs) else len(html)]
+        shots = []
+        for sm in _SHOT_OPEN_RE.finditer(body):
+            sa = _attrs(sm.group(0))
+            try:
+                shots.append((float(sa.get("data-t", a.get("data-t0") or 0)), sa.get("data-key") or ""))
+            except ValueError:
+                continue
+        if not shots:
+            continue
+        try:
+            s0, s1 = float(a.get("data-t0") or 0), float(a.get("data-t1") or 0)
+        except ValueError:
+            continue
+        shots.sort()
+        for i, (t, key) in enumerate(shots):
+            t0 = min(t, s0) if i == 0 else t
+            t1 = shots[i + 1][0] if i + 1 < len(shots) else s1
+            if key and t1 - t0 > 0.1:
+                out.append({"key": key, "t0": round(t0, 3), "t1": round(t1, 3), "slide": a.get("id") or ""})
+    return out
+
+
+def under(project, compiled: dict) -> list:
+    """What a render lays under the page: every animated shot's clip for the shot's stretch."""
+    clips, out = clips_of(project, compiled), []
+    for w in shot_windows(compiled):
+        c = clips.get(w["key"])
+        if c:
+            out.append({"t0": w["t0"], "t1": w["t1"], "file": c["file"], "w": 1920, "h": 1080,
+                        "rate": round(rate_for(c["seconds"], w["t1"] - w["t0"]), 4)})
+    return out
+
+
+def anim_state(project, compiled: dict) -> dict:
+    """What the page shows about the animation: how many drawn shots move, what the rest would cost."""
+    shots = {s["key"]: s for s in shots_of(compiled)}
+    have = clips_of(project, compiled)
+    made_files = {k for k in shots if clip_path(project.dir, k).is_file()}
+    can = [s for k, s in shots.items() if k not in made_files and path_of(project.dir, k).is_file()]
+    secs = sum(clip_seconds(s) for s in can)
+    errors = {k: v for k, v in (project.data.get("toon_anim_errors") or {}).items() if k in shots and k not in made_files}
+    return {"moving": len(have), "can": len(can), "seconds": secs, "slides": sorted({s["slide"] for s in can}),
+            "still": sorted(stills_off(project)), "low": round(secs * CLIP_PRICE_LOW, 2), "high": round(secs * CLIP_PRICE_HIGH, 2),
+            "errors": [{"slide": shots[k]["slide"], "msg": v} for k, v in errors.items()]}
+
+
+def _probe_seconds(path: Path) -> float:
+    import subprocess
+    r = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(path)],
+                       capture_output=True, text=True, timeout=60)
+    try:
+        return float(r.stdout.strip())
+    except ValueError:
+        return 0.0
+
+
+def film(prompt: str, image: bytes, out: Path, *, api_key: str, seconds: int) -> Path:
+    """One Grok clip that starts on `image` (a JPEG) and moves as `prompt` says. A paid call."""
+    try:
+        import certifi
+        import requests
+        import xai_sdk
+    except ImportError as e:
+        raise DrawError(f"A library is missing: {e}")
+    client = xai_sdk.Client(api_key=api_key.strip())
+    try:
+        resp = client.video.generate(prompt=prompt, model=VIDEO_MODEL, duration=int(seconds), aspect_ratio="16:9",
+                                     resolution="720p",
+                                     image_url="data:image/jpeg;base64," + base64.b64encode(image).decode("ascii"))
+    except Exception as e:       # noqa: BLE001 - the SDK raises its own kinds
+        raise DrawError("Grok could not animate the shot: " + str(e)[:200])
+    url = getattr(resp, "url", "") or ""
+    if not url:
+        raise DrawError("Grok returned no clip.")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    tmp = out.with_suffix(".part")
+    with requests.get(url, stream=True, timeout=180, verify=certifi.where()) as dl:
+        dl.raise_for_status()
+        with open(tmp, "wb") as f:
+            for chunk in dl.iter_content(chunk_size=65536):
+                if chunk:
+                    f.write(chunk)
+    tmp.replace(out)
+    return out
+
+
+def _small_jpeg(data: bytes, width: int = 1280) -> bytes:
+    from PIL import Image
+    im = Image.open(io.BytesIO(data)).convert("RGB")
+    if im.width > width:
+        im = im.resize((width, round(im.height * width / im.width)), Image.LANCZOS)
+    buf = io.BytesIO()
+    im.save(buf, "JPEG", quality=92)
+    return buf.getvalue()
+
+
+def animate(project, compiled: dict, *, slides: Optional[list] = None, again: bool = False, api_key: str = "",
+            cancel=None, status=None, log=print, filmer: Optional[Callable] = None) -> dict:
+    """Animate the drawn shots that have a picture and no clip yet (`slides`: only theirs; `again`: new clips for
+    those slides). Paid: one Grok clip a shot. Returns {"made", "failed"}."""
+    api_key = (api_key or xai_key() or "").strip()
+    if not api_key and filmer is None:
+        raise DrawError("There is no xAI (Grok) key. Add it under API keys.")
+    filmer = filmer or film
+    todo, seen = [], set()
+    for s in shots_of(compiled):
+        if (slides and s["slide"] not in slides) or s["key"] in seen:
+            continue
+        seen.add(s["key"])
+        if path_of(project.dir, s["key"]).is_file() and (again or not clip_path(project.dir, s["key"]).is_file()):
+            todo.append(s)
+    if not todo:
+        return {"made": 0, "failed": 0}
+    done, failed, lens, lock = [0], {}, {}, threading.Lock()
+
+    def one(s):
+        if cancel is not None and cancel.is_set():
+            return
+        try:
+            out = clip_path(project.dir, s["key"])
+            filmer(act_prompt(s), _small_jpeg(path_of(project.dir, s["key"]).read_bytes()), out, api_key=api_key,
+                   seconds=clip_seconds(s))
+            secs = _probe_seconds(out)
+            if secs < 0.5:
+                out.unlink(missing_ok=True)
+                raise DrawError("the clip came back empty")
+            with lock:
+                lens[s["key"]] = round(secs, 3)
+        except Exception as e:       # noqa: BLE001
+            with lock:
+                failed[s["key"]] = str(e)[:200]
+            log(f"⚠️ {s['slide']}: {str(e)[:160]}")
+        with lock:
+            done[0] += 1
+            if status:
+                status(message=f"Animating the cartoon: {done[0]} of {len(todo)} shots", progress=done[0] / len(todo))
+
+    with ThreadPoolExecutor(CLIP_WORKERS) as ex:
+        list(ex.map(one, todo))
+    with project.lock:
+        clips = dict(project.data.get("toon_clips") or {})
+        clips.update(lens)
+        project.data["toon_clips"] = clips
+        errs = {k: v for k, v in (project.data.get("toon_anim_errors") or {}).items() if k not in seen}
+        errs.update(failed)
+        project.data["toon_anim_errors"] = errs
+        if slides and lens:               # (a scene animated on purpose plays its clips again)
+            project.data["toon_still"] = [x for x in (project.data.get("toon_still") or []) if x not in slides]
+        project.data["toon_draw_v"] = int(project.data.get("toon_draw_v") or 0) + 1
+    project.save()
+    return {"made": len(lens), "failed": len(failed)}
+
+
+def set_still(project, slides: list, still: bool) -> None:
+    """Show these scenes' still pictures again (their clips are kept), or their clips."""
+    with project.lock:
+        cur = [x for x in (project.data.get("toon_still") or []) if x not in slides]
+        project.data["toon_still"] = cur + (list(slides) if still else [])
+        project.data["toon_draw_v"] = int(project.data.get("toon_draw_v") or 0) + 1
+    project.save()
+
+
+# ---------------------------------------------------------------------------------------------
+# 🗺️ The places of a drawn cartoon video (user, 2026-12-18: "two scenes with basically the same setup ... are
+# different when back to back ... sitting on different sides of the tables, it is darker"). The scenes are written
+# side by side, so each described "the living room" in its own words. One Claude call reads the script and fixes
+# the places first: a name and a staging for each (the room, the light, where each person is). Every scene writer
+# gets them (explainer_toons.places_block), and every drawing of a place gets its staging.
+STAGING_MODEL = os.environ.get("TOON_STAGING_MODEL", "claude-opus-5-5")
+
+
+def plan_places(client, script: str, cast: list) -> list:
+    """[{name, look}]: the places the script plays in, each with one staging. One Claude call."""
+    import json
+    people = "\n".join("- " + person_line(c) for c in cast) or "- (no named people)"
+    msg = client.messages.create(
+        model=STAGING_MODEL, max_tokens=3000,
+        system=("You are the art director of a hand-drawn cartoon explainer video. From the narration, list the "
+                "PLACES the story plays in, so that every illustrator draws each place the same way. Few places: "
+                "one main place for the story's people, and one for each other location or imagined scene the "
+                "narration spends more than two sentences on (at most 6). For each give `name` (2 to 4 plain "
+                "lower-case words) and `look`: 45 to 80 words in plain present-tense English that fix the room and "
+                "its light and time of day, 5 to 8 specific props with where they are, and WHERE EACH CAST MEMBER "
+                "IS by name (which side of the frame, sitting or standing, at what). No brand names, no real named "
+                "people, nothing lettered. Reply with JSON only: a list of {\"name\", \"look\"}."),
+        messages=[{"role": "user", "content": "THE CAST\n" + people + "\n\nTHE NARRATION\n" + (script or "")[:24000]}])
+    text = "".join(getattr(b, "text", "") for b in msg.content)
+    m = re.search(r"\[[\s\S]*\]", text)
+    rows = json.loads(m.group(0)) if m else []
+    out = []
+    for r in rows if isinstance(rows, list) else []:
+        name, look = _place_name(str((r or {}).get("name") or "")), " ".join(str((r or {}).get("look") or "").split())
+        if name and look and all(p["name"] != name for p in out):
+            out.append({"name": name, "look": look[:700]})
+    return out[:6]
+
+
+def places_of(project) -> list:
+    return [p for p in (project.data.get("toon_places") or []) if isinstance(p, dict) and p.get("name") and p.get("look")]
+
+
+def ensure_places(project, client, log=print) -> list:
+    """The video's places: planned once (one Claude call), then kept."""
+    have = places_of(project)
+    if have or client is None:
+        return have
+    with _PLACES_LOCK:              # (scene jobs side by side: one of them plans, the others read its places)
+        return _ensure_places(project, client, log)
+
+
+_PLACES_LOCK = threading.Lock()
+
+
+def _ensure_places(project, client, log) -> list:
+    have = places_of(project)
+    if have:
+        return have
+    try:
+        rows = plan_places(client, project.read("spoken.txt") or project.read("script.txt"), cast_of(project))
+    except Exception as e:       # noqa: BLE001 - the scenes still name their own places
+        log(f"🗺️ The places were not planned ({str(e)[:140]}): each scene names its own")
+        return []
+    if rows:
+        with project.lock:
+            project.data["toon_places"] = rows
+        project.save()
+        log("🗺️ The video's places: " + ", ".join(p["name"] for p in rows))
+    return rows

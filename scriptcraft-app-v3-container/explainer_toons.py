@@ -119,6 +119,104 @@ _SECTION_RE = re.compile(r"<section\b.*?</section>", re.I | re.S)
 DRAWN_ROLE = "drawn in this video already: the person of the script they play keeps this look"
 
 
+# 🧑‍🎨 The cartoon styles by name (user, 2026-12-18: "we need to name the cartoon styles as we will use many in the
+# future"). `look`: the value of the Look menus; `scene`: the value of the Scene type menus.
+STYLES = (
+    {"id": "puppet", "name": "Puppet Stage", "look": "cartoon", "scene": "flat-cartoon", "drawn": False,
+     "about": "jointed people the app moves (thicker arms), in the app's own layered places"},
+    {"id": "ink", "name": "Stick & Ink", "look": "cartoon-drawn", "scene": "flat-drawn", "drawn": True,
+     "about": "a new hand-drawn picture for every sentence: bean people with stick arms, any place, shots that can be animated"},
+)
+
+
+# A person keeps their side from one cartoon scene to the next (user, 2026-12-18: "when there are two scenes with
+# basically the same setup they are different when back to back ... sitting on different sides of the tables").
+# The scenes are written one by one, so the same two people can come back mirrored. No Claude call: the tags of a
+# scene are moved so each person is on the side they had in the scene before, in the same place.
+_STAGE_DIV_RE = re.compile(r'<div\b[^>]*\bclass="toon-(?:bubble|sign)[^"]*"[^>]*>', re.I)
+
+
+def _stage_people(inner: str) -> dict:
+    groups: dict = {}
+    for m in _TOON_TAG_RE.finditer(inner or ""):
+        a = {k.lower(): v for k, v in re.findall(r'([\w-]+)\s*=\s*"([^"]*)"', m.group(0))}
+        if a.get("data-depth", "").strip().lower() == "back":
+            continue
+        try:
+            x, w = float(a.get("x", "")), float(a.get("width", ""))
+        except ValueError:
+            continue
+        sig = (a.get("data-toon", "").strip().lower(), a.get("data-shirt", "").strip().lower(),
+               a.get("data-skin", "").strip().lower(), a.get("data-hair", "").strip().lower())
+        g = groups.setdefault(sig, {"sig": sig, "tags": [], "x": x, "w": w, "flip": a.get("data-flip", "").strip() == "1"})
+        g["tags"].append(m)
+    for g in groups.values():
+        g["cx"] = g["x"] + g["w"] / 2
+    return groups
+
+
+def stage_of(inner: str) -> dict:
+    """{person look: the middle of where they stand} of a cartoon scene's main people."""
+    return {sig: g["cx"] for sig, g in _stage_people(inner).items()}
+
+
+def _set_attr(tag: str, name: str, value: Optional[str]) -> str:
+    tag = re.sub(r'\s+' + re.escape(name) + r'\s*=\s*"[^"]*"', "", tag)
+    if value is None:
+        return tag
+    end = "/>" if tag.rstrip().endswith("/>") else ">"
+    return tag.rstrip()[: -len(end)].rstrip() + f' {name}="{value}"' + end
+
+
+def keep_sides(inner: str, before: Optional[dict]) -> str:
+    """`inner` with its people on the sides they had in `before` (stage_of the scene before, in the same place)."""
+    groups = _stage_people(inner)
+    shared = [sig for sig in groups if sig in (before or {})]
+    if not shared or len(groups) < 2:
+        return inner
+    if len(shared) >= 2:
+        want = sorted(shared, key=lambda g: before[g])
+        have = sorted(shared, key=lambda g: groups[g]["cx"])
+    else:                               # one person both scenes show: they keep their half of the frame
+        me = shared[0]
+        if len(groups) != 2:
+            return inner
+        other = next(g for g in groups if g != me)
+        have = sorted([me, other], key=lambda g: groups[g]["cx"])
+        want = [me, other] if before[me] < 960 else [other, me]
+    if want == have:
+        return inner
+    slots = [{k: groups[g][k] for k in ("x", "w", "cx", "flip")} for g in have]
+    edits, moved = [], {}
+    for sig, slot in zip(want, slots):
+        g = groups[sig]
+        dx = slot["cx"] - g["cx"]
+        if abs(dx) < 1:
+            continue
+        moved[sig] = dx
+        for m in g["tags"]:
+            a = dict(re.findall(r'([\w-]+)\s*=\s*"([^"]*)"', m.group(0)))
+            tag = _set_attr(m.group(0), "x", f"{float(a.get('x') or 0) + dx:g}")
+            tag = _set_attr(tag, "data-flip", "1" if slot["flip"] else None)
+            if a.get("data-enter") in ("left", "right"):       # (they walk in from the side they now stand on)
+                tag = _set_attr(tag, "data-enter", "left" if slot["cx"] < 960 else "right")
+            edits.append((m.start(), m.end(), tag))
+    # A bubble or a name plate goes with the person it is nearest to.
+    for m in _STAGE_DIV_RE.finditer(inner):
+        lm = re.search(r"\bleft\s*:\s*(-?[\d.]+)px", m.group(0))
+        if not lm:
+            continue
+        left = float(lm.group(1))
+        near = min(groups.values(), key=lambda g: abs(left + 170 - g["cx"]))
+        dx = moved.get(near["sig"])
+        if dx:
+            new = max(20.0, min(1380.0, left + dx))
+            edits.append((m.start(), m.end(), m.group(0)[:lm.start(1)] + f"{new:g}" + m.group(0)[lm.end(1):]))
+    for a, b, text in sorted(edits, reverse=True):
+        inner = inner[:a] + text + inner[b:]
+    return inner
+
+
 def people_in(html: str) -> list:
     """The main people a version's cartoon scenes show, each look once, in the order they come in (far-back extras
     left out). At most six."""
@@ -199,10 +297,33 @@ DRAWN_RULE = (
     "the right half of the frame, her head below the top quarter\"), never by asking for an empty block or band. "
     "The frame is 1920 by 1080.\n"
     "  - data-move (optional) is the slow camera move of a shot: push, pull, left, right, up, down or still. Leave it "
-    "out and the app varies it.\n")
+    "out and the app varies it.\n"
+    "  - data-act (on every drawn shot, not on a card) says what MOVES when the shot is animated, 8 to 25 words in "
+    "plain present-tense English: one or two clear motions that fit the sentence. Who talks (\"Mom talks, her mouth "
+    "moves, and she lifts her phone\"), who walks where (\"the narrator walks in from the left and sits down\"), a "
+    "gesture, a look, what a thing does (\"steam rises from the cup\", \"letters slide down the chute\", \"the "
+    "phone screen lights up\"). The person whose line is in the shot's bubble is the one who talks. Nobody new "
+    "comes in who is not in data-draw, and nothing is lettered.\n"
+    "  - CONTINUITY: shots in the same data-place are the same room at the same moment. Every person keeps their "
+    "side and their seat from shot to shot and from scene to scene (Mom on the left of the table stays on the left "
+    "until the narration moves her), the props stay where they are, and the light and time of day stay the same. "
+    "Say each person's side in every data-draw of the place (\"Mom sits on the left side of the table\"). When THE "
+    "PLACES are listed for this video, use those names and that staging.\n")
 
 
-def whole_video_rule(script: str, people: Optional[list] = None, drawn: bool = False) -> str:
+def places_block(places: Optional[list]) -> str:
+    """THE PLACES of a drawn cartoon video, as every scene writer is told: one name and one staging a place."""
+    rows = [f'  - data-place="{p["name"]}": {p["look"]}' for p in (places or [])
+            if isinstance(p, dict) and str(p.get("name") or "").strip() and str(p.get("look") or "").strip()]
+    if not rows:
+        return ""
+    return ("- THE PLACES. These are the video's places. A shot in one of them has exactly its data-place name, and its "
+            "data-draw keeps this staging: the same room, each person on the same side and in the same seat, the "
+            "same props and the same light, in every shot and every scene. A place the story needs that is not "
+            "listed gets a new name:\n" + "\n".join(rows) + "\n")
+
+
+def whole_video_rule(script: str, people: Optional[list] = None, drawn: bool = False, places: Optional[list] = None) -> str:
     """What every slide writer is told when the whole video is a cartoon. `people`: the video's own cast (the people
     its scenes show already), used in place of the cast read from the script."""
     people = [c for c in (people or []) if isinstance(c, dict) and c.get("toon") in WHO]
@@ -224,6 +345,7 @@ def whole_video_rule(script: str, people: Optional[list] = None, drawn: bool = F
             "- THE CAST. These are the video's people. Name them in data-who and in data-draw by exactly these names; "
             "the illustrator draws each one the same in every shot from these looks, so never describe their hair, "
             "colours or clothes again:\n" + rows + "\n"
+            + places_block(places) +
             "- DIALOG. When the script gives someone a line (the narration quotes what a person says, or the script "
             "writes Name: words), a shot shows that person saying it (a close-up, or the wide shot with them turned to "
             "the listener) with the line in a toon-bubble. The narration between the lines is shown, not told: draw "

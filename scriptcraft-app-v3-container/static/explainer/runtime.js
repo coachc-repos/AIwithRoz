@@ -878,9 +878,9 @@
         ctx.fillStyle = '#000';
         ctx.fillRect(0, 0, 1920, 1080);
         ctx.globalCompositeOperation = 'source-over';
-        ctx.globalAlpha = o * (u.deep ? BROLL_VEIL_DEEP : BROLL_VEIL);
+        ctx.globalAlpha = o * (u.veil != null ? u.veil : (u.deep ? BROLL_VEIL_DEEP : BROLL_VEIL));      // (an animated cartoon shot: no veil)
         ctx.fillStyle = '#080b11';
-        ctx.fillRect(0, 0, 1920, 1080);
+        if (ctx.globalAlpha > 0) ctx.fillRect(0, 0, 1920, 1080);
         ctx.restore();
     }
     var hostVid = null;
@@ -3068,6 +3068,23 @@
     // card, shown from its words to the next shot's words: a cut, as in the reference, with one slow camera move
     // so the picture is never dead still. Bubbles and captions inside a shot are the app's own lettering.
     var TOON_IMGS = CFG.toon_imgs || {};
+    // 🎞️ Animated shots (user, 2026-12-18: "full animation on the new stick arm style with mouth moving ... walking"):
+    // a shot whose clip is made (explainer_toondraw.animate) plays it in place of its still, a little faster or
+    // slower so it fills the shot. In the preview the clip is a <video> in the shot; in a render the shot is cut
+    // see-through and ffmpeg lays the clip under the page (plan.under), as it does for b-roll.
+    var TOON_CLIPS = CFG.toon_clips || {}, TOON_UNDER = !!CFG.toon_under, toonPlay = false, toonSecs = null;
+    function toonIndex(sec) {
+        if (!toonSecs) toonSecs = Array.prototype.slice.call(document.querySelectorAll('section.style-cartoon'));
+        return Math.max(0, toonSecs.indexOf(sec));
+    }
+    function toonUnderAt(sec, t) {
+        if (!TOON_UNDER) return false;
+        var list = toonShotMount(sec, toonIndex(sec));
+        if (!list.length || t < (+sec.dataset.t0 || 0) - 0.001 || t >= (+sec.dataset.t1 || 0)) return false;
+        var cur = 0;
+        for (var k = 0; k < list.length; k++) if (t >= list[k].t - 0.001) cur = k;
+        return !!list[cur].under;
+    }
     var TOON_MOVES = ['push', 'left', 'pull', 'right', 'push', 'up', 'pull', 'down'];
     function toonShotMount(sec, n) {
         if (sec.__shots !== undefined) return sec.__shots;
@@ -3085,6 +3102,16 @@
                 rec.img = document.createElement('div'); rec.img.className = 'toon-img';
                 rec.img.style.backgroundImage = 'url("' + src + '")';
                 el.insertBefore(rec.img, el.firstChild);
+                var clip = TOON_CLIPS[key];
+                if (clip && TOON_UNDER) { rec.clip = clip; rec.under = true; rec.img.style.display = 'none'; }
+                else if (clip && clip.src && CFG.mode === 'preview') {
+                    rec.clip = clip;
+                    rec.vid = document.createElement('video');
+                    rec.vid.className = 'toon-vid'; rec.vid.muted = true; rec.vid.playsInline = true; rec.vid.preload = 'metadata';
+                    rec.vid.src = clip.src;
+                    rec.vid.style.visibility = 'hidden';
+                    el.insertBefore(rec.vid, rec.img.nextSibling);
+                }
             } else {
                 full = false;
                 el.classList.add('undrawn');
@@ -3113,9 +3140,23 @@
             for (var j = 0; j < list.length; j++) {
                 var S = list[j], on = j === cur;
                 S.el.style.visibility = on ? 'visible' : 'hidden';
-                if (!on) continue;
+                if (!on) { if (S.vid && !S.vid.paused) S.vid.pause(); continue; }
                 var t0 = j === 0 ? Math.min(S.t, +sec.dataset.t0 || S.t) : S.t, t1 = j + 1 < list.length ? list[j + 1].t : end;
                 var u = Math.max(0, t - t0), p = clamp(u / Math.max(2.5, t1 - t0), 0, 1);
+                if (S.vid) {
+                    // The clip on the shot's clock: it shows once its first frame is there (the still shows till then).
+                    var V = S.vid, len = S.clip.seconds, rate = clamp(len / Math.max(0.3, t1 - t0), 0.6, 1.15);      // (a longer clip is cut at its end, not rushed)
+                    var want = Math.min(u * rate, Math.max(0, len - 0.05));
+                    V.style.visibility = V.readyState >= 2 ? 'visible' : 'hidden';
+                    if (!toonPlay || want >= len - 0.06) {
+                        if (!V.paused) V.pause();
+                        if (Math.abs(V.currentTime - want) > 0.05) { try { V.currentTime = want; } catch (e) {} }
+                    } else {
+                        if (V.playbackRate !== rate) V.playbackRate = rate;
+                        if (V.paused) { try { V.currentTime = want; } catch (e) {} var pr = V.play(); if (pr && pr.catch) pr.catch(function () {}); }
+                        else if (Math.abs(V.currentTime - want) > 0.35) { try { V.currentTime = want; } catch (e) {} }
+                    }
+                }
                 if (S.img) {
                     // One slow move a shot: 6% of the frame over the shot, on a picture drawn a little larger than the frame.
                     var z = 1.09, dx = 0, dy = 0, m = S.move, a = 2 * p - 1;
@@ -3853,6 +3894,7 @@
             // Before a pause her area closes over her last word (hostGapFade); a new
             // slide's own presenter is the one speaking in that pause.
             if (BROLL[s.el.id] && (!underNow || o > underNow.o)) underNow = { o: o, deep: slideBare(s) };
+            if (TOON_UNDER && s.el.classList.contains('style-cartoon') && toonUnderAt(s.el, t)) underNow = { o: 1, deep: false, veil: 0 };
             if (s.host) holes[s.host] = Math.max(holes[s.host] || 0, o * (s.newSlide || (s.jn != null && t >= s.jn - 0.06) ? 1 : hostGapFade(t)));
             s.el.style.zIndex = String(s.i + 1);
             for (var j = 0; j < s.items.length; j++) apply(s, s.items[j], t);
@@ -4628,6 +4670,7 @@
             else if (d.xv === 'seek') {
                 lastT = +d.t || 0;
                 bookPlaying = !!d.playing;
+                toonPlay = !!d.playing;
                 if (d.muted !== undefined) userMuted = !!d.muted;
                 seek(lastT);
                 syncHost(lastT, !!d.playing);

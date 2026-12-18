@@ -370,6 +370,8 @@ DESIGN SYSTEM
   - data-who names the cast members in the shot, by the names in THE CAST, comma separated (empty for none). The cast is drawn the same in every shot; anyone else (a clerk, a crowd) is described in data-draw and is new each time, so keep them small or seen once.
   - WORDS are the app's lettering, placed INSIDE a shot's div, and only where the narration says them: a line someone says is <div class="toon-bubble" style="left:..px; top:..px" data-anim="pop" data-at="its first words">3 to 9 of the line's words</div> (class "toon-bubble right" puts the tail on the right, "think" is a thought); a number, a name, a place and year or a label is <div class="toon-cap" style="left:..px; top:..px" data-anim="pop" data-at="its words">30 tons</div> ("toon-cap small" for a place and year in a top corner, "toon-cap gold" for the one number that matters). A cap is at most 4 words, never a sentence or a definition (the narration says those). At most one bubble and one cap a shot. You cannot see the drawing, and faces are in the middle of it: a bubble sits in the top band (top 60 to 220 px) and a cap in a top corner (top 60 to 160 px) or along the bottom edge (top 900 to 960 px), never between. Make room for them in data-draw by saying where the people are ("Mom is in the right half of the frame, her head below the top quarter"), never by asking for an empty block or band. The frame is 1920 by 1080.
   - data-move (optional) is the slow camera move of a shot: push, pull, left, right, up, down or still. Leave it out and the app varies it.
+  - data-act (on every drawn shot, not on a card) says what MOVES when the shot is animated, 8 to 25 words in plain present-tense English: one or two clear motions that fit the sentence. Who talks ("Mom talks, her mouth moves, and she lifts her phone"), who walks where ("the narrator walks in from the left and sits down"), a gesture, a look, what a thing does ("steam rises from the cup", "letters slide down the chute", "the phone screen lights up"). The person whose line is in the shot's bubble is the one who talks. Nobody new comes in who is not in data-draw, and nothing is lettered.
+  - CONTINUITY: shots in the same data-place are the same room at the same moment. Every person keeps their side and their seat from shot to shot and from scene to scene (Mom on the left of the table stays on the left until the narration moves her), the props stay where they are, and the light and time of day stay the same. Say each person's side in every data-draw of the place ("Mom sits on the left side of the table"). When THE PLACES are listed for this video, use those names and that staging.
 - Topic pictures, not a generic street: draw the script's own things. A bot character stands ONLY for an AI agent or a bot (software that does a job for someone, or the video's own named bot); never use bots for AI in general, a model, compute, chips, data, a company or a benchmark (user, 2026-11-30). For those draw the thing itself, and vary the pictures from scene to scene: a model is a neural network or a chip; compute is chips, server racks, a data center; a score or a test is a chart with its numbers, a leaderboard, a test paper, a dial; a ranking is a podium; a win is a trophy or a medal; a trade-off is a balance scale; money is coins; users are people. When the script is about agents or bots, build the scene from bot characters instead of houses and cars. A bot is <svg class="sc sc-bot" data-sc="bot" data-shape="circle|squircle|blob|drop" width="140" height="140" viewBox="0 0 160 160" style="color:#a78bfa"><use href="#sc-bot-circle"/></svg> (the href matches the shape; color is one pastel: #a78bfa purple, #4c8dff blue, #5dbea3 teal, #6bcb77 green, #a07858 brown). Under it, a <div class="sc-pill">Label from the narration</div>. For a grid ("lots of bots"), several of these with data-anim="pop" and data-t="+0.3", "+0.5", "+0.7"... For a hub ("one rule for every bot"), a <div class="sc-message">the rule</div>, one bot, a <div class="sc-hub">Agent Tracker</div>, dotted <line stroke-dasharray="1 10" data-anim="draw"> connectors, and <svg ... data-anim="pop"><use href="#sc-check"/></svg> badges. Labels are the script's own names, not invented ones. Other topics can use the same idea for a product: a phone or chart object plus a sc-pill with the product name.
 - Quote slide: when the narration quotes a named person word for word (an interview, a post, a talk; often after a [QUOTE / RESOLVE] or [QUOTE CARD / RESOLVE] note), give that quote a slide of its own that starts on the words introducing it, with nothing else on it:
   <div class="quote-split"><div class="qs-media"><div class="photo-spot"></div></div><figure class="qs-quote"><blockquote data-at="first words of the quote">the exact quoted words</blockquote><figcaption>— Speaker, where it was said, Month Year</figcaption></figure></div>
@@ -8794,8 +8796,10 @@ def _host_filter(plan: dict, a_t: float, b_t: float) -> "tuple[list, str]":
         if f1 <= f0:
             continue
         skip = max(0.0, a - float(u["t0"]))
-        inputs += ["-ss", f"{skip:.4f}", "-i", u["file"]]
-        chains.append(f"[{n}:v]setpts=PTS-STARTPTS,fps={FPS},scale={W}:{H}:flags=lanczos:out_range=tv,setsar=1,"
+        rate = float(u.get("rate") or 1.0)        # 🎞️ an animated cartoon shot plays a little faster or slower to fill its shot
+        inputs += ["-ss", f"{skip * rate:.4f}", "-i", u["file"]]
+        pts = "setpts=PTS-STARTPTS" if abs(rate - 1.0) < 1e-3 else f"setpts=(PTS-STARTPTS)/{rate:.5f}"
+        chains.append(f"[{n}:v]{pts},fps={FPS},scale={W}:{H}:flags=lanczos:out_range=tv,setsar=1,"
                       f"format=yuv420p,tpad=stop_mode=clone:stop_duration={(f1 - f0) / FPS + 0.5:.4f},"
                       f"trim=end_frame={f1 - f0},settb=1/{FPS},setpts=PTS-STARTPTS+{f0}[p{j}]")
         chains.append(f"[{base}][p{j}]overlay=0:0:eof_action=pass:"
@@ -10349,6 +10353,8 @@ def compile_composition(raw: str, timeline: Timeline, *, duration: float, plan: 
     toon_shots: list = []
     slides_meta, out_html = [], []
     windows: list = []
+    toon_stage: dict = {}        # 🎭 a cartoon place -> where its people stood in the scene before (explainer_toons.keep_sides)
+    toon_last_set = ""           # the place of the cartoon scene right before this section ("" after another kind)
     for k, s in enumerate(sections):
         sid, t0 = s["id"], t0s[k]
         t1 = t0s[k + 1] if k + 1 < len(sections) else last
@@ -10414,6 +10420,7 @@ def compile_composition(raw: str, timeline: Timeline, *, duration: float, plan: 
                     attrs.pop("data-move", None)
                 rec = {"slide": _sid, "shot": kind, "draw": text, "who": " ".join(str(attrs.get("data-who") or "").split())[:160],
                        "place": " ".join(str(attrs.get("data-place") or "").split())[:60],
+                       "act": " ".join(str(attrs.get("data-act") or "").split())[:300],
                        "take": (toon.get("takes") or {}).get(_sid) or ""}
                 if kind != "card":
                     if not text:
@@ -10453,6 +10460,8 @@ def compile_composition(raw: str, timeline: Timeline, *, duration: float, plan: 
                 t = cue(attrs.get("data-at"), "cue")
                 if t is not None:
                     attrs["data-t"] = f"{t:.3f}"
+                    if tag == "div" and _shots and "toon-shot" in (attrs.get("class") or "").split():
+                        _shots[-1]["t"] = round(float(t), 3)
             if "data-out-at" in attrs:
                 t = cue(attrs.get("data-out-at"), "exit")
                 if t is not None:
@@ -10564,11 +10573,34 @@ def compile_composition(raw: str, timeline: Timeline, *, duration: float, plan: 
             return attrs, text, False
 
         inner = s["inner"]
+        # 🎭 A cartoon scene's place: the one it names, else the place of the cartoon scene right before it, else
+        # the one its words point to (user, 2026-12-17). Its people keep the sides they had there (2026-12-18).
+        toon_set = ""
+        if cartoon:
+            import explainer_toons as _toons
+            toon_set = (a.get("data-set") or "").strip().lower()
+            if toon_set not in _toons.SETS and toon_set != "none":
+                toon_set = toon_last_set or _toons.pick_set(tl.window_text(t0, t1))
+            toon_set = "" if toon_set == "none" else toon_set
+            if "toon-shot" not in inner:
+                inner = _toons.keep_sides(inner, toon_stage.get(toon_set))
+                stage = _toons.stage_of(inner)
+                if stage:
+                    toon_stage[toon_set] = {**(toon_stage.get(toon_set) or {}), **stage}
+                toon_last_set = toon_set
+            else:
+                toon_last_set = ""
+        else:
+            toon_last_set = ""
         for gid, color in _gradient_colors(inner).items():
             inner = re.sub(r"url\(\s*['\"]?#" + re.escape(gid) + r"['\"]?\s*\)", color, inner)
         comp = _Composer(f"#{sid}", hook, warn)
         comp.feed(inner)
         body = strip_chapter_labels(comp.result())
+        if cartoon and not shots_here and not re.search(r'class="(?:[^"]*\s)?scene(?:\s[^"]*)?"', body):
+            # The app draws a cartoon scene's place into its .scene box. Claude sometimes leaves the box out
+            # (user, 2026-12-18: "when selecting cartoon scene the background is not drawn"): it is added here.
+            body = '<div class="scene">' + body + '</div>'
         if host == "full":
             # 🖌️ Words over the presenter paint on as she says them, or sit in a message bubble (user, 2026-12-16).
             import explainer_hostsay as _say
@@ -10587,14 +10619,11 @@ def compile_composition(raw: str, timeline: Timeline, *, duration: float, plan: 
             warn("a hook card is one artifact: keep the presenter off it")
         if host and "data-cam" in inner:
             warn("camera moves on a presenter slide drift over the presenter", minor=True)
-        # 🎭 A cartoon scene's place: the one it names, else the one its words point to (user, 2026-12-17).
-        toon_set = ""
-        if cartoon:
-            import explainer_toons as _toons
-            toon_set = (a.get("data-set") or "").strip().lower()
-            if toon_set not in _toons.SETS and toon_set != "none":
-                toon_set = _toons.pick_set(tl.window_text(t0, t1))
-            toon_set = "" if toon_set == "none" else toon_set
+        # 🖍️ Each drawn shot's stretch: from its words to the next shot's (the first from the scene's start).
+        timed = sorted(shots_here, key=lambda r: r.get("t", t0))
+        for n_shot, r in enumerate(timed):
+            r["t0"] = round(t0 if n_shot == 0 else float(r.get("t", t0)), 3)
+            r["t1"] = round(float(timed[n_shot + 1].get("t", t1)) if n_shot + 1 < len(timed) else t1, 3)
         sec_idx = order.index(skey) if skey in order else -1
         hud = "off" if (a.get("data-hud") == "off" or kind == "chapter" or shots_here) else "on"
         trans = a.get("data-transition") if a.get("data-transition") in ("push", "fade", "cut") else "push"
@@ -10848,7 +10877,8 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
               props3d: Optional[list] = None, capture: Optional[dict] = None,
               free: Optional[dict] = None, broll_src: Optional[dict] = None,
               no_clip=None, sims: Optional[dict] = None, cutouts: Optional[dict] = None,
-              punch: Optional[list] = None, toon_src: Optional[Callable] = None) -> str:
+              punch: Optional[list] = None, toon_src: Optional[Callable] = None,
+              toon_clips: Optional[dict] = None, toon_under: bool = False) -> str:
     """A self-contained page: design CSS, the compiled slides, the runtime.
     The runtime exposes __seek(t), __check() and __ready for the renderer;
     in preview mode it answers postMessage seeks from the dialog. With a
@@ -11065,7 +11095,7 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
                       "punch_limits": __import__("explainer_punchline").limits(compiled),
                       "grain": compiled.get("grain") or [],
                       # 🖍️ drawn cartoon: {shot key: where its drawing loads from} (explainer_toondraw.payload)
-                      "toon_imgs": toon_imgs,
+                      "toon_imgs": toon_imgs, "toon_clips": toon_clips or {}, "toon_under": bool(toon_under and toon_clips),
                       "sfx_off": compiled.get("sfx_off") or [],
                       # 🎥 b-roll backgrounds: the video under these slides (src: the file, in the preview)
                       "broll": [{"slide": r["slide"], "t0": r["t0"], "t1": r["t1"], "seconds": r["seconds"],
@@ -11097,7 +11127,7 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
                                             "src": (host.get("insert_videos") or {}).get(x["id"], "")}
                                            for x in compiled.get("insert_hosts") or []] if mode == "preview" else []}
                       if host_on else {"on": False}}).replace("</", "<\\/")
-    media = bool(video) or bool(broll_src) or any(c.get("src") for c in clip_cfg) or any(
+    media = bool(video) or bool(broll_src) or any(c.get("src") for c in (toon_clips or {}).values()) or any(c.get("src") for c in clip_cfg) or any(
         (bookends or {}).get(k) for k in ("intro", "end"))
     origin = media_origin if str(media_origin).startswith(("http://", "https://")) else ""
     csp = ("default-src 'none'; img-src data:" + ((" 'self'" + (f" {origin}" if origin else "")) if toon_imgs and toon_src else
@@ -11108,7 +11138,7 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
     # and lettering (see explainer_styles.skin_markup). The demo board has no
     # slides of its own to show, so it still draws everything itself.
     skin = look in BOARD_LOOKS and film_cfg.get("mode") == "skin"
-    cls = (f"mode-{mode}" + (" host-on" if host_on else "") + (" under-on" if compiled.get("broll") else "")
+    cls = (f"mode-{mode}" + (" host-on" if host_on else "") + (" under-on" if compiled.get("broll") or (toon_under and toon_clips) else "")
            + (" film-board" if look != "waves" else "")
            + (f" film-skin look-{look}" if skin else "") + (f" film-stage look-{look}" if stage else ""))
     drawjs = boardjs
@@ -11256,7 +11286,8 @@ def _context_blocks(project: "Project", timeline: Timeline) -> list:
     if project.data.get("cartoon_all"):        # 🎭 the whole video is a cartoon: the cast and the dialog rule (explainer_toons)
         import explainer_toons as _toons
         text += _toons.whole_video_rule(project.read("script.txt"), project.data.get("cartoon_cast"),
-                                        drawn=bool(project.data.get("cartoon_draw")))
+                                        drawn=bool(project.data.get("cartoon_draw")),
+                                        places=project.data.get("toon_places"))
     blocks = []
     host = project.presenter()
     still = project.dir / "host" / "still.jpg"
@@ -11884,7 +11915,7 @@ def _slide_brief(timeline: Timeline, entry: dict, t0: float, t1: float, sections
 UNDO_KEEP = 20
 UNDO_GROUP_S = 1.5
 UNDO_SKIP = frozenset(("updated", "created", "id", "title", "model", "status", "usage", "renders", "look_test",
-                       "look_tests", "voiceover", "text_source", "timing", "loudness", "audio_seconds", "scenes3d_undo", "toon_draw_errors", "toon_draw_v",
+                       "look_tests", "voiceover", "text_source", "timing", "loudness", "audio_seconds", "scenes3d_undo", "toon_draw_errors", "toon_draw_v", "toon_clips", "toon_anim_errors",
                        "source_suggestions"))
 UNDO_NAMES = {"scenes3d": "3D scenes", "scenes3d_pick": "scene type", "scenes3d_props": "3D props", "youtube": "clips",
               "articles": "article", "pictures": "picture", "photos": "photo", "inserts": "added slides",
@@ -12207,6 +12238,11 @@ class Project:
         # 🎥 B-roll backgrounds go under the page the same way: [{t0, t1, file, w, h}] (see _host_filter).
         under = [{"t0": float(r["t0"]) - 0.05, "t1": float(r["t1"]) + BROLL_TAIL, "file": str(self.dir / r["file"]),
                   "w": 1920, "h": 1080} for r in compiled.get("broll") or [] if (self.dir / r["file"]).is_file()]
+        try:        # 🎞️ animated cartoon shots: each one's clip under the page for the shot's stretch
+            import explainer_toondraw as _draw
+            under += _draw.under(self, compiled)
+        except Exception as e:  # noqa: BLE001 - the stills show
+            print(f"Animated cartoon shots left out of the render: {e}", file=sys.stderr)
         if not (host or ins) or not compiled.get("host_windows"):
             return {"k": scale, "W": int(round(1920 * scale)), "H": int(round(1080 * scale)), "focus": HOST_FOCUS,
                     "segments": [], "windows": [], "under": under} if under else None
@@ -12304,7 +12340,7 @@ class Project:
                           self.data.get("include_intro", True),
                           inserts_of(self.data), spot_key, bool(self.data.get("subscribe_off")),
                           self.data.get("credibility") or {}, chan_books, glass_on(self.data),
-                          __import__("explainer_broll").cache_key(self.data), "no-chapter-labels-2"],
+                          __import__("explainer_broll").cache_key(self.data), "no-chapter-labels-2", "scene-box-1", "toon-sides-1"],
                          sort_keys=True, default=str)
         with self.lock:
             if self._compiled and self._compiled[0] == key:
@@ -12497,18 +12533,43 @@ def list_projects(root: Path, title: str) -> list:
 #             edited, revised and rendered again while it goes. One render at a time on the computer
 #             (render_turn): two would only fight for the processor.
 #   "broll"   b-roll backgrounds: each one is saved under its own slide from fresh data.
+#   "scene"   Claude rewriting some scenes (a style change, a revise by notes). Any number of these run side by
+#             side, each on its own scenes, and the video stays free to edit while they go (user, 2026-12-18:
+#             "I still cannot make a change to others scenes while the scene style is being changed in other
+#             scenes"). Each is its own lane ("scene.<id>"); what it wrote is merged into the video as it is at
+#             that moment (revise), so nothing done meanwhile is lost. busy_scenes() names the scenes in work.
 # A task asked for while its lane is busy can wait its turn (queue=True) and then starts by itself.
 # ---------------------------------------------------------------------------
 
 _JOBS: dict = {}
 _JOBS_LOCK = threading.Lock()
 _QUEUE: dict = {}            # job key -> the tasks waiting for that lane, in order
-JOB_LANES = ("", "render", "broll", "draw")
+JOB_LANES = ("", "render", "broll", "draw", "anim", "voice")
 JOBS_KEEP = 30 * 60.0        # a finished lane job stays in the list this long
 
 
 def _job_key(pid: str, lane: str = "") -> str:
     return f"{pid}#{lane}" if lane else pid
+
+
+def is_lane(lane: str) -> bool:
+    return lane in JOB_LANES or bool(re.fullmatch(r"scene\.[0-9a-f]{6,12}", lane or ""))
+
+
+def _lanes_of(pid: str) -> list:
+    """(call with _JOBS_LOCK held) the fixed lanes, then this video's scene lanes."""
+    pre = f"{pid}#scene."
+    return list(JOB_LANES) + sorted(k[len(pid) + 1:] for k in _JOBS if k.startswith(pre))
+
+
+def busy_scenes(pid: str) -> set:
+    """The scenes Claude is rewriting right now in a scene lane."""
+    pre, out = f"{pid}#scene.", set()
+    with _JOBS_LOCK:
+        for k, j in _JOBS.items():
+            if k.startswith(pre) and j.get("status") == "running":
+                out.update(j.get("scenes") or [])
+    return out
 
 
 def job_status(pid: str, lane: str = "") -> dict:
@@ -12546,7 +12607,7 @@ def cancel_job(pid: str, lane: str = "") -> bool:
 def drop_queued(pid: str, job_id: str) -> bool:
     """Take a waiting task off its lane's queue."""
     with _JOBS_LOCK:
-        for lane in JOB_LANES:
+        for lane in _lanes_of(pid):
             q = _QUEUE.get(_job_key(pid, lane)) or []
             for item in q:
                 if item["id"] == job_id:
@@ -12557,6 +12618,7 @@ def drop_queued(pid: str, job_id: str) -> bool:
 
 def _job_row(pid: str, lane: str, j: dict) -> dict:
     return {"id": j.get("id") or "", "pid": pid, "lane": lane, "kind": j.get("kind") or "", "label": j.get("label") or j.get("kind") or "",
+            "scenes": list(j.get("scenes") or []),
             "title": j.get("title") or "", "status": j.get("status") or "", "message": j.get("message") or "",
             "progress": float(j.get("progress") or 0), "started": j.get("started"), "elapsed": j.get("elapsed"),
             "error": j.get("error") or "", "result": j.get("result") if j.get("status") == "done" else None}
@@ -12566,7 +12628,7 @@ def jobs_of(pid: str) -> list:
     """A video's lane jobs (going, or finished a short while ago) and every task waiting for a lane."""
     now, out = time.time(), []
     with _JOBS_LOCK:
-        for lane in JOB_LANES:
+        for lane in _lanes_of(pid):
             j = _JOBS.get(_job_key(pid, lane)) or {}
             if lane and j.get("id") and (j.get("status") == "running" or now - float(j.get("ended") or now) < JOBS_KEEP):
                 out.append(_job_row(pid, lane, j))
@@ -12623,10 +12685,16 @@ class render_turn:
 
 
 def start_job(project: Project, kind: str, fn: Callable, log: Callable, lane: str = "", queue: bool = False,
-              label: str = ""):
+              label: str = "", scenes: Optional[list] = None):
     """Run fn(project, cancel, status) on a thread in the video's lane. True when it started; "queued" when
     the lane is busy and queue is set (it starts by itself after the job before it); False when refused."""
     pid = project.id
+    if lane == "scene":                   # its own lane: any number run side by side
+        lane = "scene." + uuid.uuid4().hex[:8]
+        with _JOBS_LOCK:                  # (the ones that ended long ago are forgotten)
+            for old in [k for k, j in _JOBS.items() if k.startswith(f"{pid}#scene.") and j.get("status") != "running"
+                        and time.time() - float(j.get("ended") or 0) > JOBS_KEEP]:
+                _JOBS.pop(old, None)
     key = _job_key(pid, lane)
     cancel = threading.Event()
     title = str(project.data.get("title") or "")
@@ -12638,7 +12706,7 @@ def start_job(project: Project, kind: str, fn: Callable, log: Callable, lane: st
                                                "label": label or kind, "title": title, "queued": time.time()})
             return "queued"
         _JOBS[key] = {"status": "running", "kind": kind, "stage": "", "message": "Starting\u2026", "id": uuid.uuid4().hex[:10],
-                      "lane": lane, "label": label or kind, "title": title,
+                      "lane": lane, "label": label or kind, "title": title, "scenes": list(scenes or []),
                       "progress": 0.0, "started": time.time(), "cancel": cancel, "procs": []}
 
     def status(stage=None, message=None, progress=None):
@@ -13055,6 +13123,39 @@ def revise(project: Project, client, cancel, status, log, *, feedback: str, slid
         over_broll = set(_xbr.broll_of(project.data)) - _xbr.off_ids(project.data) if _xbr.broll_on(project.data) else set()
     except Exception:  # noqa: BLE001
         over_broll = set()
+    # 🎭 A cartoon scene continues the cartoon scenes beside it (user, 2026-12-18: back-to-back scenes "have the
+    # same characters but they quickly change e.g. sitting on different sides of the tables, it is darker").
+    import explainer_toons as _toons
+    import explainer_toondraw as _draw
+    order = [x["id"] for x in current]
+    by_id = {x["id"]: x for x in current}
+    places = _draw.places_of(project)
+    if places and not (project.data.get("cartoon_all") and project.data.get("cartoon_draw")) and (
+            "DRAWN CARTOON" in (feedback or "").upper() or any((meta.get(t["id"]) or {}).get("drawn") for t in targets)):
+        head += [_toons.places_block(places).rstrip(), ""]
+
+    def _beside(sid: str) -> str:
+        notes, i = [], order.index(sid)
+        for off, word in ((-1, "before"), (1, "after")):
+            nb = by_id.get(order[i + off]) if 0 <= i + off < len(order) else None
+            if nb is None or str((nb.get("attrs") or {}).get("data-style") or "").strip().lower() != "cartoon":
+                continue
+            raw = nb["raw"]
+            if "toon-shot" in raw:
+                pm = re.search(r'data-place="([^"]+)"', raw)
+                wm = re.search(r'data-shot="wide"[^>]*data-draw="([^"]+)"', raw) or re.search(r'data-draw="([^"]+)"', raw)
+                if pm:
+                    notes.append(f'The scene {word} it ({nb["id"]}) is in data-place="{pm.group(1)}"'
+                                 + (f', drawn as: {wm.group(1)[:420]}' if wm else "") + ".")
+            else:
+                who = "; ".join(f'the {sig[0]} with {sig[3]} hair and shirt {sig[1]} in the {"left" if cx < 960 else "right"} half (middle x={cx:.0f})'
+                                for sig, cx in sorted(_toons.stage_of(raw).items(), key=lambda kv: kv[1]))
+                if who:
+                    notes.append(f'The cartoon scene {word} it ({nb["id"]}) is in data-set="{(nb.get("attrs") or {}).get("data-set") or ""}" '
+                                 f'with {who}.')
+        return ("Continuity (a scene in the same place is the same room at the same moment: every person on the same "
+                "side, the same things in the same spots, the same light): " + " ".join(notes)) if notes else ""
+
     def _content(tgts: list) -> list:
         parts = list(head)
         for s in tgts:
@@ -13068,6 +13169,9 @@ def revise(project: Project, client, cancel, status, log, *, feedback: str, slid
                             "the lower third. No drawings, icons, diagrams, dials, mock screens or data-ico pictures "
                             "on this slide.)" if s["id"] in over_broll else ""))
             parts.append(f"Spoken: {timeline.window_text(t0, t1)}" + _sections_note(m.get("sections") or []))
+            beside = _beside(s["id"]) if (m.get("cartoon") or "CARTOON" in (feedback or "").upper()) else ""
+            if beside:
+                parts.append(beside)
             found = ([w["msg"] for w in m.get("warnings") or [] if not w.get("minor") and not w.get("order")]
                      + list(warnings.get(s["id"]) or []))
             if found:
@@ -13127,22 +13231,34 @@ def revise(project: Project, client, cancel, status, log, *, feedback: str, slid
     if not returned:
         raise RuntimeError("Claude returned no slides for this revision")
     res = {"text": ("CHANGES: " + " ".join(notes)[:380] + "\n") if notes else "", "usage": None}
-    merged, changed = merge_sections(current, returned)
-    merged, kept = keep_host_picks(project, merged)
+    # What Claude wrote goes into the video AS IT IS NOW, not as it was when the call started: other scenes may
+    # have been changed meanwhile, by hand or by another job (user, 2026-12-18). A scene deleted meanwhile stays out.
+    project.lock.acquire()
+    try:
+        current = split_sections(project.composition())
+        here = {s["id"] for s in current}
+        asked = {s["id"] for s in targets} & here
+        returned = [r for r in returned if r["id"] in here or any(r["id"].startswith(t) for t in asked)]
+        if not returned:
+            raise RuntimeError("The scenes Claude rewrote are no longer in the video.")
+        merged, changed = merge_sections(current, returned)
+        merged, kept = keep_host_picks(project, merged)
+        m = re.search(r"CHANGES:\s*(.+)", res["text"].split("<section", 1)[0])
+        summary = m.group(1).strip()[:400] if m else ""
+        if failed:
+            summary = (summary + " " if summary else "") + f"(Not changed, try again: {', '.join(failed)}.)"
+        if kept:
+            log(f"\U0001f9d1\u200d\U0001f4bc Explainer: Claude changed the presenter you placed on {', '.join(kept)}; put back")
+            summary = (summary + " " if summary else "") + f"(Presenter kept where you placed it: {', '.join(kept)}.)"
+        n = project.add_version(merged, "revise", (feedback or "Layout fixes") + (f" → {summary}" if summary else ""))
+    finally:
+        project.lock.release()
     # The sound lever: data-sfx="off" / "on" on a returned section sets the slide's click sounds.
     for want in ("off", "on"):
         ids = [r["id"] for r in returned if str((r.get("attrs") or {}).get("data-sfx") or "").strip().lower() == want]
         if ids:
             set_slide_sfx(project, ids, want == "on")
             log(f"🔊 Click sounds {want} on {', '.join(ids)}")
-    m = re.search(r"CHANGES:\s*(.+)", res["text"].split("<section", 1)[0])
-    summary = m.group(1).strip()[:400] if m else ""
-    if failed:
-        summary = (summary + " " if summary else "") + f"(Not changed, try again: {', '.join(failed)}.)"
-    if kept:
-        log(f"\U0001f9d1\u200d\U0001f4bc Explainer: Claude changed the presenter you placed on {', '.join(kept)}; put back")
-        summary = (summary + " " if summary else "") + f"(Presenter kept where you placed it: {', '.join(kept)}.)"
-    n = project.add_version(merged, "revise", (feedback or "Layout fixes") + (f" → {summary}" if summary else ""))
     log(f"✏️ Version {n}: {len(changed)} slide(s) changed ({', '.join(changed[:12])}) "
         f"(${usage_total:.2f})" + (f": {summary}" if summary else ""))
     return n, changed, summary
@@ -15081,6 +15197,16 @@ def _page_mockups(compiled: dict, clips: Optional[list], capture: Optional[dict]
     return xm.mockup_payloads(compiled, clips, capture, skip)
 
 
+def _toon_clips(project: "Project", compiled: dict, url=None) -> dict:
+    """🎞️ The animated cartoon shots of the page: {shot key: {src, seconds}}."""
+    try:
+        import explainer_toondraw as _draw
+        return _draw.clip_payload(project, compiled, url)
+    except Exception as e:  # noqa: BLE001 - the stills show
+        print(f"Animated cartoon shots left out of the page: {e}", file=sys.stderr)
+        return {}
+
+
 def write_page(project: Project, compiled: dict, mode: str, name: str) -> Path:
     page = project.dir / "pages" / name
     page.parent.mkdir(parents=True, exist_ok=True)
@@ -15103,7 +15229,10 @@ def write_page(project: Project, compiled: dict, mode: str, name: str) -> Path:
                               free=free_parts(project, compiled),
                               sims=sim_parts(project, compiled),
                               cutouts=cutout_parts(project, compiled),
-                              punch=punch_lines(project, compiled)),
+                              punch=punch_lines(project, compiled),
+                              toon_clips=_toon_clips(project, compiled),
+                              # (a render lays the clips under its frames; a still or a thumbnail shows the drawing)
+                              toon_under=mode == "render" and name.startswith(("render_v", "clip_v", "look_test"))),
                     encoding="utf-8")
     return page
 

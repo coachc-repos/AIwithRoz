@@ -12,6 +12,7 @@
 (function () {
     'use strict';
     var W = 1920, H = 1080, TILE = 256, TILES = 4, REF = 0.16;
+    var SPECK = 0.04;                    // the share of points that hold a grain
     var MW = 64, MH = 36, SW = 10, SH = 6, SLOW = 5;          // the density map, its slow patches, frames a patch lasts
     var tiles = null, mask = null, maskCtx = null, maskImg = null;
     function rng(seed) {                 // a small steady random source (the same on every machine)
@@ -24,9 +25,12 @@
         c.width = c.height = TILE;
         var x = c.getContext('2d'), img = x.createImageData(TILE, TILE), d = img.data, r = rng(9001 + n * 7919);
         for (var i = 0; i < d.length; i += 4) {
-            var v = r() < 0.5 ? 255 : 0;                  // a light or a dark grain
+            // Speckles, not a haze (user, 2026-12-18: "the grain is still too dense (even light) it should be more
+            // like speckles flickering like old film"): about one point in twenty-five holds a grain and the rest
+            // of the frame is clear, so each frame is a scatter of separate specks that the next frame moves.
+            var v = r() < 0.6 ? 255 : 0;                  // a light or a dark speck
             d[i] = d[i + 1] = d[i + 2] = v;
-            d[i + 3] = Math.round(255 * Math.pow(r(), 1.6));      // most are faint, a few strong
+            d[i + 3] = r() < SPECK ? Math.round(255 * (0.3 + 0.7 * Math.pow(r(), 1.3))) : 0;
         }
         x.putImageData(img, 0, 0);
         return c;
@@ -76,14 +80,14 @@
         var k = Math.min(1.25, amount / REF), r = rng(1 + n * 2654435761);
         // 1. Grain of two sizes.
         var ox = Math.floor(r() * TILE), oy = Math.floor(r() * TILE);
-        g.globalAlpha = Math.min(1, amount * 2.6);
+        g.globalAlpha = Math.min(1, amount * 5.5);
         g.fillStyle = g.createPattern(tiles[n % TILES], 'repeat');
         g.translate(-ox, -oy);
         g.fillRect(ox, oy, W, H);
         g.setTransform(1, 0, 0, 1, 0, 0);
         var cx = Math.floor(r() * TILE), cy = Math.floor(r() * TILE), big = 2.6;
         g.imageSmoothingEnabled = true;
-        g.globalAlpha = Math.min(1, amount * 2.0);
+        g.globalAlpha = Math.min(1, amount * 4.2);
         g.fillStyle = g.createPattern(tiles[(n + 2) % TILES], 'repeat');
         g.setTransform(big, 0, 0, big, -cx * big, -cy * big);
         g.fillRect(cx, cy, W / big + 1, H / big + 1);
@@ -95,7 +99,7 @@
         g.drawImage(mask, 0, 0, W, H);
         g.globalCompositeOperation = 'source-over';
         // 3. Dust: specks for one frame; now and then a hair.
-        var specks = Math.floor(r() * r() * (3.5 + 12 * k));
+        var specks = Math.floor((0.25 + r() * r()) * (5 + 16 * k));
         for (var i = 0; i < specks; i++) {
             var sx = r() * W, sy = r() * H, rad = 0.8 + Math.pow(r(), 3) * (3 + 5 * k), dark = r() < 0.72;
             g.globalAlpha = Math.min(1, (0.3 + 0.5 * r()) * (0.45 + 0.6 * k));
