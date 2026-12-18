@@ -183,7 +183,7 @@ def check_card(mod, folder: Path) -> None:
     image = Image.open(dest).convert("RGB")
     assert image.size == (out["width"], out["height"])
     assert image.getpixel((4, 4))[0] < 40
-    assert image.getpixel((80, 40))[0] > 200 and image.getpixel((80, 40))[1] > 140
+    assert image.getpixel((600, 20)) == mod.POST_CARD          # X's own dark card (2026-12-18), no gold bar
     ids = mod.phrase_line_ids(out["lines"], "smarter than most humans")
     assert ids
     joined = " ".join(ln["text"] for ln in out["lines"] if ln["id"] in ids)

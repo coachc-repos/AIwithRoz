@@ -5477,6 +5477,8 @@
                         <!-- The Look (style) for a new video. An open video changes it at the top of its Slides tab. -->
                         <select id="xvSetupLook" class="xv-input" style="width:auto; height:34px;" title="The overall style. Waves is the usual look; the board and 3D looks redraw the same slides. An open video can switch looks at the top of its Slides tab."><option value="waves">look: waves (usual)</option><option value="whiteboard">look: whiteboard</option><option value="chalkboard">look: chalkboard</option><option value="sketchnote">look: sketchnote</option><option value="marker">look: marker on paper</option><option value="tilt">look: tilt-shift miniature (3D)</option><option value="island">look: low-poly island (3D)</option><option value="tabletop">look: tabletop (3D)</option><option value="popup">look: paper pop-up (3D)</option><option value="model-world" selected>look: model world (3D)</option><option value="brick-toy">look: brick toy (3D)</option><option value="glass-product">look: glass product render (3D)</option><option value="memphis-diorama">look: Memphis diorama (3D)</option><option value="isometric-picture-book">look: isometric people scene (3D)</option><option value="crayon-world">look: crayon world (3D)</option><option value="cartoon">look: Cartoon · Puppet Stage, the whole video (jointed people that move, built-in places)</option><option value="cartoon-drawn">look: Cartoon · Stick & Ink, the whole video (hand-drawn, stick arms, a new drawing every sentence)</option></select>
                     </div>
+                    <!-- 🎛 Mixed look (user, 2026-12-18): the app deals every scene a style from the ticked ones. -->
+                    <div id="xvSetupMixRow" style="display:flex; gap:10px; align-items:center; flex-wrap:wrap; font-size:0.8em; color:#cbd5e1; margin:6px 0 4px; padding:7px 9px; background:#0b1220; border:1px solid #334155; border-radius:6px;"><label title="The app gives every scene one style from the ones ticked here, never the same style twice in a row, so the video changes form from scene to scene. You can change any scene after, in its 🎬 Scene type menu."><input type="checkbox" id="xvSetupMixOn" checked> 🎛 <b>Mix the scene styles</b></label><label title="Words, figures and lists on glass cards"><input type="checkbox" class="xvSetupMixStyle" value="slide" checked> Slide</label><label title="A flat, glassy animated drawing"><input type="checkbox" class="xvSetupMixStyle" value="2d" checked> 2D scene</label><label title="A 3D world the camera flies through (in a 3D look; Meshy makes any new model once)"><input type="checkbox" class="xvSetupMixStyle" value="3d" checked> 3D scene</label><label title="Looks hand-edited: paper cut-outs on a desk at small angles: logo tiles, a footage cut-out, a photo, a figure, chalk notes with hand-drawn arrows. Footage in a cut-out is a Grok clip, made only when you press its button."><input type="checkbox" class="xvSetupMixStyle" value="board" checked> ✂️ Cut-out board</label><label title="Jointed cartoon people act the point out, in the deck's colours"><input type="checkbox" class="xvSetupMixStyle" value="puppet"> Cartoon · Puppet Stage</label><label title="A new hand-drawn picture per sentence. Every drawing is a Grok picture, made when you press 🖍️ Draw."><input type="checkbox" class="xvSetupMixStyle" value="ink"> Cartoon · Stick & Ink</label><select id="xvSetupMixPaper" class="xv-input" style="width:auto; height:28px;" title="The desk of the cut-out boards: dark paper in the deck's navy (sits beside the other styles with no jump), or white paper with dark ink"><option value="dark">board paper: dark (deck colours)</option><option value="light">board paper: white</option></select></div>
                     <div id="xvHostNote" style="font-size:0.75em; color:#64748b; margin-bottom:14px;"></div>
                     <span class="xv-label">Credibility bumper <span style="color:#64748b; font-weight:normal;">(Roz, just before the intro with the music. Off by default: the channel intro says it. About 10 seconds.)</span></span>
                     <div style="display:flex; align-items:center; gap:8px; margin:6px 0;">
@@ -5548,7 +5550,7 @@
                                 <button class="xv-btn small" id="xvStripDelBtn" onclick="xvStripDelete()" title="Delete the selected scene (or every ticked scene): out of the video and out of this strip. Undo, or the deleted list here, brings it back. The Delete key does the same.">🗑 Delete</button>
                                 <select id="xvStripGone" class="xv-input" style="display:none; width:auto; height:24px; padding:0 4px; font-size:1em;" title="Deleted scenes: pick one to put it back in the video" onchange="xvStripRestore(this.value)"></select>
                                 <select class="xv-input" id="xvStyleTicked" onchange="xvStyleTicked(this)" title="Change the style of every ticked scene at once (or of the selected one): tick the boxes on the pictures below, then pick a style here or in a ticked scene's own Scene type menu. Slide, 2D scene and the cartoon styles: one Claude agent a scene, four at a time. 3D scene: marks them; one built before plays at once." style="max-width:230px;">
-                                    <option value="">🎬 Style of ticked…</option><option value="flat-slide">Slide</option><option value="flat-scene">2D scene</option><option value="flat-cartoon">Cartoon · Puppet Stage</option><option value="flat-drawn">Cartoon · Stick & Ink</option><option value="scene">3D scene</option><option value="auto">Auto (3D build decides)</option><option value="sim">Simulated demo</option></select>
+                                    <option value="">🎬 Style of ticked…</option><option value="flat-slide">Slide</option><option value="flat-scene">2D scene</option><option value="flat-board">✂️ Cut-out board</option><option value="flat-cartoon">Cartoon · Puppet Stage</option><option value="flat-drawn">Cartoon · Stick & Ink</option><option value="scene">3D scene</option><option value="auto">Auto (3D build decides)</option><option value="sim">Simulated demo</option></select>
                                 <button class="xv-btn small" id="xvStripClearBtn" onclick="xvSelectNone()" title="Clear the ticks" style="display:none;">Clear ticks</button>
                                 <span style="flex:1;"></span>
                                 <span id="xvStripNote"></span>
@@ -5636,6 +5638,13 @@
                                     </select>
                                     <button id="xvLookTestBtn" class="xv-btn" type="button" onclick="xvLookTest()">Generate 2-min test</button>
                                 </div>
+                                <div id="xvMixRow" style="margin-top:6px; padding:7px 9px; background:#0b1220; border:1px solid #334155; border-radius:6px; font-size:0.78em; color:#cbd5e1;">
+                                    <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;" onchange="if (event.target.id !== 'xvMixPaper') xvMixOptions()"><label title="The app gives every scene one style from the ones ticked here, never the same style twice in a row, so the video changes form from scene to scene. You can change any scene after, in its 🎬 Scene type menu."><input type="checkbox" id="xvMixOn"> 🎛 <b>Mix the scene styles</b></label><label title="Words, figures and lists on glass cards"><input type="checkbox" class="xvMixStyle" value="slide" checked> Slide</label><label title="A flat, glassy animated drawing"><input type="checkbox" class="xvMixStyle" value="2d" checked> 2D scene</label><label title="A 3D world the camera flies through (in a 3D look; Meshy makes any new model once)"><input type="checkbox" class="xvMixStyle" value="3d" checked> 3D scene</label><label title="Looks hand-edited: paper cut-outs on a desk at small angles: logo tiles, a footage cut-out, a photo, a figure, chalk notes with hand-drawn arrows. Footage in a cut-out is a Grok clip, made only when you press its button."><input type="checkbox" class="xvMixStyle" value="board" checked> ✂️ Cut-out board</label><label title="Jointed cartoon people act the point out, in the deck's colours"><input type="checkbox" class="xvMixStyle" value="puppet"> Cartoon · Puppet Stage</label><label title="A new hand-drawn picture per sentence. Every drawing is a Grok picture, made when you press 🖍️ Draw."><input type="checkbox" class="xvMixStyle" value="ink"> Cartoon · Stick & Ink</label><select id="xvMixPaper" class="xv-input" style="width:auto; height:28px;" title="The desk of the cut-out boards: dark paper in the deck's navy (sits beside the other styles with no jump), or white paper with dark ink" onchange="xvMixOptions()"><option value="dark">board paper: dark (deck colours)</option><option value="light">board paper: white</option></select>
+                                        <button class="xv-btn small" type="button" onclick="xvMixDeal()" title="Deal the styles again across the whole video (a new random deal from the ticked styles). You see what would change and what it costs before anything is done.">🎲 Deal the styles</button>
+                                    </div>
+                                    <div id="xvMixInfo" style="color:#94a3b8; margin-top:4px;"></div>
+                                    <div id="xvFootageRow" style="display:none; margin-top:6px;"></div>
+                                </div>
                                 <div id="xv3dRow" style="display:none; margin-top:6px; padding:7px 9px; background:#0b1220; border:1px solid #334155; border-radius:6px; font-size:0.78em; color:#cbd5e1;">
                                     <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
                                         <span id="xv3dInfo" style="flex:1; min-width:200px;"></span>
@@ -5657,6 +5666,7 @@
                                     <option value="off">transitions off</option>
                                 </select>
                                 <label title="A sound for each kind of content as it comes in: a click on a checkmark, a tick on a list row, a lighter tick on a sub-item, a tock on a numbered row, a thud on a big figure, a pop on a label, a rise on a chart bar, two notes on a quote. Nothing sounds while a slide is still coming in (in the preview and the render)" style="display:flex; align-items:center; gap:4px; font-size:0.75em; color:#94a3b8; cursor:pointer;"><input type="checkbox" id="xvSfx" checked onchange="xvSfxToggle(this.checked)"> 🔊 Click sounds</label>
+                                <label title="A short sound as each stylized transition starts, by its style: a rush of air on the moves (zoom, cube, warp, whip pan), a shutter on the shutter snap, a lens motor on the lens flip, a stutter on glitch and pixel, a page on the page curl, a low hit on the opening’s slam. Off unless you turn it on, for this video. The app makes the sounds itself; a recorded sound file in the app’s sfx folder plays in its place (in the preview and the render)" style="display:flex; align-items:center; gap:4px; font-size:0.75em; color:#94a3b8; cursor:pointer;"><input type="checkbox" id="xvFxSfx" onchange="xvFxSfxToggle(this.checked)"> 🔉 Transition sounds</label>
                                 <label title="Cards, chips and labels on slides and 2D scenes are see-through and frosted, so the scene or video behind them shows through (in the preview and the render). Off: solid panels." style="display:flex; align-items:center; gap:4px; font-size:0.75em; color:#94a3b8; cursor:pointer;"><input type="checkbox" id="xvGlass" checked onchange="xvGlassToggle(this.checked)"> 🪟 Glass panels</label>
                                 <label title="Where the presenter fills the screen, the picture pushes in quickly for the sentence that carries the point (a word she stresses, a number, a contrast, her own view) and comes back when it ends. In the preview and the render. No Claude call." style="display:flex; align-items:center; gap:4px; font-size:0.75em; color:#94a3b8; cursor:pointer;"><input type="checkbox" id="xvPunch" checked onchange="xvPunchToggle(this.checked)"> 🔎 Zoom punch</label>
                                 <label title="Now and then (about once a minute at most), a short punchy sentence of the narration shows in big stylized words while it is spoken: a question, an exclamation, a number, a flat contrast. Only where nothing else on the slide is coming in at that moment, and never over a clip, a quote, a demo or the presenter. The words are the narration’s own. No Claude call." style="display:flex; align-items:center; gap:4px; font-size:0.75em; color:#94a3b8; cursor:pointer;"><input type="checkbox" id="xvPunchLines" checked onchange="xvPunchLinesToggle(this.checked)"> ⚡ Punch lines</label>
@@ -15036,7 +15046,7 @@ Thank you for watching!`;
             const credOn = (document.getElementById('xvCredOn') || {}).value !== 'off';
             const credText = (document.getElementById('xvCredText') || {}).value || '';
             const d = await _xvPost('/api/explainer/start', { voiceover: audio, script: script, text: extractHeyGenSection(script) || '', logos: logos,
-                test: test, presenter: presenter, share: share, avatar_share: share, include_intro: includeIntro, visual_style: visual, film_look: /^cartoon/.test(_xvSetupLookValue()) ? 'waves' : _xvSetupLookValue(), cartoon_all: _xvSetupLookValue() === 'cartoon-drawn' ? 'drawn' : _xvSetupLookValue() === 'cartoon', transition_mode: transitionMode, comprehension: (document.getElementById('xvComprehension') || {}).value || 'on',
+                test: test, presenter: presenter, share: share, avatar_share: share, include_intro: includeIntro, visual_style: visual, film_look: /^cartoon/.test(_xvSetupLookValue()) ? 'waves' : _xvSetupLookValue(), cartoon_all: _xvSetupLookValue() === 'cartoon-drawn' ? 'drawn' : _xvSetupLookValue() === 'cartoon', mix: _xvSetupMix(), transition_mode: transitionMode, comprehension: (document.getElementById('xvComprehension') || {}).value || 'on',
                 credibility_on: credOn, credibility_text: credText });
             if (!d.success) {
                 btn.disabled = false;
@@ -15428,7 +15438,7 @@ Thank you for watching!`;
                 const yclips = ((s.youtube || {}).clips || []).map(c => [c.id, c.slide, c.audio, c.place, c.frame || '', c.file, c.start, c.end, c.status, c.volume_db || 0,
                                                                          ...(_xvZoomLiveOK(c) ? ['live'] : [+c.zoom || 1, (c.focus || []).join(',')])]);
                 const articlesKey = (s.articles || []).map(a => [a.id, a.slide, a.chosen, a.file, a.ocr, a.spot || '']);
-                const key = s.current + '|' + JSON.stringify([s.toon_draw && [s.toon_draw.v, s.toon_draw.made], s.values, s.logo_choices, s.logos, s.span, s.visual_style, s.film_look, s.transition_mode, s.gap_fx, s.bookends, s.clock, yclips, articlesKey, s.emphasis, s.photos, _xvShownPictures(s), s.slide_spots, s.slide_sfx_off, s.inserts, s.host && [s.host.created, s.host.focus, s.host.sections], s.scenes3d && [s.scenes3d.ready, s.scenes3d.stale, s.scenes3d.picks, s.scenes3d.stamp], s.comprehension, s.credibility, (s.undo || {}).rev, (s.subscribe || {}).photo, s.slide_grain, s.hidden, s.free_scenes, s.say_behind, s.app_demos, s.app_demo_tag, s.quote_cuts, s.punch_lines, s.glass, s.host_punch, s.broll && [s.broll.on, s.broll.slides]]);
+                const key = s.current + '|' + JSON.stringify([s.toon_draw && [s.toon_draw.v, s.toon_draw.made], s.values, s.logo_choices, s.logos, s.span, s.visual_style, s.film_look, s.transition_mode, s.gap_fx, s.bookends, s.clock, yclips, articlesKey, s.emphasis, s.photos, _xvShownPictures(s), s.slide_spots, s.slide_sfx_off, s.fx_sfx, s.inserts, s.host && [s.host.created, s.host.focus, s.host.sections], s.scenes3d && [s.scenes3d.ready, s.scenes3d.stale, s.scenes3d.picks, s.scenes3d.stamp], s.comprehension, s.credibility, (s.undo || {}).rev, (s.subscribe || {}).photo, s.slide_grain, s.hidden, s.free_scenes, s.say_behind, s.app_demos, s.app_demo_tag, s.quote_cuts, s.punch_lines, s.glass, s.host_punch, s.broll && [s.broll.on, s.broll.slides]]);
                 if (key !== _xv.frameKey) {
                     _xv.frameKey = key;
                     _xvZoomFrameLoaded(s);
@@ -15487,6 +15497,8 @@ Thank you for watching!`;
             if (fxMode && document.activeElement !== fxMode) fxMode.value = s.transition_mode || 'full';
             const sfxBox = document.getElementById('xvSfx');
             if (sfxBox) sfxBox.checked = s.sfx !== false;
+            const fxSfxBox = document.getElementById('xvFxSfx');
+            if (fxSfxBox) fxSfxBox.checked = !!s.fx_sfx;
             const glassBox = document.getElementById('xvGlass');
             if (glassBox && document.activeElement !== glassBox) glassBox.checked = s.glass !== false;
             const plBox = document.getElementById('xvPunchLines');
@@ -17594,6 +17606,7 @@ Thank you for watching!`;
         }
         function xvArticleRemove(id) { _xvArticle({ action: 'remove', id: id }); }
         function xvArticleOcr(id) { _xvArticle({ action: 'ocr', id: id }); }
+        function xvArticleStyle(id, style) { _xvArticle({ action: 'style', id: id, style: style }); }
         function xvArticleLine(id, lineId) {
             const art = ((_xv.state && _xv.state.articles) || []).find(a => a.id === id);
             if (!art) return;
@@ -17610,14 +17623,14 @@ Thank you for watching!`;
             const focus = document.activeElement;
             if (focus && focus.closest && focus.closest('#xvPane-articles') && (focus.tagName === 'INPUT' || focus.tagName === 'SELECT' || focus.tagName === 'TEXTAREA')) return;
             const arts = s.articles || [];
-            const key = JSON.stringify([s.id, running, arts.map(a => [a.id, a.slide, a.chosen, a.ocr_error, a.lines.length]), (s.slides || []).map(m => m.id)]);
+            const key = JSON.stringify([s.id, running, arts.map(a => [a.id, a.slide, a.chosen, a.ocr_error, a.lines.length, a.style]), (s.slides || []).map(m => m.id)]);
             if (key === _xv.articleKey) return;
             _xv.articleKey = key;
             const dis = running ? ' disabled' : '';
             const ocr = s.ocr || {};
             const engine = ocr.azure ? 'Azure Document Intelligence' : (ocr.tesseract ? 'Tesseract' : (ocr.rapidocr ? 'RapidOCR' : 'none installed'));
             let html = '<div class="xv-item"><span class="xv-label">Article screenshot</span>'
-                + '<div style="color:#64748b; font-size:0.78em; margin:2px 0 8px;">Upload a PNG, JPEG or WebP, paste an image from the clipboard while this tab is open, or paste an article URL or an X post and capture it. An X post (x.com or twitter.com/status) is saved as a proof card: the line the narration cites is highlighted, and the card is placed on that slide. A quote slide keeps the card in its left pane. OCR (' + _xvEsc(engine) + ') reads article screenshots. Click a line to keep or drop it.</div>'
+                + '<div style="color:#64748b; font-size:0.78em; margin:2px 0 8px;">Upload a PNG, JPEG or WebP, paste an image from the clipboard while this tab is open, or paste an article URL or an X post and capture it. An X post (x.com or twitter.com/status) is saved as a picture of the post itself (a screenshot of X’s public embed of it, or a drawn card when X shows none) and shown sharp on black: the line the narration cites is highlighted, and it is placed on that slide. A quote slide keeps the card in its left pane. OCR (' + _xvEsc(engine) + ') reads article screenshots. Click a line to keep or drop it.</div>'
                 + '<form onsubmit="xvArticleUpload(event)" style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">'
                 + '<input id="xvArtFile" type="file" accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp" class="xv-input" style="flex:1; min-width:160px;"' + dis + '>'
                 + '<button class="xv-btn small primary" type="submit"' + dis + '>Upload</button></form>'
@@ -17637,6 +17650,11 @@ Thank you for watching!`;
                     + '<div style="display:flex; gap:6px; align-items:center; margin-bottom:6px;"><span style="color:#64748b;">Slide</span>'
                     + '<select id="xvArtSlide-' + _xvEsc(a.id) + '" class="xv-input" style="flex:1;"' + dis + ' onchange="xvArticleAssignFrom(\'' + _xvEsc(a.id) + '\')">'
                     + slideOpts.replace('value="' + _xvEsc(a.slide) + '"', 'value="' + _xvEsc(a.slide) + '" selected') + '</select></div>'
+                    // ✂️ How it shows in the middle of the frame (user, 2026-12-18: "clip some of the screenshots from that
+                    // article", "show the tweet kind of blurred out"). No Claude call; in a 📐 Arrange spot it shows whole.
+                    + '<div style="display:flex; gap:6px; align-items:center; margin-bottom:6px;"><span style="color:#64748b;">Shown as</span>'
+                    + '<select class="xv-input" style="flex:1;"' + dis + ' title="Excerpts: the lines you keep are cut out of the page as sharp strips, stacked over the page blurred and dark; the one being spoken is lit and highlighted. Whole page: the page tilts in and a highlighter marks the lines. Post on black: the picture sharp in the middle of a black field, pushed in slowly. In an Arrange spot the picture always shows whole." onchange="xvArticleStyle(\'' + _xvEsc(a.id) + '\', this.value)">'
+                    + [['clips', 'Excerpts cut out of the page'], ['sheet', 'Whole page with highlighter'], ['post', 'Post on black']].map(o => '<option value="' + o[0] + '"' + ((a.style || 'sheet') === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select></div>'
                     + (a.ocr_error ? '<div style="color:#fbbf24; margin-bottom:6px;">' + _xvEsc(a.ocr_error) + '</div>' : '')
                     + '<div style="position:relative; display:inline-block; width:100%;">'
                     + '<img src="' + src + '" alt="" style="width:100%; height:auto; display:block; border-radius:4px; background:#f4f1ea;">'
@@ -17745,14 +17763,14 @@ Thank you for watching!`;
             // A new slide (2026-12-04): a 3D scene by default like the rest; Slide keeps the card Claude made.
             if (m.new_slide && !can3d) return '';
             const pick = can3d ? ((info.picks || {})[m.id] || 'auto') : 'slide', st = ids[m.id];
-            const flat = m.kind === 'scene' ? (m.cartoon ? (m.drawn ? 'flat-drawn' : 'flat-cartoon') : 'flat-scene') : 'flat-slide';
+            const flat = m.board ? 'flat-board' : m.kind === 'scene' ? (m.cartoon ? (m.drawn ? 'flat-drawn' : 'flat-cartoon') : 'flat-scene') : 'flat-slide';
             // 🎬 A free 3D scene (2026-12-06): a 3D set Claude writes only for this scene's words; in every look.
             const fr = (s.free_scenes || {})[m.id];
             // 🖥️ A simulated demo (2026-12-15): a drawn app window that plays like the real product, no recording.
             const sm = (s.app_demos || {})[m.id];
             const cur = sm && sm.on ? 'sim' : fr && fr.on ? 'free' : pick === 'scene' ? 'scene' : pick === 'slide' ? flat : 'auto';
             const opts = (can3d ? [['auto', 'Auto (' + (_XV_3D_STATUS[st] || st) + ')']] : [])
-                .concat(m.new_slide ? [['flat-slide', 'Slide']] : [['flat-slide', 'Slide'], ['flat-scene', '2D scene'], ['flat-cartoon', XV_TOON_STYLES.puppet], ['flat-drawn', XV_TOON_STYLES.ink]])
+                .concat(m.new_slide ? [['flat-slide', 'Slide']] : [['flat-slide', 'Slide'], ['flat-scene', '2D scene'], ['flat-board', '✂️ Cut-out board'], ['flat-cartoon', XV_TOON_STYLES.puppet], ['flat-drawn', XV_TOON_STYLES.ink]])
                 .concat(can3d ? [['scene', '3D scene' + (pick === 'scene' && st !== 'built' ? ' (' + (_XV_3D_STATUS[st] || st) + ')' : '')]] : [])
                 .concat([['free', 'Free 3D scene' + (fr ? (fr.on ? '' : ' (made, off)') : ' (Claude writes it)')]])
                 .concat(m.new_slide ? [] : [['sim', 'Simulated demo' + (sm ? (sm.on ? '' : ' (made, off)') : ' (Claude writes it)')]]);
@@ -17779,6 +17797,7 @@ Thank you for watching!`;
                 'drawn': 'Make this a drawn cartoon scene: data-kind="scene" and data-style="cartoon" on the section, and its body ONLY a shot list written by the DRAWN CARTOON SCENE rule: one toon-shot for every spoken sentence of this slide (wide, close, insert, card), each with a full data-draw brief for the illustrator, data-place, data-who for the cast in it, data-act for what moves when the shot is animated, and the app\'s lettering (toon-bubble for a line someone says, toon-cap for a number or a name) inside the shot. No svg, no data-toon people, no data-set, no cards. Keep the same data-at cue on the section, the same point and any numbers.',
                 'cartoon': 'Make this a cartoon scene: data-kind="scene" and data-style="cartoon" on the section, drawn by the CARTOON SCENE rule in the deck\'s own colours. Cartoon people (data-toon) act out the point: who is involved, what each one does and how each one feels, each with a pose that moves, with a speech bubble and data-say-at where someone speaks. Keep the same data-at cue, the same point and any numbers.',
                 '2d': 'Make this an illustrated 2D scene (data-kind="scene", and no data-style on the section): a full-frame animated SVG drawing that shows the idea in true 2D with the glass look (the app\'s data-ico icons for things, frosted plates), with motion, not a text card and no cartoon people. Keep the same data-at cue, the same point and any numbers.',
+                'board': 'Make this a cut-out board: data-kind="slide" and data-style="board" on the section, laid out by the CUT-OUT BOARD rule: 2 to 5 paper cut-outs at small angles (logo tiles for the brands the words name, one footage cut-out when real footage would show the point, a photo cut-out for a named person, a note or a figure), and chalk notes with hand-drawn arrows, each coming in on the words that name it. Keep the same data-at cue on the section, the same point and any numbers.',
                 'slide': 'Make this a slide (data-kind="slide", and no data-style on the section): its point as a few clear words on a card, with any numbers as big stats, animated in. Keep the same data-at cue and the same point.' }[want];
         }
         // 🎬 The style of every ticked scene at once (user, 2026-12-16: "I need to be able to fire up scene style
@@ -17809,10 +17828,11 @@ Thank you for watching!`;
                 _xvStatus('🎬 ' + can.length + ' scene(s) set to 3D scene. One built before plays at once; ▶ Go builds the others.', '#34d399');
                 return;
             }
-            const want = v === 'flat-drawn' ? 'drawn' : v === 'flat-cartoon' ? 'cartoon' : v === 'flat-scene' ? '2d' : 'slide';
-            const kindOf = m => m.kind === 'scene' ? (m.cartoon ? (m.drawn ? 'drawn' : 'cartoon') : '2d') : 'slide';
+            const want = v === 'flat-drawn' ? 'drawn' : v === 'flat-cartoon' ? 'cartoon' : v === 'flat-scene' ? '2d' : v === 'flat-board' ? 'board' : 'slide';
+            const kindOf = _xvFlatKind;
             const need = rows.filter(m => kindOf(m) !== want).map(m => m.id);
-            const short = { 'drawn': XV_TOON_STYLES.ink + ' scenes', 'cartoon': XV_TOON_STYLES.puppet + ' scenes', '2d': '2D scenes', 'slide': 'slides' }[want];
+            const short = { 'drawn': XV_TOON_STYLES.ink + ' scenes', 'cartoon': XV_TOON_STYLES.puppet + ' scenes', '2d': '2D scenes', 'board': 'cut-out boards', 'slide': 'slides' }[want];
+            rows.forEach(m => _xvMixSet(m.id, want));
             if (need.length && !confirm('Claude redraws ' + need.length + ' scene(s) as ' + short + ': ' + need.join(', ') + '.\n\nOne agent a scene, four at a time (' + need.length + ' Claude call(s), about $0.05 to $0.15 each). They are saved together as one new version.' + (want === 'drawn' ? '\n\nClaude writes the shot lists only. The drawings are made after, when you press 🖍️ Draw (a Grok picture a shot).' : '') + '\n\nStart?')) return;
             for (const m of rows) if (in3d && (m.id in (info.ids || {}))) await xv3dPick(m.id, 'slide');
             if (!need.length) { _xvStatus('🎬 The ticked scenes are ' + short + ' already.', '#34d399'); return; }
@@ -17820,6 +17840,124 @@ Thank you for watching!`;
             if (!d.success) { _xvStatus('❌ ' + _xvEsc(d.error || 'Could not start the redraw.'), '#f87171'); return; }
             _elLog('🎬 Explainer: ' + need.length + ' scene(s) redrawn as ' + short + ' by agents (' + need.join(', ') + ')');
             _xvStatus('<span class="xv-spin"></span>' + need.length + ' Claude agent(s) are redrawing ' + _xvEsc(need.join(', ')) + ' as ' + short + '…', '#fbbf24');
+            await xvRefresh();
+        }
+        // 🎛 Mixed look (user, 2026-12-18: "a mixed modal, mixed environment, mixed scene style that I can select from
+        // at the very beginning ... I need you to be able to randomize those yourself, and then I can override them
+        // later"). The app deals every scene a style from the ticked ones; a scene's own menu changes it after.
+        const XV_MIX_NAMES = { slide: 'Slide', '2d': '2D scene', '3d': '3D scene', board: 'Cut-out board', puppet: XV_TOON_STYLES.puppet, ink: XV_TOON_STYLES.ink };
+        const XV_MIX_WANT = { slide: 'slide', '2d': '2d', board: 'board', puppet: 'cartoon', ink: 'drawn' };       // (the note Claude gets)
+        function _xvFlatKind(m) { return m.board ? 'board' : m.kind === 'scene' ? (m.cartoon ? (m.drawn ? 'drawn' : 'cartoon') : '2d') : 'slide'; }
+        function _xvMixRead(pre) {
+            return { on: !!(document.getElementById(pre + 'On') || {}).checked,
+                     pool: Array.from(document.querySelectorAll('.' + pre + 'Style')).filter(b => b.checked).map(b => b.value),
+                     paper: (document.getElementById(pre + 'Paper') || {}).value || 'dark' };
+        }
+        function _xvSetupMix() {
+            const m = _xvMixRead('xvSetupMix');
+            return m.on && !/^cartoon/.test(_xvSetupLookValue()) ? { pool: m.pool, paper: m.paper } : null;
+        }
+        // (a menu change in a mixed video: the deal remembers it, so a rebuild writes the scene that way)
+        function _xvMixSet(id, want) {
+            if (!((_xv.state || {}).mix || {}).on) return;
+            const style = { cartoon: 'puppet', drawn: 'ink' }[want] || want;
+            _xvPost(_xvApi('/mix'), { title: _xv.title, action: 'set', slide: id, style: style });
+        }
+        async function xvMixOptions() {
+            if (!_xv.pid) return;
+            const m = _xvMixRead('xvMix');
+            if (m.pool.length < 2) { _xvStatus('Tick two styles or more to mix.', '#fbbf24'); _xvMixSync(_xv.state || {}); return; }
+            const d = await _xvPost(_xvApi('/mix'), { title: _xv.title, action: 'options', on: m.on, pool: m.pool, paper: m.paper });
+            await _xvApply(d);
+            if (!d.success) { _xvStatus('❌ ' + _xvEsc(d.error || 'Could not save the mix.'), '#f87171'); return; }
+            _xvStatus(m.on ? '🎛 Mixed styles are on for this video: every scene written from here on gets a dealt style. 🎲 Deal the styles changes the scenes made already.' : '🎛 Mixed styles are off: scenes keep the style they have.', '#34d399');
+            if (_xv.state && _xv.state.current) document.getElementById('xvFrame').src = _xvApi('/preview?' + _xvQ() + '&v=' + _xv.state.current + '&_=' + Date.now());
+        }
+        function _xvMixSync(s) {
+            const mix = s.mix || {}, row = document.getElementById('xvMixRow');
+            if (!row) return;
+            row.style.display = s.cartoon_all ? 'none' : 'block';
+            const on = document.getElementById('xvMixOn'), paper = document.getElementById('xvMixPaper');
+            if (on && document.activeElement !== on) on.checked = !!mix.on;
+            if (paper && document.activeElement !== paper) paper.value = mix.paper || 'dark';
+            document.querySelectorAll('.xvMixStyle').forEach(b => { if (document.activeElement !== b) b.checked = (mix.pool || ['slide', '2d', '3d', 'board']).indexOf(b.value) >= 0; });
+            // What the scenes are now.
+            const info3 = s.scenes3d || {}, ids = info3.ids || {}, picks = info3.picks || {}, n = {};
+            _xvLiveSlides().forEach(m => {
+                if (['intro', 'end', 'video', 'credibility', 'demo'].indexOf(m.kind) >= 0 || m.new_slide) return;
+                const st = ids[m.id], is3 = picks[m.id] === 'scene' || (picks[m.id] !== 'slide' && ['built', 'missing', 'stale'].indexOf(st) >= 0);
+                const k = is3 ? '3d' : ({ cartoon: 'puppet', drawn: 'ink' }[_xvFlatKind(m)] || _xvFlatKind(m));
+                n[k] = (n[k] || 0) + 1;
+            });
+            const el = document.getElementById('xvMixInfo');
+            if (el) el.textContent = 'Now: ' + (Object.keys(XV_MIX_NAMES).filter(k => n[k]).map(k => n[k] + ' ' + XV_MIX_NAMES[k]).join(' · ') || 'no scenes yet');
+            // ✂️ Footage cut-outs of the boards.
+            const f = s.footage || {}, fr = document.getElementById('xvFootageRow'), tiles = f.tiles || [];
+            if (fr) {
+                fr.style.display = tiles.length ? 'block' : 'none';
+                const todo = tiles.filter(t => !t.made && t.shot);
+                fr.innerHTML = '✂️ <b>' + tiles.length + ' footage cut-out' + (tiles.length === 1 ? '' : 's') + '</b> on the boards: '
+                    + tiles.map(t => '<span title="' + _xvEsc(t.shot || '') + '" style="white-space:nowrap;">' + _xvEsc(t.slide) + (t.made ? ' ✓' + (t.score != null ? ' ' + t.score + '/10' : '') : ' (waits)')
+                        + ' <label class="xv-btn small" title="Use your own video in this cut-out (no generation)">⬆<input type="file" accept="video/*" style="display:none;" data-key="' + _xvEsc(t.key) + '" onchange="xvFootageUpload(this)"></label>'
+                        + (t.made ? ' <button class="xv-btn small" data-key="' + _xvEsc(t.key) + '" title="Film this cut-out again (one Grok picture and one Grok clip)" onclick="xvFootageMake([this.dataset.key], true)">🔁</button>' : '') + '</span>').join(' · ')
+                    + (todo.length ? ' <button class="xv-btn small" type="button" style="background:#f59e0b; color:#111827; font-weight:700;"' + (f.running ? ' disabled' : '') + ' onclick="xvFootageMake(null, false)">🎥 Film ' + todo.length + ' cut-out' + (todo.length === 1 ? '' : 's') + '</button>' : '')
+                    + (f.running ? ' <span class="xv-spin"></span>' : '');
+            }
+        }
+        async function xvFootageMake(keys, again) {
+            const tiles = ((_xv.state || {}).footage || {}).tiles || [];
+            const list = keys ? tiles.filter(t => keys.indexOf(t.key) >= 0) : tiles.filter(t => !t.made && t.shot);
+            if (!list.length) return;
+            const secs = list.reduce((a, t) => a + Math.max(6, Math.min(15, Math.ceil(t.seconds || 6))), 0);
+            if (!confirm('Grok films ' + list.length + ' footage cut-out(s): ' + list.map(t => t.slide).join(', ') + '.\n\nFor each: a still is drawn and checked by Claude (up to 3 pictures), then one Grok clip is made from it (about $0.07 a second: about $' + (secs * 0.075).toFixed(2) + ' for the clips, plus a few cents for the pictures and checks).\n\nStart?')) return;
+            const d = await _xvPost(_xvApi('/footage'), { title: _xv.title, action: 'make', keys: list.map(t => t.key), again: !!again });
+            await _xvApply(d);
+            if (!d.success) { _xvStatus('❌ ' + _xvEsc(d.error || 'Could not start filming.'), '#f87171'); return; }
+            _xvStatus('<span class="xv-spin"></span>✂️ Grok is filming ' + list.length + ' footage cut-out(s)… You can go on editing.', '#fbbf24');
+        }
+        async function xvFootageUpload(inp) {
+            const f = inp.files && inp.files[0];
+            if (!f) return;
+            const fd = new FormData();
+            fd.append('title', _xv.title); fd.append('key', inp.dataset.key); fd.append('file', f);
+            _xvStatus('<span class="xv-spin"></span>Fitting your video to the cut-out…', '#fbbf24');
+            const r = await fetch(_xvApi('/footage'), { method: 'POST', body: fd });
+            const d = await r.json();
+            await _xvApply(d);
+            _xvStatus(d.success ? '✂️ Your video plays in the cut-out.' : '❌ ' + _xvEsc(d.error || 'Could not use that video.'), d.success ? '#34d399' : '#f87171');
+            if (d.success && _xv.state && _xv.state.current) document.getElementById('xvFrame').src = _xvApi('/preview?' + _xvQ() + '&v=' + _xv.state.current + '&_=' + Date.now());
+        }
+        // 🎲 Deal the styles again across the open video: shows what changes and what it costs, then does it.
+        async function xvMixDeal() {
+            if (!_xv.pid) return;
+            const m = _xvMixRead('xvMix');
+            if (m.pool.length < 2) { _xvStatus('Tick two styles or more to mix.', '#fbbf24'); return; }
+            const d = await _xvPost(_xvApi('/mix'), { title: _xv.title, action: 'deal', pool: m.pool });
+            if (!d.success) { _xvStatus('❌ ' + _xvEsc(d.error || 'Could not deal the styles.'), '#f87171'); return; }
+            const list = _xvLiveSlides(), by = {};
+            list.forEach(x => { by[x.id] = x; });
+            const redraw = {}, to3d = [];
+            (d.changes || []).forEach(c => {
+                const cur = by[c.id];
+                if (!cur) return;
+                if (c.to === '3d') { to3d.push(c.id); return; }
+                if (_xvFlatKind(cur) !== XV_MIX_WANT[c.to]) (redraw[c.to] = redraw[c.to] || []).push(c.id);
+            });
+            const nRedraw = Object.keys(redraw).reduce((a, k) => a + redraw[k].length, 0);
+            const counts = Object.keys(d.counts || {}).map(k => d.counts[k] + ' ' + XV_MIX_NAMES[k]).join(', ');
+            if (!confirm('🎲 A new deal of the styles: ' + counts + '.\n\n'
+                + (nRedraw ? 'Claude redraws ' + nRedraw + ' scene(s) in their new style (' + Object.keys(redraw).map(k => redraw[k].length + ' as ' + XV_MIX_NAMES[k]).join(', ') + '): one agent a scene, four at a time, about $0.05 to $0.15 each (about $' + (nRedraw * 0.1).toFixed(2) + ').\n' : 'No scene needs a redraw by Claude.\n')
+                + (to3d.length ? to3d.length + ' scene(s) are marked 3D scene: one built before plays at once, ▶ Go builds the others (one Claude call; Meshy makes any new model once).\n' : '')
+                + '\nEvery scene can be changed after in its 🎬 Scene type menu. ↶ Undo takes it back.\n\nDeal it?')) return;
+            const a = await _xvPost(_xvApi('/mix'), { title: _xv.title, action: 'apply', plan: d.plan, seed: d.seed, pool: d.pool });
+            await _xvApply(a);
+            if (!a.success) { _xvStatus('❌ ' + _xvEsc(a.error || 'Could not save the deal.'), '#f87171'); return; }
+            for (const k of Object.keys(redraw)) {
+                const r = await _xvPost(_xvApi('/revise'), { feedback: _xvStyleNote(XV_MIX_WANT[k]), scope: 'slides', slides: redraw[k], warnings: {}, agents: true, see: false });
+                if (!r.success) { _xvStatus('❌ ' + XV_MIX_NAMES[k] + ': ' + _xvEsc(r.error || 'could not start the redraw') + ' Use 🎬 Style of ticked for those scenes.', '#f87171'); await xvRefresh(); return; }
+            }
+            _elLog('🎲 Explainer: styles dealt again (' + counts + '); ' + nRedraw + ' scene(s) redrawn by agents');
+            _xvStatus(nRedraw ? '<span class="xv-spin"></span>🎲 ' + nRedraw + ' Claude agent(s) are redrawing scenes in their new style…' : '🎲 The styles are dealt: ' + _xvEsc(counts) + '.', nRedraw ? '#fbbf24' : '#34d399');
             await xvRefresh();
         }
         async function xvSceneType(sel) {
@@ -17849,22 +17987,23 @@ Thank you for watching!`;
             // Another type: the free scene stops playing (its program is kept, so Free 3D scene brings it back at no cost).
             if (was === 'free' && fr) await _xvFreePost({ slide: id, action: 'off' });
             if (v === 'auto') return xv3dPick(id, 'auto');
-            if (v === 'scene') return xv3dPick(id, 'scene');      // marked; ▶ Go builds every marked scene together
+            if (v === 'scene') { _xvMixSet(id, '3d'); return xv3dPick(id, 'scene'); }      // marked; ▶ Go builds every marked scene together
             if (m.new_slide) return xv3dPick(id, 'slide');        // (a new slide's card is the one Claude made: nothing to redraw)
             // Slide, 2D scene and Cartoon scene are three drawings of the same idea: Claude redraws the section
             // only when the kind changes. A 3D scene built before stays as it was built, so going back to
             // 3D scene needs no new build (user, 2026-12-16).
-            const want = v === 'flat-drawn' ? 'drawn' : v === 'flat-cartoon' ? 'cartoon' : v === 'flat-scene' ? '2d' : 'slide';
-            const is = m.kind === 'scene' ? (m.cartoon ? (m.drawn ? 'drawn' : 'cartoon') : '2d') : 'slide';
+            const want = v === 'flat-drawn' ? 'drawn' : v === 'flat-cartoon' ? 'cartoon' : v === 'flat-scene' ? '2d' : v === 'flat-board' ? 'board' : 'slide';
+            const is = _xvFlatKind(m);
             const redraw = want !== is;
-            const what = { 'drawn': 'a drawn cartoon scene: a new hand-drawn picture for every sentence (Claude writes the shot list now; 🖍️ Draw makes the pictures after, a Grok picture a shot)', 'cartoon': 'a cartoon scene: cartoon people act out its point', '2d': 'a 2D scene: a flat, glassy animated drawing of its idea', 'slide': 'a slide: its point as words on a card' }[want];
+            const what = { 'board': 'a cut-out board: paper cut-outs on a desk (logo tiles, footage, a photo, notes, chalk arrows)', 'drawn': 'a drawn cartoon scene: a new hand-drawn picture for every sentence (Claude writes the shot list now; 🖍️ Draw makes the pictures after, a Grok picture a shot)', 'cartoon': 'a cartoon scene: cartoon people act out its point', '2d': 'a 2D scene: a flat, glassy animated drawing of its idea', 'slide': 'a slide: its point as words on a card' }[want];
             if (redraw && !confirm('Claude redraws ' + id + ' as ' + what + ' (one Claude call, about $0.05 to $0.15).\n\nRedraw it?')) return back();
             if (_XV_3D_LOOKS.indexOf(s.film_look) >= 0 && (id in (info.ids || {}))) await xv3dPick(id, 'slide');
+            _xvMixSet(id, want);
             if (!redraw) return;
             const fb = _xvStyleNote(want);
             const d = await _xvPost(_xvApi('/revise'), { feedback: fb, scope: 'slides', slides: [id], warnings: {} });
             if (!d.success) { _xvStatus('❌ ' + _xvEsc(d.error || 'Could not start the redraw.'), '#f87171'); return back(); }
-            const short = { 'drawn': 'a drawn cartoon scene', 'cartoon': 'a cartoon scene', '2d': 'a 2D scene', 'slide': 'a slide' }[want];
+            const short = { 'drawn': 'a drawn cartoon scene', 'cartoon': 'a cartoon scene', '2d': 'a 2D scene', 'board': 'a cut-out board', 'slide': 'a slide' }[want];
             _elLog('🎬 Explainer: ' + id + ' redrawn as ' + short);
             _xvStatus('<span class="xv-spin"></span>Claude is redrawing ' + _xvEsc(id) + ' as ' + short + '…', '#fbbf24');
             await xvRefresh();
@@ -18299,6 +18438,7 @@ Thank you for watching!`;
             _xv.slidesLater = false;
             xvSyncLookBox();
             _xv3dGoSync();
+            _xvMixSync(_xv.state || {});
             const list = _xvLiveSlides();
             const icon = { scene: '🌃', chapter: '📖', asset: '📋', slide: '🟦', video: '🎬' };
             const cur = _xvSlideAt(_xv.t);
@@ -18347,7 +18487,7 @@ Thank you for watching!`;
                 if (!cue || clips.some(c => c.slide === m.id && _xvIsClip(c))) return '';
                 return '<div class="xv-scue">🎬 Video cue: ' + _xvEsc(cue.note || 'the script asks for a demo or video here') + '</div>';
             };
-            const fxNames = { glitch: 'Glitch', paint: 'Ink wipe', warp: 'Warp', pixel: 'Pixel', lightleak: 'Light leak', burn: 'Film burn', shatter: 'Strobe wipe', cube: 'Cube turn', curl: 'Page curl', zoom: 'Zoom-through', liquid: 'Liquid morph', lightspeed: 'Light speed', split: 'Split panels', slam: 'Slam (the opening)' };
+            const fxNames = { glitch: 'Glitch', paint: 'Ink wipe', warp: 'Warp', pixel: 'Pixel', lightleak: 'Light leak', burn: 'Film burn', shatter: 'Strobe wipe', cube: 'Cube turn', curl: 'Page curl', zoom: 'Zoom-through', liquid: 'Liquid morph', lightspeed: 'Light speed', split: 'Split panels', slam: 'Slam (the opening)', lens: 'Lens flip', shutter: 'Shutter snap', whip: 'Whip pan', xmas: 'Christmas' };
             const gapChip = (prev, m) => {
                 if (!prev) return '';
                 const saved = ((_xv.state.gap_fx || {})[prev.id + '>' + m.id]) || null;
@@ -20077,6 +20217,8 @@ Thank you for watching!`;
         // ⚡ Punch lines (user, 2026-12-15): a punchy spoken sentence in big stylized words, now and then.
         async function xvPunchLinesToggle(on) { await _xvApply(await _xvPost(_xvApi('/transitions'), { punch_lines: !!on })); }
         async function xvSfxToggle(on) { await _xvApply(await _xvPost(_xvApi('/transitions'), { sfx: !!on })); }
+        // 🔉 Transition sounds (user, 2026-12-18): an option, per video.
+        async function xvFxSfxToggle(on) { await _xvApply(await _xvPost(_xvApi('/transitions'), { fx_sfx: !!on })); }
         async function xvComprehensionToggle(on) { await _xvApply(await _xvPost(_xvApi('/transitions'), { comprehension: on ? 'on' : 'off' })); }
         // Click sounds the preview plays where the page lists them (__xvSfx in runtime.js):
         // a click on a checkmark, a tick on a list item, as the clock passes each one.
@@ -20096,13 +20238,14 @@ Thank you for watching!`;
         }
         function _xvSfxPlay(from, to) {
             const s = _xv.state || {};
-            if (s.sfx === false || _xv.muted || !(to > from) || to - from > 0.3) return;
+            if ((s.sfx === false && !s.fx_sfx) || _xv.muted || !(to > from) || to - from > 0.3) return;
             // Your own typing sound: one keystroke on each letter (a little higher or lower
             // each time), or a typing recording across each typing stretch.
             const ts = s.typing_sound, mode = ts ? ts.mode : '';
             const RATE = { key1: 1, key2: 1.045, key3: 0.96, space: 0.9 };
             (_xv.sfx || []).forEach(e => {
                 if (!(e.t > from && e.t <= to)) return;
+                if (s.sfx === false && !/^fx-/.test(e.kind)) return;      // (click sounds off: only the transition sounds)
                 const keyish = /^key|^space$/.test(e.kind);
                 if (e.kind === 'typing') {
                     const lb = mode === 'loop' ? _xvSfxBuf('typing') : null;
@@ -20143,7 +20286,7 @@ Thank you for watching!`;
             if (!pop) return;
             const frm = btn.dataset.from, to = btn.dataset.to;
             const saved = ((_xv.state.gap_fx || {})[frm + '>' + to]) || { fx: 'auto', dur: 'normal' };
-            const opts = [['auto', 'Auto'], ['none', 'None'], ['glitch', 'Glitch'], ['paint', 'Ink wipe'], ['warp', 'Warp'], ['pixel', 'Pixel'], ['lightleak', 'Light leak'], ['burn', 'Film burn'], ['shatter', 'Strobe wipe'], ['cube', 'Cube turn'], ['curl', 'Page curl'], ['zoom', 'Zoom-through'], ['liquid', 'Liquid morph'], ['lightspeed', 'Light speed'], ['split', 'Split panels'], ['slam', 'Slam (the opening)']];
+            const opts = [['auto', 'Auto'], ['none', 'None'], ['glitch', 'Glitch'], ['paint', 'Ink wipe'], ['warp', 'Warp'], ['pixel', 'Pixel'], ['lightleak', 'Light leak'], ['burn', 'Film burn'], ['shatter', 'Strobe wipe'], ['cube', 'Cube turn'], ['curl', 'Page curl'], ['zoom', 'Zoom-through'], ['liquid', 'Liquid morph'], ['lightspeed', 'Light speed'], ['split', 'Split panels'], ['lens', 'Lens flip'], ['shutter', 'Shutter snap'], ['whip', 'Whip pan'], ['xmas', 'Christmas'], ['slam', 'Slam (the opening)']];
             const durs = [['short', 'Short'], ['normal', 'Normal'], ['long', 'Long']];
             pop.innerHTML = '<div style="font-weight:700; color:#e2e8f0; margin-bottom:6px;">' + _xvEsc(frm) + ' → ' + _xvEsc(to) + '</div>'
                 + '<select id="xvGapFx" class="xv-input" style="width:100%; margin-bottom:6px;">' + opts.map(o => '<option value="' + o[0] + '"' + ((saved.fx || 'auto') === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select>'

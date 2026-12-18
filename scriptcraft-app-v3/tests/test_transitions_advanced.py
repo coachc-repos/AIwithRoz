@@ -54,11 +54,13 @@ def js(name: str) -> str:
 
 def check_registry() -> None:
     # "slam" (2026-12-02) is the opening's own cut, last in the registry.
-    assert xv.TRANSITION_STYLES == OLD + NEW + ("slam",), xv.TRANSITION_STYLES
+    # (2026-12-18: the lens flip, the shutter snap and the whip pan follow it; tests/test_edit_transitions.py)
+    assert xv.TRANSITION_STYLES == OLD + NEW + ("slam", "lens", "shutter", "whip", "xmas"), xv.TRANSITION_STYLES
     for st in xv.TRANSITION_STYLES:
         assert 0.4 < xv.TRANSITION_DURS[st] < 1.4, st
         assert st in xv.SLIDE_FX_CHOICES
     used = {st for cyc in xv._STYLE_CYCLE.values() for st in cyc}
+    assert "xmas" not in used, "the Christmas transition is only where it is picked"
     assert used <= set(xv.TRANSITION_STYLES) and set(NEW) <= used, "every new style is in the automatic rotation"
     for st in NEW:
         assert xv._clip_fx_filters(st, 1.0, 0.5, 0, 3.0).startswith(","), st

@@ -42,13 +42,23 @@ STYLE_VERSION = "ink-1"                     # (a new house style is a new set of
 # Where the Grok key comes from; web_gui points this at its saved key (🔑 API Keys).
 xai_key: Callable[[], str] = lambda: (os.environ.get("XAI_API_KEY") or "").strip()
 
+# The hands (user, 2026-12-18, with a frame of the look they want: "the cartoon images don't always have hands - can
+# we make their hands consistent for each scene ... for this script and future one"). In one picture a person had
+# coloured balls for hands, in the next their arms ended in nothing. Every arm is a thin bendy tube in the person's
+# skin tone and ends in the same small hand with short fingers; the check sends back a picture where one does not.
+HANDS = ("thin bendy noodle arms in the person's own skin tone with a dark ink outline (soft tubes, not single ink "
+         "lines), each arm ending in a small simple cartoon hand in the same skin tone with a thumb and three short "
+         "rounded fingers. Every arm in the picture ends in such a hand, also when it rests on a table or holds a "
+         "thing: never a stump, a point, a ball, a mitten or a coloured blob, never a missing hand (the hands follow "
+         "the character sheet, whatever another reference picture shows),")
+SHEET_VERSION = "hands-2"       # (a new look of the people: each video's cast sheet is drawn again once, its drawings keep their names)
 STYLE = (
     "Hand-drawn 2D cartoon illustration, one frame of an animated explainer video. Thick, even, slightly wobbly dark ink "
     "outline around every shape. Clean flat colour fills with one simple darker shade per shape; no gradients, no paint "
     "texture, no grain, no photo realism, no 3D render. Well lit and easy to read: muted mid-tone colours with navy and "
     "indigo in the shadows, warm amber light, and teal, dusty violet, coral and sage accents. "
     "People are simple stick-and-bean characters: a large round head in a skin tone, set on top of a small smooth "
-    "bean-shaped body in one flat shirt colour, thin single-line stick arms and stick legs, small round mitten hands, "
+    "bean-shaped body in one flat shirt colour, thin stick legs, and " + HANDS + " "
     "two small black dot eyes, a tiny mouth, no nose, a simple solid hair shape. The head is separate from the body. "
     "The place is rich and specific, drawn in perspective with depth and many props. Cinematic 16:9 composition with "
     "the subject clear of the edges. The scene fills the whole frame edge to edge: no border, no letterbox bars, no "
@@ -89,6 +99,9 @@ CHECK_RULES = (
     "- It shows what the brief says: the place, the people named, what each does, the things named.\n"
     "- The people are the cast as described, each ONCE, on the side the brief gives them; nobody extra in front.\n"
     "- Bodies make sense: two arms and two hands a person, hands on the things they hold, nothing fused or doubled.\n"
+    "- Hands are the same everywhere: every arm in the frame is a thin skin-tone tube that ends in a small skin-tone "
+    "hand with short fingers. Mark the picture down (5 or less) when an arm ends in nothing, in a point, in a ball or "
+    "in a coloured blob, or when the arms are bare ink lines. Say which person and which arm in the fix.\n"
     "- A phone, tablet or laptop a person holds or uses is solid (never see-through: no hand or body showing through "
     "it) and faces its user: the camera sees its back or edge, unless the brief says the screen is shown.\n"
     "- Things are things: no object has eyes, a mouth or a face.\n"
@@ -127,7 +140,7 @@ def person_line(c: dict) -> str:
 
 
 def cast_key(cast: list) -> str:
-    text = STYLE_VERSION + "|" + "|".join(person_line(c) for c in cast or [])
+    text = STYLE_VERSION + "|" + SHEET_VERSION + "|" + "|".join(person_line(c) for c in cast or [])
     return "cast_" + hashlib.sha1(text.encode("utf-8")).hexdigest()[:12]
 
 
@@ -462,7 +475,7 @@ ANIM = ("Animate this exact drawing as hand-drawn 2D cartoon animation, like a c
 # keeps its drawing, and the app moves that person's mouth on the line's own words: see find_mouths.)
 ANIM_PEOPLE = ("The same people, and only them: nobody new comes in and nobody leaves. Each keeps the look of the drawing: "
                "the same simple round head, small dot eyes with no eyelashes, the same hair shape, the same bean body "
-               "and thin stick arms. NOBODY TALKS: every mouth stays closed and still for the whole clip, a small "
+               "and thin skin-tone noodle arms that end in small hands with short fingers (keep every hand as drawn). NOBODY TALKS: every mouth stays closed and still for the whole clip, a small "
                "closed line, never open. Eyes blink now and then; heads, arms, hands and bodies move in simple, calm, "
                "clear poses. Things are things: no object gets eyes, a mouth or a face. ")
 ANIM_THINGS = ("Only what is already in the drawing moves. Things are things: no object gets eyes, a mouth or a face, "
@@ -501,6 +514,17 @@ def stills_off(project) -> set:
     return {str(x) for x in (project.data.get("toon_still") or [])}
 
 
+def clip_fresh(root, key: str) -> bool:
+    """A shot's clip was made from the drawing it has now. A shot drawn again after its clip was made shows its new
+    drawing, still, until it is animated again (2026-12-18: every shot was redrawn with the new hands; the old
+    clips would have played the old drawings)."""
+    c, d = clip_path(root, key), path_of(root, key)
+    try:
+        return c.is_file() and (not d.is_file() or c.stat().st_mtime >= d.stat().st_mtime - 2)
+    except OSError:
+        return False
+
+
 def clips_of(project, compiled: dict) -> dict:
     """{shot key: {"file", "seconds"}} for the shots whose clip is made and plays."""
     lens, off, out = project.data.get("toon_clips") or {}, stills_off(project), {}
@@ -513,6 +537,8 @@ def clips_of(project, compiled: dict) -> dict:
         if k in (project.data.get("toon_clip_off") or []):
             continue                # 🔎 its clip did not pass the check twice: the drawing stays
         p = clip_path(project.dir, k)
+        if not clip_fresh(project.dir, k):
+            continue                # (drawn again since its clip was made: the new drawing shows)
         if p.is_file() and not float(lens.get(k) or 0) > 0.5:       # (a clip made before its length was written down)
             secs = _probe_seconds(p)
             if secs > 0.5:
@@ -596,7 +622,7 @@ def anim_state(project, compiled: dict) -> dict:
     shots = {s["key"]: s for s in shots_of(compiled)}
     have = clips_of(project, compiled)
     spoken = {k for k, s in shots.items() if s.get("talk") and k in (project.data.get("toon_mouths") or {})}
-    made_files = {k for k in shots if clip_path(project.dir, k).is_file()} | spoken
+    made_files = {k for k in shots if clip_fresh(project.dir, k)} | spoken
     can = [s for k, s in shots.items() if k not in made_files and path_of(project.dir, k).is_file()]
     secs = sum(clip_seconds(s) for s in can)
     errors = {k: v for k, v in (project.data.get("toon_anim_errors") or {}).items() if k in shots and k not in made_files}
@@ -696,7 +722,7 @@ def animate(project, compiled: dict, *, slides: Optional[list] = None, again: bo
             continue                # (a spoken line: no clip, the app moves the mouth)
         if only_people and s.get("shot") == "insert":
             continue
-        if path_of(project.dir, s["key"]).is_file() and (again or not clip_path(project.dir, s["key"]).is_file()):
+        if path_of(project.dir, s["key"]).is_file() and (again or not clip_fresh(project.dir, s["key"])):
             todo.append(s)
     if not todo:
         return {"made": 0, "failed": 0}

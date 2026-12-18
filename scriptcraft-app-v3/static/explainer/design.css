@@ -363,3 +363,56 @@ section.toon-drawn-full > .scene { display: none; }
 .host-bubble.right { border-radius: 40px 40px 10px 40px; transform-origin: 100% 100%; }
 .host-bubble .hw { margin-right: 0.22em; }
 .host-bubble .hw.key { color: #ffd166; }
+
+/* ✂️ Cut-out board (explainer_edit.py; user, 2026-12-18: "look more like it's custom edited"): a desk with paper
+   cut-outs on it at small angles. The desk is flat paper with a faint grid (hard lines, nothing that bands);
+   every cut-out has a paper edge and a hard shadow. Dark paper in the deck's navy by default, so a board sits
+   beside the slides and scenes with no jump; html.board-light is white paper with dark ink. */
+section.slide.style-board::before { content: ""; position: absolute; inset: 0; background-color: #0c1322;
+    background-image: linear-gradient(rgba(255, 255, 255, 0.04) 2px, transparent 2px), linear-gradient(90deg, rgba(255, 255, 255, 0.04) 2px, transparent 2px);
+    background-size: 80px 80px; background-position: 20px 20px; }
+section.slide.style-board[data-host]::before { display: none; }
+section.slide.style-board > * { z-index: 1; }
+section.slide.style-board > svg.chalk-ink, section.slide.style-board > .chalk, section.slide.style-board > .chalk-ring { z-index: 6; }
+.style-board .cut { position: absolute; box-sizing: border-box; border-radius: 22px; background: #18233b; color: var(--text);
+    border: 2px solid rgba(255, 255, 255, 0.2); box-shadow: 12px 14px 0 rgba(0, 0, 0, 0.42); padding: 34px 40px; overflow: hidden; }
+.style-board .cut.note .kicker { margin-bottom: 14px; }
+.style-board .cut.note .h3 { font-size: 52px; line-height: 1.14; }
+.style-board .cut.note.gold { background: var(--gold); color: #131a29; border-color: rgba(0, 0, 0, 0.25); }
+.style-board .cut.note.gold .kicker { color: #131a29; opacity: 0.7; }
+.style-board .cut.figure { display: flex; flex-direction: column; justify-content: center; gap: 10px; }
+.style-board .cut.figure .huge { font-size: 170px; }
+.style-board .cut.logo-tile { padding: 0; border: 0; border-radius: 34px; background: #1f2c48; }
+.style-board .cut.logo-tile > .logo { position: absolute; left: 13%; top: 15%; width: 74%; height: 70%; max-width: none; object-fit: contain; }
+.style-board .cut.photo { padding: 0; border: 14px solid #f4f5f7; border-radius: 10px; background: #1a2232; }
+.style-board .cut.photo > .photo-spot { position: absolute; inset: 0; border: 0; border-radius: 0; box-shadow: none; }
+.style-board .cut.photo > .photo-spot > .photo-fill { border-radius: 0; }
+.style-board .cut.footage { padding: 0; border: 14px solid #f4f5f7; border-radius: 30px; background: #111a2c; }
+body.mode-preview .style-board .cut.footage::after { content: "Footage \00b7 " attr(data-broll); position: absolute; left: 22px; right: 22px; bottom: 18px; color: var(--muted);
+    font-size: 22px; line-height: 1.25; max-height: 5em; overflow: hidden; }
+.style-board .cut.footage::before { content: ""; position: absolute; left: 50%; top: 42%; width: 0; height: 0; margin: -34px 0 0 -22px;
+    border-left: 56px solid rgba(255, 255, 255, 0.22); border-top: 34px solid transparent; border-bottom: 34px solid transparent; }
+/* Chalk notes: hand lettering (Kalam), and the arrow the page draws from the note to its point. */
+.chalk { position: absolute; font-family: Kalam, "Marker Felt", "Chalkboard SE", cursive; font-weight: 700; font-size: 66px; line-height: 1.05;
+    color: #f4f5f7; white-space: nowrap; letter-spacing: 0.01em; z-index: 3; }
+.chalk.small { font-size: 46px; }
+.chalk.gold { color: var(--gold); }
+.chalk-ring { position: absolute; z-index: 3; }
+svg.chalk-ink { position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; z-index: 3; }
+svg.chalk-ink path { fill: none; stroke: #f4f5f7; stroke-width: 7; stroke-linecap: round; stroke-linejoin: round; visibility: hidden; }
+.chalk.gold ~ svg.chalk-ink path { stroke: #f4f5f7; }
+/* A person in their surroundings: the photo fills the frame, black and white with print dots, the person in colour. */
+.photo-spot.env { position: absolute; inset: 0; border: 0; border-radius: 0; box-shadow: none; background: #0c1322; overflow: hidden; z-index: 0; }
+.photo-spot.env > .photo-fill { border-radius: 0; }
+.photo-spot.env.has-env > .photo-fill { display: none; }
+.photo-spot.env > img.env-back, .photo-spot.env > img.env-person { position: absolute; left: 0; top: 0; width: 100%; height: 100%; object-fit: cover; }
+body.mode-preview .photo-spot.env::after { bottom: 40px; }
+html.board-light section.slide.style-board::before { background-color: #e9ebee;
+    background-image: linear-gradient(rgba(12, 19, 34, 0.07) 2px, transparent 2px), linear-gradient(90deg, rgba(12, 19, 34, 0.07) 2px, transparent 2px); }
+html.board-light .style-board .cut { background: #ffffff; color: #141b2b; border-color: rgba(12, 19, 34, 0.16); box-shadow: 12px 14px 0 rgba(12, 19, 34, 0.2); }
+html.board-light .style-board .cut .lead, html.board-light .style-board .cut .muted { color: #55607a; }
+html.board-light .style-board .cut.photo, html.board-light .style-board .cut.footage { border-color: #ffffff; }
+html.board-light .style-board > .chalk, html.board-light .style-board > .chalk-ring { color: #141b2b; }
+html.board-light .style-board > svg.chalk-ink path, html.board-light .style-board > .chalk-ring svg.chalk-ink path { stroke: #141b2b; }
+html.board-light .style-board.on-photo > .chalk, html.board-light .style-board.on-photo > .chalk-ring { color: #f4f5f7; }
+html.board-light .style-board.on-photo > svg.chalk-ink path, html.board-light .style-board.on-photo > .chalk-ring svg.chalk-ink path { stroke: #f4f5f7; }

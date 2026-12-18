@@ -1160,9 +1160,19 @@ def _parse_syndication(code: int, body: str) -> dict:
     user = data.get("user") if isinstance(data.get("user"), dict) else {}
     handle = str(user.get("screen_name") or "")[:15]
     name = _plain_post(user.get("name") or "")[:80] or handle or "Post"
+    def count(key):
+        try:
+            return max(0, int(data.get(key) or 0))
+        except (TypeError, ValueError):
+            return 0
+    avatar = str(user.get("profile_image_url_https") or "").replace("_normal.", "_200x200.")
     return {"ok": True, "post": {
         "text": text, "name": name, "handle": handle,
         "created": _short_date(str(data.get("created_at") or "")),
+        "created_at": str(data.get("created_at") or "")[:40],
+        "verified": bool(user.get("is_blue_verified") or user.get("verified")),
+        "avatar": avatar if avatar.startswith("https://pbs.twimg.com/") else "",
+        "likes": count("favorite_count"), "replies": count("conversation_count"),
     }}
 
 
@@ -1234,12 +1244,16 @@ def _http_get(url: str, timeout: float = 12.0) -> tuple:
 
 def _load_font(size: int, bold: bool = False):
     from PIL import ImageFont
-    names = ("DejaVuSans-Bold.ttf", "DejaVuSans.ttf") if bold else ("DejaVuSans.ttf",)
+    names = (("Inter-Bold.ttf", "Arial Bold.ttf", "DejaVuSans-Bold.ttf", "LiberationSans-Bold.ttf", "DejaVuSans.ttf") if bold
+             else ("Inter-Regular.ttf", "Arial.ttf", "DejaVuSans.ttf", "LiberationSans-Regular.ttf"))
     roots = (
+        "/usr/share/fonts/truetype/inter",
         "/usr/share/fonts/truetype/dejavu",
         "/usr/share/fonts/truetype/liberation",
         "/usr/share/fonts/truetype/freefont",
         "/Library/Fonts",
+        "/System/Library/Fonts/Supplemental",
+        str(Path.home() / "Library" / "Fonts"),
     )
     for root in roots:
         for name in names:
@@ -1284,77 +1298,263 @@ def _wrap_text(text: str, font, width: float, limit: int = 8) -> list:
     return lines
 
 
-def render_proof_card(post: dict, dest: Path) -> dict:
-    """Draw the post as a flat card. Line boxes are the highlight targets.
+POST_BG = (0, 0, 0)                 # the field a post lies on (X's own dark page)
+POST_CARD = (21, 32, 43)            # X's dark card
+POST_EDGE = (56, 68, 77)
+POST_INK = (247, 249, 249)
+POST_MUTED = (139, 152, 165)
+POST_BLUE = (29, 155, 240)
+POST_W = 1200                       # the drawn card's width, in pixels (the embed's screenshot is as wide)
+POST_TAIL = 250                     # the grey stand-in for the next reply under a post, fading out
+EMBED_SCALE = 2
+
+
+def _count(n) -> str:
+    try:
+        n = int(n or 0)
+    except (TypeError, ValueError):
+        return ""
+    if n >= 1_000_000:
+        return f"{n / 1_000_000:.1f}M".replace(".0M", "M")
+    if n >= 1_000:
+        return f"{n / 1_000:.1f}K".replace(".0K", "K")
+    return str(n) if n else ""
+
+
+def _post_when(post: dict) -> str:
+    """"2:50 PM · Mar 21, 2006" from the post's own time (UTC), or the short date."""
+    raw = str(post.get("created_at") or "")
+    try:
+        import datetime
+        d = datetime.datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        hour = d.hour % 12 or 12
+        return f"{hour}:{d.minute:02d} {'AM' if d.hour < 12 else 'PM'} · {d.strftime('%b')} {d.day}, {d.year}"
+    except (ValueError, TypeError):
+        return str(post.get("created") or "")[:40]
+
+
+def _avatar_image(raw: Optional[bytes], size: int):
+    """The post's avatar as a circle, or None."""
+    if not raw:
+        return None
+    try:
+        from PIL import Image, ImageDraw
+        im = Image.open(io.BytesIO(raw)).convert("RGB").resize((size, size), Image.LANCZOS)
+        mask = Image.new("L", (size * 2, size * 2), 0)
+        ImageDraw.Draw(mask).ellipse((0, 0, size * 2 - 1, size * 2 - 1), fill=255)
+        im.putalpha(mask.resize((size, size), Image.LANCZOS))
+        return im
+    except Exception:
+        return None
+
+
+def post_tail(image):
+    """The picture with the next reply under it as a grey stand-in that fades to the field (the creator's
+    reference, 2026-12-18: a post on black, what follows it fading out). No name and no words: bars only."""
+    import random
+    from PIL import Image, ImageDraw
+    w, h = image.size
+    k = w / 1200.0
+    tail = int(POST_TAIL * k)
+    out = Image.new("RGB", (w, h + tail), POST_BG)
+    out.paste(image.convert("RGB"), (0, 0))
+    part = Image.new("RGB", (w, tail), POST_BG)
+    d = ImageDraw.Draw(part)
+    x0, y0 = int(34 * k), int(40 * k)
+    d.ellipse((x0, y0, x0 + int(88 * k), y0 + int(88 * k)), fill=(38, 48, 60))
+    bx = x0 + int(112 * k)
+    for i, (bw, bh) in enumerate(((300, 24), (880, 22), (760, 22), (540, 22))):
+        y = y0 + int((6 + i * 44) * k)
+        d.rounded_rectangle((bx, y, bx + int(bw * k), y + int(bh * k)), radius=int(10 * k), fill=(38, 48, 60) if i else (52, 64, 78))
+    # Fades out row by row, with a little noise so the dark fade does not band after YouTube re-encodes.
+    rnd = random.Random(7)
+    px = part.load()
+    for y in range(tail):
+        f = max(0.0, 1.0 - y / (tail * 0.82)) ** 1.6
+        for x in range(0, w):
+            r, g, b = px[x, y]
+            if r or g or b:
+                n = rnd.randint(-2, 2)
+                px[x, y] = (max(0, int(r * f) + n), max(0, int(g * f) + n), max(0, int(b * f) + n))
+    out.paste(part, (0, h))
+    return out
+
+
+def render_proof_card(post: dict, dest: Path, avatar: Optional[bytes] = None) -> dict:
+    """Draw the post the way X shows it in the dark: avatar, name, the verified mark, handle, the words, the
+    time and date, and the row of actions. Line boxes are the highlight targets.
 
     The stroke is not painted into the picture. The article runtime draws it
     when the narration reaches the key phrase, the same way an article line is underlined.
     """
     from PIL import Image, ImageDraw
     text = (post.get("text") or "").strip()
-    if len(text) > 420:
-        text = text[:420].rsplit(" ", 1)[0] + "…"
-    name = (post.get("name") or "Post")[:60]
+    if len(text) > 560:
+        text = text[:560].rsplit(" ", 1)[0] + "…"
+    name = (post.get("name") or "Post")[:50]
     handle = (post.get("handle") or "")[:15]
-    when = (post.get("created") or "")[:40]
-    font_name = _load_font(28, bold=True)
-    font_handle = _load_font(22, bold=False)
-    font_body = _load_font(32, bold=False)
-    font_foot = _load_font(20, bold=False)
-    font_initial = _load_font(22, bold=True)
-    width, margin, pad = 1100, 36, 32
-    inner_w = width - margin * 2
-    text_w = inner_w - pad * 2
-    body_lines = _wrap_text(text, font_body, text_w) or [text[:80]]
-    line_h, header_h, foot_h = 48, 96, 52
-    panel_h = pad + header_h + line_h * len(body_lines) + foot_h + pad
-    height = margin * 2 + panel_h
-    bg, panel, edge = (12, 16, 24), (22, 29, 41), (42, 52, 70)
-    ink, muted, gold = (242, 244, 248), (138, 148, 166), (245, 184, 61)
-    image = Image.new("RGB", (width, height), bg)
+    font_name = _load_font(40, bold=True)
+    font_handle = _load_font(36, bold=False)
+    font_body = _load_font(50, bold=False)
+    font_foot = _load_font(34, bold=False)
+    font_act = _load_font(32, bold=True)
+    font_initial = _load_font(46, bold=True)
+    width, pad = POST_W, 38
+    text_w = width - pad * 2
+    body_lines = _wrap_text(text, font_body, text_w, limit=12) or [text[:80]]
+    line_h, header_h, foot_h, act_h = 70, 140, 76, 104
+    height = pad + header_h + line_h * len(body_lines) + foot_h + act_h + pad // 2
+    image = Image.new("RGB", (width, height), POST_BG)
     draw = ImageDraw.Draw(image)
-    px, py = margin, margin
-    try:
-        draw.rounded_rectangle((px, py, px + inner_w - 1, py + panel_h - 1), radius=22,
-                               fill=panel, outline=edge, width=2)
-    except Exception:
-        draw.rectangle((px, py, px + inner_w - 1, py + panel_h - 1), fill=panel, outline=edge, width=2)
-    draw.rectangle((px, py, px + inner_w - 1, py + 8), fill=gold)
-    ax, ay, ar = px + pad, py + 28, 26
-    draw.ellipse((ax, ay, ax + ar * 2, ay + ar * 2), fill=(26, 34, 50), outline=gold, width=2)
-    initial = next((ch.upper() for ch in name if ch.isalpha()), "X")
-    ib = draw.textbbox((0, 0), initial, font=font_initial)
-    draw.text((ax + ar - (ib[2] - ib[0]) / 2, ay + ar - (ib[3] - ib[1]) / 2 - 2),
-              initial, fill=gold, font=font_initial)
-    draw.text((ax + ar * 2 + 16, ay + 2), name, fill=ink, font=font_name)
-    draw.text((ax + ar * 2 + 16, ay + 38), ("@" + handle) if handle else "Post on X",
-              fill=muted, font=font_handle)
+    draw.rounded_rectangle((1, 1, width - 2, height - 2), radius=26, fill=POST_CARD, outline=POST_EDGE, width=2)
+    ax, ay, ad = pad, pad, 100
+    face = _avatar_image(avatar, ad)
+    if face is not None:
+        image.paste(face, (ax, ay), face)
+    else:
+        draw.ellipse((ax, ay, ax + ad, ay + ad), fill=(52, 64, 78))
+        initial = next((ch.upper() for ch in name if ch.isalnum()), "X")
+        ib = draw.textbbox((0, 0), initial, font=font_initial)
+        draw.text((ax + ad / 2 - (ib[2] - ib[0]) / 2 - ib[0], ay + ad / 2 - (ib[3] - ib[1]) / 2 - ib[1]),
+                  initial, fill=POST_INK, font=font_initial)
+    nx = ax + ad + 16
+    draw.text((nx, ay + 4), name, fill=POST_INK, font=font_name)
+    if post.get("verified"):
+        vx = nx + int(_text_width(font_name, name)) + 12
+        vy = ay + 10
+        draw.ellipse((vx, vy, vx + 36, vy + 36), fill=POST_BLUE)
+        draw.line((vx + 9, vy + 19, vx + 16, vy + 26, vx + 27, vy + 11), fill=(255, 255, 255), width=5, joint="curve")
+    draw.text((nx, ay + 52), ("@" + handle) if handle else "Post on X", fill=POST_MUTED, font=font_handle)
+    # The X mark, top right: two crossed strokes.
+    xx, xy = width - pad - 44, pad + 6
+    draw.line((xx, xy, xx + 40, xy + 44), fill=POST_INK, width=7)
+    draw.line((xx + 40, xy, xx, xy + 44), fill=POST_INK, width=3)
     lines = []
-    y = py + pad + header_h
+    y = pad + header_h
     for i, line in enumerate(body_lines):
-        origin = (px + pad, y)
-        draw.text(origin, line, fill=ink, font=font_body)
+        origin = (pad, y)
+        draw.text(origin, line, fill=POST_INK, font=font_body)
         box = draw.textbbox(origin, line, font=font_body)
-        lines.append({
-            "id": f"l{i}", "text": line,
-            "x": round(max(0.0, box[0] / width), 4),
-            "y": round(max(0.0, box[1] / height), 4),
-            "w": round(min(1.0, max(0.01, (box[2] - box[0]) / width)), 4),
-            "h": round(min(1.0, max(0.01, (box[3] - box[1]) / height)), 4),
-        })
+        lines.append({"id": f"l{i}", "text": line, "box": [box[0], box[1], box[2] - box[0], box[3] - box[1]]})
         y += line_h
-    foot = " · ".join(part for part in ("Post on X", when) if part)
-    draw.text((px + pad, py + panel_h - pad - 22), foot, fill=muted, font=font_foot)
+    when = _post_when(post)
+    draw.text((pad, y + 10), when or "Post on X", fill=POST_MUTED, font=font_foot)
+    ry = y + foot_h
+    draw.line((pad, ry, width - pad, ry), fill=POST_EDGE, width=2)
+    # The row of actions: a heart with the likes, a bubble with the replies, a link.
+    cy = ry + act_h // 2
+    hx = pad + 4
+    draw.ellipse((hx, cy - 16, hx + 20, cy + 4), fill=(249, 24, 128))
+    draw.ellipse((hx + 16, cy - 16, hx + 36, cy + 4), fill=(249, 24, 128))
+    draw.polygon(((hx + 1, cy - 2), (hx + 35, cy - 2), (hx + 18, cy + 18)), fill=(249, 24, 128))
+    likes = _count(post.get("likes"))
+    draw.text((hx + 52, cy - 20), likes or "Like", fill=POST_MUTED, font=font_act)
+    bx = hx + 52 + int(_text_width(font_act, likes or "Like")) + 60
+    draw.rounded_rectangle((bx, cy - 17, bx + 38, cy + 11), radius=14, fill=POST_BLUE)
+    draw.polygon(((bx + 6, cy + 6), (bx + 4, cy + 20), (bx + 18, cy + 9)), fill=POST_BLUE)
+    replies = _count(post.get("replies"))
+    draw.text((bx + 54, cy - 20), (replies + " replies") if replies else "Reply", fill=POST_MUTED, font=font_act)
+    final = post_tail(image)
+    fw, fh = final.size
+    for ln in lines:
+        x, yy, w, h = ln.pop("box")
+        ln.update(x=round(max(0.0, x / fw), 4), y=round(max(0.0, yy / fh), 4),
+                  w=round(min(1.0, max(0.01, w / fw)), 4), h=round(min(1.0, max(0.01, h / fh)), 4))
     dest.parent.mkdir(parents=True, exist_ok=True)
-    image.save(dest, "PNG")
-    return {"width": width, "height": height, "lines": lines, "text": text}
+    final.save(dest, "PNG")
+    return {"width": fw, "height": fh, "lines": lines, "text": text, "shot": "card"}
 
 
-def _capture_status(url: str, dest: Path, fetch=None) -> dict:
-    """Read one public post and draw its card. A deleted, private or limited post does not fall through to a screenshot."""
+def embed_url(status_id: str) -> str:
+    """X's own public embed page for one post, dark. It needs no sign-in: it is the page X gives every site
+    that embeds a post."""
+    return f"https://platform.twitter.com/embed/Tweet.html?id={status_id}&theme=dark&dnt=true&hideThread=true&lang=en"
+
+
+def _embed_shot(chrome: str, status_id: str, dest: Path) -> bool:
+    """One headless Chrome screenshot of the embed page. True when a picture was written."""
+    flags = [chrome, "--headless=new", "--disable-gpu", "--no-sandbox", "--disable-dev-shm-usage", "--hide-scrollbars",
+             "--virtual-time-budget=9000", f"--force-device-scale-factor={EMBED_SCALE}",
+             "--default-background-color=000000ff", "--window-size=600,2400", f"--screenshot={dest}"]
+    try:
+        subprocess.run(flags + [embed_url(status_id)], capture_output=True, text=True, timeout=30, cwd=str(dest.parent))
+    except (subprocess.TimeoutExpired, OSError):
+        return False
+    return dest.is_file() and dest.stat().st_size > 800
+
+
+def _trim_post(path: Path) -> Optional[tuple]:
+    """Cut the screenshot to the post's own card. (width, height), or None when the page showed no card
+    (X did not serve the post there: the drawn card is used, and nothing is worked around)."""
+    from PIL import Image
+    im = Image.open(path).convert("RGB")
+    box = im.point(lambda v: 255 if v > 10 else 0).getbbox()
+    if not box:
+        return None
+    w, h = box[2] - box[0], box[3] - box[1]
+    if w < 500 or h < 200 or h > im.size[1] - 8:          # no card, or one that runs off the page
+        return None
+    im = im.crop(box)
+    if im.size[0] != POST_W:
+        im = im.resize((POST_W, max(2, round(im.size[1] * POST_W / im.size[0]))), Image.LANCZOS)
+    im.save(path, "PNG")
+    return im.size
+
+
+def post_lines(found: list, text: str) -> list:
+    """Of the lines read off a post's screenshot, the ones that are the post's own words (not the name, the
+    date or the buttons), in order."""
+    want = set(tokens(text))
+    out = []
+    for ln in found or []:
+        got = tokens(ln.get("text") or "")
+        if len(got) >= 2 and sum(1 for g in got if g in want) / len(got) >= 0.7:
+            out.append(ln)
+    return out
+
+
+def capture_post_shot(post: dict, dest: Path, shooter=None, reader=None) -> Optional[dict]:
+    """A real screenshot of the post from X's public embed page, cut to its card, with the next reply's
+    stand-in under it. None when Chrome is missing, X shows no card there, or the words on the picture are
+    not this post's (then the drawn card is used). `shooter(status_id, dest) -> bool` and
+    `reader(path) -> {"lines": [...]}` are for tests."""
+    from PIL import Image
+    if shooter is None:
+        chrome = _chrome_bin()
+        if not chrome:
+            return None
+        shooter = lambda sid, out: _embed_shot(chrome, sid, out)            # noqa: E731
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        if not shooter(str(post.get("id") or ""), dest) or not _trim_post(dest):
+            dest.unlink(missing_ok=True)
+            return None
+        read = (reader or ocr_image)(dest)
+        lines = post_lines(read.get("lines") or [], post.get("text") or "")
+        # The picture must be this post: when the words can be read, most of the post's are on it.
+        seen = set(tokens(" ".join(ln.get("text") or "" for ln in read.get("lines") or [])))
+        want = tokens(re.sub(r"(?:https?://|pic\.twitter\.com/|t\.co/)\S+", " ", post.get("text") or ""))
+        if read.get("lines") and want and sum(1 for w in want if w in seen) / len(want) < 0.5:
+            dest.unlink(missing_ok=True)
+            return None
+        card = Image.open(dest).convert("RGB")
+        final = post_tail(card)
+        k = card.size[1] / final.size[1]
+        final.save(dest, "PNG")
+        fixed = [{**ln, "y": round(float(ln.get("y") or 0) * k, 4), "h": round(float(ln.get("h") or 0) * k, 4)} for ln in lines]
+        return {"width": final.size[0], "height": final.size[1], "lines": fixed, "text": post.get("text") or "", "shot": "embed"}
+    except Exception:
+        dest.unlink(missing_ok=True)
+        return None
+
+
+def _capture_status(url: str, dest: Path, fetch=None, shooter=None, reader=None) -> dict:
+    """Read one public post and make its picture: a screenshot of X's public embed of it, or the drawn card.
+    A deleted, private or limited post does not fall through to a screenshot."""
     status = parse_status_url(url)
     if not status:
         return {"ok": False, "error": _X_NOT_POST, "kind": "x", "reason": "not-post"}
+    live = fetch is None                       # (a test passes its own fetch: then nothing touches the network)
     fetch = fetch or _http_get
     endpoints = (
         (_syndication_url(status["id"]), "syndication"),
@@ -1378,16 +1578,35 @@ def _capture_status(url: str, dest: Path, fetch=None) -> dict:
                 post["handle"] = status.get("user") or ""
             break
         last = parsed
-        if parsed.get("authoritative"):
+        # (X's syndication host turns some clients away with a bare 401/403: that says nothing about the
+        # post, so the public oEmbed endpoint is still asked; a tombstone in a 200 reply is the post's own state)
+        refused = kind == "syndication" and code in (401, 403)
+        if parsed.get("authoritative") and not refused:
             break
     if not post:
         return {"ok": False, "error": last.get("error") or _X_EMPTY, "kind": "x", "reason": last.get("reason") or "empty"}
-    try:
-        drawn = render_proof_card(post, dest)
-    except Exception:
-        dest.unlink(missing_ok=True)
-        return {"ok": False, "error": _X_DRAW, "kind": "x", "reason": "draw"}
+    drawn = capture_post_shot(post, dest, shooter, reader) if (live or shooter) else None
+    if not drawn:
+        try:
+            drawn = render_proof_card(post, dest, _http_bytes(post.get("avatar") or "") if live else None)
+        except Exception:
+            dest.unlink(missing_ok=True)
+            return {"ok": False, "error": _X_DRAW, "kind": "x", "reason": "draw"}
     return {"ok": True, "kind": "x", "post": post, **drawn}
+
+
+def _http_bytes(url: str, limit: int = 400_000) -> Optional[bytes]:
+    """A small public picture (the post's avatar, from X's own picture host). None when it cannot be had."""
+    if not url.startswith("https://pbs.twimg.com/"):
+        return None
+    import urllib.request
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "ScriptCraftExplainer/1.0"})
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            raw = resp.read(limit + 1)
+        return raw if 0 < len(raw) <= limit else None
+    except Exception:
+        return None
 
 
 def _proof_label(post: dict) -> str:
@@ -1509,7 +1728,7 @@ def _chrome_bin() -> str:
     return hit[0] if hit else ""
 
 
-def capture_url(url: str, dest: Path, *, fetch=None) -> dict:
+def capture_url(url: str, dest: Path, *, fetch=None, shooter=None, reader=None) -> dict:
     """Save a picture for a public URL. Articles, quote slides and X posts share this.
 
     A status link is read from the public syndication and oEmbed endpoints
@@ -1524,7 +1743,7 @@ def capture_url(url: str, dest: Path, *, fetch=None) -> dict:
     if kind == "other":
         return {"ok": False, "error": _X_NOT_POST, "kind": "x", "reason": "not-post"}
     if kind == "status":
-        return _capture_status(url, Path(dest), fetch=fetch)
+        return _capture_status(url, Path(dest), fetch=fetch, shooter=shooter, reader=reader)
     dest = Path(dest)
     dest.parent.mkdir(parents=True, exist_ok=True)
     playwright_error = ""
@@ -1667,6 +1886,9 @@ def _record(project, *, aid: str, name: str, label: str, source: str, url: str, 
         item["key_phrase"] = phrase[:80]
     if post:
         item["post"] = _public_post(post)
+    # ✂️ How it shows (2026-12-18): a new post lies sharp on a black field; a new article page is shown as
+    # excerpt strips cut out of it over the blurred page. One saved before has no style: the sheet, as it was.
+    item["style"] = "post" if source == "x" else "clips"
     items = _items(project)
     items.append(item)
     _save_items(project, items)
@@ -1766,6 +1988,182 @@ def assign_article(project, aid: str, slide: str, slides: Optional[list] = None)
         items[index]["chosen"] = suggest_lines(items[index].get("lines") or [], spoken)
     _save_items(project, items)
     return items[index]
+
+
+STYLES = ("sheet", "clips", "post")
+STYLE_LABELS = {"sheet": "Whole page with highlighter", "clips": "Excerpts cut out of the page", "post": "Post on black"}
+STRIP_MAX = 3               # excerpt strips on screen for one article
+STRIP_CONTEXT = 2           # lines of the same paragraph kept above and below the chosen ones
+STRIP_LINES = 7             # a strip is at most this many lines tall
+BACK_W = 960                # the blurred page behind the strips is kept this wide
+
+
+def style_of(item: Optional[dict]) -> str:
+    """sheet (the whole page, tilted in, highlighter strokes: every article saved before 2026-12-18),
+    clips (excerpt strips cut out of the page, over the page blurred and dark) or post (the picture sharp
+    in the middle of a black field)."""
+    style = (item or {}).get("style") or "sheet"
+    return style if style in STYLES else "sheet"
+
+
+def set_article_style(project, aid: str, style: str) -> dict:
+    if style not in STYLES:
+        raise ArticleError("Pick how the article shows: the whole page, excerpts, or a post on black.")
+    items, index = _find(project, aid)
+    items[index]["style"] = style
+    _save_items(project, items)
+    return items[index]
+
+
+def _paragraphs(lines: list) -> list:
+    """The page's lines in reading order, grouped where one follows the other closely in the same column."""
+    rows = sorted((ln for ln in lines or [] if float(ln.get("h") or 0) > 0),
+                  key=lambda ln: (float(ln.get("y") or 0), float(ln.get("x") or 0)))
+    if not rows:
+        return []
+    hs = sorted(float(ln["h"]) for ln in rows)
+    lh = hs[len(hs) // 2]
+    groups = []
+    for ln in rows:
+        x0, x1, y0 = float(ln["x"]), float(ln["x"]) + float(ln["w"]), float(ln["y"])
+        home = None
+        for g in reversed(groups):
+            last = g[-1]
+            lx0, lx1 = float(last["x"]), float(last["x"]) + float(last["w"])
+            gap = y0 - (float(last["y"]) + float(last["h"]))
+            over = min(x1, lx1) - max(x0, lx0)
+            if -0.5 * lh <= gap <= 1.1 * lh and over > 0.3 * min(x1 - x0, lx1 - lx0):
+                home = g
+                break
+        if home is None:
+            groups.append([ln])
+        else:
+            home.append(ln)
+    return groups
+
+
+def clip_strips(lines: list, cues: list) -> list:
+    """✂️ The excerpt strips of a page: [{x, y, w, h (of the picture, 0..1), t, lines: [cue...], ctx: [{x,y,w,h}]}].
+    Chosen lines that follow each other in a paragraph share a strip; a few lines of the paragraph around them
+    come along so the strip reads as a passage (they are greyed while the chosen ones are lit). At most
+    STRIP_MAX strips, in the order they are spoken."""
+    cue_of = {c.get("id"): c for c in cues or []}
+    if not cue_of:
+        return []
+    strips = []
+    for para in _paragraphs(lines):
+        hits = [i for i, ln in enumerate(para) if ln.get("id") in cue_of]
+        if not hits:
+            continue
+        # runs of chosen lines no more than one line apart
+        runs, cur = [], [hits[0]]
+        for i in hits[1:]:
+            if i - cur[-1] <= 2:
+                cur.append(i)
+            else:
+                runs.append(cur)
+                cur = [i]
+        runs.append(cur)
+        for run in runs:
+            a, b = run[0], run[-1]
+            room = max(0, STRIP_LINES - (b - a + 1))
+            a = max(0, a - min(STRIP_CONTEXT, room // 2))
+            b = min(len(para) - 1, b + min(STRIP_CONTEXT, room - (run[0] - a)))
+            part = para[a:b + 1]
+            lh = sorted(float(ln["h"]) for ln in part)[len(part) // 2]
+            x0 = min(float(ln["x"]) for ln in para)
+            x1 = max(float(ln["x"]) + float(ln["w"]) for ln in para)
+            y0 = min(float(ln["y"]) for ln in part)
+            y1 = max(float(ln["y"]) + float(ln["h"]) for ln in part)
+            px, py = 0.022, lh * 0.75
+            box = [max(0.0, x0 - px), max(0.0, y0 - py), min(1.0, x1 + px), min(1.0, y1 + py)]
+            mine = [cue_of[ln["id"]] for ln in part if ln.get("id") in cue_of]
+            strips.append({"x": round(box[0], 4), "y": round(box[1], 4), "w": round(box[2] - box[0], 4),
+                           "h": round(box[3] - box[1], 4), "t": min(float(c.get("t") or 0) for c in mine),
+                           "lines": mine,
+                           "ctx": [{k: float(ln.get(k) or 0) for k in ("x", "y", "w", "h")} for ln in part
+                                   if ln.get("id") not in cue_of]})
+    strips.sort(key=lambda sp: (sp["t"], sp["y"]))
+    return strips[:STRIP_MAX]
+
+
+def _strip_tone(image, strip: dict) -> str:
+    """The paper colour of a strip (its most common colour), as #rrggbb: context lines are veiled with it."""
+    w, h = image.size
+    box = (int(strip["x"] * w), int(strip["y"] * h), max(int(strip["x"] * w) + 2, int((strip["x"] + strip["w"]) * w)),
+           max(int(strip["y"] * h) + 2, int((strip["y"] + strip["h"]) * h)))
+    small = image.crop(box).convert("RGB").resize((48, 24)).quantize(8).convert("RGB")
+    colours = small.getcolors(48 * 24) or [(1, (255, 255, 255))]
+    r, g, b = max(colours)[1]
+    return f"#{r:02x}{g:02x}{b:02x}"
+
+
+def blurred_back(path: Path) -> str:
+    """The page behind its excerpts: small, blurred, dark, with a little noise so the soft picture does not
+    band after YouTube re-encodes. A data URI (kept beside the page as <name>.back.jpg)."""
+    import random
+    from PIL import Image, ImageFilter
+    out = path.with_suffix(".back.jpg")
+    if not out.is_file() or out.stat().st_mtime < path.stat().st_mtime:
+        im = Image.open(path).convert("RGB")
+        im = im.resize((BACK_W, max(2, round(im.size[1] * BACK_W / im.size[0]))), Image.LANCZOS)
+        im = im.filter(ImageFilter.GaussianBlur(7))
+        im = Image.blend(im, Image.new("RGB", im.size, (7, 10, 16)), 0.80)
+        rnd = random.Random(11)
+        noise = Image.frombytes("L", im.size, bytes(rnd.randint(0, 6) for _ in range(im.size[0] * im.size[1])))
+        from PIL import ImageChops
+        im = ImageChops.add(im, Image.merge("RGB", [noise, noise, noise]))
+        im.save(out, "JPEG", quality=82)
+    return _data_uri(out)
+
+
+def phrase_part(line: dict, phrase: str) -> dict:
+    """The line with its box narrowed to the words of `phrase` on it (by their place in the line's text), so a
+    post's highlighter marks the cited words and not the whole line. The line as it is when they are not found."""
+    text = line.get("text") or ""
+    spans = [(m.group(0).lower(), m.start(), m.end()) for m in _TOKEN_RE.finditer(text.lower())]
+    want = tokens(phrase)
+    best = None
+    for i in range(len(spans)):
+        for j in range(len(want)):
+            n = 0
+            while i + n < len(spans) and j + n < len(want) and spans[i + n][0] == want[j + n]:
+                n += 1
+            # the whole phrase, its start at the end of the line, or its end at the start of the line
+            whole = n == len(want)
+            head = j == 0 and i + n == len(spans)
+            tail = i == 0 and j + n == len(want)
+            if n and (whole or head or tail) and (best is None or n > best[0]):
+                best = (n, i)
+    if not best or not text:
+        return line
+    a, b = spans[best[1]][1], spans[best[1] + best[0] - 1][2]
+    x, w = float(line.get("x") or 0), float(line.get("w") or 0)
+    return {**line, "x": round(x + w * a / len(text), 4), "w": round(max(0.01, w * (b - a) / len(text)), 4)}
+
+
+def style_parts(item: dict, path: Path, cues: list) -> dict:
+    """What the page needs to draw an article in its style ({} for the sheet): {"style", "free", ...}."""
+    style = style_of(item)
+    if style == "post":
+        phrase = item.get("key_phrase") or ""
+        return {"style": "post", "free": True, "lines": [phrase_part(c, phrase) for c in cues]}
+    if style != "clips":
+        return {}
+    strips = clip_strips(item.get("lines") or [], cues)
+    if not strips:
+        return {}                                   # nothing chosen to cut out: the whole page, as before
+    try:
+        from PIL import Image
+        image = Image.open(path)
+        for sp in strips:
+            sp["bg"] = _strip_tone(image, sp)
+            r, g, b = (int(sp["bg"][i:i + 2], 16) for i in (1, 3, 5))
+            sp["dark"] = (r * 299 + g * 587 + b * 114) / 1000 < 110
+        back = blurred_back(path)
+    except Exception:
+        return {}
+    return {"style": "clips", "free": True, "strips": strips, "back": back}
 
 
 def set_article_spot(project, aid: str, spot: str) -> dict:
@@ -1871,6 +2269,7 @@ def public_articles(project, slides: Optional[list] = None) -> list:
             "suggested": suggest_lines(item.get("lines") or [], narration),
             "slide": slide, "spot": item.get("spot") or "",
             "place": item.get("place") or "", "key_phrase": item.get("key_phrase") or "",
+            "style": style_of(item),
         })
     return out
 
@@ -1961,6 +2360,8 @@ def article_runtime(project, slides: list, clock: Optional[dict] = None) -> list
             "lines": cues, "accent": ACCENT,
             # In a spot: [x, y, w, h] (whole, the slide stays beside it); None: the middle, over the slide.
             "spot": spot if box else "", "box": box,
+            # ✂️ In the middle of the frame (no spot): excerpt strips over the blurred page, or a post on black.
+            **({} if box else style_parts(item, path, cues)),
         })
     return out
 

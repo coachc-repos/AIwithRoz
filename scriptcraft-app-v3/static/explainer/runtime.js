@@ -59,7 +59,7 @@
         if (Array.isArray(my)) return my;
         if (my) return null;
         var sp = splitOf(id);
-        return sp && sp.place !== 'mockup' ? slidePaneOf(sp.place) : null;
+        return sp && sp.place !== 'mockup' && sp.place !== 'tile' ? slidePaneOf(sp.place) : null;
     };
     var LAYOUTS = HOST.layouts || {};
     // On top of everything: the corner window, and a presenter in a small or tall spot.
@@ -76,7 +76,7 @@
     var MOVES = CFG.moves !== false;
     var TR_IN = 0.85, TR_OUT = 0.5, STG = 0.075;
     var CAM = 1.6;         // camera move
-    var DEF = { rise: 0.6, words: 0.5, left: 0.6, right: 0.6, up: 0.6, down: 0.6, pop: 0.55, stamp: 0.35,
+    var DEF = { slap: 0.5, chalk: 1.3, rise: 0.6, words: 0.5, left: 0.6, right: 0.6, up: 0.6, down: 0.6, pop: 0.55, stamp: 0.35,
                 fade: 0.5, wipe: 0.8, 'wipe-up': 0.8, draw: 1.2, count: 1.2, zoom: 0, ring: 0.9, type: 0,
                 press: 0.32, glide: 0.7, shift: 0.8 };
     // A prompt typed into a chat window (data-anim="type", user 2026-11-28): letters
@@ -1902,6 +1902,47 @@
     // the frame is left as it is.
     var FIT = { x0: 120, y0: 110, x1: 1800, y1: 990, max: 1.7 };
     var FIT_SKIP = /^(style|script|title|defs|clippath|mask|symbol|pattern|filter|marker|metadata)$|gradient$/i;   // and the SVG gradients
+    // A slide that is only words sits in the middle of the frame (user, 2026-12-18: "make sure all scenes that have
+    // just words is centered", of a heading and a typed prompt in the top half with the bottom half empty). Only
+    // words: no drawing, icon, picture, photo, clip, presenter, scene, demo or board on it. Its content is moved
+    // as one piece (the CSS `translate` property, so each part's own animation still plays), by its layout boxes.
+    function centerWords(s) {
+        s.centered = true;
+        var el = s.el, kind = el.dataset.kind || 'slide';
+        if (['slide', 'asset', 'chapter'].indexOf(kind) < 0 || el.classList.contains('style-board') || el.getAttribute('data-host')) return;
+        if (SCENE3D[el.id] || CINEMA[el.id] || CLIP_BY_SLIDE[el.id] || SLIDE_SPOT[el.id] || SPOT_PIC[el.id] || s.fitBox) return;
+        if (el.querySelector('.scene, .camera, .photo-spot, .pic-spot, .quote-split, .toon-shot, .sub-card, .sc, .mockup, .skeleton, video, canvas, img:not(.logo), [data-ico]')) return;
+        for (var q = 0; q < SECS.length; q++) if (SECS[q].t0 < s.t1 && SECS[q].t1 > s.t0) return;
+        var svgs = el.querySelectorAll('svg');
+        for (var i = 0; i < svgs.length; i++) {
+            if (svgs[i].ownerSVGElement) continue;
+            var vb = svgs[i].viewBox && svgs[i].viewBox.baseVal;
+            if (Math.max(parseFloat(svgs[i].getAttribute('width')) || (vb && vb.width) || svgs[i].clientWidth || 0,
+                         parseFloat(svgs[i].getAttribute('height')) || (vb && vb.height) || svgs[i].clientHeight || 0) >= 110) return;
+        }
+        var b = [1e9, 1e9, -1e9, -1e9], all = el.querySelectorAll('*');
+        for (var j = 0; j < all.length; j++) {
+            var n = all[j], tag = n.tagName;
+            if (tag === 'STYLE' || n instanceof SVGElement || !n.offsetWidth || !n.offsetHeight) continue;
+            var words = false;
+            for (var c = n.firstChild; c; c = c.nextSibling) if (c.nodeType === 3 && c.nodeValue.trim()) { words = true; break; }
+            if (!words && !/\b(card|chatui|chip|badge|stat|logo|bar|overlay-card)\b/.test(n.getAttribute('class') || '')) continue;
+            var x = 0, y = 0, m = n;
+            while (m && m !== el) { x += m.offsetLeft; y += m.offsetTop; m = m.offsetParent; }
+            if (m !== el) continue;
+            b[0] = Math.min(b[0], x); b[1] = Math.min(b[1], y); b[2] = Math.max(b[2], x + n.offsetWidth); b[3] = Math.max(b[3], y + n.offsetHeight);
+        }
+        if (b[2] <= b[0] || b[3] <= b[1]) { s.centered = el.offsetWidth > 0; return; }        // (not laid out yet: looked at again)
+        var dx = 960 - (b[0] + b[2]) / 2, dy = 540 - (b[1] + b[3]) / 2;
+        // (it stays inside the frame's safe area, clear of the HUD)
+        dx = clamp(dx, 120 - b[0], 1800 - b[2]); dy = clamp(dy, 120 - b[1], 980 - b[3]);
+        if (b[2] - b[0] > 1680) dx = 0;
+        if (b[3] - b[1] > 860) dy = 0;
+        if (Math.abs(dx) < 12 && Math.abs(dy) < 12) return;
+        Array.prototype.forEach.call(el.children, function (k) {
+            if (k.tagName !== 'STYLE') k.style.translate = dx.toFixed(1) + 'px ' + dy.toFixed(1) + 'px';
+        });
+    }
     function refitWrap(s) {
         var el = s.el;
         if (el.getAttribute('data-refit') !== '1' || el.getAttribute('data-host')) return;
@@ -2202,6 +2243,15 @@
                 tf = 'translate(' + (it.move[0] * (1 - qg)).toFixed(2) + 'px,' + (it.move[1] * (1 - qg)).toFixed(2) + 'px)'; break; }
             case 'shift': { var qs = E.inout(r);
                 tf = qs > 0 ? 'translate(' + (it.move[0] * qs).toFixed(2) + 'px,' + (it.move[1] * qs).toFixed(2) + 'px)' : ''; break; }
+            // ✂️ A paper cut-out dropped onto the desk (cut-out boards): it comes down turned and large, and lands.
+            case 'slap': { var ps = 1 - Math.pow(1 - r, 3); o = clamp(r * 5, 0, 1);
+                tf = 'translateY(' + (-(1 - ps) * 90).toFixed(2) + 'px) scale(' + (1 + 0.34 * (1 - ps) - (r > 0.55 && r < 1 ? 0.025 * Math.sin((r - 0.55) / 0.45 * Math.PI) : 0)).toFixed(4)
+                    + ') rotate(' + (-(1 - ps) * 7).toFixed(2) + 'deg)'; break; }
+            // ✂️ A chalk note: the lettering is written on from the left, then its arrow is drawn (edit.js).
+            case 'chalk': o = t >= it.t ? 1 : 0;
+                if (!e.classList.contains('chalk-ring')) clip = r >= 0.5 ? 'none' : 'inset(-30% ' + ((1 - E.out(r / 0.5)) * 104).toFixed(2) + '% -30% -4%)';
+                if (e.__chalk) e.__chalk(e.classList.contains('chalk-ring') ? r : clamp((r - 0.42) / 0.58, 0, 1), t >= it.t);
+                break;
             case 'wipe': clip = r >= 1 ? 'none' : 'inset(-2% ' + ((1 - p) * 102).toFixed(2) + '% -2% -2%)'; break;
             case 'wipe-up': clip = r >= 1 ? 'none' : 'inset(' + ((1 - p) * 102).toFixed(2) + '% -2% -2% -2%)'; break;
             case 'draw':
@@ -3834,6 +3884,7 @@
             hookPrep(s);
             s.el.classList.add('on');
             if (s.fitBox && !s.fitDone) refitMeasure(s);
+            if (!s.centered) centerWords(s);
             if (!s.quoteDone) fitQuotes(s);
             var o = 1, ty = 0;
             var inFx = fx && (s === fx.inn || s === fx.out);
@@ -3874,7 +3925,7 @@
             var sp = splitOf(s.el.id);
             // The slide's own spot (or where it goes beside its parts) wins over the clip's older place.
             var mySpot = SLIDE_SPOT[s.el.id];
-            var mockupClip = sp && sp.place === 'mockup';
+            var mockupClip = sp && (sp.place === 'mockup' || sp.place === 'tile');     // (✂️ a board's footage cut-out: the board stays, like a demo window)
             var SPn = Array.isArray(mySpot) ? mySpot : mySpot ? null : (sp && !mockupClip) ? slidePaneOf(sp.place) : null;
             // A slide that is already laid out around its presenter plays at full size (user, 2026-12-14, of a
             // slide Claude wrote 1280 wide beside a tall presenter at the right: "it is not formatting correctly
@@ -4014,6 +4065,7 @@
         placeArticle(t);
         placeEmphasis(t);
         if (BOARD && XVBoard.place) XVBoard.place(t);
+        if (window.XVEdit) XVEdit.place(t);          // ✂️ cut-out boards: a person in their surroundings, still chalk notes
         return t;
     }
 
@@ -4102,9 +4154,15 @@
         for (var i = 0; i < slides.length; i++) {
             slides[i].el.classList.toggle('has-article', !!(a && !B && (slides[i].el.id === a.slide || carried) && slides[i].el.classList.contains('on')));
         }
-        if (!a) { artRoot.style.display = 'none'; artId = ''; return; }
+        if (!a) { artRoot.style.display = 'none'; artId = ''; if (window.XVExcerpts) window.XVExcerpts.hide(); return; }
         articleHome(!!a.free);
         artRoot.style.display = 'block';
+        // ✂️ Excerpt strips over the blurred page, or a post on black (excerpts.js), in place of the sheet.
+        if (window.XVExcerpts) {
+            if (a.style && !B) { artSheet.style.display = 'none'; artId = ''; window.XVExcerpts.place(a, t, artRoot); return; }
+            artSheet.style.display = '';
+            window.XVExcerpts.hide();
+        }
         var bw = B ? B[2] : 1320, bh = B ? B[3] : 900, left = B ? B[0] : (1920 - bw) / 2, top = B ? B[1] : 90;
         artSheet.style.left = left + 'px';
         artSheet.style.top = top + 'px';
@@ -4613,9 +4671,16 @@
         // Slides with their click sounds turned off (CFG.sfx_off, 2026-12-09): none of their moments are listed.
         var quiet = CFG.sfx_off || [];
         try { (window.XVApp ? XVApp.sfx() : []).forEach(function (x) { (/^(key\d|space|typing)$/.test(x.kind) ? keys : merged).push(x); }); } catch (e) {}
+        // 🔉 Transition sounds (an option, 2026-12-18; CFG.fx_sfx = {style: sound kind}): one sound as each
+        // stylized transition starts. They are not a slide's click sounds, so a slide set quiet keeps them.
+        var fxs = [];
+        if (CFG.fx_sfx) slides.forEach(function (s) {
+            var k = s.fx && s.fxDur > 0 && (s.i > 0 || s.fx === 'slam') ? CFG.fx_sfx[s.fx] : '';
+            if (k) fxs.push({ t: +s.t0.toFixed(3), kind: k });
+        });
         return merged.concat(keys).filter(function (x) {
             return !quiet.some(function (q) { return x.t >= q.t0 - 0.06 && x.t < q.t1; });
-        }).sort(function (a, b) { return a.t - b.t; });
+        }).concat(fxs).sort(function (a, b) { return a.t - b.t; });
     };
     window.__check = check;
     // One-colour logos and icons (user 2026-12-01: "color the icons black if using a white

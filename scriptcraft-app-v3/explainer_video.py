@@ -458,6 +458,14 @@ SYSTEM_PROMPT = SYSTEM_PROMPT.replace(
     _HOOK_CARD_RULE,
     1,
 )
+# ✂️ The cut-out board (explainer_edit.BOARD_RULE), before the quote slide; and its two animations.
+SYSTEM_PROMPT = SYSTEM_PROMPT.replace("- Quote slide: when the narration quotes",
+                                      __import__("explainer_edit").BOARD_RULE + "- Quote slide: when the narration quotes", 1)
+SYSTEM_PROMPT = SYSTEM_PROMPT.replace(
+    " | type (the text types out letter by letter",
+    " | slap (a paper cut-out dropped onto the desk: on a board's cut-outs) | chalk (hand lettering and its "
+    "arrow drawn on: on a board's chalk notes) | type (the text types out letter by letter", 1)
+assert "CUT-OUT BOARD" in SYSTEM_PROMPT and "| slap (" in SYSTEM_PROMPT
 
 PLAN_SCHEMA = {
     "type": "object",
@@ -2802,7 +2810,7 @@ def preview_clip_payloads(project: "Project", compiled: dict, url_of: Callable[[
     """Assigned, ready clips with the slide window they play in."""
     slides = {m["id"]: m for m in (compiled or {}).get("slides") or []}
     out = []
-    for c in load_youtube(project.data)["clips"] + _insert_clip_records(project):
+    for c in load_youtube(project.data)["clips"] + _insert_clip_records(project) + _tile_clip_records(project, compiled):
         sid = c.get("slide") or ""
         meta = slides.get(sid)
         rel = c.get("file") or ""
@@ -2815,12 +2823,14 @@ def preview_clip_payloads(project: "Project", compiled: dict, url_of: Callable[[
         if _mockup_frame(c, meta):
             import explainer_mockup as _xm
             place, pane = "mockup", list(_xm.SCREEN)
+        if c.get("box"):                # ✂️ a board's footage cut-out: it plays in the cut-out's own box
+            place, pane = "tile", list(c["box"])
         # A recorded page with a highlighted passage: the copy made for this spot (it goes in on the passage).
         follow = clip_follow(project, c, place, pane)
         if follow:
             c = {**c, "file": follow["rel"], "width": follow["w"], "height": follow["h"], "no_auto": True}
             rel = follow["rel"]
-        view = clip_view(project, c, place, pane, cover=bool(follow))
+        view = clip_view(project, c, place, pane, cover=bool(follow) or bool(c.get("box")))
         if place == "mockup":
             view["radius"] = _xm.SCREEN_RADIUS
         end_fade = clip_end_fade(c, meta, place, bool(follow))
@@ -2838,6 +2848,7 @@ def preview_clip_payloads(project: "Project", compiled: dict, url_of: Callable[[
                     "pane": pane, "fill": view["fill"], "fit": view["fit"], "bg": view["bg"],
                     "radius": view["radius"],
                     **clip_frame(c, place, pane, view["radius"]),
+                    **({"tilt": float(c.get("tilt") or 0)} if c.get("box") else {}),
                     # It ends before its slide does: it fades out over its last moments (0: it does not).
                     "end_fade": end_fade})
     return out
@@ -3436,7 +3447,7 @@ def clip_render_plan(project: "Project", start: float, end: float) -> list:
         return []
     slides = {m["id"]: m for m in (compiled.get("slides") or [])}
     out = []
-    for c in load_youtube(project.data)["clips"] + _insert_clip_records(project):
+    for c in load_youtube(project.data)["clips"] + _insert_clip_records(project) + _tile_clip_records(project, compiled):
         if c.get("status") != "ready":
             continue
         meta = slides.get(c.get("slide") or "")
@@ -3477,7 +3488,9 @@ def clip_render_plan(project: "Project", start: float, end: float) -> list:
         pane, radius = None, 0
         cursor, clicks = [], []
         quiet = False
-        if _mockup_frame(c, meta):
+        if c.get("box"):                # ✂️ a board's footage cut-out: it plays in the cut-out's own box
+            place, pane, radius = "tile", list(c["box"]), CLIP_PANE_RADIUS
+        elif _mockup_frame(c, meta):
             import explainer_mockup as _xm
             place, pane, radius = "mockup", list(_xm.SCREEN), _xm.SCREEN_RADIUS
             quiet = True
@@ -3493,7 +3506,7 @@ def clip_render_plan(project: "Project", start: float, end: float) -> list:
         if follow:
             path = project.dir / follow["rel"]
             c = {**c, "file": follow["rel"], "width": follow["w"], "height": follow["h"], "no_auto": True}
-        view = clip_view(project, c, place, pane, cover=bool(follow))
+        view = clip_view(project, c, place, pane, cover=bool(follow) or bool(c.get("box")))
         end_fade = clip_end_fade(c, meta, place, bool(follow))
         if end_fade and full and a >= play0 + full - 0.5 / FPS:
             continue                    # this render starts after the clip has faded out: nothing of it to lay
@@ -3504,6 +3517,7 @@ def clip_render_plan(project: "Project", start: float, end: float) -> list:
         out.append({"path": str(path), "audio": audio, "t0": t0, "t1": t1, "place": place,
                     "pane": pane, "radius": radius, "cursor": cursor, "clicks": clicks,
                     **clip_frame(c, place, pane, radius),
+                    **({"tilt": float(c.get("tilt") or 0)} if c.get("box") else {}),
                     "zoom": clip_zoom_level(c), "focus": list(clip_focus(c)),
                     # A tall or half spot and a demo window's screen: the picture covers the pane.
                     "fill": view["fill"], "auto": view["auto"],
@@ -3916,6 +3930,10 @@ SFX_KINDS = {"check": {"hz": 2350.0, "decay": 0.006, "body": 1180.0, "peak": 0.2
              "quote": {"shape": "chime", "hz": 660.0, "decay": 0.13, "peak": 0.15, "dur": 0.48}}
 SFX_DIR = Path(__file__).resolve().parent / "static" / "explainer" / "sfx"
 _SFX_FILE_CACHE: dict = {}
+# 🔉 Transition sounds (2026-12-18, an option: project.data["fx_sfx"]): one sound as a stylized transition
+# starts, by its style. Kinds "fx-...", made in explainer_fxsound (or its recorded file in the sfx folder).
+import explainer_fxsound as _fxsound  # noqa: E402
+SFX_KINDS.update(_fxsound.KINDS)
 
 
 def _sfx_file(name: str, peak: float, sr: int = SFX_SR) -> list:
@@ -3945,6 +3963,8 @@ def sfx_click(kind: str, sr: int = SFX_SR) -> list:
     dies in a few milliseconds, and a soft low knock under it."""
     import math
     k = SFX_KINDS.get(kind) or SFX_KINDS["check"]
+    if k.get("fx"):                     # a transition sound (explainer_fxsound)
+        return _fxsound.samples(kind, sr, _sfx_file)
     if k.get("file"):                   # a recorded sound, when its file is there
         got = _sfx_file(k["file"], k.get("file_peak") or k["peak"], sr)
         if got:
@@ -4422,7 +4442,14 @@ def bookend_overlay_items(compiled: dict, intro: Optional[dict], end: Optional[d
 TRANSITION_MODES = ("off", "subtle", "full")
 TRANSITION_DEFAULT = "full"
 TRANSITION_STYLES = ("glitch", "paint", "warp", "pixel", "lightleak", "burn", "shatter",
-                     "cube", "curl", "zoom", "liquid", "lightspeed", "split", "slam")
+                     "cube", "curl", "zoom", "liquid", "lightspeed", "split", "slam",
+                     # 2026-12-18 (user: "a couple more transitions, like a camera lens that is flipping"): cuts
+                     # that read as edited by hand. lens: an iris closes to a round lens, the lens flips over and
+                     # opens on the new picture. shutter: a camera shutter snaps shut and open. whip: a whip pan.
+                     "lens", "shutter", "whip",
+                     # 🎄 Christmas (user, 2026-12-18: "a x-mas themed transition"): a red ribbon sweeps across in
+                     # falling snow. Only where it is picked for a change (gap_fx); never in the automatic lists.
+                     "xmas")
 # The opening's own cut (user 2026-12-02: the hook "needs to be faster paced ... have
 # more animations, have incoming transition that is different than the others and
 # needs to be very high fidelity"): the video comes in on a fast slam from black. It is
@@ -4536,6 +4563,7 @@ TRANSITION_DURS = {
     # curl, a zoom-through, a liquid morph, light-speed streaks, split panels.
     "cube": 0.95, "curl": 1.15, "zoom": 0.8, "liquid": 1.1, "lightspeed": 0.9, "split": 0.95,
     "slam": 0.42,
+    "lens": 1.15, "shutter": 0.5, "whip": 0.55, "xmas": 1.0,
 }
 TRANSITION_MAX_SHARE = 0.6   # at most this share of the incoming slide
 # User 2026-12-15: "Stop using the ink transition so much and light leak a lot more". The ink
@@ -4544,12 +4572,14 @@ TRANSITION_MAX_SHARE = 0.6   # at most this share of the incoming slide
 # often on scene changes (three of eight). The same style never plays twice in a row.
 _STYLE_CYCLE = {
     # Whole-frame moves that read as a new chapter.
-    "chapter": ("zoom", "lightleak", "cube", "burn", "split", "lightspeed"),
-    "presenter": ("lightleak", "zoom", "glitch", "lightleak", "cube", "warp"),
-    "media-enter": ("glitch", "lightleak", "lightspeed", "pixel", "zoom", "warp"),
-    "media-leave": ("lightleak", "pixel", "split", "curl", "glitch"),
-    "step": ("pixel", "lightleak", "cube", "split", "lightleak", "shatter"),
-    "scene": ("lightleak", "liquid", "warp", "lightleak", "curl", "burn", "lightleak", "paint"),
+    # (2026-12-18: the lens flip, the shutter snap and the whip pan come round now and then, at the end of
+    # each list, so the styles before them keep their turns.)
+    "chapter": ("zoom", "lightleak", "cube", "burn", "split", "lightspeed", "lens"),
+    "presenter": ("lightleak", "zoom", "glitch", "lightleak", "cube", "warp", "shutter"),
+    "media-enter": ("glitch", "lightleak", "lightspeed", "pixel", "zoom", "warp", "shutter"),
+    "media-leave": ("lightleak", "pixel", "split", "curl", "glitch", "whip"),
+    "step": ("pixel", "lightleak", "cube", "split", "lightleak", "shatter", "whip"),
+    "scene": ("lightleak", "liquid", "warp", "lightleak", "curl", "burn", "lightleak", "whip", "lens", "paint"),
 }
 _STEP_RE = re.compile(
     r"(?:^|[^\w])(?:step\s*#?\s*\d+|step\s+(?:one|two|three|four|five|six|seven|eight|nine|ten)|#\s*\d{1,2})\b",
@@ -7676,6 +7706,19 @@ def _insert_clip_records(project: "Project") -> list:
     return out
 
 
+def _tile_clip_records(project: "Project", compiled: Optional[dict]) -> list:
+    """✂️ The footage cut-outs of the cut-out boards that have their clip, as clip records in the cut-out's own
+    box and at its angle (explainer_edit). [] when the video has none."""
+    if not (compiled or {}).get("edit_tiles") or not project.data.get("edit_tiles"):
+        return []
+    try:
+        import explainer_edit as _edit
+        return _edit.clip_records(project, compiled)
+    except Exception as e:  # noqa: BLE001 - the cut-outs show their stand-in
+        print(f"Footage cut-outs left out: {e}", file=sys.stderr)
+        return []
+
+
 def insert_audio_plan(project: "Project", compiled: dict, start: float, end: float) -> list:
     """Talk tracks that play in [start, end), as sound items for the mux."""
     slides = {m["id"]: m for m in (compiled or {}).get("slides") or []}
@@ -7740,8 +7783,12 @@ def _clip_fx_filters(style: str, amp: float, head: float, tail: float, show: flo
                 f"eq=brightness={0.12 * amp:.3f}:{enable}")
     if style == "liquid":
         return f",lenscorrection=k1={0.22 * amp:.3f}:k2={0.08 * amp:.3f}:{enable}"
-    if style in ("cube", "split", "curl"):
+    if style in ("cube", "split", "curl", "lens", "shutter"):
         return f",eq=brightness=-{0.10 * amp:.3f}:{enable}"
+    if style == "xmas":      # Christmas: the clip brightens a little in the snow
+        return f",eq=brightness={0.08 * amp:.3f}:saturation={1.1 + 0.15 * amp:.2f}:{enable}"
+    if style == "whip":      # the whip pan: the clip smears sideways with the page
+        return f",gblur=sigma={6 + 14 * amp:.2f}:sigmaV=0.3:{enable}"
     if style == "shatter":   # the strobe wipe: one smooth exposure rise and fall (no flicker), slight smear
         bumps = []
         if head > 0.02:
@@ -9352,7 +9399,7 @@ _URL_ATTRS = {"href", "xlink:href", "src", "srcset", "action", "formaction", "ba
 _CSS_BANNED = ("animation", "transition", "filter", "backdrop-filter", "box-shadow",
                "text-shadow", "-webkit-box-shadow", "-webkit-filter", "mask-image",
                "-webkit-mask-image", "behavior")
-ANIMS = {"rise", "words", "left", "right", "up", "down", "pop", "stamp", "fade", "zoom", "wipe", "type",
+ANIMS = {"rise", "words", "left", "right", "up", "down", "pop", "stamp", "fade", "zoom", "wipe", "type", "slap", "chalk",
          "wipe-up", "draw", "count", "ring",
          # a button pressed (it dips and comes back), and a pointer that comes in to a place (glide) and
          # goes on to the next one (shift), each from a data-move="dx,dy" offset
@@ -10351,6 +10398,7 @@ def compile_composition(raw: str, timeline: Timeline, *, duration: float, plan: 
     # 🖍️ Drawn cartoon: every shot a cartoon scene lists (explainer_toondraw draws them; `toon`: the cast, the takes).
     toon = toon or {}
     toon_shots: list = []
+    edit_tiles: list = []        # ✂️ footage cut-outs of the cut-out boards (explainer_edit): [{slide, n, key, box, tilt, shot}]
     slides_meta, out_html = [], []
     windows: list = []
     toon_stage: dict = {}        # 🎭 a cartoon place -> where its people stood in the scene before (explainer_toons.keep_sides)
@@ -10371,6 +10419,8 @@ def compile_composition(raw: str, timeline: Timeline, *, duration: float, plan: 
             kind = "slide"
         # 🧑‍🎨 A cartoon scene (user, 2026-12-16): a 2D scene that tells its point with cartoon people.
         cartoon = kind == "scene" and (a.get("data-style") or "").strip().lower() == "cartoon"
+        # ✂️ A cut-out board (user, 2026-12-18: "look more like it's custom edited"): paper cut-outs on a desk.
+        board = not cartoon and kind in ("slide", "scene", "chapter") and (a.get("data-style") or "").strip().lower() == "board"
         host = (a.get("data-host") or "").strip().lower() if host_on else ""
         host = host if host in HOST_LAYOUTS else ""
         frame = split_layout(layout_key(host, a.get("data-frame") or (plan_slides.get(sid) or {}).get("frame")))[1]
@@ -10403,7 +10453,16 @@ def compile_composition(raw: str, timeline: Timeline, *, duration: float, plan: 
 
         shots_here: list = []
 
-        def hook(tag, attrs, _sid=sid, _toon=cartoon, _shots=shots_here):
+        def hook(tag, attrs, _sid=sid, _toon=cartoon, _shots=shots_here, _board=board):
+            # ✂️ A footage cut-out on a board: where it lies, so its clip plays in that box (explainer_edit).
+            if _board and tag == "div" and {"cut", "footage"} <= set((attrs.get("class") or "").split()):
+                import explainer_edit as _edit
+                tile = _edit.tile_of(_sid, sum(1 for x in edit_tiles if x["slide"] == _sid), attrs)
+                if tile:
+                    edit_tiles.append(tile)
+                    attrs["data-tile"] = tile["key"]
+                else:
+                    warn("a footage cut-out needs left, top, width and height in px: no footage plays in it")
             # 🖍️ A shot of a drawn cartoon scene: one drawing (or one lettered card) from its words to the next shot's.
             if tag == "div" and "toon-shot" in (attrs.get("class") or "").split() and _toon:
                 import explainer_toondraw as _draw
@@ -10653,7 +10712,7 @@ def compile_composition(raw: str, timeline: Timeline, *, duration: float, plan: 
         extra = " ".join(c for c in (a.get("class") or "").split() if re.fullmatch(r"[A-Za-z0-9_-]+", c) and c != "slide")
         tracker = (a.get("data-tracker") or "")[:60]
         out_html.append(
-            f'<section class="slide kind-{kind}{" style-cartoon" if cartoon else ""}{(" " + extra) if extra else ""}" '
+            f'<section class="slide kind-{kind}{" style-cartoon" if cartoon else ""}{" style-board" if board else ""}{(" " + extra) if extra else ""}" '
             f'id="{_html.escape(sid)}" data-kind="{kind}" data-t0="{t0:.3f}" data-t1="{t1:.3f}" data-sidx="{sec_idx}" '
             f'data-slabel="{_html.escape(label or "", quote=True)}" data-hud="{hud}" '
             f'data-transition="{trans}" data-tracker="{_html.escape(tracker, quote=True)}"'
@@ -10676,7 +10735,7 @@ def compile_composition(raw: str, timeline: Timeline, *, duration: float, plan: 
             idea = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", body)).strip()[:140]
         plain = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", body)).strip()
         slides_meta.append({"id": sid, "t0": t0, "t1": t1, "w0": round(starts[k], 3) if starts[k] is not None else None,
-                            "kind": kind, "cartoon": cartoon, "drawn": bool(cartoon and shots_here), "section": label or "",
+                            "kind": kind, "cartoon": cartoon, "drawn": bool(cartoon and shots_here), "board": board, "section": label or "",
                             "section_key": skey, "idea": idea, "at": a.get("data-at") or "", "host": host,
                             "frame": frame, "warnings": slide_warn, "spoken": tl.window_text(t0, t1)[:500],
                             "voice": "clip" if tl is not timeline else "",
@@ -10732,7 +10791,7 @@ def compile_composition(raw: str, timeline: Timeline, *, duration: float, plan: 
     compiled = {"html": "\n".join(out_html), "slides": slides_meta, "warnings": warnings,
                 "logos": used_logos, "models": used_models, "ph": used_ph, "duration": total, "start": first, "end": last,
                 "host_on": bool(host_on), "host_windows": windows, "host_sections": placed,
-                "comprehension": comp_on, "toon_shots": toon_shots, "toon_dir": toon.get("dir") or "",
+                "comprehension": comp_on, "toon_shots": toon_shots, "edit_tiles": edit_tiles, "toon_dir": toon.get("dir") or "",
                 "sections": [sec_labels.get(k) or k for k in order]}
     return park_pip_off_demo(compiled)
 
@@ -10921,6 +10980,10 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
     dioramas; one that overlaps a presenter or clip stretch stays flat."""
     css = (ASSET_DIR / "design.css").read_text(encoding="utf-8")
     js = (ASSET_DIR / "runtime.js").read_text(encoding="utf-8")
+    # ✂️ Cut-out boards (explainer_edit.page_parts, carried with the cut-outs): the paper, the people pointed at.
+    cutouts = dict(cutouts or {})
+    edit_cfg = cutouts.pop("@edit", None) or {}
+    editjs = (ASSET_DIR / "edit.js").read_text(encoding="utf-8") if edit_cfg else ""
     # 🖥️ Simulated demos (explainer_appdemo.page_parts): a drawn app window has the slide. Its flat drawing is
     # hidden, and no 3D scene, free scene, illustrated demo window or "Demo video" frame plays there too.
     sim_list = [r for r in ((sims or {}).get("sims") or []) if r.get("id")]
@@ -10937,6 +11000,8 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
     grainjs = (ASSET_DIR / "grain.js").read_text(encoding="utf-8") if compiled.get("grain") else ""
     fxjs = (ASSET_DIR / "transitions.js").read_text(encoding="utf-8")
     boardjs = (ASSET_DIR / "board.js").read_text(encoding="utf-8")
+    # ✂️ An article shown as excerpt strips, or a post on black (excerpts.js), on a page that has one.
+    excerptjs = (ASSET_DIR / "excerpts.js").read_text(encoding="utf-8") if any(a.get("style") for a in articles or []) else ""
     host_on = bool(host) and compiled.get("host_on")
     video = (host or {}).get("video") if host_on and mode == "preview" else None
     windows = framed_windows(compiled.get("host_windows") or []) if host_on else []
@@ -11110,6 +11175,8 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
                       "sims": sim_list,
                       # ✂️ quote slides whose speaker is cut out of their photo (explainer_cutout.payloads)
                       "cutouts": cutouts or {},
+                      # ✂️ cut-out boards: {"paper": "dark" | "light", "pointers": {slide: {back, person, w, h, head}}}
+                      "edit": edit_cfg,
                       # ⚡ punchy spoken sentences the page may show in big words (explainer_punchline.payload)
                       "punch_lines": [q for q in (punch or []) if q.get("slide") not in sim_ids and q.get("slide") not in (cutouts or {})
                                       and q.get("slide") not in {s.get("slide") for s in compiled.get("toon_shots") or []}],   # (a drawn cartoon letters its own words)
@@ -11118,6 +11185,7 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
                       # 🖍️ drawn cartoon: {shot key: where its drawing loads from} (explainer_toondraw.payload)
                       "toon_imgs": toon_imgs, "toon_clips": toon_clips or {}, "toon_under": bool(toon_under and toon_clips),
                       "sfx_off": compiled.get("sfx_off") or [],
+                      "fx_sfx": compiled.get("fx_sfx") or None,      # 🔉 transition sounds: {style: sound kind}
                       # 🎥 b-roll backgrounds: the video under these slides (src: the file, in the preview)
                       "broll": [{"slide": r["slide"], "t0": r["t0"], "t1": r["t1"], "seconds": r["seconds"],
                                  "src": (broll_src or {}).get(r["slide"]) or ""} for r in compiled.get("broll") or []],
@@ -11161,12 +11229,13 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
     skin = look in BOARD_LOOKS and film_cfg.get("mode") == "skin"
     cls = (f"mode-{mode}" + (" host-on" if host_on else "") + (" under-on" if compiled.get("broll") or (toon_under and toon_clips) else "")
            + (" film-board" if look != "waves" else "")
+           + (" board-light" if edit_cfg.get("paper") == "light" else "")
            + (f" film-skin look-{look}" if skin else "") + (f" film-stage look-{look}" if stage else ""))
     drawjs = boardjs
     slides_html = compiled["html"]
     sprite = scene_sprite(style)
     extra = ""
-    if look != "waves":
+    if look != "waves" or edit_cfg:
         css = css + _kalam_face()
     if skin:
         css = skin_markup(css, look) + skin_css(look)
@@ -11208,6 +11277,8 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
             + freejs
             + ((sims or {}).get("scripts") or "" if sim_list else "")
             + (f"<script>{grainjs}</script>" if grainjs else "")
+            + (f"<script>{excerptjs}</script>" if excerptjs else "")
+            + (f"<script>{editjs}</script>" if editjs else "")
             + f"<script>{fxjs}</script><script>{js}</script></body></html>")
 
 
@@ -11309,6 +11380,9 @@ def _context_blocks(project: "Project", timeline: Timeline) -> list:
         text += _toons.whole_video_rule(project.read("script.txt"), project.data.get("cartoon_cast"),
                                         drawn=bool(project.data.get("cartoon_draw")),
                                         places=project.data.get("toon_places"))
+    import explainer_mix as _mix
+    if _mix.is_on(project.data):               # 🎛 a mixed video: the app deals each slide its style
+        text += _mix.RULE
     blocks = []
     host = project.presenter()
     still = project.dir / "host" / "still.jpg"
@@ -11943,7 +12017,7 @@ UNDO_NAMES = {"scenes3d": "3D scenes", "scenes3d_pick": "scene type", "scenes3d_
               "current": "version", "versions": "version", "approved": "approval", "logos": "logos",
               "logo_choices": "logos", "values": "values", "brands": "brands", "gap_fx": "transitions",
               "slide_fx": "transitions", "host": "presenter", "host_picks": "presenter", "slide_spots": "arrangement",
-              "slide_grain": "film grain", "slide_sfx_off": "click sounds", "broll": "b-roll background",
+              "slide_grain": "film grain", "slide_sfx_off": "click sounds", "fx_sfx": "transition sounds", "broll": "b-roll background",
               "broll_on": "b-roll backgrounds", "broll_prompts": "b-roll shot",
               "emphasis": "emphasis", "credibility": "credibility line", "comprehension": "comprehension",
               "bookends": "intro and end", "end_card": "end card", "film_look": "look", "cartoon_all": "cartoon for the whole video",
@@ -12362,7 +12436,7 @@ class Project:
                           self.data.get("include_intro", True),
                           inserts_of(self.data), spot_key, bool(self.data.get("subscribe_off")),
                           self.data.get("credibility") or {}, chan_books, glass_on(self.data),
-                          __import__("explainer_broll").cache_key(self.data), "no-chapter-labels-2", "scene-box-1", "toon-sides-1", "toon-talk-1"],
+                          __import__("explainer_broll").cache_key(self.data), "no-chapter-labels-2", "scene-box-1", "toon-sides-1", "toon-talk-1", "edit-board-1", _fxsound.on(self.data)],
                          sort_keys=True, default=str)
         with self.lock:
             if self._compiled and self._compiled[0] == key:
@@ -12440,6 +12514,7 @@ class Project:
         out["broll"] = [r for r in _xb.rows(self.data, out.get("slides") or [], self.dir) if r["slide"] not in taken]
         out["sfx_off"] = [{"id": m["id"], "t0": round(float(m.get("t0") or 0), 3), "t1": round(float(m.get("t1") or 0), 3)}
                           for m in out.get("slides") or [] if m.get("id") in quiet]
+        out["fx_sfx"] = _fxsound.page_map(self.data)       # 🔉 transition sounds, when the video has them on
         # HeyGen avatar: out of the first 20 seconds, and within avatar_share (default about 5%).
         # The intro disclosure is a bookend and is not part of that share.
         disc_seconds = 0.0
@@ -12980,7 +13055,7 @@ def _batches(windows: list) -> list:
 
 def _build_task(timeline: Timeline, batch: list, windows: list, feedback: str = "",
                 host_on: bool = False, notes_label: str = "THE USER'S NOTES FOR THIS REBUILD",
-                sections: Optional[list] = None) -> str:
+                sections: Optional[list] = None, styles: Optional[dict] = None) -> str:
     ids = [e["id"] for e, _a, _b in batch]
     pos = {e["id"]: i for i, (e, _a, _b) in enumerate(windows)}
     before = windows[pos[ids[0]] - 1][0] if pos[ids[0]] > 0 else None
@@ -12995,7 +13070,8 @@ def _build_task(timeline: Timeline, batch: list, windows: list, feedback: str = 
         lines.append(f"(Previous slide {before['id']}: {before.get('idea', '')})")
     for e, t0, t1 in batch:
         lines.append(_slide_brief(timeline, e if host_on else {**e, "host": "none"}, t0, t1,
-                                  sections if host_on else None))
+                                  sections if host_on else None)
+                     + __import__("explainer_mix").brief_line((styles or {}).get(e["id"], "")))
     if after:
         lines.append(f"(Next slide {after['id']}: {after.get('idea', '')})")
     return "\n".join(lines)
@@ -13014,6 +13090,11 @@ def build_slides(project: Project, client, cancel, status, log, feedback: str = 
     batches = _batches([w for w in windows if only is None or w[0]["id"] in only])
     if not batches:
         raise RuntimeError("There are no slides to write")
+    # 🎛 A mixed video: every slide has its style before any is written (explainer_mix).
+    import explainer_mix as _mix
+    styles = _mix.ensure(project, windows, can_3d=project_look(project) in THREE_LOOKS)
+    if styles:
+        log(f"🎛 Mixed styles: {_mix.summary(styles)}")
     ctx = _context_blocks(project, timeline)
     plan_blk = _plan_block(project, extra)
     host_on = bool(project.presenter())
@@ -13048,7 +13129,7 @@ def build_slides(project: Project, client, cancel, status, log, feedback: str = 
                 seen_in_stream["n"] = n
                 report()
 
-        task = _build_task(timeline, batch, windows, feedback, host_on, notes_label, sections)
+        task = _build_task(timeline, batch, windows, feedback, host_on, notes_label, sections, styles)
         res = claude_call(client, ctx + [plan_blk, {"type": "text", "text": task}],
                           max_tokens=BUILD_MAX_TOKENS, progress=prog, cancel=cancel,
                           on_start=first_started.set)
@@ -13186,6 +13267,8 @@ def revise(project: Project, client, cancel, status, log, *, feedback: str, slid
             parts.append(f"=== {s['id']} {t0:.1f}-{t1:.1f} s ({t1 - t0:.1f} s), {m.get('kind', '')}"
                          + (" (a cartoon scene: keep data-style=\"cartoon\" and its cartoon people unless the notes "
                             "ask for another kind)" if m.get("cartoon") else "")
+                         + (" (a cut-out board: keep data-style=\"board\" and its cut-outs, by the CUT-OUT BOARD rule, "
+                            "unless the notes ask for another kind)" if m.get("board") else "")
                          + (" (PLAYS OVER B-ROLL FOOTAGE: the footage is the picture, so write far less. At most a "
                             "kicker and one or two cards of words or one big figure, in the left or right third or "
                             "the lower third. No drawings, icons, diagrams, dials, mock screens or data-ico pictures "
@@ -14864,9 +14947,11 @@ def render_video(project: Project, page: Path, *, start: float, end: float, scal
                   or float(clock.get("end_dur") or 0) > 0.02)
         # Click sounds on checkmarks and list items (on unless turned off).
         extra = []
-        if project.data.get("sfx", True):
+        if project.data.get("sfx", True) or _fxsound.on(project.data):
             try:
                 events = sfx_events(page)
+                if not project.data.get("sfx", True):      # click sounds off: only the transition sounds
+                    events = [e for e in events if _fxsound.is_fx(e.get("kind"))]
                 track = work / "sfx.wav"
                 if events and sfx_track(events, float(start), dur, track):
                     extra.append(track)
@@ -15271,14 +15356,22 @@ def punch_lines(project: "Project", compiled: dict) -> list:
 
 def cutout_parts(project: "Project", compiled: dict) -> dict:
     """The speakers cut out of their photos, for the quote slides ({} when there is none, or it cannot be made)."""
+    out = {}
+    try:        # ✂️ cut-out boards ride along under "@edit" (page_html takes them out again)
+        import explainer_edit as _edit
+        edit = _edit.page_parts(project, compiled)
+        if edit:
+            out["@edit"] = edit
+    except Exception as e:  # noqa: BLE001 - the boards play without their extras
+        print(f"Cut-out board parts left out of the page: {e}", file=sys.stderr)
     if not (project.data.get("photos") or {}):
-        return {}
+        return out
     try:
         import explainer_cutout as _cut
-        return _cut.payloads(project, compiled)
+        return {**_cut.payloads(project, compiled), **out}
     except Exception as e:  # noqa: BLE001 - the slides keep their photos
         print(f"Quote cut-outs left out of the page: {e}", file=sys.stderr)
-        return {}
+        return out
 
 
 def sim_parts(project: "Project", compiled: dict) -> dict:

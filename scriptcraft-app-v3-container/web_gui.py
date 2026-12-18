@@ -13111,6 +13111,158 @@ def explainer_broll(pid):
     return jsonify({"success": True, **_xv_state(p)})
 
 
+def _xv_file_url(p, rel: str) -> str:
+    try:
+        stamp = int((p.dir / rel).stat().st_mtime)
+    except OSError:
+        stamp = 0
+    return f"/api/explainer/{p.id}/file?title={urllib.parse.quote(p.data.get('title') or '')}&path={urllib.parse.quote(rel)}&v={stamp}"
+
+
+def _xv_mix_state(p) -> dict:
+    """🎛 The mixed look and ✂️ the footage cut-outs of its boards, for the page."""
+    import explainer_mix as _mix
+    out = {"mix": _mix.public_state(p), "footage": {"tiles": [], "todo": []}}
+    try:
+        comp = p.compile() if p.data.get("current") else None
+        if comp and comp.get("edit_tiles"):
+            import explainer_edit as _edit
+            out["footage"] = {**_edit.state(p, comp, lambda rel: _xv_file_url(p, rel)), "running": _xv.job_running(p.id, "broll")}
+    except Exception as e:  # noqa: BLE001 - the page shows no footage row
+        logger.warning(f"Footage cut-outs left out of the state: {e}")
+    return out
+
+
+@app.route("/api/explainer/<pid>/mix", methods=["POST"])
+def explainer_mix(pid):
+    """🎛 Mixed look. Actions: options (on, pool, paper: no Claude call), deal (deal the styles again with a new
+    seed and say what would change: nothing is changed yet), apply (save a deal: the 3D picks are set here; the
+    page then asks Claude to redraw the scenes whose flat style changed), set (one scene's style, from its menu)."""
+    import explainer_mix as _mix
+    import explainer_scenes3d as _s3d
+    data = request.get_json(silent=True) or {}
+    p = _xv_project((data.get("title") or "").strip(), pid)
+    if p is None:
+        return jsonify({"success": False, "error": "Project not found."}), 404
+    action = (data.get("action") or "").strip()
+    can_3d = _xv.project_look(p) in _xv.THREE_LOOKS
+    if action == "options":
+        with p.lock:
+            mix = dict(_mix.mix_of(p.data))
+            if "on" in data:
+                mix["on"] = data.get("on") not in (False, "false", 0, "0", None)
+            if "pool" in data:
+                mix["pool"] = _mix.clean_pool(data.get("pool"))
+            if data.get("paper") in _mix.PAPERS:
+                mix["paper"] = data["paper"]
+            p.data["mix"] = mix
+        p.save()
+        p._compiled = None
+        _xv_log(f"🎛 Mixed styles {'on' if mix.get('on') else 'off'}: {', '.join(_mix.STYLES[k]['label'] for k in _mix.clean_pool(mix.get('pool')))}; board paper {_mix.paper_of(p.data)}")
+        return jsonify({"success": True, **_xv_state(p)})
+    if action == "set":
+        _mix.set_style(p, str(data.get("slide") or ""), str(data.get("style") or ""))
+        return jsonify({"success": True})
+    if not p.data.get("current"):
+        return jsonify({"success": False, "error": "Build the video first."}), 400
+    comp = p.compile()
+    info = _s3d.summary(p) if can_3d else {}
+    ids3d, picks = (info.get("ids") or {}), (info.get("picks") or {})
+    now = {str(m["id"]): _mix.style_of_meta(m, picks.get(m["id"], ""), ids3d.get(m["id"], "") if m["id"] in ids3d else "")
+           for m in comp.get("slides") or []}
+    if action == "deal":
+        import random as _random
+        pool = _mix.clean_pool(data.get("pool") or _mix.mix_of(p.data).get("pool"))
+        seed = _random.randrange(1, 10 ** 6)
+        able = set(_s3d.choosable(p)) if can_3d else set()
+        rows = [r if (r["id"] in able or not can_3d) else {**r, "kind": "demo"} for r in _mix.meta_rows(comp.get("slides") or [])]
+        plan = _mix.assign(rows, pool, seed, can_3d=can_3d)
+        changes = [{"id": k, "from": now.get(k, ""), "to": v} for k, v in plan.items() if now.get(k) != v]
+        return jsonify({"success": True, "seed": seed, "pool": pool, "plan": plan, "changes": changes,
+                        "counts": _mix.counts(plan), "now": now})
+    if action == "apply":
+        plan = {str(k): v for k, v in (data.get("plan") or {}).items() if v in _mix.STYLES}
+        if not plan:
+            return jsonify({"success": False, "error": "There is no deal to save."}), 400
+        if _xv.job_status(pid).get("status") == "running":
+            return jsonify({"success": False, "error": "Wait for the running job to finish."}), 409
+        with p.lock:
+            mix = dict(_mix.mix_of(p.data))
+            mix.update(on=True, pool=_mix.clean_pool(data.get("pool") or mix.get("pool")), seed=int(data.get("seed") or 0), plan=plan)
+            p.data["mix"] = mix
+        p.save()
+        n = _mix.apply_picks(p, set(_s3d.choosable(p))) if can_3d else {"scene": 0, "slide": 0}
+        _xv_log(f"🎛 Styles dealt again: {_mix.summary(plan)}" + (f" ({n['scene']} marked 3D scene)" if can_3d else ""))
+        return jsonify({"success": True, **_xv_state(p)})
+    return jsonify({"success": False, "error": "Unknown action."}), 400
+
+
+@app.route("/api/explainer/<pid>/footage", methods=["POST"])
+def explainer_footage(pid):
+    """✂️ Footage cut-outs of the cut-out boards. Actions: make (keys: a checked Grok still and one Grok clip
+    each: paid, only on this press), remove (key), and a file upload (form: title, key, file): your own video."""
+    import explainer_broll as _xbr
+    import explainer_edit as _edit
+    up = request.files.get("file") if request.files else None
+    data = request.form.to_dict() if up is not None else (request.get_json(silent=True) or {})
+    p = _xv_project((data.get("title") or "").strip(), pid)
+    if p is None or not p.data.get("current"):
+        return jsonify({"success": False, "error": "Project not found."}), 404
+    if _xv.job_running(pid, "broll"):
+        return jsonify({"success": False, "error": "Footage or b-roll is being made. Wait for it, or stop that job."}), 409
+    comp = p.compile()
+    tiles = {t["key"]: t for t in comp.get("edit_tiles") or []}
+    by = {str(m.get("id")): m for m in comp.get("slides") or []}
+    action = "upload" if up is not None else (data.get("action") or "").strip()
+    try:
+        if action == "remove":
+            _edit.remove_tile(p, str(data.get("key") or ""))
+        elif action == "upload":
+            t = tiles.get(str(data.get("key") or ""))
+            if not t or not up.filename:
+                return jsonify({"success": False, "error": "Choose a video file for a footage cut-out of this version."}), 400
+            _xv.require_ffmpeg()
+            raw = p.dir / "working" / "media" / f"tile_up_{uuid.uuid4().hex[:8]}{Path(up.filename).suffix.lower()[:6] or '.mp4'}"
+            raw.parent.mkdir(parents=True, exist_ok=True)
+            up.save(str(raw))
+            try:
+                m = by[t["slide"]]
+                _edit.set_tile(p, t, raw, need=float(m["t1"]) - float(m["t0"]), source="upload")
+            finally:
+                try:
+                    raw.unlink()
+                except OSError:
+                    pass
+            _xv_log(f"✂️ Footage cut-out {t['key']}: your video")
+        elif action == "make":
+            keys = [str(k) for k in (data.get("keys") or []) if str(k) in tiles] or None
+            key = _env_key("XAI_API_KEY")
+            if not key:
+                return jsonify({"success": False, "error": "There is no xAI (Grok) key. Add it under API keys."}), 400
+            _xv.require_ffmpeg()
+            client = _get_anthropic_client(timeout=180.0)
+            again = bool(data.get("again"))
+
+            def job(proj, cancel, status):
+                checker = (lambda shot, text, jpeg: _xbr.check_still(client, shot=shot, text=text, jpeg=jpeg)) if client is not None else None
+                fixer = (lambda shot, text, why: _xbr.fix_shot(client, shot=shot, text=text, why=why)) if client is not None else None
+                res = _edit.make_tiles(proj, keys, api_key=key, cancel=cancel, status=status, log=_xv_log,
+                                       checker=checker, fixer=fixer, again=again)
+                for k, why in (res.get("failed") or {}).items():
+                    _xv_log(f"⚠️ Footage for {k} was not made: {why[:200]}")
+                return {"message": f"✂️ {len(res.get('made') or [])} footage cut-out(s) filmed"
+                                   + (f", {len(res['failed'])} not made" if res.get("failed") else ""), **res}
+
+            if not _xv.start_job(p, "broll", job, _xv_log, lane="broll", label="Footage for the cut-out boards"):
+                return jsonify({"success": False, "error": "Footage or b-roll is already being made for this video."}), 409
+            _xv_log("✂️ Footage cut-outs: Grok films " + (", ".join(keys) if keys else "the ones with no clip yet"))
+        else:
+            return jsonify({"success": False, "error": "Unknown action."}), 400
+    except (_xbr.BrollError, RuntimeError) as e:
+        return jsonify({"success": False, "error": str(e)}), 400
+    return jsonify({"success": True, **_xv_state(p)})
+
+
 def _xv_state(p) -> dict:
     d = p.data
     try:   # the narration copy's version: the preview loads it again when it changes (a fix, a clean-up)
@@ -13141,6 +13293,7 @@ def _xv_state(p) -> dict:
         "script": {**__import__("explainer_reread").state(p), "proxy_stale": __import__("explainer_reread").proxy_stale(p)},
         # 🎥 B-roll backgrounds: on or off, the slides that have one, the ones that can, the app's picks.
         "broll": _xv_broll_state(p),
+        **_xv_mix_state(p),         # 🎛 "mix" (the mixed look) and ✂️ "footage" (the boards' footage cut-outs)
         # 🎬 Free 3D scenes: {slide: {idea, on, made, cost, notes}} (the programs stay on the server)
         "free_scenes": {k: {"idea": v.get("idea") or "", "on": bool(v.get("on", True)), "made": v.get("made") or 0,
                             "cost": v.get("cost") or 0, "notes": list(v.get("notes") or [])[-3:]}
@@ -13178,6 +13331,7 @@ def _xv_state(p) -> dict:
         "transition_mode": _xv.transition_mode_key(None, d.get("transition_mode")),
         "comprehension": _xv.comprehension_on(None, d.get("comprehension", True)),
         "sfx": d.get("sfx", True) is not False,
+        "fx_sfx": bool(d.get("fx_sfx")),          # 🔉 transition sounds (an option, off unless turned on)
         "glass": _xv.glass_on(d),
         "punch_lines": not bool(d.get("punch_lines_off")),
         "host_punch": d.get("host_punch", True) is not False,
@@ -13430,6 +13584,9 @@ def explainer_start():
     cartoon_all = cartoon_draw or data.get("cartoon_all") in (True, "true", 1, "1")
     if cartoon_all:
         film_look = _xv.FILM_LOOK_DEFAULT
+    # 🎛 Mixed look (user, 2026-12-18: "a mixed modal, mixed environment, mixed scene style that I can select from
+    # at the very beginning"): the app deals every scene a style from the ticked pool. Not with a whole cartoon.
+    mix_in = data.get("mix") if isinstance(data.get("mix"), dict) and not cartoon_all else None
     comprehension = _xv.comprehension_on(data.get("comprehension"), True)
     cred_on = data.get("credibility_on")
     if isinstance(cred_on, str):
@@ -13451,6 +13608,11 @@ def explainer_start():
                         credibility={"on": cred_on, "text": cred_text})
     if planned:
         project.data["host"] = _xv.planned_host(share)
+    if mix_in is not None:
+        import explainer_mix as _mix
+        project.data["mix"] = {"on": True, "pool": _mix.clean_pool(mix_in.get("pool")),
+                               "paper": mix_in.get("paper") if mix_in.get("paper") in _mix.PAPERS else _mix.PAPERS[0],
+                               "seed": __import__("random").randrange(1, 10 ** 6), "plan": {}}
     project.save()
     counts = _xv.production_counts(script)
     logger.info(f"🎞️ Explainer video for {title[:60]!r}: {voiceover}, {len(spoken.split()):,} spoken words "
@@ -14126,6 +14288,10 @@ def _xv_3d_after_job(proj, client, status=None, cancel=None, notes: str = "") ->
         if client is None or not proj.data.get("current") or _xv.project_look(proj) not in _xv.THREE_LOOKS:
             return
         import explainer_scenes3d as _s3d
+        import explainer_mix as _mix
+        if _mix.is_on(proj.data):           # 🎛 a mixed video: only the scenes dealt 3D are built in 3D
+            n = _mix.apply_picks(proj, set(_s3d.choosable(proj)))
+            _xv_log(f"🎛 Mixed styles: {n['scene']} scene(s) are 3D scenes, {n['slide']} stay flat")
         info = _s3d.summary(proj)
         todo = len(info.get("missing") or []) + len(info.get("stale") or [])
         if not todo:
@@ -15664,6 +15830,8 @@ def explainer_article(pid):
             _xa.assign_article(p, (data.get("id") or "").strip(), data.get("slide") or "", slides)
         elif action == "spot":       # 📐 Arrange: the article in a spot, or "" for the middle
             _xa.set_article_spot(p, (data.get("id") or "").strip(), data.get("spot") or "")
+        elif action == "style":      # ✂️ how it shows: sheet (whole page), clips (excerpt strips) or post (on black)
+            _xa.set_article_style(p, (data.get("id") or "").strip(), (data.get("style") or "").strip())
         elif action == "remove":
             _xa.remove_article(p, (data.get("id") or "").strip())
         elif action == "ocr":
@@ -17101,6 +17269,14 @@ def explainer_transitions(pid):
         return jsonify({"success": False, "error": "Wait for the running job to finish."}), 409
     if "mode" in data and data.get("mode") not in _xv.TRANSITION_MODES:
         return jsonify({"success": False, "error": "Transitions are off, subtle, or full."}), 400
+    if "fx_sfx" in data:      # 🔉 a sound as each stylized transition starts (explainer_fxsound)
+        with p.lock:
+            p.data["fx_sfx"] = data.get("fx_sfx") not in (False, "false", 0, "0", None)
+            p._compiled = None
+        p.save()
+        logger.info(f"🔉 Explainer {pid}: transition sounds {'on' if p.data['fx_sfx'] else 'off'}")
+        if not any(k in data for k in ("mode", "from", "fx", "dur", "sfx", "glass", "punch_lines", "comprehension", "host_punch")):
+            return jsonify({"success": True, **_xv_state(p)})
     if "comprehension" in data:
         with p.lock:
             p.data["comprehension"] = _xv.comprehension_on(data.get("comprehension"), True)

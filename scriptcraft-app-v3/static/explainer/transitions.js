@@ -17,6 +17,14 @@
    grows over the frame), lightspeed (a hyperspace jump) and split (slats draw
    away up and down). Added 2026-12-02: slam, the opening's own cut (a fast
    punch-in with a flash and a shockwave; the first slide slams in from the dark).
+   Added 2026-12-18 (user: "a couple more transitions, like a camera lens that is
+   flipping"; cuts that read as edited by hand): lens (an iris closes to a round lens on
+   the old picture, the lens flips over, the new picture is behind it, the iris opens),
+   shutter (a camera shutter snaps shut and opens on the new picture, a touch over-exposed)
+   and whip (a fast whip pan: both pictures smear sideways as one move).
+   xmas (user, 2026-12-18: "a x-mas themed transition"; only where it is picked, never
+   automatic): a red ribbon with gold edges sweeps across and the new picture is behind it,
+   while snow falls thicker and thicker, gold stars twinkle along the ribbon, then it clears.
 
    2026-12-04: zoom, lightspeed, pixel, glitch, warp, burn and split were rebuilt
    (the user, style by style: more detail, more fidelity, more professional). Two
@@ -91,6 +99,19 @@
             + '<path id="xv-mp-' + which + '" fill="' + ink + '" fill-rule="nonzero" d=""/>'
             + '</g></mask>';
     }
+    function whipDef(which) {
+        return '<filter id="xv-whip-' + which + '" x="-60%" y="0%" width="220%" height="100%" color-interpolation-filters="sRGB">'
+            + '<feOffset in="SourceGraphic" dx="0" dy="0" x="0%" y="0%" width="100%" height="100%" result="box"/>'
+            + '<feTile in="box" result="wrap"/>'
+            + '<feOffset id="xv-whip-' + which + '-off" in="wrap" dx="0" dy="0" result="pan"/>'
+            + '<feGaussianBlur id="xv-whip-' + which + '-blur" in="pan" stdDeviation="0 0" x="0%" y="0%" width="100%" height="100%"/>'
+            + '</filter>';
+    }
+    function setWhip(which, dx, blur) {
+        ensureSvg();
+        attr('xv-whip-' + which + '-off', 'dx', dx.toFixed(1));
+        attr('xv-whip-' + which + '-blur', 'stdDeviation', Math.max(0, blur).toFixed(2) + ' 0');
+    }
     function ensureSvg() {
         if (svgReady && document.getElementById('xv-fx-svg')) return;
         if (document.getElementById('xv-fx-svg')) { svgReady = true; return; }
@@ -161,6 +182,12 @@
             + '<feComposite in="r" in2="g" operator="arithmetic" k1="0" k2="1" k3="1" k4="0" result="rg"/>'
             + '<feComposite in="rg" in2="b" operator="arithmetic" k1="0" k2="1" k3="1" k4="0" x="0%" y="0%" width="100%" height="100%"/>'
             + '</filter>'
+            // Whip pan: the picture is laid out as a repeating tile, slid sideways as a whole and
+            // smeared along the move, then cut back to its own box. Because of the tile nothing
+            // see-through is pulled in from outside the picture and no edge of it shows (the same
+            // idea as the glitch's jump). One filter for each of the two pictures: they are at
+            // different places in the move in the same frame.
+            + whipDef('out') + whipDef('inn')
             + '<filter id="xv-blur" x="-8%" y="-4%" width="116%" height="108%">'
             + '<feGaussianBlur id="xv-blur-amt" stdDeviation="0 0"/>'
             + '</filter>';
@@ -905,6 +932,11 @@
             var x = clamp(g.x, 0, W);
             g.d = x > 0 ? 'M0 0H' + x.toFixed(1) + 'V' + H + 'H0Z' : '';
             g.cov = x / W;
+        } else if (fx.style === 'xmas') {
+            // The new picture is everything the ribbon has passed: a slanted edge, hidden under the ribbon.
+            g.x = xmasX(p);
+            g.d = 'M-8 -8L' + (g.x + XMAS.slant).toFixed(1) + ' -8L' + (g.x - XMAS.slant).toFixed(1) + ' ' + (H + 8) + 'L-8 ' + (H + 8) + 'Z';
+            g.cov = clamp(g.x / W, 0, 1);
         } else if (fx.style === 'burn') {
             g.burn = burnShape(sn, p);
             g.d = g.burn.holes.map(function (h) { return polyD(h.pts); }).join('');
@@ -1324,6 +1356,56 @@
             if (!incoming) el.style.filter = 'brightness(' + (1 - 0.22 * smooth(p / 0.8)).toFixed(3) + ')';
         } else if (fx.style === 'curl') {
             if (!incoming) el.style.filter = 'brightness(' + (1 - 0.08 * smooth(p)).toFixed(3) + ')';
+        } else if (fx.style === 'lens') {
+            // The picture is only seen through the lens's opening (the overlay is solid around
+            // it), so it may turn with the lens: its edges stay behind the lens body. The old
+            // picture turns away to edge-on, the new one turns in from edge-on.
+            var lm = lensMove(p);
+            el.__fxo = true;
+            el.style.backfaceVisibility = 'hidden';
+            if (incoming) {
+                shown = p >= SWAP_AT.lens ? 1 : 0;
+                if (shown) el.style.transform = 'perspective(2400px) rotateY(' + (-(180 - lm.deg)).toFixed(3) + 'deg) scale(' + (1 + 0.07 * lm.tight).toFixed(4) + ')';
+                if (shown && lm.tight > 0.02) el.style.filter = 'brightness(' + (1 - 0.3 * lm.side).toFixed(3) + ')';
+            } else {
+                shown = p < SWAP_AT.lens ? 1 : 0;
+                if (shown) el.style.transform = 'perspective(2400px) rotateY(' + lm.deg.toFixed(3) + 'deg) scale(' + (1 + 0.07 * lm.tight).toFixed(4) + ')';
+                if (shown && lm.tight > 0.02) el.style.filter = 'brightness(' + (1 - 0.3 * lm.side).toFixed(3) + ')';
+            }
+            o = incoming ? (p >= SWAP_AT.lens ? 1 : 0) : (p < SWAP_AT.lens ? 1 : 0);
+        } else if (fx.style === 'shutter') {
+            // The curtains are on the overlay. The new picture opens a touch over-exposed and
+            // settles, like the first frame after a shutter opens.
+            var shm = shutterMove(p);
+            if (incoming) {
+                shown = p >= SWAP_AT.shutter ? 1 : 0;
+                var ex = Math.pow(1 - shm.open, 2) * amp;
+                if (shown && ex > 0.01) el.style.filter = 'brightness(' + (1 + 0.75 * ex).toFixed(3) + ') saturate(' + (1 - 0.25 * ex).toFixed(3) + ')';
+            } else {
+                shown = p < SWAP_AT.shutter ? 1 : 0;
+                if (shown) el.style.filter = 'brightness(' + (1 - 0.18 * shm.close).toFixed(3) + ')';
+            }
+            o = shown;
+        } else if (fx.style === 'whip') {
+            // One pan through both pictures: the old one runs off to the left and smears, the
+            // new one comes round from the right, smeared, and stops with a small settle. The
+            // slide and the smear happen inside a filter on a repeating copy of the picture, so
+            // the element itself never moves and no edge of it comes into the frame.
+            var wm = whipMove(p, amp), bw = (el.offsetWidth || W) / W;
+            if (incoming) {
+                shown = smooth((p - (SWAP_AT.whip - 0.07)) / 0.14);
+                if (shown > 0.004 && (wm.blurIn > 0.4 || Math.abs(wm.dxIn) > 0.5)) {
+                    setWhip('inn', wm.dxIn * bw, wm.blurIn * bw);
+                    el.style.filter = 'url(#xv-whip-inn)';
+                }
+            } else {
+                shown = 1 - smooth((p - (SWAP_AT.whip - 0.07)) / 0.14);
+                if (shown > 0.004 && (wm.blurOut > 0.4 || Math.abs(wm.dxOut) > 0.5)) {
+                    setWhip('out', wm.dxOut * bw, wm.blurOut * bw);
+                    el.style.filter = 'url(#xv-whip-out)';
+                }
+            }
+            o = shown;
         } else if (fx.style === 'slam') {
             // The opening's own cut (user 2026-12-02): the old frame rushes at the camera
             // and whites out; the new one slams in from 1.4x with motion blur, overshoots
@@ -1376,10 +1458,11 @@
         return clamp(o, 0, 1);
     }
     var SWAP_AT = { glitch: 0.55, paint: 0.6, warp: 0.5, pixel: 0.55, lightleak: 0.48, burn: 0.6, shatter: 0.55,
-                    zoom: 0.44, lightspeed: 0.5, liquid: 0.6, split: 0.6, slam: 0.24 };
+                    zoom: 0.44, lightspeed: 0.5, liquid: 0.6, split: 0.6, slam: 0.24,
+                    lens: 0.5, shutter: 0.5, whip: 0.5, xmas: 0.5 };
     // Ease out past the end and back (a landing with a little overshoot).
     function backOut(x) { var c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2); }
-    var NO_PUNCH = { cube: 1, curl: 1 };
+    var NO_PUNCH = { cube: 1, curl: 1, lens: 1, shutter: 1, whip: 1, xmas: 1 };
     // These styles bring the new picture to rest themselves (their own ease and settle).
     var OWN_LANDING = { zoom: 1, lightspeed: 1, pixel: 1, glitch: 1, warp: 1, burn: 1, split: 1 };
 
@@ -2682,6 +2765,251 @@
         });
     }
 
+    // ---- Lens flip (user, 2026-12-18: "a camera lens that is flipping"). An iris of dark blades
+    // closes on the old picture until it is seen through a round lens; the lens flips over on
+    // its upright axis (the picture turns with it); the new picture is behind it; the iris
+    // opens to the whole frame. Everything around the opening is solid and flat (one dark
+    // colour, hard lines): no soft dark gradient, which would band after YouTube re-encodes.
+    var LENS = { r: 318, far: 1260, close: 0.33, open: 0.67, blades: 8, depth: 170 };
+    function lensMove(p) {
+        var r, deg = 0, tight;
+        if (p < LENS.close) { tight = easeIO(p / LENS.close); deg = 0; }
+        else if (p > LENS.open) { tight = 1 - easeIO((p - LENS.open) / (0.985 - LENS.open)); deg = 180; }
+        else { tight = 1; deg = 180 * easeIO((p - LENS.close) / (LENS.open - LENS.close)); }
+        // (the opening closes fast at first and eases onto the lens: a square of the ease)
+        r = LENS.r + (LENS.far - LENS.r) * Math.pow(1 - tight, 1.7);
+        var rad = deg * Math.PI / 180;
+        return { r: r, deg: deg, c: Math.abs(Math.cos(rad)), side: Math.sin(rad), tight: tight,
+                 twist: 0.9 * (1 - tight) + rad * 0.25 };
+    }
+    function irisPts(cx, cy, r, sx, twist, n) {
+        var pts = [];
+        for (var i = 0; i < n; i++) {
+            var a = twist + i / n * TAU;
+            pts.push([cx + Math.cos(a) * r * sx, cy + Math.sin(a) * r]);
+        }
+        return pts;
+    }
+    function ellipse(ctx, cx, cy, rx, ry) { ctx.beginPath(); ctx.ellipse(cx, cy, Math.max(0.01, rx), Math.max(0.01, ry), 0, 0, TAU); }
+    function drawLens(ctx, fx, g) {
+        var p = fx.p, m = lensMove(p), cx = W / 2, cy = H / 2, n = LENS.blades;
+        var sx = Math.max(m.c, 0.0001), r = m.r;
+        var pts = irisPts(cx, cy, r, sx, m.twist, n);
+        // 1. The blades: everything but the opening.
+        ctx.fillStyle = '#0a0d14';
+        ctx.beginPath();
+        ctx.rect(-4, -4, W + 8, H + 8);
+        ctx.moveTo(pts[0][0], pts[0][1]);
+        for (var i = n - 1; i >= 0; i--) ctx.lineTo(pts[i][0], pts[i][1]);
+        ctx.closePath();
+        ctx.fill('evenodd');
+        // 2. Each blade's edge runs on past the corner of the opening (what makes it read as an iris).
+        var reach = Math.min(1500, r * 1.25 + 160);
+        ctx.lineCap = 'butt';
+        for (i = 0; i < n; i++) {
+            var a = pts[i], b = pts[(i + 1) % n];
+            var dx = b[0] - a[0], dy = b[1] - a[1], l = Math.sqrt(dx * dx + dy * dy) || 1;
+            ctx.strokeStyle = 'rgba(96,108,132,0.55)';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(a[0], a[1]);
+            ctx.lineTo(b[0] + dx / l * reach * (0.3 + 0.7 * sx), b[1] + dy / l * reach);
+            ctx.stroke();
+        }
+        // The rim of the opening itself: a hair of light on the blades' inner edges.
+        ctx.strokeStyle = 'rgba(190,202,224,0.7)';
+        ctx.lineWidth = 2.5;
+        ctx.lineJoin = 'round';
+        tracePoly(ctx, pts);
+        ctx.stroke();
+        // 3. The lens barrel: rings around the opening, seen whole when the opening is small.
+        var k = smooth((m.tight - 0.55) / 0.45);
+        if (k > 0.01) {
+            var R0 = r / Math.cos(Math.PI / n) + 14, R1 = R0 + 74, off = LENS.depth * 0.5 * m.side;
+            ctx.save();
+            ctx.globalAlpha = k;
+            // Nothing of the barrel may cover the opening: it is drawn only outside it.
+            ctx.beginPath();
+            ctx.rect(-4, -4, W + 8, H + 8);
+            ctx.moveTo(pts[0][0], pts[0][1]);
+            for (i = n - 1; i >= 0; i--) ctx.lineTo(pts[i][0], pts[i][1]);
+            ctx.closePath();
+            ctx.clip('evenodd');
+            // The barrel's side comes into view as the lens turns: a flat band behind the front
+            // rim, with the grip's ribs across it.
+            var sgn = m.deg < 90 ? 1 : -1, fxo = 0;
+            if (m.side > 0.02) {
+                var far = cx + sgn * 2 * off;
+                ctx.fillStyle = '#161c2a';
+                ellipse(ctx, far, cy, R1 * sx, R1); ctx.fill();
+                ctx.fillRect(Math.min(cx, far), cy - R1, Math.abs(far - cx), 2 * R1);
+                ctx.fillStyle = '#222b3d';
+                for (var q = 0; q < 6; q++) {
+                    var qx = cx + (far - cx) * (q + 0.5) / 6, qw = Math.abs(far - cx) * 0.07;
+                    ctx.fillRect(qx - qw / 2, cy - R1 * 0.97, qw, 2 * R1 * 0.97);
+                }
+                ctx.fillStyle = 'rgba(176,188,210,0.5)';
+                ctx.fillRect(Math.min(cx, far), cy - R1 - 1, Math.abs(far - cx), 2);
+                ctx.fillRect(Math.min(cx, far), cy + R1 - 1, Math.abs(far - cx), 2);
+                // the front of the lens, over its side
+                ctx.fillStyle = '#0a0d14';
+                ellipse(ctx, cx, cy, R1 * sx, R1); ctx.fill();
+            }
+            ctx.strokeStyle = '#2a3346'; ctx.lineWidth = 26;
+            ellipse(ctx, cx + fxo, cy, (R0 + 13) * sx, R0 + 13); ctx.stroke();
+            ctx.strokeStyle = '#141925'; ctx.lineWidth = 34;
+            ellipse(ctx, cx + fxo, cy, (R0 + 46) * sx, R0 + 46); ctx.stroke();
+            ctx.strokeStyle = 'rgba(150,164,190,0.8)'; ctx.lineWidth = 2;
+            ellipse(ctx, cx + fxo, cy, R0 * sx, R0); ctx.stroke();
+            ellipse(ctx, cx + fxo, cy, R1 * sx, R1); ctx.stroke();
+            ctx.strokeStyle = 'rgba(245,184,61,0.85)'; ctx.lineWidth = 3;          // the lens's gold ring
+            ellipse(ctx, cx + fxo, cy, (R0 + 30) * sx, R0 + 30); ctx.stroke();
+            // Marks around the ring (they turn with the iris).
+            ctx.fillStyle = 'rgba(200,210,228,0.7)';
+            for (i = 0; i < 36; i++) {
+                var ma = m.twist * 0.5 + i / 36 * TAU, mr = R0 + 56, ml = i % 3 ? 5 : 11;
+                ctx.save();
+                ctx.translate(cx + fxo + Math.cos(ma) * mr * sx, cy + Math.sin(ma) * mr);
+                ctx.rotate(Math.atan2(Math.sin(ma), Math.cos(ma) * sx));
+                ctx.fillRect(-ml / 2, -1.2, ml, 2.4);
+                ctx.restore();
+            }
+            ctx.restore();
+            // 4. The glass catches the light: two short arcs that slide across as it turns.
+            var gl = k * (0.22 + 0.5 * m.side);
+            ctx.strokeStyle = 'rgba(255,255,255,' + gl.toFixed(3) + ')';
+            ctx.lineWidth = 7; ctx.lineCap = 'round';
+            var ga = -2.4 + 1.3 * (m.deg / 180);
+            ctx.beginPath(); ctx.ellipse(cx, cy, Math.max(0.01, r * 0.8 * sx), r * 0.8, 0, ga, ga + 0.5); ctx.stroke();
+            ctx.lineWidth = 3;
+            ctx.beginPath(); ctx.ellipse(cx, cy, Math.max(0.01, r * 0.66 * sx), r * 0.66, 0, ga + 0.12, ga + 0.42); ctx.stroke();
+            // Edge-on, the lens is only its barrel: a line of light down its rim.
+            if (m.c < 0.12) {
+                ctx.fillStyle = 'rgba(255,246,226,' + (0.8 * (1 - m.c / 0.12)).toFixed(3) + ')';
+                ctx.fillRect(cx - 1.5, cy - R1 + 20, 3, 2 * R1 - 40);
+            }
+        }
+        drawGrain(ctx, 0.1 * m.tight, Math.floor(p * 24), 1, [0, 0, W, H]);
+    }
+
+    // ---- Shutter snap: two curtains of flat slats meet in the middle and part again, fast, like
+    // a camera's shutter. The new picture is behind them, a touch over-exposed for an instant.
+    var SHUT = { a: 0.40, b: 0.60 };
+    function shutterMove(p) {
+        var close = easeIn(p / SHUT.a, 2.6), open = easeOut((p - SHUT.b) / (0.985 - SHUT.b), 2.6);
+        return { close: clamp(close, 0, 1), open: clamp(open, 0, 1), gap: p < SHUT.a ? 1 - close : p < SHUT.b ? 0 : open };
+    }
+    function drawShutter(ctx, fx, g) {
+        var p = fx.p, amp = fx.amp || 1, m = shutterMove(p), half = H / 2 + 6;
+        var y = half * (1 - m.gap);          // how far each curtain has come in
+        if (y > 0.5) {
+            var slat = 96;
+            [[0, 1], [H, -1]].forEach(function (c) {
+                var edge = c[0] + c[1] * y;                       // the curtain's leading edge
+                ctx.fillStyle = '#07090e';
+                ctx.fillRect(0, c[1] > 0 ? 0 : edge, W, y);
+                // the slats' seams ride with the curtain
+                ctx.fillStyle = '#161b27';
+                for (var s = slat; s < y; s += slat) ctx.fillRect(0, edge - c[1] * s - 1.5, W, 3);
+                ctx.fillStyle = 'rgba(176,188,210,0.85)';
+                ctx.fillRect(0, edge - (c[1] > 0 ? 3 : 0), W, 3);
+            });
+        }
+        // The instant after it opens: one bright frame's worth of flash, gone in a few frames.
+        var f = p >= SHUT.b ? Math.pow(1 - clamp((p - SHUT.b) / 0.2, 0, 1), 2) : 0;
+        if (f > 0.01) {
+            ctx.fillStyle = 'rgba(255,250,240,' + (0.34 * f * amp).toFixed(3) + ')';
+            ctx.fillRect(0, half * (1 - m.gap), W, H - 2 * half * (1 - m.gap));
+        }
+    }
+
+    // ---- Whip pan: the camera is thrown sideways. Both pictures travel the same way as one move
+    // (see paint: the travel and the smear are in each picture's own filter); over them, fine
+    // streaks of light along the move while it is fast.
+    var WHIP = { travel: 1040, blur: 86 };
+    function whipMove(p, amp) {
+        // Out: from rest, faster and faster to the left. In: arrives fast from the right, stops softly.
+        var eo = easeIn(clamp(p / 0.56, 0, 1), 2.4), ei = 1 - easeOut(clamp((p - 0.44) / 0.5, 0, 1), 3.2);
+        var vo = clamp(p / 0.56, 0, 1), vi = clamp(1 - (p - 0.44) / 0.5, 0, 1);
+        var settle = p > 0.9 ? Math.sin((p - 0.9) / 0.085 * Math.PI) * 7 * amp : 0;
+        return { dxOut: -WHIP.travel * eo, dxIn: WHIP.travel * ei - settle,
+                 blurOut: WHIP.blur * Math.pow(vo, 1.6) * (0.5 + 0.5 * amp), blurIn: WHIP.blur * Math.pow(vi, 2.2) * (0.5 + 0.5 * amp),
+                 speed: Math.sin(clamp((p - 0.08) / 0.8, 0, 1) * Math.PI) };
+    }
+    function drawWhip(ctx, fx, g) {
+        var p = fx.p, amp = fx.amp || 1, sn = g.sn, m = whipMove(p, amp), sp = Math.pow(m.speed, 1.4);
+        if (sp < 0.03) return;
+        var k = scaleOf(ctx), ta = streakTile('wpa', [255, 255, 255], [255, 226, 180]), tb = streakTile('wpb', [255, 255, 255], [170, 200, 255]);
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        for (var i = 0; i < 150; i++) {
+            var y = ih(sn, i, 61) * H, len = (220 + 900 * ih(sn, i, 62)) * sp;
+            var x = mod(ih(sn, i, 63) * (W + 1400) - p * 5200 * (0.6 + 0.8 * ih(sn, i, 64)), W + 1400) - 700;
+            var al = (0.05 + 0.3 * Math.pow(ih(sn, i, 65), 2)) * sp * amp;
+            streak(ctx, k, ih(sn, i, 66) > 0.6 ? tb : ta, x, y, x + len, y, 1 + 2.4 * Math.pow(ih(sn, i, 67), 3), al);
+        }
+        ctx.restore();
+        ctx.setTransform(k, 0, 0, k, 0, 0);
+        ctx.globalAlpha = 1;
+        drawGrain(ctx, 0.1 * sp * amp, Math.floor(p * 24), 1, [0, 0, W, H]);
+    }
+
+    // ---- Christmas (user, 2026-12-18; only where it is picked): a red ribbon with gold edges sweeps
+    // across on a slant and the new picture is behind it. Snow falls the whole time, thickest as the
+    // ribbon passes the middle (with a short veil of white, like a flurry), and gold stars twinkle
+    // in the ribbon's wake. Flat colours only: nothing that bands.
+    var XMAS = { slant: 170, band: 132, flakes: 260, stars: 16 };
+    function xmasX(p) { return -420 + (W + 840) * (0.3 * p + 0.7 * easeIO(p)); }
+    function star(ctx, x, y, r, rot, n) {
+        ctx.beginPath();
+        for (var i = 0; i < n * 2; i++) {
+            var a = rot + i * Math.PI / n, rr = i % 2 ? r * 0.42 : r;
+            ctx[i ? 'lineTo' : 'moveTo'](x + Math.cos(a) * rr, y + Math.sin(a) * rr);
+        }
+        ctx.closePath();
+    }
+    function drawXmas(ctx, fx, g) {
+        var p = fx.p, amp = fx.amp || 1, sn = g.sn, x = g.x, s = XMAS.slant, hb = XMAS.band / 2, i;
+        var storm = Math.pow(bell(p), 0.7);
+        // 1. A flurry's veil at the thick of it.
+        var veil = 0.3 * Math.pow(bell(p), 3) * amp;
+        if (veil > 0.01) { ctx.fillStyle = 'rgba(244,248,255,' + veil.toFixed(3) + ')'; ctx.fillRect(0, 0, W, H); }
+        // 2. The ribbon: red, a darker fold line each side, gold edges, a fine gold stripe down the middle.
+        var band = function (off, w, color) {
+            ctx.fillStyle = color;
+            ctx.beginPath();
+            ctx.moveTo(x + s + off - w / 2, -8); ctx.lineTo(x + s + off + w / 2, -8);
+            ctx.lineTo(x - s + off + w / 2, H + 8); ctx.lineTo(x - s + off - w / 2, H + 8);
+            ctx.closePath(); ctx.fill();
+        };
+        band(0, XMAS.band, '#c8102e');
+        band(-hb + 22, 10, '#a00d25'); band(hb - 22, 10, '#a00d25');
+        band(-hb + 5, 10, '#f5b83d'); band(hb - 5, 10, '#f5b83d');
+        band(0, 4, '#ffd98a');
+        // 3. Gold stars in the ribbon's wake: each comes on as the ribbon passes it, twinkles and goes.
+        for (i = 0; i < XMAS.stars; i++) {
+            var sy = (i + 0.5) / XMAS.stars * H + (ih(sn, i, 81) - 0.5) * 50;
+            var edge = x + s - 2 * s * (sy / H);                     // the ribbon's centre at this height
+            var sx = edge - 90 - 330 * ih(sn, i, 82);
+            var age = clamp((edge - sx - 80) / 520, 0, 1);
+            var a = Math.sin(age * Math.PI) * (0.65 + 0.35 * Math.sin(p * 40 + i * 2.1));
+            if (a < 0.03 || sx < -40 || sx > W + 40) continue;
+            ctx.fillStyle = 'rgba(255,207,92,' + clamp(a, 0, 1).toFixed(3) + ')';
+            star(ctx, sx, sy, (12 + 22 * ih(sn, i, 83)) * (0.6 + 0.4 * a), p * 2 + i, i % 3 ? 4 : 5);
+            ctx.fill();
+        }
+        // 4. Snow, in front of everything: near flakes are larger and fall faster; each drifts a little.
+        for (i = 0; i < XMAS.flakes; i++) {
+            var depth = ih(sn, i, 91);
+            if (ih(sn, i, 92) > 0.25 + 0.75 * storm) continue;       // fewer at the start and the end
+            var r = 2.5 + 11 * depth * depth;
+            var fy = mod(ih(sn, i, 93) * (H + 80) + p * (520 + 1500 * depth), H + 80) - 40;
+            var fxp = mod(ih(sn, i, 94) * (W + 80) + Math.sin(p * 5 + i) * (14 + 30 * depth) + p * 120 * depth, W + 80) - 40;
+            ctx.fillStyle = 'rgba(255,255,255,' + ((0.5 + 0.45 * depth) * Math.min(1, storm * 1.6)).toFixed(3) + ')';
+            ctx.beginPath(); ctx.arc(fxp, fy, r, 0, TAU); ctx.fill();
+        }
+    }
+
     function roleOf(el, media, t, strict) {
         var fx = window.XVFx.current;
         if (!fx || !media) return '';
@@ -2692,20 +3020,21 @@
         return '';
     }
 
-    var BLEND = { lightleak: 'screen', shatter: 'screen', warp: 'screen', zoom: 'screen', lightspeed: 'screen', cube: 'screen', slam: 'screen' };
+    var BLEND = { whip: 'screen', lightleak: 'screen', shatter: 'screen', warp: 'screen', zoom: 'screen', lightspeed: 'screen', cube: 'screen', slam: 'screen' };
     var SOFT = { lightleak: 1, shatter: 1, warp: 1, burn: 1, zoom: 1, lightspeed: 1, slam: 1 };
     // Overlay resolution. Ink, burn and glitch marks are organic or noisy, so
     // half resolution looks the same at a quarter of the drawing cost.
     var RES = { paint: 0.5 };
     var OWN_LIGHT = { zoom: 1, lightspeed: 1 };
     // These styles light their own swap: the thin flare line across the frame is left out.
-    var NO_FLARE = { lightspeed: 1, slam: 1, zoom: 1, pixel: 1, glitch: 1, burn: 1, split: 1 };
+    var NO_FLARE = { xmas: 1, lens: 1, shutter: 1, whip: 1, lightspeed: 1, slam: 1, zoom: 1, pixel: 1, glitch: 1, burn: 1, split: 1 };
 
     window.XVFx = {
         current: null,
         prepare: function (slides) {
             var known = { glitch: 1, paint: 1, warp: 1, pixel: 1, lightleak: 1, burn: 1, shatter: 1,
-                          cube: 1, curl: 1, zoom: 1, liquid: 1, lightspeed: 1, split: 1, slam: 1 };
+                          cube: 1, curl: 1, zoom: 1, liquid: 1, lightspeed: 1, split: 1, slam: 1,
+                          lens: 1, shutter: 1, whip: 1, xmas: 1 };
             // In a 3D look, into or out of a built 3D scene the camera flight is the
             // transition, unless the user picked one for that change (data-fx-why manual).
             var film = (window.__EXPLAINER || {}).film || {}, in3d = {}, keep = {};
@@ -2794,6 +3123,10 @@
             else if (fx.style === 'liquid') drawLiquid(ctx, fx, g);
             else if (fx.style === 'split') drawSplit(ctx, fx, g);
             else if (fx.style === 'slam') drawSlam(ctx, soft, fx, g);
+            else if (fx.style === 'lens') drawLens(ctx, fx, g);
+            else if (fx.style === 'shutter') drawShutter(ctx, fx, g);
+            else if (fx.style === 'whip') drawWhip(ctx, fx, g);
+            else if (fx.style === 'xmas') drawXmas(ctx, fx, g);
             if (fx.style === 'pixel') extraPixel(ctx, fx, g);
             else if (fx.style === 'glitch') extraGlitch(ctx, fx, g);
             else if (fx.style === 'paint') extraInk(ctx, fx, g);

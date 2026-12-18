@@ -625,7 +625,8 @@ def stand_articles(scenes: list, articles: list, model_world: bool = True) -> tu
         if i is None:
             out.append(a)
             continue
-        if a.get("box") or not model_world:
+        # (✂️ excerpt strips and a post on black fill the frame themselves: flat, in front of the 3D picture)
+        if a.get("box") or not model_world or a.get("style") in ("clips", "post"):
             out.append({**a, "free": True})
             continue
         sc = scenes[i]
