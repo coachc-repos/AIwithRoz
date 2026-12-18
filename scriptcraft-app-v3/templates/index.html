@@ -15267,7 +15267,9 @@ Thank you for watching!`;
             for (const c of cast) {
                 const v = prompt('How does ' + c.name + ' look? (now: ' + c.line + ')\n\nAdd what makes them them, for example: about seventy, short curly grey hair, round glasses. Leave empty to keep the look.', c.look || '');
                 if (v === null) return;
-                out.push({ name: c.name, look: v.trim() || c.look || '' });
+                const nm = prompt('What is this person called in the video? (now: ' + c.name + ')\n\nThe scenes, the drawings and the voices use this name. Leave it as it is to keep it.', c.name);
+                if (nm === null) return;
+                out.push({ name: c.name, look: v.trim() || c.look || '', new_name: nm.trim() && nm.trim() !== c.name ? nm.trim() : '' });
             }
             const d = await _xvPost(_xvApi('/toon-draw'), { cast: out });
             await _xvApply(d);
@@ -17721,7 +17723,7 @@ Thank you for watching!`;
         // What Claude is asked for when a scene changes kind (one scene from its card, or every ticked scene at once).
         function _xvStyleNote(want) {
             return {
-                'drawn': 'Make this a drawn cartoon scene: data-kind="scene" and data-style="cartoon" on the section, and its body ONLY a shot list written by the DRAWN CARTOON SCENE rule: one toon-shot for every spoken sentence of this slide (wide, close, insert, card), each with a full data-draw brief for the illustrator, data-who for the cast in it, and the app\'s lettering (toon-bubble for a line someone says, toon-cap for a number or a name) inside the shot. No svg, no data-toon people, no data-set, no cards. Keep the same data-at cue on the section, the same point and any numbers.',
+                'drawn': 'Make this a drawn cartoon scene: data-kind="scene" and data-style="cartoon" on the section, and its body ONLY a shot list written by the DRAWN CARTOON SCENE rule: one toon-shot for every spoken sentence of this slide (wide, close, insert, card), each with a full data-draw brief for the illustrator, data-place, data-who for the cast in it, data-act for what moves when the shot is animated, and the app\'s lettering (toon-bubble for a line someone says, toon-cap for a number or a name) inside the shot. No svg, no data-toon people, no data-set, no cards. Keep the same data-at cue on the section, the same point and any numbers.',
                 'cartoon': 'Make this a cartoon scene: data-kind="scene" and data-style="cartoon" on the section, drawn by the CARTOON SCENE rule in the deck\'s own colours. Cartoon people (data-toon) act out the point: who is involved, what each one does and how each one feels, each with a pose that moves, with a speech bubble and data-say-at where someone speaks. Keep the same data-at cue, the same point and any numbers.',
                 '2d': 'Make this an illustrated 2D scene (data-kind="scene", and no data-style on the section): a full-frame animated SVG drawing that shows the idea in true 2D with the glass look (the app\'s data-ico icons for things, frosted plates), with motion, not a text card and no cartoon people. Keep the same data-at cue, the same point and any numbers.',
                 'slide': 'Make this a slide (data-kind="slide", and no data-style on the section): its point as a few clear words on a card, with any numbers as big stats, animated in. Keep the same data-at cue and the same point.' }[want];

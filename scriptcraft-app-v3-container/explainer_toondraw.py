@@ -412,6 +412,12 @@ def clips_of(project, compiled: dict) -> dict:
         if k in out or s["slide"] in off:
             continue
         p = clip_path(project.dir, k)
+        if p.is_file() and not float(lens.get(k) or 0) > 0.5:       # (a clip made before its length was written down)
+            secs = _probe_seconds(p)
+            if secs > 0.5:
+                with project.lock:
+                    lens = project.data.setdefault("toon_clips", {})
+                    lens[k] = round(secs, 3)
         if p.is_file() and float(lens.get(k) or 0) > 0.5:
             out[k] = {"file": str(p), "seconds": float(lens[k])}
     return out
@@ -498,6 +504,21 @@ def anim_state(project, compiled: dict) -> dict:
 
 
 def _probe_seconds(path: Path) -> float:
+    """A clip's length, read from the file itself (its mvhd box). No other program is started: starting one
+    from a thread while Grok calls are open hung for a minute a clip (2026-12-18, 13 of 39 clips)."""
+    try:
+        data = Path(path).read_bytes()
+        i = data.find(b"mvhd")
+        if i > 0:
+            import struct
+            if data[i + 4] == 1:
+                scale, dur = struct.unpack(">IQ", data[i + 24:i + 36])
+            else:
+                scale, dur = struct.unpack(">II", data[i + 16:i + 24])
+            if scale:
+                return dur / scale
+    except (OSError, IndexError, ValueError, __import__("struct").error):
+        pass
     import subprocess
     r = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(path)],
                        capture_output=True, text=True, timeout=60)
@@ -516,12 +537,20 @@ def film(prompt: str, image: bytes, out: Path, *, api_key: str, seconds: int) ->
     except ImportError as e:
         raise DrawError(f"A library is missing: {e}")
     client = xai_sdk.Client(api_key=api_key.strip())
-    try:
-        resp = client.video.generate(prompt=prompt, model=VIDEO_MODEL, duration=int(seconds), aspect_ratio="16:9",
-                                     resolution="720p",
-                                     image_url="data:image/jpeg;base64," + base64.b64encode(image).decode("ascii"))
-    except Exception as e:       # noqa: BLE001 - the SDK raises its own kinds
-        raise DrawError("Grok could not animate the shot: " + str(e)[:200])
+    resp, last = None, None
+    for attempt in range(2):         # (a long wait can outlive the sign-in of the call: once more with a new one)
+        try:
+            resp = client.video.generate(prompt=prompt, model=VIDEO_MODEL, duration=int(seconds), aspect_ratio="16:9",
+                                         resolution="720p",
+                                         image_url="data:image/jpeg;base64," + base64.b64encode(image).decode("ascii"))
+            break
+        except Exception as e:       # noqa: BLE001 - the SDK raises its own kinds
+            last = e
+            if "expired" not in str(e).lower() and "unavailable" not in str(e).lower():
+                break
+            client = xai_sdk.Client(api_key=api_key.strip())
+    if resp is None:
+        raise DrawError("Grok could not animate the shot: " + " ".join(str(last).split())[:200])
     url = getattr(resp, "url", "") or ""
     if not url:
         raise DrawError("Grok returned no clip.")
@@ -579,6 +608,8 @@ def animate(project, compiled: dict, *, slides: Optional[list] = None, again: bo
                 raise DrawError("the clip came back empty")
             with lock:
                 lens[s["key"]] = round(secs, 3)
+            with project.lock:           # (a clip plays as soon as it is made: the next look at the preview has it)
+                project.data.setdefault("toon_clips", {})[s["key"]] = round(secs, 3)
         except Exception as e:       # noqa: BLE001
             with lock:
                 failed[s["key"]] = str(e)[:200]

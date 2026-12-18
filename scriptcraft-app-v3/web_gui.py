@@ -12726,11 +12726,16 @@ def explainer_toon_draw(pid):
     if isinstance(data.get("cast"), list):         # how a person looks, in the user's words (a new cast sheet, new drawings)
         looks = {str(c.get("name") or "").strip().lower(): " ".join(str(c.get("look") or "").split())[:200]
                  for c in data["cast"] if isinstance(c, dict)}
+        names = {str(c.get("name") or "").strip().lower(): " ".join(str(c.get("new_name") or "").split())[:40]
+                 for c in data["cast"] if isinstance(c, dict) and str(c.get("new_name") or "").strip()}
         with p.lock:
             cast = [dict(c) for c in _xtd.cast_of(p)]
             for c in cast:
-                if str(c.get("name") or "").strip().lower() in looks:
-                    c["look"] = looks[str(c.get("name") or "").strip().lower()]
+                key = str(c.get("name") or "").strip().lower()
+                if key in looks and (looks[key] or key not in names):
+                    c["look"] = looks[key]
+                if key in names and not any(str(o.get("name") or "").strip().lower() == names[key].lower() for o in cast if o is not c):
+                    c["name"] = names[key]          # (a person's name, as the scenes and the voices call them)
             p.data["cartoon_cast"] = cast
         p.save()
         if not data.get("make"):
