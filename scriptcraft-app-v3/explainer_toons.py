@@ -21,6 +21,7 @@ This file is the kit's table: who, the poses, the moods and the colours.
 
 import json
 import re
+from typing import Optional
 
 W, H = 240, 400
 WHO = ("woman", "man", "girl", "boy")
@@ -109,11 +110,57 @@ def cast(script: str) -> list:
     return out
 
 
-def whole_video_rule(script: str) -> str:
-    """What every slide writer is told when the whole video is a cartoon."""
+# 🎭 Cartoon switched on for a video that is open already (user, 2026-12-17: "make the cartoon style the default for
+# all scenes for the current script"): the people its cartoon scenes show already ARE the cast, so a scene drawn
+# before and the scenes drawn after show the same people. A name comes from the name plate under a person.
+_TOON_TAG_RE = re.compile(r"<svg\b[^>]*\bdata-toon\s*=[^>]*>", re.I)
+_SIGN_RE = re.compile(r'class="toon-sign[^"]*"\s+style="[^"]*?left:\s*(-?[\d.]+)px[^"]*"[^>]*>([^<]{1,40})<', re.I)
+_SECTION_RE = re.compile(r"<section\b.*?</section>", re.I | re.S)
+DRAWN_ROLE = "drawn in this video already: the person of the script they play keeps this look"
+
+
+def people_in(html: str) -> list:
+    """The main people a version's cartoon scenes show, each look once, in the order they come in (far-back extras
+    left out). At most six."""
+    out, seen = [], {}
+    for sec in _SECTION_RE.findall(html or "") or [html or ""]:
+        signs = [(float(x), " ".join(t.split())) for x, t in _SIGN_RE.findall(sec)]
+        for tag in _TOON_TAG_RE.findall(sec):
+            a = {k.lower(): v for k, v in re.findall(r'([\w-]+)\s*=\s*"([^"]*)"', tag)}
+            toon = a.get("data-toon", "").strip().lower()
+            if toon not in WHO or a.get("data-depth", "").strip().lower() == "back":
+                continue
+            look = (toon, a.get("data-shirt", "").strip().lower(), a.get("data-skin", "").strip().lower(),
+                    a.get("data-hair", "").strip().lower())
+            if not (look[1] and look[2] in SKINS and look[3] in HAIRS):
+                continue
+            name = ""
+            try:
+                x, w = float(a.get("x", "")), float(a.get("width", ""))
+                near = [t for sx, t in signs if x - 40 <= sx <= x + w and t]
+                name = near[0].title() if len(near) == 1 else ""
+            except ValueError:
+                pass
+            if look in seen:
+                if name and not seen[look]["named"]:
+                    seen[look].update(name=name, named=True)
+                continue
+            seen[look] = {"name": name or f"the {toon} with {look[3]} hair", "named": bool(name), "role": DRAWN_ROLE,
+                          "toon": toon, "shirt": look[1], "skin": look[2], "hair": look[3]}
+            out.append(seen[look])
+    return [{k: v for k, v in c.items() if k != "named"} for c in out[:6]]
+
+
+def whole_video_rule(script: str, people: Optional[list] = None) -> str:
+    """What every slide writer is told when the whole video is a cartoon. `people`: the video's own cast (the people
+    its scenes show already), used in place of the cast read from the script."""
+    people = [c for c in (people or []) if isinstance(c, dict) and c.get("toon") in WHO]
     rows = "\n".join(
-        f'  - {c["name"]}{(" (" + c["role"] + ")") if c["role"] else ""}: data-toon="{c["toon"]}" data-shirt="{c["shirt"]}" '
-        f'data-skin="{c["skin"]}" data-hair="{c["hair"]}"' for c in cast(script))
+        f'  - {c["name"]}{(" (" + c["role"] + ")") if c.get("role") else ""}: data-toon="{c["toon"]}" data-shirt="{c["shirt"]}" '
+        f'data-skin="{c["skin"]}" data-hair="{c["hair"]}"' for c in (people or cast(script)))
+    if people:
+        rows += ("\n  (A person of the script who is not in this list gets one look of their own, from the CARTOON SCENE "
+                 "rule's choices and unlike the looks above, the same in every scene.)")
     return (
         "\nTHIS WHOLE VIDEO IS A CARTOON (the creator chose it for this video. It wins over \"only when the task asks\" in the "
         "CARTOON SCENE rule, over the usual mix of slides and scenes, and over 3D)\n"

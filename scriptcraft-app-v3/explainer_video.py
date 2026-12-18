@@ -11189,7 +11189,7 @@ def _context_blocks(project: "Project", timeline: Timeline) -> list:
         "2D ICONS THE APP DRAWS (data-ico name, copied exactly)\n" + _icon_rows() + "\n")
     if project.data.get("cartoon_all"):        # 🎭 the whole video is a cartoon: the cast and the dialog rule (explainer_toons)
         import explainer_toons as _toons
-        text += _toons.whole_video_rule(project.read("script.txt"))
+        text += _toons.whole_video_rule(project.read("script.txt"), project.data.get("cartoon_cast"))
     blocks = []
     host = project.presenter()
     still = project.dir / "host" / "still.jpg"
@@ -11827,7 +11827,8 @@ UNDO_NAMES = {"scenes3d": "3D scenes", "scenes3d_pick": "scene type", "scenes3d_
               "slide_grain": "film grain", "slide_sfx_off": "click sounds", "broll": "b-roll background",
               "broll_on": "b-roll backgrounds", "broll_prompts": "b-roll shot",
               "emphasis": "emphasis", "credibility": "credibility line", "comprehension": "comprehension",
-              "bookends": "intro and end", "end_card": "end card", "film_look": "look", "visual_style": "style",
+              "bookends": "intro and end", "end_card": "end card", "film_look": "look", "cartoon_all": "cartoon for the whole video",
+              "cartoon_cast": "cartoon cast", "visual_style": "style",
               "transition_mode": "transitions", "span": "test span", "subscribe_off": "subscribe slide",
               "sfx": "click sounds", "notes": "notes", "answers": "answers",
               "app_demos": "simulated demo", "app_demo_tag": "simulated demo tag", "quote_cut_off": "quote style", "punch_lines_off": "punch lines",
@@ -14957,8 +14958,34 @@ def look_for_slides(look: str) -> bool:
 
 
 def project_look(project: "Project") -> str:
-    """The look a project's pages use."""
+    """The look a project's pages use. A whole-cartoon video is flat (the cartoon draws its own places, so no 3D
+    scene is built or played over it); the look picked before stays saved and comes back when cartoon is off."""
+    if project.data.get("cartoon_all"):
+        return FILM_LOOK_DEFAULT
     return film_look_key(None, project.data.get("film_look"))
+
+
+CARTOON_KEEP_KINDS = frozenset(("intro", "end", "video", "credibility", "demo"))
+
+
+def set_cartoon_all(project: "Project", on: bool) -> dict:
+    """🎭 Cartoon as the default for every scene of an open video (user, 2026-12-17: "make the cartoon style the
+    default for all scenes for the current script"). No Claude call: from here on every build, extend, new take and
+    revise of this video is told the whole-video cartoon rule. The people its cartoon scenes show already become
+    the cast (unless the script has its own [CAST: ...] line), so old and new scenes show the same people.
+    Returns {"on", "cast"}; the scenes drawn before stay as they are until they are redrawn."""
+    import explainer_toons as _toons
+    on = bool(on)
+    with project.lock:
+        project.data["cartoon_all"] = on
+        if on and not project.data.get("cartoon_cast") and not _toons.CAST_LINE_RE.search(project.read("script.txt") or ""):
+            n = project.data.get("current")
+            people = _toons.people_in(project.read(project.version_name(n)) or "") if n else []
+            if people:
+                project.data["cartoon_cast"] = people
+        cast = list(project.data.get("cartoon_cast") or [])
+    project.save()
+    return {"on": on, "cast": cast}
 
 
 def _page_capture(project: "Project") -> dict:

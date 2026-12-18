@@ -5629,6 +5629,7 @@
                                         <option value="memphis-diorama">Memphis Diorama (3D)</option>
                                         <option value="isometric-picture-book">Isometric People Scene (3D)</option>
                                         <option value="crayon-world">Crayon World 3D</option>
+                                        <option value="cartoon">Cartoon, the whole video (people and dialog)</option>
                                     </select>
                                     <button id="xvLookTestBtn" class="xv-btn" type="button" onclick="xvLookTest()">Generate 2-min test</button>
                                 </div>
@@ -17393,8 +17394,40 @@ Thank you for watching!`;
         }
 
         function xvFilmLook(v) {
-            if (_xv.pid) xvLook('film_look', v);
+            if (v === 'cartoon') return xvCartoonAll();
+            if (_xv.pid && (_xv.state || {}).cartoon_all) _xvPost(_xvApi('/host'), { cartoon_all: false, film_look: v }).then(_xvApply);
+            else if (_xv.pid) xvLook('film_look', v);
             _xvSync3d(_xv.state || {}, v, (_xv.state || {}).job || {});
+        }
+        // 🎭 Cartoon as the default for every scene of the open video (user, 2026-12-17: "make the cartoon style the
+        // default for all scenes for the current script"). The switch is free: every scene made or redrawn from here
+        // on is a cartoon scene with the people drawn already. The scenes made before are redrawn only after a yes
+        // (one Claude agent a scene, saved as one version, one ↶ Undo).
+        function _xvCartoonNeed() {
+            return _xvLiveSlides().filter(m => ['intro', 'end', 'video', 'credibility', 'demo'].indexOf(m.kind) < 0 && !m.new_slide
+                && !(m.kind === 'scene' && m.cartoon)).map(m => m.id);
+        }
+        async function xvCartoonAll() {
+            if (!_xv.pid) return;
+            const d = await _xvPost(_xvApi('/host'), { cartoon_all: true });
+            await _xvApply(d);
+            if (!d.success) { _xvStatus('❌ ' + _xvEsc(d.error || 'Could not switch to cartoon.'), '#f87171'); return; }
+            const cast = (d.cartoon_cast || []).map(c => c.name).join(', ');
+            const need = _xvCartoonNeed();
+            const on = '🎭 Cartoon is the default for this video' + (cast ? ' (the people: ' + _xvEsc(cast) + ')' : '') + '. ';
+            if (!need.length) { _xvStatus(on + 'Every scene is a cartoon scene already.', '#34d399'); return; }
+            if (!confirm('Cartoon is now the default for this video: every scene made or redrawn from here on is a cartoon scene.\n\n'
+                + need.length + ' scene(s) made before are not cartoon scenes yet: ' + need.join(', ') + '.\n\nClaude can redraw them now: one agent a scene, four at a time ('
+                + need.length + ' Claude call(s), about $0.05 to $0.15 each, about $' + (need.length * 0.05).toFixed(2) + ' to $' + (need.length * 0.15).toFixed(2)
+                + ' in all). They are saved together as one new version; ↶ Undo puts the old scenes back.\n\nRedraw them now?')) {
+                _xvStatus(on + need.length + ' scene(s) made before keep their drawing. Pick Cartoon in the Look menu again to redraw them.', '#fbbf24');
+                return;
+            }
+            const r = await _xvPost(_xvApi('/revise'), { feedback: _xvStyleNote('cartoon'), scope: 'slides', slides: need, warnings: {}, agents: true, see: false });
+            if (!r.success) { _xvStatus('❌ ' + _xvEsc(r.error || 'Could not start the redraw.'), '#f87171'); return; }
+            _elLog('🎭 Explainer: the whole video as a cartoon, ' + need.length + ' scene(s) redrawn by agents');
+            _xvStatus('<span class="xv-spin"></span>' + need.length + ' Claude agent(s) are redrawing the video as a cartoon…', '#fbbf24');
+            await xvRefresh();
         }
         const _XV_3D_LOOKS = ['tilt', 'island', 'tabletop', 'popup', 'brick-toy', 'glass-product', 'memphis-diorama', 'isometric-picture-book', 'crayon-world', 'model-world'];
         // The 3D scenes row: shown for a 3D look on a video that has illustrated scenes.
@@ -17749,7 +17782,7 @@ Thank you for watching!`;
         function xvSyncLookBox() {
             const s = _xv.state || {};
             const sel = document.getElementById('xvFilmLook');
-            if (sel && document.activeElement !== sel && s.film_look) sel.value = s.film_look;
+            if (sel && document.activeElement !== sel && s.film_look) sel.value = s.cartoon_all ? 'cartoon' : s.film_look;
             const job = s.job || {};
             const running = job.status === 'running' && (job.kind === 'look-test' || job.kind === 'scenes3d');
             _xvSync3d(s, sel ? sel.value : s.film_look, job);

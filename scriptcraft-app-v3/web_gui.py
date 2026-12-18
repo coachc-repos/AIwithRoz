@@ -12873,7 +12873,9 @@ def _xv_state(p) -> dict:
         "job": _xv.job_status(p.id), "jobs": _xv.jobs_of(p.id), "chrome": bool(_xv.find_chrome()), "model": _xv.MODEL_LABEL,
         "span": d.get("span"), "host": None,
         "visual_style": _xv.visual_style_key(None, d.get("visual_style")),
-        "film_look": _xv.film_look_key(None, d.get("film_look")), "cartoon_all": bool(d.get("cartoon_all")),
+        "film_look": _xv.project_look(p), "cartoon_all": bool(d.get("cartoon_all")),
+        "cartoon_cast": [{k: c.get(k) for k in ("name", "toon", "shirt", "skin", "hair")}
+                         for c in (d.get("cartoon_cast") or []) if isinstance(c, dict)],
         "look_test": d.get("look_test") or None,
         "look_tests": [{k: t.get(k) for k in ("id", "look", "path", "seconds", "start", "end", "version", "created")}
                        for t in _xv.look_test_list(p)],
@@ -16237,6 +16239,13 @@ def explainer_host(pid):
     if _xv.job_running(p.id):
         return jsonify({"success": False, "error": "Wait for the running job to finish."}), 409
     host = p.presenter()
+    if "cartoon_all" in data:          # 🎭 cartoon as the default for every scene of this video (no Claude call)
+        got = _xv.set_cartoon_all(p, data.get("cartoon_all") in (True, "true", 1, "1"))
+        _xv_log("🎭 Explainer: cartoon is " + ("ON for the whole video: every new or redrawn scene is a cartoon scene"
+                                              + (f" with the {len(got['cast'])} people drawn already" if got["cast"] else "")
+                                              if got["on"] else "off for the whole video: the look picked before is back"))
+        if "film_look" not in data and "visual_style" not in data:
+            return jsonify({"success": True, **_xv_state(p)})
     if "visual_style" in data or "film_look" in data:
         if "visual_style" in data and data.get("visual_style") not in _xv.VISUAL_STYLES:
             return jsonify({"success": False, "error": "Unknown picture style."}), 400
