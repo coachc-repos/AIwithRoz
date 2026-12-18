@@ -580,11 +580,19 @@ def page_parts(project, compiled: dict) -> dict:
     if not live:
         return {}
     rows = []
+    # 🖍️ In a cartoon video a demo is drawn as a cartoon too (user, 2026-12-18: "we need cartoon style demos with
+    # cartoon iPhone and cartoon email simulations"): ink outlines, flat colours, hand lettering. A demo is a cartoon
+    # one when the whole video is a cartoon, or when the scene before it or after it is a cartoon scene.
+    order = [x for x in (compiled.get("slides") or []) if x.get("kind") not in ("intro", "end", "video")]
+    toon_all = bool(project.data.get("cartoon_all"))
     for m in compiled.get("slides") or []:
         sid = str(m.get("id"))
         rec = live.get(sid)
         if not rec:
             continue
+        at = order.index(m) if m in order else -1
+        beside = [order[k] for k in (at - 1, at + 1) if at >= 0 and 0 <= k < len(order)]
+        toon = toon_all or any(x.get("cartoon") for x in beside)
         t0, t1 = float(m["t0"]), float(m["t1"])
         try:
             spec = clean_spec(rec["spec"], t1 - t0)        # the slide may be shorter now: its steps still fit
@@ -592,7 +600,7 @@ def page_parts(project, compiled: dict) -> dict:
             continue
         rows.append({"id": sid, "t0": round(t0, 3), "t1": round(t1, 3), **layout(compiled, m),
                      "app": {**spec["app"], "logo": _logo_uri(project, spec["app"])}, "steps": spec["steps"],
-                     "tag": bool(project.data.get("app_demo_tag"))})
+                     "tag": bool(project.data.get("app_demo_tag")), "toon": toon})
     if not rows:
         return {}
     js = (ASSET_DIR / "appdemo.js").read_text(encoding="utf-8")

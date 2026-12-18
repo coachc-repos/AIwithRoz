@@ -392,6 +392,15 @@ for bad in ({"t": 1, "do": "suggest", "words": ["a"]}, {"t": 1, "do": "click", "
 adjs = (ROOT / "static" / "explainer" / "appdemo.js").read_text(encoding="utf-8")
 for need in ("function drawPhone(", "function drawMail(", "ad-ph-sug", "st.suggest"):
     assert need in adjs, need
+# 🖍️ in a cartoon video the demo is drawn as a cartoon (ink outlines, flat colours, hand lettering)
+p6 = xv.ensure_sample_project(tmp / "toondemo", "Toon demo")
+sid6 = p6.compile()["slides"][0]["id"]
+adm.set_spec(p6, sid6, spec, idea="test")
+assert adm.page_parts(p6, p6.compile()) and '"toon": false' in adm.page_parts(p6, p6.compile())["scripts"]
+p6.data["cartoon_all"] = True; p6._compiled = None
+assert '"toon": true' in adm.page_parts(p6, p6.compile())["scripts"]
+adcss = (ROOT / "static" / "explainer" / "appdemo.css").read_text(encoding="utf-8")
+assert ".sc-appdemo.ad-toon .ad-phone" in adcss and ".sc-appdemo.ad-toon .ad-ml-row" in adcss and "light ad-toon" in adjs and "feDisplacementMap" in adjs
 assert "LOOK LIKE THE REAL THING" in adm.GUIDE and '"kind":"phone"' in adm.GUIDE and '"kind":"mail"' in adm.GUIDE
 
 # ---- the cloud copy is the same

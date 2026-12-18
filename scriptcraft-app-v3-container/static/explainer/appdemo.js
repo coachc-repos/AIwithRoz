@@ -309,12 +309,15 @@
     var CURSOR = '<svg class="ad-cur" viewBox="0 0 48 48"><polygon points="3,3 3,40 16,28 26,44 33,40 22,24 40,24" fill="#f2f4f8" stroke="#090c12" stroke-width="2.4" stroke-linejoin="round"></polygon></svg>';
     DEMOS.forEach(function (d) {
         var el = document.createElement('div');
-        el.className = 'sc-appdemo ad-' + (d.app.theme === 'light' ? 'light' : 'dark') + (d.window[2] < 1100 ? ' ad-narrow' : '');
+        // 🖍️ a cartoon video: the demo is drawn like the cartoon (ink outlines that wobble a little, flat colours, hand lettering)
+        el.className = 'sc-appdemo ad-' + (d.toon ? 'light ad-toon' : d.app.theme === 'light' ? 'light' : 'dark') + (d.window[2] < 1100 ? ' ad-narrow' : '');
         el.setAttribute('data-slide', d.id);
         el.style.setProperty('--ad-accent', d.app.accent || '#4f8cff');
         var w = d.window;
         el.innerHTML = '<div class="ad-win" style="left:' + w[0] + 'px;top:' + w[1] + 'px;width:' + w[2] + 'px;height:' + w[3] + 'px"></div>'
-            + '<div class="ad-cap"></div><div class="ad-pulse"></div>' + CURSOR;
+            + '<div class="ad-cap"></div><div class="ad-pulse"></div>' + CURSOR
+            + (d.toon ? '<svg width="0" height="0" style="position:absolute"><filter id="adwob-' + d.id + '" x="-5%" y="-5%" width="110%" height="110%"><feTurbulence type="fractalNoise" baseFrequency="0.018" numOctaves="2" seed="7" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="7" xChannelSelector="R" yChannelSelector="G"/></filter></svg>' : '');
+        if (d.toon) el.style.setProperty('--ad-wob', 'url(#adwob-' + d.id + ')');
         if (d.caption) {
             var c = el.querySelector('.ad-cap');
             c.style.left = d.caption[0] + 'px'; c.style.top = d.caption[1] + 'px'; c.style.width = d.caption[2] + 'px';
