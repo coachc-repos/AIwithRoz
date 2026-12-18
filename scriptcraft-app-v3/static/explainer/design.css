@@ -312,6 +312,10 @@ svg[data-toon][data-depth="back"] { filter: brightness(0.62) saturate(0.75); }
     border-right: 4px solid #070b16; border-bottom: 4px solid #070b16;
     transform: skewX(18deg) rotate(45deg); transform-origin: 100% 100%; }
 .toon-bubble.right::after { left: auto; right: 54px; transform: skewX(-18deg) rotate(45deg); }
+/* A board on the wall for a fact the narration states (a whole video as a cartoon has no cards). */
+.toon-board { position: absolute; max-width: 560px; padding: 20px 34px; border-radius: 10px; background: #1d3f4f; border: 6px solid #070b16; outline: 6px solid #5a5484;
+    outline-offset: -3px; color: #f7f5ee; font-family: "Chalkboard SE", "Marker Felt", "Comic Sans MS", "Comic Neue", cursive; font-size: 56px; font-weight: 700;
+    line-height: 1.12; text-align: center; box-shadow: 6px 9px 0 rgba(7, 11, 22, 0.5); z-index: 5; }
 .toon-bubble.think { border-radius: 60px; }
 .toon-bubble.think::after { width: 20px; height: 20px; border-radius: 50%; bottom: -32px; transform: none; }
 .toon-sign { position: absolute; padding: 8px 22px; border-radius: 14px; background: var(--gold); color: #0c1526; font-size: 26px; font-weight: 800;

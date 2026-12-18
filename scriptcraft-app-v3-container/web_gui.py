@@ -9165,6 +9165,12 @@ def create():
         logger.info("📎 Injected source document '%s' (%d chars) into the brief "
                     "for the Topic Assistant + Script Writer",
                     src_name, len(excerpt))
+    # 🎭 Cartoon / dialog style (user, 2026-12-17: "give that as a script generation option e.g. cartoon / dialog
+    # style"): the rules go at the top of the brief, so every writer (Pro classic and the hosted agents) follows them.
+    if data.get("dialog_style") in (True, "true", 1, "1"):
+        from linedrive_azure.agents import channel_performance as _cp_dialog
+        description = _cp_dialog.dialog_rules() + ("\n\n" + description if description else "")
+        logger.info("🎭 Cartoon / dialog style: the script is written as a story with a cast and spoken lines")
     audience = data.get("audience", "general")
     tone = data.get("tone", "professional")
     # The Create Script modal sends the duration dropdown as `duration`
@@ -12867,7 +12873,7 @@ def _xv_state(p) -> dict:
         "job": _xv.job_status(p.id), "jobs": _xv.jobs_of(p.id), "chrome": bool(_xv.find_chrome()), "model": _xv.MODEL_LABEL,
         "span": d.get("span"), "host": None,
         "visual_style": _xv.visual_style_key(None, d.get("visual_style")),
-        "film_look": _xv.film_look_key(None, d.get("film_look")),
+        "film_look": _xv.film_look_key(None, d.get("film_look")), "cartoon_all": bool(d.get("cartoon_all")),
         "look_test": d.get("look_test") or None,
         "look_tests": [{k: t.get(k) for k in ("id", "look", "path", "seconds", "start", "end", "version", "created")}
                        for t in _xv.look_test_list(p)],
@@ -13112,6 +13118,11 @@ def explainer_start():
     # (The setup picker starts on the 3D Model world and always sends its value: FILM_LOOK_NEW. A
     # caller that names no look gets the plain default, as before.)
     film_look = _xv.film_look_key(data.get("film_look"))
+    # 🎭 The whole video as a cartoon (user, 2026-12-17: "the entire video in a cartoon style this includes dialog
+    # from the script"): every section is a cartoon scene with one cast. A flat look, so no 3D scene is built over it.
+    cartoon_all = data.get("cartoon_all") in (True, "true", 1, "1")
+    if cartoon_all:
+        film_look = _xv.FILM_LOOK_DEFAULT
     comprehension = _xv.comprehension_on(data.get("comprehension"), True)
     cred_on = data.get("credibility_on")
     if isinstance(cred_on, str):
@@ -13127,7 +13138,7 @@ def explainer_start():
     project.data.update(title=title, created=time.time(), voiceover=voiceover, text_source=source,
                         model=_xv.MODEL, status="running",
                         visual_style=visual_style, transition_mode=transition_mode,
-                        film_look=film_look, comprehension=comprehension,
+                        film_look=film_look, comprehension=comprehension, cartoon_all=cartoon_all,
                         avatar_share=share,
                         include_intro=_xv.include_intro_on(data.get("include_intro", True)),
                         credibility={"on": cred_on, "text": cred_text})

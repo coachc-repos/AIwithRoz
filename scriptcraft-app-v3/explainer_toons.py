@@ -69,6 +69,78 @@ def pick_set(text: str) -> str:
     return "office"
 
 
+# 🎭 A whole video as a cartoon (user, 2026-12-17: "when creating a video explainer for the first time I want to be
+# able to the entire video in a cartoon style this includes dialog from the script"). The slides are written in
+# parallel, so the cast is fixed HERE, from the script, before any of them is written: every writer gets the same
+# people with the same look.
+_CAST_LOOKS = (("woman", "#a78bfa", "light", "brown"), ("man", "#4c8dff", "tan", "black"), ("girl", "#f5b83d", "light", "brown"),
+               ("man", "#5dbea3", "brown", "grey"), ("woman", "#f08fc0", "dark", "black"), ("boy", "#6bcb77", "tan", "blonde"))
+_WHO_WORDS = (("girl", ("girl", "daughter", "niece", "granddaughter")), ("boy", ("boy", "son", "kid", "nephew", "grandson", "child")),
+              ("woman", ("woman", "mom", "mother", "grandma", "grandmother", "aunt", "wife", "sister", "she", "lady")),
+              ("man", ("man", "dad", "father", "grandpa", "grandfather", "uncle", "husband", "brother", "he", "guy")))
+CAST_LINE_RE = re.compile(r"^\s*\[CAST\s*:\s*(.+?)\]\s*$", re.I | re.M)
+
+
+def _who_of(text: str, fallback: str) -> str:
+    low = set(re.findall(r"[a-z]+", (text or "").lower()))
+    for who, words in _WHO_WORDS:
+        if low & set(words):
+            return who
+    return fallback
+
+
+def cast(script: str) -> list:
+    """The video's people: the host first (the narrator's stand-in, never drawn as a real person), then the
+    script's own cast from its [CAST: Name (woman), Name (boy)] line, at most five. No line: two stock roles."""
+    out = [{"name": "the host", "role": "the narrator: guides the viewer, talks and points", "toon": "woman",
+            "shirt": "#f05252", "skin": "light", "hair": "black"}]
+    m = CAST_LINE_RE.search(script or "")
+    names = [x.strip() for x in re.split(r"[,;]", m.group(1)) if x.strip()][:5] if m else []
+    if not names:
+        names = ["the learner (man): asks what the viewer would ask", "the kid (girl): curious, quick to try things"]
+    for k, raw in enumerate(names):
+        name = re.sub(r"\s*[(:].*$", "", raw).strip()[:30] or f"person {k + 1}"
+        toon, shirt, skin, hair = _CAST_LOOKS[k % len(_CAST_LOOKS)]
+        toon = _who_of(raw, toon)
+        if toon in ("girl", "boy") and hair == "grey":
+            hair = "brown"
+        note = re.sub(r"^[^(:]*[(:]\s*", "", raw).rstrip(") ").strip() if re.search(r"[(:]", raw) else ""
+        out.append({"name": name, "role": note[:80], "toon": toon, "shirt": shirt, "skin": skin, "hair": hair})
+    return out
+
+
+def whole_video_rule(script: str) -> str:
+    """What every slide writer is told when the whole video is a cartoon."""
+    rows = "\n".join(
+        f'  - {c["name"]}{(" (" + c["role"] + ")") if c["role"] else ""}: data-toon="{c["toon"]}" data-shirt="{c["shirt"]}" '
+        f'data-skin="{c["skin"]}" data-hair="{c["hair"]}"' for c in cast(script))
+    return (
+        "\nTHIS WHOLE VIDEO IS A CARTOON (the creator chose it for this video. It wins over \"only when the task asks\" in the "
+        "CARTOON SCENE rule, over the usual mix of slides and scenes, and over 3D)\n"
+        "- Every section is a cartoon scene: data-kind=\"scene\" data-style=\"cartoon\" with data-set, written by the CARTOON "
+        "SCENE rule. No plain slide, no 2D glass scene, no chapter card, no hook card, and no data-host unless the task says "
+        "the user placed the presenter there. Two things keep their own kind: a demo (data-kind=\"demo\") and the word-for-word "
+        "quote of a real, named person (the quote slide). When a task asks for another kind for one slide, that pick wins "
+        "for that slide.\n"
+        "- THE CAST. The same person looks the same in every scene: copy these attributes exactly, and use no other main "
+        "people (extras far back, data-depth=\"back\", are free):\n" + rows + "\n"
+        "- DIALOG. When the script gives someone a line (the narration quotes what a person says, or the script writes "
+        "Name: words), that person is in the scene and SAYS it: the line's own first 3 to 9 words in a toon-bubble above "
+        "them, with data-at on the line's first spoken words, and data-say-at with the same words on the person, so the "
+        "mouth moves. Whoever listens reacts with pose and mood (think, surprised, shrug, cheer). One bubble at a time: "
+        "the earlier bubble gets data-out-at on the words where the next one comes in. The narration between the lines "
+        "needs no bubble: the host talks (data-pose=\"talk\") or points at what the scene shows, or is out of the scene "
+        "while the others act it out.\n"
+        "- FACTS ON SCREEN. A number, a name or a term the narration states is written on a thing in the place, never on a "
+        "card or in a list: <div class=\"toon-board\" style=\"left:..px; top:..px\" data-anim=\"pop\" data-at=\"its words\">"
+        "$4 billion</div> (a board on the wall: at most 6 words, on the back wall between y=120 and y=520, clear of the "
+        "people's heads), or a toon-sign. A logo (data-logo) hangs on the wall or stands on a desk.\n"
+        "- ONE STORY, SHOT BY SHOT. Two to four scenes in a row stay in the same place with the people in the same spots, "
+        "so a cut reads as the next shot of one scene: change who speaks, a pose, a mood, the board. Change the place "
+        "only when the story moves (home, then the office, then the data center). The first scene of a place brings "
+        "its people in (data-enter); later shots of it do not walk them in again.\n")
+
+
 def config() -> str:
     """What the page needs to build a cartoon person, as JSON."""
     return json.dumps({"who": WHO, "poses": POSES, "moods": MOODS, "skins": SKINS, "hairs": HAIRS,

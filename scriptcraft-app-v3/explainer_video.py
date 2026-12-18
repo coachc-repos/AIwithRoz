@@ -11187,6 +11187,9 @@ def _context_blocks(project: "Project", timeline: Timeline) -> list:
         "<transcript>\n" + timeline.transcript() + "\n</transcript>\n\n"
         "LOGO FILES THE USER HAS (data-logo key: brand, shape)\n" + ("\n".join(rows) or "- none yet") + "\n\n"
         "2D ICONS THE APP DRAWS (data-ico name, copied exactly)\n" + _icon_rows() + "\n")
+    if project.data.get("cartoon_all"):        # 🎭 the whole video is a cartoon: the cast and the dialog rule (explainer_toons)
+        import explainer_toons as _toons
+        text += _toons.whole_video_rule(project.read("script.txt"))
     blocks = []
     host = project.presenter()
     still = project.dir / "host" / "still.jpg"

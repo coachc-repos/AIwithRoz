@@ -411,6 +411,42 @@ PLAIN_PRIMER_CLOSE = (
     "[TWIST] are typed, never spoken. " + '')
 
 
+# 🎭 Cartoon / dialog style (the creator, 2026-12-17: "give that as a script generation option e.g. cartoon / dialog
+# style", for a video whose every scene is a cartoon with "dialog from the script"). One voice still reads the whole
+# script, so a character's words are quoted INSIDE the Host's lines; the cartoon puts them in that character's
+# speech bubble. The [CAST: ...] line is how the explainer learns who the people are (explainer_toons.cast).
+DIALOG_MARK = "CARTOON DIALOG STYLE"
+DIALOG_RULES = (
+    DIALOG_MARK + " (the creator chose this for the video; where it differs from the usual format, it wins)\n"
+    "The video is a cartoon: a small cast of people talk the subject through, and a narrator tells the story around "
+    "them. Write the script as that story.\n"
+    "- THE CAST: two to four people, each a role a viewer knows at once (Mom, Dad, a kid with a first name, Grandpa, "
+    "a new hire, a shop owner), never a real, named person. Each has one thing they want or fear about the subject. "
+    "Right after the hook, on a line of its own, write the cast in square brackets, exactly in this form: "
+    "[CAST: Mom (woman), Dad (man), Sam (boy), Grandpa (man)]. That line is never spoken.\n"
+    "- ONE VOICE: every spoken line is still a Host: line, and one narrator reads all of it. A character's words go "
+    "INSIDE the Host line in double quotes, with who says it right before or right after the quote: Host: Mom puts her "
+    "phone down. \"Is this thing alive?\" she asks. Never write Mom: or Sam: as a speaker label.\n"
+    "- THE LINES: a quoted line is how a person talks, at most 15 words. Four to eight quoted lines in a chapter. One "
+    "person asks what the viewer would ask, in the viewer's own words; another answers, tries it, or gets it wrong and is "
+    "put right. After two or three lines back and forth the narrator steps in and says the point plainly, in one or two "
+    "sentences.\n"
+    "- THE PLACE: each chapter happens in one place, named in its first sentence, and it is one of these (the cartoon "
+    "can draw them): a living room, a kitchen, an office, a classroom, a city street, a park, a keynote stage, a data "
+    "center. The story moves from place to place for a reason (the kitchen at breakfast, then Dad's office).\n"
+    "- THE STORY: the cast and what each one wants come in the first 30 seconds; every chapter moves them one step (a "
+    "fear answered, a thing tried, a mistake fixed); the last chapter shows what changed for each of them. No moral "
+    "spoken at the end.\n"
+    "- WHAT STAYS: every fact, number, date and source rule of this channel, the plain speech, the length asked for, "
+    "the headings and the production notes. A fact the video teaches is said by the narrator or by a character who "
+    "would know it, never invented to make a line funnier.\n")
+
+
+def dialog_rules() -> str:
+    """The rules a script follows when the creator picks the cartoon / dialog style."""
+    return DIALOG_RULES
+
+
 def primer_rules() -> str:
     """The rules for a primer (see PRIMER_RULES): for the idea, the brief and every script writer."""
     return PRIMER_RULES

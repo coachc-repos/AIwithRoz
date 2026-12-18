@@ -185,6 +185,11 @@ RETENTION RULES (every topic; these win over a slower open)
 """ + _retention_rules_body() + r"""
 
 ====================================================================
+WHEN THE BRIEF SAYS "CARTOON DIALOG STYLE" (read the brief for this FIRST)
+====================================================================
+The brief then opens with the rules of that style: a small cast, their words quoted inside the Host lines, one place a chapter, and a [CAST: ...] line right after the hook. Follow them exactly. They change HOW the lines are written (a story with people who talk), not what is true: every fact, source and length rule below still holds, and every spoken line is still a Host: line.
+
+====================================================================
 WHEN THE VIDEO IS A PRIMER (read the brief for this FIRST)
 ====================================================================
 The video is a primer when the brief says "PRIMER FOR A BEGINNER", or when the title or the brief asks, in any words, to explain or teach the subject to someone who does not understand it or is afraid of it (a mother, a father, a grandparent, the family, a beginner; "AI 101"; "what is AI"). A primer is NOT a news story. For a primer the rules below win over THE POINT IS THE BIGGEST CONSEQUENCE, over the density rules, over "open on a number", over the opposing-view and verdict rules, and over the fact sheet: use a fact from the fact sheet only where a rule below allows one. In the DRAFT SCORE, write "POINT: a primer: <what the learner understands when it is done>" and leave POINTS NOT CHOSEN out. Every other part of the format (FINAL HOOK, Host lines, PRODUCTION blocks, plain speech, the typed sections) stays as written.
