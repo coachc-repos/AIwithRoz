@@ -370,9 +370,34 @@ for need in ("function xvToonVoices()", "function xvToonVoiceApply()", "action: 
     assert need in tpl, need
 assert '@app.route("/api/explainer/<pid>/toon-voices"' in src and "_eleven_sts(key, voice_id, Path(path), settings[voice_id])" in src
 
+# ---- 📱 📧 simulated demos that look like the real apps: a phone's message thread, an email app
+import explainer_appdemo as adm
+spec = adm.clean_spec({"app": {"name": "Messages", "theme": "dark", "accent": "#0a84ff"}, "steps": [
+    {"t": 0, "do": "screen", "screen": {"kind": "phone", "title": "Family", "messages": [{"from": "them", "name": "Sis", "text": "Hi"}], "suggestions": ["I"]}},
+    {"t": 0.5, "do": "type", "target": "input", "text": "Merry Christmas to "}, {"t": 2.0, "do": "suggest", "words": ["everyone", "all", "you", "extra"]},
+    {"t": 2.6, "do": "click", "target": "sug1"}, {"t": 3.4, "do": "send"}]}, 6.0)
+assert [x["do"] for x in spec["steps"]] == ["screen", "type", "suggest", "click", "send"] and spec["steps"][2]["words"] == ["everyone", "all", "you"]
+assert spec["steps"][0]["screen"]["suggestions"] == ["I", "I", "The"][:1] + ["I", "The"] or len(spec["steps"][0]["screen"]["suggestions"]) == 3
+mail = adm.clean_spec({"app": {"name": "Mail", "theme": "light"}, "steps": [
+    {"t": 0, "do": "screen", "screen": {"kind": "mail", "folders": [{"id": "inbox", "label": "Inbox", "count": 3, "active": True}, {"id": "junk", "label": "Junk"}],
+                                         "rows": [{"from": "Sis", "subject": "Flight", "preview": "We land at 4", "time": "9:12 AM", "unread": True}]}},
+    {"t": 1.0, "do": "click", "target": "junk"}, {"t": 2.0, "do": "highlight", "target": "m1"}]}, 5.0)
+assert mail["steps"][0]["screen"]["rows"][0]["id"] == "m1" and mail["steps"][0]["screen"]["heading"] == "Inbox"
+for bad in ({"t": 1, "do": "suggest", "words": ["a"]}, {"t": 1, "do": "click", "target": "sug1"}):
+    try:
+        adm.clean_spec({"app": {"name": "X"}, "steps": [{"t": 0, "do": "screen", "screen": {"kind": "mail", "rows": []}}, bad]}, 5.0)
+        raise AssertionError("a phone step on a mail screen is refused")
+    except ValueError:
+        pass
+adjs = (ROOT / "static" / "explainer" / "appdemo.js").read_text(encoding="utf-8")
+for need in ("function drawPhone(", "function drawMail(", "ad-ph-sug", "st.suggest"):
+    assert need in adjs, need
+assert "LOOK LIKE THE REAL THING" in adm.GUIDE and '"kind":"phone"' in adm.GUIDE and '"kind":"mail"' in adm.GUIDE
+
 # ---- the cloud copy is the same
 for name in ("explainer_toons.py", "explainer_toondraw.py", "explainer_voices.py", "explainer_video.py", "static/explainer/runtime.js",
-             "static/explainer/grain.js", "static/explainer/design.css", "templates/index.html"):
+             "static/explainer/grain.js", "static/explainer/design.css", "templates/index.html", "explainer_appdemo.py",
+             "static/explainer/appdemo.js", "static/explainer/appdemo.css", "web_gui.py"):
     other = ROOT.parent / "scriptcraft-app-v3-container" / name
     assert other.is_file() and other.read_bytes() == (ROOT / name).read_bytes(), f"cloud copy differs: {name}"
 print("PASS  named cartoon styles, the place always drawn, people keep their sides, scenes rewritten beside the video, animated shots, character voices")

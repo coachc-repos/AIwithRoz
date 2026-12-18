@@ -32,7 +32,8 @@
                 if (scr.kind === 'form' && scr.over && st.base) { st.over = scr; st.overP = p; }
                 else {
                     st.base = scr; st.over = null; st.fade = p; st.values = {}; st.progress = null;
-                    st.msgs = (scr.messages || []).map(function (m) { return { from: m.from, text: m.text, done: true }; });
+                    st.msgs = (scr.messages || []).map(function (m) { return { from: m.from, name: m.name, text: m.text, done: true }; });
+                    st.suggest = (scr.suggestions || []).slice(); st.sugP = 1;
                 }
                 (scr.fields || []).forEach(function (f) { if (f.value) st.values[f.id] = f.value; });
                 st.focus = null; st.typing = false;
@@ -44,6 +45,16 @@
                     if (e < s.dur + 0.16) st.pressed = s.target;
                     var scrn = st.over || st.base;
                     if ((scrn.fields || []).some(function (f) { return f.id === s.target; }) || s.target === 'input') st.focus = s.target;
+                    // 📱 a suggested word on the phone's keyboard goes into the message box; 📧 a mail folder turns active
+                    var sg = /^sug([123])$/.exec(s.target || '');
+                    if (sg && st.base.kind === 'phone' && (st.suggest || [])[+sg[1] - 1]) {
+                        var cur = (st.values.input || '').replace(/\s+$/, '');
+                        st.values.input = (cur ? cur + ' ' : '') + st.suggest[+sg[1] - 1] + ' ';
+                        st.focus = 'input';
+                    }
+                    if (st.base.kind === 'mail' && (st.base.folders || []).some(function (x) { return x.id === s.target; })) {
+                        st.base.folders.forEach(function (x) { x.active = x.id === s.target; });
+                    }
                     var side = st.base.sidebar;
                     if (!st.over && side && (side.items || []).some(function (x) { return x.id === s.target; })) {
                         side.items.forEach(function (x) { x.active = x.id === s.target; });
@@ -59,6 +70,8 @@
                     if (st.values.input) st.msgs.push({ from: 'user', text: st.values.input, done: true, born: s.t + s.dur });
                     st.values.input = ''; st.focus = 'input'; st.typing = false;
                 }
+            } else if (s.do === 'suggest') {
+                st.suggest = s.words.slice(); st.sugP = p;
             } else if (s.do === 'reply') {
                 var wait = s.wait || 0, ticks = s.ticks || 0, work = s.steps || [];
                 var m = { from: 'bot', text: '', steps: [], thinking: e < wait, born: s.t, done: p >= 1 };
@@ -206,7 +219,56 @@
         (s.rows || []).forEach(function (r) { h += '<div class="ad-tr">' + r.map(function (c) { return '<span>' + esc(c) + '</span>'; }).join('') + '</div>'; });
         return h + '</div></div></div>';
     }
+    // 📱 A text-message thread on a phone, and 📧 an email app (user, 2026-12-18: "when it should show an email
+    // application it should look like an actual email application or if it is a text app like iphone it should
+    // look like an iphone screen with messages"): drawn like the real things, with the same ids to click and type in.
+    var KEYS = ['QWERTYUIOP', 'ASDFGHJKL', 'ZXCVBNM'];
+    function drawPhone(d, st, s) {
+        var v = st.values.input || '', typing = st.typing && st.focus === 'input', last = typing ? v.slice(-1).toUpperCase() : '';
+        var h = '<div class="ad-phone"><div class="ad-ph-top"><span>9:41</span><span class="ad-ph-island"></span><span class="ad-ph-stat"><i class="ad-ph-sig"></i><i class="ad-ph-wifi"></i><i class="ad-ph-bat"></i></span></div>'
+            + '<div class="ad-ph-head"><span class="ad-ph-back">‹</span><span class="ad-ph-who"><span class="ad-ph-av">' + esc((s.title || 'M').charAt(0).toUpperCase()) + '</span><b>' + esc(s.title) + '</b>'
+            + (s.subtitle ? '<small>' + esc(s.subtitle) + '</small>' : '') + '</span><span class="ad-ph-cam"></span></div><div class="ad-ph-thread"><div class="ad-ph-msgs">';
+        st.msgs.forEach(function (m, i) {
+            var me = m.from === 'user', fresh = m.born != null;
+            h += '<div class="ad-ph-row' + (me ? ' ad-me' : '') + (fresh ? ' ad-fresh' : '') + '">' + (!me && m.name ? '<small>' + esc(m.name) + '</small>' : '')
+                + '<span class="ad-ph-bub">' + esc(m.text) + '</span>' + (me && i === st.msgs.length - 1 && fresh ? '<em>Delivered</em>' : '') + '</div>';
+        });
+        h += '</div></div><div class="ad-ph-compose"><span class="ad-ph-plus">+</span><span data-k="input" class="' + cls(st, 'input', 'ad-ph-box') + '">'
+            + (v ? '<span class="ad-val">' + esc(v) + '</span>' : '<span class="ad-ph">' + esc(s.placeholder) + '</span>') + caret(st, 'input') + '</span>'
+            + '<span data-k="send" class="' + cls(st, 'send', 'ad-ph-send' + (v.trim() ? ' ad-ready' : '')) + '">↑</span></div>';
+        var sug = st.suggest || [], sp = out3(st.sugP == null ? 1 : st.sugP);
+        h += '<div class="ad-ph-sugs">' + [0, 1, 2].map(function (i) {
+            return '<span data-k="sug' + (i + 1) + '" class="' + cls(st, 'sug' + (i + 1), 'ad-ph-sug') + '" style="opacity:' + (sug[i] ? sp.toFixed(3) : '0') + '">' + esc(sug[i] || '') + '</span>';
+        }).join('') + '</div><div class="ad-ph-keys">';
+        KEYS.forEach(function (row, r) {
+            h += '<div class="ad-ph-krow">' + (r === 2 ? '<span class="ad-ph-key ad-wide">⇧</span>' : '')
+                + row.split('').map(function (k) { return '<span class="ad-ph-key' + (k === last ? ' ad-down' : '') + '">' + k + '</span>'; }).join('')
+                + (r === 2 ? '<span class="ad-ph-key ad-wide">⌫</span>' : '') + '</div>';
+        });
+        h += '<div class="ad-ph-krow"><span class="ad-ph-key ad-wide">123</span><span class="ad-ph-key ad-space' + (last === ' ' ? ' ad-down' : '') + '">space</span><span class="ad-ph-key ad-wide">return</span></div></div><div class="ad-ph-home"></div></div>';
+        return '<div class="ad-phonewrap">' + h + '</div>';
+    }
+    function drawMail(d, st, s) {
+        var h = '<div class="ad-mail"><div class="ad-ml-side"><div class="ad-ml-compose">✎ New message</div>';
+        (s.folders || []).forEach(function (f) {
+            h += '<div data-k="' + esc(f.id) + '" class="' + cls(st, f.id, 'ad-ml-folder' + (f.active ? ' ad-active' : '')) + '"><span>' + esc(f.label) + '</span>' + (f.count ? '<b>' + esc(String(f.count)) + '</b>' : '') + '</div>';
+        });
+        h += (s.account ? '<div class="ad-ml-acct">' + esc(s.account) + '</div>' : '') + '</div><div class="ad-ml-list' + (s.open ? '' : ' ad-full') + '"><div class="ad-ml-search">Search mail</div><div class="ad-ml-head">' + esc(s.heading)
+            + '<small>' + (s.rows || []).length + ' message' + ((s.rows || []).length === 1 ? '' : 's') + '</small></div>' + (s.notice ? '<div class="ad-ml-notice">' + esc(s.notice) + '</div>' : '');
+        (s.rows || []).forEach(function (r) {
+            h += '<div data-k="' + esc(r.id) + '" class="' + cls(st, r.id, 'ad-ml-row' + (r.unread ? ' ad-unread' : '') + (s.open && s.open.subject === r.subject ? ' ad-active' : '')) + '"><i></i><span class="ad-ml-from">' + esc(r.from) + '</span><span class="ad-ml-time">' + esc(r.time) + '</span>'
+                + '<span class="ad-ml-subj">' + esc(r.subject) + '</span><span class="ad-ml-prev">' + esc(r.preview) + '</span></div>';
+        });
+        h += '</div>';
+        if (s.open) {
+            h += '<div class="ad-ml-read"><div class="ad-ml-tools"><span>↩ Reply</span><span>↪ Forward</span><span>🗑 Delete</span><span>⚑ Junk</span></div><h3>' + esc(s.open.subject) + '</h3><div class="ad-ml-meta"><span class="ad-ph-av">' + esc((s.open.from || 'M').charAt(0).toUpperCase())
+                + '</span><b>' + esc(s.open.from) + '</b><small>' + esc(s.open.time) + '</small></div><p>' + esc(s.open.body) + '</p></div>';
+        }
+        return h + '</div>';
+    }
     function drawScreen(d, st, s) {
+        if (s.kind === 'phone') return drawPhone(d, st, s);
+        if (s.kind === 'mail') return drawMail(d, st, s);
         if (s.kind === 'signin') return drawSignin(d, st, s);
         if (s.kind === 'chat') return drawChat(d, st, s);
         if (s.kind === 'form') return '<div class="ad-center">' + drawForm(d, st, s) + '</div>';
@@ -217,6 +279,14 @@
     }
     function html(d, st) {
         if (!st.base) return '';
+        if (st.base.kind === 'phone') {         // a phone has no browser bar around it
+            var ph = '<div class="ad-body ad-nobar"><div class="ad-screen" style="opacity:' + out3(st.fade).toFixed(3) + '">' + drawScreen(d, st, st.base) + '</div>';
+            if (st.toast) {
+                var tq = Math.min(c01(st.toast.p / 0.12), c01((1 - st.toast.p) / 0.15));
+                ph += '<div class="ad-toast" style="opacity:' + tq.toFixed(3) + '">' + esc(st.toast.text) + '</div>';
+            }
+            return ph + '</div>';
+        }
         var url = (st.base.kind === 'site' && st.base.url) || d.app.url || '';
         var h = '<div class="ad-bar"><span class="ad-lights"><i></i><i></i><i></i></span>'
             + '<span class="ad-tab">' + logo(d, 26) + '<span>' + esc(d.app.name) + '</span></span>'

@@ -37,8 +37,8 @@ LINE_GAP = 0.45         # between two log lines
 GAP = 0.12              # a step ends this long before the next starts
 MIN_STEP = 0.25
 MAX_STEPS = 40
-KINDS = ("signin", "chat", "form", "build", "site", "table")
-DOES = ("screen", "click", "type", "send", "reply", "log", "add", "progress", "close", "highlight", "toast")
+KINDS = ("signin", "chat", "form", "build", "site", "table", "phone", "mail")
+DOES = ("screen", "click", "type", "send", "reply", "log", "add", "progress", "close", "highlight", "toast", "suggest")
 BUILTIN = ("input", "send")
 
 # Where the window sits on the 1920x1080 stage.
@@ -81,6 +81,23 @@ step: "caption" (2 to 6 words that name the action for the viewer, such as "Crea
     {"kind":"site","url":"oursite.com","title":"Our School","nav":["Today","Lessons","Reports"],
        "heading":"Good morning","cards":[{"id":"c1","title":"Physics","text":"Lesson 4 of 144"}]}
     {"kind":"table","title":"Status","columns":["Child","Today","Stars"],"rows":[["Daughter","3 of 4 done","12"]]}
+    {"kind":"phone","title":"Family","subtitle":"4 people","messages":[{"from":"them","name":"Sis","text":"Are we still on for 5?"},
+       {"from":"user","text":"Yes! Bring the pie."}],"placeholder":"iMessage","suggestions":["I","The","Thanks"]}
+       A PHONE: a text-message thread as it looks on a phone, with the phone around it, the status bar, the person's
+       or group's name on top, grey bubbles on the left (theirs, with "name" in a group) and coloured ones on the
+       right (the user's), the message box (id "input", send button "send") and the keyboard with its row of three
+       suggested words (ids "sug1", "sug2", "sug3"). USE THIS for anything the narration says happens in a text
+       message, a group text or a messaging app on a phone.
+    {"kind":"mail","account":"mom@example.com","folders":[{"id":"inbox","label":"Inbox","count":3,"active":true},
+       {"id":"sent","label":"Sent"},{"id":"junk","label":"Junk","count":12}],"heading":"Inbox",
+       "rows":[{"id":"m1","from":"Dr. Patel's office","subject":"Your appointment","preview":"See you Tuesday at 10.","time":"9:12 AM","unread":true}],
+       "open":{"from":"Dr. Patel's office","subject":"Your appointment","time":"9:12 AM","body":"See you Tuesday at 10."},
+       "notice":"Messages in Junk are deleted after 30 days"}
+       AN EMAIL APP: the folder list on the left (with counts), the message list (sender, subject, a line of
+       preview, the time, a dot when unread), and the open message on the right when "open" is given. "notice" is
+       the app's own grey line over the list. USE THIS for anything the narration says happens in email: an inbox,
+       a junk or spam folder, opening or sorting mail. A click on a folder changes nothing by itself: the next
+       step is a "screen" with that folder active and its rows.
 - {"do":"click","target":"<id>"}     the cursor glides to that button, field, list item or card and clicks.
                                     A click changes nothing by itself: the NEXT step shows the result.
 - {"do":"type","target":"<id>","text":"..."}   letters appear in that field (or the chat's "input").
@@ -94,6 +111,9 @@ step: "caption" (2 to 6 words that name the action for the viewer, such as "Crea
 - {"do":"close"}                     closes the dialog that is over the screen.
 - {"do":"highlight","target":"<id>"} a ring around that thing while it is spoken about.
 - {"do":"toast","text":"Bot created"}  a short notice at the top.
+- {"do":"suggest","words":["everyone","all","you"]}   (phone only) the keyboard's three suggested words change to
+                                    these, as the phone guesses the next word. A click on "sug1", "sug2" or "sug3"
+                                    then puts that word into the message box.
 
 RULES
 1. Follow the narration. You get every spoken word with its second. Put each action where its words are
@@ -109,6 +129,10 @@ RULES
 6. 4 to 14 steps for a slide. Give typing about 1 second per 20 letters and a reply about 1 second per 55.
    Leave the last second of the slide still.
 7. Every "target" is the id of something on the screen at that moment.
+8. LOOK LIKE THE REAL THING. Pick the screen that IS the app the narration names: a text message is a phone, email
+   is an email app, a chatbot is a chat, a web page is a site. Fill it like a real, used app: an inbox has 5 to 8
+   believable messages from different senders with times, a thread has 2 to 4 earlier messages, a junk folder has
+   junk. Never an empty app with one item, and never grey placeholder bars.
 """
 
 
@@ -193,6 +217,30 @@ def clean_screen(raw) -> dict:
         out["nav"] = [_s(n, 30) for n in (raw.get("nav") or []) if _s(n, 30)][:6]
         out["heading"] = _s(raw.get("heading"), 90)
         out["cards"] = _items(raw.get("cards"), limit=6, text_key="title", extra=("text",))
+    elif kind == "phone":
+        out["title"] = _s(raw.get("title"), 40) or "Messages"
+        out["subtitle"] = _s(raw.get("subtitle"), 40)
+        msgs = []
+        for m in raw.get("messages") or []:
+            if isinstance(m, dict) and _s(m.get("text"), 300):
+                msgs.append({"from": "user" if str(m.get("from")) == "user" else "them", "name": _s(m.get("name"), 24), "text": _s(m.get("text"), 300)})
+        out["messages"] = msgs[-7:]
+        out["placeholder"] = _s(raw.get("placeholder"), 30) or "iMessage"
+        out["suggestions"] = ([_s(w, 16) for w in (raw.get("suggestions") or []) if _s(w, 16)] + ["I", "The", "Thanks"])[:3]
+    elif kind == "mail":
+        out["account"] = _s(raw.get("account"), 60)
+        out["folders"] = _items(raw.get("folders"), limit=8, extra=("active", "count")) or [{"id": "inbox", "label": "Inbox", "active": True}]
+        out["heading"] = _s(raw.get("heading"), 40) or next((f["label"] for f in out["folders"] if f.get("active")), "Inbox")
+        rows = []
+        for n, r in enumerate(raw.get("rows") or []):
+            if isinstance(r, dict) and (_s(r.get("from"), 40) or _s(r.get("subject"), 90)):
+                rows.append({"id": _id(r.get("id")) or f"m{n + 1}", "from": _s(r.get("from"), 40), "subject": _s(r.get("subject"), 90),
+                             "preview": _s(r.get("preview"), 120), "time": _s(r.get("time"), 14), "unread": bool(r.get("unread"))})
+        out["rows"] = rows[:9]
+        op = raw.get("open") if isinstance(raw.get("open"), dict) else None
+        out["open"] = ({"from": _s(op.get("from"), 40), "subject": _s(op.get("subject"), 90), "time": _s(op.get("time"), 14),
+                        "body": _s(op.get("body"), 600)} if op and (_s(op.get("subject"), 90) or _s(op.get("body"), 600)) else None)
+        out["notice"] = _s(raw.get("notice"), 110)
     elif kind == "table":
         out["title"] = _s(raw.get("title"), 80)
         out["columns"] = [_s(c, 30) for c in (raw.get("columns") or []) if _s(c, 30)][:5]
@@ -217,6 +265,10 @@ def screen_ids(screen: Optional[dict]) -> set:
         ids.add(side["button"]["id"])
     if screen.get("kind") == "chat":
         ids |= set(BUILTIN)
+    if screen.get("kind") == "phone":
+        ids |= set(BUILTIN) | {"sug1", "sug2", "sug3"}
+    if screen.get("kind") == "mail":
+        ids |= {i["id"] for i in screen.get("folders") or []} | {r["id"] for r in screen.get("rows") or []}
     return ids
 
 
@@ -279,8 +331,14 @@ def clean_spec(raw, dur: float) -> dict:
                     raise ValueError(f"step {k + 1}: a type step needs text")
                 step["text"] = text
         elif do == "send":
-            if (now or {}).get("kind") != "chat":
-                raise ValueError(f"step {k + 1}: send works on a chat screen")
+            if (now or {}).get("kind") not in ("chat", "phone"):
+                raise ValueError(f"step {k + 1}: send works on a chat or a phone screen")
+        elif do == "suggest":
+            if (now or {}).get("kind") != "phone":
+                raise ValueError(f"step {k + 1}: suggest works on a phone screen")
+            step["words"] = [_s(w, 16) for w in (r.get("words") or []) if _s(w, 16)][:3]
+            if not step["words"]:
+                raise ValueError(f"step {k + 1}: a suggest step needs words")
         elif do == "reply":
             if (now or {}).get("kind") != "chat":
                 raise ValueError(f"step {k + 1}: reply works on a chat screen")
