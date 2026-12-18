@@ -5473,7 +5473,7 @@
                         <select id="xvTransition" class="xv-input" style="width:auto; height:34px;" title="Stylized transitions on presenter entrances, clips, numbered steps and section changes. Other slides keep the simple push. Full is the default."><option value="full" selected>transitions: full</option><option value="subtle">transitions: subtle</option><option value="off">transitions: off</option></select>
                         <select id="xvComprehension" class="xv-input" style="width:auto; height:34px;" title="Puts the term and its gloss on screen the first time a concept is defined, and one bridge line on each chapter card after the first. On by default."><option value="on" selected>comprehension: on</option><option value="off">comprehension: off</option></select>
                         <!-- The Look (style) for a new video. An open video changes it at the top of its Slides tab. -->
-                        <select id="xvSetupLook" class="xv-input" style="width:auto; height:34px;" title="The overall style. Waves is the usual look; the board and 3D looks redraw the same slides. An open video can switch looks at the top of its Slides tab."><option value="waves">look: waves (usual)</option><option value="whiteboard">look: whiteboard</option><option value="chalkboard">look: chalkboard</option><option value="sketchnote">look: sketchnote</option><option value="marker">look: marker on paper</option><option value="tilt">look: tilt-shift miniature (3D)</option><option value="island">look: low-poly island (3D)</option><option value="tabletop">look: tabletop (3D)</option><option value="popup">look: paper pop-up (3D)</option><option value="model-world" selected>look: model world (3D)</option><option value="brick-toy">look: brick toy (3D)</option><option value="glass-product">look: glass product render (3D)</option><option value="memphis-diorama">look: Memphis diorama (3D)</option><option value="isometric-picture-book">look: isometric people scene (3D)</option><option value="crayon-world">look: crayon world (3D)</option><option value="cartoon">look: cartoon, the whole video (people and dialog)</option></select>
+                        <select id="xvSetupLook" class="xv-input" style="width:auto; height:34px;" title="The overall style. Waves is the usual look; the board and 3D looks redraw the same slides. An open video can switch looks at the top of its Slides tab."><option value="waves">look: waves (usual)</option><option value="whiteboard">look: whiteboard</option><option value="chalkboard">look: chalkboard</option><option value="sketchnote">look: sketchnote</option><option value="marker">look: marker on paper</option><option value="tilt">look: tilt-shift miniature (3D)</option><option value="island">look: low-poly island (3D)</option><option value="tabletop">look: tabletop (3D)</option><option value="popup">look: paper pop-up (3D)</option><option value="model-world" selected>look: model world (3D)</option><option value="brick-toy">look: brick toy (3D)</option><option value="glass-product">look: glass product render (3D)</option><option value="memphis-diorama">look: Memphis diorama (3D)</option><option value="isometric-picture-book">look: isometric people scene (3D)</option><option value="crayon-world">look: crayon world (3D)</option><option value="cartoon">look: cartoon, the whole video (people and dialog)</option><option value="cartoon-drawn">look: drawn cartoon, the whole video (a new drawing every sentence)</option></select>
                     </div>
                     <div id="xvHostNote" style="font-size:0.75em; color:#64748b; margin-bottom:14px;"></div>
                     <span class="xv-label">Credibility bumper <span style="color:#64748b; font-weight:normal;">(Roz, just before the intro with the music. Off by default: the channel intro says it. About 10 seconds.)</span></span>
@@ -5546,7 +5546,7 @@
                                 <button class="xv-btn small" id="xvStripDelBtn" onclick="xvStripDelete()" title="Delete the selected scene (or every ticked scene): out of the video and out of this strip. Undo, or the deleted list here, brings it back. The Delete key does the same.">🗑 Delete</button>
                                 <select id="xvStripGone" class="xv-input" style="display:none; width:auto; height:24px; padding:0 4px; font-size:1em;" title="Deleted scenes: pick one to put it back in the video" onchange="xvStripRestore(this.value)"></select>
                                 <select class="xv-input" id="xvStyleTicked" onchange="xvStyleTicked(this)" title="Change the style of every ticked scene at once (or of the selected one). Slide, 2D scene and Cartoon scene: one Claude agent a scene, four at a time, saved as one new version. 3D scene: marks them; one built before plays at once." style="max-width:190px;">
-                                    <option value="">🎬 Style of ticked…</option><option value="flat-slide">Slide</option><option value="flat-scene">2D scene</option><option value="flat-cartoon">Cartoon scene</option><option value="scene">3D scene</option></select>
+                                    <option value="">🎬 Style of ticked…</option><option value="flat-slide">Slide</option><option value="flat-scene">2D scene</option><option value="flat-cartoon">Cartoon scene</option><option value="flat-drawn">Drawn cartoon scene</option><option value="scene">3D scene</option></select>
                                 <button class="xv-btn small" id="xvStripClearBtn" onclick="xvSelectNone()" title="Clear the ticks" style="display:none;">Clear ticks</button>
                                 <span style="flex:1;"></span>
                                 <span id="xvStripNote"></span>
@@ -5630,6 +5630,7 @@
                                         <option value="isometric-picture-book">Isometric People Scene (3D)</option>
                                         <option value="crayon-world">Crayon World 3D</option>
                                         <option value="cartoon">Cartoon, the whole video (people and dialog)</option>
+                                        <option value="cartoon-drawn">Drawn cartoon, the whole video (a new drawing every sentence)</option>
                                     </select>
                                     <button id="xvLookTestBtn" class="xv-btn" type="button" onclick="xvLookTest()">Generate 2-min test</button>
                                 </div>
@@ -5688,6 +5689,7 @@
                         <div id="xvStatus" style="flex:1; min-width:0; font-size:0.82em; color:#94a3b8; min-height:1.1em; max-height:9.5em; overflow-y:auto; overscroll-behavior:contain;"></div>
                         <button id="xvStopBtn" class="xv-btn small" onclick="xvCancel()" style="display:none;">⏹ Stop</button>
                     </div>
+                    <div id="xvDrawBar" style="display:none; margin-top:6px; padding:7px 10px; border:1px solid #92400e; border-radius:8px; background:rgba(245,158,11,0.08); font-size:0.82em; color:#fde68a;"></div>
                     <div id="xvJobs" style="display:none; margin-top:6px; border:1px solid #1e293b; border-radius:8px; overflow:hidden; font-size:0.8em;"></div>
                 </div>
             </div>
@@ -15032,7 +15034,7 @@ Thank you for watching!`;
             const credOn = (document.getElementById('xvCredOn') || {}).value !== 'off';
             const credText = (document.getElementById('xvCredText') || {}).value || '';
             const d = await _xvPost('/api/explainer/start', { voiceover: audio, script: script, text: extractHeyGenSection(script) || '', logos: logos,
-                test: test, presenter: presenter, share: share, avatar_share: share, include_intro: includeIntro, visual_style: visual, film_look: _xvSetupLookValue() === 'cartoon' ? 'waves' : _xvSetupLookValue(), cartoon_all: _xvSetupLookValue() === 'cartoon', transition_mode: transitionMode, comprehension: (document.getElementById('xvComprehension') || {}).value || 'on',
+                test: test, presenter: presenter, share: share, avatar_share: share, include_intro: includeIntro, visual_style: visual, film_look: /^cartoon/.test(_xvSetupLookValue()) ? 'waves' : _xvSetupLookValue(), cartoon_all: _xvSetupLookValue() === 'cartoon-drawn' ? 'drawn' : _xvSetupLookValue() === 'cartoon', transition_mode: transitionMode, comprehension: (document.getElementById('xvComprehension') || {}).value || 'on',
                 credibility_on: credOn, credibility_text: credText });
             if (!d.success) {
                 btn.disabled = false;
@@ -15071,6 +15073,50 @@ Thank you for watching!`;
         // Each has a row here with its bar and a Stop; the video stays free to edit while they go.
         function _xvJobsLive(s) { return ((s || {}).jobs || []).some(j => j.status === 'running' || j.status === 'queued'); }
         function _xvJobIcon(j) { return /^render/.test(j.kind) ? '🎞️' : j.kind === 'broll' ? '🎥' : j.kind === 'revise' ? '✏️' : '🧵'; }
+        // 🖍️ Drawn cartoon: the shots that have no drawing yet, what they would cost, and the button that draws them.
+        function _xvRenderDrawBar() {
+            const el = document.getElementById('xvDrawBar');
+            if (!el) return;
+            const td = (_xv.state || {}).toon_draw || {};
+            if (!td.shots) { el.style.display = 'none'; return; }
+            const busy = td.running;
+            let html = '🖍️ Drawn cartoon: ' + td.made + ' of ' + td.shots + ' drawing(s) made. ';
+            if (busy) html += '<span class="xv-spin"></span>Grok is drawing…';
+            else if (td.missing) html += '<button class="xv-btn small primary" onclick="xvToonDraw()" title="One Grok picture a shot, and one for the cast sheet the first time. Four at a time.">🖍️ Draw ' + td.missing + ' picture(s) (about $' + (+td.low).toFixed(2) + ' to $' + (+td.high).toFixed(2) + ')</button>';
+            html += ' <button class="xv-btn small" onclick="xvToonDraw(true)"' + (busy ? ' disabled' : '') + ' title="New drawings for the selected scene (or the ticked scenes): a new take of each of its shots. The old drawings are kept: ↶ Undo brings them back.">🔁 Draw the selected scene again</button>';
+            html += ' <button class="xv-btn small" onclick="xvToonCast()"' + (busy ? ' disabled' : '') + ' title="How each person of the video looks, in your words. A change draws a new cast sheet and new pictures of the shots they are in.">👥 The people</button>';
+            if ((td.errors || []).length) html += '<div style="color:#fca5a5; margin-top:4px;">Not drawn: ' + td.errors.map(e => _xvEsc(e.slide + ': ' + e.msg)).join(' · ') + '</div>';
+            el.innerHTML = html;
+            el.style.display = '';
+        }
+        async function xvToonDraw(again) {
+            const td = (_xv.state || {}).toon_draw || {};
+            const body = {};
+            if (again) {
+                const list = _xvLiveSlides();
+                const ids = (_xv.selected.size ? Array.from(_xv.selected) : [(_xvSceneSel(list) || {}).id]).filter(id => (list.find(m => m.id === id) || {}).drawn);
+                if (!ids.length) { _xvStatus('Select a drawn cartoon scene first.', '#fbbf24'); return; }
+                if (!confirm('Grok draws the shots of ' + ids.join(', ') + ' again: a new picture for each of their shots (about $0.02 to $0.07 a picture). The old drawings are kept: ↶ Undo brings them back.\n\nDraw again?')) return;
+                body.slides = ids; body.again = true;
+            } else if (!confirm('Grok draws ' + td.missing + ' shot(s)' + (td.pictures > td.missing ? ' and the cast sheet' : '') + ': ' + td.pictures + ' picture(s), about $' + (+td.low).toFixed(2) + ' to $' + (+td.high).toFixed(2) + ' in all (an estimate; xAI bills the real price).\n\nDraw them?')) return;
+            const d = await _xvPost(_xvApi('/toon-draw'), body);
+            if (!d.success) { _xvStatus('❌ ' + _xvEsc(d.error || 'Could not start drawing.'), '#f87171'); return; }
+            _elLog('🖍️ Explainer: Grok draws the cartoon shots');
+            await xvRefresh();
+        }
+        async function xvToonCast() {
+            const cast = (_xv.state || {}).toon_cast || [];
+            if (!cast.length) { _xvStatus('This video has no cast yet.', '#fbbf24'); return; }
+            const out = [];
+            for (const c of cast) {
+                const v = prompt('How does ' + c.name + ' look? (now: ' + c.line + ')\n\nAdd what makes them them, for example: about seventy, short curly grey hair, round glasses. Leave empty to keep the look.', c.look || '');
+                if (v === null) return;
+                out.push({ name: c.name, look: v.trim() || c.look || '' });
+            }
+            const d = await _xvPost(_xvApi('/toon-draw'), { cast: out });
+            await _xvApply(d);
+            _xvStatus(d.success ? '👥 Saved. The shots these people are in need new drawings: press 🖍️ Draw.' : '❌ ' + _xvEsc(d.error || 'Could not save.'), d.success ? '#34d399' : '#f87171');
+        }
         function _xvRenderJobs(prev) {
             const s = _xv.state || {}, box = document.getElementById('xvJobs');
             if (!box) return;
@@ -15126,6 +15172,7 @@ Thank you for watching!`;
             const fetching = _xvClipWork(s.youtube);
             if ((running || fetching || _xvJobsLive(s)) && _xv.pid && !_xv.poll) _xv.poll = setInterval(xvRefresh, 2000);
             _xvRenderJobs(prev);
+            _xvRenderDrawBar();
             const cost = (s.usage || {}).cost;
             document.getElementById('xvCost').textContent = cost ? 'Claude so far: $' + cost.toFixed(2) : '';
             const opt = document.querySelector('#xvProject option[value="' + CSS.escape(s.id) + '"]');
@@ -15166,7 +15213,7 @@ Thank you for watching!`;
                 const yclips = ((s.youtube || {}).clips || []).map(c => [c.id, c.slide, c.audio, c.place, c.frame || '', c.file, c.start, c.end, c.status, c.volume_db || 0,
                                                                          ...(_xvZoomLiveOK(c) ? ['live'] : [+c.zoom || 1, (c.focus || []).join(',')])]);
                 const articlesKey = (s.articles || []).map(a => [a.id, a.slide, a.chosen, a.file, a.ocr, a.spot || '']);
-                const key = s.current + '|' + JSON.stringify([s.values, s.logo_choices, s.logos, s.span, s.visual_style, s.film_look, s.transition_mode, s.gap_fx, s.bookends, s.clock, yclips, articlesKey, s.emphasis, s.photos, _xvShownPictures(s), s.slide_spots, s.slide_sfx_off, s.inserts, s.host && [s.host.created, s.host.focus, s.host.sections], s.scenes3d && [s.scenes3d.ready, s.scenes3d.stale, s.scenes3d.picks, s.scenes3d.stamp], s.comprehension, s.credibility, (s.undo || {}).rev, (s.subscribe || {}).photo, s.slide_grain, s.hidden, s.free_scenes, s.say_behind, s.app_demos, s.app_demo_tag, s.quote_cuts, s.punch_lines, s.glass, s.host_punch, s.broll && [s.broll.on, s.broll.slides]]);
+                const key = s.current + '|' + JSON.stringify([s.toon_draw && [s.toon_draw.v, s.toon_draw.made], s.values, s.logo_choices, s.logos, s.span, s.visual_style, s.film_look, s.transition_mode, s.gap_fx, s.bookends, s.clock, yclips, articlesKey, s.emphasis, s.photos, _xvShownPictures(s), s.slide_spots, s.slide_sfx_off, s.inserts, s.host && [s.host.created, s.host.focus, s.host.sections], s.scenes3d && [s.scenes3d.ready, s.scenes3d.stale, s.scenes3d.picks, s.scenes3d.stamp], s.comprehension, s.credibility, (s.undo || {}).rev, (s.subscribe || {}).photo, s.slide_grain, s.hidden, s.free_scenes, s.say_behind, s.app_demos, s.app_demo_tag, s.quote_cuts, s.punch_lines, s.glass, s.host_punch, s.broll && [s.broll.on, s.broll.slides]]);
                 if (key !== _xv.frameKey) {
                     _xv.frameKey = key;
                     _xvZoomFrameLoaded(s);
@@ -17394,7 +17441,7 @@ Thank you for watching!`;
         }
 
         function xvFilmLook(v) {
-            if (v === 'cartoon') return xvCartoonAll();
+            if (v === 'cartoon' || v === 'cartoon-drawn') return xvCartoonAll(v === 'cartoon-drawn');
             if (_xv.pid && (_xv.state || {}).cartoon_all) _xvPost(_xvApi('/host'), { cartoon_all: false, film_look: v }).then(_xvApply);
             else if (_xv.pid) xvLook('film_look', v);
             _xvSync3d(_xv.state || {}, v, (_xv.state || {}).job || {});
@@ -17405,25 +17452,25 @@ Thank you for watching!`;
         // (one Claude agent a scene, saved as one version, one ↶ Undo).
         function _xvCartoonNeed() {
             return _xvLiveSlides().filter(m => ['intro', 'end', 'video', 'credibility', 'demo'].indexOf(m.kind) < 0 && !m.new_slide
-                && !(m.kind === 'scene' && m.cartoon)).map(m => m.id);
+                && !(m.kind === 'scene' && m.cartoon && !!m.drawn === !!(_xv.state || {}).cartoon_draw)).map(m => m.id);
         }
-        async function xvCartoonAll() {
+        async function xvCartoonAll(drawn) {
             if (!_xv.pid) return;
-            const d = await _xvPost(_xvApi('/host'), { cartoon_all: true });
+            const d = await _xvPost(_xvApi('/host'), { cartoon_all: drawn ? 'drawn' : true });
             await _xvApply(d);
             if (!d.success) { _xvStatus('❌ ' + _xvEsc(d.error || 'Could not switch to cartoon.'), '#f87171'); return; }
             const cast = (d.cartoon_cast || []).map(c => c.name).join(', ');
             const need = _xvCartoonNeed();
-            const on = '🎭 Cartoon is the default for this video' + (cast ? ' (the people: ' + _xvEsc(cast) + ')' : '') + '. ';
+            const on = (drawn ? '🖍️ Drawn cartoon' : '🎭 Cartoon') + ' is the default for this video' + (cast ? ' (the people: ' + _xvEsc(cast) + ')' : '') + '. ';
             if (!need.length) { _xvStatus(on + 'Every scene is a cartoon scene already.', '#34d399'); return; }
-            if (!confirm('Cartoon is now the default for this video: every scene made or redrawn from here on is a cartoon scene.\n\n'
+            if (!confirm((drawn ? 'Drawn cartoon is now the default for this video: every scene made or redrawn from here on is a shot list, a new hand-drawn picture for every sentence. Claude writes the shot lists; the pictures are made after, when you press 🖍️ Draw (a Grok picture a shot).' : 'Cartoon is now the default for this video: every scene made or redrawn from here on is a cartoon scene.') + '\n\n'
                 + need.length + ' scene(s) made before are not cartoon scenes yet: ' + need.join(', ') + '.\n\nClaude can redraw them now: one agent a scene, four at a time ('
                 + need.length + ' Claude call(s), about $0.05 to $0.15 each, about $' + (need.length * 0.05).toFixed(2) + ' to $' + (need.length * 0.15).toFixed(2)
                 + ' in all). They are saved together as one new version; ↶ Undo puts the old scenes back.\n\nRedraw them now?')) {
                 _xvStatus(on + need.length + ' scene(s) made before keep their drawing. Pick Cartoon in the Look menu again to redraw them.', '#fbbf24');
                 return;
             }
-            const r = await _xvPost(_xvApi('/revise'), { feedback: _xvStyleNote('cartoon'), scope: 'slides', slides: need, warnings: {}, agents: true, see: false });
+            const r = await _xvPost(_xvApi('/revise'), { feedback: _xvStyleNote(drawn ? 'drawn' : 'cartoon'), scope: 'slides', slides: need, warnings: {}, agents: true, see: false });
             if (!r.success) { _xvStatus('❌ ' + _xvEsc(r.error || 'Could not start the redraw.'), '#f87171'); return; }
             _elLog('🎭 Explainer: the whole video as a cartoon, ' + need.length + ' scene(s) redrawn by agents');
             _xvStatus('<span class="xv-spin"></span>' + need.length + ' Claude agent(s) are redrawing the video as a cartoon…', '#fbbf24');
@@ -17479,14 +17526,14 @@ Thank you for watching!`;
             // A new slide (2026-12-04): a 3D scene by default like the rest; Slide keeps the card Claude made.
             if (m.new_slide && !can3d) return '';
             const pick = can3d ? ((info.picks || {})[m.id] || 'auto') : 'slide', st = ids[m.id];
-            const flat = m.kind === 'scene' ? (m.cartoon ? 'flat-cartoon' : 'flat-scene') : 'flat-slide';
+            const flat = m.kind === 'scene' ? (m.cartoon ? (m.drawn ? 'flat-drawn' : 'flat-cartoon') : 'flat-scene') : 'flat-slide';
             // 🎬 A free 3D scene (2026-12-06): a 3D set Claude writes only for this scene's words; in every look.
             const fr = (s.free_scenes || {})[m.id];
             // 🖥️ A simulated demo (2026-12-15): a drawn app window that plays like the real product, no recording.
             const sm = (s.app_demos || {})[m.id];
             const cur = sm && sm.on ? 'sim' : fr && fr.on ? 'free' : pick === 'scene' ? 'scene' : pick === 'slide' ? flat : 'auto';
             const opts = (can3d ? [['auto', 'Auto (' + (_XV_3D_STATUS[st] || st) + ')']] : [])
-                .concat(m.new_slide ? [['flat-slide', 'Slide']] : [['flat-slide', 'Slide'], ['flat-scene', '2D scene'], ['flat-cartoon', 'Cartoon scene']])
+                .concat(m.new_slide ? [['flat-slide', 'Slide']] : [['flat-slide', 'Slide'], ['flat-scene', '2D scene'], ['flat-cartoon', 'Cartoon scene'], ['flat-drawn', 'Drawn cartoon scene']])
                 .concat(can3d ? [['scene', '3D scene' + (pick === 'scene' && st !== 'built' ? ' (' + (_XV_3D_STATUS[st] || st) + ')' : '')]] : [])
                 .concat([['free', 'Free 3D scene' + (fr ? (fr.on ? '' : ' (made, off)') : ' (Claude writes it)')]])
                 .concat(m.new_slide ? [] : [['sim', 'Simulated demo' + (sm ? (sm.on ? '' : ' (made, off)') : ' (Claude writes it)')]]);
@@ -17510,6 +17557,7 @@ Thank you for watching!`;
         // What Claude is asked for when a scene changes kind (one scene from its card, or every ticked scene at once).
         function _xvStyleNote(want) {
             return {
+                'drawn': 'Make this a drawn cartoon scene: data-kind="scene" and data-style="cartoon" on the section, and its body ONLY a shot list written by the DRAWN CARTOON SCENE rule: one toon-shot for every spoken sentence of this slide (wide, close, insert, card), each with a full data-draw brief for the illustrator, data-who for the cast in it, and the app\'s lettering (toon-bubble for a line someone says, toon-cap for a number or a name) inside the shot. No svg, no data-toon people, no data-set, no cards. Keep the same data-at cue on the section, the same point and any numbers.',
                 'cartoon': 'Make this a cartoon scene: data-kind="scene" and data-style="cartoon" on the section, drawn by the CARTOON SCENE rule in the deck\'s own colours. Cartoon people (data-toon) act out the point: who is involved, what each one does and how each one feels, each with a pose that moves, with a speech bubble and data-say-at where someone speaks. Keep the same data-at cue, the same point and any numbers.',
                 '2d': 'Make this an illustrated 2D scene (data-kind="scene", and no data-style on the section): a full-frame animated SVG drawing that shows the idea in true 2D with the glass look (the app\'s data-ico icons for things, frosted plates), with motion, not a text card and no cartoon people. Keep the same data-at cue, the same point and any numbers.',
                 'slide': 'Make this a slide (data-kind="slide", and no data-style on the section): its point as a few clear words on a card, with any numbers as big stats, animated in. Keep the same data-at cue and the same point.' }[want];
@@ -17534,11 +17582,11 @@ Thank you for watching!`;
                 _xvStatus('🎬 ' + can.length + ' scene(s) set to 3D scene. One built before plays at once; ▶ Go builds the others.', '#34d399');
                 return;
             }
-            const want = v === 'flat-cartoon' ? 'cartoon' : v === 'flat-scene' ? '2d' : 'slide';
-            const kindOf = m => m.kind === 'scene' ? (m.cartoon ? 'cartoon' : '2d') : 'slide';
+            const want = v === 'flat-drawn' ? 'drawn' : v === 'flat-cartoon' ? 'cartoon' : v === 'flat-scene' ? '2d' : 'slide';
+            const kindOf = m => m.kind === 'scene' ? (m.cartoon ? (m.drawn ? 'drawn' : 'cartoon') : '2d') : 'slide';
             const need = rows.filter(m => kindOf(m) !== want).map(m => m.id);
-            const short = { 'cartoon': 'cartoon scenes', '2d': '2D scenes', 'slide': 'slides' }[want];
-            if (need.length && !confirm('Claude redraws ' + need.length + ' scene(s) as ' + short + ': ' + need.join(', ') + '.\n\nOne agent a scene, four at a time (' + need.length + ' Claude call(s), about $0.05 to $0.15 each). They are saved together as one new version.\n\nStart?')) return;
+            const short = { 'drawn': 'drawn cartoon scenes', 'cartoon': 'cartoon scenes', '2d': '2D scenes', 'slide': 'slides' }[want];
+            if (need.length && !confirm('Claude redraws ' + need.length + ' scene(s) as ' + short + ': ' + need.join(', ') + '.\n\nOne agent a scene, four at a time (' + need.length + ' Claude call(s), about $0.05 to $0.15 each). They are saved together as one new version.' + (want === 'drawn' ? '\n\nClaude writes the shot lists only. The drawings are made after, when you press 🖍️ Draw (a Grok picture a shot).' : '') + '\n\nStart?')) return;
             for (const m of rows) if (in3d && (m.id in (info.ids || {}))) await xv3dPick(m.id, 'slide');
             if (!need.length) { _xvStatus('🎬 The ticked scenes are ' + short + ' already.', '#34d399'); return; }
             const d = await _xvPost(_xvApi('/revise'), { feedback: _xvStyleNote(want), scope: 'slides', slides: need, warnings: {}, agents: true, see: false });
@@ -17572,17 +17620,17 @@ Thank you for watching!`;
             // Slide, 2D scene and Cartoon scene are three drawings of the same idea: Claude redraws the section
             // only when the kind changes. A 3D scene built before stays as it was built, so going back to
             // 3D scene needs no new build (user, 2026-12-16).
-            const want = v === 'flat-cartoon' ? 'cartoon' : v === 'flat-scene' ? '2d' : 'slide';
-            const is = m.kind === 'scene' ? (m.cartoon ? 'cartoon' : '2d') : 'slide';
+            const want = v === 'flat-drawn' ? 'drawn' : v === 'flat-cartoon' ? 'cartoon' : v === 'flat-scene' ? '2d' : 'slide';
+            const is = m.kind === 'scene' ? (m.cartoon ? (m.drawn ? 'drawn' : 'cartoon') : '2d') : 'slide';
             const redraw = want !== is;
-            const what = { 'cartoon': 'a cartoon scene: cartoon people act out its point', '2d': 'a 2D scene: a flat, glassy animated drawing of its idea', 'slide': 'a slide: its point as words on a card' }[want];
+            const what = { 'drawn': 'a drawn cartoon scene: a new hand-drawn picture for every sentence (Claude writes the shot list now; 🖍️ Draw makes the pictures after, a Grok picture a shot)', 'cartoon': 'a cartoon scene: cartoon people act out its point', '2d': 'a 2D scene: a flat, glassy animated drawing of its idea', 'slide': 'a slide: its point as words on a card' }[want];
             if (redraw && !confirm('Claude redraws ' + id + ' as ' + what + ' (one Claude call, about $0.05 to $0.15).\n\nRedraw it?')) return back();
             if (_XV_3D_LOOKS.indexOf(s.film_look) >= 0 && (id in (info.ids || {}))) await xv3dPick(id, 'slide');
             if (!redraw) return;
             const fb = _xvStyleNote(want);
             const d = await _xvPost(_xvApi('/revise'), { feedback: fb, scope: 'slides', slides: [id], warnings: {} });
             if (!d.success) { _xvStatus('❌ ' + _xvEsc(d.error || 'Could not start the redraw.'), '#f87171'); return back(); }
-            const short = { 'cartoon': 'a cartoon scene', '2d': 'a 2D scene', 'slide': 'a slide' }[want];
+            const short = { 'drawn': 'a drawn cartoon scene', 'cartoon': 'a cartoon scene', '2d': 'a 2D scene', 'slide': 'a slide' }[want];
             _elLog('🎬 Explainer: ' + id + ' redrawn as ' + short);
             _xvStatus('<span class="xv-spin"></span>Claude is redrawing ' + _xvEsc(id) + ' as ' + short + '…', '#fbbf24');
             await xvRefresh();
@@ -17782,7 +17830,7 @@ Thank you for watching!`;
         function xvSyncLookBox() {
             const s = _xv.state || {};
             const sel = document.getElementById('xvFilmLook');
-            if (sel && document.activeElement !== sel && s.film_look) sel.value = s.cartoon_all ? 'cartoon' : s.film_look;
+            if (sel && document.activeElement !== sel && s.film_look) sel.value = s.cartoon_all ? (s.cartoon_draw ? 'cartoon-drawn' : 'cartoon') : s.film_look;
             const job = s.job || {};
             const running = job.status === 'running' && (job.kind === 'look-test' || job.kind === 'scenes3d');
             _xvSync3d(s, sel ? sel.value : s.film_look, job);

@@ -151,7 +151,58 @@ def people_in(html: str) -> list:
     return [{k: v for k, v in c.items() if k != "named"} for c in out[:6]]
 
 
-def whole_video_rule(script: str, people: Optional[list] = None) -> str:
+# 🖍️ Drawn cartoon (user, 2026-12-17: "work until the fidelity is the same as the video I had you reference ... add
+# it as a style I would like to start with for the whole video or only parts"): the scene is a SHOT LIST; a picture
+# model draws each shot (explainer_toondraw), the app letters the words on top.
+DRAWN_RULE = (
+    "DRAWN CARTOON SCENE (when the task asks for a drawn cartoon scene, or the whole video is a drawn cartoon): a "
+    "section with data-kind=\"scene\" data-style=\"cartoon\" whose body is ONLY a list of shots, like the storyboard of "
+    "a hand-drawn explainer. An illustrator draws every shot as a new, bespoke ink drawing with simple bean-and-stick "
+    "people, and the app cuts from shot to shot on the spoken words. You do not draw anything: no svg, no data-toon "
+    "people, no data-set, no icons, no cards. Each shot is "
+    "<div class=\"toon-shot\" data-shot=\"wide\" data-at=\"the first words it shows on\" data-who=\"Mom, the narrator\" "
+    "data-place=\"mom's living room\" data-draw=\"what the drawing shows\"></div>.\n"
+    "  - ONE SHOT A SENTENCE: a new shot at the start of every spoken sentence (and at a long sentence's turn), so the "
+    "picture changes every 3 to 6 seconds and never stays longer than 8. The first shot has data-at=\"start\". Every "
+    "data-at is the sentence's own first 3 to 6 words, copied exactly.\n"
+    "  - data-shot is the framing. Vary it like a film: never three of the same in a row. wide: the whole place with "
+    "the people in it (the first shot of a new place is wide). close: one person's head and shoulders, for a feeling "
+    "or a line they say. insert: one thing filling the frame (a phone in a hand, a letter, a pie, a dial, a pile of "
+    "mail, a map). card: no drawing, a dark card the app letters with the tag's own text, at most 9 of the "
+    "narration's words, for a short turn or a punch line (<div class=\"toon-shot\" data-shot=\"card\" data-at=\"...\">"
+    "Well, it basically is</div>); at most one card in five shots.\n"
+    "  - data-draw is the brief the illustrator gets, 25 to 60 words, in plain present-tense English. Say the place "
+    "and its light, 4 to 8 specific props that make it THIS place, who is there by their cast name, what each one "
+    "does and feels, and where the camera is. Show what the sentence is ABOUT, literally or as a picture of its "
+    "idea (the sentence says the phone guesses the next word: an insert of a phone on the table with three blank "
+    "suggestion chips glowing above its keyboard). Any place and any thing can be drawn: a kitchen, a post office "
+    "sorting room, the inside of a phone, a 1950s lab, a mountain of letters. The illustrator sees ONLY this text and "
+    "the cast: never write \"same as before\", never name a brand, a logo, or a real, named person, and repeat the "
+    "place's look in every shot of it (the same room: the same props, wall and light in each data-draw). The "
+    "illustrator cannot letter: never ask for words, numbers or writing in the drawing (a screen shows blank lines "
+    "or shapes; a sign is blank).\n"
+    "  - data-place is the short name of the place the shot is in, 2 to 4 plain lower-case words (mom's living room, "
+    "post office sorting room): the SAME words for every shot in that place, so the illustrator keeps the room the "
+    "same. An insert on a table in that room has the room's data-place.\n"
+    "  - data-who names the cast members in the shot, by the names in THE CAST, comma separated (empty for none). The "
+    "cast is drawn the same in every shot; anyone else (a clerk, a crowd) is described in data-draw and is new each "
+    "time, so keep them small or seen once.\n"
+    "  - WORDS are the app's lettering, placed INSIDE a shot's div, and only where the narration says them: a line "
+    "someone says is <div class=\"toon-bubble\" style=\"left:..px; top:..px\" data-anim=\"pop\" data-at=\"its first "
+    "words\">3 to 9 of the line's words</div> (class \"toon-bubble right\" puts the tail on the right, \"think\" is a "
+    "thought); a number, a name, a place and year or a label is <div class=\"toon-cap\" style=\"left:..px; top:..px\" "
+    "data-anim=\"pop\" data-at=\"its words\">30 tons</div> (\"toon-cap small\" for a place and year in a top corner, "
+    "\"toon-cap gold\" for the one number that matters). A cap is at most 4 words, never a sentence or a definition "
+    "(the narration says those). At most one bubble and one cap a shot. You cannot see the drawing, and faces are "
+    "in the middle of it: a bubble sits in the top band (top 60 to 220 px) and a cap in a top corner (top 60 to 160 "
+    "px) or along the bottom edge (top 900 to 960 px), never between. Make room for them in data-draw by saying where the people are (\"Mom is in "
+    "the right half of the frame, her head below the top quarter\"), never by asking for an empty block or band. "
+    "The frame is 1920 by 1080.\n"
+    "  - data-move (optional) is the slow camera move of a shot: push, pull, left, right, up, down or still. Leave it "
+    "out and the app varies it.\n")
+
+
+def whole_video_rule(script: str, people: Optional[list] = None, drawn: bool = False) -> str:
     """What every slide writer is told when the whole video is a cartoon. `people`: the video's own cast (the people
     its scenes show already), used in place of the cast read from the script."""
     people = [c for c in (people or []) if isinstance(c, dict) and c.get("toon") in WHO]
@@ -161,6 +212,27 @@ def whole_video_rule(script: str, people: Optional[list] = None) -> str:
     if people:
         rows += ("\n  (A person of the script who is not in this list gets one look of their own, from the CARTOON SCENE "
                  "rule's choices and unlike the looks above, the same in every scene.)")
+    if drawn:
+        return (
+            "\nTHIS WHOLE VIDEO IS A DRAWN CARTOON (the creator chose it for this video. It wins over the usual mix of "
+            "slides and scenes, over the CARTOON SCENE rule's app-drawn people and places, and over 3D)\n"
+            "- Every section is a drawn cartoon scene: a shot list, written by the DRAWN CARTOON SCENE rule. No plain "
+            "slide, no 2D glass scene, no chapter card, no hook card, no data-toon people, no data-set, and no data-host "
+            "unless the task says the user placed the presenter there. Two things keep their own kind: a demo "
+            "(data-kind=\"demo\") and the word-for-word quote of a real, named person (the quote slide). When a task "
+            "asks for another kind for one slide, that pick wins for that slide.\n"
+            "- THE CAST. These are the video's people. Name them in data-who and in data-draw by exactly these names; "
+            "the illustrator draws each one the same in every shot from these looks, so never describe their hair, "
+            "colours or clothes again:\n" + rows + "\n"
+            "- DIALOG. When the script gives someone a line (the narration quotes what a person says, or the script "
+            "writes Name: words), a shot shows that person saying it (a close-up, or the wide shot with them turned to "
+            "the listener) with the line in a toon-bubble. The narration between the lines is shown, not told: draw "
+            "what it talks about.\n"
+            "- ONE STORY. The shots of a section, and the sections after it, stay in the same place until the story "
+            "moves; then the first shot of the new place is wide. A chapter's first shot is a wide shot of its place; "
+            "its heading is never lettered.\n"
+            "- FACTS. A number or a term the narration states is a toon-cap on the shot that shows it, at the words "
+            "that say it. Never a list, never a card of text besides the card shot.\n")
     return (
         "\nTHIS WHOLE VIDEO IS A CARTOON (the creator chose it for this video. It wins over \"only when the task asks\" in the "
         "CARTOON SCENE rule, over the usual mix of slides and scenes, and over 3D)\n"

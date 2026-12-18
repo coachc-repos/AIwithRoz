@@ -3037,7 +3037,7 @@
         var secs = document.querySelectorAll('section.style-cartoon[data-set]');
         for (var i = 0; i < secs.length; i++) {
             var sec = secs[i];
-            if (!sec.classList.contains('on')) continue;
+            if (!sec.classList.contains('on') || sec.classList.contains('toon-drawn-full')) continue;     // (its drawings cover the place)
             var st = tsMount(sec, i);
             if (!st) continue;
             // The camera: one slow move across the scene, with a little float.
@@ -3063,7 +3063,82 @@
             }
         }
     }
+    // 🖍️ Drawn cartoon (user, 2026-12-17: "work until the fidelity is the same as the video I had you reference"):
+    // a cartoon scene's shots. Each .toon-shot is one drawing (Grok drew it; explainer_toondraw) or one lettered
+    // card, shown from its words to the next shot's words: a cut, as in the reference, with one slow camera move
+    // so the picture is never dead still. Bubbles and captions inside a shot are the app's own lettering.
+    var TOON_IMGS = CFG.toon_imgs || {};
+    var TOON_MOVES = ['push', 'left', 'pull', 'right', 'push', 'up', 'pull', 'down'];
+    function toonShotMount(sec, n) {
+        if (sec.__shots !== undefined) return sec.__shots;
+        var els = sec.querySelectorAll('.toon-shot'), list = [], full = els.length > 0;
+        for (var i = 0; i < els.length; i++) {
+            var el = els[i], key = el.dataset.key || '', src = TOON_IMGS[key] || '', card = el.classList.contains('card');
+            var rec = { el: el, t: el.dataset.t !== undefined ? +el.dataset.t : (+sec.dataset.t0 || 0), card: card, img: null,
+                        move: el.dataset.move || TOON_MOVES[(n * 3 + i) % TOON_MOVES.length] };
+            if (card) {
+                var words = el.textContent.replace(/\s+/g, ' ').trim();
+                el.textContent = '';
+                rec.words = words; rec.line = document.createElement('div'); rec.line.className = 'toon-card-line';
+                el.appendChild(rec.line);
+            } else if (src) {
+                rec.img = document.createElement('div'); rec.img.className = 'toon-img';
+                rec.img.style.backgroundImage = 'url("' + src + '")';
+                el.insertBefore(rec.img, el.firstChild);
+            } else {
+                full = false;
+                el.classList.add('undrawn');
+                if (CFG.mode === 'preview') {
+                    var note = document.createElement('div'); note.className = 'toon-todo';
+                    note.textContent = '🖍️ to draw: ' + (el.dataset.draw || '').slice(0, 220);
+                    el.appendChild(note);
+                }
+            }
+            list.push(rec);
+        }
+        list.sort(function (a, b) { return a.t - b.t; });
+        if (list.length) { sec.classList.add('toon-drawn'); if (full) sec.classList.add('toon-drawn-full'); }
+        sec.__shots = list;
+        return list;
+    }
+    function toonShots(t) {
+        var secs = document.querySelectorAll('section.style-cartoon');
+        for (var i = 0; i < secs.length; i++) {
+            var sec = secs[i];
+            if (!sec.classList.contains('on')) continue;
+            var list = toonShotMount(sec, i);
+            if (!list.length) continue;
+            var cur = 0, end = +sec.dataset.t1 || 0;
+            for (var k = 0; k < list.length; k++) if (t >= list[k].t - 0.001) cur = k;
+            for (var j = 0; j < list.length; j++) {
+                var S = list[j], on = j === cur;
+                S.el.style.visibility = on ? 'visible' : 'hidden';
+                if (!on) continue;
+                var t0 = j === 0 ? Math.min(S.t, +sec.dataset.t0 || S.t) : S.t, t1 = j + 1 < list.length ? list[j + 1].t : end;
+                var u = Math.max(0, t - t0), p = clamp(u / Math.max(2.5, t1 - t0), 0, 1);
+                if (S.img) {
+                    // One slow move a shot: 6% of the frame over the shot, on a picture drawn a little larger than the frame.
+                    var z = 1.09, dx = 0, dy = 0, m = S.move, a = 2 * p - 1;
+                    if (m === 'push') z = 1.03 + 0.085 * p;
+                    else if (m === 'pull') z = 1.115 - 0.085 * p;
+                    else if (m === 'left') dx = -2.6 * a;
+                    else if (m === 'right') dx = 2.6 * a;
+                    else if (m === 'up') dy = -2.2 * a;
+                    else if (m === 'down') dy = 2.2 * a;
+                    dx += Math.sin(u * 0.7 + j) * 0.12; dy += Math.cos(u * 0.53 + j * 2) * 0.1;      // a hand-held float
+                    S.img.style.transform = 'translate(' + dx.toFixed(3) + '%,' + dy.toFixed(3) + '%) scale(' + z.toFixed(4) + ')';
+                }
+                if (S.card) {
+                    // A lettered card writes itself on as it is said.
+                    var cps = Math.max(18, S.words.length / Math.max(0.6, Math.min(2.2, (t1 - t0) * 0.5)));
+                    var show = S.words.slice(0, Math.max(0, Math.round((u - 0.1) * cps)));
+                    if (S.line.textContent !== show) S.line.textContent = show;
+                }
+            }
+        }
+    }
     function sceneMotion(t) {
+        toonShots(t);
         toonSets(t);
         toonMotion(t);
         if (STYLE !== 'cinematic') return;

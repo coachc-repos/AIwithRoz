@@ -362,6 +362,14 @@ DESIGN SYSTEM
 - A 2D SCENE IS TRUE 2D, WITH A GLASS LOOK (the creator, 2026-12-16: "go back to true 2D and remove the 3D elements just have a more glassy look and feel"). Nothing in an illustrated scene is 3D, a photo, or a picture of a 3D model: never write data-model. A physical thing (a laptop, a phone, a table, a chair, a book, coins, a calendar, a camera, a person as a plain figure, any device, tool or prop) is one of the app's flat glass icons, never something you build from rectangles, circles and lines. Place it inside the scene svg as <image data-ico="laptop" x="1260" y="440" width="280" height="280" data-anim="pop" data-at="..."/> (or in HTML as <img data-ico="laptop" style="position:absolute; left:..px; top:..px; width:..px; height:..px">). data-ico is a name copied EXACTLY from 2D ICONS THE APP DRAWS; the icon is square, so give it a square box (160 to 420 px on the 1920x1080 frame; one hero icon larger, the rest smaller), and it stands on the bottom of its box. data-tint="#rrggbb" changes its colour when two of the same icon must differ (one per child, one per company). When no icon fits the thing, show the idea another way (a chart, a dial, a number, a label on a glass plate) and do not fake the thing from shapes. Do not draw a second, hand-made version of a thing beside its icon. Glass look: group related things and put words on a frosted plate, <div class="g-plate" style="left:..px; top:..px">words</div> (HTML, over the svg), or in the svg a rounded rect with fill="rgba(255,255,255,0.10)" stroke="rgba(255,255,255,0.34)" stroke-width="2" rx="26"; keep the plates few and large, with clear space between them. What you still draw yourself: the sky, the ground, plates, lines, arrows, dials, charts, speech bubbles, type and simple marks. Leave the scene uncrowded: three to six things, each on its spoken words.
 - WORDS OVER THE PRESENTER (the creator, 2026-12-16: "the text you are putting on the presenter clips is terrible. It should be much more stylized and paint on while talking or in a message bubble"). On a slide with data-host="full" the presenter fills the frame, so anything you write sits on her footage. Never put a kicker, a small label, a paragraph or a narrow column of letter-spaced capitals there. Write at most ONE line, in one of two forms, and often none: <div class="host-say" data-at="its first spoken words" style="position:absolute; left:110px; top:150px">A planner you <em>own</em> wins</div> is a caption in big capitals that the app paints on word by word as she says it: 3 to 7 of her own words, copied in the order she says them, with the one or two words that carry the point in <em> (the app sets them on a gold brush stroke). <div class="host-bubble" data-at="..." style="position:absolute; left:110px; top:560px">Done means it passes the test</div> is a message bubble, for a rule, a quote of what someone typed or said, or a short aside: at most 10 words. Give neither a font size, a colour or a width (the app sets them); place it in the left or right third at the height of her shoulders or above her head, never across her face. A figure or one card beside her is still fine; a stack of text is not.
 - CARTOON SCENE (only when the task asks for a cartoon scene; never on your own): a scene with data-kind="scene" data-style="cartoon" on its section tells its point with cartoon PEOPLE who move: who is involved, what each one does, how each one feels. It is drawn in the deck's own colours so it sits beside the slides and 2D scenes with no jump (the creator, 2026-12-16: "the color pallette needs to be consistent and not so jarring when I use different styles in one video - this is critical"): the app draws the whole place in layers with depth, lamp light and a slow camera (do not draw a backdrop, a sky, a wall, a floor, a window, furniture, lamps or stars): name the place with data-set on the section, one of home (a living room at night: a window on the city, a sofa, shelves, a floor lamp); kitchen (a kitchen: counter, cabinets, a fridge, hanging lamps); office (an office: a wall of windows on the skyline, desks with monitors); classroom (a classroom: a board, desks, a clock, shelves); street (a city street at dusk: shop fronts, street lamps, a bench); park (a park at night: trees, hills, a path, a bench); stage (a keynote stage: curtains, a big screen, spotlights, an audience in front); servers (a data center: rows of server racks with blinking lights, a console desk) (pick the place the narration is about; the SAME people in the same story stay in the same place from scene to scene, and a new place means the story moved); the floor the people stand on runs from y=800 to the bottom, and furniture stands against the back wall behind them; every outline and every word you add is the deck's light ink #f2f4f8; the accent is gold #f5b83d; the only other colours are the deck's set #a78bfa, #5dbea3, #f05252, #4c8dff, #6bcb77, #f08fc0. Never cream, beige, brown paper or any pastel background. You do not draw the people. Place each one inside the scene svg as <svg data-toon="woman" data-pose="wave" data-mood="happy" x="420" y="330" width="330" height="550" data-shirt="#a78bfa" data-skin="light" data-hair="brown" data-at="the words they come in on" data-enter="left"/> and the app builds a jointed figure and moves it: it breathes, looks about and blinks, and its pose is a motion, not a still. data-toon: woman, man, girl, boy. data-pose (each one moves): stand (shifts weight), wave (the arm waves), point (jabs to the viewer's right), think (hand at the chin, head tilting), cheer (both arms pump, a small jump), slump (sags, sighs), shrug (shoulders and palms lift), phone (thumbs a phone, looking down), sit (on a stool, typing: put a desk or laptop icon in front), walk (walks on the spot), talk (hands move as they speak). data-mood: happy, neutral, sad, angry, surprised, thinking. data-skin: light, tan, brown, dark. data-hair: black, brown, blonde, red, grey. data-shirt is one of the deck's colours above. data-flip="1" mirrors a person (to face or point left). data-enter="left" or "right" walks them in from that side on their data-at words (leave it out and they rise in). data-say-at="the first words they say" moves their mouth for a few seconds from those words: give it to whoever speaks a bubble, with the same words as the bubble's data-at. Never put data-anim on a person. The box is 3 wide to 5 tall and the person stands on its bottom edge: an adult 620 to 740 px tall (people are the picture: make them large), a child the same box (the app draws a child shorter); two to four main people, feet on the floor at y=900 to 940 (so y + height is 900 to 940), never overlapping, with room between them for arms. The SAME person keeps the same data-toon, shirt, skin and hair in every cartoon scene of the video; a change of pose or mood is how the story moves, so a person whose feeling changes is two tags in the same place, the first with data-out-at on the words where the second comes in (the second with those words as data-at and no data-enter). Speech and thought: <div class="toon-bubble" style="left:..px; top:..px" data-anim="pop" data-at="...">a few of the narration's own words</div> above the speaker (class "toon-bubble right" puts the tail on the right, "toon-bubble think" is a thought); a name plate is <div class="toon-sign" style="left:..px; top:..px">MOM</div> under the feet. Things the people use are the app's icons, <image data-ico="laptop" .../>. Depth: the main people stand in front (feet at y=900 to 940). One or two extra people may stand far back as part of the place (a colleague at a desk, a passer-by): give them data-depth="back", a box 190 to 230 px wide, feet at y=820 to 840, never a bubble; the app dims them. Add at most ONE set piece of your own, only when the story needs a thing the place does not have (a whiteboard with the plan, a robot, a product on a table): flat shapes in the deck colours, behind the main people. Keep the top 120 px and both bottom corners free of words: things close to the camera pass there. Never caricature a real, named person: a cartoon person stands for a role (a parent, a child, a teacher, a customer, a founder), and a real person keeps their photo or logo elsewhere.
+- DRAWN CARTOON SCENE (when the task asks for a drawn cartoon scene, or the whole video is a drawn cartoon): a section with data-kind="scene" data-style="cartoon" whose body is ONLY a list of shots, like the storyboard of a hand-drawn explainer. An illustrator draws every shot as a new, bespoke ink drawing with simple bean-and-stick people, and the app cuts from shot to shot on the spoken words. You do not draw anything: no svg, no data-toon people, no data-set, no icons, no cards. Each shot is <div class="toon-shot" data-shot="wide" data-at="the first words it shows on" data-who="Mom, the narrator" data-place="mom's living room" data-draw="what the drawing shows"></div>.
+  - ONE SHOT A SENTENCE: a new shot at the start of every spoken sentence (and at a long sentence's turn), so the picture changes every 3 to 6 seconds and never stays longer than 8. The first shot has data-at="start". Every data-at is the sentence's own first 3 to 6 words, copied exactly.
+  - data-shot is the framing. Vary it like a film: never three of the same in a row. wide: the whole place with the people in it (the first shot of a new place is wide). close: one person's head and shoulders, for a feeling or a line they say. insert: one thing filling the frame (a phone in a hand, a letter, a pie, a dial, a pile of mail, a map). card: no drawing, a dark card the app letters with the tag's own text, at most 9 of the narration's words, for a short turn or a punch line (<div class="toon-shot" data-shot="card" data-at="...">Well, it basically is</div>); at most one card in five shots.
+  - data-draw is the brief the illustrator gets, 25 to 60 words, in plain present-tense English. Say the place and its light, 4 to 8 specific props that make it THIS place, who is there by their cast name, what each one does and feels, and where the camera is. Show what the sentence is ABOUT, literally or as a picture of its idea (the sentence says the phone guesses the next word: an insert of a phone on the table with three blank suggestion chips glowing above its keyboard). Any place and any thing can be drawn: a kitchen, a post office sorting room, the inside of a phone, a 1950s lab, a mountain of letters. The illustrator sees ONLY this text and the cast: never write "same as before", never name a brand, a logo, or a real, named person, and repeat the place's look in every shot of it (the same room: the same props, wall and light in each data-draw). The illustrator cannot letter: never ask for words, numbers or writing in the drawing (a screen shows blank lines or shapes; a sign is blank).
+  - data-place is the short name of the place the shot is in, 2 to 4 plain lower-case words (mom's living room, post office sorting room): the SAME words for every shot in that place, so the illustrator keeps the room the same. An insert on a table in that room has the room's data-place.
+  - data-who names the cast members in the shot, by the names in THE CAST, comma separated (empty for none). The cast is drawn the same in every shot; anyone else (a clerk, a crowd) is described in data-draw and is new each time, so keep them small or seen once.
+  - WORDS are the app's lettering, placed INSIDE a shot's div, and only where the narration says them: a line someone says is <div class="toon-bubble" style="left:..px; top:..px" data-anim="pop" data-at="its first words">3 to 9 of the line's words</div> (class "toon-bubble right" puts the tail on the right, "think" is a thought); a number, a name, a place and year or a label is <div class="toon-cap" style="left:..px; top:..px" data-anim="pop" data-at="its words">30 tons</div> ("toon-cap small" for a place and year in a top corner, "toon-cap gold" for the one number that matters). A cap is at most 4 words, never a sentence or a definition (the narration says those). At most one bubble and one cap a shot. You cannot see the drawing, and faces are in the middle of it: a bubble sits in the top band (top 60 to 220 px) and a cap in a top corner (top 60 to 160 px) or along the bottom edge (top 900 to 960 px), never between. Make room for them in data-draw by saying where the people are ("Mom is in the right half of the frame, her head below the top quarter"), never by asking for an empty block or band. The frame is 1920 by 1080.
+  - data-move (optional) is the slow camera move of a shot: push, pull, left, right, up, down or still. Leave it out and the app varies it.
 - Topic pictures, not a generic street: draw the script's own things. A bot character stands ONLY for an AI agent or a bot (software that does a job for someone, or the video's own named bot); never use bots for AI in general, a model, compute, chips, data, a company or a benchmark (user, 2026-11-30). For those draw the thing itself, and vary the pictures from scene to scene: a model is a neural network or a chip; compute is chips, server racks, a data center; a score or a test is a chart with its numbers, a leaderboard, a test paper, a dial; a ranking is a podium; a win is a trophy or a medal; a trade-off is a balance scale; money is coins; users are people. When the script is about agents or bots, build the scene from bot characters instead of houses and cars. A bot is <svg class="sc sc-bot" data-sc="bot" data-shape="circle|squircle|blob|drop" width="140" height="140" viewBox="0 0 160 160" style="color:#a78bfa"><use href="#sc-bot-circle"/></svg> (the href matches the shape; color is one pastel: #a78bfa purple, #4c8dff blue, #5dbea3 teal, #6bcb77 green, #a07858 brown). Under it, a <div class="sc-pill">Label from the narration</div>. For a grid ("lots of bots"), several of these with data-anim="pop" and data-t="+0.3", "+0.5", "+0.7"... For a hub ("one rule for every bot"), a <div class="sc-message">the rule</div>, one bot, a <div class="sc-hub">Agent Tracker</div>, dotted <line stroke-dasharray="1 10" data-anim="draw"> connectors, and <svg ... data-anim="pop"><use href="#sc-check"/></svg> badges. Labels are the script's own names, not invented ones. Other topics can use the same idea for a product: a phone or chart object plus a sc-pill with the product name.
 - Quote slide: when the narration quotes a named person word for word (an interview, a post, a talk; often after a [QUOTE / RESOLVE] or [QUOTE CARD / RESOLVE] note), give that quote a slide of its own that starts on the words introducing it, with nothing else on it:
   <div class="quote-split"><div class="qs-media"><div class="photo-spot"></div></div><figure class="qs-quote"><blockquote data-at="first words of the quote">the exact quoted words</blockquote><figcaption>— Speaker, where it was said, Month Year</figcaption></figure></div>
@@ -10268,7 +10276,7 @@ def compile_composition(raw: str, timeline: Timeline, *, duration: float, plan: 
                         logos: dict, values: dict, logo_choices: dict,
                         span: Optional[tuple] = None, host_on: bool = False,
                         host_sections: Optional[list] = None, voices: Optional[dict] = None,
-                        comprehension: Optional[bool] = None) -> dict:
+                        comprehension: Optional[bool] = None, toon: Optional[dict] = None) -> dict:
     """Resolve every cue phrase to a time, sanitize every slide, and swap in
     logos and confirmed values. Returns the slide markup for the page plus
     per-slide metadata, warnings and the placeholders in use. With `span`
@@ -10336,6 +10344,9 @@ def compile_composition(raw: str, timeline: Timeline, *, duration: float, plan: 
     used_models: dict = {}          # 🖼 the model pictures the 2D scenes ask for: {key: {name, slides, has}}
     model_uris: dict = {}
     used_ph: dict = {}
+    # 🖍️ Drawn cartoon: every shot a cartoon scene lists (explainer_toondraw draws them; `toon`: the cast, the takes).
+    toon = toon or {}
+    toon_shots: list = []
     slides_meta, out_html = [], []
     windows: list = []
     for k, s in enumerate(sections):
@@ -10384,7 +10395,54 @@ def compile_composition(raw: str, timeline: Timeline, *, duration: float, plan: 
                 warn(f"{what} “{spec[:40]}” comes after the slide ends ({fmt_secs(t)} vs {fmt_secs(t1)})")
             return round(t, 3)
 
-        def hook(tag, attrs, _sid=sid, _toon=cartoon):
+        shots_here: list = []
+
+        def hook(tag, attrs, _sid=sid, _toon=cartoon, _shots=shots_here):
+            # 🖍️ A shot of a drawn cartoon scene: one drawing (or one lettered card) from its words to the next shot's.
+            if tag == "div" and "toon-shot" in (attrs.get("class") or "").split() and _toon:
+                import explainer_toondraw as _draw
+                kind = str(attrs.get("data-shot") or "wide").strip().lower()
+                kind = kind if kind in _draw.SHOTS else "wide"
+                move = str(attrs.get("data-move") or "").strip().lower()
+                text = " ".join(str(attrs.get("data-draw") or "").split())[:700]
+                attrs["data-shot"] = kind
+                attrs["class"] = " ".join(dict.fromkeys((attrs.get("class") or "").split() + [kind]))
+                attrs.pop("data-anim", None)          # (a shot is a cut: the page shows it from its words on)
+                if move in _draw.MOVES:
+                    attrs["data-move"] = move
+                else:
+                    attrs.pop("data-move", None)
+                rec = {"slide": _sid, "shot": kind, "draw": text, "who": " ".join(str(attrs.get("data-who") or "").split())[:160],
+                       "place": " ".join(str(attrs.get("data-place") or "").split())[:60],
+                       "take": (toon.get("takes") or {}).get(_sid) or ""}
+                if kind != "card":
+                    if not text:
+                        warn("a drawn shot says nothing about its drawing (data-draw): it shows the place alone")
+                    else:
+                        rec["key"] = _draw.shot_key(rec, toon.get("cast") or [])
+                        attrs["data-key"] = rec["key"]
+                _shots.append(rec)
+                toon_shots.append(rec)
+                if "data-at" not in attrs and len(_shots) > 1:
+                    warn("a drawn shot has no data-at words: it never shows")
+                elif "data-at" not in attrs:
+                    attrs["data-at"] = "start"
+            # Lettering on a drawing keeps off the faces: a bubble in the top band, a caption in a top corner or
+            # along the bottom (the writer cannot see the drawing).
+            if tag == "div" and _shots and {"toon-cap", "toon-bubble"} & set((attrs.get("class") or "").split()):
+                m_top = re.search(r"\btop\s*:\s*(-?[\d.]+)px", attrs.get("style") or "")
+                top = float(m_top.group(1)) if m_top else None
+                cap = "toon-cap" in (attrs.get("class") or "").split()
+                want = top
+                if top is None:
+                    want = 90.0
+                elif cap and 220 < top < 880:
+                    want = 920.0 if top > 540 else 90.0
+                elif not cap and top > 260:
+                    want = 120.0
+                if want != top:
+                    style = re.sub(r"\btop\s*:\s*-?[\d.]+px\s*;?", "", attrs.get("style") or "").strip()
+                    attrs["style"] = (style.rstrip(";") + "; " if style else "") + f"top:{want:g}px"
             if tag == "#ph-text":
                 key = attrs["key"]
                 if key in used_ph and not used_ph[key].get("default"):
@@ -10520,7 +10578,7 @@ def compile_composition(raw: str, timeline: Timeline, *, duration: float, plan: 
         if kind != _cred.CREDIBILITY_KIND:
             if t1 - t0 > LONG_SLIDE + 3:
                 warn(f"long slide ({t1 - t0:.0f} s): consider splitting it", minor=True)
-            for found in pacing_warnings(body, t0, t1):
+            for found in ([] if shots_here else pacing_warnings(body, t0, t1)):      # (a shot list shows one shot's words at a time)
                 if not any(x["msg"] == found["msg"] for x in slide_warn):
                     slide_warn.append({"slide": sid, **found})
         if host and kind == "scene":
@@ -10538,8 +10596,10 @@ def compile_composition(raw: str, timeline: Timeline, *, duration: float, plan: 
                 toon_set = _toons.pick_set(tl.window_text(t0, t1))
             toon_set = "" if toon_set == "none" else toon_set
         sec_idx = order.index(skey) if skey in order else -1
-        hud = "off" if (a.get("data-hud") == "off" or kind == "chapter") else "on"
+        hud = "off" if (a.get("data-hud") == "off" or kind == "chapter" or shots_here) else "on"
         trans = a.get("data-transition") if a.get("data-transition") in ("push", "fade", "cut") else "push"
+        if shots_here:
+            trans = "cut"           # (a drawn cartoon cuts from drawing to drawing, as its shots do)
         extra = " ".join(c for c in (a.get("class") or "").split() if re.fullmatch(r"[A-Za-z0-9_-]+", c) and c != "slide")
         tracker = (a.get("data-tracker") or "")[:60]
         out_html.append(
@@ -10566,7 +10626,7 @@ def compile_composition(raw: str, timeline: Timeline, *, duration: float, plan: 
             idea = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", body)).strip()[:140]
         plain = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", body)).strip()
         slides_meta.append({"id": sid, "t0": t0, "t1": t1, "w0": round(starts[k], 3) if starts[k] is not None else None,
-                            "kind": kind, "cartoon": cartoon, "section": label or "",
+                            "kind": kind, "cartoon": cartoon, "drawn": bool(cartoon and shots_here), "section": label or "",
                             "section_key": skey, "idea": idea, "at": a.get("data-at") or "", "host": host,
                             "frame": frame, "warnings": slide_warn, "spoken": tl.window_text(t0, t1)[:500],
                             "voice": "clip" if tl is not timeline else "",
@@ -10622,7 +10682,7 @@ def compile_composition(raw: str, timeline: Timeline, *, duration: float, plan: 
     compiled = {"html": "\n".join(out_html), "slides": slides_meta, "warnings": warnings,
                 "logos": used_logos, "models": used_models, "ph": used_ph, "duration": total, "start": first, "end": last,
                 "host_on": bool(host_on), "host_windows": windows, "host_sections": placed,
-                "comprehension": comp_on,
+                "comprehension": comp_on, "toon_shots": toon_shots, "toon_dir": toon.get("dir") or "",
                 "sections": [sec_labels.get(k) or k for k in order]}
     return park_pip_off_demo(compiled)
 
@@ -10788,7 +10848,7 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
               props3d: Optional[list] = None, capture: Optional[dict] = None,
               free: Optional[dict] = None, broll_src: Optional[dict] = None,
               no_clip=None, sims: Optional[dict] = None, cutouts: Optional[dict] = None,
-              punch: Optional[list] = None) -> str:
+              punch: Optional[list] = None, toon_src: Optional[Callable] = None) -> str:
     """A self-contained page: design CSS, the compiled slides, the runtime.
     The runtime exposes __seek(t), __check() and __ready for the renderer;
     in preview mode it answers postMessage seeks from the dialog. With a
@@ -10967,6 +11027,8 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
     covered = {m.get("slide") for m in mockups}
     if demos and covered:
         demos = [d for d in demos if d.get("slide") not in covered]
+    import explainer_toondraw as _draw
+    toon_imgs = _draw.payload(compiled, toon_src)
     cfg = json.dumps({"duration": compiled["duration"], "fps": FPS, "mode": mode,
                       "moves": (compiled.get("transition_mode") or TRANSITION_DEFAULT) != "off",
                       "start": compiled.get("start", 0.0), "end": compiled.get("end", compiled["duration"]),
@@ -10998,9 +11060,12 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
                       # ✂️ quote slides whose speaker is cut out of their photo (explainer_cutout.payloads)
                       "cutouts": cutouts or {},
                       # ⚡ punchy spoken sentences the page may show in big words (explainer_punchline.payload)
-                      "punch_lines": [q for q in (punch or []) if q.get("slide") not in sim_ids and q.get("slide") not in (cutouts or {})],
+                      "punch_lines": [q for q in (punch or []) if q.get("slide") not in sim_ids and q.get("slide") not in (cutouts or {})
+                                      and q.get("slide") not in {s.get("slide") for s in compiled.get("toon_shots") or []}],   # (a drawn cartoon letters its own words)
                       "punch_limits": __import__("explainer_punchline").limits(compiled),
                       "grain": compiled.get("grain") or [],
+                      # 🖍️ drawn cartoon: {shot key: where its drawing loads from} (explainer_toondraw.payload)
+                      "toon_imgs": toon_imgs,
                       "sfx_off": compiled.get("sfx_off") or [],
                       # 🎥 b-roll backgrounds: the video under these slides (src: the file, in the preview)
                       "broll": [{"slide": r["slide"], "t0": r["t0"], "t1": r["t1"], "seconds": r["seconds"],
@@ -11035,7 +11100,8 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
     media = bool(video) or bool(broll_src) or any(c.get("src") for c in clip_cfg) or any(
         (bookends or {}).get(k) for k in ("intro", "end"))
     origin = media_origin if str(media_origin).startswith(("http://", "https://")) else ""
-    csp = ("default-src 'none'; img-src data:; style-src 'unsafe-inline'; "
+    csp = ("default-src 'none'; img-src data:" + ((" 'self'" + (f" {origin}" if origin else "")) if toon_imgs and toon_src else
+                                                (" file:" if toon_imgs else "")) + "; style-src 'unsafe-inline'; "
            "script-src 'unsafe-inline'; font-src data:"
            + (("; media-src 'self'" + (f" {origin}" if origin else "")) if media else ""))
     # A board look on a real video: the slides stay, in the board's colours
@@ -11189,7 +11255,8 @@ def _context_blocks(project: "Project", timeline: Timeline) -> list:
         "2D ICONS THE APP DRAWS (data-ico name, copied exactly)\n" + _icon_rows() + "\n")
     if project.data.get("cartoon_all"):        # 🎭 the whole video is a cartoon: the cast and the dialog rule (explainer_toons)
         import explainer_toons as _toons
-        text += _toons.whole_video_rule(project.read("script.txt"), project.data.get("cartoon_cast"))
+        text += _toons.whole_video_rule(project.read("script.txt"), project.data.get("cartoon_cast"),
+                                        drawn=bool(project.data.get("cartoon_draw")))
     blocks = []
     host = project.presenter()
     still = project.dir / "host" / "still.jpg"
@@ -11817,7 +11884,7 @@ def _slide_brief(timeline: Timeline, entry: dict, t0: float, t1: float, sections
 UNDO_KEEP = 20
 UNDO_GROUP_S = 1.5
 UNDO_SKIP = frozenset(("updated", "created", "id", "title", "model", "status", "usage", "renders", "look_test",
-                       "look_tests", "voiceover", "text_source", "timing", "loudness", "audio_seconds", "scenes3d_undo",
+                       "look_tests", "voiceover", "text_source", "timing", "loudness", "audio_seconds", "scenes3d_undo", "toon_draw_errors", "toon_draw_v",
                        "source_suggestions"))
 UNDO_NAMES = {"scenes3d": "3D scenes", "scenes3d_pick": "scene type", "scenes3d_props": "3D props", "youtube": "clips",
               "articles": "article", "pictures": "picture", "photos": "photo", "inserts": "added slides",
@@ -11828,7 +11895,7 @@ UNDO_NAMES = {"scenes3d": "3D scenes", "scenes3d_pick": "scene type", "scenes3d_
               "broll_on": "b-roll backgrounds", "broll_prompts": "b-roll shot",
               "emphasis": "emphasis", "credibility": "credibility line", "comprehension": "comprehension",
               "bookends": "intro and end", "end_card": "end card", "film_look": "look", "cartoon_all": "cartoon for the whole video",
-              "cartoon_cast": "cartoon cast", "visual_style": "style",
+              "cartoon_cast": "cartoon cast", "cartoon_draw": "drawn cartoon", "toon_takes": "cartoon drawings", "visual_style": "style",
               "transition_mode": "transitions", "span": "test span", "subscribe_off": "subscribe slide",
               "sfx": "click sounds", "notes": "notes", "answers": "answers",
               "app_demos": "simulated demo", "app_demo_tag": "simulated demo tag", "quote_cut_off": "quote style", "punch_lines_off": "punch lines",
@@ -12224,7 +12291,9 @@ class Project:
         plays3d = plays_3d_ids(self)
         grain = slide_grain_of(self.data)
         quiet = set(slide_sfx_off_of(self.data))
-        key = json.dumps([n, sorted(plays3d), sorted(grain.items()), sorted(quiet), self.data.get("values"), self.data.get("logo_choices"),
+        import explainer_toondraw as _draw
+        toon_cfg = {"cast": _draw.cast_of(self), "takes": dict(self.data.get("toon_takes") or {}), "dir": str(self.dir)}
+        key = json.dumps([n, toon_cfg, sorted(plays3d), sorted(grain.items()), sorted(quiet), self.data.get("values"), self.data.get("logo_choices"),
                           self.data.get("logos"), self.data.get("timing"), self.data.get("span"),
                           bool(host), (host or {}).get("sections"),
                           transition_mode_key(None, self.data.get("transition_mode")),
@@ -12251,7 +12320,7 @@ class Project:
             plan=self.plan(), logos=logos, values=self.data.get("values") or {},
             logo_choices=self.data.get("logo_choices") or {}, span=self.span(), host_on=bool(host),
             host_sections=(host or {}).get("sections") or [], voices=voices,
-            comprehension=comprehension_on(None, self.data.get("comprehension", True)))
+            comprehension=comprehension_on(None, self.data.get("comprehension", True)), toon=toon_cfg)
         for m in out.get("slides") or []:
             if m.get("id") in plays3d:
                 m["plays3d"] = True         # (its 3D scene shows: see explainer_mockup.is_demo_slide)
@@ -12434,7 +12503,7 @@ def list_projects(root: Path, title: str) -> list:
 _JOBS: dict = {}
 _JOBS_LOCK = threading.Lock()
 _QUEUE: dict = {}            # job key -> the tasks waiting for that lane, in order
-JOB_LANES = ("", "render", "broll")
+JOB_LANES = ("", "render", "broll", "draw")
 JOBS_KEEP = 30 * 60.0        # a finished lane job stays in the list this long
 
 
@@ -14968,7 +15037,7 @@ def project_look(project: "Project") -> str:
 CARTOON_KEEP_KINDS = frozenset(("intro", "end", "video", "credibility", "demo"))
 
 
-def set_cartoon_all(project: "Project", on: bool) -> dict:
+def set_cartoon_all(project: "Project", on: bool, drawn: bool = False) -> dict:
     """🎭 Cartoon as the default for every scene of an open video (user, 2026-12-17: "make the cartoon style the
     default for all scenes for the current script"). No Claude call: from here on every build, extend, new take and
     revise of this video is told the whole-video cartoon rule. The people its cartoon scenes show already become
@@ -14978,6 +15047,7 @@ def set_cartoon_all(project: "Project", on: bool) -> dict:
     on = bool(on)
     with project.lock:
         project.data["cartoon_all"] = on
+        project.data["cartoon_draw"] = bool(on and drawn)      # 🖍️ a new drawing per sentence (explainer_toondraw)
         if on and not project.data.get("cartoon_cast") and not _toons.CAST_LINE_RE.search(project.read("script.txt") or ""):
             n = project.data.get("current")
             people = _toons.people_in(project.read(project.version_name(n)) or "") if n else []

@@ -12564,7 +12564,9 @@ _m3d.meshy_key = lambda: _meshy_key()       # Meshy models use the key saved in 
 _m3d.xai_key = lambda: _saved_or_env_key("grok_api_key", "XAI_API_KEY")   # Grok draws their reference pictures
 
 _XV_STATUSES = {"confirmed", "edited", "filled", "dropped"}
-_XV_FILE_DIRS = ("renders", "final", "stills", "logos", "host", "working", "articles", "shorts")
+_XV_FILE_DIRS = ("renders", "final", "stills", "logos", "host", "working", "articles", "shorts", "toons")
+import explainer_toondraw as _xtd
+_xtd.xai_key = lambda: _saved_or_env_key("grok_api_key", "XAI_API_KEY")   # 🖍️ Grok draws the drawn cartoon's shots
 
 
 def _xv_log(msg: str, level: str = "info") -> None:
@@ -12710,6 +12712,57 @@ def _xv_broll_state(p) -> dict:
         return st
     except Exception as e:  # noqa: BLE001 - a video with no build yet has no slides
         return {"on": _xbr.broll_on(p.data), "slides": {}, "prompts": {}, "can": [], "picks": []}
+
+
+@app.route("/api/explainer/<pid>/toon-draw", methods=["POST"])
+def explainer_toon_draw(pid):
+    """🖍️ Drawn cartoon: draw the shots that have no drawing yet (one Grok picture each: paid, only on this press).
+    Body: slides (only theirs), again (draw those slides' shots anew: a new take, the old drawings are kept for
+    undo), cast (the people's looks, by name: [{name, look}])."""
+    data = request.get_json(silent=True) or {}
+    p = _xv_project((data.get("title") or "").strip(), pid)
+    if p is None or not p.data.get("current"):
+        return jsonify({"success": False, "error": "Project not found."}), 404
+    if isinstance(data.get("cast"), list):         # how a person looks, in the user's words (a new cast sheet, new drawings)
+        looks = {str(c.get("name") or "").strip().lower(): " ".join(str(c.get("look") or "").split())[:200]
+                 for c in data["cast"] if isinstance(c, dict)}
+        with p.lock:
+            cast = [dict(c) for c in _xtd.cast_of(p)]
+            for c in cast:
+                if str(c.get("name") or "").strip().lower() in looks:
+                    c["look"] = looks[str(c.get("name") or "").strip().lower()]
+            p.data["cartoon_cast"] = cast
+        p.save()
+        if not data.get("make"):
+            return jsonify({"success": True, **_xv_state(p)})
+    slides = [str(x) for x in data.get("slides") or []] or None
+    again = bool(data.get("again")) and bool(slides)
+    if not _xtd.xai_key():
+        return jsonify({"success": False, "needs_key": True, "error": "Add your xAI (Grok) key in 🔑 API Keys first: Grok draws the pictures."}), 400
+    if _xv.job_running(p.id, "draw"):
+        return jsonify({"success": False, "error": "The cartoon is being drawn already."}), 409
+    if again:
+        with p.lock:
+            takes = dict(p.data.get("toon_takes") or {})
+            for sid in slides:
+                takes[sid] = int(takes.get(sid) or 0) + 1
+            p.data["toon_takes"] = takes
+        p.save()
+    comp = p.compile()
+    st = _xtd.state(p, comp)
+    todo = [k for k in st["slides"] if not slides or k in slides]
+    if not todo:
+        return jsonify({"success": True, "nothing": True, **_xv_state(p)})
+
+    def job(proj, cancel, status):
+        res = _xtd.make(proj, proj.compile(), slides=slides, api_key=_xtd.xai_key(), cancel=cancel, status=status, log=_xv_log,
+                        client=_get_anthropic_client(timeout=120.0))      # (one small Claude call groups the shots by place)
+        return {"message": f"🖍️ {res['made']} drawing(s) made" + (f", {res['failed']} not made (see the log; Draw again tries them)" if res["failed"] else ""), **res}
+
+    if not _xv.start_job(p, "draw", job, _xv_log, lane="draw", label=f"Cartoon drawings for {len(todo)} scene(s)"):
+        return jsonify({"success": False, "error": "The cartoon is being drawn already."}), 409
+    _xv_log(f"🖍️ Drawn cartoon: Grok draws the shots of {len(todo)} scene(s)")
+    return jsonify({"success": True, **_xv_state(p)})
 
 
 @app.route("/api/explainer/<pid>/broll", methods=["POST"])
@@ -12873,7 +12926,7 @@ def _xv_state(p) -> dict:
         "job": _xv.job_status(p.id), "jobs": _xv.jobs_of(p.id), "chrome": bool(_xv.find_chrome()), "model": _xv.MODEL_LABEL,
         "span": d.get("span"), "host": None,
         "visual_style": _xv.visual_style_key(None, d.get("visual_style")),
-        "film_look": _xv.project_look(p), "cartoon_all": bool(d.get("cartoon_all")),
+        "film_look": _xv.project_look(p), "cartoon_all": bool(d.get("cartoon_all")), "cartoon_draw": bool(d.get("cartoon_draw")),
         "cartoon_cast": [{k: c.get(k) for k in ("name", "toon", "shirt", "skin", "hair")}
                          for c in (d.get("cartoon_cast") or []) if isinstance(c, dict)],
         "look_test": d.get("look_test") or None,
@@ -12924,6 +12977,9 @@ def _xv_state(p) -> dict:
         comp = p.compile()
         # 🙈 Hidden scenes: marked in the list (copies: the cached compile is not touched), with the stretches
         # they take (the preview's player jumps over them) and how long the video is without them.
+        # 🖍️ Drawn cartoon: how many shots have their drawing, what the rest would cost, the drawings' version.
+        out["toon_cast"] = [{"name": c.get("name"), "look": c.get("look") or "", "line": _xtd.person_line(c)} for c in _xtd.cast_of(p)] if comp.get("toon_shots") else []
+        out["toon_draw"] = {**_xtd.state(p, comp), "v": int(d.get("toon_draw_v") or 0), "running": _xv.job_running(p.id, "draw")}
         hid = set(_xv.hidden_slides_of(d))
         out["slides"] = [{**m, "hidden": True} if str(m.get("id")) in hid and _xv.can_hide(m) else m for m in comp["slides"]]
         out["hidden"] = [m["id"] for m in out["slides"] if m.get("hidden")]
@@ -13122,7 +13178,8 @@ def explainer_start():
     film_look = _xv.film_look_key(data.get("film_look"))
     # 🎭 The whole video as a cartoon (user, 2026-12-17: "the entire video in a cartoon style this includes dialog
     # from the script"): every section is a cartoon scene with one cast. A flat look, so no 3D scene is built over it.
-    cartoon_all = data.get("cartoon_all") in (True, "true", 1, "1")
+    cartoon_draw = data.get("cartoon_all") == "drawn"      # 🖍️ a new drawing per sentence (explainer_toondraw)
+    cartoon_all = cartoon_draw or data.get("cartoon_all") in (True, "true", 1, "1")
     if cartoon_all:
         film_look = _xv.FILM_LOOK_DEFAULT
     comprehension = _xv.comprehension_on(data.get("comprehension"), True)
@@ -13140,7 +13197,7 @@ def explainer_start():
     project.data.update(title=title, created=time.time(), voiceover=voiceover, text_source=source,
                         model=_xv.MODEL, status="running",
                         visual_style=visual_style, transition_mode=transition_mode,
-                        film_look=film_look, comprehension=comprehension, cartoon_all=cartoon_all,
+                        film_look=film_look, comprehension=comprehension, cartoon_all=cartoon_all, cartoon_draw=cartoon_draw,
                         avatar_share=share,
                         include_intro=_xv.include_intro_on(data.get("include_intro", True)),
                         credibility={"on": cred_on, "text": cred_text})
@@ -13259,7 +13316,8 @@ def explainer_preview(pid):
                          free=_xv.free_parts(p, comp),        # 🎬 the free 3D scenes that play
                          sims=_xv.sim_parts(p, comp),        # 🖥️ the simulated demos that play
                          cutouts=_xv.cutout_parts(p, comp),  # ✂️ quote slides: the speaker cut out of the photo
-                         punch=_xv.punch_lines(p, comp))     # ⚡ punchy spoken sentences in big words
+                         punch=_xv.punch_lines(p, comp),     # ⚡ punchy spoken sentences in big words
+                         toon_src=_clip_url)                 # 🖍️ the drawn cartoon's drawings
     resp = Response(page, mimetype="text/html")
     resp.headers["Cache-Control"] = "no-store"
     return resp
@@ -16240,7 +16298,7 @@ def explainer_host(pid):
         return jsonify({"success": False, "error": "Wait for the running job to finish."}), 409
     host = p.presenter()
     if "cartoon_all" in data:          # 🎭 cartoon as the default for every scene of this video (no Claude call)
-        got = _xv.set_cartoon_all(p, data.get("cartoon_all") in (True, "true", 1, "1"))
+        got = _xv.set_cartoon_all(p, data.get("cartoon_all") in (True, "true", 1, "1", "drawn"), drawn=data.get("cartoon_all") == "drawn")
         _xv_log("🎭 Explainer: cartoon is " + ("ON for the whole video: every new or redrawn scene is a cartoon scene"
                                               + (f" with the {len(got['cast'])} people drawn already" if got["cast"] else "")
                                               if got["on"] else "off for the whole video: the look picked before is back"))
