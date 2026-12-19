@@ -457,7 +457,7 @@ print("PASS  named cartoon styles, the place always drawn, people keep their sid
 # shot says what it is; the label is never in a render and never while the video plays
 _rt = (ROOT / "static" / "explainer" / "runtime.js").read_text(encoding="utf-8")
 _css = (ROOT / "static" / "explainer" / "design.css").read_text(encoding="utf-8")
-assert "V.loop = true;" in _rt and "plays in a loop while paused" in _rt and "'toon-dbg'" in _rt
+assert "V.loop = true;" in _rt and "(playing in a loop)" in _rt and "if (toonPlay) toonHold = true" in _rt and "'toon-dbg'" in _rt
 assert "if (CFG.mode === 'preview') {\n            for (var q = 0; q < list.length; q++)" in _rt
 assert ".toon-shot .toon-dbg { display: none;" in _css and "body.toon-paused .toon-shot .toon-dbg { display: block; }" in _css
 print("PASS paused preview: clip loops, shots labelled")

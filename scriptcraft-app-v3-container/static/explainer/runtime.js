@@ -3123,7 +3123,7 @@
     // a shot whose clip is made (explainer_toondraw.animate) plays it in place of its still, a little faster or
     // slower so it fills the shot. In the preview the clip is a <video> in the shot; in a render the shot is cut
     // see-through and ffmpeg lays the clip under the page (plan.under), as it does for b-roll.
-    var TOON_CLIPS = CFG.toon_clips || {}, TOON_UNDER = !!CFG.toon_under, toonPlay = false, toonSecs = null;
+    var TOON_CLIPS = CFG.toon_clips || {}, TOON_UNDER = !!CFG.toon_under, toonPlay = false, toonHold = false, toonSecs = null;
     function toonIndex(sec) {
         if (!toonSecs) toonSecs = Array.prototype.slice.call(document.querySelectorAll('section.style-cartoon'));
         return Math.max(0, toonSecs.indexOf(sec));
@@ -3257,12 +3257,16 @@
                     var want = Math.min(u * rate, Math.max(0, len - 0.05));
                     V.style.visibility = V.readyState >= 2 ? 'visible' : 'hidden';
                     if (S.tag) {
-                        var note = V.error ? ' · ⚠️ the clip did not load' : V.readyState >= 2 ? ' (plays in a loop while paused)' : ' · loading the clip…';
+                        var note = V.error ? ' · ⚠️ the clip did not load' : V.readyState >= 2 ? (toonPlay || toonHold ? '' : ' (playing in a loop)') : ' · loading the clip…';
                         var txt = 'Shot ' + S.n + ' of ' + S.of + ' · ' + S.what + note;
                         if (S.tag.textContent !== txt) S.tag.textContent = txt;
                         if (!S.watch) { S.watch = true; ['loadeddata', 'error'].forEach(function (evn) { V.addEventListener(evn, function () { if (!toonPlay) seek(lastSeekT); }); }); }
                     }
-                    if (!toonPlay) {
+                    if (!toonPlay && toonHold) {
+                        V.loop = false; S.idle = null;
+                        if (!V.paused) V.pause();
+                        if (Math.abs(V.currentTime - want) > 0.05) { try { V.currentTime = want; } catch (e) {} }
+                    } else if (!toonPlay) {
                         // Paused on this shot (the user clicked a scene): its clip plays in a loop from here, so the
                         // animation is seen without pressing play. A new place in the video starts it from there.
                         V.loop = true;
@@ -4808,7 +4812,11 @@
                 if (clipVid && userMuted) clipVid.muted = true;   // the next seek sets it back when unmuted
             }
             else if (d.xv === 'seek') {
-                lastT = +d.t || 0;
+                // Pause holds the frame it stopped on (user, 2026-12-18: "when I pause it it just puts that one scene
+                // on loop"); going to another place while paused (a click on a scene) loops that shot's clip.
+                var nt = +d.t || 0;
+                if (!d.playing) { if (toonPlay) toonHold = true; else if (Math.abs(nt - lastT) > 0.12) toonHold = false; }
+                lastT = nt;
                 bookPlaying = !!d.playing;
                 toonPlay = !!d.playing;
                 if (d.muted !== undefined) userMuted = !!d.muted;
