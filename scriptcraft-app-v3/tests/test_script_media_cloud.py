@@ -12,6 +12,8 @@ import os
 import shutil
 import sys
 import tempfile
+import threading
+import time
 from pathlib import Path
 
 _TMP = Path(tempfile.mkdtemp(prefix="script-media-cloud-"))
@@ -46,6 +48,11 @@ class FakeContainer:
         self.downloads = 0
         self.fail_uploads = 0
         self.fail_lists = 0
+        self.download_delay = 0.0
+        self.max_in_flight = 0
+        self.downloaded_names: list[str] = []
+        self._in_flight = 0
+        self._lock = threading.Lock()
 
     def upload_blob(self, name=None, data=None, overwrite=True, content_settings=None,
                     metadata=None, **kwargs):
@@ -61,19 +68,30 @@ class FakeContainer:
         self.blobs[name] = {"data": data, "metadata": dict(metadata or {}), "size": len(data)}
 
     def download_blob(self, name):
-        self.downloads += 1
-        rec = self.blobs.get(name)
-        if rec is None:
-            raise ResourceNotFoundError(name)
-        data = rec["data"]
+        with self._lock:
+            self.downloads += 1
+            self._in_flight += 1
+            self.max_in_flight = max(self.max_in_flight, self._in_flight)
+            self.downloaded_names.append(name)
+            rec = self.blobs.get(name)
+            delay = self.download_delay
+        try:
+            if delay:
+                time.sleep(delay)
+            if rec is None:
+                raise ResourceNotFoundError(name)
+            data = rec["data"]
 
-        class Downloader:
-            def readall(self):
-                return data
+            class Downloader:
+                def readall(self):
+                    return data
 
-            def chunks(self):
-                yield data
-        return Downloader()
+                def chunks(self):
+                    yield data
+            return Downloader()
+        finally:
+            with self._lock:
+                self._in_flight -= 1
 
     def list_blobs(self, name_starts_with=None, include=None):
         if self.fail_lists:
@@ -339,6 +357,201 @@ def check_web_app() -> None:
     print("ok    the app does nothing when cloud storage is not configured")
 
 
+def _put(cc: FakeContainer, name: str, data: bytes) -> None:
+    cc.blobs[name] = {"data": data, "metadata": {}, "size": len(data)}
+
+
+def check_directory_placeholders() -> None:
+    """0-byte folder blobs must not become files that hide the slides."""
+    pid = "20261219_121346_c809"
+    cc = FakeContainer()
+    store = media.ContainerBlobStore(cc)
+    vid = "v-dirmarker1"
+    prefix = media.version_prefix(SID, vid)
+    base = f"{prefix}/explainer/{pid}"
+    html = b"<section>slide</section>" * 21
+    # Marker first, then the file inside it: the order that used to write a
+    # 0-byte ``versions`` file and then fail the real slides.
+    _put(cc, f"{base}/versions", b"")
+    _put(cc, f"{base}/articles", b"")
+    _put(cc, f"{base}/toons", b"")
+    _put(cc, f"{base}/renders", b"")
+    _put(cc, f"{base}/versions/v001.html", html)
+    _put(cc, f"{base}/articles/x-card.png", b"PNG-card")
+    _put(cc, f"{base}/toons/shot.jpg", b"JPG-shot")
+    _put(cc, f"{base}/renders/final.mp4", b"MP4-render")
+    _put(cc, f"{base}/project.json", b'{"title":"Markers","current":1}')
+    run = _run("markers")
+    got = media.restore_script_media(store, SID, vid, run, enabled=True)
+    assert got["ok"] and got["errors"] == 0, got
+    root = run / "explainer" / pid
+    for folder in ("versions", "articles", "toons", "renders"):
+        assert root.joinpath(folder).is_dir(), folder
+        assert not root.joinpath(folder).is_file(), folder
+    assert root.joinpath("versions/v001.html").read_bytes() == html
+    assert root.joinpath("articles/x-card.png").read_bytes() == b"PNG-card"
+    assert root.joinpath("toons/shot.jpg").read_bytes() == b"JPG-shot"
+    assert root.joinpath("renders/final.mp4").read_bytes() == b"MP4-render"
+    assert json.loads(root.joinpath("project.json").read_text())["current"] == 1
+    for folder in ("versions", "articles", "toons", "renders"):
+        assert f"{base}/{folder}" not in cc.downloaded_names, cc.downloaded_names
+    again = media.restore_script_media(store, SID, vid, run, enabled=True)
+    assert again["downloaded"] == 0 and again["errors"] == 0, again
+    assert again["unchanged"] >= 5, again
+    assert root.joinpath("versions").is_dir()
+    assert root.joinpath("versions/v001.html").read_bytes() == html
+    print("ok    directory placeholders are skipped and the slides download")
+
+
+def check_self_heal() -> None:
+    """A 0-byte ``versions`` file left by the previous sync is replaced."""
+    pid = "20261219_121346_c809"
+    cc = FakeContainer()
+    store = media.ContainerBlobStore(cc)
+    vid = "v-selfheal1"
+    prefix = media.version_prefix(SID, vid)
+    base = f"{prefix}/explainer/{pid}"
+    html = b"<section>healed slide</section>"
+    _put(cc, f"{base}/versions", b"")
+    _put(cc, f"{base}/articles", b"")
+    _put(cc, f"{base}/toons", b"")
+    _put(cc, f"{base}/renders", b"")
+    _put(cc, f"{base}/versions/v001.html", html)
+    _put(cc, f"{base}/articles/x-card.png", b"PNG")
+    _put(cc, f"{base}/toons/shot.jpg", b"JPG")
+    _put(cc, f"{base}/renders/review.mp4", b"MP4")
+    _put(cc, f"{base}/project.json", b'{"title":"Heal","current":1}')
+    run = _run("heal")
+    project = run / "explainer" / pid
+    project.mkdir(parents=True)
+    for folder in ("versions", "articles", "toons", "renders"):
+        (project / folder).write_bytes(b"")
+        assert (project / folder).is_file()
+    got = media.restore_script_media(store, SID, vid, run, enabled=True)
+    assert got["ok"] and got["errors"] == 0, got
+    for folder in ("versions", "articles", "toons", "renders"):
+        assert (project / folder).is_dir(), folder
+    assert (project / "versions" / "v001.html").read_bytes() == html
+    assert (project / "articles" / "x-card.png").read_bytes() == b"PNG"
+    assert (project / "toons" / "shot.jpg").read_bytes() == b"JPG"
+    assert (project / "renders" / "review.mp4").read_bytes() == b"MP4"
+    print("ok    a leftover versions file is replaced by the folder and the slides")
+
+
+def check_voiceover_full_text() -> None:
+    """voiceover/full.txt becomes <stem>.txt for MP3s that have none."""
+    cc = FakeContainer()
+    store = media.ContainerBlobStore(cc)
+    vid = "v-fulltxt01"
+    prefix = media.version_prefix(SID, vid)
+    narration = b"Host: the weekly narration."
+    own = b"Host: this one already has its own script."
+    _put(cc, f"{prefix}/voiceover/Weekly_episode.mp3", b"ID3weekly")
+    _put(cc, f"{prefix}/voiceover/Second_episode.mp3", b"ID3second")
+    _put(cc, f"{prefix}/voiceover/Keep_episode.mp3", b"ID3keep")
+    _put(cc, f"{prefix}/voiceover/Keep_episode.txt", own)
+    _put(cc, f"{prefix}/voiceover/full.txt", narration)
+    run = _run("fulltxt")
+    got = media.restore_script_media(store, SID, vid, run, enabled=True)
+    assert got["ok"] and got["errors"] == 0, got
+    voice = run / "voiceover"
+    assert (voice / "full.txt").read_bytes() == narration
+    assert (voice / "Weekly_episode.txt").read_bytes() == narration
+    assert (voice / "Second_episode.txt").read_bytes() == narration
+    assert (voice / "Keep_episode.txt").read_bytes() == own
+    again = media.restore_script_media(store, SID, vid, run, enabled=True)
+    assert again["downloaded"] == 0, again
+    assert (voice / "Keep_episode.txt").read_bytes() == own
+    assert (voice / "Weekly_episode.txt").read_bytes() == narration
+    print("ok    voiceover/full.txt is copied beside MP3s that have no text file")
+
+
+def check_archives_and_parallel() -> None:
+    """Archives are never stored, and the files that are needed download together."""
+    cc = FakeContainer()
+    store = media.ContainerBlobStore(cc)
+    run = _run("parallel")
+    project = run / "explainer" / PID
+    (project / "versions").mkdir(parents=True)
+    for i in range(4):
+        (project / f"part{i}.json").write_bytes(f"body-{i}".encode())
+    (project / "explainer_project.tgz").write_bytes(b"do-not-upload-tgz")
+    (project / "snap.tar.gz").write_bytes(b"do-not-upload-tar")
+    saved = media.persist_script_media(store, SID, VID, run, enabled=True, script_title=TITLE)
+    assert saved["ok"] and saved["errors"] == 0, saved
+    assert saved["uploaded"] == 4, saved
+    assert not any(name.endswith(".tgz") or name.endswith(".tar.gz") for name in cc.blobs), list(cc.blobs)
+    prefix = media.version_prefix(SID, VID)
+    base = f"{prefix}/explainer/{PID}"
+    _put(cc, f"{base}/explainer_project.tgz", b"pipeline-archive-tgz")
+    _put(cc, f"{base}/bundle.tar.gz", b"pipeline-archive-tar")
+    _wipe_media(run)
+    cc.download_delay = 0.15
+    cc.max_in_flight = 0
+    cc.downloaded_names.clear()
+    got = media.restore_script_media(store, SID, VID, run, enabled=True)
+    assert got["ok"] and got["errors"] == 0, got
+    assert got["downloaded"] == 4, got
+    root = run / "explainer" / PID
+    for i in range(4):
+        assert (root / f"part{i}.json").read_bytes() == f"body-{i}".encode()
+    assert not (root / "explainer_project.tgz").exists()
+    assert not (root / "bundle.tar.gz").exists()
+    assert not (root / "snap.tar.gz").exists()
+    assert not any(name.endswith(".tgz") or name.endswith(".tar.gz") for name in cc.downloaded_names), cc.downloaded_names
+    assert cc.max_in_flight > 1, cc.max_in_flight
+    assert cc.max_in_flight <= media._DOWNLOAD_WORKERS, cc.max_in_flight
+    cc.download_delay = 0.0
+    cc.downloaded_names.clear()
+    again = media.restore_script_media(store, SID, VID, run, enabled=True)
+    assert again["downloaded"] == 0 and again["errors"] == 0, again
+    assert again["unchanged"] >= 4, again
+    assert not any(name.endswith(".tgz") or name.endswith(".tar.gz")
+                   or "/explainer/" in name or "/voiceover/" in name
+                   for name in cc.downloaded_names), cc.downloaded_names
+    print("ok    archives are skipped and needed files download together")
+
+
+def check_voiceover_text_fallback() -> None:
+    """Fix a section stays enabled when only voiceover/full.txt is on disk."""
+    import web_gui  # noqa: PLC0415
+
+    out = _TMP / "out"
+    _wipe_media(out)
+    voice = out / "voiceover"
+    voice.mkdir(parents=True)
+    mp3 = voice / "Weekly_elevenlabs_Roz_20261219_121346.mp3"
+    mp3.write_bytes(b"ID3weekly")
+    (voice / "full.txt").write_text("Host: weekly narration.", encoding="utf-8")
+    assert not mp3.with_suffix(".txt").exists()
+    web_gui.SCRIPT_ARTIFACTS_BLOB_CONTAINER = ""
+    client = web_gui.app.test_client()
+    query = ("/api/elevenlabs/fix/files?title=" + TITLE.replace(" ", "%20")
+             + f"&script_id={SID}&version_id={VID}")
+    body = client.get(query).get_json()
+    assert body["success"], body
+    match = [item for item in body["files"] if item["name"] == mp3.name]
+    assert match and match[0]["has_text"], body
+    try:
+        web_gui._eleven_fix_words(TITLE, mp3, "")
+    except RuntimeError as exc:
+        assert "API key" in str(exc), exc
+    else:
+        raise AssertionError("the text was found, so the missing key should be what stops it")
+    (voice / "full.txt").unlink()
+    grey = client.get(query).get_json()
+    match = [item for item in grey["files"] if item["name"] == mp3.name]
+    assert match and not match[0]["has_text"], grey
+    try:
+        web_gui._eleven_fix_words(TITLE, mp3, "")
+    except RuntimeError as exc:
+        assert mp3.with_suffix(".txt").name in str(exc), exc
+    else:
+        raise AssertionError("missing narration text should be reported")
+    web_gui.SCRIPT_ARTIFACTS_BLOB_CONTAINER = "script-artifacts"
+    print("ok    Fix a section uses voiceover/full.txt when the MP3 has no text file")
+
+
 def check_copies_match() -> None:
     container = ROOT / "scriptcraft-app-v3-container"
     for rel in ("script_media_cloud.py", "web_gui.py", "explainer_video.py", "templates/index.html"):
@@ -353,6 +566,11 @@ def check_copies_match() -> None:
 
 if __name__ == "__main__":
     check_module()
+    check_directory_placeholders()
+    check_self_heal()
+    check_voiceover_full_text()
+    check_archives_and_parallel()
     check_web_app()
+    check_voiceover_text_fallback()
     check_copies_match()
     print("\nAll cloud voiceover/explainer checks passed.")

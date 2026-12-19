@@ -11342,6 +11342,28 @@ def _eleven_fix_projects(title: str, mp3: Path) -> list:
     return out
 
 
+def _voiceover_text_path(mp3: Path) -> Optional[Path]:
+    """Narration text for this MP3.
+
+    ElevenLabs writes ``<stem>.txt`` beside the audio. The weekly pipeline
+    stores one ``voiceover/full.txt`` for the folder. Either file is enough
+    for Fix a section. A per-file script wins over the shared one.
+    """
+    side = mp3.with_suffix(".txt")
+    if side.is_file() and side.stat().st_size > 0:
+        return side
+    full = mp3.parent / "full.txt"
+    try:
+        same = full.resolve() == side.resolve()
+    except OSError:
+        same = False
+    if not same and full.is_file() and full.stat().st_size > 0:
+        return full
+    if side.is_file():
+        return side
+    return None
+
+
 def _eleven_fix_words(title: str, mp3: Path, key: str) -> "tuple[list, str]":
     """Every word's time in the MP3: cached next to it, else from an Explainer
     made from it (timed against this file), else ElevenLabs forced alignment
@@ -11363,9 +11385,10 @@ def _eleven_fix_words(title: str, mp3: Path, key: str) -> "tuple[list, str]":
                 source = "explainer"
                 break
     if not words:
-        txt = mp3.with_suffix(".txt")
-        if not txt.is_file():
-            raise RuntimeError(f"{txt.name} (the text this MP3 was read from) is missing, so its words cannot be timed.")
+        txt = _voiceover_text_path(mp3)
+        if txt is None:
+            missing = mp3.with_suffix(".txt").name
+            raise RuntimeError(f"{missing} (the text this MP3 was read from) is missing, so its words cannot be timed.")
         if not key:
             raise RuntimeError("Add your ElevenLabs API key in 🔑 API Keys first (it times the words).")
         words, _ = _xv.align_words(mp3, txt.read_text(encoding="utf-8"), key)
@@ -11579,7 +11602,7 @@ def elevenlabs_fix_files():
     files = _voiceover_files(title)
     for f in files:
         mp3 = _voiceover_dir(title) / f["name"]
-        f["has_text"] = mp3.with_suffix(".txt").is_file()
+        f["has_text"] = _voiceover_text_path(mp3) is not None
         f["fixes"] = len(_eleven_fix_history(mp3))
         f["cleaned"] = bool(_eleven_revoice_entry(mp3))
     return jsonify({"success": True, "files": files})
@@ -13601,8 +13624,8 @@ def explainer_start():
         return jsonify({"success": False, "needs_key": True,
                         "error": "Add your Anthropic API key in 🔑 API Keys first."}), 400
     audio = _voiceover_dir(title) / voiceover
-    sidecar = audio.with_suffix(".txt")
-    if sidecar.is_file():
+    sidecar = _voiceover_text_path(audio)
+    if sidecar is not None:
         spoken, source = sidecar.read_text(encoding="utf-8"), "the exact text this MP3 was read from"
     elif (data.get("text") or "").strip():
         spoken, source = data["text"].strip(), "the HeyGen script on the page"

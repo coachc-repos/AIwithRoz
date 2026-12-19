@@ -13,10 +13,24 @@ can put them back on disk:
 uploaded under those prefixes are restored even when the manifest entry is
 only a filename, a blob path, or a project id.
 
-Temporary render folders (``xv-render-*``) and ``*.part`` / ``*.tmp`` files
-are not uploaded or downloaded. A file already on disk with the same size,
-and not older than the blob, is left in place. Blob errors are retried a
-few times and then reported; they never raise to the caller.
+Temporary render folders (``xv-render-*``), ``*.part`` / ``*.tmp`` files,
+and archive snapshots (``*.tgz`` and ``*.tar.gz``, including
+``explainer_project.tgz``) are not uploaded or downloaded.
+
+Azure Data Lake directory markers are 0-byte blobs that do not end in ``/``
+(``versions``, ``articles``, ``toons``, ``renders``). Those are not
+downloaded. If an older sync left one on disk as a regular file, the next
+download of a file inside that folder removes the file and creates the
+directory.
+
+Downloads of the files that are actually needed run a few at a time. A file
+already on disk with the same size, and not older than the blob, is left in
+place. Blob errors are retried a few times and then reported; they never
+raise to the caller.
+
+The weekly pipeline stores narration once as ``voiceover/full.txt``. After
+a restore, each MP3 that has no ``<stem>.txt`` gets a copy, so ElevenLabs
+Fix a section can time the words.
 """
 from __future__ import annotations
 
@@ -24,7 +38,9 @@ import json
 import logging
 import os
 import re
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Optional
 
@@ -34,6 +50,8 @@ PROJECT_ID_RE = re.compile(r"^\d{8}_\d{6}_[0-9a-f]{4}$")
 _ID_SAFE = re.compile(r"[^A-Za-z0-9._\-]")
 _RETRY_ATTEMPTS = 3
 _RETRY_SLEEP = 0.2
+_DOWNLOAD_WORKERS = 8
+_DEST_PREP_LOCK = threading.Lock()
 
 _CONTENT_TYPES = {
     ".mp3": "audio/mpeg",
@@ -111,10 +129,17 @@ def _is_transient_dir(name: str) -> bool:
             or name.startswith("xv-render-") or name.startswith("."))
 
 
+def _is_archive_name(name: str) -> bool:
+    """Project snapshots. ``explainer_project.tgz`` is never extracted."""
+    lower = (name or "").lower()
+    return lower.endswith(".tgz") or lower.endswith(".tar.gz")
+
+
 def _is_transient_file(name: str) -> bool:
     lower = (name or "").lower()
     return (not lower or lower.startswith(".")
             or lower.endswith((".tmp", ".part", ".partial"))
+            or _is_archive_name(lower)
             or ".part." in lower or lower.endswith(".tmp.mp3"))
 
 
@@ -158,6 +183,129 @@ def _rel_parts(rel: str) -> Optional[list]:
     if any(_is_transient_dir(p) for p in parts[:-1]) or _is_transient_file(parts[-1]):
         return None
     return parts
+
+
+def _ancestor_names(blobs: list[dict]) -> set[str]:
+    """Every parent path of a listed blob.
+
+    A hierarchical-namespace directory marker is its own blob, usually with
+    no trailing slash (``.../explainer/<id>/versions``). It is a parent of
+    the real files underneath it.
+    """
+    ancestors: set[str] = set()
+    for blob in blobs:
+        name = str(blob.get("name") or "").strip().rstrip("/")
+        while "/" in name:
+            name = name.rsplit("/", 1)[0]
+            if name:
+                ancestors.add(name)
+    return ancestors
+
+
+def _blob_size(blob: Optional[dict]) -> int:
+    if not blob:
+        return 0
+    try:
+        return int(blob.get("size") or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _is_directory_marker(name: str, blob: Optional[dict], ancestors: set[str]) -> bool:
+    """True for an ADLS directory placeholder, not a file we should write.
+
+    Markers show up as 0-byte blobs named like a folder (``versions``,
+    ``articles``, ``toons``, ``renders``) and as any blob that is a parent
+    of another blob. Writing one as a regular file makes the nested
+    download fail.
+    """
+    bare = (name or "").strip().rstrip("/")
+    if not bare or (name or "").endswith("/"):
+        return True
+    if bare in ancestors or name in ancestors:
+        return True
+    meta = (blob or {}).get("metadata") or {}
+    if str(meta.get("hdi_isfolder") or meta.get("is_directory") or "").lower() in {"true", "1", "yes"}:
+        return True
+    # A 0-byte blob with no file extension is a folder placeholder even
+    # when this listing did not include the files inside it.
+    if blob is not None and _blob_size(blob) == 0 and not Path(bare).suffix:
+        return True
+    return False
+
+
+def _skip_restore_blob(name: str, blob: Optional[dict], ancestors: set[str]) -> bool:
+    leaf = (name or "").rstrip("/").rsplit("/", 1)[-1]
+    if _is_transient_file(leaf) or _is_archive_name(name):
+        return True
+    return _is_directory_marker(name, blob, ancestors)
+
+
+def _remove_blocking_files(dest: Path) -> None:
+    """Remove regular files that occupy a parent of ``dest``.
+
+    An older sync saved a directory marker as a 0-byte file named
+    ``versions``. ``versions/v001.html`` cannot be written until that file
+    is gone and ``versions`` is a directory. The next open heals it.
+    """
+    blocked = []
+    cursor = dest.parent
+    for _ in range(64):
+        if cursor.is_symlink() and cursor.is_dir():
+            break
+        if cursor.is_symlink() or cursor.is_file():
+            blocked.append(cursor)
+        elif cursor.exists():
+            break
+        parent = cursor.parent
+        if parent == cursor:
+            break
+        cursor = parent
+    for path in blocked:
+        try:
+            if path.is_symlink() or (path.exists() and not path.is_dir()):
+                path.unlink()
+                logger.info("removed a file that was blocking a media folder: %s", path)
+        except OSError as exc:
+            logger.warning("could not remove blocking file %s: %s", path, exc)
+
+
+def _mirror_voiceover_script(run_dir: Path) -> int:
+    """Copy ``voiceover/full.txt`` onto MP3s that have no ``<stem>.txt``.
+
+    The weekly pipeline uploads one narration file for the folder. Fix a
+    section looks beside each MP3. Existing per-file text is left alone.
+    """
+    voice = Path(run_dir) / "voiceover"
+    full = voice / "full.txt"
+    if not full.is_file():
+        return 0
+    try:
+        payload = full.read_bytes()
+    except OSError as exc:
+        logger.warning("could not read voiceover/full.txt: %s", exc)
+        return 0
+    if not payload:
+        return 0
+    written = 0
+    try:
+        mp3s = sorted(voice.glob("*.mp3"))
+    except OSError:
+        return 0
+    for mp3 in mp3s:
+        if not mp3.is_file():
+            continue
+        side = mp3.with_suffix(".txt")
+        try:
+            if side.resolve() == full.resolve():
+                continue
+            if side.is_file() and side.stat().st_size > 0:
+                continue
+            side.write_bytes(payload)
+            written += 1
+        except OSError as exc:
+            logger.warning("could not copy voiceover text for %s: %s", mp3.name, exc)
+    return written
 
 
 def _walk_files(root: Path):
@@ -336,10 +484,13 @@ def _refs(value, prefix: str, kind: str) -> list[str]:
 def _media_fields(prefix: str, blobs: list[dict]) -> dict:
     voice_root = prefix + "/voiceover/"
     explainer_root = prefix + "/explainer/"
+    ancestors = _ancestor_names(blobs)
     voiceovers = []
     projects: dict[str, dict] = {}
     for blob in blobs:
         name = str(blob.get("name") or "")
+        if _skip_restore_blob(name, blob, ancestors):
+            continue
         if name.startswith(voice_root):
             rel = name[len(voice_root):]
             if not _rel_parts(f"voiceover/{rel}"):
@@ -434,7 +585,12 @@ class ContainerBlobStore:
 
     def download(self, name: str, dest: Path) -> None:
         def pull():
-            dest.parent.mkdir(parents=True, exist_ok=True)
+            # A leftover 0-byte ``versions`` file (or any parent that is a
+            # file) makes mkdir raise FileExistsError and open() raise
+            # NotADirectoryError. Remove it before creating the folder.
+            with _DEST_PREP_LOCK:
+                _remove_blocking_files(dest)
+                dest.parent.mkdir(parents=True, exist_ok=True)
             tmp = dest.with_name(dest.name + ".part")
             try:
                 downloader = self._cc.download_blob(name)
@@ -501,21 +657,27 @@ def _media_names(prefix: str, blobs: list[dict], manifest: Optional[dict]) -> li
     names = []
     voice_root = prefix + "/voiceover/"
     explainer_root = prefix + "/explainer/"
+    ancestors = _ancestor_names(blobs)
+    by_name = _blobs_by_name(blobs)
     for blob in blobs:
         name = str(blob.get("name") or "")
-        if name.startswith(voice_root) or name.startswith(explainer_root):
-            rel = name[len(prefix) + 1:]
-            parts = _rel_parts(rel)
-            if not parts:
-                continue
-            if parts[0] == "explainer" and (len(parts) < 3 or not PROJECT_ID_RE.match(parts[1])):
-                continue
-            names.append(name)
+        if not (name.startswith(voice_root) or name.startswith(explainer_root)):
+            continue
+        if _skip_restore_blob(name, blob, ancestors):
+            continue
+        rel = name[len(prefix) + 1:]
+        parts = _rel_parts(rel)
+        if not parts:
+            continue
+        if parts[0] == "explainer" and (len(parts) < 3 or not PROJECT_ID_RE.match(parts[1])):
+            continue
+        names.append(name)
     known = set(names)
     for name in referenced_blob_names(manifest, prefix):
-        if name not in known:
-            names.append(name)
-            known.add(name)
+        if name in known or _skip_restore_blob(name, by_name.get(name), ancestors):
+            continue
+        names.append(name)
+        known.add(name)
     return names
 
 
@@ -603,7 +765,8 @@ def restore_script_media(store, script_id: str, version_id: str, run_dir: Path, 
     Recognizes blobs under the version's ``voiceover/`` and
     ``explainer/<project_id>/`` prefixes and the manifest references
     (``voiceover`` / ``voiceovers``, ``explainer`` / ``explainers``).
-    Never raises.
+    Directory markers and archive snapshots are skipped. Needed files
+    download a few at a time. Never raises.
     """
     script_id, version_id = (script_id or "").strip(), (version_id or "").strip()
     if not enabled or store is None:
@@ -621,13 +784,15 @@ def restore_script_media(store, script_id: str, version_id: str, run_dir: Path, 
             logger.warning("cloud media list failed for %s: %s", prefix, exc)
             return _result(ok=False, errors=1)
         remote = _blobs_by_name(blobs)
+        ancestors = _ancestor_names(blobs)
         manifest, _corrupt = _read_manifest(store, manifest_name)
         names = _media_names(prefix, blobs, manifest if isinstance(manifest, dict) else None)
         downloaded = unchanged = errors = 0
+        pending = []
         for name in names:
             rel = name[len(prefix) + 1:] if name.startswith(prefix + "/") else ""
             parts = _rel_parts(rel)
-            if not parts:
+            if not parts or _skip_restore_blob(name, remote.get(name), ancestors):
                 continue
             dest = run_dir.joinpath(*parts)
             try:
@@ -636,19 +801,41 @@ def restore_script_media(store, script_id: str, version_id: str, run_dir: Path, 
                 errors += 1
                 continue
             blob = remote.get(name)
-            size = int(blob.get("size") or 0) if blob else 0
+            size = _blob_size(blob) if blob else 0
             remote_m = _remote_mtime(blob) if blob else None
+            # Same size and not older than the blob: keep the local file.
+            # A directory marker is already excluded, so this never treats
+            # the leftover 0-byte ``versions`` file as the slides.
             if size and _skip_download(dest, size, remote_m):
                 unchanged += 1
                 continue
-            try:
-                store.download(name, dest)
-                if remote_m:
+            pending.append((name, dest, remote_m))
+
+        def _pull(item):
+            name, dest, remote_m = item
+            store.download(name, dest)
+            if remote_m:
+                try:
                     os.utime(dest, (remote_m, remote_m))
-                downloaded += 1
-            except Exception as exc:  # noqa: BLE001
-                errors += 1
-                logger.warning("cloud media download failed for %s: %s", name, exc)
+                except OSError as exc:
+                    logger.warning("could not set mtime on %s: %s", dest, exc)
+
+        if pending:
+            workers = max(1, min(_DOWNLOAD_WORKERS, len(pending)))
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                futures = {pool.submit(_pull, item): item[0] for item in pending}
+                for fut in as_completed(futures):
+                    name = futures[fut]
+                    try:
+                        fut.result()
+                    except Exception as exc:  # noqa: BLE001
+                        errors += 1
+                        logger.warning("cloud media download failed for %s: %s", name, exc)
+                    else:
+                        downloaded += 1
+        copied = _mirror_voiceover_script(run_dir)
+        if copied:
+            logger.info("copied voiceover/full.txt onto %s voiceover(s) with no text file", copied)
         voice_n, project_n, file_n = _count(list(remote.values()), prefix)
         # Citations that were not in the first list still count once they land.
         if downloaded:
