@@ -2316,6 +2316,7 @@
                     S.file = null;
                     await _svFind();
                     _svSay('✅ A new voiceover is ready. Press 🔊 Listen.', '#1a7f37');
+                    if (typeof scriptMediaRefresh === 'function') scriptMediaRefresh();
                 } catch (e) { _svSay('❌ ' + _readerEsc(e.message || e), '#cf222e'); }
                 finally { S.busy = false; _svBars(); }
             }
@@ -5132,6 +5133,7 @@
                 <div id="elProgress" style="display:none; height:6px; background:#1e293b; border-radius:3px; margin-top:12px; overflow:hidden;"><div id="elProgressFill" style="height:100%; width:0; background:linear-gradient(90deg, #8b5cf6, #0ea5e9); transition:width 0.4s;"></div></div>
                 <div id="elStatus" style="margin-top:8px; font-size:0.82em; color:#94a3b8; min-height:1.1em;"></div>
                 <div id="elResult"></div>
+                <div id="elSaved"></div>
                 <details id="elFixWrap" ontoggle="if (this.open) elFixOpen()" style="margin-top:16px; border-top:1px solid #1e293b; padding-top:12px;">
                     <summary style="cursor:pointer; color:#e2e8f0; font-size:0.9em; font-weight:600;">✂️ Fix a section <span style="color:#64748b; font-weight:normal;">(re-read sentences that sound echoey or off)</span></summary>
                     <p style="margin:8px 0; color:#94a3b8; font-size:0.8em; line-height:1.5;">Play a saved voiceover and pick the sentences that sound wrong (click one, Shift-click to add more). ElevenLabs reads only those again, with the voice settings above, and the new reading takes the old one's place at the same length, so the Explainer's slides stay in sync. Compare before and after, then keep it or try again. Each fix can be undone.</p>
@@ -11869,11 +11871,12 @@ Thank you for watching!`;
                 await displayLoadedScriptResult(text, m.script_title || '');
                 if (typeof addProgressMessage === 'function') {
                     const media = d.media || {};
-                    const restored = (media.downloaded || 0) > 0
-                        ? ' Voiceover and explainer files were restored.' : '';
+                    const restored = media.restoring ? ' Its audio and video are still being copied from the cloud.'
+                        : (media.downloaded || 0) > 0 ? ' Its audio and video were copied back from the cloud.' : '';
                     addProgressMessage('☁️ Loaded "' + (window.currentScriptTitle || 'script') + '" from the cloud'
                         + ((m.brief || '').trim() ? ' (brief restored).' : '.') + restored, 'success');
                 }
+                scriptMediaRefresh();
             } catch (e) {
                 alert('❌ Error loading from cloud: ' + (e.message || e));
             } finally {
@@ -14048,6 +14051,126 @@ Thank you for watching!`;
                 + (ids.version_id ? '&version_id=' + encodeURIComponent(ids.version_id) : '');
         }
 
+        // ---- The audio and video made for the open script ----
+        // User, 2026-12-19: "you need to be able to associate the audio rendered prior and the video to a script
+        // once loaded from cloud - it should travel with the cloud ... there is no way to replay the audio that was
+        // rendered if I restart the web gui. same with video." One list, with a player for every voiceover and
+        // every rendered video of the script: under the script's buttons, and (voiceovers) in the audio dialog.
+        // The server copies the files back from the cloud first and sends up the ones only this computer holds.
+        const _sm = { title: '', data: null, busy: false, timer: null };
+        function _smTitle() {
+            const ta = document.getElementById('scriptInput');
+            const script = (window.currentScript || (ta && ta.value) || '');
+            return window.currentScriptTitle || (typeof _parseScriptTitleFromText === 'function' && _parseScriptTitleFromText(script)) || '';
+        }
+        function _smWhen(t) {
+            if (!t) return '';
+            try { return new Date(t * 1000).toLocaleString('en-US', { timeZone: 'America/Chicago', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); }
+            catch (e) { return ''; }
+        }
+        function _smLen(sec) { sec = Math.max(0, Math.round(sec || 0)); return Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0'); }
+        function _smSize(b) { const mb = (b || 0) / 1048576; return mb >= 1024 ? (mb / 1024).toFixed(1) + ' GB' : mb.toFixed(mb >= 10 ? 0 : 1) + ' MB'; }
+        function _smCloudLine(c) {
+            if (!c) return '';
+            if (!c.enabled) return 'Cloud storage is off: these files are on this computer only.';
+            if (!c.linked) return 'This script has no cloud copy yet, so these files are on this computer only. Save the script to the cloud and they go with it.';
+            if (c.restoring) return '⏳ Copying this script\'s audio and video from the cloud… The list fills in as the files arrive.';
+            if (c.errors) return '⚠️ Some files could not be copied from the cloud. Open the script again to retry.';
+            return '☁️ Kept in the cloud with this script.';
+        }
+        function _smAudioRows(d, idp) {
+            return (d.voiceovers || []).map((f, i) => {
+                const url = escapeHtml(f.url);
+                return '<div style="padding:8px 0; border-top:1px solid #1e293b;">'
+                    + '<div style="font-size:0.85em; color:#e2e8f0; font-weight:600;">🎙️ Voiceover' + (i === 0 ? ' <span style="color:#34d399; font-weight:normal;">(newest)</span>' : '')
+                    + ' <span style="color:#94a3b8; font-weight:normal;">' + _smLen(f.seconds) + ' · ' + _smSize(f.size) + ' · ' + _smWhen(f.modified) + '</span></div>'
+                    + '<div style="font-size:0.72em; color:#64748b; word-break:break-all; margin:2px 0 6px 0;">' + escapeHtml(f.name) + '</div>'
+                    + '<div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">'
+                    + '<audio controls preload="none" src="' + url + '" style="flex:1; min-width:220px; height:34px;"></audio>'
+                    + '<a href="' + url + '&download=1" style="padding:6px 10px; background:#334155; color:#e2e8f0; border-radius:4px; text-decoration:none; font-size:0.78em; font-weight:600; white-space:nowrap;">⬇️ Download</a>'
+                    + '</div></div>';
+            }).join('');
+        }
+        function _smVideoRows(d, idp) {
+            return (d.videos || []).map((v, i) => {
+                const url = escapeHtml(v.url), vid = idp + 'Vid' + i;
+                return '<div style="padding:8px 0; border-top:1px solid #1e293b;">'
+                    + '<div style="font-size:0.85em; color:#e2e8f0; font-weight:600;">🎬 ' + escapeHtml(v.label || 'Video') + (v.version ? ' · v' + v.version : '')
+                    + ' <span style="color:#94a3b8; font-weight:normal;">' + (v.seconds ? _smLen(v.seconds) + ' · ' : '') + _smSize(v.size) + ' · ' + _smWhen(v.created) + '</span></div>'
+                    + '<div style="font-size:0.72em; color:#64748b; word-break:break-all; margin:2px 0 6px 0;">' + escapeHtml(v.name) + '</div>'
+                    + '<div style="display:flex; gap:8px; flex-wrap:wrap;">'
+                    + (v.playable ? '<button type="button" data-vid="' + vid + '" data-url="' + url + '" onclick="scriptMediaPlay(this)" style="padding:6px 10px; background:#0ea5e9; color:white; border:none; border-radius:4px; cursor:pointer; font-size:0.78em; font-weight:600;">▶ Play</button>' : '')
+                    + '<a href="' + url + '&download=1" style="padding:6px 10px; background:#334155; color:#e2e8f0; border-radius:4px; text-decoration:none; font-size:0.78em; font-weight:600;">⬇️ Download</a></div>'
+                    + (v.playable ? '<video id="' + vid + '" controls preload="none" style="display:none; width:100%; max-width:720px; margin-top:8px; background:#000; border-radius:4px;"></video>' : '')
+                    + '</div>';
+            }).join('');
+        }
+        function scriptMediaPlay(btn) {
+            const v = document.getElementById(btn.dataset.vid);
+            if (!v) return;
+            const show = v.style.display === 'none';
+            v.style.display = show ? 'block' : 'none';
+            if (show) { if (!v.getAttribute('src')) { v.preload = 'metadata'; v.src = btn.dataset.url; v.load(); } v.play().catch(() => {}); btn.textContent = '⏹ Hide'; }
+            else { v.pause(); btn.textContent = '▶ Play'; }
+        }
+        // A player that is playing is never redrawn under the listener.
+        function _smPlaying(el) { return !!el && Array.from(el.querySelectorAll('audio, video')).some(m => !m.paused && !m.ended); }
+        function _smDraw() {
+            const d = _sm.data || { voiceovers: [], videos: [], cloud: null };
+            const nA = (d.voiceovers || []).length, nV = (d.videos || []).length;
+            const cloud = _smCloudLine(d.cloud), wait = d.cloud && d.cloud.restoring;
+            const sig = JSON.stringify([_sm.title, d.voiceovers, d.videos, cloud]);
+            // Under the script's buttons.
+            const h = document.querySelector('#mainScriptTab h3');
+            let box = document.getElementById('scriptMediaBox');
+            if (h && !box) {
+                box = document.createElement('details');
+                box.id = 'scriptMediaBox';
+                box.open = true;
+                box.style.cssText = 'margin:0 0 12px 0; padding:8px 12px; background:#0f172a; border:1px solid #334155; border-radius:8px;';
+                (document.getElementById('scriptVoiceBar') || h).insertAdjacentElement('afterend', box);
+            }
+            if (box && !(box.dataset.sig === sig) && !_smPlaying(box)) {
+                box.dataset.sig = sig;
+                box.style.display = (nA || nV || wait) ? 'block' : 'none';
+                box.innerHTML = '<summary style="cursor:pointer; color:#e2e8f0; font-size:0.9em; font-weight:600;">🎧 Audio and video made for this script'
+                    + ' <span style="color:#94a3b8; font-weight:normal;">(' + nA + (nA === 1 ? ' voiceover, ' : ' voiceovers, ') + nV + (nV === 1 ? ' video' : ' videos') + ')</span></summary>'
+                    + '<div style="margin-top:8px;">' + _smVideoRows(d, 'sm') + _smAudioRows(d, 'sm') + '</div>'
+                    + '<div style="font-size:0.78em; color:#94a3b8; padding-top:8px; border-top:1px solid #1e293b;">' + cloud + '</div>';
+            }
+            // In the audio dialog: the saved voiceovers, each with a player.
+            const el = document.getElementById('elSaved');
+            if (el && !(el.dataset.sig === sig) && !_smPlaying(el)) {
+                el.dataset.sig = sig;
+                el.innerHTML = (nA || wait) ? '<div style="margin-top:16px; border-top:1px solid #1e293b; padding-top:12px;">'
+                    + '<div style="color:#e2e8f0; font-size:0.9em; font-weight:600; margin-bottom:2px;">🎧 Saved voiceovers for this script <span style="color:#64748b; font-weight:normal;">(' + nA + ')</span></div>'
+                    + _smAudioRows(d, 'el') + '<div style="font-size:0.78em; color:#94a3b8; padding-top:8px; border-top:1px solid #1e293b;">' + cloud + '</div></div>' : '';
+            }
+        }
+        async function scriptMediaRefresh() {
+            const title = _smTitle();
+            if (!title) { _sm.title = ''; _sm.data = null; _smDraw(); return; }
+            if (_sm.busy) return;
+            if (title !== _sm.title) { _sm.title = title; _sm.data = null; _smDraw(); }
+            _sm.busy = true;
+            try {
+                const d = await (await fetch('/api/script-media?title=' + encodeURIComponent(title) + _scriptCloudQuery())).json();
+                if (d.success && title === _smTitle()) { _sm.data = d; _smDraw(); }
+                clearTimeout(_sm.timer);
+                if (d.success && d.cloud && d.cloud.restoring) _sm.timer = setTimeout(scriptMediaRefresh, 5000);
+            } catch (e) { /* the list stays as it was */ }
+            finally { _sm.busy = false; }
+        }
+        // The script view is rebuilt by many paths (a new script, a refine, a load): when it shows a script whose
+        // list is not on the page yet, fetch it.
+        setInterval(() => {
+            const title = _smTitle();
+            if (!title || !document.querySelector('#mainScriptTab h3')) return;
+            if (title !== _sm.title || !document.getElementById('scriptMediaBox')) {
+                if (title === _sm.title && _sm.data) _smDraw(); else scriptMediaRefresh();
+            }
+        }, 3000);
+
         async function openElevenLabsModal() {
             const modal = document.getElementById('elevenLabsModal');
             if (!modal) return;
@@ -14073,6 +14196,7 @@ Thank you for watching!`;
             info.style.color = '#94a3b8';
             info.textContent = 'Reading the HeyGen script…';
             elFixOpen();
+            scriptMediaRefresh();
             sel.innerHTML = '<option value="">Loading voices…</option>';
             const post = { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(src.body) };
             const [prep, v] = await Promise.all([
@@ -14391,6 +14515,7 @@ Thank you for watching!`;
                 _elLog('✅ ElevenLabs audio saved in ' + secs() + 's (~' + len + ', ' + mb + ' MB): ' + (s.path || ''), 'success');
                 _elJobEnded(true, '✅ Audio saved (~' + len + '): ' + (s.path || ''));
                 if (document.getElementById('elFixWrap').open) elFixOpen();
+                scriptMediaRefresh();
             }, 2000);
         }
 
@@ -14869,6 +14994,7 @@ Thank you for watching!`;
         }
 
         function closeExplainerModal() {
+            if (typeof scriptMediaRefresh === 'function') setTimeout(scriptMediaRefresh, 300);   // a video rendered meanwhile joins the script's list
             xvPause();
             xvTestClose();
             document.getElementById('explainerModal').style.display = 'none';

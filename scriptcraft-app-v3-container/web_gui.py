@@ -11836,7 +11836,8 @@ def elevenlabs_fix_audio():
         return jsonify({"success": False, "error": "Audio not found."}), 404
     if not path.is_file():
         return jsonify({"success": False, "error": "Audio not found."}), 404
-    resp = send_file(path, mimetype="audio/mpeg", conditional=True)
+    resp = send_file(path, mimetype="audio/mpeg", conditional=True,
+                     as_attachment=request.args.get("download") == "1", download_name=path.name)
     resp.headers["Cache-Control"] = "no-store"
     return resp
 
@@ -12261,11 +12262,20 @@ def _voiceover_dir(title: str) -> Path:
 
 
 def _voiceover_files(title: str) -> list:
-    """This script's ElevenLabs MP3s, newest first."""
+    """This script's ElevenLabs MP3s, newest first.
+
+    One output folder can be shared by several scripts (a weekly series): an
+    MP3 named after another script that folder holds is that script's, and is
+    left out here (user, 2026-12-19: "associate the audio rendered prior and
+    the video to a script")."""
     folder = _voiceover_dir(title)
     if not folder.is_dir():
         return []
-    files = sorted((p for p in folder.glob("*.mp3") if p.is_file()),
+    try:
+        others = _script_media.other_scripts_voiceovers(folder.parent, title)
+    except Exception:
+        others = set()
+    files = sorted((p for p in folder.glob("*.mp3") if p.is_file() and p.stem not in others),
                    key=lambda p: p.stat().st_mtime, reverse=True)
     return [{"name": p.name, "size": p.stat().st_size,
              "seconds": round(_audio_seconds(p), 2),
@@ -23773,7 +23783,7 @@ def _ids_for_title(title: str, script_id: str = "", version_id: str = "") -> "tu
     if script_id and version_id or not title:
         return script_id, version_id
     try:
-        remembered = _script_media.read_cloud_ids(_get_run_output_dir(title, create=False))
+        remembered = _script_media.read_cloud_ids(_get_run_output_dir(title, create=False), title)
     except Exception:
         return script_id, version_id
     return script_id or remembered[0], version_id or remembered[1]
@@ -23784,13 +23794,15 @@ def _note_script_cloud_ids(title: str, script_id: str, version_id: str) -> None:
         return
     try:
         _script_media.remember_cloud_ids(
-            _get_run_output_dir(title, create=True), script_id, version_id)
+            _get_run_output_dir(title, create=True), script_id, version_id, title)
     except Exception as exc:
         logger.warning("⚠️ could not remember cloud ids: %s", exc)
 
 
 def _script_media_store():
-    return _script_media.ContainerBlobStore(_artifacts_container())
+    # source_url: a file another version of the script already holds is copied
+    # inside the storage account instead of being uploaded again.
+    return _script_media.ContainerBlobStore(_artifacts_container(), source_url=_artifacts_sas_url)
 
 
 def _persist_script_media(title: str, script_id: str, version_id: str, run_dir=None) -> dict:
@@ -23823,8 +23835,23 @@ def _persist_script_media(title: str, script_id: str, version_id: str, run_dir=N
     return summary
 
 
-def _restore_script_media(title: str, script_id: str, version_id: str) -> dict:
-    """Download voiceovers and explainer projects that are missing locally."""
+_MEDIA_RESTORES: dict = {}
+
+
+def _restore_wait_default() -> float:
+    try:
+        return max(0.0, float(os.environ.get("SCRIPT_MEDIA_RESTORE_WAIT", "150") or 150))
+    except (TypeError, ValueError):
+        return 150.0
+
+
+def _restore_script_media(title: str, script_id: str, version_id: str,
+                          wait: "Optional[float]" = None) -> dict:
+    """Download voiceovers and explainer projects that are missing locally.
+
+    The copy runs as one job per script folder. A caller waits for it up to
+    `wait` seconds (150 by default: the cloud app cuts a request at 240 s),
+    then gets `restoring: True` and the job goes on; asking again joins it."""
     global _MEDIA_CLOUD_DOWN_UNTIL
     if not _artifacts_enabled():
         return dict(_MEDIA_EMPTY, skipped="unconfigured")
@@ -23834,21 +23861,44 @@ def _restore_script_media(title: str, script_id: str, version_id: str) -> dict:
     if time.time() < _MEDIA_CLOUD_DOWN_UNTIL:
         return dict(_MEDIA_EMPTY, skipped="backoff")
     try:
-        summary = _script_media.restore_script_media(
-            _script_media_store(), script_id, version_id,
-            _get_run_output_dir(title, create=True), enabled=True)
+        run_dir = _get_run_output_dir(title, create=True)
     except Exception as exc:
-        _MEDIA_CLOUD_DOWN_UNTIL = time.time() + 60
         logger.warning("⚠️ voiceover/explainer cloud restore failed: %s", exc)
         return dict(_MEDIA_EMPTY, ok=False, errors=1)
-    if summary.get("errors") and not summary.get("downloaded") and not summary.get("unchanged"):
-        _MEDIA_CLOUD_DOWN_UNTIL = time.time() + 30
-    else:
-        _MEDIA_CLOUD_DOWN_UNTIL = 0.0
-    if summary.get("downloaded"):
-        logger.info("☁️ Restored voiceover/explainer files for %s (%s downloaded)",
-                    (title or "")[:60], summary.get("downloaded"))
-    return summary
+    key = (script_id, version_id, str(run_dir))
+
+    def work(job):
+        global _MEDIA_CLOUD_DOWN_UNTIL
+        try:
+            summary = _script_media.restore_script_media(
+                _script_media_store(), script_id, version_id, run_dir, enabled=True,
+                script_title=title)
+        except Exception as exc:
+            _MEDIA_CLOUD_DOWN_UNTIL = time.time() + 60
+            logger.warning("⚠️ voiceover/explainer cloud restore failed: %s", exc)
+            job["summary"] = dict(_MEDIA_EMPTY, ok=False, errors=1)
+            return
+        if summary.get("errors") and not summary.get("downloaded") and not summary.get("unchanged"):
+            _MEDIA_CLOUD_DOWN_UNTIL = time.time() + 30
+        else:
+            _MEDIA_CLOUD_DOWN_UNTIL = 0.0
+        if summary.get("downloaded") or summary.get("unpacked"):
+            logger.info("☁️ Restored voiceover/explainer files for %s (%s downloaded, %s unpacked)",
+                        (title or "")[:60], summary.get("downloaded"), summary.get("unpacked"))
+        job["summary"] = summary
+
+    with _MEDIA_UPLOAD_LOCK:
+        job = _MEDIA_RESTORES.get(key)
+        if job is None or not job["thread"].is_alive():
+            job = {"summary": None, "started": time.time()}
+            job["thread"] = _threading.Thread(target=work, args=(job,), daemon=True,
+                                              name="script-media-restore")
+            _MEDIA_RESTORES[key] = job
+            job["thread"].start()
+    job["thread"].join(_restore_wait_default() if wait is None else max(0.0, wait))
+    if job["thread"].is_alive():
+        return dict(_MEDIA_EMPTY, skipped="running", restoring=True)
+    return job["summary"] or dict(_MEDIA_EMPTY, ok=False, errors=1)
 
 
 def _schedule_script_media_upload(title: str, script_id: str, version_id: str, run_dir) -> None:
@@ -23890,7 +23940,7 @@ def _on_explainer_project_saved(project) -> None:
         vid = str(project.data.get("script_version") or project.data.get("version_id") or "").strip()
         run_dir = project.dir.parent.parent
         if not sid or not vid:
-            remembered = _script_media.read_cloud_ids(run_dir)
+            remembered = _script_media.read_cloud_ids(run_dir, title)
             sid = sid or remembered[0]
             vid = vid or remembered[1]
         if title and sid and vid:
@@ -23992,7 +24042,13 @@ def _persist_version_artifacts(script_id: str, version_id: str, result: dict,
             json.dumps(manifest).encode("utf-8"), "application/json")
         # Voiceovers and explainer projects sit beside this manifest. A script
         # with no id never gets here (_safe ids are required by the caller).
-        _persist_script_media(title, script_id, version_id)
+        # In the background: a project with a 4K render is large, and saving
+        # the script must not wait for it.
+        try:
+            _schedule_script_media_upload(title, script_id, version_id,
+                                          _get_run_output_dir(title, create=False))
+        except Exception as exc:
+            logger.warning("⚠️ voiceover/explainer cloud save skipped: %s", exc)
         logger.info(
             f"📦 Persisted version artifacts {sid}/{vid}: "
             f"{len(thumb_entries)} thumbnails, {len(broll_entries)} b-roll images")
@@ -24040,9 +24096,75 @@ def api_script_artifacts_version():
         return jsonify({"success": True, "found": False})
     # Put voiceovers and explainer projects back on disk before the editor
     # opens the ElevenLabs or Explainer dialogs for this script.
+    # The script itself does not wait long for them: the list under the script
+    # (/api/script-media) follows the copy until it is done.
     media = _restore_script_media((data.get("script_title") or "").strip(),
-                                  script_id, version_id)
+                                  script_id, version_id, wait=12)
     return jsonify({"success": True, "found": True, "artifacts": data, "media": media})
+
+
+_SCRIPT_MEDIA_KINDS = {"sample": "Sample clip", "review": "1080p review", "final": "4K final",
+                       "phone": "720p phone copy", "slide": "Slide clip"}
+
+
+@app.route("/api/script-media", methods=["GET"])
+def api_script_media():
+    """Everything rendered for a script: its voiceovers and its explainer videos,
+    each with a link that plays it.
+
+    User, 2026-12-19: "you need to be able to associate the audio rendered prior
+    and the video to a script once loaded from cloud - it should travel with the
+    cloud ... there is no way to replay the audio that was rendered if I restart
+    the web gui. same with video." The files are found by the script's title on
+    disk; the ones the cloud holds for the script are copied back first, and the
+    ones only this computer holds are sent up."""
+    title = _xv_title()
+    if not title:
+        return jsonify({"success": False, "error": "Open a script first."}), 400
+    sid, vid = _ids_for_title(title, *_request_script_ids())
+    try:
+        wait = float(request.args.get("wait") or 20)
+    except (TypeError, ValueError):
+        wait = 20.0
+    media = _restore_script_media(title, sid, vid, wait=wait)
+    root = _get_run_output_dir(title, create=False)
+    from urllib.parse import quote as _q
+    tq = "title=" + _q(title)
+    voiceovers = []
+    for f in _voiceover_files(title):
+        voiceovers.append(dict(f, url=f"/api/elevenlabs/fix/audio?{tq}&file={_q(f['name'])}&v={f['modified']}"))
+    videos = []
+    for rec in _xv.list_projects(root, title):
+        try:
+            data = json.loads((root / "explainer" / rec["id"] / "project.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        for r in data.get("renders") or []:
+            for f in r.get("files") or []:
+                rel = str(f.get("path") or "")
+                kind = f.get("kind") or r.get("kind") or ""
+                if kind == "asset" or not rel or rel.split("/")[0] not in _XV_FILE_DIRS:
+                    continue
+                path = root / "explainer" / rec["id"] / rel
+                if not path.is_file():
+                    continue
+                videos.append({
+                    "project": rec["id"], "kind": kind, "label": _SCRIPT_MEDIA_KINDS.get(kind, kind),
+                    "version": r.get("version"), "created": r.get("created"),
+                    "seconds": f.get("seconds"), "size": path.stat().st_size, "name": path.name,
+                    "playable": path.suffix.lower() in (".mp4", ".m4v", ".webm"),
+                    "url": f"/api/explainer/{rec['id']}/file?{tq}&path={_q(rel)}"})
+    videos.sort(key=lambda v: v.get("created") or 0, reverse=True)
+    linked = bool(sid and vid)
+    if linked and _artifacts_enabled() and not media.get("restoring") and (voiceovers or videos):
+        # Made before the cloud copy existed, or under another output folder: send them up now.
+        _schedule_script_media_upload(title, sid, vid, root)
+    return jsonify({"success": True, "voiceovers": voiceovers, "videos": videos,
+                    "cloud": {"enabled": _artifacts_enabled(), "linked": linked,
+                              "restoring": bool(media.get("restoring")),
+                              "downloaded": media.get("downloaded") or 0,
+                              "unpacked": media.get("unpacked") or 0,
+                              "errors": media.get("errors") or 0}})
 
 
 def _read_latest_broll_table_for_script(script_id: str) -> "Optional[dict]":

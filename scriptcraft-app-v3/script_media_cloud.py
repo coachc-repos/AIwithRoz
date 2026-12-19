@@ -17,6 +17,23 @@ Temporary render folders (``xv-render-*``) and ``*.part`` / ``*.tmp`` files
 are not uploaded or downloaded. A file already on disk with the same size,
 and not older than the blob, is left in place. Blob errors are retried a
 few times and then reported; they never raise to the caller.
+
+The files belong to the SCRIPT, not to one version of it (user, 2026-12-19:
+"you need to be able to associate the audio rendered prior and the video to a
+script once loaded from cloud - it should travel with the cloud"):
+
+- A restore reads every version of the script and takes the newest copy of
+  each file, so a voiceover made before a Refine is still there after it.
+- The weekly pipeline stores a project as one archive,
+  ``explainer/<project_id>/explainer_project.tgz``, beside empty blobs named
+  after the project's folders (``renders``, ``pages``, ...). The archive is
+  unpacked into the project folder; the empty blobs are never written to
+  disk, and one left there by an older restore is removed, because it sits
+  where a folder belongs.
+- When the output folder is shared by several scripts, only this script's
+  projects and voiceovers are uploaded under it.
+- A file another version already holds is copied inside the storage account
+  instead of being uploaded again.
 """
 from __future__ import annotations
 
@@ -31,6 +48,8 @@ from typing import Optional
 logger = logging.getLogger(__name__)
 
 PROJECT_ID_RE = re.compile(r"^\d{8}_\d{6}_[0-9a-f]{4}$")
+ARCHIVE_NAME = "explainer_project.tgz"            # the weekly pipeline's whole-project archive
+UNPACKED_MARK = ".explainer_project.unpacked.json"  # which archive this folder was unpacked from
 _ID_SAFE = re.compile(r"[^A-Za-z0-9._\-]")
 _RETRY_ATTEMPTS = 3
 _RETRY_SLEEP = 0.2
@@ -66,6 +85,8 @@ _EMPTY = {
     "projects": 0,
     "files": 0,
     "errors": 0,
+    "copied": 0,
+    "unpacked": 0,
 }
 
 
@@ -78,32 +99,129 @@ def version_prefix(script_id: str, version_id: str) -> str:
     return f"{safe_blob_id(script_id)}/versions/{safe_blob_id(version_id)}"
 
 
+def script_prefix(script_id: str) -> str:
+    """Where every version of one script lives."""
+    return f"{safe_blob_id(script_id)}/versions"
+
+
+def title_key(text: str) -> str:
+    """Letters and digits only, lower case: how a title is matched to a file name."""
+    return re.sub(r"[^a-z0-9]", "", (text or "").lower())
+
+
+def voiceover_is_for(name: str, script_title: str) -> bool:
+    """True when this voiceover MP3's name starts with the script's title.
+
+    The app names them ``<title>_elevenlabs_<voice>_<stamp>.mp3``; the weekly
+    pipeline drops the punctuation differently, so only letters and digits
+    are compared."""
+    stem = Path(name).stem
+    head = stem.split("_elevenlabs_")[0] if "_elevenlabs_" in stem else stem
+    fkey, tkey = title_key(head), title_key(script_title)
+    if not fkey or not tkey:
+        return False
+    return fkey == tkey or (min(len(fkey), len(tkey)) >= 8
+                            and (fkey.startswith(tkey) or tkey.startswith(fkey)))
+
+
 def cloud_ids_path(run_dir: Path) -> Path:
     return Path(run_dir) / ".scriptcraft-cloud.json"
 
 
-def read_cloud_ids(run_dir: Path) -> tuple[str, str]:
-    """(script_id, version_id) remembered for this output folder, or ('', '')."""
+def _cloud_ids_data(run_dir: Path) -> dict:
     try:
         data = json.loads(cloud_ids_path(run_dir).read_text(encoding="utf-8"))
     except (OSError, ValueError, TypeError):
-        return "", ""
-    if not isinstance(data, dict):
-        return "", ""
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def read_cloud_ids(run_dir: Path, script_title: str = "") -> tuple[str, str]:
+    """(script_id, version_id) remembered for this output folder, or ('', '').
+
+    One output folder can hold several scripts, so the ids are kept per title.
+    With ``script_title`` only that script's ids are returned: never another
+    script's."""
+    data = _cloud_ids_data(run_dir)
+    key = title_key(script_title)
+    if key:
+        scripts = data.get("scripts")
+        rec = scripts.get(key) if isinstance(scripts, dict) else None
+        if not isinstance(rec, dict):
+            rec = data if title_key(str(data.get("title") or "")) == key else {}
+        return str(rec.get("script_id") or "").strip(), str(rec.get("version_id") or "").strip()
     return str(data.get("script_id") or "").strip(), str(data.get("version_id") or "").strip()
 
 
-def remember_cloud_ids(run_dir: Path, script_id: str, version_id: str) -> None:
+def remember_cloud_ids(run_dir: Path, script_id: str, version_id: str, script_title: str = "") -> None:
     script_id, version_id = (script_id or "").strip(), (version_id or "").strip()
     if not script_id or not version_id:
         return
     try:
         path = cloud_ids_path(run_dir)
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(
-            {"script_id": script_id, "version_id": version_id}), encoding="utf-8")
+        data = _cloud_ids_data(run_dir)
+        scripts = data.get("scripts") if isinstance(data.get("scripts"), dict) else {}
+        title = (script_title or "").strip()
+        if title_key(title):
+            scripts[title_key(title)] = {"script_id": script_id, "version_id": version_id, "title": title}
+        new = {"script_id": script_id, "version_id": version_id, "title": title, "scripts": scripts}
+        if new != data:
+            path.write_text(json.dumps(new), encoding="utf-8")
     except OSError as exc:
         logger.warning("could not remember cloud ids: %s", exc)
+
+
+def known_titles(run_dir: Path) -> list[str]:
+    """Titles of the scripts this output folder is known to hold: the ones
+    whose cloud ids were noted here, and the ones its explainer projects name."""
+    run_dir = Path(run_dir)
+    titles = []
+    scripts = _cloud_ids_data(run_dir).get("scripts")
+    if isinstance(scripts, dict):
+        titles.extend(str(rec.get("title") or "") for rec in scripts.values() if isinstance(rec, dict))
+    explainer = run_dir / "explainer"
+    try:
+        projects = [p for p in explainer.iterdir() if p.is_dir() and PROJECT_ID_RE.match(p.name)] \
+            if explainer.is_dir() else []
+    except OSError:
+        projects = []
+    for project in projects:
+        try:
+            data = json.loads((project / "project.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if isinstance(data, dict):
+            titles.append(str(data.get("title") or ""))
+    seen, out = set(), []
+    for title in titles:
+        key = title_key(title)
+        if key and key not in seen:
+            seen.add(key)
+            out.append(title.strip())
+    return out
+
+
+def other_scripts_voiceovers(run_dir: Path, script_title: str) -> set:
+    """Stems of the voiceover MP3s here that are ANOTHER script's.
+
+    An output folder can be shared by several scripts (one folder for a weekly
+    series). An MP3 is another script's only when its name does not start with
+    this script's title and does start with the title of another script the
+    folder is known to hold; a name that matches nothing stays with whoever
+    asks, as before."""
+    voice = Path(run_dir) / "voiceover"
+    if not title_key(script_title) or not voice.is_dir():
+        return set()
+    others = [t for t in known_titles(run_dir) if title_key(t) != title_key(script_title)]
+    if not others:
+        return set()
+    try:
+        stems = [p.stem for p in voice.iterdir() if p.is_file() and p.suffix.lower() == ".mp3"]
+    except OSError:
+        return set()
+    return {s for s in stems if not voiceover_is_for(s, script_title)
+            and any(voiceover_is_for(s, t) for t in others)}
 
 
 def _is_transient_dir(name: str) -> bool:
@@ -176,13 +294,38 @@ def _walk_files(root: Path):
                 continue
 
 
-def local_media_files(run_dir: Path) -> list[tuple[Path, str]]:
-    """``(local path, path under the version prefix)`` for files worth keeping."""
+def _project_is_for(project: Path, script_title: str, script_id: str) -> bool:
+    """False only when project.json names another script."""
+    if not (script_title or "").strip():
+        return True
+    try:
+        data = json.loads((project / "project.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return True
+    if not isinstance(data, dict):
+        return True
+    title = str(data.get("title") or "").strip()
+    if not title or title == script_title.strip():
+        return True
+    return bool(script_id) and str(data.get("script_id") or "").strip() == script_id
+
+
+def local_media_files(run_dir: Path, script_title: str = "",
+                      script_id: str = "") -> list[tuple[Path, str]]:
+    """``(local path, path under the version prefix)`` for files worth keeping.
+
+    With ``script_title``, another script's projects and voiceovers in the
+    same (shared) output folder are left out."""
     run_dir = Path(run_dir)
     found: list[tuple[Path, str]] = []
     voice = run_dir / "voiceover"
+    others = other_scripts_voiceovers(run_dir, script_title)
     for path in _walk_files(voice):
         rel = path.relative_to(voice).as_posix()
+        parts = rel.split("/")
+        if others and (any(parts[0] == s + ".mp3" or parts[0].startswith(s + ".") for s in others)
+                       or (parts[0] == "fixes" and len(parts) > 1 and parts[1] in others)):
+            continue
         blob_rel = f"voiceover/{rel}"
         if _rel_parts(blob_rel):
             found.append((path, blob_rel))
@@ -191,7 +334,11 @@ def local_media_files(run_dir: Path) -> list[tuple[Path, str]]:
         for project in sorted(explainer.iterdir(), key=lambda p: p.name):
             if not project.is_dir() or not PROJECT_ID_RE.match(project.name):
                 continue
+            if not _project_is_for(project, script_title, script_id):
+                continue
             for path in _walk_files(project):
+                if path.parent == project and path.name == ARCHIVE_NAME:
+                    continue   # the pipeline's archive is unpacked, never sent back
                 rel = path.relative_to(project).as_posix()
                 blob_rel = f"explainer/{project.name}/{rel}"
                 if _rel_parts(blob_rel):
@@ -392,8 +539,22 @@ def _count(blobs: list[dict], prefix: str) -> tuple[int, int, int]:
 class ContainerBlobStore:
     """The script-artifacts container client, with the methods the sync uses."""
 
-    def __init__(self, container_client):
+    def __init__(self, container_client, source_url=None):
         self._cc = container_client
+        self._source_url = source_url    # blob name -> a URL the service can read it from
+
+    def copy(self, source: str, name: str, metadata: dict) -> bool:
+        """Copy a blob inside the storage account (no upload). False when it cannot."""
+        if self._source_url is None or not hasattr(self._cc, "get_blob_client"):
+            return False
+        try:
+            self._cc.get_blob_client(name).upload_blob_from_url(
+                self._source_url(source), overwrite=True,
+                metadata={str(k): str(v) for k, v in (metadata or {}).items()})
+            return True
+        except Exception as exc:  # noqa: BLE001 - then the file is uploaded
+            logger.info("cloud media copy of %s not possible (%s); uploading it", name, exc)
+            return False
 
     def list(self, prefix: str) -> list[dict]:
         def read():
@@ -519,6 +680,147 @@ def _media_names(prefix: str, blobs: list[dict], manifest: Optional[dict]) -> li
     return names
 
 
+def _split_version(name: str, root: str) -> tuple[str, str]:
+    """('<version>', 'voiceover/x.mp3') for a blob under the script's versions."""
+    if not name.startswith(root + "/"):
+        return "", ""
+    version, _, rel = name[len(root) + 1:].partition("/")
+    return version, rel
+
+
+def _media_rel(rel: str) -> Optional[list]:
+    """The path parts when ``rel`` is a voiceover or explainer project file."""
+    if not (rel.startswith("voiceover/") or rel.startswith("explainer/")):
+        return None
+    parts = _rel_parts(rel)
+    if not parts:
+        return None
+    if parts[0] == "explainer" and (len(parts) < 3 or not PROJECT_ID_RE.match(parts[1])):
+        return None
+    return parts
+
+
+def _same_file(path: Path, blob: dict) -> bool:
+    """The blob is this very file: same size and the same recorded time."""
+    try:
+        st = path.stat()
+    except OSError:
+        return False
+    if int(blob.get("size") or -1) != st.st_size:
+        return False
+    raw = (blob.get("metadata") or {}).get("src_mtime")
+    try:
+        return raw not in (None, "") and abs(int(float(raw)) - int(st.st_mtime)) <= 1
+    except (TypeError, ValueError):
+        return False
+
+
+def _make_room(root: Path, dest: Path) -> None:
+    """Make dest's folders. An empty FILE in the way (the pipeline's folder
+    marker, written by an older restore) is removed; anything else stays."""
+    root = Path(root)
+    try:
+        parts = dest.parent.relative_to(root).parts
+    except ValueError:
+        parts = ()
+    here = root
+    for part in parts:
+        here = here / part
+        try:
+            if here.is_file() and here.stat().st_size == 0:
+                here.unlink()
+        except OSError:
+            pass
+    dest.parent.mkdir(parents=True, exist_ok=True)
+
+
+def unpack_project_archive(archive: Path, project_dir: Path) -> int:
+    """Unpack the pipeline's project archive into the project folder.
+
+    Only plain files, only inside the folder. A file already on disk that is
+    not older than the archive's copy stays as it is (an edit made here wins).
+    Returns how many files were written."""
+    import tarfile
+    project_dir = Path(project_dir)
+    written = 0
+    with tarfile.open(archive, "r:*") as tar:
+        for member in tar:
+            if not member.isfile():
+                continue
+            parts = [p for p in member.name.replace("\\", "/").split("/") if p not in ("", ".")]
+            if parts and PROJECT_ID_RE.match(parts[0]):
+                parts = parts[1:]
+            if not parts or any(p == ".." for p in parts):
+                continue
+            if any(_is_transient_dir(p) for p in parts[:-1]) or _is_transient_file(parts[-1]):
+                continue
+            if len(parts) == 1 and parts[0] == ARCHIVE_NAME:
+                continue
+            dest = project_dir.joinpath(*parts)
+            try:
+                dest.resolve().relative_to(project_dir.resolve())
+            except (OSError, ValueError):
+                continue
+            _make_room(project_dir, dest)
+            try:
+                st = dest.stat() if dest.is_file() else None
+            except OSError:
+                st = None
+            if st is not None and st.st_size > 0 and int(st.st_mtime) + 1 >= int(member.mtime or 0):
+                continue
+            source = tar.extractfile(member)
+            if source is None:
+                continue
+            tmp = dest.with_name(dest.name + ".part")
+            try:
+                with open(tmp, "wb") as handle:
+                    while True:
+                        chunk = source.read(1024 * 1024)
+                        if not chunk:
+                            break
+                        handle.write(chunk)
+                tmp.replace(dest)
+            except OSError:
+                tmp.unlink(missing_ok=True)
+                raise
+            if member.mtime:
+                os.utime(dest, (member.mtime, member.mtime))
+            written += 1
+    return written
+
+
+def _archive_mark(project_dir: Path) -> dict:
+    try:
+        data = json.loads((Path(project_dir) / UNPACKED_MARK).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _restore_archive(store, name: str, blob: Optional[dict], run_dir: Path, parts: list) -> tuple[int, bool]:
+    """Bring a project's archive down (once) and unpack it. (files written, did work)."""
+    project_dir = run_dir.joinpath(*parts[:-1])
+    size = int(blob.get("size") or 0) if blob else 0
+    stamp = _remote_mtime(blob) if blob else None
+    mark = _archive_mark(project_dir)
+    if size and mark.get("size") == size and mark.get("mtime") == stamp:
+        return 0, False
+    archive = project_dir / ARCHIVE_NAME
+    _make_room(run_dir, archive)
+    try:
+        have = archive.is_file() and size and archive.stat().st_size == size
+    except OSError:
+        have = False
+    if not have:
+        store.download(name, archive)
+    written = unpack_project_archive(archive, project_dir)
+    (project_dir / UNPACKED_MARK).write_text(
+        json.dumps({"size": size or archive.stat().st_size, "mtime": stamp, "files": written}),
+        encoding="utf-8")
+    archive.unlink(missing_ok=True)   # everything in it is on disk now
+    return written, True
+
+
 def persist_script_media(store, script_id: str, version_id: str, run_dir: Path, *,
                          enabled: bool = True, script_title: str = "") -> dict:
     """Upload voiceover and explainer files for one script version.
@@ -532,27 +834,41 @@ def persist_script_media(store, script_id: str, version_id: str, run_dir: Path, 
         return _result("no-script-id")
     run_dir = Path(run_dir)
     try:
-        remember_cloud_ids(run_dir, script_id, version_id)
+        remember_cloud_ids(run_dir, script_id, version_id, script_title)
         prefix = version_prefix(script_id, version_id)
+        root = script_prefix(script_id)
         manifest_name = f"{prefix}/artifacts.json"
         try:
-            blobs = store.list(prefix + "/")
+            everything = store.list(root + "/")
         except Exception as exc:  # noqa: BLE001
             logger.warning("cloud media list failed for %s: %s", prefix, exc)
             return _result(ok=False, errors=1)
-        remote = _blobs_by_name(blobs)
-        uploaded = unchanged = errors = 0
-        for path, rel in local_media_files(run_dir):
+        remote = _blobs_by_name([b for b in everything
+                                 if str(b.get("name") or "").startswith(prefix + "/")])
+        # The same file under another version of this script: copied, not sent again.
+        twins: dict[str, list] = {}
+        for blob in everything:
+            name = str(blob.get("name") or "")
+            if name.startswith(prefix + "/"):
+                continue
+            _version, rel = _split_version(name, root)
+            if rel and _media_rel(rel) and int(blob.get("size") or 0) > 0:
+                twins.setdefault(rel, []).append(blob)
+        uploaded = unchanged = copied = errors = 0
+        for path, rel in local_media_files(run_dir, script_title, script_id):
             blob_name = f"{prefix}/{rel}"
             try:
                 if _skip_upload(path, remote.get(blob_name)):
                     unchanged += 1
                     continue
                 st = path.stat()
-                store.upload(blob_name, path, _content_type(path.name), {
-                    "src_mtime": str(int(st.st_mtime)),
-                    "src_size": str(st.st_size),
-                })
+                meta = {"src_mtime": str(int(st.st_mtime)), "src_size": str(st.st_size)}
+                twin = next((b for b in twins.get(rel, []) if _same_file(path, b)), None)
+                copy = getattr(store, "copy", None)
+                if twin is not None and callable(copy) and copy(str(twin["name"]), blob_name, meta):
+                    copied += 1
+                    continue
+                store.upload(blob_name, path, _content_type(path.name), meta)
                 uploaded += 1
             except Exception as exc:  # noqa: BLE001
                 errors += 1
@@ -561,10 +877,11 @@ def persist_script_media(store, script_id: str, version_id: str, run_dir: Path, 
             blobs = store.list(prefix + "/")
         except Exception as exc:  # noqa: BLE001
             logger.warning("cloud media list-after-upload failed for %s: %s", prefix, exc)
-            voice_n, project_n, file_n = 0, 0, uploaded
-            return _result(ok=errors == 0, uploaded=uploaded, unchanged=unchanged,
+            voice_n, project_n, file_n = 0, 0, uploaded + copied
+            return _result(ok=errors == 0, uploaded=uploaded, unchanged=unchanged, copied=copied,
                            voiceovers=voice_n, projects=project_n, files=file_n, errors=errors + 1)
-        remote = _blobs_by_name(blobs)
+        blobs = [b for b in blobs if int(b.get("size") or 0) > 0
+                 or not str(b.get("name") or "").startswith((prefix + "/voiceover/", prefix + "/explainer/"))]
         fields = _media_fields(prefix, blobs)
         manifest, corrupt = _read_manifest(store, manifest_name)
         changed = manifest is None and (fields["voiceovers"] or fields["explainers"])
@@ -586,23 +903,42 @@ def persist_script_media(store, script_id: str, version_id: str, run_dir: Path, 
                 errors += 1
                 logger.warning("cloud media manifest update failed for %s: %s", manifest_name, exc)
         voice_n, project_n, file_n = _count(blobs, prefix)
-        if uploaded:
-            logger.info("cloud media saved %s file(s) under %s (%s voiceover mp3, %s explainer project(s))",
-                        uploaded, prefix, voice_n, project_n)
-        return _result(ok=errors == 0, uploaded=uploaded, unchanged=unchanged,
+        if uploaded or copied:
+            logger.info("cloud media saved %s file(s) under %s (%s sent, %s copied from an earlier "
+                        "version; %s voiceover mp3, %s explainer project(s))",
+                        uploaded + copied, prefix, uploaded, copied, voice_n, project_n)
+        return _result(ok=errors == 0, uploaded=uploaded, unchanged=unchanged, copied=copied,
                        voiceovers=voice_n, projects=project_n, files=file_n, errors=errors)
     except Exception as exc:  # noqa: BLE001
         logger.warning("cloud media save failed: %s", exc)
         return _result(ok=False, errors=1)
 
 
+def _newest_per_file(everything: list[dict], root: str, prefix: str) -> dict:
+    """``rel -> blob``: of each file's copies across the script's versions, the newest.
+
+    The opened version wins a tie. Empty blobs (folder markers) are left out."""
+    best: dict[str, dict] = {}
+    for blob in everything:
+        name = str(blob.get("name") or "")
+        _version, rel = _split_version(name, root)
+        if not rel or not _media_rel(rel) or int(blob.get("size") or 0) <= 0:
+            continue
+        stamp = _remote_mtime(blob) or 0
+        mine = name.startswith(prefix + "/")
+        old = best.get(rel)
+        if old is None or (stamp, mine) > (old["_stamp"], old["_mine"]):
+            best[rel] = dict(blob, _stamp=stamp, _mine=mine)
+    return best
+
+
 def restore_script_media(store, script_id: str, version_id: str, run_dir: Path, *,
-                         enabled: bool = True) -> dict:
+                         enabled: bool = True, script_title: str = "") -> dict:
     """Copy missing or older voiceover and explainer blobs back onto ``run_dir``.
 
-    Recognizes blobs under the version's ``voiceover/`` and
-    ``explainer/<project_id>/`` prefixes and the manifest references
-    (``voiceover`` / ``voiceovers``, ``explainer`` / ``explainers``).
+    Reads every version of the script (the newest copy of each file), the
+    opened version's manifest references (``voiceover`` / ``voiceovers``,
+    ``explainer`` / ``explainers``), and unpacks a project archive.
     Never raises.
     """
     script_id, version_id = (script_id or "").strip(), (version_id or "").strip()
@@ -612,36 +948,56 @@ def restore_script_media(store, script_id: str, version_id: str, run_dir: Path, 
         return _result("no-script-id")
     run_dir = Path(run_dir)
     try:
-        remember_cloud_ids(run_dir, script_id, version_id)
+        remember_cloud_ids(run_dir, script_id, version_id, script_title)
         prefix = version_prefix(script_id, version_id)
+        root = script_prefix(script_id)
         manifest_name = f"{prefix}/artifacts.json"
         try:
-            blobs = store.list(prefix + "/")
+            everything = store.list(root + "/")
         except Exception as exc:  # noqa: BLE001
             logger.warning("cloud media list failed for %s: %s", prefix, exc)
             return _result(ok=False, errors=1)
-        remote = _blobs_by_name(blobs)
+        best = _newest_per_file(everything, root, prefix)
+        work: list[tuple[str, Optional[dict], list]] = [
+            (str(blob["name"]), blob, _media_rel(rel)) for rel, blob in best.items()]
+        known = {name for name, _blob, _parts in work}
+        listed = _blobs_by_name(everything)
         manifest, _corrupt = _read_manifest(store, manifest_name)
-        names = _media_names(prefix, blobs, manifest if isinstance(manifest, dict) else None)
-        downloaded = unchanged = errors = 0
-        for name in names:
+        for name in referenced_blob_names(manifest if isinstance(manifest, dict) else None, prefix):
             rel = name[len(prefix) + 1:] if name.startswith(prefix + "/") else ""
-            parts = _rel_parts(rel)
-            if not parts:
+            parts = _media_rel(rel)
+            if name in known or not parts or rel in best:
                 continue
+            blob = listed.get(name)
+            if blob is not None and int(blob.get("size") or 0) <= 0:
+                continue
+            work.append((name, blob, parts))
+            known.add(name)
+        # Loose files first, archives last: a file stored on its own is the newer one.
+        work.sort(key=lambda item: (item[2][-1] == ARCHIVE_NAME and item[2][0] == "explainer", item[0]))
+        downloaded = unchanged = unpacked = errors = 0
+        for name, blob, parts in work:
             dest = run_dir.joinpath(*parts)
             try:
                 dest.resolve().relative_to(run_dir.resolve())
             except (OSError, ValueError):
                 errors += 1
                 continue
-            blob = remote.get(name)
-            size = int(blob.get("size") or 0) if blob else 0
-            remote_m = _remote_mtime(blob) if blob else None
-            if size and _skip_download(dest, size, remote_m):
-                unchanged += 1
-                continue
             try:
+                if parts[0] == "explainer" and len(parts) == 3 and parts[2] == ARCHIVE_NAME:
+                    written, worked = _restore_archive(store, name, blob, run_dir, parts)
+                    unpacked += written
+                    if worked:
+                        downloaded += 1
+                    else:
+                        unchanged += 1
+                    continue
+                size = int(blob.get("size") or 0) if blob else 0
+                remote_m = _remote_mtime(blob) if blob else None
+                if size and _skip_download(dest, size, remote_m):
+                    unchanged += 1
+                    continue
+                _make_room(run_dir, dest)
                 store.download(name, dest)
                 if remote_m:
                     os.utime(dest, (remote_m, remote_m))
@@ -649,18 +1005,15 @@ def restore_script_media(store, script_id: str, version_id: str, run_dir: Path, 
             except Exception as exc:  # noqa: BLE001
                 errors += 1
                 logger.warning("cloud media download failed for %s: %s", name, exc)
-        voice_n, project_n, file_n = _count(list(remote.values()), prefix)
-        # Citations that were not in the first list still count once they land.
-        if downloaded:
-            voice_n = sum(1 for p in (run_dir / "voiceover").glob("*.mp3")
-                          if p.is_file()) if (run_dir / "voiceover").is_dir() else voice_n
-            projects = [p for p in (run_dir / "explainer").iterdir()
-                        if p.is_dir() and PROJECT_ID_RE.match(p.name) and (p / "project.json").is_file()
-                        ] if (run_dir / "explainer").is_dir() else []
-            project_n = max(project_n, len(projects))
-            logger.info("cloud media restored %s file(s) into %s (%s voiceover mp3, %s explainer project(s))",
-                        downloaded, run_dir, voice_n, project_n)
-        return _result(ok=errors == 0, downloaded=downloaded, unchanged=unchanged,
+        voice_n = sum(1 for rel in best if rel.startswith("voiceover/") and rel.lower().endswith(".mp3")
+                      and "/" not in rel[len("voiceover/"):])
+        project_n = len({rel.split("/")[1] for rel in best if rel.startswith("explainer/")})
+        file_n = len(best)
+        if downloaded or unpacked:
+            logger.info("cloud media restored %s file(s) into %s (%s unpacked from a project archive; "
+                        "%s voiceover mp3, %s explainer project(s))",
+                        downloaded, run_dir, unpacked, voice_n, project_n)
+        return _result(ok=errors == 0, downloaded=downloaded, unchanged=unchanged, unpacked=unpacked,
                        voiceovers=voice_n, projects=project_n, files=file_n or downloaded,
                        errors=errors)
     except Exception as exc:  # noqa: BLE001
