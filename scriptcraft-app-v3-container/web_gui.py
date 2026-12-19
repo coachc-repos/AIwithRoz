@@ -12178,7 +12178,11 @@ def elevenlabs_revoice_start():
 # where its storyboard shows the presenter: each stretch of the MP3 is cut
 # out, uploaded as a HeyGen asset and drives the avatar of one of your
 # templates (POST /v3/videos with audio_asset_id). The template supplies the
-# avatar look, engine, background, and aspect ratio from its composition.
+# avatar look, background, and aspect ratio from its composition. A saved
+# engine of avatar_iv or avatar_v (Avatar IV / Avatar V, any case) is not
+# sent: HeyGen retires those engines, and a request that omits engine
+# renders with Avatar 6 from 2027-01-01. Any other engine the look still
+# supports, such as heygen-avatar-6, is sent as engine.type.
 # The clips go in the script's heygen/ folder, not aRoll/: aRoll can already
 # hold chapter clips (the output folder can be shared by scripts), and
 # Create DaVinci Project would put both on the timeline. HeyGen renders at
@@ -12270,9 +12274,42 @@ def _audio_pauses(path: Path) -> list:
     return pauses
 
 
+# HeyGen retires Avatar IV (avatar_iv) and Avatar V (avatar_v). From
+# 2027-01-01 a /v3/videos request that omits engine renders with Avatar 6.
+# From 2027-01-31 sending either retired type is an error. Drop them (any
+# case) so a saved template does not send them. Keep any other engine the
+# look still supports, for example heygen-avatar-6.
+_HEYGEN_RETIRED_ENGINES = frozenset({"avatar_iv", "avatar_v"})
+
+
+def _heygen_engine_name(engine) -> str:
+    """Type string from a template element (a string or {"type": ...})."""
+    if isinstance(engine, dict):
+        engine = engine.get("type") or ""
+    if not isinstance(engine, str):
+        return ""
+    return engine.strip()
+
+
+def _heygen_usable_engine(engine, supported=None) -> str:
+    """Engine type for POST /v3/videos, or "" so the field is left off.
+
+    avatar_iv and avatar_v are always dropped. Another engine is kept when
+    the look lists no supported engines, or when that list includes it.
+    """
+    name = _heygen_engine_name(engine)
+    if not name or name.casefold() in _HEYGEN_RETIRED_ENGINES:
+        return ""
+    if isinstance(supported, (list, tuple)) and supported and name not in supported:
+        return ""
+    return name
+
+
 def _heygen_template_avatar(key: str, template_id: str) -> dict:
     """The avatar a template shows: look id, engine, background, aspect ratio,
-    plus the look's name and preview. Raises RuntimeError if there is none."""
+    plus the look's name and preview. Raises RuntimeError if there is none.
+    engine is the type POST /v3/videos will send, or "" when the template's
+    engine is retired (avatar_iv, avatar_v) or not one the look supports."""
     resp = requests.get(f"{HEYGEN_API_BASE}/v3/templates/{template_id}",
                         headers=_heygen_headers(key), timeout=20)
     if resp.status_code != 200:
@@ -12305,10 +12342,7 @@ def _heygen_template_avatar(key: str, template_id: str) -> dict:
             look = (lr.json() or {}).get("data") or {}
     except Exception:
         pass
-    engines = look.get("supported_api_engines") or []
-    engine = avatar.get("engine") or ""
-    if engines and engine not in engines:
-        engine = ""                     # let HeyGen pick its default (Avatar IV)
+    engine = _heygen_usable_engine(avatar.get("engine"), look.get("supported_api_engines") or [])
     return {"template_id": template_id, "template_name": tpl.get("name") or "",
             "aspect_ratio": tpl.get("aspect_ratio") or "16:9",
             "avatar_id": avatar["avatar_id"], "avatar_name": look.get("name") or avatar["avatar_id"],
@@ -12451,8 +12485,11 @@ def _hg_render_clips(key: str, avatar: dict, resolution: str, clips: list, statu
     def start_render(c, asset_id):
         body = {"type": "avatar", "avatar_id": avatar["avatar_id"], "audio_asset_id": asset_id,
                 "title": c["title"][:200], "aspect_ratio": avatar["aspect_ratio"], "resolution": resolution}
-        if avatar.get("engine"):
-            body["engine"] = {"type": avatar["engine"]}
+        # Drop avatar_iv / avatar_v again at the request, so a payload never
+        # carries a retired engine even if the avatar dict still has one.
+        engine = _heygen_usable_engine(avatar.get("engine"))
+        if engine:
+            body["engine"] = {"type": engine}
         if avatar.get("background"):
             body["background"] = avatar["background"]
         try:
@@ -12468,7 +12505,7 @@ def _hg_render_clips(key: str, avatar: dict, resolution: str, clips: list, statu
                 c.update(status="failed", error="HeyGen did not return a video id.")
                 return
             logger.info(f"🎬 HeyGen {c['label']} started: video {video_id}, avatar {avatar['avatar_name']!r}, "
-                        f"{avatar.get('engine') or 'default engine'}, {resolution}")
+                        f"{engine or 'default engine'}, {resolution}")
             c.update(status="rendering", heygen_status="waiting", video_id=video_id)
             return
         err = _redact_secret(_heygen_error(cr), key)
