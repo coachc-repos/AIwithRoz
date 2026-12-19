@@ -2174,7 +2174,7 @@
                 const S = window._sv, src = _elSource();
                 if (src.empty || !src.title) throw new Error('Open a script with a title first.');
                 if (S.title !== src.title) { S.title = src.title; S.file = null; _svUnload(); }
-                const d = await (await fetch('/api/elevenlabs/fix/files?title=' + encodeURIComponent(src.title))).json();
+                const d = await (await fetch('/api/elevenlabs/fix/files?title=' + encodeURIComponent(src.title) + _scriptCloudQuery())).json();
                 if (!d.success) throw new Error(d.error || 'Could not look for the voiceover.');
                 const newest = (d.files || [])[0] || null;
                 if (newest && (!S.file || S.file.name !== newest.name || S.file.modified !== newest.modified)) { S.file = newest; _svUnload(); }
@@ -2196,7 +2196,7 @@
                 if (!confirm('Read this script with ElevenLabs?\n\nVoice: ' + voice.name + ' (' + v.model_id + ')\n' + p.words.toLocaleString() + ' words, about ' + Math.max(1, Math.round(mins)) + ' min\n'
                     + 'Cost: about ' + p.chars.toLocaleString() + ' credits' + (extra ? ' + about ' + extra.toLocaleString() + ' for the sound clean-up' : '') + '.' + left
                     + '\n\nThe MP3 is saved as this script\'s voiceover. The Explainer uses the same file later.')) return null;
-                const d = await (await fetch('/api/elevenlabs/tts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({}, src.body, {
+                const d = await (await fetch('/api/elevenlabs/tts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({}, src.body, _scriptCloudIds(), {
                     title: src.title, voice_id: v.voice_id, voice_name: voice.name, model_id: v.model_id,
                     similarity: typeof v.similarity === 'number' ? v.similarity : 0.75, clone_strength: typeof v.clone_strength === 'number' ? v.clone_strength : 0,
                     revoice: !!v.revoice, revoice_noise: !!v.revoice_noise })) })).json();
@@ -11868,8 +11868,11 @@ Thank you for watching!`;
 
                 await displayLoadedScriptResult(text, m.script_title || '');
                 if (typeof addProgressMessage === 'function') {
+                    const media = d.media || {};
+                    const restored = (media.downloaded || 0) > 0
+                        ? ' Voiceover and explainer files were restored.' : '';
                     addProgressMessage('☁️ Loaded "' + (window.currentScriptTitle || 'script') + '" from the cloud'
-                        + ((m.brief || '').trim() ? ' (brief restored).' : '.'), 'success');
+                        + ((m.brief || '').trim() ? ' (brief restored).' : '.') + restored, 'success');
                 }
             } catch (e) {
                 alert('❌ Error loading from cloud: ' + (e.message || e));
@@ -14020,7 +14023,29 @@ Thank you for watching!`;
             const heygen = extractHeyGenSection(script);
             const title = window.currentScriptTitle
                 || (typeof _parseScriptTitleFromText === 'function' && _parseScriptTitleFromText(script)) || '';
-            return { body: heygen ? { text: heygen } : { script: script }, empty: !script, title: title };
+            return { body: heygen ? { text: heygen } : { script: script }, empty: !script, title: title, script: script };
+        }
+        // Script-ID / Script-Version, so voiceovers and explainer projects load
+        // from and save to the same cloud folder as the script.
+        function _scriptCloudIds() {
+            const ta = document.getElementById('scriptInput');
+            const script = (window.currentScript || (ta && ta.value) || '');
+            let sid = window.currentScriptId || '';
+            let vid = window.currentScriptVersion || '';
+            if (!sid) {
+                const m = script.match(/^[ \t]*\**[ \t]*Script-ID[ \t]*\**[ \t]*:[ \t]*\**[ \t]*([A-Za-z0-9\-]+)/im);
+                if (m) sid = m[1];
+            }
+            if (!vid) {
+                const m = script.match(/^[ \t]*\**[ \t]*Script-Version[ \t]*\**[ \t]*:[ \t]*\**[ \t]*([A-Za-z0-9\-]+)/im);
+                if (m) vid = m[1];
+            }
+            return { script_id: sid, version_id: vid };
+        }
+        function _scriptCloudQuery() {
+            const ids = _scriptCloudIds();
+            return (ids.script_id ? '&script_id=' + encodeURIComponent(ids.script_id) : '')
+                + (ids.version_id ? '&version_id=' + encodeURIComponent(ids.version_id) : '');
         }
 
         async function openElevenLabsModal() {
@@ -14040,7 +14065,6 @@ Thank you for watching!`;
             _elSetGenerate(false);
             _elPrepared = null;
             const src = _elSource();
-            if (document.getElementById('elFixWrap').open) elFixOpen();
             if (src.empty) {
                 info.style.color = '#f87171';
                 info.innerHTML = '❌ No script is open. <a href="#" onclick="elOpenScript(); return false;" style="color:#60a5fa;">📂 Open a script</a> or create one first.';
@@ -14048,6 +14072,7 @@ Thank you for watching!`;
             }
             info.style.color = '#94a3b8';
             info.textContent = 'Reading the HeyGen script…';
+            elFixOpen();
             sel.innerHTML = '<option value="">Loading voices…</option>';
             const post = { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(src.body) };
             const [prep, v] = await Promise.all([
@@ -14292,7 +14317,7 @@ Thank you for watching!`;
             try {
                 const r = await fetch('/api/elevenlabs/tts', {
                     method: 'POST', headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(Object.assign({}, _elPrepared.body, {
+                    body: JSON.stringify(Object.assign({}, _elPrepared.body, _scriptCloudIds(), {
                         voice_id: opt.value, voice_name: voiceName, model_id: model, similarity: similarity, clone_strength: cloneStrength,
                         revoice: revoice, revoice_noise: revoiceNoise, title: _elPrepared.title }))
                 });
@@ -14401,7 +14426,7 @@ Thank you for watching!`;
             }
             if (!title) { sel.innerHTML = '<option value="">—</option>'; _elFixStatus('Open a script first: its voiceovers are listed here.', '#fbbf24'); return; }
             let d;
-            try { d = await (await fetch('/api/elevenlabs/fix/files?title=' + encodeURIComponent(title))).json(); }
+            try { d = await (await fetch('/api/elevenlabs/fix/files?title=' + encodeURIComponent(title) + _scriptCloudQuery())).json(); }
             catch (e) { d = { success: false, error: e.message }; }
             if (!d.success) { _elFixStatus('❌ ' + escapeHtml(d.error || 'Could not list the voiceovers.'), '#f87171'); return; }
             const keep = sel.value || _elFix.file;
@@ -14734,7 +14759,9 @@ Thank you for watching!`;
         function _xvHostKey(layout, frame) { return (layout || '') + (layout === 'pip' && frame ? ':' + frame : ''); }
         const _XV_TOPAZ_MODELS = [['slp-2.6', 'Starlight Precise 2.6 (best)'], ['slf-3', 'Starlight Fast 3 (same price, faster)'], ['iris-2', 'Iris (~1/5 the credits, softer)']];
 
-        function _xvQ() { return 'title=' + encodeURIComponent(_xv.title); }
+        function _xvQ() {
+            return 'title=' + encodeURIComponent(_xv.title) + _scriptCloudQuery();
+        }
         function _xvEsc(v) { return escapeHtml(String(v === undefined || v === null ? '' : v)); }
         function _xvFmt(s) { s = Math.max(0, Math.round(s || 0)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }
         // Times in Central (user, 2026-12-03: "make sure the time is central time"), on any device.
@@ -15062,9 +15089,9 @@ Thank you for watching!`;
             const transitionMode = (document.getElementById('xvTransition') || {}).value || 'full';
             const credOn = (document.getElementById('xvCredOn') || {}).value !== 'off';
             const credText = (document.getElementById('xvCredText') || {}).value || '';
-            const d = await _xvPost('/api/explainer/start', { voiceover: audio, script: script, text: extractHeyGenSection(script) || '', logos: logos,
+            const d = await _xvPost('/api/explainer/start', Object.assign({ voiceover: audio, script: script, text: extractHeyGenSection(script) || '', logos: logos,
                 test: test, presenter: presenter, share: share, avatar_share: share, include_intro: includeIntro, visual_style: visual, film_look: /^cartoon/.test(_xvSetupLookValue()) ? 'waves' : _xvSetupLookValue(), cartoon_all: _xvSetupLookValue() === 'cartoon-drawn' ? 'drawn' : _xvSetupLookValue() === 'cartoon', mix: _xvSetupMix(), transition_mode: transitionMode, comprehension: (document.getElementById('xvComprehension') || {}).value || 'on',
-                credibility_on: credOn, credibility_text: credText });
+                credibility_on: credOn, credibility_text: credText }, _scriptCloudIds()));
             if (!d.success) {
                 btn.disabled = false;
                 _xvStatus('❌ ' + _xvEsc(d.error || 'Could not start.') + (d.needs_key ? ' <a href="#" onclick="closeExplainerModal(); openApiKeysModal(); return false;">🔑 API Keys</a>' : ''), '#f87171');

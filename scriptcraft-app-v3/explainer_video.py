@@ -12073,6 +12073,11 @@ def undo_label(before: dict, after: dict) -> "tuple[str, list]":
     return (", ".join(parts[:4]) + (" …" if len(parts) > 4 else "")) or "change", keys
 
 
+# The web app sets this so a saved project is copied to cloud storage with its
+# voiceover. Left unset here: a save never touches the network on its own.
+on_project_saved = None
+
+
 class Project:
     """One explainer video: <run dir>/explainer/<id>/ with project.json."""
 
@@ -12101,6 +12106,12 @@ class Project:
             tmp = self.dir / "project.json.tmp"
             tmp.write_text(json.dumps(self.data, indent=1, ensure_ascii=False), encoding="utf-8")
             tmp.replace(self.dir / "project.json")
+        hook = on_project_saved
+        if hook is not None:
+            try:
+                hook(self)
+            except Exception:  # noqa: BLE001 - cloud copy never blocks a save
+                pass
 
     # ---- ↶ Undo: see UNDO_KEEP above.
     def _undo_state(self) -> dict:
