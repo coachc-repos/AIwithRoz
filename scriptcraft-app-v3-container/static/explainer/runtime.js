@@ -3191,15 +3191,33 @@
             list.push(rec);
         }
         list.sort(function (a, b) { return a.t - b.t; });
+        // What each shot is, shown in the paused preview only (user, 2026-12-18: "it is hard to debug to see which
+        // animations and images are working"): its number, and animation / moving mouth / still / card / not drawn.
+        if (CFG.mode === 'preview') {
+            for (var q = 0; q < list.length; q++) {
+                var R = list[q], tag = document.createElement('div');
+                tag.className = 'toon-dbg';
+                R.what = R.card ? '🔤 lettered card' : !R.img ? '⬜ not drawn yet' : R.vid ? '🎞️ animation' : R.mouth ? '👄 still picture, moving mouth' : '🖼️ still picture, no animation';
+                tag.textContent = 'Shot ' + (q + 1) + ' of ' + list.length + ' · ' + R.what;
+                R.el.appendChild(tag);
+                R.tag = tag; R.n = q + 1; R.of = list.length;
+            }
+        }
         if (list.length) { sec.classList.add('toon-drawn'); if (full) sec.classList.add('toon-drawn-full'); }
         sec.__shots = list;
         return list;
     }
+    var lastSeekT = 0;
     function toonShots(t) {
+        lastSeekT = t;
+        document.body.classList.toggle('toon-paused', CFG.mode === 'preview' && !toonPlay);
         var secs = document.querySelectorAll('section.style-cartoon');
         for (var i = 0; i < secs.length; i++) {
             var sec = secs[i];
-            if (!sec.classList.contains('on')) continue;
+            if (!sec.classList.contains('on')) {
+                if (sec.__shots) for (var h = 0; h < sec.__shots.length; h++) { var hv = sec.__shots[h].vid; if (hv && !hv.paused) hv.pause(); }
+                continue;
+            }
             var list = toonShotMount(sec, i);
             if (!list.length) continue;
             var cur = 0, end = +sec.dataset.t1 || 0;
@@ -3238,10 +3256,27 @@
                     var V = S.vid, len = S.clip.seconds, rate = clamp(len / Math.max(0.3, t1 - t0), 0.6, 1.15);      // (a longer clip is cut at its end, not rushed)
                     var want = Math.min(u * rate, Math.max(0, len - 0.05));
                     V.style.visibility = V.readyState >= 2 ? 'visible' : 'hidden';
-                    if (!toonPlay || want >= len - 0.06) {
+                    if (S.tag) {
+                        var note = V.error ? ' · ⚠️ the clip did not load' : V.readyState >= 2 ? ' (plays in a loop while paused)' : ' · loading the clip…';
+                        var txt = 'Shot ' + S.n + ' of ' + S.of + ' · ' + S.what + note;
+                        if (S.tag.textContent !== txt) S.tag.textContent = txt;
+                        if (!S.watch) { S.watch = true; ['loadeddata', 'error'].forEach(function (evn) { V.addEventListener(evn, function () { if (!toonPlay) seek(lastSeekT); }); }); }
+                    }
+                    if (!toonPlay) {
+                        // Paused on this shot (the user clicked a scene): its clip plays in a loop from here, so the
+                        // animation is seen without pressing play. A new place in the video starts it from there.
+                        V.loop = true;
+                        if (V.playbackRate !== rate) V.playbackRate = rate;
+                        if (S.idle !== want || V.paused) {
+                            if (S.idle !== want) { S.idle = want; try { V.currentTime = Math.min(want, Math.max(0, len - 0.4)); } catch (e) {} }
+                            var ip = V.play(); if (ip && ip.catch) ip.catch(function () {});
+                        }
+                    } else if (want >= len - 0.06) {
+                        V.loop = false; S.idle = null;
                         if (!V.paused) V.pause();
                         if (Math.abs(V.currentTime - want) > 0.05) { try { V.currentTime = want; } catch (e) {} }
                     } else {
+                        V.loop = false; S.idle = null;
                         if (V.playbackRate !== rate) V.playbackRate = rate;
                         if (V.paused) { try { V.currentTime = want; } catch (e) {} var pr = V.play(); if (pr && pr.catch) pr.catch(function () {}); }
                         else if (Math.abs(V.currentTime - want) > 0.35) { try { V.currentTime = want; } catch (e) {} }

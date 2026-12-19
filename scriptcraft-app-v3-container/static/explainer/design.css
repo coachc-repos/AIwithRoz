@@ -329,6 +329,9 @@ svg[data-toon][data-depth="back"] { filter: brightness(0.62) saturate(0.75); }
 .toon-shot .toon-img { position: absolute; inset: 0; background-size: cover; background-position: center; transform-origin: 50% 50%; will-change: transform; }
 .toon-mouth { position: absolute; transform: translate(-50%, -50%); border-radius: 50%; display: flex; align-items: center; justify-content: center; }
 .toon-lip { background: #3a1616; border: 4px solid #17130f; box-sizing: border-box; }
+/* what a shot is (animation, still, mouth), in the paused preview only: never in a render */
+.toon-shot .toon-dbg { display: none; position: absolute; left: 28px; bottom: 28px; z-index: 50; padding: 8px 16px; border-radius: 10px; background: rgba(9, 12, 18, 0.82); color: #f2f4f8; font: 600 24px/1.3 Inter, system-ui, sans-serif; letter-spacing: 0; text-transform: none; pointer-events: none; }
+body.toon-paused .toon-shot .toon-dbg { display: block; }
 .toon-shot .toon-vid { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .toon-shot.card { background: #070b16; display: flex; align-items: center; justify-content: center; }
 .toon-card-line { max-width: 1400px; padding: 0 120px; color: #f7f5ee; font-family: "Chalkboard SE", "Marker Felt", "Comic Sans MS", "Comic Neue", cursive;

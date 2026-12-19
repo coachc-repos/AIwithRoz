@@ -451,3 +451,13 @@ for name in ("explainer_toons.py", "explainer_toondraw.py", "explainer_voices.py
     other = ROOT.parent / "scriptcraft-app-v3-container" / name
     assert other.is_file() and other.read_bytes() == (ROOT / name).read_bytes(), f"cloud copy differs: {name}"
 print("PASS  named cartoon styles, the place always drawn, people keep their sides, scenes rewritten beside the video, animated shots, character voices")
+
+# ---- paused preview (the user, 2026-12-18: "when I click back to scenes the animation doesn't play it stay still and
+# it is hard to debug to see which animations and images are working"): a paused shot loops its clip, and each
+# shot says what it is; the label is never in a render and never while the video plays
+_rt = (ROOT / "static" / "explainer" / "runtime.js").read_text(encoding="utf-8")
+_css = (ROOT / "static" / "explainer" / "design.css").read_text(encoding="utf-8")
+assert "V.loop = true;" in _rt and "plays in a loop while paused" in _rt and "'toon-dbg'" in _rt
+assert "if (CFG.mode === 'preview') {\n            for (var q = 0; q < list.length; q++)" in _rt
+assert ".toon-shot .toon-dbg { display: none;" in _css and "body.toon-paused .toon-shot .toon-dbg { display: block; }" in _css
+print("PASS paused preview: clip loops, shots labelled")
