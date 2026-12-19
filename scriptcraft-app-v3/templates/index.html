@@ -2979,10 +2979,10 @@
                         name.style.cssText = 'flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:#e2e8f0;';
                         const act = document.createElement('button');
                         act.type = 'button';
-                        act.style.cssText = 'background:#1d4ed8; color:#fff; border:none; border-radius:5px; padding:3px 9px; font-size:12px; cursor:pointer;';
+                        act.style.cssText = 'flex:none; background:#1d4ed8; color:#fff; border:none; border-radius:5px; padding:3px 9px; font-size:12px; cursor:pointer;';
                         const x = document.createElement('button');
                         x.type = 'button'; x.textContent = '✕'; x.title = 'Take this finished run off the list';
-                        x.style.cssText = 'background:none; border:none; color:#64748b; cursor:pointer; font-size:13px; padding:2px 4px;';
+                        x.style.cssText = 'flex:none; background:none; border:none; color:#94a3b8; cursor:pointer; font-size:13px; padding:2px 4px;';
                         x.onclick = () => window._runDrop(run);
                         const sub = document.createElement('div');
                         sub.style.cssText = 'color:#94a3b8; margin-top:2px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;';
@@ -3013,7 +3013,10 @@
                         + run.text + (!now && live && run.pct !== null && run.pct > 0 ? ' (' + Math.round(run.pct) + '%)' : '') + ' · ' + clock
                         + (shown && (run.kind !== 'ideas' || run.render) ? ' · on the page' : '');
                     row.sub.title = run.text;
-                    row.x.style.display = live ? 'none' : '';
+                    // ✕ is there for every finished run, and for a video job that is still going (it only leaves this
+                    // list: the job goes on and stays in the video's own job list).
+                    row.x.style.display = live && run.kind !== 'video' ? 'none' : '';
+                    row.x.title = live ? 'Take this run off the list (it keeps going; see it in the video)' : 'Take this finished run off the list';
                     let label = '', fn = null;
                     if (run.state === 'pick') { label = '🎯 Pick'; fn = () => window._runPick(run); }
                     else if (run.kind === 'video') { if (window._runVideoCanShow(run)) { label = 'Show'; fn = () => window._runVideoShow(run); } }
@@ -3070,6 +3073,19 @@
             };
             window._runVideoShow = async function (run) {
                 try { await openExplainerModal(); if (_xv.pid !== run.pid) { const sel = document.getElementById('xvProject'); if (sel) sel.value = run.pid; await xvPickProject(run.pid); } } catch (e) { console.error(e); }
+                // Bring the job's own line into view and mark it for a moment (user, 2026-12-18: "the show button
+                // doesn't seem to do anything": the video was open already, so nothing changed on the page).
+                try {
+                    const seen = (id) => { const e = document.getElementById(id); return e && e.offsetParent !== null ? e : null; };
+                    const el = seen('xvJobs') || seen('xvStatus') || seen('xvProgress');
+                    if (el) {
+                        el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+                        const was = el.style.boxShadow;
+                        el.style.transition = 'box-shadow 0.25s';
+                        el.style.boxShadow = '0 0 0 3px #38bdf8';
+                        setTimeout(() => { el.style.boxShadow = was; }, 1600);
+                    }
+                } catch (e) { console.error(e); }
             };
             window._runsVideos = async function () {
                 let d;

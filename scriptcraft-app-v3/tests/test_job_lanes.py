@@ -113,3 +113,10 @@ assert 'id="xvJobs"' in tpl and "function _xvRenderJobs(prev)" in tpl and "funct
 for f in ("explainer_video.py", "web_gui.py", "templates/index.html"):
     assert (ROOT / f).read_bytes() == (ROOT.parent / "scriptcraft-app-v3-container" / f).read_bytes(), f + ": the cloud copy differs"
 print("PASS  explainer jobs in lanes: render from a frozen copy, b-roll beside an edit, a queue, one list")
+
+# ---- Runs list (the user, 2026-12-18: "it covers up the x to close this dialog -- also the show button doesn't seem
+# to do anything"): a going video job has its ✕, and Show brings the job's line into view and marks it
+_tpl = (Path(__file__).resolve().parents[1] / "templates" / "index.html").read_text(encoding="utf-8")
+assert "row.x.style.display = live && run.kind !== 'video' ? 'none' : '';" in _tpl
+assert "seen('xvJobs') || seen('xvStatus') || seen('xvProgress')" in _tpl and "el.scrollIntoView({ block: 'center'" in _tpl
+print("PASS Runs list: ✕ on a going video job, Show marks the job's line")
