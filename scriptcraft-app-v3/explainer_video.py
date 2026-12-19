@@ -7648,7 +7648,7 @@ def insert_set_host_upscale(project: "Project", iid: str, up: Path) -> dict:
 
 
 def compile_insert_section(project: "Project", v: dict, *, plan: dict, logos: dict, values: dict,
-                           logo_choices: dict) -> dict:
+                           logo_choices: dict, toon: Optional[dict] = None) -> dict:
     """A new slide's section compiled on its own talk track's clock (0 = the
     first word): {html, kind, warnings, made}. Its cue times are moved to the
     video's clock in apply_bookends."""
@@ -7686,7 +7686,7 @@ def compile_insert_section(project: "Project", v: dict, *, plan: dict, logos: di
             None, project.data.get("comprehension", True))
         out = compile_composition(raw, clock_tl, duration=secs, plan=plan, logos=logos,
                                   values=values, logo_choices=logo_choices, span=None, host_on=bool(host),
-                                  comprehension=comp_on)
+                                  comprehension=comp_on, toon=toon)
     except Exception as e:      # a broken slide must not stop the video
         out = compile_composition(_insert_fallback_section(v["id"], text), talk_timeline(text, secs),
                                   duration=secs, plan={}, logos={}, values={}, logo_choices={},
@@ -7694,8 +7694,10 @@ def compile_insert_section(project: "Project", v: dict, *, plan: dict, logos: di
         out["warnings"] = [{"slide": v["id"], "msg": f"The new slide could not be laid out ({e}); its headline shows instead"}]
         made = False
     meta = (out.get("slides") or [{}])[0]
+    # 🖍️ A new slide in a drawn cartoon video is a drawn scene too: its shots are drawn like any other's (user,
+    # 2026-12-18: "I added a slide with text ... it didn't generate the slide as a cartoon scene").
     return {"html": out.get("html") or "", "kind": meta.get("kind") or "slide",
-            "warnings": meta.get("warnings") or [], "made": made}
+            "warnings": meta.get("warnings") or [], "made": made, "toon_shots": out.get("toon_shots") or []}
 
 
 def _insert_clip_records(project: "Project") -> list:
@@ -12445,7 +12447,7 @@ class Project:
                           self.data.get("include_intro", True),
                           inserts_of(self.data), spot_key, bool(self.data.get("subscribe_off")),
                           self.data.get("credibility") or {}, chan_books, glass_on(self.data), hud_label_on(self.data),
-                          __import__("explainer_broll").cache_key(self.data), "no-chapter-labels-2", "scene-box-1", "toon-sides-1", "toon-talk-1", "edit-board-1", _fxsound.on(self.data)],
+                          __import__("explainer_broll").cache_key(self.data), "no-chapter-labels-2", "scene-box-1", "toon-sides-1", "toon-talk-1", "edit-board-1", "toon-insert-1", _fxsound.on(self.data)],
                          sort_keys=True, default=str)
         with self.lock:
             if self._compiled and self._compiled[0] == key:
@@ -12476,7 +12478,9 @@ class Project:
             if v.get("kind") == "slide" or v.get("voice"):
                 v["section"] = compile_insert_section(self, v, plan=self.plan(), logos=logos,
                                                       values=self.data.get("values") or {},
-                                                      logo_choices=self.data.get("logo_choices") or {})
+                                                      logo_choices=self.data.get("logo_choices") or {}, toon=toon_cfg)
+                if v["section"].get("toon_shots"):
+                    out["toon_shots"] = (out.get("toon_shots") or []) + v["section"]["toon_shots"]
         cred = credibility_payload(self, logos=logos, values=self.data.get("values") or {},
                                    logo_choices=self.data.get("logo_choices") or {})
         apply_bookends(out, intro=intro, end=end, at_end=at_end,

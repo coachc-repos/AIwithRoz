@@ -114,6 +114,32 @@ def check_compile() -> None:
     return p, rec
 
 
+def check_drawn() -> None:
+    """A new slide Claude wrote as a drawn cartoon scene has its shots drawn like any other scene's (the user,
+    2026-12-18: "I added a slide with text and it rendered the voice but it didn't generate the slide as a
+    cartoon scene")."""
+    import explainer_toondraw as td
+    root = Path(tempfile.mkdtemp(prefix="ns-drawn-"))
+    p = tv.make_project(root / "run" / "explainer" / xv.new_project_id())
+    rec = xv.insert_add(p, "s01", kind="slide", text=WORDS, known={"s01", "s02"})
+    with_voice(p, rec["id"])
+    xv.insert_set_html(p, rec["id"], (
+        '<section id="x" data-at="Here is the part nobody" data-kind="scene" data-style="cartoon">'
+        '<div class="toon-shot" data-shot="wide" data-at="start" data-who="Mom" data-place="kitchen" '
+        'data-draw="Mom at the kitchen table with her phone."></div>'
+        '<div class="toon-shot" data-shot="close" data-at="books the meeting" data-who="Mom" '
+        'data-draw="Mom smiles at the phone."></div></section>'))
+    comp = p.compile()
+    shots = [s for s in comp["toon_shots"] if s["slide"] == rec["id"]]
+    assert len(shots) == 2 and all(s.get("key") for s in shots), shots
+    assert {s["key"] for s in shots} <= {s["key"] for s in td.shots_of(comp)}
+    wins = [w for w in td.shot_windows(comp) if w["slide"] == rec["id"]]
+    ns = next(s for s in comp["slides"] if s["id"] == rec["id"])
+    assert len(wins) == 2 and abs(wins[0]["t0"] - ns["t0"]) < 0.01 and abs(wins[-1]["t1"] - ns["t1"]) < 0.01, (wins, ns["t0"], ns["t1"])
+    assert td.state(p, comp)["missing"] >= 2
+    print("ok    a new slide written as a drawn cartoon scene: its shots are in the drawing list, on the video's clock")
+
+
 def check_route(p, rec) -> None:
     import web_gui
     title = "Video slide test"
@@ -380,6 +406,7 @@ def check_3d() -> None:
 
 def main() -> None:
     check_clock()
+    check_drawn()
     p, rec = check_compile()
     check_route(p, rec)
     check_render(p, rec)
