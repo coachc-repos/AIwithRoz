@@ -1385,6 +1385,7 @@
         var lum = m ? (0.299 * parseInt(m[1], 16) + 0.587 * parseInt(m[2], 16) + 0.114 * parseInt(m[3], 16)) / 255 : 0;
         GLASS = CFG.glass !== false && lum < 0.4 && !!document.body;     // (a light deck keeps its solid cards)
         if (GLASS) document.body.classList.add('glass');
+        if (CFG.hud_label === false && document.body) document.body.classList.add('no-hud-label');   // no section label on top
     })();
     function glassMark(s) {
         if (!GLASS || GLASSED[s.el.id]) return;

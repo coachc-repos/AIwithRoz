@@ -4949,6 +4949,13 @@ def glass_on(data: Optional[dict]) -> bool:
     return (data or {}).get("glass", True) is not False
 
 
+def hud_label_on(data: Optional[dict]) -> bool:
+    """The section label in the top left corner (user, 2026-12-18: "take all of scene titles way on top
+    away from the entire video"). On unless the project turns it off ("hud_label": false). Only the page
+    hides it: no scene is rebuilt, redrawn or re-animated."""
+    return (data or {}).get("hud_label", True) is not False
+
+
 def slide_sfx_off_of(data: Optional[dict]) -> list:
     """The slides whose click sounds the user turned off (user, 2026-12-09: Revise was asked to "remove the
     sound effects for this slide" and had no way to: "revise with claude rarely works e.g. ... no sound
@@ -11191,6 +11198,8 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
                                  "src": (broll_src or {}).get(r["slide"]) or ""} for r in compiled.get("broll") or []],
                       # 🪟 glass panels: cards, chips and labels are see-through and frosted (off: solid, as before)
                       "glass": compiled.get("glass", True) is not False,
+                      # the section label, top left (off: the page never shows it)
+                      "hud_label": compiled.get("hud_label", True) is not False,
                       # (the channel card on the subscribe slide shows the channel's photo; the runtime lays it in)
                       **({"channel_photo": channel_photo_uri()} if 'class="sub-av"' in (compiled.get("html") or "")
                          and channel_photo_uri() else {}),
@@ -12435,7 +12444,7 @@ class Project:
                           self.data.get("avatar_share") or (host or {}).get("avatar_share") or (host or {}).get("share"),
                           self.data.get("include_intro", True),
                           inserts_of(self.data), spot_key, bool(self.data.get("subscribe_off")),
-                          self.data.get("credibility") or {}, chan_books, glass_on(self.data),
+                          self.data.get("credibility") or {}, chan_books, glass_on(self.data), hud_label_on(self.data),
                           __import__("explainer_broll").cache_key(self.data), "no-chapter-labels-2", "scene-box-1", "toon-sides-1", "toon-talk-1", "edit-board-1", _fxsound.on(self.data)],
                          sort_keys=True, default=str)
         with self.lock:
@@ -12507,6 +12516,7 @@ class Project:
         # Slides with their click sounds off: [{id, t0, t1}] (the page leaves those moments out of its list,
         # so the preview and every render are silent there).
         out["glass"] = glass_on(self.data)
+        out["hud_label"] = hud_label_on(self.data)
         # 🎥 B-roll backgrounds: [{slide, t0, t1, file, seconds}] for the flat slides that have one (a slide
         # with a clip or an article on it keeps its frame for that).
         import explainer_broll as _xb

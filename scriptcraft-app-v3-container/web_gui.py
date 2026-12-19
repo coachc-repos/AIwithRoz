@@ -13333,6 +13333,7 @@ def _xv_state(p) -> dict:
         "sfx": d.get("sfx", True) is not False,
         "fx_sfx": bool(d.get("fx_sfx")),          # 🔉 transition sounds (an option, off unless turned on)
         "glass": _xv.glass_on(d),
+        "hud_label": _xv.hud_label_on(d),
         "punch_lines": not bool(d.get("punch_lines_off")),
         "host_punch": d.get("host_punch", True) is not False,
         "typing_sound": _xv_typing_public(),
@@ -17296,6 +17297,14 @@ def explainer_transitions(pid):
         import explainer_punchline as _punch
         _punch.set_on(p, data.get("punch_lines") not in (False, "false", 0, "0", None))
         logger.info(f"⚡ Explainer {pid}: punch lines {'on' if _punch.on(p.data) else 'off'}")
+    if "hud_label" in data:   # the section label in the top left corner (only the page hides it)
+        with p.lock:
+            p.data["hud_label"] = data.get("hud_label") not in (False, "false", 0, "0", None)
+            p._compiled = None
+        p.save()
+        logger.info(f"Explainer {pid}: section label on top {'on' if p.data['hud_label'] else 'off'}")
+        if not any(k in data for k in ("mode", "from", "fx", "dur", "sfx", "glass", "punch_lines")):
+            return jsonify({"success": True, **_xv_state(p)})
     if "glass" in data:       # 🪟 glass panels on slides and 2D scenes
         with p.lock:
             p.data["glass"] = data.get("glass") not in (False, "false", 0, "0", None)
