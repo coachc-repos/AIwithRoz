@@ -35,7 +35,7 @@ RUN pip install --upgrade pip && pip install -r requirements.txt
 # Every explainer_*.py module: explainer_video imports the others (imagery,
 # articles, brands, styles, scenes, scenes3d); copying only explainer_video.py
 # crashed the 2026-11-29 image at boot.
-COPY container_app.py web_gui.py explainer_*.py run_progress.py run_timings_seed.json ./
+COPY container_app.py web_gui.py script_media_cloud.py explainer_*.py run_progress.py run_timings_seed.json ./
 # Series playlist and best-video ids for the end card and Watch Next links.
 COPY channel_series.json ./
 COPY templates/ ./templates/
