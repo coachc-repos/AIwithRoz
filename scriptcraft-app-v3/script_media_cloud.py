@@ -34,6 +34,15 @@ script once loaded from cloud - it should travel with the cloud"):
   projects and voiceovers are uploaded under it.
 - A file another version already holds is copied inside the storage account
   instead of being uploaded again.
+
+Loose files download a few at a time. The project archive is unpacked after
+them, so a file stored on its own stays newer than the copy inside the
+archive. Any other ``*.tgz`` or ``*.tar.gz`` snapshot is not uploaded or
+downloaded.
+
+The weekly pipeline may store narration once as ``voiceover/full.txt``.
+After a restore, each MP3 with no ``<stem>.txt`` gets a copy, so Fix a
+section can time the words.
 """
 from __future__ import annotations
 
@@ -41,7 +50,9 @@ import json
 import logging
 import os
 import re
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Optional
 
@@ -53,6 +64,8 @@ UNPACKED_MARK = ".explainer_project.unpacked.json"  # which archive this folder 
 _ID_SAFE = re.compile(r"[^A-Za-z0-9._\-]")
 _RETRY_ATTEMPTS = 3
 _RETRY_SLEEP = 0.2
+_DOWNLOAD_WORKERS = 8
+_DEST_PREP_LOCK = threading.Lock()
 
 _CONTENT_TYPES = {
     ".mp3": "audio/mpeg",
@@ -229,10 +242,19 @@ def _is_transient_dir(name: str) -> bool:
             or name.startswith("xv-render-") or name.startswith("."))
 
 
+def _is_archive_snapshot(name: str) -> bool:
+    """A tarball other than the pipeline project archive, which is unpacked."""
+    lower = (name or "").lower()
+    if not lower or lower == ARCHIVE_NAME:
+        return False
+    return lower.endswith(".tgz") or lower.endswith(".tar.gz")
+
+
 def _is_transient_file(name: str) -> bool:
     lower = (name or "").lower()
     return (not lower or lower.startswith(".")
             or lower.endswith((".tmp", ".part", ".partial"))
+            or _is_archive_snapshot(lower)
             or ".part." in lower or lower.endswith(".tmp.mp3"))
 
 
@@ -715,6 +737,44 @@ def _same_file(path: Path, blob: dict) -> bool:
         return False
 
 
+def _mirror_voiceover_script(run_dir: Path) -> int:
+    """Copy ``voiceover/full.txt`` onto MP3s that have no ``<stem>.txt``.
+
+    The weekly pipeline uploads one narration for the folder. Fix a section
+    looks beside each MP3. A script that already has its own text stays.
+    """
+    voice = Path(run_dir) / "voiceover"
+    full = voice / "full.txt"
+    if not full.is_file():
+        return 0
+    try:
+        payload = full.read_bytes()
+    except OSError as exc:
+        logger.warning("could not read voiceover/full.txt: %s", exc)
+        return 0
+    if not payload:
+        return 0
+    written = 0
+    try:
+        mp3s = sorted(voice.glob("*.mp3"))
+    except OSError:
+        return 0
+    for mp3 in mp3s:
+        if not mp3.is_file():
+            continue
+        side = mp3.with_suffix(".txt")
+        try:
+            if side.resolve() == full.resolve():
+                continue
+            if side.is_file() and side.stat().st_size > 0:
+                continue
+            side.write_bytes(payload)
+            written += 1
+        except OSError as exc:
+            logger.warning("could not copy voiceover text for %s: %s", mp3.name, exc)
+    return written
+
+
 def _make_room(root: Path, dest: Path) -> None:
     """Make dest's folders. An empty FILE in the way (the pipeline's folder
     marker, written by an older restore) is removed; anything else stays."""
@@ -939,6 +999,7 @@ def restore_script_media(store, script_id: str, version_id: str, run_dir: Path, 
     Reads every version of the script (the newest copy of each file), the
     opened version's manifest references (``voiceover`` / ``voiceovers``,
     ``explainer`` / ``explainers``), and unpacks a project archive.
+    Loose files download a few at a time; the archive is unpacked after them.
     Never raises.
     """
     script_id, version_id = (script_id or "").strip(), (version_id or "").strip()
@@ -976,6 +1037,8 @@ def restore_script_media(store, script_id: str, version_id: str, run_dir: Path, 
         # Loose files first, archives last: a file stored on its own is the newer one.
         work.sort(key=lambda item: (item[2][-1] == ARCHIVE_NAME and item[2][0] == "explainer", item[0]))
         downloaded = unchanged = unpacked = errors = 0
+        pending = []
+        archives = []
         for name, blob, parts in work:
             dest = run_dir.joinpath(*parts)
             try:
@@ -983,28 +1046,54 @@ def restore_script_media(store, script_id: str, version_id: str, run_dir: Path, 
             except (OSError, ValueError):
                 errors += 1
                 continue
-            try:
-                if parts[0] == "explainer" and len(parts) == 3 and parts[2] == ARCHIVE_NAME:
-                    written, worked = _restore_archive(store, name, blob, run_dir, parts)
-                    unpacked += written
-                    if worked:
-                        downloaded += 1
-                    else:
-                        unchanged += 1
-                    continue
-                size = int(blob.get("size") or 0) if blob else 0
-                remote_m = _remote_mtime(blob) if blob else None
-                if size and _skip_download(dest, size, remote_m):
-                    unchanged += 1
-                    continue
+            if parts[0] == "explainer" and len(parts) == 3 and parts[2] == ARCHIVE_NAME:
+                archives.append((name, blob, parts))
+                continue
+            size = int(blob.get("size") or 0) if blob else 0
+            remote_m = _remote_mtime(blob) if blob else None
+            if size and _skip_download(dest, size, remote_m):
+                unchanged += 1
+                continue
+            pending.append((name, dest, remote_m))
+
+        def _pull(item):
+            pull_name, dest, remote_m = item
+            with _DEST_PREP_LOCK:
                 _make_room(run_dir, dest)
-                store.download(name, dest)
-                if remote_m:
+            store.download(pull_name, dest)
+            if remote_m:
+                try:
                     os.utime(dest, (remote_m, remote_m))
-                downloaded += 1
+                except OSError as exc:
+                    logger.warning("could not set mtime on %s: %s", dest, exc)
+
+        if pending:
+            workers = max(1, min(_DOWNLOAD_WORKERS, len(pending)))
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                futures = {pool.submit(_pull, item): item[0] for item in pending}
+                for fut in as_completed(futures):
+                    name = futures[fut]
+                    try:
+                        fut.result()
+                    except Exception as exc:  # noqa: BLE001
+                        errors += 1
+                        logger.warning("cloud media download failed for %s: %s", name, exc)
+                    else:
+                        downloaded += 1
+        for name, blob, parts in archives:
+            try:
+                written, worked = _restore_archive(store, name, blob, run_dir, parts)
+                unpacked += written
+                if worked:
+                    downloaded += 1
+                else:
+                    unchanged += 1
             except Exception as exc:  # noqa: BLE001
                 errors += 1
                 logger.warning("cloud media download failed for %s: %s", name, exc)
+        copied = _mirror_voiceover_script(run_dir)
+        if copied:
+            logger.info("copied voiceover/full.txt onto %s voiceover(s) with no text file", copied)
         voice_n = sum(1 for rel in best if rel.startswith("voiceover/") and rel.lower().endswith(".mp3")
                       and "/" not in rel[len("voiceover/"):])
         project_n = len({rel.split("/")[1] for rel in best if rel.startswith("explainer/")})
