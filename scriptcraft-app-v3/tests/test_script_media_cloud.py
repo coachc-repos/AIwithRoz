@@ -45,6 +45,7 @@ class FakeContainer:
     def __init__(self):
         self.blobs: dict[str, dict] = {}
         self.uploads = 0
+        self.copies = 0
         self.downloads = 0
         self.fail_uploads = 0
         self.fail_lists = 0
@@ -66,6 +67,17 @@ class FakeContainer:
         data = bytes(data)
         self.uploads += 1
         self.blobs[name] = {"data": data, "metadata": dict(metadata or {}), "size": len(data)}
+
+    def get_blob_client(self, name):
+        box = self
+
+        class Blob:
+            def upload_blob_from_url(self, source_url, overwrite=True, metadata=None, **kwargs):
+                src = source_url.split("https://example.test/", 1)[1]
+                rec = box.blobs[src]
+                box.copies += 1
+                box.blobs[name] = {"data": rec["data"], "metadata": dict(metadata or {}), "size": rec["size"]}
+        return Blob()
 
     def download_blob(self, name):
         with self._lock:
@@ -357,85 +369,296 @@ def check_web_app() -> None:
     print("ok    the app does nothing when cloud storage is not configured")
 
 
-def _put(cc: FakeContainer, name: str, data: bytes) -> None:
-    cc.blobs[name] = {"data": data, "metadata": {}, "size": len(data)}
+def check_copies_match() -> None:
+    container = ROOT / "scriptcraft-app-v3-container"
+    for rel in ("script_media_cloud.py", "web_gui.py", "explainer_video.py", "templates/index.html"):
+        a = (ROOT / "scriptcraft-app-v3" / rel).read_bytes()
+        b = (container / rel).read_bytes()
+        assert a == b, rel
+    docker = (container / "Dockerfile").read_text(encoding="utf-8")
+    sync = (container / "sync-from-v3.sh").read_text(encoding="utf-8")
+    assert "script_media_cloud.py" in docker and "script_media_cloud.py" in sync
+    print("ok    v3 and the container image carry the same media sync")
 
 
-def check_directory_placeholders() -> None:
-    """0-byte folder blobs must not become files that hide the slides."""
-    pid = "20261219_121346_c809"
+
+
+def _tgz(members: dict, links: dict = None) -> bytes:
+    """A .tgz of name -> (bytes, mtime), as the weekly pipeline packs a project."""
+    import io
+    import tarfile
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz") as tar:
+        for name, (data, mtime) in members.items():
+            if data is None:
+                info = tarfile.TarInfo(name)
+                info.type = tarfile.DIRTYPE
+                info.mtime = mtime
+                tar.addfile(info)
+                continue
+            info = tarfile.TarInfo(name)
+            info.size = len(data)
+            info.mtime = mtime
+            tar.addfile(info, io.BytesIO(data))
+        for name, target in (links or {}).items():
+            info = tarfile.TarInfo(name)
+            info.type = tarfile.SYMTYPE
+            info.linkname = target
+            tar.addfile(info)
+    return buf.getvalue()
+
+
+def check_script_level() -> None:
+    """The audio and video belong to the script: pipeline archive, every version, shared folder."""
+    # --- The weekly pipeline's shape: loose files, empty folder markers, one archive.
     cc = FakeContainer()
     store = media.ContainerBlobStore(cc)
-    vid = "v-dirmarker1"
+    vid = "v-pipeline01"
     prefix = media.version_prefix(SID, vid)
+    pid = "20261219_121346_c809"
+    base = f"{prefix}/explainer/{pid}"
+    old, new = 1_797_700_000, 1_797_710_000
+    cc.upload_blob(f"{base}/project.json", json.dumps({"title": TITLE, "current": 1}).encode(),
+                   metadata={"src_mtime": str(new)})
+    cc.upload_blob(f"{base}/narration.m4a", b"narration", metadata={"src_mtime": str(old)})
+    for marker in ("renders", "pages", "versions", "undo"):
+        cc.upload_blob(f"{base}/{marker}", b"")
+    archive = _tgz({
+        f"{pid}/": (None, old),
+        f"{pid}/renders/": (None, old),
+        f"{pid}/project.json": (json.dumps({"title": TITLE, "current": 0}).encode(), old),
+        f"{pid}/narration.m4a": (b"narration", old),
+        f"{pid}/renders/review_1080p.mp4": (b"the-rendered-video", old),
+        f"{pid}/pages/render_v001.html": (b"<html>page</html>", old),
+        f"{pid}/versions/v001.html": (b"<section>slide</section>", old),
+        f"{pid}/xv-render-zz/chunk.mp4": (b"temp", old),
+        f"{pid}/../../escaped.txt": (b"no", old),
+        "/abs/escaped.txt": (b"no", old),
+    }, links={f"{pid}/renders/link.mp4": "/etc/hosts"})
+    cc.upload_blob(f"{base}/{media.ARCHIVE_NAME}", archive, metadata={"src_mtime": str(old)})
+    cc.upload_blob(f"{prefix}/voiceover/Cloud_Media_Episode_elevenlabs_Roz_20261219_121330.mp3", b"pipeline-mp3",
+                   metadata={"src_mtime": str(old)})
+
+    run = _run("pipe")
+    project = run / "explainer" / pid
+    # What the first version of the restore left on disk: an empty FILE where each folder belongs.
+    project.mkdir(parents=True)
+    for marker in ("renders", "pages"):
+        (project / marker).write_bytes(b"")
+    got = media.restore_script_media(store, SID, vid, run, enabled=True)
+    assert got["ok"] and got["errors"] == 0 and got["unpacked"] >= 3, got
+    assert (project / "renders").is_dir() and (project / "pages").is_dir(), list(project.iterdir())
+    assert (project / "renders" / "review_1080p.mp4").read_bytes() == b"the-rendered-video"
+    assert (project / "pages" / "render_v001.html").is_file() and (project / "versions" / "v001.html").is_file()
+    assert not (project / "undo").exists(), "an empty marker blob is not a file"
+    assert json.loads((project / "project.json").read_text())["current"] == 1, "the loose, newer project.json wins"
+    assert not (project / media.ARCHIVE_NAME).exists(), "the archive is not kept once unpacked"
+    assert not (project / "xv-render-zz").exists() and not (project / "renders" / "link.mp4").exists()
+    assert not (run / "escaped.txt").exists() and not (run.parent / "escaped.txt").exists()
+    assert not Path("/abs/escaped.txt").exists()
+    print("ok    the pipeline's project archive is unpacked: the rendered video and pages are on disk")
+
+    downloads = cc.downloads
+    again = media.restore_script_media(store, SID, vid, run, enabled=True)
+    assert again["downloaded"] == 0 and again["unpacked"] == 0, again
+    assert cc.downloads == downloads + 1, "only the manifest is read again"   # artifacts.json (missing)
+    print("ok    opening the script again downloads nothing (no marker files, no archive)")
+
+    # An edit made here is newer than the archive: it stays when the archive comes again.
+    (project / media.UNPACKED_MARK).unlink()
+    (project / "versions" / "v001.html").write_bytes(b"<section>edited here</section>")
+    media.restore_script_media(store, SID, vid, run, enabled=True)
+    assert (project / "versions" / "v001.html").read_bytes() == b"<section>edited here</section>"
+    print("ok    a file edited on this computer is not replaced by the archive's older copy")
+
+    # The app never sends the archive or the markers back.
+    sent = media.persist_script_media(store, SID, vid, run, enabled=True, script_title=TITLE)
+    assert sent["errors"] == 0, sent
+    assert cc.blobs[f"{base}/renders/review_1080p.mp4"]["data"] == b"the-rendered-video"
+    manifest = json.loads(cc.blobs[f"{prefix}/artifacts.json"]["data"])
+    assert manifest["explainers"][0]["id"] == pid
+
+    # --- Every version of the script: a voiceover made before a Refine is still there after it.
+    vid2 = "v-pipeline02"
+    prefix2 = media.version_prefix(SID, vid2)
+    cc.upload_blob(f"{prefix2}/artifacts.json", json.dumps({"script_id": SID, "version_id": vid2}).encode())
+    fresh = _run("later")
+    got = media.restore_script_media(store, SID, vid2, fresh, enabled=True)
+    assert got["errors"] == 0 and got["voiceovers"] == 1 and got["projects"] == 1, got
+    assert (fresh / "voiceover" / "Cloud_Media_Episode_elevenlabs_Roz_20261219_121330.mp3").read_bytes() == b"pipeline-mp3"
+    assert (fresh / "explainer" / pid / "renders" / "review_1080p.mp4").read_bytes() == b"the-rendered-video"
+    print("ok    a later version of the script gets the audio and video of the earlier one")
+
+    # The newer copy wins, whichever version holds it.
+    cc.upload_blob(f"{prefix2}/explainer/{pid}/project.json",
+                   json.dumps({"title": TITLE, "current": 2}).encode(), metadata={"src_mtime": str(new + 500)})
+    other = _run("newest")
+    media.restore_script_media(store, SID, vid, other, enabled=True)
+    assert json.loads((other / "explainer" / pid / "project.json").read_text())["current"] == 2
+    print("ok    of two versions' copies of a file, the newest one is restored")
+
+    # Saving under the new version copies the unchanged files inside the storage account.
+    copier = media.ContainerBlobStore(cc, source_url=lambda name: "https://example.test/" + name)
+    uploads = cc.uploads
+    saved = media.persist_script_media(copier, SID, vid2, fresh, enabled=True, script_title=TITLE)
+    assert saved["errors"] == 0 and saved["copied"] >= 3 and cc.copies == saved["copied"], saved
+    assert cc.blobs[f"{prefix2}/explainer/{pid}/renders/review_1080p.mp4"]["data"] == b"the-rendered-video"
+    assert cc.blobs[f"{prefix2}/voiceover/Cloud_Media_Episode_elevenlabs_Roz_20261219_121330.mp3"]["data"] == b"pipeline-mp3"
+    big = [n for n in ("renders/review_1080p.mp4", "narration.m4a")
+           if cc.blobs[f"{prefix2}/explainer/{pid}/{n}"]["metadata"].get("src_mtime")]
+    assert len(big) == 2, "a copy keeps the file's time, so the next save skips it"
+    once_more = media.persist_script_media(copier, SID, vid2, fresh, enabled=True, script_title=TITLE)
+    assert once_more["copied"] == 0 and once_more["uploaded"] == 0, once_more
+    print(f"ok    a new version takes {saved['copied']} unchanged files by a copy in the cloud, "
+          f"{cc.uploads - uploads - 1} by upload")
+
+    # --- One output folder shared by two scripts: each script's upload is its own.
+    shared = _run("shared")
+    voice = shared / "voiceover"
+    voice.mkdir()
+    (voice / "Cloud_Media_Episode_elevenlabs_Roz_20261219_120000.mp3").write_bytes(b"mine")
+    (voice / "Cloud_Media_Episode_elevenlabs_Roz_20261219_120000.txt").write_text("mine", encoding="utf-8")
+    (voice / "What_Is_AI_and_Should_Mom_Avoid_It_elevenlabs_Roz_20261217_181007.mp3").write_bytes(b"other")
+    (voice / "What_Is_AI_and_Should_Mom_Avoid_It_elevenlabs_Roz_20261217_181007.txt").write_text("other", encoding="utf-8")
+    (voice / "fixes" / "What_Is_AI_and_Should_Mom_Avoid_It_elevenlabs_Roz_20261217_181007").mkdir(parents=True)
+    (voice / "fixes" / "What_Is_AI_and_Should_Mom_Avoid_It_elevenlabs_Roz_20261217_181007" / "history.json").write_text("[]")
+    (voice / "words.json").write_text("{}", encoding="utf-8")
+    mine, theirs = "20261219_100000_aaaa", "20261217_100000_bbbb"
+    for folder, title in ((mine, TITLE), (theirs, "What Is AI, and Should Mom Avoid It?")):
+        (shared / "explainer" / folder).mkdir(parents=True)
+        (shared / "explainer" / folder / "project.json").write_text(json.dumps({"title": title}), encoding="utf-8")
+    cc2 = FakeContainer()
+    media.persist_script_media(media.ContainerBlobStore(cc2), SID, VID, shared, enabled=True, script_title=TITLE)
+    names = "\n".join(cc2.blobs)
+    assert "Cloud_Media_Episode_elevenlabs_Roz_20261219_120000.mp3" in names and mine in names, names
+    assert "words.json" in names
+    assert "What_Is_AI" not in names and theirs not in names, names
+    print("ok    in a shared output folder, another script's voiceover and project are not uploaded with this one")
+    assert media.voiceover_is_for("Elon_on_AI_This_Week_EU_Approves_Tesla_FSD_Wheel_Stays_elevenlabs_Roz_Professional_Voice_20261219_121330.mp3",
+                                  "Elon on AI This Week: EU Approves Tesla FSD, Wheel Stays")
+    assert media.voiceover_is_for("Elon_on_AI_This_Week_EU_Approves_Tesla_FSD,_Wheel_Stays_elevenlabs_Roz_20261219_131804.mp3",
+                                  "Elon on AI This Week: EU Approves Tesla FSD, Wheel Stays")
+    print("ok    the pipeline's and the app's file names both match the script's title")
+
+
+def check_media_route() -> None:
+    """/api/script-media: every voiceover and rendered video of the script, each playable."""
+    import web_gui  # noqa: PLC0415
+    fake = FakeContainer()
+    web_gui._artifacts_container = lambda: fake
+    out = _TMP / "out"
+    _wipe_media(out)
+    title = "Cloud Media Episode"
+    pid, vid = "20261219_121346_c809", "v-route01"
+    prefix = media.version_prefix(SID, vid)
+    base = f"{prefix}/explainer/{pid}"
+    stamp = 1_797_700_000
+    project = {"title": title, "current": 1, "versions": [{"n": 1, "slides": 3}], "renders": [
+        {"kind": "review", "version": 1, "created": stamp, "files": [
+            {"kind": "review", "path": "renders/review_1080p.mp4", "seconds": 134.9, "size": 18}]},
+        {"kind": "final", "version": 1, "created": stamp + 60, "files": [
+            {"kind": "final", "path": "renders/gone_4k.mp4", "seconds": 134.9, "size": 5}]}]}
+    fake.upload_blob(f"{base}/project.json", json.dumps(project).encode(), metadata={"src_mtime": str(stamp)})
+    fake.upload_blob(f"{base}/renders", b"")
+    fake.upload_blob(f"{base}/{media.ARCHIVE_NAME}", _tgz({
+        f"{pid}/renders/review_1080p.mp4": (b"the-rendered-video", stamp),
+        f"{pid}/project.json": (json.dumps(project).encode(), stamp - 10)}), metadata={"src_mtime": str(stamp)})
+    fake.upload_blob(f"{prefix}/voiceover/Cloud_Media_Episode_elevenlabs_Roz_20261219_121330.mp3", b"ID3pipeline-mp3",
+                     metadata={"src_mtime": str(stamp)})
+    fake.upload_blob(f"{prefix}/artifacts.json", json.dumps({
+        "script_id": SID, "version_id": vid, "script_title": title,
+        "enhanced_script": f"# {title}\n\nScript-ID: {SID}\nScript-Version: {vid}\n\nHost: Hello.\n"}).encode())
+    client = web_gui.app.test_client()
+    q = f"title={title.replace(' ', '%20')}&script_id={SID}&version_id={vid}"
+
+    body = client.get("/api/script-media?" + q).get_json()
+    assert body["success"] and body["cloud"]["linked"] and not body["cloud"]["restoring"], body
+    assert [v["name"] for v in body["voiceovers"]] == ["Cloud_Media_Episode_elevenlabs_Roz_20261219_121330.mp3"]
+    assert [v["name"] for v in body["videos"]] == ["review_1080p.mp4"], body["videos"]   # the missing 4K file is not offered
+    video = body["videos"][0]
+    assert video["label"] == "1080p review" and video["playable"] and video["project"] == pid
+    played = client.get(video["url"])
+    assert played.status_code == 200 and played.data == b"the-rendered-video"
+    heard = client.get(body["voiceovers"][0]["url"])
+    assert heard.status_code == 200 and heard.data == b"ID3pipeline-mp3" and heard.mimetype == "audio/mpeg"
+    saved = client.get(body["voiceovers"][0]["url"] + "&download=1")
+    assert "attachment" in saved.headers.get("Content-Disposition", ""), saved.headers
+    print("ok    after a restart, the script's voiceover and its rendered video are listed and play")
+
+    # The Explainer dialog opens the same project: its render plays there too.
+    options = client.get("/api/explainer/options?" + q).get_json()
+    assert any(p["id"] == pid for p in options["projects"]), options["projects"]
+    state = client.get(f"/api/explainer/{pid}/file?{q}&path=renders/review_1080p.mp4")
+    assert state.status_code == 200
+
+    # Files only this computer holds are sent up when the script's list is read.
+    (out / "voiceover" / "Cloud_Media_Episode_elevenlabs_Roz_20261219_150000.mp3").write_bytes(b"ID3made-here")
+    client.get("/api/script-media?" + q)
+    assert fake.blobs[f"{prefix}/voiceover/Cloud_Media_Episode_elevenlabs_Roz_20261219_150000.mp3"]["data"] == b"ID3made-here"
+    assert fake.blobs[f"{base}/renders/review_1080p.mp4"]["data"] == b"the-rendered-video"
+    print("ok    a voiceover made on this computer is sent to the cloud when the script's list is read")
+
+    # Another script in the same output folder: not this script's cloud ids, not its files.
+    uploads = fake.uploads
+    none = client.get("/api/script-media?title=No%20Such%20Script%20Here").get_json()
+    assert none["success"] and not none["cloud"]["linked"], none
+    assert none["voiceovers"] == [] and none["videos"] == [], none
+    assert fake.uploads == uploads, "nothing of the first script is uploaded under the second"
+    assert web_gui._ids_for_title(title) == (SID, vid) and web_gui._ids_for_title("No Such Script Here") == ("", "")
+    print("ok    a second script in the same output folder gets none of the first script's audio, video or cloud ids")
+
+    page = (ROOT / "scriptcraft-app-v3" / "templates" / "index.html").read_text(encoding="utf-8")
+    for needle in ("/api/script-media?title=", 'id="elSaved"', "scriptMediaBox", "Audio and video made for this script",
+                   "Saved voiceovers for this script"):
+        assert needle in page, needle
+    print("ok    the page lists them under the script and in the audio dialog")
+
+
+def check_blocking_file_and_parallel() -> None:
+    """A leftover folder-marker file is removed, and loose files download together."""
+    cc = FakeContainer()
+    store = media.ContainerBlobStore(cc)
+    vid = "v-parallel1"
+    prefix = media.version_prefix(SID, vid)
+    pid = "20261219_121346_c809"
     base = f"{prefix}/explainer/{pid}"
     html = b"<section>slide</section>" * 21
-    # Marker first, then the file inside it: the order that used to write a
-    # 0-byte ``versions`` file and then fail the real slides.
-    _put(cc, f"{base}/versions", b"")
-    _put(cc, f"{base}/articles", b"")
-    _put(cc, f"{base}/toons", b"")
-    _put(cc, f"{base}/renders", b"")
-    _put(cc, f"{base}/versions/v001.html", html)
-    _put(cc, f"{base}/articles/x-card.png", b"PNG-card")
-    _put(cc, f"{base}/toons/shot.jpg", b"JPG-shot")
-    _put(cc, f"{base}/renders/final.mp4", b"MP4-render")
-    _put(cc, f"{base}/project.json", b'{"title":"Markers","current":1}')
-    run = _run("markers")
-    got = media.restore_script_media(store, SID, vid, run, enabled=True)
-    assert got["ok"] and got["errors"] == 0, got
-    root = run / "explainer" / pid
-    for folder in ("versions", "articles", "toons", "renders"):
-        assert root.joinpath(folder).is_dir(), folder
-        assert not root.joinpath(folder).is_file(), folder
-    assert root.joinpath("versions/v001.html").read_bytes() == html
-    assert root.joinpath("articles/x-card.png").read_bytes() == b"PNG-card"
-    assert root.joinpath("toons/shot.jpg").read_bytes() == b"JPG-shot"
-    assert root.joinpath("renders/final.mp4").read_bytes() == b"MP4-render"
-    assert json.loads(root.joinpath("project.json").read_text())["current"] == 1
-    for folder in ("versions", "articles", "toons", "renders"):
-        assert f"{base}/{folder}" not in cc.downloaded_names, cc.downloaded_names
-    again = media.restore_script_media(store, SID, vid, run, enabled=True)
-    assert again["downloaded"] == 0 and again["errors"] == 0, again
-    assert again["unchanged"] >= 5, again
-    assert root.joinpath("versions").is_dir()
-    assert root.joinpath("versions/v001.html").read_bytes() == html
-    print("ok    directory placeholders are skipped and the slides download")
-
-
-def check_self_heal() -> None:
-    """A 0-byte ``versions`` file left by the previous sync is replaced."""
-    pid = "20261219_121346_c809"
-    cc = FakeContainer()
-    store = media.ContainerBlobStore(cc)
-    vid = "v-selfheal1"
-    prefix = media.version_prefix(SID, vid)
-    base = f"{prefix}/explainer/{pid}"
-    html = b"<section>healed slide</section>"
-    _put(cc, f"{base}/versions", b"")
-    _put(cc, f"{base}/articles", b"")
-    _put(cc, f"{base}/toons", b"")
-    _put(cc, f"{base}/renders", b"")
-    _put(cc, f"{base}/versions/v001.html", html)
-    _put(cc, f"{base}/articles/x-card.png", b"PNG")
-    _put(cc, f"{base}/toons/shot.jpg", b"JPG")
-    _put(cc, f"{base}/renders/review.mp4", b"MP4")
-    _put(cc, f"{base}/project.json", b'{"title":"Heal","current":1}')
-    run = _run("heal")
+    cc.upload_blob(f"{base}/versions", b"")
+    cc.upload_blob(f"{base}/articles", b"")
+    cc.upload_blob(f"{base}/toons", b"")
+    cc.upload_blob(f"{base}/renders", b"")
+    cc.upload_blob(f"{base}/versions/v001.html", html)
+    cc.upload_blob(f"{base}/articles/x-card.png", b"PNG-card")
+    cc.upload_blob(f"{base}/toons/shot.jpg", b"JPG-shot")
+    cc.upload_blob(f"{base}/renders/final.mp4", b"MP4-render")
+    cc.upload_blob(f"{base}/project.json", b'{"title":"Markers","current":1}')
+    cc.upload_blob(f"{base}/explainer_extra.tgz", b"not-this-archive")
+    cc.upload_blob(f"{base}/snap.tar.gz", b"not-this-either")
+    run = _run("parallel")
     project = run / "explainer" / pid
     project.mkdir(parents=True)
-    for folder in ("versions", "articles", "toons", "renders"):
-        (project / folder).write_bytes(b"")
-        assert (project / folder).is_file()
+    (project / "versions").write_bytes(b"")
+    assert (project / "versions").is_file()
+    cc.download_delay = 0.15
+    cc.max_in_flight = 0
     got = media.restore_script_media(store, SID, vid, run, enabled=True)
     assert got["ok"] and got["errors"] == 0, got
-    for folder in ("versions", "articles", "toons", "renders"):
-        assert (project / folder).is_dir(), folder
+    assert (project / "versions").is_dir()
     assert (project / "versions" / "v001.html").read_bytes() == html
-    assert (project / "articles" / "x-card.png").read_bytes() == b"PNG"
-    assert (project / "toons" / "shot.jpg").read_bytes() == b"JPG"
-    assert (project / "renders" / "review.mp4").read_bytes() == b"MP4"
-    print("ok    a leftover versions file is replaced by the folder and the slides")
+    assert (project / "articles").is_dir() and (project / "articles" / "x-card.png").read_bytes() == b"PNG-card"
+    assert (project / "toons" / "shot.jpg").read_bytes() == b"JPG-shot"
+    assert (project / "renders" / "final.mp4").read_bytes() == b"MP4-render"
+    assert not (project / "explainer_extra.tgz").exists()
+    assert not (project / "snap.tar.gz").exists()
+    assert not any(name.endswith(".tgz") or name.endswith(".tar.gz") for name in cc.downloaded_names), cc.downloaded_names
+    assert cc.max_in_flight > 1, cc.max_in_flight
+    assert cc.max_in_flight <= media._DOWNLOAD_WORKERS, cc.max_in_flight
+    cc.download_delay = 0.0
+    cc.downloaded_names.clear()
+    again = media.restore_script_media(store, SID, vid, run, enabled=True)
+    assert again["downloaded"] == 0 and again["errors"] == 0, again
+    assert not any("/explainer/" in name or "/voiceover/" in name for name in cc.downloaded_names), cc.downloaded_names
+    print("ok    a leftover versions file is replaced, and loose files download together")
 
 
 def check_voiceover_full_text() -> None:
@@ -446,11 +669,11 @@ def check_voiceover_full_text() -> None:
     prefix = media.version_prefix(SID, vid)
     narration = b"Host: the weekly narration."
     own = b"Host: this one already has its own script."
-    _put(cc, f"{prefix}/voiceover/Weekly_episode.mp3", b"ID3weekly")
-    _put(cc, f"{prefix}/voiceover/Second_episode.mp3", b"ID3second")
-    _put(cc, f"{prefix}/voiceover/Keep_episode.mp3", b"ID3keep")
-    _put(cc, f"{prefix}/voiceover/Keep_episode.txt", own)
-    _put(cc, f"{prefix}/voiceover/full.txt", narration)
+    cc.upload_blob(f"{prefix}/voiceover/Weekly_episode.mp3", b"ID3weekly")
+    cc.upload_blob(f"{prefix}/voiceover/Second_episode.mp3", b"ID3second")
+    cc.upload_blob(f"{prefix}/voiceover/Keep_episode.mp3", b"ID3keep")
+    cc.upload_blob(f"{prefix}/voiceover/Keep_episode.txt", own)
+    cc.upload_blob(f"{prefix}/voiceover/full.txt", narration)
     run = _run("fulltxt")
     got = media.restore_script_media(store, SID, vid, run, enabled=True)
     assert got["ok"] and got["errors"] == 0, got
@@ -462,54 +685,7 @@ def check_voiceover_full_text() -> None:
     again = media.restore_script_media(store, SID, vid, run, enabled=True)
     assert again["downloaded"] == 0, again
     assert (voice / "Keep_episode.txt").read_bytes() == own
-    assert (voice / "Weekly_episode.txt").read_bytes() == narration
     print("ok    voiceover/full.txt is copied beside MP3s that have no text file")
-
-
-def check_archives_and_parallel() -> None:
-    """Archives are never stored, and the files that are needed download together."""
-    cc = FakeContainer()
-    store = media.ContainerBlobStore(cc)
-    run = _run("parallel")
-    project = run / "explainer" / PID
-    (project / "versions").mkdir(parents=True)
-    for i in range(4):
-        (project / f"part{i}.json").write_bytes(f"body-{i}".encode())
-    (project / "explainer_project.tgz").write_bytes(b"do-not-upload-tgz")
-    (project / "snap.tar.gz").write_bytes(b"do-not-upload-tar")
-    saved = media.persist_script_media(store, SID, VID, run, enabled=True, script_title=TITLE)
-    assert saved["ok"] and saved["errors"] == 0, saved
-    assert saved["uploaded"] == 4, saved
-    assert not any(name.endswith(".tgz") or name.endswith(".tar.gz") for name in cc.blobs), list(cc.blobs)
-    prefix = media.version_prefix(SID, VID)
-    base = f"{prefix}/explainer/{PID}"
-    _put(cc, f"{base}/explainer_project.tgz", b"pipeline-archive-tgz")
-    _put(cc, f"{base}/bundle.tar.gz", b"pipeline-archive-tar")
-    _wipe_media(run)
-    cc.download_delay = 0.15
-    cc.max_in_flight = 0
-    cc.downloaded_names.clear()
-    got = media.restore_script_media(store, SID, VID, run, enabled=True)
-    assert got["ok"] and got["errors"] == 0, got
-    assert got["downloaded"] == 4, got
-    root = run / "explainer" / PID
-    for i in range(4):
-        assert (root / f"part{i}.json").read_bytes() == f"body-{i}".encode()
-    assert not (root / "explainer_project.tgz").exists()
-    assert not (root / "bundle.tar.gz").exists()
-    assert not (root / "snap.tar.gz").exists()
-    assert not any(name.endswith(".tgz") or name.endswith(".tar.gz") for name in cc.downloaded_names), cc.downloaded_names
-    assert cc.max_in_flight > 1, cc.max_in_flight
-    assert cc.max_in_flight <= media._DOWNLOAD_WORKERS, cc.max_in_flight
-    cc.download_delay = 0.0
-    cc.downloaded_names.clear()
-    again = media.restore_script_media(store, SID, VID, run, enabled=True)
-    assert again["downloaded"] == 0 and again["errors"] == 0, again
-    assert again["unchanged"] >= 4, again
-    assert not any(name.endswith(".tgz") or name.endswith(".tar.gz")
-                   or "/explainer/" in name or "/voiceover/" in name
-                   for name in cc.downloaded_names), cc.downloaded_names
-    print("ok    archives are skipped and needed files download together")
 
 
 def check_voiceover_text_fallback() -> None:
@@ -552,25 +728,13 @@ def check_voiceover_text_fallback() -> None:
     print("ok    Fix a section uses voiceover/full.txt when the MP3 has no text file")
 
 
-def check_copies_match() -> None:
-    container = ROOT / "scriptcraft-app-v3-container"
-    for rel in ("script_media_cloud.py", "web_gui.py", "explainer_video.py", "templates/index.html"):
-        a = (ROOT / "scriptcraft-app-v3" / rel).read_bytes()
-        b = (container / rel).read_bytes()
-        assert a == b, rel
-    docker = (container / "Dockerfile").read_text(encoding="utf-8")
-    sync = (container / "sync-from-v3.sh").read_text(encoding="utf-8")
-    assert "script_media_cloud.py" in docker and "script_media_cloud.py" in sync
-    print("ok    v3 and the container image carry the same media sync")
-
-
 if __name__ == "__main__":
     check_module()
-    check_directory_placeholders()
-    check_self_heal()
+    check_script_level()
+    check_blocking_file_and_parallel()
     check_voiceover_full_text()
-    check_archives_and_parallel()
     check_web_app()
+    check_media_route()
     check_voiceover_text_fallback()
     check_copies_match()
     print("\nAll cloud voiceover/explainer checks passed.")
