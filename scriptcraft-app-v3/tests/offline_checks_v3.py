@@ -2583,7 +2583,10 @@ def _():
                 assert abs(secs - (b - a)) < 0.1, (u, secs, a, b)
             bodies = [x[2] for x in hg if x[0] == "POST" and x[1].endswith("/v3/videos")]
             assert [b_["title"] for b_ in bodies] == [f"Talk (ElevenLabs audio) presenter {xv.fmt_secs(a)}-{xv.fmt_secs(b)}" for a, b in spans]
-            assert all(b_["avatar_id"] == LOOK and b_["engine"] == {"type": "avatar_v"} and b_["resolution"] == "1080p" for b_ in bodies)
+            # The saved template still names Avatar V. That engine is retired, so the
+            # request leaves engine off and HeyGen defaults to Avatar 6.
+            assert all(b_["avatar_id"] == LOOK and "engine" not in b_ and b_["resolution"] == "1080p"
+                       and b_.get("background") == {"type": "color", "value": "#FFFFFF"} for b_ in bodies), bodies
             h = s["host"]
             assert h["planned"] and len(h["parts"]) == 2, h
             for part, (a, b) in zip(h["parts"], spans):
@@ -2661,7 +2664,171 @@ def _():
     return ("planned presenter: Claude plans with the avatar still, a section placed before any clip, stand-in in the preview, "
             "4K render gated; 2 clips made for just the 2 stretches (padded, cut from the MP3, nothing sent before the confirm), "
             "placed at their cut points by audio, then Topaz; preview copy keeps clip times across the gap; removing clips "
-            "keeps the plan; " + rendered)
+            "keeps the plan; retired avatar_v left off the HeyGen request; " + rendered)
+
+
+@check("HeyGen /v3/videos omits retired avatar_iv and avatar_v engines and still sends a supported engine")
+def _():
+    """A saved template that still names Avatar IV or Avatar V must not send that
+    engine. A non-retired engine the look supports, such as heygen-avatar-6, is sent."""
+    import json as _json
+    import tempfile
+    import threading
+    from pathlib import Path
+    import web_gui  # noqa: PLC0415
+
+    TPL, LOOK = "tplengine01", "lookengine01"
+    state = {"engine": "avatar_v", "supported": ["avatar_v"], "look_status": 200}
+    posts = []
+
+    class _R:
+        def __init__(self, status, body=None):
+            self.status_code, self._b = status, body
+            self.text = _json.dumps(body) if body is not None else ""
+            self.content = b""
+
+        def json(self):
+            return self._b
+
+    def fake_get(url, params=None, headers=None, timeout=None, stream=False, **kw):
+        if url.endswith(f"/v3/templates/{TPL}"):
+            el = {"type": "avatar", "avatar_id": LOOK}
+            if state["engine"] is not None:
+                el["engine"] = state["engine"]
+            return _R(200, {"data": {
+                "id": TPL, "name": "Roz", "aspect_ratio": "16:9",
+                "composition": {"scenes": [{
+                    "background": {"type": "color", "color": "#112233"},
+                    "elements": [el],
+                }]},
+            }})
+        if url.endswith(f"/v3/avatars/looks/{LOOK}"):
+            if state["look_status"] != 200:
+                return _R(state["look_status"], {"error": {"message": "look unavailable"}})
+            return _R(200, {"data": {
+                "id": LOOK, "name": "Black Outfit", "avatar_type": "photo",
+                "supported_api_engines": state["supported"], "preview_image_url": "",
+            }})
+        if "/v3/videos/" in url:
+            return _R(200, {"data": {"status": "completed", "video_url": "https://cdn.example/clip.mp4"}})
+        return _R(404, {"error": {"message": "nope"}})
+
+    def fake_post(url, headers=None, json=None, files=None, timeout=None):
+        if url.endswith("/v3/assets"):
+            return _R(200, {"data": {"asset_id": "asset-1"}})
+        if url.endswith("/v3/videos"):
+            posts.append(json)
+            return _R(201, {"data": {"video_id": f"vid{len(posts)}"}})
+        return _R(404, {"error": {"message": "nope"}})
+
+    def fake_download(url, out_path):
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_bytes(b"mp4")
+
+    retired = web_gui._HEYGEN_RETIRED_ENGINES
+    assert retired == frozenset({"avatar_iv", "avatar_v"})
+    settings = Path(tempfile.mkdtemp(prefix="hg-engine-settings-")) / "settings.json"
+    settings.write_text("{}", encoding="utf-8")
+
+    def sent_type(body):
+        if "engine" not in body:
+            return None
+        return body["engine"]["type"]
+
+    def assert_clean(body, expected):
+        got = sent_type(body)
+        assert got == expected, (expected, body)
+        if isinstance(got, str):
+            assert got.casefold() not in retired, body
+        assert body["avatar_id"] == LOOK and body["resolution"] == "1080p"
+        assert body["background"] == {"type": "color", "value": "#112233"}
+        blob = _json.dumps(body)
+        assert "hg-test-key" not in blob
+
+    keep = (web_gui.requests.get, web_gui.requests.post, web_gui._hg_download, web_gui._HG_AUDIO_POLL_SECONDS,
+            web_gui.SCRIPTCRAFT_SETTINGS_PATH)
+    try:
+        web_gui.requests.get, web_gui.requests.post = fake_get, fake_post
+        web_gui._hg_download = fake_download
+        web_gui._HG_AUDIO_POLL_SECONDS = 0
+        web_gui.SCRIPTCRAFT_SETTINGS_PATH = settings
+        with tempfile.TemporaryDirectory() as d:
+            work = Path(d)
+            audio = work / "clip.mp3"
+            audio.write_bytes(b"not-an-mp3")
+            n = {"i": 0}
+
+            def render_avatar(avatar):
+                n["i"] += 1
+                before = len(posts)
+                clip = {"audio": audio, "video": work / f"out{n['i']}.mp4",
+                        "title": "Talk presenter", "label": "presenter"}
+                web_gui._hg_render_clips("hg-test-key-123456", avatar, "1080p", [clip],
+                                         lambda *a, **k: None, threading.Event())
+                assert clip["status"] == "done", clip
+                assert len(posts) == before + 1, posts
+                return posts[-1]
+
+            # Straight from a caller that still has the retired value: the POST drops it.
+            base = {"avatar_id": LOOK, "avatar_name": "Black Outfit", "aspect_ratio": "16:9",
+                    "background": {"type": "color", "value": "#112233"}}
+            for raw in ("avatar_iv", "avatar_v", "AVATAR_IV", "Avatar_V", "  avatar_iv  ",
+                        {"type": "avatar_v"}, {"type": "  Avatar_IV  "}):
+                assert_clean(render_avatar({**base, "engine": raw}), None)
+            assert_clean(render_avatar({**base, "engine": "heygen-avatar-6"}), "heygen-avatar-6")
+            assert_clean(render_avatar({**base, "engine": "avatar_v2"}), "avatar_v2")
+            assert_clean(render_avatar({**base, "engine": ""}), None)
+
+            # The app's choice wins. With nothing saved that choice is Avatar 6, so a template
+            # that still names a retired engine does not put avatar_iv or avatar_v on the request.
+            # choice None means the default. A retired choice is not sent.
+            cases = [
+                ("avatar_v", ["avatar_v"], None, None),
+                ("avatar_iv", ["avatar_iv"], None, None),
+                ("AVATAR_IV", ["AVATAR_IV", "heygen-avatar-6"], None, "heygen-avatar-6"),
+                ("Avatar_V", ["avatar_v"], None, None),
+                ("  avatar_iv  ", ["avatar_iv"], None, None),
+                ({"type": "avatar_v"}, ["avatar_v"], None, None),
+                ({"type": "  Avatar_IV  "}, ["avatar_iv", "heygen-avatar-6"], None, "heygen-avatar-6"),
+                ("heygen-avatar-6", ["avatar_v", "heygen-avatar-6"], None, "heygen-avatar-6"),
+                ("heygen-avatar-6", [], None, "heygen-avatar-6"),
+                ("heygen-avatar-6", ["avatar_iv"], None, None),
+                (None, ["heygen-avatar-6"], None, "heygen-avatar-6"),
+                ("avatar_v2", ["avatar_v2"], None, "avatar_v2"),
+                ("custom-engine", [], "template", "custom-engine"),
+                ("avatar_v", ["avatar_v", "heygen-avatar-6", "avatar_iii"], "avatar_iii", "avatar_iii"),
+                ("avatar_v", ["avatar_v", "heygen-avatar-6"], "avatar_v", "heygen-avatar-6"),
+                ("avatar_vi", ["heygen-avatar-6", "avatar_v"], "template", "heygen-avatar-6"),
+            ]
+            for engine, supported, choice, expected in cases:
+                state.update(engine=engine, supported=supported, look_status=200)
+                resolved = web_gui._heygen_template_avatar("hg-test-key-123456", TPL, choice)
+                assert resolved["engine"] == (expected or ""), (engine, supported, choice, resolved["engine"])
+                assert resolved["engine"].casefold() not in retired
+                assert resolved["background"] == {"type": "color", "value": "#112233"}
+                assert_clean(render_avatar(resolved), expected)
+
+            # Look details unavailable: the default Avatar 6 is still sent, not the retired template engine.
+            state.update(engine="avatar_iv", supported=["avatar_iv"], look_status=500)
+            resolved = web_gui._heygen_template_avatar("hg-test-key-123456", TPL)
+            assert resolved["engine"] == "heygen-avatar-6", resolved["engine"]
+            assert_clean(render_avatar(resolved), "heygen-avatar-6")
+
+            state.update(engine="heygen-avatar-6", supported=["heygen-avatar-6"], look_status=500)
+            resolved = web_gui._heygen_template_avatar("hg-test-key-123456", TPL)
+            assert resolved["engine"] == "heygen-avatar-6"
+            assert_clean(render_avatar(resolved), "heygen-avatar-6")
+
+        for body in posts:
+            got = sent_type(body)
+            if isinstance(got, str):
+                assert got.casefold() not in retired, body
+    finally:
+        (web_gui.requests.get, web_gui.requests.post, web_gui._hg_download, web_gui._HG_AUDIO_POLL_SECONDS,
+         web_gui.SCRIPTCRAFT_SETTINGS_PATH) = keep
+
+    return (f"{len(posts)} /v3/videos payloads; avatar_iv and avatar_v omitted in every case; "
+            "heygen-avatar-6, avatar_v2 and custom-engine still sent when the look allows them")
 
 
 
