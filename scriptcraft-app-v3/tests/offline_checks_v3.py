@@ -2727,6 +2727,8 @@ def _():
 
     retired = web_gui._HEYGEN_RETIRED_ENGINES
     assert retired == frozenset({"avatar_iv", "avatar_v"})
+    settings = Path(tempfile.mkdtemp(prefix="hg-engine-settings-")) / "settings.json"
+    settings.write_text("{}", encoding="utf-8")
 
     def sent_type(body):
         if "engine" not in body:
@@ -2743,11 +2745,13 @@ def _():
         blob = _json.dumps(body)
         assert "hg-test-key" not in blob
 
-    keep = (web_gui.requests.get, web_gui.requests.post, web_gui._hg_download, web_gui._HG_AUDIO_POLL_SECONDS)
+    keep = (web_gui.requests.get, web_gui.requests.post, web_gui._hg_download, web_gui._HG_AUDIO_POLL_SECONDS,
+            web_gui.SCRIPTCRAFT_SETTINGS_PATH)
     try:
         web_gui.requests.get, web_gui.requests.post = fake_get, fake_post
         web_gui._hg_download = fake_download
         web_gui._HG_AUDIO_POLL_SECONDS = 0
+        web_gui.SCRIPTCRAFT_SETTINGS_PATH = settings
         with tempfile.TemporaryDirectory() as d:
             work = Path(d)
             audio = work / "clip.mp3"
@@ -2775,34 +2779,40 @@ def _():
             assert_clean(render_avatar({**base, "engine": "avatar_v2"}), "avatar_v2")
             assert_clean(render_avatar({**base, "engine": ""}), None)
 
-            # The same rule when the engine comes from the saved template and its look.
+            # The app's choice wins. With nothing saved that choice is Avatar 6, so a template
+            # that still names a retired engine does not put avatar_iv or avatar_v on the request.
+            # choice None means the default. A retired choice is not sent.
             cases = [
-                ("avatar_v", ["avatar_v"], None),
-                ("avatar_iv", ["avatar_iv"], None),
-                ("AVATAR_IV", ["AVATAR_IV", "heygen-avatar-6"], None),
-                ("Avatar_V", ["avatar_v"], None),
-                ("  avatar_iv  ", ["avatar_iv"], None),
-                ({"type": "avatar_v"}, ["avatar_v"], None),
-                ({"type": "  Avatar_IV  "}, ["avatar_iv", "heygen-avatar-6"], None),
-                ("heygen-avatar-6", ["avatar_v", "heygen-avatar-6"], "heygen-avatar-6"),
-                ("heygen-avatar-6", [], "heygen-avatar-6"),
-                ("heygen-avatar-6", ["avatar_iv"], None),
-                (None, ["heygen-avatar-6"], None),
-                ("avatar_v2", ["avatar_v2"], "avatar_v2"),
-                ("custom-engine", [], "custom-engine"),
+                ("avatar_v", ["avatar_v"], None, None),
+                ("avatar_iv", ["avatar_iv"], None, None),
+                ("AVATAR_IV", ["AVATAR_IV", "heygen-avatar-6"], None, "heygen-avatar-6"),
+                ("Avatar_V", ["avatar_v"], None, None),
+                ("  avatar_iv  ", ["avatar_iv"], None, None),
+                ({"type": "avatar_v"}, ["avatar_v"], None, None),
+                ({"type": "  Avatar_IV  "}, ["avatar_iv", "heygen-avatar-6"], None, "heygen-avatar-6"),
+                ("heygen-avatar-6", ["avatar_v", "heygen-avatar-6"], None, "heygen-avatar-6"),
+                ("heygen-avatar-6", [], None, "heygen-avatar-6"),
+                ("heygen-avatar-6", ["avatar_iv"], None, None),
+                (None, ["heygen-avatar-6"], None, "heygen-avatar-6"),
+                ("avatar_v2", ["avatar_v2"], None, "avatar_v2"),
+                ("custom-engine", [], "template", "custom-engine"),
+                ("avatar_v", ["avatar_v", "heygen-avatar-6", "avatar_iii"], "avatar_iii", "avatar_iii"),
+                ("avatar_v", ["avatar_v", "heygen-avatar-6"], "avatar_v", "heygen-avatar-6"),
+                ("avatar_vi", ["heygen-avatar-6", "avatar_v"], "template", "heygen-avatar-6"),
             ]
-            for engine, supported, expected in cases:
+            for engine, supported, choice, expected in cases:
                 state.update(engine=engine, supported=supported, look_status=200)
-                resolved = web_gui._heygen_template_avatar("hg-test-key-123456", TPL)
-                assert resolved["engine"] == (expected or ""), (engine, supported, resolved["engine"])
+                resolved = web_gui._heygen_template_avatar("hg-test-key-123456", TPL, choice)
+                assert resolved["engine"] == (expected or ""), (engine, supported, choice, resolved["engine"])
+                assert resolved["engine"].casefold() not in retired
                 assert resolved["background"] == {"type": "color", "value": "#112233"}
                 assert_clean(render_avatar(resolved), expected)
 
-            # Look details unavailable: a retired engine on the template is still dropped.
+            # Look details unavailable: the default Avatar 6 is still sent, not the retired template engine.
             state.update(engine="avatar_iv", supported=["avatar_iv"], look_status=500)
             resolved = web_gui._heygen_template_avatar("hg-test-key-123456", TPL)
-            assert resolved["engine"] == ""
-            assert_clean(render_avatar(resolved), None)
+            assert resolved["engine"] == "heygen-avatar-6", resolved["engine"]
+            assert_clean(render_avatar(resolved), "heygen-avatar-6")
 
             state.update(engine="heygen-avatar-6", supported=["heygen-avatar-6"], look_status=500)
             resolved = web_gui._heygen_template_avatar("hg-test-key-123456", TPL)
@@ -2814,7 +2824,8 @@ def _():
             if isinstance(got, str):
                 assert got.casefold() not in retired, body
     finally:
-        (web_gui.requests.get, web_gui.requests.post, web_gui._hg_download, web_gui._HG_AUDIO_POLL_SECONDS) = keep
+        (web_gui.requests.get, web_gui.requests.post, web_gui._hg_download, web_gui._HG_AUDIO_POLL_SECONDS,
+         web_gui.SCRIPTCRAFT_SETTINGS_PATH) = keep
 
     return (f"{len(posts)} /v3/videos payloads; avatar_iv and avatar_v omitted in every case; "
             "heygen-avatar-6, avatar_v2 and custom-engine still sent when the look allows them")

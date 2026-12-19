@@ -488,9 +488,10 @@ and traces).
     presenter (slides with a presenter layout, and your sections) where no
     clip covers it yet, and the clips that would cover them: each starts and
     ends 0.5 s off screen, and stretches under 3 s apart share a clip. Pick
-    the template (its avatar, background and aspect ratio are used; an engine
-    the look still supports, such as heygen-avatar-6, is sent, while a saved
-    Avatar IV or Avatar V engine is left off so HeyGen can default to Avatar 6)
+    the template (its avatar, background and aspect ratio are used) and the
+    avatar model, chosen in the app, Avatar 6 by default. A saved Avatar IV
+    or Avatar V engine is not sent. Other models the look supports, such as
+    Avatar 6 Turbo, can be chosen too.
     and 1080p or 720p, and tick **Then upscale them to 4K with Topaz** with
     the model (the credits are shown). Nothing is sent until you confirm.
     Each stretch is cut out of the ElevenLabs MP3 (frames copied, into

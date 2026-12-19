@@ -12178,17 +12178,106 @@ def elevenlabs_revoice_start():
 # where its storyboard shows the presenter: each stretch of the MP3 is cut
 # out, uploaded as a HeyGen asset and drives the avatar of one of your
 # templates (POST /v3/videos with audio_asset_id). The template supplies the
-# avatar look, background, and aspect ratio from its composition. A saved
-# engine of avatar_iv or avatar_v (Avatar IV / Avatar V, any case) is not
-# sent: HeyGen retires those engines, and a request that omits engine
-# renders with Avatar 6 from 2027-01-01. Any other engine the look still
-# supports, such as heygen-avatar-6, is sent as engine.type.
+# avatar look, background, and aspect ratio. The avatar model is chosen in
+# the app (Avatar 6 by default). avatar_iv and avatar_v are retired and are
+# never sent; a template that still names either one renders with Avatar 6
+# when the look supports it.
 # The clips go in the script's heygen/ folder, not aRoll/: aRoll can already
 # hold chapter clips (the output folder can be shared by scripts), and
 # Create DaVinci Project would put both on the timeline. HeyGen renders at
 # 25 fps, as long as the audio.
 HEYGEN_AUDIO_MAX_BYTES = 32 * 1024 * 1024     # audio-to-video upload limit, per video
 HEYGEN_RESOLUTIONS = ("1080p", "720p")
+# The avatar model (HeyGen calls it the engine) is chosen here, not by the template
+# (user, 2026-12-19: the templates are not saving the model on the server, and the
+# clips should use Avatar 6). A template set to Avatar 6 reports "avatar_vi", which
+# POST /v3/videos does not take; sending nothing used to fall back to Avatar IV.
+# The values below are the ones engine.type accepts. "template" uses the template's
+# model. Avatar IV (avatar_iv) and Avatar V (avatar_v) are retired (rejected from
+# 2027-01-31) and are not offered or sent.
+HEYGEN_ENGINES = (("heygen-avatar-6", "Avatar 6"), ("heygen-avatar-6-turbo", "Avatar 6 Turbo"),
+                  ("avatar_iii", "Avatar III"),
+                  ("template", "What the template says"))
+HEYGEN_ENGINE_DEFAULT = "heygen-avatar-6"
+_HEYGEN_ENGINE_ALIASES = {"avatar_vi": "heygen-avatar-6", "avatar_6": "heygen-avatar-6"}   # a template's names
+_HEYGEN_ENGINE_NAMES = dict(HEYGEN_ENGINES)
+_HEYGEN_RETIRED_ENGINES = frozenset({"avatar_iv", "avatar_v"})
+
+
+def _heygen_engine_name(engine) -> str:
+    """Type string from a template element (a string or {"type": ...})."""
+    if isinstance(engine, dict):
+        engine = engine.get("type") or ""
+    if not isinstance(engine, str):
+        return ""
+    return engine.strip()
+
+
+def _heygen_is_retired(engine) -> bool:
+    return _heygen_engine_name(engine).casefold() in _HEYGEN_RETIRED_ENGINES
+
+
+def _heygen_engine_choice(value=None) -> str:
+    """The avatar model for presenter clips: the one given, else the saved one, else Avatar 6.
+
+    avatar_iv and avatar_v, including a value saved before they were retired, are not a choice.
+    """
+    v = _heygen_engine_name(value)
+    if _heygen_is_retired(v) or v not in _HEYGEN_ENGINE_NAMES:
+        v = _heygen_engine_name(_load_scriptcraft_settings().get("heygen_engine"))
+    if _heygen_is_retired(v) or v not in _HEYGEN_ENGINE_NAMES:
+        return HEYGEN_ENGINE_DEFAULT
+    return v
+
+
+def _heygen_usable_engine(engine, supported=None) -> str:
+    """Engine type for POST /v3/videos, or "" so the field is left off.
+
+    avatar_iv and avatar_v are always dropped. Another engine is kept when
+    the look lists no supported engines, or when that list includes it.
+    """
+    name = _heygen_engine_name(engine)
+    if not name or _heygen_is_retired(name):
+        return ""
+    if isinstance(supported, (list, tuple)) and supported and name not in supported:
+        return ""
+    return name
+
+
+def _heygen_pick_engine(choice: str, template_engine: str, supported: list) -> tuple:
+    """(engine.type to send, or "" to omit it, and a note when the choice could not be used).
+
+    avatar_iv and avatar_v are never returned. A template name of avatar_vi is Avatar 6.
+    """
+    raw_tpl = _heygen_engine_name(template_engine)
+    tpl = _HEYGEN_ENGINE_ALIASES.get(raw_tpl, raw_tpl)
+    retired_template = _heygen_is_retired(raw_tpl) or _heygen_is_retired(tpl)
+    if retired_template:
+        tpl = ""
+    listed = [e for e in (supported or []) if isinstance(e, str) and e.strip()]
+    allowed = [e for e in listed if not _heygen_is_retired(e)]
+
+    def ok(name: str) -> bool:
+        if not name or _heygen_is_retired(name):
+            return False
+        if not listed:
+            return True
+        return name in allowed
+
+    if choice == "template":
+        want = tpl or (HEYGEN_ENGINE_DEFAULT if retired_template else "")
+    else:
+        want = HEYGEN_ENGINE_DEFAULT if _heygen_is_retired(choice) else _heygen_engine_name(choice)
+    if ok(want):
+        note = ""
+        if want == HEYGEN_ENGINE_DEFAULT and (retired_template and choice == "template" or _heygen_is_retired(choice)):
+            note = "Avatar IV and Avatar V are retired, so Avatar 6 is used."
+        return want, note
+    fall = tpl if ok(tpl) else (HEYGEN_ENGINE_DEFAULT if ok(HEYGEN_ENGINE_DEFAULT) else (allowed[0] if allowed else ""))
+    label = _HEYGEN_ENGINE_NAMES.get(want, want) or "that model"
+    takes = ", ".join(_HEYGEN_ENGINE_NAMES.get(e, e) for e in allowed) or "no current model"
+    used = _HEYGEN_ENGINE_NAMES.get(fall, fall) if fall else "HeyGen's default"
+    return fall, (f"This avatar cannot use {label} through the API (it takes: {takes}), so {used} is used.")
 HEYGEN_FPS = 25
 _HG_AUDIO_POLL_SECONDS = 20
 _HG_AUDIO_MAX_WAIT = 4 * 3600
@@ -12274,42 +12363,11 @@ def _audio_pauses(path: Path) -> list:
     return pauses
 
 
-# HeyGen retires Avatar IV (avatar_iv) and Avatar V (avatar_v). From
-# 2027-01-01 a /v3/videos request that omits engine renders with Avatar 6.
-# From 2027-01-31 sending either retired type is an error. Drop them (any
-# case) so a saved template does not send them. Keep any other engine the
-# look still supports, for example heygen-avatar-6.
-_HEYGEN_RETIRED_ENGINES = frozenset({"avatar_iv", "avatar_v"})
-
-
-def _heygen_engine_name(engine) -> str:
-    """Type string from a template element (a string or {"type": ...})."""
-    if isinstance(engine, dict):
-        engine = engine.get("type") or ""
-    if not isinstance(engine, str):
-        return ""
-    return engine.strip()
-
-
-def _heygen_usable_engine(engine, supported=None) -> str:
-    """Engine type for POST /v3/videos, or "" so the field is left off.
-
-    avatar_iv and avatar_v are always dropped. Another engine is kept when
-    the look lists no supported engines, or when that list includes it.
-    """
-    name = _heygen_engine_name(engine)
-    if not name or name.casefold() in _HEYGEN_RETIRED_ENGINES:
-        return ""
-    if isinstance(supported, (list, tuple)) and supported and name not in supported:
-        return ""
-    return name
-
-
-def _heygen_template_avatar(key: str, template_id: str) -> dict:
-    """The avatar a template shows: look id, engine, background, aspect ratio,
-    plus the look's name and preview. Raises RuntimeError if there is none.
-    engine is the type POST /v3/videos will send, or "" when the template's
-    engine is retired (avatar_iv, avatar_v) or not one the look supports."""
+def _heygen_template_avatar(key: str, template_id: str, engine=None) -> dict:
+    """The avatar a template shows: look id, background, aspect ratio, plus the look's name and
+    preview, and the avatar model to render with (`engine`, else the saved choice, else Avatar 6;
+    the template's own engine only when the choice is "template"). avatar_iv and avatar_v are
+    never that model. Raises RuntimeError if there is none."""
     resp = requests.get(f"{HEYGEN_API_BASE}/v3/templates/{template_id}",
                         headers=_heygen_headers(key), timeout=20)
     if resp.status_code != 200:
@@ -12342,12 +12400,19 @@ def _heygen_template_avatar(key: str, template_id: str) -> dict:
             look = (lr.json() or {}).get("data") or {}
     except Exception:
         pass
-    engine = _heygen_usable_engine(avatar.get("engine"), look.get("supported_api_engines") or [])
+    engines = [str(e) for e in (look.get("supported_api_engines") or [])]
+    choice = _heygen_engine_choice(engine)
+    raw_template_engine = avatar.get("engine") or ""
+    template_engine = raw_template_engine if isinstance(raw_template_engine, str) else _heygen_engine_name(raw_template_engine)
+    engine, engine_note = _heygen_pick_engine(choice, template_engine, engines)
+    engine = _heygen_usable_engine(engine, engines)
     return {"template_id": template_id, "template_name": tpl.get("name") or "",
             "aspect_ratio": tpl.get("aspect_ratio") or "16:9",
             "avatar_id": avatar["avatar_id"], "avatar_name": look.get("name") or avatar["avatar_id"],
             "avatar_type": look.get("avatar_type") or "", "preview_image_url": look.get("preview_image_url") or "",
-            "engine": engine, "background": bg}
+            "engine": engine, "engine_name": _HEYGEN_ENGINE_NAMES.get(engine, engine) or "HeyGen's default",
+            "engine_choice": choice, "engine_note": engine_note, "template_engine": template_engine,
+            "engines": engines, "background": bg}
 
 
 def _hg_upload_audio(key: str, path: Path) -> str:
@@ -12583,7 +12648,7 @@ def heygen_template_avatar(template_id):
         return jsonify({"success": False, "needs_key": True,
                         "error": "Add your HeyGen API key in 🔑 API Keys first."}), 400
     try:
-        return jsonify({"success": True, **_heygen_template_avatar(key, template_id)})
+        return jsonify({"success": True, **_heygen_template_avatar(key, template_id, request.args.get("engine"))})
     except Exception as e:
         return jsonify({"success": False, "error": _redact_secret(str(e), key)}), 502
 
@@ -17065,7 +17130,8 @@ def explainer_heygen_options():
     saved = _load_scriptcraft_settings()
     out = {"success": True, "templates": [], "resolutions": list(HEYGEN_RESOLUTIONS), "topaz": bool(_topaz_key()),
            "template_id": saved.get("heygen_audio_template_id") or "",
-           "resolution": saved.get("heygen_audio_resolution") or "1080p"}
+           "resolution": saved.get("heygen_audio_resolution") or "1080p",
+           "engines": [{"id": k, "name": n} for k, n in HEYGEN_ENGINES], "engine": _heygen_engine_choice()}
     if not key:
         out.update(success=False, needs_key=True, error="Add your HeyGen API key in 🔑 API Keys first.")
         return jsonify(out), 400
@@ -17219,12 +17285,17 @@ def explainer_heygen_make(pid):
                         "error": "Add your Topaz API key in 🔑 API Keys to upscale the clips."}), 400
     if _xv.job_running(p.id):
         return jsonify({"success": False, "error": "Something is already running for this video."}), 409
+    engine_choice = str(data.get("engine") or "").strip()
+    if engine_choice and engine_choice not in _HEYGEN_ENGINE_NAMES:
+        return jsonify({"success": False, "error": f"Unknown avatar model: {engine_choice}"}), 400
+    engine_choice = _heygen_engine_choice(engine_choice)
     try:
-        avatar = _heygen_template_avatar(key, template_id)
+        avatar = _heygen_template_avatar(key, template_id, engine_choice)
     except Exception as e:
         return jsonify({"success": False, "error": _redact_secret(str(e), key)}), 502
     settings = _load_scriptcraft_settings()
-    settings.update(heygen_audio_template_id=template_id, heygen_audio_resolution=resolution)
+    settings.update(heygen_audio_template_id=template_id, heygen_audio_resolution=resolution,
+                    heygen_engine=engine_choice)
     _save_scriptcraft_settings(settings)
     root = _get_run_output_dir(title)
 

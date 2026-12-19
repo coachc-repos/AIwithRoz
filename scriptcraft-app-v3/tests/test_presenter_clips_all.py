@@ -60,7 +60,7 @@ def check_route(web_gui) -> None:
     web_gui._xv_newslide_host_todo = lambda proj: list(todo)
     web_gui._heygen_key = lambda: "k" * 20
     web_gui._xv_state = lambda proj: {}          # (the stand-in presenter above is not a real one)
-    web_gui._heygen_template_avatar = lambda key, tid: {"template_name": "T", "avatar_name": "A"}
+    web_gui._heygen_template_avatar = lambda key, tid, engine=None: {"template_name": "T", "avatar_name": "A"}
     web_gui._xv_newslide_host_clip = lambda proj, iid, *a, **k: made.append(iid) or 6.2
     web_gui._xv_make_clips = lambda *a, **k: (_ for _ in ()).throw(AssertionError("no narration stretch: not called"))
 

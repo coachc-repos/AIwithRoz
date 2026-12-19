@@ -15811,7 +15811,7 @@ Thank you for watching!`;
                 + '. That is <strong style="color:#e2e8f0;">' + spans.length + ' clip(s), ' + _xvFmt(secs) + '</strong> of the ' + _xvFmt(s.audio_seconds) + ' narration'
                 + ' (each starts and ends half a second off screen; stretches under 3 s apart share a clip). Each is cut from the ElevenLabs MP3, so it lip-syncs to the narration.' : '')
                 + moreNote + ' <strong style="color:#e2e8f0;">' + total + ' clip(s) in all, ' + _xvFmt(secs + moreSecs) + '.</strong></div>';
-            const m = _xv.mk || (_xv.mk = { loaded: false, loading: false, templates: [], template: '', resolution: '1080p', topaz: false, up: null, avatar: '', avatarOk: false, avatarImg: '', error: '' });
+            const m = _xv.mk || (_xv.mk = { loaded: false, loading: false, templates: [], template: '', resolution: '1080p', engines: [], engine: 'heygen-avatar-6', topaz: false, up: null, avatar: '', avatarOk: false, avatarImg: '', error: '' });
             if (!m.loaded && !m.loading) setTimeout(_xvMkLoad, 0);
             if (m.error) return html + '<div style="color:#f87171;">❌ ' + _xvEsc(m.error) + (m.needsKey ? ' <a href="#" onclick="closeExplainerModal(); openApiKeysModal(); return false;">🔑 API Keys</a>' : '') + '</div></div>';
             if (!m.loaded) return html + '<div style="color:#64748b;">Loading your HeyGen templates…</div></div>';
@@ -15819,6 +15819,7 @@ Thank you for watching!`;
             const credits = spans.reduce((n, x) => n + Math.ceil((x[1] - x[0]) * 25 / fpc), 0);
             html += '<div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;"><select id="xvMkTpl" class="xv-input" style="flex:1; min-width:180px;" onchange="xvMkTemplate(this.value)">'
                 + (m.templates.length ? m.templates.map(t => '<option value="' + _xvEsc(t.id) + '"' + (t.id === m.template ? ' selected' : '') + '>' + _xvEsc(t.name) + '</option>').join('') : '<option value="">No templates in your HeyGen account</option>') + '</select>'
+                + '<select id="xvMkEngine" class="xv-input" style="width:auto;" title="The avatar model HeyGen renders the clips with. It is set here, whatever the template says." onchange="xvMkEngine(this.value)">' + (m.engines || []).map(e => '<option value="' + _xvEsc(e.id) + '"' + (m.engine === e.id ? ' selected' : '') + '>' + _xvEsc(e.name) + '</option>').join('') + '</select>'
                 + '<select id="xvMkRes" class="xv-input" style="width:auto;" onchange="_xv.mk.resolution = this.value">' + ['1080p', '720p'].map(r => '<option' + (m.resolution === r ? ' selected' : '') + '>' + r + '</option>').join('') + '</select></div>'
                 + '<div style="display:flex; gap:8px; align-items:center; margin:6px 0; color:#94a3b8;">' + (m.avatarImg ? '<img src="' + _xvEsc(m.avatarImg) + '" alt="" referrerpolicy="no-referrer" style="height:44px; border-radius:4px;">' : '') + '<span>' + _xvEsc(m.avatar || '') + '</span></div>'
                 + '<label style="display:flex; gap:6px; align-items:center; flex-wrap:wrap; color:#cbd5e1;"><input type="checkbox" id="xvMkUp"' + (m.up ? ' checked' : '') + (m.topaz ? '' : ' disabled') + ' onchange="_xv.mk.up = this.checked; _xvRenderPresenter(true)"> ⬆️ Then upscale them to 4K with Topaz ' + _xvTopazModelSel()
@@ -15839,6 +15840,7 @@ Thank you for watching!`;
                 m.templates = d.templates || [];
                 m.template = m.templates.some(t => t.id === d.template_id) ? d.template_id : ((m.templates[0] || {}).id || '');
                 m.resolution = d.resolution || '1080p'; m.topaz = !!d.topaz;
+                m.engines = d.engines || []; m.engine = d.engine || 'heygen-avatar-6';
                 if (m.up === null) m.up = m.topaz;
             }
             _xvRenderPresenter(true);
@@ -15849,12 +15851,18 @@ Thank you for watching!`;
             m.template = id; m.avatar = 'Loading the avatar…'; m.avatarOk = false; m.avatarImg = '';
             _xvRenderPresenter(true);
             let d;
-            try { d = await (await fetch('/api/heygen/template-avatar/' + encodeURIComponent(id))).json(); } catch (e) { d = { success: false, error: e.message }; }
-            if (m.template !== id) return;
+            const eng = m.engine || '';
+            try { d = await (await fetch('/api/heygen/template-avatar/' + encodeURIComponent(id) + '?engine=' + encodeURIComponent(eng))).json(); } catch (e) { d = { success: false, error: e.message }; }
+            if (m.template !== id || (m.engine || '') !== eng) return;
             m.avatarOk = !!d.success;
-            m.avatar = d.success ? 'Avatar: ' + d.avatar_name + (d.engine ? ' · ' + d.engine : '') + ' · ' + (d.aspect_ratio || '16:9') : '❌ ' + (d.error || 'This template has no avatar.');
+            m.avatar = d.success ? 'Avatar: ' + d.avatar_name + ' · renders with ' + (d.engine_name || d.engine || 'HeyGen’s default') + ' · ' + (d.aspect_ratio || '16:9') + (d.engine_note ? ' · ⚠️ ' + d.engine_note : '') : '❌ ' + (d.error || 'This template has no avatar.');
+            m.engineName = d.success ? (d.engine_name || d.engine || '') : '';
             m.avatarImg = d.success ? (d.preview_image_url || '') : '';
             _xvRenderPresenter(true);
+        }
+        function xvMkEngine(id) {
+            _xv.mk.engine = id;
+            if (_xv.mk.template) xvMkTemplate(_xv.mk.template); else _xvRenderPresenter(true);
         }
         async function xvMakeClips() {
             const m = _xv.mk || {}, s = _xv.state || {};
@@ -15865,13 +15873,13 @@ Thank you for watching!`;
             const qq = q.quote;
             const extra = qq.new_slides || [], count = qq.spans.length + extra.length;
             if (!count) { _xvStatus('✅ Every stretch that shows the presenter has a clip.', '#34d399'); await xvRefresh(); return; }
-            if (!confirm('Make ' + count + ' HeyGen clip(s) with “' + tplName + '” (' + m.resolution + '): ' + _xvFmt(qq.seconds) + ' in all?\n\n'
+            if (!confirm('Make ' + count + ' HeyGen clip(s) with “' + tplName + '” (' + (m.engineName ? m.engineName + ', ' : '') + m.resolution + '): ' + _xvFmt(qq.seconds) + ' in all?\n\n'
                 + qq.spans.map(x => '• ' + _xvFmt(x[0]) + '–' + _xvFmt(x[1]) + ' (' + (x[1] - x[0]).toFixed(1) + ' s)').concat(
                     extra.map(n => '• ' + (n.role === 'subscribe' ? 'the subscribe slide' : 'a new slide') + ' (' + (+n.seconds || 0).toFixed(1) + ' s, its own voice' + (up ? ', not upscaled' : '') + ')')).join('\n')
                 + '\n\nHeyGen charges API credits for the length it renders.' + (up ? '\nThen Topaz ' + qq.label + ': about ' + qq.credits + ' credits (~$' + qq.dollars.toFixed(2) + '), charged only for upscales that finish.' : '')
                 + '\n\nEach clip is cut from the ElevenLabs MP3 (so it lip-syncs to the narration) and placed where it was cut.')) return;
             xvPause();
-            const d = await _xvPost(_xvApi('/heygen-make'), { confirm: true, template_id: m.template, resolution: m.resolution, upscale: up, model: model });
+            const d = await _xvPost(_xvApi('/heygen-make'), { confirm: true, template_id: m.template, resolution: m.resolution, engine: m.engine, upscale: up, model: model });
             if (!d.success) {
                 _xvStatus('❌ ' + _xvEsc(d.error || 'Could not start.') + (d.needs_key ? ' <a href="#" onclick="closeExplainerModal(); openApiKeysModal(); return false;">🔑 API Keys</a>' : ''), '#f87171');
                 return;
