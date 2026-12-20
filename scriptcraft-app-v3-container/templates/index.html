@@ -5713,7 +5713,7 @@
                             <div id="xvSlideList"></div>
                             <div id="xvGapPop" class="xv-pop" style="display:none;"></div>
                         </div>
-                        <div id="xvPane-clips" class="xv-pane"><div id="xvIvBox"></div><div id="xvClipsBody"></div></div>
+                        <div id="xvPane-clips" class="xv-pane"><div id="xvPostVideos"></div><div id="xvIvBox"></div><div id="xvClipsBody"></div></div>
                         <div id="xvPane-demo" class="xv-pane"><div id="xvDemoLive"></div><div id="xvDemoSetup"></div></div>
                         <div id="xvPane-articles" class="xv-pane" onpaste="xvArticlePaste(event)"></div>
                         <div id="xvPane-presenter" class="xv-pane"></div>
@@ -17617,7 +17617,36 @@ Thank you for watching!`;
             _xvIvProgress();          // (a moment on its way keeps its line and its greyed buttons)
         }
 
+        // 🎬 The videos in the script's posts (user, 2026-12-19: "pull the video clips that he replies to or references
+        // in his weekly tweets ... include it in the explainer by default"): what the last look found, and a button
+        // to look again. The clips themselves are ordinary clips in the list below.
+        function _xvRenderPostVideos() {
+            const el = document.getElementById('xvPostVideos');
+            if (!el) return;
+            const pv = (_xv.state || {}).post_videos || {};
+            if (!pv.posts_in_script) { el.innerHTML = ''; return; }
+            const added = pv.added || [];
+            let line = pv.running ? '<span class="xv-spin"></span>Reading the ' + pv.posts_in_script + ' post(s) the script links and looking for their videos…'
+                : !pv.at ? 'The script links ' + pv.posts_in_script + ' post(s) on X. Not looked at yet.'
+                : pv.posts + ' post(s) read. ' + (added.length ? added.length + ' video clip(s) added: '
+                    + added.map(a => _xvEsc(a.label) + (a.slide ? ' on ' + _xvEsc(a.slide) : ' (no slide: put it on one below)')).join(' · ') + '.' : 'No new video found.')
+                    + (pv.kept ? ' ' + pv.kept + ' were here already.' : '')
+                    + ((pv.unread || []).length ? ' X did not show ' + pv.unread.length + ' post(s).' : '')
+                    + ((pv.errors || []).length ? ' <span style="color:#fca5a5;">Not downloaded: ' + pv.errors.map(e => _xvEsc(e.msg)).join(' · ') + '</span>' : '');
+            el.innerHTML = '<div class="xv-item" style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">'
+                + '<div style="flex:1; min-width:220px;"><strong style="color:#e2e8f0;">🎬 Videos in the posts</strong>'
+                + '<div style="color:#94a3b8; margin-top:3px; line-height:1.45;">' + line + '</div>'
+                + '<div style="color:#64748b; margin-top:3px;">A clip of the first seconds of each video he replied to, quoted or posted, on the slide about that post. No cost. Trim or move each one below.</div></div>'
+                + '<button class="xv-btn small" onclick="xvPostVideos()"' + (pv.running ? ' disabled' : '') + '>🎬 Look again</button></div>';
+        }
+        async function xvPostVideos() {
+            const d = await _xvPost(_xvApi('/post-videos'), {});
+            if (!d.success) { _xvStatus('❌ ' + _xvEsc(d.error || 'Could not start.'), '#f87171'); return; }
+            _xv.state = Object.assign(_xv.state || {}, d);
+            await xvRefresh();
+        }
         function _xvRenderClips() {
+            _xvRenderPostVideos();
             const el = document.getElementById('xvClipsBody') || document.getElementById('xvPane-clips');
             if (!el) return;
             const s = _xv.state || {};

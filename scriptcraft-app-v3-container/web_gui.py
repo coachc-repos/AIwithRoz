@@ -12671,6 +12671,7 @@ _m3d.xai_key = lambda: _saved_or_env_key("grok_api_key", "XAI_API_KEY")   # Grok
 _XV_STATUSES = {"confirmed", "edited", "filled", "dropped"}
 _XV_FILE_DIRS = ("renders", "final", "stills", "logos", "host", "working", "articles", "shorts", "toons")
 import explainer_toondraw as _xtd
+import explainer_postvideos as _xpv
 _xtd.xai_key = lambda: _saved_or_env_key("grok_api_key", "XAI_API_KEY")   # 🖍️ Grok draws the drawn cartoon's shots
 
 
@@ -13453,6 +13454,9 @@ def _xv_state(p) -> dict:
             "end": _xv_public_bookend(p, "end"),
         },
         "youtube": _xv.yt_public(p),
+        # 🎬 the videos in the script's posts (the ones he replied to or quoted): what the last look found
+        "post_videos": {**(d.get("post_videos") or {}), "posts_in_script": _xv_post_count(p),
+                        "running": _xv.job_running(p.id, _xpv.LANE)},
         "shorts": _xs.public_state(p),
     }
     import explainer_articles as _xa
@@ -14431,9 +14435,76 @@ def _xv_subscribe_after_job(proj, status=None, cancel=None) -> None:
         _xv_log(f"⚠️ Subscribe slide skipped: {e}", "warning")
 
 
+_XV_POSTS_SEEN: dict = {}
+
+
+def _xv_post_count(p) -> int:
+    """How many posts on X the video's script links (counted again only when the script file changes)."""
+    try:
+        f = p.dir / "script.txt"
+        key = (f.stat().st_mtime_ns, f.stat().st_size)
+        hit = _XV_POSTS_SEEN.get(str(p.dir))
+        if not hit or hit[0] != key:
+            hit = (key, len(_xpv.script_posts(p.read("script.txt") or "")))
+            _XV_POSTS_SEEN[str(p.dir)] = hit
+        return hit[1]
+    except OSError:
+        return 0
+
+
+def _xv_post_videos_start(p, auto: bool = False) -> "tuple[bool, str]":
+    """🎬 Pull the videos in the script's posts (the ones he replied to or quoted, and his own): no paid call. With
+    `auto` (the dialog opened a video that was never looked at) it does nothing when it cannot run."""
+    if not p.data.get("current"):
+        return False, "Build the video first."
+    if not _xv_post_count(p):
+        return False, "The script links no post on X."
+    if auto and (p.data.get("post_videos") or os.environ.get("SCRIPTCRAFT_POST_VIDEOS", "1").strip() == "0"):
+        return False, ""
+    try:
+        _xv.require_ffmpeg()
+        _xv.ytdlp_base_cmd()
+        if not _xv.find_chrome():
+            raise _xv.YoutubeError("Chrome was not found: it reads the posts' public pages.")
+    except Exception as e:  # noqa: BLE001
+        return False, str(e)[:240]
+
+    def job(proj, cancel, status):
+        status(message="🎬 Reading the posts the script links…", progress=0.05)
+        res = _xpv.pull(proj, cancel=cancel, status=status, log=_xv_log)
+        n, on = len(res["added"]), sum(1 for a in res["added"] if a.get("slide"))
+        return {"message": (f"🎬 {res['posts']} post(s) read: {n} video clip(s) added"
+                            + (f", {on} on their slides" if n else "")
+                            + (f", {res['kept']} there already" if res["kept"] else "")
+                            + (f"; {len(res['unread'])} post(s) X did not show" if res["unread"] else "")
+                            + (f"; {len(res['errors'])} not downloaded" if res["errors"] else "")),
+                "changed": [a["slide"] for a in res["added"] if a.get("slide")]}
+
+    if not _xv.start_job(p, "post-videos", job, _xv_log, lane=_xpv.LANE, label="Videos in the posts"):
+        return False, "The posts are being read already."
+    return True, ""
+
+
+@app.route("/api/explainer/<pid>/post-videos", methods=["POST"])
+def explainer_post_videos(pid):
+    """🎬 Look again for the videos in the script's posts and add a clip of each new one."""
+    data = request.get_json(silent=True) or {}
+    p = _xv_project((data.get("title") or "").strip(), pid)
+    if p is None:
+        return jsonify({"success": False, "error": "Project not found."}), 404
+    ok, why = _xv_post_videos_start(p)
+    if not ok:
+        return jsonify({"success": False, "error": why or "Could not start."}), 400
+    return jsonify({"success": True, **_xv_state(p)})
+
+
 def _xv_subscribe_offer(p) -> dict:
     """The dialog opened a video: add its subscribe slide if missing and, when it has
     no voice yet, start the one short job that makes it. Returns the state."""
+    try:        # 🎬 and, once a video, the clips of the videos its posts reply to or show (user, 2026-12-19)
+        _xv_post_videos_start(p, auto=True)
+    except Exception as e:  # noqa: BLE001
+        logger.warning("⚠️ The videos in the posts were not looked for: %s", e)
     if p.data.get("current") and not _xv.subscribe_out(p):       # (off, or the script asks for the subscribe itself)
         _xv.subscribe_ensure(p, _xv_subscribe_default_text())
         if _xv_subscribe_needs_voice(p) is not None and _xv_voice_cfg()[0] is not None:

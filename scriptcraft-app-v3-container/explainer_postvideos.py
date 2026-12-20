@@ -1,0 +1,258 @@
+"""🎬 The videos in the posts.
+
+The user, 2026-12-19, of the Elon AI Weekly: "we also have to automatically, in the explainer, generate and pull the
+video clips that he replies to or references in his weekly tweets for that week. If he replies or comments regarding
+a specific video, we need to grab clips from that video and include it in the explainer by default."
+
+How it works. Every post on X that the script links is read on X's own public embed page (the page the Articles tab
+already takes its picture of a post from: no sign-in, no key). That page shows the post he replied to and the post he
+quoted, with their links. Each of those posts, and his own, is asked for its video with the app's downloader
+(yt-dlp, as in the Clips tab). The first twenty seconds of a video that is there are downloaded, a clip is cut from
+its start, and the clip goes on the slide that talks about that post (when that slide has no clip yet). The clip is
+an ordinary clip in the Clips tab from then on: trim it, move it, take it off.
+
+Nothing here is paid. A post X does not serve on its embed page, and a post with no video, are listed and left alone.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import re
+import time
+from typing import Callable, Optional
+
+MAX_POSTS = 16              # posts of a script that are read
+MAX_VIDEOS = 6              # videos pulled into one video
+SECTION_S = 20.0            # how much of a video is downloaded (its start)
+CLIP_S = 14.0               # the clip that goes on the slide
+LANE = "postvideos"
+_STATUS_RE = re.compile(r"https?://(?:www\.|mobile\.)?(?:x|twitter)\.com/([A-Za-z0-9_]{1,15})/status(?:es)?/(\d{5,25})", re.I)
+_WHEN_RE = re.compile(r"^\d{1,2}:\d{2}\s*[AP]M\s*·", re.I)
+
+_EMBED_JS = """(() => {
+  const links = Array.from(document.querySelectorAll('a[href]')).map(a => a.href).filter(h => /\\/status(es)?\\/\\d+/.test(h));
+  return {text: (document.body.innerText || '').slice(0, 4000), links: Array.from(new Set(links)).slice(0, 30)};
+})()"""
+
+
+def script_posts(script: str) -> list:
+    """[{id, url, pos}]: the posts on X the script links, each once, in the order of the LAST place each is named
+    (a weekly script lists every post in its opening count and names it again in the chapter about it)."""
+    last = {}
+    for m in _STATUS_RE.finditer(script or ""):
+        last[m.group(2)] = (m.start(), m.group(1))
+    rows = sorted(last.items(), key=lambda kv: kv[1][0])
+    return [{"id": sid, "url": f"https://x.com/{handle}/status/{sid}", "pos": pos} for sid, (pos, handle) in rows]
+
+
+def near_words(script: str, pos: int, words: int = 10) -> str:
+    """The first spoken words after the place `pos` of the script: the narration a production note belongs to."""
+    for line in (script or "")[pos:].split("\n")[1:40]:
+        line = line.strip()
+        if not line or line.startswith("[") or line.endswith("]") or re.match(r"^(Host:|Heading:|Title:|[A-Z ]{4,}:)", line):
+            continue
+        got = line.split()
+        if len(got) >= 6:
+            return " ".join(got[:words])
+    return ""
+
+
+def parse_embed(status_id: str, page: Optional[dict]) -> dict:
+    """{text, refs: [{id, url, handle, how}]} of a post, from its embed page's words and links. `how`: "reply"
+    (the post it answers) or "quote" (the post it shows)."""
+    text = str((page or {}).get("text") or "")
+    replying = {h.lower() for h in re.findall(r"Replying to @([A-Za-z0-9_]{1,15})", text)}
+    refs, seen = [], {str(status_id)}
+    for href in (page or {}).get("links") or []:
+        m = _STATUS_RE.search(str(href))
+        if not m or m.group(2) in seen:
+            continue
+        seen.add(m.group(2))
+        handle = m.group(1)
+        refs.append({"id": m.group(2), "handle": handle, "url": f"https://x.com/{handle}/status/{m.group(2)}",
+                     "how": "reply" if handle.lower() in replying else "quote"})
+    lines = [ln.strip() for ln in text.split("\n")]
+    if "Follow" in lines:
+        lines = lines[lines.index("Follow") + 1:]
+    body = []
+    for ln in lines:
+        if _WHEN_RE.match(ln):
+            break
+        if ln and not ln.startswith("Replying to @"):
+            body.append(ln)
+    return {"text": " ".join(body)[:1200], "refs": refs[:3], "served": bool(body) or bool(refs)}
+
+
+def read_embeds(ids: list) -> dict:
+    """{status id: the embed page's {text, links}} for the posts, read in one headless Chrome (the app's own)."""
+    import explainer_articles as xa
+    import explainer_video as xv
+    found = xv.find_chrome()
+    if not found:
+        raise RuntimeError("Chrome was not found: it reads the posts' public pages.")
+
+    async def run():
+        out = {}
+        async with xv._Chrome(*found) as c:
+            for sid in ids:
+                try:
+                    await c.call("Page.navigate", {"url": xa.embed_url(sid)}, page=True)
+                    page = {}
+                    for _ in range(10):                      # (the post is drawn by the page's own script)
+                        await asyncio.sleep(0.8)
+                        page = await c.evaluate(_EMBED_JS) or {}
+                        if "Follow" in str(page.get("text") or ""):
+                            break
+                    out[sid] = page
+                except Exception:  # noqa: BLE001 - one post that does not load leaves the others
+                    out[sid] = {}
+        return out
+    return asyncio.run(run())
+
+
+def probe(url: str, runner=None) -> Optional[dict]:
+    """{seconds, title} of the video in a post (or at a link), None when it has none."""
+    import explainer_video as xv
+    try:
+        r = xv._run_ytdlp(xv.ytdlp_dump_cmd(url), timeout=90, runner=runner)
+        if r.returncode != 0:
+            return None
+        data = json.loads(r.stdout or "{}")
+    except Exception:  # noqa: BLE001 - no video, or the post is not public
+        return None
+    secs = float(data.get("duration") or 0)
+    return {"seconds": round(secs, 2), "title": str(data.get("title") or "")[:120]} if secs > 0 else None
+
+
+def find(script: str, *, reader: Optional[Callable] = None, prober: Optional[Callable] = None,
+         cancel=None, status: Callable = lambda *a, **k: None) -> dict:
+    """{"posts": how many posts were read, "found": [{post, url, how, handle, seconds, title, text, pos}],
+    "unread": [post ids X did not serve]}: one video a post, the post he answers or shows before his own."""
+    posts = script_posts(script)[:MAX_POSTS]
+    pages = (reader or read_embeds)([p["id"] for p in posts]) if posts else {}
+    prober = prober or probe
+    found, unread, seen = [], [], set()
+    for k, p in enumerate(posts):
+        if cancel is not None and cancel.is_set():
+            break
+        status(message=f"🎬 Post {k + 1} of {len(posts)}: looking for a video…", progress=0.1 + 0.4 * k / max(1, len(posts)))
+        page = parse_embed(p["id"], pages.get(p["id"]))
+        if not page["served"]:
+            unread.append(p["id"])
+            continue
+        own = {"id": p["id"], "url": p["url"], "handle": p["url"].split("/")[3], "how": "own"}
+        for ref in page["refs"] + [own]:
+            if ref["url"] in seen:
+                continue
+            info = prober(ref["url"])
+            if info:
+                seen.add(ref["url"])
+                found.append({"post": p["id"], "url": ref["url"], "how": ref["how"], "handle": ref["handle"],
+                              "seconds": info["seconds"], "title": info["title"], "text": page["text"], "pos": p["pos"]})
+                break
+        if len(found) >= MAX_VIDEOS:
+            break
+    return {"posts": len(posts), "found": found, "unread": unread}
+
+
+_STOP = frozenset("""the and for with that this from have has had was were are his her its their our your you not but
+what when where which who how why new now out all one two get got just more most very into over about than then they them
+will would could should can may here there been being also only some any each video videos post posts first minute drive
+elon musk""".split())
+
+
+def _keys(text: str) -> set:
+    words = re.findall(r"[a-z0-9]+", re.sub(r"['\u2019]s\b", "", str(text or "").lower()))
+    return {w[:-1] if len(w) > 4 and w.endswith("s") else w for w in words if len(w) >= 3 and w not in _STOP}
+
+
+def keyword_slide(text: str, slides: list) -> str:
+    """The first slide whose narration shares the most telling words with `text` (a video's title, a post's
+    words): at least two of them. "" when none does."""
+    want = _keys(text)
+    best, top = "", 1
+    for m in slides or []:
+        hits = len(want & _keys(m.get("spoken") or ""))
+        if hits > top:
+            best, top = str(m.get("id") or ""), hits
+    return best
+
+
+def label_of(f: dict) -> str:
+    how = {"reply": "the video he replied to", "quote": "the video he quoted", "own": "his video"}.get(f.get("how"), "video")
+    who = str(f.get("handle") or "")
+    return (how[0].upper() + how[1:] if who in ("", "i") else f"@{who}: {how}")[:60]
+
+
+def place_for(f: dict, script: str, spoken: str, slides: list) -> str:
+    """The slide about the post a video belongs to: the one that says the post's words, else the one whose
+    narration shares the most words with the video's title and the post, else the narration by the post's note."""
+    import explainer_articles as xa
+    phrase = xa.key_phrase(f.get("text") or "", spoken)
+    hit = xa._best_slide(xa._clean_phrase(phrase), slides) if phrase else None
+    if hit is not None:
+        return str(hit.get("id"))
+    title = re.sub(r"^[^-]{0,40} - ", "", str(f.get("title") or ""))
+    got = keyword_slide(title, slides) or keyword_slide(title + " " + str(f.get("text") or ""), slides)
+    if got:
+        return got
+    phrase = near_words(script, f.get("pos") or 0)
+    hit = xa._best_slide(xa._clean_phrase(phrase), slides) if phrase else None
+    return str(hit.get("id")) if hit is not None else ""
+
+
+def pull(project, *, cancel=None, status: Callable = lambda *a, **k: None, log: Callable = lambda *a, **k: None,
+         reader: Optional[Callable] = None, prober: Optional[Callable] = None, downloader: Optional[Callable] = None) -> dict:
+    """Find the videos in the script's posts, download the start of each, cut a clip and put it on the slide about
+    that post. Returns {"posts", "added": [{slide, label, url}], "kept": how many were there already, "unread"}."""
+    import explainer_articles as xa
+    import explainer_video as xv
+    script = project.read("script.txt") or ""
+    got = find(script, reader=reader, prober=prober, cancel=cancel, status=status)
+    try:
+        slides = project.compile().get("slides") or [] if project.data.get("current") else []
+    except Exception:  # noqa: BLE001
+        slides = []
+    real = [m for m in slides if not m.get("insert") and m.get("kind") not in ("intro", "end", "video")]
+    known = {m["id"] for m in real}
+    spoken = (script + "\n" + (project.read("spoken.txt") or "")).strip()
+    added, kept, errors = [], 0, []
+    for k, f in enumerate(got["found"]):
+        if cancel is not None and cancel.is_set():
+            break
+        url = xv.clean_video_url(f["url"])
+        if any(v.get("url") == url and v.get("status") != "error" for v in xv.load_youtube(project.data)["videos"]):
+            kept += 1
+            continue
+        label = label_of(f)
+        status(message=f"🎬 Downloading {label} ({k + 1} of {len(got['found'])})…", progress=0.5 + 0.45 * k / max(1, len(got["found"])))
+        end = round(min(SECTION_S, max(2.0, f["seconds"])), 2)
+        try:
+            rec, created = xv.yt_begin_section(project, url, 0.0, end, label)
+            if created:
+                info = (downloader or xv.yt_download)(rec["url"], project.dir / rec["file"], video_id=rec["id"], section=(0.0, end))
+                info["title"] = label
+                xv.yt_finish_video(project, rec["id"], info)
+                have = max(1.0, float(info.get("seconds") or end))
+                clip = xv.yt_add_clip(project, rec["id"], "0", f"{min(CLIP_S, have - 0.05):.3f}", label=label)
+            else:
+                kept += 1
+                continue
+        except Exception as e:  # noqa: BLE001 - one video that cannot be had leaves the others
+            errors.append({"url": url, "msg": str(e)[:200]})
+            log(f"⚠️ The video in {url} was not downloaded: {str(e)[:160]}", "warning")
+            continue
+        # The slide about that post: the one that says the post's words, else the narration by its note.
+        slide = place_for(f, script, spoken, real)
+        taken = {c.get("slide") for c in xv.load_youtube(project.data)["clips"] if c.get("slide")} | set(xv.no_clip_ids(project.data))
+        if slide and slide in known and slide not in taken:
+            xv.yt_assign(project, clip["id"], slide, known=known)
+        else:
+            slide = ""
+        added.append({"slide": slide, "label": label, "url": url, "post": f["post"]})
+        log(f"🎬 {label}: a clip from {url}" + (f" on {slide}" if slide else " (in the Clips tab: no slide picked)"))
+    with project.lock:
+        project.data["post_videos"] = {"at": time.time(), "posts": got["posts"], "added": added, "kept": kept,
+                                       "unread": got["unread"], "errors": errors}
+    project.save()
+    return {"posts": got["posts"], "added": added, "kept": kept, "unread": got["unread"], "errors": errors}
