@@ -749,6 +749,14 @@ def build_pro_user_message(title: str, brief: str = "", quotes: Optional[list] =
            "matching the GOLDEN REFERENCE structure and voice exactly.\n\n")
         + writer_user_addon(_brief)
     )
+    # 📅 The Elon weekly update (elon_weekly.py): its rules lead the brief; said once more last, after the
+    # golden reference and the playbook, which end a script on a call back and a question.
+    if "ELON WEEKLY AI UPDATE" in (_brief or "").upper():
+        user += ("\n\nTHIS SCRIPT IS THE ELON WEEKLY AI UPDATE. Its rules, at the top of the brief, win over the "
+                 "reference, the playbook and the channel script rules: the count hook, the Weekly Update line, one "
+                 "chapter a topic, the key line of each post he answered read out word for word with who wrote it, "
+                 "and the close said exactly as given, with nothing after it: no verdict, no call back, no "
+                 "prediction, no closing question.")
     locked = direct and bool(re.sub(r"\s+", "", str((hook or {}).get("text") or "")))
     return _with_episode_hook_length(user, None if locked else hook_words)
 

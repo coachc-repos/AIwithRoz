@@ -2162,6 +2162,17 @@ async def process_script_creation(session_id, topic, audience, tone,
         # Initial progress
         streamer.send_update("🚀 Initializing script creation system...", 5)
 
+        # 📅 The Elon weekly update (user, 2026-12-19): his posts of the week are read first (one Grok search of X,
+        # then X's own pages for the posts he answered), and the format's rules and that sheet lead the brief, so
+        # every writer quotes the key line of the posts he replied to and closes the way the series does.
+        try:
+            if _elon_weekly.wants_weekly(topic, description):
+                streamer.send_update("📅 Elon weekly update: Grok is reading his posts of the last 7 days on X…", 5)
+                description = await asyncio.to_thread(
+                    _elon_weekly.weekly_brief, topic, description, lambda m: streamer.send_update(m, 5))
+        except Exception as _we:  # noqa: BLE001 - the script is still written, from the brief alone
+            logger.warning(f"⚠️ Elon weekly: the posts were not read ({_we})")
+
         # Import the system
         from linedrive_azure.agents.enhanced_autogen_system import (
             EnhancedAutoGenSystem
@@ -4890,6 +4901,8 @@ def _recency_rules(days: int = IDEA_RECENCY_DAYS) -> str:
         "prediction, so predict its next step instead."
     )
 
+from linedrive_azure.agents import elon_weekly as _elon_weekly      # 📅 the weekly episode on Elon Musk's AI posts
+
 # --- Idea Generator content lanes -------------------------------------------
 # Historically the Idea Generator hard-coded a "careers / resumes / layoffs"
 # weighting into its system prompt, so *every* batch drifted back to job-hunting
@@ -4916,6 +4929,7 @@ IDEA_LANES = {
         "and products involved, and explain what it means for a normal viewer. "
         "Do NOT default to job/resume/career ideas.\n\n"
     ),
+    "elon_weekly": _elon_weekly.IDEA_LANE,
     "tools": (
         "CONTENT LANE — TOOLS & HOW-TO: weight ideas toward hands-on demos, "
         "comparisons, workflows and step-by-steps with specific named AI "
@@ -6376,6 +6390,8 @@ def _ideas_generate_run(data: dict, idea_doc, idea_doc_name: str, idea_doc_text:
         user_request = (
             "AI explainer and tutorial ideas for the terms and tools viewers keep "
             "hearing about" if explainer else
+            "This week's episode of the weekly update on what Elon Musk posted about AI on X (the last 7 days)"
+            if lane_key == "elon_weekly" else
             "Trending AI episode ideas based on the current top AI videos on YouTube")
 
     system = _explainer_ideas_system(lane_block, primer=primer) if explainer else (
@@ -6891,6 +6907,9 @@ def api_ideas_describe():
     if primer:
         idea_format = "explainer"
         fmt_block = IDEA_PRIMER_BRIEF_FORMAT
+    # 📅 The Elon weekly update reports the week: no side, no verdict (elon_weekly.py)
+    if _elon_weekly.wants_weekly(title, data.get("request"), data.get("angle")) or (data.get("lane") or "") == "elon_weekly":
+        fmt_block = _elon_weekly.BRIEF_FORMAT + fmt_block
 
     explainer = idea_format == "explainer"
     doc_rule = (

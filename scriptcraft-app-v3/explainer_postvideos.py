@@ -30,6 +30,8 @@ _STATUS_RE = re.compile(r"https?://(?:www\.|mobile\.)?(?:x|twitter)\.com/([A-Za-
 _WHEN_RE = re.compile(r"^\d{1,2}:\d{2}\s*[AP]M\s*·", re.I)
 
 _EMBED_JS = """(() => {
+  // (X draws an emoji as a picture: its character is put back, so a reply that is only a one hundred is read)
+  document.querySelectorAll('img[alt]').forEach(i => { if (/emoji/.test(i.src || '') && i.alt && i.parentNode) i.parentNode.replaceChild(document.createTextNode(i.alt), i); });
   const links = Array.from(document.querySelectorAll('a[href]')).map(a => a.href).filter(h => /\\/status(es)?\\/\\d+/.test(h));
   return {text: (document.body.innerText || '').slice(0, 4000), links: Array.from(new Set(links)).slice(0, 30)};
 })()"""
@@ -78,9 +80,17 @@ def parse_embed(status_id: str, page: Optional[dict]) -> dict:
     for ln in lines:
         if _WHEN_RE.match(ln):
             break
-        if ln and not ln.startswith("Replying to @"):
+        if ln and not ln.startswith("Replying to @") and ln not in ("Watch on X", "Show more", "·"):
             body.append(ln)
-    return {"text": " ".join(body)[:1200], "refs": refs[:3], "served": bool(body) or bool(refs)}
+    # His own words end where the post he shows begins (its writer's name, then @handle).
+    for r in refs:
+        tag = "@" + r["handle"].lower()
+        at = next((k for k, ln in enumerate(body) if ln.lower() == tag), -1)
+        if r["how"] == "quote" and at >= 1:
+            body = body[:at - 1]
+            break
+    text = re.sub(r"\s*\b(?:Show more|Watch on X)\s*$", "", " ".join(body)).strip()
+    return {"text": text[:1200], "refs": refs[:3], "served": bool(body) or bool(refs)}
 
 
 def read_embeds(ids: list) -> dict:
