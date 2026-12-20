@@ -202,8 +202,11 @@ def test_intro_is_on_after_the_hook_and_outside_the_avatar_cap(tmp_path, monkeyp
     sys.path.insert(0, str(ROOT / "scriptcraft-app-v3"))
     import explainer_video as xv
 
-    assert xv.include_intro_on(None) is True
+    assert xv.include_intro_on(None) is False
+    assert xv.include_intro_on("on") is True
     assert xv.include_intro_on("off") is False
+    assert xv.include_disclosure_on(None) is True
+    assert xv.include_disclosure_on("off") is False
     assert xv.intro_disclosure_line(None) == "I'm Roz's digital twin."
     assert xv._cli(["make-intro-disclosure"]) == 2
     assert not (tmp_path / "channel" / xv.INTRO_WITH_DISCLOSURE).exists()
@@ -249,7 +252,14 @@ def test_intro_is_on_after_the_hook_and_outside_the_avatar_cap(tmp_path, monkeyp
 
     on = xv.resolve_bookend({"include_intro": True}, "intro")
     assert on["source"] == "channel" and "intro_with_disclosure" in on["file"]
-    off = xv.resolve_bookend({"include_intro": False}, "intro")
+    assert not on.get("disclosure_only")
+    short = xv.resolve_bookend({"include_intro": False}, "intro")
+    assert short.get("disclosure_only") and xv.INTRO_DISCLOSURE_CLIP in short["file"]
+    assert "intro_with_disclosure" not in short["file"]
+    music = xv.resolve_bookend({"include_intro": True, "include_disclosure": False}, "intro")
+    assert music["source"] == "channel" and music.get("file")
+    assert "intro_with_disclosure" not in music["file"] and not music.get("disclosure_only")
+    off = xv.resolve_bookend({"include_intro": False, "include_disclosure": False}, "intro")
     assert off["source"] == "off" and not off["file"]
 
     compiled = {

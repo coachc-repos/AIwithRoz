@@ -5449,10 +5449,14 @@ def save_channel_bookend(kind: str, src: Optional[Path] = None, *, start=0, end=
     return {**rec, "kind": kind, "file": str(video) if video.is_file() else ""}
 
 
-# The channel intro opens with one short HeyGen line, then the existing intro.
-# The line is configurable. The joined file is cached in the channel folder and
-# reused. Real HeyGen output is never invented here: without a clip from the
-# avatar tool, nothing is written.
+# The channel intro can open with one short HeyGen line, then the existing intro.
+# The line is configurable. The short clip and the joined file are cached in the
+# channel folder and reused. Real HeyGen output is never invented here: without
+# a clip from the avatar tool, nothing is written.
+# The music intro and this disclosure are separate switches. Disclosure stays on
+# by default so turning the music intro off does not drop the digital-twin line.
+# When the music intro is off, only the short clip plays. When both are on, the
+# joined file plays (disclosure, then the music).
 INTRO_DISCLOSURE_DEFAULT = "I'm Roz's digital twin."
 INTRO_DISCLOSURE_CLIP = "intro_disclosure.mp4"
 INTRO_WITH_DISCLOSURE = "intro_with_disclosure.mp4"
@@ -5467,13 +5471,36 @@ def intro_disclosure_line(text=None) -> str:
     return spoken or INTRO_DISCLOSURE_DEFAULT
 
 
-def include_intro_on(value=None) -> bool:
-    """Whether this episode plays the channel intro after the hook. Default on."""
+# Music sting after the hook. Off unless this episode turns it on.
+INCLUDE_INTRO_DEFAULT = False
+# Short "I'm Roz's digital twin" line. On unless this episode turns it off.
+INCLUDE_DISCLOSURE_DEFAULT = True
+_OFF_VALUES = ("0", "off", "false", "no")
+
+
+def _flag_on(value, default: bool) -> bool:
+    """A stored on/off flag. None or blank uses `default`."""
     if value is None or value == "":
-        return True
+        return default
     if isinstance(value, str):
-        return value.strip().lower() not in ("0", "off", "false", "no")
+        return value.strip().lower() not in _OFF_VALUES
     return bool(value)
+
+
+def include_intro_on(value=None) -> bool:
+    """Whether this episode plays the channel music intro after the hook. Default off."""
+    return _flag_on(value, INCLUDE_INTRO_DEFAULT)
+
+
+def include_disclosure_on(value=None) -> bool:
+    """Whether this episode plays the short digital-twin disclosure. Default on.
+
+    Independent of the music intro. When the intro is also on and the joined
+    file is cached, that file plays (disclosure, then the music). When the
+    intro is off, only the short disclosure clip plays, and only if it has
+    been generated. Nothing is invented when the clip is missing.
+    """
+    return _flag_on(value, INCLUDE_DISCLOSURE_DEFAULT)
 
 
 def _disclosure_paths(root: Optional[Path] = None) -> "tuple[Path, Path, Path]":
@@ -5520,9 +5547,13 @@ def disclosure_intro_plan(root: Optional[Path] = None, *, line: str = "", templa
         "base": base.get("file") or "",
         "command": INTRO_DISCLOSURE_COMMAND,
         "button": INTRO_DISCLOSURE_BUTTON,
-        "note": ("" if ready else
-                 "The disclosure clip is not generated yet. Press Make disclosure intro, or run "
-                 + INTRO_DISCLOSURE_COMMAND + " on a machine with the HeyGen key."),
+        "note": ("Short digital-twin line. With the music intro off, only this clip plays. "
+                 "With the music intro on, it plays in front of that intro."
+                 if ready else
+                 "The short disclosure clip is not generated yet. Press Make disclosure intro, or run "
+                 + INTRO_DISCLOSURE_COMMAND + " on a machine with the HeyGen key. "
+                 "With the music intro off, only that short line plays once it exists. "
+                 "With the music intro on, it plays in front of the intro."),
     }
 
 
@@ -5785,26 +5816,47 @@ def check_hook_opening(slides: list) -> dict:
     }
 
 
+def _bookend_off(label: str) -> dict:
+    return {"source": "off", "file": "", "seconds": 0, "start": 0, "end": None, "audio": "clip",
+            "label": label}
+
+
+def _disclosure_only_bookend(root: Optional[Path] = None) -> dict:
+    """The short digital-twin clip, with no music intro. Off when it has not been generated."""
+    disc, _, _ = _disclosure_paths(root)
+    if not disc.is_file() or disc.stat().st_size < 1000:
+        return _bookend_off("Disclosure")
+    info = probe_video(disc) or {}
+    return {"source": "channel", "file": str(disc), "seconds": float(info.get("seconds") or 0),
+            "start": 0, "end": None, "audio": "clip", "volume": 0, "label": "Disclosure",
+            "disclosure_only": True}
+
+
 def resolve_bookend(data: Optional[dict], kind: str, root: Optional[Path] = None) -> dict:
     """Channel asset, a per-project file, or off. Project trim wins when set.
 
-    include_intro defaults on. An explicit off leaves the intro out. When the
-    cached disclosure intro exists, the channel intro is that joined file.
+    The music intro is off unless include_intro is on. The short digital-twin
+    disclosure is on unless include_disclosure is off. With the music intro off,
+    a generated disclosure clip plays by itself. With both on, the cached joined
+    file (disclosure, then music) is the channel intro. With the music intro on
+    and disclosure off, the channel intro plays without that line.
     """
     kind = "end" if kind == "end" else "intro"
-    if kind == "intro" and isinstance(data, dict) and "include_intro" in data \
-            and not include_intro_on(data.get("include_intro")):
-        return {"source": "off", "file": "", "seconds": 0, "start": 0, "end": None, "audio": "clip",
-                "label": "Intro"}
-    saved = ((data or {}).get("bookends") or {}).get(kind) or {}
+    data = data if isinstance(data, dict) else {}
+    intro_on = include_intro_on(data.get("include_intro")) if kind == "intro" else True
+    disclosure_on = include_disclosure_on(data.get("include_disclosure")) if kind == "intro" else False
+    if kind == "intro" and not intro_on:
+        return _disclosure_only_bookend(root) if disclosure_on else _bookend_off("Intro")
+    saved = (data.get("bookends") or {}).get(kind) or {}
     if not isinstance(saved, dict):
         saved = {}
     source = (saved.get("source") or "channel").strip().lower()
     if source not in ("channel", "custom", "off"):
         source = "channel"
     if source == "off":
-        return {"source": "off", "file": "", "seconds": 0, "start": 0, "end": None, "audio": "clip",
-                "label": "Intro" if kind == "intro" else "End clip"}
+        if kind == "intro" and disclosure_on:
+            return _disclosure_only_bookend(root)
+        return _bookend_off("Intro" if kind == "intro" else "End clip")
     if source == "custom" and saved.get("file"):
         audio = saved.get("audio") if saved.get("audio") in BOOKEND_AUDIO else "clip"
         return {"source": "custom", "file": saved.get("file") or "", "seconds": float(saved.get("seconds") or 0),
@@ -5812,7 +5864,7 @@ def resolve_bookend(data: Optional[dict], kind: str, root: Optional[Path] = None
                 "volume": saved.get("volume") or 0,
                 "label": saved.get("label") or ("Intro" if kind == "intro" else "End clip")}
     chan = load_channel_bookend(kind, root)
-    if kind == "intro" and chan.get("file") and disclosure_intro_ready(
+    if kind == "intro" and disclosure_on and chan.get("file") and disclosure_intro_ready(
             root, intro_stamp=float(chan.get("stamp") or 0)):
         _, joined, _ = _disclosure_paths(root)
         info = probe_video(joined) or {}
@@ -6891,8 +6943,8 @@ def _credibility_record(project: "Project") -> dict:
 
 
 def credibility_ensure(project: "Project", text: str = "") -> dict:
-    """The bumper's record (off by default since 2026-12-03: the channel intro now says it). A
-    later call does not overwrite a saved line or the on/off switch."""
+    """The bumper's record. Off by default: the script weaves the line into the story.
+    A later call does not overwrite a saved line or the on/off switch."""
     rec = _credibility_record(project)
     if rec:
         if text and not str(rec.get("text") or "").strip():
@@ -12527,7 +12579,8 @@ class Project:
                           self.data.get("slide_fx") or {}, self.data.get("gap_fx") or {},
                           books, end_card_key, media_key, article_key, self.data.get("host_picks") or {},
                           self.data.get("avatar_share") or (host or {}).get("avatar_share") or (host or {}).get("share"),
-                          self.data.get("include_intro", True),
+                          include_intro_on(self.data.get("include_intro")),
+                          include_disclosure_on(self.data.get("include_disclosure")),
                           inserts_of(self.data), spot_key, subscribe_out(self),
                           self.data.get("credibility") or {}, chan_books, glass_on(self.data), hud_label_on(self.data),
                           __import__("explainer_broll").cache_key(self.data), __import__("explainer_postshots").stamp(self), "no-chapter-labels-2", "scene-box-1", "toon-sides-1", "toon-talk-1", "edit-board-1", "toon-insert-1", _fxsound.on(self.data)],
@@ -12615,7 +12668,10 @@ class Project:
         # HeyGen avatar: out of the first 20 seconds, and within avatar_share (default about 5%).
         # The intro disclosure is a bookend and is not part of that share.
         disc_seconds = 0.0
-        if include_intro_on(self.data.get("include_intro", True)):
+        if intro.get("disclosure_only"):
+            disc_seconds = bookend_duration(intro)
+        elif intro.get("file") and include_disclosure_on(self.data.get("include_disclosure")) \
+                and INTRO_WITH_DISCLOSURE in str(intro.get("file") or ""):
             disc_seconds = float(load_disclosure_meta().get("disclosure_seconds") or 0)
         # What the user placed, set by hand or already has footage for is never taken away (see the function).
         placed = [(float(x["t0"]), float(x["t1"])) for x in out.get("host_sections") or []]

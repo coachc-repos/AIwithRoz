@@ -45,7 +45,7 @@ BANNED = (
 
 # load_channel_playbook() returns the whole body. Keep it well under the
 # golden reference's 9,000-character style-block trim so both still fit.
-MAX_BODY_CHARS = 4500
+MAX_BODY_CHARS = 5000
 
 
 def _load_writer(app: str):
@@ -128,6 +128,8 @@ def main() -> None:
             "One focal idea",
             "what it proves and what comes next",
             "contradiction in line 1",
+            "40 plus years combined",
+            "Not in the hook",
             "by 0:20",
             "Keep setup under 20 seconds",
             "pick-a-side",

@@ -22,6 +22,10 @@ Do not end a non-tutorial hook on "by the end", "you will know", or "stick aroun
 
 Open one loop only. Name what you will pay off later, feed it once in the middle, and pay it off. Do not open a second loop in the cold open.
 
+## Credibility in the story
+
+Once, in the body, one brief sentence: Christian and Roz have 40 plus years combined at top software companies. Put it in the Host paragraph where that experience supports the argument. Not in the hook, not as its own opening, and not again.
+
 ## Topic lanes
 
 On this channel, conflict, news, and verdict topics outperform family how-to on the main feed. A main-feed episode names a player, a contested question, and who wins or who loses. The model title is "Musk Will Win the AI Race - Here is Why". Family how-to does not belong there: meal planning, homeschool lessons, kids' safety, and story-skill lessons. How-to belongs in Shorts or its own playlist, not as the weekly main upload.

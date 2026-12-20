@@ -64,9 +64,9 @@ def record_of(data: Optional[dict]) -> dict:
 def is_on(record: Optional[dict]) -> bool:
     """True when a saved bumper is switched on. No record means not placed yet.
 
-    The app writes an on record when it creates or opens a video, so the
-    bumper is on by default. A project file that has never been through that
-    step is left unchanged.
+    New videos write an off record (CREDIBILITY_DEFAULT_ON). A project file
+    that has never been through that step is left unchanged until
+    credibility_ensure runs.
     """
     if not isinstance(record, dict) or not record:
         return False
