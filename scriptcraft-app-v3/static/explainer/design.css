@@ -422,7 +422,7 @@ body.mode-preview .style-board .cut.footage::after { content: "Footage \00b7 " a
 .chalk.gold { color: var(--gold); }
 .chalk-ring { position: absolute; z-index: 3; }
 svg.chalk-ink { position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; z-index: 3; }
-svg.chalk-ink path { fill: none; stroke: #f4f5f7; stroke-width: 8; stroke-linecap: round; stroke-linejoin: round; visibility: hidden; }
+svg.chalk-ink path { fill: none; stroke: #f4f5f7; stroke-width: 12; stroke-linecap: round; stroke-linejoin: round; visibility: hidden; }
 .chalk.gold ~ svg.chalk-ink path { stroke: #f4f5f7; }
 /* A person in their surroundings: the photo fills the frame, black and white with print dots, the person in colour. */
 .photo-spot.env { position: absolute; inset: 0; border: 0; border-radius: 0; box-shadow: none; background: #0c1322; overflow: hidden; z-index: 0; }

@@ -83,7 +83,7 @@ assert td.TESLA_SCREEN in td.shot_prompt(inside, cast, False) and td.TESLA_SCREE
 # ✏️ chalk: faster, rough and grainy; 3D captions with no frame; glassier corner graphics; request bars on top
 ed = (ROOT / "static/explainer/edit.js").read_text(); rt = (ROOT / "static/explainer/runtime.js").read_text()
 sty = (ROOT / "explainer_styles.py").read_text(); tpl = (ROOT / "templates/index.html").read_text()
-assert "chalk: 0.8," in rt and "feTurbulence" in ed and "feDisplacementMap" in ed and "chalk-grain-" in ed
+assert "chalk: 0.5," in rt and "'Q' + cx.toFixed(1)" in ed and "Math.sin(f * 13" not in ed and "stroke-width: 12;" in css and "feTurbulence" in ed and "feDisplacementMap" in ed and "chalk-grain-" in ed
 assert "#s3d-labels .s3d-pill { position: absolute; left: 0; top: 0; padding: 4px 8px; background: none; border: 0;" in sty
 assert "background: #f7f3ea; border: 2px solid #d3c9b5" not in sty and "blur(22px) saturate(1.8) brightness(0.74)" in sty
 # 𝕏 a phone about Elon's posts shows the X logo and his name; the AI model's balls are grey

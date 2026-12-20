@@ -49,13 +49,9 @@
         var nx = -dy / len, ny = dx / len, bend = (seed > 0.5 ? 1 : -1) * Math.min(90, len * 0.28);
         if (away && ((x0 + x1) / 2 + nx * bend - away[0]) * nx * bend + ((y0 + y1) / 2 + ny * bend - away[1]) * ny * bend < 0) bend = -bend;
         var cx = (x0 + x1) / 2 + nx * bend, cy = (y0 + y1) / 2 + ny * bend;
-        var d = '', n = 22;
-        for (var i = 0; i <= n; i++) {
-            var f = i / n, a = (1 - f) * (1 - f), b = 2 * (1 - f) * f, c = f * f;
-            var x = a * x0 + b * cx + c * x1 + Math.sin(f * 13 + seed * 20) * 3.4;
-            var y = a * y0 + b * cy + c * y1 + Math.cos(f * 11 + seed * 31) * 3.4;
-            d += (i ? 'L' : 'M') + x.toFixed(1) + ' ' + y.toFixed(1);
-        }
+        // One clean arc (user, 2026-12-19: "make the arrow just an arc (no wiggles)"): the chalk's grain is in the
+        // stroke itself, not in the line's path.
+        var d = 'M' + x0.toFixed(1) + ' ' + y0.toFixed(1) + 'Q' + cx.toFixed(1) + ' ' + cy.toFixed(1) + ' ' + x1.toFixed(1) + ' ' + y1.toFixed(1);
         // The head: two short strokes back from the tip, along the line's last direction.
         var tx = x1 - (2 * (1 - 0.92) * 0.92 * cx + 0.92 * 0.92 * x1 + (1 - 0.92) * (1 - 0.92) * x0);
         var ty = y1 - (2 * (1 - 0.92) * 0.92 * cy + 0.92 * 0.92 * y1 + (1 - 0.92) * (1 - 0.92) * y0);
@@ -105,7 +101,7 @@
             f.setAttribute('x', (b.x - pad).toFixed(0)); f.setAttribute('y', (b.y - pad).toFixed(0));
             f.setAttribute('width', (b.width + 2 * pad).toFixed(0)); f.setAttribute('height', (b.height + 2 * pad).toFixed(0));
             f.innerHTML = '<feTurbulence type="fractalNoise" baseFrequency="0.85" numOctaves="2" seed="' + (7 + chalkN) + '" result="n"/>'
-                + '<feDisplacementMap in="SourceGraphic" in2="n" scale="4.5" xChannelSelector="R" yChannelSelector="G" result="rough"/>'
+                + '<feDisplacementMap in="SourceGraphic" in2="n" scale="3" xChannelSelector="R" yChannelSelector="G" result="rough"/>'
                 + '<feColorMatrix in="n" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 -3.4 2.25" result="grain"/>'
                 + '<feComposite in="rough" in2="grain" operator="in"/>';
             defs.appendChild(f);
