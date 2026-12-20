@@ -156,6 +156,38 @@ GFX_KINDS = {
     "timeline": 'two to five dated steps, in order. value: "2024: Chatbots | 2025: Agents | 2027: AGI?"',
 }
 GFX_CORNERS = ("auto", "top-left", "top-right", "bottom-left", "bottom-right")
+# 🌍 The world acts (user, 2026-12-20: "The background or the actual environment that hosts the 3D objects needs to be
+# a little bit more relevant animated. Because all it is a bunch of objects on the path that get highlighted as the
+# talking happens. So we need to have some action or animation in the 3D that gives the environment more life and more
+# applicability and context based on what's being read and not just objects popping up"). A world action is something
+# the PLACE does on the spoken words: the ground cracks, lights switch on across it, buildings rise out of it, a storm
+# rolls over it. The app builds each one itself (no model to make) around the thing it is `on` ("" = the whole place).
+# Lasting ones stay until `until` (words) or the end of the place; quick ones play once.
+WORLD_FX = {
+    "power_on": "rows of lights switch on across the ground, spreading out from the thing (compute coming online, a "
+                "data center starting up, a network or adoption spreading, a city waking up)",
+    "build_up": "white model buildings and blocks rise out of the ground around the place (growth, scale, a build-out, "
+                "a factory or a city going up, an empire getting bigger)",
+    "crack": "glowing cracks split the ground, running out from the thing (something breaks: trust, a plan, a market, "
+             "a promise, a system that fails, a flaw found)",
+    "flood": "a tide of small glowing cards pours in and covers the ground (a flood of content, AI slop, spam, too much "
+             "data, a deluge of copies)",
+    "flow": "streams of light run along the path into the thing (data, money, power, users or talent flowing in)",
+    "storm": "the sky goes dark, clouds roll in and lightning flashes (a threat, a risk, a warning, trouble ahead, a fight)",
+    "dawn": "the light warms and a sun rises behind the place (hope, a breakthrough, the future, a fresh start)",
+    "spotlight": "the place dims and one pool of light falls on the thing (a reveal, the one thing that matters)",
+    "quake": "the ground shakes and the things wobble (a shock, a disruption, a crash, news that rocks an industry)",
+    "launch": "the thing lifts straight up off the ground on a trail of smoke (a launch, a takeoff, a breakout, a stock "
+              "that soars); only for a thing that can fly or is being launched",
+    "pulse": "a ring of light sweeps out across the ground from the thing (an announcement, a release, an impact, "
+             "a moment that changes things)",
+    "spread": "a colour spreads over the ground from the thing (influence, market share, misinformation, a takeover)",
+    "wall": "a wall rises out of the ground in front of the thing (a ban, a block, export controls, a regulation, a "
+            "moat, a barrier)",
+    "shower": "things rain down onto the place: gold coins by default (money pouring in, funding, investment, a windfall)",
+}
+WORLD_QUICK = ("quake", "pulse")          # play once and are done; the others last
+MAX_WORLD = 2              # world actions in one section
 MAX_GFX = 2                # cards on screen in one section
 EDIT_BATCH = 10            # 3D scenes edited per Claude call (one reply cannot hold a whole video's)
 MAX_NOTES = 5              # a section's earlier notes that are kept, and given to a later rebuild
@@ -174,13 +206,18 @@ SCHEMA = {
     "properties": {"scenes": {"type": "array", "items": {
         "type": "object", "additionalProperties": False,
         "required": ["id", "keep_slide", "kicker", "title", "place", "setting", "closeup", "look_at",
-                     "objects", "links", "camera", "overlays"],
+                     "objects", "links", "camera", "overlays", "world"],
         "properties": {
             "id": {"type": "string"},
             "keep_slide": {"type": "boolean"},
             "place": {"type": "string"},
             "closeup": {"type": "number"},
             "look_at": {"type": "string"},
+            "world": {"type": "array", "items": {
+                "type": "object", "additionalProperties": False,
+                "required": ["fx", "at", "on", "until", "color"],
+                "properties": {"fx": {"type": "string", "enum": list(WORLD_FX)}, "at": {"type": "string"},
+                               "on": {"type": "string"}, "until": {"type": "string"}, "color": {"type": "string"}}}},
             "overlays": {"type": "array", "items": {
                 "type": "object", "additionalProperties": False,
                 "required": ["key", "kind", "corner", "at", "title", "value", "note", "color"],
@@ -1116,7 +1153,40 @@ def clean_spec(spec: dict) -> dict:
             "closeup": _num(spec.get("closeup"), CLOSEUP_MIN, CLOSEUP_MAX, 1),
             "look_at": look_at if look_at in keys else "",
             "objects": objs, "links": links, "camera": cams,
-            "overlays": clean_overlays(spec.get("overlays"))}
+            "overlays": clean_overlays(spec.get("overlays")),
+            "world": clean_world(spec.get("world"), keys)}
+
+
+def clean_world(world, keys=None) -> list:
+    """A section's world actions (WORLD_FX), at most MAX_WORLD, each once. `on` is a thing's key in this section
+    or an earlier one of its place, which the page looks up; with `keys` given, a key no object has is kept only
+    when it looks like a key (the thing may stand from an earlier beat)."""
+    out, seen = [], set()
+    for w in (world or []) if isinstance(world, list) else []:
+        if not isinstance(w, dict) or w.get("fx") not in WORLD_FX or w["fx"] in seen:
+            continue
+        seen.add(w["fx"])
+        color = str(w.get("color") or "").strip()
+        out.append({"fx": w["fx"], "at": _text(w.get("at"), 80),
+                    "on": re.sub(r"[^A-Za-z0-9_-]", "", str(w.get("on") or ""))[:20],
+                    "until": "" if w["fx"] in WORLD_QUICK else _text(w.get("until"), 80),
+                    "color": color if _HEX.match(color) else ""})
+        if len(out) >= MAX_WORLD:
+            break
+    return out
+
+
+def world_cue(w: dict, t: float, when) -> dict:
+    """One world action for the page: its start `t`, and `until` (None: it lasts to the end of its place; the
+    words of `until` are looked up in the same section, from `when`)."""
+    end = None
+    if w.get("until"):
+        end = round(max(t + 0.6, when(w["until"], t + 0.6)), 3)
+    return {"fx": w["fx"], "on": w.get("on") or "", "color": w.get("color") or "", "t": round(t, 3), "until": end}
+
+
+def _world_text() -> str:
+    return "\n".join(f"  {k}: {v}" for k, v in WORLD_FX.items())
 
 
 def _m3d():
@@ -1414,8 +1484,15 @@ PLAN THE WORLD FIRST (user, 2026-12-03: "The 3D world needs to be better planned
 - COUNTRIES AND CITIES ARE MAPS (user, same day: "for cities or countries render those geographically ... a map object in shape of the country and you can use a star where the city is"). A country the narration names is a model of its map: text = "a thick flat cut-out map in the true outline shape of <Country>, one plain colour, standing upright facing forward, no text, no flag". The app colours the map, never white (user, 2026-12-10): set color to red "#e5484d" for a rival or hostile state in the story (China, Russia, North Korea, Iran), green "#3cc878" or blue "#4c8dff" for a European country (neighbours get different ones), blue for the United States, and another clear colour for any other country. A city is its country's map with a star ON the map: kind star at the map's x and z, size 0.5, with the city's name as its label. The app sets the star on the map's face where the city lies, so always put the country's map in the same scene as the star (or earlier in the same place). Several countries in one place: one map each, side by side. Never a generic skyline, pin or building for a named country or city.
 - PRINTED THINGS ARE TYPESET, NOT MODELLED (user, 2026-12-03: a modelled newspaper read "DELAYE?", a modelled report was "terrible - why can't we do a large forecast sheet or chart?"). Anything whose point is its words or its numbers is one of these kinds, which the app prints large and sharp: sheet (a report, a paper, an essay: text "TITLE | the one line to highlight", the script's exact words), newspaper (text: its headline, 1 to 3 words), calendar (text: the date or year it shows), chart (its numbers), plate (a number and its caption), sign and whiteboard (a complete phrase: never cut a sentence short). Never ask for a model of a report, a paper, a newspaper, a calendar or a poster, and never put words in a model's text: models cannot spell. Never ask for a blank or empty thing.
 - A section shorter than 3 seconds is one quick beat: one new thing (or one move), no camera change beyond a small glide.
+- THE WORLD ACTS (user, 2026-12-20: "all it is a bunch of objects on the path that get highlighted as the talking happens ... we need to have some action or animation in the 3D that gives the environment more life and more applicability and context based on what's being read and not just objects popping up"). The place is not a shelf for the things: it reacts to the story. world lists what the PLACE does on the narration's words, built by the app around a thing. Kinds:
+{world_kinds}
+  Fields: fx (a kind above); at (the exact spoken words that make it happen, 3 to 6 copied from this section's narration, or "+seconds"); on (the key of the thing it starts from or happens to, in this section or an earlier beat of the place; "" = the whole place; launch, spotlight and wall need a thing); until (the words in this section on which a lasting one ends, "" = it lasts to the end of the place; quake and pulse play once, so ""); color ("#rrggbb" for crack, flood, flow, spread, shower and power_on when the story has a colour: red #e5484d for danger or a bad turn, green #3cc878 for growth, gold #f5b83d for money, blue #4c8dff for data and AI; "" = the app's own).
+  ACT OUT THE LINE, LITERALLY. Pick the action a viewer would read as the sentence itself, from its verb: "came online", "switched on", "is spreading" = power_on or spread; "built", "expanded", "scaled to" = build_up; "broke", "failed", "fell apart", "cracked" = crack; "flooding", "drowning in", "everywhere" = flood; "poured into", "flows to", "feeds" = flow or shower; "warned", "threat", "risk", "under fire" = storm; "breakthrough", "the future", "finally" = dawn; "the one thing", "here is the catch" = spotlight; "shocked", "crashed", "rocked" = quake; "launched", "took off", "soared" = launch; "announced", "released", "dropped" = pulse; "banned", "blocked", "restricted", "a moat" = wall. Examples: "xAI built Colossus in one hundred twenty two days" = build_up on the data center, then power_on on it at "the cluster came online"; "Starship exploded over the Gulf" = quake on Starship with a pulse; "AI slop is flooding every feed" = flood, red; "investors poured six billion dollars into xAI" = shower on the xAI logo, gold; "Washington blocked chip exports" = wall on the chip.
+  ACT OUT THE SUBJECT, NEVER A VERDICT (the creator, 2026-12-20, of the weekly Elon update: it reports what he posted about AI on X this week, topic by topic, and takes no side). An action shows what the narration says happened or what a post is about; it never judges a claim or a person. storm, crack, quake and dawn only when the narration itself says that thing (a warning was issued, something broke, a crash, a breakthrough was announced), not to make a post look good or bad. A post that is read out or quoted (a sheet titled as a post on X) gets a pulse on its sheet on the words that introduce it, at most once a chapter; its subject gets the action that fits it (Grok training on a new cluster = power_on on the data center; Optimus shown working in a factory = build_up; a Starship flight = launch).
+  HOW MANY. About two of every three sections get one world action, on the words that carry their point (MAX two in a section). A place's first beat gets one that says at a glance what the place is about. Do not put the same kind on two sections in a row, and do not use a kind that undoes the mood of the line (no dawn on bad news). A lasting action changes the place for the beats that follow, so plan it as part of the place's story: storm over the risk, then dawn when the fix arrives (until ends the storm); cracks that stay while the story is about the damage.
 - THE CAMERA IS THE APP'S (user, 2026-12-04: "the camera is still moving too much and too fast -- we need less distractions so the viewer can focus"). In this look the app moves the camera itself: it holds on a group of about three neighbouring things and pushes in slowly, then makes one slow move to the next group. The camera list is not used: return one entry (at "start", focus "all", zoom 1, orbit 0, shot wide). Two fields steer it for a section: closeup (1 = as the app frames it; use 1 unless the user's notes ask for something else; 1.2 to 1.5 = nearer, slowly, so words on a thing can be read; 0.8 = more of the place) and look_at (the key of the one object the camera centres on in this section, "" = the group).
 """
+_MODEL_WORLD = _MODEL_WORLD.replace("{world_kinds}", _world_text())
 
 
 def _reference(look: str = "") -> str:
@@ -1437,6 +1514,7 @@ FIELDS
 - place: the id of the place this section plays in ("" for a scene on its own).
 - closeup and look_at: used in the Model world look only (see there); in every other look return closeup 1 and look_at "".
 - overlays: the section's corner graphics (see CORNER GRAPHICS); [] for none.
+- world: what the place itself does on the narration's words, used in the Model world look only (see THE WORLD ACTS); [] in every other look.
 - moves: [{{at, x, z, lift, size, turn}}] where the object goes and on which words ([] when it stays put). leave: the words it leaves on ("" when it stays); leave_how: shrink, drop, slide or rise. setting: studio, lab, city, night or site. camera shot: wide, hero, close, top, track or orbit.
 
 COMPOSITION
@@ -1711,7 +1789,7 @@ def _notes_of(rec) -> list:
 
 def _full(spec) -> dict:
     """A stored description with the fields that came later at their plain values (to tell a change from none)."""
-    return {"closeup": 1, "look_at": "", "overlays": [], **(spec or {})}
+    return {"closeup": 1, "look_at": "", "overlays": [], "world": [], **(spec or {})}
 
 
 def _place_mates(store: dict, chunk: list, order: list) -> list:
@@ -1754,6 +1832,7 @@ _EDIT_MODEL_WORLD = """HOW A MODEL WORLD SCENE PLAYS (change these fields to get
 - THE CAMERA. The app holds on a group of about three neighbouring things and pushes in slowly; the camera list is not used. For a section: closeup = how near (1 = as the app frames it; 1.2 to 1.5 = nearer, slowly, for reading; 1.6 at most; 0.8 = more of the place), look_at = the key of the one thing to centre on ("" = the group). "Closer on the report" = closeup 1.35 and look_at the report's key, in the sections where it is talked about. "Too close", "show more" = closeup 0.8 to 0.9.
 - THE SET. setting = the surface the place stands on (desk, notebook, map, site, studio, lab, city, night); the place's first section decides it. place = which sections play as one continuous scene (the same id on sections that follow each other); a new id starts a new place beside the last one.
 - moves: a thing may turn or grow a little in its spot on later words (size, turn); it does not go anywhere. links: one at most.
+- WHAT THE PLACE DOES (world; see THE WORLD ACTS): the ground cracks, lights switch on, buildings rise, a storm rolls in, a pulse sweeps out, a thing launches. "Make the background do something here", "more life", "show it breaking", "have it light up when I say X" = one entry in world (fx, at = those words, on = the thing's key). "Too much going on" = take world entries out. "Stop the storm when I say X" = until = those words. A lasting one stays for the rest of the place unless until ends it.
 - A CORNER GRAPHIC (overlays): a flat, solid card in a corner of the frame, on top of the scene: counter, money, number, meter, progress, bars, timeline (see CORNER GRAPHICS). "Add a counter top right that goes to 40% when I say forty percent" = one more entry in overlays (kind counter, corner top-right, value "40%", at those words, a title). Another corner = corner. A card that stays up over several sections while its figure moves on = the same key and kind in each. Off = leave it out of overlays."""
 
 
@@ -2076,7 +2155,11 @@ def payload(project, compiled: dict, n: Optional[int] = None) -> list:
                     "overlays": [{"key": g["key"], "kind": g["kind"], "corner": g["corner"], "title": g["title"],
                                   "note": g["note"], "color": g["color"], "data": gfx_data(g["kind"], g["value"]),
                                   "t": when(g.get("at"), min(t1 - 0.3, t0 + 0.6 + 0.5 * gi))}
-                                 for gi, g in enumerate(clean_overlays(spec.get("overlays")))]})
+                                 for gi, g in enumerate(clean_overlays(spec.get("overlays")))],
+                    # 🌍 What the place itself does, on its words (WORLD_FX): `until` is when a lasting one ends
+                    # (None = it lasts to the end of the place), `on` the key of the thing it starts from.
+                    "world": [world_cue(w, when(w.get("at"), min(t1 - 0.3, t0 + 0.5 + 0.6 * wi)), when)
+                              for wi, w in enumerate(clean_world(spec.get("world")))]})
     # One world: a thing in two back-to-back scenes travels over (user, 2026-12-03: "the truck
     # driving from scene to scene"): the same model (or the same kit kind and label) is carried.
     def same(a: dict, b: dict) -> bool:

@@ -597,6 +597,35 @@ and traces).
   $0.22. Calls ask for a server-side refusal fallback, and the request
   falls back to a plain call if the account does not accept it.
 
+- **🌍 The world acts (Model world, 2026-12-20).** A 3D place used to be a
+  still set with things popping up along the path. Now the place itself
+  reacts to the narration. Each section's 3D description has a `world`
+  list (`explainer_scenes3d.WORLD_FX`), and each entry makes the place do
+  something on its spoken words, around one of its things:
+  `power_on` (lights switch on across the floor and the back wall),
+  `build_up` (model buildings rise), `crack`, `flood` (a tide of cards),
+  `flow` (light streams along the walk into the thing), `storm`, `dawn`,
+  `spotlight`, `quake`, `launch`, `pulse`, `spread`, `wall` and `shower`
+  (coins rain down). A lasting action holds to its `until` words or to the
+  end of the place; `quake` and `pulse` play once. An action on a thing
+  waits until the thing has come up. Storm, dawn and spotlight change the
+  tone-mapping exposure as well as the lights, because ACES hardly darkens
+  a white plate on the lights alone.
+  Every set also has life of its own: data pulses and blinking LEDs in the
+  lab, traffic in the city, a slewing crane on the site, cloud shadows over
+  the map, drifting window light on the desk, the notebook and in the
+  studio, shooting stars at night, and dust in the air everywhere.
+  Claude writes the actions when it builds or revises 3D scenes (THE WORLD
+  ACTS in the Model world prompt). It picks them from the line's verb and
+  shows what happened or what a post is about, never a verdict. That rule
+  comes from the weekly Elon update, which reports his posts and takes no
+  side. Scenes built before this have no `world` list: rebuild them, or ask
+  Revise with Claude for "more life" or "have it light up when I say X".
+  The page code is the "The world acts" section of
+  `static/explainer/scene3d.js` (`ACT.*`, `LIFE.*`, `animateWorld`).
+  `window.__wfx` reports the frame's storm, dawn, dim and flash levels for
+  checks. Test: `tests/test_world_acts.py`.
+
 ## Test results
 
 Run on 2026-10-07 against the hosted agents (version 3), with v3 on port 8082
