@@ -29,6 +29,7 @@ from pathlib import Path
 from typing import Callable, Optional
 
 STAGE_W, STAGE_H = 1920, 1080
+TILE_RADIUS = 3            # corners of a footage cut-out's picture (a print on torn paper)
 TILE_MIN = 200              # a footage cut-out narrower or lower than this is not filmed
 TILE_MAX_TILT = 8.0
 TILE_FPS = 30
@@ -123,7 +124,8 @@ def clip_records(project, compiled: dict) -> list:
                     # cut-out less that border, so the framed clip covers the cut-out exactly)
                     "label": "Footage", "place": "tile", "box": [t["box"][0] + FRAME, t["box"][1] + FRAME,
                                                                  t["box"][2] - 2 * FRAME, t["box"][3] - 2 * FRAME],
-                    "tilt": float(t.get("tilt") or 0), "frame": "tilt", "no_auto": True})
+                    # (square corners: the cut-out is a print on torn paper, user 2026-12-20)
+                    "tilt": float(t.get("tilt") or 0), "frame": "tilt", "no_auto": True, "radius": TILE_RADIUS})
     return out
 
 

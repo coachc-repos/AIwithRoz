@@ -158,6 +158,109 @@
         if (!/\bchalk\b/.test(el.getAttribute('data-anim') || '')) el.__chalkStill = true;
     });
 
+    // ---- Torn paper (user, 2026-12-20, with a reference frame: "This is what torn paper edges should look like").
+    // Every cut-out is a piece of paper torn out by hand: its edge wanders in and out in slow waves with a fine,
+    // uneven tooth and a few deeper nicks, and a paler fringe of torn fibre shows just outside it. A photo and a
+    // footage cut-out lie on a larger torn sheet of kraft paper, turned a little, with two strips of masking tape
+    // over the top corners. The edge is the same every time (seeded by the slide and the cut-out's place), so the
+    // preview and the render match. The paper is drawn OUTSIDE the cut-out's box: the box keeps its size, so a
+    // footage clip laid over it in the render still fits, and the torn edge shows round it.
+    function rng(seed) {                 // (mulberry32)
+        var a = Math.floor(hash(seed) * 4294967295) >>> 0;
+        return function () {
+            a = (a + 0x6D2B79F5) >>> 0;
+            var t = Math.imul(a ^ (a >>> 15), 1 | a);
+            t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+            return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        };
+    }
+    // A torn outline for a w x h sheet, as a clip-path polygon: `amp` px is how far the tear wanders in.
+    function tornPolygon(w, h, seed, amp) {
+        var r = rng(seed), pts = [], step = 7;
+        function side(len, put) {
+            var n = Math.max(4, Math.round(len / step)), wave = [], mid = [], k, waves = Math.max(2, Math.round(len / 110)),
+                mids = Math.max(3, Math.round(len / 30));
+            for (k = 0; k <= waves + 1; k++) wave.push(r());
+            for (k = 0; k <= mids + 1; k++) mid.push(r());
+            function at(list, f) { var i0 = Math.floor(f), m = f - i0; m = m * m * (3 - 2 * m); return list[i0] * (1 - m) + list[i0 + 1] * m; }
+            for (k = 0; k < n; k++) {
+                var u = k / n;
+                // the slow wander of a hand tear, the scallops where the paper gave way, and a little fibre tooth
+                var d = amp * (0.5 * at(wave, u * waves) + 0.36 * at(mid, u * mids) + 0.14 * r());
+                if (r() < 0.03) d += amp * (0.4 + 0.6 * r());                     // a nick now and then
+                put(u * len + (r() - 0.5) * step * 0.7, d);
+            }
+        }
+        side(w, function (x, d) { pts.push([clamp(x, 0, w), d]); });
+        side(h, function (y, d) { pts.push([w - d, clamp(y, 0, h)]); });
+        side(w, function (x, d) { pts.push([clamp(w - x, 0, w), h - d]); });
+        side(h, function (y, d) { pts.push([d, clamp(h - y, 0, h)]); });
+        return 'polygon(' + pts.map(function (q) { return q[0].toFixed(1) + 'px ' + q[1].toFixed(1) + 'px'; }).join(',') + ')';
+    }
+    function sheet(cut, cls, w, h, out, seed, amp, color, extra) {
+        var el = document.createElement('i'), b = cut.__bw, bt = cut.__bw;
+        el.className = 'torn ' + cls; el.setAttribute('aria-hidden', 'true');
+        el.style.cssText = 'left:' + (-b - out) + 'px;top:' + (-bt - out) + 'px;width:' + (w + 2 * out) + 'px;height:' + (h + 2 * out) + 'px;'
+            + (color ? 'background-color:' + color + ';' : '') + (extra || '');
+        el.style.clipPath = el.style.webkitClipPath = tornPolygon(w + 2 * out, h + 2 * out, seed, amp);
+        return el;
+    }
+    function tear(cut, seed) {
+        var w = cut.offsetWidth || parseFloat(cut.style.width) || 0, h = cut.offsetHeight || parseFloat(cut.style.height) || 0;
+        if (w < 40 || h < 40 || (cut.__torn && cut.__torn === w + 'x' + h)) return;
+        cut.__torn = w + 'x' + h;
+        Array.prototype.slice.call(cut.querySelectorAll(':scope > i.torn')).forEach(function (n) { n.remove(); });
+        if (!cut.__paper) {              // the paper's own colour, read once, before the box is made clear
+            var cs = getComputedStyle(cut), framed = cut.classList.contains('photo') || cut.classList.contains('footage');
+            cut.__paper = framed ? cs.borderTopColor : cs.backgroundColor;
+            cut.__framed = framed;
+            cut.__inside = cs.backgroundColor;                  // (what a photo or a clip lies on, inside the white border)
+            cut.__bw = parseFloat(cs.borderTopWidth) || 0;      // (from the style: a section not on screen yet has no layout)
+        }
+        cut.classList.add('is-torn');
+        var parts = [], OUT = cut.__framed ? 12 : 9, turn = (hash(seed + 'turn') - 0.5) * 5;
+        if (cut.__framed) {
+            var back = 46;               // the kraft sheet under a photo or a clip
+            parts.push(sheet(cut, 'shade', w, h, back, seed + 'k', 13, '', 'transform:translate(10px,13px) rotate(' + turn.toFixed(2) + 'deg);'));
+            parts.push(sheet(cut, 'kraft-fray', w, h, back + 3, seed + 'kf', 9, '', 'transform:rotate(' + turn.toFixed(2) + 'deg);'));
+            parts.push(sheet(cut, 'kraft', w, h, back, seed + 'k', 13, '', 'transform:rotate(' + turn.toFixed(2) + 'deg);'));
+            parts.push(sheet(cut, 'shade soft', w, h, OUT, seed + 'p', 8, '', 'transform:translate(5px,7px);'));
+        } else {
+            parts.push(sheet(cut, 'shade', w, h, OUT, seed + 'p', 8, '', 'transform:translate(10px,13px);'));
+        }
+        parts.push(sheet(cut, 'fray', w, h, OUT + 4, seed + 'f', 9, cut.__paper));
+        parts.push(sheet(cut, 'paper', w, h, OUT, seed + 'p', 8, cut.__paper));
+        if (cut.__framed) {              // (the paper lies over the box's own ground: the dark inside is drawn again on it)
+            var inside = document.createElement('i');
+            inside.className = 'torn inside'; inside.setAttribute('aria-hidden', 'true');
+            inside.style.cssText = 'left:0;top:0;right:0;bottom:0;background-color:' + cut.__inside + ';';
+            parts.push(inside);
+        }
+        if (cut.__framed) {
+            [-1, 1].forEach(function (sgn) {            // masking tape over the two top corners
+                var tape = document.createElement('i'), tw = clamp(w * 0.2, 110, 210), ang = sgn * (38 + 10 * hash(seed + 'tape' + sgn));
+                tape.className = 'torn tape'; tape.setAttribute('aria-hidden', 'true');
+                tape.style.cssText = 'width:' + tw.toFixed(0) + 'px;height:46px;top:' + (-cut.__bw - OUT - 30) + 'px;'
+                    + (sgn < 0 ? 'left:' : 'right:') + (-cut.__bw - OUT - tw * 0.42).toFixed(0) + 'px;transform:rotate(' + ang.toFixed(1) + 'deg);';
+                tape.style.clipPath = tape.style.webkitClipPath = tornPolygon(tw, 46, seed + 'tp' + sgn, 4);
+                parts.push(tape);
+            });
+        }
+        var first = cut.firstChild;
+        parts.forEach(function (n) { cut.insertBefore(n, first); });
+    }
+    var cuts = [];
+    Array.prototype.forEach.call(document.querySelectorAll('section.style-board'), function (sec) {
+        Array.prototype.forEach.call(sec.querySelectorAll(':scope > .cut'), function (cut, n) { cuts.push([cut, sec.id + '.' + n]); });
+    });
+    cuts.forEach(function (c) { tear(c[0], c[1]); });
+    if (window.ResizeObserver && cuts.length) {         // a section that was not laid out yet, a cut-out moved or sized in Arrange
+        var ro = new ResizeObserver(function (list) {
+            list.forEach(function (e) { for (var i = 0; i < cuts.length; i++) if (cuts[i][0] === e.target) tear(cuts[i][0], cuts[i][1]); });
+        });
+        cuts.forEach(function (c) { ro.observe(c[0]); });
+    }
+
     window.XVEdit = {
         on: true,
         place: function (t) {

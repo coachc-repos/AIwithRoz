@@ -421,6 +421,24 @@ body.mode-preview .style-board .cut.footage::after { content: "Footage \00b7 " a
     font-size: 22px; line-height: 1.25; max-height: 5em; overflow: hidden; }
 .style-board .cut.footage::before { content: ""; position: absolute; left: 50%; top: 42%; width: 0; height: 0; margin: -34px 0 0 -22px;
     border-left: 56px solid rgba(255, 255, 255, 0.22); border-top: 34px solid transparent; border-bottom: 34px solid transparent; }
+/* Torn paper (edit.js; user, 2026-12-20: "This is what torn paper edges should look like"): the page tears every
+   cut-out's edge by hand (i.torn sheets, clipped to an uneven outline, outside the cut-out's box). The box itself
+   goes clear and keeps its size. A photo and a footage cut-out lie on a torn kraft sheet with masking tape. */
+.style-board .cut.is-torn { border-color: transparent !important; box-shadow: none !important; overflow: visible; border-radius: 0; background-clip: padding-box; }
+.style-board .cut.is-torn:not(.photo):not(.footage) { background: transparent !important; }
+.style-board .cut > i.torn { position: absolute; display: block; z-index: -1; pointer-events: none; }
+.style-board .cut > i.torn.shade { background: rgba(0, 0, 0, 0.42); }
+.style-board .cut > i.torn.shade.soft { background: rgba(0, 0, 0, 0.26); }
+.style-board .cut > i.torn.fray { opacity: 0.55; }
+/* (kraft: flat brown paper with long fibres, drawn with hard-stopped lines so nothing bands) */
+.style-board .cut > i.torn.kraft { background-color: #b99a72;
+    background-image: repeating-linear-gradient(97deg, rgba(255, 255, 255, 0.07) 0 2px, transparent 2px 11px), repeating-linear-gradient(3deg, rgba(60, 40, 15, 0.08) 0 1px, transparent 1px 7px); }
+.style-board .cut > i.torn.kraft-fray { background: #d8c3a0; opacity: 0.6; }
+.style-board .cut > i.torn.tape { z-index: 4; background: rgba(226, 214, 180, 0.78);
+    background-image: repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.16) 0 3px, transparent 3px 9px); box-shadow: none; }
+.style-board .cut.is-torn.photo > .photo-spot, .style-board .cut.is-torn.footage::before { z-index: 1; }
+html.board-light .style-board .cut > i.torn.shade { background: rgba(12, 19, 34, 0.24); }
+html.board-light .style-board .cut > i.torn.shade.soft { background: rgba(12, 19, 34, 0.16); }
 /* Chalk notes: hand lettering (Kalam), and the arrow the page draws from the note to its point. */
 .chalk { position: absolute; font-family: Kalam, "Marker Felt", "Chalkboard SE", cursive; font-weight: 700; font-size: 66px; line-height: 1.05;
     color: #f4f5f7; white-space: nowrap; letter-spacing: 0.01em; z-index: 3; }

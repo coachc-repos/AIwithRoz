@@ -3493,7 +3493,7 @@ def clip_render_plan(project: "Project", start: float, end: float) -> list:
         cursor, clicks = [], []
         quiet = False
         if c.get("box"):                # ✂️ a board's footage cut-out: it plays in the cut-out's own box
-            place, pane, radius = "tile", list(c["box"]), CLIP_PANE_RADIUS
+            place, pane, radius = "tile", list(c["box"]), int(c.get("radius") or CLIP_PANE_RADIUS)
         elif _mockup_frame(c, meta):
             import explainer_mockup as _xm
             place, pane, radius = "mockup", list(_xm.SCREEN), _xm.SCREEN_RADIUS

@@ -153,6 +153,16 @@ assert "window.XVEdit = {" not in plain, "a video with no board carries no board
 # ---- 6. the page: the runtime's two animations and the hook; the CSS; the menus
 assert "case 'slap':" in rt and "case 'chalk':" in rt and "if (window.XVEdit) XVEdit.place(t);" in rt
 assert "section.slide.style-board::before" in css and ".style-board .cut.footage" in css and "html.board-light" in css
+# Torn paper (user, 2026-12-20: "This is what torn paper edges should look like"): the page tears every cut-out's edge,
+# a photo and a footage cut-out lie on kraft paper with tape, and a footage clip's own frame is square with no shadow.
+editjs = (ROOT / "static/explainer/edit.js").read_text()
+for need in ("function tornPolygon(w, h, seed, amp)", "cut.classList.add('is-torn')", "'kraft'", "'torn tape'", "new ResizeObserver", "cut.__bw = parseFloat(cs.borderTopWidth)"):
+    assert need in editjs, need
+for need in (".style-board .cut.is-torn {", ".style-board .cut > i.torn.kraft {", ".style-board .cut > i.torn.tape {"):
+    assert need in css, need
+assert "fr === 'tilt' && c.place === 'tile'" in (ROOT / "static/explainer/runtime.js").read_text()
+import explainer_edit as _xe_t
+assert _xe_t.TILE_RADIUS == 3 and '"radius": TILE_RADIUS' in (ROOT / "explainer_edit.py").read_text()
 for needle in ('id="xvSetupMixOn" checked', 'class="xvSetupMixStyle" value="board" checked', 'class="xvSetupMixStyle" value="ink">',
                "mix: _xvSetupMix()", 'id="xvMixRow"', "function xvMixDeal()", "function xvFootageMake(", "['flat-board', '✂️ Cut-out board']",
                '<option value="flat-board">✂️ Cut-out board</option>', "'board': 'Make this a cut-out board"):

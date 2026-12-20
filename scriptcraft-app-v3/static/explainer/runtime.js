@@ -1161,7 +1161,9 @@
         d.style.width = (P[2] + 2 * r) + 'px';
         d.style.height = (P[3] + 2 * r + (fr === 'polaroid' ? Math.round(Math.max(54, P[3] * 0.16)) - r : 0)) + 'px';
         d.style.borderRadius = fr === 'glow' ? '20px' : fr === 'bare' ? clipRadius(c) + 'px' : '8px';
-        if (fr === 'tilt') { d.style.border = r + 'px solid #ffffff'; d.style.boxShadow = '0 26px 60px rgba(0, 0, 0, 0.55), 0 4px 10px rgba(0, 0, 0, 0.35)'; }
+        // (✂️ a board's footage cut-out lies on torn paper, edit.js: its white border is that paper's, square and with no shadow of its own)
+        if (fr === 'tilt' && c.place === 'tile') { d.style.border = r + 'px solid #f4f5f7'; d.style.borderRadius = '2px'; d.style.boxShadow = 'none'; }
+        else if (fr === 'tilt') { d.style.border = r + 'px solid #ffffff'; d.style.boxShadow = '0 26px 60px rgba(0, 0, 0, 0.55), 0 4px 10px rgba(0, 0, 0, 0.35)'; }
         else if (fr === 'polaroid') {
             d.style.border = r + 'px solid #fbfaf6';
             d.style.borderBottomWidth = Math.round(Math.max(54, P[3] * 0.16)) + 'px';
