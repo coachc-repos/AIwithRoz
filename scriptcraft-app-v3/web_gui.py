@@ -13470,7 +13470,8 @@ def _xv_state(p) -> dict:
         "gap_fx": _xv.normalize_gaps(d.get("gap_fx")),
         "slide_fx": {k: _xv.slide_fx_key(v) for k, v in (d.get("slide_fx") or {}).items()
                      if _xv.slide_fx_key(v) != "auto"},
-        "include_intro": _xv.include_intro_on(d.get("include_intro", True)),
+        "include_intro": _xv.include_intro_on(d.get("include_intro")),
+        "include_disclosure": _xv.include_disclosure_on(d.get("include_disclosure")),
         "intro_disclosure": _xv.disclosure_intro_plan(line=d.get("intro_disclosure_line") or ""),
         "bookends": {
             "intro": _xv_public_bookend(p, "intro"),
@@ -13747,7 +13748,8 @@ def explainer_start():
                         visual_style=visual_style, transition_mode=transition_mode,
                         film_look=film_look, comprehension=comprehension, cartoon_all=cartoon_all, cartoon_draw=cartoon_draw,
                         avatar_share=share,
-                        include_intro=_xv.include_intro_on(data.get("include_intro", True)),
+                        include_intro=_xv.include_intro_on(data.get("include_intro")),
+                        include_disclosure=_xv.include_disclosure_on(data.get("include_disclosure")),
                         credibility={"on": cred_on, "text": cred_text})
     if planned:
         project.data["host"] = _xv.planned_host(share)
@@ -14301,7 +14303,7 @@ def _xv_make_talk_voice(proj, iid: str, text: str, cfg: dict, status, cancel, wh
 def _xv_credibility_public(p) -> dict:
     """The bumper for the dialog. No keys, no avatar ids."""
     rec = _xv._cred.record_of(p.data)
-    active = True if not rec else _xv._cred.is_on(rec)
+    active = _xv._cred.CREDIBILITY_DEFAULT_ON if not rec else _xv._cred.is_on(rec)
     line = _xv._cred.spoken_line(rec) if rec else _xv._cred.CREDIBILITY_DEFAULT_TEXT
     mode = (_xv.credibility_mode(p) if rec else "fallback") if active else "off"
     rel = str(rec.get("file") or "")
@@ -16966,7 +16968,7 @@ def explainer_host(pid):
             return jsonify({"success": False, "error": "Unknown picture style."}), 400
         if "film_look" in data and data.get("film_look") not in _xv.FILM_LOOKS:
             return jsonify({"success": False, "error": "Unknown look."}), 400
-        if not any(k in data for k in ("focus", "share", "avatar_share", "include_intro", "remove", "source")):
+        if not any(k in data for k in ("focus", "share", "avatar_share", "include_intro", "include_disclosure", "remove", "source")):
             with p.lock:
                 if "visual_style" in data:
                     p.data["visual_style"] = data["visual_style"]
@@ -16974,9 +16976,13 @@ def explainer_host(pid):
                     p.data["film_look"] = data["film_look"]
             p.save()
             return jsonify({"success": True, **_xv_state(p)})
-    if "include_intro" in data and not any(k in data for k in ("focus", "share", "avatar_share", "remove", "source", "rescan")):
+    if ("include_intro" in data or "include_disclosure" in data) and not any(
+            k in data for k in ("focus", "share", "avatar_share", "remove", "source", "rescan")):
         with p.lock:
-            p.data["include_intro"] = _xv.include_intro_on(data.get("include_intro"))
+            if "include_intro" in data:
+                p.data["include_intro"] = _xv.include_intro_on(data.get("include_intro"))
+            if "include_disclosure" in data:
+                p.data["include_disclosure"] = _xv.include_disclosure_on(data.get("include_disclosure"))
             if data.get("disclosure_line"):
                 p.data["intro_disclosure_line"] = _xv.intro_disclosure_line(data.get("disclosure_line"))
         p.save()

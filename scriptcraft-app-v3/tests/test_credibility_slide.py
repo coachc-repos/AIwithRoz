@@ -110,6 +110,7 @@ def with_intro(p, seconds: float = 3.0):
     intro = p.dir / "working" / "intro-marker.mp4"
     intro.parent.mkdir(parents=True, exist_ok=True)
     intro.write_bytes(b"")
+    p.data["include_intro"] = True
     p.data["bookends"] = {"intro": {"source": "custom", "file": str(intro), "seconds": seconds,
                                     "start": 0, "end": seconds, "audio": "mute", "label": "Intro"}}
     p.save()
@@ -164,8 +165,10 @@ def test_default_off() -> None:
     gui = (ROOTS[0] / "web_gui.py").read_text(encoding="utf-8")
     assert "cred_on = _xv._cred.CREDIBILITY_DEFAULT_ON if cred_on is None else bool(cred_on)" in gui
     ui = (ROOTS[0] / "templates" / "index.html").read_text(encoding="utf-8")
-    assert '<option value="off" selected>Off</option>' in ui and "Off by default: the channel intro says it." in ui
-    print("ok    the bumper is off for new videos (the channel intro says it now); a video can turn it on")
+    assert '<option value="off" selected>Off</option>' in ui
+    assert "Off by default. The script weaves one short line into the story." in ui
+    assert "active = _xv._cred.CREDIBILITY_DEFAULT_ON if not rec else _xv._cred.is_on(rec)" in gui
+    print("ok    the bumper is off for new videos (the script carries the line); a video can turn it on")
 
 
 def test_before_intro() -> None:

@@ -491,6 +491,19 @@ PAYOFF_PROMISE_RULE = (
     "(\"So can you believe him?\") or on a concrete stake. A tutorial or how-to may name the result the viewer gets."
 )
 
+# The creator, 2026-12-20: stop the standalone credibility bumper. Every script
+# says the same fact once, inside the story, where the argument uses it.
+CREDIBILITY_IN_BODY_RULE = (
+    "CREDIBILITY IN THE STORY (the creator, 2026-12-20: cut the standalone bumper and weave the line into the script). "
+    "Exactly once, in the story body and never in the FINAL HOOK, write one brief first-person sentence that "
+    "Christian and Roz have 40 plus years combined at top software companies. "
+    "Place that sentence inside the Host paragraph where the experience supports the argument of that moment. "
+    "It is one sentence in the story, not its own opening block, not a welcome, and not repeated later. "
+    "Do not name employers, titles, or dates beyond that sentence, and do not invent a project. "
+    "The hook still opens on the contradiction, still has no credentials line, and still ends on the open question "
+    "or a concrete stake. A non-tutorial hook still has no payoff promise."
+)
+
 # Spoken phrases the rule bans in a non-tutorial hook or opening. "You'll" and
 # "you will" both count. "by the end" covers "by the end of this video".
 _PAYOFF_PROMISE_RE = re.compile(
@@ -650,18 +663,21 @@ def retention_rules_body(teaching: bool = False) -> str:
         "In this pipeline the FINAL HOOK is all that plays before the channel intro. So the contradiction and "
         "the specific example are both inside the FINAL HOOK, in its word slot. The question and the stake are in "
         "the hook too, or in the first two sentences after it. "
-        "Credentials, if any, come after 1:30 inside a true first-person story, never as a standalone line. "
+        "The one credibility sentence is not in this hook. It goes in the story body (see CREDIBILITY IN THE STORY). "
         "Name the exact thing, not the category: the hook and every chapter title name a specific product, "
         "event, person, or genre (for example, Roblox \"In this town\" shorts, or OpenAI's December 9 "
         "chat-ending rule), not \"AI slop\" or \"AI tools\".",
         "",
         PAYOFF_PROMISE_RULE,
         "",
+        CREDIBILITY_IN_BODY_RULE,
+        "",
         "SCENES: at least one named person or \"you\" scene per 2 minutes (who, where, what they did, what happened "
         "next). Real, sourced people first. A clearly hypothetical person is allowed. "
         "Every key number gets a picture or a comparison. "
-        "One first-person moment from Roz or Christian's real work, only if it is true. If none fits, skip it. "
-        "Never invent one. A scene is that concrete action, not a metaphor and not \"imagine\" or \"picture this\".",
+        "The credibility sentence is the one required first-person line. Any other first-person moment from Roz or "
+        "Christian's real work is included only when it is true. If none fits, skip that extra moment. "
+        "Never invent a job, a date, or a project. A scene is that concrete action, not a metaphor and not \"imagine\" or \"picture this\".",
         "",
         "RE-HOOK: every 45 to 60 seconds, one interrupt, rotating: a 2 to 4 line second-voice exchange that asks "
         "the viewer's question, marked [VOICE 2]; a primary-source clip or quote under 15 seconds with the source "
@@ -890,7 +906,8 @@ def script_rules(cfg: Optional[dict] = None, with_truth: bool = True, teaching: 
     c = cfg or load()
     s = c["script"]
     if primer:
-        return ("CHANNEL SCRIPT RULES for this primer:\n" + PRIMER_RULES + "\n" + PLAIN_PRIMER_CLOSE)
+        return ("CHANNEL SCRIPT RULES for this primer:\n" + PRIMER_RULES + "\n" + PLAIN_PRIMER_CLOSE
+                + "\n" + CREDIBILITY_IN_BODY_RULE)
     if teaching:
         return ("CHANNEL SCRIPT RULES for this teaching video:\n"
                 "The first line is a contradiction with a real number or name. A scene, a clip, or a person starts "

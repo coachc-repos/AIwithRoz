@@ -42,6 +42,7 @@ def main() -> None:
     assert old["stamp"] > 0 and abs(old["seconds"] - 6.0) < 0.2
     p = ts.make_project(work / "proj")
     # The video trimmed the old clip to 0-3 s (for the clip of then).
+    p.data["include_intro"] = True
     p.data["bookends"] = {"intro": {"source": "channel", "start": 0, "end": 3.0, "for": old["stamp"]}}
     p.save()
     assert xv.bookend_duration(xv.resolve_bookend(p.data, "intro")) == 3.0, "its own trim of the clip it was made on"

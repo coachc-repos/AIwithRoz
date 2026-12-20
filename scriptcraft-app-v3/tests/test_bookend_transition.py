@@ -47,6 +47,7 @@ def main() -> None:
     work = Path(tempfile.mkdtemp(prefix="bookfx-"))
     xv.save_channel_bookend("intro", clip(work / "intro.mp4", 4.0))
     p = ts.make_project(work / "proj")
+    p.data["include_intro"] = True
     p.data["bookends"] = {"intro": {"source": "channel"}}
     p.data["film_look"] = "none"
     p.save()

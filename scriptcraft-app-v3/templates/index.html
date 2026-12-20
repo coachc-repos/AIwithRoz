@@ -5498,7 +5498,8 @@
                     <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:6px;">
                         <select id="xvHostSel" class="xv-input" style="max-width:620px; height:34px;" onchange="_xvHostNote(); _xvCostNote()"></select>
                         <select id="xvHostShare" class="xv-input" style="width:auto; height:34px;" title="avatar_share: HeyGen avatar as a percent of runtime. Default is about 5% unless you set this."><option value="default" selected>avatar: default (~5%)</option><option value="mine">only where I put it</option><option value="10">avatar: 10%</option><option value="15">avatar: 15%</option><option value="20">avatar: 20%</option><option value="25">avatar: 25%</option><option value="30">avatar: 30%</option><option value="40">avatar: 40%</option><option value="50">avatar: 50%</option></select>
-                        <select id="xvIncludeIntro" class="xv-input" style="width:auto; height:34px;" title="include_intro: channel intro after the hook. On by default. The disclosure line in that intro does not count toward avatar share."><option value="on" selected>intro: on</option><option value="off">intro: off</option></select>
+                        <select id="xvIncludeIntro" class="xv-input" style="width:auto; height:34px;" title="include_intro: channel music intro after the hook. Off by default. Turn it on only if you want the music sting."><option value="off" selected>intro: off</option><option value="on">intro: on</option></select>
+                        <select id="xvIncludeDisclosure" class="xv-input" style="width:auto; height:34px;" title="include_disclosure: short spoken line, I'm Roz's digital twin. On by default. Plays without the music intro. When the music intro is also on, the line plays in front of that intro. It does not count toward avatar share."><option value="on" selected>disclosure: on</option><option value="off">disclosure: off</option></select>
                         <select id="xvVisual" class="xv-input" style="width:auto; height:34px;" title="Classic draws scene objects flat. Cinematic draws the same cars, buildings and houses with volume and motion. Text slides stay as they are."><option value="classic" selected>scenes: classic</option><option value="cinematic">scenes: cinematic</option></select>
                         <select id="xvTransition" class="xv-input" style="width:auto; height:34px;" title="Stylized transitions on presenter entrances, clips, numbered steps and section changes. Other slides keep the simple push. Full is the default."><option value="full" selected>transitions: full</option><option value="subtle">transitions: subtle</option><option value="off">transitions: off</option></select>
                         <select id="xvComprehension" class="xv-input" style="width:auto; height:34px;" title="Puts the term and its gloss on screen the first time a concept is defined, and one bridge line on each chapter card after the first. On by default."><option value="on" selected>comprehension: on</option><option value="off">comprehension: off</option></select>
@@ -5508,7 +5509,7 @@
                     <!-- 🎛 Mixed look (user, 2026-12-18): the app deals every scene a style from the ticked ones. -->
                     <div id="xvSetupMixRow" style="display:flex; gap:10px; align-items:center; flex-wrap:wrap; font-size:0.8em; color:#cbd5e1; margin:6px 0 4px; padding:7px 9px; background:#0b1220; border:1px solid #334155; border-radius:6px;"><label title="The app gives every scene one style from the ones ticked here, never the same style twice in a row, so the video changes form from scene to scene. You can change any scene after, in its 🎬 Scene type menu."><input type="checkbox" id="xvSetupMixOn" checked> 🎛 <b>Mix the scene styles</b></label><label title="Words, figures and lists on glass cards"><input type="checkbox" class="xvSetupMixStyle" value="slide" checked> Slide</label><label title="A flat, glassy animated drawing"><input type="checkbox" class="xvSetupMixStyle" value="2d" checked> 2D scene</label><label title="A 3D world the camera flies through (in a 3D look; Meshy makes any new model once)"><input type="checkbox" class="xvSetupMixStyle" value="3d" checked> 3D scene</label><label title="Looks hand-edited: paper cut-outs on a desk at small angles: logo tiles, a footage cut-out, a photo, a figure, chalk notes with hand-drawn arrows. Footage in a cut-out is a Grok clip, made only when you press its button."><input type="checkbox" class="xvSetupMixStyle" value="board" checked> ✂️ Cut-out board</label><label title="Jointed cartoon people act the point out, in the deck's colours"><input type="checkbox" class="xvSetupMixStyle" value="puppet"> Cartoon · Puppet Stage</label><label title="A new hand-drawn picture per sentence. Every drawing is a Grok picture, made when you press 🖍️ Draw."><input type="checkbox" class="xvSetupMixStyle" value="ink"> Cartoon · Stick & Ink</label><select id="xvSetupMixPaper" class="xv-input" style="width:auto; height:28px;" title="The desk of the cut-out boards: dark paper in the deck's navy (sits beside the other styles with no jump), or white paper with dark ink"><option value="dark">board paper: dark (deck colours)</option><option value="light">board paper: white</option></select></div>
                     <div id="xvHostNote" style="font-size:0.75em; color:#64748b; margin-bottom:14px;"></div>
-                    <span class="xv-label">Credibility bumper <span style="color:#64748b; font-weight:normal;">(Roz, just before the intro with the music. Off by default: the channel intro says it. About 10 seconds.)</span></span>
+                    <span class="xv-label">Credibility bumper <span style="color:#64748b; font-weight:normal;">(Standalone Roz line just before the music intro. Off by default. The script weaves one short line into the story. Turn this on only for a standalone bumper.)</span></span>
                     <div style="display:flex; align-items:center; gap:8px; margin:6px 0;">
                         <select id="xvCredOn" class="xv-input" style="width:auto; height:34px;" title="Play the credibility bumper before the intro">
                             <option value="on">On</option>
@@ -15221,13 +15222,14 @@ Thank you for watching!`;
             const test = isTest ? { start: startAt, minutes: +document.getElementById('xvTestLen').value || 2 } : null;
             const presenter = document.getElementById('xvHostSel').value;
             const share = document.getElementById('xvHostShare').value;
-            const includeIntro = ((document.getElementById('xvIncludeIntro') || {}).value || 'on') !== 'off';
+            const includeIntro = ((document.getElementById('xvIncludeIntro') || {}).value || 'off') === 'on';
+            const includeDisclosure = ((document.getElementById('xvIncludeDisclosure') || {}).value || 'on') !== 'off';
             const visual = document.getElementById('xvVisual').value;
             const transitionMode = (document.getElementById('xvTransition') || {}).value || 'full';
             const credOn = (document.getElementById('xvCredOn') || {}).value !== 'off';
             const credText = (document.getElementById('xvCredText') || {}).value || '';
             const d = await _xvPost('/api/explainer/start', Object.assign({ voiceover: audio, script: script, text: extractHeyGenSection(script) || '', logos: logos,
-                test: test, presenter: presenter, share: share, avatar_share: share, include_intro: includeIntro, visual_style: visual, film_look: /^cartoon/.test(_xvSetupLookValue()) ? 'waves' : _xvSetupLookValue(), cartoon_all: _xvSetupLookValue() === 'cartoon-drawn' ? 'drawn' : _xvSetupLookValue() === 'cartoon', mix: _xvSetupMix(), transition_mode: transitionMode, comprehension: (document.getElementById('xvComprehension') || {}).value || 'on',
+                test: test, presenter: presenter, share: share, avatar_share: share, include_intro: includeIntro, include_disclosure: includeDisclosure, visual_style: visual, film_look: /^cartoon/.test(_xvSetupLookValue()) ? 'waves' : _xvSetupLookValue(), cartoon_all: _xvSetupLookValue() === 'cartoon-drawn' ? 'drawn' : _xvSetupLookValue() === 'cartoon', mix: _xvSetupMix(), transition_mode: transitionMode, comprehension: (document.getElementById('xvComprehension') || {}).value || 'on',
                 credibility_on: credOn, credibility_text: credText }, _scriptCloudIds()));
             if (!d.success) {
                 btn.disabled = false;
@@ -19081,7 +19083,7 @@ Thank you for watching!`;
             const s = _xv.state || {};
             // Rebuilt only when the clips change (the layout check and the preview's
             // slide changes call this often); a player that stays is kept playing.
-            const key = JSON.stringify([s.id, s.bookends || {}, s.subscribe || {}, s.credibility || {}]);
+            const key = JSON.stringify([s.id, s.include_intro, s.include_disclosure, s.bookends || {}, s.subscribe || {}, s.credibility || {}]);
             if (key === _xv.bookKey && el.childElementCount) return;
             _xv.bookKey = key;
             const row = (kind, title) => {
@@ -19104,13 +19106,17 @@ Thank you for watching!`;
                     + '<span style="color:#64748b; font-size:0.75em;">' + (b.ready ? _xvFmt(b.seconds || 0) : 'No file yet') + '</span></div>'
                     + (kind === 'intro' ? (function () {
                         const d = s.intro_disclosure || {};
-                        const on = s.include_intro !== false;
+                        const on = s.include_intro === true;
+                        const discOn = s.include_disclosure !== false;
                         return '<div class="xv-sec" style="margin-top:6px; flex-wrap:wrap; align-items:center;">'
-                            + '<select class="xv-input" title="include_intro" onchange="xvIncludeIntro(this.value === \'on\')">'
-                            + '<option value="on"' + (on ? ' selected' : '') + '>Intro on</option>'
-                            + '<option value="off"' + (on ? '' : ' selected') + '>Intro off</option></select>'
+                            + '<select class="xv-input" title="include_intro: music intro. Off unless you turn it on." onchange="xvIncludeIntro(this.value === \'on\')">'
+                            + '<option value="off"' + (on ? '' : ' selected') + '>Intro off</option>'
+                            + '<option value="on"' + (on ? ' selected' : '') + '>Intro on</option></select>'
+                            + '<select class="xv-input" title="include_disclosure: short digital-twin line. On unless you turn it off." onchange="xvIncludeDisclosure(this.value === \'on\')">'
+                            + '<option value="on"' + (discOn ? ' selected' : '') + '>Disclosure on</option>'
+                            + '<option value="off"' + (discOn ? '' : ' selected') + '>Disclosure off</option></select>'
                             + '<button class="xv-btn small" type="button" onclick="xvIntroDisclosure()">Make disclosure intro</button>'
-                            + '<span style="color:#64748b; font-size:0.75em;">' + _xvEsc(d.ready ? 'Disclosure intro is ready.' : (d.note || 'Disclosure line plays in front of this intro, after the hook.')) + '</span></div>';
+                            + '<span style="color:#64748b; font-size:0.75em;">' + _xvEsc((d.ready ? 'Disclosure clip is ready. ' : '') + (d.note || 'Short digital-twin line. It plays alone when the music intro is off, and in front of the intro when that intro is on.')) + '</span></div>';
                     })() : '')
                     + (b.ready ? '<div id="xvScrub-' + kind + '" class="xv-scrub" style="margin-top:8px;" data-pkey="' + _xvEsc('b|' + kind + '|' + b.url + '|' + (b.seconds || 0)) + '" data-url="' + _xvEsc(b.url) + '" data-dur="' + (b.seconds || 0) + '" data-kind="' + kind + '"></div>' : '')
                     + '</div>';
@@ -19143,7 +19149,7 @@ Thank you for watching!`;
             };
             const credRow = () => {
                 const c = s.credibility || {};
-                const on = c.saved ? c.on !== false : true;
+                const on = c.on === true;
                 const mode = c.mode || (on ? 'fallback' : 'off');
                 const how = mode === 'file' ? 'Uploaded clip' : mode === 'presenter' ? 'Roz presenter clip' : mode === 'off' ? 'Off for this video' : 'Narrated slide (40+ years) until a presenter clip is made';
                 return '<div class="xv-item" style="margin-bottom:8px;"><div style="font-weight:700; color:#e2e8f0; margin-bottom:4px;">Credibility bumper · just before the intro</div>'
@@ -20321,6 +20327,7 @@ Thank you for watching!`;
         async function xvHostFocus(v) { await _xvApply(await _xvPost(_xvApi('/host'), { focus: +v })); }
         async function xvHostShare(v) { await _xvApply(await _xvPost(_xvApi('/host'), { avatar_share: v, share: v })); }
         async function xvIncludeIntro(on) { await _xvApply(await _xvPost(_xvApi('/host'), { include_intro: !!on })); }
+        async function xvIncludeDisclosure(on) { await _xvApply(await _xvPost(_xvApi('/host'), { include_disclosure: !!on })); }
         async function xvIntroDisclosure() {
             const d = await _xvPost('/api/explainer/intro-disclosure', {});
             const msg = (d && (d.message || d.command)) || 'Could not make the disclosure intro.';
