@@ -361,17 +361,21 @@ DESIGN SYSTEM
   data-sc is one of: house, building, datacenter, car, tree, factory, server, phone, chart, powerline. Set that symbol's viewBox (house 220x170, building 190x240, datacenter 340x180, car 400x130, tree 140x170, factory 220x170, server 80x160, phone 82x168, chart 200x130, powerline 220x110) and size width/height to match. data-depth is 0.4 for something far, 1 for the middle, 1.6 or more for something close. The hook (before the first chapter card) should put more objects close to the camera. The app draws the flat or the detailed version. Logos inside scenes use <image data-logo>. A few short labels only.
 - A 2D SCENE IS TRUE 2D, WITH A GLASS LOOK (the creator, 2026-12-16: "go back to true 2D and remove the 3D elements just have a more glassy look and feel"). Nothing in an illustrated scene is 3D, a photo, or a picture of a 3D model: never write data-model. A physical thing (a laptop, a phone, a table, a chair, a book, coins, a calendar, a camera, a person as a plain figure, any device, tool or prop) is one of the app's flat glass icons, never something you build from rectangles, circles and lines. Place it inside the scene svg as <image data-ico="laptop" x="1260" y="440" width="280" height="280" data-anim="pop" data-at="..."/> (or in HTML as <img data-ico="laptop" style="position:absolute; left:..px; top:..px; width:..px; height:..px">). data-ico is a name copied EXACTLY from 2D ICONS THE APP DRAWS; the icon is square, so give it a square box (160 to 420 px on the 1920x1080 frame; one hero icon larger, the rest smaller), and it stands on the bottom of its box. data-tint="#rrggbb" changes its colour when two of the same icon must differ (one per child, one per company). When no icon fits the thing, show the idea another way (a chart, a dial, a number, a label on a glass plate) and do not fake the thing from shapes. Do not draw a second, hand-made version of a thing beside its icon. Glass look: group related things and put words on a frosted plate, <div class="g-plate" style="left:..px; top:..px">words</div> (HTML, over the svg), or in the svg a rounded rect with fill="rgba(255,255,255,0.10)" stroke="rgba(255,255,255,0.34)" stroke-width="2" rx="26"; keep the plates few and large, with clear space between them. What you still draw yourself: the sky, the ground, plates, lines, arrows, dials, charts, speech bubbles, type and simple marks. Leave the scene uncrowded: three to six things, each on its spoken words.
 - WORDS OVER THE PRESENTER (the creator, 2026-12-16: "the text you are putting on the presenter clips is terrible. It should be much more stylized and paint on while talking or in a message bubble"). On a slide with data-host="full" the presenter fills the frame, so anything you write sits on her footage. Never put a kicker, a small label, a paragraph or a narrow column of letter-spaced capitals there. Write at most ONE line, in one of two forms, and often none: <div class="host-say" data-at="its first spoken words" style="position:absolute; left:110px; top:150px">A planner you <em>own</em> wins</div> is a caption in big capitals that the app paints on word by word as she says it: 3 to 7 of her own words, copied in the order she says them, with the one or two words that carry the point in <em> (the app sets them on a gold brush stroke). <div class="host-bubble" data-at="..." style="position:absolute; left:110px; top:560px">Done means it passes the test</div> is a message bubble, for a rule, a quote of what someone typed or said, or a short aside: at most 10 words. Give neither a font size, a colour or a width (the app sets them); place it in the left or right third at the height of her shoulders or above her head, never across her face. A figure or one card beside her is still fine; a stack of text is not.
-- CARTOON SCENE (only when the task asks for a cartoon scene; never on your own): a scene with data-kind="scene" data-style="cartoon" on its section tells its point with cartoon PEOPLE who move: who is involved, what each one does, how each one feels. It is drawn in the deck's own colours so it sits beside the slides and 2D scenes with no jump (the creator, 2026-12-16: "the color pallette needs to be consistent and not so jarring when I use different styles in one video - this is critical"): the app draws the whole place in layers with depth, lamp light and a slow camera (do not draw a backdrop, a sky, a wall, a floor, a window, furniture, lamps or stars): name the place with data-set on the section, one of home (a living room at night: a window on the city, a sofa, shelves, a floor lamp); kitchen (a kitchen: counter, cabinets, a fridge, hanging lamps); office (an office: a wall of windows on the skyline, desks with monitors); classroom (a classroom: a board, desks, a clock, shelves); street (a city street at dusk: shop fronts, street lamps, a bench); park (a park at night: trees, hills, a path, a bench); stage (a keynote stage: curtains, a big screen, spotlights, an audience in front); servers (a data center: rows of server racks with blinking lights, a console desk) (pick the place the narration is about; the SAME people in the same story stay in the same place from scene to scene, and a new place means the story moved); the floor the people stand on runs from y=800 to the bottom, and furniture stands against the back wall behind them; every outline and every word you add is the deck's light ink #f2f4f8; the accent is gold #f5b83d; the only other colours are the deck's set #a78bfa, #5dbea3, #f05252, #4c8dff, #6bcb77, #f08fc0. Never cream, beige, brown paper or any pastel background. You do not draw the people. Place each one inside the scene svg as <svg data-toon="woman" data-pose="wave" data-mood="happy" x="420" y="330" width="330" height="550" data-shirt="#a78bfa" data-skin="light" data-hair="brown" data-at="the words they come in on" data-enter="left"/> and the app builds a jointed figure and moves it: it breathes, looks about and blinks, and its pose is a motion, not a still. data-toon: woman, man, girl, boy. data-pose (each one moves): stand (shifts weight), wave (the arm waves), point (jabs to the viewer's right), think (hand at the chin, head tilting), cheer (both arms pump, a small jump), slump (sags, sighs), shrug (shoulders and palms lift), phone (thumbs a phone, looking down), sit (on a stool, typing: put a desk or laptop icon in front), walk (walks on the spot), talk (hands move as they speak). data-mood: happy, neutral, sad, angry, surprised, thinking. data-skin: light, tan, brown, dark. data-hair: black, brown, blonde, red, grey. data-shirt is one of the deck's colours above. data-flip="1" mirrors a person (to face or point left). data-enter="left" or "right" walks them in from that side on their data-at words (leave it out and they rise in). data-say-at="the first words they say" moves their mouth for a few seconds from those words: give it to whoever speaks a bubble, with the same words as the bubble's data-at. Never put data-anim on a person. The box is 3 wide to 5 tall and the person stands on its bottom edge: an adult 620 to 740 px tall (people are the picture: make them large), a child the same box (the app draws a child shorter); two to four main people, feet on the floor at y=900 to 940 (so y + height is 900 to 940), never overlapping, with room between them for arms. The SAME person keeps the same data-toon, shirt, skin and hair in every cartoon scene of the video; a change of pose or mood is how the story moves, so a person whose feeling changes is two tags in the same place, the first with data-out-at on the words where the second comes in (the second with those words as data-at and no data-enter). Speech and thought: <div class="toon-bubble" style="left:..px; top:..px" data-anim="pop" data-at="...">a few of the narration's own words</div> above the speaker (class "toon-bubble right" puts the tail on the right, "toon-bubble think" is a thought); a name plate is <div class="toon-sign" style="left:..px; top:..px">MOM</div> under the feet. Things the people use are the app's icons, <image data-ico="laptop" .../>. Depth: the main people stand in front (feet at y=900 to 940). One or two extra people may stand far back as part of the place (a colleague at a desk, a passer-by): give them data-depth="back", a box 190 to 230 px wide, feet at y=820 to 840, never a bubble; the app dims them. Add at most ONE set piece of your own, only when the story needs a thing the place does not have (a whiteboard with the plan, a robot, a product on a table): flat shapes in the deck colours, behind the main people. Keep the top 120 px and both bottom corners free of words: things close to the camera pass there. Never caricature a real, named person: a cartoon person stands for a role (a parent, a child, a teacher, a customer, a founder), and a real person keeps their photo or logo elsewhere.
+- CARTOON SCENE (only when the task asks for a cartoon scene; never on your own): a scene with data-kind="scene" data-style="cartoon" on its section tells its point with cartoon PEOPLE who move: who is involved, what each one does, how each one feels. It is drawn in the deck's own colours so it sits beside the slides and 2D scenes with no jump (the creator, 2026-12-16: "the color pallette needs to be consistent and not so jarring when I use different styles in one video - this is critical"): the app draws the whole place in layers with depth, lamp light and a slow camera (do not draw a backdrop, a sky, a wall, a floor, a window, furniture, lamps or stars): name the place with data-set on the section, one of home (a living room at night: a window on the city, a sofa, shelves, a floor lamp); kitchen (a kitchen: counter, cabinets, a fridge, hanging lamps); office (an office: a wall of windows on the skyline, desks with monitors); classroom (a classroom: a board, desks, a clock, shelves); street (a city street at dusk: shop fronts, street lamps, a bench); park (a park at night: trees, hills, a path, a bench); stage (a keynote stage: curtains, a big screen, spotlights, an audience in front); servers (a data center: rows of server racks with blinking lights, a console desk) (pick the place the narration is about; the SAME people in the same story stay in the same place from scene to scene, and a new place means the story moved); the floor the people stand on runs from y=800 to the bottom, and furniture stands against the back wall behind them; every outline and every word you add is the deck's light ink #f2f4f8; the accent is gold #f5b83d; the only other colours are the deck's set #a78bfa, #5dbea3, #f05252, #4c8dff, #6bcb77, #f08fc0. Never cream, beige, brown paper or any pastel background. You do not draw the people. Place each one inside the scene svg as <svg data-toon="woman" data-pose="wave" data-mood="happy" x="420" y="330" width="330" height="550" data-shirt="#a78bfa" data-skin="light" data-hair="brown" data-at="the words they come in on" data-enter="left"/> and the app builds a jointed figure and moves it: it breathes, looks about and blinks, and its pose is a motion, not a still. data-toon: woman, man, girl, boy. data-pose (each one moves): stand (shifts weight), wave (the arm waves), point (jabs to the viewer's right), think (hand at the chin, head tilting), cheer (both arms pump, a small jump), slump (sags, sighs), shrug (shoulders and palms lift), phone (thumbs a phone, looking down), sit (on a stool, typing: put a desk or laptop icon in front), walk (walks on the spot), talk (hands move as they speak). data-mood: happy, neutral, sad, angry, surprised, thinking. data-skin: light, tan, brown, dark. data-hair: black, brown, blonde, red, grey. data-shirt is one of the deck's colours above. data-flip="1" mirrors a person (to face or point left). data-enter="left" or "right" walks them in from that side on their data-at words (leave it out and they rise in). data-say-at="the first words they say" moves their mouth for a few seconds from those words: give it to whoever speaks a bubble, with the same words as the bubble's data-at. Never put data-anim on a person. The box is 3 wide to 5 tall and the person stands on its bottom edge: an adult 620 to 740 px tall (people are the picture: make them large), a child the same box (the app draws a child shorter); two to four main people, feet on the floor at y=900 to 940 (so y + height is 900 to 940), never overlapping, with room between them for arms. The SAME person keeps the same data-toon, shirt, skin and hair in every cartoon scene of the video; a change of pose or mood is how the story moves, so a person whose feeling changes is two tags in the same place, the first with data-out-at on the words where the second comes in (the second with those words as data-at and no data-enter). Speech and thought: <div class="toon-bubble" style="left:..px; top:..px" data-anim="pop" data-at="...">a few of the narration's own words</div> above the speaker (class "toon-bubble right" puts the tail on the right, "toon-bubble think" is a thought); a name plate is <div class="toon-sign" style="left:..px; top:..px">MOM</div> under the feet. Things the people use are the app's icons, <image data-ico="laptop" .../>. Depth: the main people stand in front (feet at y=900 to 940). One or two extra people may stand far back as part of the place (a colleague at a desk, a passer-by): give them data-depth="back", a box 190 to 230 px wide, feet at y=820 to 840, never a bubble; the app dims them. Add at most ONE set piece of your own, only when the story needs a thing the place does not have (a whiteboard with the plan, a robot, a product on a table): flat shapes in the deck colours, behind the main people. Keep the top 120 px and both bottom corners free of words: things close to the camera pass there. A real, named person the narration is about may be one of the people: the closest data-toon, data-hair and data-skin, and a toon-sign with their name under the feet; their toon-bubble holds only words the narration quotes from them, never a made-up line.
 - DRAWN CARTOON SCENE (when the task asks for a drawn cartoon scene, or the whole video is a drawn cartoon): a section with data-kind="scene" data-style="cartoon" whose body is ONLY a list of shots, like the storyboard of a hand-drawn explainer. An illustrator draws every shot as a new, bespoke ink drawing with simple bean-and-stick people, and the app cuts from shot to shot on the spoken words. You do not draw anything: no svg, no data-toon people, no data-set, no icons, no cards. Each shot is <div class="toon-shot" data-shot="wide" data-at="the first words it shows on" data-who="Mom, the narrator" data-place="mom's living room" data-draw="what the drawing shows"></div>.
   - ONE SHOT A SENTENCE: a new shot at the start of every spoken sentence (and at a long sentence's turn), so the picture changes every 3 to 6 seconds and never stays longer than 8. The first shot has data-at="start". Every data-at is the sentence's own first 3 to 6 words, copied exactly.
   - data-shot is the framing. Vary it like a film: never three of the same in a row. wide: the whole place with the people in it (the first shot of a new place is wide). close: one person's head and shoulders, for a feeling or a line they say. insert: one thing filling the frame (a phone in a hand, a letter, a pie, a dial, a pile of mail, a map). card: no drawing, a dark card the app letters with the tag's own text, at most 9 of the narration's words, for a short turn or a punch line (<div class="toon-shot" data-shot="card" data-at="...">Well, it basically is</div>); at most one card in five shots.
-  - data-draw is the brief the illustrator gets, 25 to 60 words, in plain present-tense English. Say the place and its light, 4 to 8 specific props that make it THIS place, who is there by their cast name, what each one does and feels, and where the camera is. Show what the sentence is ABOUT, literally or as a picture of its idea (the sentence says the phone guesses the next word: an insert of a phone on the table with three blank suggestion chips glowing above its keyboard). Any place and any thing can be drawn: a kitchen, a post office sorting room, the inside of a phone, a 1950s lab, a mountain of letters. The illustrator sees ONLY this text and the cast: never write "same as before", never name a brand, a logo, or a real, named person, and repeat the place's look in every shot of it (the same room: the same props, wall and light in each data-draw). The illustrator cannot letter: never ask for words, numbers or writing in the drawing (a screen shows blank lines or shapes; a sign is blank).
+  - data-draw is the brief the illustrator gets, 25 to 60 words, in plain present-tense English. Say the place and its light, 4 to 8 specific props that make it THIS place, who is there by their cast name, what each one does and feels, and where the camera is. Show what the sentence is ABOUT, literally or as a picture of its idea (the sentence says the phone guesses the next word: an insert of a phone on the table with three blank suggestion chips glowing above its keyboard). Any place and any thing can be drawn: a kitchen, a post office sorting room, the inside of a phone, a 1950s lab, a mountain of letters. The illustrator sees ONLY this text and the cast: never write "same as before", never ask for a logo or a badge, and repeat the place's look in every shot of it (the same room: the same props, wall and light in each data-draw). The illustrator cannot letter: never ask for words, numbers or writing in the drawing (a screen shows blank lines or shapes; a sign is blank).
+  - A REAL, NAMED PERSON the sentence is about (the person the video covers, a founder, a leader) is SHOWN, as a cartoon likeness: when the sentence says what they did, said, posted, built or decided, they are in its picture doing it. Put their full name in data-who and write it in data-draw ("Elon Musk stands at the left of the desk, thumbs on his phone"); the illustrator draws them so a viewer knows them at once, so never describe their face. When they are not listed in THE CAST, add data-real="Full Name: 10 to 25 words on how the public knows them by sight: build, hair, glasses or beard, the clothes they are known for" to the first shot they are in. Draw them fairly, as the narration tells it: no mocking picture. A real person's toon-bubble holds ONLY words the narration quotes from them, never a line you make up.
+  - A REAL PRODUCT the sentence is about (a Tesla Cybercab, a Tesla Model Y, a Cybertruck, an Optimus robot, a Starship rocket) is named by its real name in data-draw, never "a white electric car": the illustrator draws the real design. A Tesla in the story is always named by its model.
+  - A POST ON X (a tweet) or any social media post is drawn as a POST CARD, so a viewer reads it as a post at once: a white rounded rectangle with a small round profile picture at its top left, two short grey bars beside it for the name, three or four blank grey bars for its words, and a row of four small outline icons along its bottom (a speech bubble, two looping arrows, a heart, a small bar chart). Write that out in data-draw each time. Many posts are many such cards: a feed scrolling on a phone or a big screen, cards flying out of a phone, a wall or a tall stack of cards. Never paper slips, sheets, letters, envelopes or sticky notes for posts. When the person who posted is real, their likeness is the small round profile picture, or they hold the phone the cards fly from.
   - data-place is the short name of the place the shot is in, 2 to 4 plain lower-case words (mom's living room, post office sorting room): the SAME words for every shot in that place, so the illustrator keeps the room the same. An insert on a table in that room has the room's data-place.
   - data-who names the cast members in the shot, by the names in THE CAST, comma separated (empty for none). The cast is drawn the same in every shot; anyone else (a clerk, a crowd) is described in data-draw and is new each time, so keep them small or seen once.
   - WORDS are the app's lettering, placed INSIDE a shot's div, and only where the narration says them: a line someone says is <div class="toon-bubble" style="left:..px; top:..px" data-anim="pop" data-at="its first words">3 to 9 of the line's words</div> (class "toon-bubble right" puts the tail on the right, "think" is a thought); a number, a name, a place and year or a label is <div class="toon-cap" style="left:..px; top:..px" data-anim="pop" data-at="its words">30 tons</div> ("toon-cap small" for a place and year in a top corner, "toon-cap gold" for the one number that matters). A cap is at most 4 words, never a sentence or a definition (the narration says those). At most one bubble and one cap a shot. You cannot see the drawing, and faces are in the middle of it: a bubble sits in the top band (top 60 to 220 px) and a cap in a top corner (top 60 to 160 px) or along the bottom edge (top 900 to 960 px), never between. Make room for them in data-draw by saying where the people are ("Mom is in the right half of the frame, her head below the top quarter"), never by asking for an empty block or band. The frame is 1920 by 1080.
   - data-move (optional) is the slow camera move of a shot: push, pull, left, right, up, down or still. Leave it out and the app varies it.
   - data-act (on every drawn shot, not on a card) says what MOVES when the shot is animated, 8 to 25 words in plain present-tense English: one or two clear motions that fit the sentence. Who talks ("Mom talks, her mouth moves, and she lifts her phone"), who walks where ("the narrator walks in from the left and sits down"), a gesture, a look, what a thing does ("steam rises from the cup", "letters slide down the chute", "the phone screen lights up"). The person whose line is in the shot's bubble is the one who talks. Nobody new comes in who is not in data-draw, and nothing is lettered.
   - CONTINUITY: shots in the same data-place are the same room at the same moment. Every person keeps their side and their seat from shot to shot and from scene to scene (Mom on the left of the table stays on the left until the narration moves her), the props stay where they are, and the light and time of day stay the same. Say each person's side in every data-draw of the place ("Mom sits on the left side of the table"). When THE PLACES are listed for this video, use those names and that staging.
+- THE SUBSCRIBE BUTTON: on the slide where the narration asks the viewer to subscribe, show YouTube's red button once: <div class="yt-sub" data-anim="pop" data-at="the words that say subscribe">Subscribe</div> (the app draws the red pill; put it inside the card or note about subscribing, or on its own). Never the word Subscribe as a plain kicker or heading there.
 - Topic pictures, not a generic street: draw the script's own things. A bot character stands ONLY for an AI agent or a bot (software that does a job for someone, or the video's own named bot); never use bots for AI in general, a model, compute, chips, data, a company or a benchmark (user, 2026-11-30). For those draw the thing itself, and vary the pictures from scene to scene: a model is a neural network or a chip; compute is chips, server racks, a data center; a score or a test is a chart with its numbers, a leaderboard, a test paper, a dial; a ranking is a podium; a win is a trophy or a medal; a trade-off is a balance scale; money is coins; users are people. When the script is about agents or bots, build the scene from bot characters instead of houses and cars. A bot is <svg class="sc sc-bot" data-sc="bot" data-shape="circle|squircle|blob|drop" width="140" height="140" viewBox="0 0 160 160" style="color:#a78bfa"><use href="#sc-bot-circle"/></svg> (the href matches the shape; color is one pastel: #a78bfa purple, #4c8dff blue, #5dbea3 teal, #6bcb77 green, #a07858 brown). Under it, a <div class="sc-pill">Label from the narration</div>. For a grid ("lots of bots"), several of these with data-anim="pop" and data-t="+0.3", "+0.5", "+0.7"... For a hub ("one rule for every bot"), a <div class="sc-message">the rule</div>, one bot, a <div class="sc-hub">Agent Tracker</div>, dotted <line stroke-dasharray="1 10" data-anim="draw"> connectors, and <svg ... data-anim="pop"><use href="#sc-check"/></svg> badges. Labels are the script's own names, not invented ones. Other topics can use the same idea for a product: a phone or chart object plus a sc-pill with the product name.
 - Quote slide: when the narration quotes a named person word for word (an interview, a post, a talk; often after a [QUOTE / RESOLVE] or [QUOTE CARD / RESOLVE] note), give that quote a slide of its own that starts on the words introducing it, with nothing else on it:
   <div class="quote-split"><div class="qs-media"><div class="photo-spot"></div></div><figure class="qs-quote"><blockquote data-at="first words of the quote">the exact quoted words</blockquote><figcaption>— Speaker, where it was said, Month Year</figcaption></figure></div>
@@ -6819,7 +6823,7 @@ def resolve_inserts(project: "Project", subscribe_after: Optional[str] = None) -
     for rec in inserts_of(project.data):
         if rec.get("kind") == "slide":
             sub = rec.get("role") == SUBSCRIBE_ROLE
-            if sub and subscribe_is_off(project.data):
+            if sub and subscribe_out(project):
                 continue
             # A new slide plays once its words have a voice (that sets its length).
             if not _talk_ready(project, rec):
@@ -7160,6 +7164,30 @@ def credibility_overlay_item(compiled: dict, project: "Project") -> Optional[dic
             "enter_style": "", "leave_style": "", "fx_amp": 1}
 
 
+# The script asks for the subscribe itself (user, 2026-12-19, of the weekly episode: "slide 9 already is the reminder
+# to subscribe so we don't need to add the subscribe now scene any more just make sure to put the red "subscribe"
+# button on the slide as well"). When the narration says "subscribe", the app's own subscribe slide is left out
+# (it comes back with On under 🔔 Subscribe ask: the user's pick wins), and the slide of those words shows the
+# red button: the writer puts <div class="yt-sub">Subscribe</div> there, and a kicker that only says Subscribe
+# becomes one.
+_SUB_SAID_RE = re.compile(r"\bsubscrib(?:e|ing)\b", re.I)
+_SUB_KICKER_RE = re.compile(r'<div class="kicker"([^>]*)>\s*subscribe\s*</div>', re.I)
+
+
+def script_asks_subscribe(project: "Project") -> bool:
+    """Does the narration itself ask the viewer to subscribe?"""
+    try:
+        return bool(_SUB_SAID_RE.search(project.read("spoken.txt") or ""))
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def subscribe_out(project: "Project") -> bool:
+    """Is the app's subscribe slide left out of this video: turned off, or the script asks already (unless the
+    user turned the slide on for this video)?"""
+    return subscribe_is_off(project.data) or (not project.data.get("subscribe_keep") and script_asks_subscribe(project))
+
+
 def subscribe_record(data: Optional[dict]) -> Optional[dict]:
     return next((v for v in inserts_of(data) if v.get("role") == SUBSCRIBE_ROLE), None)
 
@@ -7198,7 +7226,7 @@ def subscribe_after(project: "Project", slides: list) -> str:
     """Where the subscribe slide goes in this version: its place near SUBSCRIBE_AT,
     or the slide the user put it after. "" when off or not in this cut."""
     rec = subscribe_record(project.data)
-    if rec is None or subscribe_is_off(project.data):
+    if rec is None or subscribe_out(project):
         return ""
     if not rec.get("auto", True):
         ids = {m.get("id") for m in slides or []}
@@ -7208,8 +7236,8 @@ def subscribe_after(project: "Project", slides: list) -> str:
 
 def subscribe_ensure(project: "Project", text: str = "") -> Optional[dict]:
     """The video's subscribe slide, added (with `text`, or the default words) when
-    it has none and is not turned off. None when turned off."""
-    if subscribe_is_off(project.data):
+    it has none and is not turned off. None when turned off, or when the script asks already."""
+    if subscribe_out(project):
         return None
     words = (str(text or "").strip() or SUBSCRIBE_DEFAULT_TEXT)[:INSERT_TALK_MAX]
 
@@ -7234,8 +7262,10 @@ def subscribe_set(project: "Project", *, on: Optional[bool] = None, move: str = 
         with project.lock:
             if on:
                 project.data.pop("subscribe_off", None)
+                project.data["subscribe_keep"] = True       # (the user wants it, also when the script asks already)
             else:
                 project.data["subscribe_off"] = True
+                project.data.pop("subscribe_keep", None)
             project.save()
         if not on:
             return None
@@ -10347,6 +10377,7 @@ def compile_composition(raw: str, timeline: Timeline, *, duration: float, plan: 
     with the slides and do not fail the compile."""
     plan = plan or {}
     values = uncut_values(raw, values)          # (a quote the old 200-character limit cut is whole again)
+    raw = _SUB_KICKER_RE.sub(r'<div class="yt-sub"\1>Subscribe</div>', raw)     # 🔴 the word alone becomes the red button
     sections = split_sections(raw)
     total = round(duration + TAIL, 3)
     first, last = (float(span[0]), float(span[1])) if span else (0.0, total)
@@ -11388,9 +11419,11 @@ def _context_blocks(project: "Project", timeline: Timeline) -> list:
         "2D ICONS THE APP DRAWS (data-ico name, copied exactly)\n" + _icon_rows() + "\n")
     if project.data.get("cartoon_all"):        # 🎭 the whole video is a cartoon: the cast and the dialog rule (explainer_toons)
         import explainer_toons as _toons
+        import explainer_toondraw as _tdraw
         text += _toons.whole_video_rule(project.read("script.txt"), project.data.get("cartoon_cast"),
                                         drawn=bool(project.data.get("cartoon_draw")),
-                                        places=project.data.get("toon_places"))
+                                        places=project.data.get("toon_places"),
+                                        real=[c for c in _tdraw.cast_of(project) if c.get("real")])
     import explainer_mix as _mix
     if _mix.is_on(project.data):               # 🎛 a mixed video: the app deals each slide its style
         text += _mix.RULE
@@ -12456,7 +12489,7 @@ class Project:
                           books, end_card_key, media_key, article_key, self.data.get("host_picks") or {},
                           self.data.get("avatar_share") or (host or {}).get("avatar_share") or (host or {}).get("share"),
                           self.data.get("include_intro", True),
-                          inserts_of(self.data), spot_key, bool(self.data.get("subscribe_off")),
+                          inserts_of(self.data), spot_key, subscribe_out(self),
                           self.data.get("credibility") or {}, chan_books, glass_on(self.data), hud_label_on(self.data),
                           __import__("explainer_broll").cache_key(self.data), "no-chapter-labels-2", "scene-box-1", "toon-sides-1", "toon-talk-1", "edit-board-1", "toon-insert-1", _fxsound.on(self.data)],
                          sort_keys=True, default=str)
@@ -12983,6 +13016,67 @@ def prepare(project: Project, *, audio_src: Path, spoken_text: str, eleven_key: 
     project.save()
 
 
+# The whole voiceover for a video made on its beginning (user, 2026-12-19: "the latest video explainer is only 2:49
+# and doesn't allow the rest of the video to be generated"). The weekly pipeline cuts the first two minutes out of
+# the voiceover and builds the video on that file alone, so the video has no "rest" to build. When the video's
+# narration is word for word the beginning of the script's voiceover, the whole voiceover takes its place: the
+# slides made so far become the test clip (they keep their times: it is the same sound), and 🧩 Build the rest
+# works as for any test clip.
+def _word_key(w) -> str:
+    return re.sub(r"[^a-z0-9]+", "", str((w or {}).get("text") or "").lower())
+
+
+def narration_is_start_of(project: Project, words: list, seconds: float) -> Optional[dict]:
+    """{"have", "total", "end"} when this video's narration is the beginning of a longer voiceover with the word
+    times `words` and the length `seconds`; None when it is not (or the video has a test clip already)."""
+    if project.span():
+        return None
+    try:
+        cur = json.loads(project.read("words.json") or "[]")
+    except ValueError:
+        return None
+    have = float(project.data.get("audio_seconds") or 0)
+    n = len(cur)
+    if n < 20 or len(words or []) < n + 10 or float(seconds or 0) < have + 10:
+        return None
+    if any(_word_key(cur[i]) != _word_key(words[i]) for i in range(n)):
+        return None
+    if abs(float(cur[-1]["end"]) - float(words[n - 1]["end"])) > 0.5:
+        return None
+    last, nxt = float(words[n - 1]["end"]), float(words[n]["start"])
+    return {"have": round(have, 2), "total": round(float(seconds), 2), "end": round(min(last + 1.0, max(last, nxt - 0.05)), 3)}
+
+
+def use_full_narration(project: Project, audio_src: Path, words: list, spoken_text: str = "", script_text: str = "",
+                       log: Callable = lambda *a, **k: None) -> dict:
+    """Put the whole voiceover under a video made on its beginning. The old narration files are kept beside the
+    new ones (narration.first.*). Returns {"span", "seconds"}."""
+    seconds = media_seconds(audio_src)
+    offer = narration_is_start_of(project, words, seconds)
+    if not offer:
+        raise RuntimeError("This video's narration is not the beginning of that voiceover.")
+    for name in ("narration.wav", "narration.m4a", "words.json", "spoken.txt", "script.txt"):
+        src = project.dir / name
+        if src.is_file():
+            shutil.copy2(src, project.dir / name.replace(".", ".first.", 1))
+    loud = normalize_audio(audio_src, project.dir / "narration.wav", project.dir / "narration.m4a")
+    seconds = media_seconds(project.dir / "narration.wav")
+    project.write("words.json", json.dumps(words))
+    if spoken_text.strip():
+        project.write("spoken.txt", spoken_text)
+    if script_text.strip() and len(script_text) > len(project.read("script.txt") or ""):
+        project.write("script.txt", script_text)
+    with project.lock:
+        timing = dict(project.data.get("timing") or {})
+        timing["words"] = len(words)
+        project.data.update(audio_seconds=round(seconds, 3), loudness=loud, timing=timing,
+                            span=[0.0, offer["end"]], voiceover=audio_src.name)
+    project._compiled = None
+    project.save()
+    log(f"🎚️ The whole voiceover is under the video now ({fmt_secs(seconds)}); the first {fmt_secs(offer['end'])} is its test clip")
+    return {"span": [0.0, offer["end"]], "seconds": round(seconds, 3)}
+
+
 def add_logo(project: Project, src: Path, name: str, recolor: str = "auto",
              key: Optional[str] = None, source_name: str = "") -> dict:
     key = key or slug(name) or slug(src.stem) or "logo"
@@ -13258,9 +13352,13 @@ def revise(project: Project, client, cancel, status, log, *, feedback: str, slid
     order = [x["id"] for x in current]
     by_id = {x["id"]: x for x in current}
     places = _draw.places_of(project)
-    if places and not (project.data.get("cartoon_all") and project.data.get("cartoon_draw")) and (
+    if not (project.data.get("cartoon_all") and project.data.get("cartoon_draw")) and (
             "DRAWN CARTOON" in (feedback or "").upper() or any((meta.get(t["id"]) or {}).get("drawn") for t in targets)):
-        head += [_toons.places_block(places).rstrip(), ""]
+        if places:
+            head += [_toons.places_block(places).rstrip(), ""]
+        # 🧑 the names of the cast and the real people the script is about (a scene made drawn one by one was not
+        # told the cast at all: it wrote "host, learner, kid", which matched nobody)
+        head += [_toons.real_block(_draw.cast_of(project)).rstrip(), ""]
 
     def _beside(sid: str) -> str:
         notes, i = [], order.index(sid)

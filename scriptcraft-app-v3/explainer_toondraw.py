@@ -105,6 +105,11 @@ CHECK_RULES = (
     "- A phone, tablet or laptop a person holds or uses is solid (never see-through: no hand or body showing through "
     "it) and faces its user: the camera sees its back or edge, unless the brief says the screen is shown.\n"
     "- Things are things: no object has eyes, a mouth or a face.\n"
+    "- A cast member described as a caricature of a real person has the look the cast line gives them (that hair, "
+    "that build, those clothes, a real face and not two dots). Mark the picture down (5 or less) when they are drawn "
+    "as a plain bean person like the others, and say so in the fix.\n"
+    "- A social media post the brief asks for is a post CARD (a rounded card with a round profile picture, blank "
+    "bars for its words and a row of small icons under them), never a slip or sheet of paper.\n"
     "- No lettering: no readable words, letters or numbers (blank lines and shapes on a screen or a page are fine).\n"
     "- One whole picture: no split panels, no blank band, no border.\n")
 
@@ -133,6 +138,13 @@ def check_picture(client, jpeg: bytes, shot: dict, cast: list, *, clip: bool = F
 def person_line(c: dict) -> str:
     """One cast member as the picture model is told: who they are and how they look."""
     look = " ".join(str(c.get("look") or "").split())
+    if c.get("real"):           # 🧑 a real, named person: a likeness, not a plain bean person (explainer_toons.REAL_LOOKS)
+        name = c.get("name") or "a person"
+        return (f"{name}: a friendly cartoon caricature of the real {name}, drawn so a viewer knows who it is at once"
+                + (f": {look}" if look else "") + f". Unlike the plain bean people, {name} has a real face in the same "
+                "thick ink line and flat colours: the true face shape and jaw, hairline and hair, eyebrows, a small nose, "
+                "real eyes and the usual expression, a little larger than the others' heads, with these clothes on a "
+                "small simple body with the same thin arms, hands and stick legs as everyone else")
     shirt = _SHIRT_NAMES.get(str(c.get("shirt") or "").lower(), "teal")
     base = (f'{_WHO_NAMES.get(c.get("toon"), "a person")} with {c.get("hair") or "brown"} hair, '
             f'a {_SKIN_NAMES.get(c.get("skin"), "light")} skin head and a {shirt} bean body')
@@ -155,11 +167,18 @@ def sheet_prompt(cast: list) -> str:
 def _named(text: str, who: str, cast: list) -> list:
     """The cast members a shot shows: those its `who` names, else those its words name."""
     low = " " + re.sub(r"[^a-z0-9]+", " ", (who or "").lower()) + " "
-    hits = [c for c in cast if f' {re.sub(r"[^a-z0-9]+", " ", str(c.get("name") or "").lower()).strip()} ' in low]
+    def said(c, low):           # (a real person also by their first or family name: "Elon", "Musk")
+        names = [c.get("name")] + (list(c.get("aka") or []) if c.get("real") else [])
+        return any(f' {re.sub(r"[^a-z0-9]+", " ", str(n or "").lower()).strip()} ' in low for n in names if n)
+
+    hits = [c for c in cast if said(c, low)]
     if hits or (who or "").strip():
-        return hits
+        # A real person the brief names is in the picture, also when the writer left them out of data-who.
+        full = " " + re.sub(r"[^a-z0-9]+", " ", (text or "").lower()) + " "
+        return hits + [c for c in cast if c.get("real") and c not in hits
+                       and f' {re.sub(r"[^a-z0-9]+", " ", str(c.get("name") or "").lower()).strip()} ' in full]
     low = " " + re.sub(r"[^a-z0-9]+", " ", (text or "").lower()) + " "
-    return [c for c in cast if f' {re.sub(r"[^a-z0-9]+", " ", str(c.get("name") or "").lower()).strip()} ' in low]
+    return [c for c in cast if said(c, low)]
 
 
 _EMPTY_RE = re.compile(r"(?:(?<=[.!?])\s+|^)[^.!?]*\b(?:upper|top|left|right|corner)\b[^.!?]*\b(?:empty|blank|plain|bare)\b[^.!?]*[.!?]", re.I)
@@ -187,6 +206,13 @@ def shot_prompt(shot: dict, cast: list, has_sheet: bool, has_place: bool = False
                   "light and time of day, and keep every person on the same side and in the same seat as there; show them "
                   "from this shot's own camera, in this shot's own framing. ")
     things = "" if kind == "insert" else DEVICES
+    try:        # 🚗 a real product the brief names is drawn as the real one (explainer_models3d.REAL_THINGS)
+        import explainer_models3d as _m3d
+        for name, look in _m3d.real_things(text)[:2]:
+            things += (f"The {name} is drawn as the real one, so a viewer knows which it is at once: {look}. No badge "
+                       "and no logo on it. ")
+    except Exception:  # noqa: BLE001
+        pass
     return LEAD[kind] + text + who + place + things + STYLE
 
 
@@ -286,7 +312,34 @@ def cast_of(project) -> list:
     read from the script."""
     import explainer_toons as _toons
     own = [c for c in (project.data.get("cartoon_cast") or []) if isinstance(c, dict) and c.get("toon") in _toons.WHO]
-    return own or _toons.cast(project.read("script.txt"))
+    base = own or _toons.cast(project.read("script.txt"))
+    return base + _real_of(project, base)
+
+
+_REAL_CACHE: dict = {}
+
+
+def _real_of(project, base: list) -> list:
+    """🧑 The real, named people this video shows (explainer_toons.real_people), beside the cast `base`: read from
+    the script and the current version's shots, and kept until one of the two files changes."""
+    import explainer_toons as _toons
+    root = Path(project.dir)
+    n = project.data.get("current")
+    files = [root / "script.txt"] + ([root / project.version_name(n)] if n else [])
+    stamp = tuple((str(f), f.stat().st_mtime_ns, f.stat().st_size) for f in files if f.is_file())
+    stamp += (tuple(str(c.get("name") or "").lower() for c in base), tuple(sorted(_toons._channel_looks().items())))
+    hit = _REAL_CACHE.get(str(root))
+    if hit and hit[0] == stamp:
+        return [dict(c) for c in hit[1]]
+    html = project.read(project.version_name(n)) if n else ""
+    got = _toons.real_people(project.read("script.txt"), html or "", base)
+    _REAL_CACHE[str(root)] = (stamp, got)
+    return [dict(c) for c in got]
+
+
+def voice_cast(project) -> list:
+    """The cast that can be given a voice and lines: never a real person (no words are made up for them)."""
+    return [c for c in cast_of(project) if not c.get("real")]
 
 
 def shots_of(compiled: dict) -> list:

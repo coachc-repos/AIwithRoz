@@ -12305,6 +12305,26 @@ def _voiceover_files(title: str) -> list:
              "modified": int(p.stat().st_mtime)} for p in files]
 
 
+_MD5_SEEN: dict = {}
+
+
+def _file_md5(path: Path) -> str:
+    """The file's MD5 (kept until the file changes). "" when it cannot be read."""
+    import hashlib
+    try:
+        st = path.stat()
+        key = (str(path), st.st_mtime_ns, st.st_size)
+        if key not in _MD5_SEEN:
+            h = hashlib.md5()
+            with open(path, "rb") as fh:
+                for chunk in iter(lambda: fh.read(1 << 20), b""):
+                    h.update(chunk)
+            _MD5_SEEN[key] = h.hexdigest()
+        return _MD5_SEEN[key]
+    except OSError:
+        return ""
+
+
 def _audio_seconds(path: Path) -> float:
     """The audio's length from ffprobe, or estimated at 128 kbps when ffprobe can't read it."""
     import shutil
@@ -12936,7 +12956,7 @@ def explainer_toon_voices(pid):
         def find_job(proj, cancel, status):
             status(message="Claude reads the narration for the lines the people say…", progress=0.2)
             words = json.loads(proj.read("words.json") or "[]")
-            found = _xvo.find_lines(client, words, _xtd.cast_of(proj), _xvo.voices_of(proj))
+            found = _xvo.find_lines(client, words, _xtd.voice_cast(proj), _xvo.voices_of(proj))
             done = [l for l in _xvo.state(proj)["lines"] if l.get("voice_id")]       # (lines voiced before stay on the list)
             have = {(l["w0"], l["w1"]) for l in done}
             _xvo.save_lines(proj, sorted(done + [l for l in found if (l["w0"], l["w1"]) not in have], key=lambda l: l["w0"]))
@@ -12993,7 +13013,7 @@ def explainer_toon_voices(pid):
                         scenes.append({"id": m["id"], "text": _rr.scene_script(proj, m["id"], comp)["text"]})
                     except Exception:  # noqa: BLE001
                         pass
-            ideas = _xvo.suggest_lines(client, scenes, _xtd.cast_of(proj), _xvo.state(proj)["lines"])
+            ideas = _xvo.suggest_lines(client, scenes, _xtd.voice_cast(proj), _xvo.state(proj)["lines"])
             with proj.lock:
                 proj.data["toon_line_ideas"] = ideas
             proj.save()
@@ -13017,7 +13037,7 @@ def explainer_toon_voices(pid):
         if _xv.job_running(p.id, "render") or _xv.busy_scenes(p.id):
             return jsonify({"success": False, "error": "A render or a scene rewrite is running. Add the line when it is done."}), 409
         sid, who = str(data.get("slide") or ""), " ".join(str(data.get("who") or "").split())
-        cast = {str(c.get("name") or "").strip().lower(): c for c in _xtd.cast_of(p)}
+        cast = {str(c.get("name") or "").strip().lower(): c for c in _xtd.voice_cast(p)}
         if who.lower() not in cast:
             return jsonify({"success": False, "error": "Pick who says the line."}), 400
         who = cast[who.lower()]["name"]
@@ -13406,6 +13426,7 @@ def _xv_state(p) -> dict:
                   for k, v in (d.get("logos") or {}).items()},
         "job": _xv.job_status(p.id), "jobs": _xv.jobs_of(p.id), "busy_scenes": sorted(_xv.busy_scenes(p.id)), "chrome": bool(_xv.find_chrome()), "model": _xv.MODEL_LABEL,
         "span": d.get("span"), "host": None,
+        "full_voiceover": _xv_full_voiceover_public(p),       # the video was made on the beginning of a longer voiceover
         "visual_style": _xv.visual_style_key(None, d.get("visual_style")),
         "film_look": _xv.project_look(p), "cartoon_all": bool(d.get("cartoon_all")), "cartoon_draw": bool(d.get("cartoon_draw")),
         "cartoon_cast": [{k: c.get(k) for k in ("name", "toon", "shirt", "skin", "hair")}
@@ -13461,7 +13482,7 @@ def _xv_state(p) -> dict:
         # 🙈 Hidden scenes: marked in the list (copies: the cached compile is not touched), with the stretches
         # they take (the preview's player jumps over them) and how long the video is without them.
         # 🖍️ Drawn cartoon: how many shots have their drawing, what the rest would cost, the drawings' version.
-        out["toon_cast"] = [{"name": c.get("name"), "look": c.get("look") or "", "line": _xtd.person_line(c)} for c in _xtd.cast_of(p)] if (comp.get("toon_shots") or d.get("cartoon_all") or d.get("cartoon_cast")) else []
+        out["toon_cast"] = [{"name": c.get("name"), "look": c.get("look") or "", "line": _xtd.person_line(c), "real": bool(c.get("real"))} for c in _xtd.cast_of(p)] if (comp.get("toon_shots") or d.get("cartoon_all") or d.get("cartoon_cast")) else []
         out["toon_draw"] = {**_xtd.state(p, comp), "v": int(d.get("toon_draw_v") or 0), "running": _xv.job_running(p.id, "draw")}
         out["toon_anim"] = {**_xtd.anim_state(p, comp), "running": _xv.job_running(p.id, "anim")}
         out["toon_places"] = _xtd.places_of(p)
@@ -14413,7 +14434,7 @@ def _xv_subscribe_after_job(proj, status=None, cancel=None) -> None:
 def _xv_subscribe_offer(p) -> dict:
     """The dialog opened a video: add its subscribe slide if missing and, when it has
     no voice yet, start the one short job that makes it. Returns the state."""
-    if p.data.get("current") and not _xv.subscribe_is_off(p.data):
+    if p.data.get("current") and not _xv.subscribe_out(p):       # (off, or the script asks for the subscribe itself)
         _xv.subscribe_ensure(p, _xv_subscribe_default_text())
         if _xv_subscribe_needs_voice(p) is not None and _xv_voice_cfg()[0] is not None:
             def job(proj, cancel, status):
@@ -14438,7 +14459,8 @@ def _xv_subscribe_public(p) -> dict:
     total = float(compiled.get("end") or 0) or float(p.data.get("audio_seconds") or 0)
     host = (rec or {}).get("host") or {}
     ready = bool(rec and _xv.insert_host_ready(p, rec))
-    return {"on": not _xv.subscribe_is_off(p.data), "id": (rec or {}).get("id") or "", "after": after,
+    return {"on": not _xv.subscribe_out(p), "in_script": _xv.script_asks_subscribe(p) and not p.data.get("subscribe_keep"),
+            "id": (rec or {}).get("id") or "", "after": after,
             "auto": bool((rec or {}).get("auto", True)), "at": at,
             # Her place on the slide (right half by default) and whether her clip is made from its voice.
             "host_layout": host.get("layout") or "", "host_ready": ready,
@@ -17809,6 +17831,73 @@ def explainer_slide_spot(pid):
     except _xv.PhotoError as e:
         return jsonify({"success": False, "error": str(e)}), 400
     _xv_log(f"📐 Slide {slide}: {_xv.SPOT_LABELS.get(spot, 'Auto').lower()}")
+    return jsonify({"success": True, **_xv_state(p)})
+
+
+_XV_FULL_SEEN: dict = {}
+
+
+def _xv_full_voiceover_public(p) -> Optional[dict]:
+    """The same for the page (looked at again at most every 30 s): {"name", "have", "total"} or None."""
+    key = (str(p.dir), p.data.get("audio_seconds"), bool(p.data.get("span")))
+    hit = _XV_FULL_SEEN.get(str(p.dir))
+    if hit and hit[0] == key and time.time() - hit[1] < 30:
+        return hit[2]
+    found = _xv_full_voiceover(p)
+    out = {k: found[k] for k in ("name", "have", "total")} if found else None
+    _XV_FULL_SEEN[str(p.dir)] = (key, time.time(), out)
+    return out
+
+
+def _xv_full_voiceover(p) -> Optional[dict]:
+    """The script's voiceover that this video's narration is the beginning of ({"path", "words", "have", "total",
+    "end"}), when its word times are known (the words.json the weekly pipeline keeps beside it). None else."""
+    try:
+        if p.span() or not p.data.get("current"):
+            return None
+        title = str(p.data.get("title") or "")
+        folder = _voiceover_dir(title)
+        have = float(p.data.get("audio_seconds") or 0)
+        for v in _voiceover_files(title):
+            if float(v.get("seconds") or 0) < have + 10:
+                continue
+            path = folder / v["name"]
+            side = next((s for s in (path.with_suffix(".words.json"), folder / "words.json") if s.is_file()), None)
+            if side is None:
+                continue
+            words = json.loads(side.read_text(encoding="utf-8"))
+            if not isinstance(words, list) or not words or abs(float(words[-1].get("end") or 0) - float(v["seconds"])) > 3:
+                continue
+            offer = _xv.narration_is_start_of(p, words, float(v["seconds"]))
+            if offer:
+                return {"path": path, "words": words, "name": v["name"], **offer}
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("⚠️ full voiceover check skipped: %s", exc)
+    return None
+
+
+@app.route("/api/explainer/<pid>/full-narration", methods=["POST"])
+def explainer_full_narration(pid):
+    """Put the script's whole voiceover under a video that was made on its beginning (no paid call): the slides so
+    far become the test clip, and 🧩 Build the rest of the video is offered."""
+    data = request.get_json(silent=True) or {}
+    p = _xv_project((data.get("title") or "").strip(), pid)
+    if p is None or not p.data.get("current"):
+        return jsonify({"success": False, "error": "Project not found."}), 404
+    if _xv.job_running(p.id):
+        return jsonify({"success": False, "error": "Something is running for this video. Try again when it is done."}), 409
+    found = _xv_full_voiceover(p)
+    if not found:
+        return jsonify({"success": False, "error": "No longer voiceover of this script starts with this video's narration."}), 400
+    spoken = ""
+    for side in (found["path"].with_suffix(".txt"), found["path"].parent / "full.txt"):
+        if side.is_file():
+            spoken = side.read_text(encoding="utf-8")
+            break
+    try:
+        _xv.use_full_narration(p, found["path"], found["words"], spoken, _xv.script_body(data.get("script") or ""), _xv_log)
+    except Exception as exc:  # noqa: BLE001
+        return jsonify({"success": False, "error": str(exc)[:300]}), 400
     return jsonify({"success": True, **_xv_state(p)})
 
 
@@ -23962,6 +24051,11 @@ def _on_explainer_project_saved(project) -> None:
         sid = str(project.data.get("script_id") or "").strip()
         vid = str(project.data.get("script_version") or project.data.get("version_id") or "").strip()
         run_dir = project.dir.parent.parent
+        try:        # 📦 the video keeps a copy of the 3D models it uses, so they are stored and travel with it
+            import explainer_scenes3d as _s3d_pack
+            _m3d.pack(project.dir, _s3d_pack.model_names(project))
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("⚠️ 3D models not copied into the video's folder: %s", exc)
         if not sid or not vid:
             remembered = _script_media.read_cloud_ids(run_dir, title)
             sid = sid or remembered[0]
@@ -24154,7 +24248,22 @@ def api_script_media():
     from urllib.parse import quote as _q
     tq = "title=" + _q(title)
     voiceovers = []
-    for f in _voiceover_files(title):
+    # One row a recording: the same MP3 saved under two names is listed once, with a note (user, 2026-12-19: "why
+    # is there two audio clips in the script viewer?": the weekly pipeline saved one voiceover twice).
+    files, folder = _voiceover_files(title), _voiceover_dir(title)
+    sizes = [f["size"] for f in files]
+    seen_sums: dict = {}
+    for f in files:
+        if sizes.count(f["size"]) > 1:
+            digest = _file_md5(folder / f["name"])
+            if digest and digest in seen_sums:
+                seen_sums[digest]["copies"] = seen_sums[digest].get("copies", 1) + 1
+                continue
+            if digest:
+                seen_sums[digest] = f
+        voiceovers.append(f)
+    files, voiceovers = voiceovers, []
+    for f in files:
         voiceovers.append(dict(f, url=f"/api/elevenlabs/fix/audio?{tq}&file={_q(f['name'])}&v={f['modified']}"))
     videos = []
     for rec in _xv.list_projects(root, title):

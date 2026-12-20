@@ -4192,11 +4192,30 @@
         // (carried past its own slide to be read, it covers the next one the same way)
         var carried = !!(a && a.own1 != null && t >= +a.own1);
         for (var i = 0; i < slides.length; i++) {
-            slides[i].el.classList.toggle('has-article', !!(a && !B && (slides[i].el.id === a.slide || carried) && slides[i].el.classList.contains('on')));
+            slides[i].el.classList.toggle('has-article', !!(a && !B && !a.peek && (slides[i].el.id === a.slide || carried) && slides[i].el.classList.contains('on')));
         }
         if (!a) { artRoot.style.display = 'none'; artId = ''; if (window.XVExcerpts) window.XVExcerpts.hide(); return; }
         articleHome(!!a.free);
         artRoot.style.display = 'block';
+        // 👀 The post peeks up from the bottom edge as its scene starts (its top in view), and sinks again.
+        if (a.peek) {
+            if (window.XVExcerpts) window.XVExcerpts.hide();
+            artSheet.style.display = '';
+            var pw = 880, ph = (+a.w > 0 && +a.h > 0) ? pw * (+a.h) / (+a.w) : 600, show = Math.min(ph, 480);
+            artSheet.style.left = ((1920 - pw) / 2) + 'px';
+            artSheet.style.top = (1080 - show) + 'px';
+            artSheet.style.width = pw + 'px';
+            artSheet.style.height = ph + 'px';
+            if (artId !== a.id) { artId = a.id; artImg.src = a.src || ''; }
+            var pd = clamp(((+a.t1) - t) / 0.6, 0, 1);
+            var pk = Math.min(easeOut((t - (+a.t0)) / 0.75), pd * pd * (3 - 2 * pd));
+            artSheet.style.transformOrigin = '50% 0';
+            artSheet.style.opacity = '1';
+            artSheet.style.transform = 'translate3d(0,' + ((1 - pk) * (show + 60)).toFixed(1) + 'px,0) rotateZ(' + (-1.4 * (1 - pk)).toFixed(2) + 'deg)';
+            artSheet.style.filter = 'drop-shadow(0 -12px 34px rgba(0,0,0,0.55))';
+            artSvg.innerHTML = '';
+            return;
+        }
         // ✂️ Excerpt strips over the blurred page, or a post on black (excerpts.js), in place of the sheet.
         if (window.XVExcerpts) {
             if (a.style && !B) { artSheet.style.display = 'none'; artId = ''; window.XVExcerpts.place(a, t, artRoot); return; }

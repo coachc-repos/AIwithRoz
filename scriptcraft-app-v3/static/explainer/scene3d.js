@@ -4443,16 +4443,147 @@
             var parts = String(o.text || '').split('|');
             var title = (parts[0] || 'Report').trim(), mark = parts.slice(1).join(' ').trim();
             var charty = /forecast|chart|graph|trend|timeline|growth|update|data|numbers|rate|index|survey|report/i.test(title + ' ' + (o.label || ''));
+            // What kind of page it is (user, 2026-12-19, of "Elon's post" drawn as a paper report: "if it is an
+            // article make it look like an article more, if blog post make it look like blog post, if X post make
+            // it look like X post"): read from its title and label. A post on X is a dark post card, a news
+            // article a page with a masthead and columns, a blog post a page in a browser window.
+            var what = title + ' ' + (o.label || '');
+            var variant = /\b(blog|substack|newsletter)\b/i.test(what) ? 'blog'
+                : /\b(article|news|story|headline|op-ed|interview|magazine)\b/i.test(what) ? 'article'
+                : /\b(tweets?|posts?|posted|reposts?|thread)\b|@\w/i.test(what) ? 'post'
+                : /\b(press|times|journal|reuters|bloomberg|verge|wired|guardian|herald|tribune|gazette)\b/i.test(what) ? 'article' : 'doc';
+            if (variant !== 'doc') charty = false;
             var page = new T.Group();
             page.position.set(0, H / 2 + 0.05, 0);
             page.rotation.x = -0.13;
-            [[0.05, -0.05, 0.035], [0.025, -0.025, -0.02]].forEach(function (q) {
+            if (variant !== 'post') [[0.05, -0.05, 0.035], [0.025, -0.025, -0.02]].forEach(function (q) {
                 var back = box(W, H, 0.012, 0xe9e6de, q[0], 0, q[1], page);
                 back.rotation.z = q[2];
             });
-            box(W, H, 0.016, 0xfbfaf6, 0, 0, 0, page);
+            box(W, H, 0.016, variant === 'post' ? 0x10161d : 0xfbfaf6, 0, 0, 0, page);
             plate(W * 0.985, H * 0.985, texCanvas(880, 1140, function (gx, CW, CH) {
                 var M = 70, y = 74, seed = seeded(title.length * 131 + mark.length * 17 + 7);
+                var greyBar = function (x, yy, w, h, col) { gx.fillStyle = col; rrect(gx, x, yy, w, h, h / 2); gx.fill(); };
+                var marked = function (x, yy, w, size, ink, band, lines) {      // the quoted line under a marker; returns its height
+                    var pr = wrapFit(gx, mark, -9999, -9999, w - 36, size, 800, ink, lines, 'left', 28);
+                    gx.fillStyle = band;
+                    rrect(gx, x - 8, yy - 4, w + 16, pr.h + 30, 10);
+                    gx.fill();
+                    wrapFit(gx, mark, x + 14, yy + 10, w - 36, size, 800, ink, lines, 'left', 28);
+                    return pr.h + 30;
+                };
+                if (variant === 'post') {
+                    // A post on X: dark card, round profile picture, name with a blue check, the X mark, the
+                    // post's words, the time line, the row of reply / repost / like / views.
+                    var who = title.replace(/[\u2019']s\s+(?:x\s+)?(?:post|tweet|thread)s?\b.*$/i, '').replace(/\b(?:post|tweet|thread)s?\b.*$/i, '').trim() || 'Post';
+                    gx.fillStyle = '#10161d';
+                    gx.fillRect(0, 0, CW, CH);
+                    gx.strokeStyle = '#2b3743';
+                    gx.lineWidth = 6;
+                    rrect(gx, 14, 14, CW - 28, CH - 28, 44);
+                    gx.stroke();
+                    gx.beginPath(); gx.arc(M + 62, 138, 62, 0, TAU2); gx.fillStyle = '#3d4f63'; gx.fill();
+                    fit(gx, who.charAt(0).toUpperCase(), M + 62, 138, 90, 64, 800, '#e7ecf1', 'center');
+                    var nw = fit(gx, who, M + 152, 112, CW - 2 * M - 300, 54, 800, '#f2f5f8', 'left');
+                    var nx = M + 152 + Math.min(CW - 2 * M - 300, gx.measureText(who).width) + 34;
+                    gx.beginPath(); gx.arc(nx, 112, 22, 0, TAU2); gx.fillStyle = '#1d9bf0'; gx.fill();
+                    gx.strokeStyle = '#ffffff'; gx.lineWidth = 6; gx.lineCap = 'round'; gx.lineJoin = 'round';
+                    gx.beginPath(); gx.moveTo(nx - 10, 113); gx.lineTo(nx - 3, 121); gx.lineTo(nx + 11, 104); gx.stroke();
+                    greyBar(M + 152, 158, 250, 22, '#536373');
+                    gx.strokeStyle = '#f2f5f8'; gx.lineWidth = 11; gx.lineCap = 'butt';           // the X mark
+                    gx.beginPath(); gx.moveTo(CW - M - 70, 92); gx.lineTo(CW - M - 8, 168); gx.moveTo(CW - M - 8, 92); gx.lineTo(CW - M - 70, 168); gx.stroke();
+                    y = 262;
+                    if (mark) {
+                        greyBar(M, y, (CW - 2 * M) * 0.9, 20, '#3a4856'); y += 52;
+                        y += marked(M, y, CW - 2 * M, 64, '#10161d', '#ffe45c', 5) + 34;
+                    }
+                    for (var pb = 0; pb < (mark ? 3 : 7) && y < CH - 330; pb++) { greyBar(M, y, (CW - 2 * M) * (0.6 + 0.4 * seed()), 20, '#3a4856'); y += 52; }
+                    y = Math.max(y + 10, CH - 300);
+                    greyBar(M, y, 330, 20, '#536373');
+                    y += 56;
+                    gx.fillStyle = '#2b3743';
+                    gx.fillRect(M, y, CW - 2 * M, 4);
+                    y += 62;
+                    var ix = [M + 40, M + 250, M + 460, M + 670];
+                    gx.lineWidth = 7; gx.lineJoin = 'round'; gx.lineCap = 'round';
+                    gx.strokeStyle = '#8b98a5';
+                    rrect(gx, ix[0] - 28, y - 24, 56, 44, 18); gx.stroke();                         // reply
+                    gx.beginPath(); gx.moveTo(ix[0] - 10, y + 20); gx.lineTo(ix[0] - 16, y + 36); gx.lineTo(ix[0] + 6, y + 20); gx.stroke();
+                    gx.strokeStyle = '#00ba7c';                                                       // repost
+                    gx.beginPath(); gx.moveTo(ix[1] - 26, y + 10); gx.lineTo(ix[1] - 26, y - 16); gx.lineTo(ix[1] + 16, y - 16); gx.moveTo(ix[1] + 4, y - 28); gx.lineTo(ix[1] + 18, y - 16); gx.lineTo(ix[1] + 4, y - 4);
+                    gx.moveTo(ix[1] + 26, y - 6); gx.lineTo(ix[1] + 26, y + 20); gx.lineTo(ix[1] - 16, y + 20); gx.moveTo(ix[1] - 4, y + 8); gx.lineTo(ix[1] - 18, y + 20); gx.lineTo(ix[1] - 4, y + 32); gx.stroke();
+                    gx.fillStyle = '#f91880';                                                         // like
+                    gx.beginPath(); gx.moveTo(ix[2], y + 30); gx.bezierCurveTo(ix[2] - 52, y - 4, ix[2] - 24, y - 42, ix[2], y - 14); gx.bezierCurveTo(ix[2] + 24, y - 42, ix[2] + 52, y - 4, ix[2], y + 30); gx.fill();
+                    gx.fillStyle = '#8b98a5';                                                         // views
+                    gx.fillRect(ix[3] - 24, y + 2, 12, 24); gx.fillRect(ix[3] - 6, y - 16, 12, 42); gx.fillRect(ix[3] + 12, y - 28, 12, 54);
+                    [0, 1, 2, 3].forEach(function (q) { greyBar(ix[q] + 44, y - 6, 78, 18, '#536373'); });
+                    return;
+                }
+                if (variant === 'article') {
+                    // A news article: the paper's name in a masthead, the headline in a serif, a byline, a
+                    // picture, and two columns of text with the quoted line marked.
+                    var paper = String(o.label || '').trim() && String(o.label).trim().toLowerCase() !== title.toLowerCase() ? String(o.label).trim() : 'NEWS';
+                    var serif = function (text, x, yy, w, size, lines) {
+                        var old = gx.font;
+                        var words = String(text).split(/\s+/), rows = [], cur = '';
+                        for (var sz = size; sz >= 34; sz -= 6) {
+                            gx.font = '700 ' + sz + 'px Georgia, "Times New Roman", serif';
+                            rows = []; cur = '';
+                            words.forEach(function (wd) { var t2 = cur ? cur + ' ' + wd : wd; if (gx.measureText(t2).width > w && cur) { rows.push(cur); cur = wd; } else cur = t2; });
+                            if (cur) rows.push(cur);
+                            if (rows.length <= lines) { size = sz; break; }
+                        }
+                        rows = rows.slice(0, lines);
+                        gx.fillStyle = '#16181c'; gx.textAlign = 'left'; gx.textBaseline = 'top';
+                        rows.forEach(function (r, i) { gx.fillText(r, x, yy + i * size * 1.12); });
+                        gx.font = old;
+                        return rows.length * size * 1.12;
+                    };
+                    gx.fillStyle = '#fbfaf6';
+                    gx.fillRect(0, 0, CW, CH);
+                    gx.font = '700 58px Georgia, "Times New Roman", serif';
+                    gx.fillStyle = '#16181c'; gx.textAlign = 'center'; gx.textBaseline = 'middle';
+                    gx.fillText(paper.toUpperCase().slice(0, 26), CW / 2, 86, CW - 2 * M);
+                    gx.fillStyle = '#16181c';
+                    gx.fillRect(M, 130, CW - 2 * M, 6); gx.fillRect(M, 144, CW - 2 * M, 2);
+                    greyBar(M, 166, 170, 14, '#c2413a'); greyBar(CW - M - 220, 166, 220, 14, '#c9ced6');
+                    y = 214;
+                    y += serif(title, M, y, CW - 2 * M, 82, 3) + 26;
+                    greyBar(M, y, 300, 16, '#9aa3af'); y += 46;
+                    var colW = (CW - 2 * M - 40) / 2, top = y;
+                    gx.fillStyle = '#d9dde3';
+                    gx.fillRect(M, y, colW, 230);
+                    gx.strokeStyle = '#b9c0ca'; gx.lineWidth = 5;
+                    gx.beginPath(); gx.moveTo(M + 30, y + 200); gx.lineTo(M + colW * 0.4, y + 90); gx.lineTo(M + colW * 0.62, y + 150); gx.lineTo(M + colW * 0.8, y + 110); gx.lineTo(M + colW - 20, y + 200); gx.stroke();
+                    var yl = y + 262, yr = top;
+                    if (mark) yr += marked(M + colW + 40, yr, colW, 46, '#16181c', '#ffe45c', 7) + 34;
+                    while (yl < CH - 70) { greyBar(M, yl, colW * (0.78 + 0.22 * seed()), 14, '#d0d4db'); yl += 36; }
+                    while (yr < CH - 70) { greyBar(M + colW + 40, yr, colW * (0.78 + 0.22 * seed()), 14, '#d0d4db'); yr += 36; }
+                    return;
+                }
+                if (variant === 'blog') {
+                    // A blog post: a browser window (three dots, an address pill), the post's title, the
+                    // writer's row, paragraphs, the quoted line marked.
+                    gx.fillStyle = '#ffffff';
+                    gx.fillRect(0, 0, CW, CH);
+                    gx.fillStyle = '#e8ebf0';
+                    gx.fillRect(0, 0, CW, 104);
+                    ['#ff5f57', '#febc2e', '#28c840'].forEach(function (c, i) { gx.beginPath(); gx.arc(54 + i * 46, 52, 15, 0, TAU2); gx.fillStyle = c; gx.fill(); });
+                    greyBar(220, 28, CW - 290, 48, '#ffffff');
+                    greyBar(250, 44, 330, 16, '#b6bdc8');
+                    y = 170;
+                    greyBar(M, y, 150, 30, '#e7efff'); greyBar(M + 18, y + 9, 114, 12, '#2f6fde');
+                    y += 62;
+                    y += wrapFit(gx, title, M, y, CW - 2 * M, 84, 800, '#121824', 3, 'left', 40).h + 30;
+                    gx.beginPath(); gx.arc(M + 30, y + 30, 30, 0, TAU2); gx.fillStyle = '#c9d2de'; gx.fill();
+                    greyBar(M + 80, y + 8, 220, 16, '#8f99a8'); greyBar(M + 80, y + 36, 150, 14, '#c3cad4');
+                    y += 100;
+                    for (var bb = 0; bb < 3 && y < CH - 200; bb++) { greyBar(M, y, (CW - 2 * M) * (0.82 + 0.18 * seed()), 16, '#d5d9e0'); y += 42; }
+                    if (mark) y += marked(M, y + 8, CW - 2 * M, 58, '#121824', '#ffe45c', 4) + 46;
+                    var para = 0;
+                    while (y < CH - 70) { greyBar(M, y, (CW - 2 * M) * (para % 4 === 3 ? 0.5 : 0.8 + 0.2 * seed()), 16, '#d5d9e0'); y += (para % 4 === 3 ? 66 : 42); para++; }
+                    return;
+                }
                 gx.fillStyle = '#fbfaf6';
                 gx.fillRect(0, 0, CW, CH);
                 gx.fillStyle = '#e23b2e';

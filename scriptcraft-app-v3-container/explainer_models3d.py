@@ -562,9 +562,70 @@ def unlettered(name: str) -> str:
     return re.sub(r"\s{2,}", " ", _QUOTED.sub("", name or "")).strip(" ,") or (name or "").strip()
 
 
+# 🚗 Real products look like the real ones (user, 2026-12-19: "the cybercab and any tesla cars need to really look
+# like them"). The picture maker was asked for "a single Tesla Cybercab" and nothing more, and a generic car came
+# back as often as not. A thing named after a real product is asked for as that product, with the shapes that make
+# it the one a viewer knows. The drawn cartoon uses the same notes (explainer_toondraw.shot_prompt).
+REAL_THINGS = (
+    (r"\bcyber\s?cab\b|\brobo\s?taxi\b", "Tesla Cybercab",
+     "a low, sleek two-seat robotaxi coupe with two butterfly doors, a smooth matte champagne-gold body, a fastback "
+     "tail with no rear window, a thin full-width light bar across the nose and across the tail, large flat "
+     "disc-covered wheels, and no steering wheel or pedals inside"),
+    (r"\bcyber\s?truck\b", "Tesla Cybertruck",
+     "an angular pickup made of flat brushed stainless steel panels with sharp creases, one straight line from the "
+     "nose up to a pointed roof peak and down to the tail, a thin full-width light bar across the flat nose, a "
+     "covered sloping bed and large black wheel arches"),
+    (r"\bmodel\s?y\b", "Tesla Model Y",
+     "a compact electric crossover with a smooth nose that has no grille, slim headlights, a tall arched roofline "
+     "that falls to a short tail, flush door handles, a black glass roof and a clean body with no chrome"),
+    (r"\bmodel\s?3\b", "Tesla Model 3",
+     "a low compact electric sedan with a smooth nose that has no grille, slim headlights, a curved glass roof, "
+     "flush door handles and a short tail"),
+    (r"\bmodel\s?s\b", "Tesla Model S",
+     "a long, low electric liftback sedan with a smooth nose that has no grille, a sweeping fastback roofline and "
+     "flush door handles"),
+    (r"\bmodel\s?x\b", "Tesla Model X",
+     "a large electric SUV with a smooth nose that has no grille, a huge windscreen that runs up into the roof, "
+     "and two rear falcon-wing doors hinged at the roof"),
+    (r"\btesla semi\b", "Tesla Semi",
+     "an electric truck tractor with a tall smooth bullet-shaped cab, a central driving seat behind a big curved "
+     "windscreen, and smooth covered sides"),
+    (r"\boptimus\b", "Tesla Optimus",
+     "a slim human-sized humanoid robot with a white and black body, visible joints, slender hands with five "
+     "fingers, and a smooth glossy black visor for a face"),
+    (r"\bstarship\b", "SpaceX Starship",
+     "a very tall polished stainless steel rocket: a smooth cylinder with a rounded nose cone, two small flaps "
+     "near the nose and two larger flaps near the base"),
+    (r"\btesla\b.*\b(?:car|sedan|suv|vehicle|ev)\b|\b(?:car|sedan|suv|vehicle|ev)\b.*\btesla\b", "Tesla car",
+     "a Tesla electric car as they really are: a smooth nose with no grille, slim headlights, an arched glass "
+     "roof, flush door handles and a clean body with no chrome"),
+)
+
+
+def real_things(text: str) -> list:
+    """[(the product's real name, the shapes that make it that product)] for the real products `text` names."""
+    low, out = str(text or "").lower(), []
+    for rx, name, look in REAL_THINGS:
+        if re.search(rx, low) and not (name == "Tesla car" and out):
+            out.append((name, look))
+    return out
+
+
 def reference_prompt(name: str, context: str = "") -> str:
     if is_person(name):                     # (a person is never asked for as "one object, no people")
         return person_prompt(name)
+    real = real_things(name)
+    if real:
+        colour = re.search(r"\b(white|black|red|blue|silver|grey|gray|gold|yellow|green)\b", name.lower())
+        return (f"The real {real[0][0]}, exactly as the production vehicle or machine looks, so that anyone who knows it "
+                f"sees at once which one it is: {real[0][1]}"
+                + (f", in {colour.group(1)}" if colour and real[0][0] != "Tesla Cybercab" else "") + ". "
+                "Its true proportions and every signature shape, not a generic lookalike. Shown whole as a high-end 3D "
+                "product render: the entire object centred in the frame with a little space around it, level on its "
+                "wheels or standing upright, seen from the front at a slight three-quarter angle with the camera at "
+                "the object's mid-height, never tilted or diagonal. A plain pure white background, soft even studio "
+                "light. Only this one object: no ground, no stand, no people, no badge, no logos, no watermark. "
+                "No text, letters, numbers or writing anywhere on it.")
     # Upright matters: Meshy keeps the pose of the picture (a Starship drawn on a diagonal came
     # out lying on its side, 2026-12-03).
     return (f"A single {unlettered(name)}, shown whole as a high-end 3D product render: the entire object centred in "
@@ -1377,6 +1438,66 @@ def ensure_models(client, specs: list, status: Callable = lambda *a, **k: None,
         except Exception as e:  # noqa: BLE001 - they keep the size their shape suggests
             log(f"⚠️ 3D model sizes not set: {str(e)[:160]}", "warning")
     return {"made": made, "failed": failed, "usage": usage, "meshy": meshy_made}
+
+
+# 📦 A video's models travel with it (user, 2026-12-19: "some of the new 3D objects are not showing for the recent
+# weekly episode e.g. cybercab, cat ... It used to be there?"). The library is one folder on the computer that made
+# the models. The weekly pipeline made the cat, the cart and the cars on its own computer; the video then opened
+# here, where the library had none of them, and its scenes showed nothing in their places. A copy of each model a
+# video uses is kept in the video's own folder (models3d/), which is stored with the video; a computer that opens
+# the video and has no model of a thing takes it from there.
+PACK_DIR = "models3d"
+_PACK_ENDS = (".json", ".mesh.json", ".ref.jpg")
+_UNPACKED: dict = {}
+
+
+def pack(project_dir, names) -> int:
+    """Copy the library's files of the models `names` into the video's folder (only what is new). Returns how many
+    files were copied."""
+    import shutil
+    lib, dest, n = library_dir(), Path(project_dir) / PACK_DIR, 0
+    for key in sorted({key_of(x) for x in names or [] if key_of(x)}):
+        rec = _record(key)
+        keys = {key} | ({key_of(rec["mesh"])} if rec and rec.get("mesh") else set())
+        for k in keys:
+            for end in _PACK_ENDS:
+                src, out = lib / f"{k}{end}", dest / f"{k}{end}"
+                try:
+                    if src.is_file() and not (out.is_file() and out.stat().st_size == src.stat().st_size):
+                        dest.mkdir(parents=True, exist_ok=True)
+                        shutil.copy2(src, out)
+                        n += 1
+                except OSError:
+                    pass
+    return n
+
+
+def unpack(project_dir) -> int:
+    """Copy the models a video carries into the library, where the library has no file of that name. Looked at
+    again only when the video's models folder changes. Returns how many files were copied."""
+    import shutil
+    src = Path(project_dir) / PACK_DIR
+    try:
+        stamp = src.stat().st_mtime_ns
+    except OSError:
+        return 0
+    lib = library_dir()
+    if _UNPACKED.get(str(src)) == (stamp, str(lib)):
+        return 0
+    n = 0
+    for f in sorted(src.iterdir()):
+        if not f.is_file() or not f.name.endswith(_PACK_ENDS) or f.name != Path(f.name).name:
+            continue
+        out = lib / f.name
+        try:
+            if not out.is_file():
+                lib.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(f, out)
+                n += 1
+        except OSError:
+            pass
+    _UNPACKED[str(src)] = (stamp, str(lib))
+    return n
 
 
 def models_for(objs: list) -> dict:

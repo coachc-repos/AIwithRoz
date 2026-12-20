@@ -110,6 +110,114 @@ def cast(script: str) -> list:
     return out
 
 
+# 🧑 Real people (user, 2026-12-19: "for cartoon drawings - try to make the cartoon character look like the person we
+# are speaking about e.g. elon musk should look something like him on the first scene of the weekly script"). The
+# cast was roles only (host, learner, kid) and the shot writer was told never to name a real person, so a sentence
+# about Elon Musk showed three strangers. A real, named person the script is about is a cast member too, drawn as a
+# caricature a viewer knows at once. Their look comes from here (the people the channel talks about most), from the
+# channel's own people file (the looks the 3D scenes use), or from the shot writer (data-real on a shot).
+# A real person never gets made-up words: their bubble holds only what the narration quotes from them, and they are
+# left out of the character voices.
+REAL_LOOKS = {
+    "Elon Musk": ("man", "a tall, broad-shouldered man with short dark brown hair brushed up and to one side, a wide "
+                         "square jaw, small eyes and a half smile, in a black T-shirt under a black bomber jacket"),
+    "Sam Altman": ("man", "a slim man with short tousled light brown hair, large wide-set eyes and a boyish face, in a "
+                          "plain grey crew-neck sweater"),
+    "Dario Amodei": ("man", "a man with thick curly dark brown hair and round dark-rimmed glasses, a wide smile, in a "
+                            "dark blazer over an open-collar blue shirt"),
+    "Jensen Huang": ("man", "a man with swept-back silver grey hair and thin rectangular glasses, in a black leather "
+                            "biker jacket over a black T-shirt"),
+    "Mark Zuckerberg": ("man", "a man with short curly light brown hair and a pale round face, in a loose dark T-shirt "
+                               "with a thin gold chain"),
+    "Satya Nadella": ("man", "a slim man with a shaved head, brown skin and thin dark-rimmed glasses, in a dark blazer "
+                             "over a dark crew-neck shirt"),
+    "Sundar Pichai": ("man", "a slim man with short black hair, brown skin, a short black and grey beard and "
+                             "rectangular glasses, in a dark zip sweater"),
+    "Demis Hassabis": ("man", "a slim man with short dark hair going grey, thin-rimmed glasses and a narrow face, in a "
+                              "dark blazer over a dark shirt"),
+    "Tim Cook": ("man", "a lean man with short silver grey hair and thin rimless glasses, in a dark zip sweater"),
+    "Bill Gates": ("man", "an older man with side-parted grey hair and rimmed glasses, in a blue crew-neck sweater "
+                          "over a collared shirt"),
+}
+REAL_ROLE = "a real person the script is about: drawn as a cartoon likeness"
+REAL_MAX = 4
+_REAL_ATTR_RE = re.compile(r'data-real\s*=\s*"([^"]{3,400})"', re.I)
+_REAL_NAME_RE = re.compile(r"^[A-Z][\w.'\u2019-]*(?: [A-Za-z][\w.'\u2019-]*){1,3}$")
+_REAL_SHIRTS = ("#4c8dff", "#5dbea3", "#6bcb77", "#a78bfa")
+
+
+def _words(text: str) -> str:
+    return " " + re.sub(r"[^a-z0-9]+", " ", str(text or "").lower()).strip() + " "
+
+
+def _channel_looks() -> dict:
+    """{full name: look} of the people the channel keeps a look for (the 3D scenes' people file). {} when none."""
+    try:
+        import explainer_models3d as _m3d
+        return {v["name"]: v["look"] for v in _m3d.people().values()}
+    except Exception:  # noqa: BLE001 - no channel folder, no file
+        return {}
+
+
+def real_person(name: str, look: str = "", toon: str = "", k: int = 0) -> dict:
+    """A real, named person as a cast member."""
+    name = " ".join(str(name or "").split())[:40]
+    known = REAL_LOOKS.get(name)
+    look = " ".join(str(look or "").split())[:240] or (known[1] if known else "")
+    toon = toon if toon in WHO else (known[0] if known else _who_of(look, "man"))
+    low = look.lower()
+    hm = re.search(r"\b(blonde|red|black|brown|grey|gray|silver|white)\b[^,]{0,24}\bhair\b", low)
+    hair = {"gray": "grey", "silver": "grey", "white": "grey"}.get(hm.group(1), hm.group(1)) if hm else ("grey" if re.search(r"\b(bald|shaved)\b", low) else "brown")
+    skin = "dark" if "dark skin" in low else "brown" if "brown skin" in low else "tan" if "tan skin" in low else "light"
+    first, last = name.split()[0], name.split()[-1]
+    return {"name": name, "role": REAL_ROLE, "toon": toon, "shirt": _REAL_SHIRTS[k % len(_REAL_SHIRTS)], "skin": skin,
+            "hair": hair, "look": look, "real": True, "aka": sorted({first, last} - {name})}
+
+
+def real_people(script: str, html: str = "", have: Optional[list] = None) -> list:
+    """The real, named people a video shows, as cast members: the ones a shot names with data-real (the writer's
+    words on how they look), then the people with a known look that the script or a shot names (by full name, or by
+    a first or family name only one of them has). People in `have` (the cast so far, by name) are left out."""
+    taken = {str(c.get("name") or "").strip().lower() for c in (have or [])}
+    out, seen = [], set(taken)
+
+    def add(name, look=""):
+        key = name.strip().lower()
+        if key and key not in seen and len(out) < REAL_MAX:
+            seen.add(key)
+            out.append(real_person(name, look, k=len(out)))
+
+    looks = dict(_channel_looks())
+    looks.update({n: v[1] for n, v in REAL_LOOKS.items()})
+    for raw in _REAL_ATTR_RE.findall(html or ""):
+        name, _, look = raw.replace("&#39;", "'").replace("&amp;", "&").partition(":")
+        name = " ".join(name.split())
+        if _REAL_NAME_RE.match(name):
+            add(name, look if not REAL_LOOKS.get(name) else "")
+    text = _words(script) + _words(" ".join(re.findall(r'data-(?:who|draw)\s*=\s*"([^"]*)"', html or "")))
+    names = list(looks)
+    for name in names:
+        parts = name.lower().split()
+        alone = [w for w in (parts[0], parts[-1]) if sum(w in n.lower().split() for n in names) == 1 and len(w) > 3]
+        if _words(name) in text or any(f" {w} " in text for w in alone):
+            add(name, looks[name] if not REAL_LOOKS.get(name) else "")
+    return out
+
+
+def real_block(cast: Optional[list]) -> str:
+    """What a shot writer is told about the cast of a drawn cartoon: every name it can use, and the real people."""
+    cast = [c for c in (cast or []) if isinstance(c, dict) and str(c.get("name") or "").strip()]
+    if not cast:
+        return ""
+    rows = "\n".join(f'  - {c["name"]}' + (" (REAL PERSON: the illustrator draws a likeness of them)" if c.get("real") else "")
+                     for c in cast)
+    return ("- THE CAST of the drawn cartoon scenes (the names for data-who and data-draw; the illustrator has each "
+            "one's look, so never describe their hair, face or clothes):\n" + rows + "\n"
+            + ("  A REAL PERSON is in the shot whenever its sentence says what they did, said, posted, built or "
+               "decided: put them in the picture doing it (in a wide shot with the others, or alone in a close-up), "
+               "by their full name.\n" if any(c.get("real") for c in cast) else ""))
+
+
 # 🎭 Cartoon switched on for a video that is open already (user, 2026-12-17: "make the cartoon style the default for
 # all scenes for the current script"): the people its cartoon scenes show already ARE the cast, so a scene drawn
 # before and the scenes drawn after show the same people. A name comes from the name plate under a person.
@@ -275,10 +383,29 @@ DRAWN_RULE = (
     "idea (the sentence says the phone guesses the next word: an insert of a phone on the table with three blank "
     "suggestion chips glowing above its keyboard). Any place and any thing can be drawn: a kitchen, a post office "
     "sorting room, the inside of a phone, a 1950s lab, a mountain of letters. The illustrator sees ONLY this text and "
-    "the cast: never write \"same as before\", never name a brand, a logo, or a real, named person, and repeat the "
+    "the cast: never write \"same as before\", never ask for a logo or a badge, and repeat the "
     "place's look in every shot of it (the same room: the same props, wall and light in each data-draw). The "
     "illustrator cannot letter: never ask for words, numbers or writing in the drawing (a screen shows blank lines "
     "or shapes; a sign is blank).\n"
+    "  - A REAL, NAMED PERSON the sentence is about (the person the video covers, a founder, a leader) is SHOWN, as a "
+    "cartoon likeness: when the sentence says what they did, said, posted, built or decided, they are in its "
+    "picture doing it. Put their full name in data-who and write it in data-draw (\"Elon Musk stands at the left "
+    "of the desk, thumbs on his phone\"); the illustrator draws them so a viewer knows them at once, so never "
+    "describe their face. When they are not listed in THE CAST, add data-real=\"Full Name: 10 to 25 words on how "
+    "the public knows them by sight: build, hair, glasses or beard, the clothes they are known for\" to the first "
+    "shot they are in. Draw them fairly, as the narration tells it: no mocking picture. A real person's "
+    "toon-bubble holds ONLY words the narration quotes from them, never a line you make up.\n"
+    "  - A REAL PRODUCT the sentence is about (a Tesla Cybercab, a Tesla Model Y, a Cybertruck, an Optimus robot, a "
+    "Starship rocket) is named by its real name in data-draw, never \"a white electric car\": the illustrator "
+    "draws the real design. A Tesla in the story is always named by its model.\n"
+    "  - A POST ON X (a tweet) or any social media post is drawn as a POST CARD, so a viewer reads it as a post at "
+    "once: a white rounded rectangle with a small round profile picture at its top left, two short grey bars beside "
+    "it for the name, three or four blank grey bars for its words, and a row of four small outline icons along its "
+    "bottom (a speech bubble, two looping arrows, a heart, a small bar chart). Write that out in data-draw each "
+    "time. Many posts are many such cards: a feed scrolling on a phone or a big screen, cards flying out of a "
+    "phone, a wall or a tall stack of cards. Never paper slips, sheets, letters, envelopes or sticky notes for "
+    "posts. When the person who posted is real, their likeness is the small round profile picture, or they hold "
+    "the phone the cards fly from.\n"
     "  - data-place is the short name of the place the shot is in, 2 to 4 plain lower-case words (mom's living room, "
     "post office sorting room): the SAME words for every shot in that place, so the illustrator keeps the room the "
     "same. An insert on a table in that room has the room's data-place.\n"
@@ -323,13 +450,17 @@ def places_block(places: Optional[list]) -> str:
             "listed gets a new name:\n" + "\n".join(rows) + "\n")
 
 
-def whole_video_rule(script: str, people: Optional[list] = None, drawn: bool = False, places: Optional[list] = None) -> str:
+def whole_video_rule(script: str, people: Optional[list] = None, drawn: bool = False, places: Optional[list] = None,
+                     real: Optional[list] = None) -> str:
     """What every slide writer is told when the whole video is a cartoon. `people`: the video's own cast (the people
     its scenes show already), used in place of the cast read from the script."""
     people = [c for c in (people or []) if isinstance(c, dict) and c.get("toon") in WHO]
     rows = "\n".join(
         f'  - {c["name"]}{(" (" + c["role"] + ")") if c.get("role") else ""}: data-toon="{c["toon"]}" data-shirt="{c["shirt"]}" '
         f'data-skin="{c["skin"]}" data-hair="{c["hair"]}"' for c in (people or cast(script)))
+    for c in (real or []) if drawn else []:        # 🧑 the real people the script is about: drawn as likenesses
+        rows += (f'\n  - {c["name"]} (REAL PERSON: the illustrator draws a likeness of them. In the shot whenever its '
+                 "sentence says what they did, said, posted, built or decided, by their full name)")
     if people:
         rows += ("\n  (A person of the script who is not in this list gets one look of their own, from the CARTOON SCENE "
                  "rule's choices and unlike the looks above, the same in every scene.)")

@@ -16,7 +16,7 @@ from PIL import Image
 # ---- the writers' rule: in the system prompt, and the whole-video rule has a drawn form
 assert " ".join(tn.DRAWN_RULE.split()) in " ".join(xv.SYSTEM_PROMPT.split())
 for need in ("ONE SHOT A SENTENCE", "data-shot", "wide", "close", "insert", "card", "data-draw", "data-who", "data-place", "toon-bubble", "toon-cap",
-             "never ask for words, numbers or writing in the drawing", "never name a brand, a logo, or a real, named person"):
+             "never ask for words, numbers or writing in the drawing", "never ask for a logo or a badge", "A REAL PRODUCT the sentence is about", "A REAL, NAMED PERSON the sentence is about", "ONLY words the narration quotes from them", "is drawn as a POST CARD"):
     assert need in tn.DRAWN_RULE, need
 cast = [{"name": "Mom", "role": "", "toon": "woman", "shirt": "#a78bfa", "skin": "light", "hair": "grey", "look": "about seventy, round glasses"},
         {"name": "the narrator", "role": "", "toon": "woman", "shirt": "#f08fc0", "skin": "light", "hair": "black"}]
@@ -140,4 +140,81 @@ for need in (".toon-shot {", ".toon-cap {", ".toon-card-line {"):
     assert need in css, need
 for f in ("explainer_toondraw.py", "explainer_toons.py", "explainer_video.py", "web_gui.py", "templates/index.html", "static/explainer/design.css", "static/explainer/runtime.js"):
     assert (ROOT / f).read_bytes() == (ROOT.parent / "scriptcraft-app-v3-container" / f).read_bytes(), f + ": the cloud copy differs"
+# ---- 🧑 real people are cast members drawn as likenesses; posts are post cards (user, 2026-12-19)
+real = tn.real_people("Title: Elon on AI This Week\nElon posted two hundred ten times this week.", "")
+assert [c["name"] for c in real] == ["Elon Musk"] and real[0]["real"] and real[0]["hair"] == "brown" and "bomber" in real[0]["look"]
+assert tn.real_people("A script about mail and a mom.", "") == []
+got = tn.real_people("", '<div class="toon-shot" data-real="Lisa Su: a woman with short black hair and glasses, in a dark blazer" data-who="Lisa Su"></div>')
+assert got[0]["name"] == "Lisa Su" and got[0]["toon"] == "woman" and got[0]["hair"] == "black"
+assert tn.real_people("Elon Musk", "", [{"name": "Elon Musk"}]) == []            # (already in the cast: once)
+line = td.person_line(real[0])
+assert "caricature of the real Elon Musk" in line and "bomber jacket" in line and "bean body" not in line
+_cast = tn.cast("") + real
+assert [c["name"] for c in td._named("Elon Musk holds a phone", "Elon, the host", _cast)] == ["the host", "Elon Musk"]
+assert [c["name"] for c in td._named("Elon Musk holds a phone at the desk", "the host", _cast)] == ["the host", "Elon Musk"]
+assert td._named("a pile of mail", "", _cast) == []
+assert "caricature of the real Elon Musk" in td.shot_prompt({"shot": "wide", "draw": "Elon Musk holds a phone.", "who": "Elon Musk"}, _cast, True)
+block = tn.real_block(_cast)
+assert "Elon Musk (REAL PERSON" in block and "- the host\n" in block and tn.real_block([]) == ""
+assert "Elon Musk (REAL PERSON" in tn.whole_video_rule("", None, drawn=True, real=real) and "REAL PERSON" not in tn.whole_video_rule("", None, drawn=False, real=real)
+assert "post CARD" in td.CHECK_RULES and "caricature of a real person" in td.CHECK_RULES
+_gui = (ROOT / "web_gui.py").read_text()
+assert _gui.count("_xtd.voice_cast(") == 3              # (no voice and no made-up line for a real person)
+
+# ---- 🚗 real products look like the real ones; a video's 3D models travel with it (user, 2026-12-19)
+import explainer_models3d as m3
+assert m3.real_things("Tesla Cybercab")[0][0] == "Tesla Cybercab" and m3.real_things("a white Tesla Model Y")[0][0] == "Tesla Model Y"
+assert m3.real_things("a white Tesla car")[0][0] == "Tesla car" and m3.real_things("an orange tabby cat") == []
+rp = m3.reference_prompt("a white Tesla Model Y")
+assert "The real Tesla Model Y" in rp and "no grille" in rp and "in white" in rp and "not a generic lookalike" in rp
+assert "butterfly doors" in m3.reference_prompt("Tesla Cybercab") and "The real" not in m3.reference_prompt("an orange tabby cat")
+assert "The Tesla Cybercab is drawn as the real one" in td.shot_prompt({"shot": "wide", "draw": "A cat sits on a Tesla Cybercab.", "who": ""}, [], False)
+_old = os.environ.get("SCRIPTCRAFT_CHANNEL_DIR")
+with tempfile.TemporaryDirectory() as _t:
+    _a, _b, _proj = Path(_t) / "a", Path(_t) / "b", Path(_t) / "proj"
+    os.environ["SCRIPTCRAFT_CHANNEL_DIR"] = str(_a)
+    (_a / "models3d").mkdir(parents=True)
+    (_a / "models3d" / "an-orange-tabby-cat.json").write_text(json.dumps({"mesh": "an orange tabby cat", "name": "cat"}))
+    (_a / "models3d" / "an-orange-tabby-cat.mesh.json").write_text("{}")
+    assert m3.pack(_proj, ["an orange tabby cat", "a thing never made"]) == 2 and m3.pack(_proj, ["an orange tabby cat"]) == 0
+    os.environ["SCRIPTCRAFT_CHANNEL_DIR"] = str(_b)             # (another computer: its library has no cat)
+    assert m3.load("an orange tabby cat") is None
+    assert m3.unpack(_proj) == 2 and m3.unpack(_proj) == 0 and m3.load("an orange tabby cat")["name"] == "cat"
+if _old is None:
+    os.environ.pop("SCRIPTCRAFT_CHANNEL_DIR", None)
+else:
+    os.environ["SCRIPTCRAFT_CHANNEL_DIR"] = _old
+
+# ---- 🔴 the script's own subscribe ask: no second subscribe slide, the red button on its slide (user, 2026-12-19)
+class _P:
+    def __init__(self, spoken, data=None): self.spoken, self.data = spoken, dict(data or {})
+    def read(self, name): return self.spoken if name == "spoken.txt" else ""
+assert xv.subscribe_out(_P("A new one comes out every week, so subscribe and you will get the next one."))
+assert not xv.subscribe_out(_P("Nothing about that here.")) and xv.subscribe_out(_P("Nothing.", {"subscribe_off": True}))
+assert not xv.subscribe_out(_P("so subscribe now", {"subscribe_keep": True}))          # (the user turned the slide on)
+assert xv._SUB_KICKER_RE.sub(r'<div class="yt-sub"\1>Subscribe</div>', '<div class="kicker">Subscribe</div><div class="kicker">Weekly</div>') == '<div class="yt-sub">Subscribe</div><div class="kicker">Weekly</div>'
+assert 'class="yt-sub"' in xv.SYSTEM_PROMPT and ".yt-sub {" in css and "in_script" in _gui
+
+# ---- 🎙️ a video made on the beginning of the voiceover takes the whole voiceover (user, 2026-12-19)
+class _Q:
+    def __init__(self, words, secs, span=None): self.w, self.data, self._span = words, {"audio_seconds": secs}, span
+    def read(self, name): return json.dumps(self.w) if name == "words.json" else ""
+    def span(self): return self._span
+_full = [{"text": f"w{k}.", "start": k * 0.5, "end": k * 0.5 + 0.4} for k in range(200)]
+_off = xv.narration_is_start_of(_Q(_full[:60], 30.2), _full, 100.0)
+assert _off and _off["have"] == 30.2 and _off["total"] == 100.0 and 29.9 <= _off["end"] <= 30.0, _off
+assert xv.narration_is_start_of(_Q(_full[:60], 30.2, span=(0, 10)), _full, 100.0) is None            # (a test clip already)
+assert xv.narration_is_start_of(_Q([dict(w, text="other") for w in _full[:60]], 30.2), _full, 100.0) is None
+assert xv.narration_is_start_of(_Q(_full, 100.0), _full, 100.0) is None
+assert '"/api/explainer/<pid>/full-narration"' in _gui and "xvFullNarration()" in tpl and '"full_voiceover"' in _gui
+# ---- 👀 a post on X peeks up from the bottom; 3D pages look like what they are; one row a recording
+import explainer_articles as xa
+assert "peek" in xa.STYLES and 'item["style"] = "peek" if source == "x"' in (ROOT / "explainer_articles.py").read_text()
+_rt = (ROOT / "static/explainer/runtime.js").read_text()
+assert "if (a.peek) {" in _rt and "!B && !a.peek" in _rt and "['peek', 'Peeks up from the bottom']" in tpl
+_s3 = (ROOT / "static/explainer/scene3d.js").read_text()
+for need in ("variant === 'post'", "variant === 'article'", "variant === 'blog'"):
+    assert need in _s3, need
+assert "_file_md5(" in _gui and "f.copies > 1" in tpl
+
 print("PASS  drawn cartoon: a shot list a scene, a Grok drawing a shot with one cast and one place look, the app's lettering; whole video or parts")

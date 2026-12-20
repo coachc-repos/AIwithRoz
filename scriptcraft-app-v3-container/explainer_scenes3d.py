@@ -60,7 +60,10 @@ KINDS = {
     "document": "a stack of papers (text: its title)",
     "sheet": "a large printed page standing up, typeset sharp by the app: a report, a paper, an essay, a cheat sheet "
              "(text: 'TITLE | the one line to highlight', e.g. 'AI 2027 | assuming no substantial deliberate slowdown'; "
-             "the title alone when no line is quoted)",
+             "the title alone when no line is quoted). The app draws the page as what it is, read from its title: "
+             "a post on X or social media as a post card (title 'Elon Musk's post'), a news article as a news page "
+             "(title 'Reuters article', label the outlet), a blog post as a web page (title 'Anthropic blog'). So "
+             "the title always says post, article or blog when it is one, with the name of who wrote it",
     "newspaper": "a newspaper front page standing up, typeset sharp by the app (text: its headline, 1 to 3 words, e.g. 'DELAYED')",
     "whiteboard": "a whiteboard on legs (text: what is written, a complete phrase of up to 8 words)",
     "sign": "a signpost (text: its words, a complete phrase of up to 6 words)",
@@ -626,7 +629,7 @@ def stand_articles(scenes: list, articles: list, model_world: bool = True) -> tu
             out.append(a)
             continue
         # (✂️ excerpt strips and a post on black fill the frame themselves: flat, in front of the 3D picture)
-        if a.get("box") or not model_world or a.get("style") in ("clips", "post"):
+        if a.get("box") or not model_world or a.get("style") in ("clips", "post", "peek"):
             out.append({**a, "free": True})
             continue
         sc = scenes[i]
@@ -861,14 +864,29 @@ def set_thing(project, sid: str, key: str, fields: Optional[dict] = None, add: O
     return {"scene": sid, "things": [x.get("key") for x in spec["objects"]]}
 
 
+def model_names(project) -> list:
+    """The models this video's built 3D scenes name, each once."""
+    out = []
+    for rec in (project.data.get("scenes3d") or {}).values():
+        spec = (rec or {}).get("spec") if isinstance(rec, dict) else None
+        for o in ((spec or {}).get("objects") or []):
+            name = str((o or {}).get("text") or "").strip() if isinstance(o, dict) and o.get("kind") == "model" else ""
+            if name and name not in out:
+                out.append(name)
+    return out
+
+
 def things_missing(project) -> list:
-    """The model pictures this video's 2D scenes ask for that the library has no model of: their
-    names, each once (an outline shows until Meshy makes each one)."""
+    """The models this video's scenes ask for that the library has none of: their names, each once. The things
+    of the built 3D scenes (nothing shows in their place: a video made on another computer came without its
+    models, 2026-12-19) and the model pictures of the 2D scenes (an outline shows). Meshy makes each one."""
+    _m3d().unpack(project.dir)                  # (the models the video carries come first)
+    out = [n for n in model_names(project) if not _m3d().is_person(n) and not _m3d().load(n)]
     try:
         models = (project.compile().get("models") or {}) if project.data.get("current") else {}
     except Exception:  # noqa: BLE001
-        return []
-    return [m["name"] for m in models.values() if not m.get("has")]
+        return out
+    return out + [m["name"] for m in models.values() if not m.get("has") and m["name"] not in out]
 
 
 def swap_model(project, old: str, new: str, ids: Optional[list] = None) -> dict:

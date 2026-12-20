@@ -1888,7 +1888,7 @@ def _record(project, *, aid: str, name: str, label: str, source: str, url: str, 
         item["post"] = _public_post(post)
     # ✂️ How it shows (2026-12-18): a new post lies sharp on a black field; a new article page is shown as
     # excerpt strips cut out of it over the blurred page. One saved before has no style: the sheet, as it was.
-    item["style"] = "post" if source == "x" else "clips"
+    item["style"] = "peek" if source == "x" else "clips"         # (a post on X peeks up as its scene starts)
     items = _items(project)
     items.append(item)
     _save_items(project, items)
@@ -1990,8 +1990,15 @@ def assign_article(project, aid: str, slide: str, slides: Optional[list] = None)
     return items[index]
 
 
-STYLES = ("sheet", "clips", "post")
-STYLE_LABELS = {"sheet": "Whole page with highlighter", "clips": "Excerpts cut out of the page", "post": "Post on black"}
+STYLES = ("sheet", "clips", "post", "peek")
+STYLE_LABELS = {"sheet": "Whole page with highlighter", "clips": "Excerpts cut out of the page", "post": "Post on black",
+                "peek": "Peeks up from the bottom"}
+# 👀 The post peeks up (user, 2026-12-19: "during the scenes that begin the explanation of the tweet I want the image
+# of the X post to peek up from the bottom to show the actual tweet while starting to explain it"). The real post
+# rises from the bottom edge as its scene starts, its top (who posted, the first lines) in view over the scene, and
+# sinks again after a few seconds. The scene under it plays on: nothing is hidden, in any scene style.
+PEEK_S = 7.0                # how long the post stays up
+PEEK_IN = 0.35              # after its scene starts
 STRIP_MAX = 3               # excerpt strips on screen for one article
 STRIP_CONTEXT = 2           # lines of the same paragraph kept above and below the chosen ones
 STRIP_LINES = 7             # a strip is at most this many lines tall
@@ -2008,7 +2015,7 @@ def style_of(item: Optional[dict]) -> str:
 
 def set_article_style(project, aid: str, style: str) -> dict:
     if style not in STYLES:
-        raise ArticleError("Pick how the article shows: the whole page, excerpts, or a post on black.")
+        raise ArticleError("Pick how the article shows: the whole page, excerpts, a post on black, or peeking up from the bottom.")
     items, index = _find(project, aid)
     items[index]["style"] = style
     _save_items(project, items)
@@ -2342,6 +2349,13 @@ def article_runtime(project, slides: list, clock: Optional[dict] = None) -> list
             cue["t"] = t
         spot = item.get("spot") or ""
         box = None
+        if not spot and style_of(item) == "peek":       # 👀 up from the bottom as the scene starts, then down again
+            t0 = wall0 + min(PEEK_IN, max(0.0, (wall1 - wall0) / 4))
+            out.append({"id": item.get("id"), "slide": slide.get("id"), "src": _data_uri(path),
+                        "w": int(item.get("width") or 0), "h": int(item.get("height") or 0),
+                        "t0": round(t0, 3), "t1": round(max(t0 + 1.5, min(wall1, t0 + PEEK_S)), 3),
+                        "lines": [], "accent": ACCENT, "spot": "", "box": None, "style": "peek", "peek": True, "free": True})
+            continue
         if spot:
             from explainer_video import SPOT_BOXES, spot_fit
             if spot in SPOT_BOXES:

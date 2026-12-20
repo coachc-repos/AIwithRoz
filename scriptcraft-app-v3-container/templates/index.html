@@ -5440,6 +5440,15 @@
                 #explainerModal #xvSlideList.props .xv-swait, #explainerModal #xvSlideList.props .xv-scue { margin:0 0 12px; line-height:1.5; }
                 #explainerModal #xvSlideList.props .xv-idea { padding-top:12px; border-top:1px solid #1e293b; color:#cbd5e1 !important; line-height:1.6 !important; }
                 #explainerModal #xvSlideList.props .xv-idea:empty { display:none !important; }
+                /* One even space between the groups of the Scenes tab (user, 2026-12-19: "clean up the group
+                   spacing"): the first-scene card sat right on the scene's card, the others were 8 px apart. */
+                #explainerModal #xvPane-slides > .xv-item, #explainerModal #xvPane-slides > #xvBrollGo, #explainerModal #xvPane-slides > #xv3dGo,
+                #explainerModal #xvPane-slides #xvBookends > .xv-item:last-child { margin-bottom:12px !important; }
+                #explainerModal #xvSlideList.props .xv-slide { margin:0 0 12px; }
+                #explainerModal #xvSlideList.props .xv-gapcap { margin:0 0 6px 2px; }
+                #explainerModal #xvSlideList.props .xv-gap { margin:0 0 12px; }
+                #explainerModal #xvSlideList.props .xv-sctl .xv-sbox select { font-size:1em; }
+                #explainerModal #xvSlideList.props .xv-sctl .xv-sbox .xv-btn { white-space:nowrap; flex:0 0 auto; }
                 #explainerModal .xv-gapcap { font-size:0.7em; color:#64748b; margin:4px 0 -2px 2px; }
                 #explainerModal .xv-seek .hid { position:absolute; top:6px; height:14px; border-radius:2px; pointer-events:none; background:repeating-linear-gradient(45deg, rgba(15,23,42,0.92) 0 4px, rgba(148,163,184,0.6) 4px 8px); }
                 #explainerModal .xv-logo-tile { display:flex; flex-direction:column; gap:5px; padding:8px; background:#0b1220; border:1px solid #1e293b; border-radius:6px; font-size:0.75em; color:#94a3b8; }
@@ -14084,7 +14093,8 @@ Thank you for watching!`;
                 return '<div style="padding:8px 0; border-top:1px solid #1e293b;">'
                     + '<div style="font-size:0.85em; color:#e2e8f0; font-weight:600;">🎙️ Voiceover' + (i === 0 ? ' <span style="color:#34d399; font-weight:normal;">(newest)</span>' : '')
                     + ' <span style="color:#94a3b8; font-weight:normal;">' + _smLen(f.seconds) + ' · ' + _smSize(f.size) + ' · ' + _smWhen(f.modified) + '</span></div>'
-                    + '<div style="font-size:0.72em; color:#64748b; word-break:break-all; margin:2px 0 6px 0;">' + escapeHtml(f.name) + '</div>'
+                    + '<div style="font-size:0.72em; color:#64748b; word-break:break-all; margin:2px 0 6px 0;">' + escapeHtml(f.name)
+                    + (f.copies > 1 ? ' <span style="color:#94a3b8;">(the same recording is saved ' + f.copies + ' times under other names: listed once)</span>' : '') + '</div>'
                     + '<div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">'
                     + '<audio controls preload="none" src="' + url + '" style="flex:1; min-width:220px; height:34px;"></audio>'
                     + '<a href="' + url + '&download=1" style="padding:6px 10px; background:#334155; color:#e2e8f0; border-radius:4px; text-decoration:none; font-size:0.78em; font-weight:600; white-space:nowrap;">⬇️ Download</a>'
@@ -15263,6 +15273,7 @@ Thank you for watching!`;
                 if (!on && !card.dataset.busy) return;
                 card.dataset.busy = on ? '1' : '';
                 card.style.opacity = on ? '0.6' : '';
+                card.style.flexWrap = on ? 'wrap' : '';
                 card.querySelectorAll('select, input, button, textarea').forEach(c => {
                     if (on && !c.disabled) { c.disabled = true; c.dataset.busyOff = '1'; }
                     else if (!on && c.dataset.busyOff) { c.disabled = false; delete c.dataset.busyOff; }
@@ -15271,7 +15282,9 @@ Thank you for watching!`;
                 if (on && !note) {
                     note = document.createElement('div');
                     note.className = 'xv-busy-note';
-                    note.style.cssText = 'font-size:0.8em; color:#fbbf24; margin:4px 0;';
+                    // Its own full line over the card (the card is a row: beside the settings it squeezed them
+                    // into a narrow column; user, 2026-12-19).
+                    note.style.cssText = 'flex:0 0 100%; color:#fbbf24; margin:0 0 2px; line-height:1.4;';
                     note.innerHTML = '<span class="xv-spin"></span>Claude is rewriting this scene. The other scenes are free to change.';
                     card.insertBefore(note, card.firstChild);
                 } else if (!on && note) note.remove();
@@ -15378,7 +15391,7 @@ Thank you for watching!`;
         function _xvVoicesRender() {
             const box = document.getElementById('xvVoicesBox');
             if (!box) return;
-            const s = _xv.state || {}, tv = s.toon_voices || {}, cast = s.toon_cast || [], voices = _xv.elVoices, have = tv.voices || {};
+            const s = _xv.state || {}, tv = s.toon_voices || {}, cast = (s.toon_cast || []).filter(c => !c.real) /* a real person gets no made-up voice or lines */, voices = _xv.elVoices, have = tv.voices || {};
             const lines = tv.lines || [];
             let html = '<div style="display:flex; align-items:center; gap:8px;"><strong style="font-size:1.1em;">🗣️ Character voices</strong><span style="flex:1;"></span><button class="xv-btn small" onclick="document.getElementById(\'xvVoicesDlg\').remove()">Close</button></div>'
                 + '<div style="color:#94a3b8; margin:6px 0 10px;">A person with a voice says their own lines in it. The narration is not read again: each line’s stretch is changed into the person’s voice by the ElevenLabs Voice Changer, at the same length, so no scene, clip or presenter moves. ↶ Undo puts the narration back.</div>';
@@ -15771,6 +15784,18 @@ Thank you for watching!`;
 
         function _xvRenderSpan() {
             const s = _xv.state, el = document.getElementById('xvSpanBar');
+            // The video was made on the beginning of the script's voiceover (the weekly pipeline's first two minutes):
+            // the whole voiceover goes under it, then the rest can be built (user, 2026-12-19).
+            if (!s.span && s.current && s.full_voiceover) {
+                const f = s.full_voiceover, busy = s.job && s.job.status === 'running';
+                el.style.display = 'flex';
+                el.style.flexWrap = 'wrap';
+                el.innerHTML = '<div style="flex:1; min-width:220px;">🎙️ <strong>This video covers only the first ' + _xvFmt(f.have) + '</strong> of the script’s ' + _xvFmt(f.total)
+                    + ' voiceover: it was made on the beginning alone. Put the whole voiceover under it (no cost; the scenes you have keep their times), then 🧩 Build the rest of the video is offered here.</div>'
+                    + '<button class="xv-btn go" onclick="xvFullNarration()"' + (busy ? ' disabled' : '') + '>🎙️ Use the whole voiceover</button>';
+                _xv.regen = null;
+                return;
+            }
             if (!s.span || !s.current) { el.style.display = 'none'; el.innerHTML = ''; _xv.regen = null; return; }
             const a = document.activeElement;
             if (a && el.contains(a) && a.tagName === 'INPUT') return;     // typing in the regenerate form
@@ -17833,8 +17858,8 @@ Thank you for watching!`;
                     // ✂️ How it shows in the middle of the frame (user, 2026-12-18: "clip some of the screenshots from that
                     // article", "show the tweet kind of blurred out"). No Claude call; in a 📐 Arrange spot it shows whole.
                     + '<div style="display:flex; gap:6px; align-items:center; margin-bottom:6px;"><span style="color:#64748b;">Shown as</span>'
-                    + '<select class="xv-input" style="flex:1;"' + dis + ' title="Excerpts: the lines you keep are cut out of the page as sharp strips, stacked over the page blurred and dark; the one being spoken is lit and highlighted. Whole page: the page tilts in and a highlighter marks the lines. Post on black: the picture sharp in the middle of a black field, pushed in slowly. In an Arrange spot the picture always shows whole." onchange="xvArticleStyle(\'' + _xvEsc(a.id) + '\', this.value)">'
-                    + [['clips', 'Excerpts cut out of the page'], ['sheet', 'Whole page with highlighter'], ['post', 'Post on black']].map(o => '<option value="' + o[0] + '"' + ((a.style || 'sheet') === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select></div>'
+                    + '<select class="xv-input" style="flex:1;"' + dis + ' title="Excerpts: the lines you keep are cut out of the page as sharp strips, stacked over the page blurred and dark; the one being spoken is lit and highlighted. Whole page: the page tilts in and a highlighter marks the lines. Post on black: the picture sharp in the middle of a black field, pushed in slowly. Peeks up from the bottom: the post rises from the bottom edge as its scene starts, its top in view over the scene, and sinks again after a few seconds (new posts from X start this way). In an Arrange spot the picture always shows whole." onchange="xvArticleStyle(\'' + _xvEsc(a.id) + '\', this.value)">'
+                    + [['clips', 'Excerpts cut out of the page'], ['sheet', 'Whole page with highlighter'], ['post', 'Post on black'], ['peek', 'Peeks up from the bottom']].map(o => '<option value="' + o[0] + '"' + ((a.style || 'sheet') === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select></div>'
                     + (a.ocr_error ? '<div style="color:#fbbf24; margin-bottom:6px;">' + _xvEsc(a.ocr_error) + '</div>' : '')
                     + '<div style="position:relative; display:inline-block; width:100%;">'
                     + '<img src="' + src + '" alt="" style="width:100%; height:auto; display:block; border-radius:4px; background:#f4f1ea;">'
@@ -18299,8 +18324,8 @@ Thank you for watching!`;
             if (!wait.length && things.length && !building) {
                 bar.style.display = 'block';
                 bar.innerHTML = '<div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">'
-                    + '<span style="flex:1; min-width:220px;">🖼 <b>' + things.length + (things.length === 1 ? ' thing' : ' things') + '</b> in the 2D scenes with no model yet: '
-                    + things.map(_xvEsc).join(', ') + '. An outline shows in its place.'
+                    + '<span style="flex:1; min-width:220px;">🖼 <b>' + things.length + (things.length === 1 ? ' thing' : ' things') + '</b> in the scenes with no 3D model on this computer: '
+                    + things.map(_xvEsc).join(', ') + '. Nothing (or an outline) shows in its place.'
                     + '<span style="display:block; color:#a8a29e; margin-top:2px;">Meshy makes each one once (about 30 credits and one Grok picture each, ' + (things.length * 30) + ' credits for these).</span></span>'
                     + '<button class="xv-btn" type="button" style="background:#f59e0b; color:#111827; font-weight:700;"' + (busy ? ' disabled title="Something else is running for this video."' : '')
                     + ' onclick="xv3dModels()">🖼 Make ' + (things.length === 1 ? 'the model' : 'the ' + things.length + ' models') + '</button></div>';
@@ -19065,7 +19090,7 @@ Thank you for watching!`;
             // 🔔 The subscribe ask (user 2026-12-02): on / off, where it sits, and the words new videos start with.
             const subRow = () => {
                 const sb = s.subscribe || {}, pct = sb.target_pct || 25;
-                const where = !sb.on ? 'Off for this video'
+                const where = sb.in_script ? 'Left out: the script asks for the subscribe itself, and that slide shows the red button. Pick On to add this slide too.' : !sb.on ? 'Off for this video'
                     : sb.after ? 'After ' + sb.after + (sb.at != null ? ' at ' + _xvFmt(sb.at) : '') + (sb.pct != null ? ' (' + sb.pct + '% in)' : '') + (sb.auto ? '' : ' · placed by you')
                     : 'Not in this cut yet: it goes about ' + pct + '% into the whole video';
                 const voice = !sb.on ? '' : sb.voiced ? '✓ voiced' : 'no voice yet: 🎙️ Make the voice in its box in the slide list';
@@ -20189,6 +20214,14 @@ Thank you for watching!`;
         async function xvUseVersion(n) { await _xvApply(await _xvPost(_xvApi('/version'), { n: n })); }
 
         // ---- Test clip → whole video; presenter
+        async function xvFullNarration() {
+            xvPause();
+            const d = await _xvPost(_xvApi('/full-narration'), { script: (_elSource() || {}).script || '' });
+            if (!d.success) { _xvStatus('❌ ' + _xvEsc(d.error || 'Could not change the narration.'), '#f87171'); return; }
+            _elLog('🎙️ Explainer: the whole voiceover is under the video; the rest can be built now');
+            _xv.state = Object.assign(_xv.state || {}, d);
+            await xvRefresh();
+        }
         async function xvExtend() {
             const s = _xv.state || {};
             if (!s.span) return;
@@ -21054,11 +21087,11 @@ Thank you for watching!`;
             const cur = ((_xv.state || {}).slide_grain || {})[m.id] || 'off';
             const opts = [['off', 'Off'], ['light', 'Light'], ['medium', 'Medium'], ['heavy', 'Heavy']];
             return '<label onclick="event.stopPropagation()" title="Film grain over the whole frame while this slide plays: fine speckles, the same in the preview and the render. Off unless you turn it on.">🎞️ Grain'
-                + '<select class="xv-input" data-id="' + _xvEsc(m.id) + '"' + (running ? ' disabled' : '') + ' onchange="xvGrain([this.dataset.id], this.value)">'
+                + '<span class="xv-sbox"><select class="xv-input" data-id="' + _xvEsc(m.id) + '"' + (running ? ' disabled' : '') + ' onchange="xvGrain([this.dataset.id], this.value)">'
                 + opts.map(o => '<option value="' + o[0] + '"' + (cur === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select>'
-                + (m.hook ? '<button class="xv-btn small" type="button" style="margin-left:4px;" title="Give every slide of the opening (the hook) this slide’s grain"' + (running ? ' disabled' : '')
+                + (m.hook ? '<button class="xv-btn small" type="button" title="Give every slide of the opening (the hook) this slide’s grain"' + (running ? ' disabled' : '')
                     + ' data-level="' + cur + '" onclick="xvGrain(null, this.dataset.level)">→ whole hook</button>' : '')
-                + '</label>';
+                + '</span></label>';
         }
         // 📜 A scene's script (user, 2026-12-11: "showing the script (check box) for the scene so i can read the
         // transcript for that scene AND let me change some of the words and allow me to regenerate that audio and
