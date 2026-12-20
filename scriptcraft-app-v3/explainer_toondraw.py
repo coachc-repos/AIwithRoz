@@ -269,6 +269,24 @@ TESLA_SCREEN = ("The car's one big centre touchscreen is on, faces the camera an
                 "and small grey shapes of the other cars and people around. No readable words or numbers on it. ")
 
 
+_CAR_RE = re.compile(r"\b(?:electric\s+)?(?:car|sedan|suv|crossover|hatchback|vehicle|taxi|robotaxi)s?\b", re.I)
+_TESLA_SAID_RE = re.compile(r"\b(?:tesla|teslas|fsd|full self.driving|cybercab|cybertruck|robotaxi|model\s?[y3sx])\b", re.I)
+
+
+def tesla_car(shot: dict) -> str:
+    """A car in the brief that the brief does not name, in a video about Tesla: the words that make it a Tesla
+    ("" = none). The user, 2026-12-19: "the cars do not look like Tesla" (the writer had asked for "a white electric
+    car"). `tesla`: the video's narration is about Tesla (explainer_video sets it with `said`)."""
+    text = str(shot.get("draw") or "")
+    if not shot.get("tesla") or not _CAR_RE.search(text) or _TESLA_RE.search(text):
+        return ""
+    import explainer_models3d as _m3d
+    named = _m3d.real_things(str(shot.get("said") or ""))
+    name, look = named[0] if named and "robot" not in named[0][0].lower() and "Starship" not in named[0][0] else ("Tesla Model Y", dict((n, l) for _, n, l in _m3d.REAL_THINGS)["Tesla Model Y"])
+    return (f"The car in this picture is a {name}, drawn as the real one so a viewer knows it at once: {look}. "
+            "No badge and no logo on it. ")
+
+
 def tesla_inside(text: str) -> bool:
     """Does this brief show the inside of a Tesla?"""
     return bool(_TESLA_RE.search(text or "") and _INSIDE_RE.search(text or ""))
@@ -305,7 +323,9 @@ def shot_prompt(shot: dict, cast: list, has_sheet: bool, has_place: bool = False
                   "light and time of day, and keep every person on the same side and in the same seat as there; show them "
                   "from this shot's own camera, in this shot's own framing. ")
     things = "" if kind == "insert" else DEVICES
-    if tesla_inside(text):      # 🚗 the main screen of a Tesla seen from inside
+    car = tesla_car(shot)       # 🚗 "an electric car" in a video about Tesla is a Tesla
+    things += car
+    if tesla_inside(text) or (car and _INSIDE_RE.search(text)):      # 🚗 the main screen of a Tesla seen from inside
         things += TESLA_SCREEN
     if about_posts(shot):       # 🐦 the papers of this picture are posts on X
         things += POST_CARDS
@@ -365,8 +385,9 @@ def shot_key(shot: dict, cast: list) -> str:
     text = "|".join([STYLE_VERSION, str(shot.get("shot") or "wide"), " ".join(str(shot.get("draw") or "").lower().split()),
                      "|".join(person_line(c) for c in people), str(shot.get("take") or "")])
     more = subjects(shot, cast)         # (what the narration adds; nothing added = the name the drawing had before)
-    if more or about_posts(shot):
-        text += "|about:" + "|".join(person_line(c) for c in more) + ("|posts" if about_posts(shot) else "")
+    if more or about_posts(shot) or tesla_car(shot):
+        text += ("|about:" + "|".join(person_line(c) for c in more) + ("|posts" if about_posts(shot) else "")
+                 + ("|tesla" if tesla_car(shot) else ""))
     return hashlib.sha1(text.encode("utf-8")).hexdigest()[:14]
 
 

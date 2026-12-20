@@ -192,6 +192,34 @@ def _size(project, sid: str, width: int, top: int = 0) -> tuple:
     return width, min(hh, top) if top else hh
 
 
+def avatar(project, who: str) -> str:
+    """The profile picture of a drawn post card with no screenshot (user, 2026-12-19: "you need a picture of elon
+    or a cartoon head of Elon instead of a circle with E"): the video's own photo of that person (a picture whose
+    file name holds their name), cut square from its top, as a small JPEG data URI. "" when there is none."""
+    name = re.split(r"[\u2019']s\b|\|", str(who or ""), 1)[0]
+    keys = [w for w in re.findall(r"[a-z]+", name.lower()) if len(w) > 2 and w not in _STOP]
+    if not keys:
+        return ""
+    for rec in (project.data.get("photos") or {}).values():
+        if not isinstance(rec, dict) or not rec.get("file"):
+            continue
+        label = str(rec.get("name") or "").lower()
+        path = Path(project.dir) / rec["file"]
+        if any(k in label for k in keys) and path.is_file():
+            key = (str(path), path.stat().st_mtime_ns, "avatar")
+            if key not in _URI_CACHE:
+                from PIL import Image
+                im = Image.open(path).convert("RGB")
+                side = min(im.size)
+                left = (im.width - side) // 2
+                im = im.crop((left, 0, left + side, side)).resize((240, 240), Image.LANCZOS)
+                buf = io.BytesIO()
+                im.save(buf, "JPEG", quality=88)
+                _URI_CACHE[key] = "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
+            return _URI_CACHE[key]
+    return ""
+
+
 _SEC_RE = re.compile(r'(<section\b[^>]*\bid="([^"]+)"[^>]*>)(.*?)(</section>)', re.S)
 _SKEL_RE = re.compile(r'<div class="([^"]*\bskeleton\b[^"]*\bxpost\b[^"]*)"([^>]*)>((?:\s*<div class="sk-[^"]*"[^>]*>\s*</div>)*\s*)</div>')
 _TAG_RE = re.compile(r"<[^>]+>")
@@ -239,7 +267,7 @@ def dress_scenes(scenes: list, project, said: dict) -> list:
     """The 3D scenes with every page that is a post (a "sheet" whose title says post) carrying its screenshot:
     the object gets `shot` (a data URI) and `shot_aspect`. `said`: {slide id: the narration during it}."""
     store = shots(project)
-    if not store or not scenes:
+    if not scenes or (not store and not (project.data.get("photos") or {})):
         return scenes
 
     def walk(node, told):
@@ -252,7 +280,8 @@ def dress_scenes(scenes: list, project, said: dict) -> list:
             if got:
                 w, h = _size(project, got, SHEET_W, 1500)
                 return {**node, "shot": uri(project, got, SHEET_W, 1500), "shot_aspect": round(w / h, 4)}
-            return node
+            face = avatar(project, str(node.get("text") or node.get("label") or ""))
+            return {**node, "avatar": face} if face else node
         return {k: walk(v, told) for k, v in node.items()}
 
     return [walk(sc, str((said or {}).get((sc or {}).get("id")) or "")) for sc in scenes]

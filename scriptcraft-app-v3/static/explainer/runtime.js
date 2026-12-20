@@ -343,7 +343,14 @@
     var E = {
         out: function (p) { return 1 - Math.pow(1 - p, 3); },
         inout: function (p) { return p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2; },
-        back: function (p) { var c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * Math.pow(p - 1, 3) + c1 * Math.pow(p - 1, 2); }
+        back: function (p) { var c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * Math.pow(p - 1, 3) + c1 * Math.pow(p - 1, 2); },
+        // A little bounce (user, 2026-12-19: "the animations are too smooth - they need to ease with a bit of
+        // bounce in 2D and slides"): a thing runs a little past its place, comes back a little short, and settles.
+        bounce: function (p) {
+            if (p <= 0) return 0;
+            if (p >= 1) return 1;
+            return 1 - Math.exp(-6.2 * p) * Math.cos(10.5 * p) * (1 - p);
+        }
     };
     function hash(s) { var h = 2166136261; for (var i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return ((h >>> 0) % 1000) / 1000; }
 
@@ -2224,16 +2231,16 @@
 
     function apply(s, it, t) {
         var e = it.e, o = 1, tf = '', clip = '';
-        var r = clamp((t - it.t) / (it.dur || 0.001), 0, 1), p = E.out(r);
+        var r = clamp((t - it.t) / (it.dur || 0.001), 0, 1), p = E.out(r), pb = E.bounce(r), ob = clamp(r * 2.6, 0, 1);
         switch (it.main) {
-            case 'rise': o = p; tf = 'translateY(' + ((1 - p) * 40).toFixed(2) + 'px)'; break;
+            case 'rise': o = ob; tf = 'translateY(' + ((1 - pb) * 40).toFixed(2) + 'px)'; break;
             case 'fade': o = p; break;
-            case 'left': o = p; tf = 'translateX(' + (-(1 - p) * 120).toFixed(2) + 'px)'; break;
-            case 'right': o = p; tf = 'translateX(' + ((1 - p) * 120).toFixed(2) + 'px)'; break;
-            case 'up': o = p; tf = 'translateY(' + ((1 - p) * 120).toFixed(2) + 'px)'; break;
-            case 'down': o = p; tf = 'translateY(' + (-(1 - p) * 120).toFixed(2) + 'px)'; break;
-            case 'pop': o = clamp(r * 3, 0, 1); tf = 'scale(' + (0.5 + 0.5 * E.back(r)).toFixed(4) + ')'; break;
-            case 'stamp': o = clamp(r * 4, 0, 1); tf = 'scale(' + (1.7 - 0.7 * p).toFixed(4) + ')'; break;
+            case 'left': o = ob; tf = 'translateX(' + (-(1 - pb) * 120).toFixed(2) + 'px)'; break;
+            case 'right': o = ob; tf = 'translateX(' + ((1 - pb) * 120).toFixed(2) + 'px)'; break;
+            case 'up': o = ob; tf = 'translateY(' + ((1 - pb) * 120).toFixed(2) + 'px)'; break;
+            case 'down': o = ob; tf = 'translateY(' + (-(1 - pb) * 120).toFixed(2) + 'px)'; break;
+            case 'pop': o = clamp(r * 3, 0, 1); tf = 'scale(' + (0.5 + 0.5 * pb).toFixed(4) + ')'; break;
+            case 'stamp': o = clamp(r * 4, 0, 1); tf = 'scale(' + (1 + 0.7 * (1 - pb)).toFixed(4) + ')'; break;
             case 'zoom': o = clamp((t - it.t) / 0.3 + 1, 0, 1); tf = 'scale(' + (1 + 0.07 * E.inout(r)).toFixed(4) + ')'; break;
             // A button pressed (user, 2026-12-04: "show animation of the subscribe button and like button being
             // clicked"): it is there all along, dips as the pointer presses it and comes back.

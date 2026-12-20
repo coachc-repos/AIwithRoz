@@ -341,7 +341,7 @@ INPUTS
 HARD RULES
 - Never draw, trace or recreate brand logos. Use only the user's files, through data-logo keys. For a brand with no file, still write data-logo with a short key; the app shows a styled text badge and asks the user for the file.
 - Never include a photo or likeness of a real person. Use the name in type plus the person's company logos. If a photo would help, leave a framed photo spot (class photo-spot); the user uploads a photo into it, and it fills the spot. (The user's presenter footage, placed by the app through data-host, is the one exception.)
-- Never create mock social posts, receipts, statements or records that could pass as real. Use skeleton UI: gray bars and icons, no names or quote text. A post on X is <div class="skeleton xpost"> with one sk-avatar and two or three sk-line bars: the page gives it the X logo, a name bar and the post's row of icons.
+- Never create mock social posts, receipts, statements or records that could pass as real. Use skeleton UI: gray bars and icons, no names or quote text. A post on X is <div class="skeleton xpost"> with one sk-avatar and two or three sk-line bars: the page gives it the X logo, a name bar and the post's row of icons, and shows the real post's screenshot there when it has one. The post is the LARGEST group on its slide: its card about 700px wide or more, any other cards clearly smaller, and the whole card inside the frame (its top at 420px or higher, since the post's picture is about half as tall as the card is wide).
 - Show figures exactly as the script states them. Wrap every on-screen figure that a [VERIFY BEFORE RENDER] note covers in a data-ph span keyed to the plan's figures, and every [insert] value in a data-ph span keyed to the plan's inserts. Never invent a number for an [insert].
 - No smooth gradients, glows, shadows or blur anywhere: dark gradients band badly after YouTube re-encodes. Flat colors, crisp shapes, clean strokes and small discrete particles only.
 - Keep every slide as neutral and factual as the script.
@@ -10442,6 +10442,7 @@ def compile_composition(raw: str, timeline: Timeline, *, duration: float, plan: 
     toon = toon or {}
     toon_shots: list = []
     said_by: dict = {}           # slide id -> the narration during it (explainer_postshots reads it)
+    tesla_video = bool(re.search(r"\b(?:tesla|fsd|cybercab|cybertruck)\b", " ".join(str(w.get("text") or "") for w in timeline.words), re.I))
     edit_tiles: list = []        # ✂️ footage cut-outs of the cut-out boards (explainer_edit): [{slide, n, key, box, tilt, shot}]
     slides_meta, out_html = [], []
     windows: list = []
@@ -10542,6 +10543,7 @@ def compile_composition(raw: str, timeline: Timeline, *, duration: float, plan: 
                             said = " ".join(str(tl.window_text(_t0, _t1) or "").split())[:600]
                             if said:
                                 rec["said"] = said
+                                rec["tesla"] = tesla_video          # 🚗 (a car in a video about Tesla is a Tesla)
                                 rec["key"] = _draw.shot_key(rec, toon.get("cast") or [])
                         attrs["data-key"] = rec["key"]
                         mouth = (toon.get("mouths") or {}).get(rec["key"])

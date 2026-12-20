@@ -456,8 +456,27 @@ def write_shots(client, *, title: str, items: list, story: str = "", taken: Opti
     return {"shots": shots, "safe": safe, "usage": {k: int(getattr(u, k, 0) or 0) for k in ("input_tokens", "output_tokens")}}
 
 
+def real_notes(shot: str) -> str:
+    """🚗 A real product the shot names looks like the real one (user, 2026-12-19: "the cars do not look like
+    Tesla"): its shapes are spelled out (explainer_models3d.REAL_THINGS), and inside a Tesla the centre screen
+    shows the self-driving view."""
+    try:
+        import explainer_models3d as _m3d
+        import explainer_toondraw as _draw
+    except Exception:  # noqa: BLE001
+        return ""
+    out = ""
+    for name, look in _m3d.real_things(shot)[:1]:
+        out += f" The {name} looks exactly like the real one: {look}. No badge and no logo on it."
+    if re.search(r"\btesla\b", shot or "", re.I) and not out and _draw._INSIDE_RE.search(shot or ""):
+        out += " It is a real Tesla interior: a clean dashboard with no instrument cluster and one big centre touchscreen."
+    if _draw.tesla_inside(shot or ""):
+        out += " " + _draw.TESLA_SCREEN.strip()
+    return out
+
+
 def grok_prompt(shot: str) -> str:
-    return re.sub(r"\s+", " ", str(shot or "")).strip().rstrip(".") + "." + REAL
+    return re.sub(r"\s+", " ", str(shot or "")).strip().rstrip(".") + "." + real_notes(shot) + REAL
 
 
 def still(shot: str, *, api_key: str) -> bytes:

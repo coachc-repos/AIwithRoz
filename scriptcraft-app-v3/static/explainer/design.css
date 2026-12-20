@@ -76,7 +76,7 @@ body.no-hud-label #hud-left { display: none; }   /* the video's section label is
 
 /* components. The extra bottom border and the hard offset are the panel's
    thickness and its contact shadow. No blur, so a frame stays cheap to draw. */
-.card { background: var(--panel); border: 2px solid var(--line); border-top-color: #4a5c78; border-bottom: 6px solid #070b12; border-radius: 24px; padding: 40px 44px 34px; box-shadow: 8px 10px 0 rgba(0, 0, 0, 0.38); }
+.card { background: var(--panel); border: 2px solid var(--line); border-top-color: #4a5c78; border-bottom: 6px solid #070b12; border-radius: 24px; padding: 46px 52px 44px; box-shadow: 8px 10px 0 rgba(0, 0, 0, 0.38); }
 /* 🪟 Glass panels (user, 2026-12-10: "a more semi transparent (glassy) look to graphics on slides and even
    2D scenes especially over broll videos"). The panel colours become see-through, so every card, chip and
    label, and a slide's own boxes that use var(--panel), let the scene or video behind show through. The
@@ -183,6 +183,12 @@ body.mode-preview .pic-spot:not(.has-pic)::after { content: "Picture spot \00b7 
 .skeleton { background: var(--panel); border: 2px solid var(--line); border-top-color: #4a5c78; border-bottom: 6px solid #070b12; border-radius: 22px; padding: 28px; display: flex; flex-direction: column; gap: 16px; box-shadow: 8px 10px 0 rgba(0, 0, 0, 0.38); }
 .sk-bar { height: 18px; border-radius: 9px; background: var(--line); }
 .sk-line { height: 12px; border-radius: 6px; background: #222b3b; }
+/* Clean spacing inside a group (user, 2026-12-19: "the text groups nearly bump up against the container groups too
+   closely"): the first and last thing in a card keep clear of its edge, and things in a card keep an even gap. */
+.card > :first-child { margin-top: 0; }
+.card > :last-child { margin-bottom: 0; }
+.card > .h1 + *, .card > .h2 + *, .card > .h3 + *, .card > img + *, .card > .chip + * { margin-top: 14px; }
+.card { box-sizing: border-box; }
 .sk-avatar { width: 56px; height: 56px; border-radius: 50%; background: var(--line); flex: 0 0 auto; }
 /* 🐦 A post on X on a slide (user, 2026-12-19: "it needs to look like the actual post with X logo, etc."): the
    placeholder card as a dark post card with the X logo, a name and a handle bar beside the profile picture, and
@@ -194,7 +200,7 @@ body .skeleton.xpost { position: relative; background: #10161d; border: 2px soli
 body .skeleton.xpost.shot { padding: 0; border: 2px solid #2b3743; border-radius: 22px; background-color: #000; background-size: cover; background-position: top center; background-repeat: no-repeat; width: 100%; overflow: hidden; }
 .skeleton.xpost.shot::before, .skeleton.xpost.shot::after { content: none; }
 .skeleton.xpost .sk-avatar { position: relative; background: #3d4f63; margin-bottom: 6px; }
-.skeleton.xpost .sk-avatar::after { content: ""; position: absolute; left: 72px; top: 8px; width: 170px; height: 15px; border-radius: 8px; background: #e7ecf1; box-shadow: -40px 27px 0 -2px #536373; }
+.skeleton.xpost .sk-avatar::after { content: ""; position: absolute; left: 72px; top: 8px; width: 170px; height: 15px; border-radius: 8px; background: #e7ecf1; box-shadow: 0 27px 0 -3px #536373; }
 .skeleton.xpost .sk-bar { background: #3a4856; height: 14px; }
 .skeleton.xpost .sk-line { background: #3a4856; height: 14px; border-radius: 7px; width: 78%; }
 .logo { display: block; height: 96px; width: auto; max-width: 100%; object-fit: contain; }

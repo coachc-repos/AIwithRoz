@@ -89,6 +89,25 @@ assert "background: #f7f3ea; border: 2px solid #d3c9b5" not in sty and "blur(22p
 # 𝕏 a phone about Elon's posts shows the X logo and his name; the AI model's balls are grey
 assert "function xScreen(o)" in s3 and "mode === 'x'" in s3 and "'x: ' + (/\\b(elon|musk)/i.test(what) ? 'Elon Musk' : '')" in s3
 assert "color: srgb(0x4f5967), roughness: 0.55" in s3
+assert "The post is the LARGEST group on its slide" in xvs and "box-shadow: 0 27px 0 -3px #536373" in css
+# the drawn post card's profile circle carries the person's own photo when the video has one
+(proj.dir / "working").mkdir(exist_ok=True)
+Image.new("RGB", (700, 816), "#888").save(proj.dir / "working" / "elon.jpg", "JPEG")
+proj.data["photos"] = {"s09:0": {"file": "working/elon.jpg", "name": "Elon_Musk_Royal_Society.webp"}}
+assert ps.avatar(proj, "Elon's post | something").startswith("data:image/jpeg") and ps.avatar(proj, "Sam's post") == ""
+_none = P(tmp / "noshots", ""); (_none.dir / "working").mkdir(exist_ok=True)
+Image.new("RGB", (300, 300), "#888").save(_none.dir / "working" / "elon.jpg", "JPEG"); _none.data["photos"] = dict(proj.data["photos"])
+_sc = ps.dress_scenes([{"id": "s1", "spec": {"objects": [{"kind": "sheet", "text": "Elon's post | a line", "label": ""}]}}], _none, {})
+assert _sc[0]["spec"]["objects"][0].get("avatar", "").startswith("data:image/jpeg") and "if (o.avatar) {" in s3
+# 🎈 slide and 2D entrances ease with a little bounce; 🚗 a car in a Tesla video is a Tesla (cartoon and b-roll)
+assert "bounce: function (p)" in rt and "pb = E.bounce(r)" in rt
+_car = {"shot": "wide", "draw": "A rainy street and a white electric car parked at the curb.", "who": "", "said": "It steers itself.", "tesla": True}
+assert "Tesla Model Y" in td.tesla_car(_car) and td.tesla_car({**_car, "tesla": False}) == "" and td.tesla_car({**_car, "draw": "A Tesla Cybercab at the curb."}) == ""
+assert td.shot_key(_car, []) != td.shot_key({**_car, "tesla": False}, []) and "The car in this picture is a Tesla Model Y" in td.shot_prompt(_car, [], False)
+assert td.TESLA_SCREEN in td.shot_prompt({**_car, "draw": "Inside the white electric car at night, seen from the back seat."}, [], False)
+import explainer_broll as xb
+assert "looks exactly like the real one" in xb.grok_prompt("A red Tesla Model Y parked alone by a river") and "looks exactly" not in xb.grok_prompt("A red bicycle by a river")
+assert "padding: 46px 52px 44px;" in css and "padding: 26px 32px 30px;" in sty
 # 🗓 Clips: "Last week", the default for a weekly episode
 assert "[7, 'Last week']" in tpl and xi.WEEK_DAYS == 7 and "_xi.WEEK_DAYS if _elon_weekly.wants_weekly(" in gui
 print("PASS  the real post wherever a post is shown (screenshots of the linked and answered posts on slide cards and 3D pages), the X logo, people groups, Tesla screens, chalk, frameless 3D captions, glass graphics, Last week")

@@ -520,7 +520,7 @@ body.look-model-world #s3d-cap { background: #23272c; border-left: 0; border-rad
     box-shadow: 0 10px 26px rgba(60, 45, 20, 0.22);
     /* A lower third, small and in the corner: the scene's things are the picture (user, 2026-12-03:
        the plaque covered the report beside it). */
-    left: 64px; bottom: 56px; max-width: 700px; padding: 14px 22px 16px; }
+    left: 64px; bottom: 56px; max-width: 700px; padding: 18px 30px 20px; }
 body.look-model-world #s3d-cap .k { color: #e8a07e; font-size: 17px; margin-bottom: 6px; }
 body.look-model-world #s3d-cap .t { color: #f4efe6; text-transform: uppercase; letter-spacing: 0.01em; font-size: 36px; }
 body.look-model-world #s3d-labels .s3d-pill { font-size: 24px; }
@@ -563,7 +563,7 @@ body.glass:not(.look-model-world) #s3d-cap { border-left: 6px solid var(--gold);
    frame, in the caption's own material. scene3d.js places each one and moves its figure. */
 #s3d-gfx { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; pointer-events: none; z-index: 31; }
 #s3d-gfx .gfx { --accent: var(--gold); position: absolute; left: 0; top: 0; width: 440px; box-sizing: border-box;
-    padding: 20px 26px 24px; background: var(--panel); border-top: 6px solid var(--accent); border-radius: 14px;
+    padding: 26px 32px 30px; background: var(--panel); border-top: 6px solid var(--accent); border-radius: 14px;
     opacity: 0; will-change: transform, opacity; font-variant-numeric: tabular-nums;
     box-shadow: 6px 8px 0 rgba(0, 0, 0, 0.16), 0 18px 44px rgba(0, 0, 0, 0.26), 0 4px 10px rgba(0, 0, 0, 0.14); }
 #s3d-gfx .gt { font-size: 19px; font-weight: 750; letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted);

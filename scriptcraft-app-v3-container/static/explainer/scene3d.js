@@ -4499,7 +4499,8 @@
                 back.rotation.z = q[2];
             });
             box(W, H, 0.016, variant === 'post' ? 0x10161d : 0xfbfaf6, 0, 0, 0, page);
-            plate(W * 0.985, H * 0.985, texCanvas(880, 1140, function (gx, CW, CH) {
+            var sheetTex = null;
+            plate(W * 0.985, H * 0.985, (sheetTex = texCanvas(880, 1140, function (gx, CW, CH) {
                 var M = 70, y = 74, seed = seeded(title.length * 131 + mark.length * 17 + 7);
                 var greyBar = function (x, yy, w, h, col) { gx.fillStyle = col; rrect(gx, x, yy, w, h, h / 2); gx.fill(); };
                 var marked = function (x, yy, w, size, ink, band, lines) {      // the quoted line under a marker; returns its height
@@ -4522,6 +4523,22 @@
                     gx.stroke();
                     gx.beginPath(); gx.arc(M + 62, 138, 62, 0, TAU2); gx.fillStyle = '#3d4f63'; gx.fill();
                     fit(gx, who.charAt(0).toUpperCase(), M + 62, 138, 90, 64, 800, '#e7ecf1', 'center');
+                    // The person's own picture in the circle, when the video has one (explainer_postshots.avatar).
+                    if (o.avatar) {
+                        var av = new Image();
+                        av.decoding = 'sync';
+                        TEX_PENDING++;
+                        av.onerror = function () { TEX_PENDING = Math.max(0, TEX_PENDING - 1); };
+                        av.onload = function () {
+                            TEX_PENDING = Math.max(0, TEX_PENDING - 1);
+                            gx.save();
+                            gx.beginPath(); gx.arc(M + 62, 138, 62, 0, TAU2); gx.closePath(); gx.clip();
+                            gx.drawImage(av, M, 76, 124, 124);
+                            gx.restore();
+                            if (sheetTex) { sheetTex.needsUpdate = true; if (window.__xvRepaint) window.__xvRepaint(); }
+                        };
+                        av.src = o.avatar;
+                    }
                     var nw = fit(gx, who, M + 152, 112, CW - 2 * M - 300, 54, 800, '#f2f5f8', 'left');
                     var nx = M + 152 + Math.min(CW - 2 * M - 300, gx.measureText(who).width) + 34;
                     gx.beginPath(); gx.arc(nx, 112, 22, 0, TAU2); gx.fillStyle = '#1d9bf0'; gx.fill();
@@ -4685,7 +4702,7 @@
                     bar((CW - 2 * M) * 0.84);
                 }
                 while (y < CH - 70) bar((CW - 2 * M) * (0.6 + 0.4 * seed()));
-            }), 0, 0, 0.0095, page);
+            })), 0, 0, 0.0095, page);
             g.add(page);
             box(0.62, 0.06, 0.34, 0x5b6578, 0, 0.03, -0.1, g);
             return { g: g };
