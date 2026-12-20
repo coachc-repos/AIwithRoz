@@ -97,7 +97,9 @@ CHECK_TRIES = 3             # pictures drawn for one shot at most
 CHECK_PASS = 7              # the mark (0 to 10) from which a picture is used without another try
 CHECK_RULES = (
     "- It shows what the brief says: the place, the people named, what each does, the things named.\n"
-    "- The people are the cast as described, each ONCE, on the side the brief gives them; nobody extra in front.\n"
+    "- The people are the cast as described, each ONCE, on the side the brief gives them; nobody extra in front. "
+    "Count the people: mark the picture down (5 or less) when it shows more people than THE CAST in it lists, and say "
+    "how many there must be in the fix.\n"
     "- Bodies make sense: two arms and two hands a person, hands on the things they hold, nothing fused or doubled.\n"
     "- Hands are the same everywhere: every arm in the frame is a thin skin-tone tube that ends in a small skin-tone "
     "hand with short fingers. Mark the picture down (5 or less) when an arm ends in nothing, in a point, in a ball or "
@@ -106,10 +108,13 @@ CHECK_RULES = (
     "it) and faces its user: the camera sees its back or edge, unless the brief says the screen is shown.\n"
     "- Things are things: no object has eyes, a mouth or a face.\n"
     "- A cast member described as a caricature of a real person has the look the cast line gives them (that hair, "
-    "that build, those clothes, a real face and not two dots). Mark the picture down (5 or less) when they are drawn "
-    "as a plain bean person like the others, and say so in the fix.\n"
+    "that build, those clothes, a real face and not two dots, a whole body with trousers and shoes). Mark the picture "
+    "down (5 or less) when they are drawn as a plain bean person like the others or stand on thin stick legs, and say "
+    "so in the fix.\n"
     "- A social media post the brief asks for is a post CARD (a rounded card with a round profile picture, blank "
     "bars for its words and a row of small icons under them), never a slip or sheet of paper.\n"
+    "- Inside a Tesla, the big centre screen is on and shows the self-driving view (a dark map of the road with the "
+    "car, lane lines and a blue path), never a blank or plain screen.\n"
     "- No lettering: no readable words, letters or numbers (blank lines and shapes on a screen or a page are fine).\n"
     "- One whole picture: no split panels, no blank band, no border.\n")
 
@@ -117,13 +122,13 @@ CHECK_RULES = (
 def check_picture(client, jpeg: bytes, shot: dict, cast: list, *, clip: bool = False) -> dict:
     """{score: 0-10, why, fix}: Claude's look at a drawing (or, with `clip`, at frames of a clip side by side)
     against its brief and the rules. One Claude call."""
-    people = "; ".join(person_line(c) for c in _named(str(shot.get("draw") or ""), shot.get("who") or "", cast)) or "(none of the cast)"
+    people = "; ".join(look_line(c) for c in people_of(shot, cast)) or "(none of the cast)"
     extra = ("These are frames of a short ANIMATED clip of the drawing, in order, side by side. Also check across the "
              "frames: the people stay the same people with the same look (nobody appears or vanishes, no face changes "
              "style), every mouth stays closed, and nothing melts or morphs.\n" if clip else "")
     got = _ask_json(client, _small_jpeg(jpeg, 1568), (
         "You check one drawing of a hand-drawn cartoon explainer before it is used. " + extra
-        + "THE BRIEF the illustrator got: " + " ".join(str(shot.get("draw") or "").split())[:900]
+        + "THE BRIEF the illustrator got: " + (brief_of(shot) + (" " + POST_CARDS if about_posts(shot) else ""))[:1200]
         + "\nTHE CAST in it: " + people + "\nTHE RULES:\n" + CHECK_RULES
         + "Reply with JSON only: {\"score\": 0 to 10 (10 = right; 6 or less = a viewer would notice something wrong), "
         "\"why\": the one or two worst faults in at most 25 words (\"\" when fine), \"fix\": one plain sentence the "
@@ -151,6 +156,19 @@ def person_line(c: dict) -> str:
     return f'{c.get("name") or "a person"}: {base}' + (f", {look}" if look else "")
 
 
+_REAL_BODY_OLD = "on a small simple body with the same thin arms, hands and stick legs as everyone else"
+REAL_BODY = ("on a real cartoon body of their own, like a caricature drawing: shoulders and a torso in those clothes, "
+             "normal arms in the sleeves with real hands, dark trousers on normal legs and dark shoes. Never thin "
+             "stick legs, never noodle arms and never a bean body on them")
+
+
+def look_line(c: dict) -> str:
+    """A cast member as the illustrator is told. A real person keeps a whole body of their own (user, 2026-12-19,
+    on the cast sheet's Elon: "Elon looks good here. Just not the one with the skinny legs on him"). `person_line`
+    stays as it was: it names the drawings and the cast sheet that exist."""
+    return person_line(c).replace(_REAL_BODY_OLD, REAL_BODY) if c.get("real") else person_line(c)
+
+
 def cast_key(cast: list) -> str:
     text = STYLE_VERSION + "|" + SHEET_VERSION + "|" + "|".join(person_line(c) for c in cast or [])
     return "cast_" + hashlib.sha1(text.encode("utf-8")).hexdigest()[:12]
@@ -158,17 +176,20 @@ def cast_key(cast: list) -> str:
 
 def sheet_prompt(cast: list) -> str:
     n = len(cast)
-    rows = " ".join(f"Number {k + 1} from the left, {person_line(c)}." for k, c in enumerate(cast))
+    rows = " ".join(f"Number {k + 1} from the left, {look_line(c)}." for k, c in enumerate(cast))
     return (f"Character sheet on a plain flat slate blue background with nothing else in it: {n} cartoon "
             f"character{'s' if n != 1 else ''} standing side by side in one row, full body, facing the viewer, "
             f"evenly spaced, all the same drawing style. {rows} " + STYLE)
 
 
-def _named(text: str, who: str, cast: list) -> list:
-    """The cast members a shot shows: those its `who` names, else those its words name."""
+def _named(text: str, who: str, cast: list, loose: bool = False) -> list:
+    """The cast members a shot shows: those its `who` names, else those its words name. `loose`: "host" also
+    names "the host" (a shot that reads its narration: the older drawings keep their names)."""
     low = " " + re.sub(r"[^a-z0-9]+", " ", (who or "").lower()) + " "
     def said(c, low):           # (a real person also by their first or family name: "Elon", "Musk")
         names = [c.get("name")] + (list(c.get("aka") or []) if c.get("real") else [])
+        if loose and not c.get("real") and str(c.get("name") or "").lower().startswith("the "):
+            names.append(str(c["name"])[4:])
         return any(f' {re.sub(r"[^a-z0-9]+", " ", str(n or "").lower()).strip()} ' in low for n in names if n)
 
     hits = [c for c in cast if said(c, low)]
@@ -181,20 +202,98 @@ def _named(text: str, who: str, cast: list) -> list:
     return [c for c in cast if said(c, low)]
 
 
+# ---------------------------------------------------------------------------------------------
+# 🧑 The sentence decides too (user, 2026-12-19: "the first scene cartoon style still doesn't show a likeness of Elon
+# as one of the characters and there is no animation / cartoon tweets / X post"). A shot written before the writer
+# knew about real people and posts names only the bean cast and "blank slips". So a drawing also reads what the
+# narration SAYS during its scene (`said`): a real person named there stands in a wide shot, and where the words
+# are about posts on X the slips and sheets of the brief are post cards. Free: no scene is rewritten. A drawing
+# made before keeps its name (explainer_video gives a shot `said` only when it has no drawing under the old name).
+_POST_SAID_RE = re.compile(r"\b(?:posts?|posted|posting|tweets?|tweeted|repl(?:y|ies|ied)|reposts?|reposted)\b", re.I)
+_PAPER = r"(?:(?:blank|paper|little|small|white|loose|tiny)\s+)*(?:slip|sheet|paper|note|page)"
+_PAPER_STACK_RE = re.compile(r"\bpaper\s+(stack|pile|tower)\b", re.I)
+_PAPERS_RE = re.compile(r"\b" + _PAPER + r"s(?:\s+of\s+paper)?\b", re.I)
+_PAPER_RE = re.compile(r"\b" + _PAPER + r"(?:\s+of\s+paper)?\b", re.I)
+_PAPER_ANY_RE = re.compile(r"\b(?:slips?|sheets?|papers?|notes?|pages?|posts?|tweets?)\b", re.I)
+POST_CARDS = ("Every post card is a post on X, drawn as a small white rounded card: a round profile picture at its top "
+              "left, a short dark bar for the name, two or three grey bars for its words and a row of four tiny icons "
+              "along its bottom. Never a blank slip or a sheet of paper, and no readable words on them. ")
+
+
+def about_posts(shot: dict) -> bool:
+    """The narration of this shot's scene is about posts on X, and its drawing has papers (or posts) to show them."""
+    return bool(_POST_SAID_RE.search(str(shot.get("said") or "")) and _PAPER_ANY_RE.search(str(shot.get("draw") or "")))
+
+
+def _as_posts(text: str) -> str:
+    text = _PAPER_STACK_RE.sub(lambda m: m.group(1) + " of post cards", text or "")
+    text = _PAPERS_RE.sub("post cards", text)
+    return re.sub(r"\bpost cards? post cards?\b", "post cards", _PAPER_RE.sub("post card", text))
+
+
+def brief_of(shot: dict) -> str:
+    """The drawing's brief as the illustrator gets it: the writer's, with the papers as post cards where the
+    narration is about posts."""
+    text = " ".join(str(shot.get("draw") or "").split())
+    return _as_posts(text) if about_posts(shot) else text
+
+
+def subjects(shot: dict, cast: list) -> list:
+    """The real people the narration of a WIDE shot's scene names and its brief leaves out."""
+    said = " " + re.sub(r"[^a-z0-9]+", " ", str(shot.get("said") or "").lower()) + " "
+    if not said.strip() or (shot.get("shot") or "wide") != "wide":
+        return []
+    have = _named(str(shot.get("draw") or ""), shot.get("who") or "", cast, bool(shot.get("said")))
+    def named(c):
+        return any(f' {re.sub(r"[^a-z0-9]+", " ", str(n or "").lower()).strip()} ' in said
+                   for n in [c.get("name")] + list(c.get("aka") or []) if n)
+    return [c for c in cast if c.get("real") and c not in have and named(c)][:2]
+
+
+def people_of(shot: dict, cast: list) -> list:
+    return _named(str(shot.get("draw") or ""), shot.get("who") or "", cast, bool(shot.get("said"))) + subjects(shot, cast)
+
+
 _EMPTY_RE = re.compile(r"(?:(?<=[.!?])\s+|^)[^.!?]*\b(?:upper|top|left|right|corner)\b[^.!?]*\b(?:empty|blank|plain|bare)\b[^.!?]*[.!?]", re.I)
+
+
+# 🚗 Inside a Tesla (user, 2026-12-19: "any inside shot of a tesla car should have the main screen show the full
+# FSD map"): the big centre screen is on and shows the self-driving view, never a blank or a made-up screen.
+_TESLA_RE = re.compile(r"\b(?:tesla|cyber\s?cab|cyber\s?truck|robo\s?taxi|model\s?[y3sx]\b|fsd|full self.driving)", re.I)
+_INSIDE_RE = re.compile(r"\b(?:inside|interior|cabin|cockpit|dashboard|dash|steering wheel|behind the wheel|driver'?s seat|"
+                        r"front seats?|passenger seat|back seat|rear seat|centre screen|center screen|touchscreen|"
+                        r"windscreen|windshield|through the window)\b", re.I)
+TESLA_SCREEN = ("The car's one big centre touchscreen is on, faces the camera and fills with the Full Self-Driving view, "
+                "edge to edge: a dark grey 3D map of the road ahead seen from behind and above the car, the car itself "
+                "as a small light grey shape in its lane, pale lane lines, a bright blue path line running ahead of it, "
+                "and small grey shapes of the other cars and people around. No readable words or numbers on it. ")
+
+
+def tesla_inside(text: str) -> bool:
+    """Does this brief show the inside of a Tesla?"""
+    return bool(_TESLA_RE.search(text or "") and _INSIDE_RE.search(text or ""))
 
 
 def shot_prompt(shot: dict, cast: list, has_sheet: bool, has_place: bool = False, staging: str = "") -> str:
     kind = shot.get("shot") if shot.get("shot") in LEAD else "wide"
-    text = " ".join(str(shot.get("draw") or "").split()).rstrip(".") + ". "
+    text = brief_of(shot).rstrip(".") + ". "
     # (A brief that asks for an empty part of the frame gets a flat dark block painted there: left out.)
     text = _EMPTY_RE.sub("", text).strip() + " "
-    people = _named(text, shot.get("who") or "", cast)
+    extra = subjects(shot, cast)
+    people = _named(str(shot.get("draw") or ""), shot.get("who") or "", cast, bool(shot.get("said"))) + extra
     who = ""
     if people:
-        who = "The characters: " + "; ".join(person_line(c) for c in people) + ". "
+        who = "The characters: " + "; ".join(look_line(c) for c in people) + ". "
+        for c in extra:         # 🧑 the person the sentence is about (the brief left them out)
+            who += (f"{c['name']} is the one this picture is about: {c['name']} stands in clear view, full body, in the "
+                    "front of the picture beside what the others look at, busy with it (a phone in one hand), and "
+                    "the others look at them. ")
         if has_sheet:
             who += "They look exactly like the same characters in the reference picture: same hair, same colours, same shapes. "
+        if (shot.get("who") or "").strip() or extra:        # (the head count: no doubles, no onlookers)
+            n = len(people)
+            who += (f"Exactly {n} {'person is' if n == 1 else 'people are'} in this picture, each one once, and nobody "
+                    "else: " + ", ".join(str(c.get("name")) for c in people) + ". ")
     elif has_sheet:
         who = ("Use the reference picture only for its drawing style. None of its characters are in this picture"
                + ("" if kind == "insert" else "; any person here is a new simple character in the same style") + ". ")
@@ -206,6 +305,10 @@ def shot_prompt(shot: dict, cast: list, has_sheet: bool, has_place: bool = False
                   "light and time of day, and keep every person on the same side and in the same seat as there; show them "
                   "from this shot's own camera, in this shot's own framing. ")
     things = "" if kind == "insert" else DEVICES
+    if tesla_inside(text):      # 🚗 the main screen of a Tesla seen from inside
+        things += TESLA_SCREEN
+    if about_posts(shot):       # 🐦 the papers of this picture are posts on X
+        things += POST_CARDS
     try:        # 🚗 a real product the brief names is drawn as the real one (explainer_models3d.REAL_THINGS)
         import explainer_models3d as _m3d
         for name, look in _m3d.real_things(text)[:2]:
@@ -258,9 +361,12 @@ def group_by_claude(client, shots: list) -> dict:
 
 def shot_key(shot: dict, cast: list) -> str:
     """The name of a shot's drawing: what it shows, who is in it and how they look."""
-    people = _named(str(shot.get("draw") or ""), shot.get("who") or "", cast)
+    people = _named(str(shot.get("draw") or ""), shot.get("who") or "", cast, bool(shot.get("said")))
     text = "|".join([STYLE_VERSION, str(shot.get("shot") or "wide"), " ".join(str(shot.get("draw") or "").lower().split()),
                      "|".join(person_line(c) for c in people), str(shot.get("take") or "")])
+    more = subjects(shot, cast)         # (what the narration adds; nothing added = the name the drawing had before)
+    if more or about_posts(shot):
+        text += "|about:" + "|".join(person_line(c) for c in more) + ("|posts" if about_posts(shot) else "")
     return hashlib.sha1(text.encode("utf-8")).hexdigest()[:14]
 
 
@@ -549,7 +655,12 @@ def act_prompt(shot: dict) -> str:
     # (what the writer said about talking is left out: mouths are the app's)
     act = re.sub(r",?\s*(?:and\s+)?(?:her|his|their|the)\s+mouth\s+(?:moves|opens(?:\s+and\s+closes)?)\b", "", act, flags=re.I)
     act = re.sub(r"\b(talks|speaks|says something|is talking|is speaking)\b", "looks up", act, flags=re.I).strip(" ,")
-    brief = " ".join(str(shot.get("draw") or "").split()).rstrip(".")
+    brief = brief_of(shot).rstrip(".")
+    if about_posts(shot):       # 🐦 the slips that fall are post cards, and they keep falling and piling up
+        act = _as_posts(act)
+        act = act[:1].upper() + act[1:]
+        if not re.search(r"post card", act, re.I):
+            act = (act + ", and post cards flutter down and pile up").strip(" ,")
     kind = shot.get("shot") if shot.get("shot") in _ACT_DEFAULT else "wide"
     text = (act + "." if act else _ACT_DEFAULT[kind]) + (f" (The drawing shows: {brief}.)" if brief else "")
     return ANIM.format(act=text, people=ANIM_THINGS if kind == "insert" else ANIM_PEOPLE)
@@ -959,7 +1070,7 @@ MOUTH_MODEL = os.environ.get("TOON_MOUTH_MODEL", "claude-opus-5-5")
 
 def speaker_of(shot: dict, cast: list) -> str:
     """Who says the line of a shot: the person its action says talks, else the first person in it."""
-    people = _named(str(shot.get("draw") or ""), shot.get("who") or "", cast)
+    people = _named(str(shot.get("draw") or ""), shot.get("who") or "", cast, bool(shot.get("said")))
     act = " " + re.sub(r"[^a-z0-9]+", " ", str(shot.get("act") or "").lower()) + " "
     for c in people:
         name = re.sub(r"[^a-z0-9]+", " ", str(c.get("name") or "").lower()).strip()
@@ -1098,6 +1209,76 @@ def find_mouth(client, jpeg: bytes, who: str) -> Optional[dict]:
     except Exception:  # noqa: BLE001 - the first answer is checked instead
         pass
     return _check_mouth(im, x, y, w)
+
+
+# ---------------------------------------------------------------------------------------------
+# 🔢 A caption ON a thing of the drawing (user, 2026-12-19: "Have the number of posts show on the pile of post
+# cards"). The writer cannot see the drawing, so a caption sits in a top corner. A caption that names a thing
+# (data-on="the pile of post cards"), or the count caption of a shot about posts with a pile in it, is put on
+# that thing: after the drawing is made Claude says where the thing is (one small call a caption), and the app
+# letters the caption there, larger. Not found: the caption stays in its corner.
+ON_PILE = "the pile of post cards"
+_PILE_RE = re.compile(r"\b(?:pile|stack|heap|tower|mound)s?\b", re.I)
+_COUNT_RE = re.compile(r"\d|\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|twenty|thirty|forty|fifty|"
+                       r"sixty|seventy|eighty|ninety|hundred|thousand|million|billion|dozen)\b", re.I)
+
+
+def cap_on(shot: dict, attrs: dict) -> str:
+    """The thing of the drawing a caption sits on ("" = where the writer put it)."""
+    what = " ".join(str(attrs.get("data-on") or "").split())[:80]
+    if what:
+        return what
+    if about_posts(shot) and _PILE_RE.search(str(shot.get("draw") or "")) and _COUNT_RE.search(str(attrs.get("data-at") or "")):
+        return ON_PILE
+    return ""
+
+
+_SPOT_ASK = ("Find {what} in this cartoon drawing. Reply with JSON only: {{\"found\": true or false, \"x0\": its left edge "
+             "as a share of the picture's width (0 at the left edge, 1 at the right), \"x1\": its right edge, \"y0\": its top "
+             "edge as a share of the picture's height (0 at the top), \"y1\": its bottom edge}}. The box holds the whole "
+             "thing and nothing more. found is false when it is not in the picture.")
+
+
+def find_spot(client, jpeg: bytes, what: str) -> Optional[dict]:
+    """{x, y, w, h}: the middle of `what` in the drawing and its size, as shares of the picture. One Claude call."""
+    got = _ask_json(client, _small_jpeg(jpeg, 1280), _SPOT_ASK.format(what=what))
+    try:
+        x0, x1, y0, y1 = (float(got.get(k)) for k in ("x0", "x1", "y0", "y1"))
+    except (TypeError, ValueError):
+        return None
+    if not got.get("found") or not (0 <= x0 < x1 <= 1 and 0 <= y0 < y1 <= 1) or x1 - x0 < 0.04 or y1 - y0 < 0.04:
+        return None
+    return {"x": round((x0 + x1) / 2, 4), "y": round((y0 + y1) / 2, 4), "w": round(x1 - x0, 4), "h": round(y1 - y0, 4)}
+
+
+def find_spots(project, compiled: dict, client, *, slides: Optional[list] = None, again: bool = False, log=print) -> int:
+    """Find the things the captions of the drawn shots sit on, where none is known yet. Returns how many."""
+    if client is None:
+        return 0
+    have, n = {k: dict(v) for k, v in (project.data.get("toon_spots") or {}).items()}, 0
+    for s in shots_of(compiled):
+        k = s["key"]
+        if not s.get("on") or (slides and s["slide"] not in slides) or not path_of(project.dir, k).is_file():
+            continue
+        for what in s["on"]:
+            if what.lower() in (have.get(k) or {}) and not again:
+                continue
+            try:
+                got = find_spot(client, path_of(project.dir, k).read_bytes(), what)
+            except Exception as e:       # noqa: BLE001 - the caption stays in its corner
+                log(f"🔢 {s['slide']}: {what} was not looked for ({str(e)[:120]})")
+                continue
+            if got:
+                have.setdefault(k, {})[what.lower()] = got
+                n += 1
+            else:
+                log(f"🔢 {s['slide']}: {what} is not clear in the drawing; its caption stays in the corner")
+    if n:
+        with project.lock:
+            project.data["toon_spots"] = have
+            project.data["toon_draw_v"] = int(project.data.get("toon_draw_v") or 0) + 1
+        project.save()
+    return n
 
 
 def find_mouths(project, compiled: dict, client, *, slides: Optional[list] = None, again: bool = False, log=print) -> int:

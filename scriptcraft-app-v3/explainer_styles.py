@@ -496,9 +496,12 @@ body.film-stage .scene { background: transparent !important; }
 # so the paper looks recolour them with everything else.
 _STAGE_SCENE_CSS = """
 #s3d-labels { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; pointer-events: none; z-index: 30; }
-#s3d-labels .s3d-pill { position: absolute; left: 0; top: 0; padding: 9px 22px; border-radius: 999px;
-    background: var(--panel); border: 2px solid var(--line); color: var(--text); font-size: 30px;
-    font-weight: 650; line-height: 1.1; white-space: nowrap; opacity: 0; will-change: transform, opacity; }
+/* A thing's caption in a 3D scene is the words alone (user, 2026-12-19: "get rid of the frames of the captions --
+   just show the captions ... this applies to all 3D scenes"): no card, no border; an outline in the scene's own
+   tone keeps the letters clear over anything behind them. */
+#s3d-labels .s3d-pill { position: absolute; left: 0; top: 0; padding: 4px 8px; background: none; border: 0;
+    color: var(--text); font-size: 30px; -webkit-text-stroke: 7px var(--bg); paint-order: stroke fill;
+    font-weight: 750; line-height: 1.1; white-space: nowrap; opacity: 0; will-change: transform, opacity; }
 #s3d-cap { position: absolute; left: 120px; bottom: 140px; max-width: 1120px; padding: 24px 34px 28px;
     background: var(--panel); border-left: 6px solid var(--gold); border-radius: 14px; opacity: 0;
     pointer-events: none; z-index: 31;
@@ -511,9 +514,8 @@ _STAGE_SCENE_CSS = """
     line-height: 1.1; color: var(--text); }
 /* Model world: labels are white sign cards, the caption a dark plaque (JoshSullivanSpace's
    "TEXAS STARBASE" and "10 PLANNED PADS"). */
-body.look-model-world #s3d-labels .s3d-pill { border-radius: 3px; background: #f7f3ea; border: 2px solid #d3c9b5;
-    color: #22262b; font-size: 26px; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase;
-    padding: 10px 20px 9px; }
+body.look-model-world #s3d-labels .s3d-pill { color: #22262b; font-size: 26px; font-weight: 800; letter-spacing: 0.06em;
+    text-transform: uppercase; -webkit-text-stroke: 7px #f7f3ea; }
 body.look-model-world #s3d-cap { background: #23272c; border-left: 0; border-radius: 4px;
     box-shadow: 0 10px 26px rgba(60, 45, 20, 0.22);
     /* A lower third, small and in the corner: the scene's things are the picture (user, 2026-12-03:
@@ -521,7 +523,7 @@ body.look-model-world #s3d-cap { background: #23272c; border-left: 0; border-rad
     left: 64px; bottom: 56px; max-width: 700px; padding: 14px 22px 16px; }
 body.look-model-world #s3d-cap .k { color: #e8a07e; font-size: 17px; margin-bottom: 6px; }
 body.look-model-world #s3d-cap .t { color: #f4efe6; text-transform: uppercase; letter-spacing: 0.01em; font-size: 36px; }
-body.look-model-world #s3d-labels .s3d-pill { font-size: 22px; padding: 8px 16px 7px; }
+body.look-model-world #s3d-labels .s3d-pill { font-size: 24px; }
 /* Glass (user, 2026-12-11, of the caption plaque over a 3D scene: "I want these overlay graphics glassy
    (semi - transparent)"): with 🪟 Glass panels on, the caption and the corner graphics let the scene show
    through, frosted so the words stay easy to read. Off = the solid cards. */
@@ -540,6 +542,19 @@ body.glass #s3d-cap .t, body.glass #s3d-cap .k, body.glass #s3d-gfx .gfx { text-
 body.glass #s3d-cap .t, body.glass.look-model-world #s3d-cap .t { color: #ffffff; }
 body.glass #s3d-gfx .gfx, body.glass.look-model-world #s3d-gfx .gfx { --text: #ffffff; --muted: #d5dbe8; --line: rgba(255, 255, 255, 0.22); }
 body.glass #s3d-gfx .gfx { border-top: 6px solid var(--accent); }
+/* The corner graphics are glass you can see through (user, 2026-12-19: "these graphics should be more glassy"):
+   a lighter tint so the scene shows in the card, a stronger frost, a bright rim all round, and a soft shine from
+   the top left corner. The words stay white with their shadow. */
+body.glass #s3d-gfx .gfx, body.glass.look-model-world #s3d-gfx .gfx {
+    background: linear-gradient(135deg, rgba(255, 255, 255, 0.26) 0%, rgba(255, 255, 255, 0.07) 34%, rgba(255, 255, 255, 0) 60%),
+                linear-gradient(180deg, rgba(14, 22, 44, 0.40) 0%, rgba(8, 12, 26, 0.52) 100%);
+    -webkit-backdrop-filter: blur(22px) saturate(1.8) brightness(0.74) contrast(1.08);
+    backdrop-filter: blur(22px) saturate(1.8) brightness(0.74) contrast(1.08);
+    border: 1.5px solid rgba(255, 255, 255, 0.62); border-bottom-color: rgba(255, 255, 255, 0.26);
+    border-right-color: rgba(255, 255, 255, 0.34); border-radius: 20px;
+    box-shadow: 0 22px 50px rgba(0, 0, 0, 0.34), 0 2px 6px rgba(0, 0, 0, 0.22), inset 0 1.5px 0 rgba(255, 255, 255, 0.55),
+                inset 0 -18px 30px rgba(255, 255, 255, 0.05); }
+body.glass #s3d-gfx .gfx { text-shadow: 0 2px 8px rgba(0, 0, 0, 0.7); }
 body.glass.look-model-world #s3d-cap .k { color: #ffb489; }
 body.glass.look-model-world #s3d-cap { border-left: 6px solid #ff9a62; }
 body.glass:not(.look-model-world) #s3d-cap { border-left: 6px solid var(--gold); }

@@ -49,11 +49,11 @@
         var nx = -dy / len, ny = dx / len, bend = (seed > 0.5 ? 1 : -1) * Math.min(90, len * 0.28);
         if (away && ((x0 + x1) / 2 + nx * bend - away[0]) * nx * bend + ((y0 + y1) / 2 + ny * bend - away[1]) * ny * bend < 0) bend = -bend;
         var cx = (x0 + x1) / 2 + nx * bend, cy = (y0 + y1) / 2 + ny * bend;
-        var d = '', n = 14;
+        var d = '', n = 22;
         for (var i = 0; i <= n; i++) {
             var f = i / n, a = (1 - f) * (1 - f), b = 2 * (1 - f) * f, c = f * f;
-            var x = a * x0 + b * cx + c * x1 + Math.sin(f * 9 + seed * 20) * 2.2;
-            var y = a * y0 + b * cy + c * y1 + Math.cos(f * 7 + seed * 31) * 2.2;
+            var x = a * x0 + b * cx + c * x1 + Math.sin(f * 13 + seed * 20) * 3.4;
+            var y = a * y0 + b * cy + c * y1 + Math.cos(f * 11 + seed * 31) * 3.4;
             d += (i ? 'L' : 'M') + x.toFixed(1) + ' ' + y.toFixed(1);
         }
         // The head: two short strokes back from the tip, along the line's last direction.
@@ -89,10 +89,28 @@
         sec.__chalkSvg = svg;
         return svg;
     }
+    // Chalk, not a marker (user, 2026-12-19: "should look more like chalk (not so smooth and filled in)"): each
+    // stroke gets rough edges and the small bare specks a stick of chalk leaves on a board. The grain is a seeded
+    // noise, so every frame of a render shows the same specks. One filter a stroke, over the stroke's own box.
+    var chalkN = 0;
     function mk(svg, d) {
         var p = document.createElementNS(NS, 'path');
         p.setAttribute('d', d);
         svg.appendChild(p);
+        try {
+            var b = p.getBBox(), pad = 24, id = 'chalk-grain-' + (chalkN++);
+            var defs = svg.querySelector('defs') || svg.insertBefore(document.createElementNS(NS, 'defs'), svg.firstChild);
+            var f = document.createElementNS(NS, 'filter');
+            f.setAttribute('id', id); f.setAttribute('filterUnits', 'userSpaceOnUse'); f.setAttribute('color-interpolation-filters', 'sRGB');
+            f.setAttribute('x', (b.x - pad).toFixed(0)); f.setAttribute('y', (b.y - pad).toFixed(0));
+            f.setAttribute('width', (b.width + 2 * pad).toFixed(0)); f.setAttribute('height', (b.height + 2 * pad).toFixed(0));
+            f.innerHTML = '<feTurbulence type="fractalNoise" baseFrequency="0.85" numOctaves="2" seed="' + (7 + chalkN) + '" result="n"/>'
+                + '<feDisplacementMap in="SourceGraphic" in2="n" scale="4.5" xChannelSelector="R" yChannelSelector="G" result="rough"/>'
+                + '<feColorMatrix in="n" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 -3.4 2.25" result="grain"/>'
+                + '<feComposite in="rough" in2="grain" operator="in"/>';
+            defs.appendChild(f);
+            p.setAttribute('filter', 'url(#' + id + ')');
+        } catch (e) { /* no filter: a plain stroke */ }
         return p;
     }
     // The note's box on the frame, from the layout (not from a transform that is mid-animation).

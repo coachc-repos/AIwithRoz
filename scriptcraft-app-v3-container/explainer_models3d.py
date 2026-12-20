@@ -448,6 +448,46 @@ def is_person(name: str) -> bool:
     return bool(who) or _person_head(look)
 
 
+# 👥 A group of people is people (user, 2026-12-19: "the Tesla team 3D object is weird - it should be a team of
+# people"). "a small group of three engineers in black work jackets" leads with "group", so it was asked for as
+# "a single object ... no people" and a black equipment cabinet came back. A group, team or crew of people, or a
+# counted lot of them ("three engineers"), is asked for as people standing together.
+_GROUP = re.compile(r"\b(?:group|team|crew|crowd|pair|couple|trio|row|line|panel|committee|board|bunch|band|squad|staff|"
+                    r"handful|gathering|audience|family)\s+of\s+(.+)$", re.I)
+_COUNTED = re.compile(r"^\s*(?:a |an |the )?(?:two|three|four|five|six|seven|eight|several|some|many|a few|\d+)\s+(.+)$", re.I)
+_PLURALS = {"men": "man", "women": "woman", "people": "person", "children": "child", "kids": "kid", "businessmen": "businessman",
+            "businesswomen": "businesswoman", "gentlemen": "gentleman", "ladies": "lady", "staff": "worker"}
+
+
+def is_group(name: str) -> bool:
+    """Does this model's name describe several people together (a team, a group, "three engineers")?"""
+    look = unlettered(person_parts(str(name or ""))[1])
+    if _NOT_PERSON.search(look):
+        return False
+    m = _GROUP.search(look) or _COUNTED.match(look)
+    if not m:
+        return False
+    head = _HEAD_END.split(m.group(1), 1)[0]
+    words = re.findall(r"[A-Za-z][A-Za-z-]*", head)
+    if not words:
+        return False
+    last = words[-1].lower()
+    one = _PLURALS.get(last) or (last[:-1] if last.endswith("s") else "")
+    return bool(one) and bool(_PERSON.fullmatch(one))
+
+
+def group_prompt(name: str) -> str:
+    """The reference picture of a group of people: all of them whole, upright, close together, from the front."""
+    who = unlettered(person_parts(name)[1])
+    return (f"A photorealistic full-body picture of {who}. Real-looking people standing close together side by side in "
+            "one tight row, shoulders almost touching, each upright and relaxed with the arms down at the sides and "
+            "the hands empty, all facing the viewer with calm, interested faces. Every person is whole in the frame "
+            "from the top of the head to the soles of the shoes, the group centred, seen straight from the front at "
+            "eye level, with space around them. True human proportions, natural skin, hair and fabric. A plain pure "
+            "white background, soft even studio light, no cast shadow. Only these people: no ground, no props, no "
+            "machine, nothing in the hands, no text, no logos, no watermark.")[:1400]
+
+
 def person_prompt(name: str) -> str:
     """The reference picture of a person: whole, upright, from the front, alone (as the audience's)."""
     return audience_prompt(unlettered(person_parts(name)[1]))
@@ -614,6 +654,8 @@ def real_things(text: str) -> list:
 def reference_prompt(name: str, context: str = "") -> str:
     if is_person(name):                     # (a person is never asked for as "one object, no people")
         return person_prompt(name)
+    if is_group(name):                      # 👥 (nor is a team of people)
+        return group_prompt(name)
     real = real_things(name)
     if real:
         colour = re.search(r"\b(white|black|red|blue|silver|grey|gray|gold|yellow|green)\b", name.lower())

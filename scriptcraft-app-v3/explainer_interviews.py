@@ -34,6 +34,7 @@ DEFAULT_PEOPLE = ["Elon Musk", "Dwarkesh Patel", "Dario Amodei", "Sam Altman", "
 TRUSTED_SHOWS = ["All-In Podcast", "All-In", "Dwarkesh Patel", "Dwarkesh Podcast", "Lex Fridman", "Lex Clips"]
 _FIRST_DEFAULTS = ["Elon Musk", "Dwarkesh Patel", "Dario Amodei", "Sam Altman"]                # before 2026-12-02
 DEFAULT_DAYS = 90
+WEEK_DAYS = 7               # "Last week": the default for a weekly episode (user, 2026-12-19)
 PER_PERSON = 3                  # videos read per person
 PER_SOURCE = 6                  # videos read per source channel (the topic's first, then its latest)
 TRANSCRIPT_PAUSE = 0.6          # seconds between new transcript requests (a burst gets the computer blocked)
@@ -719,7 +720,8 @@ def start_find(project_dir: Path, *, search: Callable, client, title: str, slide
         raise InterviewError("Name at least one person or source to search.")
     key = _begin(project_dir, "Working out what to search for…")
     days = max(7, min(365, int(days or DEFAULT_DAYS)))
-    source_days = max(30, min(1825, int(source_days or SOURCE_DAYS)))
+    # (🗓 "Last week", for the weekly episodes: the sources' own channels are searched over that week too)
+    source_days = days if days <= WEEK_DAYS else max(30, min(1825, int(source_days or SOURCE_DAYS)))
     topic = re.sub(r"\s+", " ", str(topic or "")).strip()[:120]
 
     def say(msg):

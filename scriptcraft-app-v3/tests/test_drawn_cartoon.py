@@ -217,4 +217,47 @@ for need in ("variant === 'post'", "variant === 'article'", "variant === 'blog'"
     assert need in _s3, need
 assert "_file_md5(" in _gui and "f.copies > 1" in tpl
 
+# ---- 🧑 the narration of a scene also decides its drawing: a real person it names, posts on X as post cards
+_cast = tn.cast("") + [tn.real_person("Elon Musk", "", k=0)]
+_old = {"slide": "s01", "shot": "wide", "who": "host, learner, kid", "take": "",
+        "draw": "On the desk the paper stack towers into a pile of blank slips. Host stands left; learner gasps; kid stares up.",
+        "act": "Blank slips keep fluttering down onto the pile."}
+_new = dict(_old, said="Elon posted two hundred ten times this week,")
+assert td.subjects(_old, _cast) == [] and not td.about_posts(_old)                 # (no narration: as before)
+assert [c["name"] for c in td.subjects(_new, _cast)] == ["Elon Musk"] and td.about_posts(_new)
+assert td.shot_key(_new, _cast) != td.shot_key(_old, _cast)
+_same = dict(_old, said="The car drives itself now.")                              # (nothing to add: loose names only)
+assert td.subjects(_same, _cast) == [] and not td.about_posts(_same)
+_pr = td.shot_prompt(_new, _cast, True)
+assert "caricature of the real Elon Musk" in _pr and "Elon Musk is the one this picture is about" in _pr
+assert "stack of post cards" in _pr and "pile of post cards" in _pr and "blank slips" not in _pr and td.POST_CARDS in _pr
+assert "Exactly 4 people are in this picture" in _pr and "the host: " in _pr, _pr[:600]
+assert "Elon" not in td.shot_prompt(_old, _cast, True)
+assert "Post cards keep fluttering" in td.act_prompt(_new) and "Blank slips" in td.act_prompt(_old)
+assert td.subjects(dict(_new, shot="insert"), _cast) == []                         # (a thing's close-up stays a thing)
+_xvs = (ROOT / "explainer_video.py").read_text()
+assert 'rec["said"] = said' in _xvs and "_draw.path_of(toon[\"dir\"], rec[\"key\"]).is_file()" in _xvs
+assert "Count the people" in td.CHECK_RULES
+# (a real person keeps a whole body: no stick legs; the names of the drawings and the cast sheet stay)
+_el = _cast[-1]
+assert "stick legs as everyone else" in td.person_line(_el) and "Never thin stick legs" in td.look_line(_el)
+assert "Never thin stick legs" in _pr and "stick legs as everyone else" not in _pr and "Never thin stick legs" in td.sheet_prompt(_cast)
+assert td.look_line(_cast[0]) == td.person_line(_cast[0]) and "stick legs" in td.CHECK_RULES
+# ---- 🔢 the count caption of a shot about posts sits on the pile (found in the finished drawing)
+assert td.cap_on(_new, {"data-at": "two hundred ten times"}) == td.ON_PILE
+assert td.cap_on(_new, {"data-at": "this week"}) == "" and td.cap_on(_old, {"data-at": "two hundred ten times"}) == ""
+assert td.cap_on(_old, {"data-on": "the red car"}) == "the red car"
+class _SpotClient:
+    class messages:
+        @staticmethod
+        def create(**kw):
+            class _B: text = '{"found": true, "x0": 0.2, "x1": 0.5, "y0": 0.1, "y1": 0.9}'
+            class _M: content = [_B()]
+            return _M()
+_j = io.BytesIO(); Image.new("RGB", (320, 180), "#445").save(_j, "JPEG")
+assert td.find_spot(_SpotClient, _j.getvalue(), td.ON_PILE) == {"x": 0.35, "y": 0.5, "w": 0.3, "h": 0.8}
+assert '(toon.get("spots") or {})' in _xvs and '"spots": dict(self.data.get("toon_spots") or {})' in _xvs
+assert ".toon-cap.on {" in (ROOT / "static/explainer/design.css").read_text() and "_xtd.find_spots(" in _gui
+assert "head.parentNode.insertBefore(go, head)" in tpl          # (the request bars: first in the Scenes tab)
+
 print("PASS  drawn cartoon: a shot list a scene, a Grok drawing a shot with one cast and one place look, the app's lettering; whole video or parts")

@@ -3711,9 +3711,17 @@
             return plain <= 1;
         } catch (e) { return false; }
     }
+    // What a device's screen shows. A screen about someone's posts on X (its words or the thing's caption say so)
+    // is X itself: the logo and the name ("Elon's posts" -> "x: Elon Musk").
+    function xScreen(o) {
+        var spec = String(o.screen || ''), what = spec + ' ' + String(o.label || '');
+        if (/^\s*(steps|checklist|logo|x)\s*:|^\s*<\s*\/\s*>|^\s*code\s*$/i.test(spec) || o.screen_paper) return spec;
+        if (!/\b(posts?|tweets?|posted)\b/i.test(what) && !/\bon x\b/i.test(what)) return spec;
+        return 'x: ' + (/\b(elon|musk)/i.test(what) ? 'Elon Musk' : '');
+    }
     function screenTex(spec, paper, aspect) {
         var W = 1024, H = Math.max(360, Math.min(2400, Math.round(W / Math.max(0.42, Math.min(2.6, aspect || 1.6)))));
-        var raw = String(spec || '').trim(), m = /^(steps|checklist|logo|title)\s*:\s*(.*)$/i.exec(raw);
+        var raw = String(spec || '').trim(), m = /^(steps|checklist|logo|title|x)\s*:\s*(.*)$/i.exec(raw);
         var mode = /^<\s*\/\s*>$|^code$/i.test(raw) ? 'code' : m ? m[1].toLowerCase() : 'title', rest = m ? m[2] : raw;
         var ink = paper ? '#1d2433' : '#e8edf7', soft = paper ? '#c9d1de' : '#33415c', accent = paper ? '#2f6fd6' : '#6cb2ff';
         var c = document.createElement('canvas');
@@ -3767,6 +3775,20 @@
                 }
                 fit(g, t, bx + sz * 1.5, cy + sz * 0.04, W * 0.9 - bx - sz * 1.5, sz * 0.78, 600, ink, 'left');
             });
+        } else if (mode === 'x') {
+            // 𝕏 A person's posts on X (user, 2026-12-19: "for any Elon Posts graphic phone -- show X logo with Elon
+            // Musk as the graphic"): X's black screen, the X logo large, the name under it. "x: Elon Musk".
+            g.fillStyle = '#000000'; g.fillRect(0, 0, W, H);
+            var xs = Math.min(W * 0.46, H * 0.34), xy = H * (rest ? 0.36 : 0.5) - xs / 2;
+            g.save();
+            g.translate(W / 2 - xs / 2, xy); g.scale(xs / 24, xs / 24);
+            g.fillStyle = '#f2f5f8';
+            g.fill(new Path2D('M18.901 1.153h3.68l-8.04 9.19L24 22.846h-7.406l-5.8-7.584-6.638 7.584H.474l8.6-9.83L0 1.154h7.594l5.243 6.932ZM17.61 20.644h2.039L6.486 3.24H4.298Z'));
+            g.restore();
+            if (rest) {
+                fit(g, rest, W / 2, xy + xs + H * 0.1, W * 0.84, H * 0.1, 800, '#f2f5f8');
+                g.fillStyle = '#2f3336'; g.fillRect(W * 0.2, xy + xs + H * 0.19, W * 0.6, Math.max(4, H * 0.006));
+            }
         } else if (mode === 'logo') {
             var src = logoSource(rest.trim().toLowerCase());
             fit(g, '</>', W / 2, bar + (H - bar) * 0.5, W * 0.5, H * 0.34, 800, accent);        // until the logo is in (or when there is none)
@@ -3833,7 +3855,7 @@
         try {
             var paper = !!o.screen_paper, face = modelFace(body, key, paper);
             if (!face) return;
-            var m = new T.Mesh(new T.PlaneGeometry(face.w, face.h), new T.MeshBasicMaterial({ map: o.screen === 'picture' ? screenPicTex(o.screen_src, face.w / face.h) : screenTex(o.screen, paper, face.w / face.h), toneMapped: false, transparent: !paper,
+            var m = new T.Mesh(new T.PlaneGeometry(face.w, face.h), new T.MeshBasicMaterial({ map: o.screen === 'picture' ? screenPicTex(o.screen_src, face.w / face.h) : screenTex(xScreen(o), paper, face.w / face.h), toneMapped: false, transparent: !paper,
                 polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -24 }));      // (drawn over the screen's own bumps)
             m.renderOrder = 3;
             m.position.copy(face.at);
@@ -4453,6 +4475,22 @@
                 : /\b(tweets?|posts?|posted|reposts?|thread)\b|@\w/i.test(what) ? 'post'
                 : /\b(press|times|journal|reuters|bloomberg|verge|wired|guardian|herald|tribune|gazette)\b/i.test(what) ? 'article' : 'doc';
             if (variant !== 'doc') charty = false;
+            // 📸 The post's real screenshot (explainer_postshots: user, 2026-12-19, "be the full actual screenshot of
+            // the post if you can get it"): the page is that picture, its own shape, on a dark card.
+            if (o.shot) {
+                var sa = clamp(+o.shot_aspect || 0.8, 0.45, 1.9), SH = sa >= 1 ? 1.9 : 2.5, SW = SH * sa;
+                if (SW > 2.9) { SW = 2.9; SH = SW / sa; }
+                var sp = new T.Group();
+                sp.position.set(0, SH / 2 + 0.05, 0);
+                sp.rotation.x = -0.13;
+                box(SW + 0.05, SH + 0.05, 0.016, 0x000000, 0, 0, 0, sp);
+                var st = picTex(o.shot);
+                st.anisotropy = 8;
+                plate(SW, SH, st, 0, 0, 0.0095, sp);
+                g.add(sp);
+                box(0.8, 0.06, 0.34, 0x5b6578, 0, 0.03, -0.12, g);
+                return { g: g };
+            }
             var page = new T.Group();
             page.position.set(0, H / 2 + 0.05, 0);
             page.rotation.x = -0.13;
@@ -4490,8 +4528,13 @@
                     gx.strokeStyle = '#ffffff'; gx.lineWidth = 6; gx.lineCap = 'round'; gx.lineJoin = 'round';
                     gx.beginPath(); gx.moveTo(nx - 10, 113); gx.lineTo(nx - 3, 121); gx.lineTo(nx + 11, 104); gx.stroke();
                     greyBar(M + 152, 158, 250, 22, '#536373');
-                    gx.strokeStyle = '#f2f5f8'; gx.lineWidth = 11; gx.lineCap = 'butt';           // the X mark
-                    gx.beginPath(); gx.moveTo(CW - M - 70, 92); gx.lineTo(CW - M - 8, 168); gx.moveTo(CW - M - 8, 92); gx.lineTo(CW - M - 70, 168); gx.stroke();
+                    // The X logo itself (user, 2026-12-19: "this needs to use the actual X logo"): its real outline,
+                    // not two crossed strokes.
+                    gx.save();
+                    gx.translate(CW - M - 92, 88); gx.scale(84 / 24, 84 / 24);
+                    gx.fillStyle = '#f2f5f8';
+                    gx.fill(new Path2D('M18.901 1.153h3.68l-8.04 9.19L24 22.846h-7.406l-5.8-7.584-6.638 7.584H.474l8.6-9.83L0 1.154h7.594l5.243 6.932ZM17.61 20.644h2.039L6.486 3.24H4.298Z'));
+                    gx.restore();
                     y = 262;
                     if (mark) {
                         greyBar(M, y, (CW - 2 * M) * 0.9, 20, '#3a4856'); y += 52;
@@ -5138,12 +5181,14 @@
                 for (var k = 0; k < n; k++) {
                     var y = 1.0 + (k - (n - 1) / 2) * 0.4;
                     var m = addMesh(new T.SphereGeometry(0.1, 18, 12),
-                                    new T.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: 0.55, roughness: 0.4 }), x, y, 0, g);
+                                    // (grey balls, the lines in the thing's colour; user, 2026-12-19: "make the balls in
+                                    // the AI 3D model grey not white": lit in its own colour a ball washed out to white)
+                                    new T.MeshStandardMaterial({ color: srgb(0x4f5967), roughness: 0.55, metalness: 0.05 }), x, y, 0, g);
                     col.push(m.position.clone());
                 }
                 nodes.push(col);
             });
-            var lineMat = new T.LineBasicMaterial({ color: c, transparent: true, opacity: 0.45 });
+            var lineMat = new T.LineBasicMaterial({ color: c, transparent: true, opacity: 0.7 });
             for (var li = 0; li + 1 < nodes.length; li++) nodes[li].forEach(function (a) {
                 nodes[li + 1].forEach(function (b) {
                     g.add(new T.Line(new T.BufferGeometry().setFromPoints([a, b]), lineMat));

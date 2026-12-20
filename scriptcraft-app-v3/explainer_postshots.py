@@ -1,0 +1,258 @@
+"""📸 The real post, wherever a post is shown.
+
+The user, 2026-12-19, with a screenshot of one of Elon's posts in X's dark look: "I want any representation of
+the posts to look like this graphically and be the full actual screenshot of the post if you can get it."
+
+A script links its posts on X. For each one, and for the post it replied to or quoted, the app keeps a real
+screenshot (X's public embed page, the same picture the Articles tab makes; a drawn dark card when X shows
+none). Then every stand-in for a post shows that picture:
+
+  - a 3D page that is a post (the "sheet" of a 3D scene) carries the screenshot in place of the drawn card;
+  - a placeholder post card on a slide (.skeleton.xpost) is the screenshot.
+
+No paid call. It needs Chrome (the cloud app has none: the drawn stand-ins stay there). Which screenshot
+belongs where is read from the words: the narration of the scene, the words on the card or the sheet, and the
+narration that follows the post's link in the script.
+"""
+from __future__ import annotations
+
+import base64
+import io
+import re
+from pathlib import Path
+from typing import Callable, Optional
+
+DIR = "posts"
+KEY = "post_shots"
+MAX_POSTS = 16              # posts of the script that are looked at
+MAX_SHOTS = 28              # screenshots kept for one video
+CARD_W = 760                # a slide card's picture, in pixels
+CARD_TOP = 400              # ... and how much of the post's height it shows (its head: the card stays small)
+SHEET_W = 1000              # a 3D page's picture
+NOTE_WORDS = 34             # narration words after a post's link that say what the post is about
+
+_STOP = frozenset("the a an and or but of in on at to for from by with as is are was were be been it its this that "
+                  "these those he she they we you i his her their our your not no so if then than there here what "
+                  "when which who how why will would can could should has have had do does did just also more most "
+                  "very into about over after before said says say post posts posted tweet reply replied".split())
+_OTHER_RE = re.compile(r"\b(?:asks?|asked|wrote|writes|quoted|quotes|buyer|owner|user|driver|customer|fan|follower|"
+                       r"someone|somebody|account|replied to|answered|answers|in reply)\b", re.I)
+_OWN_RE = re.compile(r"\b(?:elon|musk)(?:'s|’s)?\s+(?:own\s+)?(?:post|tweet|reply|answer)\b|\bhis (?:post|reply|answer)\b", re.I)
+
+
+def _keys(text: str) -> set:
+    return {w for w in re.findall(r"[a-z0-9]+", str(text or "").lower()) if len(w) > 2 and w not in _STOP}
+
+
+def shots(project) -> dict:
+    """{status id: {file, w, h, name, handle, text, how: own|reply|quote, of, note}} with a picture on disk."""
+    out = {}
+    for sid, rec in (project.data.get(KEY) or {}).items():
+        if isinstance(rec, dict) and rec.get("file") and (Path(project.dir) / rec["file"]).is_file():
+            out[str(sid)] = rec
+    return out
+
+
+def stamp(project) -> list:
+    """What the page depends on (the compile's cache key)."""
+    return sorted((sid, rec.get("file"), rec.get("h")) for sid, rec in shots(project).items())
+
+
+def capture(project, *, cancel=None, status: Callable = lambda *a, **k: None, log: Callable = lambda *a, **k: None,
+            reader: Optional[Callable] = None, capturer: Optional[Callable] = None) -> dict:
+    """Keep a screenshot of every post the script links and of the post each one answers or quotes.
+    `reader(ids) -> {id: embed page}` and `capturer(url, dest) -> {ok, post, width, height}` are for tests.
+    Returns {"posts", "made", "have"}."""
+    import explainer_articles as xa
+    import explainer_postvideos as xpv
+    script = project.read("script.txt") or ""
+    posts = xpv.script_posts(script)[:MAX_POSTS]
+    store = dict(shots(project))
+    if not posts:
+        return {"posts": 0, "made": 0, "have": len(store)}
+    try:
+        pages = (reader or xpv.read_embeds)([p["id"] for p in posts])
+    except Exception as e:  # noqa: BLE001 - the posts themselves are still pictured
+        log(f"📸 The posts' pages were not read ({str(e)[:120]}): only the linked posts are pictured")
+        pages = {}
+    want = []
+    for p in posts:
+        note = xpv.near_words(script, p["pos"], NOTE_WORDS)
+        want.append({"id": p["id"], "url": p["url"], "how": "own", "of": "", "note": note})
+        for r in (xpv.parse_embed(p["id"], pages.get(p["id"])) or {}).get("refs") or []:
+            if r.get("id") and r.get("url"):
+                want.append({"id": str(r["id"]), "url": r["url"], "how": r.get("how") or "reply", "of": p["id"], "note": note})
+    # (a post the Articles tab holds already is that same picture: no second screenshot)
+    held = {}
+    for item in xa._items(project):
+        pid = str((item.get("post") or {}).get("id") or "")
+        path = Path(project.dir) / "articles" / Path(item.get("file") or "").name
+        if item.get("source") == "x" and pid and path.is_file():
+            held[pid] = (item, path)
+    made, seen = 0, set()
+    for k, w in enumerate(want):
+        if cancel is not None and cancel.is_set():
+            break
+        sid = w["id"]
+        if sid in seen or len(store) >= MAX_SHOTS and sid not in store:
+            continue
+        seen.add(sid)
+        if sid in store:
+            store[sid] = {**store[sid], "how": store[sid].get("how") or w["how"], "of": store[sid].get("of") or w["of"],
+                          "note": w["note"] or store[sid].get("note") or ""}
+            continue
+        status(message=f"📸 The post's screenshot ({k + 1} of {len(want)})…", progress=0.1 + 0.85 * k / max(1, len(want)))
+        if sid in held:
+            item, path = held[sid]
+            post = item.get("post") or {}
+            store[sid] = {"file": f"articles/{path.name}", "w": int(item.get("width") or 0), "h": int(item.get("height") or 0),
+                          "name": post.get("name") or "", "handle": post.get("handle") or "",
+                          "text": item.get("key_phrase") or "", **{x: w[x] for x in ("how", "of", "note")}}
+            continue
+        dest = Path(project.dir) / DIR / f"{sid}.png"
+        try:
+            got = (capturer or xa._capture_status)(w["url"], dest)
+        except Exception as e:  # noqa: BLE001 - one post that cannot be had leaves the others
+            got = {"ok": False, "error": str(e)[:160]}
+        if not got.get("ok") or not dest.is_file():
+            log(f"📸 No picture of {w['url']}: {got.get('error') or 'not captured'}")
+            continue
+        post = got.get("post") or {}
+        store[sid] = {"file": f"{DIR}/{dest.name}", "w": int(got.get("width") or 0), "h": int(got.get("height") or 0),
+                      "name": post.get("name") or "", "handle": post.get("handle") or "",
+                      "text": " ".join(str(post.get("text") or got.get("text") or "").split())[:600],
+                      "shot": got.get("shot") or "card", **{x: w[x] for x in ("how", "of", "note")}}
+        made += 1
+    with project.lock:
+        project.data[KEY] = store
+    project.save()
+    return {"posts": len(posts), "made": made, "have": len(store)}
+
+
+def pick(store: dict, said: str, shown: str = "") -> Optional[str]:
+    """The post a stand-in shows. `said`: the narration of its scene; `shown`: the words on or beside the stand-in
+    (a card's caption, a sheet's title and marked line). First the post the words are about (its own words, its
+    author, the narration after its link), then, of that post and the one it answers, whose it is: the other
+    person's when the words speak of someone asking or being quoted, Elon's own otherwise."""
+    if not store:
+        return None
+    want, near = _keys(said), _keys(shown)
+    best, score = None, 0.0
+    for sid, rec in store.items():
+        own = _keys(rec.get("text")) | _keys(rec.get("name")) | _keys(rec.get("handle"))
+        note = _keys(rec.get("note"))
+        s = 2.0 * len(near & own) + 1.0 * len(want & own) + 1.5 * len(near & note) + 1.0 * len(want & note)
+        if s > score:
+            best, score = sid, s
+    if best is None or score < 3.0:
+        return None
+    root = store[best].get("of") or best
+    family = [sid for sid, rec in store.items() if sid == root or rec.get("of") == root]
+    others = [sid for sid in family if sid != root]
+    text = f"{shown} "
+    if _OWN_RE.search(text) or not others:
+        return root if root in store else best
+    if _OTHER_RE.search(text):
+        return max(others, key=lambda sid: len((near | want) & _keys(store[sid].get("text"))))
+    return best
+
+
+_URI_CACHE: dict = {}
+
+
+def uri(project, sid: str, width: int = CARD_W, top: int = 0) -> str:
+    """A JPEG data URI of the screenshot, `width` wide. `top`: only its first `top` pixels of height, at that
+    width (a card shows the head of a long post); 0 = whole."""
+    rec = shots(project).get(str(sid))
+    if not rec:
+        return ""
+    path = Path(project.dir) / rec["file"]
+    key = (str(path), path.stat().st_mtime_ns, width, top)
+    if key in _URI_CACHE:
+        return _URI_CACHE[key]
+    from PIL import Image
+    im = Image.open(path).convert("RGB")
+    if im.width != width:
+        im = im.resize((width, max(2, round(im.height * width / im.width))), Image.LANCZOS)
+    if top and im.height > top:
+        im = im.crop((0, 0, im.width, top))
+    buf = io.BytesIO()
+    im.save(buf, "JPEG", quality=88)
+    out = "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
+    if len(_URI_CACHE) > 80:
+        _URI_CACHE.clear()
+    _URI_CACHE[key] = out
+    return out
+
+
+def _size(project, sid: str, width: int, top: int = 0) -> tuple:
+    rec = shots(project)[str(sid)]
+    w, h = max(1, int(rec.get("w") or 1)), max(1, int(rec.get("h") or 1))
+    hh = round(h * width / w)
+    return width, min(hh, top) if top else hh
+
+
+_SEC_RE = re.compile(r'(<section\b[^>]*\bid="([^"]+)"[^>]*>)(.*?)(</section>)', re.S)
+_SKEL_RE = re.compile(r'<div class="([^"]*\bskeleton\b[^"]*\bxpost\b[^"]*)"([^>]*)>((?:\s*<div class="sk-[^"]*"[^>]*>\s*</div>)*\s*)</div>')
+_TAG_RE = re.compile(r"<[^>]+>")
+
+
+def dress(html: str, project, said: dict) -> str:
+    """The page with every placeholder post card on a slide (.skeleton.xpost) showing its post's screenshot.
+    `said`: {slide id: the narration during it}."""
+    store = shots(project)
+    if not store or "xpost" not in (html or ""):
+        return html
+
+    def section(m):
+        sid, body = m.group(2), m.group(3)
+        if "xpost" not in body:
+            return m.group(0)
+        told = str((said or {}).get(sid) or "")
+
+        def card(k):
+            # (the words beside the placeholder: the rest of its card, and the words that bring the card in)
+            before = body[max(0, k.start() - 260):k.start()]
+            after = _TAG_RE.sub(" ", body[k.end():k.end() + 220].split("</div>", 1)[0])
+            at = " ".join(re.findall(r'data-at="([^"]*)"', before)[-1:])
+            got = pick(store, told, f"{at} {after}")
+            if not got:
+                return k.group(0)
+            w, h = _size(project, got, CARD_W, CARD_TOP)
+            style = (f'background-image:url({uri(project, got, CARD_W, CARD_TOP)}); aspect-ratio:{w} / {h};')
+            attrs = k.group(2)
+            if 'style="' in attrs:
+                attrs = attrs.replace('style="', f'style="{style} ', 1)
+            else:
+                attrs += f' style="{style}"'
+            return f'<div class="{k.group(1)} shot" data-post="{got}"{attrs}></div>'
+
+        return m.group(1) + _SKEL_RE.sub(card, body) + m.group(4)
+
+    return _SEC_RE.sub(section, html)
+
+
+_SHEET_POST_RE = re.compile(r"\b(?:tweets?|posts?|posted|reposts?|thread)\b|@\w", re.I)
+
+
+def dress_scenes(scenes: list, project, said: dict) -> list:
+    """The 3D scenes with every page that is a post (a "sheet" whose title says post) carrying its screenshot:
+    the object gets `shot` (a data URI) and `shot_aspect`. `said`: {slide id: the narration during it}."""
+    store = shots(project)
+    if not store or not scenes:
+        return scenes
+
+    def walk(node, told):
+        if isinstance(node, list):
+            return [walk(x, told) for x in node]
+        if not isinstance(node, dict):
+            return node
+        if node.get("kind") == "sheet" and _SHEET_POST_RE.search(f'{node.get("text") or ""} {node.get("label") or ""}'):
+            got = pick(store, told, f'{node.get("text") or ""} {node.get("label") or ""}')
+            if got:
+                w, h = _size(project, got, SHEET_W, 1500)
+                return {**node, "shot": uri(project, got, SHEET_W, 1500), "shot_aspect": round(w / h, 4)}
+            return node
+        return {k: walk(v, told) for k, v in node.items()}
+
+    return [walk(sc, str((said or {}).get((sc or {}).get("id")) or "")) for sc in scenes]

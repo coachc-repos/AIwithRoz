@@ -76,7 +76,7 @@
     var MOVES = CFG.moves !== false;
     var TR_IN = 0.85, TR_OUT = 0.5, STG = 0.075;
     var CAM = 1.6;         // camera move
-    var DEF = { slap: 0.5, chalk: 1.3, rise: 0.6, words: 0.5, left: 0.6, right: 0.6, up: 0.6, down: 0.6, pop: 0.55, stamp: 0.35,
+    var DEF = { slap: 0.5, chalk: 0.8, rise: 0.6, words: 0.5, left: 0.6, right: 0.6, up: 0.6, down: 0.6, pop: 0.55, stamp: 0.35,
                 fade: 0.5, wipe: 0.8, 'wipe-up': 0.8, draw: 1.2, count: 1.2, zoom: 0, ring: 0.9, type: 0,
                 press: 0.32, glide: 0.7, shift: 0.8 };
     // A prompt typed into a chat window (data-anim="type", user 2026-11-28): letters

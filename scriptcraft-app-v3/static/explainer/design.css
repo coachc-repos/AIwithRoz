@@ -184,6 +184,19 @@ body.mode-preview .pic-spot:not(.has-pic)::after { content: "Picture spot \00b7 
 .sk-bar { height: 18px; border-radius: 9px; background: var(--line); }
 .sk-line { height: 12px; border-radius: 6px; background: #222b3b; }
 .sk-avatar { width: 56px; height: 56px; border-radius: 50%; background: var(--line); flex: 0 0 auto; }
+/* 🐦 A post on X on a slide (user, 2026-12-19: "it needs to look like the actual post with X logo, etc."): the
+   placeholder card as a dark post card with the X logo, a name and a handle bar beside the profile picture, and
+   the row of reply / repost / like / views. Its words stay bars: no post text is made up. */
+body .skeleton.xpost { position: relative; background: #10161d; border: 2px solid #2b3743; border-bottom-width: 2px; border-radius: 26px; padding: 26px 28px 18px; gap: 14px; }
+.skeleton.xpost::before { content: ""; position: absolute; right: 26px; top: 26px; width: 44px; height: 44px; background: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Cpath%20fill%3D%22%23f2f5f8%22%20d%3D%22M18.901%201.153h3.68l-8.04%209.19L24%2022.846h-7.406l-5.8-7.584-6.638%207.584H.474l8.6-9.83L0%201.154h7.594l5.243%206.932ZM17.61%2020.644h2.039L6.486%203.24H4.298Z%22/%3E%3C/svg%3E") center / contain no-repeat; }
+.skeleton.xpost::after { content: ""; display: block; height: 30px; margin-top: 6px; padding-top: 14px; border-top: 2px solid #2b3743; background: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20360%2030%22%20fill%3D%22none%22%20stroke-width%3D%222.4%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20stroke%3D%22%238b98a5%22%20d%3D%22M6%205h18a4%204%200%200%201%204%204v8a4%204%200%200%201-4%204H14l-6%205v-5H6a4%204%200%200%201-4-4V9a4%204%200%200%201%204-4z%22/%3E%3Cpath%20stroke%3D%22%2300ba7c%22%20d%3D%22M100%2019V9h16m-5-5%205%205-5%205M126%2011v10h-16m5%205-5-5%205-5%22/%3E%3Cpath%20fill%3D%22%23f91880%22%20stroke%3D%22none%22%20d%3D%22M206%2026s-11-6.5-11-14a6%206%200%200%201%2011-3.4A6%206%200%200%201%20217%2012c0%207.500-11%2014-11%2014z%22/%3E%3Cpath%20stroke%3D%22%238b98a5%22%20stroke-width%3D%223.4%22%20d%3D%22M292%2025V15m8%2010V5m8%2020V11%22/%3E%3C/svg%3E") left bottom / auto 30px no-repeat; }
+/* 📸 ... and the post's real screenshot when the app has it (explainer_postshots): the picture is the card */
+body .skeleton.xpost.shot { padding: 0; border: 2px solid #2b3743; border-radius: 22px; background-color: #000; background-size: cover; background-position: top center; background-repeat: no-repeat; width: 100%; overflow: hidden; }
+.skeleton.xpost.shot::before, .skeleton.xpost.shot::after { content: none; }
+.skeleton.xpost .sk-avatar { position: relative; background: #3d4f63; margin-bottom: 6px; }
+.skeleton.xpost .sk-avatar::after { content: ""; position: absolute; left: 72px; top: 8px; width: 170px; height: 15px; border-radius: 8px; background: #e7ecf1; box-shadow: -40px 27px 0 -2px #536373; }
+.skeleton.xpost .sk-bar { background: #3a4856; height: 14px; }
+.skeleton.xpost .sk-line { background: #3a4856; height: 14px; border-radius: 7px; width: 78%; }
 .logo { display: block; height: 96px; width: auto; max-width: 100%; object-fit: contain; }
 .logo-row { display: flex; align-items: center; justify-content: center; gap: 64px; flex-wrap: wrap; }
 .bar { width: 90px; background: var(--gold); border-radius: 10px 10px 0 0; }
@@ -348,6 +361,8 @@ body.toon-paused .toon-shot .toon-dbg { display: block; }
     font-style: italic; line-height: 1.1; z-index: 20; -webkit-text-stroke: 10px #070b16; paint-order: stroke fill; text-shadow: 5px 7px 0 rgba(7, 11, 22, 0.55); }
 .toon-cap.small { font-size: 44px; -webkit-text-stroke-width: 8px; }
 .toon-cap.gold { color: var(--gold); }
+/* 🔢 a caption on a thing of the drawing (the post count on the pile): its middle on the thing's middle, larger */
+.toon-cap.on { translate: -50% -50%; font-size: 132px; -webkit-text-stroke-width: 16px; white-space: nowrap; text-align: center; }
 .toon-shot .toon-bubble { font-size: 50px; max-width: 760px; padding: 20px 36px; border-width: 5px; border-radius: 40px; }
 .toon-shot .toon-bubble::after { border-right-width: 5px; border-bottom-width: 5px; }
 section.toon-drawn-full > .scene { display: none; }
@@ -407,7 +422,7 @@ body.mode-preview .style-board .cut.footage::after { content: "Footage \00b7 " a
 .chalk.gold { color: var(--gold); }
 .chalk-ring { position: absolute; z-index: 3; }
 svg.chalk-ink { position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; z-index: 3; }
-svg.chalk-ink path { fill: none; stroke: #f4f5f7; stroke-width: 7; stroke-linecap: round; stroke-linejoin: round; visibility: hidden; }
+svg.chalk-ink path { fill: none; stroke: #f4f5f7; stroke-width: 8; stroke-linecap: round; stroke-linejoin: round; visibility: hidden; }
 .chalk.gold ~ svg.chalk-ink path { stroke: #f4f5f7; }
 /* A person in their surroundings: the photo fills the frame, black and white with print dots, the person in colour. */
 .photo-spot.env { position: absolute; inset: 0; border: 0; border-radius: 0; box-shadow: none; background: #0c1322; overflow: hidden; z-index: 0; }

@@ -1,0 +1,94 @@
+"""📸 The real post wherever a post is shown; chalk, captions, glass, groups of people, Tesla screens (2026-12-19)."""
+import io, json, os, re, sys, tempfile
+from pathlib import Path
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+tmp = Path(tempfile.mkdtemp())
+os.environ["SCRIPTCRAFT_SETTINGS_FILE"] = str(tmp / "settings.json")
+(tmp / "settings.json").write_text(json.dumps({"output_dir": str(tmp / "out")}))
+os.environ["SCRIPT_ARTIFACTS_BLOB_CONTAINER"] = ""
+os.environ["SCRIPTCRAFT_CHANNEL_DIR"] = str(tmp / "channel")
+import threading
+from PIL import Image
+import explainer_postshots as ps, explainer_models3d as m3, explainer_toondraw as td, explainer_interviews as xi
+
+
+class P:                                            # a project: a folder, data, a script
+    def __init__(self, root, script):
+        self.dir, self.data, self.lock, self._script = root, {}, threading.RLock(), script
+        root.mkdir(parents=True, exist_ok=True)
+    def read(self, name): return self._script if name == "script.txt" else ""
+    def save(self): pass
+
+
+script = ("[POST: https://x.com/elonmusk/status/11111]\nThe rest of his week leaned on one vote in Europe and that vote went his way.\n\n"
+          "[POST: https://x.com/elonmusk/status/22222]\nCan a driver in the United Kingdom switch it on too? Not yet, he said.\n")
+proj = P(tmp / "proj", script)
+pages = {"11111": {"text": "Elon Musk\n@elonmusk\n·\nFollow\nThank you to the European Union", "links": []},
+         "22222": {"text": "x", "links": []}}
+import explainer_postvideos as xpv
+_real_parse = xpv.parse_embed
+xpv.parse_embed = lambda sid, page: {"text": "", "refs": ([{"id": "33333", "handle": "buyer", "url": "https://x.com/buyer/status/33333", "how": "reply"}] if sid == "22222" else [])}
+posts = {"11111": ("Elon Musk", "Thank you to the European Union member countries who voted overwhelmingly to approve Tesla supervised FSD in Europe"),
+         "22222": ("Elon Musk", "Probably approved in the UK by then"),
+         "33333": ("Peter Buyer", "My car is due to be delivered late February or early March. Hoping for FSD in the UK")}
+def capturer(url, dest):
+    sid = url.rsplit("/", 1)[-1]
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    Image.new("RGB", (1200, 900 if sid != "11111" else 1300), "#15202b").save(dest, "PNG")
+    return {"ok": True, "post": {"name": posts[sid][0], "handle": "h" + sid, "text": posts[sid][1]}, "width": 1200,
+            "height": 900 if sid != "11111" else 1300, "shot": "embed"}
+got = ps.capture(proj, reader=lambda ids: pages, capturer=capturer)
+xpv.parse_embed = _real_parse
+assert got == {"posts": 2, "made": 3, "have": 3}, got
+st = ps.shots(proj)
+assert st["33333"]["how"] == "reply" and st["33333"]["of"] == "22222" and "United Kingdom" in st["33333"]["note"]
+assert ps.capture(proj, reader=lambda ids: pages, capturer=lambda *a: 1 / 0)["made"] == 0          # (kept: no second shot)
+# which post a stand-in shows: the words say whose
+told = "Can a driver in the United Kingdom switch it on too? Not yet. That same day a buyer in Britain asked him."
+assert ps.pick(st, told, "a buyer in Britain Buyer in Britain asks") == "33333"
+assert ps.pick(st, told, "Elon's post | Probably approved in the UK") == "22222"
+assert ps.pick(st, "", "Elon's post | voted overwhelmingly to approve Tesla supervised FSD in Europe") == "11111"
+assert ps.pick(st, "Bananas are yellow.", "A fruit card") is None
+# a placeholder post card on a slide becomes the screenshot; one with no post stays
+html = ('<section id="s16" data-kind="slide"><div class="card" data-at="a buyer in Britain"><div class="skeleton xpost" style="margin-top:18px">'
+        '<div class="sk-avatar"></div><div class="sk-line"></div></div><div class="body">Buyer in Britain asks</div></div></section>'
+        '<section id="s17" data-kind="slide"><div class="skeleton xpost"><div class="sk-avatar"></div></div><div class="body">Fruit</div></section>')
+out = ps.dress(html, proj, {"s16": told, "s17": "Bananas are yellow."})
+assert 'class="skeleton xpost shot" data-post="33333"' in out and "background-image:url(data:image/jpeg;base64," in out and "aspect-ratio:760 / 400" in out
+assert out.count("sk-avatar") == 1 and 'style="background-image' in out and "margin-top:18px" in out
+assert ps.dress(html, P(tmp / "none", ""), {}) == html
+# a 3D page that is a post carries the screenshot
+sc = ps.dress_scenes([{"id": "s20", "spec": {"objects": [{"kind": "sheet", "text": "Elon's post | voted overwhelmingly to approve Tesla supervised FSD in Europe", "label": "Elon's post"},
+                                                          {"kind": "sheet", "text": "Supporting analyses | the evidence", "label": ""}]}}], proj, {})
+ob = sc[0]["spec"]["objects"]
+assert ob[0]["shot"].startswith("data:image/jpeg") and abs(ob[0]["shot_aspect"] - 1200 / 1300) < 0.01 and "shot" not in ob[1]
+xvs = (ROOT / "explainer_video.py").read_text(); s3 = (ROOT / "static/explainer/scene3d.js").read_text()
+css = (ROOT / "static/explainer/design.css").read_text(); gui = (ROOT / "web_gui.py").read_text()
+assert "_pshots.dress(out[\"html\"]" in xvs and "_pshots.dress_scenes(" in xvs and '"said": said_by' in xvs and "if (o.shot) {" in s3
+assert "_xps.capture(proj" in gui and ".skeleton.xpost.shot" in css and "_X_POST_SAID_RE" in xvs
+# the real X logo (its outline), on the 3D post card and the slide post card
+assert "M18.901 1.153h3.68" in s3 and "M18.901%201.153h3.68" in css and "gx.moveTo(CW - M - 70, 92)" not in s3
+# 👥 a group of people is asked for as people, never as "one object, no people"
+for name, grp in (("a small group of three engineers in black work jackets", True), ("a team of Tesla engineers", True),
+                  ("three regulators at a desk", True), ("a stack of three boxes", False), ("a row of parked cars", False),
+                  ("two robots", False), ("a software engineer in a green sweater", False)):
+    assert m3.is_group(name) is grp, name
+rp = m3.reference_prompt("a small group of three engineers in black work jackets")
+assert "people standing close together" in rp and "Only this one object" not in rp
+# 🚗 inside a Tesla the main screen shows the self-driving view
+cast = []
+inside = {"shot": "wide", "draw": "Inside the Tesla Model Y, the kid in the back seat looks at the dashboard.", "who": ""}
+assert td.TESLA_SCREEN in td.shot_prompt(inside, cast, False) and td.TESLA_SCREEN not in td.shot_prompt({**inside, "draw": "A Tesla Model Y parked on a street."}, cast, False)
+# ✏️ chalk: faster, rough and grainy; 3D captions with no frame; glassier corner graphics; request bars on top
+ed = (ROOT / "static/explainer/edit.js").read_text(); rt = (ROOT / "static/explainer/runtime.js").read_text()
+sty = (ROOT / "explainer_styles.py").read_text(); tpl = (ROOT / "templates/index.html").read_text()
+assert "chalk: 0.8," in rt and "feTurbulence" in ed and "feDisplacementMap" in ed and "chalk-grain-" in ed
+assert "#s3d-labels .s3d-pill { position: absolute; left: 0; top: 0; padding: 4px 8px; background: none; border: 0;" in sty
+assert "background: #f7f3ea; border: 2px solid #d3c9b5" not in sty and "blur(22px) saturate(1.8) brightness(0.74)" in sty
+# 𝕏 a phone about Elon's posts shows the X logo and his name; the AI model's balls are grey
+assert "function xScreen(o)" in s3 and "mode === 'x'" in s3 and "'x: ' + (/\\b(elon|musk)/i.test(what) ? 'Elon Musk' : '')" in s3
+assert "color: srgb(0x4f5967), roughness: 0.55" in s3
+# 🗓 Clips: "Last week", the default for a weekly episode
+assert "[7, 'Last week']" in tpl and xi.WEEK_DAYS == 7 and "_xi.WEEK_DAYS if _elon_weekly.wants_weekly(" in gui
+print("PASS  the real post wherever a post is shown (screenshots of the linked and answered posts on slide cards and 3D pages), the X logo, people groups, Tesla screens, chalk, frameless 3D captions, glass graphics, Last week")

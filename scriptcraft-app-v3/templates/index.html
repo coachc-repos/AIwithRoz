@@ -17558,7 +17558,7 @@ Thank you for watching!`;
                 + '<div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;"><span style="color:#94a3b8;">🧑 People</span>'
                 + '<input id="xvIvPeople" class="xv-input" style="flex:1; min-width:240px;" value="' + _xvEsc(people) + '" placeholder="Elon Musk, Dwarkesh Patel, Dario Amodei, Sam Altman, Lex Fridman"' + (running ? ' disabled' : '') + '>'
                 + '<select id="xvIvDays" class="xv-input" style="width:auto;"' + (running ? ' disabled' : '') + '>'
-                + [[30, 'Last month'], [90, 'Last 3 months'], [180, 'Last 6 months'], [365, 'Last year']].map(o => '<option value="' + o[0] + '"' + (String(o[0]) === days ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select>'
+                + [[7, 'Last week'], [30, 'Last month'], [90, 'Last 3 months'], [180, 'Last 6 months'], [365, 'Last year']].map(o => '<option value="' + o[0] + '"' + (String(o[0]) === days ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select>'
                 + '</div><div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin-top:6px;">'
                 + '<span style="color:#94a3b8;">📺 Sources</span><input id="xvIvSources" class="xv-input" style="flex:1; min-width:240px;" value="' + _xvEsc(sources)
                 + '" title="YouTube channels of the sources the script cites: a channel link (https://www.youtube.com/@ArtificialAnalysisAI), an @handle, or a name. Their own videos on the topic are searched (the last year)." placeholder="https://www.youtube.com/@ArtificialAnalysisAI, Epoch AI"' + (running ? ' disabled' : '') + '></div>'
@@ -18799,13 +18799,11 @@ Thank you for watching!`;
                 // The Look of the whole video stays on top (user, 2026-12-18: "didn't see an option to draw all scenes
                 // in the cartoon style"): it was under the scene's properties, out of sight.
                 if (look && head && head.nextElementSibling !== look) head.parentNode.insertBefore(look, head.nextSibling);
-                if (go && el.previousElementSibling !== go) el.parentNode.insertBefore(go, el);
-            } else {
-                const first = bgo || go;
-                if (first && books && books.nextElementSibling !== first) books.parentNode.insertBefore(first, books.nextSibling);
-                if (go && bgo && bgo.nextElementSibling !== go) bgo.parentNode.insertBefore(go, bgo.nextSibling);
-                if (go && el.previousElementSibling !== go) go.parentNode.insertBefore(el, go.nextSibling);
             }
+            // The bars that ask for something (things with no 3D model, ▶ Go, 🎥 Make b-roll) are the first thing in
+            // the Scenes tab, in both views (user, 2026-12-19: "these messages needs to be at the top of the scenes
+            // view"): they sat under the scene's properties, out of sight until scrolled to.
+            if (go && head && head.previousElementSibling !== go) head.parentNode.insertBefore(go, head);
             if (go && bgo && go.previousElementSibling !== bgo) go.parentNode.insertBefore(bgo, go);
             el.classList.toggle('props', props);
             if (!list.length) { if (head) head.innerHTML = ''; el.innerHTML = '<div style="font-size:0.8em; color:#64748b;">No slides yet.</div>'; return; }

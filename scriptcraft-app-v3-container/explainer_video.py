@@ -341,7 +341,7 @@ INPUTS
 HARD RULES
 - Never draw, trace or recreate brand logos. Use only the user's files, through data-logo keys. For a brand with no file, still write data-logo with a short key; the app shows a styled text badge and asks the user for the file.
 - Never include a photo or likeness of a real person. Use the name in type plus the person's company logos. If a photo would help, leave a framed photo spot (class photo-spot); the user uploads a photo into it, and it fills the spot. (The user's presenter footage, placed by the app through data-host, is the one exception.)
-- Never create mock social posts, receipts, statements or records that could pass as real. Use skeleton UI: gray bars and icons, no names or quote text.
+- Never create mock social posts, receipts, statements or records that could pass as real. Use skeleton UI: gray bars and icons, no names or quote text. A post on X is <div class="skeleton xpost"> with one sk-avatar and two or three sk-line bars: the page gives it the X logo, a name bar and the post's row of icons.
 - Show figures exactly as the script states them. Wrap every on-screen figure that a [VERIFY BEFORE RENDER] note covers in a data-ph span keyed to the plan's figures, and every [insert] value in a data-ph span keyed to the plan's inserts. Never invent a number for an [insert].
 - No smooth gradients, glows, shadows or blur anywhere: dark gradients band badly after YouTube re-encodes. Flat colors, crisp shapes, clean strokes and small discrete particles only.
 - Keep every slide as neutral and factual as the script.
@@ -10362,6 +10362,9 @@ def strip_chapter_labels(body: str) -> str:
     return _CHAPTER_PREFIX_EL_RE.sub(r"\1", _CHAPTER_LABEL_EL_RE.sub("", body))
 
 
+_X_POST_SAID_RE = re.compile(r"\b(?:posts?|posted|tweets?|tweeted|repl(?:y|ies|ied)|reposts?|reposted|on x)\b", re.I)
+
+
 def compile_composition(raw: str, timeline: Timeline, *, duration: float, plan: dict,
                         logos: dict, values: dict, logo_choices: dict,
                         span: Optional[tuple] = None, host_on: bool = False,
@@ -10438,6 +10441,7 @@ def compile_composition(raw: str, timeline: Timeline, *, duration: float, plan: 
     # 🖍️ Drawn cartoon: every shot a cartoon scene lists (explainer_toondraw draws them; `toon`: the cast, the takes).
     toon = toon or {}
     toon_shots: list = []
+    said_by: dict = {}           # slide id -> the narration during it (explainer_postshots reads it)
     edit_tiles: list = []        # ✂️ footage cut-outs of the cut-out boards (explainer_edit): [{slide, n, key, box, tilt, shot}]
     slides_meta, out_html = [], []
     windows: list = []
@@ -10452,6 +10456,7 @@ def compile_composition(raw: str, timeline: Timeline, *, duration: float, plan: 
         tl = timeline
         if voices and sid in voices and (a.get("data-voice") or "").strip().lower() == "clip":
             tl = voice_timeline(voices[sid], t0)
+        said_by[sid] = " ".join(str(tl.window_text(t0, t1) or "").split())[:900]     # (what is said during it)
         kind = (a.get("data-kind") or (plan_slides.get(sid) or {}).get("kind") or "slide").lower().replace("_", "-")
         if kind == "hookcard":
             kind = HOOK_CARD_KIND
@@ -10493,7 +10498,7 @@ def compile_composition(raw: str, timeline: Timeline, *, duration: float, plan: 
 
         shots_here: list = []
 
-        def hook(tag, attrs, _sid=sid, _toon=cartoon, _shots=shots_here, _board=board):
+        def hook(tag, attrs, _sid=sid, _toon=cartoon, _shots=shots_here, _board=board, _t0=t0, _t1=t1):
             # ✂️ A footage cut-out on a board: where it lies, so its clip plays in that box (explainer_edit).
             if _board and tag == "div" and {"cut", "footage"} <= set((attrs.get("class") or "").split()):
                 import explainer_edit as _edit
@@ -10503,6 +10508,11 @@ def compile_composition(raw: str, timeline: Timeline, *, duration: float, plan: 
                     attrs["data-tile"] = tile["key"]
                 else:
                     warn("a footage cut-out needs left, top, width and height in px: no footage plays in it")
+            # 🐦 A placeholder post on a slide whose words are about a post on X is an X post card (design.css
+            # .skeleton.xpost): the X logo, a name and handle bar, the row of icons. Its words stay bars.
+            if tag == "div" and "skeleton" in (attrs.get("class") or "").split() and "xpost" not in (attrs.get("class") or "").split():
+                if _X_POST_SAID_RE.search(tl.window_text(_t0, _t1) or ""):
+                    attrs["class"] = (attrs.get("class") or "") + " xpost"
             # 🖍️ A shot of a drawn cartoon scene: one drawing (or one lettered card) from its words to the next shot's.
             if tag == "div" and "toon-shot" in (attrs.get("class") or "").split() and _toon:
                 import explainer_toondraw as _draw
@@ -10526,6 +10536,13 @@ def compile_composition(raw: str, timeline: Timeline, *, duration: float, plan: 
                         warn("a drawn shot says nothing about its drawing (data-draw): it shows the place alone")
                     else:
                         rec["key"] = _draw.shot_key(rec, toon.get("cast") or [])
+                        # 🧑 What the narration says in this scene also decides the drawing (a real person it
+                        # names, posts on X): explainer_toondraw.subjects. A drawing made before stays.
+                        if not (toon.get("dir") and _draw.path_of(toon["dir"], rec["key"]).is_file()):
+                            said = " ".join(str(tl.window_text(_t0, _t1) or "").split())[:600]
+                            if said:
+                                rec["said"] = said
+                                rec["key"] = _draw.shot_key(rec, toon.get("cast") or [])
                         attrs["data-key"] = rec["key"]
                         mouth = (toon.get("mouths") or {}).get(rec["key"])
                         if mouth:           # 👄 where the speaker's mouth is in the drawing (explainer_toondraw.find_mouths)
@@ -10543,13 +10560,29 @@ def compile_composition(raw: str, timeline: Timeline, *, duration: float, plan: 
                 top = float(m_top.group(1)) if m_top else None
                 cap = "toon-cap" in (attrs.get("class") or "").split()
                 want = top
+                # 🔢 A caption on a thing of the drawing (explainer_toondraw.cap_on): lettered where the thing is.
+                placed = False
+                if cap and _shots[-1].get("key"):
+                    import explainer_toondraw as _draw
+                    what = _draw.cap_on(_shots[-1], attrs)
+                    if what:
+                        _shots[-1].setdefault("on", [])
+                        if what not in _shots[-1]["on"]:
+                            _shots[-1]["on"].append(what)
+                        spot = ((toon.get("spots") or {}).get(_shots[-1]["key"]) or {}).get(what.lower())
+                        if spot:
+                            style = re.sub(r"\b(?:left|top|right|bottom)\s*:\s*-?[\d.]+(?:px|%)\s*;?", "", attrs.get("style") or "").strip()
+                            attrs["style"] = ((style.rstrip(";") + "; " if style else "")
+                                              + f"left:{spot['x'] * 1920:.0f}px; top:{spot['y'] * 1080:.0f}px")
+                            attrs["class"] = " ".join(dict.fromkeys((attrs.get("class") or "").split() + ["on"]))
+                            placed = True
                 if top is None:
                     want = 90.0
                 elif cap and 220 < top < 880:
                     want = 920.0 if top > 540 else 90.0
                 elif not cap and top > 260:
                     want = 120.0
-                if want != top:
+                if not placed and want != top:
                     style = re.sub(r"\btop\s*:\s*-?[\d.]+px\s*;?", "", attrs.get("style") or "").strip()
                     attrs["style"] = (style.rstrip(";") + "; " if style else "") + f"top:{want:g}px"
             if tag == "#ph-text":
@@ -10831,7 +10864,7 @@ def compile_composition(raw: str, timeline: Timeline, *, duration: float, plan: 
     compiled = {"html": "\n".join(out_html), "slides": slides_meta, "warnings": warnings,
                 "logos": used_logos, "models": used_models, "ph": used_ph, "duration": total, "start": first, "end": last,
                 "host_on": bool(host_on), "host_windows": windows, "host_sections": placed,
-                "comprehension": comp_on, "toon_shots": toon_shots, "edit_tiles": edit_tiles, "toon_dir": toon.get("dir") or "",
+                "comprehension": comp_on, "toon_shots": toon_shots, "said": said_by, "edit_tiles": edit_tiles, "toon_dir": toon.get("dir") or "",
                 "sections": [sec_labels.get(k) or k for k in order]}
     return park_pip_off_demo(compiled)
 
@@ -12054,7 +12087,7 @@ def _slide_brief(timeline: Timeline, entry: dict, t0: float, t1: float, sections
 UNDO_KEEP = 20
 UNDO_GROUP_S = 1.5
 UNDO_SKIP = frozenset(("updated", "created", "id", "title", "model", "status", "usage", "renders", "look_test",
-                       "look_tests", "voiceover", "text_source", "timing", "loudness", "audio_seconds", "scenes3d_undo", "toon_draw_errors", "toon_draw_v", "toon_clips", "toon_anim_errors", "toon_mouths", "toon_checks", "toon_clip_off",
+                       "look_tests", "voiceover", "text_source", "timing", "loudness", "audio_seconds", "scenes3d_undo", "toon_draw_errors", "toon_draw_v", "toon_clips", "toon_anim_errors", "toon_mouths", "toon_spots", "post_shots", "toon_checks", "toon_clip_off",
                        "source_suggestions"))
 UNDO_NAMES = {"scenes3d": "3D scenes", "scenes3d_pick": "scene type", "scenes3d_props": "3D props", "youtube": "clips",
               "articles": "article", "pictures": "picture", "photos": "photo", "inserts": "added slides",
@@ -12479,7 +12512,7 @@ class Project:
         quiet = set(slide_sfx_off_of(self.data))
         import explainer_toondraw as _draw
         toon_cfg = {"cast": _draw.cast_of(self), "takes": dict(self.data.get("toon_takes") or {}), "dir": str(self.dir),
-                    "mouths": dict(self.data.get("toon_mouths") or {})}
+                    "mouths": dict(self.data.get("toon_mouths") or {}), "spots": dict(self.data.get("toon_spots") or {})}
         key = json.dumps([n, toon_cfg, sorted(plays3d), sorted(grain.items()), sorted(quiet), self.data.get("values"), self.data.get("logo_choices"),
                           self.data.get("logos"), self.data.get("timing"), self.data.get("span"),
                           bool(host), (host or {}).get("sections"),
@@ -12491,7 +12524,7 @@ class Project:
                           self.data.get("include_intro", True),
                           inserts_of(self.data), spot_key, subscribe_out(self),
                           self.data.get("credibility") or {}, chan_books, glass_on(self.data), hud_label_on(self.data),
-                          __import__("explainer_broll").cache_key(self.data), "no-chapter-labels-2", "scene-box-1", "toon-sides-1", "toon-talk-1", "edit-board-1", "toon-insert-1", _fxsound.on(self.data)],
+                          __import__("explainer_broll").cache_key(self.data), __import__("explainer_postshots").stamp(self), "no-chapter-labels-2", "scene-box-1", "toon-sides-1", "toon-talk-1", "edit-board-1", "toon-insert-1", _fxsound.on(self.data)],
                          sort_keys=True, default=str)
         with self.lock:
             if self._compiled and self._compiled[0] == key:
@@ -12598,6 +12631,11 @@ class Project:
             self.data.get("avatar_share") or (host or {}).get("avatar_share") or (host or {}).get("share"),
             float(self.data.get("audio_seconds") or out.get("duration") or 0),
             intro_disclosure_seconds=disc_seconds, keep=keep_window)
+        try:        # 📸 a placeholder post card on a slide shows its post's real screenshot (explainer_postshots)
+            import explainer_postshots as _pshots
+            out["html"] = _pshots.dress(out["html"], self, out.get("said") or {})
+        except Exception as e:      # noqa: BLE001 - the drawn stand-in stays
+            print(f"post screenshots skipped: {e}", file=sys.stderr)
         with self.lock:
             # (where its narration is: a hidden scene's cuts are moved to quiet moments, see hidden_ranges)
             out["narration_file"] = str(self.dir / "narration.m4a")
@@ -15576,7 +15614,13 @@ def scenes3d_for(project: "Project", compiled: dict, look: Optional[str] = None,
         return []
     import explainer_scenes3d as _s3d
     try:
-        return _s3d.payload(project, compiled, n)
+        scenes = _s3d.payload(project, compiled, n)
+        try:        # 📸 a 3D page that is a post carries the post's real screenshot (explainer_postshots)
+            import explainer_postshots as _pshots
+            scenes = _pshots.dress_scenes(scenes, project, compiled.get("said") or {})
+        except Exception as e:      # noqa: BLE001 - the drawn post card stays
+            print(f"post screenshots skipped in 3D: {e}", file=sys.stderr)
+        return scenes
     except Exception as e:      # a broken description must not stop a render
         print(f"3D scenes skipped: {e}", file=sys.stderr)
         return []

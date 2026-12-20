@@ -12933,6 +12933,10 @@ def explainer_toon_draw(pid):
             _xtd.find_mouths(proj, proj.compile(), _get_anthropic_client(timeout=120.0), slides=slides, log=_xv_log)
         except Exception as e:  # noqa: BLE001 - the shot plays with no moving mouth
             _xv_log(f"👄 The mouths were not looked for: {str(e)[:120]}")
+        try:        # 🔢 a caption that sits on a thing of the drawing (the post count on the pile): where the thing is
+            _xtd.find_spots(proj, proj.compile(), _get_anthropic_client(timeout=120.0), slides=slides, log=_xv_log)
+        except Exception as e:  # noqa: BLE001 - the caption stays in its corner
+            _xv_log(f"🔢 The captions' places were not looked for: {str(e)[:120]}")
         return {"message": f"🖍️ {res['made']} drawing(s) made" + (f", {res['failed']} not made (see the log; Draw again tries them)" if res["failed"] else "")
                 + (f"; {res['redrawn']} drawn again after the check" if res.get("redrawn") else "")
                 + (("; still not right: " + ", ".join(f"{w['slide']} ({w['why']})" for w in res["weak"][:4])) if res.get("weak") else ""), **res}
@@ -14491,6 +14495,13 @@ def _xv_post_videos_start(p, auto: bool = False) -> "tuple[bool, str]":
     def job(proj, cancel, status):
         status(message="🎬 Reading the posts the script links…", progress=0.05)
         res = _xpv.pull(proj, cancel=cancel, status=status, log=_xv_log)
+        try:        # 📸 and a real screenshot of every post, for the 3D pages and slide cards that show a post
+            import explainer_postshots as _xps
+            shots = _xps.capture(proj, cancel=cancel, status=status, log=_xv_log)
+            if shots.get("made"):
+                _xv_log(f"📸 {shots['made']} post screenshot(s) kept ({shots['have']} in all): 3D pages and slide cards of a post show the real post")
+        except Exception as e:  # noqa: BLE001 - the drawn stand-ins stay
+            _xv_log(f"📸 The posts' screenshots were not made: {str(e)[:160]}")
         n, on = len(res["added"]), sum(1 for a in res["added"] if a.get("slide"))
         return {"message": (f"🎬 {res['posts']} post(s) read: {n} video clip(s) added"
                             + (f", {on} on their slides" if n else "")
@@ -15979,7 +15990,9 @@ def explainer_interviews(pid):
             pass
     return jsonify({"success": True, "interviews": {"job": job, "result": result,
                                                     "vet_error": vet_error, "min_subscribers": _xi.MIN_SUBSCRIBERS,
-                                                    "defaults": _xi.DEFAULT_PEOPLE, "days": _xi.DEFAULT_DAYS,
+                                                    "defaults": _xi.DEFAULT_PEOPLE,
+                                                    # (🗓 a weekly episode looks at the last week by default)
+                                                    "days": _xi.WEEK_DAYS if _elon_weekly.wants_weekly(p.data.get("title") or "") else _xi.DEFAULT_DAYS,
                                                     "people_suggested": _xi.people_for(_xi.load_result(p.dir)),
                                                     # the script's own sources and topic, as a start
                                                     "sources": _xi.suggest_sources(p.data),
