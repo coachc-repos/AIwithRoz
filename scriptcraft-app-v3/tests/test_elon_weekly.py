@@ -47,8 +47,10 @@ posts = ew.read_answers(found["posts"], reader=lambda ids: {i: pages.get(i, {}) 
 assert posts[0]["to_text"].startswith("A cat sat in front of the Cybercab") and posts[0]["to_url"].endswith("/Barket/status/999000111222") and posts[0]["read"]
 assert posts[1]["kind"] == "quote" and posts[1]["to_handle"] == "mattyp" and "books reservations" in posts[1]["to_text"]
 
-sheet = ew.posts_sheet({"posts": posts, "seen": 41})
-for need in ("Posts of his seen for the last 7 days: 41. About AI: 2.", "He was answering @Barket, who wrote: \"A cat sat in front of the Cybercab",
+sheet = ew.posts_sheet({"posts": posts, "seen": 41, "start": "2026-12-10", "end": "2026-12-17"})
+for need in ("WEEK: 2026-12-10 to 2026-12-17 (say it as: December 10 to December 17, 2026)",
+             "Posts of his seen from December 10 to December 17, 2026: 41. About AI: 2.",
+             "1. Saturday, December 12 (2026-12-12) - topic: Cybercab", "(posted Thursday, December 10)", "He was answering @Barket, who wrote: \"A cat sat in front of the Cybercab",
              "(His whole answer is a one hundred: he agrees with that post.)", "He was showing (quoting) @mattyp", "[VERIFY BEFORE RENDER]",
              "https://x.com/elonmusk/status/111111111111"):
     assert need in sheet, need
@@ -56,7 +58,7 @@ assert "Nice rocket" not in sheet and ew.posts_sheet({"posts": []}) == ""
 
 # ---- the brief a writer gets: the rules, then the sheet, then the brief (its mark said once)
 brief = ew.weekly_brief("Elon on AI This Week: Cat Stops a Cybercab", ew.WEEKLY_MARK + "\nThe week's lead story is the cat.",
-                        finder=lambda: {"posts": [dict(p) for p in found["posts"]], "seen": 41},
+                        finder=lambda: {"posts": [dict(p) for p in found["posts"]], "seen": 41, "start": "2026-12-10", "end": "2026-12-17"},
                         reader=lambda ids: {i: pages.get(i, {}) for i in ids})
 assert brief.startswith(ew.WEEKLY_MARK) and brief.count(ew.WEEKLY_MARK) == 1
 assert brief.index("THE POSTS (read from X") < brief.index("The week's lead story is the cat.")
@@ -70,11 +72,81 @@ assert "ELON WEEKLY AI UPDATE" not in pw.build_pro_user_message("Musk Will Win t
 
 # ---- the app: the lane, the brief format, the posts read before the script is written
 gui = (ROOT / "web_gui.py").read_text(); tpl = (ROOT / "templates/index.html").read_text()
-for need in ('"elon_weekly": _elon_weekly.IDEA_LANE', "_elon_weekly.BRIEF_FORMAT + fmt_block", "_elon_weekly.weekly_brief, topic, description",
+for need in ('"elon_weekly": _elon_weekly.idea_lane()', "_elon_weekly.brief_format(*weekly_week) + fmt_block",
+             "lane_block = _elon_weekly.idea_lane(*week)", "text = _elon_weekly.set_week(text, *weekly_week)",
+             '"/api/script/weekly-days"', "_elon_weekly.add_days_ask(script, found)", "_elon_weekly.weekly_brief, topic, description",
              'if lane_key == "elon_weekly" else'):
     assert need in gui, need
 assert '<option value="elon_weekly">Elon\'s weekly AI update' in tpl
 assert ew.TITLE_FORM in ew.IDEA_LANE and "no side, no verdict" in ew.IDEA_LANE
 for f in ("linedrive_azure/agents/elon_weekly.py", "linedrive_azure/agents/pro_script_writer.py", "web_gui.py", "templates/index.html", "explainer_postvideos.py"):
     assert (ROOT / f).read_bytes() == (ROOT.parent / "scriptcraft-app-v3-container" / f).read_bytes(), f + ": the cloud copy differs"
-print("PASS  Elon weekly update: the Idea Generator lane, the posts he answered read and quoted, the close with no verdict or call back")
+
+# ---- 📅 the week and the dates (user, 2026-12-20: "we need to have a date range so I can track and we need to call
+# out specific dates of specific posts"; "select the latest week from the idea generator"; "add to a script one or
+# two additional days during script editing")
+import datetime as dt
+D = dt.date
+assert ew.week_range(today="2026-12-20") == (D(2026, 12, 13), D(2026, 12, 20))                   # the latest week
+assert ew.week_range("2026-12-01", "2026-12-08", today="2026-12-20") == (D(2026, 12, 1), D(2026, 12, 8))
+assert ew.week_range("2026-12-18", "2026-12-30", today="2026-12-20")[1] == D(2026, 12, 20)       # never after today
+assert ew.week_range("2026-10-01", "2026-12-20", today="2026-12-20")[0] == D(2026, 11, 29)       # at most three weeks
+assert ew.week_line(D(2026, 12, 13), D(2026, 12, 20)) == "WEEK: 2026-12-13 to 2026-12-20"
+assert ew.week_of("x\nWEEK: 2026-12-13 to 2026-12-20. Lead") == (D(2026, 12, 13), D(2026, 12, 20)) and ew.week_of("no week") is None
+assert ew.week_words("2026-12-28", "2027-01-03") == "December 28, 2026 to January 3, 2027"
+assert ew.day_words("2026-12-16") == "Wednesday, December 16"
+assert ew.set_week(ew.WEEKLY_MARK + "\nLead.", "2026-12-13", "2026-12-20") == ew.WEEKLY_MARK + "\nWEEK: 2026-12-13 to 2026-12-20\nLead."
+assert ew.set_week("WEEK: 2026-12-01 to 2026-12-08\nLead.", "2026-12-13", "2026-12-20").startswith("WEEK: 2026-12-13 to 2026-12-20\nLead")
+for need in ("THE WEEK AND ITS DATES", "[PRODUCTION BEGIN] WEEK: YYYY-MM-DD to YYYY-MM-DD [PRODUCTION END]",
+             "On Tuesday, December 16, Elon posted", "Never say a date the sheet does not give"):
+    assert need in ew.WEEKLY_RULES, need
+lane = ew.idea_lane("2026-12-13", "2026-12-20")
+assert "the week of December 13 to December 20, 2026 (only those days)" in lane and 'starts with the line "WEEK: 2026-12-13 to 2026-12-20."' in lane
+assert "{week" not in lane + ew.idea_lane() + ew.brief_format() and 'exactly as given: "WEEK: 2026-12-01 to 2026-12-08"' in ew.brief_format("2026-12-01", "2026-12-08")
+# the brief's week reaches the search and the sheet; the brief's own WEEK line is not said twice
+asked = []
+b2 = ew.weekly_brief("Elon on AI This Week: Cat", ew.WEEKLY_MARK + "\nWEEK: 2026-12-10 to 2026-12-17\nThe lead.",
+                     finder=lambda: asked.append(1) or {"posts": [dict(p) for p in found["posts"]], "seen": 41},
+                     reader=lambda ids: {i: pages.get(i, {}) for i in ids})
+assert b2.count("WEEK: 2026-12-10 to 2026-12-17") == 1 and "Posts of his seen from December 10 to December 17, 2026" in b2 and b2.rstrip().endswith("The lead.")
+assert "WEEK: " in plain                                              # (no posts found: the week is still given)
+# a post dated outside the week is left out; X's page gives the answered post's day
+kept = ew.in_week({"posts": [{"id": "1", "date": "2026-12-09"}, {"id": "2", "date": "2026-12-12"}, {"id": "3", "date": ""}], "seen": 9}, "2026-12-10", "2026-12-17")
+assert [p["id"] for p in kept["posts"]] == ["2", "3"] and kept["start"] == D(2026, 12, 10)
+assert ew.embed_day(pages["999000111222"]) == "2026-12-10" and posts[0]["to_date"] == "2026-12-10"
+# Add days: the days offered, the request for the refiner, nothing to add
+old_script = ("# Elon on AI This Week: Cat\n[PRODUCTION BEGIN] WEEK: 2026-12-10 to 2026-12-17 [PRODUCTION END]\nHost: From December 10 to "
+              "December 17...\n[PRODUCTION BEGIN] [SRC: https://x.com/elonmusk/status/111111111111] [PRODUCTION END]\n" + ew.CLOSE_LINE)
+assert ew.more_days(old_script, today="2026-12-19") == (D(2026, 12, 18), D(2026, 12, 19))
+assert ew.more_days("no line", today="2026-12-19") == (D(2026, 12, 18), D(2026, 12, 19))
+extra = {"start": "2026-12-18", "end": "2026-12-19", "seen": 5, "posts": [
+    {"id": "111111111111", "url": "https://x.com/elonmusk/status/111111111111", "date": "2026-12-18", "text": "old", "about_ai": True, "topic": "Cybercab"},
+    {"id": "555555555555", "url": "https://x.com/elonmusk/status/555555555555", "date": "2026-12-19", "text": "Optimus v3 walks", "about_ai": True, "topic": "Optimus"}]}
+ask, new = ew.add_days_ask(old_script, extra)
+assert new == (D(2026, 12, 10), D(2026, 12, 19)), new
+for need in ("ADD MORE DAYS TO THIS WEEKLY EPISODE", "[PRODUCTION BEGIN] WEEK: 2026-12-10 to 2026-12-19 [PRODUCTION END]", "From December 10 to December 19",
+             "Saturday, December 19 (2026-12-19) - topic: Optimus", "Optimus v3 walks", "1 more posts seen, 1 about AI", ew.CLOSE_LINE):
+    assert need in ask, need
+assert "status/111111111111" not in ask                               # (a post the script already has is not added twice)
+assert ew.add_days_ask(old_script, {**extra, "posts": extra["posts"][:1]})[0] == ""
+
+# the app's job: the search, the refiner and the answer (stand-ins; no paid call)
+os.environ.setdefault("SCRIPTCRAFT_CHANNEL_DIR", str(tmp / "channel"))
+import web_gui
+got = web_gui._weekly_add_days(old_script, "Elon on AI This Week: Cat", "2026-12-18", "2026-12-19",
+                               finder=lambda a, b: dict(extra), reader=lambda ids: {},
+                               refiner=lambda script, ask, model="claude", title="": (script.replace("to 2026-12-17", "to 2026-12-19") + "\nHost: On Saturday, December 19, Elon posted: Optimus v3 walks", "stand-in", ""))
+assert got["success"] and got["posts"] == 1 and got["week"] == ["2026-12-10", "2026-12-19"] and "On Saturday, December 19" in got["updated_script"] and not got["note"], got
+none = web_gui._weekly_add_days(old_script, "t", "2026-12-18", "2026-12-19", finder=lambda a, b: {"posts": [], "seen": 0}, reader=lambda ids: {})
+assert not none["success"] and "No new post about AI" in none["error"]
+failed = web_gui._weekly_add_days(old_script, "t", "2026-12-18", "2026-12-19", finder=lambda a, b: {"posts": [], "error": "no Grok key"})
+assert not failed["success"] and "unchanged" in failed["error"]
+c = web_gui.app.test_client()
+wk = c.post("/api/script/weekly-week", json={"script": old_script, "title": "Elon on AI This Week: Cat"}).get_json()
+assert wk["weekly"] and wk["week"] == ["2026-12-10", "2026-12-17"] and wk["week_words"] == "December 10 to December 17, 2026"
+assert c.post("/api/script/weekly-days", json={"script": "Host: hello", "title": "Another video", "from": "2026-12-18", "to": "2026-12-19"}).status_code == 400
+assert c.post("/api/script/weekly-days", json={"script": old_script, "title": "x", "from": "", "to": ""}).status_code == 400
+for need in ('id="ideaGenWeekFrom"', "function ideaWeekLatest()", "week_from: _ideaWeek().week_from", "..._ideaWeek(), progress_id: barId",
+             'id="weeklyDaysBtn"', "function weeklyAddDays()", "_weeklyWeekBadge(mainScript)", "'/api/script/weekly-days'"):
+    assert need in tpl, need
+print("PASS  Elon weekly update: the Idea Generator lane, the posts he answered read and quoted, the close with no verdict or call back; the week picked in the Idea Generator and carried to the brief and the script, each post said with its day, Add days on a script")

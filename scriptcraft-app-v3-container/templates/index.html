@@ -1516,7 +1516,7 @@
                 </div>
                 <div style="margin-top:10px; display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
                     <label for="ideaGenLane" style="color:#cbd5e1; font-size:0.85em; white-space:nowrap;">Content lane</label>
-                    <select id="ideaGenLane" style="padding:7px 10px; background:#1e293b; color:#e2e8f0; border:1px solid #334155; border-radius:6px; font-size:0.85em;">
+                    <select id="ideaGenLane" onchange="ideaWeekShow()" style="padding:7px 10px; background:#1e293b; color:#e2e8f0; border:1px solid #334155; border-radius:6px; font-size:0.85em;">
                         <option value="auto" selected>Auto — no bias (let the topic/trends decide)</option>
                         <option value="news">AI news &amp; big moves (launches, announcements, key figures)</option>
                         <option value="elon_weekly">Elon's weekly AI update (this week's episode from his posts on X)</option>
@@ -1532,6 +1532,15 @@
                         <option value="list">Lists / countdown (&quot;Top 10 AI Tools&quot;)</option>
                         <option value="levels">&quot;N levels of…&quot; (&quot;The 7 Levels of…&quot;)</option>
                     </select>
+                </div>
+                <!-- 📅 The week of a weekly Elon episode (user 2026-12-20: "select the latest week from the idea generator") -->
+                <div id="ideaGenWeekRow" style="display:none; margin-top:10px; align-items:center; gap:8px; flex-wrap:wrap;">
+                    <label style="color:#cbd5e1; font-size:0.85em; white-space:nowrap;">Week of his posts</label>
+                    <input type="date" id="ideaGenWeekFrom" style="padding:6px 8px; background:#1e293b; color:#e2e8f0; border:1px solid #334155; border-radius:6px; font-size:0.85em;">
+                    <span style="color:#94a3b8; font-size:0.85em;">to</span>
+                    <input type="date" id="ideaGenWeekTo" style="padding:6px 8px; background:#1e293b; color:#e2e8f0; border:1px solid #334155; border-radius:6px; font-size:0.85em;">
+                    <button type="button" onclick="ideaWeekLatest()" title="The last 7 days, up to today" style="padding:6px 10px; background:#374151; color:#e2e8f0; border:none; border-radius:6px; font-size:0.8em; cursor:pointer; white-space:nowrap;">Latest week</button>
+                    <span style="color:#94a3b8; font-size:0.8em;">The ideas, the brief and the script read his posts of these days, and the script says each post's date.</span>
                 </div>
                 <div style="margin-top:10px;">
                     <label style="display:block; color:#cbd5e1; font-size:0.85em; margin-bottom:4px;">Be adjacent to these videos <span style="color:#94a3b8;">(optional — paste YouTube links, one per line; I'll pull each title + transcript so your ideas ride their audience)</span></label>
@@ -1914,6 +1923,93 @@
                         + '</strong>. Exports/downloads now use the new version.' + cloudNote
                         + ' Refine again to keep iterating, or “Undo last edit”.'
                         + (data.note ? '<br>⚠️ ' + String(data.note).replace(/&/g, '&amp;').replace(/</g, '&lt;') : '');
+                } catch (e) {
+                    statusEl.textContent = '❌ ' + e;
+                } finally {
+                    _stopBtnTimer(btn, timer);
+                }
+            }
+
+            // ---- 📅 Add days to a weekly Elon script (user, 2026-12-20: "simply add to a script one or two additional
+            // days during script editing"). The script carries its week as "WEEK: 2026-12-13 to 2026-12-20" in a
+            // production note under the title; the panel offers the days after it, up to today.
+            function _isWeeklyScript(script) {
+                const text = (window.currentScriptTitle || '') + '\n' + String(script || '').slice(0, 3000);
+                return /WEEK:\s*\d{4}-\d{2}-\d{2}\s*to\s*\d{4}-\d{2}-\d{2}/i.test(String(script || ''))
+                    || /ELON WEEKLY AI UPDATE/i.test(text)
+                    || /(^|\n)\s*(#+\s*)?(title:\s*)?elon(\s+musk)?(['’]s)?\s+(on\s+)?ai\s+(this\s+week|weekly)\b/i.test(text);
+            }
+            // The week a weekly script covers, as a badge beside the script's length (so the week is seen at a glance).
+            function _weeklyWeekBadge(script) {
+                const m = /WEEK:\s*(\d{4})-(\d{2})-(\d{2})\s*to\s*(\d{4})-(\d{2})-(\d{2})/i.exec(String(script || ''));
+                if (!m) return '';
+                const mon = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+                const day = (y, mo, d) => mon[+mo - 1] + ' ' + (+d);
+                return '<span title="The days of his posts this episode covers" style="font-size:12px; font-weight:600; color:#93c5fd; background:rgba(59,130,246,0.14); border:1px solid rgba(59,130,246,0.4); border-radius:999px; padding:3px 10px;">📅 '
+                    + day(m[1], m[2], m[3]) + (m[1] !== m[4] ? ', ' + m[1] : '') + ' to ' + day(m[4], m[5], m[6]) + ', ' + m[4] + '</span>';
+            }
+            async function toggleWeeklyDays() {
+                const p = document.getElementById('weeklyDaysPanel');
+                if (!p) return;
+                const show = (p.style.display === 'none' || !p.style.display);
+                p.style.display = show ? 'block' : 'none';
+                if (!show) return;
+                const nowEl = document.getElementById('weeklyDaysNow');
+                try {
+                    const r = await fetch('/api/script/weekly-week', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ script: window.currentScript || '', title: window.currentScriptTitle || '' }) });
+                    const d = await r.json();
+                    const a = document.getElementById('weeklyDaysFrom'), b = document.getElementById('weeklyDaysTo');
+                    if (d.more && a && b) { a.value = d.more[0]; b.value = d.more[1]; a.max = b.max = d.today || d.more[1]; }
+                    if (nowEl) nowEl.textContent = d.week_words
+                        ? 'This script covers ' + d.week_words + '.'
+                        : 'This script has no week line yet (it was written before dates were added): the days you add set it.';
+                } catch (e) { if (nowEl) nowEl.textContent = ''; }
+            }
+            async function weeklyAddDays() {
+                const btn = document.getElementById('weeklyDaysGo');
+                const statusEl = document.getElementById('weeklyDaysStatus');
+                const from = (document.getElementById('weeklyDaysFrom') || {}).value || '', to = (document.getElementById('weeklyDaysTo') || {}).value || '';
+                const script = (window.currentScript || '').trim();
+                if (!script) { statusEl.textContent = '❌ No script open.'; return; }
+                if (!from || !to) { statusEl.textContent = '❌ Pick the first and the last day to add.'; return; }
+                const timer = _startBtnTimer(btn, 'Adding days');
+                statusEl.textContent = '📅 Starting…';
+                try {
+                    let r = await fetch('/api/script/weekly-days', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ script: script, title: window.currentScriptTitle || '', from: from, to: to }) });
+                    let data = await r.json();
+                    if (!data.success) { statusEl.textContent = '❌ ' + (data.error || 'Could not start'); return; }
+                    const job = data.job;
+                    for (let miss = 0; ;) {
+                        await new Promise(res => setTimeout(res, 3000));
+                        try {
+                            r = await fetch('/api/script/weekly-days/' + job);
+                            data = await r.json(); miss = 0;
+                        } catch (e) { if (++miss > 40) { statusEl.textContent = '❌ Lost touch with the server. The script is unchanged.'; return; } continue; }
+                        if (!data.running) break;
+                        statusEl.textContent = '📅 ' + (data.stage || 'Working…') + ' (' + (data.seconds || 0) + 's)';
+                    }
+                    if (!data.success) { statusEl.textContent = '❌ ' + (data.error || 'Adding days failed'); return; }
+                    window._prePolishScript = script;           // one undo step, shared with Refine and hand edits
+                    window.currentScript = data.updated_script || script;
+                    try { renderMarkdownContent(window.currentScript, null, null, null); } catch (_e) {}
+                    _openScriptChanged();
+                    const revertBtn = document.getElementById('revertPolishBtn');
+                    if (revertBtn) revertBtn.style.display = '';
+                    let cloudNote = '';
+                    try {
+                        await _saveScriptCopyToCloud({ title: window.currentScriptTitle || '', newCopy: false, scriptId: window.currentScriptId || '' });
+                        cloudNote = ' 💾 Saved to the cloud as a new version.';
+                    } catch (se) { cloudNote = ' ⚠️ Could not save to the cloud: ' + (se.message || se) + '.'; }
+                    const esc = t => String(t || '').replace(/&/g, '&amp;').replace(/</g, '&lt;');
+                    // (The script view was drawn again: write to the new panel's status line.)
+                    const p2 = document.getElementById('weeklyDaysPanel'); if (p2) p2.style.display = 'block';
+                    const st2 = document.getElementById('weeklyDaysStatus') || statusEl;
+                    st2.innerHTML = '✅ ' + (data.posts || 0) + ' post(s) from ' + esc(data.added) + ' added. The script now covers <strong>'
+                        + esc(data.week_words) + '</strong>.' + cloudNote + ' “Undo last edit” brings the old script back.'
+                        + (data.note ? '<br>⚠️ ' + esc(data.note) : '');
+                    const now2 = document.getElementById('weeklyDaysNow'); if (now2) now2.textContent = 'This script covers ' + (data.week_words || '') + '.';
                 } catch (e) {
                     statusEl.textContent = '❌ ' + e;
                 } finally {
@@ -3238,6 +3334,27 @@
                 } finally { window._awakeOff(); }
             }
 
+            // 📅 The week of a weekly Elon episode: the last 7 days until other days are picked.
+            function _isoDay(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+            function ideaWeekLatest() {
+                const a = document.getElementById('ideaGenWeekFrom'), b = document.getElementById('ideaGenWeekTo');
+                if (!a || !b) return;
+                const now = new Date(), start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 7);
+                a.value = _isoDay(start); b.value = _isoDay(now); a.max = b.max = _isoDay(now);
+            }
+            function ideaWeekShow() {
+                const row = document.getElementById('ideaGenWeekRow');
+                const on = ((document.getElementById('ideaGenLane') || {}).value === 'elon_weekly');
+                if (row) row.style.display = on ? 'flex' : 'none';
+                if (on && !(document.getElementById('ideaGenWeekFrom') || {}).value) ideaWeekLatest();
+            }
+            // The picked week, for a request ({} when the lane is another one).
+            function _ideaWeek() {
+                if (((document.getElementById('ideaGenLane') || {}).value) !== 'elon_weekly') return {};
+                const a = (document.getElementById('ideaGenWeekFrom') || {}).value || '', b = (document.getElementById('ideaGenWeekTo') || {}).value || '';
+                return { lane: 'elon_weekly', week_from: a, week_to: b };
+            }
+
             async function generateIdeas() {
                 const inp = document.getElementById('ideaGenRequest');
                 const req = (inp.value || '').trim();
@@ -3270,6 +3387,8 @@
                         fd.append('request', req);
                         fd.append('adjacency_urls', adjUrls);
                         fd.append('lane', lane);
+                        fd.append('week_from', _ideaWeek().week_from || '');
+                        fd.append('week_to', _ideaWeek().week_to || '');
                         fd.append('idea_format', ideaFormat);
                         fd.append('background', '1');
                         r = await fetch('/api/ideas/generate', { method: 'POST', body: fd });
@@ -3277,7 +3396,7 @@
                         r = await fetch('/api/ideas/generate', {
                             method: 'POST',
                             headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({ request: req, adjacency_urls: adjUrls, lane: lane, idea_format: ideaFormat, background: true })
+                            body: JSON.stringify({ request: req, adjacency_urls: adjUrls, lane: lane, idea_format: ideaFormat, background: true, week_from: _ideaWeek().week_from || '', week_to: _ideaWeek().week_to || '' })
                         });
                     }
                     let data = await r.json();
@@ -3662,7 +3781,7 @@
                         const r = await fetch('/api/ideas/describe', {
                             method: 'POST',
                             headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({ progress_id: barId, title: idea.title, angle: _ideaForBrief(idea), idea: idea, request: _ideaGenState.request, adjacency_urls: _ideaGenState.adjacencyUrls, batch_id: _ideaGenState.batchId, idea_format: (((document.getElementById('ideaGenFormat') || {}).value) || _ideaGenState.ideaFormat || 'auto') })
+                            body: JSON.stringify({ ..._ideaWeek(), progress_id: barId, title: idea.title, angle: _ideaForBrief(idea), idea: idea, request: _ideaGenState.request, adjacency_urls: _ideaGenState.adjacencyUrls, batch_id: _ideaGenState.batchId, idea_format: (((document.getElementById('ideaGenFormat') || {}).value) || _ideaGenState.ideaFormat || 'auto') })
                         });
                         const data = await r.json();
                         if (!data.success) { statusEl.textContent = '❌ ' + (data.error || 'Failed to write brief'); return; }
@@ -3716,7 +3835,7 @@
                     const r = await fetch('/api/ideas/describe', {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ progress_id: barId, title: idea.title, angle: _ideaForBrief(idea), request: idea.request, adjacency_urls: _ideaGenState.adjacencyUrls, batch_id: (idea.batchId || _ideaGenState.batchId), idea_format: (_ideaGenState.ideaFormat || 'auto') })
+                        body: JSON.stringify({ ..._ideaWeek(), progress_id: barId, title: idea.title, angle: _ideaForBrief(idea), request: idea.request, adjacency_urls: _ideaGenState.adjacencyUrls, batch_id: (idea.batchId || _ideaGenState.batchId), idea_format: (_ideaGenState.ideaFormat || 'auto') })
                     });
                     const data = await r.json();
                     if (!data.success) { if (statusEl) statusEl.textContent = '❌ ' + (data.error || 'Failed to write brief'); return; }
@@ -8601,6 +8720,7 @@ Time management content here...`;
             html += '<h3 style="display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin:0 0 14px 0;">'
                   + '<span>Main Script</span>'
                   + heygenDurationBadge(mainScript, '#10b981')
+                  + _weeklyWeekBadge(mainScript)
                   + '<button id="revertPolishBtn" class="script-hdr-btn" onclick="revertPolishedScript()" '
                   + 'style="display:none;" title="Revert to the script before the last edit (yours, a polish, or a refine).">'
                   + '<span>Undo last edit</span>'
@@ -8612,6 +8732,11 @@ Time management content here...`;
                   + '<button id="refineScriptBtn" class="script-hdr-btn" onclick="toggleRefinePanel()" '
                   + 'title="Give Claude or Grok a specific change (swap an example, add a more recent one from X, tighten a line) and get the updated script back.">'
                   + '<span>Refine with AI</span>'
+                  + '</button>'
+                  + '<button id="weeklyDaysBtn" class="script-hdr-btn" onclick="toggleWeeklyDays()" '
+                  + 'style="' + (_isWeeklyScript(mainScript) ? '' : 'display:none;') + '" '
+                  + 'title="A weekly Elon episode: read his posts of one or two more days on X and work them into this script, each with its date. The week under the title is moved on.">'
+                  + '<span>📅 Add days</span>'
                   + '</button>'
                   + '<button id="scriptListenBtn" class="script-hdr-btn" onclick="scriptListen(\'script\')" '
                   + 'title="Hear this script in its ElevenLabs voice. The voiceover is made first when there is none (you see the cost before it starts); the Explainer uses the same file later.">'
@@ -8653,6 +8778,18 @@ Time management content here...`;
                   + '<button id="refineSendBtn" class="script-hdr-btn" onclick="refineMainScript()"><span>✨</span><span>Apply change → update script</span></button>'
                   + '<span id="refineScriptStatus" style="font-size:13px; color:#94a3b8;"></span>'
                   + '</div>'
+                  + '</div>';
+            html += '<div id="weeklyDaysPanel" style="display:none; margin:0 0 12px; padding:12px; background:#0f172a; border:1px solid #334155; border-radius:8px;">'
+                  + '<div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">'
+                  + '<label style="color:#cbd5e1; font-size:13px; font-weight:600;">📅 Add his posts from</label>'
+                  + '<input type="date" id="weeklyDaysFrom" style="padding:6px 8px; background:#1e293b; color:#e2e8f0; border:1px solid #334155; border-radius:6px; font-size:13px;">'
+                  + '<span style="color:#94a3b8; font-size:13px;">to</span>'
+                  + '<input type="date" id="weeklyDaysTo" style="padding:6px 8px; background:#1e293b; color:#e2e8f0; border:1px solid #334155; border-radius:6px; font-size:13px;">'
+                  + '<button id="weeklyDaysGo" class="script-hdr-btn" onclick="weeklyAddDays()"><span>Add these days → update script</span></button>'
+                  + '</div>'
+                  + '<div id="weeklyDaysNow" style="margin-top:8px; font-size:12px; color:#94a3b8;"></div>'
+                  + '<div style="margin-top:4px; font-size:12px; color:#64748b;">Paid: one Grok search of X and one Claude edit of the script. The posts go into their topics with their dates, the counts and the week are updated, and “Undo last edit” brings the old script back.</div>'
+                  + '<div id="weeklyDaysStatus" style="margin-top:8px; font-size:13px; color:#94a3b8;"></div>'
                   + '</div>';
             html += '<div id="scriptEditBar" style="display:none; align-items:center; gap:10px; flex-wrap:wrap; margin:0 0 10px;">'
                   + '<button id="scriptEditSaveBtn" class="script-hdr-btn" onclick="saveScriptEdit(true)" '

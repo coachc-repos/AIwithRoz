@@ -2167,7 +2167,9 @@ async def process_script_creation(session_id, topic, audience, tone,
         # every writer quotes the key line of the posts he replied to and closes the way the series does.
         try:
             if _elon_weekly.wants_weekly(topic, description):
-                streamer.send_update("📅 Elon weekly update: Grok is reading his posts of the last 7 days on X…", 5)
+                _wk = _elon_weekly.week_of(description) or _elon_weekly.week_range()
+                streamer.send_update("📅 Elon weekly update: Grok is reading his posts on X from "
+                                     f"{_elon_weekly.week_words(*_wk)}…", 5)
                 description = await asyncio.to_thread(
                     _elon_weekly.weekly_brief, topic, description, lambda m: streamer.send_update(m, 5))
         except Exception as _we:  # noqa: BLE001 - the script is still written, from the brief alone
@@ -4929,7 +4931,7 @@ IDEA_LANES = {
         "and products involved, and explain what it means for a normal viewer. "
         "Do NOT default to job/resume/career ideas.\n\n"
     ),
-    "elon_weekly": _elon_weekly.IDEA_LANE,
+    "elon_weekly": _elon_weekly.idea_lane(),       # (the latest week; a run with a picked week writes its own)
     "tools": (
         "CONTENT LANE — TOOLS & HOW-TO: weight ideas toward hands-on demos, "
         "comparisons, workflows and step-by-steps with specific named AI "
@@ -6262,6 +6264,8 @@ def api_ideas_generate():
             "request": request.form.get("request", ""),
             "adjacency_urls": request.form.get("adjacency_urls", ""),
             "lane": request.form.get("lane", ""),
+            "week_from": request.form.get("week_from", ""),
+            "week_to": request.form.get("week_to", ""),
             "idea_format": request.form.get("idea_format", ""),
             "background": request.form.get("background", ""),
         }
@@ -6317,6 +6321,11 @@ def _ideas_generate_run(data: dict, idea_doc, idea_doc_name: str, idea_doc_text:
     if lane_key not in IDEA_LANES:
         lane_key = IDEA_LANE_DEFAULT
     lane_block = IDEA_LANES[lane_key]
+    # 📅 The weekly Elon episode is for one week (user 2026-12-20: "select the latest week from the idea
+    # generator"): the days picked on the page, or the last 7 days.
+    week = _elon_weekly.week_range(data.get("week_from"), data.get("week_to")) if lane_key == "elon_weekly" else None
+    if week:
+        lane_block = _elon_weekly.idea_lane(*week)
 
     # Optional adjacency targets: YouTube links the creator wants to be the
     # "natural next watch" to. We fetch each title + transcript and steer the
@@ -6390,7 +6399,8 @@ def _ideas_generate_run(data: dict, idea_doc, idea_doc_name: str, idea_doc_text:
         user_request = (
             "AI explainer and tutorial ideas for the terms and tools viewers keep "
             "hearing about" if explainer else
-            "This week's episode of the weekly update on what Elon Musk posted about AI on X (the last 7 days)"
+            ("The episode of the weekly update on what Elon Musk posted about AI on X for the week of "
+             f"{_elon_weekly.week_words(*week)} ({_elon_weekly.week_line(*week)})")
             if lane_key == "elon_weekly" else
             "Trending AI episode ideas based on the current top AI videos on YouTube")
 
@@ -6669,6 +6679,10 @@ def _ideas_generate_run(data: dict, idea_doc, idea_doc_name: str, idea_doc_text:
     if scoring.get("scored"):
         warnings += [f"{names[w]}'s ideas were not scored ({reports[w]['error']})"
                      for w in ("claude", "grok") if (reports.get(w) or {}).get("error")]
+    if week:                    # every weekly idea carries its week, so its brief and script read those days
+        for _i in clean:
+            if not _elon_weekly.week_of(_i.get("angle")):
+                _i["angle"] = _elon_weekly.week_line(*week) + ". " + str(_i.get("angle") or "")
     mark("save")
     progress("Saving the batch…")
     if not clean:
@@ -6908,8 +6922,13 @@ def api_ideas_describe():
         idea_format = "explainer"
         fmt_block = IDEA_PRIMER_BRIEF_FORMAT
     # 📅 The Elon weekly update reports the week: no side, no verdict (elon_weekly.py)
+    weekly_week = None
     if _elon_weekly.wants_weekly(title, data.get("request"), data.get("angle")) or (data.get("lane") or "") == "elon_weekly":
-        fmt_block = _elon_weekly.BRIEF_FORMAT + fmt_block
+        # The idea's own week first (the days its posts were read for), then the days picked on the page, then
+        # the latest week.
+        weekly_week = (_elon_weekly.week_of(data.get("angle"), data.get("request"))
+                       or _elon_weekly.week_range(data.get("week_from"), data.get("week_to")))
+        fmt_block = _elon_weekly.brief_format(*weekly_week) + fmt_block
 
     explainer = idea_format == "explainer"
     doc_rule = (
@@ -7029,6 +7048,8 @@ def api_ideas_describe():
             "success": False,
             "error": "Claude returned an empty brief. Please try again.",
         }), 502
+    if weekly_week:             # the week's line is in the brief whatever the model wrote: the script reads it
+        text = _elon_weekly.set_week(text, *weekly_week)
     if package and "=== IDEA PACKAGE ===" not in text:
         text = text.rstrip() + "\n\n=== IDEA PACKAGE ===\n" + package      # the writer gets the links and titles
     logger.info("✅ Brief generated (%d chars)", len(text))
@@ -8209,6 +8230,97 @@ def api_script_refine():
                 used, len(script), len(updated), instructions[:80])
     return jsonify({"success": True, "updated_script": updated, "model": used,
                     "note": note})
+
+
+# 📅 Add days to a weekly Elon script (user 2026-12-20: "simply add to a script one or two additional days during
+# script editing"): Grok reads his posts of those days on X, X's own pages give the posts he answered, and the
+# refiner works them into the script with their dates. A background job: the search and the rewrite together can
+# take longer than the cloud's 4 minutes a request.
+_WEEKLY_JOBS: dict = {}
+
+
+@app.route("/api/script/weekly-week", methods=["POST"])
+def api_script_weekly_week():
+    """Is this script a weekly Elon episode, which week does it cover, and which days Add days offers first."""
+    data = request.get_json(silent=True) or {}
+    script, title = str(data.get("script") or ""), str(data.get("title") or "")
+    wk = _elon_weekly.script_week(script)
+    a, b = _elon_weekly.more_days(script)
+    return jsonify({"success": True, "weekly": bool(wk) or _elon_weekly.wants_weekly(title, script[:3000]),
+                    "week": [d.isoformat() for d in wk] if wk else None,
+                    "week_words": _elon_weekly.week_words(*wk) if wk else "",
+                    "more": [a.isoformat(), b.isoformat()], "today": datetime.now().date().isoformat()})
+
+
+def _weekly_add_days(script: str, title: str, start, end, say: Callable = lambda m: None,
+                     finder: Optional[Callable] = None, reader: Optional[Callable] = None,
+                     refiner: Optional[Callable] = None) -> dict:
+    """The weekly script with the posts of more days worked in. `finder`, `reader` and `refiner` stand in for
+    Grok, X's pages and Claude in tests."""
+    a, b = _elon_weekly.week_range(start, end)
+    say(f"Grok is reading his posts on X from {_elon_weekly.week_words(a, b)}…")
+    found = finder(a, b) if finder else _elon_weekly.find_posts(start=a, end=b)
+    if found.get("error"):
+        return {"success": False, "error": f"His posts were not read ({found['error']}). The script is unchanged."}
+    found = {**found, "start": a, "end": b}
+    if found.get("posts"):
+        say(f"{len(found['posts'])} post(s) found. Reading the posts he answered…")
+        found["posts"] = _elon_weekly.read_answers(found["posts"], reader)
+    ask, new = _elon_weekly.add_days_ask(script, found)
+    if not ask:
+        return {"success": False, "error": (f"No new post about AI was found from {_elon_weekly.week_words(a, b)} "
+                                            f"({len(found.get('posts') or [])} post(s) seen). The script is unchanged.")}
+    n = sum(1 for p in found["posts"] if p.get("about_ai") and f"/status/{p.get('id')}" not in script)
+    say(f"Claude is working {n} post(s) into the script, with their dates…")
+    updated, used, note = (refiner or _refine_script)(script, ask, model="claude", title=title)
+    if _elon_weekly.script_week(updated) != new:
+        note = ((note + " ") if note else "") + (f"The script's week line was not set to {_elon_weekly.week_line(*new)}: "
+                                                 "check it under the title.")
+    return {"success": True, "updated_script": updated, "model": used, "note": note, "posts": n,
+            "week": [d.isoformat() for d in new], "week_words": _elon_weekly.week_words(*new),
+            "added": _elon_weekly.week_words(a, b)}
+
+
+@app.route("/api/script/weekly-days", methods=["POST"])
+def api_script_weekly_days():
+    """Start the job that adds the posts of more days to a weekly script. Paid: one Grok search, one Claude edit."""
+    data = request.get_json(silent=True) or {}
+    script = (data.get("script") or "").strip()
+    if not script:
+        return jsonify({"success": False, "error": "No script open."}), 400
+    if not (_elon_weekly.script_week(script) or _elon_weekly.wants_weekly(data.get("title"), script[:3000])):
+        return jsonify({"success": False, "error": "This is not a weekly Elon AI update script."}), 400
+    if not (_elon_weekly._day(data.get("from")) and _elon_weekly._day(data.get("to"))):
+        return jsonify({"success": False, "error": "Pick the first and the last day to add."}), 400
+    jid = uuid.uuid4().hex[:12]
+    job = {"state": "running", "stage": "Starting…", "started": time.time(), "result": None}
+    for k in [k for k, j in _WEEKLY_JOBS.items() if j.get("finished") and time.time() - j["finished"] > 3600]:
+        _WEEKLY_JOBS.pop(k, None)
+    _WEEKLY_JOBS[jid] = job
+
+    def run():
+        try:
+            job["result"] = _weekly_add_days(script, (data.get("title") or "").strip(), data.get("from"),
+                                             data.get("to"), lambda m: job.__setitem__("stage", str(m)[:300]))
+        except Exception as e:  # noqa: BLE001 - the page shows it; the script on the page is unchanged
+            logger.exception("❌ Weekly add days failed")
+            job["result"] = {"success": False, "error": f"{str(e)[:300]} The script is unchanged."}
+        job["finished"] = time.time()
+        job["state"] = "done"
+    threading.Thread(target=run, name=f"weekly-days-{jid}", daemon=True).start()
+    return jsonify({"success": True, "job": jid})
+
+
+@app.route("/api/script/weekly-days/<jid>", methods=["GET"])
+def api_script_weekly_days_job(jid):
+    job = _WEEKLY_JOBS.get(str(jid))
+    if not job:
+        return jsonify({"success": False, "running": False,
+                        "error": "This run is not on the server any more (the app restarted?). The script is unchanged."}), 404
+    if job["state"] != "done":
+        return jsonify({"success": True, "running": True, "stage": job["stage"],
+                        "seconds": int(time.time() - job["started"])})
+    return jsonify({**(job["result"] or {}), "running": False})
 
 
 @app.route("/api/script/save-to-cloud", methods=["POST"])

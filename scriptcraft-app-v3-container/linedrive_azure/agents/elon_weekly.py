@@ -4,6 +4,12 @@ The creator, 2026-12-19:
 - "the idea generator needs to have the Elon's weekly AI post as an item so I can generate a new episode when I want."
 - "The weekly script shouldn't have the Roz's verdict or call back. After the last chapter just conclude that that is
   it for this's week's elon AI update we will see you next week".
+- 2026-12-20: "I don't see any dates in the script for the AI weekly elon episodes! we need to have a date range so I
+  can track and we need to call out specific dates of specific posts", and "I'll need to select the latest week from
+  the idea generator ... so I can at will generate OR simply add to a script one or two additional days during
+  script editing". So: an episode has a WEEK (a first and a last day), picked in the Idea Generator and carried in
+  the brief and the script as the line "WEEK: 2026-12-13 to 2026-12-20"; the Host says the range and the day of
+  every post; and 📅 Add days on a weekly script reads the posts of more days and works them in (add_days_ask).
 - "for the script generation, it needs to look at the tweets, the most important ones. Grab the excerpt from the most
   important tweets that Elon is replying to ... or gives a 100, which means he agrees with that tweet. Take a look at
   that tweet and grab the most significant line and make sure you're reading that line in the script and quoting that
@@ -32,6 +38,8 @@ DAYS = 7
 MAX_POSTS = 40              # posts asked of the search
 MAX_READ = 14               # posts read on X's embed page for the post they answer
 _TITLE_RE = re.compile(r"^\s*(?:title:\s*)?elon(?:\s+musk)?(?:['’]s)?\s+(?:on\s+)?ai\s+(?:this\s+week|weekly)\b", re.I | re.M)
+_WEEK_RE = re.compile(r"\bWEEK:\s*(\d{4}-\d{2}-\d{2})\s*(?:to|-|–|until)\s*(\d{4}-\d{2}-\d{2})", re.I)
+MAX_WEEK_DAYS = 21          # the longest stretch one search reads
 _AGREE_RE = re.compile(r"^[\s\U0001F4AF!.]*\U0001F4AF[\s\U0001F4AF!.]*$")
 
 
@@ -41,13 +49,83 @@ def wants_weekly(*texts) -> bool:
     return WEEKLY_MARK.lower() in text.lower() or bool(_TITLE_RE.search(text))
 
 
+def _day(value) -> Optional[_dt.date]:
+    """A date from a date, a datetime or "YYYY-MM-DD" (None when it is none of those)."""
+    if isinstance(value, _dt.datetime):
+        return value.date()
+    if isinstance(value, _dt.date):
+        return value
+    try:
+        return _dt.date.fromisoformat(str(value or "").strip()[:10])
+    except ValueError:
+        return None
+
+
+def week_range(start=None, end=None, today=None) -> tuple:
+    """(first day, last day) of an episode's week. With nothing given: the latest week, the last 7 days up to
+    today. The last day is never after today, the first never after the last, and the stretch is at most
+    MAX_WEEK_DAYS days."""
+    today = _day(today) or _dt.date.today()
+    b = min(_day(end) or today, today)
+    a = _day(start) or (b - _dt.timedelta(days=DAYS))
+    a = min(a, b)
+    return max(a, b - _dt.timedelta(days=MAX_WEEK_DAYS)), b
+
+
+def week_of(*texts) -> Optional[tuple]:
+    """The (first day, last day) a brief, an idea or a script carries in its "WEEK: ... to ..." line, or None."""
+    for t in texts:
+        m = _WEEK_RE.search(str(t or ""))
+        if m and _day(m.group(1)) and _day(m.group(2)):
+            a, b = _day(m.group(1)), _day(m.group(2))
+            return (min(a, b), max(a, b))
+    return None
+
+
+def week_line(a, b) -> str:
+    """The line that carries the week from the idea to the brief to the script: "WEEK: 2026-12-13 to 2026-12-20"."""
+    return f"WEEK: {_day(a).isoformat()} to {_day(b).isoformat()}"
+
+
+def day_words(d, year: bool = False) -> str:
+    """A day as the Host says it: "Tuesday, December 16" ('' for no date)."""
+    d = _day(d)
+    return (f"{d:%A}, {d:%B} {d.day}" + (f", {d.year}" if year else "")) if d else ""
+
+
+def week_words(a, b) -> str:
+    """The week as the Host says it: "December 13 to December 20, 2026"."""
+    a, b = _day(a), _day(b)
+    return f"{a:%B} {a.day}" + (f", {a.year}" if a.year != b.year else "") + f" to {b:%B} {b.day}, {b.year}"
+
+
+def set_week(text: str, a, b) -> str:
+    """`text` (a brief or an idea's angle) with its WEEK line set to these days: the old line replaced, or the
+    line put right after the series mark (or first when there is no mark)."""
+    text, line = str(text or ""), week_line(a, b)
+    if _WEEK_RE.search(text):
+        return _WEEK_RE.sub(line, text, count=1)
+    m = re.search(re.escape(WEEKLY_MARK) + r"[ .:]*\n?", text[:400], re.I)
+    if m:
+        return text[:m.end()].rstrip("\n") + "\n" + line + "\n" + text[m.end():]
+    return line + ("\n" + text if text else "")
+
+
 WEEKLY_RULES = (
     WEEKLY_MARK + " (the creator's format for this weekly series, 2026-12-19. Where the golden reference, the channel "
     "playbook or the channel script rules say something else, THESE RULES WIN):\n"
     "- WHAT IT IS: a report of what Elon Musk posted about AI on X this week. It tells the week. It does not argue a "
     "side, and it has no verdict.\n"
     f"- THE TITLE: \"{TITLE_FORM}\" and then the week's lead story in 4 to 7 words.\n"
-    "- THE HOOK, the first spoken lines: the week's count: how many posts he made and how many of them were about AI, "
+    "- THE WEEK AND ITS DATES (the creator, 2026-12-20: \"we need to have a date range so I can track and we need to "
+    "call out specific dates of specific posts\"). THE POSTS sheet gives the week's first and last day. Right under "
+    "the title, before the first heading, put this production note on its own, with the sheet's WEEK line copied "
+    "exactly: [PRODUCTION BEGIN] WEEK: YYYY-MM-DD to YYYY-MM-DD [PRODUCTION END]. In the hook the Host says the week "
+    "out loud (\"From December 13 to December 20, ...\"). Every post the Host names is named with its day, as the "
+    "sheet gives it: \"On Tuesday, December 16, Elon posted: ...\". When the sheet gives the day of the post he "
+    "answered, say it when it is a different day. Never say a date the sheet does not give, never \"earlier this "
+    "week\" or \"a few days ago\" in place of the day, and no post from outside the week.\n"
+    "- THE HOOK, the first spoken lines: the week (its first and last day), then the week's count: how many posts he made and how many of them were about AI, "
     "then the top AI topics with how many posts each got, then the one post that stands out. Say only the counts THE "
     "POSTS sheet gives, and put [VERIFY BEFORE RENDER] with those counts in the production notes.\n"
     "- Then a short section with the heading \"Weekly Update\" whose Host line is exactly: \"" + UPDATE_LINE + "\"\n"
@@ -71,21 +149,34 @@ WEEKLY_RULES = (
 
 IDEA_LANE = (
     "CONTENT LANE - " + WEEKLY_MARK + " (this lane wins over every rule here about taking a side, a verdict, a "
-    "prediction or a breakout format): every idea is THIS WEEK'S episode of the channel's weekly series on what Elon "
-    "Musk posted about AI on X. Search X first for the posts @elonmusk made in the last 7 days, and the web for what "
+    "prediction or a breakout format): every idea is THE WEEK'S episode of the channel's weekly series on what Elon "
+    "Musk posted about AI on X. Search X first for the posts @elonmusk made in {week} (only those days), and the web for what "
     "each one refers to. Each idea is the same weekly episode led by a different top story of his week, so the "
     "creator picks the lead. Every title starts \"" + TITLE_FORM + "\" and then names the lead story in 4 to 7 words "
-    "(\"Elon on AI This Week: EU Approves Tesla FSD, Wheel Stays\"). The angle names the week's AI topics in order "
+    "(\"Elon on AI This Week: EU Approves Tesla FSD, Wheel Stays\"). Every angle starts with the line \"{week_line}.\" and then names the week's AI topics in order "
     "of how many posts each got, the post he answered or gave a \U0001F4AF that matters most, and the links of the "
-    "posts. It reports the week: no side, no verdict, no prediction. Every post named is real, dated inside the last "
-    "7 days, and carries its link.\n\n")
+    "posts. It reports the week: no side, no verdict, no prediction. Every post named is real, carries the day it was posted "
+    "(inside that week) and its link.\n\n")
+
+
+def idea_lane(start=None, end=None) -> str:
+    """The Idea Generator's lane text for one week (the latest week when no days are given)."""
+    a, b = week_range(start, end)
+    return IDEA_LANE.replace("{week_line}", week_line(a, b)).replace("{week}", "the week of " + week_words(a, b))
 
 BRIEF_FORMAT = (
-    "THIS BRIEF IS FOR THE " + WEEKLY_MARK + ". Its first line is exactly \"" + WEEKLY_MARK + "\". It reports what "
+    "THIS BRIEF IS FOR THE " + WEEKLY_MARK + ". Its first line is exactly \"" + WEEKLY_MARK + "\" and its second line is the week, exactly as given: \"{week_line}\" "
+    "(" + "{week}). It reports what "
     "Elon Musk posted about AI on X this week: it takes no side and builds to no verdict (where the instructions "
     "above ask for a side, winners and losers or a verdict, leave that out). The opening paragraph names the week's "
     "lead story and the other AI topics of his week in order of how many posts each got. 2026 TOUCHPOINTS lists the "
-    "posts, each with its day and its link, and for a reply, a quote or a \U0001F4AF the post it answers.\n\n")
+    "posts of that week only, each with its day (weekday and date) and its link, and for a reply, a quote or a \U0001F4AF the post it answers.\n\n")
+
+
+def brief_format(start=None, end=None) -> str:
+    """The brief's format text for one week (the latest week when no days are given)."""
+    a, b = week_range(start, end)
+    return BRIEF_FORMAT.replace("{week_line}", week_line(a, b)).replace("{week}", week_words(a, b))
 
 
 def is_agree(text: str) -> bool:
@@ -97,9 +188,10 @@ def _grok_key() -> str:
     return (os.getenv("XAI_API_KEY") or os.getenv("GROK_API_KEY") or "").strip().strip('"').strip("'")
 
 
-def find_posts(days: int = DAYS, model: str = "") -> dict:
+def find_posts(days: int = DAYS, model: str = "", start=None, end=None) -> dict:
     """{"posts": [{url, date, text, about_ai, topic, kind, to_handle, to_url, to_text}], "seen": how many of his
-    posts the search showed}: his posts of the last `days` days, found by Grok searching X. One paid Grok call.
+    posts the search showed}: his posts of the last `days` days (or from `start` to `end`, both days included), found by Grok searching X.
+    "start"/"end" (dates) say which days were read. One paid Grok call.
     {"posts": [], "seen": 0, "error": why} when Grok is not set up or the search fails."""
     key = _grok_key()
     if not key:
@@ -110,13 +202,15 @@ def find_posts(days: int = DAYS, model: str = "") -> dict:
         from xai_sdk.tools import x_search
     except ImportError as e:
         return {"posts": [], "seen": 0, "error": f"Grok search unavailable ({e})"}
-    now = _dt.datetime.now()
-    since = now - _dt.timedelta(days=days)
+    a, b = week_range(start, end) if (start or end) else week_range(_dt.date.today() - _dt.timedelta(days=days))
+    since = _dt.datetime.combine(a, _dt.time.min)
+    now = _dt.datetime.combine(b, _dt.time.max)
     ask = (f"Read the posts @elonmusk made on X from {since:%B %d, %Y} to {now:%B %d, %Y} (his own posts, his replies "
            "and the posts he quoted). Search several times so you see as many of them as you can.\n"
            "Return one JSON object: {\"seen\": the number of his posts from those days that you saw in search "
            f"results, \"posts\": [up to {MAX_POSTS} of them, every post about AI first (AI models, Grok, xAI, Tesla "
-           "self-driving, robots, chips, compute, the AI race, other AI companies), newest first]}. Each post is an "
+           "self-driving, robots, chips, compute, the AI race, other AI companies), newest first]}. "
+           "Leave out every post made before or after those days. Each post is an "
            "object with: url (the post's own link, https://x.com/elonmusk/status/...), date (YYYY-MM-DD), text (his "
            "exact words; a one hundred emoji stays an emoji), about_ai (true or false), topic (2 to 4 words; the same "
            "words for posts on the same subject), kind (\"post\", \"reply\" or \"quote\"), and for a reply or a "
@@ -126,13 +220,23 @@ def find_posts(days: int = DAYS, model: str = "") -> dict:
     try:
         client = xai_sdk.Client(api_key=key)
         chat = client.chat.create(model=model or os.getenv("IDEA_GROK_MODEL", "grok-4.5"), temperature=0.1,
-                                  tools=[x_search(from_date=since, allowed_x_handles=["elonmusk"])], max_turns=8)
+                                  tools=[x_search(from_date=since, to_date=now + _dt.timedelta(seconds=1),
+                                                  allowed_x_handles=["elonmusk"])], max_turns=8)
         chat.append(_sys("You read posts on X and report them exactly. You answer with one JSON object only."))
         chat.append(_usr(ask))
         text = (getattr(chat.sample(), "content", "") or "").strip()
     except Exception as e:  # noqa: BLE001 - the script is still written, from the brief alone
-        return {"posts": [], "seen": 0, "error": str(e).replace(key, "***")[:160]}
-    return clean_posts(text)
+        return {"posts": [], "seen": 0, "error": str(e).replace(key, "***")[:160], "start": a, "end": b}
+    return in_week(clean_posts(text), a, b)
+
+
+def in_week(found: dict, a, b) -> dict:
+    """The search's posts with the week on them, and without the posts dated outside it (a post with no date
+    stays: the search was asked for those days only)."""
+    a, b = _day(a), _day(b)
+    posts = [p for p in (found or {}).get("posts") or [] if not _day(p.get("date")) or a <= _day(p["date"]) <= b]
+    return {**(found or {}), "posts": posts, "seen": max(len(posts), int((found or {}).get("seen") or 0)),
+            "start": a, "end": b}
 
 
 def clean_posts(text) -> dict:
@@ -201,8 +305,23 @@ def read_answers(posts: list, reader: Optional[Callable] = None) -> list:
             p.update(kind="reply" if r["how"] == "reply" else "quote", to_handle=r["handle"], to_url=r["url"])
             if other["served"] and other["text"]:
                 p["to_text"] = other["text"][:900]
+                p["to_date"] = embed_day(pages2.get(r["id"])) or p.get("to_date") or ""
                 p["read"] = True                # (its words were read on X just now)
     return posts
+
+
+_EMBED_DAY_RE = re.compile(r"·\s*([A-Z][a-z]{2})[a-z]*\.?\s+(\d{1,2}),\s*(\d{4})")
+
+
+def embed_day(page) -> str:
+    """The day X's embed page shows for a post ("3:21 PM · Dec 12, 2026") as "2026-12-12" ('' when it shows none)."""
+    m = _EMBED_DAY_RE.search(str((page or {}).get("text") or "") if isinstance(page, dict) else str(page or ""))
+    if not m:
+        return ""
+    try:
+        return _dt.datetime.strptime(f"{m.group(1)} {m.group(2)} {m.group(3)}", "%b %d %Y").date().isoformat()
+    except ValueError:
+        return ""
 
 
 def posts_sheet(found: dict) -> str:
@@ -215,19 +334,23 @@ def posts_sheet(found: dict) -> str:
     for p in ai:
         topics[p.get("topic") or "other"] = topics.get(p.get("topic") or "other", 0) + 1
     rows = []
+    a, b = week_range(found.get("start"), found.get("end"))
     for k, p in enumerate(ai or posts, 1):
-        row = f'{k}. {p.get("date") or "this week"} - topic: {p.get("topic") or "other"} - Elon posted: "{p["text"]}" - {p["url"]}'
+        day = f'{day_words(p.get("date"))} ({p["date"]})' if _day(p.get("date")) else "day not known (do not say a date for it)"
+        row = f'{k}. {day} - topic: {p.get("topic") or "other"} - Elon posted: "{p["text"]}" - {p["url"]}'
         if p.get("to_url") or p.get("to_text"):
             how = "He was answering" if p.get("kind") == "reply" else "He was showing (quoting)"
             row += (f'\n   {how} @{p.get("to_handle") or "another account"}'
                     + (f', who wrote: "{p["to_text"]}"' if p.get("to_text") else " (its words could not be read: do not quote it)")
+                    + (f' (posted {day_words(p["to_date"])})' if _day(p.get("to_date")) else "")
                     + (f' - {p["to_url"]}' if p.get("to_url") else ""))
             if is_agree(p["text"]):
                 row += "\n   (His whole answer is a one hundred: he agrees with that post.)"
         rows.append(row)
     counts = ", ".join(f"{t} ({n})" for t, n in sorted(topics.items(), key=lambda kv: -kv[1]))
     return ("THE POSTS (read from X just now for this script; the only posts and the only words the script may quote)\n"
-            f"Posts of his seen for the last {DAYS} days: {found.get('seen') or len(posts)}. About AI: {len(ai)}."
+            f"{week_line(a, b)} (say it as: {week_words(a, b)})\n"
+            f"Posts of his seen from {week_words(a, b)}: {found.get('seen') or len(posts)}. About AI: {len(ai)}."
             + (f" AI topics by number of posts: {counts}." if counts else "")
             + " These are counts of the posts the search showed, not of every post he made: put them in a "
               "[VERIFY BEFORE RENDER] note.\n" + "\n".join(rows) + "\n")
@@ -237,18 +360,75 @@ def weekly_brief(title: str, brief: str, log: Callable = lambda m: None, finder:
                  reader: Optional[Callable] = None) -> str:
     """The brief of a weekly episode with the format's rules and THE POSTS sheet in front. The search is paid (one
     Grok call); reading the answered posts is not."""
-    found = (finder or find_posts)()
+    a, b = week_of(brief) or week_range()
+    found = finder() if finder else find_posts(start=a, end=b)
+    found = {**found, "start": found.get("start") or a, "end": found.get("end") or b}
     if found.get("error"):
         log(f"⚠️ Elon weekly: his posts were not searched ({found['error']}); the script is written from the brief.")
     if found.get("posts"):
-        log(f"\U0001F4C5 Elon weekly: {len(found['posts'])} of his posts found for the last {DAYS} days, "
+        log(f"\U0001F4C5 Elon weekly: {len(found['posts'])} of his posts found for {week_words(a, b)}, "
             f"{sum(1 for p in found['posts'] if p.get('about_ai'))} about AI. Reading the posts he answered…")
         found["posts"] = read_answers(found["posts"], reader)
         n = sum(1 for p in found["posts"] if p.get("to_text"))
         log(f"\U0001F4C5 Elon weekly: {n} post(s) he answered or quoted were read; the script quotes their key lines.")
     sheet = posts_sheet(found)
-    head = WEEKLY_RULES + ("\n" + sheet if sheet else "")
+    head = WEEKLY_RULES + "\n" + (sheet or f"{week_line(a, b)} (say it as: {week_words(a, b)})\n")
     body = str(brief or "")
     if WEEKLY_MARK.lower() in body.lower()[:400]:
         body = re.sub(re.escape(WEEKLY_MARK), "", body, count=1, flags=re.I).lstrip(" .:\n")
+    body = _WEEK_RE.sub("", body, count=1).lstrip(" .:\n")          # (the sheet has the week's line)
     return head + ("\n" + body if body else "")
+
+
+def script_week(script: str) -> Optional[tuple]:
+    """The week a weekly script covers, from its WEEK line (None for a script written before the line existed)."""
+    return week_of(script)
+
+
+def more_days(script: str, today=None) -> tuple:
+    """The days 📅 Add days offers first: from the day after the script's last day up to today (the last two
+    days when the script has no WEEK line or already reaches today)."""
+    today = _day(today) or _dt.date.today()
+    wk = script_week(script)
+    if wk and wk[1] < today:
+        return max(wk[1] + _dt.timedelta(days=1), today - _dt.timedelta(days=MAX_WEEK_DAYS)), today
+    return today - _dt.timedelta(days=1), today
+
+
+def add_days_ask(script: str, found: dict) -> tuple:
+    """(the change request for the script refiner, the script's new week) to work the posts of more days into a
+    weekly script. `found` is find_posts' answer for those days, with the answered posts read. ('', week) when
+    the days have no post about AI that the script does not already carry."""
+    a, b = week_range(found.get("start"), found.get("end"))
+    old = script_week(script)
+    new = (min(old[0], a), max(old[1], b)) if old else (a, b)
+    have = set(re.findall(r"/status/(\d{5,25})", str(script or "")))
+    fresh = [p for p in (found.get("posts") or []) if p.get("id") not in have]
+    ai = [p for p in fresh if p.get("about_ai")]
+    if not ai:
+        return "", new
+    sheet = posts_sheet({**found, "posts": fresh, "seen": len(fresh)})
+    line = week_line(*new)
+    return (
+        "ADD MORE DAYS TO THIS WEEKLY EPISODE. The script reports what Elon Musk posted about AI on X in one week. "
+        f"Work in his posts from {week_words(a, b)}, which THE POSTS sheet below lists. Change nothing else.\n"
+        f"1. THE WEEK. The episode now covers {week_words(*new)}. "
+        + ("Change the production note with the WEEK line to: " if old else
+           "Right under the title, before the first heading, add this production note: ")
+        + f"[PRODUCTION BEGIN] {line} [PRODUCTION END]. In the hook the Host says the week as "
+        f"\"From {week_words(*new).rsplit(',', 1)[0]}\"; correct every place the script says the week's days.\n"
+        f"2. THE COUNTS. The sheet's counts are for the added days only ({len(fresh)} more posts seen, {len(ai)} "
+        "about AI). Add them to the counts the hook says (posts in all, posts about AI, posts for each topic) and "
+        "keep the [VERIFY BEFORE RENDER] note with the new counts. Put the topics in the hook in the new order "
+        "when the order changes.\n"
+        "3. THE POSTS. Each new post about AI goes into the chapter of its topic, after the posts already there, in "
+        "the order of their days. A topic with no chapter gets a new chapter of the same form right before the "
+        "close. For each: the Host says its day (\"On Saturday, December 20, Elon posted: ...\"), his words word "
+        "for word, what it refers to and what changes for a normal viewer. When he answered, quoted or gave a "
+        "one hundred to another post, the Host first says that post's most significant line word for word and who "
+        "wrote it, with [QUOTE / RESOLVE] Author - \"the exact line\" - post on X, date - link in a production "
+        "note right before it. Every new post has [SRC: its link] in a production note.\n"
+        "4. DATES. Where a post already in the script is named without its day and its day is known from the "
+        "script's own notes, add the day. Never say a date that is not in the script or in the sheet.\n"
+        "5. Quote only words that are in the sheet. No verdict, no prediction, no side. The close stays the last "
+        f"line, word for word: \"{CLOSE_LINE}\"\n\n" + sheet), new
