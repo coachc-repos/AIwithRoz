@@ -21,7 +21,8 @@ from typing import Optional
 # built after, from that section). `paid`: needs more than Claude's own writing.
 STYLES = {
     "slide": {"label": "Slide", "hint": "words, figures and lists on glass cards", "paid": ""},
-    "2d": {"label": "2D scene", "hint": "a flat, glassy animated drawing", "paid": ""},
+    "2d": {"label": "2D scene", "hint": "a hand-drawn picture per sentence, with the real things in it",
+           "paid": "every drawing is a Grok picture, made when you press 🖍️ Draw"},
     "3d": {"label": "3D scene", "hint": "a 3D world the camera flies through", "paid": "Meshy makes any new 3D model once"},
     "board": {"label": "Cut-out board", "hint": "paper cut-outs on a desk: logos, footage, photos, chalk notes",
               "paid": "footage in a cut-out is a Grok clip, made when you press its button"},
@@ -46,9 +47,9 @@ CARTOON_RUN = 2             # cartoon scenes come two in a row where they can: o
 NOTES = {
     "slide": ('a SLIDE: data-kind="slide" and no data-style on the section: its point as a few clear words on glass '
               "cards, any numbers as big stats, animated in on the words."),
-    "2d": ('an illustrated 2D SCENE: data-kind="scene" and no data-style on the section: a full-frame animated '
-           "drawing in true 2D with the glass look (the app's data-ico icons for things, frosted plates), with "
-           "motion, not a text card and no cartoon people."),
+    # 🎨 2D scenes are drawn (the creator, 2026-12-19, of two flat icon scenes: "this also looks terrible -- way too
+    # vanilla - it needs a style change ... please make the 2D scenes much more stylistic"; yes to drawn by default).
+    "2d": ('a DRAWN 2D SCENE: data-kind="scene" and data-style="cartoon" on the section, its body ONLY a shot list written by the DRAWN CARTOON SCENE rule (one toon-shot for every spoken sentence). An illustrator draws each shot, so it has a hand-made style and shows the real things: a scene about things and not people is drawn too, as wide and insert shots of the real things the words name (the real car, the real screen, the real place), with a person only where the sentence is about one. Never the flat icon layout.'),
     "3d": ("a 3D SCENE: the app builds it in 3D after you write it. Write the section as the illustrated 2D scene "
            '(data-kind="scene", no data-style) the 3D build will read: the things, people and places the words name.'),
     "board": ('a CUT-OUT BOARD: data-kind="slide" and data-style="board" on the section, laid out by the CUT-OUT '
@@ -60,9 +61,16 @@ NOTES = {
             "list written by the DRAWN CARTOON SCENE rule (one toon-shot for every spoken sentence)."),
 }
 
+# A video that does not mix styles: its 2D scenes are drawn too (explainer_video adds this to the writer's context).
+DRAWN_2D_RULE = (
+    "\n2D SCENES ARE DRAWN (the creator, 2026-12-19: flat icon scenes are \"way too vanilla\", 2D scenes must be "
+    "\"much more stylistic\"). Every section you would write as an illustrated scene (data-kind=\"scene\") is "
+    + NOTES["2d"][2:] + " Write the flat illustrated scene (the scene class, sc objects, data-ico glass icons) only "
+    "when the task itself asks for a flat 2D scene.\n")
+
 RULE = """
 THIS VIDEO MIXES SCENE STYLES (the creator, 2026-12-18: "mix all of the paradigms up ... look more like it's custom edited")
-The app has dealt every slide one style, so the picture changes form from scene to scene: a slide, an illustrated 2D scene, a 3D scene, a cut-out board, and cartoon scenes where the creator ticked them. Each slide's brief ends with "STYLE:". Write the slide in that style; it wins over the kind in the brackets and over "when a passage could be either". A slide with no STYLE line keeps the plan's kind. Whatever the style, the deck's colours, type and cue rules are the same, so the styles sit beside each other with no jump.
+The app has dealt every slide one style, so the picture changes form from scene to scene: a slide, a drawn 2D scene, a 3D scene, a cut-out board, and cartoon scenes where the creator ticked them. Each slide's brief ends with "STYLE:". Write the slide in that style; it wins over the kind in the brackets and over "when a passage could be either". A slide with no STYLE line keeps the plan's kind. Whatever the style, the deck's colours, type and cue rules are the same, so the styles sit beside each other with no jump.
 """
 
 

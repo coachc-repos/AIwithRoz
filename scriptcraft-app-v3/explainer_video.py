@@ -11462,6 +11462,10 @@ def _context_blocks(project: "Project", timeline: Timeline) -> list:
     import explainer_mix as _mix
     if _mix.is_on(project.data):               # 🎛 a mixed video: the app deals each slide its style
         text += _mix.RULE
+    if not project.data.get("cartoon_all"):    # 🎨 2D scenes are drawn illustrations: the rule and the cast's names
+        import explainer_toons as _toons2
+        import explainer_toondraw as _tdraw2
+        text += ("" if _mix.is_on(project.data) else _mix.DRAWN_2D_RULE) + _toons2.real_block(_tdraw2.cast_of(project)) + "\n"
     blocks = []
     host = project.presenter()
     still = project.dir / "host" / "still.jpg"
