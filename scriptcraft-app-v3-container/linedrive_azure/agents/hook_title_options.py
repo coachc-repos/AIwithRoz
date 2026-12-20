@@ -344,6 +344,10 @@ def make_options(client, script: str, title: str, brief: str = "", current: str 
                 + (f"BRIEF:\n{brief.strip()[:4000]}\n\n" if (brief or "").strip() else "")
                 + (f"CURRENT HOOK:\n{current}\n\n" if current else "")
                 + f"SCRIPT:\n{(script or '')[:SCRIPT_CHARS]}")
+    # 📅 The Elon weekly update: every hook starts with the series line, then the week's highlights (elon_weekly.py)
+    from . import elon_weekly
+    if elon_weekly.wants_weekly(title, (brief or "")[:3000], (script or "")[:3000]):
+        user = elon_weekly.hook_rule() + "\n\n" + user
     msg = client.beta.messages.create(
         model=MODEL, max_tokens=16000, system=system_prompt(before, hook_words, examples, is_tutorial=tutorial),
         messages=[{"role": "user", "content": user}],

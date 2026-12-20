@@ -755,7 +755,9 @@ def build_pro_user_message(title: str, brief: str = "", quotes: Optional[list] =
         user += ("\n\nTHIS SCRIPT IS THE ELON WEEKLY AI UPDATE. Its rules, at the top of the brief, win over the "
                  "reference, the playbook and the channel script rules: the WEEK line in a production note under "
                  "the title, the week said in the hook, the day of every post said with the post (\"On Tuesday, "
-                 "December 16, Elon posted: ...\"), the count hook, the Weekly Update line, one "
+                 "December 16, Elon posted: ...\"), the hook that starts with the series line said exactly and then runs "
+                 "through this week's highlights (the counts, the top topics, the one post), the first chapter right after the hook (no Weekly "
+                 "Update section and no subscribe ask anywhere), one "
                  "chapter a topic, the key line of each post he answered read out word for word with who wrote it, "
                  "and the close said exactly as given, with nothing after it: no verdict, no call back, no "
                  "prediction, no closing question.")

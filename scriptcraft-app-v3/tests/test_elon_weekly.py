@@ -18,11 +18,32 @@ assert not ew.wants_weekly("Musk Will Win the AI Race", "a brief about Elon this
 assert ew.is_agree("\U0001F4AF") and ew.is_agree(" \U0001F4AF\U0001F4AF ") and not ew.is_agree("\U0001F4AF agreed, this is big")
 
 # ---- the rules: the count hook, the fixed lines, the answered post quoted, the close, the bans
-for need in (ew.UPDATE_LINE, ew.CLOSE_LINE, "THESE RULES WIN", "most significant line", "word for word and says who wrote it",
+for need in (ew.OPEN_LINE, "has two parts", "this week's highlights", "never copy its words or its numbers", "NOTHING BETWEEN THE HOOK AND THE FIRST CHAPTER", ew.CLOSE_LINE, "THESE RULES WIN", "most significant line", "word for word and says who wrote it",
              "a one hundred, which means he agrees", "[QUOTE / RESOLVE]", "No Roz's verdict", "no call back to the hook",
              "no closing question", "[SRC: link]"):
     assert need in ew.WEEKLY_RULES, need
 assert "we will see you next week" in ew.CLOSE_LINE.lower()
+# the hook starts with what these episodes are, then this week's highlights; the hook picker gets the same form
+assert "Elon Musk's eyes" in ew.OPEN_LINE
+# no subscribe ask in the script: the explainer's subscribe slide, a quarter in, says the weekly words
+assert ew.SUBSCRIBE_LINE not in ew.WEEKLY_RULES and "whose Host line is exactly" not in ew.WEEKLY_RULES
+assert "never says \"subscribe\"" in ew.WEEKLY_RULES and "every week" in ew.SUBSCRIBE_LINE and "Subscribe" in ew.SUBSCRIBE_LINE
+import explainer_video as _xv
+_P = lambda t: type("P", (), {"data": {"title": t}})()
+assert _xv.subscribe_series_text(_P("Elon on AI This Week: Robotaxi vs Owning a Car")) == ew.SUBSCRIBE_LINE
+assert _xv.subscribe_series_text(_P("Why Chips Got Cheap")) == ""
+assert ew.OPEN_LINE in ew.hook_rule() and "never in the first line" in ew.hook_rule()
+from linedrive_azure.agents import hook_title_options as _hto
+class _Msgs:
+    def __init__(self): self.users = []
+    def create(self, **kw):
+        self.users.append(kw["messages"][0]["content"])
+        return type("M", (), {"stop_reason": "end_turn", "usage": None, "content": [type("B", (), {"type": "text", "text": json.dumps({"hooks": [], "titles": []})})()]})()
+_m = _Msgs(); _cl = type("C", (), {"beta": type("Bt", (), {"messages": _m})()})()
+for _t in ("Elon on AI This Week: Robotaxi vs Owning a Car", "Why Chips Got Cheap"):
+    try: _hto.make_options(_cl, "Host: words.", _t, "", before=False)
+    except Exception: pass
+assert len(_m.users) >= 2 and ew.OPEN_LINE in _m.users[0] and ew.OPEN_LINE not in _m.users[1], "weekly hook form to the picker only"
 
 # ---- the search's reply is cleaned: only his own posts with a link and words
 raw = json.dumps({"seen": 41, "posts": [

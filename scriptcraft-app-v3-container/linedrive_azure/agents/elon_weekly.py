@@ -31,8 +31,18 @@ from typing import Callable, Optional
 
 WEEKLY_MARK = "ELON WEEKLY AI UPDATE"
 TITLE_FORM = "Elon on AI This Week: "
-UPDATE_LINE = ("This is our weekly update on Elon Musk and AI, and a new one comes out every week, so subscribe and "
-               "you will get the next one.")
+# The hook's first spoken line: what these episodes are (the creator, 2026-12-20: the hook "needs to start with
+# what we do in these episodes which is highlight everything in AI in Elon's eyes the last week").
+OPEN_LINE = "Every week, we show you everything in AI through Elon Musk's eyes. Here is this week."
+# The subscribe ask is not in the script (the creator, 2026-12-20: "get rid of this at the beginning of these
+# script right before chapter 1 ... the call for subscribing at 25% as usual but a blurb about the weekly
+# reports"): the explainer's own subscribe slide, a quarter of the way in, says these words in a weekly video.
+SUBSCRIBE_LINE = ("Thank you for watching this far. We make one of these reports every week: everything Elon Musk "
+                  "posted about AI in the last seven days. Subscribe and you will get the next one.")
+HOOK_EXAMPLE = ("\"From December thirteenth to December twentieth, twenty twenty-six, we found forty three Elon Musk "
+                "posts. Fifteen were about AI, and the biggest claim had no price. Grok Bot got five. Grok models and "
+                "Cybercab, three each. On Monday, December fourteenth, he wrote that owning a car will be a choice. "
+                "What does a ride cost?\"")
 CLOSE_LINE = "That is it for this week's Elon AI update. We will see you next week."
 DAYS = 7
 MAX_POSTS = 40              # posts asked of the search
@@ -125,10 +135,17 @@ WEEKLY_RULES = (
     "sheet gives it: \"On Tuesday, December 16, Elon posted: ...\". When the sheet gives the day of the post he "
     "answered, say it when it is a different day. Never say a date the sheet does not give, never \"earlier this "
     "week\" or \"a few days ago\" in place of the day, and no post from outside the week.\n"
-    "- THE HOOK, the first spoken lines: the week (its first and last day), then the week's count: how many posts he made and how many of them were about AI, "
-    "then the top AI topics with how many posts each got, then the one post that stands out. Say only the counts THE "
-    "POSTS sheet gives, and put [VERIFY BEFORE RENDER] with those counts in the production notes.\n"
-    "- Then a short section with the heading \"Weekly Update\" whose Host line is exactly: \"" + UPDATE_LINE + "\"\n"
+    "- THE HOOK, the first spoken lines, has two parts. FIRST the Host says what these episodes are, exactly: \""
+    + OPEN_LINE + "\" THEN a quick run of this week's highlights, in this order: the week (its first and last day), "
+    "how many posts he made and how many of them were about AI, the top AI topics with how many posts each got, "
+    "then the one post that stands out, with its day, and the question it leaves open. Short sentences, counts "
+    "first, no warm-up between the two parts. An example of the form (never copy its words or its numbers): "
+    + HOOK_EXAMPLE + " Say only the counts THE POSTS sheet gives, and put [VERIFY BEFORE RENDER] with those counts "
+    "in the production notes. The hook's length limit is for the highlights; the first line is on top of it.\n"
+    "- NOTHING BETWEEN THE HOOK AND THE FIRST CHAPTER: no \"Weekly Update\" section, no line about the series, no "
+    "subscribe ask. The first chapter starts right after the hook. The Host never says \"subscribe\" anywhere in "
+    "the script: the video's own subscribe moment, a quarter of the way in, says that a report comes out every "
+    "week.\n"
     "- THE CHAPTERS: one chapter a topic, the topic with the most posts first. In each: what he posted (his own words, "
     "word for word, with the day), what it refers to, what changes for a normal viewer, and what the post does not "
     "say.\n"
@@ -146,6 +163,18 @@ WEEKLY_RULES = (
     "there. No Roz's verdict, no \"my call\", no prediction, no percentage bet, no call back to the hook, no closing "
     "question, no \"tell me in the comments\", and no heading named Verdict, Call Back, Prediction or "
     "Recommendation.\n")
+
+def hook_rule() -> str:
+    """The weekly hook's form, for a writer of hooks that does not see the weekly rules (the hook picker)."""
+    return ("THIS VIDEO IS THE " + WEEKLY_MARK + ": a report of what Elon Musk posted about AI on X in one week. It "
+            "takes no side. EVERY hook starts with this line, exactly: \"" + OPEN_LINE + "\" Then a quick run of this "
+            "week's highlights: the week (its first and last day), how many posts he made and how many were about "
+            "AI, the top AI topics with how many posts each got, then the one post that stands out, with its day, "
+            "and the question it leaves open. The hooks differ in the post they end on and in the order of the "
+            "topics, never in the first line. Use only the counts, days and posts the brief or the script gives. An "
+            "example of the form (never copy its words or its numbers): " + HOOK_EXAMPLE + " The length limit is for "
+            "the highlights; the first line is on top of it.")
+
 
 IDEA_LANE = (
     "CONTENT LANE - " + WEEKLY_MARK + " (this lane wins over every rule here about taking a side, a verdict, a "
@@ -416,7 +445,9 @@ def add_days_ask(script: str, found: dict) -> tuple:
         + ("Change the production note with the WEEK line to: " if old else
            "Right under the title, before the first heading, add this production note: ")
         + f"[PRODUCTION BEGIN] {line} [PRODUCTION END]. In the hook the Host says the week as "
-        f"\"From {week_words(*new).rsplit(',', 1)[0]}\"; correct every place the script says the week's days.\n"
+        f"\"From {week_words(*new).rsplit(',', 1)[0]}\"; correct every place the script says the week's days The hook's "
+        f"first line stays, or is added when it is not there: \"{OPEN_LINE}\" When the script has a \"Weekly "
+        "Update\" section with a subscribe line right after the hook, take that section out.\n"
         f"2. THE COUNTS. The sheet's counts are for the added days only ({len(fresh)} more posts seen, {len(ai)} "
         "about AI). Add them to the counts the hook says (posts in all, posts about AI, posts for each topic) and "
         "keep the [VERIFY BEFORE RENDER] note with the new counts. Put the topics in the hook in the new order "

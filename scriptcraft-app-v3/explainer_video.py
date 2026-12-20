@@ -7286,12 +7286,24 @@ def subscribe_after(project: "Project", slides: list) -> str:
     return subscribe_anchor(slides, float(project.data.get("audio_seconds") or 0))
 
 
+def subscribe_series_text(project: "Project") -> str:
+    """The subscribe words of a series that has its own: the weekly Elon update says a report comes out every
+    week (user 2026-12-20; its script has no subscribe ask). "" for any other video."""
+    try:
+        from linedrive_azure.agents import elon_weekly
+        if elon_weekly.wants_weekly(project.data.get("title") or ""):
+            return elon_weekly.SUBSCRIBE_LINE
+    except Exception:  # noqa: BLE001
+        pass
+    return ""
+
+
 def subscribe_ensure(project: "Project", text: str = "") -> Optional[dict]:
     """The video's subscribe slide, added (with `text`, or the default words) when
     it has none and is not turned off. None when turned off, or when the script asks already."""
     if subscribe_out(project):
         return None
-    words = (str(text or "").strip() or SUBSCRIBE_DEFAULT_TEXT)[:INSERT_TALK_MAX]
+    words = (subscribe_series_text(project) or str(text or "").strip() or SUBSCRIBE_DEFAULT_TEXT)[:INSERT_TALK_MAX]
 
     def add(items):
         rec = next((v for v in items if v.get("role") == SUBSCRIBE_ROLE), None)
