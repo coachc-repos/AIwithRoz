@@ -5864,6 +5864,7 @@
             });
         });
         buildPath();
+        buildWorldActs();
     }
     function sceneWeight(d, t) {
         // A short scene (a 1.5-3 s hook card) cuts straight in and out: no time for a flight.
@@ -6093,6 +6094,797 @@
         PLACES.forEach(function (pl) {
             if (pl.set) pl.set.visible = pl.ds.some(function (d) { return d.root.visible; });
         });
+    }
+    // ======================================================================
+    // 🌍 The world acts (user, 2026-12-20: "The background or the actual environment that hosts the 3D
+    // objects needs to be a little bit more relevant animated. Because all it is a bunch of objects on the
+    // path that get highlighted as the talking happens. So we need to have some action or animation in the
+    // 3D that gives the environment more life and more applicability and context based on what's being read
+    // and not just objects popping up"). Two layers, both in Model world only and both a function of the
+    // time alone (every render worker draws the same frame):
+    //  - ACTIONS (sc.world, from explainer_scenes3d.WORLD_FX): on the narration's words the PLACE does
+    //    something around one of its things: the ground cracks, lights switch on across it, buildings rise
+    //    out of it, a storm rolls over it, the thing launches. A lasting one stays to its `until` or to the
+    //    end of the place; quake and pulse play once.
+    //  - LIFE: every set moves a little all the time (traffic in the city, LEDs and data pulses in the lab,
+    //    a crane on the site, cloud shadows over the map, window light over the desk, shooting stars at
+    //    night, dust in the air), so no place is a still shelf.
+    // Everything stands in the place's own group (its plate's units, like its things), so it travels and
+    // hides with the place; the sky and the lights are changed only while the camera is on the place.
+    // ======================================================================
+    var WFX_QUICK = { quake: 1.5, pulse: 2.0 }, WFX_IN = 0.9, WFX_OUT = 0.9;
+    var WFX = { ready: false, keyBase: 0, keyCol: null, hemi: null, hemiBase: 0, hemiCol: null, spot: null, expo: 1 };
+    var WFX_DEF = { power_on: '#7cc8ff', crack: '#ff6a3d', flood: '#9fb3c8', flow: '#7fd3ff', spread: '#e5484d',
+                    shower: '#f5b83d', pulse: '#ff8a3d' };
+    function wfxCol(hex, fx) { return setColor(/^#[0-9a-fA-F]{6}$/.test(hex || '') ? hex : (WFX_DEF[fx] || '#ffffff')); }
+    function placeEnd(pl) { var d = pl.ds[pl.ds.length - 1]; return d.cutOut != null ? d.cutOut : d.sc.t1; }
+    function plateW(pl) { return Math.max(PLATE_W, pl.w || PLATE_W); }
+    // The thing an action is on: the one with that key in its beat, or the latest beat before it in the place.
+    function actThing(pl, d, key) {
+        if (!key) return null;
+        for (var i = pl.ds.indexOf(d); i >= 0; i--) {
+            var hit = pl.ds[i].items.filter(function (it) { return it.o.key === key; })[0];
+            if (hit) return hit;
+        }
+        return null;
+    }
+    function liveItem(it, t) { while (it && it.next && t >= beatStart(it.next.d)) it = it.next; return it; }
+    // 0..1: how much of the action shows at t.
+    function actK(a, t) {
+        if (t < a.t) return 0;
+        if (WFX_QUICK[a.fx]) return t < a.t + WFX_QUICK[a.fx] ? 1 : 0;
+        var k = ease(t, a.t, a.t + WFX_IN);
+        if (a.end != null) k *= 1 - ease(t, a.end, a.end + WFX_OUT);
+        return k;
+    }
+    // ---- A flat layer on the plate, drawn by a small shader so it never spills over the plate's edge:
+    // a ring that sweeps out (pulse), a stain that spreads (spread), cloud shadows (the map), window light
+    // (the desk, the notebook, the studio), a tide (flood).
+    var GL_MODE = { ring: 0, stain: 1, clouds: 2, light: 3, tide: 4, glow: 5 };
+    function groundLayer(pl, mode, hex, op, add, y) {
+        var W = plateW(pl), m = new T.ShaderMaterial({
+            transparent: true, depthWrite: false, blending: add ? T.AdditiveBlending : T.NormalBlending,
+            uniforms: { uMode: { value: GL_MODE[mode] }, uR: { value: 0 }, uW: { value: 0.35 }, uOp: { value: 0 },
+                        uTime: { value: 0 }, uC: { value: new T.Vector2(0, 0) }, uCol: { value: setColor(hex) },
+                        uHalf: { value: new T.Vector2(W / 2, PLATE_D / 2) } },
+            vertexShader: 'varying vec2 vP; void main() { vP = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+            fragmentShader: [
+                'uniform float uMode, uR, uW, uOp, uTime; uniform vec2 uC, uHalf; uniform vec3 uCol; varying vec2 vP;',
+                'float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }',
+                'float n(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);',
+                '  return mix(mix(h(i), h(i + vec2(1.0, 0.0)), f.x), mix(h(i + vec2(0.0, 1.0)), h(i + vec2(1.0, 1.0)), f.x), f.y); }',
+                'float fbm(vec2 p) { return 0.5 * n(p) + 0.25 * n(p * 2.03) + 0.125 * n(p * 4.1) + 0.0625 * n(p * 8.3); }',
+                'void main() {',
+                '  float a = 0.0, d = length(vP - uC);',
+                '  float edge = smoothstep(0.0, 0.2, uHalf.x - abs(vP.x)) * smoothstep(0.0, 0.2, uHalf.y - abs(vP.y));',
+                '  if (uMode < 0.5) { a = smoothstep(uW, 0.0, abs(d - uR)) + 0.1 * smoothstep(uR, 0.0, d) * step(d, uR); }',
+                '  else if (uMode < 1.5) { float e = uR + (fbm(vP * 1.1) - 0.5) * 1.6; a = smoothstep(e, e - 0.7, d); }',
+                '  else if (uMode < 2.5) { a = smoothstep(0.52, 0.78, fbm(vP * 0.17 + vec2(uTime * 0.04, uTime * 0.015))); }',
+                '  else if (uMode < 3.5) { float s = sin((vP.x * 0.8 + vP.y * 0.45 - uTime * 0.16) * 2.4);',
+                '    a = smoothstep(0.6, 0.97, s) * (0.55 + 0.45 * sin(vP.x * 0.11 - uTime * 0.07)); }',
+                '  else if (uMode < 4.5) { a = smoothstep(uR, uR - 1.8, vP.x + (fbm(vP * 0.7) - 0.5) * 2.2); }',
+                '  else { a = smoothstep(uR, 0.0, d); a *= a; }',
+                '  gl_FragColor = vec4(uCol, clamp(a, 0.0, 1.0) * uOp * edge);',
+                '  #include <encodings_fragment>',
+                '}'].join('\n')
+        });
+        var mesh = new T.Mesh(new T.PlaneGeometry(W, PLATE_D), m);
+        mesh.rotation.x = -Math.PI / 2;
+        mesh.position.y = y || 0.03;
+        mesh.renderOrder = 3;
+        pl.fxg.add(mesh);
+        return m.uniforms;
+    }
+    function glowMatOf(c, op) {
+        return new T.MeshBasicMaterial({ color: c, transparent: true, opacity: op == null ? 1 : op, depthWrite: false,
+                                         blending: T.AdditiveBlending, toneMapped: false });
+    }
+    var _m4 = null, _q = null, _v = null, _s = null, _e = null;
+    function instSet(im, i, x, y, z, sx, sy, sz, rx, ry, rz) {
+        if (!_m4) { _m4 = new T.Matrix4(); _q = new T.Quaternion(); _v = new T.Vector3(); _s = new T.Vector3(); _e = new T.Euler(); }
+        _e.set(rx || 0, ry || 0, rz || 0);
+        _q.setFromEuler(_e);
+        _v.set(x, y, z);
+        _s.set(Math.max(1e-4, sx), Math.max(1e-4, sy), Math.max(1e-4, sz));
+        _m4.compose(_v, _q, _s);
+        im.setMatrixAt(i, _m4);
+    }
+    function instMesh(geo, material, n, parent) {
+        var im = new T.InstancedMesh(geo, material, n);
+        im.instanceMatrix.setUsage(T.DynamicDrawUsage);
+        im.frustumCulled = false;
+        parent.add(im);
+        return im;
+    }
+    // Where an action happens on the plate: its thing's spot, or the middle of the place.
+    function anchorOf(a) {
+        if (!a.it) return { x: 0, z: 0, r: 0.6, h: 1.2 };
+        var P = mwPose(a.it, a.t + 0.1);
+        return { x: P.x, z: P.z, r: Math.max(0.4, a.it.r || 0.6), h: Math.max(0.5, a.it.h * P.size) };
+    }
+
+    // ---- The actions. Each builder lays its pieces in the place's group and returns update(t, k): k is how
+    // much of it shows (0..1, see actK), t the time.
+    var ACT = {};
+    ACT.pulse = function (pl, a) {
+        var U = groundLayer(pl, 'ring', '#ffffff', 0, false, 0.035), c = a.col, A = anchorOf(a);
+        U.uCol.value = c;
+        U.uC.value.set(A.x, -A.z);
+        var U2 = groundLayer(pl, 'ring', '#ffffff', 0, false, 0.036);
+        U2.uCol.value = c;
+        U2.uC.value.set(A.x, -A.z);
+        return function (t, k) {
+            [[U, 0], [U2, 0.35]].forEach(function (p) {
+                var u = clamp((t - a.t - p[1]) / 1.5, 0, 1);
+                p[0].uR.value = 0.3 + 7.5 * (1 - Math.pow(1 - u, 2.2));
+                p[0].uW.value = 0.25 + 0.5 * u;
+                p[0].uOp.value = k * (u > 0 && u < 1 ? 0.95 * (1 - u * u) : 0);
+            });
+        };
+    };
+    ACT.spread = function (pl, a) {
+        var U = groundLayer(pl, 'stain', '#ffffff', 0, false, 0.028), A = anchorOf(a);
+        U.uCol.value = a.col;
+        U.uC.value.set(A.x, -A.z);
+        var reach = Math.hypot(plateW(pl) / 2 + Math.abs(A.x), PLATE_D / 2 + Math.abs(A.z)) + 1;
+        return function (t, k) {
+            var u = ease(t, a.t, a.t + 3.2);
+            U.uR.value = 0.4 + reach * u;
+            U.uOp.value = 0.5 * k;
+        };
+    };
+    // Lights switch on across the ground in a wave from the thing, and on the wall behind (a hall of racks
+    // coming online, a city waking up).
+    ACT.power_on = function (pl, a) {
+        var W = plateW(pl), A = anchorOf(a), rnd = seeded(811 + pl.n * 31), pts = [], x, z;
+        for (x = -W / 2 + 0.35; x <= W / 2 - 0.35; x += 0.5)
+            for (z = -PLATE_D / 2 + 0.35; z <= PLATE_D / 2 - 0.35; z += 0.5)
+                if (rnd() < 0.62) pts.push({ x: x + (rnd() - 0.5) * 0.12, z: z + (rnd() - 0.5) * 0.12, wall: false,
+                                             j: rnd() * 0.35 });
+        var wallPts = [], wy;
+        for (x = -W / 2 + 0.3; x <= W / 2 - 0.3; x += 0.34)
+            for (wy = 0.35; wy <= BACK_H - 0.6; wy += 0.3)
+                if (rnd() < 0.5) wallPts.push({ x: x, y: wy, j: rnd() * 0.5, wall: true });
+        var on = a.col, off = setColor(pl.setting === 'lab' || pl.setting === 'night' ? '#30363f' : '#8d8578');
+        var floor = instMesh(new T.BoxGeometry(0.13, 0.035, 0.13), new T.MeshBasicMaterial({ toneMapped: false }), pts.length, pl.fxg);
+        var wall = instMesh(new T.PlaneGeometry(0.16, 0.08), new T.MeshBasicMaterial({ toneMapped: false }), wallPts.length, pl.fxg);
+        var glow = groundLayer(pl, 'glow', '#ffffff', 0, true, 0.04);
+        glow.uCol.value = on;
+        glow.uC.value.set(A.x, -A.z);
+        var tmp = new T.Color(), SPEED = 3.2;
+        return function (t, k) {
+            var front = (t - a.t) * SPEED;
+            pts.forEach(function (p, i) {
+                var d = Math.hypot(p.x - A.x, p.z - A.z), u = clamp((front - d) / 0.6 - p.j, 0, 1) * k;
+                var flick = u > 0 && u < 1 ? 0.6 + 0.4 * Math.sin(t * 40 + i) : 1, rise = clamp((front - d) / 0.4 + 1, 0, 1) * (k > 0 ? 1 : 0);
+                instSet(floor, i, p.x, 0.02, p.z, rise, rise, rise);
+                floor.setColorAt(i, tmp.copy(off).lerp(on, u * flick));
+            });
+            wallPts.forEach(function (p, i) {
+                var d = Math.hypot(p.x - A.x, PLATE_D / 2 + A.z) * 0.8 + p.y * 0.35;
+                var u = clamp((front - d) / 0.5 - p.j, 0, 1) * k, sh = u > 0.01 ? 1 : 0;
+                instSet(wall, i, p.x, p.y, -PLATE_D / 2 + 0.02, sh, sh, sh);
+                wall.setColorAt(i, tmp.copy(off).lerp(on, u * (0.85 + 0.15 * Math.sin(t * 3 + i * 1.7))));
+            });
+            floor.instanceColor.needsUpdate = wall.instanceColor.needsUpdate = true;
+            floor.instanceMatrix.needsUpdate = wall.instanceMatrix.needsUpdate = true;
+            glow.uR.value = Math.min(4.5, 0.5 + front * 0.6);
+            glow.uOp.value = 0.35 * k;
+        };
+    };
+    // White model buildings rise out of the plate, from the thing outward (growth, a build-out).
+    ACT.build_up = function (pl, a) {
+        var W = plateW(pl), A = anchorOf(a), rnd = seeded(4401 + pl.n * 17), blocks = [], x;
+        for (x = -W / 2 + 0.5; x < W / 2 - 0.4; x += 0.55 + rnd() * 0.5)
+            blocks.push({ x: x, z: -PLATE_D / 2 + 0.45 + rnd() * 0.5, w: 0.4 + rnd() * 0.45, d: 0.4 + rnd() * 0.4,
+                          h: 0.6 + Math.pow(rnd(), 1.6) * 1.9 });
+        for (x = -W / 2 + 0.6; x < W / 2 - 0.4; x += 1.6 + rnd() * 1.4) {
+            var zf = PLATE_D / 2 - 0.4 - rnd() * 0.25;
+            if (Math.abs(zf - windZ(pl, x)) < 1.9) continue;            // not on the walk or before a thing
+            blocks.push({ x: x, z: zf, w: 0.3 + rnd() * 0.3, d: 0.3 + rnd() * 0.25, h: 0.25 + rnd() * 0.45 });
+        }
+        var winTex = texCanvas(64, 128, function (g, w, h) {
+            g.fillStyle = '#f3efe7'; g.fillRect(0, 0, w, h);
+            g.fillStyle = '#c9d3dc';
+            for (var yy = 8; yy < h - 6; yy += 12) for (var xx = 6; xx < w - 6; xx += 14) g.fillRect(xx, yy, 8, 6);
+        });
+        var meshes = blocks.map(function (b) {
+            var m = new T.Mesh(new T.BoxGeometry(b.w, b.h, b.d), new T.MeshStandardMaterial({ color: setColor('#f3efe7'),
+                                                                                         map: b.h > 0.9 ? winTex : null, roughness: 0.9 }));
+            m.geometry.translate(0, b.h / 2, 0);
+            m.position.set(b.x, 0, b.z);
+            m.castShadow = m.receiveShadow = true;
+            pl.fxg.add(m);
+            b.delay = Math.hypot(b.x - A.x, b.z - A.z) * 0.22 + rnd() * 0.25;
+            return m;
+        });
+        return function (t, k) {
+            blocks.forEach(function (b, i) {
+                var u = arrive(t, a.t + b.delay, a.t + b.delay + 0.9) * k;
+                meshes[i].visible = u > 0.003;
+                meshes[i].scale.set(1, Math.max(0.001, u), 1);
+            });
+        };
+    };
+    // Glowing cracks run out from the thing across the plate.
+    ACT.crack = function (pl, a) {
+        var W = plateW(pl), A = anchorOf(a), rnd = seeded(733 + pl.n * 7), segs = [];
+        function grow(x, z, ang, len, width, t0, depth) {
+            for (var s = 0; s < len; s++) {
+                ang += (rnd() - 0.5) * 0.9;
+                var L = 0.22 + rnd() * 0.2, nx = x + Math.cos(ang) * L, nz = z + Math.sin(ang) * L;
+                if (Math.abs(nx) > W / 2 - 0.15 || Math.abs(nz) > PLATE_D / 2 - 0.15) return;
+                segs.push({ x: (x + nx) / 2, z: (z + nz) / 2, L: L, ang: ang, w: width * (1 - s / (len + 2)), t: t0 + s * 0.05 });
+                if (depth < 2 && rnd() < 0.16) grow(nx, nz, ang + (rnd() < 0.5 ? 0.9 : -0.9), Math.round(len * 0.5), width * 0.7, t0 + s * 0.05, depth + 1);
+                x = nx; z = nz;
+            }
+        }
+        for (var b = 0; b < 7; b++) {
+            var ang0 = b / 7 * Math.PI * 2 + rnd() * 0.5;
+            grow(A.x + Math.cos(ang0) * A.r * 0.6, A.z + Math.sin(ang0) * A.r * 0.6, ang0, 12 + Math.floor(rnd() * 10), 0.065, rnd() * 0.15, 0);
+        }
+        var dark = instMesh(new T.BoxGeometry(1, 0.02, 1), new T.MeshBasicMaterial({ color: setColor('#2a1d17'), transparent: true, opacity: 0.75 }), segs.length, pl.fxg);
+        var hot = instMesh(new T.BoxGeometry(1, 0.02, 1), glowMatOf(a.col, 1), segs.length, pl.fxg);
+        var glow = groundLayer(pl, 'glow', '#ffffff', 0, true, 0.045);
+        glow.uCol.value = a.col;
+        glow.uC.value.set(A.x, -A.z);
+        return function (t, k) {
+            segs.forEach(function (s, i) {
+                var u = ease(t, a.t + s.t, a.t + s.t + 0.12) * k, on = u > 0.01 ? 1 : 0;
+                var len = s.L * u;
+                instSet(dark, i, s.x, 0.016, s.z, len, on, s.w * 1.25 * on, 0, -s.ang, 0);
+                instSet(hot, i, s.x, 0.022, s.z, len, on, s.w * (0.7 + 0.15 * Math.sin(t * 6 + i)) * on, 0, -s.ang, 0);
+            });
+            dark.instanceMatrix.needsUpdate = hot.instanceMatrix.needsUpdate = true;
+            glow.uR.value = 2.4;
+            glow.uOp.value = (0.25 + 0.1 * Math.sin(t * 3)) * k;
+        };
+    };
+    // A tide of small glowing cards pours over the plate from its left edge (a flood of content, of copies).
+    ACT.flood = function (pl, a) {
+        var W = plateW(pl), N = 320, rnd = seeded(5521 + pl.n * 13), cards = [], k;
+        for (k = 0; k < N; k++) {
+            var tx = -W / 2 + 0.2 + rnd() * (W - 0.4), tz = -PLATE_D / 2 + 0.2 + rnd() * (PLATE_D - 0.4);
+            cards.push({ x: tx, z: tz, d: (tx + W / 2) / W * 1.5 + rnd() * 0.5, ry: rnd() * Math.PI, y: 0.02 + rnd() * 0.05,
+                         sh: rnd(), bob: rnd() * 6 });
+        }
+        var mat = new T.MeshStandardMaterial({ roughness: 0.6, emissive: a.col.clone().multiplyScalar(0.35) });
+        var im = instMesh(new T.BoxGeometry(0.3, 0.018, 0.21), mat, N, pl.fxg);
+        var tmp = new T.Color(), base = a.col.clone(), pale = setColor('#ffffff');
+        cards.forEach(function (c, i) { im.setColorAt(i, tmp.copy(base).lerp(pale, c.sh * 0.6)); });
+        im.instanceColor.needsUpdate = true;
+        var tide = groundLayer(pl, 'tide', '#ffffff', 0, false, 0.012);
+        tide.uCol.value = a.col.clone().multiplyScalar(0.7);
+        return function (t, k) {
+            cards.forEach(function (c, i) {
+                var u = ease(t, a.t + c.d, a.t + c.d + 0.8), sx = -W / 2 - 1.2;
+                var x = lerp(sx, c.x, u), y = c.y + Math.sin(u * Math.PI) * 0.9 + 0.012 * Math.sin(t * 2 + c.bob);
+                var s = (u > 0 ? 1 : 0) * k;
+                instSet(im, i, x, y, c.z, s, s, s, 0.25 * Math.sin(u * Math.PI * 2), c.ry + (1 - u) * 3, 0);
+            });
+            im.instanceMatrix.needsUpdate = true;
+            tide.uR.value = -W / 2 + (t - a.t) * W / 1.9;
+            tide.uOp.value = 0.32 * k;
+        };
+    };
+    // Streams of light run along the walk into the thing (data, money, power flowing in).
+    ACT.flow = function (pl, a) {
+        var W = plateW(pl), A = anchorOf(a), N = 72, from = A.x > 0 ? -W / 2 : W / 2, rnd = seeded(97 + pl.n), ps = [];
+        for (var k = 0; k < N; k++) ps.push({ ph: k / N + rnd() * 0.01, lane: (k % 3 - 1) * 0.28, s: 0.7 + rnd() * 0.6 });
+        var im = instMesh(new T.SphereGeometry(0.055, 8, 6), glowMatOf(a.col, 1), N, pl.fxg);
+        var sink = groundLayer(pl, 'glow', '#ffffff', 0, true, 0.04);
+        sink.uCol.value = a.col;
+        sink.uC.value.set(A.x, -A.z);
+        return function (t, k) {
+            ps.forEach(function (p, i) {
+                var u = ((t - a.t) * 0.32 + p.ph) % 1, x = lerp(from, A.x, u), z = windZ(pl, x) + p.lane;
+                // the last stretch bends off the walk to the thing and up into it
+                var v = clamp((u - 0.82) / 0.18, 0, 1);
+                z = lerp(z, A.z, v * v);
+                var y = 0.09 + v * v * A.h * 0.5;
+                var s = p.s * k * (t >= a.t + p.ph * 0.6 ? 1 : 0) * (1 - v * v * 0.6);
+                instSet(im, i, x, y, z, s, s, s);
+            });
+            im.instanceMatrix.needsUpdate = true;
+            sink.uR.value = 1.4;
+            sink.uOp.value = (0.35 + 0.2 * Math.sin(t * 5)) * k;
+        };
+    };
+    // Gold coins (or the story's colour) rain down onto the place around the thing and stay.
+    ACT.shower = function (pl, a) {
+        var A = anchorOf(a), N = 110, rnd = seeded(7331 + pl.n), cs = [];
+        for (var k = 0; k < N; k++) {
+            var ang = rnd() * Math.PI * 2, rad = A.r + 0.2 + Math.sqrt(rnd()) * 2.3;
+            cs.push({ x: clamp(A.x + Math.cos(ang) * rad, -plateW(pl) / 2 + 0.2, plateW(pl) / 2 - 0.2), z: clamp(A.z + Math.sin(ang) * rad * 0.7, -PLATE_D / 2 + 0.2, PLATE_D / 2 - 0.2),
+                      d: rnd() * 2.4, spin: (rnd() - 0.5) * 14, rest: 0.022 + Math.floor(rnd() * 3) * 0.04, tilt: rnd() * 0.4 });
+        }
+        var gold = a.col.getHex() === setColor(WFX_DEF.shower).getHex();
+        var mat = new T.MeshStandardMaterial({ color: a.col, metalness: gold ? 0.85 : 0.2, roughness: 0.3,
+                                               emissive: a.col.clone().multiplyScalar(0.12) });
+        if (gold) { try { var env = studioEnv(); if (env) { mat.envMap = env; mat.envMapIntensity = 1.1; } } catch (e) { } }
+        var im = instMesh(new T.CylinderGeometry(0.11, 0.11, 0.035, 18), mat, N, pl.fxg);
+        im.castShadow = true;
+        return function (t, k) {
+            cs.forEach(function (c, i) {
+                var u = clamp((t - a.t - c.d) / 0.75, 0, 1), y = lerp(6.5, c.rest, u * u);
+                var spin = (1 - u) * c.spin, s = (t >= a.t + c.d ? 1 : 0) * (k > 0.01 ? 1 : 0);
+                instSet(im, i, c.x, y, c.z, s, s, s, spin + (u >= 1 ? c.tilt * 0.2 : 0), spin * 0.5, u >= 1 ? 0 : spin * 0.7);
+            });
+            im.instanceMatrix.needsUpdate = true;
+        };
+    };
+    // A barrier rises out of the plate in front of the thing: low, so the thing still shows over it.
+    ACT.wall = function (pl, a) {
+        var A = anchorOf(a), w = Math.max(1.6, A.r * 2 + 0.9), h = Math.max(0.55, Math.min(0.95, A.h * 0.45));
+        var stripe = texCanvas(256, 32, function (g, W, H) {
+            g.fillStyle = '#f2c230'; g.fillRect(0, 0, W, H);
+            g.fillStyle = '#16181c';
+            for (var x = -H; x < W + H; x += 36) { g.beginPath(); g.moveTo(x, H); g.lineTo(x + 18, H); g.lineTo(x + 18 + H, 0); g.lineTo(x + H, 0); g.fill(); }
+        });
+        stripe.wrapS = T.RepeatWrapping;
+        stripe.repeat.set(w / 1.2, 1);
+        var g = new T.Group();
+        var panel = new T.Mesh(new T.BoxGeometry(w, h, 0.12), new T.MeshStandardMaterial({ color: setColor('#2b2f36'), roughness: 0.7 }));
+        panel.position.y = h / 2;
+        panel.castShadow = true;
+        g.add(panel);
+        var band = new T.Mesh(new T.BoxGeometry(w + 0.02, 0.13, 0.14), new T.MeshStandardMaterial({ map: stripe, roughness: 0.6 }));
+        band.position.y = h - 0.02;
+        g.add(band);
+        var redline = new T.Mesh(new T.BoxGeometry(w * 0.92, 0.035, 0.01), glowMatOf(setColor('#ff4d4d'), 0.9));
+        redline.position.set(0, h * 0.42, 0.065);
+        g.add(redline);
+        [-w / 2, w / 2].forEach(function (x) {
+            var post = new T.Mesh(new T.BoxGeometry(0.14, h + 0.12, 0.18), new T.MeshStandardMaterial({ color: setColor('#4a4f58'), roughness: 0.5, metalness: 0.4 }));
+            post.position.set(x, (h + 0.12) / 2, 0);
+            post.castShadow = true;
+            g.add(post);
+        });
+        g.position.set(A.x, 0, Math.min(PLATE_D / 2 - 0.2, A.z + A.r + 0.35));
+        pl.fxg.add(g);
+        return function (t, k) {
+            var u = arrive(t, a.t, a.t + 0.8) * k;
+            g.visible = u > 0.003;
+            g.scale.set(1, Math.max(0.001, u), 1);
+            redline.material.opacity = 0.6 + 0.35 * Math.sin(t * 4);
+        };
+    };
+    // The thing lifts off on a trail of smoke and stays up (out of the frame).
+    ACT.launch = function (pl, a) {
+        var A = anchorOf(a), N = 90, rnd = seeded(2201 + pl.n), puffs = [];
+        for (var k = 0; k < N; k++) puffs.push({ d: k / N * 3.2, ox: (rnd() - 0.5) * 0.3, oz: (rnd() - 0.5) * 0.3, s: 0.55 + rnd() * 0.6 });
+        var smoke = instMesh(new T.IcosahedronGeometry(0.3, 1), new T.MeshStandardMaterial({ color: setColor('#e8e4dc'), roughness: 1,
+                                                                                            transparent: true, opacity: 0.92 }), N, pl.fxg);
+        var flame = new T.Mesh(new T.ConeGeometry(0.16, 0.7, 14), glowMatOf(setColor('#ffb347'), 0.95));
+        flame.rotation.x = Math.PI;
+        pl.fxg.add(flame);
+        var HOLD = 0.7;                                  // it rumbles on the ground first
+        function rise(dt) { return dt <= 0 ? 0 : 0.5 * dt * dt + 0.25 * dt; }
+        a.lift = function (t) { return actK(a, t) > 0 ? rise(t - a.t - HOLD) : 0; };
+        a.rumble = function (t) { var dt = t - a.t; return dt > 0 && dt < HOLD + 0.6 ? 0.025 * Math.sin(dt * 70) * (1 - clamp((dt - HOLD) / 0.6, 0, 1)) : 0; };
+        return function (t, k) {
+            var y = a.lift(t), dt = t - a.t;
+            flame.visible = k > 0 && dt > HOLD * 0.6 && y < 14;
+            flame.position.set(A.x, y - 0.25, A.z);
+            flame.scale.set(1, 0.8 + 0.4 * Math.sin(t * 31), 1);
+            puffs.forEach(function (p, i) {
+                var born = a.t + HOLD * 0.5 + p.d, age = t - born;
+                if (age < 0 || k <= 0) { instSet(smoke, i, 0, -99, 0, 0.001, 0.001, 0.001); return; }
+                var py = Math.max(0.15, a.lift(born) - 0.3), spreadOut = 1 + age * 0.9, low = py < 0.5;
+                var s = p.s * Math.min(1, age * 3) * (1 + age * 0.55) * Math.max(0, 1 - age / 7);
+                instSet(smoke, i, A.x + p.ox * spreadOut * (low ? 5 : 1.5), py + (low ? age * 0.1 : -age * 0.08), A.z + p.oz * spreadOut * (low ? 3 : 1.5), s, s * (low ? 0.6 : 1), s);
+            });
+            smoke.instanceMatrix.needsUpdate = true;
+        };
+    };
+    // The place dims and one pool of light falls on the thing.
+    ACT.spotlight = function (pl, a) {
+        var A = anchorOf(a);
+        var cone = new T.Mesh(new T.CylinderGeometry(0.25, A.r + 0.55, 7, 32, 1, true),
+                              new T.MeshBasicMaterial({ color: setColor('#fff4d8'), transparent: true, opacity: 0, depthWrite: false,
+                                                        blending: T.AdditiveBlending, side: T.DoubleSide, toneMapped: false }));
+        cone.position.set(A.x, 3.5, A.z);
+        pl.fxg.add(cone);
+        var pool = groundLayer(pl, 'glow', '#fff1cf', 0, true, 0.045);
+        pool.uC.value.set(A.x, -A.z);
+        pool.uR.value = A.r + 0.9;
+        a.dim = 0.62;
+        return function (t, k) {
+            cone.material.opacity = 0.1 * k;
+            pool.uOp.value = 0.8 * k;
+            if (WFX.spot && k > 0) {
+                var wp = pl.fxg.localToWorld(new T.Vector3(A.x, 0.4, A.z)), top = pl.fxg.localToWorld(new T.Vector3(A.x, 7, A.z + 0.6));
+                WFX.spot.position.copy(top);
+                WFX.spot.target.position.copy(wp);
+                WFX.spot.target.updateMatrixWorld();
+            }
+        };
+    };
+    // Dark clouds over the back of the place, rain and lightning; the sky and the light go grey.
+    ACT.storm = function (pl, a) {
+        var W = plateW(pl), rnd = seeded(661 + pl.n), clouds = new T.Group(), puffMat = new T.MeshStandardMaterial({
+            color: setColor('#4b515c'), roughness: 1, transparent: true, opacity: 0, flatShading: true });
+        for (var c = 0; c < 9; c++) {
+            var cg = new T.Group(), cx = -W / 2 + (c + 0.5) * W / 9;
+            for (var p = 0; p < 5; p++) {
+                var r = 0.55 + rnd() * 0.55, m = new T.Mesh(new T.IcosahedronGeometry(r, 1), puffMat);
+                m.position.set((rnd() - 0.5) * 1.4, (rnd() - 0.5) * 0.4, (rnd() - 0.5) * 0.7);
+                m.scale.y = 0.62;
+                cg.add(m);
+            }
+            cg.position.set(cx, 3.0 + rnd() * 0.7, -PLATE_D / 2 + 0.5 + rnd() * 0.9);
+            cg.userData.v = 0.08 + rnd() * 0.1;
+            cg.userData.x0 = cx;
+            clouds.add(cg);
+        }
+        pl.fxg.add(clouds);
+        var shade = groundLayer(pl, 'clouds', '#141821', 0, false, 0.05);
+        var NR = 260, rain = [];
+        for (var i = 0; i < NR; i++) rain.push({ x: -W / 2 + rnd() * W, z: -PLATE_D / 2 + rnd() * PLATE_D, ph: rnd() });
+        var drops = instMesh(new T.BoxGeometry(0.02, 0.42, 0.02), new T.MeshBasicMaterial({ color: setColor('#6f7b8c'), transparent: true,
+                                                                                          opacity: 0.55, depthWrite: false }), NR, pl.fxg);
+        var bolt = new T.Group(), boltMat = glowMatOf(setColor('#e8f0ff'), 1), bx = 0, by = 4.4;
+        for (var s = 0; s < 9; s++) {
+            var nx = bx + (rnd() - 0.5) * 0.7, ny = by - 0.5;
+            var seg = new T.Mesh(new T.BoxGeometry(0.05, Math.hypot(nx - bx, 0.5), 0.05), boltMat);
+            seg.position.set((bx + nx) / 2, (by + ny) / 2, 0);
+            seg.rotation.z = Math.atan2(nx - bx, 0.5);
+            bolt.add(seg);
+            bx = nx; by = ny;
+        }
+        pl.fxg.add(bolt);
+        // Flashes at fixed times after it starts (the same frame for every worker).
+        var flashes = [], ft = a.t + 1.4;
+        while (ft < a.t + 400) { flashes.push({ t: ft, x: -W / 2 + 1 + rnd() * (W - 2) }); ft += 2.2 + rnd() * 2.6; }
+        a.flash = function (t) {
+            for (var j = 0; j < flashes.length && flashes[j].t <= t; j++) {
+                var dt = t - flashes[j].t;
+                if (dt < 0.28) return { k: (dt < 0.07 ? 1 : dt < 0.13 ? 0.35 : dt < 0.18 ? 0.9 : 1 - (dt - 0.18) / 0.1), x: flashes[j].x };
+            }
+            return null;
+        };
+        a.grey = 0.55;
+        return function (t, k) {
+            puffMat.opacity = 0.96 * k;
+            shade.uTime.value = t * 2.2;
+            shade.uOp.value = 0.45 * k;
+            clouds.visible = k > 0.01;
+            clouds.children.forEach(function (cg) {
+                cg.position.x = cg.userData.x0 + Math.sin((t - a.t) * cg.userData.v) * 0.9;
+                cg.scale.setScalar(0.6 + 0.4 * k);
+            });
+            rain.forEach(function (r, j) {
+                var y = 4.0 - (((t - a.t) * 7 + r.ph * 4) % 4);
+                var s = k > 0.15 ? 1 : 0;
+                instSet(drops, j, r.x + (4 - y) * 0.06, y, r.z, s, s, s, 0, 0, 0.06);
+            });
+            drops.instanceMatrix.needsUpdate = true;
+            var f = k > 0.3 ? a.flash(t) : null;
+            bolt.visible = !!(f && f.k > 0.5);
+            if (f) bolt.position.set(f.x, 0, -PLATE_D / 2 + 0.6);
+            a.flashK = f ? f.k * k : 0;
+        };
+    };
+    // The light warms and a sun comes up behind the place.
+    ACT.dawn = function (pl, a) {
+        var sun = new T.Mesh(new T.CircleGeometry(1.1, 48), new T.MeshBasicMaterial({ color: setColor('#ffd98a'), toneMapped: false, transparent: true }));
+        var halo = new T.Mesh(new T.CircleGeometry(3.2, 48), new T.MeshBasicMaterial({
+            map: texCanvas(128, 128, function (g, W, H) {
+                var gr = g.createRadialGradient(W / 2, H / 2, 0, W / 2, H / 2, W / 2);
+                gr.addColorStop(0, 'rgba(255,214,150,0.9)'); gr.addColorStop(0.35, 'rgba(255,170,110,0.35)'); gr.addColorStop(1, 'rgba(255,150,100,0)');
+                g.fillStyle = gr; g.fillRect(0, 0, W, H);
+            }), transparent: true, depthWrite: false, toneMapped: false, blending: T.AdditiveBlending }));
+        var A = anchorOf(a), z = -PLATE_D / 2 + 0.12;
+        sun.position.set(A.x * 0.5, 0, z);
+        halo.position.set(A.x * 0.5, 0, z + 0.01);
+        halo.scale.setScalar(1.6);
+        var wash = groundLayer(pl, 'glow', '#ffb26b', 0, true, 0.045);
+        wash.uC.value.set(A.x * 0.5, PLATE_D / 2);
+        wash.uR.value = PLATE_D * 1.4;
+        pl.fxg.add(halo);
+        pl.fxg.add(sun);
+        var rays = new T.Group();
+        for (var r = 0; r < 10; r++) {
+            var ray = new T.Mesh(new T.PlaneGeometry(0.35, 9), glowMatOf(setColor('#ffd9a0'), 0.07));
+            ray.geometry.translate(0, 4.5, 0);
+            ray.rotation.z = (r / 10 - 0.5) * 2.4;
+            rays.add(ray);
+        }
+        rays.position.copy(sun.position);
+        rays.position.z += 0.05;
+        pl.fxg.add(rays);
+        a.warm = 1;
+        return function (t, k) {
+            var u = ease(t, a.t, a.t + 3.5);
+            var y = lerp(0.2, BACK_H * 0.62, u);
+            wash.uOp.value = 0.3 * k;
+            sun.position.y = halo.position.y = rays.position.y = y;
+            sun.visible = halo.visible = rays.visible = k > 0.01;
+            sun.material.opacity = k;
+            halo.material.opacity = k;
+            rays.rotation.z = (t - a.t) * 0.05;
+            rays.children.forEach(function (ry) { ry.material.opacity = 0.09 * k; });
+        };
+    };
+    // The plate shakes and its things wobble; dust kicks up around the thing.
+    ACT.quake = function (pl, a) {
+        var A = anchorOf(a), N = 26, rnd = seeded(91 + pl.n), ds = [];
+        for (var k = 0; k < N; k++) { var an = rnd() * Math.PI * 2; ds.push({ c: Math.cos(an), s: Math.sin(an), v: 0.6 + rnd() * 1.2, r: 0.12 + rnd() * 0.14 }); }
+        var dust = instMesh(new T.IcosahedronGeometry(1, 1), new T.MeshStandardMaterial({ color: setColor('#d8cdb6'), roughness: 1,
+                                                                                        transparent: true, opacity: 0.85 }), N, pl.fxg);
+        a.shake = function (t) {
+            var dt = t - a.t;
+            if (dt < 0 || dt > WFX_QUICK.quake) return 0;
+            return Math.sin(dt / WFX_QUICK.quake * Math.PI) * Math.exp(-dt * 1.2);
+        };
+        return function (t, k) {
+            var dt = t - a.t;
+            ds.forEach(function (p, i) {
+                var u = clamp(dt / 1.4, 0, 1), s = k > 0 && dt > 0 ? p.r * (1 + u * 1.5) * (1 - u) : 0;
+                instSet(dust, i, A.x + p.c * (A.r + u * p.v), 0.1 + u * 0.4, A.z + p.s * (A.r * 0.8 + u * p.v * 0.7), s, s * 0.7, s);
+            });
+            dust.instanceMatrix.needsUpdate = true;
+        };
+    };
+
+    // ---- Life: what each set does all the time.
+    var LIFE = {};
+    LIFE.lab = function (pl) {
+        // Data pulses run along the two yellow safety lines, and LEDs blink on the rack wall behind.
+        var W = plateW(pl), N = 16, rnd = seeded(1201 + pl.n), leds = [];
+        var pulses = instMesh(new T.BoxGeometry(0.34, 0.02, 0.06), glowMatOf(setColor('#59c3ff'), 0.9), N, pl.fxg);
+        for (var x = -W / 2 + 0.25; x < W / 2 - 0.2; x += 0.22)
+            for (var y = 0.5; y < BACK_H - 0.7; y += 0.42) if (rnd() < 0.3) leds.push({ x: x, y: y, ph: rnd() * 10, f: 0.4 + rnd() * 1.6, c: rnd() < 0.8 ? 0 : 1 });
+        var ledM = instMesh(new T.PlaneGeometry(0.045, 0.045), new T.MeshBasicMaterial({ toneMapped: false }), leds.length, pl.fxg);
+        leds.forEach(function (l, i) { instSet(ledM, i, l.x, l.y, -PLATE_D / 2 + 0.015, 1, 1, 1); });
+        ledM.instanceMatrix.needsUpdate = true;
+        var on = [setColor('#5ff08a'), setColor('#5ab8ff')], off = setColor('#1b2128'), tmp = new T.Color();
+        return function (t) {
+            for (var i = 0; i < N; i++) {
+                var lane = i % 2, dir = lane ? -1 : 1, u = ((t * 0.18 + i / N) % 1);
+                instSet(pulses, i, dir * (-W / 2 + u * W), 0.02, lane ? PLATE_D / 2 - 0.34 : -PLATE_D / 2 + 0.34, 1, 1, 1);
+            }
+            pulses.instanceMatrix.needsUpdate = true;
+            leds.forEach(function (l, i) {
+                var b = Math.sin(t * l.f * 3 + l.ph) > 0.2 ? 1 : 0.15;
+                ledM.setColorAt(i, tmp.copy(off).lerp(on[l.c], b));
+            });
+            ledM.instanceColor.needsUpdate = true;
+        };
+    };
+    LIFE.city = function (pl) {
+        // Small cars drive along a street in front of the model buildings, both ways.
+        var W = plateW(pl), N = 10, rnd = seeded(3301 + pl.n), cars = [], cols = ['#e5484d', '#4c8dff', '#f5b83d', '#2b2f36', '#f3efe7', '#3cc878'];
+        var g = instMesh(new T.BoxGeometry(0.34, 0.14, 0.17), new T.MeshStandardMaterial({ roughness: 0.5 }), N, pl.fxg);
+        for (var i = 0; i < N; i++) {
+            cars.push({ lane: i % 2, ph: rnd(), v: 0.05 + rnd() * 0.04 });
+            g.setColorAt(i, setColor(cols[i % cols.length]));
+        }
+        g.instanceColor.needsUpdate = true;
+        g.castShadow = true;
+        var road = new T.Mesh(new T.BoxGeometry(W - 0.3, 0.01, 0.5), new T.MeshStandardMaterial({ color: setColor('#bdb6a8'), roughness: 0.95 }));
+        road.position.set(0, 0.006, -2.05);
+        road.receiveShadow = true;
+        pl.fxg.add(road);
+        return function (t) {
+            cars.forEach(function (c, i) {
+                var u = (t * c.v + c.ph) % 1, x = c.lane ? W / 2 - 0.4 - u * (W - 0.8) : -W / 2 + 0.4 + u * (W - 0.8);
+                var fade = Math.min(1, u * 12, (1 - u) * 12);
+                instSet(g, i, x, 0.08, -2.05 + (c.lane ? -0.11 : 0.11), fade, fade, fade);
+            });
+            g.instanceMatrix.needsUpdate = true;
+        };
+    };
+    LIFE.site = function (pl) {
+        // A tower crane at the back corner slews slowly, its hook swinging.
+        var W = plateW(pl), crane = new T.Group(), yellow = new T.MeshStandardMaterial({ color: setColor('#e8b931'), roughness: 0.6, metalness: 0.2 });
+        var mast = new T.Mesh(new T.BoxGeometry(0.16, 3.6, 0.16), yellow);
+        mast.position.y = 1.8;
+        mast.castShadow = true;
+        crane.add(mast);
+        var head = new T.Group();
+        head.position.y = 3.6;
+        var jib = new T.Mesh(new T.BoxGeometry(3.0, 0.1, 0.12), yellow);
+        jib.position.x = -1.1;
+        jib.castShadow = true;
+        head.add(jib);
+        var counter = new T.Mesh(new T.BoxGeometry(0.4, 0.3, 0.3), new T.MeshStandardMaterial({ color: setColor('#8a8f96'), roughness: 0.8 }));
+        counter.position.set(0.45, -0.1, 0);
+        head.add(counter);
+        var cab = new T.Mesh(new T.BoxGeometry(0.22, 0.2, 0.22), new T.MeshStandardMaterial({ color: setColor('#f3efe7'), roughness: 0.7 }));
+        cab.position.set(0, -0.15, 0.12);
+        head.add(cab);
+        var cable = new T.Group();
+        cable.position.x = -2.2;
+        var line = new T.Mesh(new T.BoxGeometry(0.012, 1.5, 0.012), new T.MeshBasicMaterial({ color: setColor('#2b2f36') }));
+        line.position.y = -0.75;
+        cable.add(line);
+        var load = new T.Mesh(new T.BoxGeometry(0.4, 0.14, 0.22), new T.MeshStandardMaterial({ color: setColor('#c96b3d'), roughness: 0.7 }));
+        load.position.y = -1.55;
+        load.castShadow = true;
+        cable.add(load);
+        head.add(cable);
+        crane.add(head);
+        crane.position.set(W / 2 - 0.7, 0, -PLATE_D / 2 + 0.55);
+        pl.fxg.add(crane);
+        return function (t) {
+            head.rotation.y = 0.5 * Math.sin(t * 0.12) + 0.25;
+            cable.rotation.z = 0.05 * Math.sin(t * 1.1);
+            cable.rotation.x = 0.04 * Math.sin(t * 0.9 + 1);
+        };
+    };
+    LIFE.map = function (pl) {
+        var U = groundLayer(pl, 'clouds', '#24331c', 0, false, 0.02);
+        return function (t) { U.uTime.value = t; U.uOp.value = 0.22; };
+    };
+    function lightLife(op) {
+        return function (pl) {
+            var U = groundLayer(pl, 'light', '#fff4dc', 0, true, 0.02);
+            return function (t) { U.uTime.value = t; U.uOp.value = op; };
+        };
+    }
+    LIFE.desk = lightLife(0.13);
+    LIFE.notebook = lightLife(0.08);
+    LIFE.studio = lightLife(0.08);
+    LIFE.night = function (pl) {
+        // A shooting star now and then across the sky behind the place.
+        var star = new T.Mesh(new T.PlaneGeometry(2.4, 0.05), new T.MeshBasicMaterial({
+            map: texCanvas(128, 4, function (g, W, H) {
+                var gr = g.createLinearGradient(0, 0, W, 0);
+                gr.addColorStop(0, 'rgba(255,255,255,0)'); gr.addColorStop(1, 'rgba(235,242,255,1)');
+                g.fillStyle = gr; g.fillRect(0, 0, W, H);
+            }), transparent: true, depthWrite: false, toneMapped: false, blending: T.AdditiveBlending }));
+        star.renderOrder = -1;
+        pl.fxg.add(star);
+        var W = plateW(pl);
+        return function (t) {
+            var P = 6.5, cyc = Math.floor(t / P), u = (t - cyc * P) / 1.1, r = seeded(cyc * 7 + pl.n)();
+            star.visible = u < 1;
+            if (!star.visible) return;
+            star.position.set(-W / 2 + r * W + u * 3.5, 5.6 + r * 1.5 - u * 1.4, -PLATE_D / 2 - 1.5);
+            star.rotation.z = -0.38;
+            star.material.opacity = Math.sin(u * Math.PI);
+        };
+    };
+    function dustLife(pl) {
+        // Specks in the air, lit, drifting slowly (most seen on the dark sets).
+        var W = plateW(pl), N = 70, rnd = seeded(5 + pl.n * 3), ps = [], dark = pl.setting === 'lab' || pl.setting === 'night';
+        for (var i = 0; i < N; i++) ps.push({ x: -W / 2 + rnd() * W, y: 0.3 + rnd() * 3.6, z: -PLATE_D / 2 + rnd() * PLATE_D, a: rnd() * 6, s: 0.6 + rnd() * 0.8 });
+        var im = instMesh(new T.SphereGeometry(0.018, 6, 4), glowMatOf(setColor(dark ? '#9fc4ff' : '#fff6e0'), dark ? 0.55 : 0.35), N, pl.fxg);
+        return function (t) {
+            ps.forEach(function (p, i) {
+                instSet(im, i, p.x + 0.35 * Math.sin(t * 0.13 + p.a), p.y + 0.25 * Math.sin(t * 0.09 + p.a * 2), p.z + 0.3 * Math.cos(t * 0.11 + p.a),
+                        p.s, p.s, p.s);
+            });
+            im.instanceMatrix.needsUpdate = true;
+        };
+    }
+
+    // Built once the places are laid out (layoutPlaces): each place's group, its life and its actions.
+    function buildWorldActs() {
+        if (LOOK !== 'model-world' || !pack) return;
+        var sp = stage.spot, anySpot = false;
+        PLACES.forEach(function (pl) {
+            pl.fxg = new T.Group();
+            pl.fxg.position.copy(pl.pos);
+            pl.fxg.scale.set(sp.s, sp.s, sp.s);
+            pl.fxg.visible = false;
+            pl.fxg.userData.placeSet = true;
+            pack.scene.add(pl.fxg);
+            pl.life = [];
+            try {
+                if (LIFE[pl.setting]) pl.life.push(LIFE[pl.setting](pl));
+                pl.life.push(dustLife(pl));
+            } catch (e) { window.__err = window.__err || ('world life: ' + e.message); }
+            pl.acts = [];
+            pl.end = placeEnd(pl);
+            pl.ds.forEach(function (d) {
+                (d.sc.world || []).forEach(function (w) {
+                    if (!ACT[w.fx] || !isFinite(+w.t)) return;
+                    var a = { fx: w.fx, t: +w.t, end: w.until != null && isFinite(+w.until) ? +w.until : null,
+                              it: actThing(pl, d, w.on), d: d, pl: pl, col: wfxCol(w.color, w.fx) };
+                    if ((a.fx === 'launch' || a.fx === 'spotlight' || a.fx === 'wall') && !a.it) return;
+                    // (on a thing: not before the thing has come up)
+                    if (a.it) { a.t = Math.max(a.t, popTime(a.it) + 0.35); if (a.end != null) a.end = Math.max(a.end, a.t + 0.6); }
+                    try { a.update = ACT[a.fx](pl, a); } catch (e) { window.__err = window.__err || ('world ' + a.fx + ': ' + e.message); return; }
+                    if (a.fx === 'spotlight') anySpot = true;
+                    pl.acts.push(a);
+                });
+            });
+        });
+        // One spot light for the whole world, made now so no shader is rebuilt when it turns on.
+        if (anySpot) {
+            WFX.spot = new T.SpotLight(0xfff1d6, 0, 30, 0.32, 0.55, 1.2);
+            WFX.spot.castShadow = false;
+            WFX.spot.userData.placeSet = true;
+            pack.scene.add(WFX.spot);
+            pack.scene.add(WFX.spot.target);
+        }
+        pack.scene.traverse(function (o) { if (o.isHemisphereLight && !WFX.hemi) WFX.hemi = o; });
+        if (pack.key) { WFX.keyBase = pack.key.intensity; WFX.keyCol = pack.key.color.clone(); }
+        if (WFX.hemi) { WFX.hemiBase = WFX.hemi.intensity; WFX.hemiCol = WFX.hemi.color.clone(); }
+        WFX.expo = pack.renderer.toneMappingExposure || 1;
+        WFX.ready = true;
+    }
+    var STORM_SKY = null, DAWN_SKY = null, NIGHT_DIM = null, WARM_KEY = null;
+    // Each frame, after the things are posed (animateDioramas): the places' life and actions, and what the
+    // actions of the place on screen do to the sky, the light and the things.
+    function animateWorld(t, cur) {
+        if (!WFX.ready) return;
+        if (!STORM_SKY) { STORM_SKY = setColor('#39404c'); DAWN_SKY = setColor('#f4b987'); NIGHT_DIM = setColor('#0b0d12'); WARM_KEY = setColor('#ffb978'); }
+        var grey = 0, warm = 0, dim = 0, flash = 0, spotK = 0;
+        PLACES.forEach(function (pl) {
+            var vis = !!(pl.set ? pl.set.visible : pl.ds.some(function (d) { return d.root.visible; }));
+            pl.fxg.visible = vis;
+            // (a set's own pieces stand where its place stands: a quake moves them, then puts them back)
+            if (pl.set) pl.set.position.copy(pl.pos);
+            pl.fxg.position.copy(pl.pos);
+            if (!vis) return;
+            pl.life.forEach(function (f) { f(t); });
+            var pres = pl.presence || 0, shakeK = 0;
+            pl.acts.forEach(function (a) {
+                var k = t < pl.end + 1.5 ? actK(a, t) : 0;
+                // a lasting action holds to the end of its place, then fades with it
+                a.update(t, k);
+                if (k <= 0) return;
+                if (a.grey) grey = Math.max(grey, a.grey * k * pres);
+                if (a.warm) warm = Math.max(warm, k * pres);
+                if (a.dim) { dim = Math.max(dim, a.dim * k * pres); spotK = Math.max(spotK, k * pres); }
+                if (a.flashK) flash = Math.max(flash, a.flashK * pres);
+                if (a.shake) shakeK = Math.max(shakeK, a.shake(t));
+                if (a.lift && a.it) {
+                    var it = liveItem(a.it, t);
+                    if (it && it.holder.visible) {
+                        var y = a.lift(t), hs = Math.max(0.05, it.holder.scale.x);
+                        it.inner.position.y += y / hs;                       // (the thing's own units)
+                        it.inner.position.x += a.rumble(t) / hs;
+                        if (y > 12) it.holder.visible = false;               // gone up out of the frame
+                    }
+                }
+            });
+            if (shakeK > 0) {
+                var sx = 0.07 * shakeK * Math.sin(t * 53), sz = 0.05 * shakeK * Math.sin(t * 41 + 1.3), s = stage.spot.s;
+                if (pl.set) pl.set.position.set(pl.pos.x + sx * s, pl.pos.y, pl.pos.z + sz * s);
+                pl.fxg.position.set(pl.pos.x + sx * s, pl.pos.y, pl.pos.z + sz * s);
+                pl.ds.forEach(function (d) {
+                    if (!d.root.visible) return;
+                    d.items.forEach(function (it, i) {
+                        if (!it.holder.visible) return;
+                        it.inner.position.x += sx * 1.2;
+                        it.inner.position.z += sz;
+                        it.inner.rotation.z += 0.06 * shakeK * Math.sin(t * 29 + i * 1.7);
+                        it.inner.rotation.x += 0.03 * shakeK * Math.sin(t * 23 + i);
+                    });
+                });
+            }
+        });
+        // The sky and the light of the place on screen.
+        if (pack.scene.background && pack.scene.background.isColor && (grey || warm || dim || flash)) {
+            var bg = pack.scene.background.clone();
+            if (grey) bg.lerp(STORM_SKY, grey);
+            if (warm) bg.lerp(DAWN_SKY, 0.55 * warm);
+            if (dim) bg.lerp(NIGHT_DIM, dim);
+            if (flash) bg.lerp(setColor('#dfe6f5'), 0.6 * flash);
+            pack.scene.background = bg;
+        }
+        if (pack.key) {
+            pack.key.intensity = WFX.keyBase * (1 - 0.5 * grey) * (1 - dim) * (1 + 0.15 * warm) + 4 * flash;
+            pack.key.color.copy(WFX.keyCol).lerp(WARM_KEY, 0.45 * warm);
+        }
+        if (WFX.hemi) {
+            WFX.hemi.intensity = WFX.hemiBase * (1 - 0.35 * grey) * (1 - 0.75 * dim) * (1 + 0.1 * warm) + 0.6 * flash;
+            WFX.hemi.color.copy(WFX.hemiCol).lerp(STORM_SKY, 0.6 * grey);
+        }
+        if (pack.key && warm) {
+            // a low sun: long warm shadows across the plate
+            pack.key.position.y = lerp(pack.key.position.y, pack.key.target.position.y + 3.2, warm);
+            pack.key.position.x -= 5 * warm;
+        }
+        // The image is tone-mapped (ACES): the light alone hardly darkens a white plate, so the exposure goes with it.
+        pack.renderer.toneMappingExposure = WFX.expo * (1 - 0.5 * grey) * (1 - 0.85 * dim) * (1 + 0.1 * warm) * (1 + 0.8 * flash);
+        if (WFX.spot) WFX.spot.intensity = 26 * spotK;
+        window.__wfx = { grey: +grey.toFixed(3), warm: +warm.toFixed(3), dim: +dim.toFixed(3), flash: +flash.toFixed(3),
+                         key: pack.key ? +pack.key.intensity.toFixed(3) : null, hemi: WFX.hemi ? +WFX.hemi.intensity.toFixed(3) : null };
     }
     function itemPoint(d, it, y) {
         return d.root.localToWorld(new T.Vector3(it.holder.position.x, y, it.holder.position.z));
@@ -7475,6 +8267,7 @@
         animateStage(t, dive, cur ? cur.w * (1 - dive) : 0);
         animateDioramas(t, cur);
         showPlaces();
+        if (LOOK === 'model-world') animateWorld(t, cur);
         var cam = stageCamera(t, dive, cur);
         var rw = Math.max(2, Math.round(VIEW[2])), rh = Math.max(2, Math.round(VIEW[3]));
         if (boxed) {
