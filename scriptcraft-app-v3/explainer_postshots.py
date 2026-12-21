@@ -316,9 +316,68 @@ def _quote_post(body: str, project, store: dict) -> str:
     return re.sub(r'class="quote-split\b', 'class="quote-split has-post', body, count=1)
 
 
+_DEMO_KIND_RE = re.compile(r'\sdata-demo="[^"]*"')
+_PROMOTE_CARD = (
+    '<div class="card" style="position:absolute; left:140px; top:160px; width:1000px">'
+    '<div class="skeleton xpost"><div class="sk-avatar"></div>'
+    '<div class="sk-line"></div><div class="sk-line"></div><div class="sk-line"></div></div></div>'
+)
+
+
+def promote_tweet_scenes(html: str, project, said: dict) -> str:
+    """A demo-only section whose words match a saved post becomes a tweet scene.
+
+    The post card is the primary picture (data-kind="slide", not "demo"). A simulated demo, when one
+    plays on that slide, is a corner inset the page draws over this picture. A section that does not
+    match a post is left as a demo."""
+    store = shots(project)
+    if not html or 'data-kind="demo"' not in html:
+        return html or ""
+
+    def section(m):
+        open_tag, sid, body, close = m.group(1), m.group(2), m.group(3), m.group(4)
+        if 'data-kind="demo"' not in open_tag:
+            return m.group(0)
+        told = str((said or {}).get(sid) or "")
+        shown = _TAG_RE.sub(" ", body)
+        has_post = bool(re.search(r"\bxpost\b|post-fill|data-post=", body))
+        # A card already on the slide is the post. Otherwise the saved screenshot has to match the words.
+        if not has_post and not (store and pick(store, told, shown)):
+            return m.group(0)
+        open_tag = open_tag.replace('data-kind="demo"', 'data-kind="slide"', 1)
+        open_tag = open_tag.replace("kind-demo", "kind-slide", 1)
+        open_tag = _DEMO_KIND_RE.sub("", open_tag, count=1)
+        if not has_post:
+            body = _PROMOTE_CARD + body
+        return open_tag + body + close
+
+    return _SEC_RE.sub(section, html)
+
+
+def sync_tweet_kinds(compiled: dict) -> None:
+    """Sections dress() turned from a demo-only scene into a tweet scene are slides in the metadata too."""
+    html = (compiled or {}).get("html") or ""
+    if not html:
+        return
+    for m in compiled.get("slides") or []:
+        sid = str((m or {}).get("id") or "")
+        found = re.search(r'<section\b[^>]*\bid="' + re.escape(sid) + r'"[^>]*>.*?</section>', html, re.S)
+        if not found:
+            continue
+        sec = found.group(0)
+        opening = sec[:sec.find(">") + 1]
+        if 'data-kind="demo"' in opening:
+            continue
+        if m.get("kind") == "demo" and re.search(r"\bxpost\b|post-fill|data-post=", sec):
+            m["kind"] = "slide"
+            m["demo"] = ""
+
+
 def dress(html: str, project, said: dict) -> str:
     """The page with every placeholder post card on a slide (.skeleton.xpost) showing its post's screenshot.
+    A demo-only section that matches a saved post is a tweet scene first, so the post stays the picture.
     `said`: {slide id: the narration during it}."""
+    html = promote_tweet_scenes(html, project, said)
     store = shots(project)
     if not store or ("xpost" not in (html or "") and "quote-split" not in (html or "")):
         return html
