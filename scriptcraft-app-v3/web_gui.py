@@ -15579,7 +15579,7 @@ def _xv_demo_state(p) -> dict:
     plan = _xd.load_plan(p.dir)
     return {"plan": plan, "run": run.status() if run else None,
             "build": _XV_DEMO_BUILDS.get(str(p.dir.resolve())), "runs": _xd.last_runs(p.dir),
-            # Steps that cannot work as written (a web search), by step number, for a note beside each.
+            # Steps that would record a search-results page, by step number, for a note beside each.
             "issues": {str(k): v for k, v in _xd.step_issues(plan).items()},
             "chrome": bool(_xd.find_browser()), "places": list(_XV_DEMO_PLACES)}
 
@@ -15622,9 +15622,20 @@ def explainer_demo(pid):
             tl = p.timeline()
             rows = [{"id": s["id"], "spoken": tl.window_text(s["t0"], s["t1"]) or s["spoken"],
                      "note": notes.get(s["id"], "")} for s in slides]
+            # Pages already suggested or saved for this script. A slide with none is looked up
+            # (capped web search inside plan_steps); a search-results page is never one of them.
+            known_pages = []
+            src = p.data.get("source_suggestions") or {}
+            if isinstance(src, dict):
+                for kind in ("sites", "articles"):
+                    for row in src.get(kind) or []:
+                        if isinstance(row, dict) and row.get("url"):
+                            known_pages.append({"url": row.get("url"),
+                                                "slides": [str(x) for x in (row.get("slides") or [])]})
             plan = _xd.plan_steps(client, title=p.data.get("title") or p.dir.name, slides=rows,
                                   notes=(data.get("notes") or "").strip()[:4000],
                                   start_url=(data.get("start_url") or "").strip(),
+                                  known_pages=known_pages,
                                   pages=_xv_known_pages(p))
             plan["notes"] = (data.get("notes") or "").strip()[:4000]
             _xd.save_plan(p.dir, plan)

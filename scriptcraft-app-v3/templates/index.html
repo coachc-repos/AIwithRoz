@@ -17402,7 +17402,7 @@ Thank you for watching!`;
             const clips = ((_xv.state && _xv.state.youtube) || {}).clips || [];
             const slotOf = id => clips.find(c => c.slide === id && c.status === 'placeholder');
             let html = '<div class="xv-item"><span class="xv-label">🤖 Record a demo with Claude</span>'
-                + '<div style="color:#94a3b8; font-size:0.95em; margin:3px 0 8px; line-height:1.45;">Claude opens its own Chrome window, follows the steps on the website, and records the page (not your desktop). '
+                + '<div style="color:#94a3b8; font-size:0.95em; margin:3px 0 8px; line-height:1.45;">Claude opens its own Chrome window, follows the steps on the website, and records the page (not your desktop). When a slide’s page is not already known, planning can search the web for the real destination page. Search-results pages (Google, Bing, DuckDuckGo and the like) stay off camera. '
                 + 'You do the parts only you should: signing in, passwords, codes, CAPTCHAs and payment. The recording pauses for those, and Claude asks before any click that pays, deletes, posts or publishes. '
                 + 'Afterwards each slide gets a clip as long as the slide, with every action landing on the words that describe it. Claude costs about 5–10¢ per step.</div>'
                 + '<div style="font-weight:600; color:#cbd5e1; margin-bottom:4px;">1. Slides the demo covers</div>'
@@ -17443,7 +17443,7 @@ Thank you for watching!`;
                         + '</div>').join('') + '</div>'
                     + ((plan.missing || []).length ? '<div style="color:#f59e0b; font-size:0.9em; margin-top:6px; line-height:1.4;">'
                         + plan.missing.map(m => '⚠️ No steps for ' + _xvEsc(m.slide) + ': Claude needs ' + _xvEsc(m.need) + '.').join('<br>')
-                        + '<br><span style="color:#94a3b8;">A demo never searches the web. Put the page’s address in the notes above (or press 💡 for suggestions) and plan again, or add a step “Open https://…”.</span></div>' : '')
+                        + '<br><span style="color:#94a3b8;">The planner can search the web for the real destination page and open it. A recording never shows a search-results page (Google, Bing, DuckDuckGo and the like). Put the page’s address in the notes above (or press 💡 for suggestions) and plan again, or add a step “Open https://…”.</span></div>' : '')
                     + '<div style="display:flex; gap:6px; margin-top:6px; flex-wrap:wrap; align-items:center;">'
                     + '<button class="xv-btn small" onclick="xvDemoAddStep()"' + dis + '>+ Add a step</button>'
                     + '<button class="xv-btn small" onclick="xvDemoSave()"' + dis + '>💾 Save the steps</button>'
@@ -17461,7 +17461,7 @@ Thank you for watching!`;
                 // (a plan with no step at all: every slide needs a page whose address Claude was not given)
                 html += '<div class="xv-item need"><span class="xv-label">3. Steps · none yet</span><div style="color:#f59e0b; font-size:0.9em; line-height:1.4;">'
                     + plan.missing.map(m => '⚠️ No steps for ' + _xvEsc(m.slide) + ': Claude needs ' + _xvEsc(m.need) + '.').join('<br>')
-                    + '<br><span style="color:#94a3b8;">A demo never searches the web. Put the page’s address in the notes above (or press 💡 for suggestions) and plan again.</span></div></div>';
+                    + '<br><span style="color:#94a3b8;">The planner can search the web for the real destination page and open it. A recording never shows a search-results page (Google, Bing, DuckDuckGo and the like). Put the page’s address in the notes above (or press 💡 for suggestions) and plan again.</span></div></div>';
             }
             const runs = d.runs || [];
             if (runs.length) {
@@ -17492,7 +17492,7 @@ Thank you for watching!`;
             const order = ((_xv.state && _xv.state.slides) || []).map(m => m.id);
             ids.sort((a, b) => order.indexOf(a) - order.indexOf(b));
             const btn = event && event.target; if (btn) btn.disabled = true;
-            _xvDemoMsg('Claude is planning the steps (about 30–90 s) …');
+            _xvDemoMsg('Claude is planning the steps and, where a page isn’t already known, looking it up on the web (about 30–90 s) …');
             const r = await _xvDemoCall({ action: 'plan', slides: ids, start_url: (document.getElementById('xvDemoUrl') || {}).value || '',
                 notes: (document.getElementById('xvDemoNotes') || {}).value || '' });
             if (btn) btn.disabled = false;
