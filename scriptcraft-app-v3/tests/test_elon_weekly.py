@@ -18,7 +18,7 @@ assert not ew.wants_weekly("Musk Will Win the AI Race", "a brief about Elon this
 assert ew.is_agree("\U0001F4AF") and ew.is_agree(" \U0001F4AF\U0001F4AF ") and not ew.is_agree("\U0001F4AF agreed, this is big")
 
 # ---- the rules: the count hook, the fixed lines, the answered post quoted, the close, the bans
-for need in (ew.OPEN_LINE, "has two parts", "this week's highlights", "never copy its words or its numbers", "NOTHING BETWEEN THE HOOK AND THE FIRST CHAPTER", ew.CLOSE_LINE, "THESE RULES WIN", "most significant line", "word for word and says who wrote it",
+for need in (ew.OPEN_LINE, "has two parts", "this week's highlights", "never copy its words or its numbers", "NOTHING OF YOURS BETWEEN THE HOOK AND THE FIRST CHAPTER", ew.CLOSE_LINE, "THESE RULES WIN", "most significant line", "word for word and says who wrote it",
              "a one hundred, which means he agrees", "[QUOTE / RESOLVE]", "No Roz's verdict", "no call back to the hook",
              "no closing question", "[SRC: link]"):
     assert need in ew.WEEKLY_RULES, need

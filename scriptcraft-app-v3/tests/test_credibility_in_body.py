@@ -156,3 +156,32 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+
+
+def check_hosts_line() -> None:
+    """The creator, 2026-12-21: "going with this one ... make sure the new scripts generated have this somewhere
+    moving forward". The app adds the chosen passage itself, after the hook; the guard that cuts a writer's own
+    experience sentence leaves it alone."""
+    for app in APPS:
+        cp = _load(app, "linedrive_azure/agents/channel_performance.py", "cph_" + app.replace("-", "_"))
+        assert cp.HOSTS_LINE.startswith("Christian and I have spent more than forty years, between us,")
+        assert cp.HOSTS_LINE.endswith("to help you see what is coming next.") and "We don't have all the answers." in cp.HOSTS_LINE
+        rule = "_" * 60
+        script = ("# A title\n\nFINAL HOOK:\nHost:\nA hook with a number, 43.\n\n" + rule + "\nTitle: A title\n" + rule + "\n"
+                  "Heading: Chapter 1 - The first\nHost:\nThe first chapter.\n" + rule + "\nHeading: Chapter 2 - The second\nHost:\nThe second.\n")
+        out, added = cp.add_hosts_line(script)
+        assert added and out.count(cp.HOSTS_LINE) == 1
+        assert out.index("A hook with a number") < out.index("Heading: Who We Are") < out.index(cp.HOSTS_LINE) < out.index("Heading: Chapter 1 - The first")
+        assert "Host:\n" + cp.HOSTS_LINE + "\n" + rule + "\nHeading: Chapter 1" in out
+        assert cp.add_hosts_line(out) == (out, False), "added once"
+        assert cp.add_hosts_line("no headings here") == ("no headings here", False)
+        src = (ROOT / app / "web_gui.py").read_text(encoding="utf-8")
+        assert src.index("leak_guard(raw_script_content)") < src.index("add_hosts_line(raw_script_content)")
+    sys.path.insert(0, str(ROOT / APPS[0]))
+    from linedrive_azure.agents import pro_script_writer as w, channel_performance as cp0
+    clean, cut = w.leak_guard(out + "\nHost:\nChristian and I have more than forty years combined at top software companies, and a claim is not a price.\n")
+    assert cp0.HOSTS_LINE in clean and len(cut) == 1 and "forty years combined" not in clean, cut
+    print("ok    every new script gets the hosts' chosen passage after the hook, once; a writer's own is still cut")
+
+
+check_hosts_line()

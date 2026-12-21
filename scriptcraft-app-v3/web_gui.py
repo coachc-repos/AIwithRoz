@@ -2385,6 +2385,18 @@ async def process_script_creation(session_id, topic, audience, tone,
                     streamer.send_update(leak_summary(_cut), 98)
             except Exception as _lge:
                 logger.warning(f"Script leak guard skipped: {_lge}")
+            # 🧑‍🤝‍🧑 The hosts' one approved passage, in its own short section right after the hook (the creator,
+            # 2026-12-21: "make sure the new scripts generated have this somewhere moving forward"). The app adds
+            # it, word for word; no writer places it.
+            try:
+                from linedrive_azure.agents import channel_performance as _cph
+                raw_script_content, _added = _cph.add_hosts_line(raw_script_content)
+                if _added:
+                    _hl = "🧑‍🤝‍🧑 The hosts' passage was added after the hook, before the first chapter."
+                    print(_hl)
+                    streamer.send_update(_hl, 98)
+            except Exception as _hle:
+                logger.warning(f"Hosts' passage not added: {_hle}")
 
             # How well the spoken text kept the writers' ASD-STE100 plain speech rules.
             try:

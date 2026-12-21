@@ -590,6 +590,14 @@ _LEAK_RES = (
 )
 
 
+def _is_hosts_line(text: str) -> bool:
+    try:
+        from linedrive_azure.agents.channel_performance import HOSTS_LINE
+    except Exception:  # noqa: BLE001
+        return False
+    return " ".join(str(text or "").split()) == HOSTS_LINE
+
+
 def leak_guard(script: str) -> tuple:
     """(the script without the lines a viewer must never get, [{"why", "text"}] for what was cut)."""
     out, cut = [], []
@@ -603,6 +611,9 @@ def leak_guard(script: str) -> tuple:
             if why:
                 cut.append({"why": why, "text": bare[:200]})
                 continue
+            out.append(line)
+            continue
+        if _is_hosts_line(bare):                    # (the hosts' one approved passage, added by the app: it stays)
             out.append(line)
             continue
         kept = []

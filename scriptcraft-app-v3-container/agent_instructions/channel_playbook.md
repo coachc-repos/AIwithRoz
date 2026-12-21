@@ -22,9 +22,9 @@ Do not end a non-tutorial hook on "by the end", "you will know", or "stick aroun
 
 Open one loop only. Name what you will pay off later, feed it once in the middle, and pay it off. Do not open a second loop in the cold open.
 
-## No credentials sentence
+## No credentials sentence of your own
 
-Do not write a sentence about the hosts' years of experience, their employers, or their place in the AI industry, anywhere in the script. The woven sentence was landing in scenes it had nothing to do with (the creator, 2026-12-21). It stays out until the channel settles how to say it.
+Do not write a sentence about the hosts' years of experience, their employers, or their place in the AI industry, anywhere in the script. The app adds the hosts' one approved passage itself, word for word, in its own short section right after the hook (the creator, 2026-12-21). Do not write it, repeat it, paraphrase it or refer to it.
 
 ## Topic lanes
 
