@@ -58,6 +58,35 @@ out = ps.dress(html, proj, {"s16": told, "s17": "Bananas are yellow."})
 assert 'class="skeleton xpost shot" data-post="33333"' in out and "background-image:url(data:image/jpeg;base64," in out and "aspect-ratio:760 / 400" in out
 assert out.count("sk-avatar") == 1 and 'style="background-image' in out and "margin-top:18px" in out
 assert ps.dress(html, P(tmp / "none", ""), {}) == html
+# a quote slide whose quote is from a post shows that post, whole, in its left pane (user, 2026-12-20: "you need to show
+# the X post image or simulation exactly and then have the quote large on the right -- I shouldn't have to find it copy
+# it and upload that image"); a quote that is from no post keeps its empty photo spot; a photo the user adds wins (CSS)
+qs = lambda sid, q: (f'<section id="{sid}" data-kind="slide"><div class="quote-split"><div class="qs-media"><div class="photo-spot"></div></div>'
+                     f'<figure class="qs-quote"><blockquote data-at="Thank you">{q}</blockquote><figcaption>— Elon Musk, post on X, December 2026</figcaption></figure></div></section>')
+qh = qs("s30", "Thank you to the European Union member countries who <em>voted overwhelmingly</em> to approve Tesla supervised FSD") \
+    + qs("s31", "We will build a city on Mars before the decade ends, and nobody believes it")
+qo = ps.dress(qh, proj, {})
+assert 'class="quote-split has-post"' in qo and qo.count("has-post") == 2 and 'class="photo-spot has-post" data-post="11111"' in qo
+assert '<div class="post-fill"><img alt="" width="880" height="953" src="data:image/jpeg;base64,' in qo, qo[:600]
+assert qo.split('id="s31"')[1].count("post-fill") == 0 and '<div class="photo-spot"></div>' in qo.split('id="s31"')[1]
+assert ps.dress(qo, proj, {}) == qo, "dressed once"
+assert ps.quote_post(st, "Probably approved in the UK by then") == "22222" and ps.quote_post(st, "approved by then") is None
+# the picture is the post's own card: the page's loading outline under it is cut off
+from PIL import ImageDraw as _ID
+_im = Image.new("RGB", (1200, 1000), "#000000"); _ID.Draw(_im).rectangle([0, 0, 1199, 699], fill="#15202b"); _ID.Draw(_im).rectangle([200, 760, 900, 790], fill="#1c2732")
+_f = tmp / "embed.png"; _im.save(_f)
+assert 700 <= ps.card_bottom(_f) <= 706, ps.card_bottom(_f)
+assert ps.MAX_POSTS >= 30, "a weekly script links about 27 posts"
+# 🚀 after a build the drawings, the b-roll and the posts' pictures start by themselves, the animation after the
+# drawings (user, 2026-12-20: "don't wait for me to click"); from the page only, so no server job or test starts a paid run
+tpl = (ROOT / "templates/index.html").read_text()
+for need in ("if (job.kind === 'create') _xvAutoMedia();", "async function _xvAutoMedia()", "async function _xvAutoAnimateMaybe()",
+             "_xvPost(_xvApi('/toon-draw'), { animate: true })", "{ action: 'make', slides: picks }", 'id="xvAutoMediaOn"',
+             "localStorage.getItem('xvAutoMedia') !== '0'"):
+    assert need in tpl, need
+assert "_xvAutoMedia" not in (ROOT / "web_gui.py").read_text(), "the server starts nothing by itself"
+css = (ROOT / "static/explainer/design.css").read_text()
+assert ".photo-spot.has-photo > .post-fill { display: none; }" in css and ".quote-split.has-post .qs-media" in css
 # a 3D page that is a post carries the screenshot
 sc = ps.dress_scenes([{"id": "s20", "spec": {"objects": [{"kind": "sheet", "text": "Elon's post | voted overwhelmingly to approve Tesla supervised FSD in Europe", "label": "Elon's post"},
                                                           {"kind": "sheet", "text": "Supporting analyses | the evidence", "label": ""}]}}], proj, {})

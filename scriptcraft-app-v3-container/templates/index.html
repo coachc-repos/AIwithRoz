@@ -5869,6 +5869,7 @@
                                 <label title="Where the presenter fills the screen, the picture pushes in quickly for the sentence that carries the point (a word she stresses, a number, a contrast, her own view) and comes back when it ends. In the preview and the render. No Claude call." style="display:flex; align-items:center; gap:4px; font-size:0.75em; color:#94a3b8; cursor:pointer;"><input type="checkbox" id="xvPunch" checked onchange="xvPunchToggle(this.checked)"> 🔎 Zoom punch</label>
                                 <label title="Now and then (about once a minute at most), a short punchy sentence of the narration shows in big stylized words while it is spoken: a question, an exclamation, a number, a flat contrast. Only where nothing else on the slide is coming in at that moment, and never over a clip, a quote, a demo or the presenter. The words are the narration’s own. No Claude call." style="display:flex; align-items:center; gap:4px; font-size:0.75em; color:#94a3b8; cursor:pointer;"><input type="checkbox" id="xvPunchLines" checked onchange="xvPunchLinesToggle(this.checked)"> ⚡ Punch lines</label>
                                 <label title="A real-world video behind the graphics of some flat slides, like a documentary. The app proposes the slides (about one in six, never two in a row); nothing is made until you press Make b-roll. Off: the slides play without their videos (the videos are kept)." style="display:flex; align-items:center; gap:4px; font-size:0.75em; color:#94a3b8; cursor:pointer;"><input type="checkbox" id="xvBrollOn" checked onchange="xvBrollToggle(this.checked)"> 🎥 B-roll backgrounds</label>
+                                <label title="When a new video is built, start its cartoon drawings, its b-roll backgrounds and the pictures and videos of its posts right away, side by side, and the animation as soon as the drawings are in. These are the same paid Grok runs as the buttons, started without a question. Off: nothing starts until you press its button." style="display:flex; align-items:center; gap:4px; font-size:0.75em; color:#94a3b8; cursor:pointer;"><input type="checkbox" id="xvAutoMediaOn" checked onchange="xvAutoMediaSet(this.checked)"> 🚀 Start pictures after a build</label>
                                 <input type="file" id="xvBrollFile" accept="video/*,.mp4,.mov,.m4v,.webm,.mkv" style="display:none;" onchange="xvBrollUpload(this)">
                                 <button class="xv-btn small" type="button" id="xvBrollRefit" style="display:none;" onclick="xvBrollRefit()" title="Some b-roll videos are shorter than their scene, so they play forward and then back. This slows each one so it plays once through its whole scene. No cost: it uses the video you already have."></button>
                                 <button class="xv-btn small" type="button" id="xvBrollMake" style="display:none;" onclick="xvBrollMakeAll()" title="Make a b-roll background for each slide the app proposes: one Grok video per slide, made from a still picture that Claude checks first (one to three pictures per slide), and one Claude call that writes the shots. Paid, only on this press."></button>
@@ -15293,6 +15294,60 @@ Thank you for watching!`;
             await _xvPost(_xvApi('/credibility'), { action: 'ensure' }).then(_xvApply).catch(() => {});
         }
 
+        // 🚀 A new video's pictures start by themselves (user, 2026-12-20: "when I generate the 2min clip at the
+        // beginning -- automatically start generating the cartoon images, animations, 3D worlds, and broll each in
+        // its own agent -- don't wait for me to click"). When a build ends: the cartoon drawings (draw lane), the
+        // b-roll backgrounds (b-roll lane) and the posts' pictures and videos start side by side; the animation
+        // (its own lane) starts when the drawings are in. The 3D worlds are built by the build itself. These are
+        // the same paid runs as the buttons, with no question first; the switch under Look turns it off.
+        function _xvAutoMediaOn() { try { return localStorage.getItem('xvAutoMedia') !== '0'; } catch (_) { return true; } }
+        function xvAutoMediaSet(on) { try { localStorage.setItem('xvAutoMedia', on ? '1' : '0'); } catch (_) {} _xvStatus(on ? '🚀 After a build, the drawings, animation and b-roll start by themselves.' : 'After a build, nothing starts by itself: use the buttons.', '#34d399'); }
+        async function _xvAutoMedia() {
+            const s = _xv.state || {};
+            if (!_xvAutoMediaOn() || !s.current) return;
+            const key = _xv.pid + '|' + s.current;
+            _xv.autoDone = _xv.autoDone || {};
+            if (_xv.autoDone[key]) return;
+            _xv.autoDone[key] = true;
+            const started = [];
+            try {
+                const td = s.toon_draw || {}, ta = s.toon_anim || {}, br = s.broll || {};
+                if (td.missing > 0 && !td.running) {
+                    const d = await _xvPost(_xvApi('/toon-draw'), {});
+                    if (d.success && !d.nothing) { started.push(td.pictures + ' cartoon picture(s), about $' + (+td.low).toFixed(2) + ' to $' + (+td.high).toFixed(2)); _xv.autoAnimate = key; }
+                    else if (!d.success) _elLog('🚀 The drawings did not start: ' + (d.error || ''), 'warning');
+                } else if (ta.can > 0) _xv.autoAnimate = key;
+                const picks = (br.picks || []).slice();
+                if (br.on && picks.length && !br.running) {
+                    const d = await _xvPost(_xvApi('/broll'), { action: 'make', slides: picks });
+                    if (d.success) started.push('b-roll for ' + picks.length + ' scene(s)');
+                    else _elLog('🚀 The b-roll did not start: ' + (d.error || ''), 'warning');
+                }
+                const pv = await _xvPost(_xvApi('/post-videos'), {}).catch(() => null);
+                if (pv && pv.success) started.push('the pictures and videos of the posts');
+            } catch (e) { _elLog('🚀 Could not start everything: ' + (e.message || e), 'warning'); }
+            if (started.length) {
+                _elLog('🚀 Started by themselves after the build: ' + started.join('; ') + '. The animation follows the drawings. (Paid Grok runs; switch off under Look.)');
+                _xvStatus('🚀 Started: ' + _xvEsc(started.join('; ')) + '. The animation follows the drawings.', '#34d399');
+            }
+            await xvRefresh();
+        }
+        // ... and the animation, once the drawings of that build are in.
+        async function _xvAutoAnimateMaybe() {
+            const s = _xv.state || {}, td = s.toon_draw || {}, ta = s.toon_anim || {};
+            if (!_xv.autoAnimate || _xv.autoAnimate !== _xv.pid + '|' + s.current || _xv.autoAnimating) return;
+            if (td.running || ta.running) return;
+            if (!(ta.can > 0)) { if (!(td.missing > 0)) _xv.autoAnimate = null; return; }
+            _xv.autoAnimate = null;
+            _xv.autoAnimating = true;
+            try {
+                const d = await _xvPost(_xvApi('/toon-draw'), { animate: true });
+                if (d.success && !d.nothing) _elLog('🚀 The drawings are in: Grok animates ' + ta.can + ' shot(s), about $' + (+ta.low).toFixed(2) + ' to $' + (+ta.high).toFixed(2) + ' (started by itself)');
+                else if (!d.success) _elLog('🚀 The animation did not start: ' + (d.error || ''), 'warning');
+            } finally { _xv.autoAnimating = false; }
+            await xvRefresh();
+        }
+
         async function _xvSubscribeMaybe() {
             const s = _xv.state || {}, sb = s.subscribe;
             if (!sb || !sb.on || (sb.id && sb.voiced) || !s.current || (s.job && s.job.status === 'running')) return;
@@ -15468,6 +15523,9 @@ Thank you for watching!`;
             if (!running && _xv.poll) { clearInterval(_xv.poll); _xv.poll = null; }
             // A build just ended: its subscribe slide gets its voice now.
             if (prev && prev.job && prev.job.status === 'running' && !(d.job && d.job.status === 'running')) { _xvSubscribeMaybe(); _xvCredibilityMaybe(); }
+            _xvAutoAnimateMaybe();          // 🚀 the drawings of a new build are in: the animation starts
+            const am = document.getElementById('xvAutoMediaOn');
+            if (am && document.activeElement !== am) am.checked = _xvAutoMediaOn();
         }
 
         // 🧵 Background jobs (user, 2026-12-17: "file long running tasks of the explainer into agent so I can work
@@ -15811,6 +15869,7 @@ Thank you for watching!`;
                 if (job.status === 'done') {
                     _xvStatus('✅ ' + _xvEsc(job.message || 'Done') + (job.elapsed ? ' (' + _xvFmt(job.elapsed) + ')' : ''), '#34d399');
                     _elLog('✅ Explainer: ' + (job.message || 'done'), 'success');
+                    if (job.kind === 'create') _xvAutoMedia();
                     if (job.kind === 'reread') _xvScriptDone(job.result);
                     if (job.kind === 'render-slide') _xvClipDone(job.result);
                     else if (/^render|stills/.test(job.kind || '')) xvTab('files');
