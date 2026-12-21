@@ -754,10 +754,12 @@ def build_pro_user_message(title: str, brief: str = "", quotes: Optional[list] =
     if "ELON WEEKLY AI UPDATE" in (_brief or "").upper():
         user += ("\n\nTHIS SCRIPT IS THE ELON WEEKLY AI UPDATE. Its rules, at the top of the brief, win over the "
                  "reference, the playbook and the channel script rules: the WEEK line in a production note under "
-                 "the title, the week said in the hook, the day of every post said with the post (\"On Tuesday, "
-                 "December 16, Elon posted: ...\"), the count hook, the Weekly Update line, one "
-                 "chapter a topic, the key line of each post he answered read out word for word with who wrote it, "
-                 "and the close said exactly as given, with nothing after it: no verdict, no call back, no "
+                 "the title, ONE Host block before Chapter 1 and no heading named Weekly Update, that Host block "
+                 "opening on what these episodes are for and the weekly subscribe line, then this week's dates, "
+                 "counts and lead in the same Host block (do not cut that opening down to the usual hook word "
+                 "count), the day of every post said with the post (\"On Tuesday, December 16, Elon posted: ...\"), "
+                 "one chapter a topic, the key line of each post he answered read out word for word with who wrote "
+                 "it, and the close said exactly as given, with nothing after it: no verdict, no call back, no "
                  "prediction, no closing question.")
     locked = direct and bool(re.sub(r"\s+", "", str((hook or {}).get("text") or "")))
     return _with_episode_hook_length(user, None if locked else hook_words)
@@ -795,6 +797,25 @@ def _failure(reason: str) -> None:
     global LAST_FAILURE
     LAST_FAILURE = reason
     print(f"   ❌ Pro writer: {reason}", flush=True)
+
+
+def _shape_weekly_opening(title: str, brief: str, text: str) -> str:
+    """One Host block before Chapter 1 when this is an Elon weekly script. Any other script is left as written."""
+    if not text:
+        return text
+    try:
+        try:
+            from . import elon_weekly as ew
+        except ImportError:
+            import elon_weekly as ew  # noqa: PLC0415 - loaded outside the package by the hosted-agent sync
+    except Exception:
+        return text
+    try:
+        if ew.wants_weekly(title, brief, text) or ew.week_of(brief or "", text or ""):
+            return ew.shape_opening(text)
+    except Exception as e:  # noqa: BLE001 - a reshape must not drop a finished script
+        print(f"   ⚠️ Elon weekly opening was not reshaped ({e})")
+    return text
 
 
 def write_pro_script(title: str, brief: str = "",
@@ -893,6 +914,7 @@ def write_pro_script(title: str, brief: str = "",
         text = re.sub(r"^```[a-zA-Z]*\s*", "", text)
         text = re.sub(r"\s*```$", "", text).strip()
     text = _literalize_grok_prompts(text)
+    text = _shape_weekly_opening(title, brief, text)
     _report_chapter_count(text)
     return text or None
 
@@ -1083,6 +1105,7 @@ def write_pro_script_agent(title: str, brief: str = "",
             raise RuntimeError("empty reply")
         print(f"   ✅ [maf] {PRO_AGENT_NAME} finished in {_time.time() - t0:.0f}s")
         text = _literalize_grok_prompts(text)
+        text = _shape_weekly_opening(title, brief, text)
         _report_chapter_count(text)
         return text
     except Exception as e:

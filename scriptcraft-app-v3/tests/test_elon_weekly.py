@@ -1,7 +1,7 @@
 """📅 The Elon weekly AI update (user, 2026-12-19): an item in the Idea Generator, a script that quotes the key line
 of the posts he answered or gave a one hundred, and a close with no verdict and no call back. No network and no
 paid call here: the search and X's pages are stand-ins."""
-import json, os, sys, tempfile
+import json, os, re, sys, tempfile
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -17,12 +17,22 @@ assert ew.wants_weekly("Some title", "A brief.\n" + ew.WEEKLY_MARK) and ew.wants
 assert not ew.wants_weekly("Musk Will Win the AI Race", "a brief about Elon this week")
 assert ew.is_agree("\U0001F4AF") and ew.is_agree(" \U0001F4AF\U0001F4AF ") and not ew.is_agree("\U0001F4AF agreed, this is big")
 
-# ---- the rules: the count hook, the fixed lines, the answered post quoted, the close, the bans
-for need in (ew.UPDATE_LINE, ew.CLOSE_LINE, "THESE RULES WIN", "most significant line", "word for word and says who wrote it",
-             "a one hundred, which means he agrees", "[QUOTE / RESOLVE]", "No Roz's verdict", "no call back to the hook",
-             "no closing question", "[SRC: link]"):
+# ---- the rules: one opening host, the fixed lines, the answered post quoted, the close, the bans
+for need in (ew.OPENING_PURPOSE, ew.UPDATE_LINE, ew.CLOSE_LINE, "THESE RULES WIN", "most significant line",
+             "word for word and says who wrote it", "a one hundred, which means he agrees", "[QUOTE / RESOLVE]",
+             "No Roz's verdict", "no call back to the hook", "no closing question", "[SRC: link]",
+             "Exactly one Host block before Chapter 1", "Do not write a heading named Weekly Update",
+             "Do not write a second Host block before Chapter 1", "in the same Host block"):
     assert need in ew.WEEKLY_RULES, need
 assert "we will see you next week" in ew.CLOSE_LINE.lower()
+assert 'heading "Weekly Update"' not in ew.WEEKLY_RULES and "whose Host line is exactly" not in ew.WEEKLY_RULES
+# purpose and the subscribe line come before the week's tease
+assert ew.WEEKLY_RULES.index(ew.OPENING_PURPOSE) < ew.WEEKLY_RULES.index(ew.UPDATE_LINE) < ew.WEEKLY_RULES.index(
+    "Immediately after those lines, in the same Host block")
+assert "what Elon Musk said about the state of AI this week" in ew.OPENING_PURPOSE
+assert "break down each important post" in ew.OPENING_PURPOSE and "explain and provide context" in ew.OPENING_PURPOSE
+assert "by the end" not in ew.OPENING_PURPOSE and "you will learn" not in ew.OPENING_PURPOSE
+assert "—" not in ew.OPENING_PURPOSE + ew.UPDATE_LINE and "'" not in ew.OPENING_PURPOSE
 
 # ---- the search's reply is cleaned: only his own posts with a link and words
 raw = json.dumps({"seen": 41, "posts": [
@@ -68,6 +78,8 @@ assert plain.startswith(ew.WEEKLY_MARK) and "THE POSTS" not in plain.split("A br
 # ---- the Pro writer says the format once more, last; another script is left alone
 msg = pw.build_pro_user_message("Elon on AI This Week: Cat Stops a Cybercab", brief)
 assert "THIS SCRIPT IS THE ELON WEEKLY AI UPDATE" in msg and msg.index("THIS SCRIPT IS THE ELON WEEKLY AI UPDATE") > msg.index("THE POSTS (read from X")
+assert "ONE Host block before Chapter 1" in msg and "no heading named Weekly Update" in msg
+assert "the Weekly Update line" not in msg
 assert "ELON WEEKLY AI UPDATE" not in pw.build_pro_user_message("Musk Will Win the AI Race", "A brief about chips.")
 
 # ---- the app: the lane, the brief format, the posts read before the script is written
@@ -79,6 +91,8 @@ for need in ('"elon_weekly": _elon_weekly.idea_lane()', "_elon_weekly.brief_form
     assert need in gui, need
 assert '<option value="elon_weekly">Elon\'s weekly AI update' in tpl
 assert ew.TITLE_FORM in ew.IDEA_LANE and "no side, no verdict" in ew.IDEA_LANE
+assert "_elon_weekly.shape_opening(" in gui
+assert "def _shape_weekly_opening" in (ROOT / "linedrive_azure/agents/pro_script_writer.py").read_text()
 for f in ("linedrive_azure/agents/elon_weekly.py", "linedrive_azure/agents/pro_script_writer.py", "web_gui.py", "templates/index.html", "explainer_postvideos.py"):
     assert (ROOT / f).read_bytes() == (ROOT.parent / "scriptcraft-app-v3-container" / f).read_bytes(), f + ": the cloud copy differs"
 
@@ -149,4 +163,81 @@ assert c.post("/api/script/weekly-days", json={"script": old_script, "title": "x
 for need in ('id="ideaGenWeekFrom"', "function ideaWeekLatest()", "week_from: _ideaWeek().week_from", "..._ideaWeek(), progress_id: barId",
              'id="weeklyDaysBtn"', "function weeklyAddDays()", "_weeklyWeekBadge(mainScript)", "'/api/script/weekly-days'"):
     assert need in tpl, need
-print("PASS  Elon weekly update: the Idea Generator lane, the posts he answered read and quoted, the close with no verdict or call back; the week picked in the Idea Generator and carried to the brief and the script, each post said with its day, Add days on a script")
+# ---- one Host block before Chapter 1 (Christian, 2026-12-21): the series purpose and the subscribe line, then the tease
+def _hosts_before_chapter(script):
+    cut = re.search(r"(?m)^[ \t]*(?:#{1,6}[ \t]+)?Heading:[ \t]*Chapter[ \t]+1\b", script)
+    pre = script[:cut.start()] if cut else script
+    return re.findall(r"(?m)^[ \t]*Host:[ \t]*", pre), pre
+
+def _opening_spoken(script):
+    hosts, pre = _hosts_before_chapter(script)
+    assert len(hosts) == 1, pre
+    m = re.search(r"(?m)^[ \t]*Host:[ \t]*(.*)$", pre)
+    lines = [m.group(1).strip()] if m.group(1).strip() else []
+    for line in pre[m.end():].splitlines():
+        stripped = line.strip()
+        if not stripped:
+            if lines:
+                break
+            continue
+        if stripped.startswith("[") or stripped.startswith("_") or stripped.startswith("Title:") or stripped.startswith("Heading:"):
+            break
+        lines.append(stripped)
+    return " ".join(lines)
+
+TWO_HOSTS = """FINAL HOOK:
+Host:
+From December thirteenth to December twentieth, twenty twenty-six, we found forty three Elon Musk posts.
+The lead is Tesla Robotaxi versus owning a car.
+[PRODUCTION BEGIN]
+[VERIFY BEFORE RENDER] 43 posts, 12 about AI.
+[PRODUCTION END]
+________________________________________
+Title: Elon on AI This Week: Tesla Robotaxi vs Owning a Car
+Script-ID: ld-23d0562794
+[PRODUCTION BEGIN]
+WEEK: 2026-12-13 to 2026-12-20
+[PRODUCTION END]
+________________________________________
+Heading: Weekly Update
+Host:
+This is our weekly update on Elon Musk and AI, and a new one comes out every week, so subscribe and you will get the next one.
+Heading: Chapter 1 - Robotaxi
+Host:
+On Tuesday, December 16, Elon posted: the car drives itself.
+Heading: Chapter 2 - Grok
+Host:
+On Wednesday, December 17, Elon posted: Grok reads the mail.
+"""
+shaped = ew.shape_opening(TWO_HOSTS)
+hosts, pre = _hosts_before_chapter(shaped)
+assert hosts == ["Host:"], pre
+assert "Heading: Weekly Update" not in shaped and "Weekly Update" not in pre
+spoken = _opening_spoken(shaped)
+assert spoken.startswith(ew.OPENING_PURPOSE), spoken
+rest = spoken[len(ew.OPENING_PURPOSE):].lstrip()
+assert rest.startswith(ew.UPDATE_LINE), rest
+tease = rest[len(ew.UPDATE_LINE):].lstrip()
+assert tease.startswith("From December thirteenth to December twentieth"), tease
+assert "forty three" in tease and "Tesla Robotaxi versus owning a car" in tease
+assert spoken.count(ew.UPDATE_LINE) == 1 and spoken.count("keep everyone updated") == 1
+assert "WEEK: 2026-12-13 to 2026-12-20" in shaped and "Script-ID: ld-23d0562794" in shaped
+assert "[VERIFY BEFORE RENDER] 43 posts, 12 about AI." in shaped
+assert "On Tuesday, December 16, Elon posted: the car drives itself." in shaped
+assert "On Wednesday, December 17, Elon posted: Grok reads the mail." in shaped
+assert shaped.index("Heading: Chapter 1 - Robotaxi") < shaped.index("On Tuesday, December 16")
+assert ew.shape_opening(shaped) == shaped
+# a hook that already has the purpose still teases this week, still one host
+already = ew.shape_opening(shaped.replace(ew.UPDATE_LINE, ew.UPDATE_LINE))
+assert _hosts_before_chapter(already)[0] == ["Host:"] and _opening_spoken(already).startswith(ew.OPENING_PURPOSE)
+# not a weekly script, or a weekly script with no Chapter 1 yet: left as written
+other = "Title: Musk Will Win\nHost: One.\nHeading: Weekly Update\nHost: Two.\nHeading: Chapter 1 - X\nHost: Three.\n"
+assert ew.shape_opening(other) == other
+no_chapter = "Title: Elon on AI This Week: Cat\nHost: From December 10.\nHeading: Weekly Update\nHost: " + ew.UPDATE_LINE + "\n"
+assert ew.shape_opening(no_chapter) == no_chapter
+assert "—" not in spoken and "by the end" not in spoken and "you will learn" not in spoken
+wired = pw._shape_weekly_opening("Elon on AI This Week: Tesla Robotaxi vs Owning a Car", ew.WEEKLY_MARK, TWO_HOSTS)
+assert _hosts_before_chapter(wired)[0] == ["Host:"] and _opening_spoken(wired).startswith(ew.OPENING_PURPOSE)
+assert pw._shape_weekly_opening("Musk Will Win the AI Race", "A brief about chips.", other) == other
+
+print("PASS  Elon weekly update: the Idea Generator lane, the posts he answered read and quoted, the close with no verdict or call back; the week picked in the Idea Generator and carried to the brief and the script, each post said with its day, Add days on a script; one opening Host block before Chapter 1")

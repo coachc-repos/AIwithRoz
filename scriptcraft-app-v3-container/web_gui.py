@@ -2374,6 +2374,10 @@ async def process_script_creation(session_id, topic, audience, tone,
             # later by the Grok Imagine stage) and collapse the blank lines the
             # writer puts between every sentence into single-spaced Host blocks.
             raw_script_content = _tidy_generated_script(result["script_content"])
+            # 📅 Elon weekly (2026-12-21): one Host block before Chapter 1. The purpose and the
+            # subscribe line come first, then this week's tease. A second "Weekly Update" host is folded in.
+            if _elon_weekly.wants_weekly(topic, description, raw_script_content):
+                raw_script_content = _elon_weekly.shape_opening(raw_script_content)
 
             # How well the spoken text kept the writers' ASD-STE100 plain speech rules.
             try:
@@ -8273,6 +8277,7 @@ def _weekly_add_days(script: str, title: str, start, end, say: Callable = lambda
     n = sum(1 for p in found["posts"] if p.get("about_ai") and f"/status/{p.get('id')}" not in script)
     say(f"Claude is working {n} post(s) into the script, with their dates…")
     updated, used, note = (refiner or _refine_script)(script, ask, model="claude", title=title)
+    updated = _elon_weekly.shape_opening(updated)
     if _elon_weekly.script_week(updated) != new:
         note = ((note + " ") if note else "") + (f"The script's week line was not set to {_elon_weekly.week_line(*new)}: "
                                                  "check it under the title.")
