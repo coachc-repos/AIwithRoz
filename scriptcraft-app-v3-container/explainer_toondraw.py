@@ -241,13 +241,16 @@ def brief_of(shot: dict) -> str:
 def subjects(shot: dict, cast: list) -> list:
     """The real people the narration of a WIDE shot's scene names and its brief leaves out."""
     said = " " + re.sub(r"[^a-z0-9]+", " ", str(shot.get("said") or "").lower()) + " "
-    if not said.strip() or (shot.get("shot") or "wide") != "wide":
+    if not said.strip():
         return []
+    wide = (shot.get("shot") or "wide") == "wide"
     have = _named(str(shot.get("draw") or ""), shot.get("who") or "", cast, bool(shot.get("said")))
     def named(c):
         return any(f' {re.sub(r"[^a-z0-9]+", " ", str(n or "").lower()).strip()} ' in said
                    for n in [c.get("name")] + list(c.get("aka") or []) if n)
-    return [c for c in cast if c.get("real") and c not in have and named(c)][:2]
+    # ⭐ the star of the video (explainer_toons.star_of) is in every shot with people in it, named or not
+    star = [c for c in cast if c.get("star") and c not in have and (wide or (shot.get("who") or "").strip())]
+    return (star + [c for c in cast if wide and c.get("real") and c not in have and c not in star and named(c)])[:2]
 
 
 def people_of(shot: dict, cast: list) -> list:
@@ -440,7 +443,13 @@ def cast_of(project) -> list:
     import explainer_toons as _toons
     own = [c for c in (project.data.get("cartoon_cast") or []) if isinstance(c, dict) and c.get("toon") in _toons.WHO]
     base = own or _toons.cast(project.read("script.txt"))
-    return base + _real_of(project, base)
+    real = _real_of(project, base)
+    star = _toons.star_of(project.data.get("title") or "")      # ⭐ the person the video is about (its title)
+    if star:
+        if not any(c.get("name") == star for c in real):
+            real = [_toons.real_person(star, k=len(real))] + real
+        real = [dict(c, star=True) if c.get("name") == star else c for c in real]
+    return base + real
 
 
 _REAL_CACHE: dict = {}

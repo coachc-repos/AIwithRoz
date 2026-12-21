@@ -260,4 +260,19 @@ assert '(toon.get("spots") or {})' in _xvs and '"spots": dict(self.data.get("too
 assert ".toon-cap.on {" in (ROOT / "static/explainer/design.css").read_text() and "_xtd.find_spots(" in _gui
 assert "head.parentNode.insertBefore(go, head)" in tpl          # (the request bars: first in the Scenes tab)
 
+# ⭐ the star: a video about one real person (its title names them) shows that person in every drawn shot with people
+# in it, named in the sentence or not (user, 2026-12-20: "the cartoon scene style change is STILL not always showing
+# Elon in the scene"). A drawing made before keeps its name: `said` is only given to a shot with no drawing.
+import explainer_toons as _st, explainer_toondraw as _sd
+assert _st.star_of("Elon on AI This Week: Tesla Robotaxi vs Owning a Car") == "Elon Musk" and _st.star_of("Why Chips Got Cheap") == ""
+_cast = _st.cast("Host: hello.") + [dict(_st.real_person("Elon Musk"), star=True)]
+_shot = {"shot": "wide", "who": "the host, the learner, the kid", "draw": "Cartoon studio. The host points at the blank wall screen; the learner and the kid watch.",
+         "said": "This is our weekly update to keep you caught up."}
+assert [c["name"] for c in _sd.subjects(_shot, _cast)] == ["Elon Musk"]
+assert "Elon Musk is the one this picture is about" in _sd.shot_prompt(_shot, _cast, False)
+assert _sd.subjects({**_shot, "said": ""}, _cast) == [], "a shot that has its drawing keeps it"
+assert _sd.subjects({**_shot, "shot": "close", "who": ""}, _cast) == [], "a close-up of a thing has no person added"
+assert _sd.shot_key(_shot, _cast) != _sd.shot_key({**_shot, "said": ""}, _cast)
+assert "THE STAR of this video is Elon Musk" in _st.real_block(_cast) and "THE STAR" not in _st.real_block(_st.cast("Host: hello."))
+
 print("PASS  drawn cartoon: a shot list a scene, a Grok drawing a shot with one cast and one place look, the app's lettering; whole video or parts")

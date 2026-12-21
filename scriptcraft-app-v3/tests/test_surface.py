@@ -27,7 +27,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_scenes3d as ts  # noqa: E402
 
 xv = ts.xv
-assert xv.SURFACES == ("navy", "slate", "lab", "paper") and xv.surface_key({}) == "navy"
+assert xv.SURFACES == ("navy", "paper", "chalk", "slate", "lab", "film") and xv.surface_key({}) == "navy"
 assert xv.surface_key({"surface": "slate"}) == "slate" and xv.surface_key({"surface": "marble"}) == "navy"
 
 RAW = ('<section id="s01" data-at="one two three" data-kind="slide"><div class="col" style="position:absolute;left:120px;top:160px;width:1200px">'
@@ -45,13 +45,29 @@ assert "window.XVSurface = { name: NAME, canvas: got.canvas }" in slate and cfg(
 print("ok    a surface page carries its class and the texture script and no glass panels; a navy page carries none of it")
 
 css = (ROOT / APPS[0] / "static/explainer/design.css").read_text()
-for need in ("html.surf .scene { background: var(--surf-img)", "html.surf #stage::after", "html.surf-slate {", "html.surf-lab {", "html.surf-paper {",
+for need in ("html.surf .scene { background: var(--surf-img)", "html.surf #stage::after", "html.surf-slate {", "html.surf-lab {", "html.surf-paper {", "html.surf-chalk {", "html.surf-film {",
+             "html.surf svg.pin-ink {", "section:has(> .sub-live-fx) .yt-sub {",
              'html.surf-slate .kicker { display: inline-block', "html.surf-slate .photo-fill > img"):
     assert need in css, need
 rt = (ROOT / APPS[0] / "static/explainer/runtime.js").read_text(); s3 = (ROOT / APPS[0] / "static/explainer/scene3d.js").read_text()
 assert "if (SURF) ctx.drawImage(SURF, 0, 0, 1920, 1080);" in rt and "window.__review.backdrop = 'surface';" in s3
 gui = (ROOT / APPS[0] / "web_gui.py").read_text(); tpl = (ROOT / APPS[0] / "templates/index.html").read_text()
 assert '"surface": _xv.surface_key(d)' in gui and 'if "surface" in data:' in gui
+sj = (ROOT / APPS[0] / "static/explainer/surface.js").read_text()
+for name in ("slate", "lab", "paper", "chalk", "film"):
+    assert f"        {name}: function () {{" in sj, name
+assert "if (NAME === 'slate' || NAME === 'paper')" in sj and "function pin(sec, svg, n)" in sj, "drawings are pinned up on paper where there is paper"
+for label in ("Scrapbook", "Chalkboard", "Archive slate", "Ultra modern", "Old film"):
+    assert f">{label}</option>" in tpl, label
+# 📌 a slide's drawing is a sheet of old paper pinned to the board, in ink; 🎉 a writer's subscribe slide is lively;
+# 🚗 a car in a video about Tesla is a Tesla
+import explainer_scenes as _sc
+assert _sc.tesla_kind("the Cybercab robotaxi has no wheel") == "cybercab" and _sc.tesla_kind("Tesla FSD in Europe") == "tesla" and _sc.tesla_kind("a new phone") == ""
+assert 'id="sc-car"' in _sc.sprite("cinematic", "cybercab") and "#c8a548" in _sc.sprite("cinematic", "cybercab") and "#c8a548" not in _sc.sprite("cinematic")
+assert _sc.sprite("cinematic", "tesla").count('class="sc-wheel"') == _sc.sprite("cinematic").count('class="sc-wheel"'), "the wheels still turn"
+_sub = xv.liven_subscribe('<section id="s06" data-kind="slide"><div class="yt-sub" data-anim="pop ring">Subscribe</div></section><section id="s07"><div class="h1">No</div></section>')
+assert _sub.count("sub-live-fx") == 1 and _sub.count('class="sub-spark"') == 12 and "sub-live-like" in _sub and 'class="yt-sub" data-loop="pulse"' in _sub
+assert xv.liven_subscribe(_sub) == _sub, "once"
 for need in ('id="xvSurface"', "async function xvSurfaceSet(v)", "s.visual_style, s.surface, s.film_look"):
     assert need in tpl, need
 for name in ("static/explainer/surface.js", "static/explainer/design.css", "static/explainer/runtime.js", "static/explainer/scene3d.js", "explainer_video.py"):

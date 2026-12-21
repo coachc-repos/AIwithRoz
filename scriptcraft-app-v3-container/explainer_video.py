@@ -4949,7 +4949,10 @@ def set_slide_grain(project: "Project", ids: list, level: str) -> dict:
 # 🧱 2D surfaces (user, 2026-12-20: "the 2D looks too much like a slide and not a scene ... more grit, texture,
 # and style"): the slides and 2D scenes of a video sit on one textured surface with its own type and colours
 # (static/explainer/surface.js makes the textures; design.css html.surf-<name> is the look). Navy = as before.
-SURFACES = ("navy", "slate", "lab", "paper")
+# paper = Scrapbook, chalk = Chalkboard, slate = Archive slate, lab = Ultra modern, film = Old film (user,
+# 2026-12-20: "there should be several and they need to be well thought out e.g. scrapbook, chalkboard, ultra
+# modern, old film").
+SURFACES = ("navy", "paper", "chalk", "slate", "lab", "film")
 SURFACE_DEFAULT = "navy"
 
 
@@ -7546,6 +7549,33 @@ def subscribe_section(iid: str, text: str, seconds: float, channel: str = "", ho
                          f'data-at="{at(0.08 + 0.1 * k)}">' + _sub_icon("spark", size, color, ' data-loop="twinkle"') + "</div>")
     parts.append("</section>")
     return "".join(parts)
+
+
+# 🎉 A slide the writer made for the subscribe ask (it has the red button, class yt-sub) is a lively one (user,
+# 2026-12-20, of a small bell, a small button and two words on an empty frame: "make the subscribe scene much
+# livelier, large icons, more animations"): the button is twice the size and breathes, a big like thumb pops in
+# beside it, and sparks of three sizes pop in across the frame one after another and twinkle. All timed from the
+# slide's start, so it needs no words of its own. The app's own subscribe card (class sub-card) has its own show.
+_SUB_LIVE_SPARKS = ((150, 140, 64, "#f5b83d"), (1620, 240, 70, "#f2f4f8"), (380, 820, 40, "#f2f4f8"), (1180, 170, 54, "#f5b83d"),
+                    (1450, 860, 58, "#f2f4f8"), (700, 150, 34, "#f2f4f8"), (1750, 640, 46, "#f5b83d"), (980, 900, 36, "#f5b83d"),
+                    (240, 480, 30, "#f2f4f8"), (1680, 90, 28, "#ff4d6a"), (560, 940, 48, "#f5b83d"), (1320, 520, 26, "#f2f4f8"))
+_SUB_LIVE_SEC_RE = re.compile(r"(<section\b)([^>]*>)(.*?)(</section>)", re.S)
+
+
+def liven_subscribe(raw: str) -> str:
+    def one(m):
+        body = m.group(3)
+        if 'class="yt-sub"' not in body or "sub-card" in body or "data-sublive" in m.group(2):
+            return m.group(0)
+        body = re.sub(r'(<div class="yt-sub")((?:(?!data-loop)[^>])*>)', r'\1 data-loop="pulse"\2', body, count=1)
+        fx = ['<div class="sub-live-fx" aria-hidden="true">']
+        for k, (x, y, size, color) in enumerate(_SUB_LIVE_SPARKS):
+            fx.append(f'<div class="sub-spark" style="left:{x}px; top:{y}px" data-anim="pop" data-at="+{0.15 + 0.12 * k:.2f}">'
+                      + _sub_icon("spark", size, color, ' data-loop="twinkle"') + "</div>")
+        fx.append('<div class="sub-live-like" data-anim="pop ring" data-at="+0.70">' + _sub_icon("like", 190, "#f2f4f8", ' data-loop="float"') + "</div>")
+        fx.append("</div>")
+        return m.group(1) + ' data-sublive="1"' + m.group(2) + body + "".join(fx) + m.group(4)
+    return _SUB_LIVE_SEC_RE.sub(one, raw) if 'class="yt-sub"' in (raw or "") else raw
 
 
 def voice_timeline(words: list, shift: float = 0.0) -> "Timeline":
@@ -10457,6 +10487,7 @@ def compile_composition(raw: str, timeline: Timeline, *, duration: float, plan: 
     plan = plan or {}
     values = uncut_values(raw, values)          # (a quote the old 200-character limit cut is whole again)
     raw = _SUB_KICKER_RE.sub(r'<div class="yt-sub"\1>Subscribe</div>', raw)     # 🔴 the word alone becomes the red button
+    raw = liven_subscribe(raw)                  # 🎉 ... and its slide is a lively one
     sections = split_sections(raw)
     total = round(duration + TAIL, 3)
     first, last = (float(span[0]), float(span[1])) if span else (0.0, total)
@@ -11391,7 +11422,9 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
            + (f" film-skin look-{look}" if skin else "") + (f" film-stage look-{look}" if stage else ""))
     drawjs = boardjs
     slides_html = compiled["html"]
-    sprite = scene_sprite(style)
+    # 🚗 a car in a video about Tesla is a Tesla (explainer_scenes.tesla_car): by what the narration says
+    from explainer_scenes import tesla_kind as _tesla_kind
+    sprite = scene_sprite(style, _tesla_kind(" ".join(str(w.get("text") or "") for w in (words or []))))
     extra = ""
     if look != "waves" or edit_cfg:
         css = css + _kalam_face()
@@ -12613,7 +12646,7 @@ class Project:
                           include_disclosure_on(self.data.get("include_disclosure")),
                           inserts_of(self.data), spot_key, subscribe_out(self),
                           self.data.get("credibility") or {}, chan_books, glass_on(self.data), surface_key(self.data), hud_label_on(self.data),
-                          __import__("explainer_broll").cache_key(self.data), __import__("explainer_postshots").stamp(self), "no-chapter-labels-2", "scene-box-1", "toon-sides-1", "toon-talk-1", "edit-board-1", "toon-insert-1", _fxsound.on(self.data)],
+                          __import__("explainer_broll").cache_key(self.data), __import__("explainer_postshots").stamp(self), "no-chapter-labels-2", "sub-live-1", "scene-box-1", "toon-sides-1", "toon-talk-1", "edit-board-1", "toon-insert-1", _fxsound.on(self.data)],
                          sort_keys=True, default=str)
         with self.lock:
             if self._compiled and self._compiled[0] == key:

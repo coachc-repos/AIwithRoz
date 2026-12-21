@@ -174,6 +174,31 @@ def real_person(name: str, look: str = "", toon: str = "", k: int = 0) -> dict:
             "hair": hair, "look": look, "real": True, "aka": sorted({first, last} - {name})}
 
 
+# ⭐ The star: a video that is ABOUT one real person (its title names them: "Elon on AI This Week: ...") shows that
+# person in every drawn shot with people in it (user, 2026-12-20, of a drawn scene with the host, a learner and a
+# kid in a studio: "the cartoon scene style change is STILL not always showing Elon in the scene"). The sentence
+# need not name them: the whole video is their week.
+STAR_RULE = ("  THE STAR of this video is {name}: the whole video is about them. {name} is in EVERY drawn shot that has "
+             "a person in it, as the one the picture is about (reading or writing a post on a phone, at a desk, on a "
+             "stage, beside the thing the sentence names), also when the sentence does not say their name. The host, "
+             "the learner and the kid are at most the people who watch: never a shot of them without {name}.\n")
+
+
+def star_of(title: str) -> str:
+    """The real person a video is about: the one its title names (full name, or a first or family name only one
+    known person has). "" when the title names none."""
+    text = _words(title)
+    looks = dict(_channel_looks())
+    looks.update({n: v[1] for n, v in REAL_LOOKS.items()})
+    names = list(looks)
+    for name in names:
+        parts = name.lower().split()
+        alone = [w for w in (parts[0], parts[-1]) if sum(w in n.lower().split() for n in names) == 1 and len(w) > 3]
+        if _words(name) in text or any(f" {w} " in text for w in alone):
+            return name
+    return ""
+
+
 def real_people(script: str, html: str = "", have: Optional[list] = None) -> list:
     """The real, named people a video shows, as cast members: the ones a shot names with data-real (the writer's
     words on how they look), then the people with a known look that the script or a shot names (by full name, or by
@@ -211,11 +236,13 @@ def real_block(cast: Optional[list]) -> str:
         return ""
     rows = "\n".join(f'  - {c["name"]}' + (" (REAL PERSON: the illustrator draws a likeness of them)" if c.get("real") else "")
                      for c in cast)
+    star = next((c["name"] for c in cast if c.get("star")), "")
     return ("- THE CAST of the drawn cartoon scenes (the names for data-who and data-draw; the illustrator has each "
             "one's look, so never describe their hair, face or clothes):\n" + rows + "\n"
             + ("  A REAL PERSON is in the shot whenever its sentence says what they did, said, posted, built or "
                "decided: put them in the picture doing it (in a wide shot with the others, or alone in a close-up), "
-               "by their full name.\n" if any(c.get("real") for c in cast) else ""))
+               "by their full name.\n" if any(c.get("real") for c in cast) else "")
+            + (STAR_RULE.format(name=star) if star else ""))
 
 
 # 🎭 Cartoon switched on for a video that is open already (user, 2026-12-17: "make the cartoon style the default for
@@ -461,6 +488,8 @@ def whole_video_rule(script: str, people: Optional[list] = None, drawn: bool = F
     for c in (real or []) if drawn else []:        # 🧑 the real people the script is about: drawn as likenesses
         rows += (f'\n  - {c["name"]} (REAL PERSON: the illustrator draws a likeness of them. In the shot whenever its '
                  "sentence says what they did, said, posted, built or decided, by their full name)")
+        if c.get("star"):
+            rows += "\n" + STAR_RULE.format(name=c["name"]).rstrip("\n")
     if people:
         rows += ("\n  (A person of the script who is not in this list gets one look of their own, from the CARTOON SCENE "
                  "rule's choices and unlike the looks above, the same in every scene.)")

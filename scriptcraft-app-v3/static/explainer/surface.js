@@ -4,7 +4,7 @@
 
      slate   a charcoal blackboard: blotches, wiped smears, dust, hairline scratches, dark corners
      lab     green-black with a fine woven grain and a soft glow
-     paper   an old pin board with aged paper
+     paper   a scrapbook page: kraft paper, with paper scraps, tape and stickers on it
 
    This file only makes the textures (the same on every machine: every number comes from a seeded source) and
    hands them to the page as CSS variables; the look itself is in design.css under html.surf-<name>. Navy (the
@@ -127,16 +127,87 @@
             vignette(x, 0.7);
             return { canvas: c, grain: grainTile(909, 200, 0.15, [215, 255, 240]) };
         },
+        // A scrapbook page (user, 2026-12-20: "the style should be like scrap book"): kraft paper with its fibres,
+        // a soft fold down the middle, worn darker edges and a few stains. What lies on it is paper too.
         paper: function () {
             var c = canvas(W, H), x = c.getContext('2d'), rnd = rng(1947);
-            x.fillStyle = '#3a2e25'; x.fillRect(0, 0, W, H);             // a dark cork and wood pin board
-            clouds(x, rnd, [11, 27, 60], 0.06, true);
-            clouds(x, rng(12), [8, 19, 44], 0.15, false);
-            specks(x, rnd, 5200, '#1c140e', 2.2, 0.5);                   // the cork's dark flecks
-            specks(x, rng(8), 3600, '#b8956a', 1.7, 0.3);                // and its light ones
-            scratches(x, rnd, 40, '#120c08', 0.3);
-            vignette(x, 0.6);
-            return { canvas: c, grain: grainTile(606, 220, 0.2, [255, 240, 215]) };
+            x.fillStyle = '#b3906a'; x.fillRect(0, 0, W, H);
+            clouds(x, rnd, [8, 19, 44, 96], 0.1, true);
+            clouds(x, rng(12), [6, 15, 36, 80], 0.13, false);
+            // fibres: thousands of short, faint strokes, light and dark, lying every way
+            for (var k = 0; k < 5200; k++) {
+                var fx = rnd() * W, fy = rnd() * H, fa = rnd() * 3.1416, fl = 5 + rnd() * 22;
+                x.strokeStyle = rnd() < 0.5 ? 'rgba(255,240,215,' + (0.05 + rnd() * 0.11).toFixed(3) + ')' : 'rgba(60,38,16,' + (0.05 + rnd() * 0.12).toFixed(3) + ')';
+                x.lineWidth = 0.6 + rnd() * 0.8;
+                x.beginPath(); x.moveTo(fx, fy); x.lineTo(fx + Math.cos(fa) * fl, fy + Math.sin(fa) * fl); x.stroke();
+            }
+            specks(x, rnd, 900, '#4a3018', 1.6, 0.3);
+            // the fold of the book, and one crease
+            var g = x.createLinearGradient(W / 2 - 60, 0, W / 2 + 60, 0);
+            g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(0.5, 'rgba(40,24,10,0.2)'); g.addColorStop(0.56, 'rgba(255,240,215,0.1)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+            x.fillStyle = g; x.fillRect(W / 2 - 60, 0, 120, H);
+            scratches(x, rnd, 18, '#3a2410', 0.16);
+            // stains
+            for (var q = 0; q < 5; q++) {
+                var sx = rnd() * W, sy = rnd() * H, sr = 90 + rnd() * 220, sg = x.createRadialGradient(sx, sy, sr * 0.2, sx, sy, sr);
+                sg.addColorStop(0, 'rgba(80,50,20,0.10)'); sg.addColorStop(0.85, 'rgba(80,50,20,0.14)'); sg.addColorStop(1, 'rgba(80,50,20,0)');
+                x.fillStyle = sg; x.beginPath(); x.arc(sx, sy, sr, 0, 6.2832); x.fill();
+            }
+            var v = x.createRadialGradient(W / 2, H / 2, H * 0.42, W / 2, H / 2, H * 1.02);
+            v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(46,28,10,0.5)');
+            x.fillStyle = v; x.fillRect(0, 0, W, H);
+            return { canvas: c, grain: grainTile(606, 220, 0.16, [255, 240, 215]) };
+        }
+        ,
+        // A school chalkboard: dark green, wiped many times, chalk dust along the bottom, in a wooden frame.
+        chalk: function () {
+            var c = canvas(W, H), x = c.getContext('2d'), rnd = rng(1066);
+            x.fillStyle = '#24332c'; x.fillRect(0, 0, W, H);
+            clouds(x, rnd, [7, 16, 37, 84], 0.1, true);
+            clouds(x, rng(3), [6, 14, 31], 0.2, false);
+            smears(x, rnd, 34, 'rgba(255,255,255,0.035)', 1);          // where the eraser went
+            smears(x, rng(9), 10, 'rgba(0,0,0,0.08)', 1);
+            specks(x, rnd, 700, '#f3efe4', 1.3, 0.35);
+            var dust = x.createLinearGradient(0, H - 150, 0, H - 26);      // chalk dust settles at the bottom
+            dust.addColorStop(0, 'rgba(243,239,228,0)'); dust.addColorStop(1, 'rgba(243,239,228,0.1)');
+            x.fillStyle = dust; x.fillRect(0, H - 150, W, 124);
+            vignette(x, 0.4);
+            // the wooden frame
+            var F = 26, wood = x.createLinearGradient(0, 0, 0, F);
+            wood.addColorStop(0, '#8a6238'); wood.addColorStop(0.5, '#6f4c28'); wood.addColorStop(1, '#4a3118');
+            x.fillStyle = '#6f4c28';
+            x.fillRect(0, 0, W, F); x.fillRect(0, H - F, W, F); x.fillRect(0, 0, F, H); x.fillRect(W - F, 0, F, H);
+            var wr = rng(55);
+            for (var k = 0; k < 260; k++) {
+                x.strokeStyle = 'rgba(' + (wr() < 0.5 ? '40,24,10' : '190,150,100') + ',' + (0.1 + wr() * 0.2).toFixed(2) + ')';
+                x.lineWidth = 1;
+                var top = wr() < 0.5, yy = (top ? 0 : H - F) + wr() * F, xx = wr() * W, ll = 40 + wr() * 300;
+                x.beginPath(); x.moveTo(xx, yy); x.lineTo(xx + ll, yy + (wr() - 0.5) * 2); x.stroke();
+                var left = wr() < 0.5, xv = (left ? 0 : W - F) + wr() * F, yv = wr() * H;
+                x.beginPath(); x.moveTo(xv, yv); x.lineTo(xv + (wr() - 0.5) * 2, yv + ll); x.stroke();
+            }
+            x.strokeStyle = 'rgba(0,0,0,0.5)'; x.lineWidth = 3; x.strokeRect(F + 1.5, F + 1.5, W - 2 * F - 3, H - 2 * F - 3);
+            return { canvas: c, grain: grainTile(811, 220, 0.14, [243, 239, 228]) };
+        },
+        // Old film: a black frame of worn stock, dark corners, long vertical scratches, dust and hairs.
+        film: function () {
+            var c = canvas(W, H), x = c.getContext('2d'), rnd = rng(1927);
+            x.fillStyle = '#17150f'; x.fillRect(0, 0, W, H);
+            var g = x.createRadialGradient(W / 2, H / 2, 80, W / 2, H / 2, H * 0.9);
+            g.addColorStop(0, 'rgba(120,108,84,0.3)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+            x.fillStyle = g; x.fillRect(0, 0, W, H);
+            clouds(x, rnd, [8, 20, 46], 0.1, true);
+            for (var k = 0; k < 26; k++) {                                  // the scratches run down the reel
+                var sx = rnd() * W, a = 0.05 + rnd() * 0.16;
+                x.strokeStyle = 'rgba(240,232,210,' + a.toFixed(3) + ')'; x.lineWidth = 0.6 + rnd() * 1.2;
+                x.beginPath(); x.moveTo(sx, rnd() * H * 0.3);
+                x.lineTo(sx + (rnd() - 0.5) * 14, H * (0.6 + rnd() * 0.4)); x.stroke();
+            }
+            specks(x, rnd, 380, '#f0e8d2', 2.2, 0.4);
+            specks(x, rng(4), 160, '#000000', 3.4, 0.5);
+            scratches(x, rnd, 30, '#f0e8d2', 0.22);                         // hairs
+            vignette(x, 0.86);
+            return { canvas: c, grain: grainTile(1927, 200, 0.34, [240, 232, 210]) };
         }
     };
     var make = MAKE[NAME];
@@ -147,4 +218,59 @@
     // The page's own background painters draw this picture where the navy face and its waves were, and (in a 3D
     // look) where the faded world stood behind a flat slide.
     window.XVSurface = { name: NAME, canvas: got.canvas };
+
+    if (NAME === 'chalk') {
+        var holder = document.createElement('div');
+        holder.innerHTML = '<svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="surf-chalk" x="-5%" y="-5%" width="110%" height="110%">'
+            + '<feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="7" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="3.2" xChannelSelector="R" yChannelSelector="G" result="d"/>'
+            + '<feTurbulence type="fractalNoise" baseFrequency="1.6" numOctaves="1" seed="3" result="m"/><feColorMatrix in="m" type="matrix" values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 -1.1 1.25" result="holes"/>'
+            + '<feComposite in="d" in2="holes" operator="in"/></filter></svg>';
+        document.body.appendChild(holder.firstChild);
+    }
+    // 📌 Pinned up (user, 2026-12-20, of a diagram drawn straight on the slate: "style is terrible here - amateur.
+    // This needs to be much more tactile, pin up board, old school look and feel"). A drawing on a slide is not
+    // chalk on the board: it is a sheet of old paper pinned to it. Each picture a slide draws (a top-level svg)
+    // gets a torn, stained sheet under it, a little crooked, with a shadow and two strips of masking tape, and
+    // the picture itself is printed on the sheet in dark ink (design.css .pin-ink). Every number is from the
+    // slide's id and the picture's place, so every machine and every render worker tears the same sheet.
+    function hash(s) { var h = 2166136261; s = String(s); for (var i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
+    function torn(w, h, seed, amp) {
+        var rnd = rng(hash(seed)), pts = [], step = 9;
+        function edge(x0, y0, x1, y1, nx, ny) {
+            var len = Math.hypot(x1 - x0, y1 - y0), n = Math.max(4, Math.round(len / step)), wave = rnd() * 6.28, slow = 0.6 + rnd() * 0.9;
+            for (var i = 0; i < n; i++) {
+                var u = i / n, d = Math.sin(u * 6.28 * slow + wave) * amp * 0.5 + (rnd() - 0.5) * amp + (rnd() < 0.05 ? -amp * 1.6 * rnd() : 0);
+                pts.push((x0 + (x1 - x0) * u + nx * d).toFixed(1) + 'px ' + (y0 + (y1 - y0) * u + ny * d).toFixed(1) + 'px');
+            }
+        }
+        var a = amp + 1;
+        edge(a, a, w - a, a, 0, -1); edge(w - a, a, w - a, h - a, 1, 0); edge(w - a, h - a, a, h - a, 0, 1); edge(a, h - a, a, a, -1, 0);
+        return 'polygon(' + pts.join(',') + ')';
+    }
+    function px(v) { var m = /^(-?[0-9.]+)px$/.exec(String(v || '').trim()); return m ? +m[1] : NaN; }
+    function pin(sec, svg, n) {
+        var st = svg.style, x = px(st.left), y = px(st.top), w = px(st.width), h = px(st.height);
+        if (!(w >= 220 && h >= 160) || isNaN(x) || isNaN(y)) return;
+        var seed = sec.id + '.' + n, pad = 38, r = svg.hasAttribute('data-anim') ? 0 : (hash(seed + 'r') % 400) / 100 - 2;
+        var W = w + pad * 2, H = h + pad * 2, base = 'left:' + (x - pad) + 'px;top:' + (y - pad) + 'px;width:' + W + 'px;height:' + H + 'px;transform:rotate(' + r.toFixed(2) + 'deg);';
+        function piece(cls, css) { var e = document.createElement('i'); e.className = cls; e.setAttribute('aria-hidden', 'true'); e.style.cssText = css; return e; }
+        var clip = torn(W, H, seed, 5), shade = piece('pin-shade', base + 'margin:10px 0 0 9px;'), paper = piece('pin-paper', base);
+        shade.style.clipPath = shade.style.webkitClipPath = clip;
+        paper.style.clipPath = paper.style.webkitClipPath = clip;
+        paper.style.backgroundPosition = (hash(seed + 'bx') % 100) + '% ' + (hash(seed + 'by') % 100) + '%, ' + (hash(seed + 'cx') % 100) + '% ' + (hash(seed + 'cy') % 100) + '%, 50% 50%, 0 0';
+        sec.insertBefore(shade, svg);
+        sec.insertBefore(paper, svg);
+        svg.classList.add('pin-ink');
+        if (r) svg.style.transform = 'rotate(' + r.toFixed(2) + 'deg)';
+        [-1, 1].forEach(function (sgn) {
+            var tw = 150, tape = piece('pin-tape', 'width:' + tw + 'px;height:44px;left:' + (sgn < 0 ? x - pad - 46 : x + w + pad - tw + 46) + 'px;top:' + (y - pad - 14) + 'px;transform:rotate('
+                + (sgn * (34 + hash(seed + 't' + sgn) % 12)) + 'deg);');
+            tape.style.clipPath = tape.style.webkitClipPath = torn(tw, 44, seed + 'tp' + sgn, 3);
+            sec.insertBefore(tape, svg.nextSibling);
+        });
+    }
+    // (chalk is drawn on the board itself; the modern face and the film have no paper)
+    if (NAME === 'slate' || NAME === 'paper') Array.prototype.forEach.call(document.querySelectorAll('section.slide:not(.style-board)'), function (sec) {
+        Array.prototype.forEach.call(sec.querySelectorAll(':scope > svg:not(.chalk-ink):not(.fill)'), function (svg, n) { pin(sec, svg, n); });
+    });
 })();

@@ -432,6 +432,8 @@ body.mode-preview .style-board .cut.footage::after { content: "Footage \00b7 " a
 /* Torn paper (edit.js; user, 2026-12-20: "This is what torn paper edges should look like"): the page tears every
    cut-out's edge by hand (i.torn sheets, clipped to an uneven outline, outside the cut-out's box). The box itself
    goes clear and keeps its size. A photo and a footage cut-out lie on a torn kraft sheet with masking tape. */
+body .style-board .cut.xpost.shot.photo { border: 14px solid #f4f5f7; border-radius: 10px; background-color: #000; overflow: visible; }
+.style-board .cut.xpost.shot > .shot-fill { position: absolute; inset: 0; z-index: 1; background-size: cover; background-position: top center; background-repeat: no-repeat; }
 .style-board .cut.is-torn { border-color: transparent !important; box-shadow: none !important; overflow: visible; border-radius: 0; background-clip: padding-box; }
 .style-board .cut.is-torn:not(.photo):not(.footage) { background: transparent !important; }
 .style-board .cut > i.torn { position: absolute; display: block; z-index: -1; pointer-events: none; }
@@ -521,16 +523,17 @@ html.surf-slate .quote-split figcaption { font-size: 34px; }
 html.surf-slate .style-board .cut { background: #2f2f2c; border-radius: 0; }
 html.surf-slate .style-board .cut.logo-tile { background: #111110; border-radius: 0; }
 
-/* ---- Dark lab: green-black with a fine weave. Serif headlines, one mint green, thin outlined panels, numbered
-   white labels. */
+/* ---- Ultra modern (the surface named "lab"): near black with a soft glow. Big tight sans headlines, one mint
+   green, hairline panels, small mono labels. */
 html.surf-lab { --bg: #0b1110; --panel: rgba(120, 220, 180, 0.05); --panel-2: rgba(120, 220, 180, 0.08); --line: rgba(96, 214, 170, 0.5);
     --text: #eef3ef; --muted: #9db0a8; --gold: #5fe0aa; --red: #ff8a6b; --green: #5fe0aa; --blue: #7fd8e6; --amber: #d9e27a;
     --navy: #0e1614; --navy-2: #13201c; --sky-3: #1b2c27; --surf-ink: #5fe0aa; }
-html.surf-lab .h1, html.surf-lab .h2, html.surf-lab .h3, html.surf-lab blockquote { font-family: "Iowan Old Style", "Charter", Georgia, "Times New Roman", serif; font-weight: 500; letter-spacing: -0.012em; }
-html.surf-lab .huge, html.surf-lab .stat { font-family: "Iowan Old Style", "Charter", Georgia, serif; font-weight: 500; letter-spacing: -0.02em; color: var(--green); text-shadow: 0 0 34px rgba(95, 224, 170, 0.35); }
-html.surf-lab .lead, html.surf-lab .muted, html.surf-lab figcaption { font-family: "Iowan Old Style", "Charter", Georgia, serif; font-style: italic; color: var(--muted); }
-html.surf-lab .kicker { display: inline-block; align-self: flex-start; padding: 5px 14px 4px; background: #eef3ef; color: #0e1614; font-family: "Iowan Old Style", "Charter", Georgia, serif; font-size: 30px; font-weight: 500;
-    letter-spacing: 0; text-transform: none; border-radius: 2px; box-shadow: -34px 0 0 -6px var(--green); margin-left: 34px; }
+html.surf-lab .h1, html.surf-lab .h2, html.surf-lab .h3, html.surf-lab blockquote { font-family: "Inter Display", Inter, "Helvetica Neue", Arial, sans-serif; font-weight: 800; letter-spacing: -0.035em; }
+html.surf-lab .h1 { font-size: 128px; line-height: 0.96; }
+html.surf-lab .huge, html.surf-lab .stat { font-family: "Inter Display", Inter, "Helvetica Neue", Arial, sans-serif; font-weight: 800; letter-spacing: -0.05em; color: var(--green); text-shadow: 0 0 44px rgba(95, 224, 170, 0.4); }
+html.surf-lab .lead, html.surf-lab .muted, html.surf-lab figcaption { font-weight: 400; color: var(--muted); letter-spacing: -0.01em; }
+html.surf-lab .kicker { display: inline-block; align-self: flex-start; padding: 0 0 0 26px; color: var(--green); font-family: "SF Mono", Menlo, "Courier New", monospace; font-size: 24px; font-weight: 500;
+    letter-spacing: 0.22em; text-transform: uppercase; background: linear-gradient(var(--green), var(--green)) 0 50% / 16px 2px no-repeat; }
 html.surf-lab .card { background: var(--panel); border: 1.5px solid var(--line); border-radius: 6px; box-shadow: 0 0 40px rgba(95, 224, 170, 0.07) inset; }
 html.surf-lab .chip, html.surf-lab .badge { border: 1.5px solid var(--line); border-radius: 3px; background: transparent; color: var(--green); text-transform: uppercase; letter-spacing: 0.12em; font-size: 24px; }
 html.surf-lab em, html.surf-lab .accent { color: var(--green); font-style: normal; }
@@ -543,30 +546,114 @@ html.surf-lab .quote-split .qs-quote { background: none; box-shadow: none; borde
 html.surf-lab .g-plate { border-radius: 4px; background: rgba(95, 224, 170, 0.06); border: 1.5px solid var(--line); box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; color: var(--text); }
 html.surf-lab .style-board .cut { background: #13201c; border: 1.5px solid var(--line); border-radius: 0; }
 
-/* ---- Old paper: a dark cork pin board with aged paper on it. Ink-dark type on the paper, typewriter labels,
-   masking tape. */
-html.surf-paper { --bg: #2a211b; --panel: #e4d6b8; --panel-2: #d9c9a6; --line: #8b7350; --text: #f1e6cf; --muted: #c9b792; --gold: #d8a437; --red: #a8332a;
-    --green: #5e7f6a; --blue: #4f6d8a; --amber: #c98a2b; --navy: #3a2e25; --navy-2: #46382d; --sky-3: #524335; --surf-ink: #d8a437; --paper-ink: #2a2118; }
-html.surf-paper .h1, html.surf-paper .h2, html.surf-paper .huge { font-family: "DIN Condensed", "Oswald", "League Gothic", "Avenir Next Condensed", sans-serif; text-transform: uppercase; letter-spacing: 0.01em; }
-html.surf-paper .kicker, html.surf-paper .chip, html.surf-paper .badge, html.surf-paper .lead, html.surf-paper figcaption { font-family: "American Typewriter", "Courier Prime", "Courier New", monospace; }
-html.surf-paper .kicker { letter-spacing: 0.08em; color: var(--gold); }
+/* ---- Scrapbook (the surface named "paper"; user, 2026-12-20: "the style should be like scrap book"): a kraft page.
+   Dark ink straight on the kraft in stamped capitals and handwriting; cream paper scraps with masking tape for
+   cards, plates and drawings; washi-tape labels; pictures and icons as stickers with a white cut edge. */
+html.surf-paper { --bg: #a88660; --panel: #efe4c8; --panel-2: #e6d8b6; --line: #6b5437; --text: #2b2118; --muted: #5d4a33; --gold: #a8332a; --red: #a8332a;
+    --green: #3f6b52; --blue: #2f5672; --amber: #9a5a12; --navy: #b3906a; --navy-2: #a88660; --sky-3: #9c7b56; --surf-ink: #a8332a; --paper-ink: #2b2118; }
+html.surf-paper #stage::after { opacity: 0.4; mix-blend-mode: multiply; }
+html.surf-paper .h1, html.surf-paper .h2, html.surf-paper .huge, html.surf-paper .stat { font-family: "DIN Condensed", "Oswald", "League Gothic", "Avenir Next Condensed", sans-serif; text-transform: uppercase;
+    letter-spacing: 0.012em; color: var(--text); }
+html.surf-paper .h1 { font-size: 132px; line-height: 0.98; }
+html.surf-paper .h2 { font-size: 92px; line-height: 1; }
+html.surf-paper .huge { font-size: 270px; letter-spacing: 0; }
+html.surf-paper .h3, html.surf-paper .lead, html.surf-paper .muted, html.surf-paper figcaption, html.surf-paper blockquote { font-family: Kalam, "Bradley Hand", "Marker Felt", cursive; font-weight: 700; font-style: normal; }
+html.surf-paper .lead, html.surf-paper .muted, html.surf-paper figcaption { color: var(--muted); }
+/* a washi-tape label: a red strip with torn short ends and typewriter capitals */
+html.surf-paper .kicker { display: inline-block; align-self: flex-start; padding: 8px 26px 6px; background: var(--red); color: #f6ecd6; font-family: "American Typewriter", "Courier Prime", "Courier New", monospace;
+    font-size: 30px; letter-spacing: 0.1em; transform: rotate(-1.2deg); box-shadow: 0 3px 6px rgba(0, 0, 0, 0.25);
+    clip-path: polygon(0 12%, 2% 0, 4% 14%, 6% 2%, 100% 0, 98% 20%, 100% 40%, 98% 62%, 100% 84%, 98% 100%, 4% 100%, 2% 86%, 4% 66%, 1% 48%, 3% 30%); }
 html.surf-paper .card, html.surf-paper .g-plate, html.surf-paper .style-board .cut:not(.photo):not(.footage):not(.logo-tile) { color: var(--paper-ink);
-    background: radial-gradient(ellipse at 18% 12%, rgba(120, 84, 40, 0.22), transparent 42%), radial-gradient(ellipse at 86% 92%, rgba(96, 64, 30, 0.26), transparent 46%),
-        radial-gradient(ellipse at 70% 20%, rgba(255, 250, 235, 0.35), transparent 50%), #e2d3b3;
-    border: 0; border-radius: 1px; box-shadow: 0 10px 22px rgba(0, 0, 0, 0.45), 0 1px 0 rgba(255, 255, 255, 0.4) inset; backdrop-filter: none; -webkit-backdrop-filter: none; }
+    background: radial-gradient(ellipse at 18% 12%, rgba(120, 84, 40, 0.2), transparent 42%), radial-gradient(ellipse at 86% 92%, rgba(96, 64, 30, 0.22), transparent 46%),
+        radial-gradient(ellipse at 70% 20%, rgba(255, 252, 240, 0.5), transparent 50%), #efe4c8;
+    border: 0; border-radius: 1px; box-shadow: 0 10px 20px rgba(40, 24, 8, 0.4), 0 1px 0 rgba(255, 255, 255, 0.5) inset; backdrop-filter: none; -webkit-backdrop-filter: none; }
+html.surf-paper .card { position: relative; }
+html.surf-paper .card::before { content: ""; position: absolute; left: 50%; top: -20px; width: 160px; height: 42px; margin-left: -80px; transform: rotate(-2deg); background: rgba(236, 226, 196, 0.78);
+    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.22); }
 html.surf-paper .card .h1, html.surf-paper .card .h2, html.surf-paper .card .h3, html.surf-paper .card .huge, html.surf-paper .card .stat, html.surf-paper .cut .h3, html.surf-paper .cut .huge { color: var(--paper-ink); }
 html.surf-paper .card .lead, html.surf-paper .card .muted, html.surf-paper .cut .lead, html.surf-paper .cut .muted { color: #6a563c; }
-html.surf-paper .card .kicker, html.surf-paper .cut .kicker { color: var(--red); }
-html.surf-paper .card::before { content: ""; position: absolute; left: 50%; top: -18px; width: 150px; height: 40px; margin-left: -75px; transform: rotate(-2deg); background: rgba(226, 214, 180, 0.72);
-    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.25); }
-html.surf-paper .card { position: relative; }
-html.surf-paper .chip, html.surf-paper .badge { border: 0; border-radius: 0; background: #e2d3b3; color: var(--paper-ink); box-shadow: 0 4px 8px rgba(0, 0, 0, 0.4); }
-html.surf-paper em, html.surf-paper .accent { color: var(--gold); font-style: normal; }
-html.surf-paper .card em, html.surf-paper .cut em { color: var(--red); }
-html.surf-paper .scene > svg, html.surf-paper .scene .sc, html.surf-paper .scene [data-ico] { filter: sepia(0.55) saturate(0.7) contrast(1.02); }
-html.surf-paper .photo-fill > img, html.surf-paper .pic-fill > img { filter: grayscale(1) sepia(0.6) contrast(1.1) brightness(0.96); }
-html.surf-paper .toon-img, html.surf-paper .toon-vid { filter: sepia(0.35) saturate(0.75) contrast(1.04); }
-html.surf-paper .quote-split .qs-quote { color: var(--paper-ink); background: #e2d3b3; border-radius: 1px; box-shadow: 0 12px 26px rgba(0, 0, 0, 0.5); }
-html.surf-paper .quote-split blockquote, html.surf-paper .quote-split blockquote::before, html.surf-paper .quote-split blockquote::after { color: var(--paper-ink); font-family: "American Typewriter", Georgia, serif; font-weight: 600; }
+html.surf-paper .chip, html.surf-paper .badge { border: 0; border-radius: 2px; background: #efe4c8; color: var(--paper-ink); font-family: "American Typewriter", "Courier Prime", "Courier New", monospace;
+    box-shadow: 0 4px 8px rgba(40, 24, 8, 0.35); }
+html.surf-paper em, html.surf-paper .accent, html.surf-paper .gold { color: var(--red); font-style: normal; }
+html.surf-paper .g-plate { font-family: Kalam, "Bradley Hand", cursive; font-weight: 700; }
+/* icons are stickers: a white cut edge all round and a small shadow */
+html.surf-paper img.sc-ico, html.surf-paper [data-ico]:not(svg *) { filter: drop-shadow(5px 0 0 #fbf6e8) drop-shadow(-5px 0 0 #fbf6e8) drop-shadow(0 5px 0 #fbf6e8) drop-shadow(0 -5px 0 #fbf6e8) drop-shadow(0 8px 8px rgba(40, 24, 8, 0.45)); }
+html.surf-paper .scene > svg, html.surf-paper .scene .sc { filter: sepia(0.5) saturate(0.8) contrast(1.02); }
+html.surf-paper .photo-fill > img, html.surf-paper .pic-fill > img { filter: sepia(0.35) saturate(0.85) contrast(1.05); }
+html.surf-paper .photo-spot.has-photo, html.surf-paper .skeleton.xpost.shot:not(.cut), html.surf-paper .post-fill > img { border: 12px solid #fbf6e8 !important; border-radius: 2px !important;
+    box-shadow: 0 10px 20px rgba(40, 24, 8, 0.45) !important; }
+html.surf-paper .toon-img, html.surf-paper .toon-vid { filter: sepia(0.25) saturate(0.85) contrast(1.04); }
+html.surf-paper .quote-split .qs-quote { color: var(--paper-ink); background: #efe4c8; border-radius: 1px; box-shadow: 0 12px 24px rgba(40, 24, 8, 0.45); }
+html.surf-paper .quote-split blockquote, html.surf-paper .quote-split blockquote::before, html.surf-paper .quote-split blockquote::after { color: var(--paper-ink); }
 html.surf-paper .quote-split blockquote em { color: var(--red); }
 html.surf-paper .quote-split figcaption { color: #6a563c; }
+html.surf-paper section.slide.style-board > .chalk, html.surf-paper section.slide.style-board > .chalk-ring { color: var(--paper-ink); }
+html.surf-paper section.slide.style-board > svg.chalk-ink path, html.surf-paper .chalk-ring svg.chalk-ink path { stroke: var(--paper-ink); }
+
+/* 📌 Pinned up (surface.js): a slide's drawing is a sheet of old paper on the board, printed in dark ink. */
+html.surf i.pin-shade, html.surf i.pin-paper, html.surf i.pin-tape { position: absolute; display: block; pointer-events: none; }
+html.surf i.pin-shade { background: rgba(0, 0, 0, 0.5); filter: blur(3px); }
+html.surf i.pin-paper { background-color: #e3d5b6; background-repeat: no-repeat;
+    background-image: radial-gradient(ellipse 46% 38% at 50% 50%, rgba(112, 78, 36, 0.3), transparent 70%), radial-gradient(ellipse 60% 44% at 50% 50%, rgba(92, 62, 28, 0.24), transparent 70%),
+        radial-gradient(ellipse 90% 80% at 50% 50%, rgba(255, 250, 236, 0.5), transparent 72%), linear-gradient(178deg, rgba(120, 90, 50, 0.12), rgba(120, 90, 50, 0) 30%, rgba(90, 60, 30, 0.16));
+    background-size: 62% 58%, 70% 64%, 100% 100%, 100% 100%; }
+html.surf i.pin-tape { z-index: 3; background: rgba(228, 216, 182, 0.8); box-shadow: 0 2px 5px rgba(0, 0, 0, 0.3); }
+html.surf svg.pin-ink { filter: invert(1) grayscale(1) sepia(0.5) contrast(1.35) brightness(0.92); mix-blend-mode: multiply; }
+html.surf svg.pin-ink text { font-family: "American Typewriter", "Courier Prime", "Courier New", monospace; }
+/* ... and on Slate the cards and plates are paper notes too (the board is the slate; what is ON it is paper) */
+html.surf-slate .card, html.surf-slate .g-plate { color: #2a2118; border: 0; border-radius: 1px; backdrop-filter: none; -webkit-backdrop-filter: none;
+    background: radial-gradient(ellipse at 18% 12%, rgba(120, 84, 40, 0.22), transparent 42%), radial-gradient(ellipse at 86% 92%, rgba(96, 64, 30, 0.26), transparent 46%),
+        radial-gradient(ellipse at 70% 20%, rgba(255, 250, 235, 0.35), transparent 50%), #e2d3b3;
+    box-shadow: 0 10px 22px rgba(0, 0, 0, 0.5), 0 1px 0 rgba(255, 255, 255, 0.4) inset; }
+html.surf-slate .card .h1, html.surf-slate .card .h2, html.surf-slate .card .h3, html.surf-slate .card .huge, html.surf-slate .card .stat { color: #2a2118; }
+html.surf-slate .card .lead, html.surf-slate .card .muted { color: #6a563c; }
+html.surf-slate .card em { color: #a8332a; }
+
+/* 🎉 A lively subscribe slide (explainer_video.liven_subscribe): a big button, a big like, sparks across the frame. */
+section:has(> .sub-live-fx) .yt-sub { height: 150px; padding: 0 84px; border-radius: 75px; font-size: 72px; box-shadow: 0 18px 50px rgba(255, 0, 51, 0.5), 0 0 0 10px rgba(255, 0, 51, 0.16); }
+section > .sub-live-fx { position: absolute; inset: 0; pointer-events: none; }
+section > .sub-live-fx .sub-spark { position: absolute; }
+section > .sub-live-fx .sub-live-like { position: absolute; left: 1480px; top: 330px; filter: drop-shadow(0 10px 18px rgba(0, 0, 0, 0.45)); }
+section:has(> .sub-live-fx) img.sc-ico { filter: drop-shadow(0 12px 22px rgba(0, 0, 0, 0.45)); }
+
+/* ---- Chalkboard: a green school board in a wooden frame. Everything is chalk: handwriting, rough white lines,
+   yellow, pink and blue chalk for what matters. No paper and no panels. */
+html.surf-chalk { --bg: #1d2a24; --panel: transparent; --panel-2: transparent; --line: rgba(243, 239, 228, 0.75); --text: #f3efe4; --muted: #cfd6cb; --gold: #f2d86b; --red: #f29aa7;
+    --green: #a9e3b4; --blue: #8fc7ea; --amber: #f2d86b; --navy: #24332c; --navy-2: #2b3d35; --sky-3: #33483e; --surf-ink: #f2d86b; }
+html.surf-chalk body { font-family: Kalam, "Bradley Hand", "Marker Felt", cursive; }
+html.surf-chalk .h1, html.surf-chalk .h2, html.surf-chalk .h3, html.surf-chalk .huge, html.surf-chalk .stat, html.surf-chalk .lead, html.surf-chalk .kicker, html.surf-chalk blockquote,
+html.surf-chalk .chip, html.surf-chalk .badge, html.surf-chalk .g-plate { font-family: Kalam, "Bradley Hand", "Marker Felt", cursive; font-weight: 700; letter-spacing: 0; filter: url(#surf-chalk); }
+html.surf-chalk .h1 { font-size: 124px; line-height: 1; }
+html.surf-chalk .lead, html.surf-chalk .muted { color: var(--muted); font-style: normal; }
+html.surf-chalk .kicker { display: inline-block; align-self: flex-start; color: var(--gold); font-size: 40px; letter-spacing: 0.04em; text-transform: uppercase; border-bottom: 4px solid var(--gold); padding: 0 6px 0 2px; }
+html.surf-chalk .card, html.surf-chalk .g-plate, html.surf-chalk .chip, html.surf-chalk .badge { background: transparent; border: 3.5px solid var(--line); border-radius: 14px 22px 12px 26px / 24px 12px 26px 14px;
+    box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; color: var(--text); }
+html.surf-chalk em, html.surf-chalk .accent { color: var(--gold); font-style: normal; }
+html.surf-chalk section.slide > svg:not(.chalk-ink):not(.fill), html.surf-chalk .scene > svg { filter: grayscale(0.55) brightness(1.25) contrast(0.92) url(#surf-chalk); }
+html.surf-chalk img.sc-ico, html.surf-chalk .scene .sc { filter: grayscale(0.85) brightness(1.5) contrast(0.8) url(#surf-chalk); opacity: 0.92; }
+html.surf-chalk .photo-fill > img, html.surf-chalk .pic-fill > img, html.surf-chalk .toon-img, html.surf-chalk .toon-vid { filter: saturate(0.6) contrast(1.04); }
+html.surf-chalk .photo-spot.has-photo, html.surf-chalk .post-fill > img, html.surf-chalk .skeleton.xpost.shot:not(.cut) { border: 10px solid #f3efe4 !important; border-radius: 2px !important; box-shadow: 0 8px 18px rgba(0, 0, 0, 0.5) !important; }
+html.surf-chalk .quote-split .qs-quote { background: none; box-shadow: none; border-left: 4px solid var(--line); border-radius: 0; }
+html.surf-chalk .style-board .cut:not(.photo):not(.footage):not(.logo-tile) { background: #f1ead8; color: #26221b; }
+html.surf-chalk .style-board .cut .h3, html.surf-chalk .style-board .cut .huge { color: #26221b; filter: none; }
+html.surf-chalk .style-board .cut .kicker { filter: none; color: #a8332a; border-color: #a8332a; }
+
+/* ---- Old film: a silent picture. Everything in warm black and white, serif title cards in a double rule,
+   long scratches, dust and heavy dark corners. */
+html.surf-film { --bg: #12110d; --panel: rgba(0, 0, 0, 0.35); --panel-2: rgba(240, 232, 210, 0.06); --line: #d8cfb8; --text: #efe7d2; --muted: #b8ae96; --gold: #efe7d2; --red: #d8cfb8;
+    --green: #cfc6ae; --blue: #cfc6ae; --amber: #efe7d2; --navy: #17150f; --navy-2: #201d15; --sky-3: #2a261c; --surf-ink: #efe7d2; }
+html.surf-film #slides { filter: grayscale(1) sepia(0.32) contrast(1.1) brightness(0.98); }
+html.surf-film #stage::after { opacity: 0.8; }
+html.surf-film body { font-family: "Iowan Old Style", "Hoefler Text", Georgia, "Times New Roman", serif; }
+html.surf-film .h1, html.surf-film .h2, html.surf-film .h3, html.surf-film .huge, html.surf-film .stat, html.surf-film blockquote { font-family: "Iowan Old Style", "Hoefler Text", Georgia, "Times New Roman", serif;
+    font-weight: 600; letter-spacing: 0.005em; }
+html.surf-film .h1 { font-size: 112px; line-height: 1.04; }
+html.surf-film .lead, html.surf-film .muted, html.surf-film figcaption { font-style: italic; color: var(--muted); }
+html.surf-film .kicker { display: inline-block; align-self: flex-start; color: var(--text); font-family: "Iowan Old Style", Georgia, serif; font-size: 30px; font-weight: 600; letter-spacing: 0.3em; text-transform: uppercase;
+    padding: 10px 4px; border-top: 1.5px solid var(--line); border-bottom: 1.5px solid var(--line); }
+html.surf-film .card, html.surf-film .g-plate { background: rgba(0, 0, 0, 0.5); border: 6px double var(--line); border-radius: 0; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; color: var(--text); }
+html.surf-film .chip, html.surf-film .badge { background: transparent; border: 1.5px solid var(--line); border-radius: 0; color: var(--text); letter-spacing: 0.14em; text-transform: uppercase; font-size: 24px; }
+html.surf-film em, html.surf-film .accent { color: #ffffff; font-style: italic; }
+html.surf-film .photo-spot.has-photo, html.surf-film .post-fill > img { border-radius: 0 !important; }
+html.surf-film .quote-split .qs-quote { background: rgba(0, 0, 0, 0.5); border: 6px double var(--line); border-radius: 0; box-shadow: none; }
+html.surf-film .style-board .cut { background: #201d15; border-radius: 0; }

@@ -210,6 +210,19 @@
         if (w < 40 || h < 40 || (cut.__torn && cut.__torn === w + 'x' + h)) return;
         cut.__torn = w + 'x' + h;
         Array.prototype.slice.call(cut.querySelectorAll(':scope > i.torn')).forEach(function (n) { n.remove(); });
+        // 📸 A cut-out that is a post's real screenshot (explainer_postshots): a print of it, taped on like a photo.
+        // Its picture was the box's own background, which the torn paper covers (user, 2026-12-20, of an empty
+        // dark cut-out with "his exact post" pointing at it: "there is no screen shot for the exact post here"):
+        // the picture moves onto a layer of its own, over the paper.
+        if (!cut.__shot && cut.classList.contains('xpost') && cut.classList.contains('shot') && cut.style.backgroundImage) {
+            cut.__shot = true;
+            var fill = document.createElement('div');
+            fill.className = 'shot-fill';
+            fill.style.backgroundImage = cut.style.backgroundImage;
+            cut.style.backgroundImage = 'none';
+            cut.appendChild(fill);
+            cut.classList.add('photo');
+        }
         if (!cut.__paper) {              // the paper's own colour, read once, before the box is made clear
             var cs = getComputedStyle(cut), framed = cut.classList.contains('photo') || cut.classList.contains('footage');
             cut.__paper = framed ? cs.borderTopColor : cs.backgroundColor;
