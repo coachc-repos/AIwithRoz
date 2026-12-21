@@ -2353,8 +2353,7 @@
                 const S = window._sv, a = S.loaded ? S.audio : null;
                 document.querySelectorAll('.sv-seek').forEach(r => { if (a && a.duration && document.activeElement !== r) r.value = String(Math.round(1000 * a.currentTime / a.duration)); r.disabled = !a; });
                 document.querySelectorAll('.sv-time').forEach(el => { el.textContent = a && a.duration ? _svFmt(a.currentTime) + ' / ' + _svFmt(a.duration) : ''; });
-                const sb = document.getElementById('scriptListenBtn');
-                if (sb) sb.querySelector('span').textContent = a && !a.paused ? '⏸ Pause' : '🔊 Listen';
+                _scriptListenLook();
             }
             function _svSeek(v) { const a = window._sv.loaded ? window._sv.audio : null; if (a && a.duration) { a.currentTime = a.duration * (+v) / 1000; _svTick(); } }
             function _svBarHtml(noteId, light) {
@@ -2365,8 +2364,67 @@
                     + '<a href="#" onclick="scriptVoiceAgain(); return false;" style="font-size:12px; color:' + (light ? '#0969da' : '#93c5fd') + '; white-space:nowrap;" title="Read the script again with ElevenLabs (after you changed the words). The old MP3 is kept in the voiceover folder.">↻ Make the voice again</a>';
             }
             // Play or pause; the first press finds the voiceover or makes it.
+            // The script view has ONE voiceover player (user, 2026-12-20: "there is a duplicate of functionality here
+            // ... there only needs to be one"): the newest voiceover's own player in "Audio and video made for this
+            // script". 🔊 Listen there starts and pauses that player; with no voiceover yet, it makes one first.
+            function _smNewestAudio() { return document.querySelector('#scriptMediaBox audio'); }
+            function _scriptListenLook() {
+                const sb = document.getElementById('scriptListenBtn'), a = _smNewestAudio();
+                if (sb) sb.querySelector('span').textContent = window._sv.busy && window._sv.where === 'script' ? '⏳ Voice…' : (a && !a.paused && !a.ended ? '⏸ Pause' : '🔊 Listen');
+            }
+            ['play', 'pause', 'ended'].forEach(ev => document.addEventListener(ev, e => {
+                if (e.target && e.target.closest && e.target.closest('#scriptMediaBox')) _scriptListenLook();
+            }, true));
+            function _scriptVoiceStatus(on) {
+                let bar = document.getElementById('scriptVoiceBar');
+                if (!on) { if (bar) bar.remove(); return; }
+                if (!bar) {
+                    const h = document.querySelector('#mainScriptTab h3');
+                    if (!h) return;
+                    bar = document.createElement('div');
+                    bar.id = 'scriptVoiceBar';
+                    bar.style.cssText = 'margin:-4px 0 12px 0; padding:8px 12px; background:#0f172a; border:1px solid #334155; border-radius:8px;';
+                    h.insertAdjacentElement('afterend', bar);
+                }
+                bar.innerHTML = '<span id="scriptVoiceNote" style="font-size:12px; color:#94a3b8;"></span>';
+            }
+            async function _scriptListenOne() {
+                const S = window._sv;
+                if (S.busy) return;
+                try { _voiceStop(); } catch (_) {}
+                if (S.loaded && S.audio && !S.audio.paused) S.audio.pause();          // (the reader's voice, left playing)
+                let a = _smNewestAudio();
+                if (a) {
+                    _scriptVoiceStatus(false);
+                    document.getElementById('scriptMediaBox').open = true;
+                    if (a.paused || a.ended) a.play().catch(() => {}); else a.pause();
+                    return;
+                }
+                S.busy = true; S.where = 'script';
+                _scriptListenLook();
+                try {
+                    _scriptVoiceStatus(true);
+                    _svSay('⏳ Looking for this script\'s voiceover…');
+                    if (!(await _svFind())) {
+                        _svSay('⏳ No voiceover yet for this script.');
+                        if (!(await _svMake())) { _svSay('No voiceover was made.'); return; }
+                    }
+                    for (let k = 0; k < 4 && !(a = _smNewestAudio()); k++) {            // (a refresh already running returns at once)
+                        if (k) await new Promise(r => setTimeout(r, 1200));
+                        await scriptMediaRefresh();
+                    }
+                    a = _smNewestAudio();
+                    if (!a) throw new Error('The voiceover was made but it is not in this script\'s list yet. Open the script again.');
+                    _scriptVoiceStatus(false);
+                    document.getElementById('scriptMediaBox').open = true;
+                    a.play().catch(() => {});
+                } catch (e) {
+                    _svSay('❌ ' + _readerEsc(e.message || e), '#cf222e');
+                } finally { S.busy = false; _scriptListenLook(); }
+            }
             async function scriptListen(where) {
                 const S = window._sv, R = window._reader;
+                if (where === 'script') return _scriptListenOne();
                 if (S.busy) return;
                 R.listen = R.listen || { on: false, at: 0, token: 0 };
                 if (S.loaded && S.audio && !S.audio.paused) { S.audio.pause(); return; }
@@ -2400,10 +2458,11 @@
                     _svSay('❌ ' + _readerEsc(e.message || e), '#cf222e');
                 } finally { S.busy = false; _readerListenLook(); _svBars(); }
             }
-            async function scriptVoiceAgain() {
+            async function scriptVoiceAgain(where) {
                 const S = window._sv;
                 if (S.busy) return;
                 S.busy = true;
+                if (where === 'script') { S.where = 'script'; document.querySelectorAll('#scriptMediaBox audio').forEach(x => x.pause()); _scriptVoiceStatus(true); _scriptListenLook(); }
                 try {
                     _svUnload();
                     const src = _elSource();
@@ -2415,21 +2474,11 @@
                     _svSay('✅ A new voiceover is ready. Press 🔊 Listen.', '#1a7f37');
                     if (typeof scriptMediaRefresh === 'function') scriptMediaRefresh();
                 } catch (e) { _svSay('❌ ' + _readerEsc(e.message || e), '#cf222e'); }
-                finally { S.busy = false; _svBars(); }
+                finally { S.busy = false; _svBars(); _scriptListenLook(); }
             }
             // The player strip: in the reader under its top bar; in the script view under the script's buttons.
             function _svShow(where) {
-                if (where === 'reader') { const el = document.getElementById('readerVoiceBar'); if (el) el.style.display = 'flex'; return; }
-                let bar = document.getElementById('scriptVoiceBar');
-                if (!bar) {
-                    const h = document.querySelector('#mainScriptTab h3');
-                    if (!h) return;
-                    bar = document.createElement('div');
-                    bar.id = 'scriptVoiceBar';
-                    bar.style.cssText = 'display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin:-4px 0 12px 0; padding:8px 12px; background:#0f172a; border:1px solid #334155; border-radius:8px;';
-                    h.insertAdjacentElement('afterend', bar);
-                }
-                bar.innerHTML = _svBarHtml('scriptVoiceNote', false);
+                if (where === 'reader') { const el = document.getElementById('readerVoiceBar'); if (el) el.style.display = 'flex'; }
             }
             function _readerTopVisible() {
                 const sc = document.getElementById('readerScroll'), top = sc.getBoundingClientRect().top;
@@ -8739,7 +8788,7 @@ Time management content here...`;
                   + '<span>📅 Add days</span>'
                   + '</button>'
                   + '<button id="scriptListenBtn" class="script-hdr-btn" onclick="scriptListen(\'script\')" '
-                  + 'title="Hear this script in its ElevenLabs voice. The voiceover is made first when there is none (you see the cost before it starts); the Explainer uses the same file later.">'
+                  + 'title="Play or pause this script\'s newest voiceover, in the player below. The voiceover is made first when there is none (you see the cost before it starts); the Explainer uses the same file later.">'
                   + '<span>🔊 Listen</span>'
                   + '</button>'
                   + '<button id="readerScriptBtn" class="script-hdr-btn" onclick="openScriptReader()" '
@@ -14237,6 +14286,7 @@ Thank you for watching!`;
                     + '<div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">'
                     + '<audio controls preload="none" src="' + url + '" style="flex:1; min-width:220px; height:34px;"></audio>'
                     + '<a href="' + url + '&download=1" style="padding:6px 10px; background:#334155; color:#e2e8f0; border-radius:4px; text-decoration:none; font-size:0.78em; font-weight:600; white-space:nowrap;">⬇️ Download</a>'
+                    + (i === 0 && idp === 'sm' ? '<a href="#" onclick="scriptVoiceAgain(\'script\'); return false;" style="font-size:0.78em; color:#93c5fd; white-space:nowrap;" title="Read the script again with ElevenLabs (after you changed the words). You see the cost first. The old MP3 is kept in the voiceover folder.">↻ Make the voice again</a>' : '')
                     + '</div></div>';
             }).join('');
         }
