@@ -34,7 +34,7 @@ p = P({"app_demos": {"s64": {"spec": SPEC, "on": True, "made": 100.0}, "s65": {"
                              clip("c3", "s70", 50.0, label="An interview", place="left-half")]}})
 assert set(ad.playing(p, comp)) == set(), "a slide with a clip never also plays its simulated demo"
 done = ad.settle(p, comp)
-assert done == {"sim_off": ["s64", "s70"], "clip_off": ["s65"], "placed": ["s64"], "post_video": []}, done
+assert done == {"sim_off": ["s64", "s70"], "clip_off": ["s65"], "placed": ["s64"], "post_video": [], "framed": []}, done
 store, clips = p.data["app_demos"], {c["id"]: c for c in p.data["youtube"]["clips"]}
 assert store["s64"]["on"] is False and store["s64"]["spec"] == SPEC, "kept, off"
 assert clips["c1"]["slide"] == "s64" and clips["c1"]["place"] == "right-half"
@@ -42,7 +42,7 @@ assert clips["c2"]["slide"] == "" and store["s65"]["on"] is True
 assert clips["c3"]["slide"] == "s70" and clips["c3"]["place"] == "left-half" and store["s70"]["on"] is False, "a clip that is not a recording stays"
 assert set(ad.playing(p, comp)) == {"s65"}
 saves = p.saves
-assert ad.settle(p, comp) == {"sim_off": [], "clip_off": [], "placed": [], "post_video": []} and p.saves == saves, "settled once: nothing is written again"
+assert ad.settle(p, comp) == {"sim_off": [], "clip_off": [], "placed": [], "post_video": [], "framed": []} and p.saves == saves, "settled once: nothing is written again"
 
 # 2. its place: Auto on a post is the right half; a spot is that spot; full hides the slide again
 m65 = slides[1]
@@ -113,7 +113,13 @@ comp6 = {"html": html6, "slides": slides[:2], "host_windows": [], "spots": {"sli
 done6 = ad.settle(p6, comp6)
 assert done6["post_video"] == ["s64"], done6
 c6 = {c["id"]: c for c in p6.data["youtube"]["clips"]}
-assert (c6["v1"]["slide"], c6["v1"]["place"]) == ("s64", "left-half") and c6["d1"]["slide"] == "", "the portrait video fills the left half; the recording is kept, off the slide"
+assert (c6["v1"]["slide"], c6["v1"]["place"]) == ("s64", "left-panel") and c6["d1"]["slide"] == "", "the portrait video fills the left half's framed pane; the recording is kept, off the slide"
+# (the user, 2026-12-21: "frame the video with rounded corners offset from the edges a bit")
+assert xv.clip_pane("left-panel", 720, 954) == [56, 56, 884, 968] and xv.clip_pane_radius("left-panel") == xv.CLIP_PANE_RADIUS > 0 and xv.clip_fills("left-panel")
+assert xv.clip_pane("right-panel") == [980, 56, 884, 968] and "left-panel" in xv.YT_PLACES
+v1 = lambda: next(c for c in p6.data["youtube"]["clips"] if c["id"] == "v1")
+v1()["place"] = "left-half"                           # one placed before the frame existed is framed too, once
+assert ad.settle(p6, comp6)["framed"] == ["s64"] and v1()["place"] == "left-panel" and ad.settle(p6, comp6)["framed"] == []
 laid = ps.media_scenes(comp6, p6)
 assert laid == {"s64": "video", "s65": "demo"}, laid
 h6 = comp6["html"]

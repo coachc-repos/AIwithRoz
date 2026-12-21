@@ -371,6 +371,7 @@ DESIGN SYSTEM
   - data-draw is the brief the illustrator gets, 25 to 60 words, in plain present-tense English. Say the place and its light, 4 to 8 specific props that make it THIS place, who is there by their cast name, what each one does and feels, and where the camera is. Show what the sentence is ABOUT, literally or as a picture of its idea (the sentence says the phone guesses the next word: an insert of a phone on the table with three blank suggestion chips glowing above its keyboard). Any place and any thing can be drawn: a kitchen, a post office sorting room, the inside of a phone, a 1950s lab, a mountain of letters. The illustrator sees ONLY this text and the cast: never write "same as before", never ask for a logo or a badge, and repeat the place's look in every shot of it (the same room: the same props, wall and light in each data-draw). The illustrator cannot letter: never ask for words, numbers or writing in the drawing (a screen shows blank lines or shapes; a sign is blank).
   - A REAL, NAMED PERSON the sentence is about (the person the video covers, a founder, a leader) is SHOWN, as a cartoon likeness: when the sentence says what they did, said, posted, built or decided, they are in its picture doing it. Put their full name in data-who and write it in data-draw ("Elon Musk stands at the left of the desk, thumbs on his phone"); the illustrator draws them so a viewer knows them at once, so never describe their face. When they are not listed in THE CAST, add data-real="Full Name: 10 to 25 words on how the public knows them by sight: build, hair, glasses or beard, the clothes they are known for" to the first shot they are in. Draw them fairly, as the narration tells it: no mocking picture. A real person's toon-bubble holds ONLY words the narration quotes from them, never a line you make up.
   - A REAL PRODUCT the sentence is about (a Tesla Cybercab, a Tesla Model Y, a Cybertruck, an Optimus robot, a Starship rocket) is named by its real name in data-draw, never "a white electric car": the illustrator draws the real design. A Tesla in the story is always named by its model.
+  - A CAR KEEPS ITS DOORS CLOSED, in data-draw and in data-act (the user, 2026-12-21: "can we just keep the doors closed and have the car drive away?"). Never write an open door, a door that opens, lifts or closes, or a person getting into or out of a car: the illustrator cannot draw a robotaxi's doors right. A rider is already seated inside, or waits on the sidewalk. What a car DOES is drive: it pulls away from the curb, drives past, stops at the curb. An everyday car (a family sedan, a minivan) is described as a plain boxy car, never as sleek or futuristic.
   - A POST ON X (a tweet) or any social media post is drawn as a POST CARD, so a viewer reads it as a post at once: a white rounded rectangle with a small round profile picture at its top left, two short grey bars beside it for the name, three or four blank grey bars for its words, and a row of four small outline icons along its bottom (a speech bubble, two looping arrows, a heart, a small bar chart). Write that out in data-draw each time. Many posts are many such cards: a feed scrolling on a phone or a big screen, cards flying out of a phone, a wall or a tall stack of cards. Never paper slips, sheets, letters, envelopes or sticky notes for posts. When the person who posted is real, their likeness is the small round profile picture, or they hold the phone the cards fly from.
   - data-place is the short name of the place the shot is in, 2 to 4 plain lower-case words (mom's living room, post office sorting room): the SAME words for every shot in that place, so the illustrator keeps the room the same. An insert on a table in that room has the room's data-place.
   - data-who names the cast members in the shot, by the names in THE CAST, comma separated (empty for none). The cast is drawn the same in every shot; anyone else (a clerk, a crowd) is described in data-draw and is new each time, so keep them small or seen once.
@@ -901,6 +902,9 @@ def arrangement(data: dict, compiled: dict, extra_clips: Optional[list] = None) 
                 # keeps the other half's pane); in any other spot, its own pane.
                 boxes.append(spot_inner(place) if place in CLIP_FILL_SPOTS else pane)
                 new = True
+            elif place in CLIP_PANEL:       # a half, framed: it takes that half's room
+                boxes.append(pane)
+                new = True
             elif pane and (clip_panes().get("slide") or {}).get(place):
                 boxes.append(pane)          # an older framed place still keeps its room
             if pane and 700 <= pane[2] < STAGE_W * 0.66:
@@ -948,7 +952,7 @@ def arrangement(data: dict, compiled: dict, extra_clips: Optional[list] = None) 
             out["slides"][sid] = slide_spot_box(want)
             if want in SLIDE_TALL:
                 out["cover"][sid] = True        # (not shrunk: the half shows the slide's own side)
-        elif new and c and clip_place(c) in ("left-half", "right-half") and len(halves) == 1:
+        elif c and clip_place(c) in ("left-half", "right-half", *CLIP_PANEL) and len(halves) == 1:
             # A clip fills one half: the slide's contents take the WHOLE other half (the user, 2026-12-21: "RULE: if
             # there are slide contents on the left side of a scene distribute them on that whole left half not cram
             # them into a small window"). The slide is not shrunk into a 16:9 box with a card behind it: the half
@@ -1088,7 +1092,12 @@ HOST_FOCUS_LAYOUTS = ("left", "right", "left-half", "right-half", "left-tall", "
 # corners) and the picture covers it, cropped around its focus. A small spot still shows the
 # clip whole, in the clip's own shape.
 CLIP_FILL_SPOTS = ("left-tall", "right-tall", "left-half", "right-half")
-CLIP_FILL_PLACES = (*CLIP_FILL_SPOTS, "mockup")       # a demo recording covers the window's screen too
+# 🖼 A half, framed (the user, 2026-12-21, of a post's video that ran to the frame's edges beside the post's quote: "frame
+# the video with rounded corners offset from the edges a bit"): the clip fills the half's inner area, clear of the
+# frame's edges, with a pane's rounded corners. Two more places for a clip.
+CLIP_PANEL = {"left-panel": "left-half", "right-panel": "right-half"}
+YT_PLACES = YT_PLACES + tuple(CLIP_PANEL)
+CLIP_FILL_PLACES = (*CLIP_FILL_SPOTS, "mockup", *CLIP_PANEL)       # a demo recording covers the window's screen too
 # A web page recorded in a filled pane: its text column fills the pane's width (clip_auto_fit).
 AUTO_FIT_MAX_COL = 0.75          # a column wider than this is not a page with margins: plain cover
 AUTO_FIT_PAD = 0.04              # room beside the column, as a share of its width
@@ -1122,6 +1131,8 @@ def clip_pane(place: str, w: float = 1920, h: float = 1080) -> Optional[list]:
             # the movie screen").
             return spot_box(place)
         return spot_box(place) if place in CLIP_FILL_SPOTS else spot_fit(place, w or 1920, h or 1080)
+    if place in CLIP_PANEL:                 # a half, framed: the half's inner area
+        return spot_inner(CLIP_PANEL[place])
     if place in YT_FRAMED:
         return list(clip_panes()[place])
     return None

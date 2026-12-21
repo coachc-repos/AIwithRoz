@@ -333,7 +333,7 @@ def _quote_post(body: str, project, store: dict) -> str:
 #     as large as fits (a long post from its top), and the demo has the right half.
 # What Claude drew for the slide is not shown then: the post and its media are the scene.
 POST_VIDEO_PLACE = "left"           # where the post's own video goes when the app puts it on the slide
-_LEFT_PLACES = ("left", "left-half", "left-tall", "left-small", "left-upper", "left-lower", "upper-left", "middle-left", "lower-left")
+_LEFT_PLACES = ("left", "left-half", "left-panel", "left-tall", "left-small", "left-upper", "left-lower", "upper-left", "middle-left", "lower-left")
 _POST_ID_RE = re.compile(r'data-post="(\d+)"')
 _PIC_LINK_RE = re.compile(r"\s*(?:pic\.twitter\.com|pic\.x\.com|https?://t\.co)/\S+", re.I)
 

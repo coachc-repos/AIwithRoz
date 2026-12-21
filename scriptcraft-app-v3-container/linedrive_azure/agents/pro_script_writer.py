@@ -823,7 +823,7 @@ def build_pro_user_message(title: str, brief: str = "", quotes: Optional[list] =
                  "December 16, Elon posted: ...\"), ONE Host block before Chapter 1 that starts with the series line "
                  "said exactly and then runs through this week's highlights (the counts, the top topics, the one "
                  "post), the first chapter right after the hook (no Weekly Update section, no second Host block, and "
-                 "no subscribe ask anywhere), one chapter a topic, the key line of each post he answered read out "
+                 "no subscribe ask anywhere), four or five parts that group the week's posts, the key line of each post he answered read out "
                  "word for word with who wrote it, and the close said exactly as given, with nothing after it: no "
                  "verdict, no call back, no "
                  "prediction, no closing question.")

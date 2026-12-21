@@ -21647,8 +21647,9 @@ Thank you for watching!`;
             if (clip) {
                 const cur = clip.place;
                 rows += row('clip', spots('clip', cur) + word('clip', 'center-large', cur, 'Middle, large') + word('clip', 'center-medium', cur, 'Middle, medium')
+                    + word('clip', 'left-panel', cur, 'Left half, framed') + word('clip', 'right-panel', cur, 'Right half, framed')
                     + word('clip', 'monitor', cur, 'Computer screen') + word('clip', 'laptop', cur, 'Laptop')
-                    + (_XV_SPOT_LABELS[cur] || ['center-large', 'center-medium', 'monitor', 'laptop'].indexOf(cur) >= 0 ? '' : word('clip', cur, cur, (_XV_CLIP_PLACES.find(o => o[0] === cur) || [cur, cur])[1]))
+                    + (_XV_SPOT_LABELS[cur] || cur === 'left-panel' || cur === 'right-panel' || ['center-large', 'center-medium', 'monitor', 'laptop'].indexOf(cur) >= 0 ? '' : word('clip', cur, cur, (_XV_CLIP_PLACES.find(o => o[0] === cur) || [cur, cur])[1]))
                     + '<span class="xv-arr-zoom">' + _xvClipZoomSelect(clip, running, m.id) + '</span>'
                     + '<span class="xv-arr-zoom"><label title="How the clip is framed in a small or middle spot: the deck’s own ring, an angled white-edged frame (the footage is turned with it), an instant photo’s edge, a glowing edge, or none. A clip that fills a half, the full screen or a device has no frame." style="display:inline-flex; gap:5px; align-items:center; color:#94a3b8;">Frame: <select class="xv-input" data-id="' + _xvEsc(clip.id) + '"' + (running ? ' disabled' : '') + ' onchange="xvClipFrame(this.dataset.id, this.value)">'
                         + ((s.clip_frames || [['', 'Plain']]).map(f => '<option value="' + f[0] + '"' + ((clip.frame || '') === f[0] ? ' selected' : '') + '>' + _xvEsc(f[1]) + '</option>').join('')) + '</select></label></span>',

@@ -283,3 +283,28 @@ _rt = (ROOT / "static/explainer/runtime.js").read_text()
 assert "function toonLetteringFit(sec)" in _rt and "toonLetteringFit(sec);" in _rt and "TOON_PAD_X = 160" in _rt and "e.__fitW === w0" in _rt
 
 print("PASS  drawn cartoon: a shot list a scene, a Grok drawing a shot with one cast and one place look, the app's lettering; whole video or parts")
+
+# 🚪 a car's doors stay closed in every drawing and clip (the user, 2026-12-21, of a scene drawn again and again:
+# "it can't get the robotaxi's right with the doors - can we just keep the doors closed and have the car drive away?")
+_brief = ("A busy downtown street at evening. Three Tesla Cybercab robotaxis wait in a row at the curb, doors open. Elon Musk "
+          "stands on the sidewalk, watching two small riders step into the first Cybercab. Camera at street level, wide.")
+_shot = {"shot": "wide", "draw": _brief, "who": "", "act": "The two riders climb into the first Cybercab and its door closes; Elon Musk nods."}
+_b = td.brief_of(_shot)
+assert "doors open" not in _b and "step into" not in _b and "wait in a row at the curb." in _b and "stand beside the first Cybercab" in _b, _b
+_p = td.shot_prompt(_shot, [], False)
+assert td.CAR_DOORS in _p and "Every car has all its doors closed" in _p
+_a = td.act_prompt(_shot)
+assert "door closes" not in _a and "climb into" not in _a and "pulls away from the curb and drives off" in _a and "Every car door stays closed for the whole clip" in _a, _a
+assert td.doors_closed("A door in the hallway is open.") == "A door in the hallway is open.", "only a car's doors"
+assert "lift" not in td.doors_closed("The Cybercab's doors lift up and a family climbs in.")
+assert td.shot_key(_shot, []) == td.shot_key(dict(_shot), []), "the drawing's name is the brief as written: nothing is drawn again by itself"
+_ins = {"shot": "insert", "draw": "A dim parking garage: a long line of parked private family sedans and minivans. On the hood of the nearest family sedan lie car keys.", "who": ""}
+assert td.ORDINARY_CARS in td.shot_prompt(_ins, [], False) and "not a Cybercab" in td.ORDINARY_CARS
+import explainer_toons as _tn
+assert "A CAR KEEPS ITS DOORS CLOSED" in (ROOT / "explainer_toons.py").read_text(encoding="utf-8")
+print("ok    a car's doors stay closed in drawings and clips; an everyday car is not drawn as the robotaxi")
+# (an everyday car the brief names stays one in a Tesla video, and an insert with no cast has no people)
+_ins2 = dict(_ins, tesla=True, said="Families who buy cars lose money on a Cybercab")
+assert td.tesla_car(_ins2) == "" and "There are no people in this picture at all" in td.shot_prompt(_ins2, [], True)
+assert td.tesla_car({"shot": "wide", "tesla": True, "said": "the Cybercab", "draw": "A white electric car waits at the curb."}) != ""
+print("ok    a family sedan in a Tesla video is not the story's Tesla")
