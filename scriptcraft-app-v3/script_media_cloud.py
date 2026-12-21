@@ -50,6 +50,7 @@ import json
 import logging
 import os
 import re
+import shutil
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -634,6 +635,13 @@ class ContainerBlobStore:
                 raise
         _retry(pull, f"download {name}")
 
+    def delete(self, name: str) -> None:
+        try:
+            _retry(lambda: self._cc.delete_blob(name), f"delete {name}")
+        except Exception as exc:  # noqa: BLE001
+            if not _missing(exc):
+                raise
+
     def read_bytes(self, name: str) -> Optional[bytes]:
         try:
             def pull():
@@ -654,6 +662,104 @@ class ContainerBlobStore:
                 settings = None
             self._cc.upload_blob(name=name, data=data, overwrite=True, content_settings=settings)
         _retry(send, f"write {name}")
+
+
+# ---------------------------------------------------------------------------
+# A recording the user deleted (user, 2026-12-20: "I should also be able to delete a recording associated with a
+# script"). Its blobs are deleted under every version of the script, and the script keeps a record of it beside
+# its versions: another computer (or the cloud app) that still holds the file would send it back up otherwise.
+# A file with a record is never uploaded or downloaded again, and a copy found on disk is set aside in the
+# output folder's "removed" folder (it is not deleted there).
+# ---------------------------------------------------------------------------
+REMOVED_NAME = "media-removed.json"
+REMOVED_DIR = "removed"
+
+
+def removed_blob(script_id: str) -> str:
+    return f"{safe_blob_id(script_id)}/{REMOVED_NAME}"
+
+
+def _removed_ok(rel: str) -> bool:
+    return rel.startswith("voiceover/") and bool(_rel_parts(rel.rstrip("/")))
+
+
+def read_removed(store, script_id: str) -> set:
+    """The paths (under a version) of this script's deleted recordings. A path that ends in "/" is a folder."""
+    if store is None or not safe_blob_id(script_id) or not callable(getattr(store, "read_bytes", None)):
+        return set()
+    try:
+        raw = store.read_bytes(removed_blob(script_id))
+        data = json.loads(raw.decode("utf-8")) if raw else {}
+        return {str(r) for r in (data.get("removed") or {}) if _removed_ok(str(r))}
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("could not read the deleted recordings of %s: %s", script_id, exc)
+        return set()
+
+
+def is_removed(rel: str, removed) -> bool:
+    return any(rel == r or (r.endswith("/") and rel.startswith(r)) for r in removed or ())
+
+
+def set_aside(run_dir: Path, rel: str) -> bool:
+    """Move a deleted recording (or its folder) out of the script's files, into the "removed" folder."""
+    parts = _rel_parts(rel.rstrip("/"))
+    if not parts:
+        return False
+    src = Path(run_dir).joinpath(*parts)
+    if not src.exists():
+        return False
+    dest = Path(run_dir) / REMOVED_DIR / Path(*parts)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    if dest.exists():
+        dest = dest.with_name(f"{int(time.time())}_{dest.name}")
+    shutil.move(str(src), str(dest))
+    return True
+
+
+def remove_script_media(store, script_id: str, run_dir: Path, rels: list) -> dict:
+    """Delete recordings of a script: {"local": set aside here, "cloud": blobs deleted, "errors", "recorded"}."""
+    rels = [r for r in dict.fromkeys(str(r) for r in rels or []) if _removed_ok(r)]
+    out = {"local": 0, "cloud": 0, "errors": 0, "recorded": False}
+    if not rels:
+        return out
+    linked = store is not None and bool(safe_blob_id(script_id))
+    if linked:                       # the record first: an upload already on its way then leaves the file out
+        try:
+            name = removed_blob(script_id)
+            raw = store.read_bytes(name)
+            data = json.loads(raw.decode("utf-8")) if raw else {}
+            if not isinstance(data, dict) or not isinstance(data.get("removed"), dict):
+                data = {"removed": {}}
+            for rel in rels:
+                data["removed"][rel] = int(time.time())
+            store.write_bytes(name, json.dumps(data).encode("utf-8"), "application/json")
+            out["recorded"] = True
+        except Exception as exc:  # noqa: BLE001
+            out["errors"] += 1
+            logger.warning("could not record the deleted recordings of %s: %s", script_id, exc)
+    for rel in rels:
+        try:
+            out["local"] += 1 if set_aside(run_dir, rel) else 0
+        except OSError as exc:
+            out["errors"] += 1
+            logger.warning("could not set aside %s: %s", rel, exc)
+    if linked and out["recorded"]:
+        root_prefix = script_prefix(script_id)
+        try:
+            for blob in store.list(root_prefix + "/"):
+                name = str(blob.get("name") or "")
+                _version, rel = _split_version(name, root_prefix)
+                if rel and is_removed(rel, rels):
+                    try:
+                        store.delete(name)
+                        out["cloud"] += 1
+                    except Exception as exc:  # noqa: BLE001
+                        out["errors"] += 1
+                        logger.warning("could not delete %s: %s", name, exc)
+        except Exception as exc:  # noqa: BLE001
+            out["errors"] += 1
+            logger.warning("could not list %s to delete recordings: %s", root_prefix, exc)
+    return out
 
 
 def _read_manifest(store, name: str):
@@ -915,8 +1021,11 @@ def persist_script_media(store, script_id: str, version_id: str, run_dir: Path, 
             if rel and _media_rel(rel) and int(blob.get("size") or 0) > 0:
                 twins.setdefault(rel, []).append(blob)
         uploaded = unchanged = copied = errors = 0
+        removed = read_removed(store, script_id)
         for path, rel in local_media_files(run_dir, script_title, script_id):
             blob_name = f"{prefix}/{rel}"
+            if is_removed(rel, removed):          # deleted by the user: never sent again
+                continue
             try:
                 if _skip_upload(path, remote.get(blob_name)):
                     unchanged += 1
@@ -1019,6 +1128,14 @@ def restore_script_media(store, script_id: str, version_id: str, run_dir: Path, 
             logger.warning("cloud media list failed for %s: %s", prefix, exc)
             return _result(ok=False, errors=1)
         best = _newest_per_file(everything, root, prefix)
+        removed = read_removed(store, script_id)
+        if removed:                               # deleted by the user (maybe on another computer)
+            best = {rel: blob for rel, blob in best.items() if not is_removed(rel, removed)}
+            for gone in removed:
+                try:
+                    set_aside(run_dir, gone)
+                except OSError as exc:
+                    logger.warning("could not set aside %s: %s", gone, exc)
         work: list[tuple[str, Optional[dict], list]] = [
             (str(blob["name"]), blob, _media_rel(rel)) for rel, blob in best.items()]
         known = {name for name, _blob, _parts in work}
@@ -1027,7 +1144,7 @@ def restore_script_media(store, script_id: str, version_id: str, run_dir: Path, 
         for name in referenced_blob_names(manifest if isinstance(manifest, dict) else None, prefix):
             rel = name[len(prefix) + 1:] if name.startswith(prefix + "/") else ""
             parts = _media_rel(rel)
-            if name in known or not parts or rel in best:
+            if name in known or not parts or rel in best or is_removed(rel, removed):
                 continue
             blob = listed.get(name)
             if blob is not None and int(blob.get("size") or 0) <= 0:

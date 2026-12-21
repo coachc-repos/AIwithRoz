@@ -14,10 +14,9 @@ The creator, 2026-12-19:
   important tweets that Elon is replying to ... or gives a 100, which means he agrees with that tweet. Take a look at
   that tweet and grab the most significant line and make sure you're reading that line in the script and quoting that
   line in the script that gets generated."
-- 2026-12-21: the opening is one Host block before Chapter 1. It starts with what the series is for (what Elon said
-  about the state of AI this week, and that we break down each important post to explain and provide context) and
-  the weekly subscribe line, then goes straight into this week's dates, counts and lead. There is no separate
-  "Weekly Update" heading and no second Host block before Chapter 1.
+- 2026-12-21: the opening is one Host block before Chapter 1. It starts with what these episodes are, then this
+  week's highlights. There is no "Weekly Update" heading and no second Host block before Chapter 1. The subscribe
+  line is not in the script: the video's subscribe slide, a quarter of the way in, says a report comes out every week.
 
 How it works. The Idea Generator has a content lane for it; its ideas are this week's episode, titled "Elon on AI
 This Week: ...". When a script with such a title (or the mark below in its brief) is created, the app first reads
@@ -35,13 +34,22 @@ from typing import Callable, Optional
 
 WEEKLY_MARK = "ELON WEEKLY AI UPDATE"
 TITLE_FORM = "Elon on AI This Week: "
-UPDATE_LINE = ("This is our weekly update on Elon Musk and AI, and a new one comes out every week, so subscribe and "
-               "you will get the next one.")
-# The first spoken lines of every episode (Christian, 2026-12-21): what the series is for, before the subscribe
-# line and before this week's tease. Two sentences, each under the plain-speech cap, no contractions, no dashes.
-OPENING_PURPOSE = (
-    "These episodes keep everyone updated on what Elon Musk said about the state of AI this week. "
-    "We break down each important post and help explain and provide context.")
+# The hook's first spoken line: what these episodes are (the creator, 2026-12-20: the hook "needs to start with
+# what we do in these episodes which is highlight everything in AI in Elon's eyes the last week").
+OPEN_LINE = "Every week, we show you everything in AI through Elon Musk's eyes. Here is this week."
+# The subscribe ask is not in the script (the creator, 2026-12-20: "get rid of this at the beginning of these
+# script right before chapter 1 ... the call for subscribing at 25% as usual but a blurb about the weekly
+# reports"): the explainer's own subscribe slide, a quarter of the way in, says these words in a weekly video.
+SUBSCRIBE_LINE = ("Thank you for watching this far. We make one of these reports every week: everything Elon Musk "
+                  "posted about AI in the last seven days. Subscribe and you will get the next one.")
+HOOK_EXAMPLE = ("\"From December thirteenth to December twentieth, twenty twenty-six, we found forty three Elon Musk "
+                "posts. Fifteen were about AI, and the biggest claim had no price. Grok Bot got five. Grok models and "
+                "Cybercab, three each. On Monday, December fourteenth, he wrote that owning a car will be a choice. "
+                "What does a ride cost?\"")
+# The old opening's second Host block. A script that still has it is folded into the one hook, and this line is
+# not spoken: the subscribe slide says the weekly words.
+_OLD_UPDATE_LINE = ("This is our weekly update on Elon Musk and AI, and a new one comes out every week, so subscribe "
+                    "and you will get the next one.")
 CLOSE_LINE = "That is it for this week's Elon AI update. We will see you next week."
 DAYS = 7
 MAX_POSTS = 40              # posts asked of the search
@@ -134,20 +142,22 @@ WEEKLY_RULES = (
     "sheet gives it: \"On Tuesday, December 16, Elon posted: ...\". When the sheet gives the day of the post he "
     "answered, say it when it is a different day. Never say a date the sheet does not give, never \"earlier this "
     "week\" or \"a few days ago\" in place of the day, and no post from outside the week.\n"
-    "- THE OPENING HOOK is the only Host block before Chapter 1 (Christian, 2026-12-21). Exactly one Host block before "
-    "Chapter 1. Do not write a heading named Weekly Update. Do not write a second Host block before Chapter 1. The "
-    "Title line, the metadata and the WEEK production note stay where they are and are not a Host block. No standalone "
-    "intro bumper, no logo welcome, and no second opening section.\n"
-    "- That one Host block opens on what these episodes are for, then the weekly cadence, in these words and in this "
-    "order: \"" + OPENING_PURPOSE + " " + UPDATE_LINE + "\"\n"
-    "- Immediately after those lines, in the same Host block, with no new Host line and no heading between them, "
-    "transition into this week's posts: the week (its first and last day, \"From December 13 to December 20, ...\"), "
-    "then the week's count (how many posts he made and how many of them were about AI), then the top AI topics with "
-    "how many posts each got, then the one post that stands out. Say only the counts THE POSTS sheet gives, and put "
-    "[VERIFY BEFORE RENDER] with those counts in the production notes. Say the dates and the counts the way they are "
-    "spoken, with no contractions and no dashes. Do not promise what the viewer will learn or have by the end, and do "
-    "not say \"by the end\", \"you will learn\" or \"you will know\". This opening is longer than a normal hook: do "
-    "not cut it down to the usual hook word count.\n"
+    "- THE HOOK, the first spoken lines, is the only Host block before Chapter 1. It has two parts. FIRST the Host "
+    "says what these episodes are, exactly: \""
+    + OPEN_LINE + "\" THEN, in the same Host block, a quick run of this week's highlights, in this order: the week "
+    "(its first and last day), how many posts he made and how many of them were about AI, the top AI topics with how "
+    "many posts each got, then the one post that stands out, with its day, and the question it leaves open. Short "
+    "sentences, counts first, no warm-up between the two parts. An example of the form (never copy its words or its "
+    "numbers): "
+    + HOOK_EXAMPLE + " Say only the counts THE POSTS sheet gives, and put [VERIFY BEFORE RENDER] with those counts "
+    "in the production notes. The hook's length limit is for the highlights; the first line is on top of it. Say the "
+    "dates and the counts the way they are spoken, with no contractions and no dashes. Do not promise what the viewer "
+    "will learn or have by the end, and do not say \"by the end\", \"you will learn\" or \"you will know\".\n"
+    "- NOTHING BETWEEN THE HOOK AND THE FIRST CHAPTER: no \"Weekly Update\" section, no second Host block, no line "
+    "about the series, no subscribe ask. The Title line, the metadata and the WEEK production note stay where they "
+    "are and are not a Host block. No standalone intro bumper. The first chapter starts right after the hook. The "
+    "Host never says \"subscribe\" anywhere in the script: the video's own subscribe moment, a quarter of the way "
+    "in, says that a report comes out every week.\n"
     "- THE CHAPTERS: one chapter a topic, the topic with the most posts first. In each: what he posted (his own words, "
     "word for word, with the day), what it refers to, what changes for a normal viewer, and what the post does not "
     "say.\n"
@@ -165,6 +175,18 @@ WEEKLY_RULES = (
     "there. No Roz's verdict, no \"my call\", no prediction, no percentage bet, no call back to the hook, no closing "
     "question, no \"tell me in the comments\", and no heading named Verdict, Call Back, Prediction or "
     "Recommendation.\n")
+
+def hook_rule() -> str:
+    """The weekly hook's form, for a writer of hooks that does not see the weekly rules (the hook picker)."""
+    return ("THIS VIDEO IS THE " + WEEKLY_MARK + ": a report of what Elon Musk posted about AI on X in one week. It "
+            "takes no side. EVERY hook starts with this line, exactly: \"" + OPEN_LINE + "\" Then a quick run of this "
+            "week's highlights: the week (its first and last day), how many posts he made and how many were about "
+            "AI, the top AI topics with how many posts each got, then the one post that stands out, with its day, "
+            "and the question it leaves open. The hooks differ in the post they end on and in the order of the "
+            "topics, never in the first line. Use only the counts, days and posts the brief or the script gives. An "
+            "example of the form (never copy its words or its numbers): " + HOOK_EXAMPLE + " The length limit is for "
+            "the highlights; the first line is on top of it.")
+
 
 IDEA_LANE = (
     "CONTENT LANE - " + WEEKLY_MARK + " (this lane wins over every rule here about taking a side, a verdict, a "
@@ -435,9 +457,10 @@ def add_days_ask(script: str, found: dict) -> tuple:
         + ("Change the production note with the WEEK line to: " if old else
            "Right under the title, before the first heading, add this production note: ")
         + f"[PRODUCTION BEGIN] {line} [PRODUCTION END]. In the hook the Host says the week as "
-        f"\"From {week_words(*new).rsplit(',', 1)[0]}\"; correct every place the script says the week's days. "
-        "Keep that hook as the one Host block before Chapter 1: the series purpose and the subscribe line stay "
-        "first, then the week. Do not add a Weekly Update heading or a second Host block before Chapter 1.\n"
+        f"\"From {week_words(*new).rsplit(',', 1)[0]}\"; correct every place the script says the week's days. The hook "
+        f"stays the one Host block before Chapter 1. Its first line stays, or is added when it is not there: "
+        f"\"{OPEN_LINE}\" When the script has a \"Weekly Update\" section or a second Host block before Chapter 1, "
+        "take that section out. The Host does not say subscribe.\n"
         f"2. THE COUNTS. The sheet's counts are for the added days only ({len(fresh)} more posts seen, {len(ai)} "
         "about AI). Add them to the counts the hook says (posts in all, posts about AI, posts for each topic) and "
         "keep the [VERIFY BEFORE RENDER] note with the new counts. Put the topics in the hook in the new order "
@@ -523,21 +546,18 @@ def _sentence_lines(text: str) -> list:
 
 
 def _compose_opening(spoken: str) -> str:
-    """Purpose, then the subscribe line, then whatever this week's tease already said. Each fixed line once."""
+    """The series line, then this week's tease. A subscribe sentence is left out: the slide says that."""
     text = re.sub(r"\s+", " ", spoken or "").strip()
-    for fixed in (OPENING_PURPOSE, UPDATE_LINE, *_sentence_lines(OPENING_PURPOSE)):
+    for fixed in (OPEN_LINE, _OLD_UPDATE_LINE):
         text = text.replace(fixed, " ")
-    text = re.sub(r"\s+", " ", text).strip()
-    text = re.sub(r"^(?:[.,;:]+\s*)+", "", text).strip()
-    parts = [OPENING_PURPOSE, UPDATE_LINE]
-    if text:
-        parts.append(text)
-    return " ".join(parts)
+    kept = [sent for sent in _sentence_lines(text) if not re.search(r"\bsubscribe\b", sent, re.I)]
+    text = re.sub(r"^(?:[.,;:]+\s*)+", "", " ".join(kept)).strip()
+    return OPEN_LINE + (" " + text if text else "")
 
 
 def shape_opening(script: str) -> str:
-    """A weekly script whose opening is one Host block: the series purpose, the subscribe line, then this week's
-    tease. A second Host block before Chapter 1 (the old "Weekly Update" section) is folded into that hook.
+    """A weekly script whose opening is one Host block: the series line, then this week's tease. A second Host
+    block before Chapter 1 (the old "Weekly Update" section, including its subscribe line) is folded in or dropped.
     Anything that is not a weekly script, or that has no Chapter 1 yet, is returned unchanged. Running it again
     changes nothing."""
     script = str(script or "")

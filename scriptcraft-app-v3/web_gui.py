@@ -24525,6 +24525,44 @@ def api_script_media():
                               "errors": media.get("errors") or 0}})
 
 
+@app.route("/api/script-media/delete", methods=["POST"])
+def api_script_media_delete():
+    """Delete one recording of a script (user, 2026-12-20: "I should also be able to delete a recording
+    associated with a script"). Every copy of the same recording goes (the list shows them as one), with its
+    Fix a section work files. Here the files are set aside in the output folder's "removed" folder; in the cloud
+    they are deleted under every version of the script, and the script records it so no computer sends them
+    back. A video already made has its own copy of the sound and keeps it."""
+    data = request.get_json(silent=True) or {}
+    title = (data.get("title") or "").strip()
+    name = (data.get("file") or "").strip()
+    files = {f["name"]: f for f in (_voiceover_files(title) if title else [])}
+    if not title or name not in files:
+        return jsonify({"success": False, "error": "That recording is not in this script's list."}), 404
+    folder = _voiceover_dir(title)
+    digest = _file_md5(folder / name)
+    names = [name] + [n for n, f in files.items() if n != name and digest and f["size"] == files[name]["size"]
+                      and _file_md5(folder / n) == digest]
+    rels = []
+    for n in names:
+        rels += [f"voiceover/{n}", f"voiceover/fixes/{Path(n).stem}/"]
+    sid, _vid = _ids_for_title(title, *_request_script_ids(data))
+    store = None
+    if sid and _artifacts_enabled():
+        try:
+            store = _script_media_store()
+        except Exception as exc:
+            logger.warning("⚠️ cloud storage not reachable for the delete: %s", exc)
+    got = _script_media.remove_script_media(store, sid, _get_run_output_dir(title, create=False), rels)
+    if not got["local"] and not got["cloud"]:
+        return jsonify({"success": False, "error": "The recording could not be deleted."}), 500
+    logger.info("🗑️ Recording deleted for “%s”: %s (cloud files deleted: %s)", title, ", ".join(names), got["cloud"])
+    cloud_note = ""
+    if sid and _artifacts_enabled() and not got["recorded"]:
+        cloud_note = "The cloud could not be reached, so the cloud copy is still there and will come back. Try again."
+    return jsonify({"success": True, "removed": names, "cloud_files": got["cloud"], "errors": got["errors"],
+                    "note": cloud_note})
+
+
 def _read_latest_broll_table_for_script(script_id: str) -> "Optional[dict]":
     """Newest persisted B-roll table for a Script-ID, across ALL versions.
 

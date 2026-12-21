@@ -754,12 +754,13 @@ def build_pro_user_message(title: str, brief: str = "", quotes: Optional[list] =
     if "ELON WEEKLY AI UPDATE" in (_brief or "").upper():
         user += ("\n\nTHIS SCRIPT IS THE ELON WEEKLY AI UPDATE. Its rules, at the top of the brief, win over the "
                  "reference, the playbook and the channel script rules: the WEEK line in a production note under "
-                 "the title, ONE Host block before Chapter 1 and no heading named Weekly Update, that Host block "
-                 "opening on what these episodes are for and the weekly subscribe line, then this week's dates, "
-                 "counts and lead in the same Host block (do not cut that opening down to the usual hook word "
-                 "count), the day of every post said with the post (\"On Tuesday, December 16, Elon posted: ...\"), "
-                 "one chapter a topic, the key line of each post he answered read out word for word with who wrote "
-                 "it, and the close said exactly as given, with nothing after it: no verdict, no call back, no "
+                 "the title, the week said in the hook, the day of every post said with the post (\"On Tuesday, "
+                 "December 16, Elon posted: ...\"), ONE Host block before Chapter 1 that starts with the series line "
+                 "said exactly and then runs through this week's highlights (the counts, the top topics, the one "
+                 "post), the first chapter right after the hook (no Weekly Update section, no second Host block, and "
+                 "no subscribe ask anywhere), one chapter a topic, the key line of each post he answered read out "
+                 "word for word with who wrote it, and the close said exactly as given, with nothing after it: no "
+                 "verdict, no call back, no "
                  "prediction, no closing question.")
     locked = direct and bool(re.sub(r"\s+", "", str((hook or {}).get("text") or "")))
     return _with_episode_hook_length(user, None if locked else hook_words)

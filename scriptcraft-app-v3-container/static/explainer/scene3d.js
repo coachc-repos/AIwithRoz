@@ -6323,7 +6323,7 @@
             var ang0 = b / 7 * Math.PI * 2 + rnd() * 0.5;
             grow(A.x + Math.cos(ang0) * A.r * 0.6, A.z + Math.sin(ang0) * A.r * 0.6, ang0, 12 + Math.floor(rnd() * 10), 0.065, rnd() * 0.15, 0);
         }
-        var dark = instMesh(new T.BoxGeometry(1, 0.02, 1), new T.MeshBasicMaterial({ color: setColor('#2a1d17'), transparent: true, opacity: 0.75 }), segs.length, pl.fxg);
+        var dark = instMesh(new T.BoxGeometry(1, 0.02, 1), new T.MeshBasicMaterial({ color: setColor('#1a1310'), transparent: true, opacity: 0.95 }), segs.length, pl.fxg);
         var hot = instMesh(new T.BoxGeometry(1, 0.02, 1), glowMatOf(a.col, 1), segs.length, pl.fxg);
         var glow = groundLayer(pl, 'glow', '#ffffff', 0, true, 0.045);
         glow.uCol.value = a.col;
@@ -6332,8 +6332,8 @@
             segs.forEach(function (s, i) {
                 var u = ease(t, a.t + s.t, a.t + s.t + 0.12) * k, on = u > 0.01 ? 1 : 0;
                 var len = s.L * u;
-                instSet(dark, i, s.x, 0.016, s.z, len, on, s.w * 1.25 * on, 0, -s.ang, 0);
-                instSet(hot, i, s.x, 0.022, s.z, len, on, s.w * (0.7 + 0.15 * Math.sin(t * 6 + i)) * on, 0, -s.ang, 0);
+                instSet(dark, i, s.x, 0.016, s.z, len * 1.08, on, s.w * 1.7 * on, 0, -s.ang, 0);
+                instSet(hot, i, s.x, 0.022, s.z, len, on, s.w * (0.3 + 0.1 * Math.sin(t * 6 + i)) * on, 0, -s.ang, 0);
             });
             dark.instanceMatrix.needsUpdate = hot.instanceMatrix.needsUpdate = true;
             glow.uR.value = 2.4;
@@ -6348,7 +6348,12 @@
             cards.push({ x: tx, z: tz, d: (tx + W / 2) / W * 1.5 + rnd() * 0.5, ry: rnd() * Math.PI, y: 0.02 + rnd() * 0.05,
                          sh: rnd(), bob: rnd() * 6 });
         }
-        var mat = new T.MeshStandardMaterial({ roughness: 0.6, emissive: a.col.clone().multiplyScalar(0.35) });
+        var mat = new T.MeshStandardMaterial({ roughness: 0.6, emissive: a.col.clone().multiplyScalar(0.2), map: texCanvas(160, 112, function (g, w, h) {
+            g.fillStyle = '#ffffff'; g.fillRect(0, 0, w, h);
+            g.fillStyle = '#93a0b4'; g.fillRect(10, 10, w - 20, 56);                       // the picture of a post
+            g.fillStyle = '#ffffff'; g.beginPath(); g.moveTo(w / 2 - 9, 26); g.lineTo(w / 2 + 12, 38); g.lineTo(w / 2 - 9, 50); g.fill();
+            g.fillStyle = '#5b6678'; g.fillRect(10, 76, w - 50, 9); g.fillRect(10, 93, w - 84, 9);    // its two lines of text
+        }) });
         var im = instMesh(new T.BoxGeometry(0.3, 0.018, 0.21), mat, N, pl.fxg);
         var tmp = new T.Color(), base = a.col.clone(), pale = setColor('#ffffff');
         cards.forEach(function (c, i) { im.setColorAt(i, tmp.copy(base).lerp(pale, c.sh * 0.6)); });
@@ -6543,11 +6548,11 @@
             }
             return null;
         };
-        a.grey = 0.55;
+        a.grey = 0.8;
         return function (t, k) {
             puffMat.opacity = 0.96 * k;
             shade.uTime.value = t * 2.2;
-            shade.uOp.value = 0.45 * k;
+            shade.uOp.value = 0.62 * k;
             clouds.visible = k > 0.01;
             clouds.children.forEach(function (cg) {
                 cg.position.x = cg.userData.x0 + Math.sin((t - a.t) * cg.userData.v) * 0.9;

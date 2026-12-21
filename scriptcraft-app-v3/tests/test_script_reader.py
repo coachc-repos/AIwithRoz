@@ -19,6 +19,12 @@ for need in ("function voiceInto(elOrId, btn)", "window.SpeechRecognition || win
              "if (!confirm('Read this script with ElevenLabs?", "The Explainer uses the same file later", 'id="scriptListenBtn"', "function _readerJump(i)"):
     assert need in tpl, need
 assert "@media (max-width: 900px) { #scriptReader .rd-grid { grid-template-columns:minmax(0, 1fr)" in tpl, "one column on a phone"
+# one voiceover player in the script view (user, 2026-12-20: "there only needs to be one"): the list's own player;
+# Listen starts and pauses it, and the strip with a second slider is the reader's only
+for need in ("async function _scriptListenOne()", "if (where === 'script') return _scriptListenOne();", "function _smNewestAudio()",
+             """onclick="scriptVoiceAgain(\\'script\\'); return false;\"""", "if (e.target && e.target.closest && e.target.closest('#scriptMediaBox')) _scriptListenLook();"):
+    assert need in tpl, need
+assert "_svBarHtml('scriptVoiceNote'" not in tpl, "no second player strip in the script view"
 assert "speechSynthesis" not in tpl and "SpeechSynthesisUtterance" not in tpl, "listening is the real voice, not the browser's"
 a, b = tpl.index("// ---- 📖 Reader"), tpl.index("// ---- Edit the script by hand")
 with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False) as f:
