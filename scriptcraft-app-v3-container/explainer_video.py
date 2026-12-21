@@ -381,7 +381,7 @@ DESIGN SYSTEM
 - Quote slide: when the narration quotes a named person word for word (an interview, a post, a talk; often after a [QUOTE / RESOLVE] or [QUOTE CARD / RESOLVE] note), give that quote a slide of its own that starts on the words introducing it, with nothing else on it:
   <div class="quote-split"><div class="qs-media"><div class="photo-spot"></div></div><figure class="qs-quote"><blockquote data-at="first words of the quote">the exact quoted words</blockquote><figcaption>— Speaker, where it was said, Month Year</figcaption></figure></div>
   Copy the words exactly as spoken, at most 45 (mark a cut with …; never reword); add class long to the blockquote when it is over 25 words. Wrap the 2 to 4 words that carry the quote's point in <em> (they are shown in the accent colour). The left pane is for the speaker's interview clip, the article or a photo the user adds: never draw a likeness or a fake screenshot there.
-- Demo video: when a [VIDEO CLIP / RESOLVE] note sits before these words, or the narration says it will show something ("let me show you", "here's how", a walkthrough), set data-kind="demo" and data-demo="what the recording should show" on that section. Do not draw a fake screen recording and do not cover the frame. The app draws an illustrated app window on the right (traffic-light dots, a title tab, grey skeleton bars, one live element) and one 2 to 6 word label on the left. Leave the bottom-left corner clear: a corner presenter is parked there. data-host may still be pip. Keep any other words out of the window.
+- Demo video: when a [VIDEO CLIP / RESOLVE] note sits before these words, or the narration says it will show something ("let me show you", "here's how", a walkthrough), set data-kind="demo" and data-demo="what the recording should show" on that section. Do not draw a fake screen recording and do not cover the frame. The app draws an illustrated app window on the right (traffic-light dots, a title tab, grey skeleton bars, one live element) and one 2 to 6 word label on the left. Leave the bottom-left corner clear: a corner presenter is parked there. data-host may still be pip. Keep any other words out of the window. A post or tweet that has a real screenshot is not a demo-only scene: write the post as the largest thing on the slide (a skeleton xpost card) with data-kind="slide" or "scene", never data-kind="demo", and leave the bottom-right corner clear. A simulated demo of a product in that beat is a small inset the app draws in that corner; do not draw it and do not cover the post.
 - Brands, for any script: when the narration names a company or product (Nvidia, Tesla, ChatGPT, Claude, YouTube, and the rest), give that slide a brand picture instead of a generic street. One brand: a large hero, <svg class="sc sc-brand" data-sc="brand" width="520" height="520" viewBox="0 0 520 520"><image data-logo="nvidia" x="150" y="136" width="220" height="220"/></svg> with a <div class="sc-pill">Nvidia</div>, data-anim="pop". Two brands: the same pair, left and right, with a sc-hub that says vs. Several brands: each in a <div class="sc-orb"> around one sc-hub. data-logo is the brand key (nvidia, chatgpt, claude, gemini, tesla, youtube, grok, heygen). The app supplies the logo file, or a monogram if it has none. You still never draw the logo yourself. A bot can wear the brand color (style="color:#76b900") with the brand name in its sc-pill.
 
 COMPOSITION FORMAT
@@ -11319,18 +11319,20 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
     cutouts = dict(cutouts or {})
     edit_cfg = cutouts.pop("@edit", None) or {}
     editjs = (ASSET_DIR / "edit.js").read_text(encoding="utf-8") if edit_cfg else ""
-    # 🖥️ Simulated demos (explainer_appdemo.page_parts): a drawn app window has the slide. Its flat drawing is
-    # hidden, and no 3D scene, free scene, illustrated demo window or "Demo video" frame plays there too.
+    # 🖥️ Simulated demos (explainer_appdemo.page_parts): a drawn app window plays on the slide.
+    # A demo that fills the frame hides the slide under it (no 3D scene, free scene, illustrated demo
+    # window or "Demo video" frame there either). A demo on a tweet or post is an inset (`inset`): the
+    # post stays the picture, so that slide's scene, clip and emphasis are kept.
     sim_list = [r for r in ((sims or {}).get("sims") or []) if r.get("id")]
-    sim_ids = {r["id"] for r in sim_list}
-    if sim_ids:
-        scenes3d = [sc for sc in scenes3d or [] if sc.get("id") not in sim_ids]
+    cover_ids = {r["id"] for r in sim_list if not r.get("inset")}
+    if cover_ids:
+        scenes3d = [sc for sc in scenes3d or [] if sc.get("id") not in cover_ids]
         if free:
-            free = {**free, "free": [f for f in free.get("free") or [] if f.get("id") not in sim_ids]}
-        demos = [d for d in demos or [] if d.get("slide") not in sim_ids]
-        no_clip = set(no_clip or ()) | sim_ids
+            free = {**free, "free": [f for f in free.get("free") or [] if f.get("id") not in cover_ids]}
+        demos = [d for d in demos or [] if d.get("slide") not in cover_ids]
+        no_clip = set(no_clip or ()) | cover_ids
         if emphasis:
-            emphasis = {**emphasis, "marks": [m for m in emphasis.get("marks") or [] if m.get("slide") not in sim_ids]}
+            emphasis = {**emphasis, "marks": [m for m in emphasis.get("marks") or [] if m.get("slide") not in cover_ids]}
     # (the old-film grain's own script, on a page where a slide has grain)
     grainjs = (ASSET_DIR / "grain.js").read_text(encoding="utf-8") if compiled.get("grain") else ""
     fxjs = (ASSET_DIR / "transitions.js").read_text(encoding="utf-8")
@@ -11515,7 +11517,7 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
                       # ✂️ cut-out boards: {"paper": "dark" | "light", "pointers": {slide: {back, person, w, h, head}}}
                       "edit": edit_cfg,
                       # ⚡ punchy spoken sentences the page may show in big words (explainer_punchline.payload)
-                      "punch_lines": [q for q in (punch or []) if q.get("slide") not in sim_ids and q.get("slide") not in (cutouts or {})
+                      "punch_lines": [q for q in (punch or []) if q.get("slide") not in cover_ids and q.get("slide") not in (cutouts or {})
                                       and q.get("slide") not in {s.get("slide") for s in compiled.get("toon_shots") or []}],   # (a drawn cartoon letters its own words)
                       "punch_limits": __import__("explainer_punchline").limits(compiled),
                       "grain": compiled.get("grain") or [],
@@ -12308,7 +12310,7 @@ def _plan_task(duration: float, counts: dict, host: Optional[dict] = None,
     return f"""{scope}
 - summary: 2 to 4 sentences on the approach: which passages become illustrated scenes, the recurring metaphors, the asset slide.
 - sections: one per chapter or section of the script, in order, keys c1, c2 ...; label = a short HUD label of 2 to 4 words.
-- slides: every slide in time order, ids s01, s02 ... at = the exact spoken words (3 to 8, copied from the timed transcript) where the slide starts; {first}. Each slide lasts 4 to 25 seconds (the opening, before the first chapter card: 1.5 to 3 seconds each, never static): about {target} slides for {fmt_secs(seconds)} of narration. kind: chapter (one short card per section), scene (illustrated; about half of the runtime: the hook, stories, examples, processes, places and metaphors, drawn from the GROK IMAGINE briefs, the RESOLVE notes and what the narration describes), slide (figures, lists, comparisons, definitions; a quote from a named person said word for word gets a slide of its own, its idea starting "QUOTE:" and naming the speaker), demo (a screen walkthrough: the app draws the mockup window; the idea names the 2 to 6 word labels), asset (the copyable checklist or cheat sheet, ONLY when the narration itself gives one, as a tutorial does; never add one to a video that is not a tutorial; one), or hook-card (one proof point and one artifact in the first 30 seconds, stacked in one section; the next slide's idea starts with "PAYOFF:" and the channel logo follows that payoff; host none). {_HOOK_PLAN_NOTE} idea: one or two sentences on what is on screen and how it moves, naming figures, logos and the spoken words that trigger the key beats. logos: the logo keys it shows.
+- slides: every slide in time order, ids s01, s02 ... at = the exact spoken words (3 to 8, copied from the timed transcript) where the slide starts; {first}. Each slide lasts 4 to 25 seconds (the opening, before the first chapter card: 1.5 to 3 seconds each, never static): about {target} slides for {fmt_secs(seconds)} of narration. kind: chapter (one short card per section), scene (illustrated; about half of the runtime: the hook, stories, examples, processes, places and metaphors, drawn from the GROK IMAGINE briefs, the RESOLVE notes and what the narration describes), slide (figures, lists, comparisons, definitions; a quote from a named person said word for word gets a slide of its own, its idea starting "QUOTE:" and naming the speaker), demo (a screen walkthrough with no post to show: the app draws the mockup window; the idea names the 2 to 6 word labels; when the beat is about a post or tweet that has a screenshot, the kind is slide or scene, not demo, the post stays the picture and any walkthrough is a small corner inset, not its own scene), asset (the copyable checklist or cheat sheet, ONLY when the narration itself gives one, as a tutorial does; never add one to a video that is not a tutorial; one), or hook-card (one proof point and one artifact in the first 30 seconds, stacked in one section; the next slide's idea starts with "PAYOFF:" and the channel logo follows that payoff; host none). {_HOOK_PLAN_NOTE} idea: one or two sentences on what is on screen and how it moves, naming figures, logos and the spoken words that trigger the key beats. logos: the logo keys it shows.
 {_host_guide(host)}
 - logos: every brand logo the video shows. Use the user's file key when the brand has a file; otherwise a short lowercase key (openai, xai) and the brand name.
 - figures: every [VERIFY BEFORE RENDER] figure that will appear on screen: key (snake_case), label, value exactly as the script states it, note (what to confirm, from the script).
@@ -12799,7 +12801,7 @@ class Project:
                           include_disclosure_on(self.data.get("include_disclosure")),
                           inserts_of(self.data), spot_key, subscribe_out(self),
                           self.data.get("credibility") or {}, chan_books, glass_on(self.data), surface_key(self.data), hud_label_on(self.data),
-                          __import__("explainer_broll").cache_key(self.data), __import__("explainer_postshots").stamp(self), "no-chapter-labels-2", "sub-live-1", "product-logos-1", "scene-box-1", "toon-sides-1", "toon-talk-1", "edit-board-1", "toon-insert-1", _fxsound.on(self.data)],
+                          __import__("explainer_broll").cache_key(self.data), __import__("explainer_postshots").stamp(self), "no-chapter-labels-2", "sub-live-1", "product-logos-1", "scene-box-1", "toon-sides-1", "toon-talk-1", "edit-board-1", "toon-insert-1", "tweet-inset-1", _fxsound.on(self.data)],
                          sort_keys=True, default=str)
         with self.lock:
             if self._compiled and self._compiled[0] == key:
@@ -12910,9 +12912,12 @@ class Project:
             self.data.get("avatar_share") or (host or {}).get("avatar_share") or (host or {}).get("share"),
             float(self.data.get("audio_seconds") or out.get("duration") or 0),
             intro_disclosure_seconds=disc_seconds, keep=keep_window)
-        try:        # 📸 a placeholder post card on a slide shows its post's real screenshot (explainer_postshots)
+        try:        # 📸 a placeholder post card on a slide shows its post's real screenshot (explainer_postshots).
+            # A demo-only section whose words match a saved post becomes a tweet scene first: the post stays
+            # the picture and a simulated demo, if one plays, is a corner inset.
             import explainer_postshots as _pshots
             out["html"] = _pshots.dress(out["html"], self, out.get("said") or {})
+            _pshots.sync_tweet_kinds(out)
         except Exception as e:      # noqa: BLE001 - the drawn stand-in stays
             print(f"post screenshots skipped: {e}", file=sys.stderr)
         with self.lock:
@@ -13454,6 +13459,12 @@ def plan_video(project: Project, client, cancel, status, log) -> dict:
     if not plan.get("slides"):
         raise RuntimeError("Claude's plan has no slides")
     _clean_plan(plan, bool(project.presenter()))
+    try:        # a demo beat that matches a saved post stays a tweet scene (the post is the picture)
+        import explainer_postshots as _ps
+        import explainer_appdemo as _ad
+        plan = _ad.keep_tweet_scenes(plan, _ps.shots(project))
+    except Exception:  # noqa: BLE001 - the plan still stands; compile promotes a matching post later
+        pass
     project.write("plan.json", json.dumps(plan, indent=1, ensure_ascii=False))
     hosted = sum(1 for s in plan["slides"] if s.get("host") in HOST_LAYOUTS)
     log(f"\U0001f5fa\ufe0f Plan ready in {time.time() - t0:.0f}s: {len(plan['slides'])} slides, "
@@ -13505,9 +13516,12 @@ def _build_task(timeline: Timeline, batch: list, windows: list, feedback: str = 
     if before:
         lines.append(f"(Previous slide {before['id']}: {before.get('idea', '')})")
     for e, t0, t1 in batch:
-        lines.append(_slide_brief(timeline, e if host_on else {**e, "host": "none"}, t0, t1,
-                                  sections if host_on else None)
-                     + __import__("explainer_mix").brief_line((styles or {}).get(e["id"], "")))
+        brief = (_slide_brief(timeline, e if host_on else {**e, "host": "none"}, t0, t1,
+                              sections if host_on else None)
+                  + __import__("explainer_mix").brief_line((styles or {}).get(e["id"], "")))
+        if e.get("tweet"):
+            brief += "\n  " + __import__("explainer_appdemo").TWEET_SCENE_NOTE
+        lines.append(brief)
     if after:
         lines.append(f"(Next slide {after['id']}: {after.get('idea', '')})")
     return "\n".join(lines)
@@ -13521,6 +13535,15 @@ def build_slides(project: Project, client, cancel, status, log, feedback: str = 
     Returns the sections; `combine` places them in the whole composition when
     a failed batch forces a partial save."""
     plan = project.plan()
+    try:        # screenshots saved after the plan: a demo beat that matches one is a tweet scene before it is written
+        import explainer_postshots as _ps
+        import explainer_appdemo as _ad
+        kept = _ad.keep_tweet_scenes(plan, _ps.shots(project))
+        if kept is not plan:
+            project.write("plan.json", json.dumps(kept, indent=1, ensure_ascii=False))
+            plan = kept
+    except Exception:  # noqa: BLE001 - the slides are still written from the plan as it is
+        pass
     timeline = project.timeline()
     windows = _plan_windows(project, plan)
     batches = _batches([w for w in windows if only is None or w[0]["id"] in only])
@@ -13571,7 +13594,19 @@ def build_slides(project: Project, client, cancel, status, log, feedback: str = 
                           on_start=first_started.set)
         first_started.set()
         project.add_usage(res["usage"])
-        got = {s["id"]: s for s in split_sections(res["text"])}
+        import explainer_appdemo as _ad
+        by_entry = {e["id"]: e for e, _a, _b in batch}
+        fresh = []
+        for s in split_sections(res["text"]):
+            entry = by_entry.get(s["id"])
+            if entry and entry.get("tweet"):
+                fixed = _ad.compose_tweet_section(s["raw"], entry)
+                if fixed != s["raw"]:
+                    parsed = split_sections(fixed)
+                    if parsed:
+                        s = parsed[0]
+            fresh.append(s)
+        got = {s["id"]: s for s in fresh}
         with lock:
             done["n"] += max(0, len([i for i in ids if i in got]) - seen_in_stream["n"])
         report()
