@@ -669,13 +669,29 @@ def _articles(project) -> list:
     return arts if isinstance(arts, list) else []
 
 
+_SECTIONS: dict = {}            # the last pages, each split into its sections once: {(len, hash): {slide id: section}}
+_SECTION_ALL_RE = re.compile(r'<section\b[^>]*>.*?</section>', re.S)
+_SECTION_ID = re.compile(r'<section\b[^>]*\bid="([^"]*)"')
+
+
 def section_html(compiled: dict, sid: str) -> str:
-    """The compiled <section> for one slide, or ''."""
+    """The compiled <section> for one slide, or ''. (The page is split once and kept: this is asked for every
+    slide on every answer the app gives.)"""
     html = (compiled or {}).get("html") or ""
     if not sid or not html:
         return ""
-    found = re.search(r'<section\b[^>]*\bid="' + re.escape(str(sid)) + r'"[^>]*>.*?</section>', html, re.S)
-    return found.group(0) if found else ""
+    key = (len(html), hash(html))
+    got = _SECTIONS.get(key)
+    if got is None:
+        got = {}
+        for m in _SECTION_ALL_RE.finditer(html):
+            i = _SECTION_ID.match(m.group(0))
+            if i and i.group(1) not in got:
+                got[i.group(1)] = m.group(0)
+        while len(_SECTIONS) >= 4:
+            _SECTIONS.pop(next(iter(_SECTIONS)))
+        _SECTIONS[key] = got
+    return got.get(str(sid), "")
 
 
 def _overlap_area(a, b) -> int:
