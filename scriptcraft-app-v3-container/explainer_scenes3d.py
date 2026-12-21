@@ -206,18 +206,13 @@ SCHEMA = {
     "properties": {"scenes": {"type": "array", "items": {
         "type": "object", "additionalProperties": False,
         "required": ["id", "keep_slide", "kicker", "title", "place", "setting", "closeup", "look_at",
-                     "objects", "links", "camera", "overlays", "world"],
+                     "objects", "links", "camera", "overlays"],
         "properties": {
             "id": {"type": "string"},
             "keep_slide": {"type": "boolean"},
             "place": {"type": "string"},
             "closeup": {"type": "number"},
             "look_at": {"type": "string"},
-            "world": {"type": "array", "items": {
-                "type": "object", "additionalProperties": False,
-                "required": ["fx", "at", "on", "until", "color"],
-                "properties": {"fx": {"type": "string", "enum": list(WORLD_FX)}, "at": {"type": "string"},
-                               "on": {"type": "string"}, "until": {"type": "string"}, "color": {"type": "string"}}}},
             "overlays": {"type": "array", "items": {
                 "type": "object", "additionalProperties": False,
                 "required": ["key", "kind", "corner", "at", "title", "value", "note", "color"],
@@ -274,6 +269,41 @@ SCHEMA = {
                            "shape": {"type": "string", "enum": list(SHAPES)}}}},
     },
 }
+
+
+
+# The API compiles the schema into a grammar and refuses one that is too large ("The compiled grammar is too
+# large", a 400). SCHEMA is close to that limit: with the `world` list added to it, every 3D build of a Model
+# world video failed (user, 2026-12-20, the Elon weekly video). So Model world has its own schema: the `world`
+# list is in, and what that look does not use is out or lighter (a thing never leaves there, the camera is the
+# app's, links are dotted, and a prop is one string). Probed against the API on 2026-12-20: this one compiles,
+# with room for one more field. Before adding a field to either schema, take one out (see SCHEMA_FIELDS).
+def _world_schema() -> dict:
+    s = copy.deepcopy(SCHEMA)
+    scene = s["properties"]["scenes"]["items"]
+    scene["properties"]["world"] = {"type": "array", "items": {
+        "type": "object", "additionalProperties": False,
+        "required": ["fx", "at", "on", "until", "color"],
+        "properties": {"fx": {"type": "string", "enum": list(WORLD_FX)}, "at": {"type": "string"},
+                       "on": {"type": "string"}, "until": {"type": "string"}, "color": {"type": "string"}}}}
+    scene["required"].append("world")
+    for holder, name in ((scene["properties"]["objects"]["items"], "leave_how"),
+                         (scene["properties"]["links"]["items"], "style"),
+                         (scene["properties"]["camera"]["items"], "orbit")):
+        holder["properties"].pop(name)
+        holder["required"].remove(name)
+    s["properties"]["props"] = {"type": "array", "items": {"type": "string"}}
+    return s
+
+
+def schema_fields(schema) -> int:
+    """How many fields a schema names, at every depth (the size the API's grammar grows with)."""
+    if isinstance(schema, dict):
+        return len(schema.get("properties") or {}) + sum(schema_fields(v) for v in schema.values())
+    if isinstance(schema, list):
+        return sum(schema_fields(v) for v in schema)
+    return 0
+
 
 _HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
 
@@ -982,10 +1012,23 @@ def make_models(project, client, cancel=None, status: Callable = lambda *a, **k:
     return {**summary(project), "message": msg}
 
 
+SCHEMA_WORLD = _world_schema()
+SCHEMA_FIELDS = {"scenes": schema_fields(SCHEMA), "world": schema_fields(SCHEMA_WORLD)}
+
+
+def schema_for(look: str) -> dict:
+    """The schema of a 3D build or edit in this look."""
+    return SCHEMA_WORLD if look == MODEL_WORLD else SCHEMA
+
+
 def clean_props(props) -> list:
-    """The world's props, clamped to what the engine draws."""
+    """The world's props, clamped to what the engine draws. A prop is a dict, or (Model world) one string:
+    its kind, or "kind: a word or two"."""
     out = []
     for o in (props or [])[:MAX_PROPS]:
+        if isinstance(o, str):
+            kind, _, text = o.partition(":")
+            o = {"kind": re.sub(r"[^a-z_]", "", kind.strip().lower().replace(" ", "_")), "text": text.strip()}
         if not isinstance(o, dict) or o.get("kind") not in PROP_KINDS:
             continue
         color = str(o.get("color") or "").strip()
@@ -1632,6 +1675,9 @@ A slide built as a scene keeps the slide's message: its headline becomes the kic
 PROPS
 Also pick 3 to 6 props: kit objects that stand around the board for the whole video, in place of generic houses, so the world fits the topic (its product, the tools, money, a rocket for a launch, a trophy for a contest; a bot only when the video is about an agent or a bot). Things only: no people, badges, arrows or signs. color: the video's own colours. text: a word or two on a screen, document or shop, else "". logo: a brand key from the context for kind brand, else "". Use a different kind for each prop.
 """ if props else "\nPROPS\nReturn an empty props list.\n"
+    if props and look == MODEL_WORLD:
+        props_rule += ("In this look each prop is ONE string: its kind, or \"kind: a word or two\" for the text on a "
+                       "screen, document or shop (for example \"laptop: Grok\"). No colour, logo or shape.\n")
     return f"""TASK: 3D SCENES
 The user picked a 3D look. In it, a section can be built as a small 3D diorama instead of the flat drawing: 3D objects stand on the look's ground (a toy town, a night island, a desk, a pop-up book), come in on the spoken words, carry short labels, and the camera flies down to them. Describe each section as objects from the 3D kit. Every illustrated scene (kind="scene") is built: keep_slide false. Return JSON matching the schema, one entry per section, with the section's id.
 {_FOLLOW_MODEL_WORLD if look == MODEL_WORLD else _FOLLOW}
@@ -1715,7 +1761,7 @@ def make_scenes_3d(project, client, cancel, status, log, *, ids: Optional[list] 
         world = world_so_far(project, skip=waiting, order=order) if look == MODEL_WORLD else ""
         blocks = xv._context_blocks(project, timeline) + [
             {"type": "text", "text": _task(chunk, props=want_props and ci == 0, look=look, world=world, notes=notes)}]
-        res = xv.claude_call(client, blocks, max_tokens=min(64000, 8000 + 2600 * len(chunk)), schema=SCHEMA,
+        res = xv.claude_call(client, blocks, max_tokens=min(64000, 8000 + 2600 * len(chunk)), schema=schema_for(look),
                              progress=prog, cancel=cancel)
         project.add_usage(res["usage"])
         if res["stop_reason"] == "max_tokens":
@@ -1913,7 +1959,7 @@ SCENES TO CHANGE
 
         blocks = xv._context_blocks(project, timeline)
         res = xv.claude_call(client, blocks + content, max_tokens=min(64000, 8000 + 3000 * (len(chunk) + len(mates))),
-                             schema=SCHEMA, progress=prog, cancel=cancel)
+                             schema=schema_for(look), progress=prog, cancel=cancel)
         project.add_usage(res["usage"])
         cost += xv.usage_cost(res["usage"])
         if res["stop_reason"] == "max_tokens":
