@@ -242,7 +242,8 @@ def check_payloads(p) -> None:
     assert plan3[0]["auto"] is None and "crop=544:968:588:0" in cmd3 and "alphamerge" in cmd3, "a tall spot keeps its corners"
     # The slide takes the other half (as beside a presenter in that half), the corner label under the clip hides.
     spots = comp["spots"]
-    assert spots["slides"]["s01"] == xv.clip_panes()["left"], spots["slides"]
+    # (2026-12-21: not shrunk into a 16:9 window there: its contents take the whole half, as large as they fit)
+    assert spots["slides"]["s01"] == xv.spot_box("left-half") and spots["cover"]["s01"] == "fit", spots["slides"]
     assert spots["hud"]["s01"] == ["right"] and spots["boxes3d"]["s01"] == xv.spot_box("left-half"), spots
     assert spots["slides"]["s03"] == xv.free_slide_pane([xv.spot_box("right-tall")])
     assert "s03" not in spots["boxes3d"], "a clip in a tall spot floats over the scene"

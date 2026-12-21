@@ -34,7 +34,7 @@ p = P({"app_demos": {"s64": {"spec": SPEC, "on": True, "made": 100.0}, "s65": {"
                              clip("c3", "s70", 50.0, label="An interview", place="left-half")]}})
 assert set(ad.playing(p, comp)) == set(), "a slide with a clip never also plays its simulated demo"
 done = ad.settle(p, comp)
-assert done == {"sim_off": ["s64", "s70"], "clip_off": ["s65"], "placed": ["s64"]}, done
+assert done == {"sim_off": ["s64", "s70"], "clip_off": ["s65"], "placed": ["s64"], "post_video": []}, done
 store, clips = p.data["app_demos"], {c["id"]: c for c in p.data["youtube"]["clips"]}
 assert store["s64"]["on"] is False and store["s64"]["spec"] == SPEC, "kept, off"
 assert clips["c1"]["slide"] == "s64" and clips["c1"]["place"] == "right-half"
@@ -42,7 +42,7 @@ assert clips["c2"]["slide"] == "" and store["s65"]["on"] is True
 assert clips["c3"]["slide"] == "s70" and clips["c3"]["place"] == "left-half" and store["s70"]["on"] is False, "a clip that is not a recording stays"
 assert set(ad.playing(p, comp)) == {"s65"}
 saves = p.saves
-assert ad.settle(p, comp) == {"sim_off": [], "clip_off": [], "placed": []} and p.saves == saves, "settled once: nothing is written again"
+assert ad.settle(p, comp) == {"sim_off": [], "clip_off": [], "placed": [], "post_video": []} and p.saves == saves, "settled once: nothing is written again"
 
 # 2. its place: Auto on a post is the right half; a spot is that spot; full hides the slide again
 m65 = slides[1]
@@ -89,3 +89,39 @@ for need in ("WORDS BESIDE A POST: QUOTE IT WHOLE OR SAY ITS POINT", "Never a fr
              'Never label a card "Summary"', "At most one quote card beside a post"):
     assert need in src, need
 print("OK the scene writer's rule for words beside a post")
+
+
+# 6. a post with its own video: the video goes on the slide in place of a recording of the post's page, and the scene
+#    is the video beside the post's words as the quote; a post with a demo beside it fills the left half; beside a clip
+#    in a half the slide's contents take the whole other half (the user, 2026-12-21)
+import explainer_postshots as ps, tempfile
+from PIL import Image
+tmp = Path(tempfile.mkdtemp())
+(tmp / "posts").mkdir()
+Image.new("RGB", (880, 600), (20, 30, 40)).save(tmp / "posts" / "111.png")
+Image.new("RGB", (880, 600), (20, 30, 40)).save(tmp / "posts" / "222.png")
+p6 = P({"post_shots": {"111": {"file": "posts/111.png", "w": 880, "h": 600, "name": "yaw.", "handle": "yabbanx", "text": "Tesla's tech is not from this planet bro pic.twitter.com/abc"},
+                       "222": {"file": "posts/222.png", "w": 880, "h": 600, "name": "Elon Musk", "handle": "elonmusk", "text": "A post with a demo"}},
+        "post_videos": {"added": [{"label": "@yabbanx: his video", "post": "111"}]},
+        "youtube": {"clips": [clip("v1", "", 10.0, label="@yabbanx: his video", width=720, height=954),
+                              clip("d1", "s64", 500.0, label="🤖 Demo s64", place="right-half"),
+                              clip("d2", "s65", 500.0, label="🤖 Demo s65", place="right-half")]}})
+p6.dir = tmp
+html6 = ('<section id="s64" data-kind="scene"><div class="skeleton xpost shot" data-post="111"></div><p>old drawing</p></section>'
+         '<section id="s65" data-kind="slide"><div class="skeleton xpost shot" data-post="222"></div><p>old cards</p></section>')
+comp6 = {"html": html6, "slides": slides[:2], "host_windows": [], "spots": {"slides": {}, "cover": {}}, "said": {}}
+done6 = ad.settle(p6, comp6)
+assert done6["post_video"] == ["s64"], done6
+c6 = {c["id"]: c for c in p6.data["youtube"]["clips"]}
+assert (c6["v1"]["slide"], c6["v1"]["place"]) == ("s64", "left-half") and c6["d1"]["slide"] == "", "the portrait video fills the left half; the recording is kept, off the slide"
+laid = ps.media_scenes(comp6, p6)
+assert laid == {"s64": "video", "s65": "demo"}, laid
+h6 = comp6["html"]
+assert 'class="quote-split post-quote"' in h6 and "<blockquote class=\"\">Tesla&#x27;s tech" not in h6 and "Tesla's tech is not from this planet bro</blockquote>" in h6
+assert "— yaw. (@yabbanx), post on X" in h6 and "pic.twitter.com" not in h6 and "old drawing" not in h6
+assert '<div class="post-pane" data-post="222"' in h6 and "old cards" not in h6
+assert comp6["spots"]["slides"] == {"s64": "full", "s65": "full"}
+assert xv.FOLLOW_MAX <= 1.6 and xv.FOLLOW_VERSION >= 3
+src = (ROOT / "explainer_video.py").read_text(encoding="utf-8")
+assert 'out["cover"][sid] = "fit"' in src and "SLIDE_COVER[s.el.id] === 'fit'" in (ROOT / "static/explainer/runtime.js").read_text(encoding="utf-8")
+print("OK post scenes: the post's video and its quote, the post beside a demo, the whole half for the slide")

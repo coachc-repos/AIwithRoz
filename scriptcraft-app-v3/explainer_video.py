@@ -948,6 +948,13 @@ def arrangement(data: dict, compiled: dict, extra_clips: Optional[list] = None) 
             out["slides"][sid] = slide_spot_box(want)
             if want in SLIDE_TALL:
                 out["cover"][sid] = True        # (not shrunk: the half shows the slide's own side)
+        elif new and c and clip_place(c) in ("left-half", "right-half") and len(halves) == 1:
+            # A clip fills one half: the slide's contents take the WHOLE other half (the user, 2026-12-21: "RULE: if
+            # there are slide contents on the left side of a scene distribute them on that whole left half not cram
+            # them into a small window"). The slide is not shrunk into a 16:9 box with a card behind it: the half
+            # shows the slide's own contents as large as they fit ("fit": runtime.js measures where they are).
+            out["slides"][sid] = slide_spot_box("left-tall" if "right" in halves else "right-tall")
+            out["cover"][sid] = "fit"
         elif new:
             out["slides"][sid] = free_slide_pane(boxes) or "full"
         if new:
@@ -3265,12 +3272,14 @@ def clip_view(project: "Project", clip: dict, place: str, pane: Optional[list], 
 # pixels). For the spot the clip plays in, a copy of the clip is made in that spot's own shape: it
 # starts on the view the clip always had there and goes in until the passage fills the spot's width,
 # then back. The page and the render both play that copy, so they show the same picture.
-FOLLOW_VERSION = 2
-FOLLOW_MAX = 2.6            # at most this many frame pixels for one recorded pixel
+FOLLOW_VERSION = 3
+# (the user, 2026-12-21, of a recording that went in 2.6 times: "the demo eventually zooms in to much and everything
+# is out of focus". A recorded pixel is never shown larger than 1.6 frame pixels now, so the passage stays sharp.)
+FOLLOW_MAX = 1.6            # at most this many frame pixels for one recorded pixel
 # While a passage is read, the rest of the page goes soft and only the passage stays sharp (user,
 # 2026-12-05: "can we use a blur mask on the rest of the demo and only have clarity of that section toward
 # the end of the demo?"). It comes on and goes off with the same ease as the move in.
-FOLLOW_BLUR = 7.0           # the blur's radius, in pixels of a copy 1280 wide
+FOLLOW_BLUR = 3.5           # the blur's radius, in pixels of a copy 1280 wide (half of what it was: the page stays readable)
 FOLLOW_KEEP = 0.22          # room kept sharp around the passage, as a share of its height (and a few pixels)
 FOLLOW_FEATHER = 5.0        # how soft the edge between sharp and blurred is, in the same pixels
 FOLLOW_PAD = 1.1            # the passage with a little room beside it, as a share of its width
@@ -12951,7 +12960,7 @@ class Project:
                           inserts_of(self.data), spot_key, subscribe_out(self),
                           self.data.get("credibility") or {}, chan_books, glass_on(self.data), surface_key(self.data),
                           sorted(slide_surfaces_of(self.data).items()), hud_label_on(self.data),
-                          __import__("explainer_broll").cache_key(self.data), __import__("explainer_postshots").stamp(self), "no-chapter-labels-2", "sub-live-1", "product-logos-1", "post-tall-1", "post-beside-2", "no-brown-1", "scene-box-1", "toon-sides-1", "toon-talk-1", "edit-board-1", "toon-insert-1", "tweet-inset-1", _fxsound.on(self.data)],
+                          __import__("explainer_broll").cache_key(self.data), __import__("explainer_postshots").stamp(self), "no-chapter-labels-2", "sub-live-1", "product-logos-1", "post-tall-1", "post-beside-2", "no-brown-1", "post-media-1", "scene-box-1", "toon-sides-1", "toon-talk-1", "edit-board-1", "toon-insert-1", "tweet-inset-1", _fxsound.on(self.data)],
                          sort_keys=True, default=str)
         with self.lock:
             if self._compiled and self._compiled[0] == key:
@@ -13069,6 +13078,7 @@ class Project:
             out["html"] = _pshots.dress(out["html"], self, out.get("said") or {})
             _pshots.sync_tweet_kinds(out)
             post_beside_demo(out, self.data)
+            _pshots.media_scenes(out, self)         # 📌 a post with its video or a demo beside it
             out["html"] = no_brown(out["html"])
         except Exception as e:      # noqa: BLE001 - the drawn stand-in stays
             print(f"post screenshots skipped: {e}", file=sys.stderr)

@@ -2094,7 +2094,10 @@
         // formatting correctly around the presenter area"; its headline lost its first letters). Down to
         // COVER_MIN of its size; a slide wider than that keeps its size and shows its fullest part, as before.
         s.coverK = 1;
-        if (b && b[2] - b[0] > win && win / (b[2] - b[0] + 2 * COVER_PAD) >= COVER_MIN) {
+        // ("fit": the half beside a clip. All of the slide's contents show in it, as large as they fit: never cut
+        // off, never in a small window. The user, 2026-12-21.)
+        var minK = SLIDE_COVER[s.el.id] === 'fit' ? 0.3 : COVER_MIN;
+        if (b && b[2] - b[0] > win && win / (b[2] - b[0] + 2 * COVER_PAD) >= minK) {
             s.coverK = win / (b[2] - b[0] + 2 * COVER_PAD);
             s.coverX = clamp(b[0] - COVER_PAD, 0, Math.max(0, 1920 - win / s.coverK));
             return;

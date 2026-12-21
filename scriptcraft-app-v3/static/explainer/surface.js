@@ -84,6 +84,17 @@
         }
         x.globalAlpha = 1;
     }
+    // Sparse grain IN the surface: a share of its pixels a little lighter or darker, each on its own (the user,
+    // 2026-12-21, of the charcoal board: "looks a bit cloudy vs grainy - add a bit more grain to sparsely").
+    function sand(x, rnd, share, alpha) {
+        var img = x.getImageData(0, 0, W, H), d = img.data;
+        for (var i = 0; i < d.length; i += 4) {
+            if (rnd() > share) continue;
+            var v = (rnd() - 0.42) * 2 * 255 * alpha;          // (more light grains than dark ones: chalk dust)
+            d[i] = Math.max(0, Math.min(255, d[i] + v)); d[i + 1] = Math.max(0, Math.min(255, d[i + 1] + v)); d[i + 2] = Math.max(0, Math.min(255, d[i + 2] + v * 1.04));
+        }
+        x.putImageData(img, 0, 0);
+    }
     // A fine grain laid over the whole frame, pictures too (a small tile, repeated).
     function grainTile(seed, size, alpha, tint) {
         var c = canvas(size, size), g = c.getContext('2d'), img = g.createImageData(size, size), rnd = rng(seed);
@@ -99,20 +110,34 @@
 
     var MAKE = {
         slate: function () {
+            // (the user's reference, 2026-12-21: "it should look like this": a nearly black board, a fine speckled
+            // texture with small mottled patches, a slightly lighter middle, dark edges, and no large soft clouds)
             var c = canvas(W, H), x = c.getContext('2d'), rnd = rng(20261220);
-            x.fillStyle = '#1e1f24'; x.fillRect(0, 0, W, H);
-            clouds(x, rnd, [9, 19, 41, 90], 0.085, true);     // lighter blotches, where the chalk dust stayed
-            clouds(x, rng(77), [6, 13, 29, 64], 0.2, false);  // darker ones
-            smears(x, rnd, 14, 'rgba(255,255,255,0.022)', 1);
-            smears(x, rng(5), 8, 'rgba(0,0,0,0.07)', 1);
-            scratches(x, rnd, 46, '#e6e8ec', 0.11);
-            specks(x, rnd, 420, '#eef0f3', 1.2, 0.42);
-            specks(x, rng(31), 36, '#eef0f3', 2.6, 0.26);
-            vignette(x, 0.58);
+            x.fillStyle = '#161617'; x.fillRect(0, 0, W, H);
+            // (then, with a second reference: "the light has to be dispersed unevenly". No even glow from the middle:
+            // three pools of light of different sizes, off the centre, and one side of the board left darker.)
+            [[0.62, 0.30, 0.62, 0.085], [0.34, 0.66, 0.42, 0.05], [0.84, 0.72, 0.30, 0.04]].forEach(function (q) {
+                var pool = x.createRadialGradient(W * q[0], H * q[1], 20, W * q[0], H * q[1], H * q[2]);
+                pool.addColorStop(0, 'rgba(255,255,255,' + q[3] + ')'); pool.addColorStop(1, 'rgba(255,255,255,0)');
+                x.fillStyle = pool; x.fillRect(0, 0, W, H);
+            });
+            var side = x.createLinearGradient(0, 0, W * 0.34, 0);                                   // the darker side
+            side.addColorStop(0, 'rgba(0,0,0,0.42)'); side.addColorStop(1, 'rgba(0,0,0,0)');
+            x.fillStyle = side; x.fillRect(0, 0, W, H);
+            clouds(x, rnd, [70, 150, 320], 0.07, true);       // small mottled patches, where the chalk dust stayed
+            clouds(x, rng(77), [56, 120, 260], 0.16, false);  // ... and darker ones
+            clouds(x, rng(9), [14], 0.03, true);              // (a trace of unevenness across the board, no more)
+            smears(x, rnd, 10, 'rgba(255,255,255,0.014)', 1);
+            scratches(x, rnd, 60, '#e6e8ec', 0.07);
+            specks(x, rnd, 520, '#eef0f3', 1.0, 0.3);
+            specks(x, rng(31), 30, '#eef0f3', 2.2, 0.2);
+            clouds(x, rng(41), [480, 640], 0.085, true);      // coarse grain: clumps two or three pixels wide
+            sand(x, rng(612), 0.42, 0.11);                    // the grain of the board itself
+            vignette(x, 0.66);
             // the worn edge of the frame
-            x.strokeStyle = 'rgba(255,255,255,0.05)'; x.lineWidth = 1.5;
+            x.strokeStyle = 'rgba(255,255,255,0.04)'; x.lineWidth = 1.5;
             x.strokeRect(14.5, 14.5, W - 29, H - 29);
-            return { canvas: c, grain: grainTile(404, 220, 0.2, [240, 244, 250]) };
+            return { canvas: c, grain: grainTile(404, 220, 0.22, [240, 244, 250]) };
         },
         lab: function () {
             var c = canvas(W, H), x = c.getContext('2d'), rnd = rng(8842);
