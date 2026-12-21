@@ -3961,6 +3961,9 @@
     function seek(t) {
         t = clamp(+t || 0, 0, DUR);
         lastSeek = t;
+        // 🧱 This scene's surface, or the video's when the scene has none. Before the frame is measured, so type
+        // and cards use that surface. Thumbs (pages/thumbs.html) and the video render both come through __seek.
+        if (window.XVSurface && window.XVSurface.sync) window.XVSurface.sync(slides, t);
         // A 3D look: the surface is flat while this frame measures the slides
         // (fits, underlines); XVBoard.place lays it into the world at the end.
         if (BOARD && XVBoard.unplace) XVBoard.unplace();
