@@ -15471,6 +15471,16 @@ def _xv_demo_state(p) -> dict:
             "chrome": bool(_xd.find_browser()), "places": list(_XV_DEMO_PLACES)}
 
 
+def _xv_known_pages(p) -> list:
+    """The posts on X whose address the video already holds, for a demo plan (never an error)."""
+    try:
+        import explainer_postshots as _xps
+        return _xps.known_pages(p)
+    except Exception as e:  # noqa: BLE001 - the plan is still made, from the notes alone
+        logger.warning("🤖 Demo plan: the video's posts were not listed (%s)", str(e)[:120])
+        return []
+
+
 @app.route("/api/explainer/<pid>/demo", methods=["POST"])
 def explainer_demo(pid):
     """The Demo tab: plan the browser steps with Claude, record them in the demo
@@ -15501,7 +15511,8 @@ def explainer_demo(pid):
                      "note": notes.get(s["id"], "")} for s in slides]
             plan = _xd.plan_steps(client, title=p.data.get("title") or p.dir.name, slides=rows,
                                   notes=(data.get("notes") or "").strip()[:4000],
-                                  start_url=(data.get("start_url") or "").strip())
+                                  start_url=(data.get("start_url") or "").strip(),
+                                  pages=_xv_known_pages(p))
             plan["notes"] = (data.get("notes") or "").strip()[:4000]
             _xd.save_plan(p.dir, plan)
             logger.info("🤖 Demo plan: %d steps over %d slides ($%.3f)", len(plan["steps"]), len(slides),

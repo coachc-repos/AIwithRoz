@@ -971,19 +971,38 @@ For each slide below, in order, write the browser steps that SHOW what its narra
 
 start_url: where the demo starts (the producer's start page when given). allowed_sites: the domains the demo needs, sign-in domains included, without "https://".
 
-NO WEB SEARCH. Never use a search engine (Google, Bing, DuckDuckGo and the like) and never show a page of search results: viewers must see the source page itself, a results page is different every day, and search engines stop an automated browser. Reach every page from the start page by its own links, or open it by an address that the producer's notes or a slide's production note gives ("Open https://..."). When a slide needs a page whose address you were not given and that cannot be reached that way, write NO steps for that slide and name it in `missing`: slide = its id, need = the page you would need (its site and title, in a few words), so the producer can give its address. `missing` is an empty list when every slide has its page.
+NO WEB SEARCH. Never use a search engine (Google, Bing, DuckDuckGo and the like) and never show a page of search results: viewers must see the source page itself, a results page is different every day, and search engines stop an automated browser. Reach every page from the start page by its own links, or open it by an address that the producer's notes or a slide's production note gives ("Open https://..."). The request may list PAGES WHOSE ADDRESS IS KNOWN: these are given addresses too. When a slide's narration is about one of those posts (match the person and the post's words), its first step is "Open <that address>" and the next step highlights the words the narration quotes; add the address's domain to allowed_sites. Never name such a slide in `missing`, and never ask for a post's address that is in that list. When a slide needs a page whose address you were not given and that cannot be reached that way, write NO steps for that slide and name it in `missing`: slide = its id, need = the page you would need (its site and title, in a few words), so the producer can give its address. `missing` is an empty list when every slide has its page.
 
 Text the agent types is shown on camera: write short, realistic demo text into the steps, and never personal data the producer did not give."""
 
 
-def plan_steps(client, *, title: str, slides: list, notes: str = "", start_url: str = "") -> dict:
-    """Ask Claude for the steps. `slides`: [{id, spoken, note}] in order."""
+def pages_block(pages: list) -> str:
+    """The addresses the app already holds (the posts on X of the script), as a block of the plan request."""
+    rows = []
+    for g in pages or []:
+        url = str(g.get("url") or "").strip()
+        if not url.startswith("https://"):
+            continue
+        said = {"reply": "the post that was answered", "quote": "the post that was quoted"}.get(g.get("how"), "")
+        rows.append(f'- {url} | {g.get("who") or "a post"}' + (f' ({said})' if said else "")
+                    + (f' | the post reads: "{g["text"]}"' if g.get("text") else "")
+                    + (f' | the narration near it: "{g["note"]}"' if g.get("note") else ""))
+    if not rows:
+        return ""
+    return ("PAGES WHOSE ADDRESS IS KNOWN (posts on X that this video links; each is the post's own page):\n"
+            + "\n".join(rows) + "\n")
+
+
+def plan_steps(client, *, title: str, slides: list, notes: str = "", start_url: str = "", pages: Optional[list] = None) -> dict:
+    """Ask Claude for the steps. `slides`: [{id, spoken, note}] in order. `pages`: addresses the app holds
+    already ([{url, who, text, how, note}], see explainer_postshots.known_pages)."""
     rows = []
     for s in slides:
         rows.append(f'<slide id="{s["id"]}">\n' + (f'Production note: {s.get("note")}\n' if s.get("note") else "")
                     + f'Narration: {s.get("spoken") or ""}\n</slide>')
     user = (f"VIDEO: {title}\n" + (f"START PAGE: {start_url}\n" if start_url else "")
             + (f"WHAT THE PRODUCER WANTS SHOWN:\n{notes}\n" if notes.strip() else "")
+            + pages_block(pages)
             + "\nSLIDES IN THE DEMO:\n" + "\n".join(rows))
     msg = _create(client, dict(model=DEMO_MODEL, max_tokens=16000, system=PLAN_PROMPT,
                                messages=[{"role": "user", "content": user}],
