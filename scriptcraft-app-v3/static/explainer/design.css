@@ -471,3 +471,102 @@ html.board-light .style-board > .chalk, html.board-light .style-board > .chalk-r
 html.board-light .style-board > svg.chalk-ink path, html.board-light .style-board > .chalk-ring svg.chalk-ink path { stroke: #141b2b; }
 html.board-light .style-board.on-photo > .chalk, html.board-light .style-board.on-photo > .chalk-ring { color: #f4f5f7; }
 html.board-light .style-board.on-photo > svg.chalk-ink path, html.board-light .style-board.on-photo > .chalk-ring svg.chalk-ink path { stroke: #f4f5f7; }
+
+
+/* ==========================================================================
+   🧱 2D surfaces (surface.js makes the textures; explainer_video.SURFACES). The slides and the 2D scenes of a
+   video sit on one worn surface, with its own type and three colours, texture over everything and no floating
+   panels (user, 2026-12-20: "the 2D looks too much like a slide and not a scene ... more grit, texture, style").
+   ========================================================================== */
+html.surf .scene { background: var(--surf-img) center / 1920px 1080px no-repeat; }
+html.surf .scene > svg.fill > rect[width="1920"][height="1080"]:first-child { fill: transparent; }
+html.surf section.slide.style-board::before { background: var(--surf-img) center / 1920px 1080px no-repeat; }
+html.surf .kind-scene.style-cartoon .scene { background: var(--surf-img) center / 1920px 1080px no-repeat; }
+/* the grit lies over the pictures and the type too */
+html.surf #stage::after { content: ""; position: absolute; inset: 0; z-index: 935; pointer-events: none; background: var(--surf-grain); opacity: 0.55; mix-blend-mode: overlay; }
+html.surf .card, html.surf .chip, html.surf .badge { box-shadow: none; }
+
+/* ---- Slate: a charcoal blackboard. Cream type in condensed capitals, one pale teal, brick-red label blocks,
+   thin ochre rules. */
+html.surf-slate { --bg: #1d1d1c; --panel: rgba(0, 0, 0, 0.2); --panel-2: rgba(255, 255, 255, 0.05); --line: rgba(201, 162, 74, 0.6);
+    --text: #efe7d6; --muted: #a8a397; --gold: #c9a24a; --red: #b3282d; --green: #9fd6cf; --blue: #9fd6cf; --amber: #c9a24a;
+    --navy: #232322; --navy-2: #2b2b29; --sky-3: #353531; --surf-ink: #9fd6cf; }
+html.surf-slate body { font-family: "Avenir Next Condensed", "DIN Condensed", "Oswald", "League Gothic", "Arial Narrow", Inter, sans-serif; }
+html.surf-slate .h1, html.surf-slate .h2, html.surf-slate .h3, html.surf-slate .huge, html.surf-slate .stat, html.surf-slate .kicker,
+html.surf-slate .chip, html.surf-slate .badge, html.surf-slate blockquote { font-family: "DIN Condensed", "Oswald", "League Gothic", "Avenir Next Condensed", "Arial Narrow", sans-serif;
+    text-transform: uppercase; letter-spacing: 0.012em; font-weight: 700; }
+html.surf-slate .h1 { font-size: 132px; line-height: 0.98; }
+html.surf-slate .h2 { font-size: 92px; line-height: 1; }
+html.surf-slate .h3 { font-size: 62px; line-height: 1.04; }
+html.surf-slate .huge { font-size: 270px; letter-spacing: 0; color: var(--text); }
+html.surf-slate .lead, html.surf-slate .muted, html.surf-slate figcaption { font-family: Georgia, "Iowan Old Style", "Times New Roman", serif; font-style: italic; font-weight: 400; color: var(--muted); }
+html.surf-slate .kicker { display: inline-block; align-self: flex-start; padding: 9px 18px 2px; background: var(--red); color: var(--text); font-size: 40px; letter-spacing: 0.03em; line-height: 1.1; }
+html.surf-slate .card { background: var(--panel); border: 0; border-top: 2px solid var(--line); border-bottom: 2px solid var(--line); border-radius: 0; }
+html.surf-slate .card.gold-edge, html.surf-slate .card.red-edge, html.surf-slate .card.green-edge, html.surf-slate .card.blue-edge { border-left: 0; border-right: 0; }
+html.surf-slate .chip, html.surf-slate .badge { border: 1.5px solid var(--line); border-radius: 0; background: transparent; color: var(--text); font-size: 32px; padding: 8px 18px 2px; }
+html.surf-slate em, html.surf-slate .accent { color: var(--surf-ink); font-style: normal; }
+html.surf-slate .scene > svg, html.surf-slate .scene .sc, html.surf-slate .scene [data-ico] { filter: grayscale(0.82) sepia(0.12) contrast(1.05) brightness(1.04); }
+/* a photo is printed: black and white with the surface's tint, behind a dot screen */
+html.surf-slate .photo-fill > img, html.surf-slate .pic-fill > img { filter: grayscale(1) contrast(1.18) brightness(0.92) sepia(0.4) hue-rotate(118deg) saturate(1.25); }
+html.surf-slate .photo-spot.has-photo::before, html.surf-slate .pic-spot.has-pic::before { content: ""; position: absolute; inset: 0; z-index: 2; pointer-events: none;
+    background: radial-gradient(circle at 50% 50%, rgba(0, 0, 0, 0.5) 0 1.1px, transparent 1.35px) 0 0 / 5px 5px; }
+html.surf-slate .toon-img, html.surf-slate .toon-vid { filter: saturate(0.5) contrast(1.06) brightness(0.96); }
+html.surf-slate .quote-split .qs-quote { background: none; box-shadow: none; border-left: 3px solid var(--gold); border-radius: 0; }
+html.surf-slate .quote-split blockquote { font-size: 80px; line-height: 1.24; }
+html.surf-slate .quote-split blockquote.long { font-size: 60px; line-height: 1.26; }
+html.surf-slate .g-plate { border-radius: 0; background: rgba(0, 0, 0, 0.22); border: 0; border-left: 5px solid var(--red); box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none;
+    font-family: "DIN Condensed", "Oswald", "League Gothic", "Avenir Next Condensed", sans-serif; text-transform: uppercase; letter-spacing: 0.02em; color: var(--text); padding: 20px 26px 12px; }
+html.surf-slate .g-plate::before, html.surf-slate .g-plate::after { display: none; }
+html.surf-slate .quote-split figcaption { font-size: 34px; }
+html.surf-slate .style-board .cut { background: #2f2f2c; border-radius: 0; }
+html.surf-slate .style-board .cut.logo-tile { background: #111110; border-radius: 0; }
+
+/* ---- Dark lab: green-black with a fine weave. Serif headlines, one mint green, thin outlined panels, numbered
+   white labels. */
+html.surf-lab { --bg: #0b1110; --panel: rgba(120, 220, 180, 0.05); --panel-2: rgba(120, 220, 180, 0.08); --line: rgba(96, 214, 170, 0.5);
+    --text: #eef3ef; --muted: #9db0a8; --gold: #5fe0aa; --red: #ff8a6b; --green: #5fe0aa; --blue: #7fd8e6; --amber: #d9e27a;
+    --navy: #0e1614; --navy-2: #13201c; --sky-3: #1b2c27; --surf-ink: #5fe0aa; }
+html.surf-lab .h1, html.surf-lab .h2, html.surf-lab .h3, html.surf-lab blockquote { font-family: "Iowan Old Style", "Charter", Georgia, "Times New Roman", serif; font-weight: 500; letter-spacing: -0.012em; }
+html.surf-lab .huge, html.surf-lab .stat { font-family: "Iowan Old Style", "Charter", Georgia, serif; font-weight: 500; letter-spacing: -0.02em; color: var(--green); text-shadow: 0 0 34px rgba(95, 224, 170, 0.35); }
+html.surf-lab .lead, html.surf-lab .muted, html.surf-lab figcaption { font-family: "Iowan Old Style", "Charter", Georgia, serif; font-style: italic; color: var(--muted); }
+html.surf-lab .kicker { display: inline-block; align-self: flex-start; padding: 5px 14px 4px; background: #eef3ef; color: #0e1614; font-family: "Iowan Old Style", "Charter", Georgia, serif; font-size: 30px; font-weight: 500;
+    letter-spacing: 0; text-transform: none; border-radius: 2px; box-shadow: -34px 0 0 -6px var(--green); margin-left: 34px; }
+html.surf-lab .card { background: var(--panel); border: 1.5px solid var(--line); border-radius: 6px; box-shadow: 0 0 40px rgba(95, 224, 170, 0.07) inset; }
+html.surf-lab .chip, html.surf-lab .badge { border: 1.5px solid var(--line); border-radius: 3px; background: transparent; color: var(--green); text-transform: uppercase; letter-spacing: 0.12em; font-size: 24px; }
+html.surf-lab em, html.surf-lab .accent { color: var(--green); font-style: normal; }
+html.surf-lab .scene > svg, html.surf-lab .scene .sc, html.surf-lab .scene [data-ico] { filter: grayscale(0.7) sepia(0.5) hue-rotate(95deg) saturate(1.5) brightness(1.02); }
+html.surf-lab .photo-fill > img, html.surf-lab .pic-fill > img { filter: grayscale(1) contrast(1.1) sepia(0.5) hue-rotate(95deg) saturate(1.3) brightness(0.9); }
+html.surf-lab .photo-spot.has-photo::before, html.surf-lab .pic-spot.has-pic::before { content: ""; position: absolute; inset: 0; z-index: 2; pointer-events: none;
+    background: radial-gradient(circle at 50% 50%, rgba(0, 0, 0, 0.45) 0 1px, transparent 1.25px) 0 0 / 4px 4px; }
+html.surf-lab .toon-img, html.surf-lab .toon-vid { filter: saturate(0.55) contrast(1.05) brightness(0.95); }
+html.surf-lab .quote-split .qs-quote { background: none; box-shadow: none; border-left: 2px solid var(--line); border-radius: 0; }
+html.surf-lab .g-plate { border-radius: 4px; background: rgba(95, 224, 170, 0.06); border: 1.5px solid var(--line); box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; color: var(--text); }
+html.surf-lab .style-board .cut { background: #13201c; border: 1.5px solid var(--line); border-radius: 0; }
+
+/* ---- Old paper: a dark cork pin board with aged paper on it. Ink-dark type on the paper, typewriter labels,
+   masking tape. */
+html.surf-paper { --bg: #2a211b; --panel: #e4d6b8; --panel-2: #d9c9a6; --line: #8b7350; --text: #f1e6cf; --muted: #c9b792; --gold: #d8a437; --red: #a8332a;
+    --green: #5e7f6a; --blue: #4f6d8a; --amber: #c98a2b; --navy: #3a2e25; --navy-2: #46382d; --sky-3: #524335; --surf-ink: #d8a437; --paper-ink: #2a2118; }
+html.surf-paper .h1, html.surf-paper .h2, html.surf-paper .huge { font-family: "DIN Condensed", "Oswald", "League Gothic", "Avenir Next Condensed", sans-serif; text-transform: uppercase; letter-spacing: 0.01em; }
+html.surf-paper .kicker, html.surf-paper .chip, html.surf-paper .badge, html.surf-paper .lead, html.surf-paper figcaption { font-family: "American Typewriter", "Courier Prime", "Courier New", monospace; }
+html.surf-paper .kicker { letter-spacing: 0.08em; color: var(--gold); }
+html.surf-paper .card, html.surf-paper .g-plate, html.surf-paper .style-board .cut:not(.photo):not(.footage):not(.logo-tile) { color: var(--paper-ink);
+    background: radial-gradient(ellipse at 18% 12%, rgba(120, 84, 40, 0.22), transparent 42%), radial-gradient(ellipse at 86% 92%, rgba(96, 64, 30, 0.26), transparent 46%),
+        radial-gradient(ellipse at 70% 20%, rgba(255, 250, 235, 0.35), transparent 50%), #e2d3b3;
+    border: 0; border-radius: 1px; box-shadow: 0 10px 22px rgba(0, 0, 0, 0.45), 0 1px 0 rgba(255, 255, 255, 0.4) inset; backdrop-filter: none; -webkit-backdrop-filter: none; }
+html.surf-paper .card .h1, html.surf-paper .card .h2, html.surf-paper .card .h3, html.surf-paper .card .huge, html.surf-paper .card .stat, html.surf-paper .cut .h3, html.surf-paper .cut .huge { color: var(--paper-ink); }
+html.surf-paper .card .lead, html.surf-paper .card .muted, html.surf-paper .cut .lead, html.surf-paper .cut .muted { color: #6a563c; }
+html.surf-paper .card .kicker, html.surf-paper .cut .kicker { color: var(--red); }
+html.surf-paper .card::before { content: ""; position: absolute; left: 50%; top: -18px; width: 150px; height: 40px; margin-left: -75px; transform: rotate(-2deg); background: rgba(226, 214, 180, 0.72);
+    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.25); }
+html.surf-paper .card { position: relative; }
+html.surf-paper .chip, html.surf-paper .badge { border: 0; border-radius: 0; background: #e2d3b3; color: var(--paper-ink); box-shadow: 0 4px 8px rgba(0, 0, 0, 0.4); }
+html.surf-paper em, html.surf-paper .accent { color: var(--gold); font-style: normal; }
+html.surf-paper .card em, html.surf-paper .cut em { color: var(--red); }
+html.surf-paper .scene > svg, html.surf-paper .scene .sc, html.surf-paper .scene [data-ico] { filter: sepia(0.55) saturate(0.7) contrast(1.02); }
+html.surf-paper .photo-fill > img, html.surf-paper .pic-fill > img { filter: grayscale(1) sepia(0.6) contrast(1.1) brightness(0.96); }
+html.surf-paper .toon-img, html.surf-paper .toon-vid { filter: sepia(0.35) saturate(0.75) contrast(1.04); }
+html.surf-paper .quote-split .qs-quote { color: var(--paper-ink); background: #e2d3b3; border-radius: 1px; box-shadow: 0 12px 26px rgba(0, 0, 0, 0.5); }
+html.surf-paper .quote-split blockquote, html.surf-paper .quote-split blockquote::before, html.surf-paper .quote-split blockquote::after { color: var(--paper-ink); font-family: "American Typewriter", Georgia, serif; font-weight: 600; }
+html.surf-paper .quote-split blockquote em { color: var(--red); }
+html.surf-paper .quote-split figcaption { color: #6a563c; }

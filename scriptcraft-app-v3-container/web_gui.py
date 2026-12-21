@@ -13575,6 +13575,7 @@ def _xv_state(p) -> dict:
         "sfx": d.get("sfx", True) is not False,
         "fx_sfx": bool(d.get("fx_sfx")),          # 🔉 transition sounds (an option, off unless turned on)
         "glass": _xv.glass_on(d),
+        "surface": _xv.surface_key(d),          # 🧱 the 2D surface of the slides and 2D scenes
         "hud_label": _xv.hud_label_on(d),
         "punch_lines": not bool(d.get("punch_lines_off")),
         "host_punch": d.get("host_punch", True) is not False,
@@ -17647,6 +17648,15 @@ def explainer_transitions(pid):
         p.save()
         logger.info(f"Explainer {pid}: section label on top {'on' if p.data['hud_label'] else 'off'}")
         if not any(k in data for k in ("mode", "from", "fx", "dur", "sfx", "glass", "punch_lines")):
+            return jsonify({"success": True, **_xv_state(p)})
+    if "surface" in data:     # 🧱 the surface the slides and 2D scenes sit on (navy, slate, lab, paper): no rebuild
+        if str(data.get("surface") or "") not in _xv.SURFACES:
+            return jsonify({"success": False, "error": "Unknown surface."}), 400
+        with p.lock:
+            p.data["surface"] = str(data["surface"])
+        p.save()
+        logger.info(f"🧱 Explainer {pid}: 2D surface {p.data['surface']}")
+        if not any(k in data for k in ("mode", "from", "fx", "dur", "sfx", "glass", "punch_lines", "comprehension", "host_punch")):
             return jsonify({"success": True, **_xv_state(p)})
     if "glass" in data:       # 🪟 glass panels on slides and 2D scenes
         with p.lock:

@@ -4946,6 +4946,18 @@ def set_slide_grain(project: "Project", ids: list, level: str) -> dict:
     return cur
 
 
+# 🧱 2D surfaces (user, 2026-12-20: "the 2D looks too much like a slide and not a scene ... more grit, texture,
+# and style"): the slides and 2D scenes of a video sit on one textured surface with its own type and colours
+# (static/explainer/surface.js makes the textures; design.css html.surf-<name> is the look). Navy = as before.
+SURFACES = ("navy", "slate", "lab", "paper")
+SURFACE_DEFAULT = "navy"
+
+
+def surface_key(data: Optional[dict]) -> str:
+    got = str((data or {}).get("surface") or "")
+    return got if got in SURFACES else SURFACE_DEFAULT
+
+
 def glass_on(data: Optional[dict]) -> bool:
     """🪟 Glass panels (user, 2026-12-10: "a more semi transparent (glassy) look to graphics on slides and
     even 2D scenes"): cards, chips and labels let what is behind them show through, frosted. On unless the
@@ -11139,6 +11151,8 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
     grainjs = (ASSET_DIR / "grain.js").read_text(encoding="utf-8") if compiled.get("grain") else ""
     fxjs = (ASSET_DIR / "transitions.js").read_text(encoding="utf-8")
     boardjs = (ASSET_DIR / "board.js").read_text(encoding="utf-8")
+    surface = compiled.get("surface") or "navy"
+    surfacejs = (ASSET_DIR / "surface.js").read_text(encoding="utf-8") if surface != "navy" else ""
     # ✂️ An article shown as excerpt strips, or a post on black (excerpts.js), on a page that has one.
     excerptjs = (ASSET_DIR / "excerpts.js").read_text(encoding="utf-8") if any(a.get("style") for a in articles or []) else ""
     host_on = bool(host) and compiled.get("host_on")
@@ -11329,7 +11343,9 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
                       "broll": [{"slide": r["slide"], "t0": r["t0"], "t1": r["t1"], "seconds": r["seconds"],
                                  "src": (broll_src or {}).get(r["slide"]) or ""} for r in compiled.get("broll") or []],
                       # 🪟 glass panels: cards, chips and labels are see-through and frosted (off: solid, as before)
-                      "glass": compiled.get("glass", True) is not False,
+                      "glass": compiled.get("glass", True) is not False and (compiled.get("surface") or "navy") == "navy",
+                      # 🧱 the 2D surface the slides and 2D scenes sit on (surface.js; navy = none)
+                      "surface": compiled.get("surface") or "navy",
                       # the section label, top left (off: the page never shows it)
                       "hud_label": compiled.get("hud_label", True) is not False,
                       # (the channel card on the subscribe slide shows the channel's photo; the runtime lays it in)
@@ -11371,6 +11387,7 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
     cls = (f"mode-{mode}" + (" host-on" if host_on else "") + (" under-on" if compiled.get("broll") or (toon_under and toon_clips) else "")
            + (" film-board" if look != "waves" else "")
            + (" board-light" if edit_cfg.get("paper") == "light" else "")
+           + (f" surf surf-{surface}" if surface != "navy" else "")
            + (f" film-skin look-{look}" if skin else "") + (f" film-stage look-{look}" if stage else ""))
     drawjs = boardjs
     slides_html = compiled["html"]
@@ -11420,6 +11437,7 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
             + (f"<script>{grainjs}</script>" if grainjs else "")
             + (f"<script>{excerptjs}</script>" if excerptjs else "")
             + (f"<script>{editjs}</script>" if editjs else "")
+            + (f"<script>{surfacejs}</script>" if surfacejs else "")
             + f"<script>{fxjs}</script><script>{js}</script></body></html>")
 
 
@@ -12167,7 +12185,7 @@ UNDO_NAMES = {"scenes3d": "3D scenes", "scenes3d_pick": "scene type", "scenes3d_
               "slide_grain": "film grain", "slide_sfx_off": "click sounds", "fx_sfx": "transition sounds", "broll": "b-roll background",
               "broll_on": "b-roll backgrounds", "broll_prompts": "b-roll shot",
               "emphasis": "emphasis", "credibility": "credibility line", "comprehension": "comprehension",
-              "bookends": "intro and end", "end_card": "end card", "film_look": "look", "cartoon_all": "cartoon for the whole video",
+              "bookends": "intro and end", "end_card": "end card", "film_look": "look", "surface": "2D surface", "cartoon_all": "cartoon for the whole video",
               "cartoon_cast": "cartoon cast", "cartoon_draw": "drawn cartoon", "toon_takes": "cartoon drawings", "visual_style": "style",
               "transition_mode": "transitions", "span": "test span", "subscribe_off": "subscribe slide",
               "sfx": "click sounds", "notes": "notes", "answers": "answers",
@@ -12594,7 +12612,7 @@ class Project:
                           include_intro_on(self.data.get("include_intro")),
                           include_disclosure_on(self.data.get("include_disclosure")),
                           inserts_of(self.data), spot_key, subscribe_out(self),
-                          self.data.get("credibility") or {}, chan_books, glass_on(self.data), hud_label_on(self.data),
+                          self.data.get("credibility") or {}, chan_books, glass_on(self.data), surface_key(self.data), hud_label_on(self.data),
                           __import__("explainer_broll").cache_key(self.data), __import__("explainer_postshots").stamp(self), "no-chapter-labels-2", "scene-box-1", "toon-sides-1", "toon-talk-1", "edit-board-1", "toon-insert-1", _fxsound.on(self.data)],
                          sort_keys=True, default=str)
         with self.lock:
@@ -12668,6 +12686,7 @@ class Project:
         # Slides with their click sounds off: [{id, t0, t1}] (the page leaves those moments out of its list,
         # so the preview and every render are silent there).
         out["glass"] = glass_on(self.data)
+        out["surface"] = surface_key(self.data)
         out["hud_label"] = hud_label_on(self.data)
         # 🎥 B-roll backgrounds: [{slide, t0, t1, file, seconds}] for the flat slides that have one (a slide
         # with a clip or an article on it keeps its frame for that).

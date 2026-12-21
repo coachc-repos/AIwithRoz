@@ -771,7 +771,10 @@
         var cin = cinemaAt(t);
         ctx.fillStyle = '#090c12';
         ctx.fillRect(0, 0, 1920, 1080);
-        for (var r = 0; r < ROWS.length; r++) {
+        // 🧱 a 2D surface (surface.js): its texture is the background, in place of the navy face and its waves
+        var SURF = window.XVSurface && window.XVSurface.canvas;
+        if (SURF) ctx.drawImage(SURF, 0, 0, 1920, 1080);
+        for (var r = 0; !SURF && r < ROWS.length; r++) {
             var row = ROWS[r];
             ctx.fillStyle = 'rgba(' + row.color + ',' + row.alpha.toFixed(3) + ')';
             var off = ((t * row.drift) % row.gap + row.gap) % row.gap;

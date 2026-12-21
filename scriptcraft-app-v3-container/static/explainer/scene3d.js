@@ -8208,6 +8208,13 @@
         // below puts them, the slide's surface and the readout back as they are now)
         var pic = back ? backdropPicture(ctx.canvas, back) : null;
         paintStageAt(ctx, t, still);
+        // 🧱 a 2D surface (surface.js): a flat slide sits on the surface, not on the faded world or the plain face
+        var surf = window.XVSurface && window.XVSurface.canvas;
+        if (surf && !(dioramas.length && sceneState(t)) && window.__xvBackdropFor && window.__xvBackdropFor(t)) {
+            ctx.drawImage(surf, 0, 0, 1920, 1080);
+            window.__review.backdrop = 'surface';
+            return;
+        }
         if (!pic) return;
         ctx.drawImage(pic, 0, 0, 1920, 1080);
         window.__review.backdrop = back.id;
