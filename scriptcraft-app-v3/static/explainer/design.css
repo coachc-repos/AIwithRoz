@@ -596,14 +596,8 @@ html.surf i.pin-paper { background-color: #e9eaec; background-repeat: no-repeat;
 html.surf i.pin-tape { z-index: 3; background: rgba(236, 238, 242, 0.7); box-shadow: 0 2px 5px rgba(0, 0, 0, 0.3); }
 html.surf svg.pin-ink { filter: invert(1) grayscale(1) contrast(1.35) brightness(0.92); mix-blend-mode: multiply; }
 html.surf svg.pin-ink text { font-family: "American Typewriter", "Courier Prime", "Courier New", monospace; }
-/* ... and on Slate the cards and plates are paper notes too (the board is the slate; what is ON it is paper) */
-html.surf-slate .card, html.surf-slate .g-plate { color: #17191e; border: 0; border-radius: 1px; backdrop-filter: none; -webkit-backdrop-filter: none;
-    background: radial-gradient(ellipse at 18% 12%, rgba(60, 66, 78, 0.16), transparent 42%), radial-gradient(ellipse at 86% 92%, rgba(40, 46, 58, 0.2), transparent 46%),
-        radial-gradient(ellipse at 70% 20%, rgba(255, 255, 255, 0.5), transparent 50%), #e9eaec;
-    box-shadow: 0 10px 22px rgba(0, 0, 0, 0.5), 0 1px 0 rgba(255, 255, 255, 0.4) inset; }
-html.surf-slate .card .h1, html.surf-slate .card .h2, html.surf-slate .card .h3, html.surf-slate .card .huge, html.surf-slate .card .stat { color: #17191e; }
-html.surf-slate .card .lead, html.surf-slate .card .muted { color: #4d5462; }
-html.surf-slate .card em { color: #d62828; }
+/* Archive slate keeps dark ruled panels (as its reference episode does): white paper there put the slide's light
+   words on a white ground (user, 2026-12-20: "you can't see the typography on this slide as well???"). */
 
 /* 🎉 A lively subscribe slide (explainer_video.liven_subscribe): a big button, a big like, sparks across the frame. */
 section:has(> .sub-live-fx) .yt-sub { height: 150px; padding: 0 84px; border-radius: 75px; font-size: 72px; box-shadow: 0 18px 50px rgba(255, 0, 51, 0.5), 0 0 0 10px rgba(255, 0, 51, 0.16); }
@@ -806,3 +800,16 @@ html.surf-film .style-board .cut.note.gold { background: #f0f0f0; color: #141414
 html.surf-slate .card:empty, html.surf-paper .card:empty, html.surf-grunge .card:empty { background: rgba(0, 0, 0, 0.34); color: var(--text); border: 0; border-top: 2px solid var(--line);
     border-bottom: 2px solid var(--line); border-radius: 0; box-shadow: none; transform: none; }
 html.surf-paper .card:empty::before { display: none; }
+
+/* Paper notes (Scrapbook, Grunge collage): everything written ON the white paper is dark ink, whatever colour the
+   slide gave it for a dark ground; the accent words are red. */
+html.surf-paper .card:not(:empty) *, html.surf-paper .g-plate, html.surf-paper .g-plate *, html.surf-grunge .card:not(:empty) *, html.surf-grunge .g-plate, html.surf-grunge .g-plate *,
+html.surf-paper .quote-split .qs-quote *, html.surf-grunge .quote-split .qs-quote * { color: #17191e !important; }
+html.surf-paper .card:not(:empty) em, html.surf-paper .card:not(:empty) .gold, html.surf-paper .card:not(:empty) .accent, html.surf-paper .g-plate em, html.surf-paper .g-plate .gold, html.surf-paper .g-plate .accent,
+html.surf-paper .quote-split .qs-quote em { color: #d62828 !important; }
+html.surf-paper .card:not(:empty) .kicker, html.surf-grunge .card:not(:empty) .kicker { color: #ffffff !important; }
+html.surf-grunge .card:not(:empty) .kicker { color: #0c0a12 !important; }
+/* the same guard on the light looks: words given a light colour for a dark ground are dark here */
+html.surf-dotgrid .white, html.surf-mint .white, html.surf-dotgrid .card *, html.surf-mint .card *, html.surf-dotgrid .g-plate *, html.surf-mint .g-plate * { color: var(--text); }
+html.surf-dotgrid .card em, html.surf-dotgrid .card .gold, html.surf-dotgrid .g-plate .gold { color: var(--red); }
+html.surf-mint .card em, html.surf-mint .card .gold, html.surf-mint .g-plate .gold { color: var(--green); }
