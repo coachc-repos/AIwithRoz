@@ -67,8 +67,18 @@ class P(ts.FakeProject):
 
 
 def check_spec_and_prompts() -> None:
-    scene = s3d.SCHEMA["properties"]["scenes"]["items"]
-    assert "world" in scene["required"]
+    scene = s3d.SCHEMA_WORLD["properties"]["scenes"]["items"]
+    assert "world" in scene["required"] and s3d.schema_for(s3d.MODEL_WORLD) is s3d.SCHEMA_WORLD
+    # The API refuses a schema whose grammar is too large (user, 2026-12-20: every Model world 3D build failed with
+    # "The compiled grammar is too large" once the world list was in the one schema). Model world has its own,
+    # lighter schema; the other looks keep theirs, with no world list. Both sizes were accepted by the API on
+    # 2026-12-20 and must not grow: take a field out before adding one.
+    base = s3d.SCHEMA["properties"]["scenes"]["items"]
+    assert "world" not in base["properties"] and s3d.schema_for("tilt") is s3d.SCHEMA
+    assert s3d.schema_fields(s3d.SCHEMA) <= 61 and s3d.schema_fields(s3d.SCHEMA_WORLD) <= 59, s3d.SCHEMA_FIELDS
+    assert s3d.SCHEMA_WORLD["properties"]["props"]["items"] == {"type": "string"}
+    assert "leave_how" not in scene["properties"]["objects"]["items"]["properties"]
+    assert [p["kind"] + ":" + p["text"] for p in s3d.clean_props(["laptop: Grok", "Rocket", "person", "nope"])] == ["laptop:Grok", "rocket:"]
     item = scene["properties"]["world"]["items"]
     assert item["properties"]["fx"]["enum"] == list(s3d.WORLD_FX) and set(item["required"]) == set(item["properties"])
     got = s3d.clean_world([{"fx": "power_on", "at": "came online", "on": "d c!", "until": "", "color": "#4c8dff"},

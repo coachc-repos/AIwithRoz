@@ -260,4 +260,26 @@ assert '(toon.get("spots") or {})' in _xvs and '"spots": dict(self.data.get("too
 assert ".toon-cap.on {" in (ROOT / "static/explainer/design.css").read_text() and "_xtd.find_spots(" in _gui
 assert "head.parentNode.insertBefore(go, head)" in tpl          # (the request bars: first in the Scenes tab)
 
+# ⭐ the star: a video about one real person (its title names them) shows that person in every drawn shot with people
+# in it, named in the sentence or not (user, 2026-12-20: "the cartoon scene style change is STILL not always showing
+# Elon in the scene"). A drawing made before keeps its name: `said` is only given to a shot with no drawing.
+import explainer_toons as _st, explainer_toondraw as _sd
+assert _st.star_of("Elon on AI This Week: Tesla Robotaxi vs Owning a Car") == "Elon Musk" and _st.star_of("Why Chips Got Cheap") == ""
+_cast = _st.cast("Host: hello.") + [dict(_st.real_person("Elon Musk"), star=True)]
+_shot = {"shot": "wide", "who": "the host, the learner, the kid", "draw": "Cartoon studio. The host points at the blank wall screen; the learner and the kid watch.",
+         "said": "This is our weekly update to keep you caught up."}
+assert [c["name"] for c in _sd.subjects(_shot, _cast)] == ["Elon Musk"]
+assert "Elon Musk is the one this picture is about" in _sd.shot_prompt(_shot, _cast, False)
+assert _sd.subjects({**_shot, "said": ""}, _cast) == [], "a shot that has its drawing keeps it"
+assert _sd.subjects({**_shot, "shot": "close", "who": ""}, _cast) == [], "a close-up of a thing has no person added"
+assert _sd.shot_key(_shot, _cast) != _sd.shot_key({**_shot, "said": ""}, _cast)
+# a real person's mouth never moves on the narrator's words, and there is one of him only (user, 2026-12-20)
+assert not _sd.mouth_ok(_shot, _cast) and _sd.mouth_ok({**_shot, "said": ""}, _st.cast("Host: hello."))
+assert "exactly ONE Elon Musk" in _sd.shot_prompt(_shot, _cast, True) and "exactly ONCE" in _sd.CHECK_RULES
+assert "THE STAR of this video is Elon Musk" in _st.real_block(_cast) and "THE STAR" not in _st.real_block(_st.cast("Host: hello."))
+
+# the lettering of a drawn shot keeps clear of the frame's edges (user, 2026-12-20: "there should be enough padding on the right")
+_rt = (ROOT / "static/explainer/runtime.js").read_text()
+assert "function toonLetteringFit(sec)" in _rt and "toonLetteringFit(sec);" in _rt and "TOON_PAD_X = 160" in _rt and "e.__fitW === w0" in _rt
+
 print("PASS  drawn cartoon: a shot list a scene, a Grok drawing a shot with one cast and one place look, the app's lettering; whole video or parts")

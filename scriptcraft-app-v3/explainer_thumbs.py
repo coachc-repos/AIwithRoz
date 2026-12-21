@@ -107,6 +107,7 @@ def signatures(project, compiled: dict) -> dict:
     s3_ids = {s.get("id") for s in s3 if isinstance(s, dict)} if isinstance(s3, list) else set()
     sections = _sections(compiled.get("html") or "")
     spots, pics, grain = xv.slide_spots_of(d), xv.pictures_of(d), xv.slide_grain_of(d)
+    surfaces = xv.slide_surfaces_of(d)
     free = d.get("free_scenes") or {}
     arts = d.get("articles") or []
     if isinstance(arts, dict):
@@ -123,7 +124,7 @@ def signatures(project, compiled: dict) -> dict:
                 mine.append([c.get("cid") or c.get("id"), c.get("place"), c.get("zoom"), c.get("focus"), c.get("pane"),
                              c.get("stamp"), int(p.stat().st_mtime) if p else 0])
         hosts = [w.get("layout") for w in compiled.get("host_windows") or [] if w["t0"] <= t < w["t1"]]
-        out[sid] = _sig([VERSION, look, meta, sections.get(sid, ""), spots.get(sid), pics.get(sid), grain.get(sid),
+        out[sid] = _sig([VERSION, look, xv.surface_key(d), surfaces.get(sid) or "", meta, sections.get(sid, ""), spots.get(sid), pics.get(sid), grain.get(sid),
                          mine, hosts, s3_all if sid in s3_ids or m.get("plays3d") else "",
                          (free.get(sid) or {}).get("made") if isinstance(free.get(sid), dict) else None,
                          sorted((a.get("id"), a.get("spot") or "") for a in arts

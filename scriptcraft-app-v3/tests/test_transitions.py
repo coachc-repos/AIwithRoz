@@ -68,8 +68,11 @@ def check_rules(xv) -> None:
     steps = [_slide(i, text=f"Step {i + 1}") for i in range(8)]
     ev = xv.plan_slide_transitions(steps, mode="full")
     assert ev[0]["style"] == "" and ev[0]["blocked"] == "first"
-    # Steps rotate pixel, light leak, cube, split, light leak, strobe (2026-12-15: more light leak).
-    assert fired(ev) == [(1, "pixel", "step"), (4, "lightleak", "step"), (7, "cube", "step")]
+    # Steps rotate pixel, light leak, cube, split, light leak, strobe (2026-12-15: more light leak), with the
+    # styles of the 2026-12-20 transition spec dealt in among them (the whip up is the second).
+    assert fired(ev) == [(1, "pixel", "step"), (4, "whipy", "step"), (7, "lightleak", "step")]
+    assert [s for s in xv._STYLE_CYCLE["step"] if s in ("pixel", "lightleak", "cube", "split", "shatter", "whip")] == \
+        ["pixel", "lightleak", "cube", "split", "lightleak", "shatter", "whip"], "the older styles keep their order"
     assert ev[2]["blocked"] == "spacing" and "step" in ev[2]["reasons"]
     assert ev[3]["blocked"] == "spacing"
 

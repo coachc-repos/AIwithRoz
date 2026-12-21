@@ -2887,9 +2887,10 @@ def _():
             was = s["logos"]["acme"]
             r = put_logo(key="acme", name="Acme", recolor="original", upload=("icons8-acme-480.png", png((200, 30, 30, 255))))
             L1 = r["logos"]["acme"]
-            assert r["success"] and L1["source"] == "icons8-acme-480.png" and L1["recolor"] == "original" and L1["aspect"] > 5, L1
+            # (an upload is kept in images/ under the product's own name, so the next video in the folder finds it: 2026-12-20)
+            assert r["success"] and L1["source"] == "Acme.png" and L1["recolor"] == "original" and L1["aspect"] > 5, L1
             assert L1["updated"] > (was.get("updated") or 0) and L1["path"] == "logos/acme.png"
-            assert Image.open(img / "icons8-acme-480.png").convert("RGB").getpixel((300, 50)) == (200, 30, 30)
+            assert Image.open(img / "Acme.png").convert("RGB").getpixel((300, 50)) == (200, 30, 30)
             page1 = c.get(f"/api/explainer/{pid}/preview?title=Talk").get_data(as_text=True)
             assert uris(page1) != uris(page0) and r["outstanding"] == []
             # Same name, same shape, same recolor: only the file's content differs, and the slides still change.

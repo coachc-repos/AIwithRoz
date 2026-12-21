@@ -8,7 +8,7 @@ shutter on the shutter snap, a lens motor on the lens flip, and so on (STYLE_SOU
 
 Every sound works with no file: it is made here, the same every time (like explainer_video.sfx_click). A
 recorded sound replaces the made one when its file is in static/explainer/sfx/ under the kind's name
-(fx-whoosh.wav, fx-shutter.wav ...; 48 kHz, mono, 16 bit, as click.wav is). `fetch` downloads an APPROVED list
+(fx-whoosh.wav, fx-shutter.wav, fx-swish.wav ...; 48 kHz, mono, 16 bit, as click.wav is). `fetch` downloads an APPROVED list
 of open-licence files into that folder, converts them and notes each one in the folder's README. Nothing in
 the app calls `fetch`: it is run by hand, after the user has agreed to the exact files.
 
@@ -49,6 +49,20 @@ KINDS = {
                    "what": "a light airy rise: light leak, film burn, strobe wipe"},
     "fx-bells": {"fx": "bells", "file": "fx-bells.wav", "peak": 0.16, "file_peak": 0.22, "dur": 0.95,
                  "what": "sleigh bells: the Christmas transition"},
+    # 2026-12-20, for the styles of the user's transition spec ("paired SFX on every non-hard transition": a
+    # whoosh, a riser, a zap ...). Still only when the video has transition sounds on.
+    "fx-swish": {"fx": "swish", "file": "fx-swish.wav", "peak": 0.19, "file_peak": 0.24, "dur": 0.30,
+                 "what": "a short sharp swish: the whip pan up and the chevron wipes"},
+    "fx-zap": {"fx": "zap", "file": "fx-zap.wav", "peak": 0.14, "file_peak": 0.20, "dur": 0.18,
+               "what": "a quick digital zap: the data tear and the glitch cut"},
+    "fx-riser": {"fx": "riser", "file": "fx-riser.wav", "peak": 0.17, "file_peak": 0.22, "dur": 0.55,
+                 "what": "air that rises to the cut: the fly-through, the title push, the push-through, the burn flash"},
+    "fx-suck": {"fx": "suck", "file": "fx-suck.wav", "peak": 0.17, "file_peak": 0.22, "dur": 0.40,
+                "what": "a whoosh played backwards, pulled in: the pull-back vanish"},
+    "fx-pop": {"fx": "pop", "file": "fx-pop.wav", "peak": 0.20, "file_peak": 0.24, "dur": 0.32,
+               "what": "a puff of air and a soft pop: the iris wipe"},
+    "fx-air": {"fx": "air", "file": "fx-air.wav", "peak": 0.07, "file_peak": 0.10, "dur": 0.30,
+               "what": "a breath, very quiet: the soft cut and the slow dissolve"},
 }
 STYLE_SOUND = {
     "glitch": "fx-glitch", "pixel": "fx-glitch",
@@ -59,6 +73,13 @@ STYLE_SOUND = {
     "lightspeed": "fx-impact", "slam": "fx-impact",
     "lens": "fx-lens", "shutter": "fx-shutter",
     "xmas": "fx-bells",
+    "whipy": "fx-swish", "chevron": "fx-swish", "chevronl": "fx-swish",
+    "tear": "fx-zap", "glitchcut": "fx-zap",
+    "flythrough": "fx-riser", "titlepush": "fx-riser", "punch": "fx-riser", "flash": "fx-riser",
+    "radial": "fx-impact",
+    "vanish": "fx-suck",
+    "iris": "fx-pop",
+    "softcut": "fx-air", "dissolve": "fx-air",
 }
 
 
@@ -162,6 +183,49 @@ def _made(shape: str, n: int, sr: int) -> list:
                 for hz, a in ((2637.0, 0.5), (3323.0, 0.42), (4186.0, 0.36), (5274.0, 0.26), (6645.0, 0.16)):
                     v += g * a * math.sin(2 * math.pi * hz * (1 + 0.004 * j) * d) * math.exp(-d / (0.05 + 30.0 / hz))
                 v += g * x * 0.35 * math.exp(-d / 0.004)
+        elif shape == "swish":
+            # a thin, bright rush that is over fast: noise through a band that opens high and closes
+            c = 0.05 + 0.5 * math.sin(math.pi * min(1.0, u * 1.15)) ** 2
+            hp = x - hp_prev * 0.85
+            hp_prev = x
+            lp += c * (hp - lp)
+            v = lp * math.sin(math.pi * u) ** 2.2
+        elif shape == "zap":
+            # a square note that falls two octaves in a blink, with a crackle on it
+            f = 3200.0 * (0.14 ** u)
+            ph += 2 * math.pi * f / sr
+            sq = 1.0 if math.sin(ph) > 0 else -1.0
+            v = (sq * 0.5 + x * 0.35 * (1.0 if int(u * 14) % 2 == 0 else 0.3)) * (1 - u) ** 1.3 * min(1.0, t / 0.002)
+        elif shape == "riser":
+            # air and a faint note that both climb and swell, loudest just before the end, then gone
+            c = 0.01 + 0.3 * u * u
+            lp += c * (x - lp)
+            bp += 0.3 * c * (lp - bp)
+            f = 180.0 + 720.0 * u * u
+            ph += 2 * math.pi * f / sr
+            env = (u / 0.86) ** 2.4 if u < 0.86 else max(0.0, 1 - (u - 0.86) / 0.14) ** 1.5
+            v = ((lp - bp) * 1.0 + 0.16 * math.sin(ph)) * env
+        elif shape == "suck":
+            # a whoosh backwards: it grows out of nothing, narrows upward and stops short
+            c = 0.2 - 0.17 * u
+            lp += c * (x - lp)
+            bp += 0.3 * c * (lp - bp) + 0.02 * (lp - bp)
+            env = u ** 2.6 if u < 0.9 else max(0.0, 1 - (u - 0.9) / 0.1)
+            v = (lp - bp) * env
+        elif shape == "pop":
+            # a puff of air, then a soft low pop as the circle fills the frame
+            c = 0.03 + 0.25 * math.sin(math.pi * min(1.0, u * 2.2)) ** 2
+            lp += c * (x - lp)
+            v = lp * 0.7 * math.sin(math.pi * min(1.0, u * 2.2)) ** 1.5
+            d = t - 0.11
+            if d >= 0:
+                f = 95.0 + 150.0 * math.exp(-d / 0.02)
+                ph += 2 * math.pi * f / sr
+                v += math.sin(ph) * math.exp(-d / 0.05) * 1.2
+        elif shape == "air":
+            # a breath: dull noise that comes and goes
+            lp += 0.04 * (x - lp)
+            v = lp * math.sin(math.pi * u) ** 1.5
         else:                                       # shimmer: a few high, soft notes that rise, in air
             v = 0.0
             for j, hz in enumerate((1568.0, 2093.0, 2637.0, 3136.0)):

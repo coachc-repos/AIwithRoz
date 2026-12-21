@@ -491,17 +491,14 @@ PAYOFF_PROMISE_RULE = (
     "(\"So can you believe him?\") or on a concrete stake. A tutorial or how-to may name the result the viewer gets."
 )
 
-# The creator, 2026-12-20: stop the standalone credibility bumper. Every script
-# says the same fact once, inside the story, where the argument uses it.
+# The creator, 2026-12-20: stop the standalone credibility bumper, say the fact once inside the story.
+# 2026-12-21: that sentence landed in unrelated scenes ("the inclusion in the script of 'christian and me' having 40+
+# year is misplaced on a scene that is completely unrelated. That defeats the purpose -- take that out for now on
+# script generation"). No writer adds it now. OPEN ITEM: a natural way to give the hosts' software background
+# (said outright, slipped in as "based on our experience at top software companies ...", or a short intro clip after
+# the hook). The name is kept: every writer already carries this rule.
 CREDIBILITY_IN_BODY_RULE = (
-    "CREDIBILITY IN THE STORY (the creator, 2026-12-20: cut the standalone bumper and weave the line into the script). "
-    "Exactly once, in the story body and never in the FINAL HOOK, write one brief first-person sentence that "
-    "Christian and Roz have 40 plus years combined at top software companies. "
-    "Place that sentence inside the Host paragraph where the experience supports the argument of that moment. "
-    "It is one sentence in the story, not its own opening block, not a welcome, and not repeated later. "
-    "Do not name employers, titles, or dates beyond that sentence, and do not invent a project. "
-    "The hook still opens on the contradiction, still has no credentials line, and still ends on the open question "
-    "or a concrete stake. A non-tutorial hook still has no payoff promise."
+    "NO CREDENTIALS SENTENCE (the creator, 2026-12-21: the sentence that Christian and Roz have many years at top software companies was landing in scenes it had nothing to do with, which defeats its purpose; it is out of script generation until the channel settles how to say it). Do not write any sentence about the hosts' years of experience, their employers, their careers or their place in the AI industry: not in the FINAL HOOK, not in the story body, not in the close. The script tells the story; the hosts' background is not part of it. The hook still opens on the contradiction and still ends on the open question or a concrete stake. A non-tutorial hook still has no payoff promise."
 )
 
 # Spoken phrases the rule bans in a non-tutorial hook or opening. "You'll" and
@@ -663,7 +660,7 @@ def retention_rules_body(teaching: bool = False) -> str:
         "In this pipeline the FINAL HOOK is all that plays before the channel intro. So the contradiction and "
         "the specific example are both inside the FINAL HOOK, in its word slot. The question and the stake are in "
         "the hook too, or in the first two sentences after it. "
-        "The one credibility sentence is not in this hook. It goes in the story body (see CREDIBILITY IN THE STORY). "
+        "There is no sentence about the hosts' experience or employers anywhere in the script (see NO CREDENTIALS SENTENCE). "
         "Name the exact thing, not the category: the hook and every chapter title name a specific product, "
         "event, person, or genre (for example, Roblox \"In this town\" shorts, or OpenAI's December 9 "
         "chat-ending rule), not \"AI slop\" or \"AI tools\".",
@@ -675,8 +672,8 @@ def retention_rules_body(teaching: bool = False) -> str:
         "SCENES: at least one named person or \"you\" scene per 2 minutes (who, where, what they did, what happened "
         "next). Real, sourced people first. A clearly hypothetical person is allowed. "
         "Every key number gets a picture or a comparison. "
-        "The credibility sentence is the one required first-person line. Any other first-person moment from Roz or "
-        "Christian's real work is included only when it is true. If none fits, skip that extra moment. "
+        "A first-person moment from Roz or Christian's real work is included only when it is true and belongs to the "
+        "point of that scene. If none fits, leave it out. It never states their years of experience or their employers. "
         "Never invent a job, a date, or a project. A scene is that concrete action, not a metaphor and not \"imagine\" or \"picture this\".",
         "",
         "RE-HOOK: every 45 to 60 seconds, one interrupt, rotating: a 2 to 4 line second-voice exchange that asks "

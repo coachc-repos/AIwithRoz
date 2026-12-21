@@ -13509,7 +13509,46 @@ def explainer_footage(pid):
     return jsonify({"success": True, **_xv_state(p)})
 
 
+def _xv_demo_settle(p) -> None:
+    """🖥️ One demo on a slide (a simulated demo and a clip never play together) and a recorded demo beside its
+    post: explainer_appdemo.settle. Writes only when a video has such a slide. Never fails the state."""
+    try:
+        if not p.data.get("current") or not (p.data.get("app_demos") or (p.data.get("youtube") or {}).get("clips")):
+            return
+        import explainer_appdemo as _sim
+        done = _sim.settle(p, p.compile())
+        if any(done.values()):
+            p._compiled = None
+            _xv_log("🖥️ One demo on a slide: "
+                    + "; ".join(x for x in (
+                        f"the recorded clip plays on {', '.join(done['sim_off'])} (the simulated demo is kept, off)" if done["sim_off"] else "",
+                        f"the simulated demo plays on {', '.join(done['clip_off'])} (the older recording is in the clip list)" if done["clip_off"] else "",
+                        f"the recording on {', '.join(done['placed'])} plays in the right half, beside its post" if done["placed"] else "") if x))
+    except Exception as e:  # noqa: BLE001
+        logger.warning("Demo settle skipped: %s", e)
+
+
+def _xv_demo_public(p, comp: dict) -> dict:
+    """For the page: which slides show a post, and where each simulated demo's window is."""
+    out = {"post_slides": [], "windows": {}}
+    try:
+        import explainer_appdemo as _sim
+        store = _sim.demos_of(p.data)
+        for m in comp.get("slides") or []:
+            sid = str(m.get("id"))
+            if m.get("kind") in ("intro", "end", "video", "credibility"):
+                continue
+            if _sim.shows_post(comp, m, p):
+                out["post_slides"].append(sid)
+            if sid in store:
+                out["windows"][sid] = _sim.layout(comp, m, p, _sim.place_of(store[sid]))["window"]
+    except Exception as e:  # noqa: BLE001
+        logger.warning("Demo places not listed: %s", e)
+    return out
+
+
 def _xv_state(p) -> dict:
+    _xv_demo_settle(p)
     d = p.data
     try:   # the narration copy's version: the preview loads it again when it changes (a fix, a clean-up)
         audio_v = int((p.dir / "narration.m4a").stat().st_mtime)
@@ -13534,6 +13573,8 @@ def _xv_state(p) -> dict:
         "scene_devices": __import__("explainer_scenes3d").scene_devices(p),
         # 🎞️ Film grain on the slides it is turned on for: {slide id: light | medium | heavy}.
         "slide_grain": _xv.slide_grain_of(d),
+        # 🧱 Per-scene 2D surface. Missing id: the scene uses the whole video's surface.
+        "slide_surfaces": _xv.slide_surfaces_of(d),
         # 🔊 The slides whose click sounds are off.
         "slide_sfx_off": _xv.slide_sfx_off_of(d),
         "script": {**__import__("explainer_reread").state(p), "proxy_stale": __import__("explainer_reread").proxy_stale(p)},
@@ -13548,6 +13589,7 @@ def _xv_state(p) -> dict:
         "app_demos": {k: {"idea": v.get("idea") or "", "on": bool(v.get("on", True)), "made": v.get("made") or 0,
                           "cost": v.get("cost") or 0, "notes": list(v.get("notes") or [])[-3:],
                           "app": ((v.get("spec") or {}).get("app") or {}).get("name") or "",
+                          "place": v.get("place") or "",
                           "steps": len((v.get("spec") or {}).get("steps") or [])}
                       for k, v in (d.get("app_demos") or {}).items()
                       if isinstance(v, dict) and isinstance(v.get("spec"), dict)},
@@ -13580,6 +13622,7 @@ def _xv_state(p) -> dict:
         "sfx": d.get("sfx", True) is not False,
         "fx_sfx": bool(d.get("fx_sfx")),          # 🔉 transition sounds (an option, off unless turned on)
         "glass": _xv.glass_on(d),
+        "surface": _xv.surface_key(d),          # 🧱 the 2D surface of the slides and 2D scenes
         "hud_label": _xv.hud_label_on(d),
         "punch_lines": not bool(d.get("punch_lines_off")),
         "host_punch": d.get("host_punch", True) is not False,
@@ -13681,6 +13724,11 @@ def _xv_state(p) -> dict:
         out["articles"] = _xa.public_articles(p, comp.get("slides") or [])
         out["emphasis"] = _xa.public_emphasis(p, comp.get("slides") or [], comp.get("html") or "",
                                               comp.get("clock") or {})
+        demo_pub = _xv_demo_public(p, comp)
+        out["post_slides"] = demo_pub["post_slides"]          # 📌 the scenes that are a post (Scene type: Post)
+        for sid, box in demo_pub["windows"].items():
+            if sid in out["app_demos"]:
+                out["app_demos"][sid]["window"] = box
         try:
             import explainer_scenes3d as _s3d
             out["scenes3d"] = _s3d.summary(p)
@@ -13884,6 +13932,8 @@ def explainer_start():
                 + (f", presenter {presenter['label']!r} ({share})" if presenter else "")
                 + (f", a HeyGen presenter made after the storyboard ({share})" if planned else "") + f"; {_xv.MODEL_LABEL}")
 
+    auto_media = _xv_auto_wanted(data)
+
     def job(p, cancel, status):
         if planned:
             _xv_avatar_still(p)
@@ -13900,6 +13950,7 @@ def explainer_start():
             _xv.credibility_ensure(p, cred_text)
         except Exception as e:
             _xv_log(f"Credibility bumper skipped: {e}", "warning")
+        _xv_auto_media_after_job(p, client, status, cancel, wanted=auto_media)      # 🚀 its pictures, clips and models
         return res
 
     _xv.start_job(project, "create", job, _xv_log)
@@ -14539,6 +14590,116 @@ def _xv_subscribe_voice_now(proj, status, cancel=None) -> str:
     return f"🔔 Subscribe slide voiced: {float(got['talk']['seconds']):.1f} s in {cfg['voice_name']}"
 
 
+# 🚀 Everything a build needs is made with it (user, 2026-12-21: "make sure when making the 2min clip and then
+# eventually the full video that all elements are immediately rendered b-roll, cartoon images, cartoon animiations,
+# 3D models so I don't need them in a separate step"). The server does it, so a reloaded or sleeping page changes
+# nothing: the 3D figures and models still missing are made inside the build's own job; when the job ends the
+# cartoon drawings, the b-roll backgrounds and the posts' pictures and videos start side by side, each in its own
+# lane, and the animation starts when the drawings are in. These are the same paid runs as the buttons. Only a
+# build that asks for it (`auto_media` in its request: the switch under Look) does this: no test and no other
+# caller spends anything.
+XV_AUTO_WAIT = 4 * 3600.0           # seconds the animation waits for the drawings, at most
+_XV_AUTO: dict = {}                 # project id -> the driver thread
+
+
+def _xv_auto_wanted(data: dict) -> bool:
+    return bool((data or {}).get("auto_media")) and os.environ.get("SCRIPTCRAFT_AUTO_MEDIA", "1").strip() != "0"
+
+
+def _xv_models_after_job(proj, client, status=None, cancel=None) -> None:
+    """The 3D figures and models the built scenes still miss (a named person, a thing a 2D scene shows) are
+    made in the build's own job. Never fails the job."""
+    try:
+        import explainer_scenes3d as _s3d
+        if client is None or not proj.data.get("current"):
+            return
+        need = list(_s3d.people_missing(proj) or []) + list(_s3d.things_missing(proj) or [])
+        if not need:
+            return
+        _xv_log(f"🚀 Making the {len(need)} 3D model(s) the scenes still miss, with the build: {', '.join(map(str, need))[:200]}")
+        res = _s3d.make_models(proj, client, cancel, status or (lambda *a, **k: None), _xv_log)
+        _xv_log(f"🧊 {res.get('message') or '3D models made.'}")
+    except Exception as e:  # noqa: BLE001 - the stand-ins stay; the Look row's button makes them
+        _xv_log(f"⚠️ 3D models not made with the build ({str(e)[:200]}). Use the Make button in Scenes → Look.", "warning")
+
+
+def _xv_auto_media_after_job(proj, client=None, status=None, cancel=None, wanted: bool = False) -> None:
+    """Last line of a build job (create, extend, a new take): the models now, the rest when the job has ended."""
+    if not wanted:
+        return
+    _xv_models_after_job(proj, client, status, cancel)
+    old = _XV_AUTO.get(proj.id)
+    if old is not None and old.is_alive():
+        return
+    t = threading.Thread(target=_xv_auto_media, args=(proj.id, str(proj.data.get("title") or "")), daemon=True,
+                         name=f"auto-media-{proj.id}")
+    _XV_AUTO[proj.id] = t
+    t.start()
+
+
+def _xv_auto_media(pid: str, title: str, wait: Optional[float] = None, pause: float = 2.0) -> dict:
+    """Start the drawings, the b-roll and the posts through the app's own routes (the same checks and the same
+    jobs as the buttons), then the animation after the drawings. Returns what it started."""
+    started, wait = [], XV_AUTO_WAIT if wait is None else wait
+    try:
+        t0 = time.time()
+        while _xv.job_running(pid) and time.time() - t0 < 600:       # the build's job is ending
+            time.sleep(min(pause, 0.5))
+        p = _xv_project(title, pid)
+        if p is None or not p.data.get("current") or _xv.job_running(pid):
+            return {"started": started}
+        head = {"X-App-Token": APP_AUTH_TOKEN} if APP_AUTH_TOKEN else {}
+        web = app.test_client()
+
+        def post(path, body):
+            try:
+                return web.post(f"/api/explainer/{pid}/{path}", json={"title": title, **body}, headers=head).get_json() or {}
+            except Exception as e:  # noqa: BLE001
+                return {"success": False, "error": str(e)[:160]}
+
+        st = _xv_state(p)
+        td, br = st.get("toon_draw") or {}, st.get("broll") or {}
+        drawing = False
+        if (td.get("missing") or 0) > 0 and not td.get("running"):
+            d = post("toon-draw", {})
+            if d.get("success") and not d.get("nothing"):
+                drawing = True
+                started.append(f"{td.get('pictures') or td.get('missing')} cartoon picture(s)")
+            elif not d.get("success"):
+                _xv_log(f"🚀 The drawings did not start by themselves: {d.get('error') or ''}", "warning")
+        picks = list(br.get("picks") or [])
+        if br.get("on") and picks and not br.get("running"):
+            d = post("broll", {"action": "make", "slides": picks})
+            if d.get("success"):
+                started.append(f"b-roll for {len(picks)} scene(s)")
+            else:
+                _xv_log(f"🚀 The b-roll did not start by itself: {d.get('error') or ''}", "warning")
+        d = post("post-videos", {})
+        if d.get("success") and d.get("started", True):
+            started.append("the pictures and videos of the posts")
+        if started:
+            _xv_log("🚀 Started by themselves with the build: " + "; ".join(started)
+                    + ". The animation follows the drawings. (The same paid runs as the buttons; the switch is under Look.)")
+        # the animation, when the drawings are in
+        t0 = time.time()
+        while _xv.job_running(pid, "draw") and time.time() - t0 < wait:
+            time.sleep(pause)
+        if _xv.job_running(pid, "draw") or _xv.job_running(pid, "anim"):
+            return {"started": started}
+        p = _xv_project(title, pid) or p
+        ta = (_xv_state(p).get("toon_anim") or {})
+        if (ta.get("can") or 0) > 0 and (drawing or (td.get("missing") or 0) == 0):
+            d = post("toon-draw", {"animate": True})
+            if d.get("success") and not d.get("nothing"):
+                started.append(f"the animation of {ta.get('can')} shot(s)")
+                _xv_log(f"🚀 The drawings are in: Grok animates {ta.get('can')} shot(s) (started by itself)")
+            elif not d.get("success"):
+                _xv_log(f"🚀 The animation did not start by itself: {d.get('error') or ''}", "warning")
+    except Exception as e:  # noqa: BLE001 - the buttons still make everything
+        _xv_log(f"🚀 Not everything started by itself ({str(e)[:200]}): use the buttons.", "warning")
+    return {"started": started}
+
+
 def _xv_3d_after_job(proj, client, status=None, cancel=None, notes: str = "") -> None:
     """3D by default (user, 2026-12-04: "I want to make all scenes by default 3D unless it's truly clear
     that it should be a slide"). After a build, an extension, a new take or a rewrite in a 3D look, the
@@ -14601,7 +14762,9 @@ def _xv_post_videos_start(p, auto: bool = False) -> "tuple[bool, str]":
         return False, "Build the video first."
     if not _xv_post_count(p):
         return False, "The script links no post on X."
-    if auto and (p.data.get("post_videos") or os.environ.get("SCRIPTCRAFT_POST_VIDEOS", "1").strip() == "0"):
+    # (auto: once a video. "posts_read" is set when a read ends; a video read before that mark has its clips and shots)
+    if auto and (p.data.get("posts_read") or (p.data.get("post_videos") and p.data.get("post_shots"))
+                 or os.environ.get("SCRIPTCRAFT_POST_VIDEOS", "1").strip() == "0"):
         return False, ""
     try:
         _xv.require_ffmpeg()
@@ -14621,6 +14784,9 @@ def _xv_post_videos_start(p, auto: bool = False) -> "tuple[bool, str]":
                 _xv_log(f"📸 {shots['made']} post screenshot(s) kept ({shots['have']} in all): 3D pages and slide cards of a post show the real post")
         except Exception as e:  # noqa: BLE001 - the drawn stand-ins stay
             _xv_log(f"📸 The posts' screenshots were not made: {str(e)[:160]}")
+        with proj.lock:
+            proj.data["posts_read"] = time.time()
+        proj.save()
         n, on = len(res["added"]), sum(1 for a in res["added"] if a.get("slide"))
         return {"message": (f"🎬 {res['posts']} post(s) read: {n} video clip(s) added"
                             + (f", {on} on their slides" if n else "")
@@ -14641,10 +14807,16 @@ def explainer_post_videos(pid):
     p = _xv_project((data.get("title") or "").strip(), pid)
     if p is None:
         return jsonify({"success": False, "error": "Project not found."}), 404
-    ok, why = _xv_post_videos_start(p)
+    # auto: the dialog opened this video (user, 2026-12-20, of a quote slide with an empty photo spot: "I still
+    # don't see the image of the X post showing up next to this quote"). The posts were read by themselves only
+    # from the subscribe step, which a video whose script asks for the subscribe never reaches. Free; once a video.
+    auto = bool(data.get("auto"))
+    ok, why = _xv_post_videos_start(p, auto=auto)
     if not ok:
+        if auto:
+            return jsonify({"success": True, "started": False, **_xv_state(p)})
         return jsonify({"success": False, "error": why or "Could not start."}), 400
-    return jsonify({"success": True, **_xv_state(p)})
+    return jsonify({"success": True, "started": True, **_xv_state(p)})
 
 
 def _xv_subscribe_offer(p) -> dict:
@@ -14946,6 +15118,14 @@ def explainer_youtube(pid):
             if p.data.get("current"):
                 known = {m["id"] for m in p.compile().get("slides") or []}
             _xv.yt_assign(p, (data.get("id") or "").strip(), data.get("slide") or "", known=known)
+            if data.get("slide"):       # 🖥️ one demo on a slide: its simulated demo stops playing (it is kept)
+                try:
+                    import explainer_appdemo as _sim
+                    if (_sim.demos_of(p.data).get(str(data["slide"])) or {}).get("on", False):
+                        _sim.set_on(p, str(data["slide"]), False)
+                        _xv_log(f"🎞️ {data['slide']}: the clip plays, so its simulated demo is off (it is kept)")
+                except Exception as e:  # noqa: BLE001
+                    logger.warning("Simulated demo not turned off: %s", e)
         elif action == "no_clip":
             known = None
             if p.data.get("current"):
@@ -15192,9 +15372,19 @@ def explainer_app_demo(pid):
         return jsonify({"success": False, "error": "Project not found."}), 404
     action = (data.get("action") or "make").strip()
     asked = [str(x).strip() for x in (data.get("slides") or [data.get("slide")]) if str(x or "").strip()]
-    if action in ("on", "off", "remove", "tag"):
+    if action in ("on", "off", "remove", "tag", "place"):
         if _xv.job_running(p.id):
             return jsonify({"success": False, **_xv_state(p), "error": "Wait for the running job to finish."}), 409
+        if action == "place":       # 📐 where the demo's window is: a spot, "full", or "" for Auto
+            try:
+                moved = [sid for sid in asked if _sim.set_place(p, sid, str(data.get("place") or ""))]
+            except ValueError as e:
+                return jsonify({"success": False, "error": str(e)}), 400
+            if not moved:
+                return jsonify({"success": False, "error": "That slide has no simulated demo yet."}), 400
+            p._compiled = None
+            _xv_log(f"📐 Simulated demo {', '.join(moved)} → {data.get('place') or 'Auto'}")
+            return jsonify({"success": True, **_xv_state(p)})
         if action == "tag":
             _sim.set_tag(p, bool(data.get("on")))
             return jsonify({"success": True, **_xv_state(p)})
@@ -15252,7 +15442,15 @@ def explainer_app_demo(pid):
 
 
 def _xv_sim_takes_slide(p, sid: str) -> None:
-    """A slide whose simulated demo plays is not also a free 3D scene or the 3D world's."""
+    """A slide whose simulated demo plays is not also a free 3D scene or the 3D world's, and no clip plays on
+    it (one demo on a slide: the clip comes off the slide and stays in the clip list)."""
+    try:
+        for c in _xv.load_youtube(p.data)["clips"]:
+            if c.get("slide") == sid and c.get("status") == "ready":
+                _xv.yt_assign(p, c["id"], "")
+                _xv_log(f"🖥️ {sid}: the simulated demo plays, so the clip “{c.get('label') or c['id']}” came off the slide (it is in the clip list)")
+    except Exception as e:  # noqa: BLE001
+        logger.warning("Clip not taken off %s: %s", sid, e)
     try:
         import explainer_freescene as _free
         _free.set_on(p, sid, False)
@@ -15319,6 +15517,28 @@ def explainer_grain(pid):
         _xv.set_slide_grain(p, ids, str(data.get("level") or "off"))
     except ValueError as e:
         return jsonify({"success": False, "error": str(e)}), 400
+    return jsonify({"success": True, **_xv_state(p), "changed": ids})
+
+
+@app.route("/api/explainer/<pid>/slide-surface", methods=["POST"])
+def explainer_slide_surface(pid):
+    """🧱 One scene's 2D surface. surface is one of SURFACES, or empty / default / inherit for the video's surface.
+    No Claude call. The save is one undo step, the same as the other per-scene controls."""
+    data = request.get_json(silent=True) or {}
+    p = _xv_project((data.get("title") or "").strip(), pid)
+    if p is None or not p.data.get("current"):
+        return jsonify({"success": False, "error": "Project not found."}), 404
+    known = {m.get("id") for m in p.compile().get("slides") or []}
+    ids = [str(i) for i in data.get("slides") or [] if str(i) in known]
+    if not ids and str(data.get("slide") or "") in known:
+        ids = [str(data.get("slide"))]
+    if not ids:
+        return jsonify({"success": False, "error": "Pick a scene."}), 400
+    try:
+        _xv.set_slide_surfaces(p, ids, data.get("surface"))
+    except ValueError as e:
+        return jsonify({"success": False, "error": str(e)}), 400
+    logger.info("🧱 Explainer %s: scene surface %s on %s", pid, data.get("surface") or "video", ", ".join(ids[:12]))
     return jsonify({"success": True, **_xv_state(p), "changed": ids})
 
 
@@ -15413,6 +15633,11 @@ def _xv_demo_build(p, run_dir: Path, place: str = "") -> list:
             # The passages the recorder highlighted, on the clip's own clock: the clip's zoom follows them.
             _xv.yt_set_reads(p, clip["id"], m.get("reads"))
 
+            try:        # 🖥️ one demo on a slide: the new recording plays, the simulated demo is kept, off
+                import explainer_appdemo as _sim
+                _sim.set_on(p, m["slide"], False)
+            except Exception:  # noqa: BLE001
+                pass
             if place in _XV_DEMO_PLACES:
                 _xv.yt_set_place(p, clip["id"], place)
             elif old:
@@ -15459,9 +15684,19 @@ def _xv_demo_state(p) -> dict:
     plan = _xd.load_plan(p.dir)
     return {"plan": plan, "run": run.status() if run else None,
             "build": _XV_DEMO_BUILDS.get(str(p.dir.resolve())), "runs": _xd.last_runs(p.dir),
-            # Steps that cannot work as written (a web search), by step number, for a note beside each.
+            # Steps that would record a search-results page, by step number, for a note beside each.
             "issues": {str(k): v for k, v in _xd.step_issues(plan).items()},
             "chrome": bool(_xd.find_browser()), "places": list(_XV_DEMO_PLACES)}
+
+
+def _xv_known_pages(p) -> list:
+    """The posts on X whose address the video already holds, for a demo plan (never an error)."""
+    try:
+        import explainer_postshots as _xps
+        return _xps.known_pages(p)
+    except Exception as e:  # noqa: BLE001 - the plan is still made, from the notes alone
+        logger.warning("🤖 Demo plan: the video's posts were not listed (%s)", str(e)[:120])
+        return []
 
 
 @app.route("/api/explainer/<pid>/demo", methods=["POST"])
@@ -15492,9 +15727,21 @@ def explainer_demo(pid):
             tl = p.timeline()
             rows = [{"id": s["id"], "spoken": tl.window_text(s["t0"], s["t1"]) or s["spoken"],
                      "note": notes.get(s["id"], "")} for s in slides]
+            # Pages already suggested or saved for this script. A slide with none is looked up
+            # (capped web search inside plan_steps); a search-results page is never one of them.
+            known_pages = []
+            src = p.data.get("source_suggestions") or {}
+            if isinstance(src, dict):
+                for kind in ("sites", "articles"):
+                    for row in src.get(kind) or []:
+                        if isinstance(row, dict) and row.get("url"):
+                            known_pages.append({"url": row.get("url"),
+                                                "slides": [str(x) for x in (row.get("slides") or [])]})
             plan = _xd.plan_steps(client, title=p.data.get("title") or p.dir.name, slides=rows,
                                   notes=(data.get("notes") or "").strip()[:4000],
-                                  start_url=(data.get("start_url") or "").strip())
+                                  start_url=(data.get("start_url") or "").strip(),
+                                  known_pages=known_pages,
+                                  pages=_xv_known_pages(p))
             plan["notes"] = (data.get("notes") or "").strip()[:4000]
             _xd.save_plan(p.dir, plan)
             logger.info("🤖 Demo plan: %d steps over %d slides ($%.3f)", len(plan["steps"]), len(slides),
@@ -16271,6 +16518,11 @@ def explainer_logo(pid):
         name = re.sub(r"[^A-Za-z0-9._ -]+", "_", Path(up.filename).name).strip(" .")
         if Path(name).suffix.lower() not in _xv.LOGO_EXTS:
             return jsonify({"success": False, "error": "Choose a PNG, SVG, WebP or JPEG file."}), 400
+        # Saved under the product's own name ("Grok Bot.png"): the next video made in this folder (a weekly series
+        # shares one) finds it by that name and uses it for that product with no upload (user, 2026-12-20).
+        brand_file = re.sub(r"[^A-Za-z0-9 -]+", "", (request.form.get("name") or current.get("name") or "").strip())[:40].strip()
+        if brand_file:
+            name = brand_file + Path(name).suffix.lower()
         up.save(images / name)
     else:
         name = Path(request.form.get("image") or current.get("source") or "").name
@@ -17653,6 +17905,15 @@ def explainer_transitions(pid):
         logger.info(f"Explainer {pid}: section label on top {'on' if p.data['hud_label'] else 'off'}")
         if not any(k in data for k in ("mode", "from", "fx", "dur", "sfx", "glass", "punch_lines")):
             return jsonify({"success": True, **_xv_state(p)})
+    if "surface" in data:     # 🧱 the surface the slides and 2D scenes sit on (navy, slate, lab, paper): no rebuild
+        if str(data.get("surface") or "") not in _xv.SURFACES:
+            return jsonify({"success": False, "error": "Unknown surface."}), 400
+        with p.lock:
+            p.data["surface"] = str(data["surface"])
+        p.save()
+        logger.info(f"🧱 Explainer {pid}: 2D surface {p.data['surface']}")
+        if not any(k in data for k in ("mode", "from", "fx", "dur", "sfx", "glass", "punch_lines", "comprehension", "host_punch")):
+            return jsonify({"success": True, **_xv_state(p)})
     if "glass" in data:       # 🪟 glass panels on slides and 2D scenes
         with p.lock:
             p.data["glass"] = data.get("glass") not in (False, "false", 0, "0", None)
@@ -18141,10 +18402,13 @@ def explainer_extend(pid):
         return jsonify({"success": False, "needs_key": True,
                         "error": "Add your Anthropic API key in 🔑 API Keys first."}), 400
 
+    auto_media = _xv_auto_wanted(data)
+
     def job(proj, cancel, status):
         res = _xv.extend(proj, client, cancel, status, _xv_log)
         _xv_subscribe_after_job(proj, status, cancel)
         _xv_3d_after_job(proj, client, status, cancel)
+        _xv_auto_media_after_job(proj, client, status, cancel, wanted=auto_media)      # 🚀 the rest of the video's own
         return res
 
     if not _xv.start_job(p, "extend", job, _xv_log):
@@ -18177,11 +18441,13 @@ def explainer_regenerate(pid):
     if client is None:
         return jsonify({"success": False, "needs_key": True,
                         "error": "Add your Anthropic API key in 🔑 API Keys first."}), 400
+    auto_media = _xv_auto_wanted(data)
 
     def job(proj, cancel, status):
         res = _xv.regenerate_test(proj, client, cancel, status, _xv_log, start=start, minutes=minutes, notes=notes)
         _xv_subscribe_after_job(proj, status, cancel)
         _xv_3d_after_job(proj, client, status, cancel)
+        _xv_auto_media_after_job(proj, client, status, cancel, wanted=auto_media)
         return res
 
     if not _xv.start_job(p, "rebuild", job, _xv_log):

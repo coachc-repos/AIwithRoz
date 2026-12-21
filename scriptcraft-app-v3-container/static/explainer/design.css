@@ -171,6 +171,14 @@ body.glass .photo-spot, body.glass .pic-spot { box-shadow: 0 16px 36px rgba(0, 0
 .photo-spot { position: relative; border: 3px dashed var(--muted); border-radius: 24px; background: var(--panel); box-shadow: 6px 8px 0 rgba(0, 0, 0, 0.38); }
 body.mode-preview .photo-spot::after { content: "Photo spot \00b7 upload a photo you have rights to on the Slides tab"; position: absolute; left: 0; right: 0; bottom: 18px; text-align: center; font-size: 22px; color: var(--muted); padding: 0 16px; }
 .photo-spot.has-photo { border-style: solid; border-color: var(--line); overflow: hidden; }
+/* 📸 A quote from a post: the post itself, whole, beside the quote (explainer_postshots.py). A photo the user adds wins. */
+.quote-split.has-post .qs-media { top: 150px; height: 780px; }
+.photo-spot.has-post:not(.has-photo) { border: 0; background: none; box-shadow: none; }
+body.mode-preview .photo-spot.has-post::after { content: none; }
+.photo-spot > .post-fill { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
+.photo-spot > .post-fill > img { display: block; width: auto; height: auto; max-width: 100%; max-height: 100%; border: 2px solid #2b3743; border-radius: 22px;
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.45); }
+.photo-spot.has-photo > .post-fill { display: none; }
 body.mode-preview .photo-spot.has-photo::after { content: none; }
 .photo-spot > .photo-fill { position: absolute; inset: 0; overflow: hidden; border-radius: 21px; }
 .photo-spot > .photo-fill > img { display: block; width: 100%; height: 100%; object-fit: cover; transform-origin: 50% 50%; }
@@ -424,6 +432,8 @@ body.mode-preview .style-board .cut.footage::after { content: "Footage \00b7 " a
 /* Torn paper (edit.js; user, 2026-12-20: "This is what torn paper edges should look like"): the page tears every
    cut-out's edge by hand (i.torn sheets, clipped to an uneven outline, outside the cut-out's box). The box itself
    goes clear and keeps its size. A photo and a footage cut-out lie on a torn kraft sheet with masking tape. */
+body .style-board .cut.xpost.shot.photo { border: 14px solid #f4f5f7; border-radius: 10px; background-color: #000; overflow: visible; }
+.style-board .cut.xpost.shot > .shot-fill { position: absolute; inset: 0; z-index: 1; background-size: cover; background-position: top center; background-repeat: no-repeat; }
 .style-board .cut.is-torn { border-color: transparent !important; box-shadow: none !important; overflow: visible; border-radius: 0; background-clip: padding-box; }
 .style-board .cut.is-torn:not(.photo):not(.footage) { background: transparent !important; }
 .style-board .cut > i.torn { position: absolute; display: block; z-index: -1; pointer-events: none; }
@@ -431,10 +441,10 @@ body.mode-preview .style-board .cut.footage::after { content: "Footage \00b7 " a
 .style-board .cut > i.torn.shade.soft { background: rgba(0, 0, 0, 0.26); }
 .style-board .cut > i.torn.fray { opacity: 0.55; }
 /* (kraft: flat brown paper with long fibres, drawn with hard-stopped lines so nothing bands) */
-.style-board .cut > i.torn.kraft { background-color: #b99a72;
-    background-image: repeating-linear-gradient(97deg, rgba(255, 255, 255, 0.07) 0 2px, transparent 2px 11px), repeating-linear-gradient(3deg, rgba(60, 40, 15, 0.08) 0 1px, transparent 1px 7px); }
-.style-board .cut > i.torn.kraft-fray { background: #d8c3a0; opacity: 0.6; }
-.style-board .cut > i.torn.tape { z-index: 4; background: rgba(226, 214, 180, 0.78);
+.style-board .cut > i.torn.kraft { background-color: #7c838d;      /* a grey card (it was kraft: the user wants no brown, 2026-12-20) */
+    background-image: repeating-linear-gradient(97deg, rgba(255, 255, 255, 0.07) 0 2px, transparent 2px 11px), repeating-linear-gradient(3deg, rgba(20, 24, 30, 0.1) 0 1px, transparent 1px 7px); }
+.style-board .cut > i.torn.kraft-fray { background: #b4bac3; opacity: 0.6; }
+.style-board .cut > i.torn.tape { z-index: 4; background: rgba(236, 238, 242, 0.72);
     background-image: repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.16) 0 3px, transparent 3px 9px); box-shadow: none; }
 .style-board .cut.is-torn.photo > .photo-spot, .style-board .cut.is-torn.footage::before { z-index: 1; }
 html.board-light .style-board .cut > i.torn.shade { background: rgba(12, 19, 34, 0.24); }
@@ -463,3 +473,361 @@ html.board-light .style-board > .chalk, html.board-light .style-board > .chalk-r
 html.board-light .style-board > svg.chalk-ink path, html.board-light .style-board > .chalk-ring svg.chalk-ink path { stroke: #141b2b; }
 html.board-light .style-board.on-photo > .chalk, html.board-light .style-board.on-photo > .chalk-ring { color: #f4f5f7; }
 html.board-light .style-board.on-photo > svg.chalk-ink path, html.board-light .style-board.on-photo > .chalk-ring svg.chalk-ink path { stroke: #f4f5f7; }
+
+
+/* ==========================================================================
+   🧱 2D surfaces (surface.js makes the textures; explainer_video.SURFACES). The slides and the 2D scenes of a
+   video sit on one worn surface, with its own type and three colours, texture over everything and no floating
+   panels (user, 2026-12-20: "the 2D looks too much like a slide and not a scene ... more grit, texture, style").
+   ========================================================================== */
+html.surf .scene { background: var(--surf-img) center / 1920px 1080px no-repeat; }
+html.surf .scene > svg.fill > rect[width="1920"][height="1080"]:first-child { fill: transparent; }
+html.surf section.slide.style-board::before { background: var(--surf-img) center / 1920px 1080px no-repeat; }
+html.surf .kind-scene.style-cartoon .scene { background: var(--surf-img) center / 1920px 1080px no-repeat; }
+/* the grit lies over the pictures and the type too */
+html.surf #stage::after { content: ""; position: absolute; inset: 0; z-index: 935; pointer-events: none; background: var(--surf-grain); background-position: var(--surf-gx, 0px) var(--surf-gy, 0px); opacity: calc(0.55 * var(--surf-go, 1)); mix-blend-mode: overlay; }
+html.surf .card, html.surf .chip, html.surf .badge { box-shadow: none; }
+
+/* ---- Slate: a charcoal blackboard. Cream type in condensed capitals, one pale teal, brick-red label blocks,
+   thin ochre rules. */
+html.surf-slate { --bg: #1a1b20; --panel: rgba(0, 0, 0, 0.2); --panel-2: rgba(255, 255, 255, 0.05); --line: rgba(45, 226, 230, 0.6);
+    --text: #f1f3f6; --muted: #a4abb6; --gold: #2de2e6; --red: #f23030; --green: #2de2e6; --blue: #2de2e6; --amber: #2de2e6;
+    --navy: #1a1b20; --navy-2: #24262d; --sky-3: #2e3139; --surf-ink: #2de2e6; }
+html.surf-slate body { font-family: "Avenir Next Condensed", "DIN Condensed", "Oswald", "League Gothic", "Arial Narrow", Inter, sans-serif; }
+html.surf-slate .h1, html.surf-slate .h2, html.surf-slate .h3, html.surf-slate .huge, html.surf-slate .stat, html.surf-slate .kicker,
+html.surf-slate .chip, html.surf-slate .badge, html.surf-slate blockquote { font-family: "DIN Condensed", "Oswald", "League Gothic", "Avenir Next Condensed", "Arial Narrow", sans-serif;
+    text-transform: uppercase; letter-spacing: 0.012em; font-weight: 700; }
+html.surf-slate .h1 { font-size: 132px; line-height: 0.98; }
+html.surf-slate .h2 { font-size: 92px; line-height: 1; }
+html.surf-slate .h3 { font-size: 62px; line-height: 1.04; }
+html.surf-slate .huge { font-size: 270px; letter-spacing: 0; color: var(--text); }
+html.surf-slate blockquote { font-family: Georgia, "Iowan Old Style", "Times New Roman", serif; text-transform: none; font-weight: 400; letter-spacing: 0; }
+html.surf-slate .lead, html.surf-slate .muted, html.surf-slate figcaption { font-family: Georgia, "Iowan Old Style", "Times New Roman", serif; font-style: italic; font-weight: 400; color: var(--muted); }
+html.surf-slate .kicker { display: inline-block; align-self: flex-start; padding: 9px 18px 2px; background: var(--red); color: var(--text); font-size: 40px; letter-spacing: 0.03em; line-height: 1.1; }
+html.surf-slate .card { background: var(--panel); border: 0; border-top: 2px solid var(--line); border-bottom: 2px solid var(--line); border-radius: 0; }
+html.surf-slate .card.gold-edge, html.surf-slate .card.red-edge, html.surf-slate .card.green-edge, html.surf-slate .card.blue-edge { border-left: 0; border-right: 0; }
+html.surf-slate .chip, html.surf-slate .badge { border: 1.5px solid var(--line); border-radius: 0; background: transparent; color: var(--text); font-size: 32px; padding: 8px 18px 2px; }
+html.surf-slate em, html.surf-slate .accent { color: var(--surf-ink); font-style: normal; }
+html.surf-slate .scene > svg, html.surf-slate .scene .sc, html.surf-slate .scene [data-ico] { filter: grayscale(0.82) contrast(1.05) brightness(1.04); }
+/* a photo is printed: black and white with the surface's tint, behind a dot screen */
+html.surf-slate .photo-fill > img, html.surf-slate .pic-fill > img { filter: grayscale(1) contrast(1.18) brightness(0.92) sepia(0.4) hue-rotate(118deg) saturate(1.25); }
+html.surf-slate .photo-spot.has-photo::before, html.surf-slate .pic-spot.has-pic::before { content: ""; position: absolute; inset: 0; z-index: 2; pointer-events: none;
+    background: radial-gradient(circle at 50% 50%, rgba(0, 0, 0, 0.5) 0 1.1px, transparent 1.35px) 0 0 / 5px 5px; }
+html.surf-slate .toon-img, html.surf-slate .toon-vid { filter: saturate(0.5) contrast(1.06) brightness(0.96); }
+html.surf-slate .quote-split .qs-quote { background: none; box-shadow: none; border-left: 3px solid var(--gold); border-radius: 0; }
+html.surf-slate .quote-split blockquote { font-size: 80px; line-height: 1.24; }
+html.surf-slate .quote-split blockquote.long { font-size: 60px; line-height: 1.26; }
+html.surf-slate .g-plate { border-radius: 0; background: rgba(0, 0, 0, 0.22); border: 0; border-left: 5px solid var(--red); box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none;
+    font-family: "DIN Condensed", "Oswald", "League Gothic", "Avenir Next Condensed", sans-serif; text-transform: uppercase; letter-spacing: 0.02em; color: var(--text); padding: 20px 26px 12px; }
+html.surf-slate .g-plate::before, html.surf-slate .g-plate::after { display: none; }
+html.surf-slate .quote-split figcaption { font-size: 34px; }
+html.surf-slate .style-board .cut { background: #2a2c32; border-radius: 0; }
+html.surf-slate .style-board .cut.logo-tile { background: #0e0f12; border-radius: 0; }
+
+/* ---- Ultra modern (the surface named "lab"): near black with a soft glow. Big tight sans headlines, one mint
+   green, hairline panels, small mono labels. */
+html.surf-lab { --bg: #0b1110; --panel: rgba(120, 220, 180, 0.05); --panel-2: rgba(120, 220, 180, 0.08); --line: rgba(96, 214, 170, 0.5);
+    --text: #eef3ef; --muted: #9db0a8; --gold: #5fe0aa; --red: #ff8a6b; --green: #5fe0aa; --blue: #7fd8e6; --amber: #d9e27a;
+    --navy: #0e1614; --navy-2: #13201c; --sky-3: #1b2c27; --surf-ink: #5fe0aa; }
+html.surf-lab .h1, html.surf-lab .h2, html.surf-lab .h3, html.surf-lab blockquote { font-family: "Inter Display", Inter, "Helvetica Neue", Arial, sans-serif; font-weight: 800; letter-spacing: -0.035em; }
+html.surf-lab .h1 { font-size: 128px; line-height: 0.96; }
+html.surf-lab .huge, html.surf-lab .stat { font-family: "Inter Display", Inter, "Helvetica Neue", Arial, sans-serif; font-weight: 800; letter-spacing: -0.05em; color: var(--green); text-shadow: 0 0 44px rgba(95, 224, 170, 0.4); }
+html.surf-lab .lead, html.surf-lab .muted, html.surf-lab figcaption { font-weight: 400; color: var(--muted); letter-spacing: -0.01em; }
+html.surf-lab .kicker { display: inline-block; align-self: flex-start; padding: 0 0 0 26px; color: var(--green); font-family: "SF Mono", Menlo, "Courier New", monospace; font-size: 24px; font-weight: 500;
+    letter-spacing: 0.22em; text-transform: uppercase; background: linear-gradient(var(--green), var(--green)) 0 50% / 16px 2px no-repeat; }
+html.surf-lab .card { background: var(--panel); border: 1.5px solid var(--line); border-radius: 6px; box-shadow: 0 0 40px rgba(95, 224, 170, 0.07) inset; }
+html.surf-lab .chip, html.surf-lab .badge { border: 1.5px solid var(--line); border-radius: 3px; background: transparent; color: var(--green); text-transform: uppercase; letter-spacing: 0.12em; font-size: 24px; }
+html.surf-lab em, html.surf-lab .accent { color: var(--green); font-style: normal; }
+html.surf-lab .scene > svg, html.surf-lab .scene .sc, html.surf-lab .scene [data-ico] { filter: grayscale(0.7) sepia(0.5) hue-rotate(95deg) saturate(1.5) brightness(1.02); }
+html.surf-lab .photo-fill > img, html.surf-lab .pic-fill > img { filter: grayscale(1) contrast(1.1) sepia(0.5) hue-rotate(95deg) saturate(1.3) brightness(0.9); }
+html.surf-lab .photo-spot.has-photo::before, html.surf-lab .pic-spot.has-pic::before { content: ""; position: absolute; inset: 0; z-index: 2; pointer-events: none;
+    background: radial-gradient(circle at 50% 50%, rgba(0, 0, 0, 0.45) 0 1px, transparent 1.25px) 0 0 / 4px 4px; }
+html.surf-lab .toon-img, html.surf-lab .toon-vid { filter: saturate(0.55) contrast(1.05) brightness(0.95); }
+html.surf-lab .quote-split .qs-quote { background: none; box-shadow: none; border-left: 2px solid var(--line); border-radius: 0; }
+html.surf-lab .g-plate { border-radius: 4px; background: rgba(95, 224, 170, 0.06); border: 1.5px solid var(--line); box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; color: var(--text); }
+html.surf-lab .style-board .cut { background: #13201c; border: 1.5px solid var(--line); border-radius: 0; }
+
+/* ---- Scrapbook (the surface named "paper"; user, 2026-12-20: "the style should be like scrap book", then of its kraft
+   page "STOP USING BROWN color palettes"): the black page of a photo album. White pencil handwriting and stamped
+   capitals on the page; white and grey paper scraps with tape for cards, plates and drawings; red tape labels;
+   pictures and icons as stickers and prints with a white edge. No brown, tan or cream anywhere. */
+html.surf-paper { --bg: #17181c; --panel: #e9eaec; --panel-2: #dfe1e5; --line: #c9ccd2; --text: #f4f5f7; --muted: #b3b8c2; --gold: #ff4d4d; --red: #e11d2e;
+    --green: #2de2e6; --blue: #6aa8ff; --amber: #ffd23f; --navy: #1b1c20; --navy-2: #24262b; --sky-3: #2e3036; --surf-ink: #ffd23f; --paper-ink: #17191e; }
+html.surf-paper .h1, html.surf-paper .h2, html.surf-paper .huge, html.surf-paper .stat { font-family: "DIN Condensed", "Oswald", "League Gothic", "Avenir Next Condensed", sans-serif; text-transform: uppercase;
+    letter-spacing: 0.012em; color: var(--text); }
+html.surf-paper .h1 { font-size: 132px; line-height: 0.98; }
+html.surf-paper .h2 { font-size: 92px; line-height: 1; }
+html.surf-paper .huge { font-size: 270px; letter-spacing: 0; }
+html.surf-paper .h3, html.surf-paper .lead, html.surf-paper .muted, html.surf-paper figcaption, html.surf-paper blockquote { font-family: Kalam, "Bradley Hand", "Marker Felt", cursive; font-weight: 700; font-style: normal; }
+html.surf-paper .lead, html.surf-paper .muted, html.surf-paper figcaption { color: var(--muted); }
+html.surf-paper .kicker { display: inline-block; align-self: flex-start; padding: 8px 26px 6px; background: var(--red); color: #ffffff; font-family: "American Typewriter", "Courier Prime", "Courier New", monospace;
+    font-size: 30px; letter-spacing: 0.1em; transform: rotate(-1.2deg); box-shadow: 0 3px 6px rgba(0, 0, 0, 0.4);
+    clip-path: polygon(0 12%, 2% 0, 4% 14%, 6% 2%, 100% 0, 98% 20%, 100% 40%, 98% 62%, 100% 84%, 98% 100%, 4% 100%, 2% 86%, 4% 66%, 1% 48%, 3% 30%); }
+html.surf-paper .card, html.surf-paper .g-plate, html.surf-paper .style-board .cut:not(.photo):not(.footage):not(.logo-tile) { color: var(--paper-ink);
+    background: radial-gradient(ellipse at 18% 12%, rgba(60, 66, 78, 0.16), transparent 42%), radial-gradient(ellipse at 86% 92%, rgba(40, 46, 58, 0.2), transparent 46%),
+        radial-gradient(ellipse at 70% 20%, rgba(255, 255, 255, 0.5), transparent 50%), #e9eaec;
+    border: 0; border-radius: 1px; box-shadow: 0 12px 24px rgba(0, 0, 0, 0.55), 0 1px 0 rgba(255, 255, 255, 0.6) inset; backdrop-filter: none; -webkit-backdrop-filter: none; }
+html.surf-paper .card { position: relative; }
+html.surf-paper .card::before { content: ""; position: absolute; left: 50%; top: -20px; width: 160px; height: 42px; margin-left: -80px; transform: rotate(-2deg); background: rgba(236, 238, 242, 0.7);
+    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.3); }
+html.surf-paper .card .h1, html.surf-paper .card .h2, html.surf-paper .card .h3, html.surf-paper .card .huge, html.surf-paper .card .stat, html.surf-paper .cut .h3, html.surf-paper .cut .huge { color: var(--paper-ink); }
+html.surf-paper .card .lead, html.surf-paper .card .muted, html.surf-paper .cut .lead, html.surf-paper .cut .muted { color: #4d5462; }
+html.surf-paper .chip, html.surf-paper .badge { border: 0; border-radius: 2px; background: #e9eaec; color: var(--paper-ink); font-family: "American Typewriter", "Courier Prime", "Courier New", monospace;
+    box-shadow: 0 4px 8px rgba(0, 0, 0, 0.45); }
+html.surf-paper em, html.surf-paper .accent, html.surf-paper .gold { color: var(--amber); font-style: normal; }
+html.surf-paper .card em, html.surf-paper .cut em { color: var(--red); }
+html.surf-paper .g-plate { font-family: Kalam, "Bradley Hand", cursive; font-weight: 700; }
+html.surf-paper img.sc-ico, html.surf-paper [data-ico]:not(svg *) { filter: drop-shadow(5px 0 0 #ffffff) drop-shadow(-5px 0 0 #ffffff) drop-shadow(0 5px 0 #ffffff) drop-shadow(0 -5px 0 #ffffff) drop-shadow(0 8px 8px rgba(0, 0, 0, 0.55)); }
+html.surf-paper .scene > svg, html.surf-paper .scene .sc { filter: saturate(0.8) contrast(1.02); }
+html.surf-paper .photo-spot.has-photo, html.surf-paper .skeleton.xpost.shot:not(.cut), html.surf-paper .post-fill > img { border: 12px solid #ffffff !important; border-radius: 2px !important;
+    box-shadow: 0 12px 24px rgba(0, 0, 0, 0.6) !important; }
+html.surf-paper .quote-split .qs-quote { color: var(--paper-ink); background: #e9eaec; border-radius: 1px; box-shadow: 0 12px 24px rgba(0, 0, 0, 0.55); }
+html.surf-paper .quote-split blockquote, html.surf-paper .quote-split blockquote::before, html.surf-paper .quote-split blockquote::after { color: var(--paper-ink); }
+html.surf-paper .quote-split blockquote em { color: var(--red); }
+html.surf-paper .quote-split figcaption { color: #4d5462; }
+
+/* 📌 Pinned up (surface.js): a slide's drawing is a sheet of old paper on the board, printed in dark ink. */
+html.surf i.pin-shade, html.surf i.pin-paper, html.surf i.pin-tape { position: absolute; display: block; pointer-events: none; }
+html.surf i.pin-shade { background: rgba(0, 0, 0, 0.5); filter: blur(3px); }
+html.surf i.pin-paper { background-color: #e9eaec; background-repeat: no-repeat;
+    background-image: radial-gradient(ellipse 46% 38% at 50% 50%, rgba(70, 76, 88, 0.2), transparent 70%), radial-gradient(ellipse 60% 44% at 50% 50%, rgba(50, 56, 68, 0.16), transparent 70%),
+        radial-gradient(ellipse 90% 80% at 50% 50%, rgba(255, 255, 255, 0.6), transparent 72%), linear-gradient(178deg, rgba(80, 86, 98, 0.1), rgba(80, 86, 98, 0) 30%, rgba(50, 56, 68, 0.14));
+    background-size: 62% 58%, 70% 64%, 100% 100%, 100% 100%; }
+html.surf i.pin-tape { z-index: 3; background: rgba(236, 238, 242, 0.7); box-shadow: 0 2px 5px rgba(0, 0, 0, 0.3); }
+html.surf svg.pin-ink { filter: invert(1) grayscale(1) contrast(1.35) brightness(0.92); mix-blend-mode: multiply; }
+html.surf svg.pin-ink text { font-family: "American Typewriter", "Courier Prime", "Courier New", monospace; }
+/* Archive slate keeps dark ruled panels (as its reference episode does): white paper there put the slide's light
+   words on a white ground (user, 2026-12-20: "you can't see the typography on this slide as well???"). */
+
+/* 🎉 A lively subscribe slide (explainer_video.liven_subscribe): a big button, a big like, sparks across the frame. */
+section:has(> .sub-live-fx) .yt-sub { height: 150px; padding: 0 84px; border-radius: 75px; font-size: 72px; box-shadow: 0 18px 50px rgba(255, 0, 51, 0.5), 0 0 0 10px rgba(255, 0, 51, 0.16); }
+section > .sub-live-fx { position: absolute; inset: 0; pointer-events: none; }
+section > .sub-live-fx .sub-spark { position: absolute; }
+section > .sub-live-fx .sub-live-like { position: absolute; left: 1480px; top: 330px; filter: drop-shadow(0 10px 18px rgba(0, 0, 0, 0.45)); }
+section:has(> .sub-live-fx) img.sc-ico { filter: drop-shadow(0 12px 22px rgba(0, 0, 0, 0.45)); }
+
+/* ---- Chalkboard: a green school board in a wooden frame. Everything is chalk: handwriting, rough white lines,
+   yellow, pink and blue chalk for what matters. No paper and no panels. */
+html.surf-chalk { --bg: #1d2a24; --panel: transparent; --panel-2: transparent; --line: rgba(243, 239, 228, 0.75); --text: #f3efe4; --muted: #cfd6cb; --gold: #f2d86b; --red: #f29aa7;
+    --green: #a9e3b4; --blue: #8fc7ea; --amber: #f2d86b; --navy: #24332c; --navy-2: #2b3d35; --sky-3: #33483e; --surf-ink: #f2d86b; }
+html.surf-chalk body { font-family: Kalam, "Bradley Hand", "Marker Felt", cursive; }
+html.surf-chalk .h1, html.surf-chalk .h2, html.surf-chalk .h3, html.surf-chalk .huge, html.surf-chalk .stat, html.surf-chalk .lead, html.surf-chalk .kicker, html.surf-chalk blockquote,
+html.surf-chalk .chip, html.surf-chalk .badge, html.surf-chalk .g-plate { font-family: Kalam, "Bradley Hand", "Marker Felt", cursive; font-weight: 700; letter-spacing: 0; filter: url(#surf-chalk); }
+html.surf-chalk .h1 { font-size: 124px; line-height: 1; }
+html.surf-chalk .lead, html.surf-chalk .muted { color: var(--muted); font-style: normal; }
+html.surf-chalk .kicker { display: inline-block; align-self: flex-start; color: var(--gold); font-size: 40px; letter-spacing: 0.04em; text-transform: uppercase; border-bottom: 4px solid var(--gold); padding: 0 6px 0 2px; }
+html.surf-chalk .card, html.surf-chalk .g-plate, html.surf-chalk .chip, html.surf-chalk .badge { background: transparent; border: 3.5px solid var(--line); border-radius: 14px 22px 12px 26px / 24px 12px 26px 14px;
+    box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; color: var(--text); }
+html.surf-chalk em, html.surf-chalk .accent { color: var(--gold); font-style: normal; }
+html.surf-chalk section.slide > svg:not(.chalk-ink):not(.fill), html.surf-chalk .scene > svg { filter: grayscale(0.55) brightness(1.25) contrast(0.92) url(#surf-chalk); }
+html.surf-chalk img.sc-ico, html.surf-chalk .scene .sc { filter: grayscale(0.85) brightness(1.5) contrast(0.8) url(#surf-chalk); opacity: 0.92; }
+html.surf-chalk .photo-fill > img, html.surf-chalk .pic-fill > img, html.surf-chalk .toon-img, html.surf-chalk .toon-vid { filter: saturate(0.6) contrast(1.04); }
+html.surf-chalk .photo-spot.has-photo, html.surf-chalk .post-fill > img, html.surf-chalk .skeleton.xpost.shot:not(.cut) { border: 10px solid #f3efe4 !important; border-radius: 2px !important; box-shadow: 0 8px 18px rgba(0, 0, 0, 0.5) !important; }
+html.surf-chalk .quote-split .qs-quote { background: none; box-shadow: none; border-left: 4px solid var(--line); border-radius: 0; }
+html.surf-chalk .style-board .cut:not(.photo):not(.footage):not(.logo-tile) { background: #eef0f2; color: #17191e; }
+html.surf-chalk .style-board .cut .h3, html.surf-chalk .style-board .cut .huge { color: #17191e; filter: none; }
+html.surf-chalk .style-board .cut .kicker { filter: none; color: #d62828; border-color: #d62828; }
+
+/* ---- Old film: a silent picture. Everything in black and white, serif title cards in a double rule,
+   long scratches, dust and heavy dark corners. Pure black and white: no sepia. */
+html.surf-film { --bg: #111111; --panel: rgba(0, 0, 0, 0.35); --panel-2: rgba(240, 240, 240, 0.06); --line: #d6d6d6; --text: #f0f0f0; --muted: #b4b4b4; --gold: #f0f0f0; --red: #d6d6d6;
+    --green: #cccccc; --blue: #cccccc; --amber: #f0f0f0; --navy: #141414; --navy-2: #1d1d1d; --sky-3: #272727; --surf-ink: #f0f0f0; }
+html.surf-film #slides { filter: grayscale(1) contrast(1.12) brightness(0.98); }
+html.surf-film #stage::after { opacity: calc(0.8 * var(--surf-go, 1)); }
+html.surf-film body { font-family: "Iowan Old Style", "Hoefler Text", Georgia, "Times New Roman", serif; }
+html.surf-film .h1, html.surf-film .h2, html.surf-film .h3, html.surf-film .huge, html.surf-film .stat, html.surf-film blockquote { font-family: "Iowan Old Style", "Hoefler Text", Georgia, "Times New Roman", serif;
+    font-weight: 600; letter-spacing: 0.005em; }
+html.surf-film .h1 { font-size: 112px; line-height: 1.04; }
+html.surf-film .lead, html.surf-film .muted, html.surf-film figcaption { font-style: italic; color: var(--muted); }
+html.surf-film .kicker { display: inline-block; align-self: flex-start; color: var(--text); font-family: "Iowan Old Style", Georgia, serif; font-size: 30px; font-weight: 600; letter-spacing: 0.3em; text-transform: uppercase;
+    padding: 10px 4px; border-top: 1.5px solid var(--line); border-bottom: 1.5px solid var(--line); }
+html.surf-film .card, html.surf-film .g-plate { background: rgba(0, 0, 0, 0.5); border: 6px double var(--line); border-radius: 0; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; color: var(--text); }
+html.surf-film .chip, html.surf-film .badge { background: transparent; border: 1.5px solid var(--line); border-radius: 0; color: var(--text); letter-spacing: 0.14em; text-transform: uppercase; font-size: 24px; }
+html.surf-film em, html.surf-film .accent { color: #ffffff; font-style: italic; }
+html.surf-film .photo-spot.has-photo, html.surf-film .post-fill > img { border-radius: 0 !important; }
+html.surf-film .quote-split .qs-quote { background: rgba(0, 0, 0, 0.5); border: 6px double var(--line); border-radius: 0; box-shadow: none; }
+html.surf-film .style-board .cut { background: #1d1d1d; border-radius: 0; }
+
+/* ==== The six further styles the user named on 2026-12-20 (each from one reference episode). ==== */
+/* a drawing made for a dark frame, on a light surface: its lights and darks change places, its colours stay */
+html.surf-dotgrid section.slide > svg:not(.chalk-ink):not(.fill), html.surf-mint section.slide > svg:not(.chalk-ink):not(.fill),
+html.surf-dotgrid .scene > svg, html.surf-mint .scene > svg { filter: invert(1) hue-rotate(180deg) saturate(1.25); }
+html.surf-dotgrid #stage::after, html.surf-mint #stage::after { mix-blend-mode: multiply; opacity: calc(0.5 * var(--surf-go, 1)); }
+
+/* ---- gritty-redplate-news-doc: near black, heavy corners and grain; ultra-bold capitals in white or boxed in a
+   solid red plate; pictures in hard black and white. */
+html.surf-redplate { --bg: #0b0c10; --panel: rgba(0, 0, 0, 0.45); --panel-2: rgba(255, 255, 255, 0.06); --line: #ffffff; --text: #ffffff; --muted: #c2c6cf; --gold: #ff0000; --red: #ff0000;
+    --green: #ffffff; --blue: #ffffff; --amber: #ff0000; --navy: #0c0d11; --navy-2: #15171d; --sky-3: #1e212a; --surf-ink: #ff0000; }
+html.surf-redplate .h1, html.surf-redplate .h2, html.surf-redplate .h3, html.surf-redplate .huge, html.surf-redplate .stat, html.surf-redplate .kicker, html.surf-redplate .chip, html.surf-redplate .badge,
+html.surf-redplate .g-plate, html.surf-redplate blockquote { font-family: Impact, Anton, "Montserrat Black", "Arial Black", "DIN Condensed", sans-serif; font-weight: 400; text-transform: uppercase; letter-spacing: 0.01em; }
+html.surf-redplate .h1 { font-size: 150px; line-height: 0.98; }
+html.surf-redplate .h2 { font-size: 104px; line-height: 1; }
+html.surf-redplate .h3 { font-size: 64px; line-height: 1.04; }
+html.surf-redplate .huge { font-size: 290px; letter-spacing: 0; }
+html.surf-redplate .lead, html.surf-redplate .muted, html.surf-redplate figcaption { color: var(--muted); font-weight: 600; }
+html.surf-redplate .kicker { display: inline-block; align-self: flex-start; padding: 10px 22px 6px; background: var(--red); color: #ffffff; font-size: 44px; line-height: 1.05; }
+html.surf-redplate em, html.surf-redplate .accent, html.surf-redplate .gold { font-style: normal; color: #ffffff; background: var(--red); padding: 0 0.14em; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+html.surf-redplate .card { background: var(--panel); border: 0; border-left: 10px solid var(--red); border-radius: 0; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; }
+html.surf-redplate .chip, html.surf-redplate .badge, html.surf-redplate .g-plate { background: #ffffff; color: #0b0c10; border: 0; border-radius: 0; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; }
+html.surf-redplate .photo-fill > img, html.surf-redplate .pic-fill > img, html.surf-redplate .toon-img, html.surf-redplate .toon-vid { filter: grayscale(1) contrast(1.35) brightness(0.95); }
+html.surf-redplate .scene > svg, html.surf-redplate .scene .sc, html.surf-redplate img.sc-ico { filter: grayscale(1) contrast(1.2); }
+html.surf-redplate .quote-split .qs-quote { background: none; box-shadow: none; border-left: 10px solid var(--red); border-radius: 0; }
+html.surf-redplate .style-board .cut:not(.photo):not(.footage) { background: #ffffff; color: #0b0c10; border-radius: 0; }
+html.surf-redplate .style-board .cut.note.gold { background: var(--red); color: #ffffff; }
+html.surf-redplate .style-board .cut .h3, html.surf-redplate .style-board .cut .huge { color: inherit; }
+html.surf-redplate .style-board .cut .kicker { background: #0b0c10; }
+html.surf-redplate .style-board .cut em { background: none; color: var(--red); padding: 0; }
+
+/* ---- noir-crt-sci-fi-wireframe: space black and navy behind scan lines; bold white sans, red warnings, yellow
+   marker; pictures as black and white halftone; thin glowing wire lines. */
+html.surf-noir { --bg: #000000; --panel: rgba(10, 25, 47, 0.72); --panel-2: rgba(120, 190, 255, 0.08); --line: rgba(140, 200, 255, 0.55); --text: #ffffff; --muted: #a9bbd4; --gold: #ffeb3b; --red: #e53935;
+    --green: #7fd4ff; --blue: #7fd4ff; --amber: #ffeb3b; --navy: #0a192f; --navy-2: #0f2442; --sky-3: #16325a; --surf-ink: #ffeb3b; }
+html.surf-noir .h1, html.surf-noir .h2, html.surf-noir .h3, html.surf-noir .huge, html.surf-noir .stat { font-family: "Inter Display", Inter, "Helvetica Neue", Arial, sans-serif; font-weight: 900; letter-spacing: -0.03em;
+    text-shadow: 2px 0 0 rgba(255, 40, 60, 0.35), -2px 0 0 rgba(60, 200, 255, 0.35); }
+html.surf-noir .lead, html.surf-noir .muted, html.surf-noir figcaption { color: var(--muted); }
+html.surf-noir .kicker { display: inline-block; align-self: flex-start; padding: 6px 16px 4px; background: var(--red); color: #ffffff; font-family: "SF Mono", Menlo, "Courier New", monospace; font-size: 26px; letter-spacing: 0.18em; }
+html.surf-noir em, html.surf-noir .accent { font-style: normal; color: #0a0a0a; background: var(--gold); padding: 0 0.12em; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+html.surf-noir .card, html.surf-noir .g-plate { background: var(--panel); border: 1.5px solid var(--line); border-radius: 4px; box-shadow: 0 0 34px rgba(90, 170, 255, 0.16), 0 0 0 1px rgba(0, 0, 0, 0.6) inset;
+    backdrop-filter: none; -webkit-backdrop-filter: none; color: var(--text); }
+html.surf-noir .chip, html.surf-noir .badge { background: transparent; border: 1.5px solid var(--line); border-radius: 2px; color: var(--green); font-family: "SF Mono", Menlo, monospace; letter-spacing: 0.1em; text-transform: uppercase; font-size: 24px; }
+html.surf-noir .photo-fill > img, html.surf-noir .pic-fill > img, html.surf-noir .toon-img, html.surf-noir .toon-vid { filter: grayscale(1) contrast(1.3); }
+html.surf-noir .photo-spot.has-photo::before, html.surf-noir .pic-spot.has-pic::before { content: ""; position: absolute; inset: 0; z-index: 2; pointer-events: none;
+    background: radial-gradient(circle at 50% 50%, rgba(0, 0, 0, 0.55) 0 1.2px, transparent 1.45px) 0 0 / 5px 5px; }
+html.surf-noir section.slide > svg:not(.chalk-ink):not(.fill), html.surf-noir .scene > svg, html.surf-noir img.sc-ico { filter: grayscale(1) brightness(1.15) drop-shadow(0 0 6px rgba(120, 200, 255, 0.55)); }
+html.surf-noir .quote-split .qs-quote { background: var(--panel); border: 1.5px solid var(--line); border-radius: 4px; box-shadow: none; }
+html.surf-noir .style-board .cut:not(.photo):not(.footage) { background: #0f2442; border-radius: 0; }
+
+/* ---- grunge-collage-macro-3d: purple and cyan light on a worn print; ultra-bold distressed capitals on torn white
+   strips; yellow marker; pictures as monochrome halftone cut-outs. The texture "boils" ten times a second. */
+html.surf-grunge { --bg: #0c0a12; --panel: #f3f1ea; --panel-2: #e7e4da; --line: #ffffff; --text: #ffffff; --muted: #d8d3e6; --gold: #ffff00; --red: #ff3b6b; --green: #00e5ff; --blue: #b46bff;
+    --amber: #ffff00; --navy: #120e1c; --navy-2: #1b1530; --sky-3: #261c44; --surf-ink: #ffff00; }
+html.surf-grunge #stage::after { opacity: calc(0.85 * var(--surf-go, 1)); }
+html.surf-grunge .h1, html.surf-grunge .h2, html.surf-grunge .h3, html.surf-grunge .huge, html.surf-grunge .stat, html.surf-grunge .kicker, html.surf-grunge .g-plate, html.surf-grunge blockquote {
+    font-family: Anton, Impact, "Arial Black", "DIN Condensed", sans-serif; font-weight: 400; text-transform: uppercase; letter-spacing: 0.012em; }
+html.surf-grunge .h1 { font-size: 156px; line-height: 0.96; }
+html.surf-grunge .h2 { font-size: 108px; line-height: 0.98; }
+html.surf-grunge .h3 { font-size: 66px; line-height: 1.02; }
+html.surf-grunge .huge { font-size: 300px; letter-spacing: 0; }
+/* a torn strip of white paper with black type */
+html.surf-grunge .kicker, html.surf-grunge .g-plate, html.surf-grunge .chip, html.surf-grunge .badge { display: inline-block; align-self: flex-start; background: #f3f1ea; color: #0c0a12; border: 0; border-radius: 0; box-shadow: 0 6px 0 rgba(0, 0, 0, 0.35);
+    padding: 10px 24px 6px; backdrop-filter: none; -webkit-backdrop-filter: none;
+    clip-path: polygon(0 8%, 3% 0, 7% 6%, 12% 1%, 20% 5%, 31% 0, 44% 4%, 58% 0, 71% 5%, 84% 1%, 93% 6%, 100% 2%, 99% 30%, 100% 58%, 98% 80%, 100% 96%, 90% 100%, 78% 95%, 63% 100%, 49% 96%, 34% 100%, 21% 95%, 9% 100%, 0 94%, 2% 66%, 0 40%); }
+html.surf-grunge .kicker { font-size: 44px; transform: rotate(-1.5deg); }
+html.surf-grunge em, html.surf-grunge .accent, html.surf-grunge .gold { font-style: normal; color: #0c0a12; background: var(--gold); padding: 0 0.12em; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+html.surf-grunge .card { background: #f3f1ea; color: #0c0a12; border: 0; border-radius: 0; box-shadow: 10px 12px 0 rgba(0, 0, 0, 0.45); backdrop-filter: none; -webkit-backdrop-filter: none; transform: rotate(-0.6deg); }
+html.surf-grunge .card .h1, html.surf-grunge .card .h2, html.surf-grunge .card .h3, html.surf-grunge .card .huge, html.surf-grunge .card .stat { color: #0c0a12; }
+html.surf-grunge .card .lead, html.surf-grunge .card .muted { color: #47425a; }
+html.surf-grunge .photo-fill > img, html.surf-grunge .pic-fill > img, html.surf-grunge .toon-img, html.surf-grunge .toon-vid { filter: grayscale(1) contrast(1.45) brightness(1.02); }
+html.surf-grunge .photo-spot.has-photo::before, html.surf-grunge .pic-spot.has-pic::before { content: ""; position: absolute; inset: 0; z-index: 2; pointer-events: none;
+    background: radial-gradient(circle at 50% 50%, rgba(0, 0, 0, 0.6) 0 1.5px, transparent 1.8px) 0 0 / 6px 6px; }
+html.surf-grunge section.slide > svg:not(.chalk-ink):not(.fill), html.surf-grunge .scene > svg, html.surf-grunge img.sc-ico { filter: grayscale(1) contrast(1.5) brightness(1.1); }
+html.surf-grunge .quote-split .qs-quote { background: #f3f1ea; color: #0c0a12; border-radius: 0; box-shadow: 12px 14px 0 rgba(0, 0, 0, 0.45); }
+html.surf-grunge .quote-split blockquote, html.surf-grunge .quote-split blockquote::before, html.surf-grunge .quote-split blockquote::after { color: #0c0a12; }
+html.surf-grunge .quote-split figcaption { color: #47425a; }
+html.surf-grunge .style-board .cut:not(.photo):not(.footage) { background: #f3f1ea; color: #0c0a12; border-radius: 0; }
+html.surf-grunge .style-board .cut .h3, html.surf-grunge .style-board .cut .huge { color: #0c0a12; }
+html.surf-grunge .style-board .cut .kicker { box-shadow: none; background: #0c0a12; color: #f3f1ea; }
+
+/* ---- glassmorphic-3d-tech: a midnight room with a glass floor; see-through panels with a thin cyan edge;
+   orange numbers; clean white geometric sans. */
+html.surf-glass { --bg: #050b14; --panel: rgba(120, 190, 255, 0.07); --panel-2: rgba(120, 190, 255, 0.1); --line: rgba(0, 229, 255, 0.75); --text: #ffffff; --muted: #a7b9d3; --gold: #ff6b00; --red: #ff6b00;
+    --green: #00e5ff; --blue: #00e5ff; --amber: #ff6b00; --navy: #0a1931; --navy-2: #0e2244; --sky-3: #14305c; --surf-ink: #00e5ff; }
+html.surf-glass .h1, html.surf-glass .h2, html.surf-glass .h3 { font-family: Inter, "Inter Display", Roboto, "Helvetica Neue", Arial, sans-serif; font-weight: 700; letter-spacing: -0.025em; }
+html.surf-glass .huge, html.surf-glass .stat { font-family: Inter, "Inter Display", Roboto, sans-serif; font-weight: 800; letter-spacing: -0.04em; color: var(--gold); text-shadow: 0 0 40px rgba(255, 107, 0, 0.45); }
+html.surf-glass .kicker { color: var(--green); letter-spacing: 0.2em; font-weight: 600; font-size: 26px; }
+html.surf-glass em, html.surf-glass .accent, html.surf-glass .gold { font-style: normal; color: var(--gold); }
+html.surf-glass .card, html.surf-glass .g-plate, html.surf-glass .quote-split .qs-quote { background: linear-gradient(155deg, rgba(150, 210, 255, 0.16), rgba(90, 150, 230, 0.05)); border: 1px solid var(--line); border-radius: 22px;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5), 0 0 26px rgba(0, 229, 255, 0.16), 0 1px 0 rgba(255, 255, 255, 0.28) inset; backdrop-filter: blur(18px) saturate(1.3); -webkit-backdrop-filter: blur(18px) saturate(1.3); color: var(--text); }
+html.surf-glass .chip, html.surf-glass .badge { background: rgba(0, 229, 255, 0.08); border: 1px solid var(--line); border-radius: 999px; color: var(--text); box-shadow: none; }
+html.surf-glass .style-board .cut:not(.photo):not(.footage) { background: rgba(120, 190, 255, 0.1); border: 1px solid var(--line); border-radius: 18px; }
+html.surf-glass section.slide > svg:not(.chalk-ink):not(.fill), html.surf-glass img.sc-ico { filter: drop-shadow(0 0 10px rgba(0, 229, 255, 0.35)); }
+
+/* ---- slate-cyan-dotgrid-hybrid: crisp off-white with a dot grid; near-black type; bold flat colour in crimson,
+   teal, blue and yellow; rounded white cards floating with depth. */
+html.surf-dotgrid { --bg: #f5f5f7; --panel: #ffffff; --panel-2: #eef0f4; --line: #d5d9e0; --text: #14171d; --muted: #5a6474; --gold: #e63946; --red: #e63946; --green: #2a9d8f; --blue: #0077b6;
+    --amber: #ffd23f; --navy: #f5f5f7; --navy-2: #eceef2; --sky-3: #e2e5ea; --surf-ink: #e63946; }
+html.surf-dotgrid .h1, html.surf-dotgrid .h2, html.surf-dotgrid .h3, html.surf-dotgrid .huge, html.surf-dotgrid .stat { font-family: "Inter Display", Inter, "Helvetica Neue", Arial, sans-serif; font-weight: 800; letter-spacing: -0.035em; color: var(--text); }
+html.surf-dotgrid .lead, html.surf-dotgrid .muted, html.surf-dotgrid figcaption { color: var(--muted); }
+html.surf-dotgrid .kicker { display: inline-block; align-self: flex-start; padding: 6px 18px; border-radius: 999px; background: var(--blue); color: #ffffff; font-size: 26px; letter-spacing: 0.12em; }
+html.surf-dotgrid em, html.surf-dotgrid .accent, html.surf-dotgrid .gold { font-style: normal; color: var(--red); }
+html.surf-dotgrid .card, html.surf-dotgrid .g-plate, html.surf-dotgrid .quote-split .qs-quote { background: #ffffff; border: 1px solid var(--line); border-radius: 26px; color: var(--text);
+    box-shadow: 0 30px 60px rgba(30, 40, 60, 0.18), 0 6px 14px rgba(30, 40, 60, 0.1); backdrop-filter: none; -webkit-backdrop-filter: none; }
+html.surf-dotgrid .quote-split blockquote, html.surf-dotgrid .quote-split blockquote::before, html.surf-dotgrid .quote-split blockquote::after { color: var(--text); }
+html.surf-dotgrid .chip, html.surf-dotgrid .badge { background: #ffffff; border: 2px solid var(--green); border-radius: 999px; color: var(--text); box-shadow: 0 6px 14px rgba(30, 40, 60, 0.12); }
+html.surf-dotgrid img.sc-ico { filter: invert(1) hue-rotate(180deg) saturate(1.4) drop-shadow(0 10px 14px rgba(30, 40, 60, 0.25)); }
+html.surf-dotgrid .photo-spot.has-photo, html.surf-dotgrid .post-fill > img, html.surf-dotgrid .skeleton.xpost.shot:not(.cut) { border-radius: 22px !important; box-shadow: 0 30px 60px rgba(30, 40, 60, 0.28) !important; }
+html.surf-dotgrid .style-board .cut:not(.photo):not(.footage):not(.logo-tile) { background: #ffffff; color: var(--text); border-radius: 18px; }
+html.surf-dotgrid .style-board .cut.note.gold { background: var(--amber); }
+html.surf-dotgrid .style-board .cut .h3, html.surf-dotgrid .style-board .cut .huge { color: var(--text); }
+html.surf-dotgrid section.slide.style-board > .chalk, html.surf-dotgrid section.slide.style-board > .chalk-ring { color: var(--text); }
+html.surf-dotgrid section.slide.style-board > svg.chalk-ink path, html.surf-dotgrid .chalk-ring svg.chalk-ink path { stroke: var(--text); }
+
+/* ---- paper-mint-splitscreen-saas: bright textured paper; near-black extra-bold type; the key words in italic
+   mint and violet; rounded cards with deep shadows; dark windows for code and posts. */
+html.surf-mint { --bg: #f1f3f5; --panel: #ffffff; --panel-2: #f1f3f5; --line: #dee2e6; --text: #111111; --muted: #5c6470; --gold: #20c997; --red: #845ef7; --green: #20c997; --blue: #845ef7;
+    --amber: #845ef7; --navy: #f8f9fa; --navy-2: #eef0f3; --sky-3: #e3e6ea; --surf-ink: #20c997; }
+html.surf-mint .h1, html.surf-mint .h2, html.surf-mint .h3, html.surf-mint .huge, html.surf-mint .stat { font-family: "Inter Display", Inter, Poppins, "Helvetica Neue", Arial, sans-serif; font-weight: 800; letter-spacing: -0.04em; color: var(--text); }
+html.surf-mint .h1 { font-size: 124px; line-height: 0.98; }
+html.surf-mint .lead, html.surf-mint .muted, html.surf-mint figcaption { color: var(--muted); }
+html.surf-mint .kicker { color: var(--blue); letter-spacing: 0.16em; font-size: 26px; font-weight: 800; }
+html.surf-mint em, html.surf-mint .accent, html.surf-mint .gold { font-style: italic; color: var(--green); }
+html.surf-mint .card, html.surf-mint .g-plate, html.surf-mint .quote-split .qs-quote { background: #ffffff; border: 0; border-radius: 28px; color: var(--text); box-shadow: 0 40px 80px rgba(20, 30, 50, 0.22), 0 8px 18px rgba(20, 30, 50, 0.1);
+    backdrop-filter: none; -webkit-backdrop-filter: none; }
+html.surf-mint .quote-split blockquote, html.surf-mint .quote-split blockquote::before, html.surf-mint .quote-split blockquote::after { color: var(--text); }
+html.surf-mint .quote-split blockquote em { color: var(--blue); }
+html.surf-mint .chip, html.surf-mint .badge { background: #0b0e14; border: 0; border-radius: 12px; color: #20c997; font-family: "SF Mono", Menlo, "Courier New", monospace; font-size: 24px; box-shadow: 0 10px 20px rgba(20, 30, 50, 0.25); }
+html.surf-mint img.sc-ico { filter: invert(1) hue-rotate(180deg) saturate(1.3) drop-shadow(0 12px 18px rgba(20, 30, 50, 0.25)); }
+html.surf-mint .photo-spot.has-photo, html.surf-mint .post-fill > img, html.surf-mint .skeleton.xpost.shot:not(.cut) { border-radius: 24px !important; box-shadow: 0 40px 80px rgba(20, 30, 50, 0.35) !important; }
+html.surf-mint .style-board .cut:not(.photo):not(.footage):not(.logo-tile) { background: #ffffff; color: var(--text); border-radius: 20px; }
+html.surf-mint .style-board .cut.note.gold { background: #20c997; }
+html.surf-mint .style-board .cut .h3, html.surf-mint .style-board .cut .huge { color: var(--text); }
+html.surf-mint section.slide.style-board > .chalk, html.surf-mint section.slide.style-board > .chalk-ring { color: var(--text); }
+html.surf-mint section.slide.style-board > svg.chalk-ink path, html.surf-mint .chalk-ring svg.chalk-ink path { stroke: var(--text); }
+/* On a surface the key words are marked by the look itself (a colour, a plate, a marker block): the app's own
+   hand-drawn strokes are measured for the navy type and would cross these letters. */
+html.surf #emphasis-ink { display: none; }
+/* The accent note of a cut-out board keeps its own ground and readable words in every look. */
+html.surf-noir .style-board .cut.note.gold { background: var(--gold); color: #0a0a0a; }
+html.surf-noir .style-board .cut.note.gold .kicker { background: #0a0a0a; color: var(--gold); opacity: 1; }
+html.surf-glass .style-board .cut.note.gold { background: rgba(255, 107, 0, 0.22); border-color: var(--gold); color: var(--text); }
+html.surf-glass .style-board .cut.note.gold .kicker, html.surf-glass .style-board .cut.note.gold .h3 { color: var(--text); opacity: 1; }
+html.surf-grunge .style-board .cut .kicker { color: #f3f1ea !important; opacity: 1 !important; }
+html.surf-redplate .style-board .cut.note.gold .kicker { color: #ffffff; opacity: 1; }
+html.surf-film .style-board .cut.note.gold { background: #f0f0f0; color: #141414; }
+/* An EMPTY card is a backdrop: the slide's words lie over it as its neighbours, in the surface's light type. It
+   stays a dark ruled panel in the looks whose cards are white paper (user, 2026-12-20, of white words on a white
+   sheet: "make sure this style has the typography show up clearly"). */
+html.surf-slate .card:empty, html.surf-paper .card:empty, html.surf-grunge .card:empty { background: rgba(0, 0, 0, 0.34); color: var(--text); border: 0; border-top: 2px solid var(--line);
+    border-bottom: 2px solid var(--line); border-radius: 0; box-shadow: none; transform: none; }
+html.surf-paper .card:empty::before { display: none; }
+
+/* Paper notes (Scrapbook, Grunge collage): everything written ON the white paper is dark ink, whatever colour the
+   slide gave it for a dark ground; the accent words are red. */
+html.surf-paper .card:not(:empty) *, html.surf-paper .g-plate, html.surf-paper .g-plate *, html.surf-grunge .card:not(:empty) *, html.surf-grunge .g-plate, html.surf-grunge .g-plate *,
+html.surf-paper .quote-split .qs-quote *, html.surf-grunge .quote-split .qs-quote * { color: #17191e !important; }
+html.surf-paper .card:not(:empty) em, html.surf-paper .card:not(:empty) .gold, html.surf-paper .card:not(:empty) .accent, html.surf-paper .g-plate em, html.surf-paper .g-plate .gold, html.surf-paper .g-plate .accent,
+html.surf-paper .quote-split .qs-quote em { color: #d62828 !important; }
+html.surf-paper .card:not(:empty) .kicker, html.surf-grunge .card:not(:empty) .kicker { color: #ffffff !important; }
+html.surf-grunge .card:not(:empty) .kicker { color: #0c0a12 !important; }
+/* the same guard on the light looks: words given a light colour for a dark ground are dark here */
+html.surf-dotgrid .white, html.surf-mint .white, html.surf-dotgrid .card *, html.surf-mint .card *, html.surf-dotgrid .g-plate *, html.surf-mint .g-plate * { color: var(--text); }
+html.surf-dotgrid .card em, html.surf-dotgrid .card .gold, html.surf-dotgrid .g-plate .gold { color: var(--red); }
+html.surf-mint .card em, html.surf-mint .card .gold, html.surf-mint .g-plate .gold { color: var(--green); }
+
+/* A big-caps quote beside a cut-out speaker, in a look that rules a line down the quote's left side
+   (user, 2026-12-21: "the line is bumping up to the quote in this style"): the words keep clear of the line. */
+html.surf-slate .qs-cutout .quote-split .qs-quote, html.surf-lab .qs-cutout .quote-split .qs-quote,
+html.surf-chalk .qs-cutout .quote-split .qs-quote, html.surf-redplate .qs-cutout .quote-split .qs-quote { padding-left: 44px; }
+
+/* A long post beside its quote: as wide as the pane, from its top, the pane as tall as the frame allows; the
+   rest is cut off at the bottom (user, 2026-12-21: "zoom into the top half and make the image larger"). */
+.quote-split.has-post.tall-post .qs-media { top: 56px; height: 968px; }
+.photo-spot > .post-fill.tall { align-items: flex-start; overflow: hidden; border-radius: 22px; }
+.photo-spot > .post-fill.tall > img { width: 100%; max-width: 100%; max-height: none; height: auto; }
+
+/* The container of a bar (an empty box in the panel colour, under the bar's coloured fill) must show against the
+   board (user, 2026-12-21: "you can't see the container of the bar -- it is darker grey but you can't see it
+   clearly over the background"): a lighter wash and a clear edge, in every look. */
+#slides section [style*="background:var(--panel)"]:empty, #slides section [style*="background: var(--panel)"]:empty {
+  background: rgba(150, 160, 176, 0.20) !important; box-shadow: inset 0 0 0 2px rgba(170, 180, 196, 0.62); }
+.photo-spot > .post-fill.tall > img { transform-origin: 50% 0; }

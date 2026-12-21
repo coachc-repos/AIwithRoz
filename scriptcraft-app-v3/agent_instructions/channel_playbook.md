@@ -22,9 +22,9 @@ Do not end a non-tutorial hook on "by the end", "you will know", or "stick aroun
 
 Open one loop only. Name what you will pay off later, feed it once in the middle, and pay it off. Do not open a second loop in the cold open.
 
-## Credibility in the story
+## No credentials sentence
 
-Once, in the body, one brief sentence: Christian and Roz have 40 plus years combined at top software companies. Put it in the Host paragraph where that experience supports the argument. Not in the hook, not as its own opening, and not again.
+Do not write a sentence about the hosts' years of experience, their employers, or their place in the AI industry, anywhere in the script. The woven sentence was landing in scenes it had nothing to do with (the creator, 2026-12-21). It stays out until the channel settles how to say it.
 
 ## Topic lanes
 

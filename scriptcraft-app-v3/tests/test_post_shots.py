@@ -58,6 +58,44 @@ out = ps.dress(html, proj, {"s16": told, "s17": "Bananas are yellow."})
 assert 'class="skeleton xpost shot" data-post="33333"' in out and "background-image:url(data:image/jpeg;base64," in out and "aspect-ratio:760 / 400" in out
 assert out.count("sk-avatar") == 1 and 'style="background-image' in out and "margin-top:18px" in out
 assert ps.dress(html, P(tmp / "none", ""), {}) == html
+# a quote slide whose quote is from a post shows that post, whole, in its left pane (user, 2026-12-20: "you need to show
+# the X post image or simulation exactly and then have the quote large on the right -- I shouldn't have to find it copy
+# it and upload that image"); a quote that is from no post keeps its empty photo spot; a photo the user adds wins (CSS)
+qs = lambda sid, q: (f'<section id="{sid}" data-kind="slide"><div class="quote-split"><div class="qs-media"><div class="photo-spot"></div></div>'
+                     f'<figure class="qs-quote"><blockquote data-at="Thank you">{q}</blockquote><figcaption>— Elon Musk, post on X, December 2026</figcaption></figure></div></section>')
+qh = qs("s30", "Thank you to the European Union member countries who <em>voted overwhelmingly</em> to approve Tesla supervised FSD") \
+    + qs("s31", "We will build a city on Mars before the decade ends, and nobody believes it")
+qo = ps.dress(qh, proj, {})
+# (this post is taller than its pane: it is shown at the pane's full width from its top, user 2026-12-21)
+assert 'class="quote-split has-post tall-post"' in qo and qo.count("has-post") == 2 and 'class="photo-spot has-post" data-post="11111"' in qo
+assert '<div class="post-fill tall"><img alt="" width="880" height="953" src="data:image/jpeg;base64,' in qo, qo[:600]
+assert ".photo-spot > .post-fill.tall > img { width: 100%;" in (ROOT / "static/explainer/design.css").read_text()
+assert qo.split('id="s31"')[1].count("post-fill") == 0 and '<div class="photo-spot"></div>' in qo.split('id="s31"')[1]
+assert ps.dress(qo, proj, {}) == qo, "dressed once"
+assert ps.quote_post(st, "Probably approved in the UK by then") == "22222" and ps.quote_post(st, "approved by then") is None
+# the picture is the post's own card: the page's loading outline under it is cut off
+from PIL import ImageDraw as _ID
+_im = Image.new("RGB", (1200, 1000), "#000000"); _ID.Draw(_im).rectangle([0, 0, 1199, 699], fill="#15202b"); _ID.Draw(_im).rectangle([200, 760, 900, 790], fill="#1c2732")
+_f = tmp / "embed.png"; _im.save(_f)
+assert 700 <= ps.card_bottom(_f) <= 706, ps.card_bottom(_f)
+assert ps.MAX_POSTS >= 30, "a weekly script links about 27 posts"
+# 🚀 with a build the drawings, the b-roll, the posts' pictures, the animation and the 3D models are made by the
+# app itself (user, 2026-12-21); the page only sends the switch (see test_auto_media.py for the server's part)
+tpl = (ROOT / "templates/index.html").read_text()
+for need in ("Object.assign({ auto_media: _xvAutoMediaOn(), voiceover: audio,", "_xvPost(_xvApi('/extend'), { auto_media: _xvAutoMediaOn() })",
+             "_xvPost(_xvApi('/regenerate'), { auto_media: _xvAutoMediaOn(), start: start,", 'id="xvAutoMediaOn"',
+             "localStorage.getItem('xvAutoMedia') !== '0'"):
+    assert need in tpl, need
+assert "_xvAutoMedia()" not in tpl, "the page starts no paid run itself: the server does, once"
+# 📸 the posts are read once a video when the dialog shows it, also when its script asks for the subscribe itself
+# (user, 2026-12-20: "I still don't see the image of the X post showing up next to this quote")
+gui = (ROOT / "web_gui.py").read_text()
+for need in ('proj.data["posts_read"] = time.time()', 'if auto and (p.data.get("posts_read")', '"started": False', "auto = bool(data.get(\"auto\"))"):
+    assert need in gui, need
+for need in ("async function _xvPostsMaybe()", "_xvPost(_xvApi('/post-videos'), { auto: true })", "_xvPostsMaybe();"):
+    assert need in tpl, need
+css = (ROOT / "static/explainer/design.css").read_text()
+assert ".photo-spot.has-photo > .post-fill { display: none; }" in css and ".quote-split.has-post .qs-media" in css
 # a 3D page that is a post carries the screenshot
 sc = ps.dress_scenes([{"id": "s20", "spec": {"objects": [{"kind": "sheet", "text": "Elon's post | voted overwhelmingly to approve Tesla supervised FSD in Europe", "label": "Elon's post"},
                                                           {"kind": "sheet", "text": "Supporting analyses | the evidence", "label": ""}]}}], proj, {})
@@ -83,7 +121,7 @@ assert td.TESLA_SCREEN in td.shot_prompt(inside, cast, False) and td.TESLA_SCREE
 # ✏️ chalk: faster, rough and grainy; 3D captions with no frame; glassier corner graphics; request bars on top
 ed = (ROOT / "static/explainer/edit.js").read_text(); rt = (ROOT / "static/explainer/runtime.js").read_text()
 sty = (ROOT / "explainer_styles.py").read_text(); tpl = (ROOT / "templates/index.html").read_text()
-assert "chalk: 0.5," in rt and "'Q' + cx.toFixed(1)" in ed and "Math.sin(f * 13" not in ed and "stroke-width: 12;" in css and "feTurbulence" in ed and "feDisplacementMap" in ed and "chalk-grain-" in ed
+assert "chalk: 0.34," in rt and "'Q' + cx.toFixed(1)" in ed and "Math.sin(f * 13" not in ed and "stroke-width: 12;" in css and "feTurbulence" in ed and "feDisplacementMap" in ed and "chalk-grain-" in ed
 assert "#s3d-labels .s3d-pill { position: absolute; left: 0; top: 0; padding: 4px 8px; background: none; border: 0;" in sty
 assert "background: #f7f3ea; border: 2px solid #d3c9b5" not in sty and "blur(22px) saturate(1.8) brightness(0.74)" in sty
 # 𝕏 a phone about Elon's posts shows the X logo and his name; the AI model's balls are grey

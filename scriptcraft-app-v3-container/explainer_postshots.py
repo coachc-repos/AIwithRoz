@@ -24,8 +24,8 @@ from typing import Callable, Optional
 
 DIR = "posts"
 KEY = "post_shots"
-MAX_POSTS = 16              # posts of the script that are looked at
-MAX_SHOTS = 28              # screenshots kept for one video
+MAX_POSTS = 32              # posts of the script that are looked at
+MAX_SHOTS = 64              # screenshots kept for one video
 CARD_W = 760                # a slide card's picture, in pixels
 CARD_TOP = 400              # ... and how much of the post's height it shows (its head: the card stays small)
 SHEET_W = 1000              # a 3D page's picture
@@ -129,6 +129,34 @@ def capture(project, *, cancel=None, status: Callable = lambda *a, **k: None, lo
     return {"posts": len(posts), "made": made, "have": len(store)}
 
 
+def known_pages(project, limit: int = MAX_SHOTS) -> list:
+    """The posts on X this video already has an address for: [{url, who, text, how}]. The script links its
+    posts, and the app has read the post each one answers or quotes. A demo plan is given these, so that it
+    never asks the producer for a post's address the app holds (user, 2026-12-21, with "No steps for s64:
+    Claude needs X (x.com): the yabbanx post ... (post URL)": "this doesn't make sense")."""
+    import explainer_postvideos as xpv
+    script = project.read("script.txt") or ""
+    store = project.data.get(KEY) or {}
+    out, seen = [], set()
+
+    def add(sid, url, rec, note=""):
+        if sid in seen or len(out) >= limit:
+            return
+        seen.add(sid)
+        rec = rec if isinstance(rec, dict) else {}
+        out.append({"url": url, "who": " ".join(x for x in (rec.get("name") or "", "@" + rec["handle"] if rec.get("handle") else "") if x),
+                    "text": " ".join(str(rec.get("text") or "").split())[:220], "how": rec.get("how") or "own",
+                    "note": " ".join(str(note or rec.get("note") or "").split())[:160]})
+
+    for post in xpv.script_posts(script):
+        add(post["id"], post["url"], store.get(post["id"]), xpv.near_words(script, post["pos"], NOTE_WORDS))
+    for sid, rec in store.items():
+        handle = re.sub(r"[^A-Za-z0-9_]", "", str((rec or {}).get("handle") or "")) if isinstance(rec, dict) else ""
+        if handle and str(sid).isdigit():
+            add(str(sid), f"https://x.com/{handle}/status/{sid}", rec)
+    return out
+
+
 def pick(store: dict, said: str, shown: str = "") -> Optional[str]:
     """The post a stand-in shows. `said`: the narration of its scene; `shown`: the words on or beside the stand-in
     (a card's caption, a sheet's title and marked line). First the post the words are about (its own words, its
@@ -160,18 +188,42 @@ def pick(store: dict, said: str, shown: str = "") -> Optional[str]:
 _URI_CACHE: dict = {}
 
 
-def uri(project, sid: str, width: int = CARD_W, top: int = 0) -> str:
+_BOTTOM_CACHE: dict = {}
+
+
+def card_bottom(path: Path) -> int:
+    """The row where the post's own card ends in a screenshot of X's embed page (the page goes on below it with
+    the grey outline of a reply that is still loading: not part of the post). The card is lighter than the page
+    at its left edge, where the outline does not reach. The picture's height when no such edge is found."""
+    key = (str(path), path.stat().st_mtime_ns)
+    if key not in _BOTTOM_CACHE:
+        from PIL import Image
+        im = Image.open(path).convert("RGB")
+        x, px, last = max(2, round(im.width * 0.03)), im.load(), -1
+        for y in range(im.height):
+            r, g, b = px[x, y]
+            if b >= 34 and b > r + 8:                 # the card's dark blue (the page under it is black)
+                last = y
+        if len(_BOTTOM_CACHE) > 200:
+            _BOTTOM_CACHE.clear()
+        _BOTTOM_CACHE[key] = min(im.height, last + 4) if last > im.height * 0.25 else im.height
+    return _BOTTOM_CACHE[key]
+
+
+def uri(project, sid: str, width: int = CARD_W, top: int = 0, trim: bool = False) -> str:
     """A JPEG data URI of the screenshot, `width` wide. `top`: only its first `top` pixels of height, at that
     width (a card shows the head of a long post); 0 = whole."""
     rec = shots(project).get(str(sid))
     if not rec:
         return ""
     path = Path(project.dir) / rec["file"]
-    key = (str(path), path.stat().st_mtime_ns, width, top)
+    key = (str(path), path.stat().st_mtime_ns, width, top, trim)
     if key in _URI_CACHE:
         return _URI_CACHE[key]
     from PIL import Image
     im = Image.open(path).convert("RGB")
+    if trim:                                          # (only the post's own card)
+        im = im.crop((0, 0, im.width, card_bottom(path)))
     if im.width != width:
         im = im.resize((width, max(2, round(im.height * width / im.width))), Image.LANCZOS)
     if top and im.height > top:
@@ -225,17 +277,122 @@ _SKEL_RE = re.compile(r'<div class="([^"]*\bskeleton\b[^"]*\bxpost\b[^"]*)"([^>]
 _TAG_RE = re.compile(r"<[^>]+>")
 
 
+_BQ_RE = re.compile(r"<blockquote\b[^>]*>(.*?)</blockquote>", re.S)
+_SPOT_RE = re.compile(r'<div class="(photo-spot\b[^"]*)"([^>]*)>')
+QUOTE_MATCH = 0.6           # share of a quote's own words that are in the post, for the post to be its source
+QUOTE_W = 880               # the post's picture beside a quote
+QUOTE_TALL = 780 / 884      # a post taller than the pane's own shape is "tall": shown from its top, at full width
+
+
+def quote_post(store: dict, quote: str) -> Optional[str]:
+    """The post a quoted line comes from: the one that holds most of the quote's own words (a quote is word for
+    word). None when no post holds QUOTE_MATCH of them: a quote from an interview keeps its photo spot."""
+    words = _keys(quote)
+    if len(words) < 2:
+        return None
+    best, share = None, 0.0
+    for sid, rec in store.items():
+        got = len(words & _keys(rec.get("text"))) / len(words)
+        if got > share:
+            best, share = sid, got
+    return best if share >= (QUOTE_MATCH if len(words) >= 3 else 1.0) else None      # (a two-word quote: both words)
+
+
+def _quote_post(body: str, project, store: dict) -> str:
+    """A quote slide whose quote is from a post shows that post, whole, in its left pane (user, 2026-12-20: "you
+    need to show the X post image or simulation exactly and then have the quote large on the right -- I shouldn't
+    have to find it copy it and upload that image"). The photo spot stays: a photo the user adds there wins."""
+    if "quote-split" not in body or "photo-spot" not in body or "post-fill" in body:
+        return body
+    quote = _BQ_RE.search(body)
+    got = quote_post(store, _TAG_RE.sub(" ", quote.group(1))) if quote else None
+    if not got:
+        return body
+    rec = store[got]
+    full = max(1, int(rec.get("h") or 1))
+    w, h = _size(project, got, QUOTE_W)
+    h = max(2, round(h * min(full, card_bottom(Path(project.dir) / rec["file"])) / full))
+    # A long post (pictures, a quoted post under it) shown whole is too small to read (user, 2026-12-21: "the post
+    # on the left is too long so you can't see the actual post -- it can be taller you just need to zoom into the
+    # top half and make the image larger"): it fills the pane's width, the pane is the frame's height, and what
+    # does not fit is cut off at the bottom.
+    tall = h > w * QUOTE_TALL
+    fill = (f'<div class="post-fill{" tall" if tall else ""}"><img alt="" width="{w}" height="{h}" src="{uri(project, got, QUOTE_W, trim=True)}"></div>')
+    body = _SPOT_RE.sub(lambda k: f'<div class="{k.group(1)} has-post" data-post="{got}"{k.group(2)}>{fill}', body, count=1)
+    return re.sub(r'class="quote-split\b', 'class="quote-split has-post' + (" tall-post" if tall else ""), body, count=1)
+
+
+_DEMO_KIND_RE = re.compile(r'\sdata-demo="[^"]*"')
+_PROMOTE_CARD = (
+    '<div class="card" style="position:absolute; left:140px; top:160px; width:1000px">'
+    '<div class="skeleton xpost"><div class="sk-avatar"></div>'
+    '<div class="sk-line"></div><div class="sk-line"></div><div class="sk-line"></div></div></div>'
+)
+
+
+def promote_tweet_scenes(html: str, project, said: dict) -> str:
+    """A demo-only section whose words match a saved post becomes a tweet scene.
+
+    The post card is the primary picture (data-kind="slide", not "demo"). A simulated demo, when one
+    plays on that slide, is a corner inset the page draws over this picture. A section that does not
+    match a post is left as a demo."""
+    store = shots(project)
+    if not html or 'data-kind="demo"' not in html:
+        return html or ""
+
+    def section(m):
+        open_tag, sid, body, close = m.group(1), m.group(2), m.group(3), m.group(4)
+        if 'data-kind="demo"' not in open_tag:
+            return m.group(0)
+        told = str((said or {}).get(sid) or "")
+        shown = _TAG_RE.sub(" ", body)
+        has_post = bool(re.search(r"\bxpost\b|post-fill|data-post=", body))
+        # A card already on the slide is the post. Otherwise the saved screenshot has to match the words.
+        if not has_post and not (store and pick(store, told, shown)):
+            return m.group(0)
+        open_tag = open_tag.replace('data-kind="demo"', 'data-kind="slide"', 1)
+        open_tag = open_tag.replace("kind-demo", "kind-slide", 1)
+        open_tag = _DEMO_KIND_RE.sub("", open_tag, count=1)
+        if not has_post:
+            body = _PROMOTE_CARD + body
+        return open_tag + body + close
+
+    return _SEC_RE.sub(section, html)
+
+
+def sync_tweet_kinds(compiled: dict) -> None:
+    """Sections dress() turned from a demo-only scene into a tweet scene are slides in the metadata too."""
+    html = (compiled or {}).get("html") or ""
+    if not html:
+        return
+    for m in compiled.get("slides") or []:
+        sid = str((m or {}).get("id") or "")
+        found = re.search(r'<section\b[^>]*\bid="' + re.escape(sid) + r'"[^>]*>.*?</section>', html, re.S)
+        if not found:
+            continue
+        sec = found.group(0)
+        opening = sec[:sec.find(">") + 1]
+        if 'data-kind="demo"' in opening:
+            continue
+        if m.get("kind") == "demo" and re.search(r"\bxpost\b|post-fill|data-post=", sec):
+            m["kind"] = "slide"
+            m["demo"] = ""
+
+
 def dress(html: str, project, said: dict) -> str:
     """The page with every placeholder post card on a slide (.skeleton.xpost) showing its post's screenshot.
+    A demo-only section that matches a saved post is a tweet scene first, so the post stays the picture.
     `said`: {slide id: the narration during it}."""
+    html = promote_tweet_scenes(html, project, said)
     store = shots(project)
-    if not store or "xpost" not in (html or ""):
+    if not store or ("xpost" not in (html or "") and "quote-split" not in (html or "")):
         return html
 
     def section(m):
         sid, body = m.group(2), m.group(3)
+        body = _quote_post(body, project, store)
         if "xpost" not in body:
-            return m.group(0)
+            return m.group(1) + body + m.group(4)
         told = str((said or {}).get(sid) or "")
 
         def card(k):
@@ -278,8 +435,12 @@ def dress_scenes(scenes: list, project, said: dict) -> list:
         if node.get("kind") == "sheet" and _SHEET_POST_RE.search(f'{node.get("text") or ""} {node.get("label") or ""}'):
             got = pick(store, told, f'{node.get("text") or ""} {node.get("label") or ""}')
             if got:
-                w, h = _size(project, got, SHEET_W, 1500)
-                return {**node, "shot": uri(project, got, SHEET_W, 1500), "shot_aspect": round(w / h, 4)}
+                # (only the post's own card: the page's loading outline under it is cut off, as beside a quote)
+                rec = store[got]
+                full = max(1, int(rec.get("h") or 1))
+                w, h = _size(project, got, SHEET_W)
+                h = min(1500, max(2, round(h * min(full, card_bottom(Path(project.dir) / rec["file"])) / full)))
+                return {**node, "shot": uri(project, got, SHEET_W, h, trim=True), "shot_aspect": round(w / h, 4)}
             face = avatar(project, str(node.get("text") or node.get("label") or ""))
             return {**node, "avatar": face} if face else node
         return {k: walk(v, told) for k, v in node.items()}

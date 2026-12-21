@@ -130,7 +130,7 @@
         var W = 1024, H = 1024;
         _wood = texCanvas(W, H, function (g) {
             var r = seeded(20261128), TAU = Math.PI * 2;
-            var tones = [[74, 44, 25], [61, 35, 19], [82, 50, 29], [68, 40, 22]];
+            var tones = [[47, 50, 56], [38, 40, 45], [53, 56, 63], [43, 45, 51]];
             var boards = 4, bh = H / boards;
             for (var b = 0; b < boards; b++) {
                 var y0 = b * bh, base = tones[b];
@@ -138,16 +138,16 @@
                 g.fillRect(0, y0, W, bh);
                 // A soft lighter streak along the board.
                 var grad = g.createLinearGradient(0, y0, 0, y0 + bh);
-                grad.addColorStop(0, 'rgba(120,76,44,0)');
-                grad.addColorStop(0.35 + r() * 0.3, 'rgba(120,76,44,0.22)');
-                grad.addColorStop(1, 'rgba(120,76,44,0)');
+                grad.addColorStop(0, 'rgba(80,84,94,0)');
+                grad.addColorStop(0.35 + r() * 0.3, 'rgba(80,84,94,0.22)');
+                grad.addColorStop(1, 'rgba(80,84,94,0)');
                 g.fillStyle = grad;
                 g.fillRect(0, y0, W, bh);
                 var k1 = 1 + Math.floor(r() * 3), k2 = 4 + Math.floor(r() * 5), ph = r() * TAU;
                 for (var i = 0; i < 170; i++) {
                     var yy = y0 + 4 + r() * (bh - 8), amp = 1.5 + r() * 6, dark = r() < 0.62;
                     var a = 0.05 + r() * 0.17;
-                    g.strokeStyle = dark ? 'rgba(24,12,5,' + a.toFixed(3) + ')' : 'rgba(150,98,60,' + (a * 0.75).toFixed(3) + ')';
+                    g.strokeStyle = dark ? 'rgba(14,14,16,' + a.toFixed(3) + ')' : 'rgba(102,107,120,' + (a * 0.75).toFixed(3) + ')';
                     g.lineWidth = 0.5 + r() * 2.4;
                     g.beginPath();
                     for (var x = 0; x <= W; x += 8) {
@@ -161,13 +161,13 @@
                 if (r() < 0.55) {
                     var cx = 140 + r() * (W - 280), cy = y0 + bh * (0.3 + r() * 0.4), rx = 10 + r() * 12, ry = rx * 0.32;
                     for (var ring = 0; ring < 4; ring++) {
-                        g.strokeStyle = 'rgba(30,14,6,' + (0.22 - ring * 0.045).toFixed(3) + ')';
+                        g.strokeStyle = 'rgba(17,18,20,' + (0.22 - ring * 0.045).toFixed(3) + ')';
                         g.lineWidth = 1.2;
                         g.beginPath();
                         g.ellipse(cx, cy, rx * (1.6 + ring * 1.1), ry * (1.4 + ring * 0.8), 0, 0, TAU);
                         g.stroke();
                     }
-                    g.fillStyle = 'rgba(26,12,5,0.55)';
+                    g.fillStyle = 'rgba(14,15,17,0.55)';
                     g.beginPath();
                     g.ellipse(cx, cy, rx, ry, 0, 0, TAU);
                     g.fill();
@@ -175,7 +175,7 @@
                 // The seam between boards.
                 g.fillStyle = 'rgba(16,8,3,0.7)';
                 g.fillRect(0, y0, W, 3);
-                g.fillStyle = 'rgba(140,92,56,0.25)';
+                g.fillStyle = 'rgba(95,100,112,0.25)';
                 g.fillRect(0, y0 + 3, W, 1);
             }
             // Pores.
@@ -2403,7 +2403,7 @@
     // props) and takes the set's sky; the world comes back for the next slide.
     var WORLD = null, WORLD_BG = undefined;
     var SET_SKY = { lab: '#12171e', night: '#070b18', studio: '#e7e3dc', city: '#e9e4d8', site: '#ebe5d8',
-                    desk: '#8a6e57', notebook: '#e9e5dc', map: '#cfd6c4' };
+                    desk: '#6c717f', notebook: '#e9e5dc', map: '#cfd6c4' };
     // One world (user, 2026-12-03: "these are all part of the same video with different scene
     // setups and animations that connect"): each place is a model base plate on one shared
     // ground, the plates side by side along a diagonal path. The camera glides the short way to
@@ -2451,7 +2451,7 @@
     var FLOOR_DROP = 3.0;
     var SET_CAM = { desk: { el: 0.45, drop: 0.11, far: 1.1 } }, CAM_PLAIN = { el: MW_EL, drop: 0.045, far: 1 };
     var SET_FAR = { studio: '#cfcbc3', lab: '#3b424c', city: '#c9c2b4', night: '#161d31', site: '#dccdaa',
-                    desk: '#4a2e1c', notebook: '#b99a78', map: '#8c9a6c' };
+                    desk: '#31333a', notebook: '#b99a78', map: '#8c9a6c' };
     var GROUND = null;
     // How long the camera takes to the scene `d` from the one before it.
     function travelOf(d) {
@@ -2550,7 +2550,7 @@
             tex.repeat.set(PW / per, PLATE_D / per);
             tex.needsUpdate = true;
             // Only the top carries the picture; the sides are the plate's own tone.
-            var side = new T.MeshStandardMaterial({ color: setColor(setting === 'desk' ? '#3a2416' : setting === 'map' ? '#6f7c50'
+            var side = new T.MeshStandardMaterial({ color: setColor(setting === 'desk' ? '#26282d' : setting === 'map' ? '#6f7c50'
                 : setting === 'lab' ? '#59616c' : '#e9e5da'), roughness: 0.9 });
             var top = mesh.material;
             top.map = tex;
@@ -2567,7 +2567,7 @@
             bw.position.set(0, BACK_H / 2 - 0.2, -PLATE_D / 2 - 0.06);
             bw.receiveShadow = true;
             g.add(bw);
-            var low = setMesh(new T.PlaneGeometry(PW, FLOOR_DROP), { desk: '#5e4638', notebook: '#d6cebd', map: '#a3b085', site: '#ded4bc',
+            var low = setMesh(new T.PlaneGeometry(PW, FLOOR_DROP), { desk: '#464a53', notebook: '#d6cebd', map: '#a3b085', site: '#ded4bc',
                                                                      city: '#d2cfc6', studio: '#d0ccc3', lab: '#161b22' }[setting] || '#b9b2a4', 1);
             low.position.set(0, -0.2 - FLOOR_DROP / 2 + 0.1, -PLATE_D / 2 - 0.06);
             g.add(low);
@@ -2605,33 +2605,33 @@
         } else if (setting === 'desk') {
             // The desk seen from the front: a lighter edge along its top, then pedestals with three
             // drawers each and knee spaces between them, a chair at every knee space.
-            var edge = setMesh(new T.BoxGeometry(PW, 0.055, 0.05), '#9a6a45', 0.45);
+            var edge = setMesh(new T.BoxGeometry(PW, 0.055, 0.05), '#6c7280', 0.45);
             edge.position.set(0, -0.03, PLATE_D / 2 + 0.02);
             g.add(edge);
             var PED = 2.4, nKnee = Math.max(1, Math.round((PW - PED) / 6.9)), KNEE = (PW - (nKnee + 1) * PED) / nKnee;
             var zFront = PLATE_D / 2 - 0.45, pedH = FLOOR_DROP - 0.2, rc = seeded(5150);
             for (k = 0; k <= nKnee; k++) {
                 var xp = -PW / 2 + PED / 2 + k * (PED + KNEE);
-                var ped = setMesh(new T.BoxGeometry(PED, pedH, PLATE_D - 1.1), '#4d301e', 0.6);
+                var ped = setMesh(new T.BoxGeometry(PED, pedH, PLATE_D - 1.1), '#33363c', 0.6);
                 ped.position.set(xp, -0.2 - pedH / 2, zFront - (PLATE_D - 1.1) / 2);
                 ped.castShadow = true;
                 g.add(ped);
                 for (var dk = 0; dk < 3; dk++) {
                     var dy = -0.2 - 0.52 - dk * 0.86;
-                    var drawer = setMesh(new T.BoxGeometry(PED - 0.32, 0.74, 0.06), '#5f3c26', 0.55);
+                    var drawer = setMesh(new T.BoxGeometry(PED - 0.32, 0.74, 0.06), '#3f434b', 0.55);
                     drawer.position.set(xp, dy, zFront + 0.03);
                     g.add(drawer);
-                    var handle = setMesh(new T.BoxGeometry(0.62, 0.07, 0.07), '#c8b07a', 0.35, 0.7);
+                    var handle = setMesh(new T.BoxGeometry(0.62, 0.07, 0.07), '#a5adc3', 0.35, 0.7);
                     handle.position.set(xp, dy + 0.02, zFront + 0.1);
                     g.add(handle);
                 }
                 if (k === nKnee) break;
                 // The knee space: an apron under the top, a dark back, and a chair pulled up to it.
                 var xk = xp + PED / 2 + KNEE / 2;
-                var apron = setMesh(new T.BoxGeometry(KNEE, 0.42, 0.1), '#3d2717', 0.6);
+                var apron = setMesh(new T.BoxGeometry(KNEE, 0.42, 0.1), '#292b30', 0.6);
                 apron.position.set(xk, -0.2 - 0.21, zFront - 0.3);
                 g.add(apron);
-                var back = setMesh(new T.BoxGeometry(KNEE, pedH, 0.1), '#24160d', 0.9);
+                var back = setMesh(new T.BoxGeometry(KNEE, pedH, 0.1), '#17191c', 0.9);
                 back.position.set(xk, -0.2 - pedH / 2, -1.4);
                 g.add(back);
                 var chair = new T.Group(), fabric = ['#2b3038', '#3a2f2a', '#28343a'][Math.floor(rc() * 3) % 3];
@@ -2662,11 +2662,11 @@
             sheet.position.set(-PW / 2 + 1.6, 0.015, -2.1);
             sheet.rotation.y = 0.22;
             g.add(sheet);
-            var ruler = setMesh(new T.BoxGeometry(4.2, 0.05, 0.4), '#d9b36c', 0.6);
+            var ruler = setMesh(new T.BoxGeometry(4.2, 0.05, 0.4), '#aab3c8', 0.6);
             ruler.position.set(PW / 2 - 2.6, 0.03, PLATE_D / 2 - 0.4);
             ruler.rotation.y = 0.03;
             g.add(ruler);
-            var note = setMesh(new T.BoxGeometry(1.5, 0.02, 1.1), '#f6e9a6', 0.95);
+            var note = setMesh(new T.BoxGeometry(1.5, 0.02, 1.1), '#d5e1fc', 0.95);
             note.position.set(PW / 2 - 1.3, 0.015, -2.4);
             note.rotation.y = -0.18;
             g.add(note);
@@ -2816,20 +2816,20 @@
                 g.fillRect(0, bot, W, H - bot);
             } else if (setting === 'desk') {
                 // A study wall: bookshelves, a window, a pinboard, framed charts.
-                grad('#7a5d4c', '#8d6d59');
-                g.fillStyle = 'rgba(40, 24, 14, 0.25)';
+                grad('#5d626e', '#6c7280');
+                g.fillStyle = 'rgba(26, 27, 30, 0.25)';
                 g.fillRect(0, H * 0.74, W, 6);
                 for (i = 0; i < n; i++) {
                     var x0 = i * bw + bw * 0.1, w0 = bw * 0.8, kind = (i + (PW > 12 ? 0 : 1)) % 4;
                     if (kind === 0 || kind === 2) {
                         for (var row = 0; row < 2; row++) {
                             var sy = H * (0.26 + row * 0.24);
-                            g.fillStyle = '#4a2f1f';
+                            g.fillStyle = '#32343b';
                             g.fillRect(x0, sy, w0, 10);
                             var bx = x0 + 6;
                             while (bx < x0 + w0 - 26) {
                                 var bwid = 12 + r() * 16, bh = 46 + r() * 44;
-                                g.fillStyle = pick(['#a0443a', '#3f5f7a', '#c9b48a', '#5d7a55', '#d8cdb8', '#7a4f6a', '#c98a3a', '#2f3e52']);
+                                g.fillStyle = pick(['#585c68', '#3f5f7a', '#a9b2c8', '#5d7a55', '#bfcae2', '#7a4f6a', '#c98a3a', '#2f3e52']);
                                 g.fillRect(bx, sy - bh, bwid, bh);
                                 g.fillStyle = 'rgba(255,255,255,0.25)';
                                 g.fillRect(bx + bwid * 0.3, sy - bh + 8, bwid * 0.4, 5);
@@ -2838,21 +2838,21 @@
                         }
                     } else if (kind === 1) {
                         // A window with the day outside.
-                        frame(x0 + w0 * 0.12, H * 0.08, w0 * 0.76, H * 0.52, '#e9e2d3', '#bfd6e6');
+                        frame(x0 + w0 * 0.12, H * 0.08, w0 * 0.76, H * 0.52, '#d3def9', '#bfd6e6');
                         g.fillStyle = '#d9e8f2'; g.fillRect(x0 + w0 * 0.12 + 8, H * 0.08 + 8, w0 * 0.76 - 16, H * 0.2);
-                        g.fillStyle = '#e9e2d3';
+                        g.fillStyle = '#d3def9';
                         g.fillRect(x0 + w0 * 0.5 - 4, H * 0.08, 8, H * 0.52);
                         g.fillRect(x0 + w0 * 0.12, H * 0.33, w0 * 0.76, 8);
                     } else {
                         // A pinboard of notes.
-                        frame(x0 + w0 * 0.08, H * 0.1, w0 * 0.84, H * 0.5, '#5a3b28', '#b98b5e');
+                        frame(x0 + w0 * 0.08, H * 0.1, w0 * 0.84, H * 0.5, '#3d4149', '#8991a2');
                         for (k = 0; k < 6; k++) {
                             var nx = x0 + w0 * (0.14 + 0.25 * (k % 3)) + r() * 10, ny = H * (0.15 + 0.22 * Math.floor(k / 3)) + r() * 12;
-                            g.fillStyle = pick(['#fbf7ea', '#f6e58a', '#fbf7ea', '#cfe3f2']);
+                            g.fillStyle = pick(['#fbf7ea', '#d0dbf6', '#fbf7ea', '#cfe3f2']);
                             g.fillRect(nx, ny, w0 * 0.2, H * 0.17);
                             g.fillStyle = 'rgba(40,40,50,0.35)';
                             for (var ln = 0; ln < 4; ln++) g.fillRect(nx + 8, ny + 14 + ln * 14, w0 * 0.2 - 16 - (ln % 2) * 14, 4);
-                            g.fillStyle = '#c0392b'; g.beginPath(); g.arc(nx + w0 * 0.1, ny + 6, 5, 0, TAU2); g.fill();
+                            g.fillStyle = '#595e69'; g.beginPath(); g.arc(nx + w0 * 0.1, ny + 6, 5, 0, TAU2); g.fill();
                         }
                     }
                 }
@@ -4086,16 +4086,33 @@
             for (var k = 0; k < n; k++) coin(x + (rnd() - 0.5) * 0.07, TH / 2 + k * (TH + 0.004), z + (rnd() - 0.5) * 0.07, (rnd() - 0.5) * 0.012, (rnd() - 0.5) * 0.012);
             return n * (TH + 0.004);
         }
+        // A coin leaning on a stack (user, 2026-12-21, of a leaning coin that cut through the two under it: "the
+        // coins are merging into each other"): its lower edge stands on the ground beside the stack and its face
+        // rests on the stack's top edge, so no coin passes through another. (sx, sz): the stack; h: its height;
+        // a: the lean, from the ground; phi: the side it leans from, round the stack.
+        function lean(sx, sz, h, a, phi) {
+            var pivot = new T.Group(), gap = TH / 2 + 0.012, reach = R + 0.04;      // (the stack's coins sit a little unevenly)
+            pivot.position.set(sx, 0, sz);
+            pivot.rotation.y = phi || 0;
+            var c = new T.Mesh(geo, [side, face, face]);
+            c.rotation.order = 'ZYX';                                                // (turned on its own axis first, then leaned)
+            c.rotation.set(0, rnd() * Math.PI * 2, -a);
+            c.position.set(reach + h / Math.tan(a) - R * Math.cos(a) + Math.sin(a) * gap, R * Math.sin(a) + Math.cos(a) * gap, 0);
+            c.castShadow = true;
+            c.receiveShadow = true;
+            pivot.add(c);
+            body.add(pivot);
+            return c;
+        }
         var single = /\bcoin\b/i.test(name) && !/\b(coins|stack|pile|heap)\b/i.test(name);
         if (single) {
-            stack(0, 0, 2);
-            coin(0.2, TH * 2 + R * 0.52, 0.05, 0, Math.PI * 0.36);                   // one leaning on the two
+            lean(0, 0, stack(0, 0, 2), 0.62, -0.5);                                 // one leaning on the two
         } else {
             var top = stack(0, 0, 20);
             stack(1.06, 0.2, 9);
-            stack(0.38, 1.0, 4);
+            var low = stack(0.38, 1.0, 4);
             coin(0.1, top + TH * 0.5 + 0.03, 0.05, 0.09, 0.05);                      // the top one, not quite square
-            coin(1.34, R * 0.5 + 0.02, 1.0, 0, Math.PI * 0.5 - 0.62);                // one leaning on the short stack
+            lean(0.38, 1.0, low, 0.9, -Math.PI * 0.5);                               // one leaning on the short stack, from its far side
         }
         // As tall as the library's stack stood (its height was its span), so it keeps its place in the scene.
         var span = (m && m.span) || 1.3, bb = new T.Box3().setFromObject(body), size = bb.getSize(new T.Vector3());
@@ -4483,12 +4500,17 @@
                 var sp = new T.Group();
                 sp.position.set(0, SH / 2 + 0.05, 0);
                 sp.rotation.x = -0.13;
-                box(SW + 0.05, SH + 0.05, 0.016, 0x000000, 0, 0, 0, sp);
+                // A slab with real thickness, so the post is a thing in the scene and not a flat picture (user,
+                // 2026-12-20: "make sure the containing square a bit thicker so it looks 3D itself"): a dark body
+                // a hand's width deep whose sides catch the light, a lighter bevel round the face, a wider foot.
+                box(SW + 0.16, SH + 0.16, 0.2, 0x1a222c, 0, 0, -0.1, sp);
+                box(SW + 0.1, SH + 0.1, 0.03, 0x3a4758, 0, 0, 0.004, sp);
+                box(SW + 0.03, SH + 0.03, 0.012, 0x000000, 0, 0, 0.022, sp);
                 var st = picTex(o.shot);
                 st.anisotropy = 8;
-                plate(SW, SH, st, 0, 0, 0.0095, sp);
+                plate(SW, SH, st, 0, 0, 0.0295, sp);
                 g.add(sp);
-                box(0.8, 0.06, 0.34, 0x5b6578, 0, 0.03, -0.12, g);
+                box(Math.max(0.9, SW * 0.6), 0.08, 0.5, 0x4a5466, 0, 0.04, -0.14, g);
                 return { g: g };
             }
             var page = new T.Group();
@@ -6120,6 +6142,7 @@
     function placeEnd(pl) { var d = pl.ds[pl.ds.length - 1]; return d.cutOut != null ? d.cutOut : d.sc.t1; }
     function plateW(pl) { return Math.max(PLATE_W, pl.w || PLATE_W); }
     // The thing an action is on: the one with that key in its beat, or the latest beat before it in the place.
+    var WORDS_ONLY = { sign: 1, whiteboard: 1, arrow_up: 1, arrow_down: 1 };
     function actThing(pl, d, key) {
         if (!key) return null;
         for (var i = pl.ds.indexOf(d); i >= 0; i--) {
@@ -6632,6 +6655,33 @@
         };
     };
 
+    // A toy car for the city's street, about 0.4 long, standing on y = 0, its nose toward +x. One geometry
+    // with a colour on every corner (white = the car's own paint, dark = glass and tyres).
+    function toyCarGeo() {
+        var pos = [], nor = [], col = [], idx = [];
+        function add(geo, x, y, z, shade) {
+            geo.translate(x, y, z);
+            var p = geo.attributes.position, n = geo.attributes.normal, base = pos.length / 3, i;
+            for (i = 0; i < p.count; i++) { pos.push(p.getX(i), p.getY(i), p.getZ(i)); nor.push(n.getX(i), n.getY(i), n.getZ(i)); col.push(shade, shade, shade); }
+            var ix = geo.index;
+            for (i = 0; i < ix.count; i++) idx.push(base + ix.getX(i));
+        }
+        add(new T.BoxGeometry(0.40, 0.075, 0.18), 0, 0.085, 0, 1);                 // the body
+        add(new T.BoxGeometry(0.07, 0.03, 0.17), 0.185, 0.07, 0, 1);               // the nose, lower
+        add(new T.BoxGeometry(0.20, 0.06, 0.155), -0.025, 0.15, 0, 0.16);          // the glass cabin
+        add(new T.BoxGeometry(0.17, 0.014, 0.15), -0.03, 0.186, 0, 1);             // the roof
+        [[0.125, 0.092], [0.125, -0.092], [-0.125, 0.092], [-0.125, -0.092]].forEach(function (w) {
+            var wheel = new T.CylinderGeometry(0.042, 0.042, 0.03, 14);
+            wheel.rotateX(Math.PI / 2);
+            add(wheel, w[0], 0.042, w[1], 0.07);
+        });
+        var out = new T.BufferGeometry();
+        out.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
+        out.setAttribute('normal', new T.Float32BufferAttribute(nor, 3));
+        out.setAttribute('color', new T.Float32BufferAttribute(col, 3));
+        out.setIndex(idx);
+        return out;
+    }
     // ---- Life: what each set does all the time.
     var LIFE = {};
     LIFE.lab = function (pl) {
@@ -6660,7 +6710,10 @@
     LIFE.city = function (pl) {
         // Small cars drive along a street in front of the model buildings, both ways.
         var W = plateW(pl), N = 10, rnd = seeded(3301 + pl.n), cars = [], cols = ['#e5484d', '#4c8dff', '#f5b83d', '#2b2f36', '#f3efe7', '#3cc878'];
-        var g = instMesh(new T.BoxGeometry(0.34, 0.14, 0.17), new T.MeshStandardMaterial({ roughness: 0.5 }), N, pl.fxg);
+        // (cars, not blocks: user, 2026-12-21, "the boxes in the back are just squares -- should they be cars??".
+        // One small car shape: a low body, a darker glass cabin set back on it, a roof and four dark wheels. The
+        // body takes each car's colour; the glass and the wheels stay dark.)
+        var g = instMesh(toyCarGeo(), new T.MeshStandardMaterial({ roughness: 0.45, vertexColors: true }), N, pl.fxg);
         for (var i = 0; i < N; i++) {
             cars.push({ lane: i % 2, ph: rnd(), v: 0.05 + rnd() * 0.04 });
             g.setColorAt(i, setColor(cols[i % cols.length]));
@@ -6675,7 +6728,7 @@
             cars.forEach(function (c, i) {
                 var u = (t * c.v + c.ph) % 1, x = c.lane ? W / 2 - 0.4 - u * (W - 0.8) : -W / 2 + 0.4 + u * (W - 0.8);
                 var fade = Math.min(1, u * 12, (1 - u) * 12);
-                instSet(g, i, x, 0.08, -2.05 + (c.lane ? -0.11 : 0.11), fade, fade, fade);
+                instSet(g, i, x, 0, -2.05 + (c.lane ? -0.11 : 0.11), fade, fade, fade, 0, c.lane ? Math.PI : 0, 0);      // (the far lane drives the other way)
             });
             g.instanceMatrix.needsUpdate = true;
         };
@@ -6789,6 +6842,14 @@
                     var a = { fx: w.fx, t: +w.t, end: w.until != null && isFinite(+w.until) ? +w.until : null,
                               it: actThing(pl, d, w.on), d: d, pl: pl, col: wfxCol(w.color, w.fx) };
                     if ((a.fx === 'launch' || a.fx === 'spotlight' || a.fx === 'wall') && !a.it) return;
+                    // Nothing flows into words (user, 2026-12-21, of light dots running into a signpost: "the
+                    // animation of this 3D scene doesn't make sense with dots going into a sign"): a flow aimed at a
+                    // sign, a whiteboard or an arrow goes to a real thing of the same beat, or is not played.
+                    if (a.fx === 'flow' && a.it && WORDS_ONLY[a.it.o.kind]) {
+                        var real = d.items.filter(function (x) { return x !== a.it && !WORDS_ONLY[x.o.kind] && x.o.kind !== 'plate'; })[0];
+                        if (!real) return;
+                        a.it = real;
+                    }
                     // (on a thing: not before the thing has come up)
                     if (a.it) { a.t = Math.max(a.t, popTime(a.it) + 0.35); if (a.end != null) a.end = Math.max(a.end, a.t + 0.6); }
                     try { a.update = ACT[a.fx](pl, a); } catch (e) { window.__err = window.__err || ('world ' + a.fx + ': ' + e.message); return; }
@@ -8208,6 +8269,13 @@
         // below puts them, the slide's surface and the readout back as they are now)
         var pic = back ? backdropPicture(ctx.canvas, back) : null;
         paintStageAt(ctx, t, still);
+        // 🧱 a 2D surface (surface.js): a flat slide sits on the surface, not on the faded world or the plain face
+        var surf = window.XVSurface && window.XVSurface.canvas;
+        if (surf && !(dioramas.length && sceneState(t)) && window.__xvBackdropFor && window.__xvBackdropFor(t)) {
+            ctx.drawImage(surf, 0, 0, 1920, 1080);
+            window.__review.backdrop = 'surface';
+            return;
+        }
         if (!pic) return;
         ctx.drawImage(pic, 0, 0, 1920, 1080);
         window.__review.backdrop = back.id;

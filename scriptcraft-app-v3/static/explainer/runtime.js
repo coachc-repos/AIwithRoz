@@ -76,7 +76,7 @@
     var MOVES = CFG.moves !== false;
     var TR_IN = 0.85, TR_OUT = 0.5, STG = 0.075;
     var CAM = 1.6;         // camera move
-    var DEF = { slap: 0.5, chalk: 0.5, rise: 0.6, words: 0.5, left: 0.6, right: 0.6, up: 0.6, down: 0.6, pop: 0.55, stamp: 0.35,
+    var DEF = { slap: 0.5, chalk: 0.34, rise: 0.6, words: 0.5, left: 0.6, right: 0.6, up: 0.6, down: 0.6, pop: 0.55, stamp: 0.35,
                 fade: 0.5, wipe: 0.8, 'wipe-up': 0.8, draw: 1.2, count: 1.2, zoom: 0, ring: 0.9, type: 0,
                 press: 0.32, glide: 0.7, shift: 0.8 };
     // A prompt typed into a chat window (data-anim="type", user 2026-11-28): letters
@@ -349,7 +349,10 @@
         bounce: function (p) {
             if (p <= 0) return 0;
             if (p >= 1) return 1;
-            return 1 - Math.exp(-6.2 * p) * Math.cos(10.5 * p) * (1 - p);
+            // (2026-12-21, the user again: "the animations are too smooth through the animation -- they should bounce
+            // a bit with easing": the swing is larger and lasts longer. It runs about a fifth past its place, comes
+            // back a little short, and settles: 1.21 at 29% of the way, 0.96 at 57%, 1.00 from 86%.)
+            return 1 - Math.exp(-4.2 * p) * Math.cos(11 * p) * (1 - p);
         }
     };
     function hash(s) { var h = 2166136261; for (var i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return ((h >>> 0) % 1000) / 1000; }
@@ -771,7 +774,10 @@
         var cin = cinemaAt(t);
         ctx.fillStyle = '#090c12';
         ctx.fillRect(0, 0, 1920, 1080);
-        for (var r = 0; r < ROWS.length; r++) {
+        // 🧱 a 2D surface (surface.js): its texture is the background, in place of the navy face and its waves
+        var SURF = window.XVSurface && window.XVSurface.canvas;
+        if (SURF) ctx.drawImage(SURF, 0, 0, 1920, 1080);
+        for (var r = 0; !SURF && r < ROWS.length; r++) {
             var row = ROWS[r];
             ctx.fillStyle = 'rgba(' + row.color + ',' + row.alpha.toFixed(3) + ')';
             var off = ((t * row.drift) % row.gap + row.gap) % row.gap;
@@ -1272,7 +1278,9 @@
         var dy = (1 - k) * (+ENTER[1] || 0), blur = (1 - k) * (+ENTER[2] || 0);
         d.style.display = 'block';
         d.style.opacity = o * k >= 0.999 ? '' : (o * k).toFixed(3);
-        d.style.transform = (dy > 0.05 ? 'translateY(' + dy.toFixed(2) + 'px) ' : '') + (d.__turn || '');
+        var grow = driftOf(s, t);          // (zero dead frames: the picture comes slowly closer while it is up)
+        d.style.transform = ((dy > 0.05 ? 'translateY(' + dy.toFixed(2) + 'px) ' : '') + (d.__turn || '')
+            + (grow > 1.0002 ? ' scale(' + grow.toFixed(4) + ')' : '')).trim();
         d.style.filter = blur > 0.05 ? 'blur(' + blur.toFixed(2) + 'px)' : '';
     }
     // A presenter in a small or tall spot is on top of the slide too: the slides
@@ -1607,7 +1615,9 @@
             var u = clamp((t - s.t0 - 0.1) / CUT_RISE, 0, 1), e = u * u * u * (u * (u * 6 - 15) + 10);
             var settle = 1 - Math.pow(1 - clamp((t - s.t0 - 0.1) / (CUT_RISE * 1.25), 0, 1), 3);
             q.im.style.transformOrigin = '50% 100%';
-            q.im.style.transform = 'translateY(' + ((1 - e) * (q.h + 60)).toFixed(1) + 'px) rotate(' + ((1 - settle) * -3.2).toFixed(2) + 'deg)';
+            // (and grows a little from its foot while the slide is up: zero dead frames, 2026-12-20)
+            q.im.style.transform = 'translateY(' + ((1 - e) * (q.h + 60)).toFixed(1) + 'px) rotate(' + ((1 - settle) * -3.2).toFixed(2) + 'deg) scale('
+                + driftOf(s, t).toFixed(4) + ')';
             for (var j = 0; j < q.words.length; j++) {
                 var w = q.words[j], a = clamp((t - w.t + 0.05) / 0.16, 0, 1);
                 w.el.style.opacity = (0.16 + 0.84 * a).toFixed(3);
@@ -1746,6 +1756,27 @@
             s.pics[i].style.transform = 'scale(' + sc.toFixed(4) + ')';
             s.pics[i].style.opacity = e >= 0.999 ? '' : e.toFixed(3);
         }
+    }
+
+    // "Zero dead frames" (the user's transition spec, 2026-12-20): a picture never sits still. A photo in a spot
+    // pushes in (photoMotion), a picture in a slide's own spot drifts closer (picMotion), an article sheet, an
+    // excerpt board, a cut-out board and a drawn shot each have their own slow move. These stood still and now
+    // grow by DRIFT over the time their slide is up, at a constant rate, from the time alone: a post's
+    // screenshot beside its quote, a post's screenshot on a card, a picture in a spot of its own
+    // (placePicture) and the speaker cut out beside a quote (placeCutouts). Text blocks and cards with words
+    // are left alone (drifting type shimmers), and so are 3D scenes.
+    var DRIFT = 0.045;
+    function driftOf(s, t) { return 1 + DRIFT * clamp((t - s.t0) / Math.max(1, s.t1 - s.t0), 0, 1); }
+    function stillDrift(s, t) {
+        if (s.drift === undefined) {
+            s.drift = Array.prototype.slice.call(s.el.querySelectorAll('.post-fill > img'));
+            s.driftBg = Array.prototype.slice.call(s.el.querySelectorAll('.skeleton.xpost.shot:not(.cut)'));
+        }
+        if (!s.drift.length && !s.driftBg.length) return;
+        var k = driftOf(s, t), i;
+        for (i = 0; i < s.drift.length; i++) s.drift[i].style.transform = 'scale(' + k.toFixed(4) + ')';
+        // (a card's screenshot is its background: it grows inside the card, whose own entrance keeps its transform)
+        for (i = 0; i < s.driftBg.length; i++) s.driftBg[i].style.backgroundSize = (100 * k).toFixed(2) + '% auto';
     }
 
     function baseTransform(e) {
@@ -2254,13 +2285,16 @@
             case 'shift': { var qs = E.inout(r);
                 tf = qs > 0 ? 'translate(' + (it.move[0] * qs).toFixed(2) + 'px,' + (it.move[1] * qs).toFixed(2) + 'px)' : ''; break; }
             // ✂️ A paper cut-out dropped onto the desk (cut-out boards): it comes down turned and large, and lands.
-            case 'slap': { var ps = 1 - Math.pow(1 - r, 3); o = clamp(r * 5, 0, 1);
-                tf = 'translateY(' + (-(1 - ps) * 90).toFixed(2) + 'px) scale(' + (1 + 0.34 * (1 - ps) - (r > 0.55 && r < 1 ? 0.025 * Math.sin((r - 0.55) / 0.45 * Math.PI) : 0)).toFixed(4)
+            // (it lands with a bounce: it is pressed a little flat and past its place, springs back, and settles)
+            case 'slap': { var ps = pb; o = clamp(r * 5, 0, 1);
+                tf = 'translateY(' + (-(1 - ps) * 90).toFixed(2) + 'px) scale(' + (1 + 0.34 * (1 - ps)).toFixed(4)
                     + ') rotate(' + (-(1 - ps) * 7).toFixed(2) + 'deg)'; break; }
             // ✂️ A chalk note: the lettering is written on from the left, then its arrow is drawn (edit.js).
             case 'chalk': o = t >= it.t ? 1 : 0;
-                if (!e.classList.contains('chalk-ring')) clip = r >= 0.5 ? 'none' : 'inset(-30% ' + ((1 - E.out(r / 0.5)) * 104).toFixed(2) + '% -30% -4%)';
-                if (e.__chalk) e.__chalk(e.classList.contains('chalk-ring') ? r : clamp((r - 0.42) / 0.58, 0, 1), t >= it.t);
+                // (user, 2026-12-21: "the arrows needs to draw faster": the whole mark takes a third of a second, and
+                // the arrow starts while the lettering is still coming on, not after it)
+                if (!e.classList.contains('chalk-ring')) clip = r >= 0.45 ? 'none' : 'inset(-30% ' + ((1 - E.out(r / 0.45)) * 104).toFixed(2) + '% -30% -4%)';
+                if (e.__chalk) e.__chalk(e.classList.contains('chalk-ring') ? r : clamp((r - 0.15) / 0.85, 0, 1), t >= it.t);
                 break;
             case 'wipe': clip = r >= 1 ? 'none' : 'inset(-2% ' + ((1 - p) * 102).toFixed(2) + '% -2% -2%)'; break;
             case 'wipe-up': clip = r >= 1 ? 'none' : 'inset(' + ((1 - p) * 102).toFixed(2) + '% -2% -2% -2%)'; break;
@@ -3217,6 +3251,36 @@
         return list;
     }
     var lastSeekT = 0;
+    // The lettering of a drawn shot (a caption, a bubble) keeps clear of the frame's edges (user, 2026-12-20, of a
+    // caption whose last letter touched the right edge: "the text in upper right doesn't hug the right side of the
+    // screen so much - there should be enough padding on the right"). The writer places it by its left corner and
+    // cannot know how wide the words come out; so once a scene is on screen and its lettering has a size, each
+    // piece is moved back inside a margin (its layout box: an entrance animation does not change it). A caption
+    // wider than the frame less its margins is made narrower and wraps.
+    var TOON_PAD_X = 160, TOON_PAD_TOP = 70, TOON_PAD_BOTTOM = 96;       // (the slanted, outlined letters reach about 40 px past their box)
+    // (user, 2026-12-21, of a caption whose date was filled in after it was placed: "these lables are still hugging
+    // the right side of the scene too much (fix them permanently)". A caption was measured once; a value put into
+    // it later, or a font that loaded later, made it wider and it ran to the edge again. Now it is measured on
+    // every frame its scene shows and moved again whenever its size has changed, from the place it was given.)
+    function toonLetteringFit(sec) {
+        var els = sec.querySelectorAll('.toon-cap, .toon-bubble');
+        for (var i = 0; i < els.length; i++) {
+            var e = els[i];
+            var w0 = e.offsetWidth, h0 = e.offsetHeight;
+            if (!w0) continue;                                      // (its shot is not laid out yet)
+            if (e.__fitW === w0 && e.__fitH === h0) continue;       // (as it was when it was placed)
+            if (e.__x0 == null) { e.__x0 = e.offsetLeft; e.__y0 = e.offsetTop; }
+            var maxW = 1920 - 2 * TOON_PAD_X;
+            if (w0 > maxW) { e.style.maxWidth = maxW + 'px'; e.style.whiteSpace = 'normal'; }
+            var w = e.offsetWidth, h = e.offsetHeight, x = e.__x0, y = e.__y0;
+            if (e.classList.contains('on')) { x -= w / 2; y -= h / 2; }          // (placed by its middle)
+            var nx = Math.max(TOON_PAD_X, Math.min(x, 1920 - TOON_PAD_X - w)), ny = Math.max(TOON_PAD_TOP, Math.min(y, 1080 - TOON_PAD_BOTTOM - h));
+            if (e.classList.contains('on')) { nx += w / 2; ny += h / 2; }
+            e.style.left = nx + 'px'; e.style.right = 'auto';
+            e.style.top = ny + 'px'; e.style.bottom = 'auto';
+            e.__fitW = e.offsetWidth; e.__fitH = e.offsetHeight;
+        }
+    }
     function toonShots(t) {
         lastSeekT = t;
         document.body.classList.toggle('toon-paused', CFG.mode === 'preview' && !toonPlay);
@@ -3229,6 +3293,7 @@
             }
             var list = toonShotMount(sec, i);
             if (!list.length) continue;
+            toonLetteringFit(sec);
             var cur = 0, end = +sec.dataset.t1 || 0;
             for (var k = 0; k < list.length; k++) if (t >= list[k].t - 0.001) cur = k;
             for (var j = 0; j < list.length; j++) {
@@ -3818,7 +3883,9 @@
     function layerSlide(s, t) {
         var pcs = s.pieces || [];
         var nx = slides[s.i + 1];
-        var inP = s.i > 0 && s.trans === 'push' && t < s.t0 + inLen(s) ? t - s.t0 : -1;
+        // (a slide that came in on a stylized transition is at rest when that ends: with a short one, a glitch
+        // cut or a soft cut, the pieces' own entrance took over part way and the slide jumped out of focus, 2026-12-20)
+        var inP = s.i > 0 && s.trans === 'push' && !s.fx && t < s.t0 + inLen(s) ? t - s.t0 : -1;
         var outP = t >= s.t1 && nx && nx.trans === 'push' ? t - s.t1 : -1;
         if (!pcs.length || (inP < 0 && outP < 0)) {
             if (s.layered) resetPieces(s);
@@ -3906,6 +3973,9 @@
     function seek(t) {
         t = clamp(+t || 0, 0, DUR);
         lastSeek = t;
+        // 🧱 This scene's surface, or the video's when the scene has none. Before the frame is measured, so type
+        // and cards use that surface. Thumbs (pages/thumbs.html) and the video render both come through __seek.
+        if (window.XVSurface && window.XVSurface.sync) window.XVSurface.sync(slides, t);
         // A 3D look: the surface is flat while this frame measures the slides
         // (fits, underlines); XVBoard.place lays it into the world at the end.
         if (BOARD && XVBoard.unplace) XVBoard.unplace();
@@ -3944,7 +4014,7 @@
                 var L = null;
                 if (!BOARD_DRAWS || manualBoard) {
                     L = MOVES ? layerSlide(s, t) : null;
-                    if (!L && t < s.t0 + TR && s.i > 0 && s.trans !== 'cut') {
+                    if (!L && t < s.t0 + TR && s.i > 0 && s.trans !== 'cut' && !s.fx) {      // (not after its stylized transition)
                         var q = E.out(clamp((t - s.t0) / TR, 0, 1));
                         o = q; ty = s.trans === 'push' ? (1 - q) * 70 : 0;
                     }
@@ -4039,6 +4109,7 @@
             for (var j = 0; j < s.items.length; j++) apply(s, s.items[j], t);
             photoMotion(s, t);
             picMotion(s, t);
+            stillDrift(s, t);
             for (var c = 0; c < s.cams.length; c++) camera(s.cams[c], t);
             if (s.hud) hudW = Math.max(hudW, o);
             if (o > labelW) { labelW = o; labelS = s; }
@@ -4082,6 +4153,7 @@
         drawGrain(t);
         placeBookends(t);
         chatFocus(t);
+        if (window.XVSurface && window.XVSurface.tick) window.XVSurface.tick(t);        // 🧱 the surface's grain moves
         drawBg(t, holes, frame);
         placeHost(holes, t, frame);
         cutFloatingHost(holes);

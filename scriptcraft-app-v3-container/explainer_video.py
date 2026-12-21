@@ -340,6 +340,7 @@ INPUTS
 
 HARD RULES
 - Never draw, trace or recreate brand logos. Use only the user's files, through data-logo keys. For a brand with no file, still write data-logo with a short key; the app shows a styled text badge and asks the user for the file.
+- ONE LOGO, ONE PRODUCT (the creator, 2026-12-20: "make clear the difference between grok and grok bot -- there should be separate icons"). A product with a longer name is ANOTHER product with its own logo key: Grok (xAI's model and chat assistant) is data-logo="grok"; Grok Bot (xAI's agent that does tasks for you) is data-logo="grok-bot", never "grok". The same for every such pair (Claude and Claude Code, Gemini and Gemini Spark, ChatGPT and ChatGPT Agent): the key is the product's whole name in lower case with hyphens. Never put one product's logo beside another product's name, and when a slide is about both, show both logos with their names.
 - Never include a photo or likeness of a real person. Use the name in type plus the person's company logos. If a photo would help, leave a framed photo spot (class photo-spot); the user uploads a photo into it, and it fills the spot. (The user's presenter footage, placed by the app through data-host, is the one exception.)
 - Never create mock social posts, receipts, statements or records that could pass as real. Use skeleton UI: gray bars and icons, no names or quote text. A post on X is <div class="skeleton xpost"> with one sk-avatar and two or three sk-line bars: the page gives it the X logo, a name bar and the post's row of icons, and shows the real post's screenshot there when it has one. The post is the LARGEST group on its slide: its card about 700px wide or more, any other cards clearly smaller, and the whole card inside the frame (its top at 420px or higher, since the post's picture is about half as tall as the card is wide).
 - Show figures exactly as the script states them. Wrap every on-screen figure that a [VERIFY BEFORE RENDER] note covers in a data-ph span keyed to the plan's figures, and every [insert] value in a data-ph span keyed to the plan's inserts. Never invent a number for an [insert].
@@ -380,7 +381,7 @@ DESIGN SYSTEM
 - Quote slide: when the narration quotes a named person word for word (an interview, a post, a talk; often after a [QUOTE / RESOLVE] or [QUOTE CARD / RESOLVE] note), give that quote a slide of its own that starts on the words introducing it, with nothing else on it:
   <div class="quote-split"><div class="qs-media"><div class="photo-spot"></div></div><figure class="qs-quote"><blockquote data-at="first words of the quote">the exact quoted words</blockquote><figcaption>— Speaker, where it was said, Month Year</figcaption></figure></div>
   Copy the words exactly as spoken, at most 45 (mark a cut with …; never reword); add class long to the blockquote when it is over 25 words. Wrap the 2 to 4 words that carry the quote's point in <em> (they are shown in the accent colour). The left pane is for the speaker's interview clip, the article or a photo the user adds: never draw a likeness or a fake screenshot there.
-- Demo video: when a [VIDEO CLIP / RESOLVE] note sits before these words, or the narration says it will show something ("let me show you", "here's how", a walkthrough), set data-kind="demo" and data-demo="what the recording should show" on that section. Do not draw a fake screen recording and do not cover the frame. The app draws an illustrated app window on the right (traffic-light dots, a title tab, grey skeleton bars, one live element) and one 2 to 6 word label on the left. Leave the bottom-left corner clear: a corner presenter is parked there. data-host may still be pip. Keep any other words out of the window.
+- Demo video: when a [VIDEO CLIP / RESOLVE] note sits before these words, or the narration says it will show something ("let me show you", "here's how", a walkthrough), set data-kind="demo" and data-demo="what the recording should show" on that section. Do not draw a fake screen recording and do not cover the frame. The app draws an illustrated app window on the right (traffic-light dots, a title tab, grey skeleton bars, one live element) and one 2 to 6 word label on the left. Leave the bottom-left corner clear: a corner presenter is parked there. data-host may still be pip. Keep any other words out of the window. A post or tweet that has a real screenshot is not a demo-only scene: write the post as the largest thing on the slide (a skeleton xpost card) with data-kind="slide" or "scene", never data-kind="demo", and leave the bottom-right corner clear. A simulated demo of a product in that beat is a small inset the app draws in that corner; do not draw it and do not cover the post.
 - Brands, for any script: when the narration names a company or product (Nvidia, Tesla, ChatGPT, Claude, YouTube, and the rest), give that slide a brand picture instead of a generic street. One brand: a large hero, <svg class="sc sc-brand" data-sc="brand" width="520" height="520" viewBox="0 0 520 520"><image data-logo="nvidia" x="150" y="136" width="220" height="220"/></svg> with a <div class="sc-pill">Nvidia</div>, data-anim="pop". Two brands: the same pair, left and right, with a sc-hub that says vs. Several brands: each in a <div class="sc-orb"> around one sc-hub. data-logo is the brand key (nvidia, chatgpt, claude, gemini, tesla, youtube, grok, heygen). The app supplies the logo file, or a monogram if it has none. You still never draw the logo yourself. A bot can wear the brand color (style="color:#76b900") with the brand name in its sc-pill.
 
 COMPOSITION FORMAT
@@ -424,7 +425,7 @@ Placeholders
 Animation (all timing comes from these attributes; the app animates them)
 - data-anim on any element: rise | words (word-by-word rise, for headlines) | left | right | up | down (slide in from that side) | pop (scale with overshoot) | stamp (thuds down from 1.7x) | fade | zoom (slow push-in over the slide) | wipe (reveal left to right) | wipe-up (reveal from the bottom; bars) | draw (SVG strokes draw on; on a path, line, polyline, polygon, rect, circle or a <g> of them) | count (counts up to data-to, with optional data-from, data-decimals, data-prefix, data-suffix, data-comma="1") | type (the text types out letter by letter with a cursor and keyboard sounds; for a prompt in a chat window). Add ring to fire a gold ring burst: data-anim="pop ring".
 - A prompt the viewer types or pastes into an AI tool (a PROMPT OVERLAY note, "with this prompt", "type this", "paste this") is shown typed into a chat window, word for word as the script gives it:
-  <div class="chatui" data-anim="rise" data-at="with this prompt" style="position:absolute; left:160px; top:300px; width:1240px"><div class="chat-head"><img class="logo" data-logo="grok" alt="Grok" style="height:30px"><span>Grok Bot</span><span class="chat-dot"></span></div><div class="chat-body"><div class="chat-input"><div class="chat-text"><span class="chat-type" data-anim="type" data-at="first words she reads">First sentence of the prompt. </span><span class="chat-type" data-anim="type" data-at="next sentence's first words">Next sentence.</span></div><div class="chat-send"></div></div></div></div>
+  <div class="chatui" data-anim="rise" data-at="with this prompt" style="position:absolute; left:160px; top:300px; width:1240px"><div class="chat-head"><img class="logo" data-logo="grok-bot" alt="Grok Bot" style="height:30px"><span>Grok Bot</span><span class="chat-dot"></span></div><div class="chat-body"><div class="chat-input"><div class="chat-text"><span class="chat-type" data-anim="type" data-at="first words she reads">First sentence of the prompt. </span><span class="chat-type" data-anim="type" data-at="next sentence's first words">Next sentence.</span></div><div class="chat-send"></div></div></div></div>
   The head names the tool the script names (its logo when it has one). One chat-type span per sentence, each cued on the words that start reading it, so it types as she reads; a [placeholder] inside goes in <span class="slot">[your idea]</span>. Nothing else goes in the chat window.
 - data-at on an element: the exact spoken words that trigger it, copied from this slide's own transcript; or "+1.5" for seconds after the slide starts. Without data-at it appears with the slide.
 - data-delay="0.2" adds seconds after the cue; data-dur="0.8" sets the animation length.
@@ -970,6 +971,59 @@ def arrangement(data: dict, compiled: dict, extra_clips: Optional[list] = None) 
                 out["hud"][sid] = ["left", "right"]
                 break
     return out
+
+
+_STYLE_ATTR_RE = re.compile(r'(\sstyle=")([^"]*)(")')
+_HEX_RE = re.compile(r"#([0-9a-fA-F]{6}|[0-9a-fA-F]{3})\b")
+
+
+def is_brown(hex_color: str) -> bool:
+    """A brown, tan, beige or sepia: a warm hue (orange to yellow-orange), neither vivid nor near grey, not light
+    enough to be a cream highlight of gold. Gold and amber (vivid) and the reds are not brown."""
+    import colorsys
+    h = hex_color.lstrip("#")
+    if len(h) == 3:
+        h = "".join(c * 2 for c in h)
+    r, g, b = (int(h[i:i + 2], 16) / 255 for i in (0, 2, 4))
+    hue, light, sat = colorsys.rgb_to_hls(r, g, b)
+    return 12 / 360 <= hue <= 50 / 360 and 0.12 <= sat <= 0.62 and 0.08 <= light <= 0.82
+
+
+def no_brown(html: str) -> str:
+    """No brown on a slide (the user, 2026-12-20: "STOP USING BROWN color palettes"; 2026-12-21, a logo tile
+    written with a brown background). A brown written into an element's style becomes the grey of the same
+    lightness. Stylesheets and pictures are not touched."""
+    def grey(m):
+        if not is_brown(m.group(0)):
+            return m.group(0)
+        h = m.group(1)
+        if len(h) == 3:
+            h = "".join(c * 2 for c in h)
+        r, g, b = (int(h[i:i + 2], 16) for i in (0, 2, 4))
+        v = int(round(0.299 * r + 0.587 * g + 0.114 * b))
+        return "#%02x%02x%02x" % (max(0, v - 2), v, min(255, v + 6))          # (a cool grey, never warm)
+    return _STYLE_ATTR_RE.sub(lambda m: m.group(1) + _HEX_RE.sub(grey, m.group(2)) + m.group(3), html or "")
+
+
+def post_beside_demo(compiled: dict, data: dict) -> list:
+    """📌 A post with a recorded demo beside it (user, 2026-12-21: "that scene will have the post image on the left
+    and either a simulated demo or real demo or large quote text on the right"). A quote slide that shows its post
+    in the left pane, with a clip filling the right half: the slide is not shrunk into a small box. It stays full
+    size, so the post keeps its pane on the left, and the clip lies over the quote's half. A slide spot the user
+    chose is kept.
+    Returns the slide ids changed."""
+    spots = compiled.get("spots") or {}
+    chosen, changed = slide_spots_of(data), []
+    for c in load_youtube(data)["clips"]:
+        sid = c.get("slide") or ""
+        if not sid or c.get("status") != "ready" or clip_place(c) != "right-half" or sid in chosen or sid in (spots.get("cinema") or {}):
+            continue
+        sec = re.search(r'<section\b[^>]*\bid="' + re.escape(sid) + r'"[^>]*>.*?</section>', compiled.get("html") or "", re.S)
+        if not sec or "quote-split has-post" not in sec.group(0):
+            continue
+        spots.setdefault("slides", {})[sid] = "full"       # (the clip lies over the quote's half; the post keeps its pane)
+        changed.append(sid)
+    return changed
 
 
 def set_slide_spot(project: "Project", slide_id: str, spot: str) -> None:
@@ -4447,6 +4501,17 @@ TRANSITION_MODES = ("off", "subtle", "full")
 TRANSITION_DEFAULT = "full"
 TRANSITION_STYLES = ("glitch", "paint", "warp", "pixel", "lightleak", "burn", "shatter",
                      "cube", "curl", "zoom", "liquid", "lightspeed", "split", "slam",
+                     # 2026-12-20 (the user's transition spec: "here are the transition types I want add these
+                     # transitions and make them default in additional to the others"). whipy: the whip pan up the
+                     # frame. tear: a data tear wipe. glitchcut: a cut inside four frames of glitch. flythrough: the
+                     # old picture recedes out of focus, the new one comes forward. titlepush: the old picture flies
+                     # into the lens. chevron / chevronl: a solid chevron crosses the frame to the right / to the
+                     # left. iris: two solid circles from the centre. softcut: a short blur crossfade. flash: a burn
+                     # of warm light over a cut. radial: a hard cut inside a few frames of zoom blur. vanish: the old
+                     # picture shrinks to the centre and fades. punch: a push through one of the old picture's own
+                     # panels. dissolve: a slow cross-dissolve (dealt only between two pictures).
+                     "whipy", "tear", "glitchcut", "flythrough", "titlepush", "chevron", "chevronl", "iris",
+                     "softcut", "flash", "radial", "vanish", "punch", "dissolve",
                      # 2026-12-18 (user: "a couple more transitions, like a camera lens that is flipping"): cuts
                      # that read as edited by hand. lens: an iris closes to a round lens, the lens flips over and
                      # opens on the new picture. shutter: a camera shutter snaps shut and open. whip: a whip pan.
@@ -4463,7 +4528,9 @@ HOOK_STYLE = "slam"
 # row (user 2026-12-03, a bug: "all of the transitions got set to slam" in the opening), and
 # only every other card ("only one transition every other scene card given the pace"): the
 # cards between are plain cuts. Only the snappy styles: a hook card is 1.5-3 s.
-HOOK_CYCLE = ("glitch", "shatter", "zoom", "lightspeed", "pixel", "split", "warp", "lightleak")
+# (2026-12-20: the quick cuts of the transition spec come round after them: a zoom-blur cut, a glitch cut, a whip up.)
+HOOK_CYCLE = ("glitch", "shatter", "zoom", "lightspeed", "pixel", "split", "warp", "lightleak",
+              "radial", "glitchcut", "whipy")
 SLIDE_FX_CHOICES = ("auto", "none") + TRANSITION_STYLES
 GAP_DURS = ("short", "normal", "long")
 GAP_SCALE = {"short": 0.62, "normal": 1.0, "long": 1.45}
@@ -4567,8 +4634,25 @@ TRANSITION_DURS = {
     # curl, a zoom-through, a liquid morph, light-speed streaks, split panels.
     "cube": 0.95, "curl": 1.15, "zoom": 0.8, "liquid": 1.1, "lightspeed": 0.9, "split": 0.95,
     "slam": 0.42,
-    "lens": 1.15, "shutter": 0.5, "whip": 0.55, "xmas": 1.0,
+    "lens": 1.15, "shutter": 0.5, "xmas": 1.0,
+    # 2026-12-20, the lengths the user's spec gives. A whip pan is 250 to 350 ms of travel (its first and last
+    # frames are the ease into and out of the move, so the whole effect is a little longer; it was 0.55).
+    "whip": 0.42, "whipy": 0.42,
+    "tear": 0.26, "glitchcut": 0.14, "flythrough": 0.8, "titlepush": 0.48, "chevron": 0.48, "chevronl": 0.48,
+    "iris": 0.5, "softcut": 0.2, "flash": 0.36, "radial": 0.22, "vanish": 0.4, "punch": 0.55, "dissolve": 0.7,
 }
+# The quick cuts keep their length in "subtle" (0.7 of 0.14 s would be three frames) and on a short slide.
+TRANSITION_MIN_DUR = {"glitchcut": 0.12, "radial": 0.16, "softcut": 0.15, "tear": 0.2}
+# The loud ones (user, 2026-12-20: the heavy ones "at most about one in six so the video does not turn into a wipe
+# reel"): an automatic transition is one of these only when the five automatic ones before it were not.
+# They take turns in this order whichever list's turn it is (a list's own heavy style marks the place where one
+# may play), so each of them comes round: with each list keeping its own, the chapters' used up every turn.
+HEAVY_STYLES = ("punch", "chevron", "flash", "iris", "chevronl")
+HEAVY_GAP = 6
+# The slow cross-dissolve is dealt only between two slides that are mostly a picture, in place of the style the
+# list gives, on a plain scene or step change (the spec: "only between heavily textured stills/photos").
+DISSOLVE_STYLE = "dissolve"
+_PICTURE_RE = re.compile(r'class="[^"]*\b(?:toon-shot|post-fill|shot-fill|cut photo|cut footage|env-back)\b')
 TRANSITION_MAX_SHARE = 0.6   # at most this share of the incoming slide
 # User 2026-12-15: "Stop using the ink transition so much and light leak a lot more". The ink
 # wipe ("paint") led every plain scene change and was in the chapter and clip-exit lists too.
@@ -4578,12 +4662,16 @@ _STYLE_CYCLE = {
     # Whole-frame moves that read as a new chapter.
     # (2026-12-18: the lens flip, the shutter snap and the whip pan come round now and then, at the end of
     # each list, so the styles before them keep their turns.)
-    "chapter": ("zoom", "lightleak", "cube", "burn", "split", "lightspeed", "lens"),
-    "presenter": ("lightleak", "zoom", "glitch", "lightleak", "cube", "warp", "shutter"),
-    "media-enter": ("glitch", "lightleak", "lightspeed", "pixel", "zoom", "warp", "shutter"),
-    "media-leave": ("lightleak", "pixel", "split", "curl", "glitch", "whip"),
-    "step": ("pixel", "lightleak", "cube", "split", "lightleak", "shatter", "whip"),
-    "scene": ("lightleak", "liquid", "warp", "lightleak", "curl", "burn", "lightleak", "whip", "lens", "paint"),
+    # (2026-12-20: the styles of the transition spec are dealt in among them, the first ones early in each list
+    # so a video of ordinary length shows them; the styles that were there keep their order.)
+    "chapter": ("zoom", "flythrough", "lightleak", "punch", "cube", "titlepush", "burn", "chevron", "split",
+                "lightspeed", "iris", "lens"),
+    "presenter": ("lightleak", "softcut", "zoom", "glitch", "flash", "lightleak", "cube", "whipy", "warp", "shutter"),
+    "media-enter": ("glitch", "lightleak", "tear", "lightspeed", "radial", "pixel", "zoom", "flash", "warp", "shutter"),
+    "media-leave": ("lightleak", "vanish", "pixel", "split", "glitchcut", "curl", "glitch", "whip"),
+    "step": ("pixel", "whipy", "lightleak", "chevronl", "cube", "tear", "split", "lightleak", "shatter", "whip", "iris"),
+    "scene": ("lightleak", "flythrough", "liquid", "softcut", "warp", "lightleak", "vanish", "curl", "chevron", "burn",
+              "whipy", "lightleak", "titlepush", "whip", "radial", "lens", "tear", "paint"),
 }
 _STEP_RE = re.compile(
     r"(?:^|[^\w])(?:step\s*#?\s*\d+|step\s+(?:one|two|three|four|five|six|seven|eight|nine|ten)|#\s*\d{1,2})\b",
@@ -4620,10 +4708,11 @@ def transition_duration(style: str, mode: str, dur_key: str = "normal", *, manua
     when the global setting is subtle or off.
     """
     base = TRANSITION_DURS.get(style, 0.5)
+    least = TRANSITION_MIN_DUR.get(style, 0.0)
     if manual:
-        return round(base * GAP_SCALE.get(gap_dur_key(dur_key), 1.0), 3)
+        return round(max(least, base * GAP_SCALE.get(gap_dur_key(dur_key), 1.0)), 3)
     if transition_mode_key(mode) == "subtle":
-        return round(base * 0.70, 3)
+        return round(max(least, base * 0.70), 3)
     return base
 
 
@@ -4946,6 +5035,111 @@ def set_slide_grain(project: "Project", ids: list, level: str) -> dict:
     return cur
 
 
+# 🧱 2D surfaces (user, 2026-12-20: "the 2D looks too much like a slide and not a scene ... more grit, texture,
+# and style"): the slides and 2D scenes of a video sit on one textured surface with its own type and colours
+# (static/explainer/surface.js makes the textures; design.css html.surf-<name> is the look). Navy = as before.
+# A scene can override it (slide_surfaces); with none, it uses this one.
+# paper = Scrapbook, chalk = Chalkboard, slate = Archive slate, lab = Ultra modern, film = Old film (user,
+# 2026-12-20: "there should be several and they need to be well thought out e.g. scrapbook, chalkboard, ultra
+# modern, old film").
+# 2026-12-20 later, the user's eight named styles (four reference episodes each with its own look): slate =
+# chalkboard-investigative-doc, lab = charcoal-mint-cyber-retention, and six more: redplate (gritty-redplate-news-doc),
+# noir (noir-crt-sci-fi-wireframe), grunge (grunge-collage-macro-3d), glass (glassmorphic-3d-tech), dotgrid
+# (slate-cyan-dotgrid-hybrid), mint (paper-mint-splitscreen-saas).
+SURFACES = ("navy", "paper", "chalk", "slate", "lab", "film", "redplate", "noir", "grunge", "glass", "dotgrid", "mint")
+SURFACE_DEFAULT = "navy"
+
+
+def surface_key(data: Optional[dict]) -> str:
+    got = str((data or {}).get("surface") or "")
+    return got if got in SURFACES else SURFACE_DEFAULT
+
+
+# A scene can wear its own surface (project.json "slide_surfaces": {slide id: surface}). Missing, or set back to
+# default / inherit, means the whole video's surface. Navy is a real choice: it is how a scene on a slate video
+# goes back to the clean face.
+_SURFACE_INHERIT = frozenset(("", "default", "inherit", "video"))
+
+
+def slide_surfaces_of(data: Optional[dict]) -> dict:
+    """{slide id: surface} for scenes that do not follow the whole video."""
+    raw = (data or {}).get("slide_surfaces") if isinstance(data, dict) else None
+    if not isinstance(raw, dict):
+        return {}
+    out = {}
+    for k, v in raw.items():
+        sid, name = str(k or "").strip(), str(v or "").strip().lower()
+        if sid and name in SURFACES:
+            out[sid] = name
+    return out
+
+
+def slide_surface_name(data: Optional[dict], slide_id: str) -> str:
+    """The surface one scene renders with: its own override, or the whole video's surface."""
+    sid = str(slide_id or "").strip()
+    overrides = slide_surfaces_of(data)
+    if sid in overrides:
+        return overrides[sid]
+    return surface_key(data)
+
+
+def set_slide_surfaces(project: "Project", ids: list, surface) -> dict:
+    """Give these scenes their own surface, or clear it so they use the video's again."""
+    raw = str(surface or "").strip().lower() if surface is not None else ""
+    clear = raw in _SURFACE_INHERIT
+    if not clear and raw not in SURFACES:
+        raise ValueError("Unknown surface.")
+    with project.lock:
+        cur = slide_surfaces_of(project.data)
+        for sid in ids or []:
+            sid = str(sid or "").strip()
+            if not sid:
+                continue
+            if clear:
+                cur.pop(sid, None)
+            else:
+                cur[sid] = raw
+        if cur:
+            project.data["slide_surfaces"] = cur
+        else:
+            project.data.pop("slide_surfaces", None)
+    project.save()
+    return dict(cur)
+
+
+def stamp_slide_surfaces(html: str, surfaces: Optional[dict]) -> str:
+    """Mark each overridden scene's <section> with data-surface and class surf-<name>.
+
+    A scene with no override is left alone, so the page keeps the whole video's surface for it.
+    Stamping again with the same map does not stack classes.
+    """
+    surfaces = slide_surfaces_of({"slide_surfaces": surfaces or {}})
+    if not html or not surfaces:
+        return html or ""
+
+    def _tag(tag: str, name: str) -> str:
+        tag = re.sub(r'\sdata-surface="[^"]*"', "", tag)
+
+        def cls(m):
+            keep = [c for c in m.group(1).split() if not c.startswith("surf-")]
+            return f' class="{" ".join(keep)}"' if keep else ""
+
+        tag = re.sub(r'\sclass="([^"]*)"', cls, tag, count=1)
+        if 'class="' in tag:
+            tag = tag.replace('class="', f'class="surf-{name} ', 1)
+        else:
+            tag = tag.replace("<section", f'<section class="surf-{name}"', 1)
+        return (tag[:-1] + f' data-surface="{name}">') if tag.endswith(">") else tag
+
+    def repl(m):
+        name = surfaces.get(m.group(1) or "")
+        if not name:
+            return m.group(0)
+        return _tag(m.group(0), name)
+
+    return re.sub(r'<section\b[^>]*\bid="([^"]+)"[^>]*>', repl, html)
+
+
 def glass_on(data: Optional[dict]) -> bool:
     """🪟 Glass panels (user, 2026-12-10: "a more semi transparent (glassy) look to graphics on slides and
     even 2D scenes"): cards, chips and labels let what is behind them show through, frosted. On unless the
@@ -5044,6 +5238,34 @@ def detect_transition_reasons(slide: dict, prev: Optional[dict], *,
     return reasons
 
 
+def slide_is_picture(slide: Optional[dict], picture_ids: Optional[set] = None) -> bool:
+    """Mostly a picture: a photo, a picture in a spot, a drawn shot, a post's screenshot, b-roll under it."""
+    if not slide:
+        return False
+    if picture_ids and (slide.get("id") or "") in picture_ids:
+        return True
+    if slide.get("picture") is True or slide.get("photo") is True:
+        return True
+    return bool(_PICTURE_RE.search(str(slide.get("html") or "")))
+
+
+def picture_ids_of(data: Optional[dict], html: str = "") -> set:
+    """The slides of a video that are mostly a picture: one the user added (a photo in a spot, a picture), b-roll
+    behind the slide, and the sections of the page that hold a picture spot, a drawn shot or a post's screenshot."""
+    data = data or {}
+    out = set()
+    for key in (data.get("photos") or {}):
+        out.add(str(key).split(":", 1)[0])
+    for name in ("pictures", "broll"):
+        got = data.get(name)
+        if isinstance(got, dict):
+            out.update(str(k) for k, v in got.items() if v)
+    for m in re.finditer(r'<section\b[^>]*\bid="([^"]+)"[^>]*>(.*?)</section>', html or "", re.S):
+        if _PICTURE_RE.search(m.group(2)):
+            out.add(m.group(1))
+    return out
+
+
 def _blank_event(slide: dict, index: int, reasons: list, blocked: str, frm: str = "") -> dict:
     try:
         t0 = round(float(slide.get("t0") or 0), 3)
@@ -5115,7 +5337,7 @@ def _gap_choice(prev: Optional[dict], slide: dict, overrides: dict, gaps: dict):
 def plan_slide_transitions(slides: list, *, mode: str = "full", overrides: Optional[dict] = None,
                            gaps: Optional[dict] = None, media_ids: Optional[set] = None,
                            demo_ids: Optional[set] = None,
-                           gap: int = TRANSITION_GAP) -> list:
+                           gap: int = TRANSITION_GAP, picture_ids: Optional[set] = None) -> list:
     """One record per slide. `style` is empty when this entrance stays a plain cut.
 
     Presenter and media entrances and exits always play, even back to back.
@@ -5123,6 +5345,12 @@ def plan_slide_transitions(slides: list, *, mode: str = "full", overrides: Optio
     was at least `gap` slides earlier. A hand-picked style on the boundary
     always plays: it ignores that spacing and the global off / subtle / full
     setting. `none` on the boundary plays nothing.
+
+    An automatic style is never the one before it, and never one of HEAVY_STYLES
+    unless the HEAVY_GAP - 1 automatic ones before it were not (the list's next
+    style that fits plays). Between two slides that are mostly a picture
+    (`picture_ids`, or the slide's own markup) a plain scene or step change is the
+    slow cross-dissolve.
     """
     mode = transition_mode_key(mode)
     overrides = overrides or {}
@@ -5134,6 +5362,8 @@ def plan_slide_transitions(slides: list, *, mode: str = "full", overrides: Optio
     hook_n, hook_prev = 0, ""      # the opening's transitions so far, and the last one's style
     auto_prev = ""                 # the style of the last transition that played (hand-picked ones too)
     hook_k = 0                     # the opening's cards so far (the first slams in)
+    auto_n, heavy_at = 0, -10 ** 6  # automatic transitions so far, and which of them was the last heavy one
+    heavy_n = 0                     # the heavy ones so far (they take turns)
     for i, slide in enumerate(slides or []):
         prev = slides[i - 1] if i else None
         frm = (prev or {}).get("id") or ""
@@ -5166,6 +5396,7 @@ def plan_slide_transitions(slides: list, *, mode: str = "full", overrides: Optio
                 hook_n += 1
                 reason, dur_key = "hook", "short"
             hook_prev = auto_prev = style
+            auto_n += 1
             dur = transition_duration(style, mode, dur_key)
             amp = transition_intensity(mode)
             try:
@@ -5175,6 +5406,7 @@ def plan_slide_transitions(slides: list, *, mode: str = "full", overrides: Optio
                 t0, span = 0.0, 0.0
             if span > 0:
                 dur = round(min(dur, max(0.3, span * TRANSITION_MAX_SHARE)), 3)
+            dur = max(dur, TRANSITION_MIN_DUR.get(style, 0.0))
             events.append({"id": slide.get("id") or "", "index": i, "t": t0, "frm": frm, "style": style,
                            "dur": dur, "amp": amp, "dur_key": dur_key, "reason": reason, "reasons": reasons + ["hook"],
                            "blocked": "", "origin": "auto", "chapter": False})
@@ -5203,10 +5435,25 @@ def plan_slide_transitions(slides: list, *, mode: str = "full", overrides: Optio
             n = counts.get(primary, 0)
             counts[primary] = n + 1
             cycle = _STYLE_CYCLE[primary]
-            style, reason, dur_key = cycle[n % len(cycle)], primary, "normal"
-            if style == auto_prev:           # never the same automatic style twice in a row
-                counts[primary] = n + 2
-                style = cycle[(n + 1) % len(cycle)]
+            reason, dur_key = primary, "normal"
+            # never the same automatic style twice in a row, and a heavy one only now and then: the list's
+            # next style that fits plays, and the list goes on from there
+            for skip in range(len(cycle)):
+                style = cycle[(n + skip) % len(cycle)]
+                if style != auto_prev and not (style in HEAVY_STYLES and auto_n - heavy_at < HEAVY_GAP):
+                    counts[primary] = n + skip + 1
+                    break
+            if (primary in ("scene", "step") and auto_prev != DISSOLVE_STYLE
+                    and slide_is_picture(slide, picture_ids) and slide_is_picture(prev, picture_ids)):
+                style = DISSOLVE_STYLE            # picture to picture: the slow cross-dissolve
+            if style in HEAVY_STYLES:
+                style = HEAVY_STYLES[heavy_n % len(HEAVY_STYLES)]
+                if style == auto_prev:
+                    heavy_n += 1
+                    style = HEAVY_STYLES[heavy_n % len(HEAVY_STYLES)]
+                heavy_n += 1
+                heavy_at = auto_n
+            auto_n += 1
         dur = transition_duration(style, mode, dur_key, manual=manual and reason == "manual")
         amp = 1.0 if reason == "manual" else transition_intensity("full" if mode == "off" else mode)
         if chapter:       # a hand-picked style on a chapter keeps its look and gets the chapter's weight
@@ -5220,6 +5467,7 @@ def plan_slide_transitions(slides: list, *, mode: str = "full", overrides: Optio
         if span > 0:      # a short slide still shows its content after the effect
             share = CHAPTER_MAX_SHARE if chapter else TRANSITION_MAX_SHARE
             dur = round(min(dur, max(0.35, span * share)), 3)
+        dur = max(dur, TRANSITION_MIN_DUR.get(style, 0.0))
         events.append({"id": slide.get("id") or "", "index": i, "t": t0, "frm": frm, "style": style,
                        "dur": dur, "amp": amp, "dur_key": dur_key, "reason": reason, "reasons": reasons,
                        "blocked": "", "origin": "manual" if reason == "manual" else "auto",
@@ -5245,7 +5493,7 @@ def _stamp_fx_html(html: str, sid: str, ev: dict) -> str:
 
 def apply_transition_plan(compiled: dict, *, mode: str = "full", overrides: Optional[dict] = None,
                           gaps: Optional[dict] = None, media_ids: Optional[set] = None,
-                          demo_ids: Optional[set] = None) -> dict:
+                          demo_ids: Optional[set] = None, picture_ids: Optional[set] = None) -> dict:
     """Write the chosen effect onto each slide and into the section tag.
 
     The slide text is not rewritten. An empty style leaves the layered move
@@ -5253,9 +5501,10 @@ def apply_transition_plan(compiled: dict, *, mode: str = "full", overrides: Opti
     """
     compiled["transition_mode"] = transition_mode_key(mode)
     slides = compiled.get("slides") or []
-    events = plan_slide_transitions(slides, mode=mode, overrides=overrides, gaps=gaps, media_ids=media_ids,
-                                    demo_ids=demo_ids)
     html = compiled.get("html") or ""
+    pictures = set(picture_ids or ()) | picture_ids_of(None, html)
+    events = plan_slide_transitions(slides, mode=mode, overrides=overrides, gaps=gaps, media_ids=media_ids,
+                                    demo_ids=demo_ids, picture_ids=pictures)
     fired = []
     if (compiled.get("clock") or {}).get("end_fade"):
         # The last scene fades out and the end clip starts after a pause: no effect between them.
@@ -7536,6 +7785,71 @@ def subscribe_section(iid: str, text: str, seconds: float, channel: str = "", ho
     return "".join(parts)
 
 
+# 🏷️ One logo, one product (user, 2026-12-20: "please make clear the difference between grok and grok bot -- there
+# should be separate icons I upload for each for each of these elon weekly videos"). A slide written before the
+# writer's rule shows the Grok logo beside the words "Grok Bot". Where a logo is followed by (or has as its alt)
+# the name of a product that is that logo's name plus more words, and that product is known (PRODUCT_VARIANTS, or a
+# logo the video has under that longer name), the logo's key becomes the longer product's. With no file for it yet
+# the app shows its name as a text badge and lists it under Logos for the user's own icon.
+PRODUCT_VARIANTS = {"grok": ("Grok Bot",), "claude": ("Claude Code",), "gemini": ("Gemini Spark",), "chatgpt": ("ChatGPT Agent",)}
+_LOGO_TAG_RE = re.compile(r'<(img|image)\b([^>]*?)\bdata-logo="([^"]+)"([^>]*)>')
+
+
+def split_product_logos(raw: str, logos: Optional[dict] = None) -> str:
+    if "data-logo" not in (raw or ""):
+        return raw
+    longer: dict = {}
+    for base, names in PRODUCT_VARIANTS.items():
+        longer.setdefault(base, []).extend(names)
+    for key, rec in (logos or {}).items():
+        base = str(key).split("-", 1)[0]
+        name = str((rec or {}).get("name") or "").strip()
+        if "-" in str(key) and name and name not in longer.setdefault(base, []):
+            longer[base].append(name)
+
+    def one(m):
+        key = logo_key(m.group(3))
+        names = longer.get(key)
+        if not names:
+            return m.group(0)
+        alt = re.search(r'\balt="([^"]*)"', m.group(2) + m.group(4))
+        after = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", raw[m.end():m.end() + 260])).strip()
+        for name in sorted(names, key=len, reverse=True):
+            low = name.lower()
+            if (alt and alt.group(1).strip().lower() == low) or re.match(re.escape(low) + r"\b", after.lower()):
+                tag = m.group(0).replace(f'data-logo="{m.group(3)}"', f'data-logo="{slug(name)}"', 1)
+                return re.sub(r'\balt="[^"]*"', f'alt="{_html.escape(name)}"', tag, count=1) if alt else tag
+        return m.group(0)
+    return _LOGO_TAG_RE.sub(one, raw)
+
+
+# 🎉 A slide the writer made for the subscribe ask (it has the red button, class yt-sub) is a lively one (user,
+# 2026-12-20, of a small bell, a small button and two words on an empty frame: "make the subscribe scene much
+# livelier, large icons, more animations"): the button is twice the size and breathes, a big like thumb pops in
+# beside it, and sparks of three sizes pop in across the frame one after another and twinkle. All timed from the
+# slide's start, so it needs no words of its own. The app's own subscribe card (class sub-card) has its own show.
+_SUB_LIVE_SPARKS = ((150, 140, 64, "#f5b83d"), (1620, 240, 70, "#f2f4f8"), (380, 820, 40, "#f2f4f8"), (1180, 170, 54, "#f5b83d"),
+                    (1450, 860, 58, "#f2f4f8"), (700, 150, 34, "#f2f4f8"), (1750, 640, 46, "#f5b83d"), (980, 900, 36, "#f5b83d"),
+                    (240, 480, 30, "#f2f4f8"), (1680, 90, 28, "#ff4d6a"), (560, 940, 48, "#f5b83d"), (1320, 520, 26, "#f2f4f8"))
+_SUB_LIVE_SEC_RE = re.compile(r"(<section\b)([^>]*>)(.*?)(</section>)", re.S)
+
+
+def liven_subscribe(raw: str) -> str:
+    def one(m):
+        body = m.group(3)
+        if 'class="yt-sub"' not in body or "sub-card" in body or "data-sublive" in m.group(2):
+            return m.group(0)
+        body = re.sub(r'(<div class="yt-sub")((?:(?!data-loop)[^>])*>)', r'\1 data-loop="pulse"\2', body, count=1)
+        fx = ['<div class="sub-live-fx" aria-hidden="true">']
+        for k, (x, y, size, color) in enumerate(_SUB_LIVE_SPARKS):
+            fx.append(f'<div class="sub-spark" style="left:{x}px; top:{y}px" data-anim="pop" data-at="+{0.15 + 0.12 * k:.2f}">'
+                      + _sub_icon("spark", size, color, ' data-loop="twinkle"') + "</div>")
+        fx.append('<div class="sub-live-like" data-anim="pop ring" data-at="+0.70">' + _sub_icon("like", 190, "#f2f4f8", ' data-loop="float"') + "</div>")
+        fx.append("</div>")
+        return m.group(1) + ' data-sublive="1"' + m.group(2) + body + "".join(fx) + m.group(4)
+    return _SUB_LIVE_SEC_RE.sub(one, raw) if 'class="yt-sub"' in (raw or "") else raw
+
+
 def voice_timeline(words: list, shift: float = 0.0) -> "Timeline":
     """A clip's transcribed words ({text, start, end} from the clip's own start)
     moved to where the clip starts playing."""
@@ -7888,6 +8202,24 @@ def _clip_fx_filters(style: str, amp: float, head: float, tail: float, show: flo
         return f",lenscorrection=k1={0.22 * amp:.3f}:k2={0.08 * amp:.3f}:{enable}"
     if style in ("cube", "split", "curl", "lens", "shutter"):
         return f",eq=brightness=-{0.10 * amp:.3f}:{enable}"
+    # 2026-12-20, the styles of the transition spec.
+    if style == "whipy":     # the whip pan up the frame: the clip smears down its height
+        return f",gblur=sigma=0.3:sigmaV={6 + 14 * amp:.2f}:{enable}"
+    if style in ("tear", "glitchcut"):
+        return (f",rgbashift=rh={shift}:bh=-{shift}:edge=wrap:{enable},"
+                f"noise=alls={max(4, int(round(8 * amp)))}:allf=t+u:{enable}")
+    if style in ("flythrough", "titlepush", "radial", "punch", "vanish"):
+        return (f",gblur=sigma={2 + 7 * amp:.2f}:{enable},"
+                f"eq=brightness={0.08 * amp:.3f}:{enable}")
+    if style == "softcut":
+        return f",gblur=sigma={3 + 9 * amp:.2f}:{enable}"
+    if style == "flash":     # the burn of warm light: the clip brightens and warms with the page
+        return (f",colorbalance=rs={0.25 * amp:.2f}:bs=-{0.25 * amp:.2f}:{enable},"
+                f"eq=brightness={0.18 * amp:.3f}:saturation={1.2 + 0.2 * amp:.2f}:{enable}")
+    if style in ("chevron", "chevronl", "iris"):
+        return f",eq=brightness=-{0.06 * amp:.3f}:{enable}"
+    if style == "dissolve":  # a plain dissolve: the clip only softens a touch
+        return f",gblur=sigma={1.2 * amp:.2f}:{enable}"
     if style == "xmas":      # Christmas: the clip brightens a little in the snow
         return f",eq=brightness={0.08 * amp:.3f}:saturation={1.1 + 0.15 * amp:.2f}:{enable}"
     if style == "whip":      # the whip pan: the clip smears sideways with the page
@@ -10445,6 +10777,8 @@ def compile_composition(raw: str, timeline: Timeline, *, duration: float, plan: 
     plan = plan or {}
     values = uncut_values(raw, values)          # (a quote the old 200-character limit cut is whole again)
     raw = _SUB_KICKER_RE.sub(r'<div class="yt-sub"\1>Subscribe</div>', raw)     # 🔴 the word alone becomes the red button
+    raw = liven_subscribe(raw)                  # 🎉 ... and its slide is a lively one
+    raw = split_product_logos(raw, logos)       # 🏷️ Grok Bot is not Grok: each product its own logo
     sections = split_sections(raw)
     total = round(duration + TAIL, 3)
     first, last = (float(span[0]), float(span[1])) if span else (0.0, total)
@@ -10612,7 +10946,8 @@ def compile_composition(raw: str, timeline: Timeline, *, duration: float, plan: 
                         attrs["data-key"] = rec["key"]
                         mouth = (toon.get("mouths") or {}).get(rec["key"])
                         if mouth:           # 👄 where the speaker's mouth is in the drawing (explainer_toondraw.find_mouths)
-                            attrs["data-mouth"] = "{x:.4f},{y:.4f},{w:.4f},{skin}".format(**mouth)
+                            if _draw.mouth_ok(rec, toon.get("cast") or []):      # (never beside a real person: explainer_toondraw.mouth_ok)
+                                attrs["data-mouth"] = "{x:.4f},{y:.4f},{w:.4f},{skin}".format(**mouth)
                 _shots.append(rec)
                 toon_shots.append(rec)
                 if "data-at" not in attrs and len(_shots) > 1:
@@ -11123,22 +11458,30 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
     cutouts = dict(cutouts or {})
     edit_cfg = cutouts.pop("@edit", None) or {}
     editjs = (ASSET_DIR / "edit.js").read_text(encoding="utf-8") if edit_cfg else ""
-    # 🖥️ Simulated demos (explainer_appdemo.page_parts): a drawn app window has the slide. Its flat drawing is
-    # hidden, and no 3D scene, free scene, illustrated demo window or "Demo video" frame plays there too.
+    # 🖥️ Simulated demos (explainer_appdemo.page_parts): a drawn app window plays on the slide.
+    # A demo that fills the frame hides the slide under it (no 3D scene, free scene, illustrated demo
+    # window or "Demo video" frame there either). A demo on a tweet or post is an inset (`inset`): the
+    # post stays the picture, so that slide's scene, clip and emphasis are kept.
     sim_list = [r for r in ((sims or {}).get("sims") or []) if r.get("id")]
-    sim_ids = {r["id"] for r in sim_list}
-    if sim_ids:
-        scenes3d = [sc for sc in scenes3d or [] if sc.get("id") not in sim_ids]
+    cover_ids = {r["id"] for r in sim_list if not r.get("inset")}
+    if cover_ids:
+        scenes3d = [sc for sc in scenes3d or [] if sc.get("id") not in cover_ids]
         if free:
-            free = {**free, "free": [f for f in free.get("free") or [] if f.get("id") not in sim_ids]}
-        demos = [d for d in demos or [] if d.get("slide") not in sim_ids]
-        no_clip = set(no_clip or ()) | sim_ids
+            free = {**free, "free": [f for f in free.get("free") or [] if f.get("id") not in cover_ids]}
+        demos = [d for d in demos or [] if d.get("slide") not in cover_ids]
+        no_clip = set(no_clip or ()) | cover_ids
         if emphasis:
-            emphasis = {**emphasis, "marks": [m for m in emphasis.get("marks") or [] if m.get("slide") not in sim_ids]}
+            emphasis = {**emphasis, "marks": [m for m in emphasis.get("marks") or [] if m.get("slide") not in cover_ids]}
     # (the old-film grain's own script, on a page where a slide has grain)
     grainjs = (ASSET_DIR / "grain.js").read_text(encoding="utf-8") if compiled.get("grain") else ""
     fxjs = (ASSET_DIR / "transitions.js").read_text(encoding="utf-8")
     boardjs = (ASSET_DIR / "board.js").read_text(encoding="utf-8")
+    surface = compiled.get("surface") or "navy"
+    slide_surfaces = slide_surfaces_of({"slide_surfaces": compiled.get("slide_surfaces") or {}})
+    # The texture script also runs for a navy video when one scene wears another surface (or a navy scene on a
+    # textured video): it switches the page's class while that scene is showing.
+    needs_surface = surface != "navy" or any(v != "navy" for v in slide_surfaces.values())
+    surfacejs = (ASSET_DIR / "surface.js").read_text(encoding="utf-8") if needs_surface else ""
     # ✂️ An article shown as excerpt strips, or a post on black (excerpts.js), on a page that has one.
     excerptjs = (ASSET_DIR / "excerpts.js").read_text(encoding="utf-8") if any(a.get("style") for a in articles or []) else ""
     host_on = bool(host) and compiled.get("host_on")
@@ -11317,7 +11660,7 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
                       # ✂️ cut-out boards: {"paper": "dark" | "light", "pointers": {slide: {back, person, w, h, head}}}
                       "edit": edit_cfg,
                       # ⚡ punchy spoken sentences the page may show in big words (explainer_punchline.payload)
-                      "punch_lines": [q for q in (punch or []) if q.get("slide") not in sim_ids and q.get("slide") not in (cutouts or {})
+                      "punch_lines": [q for q in (punch or []) if q.get("slide") not in cover_ids and q.get("slide") not in (cutouts or {})
                                       and q.get("slide") not in {s.get("slide") for s in compiled.get("toon_shots") or []}],   # (a drawn cartoon letters its own words)
                       "punch_limits": __import__("explainer_punchline").limits(compiled),
                       "grain": compiled.get("grain") or [],
@@ -11329,7 +11672,11 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
                       "broll": [{"slide": r["slide"], "t0": r["t0"], "t1": r["t1"], "seconds": r["seconds"],
                                  "src": (broll_src or {}).get(r["slide"]) or ""} for r in compiled.get("broll") or []],
                       # 🪟 glass panels: cards, chips and labels are see-through and frosted (off: solid, as before)
-                      "glass": compiled.get("glass", True) is not False,
+                      "glass": compiled.get("glass", True) is not False and (compiled.get("surface") or "navy") == "navy",
+                      # 🧱 the 2D surface the slides and 2D scenes sit on (surface.js; navy = none).
+                      # slide_surfaces: scenes that do not follow it ({id: surface}).
+                      "surface": compiled.get("surface") or "navy",
+                      "slide_surfaces": slide_surfaces,
                       # the section label, top left (off: the page never shows it)
                       "hud_label": compiled.get("hud_label", True) is not False,
                       # (the channel card on the subscribe slide shows the channel's photo; the runtime lays it in)
@@ -11371,10 +11718,13 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
     cls = (f"mode-{mode}" + (" host-on" if host_on else "") + (" under-on" if compiled.get("broll") or (toon_under and toon_clips) else "")
            + (" film-board" if look != "waves" else "")
            + (" board-light" if edit_cfg.get("paper") == "light" else "")
+           + (f" surf surf-{surface}" if surface != "navy" else "")
            + (f" film-skin look-{look}" if skin else "") + (f" film-stage look-{look}" if stage else ""))
     drawjs = boardjs
     slides_html = compiled["html"]
-    sprite = scene_sprite(style)
+    # 🚗 a car in a video about Tesla is a Tesla (explainer_scenes.tesla_car): by what the narration says
+    from explainer_scenes import tesla_kind as _tesla_kind
+    sprite = scene_sprite(style, _tesla_kind(" ".join(str(w.get("text") or "") for w in (words or []))))
     extra = ""
     if look != "waves" or edit_cfg:
         css = css + _kalam_face()
@@ -11389,6 +11739,7 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
         sprite = skin_markup(sprite, film_cfg["paper"])
     if stage:
         css = css + stage_css(look) + stage_scene_css([sc["id"] for sc in built3d])
+    slides_html = stamp_slide_surfaces(slides_html, slide_surfaces)
     slides_block = f"<div id=\"slides\">{slides_html}</div>"
     if stage:
         slides_block = f"<div id=\"surface\">{slides_block}</div>"
@@ -11420,6 +11771,7 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
             + (f"<script>{grainjs}</script>" if grainjs else "")
             + (f"<script>{excerptjs}</script>" if excerptjs else "")
             + (f"<script>{editjs}</script>" if editjs else "")
+            + (f"<script>{surfacejs}</script>" if surfacejs else "")
             + f"<script>{fxjs}</script><script>{js}</script></body></html>")
 
 
@@ -12104,7 +12456,7 @@ def _plan_task(duration: float, counts: dict, host: Optional[dict] = None,
     return f"""{scope}
 - summary: 2 to 4 sentences on the approach: which passages become illustrated scenes, the recurring metaphors, the asset slide.
 - sections: one per chapter or section of the script, in order, keys c1, c2 ...; label = a short HUD label of 2 to 4 words.
-- slides: every slide in time order, ids s01, s02 ... at = the exact spoken words (3 to 8, copied from the timed transcript) where the slide starts; {first}. Each slide lasts 4 to 25 seconds (the opening, before the first chapter card: 1.5 to 3 seconds each, never static): about {target} slides for {fmt_secs(seconds)} of narration. kind: chapter (one short card per section), scene (illustrated; about half of the runtime: the hook, stories, examples, processes, places and metaphors, drawn from the GROK IMAGINE briefs, the RESOLVE notes and what the narration describes), slide (figures, lists, comparisons, definitions; a quote from a named person said word for word gets a slide of its own, its idea starting "QUOTE:" and naming the speaker), demo (a screen walkthrough: the app draws the mockup window; the idea names the 2 to 6 word labels), asset (the copyable checklist or cheat sheet, ONLY when the narration itself gives one, as a tutorial does; never add one to a video that is not a tutorial; one), or hook-card (one proof point and one artifact in the first 30 seconds, stacked in one section; the next slide's idea starts with "PAYOFF:" and the channel logo follows that payoff; host none). {_HOOK_PLAN_NOTE} idea: one or two sentences on what is on screen and how it moves, naming figures, logos and the spoken words that trigger the key beats. logos: the logo keys it shows.
+- slides: every slide in time order, ids s01, s02 ... at = the exact spoken words (3 to 8, copied from the timed transcript) where the slide starts; {first}. Each slide lasts 4 to 25 seconds (the opening, before the first chapter card: 1.5 to 3 seconds each, never static): about {target} slides for {fmt_secs(seconds)} of narration. kind: chapter (one short card per section), scene (illustrated; about half of the runtime: the hook, stories, examples, processes, places and metaphors, drawn from the GROK IMAGINE briefs, the RESOLVE notes and what the narration describes), slide (figures, lists, comparisons, definitions; a quote from a named person said word for word gets a slide of its own, its idea starting "QUOTE:" and naming the speaker), demo (a screen walkthrough with no post to show: the app draws the mockup window; the idea names the 2 to 6 word labels; when the beat is about a post or tweet that has a screenshot, the kind is slide or scene, not demo, the post stays the picture and any walkthrough is a small corner inset, not its own scene), asset (the copyable checklist or cheat sheet, ONLY when the narration itself gives one, as a tutorial does; never add one to a video that is not a tutorial; one), or hook-card (one proof point and one artifact in the first 30 seconds, stacked in one section; the next slide's idea starts with "PAYOFF:" and the channel logo follows that payoff; host none). {_HOOK_PLAN_NOTE} idea: one or two sentences on what is on screen and how it moves, naming figures, logos and the spoken words that trigger the key beats. logos: the logo keys it shows.
 {_host_guide(host)}
 - logos: every brand logo the video shows. Use the user's file key when the brand has a file; otherwise a short lowercase key (openai, xai) and the brand name.
 - figures: every [VERIFY BEFORE RENDER] figure that will appear on screen: key (snake_case), label, value exactly as the script states it, note (what to confirm, from the script).
@@ -12167,7 +12519,8 @@ UNDO_NAMES = {"scenes3d": "3D scenes", "scenes3d_pick": "scene type", "scenes3d_
               "slide_grain": "film grain", "slide_sfx_off": "click sounds", "fx_sfx": "transition sounds", "broll": "b-roll background",
               "broll_on": "b-roll backgrounds", "broll_prompts": "b-roll shot",
               "emphasis": "emphasis", "credibility": "credibility line", "comprehension": "comprehension",
-              "bookends": "intro and end", "end_card": "end card", "film_look": "look", "cartoon_all": "cartoon for the whole video",
+              "bookends": "intro and end", "end_card": "end card", "film_look": "look", "surface": "2D surface",
+              "slide_surfaces": "scene style", "cartoon_all": "cartoon for the whole video",
               "cartoon_cast": "cartoon cast", "cartoon_draw": "drawn cartoon", "toon_takes": "cartoon drawings", "visual_style": "style",
               "transition_mode": "transitions", "span": "test span", "subscribe_off": "subscribe slide",
               "sfx": "click sounds", "notes": "notes", "answers": "answers",
@@ -12594,8 +12947,9 @@ class Project:
                           include_intro_on(self.data.get("include_intro")),
                           include_disclosure_on(self.data.get("include_disclosure")),
                           inserts_of(self.data), spot_key, subscribe_out(self),
-                          self.data.get("credibility") or {}, chan_books, glass_on(self.data), hud_label_on(self.data),
-                          __import__("explainer_broll").cache_key(self.data), __import__("explainer_postshots").stamp(self), "no-chapter-labels-2", "scene-box-1", "toon-sides-1", "toon-talk-1", "edit-board-1", "toon-insert-1", _fxsound.on(self.data)],
+                          self.data.get("credibility") or {}, chan_books, glass_on(self.data), surface_key(self.data),
+                          sorted(slide_surfaces_of(self.data).items()), hud_label_on(self.data),
+                          __import__("explainer_broll").cache_key(self.data), __import__("explainer_postshots").stamp(self), "no-chapter-labels-2", "sub-live-1", "product-logos-1", "post-tall-1", "post-beside-2", "no-brown-1", "scene-box-1", "toon-sides-1", "toon-talk-1", "edit-board-1", "toon-insert-1", "tweet-inset-1", _fxsound.on(self.data)],
                          sort_keys=True, default=str)
         with self.lock:
             if self._compiled and self._compiled[0] == key:
@@ -12650,7 +13004,7 @@ class Project:
         park_pip_off_demo(out, demo_ids_of(self.data))
         apply_transition_plan(out, mode=transition_mode_key(None, self.data.get("transition_mode")),
                               gaps=gaps, media_ids=media_ids_of(self.data),
-                              demo_ids=demo_ids_of(self.data))
+                              demo_ids=demo_ids_of(self.data), picture_ids=picture_ids_of(self.data))
         # Visual end card only. The script version on disk is not rewritten.
         card = _endcard.card_for_project(self.data, at_end=at_end)
         if card:
@@ -12668,6 +13022,7 @@ class Project:
         # Slides with their click sounds off: [{id, t0, t1}] (the page leaves those moments out of its list,
         # so the preview and every render are silent there).
         out["glass"] = glass_on(self.data)
+        out["surface"] = surface_key(self.data)
         out["hud_label"] = hud_label_on(self.data)
         # 🎥 B-roll backgrounds: [{slide, t0, t1, file, seconds}] for the flat slides that have one (a slide
         # with a clip or an article on it keeps its frame for that).
@@ -12705,11 +13060,20 @@ class Project:
             self.data.get("avatar_share") or (host or {}).get("avatar_share") or (host or {}).get("share"),
             float(self.data.get("audio_seconds") or out.get("duration") or 0),
             intro_disclosure_seconds=disc_seconds, keep=keep_window)
-        try:        # 📸 a placeholder post card on a slide shows its post's real screenshot (explainer_postshots)
+        try:        # 📸 a placeholder post card on a slide shows its post's real screenshot (explainer_postshots).
+            # A demo-only section whose words match a saved post becomes a tweet scene first: the post stays
+            # the picture and a simulated demo, if one plays, is a corner inset.
             import explainer_postshots as _pshots
             out["html"] = _pshots.dress(out["html"], self, out.get("said") or {})
+            _pshots.sync_tweet_kinds(out)
+            post_beside_demo(out, self.data)
+            out["html"] = no_brown(out["html"])
         except Exception as e:      # noqa: BLE001 - the drawn stand-in stays
             print(f"post screenshots skipped: {e}", file=sys.stderr)
+        scene_surfaces = slide_surfaces_of(self.data)
+        live_ids = {str(m.get("id") or "") for m in out.get("slides") or []}
+        out["slide_surfaces"] = {i: scene_surfaces[i] for i in scene_surfaces if i in live_ids}
+        out["html"] = stamp_slide_surfaces(out.get("html") or "", out["slide_surfaces"])
         with self.lock:
             # (where its narration is: a hidden scene's cuts are moved to quiet moments, see hidden_ranges)
             out["narration_file"] = str(self.dir / "narration.m4a")
@@ -13249,6 +13613,12 @@ def plan_video(project: Project, client, cancel, status, log) -> dict:
     if not plan.get("slides"):
         raise RuntimeError("Claude's plan has no slides")
     _clean_plan(plan, bool(project.presenter()))
+    try:        # a demo beat that matches a saved post stays a tweet scene (the post is the picture)
+        import explainer_postshots as _ps
+        import explainer_appdemo as _ad
+        plan = _ad.keep_tweet_scenes(plan, _ps.shots(project))
+    except Exception:  # noqa: BLE001 - the plan still stands; compile promotes a matching post later
+        pass
     project.write("plan.json", json.dumps(plan, indent=1, ensure_ascii=False))
     hosted = sum(1 for s in plan["slides"] if s.get("host") in HOST_LAYOUTS)
     log(f"\U0001f5fa\ufe0f Plan ready in {time.time() - t0:.0f}s: {len(plan['slides'])} slides, "
@@ -13300,9 +13670,12 @@ def _build_task(timeline: Timeline, batch: list, windows: list, feedback: str = 
     if before:
         lines.append(f"(Previous slide {before['id']}: {before.get('idea', '')})")
     for e, t0, t1 in batch:
-        lines.append(_slide_brief(timeline, e if host_on else {**e, "host": "none"}, t0, t1,
-                                  sections if host_on else None)
-                     + __import__("explainer_mix").brief_line((styles or {}).get(e["id"], "")))
+        brief = (_slide_brief(timeline, e if host_on else {**e, "host": "none"}, t0, t1,
+                              sections if host_on else None)
+                  + __import__("explainer_mix").brief_line((styles or {}).get(e["id"], "")))
+        if e.get("tweet"):
+            brief += "\n  " + __import__("explainer_appdemo").TWEET_SCENE_NOTE
+        lines.append(brief)
     if after:
         lines.append(f"(Next slide {after['id']}: {after.get('idea', '')})")
     return "\n".join(lines)
@@ -13316,6 +13689,15 @@ def build_slides(project: Project, client, cancel, status, log, feedback: str = 
     Returns the sections; `combine` places them in the whole composition when
     a failed batch forces a partial save."""
     plan = project.plan()
+    try:        # screenshots saved after the plan: a demo beat that matches one is a tweet scene before it is written
+        import explainer_postshots as _ps
+        import explainer_appdemo as _ad
+        kept = _ad.keep_tweet_scenes(plan, _ps.shots(project))
+        if kept is not plan:
+            project.write("plan.json", json.dumps(kept, indent=1, ensure_ascii=False))
+            plan = kept
+    except Exception:  # noqa: BLE001 - the slides are still written from the plan as it is
+        pass
     timeline = project.timeline()
     windows = _plan_windows(project, plan)
     batches = _batches([w for w in windows if only is None or w[0]["id"] in only])
@@ -13366,7 +13748,19 @@ def build_slides(project: Project, client, cancel, status, log, feedback: str = 
                           on_start=first_started.set)
         first_started.set()
         project.add_usage(res["usage"])
-        got = {s["id"]: s for s in split_sections(res["text"])}
+        import explainer_appdemo as _ad
+        by_entry = {e["id"]: e for e, _a, _b in batch}
+        fresh = []
+        for s in split_sections(res["text"]):
+            entry = by_entry.get(s["id"])
+            if entry and entry.get("tweet"):
+                fixed = _ad.compose_tweet_section(s["raw"], entry)
+                if fixed != s["raw"]:
+                    parsed = split_sections(fixed)
+                    if parsed:
+                        s = parsed[0]
+            fresh.append(s)
+        got = {s["id"]: s for s in fresh}
         with lock:
             done["n"] += max(0, len([i for i in ids if i in got]) - seen_in_stream["n"])
         report()

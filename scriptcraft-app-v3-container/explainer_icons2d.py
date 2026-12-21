@@ -160,9 +160,43 @@ def match(text: str) -> Optional[str]:
     return None
 
 
+# A thing drawn as the real object, not as a glass symbol (user, 2026-12-20, of the flat blue circle with a
+# line: "make this look like a real magnifying glass"): a chrome rim with its bevel, a clear lens that shows what is
+# under it with a soft tint, reflections and an inner shadow, a chrome neck and a black grip, and a soft shadow.
+REAL = {"magnifier": (
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="-6 -6 112 112"><defs>'
+    '<linearGradient id="rim" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset=".28" stop-color="#b9c1ca"/>'
+    '<stop offset=".5" stop-color="#f4f7fa"/><stop offset=".74" stop-color="#7d8690"/><stop offset="1" stop-color="#d9dee4"/></linearGradient>'
+    '<radialGradient id="lens" cx=".38" cy=".34" r=".8"><stop offset="0" stop-color="#ffffff" stop-opacity=".16"/>'
+    '<stop offset=".62" stop-color="#bfe0ff" stop-opacity=".12"/><stop offset="1" stop-color="#6fa8e0" stop-opacity=".36"/></radialGradient>'
+    '<radialGradient id="edge" cx=".5" cy=".5" r=".5"><stop offset=".8" stop-color="#000000" stop-opacity="0"/><stop offset="1" stop-color="#0b1a2c" stop-opacity=".42"/></radialGradient>'
+    '<linearGradient id="grip" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5a5e66"/><stop offset=".3" stop-color="#1c1d21"/>'
+    '<stop offset=".72" stop-color="#0a0a0c"/><stop offset="1" stop-color="#34363c"/></linearGradient>'
+    '<linearGradient id="neck" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fbfcfd"/><stop offset=".45" stop-color="#9099a3"/>'
+    '<stop offset=".6" stop-color="#e7ebef"/><stop offset="1" stop-color="#6b737c"/></linearGradient>'
+    '<filter id="sh" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="2.6"/></filter></defs>'
+    '<g opacity=".45" filter="url(#sh)" transform="translate(5 7)"><circle cx="38" cy="38" r="27.4" fill="none" stroke="#000000" stroke-width="6"/>'
+    '<rect x="62" y="32" width="46" height="12" rx="6" transform="rotate(45 38 38)"/></g>'
+    '<g transform="rotate(45 38 38)"><rect x="63" y="34.6" width="8" height="6.8" fill="url(#neck)"/>'
+    '<rect x="70" y="32.2" width="7" height="11.6" rx="1.4" fill="url(#neck)" stroke="#4d545c" stroke-width=".5"/>'
+    '<rect x="76.4" y="31" width="33" height="14" rx="7" fill="url(#grip)"/>'
+    '<rect x="80" y="32.6" width="25" height="1.6" rx=".8" fill="#ffffff" opacity=".28"/>'
+    '<g stroke="#000000" stroke-opacity=".5" stroke-width=".9"><path d="M83 31.4v13.2M88 31.2v13.6M93 31.2v13.6M98 31.2v13.6M103 31.6v12.8"/></g></g>'
+    '<circle cx="38" cy="38" r="25.2" fill="url(#lens)"/><circle cx="38" cy="38" r="25.2" fill="url(#edge)"/>'
+    '<circle cx="38" cy="38" r="27.4" fill="none" stroke="url(#rim)" stroke-width="5.4"/>'
+    '<circle cx="38" cy="38" r="30.1" fill="none" stroke="#3f464e" stroke-width=".7" opacity=".8"/>'
+    '<circle cx="38" cy="38" r="24.7" fill="none" stroke="#1b2430" stroke-width=".9" opacity=".7"/>'
+    '<path d="M19.5 33.5a19.5 19.5 0 0 1 16-14.4" fill="none" stroke="#ffffff" stroke-width="3.4" stroke-linecap="round" opacity=".85"/>'
+    '<path d="M22.8 41.5a15.6 15.6 0 0 1-.9-4.6" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" opacity=".55"/>'
+    '<path d="M52 52.5a20 20 0 0 1-9.5 5" fill="none" stroke="#ffffff" stroke-width="1.6" stroke-linecap="round" opacity=".32"/>'
+    '</svg>')}
+
+
 def svg(name: str, tint: str = "", toon: bool = False) -> str:
     """The icon as a whole svg document (96 x 96), or "" when there is no such icon. `toon` is
     the same drawing for a cartoon scene: flat colour with a dark outline, no glass."""
+    if name in REAL and not toon:
+        return REAL[name]
     if name not in ICONS:
         return ""
     base, body = ICONS[name]

@@ -82,7 +82,7 @@ class Claude:
         self.keep = (xv.claude_call, xv._context_blocks)
 
         def call(client, blocks, *, max_tokens, schema=None, progress=None, cancel=None, on_start=None):
-            assert schema is s3d.SCHEMA
+            assert schema in (s3d.SCHEMA, s3d.SCHEMA_WORLD)
             self.calls.append(blocks)
             reply = self.reply(len(self.calls)) if callable(self.reply) else self.reply
             return {"text": json.dumps({"scenes": reply, "props": []}), "usage": {"output_tokens": 3}, "stop_reason": "end_turn"}

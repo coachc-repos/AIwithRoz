@@ -310,7 +310,11 @@
     DEMOS.forEach(function (d) {
         var el = document.createElement('div');
         // 🖍️ a cartoon video: the demo is drawn like the cartoon (ink outlines that wobble a little, flat colours, hand lettering)
-        el.className = 'sc-appdemo ad-' + (d.toon ? 'light ad-toon' : d.app.theme === 'light' ? 'light' : 'dark') + (d.window[2] < 1100 ? ' ad-narrow' : '');
+        // A tweet scene keeps the post: the demo is a quarter-screen inset (ad-inset), with ad-narrow so the
+        // chrome fits that box. A full-frame demo stays the wide window.
+        var inset = d.window[2] * d.window[3] <= 1920 * 1080 * 0.25;      // (a small window; a half beside a post keeps the full-size chrome)
+        el.className = 'sc-appdemo ad-' + (d.toon ? 'light ad-toon' : d.app.theme === 'light' ? 'light' : 'dark')
+            + (d.window[2] < 1100 ? ' ad-narrow' : '') + (inset ? ' ad-inset' : '');
         el.setAttribute('data-slide', d.id);
         el.style.setProperty('--ad-accent', d.app.accent || '#4f8cff');
         var w = d.window;

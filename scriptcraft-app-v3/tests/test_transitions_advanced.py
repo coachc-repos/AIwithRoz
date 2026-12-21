@@ -55,9 +55,13 @@ def js(name: str) -> str:
 def check_registry() -> None:
     # "slam" (2026-12-02) is the opening's own cut, last in the registry.
     # (2026-12-18: the lens flip, the shutter snap and the whip pan follow it; tests/test_edit_transitions.py)
-    assert xv.TRANSITION_STYLES == OLD + NEW + ("slam", "lens", "shutter", "whip", "xmas"), xv.TRANSITION_STYLES
+    # (2026-12-20: the styles of the user's transition spec are between them; tests/test_transitions_new.py checks
+    # their lengths, which are the spec's: a glitch cut is 0.14 s)
+    SPEC = ("whipy", "tear", "glitchcut", "flythrough", "titlepush", "chevron", "chevronl", "iris", "softcut", "flash",
+            "radial", "vanish", "punch", "dissolve")
+    assert xv.TRANSITION_STYLES == OLD + NEW + ("slam",) + SPEC + ("lens", "shutter", "whip", "xmas"), xv.TRANSITION_STYLES
     for st in xv.TRANSITION_STYLES:
-        assert 0.4 < xv.TRANSITION_DURS[st] < 1.4, st
+        assert st in SPEC or 0.4 < xv.TRANSITION_DURS[st] < 1.4, st
         assert st in xv.SLIDE_FX_CHOICES
     used = {st for cyc in xv._STYLE_CYCLE.values() for st in cyc}
     assert "xmas" not in used, "the Christmas transition is only where it is picked"

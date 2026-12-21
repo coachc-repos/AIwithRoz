@@ -56,9 +56,12 @@ def check_prompts() -> None:
         cp = _load(app, "linedrive_azure/agents/channel_performance.py", "cp_" + app.replace("-", "_"))
         writer = _load(app, "linedrive_azure/agents/pro_script_writer.py", "writer_" + app.replace("-", "_"))
         rule = cp.CREDIBILITY_IN_BODY_RULE
-        assert "Christian and Roz" in rule and "40 plus years combined" in rule
-        assert "never in the FINAL HOOK" in rule and "not its own opening block" in rule
-        assert "not repeated" in rule
+        # 2026-12-21, the creator: "the inclusion in the script of 'christian and me' having 40+ year is misplaced
+        # on a scene that is completely unrelated ... take that out for now on script generation". The rule every
+        # writer carries now forbids the sentence.
+        assert rule.startswith("NO CREDENTIALS SENTENCE") and "Do not write any sentence about the hosts' years of experience" in rule
+        assert "40 plus years" not in rule and "Exactly once" not in rule
+        assert "not in the FINAL HOOK, not in the story body, not in the close" in rule
         assert "by the end" not in rule and "you will learn" not in rule
         for body in (cp.retention_rules_body(False), cp.retention_rules_body(True),
                      cp.script_rules(), cp.script_rules(teaching=True), cp.script_rules(primer=True)):
@@ -69,10 +72,11 @@ def check_prompts() -> None:
         assert rule in writer.SCRIPT_WRITER_PRO_SYSTEM
         assert rule in writer.SCRIPT_WRITER_PRO_SYSTEM_DIRECT
         playbook = writer.load_channel_playbook()
-        assert "40 plus years combined" in playbook and "Not in the hook" in playbook
+        assert "40 plus years combined" not in playbook and "## No credentials sentence" in playbook
         msg = writer.build_pro_user_message("A title", "A brief")
-        assert "40 plus years combined" in msg and "Not in the hook" in msg
-        print(f"ok    {app}: the script rules weave one credibility sentence into the body")
+        assert "40 plus years combined" not in msg and "No credentials sentence" in msg
+        assert "The credibility sentence is the one required" not in cp.retention_rules_body(False)
+        print(f"ok    {app}: no writer adds a sentence about the hosts' experience")
 
 
 def check_defaults() -> None:

@@ -18,6 +18,8 @@ chart, powerline.
 """
 from __future__ import annotations
 
+import re
+
 SCENE_OBJECTS = (
     "house", "building", "datacenter", "car", "tree",
     "factory", "server", "phone", "chart", "powerline",
@@ -357,9 +359,64 @@ def _cinematic() -> dict:
     }
 
 
-def sprite(style: str) -> str:
-    """A hidden symbol library. `cinematic` is the detailed set; anything else is flat."""
-    parts = _cinematic() if style == "cinematic" else _classic()
+# 🚗 A car in a video about Tesla is a Tesla (user, 2026-12-20, of the flat scene's sedan: "this car still does not
+# look like a tesla in 2D"; 2026-12-19: "the cybercab and any tesla cars need to really look like them"). Two
+# original side views on the car's own 400x130 grid, nose to the right, wheels where the sedan's are (so they
+# still turn): "tesla", a pearl white fastback (one unbroken roof arc, a glass roof, no grille, flush handles, aero
+# wheel covers), and "cybercab", the gold two-seat coupe (no rear window, one big door, full wheel discs, light bars).
+_ARCHES = ("L349 96 C349 77 334 62 315 62 C296 62 281 77 281 96 L119 96 C119 77 104 62 85 62 C66 62 51 77 51 96 Z")
+
+
+def _tesla_wheel(cx: int, disc: str, slot: str) -> str:
+    slots = "".join(f'<path d="M{cx} 78 C{cx + 7} 82 {cx + 8} 88 {cx + 4} 93 L{cx} 93 Z" fill="{slot}" transform="rotate({a} {cx} 96)"/>'
+                    for a in (0, 72, 144, 216, 288))
+    return (f'<circle cx="{cx}" cy="96" r="34" fill="#0c1016"/><g class="sc-wheel" data-cx="{cx}" data-cy="96">'
+            f'<circle cx="{cx}" cy="96" r="30" fill="#161a20"/><circle cx="{cx}" cy="96" r="22" fill="{disc}"/>{slots}'
+            f'<circle cx="{cx}" cy="96" r="5" fill="#14181e"/></g>')
+
+
+def tesla_car(kind: str = "tesla") -> str:
+    """The car symbol's drawing for a video about Tesla: "tesla" or "cybercab"."""
+    shadow = '<ellipse cx="200" cy="124" rx="156" ry="5" fill="#000" opacity="0.35"/>'
+    if kind == "cybercab":
+        body, edge, glass = "#c8a548", "#8d7230", "#141a22"
+        return (shadow + _tesla_wheel(85, "#b79440", "#8d7230") + _tesla_wheel(315, "#b79440", "#8d7230")
+                + f'<path d="M8 96 L8 74 C10 63 20 59 34 57 L118 53 C146 31 178 21 216 21 C252 21 284 33 314 53 C348 57 378 65 392 81 C396 90 390 96 376 96 {_ARCHES}" fill="{body}"/>'
+                + f'<path d="M150 52 C170 36 192 28 216 28 C246 28 274 38 300 53 Z" fill="{glass}"/>'
+                + '<path d="M176 34 C190 30 204 28 220 28 L216 34 C202 34 190 36 180 39 Z" fill="#fff" opacity="0.22"/>'
+                + f'<path d="M150 53 L150 90 M300 54 L296 90" stroke="{edge}" stroke-width="2" fill="none"/>'
+                + f'<path d="M30 74 L384 79" stroke="{edge}" stroke-width="2" fill="none" opacity="0.7"/>'
+                + '<path d="M352 63 L388 75 L387 79 L350 67 Z" fill="#fff6d8"/>'
+                + '<path d="M8 66 L34 61 L34 65 L8 70 Z" fill="#e23b3b"/>'
+                + '<path d="M119 92 L281 92 L281 96 L119 96 Z" fill="#6f5a26"/>')
+    body, edge, glass = "#e9edf1", "#aab4bf", "#18212b"
+    return (shadow + _tesla_wheel(85, "#3a424d", "#9aa5b2") + _tesla_wheel(315, "#3a424d", "#9aa5b2")
+            + f'<path d="M8 96 L8 70 C10 58 22 54 36 53 L96 49 C124 24 156 13 204 13 C252 13 286 27 322 51 C352 55 378 64 392 80 C396 90 390 96 376 96 {_ARCHES}" fill="{body}"/>'
+            + f'<path d="M106 50 C132 28 160 19 204 19 C248 19 280 31 310 51 Z" fill="{glass}"/>'
+            + '<path d="M150 27 C168 21 186 19 206 19 L202 26 C186 26 172 28 158 32 Z" fill="#fff" opacity="0.2"/>'
+            + f'<path d="M203 19 L207 19 L209 51 L205 51 Z" fill="{body}"/>'
+            + f'<path d="M207 52 L207 90 M268 52 L266 90 M118 51 L122 70" stroke="{edge}" stroke-width="2" fill="none"/>'
+            + f'<path d="M26 72 L384 77" stroke="{edge}" stroke-width="2" fill="none" opacity="0.8"/>'
+            + f'<rect x="170" y="62" width="18" height="3" rx="1.5" fill="{edge}"/><rect x="230" y="62" width="18" height="3" rx="1.5" fill="{edge}"/>'
+            + '<path d="M350 60 L386 72 L384 78 L348 66 Z" fill="#f4fbff"/>'
+            + '<path d="M8 62 L32 57 L32 63 L8 68 Z" fill="#e23b3b"/>'
+            + '<path d="M119 92 L281 92 L281 96 L119 96 Z" fill="#232a33"/>')
+
+
+def tesla_kind(text: str) -> str:
+    """Which car a video's flat scenes draw, from what its narration says: "cybercab", "tesla" or "" (the sedan)."""
+    low = str(text or "").lower()
+    if re.search(r"\b(?:cybercab|robotaxi)\b", low):
+        return "cybercab"
+    return "tesla" if re.search(r"\b(?:tesla|fsd|model [3syx]|cybertruck)\b", low) else ""
+
+
+def sprite(style: str, car: str = "") -> str:
+    """A hidden symbol library. `cinematic` is the detailed set; anything else is flat. `car`: "tesla" or
+    "cybercab" draws that car in place of the sedan."""
+    parts = dict(_cinematic() if style == "cinematic" else _classic())
+    if car in ("tesla", "cybercab"):
+        parts["car"] = tesla_car(car)
     defs = _DEFS if style == "cinematic" else ""
     symbols = []
     for name in SCENE_OBJECTS:

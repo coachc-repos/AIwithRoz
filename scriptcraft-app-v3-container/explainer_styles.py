@@ -514,8 +514,10 @@ _STAGE_SCENE_CSS = """
     line-height: 1.1; color: var(--text); }
 /* Model world: labels are white sign cards, the caption a dark plaque (JoshSullivanSpace's
    "TEXAS STARBASE" and "10 PLANNED PADS"). */
-body.look-model-world #s3d-labels .s3d-pill { color: #22262b; font-size: 26px; font-weight: 800; letter-spacing: 0.06em;
-    text-transform: uppercase; -webkit-text-stroke: 7px #f7f3ea; }
+/* (user, 2026-12-21, of the pale edge round a label's letters: "I don't want to see the white on these lables --
+   should just be black text": no outline, plain black letters) */
+body.look-model-world #s3d-labels .s3d-pill { color: #0b0d10; font-size: 26px; font-weight: 800; letter-spacing: 0.06em;
+    text-transform: uppercase; -webkit-text-stroke: 0; }
 body.look-model-world #s3d-cap { background: #23272c; border-left: 0; border-radius: 4px;
     box-shadow: 0 10px 26px rgba(60, 45, 20, 0.22);
     /* A lower third, small and in the corner: the scene's things are the picture (user, 2026-12-03:

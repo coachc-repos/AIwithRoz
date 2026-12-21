@@ -351,7 +351,7 @@ def check_claude_step() -> None:
 
     def fake_call(client, blocks, *, max_tokens, schema=None, progress=None, cancel=None, on_start=None):
         calls.append(blocks[-1]["text"])
-        assert schema is s3d.SCHEMA
+        assert schema in (s3d.SCHEMA, s3d.SCHEMA_WORLD)
         out = {"scenes": [dict(SPEC, id="s02", keep_slide=False), dict(SPEC, id="s99", keep_slide=False),
                           dict(SPEC, id="s01", keep_slide=True, objects=[], links=[], camera=[]),
                           dict(SPEC3, id="s03", keep_slide=False)],
