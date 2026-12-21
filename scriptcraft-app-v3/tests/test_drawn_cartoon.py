@@ -278,4 +278,8 @@ assert not _sd.mouth_ok(_shot, _cast) and _sd.mouth_ok({**_shot, "said": ""}, _s
 assert "exactly ONE Elon Musk" in _sd.shot_prompt(_shot, _cast, True) and "exactly ONCE" in _sd.CHECK_RULES
 assert "THE STAR of this video is Elon Musk" in _st.real_block(_cast) and "THE STAR" not in _st.real_block(_st.cast("Host: hello."))
 
+# the lettering of a drawn shot keeps clear of the frame's edges (user, 2026-12-20: "there should be enough padding on the right")
+_rt = (ROOT / "static/explainer/runtime.js").read_text()
+assert "function toonLetteringFit(sec)" in _rt and "toonLetteringFit(sec);" in _rt and "TOON_PAD_X = 110" in _rt
+
 print("PASS  drawn cartoon: a shot list a scene, a Grok drawing a shot with one cast and one place look, the app's lettering; whole video or parts")

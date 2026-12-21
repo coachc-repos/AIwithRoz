@@ -3220,6 +3220,30 @@
         return list;
     }
     var lastSeekT = 0;
+    // The lettering of a drawn shot (a caption, a bubble) keeps clear of the frame's edges (user, 2026-12-20, of a
+    // caption whose last letter touched the right edge: "the text in upper right doesn't hug the right side of the
+    // screen so much - there should be enough padding on the right"). The writer places it by its left corner and
+    // cannot know how wide the words come out; so once a scene is on screen and its lettering has a size, each
+    // piece is moved back inside a margin (its layout box: an entrance animation does not change it). A caption
+    // wider than the frame less its margins is made narrower and wraps.
+    var TOON_PAD_X = 110, TOON_PAD_TOP = 70, TOON_PAD_BOTTOM = 96;
+    function toonLetteringFit(sec) {
+        if (sec.__lettered) return;
+        var els = sec.querySelectorAll('.toon-cap, .toon-bubble'), waiting = false;
+        for (var i = 0; i < els.length; i++) {
+            var e = els[i];
+            if (e.__fit) continue;
+            if (!e.offsetWidth) { waiting = true; continue; }       // (its shot is not laid out yet)
+            e.__fit = true;
+            var maxW = 1920 - 2 * TOON_PAD_X;
+            if (e.offsetWidth > maxW) { e.style.maxWidth = maxW + 'px'; e.style.whiteSpace = 'normal'; }
+            var w = e.offsetWidth, h = e.offsetHeight, x = e.offsetLeft, y = e.offsetTop;
+            var nx = Math.max(TOON_PAD_X, Math.min(x, 1920 - TOON_PAD_X - w)), ny = Math.max(TOON_PAD_TOP, Math.min(y, 1080 - TOON_PAD_BOTTOM - h));
+            if (Math.abs(nx - x) > 0.5) { e.style.left = nx + 'px'; e.style.right = 'auto'; }
+            if (Math.abs(ny - y) > 0.5) { e.style.top = ny + 'px'; e.style.bottom = 'auto'; }
+        }
+        if (!waiting) sec.__lettered = true;
+    }
     function toonShots(t) {
         lastSeekT = t;
         document.body.classList.toggle('toon-paused', CFG.mode === 'preview' && !toonPlay);
@@ -3232,6 +3256,7 @@
             }
             var list = toonShotMount(sec, i);
             if (!list.length) continue;
+            toonLetteringFit(sec);
             var cur = 0, end = +sec.dataset.t1 || 0;
             for (var k = 0; k < list.length; k++) if (t >= list[k].t - 0.001) cur = k;
             for (var j = 0; j < list.length; j++) {
