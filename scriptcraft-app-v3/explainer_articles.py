@@ -616,7 +616,9 @@ def collect_marks(script: str, slides: list, words: list, wav_path=None, prefs: 
             in_visible = contains_phrase(visible, phrase_text)
             if not in_spoken and not in_visible:
                 continue
-            if key in gone or count >= MAX_MARKS:
+            # (the list shows a long post's first 80 characters, and Remove sends those back: a removal is found
+            # by them too. User, 2026-12-21, with ten post underlines: "I'm not able to remove any underlines now??")
+            if key in gone or (sid, norm_phrase(phrase_text[:80])) in gone or count >= MAX_MARKS:
                 continue
             if any(m["slide"] == sid and norm_phrase(m["phrase"]) == key[1] for m in marks):
                 continue
