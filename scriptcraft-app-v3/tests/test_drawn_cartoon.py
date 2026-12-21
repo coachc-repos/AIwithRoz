@@ -273,6 +273,9 @@ assert "Elon Musk is the one this picture is about" in _sd.shot_prompt(_shot, _c
 assert _sd.subjects({**_shot, "said": ""}, _cast) == [], "a shot that has its drawing keeps it"
 assert _sd.subjects({**_shot, "shot": "close", "who": ""}, _cast) == [], "a close-up of a thing has no person added"
 assert _sd.shot_key(_shot, _cast) != _sd.shot_key({**_shot, "said": ""}, _cast)
+# a real person's mouth never moves on the narrator's words, and there is one of him only (user, 2026-12-20)
+assert not _sd.mouth_ok(_shot, _cast) and _sd.mouth_ok({**_shot, "said": ""}, _st.cast("Host: hello."))
+assert "exactly ONE Elon Musk" in _sd.shot_prompt(_shot, _cast, True) and "exactly ONCE" in _sd.CHECK_RULES
 assert "THE STAR of this video is Elon Musk" in _st.real_block(_cast) and "THE STAR" not in _st.real_block(_st.cast("Host: hello."))
 
 print("PASS  drawn cartoon: a shot list a scene, a Grok drawing a shot with one cast and one place look, the app's lettering; whole video or parts")

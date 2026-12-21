@@ -94,19 +94,19 @@
     var MAKE = {
         slate: function () {
             var c = canvas(W, H), x = c.getContext('2d'), rnd = rng(20261220);
-            x.fillStyle = '#232322'; x.fillRect(0, 0, W, H);
+            x.fillStyle = '#1e1f24'; x.fillRect(0, 0, W, H);
             clouds(x, rnd, [9, 19, 41, 90], 0.085, true);     // lighter blotches, where the chalk dust stayed
             clouds(x, rng(77), [6, 13, 29, 64], 0.2, false);  // darker ones
             smears(x, rnd, 14, 'rgba(255,255,255,0.022)', 1);
             smears(x, rng(5), 8, 'rgba(0,0,0,0.07)', 1);
-            scratches(x, rnd, 46, '#e9e4d6', 0.11);
-            specks(x, rnd, 420, '#f1ecdf', 1.2, 0.42);
-            specks(x, rng(31), 36, '#f1ecdf', 2.6, 0.26);
+            scratches(x, rnd, 46, '#e6e8ec', 0.11);
+            specks(x, rnd, 420, '#eef0f3', 1.2, 0.42);
+            specks(x, rng(31), 36, '#eef0f3', 2.6, 0.26);
             vignette(x, 0.58);
             // the worn edge of the frame
             x.strokeStyle = 'rgba(255,255,255,0.05)'; x.lineWidth = 1.5;
             x.strokeRect(14.5, 14.5, W - 29, H - 29);
-            return { canvas: c, grain: grainTile(404, 220, 0.2, [255, 250, 235]) };
+            return { canvas: c, grain: grainTile(404, 220, 0.2, [240, 244, 250]) };
         },
         lab: function () {
             var c = canvas(W, H), x = c.getContext('2d'), rnd = rng(8842);
@@ -127,36 +127,27 @@
             vignette(x, 0.7);
             return { canvas: c, grain: grainTile(909, 200, 0.15, [215, 255, 240]) };
         },
-        // A scrapbook page (user, 2026-12-20: "the style should be like scrap book"): kraft paper with its fibres,
-        // a soft fold down the middle, worn darker edges and a few stains. What lies on it is paper too.
+        // A scrapbook page (user, 2026-12-20: "the style should be like scrap book"; then, of the kraft page: "STOP
+        // USING BROWN color palettes"): the black page of a photo album. Soft charcoal paper with its fibres, the
+        // fold of the book, worn lighter edges. What lies on it is white and grey paper.
         paper: function () {
             var c = canvas(W, H), x = c.getContext('2d'), rnd = rng(1947);
-            x.fillStyle = '#b3906a'; x.fillRect(0, 0, W, H);
-            clouds(x, rnd, [8, 19, 44, 96], 0.1, true);
-            clouds(x, rng(12), [6, 15, 36, 80], 0.13, false);
-            // fibres: thousands of short, faint strokes, light and dark, lying every way
-            for (var k = 0; k < 5200; k++) {
+            x.fillStyle = '#1b1c20'; x.fillRect(0, 0, W, H);
+            clouds(x, rnd, [8, 19, 44, 96], 0.07, true);
+            clouds(x, rng(12), [6, 15, 36, 80], 0.2, false);
+            for (var k = 0; k < 5200; k++) {                             // fibres
                 var fx = rnd() * W, fy = rnd() * H, fa = rnd() * 3.1416, fl = 5 + rnd() * 22;
-                x.strokeStyle = rnd() < 0.5 ? 'rgba(255,240,215,' + (0.05 + rnd() * 0.11).toFixed(3) + ')' : 'rgba(60,38,16,' + (0.05 + rnd() * 0.12).toFixed(3) + ')';
+                x.strokeStyle = rnd() < 0.55 ? 'rgba(255,255,255,' + (0.02 + rnd() * 0.05).toFixed(3) + ')' : 'rgba(0,0,0,' + (0.08 + rnd() * 0.16).toFixed(3) + ')';
                 x.lineWidth = 0.6 + rnd() * 0.8;
                 x.beginPath(); x.moveTo(fx, fy); x.lineTo(fx + Math.cos(fa) * fl, fy + Math.sin(fa) * fl); x.stroke();
             }
-            specks(x, rnd, 900, '#4a3018', 1.6, 0.3);
-            // the fold of the book, and one crease
-            var g = x.createLinearGradient(W / 2 - 60, 0, W / 2 + 60, 0);
-            g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(0.5, 'rgba(40,24,10,0.2)'); g.addColorStop(0.56, 'rgba(255,240,215,0.1)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+            specks(x, rnd, 500, '#ffffff', 1.2, 0.22);
+            var g = x.createLinearGradient(W / 2 - 60, 0, W / 2 + 60, 0);     // the fold of the book
+            g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(0.5, 'rgba(0,0,0,0.4)'); g.addColorStop(0.56, 'rgba(255,255,255,0.05)'); g.addColorStop(1, 'rgba(0,0,0,0)');
             x.fillStyle = g; x.fillRect(W / 2 - 60, 0, 120, H);
-            scratches(x, rnd, 18, '#3a2410', 0.16);
-            // stains
-            for (var q = 0; q < 5; q++) {
-                var sx = rnd() * W, sy = rnd() * H, sr = 90 + rnd() * 220, sg = x.createRadialGradient(sx, sy, sr * 0.2, sx, sy, sr);
-                sg.addColorStop(0, 'rgba(80,50,20,0.10)'); sg.addColorStop(0.85, 'rgba(80,50,20,0.14)'); sg.addColorStop(1, 'rgba(80,50,20,0)');
-                x.fillStyle = sg; x.beginPath(); x.arc(sx, sy, sr, 0, 6.2832); x.fill();
-            }
-            var v = x.createRadialGradient(W / 2, H / 2, H * 0.42, W / 2, H / 2, H * 1.02);
-            v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(46,28,10,0.5)');
-            x.fillStyle = v; x.fillRect(0, 0, W, H);
-            return { canvas: c, grain: grainTile(606, 220, 0.16, [255, 240, 215]) };
+            scratches(x, rnd, 24, '#ffffff', 0.1);
+            vignette(x, 0.6);
+            return { canvas: c, grain: grainTile(606, 220, 0.16, [255, 255, 255]) };
         }
         ,
         // A school chalkboard: dark green, wiped many times, chalk dust along the bottom, in a wooden frame.
@@ -174,12 +165,12 @@
             vignette(x, 0.4);
             // the wooden frame
             var F = 26, wood = x.createLinearGradient(0, 0, 0, F);
-            wood.addColorStop(0, '#8a6238'); wood.addColorStop(0.5, '#6f4c28'); wood.addColorStop(1, '#4a3118');
-            x.fillStyle = '#6f4c28';
+            wood.addColorStop(0, '#9aa0a8'); wood.addColorStop(0.5, '#6e747c'); wood.addColorStop(1, '#474c53');
+            x.fillStyle = '#6e747c';                                     // (a brushed grey metal frame: no brown)
             x.fillRect(0, 0, W, F); x.fillRect(0, H - F, W, F); x.fillRect(0, 0, F, H); x.fillRect(W - F, 0, F, H);
             var wr = rng(55);
             for (var k = 0; k < 260; k++) {
-                x.strokeStyle = 'rgba(' + (wr() < 0.5 ? '40,24,10' : '190,150,100') + ',' + (0.1 + wr() * 0.2).toFixed(2) + ')';
+                x.strokeStyle = 'rgba(' + (wr() < 0.5 ? '20,22,26' : '210,214,220') + ',' + (0.1 + wr() * 0.2).toFixed(2) + ')';
                 x.lineWidth = 1;
                 var top = wr() < 0.5, yy = (top ? 0 : H - F) + wr() * F, xx = wr() * W, ll = 40 + wr() * 300;
                 x.beginPath(); x.moveTo(xx, yy); x.lineTo(xx + ll, yy + (wr() - 0.5) * 2); x.stroke();
@@ -192,9 +183,9 @@
         // Old film: a black frame of worn stock, dark corners, long vertical scratches, dust and hairs.
         film: function () {
             var c = canvas(W, H), x = c.getContext('2d'), rnd = rng(1927);
-            x.fillStyle = '#17150f'; x.fillRect(0, 0, W, H);
+            x.fillStyle = '#141414'; x.fillRect(0, 0, W, H);
             var g = x.createRadialGradient(W / 2, H / 2, 80, W / 2, H / 2, H * 0.9);
-            g.addColorStop(0, 'rgba(120,108,84,0.3)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+            g.addColorStop(0, 'rgba(110,110,112,0.3)'); g.addColorStop(1, 'rgba(0,0,0,0)');
             x.fillStyle = g; x.fillRect(0, 0, W, H);
             clouds(x, rnd, [8, 20, 46], 0.1, true);
             for (var k = 0; k < 26; k++) {                                  // the scratches run down the reel
@@ -203,11 +194,116 @@
                 x.beginPath(); x.moveTo(sx, rnd() * H * 0.3);
                 x.lineTo(sx + (rnd() - 0.5) * 14, H * (0.6 + rnd() * 0.4)); x.stroke();
             }
-            specks(x, rnd, 380, '#f0e8d2', 2.2, 0.4);
+            specks(x, rnd, 380, '#f0f0f0', 2.2, 0.4);
             specks(x, rng(4), 160, '#000000', 3.4, 0.5);
-            scratches(x, rnd, 30, '#f0e8d2', 0.22);                         // hairs
+            scratches(x, rnd, 30, '#f0f0f0', 0.22);                         // hairs
             vignette(x, 0.86);
-            return { canvas: c, grain: grainTile(1927, 200, 0.34, [240, 232, 210]) };
+            return { canvas: c, grain: grainTile(1927, 200, 0.34, [240, 240, 240]) };
+        }
+        ,
+        // gritty-redplate-news-doc: near black, heavy dark corners, film grain. The type and the red plates do the work.
+        redplate: function () {
+            var c = canvas(W, H), x = c.getContext('2d'), rnd = rng(7070);
+            var g = x.createLinearGradient(0, 0, W, H);
+            g.addColorStop(0, '#16181d'); g.addColorStop(0.55, '#0c0d11'); g.addColorStop(1, '#101521');
+            x.fillStyle = g; x.fillRect(0, 0, W, H);
+            clouds(x, rnd, [7, 17, 40], 0.07, true);
+            clouds(x, rng(2), [6, 13], 0.22, false);
+            specks(x, rnd, 240, '#ffffff', 1.1, 0.25);
+            vignette(x, 0.9);
+            return { canvas: c, grain: grainTile(7070, 200, 0.3, [255, 255, 255]) };
+        },
+        // noir-crt-sci-fi-wireframe: space black into dark navy, the scan lines of an old tube, a faint wire grid
+        // falling away into a well at the bottom.
+        noir: function () {
+            var c = canvas(W, H), x = c.getContext('2d'), rnd = rng(1959);
+            var g = x.createRadialGradient(W / 2, H * 0.42, 60, W / 2, H * 0.5, H * 1.05);
+            g.addColorStop(0, '#0d2140'); g.addColorStop(0.55, '#0a192f'); g.addColorStop(1, '#000000');
+            x.fillStyle = g; x.fillRect(0, 0, W, H);
+            // the wireframe floor: lines to a vanishing point, and rings closing in on it
+            x.strokeStyle = 'rgba(120,190,255,0.10)'; x.lineWidth = 1;
+            var vx = W / 2, vy = H * 0.62;
+            for (var k = -14; k <= 14; k++) { x.beginPath(); x.moveTo(vx + k * 26, vy); x.lineTo(vx + k * 330, H + 40); x.stroke(); }
+            for (var q = 1; q <= 9; q++) { var yy = vy + Math.pow(q / 9, 2.1) * (H - vy + 30); x.beginPath(); x.ellipse(vx, yy, 120 + q * q * 26, 10 + q * q * 2.2, 0, 0, 6.2832); x.stroke(); }
+            specks(x, rnd, 320, '#dfeaff', 1.3, 0.5);                    // stars
+            for (var y = 0; y < H; y += 3) { x.fillStyle = 'rgba(0,0,0,0.20)'; x.fillRect(0, y, W, 1); }      // scan lines
+            vignette(x, 0.8);
+            return { canvas: c, grain: grainTile(1959, 200, 0.22, [220, 235, 255]) };
+        },
+        // grunge-collage-macro-3d: a dark studio lit purple from one side and cyan from the other, under a worn
+        // print: halftone dots in the corners, dust, scratches, a torn white strip.
+        grunge: function () {
+            var c = canvas(W, H), x = c.getContext('2d'), rnd = rng(8812);
+            x.fillStyle = '#0c0a12'; x.fillRect(0, 0, W, H);
+            var p = x.createRadialGradient(W * 0.12, H * 0.3, 40, W * 0.12, H * 0.3, W * 0.62);
+            p.addColorStop(0, 'rgba(150,60,255,0.42)'); p.addColorStop(1, 'rgba(150,60,255,0)');
+            x.fillStyle = p; x.fillRect(0, 0, W, H);
+            var cy = x.createRadialGradient(W * 0.9, H * 0.72, 40, W * 0.9, H * 0.72, W * 0.6);
+            cy.addColorStop(0, 'rgba(0,229,255,0.30)'); cy.addColorStop(1, 'rgba(0,229,255,0)');
+            x.fillStyle = cy; x.fillRect(0, 0, W, H);
+            clouds(x, rnd, [9, 22, 50], 0.1, true);
+            clouds(x, rng(4), [7, 16], 0.3, false);
+            // halftone: dots that grow toward two corners
+            for (var hy = 0; hy < H; hy += 14) for (var hx = (hy / 14 % 2) * 7; hx < W; hx += 14) {
+                var d = Math.min(Math.hypot(hx - W, hy) / (W * 0.5), Math.hypot(hx, hy - H) / (W * 0.5)), r = (1 - d) * 5.2;
+                if (r > 0.5) { x.fillStyle = 'rgba(255,255,255,0.10)'; x.beginPath(); x.arc(hx, hy, r, 0, 6.2832); x.fill(); }
+            }
+            scratches(x, rnd, 120, '#ffffff', 0.2);
+            specks(x, rnd, 900, '#ffffff', 2.0, 0.4);
+            specks(x, rng(6), 500, '#000000', 3.0, 0.6);
+            vignette(x, 0.7);
+            return { canvas: c, grain: grainTile(8812, 180, 0.36, [255, 255, 255]) };
+        },
+        // glassmorphic-3d-tech: a deep midnight room: a navy wall, a dark glass floor that catches the light, soft
+        // discs of light out of focus. Clean: almost no grain.
+        glass: function () {
+            var c = canvas(W, H), x = c.getContext('2d'), rnd = rng(4004), hz = H * 0.7;
+            var g = x.createLinearGradient(0, 0, 0, hz);
+            g.addColorStop(0, '#0a1931'); g.addColorStop(1, '#071224');
+            x.fillStyle = g; x.fillRect(0, 0, W, hz);
+            var f = x.createLinearGradient(0, hz, 0, H);
+            f.addColorStop(0, '#0b1d38'); f.addColorStop(0.25, '#071326'); f.addColorStop(1, '#050b14');
+            x.fillStyle = f; x.fillRect(0, hz, W, H - hz);
+            var glow = x.createRadialGradient(W / 2, hz, 20, W / 2, hz, W * 0.5);
+            glow.addColorStop(0, 'rgba(0,229,255,0.16)'); glow.addColorStop(1, 'rgba(0,229,255,0)');
+            x.fillStyle = glow; x.fillRect(0, hz - 260, W, 520);
+            x.fillStyle = 'rgba(0,229,255,0.22)'; x.fillRect(0, hz, W, 1.5);
+            for (var k = 0; k < 46; k++) {                                // bokeh
+                var bx = rnd() * W, by = rnd() * hz * 0.95, br = 8 + rnd() * rnd() * 70, col = rnd() < 0.7 ? '0,229,255' : '255,107,0';
+                var bg = x.createRadialGradient(bx, by, 0, bx, by, br);
+                bg.addColorStop(0, 'rgba(' + col + ',' + (0.05 + rnd() * 0.1).toFixed(3) + ')'); bg.addColorStop(0.8, 'rgba(' + col + ',0.03)'); bg.addColorStop(1, 'rgba(' + col + ',0)');
+                x.fillStyle = bg; x.beginPath(); x.arc(bx, by, br, 0, 6.2832); x.fill();
+            }
+            vignette(x, 0.55);
+            return { canvas: c, grain: grainTile(4004, 200, 0.06, [255, 255, 255]) };
+        },
+        // slate-cyan-dotgrid-hybrid (its slide side): crisp off-white with a dot grid.
+        dotgrid: function () {
+            var c = canvas(W, H), x = c.getContext('2d');
+            x.fillStyle = '#f5f5f7'; x.fillRect(0, 0, W, H);
+            x.fillStyle = '#c4c8d0';
+            for (var y = 30; y < H; y += 40) for (var xx = 30; xx < W; xx += 40) { x.beginPath(); x.arc(xx, y, 1.9, 0, 6.2832); x.fill(); }
+            var v = x.createRadialGradient(W / 2, H / 2, H * 0.5, W / 2, H / 2, H * 1.05);
+            v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(60,70,90,0.16)');
+            x.fillStyle = v; x.fillRect(0, 0, W, H);
+            return { canvas: c, grain: grainTile(55, 200, 0.05, [0, 0, 0]) };
+        },
+        // paper-mint-splitscreen-saas: bright textured off-white paper with a soft dark edge.
+        mint: function () {
+            var c = canvas(W, H), x = c.getContext('2d'), rnd = rng(2025);
+            var g = x.createLinearGradient(0, 0, W, H);
+            g.addColorStop(0, '#f8f9fa'); g.addColorStop(1, '#e9ecef');
+            x.fillStyle = g; x.fillRect(0, 0, W, H);
+            for (var k = 0; k < 3600; k++) {                              // paper fibres
+                var fx = rnd() * W, fy = rnd() * H, fa = rnd() * 3.1416, fl = 4 + rnd() * 16;
+                x.strokeStyle = rnd() < 0.5 ? 'rgba(255,255,255,0.5)' : 'rgba(90,100,115,' + (0.03 + rnd() * 0.05).toFixed(3) + ')';
+                x.lineWidth = 0.6 + rnd() * 0.6;
+                x.beginPath(); x.moveTo(fx, fy); x.lineTo(fx + Math.cos(fa) * fl, fy + Math.sin(fa) * fl); x.stroke();
+            }
+            var v = x.createRadialGradient(W / 2, H / 2, H * 0.5, W / 2, H / 2, H * 1.1);
+            v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(70,80,100,0.2)');
+            x.fillStyle = v; x.fillRect(0, 0, W, H);
+            return { canvas: c, grain: grainTile(2025, 200, 0.07, [0, 0, 0]) };
         }
     };
     var make = MAKE[NAME];
@@ -220,7 +316,7 @@
     // The grain moves (user, 2026-12-20: "this grainy look should be animated a bit"): twelve times a second it
     // lies somewhere else and is a touch stronger or weaker, like film stock running through a gate. The place
     // comes from the frame's time alone, so every render worker lays the same grain on the same frame.
-    var lastTick = -1, STEP = NAME === 'film' ? 16 : 12;
+    var lastTick = -1, STEP = NAME === 'film' ? 16 : NAME === 'grunge' ? 10 : 12;
     function ghash(n) { n = Math.imul(n ^ 0x9e3779b9, 0x85ebca6b); n ^= n >>> 13; n = Math.imul(n, 0xc2b2ae35); return (n ^ (n >>> 16)) >>> 0; }
     function tick(t) {
         var k = Math.floor((+t || 0) * STEP);

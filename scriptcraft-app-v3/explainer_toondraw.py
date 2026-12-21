@@ -107,6 +107,9 @@ CHECK_RULES = (
     "- A phone, tablet or laptop a person holds or uses is solid (never see-through: no hand or body showing through "
     "it) and faces its user: the camera sees its back or edge, unless the brief says the screen is shown.\n"
     "- Things are things: no object has eyes, a mouth or a face.\n"
+    "- A real person in THE CAST is in the picture exactly ONCE. Mark the picture down (4 or less) when two people "
+    "have that person's face or hair, or when another cast member is drawn with that person's head, and say in the "
+    "fix who must be a plain cartoon person instead.\n"
     "- A cast member described as a caricature of a real person has the look the cast line gives them (that hair, "
     "that build, those clothes, a real face and not two dots, a whole body with trousers and shoes). Mark the picture "
     "down (5 or less) when they are drawn as a plain bean person like the others or stand on thin stick legs, and say "
@@ -311,6 +314,10 @@ def shot_prompt(shot: dict, cast: list, has_sheet: bool, has_place: bool = False
                     "the others look at them. ")
         if has_sheet:
             who += "They look exactly like the same characters in the reference picture: same hair, same colours, same shapes. "
+        for c in [c for c in people if c.get("real")]:      # (user, 2026-12-20, of two Elons in one picture: "what the hell is this nonsense??")
+            who += (f"There is exactly ONE {c['name']} in the picture. Nobody else has {c['name']}'s face, hair or head: every "
+                    "other person is a plain cartoon bean person with a simple round face and their own hair, and looks "
+                    f"nothing like {c['name']}. {c['name']}'s mouth is closed. ")
         if (shot.get("who") or "").strip() or extra:        # (the head count: no doubles, no onlookers)
             n = len(people)
             who += (f"Exactly {n} {'person is' if n == 1 else 'people are'} in this picture, each one once, and nobody "
@@ -1098,6 +1105,15 @@ def _ensure_places(project, client, log) -> list:
 MOUTH_MODEL = os.environ.get("TOON_MOUTH_MODEL", "claude-opus-5-5")
 
 
+def mouth_ok(shot: dict, cast: list) -> bool:
+    """May the app move a mouth in this shot? Never in a picture that shows a real person (user, 2026-12-20, of
+    Elon Musk's drawn mouth moving on the narrator's words: "elon's mouth should never be moving unless he is
+    speaking one of his quotes in a post"). The mouth finder is shown the drawing and asked for the speaker's
+    mouth; with a real person in the frame it took his. A line that IS his own quoted post is not marked in a shot
+    yet, so for now a shot with a real person in it keeps a still mouth."""
+    return not any(c.get("real") for c in people_of(shot, cast))
+
+
 def speaker_of(shot: dict, cast: list) -> str:
     """Who says the line of a shot: the person its action says talks, else the first person in it."""
     people = _named(str(shot.get("draw") or ""), shot.get("who") or "", cast, bool(shot.get("said")))
@@ -1318,6 +1334,10 @@ def find_mouths(project, compiled: dict, client, *, slides: Optional[list] = Non
     cast, have, n = cast_of(project), dict(project.data.get("toon_mouths") or {}), 0
     for s in shots_of(compiled):
         k = s["key"]
+        if s.get("talk") and not mouth_ok(s, cast):         # (a real person is in the picture: no mouth moves)
+            if have.pop(k, None) is not None:
+                n += 1
+            continue
         if not s.get("talk") or (slides and s["slide"] not in slides) or (k in have and not again) or not path_of(project.dir, k).is_file():
             continue
         try:

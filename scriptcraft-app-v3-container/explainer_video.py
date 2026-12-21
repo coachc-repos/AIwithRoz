@@ -4952,7 +4952,11 @@ def set_slide_grain(project: "Project", ids: list, level: str) -> dict:
 # paper = Scrapbook, chalk = Chalkboard, slate = Archive slate, lab = Ultra modern, film = Old film (user,
 # 2026-12-20: "there should be several and they need to be well thought out e.g. scrapbook, chalkboard, ultra
 # modern, old film").
-SURFACES = ("navy", "paper", "chalk", "slate", "lab", "film")
+# 2026-12-20 later, the user's eight named styles (four reference episodes each with its own look): slate =
+# chalkboard-investigative-doc, lab = charcoal-mint-cyber-retention, and six more: redplate (gritty-redplate-news-doc),
+# noir (noir-crt-sci-fi-wireframe), grunge (grunge-collage-macro-3d), glass (glassmorphic-3d-tech), dotgrid
+# (slate-cyan-dotgrid-hybrid), mint (paper-mint-splitscreen-saas).
+SURFACES = ("navy", "paper", "chalk", "slate", "lab", "film", "redplate", "noir", "grunge", "glass", "dotgrid", "mint")
 SURFACE_DEFAULT = "navy"
 
 
@@ -10655,7 +10659,8 @@ def compile_composition(raw: str, timeline: Timeline, *, duration: float, plan: 
                         attrs["data-key"] = rec["key"]
                         mouth = (toon.get("mouths") or {}).get(rec["key"])
                         if mouth:           # 👄 where the speaker's mouth is in the drawing (explainer_toondraw.find_mouths)
-                            attrs["data-mouth"] = "{x:.4f},{y:.4f},{w:.4f},{skin}".format(**mouth)
+                            if _draw.mouth_ok(rec, toon.get("cast") or []):      # (never beside a real person: explainer_toondraw.mouth_ok)
+                                attrs["data-mouth"] = "{x:.4f},{y:.4f},{w:.4f},{skin}".format(**mouth)
                 _shots.append(rec)
                 toon_shots.append(rec)
                 if "data-at" not in attrs and len(_shots) > 1:

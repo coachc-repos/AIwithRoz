@@ -27,7 +27,22 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_scenes3d as ts  # noqa: E402
 
 xv = ts.xv
-assert xv.SURFACES == ("navy", "paper", "chalk", "slate", "lab", "film") and xv.surface_key({}) == "navy"
+assert xv.SURFACES == ("navy", "paper", "chalk", "slate", "lab", "film", "redplate", "noir", "grunge", "glass", "dotgrid", "mint") and xv.surface_key({}) == "navy"
+# no brown anywhere (user, 2026-12-20: "STOP USING BROWN color palettes"): no kraft, tan, cream or sepia tone in the looks
+_css = (ROOT / APPS[0] / "static/explainer/design.css").read_text(); _surf = _css[_css.index("2D surfaces (surface.js makes the textures"):]
+_sj = (ROOT / APPS[0] / "static/explainer/surface.js").read_text()
+import re as _re
+def _brown(hexes):
+    out = []
+    for h in hexes:
+        r, g, b = int(h[1:3], 16), int(h[3:5], 16), int(h[5:7], 16)
+        if r > g > b and r - b >= 28 and g - b >= 10 and not (r > 200 and g < 140):      # (warm and dull: tan, kraft, cream, wood; a red or an orange is not)
+            if not (r >= 240 and g >= 200):                                                  # (a clear yellow is not)
+                out.append(h)
+    return out
+assert _brown(_re.findall(r"#[0-9a-fA-F]{6}\b", _surf)) in ([], ["#ff6b00"] * 0), _brown(_re.findall(r"#[0-9a-fA-F]{6}\b", _surf))
+assert _brown(_re.findall(r"#[0-9a-fA-F]{6}\b", _sj)) == [], _brown(_re.findall(r"#[0-9a-fA-F]{6}\b", _sj))
+assert "sepia(0.3" not in _surf.split("html.surf-film")[1][:900] and "#b99a72" not in _css
 assert xv.surface_key({"surface": "slate"}) == "slate" and xv.surface_key({"surface": "marble"}) == "navy"
 
 RAW = ('<section id="s01" data-at="one two three" data-kind="slide"><div class="col" style="position:absolute;left:120px;top:160px;width:1200px">'
@@ -56,10 +71,10 @@ assert "if (SURF) ctx.drawImage(SURF, 0, 0, 1920, 1080);" in rt and "window.__re
 gui = (ROOT / APPS[0] / "web_gui.py").read_text(); tpl = (ROOT / APPS[0] / "templates/index.html").read_text()
 assert '"surface": _xv.surface_key(d)' in gui and 'if "surface" in data:' in gui
 sj = (ROOT / APPS[0] / "static/explainer/surface.js").read_text()
-for name in ("slate", "lab", "paper", "chalk", "film"):
+for name in ("slate", "lab", "paper", "chalk", "film", "redplate", "noir", "grunge", "glass", "dotgrid", "mint"):
     assert f"        {name}: function () {{" in sj, name
 assert "if (NAME === 'slate' || NAME === 'paper')" in sj and "function pin(sec, svg, n)" in sj, "drawings are pinned up on paper where there is paper"
-for label in ("Scrapbook", "Chalkboard", "Archive slate", "Ultra modern", "Old film"):
+for label in ("Scrapbook", "Chalkboard", "Archive slate", "Ultra modern", "Old film", "Red plate news", "Noir CRT", "Grunge collage", "Glass tech", "Dot grid (light)", "Paper mint (light)"):
     assert f">{label}</option>" in tpl, label
 # 📌 a slide's drawing is a sheet of old paper pinned to the board, in ink; 🎉 a writer's subscribe slide is lively;
 # 🚗 a car in a video about Tesla is a Tesla
