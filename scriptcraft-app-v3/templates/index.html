@@ -5863,7 +5863,7 @@
                                     <option value="off">transitions off</option>
                                 </select>
                                 <label title="A sound for each kind of content as it comes in: a click on a checkmark, a tick on a list row, a lighter tick on a sub-item, a tock on a numbered row, a thud on a big figure, a pop on a label, a rise on a chart bar, two notes on a quote. Nothing sounds while a slide is still coming in (in the preview and the render)" style="display:flex; align-items:center; gap:4px; font-size:0.75em; color:#94a3b8; cursor:pointer;"><input type="checkbox" id="xvSfx" checked onchange="xvSfxToggle(this.checked)"> 🔊 Click sounds</label>
-                                <label title="A short sound as each stylized transition starts, by its style: a rush of air on the moves (zoom, cube, warp, whip pan), a shutter on the shutter snap, a lens motor on the lens flip, a stutter on glitch and pixel, a page on the page curl, a low hit on the opening’s slam. Off unless you turn it on, for this video. The app makes the sounds itself; a recorded sound file in the app’s sfx folder plays in its place (in the preview and the render)" style="display:flex; align-items:center; gap:4px; font-size:0.75em; color:#94a3b8; cursor:pointer;"><input type="checkbox" id="xvFxSfx" onchange="xvFxSfxToggle(this.checked)"> 🔉 Transition sounds</label>
+                                <label title="A short sound as each stylized transition starts, by its style: a rush of air on the moves (zoom, cube, warp, whip pan), a shutter on the shutter snap, a lens motor on the lens flip, a stutter on glitch and pixel, a page on the page curl, a low hit on the opening’s slam, a swish on the chevron wipes, a zap on the data tear and the glitch cut, a rising rush on the fly-through and the burn flash, a soft pop on the iris. Off unless you turn it on, for this video. The app makes the sounds itself; a recorded sound file in the app’s sfx folder plays in its place (in the preview and the render)" style="display:flex; align-items:center; gap:4px; font-size:0.75em; color:#94a3b8; cursor:pointer;"><input type="checkbox" id="xvFxSfx" onchange="xvFxSfxToggle(this.checked)"> 🔉 Transition sounds</label>
                                 <label title="Cards, chips and labels on slides and 2D scenes are see-through and frosted, so the scene or video behind them shows through (in the preview and the render). Off: solid panels." style="display:flex; align-items:center; gap:4px; font-size:0.75em; color:#94a3b8; cursor:pointer;"><input type="checkbox" id="xvGlass" checked onchange="xvGlassToggle(this.checked)"> 🪟 Glass panels</label>
                                 <label title="The look of the slides and the 2D scenes, for the whole video. Navy: the clean dark face, as before. Scrapbook: a kraft paper page with paper scraps, masking tape, washi labels, handwriting, sticker icons, and drawings pinned up on old paper. Chalkboard: a green school board in a wooden frame, everything in chalk. Archive slate: a worn charcoal board, condensed capitals, red label blocks, drawings pinned up on old paper. Ultra modern: near black, big tight type, one mint green, hairlines. Old film: a silent picture in warm black and white, title cards, scratches and dust. Nothing is rebuilt and nothing is paid: the preview and every render change at once." style="display:flex; align-items:center; gap:4px; font-size:0.75em; color:#94a3b8;">🧱 2D surface
                                     <select id="xvSurface" class="xv-select" style="font-size:1em; padding:2px 6px;" onchange="xvSurfaceSet(this.value)">
@@ -19010,7 +19010,7 @@ Thank you for watching!`;
                 if (!cue || clips.some(c => c.slide === m.id && _xvIsClip(c))) return '';
                 return '<div class="xv-scue">🎬 Video cue: ' + _xvEsc(cue.note || 'the script asks for a demo or video here') + '</div>';
             };
-            const fxNames = { glitch: 'Glitch', paint: 'Ink wipe', warp: 'Warp', pixel: 'Pixel', lightleak: 'Light leak', burn: 'Film burn', shatter: 'Strobe wipe', cube: 'Cube turn', curl: 'Page curl', zoom: 'Zoom-through', liquid: 'Liquid morph', lightspeed: 'Light speed', split: 'Split panels', slam: 'Slam (the opening)', lens: 'Lens flip', shutter: 'Shutter snap', whip: 'Whip pan', xmas: 'Christmas' };
+            const fxNames = { glitch: 'Glitch', paint: 'Ink wipe', warp: 'Warp', pixel: 'Pixel', lightleak: 'Light leak', burn: 'Film burn', shatter: 'Strobe wipe', cube: 'Cube turn', curl: 'Page curl', zoom: 'Zoom-through', liquid: 'Liquid morph', lightspeed: 'Light speed', split: 'Split panels', slam: 'Slam (the opening)', lens: 'Lens flip', shutter: 'Shutter snap', whip: 'Whip pan', xmas: 'Christmas', whipy: 'Whip pan up', tear: 'Data tear', glitchcut: 'Glitch cut', flythrough: 'Fly-through', titlepush: 'Push into the lens', chevron: 'Chevron wipe', chevronl: 'Chevron wipe, to the left', iris: 'Two-colour iris', softcut: 'Soft cut', flash: 'Burn flash', radial: 'Zoom-blur cut', vanish: 'Pull back and vanish', punch: 'Push through a panel', dissolve: 'Slow dissolve' };
             const gapChip = (prev, m) => {
                 if (!prev) return '';
                 const saved = ((_xv.state.gap_fx || {})[prev.id + '>' + m.id]) || null;
@@ -20822,17 +20822,36 @@ Thank you for watching!`;
             if (!pop) return;
             const frm = btn.dataset.from, to = btn.dataset.to;
             const saved = ((_xv.state.gap_fx || {})[frm + '>' + to]) || { fx: 'auto', dur: 'normal' };
-            const opts = [['auto', 'Auto'], ['none', 'None'], ['glitch', 'Glitch'], ['paint', 'Ink wipe'], ['warp', 'Warp'], ['pixel', 'Pixel'], ['lightleak', 'Light leak'], ['burn', 'Film burn'], ['shatter', 'Strobe wipe'], ['cube', 'Cube turn'], ['curl', 'Page curl'], ['zoom', 'Zoom-through'], ['liquid', 'Liquid morph'], ['lightspeed', 'Light speed'], ['split', 'Split panels'], ['lens', 'Lens flip'], ['shutter', 'Shutter snap'], ['whip', 'Whip pan'], ['xmas', 'Christmas'], ['slam', 'Slam (the opening)']];
+            const opts = [['auto', 'Auto'], ['none', 'None'], ['glitch', 'Glitch'], ['paint', 'Ink wipe'], ['warp', 'Warp'], ['pixel', 'Pixel'], ['lightleak', 'Light leak'], ['burn', 'Film burn'], ['shatter', 'Strobe wipe'], ['cube', 'Cube turn'], ['curl', 'Page curl'], ['zoom', 'Zoom-through'], ['liquid', 'Liquid morph'], ['lightspeed', 'Light speed'], ['split', 'Split panels'], ['lens', 'Lens flip'], ['shutter', 'Shutter snap'], ['whip', 'Whip pan'], ['whipy', 'Whip pan up'], ['tear', 'Data tear'], ['glitchcut', 'Glitch cut'], ['flythrough', 'Fly-through'], ['titlepush', 'Push into the lens'], ['chevron', 'Chevron wipe'], ['chevronl', 'Chevron wipe, to the left'], ['iris', 'Two-colour iris'], ['softcut', 'Soft cut'], ['flash', 'Burn flash'], ['radial', 'Zoom-blur cut'], ['vanish', 'Pull back and vanish'], ['punch', 'Push through a panel'], ['dissolve', 'Slow dissolve'], ['xmas', 'Christmas'], ['slam', 'Slam (the opening)']];
+            // What each of the newer styles looks like, in one line, under the menu.
+            const hints = { auto: 'The app picks a style for this change, or plays none.', none: 'A plain change: no effect.',
+                whip: 'The camera is thrown sideways: both pictures smear across as one fast move.',
+                whipy: 'The same throw, up the frame: both pictures smear upward as one fast move.',
+                tear: 'A fast wipe from the left with a torn, flickering edge and split colours.',
+                glitchcut: 'A cut inside four frames of a broken signal. The quickest one.',
+                flythrough: 'The old picture moves away and out of focus; the new one comes forward into focus.',
+                titlepush: 'The old picture flies into the lens; the new one settles behind it.',
+                chevron: 'A large solid arrow shape in the video’s accent colour crosses to the right and wipes the new picture in.',
+                chevronl: 'The same arrow shape, in the second accent colour, crosses to the left.',
+                iris: 'Two solid circles grow from the middle, one after the other; the new picture opens inside them.',
+                softcut: 'A very short crossfade through a blur. Soft and quiet.',
+                flash: 'A burn of warm light; the pictures change under its brightest frame.',
+                radial: 'A hard cut with a few frames of zoom blur on it.',
+                vanish: 'The old picture shrinks to the middle and fades; the new one comes up behind it.',
+                punch: 'The camera pushes through a panel or picture of the old slide into the new one.',
+                dissolve: 'A slow fade from one picture to the next. Best between two pictures.' };
             const durs = [['short', 'Short'], ['normal', 'Normal'], ['long', 'Long']];
             pop.innerHTML = '<div style="font-weight:700; color:#e2e8f0; margin-bottom:6px;">' + _xvEsc(frm) + ' → ' + _xvEsc(to) + '</div>'
                 + '<select id="xvGapFx" class="xv-input" style="width:100%; margin-bottom:6px;">' + opts.map(o => '<option value="' + o[0] + '"' + ((saved.fx || 'auto') === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select>'
+                + '<div id="xvGapHint" style="font-size:0.78em; color:#94a3b8; line-height:1.35; margin:-2px 0 6px; min-height:1.2em;">' + _xvEsc(hints[saved.fx || 'auto'] || '') + '</div>'
                 + '<select id="xvGapDur" class="xv-input" style="width:100%; margin-bottom:8px;">' + durs.map(o => '<option value="' + o[0] + '"' + ((saved.dur || 'normal') === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select>'
                 + '<div style="display:flex; gap:6px; justify-content:flex-end;"><button class="xv-btn small" onclick="document.getElementById(\'xvGapPop\').style.display=\'none\'">Close</button>'
                 + '<button class="xv-btn small primary" id="xvGapSave">Use this</button></div>';
             const r = btn.getBoundingClientRect();
             pop.style.display = 'block';
             pop.style.left = Math.max(8, Math.min(window.innerWidth - 250, r.left)) + 'px';
-            pop.style.top = Math.min(window.innerHeight - 180, r.bottom + 6) + 'px';
+            pop.style.top = Math.min(window.innerHeight - 250, r.bottom + 6) + 'px';      // (room for the hint under the menu)
+            document.getElementById('xvGapFx').onchange = (ev) => { document.getElementById('xvGapHint').textContent = hints[ev.target.value] || ''; };
             document.getElementById('xvGapSave').onclick = async () => {
                 pop.style.display = 'none';
                 await _xvApply(await _xvPost(_xvApi('/transitions'), { from: frm, to: to, fx: document.getElementById('xvGapFx').value, dur: document.getElementById('xvGapDur').value }));

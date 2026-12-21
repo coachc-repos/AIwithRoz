@@ -1275,7 +1275,9 @@
         var dy = (1 - k) * (+ENTER[1] || 0), blur = (1 - k) * (+ENTER[2] || 0);
         d.style.display = 'block';
         d.style.opacity = o * k >= 0.999 ? '' : (o * k).toFixed(3);
-        d.style.transform = (dy > 0.05 ? 'translateY(' + dy.toFixed(2) + 'px) ' : '') + (d.__turn || '');
+        var grow = driftOf(s, t);          // (zero dead frames: the picture comes slowly closer while it is up)
+        d.style.transform = ((dy > 0.05 ? 'translateY(' + dy.toFixed(2) + 'px) ' : '') + (d.__turn || '')
+            + (grow > 1.0002 ? ' scale(' + grow.toFixed(4) + ')' : '')).trim();
         d.style.filter = blur > 0.05 ? 'blur(' + blur.toFixed(2) + 'px)' : '';
     }
     // A presenter in a small or tall spot is on top of the slide too: the slides
@@ -1610,7 +1612,9 @@
             var u = clamp((t - s.t0 - 0.1) / CUT_RISE, 0, 1), e = u * u * u * (u * (u * 6 - 15) + 10);
             var settle = 1 - Math.pow(1 - clamp((t - s.t0 - 0.1) / (CUT_RISE * 1.25), 0, 1), 3);
             q.im.style.transformOrigin = '50% 100%';
-            q.im.style.transform = 'translateY(' + ((1 - e) * (q.h + 60)).toFixed(1) + 'px) rotate(' + ((1 - settle) * -3.2).toFixed(2) + 'deg)';
+            // (and grows a little from its foot while the slide is up: zero dead frames, 2026-12-20)
+            q.im.style.transform = 'translateY(' + ((1 - e) * (q.h + 60)).toFixed(1) + 'px) rotate(' + ((1 - settle) * -3.2).toFixed(2) + 'deg) scale('
+                + driftOf(s, t).toFixed(4) + ')';
             for (var j = 0; j < q.words.length; j++) {
                 var w = q.words[j], a = clamp((t - w.t + 0.05) / 0.16, 0, 1);
                 w.el.style.opacity = (0.16 + 0.84 * a).toFixed(3);
@@ -1749,6 +1753,27 @@
             s.pics[i].style.transform = 'scale(' + sc.toFixed(4) + ')';
             s.pics[i].style.opacity = e >= 0.999 ? '' : e.toFixed(3);
         }
+    }
+
+    // "Zero dead frames" (the user's transition spec, 2026-12-20): a picture never sits still. A photo in a spot
+    // pushes in (photoMotion), a picture in a slide's own spot drifts closer (picMotion), an article sheet, an
+    // excerpt board, a cut-out board and a drawn shot each have their own slow move. These stood still and now
+    // grow by DRIFT over the time their slide is up, at a constant rate, from the time alone: a post's
+    // screenshot beside its quote, a post's screenshot on a card, a picture in a spot of its own
+    // (placePicture) and the speaker cut out beside a quote (placeCutouts). Text blocks and cards with words
+    // are left alone (drifting type shimmers), and so are 3D scenes.
+    var DRIFT = 0.045;
+    function driftOf(s, t) { return 1 + DRIFT * clamp((t - s.t0) / Math.max(1, s.t1 - s.t0), 0, 1); }
+    function stillDrift(s, t) {
+        if (s.drift === undefined) {
+            s.drift = Array.prototype.slice.call(s.el.querySelectorAll('.post-fill > img'));
+            s.driftBg = Array.prototype.slice.call(s.el.querySelectorAll('.skeleton.xpost.shot:not(.cut)'));
+        }
+        if (!s.drift.length && !s.driftBg.length) return;
+        var k = driftOf(s, t), i;
+        for (i = 0; i < s.drift.length; i++) s.drift[i].style.transform = 'scale(' + k.toFixed(4) + ')';
+        // (a card's screenshot is its background: it grows inside the card, whose own entrance keeps its transform)
+        for (i = 0; i < s.driftBg.length; i++) s.driftBg[i].style.backgroundSize = (100 * k).toFixed(2) + '% auto';
     }
 
     function baseTransform(e) {
@@ -3821,7 +3846,9 @@
     function layerSlide(s, t) {
         var pcs = s.pieces || [];
         var nx = slides[s.i + 1];
-        var inP = s.i > 0 && s.trans === 'push' && t < s.t0 + inLen(s) ? t - s.t0 : -1;
+        // (a slide that came in on a stylized transition is at rest when that ends: with a short one, a glitch
+        // cut or a soft cut, the pieces' own entrance took over part way and the slide jumped out of focus, 2026-12-20)
+        var inP = s.i > 0 && s.trans === 'push' && !s.fx && t < s.t0 + inLen(s) ? t - s.t0 : -1;
         var outP = t >= s.t1 && nx && nx.trans === 'push' ? t - s.t1 : -1;
         if (!pcs.length || (inP < 0 && outP < 0)) {
             if (s.layered) resetPieces(s);
@@ -3947,7 +3974,7 @@
                 var L = null;
                 if (!BOARD_DRAWS || manualBoard) {
                     L = MOVES ? layerSlide(s, t) : null;
-                    if (!L && t < s.t0 + TR && s.i > 0 && s.trans !== 'cut') {
+                    if (!L && t < s.t0 + TR && s.i > 0 && s.trans !== 'cut' && !s.fx) {      // (not after its stylized transition)
                         var q = E.out(clamp((t - s.t0) / TR, 0, 1));
                         o = q; ty = s.trans === 'push' ? (1 - q) * 70 : 0;
                     }
@@ -4042,6 +4069,7 @@
             for (var j = 0; j < s.items.length; j++) apply(s, s.items[j], t);
             photoMotion(s, t);
             picMotion(s, t);
+            stillDrift(s, t);
             for (var c = 0; c < s.cams.length; c++) camera(s.cams[c], t);
             if (s.hud) hudW = Math.max(hudW, o);
             if (o > labelW) { labelW = o; labelS = s; }
