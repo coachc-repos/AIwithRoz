@@ -13542,7 +13542,8 @@ def _xv_demo_settle(p) -> None:
                         f"the recorded clip plays on {', '.join(done['sim_off'])} (the simulated demo is kept, off)" if done["sim_off"] else "",
                         f"the simulated demo plays on {', '.join(done['clip_off'])} (the older recording is in the clip list)" if done["clip_off"] else "",
                         f"the recording on {', '.join(done['placed'])} plays in the right half, beside its post" if done["placed"] else "",
-                        f"the post's own video plays on {', '.join(done.get('post_video') or [])} with the post as the quote (the recording of its page is in the clip list)" if done.get("post_video") else "") if x))
+                        f"the post's own video plays on {', '.join(done.get('post_video') or [])} with the post as the quote (the recording of its page is in the clip list)" if done.get("post_video") else "",
+                        f"the post's video on {', '.join(done.get('framed') or [])} is framed (rounded corners, clear of the edges)" if done.get("framed") else "") if x))
     except Exception as e:  # noqa: BLE001
         logger.warning("Demo settle skipped: %s", e)
 

@@ -901,6 +901,9 @@ def arrangement(data: dict, compiled: dict, extra_clips: Optional[list] = None) 
                 # keeps the other half's pane); in any other spot, its own pane.
                 boxes.append(spot_inner(place) if place in CLIP_FILL_SPOTS else pane)
                 new = True
+            elif place in CLIP_PANEL:       # a half, framed: it takes that half's room
+                boxes.append(pane)
+                new = True
             elif pane and (clip_panes().get("slide") or {}).get(place):
                 boxes.append(pane)          # an older framed place still keeps its room
             if pane and 700 <= pane[2] < STAGE_W * 0.66:
@@ -948,7 +951,7 @@ def arrangement(data: dict, compiled: dict, extra_clips: Optional[list] = None) 
             out["slides"][sid] = slide_spot_box(want)
             if want in SLIDE_TALL:
                 out["cover"][sid] = True        # (not shrunk: the half shows the slide's own side)
-        elif new and c and clip_place(c) in ("left-half", "right-half") and len(halves) == 1:
+        elif c and clip_place(c) in ("left-half", "right-half", *CLIP_PANEL) and len(halves) == 1:
             # A clip fills one half: the slide's contents take the WHOLE other half (the user, 2026-12-21: "RULE: if
             # there are slide contents on the left side of a scene distribute them on that whole left half not cram
             # them into a small window"). The slide is not shrunk into a 16:9 box with a card behind it: the half
@@ -1088,7 +1091,12 @@ HOST_FOCUS_LAYOUTS = ("left", "right", "left-half", "right-half", "left-tall", "
 # corners) and the picture covers it, cropped around its focus. A small spot still shows the
 # clip whole, in the clip's own shape.
 CLIP_FILL_SPOTS = ("left-tall", "right-tall", "left-half", "right-half")
-CLIP_FILL_PLACES = (*CLIP_FILL_SPOTS, "mockup")       # a demo recording covers the window's screen too
+# 🖼 A half, framed (the user, 2026-12-21, of a post's video that ran to the frame's edges beside the post's quote: "frame
+# the video with rounded corners offset from the edges a bit"): the clip fills the half's inner area, clear of the
+# frame's edges, with a pane's rounded corners. Two more places for a clip.
+CLIP_PANEL = {"left-panel": "left-half", "right-panel": "right-half"}
+YT_PLACES = YT_PLACES + tuple(CLIP_PANEL)
+CLIP_FILL_PLACES = (*CLIP_FILL_SPOTS, "mockup", *CLIP_PANEL)       # a demo recording covers the window's screen too
 # A web page recorded in a filled pane: its text column fills the pane's width (clip_auto_fit).
 AUTO_FIT_MAX_COL = 0.75          # a column wider than this is not a page with margins: plain cover
 AUTO_FIT_PAD = 0.04              # room beside the column, as a share of its width
@@ -1122,6 +1130,8 @@ def clip_pane(place: str, w: float = 1920, h: float = 1080) -> Optional[list]:
             # the movie screen").
             return spot_box(place)
         return spot_box(place) if place in CLIP_FILL_SPOTS else spot_fit(place, w or 1920, h or 1080)
+    if place in CLIP_PANEL:                 # a half, framed: the half's inner area
+        return spot_inner(CLIP_PANEL[place])
     if place in YT_FRAMED:
         return list(clip_panes()[place])
     return None

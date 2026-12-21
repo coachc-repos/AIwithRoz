@@ -568,7 +568,7 @@ def settle(project, compiled: Optional[dict] = None) -> dict:
     stays: an older simulated demo is turned off (it is kept), an older recorded demo comes off the slide (it
     stays in the clip list). A recorded demo with no spot of its own on a post goes to the right half, beside
     the post. Writes only when something changes: {"sim_off": [...], "clip_off": [...], "placed": [...]}."""
-    out = {"sim_off": [], "clip_off": [], "placed": [], "post_video": []}
+    out = {"sim_off": [], "clip_off": [], "placed": [], "post_video": [], "framed": []}
     data = getattr(project, "data", None) or {}
     clips = clips_on(data)
     if not clips:
@@ -601,13 +601,23 @@ def settle(project, compiled: Optional[dict] = None) -> dict:
                     mine = next((c for c in rows if isinstance(c, dict) and vid and c.get("id") == vid.get("id")), None)
                     if mine is not None and not mine.get("slide"):
                         tall = float(mine.get("height") or 0) > float(mine.get("width") or 0)
-                        # (a portrait video fills the left half; a wide one has the framed 16:9 window there)
-                        mine["slide"], mine["place"] = sid, ("left-half" if tall else _ps.POST_VIDEO_PLACE)
+                        # (a portrait video fills the left half's framed pane: rounded corners, clear of the
+                        # frame's edges; a wide one has the framed 16:9 window there)
+                        mine["slide"], mine["place"] = sid, ("left-panel" if tall else _ps.POST_VIDEO_PLACE)
                         row["slide"] = ""
                         out.setdefault("post_video", []).append(sid)
                         continue
                 except Exception:  # noqa: BLE001 - the recording stays
                     pass
+            # (a post's own video that fills a bare half beside its quote is framed: the user, 2026-12-21)
+            try:
+                import explainer_postshots as _ps2
+                if (row.get("slide") == sid and row.get("place") in ("left-half", "right-half")
+                        and row.get("id") in {c.get("id") for c in _ps2.post_video_clips(project.data).values()}):
+                    row["place"] = "left-panel" if row["place"] == "left-half" else "right-panel"
+                    out.setdefault("framed", []).append(sid)
+            except Exception:  # noqa: BLE001
+                pass
             if (compiled is not None and not row.get("place") and str(row.get("label") or "").startswith(RECORDED_LABEL)):
                 m = next((x for x in compiled.get("slides") or [] if str(x.get("id")) == sid), None)
                 if m is not None and shows_post(compiled, m, project) and not presenter_boxes(compiled, m):
