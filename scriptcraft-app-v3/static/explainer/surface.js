@@ -8,11 +8,17 @@
 
    This file only makes the textures (the same on every machine: every number comes from a seeded source) and
    hands them to the page as CSS variables; the look itself is in design.css under html.surf-<name>. Navy (the
-   default) does nothing. No network, nothing paid. */
+   default) does nothing. A scene can wear another surface (data-surface on its section): while that scene is
+   showing, the page's class and this texture switch to it, and a scene with none keeps the video's surface.
+   No network, nothing paid. */
 (function () {
     'use strict';
-    var CFG = window.__EXPLAINER || {}, NAME = CFG.surface || '';
-    if (!NAME || NAME === 'navy') return;
+    var CFG = window.__EXPLAINER || {}, NAME = CFG.surface || '', OVERRIDES = CFG.slide_surfaces || {};
+    // Navy is the plain face. The script still runs when one scene picks another surface, and when a textured
+    // video has a scene that goes back to navy.
+    var need = !!(NAME && NAME !== 'navy');
+    if (!need) { for (var _id in OVERRIDES) { if (OVERRIDES[_id] && OVERRIDES[_id] !== 'navy') { need = true; break; } } }
+    if (!need) return;
     var W = 1920, H = 1080, root = document.documentElement;
 
     function rng(seed) {                      // mulberry32
@@ -306,19 +312,71 @@
             return { canvas: c, grain: grainTile(2025, 200, 0.07, [0, 0, 0]) };
         }
     };
+    function textured(name) { return !!(name && name !== 'navy' && MAKE[name]); }
+    var cache = {};
+    function built(name) {
+        if (!cache[name]) cache[name] = MAKE[name]();
+        return cache[name];
+    }
+    var active = '', lastTick = -1;
+    function paint(name) {
+        name = textured(name) ? name : 'navy';
+        if (name === active) return;
+        active = name;
+        [root, document.body].forEach(function (el) {
+            if (!el) return;
+            var drop = [];
+            for (var i = 0; i < el.classList.length; i++) {
+                var c = el.classList[i];
+                if (c === 'surf' || c.indexOf('surf-') === 0) drop.push(c);
+            }
+            for (i = 0; i < drop.length; i++) el.classList.remove(drop[i]);
+            if (name !== 'navy') el.classList.add('surf', 'surf-' + name);
+        });
+        if (name === 'navy') {
+            root.style.removeProperty('--surf-img');
+            root.style.removeProperty('--surf-grain');
+            if (window.XVSurface) { XVSurface.canvas = null; XVSurface.name = 'navy'; }
+        } else {
+            var gotNow = built(name);
+            root.style.setProperty('--surf-img', 'url("' + gotNow.canvas.toDataURL('image/jpeg', 0.9) + '")');
+            root.style.setProperty('--surf-grain', 'url("' + gotNow.grain + '")');
+            if (window.XVSurface) { XVSurface.canvas = gotNow.canvas; XVSurface.name = name; }
+        }
+        // Glass panels belong to the clean navy face. A textured scene turns them off while it shows.
+        if (document.body && CFG.glass) document.body.classList.toggle('glass', name === 'navy');
+        lastTick = -1;
+    }
+    // The scene on screen: its own surface, or the video's. The latest scene that contains t wins a crossfade.
+    function sync(list, t) {
+        var name = NAME || 'navy', best = -1;
+        if (list && t != null) {
+            for (var i = 0; i < list.length; i++) {
+                var s = list[i];
+                if (!s || !s.el || !(+t >= s.t0 && +t < s.t1) || s.t0 < best) continue;
+                best = s.t0;
+                name = s.el.getAttribute('data-surface') || (OVERRIDES && OVERRIDES[s.el.id]) || NAME || 'navy';
+            }
+        }
+        paint(name);
+    }
     var make = MAKE[NAME];
-    if (!make) return;
-    var got = make();
-    root.style.setProperty('--surf-img', 'url("' + got.canvas.toDataURL('image/jpeg', 0.9) + '")');
-    root.style.setProperty('--surf-grain', 'url("' + got.grain + '")');
+    var got = make ? make() : null;
+    if (got) {
+        cache[NAME] = got;
+        root.style.setProperty('--surf-img', 'url("' + got.canvas.toDataURL('image/jpeg', 0.9) + '")');
+        root.style.setProperty('--surf-grain', 'url("' + got.grain + '")');
+    }
     // The page's own background painters draw this picture where the navy face and its waves were, and (in a 3D
     // look) where the faded world stood behind a flat slide.
     // The grain moves (user, 2026-12-20: "this grainy look should be animated a bit"): twelve times a second it
     // lies somewhere else and is a touch stronger or weaker, like film stock running through a gate. The place
     // comes from the frame's time alone, so every render worker lays the same grain on the same frame.
-    var lastTick = -1, STEP = NAME === 'film' ? 16 : NAME === 'grunge' ? 10 : 12;
     function ghash(n) { n = Math.imul(n ^ 0x9e3779b9, 0x85ebca6b); n ^= n >>> 13; n = Math.imul(n, 0xc2b2ae35); return (n ^ (n >>> 16)) >>> 0; }
     function tick(t) {
+        var name = (window.XVSurface && XVSurface.name) || NAME;
+        if (!textured(name)) return;
+        var STEP = name === 'film' ? 16 : name === 'grunge' ? 10 : 12;
         var k = Math.floor((+t || 0) * STEP);
         if (k === lastTick) return;
         lastTick = k;
@@ -327,9 +385,14 @@
         root.style.setProperty('--surf-gy', ((h >>> 8) % 220) + 'px');
         root.style.setProperty('--surf-go', (0.86 + ((h >>> 16) % 29) / 100).toFixed(2));
     }
-    window.XVSurface = { name: NAME, canvas: got.canvas, tick: tick };
+    if (got) window.XVSurface = { name: NAME, canvas: got.canvas, tick: tick };
+    else window.XVSurface = { name: NAME || 'navy', canvas: null, tick: tick };
+    XVSurface.sync = sync;
+    active = textured(NAME) ? NAME : 'navy';
 
-    if (NAME === 'chalk') {
+    var chalkOn = NAME === 'chalk';
+    if (!chalkOn) { for (var _c in OVERRIDES) if (OVERRIDES[_c] === 'chalk') { chalkOn = true; break; } }
+    if (NAME === 'chalk' || chalkOn) {
         var holder = document.createElement('div');
         holder.innerHTML = '<svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="surf-chalk" x="-5%" y="-5%" width="110%" height="110%">'
             + '<feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="7" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="3.2" xChannelSelector="R" yChannelSelector="G" result="d"/>'
@@ -380,7 +443,9 @@
         });
     }
     // (chalk is drawn on the board itself; the modern face and the film have no paper)
-    if (NAME === 'slate' || NAME === 'paper') Array.prototype.forEach.call(document.querySelectorAll('section.slide:not(.style-board)'), function (sec) {
-        Array.prototype.forEach.call(sec.querySelectorAll(':scope > svg:not(.chalk-ink):not(.fill)'), function (svg, n) { pin(sec, svg, n); });
+    // A scene is pinned when ITS surface is slate or scrapbook: the video's, or the one on data-surface.
+    Array.prototype.forEach.call(document.querySelectorAll('section.slide:not(.style-board)'), function (sec) {
+        var n = sec.getAttribute('data-surface') || NAME;
+        if (n === 'slate' || n === 'paper') Array.prototype.forEach.call(sec.querySelectorAll(':scope > svg:not(.chalk-ink):not(.fill)'), function (svg, i) { pin(sec, svg, i); });
     });
 })();

@@ -13529,6 +13529,8 @@ def _xv_state(p) -> dict:
         "scene_devices": __import__("explainer_scenes3d").scene_devices(p),
         # 🎞️ Film grain on the slides it is turned on for: {slide id: light | medium | heavy}.
         "slide_grain": _xv.slide_grain_of(d),
+        # 🧱 Per-scene 2D surface. Missing id: the scene uses the whole video's surface.
+        "slide_surfaces": _xv.slide_surfaces_of(d),
         # 🔊 The slides whose click sounds are off.
         "slide_sfx_off": _xv.slide_sfx_off_of(d),
         "script": {**__import__("explainer_reread").state(p), "proxy_stale": __import__("explainer_reread").proxy_stale(p)},
@@ -15439,6 +15441,28 @@ def explainer_grain(pid):
         _xv.set_slide_grain(p, ids, str(data.get("level") or "off"))
     except ValueError as e:
         return jsonify({"success": False, "error": str(e)}), 400
+    return jsonify({"success": True, **_xv_state(p), "changed": ids})
+
+
+@app.route("/api/explainer/<pid>/slide-surface", methods=["POST"])
+def explainer_slide_surface(pid):
+    """🧱 One scene's 2D surface. surface is one of SURFACES, or empty / default / inherit for the video's surface.
+    No Claude call. The save is one undo step, the same as the other per-scene controls."""
+    data = request.get_json(silent=True) or {}
+    p = _xv_project((data.get("title") or "").strip(), pid)
+    if p is None or not p.data.get("current"):
+        return jsonify({"success": False, "error": "Project not found."}), 404
+    known = {m.get("id") for m in p.compile().get("slides") or []}
+    ids = [str(i) for i in data.get("slides") or [] if str(i) in known]
+    if not ids and str(data.get("slide") or "") in known:
+        ids = [str(data.get("slide"))]
+    if not ids:
+        return jsonify({"success": False, "error": "Pick a scene."}), 400
+    try:
+        _xv.set_slide_surfaces(p, ids, data.get("surface"))
+    except ValueError as e:
+        return jsonify({"success": False, "error": str(e)}), 400
+    logger.info("🧱 Explainer %s: scene surface %s on %s", pid, data.get("surface") or "video", ", ".join(ids[:12]))
     return jsonify({"success": True, **_xv_state(p), "changed": ids})
 
 

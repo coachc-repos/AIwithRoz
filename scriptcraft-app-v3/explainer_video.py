@@ -4985,6 +4985,7 @@ def set_slide_grain(project: "Project", ids: list, level: str) -> dict:
 # 🧱 2D surfaces (user, 2026-12-20: "the 2D looks too much like a slide and not a scene ... more grit, texture,
 # and style"): the slides and 2D scenes of a video sit on one textured surface with its own type and colours
 # (static/explainer/surface.js makes the textures; design.css html.surf-<name> is the look). Navy = as before.
+# A scene can override it (slide_surfaces); with none, it uses this one.
 # paper = Scrapbook, chalk = Chalkboard, slate = Archive slate, lab = Ultra modern, film = Old film (user,
 # 2026-12-20: "there should be several and they need to be well thought out e.g. scrapbook, chalkboard, ultra
 # modern, old film").
@@ -4999,6 +5000,91 @@ SURFACE_DEFAULT = "navy"
 def surface_key(data: Optional[dict]) -> str:
     got = str((data or {}).get("surface") or "")
     return got if got in SURFACES else SURFACE_DEFAULT
+
+
+# A scene can wear its own surface (project.json "slide_surfaces": {slide id: surface}). Missing, or set back to
+# default / inherit, means the whole video's surface. Navy is a real choice: it is how a scene on a slate video
+# goes back to the clean face.
+_SURFACE_INHERIT = frozenset(("", "default", "inherit", "video"))
+
+
+def slide_surfaces_of(data: Optional[dict]) -> dict:
+    """{slide id: surface} for scenes that do not follow the whole video."""
+    raw = (data or {}).get("slide_surfaces") if isinstance(data, dict) else None
+    if not isinstance(raw, dict):
+        return {}
+    out = {}
+    for k, v in raw.items():
+        sid, name = str(k or "").strip(), str(v or "").strip().lower()
+        if sid and name in SURFACES:
+            out[sid] = name
+    return out
+
+
+def slide_surface_name(data: Optional[dict], slide_id: str) -> str:
+    """The surface one scene renders with: its own override, or the whole video's surface."""
+    sid = str(slide_id or "").strip()
+    overrides = slide_surfaces_of(data)
+    if sid in overrides:
+        return overrides[sid]
+    return surface_key(data)
+
+
+def set_slide_surfaces(project: "Project", ids: list, surface) -> dict:
+    """Give these scenes their own surface, or clear it so they use the video's again."""
+    raw = str(surface or "").strip().lower() if surface is not None else ""
+    clear = raw in _SURFACE_INHERIT
+    if not clear and raw not in SURFACES:
+        raise ValueError("Unknown surface.")
+    with project.lock:
+        cur = slide_surfaces_of(project.data)
+        for sid in ids or []:
+            sid = str(sid or "").strip()
+            if not sid:
+                continue
+            if clear:
+                cur.pop(sid, None)
+            else:
+                cur[sid] = raw
+        if cur:
+            project.data["slide_surfaces"] = cur
+        else:
+            project.data.pop("slide_surfaces", None)
+    project.save()
+    return dict(cur)
+
+
+def stamp_slide_surfaces(html: str, surfaces: Optional[dict]) -> str:
+    """Mark each overridden scene's <section> with data-surface and class surf-<name>.
+
+    A scene with no override is left alone, so the page keeps the whole video's surface for it.
+    Stamping again with the same map does not stack classes.
+    """
+    surfaces = slide_surfaces_of({"slide_surfaces": surfaces or {}})
+    if not html or not surfaces:
+        return html or ""
+
+    def _tag(tag: str, name: str) -> str:
+        tag = re.sub(r'\sdata-surface="[^"]*"', "", tag)
+
+        def cls(m):
+            keep = [c for c in m.group(1).split() if not c.startswith("surf-")]
+            return f' class="{" ".join(keep)}"' if keep else ""
+
+        tag = re.sub(r'\sclass="([^"]*)"', cls, tag, count=1)
+        if 'class="' in tag:
+            tag = tag.replace('class="', f'class="surf-{name} ', 1)
+        else:
+            tag = tag.replace("<section", f'<section class="surf-{name}"', 1)
+        return (tag[:-1] + f' data-surface="{name}">') if tag.endswith(">") else tag
+
+    def repl(m):
+        name = surfaces.get(m.group(1) or "")
+        if not name:
+            return m.group(0)
+        return _tag(m.group(0), name)
+
+    return re.sub(r'<section\b[^>]*\bid="([^"]+)"[^>]*>', repl, html)
 
 
 def glass_on(data: Optional[dict]) -> bool:
@@ -11336,7 +11422,11 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
     fxjs = (ASSET_DIR / "transitions.js").read_text(encoding="utf-8")
     boardjs = (ASSET_DIR / "board.js").read_text(encoding="utf-8")
     surface = compiled.get("surface") or "navy"
-    surfacejs = (ASSET_DIR / "surface.js").read_text(encoding="utf-8") if surface != "navy" else ""
+    slide_surfaces = slide_surfaces_of({"slide_surfaces": compiled.get("slide_surfaces") or {}})
+    # The texture script also runs for a navy video when one scene wears another surface (or a navy scene on a
+    # textured video): it switches the page's class while that scene is showing.
+    needs_surface = surface != "navy" or any(v != "navy" for v in slide_surfaces.values())
+    surfacejs = (ASSET_DIR / "surface.js").read_text(encoding="utf-8") if needs_surface else ""
     # ✂️ An article shown as excerpt strips, or a post on black (excerpts.js), on a page that has one.
     excerptjs = (ASSET_DIR / "excerpts.js").read_text(encoding="utf-8") if any(a.get("style") for a in articles or []) else ""
     host_on = bool(host) and compiled.get("host_on")
@@ -11528,8 +11618,10 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
                                  "src": (broll_src or {}).get(r["slide"]) or ""} for r in compiled.get("broll") or []],
                       # 🪟 glass panels: cards, chips and labels are see-through and frosted (off: solid, as before)
                       "glass": compiled.get("glass", True) is not False and (compiled.get("surface") or "navy") == "navy",
-                      # 🧱 the 2D surface the slides and 2D scenes sit on (surface.js; navy = none)
+                      # 🧱 the 2D surface the slides and 2D scenes sit on (surface.js; navy = none).
+                      # slide_surfaces: scenes that do not follow it ({id: surface}).
                       "surface": compiled.get("surface") or "navy",
+                      "slide_surfaces": slide_surfaces,
                       # the section label, top left (off: the page never shows it)
                       "hud_label": compiled.get("hud_label", True) is not False,
                       # (the channel card on the subscribe slide shows the channel's photo; the runtime lays it in)
@@ -11592,6 +11684,7 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
         sprite = skin_markup(sprite, film_cfg["paper"])
     if stage:
         css = css + stage_css(look) + stage_scene_css([sc["id"] for sc in built3d])
+    slides_html = stamp_slide_surfaces(slides_html, slide_surfaces)
     slides_block = f"<div id=\"slides\">{slides_html}</div>"
     if stage:
         slides_block = f"<div id=\"surface\">{slides_block}</div>"
@@ -12371,7 +12464,8 @@ UNDO_NAMES = {"scenes3d": "3D scenes", "scenes3d_pick": "scene type", "scenes3d_
               "slide_grain": "film grain", "slide_sfx_off": "click sounds", "fx_sfx": "transition sounds", "broll": "b-roll background",
               "broll_on": "b-roll backgrounds", "broll_prompts": "b-roll shot",
               "emphasis": "emphasis", "credibility": "credibility line", "comprehension": "comprehension",
-              "bookends": "intro and end", "end_card": "end card", "film_look": "look", "surface": "2D surface", "cartoon_all": "cartoon for the whole video",
+              "bookends": "intro and end", "end_card": "end card", "film_look": "look", "surface": "2D surface",
+              "slide_surfaces": "scene style", "cartoon_all": "cartoon for the whole video",
               "cartoon_cast": "cartoon cast", "cartoon_draw": "drawn cartoon", "toon_takes": "cartoon drawings", "visual_style": "style",
               "transition_mode": "transitions", "span": "test span", "subscribe_off": "subscribe slide",
               "sfx": "click sounds", "notes": "notes", "answers": "answers",
@@ -12798,7 +12892,8 @@ class Project:
                           include_intro_on(self.data.get("include_intro")),
                           include_disclosure_on(self.data.get("include_disclosure")),
                           inserts_of(self.data), spot_key, subscribe_out(self),
-                          self.data.get("credibility") or {}, chan_books, glass_on(self.data), surface_key(self.data), hud_label_on(self.data),
+                          self.data.get("credibility") or {}, chan_books, glass_on(self.data), surface_key(self.data),
+                          sorted(slide_surfaces_of(self.data).items()), hud_label_on(self.data),
                           __import__("explainer_broll").cache_key(self.data), __import__("explainer_postshots").stamp(self), "no-chapter-labels-2", "sub-live-1", "product-logos-1", "scene-box-1", "toon-sides-1", "toon-talk-1", "edit-board-1", "toon-insert-1", _fxsound.on(self.data)],
                          sort_keys=True, default=str)
         with self.lock:
@@ -12915,6 +13010,10 @@ class Project:
             out["html"] = _pshots.dress(out["html"], self, out.get("said") or {})
         except Exception as e:      # noqa: BLE001 - the drawn stand-in stays
             print(f"post screenshots skipped: {e}", file=sys.stderr)
+        scene_surfaces = slide_surfaces_of(self.data)
+        live_ids = {str(m.get("id") or "") for m in out.get("slides") or []}
+        out["slide_surfaces"] = {i: scene_surfaces[i] for i in scene_surfaces if i in live_ids}
+        out["html"] = stamp_slide_surfaces(out.get("html") or "", out["slide_surfaces"])
         with self.lock:
             # (where its narration is: a hidden scene's cuts are moved to quiet moments, see hidden_ranges)
             out["narration_file"] = str(self.dir / "narration.m4a")

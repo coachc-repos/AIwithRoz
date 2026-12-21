@@ -5557,6 +5557,8 @@
                 /* 🎞 The filmstrip under the viewer: one small picture per scene (2026-12-08) */
                 #explainerModal .xv-stripbox { background:#0b1220; border:1px solid #1e293b; border-radius:6px; padding:6px 8px 3px; }
                 #explainerModal .xv-striphead { display:flex; align-items:center; gap:8px; font-size:0.74em; color:#94a3b8; margin-bottom:4px; flex-wrap:wrap; }
+                #explainerModal .xv-sctl label.xv-surfacecell { grid-column: span 2; }
+                @media (max-width: 768px) { #explainerModal #xvSurfaceTicked { display: none; } }
                 #explainerModal .xv-strip { display:flex; gap:7px; overflow-x:auto; overflow-y:hidden; padding:3px 4px 6px; outline:none; }
                 #explainerModal .xv-th { flex:0 0 auto; width:var(--thw, 124px); cursor:pointer; position:relative; user-select:none; -webkit-user-select:none; }
                 #explainerModal .xv-th .im { position:relative; width:100%; height:calc(var(--thw, 124px) * 0.5645); border-radius:5px; overflow:hidden; background:#111b2e; border:2px solid #1e293b; box-sizing:border-box; display:flex; align-items:center; justify-content:center; }
@@ -5748,6 +5750,8 @@
                                 <select id="xvStripGone" class="xv-input" style="display:none; width:auto; height:24px; padding:0 4px; font-size:1em;" title="Deleted scenes: pick one to put it back in the video" onchange="xvStripRestore(this.value)"></select>
                                 <select class="xv-input" id="xvStyleTicked" onchange="xvStyleTicked(this)" title="Change the style of every ticked scene at once (or of the selected one): tick the boxes on the pictures below, then pick a style here or in a ticked scene's own Scene type menu. Slide, 2D scene and the cartoon styles: one Claude agent a scene, four at a time. 3D scene: marks them; one built before plays at once." style="max-width:230px;">
                                     <option value="">🎬 Style of ticked…</option><option value="flat-slide">Slide</option><option value="flat-scene">2D scene</option><option value="flat-board">✂️ Cut-out board</option><option value="flat-cartoon">Cartoon · Puppet Stage</option><option value="flat-drawn">Cartoon · Stick & Ink</option><option value="scene">3D scene</option><option value="auto">Auto (3D build decides)</option><option value="sim">Simulated demo</option></select>
+                                <select class="xv-input" id="xvSurfaceTicked" onchange="xvSurfaceTicked(this)" title="Give every ticked scene this 2D surface (or the selected scene, if none are ticked). Video default follows the surface of the whole video. Nothing is rebuilt and nothing is paid. ↶ Undo puts it back. Hidden on a phone: each scene still has its own Style menu." style="max-width:220px;">
+                                    <option value="">🧱 Surface of ticked…</option><option value="inherit">Video default</option><option value="navy">Navy</option><option value="paper">Scrapbook</option><option value="chalk">Chalkboard</option><option value="slate">Archive slate / Chalkboard doc</option><option value="lab">Ultra modern / Charcoal mint</option><option value="film">Old film</option><option value="redplate">Red plate news</option><option value="noir">Noir CRT</option><option value="grunge">Grunge collage</option><option value="glass">Glass tech</option><option value="dotgrid">Dot grid</option><option value="mint">Paper mint</option></select>
                                 <button class="xv-btn small" id="xvStripClearBtn" onclick="xvSelectNone()" title="Clear the ticks" style="display:none;">Clear ticks</button>
                                 <span style="flex:1;"></span>
                                 <span id="xvStripNote"></span>
@@ -5865,7 +5869,7 @@
                                 <label title="A sound for each kind of content as it comes in: a click on a checkmark, a tick on a list row, a lighter tick on a sub-item, a tock on a numbered row, a thud on a big figure, a pop on a label, a rise on a chart bar, two notes on a quote. Nothing sounds while a slide is still coming in (in the preview and the render)" style="display:flex; align-items:center; gap:4px; font-size:0.75em; color:#94a3b8; cursor:pointer;"><input type="checkbox" id="xvSfx" checked onchange="xvSfxToggle(this.checked)"> 🔊 Click sounds</label>
                                 <label title="A short sound as each stylized transition starts, by its style: a rush of air on the moves (zoom, cube, warp, whip pan), a shutter on the shutter snap, a lens motor on the lens flip, a stutter on glitch and pixel, a page on the page curl, a low hit on the opening’s slam, a swish on the chevron wipes, a zap on the data tear and the glitch cut, a rising rush on the fly-through and the burn flash, a soft pop on the iris. Off unless you turn it on, for this video. The app makes the sounds itself; a recorded sound file in the app’s sfx folder plays in its place (in the preview and the render)" style="display:flex; align-items:center; gap:4px; font-size:0.75em; color:#94a3b8; cursor:pointer;"><input type="checkbox" id="xvFxSfx" onchange="xvFxSfxToggle(this.checked)"> 🔉 Transition sounds</label>
                                 <label title="Cards, chips and labels on slides and 2D scenes are see-through and frosted, so the scene or video behind them shows through (in the preview and the render). Off: solid panels." style="display:flex; align-items:center; gap:4px; font-size:0.75em; color:#94a3b8; cursor:pointer;"><input type="checkbox" id="xvGlass" checked onchange="xvGlassToggle(this.checked)"> 🪟 Glass panels</label>
-                                <label title="The look of the slides and the 2D scenes, for the whole video. Navy: the clean dark face, as before. Scrapbook: the black page of a photo album with white paper scraps, tape, red tape labels, handwriting, sticker icons, and drawings pinned up on white paper. Chalkboard: a green school board in a grey frame, everything in chalk. Archive slate: a worn charcoal board, condensed capitals, cyan and alert red, drawings pinned up on white paper. Ultra modern: near black, big tight type, one mint green, hairlines. Old film: a silent picture in black and white, title cards, scratches and dust. Red plate news, Noir CRT, Grunge collage, Glass tech, Dot grid and Paper mint are the looks of six more reference episodes. Nothing is rebuilt and nothing is paid: the preview and every render change at once." style="display:flex; align-items:center; gap:4px; font-size:0.75em; color:#94a3b8;">🧱 2D surface
+                                <label title="The look of the slides and the 2D scenes, for the whole video. Navy: the clean dark face, as before. Scrapbook: the black page of a photo album with white paper scraps, tape, red tape labels, handwriting, sticker icons, and drawings pinned up on white paper. Chalkboard: a green school board in a grey frame, everything in chalk. Archive slate: a worn charcoal board, condensed capitals, cyan and alert red, drawings pinned up on white paper. Ultra modern: near black, big tight type, one mint green, hairlines. Old film: a silent picture in black and white, title cards, scratches and dust. Red plate news, Noir CRT, Grunge collage, Glass tech, Dot grid and Paper mint are the looks of six more reference episodes. Nothing is rebuilt and nothing is paid: the preview and every render change at once. One scene can use a different surface from its own Style menu." style="display:flex; align-items:center; gap:4px; font-size:0.75em; color:#94a3b8;">🧱 2D surface
                                     <select id="xvSurface" class="xv-select" style="font-size:1em; padding:2px 6px;" onchange="xvSurfaceSet(this.value)">
                                         <option value="navy">Navy (clean)</option><option value="paper">Scrapbook</option><option value="chalk">Chalkboard</option><option value="slate">Archive slate</option><option value="lab">Ultra modern</option><option value="film">Old film</option><option value="redplate">Red plate news</option><option value="noir">Noir CRT</option><option value="grunge">Grunge collage</option><option value="glass">Glass tech</option><option value="dotgrid">Dot grid (light)</option><option value="mint">Paper mint (light)</option>
                                     </select></label>
@@ -15859,7 +15863,7 @@ Thank you for watching!`;
                 const yclips = ((s.youtube || {}).clips || []).map(c => [c.id, c.slide, c.audio, c.place, c.frame || '', c.file, c.start, c.end, c.status, c.volume_db || 0,
                                                                          ...(_xvZoomLiveOK(c) ? ['live'] : [+c.zoom || 1, (c.focus || []).join(',')])]);
                 const articlesKey = (s.articles || []).map(a => [a.id, a.slide, a.chosen, a.file, a.ocr, a.spot || '']);
-                const key = s.current + '|' + JSON.stringify([s.toon_draw && [s.toon_draw.v, s.toon_draw.made], s.values, s.logo_choices, s.logos, s.span, s.visual_style, s.surface, s.film_look, s.transition_mode, s.gap_fx, s.bookends, s.clock, yclips, articlesKey, s.emphasis, s.photos, _xvShownPictures(s), s.slide_spots, s.slide_sfx_off, s.fx_sfx, s.inserts, s.host && [s.host.created, s.host.focus, s.host.sections], s.scenes3d && [s.scenes3d.ready, s.scenes3d.stale, s.scenes3d.picks, s.scenes3d.stamp], s.comprehension, s.credibility, (s.undo || {}).rev, (s.subscribe || {}).photo, s.slide_grain, s.hidden, s.free_scenes, s.say_behind, s.app_demos, s.app_demo_tag, s.quote_cuts, s.punch_lines, s.glass, s.hud_label, s.host_punch, s.broll && [s.broll.on, s.broll.slides]]);
+                const key = s.current + '|' + JSON.stringify([s.toon_draw && [s.toon_draw.v, s.toon_draw.made], s.values, s.logo_choices, s.logos, s.span, s.visual_style, s.surface, s.film_look, s.transition_mode, s.gap_fx, s.bookends, s.clock, yclips, articlesKey, s.emphasis, s.photos, _xvShownPictures(s), s.slide_spots, s.slide_sfx_off, s.fx_sfx, s.inserts, s.host && [s.host.created, s.host.focus, s.host.sections], s.scenes3d && [s.scenes3d.ready, s.scenes3d.stale, s.scenes3d.picks, s.scenes3d.stamp], s.comprehension, s.credibility, (s.undo || {}).rev, (s.subscribe || {}).photo, s.slide_grain, s.slide_surfaces, s.hidden, s.free_scenes, s.say_behind, s.app_demos, s.app_demo_tag, s.quote_cuts, s.punch_lines, s.glass, s.hud_label, s.host_punch, s.broll && [s.broll.on, s.broll.slides]]);
                 if (key !== _xv.frameKey) {
                     _xv.frameKey = key;
                     _xvZoomFrameLoaded(s);
@@ -18230,12 +18234,45 @@ Thank you for watching!`;
         // the future"). Puppet Stage: jointed people the app moves, in its own layered places. Stick & Ink: a new
         // hand-drawn picture for every sentence, bean people with stick arms, any place, shots that can be animated.
         const XV_TOON_STYLES = { puppet: 'Cartoon · Puppet Stage', ink: 'Cartoon · Stick & Ink' };
+        // 🧱 Per-scene surface. Video default follows the whole video. The eight named styles from 2026-12-20 are
+        // Archive slate / Chalkboard doc (slate), Ultra modern / Charcoal mint (lab), Red plate news, Noir CRT,
+        // Grunge collage, Glass tech, Dot grid and Paper mint, plus Navy, Scrapbook, Chalkboard and Old film.
+        const XV_SURFACE_OPTS = [['', 'Video default'], ['navy', 'Navy'], ['paper', 'Scrapbook'], ['chalk', 'Chalkboard'],
+            ['slate', 'Archive slate / Chalkboard doc'], ['lab', 'Ultra modern / Charcoal mint'], ['film', 'Old film'],
+            ['redplate', 'Red plate news'], ['noir', 'Noir CRT'], ['grunge', 'Grunge collage'], ['glass', 'Glass tech'],
+            ['dotgrid', 'Dot grid'], ['mint', 'Paper mint']];
+        function _xvSurfaceCell(m, running) {
+            const cur = ((_xv.state || {}).slide_surfaces || {})[m.id] || '';
+            return '<label class="xv-surfacecell" onclick="event.stopPropagation()" title="The 2D surface of this scene only: Slide, 2D scene, cut-out board, cartoon, 3D scene and simulated demo. Video default uses the surface of the whole video. Nothing is rebuilt and nothing is paid. ↶ Undo puts it back.">🧱 Style'
+                + '<select class="xv-input" data-id="' + _xvEsc(m.id) + '"' + (running ? ' disabled' : '') + ' onchange="xvSlideSurface([this.dataset.id], this.value)">'
+                + XV_SURFACE_OPTS.map(function (o) { return '<option value="' + o[0] + '"' + (cur === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('')
+                + '</select></label>';
+        }
+        async function xvSlideSurface(ids, surface) {
+            const d = await _xvPost(_xvApi('/slide-surface'), { slides: ids, surface: surface || '' });
+            if (!d.success) { _xvStatus('❌ ' + _xvEsc(d.error || 'Could not change the surface.'), '#f87171'); return; }
+            _xv.state = Object.assign(_xv.state || {}, d);
+            _xvRenderState(_xv.state);
+            const name = (XV_SURFACE_OPTS.find(function (o) { return o[0] === (surface || ''); }) || ['', 'the video default'])[1];
+            _xvStatus('🧱 ' + _xvEsc((d.changed || []).join(', ')) + (surface ? ' uses ' + name : ' uses the video’s surface') + '. ↶ Undo puts it back.', '#34d399');
+        }
+        async function xvSurfaceTicked(sel) {
+            const v = sel.value;
+            sel.value = '';
+            if (!v) return;
+            const list = _xvLiveSlides();
+            let ids = _xv.selected.size ? Array.from(_xv.selected) : [(_xvSceneSel(list) || {}).id];
+            ids = ids.filter(Boolean);
+            if (!ids.length) { _xvStatus('Tick the scenes to change first (the boxes on the filmstrip or in ☰ All scenes).', '#fbbf24'); return; }
+            await xvSlideSurface(ids, v === 'inherit' ? '' : v);
+        }
         function _xv3dPickCell(m, running) {
+            const surf = _xvSurfaceCell(m, running);
             const s = _xv.state || {}, info = s.scenes3d || {}, ids = info.ids || {};
-            if (m.kind === 'intro' || m.kind === 'end' || m.kind === 'video' || m.kind === 'credibility') return '';
+            if (m.kind === 'intro' || m.kind === 'end' || m.kind === 'video' || m.kind === 'credibility') return surf;
             const can3d = _XV_3D_LOOKS.indexOf(s.film_look) >= 0 && (m.id in ids);
             // A new slide (2026-12-04): a 3D scene by default like the rest; Slide keeps the card Claude made.
-            if (m.new_slide && !can3d) return '';
+            if (m.new_slide && !can3d) return surf;
             const pick = can3d ? ((info.picks || {})[m.id] || 'auto') : 'slide', st = ids[m.id];
             const flat = m.board ? 'flat-board' : m.kind === 'scene' ? (m.cartoon ? (m.drawn ? 'flat-drawn' : 'flat-cartoon') : 'flat-scene') : 'flat-slide';
             // 🎬 A free 3D scene (2026-12-06): a 3D set Claude writes only for this scene's words; in every look.
@@ -18248,7 +18285,7 @@ Thank you for watching!`;
                 .concat(can3d ? [['scene', '3D scene' + (pick === 'scene' && st !== 'built' ? ' (' + (_XV_3D_STATUS[st] || st) + ')' : '')]] : [])
                 .concat([['free', 'Free 3D scene' + (fr ? (fr.on ? '' : ' (made, off)') : ' (Claude writes it)')]])
                 .concat(m.new_slide ? [] : [['sim', 'Simulated demo' + (sm ? (sm.on ? '' : ' (made, off)') : ' (Claude writes it)')]]);
-            return '<label onclick="event.stopPropagation()" title="What this scene is: a slide (words on a card), a 2D scene (a flat, glassy animated drawing), a cartoon scene (cartoon people act out the point), a 3D scene (in a 3D look) or a free 3D scene (a 3D set Claude writes only for this scene’s words: one Claude call). The presenter, a clip and a picture go around or over it in 📐 Arrange. Auto: the 3D build decides.">🎬 Scene type'
+            return surf + '<label onclick="event.stopPropagation()" title="What this scene is: a slide (words on a card), a 2D scene (a flat, glassy animated drawing), a cartoon scene (cartoon people act out the point), a 3D scene (in a 3D look) or a free 3D scene (a 3D set Claude writes only for this scene’s words: one Claude call). The presenter, a clip and a picture go around or over it in 📐 Arrange. Auto: the 3D build decides.">🎬 Scene type'
                 + '<select class="xv-input' + (pick === 'scene' && st !== 'built' ? ' cue' : '') + '" data-id="' + _xvEsc(m.id) + '" data-cur="' + cur + '"' + (running ? ' disabled' : '')
                 + ' onchange="xvSceneType(this)">'
                 + opts.map(o => '<option value="' + o[0] + '"' + (cur === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select></label>';
@@ -20143,7 +20180,7 @@ Thank you for watching!`;
                 + '<div class="xv-talk" onclick="event.stopPropagation()" style="flex-basis:100%;">' + _xvTalkBox(v, running, true) + '</div>';
             const dis = running ? ' disabled' : '', id = _xvEsc(v.id);
             const clips = _xvReadyClips();
-            let h = '<label onclick="event.stopPropagation()" title="The video this slide plays, large in the middle">🎞️ Clip<select class="xv-input" data-id="' + id + '"' + dis
+            let h = _xvSurfaceCell(m, running) + '<label onclick="event.stopPropagation()" title="The video this slide plays, large in the middle">🎞️ Clip<select class="xv-input" data-id="' + id + '"' + dis
                 + ' onchange="xvInsertSet(this.dataset.id, {clip: this.value})">' + clips.map(c => _xvClipOpt(c, c.id === v.clip)).join('') + '</select></label>'
                 + '<label onclick="event.stopPropagation()" title="What you hear while it plays">🔊 Sound<select class="xv-input" data-id="' + id + '"' + dis
                 + ' onchange="xvInsertSet(this.dataset.id, {sound: this.value})">'
