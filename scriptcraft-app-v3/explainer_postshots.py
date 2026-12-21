@@ -342,8 +342,12 @@ def dress_scenes(scenes: list, project, said: dict) -> list:
         if node.get("kind") == "sheet" and _SHEET_POST_RE.search(f'{node.get("text") or ""} {node.get("label") or ""}'):
             got = pick(store, told, f'{node.get("text") or ""} {node.get("label") or ""}')
             if got:
-                w, h = _size(project, got, SHEET_W, 1500)
-                return {**node, "shot": uri(project, got, SHEET_W, 1500), "shot_aspect": round(w / h, 4)}
+                # (only the post's own card: the page's loading outline under it is cut off, as beside a quote)
+                rec = store[got]
+                full = max(1, int(rec.get("h") or 1))
+                w, h = _size(project, got, SHEET_W)
+                h = min(1500, max(2, round(h * min(full, card_bottom(Path(project.dir) / rec["file"])) / full)))
+                return {**node, "shot": uri(project, got, SHEET_W, h, trim=True), "shot_aspect": round(w / h, 4)}
             face = avatar(project, str(node.get("text") or node.get("label") or ""))
             return {**node, "avatar": face} if face else node
         return {k: walk(v, told) for k, v in node.items()}

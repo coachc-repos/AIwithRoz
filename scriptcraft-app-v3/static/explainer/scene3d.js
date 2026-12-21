@@ -130,7 +130,7 @@
         var W = 1024, H = 1024;
         _wood = texCanvas(W, H, function (g) {
             var r = seeded(20261128), TAU = Math.PI * 2;
-            var tones = [[74, 44, 25], [61, 35, 19], [82, 50, 29], [68, 40, 22]];
+            var tones = [[47, 50, 56], [38, 40, 45], [53, 56, 63], [43, 45, 51]];
             var boards = 4, bh = H / boards;
             for (var b = 0; b < boards; b++) {
                 var y0 = b * bh, base = tones[b];
@@ -138,16 +138,16 @@
                 g.fillRect(0, y0, W, bh);
                 // A soft lighter streak along the board.
                 var grad = g.createLinearGradient(0, y0, 0, y0 + bh);
-                grad.addColorStop(0, 'rgba(120,76,44,0)');
-                grad.addColorStop(0.35 + r() * 0.3, 'rgba(120,76,44,0.22)');
-                grad.addColorStop(1, 'rgba(120,76,44,0)');
+                grad.addColorStop(0, 'rgba(80,84,94,0)');
+                grad.addColorStop(0.35 + r() * 0.3, 'rgba(80,84,94,0.22)');
+                grad.addColorStop(1, 'rgba(80,84,94,0)');
                 g.fillStyle = grad;
                 g.fillRect(0, y0, W, bh);
                 var k1 = 1 + Math.floor(r() * 3), k2 = 4 + Math.floor(r() * 5), ph = r() * TAU;
                 for (var i = 0; i < 170; i++) {
                     var yy = y0 + 4 + r() * (bh - 8), amp = 1.5 + r() * 6, dark = r() < 0.62;
                     var a = 0.05 + r() * 0.17;
-                    g.strokeStyle = dark ? 'rgba(24,12,5,' + a.toFixed(3) + ')' : 'rgba(150,98,60,' + (a * 0.75).toFixed(3) + ')';
+                    g.strokeStyle = dark ? 'rgba(14,14,16,' + a.toFixed(3) + ')' : 'rgba(102,107,120,' + (a * 0.75).toFixed(3) + ')';
                     g.lineWidth = 0.5 + r() * 2.4;
                     g.beginPath();
                     for (var x = 0; x <= W; x += 8) {
@@ -161,13 +161,13 @@
                 if (r() < 0.55) {
                     var cx = 140 + r() * (W - 280), cy = y0 + bh * (0.3 + r() * 0.4), rx = 10 + r() * 12, ry = rx * 0.32;
                     for (var ring = 0; ring < 4; ring++) {
-                        g.strokeStyle = 'rgba(30,14,6,' + (0.22 - ring * 0.045).toFixed(3) + ')';
+                        g.strokeStyle = 'rgba(17,18,20,' + (0.22 - ring * 0.045).toFixed(3) + ')';
                         g.lineWidth = 1.2;
                         g.beginPath();
                         g.ellipse(cx, cy, rx * (1.6 + ring * 1.1), ry * (1.4 + ring * 0.8), 0, 0, TAU);
                         g.stroke();
                     }
-                    g.fillStyle = 'rgba(26,12,5,0.55)';
+                    g.fillStyle = 'rgba(14,15,17,0.55)';
                     g.beginPath();
                     g.ellipse(cx, cy, rx, ry, 0, 0, TAU);
                     g.fill();
@@ -175,7 +175,7 @@
                 // The seam between boards.
                 g.fillStyle = 'rgba(16,8,3,0.7)';
                 g.fillRect(0, y0, W, 3);
-                g.fillStyle = 'rgba(140,92,56,0.25)';
+                g.fillStyle = 'rgba(95,100,112,0.25)';
                 g.fillRect(0, y0 + 3, W, 1);
             }
             // Pores.
@@ -2403,7 +2403,7 @@
     // props) and takes the set's sky; the world comes back for the next slide.
     var WORLD = null, WORLD_BG = undefined;
     var SET_SKY = { lab: '#12171e', night: '#070b18', studio: '#e7e3dc', city: '#e9e4d8', site: '#ebe5d8',
-                    desk: '#8a6e57', notebook: '#e9e5dc', map: '#cfd6c4' };
+                    desk: '#6c717f', notebook: '#e9e5dc', map: '#cfd6c4' };
     // One world (user, 2026-12-03: "these are all part of the same video with different scene
     // setups and animations that connect"): each place is a model base plate on one shared
     // ground, the plates side by side along a diagonal path. The camera glides the short way to
@@ -2451,7 +2451,7 @@
     var FLOOR_DROP = 3.0;
     var SET_CAM = { desk: { el: 0.45, drop: 0.11, far: 1.1 } }, CAM_PLAIN = { el: MW_EL, drop: 0.045, far: 1 };
     var SET_FAR = { studio: '#cfcbc3', lab: '#3b424c', city: '#c9c2b4', night: '#161d31', site: '#dccdaa',
-                    desk: '#4a2e1c', notebook: '#b99a78', map: '#8c9a6c' };
+                    desk: '#31333a', notebook: '#b99a78', map: '#8c9a6c' };
     var GROUND = null;
     // How long the camera takes to the scene `d` from the one before it.
     function travelOf(d) {
@@ -2550,7 +2550,7 @@
             tex.repeat.set(PW / per, PLATE_D / per);
             tex.needsUpdate = true;
             // Only the top carries the picture; the sides are the plate's own tone.
-            var side = new T.MeshStandardMaterial({ color: setColor(setting === 'desk' ? '#3a2416' : setting === 'map' ? '#6f7c50'
+            var side = new T.MeshStandardMaterial({ color: setColor(setting === 'desk' ? '#26282d' : setting === 'map' ? '#6f7c50'
                 : setting === 'lab' ? '#59616c' : '#e9e5da'), roughness: 0.9 });
             var top = mesh.material;
             top.map = tex;
@@ -2567,7 +2567,7 @@
             bw.position.set(0, BACK_H / 2 - 0.2, -PLATE_D / 2 - 0.06);
             bw.receiveShadow = true;
             g.add(bw);
-            var low = setMesh(new T.PlaneGeometry(PW, FLOOR_DROP), { desk: '#5e4638', notebook: '#d6cebd', map: '#a3b085', site: '#ded4bc',
+            var low = setMesh(new T.PlaneGeometry(PW, FLOOR_DROP), { desk: '#464a53', notebook: '#d6cebd', map: '#a3b085', site: '#ded4bc',
                                                                      city: '#d2cfc6', studio: '#d0ccc3', lab: '#161b22' }[setting] || '#b9b2a4', 1);
             low.position.set(0, -0.2 - FLOOR_DROP / 2 + 0.1, -PLATE_D / 2 - 0.06);
             g.add(low);
@@ -2605,33 +2605,33 @@
         } else if (setting === 'desk') {
             // The desk seen from the front: a lighter edge along its top, then pedestals with three
             // drawers each and knee spaces between them, a chair at every knee space.
-            var edge = setMesh(new T.BoxGeometry(PW, 0.055, 0.05), '#9a6a45', 0.45);
+            var edge = setMesh(new T.BoxGeometry(PW, 0.055, 0.05), '#6c7280', 0.45);
             edge.position.set(0, -0.03, PLATE_D / 2 + 0.02);
             g.add(edge);
             var PED = 2.4, nKnee = Math.max(1, Math.round((PW - PED) / 6.9)), KNEE = (PW - (nKnee + 1) * PED) / nKnee;
             var zFront = PLATE_D / 2 - 0.45, pedH = FLOOR_DROP - 0.2, rc = seeded(5150);
             for (k = 0; k <= nKnee; k++) {
                 var xp = -PW / 2 + PED / 2 + k * (PED + KNEE);
-                var ped = setMesh(new T.BoxGeometry(PED, pedH, PLATE_D - 1.1), '#4d301e', 0.6);
+                var ped = setMesh(new T.BoxGeometry(PED, pedH, PLATE_D - 1.1), '#33363c', 0.6);
                 ped.position.set(xp, -0.2 - pedH / 2, zFront - (PLATE_D - 1.1) / 2);
                 ped.castShadow = true;
                 g.add(ped);
                 for (var dk = 0; dk < 3; dk++) {
                     var dy = -0.2 - 0.52 - dk * 0.86;
-                    var drawer = setMesh(new T.BoxGeometry(PED - 0.32, 0.74, 0.06), '#5f3c26', 0.55);
+                    var drawer = setMesh(new T.BoxGeometry(PED - 0.32, 0.74, 0.06), '#3f434b', 0.55);
                     drawer.position.set(xp, dy, zFront + 0.03);
                     g.add(drawer);
-                    var handle = setMesh(new T.BoxGeometry(0.62, 0.07, 0.07), '#c8b07a', 0.35, 0.7);
+                    var handle = setMesh(new T.BoxGeometry(0.62, 0.07, 0.07), '#a5adc3', 0.35, 0.7);
                     handle.position.set(xp, dy + 0.02, zFront + 0.1);
                     g.add(handle);
                 }
                 if (k === nKnee) break;
                 // The knee space: an apron under the top, a dark back, and a chair pulled up to it.
                 var xk = xp + PED / 2 + KNEE / 2;
-                var apron = setMesh(new T.BoxGeometry(KNEE, 0.42, 0.1), '#3d2717', 0.6);
+                var apron = setMesh(new T.BoxGeometry(KNEE, 0.42, 0.1), '#292b30', 0.6);
                 apron.position.set(xk, -0.2 - 0.21, zFront - 0.3);
                 g.add(apron);
-                var back = setMesh(new T.BoxGeometry(KNEE, pedH, 0.1), '#24160d', 0.9);
+                var back = setMesh(new T.BoxGeometry(KNEE, pedH, 0.1), '#17191c', 0.9);
                 back.position.set(xk, -0.2 - pedH / 2, -1.4);
                 g.add(back);
                 var chair = new T.Group(), fabric = ['#2b3038', '#3a2f2a', '#28343a'][Math.floor(rc() * 3) % 3];
@@ -2662,11 +2662,11 @@
             sheet.position.set(-PW / 2 + 1.6, 0.015, -2.1);
             sheet.rotation.y = 0.22;
             g.add(sheet);
-            var ruler = setMesh(new T.BoxGeometry(4.2, 0.05, 0.4), '#d9b36c', 0.6);
+            var ruler = setMesh(new T.BoxGeometry(4.2, 0.05, 0.4), '#aab3c8', 0.6);
             ruler.position.set(PW / 2 - 2.6, 0.03, PLATE_D / 2 - 0.4);
             ruler.rotation.y = 0.03;
             g.add(ruler);
-            var note = setMesh(new T.BoxGeometry(1.5, 0.02, 1.1), '#f6e9a6', 0.95);
+            var note = setMesh(new T.BoxGeometry(1.5, 0.02, 1.1), '#d5e1fc', 0.95);
             note.position.set(PW / 2 - 1.3, 0.015, -2.4);
             note.rotation.y = -0.18;
             g.add(note);
@@ -2816,20 +2816,20 @@
                 g.fillRect(0, bot, W, H - bot);
             } else if (setting === 'desk') {
                 // A study wall: bookshelves, a window, a pinboard, framed charts.
-                grad('#7a5d4c', '#8d6d59');
-                g.fillStyle = 'rgba(40, 24, 14, 0.25)';
+                grad('#5d626e', '#6c7280');
+                g.fillStyle = 'rgba(26, 27, 30, 0.25)';
                 g.fillRect(0, H * 0.74, W, 6);
                 for (i = 0; i < n; i++) {
                     var x0 = i * bw + bw * 0.1, w0 = bw * 0.8, kind = (i + (PW > 12 ? 0 : 1)) % 4;
                     if (kind === 0 || kind === 2) {
                         for (var row = 0; row < 2; row++) {
                             var sy = H * (0.26 + row * 0.24);
-                            g.fillStyle = '#4a2f1f';
+                            g.fillStyle = '#32343b';
                             g.fillRect(x0, sy, w0, 10);
                             var bx = x0 + 6;
                             while (bx < x0 + w0 - 26) {
                                 var bwid = 12 + r() * 16, bh = 46 + r() * 44;
-                                g.fillStyle = pick(['#a0443a', '#3f5f7a', '#c9b48a', '#5d7a55', '#d8cdb8', '#7a4f6a', '#c98a3a', '#2f3e52']);
+                                g.fillStyle = pick(['#585c68', '#3f5f7a', '#a9b2c8', '#5d7a55', '#bfcae2', '#7a4f6a', '#c98a3a', '#2f3e52']);
                                 g.fillRect(bx, sy - bh, bwid, bh);
                                 g.fillStyle = 'rgba(255,255,255,0.25)';
                                 g.fillRect(bx + bwid * 0.3, sy - bh + 8, bwid * 0.4, 5);
@@ -2838,21 +2838,21 @@
                         }
                     } else if (kind === 1) {
                         // A window with the day outside.
-                        frame(x0 + w0 * 0.12, H * 0.08, w0 * 0.76, H * 0.52, '#e9e2d3', '#bfd6e6');
+                        frame(x0 + w0 * 0.12, H * 0.08, w0 * 0.76, H * 0.52, '#d3def9', '#bfd6e6');
                         g.fillStyle = '#d9e8f2'; g.fillRect(x0 + w0 * 0.12 + 8, H * 0.08 + 8, w0 * 0.76 - 16, H * 0.2);
-                        g.fillStyle = '#e9e2d3';
+                        g.fillStyle = '#d3def9';
                         g.fillRect(x0 + w0 * 0.5 - 4, H * 0.08, 8, H * 0.52);
                         g.fillRect(x0 + w0 * 0.12, H * 0.33, w0 * 0.76, 8);
                     } else {
                         // A pinboard of notes.
-                        frame(x0 + w0 * 0.08, H * 0.1, w0 * 0.84, H * 0.5, '#5a3b28', '#b98b5e');
+                        frame(x0 + w0 * 0.08, H * 0.1, w0 * 0.84, H * 0.5, '#3d4149', '#8991a2');
                         for (k = 0; k < 6; k++) {
                             var nx = x0 + w0 * (0.14 + 0.25 * (k % 3)) + r() * 10, ny = H * (0.15 + 0.22 * Math.floor(k / 3)) + r() * 12;
-                            g.fillStyle = pick(['#fbf7ea', '#f6e58a', '#fbf7ea', '#cfe3f2']);
+                            g.fillStyle = pick(['#fbf7ea', '#d0dbf6', '#fbf7ea', '#cfe3f2']);
                             g.fillRect(nx, ny, w0 * 0.2, H * 0.17);
                             g.fillStyle = 'rgba(40,40,50,0.35)';
                             for (var ln = 0; ln < 4; ln++) g.fillRect(nx + 8, ny + 14 + ln * 14, w0 * 0.2 - 16 - (ln % 2) * 14, 4);
-                            g.fillStyle = '#c0392b'; g.beginPath(); g.arc(nx + w0 * 0.1, ny + 6, 5, 0, TAU2); g.fill();
+                            g.fillStyle = '#595e69'; g.beginPath(); g.arc(nx + w0 * 0.1, ny + 6, 5, 0, TAU2); g.fill();
                         }
                     }
                 }
@@ -4483,12 +4483,17 @@
                 var sp = new T.Group();
                 sp.position.set(0, SH / 2 + 0.05, 0);
                 sp.rotation.x = -0.13;
-                box(SW + 0.05, SH + 0.05, 0.016, 0x000000, 0, 0, 0, sp);
+                // A slab with real thickness, so the post is a thing in the scene and not a flat picture (user,
+                // 2026-12-20: "make sure the containing square a bit thicker so it looks 3D itself"): a dark body
+                // a hand's width deep whose sides catch the light, a lighter bevel round the face, a wider foot.
+                box(SW + 0.16, SH + 0.16, 0.2, 0x1a222c, 0, 0, -0.1, sp);
+                box(SW + 0.1, SH + 0.1, 0.03, 0x3a4758, 0, 0, 0.004, sp);
+                box(SW + 0.03, SH + 0.03, 0.012, 0x000000, 0, 0, 0.022, sp);
                 var st = picTex(o.shot);
                 st.anisotropy = 8;
-                plate(SW, SH, st, 0, 0, 0.0095, sp);
+                plate(SW, SH, st, 0, 0, 0.0295, sp);
                 g.add(sp);
-                box(0.8, 0.06, 0.34, 0x5b6578, 0, 0.03, -0.12, g);
+                box(Math.max(0.9, SW * 0.6), 0.08, 0.5, 0x4a5466, 0, 0.04, -0.14, g);
                 return { g: g };
             }
             var page = new T.Group();
