@@ -203,3 +203,12 @@ assert "never tell the viewer it could not be read" in _s2 and "SAY WHO DID WHAT
 import explainer_video as _xv
 assert "NEVER SHOW HOW THE VIDEO WAS MADE" in _xv.SYSTEM_PROMPT
 print("OK weekly: nothing about the search is said or shown")
+
+# Four or five parts, the posts grouped, not one post after another (the creator, 2026-12-21)
+for need in ("FOUR OR FIVE PARTS, NOT ONE POST AFTER ANOTHER", "never more than 5 and never one chapter a post",
+             "OPEN it in one or two sentences", "say in a plain sentence what links one post to the next",
+             "never three posts in a row in the same form", "facts only, no opinion, no verdict"):
+    assert need in ew.WEEKLY_RULES, need
+assert "one chapter a topic" not in ew.WEEKLY_RULES
+assert "proposes the script's 4 or 5 PARTS" in ew.brief_format()
+print("OK weekly: four or five parts with grouped posts")
