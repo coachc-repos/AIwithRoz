@@ -68,6 +68,11 @@ class FakeContainer:
         self.uploads += 1
         self.blobs[name] = {"data": data, "metadata": dict(metadata or {}), "size": len(data)}
 
+    def delete_blob(self, name, **kwargs):
+        if name not in self.blobs:
+            raise ResourceNotFoundError(name)
+        del self.blobs[name]
+
     def get_blob_client(self, name):
         box = self
 
@@ -461,7 +466,7 @@ def check_script_level() -> None:
     downloads = cc.downloads
     again = media.restore_script_media(store, SID, vid, run, enabled=True)
     assert again["downloaded"] == 0 and again["unpacked"] == 0, again
-    assert cc.downloads == downloads + 1, "only the manifest is read again"   # artifacts.json (missing)
+    assert cc.downloads == downloads + 2, "only the manifest and the deleted-recordings record are read again"   # both missing
     print("ok    opening the script again downloads nothing (no marker files, no archive)")
 
     # An edit made here is newer than the archive: it stays when the archive comes again.
@@ -607,8 +612,37 @@ def check_media_route() -> None:
     assert web_gui._ids_for_title(title) == (SID, vid) and web_gui._ids_for_title("No Such Script Here") == ("", "")
     print("ok    a second script in the same output folder gets none of the first script's audio, video or cloud ids")
 
+    # Delete a recording (user, 2026-12-20: "I should also be able to delete a recording associated with a script"):
+    # set aside here, deleted in the cloud under every version, and never sent up or brought back again.
+    gone = "Cloud_Media_Episode_elevenlabs_Roz_20261219_150000.mp3"
+    older = media.version_prefix(SID, "v-older01")
+    fake.upload_blob(f"{older}/voiceover/{gone}", b"ID3made-here", metadata={"src_mtime": str(stamp)})
+    fixes = out / "voiceover" / "fixes" / gone[:-4]
+    fixes.mkdir(parents=True, exist_ok=True)
+    (fixes / "history.json").write_text("[]")
+    assert client.post("/api/script-media/delete", json={"title": title, "file": "../x.mp3"}).status_code == 404
+    assert client.post("/api/script-media/delete", json={"title": "No Such Script Here", "file": gone}).status_code == 404
+    done = client.post("/api/script-media/delete", json={"title": title, "file": gone, "script_id": SID, "version_id": vid}).get_json()
+    assert done["success"] and done["removed"] == [gone] and done["cloud_files"] >= 2 and not done["note"], done
+    assert not (out / "voiceover" / gone).exists() and not fixes.exists()
+    assert (out / "removed" / "voiceover" / gone).read_bytes() == b"ID3made-here", "set aside, not destroyed"
+    assert not any(n.endswith("/voiceover/" + gone) for n in fake.blobs), [n for n in fake.blobs if gone in n]
+    assert f"voiceover/{gone}" in json.loads(fake.blobs[media.removed_blob(SID)]["data"])["removed"]
+    left = client.get("/api/script-media?" + q).get_json()
+    assert [v["name"] for v in left["voiceovers"]] == ["Cloud_Media_Episode_elevenlabs_Roz_20261219_121330.mp3"], left["voiceovers"]
+    assert [v["name"] for v in left["videos"]] == ["review_1080p.mp4"], "the video stays"
+    # another computer still holds the file: it is not sent back, and its copy is set aside
+    (out / "voiceover" / gone).write_bytes(b"ID3made-here")
+    again = client.get("/api/script-media?" + q).get_json()
+    assert gone not in [v["name"] for v in again["voiceovers"]] and not (out / "voiceover" / gone).exists(), again["voiceovers"]
+    assert not any(n.endswith("/voiceover/" + gone) for n in fake.blobs)
+    # an old version's copy that comes back to the cloud is not brought down
+    fake.upload_blob(f"{older}/voiceover/{gone}", b"ID3made-here", metadata={"src_mtime": str(stamp)})
+    assert gone not in [v["name"] for v in client.get("/api/script-media?" + q).get_json()["voiceovers"]]
+    print("ok    a recording is deleted here (set aside) and in the cloud, and does not come back")
+
     page = (ROOT / "scriptcraft-app-v3" / "templates" / "index.html").read_text(encoding="utf-8")
-    for needle in ("/api/script-media?title=", 'id="elSaved"', "scriptMediaBox", "Audio and video made for this script",
+    for needle in ("/api/script-media?title=", 'id="elSaved"', "scriptMediaBox", "Audio and video made for this script", "async function scriptMediaDelete(btn)", "'/api/script-media/delete'",
                    "Saved voiceovers for this script"):
         assert needle in page, needle
     print("ok    the page lists them under the script and in the audio dialog")

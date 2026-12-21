@@ -14286,6 +14286,7 @@ Thank you for watching!`;
                     + '<div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">'
                     + '<audio controls preload="none" src="' + url + '" style="flex:1; min-width:220px; height:34px;"></audio>'
                     + '<a href="' + url + '&download=1" style="padding:6px 10px; background:#334155; color:#e2e8f0; border-radius:4px; text-decoration:none; font-size:0.78em; font-weight:600; white-space:nowrap;">⬇️ Download</a>'
+                    + '<button type="button" data-name="' + escapeHtml(f.name) + '" onclick="scriptMediaDelete(this)" style="padding:6px 10px; background:transparent; color:#fca5a5; border:1px solid #7f1d1d; border-radius:4px; cursor:pointer; font-size:0.78em; font-weight:600; white-space:nowrap;" title="Take this recording out of the script, here and in the cloud. You are asked first.">🗑️ Delete</button>'
                     + (i === 0 && idp === 'sm' ? '<a href="#" onclick="scriptVoiceAgain(\'script\'); return false;" style="font-size:0.78em; color:#93c5fd; white-space:nowrap;" title="Read the script again with ElevenLabs (after you changed the words). You see the cost first. The old MP3 is kept in the voiceover folder.">↻ Make the voice again</a>' : '')
                     + '</div></div>';
             }).join('');
@@ -14303,6 +14304,26 @@ Thank you for watching!`;
                     + (v.playable ? '<video id="' + vid + '" controls preload="none" style="display:none; width:100%; max-width:720px; margin-top:8px; background:#000; border-radius:4px;"></video>' : '')
                     + '</div>';
             }).join('');
+        }
+        // Delete a recording of the script (user, 2026-12-20). Asked first; the cloud copy goes for good.
+        async function scriptMediaDelete(btn) {
+            const name = btn.dataset.name, title = _smTitle();
+            if (!name || !title) return;
+            if (!confirm('Delete this recording?\n\n' + name + '\n\nIt leaves this script here and in the cloud. The cloud copy is deleted for good. On this computer the file is moved to the "removed" folder of the script\'s output folder.\n\nA video already made keeps its own sound.')) return;
+            btn.disabled = true; btn.textContent = '⏳ Deleting…';
+            document.querySelectorAll('#scriptMediaBox audio, #elSaved audio').forEach(a => { try { a.pause(); } catch (_) {} });
+            try { if (window._sv && window._sv.file && window._sv.file.name === name) { _svUnload(); window._sv.file = null; } } catch (_) {}
+            try {
+                const d = await (await fetch('/api/script-media/delete', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(Object.assign({ title: title, file: name }, typeof _scriptCloudIds === 'function' ? _scriptCloudIds() : {})) })).json();
+                if (!d.success) throw new Error(d.error || 'The recording could not be deleted.');
+                if (d.note) alert(d.note);
+            } catch (e) { alert('❌ ' + (e.message || e)); }
+            finally {
+                ['scriptMediaBox', 'elSaved'].forEach(id => { const el = document.getElementById(id); if (el) el.dataset.sig = ''; });
+                for (let k = 0; k < 3; k++) { await scriptMediaRefresh(); if (!_sm.busy) break; await new Promise(r => setTimeout(r, 800)); }
+                if (typeof _scriptListenLook === 'function') _scriptListenLook();
+            }
         }
         function scriptMediaPlay(btn) {
             const v = document.getElementById(btn.dataset.vid);
