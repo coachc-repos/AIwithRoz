@@ -16278,6 +16278,11 @@ def explainer_logo(pid):
         name = re.sub(r"[^A-Za-z0-9._ -]+", "_", Path(up.filename).name).strip(" .")
         if Path(name).suffix.lower() not in _xv.LOGO_EXTS:
             return jsonify({"success": False, "error": "Choose a PNG, SVG, WebP or JPEG file."}), 400
+        # Saved under the product's own name ("Grok Bot.png"): the next video made in this folder (a weekly series
+        # shares one) finds it by that name and uses it for that product with no upload (user, 2026-12-20).
+        brand_file = re.sub(r"[^A-Za-z0-9 -]+", "", (request.form.get("name") or current.get("name") or "").strip())[:40].strip()
+        if brand_file:
+            name = brand_file + Path(name).suffix.lower()
         up.save(images / name)
     else:
         name = Path(request.form.get("image") or current.get("source") or "").name

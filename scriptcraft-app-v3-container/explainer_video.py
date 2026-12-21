@@ -340,6 +340,7 @@ INPUTS
 
 HARD RULES
 - Never draw, trace or recreate brand logos. Use only the user's files, through data-logo keys. For a brand with no file, still write data-logo with a short key; the app shows a styled text badge and asks the user for the file.
+- ONE LOGO, ONE PRODUCT (the creator, 2026-12-20: "make clear the difference between grok and grok bot -- there should be separate icons"). A product with a longer name is ANOTHER product with its own logo key: Grok (xAI's model and chat assistant) is data-logo="grok"; Grok Bot (xAI's agent that does tasks for you) is data-logo="grok-bot", never "grok". The same for every such pair (Claude and Claude Code, Gemini and Gemini Spark, ChatGPT and ChatGPT Agent): the key is the product's whole name in lower case with hyphens. Never put one product's logo beside another product's name, and when a slide is about both, show both logos with their names.
 - Never include a photo or likeness of a real person. Use the name in type plus the person's company logos. If a photo would help, leave a framed photo spot (class photo-spot); the user uploads a photo into it, and it fills the spot. (The user's presenter footage, placed by the app through data-host, is the one exception.)
 - Never create mock social posts, receipts, statements or records that could pass as real. Use skeleton UI: gray bars and icons, no names or quote text. A post on X is <div class="skeleton xpost"> with one sk-avatar and two or three sk-line bars: the page gives it the X logo, a name bar and the post's row of icons, and shows the real post's screenshot there when it has one. The post is the LARGEST group on its slide: its card about 700px wide or more, any other cards clearly smaller, and the whole card inside the frame (its top at 420px or higher, since the post's picture is about half as tall as the card is wide).
 - Show figures exactly as the script states them. Wrap every on-screen figure that a [VERIFY BEFORE RENDER] note covers in a data-ph span keyed to the plan's figures, and every [insert] value in a data-ph span keyed to the plan's inserts. Never invent a number for an [insert].
@@ -424,7 +425,7 @@ Placeholders
 Animation (all timing comes from these attributes; the app animates them)
 - data-anim on any element: rise | words (word-by-word rise, for headlines) | left | right | up | down (slide in from that side) | pop (scale with overshoot) | stamp (thuds down from 1.7x) | fade | zoom (slow push-in over the slide) | wipe (reveal left to right) | wipe-up (reveal from the bottom; bars) | draw (SVG strokes draw on; on a path, line, polyline, polygon, rect, circle or a <g> of them) | count (counts up to data-to, with optional data-from, data-decimals, data-prefix, data-suffix, data-comma="1") | type (the text types out letter by letter with a cursor and keyboard sounds; for a prompt in a chat window). Add ring to fire a gold ring burst: data-anim="pop ring".
 - A prompt the viewer types or pastes into an AI tool (a PROMPT OVERLAY note, "with this prompt", "type this", "paste this") is shown typed into a chat window, word for word as the script gives it:
-  <div class="chatui" data-anim="rise" data-at="with this prompt" style="position:absolute; left:160px; top:300px; width:1240px"><div class="chat-head"><img class="logo" data-logo="grok" alt="Grok" style="height:30px"><span>Grok Bot</span><span class="chat-dot"></span></div><div class="chat-body"><div class="chat-input"><div class="chat-text"><span class="chat-type" data-anim="type" data-at="first words she reads">First sentence of the prompt. </span><span class="chat-type" data-anim="type" data-at="next sentence's first words">Next sentence.</span></div><div class="chat-send"></div></div></div></div>
+  <div class="chatui" data-anim="rise" data-at="with this prompt" style="position:absolute; left:160px; top:300px; width:1240px"><div class="chat-head"><img class="logo" data-logo="grok-bot" alt="Grok Bot" style="height:30px"><span>Grok Bot</span><span class="chat-dot"></span></div><div class="chat-body"><div class="chat-input"><div class="chat-text"><span class="chat-type" data-anim="type" data-at="first words she reads">First sentence of the prompt. </span><span class="chat-type" data-anim="type" data-at="next sentence's first words">Next sentence.</span></div><div class="chat-send"></div></div></div></div>
   The head names the tool the script names (its logo when it has one). One chat-type span per sentence, each cued on the words that start reading it, so it types as she reads; a [placeholder] inside goes in <span class="slot">[your idea]</span>. Nothing else goes in the chat window.
 - data-at on an element: the exact spoken words that trigger it, copied from this slide's own transcript; or "+1.5" for seconds after the slide starts. Without data-at it appears with the slide.
 - data-delay="0.2" adds seconds after the cue; data-dur="0.8" sets the animation length.
@@ -7555,6 +7556,44 @@ def subscribe_section(iid: str, text: str, seconds: float, channel: str = "", ho
     return "".join(parts)
 
 
+# 🏷️ One logo, one product (user, 2026-12-20: "please make clear the difference between grok and grok bot -- there
+# should be separate icons I upload for each for each of these elon weekly videos"). A slide written before the
+# writer's rule shows the Grok logo beside the words "Grok Bot". Where a logo is followed by (or has as its alt)
+# the name of a product that is that logo's name plus more words, and that product is known (PRODUCT_VARIANTS, or a
+# logo the video has under that longer name), the logo's key becomes the longer product's. With no file for it yet
+# the app shows its name as a text badge and lists it under Logos for the user's own icon.
+PRODUCT_VARIANTS = {"grok": ("Grok Bot",), "claude": ("Claude Code",), "gemini": ("Gemini Spark",), "chatgpt": ("ChatGPT Agent",)}
+_LOGO_TAG_RE = re.compile(r'<(img|image)\b([^>]*?)\bdata-logo="([^"]+)"([^>]*)>')
+
+
+def split_product_logos(raw: str, logos: Optional[dict] = None) -> str:
+    if "data-logo" not in (raw or ""):
+        return raw
+    longer: dict = {}
+    for base, names in PRODUCT_VARIANTS.items():
+        longer.setdefault(base, []).extend(names)
+    for key, rec in (logos or {}).items():
+        base = str(key).split("-", 1)[0]
+        name = str((rec or {}).get("name") or "").strip()
+        if "-" in str(key) and name and name not in longer.setdefault(base, []):
+            longer[base].append(name)
+
+    def one(m):
+        key = logo_key(m.group(3))
+        names = longer.get(key)
+        if not names:
+            return m.group(0)
+        alt = re.search(r'\balt="([^"]*)"', m.group(2) + m.group(4))
+        after = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", raw[m.end():m.end() + 260])).strip()
+        for name in sorted(names, key=len, reverse=True):
+            low = name.lower()
+            if (alt and alt.group(1).strip().lower() == low) or re.match(re.escape(low) + r"\b", after.lower()):
+                tag = m.group(0).replace(f'data-logo="{m.group(3)}"', f'data-logo="{slug(name)}"', 1)
+                return re.sub(r'\balt="[^"]*"', f'alt="{_html.escape(name)}"', tag, count=1) if alt else tag
+        return m.group(0)
+    return _LOGO_TAG_RE.sub(one, raw)
+
+
 # 🎉 A slide the writer made for the subscribe ask (it has the red button, class yt-sub) is a lively one (user,
 # 2026-12-20, of a small bell, a small button and two words on an empty frame: "make the subscribe scene much
 # livelier, large icons, more animations"): the button is twice the size and breathes, a big like thumb pops in
@@ -10492,6 +10531,7 @@ def compile_composition(raw: str, timeline: Timeline, *, duration: float, plan: 
     values = uncut_values(raw, values)          # (a quote the old 200-character limit cut is whole again)
     raw = _SUB_KICKER_RE.sub(r'<div class="yt-sub"\1>Subscribe</div>', raw)     # 🔴 the word alone becomes the red button
     raw = liven_subscribe(raw)                  # 🎉 ... and its slide is a lively one
+    raw = split_product_logos(raw, logos)       # 🏷️ Grok Bot is not Grok: each product its own logo
     sections = split_sections(raw)
     total = round(duration + TAIL, 3)
     first, last = (float(span[0]), float(span[1])) if span else (0.0, total)
@@ -12651,7 +12691,7 @@ class Project:
                           include_disclosure_on(self.data.get("include_disclosure")),
                           inserts_of(self.data), spot_key, subscribe_out(self),
                           self.data.get("credibility") or {}, chan_books, glass_on(self.data), surface_key(self.data), hud_label_on(self.data),
-                          __import__("explainer_broll").cache_key(self.data), __import__("explainer_postshots").stamp(self), "no-chapter-labels-2", "sub-live-1", "scene-box-1", "toon-sides-1", "toon-talk-1", "edit-board-1", "toon-insert-1", _fxsound.on(self.data)],
+                          __import__("explainer_broll").cache_key(self.data), __import__("explainer_postshots").stamp(self), "no-chapter-labels-2", "sub-live-1", "product-logos-1", "scene-box-1", "toon-sides-1", "toon-talk-1", "edit-board-1", "toon-insert-1", _fxsound.on(self.data)],
                          sort_keys=True, default=str)
         with self.lock:
             if self._compiled and self._compiled[0] == key:
