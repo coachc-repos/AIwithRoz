@@ -8,8 +8,9 @@ What went wrong, and what is checked here:
   ends the run.
 - "Highlight the authors" was not found because the names are separate links. The page script matches words
   with all spacing taken out, across elements, and takes the place that is on screen.
-- A plan made by Claude opened a search engine to find a page. Plans never go through one: the slide is named
-  as missing its page. A step typed by hand that needs search results gets a note beside it.
+- A plan that only opens a search engine, and never a real destination page, still names that slide as missing
+  its page. A step typed by hand that needs search results gets a note beside it. A destination page the
+  planner found is kept (tests/test_demo_known_pages.py).
 - A clip was cut for a slide whose step had not worked. Clips come only from steps that were carried out, and
   the build says which slides got none.
 - (The slide's label read like the step's instruction: tests/test_mockup_scenes.py.)
@@ -233,9 +234,10 @@ def check_no_web_search() -> None:
     assert sorted(notes) == [2, 3] and "search results" in notes[2] and "search engine" in notes[3], notes
     assert typed["missing"] == plan["missing"], "what Claude could not plan stays on the saved plan"
     assert xd.step_issues({**typed, "allowed_sites": typed["allowed_sites"] + ["google.com"]}) == {}
-    assert "missing" in xd.PLAN_SCHEMA["required"] and "NO WEB SEARCH" in xd.PLAN_PROMPT and "`missing`" in xd.PLAN_PROMPT
-    assert "Never open a search engine" in xd.AGENT_PROMPT and "a line of a search result" not in xd.AGENT_PROMPT
-    print("ok    a plan never goes through a search engine: the slide is named as missing its page; a typed search step gets a note")
+    assert "missing" in xd.PLAN_SCHEMA["required"] and "`missing`" in xd.PLAN_PROMPT
+    assert "NO WEB SEARCH" not in xd.PLAN_PROMPT and "FOUND PAGES" in xd.PLAN_PROMPT and "search-results" in xd.PLAN_PROMPT
+    assert "search-results page" in xd.AGENT_PROMPT and "a line of a search result" not in xd.AGENT_PROMPT
+    print("ok    a plan with only a search is still named as missing its page; a typed search step gets a note")
 
 
 PAGE = """<!doctype html><html><head><meta charset="utf-8"><style>
