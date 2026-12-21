@@ -217,7 +217,21 @@
     root.style.setProperty('--surf-grain', 'url("' + got.grain + '")');
     // The page's own background painters draw this picture where the navy face and its waves were, and (in a 3D
     // look) where the faded world stood behind a flat slide.
-    window.XVSurface = { name: NAME, canvas: got.canvas };
+    // The grain moves (user, 2026-12-20: "this grainy look should be animated a bit"): twelve times a second it
+    // lies somewhere else and is a touch stronger or weaker, like film stock running through a gate. The place
+    // comes from the frame's time alone, so every render worker lays the same grain on the same frame.
+    var lastTick = -1, STEP = NAME === 'film' ? 16 : 12;
+    function ghash(n) { n = Math.imul(n ^ 0x9e3779b9, 0x85ebca6b); n ^= n >>> 13; n = Math.imul(n, 0xc2b2ae35); return (n ^ (n >>> 16)) >>> 0; }
+    function tick(t) {
+        var k = Math.floor((+t || 0) * STEP);
+        if (k === lastTick) return;
+        lastTick = k;
+        var h = ghash(k);
+        root.style.setProperty('--surf-gx', (h % 220) + 'px');
+        root.style.setProperty('--surf-gy', ((h >>> 8) % 220) + 'px');
+        root.style.setProperty('--surf-go', (0.86 + ((h >>> 16) % 29) / 100).toFixed(2));
+    }
+    window.XVSurface = { name: NAME, canvas: got.canvas, tick: tick };
 
     if (NAME === 'chalk') {
         var holder = document.createElement('div');

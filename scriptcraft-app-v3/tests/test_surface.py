@@ -41,7 +41,7 @@ cfg = lambda html: json.loads(html.split("window.__EXPLAINER = ", 1)[1].split(";
 assert "surf-" not in navy.split("<head", 1)[0] and "window.XVSurface = {" not in navy and cfg(navy)["surface"] == "navy"
 slate = xv.page_html({**comp, "surface": "slate"}, mode="render", words=p.words)
 assert "surf surf-slate" in slate.split("<head", 1)[0], slate[:200]
-assert "window.XVSurface = { name: NAME, canvas: got.canvas }" in slate and cfg(slate)["surface"] == "slate" and cfg(slate)["glass"] is False
+assert "window.XVSurface = { name: NAME, canvas: got.canvas, tick: tick }" in slate and cfg(slate)["surface"] == "slate" and cfg(slate)["glass"] is False
 print("ok    a surface page carries its class and the texture script and no glass panels; a navy page carries none of it")
 
 css = (ROOT / APPS[0] / "static/explainer/design.css").read_text()
@@ -50,6 +50,8 @@ for need in ("html.surf .scene { background: var(--surf-img)", "html.surf #stage
              'html.surf-slate .kicker { display: inline-block', "html.surf-slate .photo-fill > img"):
     assert need in css, need
 rt = (ROOT / APPS[0] / "static/explainer/runtime.js").read_text(); s3 = (ROOT / APPS[0] / "static/explainer/scene3d.js").read_text()
+# the grain moves with the frame's time (user, 2026-12-20: "this grainy look should be animated a bit")
+assert "window.XVSurface.tick(t);" in rt and "background-position: var(--surf-gx, 0px) var(--surf-gy, 0px)" in css
 assert "if (SURF) ctx.drawImage(SURF, 0, 0, 1920, 1080);" in rt and "window.__review.backdrop = 'surface';" in s3
 gui = (ROOT / APPS[0] / "web_gui.py").read_text(); tpl = (ROOT / APPS[0] / "templates/index.html").read_text()
 assert '"surface": _xv.surface_key(d)' in gui and 'if "surface" in data:' in gui

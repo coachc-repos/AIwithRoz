@@ -485,7 +485,7 @@ html.surf .scene > svg.fill > rect[width="1920"][height="1080"]:first-child { fi
 html.surf section.slide.style-board::before { background: var(--surf-img) center / 1920px 1080px no-repeat; }
 html.surf .kind-scene.style-cartoon .scene { background: var(--surf-img) center / 1920px 1080px no-repeat; }
 /* the grit lies over the pictures and the type too */
-html.surf #stage::after { content: ""; position: absolute; inset: 0; z-index: 935; pointer-events: none; background: var(--surf-grain); opacity: 0.55; mix-blend-mode: overlay; }
+html.surf #stage::after { content: ""; position: absolute; inset: 0; z-index: 935; pointer-events: none; background: var(--surf-grain); background-position: var(--surf-gx, 0px) var(--surf-gy, 0px); opacity: calc(0.55 * var(--surf-go, 1)); mix-blend-mode: overlay; }
 html.surf .card, html.surf .chip, html.surf .badge { box-shadow: none; }
 
 /* ---- Slate: a charcoal blackboard. Cream type in condensed capitals, one pale teal, brick-red label blocks,
@@ -551,7 +551,7 @@ html.surf-lab .style-board .cut { background: #13201c; border: 1.5px solid var(-
    cards, plates and drawings; washi-tape labels; pictures and icons as stickers with a white cut edge. */
 html.surf-paper { --bg: #a88660; --panel: #efe4c8; --panel-2: #e6d8b6; --line: #6b5437; --text: #2b2118; --muted: #5d4a33; --gold: #a8332a; --red: #a8332a;
     --green: #3f6b52; --blue: #2f5672; --amber: #9a5a12; --navy: #b3906a; --navy-2: #a88660; --sky-3: #9c7b56; --surf-ink: #a8332a; --paper-ink: #2b2118; }
-html.surf-paper #stage::after { opacity: 0.4; mix-blend-mode: multiply; }
+html.surf-paper #stage::after { opacity: calc(0.4 * var(--surf-go, 1)); mix-blend-mode: multiply; }
 html.surf-paper .h1, html.surf-paper .h2, html.surf-paper .huge, html.surf-paper .stat { font-family: "DIN Condensed", "Oswald", "League Gothic", "Avenir Next Condensed", sans-serif; text-transform: uppercase;
     letter-spacing: 0.012em; color: var(--text); }
 html.surf-paper .h1 { font-size: 132px; line-height: 0.98; }
@@ -643,7 +643,7 @@ html.surf-chalk .style-board .cut .kicker { filter: none; color: #a8332a; border
 html.surf-film { --bg: #12110d; --panel: rgba(0, 0, 0, 0.35); --panel-2: rgba(240, 232, 210, 0.06); --line: #d8cfb8; --text: #efe7d2; --muted: #b8ae96; --gold: #efe7d2; --red: #d8cfb8;
     --green: #cfc6ae; --blue: #cfc6ae; --amber: #efe7d2; --navy: #17150f; --navy-2: #201d15; --sky-3: #2a261c; --surf-ink: #efe7d2; }
 html.surf-film #slides { filter: grayscale(1) sepia(0.32) contrast(1.1) brightness(0.98); }
-html.surf-film #stage::after { opacity: 0.8; }
+html.surf-film #stage::after { opacity: calc(0.8 * var(--surf-go, 1)); }
 html.surf-film body { font-family: "Iowan Old Style", "Hoefler Text", Georgia, "Times New Roman", serif; }
 html.surf-film .h1, html.surf-film .h2, html.surf-film .h3, html.surf-film .huge, html.surf-film .stat, html.surf-film blockquote { font-family: "Iowan Old Style", "Hoefler Text", Georgia, "Times New Roman", serif;
     font-weight: 600; letter-spacing: 0.005em; }

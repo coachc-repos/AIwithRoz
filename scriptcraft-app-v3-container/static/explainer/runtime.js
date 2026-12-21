@@ -4085,6 +4085,7 @@
         drawGrain(t);
         placeBookends(t);
         chatFocus(t);
+        if (window.XVSurface && window.XVSurface.tick) window.XVSurface.tick(t);        // 🧱 the surface's grain moves
         drawBg(t, holes, frame);
         placeHost(holes, t, frame);
         cutFloatingHost(holes);
