@@ -225,11 +225,82 @@ def check_ui_and_parity() -> None:
     print("ok    both app copies say the planner can search, and they match")
 
 
+def check_known_x_posts() -> None:
+    """Posts the video already holds are given to the plan, so it does not ask for their address
+    (user, 2026-12-21). No paid call."""
+    import threading
+    import explainer_postshots as ps
+
+    class P:
+        def __init__(self, script, data):
+            self.dir, self.data, self.lock, self._script = Path("/nonexistent"), data, threading.RLock(), script
+
+        def read(self, name):
+            return self._script if name == "script.txt" else ""
+
+    script = ("[POST: https://x.com/elonmusk/status/213400002222]\nOn Sunday, December twentieth, he shared it and wrote that all Teslas "
+              "made in the last five years can do this.\n\n[POST: https://x.com/elonmusk/status/213400003333]\nA third post, not read yet, is still linked here.\n")
+    store = {"213400002222": {"file": "posts/213400002222.png", "name": "Elon Musk", "handle": "elonmusk", "how": "own",
+                              "text": "All Teslas made in the last ~5 years can do this"},
+             "213400001111": {"file": "posts/213400001111.png", "name": "Yabba", "handle": "yabbanx", "how": "quote", "of": "213400002222",
+                              "text": "Tesla's tech is not from this planet bro"},
+             "bad": {"handle": "x y"}, "9": "junk"}
+    pages = ps.known_pages(P(script, {"post_shots": store}))
+    urls = [g["url"] for g in pages]
+    assert urls == ["https://x.com/elonmusk/status/213400002222", "https://x.com/elonmusk/status/213400003333",
+                    "https://x.com/yabbanx/status/213400001111"], urls
+    assert pages[2]["who"] == "Yabba @yabbanx" and pages[2]["how"] == "quote" and "not from this planet" in pages[2]["text"]
+    assert pages[0]["note"].startswith("On Sunday, December twentieth") and pages[1]["text"] == ""
+    assert ps.known_pages(P("no posts here", {})) == []
+    block = xd.pages_block(pages + [{"url": "javascript:1"}, {"url": ""}])
+    assert block.startswith("PAGES WHOSE ADDRESS IS KNOWN") and block.count("\n- https://x.com/") == 3, block
+    assert "(the post that was quoted)" in block and "Tesla's tech is not from this planet bro" in block
+    assert xd.pages_block([]) == "" and xd.pages_block(None) == ""
+    assert "PAGES WHOSE ADDRESS IS KNOWN" in xd.PLAN_PROMPT and "Never name such a slide in `missing`" in xd.PLAN_PROMPT
+
+    seen = {}
+    reply = {"start_url": "https://x.com/yabbanx/status/213400001111", "allowed_sites": ["x.com"], "missing": [],
+             "steps": [{"slide": "s64", "say": "not from this planet", "do": "Open https://x.com/yabbanx/status/213400001111", "user": False},
+                       {"slide": "s64", "say": "planet bro", "do": "Highlight the sentence that begins 'Tesla's tech'", "user": False}]}
+
+    class _Posts:
+        def __init__(self):
+            self.calls = []
+            self.messages = self
+            self.beta = SimpleNamespace(messages=self)
+
+        def create(self, **kw):
+            self.calls.append(kw)
+            seen.clear()
+            seen.update(kw)
+            return _msg(json.dumps(reply))
+
+    client = _Posts()
+    slides = [{"id": "s64", "spoken": "The yabbanx post reads Tesla's tech is not from this planet bro.", "note": ""}]
+    plan = xd.plan_steps(client, title="Elon weekly", slides=slides, pages=pages)
+    user = seen["messages"][0]["content"]
+    assert "https://x.com/yabbanx/status/213400001111 | Yabba @yabbanx" in user, user
+    assert user.index("PAGES WHOSE ADDRESS IS KNOWN") < user.index("SLIDES IN THE DEMO")
+    assert len(plan["steps"]) == 2 and plan["missing"] == [] and plan["steps"][0]["do"].startswith("Open https://x.com/yabbanx")
+    # The posts are already known, so the lookup must not be asked to find a search-results page for them.
+    lookup = [c for c in client.calls if c.get("tools")]
+    if lookup:
+        assert "yabbanx/status/213400001111" in lookup[0]["messages"][0]["content"]
+    seen.clear()
+    xd.plan_steps(client, title="t", slides=slides)
+    assert "PAGES WHOSE ADDRESS" not in seen["messages"][0]["content"]
+    for app in APPS:
+        src = (ROOT / app / "web_gui.py").read_text(encoding="utf-8")
+        assert "pages=_xv_known_pages(p)" in src and "def _xv_known_pages(p)" in src, app
+    print("ok    a plan is given the posts the video already holds, and does not ask for their address")
+
+
 def main() -> None:
     check_results_pages_blocked()
     check_destination_kept()
     check_recorder_allows_discovered()
     check_capped_search_wiring()
+    check_known_x_posts()
     check_ui_and_parity()
     print("PASS  destination pages are allowed; search-results pages stay off camera")
 

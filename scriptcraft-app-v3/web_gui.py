@@ -13880,6 +13880,8 @@ def explainer_start():
                 + (f", presenter {presenter['label']!r} ({share})" if presenter else "")
                 + (f", a HeyGen presenter made after the storyboard ({share})" if planned else "") + f"; {_xv.MODEL_LABEL}")
 
+    auto_media = _xv_auto_wanted(data)
+
     def job(p, cancel, status):
         if planned:
             _xv_avatar_still(p)
@@ -13896,6 +13898,7 @@ def explainer_start():
             _xv.credibility_ensure(p, cred_text)
         except Exception as e:
             _xv_log(f"Credibility bumper skipped: {e}", "warning")
+        _xv_auto_media_after_job(p, client, status, cancel, wanted=auto_media)      # 🚀 its pictures, clips and models
         return res
 
     _xv.start_job(project, "create", job, _xv_log)
@@ -14533,6 +14536,116 @@ def _xv_subscribe_voice_now(proj, status, cancel=None) -> str:
     except Exception as e:  # noqa: BLE001 - the video is fine without it; the dialog offers the button
         return f"⚠️ Subscribe slide voice not made: {_redact_secret(str(e), cfg['key'])[:200]}"
     return f"🔔 Subscribe slide voiced: {float(got['talk']['seconds']):.1f} s in {cfg['voice_name']}"
+
+
+# 🚀 Everything a build needs is made with it (user, 2026-12-21: "make sure when making the 2min clip and then
+# eventually the full video that all elements are immediately rendered b-roll, cartoon images, cartoon animiations,
+# 3D models so I don't need them in a separate step"). The server does it, so a reloaded or sleeping page changes
+# nothing: the 3D figures and models still missing are made inside the build's own job; when the job ends the
+# cartoon drawings, the b-roll backgrounds and the posts' pictures and videos start side by side, each in its own
+# lane, and the animation starts when the drawings are in. These are the same paid runs as the buttons. Only a
+# build that asks for it (`auto_media` in its request: the switch under Look) does this: no test and no other
+# caller spends anything.
+XV_AUTO_WAIT = 4 * 3600.0           # seconds the animation waits for the drawings, at most
+_XV_AUTO: dict = {}                 # project id -> the driver thread
+
+
+def _xv_auto_wanted(data: dict) -> bool:
+    return bool((data or {}).get("auto_media")) and os.environ.get("SCRIPTCRAFT_AUTO_MEDIA", "1").strip() != "0"
+
+
+def _xv_models_after_job(proj, client, status=None, cancel=None) -> None:
+    """The 3D figures and models the built scenes still miss (a named person, a thing a 2D scene shows) are
+    made in the build's own job. Never fails the job."""
+    try:
+        import explainer_scenes3d as _s3d
+        if client is None or not proj.data.get("current"):
+            return
+        need = list(_s3d.people_missing(proj) or []) + list(_s3d.things_missing(proj) or [])
+        if not need:
+            return
+        _xv_log(f"🚀 Making the {len(need)} 3D model(s) the scenes still miss, with the build: {', '.join(map(str, need))[:200]}")
+        res = _s3d.make_models(proj, client, cancel, status or (lambda *a, **k: None), _xv_log)
+        _xv_log(f"🧊 {res.get('message') or '3D models made.'}")
+    except Exception as e:  # noqa: BLE001 - the stand-ins stay; the Look row's button makes them
+        _xv_log(f"⚠️ 3D models not made with the build ({str(e)[:200]}). Use the Make button in Scenes → Look.", "warning")
+
+
+def _xv_auto_media_after_job(proj, client=None, status=None, cancel=None, wanted: bool = False) -> None:
+    """Last line of a build job (create, extend, a new take): the models now, the rest when the job has ended."""
+    if not wanted:
+        return
+    _xv_models_after_job(proj, client, status, cancel)
+    old = _XV_AUTO.get(proj.id)
+    if old is not None and old.is_alive():
+        return
+    t = threading.Thread(target=_xv_auto_media, args=(proj.id, str(proj.data.get("title") or "")), daemon=True,
+                         name=f"auto-media-{proj.id}")
+    _XV_AUTO[proj.id] = t
+    t.start()
+
+
+def _xv_auto_media(pid: str, title: str, wait: Optional[float] = None, pause: float = 2.0) -> dict:
+    """Start the drawings, the b-roll and the posts through the app's own routes (the same checks and the same
+    jobs as the buttons), then the animation after the drawings. Returns what it started."""
+    started, wait = [], XV_AUTO_WAIT if wait is None else wait
+    try:
+        t0 = time.time()
+        while _xv.job_running(pid) and time.time() - t0 < 600:       # the build's job is ending
+            time.sleep(min(pause, 0.5))
+        p = _xv_project(title, pid)
+        if p is None or not p.data.get("current") or _xv.job_running(pid):
+            return {"started": started}
+        head = {"X-App-Token": APP_AUTH_TOKEN} if APP_AUTH_TOKEN else {}
+        web = app.test_client()
+
+        def post(path, body):
+            try:
+                return web.post(f"/api/explainer/{pid}/{path}", json={"title": title, **body}, headers=head).get_json() or {}
+            except Exception as e:  # noqa: BLE001
+                return {"success": False, "error": str(e)[:160]}
+
+        st = _xv_state(p)
+        td, br = st.get("toon_draw") or {}, st.get("broll") or {}
+        drawing = False
+        if (td.get("missing") or 0) > 0 and not td.get("running"):
+            d = post("toon-draw", {})
+            if d.get("success") and not d.get("nothing"):
+                drawing = True
+                started.append(f"{td.get('pictures') or td.get('missing')} cartoon picture(s)")
+            elif not d.get("success"):
+                _xv_log(f"🚀 The drawings did not start by themselves: {d.get('error') or ''}", "warning")
+        picks = list(br.get("picks") or [])
+        if br.get("on") and picks and not br.get("running"):
+            d = post("broll", {"action": "make", "slides": picks})
+            if d.get("success"):
+                started.append(f"b-roll for {len(picks)} scene(s)")
+            else:
+                _xv_log(f"🚀 The b-roll did not start by itself: {d.get('error') or ''}", "warning")
+        d = post("post-videos", {})
+        if d.get("success") and d.get("started", True):
+            started.append("the pictures and videos of the posts")
+        if started:
+            _xv_log("🚀 Started by themselves with the build: " + "; ".join(started)
+                    + ". The animation follows the drawings. (The same paid runs as the buttons; the switch is under Look.)")
+        # the animation, when the drawings are in
+        t0 = time.time()
+        while _xv.job_running(pid, "draw") and time.time() - t0 < wait:
+            time.sleep(pause)
+        if _xv.job_running(pid, "draw") or _xv.job_running(pid, "anim"):
+            return {"started": started}
+        p = _xv_project(title, pid) or p
+        ta = (_xv_state(p).get("toon_anim") or {})
+        if (ta.get("can") or 0) > 0 and (drawing or (td.get("missing") or 0) == 0):
+            d = post("toon-draw", {"animate": True})
+            if d.get("success") and not d.get("nothing"):
+                started.append(f"the animation of {ta.get('can')} shot(s)")
+                _xv_log(f"🚀 The drawings are in: Grok animates {ta.get('can')} shot(s) (started by itself)")
+            elif not d.get("success"):
+                _xv_log(f"🚀 The animation did not start by itself: {d.get('error') or ''}", "warning")
+    except Exception as e:  # noqa: BLE001 - the buttons still make everything
+        _xv_log(f"🚀 Not everything started by itself ({str(e)[:200]}): use the buttons.", "warning")
+    return {"started": started}
 
 
 def _xv_3d_after_job(proj, client, status=None, cancel=None, notes: str = "") -> None:
@@ -15471,6 +15584,16 @@ def _xv_demo_state(p) -> dict:
             "chrome": bool(_xd.find_browser()), "places": list(_XV_DEMO_PLACES)}
 
 
+def _xv_known_pages(p) -> list:
+    """The posts on X whose address the video already holds, for a demo plan (never an error)."""
+    try:
+        import explainer_postshots as _xps
+        return _xps.known_pages(p)
+    except Exception as e:  # noqa: BLE001 - the plan is still made, from the notes alone
+        logger.warning("🤖 Demo plan: the video's posts were not listed (%s)", str(e)[:120])
+        return []
+
+
 @app.route("/api/explainer/<pid>/demo", methods=["POST"])
 def explainer_demo(pid):
     """The Demo tab: plan the browser steps with Claude, record them in the demo
@@ -15512,7 +15635,8 @@ def explainer_demo(pid):
             plan = _xd.plan_steps(client, title=p.data.get("title") or p.dir.name, slides=rows,
                                   notes=(data.get("notes") or "").strip()[:4000],
                                   start_url=(data.get("start_url") or "").strip(),
-                                  known_pages=known_pages)
+                                  known_pages=known_pages,
+                                  pages=_xv_known_pages(p))
             plan["notes"] = (data.get("notes") or "").strip()[:4000]
             _xd.save_plan(p.dir, plan)
             logger.info("🤖 Demo plan: %d steps over %d slides ($%.3f)", len(plan["steps"]), len(slides),
@@ -18173,10 +18297,13 @@ def explainer_extend(pid):
         return jsonify({"success": False, "needs_key": True,
                         "error": "Add your Anthropic API key in 🔑 API Keys first."}), 400
 
+    auto_media = _xv_auto_wanted(data)
+
     def job(proj, cancel, status):
         res = _xv.extend(proj, client, cancel, status, _xv_log)
         _xv_subscribe_after_job(proj, status, cancel)
         _xv_3d_after_job(proj, client, status, cancel)
+        _xv_auto_media_after_job(proj, client, status, cancel, wanted=auto_media)      # 🚀 the rest of the video's own
         return res
 
     if not _xv.start_job(p, "extend", job, _xv_log):
@@ -18209,11 +18336,13 @@ def explainer_regenerate(pid):
     if client is None:
         return jsonify({"success": False, "needs_key": True,
                         "error": "Add your Anthropic API key in 🔑 API Keys first."}), 400
+    auto_media = _xv_auto_wanted(data)
 
     def job(proj, cancel, status):
         res = _xv.regenerate_test(proj, client, cancel, status, _xv_log, start=start, minutes=minutes, notes=notes)
         _xv_subscribe_after_job(proj, status, cancel)
         _xv_3d_after_job(proj, client, status, cancel)
+        _xv_auto_media_after_job(proj, client, status, cancel, wanted=auto_media)
         return res
 
     if not _xv.start_job(p, "rebuild", job, _xv_log):

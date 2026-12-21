@@ -971,31 +971,54 @@ For each slide below, in order, write the browser steps that SHOW what its narra
 
 start_url: where the demo starts (the producer's start page when given). allowed_sites: the destination domains the demo needs, sign-in domains included, without "https://". Never list a search engine here unless the producer started the demo on one.
 
-FIND THE REAL PAGE, THEN SHOW THAT PAGE. KNOWN PAGES in the message are addresses already given (the start page, the producer's notes, a slide's production note, or a page already saved for that slide). When a slide's page is already there, open that address ("Open https://..."). When a slide's page is not already in KNOWN PAGES, use its FOUND PAGES: those are real destination pages looked up on the web for this plan (the exact post, paper, product or article). Open that address. You may also follow the start page's own links when they reach the right page.
+FIND THE REAL PAGE, THEN SHOW THAT PAGE. KNOWN PAGES in the message are addresses already given (the start page, the producer's notes, a slide's production note, a page already saved for that slide, or PAGES WHOSE ADDRESS IS KNOWN: posts on X this video already links). When a slide's page is already there, open that address ("Open https://..."). When a slide's narration is about one of those posts (match the person and the post's words), its first step is "Open <that address>" and the next step highlights the words the narration quotes; add the address's domain to allowed_sites. Never name such a slide in `missing`, and never ask for a post's address that is in that list. When a slide's page is not already in KNOWN PAGES, use its FOUND PAGES: those are real destination pages looked up on the web for this plan (the exact post, paper, product or article). Open that address. You may also follow the start page's own links when they reach the right page.
 
 Never record a raw search-results page. Do not write a step that opens Google, Bing, DuckDuckGo, Yahoo, Brave, or any other search engine's results, and do not write a step that clicks, scrolls or reads a page of search results. Viewers must see the source page itself. A results page is different every day and is not the source. When a slide still has no real destination page, write NO steps for that slide and name it in `missing`: slide = its id, need = the page you would need (its site and title, in a few words), so the producer can give its address. `missing` is an empty list when every slide has its page.
 
 Text the agent types is shown on camera: write short, realistic demo text into the steps, and never personal data the producer did not give."""
 
 
+def pages_block(pages: list) -> str:
+    """The addresses the app already holds (the posts on X of the script), as a block of the plan request."""
+    rows = []
+    for g in pages or []:
+        url = str(g.get("url") or "").strip()
+        if not url.startswith("https://"):
+            continue
+        said = {"reply": "the post that was answered", "quote": "the post that was quoted"}.get(g.get("how"), "")
+        rows.append(f'- {url} | {g.get("who") or "a post"}' + (f' ({said})' if said else "")
+                    + (f' | the post reads: "{g["text"]}"' if g.get("text") else "")
+                    + (f' | the narration near it: "{g["note"]}"' if g.get("note") else ""))
+    if not rows:
+        return ""
+    return ("PAGES WHOSE ADDRESS IS KNOWN (posts on X that this video links; each is the post's own page):\n"
+            + "\n".join(rows) + "\n")
+
+
 def plan_steps(client, *, title: str, slides: list, notes: str = "", start_url: str = "",
-               known_pages: Optional[list] = None) -> dict:
+               known_pages: Optional[list] = None, pages: Optional[list] = None) -> dict:
     """Ask Claude for the steps. `slides`: [{id, spoken, note}] in order.
 
     `known_pages` are destination pages already on hand (a URL string, or {"url", "slide"|"slides"}).
-    A slide with no page there gets one capped web-search lookup for the real destination page.
-    The lookup is its own call: structured JSON and Anthropic's server-side web search do not mix
-    reliably, so the plan itself stays a schema call with the found pages written into the prompt.
-    A search that fails is skipped; planning continues from the pages already known."""
+    `pages` are posts on X the video already holds ([{url, who, text, how, note}], see
+    explainer_postshots.known_pages). A slide with no page there gets one capped web-search lookup
+    for the real destination page. The lookup is its own call: structured JSON and Anthropic's
+    server-side web search do not mix reliably, so the plan itself stays a schema call with the
+    found pages written into the prompt. A search that fails is skipped; planning continues from
+    the pages already known."""
     known = collect_known_pages(known_pages, start_url=start_url, notes=notes, slides=slides)
+    # The posts are known addresses, but they are not pinned to one slide, so they do not skip
+    # the lookup. The search is told not to return them; the plan is told to open them.
+    held = known + [{"url": str(g.get("url") or ""), "slide": ""} for g in pages or [] if isinstance(g, dict)]
     need = [] if is_search_site(start_url) else [s for s in slides if slide_needs_lookup(s, known)]
-    found, usage = _lookup_destinations(client, title=title, slides=need, notes=notes, known=known) if need else ([], {})
+    found, usage = _lookup_destinations(client, title=title, slides=need, notes=notes, known=held) if need else ([], {})
     rows = []
     for s in slides:
         rows.append(f'<slide id="{s["id"]}">\n' + (f'Production note: {s.get("note")}\n' if s.get("note") else "")
                     + f'Narration: {s.get("spoken") or ""}\n</slide>')
     user = (f"VIDEO: {title}\n" + (f"START PAGE: {start_url}\n" if start_url else "")
             + (f"WHAT THE PRODUCER WANTS SHOWN:\n{notes}\n" if notes.strip() else "")
+            + pages_block(pages)
             + _pages_for_prompt(known, found)
             + "\nSLIDES IN THE DEMO:\n" + "\n".join(rows))
     msg = _create(client, dict(model=DEMO_MODEL, max_tokens=16000, system=PLAN_PROMPT,

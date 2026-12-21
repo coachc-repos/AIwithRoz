@@ -77,14 +77,14 @@ _im = Image.new("RGB", (1200, 1000), "#000000"); _ID.Draw(_im).rectangle([0, 0, 
 _f = tmp / "embed.png"; _im.save(_f)
 assert 700 <= ps.card_bottom(_f) <= 706, ps.card_bottom(_f)
 assert ps.MAX_POSTS >= 30, "a weekly script links about 27 posts"
-# 🚀 after a build the drawings, the b-roll and the posts' pictures start by themselves, the animation after the
-# drawings (user, 2026-12-20: "don't wait for me to click"); from the page only, so no server job or test starts a paid run
+# 🚀 with a build the drawings, the b-roll, the posts' pictures, the animation and the 3D models are made by the
+# app itself (user, 2026-12-21); the page only sends the switch (see test_auto_media.py for the server's part)
 tpl = (ROOT / "templates/index.html").read_text()
-for need in ("if (job.kind === 'create') _xvAutoMedia();", "async function _xvAutoMedia()", "async function _xvAutoAnimateMaybe()",
-             "_xvPost(_xvApi('/toon-draw'), { animate: true })", "{ action: 'make', slides: picks }", 'id="xvAutoMediaOn"',
+for need in ("Object.assign({ auto_media: _xvAutoMediaOn(), voiceover: audio,", "_xvPost(_xvApi('/extend'), { auto_media: _xvAutoMediaOn() })",
+             "_xvPost(_xvApi('/regenerate'), { auto_media: _xvAutoMediaOn(), start: start,", 'id="xvAutoMediaOn"',
              "localStorage.getItem('xvAutoMedia') !== '0'"):
     assert need in tpl, need
-assert "_xvAutoMedia" not in (ROOT / "web_gui.py").read_text(), "the server starts nothing by itself"
+assert "_xvAutoMedia()" not in tpl, "the page starts no paid run itself: the server does, once"
 # 📸 the posts are read once a video when the dialog shows it, also when its script asks for the subscribe itself
 # (user, 2026-12-20: "I still don't see the image of the X post showing up next to this quote")
 gui = (ROOT / "web_gui.py").read_text()

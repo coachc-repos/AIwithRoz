@@ -129,6 +129,34 @@ def capture(project, *, cancel=None, status: Callable = lambda *a, **k: None, lo
     return {"posts": len(posts), "made": made, "have": len(store)}
 
 
+def known_pages(project, limit: int = MAX_SHOTS) -> list:
+    """The posts on X this video already has an address for: [{url, who, text, how}]. The script links its
+    posts, and the app has read the post each one answers or quotes. A demo plan is given these, so that it
+    never asks the producer for a post's address the app holds (user, 2026-12-21, with "No steps for s64:
+    Claude needs X (x.com): the yabbanx post ... (post URL)": "this doesn't make sense")."""
+    import explainer_postvideos as xpv
+    script = project.read("script.txt") or ""
+    store = project.data.get(KEY) or {}
+    out, seen = [], set()
+
+    def add(sid, url, rec, note=""):
+        if sid in seen or len(out) >= limit:
+            return
+        seen.add(sid)
+        rec = rec if isinstance(rec, dict) else {}
+        out.append({"url": url, "who": " ".join(x for x in (rec.get("name") or "", "@" + rec["handle"] if rec.get("handle") else "") if x),
+                    "text": " ".join(str(rec.get("text") or "").split())[:220], "how": rec.get("how") or "own",
+                    "note": " ".join(str(note or rec.get("note") or "").split())[:160]})
+
+    for post in xpv.script_posts(script):
+        add(post["id"], post["url"], store.get(post["id"]), xpv.near_words(script, post["pos"], NOTE_WORDS))
+    for sid, rec in store.items():
+        handle = re.sub(r"[^A-Za-z0-9_]", "", str((rec or {}).get("handle") or "")) if isinstance(rec, dict) else ""
+        if handle and str(sid).isdigit():
+            add(str(sid), f"https://x.com/{handle}/status/{sid}", rec)
+    return out
+
+
 def pick(store: dict, said: str, shown: str = "") -> Optional[str]:
     """The post a stand-in shows. `said`: the narration of its scene; `shown`: the words on or beside the stand-in
     (a card's caption, a sheet's title and marked line). First the post the words are about (its own words, its
