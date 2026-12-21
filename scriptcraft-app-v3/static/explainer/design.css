@@ -800,3 +800,9 @@ html.surf-glass .style-board .cut.note.gold .kicker, html.surf-glass .style-boar
 html.surf-grunge .style-board .cut .kicker { color: #f3f1ea !important; opacity: 1 !important; }
 html.surf-redplate .style-board .cut.note.gold .kicker { color: #ffffff; opacity: 1; }
 html.surf-film .style-board .cut.note.gold { background: #f0f0f0; color: #141414; }
+/* An EMPTY card is a backdrop: the slide's words lie over it as its neighbours, in the surface's light type. It
+   stays a dark ruled panel in the looks whose cards are white paper (user, 2026-12-20, of white words on a white
+   sheet: "make sure this style has the typography show up clearly"). */
+html.surf-slate .card:empty, html.surf-paper .card:empty, html.surf-grunge .card:empty { background: rgba(0, 0, 0, 0.34); color: var(--text); border: 0; border-top: 2px solid var(--line);
+    border-bottom: 2px solid var(--line); border-radius: 0; box-shadow: none; transform: none; }
+html.surf-paper .card:empty::before { display: none; }
