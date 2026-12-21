@@ -193,3 +193,13 @@ assert "(His whole answer is a bullseye: he says that post is exactly right.)" i
 assert "SAY WHO DID WHAT: @dylan wrote that post, not Elon. Elon replied to it." in _sheet
 assert "SAY WHO DID WHAT: @sam wrote that post, not Elon. Elon shared it with his own words (a quote post)." in _sheet
 print("OK weekly: who wrote a post, what Elon did with it, his stance")
+
+# The script never talks about the search (the creator, 2026-12-21, of "Not found in our search" on a card)
+assert "NEVER TALK ABOUT THE SEARCH" in ew.WEEKLY_RULES and "ask for NO card, placeholder or note for it" in ew.WEEKLY_RULES
+_s2 = ew.posts_sheet({"start": "2026-12-13", "end": "2026-12-20", "seen": 1, "posts": [
+    {"text": "There are also usage bugs that are being fixed", "url": "https://x.com/elonmusk/status/31", "date": "2026-12-19", "about_ai": True,
+     "topic": "Grok Bot", "kind": "reply", "to_handle": "SystemsArthur", "to_text": "", "to_url": "https://x.com/SystemsArthur/status/30"}]})
+assert "never tell the viewer it could not be read" in _s2 and "SAY WHO DID WHAT: @SystemsArthur wrote that post, not Elon. Elon replied to it." in _s2
+import explainer_video as _xv
+assert "NEVER SHOW HOW THE VIDEO WAS MADE" in _xv.SYSTEM_PROMPT
+print("OK weekly: nothing about the search is said or shown")
