@@ -789,3 +789,14 @@ html.surf-mint .style-board .cut.note.gold { background: #20c997; }
 html.surf-mint .style-board .cut .h3, html.surf-mint .style-board .cut .huge { color: var(--text); }
 html.surf-mint section.slide.style-board > .chalk, html.surf-mint section.slide.style-board > .chalk-ring { color: var(--text); }
 html.surf-mint section.slide.style-board > svg.chalk-ink path, html.surf-mint .chalk-ring svg.chalk-ink path { stroke: var(--text); }
+/* On a surface the key words are marked by the look itself (a colour, a plate, a marker block): the app's own
+   hand-drawn strokes are measured for the navy type and would cross these letters. */
+html.surf #emphasis-ink { display: none; }
+/* The accent note of a cut-out board keeps its own ground and readable words in every look. */
+html.surf-noir .style-board .cut.note.gold { background: var(--gold); color: #0a0a0a; }
+html.surf-noir .style-board .cut.note.gold .kicker { background: #0a0a0a; color: var(--gold); opacity: 1; }
+html.surf-glass .style-board .cut.note.gold { background: rgba(255, 107, 0, 0.22); border-color: var(--gold); color: var(--text); }
+html.surf-glass .style-board .cut.note.gold .kicker, html.surf-glass .style-board .cut.note.gold .h3 { color: var(--text); opacity: 1; }
+html.surf-grunge .style-board .cut .kicker { color: #f3f1ea !important; opacity: 1 !important; }
+html.surf-redplate .style-board .cut.note.gold .kicker { color: #ffffff; opacity: 1; }
+html.surf-film .style-board .cut.note.gold { background: #f0f0f0; color: #141414; }
