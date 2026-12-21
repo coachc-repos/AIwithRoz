@@ -82,3 +82,10 @@ assert 'background:#' in out and "#3b2f2a; color" not in out and "color:#f5b83d"
 assert not xv.is_brown(xv._HEX_RE.search(out).group(0))
 assert "post_beside_demo(out, self.data)" in (ROOT / "explainer_video.py").read_text(encoding="utf-8")
 print("OK no brown on a slide; the post keeps its pane beside a recorded demo")
+
+# 5. beside a post a card quotes a whole sentence or says the point, never half of each (the user, 2026-12-21)
+src = (ROOT / "explainer_video.py").read_text(encoding="utf-8")
+for need in ("WORDS BESIDE A POST: QUOTE IT WHOLE OR SAY ITS POINT", "Never a fragment (two or three words of a longer sentence)",
+             'Never label a card "Summary"', "At most one quote card beside a post"):
+    assert need in src, need
+print("OK the scene writer's rule for words beside a post")
