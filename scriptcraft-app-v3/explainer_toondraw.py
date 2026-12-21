@@ -131,7 +131,8 @@ def check_picture(client, jpeg: bytes, shot: dict, cast: list, *, clip: bool = F
              "style), every mouth stays closed, and nothing melts or morphs.\n" if clip else "")
     got = _ask_json(client, _small_jpeg(jpeg, 1568), (
         "You check one drawing of a hand-drawn cartoon explainer before it is used. " + extra
-        + "THE BRIEF the illustrator got: " + (brief_of(shot) + (" " + POST_CARDS if about_posts(shot) else ""))[:1200]
+        + "THE BRIEF the illustrator got: " + (brief_of(shot) + (" " + POST_CARDS if about_posts(shot) else "")
+                                               + (" " + CAR_DOORS if _ANY_CAR_RE.search(brief_of(shot)) else ""))[:1400]
         + "\nTHE CAST in it: " + people + "\nTHE RULES:\n" + CHECK_RULES
         + "Reply with JSON only: {\"score\": 0 to 10 (10 = right; 6 or less = a viewer would notice something wrong), "
         "\"why\": the one or two worst faults in at most 25 words (\"\" when fine), \"fix\": one plain sentence the "
@@ -234,10 +235,48 @@ def _as_posts(text: str) -> str:
     return re.sub(r"\bpost cards? post cards?\b", "post cards", _PAPER_RE.sub("post card", text))
 
 
+# 🚪 A car's doors stay closed (the user, 2026-12-21, after drawing one scene again and again: "it can't get the
+# robotaxi's right with the doors - can we just keep the doors closed and have the car drive away?"). An open door of a
+# Cybercab (they lift up) is what the picture model gets wrong, and a door that opens or closes is what the clip model
+# gets wrong. So no drawing shows an open door and no clip moves one: what a brief says about doors and about getting
+# in or out is taken out before the illustrator sees it, the rule is said in the prompt, and a car that does
+# something drives away.
+_ANY_CAR_RE = re.compile(r"\b(?:cars?|sedans?|suvs?|crossovers?|minivans?|vehicles?|taxis?|robotaxis?|cyber\s?cabs?|cyber\s?trucks?|"
+                         r"teslas?|model\s?[y3sx]|waymos?)\b", re.I)
+_DOOR_OPEN_RE = re.compile(
+    r"(?:['’]s)?,?\s*(?:and\s+|with\s+)?(?:(?:its|their|his|her|the|both|one|two|all)\s+)*(?:butterfly\s+|gull-?wing\s+|scissor\s+|side\s+|rear\s+|front\s+)?"
+    r"doors?\s+(?:(?:are|is|stand|stands|swing|swings|lift|lifts|flung|held|wide|standing)\s+)*(?:open(?:ed|s|ing)?|up|raised|lifted|ajar)\b"
+    r"(?:\s+(?:wide|upward|upwards|up))?", re.I)
+_DOOR_MOVE_RE = re.compile(
+    r"(?:['’]s)?,?\s*(?:and\s+)?(?:(?:its|their|the|a|one|both)\s+)*(?:butterfly\s+|gull-?wing\s+)?doors?\s+"
+    r"(?:(?:slowly|gently|softly|then)\s+)*(?:close[sd]?|closing|shuts?|shutting|opens?|opening|lifts?|lifting|swings?(?:\s+(?:open|shut|up|down))?|slides?(?:\s+(?:open|shut))?)\b"
+    r"(?:\s+(?:behind|after)\s+(?:them|him|her|it))?", re.I)
+_BOARD_RE = re.compile(
+    r"\b(?:steps?|stepping|climbs?|climbing|gets?|getting|hops?|hopping|slides?|sliding|ducks?|ducking)\s+(?:in|into|inside|out of|out from)\b", re.I)
+CAR_DOORS = ("Every car has all its doors closed. No car door is open, lifted, opening or closing, and nobody is getting "
+             "into or out of a car: a rider is already seated inside behind the closed window, or stands on the sidewalk. ")
+ORDINARY_CARS = ("The ordinary cars in this picture (a family sedan, a minivan, a private car) are plain everyday cars: a "
+                 "boxy four-door body in a dull colour (grey, white, dark blue), normal door handles, side mirrors and "
+                 "a normal round steering wheel. They are not a Cybercab, not a futuristic coupe and not gold. ")
+_ORDINARY_RE = re.compile(r"\b(?:family\s+(?:sedan|car)s?|minivans?|private\s+(?:family\s+)?(?:car|sedan)s?|ordinary\s+(?:car|sedan)s?|parked\s+(?:car|sedan)s?)\b", re.I)
+
+
+def doors_closed(text: str) -> str:
+    """A brief or an action with what it says about a car's doors, and about getting in or out, taken out."""
+    text = str(text or "")
+    if not _ANY_CAR_RE.search(text):
+        return text
+    text = _DOOR_OPEN_RE.sub("", text)
+    text = _DOOR_MOVE_RE.sub("", text)
+    text = _BOARD_RE.sub("stand beside", text)
+    text = re.sub(r"\s+([,.;])", r"\1", re.sub(r"\s{2,}", " ", text))
+    return re.sub(r"([,;])\s*(?=[.;])", "", text).strip(" ,")
+
+
 def brief_of(shot: dict) -> str:
     """The drawing's brief as the illustrator gets it: the writer's, with the papers as post cards where the
-    narration is about posts."""
-    text = " ".join(str(shot.get("draw") or "").split())
+    narration is about posts, and with no open car door (doors_closed)."""
+    text = doors_closed(" ".join(str(shot.get("draw") or "").split()))
     return _as_posts(text) if about_posts(shot) else text
 
 
@@ -339,6 +378,10 @@ def shot_prompt(shot: dict, cast: list, has_sheet: bool, has_place: bool = False
         things += TESLA_SCREEN
     if about_posts(shot):       # 🐦 the papers of this picture are posts on X
         things += POST_CARDS
+    if _ANY_CAR_RE.search(text):        # 🚪 no open car door, in any picture with a car
+        things += CAR_DOORS
+    if _ORDINARY_RE.search(text):       # (an everyday car is not drawn as the story's robotaxi)
+        things += ORDINARY_CARS
     try:        # 🚗 a real product the brief names is drawn as the real one (explainer_models3d.REAL_THINGS)
         import explainer_models3d as _m3d
         for name, look in _m3d.real_things(text)[:2]:
@@ -693,6 +736,14 @@ def act_prompt(shot: dict) -> str:
     act = re.sub(r",?\s*(?:and\s+)?(?:her|his|their|the)\s+mouth\s+(?:moves|opens(?:\s+and\s+closes)?)\b", "", act, flags=re.I)
     act = re.sub(r"\b(talks|speaks|says something|is talking|is speaking)\b", "looks up", act, flags=re.I).strip(" ,")
     brief = brief_of(shot).rstrip(".")
+    # 🚪 a car in the clip keeps its doors closed, and a car that does something drives away
+    car = bool(_ANY_CAR_RE.search(act + " " + brief))
+    if car:
+        said_doors = bool(_DOOR_OPEN_RE.search(act) or _DOOR_MOVE_RE.search(act) or _BOARD_RE.search(act))
+        act = doors_closed(act)
+        if said_doors and not re.search(r"\b(?:pulls? away|drives?|rolls?|glides?)\b", act, re.I):
+            act = (act + ("; " if act else "") + "the nearest car pulls away from the curb and drives off down the street").strip(" ;,")
+        act = act[:1].upper() + act[1:]
     if about_posts(shot):       # 🐦 the slips that fall are post cards, and they keep falling and piling up
         act = _as_posts(act)
         act = act[:1].upper() + act[1:]
@@ -700,6 +751,9 @@ def act_prompt(shot: dict) -> str:
             act = (act + ", and post cards flutter down and pile up").strip(" ,")
     kind = shot.get("shot") if shot.get("shot") in _ACT_DEFAULT else "wide"
     text = (act + "." if act else _ACT_DEFAULT[kind]) + (f" (The drawing shows: {brief}.)" if brief else "")
+    if car:
+        text += (" Every car door stays closed for the whole clip: no door opens, lifts or closes, and nobody gets into or "
+                 "out of a car. A car that moves drives smoothly along the road, its wheels turning, and keeps its shape.")
     return ANIM.format(act=text, people=ANIM_THINGS if kind == "insert" else ANIM_PEOPLE)
 
 
