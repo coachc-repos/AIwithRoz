@@ -171,3 +171,25 @@ for need in ('id="ideaGenWeekFrom"', "function ideaWeekLatest()", "week_from: _i
              'id="weeklyDaysBtn"', "function weeklyAddDays()", "_weeklyWeekBadge(mainScript)", "'/api/script/weekly-days'"):
     assert need in tpl, need
 print("PASS  Elon weekly update: the Idea Generator lane, the posts he answered read and quoted, the close with no verdict or call back; the week picked in the Idea Generator and carried to the brief and the script, each post said with its day, Add days on a script")
+
+# Who wrote a post, what Elon did with it, and his stance (the creator, 2026-12-21: "add that 'elon replied to or
+# forwarded or commented' on post that you are talking about as they aren't dont by him. It needs to be clear when he
+# agrees with a '100' emoticon, an other emoticons who we know his stance")
+for need in ("WHO WROTE IT, AND WHAT ELON DID WITH IT", "Never let a viewer think Elon wrote a post he did not write",
+             "HIS STANCE, as its own short sentence", "a laughing face = he finds it funny (not the same as agreeing)",
+             "He did not say if he agrees.", "never say only \"Elon posted\" for words another account wrote"):
+    assert need in ew.WEEKLY_RULES, need
+assert ew.stance("\U0001F4AF") == "a one hundred: he agrees with that post" and ew.stance("\U0001F3AF").startswith("a bullseye")
+assert "funny" in ew.stance("\U0001F602\U0001F602") and "praises" in ew.stance("\U0001F525")
+assert ew.stance("True") == "he agrees with that post" and ew.stance("Yes!") == "he agrees with that post" and "disagrees" in ew.stance("False")
+assert "did not say whether he agrees" in ew.stance("Interesting") and "did not say whether he agrees" in ew.stance("!!")
+assert ew.stance("Hey genius, we can't both lose money and get zero training data. Hello?") == "" and ew.stance("") == ""
+_sheet = ew.posts_sheet({"start": "2026-12-13", "end": "2026-12-20", "seen": 2, "posts": [
+    {"text": "\U0001F3AF", "url": "https://x.com/elonmusk/status/21", "date": "2026-12-16", "about_ai": True, "topic": "Grok", "kind": "reply",
+     "to_handle": "dylan", "to_text": "Grok is now the top model on the leaderboard.", "to_url": "https://x.com/dylan/status/20"},
+    {"text": "This is the way", "url": "https://x.com/elonmusk/status/23", "date": "2026-12-17", "about_ai": True, "topic": "Grok", "kind": "quote",
+     "to_handle": "sam", "to_text": "Compute is the new oil.", "to_url": "https://x.com/sam/status/22"}]})
+assert "(His whole answer is a bullseye: he says that post is exactly right.)" in _sheet, _sheet
+assert "SAY WHO DID WHAT: @dylan wrote that post, not Elon. Elon replied to it." in _sheet
+assert "SAY WHO DID WHAT: @sam wrote that post, not Elon. Elon shared it with his own words (a quote post)." in _sheet
+print("OK weekly: who wrote a post, what Elon did with it, his stance")

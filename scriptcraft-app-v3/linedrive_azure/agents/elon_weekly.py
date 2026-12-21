@@ -157,6 +157,21 @@ WEEKLY_RULES = (
     "most important answered posts of the week: at least one in every chapter that has one. Right before each, "
     "inside [PRODUCTION BEGIN] / [PRODUCTION END], put: [QUOTE / RESOLVE] Author - \"the exact line\" - post on X, "
     "date - link of that post. Never change a quoted word, and never quote a line that is not in THE POSTS sheet.\n"
+    "- WHO WROTE IT, AND WHAT ELON DID WITH IT (the creator, 2026-12-21: \"add that 'elon replied to or forwarded or "
+    "commented' on post that you are talking about as they aren't done by him. It needs to be clear when he agrees "
+    "... that is the whole point of the weekly reports\"). Many posts in this report were written by someone else. "
+    "Never let a viewer think Elon wrote a post he did not write. EVERY time the Host talks about a post by another "
+    "account, the Host says three things in plain words, in this order: (1) who wrote it (\"Dylan Barket wrote: "
+    "...\"); (2) what Elon did with it, with the right verb from THE POSTS sheet: he replied to it, he shared it "
+    "with his own words (a quote post), he reposted it, or he answered with only an emoji; (3) HIS STANCE, as its own "
+    "short sentence: \"Elon agrees.\", \"Elon praises it.\", \"Elon laughed at it.\", \"Elon disagrees: he "
+    "wrote ...\", or, when his answer does not show it, \"He did not say if he agrees.\" Read the stance from "
+    "his answer: a one hundred, a bullseye, a thumbs up, a check mark, \"Yes\", \"True\" or \"Exactly\" = he "
+    "agrees; a fire or applause = he praises it; a laughing face = he finds it funny (not the same as agreeing); a "
+    "thinking face, eyes, \"Interesting\" or \"Concerning\" = he points at it without saying he agrees; \"No\" "
+    "or \"False\" = he disagrees. Where the sheet says what his whole answer means, use that. Never guess a stance "
+    "the answer does not show, and never say only \"Elon posted\" for words another account wrote. The same holds "
+    "on screen: a production note for such a post names the author and says \"Elon replied\" or \"Elon shared\".\n"
     "- EVERY post the script names has its link in a production note: [SRC: link]. The explainer shows the real post "
     "from it and pulls the video the post answers.\n"
     "- THE CLOSE: right after the last chapter the Host says exactly: \"" + CLOSE_LINE + "\" and the script ends "
@@ -206,6 +221,49 @@ def brief_format(start=None, end=None) -> str:
     """The brief's format text for one week (the latest week when no days are given)."""
     a, b = week_range(start, end)
     return BRIEF_FORMAT.replace("{week_line}", week_line(a, b)).replace("{week}", week_words(a, b))
+
+
+# What a short answer of his says about the post he answered (the creator, 2026-12-21: "It needs to be clear when
+# he agrees with a '100' emoticon, an other emoticons who we know his stance on the posts that is the whole point
+# of the weekly reports"). Only an answer that is nothing but the mark (and a few short words) is read this way:
+# a longer answer says its own stance in its words.
+_STANCE_MARKS = (
+    ("\U0001F4AF", "a one hundred: he agrees with that post"),
+    ("\U0001F3AF", "a bullseye: he says that post is exactly right"),
+    ("\U0001F525", "a fire: he praises that post"),
+    ("\U0001F44D", "a thumbs up: he agrees with that post"),
+    ("\U0001F44F", "applause: he praises that post"),
+    ("\u2705", "a check mark: he says that post is right"),
+    ("\U0001F602", "a laughing face: he finds that post funny (say he laughed; do not say he agrees unless his words do)"),
+    ("\U0001F923", "a laughing face: he finds that post funny (say he laughed; do not say he agrees unless his words do)"),
+    ("\U0001F914", "a thinking face: he questions that post (say he did not say whether he agrees)"),
+    ("\U0001F440", "a pair of eyes: he points at that post (say he did not say whether he agrees)"),
+    ("\U0001F62C", "a grimace: that post worries him (say he did not say more)"),
+    ("\u203C", "exclamation marks: a strong reaction (say he did not say whether he agrees)"),
+)
+_STANCE_WORDS = (
+    (r"(?:yes|yeah|yup|yep|true|exactly|correct|right|absolutely|indeed|accurate|agreed|100%)", "he agrees with that post"),
+    (r"(?:no|false|wrong|not true|nope|incorrect)", "he disagrees with that post"),
+    (r"(?:wow|whoa|!+)", "a strong reaction (say he did not say whether he agrees)"),
+    (r"(?:interesting|hmm+|concerning|troubling)", "he takes note of that post (say he did not say whether he agrees)"),
+    (r"(?:cool|nice|great|awesome|congrats|congratulations|impressive|amazing|good|well said)", "he praises that post"),
+)
+
+
+def stance(text: str) -> str:
+    """What a short answer says about the post it answers: "a one hundred: he agrees with that post", ... or ''
+    (an answer with words of its own, or a mark this app does not know)."""
+    raw = " ".join(str(text or "").split())
+    if not raw or len(raw) > 40:
+        return ""
+    for mark, says in _STANCE_MARKS:
+        if mark in raw and len(re.sub(r"[^A-Za-z]", "", raw)) <= 12:
+            return says
+    bare = re.sub(r"[\s.!]+$", "", raw).strip().lower()
+    for words, says in _STANCE_WORDS:
+        if re.fullmatch(words, bare) or re.fullmatch(words, raw.strip().lower()):
+            return says
+    return ""
 
 
 def is_agree(text: str) -> bool:
@@ -375,6 +433,10 @@ def posts_sheet(found: dict) -> str:
                     + (f' - {p["to_url"]}' if p.get("to_url") else ""))
             if is_agree(p["text"]):
                 row += "\n   (His whole answer is a one hundred: he agrees with that post.)"
+            elif stance(p["text"]):
+                row += f"\n   (His whole answer is {stance(p['text'])}.)"
+            row += ("\n   SAY WHO DID WHAT: @" + str(p.get("to_handle") or "another account") + " wrote that post, not Elon. Elon "
+                    + ("replied to it" if p.get("kind") == "reply" else "shared it with his own words (a quote post)") + ".")
         rows.append(row)
     counts = ", ".join(f"{t} ({n})" for t, n in sorted(topics.items(), key=lambda kv: -kv[1]))
     return ("THE POSTS (read from X just now for this script; the only posts and the only words the script may quote)\n"
@@ -457,7 +519,8 @@ def add_days_ask(script: str, found: dict) -> tuple:
         "close. For each: the Host says its day (\"On Saturday, December 20, Elon posted: ...\"), his words word "
         "for word, what it refers to and what changes for a normal viewer. When he answered, quoted or gave a "
         "one hundred to another post, the Host first says that post's most significant line word for word and who "
-        "wrote it, with [QUOTE / RESOLVE] Author - \"the exact line\" - post on X, date - link in a production "
+        "wrote it, then what Elon did with it (replied to it, shared it, answered with an emoji) and his stance in "
+        "one short sentence (\"Elon agrees.\" / \"He did not say if he agrees.\"), with [QUOTE / RESOLVE] Author - \"the exact line\" - post on X, date - link in a production "
         "note right before it. Every new post has [SRC: its link] in a production note.\n"
         "4. DATES. Where a post already in the script is named without its day and its day is known from the "
         "script's own notes, add the day. Never say a date that is not in the script or in the sheet.\n"
