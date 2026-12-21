@@ -325,6 +325,10 @@ def tesla_car(shot: dict) -> str:
     text = str(shot.get("draw") or "")
     if not shot.get("tesla") or not _CAR_RE.search(text) or _TESLA_RE.search(text):
         return ""
+    # (an everyday car the brief asks for by name stays one: the user's scene of a family sedan in a parking garage
+    # was drawn as a gold Cybercab six times, 2026-12-21, because this rule made "the car" the story's Tesla)
+    if _ORDINARY_RE.search(text):
+        return ""
     import explainer_models3d as _m3d
     named = _m3d.real_things(str(shot.get("said") or ""))
     name, look = named[0] if named and "robot" not in named[0][0].lower() and "Starship" not in named[0][0] else ("Tesla Model Y", dict((n, l) for _, n, l in _m3d.REAL_THINGS)["Tesla Model Y"])
@@ -364,6 +368,8 @@ def shot_prompt(shot: dict, cast: list, has_sheet: bool, has_place: bool = False
     elif has_sheet:
         who = ("Use the reference picture only for its drawing style. None of its characters are in this picture"
                + ("" if kind == "insert" else "; any person here is a new simple character in the same style") + ". ")
+    if not people and kind == "insert" and not re.search(r"\b(?:hand|hands|finger|person|people|man|woman|child|rider|driver|crowd)\b", text, re.I):
+        who += "There are no people in this picture at all: nobody stands in it and nobody sits in any car. "
     place = ""
     if staging and kind != "insert":
         place = "The place, the same in every shot of it: " + " ".join(staging.split()).rstrip(".") + ". "

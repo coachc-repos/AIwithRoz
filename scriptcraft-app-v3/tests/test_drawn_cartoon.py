@@ -303,3 +303,8 @@ assert td.ORDINARY_CARS in td.shot_prompt(_ins, [], False) and "not a Cybercab" 
 import explainer_toons as _tn
 assert "A CAR KEEPS ITS DOORS CLOSED" in (ROOT / "explainer_toons.py").read_text(encoding="utf-8")
 print("ok    a car's doors stay closed in drawings and clips; an everyday car is not drawn as the robotaxi")
+# (an everyday car the brief names stays one in a Tesla video, and an insert with no cast has no people)
+_ins2 = dict(_ins, tesla=True, said="Families who buy cars lose money on a Cybercab")
+assert td.tesla_car(_ins2) == "" and "There are no people in this picture at all" in td.shot_prompt(_ins2, [], True)
+assert td.tesla_car({"shot": "wide", "tesla": True, "said": "the Cybercab", "draw": "A white electric car waits at the curb."}) != ""
+print("ok    a family sedan in a Tesla video is not the story's Tesla")
