@@ -281,6 +281,7 @@ _BQ_RE = re.compile(r"<blockquote\b[^>]*>(.*?)</blockquote>", re.S)
 _SPOT_RE = re.compile(r'<div class="(photo-spot\b[^"]*)"([^>]*)>')
 QUOTE_MATCH = 0.6           # share of a quote's own words that are in the post, for the post to be its source
 QUOTE_W = 880               # the post's picture beside a quote
+QUOTE_TALL = 780 / 884      # a post taller than the pane's own shape is "tall": shown from its top, at full width
 
 
 def quote_post(store: dict, quote: str) -> Optional[str]:
@@ -311,9 +312,14 @@ def _quote_post(body: str, project, store: dict) -> str:
     full = max(1, int(rec.get("h") or 1))
     w, h = _size(project, got, QUOTE_W)
     h = max(2, round(h * min(full, card_bottom(Path(project.dir) / rec["file"])) / full))
-    fill = (f'<div class="post-fill"><img alt="" width="{w}" height="{h}" src="{uri(project, got, QUOTE_W, trim=True)}"></div>')
+    # A long post (pictures, a quoted post under it) shown whole is too small to read (user, 2026-12-21: "the post
+    # on the left is too long so you can't see the actual post -- it can be taller you just need to zoom into the
+    # top half and make the image larger"): it fills the pane's width, the pane is the frame's height, and what
+    # does not fit is cut off at the bottom.
+    tall = h > w * QUOTE_TALL
+    fill = (f'<div class="post-fill{" tall" if tall else ""}"><img alt="" width="{w}" height="{h}" src="{uri(project, got, QUOTE_W, trim=True)}"></div>')
     body = _SPOT_RE.sub(lambda k: f'<div class="{k.group(1)} has-post" data-post="{got}"{k.group(2)}>{fill}', body, count=1)
-    return re.sub(r'class="quote-split\b', 'class="quote-split has-post', body, count=1)
+    return re.sub(r'class="quote-split\b', 'class="quote-split has-post' + (" tall-post" if tall else ""), body, count=1)
 
 
 _DEMO_KIND_RE = re.compile(r'\sdata-demo="[^"]*"')

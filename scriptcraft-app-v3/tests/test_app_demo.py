@@ -264,7 +264,8 @@ def check_controls() -> None:
         assert set(store) == {"s01", "s02"} and store["s01"]["notes"] == ["Open the Homeschool bot and ask for the kids' status."]
         st = c.get(f"/api/explainer/{p.id}", query_string={"title": title}).get_json()
         assert st["app_demos"]["s01"] == {"idea": "The bot is asked, take 1.", "on": True, "made": st["app_demos"]["s01"]["made"],
-                                          "cost": st["app_demos"]["s01"]["cost"], "notes": store["s01"]["notes"], "app": "Grok", "steps": 3}, st["app_demos"]["s01"]
+                                          "cost": st["app_demos"]["s01"]["cost"], "notes": store["s01"]["notes"], "app": "Grok", "steps": 3,
+                                          "place": "", "window": st["app_demos"]["s01"]["window"]}, st["app_demos"]["s01"]
         assert "spec" not in json.dumps(st["app_demos"]) and st["app_demo_tag"] is False
         preview = c.get(f"/api/explainer/{p.id}/preview", query_string={"title": title}).get_data(as_text=True)
         assert "window.__APPDEMOS = " in preview and '"sims": [{"id": "s01"' in preview
@@ -299,7 +300,9 @@ def check_controls() -> None:
         web_gui._get_run_output_dir, web_gui._get_anthropic_client, xv.claude_call, xv._context_blocks = keep
     for app in APPS:
         html = (ROOT / app / "templates" / "index.html").read_text(encoding="utf-8")
-        for needle in ("['sim', 'Simulated demo'", "xvSimMake([id], '', false)", "function _xvSimLine(m, running)",
+        # (2026-12-21: a simulated demo is picked in the scene's Demo menu, not in Scene type)
+        assert "['sim', 'Simulated demo'" not in html, app
+        for needle in ("['sim', 'Simulated' + (sm ? '' : ' (Claude writes it)')]", "function _xvDemoCell(m, running)", "xvSimMake([id], '', false)", "function _xvSimLine(m, running)",
                        "🖥️ Simulate it (no recording)", "function xvDemoSimulate()", "s.app_demos, s.app_demo_tag,",
                        "Show a small “Simulated” tag on simulated demos", "Nothing is opened, signed in to or recorded."):
             assert needle in html, (app, needle)

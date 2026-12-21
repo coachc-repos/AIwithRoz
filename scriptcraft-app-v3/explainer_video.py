@@ -973,6 +973,59 @@ def arrangement(data: dict, compiled: dict, extra_clips: Optional[list] = None) 
     return out
 
 
+_STYLE_ATTR_RE = re.compile(r'(\sstyle=")([^"]*)(")')
+_HEX_RE = re.compile(r"#([0-9a-fA-F]{6}|[0-9a-fA-F]{3})\b")
+
+
+def is_brown(hex_color: str) -> bool:
+    """A brown, tan, beige or sepia: a warm hue (orange to yellow-orange), neither vivid nor near grey, not light
+    enough to be a cream highlight of gold. Gold and amber (vivid) and the reds are not brown."""
+    import colorsys
+    h = hex_color.lstrip("#")
+    if len(h) == 3:
+        h = "".join(c * 2 for c in h)
+    r, g, b = (int(h[i:i + 2], 16) / 255 for i in (0, 2, 4))
+    hue, light, sat = colorsys.rgb_to_hls(r, g, b)
+    return 12 / 360 <= hue <= 50 / 360 and 0.12 <= sat <= 0.62 and 0.08 <= light <= 0.82
+
+
+def no_brown(html: str) -> str:
+    """No brown on a slide (the user, 2026-12-20: "STOP USING BROWN color palettes"; 2026-12-21, a logo tile
+    written with a brown background). A brown written into an element's style becomes the grey of the same
+    lightness. Stylesheets and pictures are not touched."""
+    def grey(m):
+        if not is_brown(m.group(0)):
+            return m.group(0)
+        h = m.group(1)
+        if len(h) == 3:
+            h = "".join(c * 2 for c in h)
+        r, g, b = (int(h[i:i + 2], 16) for i in (0, 2, 4))
+        v = int(round(0.299 * r + 0.587 * g + 0.114 * b))
+        return "#%02x%02x%02x" % (max(0, v - 2), v, min(255, v + 6))          # (a cool grey, never warm)
+    return _STYLE_ATTR_RE.sub(lambda m: m.group(1) + _HEX_RE.sub(grey, m.group(2)) + m.group(3), html or "")
+
+
+def post_beside_demo(compiled: dict, data: dict) -> list:
+    """📌 A post with a recorded demo beside it (user, 2026-12-21: "that scene will have the post image on the left
+    and either a simulated demo or real demo or large quote text on the right"). A quote slide that shows its post
+    in the left pane, with a clip filling the right half: the slide is not shrunk into a small box. It stays full
+    size, so the post keeps its pane on the left, and the clip lies over the quote's half. A slide spot the user
+    chose is kept.
+    Returns the slide ids changed."""
+    spots = compiled.get("spots") or {}
+    chosen, changed = slide_spots_of(data), []
+    for c in load_youtube(data)["clips"]:
+        sid = c.get("slide") or ""
+        if not sid or c.get("status") != "ready" or clip_place(c) != "right-half" or sid in chosen or sid in (spots.get("cinema") or {}):
+            continue
+        sec = re.search(r'<section\b[^>]*\bid="' + re.escape(sid) + r'"[^>]*>.*?</section>', compiled.get("html") or "", re.S)
+        if not sec or "quote-split has-post" not in sec.group(0):
+            continue
+        spots.setdefault("slides", {})[sid] = "full"       # (the clip lies over the quote's half; the post keeps its pane)
+        changed.append(sid)
+    return changed
+
+
 def set_slide_spot(project: "Project", slide_id: str, spot: str) -> None:
     """Where the slide itself goes: a spot, or "" for Auto (beside the other parts)."""
     if spot and (spot not in SPOT_BOXES or spot in SCREEN_SPOTS):
@@ -12896,7 +12949,7 @@ class Project:
                           inserts_of(self.data), spot_key, subscribe_out(self),
                           self.data.get("credibility") or {}, chan_books, glass_on(self.data), surface_key(self.data),
                           sorted(slide_surfaces_of(self.data).items()), hud_label_on(self.data),
-                          __import__("explainer_broll").cache_key(self.data), __import__("explainer_postshots").stamp(self), "no-chapter-labels-2", "sub-live-1", "product-logos-1", "scene-box-1", "toon-sides-1", "toon-talk-1", "edit-board-1", "toon-insert-1", "tweet-inset-1", _fxsound.on(self.data)],
+                          __import__("explainer_broll").cache_key(self.data), __import__("explainer_postshots").stamp(self), "no-chapter-labels-2", "sub-live-1", "product-logos-1", "post-tall-1", "post-beside-2", "no-brown-1", "scene-box-1", "toon-sides-1", "toon-talk-1", "edit-board-1", "toon-insert-1", "tweet-inset-1", _fxsound.on(self.data)],
                          sort_keys=True, default=str)
         with self.lock:
             if self._compiled and self._compiled[0] == key:
@@ -13013,6 +13066,8 @@ class Project:
             import explainer_postshots as _pshots
             out["html"] = _pshots.dress(out["html"], self, out.get("said") or {})
             _pshots.sync_tweet_kinds(out)
+            post_beside_demo(out, self.data)
+            out["html"] = no_brown(out["html"])
         except Exception as e:      # noqa: BLE001 - the drawn stand-in stays
             print(f"post screenshots skipped: {e}", file=sys.stderr)
         scene_surfaces = slide_surfaces_of(self.data)

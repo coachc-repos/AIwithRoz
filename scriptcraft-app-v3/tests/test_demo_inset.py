@@ -80,12 +80,17 @@ def check_quarter_and_corners() -> None:
     tweet, plain = slides
     got = ad.layout(compiled, tweet)
     box = _box(got)
-    assert got.get("inset") is True, got
-    assert ad.within_quarter(box), box
-    assert ad.window_area(box) <= QUARTER and box[2] <= 720 and box[3] <= 420, box
-    # Bottom-right, clear of a post card that starts at the left (the main text).
-    assert box[0] >= 1100 and box[1] >= 500, box
-    assert ad._overlap_area(box, (140, 160, 1000, 420)) == 0, box
+    # 2026-12-21, the user: "that scene will have the post image on the left and either a simulated demo or real
+    # demo or large quote text on the right". With no presenter in the way the demo is the right half, beside the
+    # post (the post's pane is x 56 to 940); the corner inset is kept for a slide whose presenter is in that half.
+    assert got.get("inset") is True and got.get("place") == ad.POST_SPOT, got
+    assert box == (980, 56, 884, 968), box
+    assert ad._overlap_area(box, (56, 150, 884, 780)) == 0, box
+    # The user's own spot wins, on a post and on a plain slide; "full" is the whole window again.
+    assert _box(ad.layout(compiled, tweet, None, "upper-left")) == (56, 56, 544, 306)
+    assert ad.layout(compiled, plain, None, "left-half")["inset"] is True
+    assert tuple(ad.layout(compiled, tweet, None, "full")["window"]) == ad.WINDOW_FULL
+    assert "inset" not in ad.layout(compiled, tweet, None, "full")
     full = ad.layout(compiled, plain)
     assert full.get("inset") is not True and tuple(full["window"]) == ad.WINDOW_FULL, full
 
@@ -101,7 +106,7 @@ def check_quarter_and_corners() -> None:
     parked = {**compiled, "host_windows": [{"t0": 0.0, "t1": 8.0, "layout": "pip-off"}]}
     parked_box = _box(ad.layout(parked, tweet))
     assert ad._overlap_area(parked_box, ad._PRESENTER_BOX["pip-off"]) == 0, parked_box
-    assert parked_box[0] >= 1100, parked_box
+    assert parked_box[0] >= 980, parked_box
     right = {**compiled, "host_windows": [{"t0": 0.0, "t1": 8.0, "layout": "right"}]}
     right_box = _box(ad.layout(right, tweet))
     assert ad._overlap_area(right_box, ad._PRESENTER_BOX["right"]) == 0, right_box
@@ -135,7 +140,7 @@ def check_page_keeps_the_tweet() -> None:
     assert by_id["s01"].get("inset") is True and "inset" not in by_id["s02"], by_id
     s01 = next(m for m in comp["slides"] if m["id"] == "s01")
     window = ad.layout(comp, s01, p)["window"]
-    assert ad.within_quarter(window), window
+    assert tuple(window) == (980, 56, 884, 968), window         # beside the post, in the right half
     css = parts["css"]
     assert "#slides section#s01" not in css, css[-400:]
     assert "#slides section#s02 { opacity: 0 !important; }" in css
@@ -221,11 +226,11 @@ def check_copies_and_search_guard() -> None:
         text = (ROOT / app / "explainer_demo.py").read_text(encoding="utf-8")
         assert "duckduckgo.com" in text and "google.com" in text and "bing.com" in text
         assert "def is_search_site" in text and "def search_step" in text
-        assert "a demo never searches the web" in text
-        assert "a demo never shows search results" in text
+        assert "Never record a raw search-results page" in text       # (the wording since the planner may look a page up)
+        assert "A search-results page is not a demo page" in text
         assert "SEARCH_SITES" in text
     guide = (ROOT / APPS[0] / "explainer_demo.py").read_text(encoding="utf-8")
-    assert "NO WEB SEARCH" in guide and "Never use a search engine" in guide
+    assert "Never record a raw search-results page" in guide
     print("ok    both app copies match, and the search-results guard is unchanged")
 
 

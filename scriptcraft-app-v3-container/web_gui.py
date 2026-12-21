@@ -13504,7 +13504,46 @@ def explainer_footage(pid):
     return jsonify({"success": True, **_xv_state(p)})
 
 
+def _xv_demo_settle(p) -> None:
+    """🖥️ One demo on a slide (a simulated demo and a clip never play together) and a recorded demo beside its
+    post: explainer_appdemo.settle. Writes only when a video has such a slide. Never fails the state."""
+    try:
+        if not p.data.get("current") or not (p.data.get("app_demos") or (p.data.get("youtube") or {}).get("clips")):
+            return
+        import explainer_appdemo as _sim
+        done = _sim.settle(p, p.compile())
+        if any(done.values()):
+            p._compiled = None
+            _xv_log("🖥️ One demo on a slide: "
+                    + "; ".join(x for x in (
+                        f"the recorded clip plays on {', '.join(done['sim_off'])} (the simulated demo is kept, off)" if done["sim_off"] else "",
+                        f"the simulated demo plays on {', '.join(done['clip_off'])} (the older recording is in the clip list)" if done["clip_off"] else "",
+                        f"the recording on {', '.join(done['placed'])} plays in the right half, beside its post" if done["placed"] else "") if x))
+    except Exception as e:  # noqa: BLE001
+        logger.warning("Demo settle skipped: %s", e)
+
+
+def _xv_demo_public(p, comp: dict) -> dict:
+    """For the page: which slides show a post, and where each simulated demo's window is."""
+    out = {"post_slides": [], "windows": {}}
+    try:
+        import explainer_appdemo as _sim
+        store = _sim.demos_of(p.data)
+        for m in comp.get("slides") or []:
+            sid = str(m.get("id"))
+            if m.get("kind") in ("intro", "end", "video", "credibility"):
+                continue
+            if _sim.shows_post(comp, m, p):
+                out["post_slides"].append(sid)
+            if sid in store:
+                out["windows"][sid] = _sim.layout(comp, m, p, _sim.place_of(store[sid]))["window"]
+    except Exception as e:  # noqa: BLE001
+        logger.warning("Demo places not listed: %s", e)
+    return out
+
+
 def _xv_state(p) -> dict:
+    _xv_demo_settle(p)
     d = p.data
     try:   # the narration copy's version: the preview loads it again when it changes (a fix, a clean-up)
         audio_v = int((p.dir / "narration.m4a").stat().st_mtime)
@@ -13545,6 +13584,7 @@ def _xv_state(p) -> dict:
         "app_demos": {k: {"idea": v.get("idea") or "", "on": bool(v.get("on", True)), "made": v.get("made") or 0,
                           "cost": v.get("cost") or 0, "notes": list(v.get("notes") or [])[-3:],
                           "app": ((v.get("spec") or {}).get("app") or {}).get("name") or "",
+                          "place": v.get("place") or "",
                           "steps": len((v.get("spec") or {}).get("steps") or [])}
                       for k, v in (d.get("app_demos") or {}).items()
                       if isinstance(v, dict) and isinstance(v.get("spec"), dict)},
@@ -13679,6 +13719,11 @@ def _xv_state(p) -> dict:
         out["articles"] = _xa.public_articles(p, comp.get("slides") or [])
         out["emphasis"] = _xa.public_emphasis(p, comp.get("slides") or [], comp.get("html") or "",
                                               comp.get("clock") or {})
+        demo_pub = _xv_demo_public(p, comp)
+        out["post_slides"] = demo_pub["post_slides"]          # 📌 the scenes that are a post (Scene type: Post)
+        for sid, box in demo_pub["windows"].items():
+            if sid in out["app_demos"]:
+                out["app_demos"][sid]["window"] = box
         try:
             import explainer_scenes3d as _s3d
             out["scenes3d"] = _s3d.summary(p)
@@ -15068,6 +15113,14 @@ def explainer_youtube(pid):
             if p.data.get("current"):
                 known = {m["id"] for m in p.compile().get("slides") or []}
             _xv.yt_assign(p, (data.get("id") or "").strip(), data.get("slide") or "", known=known)
+            if data.get("slide"):       # 🖥️ one demo on a slide: its simulated demo stops playing (it is kept)
+                try:
+                    import explainer_appdemo as _sim
+                    if (_sim.demos_of(p.data).get(str(data["slide"])) or {}).get("on", False):
+                        _sim.set_on(p, str(data["slide"]), False)
+                        _xv_log(f"🎞️ {data['slide']}: the clip plays, so its simulated demo is off (it is kept)")
+                except Exception as e:  # noqa: BLE001
+                    logger.warning("Simulated demo not turned off: %s", e)
         elif action == "no_clip":
             known = None
             if p.data.get("current"):
@@ -15314,9 +15367,19 @@ def explainer_app_demo(pid):
         return jsonify({"success": False, "error": "Project not found."}), 404
     action = (data.get("action") or "make").strip()
     asked = [str(x).strip() for x in (data.get("slides") or [data.get("slide")]) if str(x or "").strip()]
-    if action in ("on", "off", "remove", "tag"):
+    if action in ("on", "off", "remove", "tag", "place"):
         if _xv.job_running(p.id):
             return jsonify({"success": False, **_xv_state(p), "error": "Wait for the running job to finish."}), 409
+        if action == "place":       # 📐 where the demo's window is: a spot, "full", or "" for Auto
+            try:
+                moved = [sid for sid in asked if _sim.set_place(p, sid, str(data.get("place") or ""))]
+            except ValueError as e:
+                return jsonify({"success": False, "error": str(e)}), 400
+            if not moved:
+                return jsonify({"success": False, "error": "That slide has no simulated demo yet."}), 400
+            p._compiled = None
+            _xv_log(f"📐 Simulated demo {', '.join(moved)} → {data.get('place') or 'Auto'}")
+            return jsonify({"success": True, **_xv_state(p)})
         if action == "tag":
             _sim.set_tag(p, bool(data.get("on")))
             return jsonify({"success": True, **_xv_state(p)})
@@ -15374,7 +15437,15 @@ def explainer_app_demo(pid):
 
 
 def _xv_sim_takes_slide(p, sid: str) -> None:
-    """A slide whose simulated demo plays is not also a free 3D scene or the 3D world's."""
+    """A slide whose simulated demo plays is not also a free 3D scene or the 3D world's, and no clip plays on
+    it (one demo on a slide: the clip comes off the slide and stays in the clip list)."""
+    try:
+        for c in _xv.load_youtube(p.data)["clips"]:
+            if c.get("slide") == sid and c.get("status") == "ready":
+                _xv.yt_assign(p, c["id"], "")
+                _xv_log(f"🖥️ {sid}: the simulated demo plays, so the clip “{c.get('label') or c['id']}” came off the slide (it is in the clip list)")
+    except Exception as e:  # noqa: BLE001
+        logger.warning("Clip not taken off %s: %s", sid, e)
     try:
         import explainer_freescene as _free
         _free.set_on(p, sid, False)
@@ -15557,6 +15628,11 @@ def _xv_demo_build(p, run_dir: Path, place: str = "") -> list:
             # The passages the recorder highlighted, on the clip's own clock: the clip's zoom follows them.
             _xv.yt_set_reads(p, clip["id"], m.get("reads"))
 
+            try:        # 🖥️ one demo on a slide: the new recording plays, the simulated demo is kept, off
+                import explainer_appdemo as _sim
+                _sim.set_on(p, m["slide"], False)
+            except Exception:  # noqa: BLE001
+                pass
             if place in _XV_DEMO_PLACES:
                 _xv.yt_set_place(p, clip["id"], place)
             elif old:

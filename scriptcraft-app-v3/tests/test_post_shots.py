@@ -66,8 +66,10 @@ qs = lambda sid, q: (f'<section id="{sid}" data-kind="slide"><div class="quote-s
 qh = qs("s30", "Thank you to the European Union member countries who <em>voted overwhelmingly</em> to approve Tesla supervised FSD") \
     + qs("s31", "We will build a city on Mars before the decade ends, and nobody believes it")
 qo = ps.dress(qh, proj, {})
-assert 'class="quote-split has-post"' in qo and qo.count("has-post") == 2 and 'class="photo-spot has-post" data-post="11111"' in qo
-assert '<div class="post-fill"><img alt="" width="880" height="953" src="data:image/jpeg;base64,' in qo, qo[:600]
+# (this post is taller than its pane: it is shown at the pane's full width from its top, user 2026-12-21)
+assert 'class="quote-split has-post tall-post"' in qo and qo.count("has-post") == 2 and 'class="photo-spot has-post" data-post="11111"' in qo
+assert '<div class="post-fill tall"><img alt="" width="880" height="953" src="data:image/jpeg;base64,' in qo, qo[:600]
+assert ".photo-spot > .post-fill.tall > img { width: 100%;" in (ROOT / "static/explainer/design.css").read_text()
 assert qo.split('id="s31"')[1].count("post-fill") == 0 and '<div class="photo-spot"></div>' in qo.split('id="s31"')[1]
 assert ps.dress(qo, proj, {}) == qo, "dressed once"
 assert ps.quote_post(st, "Probably approved in the UK by then") == "22222" and ps.quote_post(st, "approved by then") is None
@@ -119,7 +121,7 @@ assert td.TESLA_SCREEN in td.shot_prompt(inside, cast, False) and td.TESLA_SCREE
 # ✏️ chalk: faster, rough and grainy; 3D captions with no frame; glassier corner graphics; request bars on top
 ed = (ROOT / "static/explainer/edit.js").read_text(); rt = (ROOT / "static/explainer/runtime.js").read_text()
 sty = (ROOT / "explainer_styles.py").read_text(); tpl = (ROOT / "templates/index.html").read_text()
-assert "chalk: 0.5," in rt and "'Q' + cx.toFixed(1)" in ed and "Math.sin(f * 13" not in ed and "stroke-width: 12;" in css and "feTurbulence" in ed and "feDisplacementMap" in ed and "chalk-grain-" in ed
+assert "chalk: 0.34," in rt and "'Q' + cx.toFixed(1)" in ed and "Math.sin(f * 13" not in ed and "stroke-width: 12;" in css and "feTurbulence" in ed and "feDisplacementMap" in ed and "chalk-grain-" in ed
 assert "#s3d-labels .s3d-pill { position: absolute; left: 0; top: 0; padding: 4px 8px; background: none; border: 0;" in sty
 assert "background: #f7f3ea; border: 2px solid #d3c9b5" not in sty and "blur(22px) saturate(1.8) brightness(0.74)" in sty
 # 𝕏 a phone about Elon's posts shows the X logo and his name; the AI model's balls are grey

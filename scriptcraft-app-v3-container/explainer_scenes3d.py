@@ -172,7 +172,7 @@ WORLD_FX = {
              "a promise, a system that fails, a flaw found)",
     "flood": "a tide of small glowing cards pours in and covers the ground (a flood of content, AI slop, spam, too much "
              "data, a deluge of copies)",
-    "flow": "streams of light run along the path into the thing (data, money, power, users or talent flowing in)",
+    "flow": "streams of light run along the path into the thing (data, money, power, users or talent flowing in). Its `on` is the real thing that receives it (a building, a machine, a pile of coins, a person), never a sign, a whiteboard or an arrow: nothing flows into words",
     "storm": "the sky goes dark, clouds roll in and lightning flashes (a threat, a risk, a warning, trouble ahead, a fight)",
     "dawn": "the light warms and a sun rises behind the place (hope, a breakthrough, the future, a fresh start)",
     "spotlight": "the place dims and one pool of light falls on the thing (a reveal, the one thing that matters)",

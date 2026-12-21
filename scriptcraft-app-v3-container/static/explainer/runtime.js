@@ -76,7 +76,7 @@
     var MOVES = CFG.moves !== false;
     var TR_IN = 0.85, TR_OUT = 0.5, STG = 0.075;
     var CAM = 1.6;         // camera move
-    var DEF = { slap: 0.5, chalk: 0.5, rise: 0.6, words: 0.5, left: 0.6, right: 0.6, up: 0.6, down: 0.6, pop: 0.55, stamp: 0.35,
+    var DEF = { slap: 0.5, chalk: 0.34, rise: 0.6, words: 0.5, left: 0.6, right: 0.6, up: 0.6, down: 0.6, pop: 0.55, stamp: 0.35,
                 fade: 0.5, wipe: 0.8, 'wipe-up': 0.8, draw: 1.2, count: 1.2, zoom: 0, ring: 0.9, type: 0,
                 press: 0.32, glide: 0.7, shift: 0.8 };
     // A prompt typed into a chat window (data-anim="type", user 2026-11-28): letters
@@ -349,7 +349,10 @@
         bounce: function (p) {
             if (p <= 0) return 0;
             if (p >= 1) return 1;
-            return 1 - Math.exp(-6.2 * p) * Math.cos(10.5 * p) * (1 - p);
+            // (2026-12-21, the user again: "the animations are too smooth through the animation -- they should bounce
+            // a bit with easing": the swing is larger and lasts longer. It runs about a fifth past its place, comes
+            // back a little short, and settles: 1.21 at 29% of the way, 0.96 at 57%, 1.00 from 86%.)
+            return 1 - Math.exp(-4.2 * p) * Math.cos(11 * p) * (1 - p);
         }
     };
     function hash(s) { var h = 2166136261; for (var i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return ((h >>> 0) % 1000) / 1000; }
@@ -2282,13 +2285,16 @@
             case 'shift': { var qs = E.inout(r);
                 tf = qs > 0 ? 'translate(' + (it.move[0] * qs).toFixed(2) + 'px,' + (it.move[1] * qs).toFixed(2) + 'px)' : ''; break; }
             // ✂️ A paper cut-out dropped onto the desk (cut-out boards): it comes down turned and large, and lands.
-            case 'slap': { var ps = 1 - Math.pow(1 - r, 3); o = clamp(r * 5, 0, 1);
-                tf = 'translateY(' + (-(1 - ps) * 90).toFixed(2) + 'px) scale(' + (1 + 0.34 * (1 - ps) - (r > 0.55 && r < 1 ? 0.025 * Math.sin((r - 0.55) / 0.45 * Math.PI) : 0)).toFixed(4)
+            // (it lands with a bounce: it is pressed a little flat and past its place, springs back, and settles)
+            case 'slap': { var ps = pb; o = clamp(r * 5, 0, 1);
+                tf = 'translateY(' + (-(1 - ps) * 90).toFixed(2) + 'px) scale(' + (1 + 0.34 * (1 - ps)).toFixed(4)
                     + ') rotate(' + (-(1 - ps) * 7).toFixed(2) + 'deg)'; break; }
             // ✂️ A chalk note: the lettering is written on from the left, then its arrow is drawn (edit.js).
             case 'chalk': o = t >= it.t ? 1 : 0;
-                if (!e.classList.contains('chalk-ring')) clip = r >= 0.5 ? 'none' : 'inset(-30% ' + ((1 - E.out(r / 0.5)) * 104).toFixed(2) + '% -30% -4%)';
-                if (e.__chalk) e.__chalk(e.classList.contains('chalk-ring') ? r : clamp((r - 0.42) / 0.58, 0, 1), t >= it.t);
+                // (user, 2026-12-21: "the arrows needs to draw faster": the whole mark takes a third of a second, and
+                // the arrow starts while the lettering is still coming on, not after it)
+                if (!e.classList.contains('chalk-ring')) clip = r >= 0.45 ? 'none' : 'inset(-30% ' + ((1 - E.out(r / 0.45)) * 104).toFixed(2) + '% -30% -4%)';
+                if (e.__chalk) e.__chalk(e.classList.contains('chalk-ring') ? r : clamp((r - 0.15) / 0.85, 0, 1), t >= it.t);
                 break;
             case 'wipe': clip = r >= 1 ? 'none' : 'inset(-2% ' + ((1 - p) * 102).toFixed(2) + '% -2% -2%)'; break;
             case 'wipe-up': clip = r >= 1 ? 'none' : 'inset(' + ((1 - p) * 102).toFixed(2) + '% -2% -2% -2%)'; break;
@@ -3251,23 +3257,29 @@
     // cannot know how wide the words come out; so once a scene is on screen and its lettering has a size, each
     // piece is moved back inside a margin (its layout box: an entrance animation does not change it). A caption
     // wider than the frame less its margins is made narrower and wraps.
-    var TOON_PAD_X = 110, TOON_PAD_TOP = 70, TOON_PAD_BOTTOM = 96;
+    var TOON_PAD_X = 160, TOON_PAD_TOP = 70, TOON_PAD_BOTTOM = 96;       // (the slanted, outlined letters reach about 40 px past their box)
+    // (user, 2026-12-21, of a caption whose date was filled in after it was placed: "these lables are still hugging
+    // the right side of the scene too much (fix them permanently)". A caption was measured once; a value put into
+    // it later, or a font that loaded later, made it wider and it ran to the edge again. Now it is measured on
+    // every frame its scene shows and moved again whenever its size has changed, from the place it was given.)
     function toonLetteringFit(sec) {
-        if (sec.__lettered) return;
-        var els = sec.querySelectorAll('.toon-cap, .toon-bubble'), waiting = false;
+        var els = sec.querySelectorAll('.toon-cap, .toon-bubble');
         for (var i = 0; i < els.length; i++) {
             var e = els[i];
-            if (e.__fit) continue;
-            if (!e.offsetWidth) { waiting = true; continue; }       // (its shot is not laid out yet)
-            e.__fit = true;
+            var w0 = e.offsetWidth, h0 = e.offsetHeight;
+            if (!w0) continue;                                      // (its shot is not laid out yet)
+            if (e.__fitW === w0 && e.__fitH === h0) continue;       // (as it was when it was placed)
+            if (e.__x0 == null) { e.__x0 = e.offsetLeft; e.__y0 = e.offsetTop; }
             var maxW = 1920 - 2 * TOON_PAD_X;
-            if (e.offsetWidth > maxW) { e.style.maxWidth = maxW + 'px'; e.style.whiteSpace = 'normal'; }
-            var w = e.offsetWidth, h = e.offsetHeight, x = e.offsetLeft, y = e.offsetTop;
+            if (w0 > maxW) { e.style.maxWidth = maxW + 'px'; e.style.whiteSpace = 'normal'; }
+            var w = e.offsetWidth, h = e.offsetHeight, x = e.__x0, y = e.__y0;
+            if (e.classList.contains('on')) { x -= w / 2; y -= h / 2; }          // (placed by its middle)
             var nx = Math.max(TOON_PAD_X, Math.min(x, 1920 - TOON_PAD_X - w)), ny = Math.max(TOON_PAD_TOP, Math.min(y, 1080 - TOON_PAD_BOTTOM - h));
-            if (Math.abs(nx - x) > 0.5) { e.style.left = nx + 'px'; e.style.right = 'auto'; }
-            if (Math.abs(ny - y) > 0.5) { e.style.top = ny + 'px'; e.style.bottom = 'auto'; }
+            if (e.classList.contains('on')) { nx += w / 2; ny += h / 2; }
+            e.style.left = nx + 'px'; e.style.right = 'auto';
+            e.style.top = ny + 'px'; e.style.bottom = 'auto';
+            e.__fitW = e.offsetWidth; e.__fitH = e.offsetHeight;
         }
-        if (!waiting) sec.__lettered = true;
     }
     function toonShots(t) {
         lastSeekT = t;

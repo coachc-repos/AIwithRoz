@@ -280,6 +280,6 @@ assert "THE STAR of this video is Elon Musk" in _st.real_block(_cast) and "THE S
 
 # the lettering of a drawn shot keeps clear of the frame's edges (user, 2026-12-20: "there should be enough padding on the right")
 _rt = (ROOT / "static/explainer/runtime.js").read_text()
-assert "function toonLetteringFit(sec)" in _rt and "toonLetteringFit(sec);" in _rt and "TOON_PAD_X = 110" in _rt
+assert "function toonLetteringFit(sec)" in _rt and "toonLetteringFit(sec);" in _rt and "TOON_PAD_X = 160" in _rt and "e.__fitW === w0" in _rt
 
 print("PASS  drawn cartoon: a shot list a scene, a Grok drawing a shot with one cast and one place look, the app's lettering; whole video or parts")

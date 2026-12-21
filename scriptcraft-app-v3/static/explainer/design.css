@@ -813,3 +813,21 @@ html.surf-grunge .card:not(:empty) .kicker { color: #0c0a12 !important; }
 html.surf-dotgrid .white, html.surf-mint .white, html.surf-dotgrid .card *, html.surf-mint .card *, html.surf-dotgrid .g-plate *, html.surf-mint .g-plate * { color: var(--text); }
 html.surf-dotgrid .card em, html.surf-dotgrid .card .gold, html.surf-dotgrid .g-plate .gold { color: var(--red); }
 html.surf-mint .card em, html.surf-mint .card .gold, html.surf-mint .g-plate .gold { color: var(--green); }
+
+/* A big-caps quote beside a cut-out speaker, in a look that rules a line down the quote's left side
+   (user, 2026-12-21: "the line is bumping up to the quote in this style"): the words keep clear of the line. */
+html.surf-slate .qs-cutout .quote-split .qs-quote, html.surf-lab .qs-cutout .quote-split .qs-quote,
+html.surf-chalk .qs-cutout .quote-split .qs-quote, html.surf-redplate .qs-cutout .quote-split .qs-quote { padding-left: 44px; }
+
+/* A long post beside its quote: as wide as the pane, from its top, the pane as tall as the frame allows; the
+   rest is cut off at the bottom (user, 2026-12-21: "zoom into the top half and make the image larger"). */
+.quote-split.has-post.tall-post .qs-media { top: 56px; height: 968px; }
+.photo-spot > .post-fill.tall { align-items: flex-start; overflow: hidden; border-radius: 22px; }
+.photo-spot > .post-fill.tall > img { width: 100%; max-width: 100%; max-height: none; height: auto; }
+
+/* The container of a bar (an empty box in the panel colour, under the bar's coloured fill) must show against the
+   board (user, 2026-12-21: "you can't see the container of the bar -- it is darker grey but you can't see it
+   clearly over the background"): a lighter wash and a clear edge, in every look. */
+#slides section [style*="background:var(--panel)"]:empty, #slides section [style*="background: var(--panel)"]:empty {
+  background: rgba(150, 160, 176, 0.20) !important; box-shadow: inset 0 0 0 2px rgba(170, 180, 196, 0.62); }
+.photo-spot > .post-fill.tall > img { transform-origin: 50% 0; }

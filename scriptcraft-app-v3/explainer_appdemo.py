@@ -508,6 +508,101 @@ def set_on(project, sid: str, on: bool) -> bool:
     return True
 
 
+# One demo on a slide, in a spot of its own (user, 2026-12-21, of a slide that played a simulated demo and a
+# recorded one together, the simulated one over the post: "sim demos can be put anywhere -- same as regular demo
+# but not on both screens"). A simulated demo has a `place`: "" is Auto (the whole window; on a post, the right
+# half beside the post), "full" is the whole window, any other spot is where the Arrange panel's Demo row put
+# it. A recorded clip on the same slide plays instead of it; `settle` makes that one or the other for good.
+DEMO_SPOTS = ("upper-left", "middle-left", "lower-left", "upper-right", "middle-right", "lower-right",
+              "left-half", "right-half", "left-tall", "right-tall", "full")
+POST_SPOT = "right-half"            # on a post: the post is on the left, the demo on the right
+RECORDED_LABEL = "\U0001F916 Demo"      # (explainer_video.DEMO_CLIP_LABEL: a recording the Demo tab made)
+
+
+def place_of(rec: Optional[dict]) -> str:
+    place = str((rec or {}).get("place") or "")
+    return place if place in DEMO_SPOTS else ""
+
+
+def set_place(project, sid: str, place: str) -> bool:
+    """Where this slide's simulated demo plays: one of DEMO_SPOTS, or "" for Auto. True when one is there."""
+    place = str(place or "")
+    if place and place not in DEMO_SPOTS:
+        raise ValueError("Pick one of the spots for the demo.")
+    with project.lock:
+        store = dict(project.data.get(STORE) or {})
+        rec = store.get(str(sid))
+        if not isinstance(rec, dict) or not isinstance(rec.get("spec"), dict):
+            return False
+        rec = dict(rec)
+        if place:
+            rec["place"] = place
+        else:
+            rec.pop("place", None)
+        store[str(sid)] = rec
+        project.data[STORE] = store
+        project.save()
+    return True
+
+
+def spot_window(place: str) -> list:
+    """The window's box in a spot: the spot's own area (a half keeps its margins)."""
+    if place == "full":
+        return list(WINDOW_FULL)
+    import explainer_video as xv
+    return [int(v) for v in xv.spot_inner(place)]
+
+
+def clips_on(data: Optional[dict]) -> dict:
+    """{slide id: clip record} for the ready clips that sit on a slide."""
+    yt = (data or {}).get("youtube") if isinstance(data, dict) else None
+    out = {}
+    for c in (yt or {}).get("clips") or [] if isinstance(yt, dict) else []:
+        if isinstance(c, dict) and c.get("slide") and c.get("status") == "ready":
+            out[str(c["slide"])] = c
+    return out
+
+
+def settle(project, compiled: Optional[dict] = None) -> dict:
+    """One demo on a slide. Where a simulated demo that is on and a clip share a slide, the one made last
+    stays: an older simulated demo is turned off (it is kept), an older recorded demo comes off the slide (it
+    stays in the clip list). A recorded demo with no spot of its own on a post goes to the right half, beside
+    the post. Writes only when something changes: {"sim_off": [...], "clip_off": [...], "placed": [...]}."""
+    out = {"sim_off": [], "clip_off": [], "placed": []}
+    data = getattr(project, "data", None) or {}
+    clips = clips_on(data)
+    if not clips:
+        return out
+    with project.lock:
+        store = dict(project.data.get(STORE) or {})
+        yt = dict(project.data.get("youtube") or {})
+        rows = [dict(c) if isinstance(c, dict) else c for c in yt.get("clips") or []]
+        for sid, clip in clips.items():
+            rec = store.get(sid)
+            row = next((c for c in rows if isinstance(c, dict) and c.get("id") == clip.get("id")), None)
+            if row is None:
+                continue
+            if isinstance(rec, dict) and isinstance(rec.get("spec"), dict) and rec.get("on", True):
+                recorded = str(row.get("label") or "").startswith(RECORDED_LABEL)
+                if recorded and float(rec.get("made") or 0) > float(row.get("created") or 0):
+                    row["slide"] = ""
+                    out["clip_off"].append(sid)
+                    continue
+                store[sid] = {**rec, "on": False}
+                out["sim_off"].append(sid)
+            if (compiled is not None and not row.get("place") and str(row.get("label") or "").startswith(RECORDED_LABEL)):
+                m = next((x for x in compiled.get("slides") or [] if str(x.get("id")) == sid), None)
+                if m is not None and shows_post(compiled, m, project) and not presenter_boxes(compiled, m):
+                    row["place"] = POST_SPOT
+                    out["placed"].append(sid)
+        if any(out.values()):
+            project.data[STORE] = store
+            yt["clips"] = rows
+            project.data["youtube"] = yt
+            project.save()
+    return out
+
+
 def set_tag(project, on: bool) -> None:
     """The small "Simulated" tag in the window's corner, for the whole video."""
     with project.lock:
@@ -537,11 +632,14 @@ def playing(project, compiled: dict) -> dict:
     if not store:
         return {}
     cinema = ((compiled.get("spots") or {}).get("cinema") or {})
+    clips = clips_on(project.data)
     out = {}
     for m in compiled.get("slides") or []:
         sid = str(m.get("id"))
         rec = store.get(sid)
         if not rec or not rec.get("on", True) or sid in cinema or (m.get("insert") and not m.get("new_slide")):
+            continue
+        if sid in clips:                    # one demo on a slide: its clip plays (see settle)
             continue
         if float(m["t1"]) - float(m["t0"]) < 1.0:
             continue
@@ -645,6 +743,22 @@ def within_quarter(box) -> bool:
     return window_area(box) <= int(FRAME_W * FRAME_H * INSET_MAX_SHARE) and int(box[2]) < FRAME_W // 2
 
 
+def shows_post(compiled: dict, m: dict, project=None) -> bool:
+    """The slide's own picture is a post: a post card or a post's screenshot is in its markup, or a post from X is
+    the article on it. Stricter than has_tweet_content, which also takes a slide whose words are near a saved
+    post's (in a weekly video about one person's posts that is nearly every slide)."""
+    sid = str((m or {}).get("id") or "")
+    if _TWEET_RE.search(section_html(compiled, sid)):
+        return True
+    for item in _articles(project) if project is not None else []:
+        if not isinstance(item, dict) or str(item.get("slide") or "") != sid:
+            continue
+        src, style, url = str(item.get("source") or ""), str(item.get("style") or ""), str(item.get("url") or "")
+        if src == "x" or style in ("post", "peek") or "x.com/" in url or "twitter.com/" in url:
+            return True
+    return False
+
+
 def has_tweet_content(compiled: dict, m: dict, project=None) -> bool:
     """The slide shows a tweet or post, or a saved post screenshot matches it, so the demo must not cover it."""
     sid = str((m or {}).get("id") or "")
@@ -672,13 +786,25 @@ def has_tweet_content(compiled: dict, m: dict, project=None) -> bool:
     return bool(ps.pick(store, said, shown))
 
 
-def layout(compiled: dict, m: dict, project=None) -> dict:
-    """Where the window (and a step's caption) sit for one slide.
+def layout(compiled: dict, m: dict, project=None, place: str = "") -> dict:
+    """Where the window (and a step's caption) sit for one slide. `inset`: the window lies over the slide,
+    which stays visible under and beside it.
 
-    A slide with a tweet or post keeps that picture: the demo is a corner inset, at most a quarter of
-    the frame, clear of the presenter and of the post's main text. A slide with nothing under it uses
-    the arrangement's box, the window beside a corner presenter, or the full frame."""
-    if has_tweet_content(compiled, m, project):
+    `place` is the spot the user gave it (the Arrange panel's Demo row): the window is that spot. On Auto, a
+    slide with a tweet or post keeps the post on the left and plays the demo in the right half (user,
+    2026-12-21: "that scene will have the post image on the left and either a simulated demo or real demo or
+    large quote text on the right"); with a presenter in that half, a corner inset clear of her. A slide with
+    nothing under it uses the arrangement's box, the window beside a corner presenter, or the full frame."""
+    if place == "full":
+        return {"window": list(WINDOW_FULL), "caption": None}
+    if place in DEMO_SPOTS:
+        return {"window": spot_window(place), "caption": None, "inset": True, "place": place}
+    if shows_post(compiled, m, project):
+        box = spot_window(POST_SPOT)
+        if not any(_overlap_area(box, h) for h in presenter_boxes(compiled, m)):
+            return {"window": box, "caption": None, "inset": True, "place": POST_SPOT}
+        return {"window": list(inset_window(compiled, m)), "caption": None, "inset": True}
+    if has_tweet_content(compiled, m, project):         # (its words are near a saved post's: a small corner inset)
         return {"window": list(inset_window(compiled, m)), "caption": None, "inset": True}
     sid = str(m.get("id"))
     box = ((compiled.get("spots") or {}).get("boxes3d") or {}).get(sid)
@@ -740,7 +866,7 @@ def page_parts(project, compiled: dict) -> dict:
             spec = clean_spec(rec["spec"], t1 - t0)        # the slide may be shorter now: its steps still fit
         except ValueError:
             continue
-        placed = layout(compiled, m, project)
+        placed = layout(compiled, m, project, place_of(rec))
         rows.append({"id": sid, "t0": round(t0, 3), "t1": round(t1, 3), **placed,
                      "app": {**spec["app"], "logo": _logo_uri(project, spec["app"])}, "steps": spec["steps"],
                      "tag": bool(project.data.get("app_demo_tag")), "toon": toon})

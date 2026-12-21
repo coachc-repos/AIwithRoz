@@ -18279,16 +18279,50 @@ Thank you for watching!`;
             const fr = (s.free_scenes || {})[m.id];
             // 🖥️ A simulated demo (2026-12-15): a drawn app window that plays like the real product, no recording.
             const sm = (s.app_demos || {})[m.id];
-            const cur = sm && sm.on ? 'sim' : fr && fr.on ? 'free' : pick === 'scene' ? 'scene' : pick === 'slide' ? flat : 'auto';
+            // 📌 A scene that shows a post is a Post: the post on the left; a demo or the large quote on the right
+            // (user, 2026-12-21: "for scenes that are post the scene type should be 'post' and not slide").
+            const isPost = (s.post_slides || []).indexOf(m.id) >= 0 && flat === 'flat-slide';
+            let cur = fr && fr.on ? 'free' : pick === 'scene' ? 'scene' : pick === 'slide' ? flat : 'auto';
+            if (isPost && (cur === 'flat-slide' || (cur === 'auto' && st !== 'built'))) cur = 'post';
             const opts = (can3d ? [['auto', 'Auto (' + (_XV_3D_STATUS[st] || st) + ')']] : [])
+                .concat(isPost ? [['post', 'Post']] : [])
                 .concat(m.new_slide ? [['flat-slide', 'Slide']] : [['flat-slide', 'Slide'], ['flat-scene', '2D scene'], ['flat-board', '✂️ Cut-out board'], ['flat-cartoon', XV_TOON_STYLES.puppet], ['flat-drawn', XV_TOON_STYLES.ink]])
                 .concat(can3d ? [['scene', '3D scene' + (pick === 'scene' && st !== 'built' ? ' (' + (_XV_3D_STATUS[st] || st) + ')' : '')]] : [])
-                .concat([['free', 'Free 3D scene' + (fr ? (fr.on ? '' : ' (made, off)') : ' (Claude writes it)')]])
-                .concat(m.new_slide ? [] : [['sim', 'Simulated demo' + (sm ? (sm.on ? '' : ' (made, off)') : ' (Claude writes it)')]]);
+                .concat([['free', 'Free 3D scene' + (fr ? (fr.on ? '' : ' (made, off)') : ' (Claude writes it)')]]);
             return surf + '<label onclick="event.stopPropagation()" title="What this scene is: a slide (words on a card), a 2D scene (a flat, glassy animated drawing), a cartoon scene (cartoon people act out the point), a 3D scene (in a 3D look) or a free 3D scene (a 3D set Claude writes only for this scene’s words: one Claude call). The presenter, a clip and a picture go around or over it in 📐 Arrange. Auto: the 3D build decides.">🎬 Scene type'
                 + '<select class="xv-input' + (pick === 'scene' && st !== 'built' ? ' cue' : '') + '" data-id="' + _xvEsc(m.id) + '" data-cur="' + cur + '"' + (running ? ' disabled' : '')
                 + ' onchange="xvSceneType(this)">'
-                + opts.map(o => '<option value="' + o[0] + '"' + (cur === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select></label>';
+                + opts.map(o => '<option value="' + o[0] + '"' + (cur === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select></label>'
+                + _xvDemoCell(m, running);
+        }
+        // 🖥️ The demo on a scene: none, a simulated one or a recorded one, never two (user, 2026-12-21: "sim demos
+        // can be put anywhere -- same as regular demo but not on both screens"). It is not a scene type: it plays
+        // over the scene, in its own spot (📐 Arrange → Demo).
+        function _xvDemoClips(id) { return _xvYtClips().filter(c => _xvIsClip(c) && /^🤖 Demo /.test(c.label || '') && (c.slide === id || (c.label || '').split(' ')[2] === id || (c.label || '').split(' ')[2].split('.')[0] === id)); }
+        function _xvDemoCell(m, running) {
+            if (m.new_slide || m.kind === 'intro' || m.kind === 'end' || m.kind === 'video' || m.kind === 'credibility') return '';
+            const s = _xv.state || {}, sm = (s.app_demos || {})[m.id];
+            const on = _xvYtClips().find(c => c.slide === m.id && _xvIsClip(c));
+            const recs = _xvDemoClips(m.id);
+            const cur = on ? 'rec:' + on.id : sm && sm.on ? 'sim' : '';
+            const opts = [['', 'None'], ['sim', 'Simulated' + (sm ? '' : ' (Claude writes it)')]]
+                .concat(recs.map(c => ['rec:' + c.id, 'Recorded · ' + (+c.seconds || 0).toFixed(1) + ' s']))
+                .concat(on && !recs.some(c => c.id === on.id) ? [['rec:' + on.id, 'Clip · ' + _xvClipName(on)]] : []);
+            return '<label onclick="event.stopPropagation()" title="The demo that plays on this scene: none, a simulated one (a drawn app window Claude writes: one Claude call the first time, then it is kept) or a recorded one (made in the 🤖 Demo tab). Only one plays: picking one takes the other off. Where it plays: 📐 Arrange → Demo.">🖥️ Demo'
+                + '<select class="xv-input" data-id="' + _xvEsc(m.id) + '" data-cur="' + _xvEsc(cur) + '"' + (running ? ' disabled' : '') + ' onchange="xvDemoPick(this)">'
+                + opts.map(o => '<option value="' + _xvEsc(o[0]) + '"' + (cur === o[0] ? ' selected' : '') + '>' + _xvEsc(o[1]) + '</option>').join('') + '</select></label>';
+        }
+        async function xvDemoPick(sel) {
+            const id = sel.dataset.id, v = sel.value, was = sel.dataset.cur;
+            const sm = ((_xv.state || {}).app_demos || {})[id];
+            if (v === 'sim') {
+                if (sm) return _xvSimPost({ slide: id, action: 'on' }, '🖥️ ' + id + ' plays its simulated demo' + (was.indexOf('rec:') === 0 ? ' (the clip came off the slide; it is in the clip list).' : '.'));
+                if (!(await xvSimMake([id], '', false))) sel.value = was;
+                return;
+            }
+            if (v.indexOf('rec:') === 0) return xvClipAssign(id, v.slice(4));       // (the server turns the simulated demo off)
+            if (was.indexOf('rec:') === 0) await xvClipAssign(id, '');
+            if (sm && sm.on) await _xvSimPost({ slide: id, action: 'off' }, '🖥️ ' + id + ' plays no demo (the simulated one is kept).');
         }
         // The product a scene shows, on the scene's own card (user, 2026-12-09: "for code assistant please let me
         // upload a logo e.g. claude code and put that in the center of the screen"): the same upload as Needs you,
@@ -18472,10 +18506,12 @@ Thank you for watching!`;
             await xvRefresh();
         }
         async function xvSceneType(sel) {
-            const id = sel.dataset.id, v = sel.value, was = sel.dataset.cur;
+            const id = sel.dataset.id, was = sel.dataset.cur === 'post' ? 'flat-slide' : sel.dataset.cur;
+            const v = sel.value === 'post' ? 'flat-slide' : sel.value;       // (a Post is a slide that shows its post)
             const s = _xv.state || {}, info = s.scenes3d || {};
             const m = (s.slides || []).find(x => x.id === id) || {};
-            const back = () => { sel.value = was; };
+            const back = () => { sel.value = sel.dataset.cur; };
+            if (v === was) return;
             // Several scenes ticked and this is one of them: the change is for all of them (user, 2026-12-18:
             // "select any number of slides ... and changing the scene styles (this should apply to any style change)").
             if (_xv.selected.size > 1 && _xv.selected.has(id)) {
@@ -19034,7 +19070,7 @@ Thank you for watching!`;
                 return gapChip(list[i - 1], m) + '<div class="xv-slide' + (cur && cur.id === m.id ? ' cur' : '') + (m.hidden ? ' hid' : '') + '" data-id="' + _xvEsc(m.id) + '" onclick="xvGoSlide(this.dataset.id)">'
                     + '<input type="checkbox" ' + (_xv.selected.has(m.id) ? 'checked ' : '') + 'onclick="event.stopPropagation(); xvToggleSlide(this.parentNode.dataset.id, this.checked)">'
                     + '<div style="flex:1; min-width:0;"><div><strong style="color:#e2e8f0;">' + _xvEsc(m.kind === 'credibility' || m.role === 'credibility' ? 'Credibility' : m.kind === 'intro' ? 'Intro' : m.kind === 'end' ? 'End clip' : m.kind === 'video' ? 'Video slide' : m.role === 'subscribe' ? '🔔 Subscribe' : m.new_slide ? 'New slide' : m.id) + '</strong>' + (m.hidden ? ' <span class="xv-hidtag">🙈 hidden: not in the video</span>' : '') + ' · ' + _xvFmt(m.t0) + '–' + _xvFmt(m.t1)
-                    + ' · ' + (icon[m.kind] || (m.kind === 'intro' ? '🎬' : m.kind === 'end' ? '🏁' : '')) + ' ' + _xvEsc(m.kind) + (m.section ? ' · <span style="color:#64748b;">' + _xvEsc(m.section) + '</span>' : '')
+                    + ' · ' + (icon[m.kind] || (m.kind === 'intro' ? '🎬' : m.kind === 'end' ? '🏁' : '')) + ' ' + _xvEsc(m.kind === 'slide' && ((_xv.state || {}).post_slides || []).indexOf(m.id) >= 0 ? 'post' : m.kind) + (m.section ? ' · <span style="color:#64748b;">' + _xvEsc(m.section) + '</span>' : '')
                     + (major.length ? ' <span style="color:#fbbf24;">⚠️ ' + major.length + '</span>' : '') + (move ? ' <span style="float:right; display:inline-flex; gap:4px;">' + move + '</span>' : '') + '</div>'
                     + waitLine(m) + ctlRow(m) + cueLine(m) + _xvFreeLine(m, running) + _xvSimLine(m, running)
                     + '<div class="xv-idea" style="color:#94a3b8; overflow:hidden; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; line-height:1.45;">' + _xvEsc(m.idea || '') + '</div>'
@@ -21339,6 +21375,7 @@ Thank you for watching!`;
         const _XV_PART = {
             host: { icon: '🧑‍💼', name: 'Presenter', color: '#f59e0b' },
             clip: { icon: '🎞️', name: 'Clip', color: '#f43f5e' },
+            sim: { icon: '🖥️', name: 'Demo', color: '#f43f5e' },
             pic: { icon: '🖼️', name: 'Picture', color: '#22c55e' },
             art: { icon: '📰', name: 'Article', color: '#a78bfa' },
             slide: { icon: '🟦', name: 'Slide', color: '#60a5fa' },
@@ -21361,6 +21398,8 @@ Thank you for watching!`;
             const vs = _xvVideoScene(m.id);
             const clip = vs ? { pane: vs.pane, place: vs.place } : _xvYtClips().find(c => c.slide === m.id && _xvIsClip(c));
             if (clip) out.push({ part: 'clip', box: Array.isArray(clip.pane) ? clip.pane : clip.place === 'full' ? [0, 0, 1920, 1080] : null, place: clip.place });
+            const sim = (s.app_demos || {})[m.id];
+            if (!clip && sim && sim.on && Array.isArray(sim.window)) out.push({ part: 'sim', box: sim.window, place: sim.place || '' });
             const L = s.host && m.host ? _xvSpotBox(m.host) || ({ left: [0, 0, 800, 1080], right: [1120, 0, 800, 1080], pip: [1296, 694, 544, 306], 'center-large': _XV_HOST_CENTER })[m.host] : null;
             if (L) out.push({ part: 'host', box: L });
             return out;
@@ -21590,7 +21629,18 @@ Thank you for watching!`;
                     + _xvBehindCell(m, running),
                     'She fills her spot. A small or tall spot, and Middle, large, float on top of everything.');
             }
+            // The demo (a clip or a simulated demo) comes first: it is what the user moves most (user, 2026-12-21:
+            // "I can't change the position of the clip ... and I cannot change the simulated demo position").
+            const beforeDemo = rows;
+            rows = '';
             const clip = _xvYtClips().find(c => c.slide === m.id && _xvIsClip(c));
+            const simD = (s.app_demos || {})[m.id];
+            if (!clip && simD && simD.on) {
+                const curD = simD.place || '';
+                rows += row('sim', word('sim', '', curD, 'Auto') + _XV_SPOT_ORDER.filter(k => !_XV_SCREEN_SPOTS[k])
+                        .map(k => btn('sim', k, curD, _XV_SPOT_LABELS[k], _xvSpotIcon(k, curD === k ? _XV_PART.sim.color : '#64748b', null))).join(''),
+                    'The simulated demo’s window. Auto: the whole frame, or on a post the right half, beside the post. A spot puts the window there over the scene, which stays visible around it. A tall or a half spot shows more of the app from top to bottom.');
+            }
             if (clip) {
                 const cur = clip.place;
                 rows += row('clip', spots('clip', cur) + word('clip', 'center-large', cur, 'Middle, large') + word('clip', 'center-medium', cur, 'Middle, medium')
@@ -21600,7 +21650,8 @@ Thank you for watching!`;
                     + '<span class="xv-arr-zoom"><label title="How the clip is framed in a small or middle spot: the deck’s own ring, an angled white-edged frame (the footage is turned with it), an instant photo’s edge, a glowing edge, or none. A clip that fills a half, the full screen or a device has no frame." style="display:inline-flex; gap:5px; align-items:center; color:#94a3b8;">Frame: <select class="xv-input" data-id="' + _xvEsc(clip.id) + '"' + (running ? ' disabled' : '') + ' onchange="xvClipFrame(this.dataset.id, this.value)">'
                         + ((s.clip_frames || [['', 'Plain']]).map(f => '<option value="' + f[0] + '"' + ((clip.frame || '') === f[0] ? ' selected' : '') + '>' + _xvEsc(f[1]) + '</option>').join('')) + '</select></label></span>',
                     'A tall or a half spot is filled: the clip is cropped around ◎ Focus, and a recorded web page zooms to its text. A small spot shows the clip whole. 🔍 Zoom: drag the slider (or − and +) to go in closer or back out, in any spot.');
-            } else rows += row('clip', '', 'No clip on this slide. Pick one in 🎞️ Clip.');
+            } else if (!(simD && simD.on)) rows += row('clip', '', 'No clip on this slide. Pick one in 🎞️ Clip.');
+            rows = rows + beforeDemo;
             const pic = (s.pictures || {})[m.id];
             if (pic) {
                 const cur = pic.spot || '';
@@ -21696,6 +21747,7 @@ Thank you for watching!`;
         }
         async function xvArrange(part, id, spot) {
             if (part === 'host') return xvSlideHost(id, spot);
+            if (part === 'sim') return _xvSimPost({ slide: id, action: 'place', place: spot }, '📐 ' + id + ': simulated demo → ' + (_XV_SPOT_LABELS[spot] || 'Auto'));
             if (part === 'clip' && _xvVideoScene(id)) {
                 const d = await _xvPost(_xvApi('/clip-scene'), { slide: id, action: 'place', place: spot });
                 await _xvApply(d);

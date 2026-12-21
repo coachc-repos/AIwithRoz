@@ -4086,16 +4086,33 @@
             for (var k = 0; k < n; k++) coin(x + (rnd() - 0.5) * 0.07, TH / 2 + k * (TH + 0.004), z + (rnd() - 0.5) * 0.07, (rnd() - 0.5) * 0.012, (rnd() - 0.5) * 0.012);
             return n * (TH + 0.004);
         }
+        // A coin leaning on a stack (user, 2026-12-21, of a leaning coin that cut through the two under it: "the
+        // coins are merging into each other"): its lower edge stands on the ground beside the stack and its face
+        // rests on the stack's top edge, so no coin passes through another. (sx, sz): the stack; h: its height;
+        // a: the lean, from the ground; phi: the side it leans from, round the stack.
+        function lean(sx, sz, h, a, phi) {
+            var pivot = new T.Group(), gap = TH / 2 + 0.012, reach = R + 0.04;      // (the stack's coins sit a little unevenly)
+            pivot.position.set(sx, 0, sz);
+            pivot.rotation.y = phi || 0;
+            var c = new T.Mesh(geo, [side, face, face]);
+            c.rotation.order = 'ZYX';                                                // (turned on its own axis first, then leaned)
+            c.rotation.set(0, rnd() * Math.PI * 2, -a);
+            c.position.set(reach + h / Math.tan(a) - R * Math.cos(a) + Math.sin(a) * gap, R * Math.sin(a) + Math.cos(a) * gap, 0);
+            c.castShadow = true;
+            c.receiveShadow = true;
+            pivot.add(c);
+            body.add(pivot);
+            return c;
+        }
         var single = /\bcoin\b/i.test(name) && !/\b(coins|stack|pile|heap)\b/i.test(name);
         if (single) {
-            stack(0, 0, 2);
-            coin(0.2, TH * 2 + R * 0.52, 0.05, 0, Math.PI * 0.36);                   // one leaning on the two
+            lean(0, 0, stack(0, 0, 2), 0.62, -0.5);                                 // one leaning on the two
         } else {
             var top = stack(0, 0, 20);
             stack(1.06, 0.2, 9);
-            stack(0.38, 1.0, 4);
+            var low = stack(0.38, 1.0, 4);
             coin(0.1, top + TH * 0.5 + 0.03, 0.05, 0.09, 0.05);                      // the top one, not quite square
-            coin(1.34, R * 0.5 + 0.02, 1.0, 0, Math.PI * 0.5 - 0.62);                // one leaning on the short stack
+            lean(0.38, 1.0, low, 0.9, -Math.PI * 0.5);                               // one leaning on the short stack, from its far side
         }
         // As tall as the library's stack stood (its height was its span), so it keeps its place in the scene.
         var span = (m && m.span) || 1.3, bb = new T.Box3().setFromObject(body), size = bb.getSize(new T.Vector3());
@@ -6125,6 +6142,7 @@
     function placeEnd(pl) { var d = pl.ds[pl.ds.length - 1]; return d.cutOut != null ? d.cutOut : d.sc.t1; }
     function plateW(pl) { return Math.max(PLATE_W, pl.w || PLATE_W); }
     // The thing an action is on: the one with that key in its beat, or the latest beat before it in the place.
+    var WORDS_ONLY = { sign: 1, whiteboard: 1, arrow_up: 1, arrow_down: 1 };
     function actThing(pl, d, key) {
         if (!key) return null;
         for (var i = pl.ds.indexOf(d); i >= 0; i--) {
@@ -6637,6 +6655,33 @@
         };
     };
 
+    // A toy car for the city's street, about 0.4 long, standing on y = 0, its nose toward +x. One geometry
+    // with a colour on every corner (white = the car's own paint, dark = glass and tyres).
+    function toyCarGeo() {
+        var pos = [], nor = [], col = [], idx = [];
+        function add(geo, x, y, z, shade) {
+            geo.translate(x, y, z);
+            var p = geo.attributes.position, n = geo.attributes.normal, base = pos.length / 3, i;
+            for (i = 0; i < p.count; i++) { pos.push(p.getX(i), p.getY(i), p.getZ(i)); nor.push(n.getX(i), n.getY(i), n.getZ(i)); col.push(shade, shade, shade); }
+            var ix = geo.index;
+            for (i = 0; i < ix.count; i++) idx.push(base + ix.getX(i));
+        }
+        add(new T.BoxGeometry(0.40, 0.075, 0.18), 0, 0.085, 0, 1);                 // the body
+        add(new T.BoxGeometry(0.07, 0.03, 0.17), 0.185, 0.07, 0, 1);               // the nose, lower
+        add(new T.BoxGeometry(0.20, 0.06, 0.155), -0.025, 0.15, 0, 0.16);          // the glass cabin
+        add(new T.BoxGeometry(0.17, 0.014, 0.15), -0.03, 0.186, 0, 1);             // the roof
+        [[0.125, 0.092], [0.125, -0.092], [-0.125, 0.092], [-0.125, -0.092]].forEach(function (w) {
+            var wheel = new T.CylinderGeometry(0.042, 0.042, 0.03, 14);
+            wheel.rotateX(Math.PI / 2);
+            add(wheel, w[0], 0.042, w[1], 0.07);
+        });
+        var out = new T.BufferGeometry();
+        out.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
+        out.setAttribute('normal', new T.Float32BufferAttribute(nor, 3));
+        out.setAttribute('color', new T.Float32BufferAttribute(col, 3));
+        out.setIndex(idx);
+        return out;
+    }
     // ---- Life: what each set does all the time.
     var LIFE = {};
     LIFE.lab = function (pl) {
@@ -6665,7 +6710,10 @@
     LIFE.city = function (pl) {
         // Small cars drive along a street in front of the model buildings, both ways.
         var W = plateW(pl), N = 10, rnd = seeded(3301 + pl.n), cars = [], cols = ['#e5484d', '#4c8dff', '#f5b83d', '#2b2f36', '#f3efe7', '#3cc878'];
-        var g = instMesh(new T.BoxGeometry(0.34, 0.14, 0.17), new T.MeshStandardMaterial({ roughness: 0.5 }), N, pl.fxg);
+        // (cars, not blocks: user, 2026-12-21, "the boxes in the back are just squares -- should they be cars??".
+        // One small car shape: a low body, a darker glass cabin set back on it, a roof and four dark wheels. The
+        // body takes each car's colour; the glass and the wheels stay dark.)
+        var g = instMesh(toyCarGeo(), new T.MeshStandardMaterial({ roughness: 0.45, vertexColors: true }), N, pl.fxg);
         for (var i = 0; i < N; i++) {
             cars.push({ lane: i % 2, ph: rnd(), v: 0.05 + rnd() * 0.04 });
             g.setColorAt(i, setColor(cols[i % cols.length]));
@@ -6680,7 +6728,7 @@
             cars.forEach(function (c, i) {
                 var u = (t * c.v + c.ph) % 1, x = c.lane ? W / 2 - 0.4 - u * (W - 0.8) : -W / 2 + 0.4 + u * (W - 0.8);
                 var fade = Math.min(1, u * 12, (1 - u) * 12);
-                instSet(g, i, x, 0.08, -2.05 + (c.lane ? -0.11 : 0.11), fade, fade, fade);
+                instSet(g, i, x, 0, -2.05 + (c.lane ? -0.11 : 0.11), fade, fade, fade, 0, c.lane ? Math.PI : 0, 0);      // (the far lane drives the other way)
             });
             g.instanceMatrix.needsUpdate = true;
         };
@@ -6794,6 +6842,14 @@
                     var a = { fx: w.fx, t: +w.t, end: w.until != null && isFinite(+w.until) ? +w.until : null,
                               it: actThing(pl, d, w.on), d: d, pl: pl, col: wfxCol(w.color, w.fx) };
                     if ((a.fx === 'launch' || a.fx === 'spotlight' || a.fx === 'wall') && !a.it) return;
+                    // Nothing flows into words (user, 2026-12-21, of light dots running into a signpost: "the
+                    // animation of this 3D scene doesn't make sense with dots going into a sign"): a flow aimed at a
+                    // sign, a whiteboard or an arrow goes to a real thing of the same beat, or is not played.
+                    if (a.fx === 'flow' && a.it && WORDS_ONLY[a.it.o.kind]) {
+                        var real = d.items.filter(function (x) { return x !== a.it && !WORDS_ONLY[x.o.kind] && x.o.kind !== 'plate'; })[0];
+                        if (!real) return;
+                        a.it = real;
+                    }
                     // (on a thing: not before the thing has come up)
                     if (a.it) { a.t = Math.max(a.t, popTime(a.it) + 0.35); if (a.end != null) a.end = Math.max(a.end, a.t + 0.6); }
                     try { a.update = ACT[a.fx](pl, a); } catch (e) { window.__err = window.__err || ('world ' + a.fx + ': ' + e.message); return; }
