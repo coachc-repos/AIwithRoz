@@ -153,11 +153,12 @@ WEEKLY_RULES = (
     "in the production notes. The hook's length limit is for the highlights; the first line is on top of it. Say the "
     "dates and the counts the way they are spoken, with no contractions and no dashes. Do not promise what the viewer "
     "will learn or have by the end, and do not say \"by the end\", \"you will learn\" or \"you will know\".\n"
-    "- NOTHING BETWEEN THE HOOK AND THE FIRST CHAPTER: no \"Weekly Update\" section, no second Host block, no line "
-    "about the series, no subscribe ask. The Title line, the metadata and the WEEK production note stay where they "
-    "are and are not a Host block. No standalone intro bumper. The first chapter starts right after the hook. The "
-    "Host never says \"subscribe\" anywhere in the script: the video's own subscribe moment, a quarter of the way "
-    "in, says that a report comes out every week.\n"
+    "- NOTHING OF YOURS BETWEEN THE HOOK AND THE FIRST CHAPTER: no \"Weekly Update\" section, no second Host block, "
+    "no line about the series, no subscribe ask. You write the first chapter right after the hook. (The app itself "
+    "adds one short passage about the hosts there: do not write it.) The Title line, the metadata and the WEEK "
+    "production note stay where they are and are not a Host block. No standalone intro bumper. The Host never says "
+    "\"subscribe\" anywhere in the script: the video's own subscribe moment, a quarter of the way in, says that a "
+    "report comes out every week.\n"
     "- THE CHAPTERS: one chapter a topic, the topic with the most posts first. In each: what he posted (his own words, "
     "word for word, with the day), what it refers to, what changes for a normal viewer, and what the post does not "
     "say.\n"
@@ -184,6 +185,14 @@ WEEKLY_RULES = (
     "or \"False\" = he disagrees. Where the sheet says what his whole answer means, use that. Never guess a stance "
     "the answer does not show, and never say only \"Elon posted\" for words another account wrote. The same holds "
     "on screen: a production note for such a post names the author and says \"Elon replied\" or \"Elon shared\".\n"
+    "- NEVER TALK ABOUT THE SEARCH (the creator, 2026-12-21, of a card that read \"Not found in our search\" and a "
+    "Host line \"Our search did not show what that post answered\": \"is that a script bug???\"). The viewer never "
+    "hears or sees how this script was made. No spoken line and no production note says \"our search\", \"we "
+    "found\" as a search result, \"did not load\", \"not found\", \"could not be read\" or anything like it "
+    "(the hook's count of posts is the one exception). When THE POSTS sheet says the words of the post he answered "
+    "could not be read, do this: say what Elon wrote and that it was a reply to that account (\"Elon replied to "
+    "Systems Arthur: ...\"), quote nothing from the other post, ask for NO card, placeholder or note for it, and do "
+    "not say why. If his reply cannot be understood without the missing post, leave that post out of the script.\n"
     "- EVERY post the script names has its link in a production note: [SRC: link]. The explainer shows the real post "
     "from it and pulls the video the post answers.\n"
     "- THE CLOSE: right after the last chapter the Host says exactly: \"" + CLOSE_LINE + "\" and the script ends "
@@ -440,7 +449,7 @@ def posts_sheet(found: dict) -> str:
         if p.get("to_url") or p.get("to_text"):
             how = "He was answering" if p.get("kind") == "reply" else "He was showing (quoting)"
             row += (f'\n   {how} @{p.get("to_handle") or "another account"}'
-                    + (f', who wrote: "{p["to_text"]}"' if p.get("to_text") else " (its words could not be read: do not quote it)")
+                    + (f', who wrote: "{p["to_text"]}"' if p.get("to_text") else " (its words could not be read: do not quote it, ask for no card for it, and never tell the viewer it could not be read)")
                     + (f' (posted {day_words(p["to_date"])})' if _day(p.get("to_date")) else "")
                     + (f' - {p["to_url"]}' if p.get("to_url") else ""))
             if is_agree(p["text"]):
@@ -543,9 +552,13 @@ def add_days_ask(script: str, found: dict) -> tuple:
 
 # A Host label, with or without bold markers, and any words on that same line.
 _HOST_LINE = re.compile(r"^\s*(?:\*\*|__)?\s*Host\s*(?:\*\*|__)?\s*:\s*(.*)$", re.I)
-# The first chapter. Everything above it is the opening (hook, title, WEEK note).
+# The first chapter, or the hosts' passage the app inserts just before it. Everything above that is the opening.
 _CHAPTER1 = re.compile(
     r"^(?:#{1,6}\s+)?(?:\*\*\s*)?Heading\s*:\s*Chapter\s+1\b|^(?:#{1,6}\s+)?Chapter\s+1\b",
+    re.I,
+)
+_HOSTS_HEAD = re.compile(
+    r"^(?:#{1,6}\s+)?(?:\*\*\s*)?Heading\s*:\s*Who We Are\b",
     re.I,
 )
 # The heading the old format put between the hook and Chapter 1. It is removed.
@@ -562,9 +575,11 @@ _PREAMBLE_BOUNDARY = re.compile(
 
 
 def _opening_cut(lines: list) -> Optional[int]:
-    """The line where Chapter 1 starts (None when this script has no Chapter 1 to stop at)."""
+    """The line where the opening ends: the hosts' passage if the app already added it, else Chapter 1.
+    None when this script has neither, so a later chapter is not rewritten."""
     for i, line in enumerate(lines):
-        if _CHAPTER1.match(line.strip()):
+        stripped = line.strip()
+        if _HOSTS_HEAD.match(stripped) or _CHAPTER1.match(stripped):
             return i
     return None
 

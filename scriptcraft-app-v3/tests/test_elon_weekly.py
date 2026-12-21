@@ -20,14 +20,15 @@ assert ew.is_agree("\U0001F4AF") and ew.is_agree(" \U0001F4AF\U0001F4AF ") and n
 # ---- the rules: one opening host, the fixed lines, the answered post quoted, the close, the bans
 for need in (ew.OPEN_LINE, "the only Host block before Chapter 1", "has two parts", "this week's highlights",
              "in the same Host block", "never copy its words or its numbers",
-             "NOTHING BETWEEN THE HOOK AND THE FIRST CHAPTER", "no second Host block", ew.CLOSE_LINE,
-             "THESE RULES WIN", "most significant line", "word for word and says who wrote it",
+             "NOTHING OF YOURS BETWEEN THE HOOK AND THE FIRST CHAPTER", "no second Host block",
+             "do not write it", ew.CLOSE_LINE, "THESE RULES WIN", "most significant line",
+             "word for word and says who wrote it",
              "a one hundred, which means he agrees", "[QUOTE / RESOLVE]", "No Roz's verdict", "no call back to the hook",
              "no closing question", "[SRC: link]"):
     assert need in ew.WEEKLY_RULES, need
 assert "we will see you next week" in ew.CLOSE_LINE.lower()
 assert ew.WEEKLY_RULES.index(ew.OPEN_LINE) < ew.WEEKLY_RULES.index("in the same Host block")
-assert ew.WEEKLY_RULES.index("in the same Host block") < ew.WEEKLY_RULES.index("NOTHING BETWEEN THE HOOK")
+assert ew.WEEKLY_RULES.index("in the same Host block") < ew.WEEKLY_RULES.index("NOTHING OF YOURS BETWEEN THE HOOK")
 # the hook starts with what these episodes are, then this week's highlights; the hook picker gets the same form
 assert "Elon Musk's eyes" in ew.OPEN_LINE
 # no subscribe ask in the script: the explainer's subscribe slide, a quarter in, says the weekly words
@@ -249,6 +250,13 @@ other = "Title: Musk Will Win\nHost: One.\nHeading: Weekly Update\nHost: Two.\nH
 assert ew.shape_opening(other) == other
 no_chapter = "Title: Elon on AI This Week: Cat\nHost: From December 10.\nHeading: Weekly Update\nHost: " + ew._OLD_UPDATE_LINE + "\n"
 assert ew.shape_opening(no_chapter) == no_chapter
+# the app's hosts passage, already sitting before Chapter 1, stays its own section
+with_hosts = shaped.replace(
+    "Heading: Chapter 1 - Robotaxi",
+    "Heading: Who We Are\nHost:\nChristian and I have spent more than forty years, between us, working at some of the largest software companies in the world.\nHeading: Chapter 1 - Robotaxi")
+kept_hosts = ew.shape_opening(with_hosts)
+assert "Heading: Who We Are" in kept_hosts and "forty years" in kept_hosts.split("Heading: Chapter 1")[0]
+assert kept_hosts.split("Heading: Who We Are")[0].count("\nHost:") == 1
 assert "—" not in spoken and "by the end" not in spoken and "you will learn" not in spoken
 wired = pw._shape_weekly_opening("Elon on AI This Week: Tesla Robotaxi vs Owning a Car", ew.WEEKLY_MARK, TWO_HOSTS)
 assert _hosts_before_chapter(wired)[0] == ["Host:"] and _opening_spoken(wired).startswith(ew.OPEN_LINE)
@@ -277,3 +285,13 @@ assert "(His whole answer is a bullseye: he says that post is exactly right.)" i
 assert "SAY WHO DID WHAT: @dylan wrote that post, not Elon. Elon replied to it." in _sheet
 assert "SAY WHO DID WHAT: @sam wrote that post, not Elon. Elon shared it with his own words (a quote post)." in _sheet
 print("OK weekly: who wrote a post, what Elon did with it, his stance")
+
+# The script never talks about the search (the creator, 2026-12-21, of "Not found in our search" on a card)
+assert "NEVER TALK ABOUT THE SEARCH" in ew.WEEKLY_RULES and "ask for NO card, placeholder or note for it" in ew.WEEKLY_RULES
+_s2 = ew.posts_sheet({"start": "2026-12-13", "end": "2026-12-20", "seen": 1, "posts": [
+    {"text": "There are also usage bugs that are being fixed", "url": "https://x.com/elonmusk/status/31", "date": "2026-12-19", "about_ai": True,
+     "topic": "Grok Bot", "kind": "reply", "to_handle": "SystemsArthur", "to_text": "", "to_url": "https://x.com/SystemsArthur/status/30"}]})
+assert "never tell the viewer it could not be read" in _s2 and "SAY WHO DID WHAT: @SystemsArthur wrote that post, not Elon. Elon replied to it." in _s2
+import explainer_video as _xv
+assert "NEVER SHOW HOW THE VIDEO WAS MADE" in _xv.SYSTEM_PROMPT
+print("OK weekly: nothing about the search is said or shown")

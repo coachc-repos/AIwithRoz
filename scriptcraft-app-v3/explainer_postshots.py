@@ -322,6 +322,95 @@ def _quote_post(body: str, project, store: dict) -> str:
     return re.sub(r'class="quote-split\b', 'class="quote-split has-post' + (" tall-post" if tall else ""), body, count=1)
 
 
+# 📌 A post with something beside it (the user, 2026-12-21, of a scene whose left half was the whole slide shrunk
+# into a small window and whose right half was a recording of the post's page: "The left side shows a window that
+# is a slide itself instead of placing the contents in the full half of the scene ... if the posts has a video in it
+# it should show the video in its own window and take the post as a quote on the same scene"). The app lays these
+# scenes out itself, with no Claude call:
+#   - the post's own video is on the slide: the video plays in its window on one side and the post's words are the
+#     large quote on the other, with who wrote it;
+#   - a demo (a recording or a simulated one) is beside the post: the post's real screenshot fills the left half,
+#     as large as fits (a long post from its top), and the demo has the right half.
+# What Claude drew for the slide is not shown then: the post and its media are the scene.
+POST_VIDEO_PLACE = "left"           # where the post's own video goes when the app puts it on the slide
+_LEFT_PLACES = ("left", "left-half", "left-tall", "left-small", "left-upper", "left-lower", "upper-left", "middle-left", "lower-left")
+_POST_ID_RE = re.compile(r'data-post="(\d+)"')
+_PIC_LINK_RE = re.compile(r"\s*(?:pic\.twitter\.com|pic\.x\.com|https?://t\.co)/\S+", re.I)
+
+
+def post_video_clips(data: dict) -> dict:
+    """{post id: clip record} for the ready clips that are a post's own video (explainer_postvideos)."""
+    labels = {str(a.get("label") or ""): str(a.get("post") or "") for a in ((data or {}).get("post_videos") or {}).get("added") or []
+              if isinstance(a, dict) and a.get("post")}
+    out = {}
+    for c in ((data or {}).get("youtube") or {}).get("clips") or []:
+        pid = labels.get(str((c or {}).get("label") or ""))
+        if pid and c.get("status") == "ready" and pid not in out:
+            out[pid] = c
+    return out
+
+
+def _esc(text: str) -> str:
+    return (str(text or "").replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;"))
+
+
+def media_scenes(compiled: dict, project) -> dict:
+    """Lay out the post scenes that have a clip or a simulated demo beside the post (see above). Changes
+    compiled["html"] and compiled["spots"]; returns {slide id: "video" | "demo"} for the scenes it laid out."""
+    html = (compiled or {}).get("html") or ""
+    data = getattr(project, "data", None) or {}
+    store = shots(project)
+    if not html or not store or "data-post=" not in html:
+        return {}
+    clips = {str(c["slide"]): c for c in (data.get("youtube") or {}).get("clips") or []
+             if isinstance(c, dict) and c.get("slide") and c.get("status") == "ready"}
+    sims = {str(k): v for k, v in (data.get("app_demos") or {}).items()
+            if isinstance(v, dict) and isinstance(v.get("spec"), dict) and v.get("on", True)}
+    own = {c.get("id"): pid for pid, c in post_video_clips(data).items()}
+    chosen = data.get("slide_spots") if isinstance(data.get("slide_spots"), dict) else {}
+    spots = compiled.setdefault("spots", {})
+    done = {}
+
+    def section(m):
+        open_tag, sid, body, close = m.group(1), m.group(2), m.group(3), m.group(4)
+        got = _POST_ID_RE.search(body)
+        clip, sim = clips.get(sid), sims.get(sid)
+        if not got or sid in chosen or sid in (spots.get("cinema") or {}) or not (clip or sim):
+            return m.group(0)
+        if clip and clip.get("id") in own:                      # the post's own video: the video and the quote
+            rec = store.get(own[clip["id"]]) or store.get(got.group(1)) or {}
+            text = _PIC_LINK_RE.sub("", " ".join(str(rec.get("text") or "").split())).strip()
+            if not text:
+                return m.group(0)
+            who = " ".join(x for x in (rec.get("name") or "", f'(@{rec["handle"]})' if rec.get("handle") else "") if x) or "the post"
+            flip = str(clip.get("place") or "") not in _LEFT_PLACES
+            done[sid] = "video"
+            return (open_tag + f'\n  <div class="quote-split post-quote{" flip" if flip else ""}"><figure class="qs-quote" data-anim="rise">'
+                    f'<blockquote class="{"long" if len(text) > 120 else ""}">{_esc(text)}</blockquote>'
+                    f'<figcaption>— {_esc(who)}, post on X</figcaption></figure></div>\n' + close)
+        place = str((clip or {}).get("place") or "") if clip else str((sim or {}).get("place") or "right-half")
+        if place != "right-half" or "quote-split has-post" in body:
+            if place == "right-half":
+                done[sid] = "demo"                              # (a quote slide with its post in the left pane: as it is)
+            return m.group(0)
+        pid = got.group(1)
+        rec = store[pid] if pid in store else None
+        if not rec:
+            return m.group(0)
+        full = max(1, int(rec.get("h") or 1))
+        w, h = _size(project, pid, QUOTE_W)
+        h = max(2, round(h * min(full, card_bottom(Path(project.dir) / rec["file"])) / full))
+        tall = h > w * (968 / 884)
+        done[sid] = "demo"
+        return (open_tag + f'\n  <div class="post-pane{" tall" if tall else ""}" data-post="{pid}" data-anim="rise">'
+                f'<img alt="" width="{w}" height="{h}" src="{uri(project, pid, QUOTE_W, trim=True)}"></div>\n' + close)
+
+    compiled["html"] = _SEC_RE.sub(section, html)
+    for sid in done:
+        spots.setdefault("slides", {})[sid] = "full"            # (the slide is not shrunk beside its media)
+    return done
+
+
 _DEMO_KIND_RE = re.compile(r'\sdata-demo="[^"]*"')
 _PROMOTE_CARD = (
     '<div class="card" style="position:absolute; left:140px; top:160px; width:1000px">'

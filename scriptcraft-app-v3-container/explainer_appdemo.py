@@ -568,7 +568,7 @@ def settle(project, compiled: Optional[dict] = None) -> dict:
     stays: an older simulated demo is turned off (it is kept), an older recorded demo comes off the slide (it
     stays in the clip list). A recorded demo with no spot of its own on a post goes to the right half, beside
     the post. Writes only when something changes: {"sim_off": [...], "clip_off": [...], "placed": [...]}."""
-    out = {"sim_off": [], "clip_off": [], "placed": []}
+    out = {"sim_off": [], "clip_off": [], "placed": [], "post_video": []}
     data = getattr(project, "data", None) or {}
     clips = clips_on(data)
     if not clips:
@@ -590,6 +590,24 @@ def settle(project, compiled: Optional[dict] = None) -> dict:
                     continue
                 store[sid] = {**rec, "on": False}
                 out["sim_off"].append(sid)
+            # 🎬 The post's own video beats a recording of the post's page (the user, 2026-12-21: "if the posts has
+            # a video in it it should show the video in its own window and take the post as a quote on the same
+            # scene"): the video the app pulled from that post goes on the slide, the recording stays in the list.
+            if compiled is not None and str(row.get("label") or "").startswith(RECORDED_LABEL) and row.get("slide") == sid:
+                try:
+                    import explainer_postshots as _ps
+                    shown = _ps._POST_ID_RE.search(section_html(compiled, sid))
+                    vid = _ps.post_video_clips(project.data).get(shown.group(1)) if shown else None
+                    mine = next((c for c in rows if isinstance(c, dict) and vid and c.get("id") == vid.get("id")), None)
+                    if mine is not None and not mine.get("slide"):
+                        tall = float(mine.get("height") or 0) > float(mine.get("width") or 0)
+                        # (a portrait video fills the left half; a wide one has the framed 16:9 window there)
+                        mine["slide"], mine["place"] = sid, ("left-half" if tall else _ps.POST_VIDEO_PLACE)
+                        row["slide"] = ""
+                        out.setdefault("post_video", []).append(sid)
+                        continue
+                except Exception:  # noqa: BLE001 - the recording stays
+                    pass
             if (compiled is not None and not row.get("place") and str(row.get("label") or "").startswith(RECORDED_LABEL)):
                 m = next((x for x in compiled.get("slides") or [] if str(x.get("id")) == sid), None)
                 if m is not None and shows_post(compiled, m, project) and not presenter_boxes(compiled, m):
@@ -669,13 +687,29 @@ def _articles(project) -> list:
     return arts if isinstance(arts, list) else []
 
 
+_SECTIONS: dict = {}            # the last pages, each split into its sections once: {(len, hash): {slide id: section}}
+_SECTION_ALL_RE = re.compile(r'<section\b[^>]*>.*?</section>', re.S)
+_SECTION_ID = re.compile(r'<section\b[^>]*\bid="([^"]*)"')
+
+
 def section_html(compiled: dict, sid: str) -> str:
-    """The compiled <section> for one slide, or ''."""
+    """The compiled <section> for one slide, or ''. (The page is split once and kept: this is asked for every
+    slide on every answer the app gives.)"""
     html = (compiled or {}).get("html") or ""
     if not sid or not html:
         return ""
-    found = re.search(r'<section\b[^>]*\bid="' + re.escape(str(sid)) + r'"[^>]*>.*?</section>', html, re.S)
-    return found.group(0) if found else ""
+    key = (len(html), hash(html))
+    got = _SECTIONS.get(key)
+    if got is None:
+        got = {}
+        for m in _SECTION_ALL_RE.finditer(html):
+            i = _SECTION_ID.match(m.group(0))
+            if i and i.group(1) not in got:
+                got[i.group(1)] = m.group(0)
+        while len(_SECTIONS) >= 4:
+            _SECTIONS.pop(next(iter(_SECTIONS)))
+        _SECTIONS[key] = got
+    return got.get(str(sid), "")
 
 
 def _overlap_area(a, b) -> int:

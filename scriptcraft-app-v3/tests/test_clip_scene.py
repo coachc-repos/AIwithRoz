@@ -147,7 +147,8 @@ def check_slide_and_video() -> None:
         recs = xv._insert_clip_records(q)
         assert recs[0]["place"] == "left-half" and xv.clip_pane("left-half") == xv.spot_box("left-half"), \
             "the clip fills its half"
-        assert comp["spots"]["slides"][rec["id"]] == xv.spot_fit("right-half", 1920, 1080), comp["spots"]["slides"]
+        # (2026-12-21: the scene's contents take the whole other half, not a 16:9 window in it)
+        assert comp["spots"]["slides"][rec["id"]] == xv.spot_box("right-half") and comp["spots"]["cover"][rec["id"]] == "fit", comp["spots"]["slides"]
         assert len(eleven.calls) == 4, "the second clip was transcribed (again a missing model first)"
         # Off again: the clip large in the middle.
         xc.remove_scene(q, rec["id"])
@@ -249,7 +250,10 @@ def check_any_spot() -> None:
             else:
                 # A clip filling a half leaves the scene the other half's pane (as a presenter there does).
                 took = xv.spot_inner(spot) if spot in xv.CLIP_FILL_SPOTS else want
-                assert room == (xv.free_slide_pane([took]) or "full"), (sid, spot, room)
+                if spot in ("left-half", "right-half"):      # (2026-12-21: the scene has the WHOLE other half)
+                    assert room == xv.spot_box("right-half" if spot == "left-half" else "left-half") and comp["spots"]["cover"][sid] == "fit", (sid, spot, room)
+                else:
+                    assert room == (xv.free_slide_pane([took]) or "full"), (sid, spot, room)
             assert cue_times(comp["html"], sid) == base[sid], (sid, spot)   # the parts still come in on the words
         # The render lays each clip into the same pane (render items are found by their slide's start).
         at = {m["id"]: m["t0"] for m in comp["slides"]}

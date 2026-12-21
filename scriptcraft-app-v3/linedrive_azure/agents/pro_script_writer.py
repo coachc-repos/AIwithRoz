@@ -572,6 +572,71 @@ def density_report(text: str) -> dict:
             "repeats": repeats, "empty_paragraphs": len(empty), "paragraphs": len(paras)}
 
 
+# 🧹 What a finished script must never carry, taken out by the app itself (the creator, 2026-12-21: "make sure the
+# bugs we are fixing with the current script does NOT happen again with new scripts"). The writers' rules forbid these
+# lines; a rule can still be missed, so every new script is also read for them and they are cut:
+#   - how the script was made: "our search", "did not load", "not found in our search", "could not be read"
+#     (the weekly hook's count, "we found forty three Elon Musk posts", is the one line of that kind that stays);
+#   - the hosts' years of experience or employers (out of script generation until the channel settles how to say it).
+# A spoken sentence that has one is cut whole; a production note that asks for a "not found" card is cut whole.
+_LEAK_RES = (
+    ("how the script was made", re.compile(
+        r"\bour search\b|\bthe search (?:did not|didn't|could not|couldn't)\b|\bdid not load\b|\bdidn't load\b|"
+        r"\bnot found in (?:our|the) search\b|\bcould not be read\b|\bcouldn't be read\b|"
+        r"\bshowed [\"“']?not found\b|\bwe could not (?:find|read|load)\b|\bwe couldn't (?:find|read|load)\b", re.I)),
+    ("the hosts' experience", re.compile(
+        r"\b(?:40|forty)(?:\s*\+|[ -]plus)? years\b|\byears combined at\b|\b(?:combined|collective) (?:\w+ )?years (?:at|in|of)\b|"
+        r"\bour (?:years|decades|experience) at (?:the )?(?:world's )?top software compan", re.I)),
+)
+
+
+def _is_hosts_line(text: str) -> bool:
+    try:
+        from linedrive_azure.agents.channel_performance import HOSTS_LINE
+    except Exception:  # noqa: BLE001
+        return False
+    return " ".join(str(text or "").split()) == HOSTS_LINE
+
+
+def leak_guard(script: str) -> tuple:
+    """(the script without the lines a viewer must never get, [{"why", "text"}] for what was cut)."""
+    out, cut = [], []
+    for line in str(script or "").split("\n"):
+        bare = line.strip()
+        if not bare:
+            out.append(line)
+            continue
+        if bare.startswith("[") or re.match(r"^(?:Title|Heading|Host|FINAL HOOK|[A-Z][A-Z /&-]{3,}):", bare):
+            why = next((w for w, rx in _LEAK_RES if rx.search(bare)), "") if bare.startswith("[") else ""
+            if why:
+                cut.append({"why": why, "text": bare[:200]})
+                continue
+            out.append(line)
+            continue
+        if _is_hosts_line(bare):                    # (the hosts' one approved passage, added by the app: it stays)
+            out.append(line)
+            continue
+        kept = []
+        for sent in re.split(r"(?:(?<=[.!?])|(?<=[.!?][\"”']))\s+(?=[A-Z\"“])", bare):
+            why = next((w for w, rx in _LEAK_RES if rx.search(sent)), "")
+            if why:
+                cut.append({"why": why, "text": sent[:200]})
+            else:
+                kept.append(sent)
+        if kept:
+            out.append(line[:len(line) - len(line.lstrip())] + " ".join(kept))
+    text = re.sub(r"\n{3,}", "\n\n", "\n".join(out))
+    return text, cut
+
+
+def leak_summary(cut: list) -> str:
+    """One Progress Log line for leak_guard() ('' when nothing was cut)."""
+    if not cut:
+        return ""
+    kinds = sorted({c["why"] for c in cut})
+    return (f"🧹 {len(cut)} line(s) taken out of the script ({'; '.join(kinds)}). First: \"{cut[0]['text'][:110]}\"")
+
+
 def density_summary(text: str) -> str:
     """One Progress Log line for density_report()."""
     r = density_report(text)

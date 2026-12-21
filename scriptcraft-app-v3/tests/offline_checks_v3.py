@@ -4250,7 +4250,8 @@ def _():
     from linedrive_azure.agents import pro_script_writer as pw  # noqa: PLC0415
     rules = ew.WEEKLY_RULES
     assert "the only Host block before Chapter 1" in rules
-    assert "no second Host block" in rules and "NOTHING BETWEEN THE HOOK AND THE FIRST CHAPTER" in rules
+    assert "no second Host block" in rules and "NOTHING OF YOURS BETWEEN THE HOOK AND THE FIRST CHAPTER" in rules
+    assert "do not write it" in rules
     assert 'heading "Weekly Update"' not in rules and ew.SUBSCRIBE_LINE not in rules
     assert rules.index(ew.OPEN_LINE) < rules.index("in the same Host block")
     brief = ew.weekly_brief("Elon on AI This Week: Robotaxi", ew.WEEKLY_MARK + "\nWEEK: 2026-12-13 to 2026-12-20\nLead.",

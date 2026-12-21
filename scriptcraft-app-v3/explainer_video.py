@@ -343,6 +343,8 @@ HARD RULES
 - ONE LOGO, ONE PRODUCT (the creator, 2026-12-20: "make clear the difference between grok and grok bot -- there should be separate icons"). A product with a longer name is ANOTHER product with its own logo key: Grok (xAI's model and chat assistant) is data-logo="grok"; Grok Bot (xAI's agent that does tasks for you) is data-logo="grok-bot", never "grok". The same for every such pair (Claude and Claude Code, Gemini and Gemini Spark, ChatGPT and ChatGPT Agent): the key is the product's whole name in lower case with hyphens. Never put one product's logo beside another product's name, and when a slide is about both, show both logos with their names.
 - Never include a photo or likeness of a real person. Use the name in type plus the person's company logos. If a photo would help, leave a framed photo spot (class photo-spot); the user uploads a photo into it, and it fills the spot. (The user's presenter footage, placed by the app through data-host, is the one exception.)
 - Never create mock social posts, receipts, statements or records that could pass as real. Use skeleton UI: gray bars and icons, no names or quote text. A post on X is <div class="skeleton xpost"> with one sk-avatar and two or three sk-line bars: the page gives it the X logo, a name bar and the post's row of icons, and shows the real post's screenshot there when it has one. The post is the LARGEST group on its slide: its card about 700px wide or more, any other cards clearly smaller, and the whole card inside the frame (its top at 420px or higher, since the post's picture is about half as tall as the card is wide).
+- NEVER SHOW HOW THE VIDEO WAS MADE (the user, 2026-12-21, of a card that read "Not found in our search": "is that a script bug???"). No card, label, chalk note or placeholder says that something was not found, did not load, could not be read or was missing from a search, and none stands in for a post, a page or a picture the video does not have. When a production note asks for such a card, do not draw it: show what the video does have (the post that is there, the point in plain words).
+- WORDS BESIDE A POST: QUOTE IT WHOLE OR SAY ITS POINT, never half of each (the user, 2026-12-21, of a card that read "Hey genius" in quote marks beside a card labelled Summary that held the rest of the same sentence: "we need to get better on what to summarize versus quote"). The real post is on screen, so the viewer reads its words there. A card beside it does ONE of two things, and its form says which. (a) A QUOTE, in quote marks: one complete sentence of the post, or one complete clause that makes sense alone, copied word for word, and only when the narration says that line. Never a fragment (two or three words of a longer sentence), never a quote that stops before its point, never one sentence split over two cards. At most one quote card beside a post. (b) THE POINT, with no quote marks: what the post means, in plain words of your own (what he is answering, who gains, what changes for the viewer). It must add something the post does not say outright; the post's own words put in another order or in capitals are not a point. Never label a card "Summary". When neither a whole quote nor a real point fits, show the post alone with a small label of whose post it is and its day.
 - Show figures exactly as the script states them. Wrap every on-screen figure that a [VERIFY BEFORE RENDER] note covers in a data-ph span keyed to the plan's figures, and every [insert] value in a data-ph span keyed to the plan's inserts. Never invent a number for an [insert].
 - No smooth gradients, glows, shadows or blur anywhere: dark gradients band badly after YouTube re-encodes. Flat colors, crisp shapes, clean strokes and small discrete particles only.
 - Keep every slide as neutral and factual as the script.
@@ -946,6 +948,13 @@ def arrangement(data: dict, compiled: dict, extra_clips: Optional[list] = None) 
             out["slides"][sid] = slide_spot_box(want)
             if want in SLIDE_TALL:
                 out["cover"][sid] = True        # (not shrunk: the half shows the slide's own side)
+        elif new and c and clip_place(c) in ("left-half", "right-half") and len(halves) == 1:
+            # A clip fills one half: the slide's contents take the WHOLE other half (the user, 2026-12-21: "RULE: if
+            # there are slide contents on the left side of a scene distribute them on that whole left half not cram
+            # them into a small window"). The slide is not shrunk into a 16:9 box with a card behind it: the half
+            # shows the slide's own contents as large as they fit ("fit": runtime.js measures where they are).
+            out["slides"][sid] = slide_spot_box("left-tall" if "right" in halves else "right-tall")
+            out["cover"][sid] = "fit"
         elif new:
             out["slides"][sid] = free_slide_pane(boxes) or "full"
         if new:
@@ -3263,12 +3272,14 @@ def clip_view(project: "Project", clip: dict, place: str, pane: Optional[list], 
 # pixels). For the spot the clip plays in, a copy of the clip is made in that spot's own shape: it
 # starts on the view the clip always had there and goes in until the passage fills the spot's width,
 # then back. The page and the render both play that copy, so they show the same picture.
-FOLLOW_VERSION = 2
-FOLLOW_MAX = 2.6            # at most this many frame pixels for one recorded pixel
+FOLLOW_VERSION = 3
+# (the user, 2026-12-21, of a recording that went in 2.6 times: "the demo eventually zooms in to much and everything
+# is out of focus". A recorded pixel is never shown larger than 1.6 frame pixels now, so the passage stays sharp.)
+FOLLOW_MAX = 1.6            # at most this many frame pixels for one recorded pixel
 # While a passage is read, the rest of the page goes soft and only the passage stays sharp (user,
 # 2026-12-05: "can we use a blur mask on the rest of the demo and only have clarity of that section toward
 # the end of the demo?"). It comes on and goes off with the same ease as the move in.
-FOLLOW_BLUR = 7.0           # the blur's radius, in pixels of a copy 1280 wide
+FOLLOW_BLUR = 3.5           # the blur's radius, in pixels of a copy 1280 wide (half of what it was: the page stays readable)
 FOLLOW_KEEP = 0.22          # room kept sharp around the passage, as a share of its height (and a few pixels)
 FOLLOW_FEATHER = 5.0        # how soft the edge between sharp and blurred is, in the same pixels
 FOLLOW_PAD = 1.1            # the passage with a little room beside it, as a share of its width
@@ -12949,7 +12960,7 @@ class Project:
                           inserts_of(self.data), spot_key, subscribe_out(self),
                           self.data.get("credibility") or {}, chan_books, glass_on(self.data), surface_key(self.data),
                           sorted(slide_surfaces_of(self.data).items()), hud_label_on(self.data),
-                          __import__("explainer_broll").cache_key(self.data), __import__("explainer_postshots").stamp(self), "no-chapter-labels-2", "sub-live-1", "product-logos-1", "post-tall-1", "post-beside-2", "no-brown-1", "scene-box-1", "toon-sides-1", "toon-talk-1", "edit-board-1", "toon-insert-1", "tweet-inset-1", _fxsound.on(self.data)],
+                          __import__("explainer_broll").cache_key(self.data), __import__("explainer_postshots").stamp(self), "no-chapter-labels-2", "sub-live-1", "product-logos-1", "post-tall-1", "post-beside-2", "no-brown-1", "post-media-1", "scene-box-1", "toon-sides-1", "toon-talk-1", "edit-board-1", "toon-insert-1", "tweet-inset-1", _fxsound.on(self.data)],
                          sort_keys=True, default=str)
         with self.lock:
             if self._compiled and self._compiled[0] == key:
@@ -13067,6 +13078,7 @@ class Project:
             out["html"] = _pshots.dress(out["html"], self, out.get("said") or {})
             _pshots.sync_tweet_kinds(out)
             post_beside_demo(out, self.data)
+            _pshots.media_scenes(out, self)         # 📌 a post with its video or a demo beside it
             out["html"] = no_brown(out["html"])
         except Exception as e:      # noqa: BLE001 - the drawn stand-in stays
             print(f"post screenshots skipped: {e}", file=sys.stderr)

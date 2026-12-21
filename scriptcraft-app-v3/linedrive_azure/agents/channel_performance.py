@@ -497,9 +497,46 @@ PAYOFF_PROMISE_RULE = (
 # script generation"). No writer adds it now. OPEN ITEM: a natural way to give the hosts' software background
 # (said outright, slipped in as "based on our experience at top software companies ...", or a short intro clip after
 # the hook). The name is kept: every writer already carries this rule.
+# 2026-12-21, later the same day, the creator chose the words and where they go: "going with this one ... make sure
+# the new scripts generated have this somewhere moving forward". The app puts the passage into every new script
+# itself, word for word, as its own short section right after the hook and before the first chapter (add_hosts_line):
+# it is never left to a writer to place, so it cannot land in an unrelated scene again. Writers still write no line
+# of their own about the hosts.
+HOSTS_LINE = ("Christian and I have spent more than forty years, between us, working at some of the largest software "
+              "companies in the world. We don't have all the answers. But that time taught us how this industry works, "
+              "and we use it to make AI easier to understand and to help you see what is coming next.")
+HOSTS_HEADING = "Who We Are"
+_RULE_LINE = "_" * 60
+
 CREDIBILITY_IN_BODY_RULE = (
-    "NO CREDENTIALS SENTENCE (the creator, 2026-12-21: the sentence that Christian and Roz have many years at top software companies was landing in scenes it had nothing to do with, which defeats its purpose; it is out of script generation until the channel settles how to say it). Do not write any sentence about the hosts' years of experience, their employers, their careers or their place in the AI industry: not in the FINAL HOOK, not in the story body, not in the close. The script tells the story; the hosts' background is not part of it. The hook still opens on the contradiction and still ends on the open question or a concrete stake. A non-tutorial hook still has no payoff promise."
+    "NO CREDENTIALS SENTENCE OF YOUR OWN (the creator, 2026-12-21: a sentence about Christian and Roz's years at top "
+    "software companies was landing in scenes it had nothing to do with). Do not write any sentence about the hosts' "
+    "years of experience, their employers, their careers or their place in the AI industry: not in the FINAL HOOK, "
+    "not in the story body, not in the close. The app adds the hosts' one approved passage itself, word for word, in "
+    "its own short section right after the hook; do not write it, repeat it, paraphrase it or refer to it. The hook "
+    "still opens on the contradiction and still ends on the open question or a concrete stake. A non-tutorial hook "
+    "still has no payoff promise."
 )
+
+
+def add_hosts_line(script: str) -> tuple:
+    """(the script with the hosts' approved passage in its own section before the first chapter, True when it was
+    added). A script that has the passage already, or has no heading to put it before, is returned as it is."""
+    text = str(script or "")
+    if not text.strip() or HOSTS_LINE[:60] in text:
+        return text, False
+    heads = list(re.finditer(r"^#?\s*Heading:\s*(.*)$", text, re.M))
+    if not heads:
+        return text, False
+    first = next((h for h in heads if re.match(r"\s*Chapter\b", h.group(1), re.I)), None) or heads[0]
+    block = (f"Heading: {HOSTS_HEADING}\n"
+             "[PRODUCTION BEGIN]\n"
+             "[ON SCREEN / RESOLVE] Roz to camera, full frame, for this passage only. No cards, no figures, no title. "
+             "It plays right after the hook, before the first chapter.\n"
+             "[PRODUCTION END]\n"
+             f"Host:\n{HOSTS_LINE}\n"
+             f"{_RULE_LINE}\n")
+    return text[:first.start()] + block + text[first.start():], True
 
 # Spoken phrases the rule bans in a non-tutorial hook or opening. "You'll" and
 # "you will" both count. "by the end" covers "by the end of this video".
@@ -660,7 +697,7 @@ def retention_rules_body(teaching: bool = False) -> str:
         "In this pipeline the FINAL HOOK is all that plays before the channel intro. So the contradiction and "
         "the specific example are both inside the FINAL HOOK, in its word slot. The question and the stake are in "
         "the hook too, or in the first two sentences after it. "
-        "There is no sentence about the hosts' experience or employers anywhere in the script (see NO CREDENTIALS SENTENCE). "
+        "You write no sentence about the hosts' experience or employers anywhere in the script (see NO CREDENTIALS SENTENCE OF YOUR OWN). "
         "Name the exact thing, not the category: the hook and every chapter title name a specific product, "
         "event, person, or genre (for example, Roblox \"In this town\" shorts, or OpenAI's December 9 "
         "chat-ending rule), not \"AI slop\" or \"AI tools\".",

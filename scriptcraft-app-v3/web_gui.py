@@ -2379,6 +2379,29 @@ async def process_script_creation(session_id, topic, audience, tone,
             if _elon_weekly.wants_weekly(topic, description, raw_script_content):
                 raw_script_content = _elon_weekly.shape_opening(raw_script_content)
 
+            # 🧹 Lines a viewer must never get (how the script was made, the hosts' experience line) are cut here,
+            # whatever the writer did (pro_script_writer.leak_guard).
+            try:
+                from linedrive_azure.agents.pro_script_writer import leak_guard, leak_summary
+                raw_script_content, _cut = leak_guard(raw_script_content)
+                if _cut:
+                    print(leak_summary(_cut))
+                    streamer.send_update(leak_summary(_cut), 98)
+            except Exception as _lge:
+                logger.warning(f"Script leak guard skipped: {_lge}")
+            # 🧑‍🤝‍🧑 The hosts' one approved passage, in its own short section right after the hook (the creator,
+            # 2026-12-21: "make sure the new scripts generated have this somewhere moving forward"). The app adds
+            # it, word for word; no writer places it.
+            try:
+                from linedrive_azure.agents import channel_performance as _cph
+                raw_script_content, _added = _cph.add_hosts_line(raw_script_content)
+                if _added:
+                    _hl = "🧑‍🤝‍🧑 The hosts' passage was added after the hook, before the first chapter."
+                    print(_hl)
+                    streamer.send_update(_hl, 98)
+            except Exception as _hle:
+                logger.warning(f"Hosts' passage not added: {_hle}")
+
             # How well the spoken text kept the writers' ASD-STE100 plain speech rules.
             try:
                 from linedrive_azure.agents.pro_script_writer import plain_speech_summary
@@ -13523,7 +13546,8 @@ def _xv_demo_settle(p) -> None:
                     + "; ".join(x for x in (
                         f"the recorded clip plays on {', '.join(done['sim_off'])} (the simulated demo is kept, off)" if done["sim_off"] else "",
                         f"the simulated demo plays on {', '.join(done['clip_off'])} (the older recording is in the clip list)" if done["clip_off"] else "",
-                        f"the recording on {', '.join(done['placed'])} plays in the right half, beside its post" if done["placed"] else "") if x))
+                        f"the recording on {', '.join(done['placed'])} plays in the right half, beside its post" if done["placed"] else "",
+                        f"the post's own video plays on {', '.join(done.get('post_video') or [])} with the post as the quote (the recording of its page is in the clip list)" if done.get("post_video") else "") if x))
     except Exception as e:  # noqa: BLE001
         logger.warning("Demo settle skipped: %s", e)
 
@@ -14680,21 +14704,35 @@ def _xv_auto_media(pid: str, title: str, wait: Optional[float] = None, pause: fl
         if started:
             _xv_log("🚀 Started by themselves with the build: " + "; ".join(started)
                     + ". The animation follows the drawings. (The same paid runs as the buttons; the switch is under Look.)")
-        # the animation, when the drawings are in
-        t0 = time.time()
-        while _xv.job_running(pid, "draw") and time.time() - t0 < wait:
+        # ✂️ the footage cut-outs of the cut-out boards (user, 2026-12-21, of an empty footage frame on a board:
+        # "why is this video not here as the b-roll was already generated for the whole video?"). They are made
+        # in the b-roll lane, so they start when the b-roll backgrounds are done. And the animation, when the
+        # drawings are in.
+        foot = [t["key"] for t in ((st.get("footage") or {}).get("tiles") or []) if not t.get("made") and t.get("shot")]
+        foot_done, anim_done, t0 = not foot, False, time.time()
+        while not (foot_done and anim_done):
+            if not foot_done and not _xv.job_running(pid, "broll"):
+                foot_done = True
+                d = post("footage", {"action": "make", "keys": foot})
+                if d.get("success"):
+                    started.append(f"footage for {len(foot)} cut-out(s) on the boards")
+                    _xv_log(f"🚀 Grok films the {len(foot)} footage cut-out(s) of the boards (started by itself)")
+                else:
+                    _xv_log(f"🚀 The boards' footage did not start by itself: {d.get('error') or ''}", "warning")
+            if not anim_done and not _xv.job_running(pid, "draw") and not _xv.job_running(pid, "anim"):
+                anim_done = True
+                p = _xv_project(title, pid) or p
+                ta = (_xv_state(p).get("toon_anim") or {})
+                if (ta.get("can") or 0) > 0 and (drawing or (td.get("missing") or 0) == 0):
+                    d = post("toon-draw", {"animate": True})
+                    if d.get("success") and not d.get("nothing"):
+                        started.append(f"the animation of {ta.get('can')} shot(s)")
+                        _xv_log(f"🚀 The drawings are in: Grok animates {ta.get('can')} shot(s) (started by itself)")
+                    elif not d.get("success"):
+                        _xv_log(f"🚀 The animation did not start by itself: {d.get('error') or ''}", "warning")
+            if foot_done and anim_done or time.time() - t0 >= wait:
+                break
             time.sleep(pause)
-        if _xv.job_running(pid, "draw") or _xv.job_running(pid, "anim"):
-            return {"started": started}
-        p = _xv_project(title, pid) or p
-        ta = (_xv_state(p).get("toon_anim") or {})
-        if (ta.get("can") or 0) > 0 and (drawing or (td.get("missing") or 0) == 0):
-            d = post("toon-draw", {"animate": True})
-            if d.get("success") and not d.get("nothing"):
-                started.append(f"the animation of {ta.get('can')} shot(s)")
-                _xv_log(f"🚀 The drawings are in: Grok animates {ta.get('can')} shot(s) (started by itself)")
-            elif not d.get("success"):
-                _xv_log(f"🚀 The animation did not start by itself: {d.get('error') or ''}", "warning")
     except Exception as e:  # noqa: BLE001 - the buttons still make everything
         _xv_log(f"🚀 Not everything started by itself ({str(e)[:200]}): use the buttons.", "warning")
     return {"started": started}

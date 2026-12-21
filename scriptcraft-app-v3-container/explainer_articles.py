@@ -531,15 +531,42 @@ def _pcm_stats(raw: bytes, channels: int, frame_bytes: int) -> tuple:
     return math.sqrt(acc / count) / 32768.0, crossings / count
 
 
+# The plain words of every slide of one page, read once (the user, 2026-12-21: "the explainer much slower ...
+# button clicks are super delayed"). The underline list asked for one slide's words 2,600 times a request on a
+# video that cites 24 posts, and each time searched the whole page: 3.8 s of every answer the app gave. The page is
+# now split once and kept (the last few pages, by their own text).
+_PLAIN_CACHE: dict = {}
+_PLAIN_KEEP = 4
+_SECTION_RE = re.compile(r'<section\b([^>]*)>([\s\S]*?)</section>', re.I)
+_SECTION_ID_RE = re.compile(r'\bid="([^"]*)"')
+
+
+def _plain_of(body: str) -> str:
+    body = re.sub(r"<script[\s\S]*?</script>|<style[\s\S]*?</style>", " ", body, flags=re.I)
+    body = re.sub(r"<[^>]+>", " ", body)
+    return re.sub(r"\s+", " ", body).strip()
+
+
+def _slides_plain(html: str) -> dict:
+    """{slide id: its plain words} for a page (the first section of an id wins, as a search would find it)."""
+    key = (len(html), hash(html))
+    got = _PLAIN_CACHE.get(key)
+    if got is None:
+        got = {}
+        for m in _SECTION_RE.finditer(html):
+            sid = _SECTION_ID_RE.search(m.group(1))
+            if sid and sid.group(1) not in got:
+                got[sid.group(1)] = _plain_of(m.group(2))
+        while len(_PLAIN_CACHE) >= _PLAIN_KEEP:
+            _PLAIN_CACHE.pop(next(iter(_PLAIN_CACHE)))
+        _PLAIN_CACHE[key] = got
+    return got
+
+
 def _slide_plain(html: str, slide_id: str) -> str:
     if not html or not slide_id:
         return ""
-    match = re.search(r'<section\b[^>]*\bid="' + re.escape(slide_id) + r'"[^>]*>([\s\S]*?)</section>', html, re.I)
-    if not match:
-        return ""
-    body = re.sub(r"<script[\s\S]*?</script>|<style[\s\S]*?</style>", " ", match.group(1), flags=re.I)
-    body = re.sub(r"<[^>]+>", " ", body)
-    return re.sub(r"\s+", " ", body).strip()
+    return _slides_plain(html).get(slide_id, "")
 
 
 def emphasis_prefs(data: Optional[dict]) -> dict:
