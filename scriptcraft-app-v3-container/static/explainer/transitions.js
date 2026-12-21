@@ -26,6 +26,18 @@
    automatic): a red ribbon with gold edges sweeps across and the new picture is behind it,
    while snow falls thicker and thicker, gold stars twinkle along the ribbon, then it clears.
 
+   Added 2026-12-20 (the user's transition spec: "add these transitions and make them default in
+   additional to the others"): whipy (the whip pan up the frame), tear (a data tear wipe: the edge
+   is torn into blocks with split colours and settles with a two-frame jitter), glitchcut (a cut
+   inside a few frames of glitch), flythrough (the old picture recedes out of focus, the new one
+   comes forward into focus), titlepush (the old picture flies into the lens, the new one settles),
+   chevron and chevronl (a solid chevron in the deck's accent colours crosses the frame as the
+   matte), iris (two solid circles grow from the centre, the new picture opens inside them),
+   softcut (a short blur crossfade), flash (a warm burn of light, the cut under its brightest
+   frame), radial (a hard cut inside a few frames of zoom blur), vanish (the old picture shrinks
+   to the centre and fades), punch (the old picture is blown up through one of its own panels
+   into the new one) and dissolve (a slow cross-dissolve, dealt only between two pictures).
+
    2026-12-04: zoom, lightspeed, pixel, glitch, warp, burn and split were rebuilt
    (the user, style by style: more detail, more fidelity, more professional). Two
    rules came with that day's other change, a 3D scene's picture taking part as a
@@ -99,18 +111,22 @@
             + '<path id="xv-mp-' + which + '" fill="' + ink + '" fill-rule="nonzero" d=""/>'
             + '</g></mask>';
     }
-    function whipDef(which) {
-        return '<filter id="xv-whip-' + which + '" x="-60%" y="0%" width="220%" height="100%" color-interpolation-filters="sRGB">'
+    // (`vert`: the same pan up the frame, for whipy: the tile repeats down, the smear is vertical)
+    function whipDef(which, vert) {
+        var id = 'xv-whip' + (vert ? 'v' : '') + '-' + which;
+        return '<filter id="' + id + '" ' + (vert ? 'x="0%" y="-60%" width="100%" height="220%"' : 'x="-60%" y="0%" width="220%" height="100%"')
+            + ' color-interpolation-filters="sRGB">'
             + '<feOffset in="SourceGraphic" dx="0" dy="0" x="0%" y="0%" width="100%" height="100%" result="box"/>'
             + '<feTile in="box" result="wrap"/>'
-            + '<feOffset id="xv-whip-' + which + '-off" in="wrap" dx="0" dy="0" result="pan"/>'
-            + '<feGaussianBlur id="xv-whip-' + which + '-blur" in="pan" stdDeviation="0 0" x="0%" y="0%" width="100%" height="100%"/>'
+            + '<feOffset id="' + id + '-off" in="wrap" dx="0" dy="0" result="pan"/>'
+            + '<feGaussianBlur id="' + id + '-blur" in="pan" stdDeviation="0 0" x="0%" y="0%" width="100%" height="100%"/>'
             + '</filter>';
     }
-    function setWhip(which, dx, blur) {
+    function setWhip(which, d, blur, vert) {
         ensureSvg();
-        attr('xv-whip-' + which + '-off', 'dx', dx.toFixed(1));
-        attr('xv-whip-' + which + '-blur', 'stdDeviation', Math.max(0, blur).toFixed(2) + ' 0');
+        var id = 'xv-whip' + (vert ? 'v' : '') + '-' + which, b = Math.max(0, blur).toFixed(2);
+        attr(id + '-off', vert ? 'dy' : 'dx', d.toFixed(1));
+        attr(id + '-blur', 'stdDeviation', vert ? '0 ' + b : b + ' 0');
     }
     function ensureSvg() {
         if (svgReady && document.getElementById('xv-fx-svg')) return;
@@ -187,7 +203,7 @@
             // see-through is pulled in from outside the picture and no edge of it shows (the same
             // idea as the glitch's jump). One filter for each of the two pictures: they are at
             // different places in the move in the same frame.
-            + whipDef('out') + whipDef('inn')
+            + whipDef('out') + whipDef('inn') + whipDef('out', true) + whipDef('inn', true)
             + '<filter id="xv-blur" x="-8%" y="-4%" width="116%" height="108%">'
             + '<feGaussianBlur id="xv-blur-amt" stdDeviation="0 0"/>'
             + '</filter>';
@@ -226,6 +242,7 @@
         el.style.maskRepeat = '';
         el.style.webkitMaskPosition = '';
         el.style.maskPosition = '';
+        if (el.__fxbox) { el.style.webkitMaskComposite = ''; el.style.maskComposite = ''; el.__fxbox = false; }
     }
     function clearEl(el) {
         if (!el) return;
@@ -937,6 +954,22 @@
             g.x = xmasX(p);
             g.d = 'M-8 -8L' + (g.x + XMAS.slant).toFixed(1) + ' -8L' + (g.x - XMAS.slant).toFixed(1) + ' ' + (H + 8) + 'L-8 ' + (H + 8) + 'Z';
             g.cov = clamp(g.x / W, 0, 1);
+        } else if (fx.style === 'tear') {
+            g.tear = tearShape(sn, p, fx.dur);
+            g.d = g.tear.d;
+            g.cov = g.tear.cov;
+        } else if (fx.style === 'chevron' || fx.style === 'chevronl') {
+            // The new picture is everything the chevron's middle line has passed; the band hides the edge.
+            g.left = fx.style === 'chevronl';
+            g.x = chevronX(p);
+            var cx0 = g.left ? W - g.x : g.x, cs = g.left ? -CHEV.slant : CHEV.slant, far = g.left ? W + 8 : -8;
+            g.d = 'M' + far + ' -8L' + (cx0 - cs).toFixed(1) + ' -8L' + cx0.toFixed(1) + ' ' + (H / 2) + 'L' + (cx0 - cs).toFixed(1) + ' ' + (H + 8)
+                + 'L' + far + ' ' + (H + 8) + 'Z';
+            g.cov = clamp((g.x - CHEV.slant / 2) / W, 0, 1);
+        } else if (fx.style === 'iris') {
+            g.iris = irisMove(p);
+            g.d = g.iris.r3 > 0.5 ? roundD(W / 2, H / 2, g.iris.r3) : '';
+            g.cov = clamp(Math.pow(g.iris.r3 / IRIS.R, 2), 0, 1);
         } else if (fx.style === 'burn') {
             g.burn = burnShape(sn, p);
             g.d = g.burn.holes.map(function (h) { return polyD(h.pts); }).join('');
@@ -1406,6 +1439,156 @@
                 }
             }
             o = shown;
+        } else if (fx.style === 'whipy') {
+            // The whip pan up the frame: as whip, with the travel and the smear down the picture.
+            var wv = whipMove(p, amp), bh = (el.offsetHeight || H) / H, vk = H / W * 1.25;
+            if (incoming) {
+                shown = smooth((p - (SWAP_AT.whipy - 0.07)) / 0.14);
+                if (shown > 0.004 && (wv.blurIn > 0.4 || Math.abs(wv.dxIn) > 0.5)) {
+                    setWhip('inn', wv.dxIn * vk * bh, wv.blurIn * vk * bh, true);
+                    el.style.filter = 'url(#xv-whipv-inn)';
+                }
+            } else {
+                shown = 1 - smooth((p - (SWAP_AT.whipy - 0.07)) / 0.14);
+                if (shown > 0.004 && (wv.blurOut > 0.4 || Math.abs(wv.dxOut) > 0.5)) {
+                    setWhip('out', wv.dxOut * vk * bh, wv.blurOut * vk * bh, true);
+                    el.style.filter = 'url(#xv-whipv-out)';
+                }
+            }
+            o = shown;
+        } else if (fx.style === 'tear') {
+            // The wipe's edge is the mask (torn into blocks). Both pictures go through the glitch
+            // filter while the edge crosses: their slices tear a little and split into colours, and
+            // in the last two frames the whole frame jumps down and back up as the new picture
+            // settles. All of it is inside the filter: neither element moves, the masks stay edge to edge.
+            var ts = g.tear, tjy = ts.step === ts.N - 2 ? 9 * amp : ts.step === ts.N - 1 ? -4 * amp : 0;
+            if (ts.env * amp > 0.05 || tjy) {
+                setGlitch(g.sn, { step: ts.step + 40, beat: false, tear: 34 * ts.env * amp, jx: 0, jy: tjy, split: 9 * ts.env * amp });
+                el.style.filter = 'url(#xv-glitch)';
+            }
+        } else if (fx.style === 'glitchcut') {
+            // A cut inside three or four frames of a broken signal: the old picture tears and splits
+            // into colours, the new one is there on the next frame, still torn, and is clean a frame later.
+            var gc = glitchCutMove(g.sn, p, amp);
+            shown = incoming ? (gc.after ? 1 : 0) : (gc.after ? 0 : 1);
+            if (shown && (gc.tear > 1 || Math.abs(gc.jx) > 0.5)) {
+                setGlitch(g.sn, { step: gc.step + 70, beat: true, tear: gc.tear, jx: gc.jx, jy: gc.jy, split: gc.split });
+                el.style.filter = 'url(#xv-glitch) brightness(' + gc.lit.toFixed(3) + ')';
+            }
+            o = shown;
+        } else if (fx.style === 'flythrough') {
+            // One move in depth: the old picture recedes (to a third of its size), goes out of focus
+            // and fades; the new one comes forward from far away into focus. A picture smaller than
+            // the frame has a soft edge (boxMask), so no hard edge of it shows.
+            var fe = easeIO4(p);
+            if (incoming) {
+                shown = smooth((p - 0.3) / 0.42);
+                var fsi = 0.2 + 0.8 * fe, fbi = 18 * (1 - fe) * (1 - fe) * amp;
+                if (shown > 0.004) {
+                    if (fsi < 0.9995) { el.style.transform = 'scale(' + fsi.toFixed(5) + ')'; boxMask(el, 7); }
+                    if (fbi > 0.3) el.style.filter = 'blur(' + fbi.toFixed(2) + 'px)';
+                }
+            } else {
+                shown = 1 - smooth((p - 0.18) / 0.44);
+                var fso = 1 - 0.7 * fe, fbo = 16 * Math.pow(fe, 0.8) * amp;
+                if (shown > 0.004) {
+                    if (fso < 0.9995) { el.style.transform = 'scale(' + fso.toFixed(5) + ')'; boxMask(el, 7); }
+                    el.style.filter = ((fbo > 0.3 ? 'blur(' + fbo.toFixed(2) + 'px) ' : '') + 'brightness(' + (1 - 0.3 * fe).toFixed(3) + ')').trim();
+                }
+            }
+            o = incoming ? smooth((p - 0.3) / 0.42) : 1 - smooth((p - 0.3) / 0.42);
+        } else if (fx.style === 'titlepush') {
+            // The old picture flies into the lens (1 to 5.6 times its size, faster and faster) and is
+            // gone in the last fifth; the new one comes up from a little small and settles. A solid
+            // picture (a 3D scene, a video) settles from a little large instead: it must cover the frame.
+            var tm = titleMove(p, amp);
+            if (incoming) {
+                shown = tm.inShown;
+                if (shown > 0.004) {
+                    var tsi = solidEl(el) ? 1 + 0.1 * (1 - tm.u) : 0.8 + 0.2 * tm.u;
+                    if (Math.abs(tsi - 1) > 0.0005) el.style.transform = 'scale(' + tsi.toFixed(5) + ')';
+                    if (tsi < 0.9995) boxMask(el, 6);
+                    if (tm.bi > 0.3) el.style.filter = 'blur(' + tm.bi.toFixed(2) + 'px)';
+                }
+            } else {
+                shown = tm.outShown;
+                if (shown > 0.004) {
+                    el.style.transform = 'scale(' + tm.so.toFixed(5) + ')';
+                    if (tm.bo > 0.3) el.style.filter = 'blur(' + (tm.bo / tm.so).toFixed(2) + 'px)';
+                }
+            }
+            o = incoming ? smooth((p - 0.5) / 0.3) : 1 - smooth((p - 0.5) / 0.3);
+        } else if (fx.style === 'chevron' || fx.style === 'chevronl' || fx.style === 'iris') {
+            // Mask only: the solid shapes are on the overlay.
+        } else if (fx.style === 'softcut' || fx.style === 'dissolve') {
+            // The new picture comes up over the old one, which stays solid under it until late (two
+            // half-shown pictures would let the background through between them). The soft cut also
+            // puts the old one out of focus and brings the new one into focus; a blurred solid picture
+            // (a 3D scene, a video) is a touch larger, so its soft rim stays outside the frame.
+            var xb = fx.style === 'softcut' ? 20 * amp * (incoming ? Math.pow(1 - p, 2) : easeOut(p, 2)) : 0;
+            shown = incoming ? clamp(p / 0.985, 0, 1) : 1 - easeIn(p, 2.5);
+            if (xb > 0.3 && shown > 0.004) {
+                el.style.filter = 'blur(' + xb.toFixed(2) + 'px)';
+                if (solidEl(el)) el.style.transform = 'scale(' + (1 + 0.0026 * xb).toFixed(5) + ')';
+            }
+            o = incoming ? p : 1 - p;
+        } else if (fx.style === 'flash') {
+            // A burn of warm light (on the overlay); the pictures change under its brightest frame.
+            var ff = flashEnv(p) * amp;
+            shown = incoming ? (p >= SWAP_AT.flash ? 1 : 0) : (p < SWAP_AT.flash ? 1 : 0);
+            if (shown && ff > 0.01) el.style.filter = 'brightness(' + (1 + 0.9 * ff).toFixed(3) + ') sepia(' + (0.3 * ff).toFixed(3) + ') saturate(' + (1 + 0.3 * ff).toFixed(3) + ')';
+            o = shown;
+        } else if (fx.style === 'radial') {
+            // A hard cut inside a few frames of zoom blur: the old picture lunges at the camera, the
+            // new one is there on the next frame, still large and bright, and is at rest at once.
+            // The blur along the rays is a layer over both (zoomBlur), set from the overlay.
+            var rm = radialMove(p, amp);
+            shown = incoming ? (rm.before ? 0 : 1) : (rm.before ? 1 : 0);
+            if (shown) {
+                var rs = incoming ? rm.si : rm.so;
+                if (rs > 1.0005) el.style.transform = 'scale(' + rs.toFixed(5) + ')';
+                if (rm.lit > 1.004) el.style.filter = 'brightness(' + rm.lit.toFixed(3) + ')';
+            }
+            o = shown;
+        } else if (fx.style === 'vanish') {
+            // The old picture shrinks to the centre (to a fifth) and fades into the background; the
+            // new one comes up behind it.
+            var ve = easeIn(p / 0.8, 1.8);
+            if (incoming) {
+                shown = smooth((p - 0.38) / 0.5);
+                var vsi = 1 + 0.05 * (1 - easeOut((p - 0.38) / 0.6, 3));
+                if (shown > 0.004 && vsi > 1.0005) el.style.transform = 'scale(' + vsi.toFixed(5) + ')';
+            } else {
+                shown = 1 - smooth((p - 0.34) / 0.46);
+                if (shown > 0.004) {
+                    var vso = 1 - 0.8 * ve;
+                    if (vso < 0.9995) { el.style.transform = 'scale(' + vso.toFixed(5) + ')'; boxMask(el, 6); }
+                    if (ve > 0.03) el.style.filter = 'blur(' + (5 * ve * amp).toFixed(2) + 'px)';
+                }
+            }
+            o = incoming ? smooth((p - 0.38) / 0.5) : 1 - smooth((p - 0.38) / 0.5);
+        } else if (fx.style === 'punch') {
+            // The old picture is blown up 16 times about one of its own panels or pictures (the
+            // largest that is not the whole frame; else its centre), faster and faster, until that
+            // panel has filled the frame and gone past; the new picture is behind it, a little
+            // large, and drifts back to rest. The blur along the rays is the layer over both.
+            var pm = punchMove(p, amp);
+            if (incoming) {
+                shown = pm.inShown;
+                if (shown > 0.004) {
+                    if (pm.si > 1.0005) el.style.transform = 'scale(' + pm.si.toFixed(5) + ')';
+                    if (pm.bi > 0.3) el.style.filter = 'blur(' + pm.bi.toFixed(2) + 'px)';
+                }
+            } else {
+                shown = pm.outShown;
+                if (shown > 0.004) {
+                    var za = zoomAnchor(el), zw = el.offsetWidth || W, zhh = el.offsetHeight || H;
+                    el.style.transform = 'translate(' + ((za[0] - zw / 2) * (1 - pm.so)).toFixed(2) + 'px,' + ((za[1] - zhh / 2) * (1 - pm.so)).toFixed(2)
+                        + 'px) scale(' + pm.so.toFixed(5) + ')';
+                    if (pm.lit > 1.004) el.style.filter = 'brightness(' + pm.lit.toFixed(3) + ')';
+                }
+            }
+            o = incoming ? smooth((p - 0.6) / 0.22) : 1 - smooth((p - 0.6) / 0.22);
         } else if (fx.style === 'slam') {
             // The opening's own cut (user 2026-12-02): the old frame rushes at the camera
             // and whites out; the new one slams in from 1.4x with motion blur, overshoots
@@ -1459,10 +1642,14 @@
     }
     var SWAP_AT = { glitch: 0.55, paint: 0.6, warp: 0.5, pixel: 0.55, lightleak: 0.48, burn: 0.6, shatter: 0.55,
                     zoom: 0.44, lightspeed: 0.5, liquid: 0.6, split: 0.6, slam: 0.24,
-                    lens: 0.5, shutter: 0.5, whip: 0.5, xmas: 0.5 };
+                    lens: 0.5, shutter: 0.5, whip: 0.5, xmas: 0.5,
+                    whipy: 0.5, tear: 0.5, glitchcut: 0.5, flythrough: 0.5, titlepush: 0.6, chevron: 0.5, chevronl: 0.5, iris: 0.6,
+                    softcut: 0.5, flash: 0.5, radial: 0.36, vanish: 0.55, punch: 0.68, dissolve: 0.5 };
     // Ease out past the end and back (a landing with a little overshoot).
     function backOut(x) { var c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2); }
-    var NO_PUNCH = { cube: 1, curl: 1, lens: 1, shutter: 1, whip: 1, xmas: 1 };
+    var NO_PUNCH = { cube: 1, curl: 1, lens: 1, shutter: 1, whip: 1, xmas: 1,
+                     whipy: 1, tear: 1, glitchcut: 1, flythrough: 1, titlepush: 1, chevron: 1, chevronl: 1, iris: 1,
+                     softcut: 1, flash: 1, radial: 1, vanish: 1, punch: 1, dissolve: 1 };
     // These styles bring the new picture to rest themselves (their own ease and settle).
     var OWN_LANDING = { zoom: 1, lightspeed: 1, pixel: 1, glitch: 1, warp: 1, burn: 1, split: 1 };
 
@@ -2362,6 +2549,7 @@
     // a warm flash over the whole frame at the swap, then a ring of light that
     // races out from the middle and fades (user, 2026-11-27: steps must read strong).
     function chapterPunch(c, fx) {
+        if (OWN_SWAP[fx.style]) return;          // (the 2026-12-20 styles cover or light their own swap)
         var at = SWAP_AT[fx.style] || 0.5, p = fx.p;
         // A style that lights its own swap (zoom, light speed) gets less of the flash on top:
         // over a pale 3D scene the two together went to plain white (2026-12-04).
@@ -3010,6 +3198,293 @@
         }
     }
 
+    // ------------------------------------------------------------------
+    // 2026-12-20: the transitions of the user's spec
+    // ------------------------------------------------------------------
+    function easeIO4(x) { x = clamp(x, 0, 1); return x < 0.5 ? 8 * x * x * x * x : 1 - 8 * Math.pow(1 - x, 4); }
+    function solidEl(el) { return el.tagName === 'CANVAS' || el.tagName === 'VIDEO'; }
+    // A soft edge all round an element (f: percent of its box), for a picture shown smaller than the frame.
+    function boxMask(el, f) {
+        var g = 'rgba(0,0,0,0) 0%, rgba(0,0,0,0.5) ' + (f / 2) + '%, #000 ' + f + '%, #000 ' + (100 - f) + '%, rgba(0,0,0,0.5) ' + (100 - f / 2) + '%, rgba(0,0,0,0) 100%';
+        var m = 'linear-gradient(to right, ' + g + '), linear-gradient(to bottom, ' + g + ')';
+        el.style.webkitMaskImage = m;
+        el.style.maskImage = m;
+        el.style.maskMode = '';
+        el.style.webkitMaskComposite = 'source-in';
+        el.style.maskComposite = 'intersect';
+        el.__fxbox = true;
+    }
+    // The deck's own accent colour (a surface changes them), for the solid shapes.
+    function deckColor(name, fallback) {
+        var v = '';
+        try { v = getComputedStyle(document.body).getPropertyValue(name).trim(); } catch (e) { v = ''; }
+        return v || fallback;
+    }
+    // Zoom blur: a layer over the pictures that blurs what is under it, more the further from the
+    // anchor (clear in the middle, soft at the rim), so a picture rushing at the camera smears
+    // outward and stays readable where the eye is. One element, set each frame; off when a is 0.
+    var zbEl = null;
+    function zoomBlur(a, x, y) {
+        if (!zbEl) {
+            if (!(a > 0.3)) return;
+            var stage = document.getElementById('stage');
+            if (!stage) return;
+            zbEl = document.createElement('div');
+            zbEl.id = 'fx-zb';
+            zbEl.style.cssText = 'position:absolute;left:0;top:0;width:' + W + 'px;height:' + H + 'px;z-index:939;pointer-events:none;display:none';
+            stage.appendChild(zbEl);
+        }
+        if (!(a > 0.3)) { if (zbEl.style.display !== 'none') zbEl.style.display = 'none'; return; }
+        var f = 'blur(' + a.toFixed(1) + 'px)';
+        var m = 'radial-gradient(ellipse 80% 80% at ' + (x / W * 100).toFixed(2) + '% ' + (y / H * 100).toFixed(2)
+            + '%, rgba(0,0,0,0) 8%, rgba(0,0,0,0.35) 30%, rgba(0,0,0,0.8) 58%, #000 88%)';
+        zbEl.style.display = '';
+        zbEl.style.webkitBackdropFilter = f;
+        zbEl.style.backdropFilter = f;
+        zbEl.style.webkitMaskImage = m;
+        zbEl.style.maskImage = m;
+    }
+    // Fine streaks of light along the rays from (cx, cy): the speed of a move at the camera.
+    function rayStreaks(ctx, sn, cx, cy, count, inner, len, alpha, width, run) {
+        if (alpha < 0.01) return;
+        var k = scaleOf(ctx), ta = streakTile('rsw', [255, 255, 255], [255, 232, 196]), tb = streakTile('rsc', [255, 255, 255], [176, 206, 255]);
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        for (var i = 0; i < count; i++) {
+            var a = ih(sn, i, 351) * TAU, r0 = inner + ih(sn, i, 352) * 520 + run * (0.4 + ih(sn, i, 357));
+            var l = len * (0.3 + ih(sn, i, 353)), ca = Math.cos(a), sa = Math.sin(a);
+            streak(ctx, k, ih(sn, i, 354) > 0.6 ? tb : ta, cx + ca * r0, cy + sa * r0, cx + ca * (r0 + l), cy + sa * (r0 + l),
+                width * (0.5 + 1.6 * Math.pow(ih(sn, i, 356), 2)), alpha * (0.3 + 0.7 * ih(sn, i, 355)));
+        }
+        ctx.restore();
+        ctx.setTransform(k, 0, 0, k, 0, 0);
+        ctx.globalAlpha = 1;
+    }
+
+    // ---- Data tear wipe: a wipe from the left whose edge is torn into rows (each row's edge is
+    // somewhere else on every frame, a few of them far out), with split colours along it.
+    var TEAR_ROWS = { sn: null, rows: null };
+    function tearRows(sn) {
+        if (TEAR_ROWS.sn === sn) return TEAR_ROWS.rows;
+        var out = [], y = 0, i = 0;
+        while (y < H) {
+            var h = 12 + Math.round(ih(sn, i, 301) * ih(sn, i, 302) * 120);
+            if (y + h > H - 12) h = H - y;
+            out.push([y, h]);
+            y += h; i++;
+        }
+        TEAR_ROWS = { sn: sn, rows: out };
+        return out;
+    }
+    function tearShape(sn, p, dur) {
+        var N = Math.max(4, Math.round((dur || 0.26) * 30)), step = Math.min(N - 1, Math.floor(p * N));
+        var x0 = -140 + (W + 280) * p, env = Math.pow(bell(p), 0.5);
+        var rows = tearRows(sn), parts = [], edges = [];
+        for (var i = 0; i < rows.length; i++) {
+            var big = ih(sn, i * 7 + step, 303) > 0.74;
+            var off = (ih(sn, i * 7 + step, 304) - 0.5) * 2 * (big ? 330 : 80) * env;
+            var x = clamp(Math.round(x0 + off), 0, W), y = rows[i][0], h = rows[i][1];
+            edges.push([y, h, x, big]);
+            if (x > 0) parts.push('M0 ' + y + 'H' + x + 'V' + (y + h) + 'H0Z');
+        }
+        return { d: parts.join(''), edges: edges, step: step, N: N, env: env, cov: clamp(x0 / W, 0, 1) };
+    }
+    function drawTear(ctx, fx, g) {
+        var ts = g.tear, amp = fx.amp || 1, sn = g.sn, a = amp * (0.35 + 0.65 * ts.env);
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        for (var i = 0; i < ts.edges.length; i++) {
+            var e = ts.edges[i], y = e[0], h = e[1], x = e[2];
+            if (x <= 0 || x >= W) continue;
+            var w = 8 + 30 * ih(sn, i, 311 + ts.step);
+            ctx.fillStyle = 'rgba(255,36,72,' + (0.6 * a).toFixed(3) + ')';
+            ctx.fillRect(x - w, y, w, h);
+            ctx.fillStyle = 'rgba(40,226,255,' + (0.6 * a).toFixed(3) + ')';
+            ctx.fillRect(x, y, w * 0.8, h);
+            ctx.fillStyle = 'rgba(255,255,255,' + (0.9 * a).toFixed(3) + ')';
+            ctx.fillRect(x - 1.5, y, 3, h);
+            if (e[3]) staticBand(ctx, x, y, 90 + 260 * ih(sn, i, 312 + ts.step), h, 0.5 * a, ts.step + i);     // a block of noise ahead of a far tear
+        }
+        // a few thin lines of light right across, somewhere else each frame
+        for (var j = 0; j < 5; j++) {
+            if (ih(sn, j, 320 + ts.step) > 0.6) continue;
+            ctx.fillStyle = 'rgba(255,255,255,' + (0.22 * a).toFixed(3) + ')';
+            ctx.fillRect(0, Math.floor(ih(sn, j, 321 + ts.step) * H), W, 1 + Math.floor(ih(sn, j, 322 + ts.step) * 3));
+        }
+        ctx.restore();
+        drawScanlines(ctx, 0.12 * ts.env * amp, ts.step);
+    }
+
+    // ---- Glitch cut: three or four frames. The cut is at the middle; each frame has its own tear.
+    function glitchCutMove(sn, p, amp) {
+        var step = Math.min(3, Math.floor(p * 4)), after = p >= 0.5;
+        var k = (step === 0 ? 0.55 : step === 1 ? 1 : step === 2 ? 0.8 : 0.28) * amp;
+        var side = ih(sn, step, 331) > 0.5 ? 1 : -1;
+        return { step: step, after: after, k: k, tear: (70 + 120 * ih(sn, step, 332)) * k, jx: side * (20 + 70 * ih(sn, step, 333)) * (step === 3 ? 0 : k),
+                 jy: (ih(sn, step, 334) - 0.5) * 50 * (step === 3 ? 0 : k), split: side * (8 + 16 * ih(sn, step, 335)) * k,
+                 lit: 1 + 0.22 * k * (step === 2 ? 1 : 0.4) };
+    }
+    function drawGlitchCut(ctx, fx, g) {
+        var p = fx.p, amp = fx.amp || 1, sn = g.sn, m = glitchCutMove(sn, p, amp), i;
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        // line tears: bright bars of the signal, wide and thin
+        for (i = 0; i < 9; i++) {
+            var y = Math.floor(ih(sn, i, 340 + m.step) * H), h = 2 + Math.floor(Math.pow(ih(sn, i, 341 + m.step), 3) * 46);
+            var x = ih(sn, i, 342 + m.step) * W * 0.7, w = W * (0.2 + 0.8 * ih(sn, i, 343 + m.step));
+            var tint = i % 3 === 0 ? '255,40,80' : i % 3 === 1 ? '40,226,255' : '255,255,255';
+            ctx.fillStyle = 'rgba(' + tint + ',' + ((0.16 + 0.3 * ih(sn, i, 344 + m.step)) * m.k).toFixed(3) + ')';
+            ctx.fillRect(x, y, w, h);
+        }
+        // pixel sort: runs of light dragged down from a row, each column its own length
+        for (i = 0; i < 3; i++) {
+            var sx = ih(sn, i, 345 + m.step) * (W - 500), sy = ih(sn, i, 346 + m.step) * (H - 380), sw = 180 + 320 * ih(sn, i, 347 + m.step);
+            for (var c = 0; c < sw; c += 6) {
+                var len = 30 + 300 * Math.pow(ih(sn, Math.floor(sx + c), 348 + m.step), 2);
+                var gr = ctx.createLinearGradient(0, sy, 0, sy + len);
+                gr.addColorStop(0, 'rgba(255,255,255,' + (0.28 * m.k).toFixed(3) + ')');
+                gr.addColorStop(1, 'rgba(120,200,255,0)');
+                ctx.fillStyle = gr;
+                ctx.fillRect(sx + c, sy, 6, len);
+            }
+        }
+        ctx.restore();
+        staticBand(ctx, 0, Math.floor(ih(sn, 9, 349 + m.step) * (H - 120)), W, 20 + 90 * ih(sn, 8, 349 + m.step), 0.3 * m.k, m.step);
+        drawScanlines(ctx, 0.14 * m.k, m.step);
+    }
+
+    // ---- Title fly-through push.
+    function titleMove(p, amp) {
+        var e = easeIn(p / 0.88, 1.8), u = easeOut((p - 0.48) / 0.52, 3);
+        var late = Math.pow(1 - clamp((p - 0.66) / 0.34, 0, 1), 2);
+        return { e: e, u: u, so: Math.pow(5.6, e), outShown: 1 - smooth((p - 0.68) / 0.24), inShown: smooth((p - 0.5) / 0.3),
+                 bo: 14 * e * amp, bi: 9 * (1 - u) * amp, zb: 26 * amp * Math.min(Math.sqrt(e) * 1.3, late) };
+    }
+
+    // ---- Chevron wipe: an oversized solid chevron crosses the frame (its point leads), a thin
+    // stripe of the second accent ahead of it and one behind. `x` is where its middle line's point is.
+    var CHEV = { slant: 330, band: 430, thin: 34, gap: 66 };
+    function chevronX(p) {
+        var u = clamp(p / 0.97, 0, 1), from = -CHEV.band / 2 - CHEV.gap - CHEV.thin - 30, to = W + CHEV.slant + CHEV.band / 2 + CHEV.gap + CHEV.thin + 30;
+        return from + (to - from) * (0.45 * u + 0.55 * easeOut(u, 2.2));
+    }
+    function drawChevron(ctx, fx, g) {
+        var left = g.left, x = left ? W - g.x : g.x, s = left ? -CHEV.slant : CHEV.slant, dir = left ? -1 : 1;
+        var band = function (off, w, color) {             // a chevron stripe `w` thick, its middle `off` ahead of the line
+            var a = x + dir * (off - w / 2), b = x + dir * (off + w / 2);
+            ctx.fillStyle = color;
+            ctx.beginPath();
+            ctx.moveTo(a - s, -8); ctx.lineTo(b - s, -8); ctx.lineTo(b, H / 2); ctx.lineTo(b - s, H + 8);
+            ctx.lineTo(a - s, H + 8); ctx.lineTo(a, H / 2);
+            ctx.closePath(); ctx.fill();
+        };
+        var main = left ? deckColor('--blue', '#4c8dff') : deckColor('--gold', '#f5b83d');
+        var second = left ? deckColor('--gold', '#f5b83d') : deckColor('--blue', '#4c8dff');
+        band(0, CHEV.band, main);
+        band(CHEV.band / 2 + CHEV.gap + CHEV.thin / 2, CHEV.thin, second);
+        band(-(CHEV.band / 2 + CHEV.gap + CHEV.thin / 2), CHEV.thin, second);
+    }
+
+    // ---- Dual-colour iris: a solid circle in the first accent grows from the centre, a second
+    // in the other accent a few frames behind it, and the new picture opens inside that.
+    var IRIS = { R: 1160 };
+    function irisMove(p) {
+        return { r1: IRIS.R * easeOut(p / 0.5, 2.6), r2: IRIS.R * easeOut((p - 0.1) / 0.56, 2.6), r3: IRIS.R * easeOut((p - 0.24) / 0.73, 2.2) };
+    }
+    function roundD(x, y, r) {          // a true circle as a path (two arcs)
+        var a = (x - r).toFixed(1), b = (x + r).toFixed(1), q = r.toFixed(1), yy = y.toFixed(1);
+        return 'M' + a + ' ' + yy + 'A' + q + ' ' + q + ' 0 1 0 ' + b + ' ' + yy + 'A' + q + ' ' + q + ' 0 1 0 ' + a + ' ' + yy + 'Z';
+    }
+    function drawIris(ctx, fx, g) {
+        var m = g.iris, cx = W / 2, cy = H / 2;
+        if (m.r1 > 0.5) { ctx.fillStyle = deckColor('--gold', '#f5b83d'); ctx.beginPath(); ctx.arc(cx, cy, m.r1, 0, TAU); ctx.fill(); }
+        if (m.r2 > 0.5) { ctx.fillStyle = deckColor('--blue', '#4c8dff'); ctx.beginPath(); ctx.arc(cx, cy, m.r2, 0, TAU); ctx.fill(); }
+        if (m.r3 > 1.5) {
+            ctx.save();
+            ctx.globalCompositeOperation = 'destination-out';
+            ctx.fillStyle = '#000';
+            ctx.beginPath(); ctx.arc(cx, cy, m.r3 - 2, 0, TAU); ctx.fill();
+            ctx.restore();
+        }
+    }
+
+    // ---- Burn flash: warm light pours across and whites out for one frame at the middle (the cut).
+    function flashEnv(p) { return gauss(p - 0.5, 0.2) * smooth(p / 0.1) * (1 - smooth((p - 0.88) / 0.1)); }
+    function drawFlash(main, soft, fx) {
+        var p = fx.p, amp = fx.amp || 1, f = flashEnv(p) * amp, ctx = soft || main;
+        if (f < 0.01) return;
+        var lead = Math.pow(f, 0.6);
+        softSpot(ctx, -300 + 1500 * p, 240 + 120 * Math.sin(p * 3.1), 1100, 1100, 0, [255, 104, 36], 0.9 * lead);
+        softSpot(ctx, 2200 - 1300 * p, 900, 980, 980, 0, [255, 62, 40], 0.7 * lead);
+        softSpot(ctx, 300 + 1300 * p, 560, 900, 620, -0.3, [255, 196, 96], 0.85 * lead);
+        // the burn itself: the whole frame goes to warm white at the peak
+        ctx.fillStyle = 'rgba(255,226,180,' + (0.92 * Math.pow(f, 1.6)).toFixed(3) + ')';
+        ctx.fillRect(0, 0, W, H);
+        softSpot(ctx, 960 + 500 * (p - 0.5), 540, 1500, 1100, 0, [255, 252, 240], 0.95 * Math.pow(f, 2.2));
+    }
+
+    // ---- Radial blur match cut.
+    var RAD = { cut: 0.36 };
+    function radialMove(p, amp) {
+        var a = clamp(p / RAD.cut, 0, 1), u = clamp((p - RAD.cut) / (1 - RAD.cut), 0, 1), before = p < RAD.cut;
+        return { before: before, so: 1 + 0.12 * a * a * amp, si: 1 + 0.2 * Math.pow(1 - u, 3) * amp,
+                 zb: (before ? 30 * a * a : 40 * Math.pow(1 - u, 2)) * amp,
+                 lit: 1 + (before ? 0.25 * a * a : 0.45 * Math.pow(1 - u, 2.5)) * amp };
+    }
+    function drawRadial(ctx, soft, fx, g) {
+        var m = radialMove(fx.p, fx.amp || 1), k = m.zb / 40;
+        rayStreaks(ctx, g.sn, W / 2, H / 2, 120, 150, 620 * k, 0.5 * k, 2.2, 900 * fx.p);
+        if (soft && k > 0.02) softSpot(soft, W / 2, H / 2, 900, 640, 0, [255, 246, 228], 0.32 * k);
+    }
+
+    // ---- Infinite zoom push-through.
+    var PUNCH = { zoom: 16 };
+    function punchMove(p, amp) {
+        var e = easeIn(p / 0.82, 2.2), u = easeOut((p - 0.6) / 0.4, 3);
+        var late = Math.pow(1 - clamp((p - 0.64) / 0.36, 0, 1), 2);
+        return { e: e, u: u, so: Math.pow(PUNCH.zoom, e), outShown: 1 - smooth((p - 0.64) / 0.2), inShown: smooth((p - 0.6) / 0.22),
+                 si: 1 + 0.14 * (1 - u), bi: 8 * (1 - u) * amp, lit: 1 + 0.14 * e * amp,
+                 zb: 30 * amp * Math.min(Math.sqrt(e) * 1.2, late) };
+    }
+    // Where the push goes: the middle of the largest panel, card or picture of the slide that is
+    // between a twenty-fifth and three fifths of the frame, from the layout alone (offsets, not
+    // what an animation has done to it this frame), in the element's own pixels. Else its centre.
+    function zoomAnchor(el) {
+        if (el.__fxza) return el.__fxza;
+        var w = el.offsetWidth || W, h = el.offsetHeight || H, best = null, bestA = 0;
+        var list = el.querySelectorAll ? el.querySelectorAll('.photo-spot, .pic-spot, .mockup, .skeleton, .card, .panel, .cut, .tile, .chatui, .quote-split, img, video, canvas, [class*="card"], [class*="panel"]') : [];
+        for (var i = 0; i < list.length && i < 80; i++) {
+            var n = list[i], x = 0, y = 0, q = n, ok = true;
+            if (!(n.offsetWidth > 0) || !(n.offsetHeight > 0)) continue;
+            while (q && q !== el) { x += q.offsetLeft || 0; y += q.offsetTop || 0; q = q.offsetParent; if (q && !el.contains(q)) { ok = false; break; } }
+            if (!ok || q !== el) continue;
+            var area = n.offsetWidth * n.offsetHeight / (w * h);
+            if (area < 0.04 || area > 0.6 || x < -2 || y < -2 || x + n.offsetWidth > w + 2 || y + n.offsetHeight > h + 2) continue;
+            if (area > bestA) { bestA = area; best = [x + n.offsetWidth / 2, y + n.offsetHeight / 2]; }
+        }
+        el.__fxza = best || [w / 2, h / 2];
+        return el.__fxza;
+    }
+    function punchAnchor(fx) {          // the anchor in frame pixels, for the blur layer and the streaks
+        var el = fx.out && fx.out.el;
+        if (!el) return [W / 2, H / 2];
+        var a = zoomAnchor(el), w = el.offsetWidth || W, h = el.offsetHeight || H;
+        return [a[0] / w * W, a[1] / h * H];
+    }
+    function drawPunch(ctx, soft, fx, g) {
+        var m = punchMove(fx.p, fx.amp || 1), k = m.zb / 30, a = punchAnchor(fx);
+        rayStreaks(ctx, g.sn, a[0], a[1], 130, 160, 700 * k, 0.42 * k, 2.2, 1500 * m.e);
+        if (soft && k > 0.02) softSpot(soft, a[0], a[1], 760, 560, 0, [255, 244, 224], 0.3 * k * (0.4 + 0.6 * smooth((fx.p - 0.4) / 0.3)));
+    }
+    // How much zoom blur this frame, and about where.
+    function zoomBlurOf(fx) {
+        var p = fx.p, amp = fx.amp || 1;
+        if (fx.style === 'radial') return [radialMove(p, amp).zb, W / 2, H / 2];
+        if (fx.style === 'titlepush') return [titleMove(p, amp).zb, W / 2, H / 2];
+        if (fx.style === 'punch') { var a = punchAnchor(fx); return [punchMove(p, amp).zb, a[0], a[1]]; }
+        return [0, W / 2, H / 2];
+    }
+
     function roleOf(el, media, t, strict) {
         var fx = window.XVFx.current;
         if (!fx || !media) return '';
@@ -3020,12 +3495,15 @@
         return '';
     }
 
-    var BLEND = { whip: 'screen', lightleak: 'screen', shatter: 'screen', warp: 'screen', zoom: 'screen', lightspeed: 'screen', cube: 'screen', slam: 'screen' };
-    var SOFT = { lightleak: 1, shatter: 1, warp: 1, burn: 1, zoom: 1, lightspeed: 1, slam: 1 };
+    var BLEND = { whipy: 'screen', flash: 'screen', radial: 'screen', punch: 'screen', titlepush: 'screen', whip: 'screen', lightleak: 'screen', shatter: 'screen', warp: 'screen', zoom: 'screen', lightspeed: 'screen', cube: 'screen', slam: 'screen' };
+    var SOFT = { flash: 1, radial: 1, punch: 1, lightleak: 1, shatter: 1, warp: 1, burn: 1, zoom: 1, lightspeed: 1, slam: 1 };
     // Overlay resolution. Ink, burn and glitch marks are organic or noisy, so
     // half resolution looks the same at a quarter of the drawing cost.
     var RES = { paint: 0.5 };
     var OWN_LIGHT = { zoom: 1, lightspeed: 1 };
+    // (2026-12-20) These cover or light their own swap: a chapter's flash and ring are not drawn over them.
+    var OWN_SWAP = { whipy: 1, tear: 1, glitchcut: 1, flythrough: 1, titlepush: 1, chevron: 1, chevronl: 1, iris: 1,
+                     softcut: 1, flash: 1, radial: 1, vanish: 1, punch: 1, dissolve: 1 };
     // These styles light their own swap: the thin flare line across the frame is left out.
     var NO_FLARE = { xmas: 1, lens: 1, shutter: 1, whip: 1, lightspeed: 1, slam: 1, zoom: 1, pixel: 1, glitch: 1, burn: 1, split: 1 };
 
@@ -3034,7 +3512,9 @@
         prepare: function (slides) {
             var known = { glitch: 1, paint: 1, warp: 1, pixel: 1, lightleak: 1, burn: 1, shatter: 1,
                           cube: 1, curl: 1, zoom: 1, liquid: 1, lightspeed: 1, split: 1, slam: 1,
-                          lens: 1, shutter: 1, whip: 1, xmas: 1 };
+                          lens: 1, shutter: 1, whip: 1, xmas: 1,
+                          whipy: 1, tear: 1, glitchcut: 1, flythrough: 1, titlepush: 1, chevron: 1, chevronl: 1, iris: 1,
+                          softcut: 1, flash: 1, radial: 1, vanish: 1, punch: 1, dissolve: 1 };
             // In a 3D look, into or out of a built 3D scene the camera flight is the
             // transition, unless the user picked one for that change (data-fx-why manual).
             var film = (window.__EXPLAINER || {}).film || {}, in3d = {}, keep = {};
@@ -3054,7 +3534,7 @@
                 if (near && s.el.dataset.fxWhy !== 'manual' && !chapter && !keep[s.el.id]) name = '';
                 s.fx = known[name] ? name : '';
                 s.fxChapter = !!s.fx && chapter;
-                s.fxDur = s.fx ? Math.max(0.2, +s.el.dataset.fxDur || 0.5) : 0;
+                s.fxDur = s.fx ? Math.max(0.1, +s.el.dataset.fxDur || 0.5) : 0;      // (a glitch cut is four frames)
                 s.fxAmp = s.fx ? clamp(+s.el.dataset.fxAmp || 1, 0.15, 1) : 0;
             });
             ensureSvg();
@@ -3103,6 +3583,8 @@
             var live = !!fx && fx.p <= 0.985;
             var ctx = overlayCtx(live ? BLEND[fx.style] : '', live, live ? RES[fx.style] || 1 : 1);
             var soft = softCtx(live ? BLEND[fx.style] : '', live && !!SOFT[fx.style]);
+            var zb = live ? zoomBlurOf(fx) : [0, 0, 0];
+            zoomBlur(zb[0], zb[1], zb[2]);
             if (!ctx || !live) return;
             if (!fx.seed) fx.seed = (fx.inn && fx.inn.el && fx.inn.el.id) || 'fx';
             var g = geometry(fx);
@@ -3127,6 +3609,14 @@
             else if (fx.style === 'shutter') drawShutter(ctx, fx, g);
             else if (fx.style === 'whip') drawWhip(ctx, fx, g);
             else if (fx.style === 'xmas') drawXmas(ctx, fx, g);
+            else if (fx.style === 'whipy') drawWhip(ctx, fx, g);
+            else if (fx.style === 'tear') drawTear(ctx, fx, g);
+            else if (fx.style === 'glitchcut') drawGlitchCut(ctx, fx, g);
+            else if (fx.style === 'chevron' || fx.style === 'chevronl') drawChevron(ctx, fx, g);
+            else if (fx.style === 'iris') drawIris(ctx, fx, g);
+            else if (fx.style === 'flash') drawFlash(ctx, soft, fx);
+            else if (fx.style === 'radial') drawRadial(ctx, soft, fx, g);
+            else if (fx.style === 'punch') drawPunch(ctx, soft, fx, g);
             if (fx.style === 'pixel') extraPixel(ctx, fx, g);
             else if (fx.style === 'glitch') extraGlitch(ctx, fx, g);
             else if (fx.style === 'paint') extraInk(ctx, fx, g);

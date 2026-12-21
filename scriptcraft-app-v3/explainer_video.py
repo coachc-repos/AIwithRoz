@@ -4448,6 +4448,17 @@ TRANSITION_MODES = ("off", "subtle", "full")
 TRANSITION_DEFAULT = "full"
 TRANSITION_STYLES = ("glitch", "paint", "warp", "pixel", "lightleak", "burn", "shatter",
                      "cube", "curl", "zoom", "liquid", "lightspeed", "split", "slam",
+                     # 2026-12-20 (the user's transition spec: "here are the transition types I want add these
+                     # transitions and make them default in additional to the others"). whipy: the whip pan up the
+                     # frame. tear: a data tear wipe. glitchcut: a cut inside four frames of glitch. flythrough: the
+                     # old picture recedes out of focus, the new one comes forward. titlepush: the old picture flies
+                     # into the lens. chevron / chevronl: a solid chevron crosses the frame to the right / to the
+                     # left. iris: two solid circles from the centre. softcut: a short blur crossfade. flash: a burn
+                     # of warm light over a cut. radial: a hard cut inside a few frames of zoom blur. vanish: the old
+                     # picture shrinks to the centre and fades. punch: a push through one of the old picture's own
+                     # panels. dissolve: a slow cross-dissolve (dealt only between two pictures).
+                     "whipy", "tear", "glitchcut", "flythrough", "titlepush", "chevron", "chevronl", "iris",
+                     "softcut", "flash", "radial", "vanish", "punch", "dissolve",
                      # 2026-12-18 (user: "a couple more transitions, like a camera lens that is flipping"): cuts
                      # that read as edited by hand. lens: an iris closes to a round lens, the lens flips over and
                      # opens on the new picture. shutter: a camera shutter snaps shut and open. whip: a whip pan.
@@ -4464,7 +4475,9 @@ HOOK_STYLE = "slam"
 # row (user 2026-12-03, a bug: "all of the transitions got set to slam" in the opening), and
 # only every other card ("only one transition every other scene card given the pace"): the
 # cards between are plain cuts. Only the snappy styles: a hook card is 1.5-3 s.
-HOOK_CYCLE = ("glitch", "shatter", "zoom", "lightspeed", "pixel", "split", "warp", "lightleak")
+# (2026-12-20: the quick cuts of the transition spec come round after them: a zoom-blur cut, a glitch cut, a whip up.)
+HOOK_CYCLE = ("glitch", "shatter", "zoom", "lightspeed", "pixel", "split", "warp", "lightleak",
+              "radial", "glitchcut", "whipy")
 SLIDE_FX_CHOICES = ("auto", "none") + TRANSITION_STYLES
 GAP_DURS = ("short", "normal", "long")
 GAP_SCALE = {"short": 0.62, "normal": 1.0, "long": 1.45}
@@ -4568,8 +4581,25 @@ TRANSITION_DURS = {
     # curl, a zoom-through, a liquid morph, light-speed streaks, split panels.
     "cube": 0.95, "curl": 1.15, "zoom": 0.8, "liquid": 1.1, "lightspeed": 0.9, "split": 0.95,
     "slam": 0.42,
-    "lens": 1.15, "shutter": 0.5, "whip": 0.55, "xmas": 1.0,
+    "lens": 1.15, "shutter": 0.5, "xmas": 1.0,
+    # 2026-12-20, the lengths the user's spec gives. A whip pan is 250 to 350 ms of travel (its first and last
+    # frames are the ease into and out of the move, so the whole effect is a little longer; it was 0.55).
+    "whip": 0.42, "whipy": 0.42,
+    "tear": 0.26, "glitchcut": 0.14, "flythrough": 0.8, "titlepush": 0.48, "chevron": 0.48, "chevronl": 0.48,
+    "iris": 0.5, "softcut": 0.2, "flash": 0.36, "radial": 0.22, "vanish": 0.4, "punch": 0.55, "dissolve": 0.7,
 }
+# The quick cuts keep their length in "subtle" (0.7 of 0.14 s would be three frames) and on a short slide.
+TRANSITION_MIN_DUR = {"glitchcut": 0.12, "radial": 0.16, "softcut": 0.15, "tear": 0.2}
+# The loud ones (user, 2026-12-20: the heavy ones "at most about one in six so the video does not turn into a wipe
+# reel"): an automatic transition is one of these only when the five automatic ones before it were not.
+# They take turns in this order whichever list's turn it is (a list's own heavy style marks the place where one
+# may play), so each of them comes round: with each list keeping its own, the chapters' used up every turn.
+HEAVY_STYLES = ("punch", "chevron", "flash", "iris", "chevronl")
+HEAVY_GAP = 6
+# The slow cross-dissolve is dealt only between two slides that are mostly a picture, in place of the style the
+# list gives, on a plain scene or step change (the spec: "only between heavily textured stills/photos").
+DISSOLVE_STYLE = "dissolve"
+_PICTURE_RE = re.compile(r'class="[^"]*\b(?:toon-shot|post-fill|shot-fill|cut photo|cut footage|env-back)\b')
 TRANSITION_MAX_SHARE = 0.6   # at most this share of the incoming slide
 # User 2026-12-15: "Stop using the ink transition so much and light leak a lot more". The ink
 # wipe ("paint") led every plain scene change and was in the chapter and clip-exit lists too.
@@ -4579,12 +4609,16 @@ _STYLE_CYCLE = {
     # Whole-frame moves that read as a new chapter.
     # (2026-12-18: the lens flip, the shutter snap and the whip pan come round now and then, at the end of
     # each list, so the styles before them keep their turns.)
-    "chapter": ("zoom", "lightleak", "cube", "burn", "split", "lightspeed", "lens"),
-    "presenter": ("lightleak", "zoom", "glitch", "lightleak", "cube", "warp", "shutter"),
-    "media-enter": ("glitch", "lightleak", "lightspeed", "pixel", "zoom", "warp", "shutter"),
-    "media-leave": ("lightleak", "pixel", "split", "curl", "glitch", "whip"),
-    "step": ("pixel", "lightleak", "cube", "split", "lightleak", "shatter", "whip"),
-    "scene": ("lightleak", "liquid", "warp", "lightleak", "curl", "burn", "lightleak", "whip", "lens", "paint"),
+    # (2026-12-20: the styles of the transition spec are dealt in among them, the first ones early in each list
+    # so a video of ordinary length shows them; the styles that were there keep their order.)
+    "chapter": ("zoom", "flythrough", "lightleak", "punch", "cube", "titlepush", "burn", "chevron", "split",
+                "lightspeed", "iris", "lens"),
+    "presenter": ("lightleak", "softcut", "zoom", "glitch", "flash", "lightleak", "cube", "whipy", "warp", "shutter"),
+    "media-enter": ("glitch", "lightleak", "tear", "lightspeed", "radial", "pixel", "zoom", "flash", "warp", "shutter"),
+    "media-leave": ("lightleak", "vanish", "pixel", "split", "glitchcut", "curl", "glitch", "whip"),
+    "step": ("pixel", "whipy", "lightleak", "chevronl", "cube", "tear", "split", "lightleak", "shatter", "whip", "iris"),
+    "scene": ("lightleak", "flythrough", "liquid", "softcut", "warp", "lightleak", "vanish", "curl", "chevron", "burn",
+              "whipy", "lightleak", "titlepush", "whip", "radial", "lens", "tear", "paint"),
 }
 _STEP_RE = re.compile(
     r"(?:^|[^\w])(?:step\s*#?\s*\d+|step\s+(?:one|two|three|four|five|six|seven|eight|nine|ten)|#\s*\d{1,2})\b",
@@ -4621,10 +4655,11 @@ def transition_duration(style: str, mode: str, dur_key: str = "normal", *, manua
     when the global setting is subtle or off.
     """
     base = TRANSITION_DURS.get(style, 0.5)
+    least = TRANSITION_MIN_DUR.get(style, 0.0)
     if manual:
-        return round(base * GAP_SCALE.get(gap_dur_key(dur_key), 1.0), 3)
+        return round(max(least, base * GAP_SCALE.get(gap_dur_key(dur_key), 1.0)), 3)
     if transition_mode_key(mode) == "subtle":
-        return round(base * 0.70, 3)
+        return round(max(least, base * 0.70), 3)
     return base
 
 
@@ -5064,6 +5099,34 @@ def detect_transition_reasons(slide: dict, prev: Optional[dict], *,
     return reasons
 
 
+def slide_is_picture(slide: Optional[dict], picture_ids: Optional[set] = None) -> bool:
+    """Mostly a picture: a photo, a picture in a spot, a drawn shot, a post's screenshot, b-roll under it."""
+    if not slide:
+        return False
+    if picture_ids and (slide.get("id") or "") in picture_ids:
+        return True
+    if slide.get("picture") is True or slide.get("photo") is True:
+        return True
+    return bool(_PICTURE_RE.search(str(slide.get("html") or "")))
+
+
+def picture_ids_of(data: Optional[dict], html: str = "") -> set:
+    """The slides of a video that are mostly a picture: one the user added (a photo in a spot, a picture), b-roll
+    behind the slide, and the sections of the page that hold a picture spot, a drawn shot or a post's screenshot."""
+    data = data or {}
+    out = set()
+    for key in (data.get("photos") or {}):
+        out.add(str(key).split(":", 1)[0])
+    for name in ("pictures", "broll"):
+        got = data.get(name)
+        if isinstance(got, dict):
+            out.update(str(k) for k, v in got.items() if v)
+    for m in re.finditer(r'<section\b[^>]*\bid="([^"]+)"[^>]*>(.*?)</section>', html or "", re.S):
+        if _PICTURE_RE.search(m.group(2)):
+            out.add(m.group(1))
+    return out
+
+
 def _blank_event(slide: dict, index: int, reasons: list, blocked: str, frm: str = "") -> dict:
     try:
         t0 = round(float(slide.get("t0") or 0), 3)
@@ -5135,7 +5198,7 @@ def _gap_choice(prev: Optional[dict], slide: dict, overrides: dict, gaps: dict):
 def plan_slide_transitions(slides: list, *, mode: str = "full", overrides: Optional[dict] = None,
                            gaps: Optional[dict] = None, media_ids: Optional[set] = None,
                            demo_ids: Optional[set] = None,
-                           gap: int = TRANSITION_GAP) -> list:
+                           gap: int = TRANSITION_GAP, picture_ids: Optional[set] = None) -> list:
     """One record per slide. `style` is empty when this entrance stays a plain cut.
 
     Presenter and media entrances and exits always play, even back to back.
@@ -5143,6 +5206,12 @@ def plan_slide_transitions(slides: list, *, mode: str = "full", overrides: Optio
     was at least `gap` slides earlier. A hand-picked style on the boundary
     always plays: it ignores that spacing and the global off / subtle / full
     setting. `none` on the boundary plays nothing.
+
+    An automatic style is never the one before it, and never one of HEAVY_STYLES
+    unless the HEAVY_GAP - 1 automatic ones before it were not (the list's next
+    style that fits plays). Between two slides that are mostly a picture
+    (`picture_ids`, or the slide's own markup) a plain scene or step change is the
+    slow cross-dissolve.
     """
     mode = transition_mode_key(mode)
     overrides = overrides or {}
@@ -5154,6 +5223,8 @@ def plan_slide_transitions(slides: list, *, mode: str = "full", overrides: Optio
     hook_n, hook_prev = 0, ""      # the opening's transitions so far, and the last one's style
     auto_prev = ""                 # the style of the last transition that played (hand-picked ones too)
     hook_k = 0                     # the opening's cards so far (the first slams in)
+    auto_n, heavy_at = 0, -10 ** 6  # automatic transitions so far, and which of them was the last heavy one
+    heavy_n = 0                     # the heavy ones so far (they take turns)
     for i, slide in enumerate(slides or []):
         prev = slides[i - 1] if i else None
         frm = (prev or {}).get("id") or ""
@@ -5186,6 +5257,7 @@ def plan_slide_transitions(slides: list, *, mode: str = "full", overrides: Optio
                 hook_n += 1
                 reason, dur_key = "hook", "short"
             hook_prev = auto_prev = style
+            auto_n += 1
             dur = transition_duration(style, mode, dur_key)
             amp = transition_intensity(mode)
             try:
@@ -5195,6 +5267,7 @@ def plan_slide_transitions(slides: list, *, mode: str = "full", overrides: Optio
                 t0, span = 0.0, 0.0
             if span > 0:
                 dur = round(min(dur, max(0.3, span * TRANSITION_MAX_SHARE)), 3)
+            dur = max(dur, TRANSITION_MIN_DUR.get(style, 0.0))
             events.append({"id": slide.get("id") or "", "index": i, "t": t0, "frm": frm, "style": style,
                            "dur": dur, "amp": amp, "dur_key": dur_key, "reason": reason, "reasons": reasons + ["hook"],
                            "blocked": "", "origin": "auto", "chapter": False})
@@ -5223,10 +5296,25 @@ def plan_slide_transitions(slides: list, *, mode: str = "full", overrides: Optio
             n = counts.get(primary, 0)
             counts[primary] = n + 1
             cycle = _STYLE_CYCLE[primary]
-            style, reason, dur_key = cycle[n % len(cycle)], primary, "normal"
-            if style == auto_prev:           # never the same automatic style twice in a row
-                counts[primary] = n + 2
-                style = cycle[(n + 1) % len(cycle)]
+            reason, dur_key = primary, "normal"
+            # never the same automatic style twice in a row, and a heavy one only now and then: the list's
+            # next style that fits plays, and the list goes on from there
+            for skip in range(len(cycle)):
+                style = cycle[(n + skip) % len(cycle)]
+                if style != auto_prev and not (style in HEAVY_STYLES and auto_n - heavy_at < HEAVY_GAP):
+                    counts[primary] = n + skip + 1
+                    break
+            if (primary in ("scene", "step") and auto_prev != DISSOLVE_STYLE
+                    and slide_is_picture(slide, picture_ids) and slide_is_picture(prev, picture_ids)):
+                style = DISSOLVE_STYLE            # picture to picture: the slow cross-dissolve
+            if style in HEAVY_STYLES:
+                style = HEAVY_STYLES[heavy_n % len(HEAVY_STYLES)]
+                if style == auto_prev:
+                    heavy_n += 1
+                    style = HEAVY_STYLES[heavy_n % len(HEAVY_STYLES)]
+                heavy_n += 1
+                heavy_at = auto_n
+            auto_n += 1
         dur = transition_duration(style, mode, dur_key, manual=manual and reason == "manual")
         amp = 1.0 if reason == "manual" else transition_intensity("full" if mode == "off" else mode)
         if chapter:       # a hand-picked style on a chapter keeps its look and gets the chapter's weight
@@ -5240,6 +5328,7 @@ def plan_slide_transitions(slides: list, *, mode: str = "full", overrides: Optio
         if span > 0:      # a short slide still shows its content after the effect
             share = CHAPTER_MAX_SHARE if chapter else TRANSITION_MAX_SHARE
             dur = round(min(dur, max(0.35, span * share)), 3)
+        dur = max(dur, TRANSITION_MIN_DUR.get(style, 0.0))
         events.append({"id": slide.get("id") or "", "index": i, "t": t0, "frm": frm, "style": style,
                        "dur": dur, "amp": amp, "dur_key": dur_key, "reason": reason, "reasons": reasons,
                        "blocked": "", "origin": "manual" if reason == "manual" else "auto",
@@ -5265,7 +5354,7 @@ def _stamp_fx_html(html: str, sid: str, ev: dict) -> str:
 
 def apply_transition_plan(compiled: dict, *, mode: str = "full", overrides: Optional[dict] = None,
                           gaps: Optional[dict] = None, media_ids: Optional[set] = None,
-                          demo_ids: Optional[set] = None) -> dict:
+                          demo_ids: Optional[set] = None, picture_ids: Optional[set] = None) -> dict:
     """Write the chosen effect onto each slide and into the section tag.
 
     The slide text is not rewritten. An empty style leaves the layered move
@@ -5273,9 +5362,10 @@ def apply_transition_plan(compiled: dict, *, mode: str = "full", overrides: Opti
     """
     compiled["transition_mode"] = transition_mode_key(mode)
     slides = compiled.get("slides") or []
-    events = plan_slide_transitions(slides, mode=mode, overrides=overrides, gaps=gaps, media_ids=media_ids,
-                                    demo_ids=demo_ids)
     html = compiled.get("html") or ""
+    pictures = set(picture_ids or ()) | picture_ids_of(None, html)
+    events = plan_slide_transitions(slides, mode=mode, overrides=overrides, gaps=gaps, media_ids=media_ids,
+                                    demo_ids=demo_ids, picture_ids=pictures)
     fired = []
     if (compiled.get("clock") or {}).get("end_fade"):
         # The last scene fades out and the end clip starts after a pause: no effect between them.
@@ -7973,6 +8063,24 @@ def _clip_fx_filters(style: str, amp: float, head: float, tail: float, show: flo
         return f",lenscorrection=k1={0.22 * amp:.3f}:k2={0.08 * amp:.3f}:{enable}"
     if style in ("cube", "split", "curl", "lens", "shutter"):
         return f",eq=brightness=-{0.10 * amp:.3f}:{enable}"
+    # 2026-12-20, the styles of the transition spec.
+    if style == "whipy":     # the whip pan up the frame: the clip smears down its height
+        return f",gblur=sigma=0.3:sigmaV={6 + 14 * amp:.2f}:{enable}"
+    if style in ("tear", "glitchcut"):
+        return (f",rgbashift=rh={shift}:bh=-{shift}:edge=wrap:{enable},"
+                f"noise=alls={max(4, int(round(8 * amp)))}:allf=t+u:{enable}")
+    if style in ("flythrough", "titlepush", "radial", "punch", "vanish"):
+        return (f",gblur=sigma={2 + 7 * amp:.2f}:{enable},"
+                f"eq=brightness={0.08 * amp:.3f}:{enable}")
+    if style == "softcut":
+        return f",gblur=sigma={3 + 9 * amp:.2f}:{enable}"
+    if style == "flash":     # the burn of warm light: the clip brightens and warms with the page
+        return (f",colorbalance=rs={0.25 * amp:.2f}:bs=-{0.25 * amp:.2f}:{enable},"
+                f"eq=brightness={0.18 * amp:.3f}:saturation={1.2 + 0.2 * amp:.2f}:{enable}")
+    if style in ("chevron", "chevronl", "iris"):
+        return f",eq=brightness=-{0.06 * amp:.3f}:{enable}"
+    if style == "dissolve":  # a plain dissolve: the clip only softens a touch
+        return f",gblur=sigma={1.2 * amp:.2f}:{enable}"
     if style == "xmas":      # Christmas: the clip brightens a little in the snow
         return f",eq=brightness={0.08 * amp:.3f}:saturation={1.1 + 0.15 * amp:.2f}:{enable}"
     if style == "whip":      # the whip pan: the clip smears sideways with the page
@@ -12746,7 +12854,7 @@ class Project:
         park_pip_off_demo(out, demo_ids_of(self.data))
         apply_transition_plan(out, mode=transition_mode_key(None, self.data.get("transition_mode")),
                               gaps=gaps, media_ids=media_ids_of(self.data),
-                              demo_ids=demo_ids_of(self.data))
+                              demo_ids=demo_ids_of(self.data), picture_ids=picture_ids_of(self.data))
         # Visual end card only. The script version on disk is not rewritten.
         card = _endcard.card_for_project(self.data, at_end=at_end)
         if card:
