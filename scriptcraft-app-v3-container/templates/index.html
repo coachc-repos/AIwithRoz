@@ -5354,8 +5354,20 @@
                 #explainerModal .xv-pane.on { display:block; }
                 #explainerModal .xv-item { padding:9px 10px; background:#0b1220; border:1px solid #1e293b; border-radius:6px; margin-bottom:8px; font-size:0.8em; color:#cbd5e1; }
                 #explainerModal .xv-item.need { border-color:#b45309; }
-                #explainerModal .xv-slide { display:flex; gap:10px; align-items:flex-start; padding:8px 10px; border-radius:6px; cursor:pointer; font-size:0.78em; color:#cbd5e1; border:1px solid transparent; }
-                #explainerModal .xv-slide > input[type=checkbox] { margin-top:2px; flex:0 0 auto; }
+                #explainerModal .xv-slide { display:flex; gap:10px; align-items:flex-start; padding:12px; border-radius:8px; cursor:pointer; font-size:0.78em; color:#cbd5e1; border:1px solid #1e293b; background:#0b1220; margin:0 0 10px; }
+                #explainerModal .xv-slide > input[type=checkbox] { margin-top:4px; width:16px; height:16px; flex:0 0 auto; accent-color:#f59e0b; }
+                #explainerModal .xv-slide-main { flex:1; min-width:0; }
+                #explainerModal .xv-slide-top { display:flex; align-items:flex-start; justify-content:space-between; gap:10px; margin:0 0 10px; padding:0 0 10px; border-bottom:1px solid #1e293b; }
+                #explainerModal .xv-slide-name { min-width:0; line-height:1.45; }
+                #explainerModal .xv-slide-name strong { color:#e2e8f0; }
+                #explainerModal .xv-slide-meta { display:block; margin-top:2px; color:#94a3b8; font-weight:500; line-height:1.4; }
+                #explainerModal .xv-secname { color:#64748b; }
+                #explainerModal .xv-warnbadge { display:inline-block; margin-left:4px; padding:0 6px; border-radius:999px; background:rgba(245,158,11,0.14); color:#fbbf24; font-weight:700; }
+                #explainerModal .xv-sacts { display:flex; flex-wrap:wrap; justify-content:flex-end; align-items:center; gap:6px; flex:0 1 auto; }
+                #explainerModal .xv-sacts .xv-btn.small { min-height:32px; padding:0 10px; display:inline-flex; align-items:center; }
+                #explainerModal .xv-idea { margin-top:10px; }
+                #explainerModal .xv-warns { display:flex; flex-direction:column; gap:4px; margin-top:8px; }
+                #explainerModal .xv-warn { line-height:1.4; }
                 #explainerModal .xv-gap { display:flex; justify-content:center; margin:2px 0 6px; }
                 #explainerModal .xv-gap button { border:1px dashed #334155; background:#0b1220; color:#94a3b8; border-radius:999px; padding:3px 10px; font-size:0.72em; cursor:pointer; min-height:32px; }
                 #explainerModal .xv-gap button.manual { border-style:solid; border-color:#f5b83d; color:#f5b83d; }
@@ -5500,16 +5512,16 @@
                 #explainerModal .xv-cue:first-of-type { border-top:none; }
                 /* Slide rows: presenter, clip and clip spot sit side by side under the title line. */
                 #explainerModal .xv-clipsel { float:right; margin-left:6px; padding:1px 4px; font-size:0.92em; width:auto; min-width:7em; max-width:16em; }
-                #explainerModal .xv-sctl { display:grid; grid-template-columns:repeat(auto-fit, minmax(118px, 1fr)); gap:6px; margin:6px 0 4px; }
-                #explainerModal .xv-sctl .xv-sbox { display:flex; align-items:center; gap:4px; height:28px; color:#94a3b8; font-size:1.05em; }
-                #explainerModal .xv-sctl label { display:flex; flex-direction:column; gap:2px; min-width:0; font-size:0.88em; color:#64748b; cursor:default; }
-                #explainerModal .xv-sctl select { width:100%; min-width:0; padding:3px 6px; height:28px; font-size:1.05em; }
+                #explainerModal .xv-sctl { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:10px 12px; margin:0; align-items:start; }
+                #explainerModal .xv-sctl .xv-sbox { display:flex; align-items:center; gap:6px; min-height:32px; height:auto; color:#94a3b8; font-size:1.05em; }
+                #explainerModal .xv-sctl label { display:flex; flex-direction:column; gap:4px; min-width:0; font-size:0.88em; color:#64748b; cursor:default; }
+                #explainerModal .xv-sctl select { width:100%; min-width:0; padding:0 8px; height:32px; font-size:1.05em; }
                 #explainerModal .xv-sctl select.cue { border-color:#f59e0b; color:#fbbf24; }
                 #explainerModal .xv-sctl .xv-talk { grid-column:1 / -1; }
                 #explainerModal .xv-sctl .xv-talk textarea { width:100%; box-sizing:border-box; resize:vertical; font-family:inherit; font-size:1.05em; line-height:1.4; }
                 #explainerModal .xv-sctl .xv-pcell { display:flex; flex-direction:column; gap:2px; min-width:0; font-size:0.88em; color:#64748b; }
                 /* 📐 Arrange: a small frame of the slide's parts; its panel lists a row of spots per part. */
-                #explainerModal .xv-arr-btn { display:flex; align-items:center; gap:6px; height:28px; padding:0 6px; background:#0f172a; border:1px solid #334155; border-radius:5px; color:#cbd5e1; cursor:pointer; font-size:1.05em; }
+                #explainerModal .xv-arr-btn { display:flex; align-items:center; gap:6px; min-height:32px; height:auto; padding:2px 8px; background:#0f172a; border:1px solid #334155; border-radius:5px; color:#cbd5e1; cursor:pointer; font-size:1.05em; }
                 #explainerModal .xv-arr-btn:hover, #explainerModal .xv-arr-btn.on { border-color:#60a5fa; }
                 #explainerModal .xv-arr { display:flex; gap:12px; flex-wrap:wrap; margin:4px 0 8px; padding:10px; background:#0b1220; border:1px solid #1e293b; border-radius:8px; cursor:default; }
                 #explainerModal .xv-arr-map { flex:0 0 auto; display:flex; flex-direction:column; gap:6px; width:288px; }
@@ -5541,8 +5553,12 @@
                 #explainerModal .xv-sctl .xv-pcell label.xv-btn { display:inline-flex; flex-direction:row; align-items:center; height:28px; padding:0 8px; font-size:1.05em; color:#e2e8f0; cursor:pointer; white-space:nowrap; }
                 #explainerModal .xv-sctl .xv-pcell img { height:26px; width:40px; object-fit:cover; border-radius:3px; background:#000; flex:0 0 40px; }
                 #explainerModal .xv-sctl .xv-pcell button.xv-btn { height:28px; padding:0 9px; }
-                #explainerModal .xv-scue { color:#fbbf24; margin:2px 0 4px; }
-                #explainerModal .xv-swait { color:#93c5fd; margin:2px 0 4px; font-size:0.95em; }
+                #explainerModal .xv-notes { display:flex; flex-direction:column; gap:8px; margin-top:10px; }
+                #explainerModal .xv-scue { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:0; padding:8px 10px; line-height:1.45; color:#fde68a; background:#1c1a10; border:1px solid #854d0e; border-radius:8px; }
+                #explainerModal .xv-scue .xv-note-txt { flex:1 1 180px; min-width:0; }
+                #explainerModal .xv-scue .xv-btn { margin-left:auto; min-height:32px; }
+                #explainerModal .xv-swait { margin:8px 0 0; padding:8px 10px; line-height:1.45; font-size:0.95em; color:#bfdbfe; background:#0b1a2e; border:1px solid #1e3a5f; border-radius:8px; }
+                #explainerModal .xv-notes .xv-swait { margin:0; }
                 #explainerModal .xv-sctl label.xv-moveto { grid-column:span 2; }
                 #explainerModal .xv-sent { margin:4px 0; font-size:0.92em; color:#94a3b8; display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
                 #explainerModal .xv-sent.ok { color:#34d399; }
@@ -5555,9 +5571,54 @@
                 #explainerModal .xv-slide.hid:hover > div { opacity:0.85; }
                 #explainerModal .xv-hidtag { color:#fbbf24; font-weight:600; }
                 /* 🎞 The filmstrip under the viewer: one small picture per scene (2026-12-08) */
-                #explainerModal .xv-stripbox { background:#0b1220; border:1px solid #1e293b; border-radius:6px; padding:6px 8px 3px; }
-                #explainerModal .xv-striphead { display:flex; align-items:center; gap:8px; font-size:0.74em; color:#94a3b8; margin-bottom:4px; flex-wrap:wrap; }
+                #explainerModal .xv-stripbox { background:#0b1220; border:1px solid #1e293b; border-radius:8px; padding:8px 10px 6px; }
+                #explainerModal .xv-striphead { display:flex; flex-direction:column; align-items:stretch; gap:8px; font-size:0.78em; color:#94a3b8; margin-bottom:8px; }
+                #explainerModal .xv-strip-row { display:flex; align-items:center; gap:8px; flex-wrap:wrap; min-width:0; }
+                #explainerModal .xv-strip-title { color:#e2e8f0; font-size:1.02em; }
+                #explainerModal .xv-strip-count { color:#cbd5e1; font-variant-numeric:tabular-nums; }
+                #explainerModal .xv-strip-note { color:#fbbf24; min-width:0; }
+                #explainerModal .xv-strip-spacer { flex:1 1 auto; }
+                #explainerModal .xv-strip-size { display:inline-flex; align-items:center; gap:6px; margin:0; color:#94a3b8; white-space:nowrap; }
+                #explainerModal .xv-strip-size input { width:88px; margin:0; accent-color:#f59e0b; }
+                #explainerModal .xv-strip-group { display:flex; align-items:center; gap:6px; flex-wrap:wrap; padding:6px 8px; background:#0f172a; border:1px solid #1e293b; border-radius:8px; min-width:0; }
+                #explainerModal .xv-strip-glabel { flex:0 0 auto; font-size:0.68em; font-weight:700; letter-spacing:0.08em; text-transform:uppercase; color:#64748b; }
+                #explainerModal .xv-strip-group .xv-input { width:auto; max-width:240px; height:32px; flex:1 1 150px; min-width:0; }
+                #explainerModal .xv-strip-group .xv-btn.small { min-height:32px; padding:0 10px; display:inline-flex; align-items:center; }
+                #explainerModal .xv-strip-hint { flex:1 1 200px; min-width:0; color:#64748b; line-height:1.35; }
+                #explainerModal .xv-sacts .xv-clipsel { float:none; margin:0; height:32px; }
+                #explainerModal .xv-optbar { display:flex; flex-direction:column; gap:8px; margin:0 0 12px; }
+                #explainerModal .xv-optgrp { display:flex; flex-wrap:wrap; align-items:center; gap:8px; padding:8px 10px; background:#0b1220; border:1px solid #1e293b; border-radius:8px; }
+                #explainerModal .xv-optgrp-h { flex:1 1 100%; margin:0; font-size:0.68em; font-weight:700; letter-spacing:0.08em; text-transform:uppercase; color:#64748b; }
+                #explainerModal .xv-optgrp > label { display:inline-flex; align-items:center; gap:6px; min-height:32px; margin:0; padding:4px 8px; background:#0f172a; border:1px solid #1e293b; border-radius:6px; }
+                #explainerModal .xv-optgrp > .xv-input, #explainerModal .xv-optgrp > .xv-select, #explainerModal .xv-optgrp > .xv-btn { min-height:32px; }
+                #explainerModal select.xv-select { height:32px; padding:0 8px; background:#1e293b; border:1px solid #334155; border-radius:4px; color:#e2e8f0; }
+                #explainerModal #xvWork { gap:14px; grid-template-columns:minmax(0, 1fr) minmax(280px, 430px); }
+                @media (max-width: 900px) {
+                    #explainerModal .xv-shell { width:100vw !important; height:100dvh !important; border-radius:0 !important; padding:10px 12px !important; }
+                    #explainerModal .xv-head { flex-wrap:wrap; row-gap:8px; }
+                    #explainerModal .xv-head #xvProject { flex:1 1 100%; max-width:none !important; }
+                    #explainerModal #xvWork { grid-template-columns:minmax(0, 1fr) !important; overflow:auto; align-content:start; }
+                    #explainerModal .xv-ctl { flex-wrap:wrap; }
+                    #explainerModal .xv-ctl .xv-seek { flex:1 1 100%; min-width:0; }
+                    #explainerModal .xv-slide-top { flex-direction:column; }
+                    #explainerModal .xv-sacts { justify-content:flex-start; width:100%; }
+                    #explainerModal .xv-sacts .xv-clipsel, #explainerModal #xvSlideList.props .xv-clipsel { min-width:0; width:100%; max-width:none; }
+                    #explainerModal .xv-sctl, #explainerModal #xvSlideList.props .xv-sctl, #explainerModal .xv-lookgrp-b { grid-template-columns:1fr; }
+                    #explainerModal .xv-strip-spacer { display:none; }
+                    #explainerModal .xv-strip-group { flex:1 1 100%; }
+                    #explainerModal .xv-strip-group .xv-input { max-width:none; flex-basis:100%; }
+                    #explainerModal .xv-strip-hint { flex-basis:100%; }
+                    #explainerModal .xv-slide > input[type=checkbox] { width:20px; height:20px; }
+                }
                 #explainerModal .xv-sctl label.xv-surfacecell { grid-column: span 2; }
+                /* Format: this scene's 2D surface and its scene type, together. A lone surface (a video slide) uses the full row. */
+                #explainerModal .xv-lookgrp { grid-column:1 / -1; display:flex; flex-direction:column; gap:8px; padding:10px 12px; background:#111827; border:1px solid #334155; border-radius:8px; }
+                #explainerModal .xv-lookgrp-h { margin:0; font-size:0.72em; font-weight:700; letter-spacing:0.08em; text-transform:uppercase; color:#94a3b8; }
+                #explainerModal .xv-lookgrp-b { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:8px 12px; align-items:end; }
+                #explainerModal .xv-lookgrp-b > label:only-child { grid-column:1 / -1; }
+                #explainerModal .xv-lookgrp-b label.xv-surfacecell,
+                #explainerModal .xv-lookgrp-b label.xv-typecell { grid-column:auto; min-width:0; }
+                /* Phone: the bulk surface menu hides; each scene still has its own Style menu. */
                 @media (max-width: 768px) { #explainerModal #xvSurfaceTicked { display: none; } }
                 #explainerModal .xv-strip { display:flex; gap:7px; overflow-x:auto; overflow-y:hidden; padding:3px 4px 6px; outline:none; }
                 #explainerModal .xv-th { flex:0 0 auto; width:var(--thw, 124px); cursor:pointer; position:relative; user-select:none; -webkit-user-select:none; }
@@ -5592,11 +5653,11 @@
                    fields with small caps labels, then the description. The icons are taken out by _xvPropsTidy. */
                 #explainerModal #xvSlideList.props .xv-slide { padding:14px 16px 12px; border-radius:8px; font-size:0.8em; }
                 #explainerModal #xvSlideList.props .xv-slide > input[type=checkbox] { display:none; }
-                #explainerModal #xvSlideList.props .xv-slide > div > div:first-child { color:#94a3b8; line-height:1.5; padding-bottom:12px; margin-bottom:14px; border-bottom:1px solid #1e293b; }
-                #explainerModal #xvSlideList.props .xv-slide > div > div:first-child > strong { font-size:1.2em; }
-                #explainerModal #xvSlideList.props .xv-slide > div > div:first-child > span[style*="float"] { float:none !important; display:flex !important; gap:8px !important; margin-top:10px; }
-                #explainerModal #xvSlideList.props .xv-slide > div > div:first-child .xv-btn, #explainerModal #xvSlideList.props .xv-clipsel { height:30px; padding:0 12px; font-size:0.95em; }
-                #explainerModal #xvSlideList.props .xv-clipsel { width:auto; max-width:none; min-width:15em; }
+                #explainerModal #xvSlideList.props .xv-slide-top { color:#94a3b8; line-height:1.5; padding-bottom:12px; margin-bottom:14px; border-bottom:1px solid #1e293b; }
+                #explainerModal #xvSlideList.props .xv-slide-name strong { font-size:1.2em; }
+                #explainerModal #xvSlideList.props .xv-sacts { gap:8px; }
+                #explainerModal #xvSlideList.props .xv-sacts .xv-btn, #explainerModal #xvSlideList.props .xv-sacts .xv-clipsel { height:30px; padding:0 12px; font-size:0.95em; }
+                #explainerModal #xvSlideList.props .xv-clipsel { width:auto; max-width:none; min-width:12em; }
                 #explainerModal #xvSlideList.props .xv-sctl { grid-template-columns:repeat(2, minmax(0, 1fr)); gap:14px 12px; margin:0 0 14px; align-items:start; }
                 #explainerModal #xvSlideList.props .xv-sctl label, #explainerModal #xvSlideList.props .xv-zoomcell, #explainerModal #xvSlideList.props .xv-sctl .xv-pcell { gap:6px; font-size:0.78em; font-weight:600; letter-spacing:0.07em; text-transform:uppercase; color:#7c8aa0; }
                 #explainerModal #xvSlideList.props .xv-sctl select, #explainerModal #xvSlideList.props .xv-sctl .xv-sbox, #explainerModal #xvSlideList.props .xv-sctl .xv-btn,
@@ -5608,7 +5669,9 @@
                 #explainerModal #xvSlideList.props .xv-sctl .xv-zoomcell, #explainerModal #xvSlideList.props .xv-sctl label.xv-moveto, #explainerModal #xvSlideList.props .xv-sctl .xv-talk { grid-column:1 / -1; }
                 #explainerModal #xvSlideList.props .xv-zoomcell .xv-zoomval { color:#e2e8f0; font-weight:600; }
                 #explainerModal #xvSlideList.props .xv-sent { margin:0 0 12px; }
+                #explainerModal #xvSlideList.props .xv-notes { margin:0 0 12px; }
                 #explainerModal #xvSlideList.props .xv-swait, #explainerModal #xvSlideList.props .xv-scue { margin:0 0 12px; line-height:1.5; }
+                #explainerModal #xvSlideList.props .xv-notes .xv-swait, #explainerModal #xvSlideList.props .xv-notes .xv-scue { margin:0; }
                 #explainerModal #xvSlideList.props .xv-idea { padding-top:12px; border-top:1px solid #1e293b; color:#cbd5e1 !important; line-height:1.6 !important; }
                 #explainerModal #xvSlideList.props .xv-idea:empty { display:none !important; }
                 /* One even space between the groups of the Scenes tab (user, 2026-12-19: "clean up the group
@@ -5632,9 +5695,25 @@
                 #explainerModal .xv-badge { display:inline-block; font-size:0.85em; padding:0 6px; border-radius:999px; border:1px solid #334155; color:#94a3b8; }
                 #explainerModal .xv-sec { display:flex; gap:5px; align-items:center; margin-bottom:5px; font-size:0.78em; }
                 #explainerModal .xv-sec input { width:72px; padding:3px 5px; }
+                @media (max-width: 900px) {
+                    #explainerModal { overflow:auto; align-items:flex-start; }
+                    #explainerModal .xv-shell { height:auto !important; min-height:100%; overflow:visible; }
+                    #explainerModal #xvWork { flex:none !important; height:auto; overflow:visible; }
+                    #explainerModal .xv-stage, #explainerModal .xv-side { min-height:auto !important; overflow:visible; }
+                    #explainerModal .xv-pane { overflow:visible; flex:0 0 auto; }
+                    #explainerModal #xv3dGo, #explainerModal #xvBrollGo { position:static !important; }
+                    #explainerModal .xv-sctl,
+                    #explainerModal #xvSlideList.props .xv-sctl,
+                    #explainerModal .xv-lookgrp-b { grid-template-columns:1fr !important; }
+                    #explainerModal .xv-sacts .xv-clipsel,
+                    #explainerModal #xvSlideList.props .xv-clipsel { min-width:0 !important; width:100%; }
+                    #explainerModal .xv-optgrp > label { white-space:nowrap; }
+                    #explainerModal .xv-optgrp label:has(select) { flex:1 1 100%; }
+                    #explainerModal .xv-optgrp label select { flex:1 1 auto; width:auto; min-width:0; max-width:none; }
+                }
             </style>
-            <div style="background:#0f172a; border:1px solid #334155; border-radius:10px; width:min(1500px, 97vw); height:95vh; display:flex; flex-direction:column; padding:14px 18px; box-sizing:border-box; box-shadow:0 20px 50px rgba(0,0,0,0.6);">
-                <div style="display:flex; align-items:center; gap:12px; margin-bottom:10px;">
+            <div class="xv-shell" style="background:#0f172a; border:1px solid #334155; border-radius:10px; width:min(1500px, 97vw); height:95vh; display:flex; flex-direction:column; padding:14px 18px; box-sizing:border-box; box-shadow:0 20px 50px rgba(0,0,0,0.6);">
+                <div class="xv-head" style="display:flex; align-items:center; gap:12px; margin-bottom:10px;">
                     <h2 style="margin:0; color:#e2e8f0; font-size:1.15em; white-space:nowrap;">🎞️ Explainer Video</h2>
                     <span id="xvModel" style="font-size:0.75em; color:#fbbf24; background:#1f1a0b; border:1px solid #713f12; border-radius:999px; padding:2px 9px; white-space:nowrap;">Claude Opus 5.5 · high effort</span>
                     <select id="xvProject" onchange="xvPickProject(this.value)" class="xv-input" style="max-width:420px; height:32px; padding:0 8px;"></select>
@@ -5702,8 +5781,8 @@
                 </div>
 
                 <!-- Workspace: live preview, notes, renders + side tabs -->
-                <div id="xvWork" style="display:none; flex:1; min-height:0; gap:14px; grid-template-columns:minmax(0, 1fr) 430px;">
-                    <div style="display:flex; flex-direction:column; min-height:0; min-width:0; gap:8px;">
+                <div id="xvWork" style="display:none; flex:1; min-height:0;">
+                    <div class="xv-stage" style="display:flex; flex-direction:column; min-height:0; min-width:0; gap:8px;">
                         <div style="position:relative; width:100%; max-height:50vh; aspect-ratio:16/9; background:#000; border:1px solid #1e293b; border-radius:6px; overflow:hidden; align-self:center;">
                             <iframe id="xvFrame" sandbox="allow-scripts" allow="autoplay" title="Explainer preview" style="position:absolute; inset:0; width:100%; height:100%; border:0;"></iframe>
                             <datalist id="xvZoomTicks"><option value="1"></option></datalist>
@@ -5722,7 +5801,7 @@
                             </div>
                         </div>
                         <audio id="xvAudio" preload="auto" style="display:none;"></audio>
-                        <div id="xvCtlRow" style="display:flex; align-items:center; gap:8px;">
+                        <div id="xvCtlRow" class="xv-ctl" style="display:flex; align-items:center; gap:8px;">
                             <button class="xv-btn xv-ico" onclick="xvStep(-1)" title="Previous slide" aria-label="Previous slide"><svg viewBox="0 0 16 16" aria-hidden="true"><rect fill="currentColor" x="2.5" y="3" width="2" height="10" rx=".7"/><path fill="currentColor" d="M13.5 3.7v8.6c0 .5-.55.8-.97.5L6.2 8.5a.6.6 0 0 1 0-1l6.33-4.3c.42-.3.97 0 .97.5z"/></svg></button>
                             <button class="xv-btn" onclick="xvNudge(-5)" title="Back 5 seconds (←; Shift+← 1 s)">−5s</button>
                             <button id="xvPlayBtn" class="xv-btn xv-ico play" onclick="xvPlayPause()" title="Play (space)" aria-label="Play (space)"><svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M4.6 2.6v10.8c0 .55.6.88 1.06.58l8.3-5.4a.7.7 0 0 0 0-1.16l-8.3-5.4c-.46-.3-1.06.03-1.06.58z"/></svg></button>
@@ -5742,21 +5821,31 @@
                         <!-- 🎞 Scenes as a filmstrip (user, 2026-12-08: "a scene gallery with smaller thumbnail for each scene ... more like a timeline right below the viewer and have a properties window on the right"). A click selects the scene: the viewer goes to it and its settings show in the Scenes tab. -->
                         <div id="xvStripBox" class="xv-stripbox" style="display:none;">
                             <div class="xv-striphead">
-                                <strong style="color:#e2e8f0;">🎞 Scenes</strong>
-                                <span id="xvStripCount"></span>
-                                <button class="xv-btn small" id="xvStripHideBtn" onclick="xvStripHide(true)" title="Leave the selected scene (or every ticked scene) out of the video. H does the same.">🙈 Hide</button>
-                                <button class="xv-btn small" id="xvStripShowBtn" onclick="xvStripHide(false)" title="Put the selected scene (or every ticked scene) back in the video">👁 Show</button>
-                                <button class="xv-btn small" id="xvStripDelBtn" onclick="xvStripDelete()" title="Delete the selected scene (or every ticked scene): out of the video and out of this strip. Undo, or the deleted list here, brings it back. The Delete key does the same.">🗑 Delete</button>
-                                <select id="xvStripGone" class="xv-input" style="display:none; width:auto; height:24px; padding:0 4px; font-size:1em;" title="Deleted scenes: pick one to put it back in the video" onchange="xvStripRestore(this.value)"></select>
-                                <select class="xv-input" id="xvStyleTicked" onchange="xvStyleTicked(this)" title="Change the style of every ticked scene at once (or of the selected one): tick the boxes on the pictures below, then pick a style here or in a ticked scene's own Scene type menu. Slide, 2D scene and the cartoon styles: one Claude agent a scene, four at a time. 3D scene: marks them; one built before plays at once." style="max-width:230px;">
-                                    <option value="">🎬 Style of ticked…</option><option value="flat-slide">Slide</option><option value="flat-scene">2D scene</option><option value="flat-board">✂️ Cut-out board</option><option value="flat-cartoon">Cartoon · Puppet Stage</option><option value="flat-drawn">Cartoon · Stick & Ink</option><option value="scene">3D scene</option><option value="auto">Auto (3D build decides)</option><option value="sim">Simulated demo</option></select>
-                                <select class="xv-input" id="xvSurfaceTicked" onchange="xvSurfaceTicked(this)" title="Give every ticked scene this 2D surface (or the selected scene, if none are ticked). Video default follows the surface of the whole video. Nothing is rebuilt and nothing is paid. ↶ Undo puts it back. Hidden on a phone: each scene still has its own Style menu." style="max-width:220px;">
-                                    <option value="">🧱 Surface of ticked…</option><option value="inherit">Video default</option><option value="navy">Navy</option><option value="paper">Scrapbook</option><option value="chalk">Chalkboard</option><option value="slate">Archive slate / Chalkboard doc</option><option value="lab">Ultra modern / Charcoal mint</option><option value="film">Old film</option><option value="redplate">Red plate news</option><option value="noir">Noir CRT</option><option value="grunge">Grunge collage</option><option value="glass">Glass tech</option><option value="dotgrid">Dot grid</option><option value="mint">Paper mint</option></select>
-                                <button class="xv-btn small" id="xvStripClearBtn" onclick="xvSelectNone()" title="Clear the ticks" style="display:none;">Clear ticks</button>
-                                <span style="flex:1;"></span>
-                                <span id="xvStripNote"></span>
-                                <label style="display:flex; align-items:center; gap:4px;" title="How large the pictures are">size <input type="range" id="xvStripSize" min="84" max="220" step="4" value="124" style="width:80px;" oninput="xvStripSize(this.value)"></label>
-                                <span style="color:#64748b;" title="Click: select the scene and go to it. Shift+click: tick every scene from the selected one to this one. Tick boxes pick scenes for Hide, Show and Revise. Drag a video slide or a new slide to another place. ← → step, H hides or shows.">click to select · drag a video slide to move it</span>
+                                <div class="xv-strip-row">
+                                    <strong class="xv-strip-title">🎞 Scenes</strong>
+                                    <span id="xvStripCount" class="xv-strip-count"></span>
+                                    <span id="xvStripNote" class="xv-strip-note"></span>
+                                    <span class="xv-strip-spacer"></span>
+                                    <label class="xv-strip-size" title="How large the pictures are">Size <input type="range" id="xvStripSize" min="84" max="220" step="4" value="124" oninput="xvStripSize(this.value)"></label>
+                                </div>
+                                <div class="xv-strip-row xv-strip-tools">
+                                    <div class="xv-strip-group" role="group" aria-label="Scene actions">
+                                        <span class="xv-strip-glabel">Scene</span>
+                                        <button class="xv-btn small" id="xvStripHideBtn" onclick="xvStripHide(true)" title="Leave the selected scene (or every ticked scene) out of the video. H does the same.">🙈 Hide</button>
+                                        <button class="xv-btn small" id="xvStripShowBtn" onclick="xvStripHide(false)" title="Put the selected scene (or every ticked scene) back in the video">👁 Show</button>
+                                        <button class="xv-btn small" id="xvStripDelBtn" onclick="xvStripDelete()" title="Delete the selected scene (or every ticked scene): out of the video and out of this strip. Undo, or the deleted list here, brings it back. The Delete key does the same.">🗑 Delete</button>
+                                        <select id="xvStripGone" class="xv-input" style="display:none; width:auto; height:32px; padding:0 8px; font-size:1em;" title="Deleted scenes: pick one to put it back in the video" onchange="xvStripRestore(this.value)"></select>
+                                        <button class="xv-btn small" id="xvStripClearBtn" onclick="xvSelectNone()" title="Clear the ticks" style="display:none;">Clear ticks</button>
+                                    </div>
+                                    <div class="xv-strip-group" role="group" aria-label="Apply to ticked scenes">
+                                        <span class="xv-strip-glabel">Ticked</span>
+                                        <select class="xv-input" id="xvStyleTicked" onchange="xvStyleTicked(this)" title="Change the style of every ticked scene at once (or of the selected one): tick the boxes on the pictures below, then pick a style here or in a ticked scene's own Scene type menu. Slide, 2D scene and the cartoon styles: one Claude agent a scene, four at a time. 3D scene: marks them; one built before plays at once.">
+                                            <option value="">🎬 Style of ticked…</option><option value="flat-slide">Slide</option><option value="flat-scene">2D scene</option><option value="flat-board">✂️ Cut-out board</option><option value="flat-cartoon">Cartoon · Puppet Stage</option><option value="flat-drawn">Cartoon · Stick & Ink</option><option value="scene">3D scene</option><option value="auto">Auto (3D build decides)</option><option value="sim">Simulated demo</option></select>
+                                        <select class="xv-input" id="xvSurfaceTicked" onchange="xvSurfaceTicked(this)" title="Give every ticked scene this 2D surface (or the selected scene, if none are ticked). Video default follows the surface of the whole video. Nothing is rebuilt and nothing is paid. ↶ Undo puts it back. Hidden on a phone: each scene still has its own Style menu.">
+                                            <option value="">🧱 Surface of ticked…</option><option value="inherit">Video default</option><option value="navy">Navy</option><option value="paper">Scrapbook</option><option value="chalk">Chalkboard</option><option value="slate">Archive slate / Chalkboard doc</option><option value="lab">Ultra modern / Charcoal mint</option><option value="film">Old film</option><option value="redplate">Red plate news</option><option value="noir">Noir CRT</option><option value="grunge">Grunge collage</option><option value="glass">Glass tech</option><option value="dotgrid">Dot grid</option><option value="mint">Paper mint</option></select>
+                                    </div>
+                                    <span class="xv-strip-hint" title="Click: select the scene and go to it. Shift+click: tick every scene from the selected one to this one. Tick boxes pick scenes for Hide, Show and Revise. Drag a video slide or a new slide to another place. ← → step, H hides or shows.">Click a scene to edit it. Shift-click ticks a range. Drag a video slide to move it.</span>
+                                </div>
                             </div>
                             <div id="xvStrip" class="xv-strip" tabindex="0" onkeydown="xvStripKey(event)" ondragover="xvStripDragOver(event)" ondrop="xvStripDrop(event)" ondragleave="_xvStripDropClear()" ondragend="_xvStripDragEnd()"
                                 onwheel="if (!event.shiftKey && Math.abs(event.deltaY) > Math.abs(event.deltaX)) { this.scrollLeft += event.deltaY; event.preventDefault(); }"></div>
@@ -5799,7 +5888,7 @@
                             <div id="xvShortsList" style="margin-top:6px;"></div>
                         </div>
                     </div>
-                    <div style="display:flex; flex-direction:column; min-height:0; min-width:0;">
+                    <div class="xv-side" style="display:flex; flex-direction:column; min-height:0; min-width:0;">
                         <div class="xv-tabs">
                             <button class="xv-tab on" data-pane="needs" onclick="xvTab('needs')">Needs you <span id="xvNeedsCount"></span></button>
                             <button class="xv-tab" data-pane="slides" onclick="xvTab('slides')" title="Every scene of the video: a slide, a 2D scene or a 3D scene, with its presenter, clip and picture">Scenes <span id="xvSlidesCount"></span></button>
@@ -5858,19 +5947,24 @@
                                 <div id="xvLookBar" style="display:none; height:6px; background:#1e293b; border-radius:3px; overflow:hidden; margin-top:6px;"><div id="xvLookBarFill" style="height:100%; width:0; background:#f59e0b;"></div></div>
                                 <div id="xvLookTests"></div>
                             </div>
-                            <div style="display:flex; gap:6px; margin-bottom:6px; flex-wrap:wrap; align-items:center;">
+                            <div class="xv-optbar">
+                            <div class="xv-optgrp"><span class="xv-optgrp-h">Select</span>
                                 <button class="xv-btn small" onclick="xvSelectFlagged()">Tick flagged</button>
                                 <button class="xv-btn small" onclick="xvSelectNone()">Clear ticks</button>
-                                <select id="xvFxMode" class="xv-input" style="width:auto; height:28px; padding:0 6px;" title="Full plays the stylized transitions. Subtle is shorter and quieter. Off keeps the simple cut." onchange="xvTransitionMode(this.value)">
+                            </div>
+                            <div class="xv-optgrp"><span class="xv-optgrp-h">Motion</span>
+                                <select id="xvFxMode" class="xv-input" style="width:auto; height:32px; padding:0 8px;" title="Full plays the stylized transitions. Subtle is shorter and quieter. Off keeps the simple cut." onchange="xvTransitionMode(this.value)">
                                     <option value="full">transitions full</option>
                                     <option value="subtle">transitions subtle</option>
                                     <option value="off">transitions off</option>
                                 </select>
                                 <label title="A sound for each kind of content as it comes in: a click on a checkmark, a tick on a list row, a lighter tick on a sub-item, a tock on a numbered row, a thud on a big figure, a pop on a label, a rise on a chart bar, two notes on a quote. Nothing sounds while a slide is still coming in (in the preview and the render)" style="display:flex; align-items:center; gap:4px; font-size:0.75em; color:#94a3b8; cursor:pointer;"><input type="checkbox" id="xvSfx" checked onchange="xvSfxToggle(this.checked)"> 🔊 Click sounds</label>
                                 <label title="A short sound as each stylized transition starts, by its style: a rush of air on the moves (zoom, cube, warp, whip pan), a shutter on the shutter snap, a lens motor on the lens flip, a stutter on glitch and pixel, a page on the page curl, a low hit on the opening’s slam, a swish on the chevron wipes, a zap on the data tear and the glitch cut, a rising rush on the fly-through and the burn flash, a soft pop on the iris. Off unless you turn it on, for this video. The app makes the sounds itself; a recorded sound file in the app’s sfx folder plays in its place (in the preview and the render)" style="display:flex; align-items:center; gap:4px; font-size:0.75em; color:#94a3b8; cursor:pointer;"><input type="checkbox" id="xvFxSfx" onchange="xvFxSfxToggle(this.checked)"> 🔉 Transition sounds</label>
+                            </div>
+                            <div class="xv-optgrp"><span class="xv-optgrp-h">Picture</span>
                                 <label title="Cards, chips and labels on slides and 2D scenes are see-through and frosted, so the scene or video behind them shows through (in the preview and the render). Off: solid panels." style="display:flex; align-items:center; gap:4px; font-size:0.75em; color:#94a3b8; cursor:pointer;"><input type="checkbox" id="xvGlass" checked onchange="xvGlassToggle(this.checked)"> 🪟 Glass panels</label>
                                 <label title="The look of the slides and the 2D scenes, for the whole video. Navy: the clean dark face, as before. Scrapbook: the black page of a photo album with white paper scraps, tape, red tape labels, handwriting, sticker icons, and drawings pinned up on white paper. Chalkboard: a green school board in a grey frame, everything in chalk. Archive slate: a worn charcoal board, condensed capitals, cyan and alert red, drawings pinned up on white paper. Ultra modern: near black, big tight type, one mint green, hairlines. Old film: a silent picture in black and white, title cards, scratches and dust. Red plate news, Noir CRT, Grunge collage, Glass tech, Dot grid and Paper mint are the looks of six more reference episodes. Nothing is rebuilt and nothing is paid: the preview and every render change at once. One scene can use a different surface from its own Style menu." style="display:flex; align-items:center; gap:4px; font-size:0.75em; color:#94a3b8;">🧱 2D surface
-                                    <select id="xvSurface" class="xv-select" style="font-size:1em; padding:2px 6px;" onchange="xvSurfaceSet(this.value)">
+                                    <select id="xvSurface" class="xv-select" onchange="xvSurfaceSet(this.value)">
                                         <option value="navy">Navy (clean)</option><option value="paper">Scrapbook</option><option value="chalk">Chalkboard</option><option value="slate">Archive slate</option><option value="lab">Ultra modern</option><option value="film">Old film</option><option value="redplate">Red plate news</option><option value="noir">Noir CRT</option><option value="grunge">Grunge collage</option><option value="glass">Glass tech</option><option value="dotgrid">Dot grid (light)</option><option value="mint">Paper mint (light)</option>
                                     </select></label>
                                 <label title="The small section name in the top left corner of the picture (for example WHY IT'S WRONG). Off: no scene shows it, in the preview and in every render. Nothing is rebuilt, redrawn or animated again." style="display:flex; align-items:center; gap:4px; font-size:0.75em; color:#94a3b8; cursor:pointer;"><input type="checkbox" id="xvHudLabel" checked onchange="xvHudLabelToggle(this.checked)"> Section name on top</label>
@@ -5884,6 +5978,7 @@
                                 <label title="A term card the first time a concept is defined, and one bridge line on each chapter after the first" style="display:flex; align-items:center; gap:4px; font-size:0.75em; color:#94a3b8; cursor:pointer;"><input type="checkbox" id="xvComprehensionWork" checked onchange="xvComprehensionToggle(this.checked)"> Comprehension</label>
                                 <span id="xvTypingSound" style="display:flex; align-items:center; gap:6px; font-size:0.85em; color:#cbd5e1;"></span>
                                 <span id="xvChecking" style="font-size:0.72em; color:#64748b; align-self:center;"></span>
+                            </div>
                             </div>
                             <div id="xvEmphasis"></div>
                             <div id="xvBookends"></div>
@@ -18267,12 +18362,13 @@ Thank you for watching!`;
             await xvSlideSurface(ids, v === 'inherit' ? '' : v);
         }
         function _xv3dPickCell(m, running) {
-            const surf = _xvSurfaceCell(m, running);
+            const surf = '<div class="xv-lookgrp"><div class="xv-lookgrp-h">Format</div><div class="xv-lookgrp-b">' + _xvSurfaceCell(m, running);
+            const lookEnd = '</div></div>';
             const s = _xv.state || {}, info = s.scenes3d || {}, ids = info.ids || {};
-            if (m.kind === 'intro' || m.kind === 'end' || m.kind === 'video' || m.kind === 'credibility') return surf;
+            if (m.kind === 'intro' || m.kind === 'end' || m.kind === 'video' || m.kind === 'credibility') return surf + lookEnd;
             const can3d = _XV_3D_LOOKS.indexOf(s.film_look) >= 0 && (m.id in ids);
             // A new slide (2026-12-04): a 3D scene by default like the rest; Slide keeps the card Claude made.
-            if (m.new_slide && !can3d) return surf;
+            if (m.new_slide && !can3d) return surf + lookEnd;
             const pick = can3d ? ((info.picks || {})[m.id] || 'auto') : 'slide', st = ids[m.id];
             const flat = m.board ? 'flat-board' : m.kind === 'scene' ? (m.cartoon ? (m.drawn ? 'flat-drawn' : 'flat-cartoon') : 'flat-scene') : 'flat-slide';
             // 🎬 A free 3D scene (2026-12-06): a 3D set Claude writes only for this scene's words; in every look.
@@ -18285,10 +18381,10 @@ Thank you for watching!`;
                 .concat(can3d ? [['scene', '3D scene' + (pick === 'scene' && st !== 'built' ? ' (' + (_XV_3D_STATUS[st] || st) + ')' : '')]] : [])
                 .concat([['free', 'Free 3D scene' + (fr ? (fr.on ? '' : ' (made, off)') : ' (Claude writes it)')]])
                 .concat(m.new_slide ? [] : [['sim', 'Simulated demo' + (sm ? (sm.on ? '' : ' (made, off)') : ' (Claude writes it)')]]);
-            return surf + '<label onclick="event.stopPropagation()" title="What this scene is: a slide (words on a card), a 2D scene (a flat, glassy animated drawing), a cartoon scene (cartoon people act out the point), a 3D scene (in a 3D look) or a free 3D scene (a 3D set Claude writes only for this scene’s words: one Claude call). The presenter, a clip and a picture go around or over it in 📐 Arrange. Auto: the 3D build decides.">🎬 Scene type'
+            return surf + '<label class="xv-typecell" onclick="event.stopPropagation()" title="What this scene is: a slide (words on a card), a 2D scene (a flat, glassy animated drawing), a cartoon scene (cartoon people act out the point), a 3D scene (in a 3D look) or a free 3D scene (a 3D set Claude writes only for this scene’s words: one Claude call). The presenter, a clip and a picture go around or over it in 📐 Arrange. Auto: the 3D build decides.">🎬 Scene type'
                 + '<select class="xv-input' + (pick === 'scene' && st !== 'built' ? ' cue' : '') + '" data-id="' + _xvEsc(m.id) + '" data-cur="' + cur + '"' + (running ? ' disabled' : '')
                 + ' onchange="xvSceneType(this)">'
-                + opts.map(o => '<option value="' + o[0] + '"' + (cur === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select></label>';
+                + opts.map(o => '<option value="' + o[0] + '"' + (cur === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select></label>' + lookEnd;
         }
         // The product a scene shows, on the scene's own card (user, 2026-12-09: "for code assistant please let me
         // upload a logo e.g. claude code and put that in the center of the screen"): the same upload as Needs you,
@@ -18563,8 +18659,8 @@ Thank you for watching!`;
         function _xvSimLine(m, running) {
             const sm = ((_xv.state || {}).app_demos || {})[m.id];
             if (!sm) return '';
-            return '<div class="xv-scue" onclick="event.stopPropagation()">🖥️ Simulated demo' + (sm.on ? '' : ' (off: its slide plays)') + (sm.app ? ' of ' + _xvEsc(sm.app) : '') + ', ' + sm.steps + ' steps: ' + _xvEsc(sm.idea || '')
-                + ' <button class="xv-btn small" data-id="' + _xvEsc(m.id) + '"' + (running ? ' disabled' : '') + ' title="Claude writes this demo again from the start (one Claude call). To change it a little, write a note and press ✏️ Revise with Claude." onclick="xvSimMake([this.dataset.id], \'\', true)">🔁 Write again</button></div>';
+            return '<div class="xv-scue" onclick="event.stopPropagation()"><span class="xv-note-txt">🖥️ Simulated demo' + (sm.on ? '' : ' (off: its slide plays)') + (sm.app ? ' of ' + _xvEsc(sm.app) : '') + ', ' + sm.steps + ' steps: ' + _xvEsc(sm.idea || '')
+                + '</span><button class="xv-btn small" data-id="' + _xvEsc(m.id) + '"' + (running ? ' disabled' : '') + ' title="Claude writes this demo again from the start (one Claude call). To change it a little, write a note and press ✏️ Revise with Claude." onclick="xvSimMake([this.dataset.id], \'\', true)">🔁 Write again</button></div>';
         }
         // From the Demo tab: the ticked slides and the "what to show" note, with no recording.
         async function xvDemoSimulate() {
@@ -18581,8 +18677,8 @@ Thank you for watching!`;
         function _xvFreeLine(m, running) {
             const fr = ((_xv.state || {}).free_scenes || {})[m.id];
             if (!fr) return '';
-            return '<div class="xv-scue" onclick="event.stopPropagation()">🎬 Free scene' + (fr.on ? '' : ' (off: its slide plays)') + ': ' + _xvEsc(fr.idea || '')
-                + ' <button class="xv-btn small" data-id="' + _xvEsc(m.id) + '"' + (running ? ' disabled' : '') + ' title="Claude writes this scene again from the start (one Claude call). To change it a little, write a note and press ✏️ Revise with Claude." onclick="xvFreeMake(this.dataset.id, true)">🔁 Write again</button></div>';
+            return '<div class="xv-scue" onclick="event.stopPropagation()"><span class="xv-note-txt">🎬 Free scene' + (fr.on ? '' : ' (off: its slide plays)') + ': ' + _xvEsc(fr.idea || '')
+                + '</span><button class="xv-btn small" data-id="' + _xvEsc(m.id) + '"' + (running ? ' disabled' : '') + ' title="Claude writes this scene again from the start (one Claude call). To change it a little, write a note and press ✏️ Revise with Claude." onclick="xvFreeMake(this.dataset.id, true)">🔁 Write again</button></div>';
         }
         async function xv3dPick(slide, pick) {
             const d = await _xvPost(_xvApi('/scenes3d'), { title: _xv.title, action: 'pick', slide: slide, pick: pick });
@@ -19031,14 +19127,20 @@ Thank you for watching!`;
                 const major = ws.filter(w => !w.minor);
                 const move = _xvHideBtn(m, running) + (m.kind === 'intro' ? '<button class="xv-btn small" onclick="event.stopPropagation(); xvBookMove(\'earlier\')">↑</button><button class="xv-btn small" onclick="event.stopPropagation(); xvBookMove(\'later\')">↓</button>' : '')
                     + _xvClipMenu(m, running);
+                const name = m.kind === 'credibility' || m.role === 'credibility' ? 'Credibility' : m.kind === 'intro' ? 'Intro' : m.kind === 'end' ? 'End clip' : m.kind === 'video' ? 'Video slide' : m.role === 'subscribe' ? '🔔 Subscribe' : m.new_slide ? 'New slide' : m.id;
+                const meta = _xvFmt(m.t0) + '–' + _xvFmt(m.t1) + ' · ' + (icon[m.kind] || (m.kind === 'intro' ? '🎬' : m.kind === 'end' ? '🏁' : '')) + ' ' + _xvEsc(m.kind)
+                    + (m.section ? ' · <span class="xv-secname">' + _xvEsc(m.section) + '</span>' : '')
+                    + (major.length ? ' <span class="xv-warnbadge">⚠️ ' + major.length + '</span>' : '');
+                const notes = [cueLine(m), _xvFreeLine(m, running), _xvSimLine(m, running)].filter(Boolean).join('');
                 return gapChip(list[i - 1], m) + '<div class="xv-slide' + (cur && cur.id === m.id ? ' cur' : '') + (m.hidden ? ' hid' : '') + '" data-id="' + _xvEsc(m.id) + '" onclick="xvGoSlide(this.dataset.id)">'
                     + '<input type="checkbox" ' + (_xv.selected.has(m.id) ? 'checked ' : '') + 'onclick="event.stopPropagation(); xvToggleSlide(this.parentNode.dataset.id, this.checked)">'
-                    + '<div style="flex:1; min-width:0;"><div><strong style="color:#e2e8f0;">' + _xvEsc(m.kind === 'credibility' || m.role === 'credibility' ? 'Credibility' : m.kind === 'intro' ? 'Intro' : m.kind === 'end' ? 'End clip' : m.kind === 'video' ? 'Video slide' : m.role === 'subscribe' ? '🔔 Subscribe' : m.new_slide ? 'New slide' : m.id) + '</strong>' + (m.hidden ? ' <span class="xv-hidtag">🙈 hidden: not in the video</span>' : '') + ' · ' + _xvFmt(m.t0) + '–' + _xvFmt(m.t1)
-                    + ' · ' + (icon[m.kind] || (m.kind === 'intro' ? '🎬' : m.kind === 'end' ? '🏁' : '')) + ' ' + _xvEsc(m.kind) + (m.section ? ' · <span style="color:#64748b;">' + _xvEsc(m.section) + '</span>' : '')
-                    + (major.length ? ' <span style="color:#fbbf24;">⚠️ ' + major.length + '</span>' : '') + (move ? ' <span style="float:right; display:inline-flex; gap:4px;">' + move + '</span>' : '') + '</div>'
-                    + waitLine(m) + ctlRow(m) + cueLine(m) + _xvFreeLine(m, running) + _xvSimLine(m, running)
+                    + '<div class="xv-slide-main"><div class="xv-slide-top"><div class="xv-slide-name"><strong>' + _xvEsc(name) + '</strong>'
+                    + (m.hidden ? ' <span class="xv-hidtag">🙈 hidden: not in the video</span>' : '')
+                    + '<span class="xv-slide-meta">' + meta + '</span></div>'
+                    + (move ? '<div class="xv-sacts">' + move + '</div>' : '') + '</div>'
+                    + waitLine(m) + ctlRow(m) + (notes ? '<div class="xv-notes">' + notes + '</div>' : '')
                     + '<div class="xv-idea" style="color:#94a3b8; overflow:hidden; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; line-height:1.45;">' + _xvEsc(m.idea || '') + '</div>'
-                    + ws.map(w => '<div style="color:' + (w.minor ? '#64748b' : '#fbbf24') + '; font-size:0.95em;">• ' + _xvEsc(w.msg) + '</div>').join('')
+                    + (ws.length ? '<div class="xv-warns">' + ws.map(w => '<div class="xv-warn" style="color:' + (w.minor ? '#64748b' : '#fbbf24') + ';">• ' + _xvEsc(w.msg) + '</div>').join('') + '</div>' : '')
                     + '</div></div>';
             };
             _xvScenePane(list, row, gapChip, running);
@@ -20150,8 +20252,8 @@ Thank you for watching!`;
         function _xvWhere(after) { return after === _XV_START ? 'at the very beginning' : /^vi_/.test(after) ? 'after that slide' : 'after ' + _xvEsc(after); }
         function _xvStartRow(running) {
             return '<div class="xv-slide xv-start" id="xvStartRow" style="cursor:default;" onclick="event.stopPropagation()">'
-                + '<div style="flex:1; min-width:0;"><div><strong style="color:#e2e8f0;">⏮ At the very beginning</strong>'
-                + ' <span style="color:#64748b;">· plays before the first scene starts</span></div>'
+                + '<div class="xv-slide-main"><div class="xv-slide-top"><div class="xv-slide-name"><strong>⏮ At the very beginning</strong>'
+                + '<span class="xv-slide-meta">Plays before the first scene starts</span></div></div>'
                 + '<div class="xv-sctl">' + _xvInsertAddCell({ id: _XV_START }, running) + '</div></div></div>';
         }
         function _xvInsertAddCell(m, running) {
@@ -20180,7 +20282,8 @@ Thank you for watching!`;
                 + '<div class="xv-talk" onclick="event.stopPropagation()" style="flex-basis:100%;">' + _xvTalkBox(v, running, true) + '</div>';
             const dis = running ? ' disabled' : '', id = _xvEsc(v.id);
             const clips = _xvReadyClips();
-            let h = _xvSurfaceCell(m, running) + '<label onclick="event.stopPropagation()" title="The video this slide plays, large in the middle">🎞️ Clip<select class="xv-input" data-id="' + id + '"' + dis
+            let h = '<div class="xv-lookgrp"><div class="xv-lookgrp-h">Format</div><div class="xv-lookgrp-b">' + _xvSurfaceCell(m, running) + '</div></div>'
+                + '<label onclick="event.stopPropagation()" title="The video this slide plays, large in the middle">🎞️ Clip<select class="xv-input" data-id="' + id + '"' + dis
                 + ' onchange="xvInsertSet(this.dataset.id, {clip: this.value})">' + clips.map(c => _xvClipOpt(c, c.id === v.clip)).join('') + '</select></label>'
                 + '<label onclick="event.stopPropagation()" title="What you hear while it plays">🔊 Sound<select class="xv-input" data-id="' + id + '"' + dis
                 + ' onchange="xvInsertSet(this.dataset.id, {sound: this.value})">'
