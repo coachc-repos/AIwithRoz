@@ -28,11 +28,14 @@ class P:
 
 proj, logs, calls = P(), [], []
 g._xv_log = lambda m, *a, **k: logs.append(m)
-running = {"": False, "draw": False, "anim": False}
+running = {"": False, "draw": False, "anim": False, "broll": False}
 g._xv.job_running = lambda pid, lane="": running[lane]
 g._xv_project = lambda title, pid: proj
 state = {"toon_draw": {"missing": 6, "pictures": 6, "running": False}, "toon_anim": {"can": 0},
-         "broll": {"on": True, "picks": ["s03", "s07"], "running": False}}
+         "broll": {"on": True, "picks": ["s03", "s07"], "running": False},
+         "footage": {"tiles": [{"key": "s34.0", "made": False, "shot": "a kitchen at night", "slide": "s34"},
+                               {"key": "s41.0", "made": True, "shot": "a street", "slide": "s41"},
+                               {"key": "s50.0", "made": False, "shot": "", "slide": "s50"}]}}
 g._xv_state = lambda p: json.loads(json.dumps(state))
 
 
@@ -40,6 +43,11 @@ class Web:
     def post(self, path, json=None, headers=None):
         calls.append((path.rsplit("/", 1)[1], dict(json)))
         kind = calls[-1][0]
+        if kind == "broll":                                # the b-roll runs for a moment: the boards' footage waits for it
+            running["broll"] = True
+            def bdone():
+                time.sleep(0.2); running["broll"] = False
+            threading.Thread(target=bdone, daemon=True).start()
         if kind == "toon-draw" and not json.get("animate"):
             running["draw"] = True                         # the drawings run for a moment, then the shots can move
             def done():
@@ -66,7 +74,11 @@ assert made == [1], "the missing 3D figures and models are made inside the build
 g._XV_AUTO["p1"].join(timeout=20)
 assert not g._XV_AUTO["p1"].is_alive()
 kinds = [(k, bool(b.get("animate"))) for k, b in calls]
-assert kinds == [("toon-draw", False), ("broll", False), ("post-videos", False), ("toon-draw", True)], kinds
+assert kinds[:3] == [("toon-draw", False), ("broll", False), ("post-videos", False)], kinds
+assert sorted(kinds[3:]) == [("footage", False), ("toon-draw", True)], kinds        # after the b-roll, after the drawings
+foot = next(b for k, b in calls if k == "footage")
+assert foot == {"title": "T", "action": "make", "keys": ["s34.0"]}, foot           # only the cut-outs not made that have a shot
+assert any("footage cut-out(s) of the boards" in m for m in logs), logs
 assert calls[1][1] == {"title": "T", "action": "make", "slides": ["s03", "s07"]}, calls[1]
 assert any("Started by themselves with the build" in m and "6 cartoon picture(s)" in m and "b-roll for 2 scene(s)" in m for m in logs), logs
 assert any("Grok animates 6 shot(s)" in m for m in logs), logs
@@ -74,7 +86,7 @@ assert any("Grok animates 6 shot(s)" in m for m in logs), logs
 # 3. nothing missing: nothing is started twice, no model call
 calls.clear(); made.clear(); logs.clear()
 s3d.people_missing = lambda p: []; s3d.things_missing = lambda p: []
-state.update(toon_draw={"missing": 0, "running": False}, toon_anim={"can": 0}, broll={"on": True, "picks": [], "running": False})
+state.update(toon_draw={"missing": 0, "running": False}, toon_anim={"can": 0}, broll={"on": True, "picks": [], "running": False}, footage={"tiles": []})
 out = g._xv_auto_media("p1", "T", wait=1, pause=0.05)
 assert not made and [k for k, _ in calls] == ["post-videos"], calls      # (the posts' route itself says when there is nothing)
 
@@ -97,3 +109,23 @@ s3d.people_missing = lambda p: ["Elon Musk"]; s3d.make_models = boom
 g._xv_models_after_job(proj, object())
 assert any("3D models not made with the build" in m for m in logs), logs
 print("OK auto media")
+
+# 🧹 every new script is read for the lines a viewer must never get (the creator, 2026-12-21: "make sure the bugs we
+# are fixing with the current script does NOT happen again with new scripts")
+from linedrive_azure.agents import pro_script_writer as w
+script = ('Title: Elon on AI This Week\n\nFINAL HOOK:\nHost:\nFrom December thirteenth to December twentieth, we found forty three Elon Musk posts. '
+          'Fifteen were about AI.\n\n[ON SCREEN / RESOLVE] The answered post showed "Not found" in our search. Show the card with that note.\n'
+          'Host:\nOn Saturday, Elon replied: "There are also usage bugs that are being fixed." The post that reply answered did not load in our search. '
+          'He wrote two words: "first of all." Our search did not show what that post answered. Then he went on.\n\n'
+          'Christian and I have more than forty years combined at top software companies, and a cost claim is not a price list. One Tesla price is published.\n'
+          '[SRC: https://x.com/elonmusk/status/2134474287478452680]\n')
+clean, cut = w.leak_guard(script)
+assert len(cut) == 4 and {c["why"] for c in cut} == {"how the script was made", "the hosts' experience"}, cut
+for gone in ("our search", "Our search", "did not load", "forty years combined", "Not found"):
+    assert gone not in clean, gone
+for kept in ("we found forty three Elon Musk posts", 'Elon replied: "There are also usage bugs that are being fixed."', 'He wrote two words: "first of all."',
+             "Then he went on.", "One Tesla price is published.", "[SRC: https://x.com/elonmusk/status/2134474287478452680]", "FINAL HOOK:"):
+    assert kept in clean, kept
+assert w.leak_guard(clean) == (clean, []) and w.leak_summary(cut).startswith("🧹 4 line(s) taken out of the script")
+assert "leak_guard(raw_script_content)" in (ROOT / "web_gui.py").read_text(encoding="utf-8")
+print("OK script leak guard")
