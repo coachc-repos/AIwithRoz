@@ -5087,6 +5087,293 @@ def stamp_slide_surfaces(html: str, surfaces: Optional[dict]) -> str:
     return re.sub(r'<section\b[^>]*\bid="([^"]+)"[^>]*>', repl, html)
 
 
+# ◎ Edge focus (an optional out-of-focus rim). A light blur and a soft flare sit on the
+# outer edge of the frame. The center, about four fifths of the width and the height, stays
+# sharp. It is not a dark vignette and it is not a blur of the whole frame.
+# The video's choice is project.json "edge_focus": auto (the default), on, or off.
+# A scene can override it ("edge_focus_scenes": {slide id: on | off}). Auto, or a missing
+# entry, follows the video. On the video, Auto turns the rim on only where it adds polish
+# and leaves it off where the words have to stay crisp.
+EDGE_FOCUS_MODES = ("auto", "on", "off")
+EDGE_FOCUS_DEFAULT = "auto"
+_EDGE_TWEET_RE = re.compile(r"\bxpost\b|post-fill|data-post=|has-post", re.I)
+_EDGE_QUOTE_RE = re.compile(r"quote-split|qs-quote|<blockquote\b", re.I)
+_EDGE_DENSE_RE = re.compile(r'class="[^"]*\b(?:steps|cols|compare|table|bullets)\b', re.I)
+_EDGE_BLOCK_RE = re.compile(r'class="[^"]*\b(?:h1|h2|sub|li|step|card|bullet|stat)\b', re.I)
+
+
+def edge_focus_key(data: Optional[dict]) -> str:
+    """The video's edge focus: auto, on or off. Anything else, including a missing value, is auto."""
+    got = str((data or {}).get("edge_focus") or "").strip().lower()
+    return got if got in EDGE_FOCUS_MODES else EDGE_FOCUS_DEFAULT
+
+
+def edge_focus_scenes_of(data: Optional[dict]) -> dict:
+    """{slide id: "on" | "off"} for scenes that do not follow the video. Auto is not stored."""
+    raw = (data or {}).get("edge_focus_scenes") if isinstance(data, dict) else None
+    if not isinstance(raw, dict):
+        return {}
+    out = {}
+    for k, v in raw.items():
+        sid, mode = str(k or "").strip(), str(v or "").strip().lower()
+        if sid and mode in ("on", "off"):
+            out[sid] = mode
+    return out
+
+
+def set_edge_focus(project: "Project", mode: str) -> str:
+    """The edge effect for the whole video. auto is the default and is not written out."""
+    raw = str(mode or "").strip().lower()
+    if raw not in EDGE_FOCUS_MODES:
+        raise ValueError("Edge focus is auto, on or off.")
+    with project.lock:
+        if raw == EDGE_FOCUS_DEFAULT:
+            project.data.pop("edge_focus", None)
+        else:
+            project.data["edge_focus"] = raw
+    project.save()
+    return edge_focus_key(project.data)
+
+
+def set_edge_focus_scenes(project: "Project", ids: list, mode: str) -> dict:
+    """On, off, or auto (follow the video) for these scenes. Auto drops the scene's entry."""
+    raw = str(mode or "").strip().lower()
+    if raw not in EDGE_FOCUS_MODES:
+        raise ValueError("Edge focus is auto, on or off.")
+    with project.lock:
+        cur = edge_focus_scenes_of(project.data)
+        for sid in ids or []:
+            sid = str(sid or "").strip()
+            if not sid:
+                continue
+            if raw == "auto":
+                cur.pop(sid, None)
+            else:
+                cur[sid] = raw
+        if cur:
+            project.data["edge_focus_scenes"] = cur
+        else:
+            project.data.pop("edge_focus_scenes", None)
+    project.save()
+    return dict(cur)
+
+
+def _edge_dense(slide: dict, markup: str, text: str) -> bool:
+    """A slide packed with words, a list, a comparison or several cards. The rim would soften them."""
+    if _EDGE_DENSE_RE.search(markup or ""):
+        return True
+    if len(_EDGE_BLOCK_RE.findall(markup or "")) >= 4:
+        return True
+    if slide.get("has_stat") and len(text) > 120:
+        return True
+    if slide.get("has_count") and len(_EDGE_BLOCK_RE.findall(markup or "")) >= 3:
+        return True
+    return len(text) > 200
+
+
+def _edge_dramatic_hook(slide: dict, markup: str, text: str, kind: str) -> bool:
+    """An opening that is one idea in big type, not a list and not a paragraph."""
+    if _edge_dense(slide, markup, text):
+        return False
+    if len(text) > 160:
+        return False
+    return kind == HOOK_CARD_KIND or bool(slide.get("hook")) or str(slide.get("role") or "").lower() == "hook"
+
+
+def edge_focus_fits(slide: Optional[dict], hints: Optional[dict] = None) -> "tuple[bool, str]":
+    """Whether Auto turns the rim on for this scene, and a short reason.
+
+    Off, so the words stay crisp: a tweet card, a simulated demo (or a demo recording),
+    and a dense text slide. On, where a soft edge adds polish: a 3D scene, an illustrated
+    or cartoon scene, a full-bleed video, photo or b-roll plate, an atmospheric quote,
+    and a dramatic hook. A per-scene On or Off is applied later and wins over this.
+    """
+    slide = slide or {}
+    hints = hints or {}
+    kind = str(slide.get("kind") or "").lower()
+    markup = str(hints.get("markup") if hints.get("markup") is not None else slide.get("markup") or "")
+    text = str(slide.get("text") or "")
+    idea = str(slide.get("idea") or "")
+    role = str(slide.get("role") or "").lower()
+
+    tweet = hints.get("tweet")
+    if tweet is None:
+        tweet = bool(_EDGE_TWEET_RE.search(markup)) or idea.lower().startswith("tweet")
+    if tweet:
+        return False, "tweet card"
+
+    demo = hints.get("demo")
+    if demo is None:
+        demo = kind == "demo" or bool(str(slide.get("demo") or "").strip())
+    if demo:
+        return False, "simulated demo"
+
+    quote = hints.get("quote")
+    if quote is None:
+        quote = bool(_EDGE_QUOTE_RE.search(markup)) or idea.upper().startswith("QUOTE:")
+    plays3d = bool(slide.get("plays3d")) if hints.get("plays3d") is None else bool(hints.get("plays3d"))
+    if hints.get("free3d") or slide.get("free3d"):
+        plays3d = True
+    broll = bool(hints.get("broll") or slide.get("broll"))
+    full_video = bool(hints.get("full_video") or slide.get("full_video") or kind in ("video", "intro", "end"))
+    full_photo = bool(hints.get("full_photo") or slide.get("full_photo"))
+    board = bool(slide.get("board"))
+    illustrated = (kind == "scene" or bool(slide.get("cartoon"))) and not board
+
+    if plays3d:
+        return True, "3D scene"
+    if illustrated:
+        return True, "illustrated scene"
+    if full_video:
+        return True, "full-bleed video"
+    if full_photo:
+        return True, "full-bleed photo"
+    if quote:
+        return True, "quote plate"
+    if broll and not _edge_dense(slide, markup, text):
+        return True, "b-roll"
+    hook = bool(slide.get("hook") or kind == HOOK_CARD_KIND or role == "hook")
+    if hook and _edge_dramatic_hook(slide, markup, text, kind):
+        return True, "dramatic hook"
+    if _edge_dense(slide, markup, text):
+        return False, "dense text"
+    return False, "text slide"
+
+
+def edge_focus_resolve(explainer: str, scene: str, fits: bool) -> bool:
+    """The rim for one scene. The scene's own on or off wins. Auto follows the video.
+    The video's Auto uses `fits`. The video's On is every scene. The video's Off is none."""
+    scene = scene if scene in EDGE_FOCUS_MODES else "auto"
+    if scene == "on":
+        return True
+    if scene == "off":
+        return False
+    explainer = explainer if explainer in EDGE_FOCUS_MODES else EDGE_FOCUS_DEFAULT
+    if explainer == "off":
+        return False
+    if explainer == "on":
+        return True
+    return bool(fits)
+
+
+def edge_focus_media(data: Optional[dict]) -> dict:
+    """Full-bleed clips, demo recordings, and full-bleed photos named on the project."""
+    full_video, demos, photos = set(), set(), set()
+    for clip in load_youtube(data).get("clips") or []:
+        sid = str(clip.get("slide") or "").strip()
+        if not sid or clip.get("status") not in ("ready", "placeholder"):
+            continue
+        if clip.get("source") == "demo":
+            demos.add(sid)
+            continue
+        if clip_place(clip) == "full":
+            full_video.add(sid)
+    for sid, pic in pictures_of(data).items():
+        if isinstance(pic, dict) and pic.get("spot") == "full":
+            photos.add(str(sid))
+    return {"full_video": full_video, "demo": demos, "full_photo": photos}
+
+
+def _edge_section_markup(html: str) -> dict:
+    out = {}
+    for m in re.finditer(r'<section\b[^>]*\bid="([^"]+)"[^>]*>.*?</section>', html or "", re.S):
+        out[m.group(1)] = m.group(0)
+    return out
+
+
+def _edge_id_set(data: Optional[dict], key: str, ready) -> set:
+    """Slide ids whose record is on. `ready(record)` says the record counts."""
+    raw = (data or {}).get(key) if isinstance(data, dict) else None
+    if not isinstance(raw, dict):
+        return set()
+    return {str(k) for k, v in raw.items() if isinstance(v, dict) and ready(v)}
+
+
+def apply_edge_focus(compiled: dict, data: Optional[dict] = None, *,
+                     broll_ids: Optional[set] = None,
+                     full_video_ids: Optional[set] = None,
+                     full_photo_ids: Optional[set] = None,
+                     demo_ids: Optional[set] = None,
+                     free_ids: Optional[set] = None) -> dict:
+    """Decide the rim for every scene, remember why, and mark those sections.
+
+    `compiled["edge_focus"]` is the ids that wear it (the page shows the rim while one of
+    them is on screen). A scene's own on or off wins over the video and over Auto.
+    """
+    data = data or {}
+    explainer = edge_focus_key(data)
+    scenes = edge_focus_scenes_of(data)
+    markup = _edge_section_markup(compiled.get("html") or "")
+    broll_ids = {str(i) for i in (broll_ids or set())}
+    full_video_ids = {str(i) for i in (full_video_ids or set())}
+    full_photo_ids = {str(i) for i in (full_photo_ids or set())}
+    demo_ids = {str(i) for i in (demo_ids or set())}
+    free_ids = {str(i) for i in (free_ids or set())}
+    on_ids = []
+    for m in compiled.get("slides") or []:
+        if not isinstance(m, dict):
+            continue
+        sid = str(m.get("id") or "")
+        body = markup.get(sid) or ""
+        kind = str(m.get("kind") or "").lower()
+        demo = sid in demo_ids or kind == "demo" or bool(str(m.get("demo") or "").strip())
+        fits, why = edge_focus_fits(m, {
+            "markup": body,
+            "demo": demo,
+            "plays3d": bool(m.get("plays3d")) or sid in free_ids,
+            "free3d": sid in free_ids,
+            "broll": sid in broll_ids,
+            "full_video": sid in full_video_ids or kind in ("video", "intro", "end"),
+            "full_photo": sid in full_photo_ids,
+        })
+        scene_mode = scenes.get(sid, "auto")
+        resolved = edge_focus_resolve(explainer, scene_mode, fits)
+        m["edge_focus_auto"] = edge_focus_resolve(explainer, "auto", fits)
+        m["edge_focus"] = resolved
+        m["edge_focus_why"] = why
+        if resolved and sid:
+            on_ids.append(sid)
+    compiled["edge_focus_mode"] = explainer
+    compiled["edge_focus"] = on_ids
+    compiled["html"] = stamp_edge_focus(compiled.get("html") or "", on_ids)
+    return compiled
+
+
+def stamp_edge_focus(html: str, ids) -> str:
+    """Mark each scene that wears the rim: class edge-focus and data-edge-focus="on".
+
+    Scenes that do not wear it lose a previous mark, so stamping a new set does not stack
+    classes and does not leave the rim on a scene that was turned off.
+    """
+    want = {str(i) for i in (ids or []) if str(i)}
+    if not html:
+        return html or ""
+
+    def _strip(tag: str) -> str:
+        tag = re.sub(r'\sdata-edge-focus="[^"]*"', "", tag)
+
+        def cls(m):
+            keep = [c for c in m.group(1).split() if c != "edge-focus"]
+            return f' class="{" ".join(keep)}"' if keep else ""
+
+        return re.sub(r'\sclass="([^"]*)"', cls, tag, count=1)
+
+    def _add(tag: str) -> str:
+        if 'class="' in tag:
+            tag = tag.replace('class="', 'class="edge-focus ', 1)
+        else:
+            tag = tag.replace("<section", '<section class="edge-focus"', 1)
+        return (tag[:-1] + ' data-edge-focus="on">') if tag.endswith(">") else tag
+
+    def repl(m):
+        tag = _strip(m.group(0))
+        if (m.group(1) or "") not in want:
+            return tag
+        return _add(tag)
+
+    return re.sub(r'<section\b[^>]*\bid="([^"]+)"[^>]*>', repl, html)
+
+
 def glass_on(data: Optional[dict]) -> bool:
     """🪟 Glass panels (user, 2026-12-10: "a more semi transparent (glassy) look to graphics on slides and
     even 2D scenes"): cards, chips and labels let what is behind them show through, frosted. On unless the
@@ -11626,6 +11913,8 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
                       "slide_surfaces": slide_surfaces,
                       # the section label, top left (off: the page never shows it)
                       "hud_label": compiled.get("hud_label", True) is not False,
+                      # ◎ scenes whose frame wears the out-of-focus rim (runtime shows it while one plays)
+                      "edge_focus": list(compiled.get("edge_focus") or []),
                       # (the channel card on the subscribe slide shows the channel's photo; the runtime lays it in)
                       **({"channel_photo": channel_photo_uri()} if 'class="sub-av"' in (compiled.get("html") or "")
                          and channel_photo_uri() else {}),
@@ -11688,6 +11977,10 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
         css = css + stage_css(look) + stage_scene_css([sc["id"] for sc in built3d])
     slides_html = stamp_slide_surfaces(slides_html, slide_surfaces)
     slides_block = f"<div id=\"slides\">{slides_html}</div>"
+    # The rim sits over the picture (slides, clips, b-roll, the 3D view) and under the HUD,
+    # so the section name stays sharp. The runtime shows it only while a marked scene plays.
+    edge_layer = ('<div id="edge-focus" aria-hidden="true"><div class="edge-blur"></div>'
+                  '<div class="edge-flare"></div></div>' if compiled.get("edge_focus") else "")
     if stage:
         slides_block = f"<div id=\"surface\">{slides_block}</div>"
     if look in THREE_LOOKS:
@@ -11710,6 +12003,7 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
             f"{slides_block}"
             "<div id=\"hud\"><div id=\"progress-track\"></div><div id=\"progress\"></div>"
             "<div id=\"hud-left\"></div><div id=\"hud-right\"></div></div>"
+            f"{edge_layer}"
             "<canvas id=\"fx\" width=\"1920\" height=\"1080\"></canvas>"
             "</div></div>"
             f"<script>window.__EXPLAINER = {cfg};</script><script>{drawjs}</script>"
@@ -12467,7 +12761,8 @@ UNDO_NAMES = {"scenes3d": "3D scenes", "scenes3d_pick": "scene type", "scenes3d_
               "broll_on": "b-roll backgrounds", "broll_prompts": "b-roll shot",
               "emphasis": "emphasis", "credibility": "credibility line", "comprehension": "comprehension",
               "bookends": "intro and end", "end_card": "end card", "film_look": "look", "surface": "2D surface",
-              "slide_surfaces": "scene style", "cartoon_all": "cartoon for the whole video",
+              "slide_surfaces": "scene style", "edge_focus": "edge focus", "edge_focus_scenes": "edge focus",
+              "cartoon_all": "cartoon for the whole video",
               "cartoon_cast": "cartoon cast", "cartoon_draw": "drawn cartoon", "toon_takes": "cartoon drawings", "visual_style": "style",
               "transition_mode": "transitions", "span": "test span", "subscribe_off": "subscribe slide",
               "sfx": "click sounds", "notes": "notes", "answers": "answers",
@@ -12896,7 +13191,12 @@ class Project:
                           inserts_of(self.data), spot_key, subscribe_out(self),
                           self.data.get("credibility") or {}, chan_books, glass_on(self.data), surface_key(self.data),
                           sorted(slide_surfaces_of(self.data).items()), hud_label_on(self.data),
-                          __import__("explainer_broll").cache_key(self.data), __import__("explainer_postshots").stamp(self), "no-chapter-labels-2", "sub-live-1", "product-logos-1", "scene-box-1", "toon-sides-1", "toon-talk-1", "edit-board-1", "toon-insert-1", "tweet-inset-1", _fxsound.on(self.data)],
+                          edge_focus_key(self.data), sorted(edge_focus_scenes_of(self.data).items()),
+                          sorted((str(k), bool(v.get("on", True))) for k, v in (self.data.get("app_demos") or {}).items()
+                                 if isinstance(v, dict) and v.get("spec")),
+                          sorted(str(k) for k, v in (self.data.get("free_scenes") or {}).items()
+                                 if isinstance(v, dict) and v.get("code") and v.get("on", True)),
+                          __import__("explainer_broll").cache_key(self.data), __import__("explainer_postshots").stamp(self), "no-chapter-labels-2", "sub-live-1", "product-logos-1", "scene-box-1", "toon-sides-1", "toon-talk-1", "edit-board-1", "toon-insert-1", "tweet-inset-1", "edge-focus-1", _fxsound.on(self.data)],
                          sort_keys=True, default=str)
         with self.lock:
             if self._compiled and self._compiled[0] == key:
@@ -13019,6 +13319,15 @@ class Project:
         live_ids = {str(m.get("id") or "") for m in out.get("slides") or []}
         out["slide_surfaces"] = {i: scene_surfaces[i] for i in scene_surfaces if i in live_ids}
         out["html"] = stamp_slide_surfaces(out.get("html") or "", out["slide_surfaces"])
+        # ◎ The out-of-focus rim. After the tweet pass and the surface stamp, so a demo that became
+        # a tweet card is judged as a tweet, and the rim's class sits beside the surface class.
+        media = edge_focus_media(self.data)
+        sims = _edge_id_set(self.data, "app_demos", lambda v: v.get("spec") and v.get("on", True))
+        frees = _edge_id_set(self.data, "free_scenes", lambda v: v.get("code") and v.get("on", True))
+        apply_edge_focus(out, self.data,
+                         broll_ids={r.get("slide") for r in out.get("broll") or []},
+                         full_video_ids=media["full_video"], full_photo_ids=media["full_photo"],
+                         demo_ids=media["demo"] | sims, free_ids=frees)
         with self.lock:
             # (where its narration is: a hidden scene's cuts are moved to quiet moments, see hidden_ranges)
             out["narration_file"] = str(self.dir / "narration.m4a")

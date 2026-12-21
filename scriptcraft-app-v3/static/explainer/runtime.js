@@ -465,6 +465,17 @@
         grainCv.style.display = 'block';
     }
     window.__xvGrain = function () { return { on: !!(grainCv && grainKey), key: grainKey }; };
+    // ◎ Out-of-focus rim (edge-focus). A masked blur and a soft flare over the frame, shown only
+    // while a scene that wears it is on screen. The layer itself is in the page; this only turns it on.
+    var EDGE_ON = {};
+    (CFG.edge_focus || []).forEach(function (id) { if (id) EDGE_ON[id] = 1; });
+    function edgeSync(vis) {
+        var el = document.getElementById('edge-focus');
+        if (!el) return;
+        var on = false;
+        for (var i = 0; i < (vis || []).length; i++) if (EDGE_ON[vis[i].el.id]) on = true;
+        el.classList.toggle('on', on);
+    }
 
     function punchHoles(holes, frame) {
         // Presenter areas: cut out, as far as the slide showing them is faded in.
@@ -4103,6 +4114,7 @@
             if (o > labelW) { labelW = o; labelS = s; }
         });
         active = vis;
+        edgeSync(vis);
         for (var pk in PIC_EL) if (!picsOn[pk] && PIC_EL[pk].style.display !== 'none') PIC_EL[pk].style.display = 'none';
         placePanes(splitC, splitO, t, paneP, paneO);
         placeClipDevice(t);

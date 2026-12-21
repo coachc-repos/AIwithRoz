@@ -5558,7 +5558,7 @@
                 #explainerModal .xv-stripbox { background:#0b1220; border:1px solid #1e293b; border-radius:6px; padding:6px 8px 3px; }
                 #explainerModal .xv-striphead { display:flex; align-items:center; gap:8px; font-size:0.74em; color:#94a3b8; margin-bottom:4px; flex-wrap:wrap; }
                 #explainerModal .xv-sctl label.xv-surfacecell { grid-column: span 2; }
-                @media (max-width: 768px) { #explainerModal #xvSurfaceTicked { display: none; } }
+                @media (max-width: 768px) { #explainerModal #xvSurfaceTicked { display: none; } #explainerModal #xvEdgeTicked { display: none; } }
                 #explainerModal .xv-strip { display:flex; gap:7px; overflow-x:auto; overflow-y:hidden; padding:3px 4px 6px; outline:none; }
                 #explainerModal .xv-th { flex:0 0 auto; width:var(--thw, 124px); cursor:pointer; position:relative; user-select:none; -webkit-user-select:none; }
                 #explainerModal .xv-th .im { position:relative; width:100%; height:calc(var(--thw, 124px) * 0.5645); border-radius:5px; overflow:hidden; background:#111b2e; border:2px solid #1e293b; box-sizing:border-box; display:flex; align-items:center; justify-content:center; }
@@ -5752,6 +5752,8 @@
                                     <option value="">🎬 Style of ticked…</option><option value="flat-slide">Slide</option><option value="flat-scene">2D scene</option><option value="flat-board">✂️ Cut-out board</option><option value="flat-cartoon">Cartoon · Puppet Stage</option><option value="flat-drawn">Cartoon · Stick & Ink</option><option value="scene">3D scene</option><option value="auto">Auto (3D build decides)</option><option value="sim">Simulated demo</option></select>
                                 <select class="xv-input" id="xvSurfaceTicked" onchange="xvSurfaceTicked(this)" title="Give every ticked scene this 2D surface (or the selected scene, if none are ticked). Video default follows the surface of the whole video. Nothing is rebuilt and nothing is paid. ↶ Undo puts it back. Hidden on a phone: each scene still has its own Style menu." style="max-width:220px;">
                                     <option value="">🧱 Surface of ticked…</option><option value="inherit">Video default</option><option value="navy">Navy</option><option value="paper">Scrapbook</option><option value="chalk">Chalkboard</option><option value="slate">Archive slate / Chalkboard doc</option><option value="lab">Ultra modern / Charcoal mint</option><option value="film">Old film</option><option value="redplate">Red plate news</option><option value="noir">Noir CRT</option><option value="grunge">Grunge collage</option><option value="glass">Glass tech</option><option value="dotgrid">Dot grid</option><option value="mint">Paper mint</option></select>
+                                <select class="xv-input" id="xvEdgeTicked" onchange="xvEdgeTicked(this)" title="The out-of-focus edge for every ticked scene (or the selected scene, if none are ticked). Auto follows the video. Nothing is rebuilt and nothing is paid. ↶ Undo puts it back. Hidden on a phone: each scene still has its own Edge menu." style="max-width:200px;">
+                                    <option value="">◎ Edge of ticked…</option><option value="auto">Auto</option><option value="on">On</option><option value="off">Off</option></select>
                                 <button class="xv-btn small" id="xvStripClearBtn" onclick="xvSelectNone()" title="Clear the ticks" style="display:none;">Clear ticks</button>
                                 <span style="flex:1;"></span>
                                 <span id="xvStripNote"></span>
@@ -5872,6 +5874,10 @@
                                 <label title="The look of the slides and the 2D scenes, for the whole video. Navy: the clean dark face, as before. Scrapbook: the black page of a photo album with white paper scraps, tape, red tape labels, handwriting, sticker icons, and drawings pinned up on white paper. Chalkboard: a green school board in a grey frame, everything in chalk. Archive slate: a worn charcoal board, condensed capitals, cyan and alert red, drawings pinned up on white paper. Ultra modern: near black, big tight type, one mint green, hairlines. Old film: a silent picture in black and white, title cards, scratches and dust. Red plate news, Noir CRT, Grunge collage, Glass tech, Dot grid and Paper mint are the looks of six more reference episodes. Nothing is rebuilt and nothing is paid: the preview and every render change at once. One scene can use a different surface from its own Style menu." style="display:flex; align-items:center; gap:4px; font-size:0.75em; color:#94a3b8;">🧱 2D surface
                                     <select id="xvSurface" class="xv-select" style="font-size:1em; padding:2px 6px;" onchange="xvSurfaceSet(this.value)">
                                         <option value="navy">Navy (clean)</option><option value="paper">Scrapbook</option><option value="chalk">Chalkboard</option><option value="slate">Archive slate</option><option value="lab">Ultra modern</option><option value="film">Old film</option><option value="redplate">Red plate news</option><option value="noir">Noir CRT</option><option value="grunge">Grunge collage</option><option value="glass">Glass tech</option><option value="dotgrid">Dot grid (light)</option><option value="mint">Paper mint (light)</option>
+                                    </select></label>
+                                <label title="A light blur and a soft flare along the outer edge of the frame. The center stays sharp. Auto turns it on for cinematic scenes (3D, illustrated scenes, full-bleed video, photo or b-roll, a dramatic hook, a quote plate) and leaves it off on dense text, tweet cards and simulated demos. On forces it for every scene. Off forces it off. One scene can override this from its own Edge menu. Nothing is rebuilt and nothing is paid." style="display:flex; align-items:center; gap:4px; font-size:0.75em; color:#94a3b8;">◎ Edge focus
+                                    <select id="xvEdgeFocus" class="xv-select" style="font-size:1em; padding:2px 6px;" onchange="xvEdgeFocusSet(this.value)">
+                                        <option value="auto">Auto</option><option value="on">On</option><option value="off">Off</option>
                                     </select></label>
                                 <label title="The small section name in the top left corner of the picture (for example WHY IT'S WRONG). Off: no scene shows it, in the preview and in every render. Nothing is rebuilt, redrawn or animated again." style="display:flex; align-items:center; gap:4px; font-size:0.75em; color:#94a3b8; cursor:pointer;"><input type="checkbox" id="xvHudLabel" checked onchange="xvHudLabelToggle(this.checked)"> Section name on top</label>
                                 <label title="Where the presenter fills the screen, the picture pushes in quickly for the sentence that carries the point (a word she stresses, a number, a contrast, her own view) and comes back when it ends. In the preview and the render. No Claude call." style="display:flex; align-items:center; gap:4px; font-size:0.75em; color:#94a3b8; cursor:pointer;"><input type="checkbox" id="xvPunch" checked onchange="xvPunchToggle(this.checked)"> 🔎 Zoom punch</label>
@@ -15863,7 +15869,7 @@ Thank you for watching!`;
                 const yclips = ((s.youtube || {}).clips || []).map(c => [c.id, c.slide, c.audio, c.place, c.frame || '', c.file, c.start, c.end, c.status, c.volume_db || 0,
                                                                          ...(_xvZoomLiveOK(c) ? ['live'] : [+c.zoom || 1, (c.focus || []).join(',')])]);
                 const articlesKey = (s.articles || []).map(a => [a.id, a.slide, a.chosen, a.file, a.ocr, a.spot || '']);
-                const key = s.current + '|' + JSON.stringify([s.toon_draw && [s.toon_draw.v, s.toon_draw.made], s.values, s.logo_choices, s.logos, s.span, s.visual_style, s.surface, s.film_look, s.transition_mode, s.gap_fx, s.bookends, s.clock, yclips, articlesKey, s.emphasis, s.photos, _xvShownPictures(s), s.slide_spots, s.slide_sfx_off, s.fx_sfx, s.inserts, s.host && [s.host.created, s.host.focus, s.host.sections], s.scenes3d && [s.scenes3d.ready, s.scenes3d.stale, s.scenes3d.picks, s.scenes3d.stamp], s.comprehension, s.credibility, (s.undo || {}).rev, (s.subscribe || {}).photo, s.slide_grain, s.slide_surfaces, s.hidden, s.free_scenes, s.say_behind, s.app_demos, s.app_demo_tag, s.quote_cuts, s.punch_lines, s.glass, s.hud_label, s.host_punch, s.broll && [s.broll.on, s.broll.slides]]);
+                const key = s.current + '|' + JSON.stringify([s.toon_draw && [s.toon_draw.v, s.toon_draw.made], s.values, s.logo_choices, s.logos, s.span, s.visual_style, s.surface, s.film_look, s.transition_mode, s.gap_fx, s.bookends, s.clock, yclips, articlesKey, s.emphasis, s.photos, _xvShownPictures(s), s.slide_spots, s.slide_sfx_off, s.fx_sfx, s.inserts, s.host && [s.host.created, s.host.focus, s.host.sections], s.scenes3d && [s.scenes3d.ready, s.scenes3d.stale, s.scenes3d.picks, s.scenes3d.stamp], s.comprehension, s.credibility, (s.undo || {}).rev, (s.subscribe || {}).photo, s.slide_grain, s.slide_surfaces, s.hidden, s.free_scenes, s.say_behind, s.app_demos, s.app_demo_tag, s.quote_cuts, s.punch_lines, s.glass, s.hud_label, s.host_punch, s.broll && [s.broll.on, s.broll.slides], s.edge_focus, s.edge_focus_scenes]);
                 if (key !== _xv.frameKey) {
                     _xv.frameKey = key;
                     _xvZoomFrameLoaded(s);
@@ -15928,6 +15934,8 @@ Thank you for watching!`;
             if (hudBox && document.activeElement !== hudBox) hudBox.checked = s.hud_label !== false;
             const surfSel = document.getElementById('xvSurface');
             if (surfSel && document.activeElement !== surfSel) surfSel.value = s.surface || 'navy';
+            const edgeSel = document.getElementById('xvEdgeFocus');
+            if (edgeSel && document.activeElement !== edgeSel) edgeSel.value = s.edge_focus || 'auto';
             const glassBox = document.getElementById('xvGlass');
             if (glassBox && document.activeElement !== glassBox) glassBox.checked = s.glass !== false;
             const plBox = document.getElementById('xvPunchLines');
@@ -18266,6 +18274,39 @@ Thank you for watching!`;
             if (!ids.length) { _xvStatus('Tick the scenes to change first (the boxes on the filmstrip or in ☰ All scenes).', '#fbbf24'); return; }
             await xvSlideSurface(ids, v === 'inherit' ? '' : v);
         }
+        // ◎ Out-of-focus edge for one scene, or for the ticked scenes. Auto follows the video.
+        function _xvEdgeCell(m, running) {
+            const saved = ((_xv.state || {}).edge_focus_scenes || {})[m.id] || 'auto';
+            const autoOn = !!m.edge_focus_auto;
+            const why = m.edge_focus_why ? ' ' + m.edge_focus_why : '';
+            const tip = 'A light blur and a soft flare on the rim of this frame. The center stays sharp. Auto is ' + (autoOn ? 'on' : 'off') + (why ? ' (' + why.trim() + ')' : '') + '. On or Off here overrides the video. Nothing is rebuilt and nothing is paid. ↶ Undo puts it back.';
+            return '<label onclick="event.stopPropagation()" title="' + _xvEsc(tip) + '">◎ Edge'
+                + '<select class="xv-input" data-id="' + _xvEsc(m.id) + '"' + (running ? ' disabled' : '') + ' onchange="xvEdgeFocusScenes([this.dataset.id], this.value)">'
+                + '<option value="auto"' + (saved === 'auto' ? ' selected' : '') + '>Auto (' + (autoOn ? 'on' : 'off') + ')</option>'
+                + '<option value="on"' + (saved === 'on' ? ' selected' : '') + '>On</option>'
+                + '<option value="off"' + (saved === 'off' ? ' selected' : '') + '>Off</option></select></label>';
+        }
+        async function xvEdgeFocusSet(mode) {
+            await _xvApply(await _xvPost(_xvApi('/edge-focus'), { mode: mode || 'auto' }));
+        }
+        async function xvEdgeFocusScenes(ids, mode) {
+            const d = await _xvPost(_xvApi('/edge-focus'), { slides: ids, mode: mode || 'auto' });
+            if (!d.success) { _xvStatus('❌ ' + _xvEsc(d.error || 'Could not change the edge.'), '#f87171'); return; }
+            _xv.state = Object.assign(_xv.state || {}, d);
+            _xvRenderState(_xv.state);
+            const word = mode === 'on' ? 'on' : mode === 'off' ? 'off' : 'following the video';
+            _xvStatus('◎ Edge focus ' + word + ' for ' + _xvEsc((d.changed || []).join(', ')) + '. ↶ Undo puts it back.', '#34d399');
+        }
+        async function xvEdgeTicked(sel) {
+            const v = sel.value;
+            sel.value = '';
+            if (!v) return;
+            const list = _xvLiveSlides();
+            let ids = _xv.selected.size ? Array.from(_xv.selected) : [(_xvSceneSel(list) || {}).id];
+            ids = ids.filter(Boolean);
+            if (!ids.length) { _xvStatus('Tick the scenes to change first (the boxes on the filmstrip or in ☰ All scenes).', '#fbbf24'); return; }
+            await xvEdgeFocusScenes(ids, v);
+        }
         function _xv3dPickCell(m, running) {
             const surf = _xvSurfaceCell(m, running);
             const s = _xv.state || {}, info = s.scenes3d || {}, ids = info.ids || {};
@@ -18966,7 +19007,7 @@ Thank you for watching!`;
                 + 'onchange="xvEmphasisSlide(this.dataset.id, this.checked)"> spoken words</span></label>';
             // The intro and end clips are not slides: nothing to place on them.
             const ctlRow = m => {
-                if (m.kind === 'intro' || m.kind === 'end') return '';
+                if (m.kind === 'intro' || m.kind === 'end') return '<div class="xv-sctl">' + _xvEdgeCell(m, running) + '</div>';
                 // 🔍 Zoom is on the scene's own row for whatever clip plays there (user, 2026-12-04: "allow me to zoom in
                 // or out of any clip after being added to the scene"; "I dont' see the zoom control in the scene
                 // properties anymore"): no need to open 📐 Arrange to find it.
@@ -18978,11 +19019,11 @@ Thank you for watching!`;
                 // A video slide or a new slide can have one more after it (user, 2026-12-04: "add a slide after the video
                 // clip at the very beginning so I can add a small script to comment about the video that just played
                 // and ... also add the presenter there"): the same two controls every slide has.
-                if (m.kind === 'video' || m.new_slide) return '<div class="xv-sctl">' + _xvArrangeCell(m, running) + _xvInsertCells(m, running) + zoomCells
+                if (m.kind === 'video' || m.new_slide) return '<div class="xv-sctl">' + _xvArrangeCell(m, running) + _xvEdgeCell(m, running) + _xvInsertCells(m, running) + zoomCells
                     + _xvInsertAddCell(m, running) + '</div>' + sentLine
                     + (_xv.arrangeOpen === m.id ? _xvArrangePanel(m, running) : '');
                 // 📐 Arrange holds the presenter's and the clip's spots (and the picture's and the slide's).
-                const cells = [_xvArrangeCell(m, running), _xv3dPickCell(m, running), _xvProductCell(m, running), _xvGrainCell(m, running), _xvSfxCell(m, running), _xvScriptCell(m, running), _xvBrollCell(m, running), _xvClipSelect(m.id, running), zoomCells, _xvClipSceneCell(m, running), _xvArticleSelect(m.id, running), emBox(m), _xvPhotoCells(m, running), _xvPictureCell(m, running), _xvInsertAddCell(m, running)].filter(Boolean);
+                const cells = [_xvArrangeCell(m, running), _xv3dPickCell(m, running), _xvEdgeCell(m, running), _xvProductCell(m, running), _xvGrainCell(m, running), _xvSfxCell(m, running), _xvScriptCell(m, running), _xvBrollCell(m, running), _xvClipSelect(m.id, running), zoomCells, _xvClipSceneCell(m, running), _xvArticleSelect(m.id, running), emBox(m), _xvPhotoCells(m, running), _xvPictureCell(m, running), _xvInsertAddCell(m, running)].filter(Boolean);
                 return (cells.length ? '<div class="xv-sctl">' + cells.join('') + '</div>' : '') + sentLine
                     + (_xv.arrangeOpen === m.id ? _xvArrangePanel(m, running) : '')
                     + _xvScriptPanel(m, running);
