@@ -15336,6 +15336,18 @@ Thank you for watching!`;
             }
             await xvRefresh();
         }
+        // 📸 The posts a script links are read once a video with no press (their real pictures stand beside their
+        // quotes and on their cards, their videos become clips): when the dialog shows a built video. Free.
+        async function _xvPostsMaybe() {
+            const s = _xv.state || {};
+            if (!s.current || (s.job && s.job.status === 'running')) return;
+            const key = _xv.pid + '|posts';
+            _xv.postsAsked = _xv.postsAsked || {};
+            if (_xv.postsAsked[key]) return;
+            _xv.postsAsked[key] = true;
+            const d = await _xvPost(_xvApi('/post-videos'), { auto: true }).catch(() => null);
+            if (d && d.success && d.started) { _elLog('📸 Reading the posts this script links (their pictures and videos), by itself'); await xvRefresh(); }
+        }
         // ... and the animation, once the drawings of that build are in.
         async function _xvAutoAnimateMaybe() {
             const s = _xv.state || {}, td = s.toon_draw || {}, ta = s.toon_anim || {};
@@ -15528,6 +15540,7 @@ Thank you for watching!`;
             // A build just ended: its subscribe slide gets its voice now.
             if (prev && prev.job && prev.job.status === 'running' && !(d.job && d.job.status === 'running')) { _xvSubscribeMaybe(); _xvCredibilityMaybe(); }
             _xvAutoAnimateMaybe();          // 🚀 the drawings of a new build are in: the animation starts
+            _xvPostsMaybe();                // 📸 the script's posts are read once a video, by themselves (free)
             const am = document.getElementById('xvAutoMediaOn');
             if (am && document.activeElement !== am) am.checked = _xvAutoMediaOn();
         }

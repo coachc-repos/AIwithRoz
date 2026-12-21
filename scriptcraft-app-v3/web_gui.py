@@ -14597,7 +14597,9 @@ def _xv_post_videos_start(p, auto: bool = False) -> "tuple[bool, str]":
         return False, "Build the video first."
     if not _xv_post_count(p):
         return False, "The script links no post on X."
-    if auto and (p.data.get("post_videos") or os.environ.get("SCRIPTCRAFT_POST_VIDEOS", "1").strip() == "0"):
+    # (auto: once a video. "posts_read" is set when a read ends; a video read before that mark has its clips and shots)
+    if auto and (p.data.get("posts_read") or (p.data.get("post_videos") and p.data.get("post_shots"))
+                 or os.environ.get("SCRIPTCRAFT_POST_VIDEOS", "1").strip() == "0"):
         return False, ""
     try:
         _xv.require_ffmpeg()
@@ -14617,6 +14619,9 @@ def _xv_post_videos_start(p, auto: bool = False) -> "tuple[bool, str]":
                 _xv_log(f"📸 {shots['made']} post screenshot(s) kept ({shots['have']} in all): 3D pages and slide cards of a post show the real post")
         except Exception as e:  # noqa: BLE001 - the drawn stand-ins stay
             _xv_log(f"📸 The posts' screenshots were not made: {str(e)[:160]}")
+        with proj.lock:
+            proj.data["posts_read"] = time.time()
+        proj.save()
         n, on = len(res["added"]), sum(1 for a in res["added"] if a.get("slide"))
         return {"message": (f"🎬 {res['posts']} post(s) read: {n} video clip(s) added"
                             + (f", {on} on their slides" if n else "")
@@ -14637,10 +14642,16 @@ def explainer_post_videos(pid):
     p = _xv_project((data.get("title") or "").strip(), pid)
     if p is None:
         return jsonify({"success": False, "error": "Project not found."}), 404
-    ok, why = _xv_post_videos_start(p)
+    # auto: the dialog opened this video (user, 2026-12-20, of a quote slide with an empty photo spot: "I still
+    # don't see the image of the X post showing up next to this quote"). The posts were read by themselves only
+    # from the subscribe step, which a video whose script asks for the subscribe never reaches. Free; once a video.
+    auto = bool(data.get("auto"))
+    ok, why = _xv_post_videos_start(p, auto=auto)
     if not ok:
+        if auto:
+            return jsonify({"success": True, "started": False, **_xv_state(p)})
         return jsonify({"success": False, "error": why or "Could not start."}), 400
-    return jsonify({"success": True, **_xv_state(p)})
+    return jsonify({"success": True, "started": True, **_xv_state(p)})
 
 
 def _xv_subscribe_offer(p) -> dict:

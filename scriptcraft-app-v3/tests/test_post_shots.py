@@ -85,6 +85,13 @@ for need in ("if (job.kind === 'create') _xvAutoMedia();", "async function _xvAu
              "localStorage.getItem('xvAutoMedia') !== '0'"):
     assert need in tpl, need
 assert "_xvAutoMedia" not in (ROOT / "web_gui.py").read_text(), "the server starts nothing by itself"
+# 📸 the posts are read once a video when the dialog shows it, also when its script asks for the subscribe itself
+# (user, 2026-12-20: "I still don't see the image of the X post showing up next to this quote")
+gui = (ROOT / "web_gui.py").read_text()
+for need in ('proj.data["posts_read"] = time.time()', 'if auto and (p.data.get("posts_read")', '"started": False', "auto = bool(data.get(\"auto\"))"):
+    assert need in gui, need
+for need in ("async function _xvPostsMaybe()", "_xvPost(_xvApi('/post-videos'), { auto: true })", "_xvPostsMaybe();"):
+    assert need in tpl, need
 css = (ROOT / "static/explainer/design.css").read_text()
 assert ".photo-spot.has-photo > .post-fill { display: none; }" in css and ".quote-split.has-post .qs-media" in css
 # a 3D page that is a post carries the screenshot
