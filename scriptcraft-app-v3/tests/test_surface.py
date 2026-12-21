@@ -73,7 +73,7 @@ assert '"surface": _xv.surface_key(d)' in gui and 'if "surface" in data:' in gui
 sj = (ROOT / APPS[0] / "static/explainer/surface.js").read_text()
 for name in ("slate", "lab", "paper", "chalk", "film", "redplate", "noir", "grunge", "glass", "dotgrid", "mint"):
     assert f"        {name}: function () {{" in sj, name
-assert "if (NAME === 'slate' || NAME === 'paper')" in sj and "function pin(sec, svg, n)" in sj, "drawings are pinned up on paper where there is paper"
+assert "function pin(sec, svg, n)" in sj and "n === 'slate' || n === 'paper'" in sj, "drawings are pinned up on paper where there is paper"
 for label in ("Scrapbook", "Chalkboard", "Archive slate", "Ultra modern", "Old film", "Red plate news", "Noir CRT", "Grunge collage", "Glass tech", "Dot grid (light)", "Paper mint (light)"):
     assert f">{label}</option>" in tpl, label
 # 📌 a slide's drawing is a sheet of old paper pinned to the board, in ink; 🎉 a writer's subscribe slide is lively;

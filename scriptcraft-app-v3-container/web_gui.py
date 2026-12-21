@@ -13529,6 +13529,8 @@ def _xv_state(p) -> dict:
         "scene_devices": __import__("explainer_scenes3d").scene_devices(p),
         # 🎞️ Film grain on the slides it is turned on for: {slide id: light | medium | heavy}.
         "slide_grain": _xv.slide_grain_of(d),
+        # 🧱 Per-scene 2D surface. Missing id: the scene uses the whole video's surface.
+        "slide_surfaces": _xv.slide_surfaces_of(d),
         # 🔊 The slides whose click sounds are off.
         "slide_sfx_off": _xv.slide_sfx_off_of(d),
         "script": {**__import__("explainer_reread").state(p), "proxy_stale": __import__("explainer_reread").proxy_stale(p)},
@@ -15442,6 +15444,28 @@ def explainer_grain(pid):
     return jsonify({"success": True, **_xv_state(p), "changed": ids})
 
 
+@app.route("/api/explainer/<pid>/slide-surface", methods=["POST"])
+def explainer_slide_surface(pid):
+    """🧱 One scene's 2D surface. surface is one of SURFACES, or empty / default / inherit for the video's surface.
+    No Claude call. The save is one undo step, the same as the other per-scene controls."""
+    data = request.get_json(silent=True) or {}
+    p = _xv_project((data.get("title") or "").strip(), pid)
+    if p is None or not p.data.get("current"):
+        return jsonify({"success": False, "error": "Project not found."}), 404
+    known = {m.get("id") for m in p.compile().get("slides") or []}
+    ids = [str(i) for i in data.get("slides") or [] if str(i) in known]
+    if not ids and str(data.get("slide") or "") in known:
+        ids = [str(data.get("slide"))]
+    if not ids:
+        return jsonify({"success": False, "error": "Pick a scene."}), 400
+    try:
+        _xv.set_slide_surfaces(p, ids, data.get("surface"))
+    except ValueError as e:
+        return jsonify({"success": False, "error": str(e)}), 400
+    logger.info("🧱 Explainer %s: scene surface %s on %s", pid, data.get("surface") or "video", ", ".join(ids[:12]))
+    return jsonify({"success": True, **_xv_state(p), "changed": ids})
+
+
 @app.route("/api/explainer/<pid>/slide-sfx", methods=["POST"])
 def explainer_slide_sfx(pid):
     """🔊 Click sounds on or off for the given slides. No Claude call."""
@@ -15579,7 +15603,7 @@ def _xv_demo_state(p) -> dict:
     plan = _xd.load_plan(p.dir)
     return {"plan": plan, "run": run.status() if run else None,
             "build": _XV_DEMO_BUILDS.get(str(p.dir.resolve())), "runs": _xd.last_runs(p.dir),
-            # Steps that cannot work as written (a web search), by step number, for a note beside each.
+            # Steps that would record a search-results page, by step number, for a note beside each.
             "issues": {str(k): v for k, v in _xd.step_issues(plan).items()},
             "chrome": bool(_xd.find_browser()), "places": list(_XV_DEMO_PLACES)}
 
@@ -15622,9 +15646,20 @@ def explainer_demo(pid):
             tl = p.timeline()
             rows = [{"id": s["id"], "spoken": tl.window_text(s["t0"], s["t1"]) or s["spoken"],
                      "note": notes.get(s["id"], "")} for s in slides]
+            # Pages already suggested or saved for this script. A slide with none is looked up
+            # (capped web search inside plan_steps); a search-results page is never one of them.
+            known_pages = []
+            src = p.data.get("source_suggestions") or {}
+            if isinstance(src, dict):
+                for kind in ("sites", "articles"):
+                    for row in src.get(kind) or []:
+                        if isinstance(row, dict) and row.get("url"):
+                            known_pages.append({"url": row.get("url"),
+                                                "slides": [str(x) for x in (row.get("slides") or [])]})
             plan = _xd.plan_steps(client, title=p.data.get("title") or p.dir.name, slides=rows,
                                   notes=(data.get("notes") or "").strip()[:4000],
                                   start_url=(data.get("start_url") or "").strip(),
+                                  known_pages=known_pages,
                                   pages=_xv_known_pages(p))
             plan["notes"] = (data.get("notes") or "").strip()[:4000]
             _xd.save_plan(p.dir, plan)
