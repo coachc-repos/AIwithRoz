@@ -129,3 +129,7 @@ for kept in ("we found forty three Elon Musk posts", 'Elon replied: "There are a
 assert w.leak_guard(clean) == (clean, []) and w.leak_summary(cut).startswith("🧹 4 line(s) taken out of the script")
 assert "leak_guard(raw_script_content)" in (ROOT / "web_gui.py").read_text(encoding="utf-8")
 print("OK script leak guard")
+
+# ✂️ a footage cut-out that was just filmed shows at once: the preview's reload key has the tiles (2026-12-21)
+assert "((s.footage || {}).tiles || []).map(t => [t.key, t.made, t.url])]);" in (ROOT / "templates/index.html").read_text(encoding="utf-8")
+print("OK the preview reloads for new footage")
