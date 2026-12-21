@@ -13531,6 +13531,9 @@ def _xv_state(p) -> dict:
         "slide_grain": _xv.slide_grain_of(d),
         # 🧱 Per-scene 2D surface. Missing id: the scene uses the whole video's surface.
         "slide_surfaces": _xv.slide_surfaces_of(d),
+        # ◎ Out-of-focus rim: auto (fitting scenes), on (every scene) or off. Scenes that override it.
+        "edge_focus": _xv.edge_focus_key(d),
+        "edge_focus_scenes": _xv.edge_focus_scenes_of(d),
         # 🔊 The slides whose click sounds are off.
         "slide_sfx_off": _xv.slide_sfx_off_of(d),
         "script": {**__import__("explainer_reread").state(p), "proxy_stale": __import__("explainer_reread").proxy_stale(p)},
@@ -15464,6 +15467,33 @@ def explainer_slide_surface(pid):
         return jsonify({"success": False, "error": str(e)}), 400
     logger.info("🧱 Explainer %s: scene surface %s on %s", pid, data.get("surface") or "video", ", ".join(ids[:12]))
     return jsonify({"success": True, **_xv_state(p), "changed": ids})
+
+
+@app.route("/api/explainer/<pid>/edge-focus", methods=["POST"])
+def explainer_edge_focus(pid):
+    """◎ The out-of-focus rim. mode is auto, on or off.
+    With slides, that is those scenes only (auto follows the video). Without slides, it is the whole video.
+    No Claude call. The save is one undo step."""
+    data = request.get_json(silent=True) or {}
+    p = _xv_project((data.get("title") or "").strip(), pid)
+    if p is None or not p.data.get("current"):
+        return jsonify({"success": False, "error": "Project not found."}), 404
+    mode = data.get("mode", data.get("edge_focus"))
+    slides = [str(i) for i in data.get("slides") or [] if str(i)]
+    try:
+        if slides:
+            known = {m.get("id") for m in p.compile().get("slides") or []}
+            ids = [i for i in slides if i in known]
+            if not ids:
+                return jsonify({"success": False, "error": "Pick a scene."}), 400
+            _xv.set_edge_focus_scenes(p, ids, mode)
+            logger.info("◎ Explainer %s: edge focus %s on %s", pid, mode, ", ".join(ids[:12]))
+            return jsonify({"success": True, **_xv_state(p), "changed": ids})
+        _xv.set_edge_focus(p, mode)
+    except ValueError as e:
+        return jsonify({"success": False, "error": str(e)}), 400
+    logger.info("◎ Explainer %s: edge focus %s", pid, _xv.edge_focus_key(p.data))
+    return jsonify({"success": True, **_xv_state(p)})
 
 
 @app.route("/api/explainer/<pid>/slide-sfx", methods=["POST"])

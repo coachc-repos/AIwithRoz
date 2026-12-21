@@ -813,3 +813,32 @@ html.surf-grunge .card:not(:empty) .kicker { color: #0c0a12 !important; }
 html.surf-dotgrid .white, html.surf-mint .white, html.surf-dotgrid .card *, html.surf-mint .card *, html.surf-dotgrid .g-plate *, html.surf-mint .g-plate * { color: var(--text); }
 html.surf-dotgrid .card em, html.surf-dotgrid .card .gold, html.surf-dotgrid .g-plate .gold { color: var(--red); }
 html.surf-mint .card em, html.surf-mint .card .gold, html.surf-mint .g-plate .gold { color: var(--green); }
+
+/* ◎ Out-of-focus edge. A light blur and a soft flare on the rim of the frame only.
+   The mask is clear across the center (about 80% of the width and the height) so that
+   area is not filtered at all. There is no dark vignette: the flare is white and faint,
+   so it lifts a dark scene and barely shows on a light one. #hud (z-index 1000) stays above it. */
+#edge-focus { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; pointer-events: none; z-index: 960; display: none; }
+#edge-focus.on { display: block; }
+#edge-focus .edge-blur, #edge-focus .edge-flare { position: absolute; inset: 0; }
+#edge-focus .edge-blur {
+    backdrop-filter: blur(12px) saturate(1.06);
+    -webkit-backdrop-filter: blur(12px) saturate(1.06);
+    /* ellipse 50% 50% reaches the middle of each edge. Clear until 86% of that, so the
+       center stays sharp and only the rim falls off. A hard stop to solid black is what
+       Chrome will actually blur through. */
+    -webkit-mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, transparent 0%, transparent 86%, #000 100%);
+    mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, transparent 0%, transparent 86%, #000 100%);
+}
+#edge-focus .edge-flare {
+    background:
+        radial-gradient(ellipse 42% 36% at 0% 0%, rgba(255, 255, 255, 0.22), transparent 64%),
+        radial-gradient(ellipse 38% 32% at 100% 0%, rgba(255, 250, 240, 0.16), transparent 62%),
+        radial-gradient(ellipse 36% 32% at 0% 100%, rgba(255, 246, 230, 0.14), transparent 66%),
+        radial-gradient(ellipse 34% 30% at 100% 100%, rgba(255, 255, 255, 0.12), transparent 64%),
+        linear-gradient(90deg, rgba(255, 255, 255, 0.07), transparent 12%, transparent 88%, rgba(255, 255, 255, 0.06)),
+        linear-gradient(180deg, rgba(255, 255, 255, 0.06), transparent 11%, transparent 89%, rgba(255, 252, 245, 0.05));
+    /* Normal blending. A blend mode here hides the blur underneath in Chrome. */
+    -webkit-mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, transparent 0%, transparent 84%, #000 100%);
+    mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, transparent 0%, transparent 84%, #000 100%);
+}
