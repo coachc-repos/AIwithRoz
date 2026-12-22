@@ -393,7 +393,7 @@ def check_3d() -> None:
     for app in APPS:
         ui = (ROOT / app / "templates" / "index.html").read_text(encoding="utf-8")
         for needle in ("if (v.kind === 'slide') return _xv3dPickCell(m, running) + _xvClipSelect(m.id, running)",
-                       "if (m.new_slide && !can3d) return '';", "if (m.new_slide) return xv3dPick(id, 'slide');"):
+                       "if (m.new_slide && !can3d) return surf;", "if (m.new_slide) return xv3dPick(id, 'slide');"):
             assert needle in ui, (app, needle)
     # Made by "Make the slide": the 3D scenes are built right after it, in the same job.
     for app in APPS:
