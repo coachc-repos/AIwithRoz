@@ -21,8 +21,12 @@ from typing import Optional
 # built after, from that section). `paid`: needs more than Claude's own writing.
 STYLES = {
     "slide": {"label": "Slide", "hint": "words, figures and lists on glass cards", "paid": ""},
-    "2d": {"label": "2D scene", "hint": "a hand-drawn picture per sentence, with the real things in it",
+    "2d": {"label": "Drawn scene", "hint": "a hand-drawn picture per sentence, with the real things in it",
            "paid": "every drawing is a Grok picture, made when you press 🖍️ Draw"},
+    # 🟦 The flat 2D scene, picked by hand (the user, 2026-12-21: "I'm trying to change the style of scene 101 to a 2D
+    # scene and it keeps trying to turn it into a cartoon scene": since 12-19 the menu's "2D scene" wrote a drawn
+    # cartoon shot list, the same thing as Stick & Ink). The Scene type menu's "2D scene" is this one again.
+    "flat": {"label": "2D scene", "hint": "a flat animated drawing: icons, plates, arrows and labels in the video's look", "paid": ""},
     "3d": {"label": "3D scene", "hint": "a 3D world the camera flies through", "paid": "Meshy makes any new 3D model once"},
     "board": {"label": "Cut-out board", "hint": "paper cut-outs on a desk: logos, footage, photos, chalk notes",
               "paid": "footage in a cut-out is a Grok clip, made when you press its button"},
@@ -33,11 +37,11 @@ STYLES = {
 DEFAULT_POOL = ("slide", "2d", "3d", "board")
 PAPERS = ("dark", "light")
 # How often a style is dealt, before what the scene is about is weighed in.
-WEIGHT = {"slide": 2.0, "2d": 2.0, "3d": 3.0, "board": 2.6, "puppet": 1.2, "ink": 1.0}
+WEIGHT = {"slide": 2.0, "2d": 2.0, "3d": 3.0, "board": 2.6, "puppet": 1.2, "ink": 1.0, "flat": 1.4}
 # A scene the plan calls a slide (figures, lists, definitions) or a scene (a story, a place, a process).
 AFFINITY = {
-    "slide": {"slide": 1.7, "board": 1.4, "3d": 0.8, "2d": 0.35, "puppet": 0.25, "ink": 0.25},
-    "scene": {"slide": 0.3, "board": 0.9, "3d": 1.3, "2d": 1.25, "puppet": 1.0, "ink": 1.0},
+    "slide": {"slide": 1.7, "board": 1.4, "3d": 0.8, "2d": 0.35, "puppet": 0.25, "ink": 0.25, "flat": 0.6},
+    "scene": {"slide": 0.3, "board": 0.9, "3d": 1.3, "2d": 1.25, "puppet": 1.0, "ink": 1.0, "flat": 1.0},
 }
 KEEP_KINDS = ("demo", "asset", "hook-card", "hook_card", "hookcard", "intro", "end", "video", "credibility")
 QUICK_S = 3.2               # a quick cut of the opening keeps the plan's own form
@@ -50,6 +54,10 @@ NOTES = {
     # 🎨 2D scenes are drawn (the creator, 2026-12-19, of two flat icon scenes: "this also looks terrible -- way too
     # vanilla - it needs a style change ... please make the 2D scenes much more stylistic"; yes to drawn by default).
     "2d": ('a DRAWN 2D SCENE: data-kind="scene" and data-style="cartoon" on the section, its body ONLY a shot list written by the DRAWN CARTOON SCENE rule (one toon-shot for every spoken sentence). An illustrator draws each shot, so it has a hand-made style and shows the real things: a scene about things and not people is drawn too, as wide and insert shots of the real things the words name (the real car, the real screen, the real place), with a person only where the sentence is about one. Never the flat icon layout.'),
+    "flat": ('a FLAT 2D SCENE (the user picked the flat one by hand: not a drawn scene and not a cartoon scene): '
+             'data-kind="scene" and NO data-style on the section: a full-frame animated SVG drawing that shows the idea '
+             "in true 2D in the video's own look (the app's data-ico icons for things, plates, arrows, short labels), "
+             "each part coming in on its words. No toon-shot, no data-toon people, no illustrator's drawing."),
     "3d": ("a 3D SCENE: the app builds it in 3D after you write it. Write the section as the illustrated 2D scene "
            '(data-kind="scene", no data-style) the 3D build will read: the things, people and places the words name.'),
     "board": ('a CUT-OUT BOARD: data-kind="slide" and data-style="board" on the section, laid out by the CUT-OUT '
@@ -177,7 +185,7 @@ def style_of_meta(m: dict, pick3d: str = "", status3d: str = "") -> str:
     if m.get("board"):
         return "board"
     if str(m.get("kind")) == "scene":
-        return ("ink" if m.get("drawn") else "puppet") if m.get("cartoon") else "2d"
+        return ("ink" if m.get("drawn") else "puppet") if m.get("cartoon") else "flat"
     return "slide"
 
 
