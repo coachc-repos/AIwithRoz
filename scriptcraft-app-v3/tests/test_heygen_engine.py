@@ -52,16 +52,24 @@ def check(name, ok, detail=""):
 a = w._heygen_template_avatar("k", "tpl123456")
 check("with nothing saved the clips render with Avatar 6, whatever the template says",
       a["engine"] == "heygen-avatar-6" and a["engine_name"] == "Avatar 6" and a["template_engine"] == "avatar_v", str(a))
+a = w._heygen_template_avatar("k", "tpl123456", "avatar_iii")
+check("a picked model is the one sent", a["engine"] == "avatar_iii")
 a = w._heygen_template_avatar("k", "tpl123456", "avatar_v")
-check("a picked model is the one sent", a["engine"] == "avatar_v")
+check("a retired model is not sent; Avatar 6 is used instead",
+      a["engine"] == "heygen-avatar-6" and a["engine"].casefold() not in ("avatar_iv", "avatar_v"), str(a))
 state["template_engine"] = "avatar_vi"
 a = w._heygen_template_avatar("k", "tpl123456", "template")
 check("'What the template says': a template's avatar_vi is sent as heygen-avatar-6 (it was sent as nothing: Avatar IV)",
       a["engine"] == "heygen-avatar-6", str(a["engine"]))
+state["template_engine"] = "AVATAR_V"
+a = w._heygen_template_avatar("k", "tpl123456", "template")
+check("a template's retired Avatar V is sent as Avatar 6, not avatar_v",
+      a["engine"] == "heygen-avatar-6" and "retired" in a["engine_note"].lower(), str(a))
 state.update(template_engine="avatar_iv", supported=["avatar_iv", "avatar_iii"])
 a = w._heygen_template_avatar("k", "tpl123456", "heygen-avatar-6")
-check("an avatar that cannot use Avatar 6 says so and uses the template's model",
-      a["engine"] == "avatar_iv" and "cannot use Avatar 6" in a["engine_note"], str(a))
+check("an avatar that cannot use Avatar 6 says so and does not fall back to retired Avatar IV",
+      a["engine"] == "avatar_iii" and "cannot use Avatar 6" in a["engine_note"]
+      and a["engine"].casefold() not in ("avatar_iv", "avatar_v"), str(a))
 state["supported"] = []
 a = w._heygen_template_avatar("k", "tpl123456", "heygen-avatar-6")
 check("when HeyGen does not list the avatar's models the choice is still sent", a["engine"] == "heygen-avatar-6" and not a["engine_note"])
@@ -73,7 +81,8 @@ check("an unknown saved or given value falls back to the saved one, then Avatar 
       w._heygen_engine_choice("nonsense") == "heygen-avatar-6-turbo")
 
 src = (V3 / "web_gui.py").read_text()
-check("the request carries the engine", 'body["engine"] = {"type": avatar["engine"]}' in src)
+check("the request carries the chosen engine after retired ones are dropped",
+      'body["engine"] = {"type": engine}' in src and "_heygen_usable_engine(avatar.get(\"engine\"))" in src)
 page = (V3 / "templates" / "index.html").read_text()
 check("the panel has the model menu and sends the choice",
       'id="xvMkEngine"' in page and "engine: m.engine, upscale: up" in page and "renders with" in page)
