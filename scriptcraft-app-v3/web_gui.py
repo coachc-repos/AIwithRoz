@@ -2384,6 +2384,8 @@ async def process_script_creation(session_id, topic, audience, tone,
             try:
                 from linedrive_azure.agents.pro_script_writer import leak_guard, leak_summary
                 raw_script_content, _cut = leak_guard(raw_script_content)
+                if _elon_weekly.wants_weekly(topic, description, raw_script_content):
+                    raw_script_content = _elon_weekly.emoji_said_fix(raw_script_content)      # the reaction, not the emoji's name
                 if _cut:
                     print(leak_summary(_cut))
                     streamer.send_update(leak_summary(_cut), 98)
@@ -15287,6 +15289,12 @@ def explainer_late_posts(pid):
     after = str(data.get("after") or "").strip()
     if after not in known and not any(v["id"] == after for v in _xv.inserts_of(p.data)):
         return jsonify({"success": False, "error": "Pick the scene the new scenes go after."}), 400
+    # New scenes go after the ones added before at the same place (they are told in the order they were added).
+    _order = comp.get("slides") or []
+    _ids = [m["id"] for m in _order]
+    while after in _ids and _ids.index(after) + 1 < len(_order) and _order[_ids.index(after) + 1].get("new_slide") \
+            and _order[_ids.index(after) + 1].get("role") != "subscribe":
+        after = _ids[_ids.index(after) + 1]
     if _xv.job_running(p.id) or _xv.job_running(p.id, "render"):
         return jsonify({"success": False, "error": "Something is already running for this video."}), 409
     client = _get_anthropic_client(timeout=900.0)
@@ -15308,8 +15316,31 @@ def explainer_late_posts(pid):
             from linedrive_azure.agents.pro_script_writer import leak_guard
             for ps in passages:
                 ps["text"] = leak_guard(ps["text"])[0].strip() or ps["text"]
+                ps["text"] = _elon_weekly.emoji_said_fix(ps["text"]).strip() or ps["text"]
         except Exception:  # noqa: BLE001
             pass
+        # "And that was it for the week." ends the LAST scene before the thank-you: the last new one gets it when
+        # only the close follows, and the scene that had it (new posts added before) loses it and is read again.
+        for ps in passages:
+            ps["text"] = _elon_weekly.without_last_line(ps["text"]) or ps["text"]
+        order = [m for m in proj.compile().get("slides") or []]
+        ids = [m["id"] for m in order]
+        at = ids.index(after) if after in ids else len(ids) - 1
+        rest = [m for m in order[at + 1:] if not m.get("insert") and not m.get("new_slide") and m.get("kind") not in ("intro", "end", "video", "credibility")]
+        old = [v for v in _xv.inserts_of(proj.data) if v.get("kind") == "slide" and _elon_weekly.has_last_line((v.get("talk") or {}).get("text"))]
+        old_after = [v for v in old if v["id"] in ids and ids.index(v["id"]) > at]
+        if len(rest) <= 1 and not old_after:
+            passages[-1]["text"] = _elon_weekly.with_last_line(passages[-1]["text"])
+            for v in old:
+                text = _elon_weekly.without_last_line(v["talk"]["text"])
+                status("talk", "ElevenLabs reads the scene that was last again, without its closing line…", 0.1)
+                _xv.insert_update(proj, v["id"], text=text, sound="talk")
+                _xv_make_talk_voice(proj, v["id"], text[:_xv.INSERT_TALK_MAX], cfg, status, cancel, "new scene")
+                if _xv.insert_pause(v.get("pause_after")) == _elon_weekly.LATE_PAUSE:
+                    _xv.insert_update(proj, v["id"], pause=0)          # the breath moves to the new last scene
+            if old:
+                with proj.lock:
+                    proj.write("script.txt", _elon_weekly._LATE_LAST_RE.sub("", proj.read("script.txt") or ""))
         made, prev = [], after
         for k, ps in enumerate(passages):
             if cancel is not None and cancel.is_set():

@@ -564,6 +564,17 @@ body.glass:not(.look-model-world) #s3d-cap { border-left: 6px solid var(--gold);
    bars, timelines, dollars ... a solid graphic on top of the 3D scene"): a solid card in a corner of the
    frame, in the caption's own material. scene3d.js places each one and moves its figure. */
 #s3d-gfx { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; pointer-events: none; z-index: 31; }
+/* 💬 A quote read out over a 3D scene: its words light up as they are spoken (scene3d.js updateRead). One deep ink
+   card in every look, so the words read over a light world and a dark one. */
+#s3d-read { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; pointer-events: none; z-index: 32; }
+#s3d-read .rd { position: absolute; left: 0; top: 0; box-sizing: border-box; padding: 30px 44px 34px; opacity: 0;
+    background: rgba(8, 12, 26, 0.9); border-left: 8px solid var(--gold); border-radius: 14px; will-change: transform, opacity;
+    box-shadow: 6px 8px 0 rgba(0, 0, 0, 0.18), 0 18px 44px rgba(0, 0, 0, 0.34), 0 4px 10px rgba(0, 0, 0, 0.2); }
+#s3d-read .rw { font-size: 21px; font-weight: 750; letter-spacing: 0.14em; text-transform: uppercase; color: var(--gold); margin-bottom: 12px; }
+#s3d-read .rw:empty { display: none; }
+#s3d-read .rq { font-family: "Inter Display", Inter, sans-serif; font-weight: 650; line-height: 1.28; color: rgba(255, 255, 255, 0.36); }
+#s3d-read .rq span.on { color: #ffffff; }
+#s3d-read .rq span.now { color: var(--gold); }
 #s3d-gfx .gfx { --accent: var(--gold); position: absolute; left: 0; top: 0; width: 440px; box-sizing: border-box;
     padding: 26px 32px 30px; background: var(--panel); border-top: 6px solid var(--accent); border-radius: 14px;
     opacity: 0; will-change: transform, opacity; font-variant-numeric: tabular-nums;

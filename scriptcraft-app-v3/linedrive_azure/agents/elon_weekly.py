@@ -51,9 +51,14 @@ HOOK_EXAMPLE = ("\"From December thirteenth to December twentieth, twenty twenty
 _OLD_UPDATE_LINE = ("This is our weekly update on Elon Musk and AI, and a new one comes out every week, so subscribe "
                     "and you will get the next one.")
 # (the creator, 2026-12-21: "also make sure it encourage viewers to watch next week's update")
-CLOSE_LINE = ("That is it for this week's Elon AI update. Elon will post more about AI before next week is over, "
+# (2026-12-22: its old first sentence, "That is it for this week's Elon AI update.", went when LAST_LINE came in:
+# the same thing was said twice around the recap.)
+CLOSE_LINE = ("Elon will post more about AI before next week is over, "
               "and we will go through all of it for you. Come back next week for the next update. "
               "We will see you next week.")
+# The last post's passage ends on this line (the creator, 2026-12-22: "Always add 'and that was it for the week.'
+# right after the last line of the last scene"). Then the recap, then CLOSE_LINE.
+LAST_LINE = "And that was it for the week."
 DAYS = 7
 MAX_POSTS = 40              # posts asked of the search
 MAX_READ = 14               # posts read on X's embed page for the post they answer
@@ -131,6 +136,15 @@ def set_week(text: str, a, b) -> str:
     return line + ("\n" + text if text else "")
 
 
+EMOJI_RULE = (
+    "- SAY THE REACTION, NOT THE EMOJI (the creator, 2026-12-22). When Elon's whole answer is an emoji, the Host says "
+    "what he DID, in one short sentence with a plain verb: \"Elon laughed at it.\", \"Elon agreed.\", \"Elon applauded "
+    "it.\", \"Elon sighed.\" The Host never names or describes the emoji (not \"a laughing face emoji\", not \"a one "
+    "hundred\", not \"answered with only an emoji\") and never says both the emoji and what it means. One sentence, "
+    "the reaction. The SCREEN shows the exact emoji character itself, as he posted it: in the production note for "
+    "that post write the emoji character (for example \U0001F602 or \U0001F4AF) so the scene shows it, never a "
+    "drawn face and never its name in words.\n"
+)
 WEEKLY_RULES = (
     WEEKLY_MARK + " (the creator's format for this weekly series, 2026-12-19. Where the golden reference, the channel "
     "playbook or the channel script rules say something else, THESE RULES WIN):\n"
@@ -183,7 +197,7 @@ WEEKLY_RULES = (
     "\U0001F4AF (a one hundred: he agrees with that post), the other post is the story. Read it in THE POSTS sheet, "
     "pick its most significant line (the claim or the number his answer turns on), and the Host SAYS that line word "
     "for word and says who wrote it (Dylan Barket wrote: \"...\"). Then the Host says what Elon answered (Elon "
-    "replied: \"...\"; for a \U0001F4AF: Elon answered with a one hundred, which means he agrees). Do this for the "
+    "replied: \"...\"; for a \U0001F4AF: Elon agreed with it; see SAY THE REACTION, NOT THE EMOJI). Do this for the "
     "most important answered posts of the week: at least one in every part that has one. Right before each, "
     "inside [PRODUCTION BEGIN] / [PRODUCTION END], put: [QUOTE / RESOLVE] Author - \"the exact line\" - post on X, "
     "date - link of that post. Never change a quoted word, and never quote a line that is not in THE POSTS sheet.\n"
@@ -193,7 +207,7 @@ WEEKLY_RULES = (
     "Never let a viewer think Elon wrote a post he did not write. EVERY time the Host talks about a post by another "
     "account, the Host says three things in plain words, in this order: (1) who wrote it (\"Dylan Barket wrote: "
     "...\"); (2) what Elon did with it, with the right verb from THE POSTS sheet: he replied to it, he shared it "
-    "with his own words (a quote post), he reposted it, or he answered with only an emoji; (3) HIS STANCE, as its own "
+    "with his own words (a quote post), he reposted it, or he reacted to it with no words of his own; (3) HIS STANCE, as its own "
     "short sentence: \"Elon agrees.\", \"Elon praises it.\", \"Elon laughed at it.\", \"Elon disagrees: he "
     "wrote ...\", or, when his answer does not show it, \"He did not say if he agrees.\" Read the stance from "
     "his answer: a one hundred, a bullseye, a thumbs up, a check mark, \"Yes\", \"True\" or \"Exactly\" = he "
@@ -202,6 +216,7 @@ WEEKLY_RULES = (
     "or \"False\" = he disagrees. Where the sheet says what his whole answer means, use that. Never guess a stance "
     "the answer does not show, and never say only \"Elon posted\" for words another account wrote. The same holds "
     "on screen: a production note for such a post names the author and says \"Elon replied\" or \"Elon shared\".\n"
+    + EMOJI_RULE +
     "- NEVER TALK ABOUT THE SEARCH (the creator, 2026-12-21, of a card that read \"Not found in our search\" and a "
     "Host line \"Our search did not show what that post answered\": \"is that a script bug???\"). The viewer never "
     "hears or sees how this script was made. No spoken line and no production note says \"our search\", \"we "
@@ -213,7 +228,11 @@ WEEKLY_RULES = (
     "- EVERY post the script names has its link in a production note: [SRC: link]. The explainer shows the real post "
     "from it and pulls the video the post answers.\n"
     "- THE CLOSE (the creator, 2026-12-21: \"make sure there is a very quick summary so the ending isn't so "
-    "abrupt\"). After the last part comes a very quick recap, in its own short section headed \"The Week in Short\": "
+    "abrupt\"; 2026-12-22: \"Always add 'and that was it for the week.' right after the last line of the last "
+    "scene\" and \"a slide right before the thank you scene recaping what we went over as a whole very briefly\"). "
+    "The very last sentence of the last part, right after the last post is told, is exactly: \"" + LAST_LINE + "\" "
+    "It is said once in the script, there and nowhere else. "
+    "After the last part comes a very quick recap, in its own short section headed \"The Week in Short\": "
     "the Host opens with \"So, this week in short:\" and then names the week's main points, one short sentence a "
     "part, three to five sentences in all and no more than about 60 words. Each sentence says what Elon posted or "
     "did, as a fact the script already told (\"He said Grok Bot users must pay enough or let Grok train on their "
@@ -293,6 +312,21 @@ _STANCE_WORDS = (
     (r"(?:interesting|hmm+|concerning|troubling)", "he takes note of that post (say he did not say whether he agrees)"),
     (r"(?:cool|nice|great|awesome|congrats|congratulations|impressive|amazing|good|well said)", "he praises that post"),
 )
+
+
+# An emoji is said as what he did (user, 2026-12-22: "when talking about posts that elon using a emoticon just say he
+# 'laughed' or 'sighed' or whatever the emoticon represents but then show the EXACT emoticon on the screen don't also
+# say the emoticon shape AND say what it means as well").
+_EMOJI_SAID_RE = re.compile(
+    r"(?:(?<=[.!?\"”])\s+|(?<=Host:)\s*|^)(?:Elon|He|Musk|Elon Musk)\s+(?:answered|replied|responded|reacted)(?:\s+to\s+(?:it|that|the post))?\s+with\s+"
+    r"(?:only\s+|just\s+)?(?:an?|one|two|three)\s+[\w' -]{0,40}?\b(?:emojis?|emoticons?)\b[^.!?]*[.!?]"
+    r"(?=\s+(?:Elon|He)\s+(?:laugh|agree|prais|applaud|found|finds|cheer|sigh|disagree|did not say|likes|liked))", re.I | re.M)
+
+
+def emoji_said_fix(text: str) -> str:
+    """Take out a sentence that names the emoji ("Elon answered with only a laughing face emoji.") when the next
+    sentence already says what he did ("He laughed at the post."). Other text is not touched."""
+    return _EMOJI_SAID_RE.sub("", str(text or "")).lstrip() if text else text
 
 
 def stance(text: str) -> str:
@@ -566,7 +600,7 @@ def add_days_ask(script: str, found: dict) -> tuple:
         "close. For each: the Host says its day (\"On Saturday, December 20, Elon posted: ...\"), his words word "
         "for word, what it refers to and what changes for a normal viewer. When he answered, quoted or gave a "
         "one hundred to another post, the Host first says that post's most significant line word for word and who "
-        "wrote it, then what Elon did with it (replied to it, shared it, answered with an emoji) and his stance in "
+        "wrote it, then what Elon did with it (replied to it, shared it, or, for an emoji, the reaction itself: he laughed, he agreed; never the emoji's name) and his stance in "
         "one short sentence (\"Elon agrees.\" / \"He did not say if he agrees.\"), with [QUOTE / RESOLVE] Author - \"the exact line\" - post on X, date - link in a production "
         "note right before it. Every new post has [SRC: its link] in a production note.\n"
         "4. DATES. Where a post already in the script is named without its day and its day is known from the "
@@ -738,7 +772,24 @@ def shape_opening(script: str) -> str:
 LATE_MAX = 8                    # passages added in one go
 LATE_WORDS = (40, 90)           # spoken words a passage
 LATE_HEADING = "More Posts This Week"
-LATE_PAUSE = 1.0            # seconds of silence after the last new scene          # (never "late": the creator does not want the posts called late)
+LATE_PAUSE = 1.0            # seconds of silence after the last new scene
+# The last scene before the thank-you ends on this line (user, 2026-12-22: "Always add 'and that was it for the week.'
+# right after the last line of the last scene. Make sure to add this to the last slide on new posts we add later and
+# take it off the former last slide if it is there").
+LATE_LAST_LINE = LAST_LINE
+_LATE_LAST_RE = re.compile(r"\s*\bAnd that was it for the week[.!]?", re.I)
+
+
+def without_last_line(text: str) -> str:
+    return _LATE_LAST_RE.sub("", str(text or "")).strip()
+
+
+def with_last_line(text: str) -> str:
+    return (without_last_line(text) + " " + LATE_LAST_LINE).strip()
+
+
+def has_last_line(text: str) -> bool:
+    return bool(_LATE_LAST_RE.search(str(text or "")))          # (never "late": the creator does not want the posts called late)
 
 
 def late_new(script: str, found: dict) -> list:
@@ -769,8 +820,9 @@ def late_ask(posts: list, first: bool = True) -> tuple:
         "not give.\n"
         "- His own words are quoted word for word. Numbers and dates are written the way they are said.\n"
         "- When the post answers or shares another account's post: say who wrote that post and its key line word for "
-        "word, then what Elon did with it (he replied to it, he shared it with his own words, he answered with only "
-        "an emoji), then his stance as its own short sentence (\"Elon agrees.\", \"Elon praises it.\", \"He "
+        "word, then what Elon did with it (he replied to it, he shared it with his own words, or, when his whole answer "
+        "is an emoji, the reaction itself in one verb: \"Elon laughed at it.\", \"Elon agreed.\"; never the emoji's "
+        "name or shape, and never both the emoji and what it means), then his stance as its own short sentence (\"Elon agrees.\", \"Elon praises it.\", \"He "
         "did not say if he agrees.\"). Use what the sheet says his answer means. Never let a viewer think Elon "
         "wrote a post he did not write.\n"
         "- Then one sentence on what it refers to or what changes for a normal viewer. No verdict, no prediction.\n"

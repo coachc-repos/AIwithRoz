@@ -23,7 +23,7 @@ for need in (ew.OPEN_LINE, "the only Host block before Chapter 1", "has two part
              "NOTHING OF YOURS BETWEEN THE HOOK AND THE FIRST CHAPTER", "no second Host block",
              "do not write it", ew.CLOSE_LINE, "THESE RULES WIN", "most significant line",
              "word for word and says who wrote it",
-             "a one hundred, which means he agrees", "[QUOTE / RESOLVE]", "No Roz's verdict", "no call back to the hook",
+             "[QUOTE / RESOLVE]", "No Roz's verdict", "no call back to the hook",
              "no closing question", "[SRC: link]"):
     assert need in ew.WEEKLY_RULES, need
 assert "we will see you next week" in ew.CLOSE_LINE.lower()
@@ -347,3 +347,28 @@ for need in ('@app.route("/api/explainer/<pid>/late-posts", methods=["POST"])', 
 for need in ('id="xvLateBox"', "function _xvRenderLate()", "async function xvLateFind()", "async function xvLateAdd()", "Posts this episode missed"):
     assert need in _tpl, need
 print("OK weekly: posts an episode missed become scenes")
+
+# An emoji is said as what he did, and shown as the emoji itself (user, 2026-12-22: "just say he 'laughed' or 'sighed'
+# or whatever the emoticon represents but then show the EXACT emoticon on the screen don't also say the emoticon
+# shape AND say what it means as well").
+assert "SAY THE REACTION, NOT THE EMOJI" in ew.WEEKLY_RULES and "never says both the emoji and what it means" in ew.WEEKLY_RULES
+assert "answered with only an emoji; (3)" not in ew.WEEKLY_RULES and "which means he agrees" not in ew.WEEKLY_RULES
+_e = ew.emoji_said_fix('Schumer wrote: "Chalamet is 100% correct." Elon answered with only a laughing face emoji. He laughed at the post. Next.')
+assert _e == 'Schumer wrote: "Chalamet is 100% correct." He laughed at the post. Next.', _e
+assert ew.emoji_said_fix("Elon replied with a long post. He agrees.") == "Elon replied with a long post. He agrees."
+assert ew.emoji_said_fix("Elon answered with a fire emoji. Tesla shipped it.") == "Elon answered with a fire emoji. Tesla shipped it."   # nothing else says what he did
+import pathlib as _pl
+_root = _pl.Path(__file__).resolve().parents[1]
+assert "AN EMOJI ANSWER IS SHOWN AS THE EMOJI ITSELF" in (_root / "explainer_video.py").read_text(encoding="utf-8")
+assert "emoji_said_fix(ps[\"text\"])" in (_root / "web_gui.py").read_text(encoding="utf-8")
+print("OK weekly: an emoji answer is said as the reaction and shown as the emoji")
+
+# The last post ends on "And that was it for the week.", then the recap, then the close (user, 2026-12-22).
+assert ew.LAST_LINE == "And that was it for the week." and ew.LATE_LAST_LINE == ew.LAST_LINE
+assert ew.WEEKLY_RULES.index(ew.LAST_LINE) < ew.WEEKLY_RULES.index("So, this week in short:") < ew.WEEKLY_RULES.index(ew.CLOSE_LINE)
+assert "That is it for this week" not in ew.CLOSE_LINE
+assert ew.with_last_line("He laughed.") == "He laughed. And that was it for the week." and ew.with_last_line(ew.with_last_line("A.")) == "A. And that was it for the week."
+assert ew.without_last_line("He laughed. And that was it for the week.") == "He laughed." and ew.has_last_line("x and that was it for the week") and not ew.has_last_line("He laughed.")
+_wg = (_root / "web_gui.py").read_text(encoding="utf-8")
+assert 'passages[-1]["text"] = _elon_weekly.with_last_line(passages[-1]["text"])' in _wg and "without its closing line" in _wg
+print("OK weekly: the last post ends on its line, and new posts move it to the new last scene")

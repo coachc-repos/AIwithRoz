@@ -215,3 +215,20 @@ _x = (ROOT / "explainer_video.py").read_text(encoding="utf-8")
 assert '+ insert_pause(rec.get("pause_after"))' in _x and 'rec["pause_after"] = insert_pause(pause)' in _x
 assert "_xv.insert_update(proj, made[-1], pause=_elon_weekly.LATE_PAUSE)" in _g and "Pause after <select" in _t
 print("OK a pause after a new slide; the last missed-post scene gets one")
+
+# A quote read out over a 3D scene (user, 2026-12-22: "put the quote somewhere over the 3D scene and highlight along
+# with the script instead of just reading it as the scene will just pause").
+import explainer_scenes3d as _s3
+import explainer_video as _xq
+_sp = 'On Monday, Elon shared a post from SpaceX. SpaceX wrote: "Our Starlink production facility in Bastrop, Texas, is home to the terminals." Elon added: "K3 or bust!"'
+_tl = _xq.voice_timeline(_xq.talk_timeline(_sp, 20.0).words, 100.0)
+_cards = _s3.read_cards(_sp, _tl, 99.0, 121.0, 0.0, 100.0, 120.0)
+assert len(_cards) == 1 and _cards[0]["who"] == "SpaceX" and len(_cards[0]["words"]) == 12, _cards       # "K3 or bust!" is too short for a card
+_ts = [w[1] for w in _cards[0]["words"]]
+assert _ts == sorted(_ts) and 100.0 < _ts[0] < _ts[-1] <= _cards[0]["t1"] <= 120.0 and _cards[0]["words"][0][0] == "Our"
+assert _s3.read_who("a post from the account C_3C_3. That account wrote: ") == "C_3C_3" and _s3.read_who("He wrote: ") == ""
+assert _s3.read_who("a post from Senator Schumer. Schumer wrote: ") == "Schumer"
+assert _s3.read_cards('He said "Yes." and left.', _tl, 0, 1e9, 0, 0, 1e9) == []
+_js = (ROOT / "static/explainer/scene3d.js").read_text(encoding="utf-8")
+assert "function updateRead(t, cur)" in _js and "ca *= 1 - readA;" in _js and "#s3d-read .rq span.now" in (ROOT / "explainer_styles.py").read_text(encoding="utf-8")
+print("OK a quote read out over a 3D scene has a card whose words light as they are spoken")

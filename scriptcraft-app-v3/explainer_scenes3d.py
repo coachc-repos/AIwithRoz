@@ -1065,6 +1065,69 @@ def _gfx_figure(text: str) -> Optional[dict]:
             "group": "," in m.group(0) or abs(num) >= 10000}
 
 
+# 💬 A quote that is read out, on the 3D scene (user, 2026-12-22: "if you are reading a tweet on a 3D scene with the
+# post on screen or slightly off of it make sure to put the quote somewhere over the 3D scene and highlight along
+# with the script instead of just reading it as the scene will just pause" ... "The viewer will get bored just
+# listening"). The app finds the quoted words in the scene's narration itself (no Claude request, so every 3D
+# scene has it, old and new): a card over the scene with the quote, each word lit as it is spoken.
+READ_MIN_WORDS = 6          # a shorter quote ("Yes.") is a thing in the scene, not a card to read
+READ_MAX_WORDS = 90
+_READ_RE = re.compile(r'[“"]([^“”"]{12,})[”"]')
+_READ_WHO_RE = re.compile(r"((?:[A-Z@][\w@.'’-]*)(?: [A-Z][\w.'’-]*){0,3})(?:'s| ’s)? (?:own words|wrote|writes|said|says|posted|replied|answered|added)\b")
+_READ_FROM_RE = re.compile(r"\b(?:from|by) (?:the account |an account called |Senator |Sen\. )?(@?[A-Z][\w@.-]*(?: [A-Z][\w.-]*){0,2})")
+_READ_NOT_NAMES = {"he", "she", "they", "it", "that", "this", "that account", "the account", "the post", "the", "then", "and",
+                   "also", "on", "one", "later", "the same day", "his", "her"}
+
+
+def read_who(before: str) -> str:
+    """Who wrote the quote, from the words before it; "" when the words do not name them (no label beats a wrong one)."""
+    before = (before or "")[-260:]
+    hits = [m.group(1).strip() for m in _READ_WHO_RE.finditer(before)]
+    who = hits[-1] if hits else ""
+    if who.lower() in _READ_NOT_NAMES or not who:
+        # "... a post from the account C_3C_3. That account wrote:" names them one sentence back.
+        back = [m.group(1).strip() for m in _READ_FROM_RE.finditer(before)]
+        who = re.split(r"[.!?] ", back[-1])[0] if back and re.search(r"\b(?:that|the) account\b[^.!?]{0,30}$", before, re.I) else ""
+    who = re.split(r"[.!?] ", who)[-1]            # (a name never runs over a sentence's end)
+    who = re.sub(r"['’]s$", "", who).strip(" .,:;")
+    return "" if who.lower() in _READ_NOT_NAMES else who[:40]
+
+
+def read_cards(spoken: str, tl, floor: float, limit: float, shift: float, t0: float, t1: float) -> list:
+    """The quotes read out in this scene: [{"who", "t", "t1", "words": [[word, time], ...]}], each word at the
+    time it is spoken (the scene's clock). A quote the timed words do not have gets no card."""
+    out = []
+    if tl is None or not getattr(tl, "toks", None):
+        return out
+    import bisect
+    tok = __import__("explainer_video").tokens
+    for m in _READ_RE.finditer(spoken or ""):
+        shown = [w for w in m.group(1).split() if w]
+        if not (READ_MIN_WORDS <= len(shown) <= READ_MAX_WORDS):
+            continue
+        said = [w for w in shown if tok(w)]
+        if len(said) < READ_MIN_WORDS:
+            continue
+        hit = tl.find(" ".join(said[:5]), floor=floor, limit=limit)
+        if not hit or hit[2] != "exact":
+            continue
+        i = bisect.bisect_left(tl.starts, hit[0] - 0.001)
+        words, last = [], hit[0]
+        for w in shown:
+            n = len(tok(w))
+            if n and i < len(tl.toks):
+                last = tl.toks[i][1]
+                i += n
+            words.append([w, round(min(t1, max(t0, last + shift)), 3)])
+        end = tl.toks[min(i, len(tl.toks)) - 1][2] + shift
+        start = words[0][1]
+        if end - start < 1.0 or start >= t1 - 0.5:
+            continue
+        out.append({"who": read_who((spoken or "")[:m.start()]), "t": round(start, 3), "t1": round(min(t1, end), 3), "words": words})
+        floor = hit[1]
+    return out
+
+
 def gfx_data(kind: str, value: str) -> Optional[dict]:
     """What a corner graphic shows, read from its value; None when the value does not fit the kind."""
     value = _text(value, 160)
@@ -1557,6 +1620,8 @@ FIELDS
 - place: the id of the place this section plays in ("" for a scene on its own).
 - closeup and look_at: used in the Model world look only (see there); in every other look return closeup 1 and look_at "".
 - overlays: the section's corner graphics (see CORNER GRAPHICS); [] for none.
+- AN EMOJI ANSWER (a person answered a post with only an emoji: a laughing face, a one hundred): show the exact emoji CHARACTER, in a bubble's or a screen's text (for example text "😂"), on the words that say what the person did. Never its name in words ("laughing emoji") and never a second label that says what it means.
+- A QUOTE THAT IS READ OUT: the app itself puts the quoted words on a card over the scene and lights each word as it is spoken. Do not add a thing, a sign or a card with the same quote; keep the scene moving behind it (a thing comes in or moves on the quote's own words about every 3 to 5 seconds), so the picture never just sits while a post is read.
 - world: what the place itself does on the narration's words, used in the Model world look only (see THE WORLD ACTS); [] in every other look.
 - moves: [{{at, x, z, lift, size, turn}}] where the object goes and on which words ([] when it stays put). leave: the words it leaves on ("" when it stays); leave_how: shrink, drop, slide or rise. setting: studio, lab, city, night or site. camera shot: wide, hero, close, top, track or orbit.
 
@@ -2202,6 +2267,9 @@ def payload(project, compiled: dict, n: Optional[int] = None) -> list:
                                   "note": g["note"], "color": g["color"], "data": gfx_data(g["kind"], g["value"]),
                                   "t": when(g.get("at"), min(t1 - 0.3, t0 + 0.6 + 0.5 * gi))}
                                  for gi, g in enumerate(clean_overlays(spec.get("overlays")))],
+                    # 💬 The quotes read out in the section: a card over the scene, its words lit as they are spoken.
+                    "reads": (read_cards(str(sl.get("spoken") or ""), vt, max(0.0, t0 - 0.6), t1 + 1.0, 0.0, t0, t1) if vt is not None
+                              else read_cards(str(sl.get("spoken") or ""), timeline, max(0.0, n0 - 0.6), n1 + 1.0, shift, t0, t1)),
                     # 🌍 What the place itself does, on its words (WORLD_FX): `until` is when a lasting one ends
                     # (None = it lasts to the end of the place), `on` the key of the thing it starts from.
                     "world": [world_cue(w, when(w.get("at"), min(t1 - 0.3, t0 + 0.5 + 0.6 * wi)), when)

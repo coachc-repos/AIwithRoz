@@ -7738,6 +7738,78 @@
             }
         }
     }
+    // ---- 💬 A quote read out (user, 2026-12-22: "put the quote somewhere over the 3D scene and highlight along with
+    // the script instead of just reading it as the scene will just pause"). A section's `reads` (explainer_scenes3d
+    // read_cards: who, t, t1, words [[word, time]]) are cards low in the 3D picture: the card comes up as the quote
+    // starts, each word lights as it is spoken (the one being said in the accent colour), and it leaves a moment
+    // after the last word. The scene's own caption steps aside while a quote is up. A function of the time alone.
+    var readEl = null, READS = [], READ_IN = 0.35, READ_LEAD = 0.5, READ_HOLD = 1.1, READ_OUT = 0.35, readA = 0;
+    function readBuild() {
+        if (readEl) return;
+        var st = document.getElementById('stage');
+        if (!st) return;
+        readEl = document.createElement('div');
+        readEl.id = 's3d-read';
+        st.insertBefore(readEl, document.getElementById('hud'));
+        dioramas.forEach(function (d) {
+            (d.sc.reads || []).forEach(function (r, ri, all) {
+                if (!r || !r.words || !r.words.length) return;
+                var el = document.createElement('div'), who = document.createElement('div'), q = document.createElement('div');
+                el.className = 'rd'; who.className = 'rw'; q.className = 'rq';
+                who.textContent = r.who || '';
+                var n = r.words.length;
+                q.style.fontSize = (n <= 14 ? 50 : n <= 26 ? 42 : n <= 42 ? 36 : n <= 60 ? 31 : 27) + 'px';
+                var spans = r.words.map(function (w, i) {
+                    var s = document.createElement('span');
+                    s.textContent = (i === 0 ? '“' : '') + w[0] + (i === n - 1 ? '”' : '');
+                    q.appendChild(s);
+                    if (i < n - 1) q.appendChild(document.createTextNode(' '));
+                    return s;
+                });
+                el.appendChild(who); el.appendChild(q); readEl.appendChild(el);
+                var nextT = all[ri + 1] ? +all[ri + 1].t - READ_LEAD : 1e9;
+                READS.push({ d: d, r: r, el: el, spans: spans, lit: -2,
+                             t0: Math.max(d.sc.t0, +r.t - READ_LEAD), t1: Math.min(d.sc.t1 - 0.05, +r.t1 + READ_HOLD, nextT) });
+            });
+        });
+    }
+    function updateRead(t, cur) {
+        readBuild();
+        readA = 0;
+        if (!readEl) return;
+        for (var i = 0; i < READS.length; i++) {
+            var R = READS[i], el = R.el, a = 0;
+            if (cur && cur.d === R.d && t >= R.t0 && t < R.t1) {
+                var world = cur.w == null ? 1 : clamp((cur.w - 0.3) / 0.4, 0, 1);
+                a = gfxOut((t - R.t0) / READ_IN) * (1 - ease(t, R.t1 - READ_OUT, R.t1 - 0.02)) * world;
+            }
+            el.style.opacity = a.toFixed(3);
+            R.a = a;
+            if (a <= 0.001) { el.style.visibility = 'hidden'; continue; }
+            el.style.visibility = 'visible';
+            readA = Math.max(readA, a);
+            // In the 3D picture's own box (a presenter or a clip may sit beside it), low and in the middle.
+            var w = Math.min(1380, Math.max(420, VIEW[2] - 160));
+            el.style.width = w.toFixed(0) + 'px';
+            var x = VIEW[0] + (VIEW[2] - w) / 2, y = VIEW[1] + VIEW[3] - el.offsetHeight - (VIEW[3] > 900 ? 96 : 40);
+            el.style.transform = 'translate(' + x.toFixed(1) + 'px,' + (y + 26 * (1 - a)).toFixed(1) + 'px)';
+            var now = -1, words = R.r.words;
+            for (var k = 0; k < words.length; k++) { if (t >= +words[k][1] - 0.04) now = k; else break; }
+            if (t > +R.r.t1 + 0.25) now = words.length;          // the last word is said: all white
+            if (now !== R.lit) {
+                for (k = 0; k < R.spans.length; k++) R.spans[k].className = k < now ? 'on' : k === now ? 'now' : '';
+                R.lit = now;
+            }
+            R.box = [Math.round(x), Math.round(y), Math.round(w), el.offsetHeight];
+        }
+    }
+    // For the checks: every quote card as it is now.
+    window.__s3dReads = function () {
+        return READS.map(function (R) {
+            return { scene: R.d.sc.id, who: R.r.who || '', a: Math.round((R.a || 0) * 1000) / 1000, lit: R.lit, n: R.spans.length, box: R.box || null,
+                     t0: R.t0, t1: R.t1 };
+        });
+    };
     function updateGfx(t, cur) {
         gfxBuild();
         if (!gfxEl) return;
@@ -7857,6 +7929,8 @@
         var ca = sc && (sc.title || sc.kicker) ? (shortSc ? ease(t, sc.t0, sc.t0 + 0.25) * (1 - ease(t, sc.t1 - 0.12, sc.t1))
             : ease(t, sc.t0 + 0.6, sc.t0 + 1.2) * (1 - ease(t, sc.t1 - 0.7, sc.t1 - 0.15))) : 0;
         ca *= 1 - FX_VEIL;
+        updateRead(t, cur);
+        ca *= 1 - readA;          // the caption steps aside while a quote is read
         capEl.style.opacity = ca.toFixed(3);
         // In a box (a presenter or a clip beside the scene) the caption stays inside it.
         var boxed = VIEW[2] < 1919 || VIEW[3] < 1079;
