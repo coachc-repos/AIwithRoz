@@ -43,7 +43,10 @@ HOOK_EXAMPLE = ("\"From December thirteenth to December twentieth, twenty twenty
                 "posts. Fifteen were about AI, and the biggest claim had no price. Grok Bot got five. Grok models and "
                 "Cybercab, three each. On Monday, December fourteenth, he wrote that owning a car will be a choice. "
                 "What does a ride cost?\"")
-CLOSE_LINE = "That is it for this week's Elon AI update. We will see you next week."
+# (the creator, 2026-12-21: "also make sure it encourage viewers to watch next week's update")
+CLOSE_LINE = ("That is it for this week's Elon AI update. Elon will post more about AI before next week is over, "
+              "and we will go through all of it for you. Come back next week for the next update. "
+              "We will see you next week.")
 DAYS = 7
 MAX_POSTS = 40              # posts asked of the search
 MAX_READ = 14               # posts read on X's embed page for the post they answer

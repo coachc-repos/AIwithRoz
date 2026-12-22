@@ -219,3 +219,5 @@ for need in ("The Week in Short", "So, this week in short:", "three to five sent
     assert need in ew.WEEKLY_RULES, need
 assert ew.WEEKLY_RULES.index("The Week in Short") < ew.WEEKLY_RULES.index(ew.CLOSE_LINE)
 print("OK weekly: a quick recap before the close")
+assert "Come back next week for the next update." in ew.CLOSE_LINE and "subscribe" not in ew.CLOSE_LINE.lower()
+print("OK weekly: the close asks viewers back for next week's update")
