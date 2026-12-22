@@ -15371,6 +15371,17 @@ def explainer_late_posts(pid):
             _xv_log(f"➕ The new posts' pictures were not taken: {str(e)[:160]}")
         if made:        # a breath after the last new scene, before the scene that follows (often the close)
             _xv.insert_update(proj, made[-1], pause=_elon_weekly.LATE_PAUSE)
+            # The recap stays last: one added earlier at this place goes behind the new scenes.
+            for v in _xv.inserts_of(proj.data):
+                if v.get("kind") == "slide" and v["id"] not in made and _elon_weekly.is_recap((v.get("talk") or {}).get("text")):
+                    try:
+                        for _ in range(len(made) + 2):          # one place later at a time, until it is behind them
+                            now = [m["id"] for m in proj.compile().get("slides") or []]
+                            if v["id"] not in now or made[-1] not in now or now.index(v["id"]) > now.index(made[-1]):
+                                break
+                            _xv.insert_move(proj, v["id"], 1)
+                    except Exception as e:  # noqa: BLE001 - it keeps its place
+                        _xv_log(f"➕ The recap scene was not moved behind the new scenes: {str(e)[:120]}")
         for k, iid in enumerate(made):
             if cancel is not None and cancel.is_set():
                 raise _xv.Cancelled()
