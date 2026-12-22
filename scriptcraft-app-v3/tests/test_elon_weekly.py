@@ -212,3 +212,10 @@ for need in ("FOUR OR FIVE PARTS, NOT ONE POST AFTER ANOTHER", "never more than 
 assert "one chapter a topic" not in ew.WEEKLY_RULES
 assert "proposes the script's 4 or 5 PARTS" in ew.brief_format()
 print("OK weekly: four or five parts with grouped posts")
+
+# A very quick recap before the close (the creator, 2026-12-21: "so the ending isn't so abrupt")
+for need in ("The Week in Short", "So, this week in short:", "three to five sentences in all and no more than about 60 words",
+             "Nothing new, no quote read again in full, no opinion and no verdict", "Right after the recap the Host says exactly"):
+    assert need in ew.WEEKLY_RULES, need
+assert ew.WEEKLY_RULES.index("The Week in Short") < ew.WEEKLY_RULES.index(ew.CLOSE_LINE)
+print("OK weekly: a quick recap before the close")
