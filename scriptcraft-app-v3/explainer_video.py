@@ -13198,7 +13198,7 @@ def list_projects(root: Path, title: str) -> list:
 _JOBS: dict = {}
 _JOBS_LOCK = threading.Lock()
 _QUEUE: dict = {}            # job key -> the tasks waiting for that lane, in order
-JOB_LANES = ("", "render", "broll", "draw", "anim", "voice")
+JOB_LANES = ("", "render", "broll", "draw", "anim", "voice", "late")
 JOBS_KEEP = 30 * 60.0        # a finished lane job stays in the list this long
 
 

@@ -191,3 +191,13 @@ finally:
     g._artifacts_enabled, g._artifacts_container, g._artifacts_upload_bytes, g._read_version_artifacts = _keep
 assert "saved = _xv_script_to_cloud(proj)" in (ROOT / "web_gui.py").read_text(encoding="utf-8")
 print("OK the script with new passages is saved to the cloud library")
+
+# A lane's job must be in the page's job list, or the page never asks again and its spinner turns for ever
+# (user, 2026-12-22: "the feature to add posts with date range just keep going -- doesn't error or return":
+# the search had ended with 26 posts, but its lane was not a listed lane).
+import re as _re
+import explainer_video as _xvv
+for _lane in set(_re.findall(r'lane="([a-z]+)"', _g)):
+    assert _lane == "scene" or _lane in _xvv.JOB_LANES, f"lane {_lane} is not in JOB_LANES"
+assert "!!(d.late_posts && d.late_posts.running)" in _t
+print("OK every job lane is listed for the page")

@@ -15493,7 +15493,7 @@ Thank you for watching!`;
             _xv.state = d;
             _xvRenderState(prev);
             const downloading = _xvClipWork(d.youtube);
-            const running = (d.job && d.job.status === 'running') || downloading || _xvJobsLive(d);
+            const running = (d.job && d.job.status === 'running') || downloading || _xvJobsLive(d) || !!(d.late_posts && d.late_posts.running);
             if (running && !_xv.poll) _xv.poll = setInterval(xvRefresh, 2000);
             if (!running && _xv.poll) { clearInterval(_xv.poll); _xv.poll = null; }
             // A build just ended: its subscribe slide gets its voice now.
