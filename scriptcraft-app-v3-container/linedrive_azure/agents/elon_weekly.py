@@ -571,7 +571,7 @@ def add_days_ask(script: str, found: dict) -> tuple:
 # as a new scene with its own voice (the narration is not read again), so the rest of the episode stays as edited.
 LATE_MAX = 8                    # passages added in one go
 LATE_WORDS = (40, 90)           # spoken words a passage
-LATE_HEADING = "Late Posts"
+LATE_HEADING = "More Posts This Week"          # (never "late": the creator does not want the posts called late)
 
 
 def late_new(script: str, found: dict) -> list:
@@ -594,8 +594,8 @@ def late_new(script: str, found: dict) -> list:
 def late_ask(posts: list, first: bool = True) -> tuple:
     """(system, user) for the passages of these posts: one passage a post, as JSON."""
     system = (
-        "You write short passages for a narrated weekly YouTube report of what Elon Musk posted about AI on X. The "
-        "report is finished and edited; these posts came in after it was written. For EACH post in THE POSTS sheet "
+        "You write short passages for a narrated weekly YouTube report of what Elon Musk posted about AI on X. "
+        "These are more posts of the same week, for the same report. For EACH post in THE POSTS sheet "
         f"write one passage the Host says, {LATE_WORDS[0]} to {LATE_WORDS[1]} spoken words, in plain short "
         "sentences a general viewer follows, with no metaphor and no opinion. Rules for every passage:\n"
         "- Say the post's day as the sheet gives it (\"On Sunday, December 20, ...\"). Never a date the sheet does "
@@ -609,10 +609,12 @@ def late_ask(posts: list, first: bool = True) -> tuple:
         "- Then one sentence on what it refers to or what changes for a normal viewer. No verdict, no prediction.\n"
         "- Never talk about a search, a tool, or a post that could not be read. When the sheet says the answered "
         "post's words could not be read, say only that Elon replied to that account and what he wrote.\n"
-        "- The passages play one after another near the end of the episode. "
-        + ("The FIRST passage opens with one short sentence that says these posts came in after the report was put "
-           "together (for example: \"A few more posts came in after we finished this week's report.\"). " if first else "")
-        + "Each later passage opens with a short link to the one before (\"One more.\", \"The same day, ...\").\n"
+        # (the creator, 2026-12-21: "I don't want this": no sentence that says the posts came in late or were added)
+        "- The passages play one after another inside the episode, like its other posts. NEVER say or hint that "
+        "these posts came in late, were added, were missed or came after the report was put together: no \"a few "
+        "more posts came in\", no \"one more\", no \"late\", no \"update\". The first passage starts straight "
+        "with its post's day. Each later passage starts with its own day or a plain link to the post before it "
+        "(\"The same day, ...\", \"He also posted about ...\").\n"
         "Reply with JSON only: {\"passages\": [{\"id\": the post's id from the sheet, \"text\": the passage}]}, "
         "one entry for every post, in the sheet's order.")
     rows = []
