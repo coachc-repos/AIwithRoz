@@ -5806,6 +5806,7 @@
                         </div>
                         <!-- ➕ Posts a weekly Elon episode missed (shown for a weekly episode only) -->
                         <div id="xvLateBox" style="display:none; background:#0b1220; border:1px solid #1e293b; border-radius:6px; padding:10px; margin-top:8px;"></div>
+                        <div id="xvTrimBox" style="display:none; background:#0b1220; border:1px solid #1e293b; border-radius:6px; padding:10px; margin-top:8px;"></div>
                     </div>
                     <div id="xvSizeH" class="xv-grip h" title="Drag to make the viewer wider and the panes narrower, or the other way. Double-click: the usual size."></div>
                     <div style="display:flex; flex-direction:column; min-height:0; min-width:0;">
@@ -15942,6 +15943,7 @@ Thank you for watching!`;
             _xvRenderClips();
             _xvRenderShorts();
             _xvRenderLate();
+            _xvRenderTrim();
             _xvRenderArticles();
             _xvRenderPresenter();
             _xvRenderSpan();
@@ -20567,6 +20569,61 @@ Thank you for watching!`;
             }
             h += '<div style="color:#64748b; font-size:0.8em; margin-top:6px;">Each post becomes a new scene with its own voice, so the narration and the scenes you already edited stay as they are. ↶ Undo takes them out.</div>';
             el.innerHTML = h;
+        }
+        // ✂️ Leave out days (user, 2026-12-22: "take out posts from the beginning in case I'm late to publishing ... an
+        // automatic trim where it goes by the posts and goes by the dates"). Tick days, see what goes, take it out; the
+        // scenes are deleted as 🗑 Delete does it (nothing is rewritten, nothing is paid) and Put them back undoes it.
+        function _xvRenderTrim() {
+            const el = document.getElementById('xvTrimBox');
+            if (!el) return;
+            const s = _xv.state || {}, td = s.trim_days;
+            if (!s.weekly || !td || !(td.days || []).length || !s.current) { el.style.display = 'none'; return; }
+            el.style.display = 'block';
+            _xv.trimTicks = _xv.trimTicks || {};
+            const busy = !!(s.job && s.job.status === 'running'), plan = _xv.trimPlan;
+            const ticked = td.days.filter(d => _xv.trimTicks[d.date]).map(d => d.date);
+            let h = '<div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center;"><strong style="color:#e2e8f0;">Leave out days</strong>'
+                + '<span style="color:#94a3b8; font-size:0.85em;">Tick the days whose posts the video drops (the day Elon posted, with the post he answered).</span></div>'
+                + '<div style="display:flex; flex-wrap:wrap; gap:6px 14px; margin-top:8px;">' + td.days.map(d =>
+                    '<label style="font-size:0.86em; color:#cbd5e1; cursor:pointer;" title="' + (d.with && d.with.length ? 'With the posts of ' + _xvEsc(d.with.join(', ')) + ' that he answered on this day' : '') + '">'
+                    + '<input type="checkbox" data-d="' + _xvEsc(d.date) + '"' + (_xv.trimTicks[d.date] ? ' checked' : '') + ' onchange="_xv.trimTicks[this.dataset.d] = this.checked; _xv.trimPlan = null; _xvRenderTrim()"> '
+                    + _xvEsc(d.label) + ' <span style="color:#64748b;">· ' + d.scenes + ' scenes · ' + _xvFmt(d.seconds) + (d.with && d.with.length ? ' · with ' + _xvEsc(d.with.map(x => x.replace(/^\w+, /, '')).join(', ')) : '') + '</span></label>').join('') + '</div>'
+                + '<div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-top:8px;">'
+                + '<button class="xv-btn small" type="button"' + (ticked.length ? '' : ' disabled') + ' onclick="xvTrimPlan()">Show what goes</button>'
+                + '<button class="xv-btn small" type="button" style="background:#f59e0b; color:#111827; font-weight:700;"' + (busy || !plan || !plan.cut.length ? ' disabled' : '') + ' title="The scenes are taken out of the video and the strip. Nothing is rewritten and nothing is paid." onclick="xvTrimApply()">Leave them out' + (plan && plan.cut.length ? ' (' + plan.cut.length + ' scenes, ' + _xvFmt(plan.seconds) + ')' : '') + '</button>'
+                + ((td.ids || []).length ? '<button class="xv-btn small" type="button"' + (busy ? ' disabled' : '') + ' onclick="xvTrimUndo()">Put them back (' + td.ids.length + ')</button>' : '') + '</div>';
+            if (plan) {
+                h += plan.cut.length ? '<div style="max-height:200px; overflow:auto; margin-top:8px; border:1px solid #1e293b; border-radius:6px;">' + plan.groups.map(g =>
+                    '<div style="padding:6px 8px; border-bottom:1px solid #111827; font-size:0.84em;"><b style="color:#e2e8f0;">' + _xvEsc(g.label) + '</b> <span style="color:#64748b;">· ' + _xvEsc(g.section || '') + ' · '
+                    + _xvEsc(_xvNum(g.ids[0])) + (g.ids.length > 1 ? ' to ' + _xvEsc(_xvNum(g.ids[g.ids.length - 1])) : '') + ' · ' + _xvFmt(g.seconds) + '</span><br><span style="color:#cbd5e1;">“' + _xvEsc(g.first) + '…”</span></div>').join('') + '</div>'
+                    : '<div style="color:#94a3b8; font-size:0.85em; margin-top:6px;">No scene of those days is left in the video.</div>';
+                if ((plan.warnings || []).length) h += '<div style="margin-top:8px; font-size:0.84em; color:#fbbf24;">These lines stay and may now be wrong. Change their words in the scene’s Script box (ElevenLabs reads them again):'
+                    + plan.warnings.map(w => '<div style="color:#cbd5e1; margin-top:3px;"><a href="#" style="color:#60a5fa;" data-id="' + _xvEsc(w.id) + '" onclick="xvGoSlide(this.dataset.id); return false;">' + _xvEsc(_xvNum(w.id)) + '</a> “' + _xvEsc(w.text) + '” <span style="color:#94a3b8;">(' + _xvEsc(w.why) + ')</span></div>').join('') + '</div>';
+            }
+            el.innerHTML = h;
+        }
+        function _xvTrimDays() { return (((_xv.state || {}).trim_days || {}).days || []).filter(d => (_xv.trimTicks || {})[d.date]).map(d => d.date); }
+        async function xvTrimPlan() {
+            const d = await _xvPost(_xvApi('/trim-days'), { title: _xv.title, action: 'plan', days: _xvTrimDays() });
+            if (!d.success) { _xvStatus('❌ ' + _xvEsc(d.error || 'Could not work it out.'), '#f87171'); return; }
+            _xv.trimPlan = d.plan; _xvRenderTrim();
+        }
+        async function xvTrimApply() {
+            const d = await _xvPost(_xvApi('/trim-days'), { title: _xv.title, action: 'apply', days: _xvTrimDays() });
+            if (!d.success) { _xvStatus('❌ ' + _xvEsc(d.error || 'Could not take them out.'), '#f87171'); return; }
+            const p = d.plan || {};
+            _xv.trimTicks = {};
+            await _xvApply(d);
+            _xv.trimPlan = Object.assign({}, p, { cut: [], groups: [] }); _xvRenderTrim();
+            _xvStatus('✂️ ' + (p.cut || []).length + ' scene(s) left out, ' + _xvFmt(p.seconds || 0) + ' shorter. “Put them back” or ↶ Undo brings them back.', '#34d399');
+            _elLog('✂️ Explainer: days left out, ' + (p.cut || []).length + ' scene(s)');
+        }
+        async function xvTrimUndo() {
+            const d = await _xvPost(_xvApi('/trim-days'), { title: _xv.title, action: 'undo' });
+            if (!d.success) { _xvStatus('❌ ' + _xvEsc(d.error || 'Could not put them back.'), '#f87171'); return; }
+            _xv.trimPlan = null;
+            await _xvApply(d);
+            _xvStatus('↩️ ' + (d.back || []).length + ' scene(s) are back in the video.', '#34d399');
         }
         async function xvLateFind() {
             const from = (document.getElementById('xvLateFrom') || {}).value, to = (document.getElementById('xvLateTo') || {}).value;

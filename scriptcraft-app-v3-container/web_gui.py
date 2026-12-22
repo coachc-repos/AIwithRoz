@@ -13820,6 +13820,7 @@ def _xv_state(p) -> dict:
         out["emphasis"] = _xa.public_emphasis(p, comp.get("slides") or [], comp.get("html") or "",
                                               comp.get("clock") or {})
         out.update(_xv_late_public(p))                        # ➕ a weekly episode: the posts it missed
+        out.update(_xv_trim_public(p, out))                   # ✂️ a weekly episode: days it can leave out
         demo_pub = _xv_demo_public(p, comp)
         out["post_slides"] = demo_pub["post_slides"]          # 📌 the scenes that are a post (Scene type: Post)
         for sid, box in demo_pub["windows"].items():
@@ -15210,6 +15211,83 @@ def _xv_script_to_cloud(p) -> dict:
         return {"cloud": True, "script_id": sid, "version_id": vid}
     except Exception as e:  # noqa: BLE001
         return {"cloud": False, "why": str(e)[:160]}
+
+
+def _xv_trim_week(p):
+    script = p.read("script.txt") or ""
+    if not (_elon_weekly.script_week(script) or _elon_weekly.wants_weekly(p.data.get("title"), script[:3000])):
+        return None
+    return _elon_weekly.script_week(script)
+
+
+def _xv_trim_public(p, state: dict) -> dict:
+    """{"trim_days": {"days": [{date, label, scenes, seconds, with}], "out": the days left out now, "ids": their
+    scenes}} for a weekly episode whose script gives its week."""
+    try:
+        if not state.get("weekly"):
+            return {}
+        wk = _xv_trim_week(p)
+        if not wk:
+            return {}
+        import explainer_trimdays as _td
+        got = _td.plan(p.compile().get("slides") or [], wk, [], _xv.deleted_slides_of(p.data))
+        rec = p.data.get("trim_days") if isinstance(p.data.get("trim_days"), dict) else {}
+        gone = set(_xv.deleted_slides_of(p.data))
+        ids = [i for i in rec.get("ids") or [] if i in gone]
+        return {"trim_days": {"days": got["days"], "out": list(rec.get("days") or []) if ids else [], "ids": ids}}
+    except Exception as e:  # noqa: BLE001
+        logger.warning("Trim days not listed: %s", e)
+        return {}
+
+
+@app.route("/api/explainer/<pid>/trim-days", methods=["POST"])
+def explainer_trim_days(pid):
+    """✂️ Leave out days of a weekly episode: {action: plan | apply | undo, days: [iso dates]}. plan says which
+    scenes would go; apply deletes them (as 🗑 Delete does: out of the video and the strip, nothing rewritten, no
+    paid request); undo puts the scenes of the last trim back."""
+    data = request.get_json(silent=True) or {}
+    p = _xv_project((data.get("title") or "").strip(), pid)
+    if p is None or not p.data.get("current"):
+        return jsonify({"success": False, "error": "Project not found."}), 404
+    action = (data.get("action") or "plan").strip()
+    if action == "undo":
+        rec = p.data.get("trim_days") if isinstance(p.data.get("trim_days"), dict) else {}
+        ids = [i for i in rec.get("ids") or [] if i in set(_xv.deleted_slides_of(p.data))]
+        if not ids:
+            return jsonify({"success": False, "error": "No trimmed scenes to put back."}), 400
+        _xv.set_slides_deleted(p, ids, False)
+        with p.lock:
+            p.data["trim_days"] = {}
+        p.save()
+        _xv_log(f"✂️ Days put back: {len(ids)} scene(s) are in the video again")
+        return jsonify({"success": True, **_xv_state(p), "back": ids})
+    wk = _xv_trim_week(p)
+    if not wk:
+        return jsonify({"success": False, "error": "This is not a weekly Elon AI update with a WEEK line in its script."}), 400
+    days = [str(d) for d in data.get("days") or [] if _elon_weekly._day(d)]
+    if not days:
+        return jsonify({"success": False, "error": "Tick the days to leave out."}), 400
+    import explainer_trimdays as _td
+    got = _td.plan(p.compile().get("slides") or [], wk, days, _xv.deleted_slides_of(p.data))
+    if action == "plan":
+        return jsonify({"success": True, "plan": got})
+    if action != "apply":
+        return jsonify({"success": False, "error": "Unknown action."}), 400
+    if _xv.job_running(p.id):
+        return jsonify({"success": False, "error": "Something is running for this video. Try again when it is done."}), 409
+    if not got["cut"]:
+        return jsonify({"success": False, "error": "No scene of those days is left in the video."}), 400
+    try:
+        _xv.set_slides_deleted(p, got["cut"], True)
+    except ValueError as e:
+        return jsonify({"success": False, "error": str(e)}), 400
+    rec = p.data.get("trim_days") if isinstance(p.data.get("trim_days"), dict) else {}
+    with p.lock:
+        p.data["trim_days"] = {"days": sorted(set(list(rec.get("days") or []) + days)),
+                               "ids": list(dict.fromkeys(list(rec.get("ids") or []) + got["cut"])), "at": time.time()}
+    p.save()
+    _xv_log(f"✂️ Days left out ({', '.join(days)}): {len(got['cut'])} scene(s), {got['seconds']:.0f} s shorter")
+    return jsonify({"success": True, **_xv_state(p), "plan": got})
 
 
 def _xv_late_public(p) -> dict:
