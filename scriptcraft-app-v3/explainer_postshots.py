@@ -24,8 +24,8 @@ from typing import Callable, Optional
 
 DIR = "posts"
 KEY = "post_shots"
-MAX_POSTS = 32              # posts of the script that are looked at
-MAX_SHOTS = 64              # screenshots kept for one video
+MAX_POSTS = 48              # posts of the script that are looked at (a weekly script, and the posts added later)
+MAX_SHOTS = 96              # screenshots kept for one video
 CARD_W = 760                # a slide card's picture, in pixels
 CARD_TOP = 400              # ... and how much of the post's height it shows (its head: the card stays small)
 SHEET_W = 1000              # a 3D page's picture

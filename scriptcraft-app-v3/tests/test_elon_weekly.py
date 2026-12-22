@@ -221,3 +221,36 @@ assert ew.WEEKLY_RULES.index("The Week in Short") < ew.WEEKLY_RULES.index(ew.CLO
 print("OK weekly: a quick recap before the close")
 assert "Come back next week for the next update." in ew.CLOSE_LINE and "subscribe" not in ew.CLOSE_LINE.lower()
 print("OK weekly: the close asks viewers back for next week's update")
+
+# ➕ Posts an episode missed, added as scenes (the creator, 2026-12-21: "look at X, grab those posts, generate the
+# script, and add them as scenes to the episode I'm working on")
+_found = {"posts": [
+    {"url": "https://x.com/elonmusk/status/2135000000000000011", "date": "2026-12-21", "text": "\U0001F4AF", "about_ai": True, "topic": "Grok",
+     "kind": "reply", "to_handle": "dylan", "to_text": "Grok 4.8 is the best coding model now.", "to_url": "https://x.com/dylan/status/2135000000000000010"},
+    {"url": "https://x.com/elonmusk/status/2135000000000000013", "date": "2026-12-21", "text": "Dinner was good", "about_ai": False},
+    {"url": "https://x.com/elonmusk/status/2135000000000000012", "date": "2026-12-20", "text": "Optimus will do your dishes", "about_ai": True, "kind": "post"},
+    {"url": "https://x.com/elonmusk/status/2134474287478452680", "date": "2026-12-19", "text": "in the script already", "about_ai": True}]}
+_new = ew.late_new("[SRC: https://x.com/elonmusk/status/2134474287478452680]", _found)
+assert [n["id"][-2:] for n in _new] == ["12", "11", "13"], "the ones the script has not, about AI first, by day"
+assert _new[1]["day"] == "Monday, December 21" and _new[1]["stance"].startswith("a one hundred")
+_sys, _user = ew.late_ask(_new[:2])
+for need in ("these posts came in after it was written", "Never let a viewer think Elon wrote a post he did not write",
+             "Never talk about a search", "Reply with JSON only", "came in after the report was put together"):
+    assert need in _sys, need
+assert "@dylan wrote that post, not Elon." in _user and "(His whole answer is a one hundred: he agrees with that post.)" in _user
+assert "came in after the report was put together" not in ew.late_ask(_new[:1], first=False)[0]
+_ps = ew.late_parse('sure: {"passages": [{"id": "2135000000000000011", "text": " On Monday,  Dylan wrote ... "}, {"id": "999", "text": "not asked for"}, {"id": "2135000000000000012", "text": ""}]}', _new[:2])
+assert _ps == [{"id": "2135000000000000011", "url": "https://x.com/elonmusk/status/2135000000000000011", "text": "On Monday, Dylan wrote ...", "day": "Monday, December 21"}], _ps
+assert ew.late_parse("no json", _new) == []
+_blk = ew.late_script_block(_ps)
+assert _blk.startswith("Heading: Late Posts\n") and "[SRC: https://x.com/elonmusk/status/2135000000000000011]" in _blk and "Host:\nOn Monday, Dylan wrote ..." in _blk
+assert not ew.late_script_block(_ps, first=False).startswith("Heading:")
+import pathlib as _pl
+_root = _pl.Path(__file__).resolve().parents[1]
+_gui, _tpl = (_root / "web_gui.py").read_text(encoding="utf-8"), (_root / "templates/index.html").read_text(encoding="utf-8")
+for need in ('@app.route("/api/explainer/<pid>/late-posts", methods=["POST"])', 'lane="late"', "_elon_weekly.late_ask(posts, first)",
+             '_xv.insert_add(proj, prev, "", known=base, kind="slide", text=ps["text"])', "_xv_make_talk_voice(proj, rec[\"id\"]", "leak_guard(ps[\"text\"])"):
+    assert need in _gui, need
+for need in ('id="xvLateBox"', "function _xvRenderLate()", "async function xvLateFind()", "async function xvLateAdd()", "Posts this episode missed"):
+    assert need in _tpl, need
+print("OK weekly: posts an episode missed become scenes")
