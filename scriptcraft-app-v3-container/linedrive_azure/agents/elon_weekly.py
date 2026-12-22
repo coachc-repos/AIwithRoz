@@ -780,6 +780,11 @@ LATE_LAST_LINE = LAST_LINE
 _LATE_LAST_RE = re.compile(r"\s*\bAnd that was it for the week[.!]?", re.I)
 
 
+def is_recap(text: str) -> bool:
+    """Is this the week's quick recap ("So, this week in short: ...")?"""
+    return bool(re.match(r"\s*(?:so,?\s+)?this week in short\b", str(text or ""), re.I))
+
+
 def without_last_line(text: str) -> str:
     return _LATE_LAST_RE.sub("", str(text or "")).strip()
 

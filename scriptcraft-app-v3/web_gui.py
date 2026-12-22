@@ -15293,7 +15293,8 @@ def explainer_late_posts(pid):
     _order = comp.get("slides") or []
     _ids = [m["id"] for m in _order]
     while after in _ids and _ids.index(after) + 1 < len(_order) and _order[_ids.index(after) + 1].get("new_slide") \
-            and _order[_ids.index(after) + 1].get("role") != "subscribe":
+            and _order[_ids.index(after) + 1].get("role") != "subscribe" \
+            and not _elon_weekly.is_recap(_order[_ids.index(after) + 1].get("spoken")):          # (the recap stays last)
         after = _ids[_ids.index(after) + 1]
     if _xv.job_running(p.id) or _xv.job_running(p.id, "render"):
         return jsonify({"success": False, "error": "Something is already running for this video."}), 409

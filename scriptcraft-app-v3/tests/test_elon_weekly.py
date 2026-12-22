@@ -372,3 +372,6 @@ assert ew.without_last_line("He laughed. And that was it for the week.") == "He 
 _wg = (_root / "web_gui.py").read_text(encoding="utf-8")
 assert 'passages[-1]["text"] = _elon_weekly.with_last_line(passages[-1]["text"])' in _wg and "without its closing line" in _wg
 print("OK weekly: the last post ends on its line, and new posts move it to the new last scene")
+assert ew.is_recap("So, this week in short: Elon said") and ew.is_recap("This week in short, he") and not ew.is_recap("On Monday, Elon")
+assert "_elon_weekly.is_recap(" in _wg
+print("OK weekly: posts added later stay ahead of the recap")
