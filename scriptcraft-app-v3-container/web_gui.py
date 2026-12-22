@@ -13749,6 +13749,7 @@ def _xv_state(p) -> dict:
         out["articles"] = _xa.public_articles(p, comp.get("slides") or [])
         out["emphasis"] = _xa.public_emphasis(p, comp.get("slides") or [], comp.get("html") or "",
                                               comp.get("clock") or {})
+        out.update(_xv_late_public(p))                        # ➕ a weekly episode: the posts it missed
         demo_pub = _xv_demo_public(p, comp)
         out["post_slides"] = demo_pub["post_slides"]          # 📌 the scenes that are a post (Scene type: Post)
         for sid, box in demo_pub["windows"].items():
@@ -15097,6 +15098,152 @@ def explainer_insert(pid):
             return jsonify({"success": False, "error": "Unknown video slide action."}), 400
     except _xv.InsertError as e:
         return jsonify({"success": False, "error": str(e)}), 400
+    return jsonify({"success": True, **_xv_state(p)})
+
+
+# ➕ Posts a weekly episode missed (the creator, 2026-12-21: "I'd like to be able to add the current posts that I
+# missed that day that are not in the script ... look at X, grab those posts, generate the script, and add them as
+# scenes to the episode I'm working on"). find: Grok reads his posts for the days asked for and the ones the video's
+# script does not have are listed. add: for the posts picked, Claude writes a short passage each by the weekly
+# rules, the saved ElevenLabs voice reads it, and each becomes a new scene after the scene picked (the narration is
+# not read again: nothing already edited moves or changes). Every step is paid and starts only on the user's press.
+def _xv_late_public(p) -> dict:
+    """{"weekly", "late_posts"} for the page (weekly: this video is an Elon weekly update)."""
+    try:
+        script = p.read("script.txt") or ""
+        weekly = bool(_elon_weekly.script_week(script) or _elon_weekly.wants_weekly(p.data.get("title"), script[:3000]))
+        if not weekly:
+            return {"weekly": False}
+        late = p.data.get("late_posts") if isinstance(p.data.get("late_posts"), dict) else {}
+        a, b = _elon_weekly.more_days(script)
+        rows = [{k: post.get(k) for k in ("id", "url", "date", "day", "text", "about_ai", "topic", "kind", "to_handle", "to_text", "stance")}
+                for post in (late.get("posts") or [])[:60]]
+        return {"weekly": True, "late_posts": {"from": late.get("from") or a.isoformat(), "to": late.get("to") or b.isoformat(),
+                                               "posts": rows, "seen": late.get("seen") or 0, "at": late.get("at") or 0,
+                                               "searched": bool(late.get("at")), "max": _elon_weekly.LATE_MAX,
+                                               "running": _xv.job_running(p.id, "late")}}
+    except Exception as e:  # noqa: BLE001
+        logger.warning("Late posts not listed: %s", e)
+        return {"weekly": False}
+
+
+@app.route("/api/explainer/<pid>/late-posts", methods=["POST"])
+def explainer_late_posts(pid):
+    data = request.get_json(silent=True) or {}
+    p = _xv_project((data.get("title") or "").strip(), pid)
+    if p is None or not p.data.get("current"):
+        return jsonify({"success": False, "error": "Project not found."}), 404
+    script = p.read("script.txt") or ""
+    if not (_elon_weekly.script_week(script) or _elon_weekly.wants_weekly(p.data.get("title"), script[:3000])):
+        return jsonify({"success": False, "error": "This is not a weekly Elon AI update."}), 400
+    action = (data.get("action") or "find").strip()
+    if action == "find":
+        a, b = _elon_weekly._day(data.get("from")), _elon_weekly._day(data.get("to"))
+        if not (a and b):
+            a, b = _elon_weekly.more_days(script)
+        if a > b:
+            a, b = b, a
+        if (b - a).days > _elon_weekly.MAX_WEEK_DAYS:
+            return jsonify({"success": False, "error": f"Pick at most {_elon_weekly.MAX_WEEK_DAYS} days."}), 400
+        if not _elon_weekly._grok_key():
+            return jsonify({"success": False, "needs_key": True, "error": "Add your xAI (Grok) key in 🔑 API Keys first: Grok reads his posts on X."}), 400
+
+        def find_job(proj, cancel, status):
+            status("search", f"Grok is reading his posts on X from {_elon_weekly.week_words(a, b)}…", 0.1)
+            found = _elon_weekly.find_posts(start=a, end=b)
+            if found.get("error") and not found.get("posts"):
+                raise RuntimeError(f"The search did not work ({str(found['error'])[:200]}). Nothing changed.")
+            status(message="Reading the posts he answered…", progress=0.6)
+            try:
+                found["posts"] = _elon_weekly.read_answers(found.get("posts") or [])
+            except Exception as e:  # noqa: BLE001 - the search's own words stand
+                _xv_log(f"➕ The answered posts were not read: {str(e)[:120]}")
+            new = _elon_weekly.late_new(proj.read("script.txt") or "", found)
+            with proj.lock:
+                proj.data["late_posts"] = {"from": a.isoformat(), "to": b.isoformat(), "posts": new,
+                                           "seen": found.get("seen") or len(found.get("posts") or []), "at": time.time()}
+            proj.save()
+            ai = sum(1 for x in new if x.get("about_ai"))
+            msg = (f"➕ {len(new)} post(s) from {_elon_weekly.week_words(a, b)} are not in this episode, {ai} about AI."
+                   if new else f"➕ No post from {_elon_weekly.week_words(a, b)} is missing from this episode.")
+            _xv_log(msg)
+            return {"message": msg}
+
+        if not _xv.start_job(p, "late-find", find_job, _xv_log, lane="late", label="Posts this episode missed"):
+            return jsonify({"success": False, "error": "The posts are being read already."}), 409
+        return jsonify({"success": True, **_xv_state(p)})
+    if action != "add":
+        return jsonify({"success": False, "error": "Unknown action."}), 400
+    late = p.data.get("late_posts") if isinstance(p.data.get("late_posts"), dict) else {}
+    want = [str(x) for x in data.get("ids") or []]
+    posts = [x for x in (late.get("posts") or []) if x.get("id") in want][:_elon_weekly.LATE_MAX]
+    if not posts:
+        return jsonify({"success": False, "error": "Tick the posts to add first."}), 400
+    comp = p.compile()
+    known = {m["id"] for m in comp.get("slides") or [] if not m.get("insert")}
+    after = str(data.get("after") or "").strip()
+    if after not in known and not any(v["id"] == after for v in _xv.inserts_of(p.data)):
+        return jsonify({"success": False, "error": "Pick the scene the new scenes go after."}), 400
+    if _xv.job_running(p.id) or _xv.job_running(p.id, "render"):
+        return jsonify({"success": False, "error": "Something is already running for this video."}), 409
+    client = _get_anthropic_client(timeout=900.0)
+    if client is None:
+        return jsonify({"success": False, "needs_key": True, "error": "Add your Anthropic API key in 🔑 API Keys first."}), 400
+    cfg, err = _xv_voice_cfg()
+    if cfg is None:
+        return jsonify({"success": False, "needs_key": err.startswith("Add your"), "error": err}), 400
+
+    def add_job(proj, cancel, status):
+        first = f"Heading: {_elon_weekly.LATE_HEADING}" not in (proj.read("script.txt") or "")
+        status("write", f"Claude writes {len(posts)} passage(s) for the new posts…", 0.05)
+        system, user = _elon_weekly.late_ask(posts, first)
+        reply = _anthropic_complete(system, user, max_tokens=3500, use_web_search=False, timeout=300)
+        passages = _elon_weekly.late_parse(reply, posts)
+        if not passages:
+            raise RuntimeError("Claude's passages could not be read. Nothing was added; try again.")
+        try:        # 🧹 the same guard as every script
+            from linedrive_azure.agents.pro_script_writer import leak_guard
+            for ps in passages:
+                ps["text"] = leak_guard(ps["text"])[0].strip() or ps["text"]
+        except Exception:  # noqa: BLE001
+            pass
+        made, prev = [], after
+        for k, ps in enumerate(passages):
+            if cancel is not None and cancel.is_set():
+                raise _xv.Cancelled()
+            base = {m["id"] for m in proj.compile().get("slides") or [] if not m.get("insert")}
+            rec = _xv.insert_add(proj, prev, "", known=base, kind="slide", text=ps["text"])
+            _xv.insert_update(proj, rec["id"], text=ps["text"][:_xv.INSERT_TALK_MAX], sound="talk")
+            status("talk", f"ElevenLabs reads passage {k + 1} of {len(passages)}…", 0.15 + 0.35 * k / len(passages))
+            _xv_make_talk_voice(proj, rec["id"], ps["text"][:_xv.INSERT_TALK_MAX], cfg, status, cancel, "new scene")
+            made.append(rec["id"])
+            prev = rec["id"]
+        # The script kept with the video gets the passages and their links: the app reads and shows these posts.
+        with proj.lock:
+            proj.write("script.txt", (proj.read("script.txt") or "").rstrip() + "\n\n" + _elon_weekly.late_script_block(passages, first))
+            left = [x for x in ((proj.data.get("late_posts") or {}).get("posts") or []) if x.get("id") not in {ps["id"] for ps in passages}]
+            proj.data["late_posts"] = {**(proj.data.get("late_posts") or {}), "posts": left}
+        proj.save()
+        status("posts", "Taking the new posts' pictures…", 0.55)
+        try:
+            import explainer_postshots as _xps
+            _xps.capture(proj, cancel=cancel, status=status, log=_xv_log)
+        except Exception as e:  # noqa: BLE001 - the drawn post card stays
+            _xv_log(f"➕ The new posts' pictures were not taken: {str(e)[:160]}")
+        for k, iid in enumerate(made):
+            if cancel is not None and cancel.is_set():
+                raise _xv.Cancelled()
+            status("slide", f"Claude makes scene {k + 1} of {len(made)}…", 0.6 + 0.35 * k / len(made))
+            _xv.write_insert_slide(proj, client, cancel, status, _xv_log, iid=iid)
+        _xv_3d_after_job(proj, client, status, cancel)
+        msg = (f"➕ {len(made)} new scene(s) for the posts this episode missed, after {after}. Each has its own voice; "
+               "the narration and the scenes already edited did not change. ↶ Undo takes them out.")
+        _xv_log(msg)
+        return {"message": msg, "inserts": made}
+
+    if not _xv.start_job(p, "late-add", add_job, _xv_log):
+        return jsonify({"success": False, "error": "Something is already running for this video."}), 409
+    logger.info("➕ Explainer %s: %d late post(s) added as scenes after %s", pid, len(posts), after)
     return jsonify({"success": True, **_xv_state(p)})
 
 
@@ -16945,6 +17092,36 @@ def explainer_script(pid):
             return jsonify({"success": True, "made": ok, **_xv_state(p)})
         if action == "rebuilt":                  # the scene's picture was made again from the new words
             _rr.rebuilt(p, [str(i) for i in data.get("slides") or [sid]])
+            return jsonify({"success": True, **_xv_state(p)})
+        if action == "pause":                    # ⏸ silence in the narration right before this scene (no paid request)
+            if _xv.job_running(p.id) or _xv.job_running(p.id, "render") or _xv.busy_scenes(p.id):
+                return jsonify({"success": False, "error": "Something is already running for this video."}), 409
+            if not (p.dir / "narration.wav").is_file():
+                return jsonify({"success": False, "error": "This video's narration file is missing."}), 400
+            pplan = _rr.plan_pause(p, sid, data.get("seconds"))
+
+            def pause_job(proj, cancel, status):
+                import subprocess
+                import tempfile
+                status("audio", f"Putting a pause of {pplan['seconds']:g} s before {sid}…", 0.2)
+                with tempfile.TemporaryDirectory(dir=str(proj.dir)) as td:
+                    new_wav, new_m4a = Path(td) / "narration.new.wav", Path(td) / "narration.new.m4a"
+                    _rr.insert_silence(proj.dir / "narration.wav", pplan["at"], pplan["seconds"], new_wav)
+                    subprocess.run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-i", str(new_wav), "-c:a", "aac", "-b:a", "160k",
+                                    "-movflags", "+faststart", str(new_m4a)], check=True, capture_output=True, timeout=900)
+                    seconds = _audio_seconds(new_wav)
+                    done = _rr.apply(proj, pplan, new_wav=new_wav, new_m4a=new_m4a, fresh=[], cuts={"a": pplan["at"], "b": pplan["at"]},
+                                     seconds=seconds)
+                _rr.rebuilt(proj, [sid])                 # (its picture is as it was: only the sound moved)
+                if (proj.data.get("host") or {}).get("parts"):
+                    _rr.refresh_proxy(proj, status)
+                msg = (f"⏸ A pause of {done['delta']:.1f} s before {sid}: the scene before it holds, and every scene after "
+                       "it moved with it. ↶ Undo takes it out.")
+                _xv_log(msg)
+                return {"message": msg, "slide": sid, **done}
+
+            if not _xv.start_job(p, "pause", pause_job, _xv_log):
+                return jsonify({"success": False, "error": "Something is already running for this video."}), 409
             return jsonify({"success": True, **_xv_state(p)})
         if action != "reread":
             return jsonify({"success": False, "error": "Unknown action."}), 400

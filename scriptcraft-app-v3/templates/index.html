@@ -5798,6 +5798,8 @@
                             <input id="xvShortsUrl" class="xv-input" placeholder="Full video link (optional). It is burned in at the end and added to the description." style="margin-top:6px;">
                             <div id="xvShortsList" style="margin-top:6px;"></div>
                         </div>
+                        <!-- ➕ Posts a weekly Elon episode missed (shown for a weekly episode only) -->
+                        <div id="xvLateBox" style="display:none; background:#0b1220; border:1px solid #1e293b; border-radius:6px; padding:10px; margin-top:8px;"></div>
                     </div>
                     <div style="display:flex; flex-direction:column; min-height:0; min-width:0;">
                         <div class="xv-tabs">
@@ -15893,6 +15895,7 @@ Thank you for watching!`;
             _xvRenderSlides();
             _xvRenderClips();
             _xvRenderShorts();
+            _xvRenderLate();
             _xvRenderArticles();
             _xvRenderPresenter();
             _xvRenderSpan();
@@ -20452,6 +20455,74 @@ Thank you for watching!`;
         }
 
         // ---- Renders, approval, versions
+        // ➕ Posts this weekly episode missed (user, 2026-12-21: "look at X, grab those posts, generate the script, and add
+        // them as scenes to the episode I'm working on"). Find: Grok reads his posts for the days (a paid search).
+        // Add: Claude writes a short passage a post, ElevenLabs reads it, and each is a new scene with its own voice
+        // after the scene picked. The narration and the scenes already edited do not change.
+        function _xvRenderLate() {
+            const el = document.getElementById('xvLateBox');
+            if (!el) return;
+            const s = _xv.state || {}, lp = s.late_posts;
+            if (!s.weekly || !lp || !s.current) { el.style.display = 'none'; return; }
+            const focus = document.activeElement;
+            if (focus && el.contains(focus) && (focus.tagName === 'INPUT' || focus.tagName === 'SELECT')) return;
+            el.style.display = 'block';
+            _xv.lateTicks = _xv.lateTicks || {};
+            const busy = !!(s.job && s.job.status === 'running'), finding = !!lp.running;
+            const scenes = (s.slides || []).filter(m => ['intro', 'end', 'video', 'credibility'].indexOf(m.kind) < 0 && !m.insert && !m.new_slide);
+            const dflt = _xv.lateAfter || (scenes.length > 1 ? scenes[scenes.length - 2].id : (scenes[0] || {}).id || '');
+            const posts = lp.posts || [];
+            const ticked = posts.filter(x => _xv.lateTicks[x.id] !== undefined ? _xv.lateTicks[x.id] : !!x.about_ai);
+            let h = '<div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center;">'
+                + '<strong style="color:#e2e8f0;">Posts this episode missed</strong>'
+                + '<label style="color:#94a3b8; font-size:0.85em;">from <input type="date" id="xvLateFrom" class="xv-input" style="width:auto;" value="' + _xvEsc(lp.from || '') + '"></label>'
+                + '<label style="color:#94a3b8; font-size:0.85em;">to <input type="date" id="xvLateTo" class="xv-input" style="width:auto;" value="' + _xvEsc(lp.to || '') + '"></label>'
+                + '<button class="xv-btn small" type="button"' + (finding ? ' disabled' : '') + ' title="Grok reads Elon Musk’s posts on X for these days (one paid Grok search) and lists the ones this episode’s script does not have." onclick="xvLateFind()">' + (finding ? 'Reading X…' : 'Find posts on X') + '</button>'
+                + (finding ? '<span class="xv-spin"></span>' : '') + '</div>';
+            if (lp.searched && !posts.length && !finding) h += '<div style="color:#94a3b8; font-size:0.85em; margin-top:6px;">No post from those days is missing from this episode.</div>';
+            if (posts.length) {
+                h += '<div style="max-height:220px; overflow:auto; margin-top:8px; border:1px solid #1e293b; border-radius:6px;">' + posts.map(x => {
+                    const on = _xv.lateTicks[x.id] !== undefined ? _xv.lateTicks[x.id] : !!x.about_ai;
+                    const to = x.to_handle ? ' <span style="color:#64748b;">(' + (x.kind === 'reply' ? 'reply to' : 'shares') + ' @' + _xvEsc(x.to_handle) + (x.to_text ? ': “' + _xvEsc(String(x.to_text).slice(0, 110)) + '”' : '') + ')</span>' : '';
+                    return '<label style="display:flex; gap:8px; padding:6px 8px; border-bottom:1px solid #111827; font-size:0.86em; cursor:pointer; align-items:baseline;">'
+                        + '<input type="checkbox" data-id="' + _xvEsc(x.id) + '"' + (on ? ' checked' : '') + ' onchange="_xv.lateTicks[this.dataset.id] = this.checked; _xvRenderLate()">'
+                        + '<span><b style="color:#e2e8f0;">' + _xvEsc(x.day || x.date || 'day not known') + '</b>' + (x.about_ai ? '' : ' <span style="color:#fbbf24;">not about AI</span>')
+                        + ' · <span style="color:#cbd5e1;">“' + _xvEsc(String(x.text || '').slice(0, 220)) + '”</span>' + to
+                        + ' <a href="' + _xvEsc(x.url || '#') + '" target="_blank" rel="noopener" style="color:#60a5fa;" onclick="event.stopPropagation()">open</a></span></label>';
+                }).join('') + '</div>';
+                h += '<div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-top:8px;">'
+                    + '<label style="color:#94a3b8; font-size:0.85em;">Add after scene <select id="xvLateAfter" class="xv-input" style="width:auto;" onchange="_xv.lateAfter = this.value">'
+                    + scenes.map(m => '<option value="' + _xvEsc(m.id) + '"' + (m.id === dflt ? ' selected' : '') + '>' + _xvEsc(m.id) + ' · ' + _xvFmt(m.t0) + '</option>').join('') + '</select></label>'
+                    + '<button class="xv-btn small" type="button" style="background:#f59e0b; color:#111827; font-weight:700;"' + (busy || !ticked.length ? ' disabled' : '')
+                    + ' title="For each ticked post: Claude writes a short passage, your ElevenLabs voice reads it, and Claude makes its scene. Paid requests, started only by this press." onclick="xvLateAdd()">Write and add ' + ticked.length + ' scene' + (ticked.length === 1 ? '' : 's') + '</button>'
+                    + (ticked.length > (lp.max || 8) ? '<span style="color:#fbbf24; font-size:0.85em;">At most ' + (lp.max || 8) + ' in one go: the first ' + (lp.max || 8) + ' are added.</span>' : '') + '</div>';
+            }
+            h += '<div style="color:#64748b; font-size:0.8em; margin-top:6px;">Each post becomes a new scene with its own voice, so the narration and the scenes you already edited stay as they are. ↶ Undo takes them out.</div>';
+            el.innerHTML = h;
+        }
+        async function xvLateFind() {
+            const from = (document.getElementById('xvLateFrom') || {}).value, to = (document.getElementById('xvLateTo') || {}).value;
+            if (!confirm('Grok reads Elon Musk’s posts on X from ' + from + ' to ' + to + ' (one paid Grok search) and lists the ones this episode does not have.\n\nSearch?')) return;
+            const d = await _xvPost(_xvApi('/late-posts'), { title: _xv.title, action: 'find', from: from, to: to });
+            if (!d.success) { _xvStatus('❌ ' + _xvEsc(d.error || 'Could not start the search.'), '#f87171'); return; }
+            _xv.lateTicks = {};
+            _elLog('➕ Explainer: Grok is reading his posts on X from ' + from + ' to ' + to);
+            _xv.state = Object.assign(_xv.state || {}, d);
+            await xvRefresh();
+        }
+        async function xvLateAdd() {
+            const lp = (_xv.state || {}).late_posts || {}, max = lp.max || 8;
+            const ids = (lp.posts || []).filter(x => (_xv.lateTicks || {})[x.id] !== undefined ? _xv.lateTicks[x.id] : !!x.about_ai).map(x => x.id).slice(0, max);
+            const after = (document.getElementById('xvLateAfter') || {}).value || '';
+            if (!ids.length || !after) return;
+            if (!confirm('Add ' + ids.length + ' new scene' + (ids.length === 1 ? '' : 's') + ' after ' + after + '?\n\nPaid requests: one Claude call writes the passages, ElevenLabs reads each one (about 50 to 90 words each), and Claude makes each scene (about $0.10 to $0.40 a scene).\n\nThe narration and the scenes you already edited do not change. ↶ Undo takes the new scenes out.')) return;
+            xvPause();
+            const d = await _xvPost(_xvApi('/late-posts'), { title: _xv.title, action: 'add', ids: ids, after: after });
+            if (!d.success) { _xvStatus('❌ ' + _xvEsc(d.error || 'Could not start.'), '#f87171'); return; }
+            _elLog('➕ Explainer: writing and adding ' + ids.length + ' scene(s) for the posts this episode missed');
+            _xv.state = Object.assign(_xv.state || {}, d);
+            await xvRefresh();
+        }
         function _xvRenderShorts() {
             const box = document.getElementById('xvShortsList');
             const note = document.getElementById('xvShortsNote');
@@ -21511,6 +21582,13 @@ Thank you for watching!`;
                 + (changed ? '<button class="xv-btn small" type="button" data-id="' + _xvEsc(m.id) + '" onclick="delete _xv.scriptDraft[this.dataset.id]; _xvRenderSlides()">Put the words back</button>' : '')
                 + '</div>'
                 + '<div style="color:#64748b;font-size:0.85em;margin-top:4px;">Change the words in the box. The grey words are the rest of the sentence: they are read again with it, unchanged. The scenes after this one move with the new length.</div>'
+                // ⏸ a pause before this scene (user, 2026-12-21: "add a pause before the last scene where we thank the viewer")
+                + '<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px;padding-top:8px;border-top:1px solid rgba(148,163,184,0.18);">'
+                + '<span style="color:#94a3b8;">Pause before this scene</span>'
+                + '<select class="xv-input" id="xvPauseSecs_' + _xvEsc(m.id) + '" style="width:auto;"' + (running ? ' disabled' : '') + '>'
+                + [0.5, 1, 1.5, 2, 3].map(v => '<option value="' + v + '"' + (v === 1 ? ' selected' : '') + '>' + v + ' s</option>').join('') + '</select>'
+                + '<button class="xv-btn small" type="button" data-id="' + _xvEsc(m.id) + '"' + (running ? ' disabled' : '') + ' title="Silence is put into the narration right before this scene’s first word. The scene before it holds through the pause and every scene after it moves with it. No paid request. ↶ Undo takes it out." onclick="xvScriptPause(this.dataset.id)">Add the pause</button>'
+                + '</div>'
                 + '</div>';
         }
         function _xvScriptTyped(el) {
@@ -21527,6 +21605,16 @@ Thank you for watching!`;
             const typing = document.activeElement;
             if (typing && typing.classList && typing.classList.contains('xv-script-text')) { _xv.slidesLater = true; return; }
             _xvRenderSlides();
+        }
+        async function xvScriptPause(id) {
+            const el = document.getElementById('xvPauseSecs_' + id), secs = +((el || {}).value || 1);
+            xvPause();
+            const d = await _xvPost(_xvApi('/script'), { action: 'pause', slide: id, seconds: secs });
+            if (!d.success) { _xvStatus('❌ ' + _xvEsc(d.error || 'Could not add the pause.'), '#f87171'); return; }
+            _xv.scriptCache = {};
+            _elLog('⏸ Explainer: a pause of ' + secs + ' s before ' + id);
+            _xv.state = Object.assign(_xv.state || {}, d);
+            await xvRefresh();
         }
         async function xvScriptReread(id) {
             const sc = _xv.scriptCache[_xvScriptKey(id)], text = (_xv.scriptDraft[id] || '').replace(/\s+/g, ' ').trim();

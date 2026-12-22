@@ -133,3 +133,25 @@ print("OK script leak guard")
 # ✂️ a footage cut-out that was just filmed shows at once: the preview's reload key has the tiles (2026-12-21)
 assert "((s.footage || {}).tiles || []).map(t => [t.key, t.made, t.url])]);" in (ROOT / "templates/index.html").read_text(encoding="utf-8")
 print("OK the preview reloads for new footage")
+
+# ⏸ a pause before a scene: silence in the narration before its first word (the creator, 2026-12-21)
+import explainer_reread as rr, wave, struct, tempfile as _tf
+_d = Path(_tf.mkdtemp())
+with wave.open(str(_d / "n.wav"), "wb") as wf:
+    wf.setnchannels(2); wf.setsampwidth(2); wf.setframerate(48000)
+    wf.writeframes(b"".join(struct.pack("<hh", 9000, 9000) for _ in range(48000 * 2)))        # two seconds of sound
+rr.insert_silence(_d / "n.wav", 1.25, 1.0, _d / "out.wav")
+with wave.open(str(_d / "out.wav"), "rb") as wf:
+    assert abs(wf.getnframes() / wf.getframerate() - 3.0) < 0.02, "one second longer"
+    wf.setpos(int(48000 * 1.5)); quiet = struct.unpack("<hh", wf.readframes(1))
+    wf.setpos(int(48000 * 2.6)); loud = struct.unpack("<hh", wf.readframes(1))
+assert quiet == (0, 0) and loud[0] > 5000, (quiet, loud)
+for bad in (0.05, 9, "x"):
+    try:
+        rr.plan_pause(None, "s01", bad); raise SystemExit("a pause is 0.2 to 5 seconds")
+    except rr.ScriptError:
+        pass
+_g = (ROOT / "web_gui.py").read_text(encoding="utf-8"); _t = (ROOT / "templates/index.html").read_text(encoding="utf-8")
+assert 'if action == "pause":' in _g and "_rr.plan_pause(p, sid, data.get(\"seconds\"))" in _g and "fresh=[]" in _g
+assert "async function xvScriptPause(id)" in _t and "Pause before this scene" in _t
+print("OK a pause before a scene")

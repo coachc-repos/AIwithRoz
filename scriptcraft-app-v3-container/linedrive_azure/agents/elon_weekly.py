@@ -726,3 +726,97 @@ def shape_opening(script: str) -> str:
     elif not script.endswith("\n") and text.endswith("\n"):
         text = text[:-1]
     return text
+
+
+# ---------------------------------------------------------------------------------------------
+# ➕ Posts missed while the episode was being edited (the creator, 2026-12-21: "I'd like to be able to add the current
+# posts that I missed that day that are not in the script as it take a while to edit sometimes so I want to look at
+# X, grab those posts, generate the script, and add them as scenes to the episode I'm working on"). In the Explainer
+# of a weekly episode: Grok reads his posts for the days asked for, the ones the script does not have are listed,
+# and for each one picked Claude writes a short passage by the weekly rules. The app adds each passage to the video
+# as a new scene with its own voice (the narration is not read again), so the rest of the episode stays as edited.
+LATE_MAX = 8                    # passages added in one go
+LATE_WORDS = (40, 90)           # spoken words a passage
+LATE_HEADING = "Late Posts"
+
+
+def late_new(script: str, found: dict) -> list:
+    """His posts in `found` that the script does not carry (by their status id), the ones about AI first, each
+    with `day` (as the Host says it)."""
+    have = set(re.findall(r"/status/(\d{5,25})", str(script or "")))
+    out = []
+    for post in (found or {}).get("posts") or []:
+        pid = str(post.get("id") or "")
+        if not pid:
+            m = re.search(r"/status/(\d{5,25})", str(post.get("url") or ""))
+            pid = m.group(1) if m else ""
+        if not pid or pid in have or any(o["id"] == pid for o in out):
+            continue
+        out.append({**post, "id": pid, "day": day_words(post.get("date")), "stance": stance(post.get("text"))})
+    out.sort(key=lambda o: (not o.get("about_ai"), str(o.get("date") or "")))
+    return out
+
+
+def late_ask(posts: list, first: bool = True) -> tuple:
+    """(system, user) for the passages of these posts: one passage a post, as JSON."""
+    system = (
+        "You write short passages for a narrated weekly YouTube report of what Elon Musk posted about AI on X. The "
+        "report is finished and edited; these posts came in after it was written. For EACH post in THE POSTS sheet "
+        f"write one passage the Host says, {LATE_WORDS[0]} to {LATE_WORDS[1]} spoken words, in plain short "
+        "sentences a general viewer follows, with no metaphor and no opinion. Rules for every passage:\n"
+        "- Say the post's day as the sheet gives it (\"On Sunday, December 20, ...\"). Never a date the sheet does "
+        "not give.\n"
+        "- His own words are quoted word for word. Numbers and dates are written the way they are said.\n"
+        "- When the post answers or shares another account's post: say who wrote that post and its key line word for "
+        "word, then what Elon did with it (he replied to it, he shared it with his own words, he answered with only "
+        "an emoji), then his stance as its own short sentence (\"Elon agrees.\", \"Elon praises it.\", \"He "
+        "did not say if he agrees.\"). Use what the sheet says his answer means. Never let a viewer think Elon "
+        "wrote a post he did not write.\n"
+        "- Then one sentence on what it refers to or what changes for a normal viewer. No verdict, no prediction.\n"
+        "- Never talk about a search, a tool, or a post that could not be read. When the sheet says the answered "
+        "post's words could not be read, say only that Elon replied to that account and what he wrote.\n"
+        "- The passages play one after another near the end of the episode. "
+        + ("The FIRST passage opens with one short sentence that says these posts came in after the report was put "
+           "together (for example: \"A few more posts came in after we finished this week's report.\"). " if first else "")
+        + "Each later passage opens with a short link to the one before (\"One more.\", \"The same day, ...\").\n"
+        "Reply with JSON only: {\"passages\": [{\"id\": the post's id from the sheet, \"text\": the passage}]}, "
+        "one entry for every post, in the sheet's order.")
+    rows = []
+    for k, post in enumerate(posts, 1):
+        row = (f'{k}. id {post["id"]} - {post.get("day") or "day not known (say no date)"} - topic: {post.get("topic") or "other"} - '
+               f'Elon posted: "{post.get("text") or ""}" - {post.get("url") or ""}')
+        if post.get("to_url") or post.get("to_text") or post.get("to_handle"):
+            how = "He was answering" if post.get("kind") == "reply" else "He was showing (quoting)"
+            row += (f'\n   {how} @{post.get("to_handle") or "another account"}'
+                    + (f', who wrote: "{post["to_text"]}"' if post.get("to_text") else " (its words could not be read: do not quote it and do not say so)")
+                    + f'\n   @{post.get("to_handle") or "another account"} wrote that post, not Elon.')
+            if post.get("stance"):
+                row += f"\n   (His whole answer is {post['stance']}.)"
+        rows.append(row)
+    return system, "THE POSTS\n" + "\n".join(rows)
+
+
+def late_parse(reply: str, posts: list) -> list:
+    """[{id, url, text}] from Claude's reply, in the posts' order: only the posts asked for, each once, with words."""
+    m = re.search(r"\{.*\}", str(reply or ""), re.S)
+    try:
+        data = json.loads(m.group(0)) if m else {}
+    except ValueError:
+        data = {}
+    by = {}
+    for row in data.get("passages") or []:
+        if isinstance(row, dict) and str(row.get("id") or "") and str(row.get("text") or "").strip():
+            by.setdefault(str(row["id"]), " ".join(str(row["text"]).split()))
+    return [{"id": post["id"], "url": post.get("url") or "", "text": by[post["id"]], "day": post.get("day") or ""}
+            for post in posts if post["id"] in by]
+
+
+def late_script_block(passages: list, first: bool = True) -> str:
+    """The passages as a part of the script (each with its post's link in a production note), to be kept with the
+    video's script so the app reads and shows these posts."""
+    rule = "_" * 60
+    out = [f"Heading: {LATE_HEADING}"] if first else []
+    for ps in passages:
+        out += ["[PRODUCTION BEGIN]", f"[SRC: {ps['url']}]", "[ON SCREEN / RESOLVE] The post itself, large, with its day.",
+                "[PRODUCTION END]", "Host:", ps["text"], ""]
+    return "\n".join(out).rstrip() + "\n" + rule + "\n"

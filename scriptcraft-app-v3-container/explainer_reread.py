@@ -151,6 +151,41 @@ def plan_reread(project, sid: str, new_text: str, compiled: Optional[dict] = Non
             "previous_text": _clean(_join(words, prev0, cur["s0"])), "next_text": _clean(_join(words, cur["s1"], nxt1))}
 
 
+# ⏸ A pause before a scene (the creator, 2026-12-21: "can you add a pause before the last scene where we thank the
+# viewer"). Silence is put into the narration right before the scene's first word; everything after it moves by
+# that much, as after a new reading, and the scene before it holds through the pause. No paid request. ↶ Undo
+# takes the pause out again.
+PAUSE_MIN, PAUSE_MAX = 0.2, 5.0
+
+
+def plan_pause(project, sid: str, seconds, compiled: Optional[dict] = None) -> dict:
+    """Where the silence goes and how long it is, as a plan apply() takes (no word is replaced)."""
+    try:
+        secs = round(float(seconds), 2)
+    except (TypeError, ValueError):
+        raise ScriptError("Give the pause's length in seconds.")
+    if not (PAUSE_MIN <= secs <= PAUSE_MAX):
+        raise ScriptError(f"A pause is {PAUSE_MIN:g} to {PAUSE_MAX:g} seconds long.")
+    cur = scene_script(project, sid, compiled)
+    words = json.loads(project.read("words.json") or "[]")
+    w0 = cur["w0"]
+    first = float(words[w0]["start"])
+    before = float(words[w0 - 1]["end"]) if w0 > 0 else 0.0
+    at = round(min(first, max(0.0, (before + first) / 2 if w0 > 0 else first - 0.05)), 3)      # in the gap between the words
+    return {"slide": sid, "s0": w0, "s1": w0, "old_read": "", "read": "", "text": cur["text"], "new": cur["text"],
+            "at": at, "seconds": secs, "pause": True}
+
+
+def insert_silence(narration: Path, at: float, seconds: float, out_wav: Path) -> None:
+    """The narration with `seconds` of silence put in at `at` (48 kHz stereo, as the narration is kept)."""
+    graph = (f"[0:a]atrim=end={at:.4f},asetpts=PTS-STARTPTS,aresample=48000,aformat=channel_layouts=stereo[a];"
+             f"[0:a]atrim=start={at:.4f},asetpts=PTS-STARTPTS,aresample=48000,aformat=channel_layouts=stereo[c];"
+             f"anullsrc=r=48000:cl=stereo,atrim=duration={seconds:.3f}[b];[a][b][c]concat=n=3:v=0:a=1[out]")
+    subprocess.run(["ffmpeg", "-y", "-nostats", "-hide_banner", "-loglevel", "error", "-i", str(narration),
+                    "-filter_complex", graph, "-map", "[out]", "-ar", "48000", "-ac", "2", "-c:a", "pcm_s16le", str(out_wav)],
+                   check=True, capture_output=True, timeout=900)
+
+
 def spread_words(text: str, t0: float, t1: float) -> list:
     """Word times when the reading could not be timed: spread over t0..t1 by each word's length."""
     parts = text.split()
