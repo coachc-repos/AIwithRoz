@@ -21511,6 +21511,13 @@ Thank you for watching!`;
                 + (changed ? '<button class="xv-btn small" type="button" data-id="' + _xvEsc(m.id) + '" onclick="delete _xv.scriptDraft[this.dataset.id]; _xvRenderSlides()">Put the words back</button>' : '')
                 + '</div>'
                 + '<div style="color:#64748b;font-size:0.85em;margin-top:4px;">Change the words in the box. The grey words are the rest of the sentence: they are read again with it, unchanged. The scenes after this one move with the new length.</div>'
+                // ⏸ a pause before this scene (user, 2026-12-21: "add a pause before the last scene where we thank the viewer")
+                + '<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px;padding-top:8px;border-top:1px solid rgba(148,163,184,0.18);">'
+                + '<span style="color:#94a3b8;">Pause before this scene</span>'
+                + '<select class="xv-input" id="xvPauseSecs_' + _xvEsc(m.id) + '" style="width:auto;"' + (running ? ' disabled' : '') + '>'
+                + [0.5, 1, 1.5, 2, 3].map(v => '<option value="' + v + '"' + (v === 1 ? ' selected' : '') + '>' + v + ' s</option>').join('') + '</select>'
+                + '<button class="xv-btn small" type="button" data-id="' + _xvEsc(m.id) + '"' + (running ? ' disabled' : '') + ' title="Silence is put into the narration right before this scene’s first word. The scene before it holds through the pause and every scene after it moves with it. No paid request. ↶ Undo takes it out." onclick="xvScriptPause(this.dataset.id)">Add the pause</button>'
+                + '</div>'
                 + '</div>';
         }
         function _xvScriptTyped(el) {
@@ -21527,6 +21534,16 @@ Thank you for watching!`;
             const typing = document.activeElement;
             if (typing && typing.classList && typing.classList.contains('xv-script-text')) { _xv.slidesLater = true; return; }
             _xvRenderSlides();
+        }
+        async function xvScriptPause(id) {
+            const el = document.getElementById('xvPauseSecs_' + id), secs = +((el || {}).value || 1);
+            xvPause();
+            const d = await _xvPost(_xvApi('/script'), { action: 'pause', slide: id, seconds: secs });
+            if (!d.success) { _xvStatus('❌ ' + _xvEsc(d.error || 'Could not add the pause.'), '#f87171'); return; }
+            _xv.scriptCache = {};
+            _elLog('⏸ Explainer: a pause of ' + secs + ' s before ' + id);
+            _xv.state = Object.assign(_xv.state || {}, d);
+            await xvRefresh();
         }
         async function xvScriptReread(id) {
             const sc = _xv.scriptCache[_xvScriptKey(id)], text = (_xv.scriptDraft[id] || '').replace(/\s+/g, ' ').trim();

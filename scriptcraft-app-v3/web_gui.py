@@ -16941,6 +16941,36 @@ def explainer_script(pid):
         if action == "rebuilt":                  # the scene's picture was made again from the new words
             _rr.rebuilt(p, [str(i) for i in data.get("slides") or [sid]])
             return jsonify({"success": True, **_xv_state(p)})
+        if action == "pause":                    # ⏸ silence in the narration right before this scene (no paid request)
+            if _xv.job_running(p.id) or _xv.job_running(p.id, "render") or _xv.busy_scenes(p.id):
+                return jsonify({"success": False, "error": "Something is already running for this video."}), 409
+            if not (p.dir / "narration.wav").is_file():
+                return jsonify({"success": False, "error": "This video's narration file is missing."}), 400
+            pplan = _rr.plan_pause(p, sid, data.get("seconds"))
+
+            def pause_job(proj, cancel, status):
+                import subprocess
+                import tempfile
+                status("audio", f"Putting a pause of {pplan['seconds']:g} s before {sid}…", 0.2)
+                with tempfile.TemporaryDirectory(dir=str(proj.dir)) as td:
+                    new_wav, new_m4a = Path(td) / "narration.new.wav", Path(td) / "narration.new.m4a"
+                    _rr.insert_silence(proj.dir / "narration.wav", pplan["at"], pplan["seconds"], new_wav)
+                    subprocess.run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-i", str(new_wav), "-c:a", "aac", "-b:a", "160k",
+                                    "-movflags", "+faststart", str(new_m4a)], check=True, capture_output=True, timeout=900)
+                    seconds = _audio_seconds(new_wav)
+                    done = _rr.apply(proj, pplan, new_wav=new_wav, new_m4a=new_m4a, fresh=[], cuts={"a": pplan["at"], "b": pplan["at"]},
+                                     seconds=seconds)
+                _rr.rebuilt(proj, [sid])                 # (its picture is as it was: only the sound moved)
+                if (proj.data.get("host") or {}).get("parts"):
+                    _rr.refresh_proxy(proj, status)
+                msg = (f"⏸ A pause of {done['delta']:.1f} s before {sid}: the scene before it holds, and every scene after "
+                       "it moved with it. ↶ Undo takes it out.")
+                _xv_log(msg)
+                return {"message": msg, "slide": sid, **done}
+
+            if not _xv.start_job(p, "pause", pause_job, _xv_log):
+                return jsonify({"success": False, "error": "Something is already running for this video."}), 409
+            return jsonify({"success": True, **_xv_state(p)})
         if action != "reread":
             return jsonify({"success": False, "error": "Unknown action."}), 400
         if _xv.job_running(p.id):
