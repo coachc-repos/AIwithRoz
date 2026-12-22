@@ -927,7 +927,7 @@ def words_num(text: str) -> Optional[int]:
     return total if t else None
 
 
-def day_words(d) -> str:
+def spoken_day(d) -> str:
     """date -> "December twenty-first", as the Host says a day."""
     n = d.day
     if n < 20:
@@ -966,11 +966,11 @@ def count_edits(scenes: list, covered: int, last_day=None) -> list:
         new = old
         if last_day is not None:
             m = _RANGE_END_RE.search(new)
-            if m and m.group(2).lower() != day_words(last_day).lower():
+            if m and m.group(2).lower() != spoken_day(last_day).lower():
                 import explainer_trimdays as _td
                 got = _td.dates_in(m.group(2), last_day.year)
                 if got and got[0][0] < last_day:
-                    new = new[:m.start(2)] + day_words(last_day) + new[m.end(2):]
+                    new = new[:m.start(2)] + spoken_day(last_day) + new[m.end(2):]
         new = _FOUND_RE.sub(f"we cover {num_words(covered)} Elon Musk posts about AI", new)
         new = _COVER_RE.sub(f"we cover {num_words(covered)} Elon Musk posts about AI", new)
         m = _ABOUT_RE.match(new)

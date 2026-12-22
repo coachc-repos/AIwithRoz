@@ -393,6 +393,6 @@ assert ew.count_edits(_sc2, 24, _d2.date(2026, 12, 21)) == []                   
 assert [e["id"] for e in ew.count_edits(_sc2, 27, None)] == ["s08"]                 # more posts later: only the number
 assert ew.count_edits(_sc, 24, _d2.date(2026, 12, 19))[0]["id"] == "s08"            # an earlier day never moves the week's end back
 assert ew.num_words(24) == "twenty four" and ew.num_words(112) == "one hundred twelve" and ew.words_num("forty three") == 43 and ew.words_num("posts") is None
-assert ew.day_words(_d2.date(2026, 12, 21)) == "December twenty-first" and ew.day_words(_d2.date(2026, 1, 30)) == "January thirtieth"
+assert ew.spoken_day(_d2.date(2026, 12, 21)) == "December twenty-first" and ew.spoken_day(_d2.date(2026, 1, 30)) == "January thirtieth"
 assert "counts = _xv_hook_counts_update(proj, client, cancel, status, new_n=len(made))" in _wg and 'if action == "counts":' in _wg
 print("OK weekly: the count up front follows the posts that are added")
