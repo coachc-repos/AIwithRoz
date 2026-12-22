@@ -15102,6 +15102,40 @@ def explainer_insert(pid):
 # script does not have are listed. add: for the posts picked, Claude writes a short passage each by the weekly
 # rules, the saved ElevenLabs voice reads it, and each becomes a new scene after the scene picked (the narration is
 # not read again: nothing already edited moves or changes). Every step is paid and starts only on the user's press.
+def _xv_script_to_cloud(p) -> dict:
+    """The video's own copy of the script, put into the cloud library as this script's current version (the
+    creator, 2026-12-21, of the passages added for posts an episode missed: "does the new script of the new posts
+    get added to the latest script and saved to cloud in case I have to reload?"). The version's other saved
+    parts (brief, b-roll table, YouTube details, thumbnails) stay; the script as it was is kept beside it as
+    script_before_<time>.txt. {"cloud": True | False, "why", "script_id", "version_id"}. Never raises."""
+    try:
+        script = p.read("script.txt") or ""
+        sid, vid = _parse_script_ids(script)
+        if not _artifacts_enabled():
+            return {"cloud": False, "why": "cloud storage is not set up on this computer"}
+        if not sid or not vid:
+            return {"cloud": False, "why": "this video's script has no Script-ID, so it is not in the cloud library"}
+        prefix = f"{_safe_blob_id(sid)}/versions/{_safe_blob_id(vid)}"
+        cc = _artifacts_container()
+        try:
+            manifest = json.loads(cc.download_blob(f"{prefix}/artifacts.json").readall())
+        except Exception:  # noqa: BLE001 - a script that was never processed has no manifest yet
+            manifest = {"script_id": sid, "version_id": vid, "script_title": p.data.get("title") or ""}
+        old = str(manifest.get("enhanced_script") or "")
+        if old.strip() == script.strip():
+            return {"cloud": True, "same": True, "script_id": sid, "version_id": vid}
+        if old.strip():
+            _artifacts_upload_bytes(f"{prefix}/script_before_{int(time.time())}.txt", old.encode("utf-8"), "text/plain")
+        manifest["enhanced_script"] = script
+        _artifacts_upload_bytes(f"{prefix}/artifacts.json", json.dumps(manifest).encode("utf-8"), "application/json")
+        back = _read_version_artifacts(sid, vid) or {}
+        if str(back.get("enhanced_script") or "").strip() != script.strip():
+            return {"cloud": False, "why": "the cloud copy could not be read back", "script_id": sid, "version_id": vid}
+        return {"cloud": True, "script_id": sid, "version_id": vid}
+    except Exception as e:  # noqa: BLE001
+        return {"cloud": False, "why": str(e)[:160]}
+
+
 def _xv_late_public(p) -> dict:
     """{"weekly", "late_posts"} for the page (weekly: this video is an Elon weekly update)."""
     try:
@@ -15219,6 +15253,10 @@ def explainer_late_posts(pid):
             left = [x for x in ((proj.data.get("late_posts") or {}).get("posts") or []) if x.get("id") not in {ps["id"] for ps in passages}]
             proj.data["late_posts"] = {**(proj.data.get("late_posts") or {}), "posts": left}
         proj.save()
+        saved = _xv_script_to_cloud(proj)            # ☁️ the script in the library has the new passages too
+        _xv_log("☁️ The script with the new passages is saved to the cloud library (the script as it was is kept beside it)."
+                if saved.get("cloud") else f"⚠️ The script with the new passages is NOT in the cloud library: {saved.get('why')}. "
+                                           "It is in this video's folder (script.txt).", "info" if saved.get("cloud") else "warning")
         status("posts", "Taking the new posts' pictures…", 0.55)
         try:
             import explainer_postshots as _xps
@@ -15232,7 +15270,9 @@ def explainer_late_posts(pid):
             _xv.write_insert_slide(proj, client, cancel, status, _xv_log, iid=iid)
         _xv_3d_after_job(proj, client, status, cancel)
         msg = (f"➕ {len(made)} new scene(s) for the posts this episode missed, after {after}. Each has its own voice; "
-               "the narration and the scenes already edited did not change. ↶ Undo takes them out.")
+               "the narration and the scenes already edited did not change. ↶ Undo takes them out. "
+               + ("☁️ The script in the cloud library has the new passages." if saved.get("cloud")
+                  else f"⚠️ The script in the cloud library was NOT updated ({saved.get('why')})."))
         _xv_log(msg)
         return {"message": msg, "inserts": made}
 

@@ -155,3 +155,39 @@ _g = (ROOT / "web_gui.py").read_text(encoding="utf-8"); _t = (ROOT / "templates/
 assert 'if action == "pause":' in _g and "_rr.plan_pause(p, sid, data.get(\"seconds\"))" in _g and "fresh=[]" in _g
 assert "async function xvScriptPause(id)" in _t and "Pause before this scene" in _t
 print("OK a pause before a scene")
+
+# ☁️ the script with the passages added for missed posts goes to the cloud library too (the creator, 2026-12-21:
+# "does the new script of the new posts get added to the latest script and saved to cloud in case I have to reload?")
+import json as _json
+_blobs = {"ld-abc/versions/v-1/artifacts.json": _json.dumps({"script_id": "ld-abc", "version_id": "v-1", "enhanced_script": "Title: T\nScript-ID: ld-abc\nScript-Version: v-1\nOld words.",
+                                                              "brief": "the brief", "thumbnails": [{"filename": "a.png"}]}).encode()}
+class _Blob:
+    def __init__(self, name): self.name = name
+    def readall(self): return _blobs[self.name]
+class _CC:
+    def download_blob(self, name): return _Blob(name)
+class _Proj:
+    data = {"title": "T"}
+    def __init__(self, script): self._s = script
+    def read(self, name): return self._s
+_keep = (g._artifacts_enabled, g._artifacts_container, g._artifacts_upload_bytes, g._read_version_artifacts)
+try:
+    g._artifacts_enabled = lambda: True
+    g._artifacts_container = lambda: _CC()
+    g._artifacts_upload_bytes = lambda name, data, ctype="": _blobs.__setitem__(name, data)
+    g._read_version_artifacts = lambda sid, vid: _json.loads(_blobs[f"{sid}/versions/{vid}/artifacts.json"])
+    new_script = "Title: T\nScript-ID: ld-abc\nScript-Version: v-1\nOld words.\n\nHeading: More Posts This Week\nHost:\nA new passage."
+    got = g._xv_script_to_cloud(_Proj(new_script))
+    assert got == {"cloud": True, "script_id": "ld-abc", "version_id": "v-1"}, got
+    man = _json.loads(_blobs["ld-abc/versions/v-1/artifacts.json"])
+    assert man["enhanced_script"] == new_script and man["brief"] == "the brief" and man["thumbnails"] == [{"filename": "a.png"}], "the version's other parts stay"
+    kept = [k for k in _blobs if "/script_before_" in k]
+    assert len(kept) == 1 and _blobs[kept[0]].decode().endswith("Old words."), "the script as it was is kept beside it"
+    assert g._xv_script_to_cloud(_Proj(new_script)).get("same") is True and len([k for k in _blobs if "/script_before_" in k]) == 1
+    assert g._xv_script_to_cloud(_Proj("no ids here"))["cloud"] is False
+    g._artifacts_enabled = lambda: False
+    assert g._xv_script_to_cloud(_Proj(new_script)) == {"cloud": False, "why": "cloud storage is not set up on this computer"}
+finally:
+    g._artifacts_enabled, g._artifacts_container, g._artifacts_upload_bytes, g._read_version_artifacts = _keep
+assert "saved = _xv_script_to_cloud(proj)" in (ROOT / "web_gui.py").read_text(encoding="utf-8")
+print("OK the script with new passages is saved to the cloud library")
