@@ -6830,6 +6830,16 @@ INSERT_BEAT_OUT = 0.5       # and after it, before the narration goes on
 SPEECH_CUT_PAD = 0.08       # the narration stops this long after a slide's last word ends
 INSERT_MIN = 1.0
 INSERT_TALK_MAX = 3000      # characters
+# A pause after a new slide (user, 2026-12-22: "there needs to be a pause after the last added scene from new post
+# given it is right before the 'thank you' scene at the end"): the slide holds, silent, this long after its last word.
+INSERT_PAUSE_MAX = 5.0
+
+
+def insert_pause(v) -> float:
+    try:
+        return round(min(INSERT_PAUSE_MAX, max(0.0, float(v or 0))), 2)
+    except (TypeError, ValueError):
+        return 0.0
 
 
 class InsertError(ValueError):
@@ -6904,9 +6914,10 @@ def insert_add(project: "Project", after: str, clip_id: str = "", *, known: Opti
 
 
 def insert_update(project: "Project", iid: str, *, clip: Optional[str] = None, sound: Optional[str] = None,
-                  text: Optional[str] = None) -> dict:
+                  text: Optional[str] = None, pause: Optional[float] = None) -> dict:
     """Change a video slide's clip, its sound (the clip's own or a talk track),
-    or the talk track's words (the voice is made again with insert_set_talk)."""
+    or the talk track's words (the voice is made again with insert_set_talk).
+    `pause`: seconds of silence a new slide holds after its last word (0 to INSERT_PAUSE_MAX)."""
     if clip is not None and not _ready_clip(project, clip):
         raise InsertError("Pick a clip that is cut and ready (🎞️ Clips tab).")
     kinds = {v["id"]: v.get("kind") or "video" for v in inserts_of(project.data)}
@@ -6925,6 +6936,8 @@ def insert_update(project: "Project", iid: str, *, clip: Optional[str] = None, s
             rec["sound"] = sound
         if text is not None:
             rec["talk"] = {**(rec.get("talk") or {}), "text": str(text).strip()[:INSERT_TALK_MAX]}
+        if pause is not None:
+            rec["pause_after"] = insert_pause(pause)
         return dict(rec)
     return _inserts_mutate(project, edit)
 
@@ -7157,7 +7170,7 @@ def resolve_inserts(project: "Project", subscribe_after: Optional[str] = None) -
             if sub and subscribe_after is not None and rec.get("auto", True):
                 after = subscribe_after
             out.append({"id": rec["id"], "after": after, "kind": "slide",
-                        "dur": round(max(INSERT_MIN, float(talk["seconds"]) + INSERT_SLIDE_TAIL), 3),
+                        "dur": round(max(INSERT_MIN, float(talk["seconds"]) + INSERT_SLIDE_TAIL) + insert_pause(rec.get("pause_after")), 3),
                         "label": ("🔔 Subscribe" if sub else "📝 " + first), "clip": None, "sound": "talk", "talk": talk,
                         "html": rec.get("html") or "", "host": insert_host_ready(project, rec),
                         # Her spot is picked but her clip is not made yet: the stand-in shows there.

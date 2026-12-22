@@ -571,7 +571,8 @@ def add_days_ask(script: str, found: dict) -> tuple:
 # as a new scene with its own voice (the narration is not read again), so the rest of the episode stays as edited.
 LATE_MAX = 8                    # passages added in one go
 LATE_WORDS = (40, 90)           # spoken words a passage
-LATE_HEADING = "More Posts This Week"          # (never "late": the creator does not want the posts called late)
+LATE_HEADING = "More Posts This Week"
+LATE_PAUSE = 1.0            # seconds of silence after the last new scene          # (never "late": the creator does not want the posts called late)
 
 
 def late_new(script: str, found: dict) -> list:

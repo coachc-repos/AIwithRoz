@@ -12925,6 +12925,7 @@ def _xv_inserts_public(p) -> list:
                     "has_audio": bool(clip.get("has_audio", True)), "sound": rec.get("sound") or "clip",
                     "text": talk.get("text") or "", "voice_text": talk.get("voice_text") or "",
                     "talk_seconds": float(talk.get("seconds") or 0), "talk_preview": talk.get("preview") or "",
+                    "pause": _xv.insert_pause(rec.get("pause_after")),
                     "voice": talk.get("voice") or "", "dur": r["dur"] if r else 0, "ready": bool(r),
                     "kind": rec.get("kind") or "video", "made": bool(rec.get("html")),
                     "up": bool((moves.get(rec["id"]) or {}).get("up")), "down": bool((moves.get(rec["id"]) or {}).get("down")),
@@ -15034,7 +15035,8 @@ def explainer_insert(pid):
                 return jsonify({"success": True, **_xv_subscribe_offer(p)})
         elif action == "update":
             _xv.insert_update(p, iid, clip=data.get("clip"), sound=data.get("sound"),
-                              text=data.get("text") if "text" in data else None)
+                              text=data.get("text") if "text" in data else None,
+                              pause=data.get("pause") if "pause" in data else None)
         elif action == "move":
             # ↕️ One place earlier or later in the video (user, 2026-12-06: "allow me to move them up or down in
             # the scene order since they stand on their own"). No Claude call, no new version; ↶ Undo puts it back.
@@ -15263,6 +15265,8 @@ def explainer_late_posts(pid):
             _xps.capture(proj, cancel=cancel, status=status, log=_xv_log)
         except Exception as e:  # noqa: BLE001 - the drawn post card stays
             _xv_log(f"➕ The new posts' pictures were not taken: {str(e)[:160]}")
+        if made:        # a breath after the last new scene, before the scene that follows (often the close)
+            _xv.insert_update(proj, made[-1], pause=_elon_weekly.LATE_PAUSE)
         for k, iid in enumerate(made):
             if cancel is not None and cancel.is_set():
                 raise _xv.Cancelled()

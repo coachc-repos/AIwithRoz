@@ -201,3 +201,17 @@ for _lane in set(_re.findall(r'lane="([a-z]+)"', _g)):
     assert _lane == "scene" or _lane in _xvv.JOB_LANES, f"lane {_lane} is not in JOB_LANES"
 assert "!!(d.late_posts && d.late_posts.running)" in _t
 print("OK every job lane is listed for the page")
+
+# The viewer's size (user, 2026-12-22: "I need to be able to size the viewer to make it bigger and the property panes
+# ... will get smaller"): a bar between the viewer and the panes, and one under the viewer.
+assert 'grid-template-columns:minmax(0, 1fr) 6px var(--xv-side, 430px)' in _t and 'max-height:var(--xv-view-h, 50vh)' in _t
+assert 'id="xvSizeH"' in _t and 'id="xvSizeV"' in _t and "function _xvSizeInit()" in _t and "localStorage.setItem('xvSideW'" in _t
+print("OK the viewer and the panes can be sized")
+
+# A pause after a new slide (user, 2026-12-22: "there needs to be a pause after the last added scene from new post
+# given it is right before the 'thank you' scene at the end").
+assert _xvv.insert_pause(1) == 1.0 and _xvv.insert_pause(99) == _xvv.INSERT_PAUSE_MAX and _xvv.insert_pause(-2) == 0.0 and _xvv.insert_pause("x") == 0.0
+_x = (ROOT / "explainer_video.py").read_text(encoding="utf-8")
+assert '+ insert_pause(rec.get("pause_after"))' in _x and 'rec["pause_after"] = insert_pause(pause)' in _x
+assert "_xv.insert_update(proj, made[-1], pause=_elon_weekly.LATE_PAUSE)" in _g and "Pause after <select" in _t
+print("OK a pause after a new slide; the last missed-post scene gets one")
