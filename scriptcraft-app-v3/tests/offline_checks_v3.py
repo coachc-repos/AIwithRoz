@@ -4411,6 +4411,48 @@ def _():
     return "25-35 and 40-55 both documented; recap bridges and first-use definitions kept; HEYGEN_WPM 175"
 
 
+@check("Elon weekly opening is one Host block: the series line, then this week's tease")
+def _():
+    from linedrive_azure.agents import elon_weekly as ew  # noqa: PLC0415
+    from linedrive_azure.agents import pro_script_writer as pw  # noqa: PLC0415
+    rules = ew.WEEKLY_RULES
+    assert "the only Host block before Chapter 1" in rules
+    assert "no second Host block" in rules and "NOTHING OF YOURS BETWEEN THE HOOK AND THE FIRST CHAPTER" in rules
+    assert "do not write it" in rules
+    assert 'heading "Weekly Update"' not in rules and ew.SUBSCRIBE_LINE not in rules
+    assert rules.index(ew.OPEN_LINE) < rules.index("in the same Host block")
+    brief = ew.weekly_brief("Elon on AI This Week: Robotaxi", ew.WEEKLY_MARK + "\nWEEK: 2026-12-13 to 2026-12-20\nLead.",
+                            finder=lambda: {"posts": [], "seen": 0, "error": "no Grok key"})
+    msg = pw.build_pro_user_message("Elon on AI This Week: Robotaxi", brief)
+    assert "ONE Host block before Chapter 1" in msg and "no Weekly Update section" in msg and "no subscribe ask" in msg
+    sample = (
+        "FINAL HOOK:\nHost:\nFrom December thirteenth to December twentieth, twenty twenty-six, we found forty three "
+        "Elon Musk posts. The lead is Tesla Robotaxi versus owning a car.\n"
+        "________________________________________\n"
+        "Title: Elon on AI This Week: Tesla Robotaxi vs Owning a Car\n"
+        "[PRODUCTION BEGIN]\nWEEK: 2026-12-13 to 2026-12-20\n[PRODUCTION END]\n"
+        "Heading: Weekly Update\nHost:\n" + ew._OLD_UPDATE_LINE + "\n"
+        "Heading: Chapter 1 - Robotaxi\nHost:\nOn Tuesday, December 16, Elon posted: the car drives itself.\n"
+    )
+    shaped = ew.shape_opening(sample)
+    pre, _, _ch = shaped.partition("Heading: Chapter 1")
+    hosts = re.findall(r"(?m)^Host:[ \t]*", pre)
+    assert hosts == ["Host:"], pre
+    assert "Weekly Update" not in pre and "WEEK: 2026-12-13 to 2026-12-20" in shaped
+    assert "On Tuesday, December 16, Elon posted: the car drives itself." in _ch
+    spoken = " ".join(line.strip() for line in pre.split("Host:", 1)[1].splitlines() if line.strip() and not line.strip().startswith(("[", "_", "Title")))
+    # The WEEK line sits outside the Host block and is not spoken.
+    spoken = spoken.split("WEEK:")[0].strip()
+    assert spoken.startswith(ew.OPEN_LINE), spoken
+    tease = spoken[len(ew.OPEN_LINE):].lstrip()
+    assert tease.startswith("From December thirteenth") and "forty three" in tease and "Tesla Robotaxi" in tease
+    assert "subscribe" not in spoken.lower()
+    assert ew.shape_opening(shaped) == shaped
+    other = "Title: Musk Will Win\nHost: One.\nHeading: Weekly Update\nHost: Two.\nHeading: Chapter 1 - X\nHost: Three.\n"
+    assert ew.shape_opening(other) == other
+    return "one Host before Chapter 1; the series line, then this week's tease"
+
+
 if __name__ == "__main__":
     width = max(len(n) for n, _, _ in RESULTS)
     for name, ok, detail in RESULTS:

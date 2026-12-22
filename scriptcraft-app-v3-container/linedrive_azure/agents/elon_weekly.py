@@ -14,6 +14,9 @@ The creator, 2026-12-19:
   important tweets that Elon is replying to ... or gives a 100, which means he agrees with that tweet. Take a look at
   that tweet and grab the most significant line and make sure you're reading that line in the script and quoting that
   line in the script that gets generated."
+- 2026-12-21: the opening is one Host block before Chapter 1. It starts with what these episodes are, then this
+  week's highlights. There is no "Weekly Update" heading and no second Host block before Chapter 1. The subscribe
+  line is not in the script: the video's subscribe slide, a quarter of the way in, says a report comes out every week.
 
 How it works. The Idea Generator has a content lane for it; its ideas are this week's episode, titled "Elon on AI
 This Week: ...". When a script with such a title (or the mark below in its brief) is created, the app first reads
@@ -43,6 +46,10 @@ HOOK_EXAMPLE = ("\"From December thirteenth to December twentieth, twenty twenty
                 "posts. Fifteen were about AI, and the biggest claim had no price. Grok Bot got five. Grok models and "
                 "Cybercab, three each. On Monday, December fourteenth, he wrote that owning a car will be a choice. "
                 "What does a ride cost?\"")
+# The old opening's second Host block. A script that still has it is folded into the one hook, and this line is
+# not spoken: the subscribe slide says the weekly words.
+_OLD_UPDATE_LINE = ("This is our weekly update on Elon Musk and AI, and a new one comes out every week, so subscribe "
+                    "and you will get the next one.")
 # (the creator, 2026-12-21: "also make sure it encourage viewers to watch next week's update")
 CLOSE_LINE = ("That is it for this week's Elon AI update. Elon will post more about AI before next week is over, "
               "and we will go through all of it for you. Come back next week for the next update. "
@@ -138,18 +145,23 @@ WEEKLY_RULES = (
     "sheet gives it: \"On Tuesday, December 16, Elon posted: ...\". When the sheet gives the day of the post he "
     "answered, say it when it is a different day. Never say a date the sheet does not give, never \"earlier this "
     "week\" or \"a few days ago\" in place of the day, and no post from outside the week.\n"
-    "- THE HOOK, the first spoken lines, has two parts. FIRST the Host says what these episodes are, exactly: \""
-    + OPEN_LINE + "\" THEN a quick run of this week's highlights, in this order: the week (its first and last day), "
-    "how many posts he made and how many of them were about AI, the top AI topics with how many posts each got, "
-    "then the one post that stands out, with its day, and the question it leaves open. Short sentences, counts "
-    "first, no warm-up between the two parts. An example of the form (never copy its words or its numbers): "
+    "- THE HOOK, the first spoken lines, is the only Host block before Chapter 1. It has two parts. FIRST the Host "
+    "says what these episodes are, exactly: \""
+    + OPEN_LINE + "\" THEN, in the same Host block, a quick run of this week's highlights, in this order: the week "
+    "(its first and last day), how many posts he made and how many of them were about AI, the top AI topics with how "
+    "many posts each got, then the one post that stands out, with its day, and the question it leaves open. Short "
+    "sentences, counts first, no warm-up between the two parts. An example of the form (never copy its words or its "
+    "numbers): "
     + HOOK_EXAMPLE + " Say only the counts THE POSTS sheet gives, and put [VERIFY BEFORE RENDER] with those counts "
-    "in the production notes. The hook's length limit is for the highlights; the first line is on top of it.\n"
-    "- NOTHING OF YOURS BETWEEN THE HOOK AND THE FIRST CHAPTER: no \"Weekly Update\" section, no line about the "
-    "series, no subscribe ask. You write the first chapter right after the hook. (The app itself adds one short "
-    "passage about the hosts there: do not write it.) The Host never says \"subscribe\" anywhere in "
-    "the script: the video's own subscribe moment, a quarter of the way in, says that a report comes out every "
-    "week.\n"
+    "in the production notes. The hook's length limit is for the highlights; the first line is on top of it. Say the "
+    "dates and the counts the way they are spoken, with no contractions and no dashes. Do not promise what the viewer "
+    "will learn or have by the end, and do not say \"by the end\", \"you will learn\" or \"you will know\".\n"
+    "- NOTHING OF YOURS BETWEEN THE HOOK AND THE FIRST CHAPTER: no \"Weekly Update\" section, no second Host block, "
+    "no line about the series, no subscribe ask. You write the first chapter right after the hook. (The app itself "
+    "adds one short passage about the hosts there: do not write it.) The Title line, the metadata and the WEEK "
+    "production note stay where they are and are not a Host block. No standalone intro bumper. The Host never says "
+    "\"subscribe\" anywhere in the script: the video's own subscribe moment, a quarter of the way in, says that a "
+    "report comes out every week.\n"
     "- FOUR OR FIVE PARTS, NOT ONE POST AFTER ANOTHER (the creator, 2026-12-21: \"make sure to break up the video a "
     "bit given it is one post after another (possibly grouping them) maybe in 4 or 5 parts\"). The body is 4 or 5 "
     "chapters, each a PART of the week with a story of its own, never more than 5 and never one chapter a post. "
@@ -540,9 +552,10 @@ def add_days_ask(script: str, found: dict) -> tuple:
         + ("Change the production note with the WEEK line to: " if old else
            "Right under the title, before the first heading, add this production note: ")
         + f"[PRODUCTION BEGIN] {line} [PRODUCTION END]. In the hook the Host says the week as "
-        f"\"From {week_words(*new).rsplit(',', 1)[0]}\"; correct every place the script says the week's days The hook's "
-        f"first line stays, or is added when it is not there: \"{OPEN_LINE}\" When the script has a \"Weekly "
-        "Update\" section with a subscribe line right after the hook, take that section out.\n"
+        f"\"From {week_words(*new).rsplit(',', 1)[0]}\"; correct every place the script says the week's days. The hook "
+        f"stays the one Host block before Chapter 1. Its first line stays, or is added when it is not there: "
+        f"\"{OPEN_LINE}\" When the script has a \"Weekly Update\" section or a second Host block before Chapter 1, "
+        "take that section out. The Host does not say subscribe.\n"
         f"2. THE COUNTS. The sheet's counts are for the added days only ({len(fresh)} more posts seen, {len(ai)} "
         "about AI). Add them to the counts the hook says (posts in all, posts about AI, posts for each topic) and "
         "keep the [VERIFY BEFORE RENDER] note with the new counts. Put the topics in the hook in the new order "
@@ -560,6 +573,159 @@ def add_days_ask(script: str, found: dict) -> tuple:
         "script's own notes, add the day. Never say a date that is not in the script or in the sheet.\n"
         "5. Quote only words that are in the sheet. No verdict, no prediction, no side. The close stays the last "
         f"line, word for word: \"{CLOSE_LINE}\"\n\n" + sheet), new
+
+
+# A Host label, with or without bold markers, and any words on that same line.
+_HOST_LINE = re.compile(r"^\s*(?:\*\*|__)?\s*Host\s*(?:\*\*|__)?\s*:\s*(.*)$", re.I)
+# The first chapter, or the hosts' passage the app inserts just before it. Everything above that is the opening.
+_CHAPTER1 = re.compile(
+    r"^(?:#{1,6}\s+)?(?:\*\*\s*)?Heading\s*:\s*Chapter\s+1\b|^(?:#{1,6}\s+)?Chapter\s+1\b",
+    re.I,
+)
+_HOSTS_HEAD = re.compile(
+    r"^(?:#{1,6}\s+)?(?:\*\*\s*)?Heading\s*:\s*Who We Are\b",
+    re.I,
+)
+# The heading the old format put between the hook and Chapter 1. It is removed.
+_WEEKLY_HEAD = re.compile(
+    r"^(?:#{1,6}\s+)?(?:\*\*\s*)?Heading\s*:\s*Weekly\s+Update\s*\**\s*$",
+    re.I,
+)
+# A line that ends the opening Host block: the title block, a rule, a heading, a trailing section.
+_PREAMBLE_BOUNDARY = re.compile(
+    r"^(?:_{5,}\s*$|={3,}|(?:#{1,6}\s+)\S|(?:\*\*\s*)?Heading\s*:|"
+    r"(?:Title|Script-?ID|Script-?Version|Script\s*Type|Duration|Audience|Tone|Generated|FINAL\s+HOOK)\s*:)",
+    re.I,
+)
+
+
+def _opening_cut(lines: list) -> Optional[int]:
+    """The line where the opening ends: the hosts' passage if the app already added it, else Chapter 1.
+    None when this script has neither, so a later chapter is not rewritten."""
+    for i, line in enumerate(lines):
+        stripped = line.strip()
+        if _HOSTS_HEAD.match(stripped) or _CHAPTER1.match(stripped):
+            return i
+    return None
+
+
+def _region_ends(line: str) -> bool:
+    """Does this line start something that is not the rest of the current Host block?"""
+    stripped = line.strip()
+    return bool(_HOST_LINE.match(stripped) or _PREAMBLE_BOUNDARY.match(stripped))
+
+
+def _region_parts(region: list) -> tuple:
+    """(spoken words, production lines) of one Host block. The Host label itself is not returned."""
+    spoken, kept, in_prod = [], [], False
+    first = _HOST_LINE.match(region[0].strip()) if region else None
+    if first and first.group(1).strip():
+        spoken.append(first.group(1).strip())
+    for line in region[1:]:
+        stripped = line.strip()
+        if in_prod:
+            kept.append(line)
+            if "[PRODUCTION END]" in stripped.upper():
+                in_prod = False
+            continue
+        if not stripped:
+            continue
+        if "[PRODUCTION BEGIN]" in stripped.upper() or stripped.upper().startswith("[PRODUCTION"):
+            in_prod = True
+            kept.append(line)
+            if "[PRODUCTION END]" in stripped.upper():
+                in_prod = False
+            continue
+        if stripped.startswith("["):
+            kept.append(line)
+            continue
+        spoken.append(stripped)
+    return re.sub(r"\s+", " ", " ".join(spoken)).strip(), kept
+
+
+def _sentence_lines(text: str) -> list:
+    """Spoken text as one sentence a line (the house Host shape)."""
+    return [p.strip() for p in re.split(r"(?<=[.!?])\s+", (text or "").strip()) if p.strip()]
+
+
+def _compose_opening(spoken: str) -> str:
+    """The series line, then this week's tease. A subscribe sentence is left out: the slide says that."""
+    text = re.sub(r"\s+", " ", spoken or "").strip()
+    for fixed in (OPEN_LINE, _OLD_UPDATE_LINE):
+        text = text.replace(fixed, " ")
+    kept = [sent for sent in _sentence_lines(text) if not re.search(r"\bsubscribe\b", sent, re.I)]
+    text = re.sub(r"^(?:[.,;:]+\s*)+", "", " ".join(kept)).strip()
+    return OPEN_LINE + (" " + text if text else "")
+
+
+def shape_opening(script: str) -> str:
+    """A weekly script whose opening is one Host block: the series line, then this week's tease. A second Host
+    block before Chapter 1 (the old "Weekly Update" section, including its subscribe line) is folded in or dropped.
+    Anything that is not a weekly script, or that has no Chapter 1 yet, is returned unchanged. Running it again
+    changes nothing."""
+    script = str(script or "")
+    if not script.strip() or not (wants_weekly(script) or week_of(script)):
+        return script
+    lines = script.split("\n")
+    cut = _opening_cut(lines)
+    if cut is None:
+        return script
+    pre, post = lines[:cut], lines[cut:]
+    regions = []
+    i = 0
+    while i < len(pre):
+        if _HOST_LINE.match(pre[i].strip()):
+            start = i
+            i += 1
+            while i < len(pre) and not _region_ends(pre[i]):
+                i += 1
+            regions.append((start, i))
+        else:
+            i += 1
+    if not regions:
+        return script
+    spoken_parts, kept_first = [], []
+    for n, (start, end) in enumerate(regions):
+        spoken, kept = _region_parts(pre[start:end])
+        if spoken:
+            spoken_parts.append(spoken)
+        if n == 0:
+            kept_first = kept
+        else:
+            kept_first.extend(kept)
+    while kept_first and not kept_first[0].strip():
+        kept_first.pop(0)
+    opening = _compose_opening(" ".join(spoken_parts))
+    new_region = ["Host:"] + _sentence_lines(opening)
+    if kept_first:
+        new_region.append("")
+        new_region.extend(kept_first)
+    drop = set()
+    for start, end in regions[1:]:
+        drop.update(range(start, end))
+    for n, line in enumerate(pre):
+        if _WEEKLY_HEAD.match(line.strip()):
+            drop.add(n)
+    out = []
+    i = 0
+    while i < len(pre):
+        if i == regions[0][0]:
+            out.extend(new_region)
+            i = regions[0][1]
+            continue
+        if i in drop:
+            i += 1
+            continue
+        out.append(pre[i])
+        i += 1
+    # Collapse only the opening. Chapter text stays as the writer left it.
+    pre_text = re.sub(r"\n{3,}", "\n\n", "\n".join(out)).rstrip("\n")
+    text = pre_text + "\n" + "\n".join(post)
+    if script.endswith("\n") and not text.endswith("\n"):
+        text += "\n"
+    elif not script.endswith("\n") and text.endswith("\n"):
+        text = text[:-1]
+    return text
 
 
 # ---------------------------------------------------------------------------------------------
