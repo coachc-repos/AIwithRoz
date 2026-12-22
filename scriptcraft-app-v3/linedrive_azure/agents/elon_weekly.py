@@ -50,7 +50,10 @@ HOOK_EXAMPLE = ("\"From December thirteenth to December twentieth, twenty twenty
 # not spoken: the subscribe slide says the weekly words.
 _OLD_UPDATE_LINE = ("This is our weekly update on Elon Musk and AI, and a new one comes out every week, so subscribe "
                     "and you will get the next one.")
-CLOSE_LINE = "That is it for this week's Elon AI update. We will see you next week."
+# (the creator, 2026-12-21: "also make sure it encourage viewers to watch next week's update")
+CLOSE_LINE = ("That is it for this week's Elon AI update. Elon will post more about AI before next week is over, "
+              "and we will go through all of it for you. Come back next week for the next update. "
+              "We will see you next week.")
 DAYS = 7
 MAX_POSTS = 40              # posts asked of the search
 MAX_READ = 14               # posts read on X's embed page for the post they answer
@@ -209,8 +212,13 @@ WEEKLY_RULES = (
     "not say why. If his reply cannot be understood without the missing post, leave that post out of the script.\n"
     "- EVERY post the script names has its link in a production note: [SRC: link]. The explainer shows the real post "
     "from it and pulls the video the post answers.\n"
-    "- THE CLOSE: right after the last chapter the Host says exactly: \"" + CLOSE_LINE + "\" and the script ends "
-    "there. No Roz's verdict, no \"my call\", no prediction, no percentage bet, no call back to the hook, no closing "
+    "- THE CLOSE (the creator, 2026-12-21: \"make sure there is a very quick summary so the ending isn't so "
+    "abrupt\"). After the last part comes a very quick recap, in its own short section headed \"The Week in Short\": "
+    "the Host opens with \"So, this week in short:\" and then names the week's main points, one short sentence a "
+    "part, three to five sentences in all and no more than about 60 words. Each sentence says what Elon posted or "
+    "did, as a fact the script already told (\"He said Grok Bot users must pay enough or let Grok train on their "
+    "data.\"). Nothing new, no quote read again in full, no opinion and no verdict. Right after the recap the Host "
+    "says exactly: \"" + CLOSE_LINE + "\" and the script ends there. No Roz's verdict, no \"my call\", no prediction, no percentage bet, no call back to the hook, no closing "
     "question, no \"tell me in the comments\", and no heading named Verdict, Call Back, Prediction or "
     "Recommendation.\n")
 

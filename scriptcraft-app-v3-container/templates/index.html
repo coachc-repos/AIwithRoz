@@ -18344,7 +18344,8 @@ Thank you for watching!`;
             return {
                 'drawn': 'Make this a drawn cartoon scene: data-kind="scene" and data-style="cartoon" on the section, and its body ONLY a shot list written by the DRAWN CARTOON SCENE rule: one toon-shot for every spoken sentence of this slide (wide, close, insert, card), each with a full data-draw brief for the illustrator, data-place, data-who for the cast in it, data-act for what moves when the shot is animated, and the app\'s lettering (toon-bubble for a line someone says, toon-cap for a number or a name) inside the shot. No svg, no data-toon people, no data-set, no cards. Keep the same data-at cue on the section, the same point and any numbers.',
                 'cartoon': 'Make this a cartoon scene: data-kind="scene" and data-style="cartoon" on the section, drawn by the CARTOON SCENE rule in the deck\'s own colours. Cartoon people (data-toon) act out the point: who is involved, what each one does and how each one feels, each with a pose that moves, with a speech bubble and data-say-at where someone speaks. Keep the same data-at cue, the same point and any numbers.',
-                '2d': 'Make this a drawn 2D scene: data-kind="scene" and data-style="cartoon" on the section, and its body ONLY a shot list written by the DRAWN CARTOON SCENE rule: one toon-shot for every spoken sentence of this slide (wide, close, insert, card), each with a full data-draw brief for the illustrator, data-place, data-act for what moves when the shot is animated, and the app\'s lettering (toon-cap for a number or a name) inside the shot. A scene about things and not people is drawn as wide and insert shots of the real things the words name (the real car, the real screen); a person only where the sentence is about one. No svg, no data-ico icons, no data-toon people, no data-set, no cards. Keep the same data-at cue on the section, the same point and any numbers.',
+                // (the menu's "2D scene" is the FLAT animated one again: the user, 2026-12-21, picked it and got a drawn cartoon shot list)
+                '2d': 'Make this a FLAT 2D scene (I picked the flat one by hand: not a drawn scene and not a cartoon scene): data-kind="scene" and NO data-style on the section: a full-frame animated SVG drawing that shows the idea in true 2D in the video\'s own look (the app\'s data-ico icons for things, plates, arrows, short labels), each part coming in on its words. No toon-shot, no data-toon people, no illustrator\'s drawing. Keep the same data-at cue, the same point and any numbers.',
                 'board': 'Make this a cut-out board: data-kind="slide" and data-style="board" on the section, laid out by the CUT-OUT BOARD rule: 2 to 5 paper cut-outs at small angles (logo tiles for the brands the words name, one footage cut-out when real footage would show the point, a photo cut-out for a named person, a note or a figure), and chalk notes with hand-drawn arrows, each coming in on the words that name it. Keep the same data-at cue on the section, the same point and any numbers.',
                 'slide': 'Make this a slide (data-kind="slide", and no data-style on the section): its point as a few clear words on a card, with any numbers as big stats, animated in. Keep the same data-at cue and the same point.' }[want];
         }
@@ -18393,8 +18394,8 @@ Thank you for watching!`;
         // 🎛 Mixed look (user, 2026-12-18: "a mixed modal, mixed environment, mixed scene style that I can select from
         // at the very beginning ... I need you to be able to randomize those yourself, and then I can override them
         // later"). The app deals every scene a style from the ticked ones; a scene's own menu changes it after.
-        const XV_MIX_NAMES = { slide: 'Slide', '2d': '2D scene', '3d': '3D scene', board: 'Cut-out board', puppet: XV_TOON_STYLES.puppet, ink: XV_TOON_STYLES.ink };
-        const XV_MIX_WANT = { slide: 'slide', '2d': '2d', board: 'board', puppet: 'cartoon', ink: 'drawn' };       // (the note Claude gets)
+        const XV_MIX_NAMES = { slide: 'Slide', '2d': 'Drawn scene', flat: '2D scene', '3d': '3D scene', board: 'Cut-out board', puppet: XV_TOON_STYLES.puppet, ink: XV_TOON_STYLES.ink };
+        const XV_MIX_WANT = { slide: 'slide', '2d': 'drawn', flat: '2d', board: 'board', puppet: 'cartoon', ink: 'drawn' };       // (the note Claude gets)
         function _xvFlatKind(m) { return m.board ? 'board' : m.kind === 'scene' ? (m.cartoon ? (m.drawn ? 'drawn' : 'cartoon') : '2d') : 'slide'; }
         function _xvMixRead(pre) {
             return { on: !!(document.getElementById(pre + 'On') || {}).checked,
@@ -18408,7 +18409,7 @@ Thank you for watching!`;
         // (a menu change in a mixed video: the deal remembers it, so a rebuild writes the scene that way)
         function _xvMixSet(id, want) {
             if (!((_xv.state || {}).mix || {}).on) return;
-            const style = { cartoon: 'puppet', drawn: 'ink' }[want] || want;
+            const style = { cartoon: 'puppet', drawn: 'ink', '2d': 'flat' }[want] || want;
             _xvPost(_xvApi('/mix'), { title: _xv.title, action: 'set', slide: id, style: style });
         }
         async function xvMixOptions() {

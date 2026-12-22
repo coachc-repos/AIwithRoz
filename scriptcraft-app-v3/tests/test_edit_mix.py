@@ -171,3 +171,13 @@ gui = (ROOT / "web_gui.py").read_text(encoding="utf-8")
 for needle in ('"/api/explainer/<pid>/mix"', '"/api/explainer/<pid>/footage"', "**_xv_mix_state(p)", 'mix_in = data.get("mix")', "_mix.apply_picks(proj"):
     assert needle in gui, needle
 print("PASS test_edit_mix")
+
+# 🟦 The menu's "2D scene" is the flat animated scene (the user, 2026-12-21: "I'm trying to change the style of scene 101
+# to a 2D scene and it keeps trying to turn it into a cartoon scene")
+assert mix.STYLES["flat"]["label"] == "2D scene" and mix.STYLES["2d"]["label"] == "Drawn scene" and not mix.STYLES["flat"]["paid"]
+assert "NO data-style" in mix.NOTES["flat"] and "No toon-shot" in mix.NOTES["flat"] and 'data-style="cartoon"' in mix.NOTES["2d"]
+assert mix.style_of_meta({"kind": "scene"}) == "flat" and mix.style_of_meta({"kind": "scene", "cartoon": True, "drawn": True}) == "ink"
+_tpl = (ROOT / "templates/index.html").read_text(encoding="utf-8") if "ROOT" in globals() else open(__file__.rsplit("/tests/", 1)[0] + "/templates/index.html", encoding="utf-8").read()
+assert "'2d': 'Make this a FLAT 2D scene" in _tpl and "'2d': 'Make this a drawn 2D scene" not in _tpl
+assert "{ cartoon: 'puppet', drawn: 'ink', '2d': 'flat' }[want]" in _tpl
+print("ok    the Scene type menu's 2D scene is the flat animated scene; a drawn one is Stick & Ink")
