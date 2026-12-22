@@ -15213,6 +15213,102 @@ def _xv_script_to_cloud(p) -> dict:
         return {"cloud": False, "why": str(e)[:160]}
 
 
+def _xv_hook_counts_plan(proj, new_n: int = 0) -> dict:
+    """What the count up front should say now: {"edits": [{id, text}], "covered", "last_day", "why"} ("why" when
+    nothing can be worked out). The AI posts the episode covers = the count its script was written with plus the
+    scenes added from missed posts."""
+    import explainer_trimdays as _td
+    script = proj.read("script.txt") or ""
+    wk = _elon_weekly.script_week(script)
+    slides = [m for m in proj.compile().get("slides") or [] if not m.get("insert") and not m.get("new_slide")]
+    gone = set(_xv.deleted_slides_of(proj.data))
+    scenes = [(str(m["id"]), str(m.get("spoken") or "")) for m in slides if str(m["id"]) not in gone]
+    late = [v for v in _xv.inserts_of(proj.data) if v.get("kind") == "slide" and v.get("role") != _xv.SUBSCRIBE_ROLE
+            and ((v.get("talk") or {}).get("text") or "").strip() and not _elon_weekly.is_recap(v["talk"]["text"])]
+    rec = proj.data.get("weekly_counts") if isinstance(proj.data.get("weekly_counts"), dict) else {}
+    base = rec.get("base")
+    if base is None:
+        base = _elon_weekly.base_ai_count(scenes)
+    if base is None:            # an episode whose hook already counts what it covers: that count plus the new scenes
+        cur = next((_elon_weekly.words_num(m.group(1)) for _i, t in scenes for m in [_elon_weekly._COVER_RE.search(t)] if m), None)
+        if cur is None:
+            return {"edits": [], "why": "the hook has no count of the week's posts"}
+        covered = cur + max(0, int(new_n))
+    else:
+        covered = int(base) + len(late)
+    last = None
+    if wk:
+        for v in late:
+            for d, _a, _b in _td.dates_in(v["talk"]["text"], wk[1].year, wk[0]):
+                if d > wk[1] and (last is None or d > last):
+                    last = d
+    # The words a scene really holds in the narration (a hook card's "spoken" can leave out a joining word):
+    # the scenes that change are worked out again from those, so no word is lost.
+    import explainer_reread as _rr
+    first = {e["id"] for e in _elon_weekly.count_edits(scenes, covered, last)}
+    if first:
+        comp = proj.compile()
+        exact = []
+        for sid, text in scenes:
+            if sid in first:
+                try:
+                    text = _rr.scene_script(proj, sid, comp)["text"]
+                except Exception:  # noqa: BLE001
+                    pass
+            exact.append((sid, text))
+        scenes = exact
+    return {"edits": _elon_weekly.count_edits(scenes, covered, last), "covered": covered, "base": base,
+            "last_day": last.isoformat() if last else "", "why": ""}
+
+
+def _xv_hook_counts_update(proj, client, cancel, status, new_n: int = 0) -> dict:
+    """🔢 The count up front after posts were added (user, 2026-12-22: "make sure ... that the count up front
+    reflects that as well"): ElevenLabs reads the changed hook sentences again and Claude makes their scenes
+    again. {"changed": [ids], "covered", "why"}. Paid; run inside a job the user started."""
+    import explainer_reread as _rr
+    got = _xv_hook_counts_plan(proj, new_n)
+    if not got["edits"]:
+        return {"changed": [], "covered": got.get("covered"), "why": got.get("why") or "the count up front is already right"}
+    key = _eleven_key()
+    if not key:
+        return {"changed": [], "why": "no ElevenLabs key"}
+    if not (proj.dir / "narration.wav").is_file():
+        return {"changed": [], "why": "the narration file is missing"}
+    if _xv.job_running(proj.id, "render"):
+        return {"changed": [], "why": "a render is using the narration"}
+    try:
+        voice = _xv_script_voice(proj, proj.data.get("title") or "", {})
+    except ValueError as e:
+        return {"changed": [], "why": str(e)}
+    if got.get("base") is not None:
+        with proj.lock:
+            proj.data["weekly_counts"] = {"base": int(got["base"])}
+        proj.save()
+    changed = []
+    for k, e in enumerate(got["edits"]):
+        if cancel is not None and cancel.is_set():
+            raise _xv.Cancelled()
+        status("counts", f"The count up front: ElevenLabs reads line {k + 1} of {len(got['edits'])} again…", 0.9)
+        try:
+            plan = _rr.plan_reread(proj, e["id"], e["text"])
+            res = _xv_script_job(proj, cancel, status, plan=plan, key=key, voice=voice)
+        except (ValueError, RuntimeError) as err:
+            _xv_log(f"🔢 The count up front, {e['id']}: not changed ({_redact_secret(str(err), key)[:200]})", "warning")
+            continue
+        changed.append(e["id"])
+        try:        # its picture shows the new words
+            notes = (res.get("rebuild") or {}).get("feedback") or ""
+            if client is not None and notes:
+                _xv.revise(proj, client, cancel, status, _xv_log, feedback=notes, slide_ids=[e["id"]], warnings={}, stills={}, agents=False)
+                _rr.rebuilt(proj, [e["id"]])
+        except Exception as err:  # noqa: BLE001 - "Make the scene again" on its card does it later
+            _xv_log(f"🔢 {e['id']} is read again, but its picture was not made again: {str(err)[:160]}", "warning")
+    if changed:
+        _xv_log(f"🔢 The count up front now says {got['covered']} AI posts" + (f", up to {got['last_day']}" if got.get("last_day") else "")
+                + f" ({', '.join(changed)} read again)")
+    return {"changed": changed, "covered": got["covered"], "why": ""}
+
+
 def _xv_trim_week(p):
     script = p.read("script.txt") or ""
     if not (_elon_weekly.script_week(script) or _elon_weekly.wants_weekly(p.data.get("title"), script[:3000])):
@@ -15355,6 +15451,21 @@ def explainer_late_posts(pid):
         if not _xv.start_job(p, "late-find", find_job, _xv_log, lane="late", label="Posts this episode missed"):
             return jsonify({"success": False, "error": "The posts are being read already."}), 409
         return jsonify({"success": True, **_xv_state(p)})
+    if action == "counts":          # 🔢 only the count up front (for posts added before this was automatic)
+        client = _get_anthropic_client(timeout=900.0)
+        plan_c = _xv_hook_counts_plan(p)
+        if not plan_c["edits"]:
+            return jsonify({"success": False, "error": "Nothing to change: " + (plan_c.get("why") or "the count up front is already right") + "."}), 400
+
+        def counts_job(proj, cancel, status):
+            got = _xv_hook_counts_update(proj, client, cancel, status)
+            if not got["changed"]:
+                raise RuntimeError(f"The count up front was not changed ({got.get('why') or 'see the log'}).")
+            return {"message": f"🔢 The count up front now says {got['covered']} AI posts ({', '.join(got['changed'])} read again). ↶ Undo takes each back."}
+
+        if not _xv.start_job(p, "late-counts", counts_job, _xv_log):
+            return jsonify({"success": False, "error": "Something is already running for this video."}), 409
+        return jsonify({"success": True, "edits": plan_c["edits"], **_xv_state(p)})
     if action != "add":
         return jsonify({"success": False, "error": "Unknown action."}), 400
     late = p.data.get("late_posts") if isinstance(p.data.get("late_posts"), dict) else {}
@@ -15466,8 +15577,17 @@ def explainer_late_posts(pid):
             status("slide", f"Claude makes scene {k + 1} of {len(made)}…", 0.6 + 0.35 * k / len(made))
             _xv.write_insert_slide(proj, client, cancel, status, _xv_log, iid=iid)
         _xv_3d_after_job(proj, client, status, cancel)
+        try:        # 🔢 the count up front says what the episode covers now
+            counts = _xv_hook_counts_update(proj, client, cancel, status, new_n=len(made))
+        except _xv.Cancelled:
+            raise
+        except Exception as e:  # noqa: BLE001 - the new scenes are in; the count is told
+            counts = {"changed": [], "why": str(e)[:160]}
         msg = (f"➕ {len(made)} new scene(s) for the posts this episode missed, after {after}. Each has its own voice; "
-               "the narration and the scenes already edited did not change. ↶ Undo takes them out. "
+               "the scenes already edited did not change. "
+               + (f"🔢 The count up front now says {counts.get('covered')} AI posts ({', '.join(counts['changed'])} read again). " if counts.get("changed")
+                  else f"🔢 The count up front was not changed ({counts.get('why')}). ")
+               + "↶ Undo takes them out. "
                + ("☁️ The script in the cloud library has the new passages." if saved.get("cloud")
                   else f"⚠️ The script in the cloud library was NOT updated ({saved.get('why')})."))
         _xv_log(msg)

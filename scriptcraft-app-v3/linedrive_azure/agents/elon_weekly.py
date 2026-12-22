@@ -880,3 +880,103 @@ def late_script_block(passages: list, first: bool = True) -> str:
         out += ["[PRODUCTION BEGIN]", f"[SRC: {ps['url']}]", "[ON SCREEN / RESOLVE] The post itself, large, with its day.",
                 "[PRODUCTION END]", "Host:", ps["text"], ""]
     return "\n".join(out).rstrip() + "\n" + rule + "\n"
+
+
+# ---------------------------------------------------------------------------
+# The count up front, after posts are added (user, 2026-12-22: "make sure when we're adding posts and adding
+# scenes because of those posts that the count up front reflects that as well"). Asked how, the user picked:
+# the hook counts the AI posts the episode covers ("we cover twenty four Elon Musk posts about AI"; the "found"
+# total goes, since no true total is known after adding), the week's last day moves to the last added post's
+# day, and the chapter line "five of the fifteen AI posts" loses its total. The chapter counts stay.
+_ONES = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve",
+         "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"]
+_TENS = ["", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"]
+_ORD_ONES = ["", "first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth", "eleventh",
+             "twelfth", "thirteenth", "fourteenth", "fifteenth", "sixteenth", "seventeenth", "eighteenth", "nineteenth"]
+_MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
+                "November", "December"]
+
+
+def num_words(n: int) -> str:
+    """24 -> "twenty four" (0 to 999), the way the weekly scripts spell a count."""
+    n = int(n)
+    if n < 20:
+        return _ONES[n]
+    if n < 100:
+        return _TENS[n // 10] + ("" if n % 10 == 0 else " " + _ONES[n % 10])
+    return _ONES[n // 100] + " hundred" + ("" if n % 100 == 0 else " " + num_words(n % 100))
+
+
+def words_num(text: str) -> Optional[int]:
+    """"twenty four" / "twenty-four" / "24" -> 24; None when the words are no count."""
+    t = str(text or "").strip().lower().replace("-", " ")
+    if re.fullmatch(r"\d{1,3}", t):
+        return int(t)
+    total = 0
+    for w in t.split():
+        if w == "and":
+            continue
+        if w == "hundred":
+            total = (total or 1) * 100
+        elif w in _ONES:
+            total += _ONES.index(w)
+        elif w in _TENS and w:
+            total += _TENS.index(w) * 10
+        else:
+            return None
+    return total if t else None
+
+
+def day_words(d) -> str:
+    """date -> "December twenty-first", as the Host says a day."""
+    n = d.day
+    if n < 20:
+        o = _ORD_ONES[n]
+    elif n % 10 == 0:
+        o = {20: "twentieth", 30: "thirtieth"}[n]
+    else:
+        o = ("twenty-" if n < 30 else "thirty-") + _ORD_ONES[n % 10]
+    return f"{_MONTH_NAMES[d.month - 1]} {o}"
+
+
+_CNT = r"([A-Za-z]+(?:[ -][A-Za-z]+){0,3}|\d{1,3})"
+_FOUND_RE = re.compile(r"\bwe found " + _CNT + r" Elon Musk posts\b", re.I)
+_COVER_RE = re.compile(r"\bwe cover " + _CNT + r" Elon Musk posts about AI\b", re.I)
+_ABOUT_RE = re.compile(r"^\s*" + _CNT + r" were about AI\b(.*)$", re.I | re.S)      # (what follows it in the scene is kept: ", and")
+_OF_THE_RE = re.compile(r"\bof the " + _CNT + r" AI posts\b", re.I)
+_RANGE_END_RE = re.compile(r"(\bFrom [A-Z][a-z]+ [\w-]+ to )([A-Z][a-z]+ [\w-]+)", re.I)
+ALL_IN_LINE = "All of them are in this episode"
+
+
+def base_ai_count(scenes: list) -> Optional[int]:
+    """How many AI posts the script counted when it was written ("Fifteen were about AI"), or None."""
+    for _sid, text in scenes or []:
+        m = _ABOUT_RE.match(str(text or ""))
+        if m and words_num(m.group(1)) is not None:
+            return words_num(m.group(1))
+    return None
+
+
+def count_edits(scenes: list, covered: int, last_day=None) -> list:
+    """[{"id", "text"}]: the scenes whose words change so the count up front is right. `scenes` is [(id, spoken)]
+    in order; `covered` the AI posts the episode tells now; `last_day` the last day it covers (a date) or None."""
+    out = []
+    for sid, text in scenes or []:
+        old = " ".join(str(text or "").split())
+        new = old
+        if last_day is not None:
+            m = _RANGE_END_RE.search(new)
+            if m and m.group(2).lower() != day_words(last_day).lower():
+                import explainer_trimdays as _td
+                got = _td.dates_in(m.group(2), last_day.year)
+                if got and got[0][0] < last_day:
+                    new = new[:m.start(2)] + day_words(last_day) + new[m.end(2):]
+        new = _FOUND_RE.sub(f"we cover {num_words(covered)} Elon Musk posts about AI", new)
+        new = _COVER_RE.sub(f"we cover {num_words(covered)} Elon Musk posts about AI", new)
+        m = _ABOUT_RE.match(new)
+        if m:
+            new = ALL_IN_LINE + (m.group(2) or "").rstrip()
+        new = _OF_THE_RE.sub("of the AI posts", new)
+        if new != old:
+            out.append({"id": sid, "text": new})
+    return out

@@ -375,3 +375,24 @@ print("OK weekly: the last post ends on its line, and new posts move it to the n
 assert ew.is_recap("So, this week in short: Elon said") and ew.is_recap("This week in short, he") and not ew.is_recap("On Monday, Elon")
 assert "_elon_weekly.is_recap(" in _wg
 print("OK weekly: posts added later stay ahead of the recap")
+
+# The count up front after posts are added (user, 2026-12-22: "make sure ... that the count up front reflects that
+# as well"; picked: AI posts only, fix only "of the fifteen", automatically).
+import datetime as _d2
+_sc = [("s07", "From December thirteenth to December twentieth,"), ("s08", "twenty twenty-six, we found forty three Elon Musk posts."),
+       ("s09", "Fifteen were about AI, and"), ("s10", "the biggest claim had no price."), ("s11", "Grok Bot got five."),
+       ("s16", "Grok Bot got five of the fifteen AI posts. Grok Bot is Elon's AI assistant.")]
+assert ew.base_ai_count(_sc) == 15
+_ed = {e["id"]: e["text"] for e in ew.count_edits(_sc, 24, _d2.date(2026, 12, 21))}
+assert _ed == {"s07": "From December thirteenth to December twenty-first,",
+               "s08": "twenty twenty-six, we cover twenty four Elon Musk posts about AI.",
+               "s09": "All of them are in this episode, and",
+               "s16": "Grok Bot got five of the AI posts. Grok Bot is Elon's AI assistant."}, _ed
+_sc2 = [(i, _ed.get(i, t)) for i, t in _sc]
+assert ew.count_edits(_sc2, 24, _d2.date(2026, 12, 21)) == []                      # nothing more to change
+assert [e["id"] for e in ew.count_edits(_sc2, 27, None)] == ["s08"]                 # more posts later: only the number
+assert ew.count_edits(_sc, 24, _d2.date(2026, 12, 19))[0]["id"] == "s08"            # an earlier day never moves the week's end back
+assert ew.num_words(24) == "twenty four" and ew.num_words(112) == "one hundred twelve" and ew.words_num("forty three") == 43 and ew.words_num("posts") is None
+assert ew.day_words(_d2.date(2026, 12, 21)) == "December twenty-first" and ew.day_words(_d2.date(2026, 1, 30)) == "January thirtieth"
+assert "counts = _xv_hook_counts_update(proj, client, cancel, status, new_n=len(made))" in _wg and 'if action == "counts":' in _wg
+print("OK weekly: the count up front follows the posts that are added")
