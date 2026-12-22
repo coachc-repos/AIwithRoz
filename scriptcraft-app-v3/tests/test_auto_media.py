@@ -232,3 +232,8 @@ assert _s3.read_cards('He said "Yes." and left.', _tl, 0, 1e9, 0, 0, 1e9) == []
 _js = (ROOT / "static/explainer/scene3d.js").read_text(encoding="utf-8")
 assert "function updateRead(t, cur)" in _js and "ca *= 1 - readA;" in _js and "#s3d-read .rq span.now" in (ROOT / "explainer_styles.py").read_text(encoding="utf-8")
 print("OK a quote read out over a 3D scene has a card whose words light as they are spoken")
+
+# Scene numbers on the page (user, 2026-12-22: "name the new scenes 103, 104, 105, 106"; picked "Renumber on the page").
+assert "function _xvNums()" in _t and "function _xvNum(id) { return _xvNums()[id] || id; }" in _t
+assert "_xvNum(m.id) + ' · new'" in _t and "_xvEsc(_xvNum(m.id)) + '</option>')" in _t
+print("OK new scenes take the next number on the page and later scenes move up")

@@ -17465,7 +17465,7 @@ Thank you for watching!`;
                 + '<div style="max-height:190px; overflow:auto; border:1px solid #1e293b; border-radius:4px; padding:4px 6px; margin-bottom:8px;">'
                 + slides.map(m => '<label style="display:flex; gap:6px; align-items:flex-start; padding:2px 0; cursor:pointer;">'
                     + '<input type="checkbox" data-demo-slide="' + _xvEsc(m.id) + '"' + (chosen.has(m.id) ? ' checked' : '') + dis + ' onchange="xvDemoPick(this)">'
-                    + '<span style="white-space:nowrap; color:#e2e8f0;">' + _xvEsc(m.id) + ' · ' + _xvFmt(m.t0) + (slotOf(m.id) ? ' 🎬' : '') + '</span>'
+                    + '<span style="white-space:nowrap; color:#e2e8f0;">' + _xvEsc(_xvNum(m.id)) + ' · ' + _xvFmt(m.t0) + (slotOf(m.id) ? ' 🎬' : '') + '</span>'
                     + '<span style="color:#94a3b8;">' + _xvEsc(String(m.spoken || m.title || '').slice(0, 110)) + '</span></label>').join('')
                 + '</div>'
                 + '<div style="color:#64748b; font-size:0.9em; margin:-4px 0 8px;">🎬 = the script asks for a demo on this slide.</div>'
@@ -17482,7 +17482,7 @@ Thank you for watching!`;
                 + '<label style="display:flex; gap:6px; align-items:center; margin-top:6px; color:#94a3b8;" title="A small tag in the window’s title bar, so viewers know the screen is drawn and not recorded."><input type="checkbox"' + ((_xv.state || {}).app_demo_tag ? ' checked' : '') + ' onchange="xvSimTag(this.checked)"' + dis + '> Show a small “Simulated” tag on simulated demos</label></div>';
             const steps = plan.steps || [];
             if (steps.length) {
-                const opts = id => slides.map(m => '<option value="' + _xvEsc(m.id) + '"' + (m.id === id ? ' selected' : '') + '>' + _xvEsc(m.id) + '</option>').join('');
+                const opts = id => slides.map(m => '<option value="' + _xvEsc(m.id) + '"' + (m.id === id ? ' selected' : '') + '>' + _xvEsc(_xvNum(m.id)) + '</option>').join('');
                 html += '<div class="xv-item"><span class="xv-label">3. Steps · ' + steps.length + '</span>'
                     + '<div style="color:#64748b; font-size:0.92em; margin:2px 0 6px;">“On the words” is where the action lands in the narration. Tick “You” for steps only you should do (sign-in, codes); the recording pauses for them. '
                     + 'The steps run from top to bottom in one browser window, so each starts on the page the one before it left: ▲ ▼ change the order. To mark words on a page, write “Highlight …” and name them (the sentence, the authors, the date).</div>'
@@ -17739,7 +17739,7 @@ Thank you for watching!`;
                 if (own && s.kind !== 'video') return;                  // (nothing goes on or after the intro or the end clip)
                 const words = String(s.idea || s.text || s.spoken || '').replace(/\s+/g, ' ').trim();
                 out.push({ id: s.id, on: !own && !s.role,
-                    text: s.id + ' · ' + _xvFmt(s.t0) + ' · ' + (s.new_slide ? '📝 ' : own ? '🎬 ' : '') + words.slice(0, 56) + (words.length > 56 ? '…' : '') });
+                    text: _xvNum(s.id) + ' · ' + _xvFmt(s.t0) + ' · ' + (s.new_slide ? '📝 ' : own ? '🎬 ' : '') + words.slice(0, 56) + (words.length > 56 ? '…' : '') });
             });
             return out;
         }
@@ -18071,7 +18071,7 @@ Thank you for watching!`;
                     + '</u> <span style="color:#64748b;">' + _xvEsc(bits.join(' · ')) + '</span></span>'
                     + '<button class="xv-btn small" type="button"' + dis + ' data-slide="' + _xvEsc(m.slide) + '" data-phrase="' + _xvEsc(m.phrase) + '" onclick="xvEmphasisRemove(this.dataset.slide, this.dataset.phrase)">Remove</button></div>';
             });
-            const opts = slides.map(m => '<option value="' + _xvEsc(m.id) + '">' + _xvEsc(m.id) + '</option>').join('');
+            const opts = slides.map(m => '<option value="' + _xvEsc(m.id) + '">' + _xvEsc(_xvNum(m.id)) + '</option>').join('');
             h += '<div style="display:flex; gap:6px; margin-top:8px; flex-wrap:wrap;"><input id="xvEmPhrase" class="xv-input" placeholder="Add a word or phrase" style="flex:1; min-width:120px;"' + dis + '>'
                 + '<select id="xvEmSlide" class="xv-input" style="width:auto;"' + dis + '>' + opts + '</select>'
                 + '<button class="xv-btn small" type="button" onclick="xvEmphasisAdd()"' + dis + '>Add</button></div></div>';
@@ -18169,7 +18169,7 @@ Thank you for watching!`;
                 + _xvSourcesBlock('articles', dis)
                 + '<div style="color:#64748b; font-size:0.75em; margin-top:6px;">If capture fails, the post is unavailable, or the page is paywalled, upload a screenshot. Underlines sit on top of the picture.</div></div>';
             const slides = s.slides || [];
-            const slideOpts = '<option value="">Not on a slide</option>' + slides.map(m => '<option value="' + _xvEsc(m.id) + '">' + _xvEsc(m.id) + '</option>').join('');
+            const slideOpts = '<option value="">Not on a slide</option>' + slides.map(m => '<option value="' + _xvEsc(m.id) + '">' + _xvEsc(_xvNum(m.id)) + '</option>').join('');
             arts.forEach(a => {
                 const src = _xvApi('/file?' + _xvQ() + '&path=' + encodeURIComponent(a.file));
                 const chosen = new Set(a.chosen || []);
@@ -19122,7 +19122,7 @@ Thank you for watching!`;
                     + _xvClipMenu(m, running);
                 return gapChip(list[i - 1], m) + '<div class="xv-slide' + (cur && cur.id === m.id ? ' cur' : '') + (m.hidden ? ' hid' : '') + '" data-id="' + _xvEsc(m.id) + '" onclick="xvGoSlide(this.dataset.id)">'
                     + '<input type="checkbox" ' + (_xv.selected.has(m.id) ? 'checked ' : '') + 'onclick="event.stopPropagation(); xvToggleSlide(this.parentNode.dataset.id, this.checked)">'
-                    + '<div style="flex:1; min-width:0;"><div><strong style="color:#e2e8f0;">' + _xvEsc(m.kind === 'credibility' || m.role === 'credibility' ? 'Credibility' : m.kind === 'intro' ? 'Intro' : m.kind === 'end' ? 'End clip' : m.kind === 'video' ? 'Video slide' : m.role === 'subscribe' ? '🔔 Subscribe' : m.new_slide ? 'New slide' : m.id) + '</strong>' + (m.hidden ? ' <span class="xv-hidtag">🙈 hidden: not in the video</span>' : '') + ' · ' + _xvFmt(m.t0) + '–' + _xvFmt(m.t1)
+                    + '<div style="flex:1; min-width:0;"><div><strong style="color:#e2e8f0;">' + _xvEsc(m.kind === 'credibility' || m.role === 'credibility' ? 'Credibility' : m.kind === 'intro' ? 'Intro' : m.kind === 'end' ? 'End clip' : m.kind === 'video' ? 'Video slide' : m.role === 'subscribe' ? '🔔 Subscribe' : m.new_slide ? (_xvNums()[m.id] ? _xvNum(m.id) + ' · new' : 'New slide') : _xvNum(m.id)) + '</strong>' + (m.hidden ? ' <span class="xv-hidtag">🙈 hidden: not in the video</span>' : '') + ' · ' + _xvFmt(m.t0) + '–' + _xvFmt(m.t1)
                     + ' · ' + (icon[m.kind] || (m.kind === 'intro' ? '🎬' : m.kind === 'end' ? '🏁' : '')) + ' ' + _xvEsc(m.kind === 'slide' && ((_xv.state || {}).post_slides || []).indexOf(m.id) >= 0 ? 'post' : m.kind) + (m.section ? ' · <span style="color:#64748b;">' + _xvEsc(m.section) + '</span>' : '')
                     + (major.length ? ' <span style="color:#fbbf24;">⚠️ ' + major.length + '</span>' : '') + (move ? ' <span style="float:right; display:inline-flex; gap:4px;">' + move + '</span>' : '') + '</div>'
                     + waitLine(m) + ctlRow(m) + cueLine(m) + _xvFreeLine(m, running) + _xvSimLine(m, running)
@@ -19146,9 +19146,29 @@ Thank you for watching!`;
             const cur = _xvSlideAt(_xv.t);
             return list.find(m => m.id === _xv.sel) || (cur && list.find(m => m.id === cur.id)) || list[0] || null;
         }
+        // Scene numbers on the page (user, 2026-12-22: "make sure to number of the new slides/scene that get added so if
+        // s102 is the last one - after the new posts are added name the new scenes 103, 104, 105, 106"; asked how, the
+        // user picked "Renumber on the page"): a new slide takes the next number and every scene after it moves up by
+        // one. On the page only: a scene's own id (in the log and in Claude's notes) does not change. The subscribe
+        // slide has its own name and no number.
+        function _xvNums() {
+            const s = _xv.state || {}, list = s.slides || [];
+            if (_xv.numsFor === list) return _xv.nums;
+            const out = {};
+            let add = 0, last = 0;
+            list.forEach(m => {
+                const n = /^s(\d+)$/.exec(m.id || '');
+                if (n) { last = +n[1]; out[m.id] = 's' + String(last + add).padStart(n[1].length, '0'); }
+                else if (m.new_slide && m.role !== 'subscribe' && last) { add += 1; out[m.id] = 's' + String(last + add).padStart(2, '0'); }
+            });
+            _xv.numsFor = list; _xv.nums = out;
+            return out;
+        }
+        function _xvNum(id) { return _xvNums()[id] || id; }
         function _xvSceneName(m) {
             return m.kind === 'credibility' || m.role === 'credibility' ? 'Credibility' : m.kind === 'intro' ? 'Intro' : m.kind === 'end' ? 'End clip'
-                : m.role === 'subscribe' ? '🔔 Subscribe' : m.kind === 'video' ? '🎬 ' + String(m.section || 'Video slide').replace(/^🎬\s*/, '') : m.new_slide ? 'New slide' : m.id;
+                : m.role === 'subscribe' ? '🔔 Subscribe' : m.kind === 'video' ? '🎬 ' + String(m.section || 'Video slide').replace(/^🎬\s*/, '')
+                : m.new_slide ? (_xvNums()[m.id] ? _xvNum(m.id) + ' · new' : 'New slide') : _xvNum(m.id);
         }
         // The Scenes tab: the selected scene's settings (the usual), or every scene in a list.
         function _xvScenePane(list, row, gapChip, running) {
@@ -20540,7 +20560,7 @@ Thank you for watching!`;
                 }).join('') + '</div>';
                 h += '<div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-top:8px;">'
                     + '<label style="color:#94a3b8; font-size:0.85em;">Add after scene <select id="xvLateAfter" class="xv-input" style="width:auto;" onchange="_xv.lateAfter = this.value">'
-                    + scenes.map(m => '<option value="' + _xvEsc(m.id) + '"' + (m.id === dflt ? ' selected' : '') + '>' + _xvEsc(m.id) + ' · ' + _xvFmt(m.t0) + '</option>').join('') + '</select></label>'
+                    + scenes.map(m => '<option value="' + _xvEsc(m.id) + '"' + (m.id === dflt ? ' selected' : '') + '>' + _xvEsc(_xvNum(m.id)) + ' · ' + _xvFmt(m.t0) + '</option>').join('') + '</select></label>'
                     + '<button class="xv-btn small" type="button" style="background:#f59e0b; color:#111827; font-weight:700;"' + (busy || !ticked.length ? ' disabled' : '')
                     + ' title="For each ticked post: Claude writes a short passage, your ElevenLabs voice reads it, and Claude makes its scene. Paid requests, started only by this press." onclick="xvLateAdd()">Write and add ' + ticked.length + ' scene' + (ticked.length === 1 ? '' : 's') + '</button>'
                     + (ticked.length > (lp.max || 8) ? '<span style="color:#fbbf24; font-size:0.85em;">At most ' + (lp.max || 8) + ' in one go: the first ' + (lp.max || 8) + ' are added.</span>' : '') + '</div>';
@@ -21619,7 +21639,7 @@ Thank you for watching!`;
             const changed = draft != null && draft.replace(/\s+/g, ' ').trim() !== sc.text.replace(/\s+/g, ' ').trim();
             const grey = t => t ? '<span style="color:#64748b;">' + _xvEsc(t) + '</span>' : '';
             return stale + '<div class="xv-script" onclick="event.stopPropagation()" style="margin:6px 0;padding:8px 10px;border:1px solid rgba(148,163,184,0.25);border-radius:6px;font-size:0.92em;line-height:1.45;">'
-                + '<div style="color:#94a3b8;font-size:0.85em;letter-spacing:0.04em;text-transform:uppercase;margin-bottom:4px;">Script of ' + _xvEsc(m.id) + ' · ' + _xvFmt(sc.start) + '–' + _xvFmt(sc.end) + ' · ' + sc.words + ' words</div>'
+                + '<div style="color:#94a3b8;font-size:0.85em;letter-spacing:0.04em;text-transform:uppercase;margin-bottom:4px;">Script of ' + _xvEsc(_xvNum(m.id)) + ' · ' + _xvFmt(sc.start) + '–' + _xvFmt(sc.end) + ' · ' + sc.words + ' words</div>'
                 + (sc.before ? '<div>' + grey('… ' + sc.before) + '</div>' : '')
                 + '<textarea class="xv-input xv-script-text" rows="' + Math.max(2, Math.min(8, Math.ceil(text.length / 70))) + '" style="width:100%;box-sizing:border-box;margin:4px 0;resize:vertical;" data-id="' + _xvEsc(m.id) + '"'
                 + (running ? ' disabled' : '') + ' oninput="_xvScriptTyped(this)" onblur="if (_xv.slidesLater) _xvRenderSlides()">' + _xvEsc(text) + '</textarea>'
