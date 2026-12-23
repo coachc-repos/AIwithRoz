@@ -405,3 +405,10 @@ assert ew.emoji_said_fix(_t2) == _t2
 assert "A ONE-WORD ANSWER IS SAID THE SAME WAY" in ew.WEEKLY_RULES and "Elon gave it a one hundred." in ew.WEEKLY_RULES
 assert 'not \"a one "' not in ew.EMOJI_RULE and "the one exception is the" in ew.EMOJI_RULE
 print("OK weekly: a one-word answer and a one hundred are said as what he did")
+_t3 = 'demand. Elon shared it with one word, "Definitely." Elon agrees. The post is about energy.'
+assert ew.emoji_said_fix(_t3) == 'demand. Elon agrees. The post is about energy.', ew.emoji_said_fix(_t3)
+_t4 = 'generation. Elon answered with a one hundred symbol, which means he agrees. Elon agrees. The post is about energy.'
+assert ew.emoji_said_fix(_t4) == 'generation. Elon gave it a one hundred. The post is about energy.', ew.emoji_said_fix(_t4)
+_t5 = 'Elon replied, "Very impressive model production line!" Elon praises it.'
+assert ew.emoji_said_fix(_t5) == _t5
+print("OK weekly: shared with one word, and an explained one hundred")

@@ -336,10 +336,15 @@ _EMOJI_SAID_RE = re.compile(
 # A one-word answer too (user, 2026-12-23: "elon is saying 'yes' and not say he replied 'yes' AND saying he agrees - it
 # is the same with emoticon - we just need to show the emoticon or the actual reply text ... and just say he agreed").
 _WORD_SAID_RE = re.compile(
-    r"(?:(?<=[.!?\"”])\s+|(?<=Host:)\s*|^)(?:Elon|He|Musk|Elon Musk)\s+(?:answered|replied|responded|wrote back|wrote|said)"
-    r"(?:\s+to\s+(?:it|that|the post))?(?:\s+(?:with|in)\s+(?:only\s+|just\s+)?(?:one|a single|two|a)\s+words?|\s+simply|\s+only|\s+just)?"
-    r"\s*[:,]?\s*[\"“][^\"”]{1,24}[\"”]\.?"
+    r"(?:(?<=[.!?\"”])\s+|(?<=Host:)\s*|^)(?:Elon|He|Musk|Elon Musk)\s+(?:answered|replied|responded|wrote back|wrote|said|shared\s+(?:it|that|the post))"
+    r"(?:\s+to\s+(?:it|that|the post))?(?:\s+(?:with|in)\s+(?:only\s+|just\s+)?(?:one|a single|two|a|his own)\s+words?|\s+simply|\s+only|\s+just)?"
+    r"\s*[:,]?\s*[\"“][^\"”\s]{1,24}[\"”]\.?"
     r"(?=\s+(?:Elon|He)\s+(?:laugh|agree|prais|applaud|found|finds|cheer|sigh|disagree|did not say|likes|liked))", re.I | re.M)
+# A one hundred that is explained ("answered with a one hundred symbol, which means he agrees. Elon agrees.") is said
+# as the creator asked: "Elon gave it a one hundred."
+_HUNDRED_SAID_RE = re.compile(
+    r"(?:Elon|He|Musk|Elon Musk)\s+(?:answered|replied|responded|reacted)(?:\s+to\s+(?:it|that|the post))?\s+with\s+(?:only\s+|just\s+)?"
+    r"a\s+(?:one hundred|100|hundred points?)(?:\s+(?:symbol|emoji|emoticon|mark))?[^.!?]*[.!?](?:\s+(?:Elon|He)\s+agree[sd]?(?:\s+with\s+(?:it|that post|the post))?\.)?", re.I)
 
 
 def emoji_said_fix(text: str) -> str:
@@ -348,7 +353,8 @@ def emoji_said_fix(text: str) -> str:
     laughed at the post.", "Elon agrees."). Other text is not touched."""
     if not text:
         return text
-    return _WORD_SAID_RE.sub("", _EMOJI_SAID_RE.sub("", str(text))).lstrip()
+    out = _HUNDRED_SAID_RE.sub("Elon gave it a one hundred.", str(text))
+    return _WORD_SAID_RE.sub("", _EMOJI_SAID_RE.sub("", out)).lstrip()
 
 
 def stance(text: str) -> str:
