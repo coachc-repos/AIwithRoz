@@ -16519,7 +16519,7 @@ Thank you for watching!`;
             if (!el || !gl) return;
             const [a, b] = _xvSeekRange();
             if (!(b > a)) { el.innerHTML = ''; gl.innerHTML = ''; return; }
-            const pct = t => (Math.max(0, Math.min(1, (t - a) / (b - a))) * 100).toFixed(3) + '%';
+            const pct = t => _xvPct(t).toFixed(3) + '%';
             const bar = (t0, t1, color) => '<div style="position:absolute; top:0; height:3px; border-radius:2px; left:' + pct(t0) + '; width:calc(' + pct(t1) + ' - ' + pct(t0) + '); background:' + color + ';"></div>';
             const brs = (s.broll || {}).on === false ? {} : ((s.broll || {}).slides || {});
             const dot = m => '<div title="B-roll on ' + _xvEsc(m.id) + '" style="position:absolute; top:-2px; width:7px; height:7px; margin-left:-3.5px; border-radius:50%; background:#ef4444; box-shadow:0 0 0 1.5px #0f172a; left:' + pct((m.t0 + m.t1) / 2) + ';"></div>';
@@ -16534,6 +16534,32 @@ Thank you for watching!`;
                 return '<button type="button" title="Transition ' + _xvEsc(prev.id + ' → ' + m.id) + (m.fx ? ' (' + _xvEsc(m.fx) + ')' : '') + '" data-from="' + _xvEsc(prev.id) + '" data-to="' + _xvEsc(m.id) + '" onclick="xvGapOpen(this)" style="background:' + color + '; left:' + pct(m.t0) + ';"></button>';
             }).join('');
         }
+        // ✂️ The timeline shows the video as it plays: the stretches of scenes that are gone (deleted, or left out with
+        // their day) take no room on it (user, 2026-12-23: "even though we remove some posts that were old the
+        // timeline still shows them as hidden ... hidden slide graphics then regular slides then hidden again - that
+        // makes no sense"). A scene that is only hidden (🙈) keeps its place, hatched. _xvPct: where a moment of the
+        // video sits on the bar (0 to 100); _xvAtPct: the moment at a place on the bar.
+        function _xvGoneRanges() {
+            const [a, b] = _xvSeekRange(), rs = (_xv.state || {}).removed_ranges || [];
+            return rs.map(r => [Math.max(a, +r[0]), Math.min(b, +r[1])]).filter(r => r[1] > r[0]).sort((x, y) => x[0] - y[0]);
+        }
+        function _xvPct(t) {
+            const [a, b] = _xvSeekRange();
+            if (!(b > a)) return 0;
+            const rs = _xvGoneRanges();
+            let cut = 0, all = 0;
+            rs.forEach(r => { all += r[1] - r[0]; cut += Math.max(0, Math.min(t, r[1]) - r[0]); });
+            const span = Math.max(0.001, b - a - all);
+            return Math.max(0, Math.min(1, (Math.max(a, Math.min(b, t)) - a - cut) / span)) * 100;
+        }
+        function _xvAtPct(frac) {
+            const [a, b] = _xvSeekRange(), rs = _xvGoneRanges();
+            let all = 0;
+            rs.forEach(r => { all += r[1] - r[0]; });
+            let t = a + Math.max(0, Math.min(1, frac)) * Math.max(0, b - a - all);
+            for (const r of rs) { if (t >= r[0] - 1e-6) t += r[1] - r[0]; else break; }
+            return Math.min(b, t);
+        }
         function _xvSeekRange() {
             const s = _xv.state || {};
             const a = _xv.start || s.start || 0, b = _xv.end || _xv.dur || s.end || s.duration || 0;
@@ -16543,7 +16569,7 @@ Thank you for watching!`;
             _xvSeekInit();
             _xvSeekHidden();
             const [a, b] = _xvSeekRange();
-            const p = b > a ? (Math.max(0, Math.min(1, (_xv.t - a) / (b - a))) * 100).toFixed(3) + '%' : '0%';
+            const p = b > a ? _xvPct(_xv.t).toFixed(3) + '%' : '0%';
             const fill = document.getElementById('xvSeekFill'), head = document.getElementById('xvSeekHead');
             if (fill) fill.style.width = p;
             if (head) head.style.left = p;
@@ -16562,8 +16588,7 @@ Thank you for watching!`;
             const hov = document.getElementById('xvSeekHov');
             const tAt = ev => {
                 const r = bar.getBoundingClientRect();
-                const [a, b] = _xvSeekRange();
-                return a + Math.max(0, Math.min(1, (ev.clientX - r.left) / Math.max(1, r.width))) * Math.max(0, b - a);
+                return _xvAtPct((ev.clientX - r.left) / Math.max(1, r.width));
             };
             let drag = false, resume = false;
             bar.addEventListener('pointerdown', ev => {
@@ -16583,8 +16608,8 @@ Thank you for watching!`;
                     const [a, b] = _xvSeekRange();
                     const m = _xvSlideAt(t);
                     hov.style.display = 'block';
-                    hov.style.left = (b > a ? (t - a) / (b - a) * 100 : 0).toFixed(3) + '%';
-                    hov.textContent = _xvFmtD(t) + (m ? ' · ' + m.id : '');
+                    hov.style.left = (b > a ? _xvPct(t) : 0).toFixed(3) + '%';
+                    hov.textContent = _xvFmtD(t) + (m ? ' · ' + _xvNum(m.id) : '');
                 }
                 if (drag) xvScrubTo(t);
             });
@@ -19026,6 +19051,11 @@ Thank you for watching!`;
                 : '👁 ' + _xvEsc(id) + ' is back in the video.' + (n ? ' ' + n + ' still hidden.' : ''), hide ? '#fbbf24' : '#34d399');
             _elLog((hide ? '🙈 Explainer: hidden ' : '👁 Explainer: shown again ') + id);
         }
+        const XV_JOIN_MS = 350;
+        function _xvHiddenStart(t) {
+            const r = ((_xv.state || {}).hidden_ranges || []).find(x => t >= x[0] - 0.001 && t < x[1] - 0.02);
+            return r ? +r[0] : null;
+        }
         // The end of the hidden stretch the playhead is in, or null.
         function _xvHiddenEnd(t) {
             const r = ((_xv.state || {}).hidden_ranges || []).find(x => t >= x[0] - 0.001 && t < x[1] - 0.02);
@@ -19036,7 +19066,7 @@ Thank you for watching!`;
             const bar = document.getElementById('xvSeek');
             if (!bar) return;
             const [a, b] = _xvSeekRange(), rs = (_xv.state || {}).hidden_ranges || [];
-            const key = JSON.stringify([a, b, rs]);
+            const key = JSON.stringify([a, b, rs, (_xv.state || {}).removed_ranges || []]);
             if (bar.dataset.hid === key) return;
             bar.dataset.hid = key;
             bar.querySelectorAll('.hid').forEach(e => e.remove());
@@ -19044,8 +19074,10 @@ Thank you for watching!`;
             rs.forEach(r => {
                 const e = document.createElement('div');
                 e.className = 'hid';
-                e.style.left = (Math.max(0, (r[0] - a) / (b - a)) * 100).toFixed(3) + '%';
-                e.style.width = (Math.max(0, (Math.min(b, r[1]) - Math.max(a, r[0])) / (b - a)) * 100).toFixed(3) + '%';
+                const x0 = _xvPct(Math.max(a, r[0])), x1 = _xvPct(Math.min(b, r[1]));
+                if (x1 - x0 < 0.05) return;                 // (a scene that is gone takes no room: nothing to hatch)
+                e.style.left = x0.toFixed(3) + '%';
+                e.style.width = (x1 - x0).toFixed(3) + '%';
                 bar.appendChild(e);
             });
         }
@@ -19171,17 +19203,19 @@ Thank you for watching!`;
         // user picked "Renumber on the page"): a new slide takes the next number and every scene after it moves up by
         // one. On the page only: a scene's own id (in the log and in Claude's notes) does not change. The subscribe
         // slide has its own name and no number.
+        // Scene numbers on the page (user, 2026-12-22: new scenes take the next number; 2026-12-23, after days were
+        // left out: "We also need to re-number the other slides as it makes no sense to have s16 jump to s20"). The
+        // scenes that are in the video are numbered in the order they play: s01, s02, ... A scene that is gone
+        // (deleted, or left out with its day) has no number. On the page only: a scene's id does not change.
+        function _xvGone() { const s = _xv.state || {}; if (_xv.goneFor !== s.removed) { _xv.goneFor = s.removed; _xv.gone = new Set(s.removed || []); } return _xv.gone || new Set(); }
         function _xvNums() {
             const s = _xv.state || {}, list = s.slides || [];
-            if (_xv.numsFor === list) return _xv.nums;
-            const out = {};
-            let add = 0, last = 0;
-            list.forEach(m => {
-                const n = /^s(\d+)$/.exec(m.id || '');
-                if (n) { last = +n[1]; out[m.id] = 's' + String(last + add).padStart(n[1].length, '0'); }
-                else if (m.new_slide && m.role !== 'subscribe' && last) { add += 1; out[m.id] = 's' + String(last + add).padStart(2, '0'); }
-            });
-            _xv.numsFor = list; _xv.nums = out;
+            if (_xv.numsFor === list && _xv.numsGone === s.removed) return _xv.nums;
+            const out = {}, gone = _xvGone();
+            const scenes = list.filter(m => (/^s\d+$/.test(m.id || '') || (m.new_slide && m.role !== 'subscribe')) && !gone.has(m.id) && !m.deleted);
+            const pad = scenes.length > 99 ? 3 : 2;
+            scenes.forEach((m, i) => { out[m.id] = 's' + String(i + 1).padStart(pad, '0'); });
+            _xv.numsFor = list; _xv.numsGone = s.removed; _xv.nums = out;
             return out;
         }
         function _xvNum(id) { return _xvNums()[id] || id; }
@@ -19651,7 +19685,7 @@ Thank you for watching!`;
             if (curId !== _xv.curId) {
                 _xv.curId = curId;
                 const meta = ((_xv.state && _xv.state.slides) || []).find(m => m.id === curId);
-                document.getElementById('xvNow').innerHTML = meta ? '<strong style="color:#e2e8f0;">' + _xvEsc(meta.id) + '</strong> · ' + _xvEsc(meta.kind) + (meta.section ? ' · ' + _xvEsc(meta.section) : '') + ' · ' + _xvEsc(meta.idea || '') : '';
+                document.getElementById('xvNow').innerHTML = meta ? '<strong style="color:#e2e8f0;">' + _xvEsc(_xvSceneName(meta)) + '</strong> · ' + _xvEsc(meta.kind) + (meta.section ? ' · ' + _xvEsc(meta.section) : '') + ' · ' + _xvEsc(meta.idea || '') : '';
                 document.querySelectorAll('#xvSlideList .xv-slide').forEach(r => r.classList.toggle('cur', r.dataset.id === curId));
                 _xvScopeLabel();
                 // A click or a drag on the timeline selects the scene there (user, 2026-12-08). While the
@@ -19872,7 +19906,26 @@ Thank you for watching!`;
             _xv.wallStamp = now;
             _xv.t = Math.min(_xvWallEnd(), (_xv.t || 0) + dt);
             const skipTo = _xvHiddenEnd(_xv.t);         // 🙈 a hidden scene: on to the first moment after it
-            if (skipTo != null) { _xv.t = Math.min(_xvWallEnd(), skipTo + 0.001); _xv.sfxAt = null; }
+            if (skipTo != null) {
+                // A breath at the cut (user, 2026-12-23: "the jump is abrupt ... a very tiny pause to make it smoother"):
+                // the last picture before the cut holds XV_JOIN_MS with no sound, then the video goes on (the renders
+                // hold the same: explainer_video.JOIN_PAUSE).
+                const from = _xvHiddenStart(_xv.t);
+                if (from != null && from > (_xv.start || 0) + 0.2) {
+                    if (!_xv.joinUntil) _xv.joinUntil = now + XV_JOIN_MS;
+                    if (now < _xv.joinUntil) {
+                        const au = document.getElementById('xvAudio');
+                        if (au && !au.paused) au.pause();
+                        _xvBookSound(_xv.t, false); _xvTalkSound(_xv.t, false);
+                        _xv.t = Math.max(_xv.start || 0, from - 0.03);
+                        xvSeek(_xv.t);
+                        requestAnimationFrame(_xvTickWall);
+                        return;
+                    }
+                }
+                _xv.joinUntil = 0;
+                _xv.t = Math.min(_xvWallEnd(), skipTo + 0.001); _xv.sfxAt = null;
+            }
             const c = (_xv.state || {}).clock || {};
             const a = document.getElementById('xvAudio');
             const inGap = _xvGaps().some(g => _xv.t >= g.wall0 && _xv.t < g.wall1);

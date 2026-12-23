@@ -13781,6 +13781,11 @@ def _xv_state(p) -> dict:
         out["deleted"] = [{"id": m["id"], "t0": m.get("t0"), "idea": str(m.get("idea") or "")[:80]}
                           for m in out["slides"] if m.get("deleted")]
         out["hidden_ranges"] = [list(r) for r in _xv.hidden_ranges(comp, out["hidden"])]
+        # ✂️ the stretches of the scenes that are GONE (deleted, or left out with their day): the page's timeline
+        # leaves them out altogether; a scene that is only hidden stays on it, hatched
+        _gone = set(_xv.deleted_slides_of(d)) | (set(out["hidden"] or []) & set(((d.get("trim_days") or {}).get("hid") or []) if isinstance(d.get("trim_days"), dict) else []))
+        out["removed"] = sorted(_gone)
+        out["removed_ranges"] = [list(r) for r in _xv.hidden_ranges(comp, [i for i in (out["hidden"] or []) if i in _gone])]
         out["visible_seconds"] = _xv.visible_seconds(comp, out["hidden"]) if out["hidden"] else None
         # 📐 Arrange: each slide's spots (where the slide itself went on Auto too).
         out["arrange"] = comp.get("spots") or {}

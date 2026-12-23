@@ -319,3 +319,12 @@ for _id in ("xvHudLabel", "xvPunch", "xvPunchLines", "xvBrollOn", "xvAutoMediaOn
     assert 'style="display:none;' in _lab, _id
 assert "function _xvAlwaysOn(s)" in _t and "function _xvAutoMediaOn() { return true; }" in _t
 print("OK added scenes join the style mix; boxes are unstacked; six switches are always on")
+
+# ✂️ scenes that are gone take no room on the timeline and have no number; a breath at every cut (2026-12-23)
+_t = (ROOT / "templates/index.html").read_text(encoding="utf-8"); _g = (ROOT / "web_gui.py").read_text(encoding="utf-8")
+assert "function _xvPct(t)" in _t and "function _xvAtPct(frac)" in _t and "const pct = t => _xvPct(t).toFixed(3) + '%';" in _t
+assert "scenes.forEach((m, i) => { out[m.id] = 's' + String(i + 1).padStart(pad, '0'); });" in _t and "const XV_JOIN_MS = 350;" in _t
+assert 'out["removed_ranges"]' in _g and 'out["removed"] = sorted(_gone)' in _g
+_xs = (ROOT / "explainer_video.py").read_text(encoding="utf-8")
+assert "JOIN_PAUSE = 0.35" in _xs and "hold_secs = round((END_PAUSE if k in ends else JOIN_PAUSE) * FPS) / FPS" in _xs
+print("OK the timeline leaves out scenes that are gone, scenes are numbered as they play, a breath at every cut")

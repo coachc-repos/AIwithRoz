@@ -15094,6 +15094,7 @@ def _reencode_cmd(src: Path, dst: Path, crf: int) -> list:
 # scenes hidden, a video went from the middle of a thought straight into the end clip. The last picture
 # before the cut is held for END_CLIP_PAUSE seconds with no sound (the last word ends over it), then the end clip.
 END_PAUSE = 0.8
+JOIN_PAUSE = 0.35           # the breath at a cut where scenes were left out (the preview holds the same: XV_JOIN_MS)
 
 
 def end_pause_joins(compiled: dict, spans: list) -> list:
@@ -15165,8 +15166,12 @@ def render_spans(project: "Project", page: Path, spans: list, *, scale: float, c
         narration = project.dir / "narration.m4a"
         compiled = project.compile()
         tails = join_tails(compiled, spans, secs) if narration.is_file() else [None] * (len(parts) - 1)
-        for k in reversed(end_pause_joins(compiled, spans)):          # a breath before the end clip
-            hold_secs = round(END_PAUSE * FPS) / FPS
+        # A breath at every cut where scenes were left out (user, 2026-12-23, of the cut from s16 to s20 after days
+        # were left out: "the jump is abrupt - this needs to be smoother ... a very tiny pause"): the last picture
+        # before the cut holds JOIN_PAUSE with no sound. Before the end clip the longer END_PAUSE, as before.
+        ends = set(end_pause_joins(compiled, spans))
+        for k in reversed(range(len(parts) - 1)):
+            hold_secs = round((END_PAUSE if k in ends else JOIN_PAUSE) * FPS) / FPS
             parts.insert(k + 1, hold_part(parts[k], crf, hold_secs))
             secs.insert(k + 1, hold_secs)
             tails.insert(k + 1, None)                                 # (the last word, if any, ends over the hold)
