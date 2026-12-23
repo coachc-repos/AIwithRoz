@@ -14964,6 +14964,7 @@ def _xv_post_videos_start(p, auto: bool = False) -> "tuple[bool, str]":
             _xv_log(f"🎬 The videos of the posts added later were not looked for: {str(e)[:160]}")
         try:        # 🔊 a post's video that still sits muted beside a scene plays as its own scene, with its sound
             moved = _xpv.to_video_slides(proj, _xv_log)
+            _xv_trim_sync(proj)             # (a video scene of a post that a day trim left out is out too)
             if moved:
                 _xv_log(f"🔊 {len(moved)} post video(s) now play with their sound after the scene about them; the script waits")
         except Exception as e:  # noqa: BLE001 - they stay beside their scenes
@@ -15406,7 +15407,7 @@ def _xv_trim_public(p, state: dict) -> dict:
         if not wk:
             return {}
         import explainer_trimdays as _td
-        got = _td.plan(p.compile().get("slides") or [], wk, [], _xv.deleted_slides_of(p.data), _xv_trim_lines(p))
+        got = _td.plan(p.compile().get("slides") or [], wk, [], _xv_trim_gone(p), _xv_trim_lines(p))
         rec = p.data.get("trim_days") if isinstance(p.data.get("trim_days"), dict) else {}
         gone = set(_xv.deleted_slides_of(p.data)) | (set(_xv.hidden_slides_of(p.data)) & set(rec.get("hid") or []))
         ids = [i for i in rec.get("ids") or [] if i in gone]
@@ -15466,6 +15467,42 @@ def _xv_deal_added(proj, ids: list, notes: Optional[dict] = None, *, rewrite: bo
         return {}
 
 
+def _xv_trim_gone(p) -> list:
+    """The scenes that are out of the video for the day trim's reading: the deleted ones, and the added scenes a trim
+    hid (an added scene is hidden, not deleted)."""
+    rec = p.data.get("trim_days") if isinstance(p.data.get("trim_days"), dict) else {}
+    hid = set(_xv.hidden_slides_of(p.data)) & set(rec.get("hid") or [])
+    return list(dict.fromkeys(list(_xv.deleted_slides_of(p.data)) + sorted(hid)))
+
+
+def _xv_trim_sync(p) -> list:
+    """🔊 A post's video scene goes with its post: when the scene it plays after is out by a day trim, the video scene
+    is hidden too and "Put them back" shows it again. Returns the ids hidden now. No paid request."""
+    try:
+        wk = _xv_trim_week(p)
+        rec = p.data.get("trim_days") if isinstance(p.data.get("trim_days"), dict) else {}
+        if not wk or not rec.get("ids"):
+            return []
+        import explainer_trimdays as _td
+        gone = set(_xv_trim_gone(p))
+        rows = _td.analyse(p.compile().get("slides") or [], wk, list(gone))["rows"]
+        hide = [r["id"] for r in rows if r.get("clip_of") in gone and r["id"] not in set(_xv.hidden_slides_of(p.data))]
+        if not hide:
+            return []
+        _xv.set_slides_hidden(p, hide, True)
+        with p.lock:
+            rec = dict(p.data.get("trim_days") or {})
+            rec["ids"] = list(dict.fromkeys(list(rec.get("ids") or []) + hide))
+            rec["hid"] = list(dict.fromkeys(list(rec.get("hid") or []) + hide))
+            p.data["trim_days"] = rec
+        p.save()
+        _xv_log(f"✂️ {len(hide)} post video scene(s) are out with the days of their posts: {', '.join(hide)}")
+        return hide
+    except Exception as e:  # noqa: BLE001
+        logger.warning("Trim not synced with the video scenes: %s", e)
+        return []
+
+
 def _xv_trim_lines(p) -> dict:
     """{scene id: {"n0": the count its line had before any day was left out}} (kept apart from the trim's own
     record, so "Put them back" can set the lines right again)."""
@@ -15481,7 +15518,7 @@ def _xv_trim_fix_start(p) -> tuple:
     wk = _xv_trim_week(p)
     if not wk:
         return False, "This is not a weekly Elon AI update.", 0
-    fixes = _td.plan(p.compile().get("slides") or [], wk, [], _xv.deleted_slides_of(p.data), _xv_trim_lines(p)).get("fixes") or []
+    fixes = _td.plan(p.compile().get("slides") or [], wk, [], _xv_trim_gone(p), _xv_trim_lines(p)).get("fixes") or []
     if not fixes:
         return False, "", 0
     key = _eleven_key()
@@ -15568,6 +15605,8 @@ def explainer_trim_days(pid):
         _xv_log(f"✂️ Days put back: {len(ids)} scene(s) are in the video again")
         fixing = _xv_trim_fix_start(p) if data.get("fix") else (False, "", 0)       # 🔢 the chapter counts go back too
         return jsonify({"success": True, **_xv_state(p), "back": ids, "fixing": fixing[0], "fix_error": fixing[1]})
+    if action == "sync":         # 🔊 post video scenes whose post is out by a trim go out with it (no paid request)
+        return jsonify({"success": True, "hidden": _xv_trim_sync(p), **_xv_state(p)})
     if action == "fix":          # 🔢 read the chapter count lines again with the right number (paid; the user's own press)
         ok, why, n = _xv_trim_fix_start(p)
         if not ok:
@@ -15580,7 +15619,7 @@ def explainer_trim_days(pid):
     if not days:
         return jsonify({"success": False, "error": "Tick the days to leave out."}), 400
     import explainer_trimdays as _td
-    got = _td.plan(p.compile().get("slides") or [], wk, days, _xv.deleted_slides_of(p.data), _xv_trim_lines(p))
+    got = _td.plan(p.compile().get("slides") or [], wk, days, _xv_trim_gone(p), _xv_trim_lines(p))
     if action == "plan":
         return jsonify({"success": True, "plan": got})
     if action != "apply":
@@ -15813,6 +15852,7 @@ def explainer_late_posts(pid):
             vids = _xpv_l.pull(proj, cancel=cancel, status=status, log=_xv_log, from_pos=new_from)
             if vids.get("added"):
                 _xv_log(f"🎬 {len(vids['added'])} video(s) from the new posts, on their scenes")
+                _xv_trim_sync(proj)
         except Exception as e:  # noqa: BLE001 - the scenes play without the clip
             _xv_log(f"➕ The new posts' videos were not looked for: {str(e)[:160]}")
         if made:        # a breath after the last new scene, before the scene that follows (often the close)
