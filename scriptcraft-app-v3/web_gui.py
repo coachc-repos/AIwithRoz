@@ -13466,7 +13466,9 @@ def _xv_mix_state(p) -> dict:
         comp = p.compile() if p.data.get("current") else None
         if comp and comp.get("edit_tiles"):
             import explainer_edit as _edit
-            out["footage"] = {**_edit.state(p, comp, lambda rel: _xv_file_url(p, rel)), "running": _xv.job_running(p.id, "broll")}
+            out["footage"] = {**_edit.state(p, comp, lambda rel: _xv_file_url(p, rel)), # (the b-roll lane also films slide backgrounds: the footage row spins only for its own job; user,
+                              # 2026-12-23, of the wheel turning while b-roll was filmed: "what is this spinning wheel for??")
+                              "running": _xv.job_running(p.id, "broll") and str(_xv.job_status(p.id, "broll").get("label") or "").startswith("Footage")}
     except Exception as e:  # noqa: BLE001 - the page shows no footage row
         logger.warning(f"Footage cut-outs left out of the state: {e}")
     return out
