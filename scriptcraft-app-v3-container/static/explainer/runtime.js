@@ -1797,18 +1797,56 @@
         var a = k, b = k;                                    // the run of scenes about this same post
         while (a > 0 && same(PTAGS[a - 1]) && PTAGS[a].t0 - PTAGS[a - 1].t1 < 0.25) a--;
         while (b + 1 < PTAGS.length && same(PTAGS[b + 1]) && PTAGS[b + 1].t0 - PTAGS[b].t1 < 0.25) b++;
-        var key = p.handle + '|' + p.text + '|' + p.side;
+        var key = p.handle + '|' + p.text + '|' + p.side + '|' + p.id;
         if (key !== ptagKey) {
             ptagKey = key;
-            ptagEl.className = p.side === 'left' ? 'left' : '';
+            ptagEl.className = '';
             ptagEl.firstChild.textContent = (p.who || (p.handle ? '@' + p.handle : 'Post')) + (p.who && p.handle ? ' · @' + p.handle : '');
             ptagEl.lastChild.textContent = '\u201c' + p.text + '\u201d';
             ptagEl.style.visibility = 'visible';
+            // In a corner of the frame that is free on this scene (user, 2026-12-23, of the tag lying on a footage
+            // picture, then of an icon lying on the tag: "make sure the glyph is above any graphic"): the first of
+            // top right, top left, bottom right, bottom left that no box, picture or clip of the scene is in.
+            var spot = ptagSpot(p, ptagEl.offsetWidth || 420, ptagEl.offsetHeight || 84);
+            ptagEl.style.right = 'auto'; ptagEl.style.left = spot[0] + 'px'; ptagEl.style.top = spot[1] + 'px';
         }
         var o = Math.min(clamp((t - PTAGS[a].t0 - 0.25) / 0.35, 0, 1), clamp((PTAGS[b].t1 - 0.05 - t) / 0.3, 0, 1));
         o = o * o * (3 - 2 * o);
         ptagEl.style.opacity = o.toFixed(3);
         ptagEl.style.transform = o >= 1 ? '' : 'translateY(' + ((1 - o) * -10).toFixed(1) + 'px)';
+    }
+    function ptagSpot(p, w, h) {
+        var MX = 56, corners = [[1920 - MX - w, 88], [MX, 96], [1920 - MX - w, 1080 - 76 - h], [MX, 1080 - 76 - h]];
+        if (p.side === 'left') corners = [corners[1], corners[0], corners[3], corners[2]];
+        var boxes = [], sec = document.getElementById(p.id);
+        if (sec && !SCENE3D[p.id]) {
+            var was = sec.classList.contains('on'), vis = sec.style.visibility;
+            if (!was) { sec.style.visibility = 'hidden'; sec.classList.add('on'); }
+            // (every box, picture and line of words of the scene, wherever it is nested, where the slide's own layout
+            // puts it: offsets, not the picture on screen, so a scene that is still sliding in measures the same)
+            var parts = sec.querySelectorAll('.cut, .card, .g-plate, .chip, .badge, .kicker, .h1, .h2, .h3, .huge, .stat, .lead, .body, .small, blockquote, figcaption, img, video, .skeleton, .photo-spot, .post-pane, li, p, td');
+            for (var i = 0; i < parts.length; i++) {
+                var el2 = parts[i], bx2 = 0, by2 = 0, bw2 = el2.offsetWidth, bh2 = el2.offsetHeight, up = el2, ok = true;
+                if (!(bw2 >= 24 && bh2 >= 16) || (bw2 > 1700 && bh2 > 900)) continue;
+                while (up && up !== sec) { bx2 += up.offsetLeft; by2 += up.offsetTop; up = up.offsetParent; if (up && !sec.contains(up) && up !== sec) { ok = false; break; } }
+                if (ok) boxes.push([bx2, by2, bw2, bh2]);
+            }
+            if (!was) { sec.classList.remove('on'); sec.style.visibility = vis; }
+        }
+        (CFG.clips || []).forEach(function (c) { if (c && c.slide === p.id && c.pane) boxes.push([c.pane[0] - 20, c.pane[1] - 20, c.pane[2] + 40, c.pane[3] + 40]); });
+        var best = corners[0], least = 1e12;
+        window.__ptagDbg = { id: p.id, boxes: boxes.length, w: w, h: h, side: p.side, is3d: !!SCENE3D[p.id], sec: !!sec };
+        for (var q = 0; q < corners.length; q++) {
+            var x = corners[q][0], y = corners[q][1], hit = 0;
+            for (var b = 0; b < boxes.length; b++) {
+                var ox = Math.min(x + w + 12, boxes[b][0] + boxes[b][2]) - Math.max(x - 12, boxes[b][0]);
+                var oy = Math.min(y + h + 12, boxes[b][1] + boxes[b][3]) - Math.max(y - 12, boxes[b][1]);
+                if (ox > 0 && oy > 0) hit += ox * oy;
+            }
+            if (hit <= 0) return corners[q];
+            if (hit < least) { least = hit; best = corners[q]; }
+        }
+        return best;
     }
     window.__postTag = function () { return ptagEl ? { text: ptagEl.lastChild.textContent, who: ptagEl.firstChild.textContent, a: +ptagEl.style.opacity || 0, side: ptagEl.className } : null; };
     function placePunch(t) {

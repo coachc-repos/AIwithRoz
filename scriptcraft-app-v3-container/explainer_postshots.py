@@ -667,7 +667,9 @@ def post_tags(project, compiled: dict) -> list:
                     continue                    # (a scene that shows a post itself needs no tag)
                 side = "left" if str(m.get("host") or "") in ("right", "full", "pip", "right-half", "right-panel") else "right"
                 out.append({"id": r["id"], "t0": round(float(m["t0"]), 3), "t1": round(float(m["t1"]), 3),
-                            "who": str(rec.get("name") or "")[:40], "handle": str(rec.get("handle") or "")[:20],
+                            # (the account's name without its flags and symbols, short: the line never runs past the tag)
+                            "who": " ".join(re.sub(r"[^\w .,&'’-]", " ", str(rec.get("name") or "")).split())[:26].strip(),
+                            "handle": str(rec.get("handle") or "")[:20],
                             "text": snippet[:90], "side": side})
         return sorted(out, key=lambda x: x["t0"])
     except Exception as e:  # noqa: BLE001 - the video plays without the tags
