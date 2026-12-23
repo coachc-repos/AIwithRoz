@@ -572,6 +572,19 @@ body.glass:not(.look-model-world) #s3d-cap { border-left: 6px solid var(--gold);
     box-shadow: 6px 8px 0 rgba(0, 0, 0, 0.18), 0 18px 44px rgba(0, 0, 0, 0.34), 0 4px 10px rgba(0, 0, 0, 0.2); }
 #s3d-read .rw, #xv-read .rw { font-size: 21px; font-weight: 750; letter-spacing: 0.14em; text-transform: uppercase; color: var(--gold); margin-bottom: 12px; }
 #s3d-read .rw:empty, #xv-read .rw:empty { display: none; }
+/* 🏷️ The post a commentary scene is about, small in a top corner of the frame (runtime.js placePostTag; user,
+   2026-12-23: "a graphic in the corner of the commentary so the viewer knows which post it is commenting about").
+   One deep ink card in every look, as the quote card: the X logo, who posted, the post's first words. */
+#xv-ptag { position: absolute; top: 88px; right: 56px; max-width: 520px; box-sizing: border-box; padding: 12px 20px 13px 64px; opacity: 0;
+    pointer-events: none; z-index: 33; background: rgba(8, 12, 26, 0.88); border: 1.5px solid rgba(255, 255, 255, 0.22); border-radius: 14px;
+    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.34); will-change: opacity, transform; }
+#xv-ptag.left { right: auto; left: 56px; top: 96px; }
+#xv-ptag::before { content: ""; position: absolute; left: 20px; top: 50%; width: 28px; height: 28px; margin-top: -14px; background: #ffffff;
+    -webkit-mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z'/></svg>") center / contain no-repeat;
+    mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z'/></svg>") center / contain no-repeat; }
+#xv-ptag .pw { font-family: Inter, sans-serif; font-size: 19px; font-weight: 750; letter-spacing: 0.1em; text-transform: uppercase; color: var(--gold); white-space: nowrap; }
+#xv-ptag .pt { font-family: Inter, sans-serif; font-size: 23px; font-weight: 550; line-height: 1.25; color: #ffffff; margin-top: 3px;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 /* A quote from a post on X: the X logo in the card's top right corner (user, 2026-12-23). */
 #s3d-read .rd.x, #xv-read .rd.x { padding-right: 108px; }
 #s3d-read .rd.x::after, #xv-read .rd.x::after { content: ""; position: absolute; right: 32px; top: 28px; width: 44px; height: 44px;

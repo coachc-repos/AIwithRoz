@@ -169,4 +169,10 @@ try:
 finally:
     _ps1.shots, _ps1.uri, _ps1._size, _ps1.card_bottom, _ps1.avatar = _orig1
 
+# 🏷️ the post a commentary scene is about, in its corner (the creator, 2026-12-23)
+_src_v = (ROOT / "explainer_video.py").read_text(encoding="utf-8"); _rt_v = (ROOT / "static/explainer/runtime.js").read_text(encoding="utf-8")
+assert "def post_tags(project, compiled: dict) -> list:" in (ROOT / "explainer_postshots.py").read_text(encoding="utf-8")
+assert '"post_tags": post_tags or [],' in _src_v and "function placePostTag(t)" in _rt_v and "CFG.post_tags" in _rt_v
+assert "#xv-ptag {" in (ROOT / "explainer_styles.py").read_text(encoding="utf-8")
+
 print("PASS  the real post wherever a post is shown (screenshots of the linked and answered posts on slide cards and 3D pages), the X logo, people groups, Tesla screens, chalk, frameless 3D captions, glass graphics, Last week")

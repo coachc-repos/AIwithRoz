@@ -426,3 +426,5 @@ assert "part 3 of 4" in ew.part_note(2, _ps) and "his exact reply text" in ew.pa
 assert "who posted and when" in ew.part_note(0, _ps) and "quoted words" in ew.part_note(1, _ps) and ew.part_note(0, ["one"]) == ""
 assert "_elon_weekly.split_passage(whole)" in _wg and "def _xv_talk_parts(" in _wg and "feedback=notes.get(iid) or \"\"" in _wg
 print("OK weekly: a post added later is told in several scenes from one reading")
+assert "ONE POST AT A TIME, IN THIS ORDER" in ew.WEEKLY_RULES and "never leave commentary that belongs to no post" in ew.WEEKLY_RULES
+print("OK weekly: one post at a time: the post, its quoted line, the commentary on it, then the next post")

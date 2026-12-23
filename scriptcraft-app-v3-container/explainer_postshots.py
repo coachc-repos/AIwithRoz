@@ -585,3 +585,71 @@ def dress_scenes(scenes: list, project, said: dict) -> list:
             spot.update(t0=1e9, t1=1e9, place="")
         out.append(walk(sc, str((said or {}).get((sc or {}).get("id")) or "")))
     return out
+
+
+# 🏷️ The post a commentary scene is about, in its corner (the creator, 2026-12-23: "WE NEED TO MAKE SURE WE LINK THE POST
+# TO THE COMMENTARY OR THE VIEWER WILL GET LOST. We need a graphic in the corner of the commentary so the viewer knows
+# which post it is commenting about ... it should be show the post, quote highlight, then commentary scene with a
+# graphic in the scene of the associated post, then new post, and so on ... FOR EVERY ONE OF THESE WEEKLY REPORTS").
+# A weekly episode tells post after post: the scene that shows the post and reads its line, then the scenes that say
+# what it means. Each of those commentary scenes carries a small tag in a corner of the frame: the X logo, who posted,
+# and the post's first words. The app adds it (no rebuild): which scenes belong to which post is read the way Leave
+# out days reads it (explainer_trimdays.analyse), the post from the words of the post's own scene.
+TAG_WORDS = 9
+
+
+def post_tags(project, compiled: dict) -> list:
+    """[{"id": scene, "t0", "t1", "who", "handle", "text", "side": "right" | "left"}] for the commentary scenes of a
+    weekly episode: the scenes after a post's own scene, up to the next post. [] for any other video."""
+    try:
+        from linedrive_azure.agents import elon_weekly as _ew
+        import explainer_trimdays as _td
+        script = project.read("script.txt") or ""
+        week = _ew.script_week(script)
+        if not week:
+            return []
+        store = shots(project)
+        if not store:
+            return []
+        slides = (compiled or {}).get("slides") or []
+        said = (compiled or {}).get("said") or {}
+        html = (compiled or {}).get("html") or ""
+        rows = _td.analyse(slides, week)["rows"]
+        meta = {str(m.get("id")): m for m in slides}
+        by_head: dict = {}
+        for r in rows:
+            if r.get("kind") == "post" and r.get("head") and not r.get("clip_of"):
+                by_head.setdefault(r["head"], []).append(r)
+        out = []
+        for head, unit in by_head.items():
+            if len(unit) < 2:
+                continue
+            # The post of this unit: the one its own scene shows, else the one the unit's words are about.
+            sec = re.search(r'<section\b[^>]*\bid="%s"[^>]*>(.*?)</section>' % re.escape(head), html, re.S)
+            shown = _POST_ID_RE.search(sec.group(1)) if sec else None
+            pid = shown.group(1) if shown and shown.group(1) in store else None
+            if not pid:
+                told = " ".join(str(said.get(r["id"]) or r.get("spoken") or "") for r in unit[:3])
+                pid = pick(store, told, "")
+            rec = store.get(pid or "") or {}
+            text = _PIC_LINK_RE.sub("", " ".join(str(rec.get("text") or "").split())).strip()
+            if not rec or not text:
+                continue
+            words = text.strip("\"“”'‘’ ").split()
+            snippet = (" ".join(words[:TAG_WORDS])).strip("\"“”") + ("…" if len(words) > TAG_WORDS else "")
+            for r in unit:
+                m = meta.get(r["id"]) or {}
+                if r["id"] == head or m.get("kind") in ("video", "intro", "end") or not m:
+                    continue
+                own = re.search(r'<section\b[^>]*\bid="%s"[^>]*>(.*?)</section>' % re.escape(r["id"]), html, re.S)
+                if own and (_POST_ID_RE.search(own.group(1)) or "xpost" in own.group(1) or "post-pane" in own.group(1)):
+                    continue                    # (a scene that shows a post itself needs no tag)
+                side = "left" if str(m.get("host") or "") in ("right", "full", "pip", "right-half", "right-panel") else "right"
+                out.append({"id": r["id"], "t0": round(float(m["t0"]), 3), "t1": round(float(m["t1"]), 3),
+                            "who": str(rec.get("name") or "")[:40], "handle": str(rec.get("handle") or "")[:20],
+                            "text": snippet[:90], "side": side})
+        return sorted(out, key=lambda x: x["t0"])
+    except Exception as e:  # noqa: BLE001 - the video plays without the tags
+        import sys
+        print(f"Post tags left out: {e}", file=sys.stderr)
+        return []

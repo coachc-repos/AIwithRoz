@@ -1765,9 +1765,47 @@
     window.__slideReads = function () {
         return (FREADS || []).map(function (R) { return { scene: R.id, who: R.r.who || '', a: Math.round((R.a || 0) * 1000) / 1000, lit: R.lit, n: R.spans.length, t0: R.t0, t1: R.t1 }; });
     };
+    // ---- 🏷️ The post a commentary scene is about, in a top corner (CFG.post_tags, explainer_postshots.post_tags; user,
+    // 2026-12-23: "WE NEED TO MAKE SURE WE LINK THE POST TO THE COMMENTARY OR THE VIEWER WILL GET LOST"). One small
+    // card: who posted and the post's first words. It comes up as the scene starts, stays while scenes about the
+    // same post follow each other, and goes as the last one ends. A function of the time alone.
+    var PTAGS = null, ptagEl = null, ptagKey = '';
+    function placePostTag(t) {
+        if (PTAGS === null) {
+            PTAGS = (CFG.post_tags || []).slice().sort(function (a, b) { return a.t0 - b.t0; });
+            if (PTAGS.length && stage) {
+                ptagEl = document.createElement('div');
+                ptagEl.id = 'xv-ptag';
+                ptagEl.innerHTML = '<div class="pw"></div><div class="pt"></div>';
+                stage.appendChild(ptagEl);
+            }
+        }
+        if (!ptagEl) return;
+        var k = -1;
+        for (var i = 0; i < PTAGS.length; i++) { if (t >= PTAGS[i].t0 && t < PTAGS[i].t1) { k = i; break; } }
+        if (k < 0) { if (ptagKey !== '') { ptagEl.style.opacity = '0'; ptagEl.style.visibility = 'hidden'; ptagKey = ''; } return; }
+        var p = PTAGS[k], same = function (q) { return q && q.handle === p.handle && q.text === p.text && q.side === p.side; };
+        var a = k, b = k;                                    // the run of scenes about this same post
+        while (a > 0 && same(PTAGS[a - 1]) && PTAGS[a].t0 - PTAGS[a - 1].t1 < 0.25) a--;
+        while (b + 1 < PTAGS.length && same(PTAGS[b + 1]) && PTAGS[b + 1].t0 - PTAGS[b].t1 < 0.25) b++;
+        var key = p.handle + '|' + p.text + '|' + p.side;
+        if (key !== ptagKey) {
+            ptagKey = key;
+            ptagEl.className = p.side === 'left' ? 'left' : '';
+            ptagEl.firstChild.textContent = (p.who || (p.handle ? '@' + p.handle : 'Post')) + (p.who && p.handle ? ' · @' + p.handle : '');
+            ptagEl.lastChild.textContent = '\u201c' + p.text + '\u201d';
+            ptagEl.style.visibility = 'visible';
+        }
+        var o = Math.min(clamp((t - PTAGS[a].t0 - 0.25) / 0.35, 0, 1), clamp((PTAGS[b].t1 - 0.05 - t) / 0.3, 0, 1));
+        o = o * o * (3 - 2 * o);
+        ptagEl.style.opacity = o.toFixed(3);
+        ptagEl.style.transform = o >= 1 ? '' : 'translateY(' + ((1 - o) * -10).toFixed(1) + 'px)';
+    }
+    window.__postTag = function () { return ptagEl ? { text: ptagEl.lastChild.textContent, who: ptagEl.firstChild.textContent, a: +ptagEl.style.opacity || 0, side: ptagEl.className } : null; };
     function placePunch(t) {
         placeHostSay(t);
         placeSlideReads(t);
+        placePostTag(t);
         if (!punchEl) return;
         var k = -1;
         for (var i = 0; i < PUNCH.length; i++) { if (t >= PUNCH[i].t0 - 0.3 && t < PUNCH[i].t1 + 0.35) { k = i; break; } }

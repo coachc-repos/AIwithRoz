@@ -11471,7 +11471,7 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
               no_clip=None, sims: Optional[dict] = None, cutouts: Optional[dict] = None,
               punch: Optional[list] = None, toon_src: Optional[Callable] = None,
               toon_clips: Optional[dict] = None, toon_under: bool = False,
-              slide_reads: Optional[list] = None) -> str:
+              slide_reads: Optional[list] = None, post_tags: Optional[list] = None) -> str:
     """A self-contained page: design CSS, the compiled slides, the runtime.
     The runtime exposes __seek(t), __check() and __ready for the renderer;
     in preview mode it answers postMessage seeks from the dialog. With a
@@ -11704,6 +11704,8 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
                       "punch_limits": __import__("explainer_punchline").limits(compiled),
                       # 💬 quotes read out on flat scenes added later: [{id, t0, t1, reads}] (explainer_scenes3d.flat_reads)
                       "slide_reads": slide_reads or [],
+                      # 🏷️ the post a commentary scene is about, in its corner (explainer_postshots.post_tags)
+                      "post_tags": post_tags or [],
                       "grain": compiled.get("grain") or [],
                       # 🖍️ drawn cartoon: {shot key: where its drawing loads from} (explainer_toondraw.payload)
                       "toon_imgs": toon_imgs, "toon_clips": toon_clips or {}, "toon_under": bool(toon_under and toon_clips),
@@ -16073,6 +16075,7 @@ def write_page(project: Project, compiled: dict, mode: str, name: str) -> Path:
                               demos=demo_payloads(compiled, load_youtube(project.data)["clips"], mode),
                               capture=_page_capture(project), no_clip=no_clip_slides(project),
                               scenes3d=s3d_list, slide_reads=reads_flat,
+                              post_tags=__import__("explainer_postshots").post_tags(project, compiled),
                               props3d=props3d_for(project, look),
                               free=free_parts(project, compiled),
                               sims=sim_parts(project, compiled),

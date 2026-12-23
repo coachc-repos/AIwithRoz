@@ -19192,7 +19192,8 @@ Thank you for watching!`;
         // the timeline it selected the scene or when I select the scene it goes to that spot in the timeline in the
         // viewer"). _xv.sel is the selected scene; _xv.selected stays the ticked ones (Revise, Hide, Show).
         // The scenes that are in the strip and the list: all but the deleted ones.
-        function _xvLiveSlides() { return ((_xv.state && _xv.state.slides) || []).filter(m => !m.deleted); }
+        // (a scene that is gone, deleted or left out with its day, is out of the strip and the list: no unnumbered hidden box)
+        function _xvLiveSlides() { const gone = _xvGone(); return ((_xv.state && _xv.state.slides) || []).filter(m => !m.deleted && !gone.has(m.id)); }
         function _xvSceneSel(list) {
             list = list || _xvLiveSlides();
             const cur = _xvSlideAt(_xv.t);
