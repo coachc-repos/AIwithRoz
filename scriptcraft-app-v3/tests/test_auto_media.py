@@ -341,3 +341,12 @@ _rt = (ROOT / "static/explainer/runtime.js").read_text(encoding="utf-8"); _t = (
 assert "function toonWarm(secs, t)" in _rt and "parent.postMessage({ xv: 'buffer', on: on }, '*')" in _rt and "toonBuffer(waitFor);" in _rt
 assert "if (d.xv === 'buffer') { _xv.bufferAt = d.on ? performance.now() : 0; return; }" in _t and "XV_BUFFER_MS = 5000" in _t
 print("OK the preview waits for a cartoon clip that is still loading")
+
+# 🚫 no slide tells the viewer about the search (2026-12-23)
+import explainer_video as _xvs
+_h = '<section id="s1"><div class="chip">Kept</div>\n  <img data-ico="question" style="left:1px">\n  <div class="chip muted">What it answered: not in our search</div></section>'
+_o = _xvs.no_search_talk(_h)
+assert "not in our search" not in _o and 'data-ico="question"' not in _o and "Kept" in _o
+assert _xvs.no_search_talk('<div class="body">Researchers search for a cure. It could not be simpler.</div>') == '<div class="body">Researchers search for a cure. It could not be simpler.</div>'
+assert 'out["html"] = no_search_talk(out["html"])' in (ROOT / "explainer_video.py").read_text(encoding="utf-8")
+print("OK search talk is taken off every slide")

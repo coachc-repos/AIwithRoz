@@ -12997,7 +12997,7 @@ class Project:
                           inserts_of(self.data), spot_key, subscribe_out(self),
                           self.data.get("credibility") or {}, chan_books, glass_on(self.data), surface_key(self.data),
                           sorted(slide_surfaces_of(self.data).items()), hud_label_on(self.data),
-                          __import__("explainer_broll").cache_key(self.data), __import__("explainer_postshots").stamp(self), "no-chapter-labels-2", "sub-live-1", "product-logos-1", "post-tall-1", "added-said-1", "chalk-ico-1", "post-beside-2", "no-brown-1", "post-media-1", "read-card-1", "scene-box-1", "toon-sides-1", "toon-talk-1", "edit-board-1", "toon-insert-1", "tweet-inset-1", _fxsound.on(self.data)],
+                          __import__("explainer_broll").cache_key(self.data), __import__("explainer_postshots").stamp(self), "no-chapter-labels-2", "sub-live-1", "product-logos-1", "post-tall-1", "added-said-1", "chalk-ico-1", "no-search-talk-1", "post-beside-2", "no-brown-1", "post-media-1", "read-card-1", "scene-box-1", "toon-sides-1", "toon-talk-1", "edit-board-1", "toon-insert-1", "tweet-inset-1", _fxsound.on(self.data)],
                          sort_keys=True, default=str)
         with self.lock:
             if self._compiled and self._compiled[0] == key:
@@ -13121,6 +13121,14 @@ class Project:
                 if _m.get("new_slide") and str(_m.get("spoken") or "").strip() and not said_all.get(_m["id"]):
                     said_all[str(_m["id"])] = str(_m["spoken"])
             out["said"] = said_all
+            # 🚫 No slide tells the viewer about the search (user, 2026-12-21, then 2026-12-23 of a card "What it
+            # answered: not in our search": "I don't want the viewer to see if I can find a post or not"). A scene
+            # written before the writers' rule keeps such a card: the app takes it off, with the question mark that
+            # stood beside it. The words are never rewritten: the card is gone.
+            try:
+                out["html"] = no_search_talk(out["html"])
+            except Exception as _e:  # noqa: BLE001
+                print(f"Search talk not taken off the slides: {_e}", file=sys.stderr)
             # ✏️ On a board surface (slate, dark lab) every icon on a slide is the same white chalk drawing
             # (explainer_icons2d chalk; user, 2026-12-23: "they need to be white chalk drawn ... we need consistency").
             try:
@@ -16053,6 +16061,25 @@ def _toon_clips(project: "Project", compiled: dict, url=None) -> dict:
     except Exception as e:  # noqa: BLE001 - the stills show
         print(f"Animated cartoon shots left out of the page: {e}", file=sys.stderr)
         return {}
+
+
+_SEARCH_TALK = (r"not (?:found )?in (?:our|the|this) search|(?:our|the) search (?:did not|didn['’]t|could not|couldn['’]t)[^<]{0,60}|"
+                r"(?:post|reply|page|it)[^<]{0,24}(?:did not|didn['’]t) load|could not be (?:read|found|loaded)|"
+                r"not found on x|search (?:came up|returned) (?:empty|nothing)|unavailable in (?:our|the) search")
+_SEARCH_TALK_EL = re.compile(r"<(div|span|p|li|figcaption|td)\b[^>]*>[^<]*?(?:" + _SEARCH_TALK + r")[^<]*</\1>", re.I)
+_SEARCH_TALK_ICO = re.compile(r'<img\b[^>]*\bdata-ico="question"[^>]*>\s*$', re.I)
+
+
+def no_search_talk(html: str) -> str:
+    """The page without any card or line that says a post was not found, did not load or could not be read, and
+    without the question mark icon that stood right before it."""
+    out, pos = [], 0
+    for m in _SEARCH_TALK_EL.finditer(html or ""):
+        before = (html[pos:m.start()])
+        out.append(_SEARCH_TALK_ICO.sub("", before))
+        pos = m.end()
+    out.append((html or "")[pos:])
+    return "".join(out)
 
 
 def page_extras(project: "Project", compiled: dict, scenes3d: Optional[list]) -> dict:
