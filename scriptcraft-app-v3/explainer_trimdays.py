@@ -160,6 +160,15 @@ def analyse(slides: list, week: tuple, deleted=()) -> dict:
                          "day": day.isoformat() if day else "", "kind": "post" if day else "",
                          **({"all": [day], "head": added_head or str(m["id"])} if day else {})})
             continue
+        if m.get("insert") and m.get("kind") == "video" and str(m.get("id") or "").startswith("vi_") and rows and not rows[-1]["hook"]:
+            # 🔊 A post's video plays as a scene of its own right after the scene that tells the post: it goes, and
+            # comes back, with that post (its day is read off the scene before it, below). The post's telling may
+            # go on after it (what Elon did, what it is about), so the added post is not closed here.
+            rows.append({"id": str(m["id"]), "section": rows[-1]["section"], "hook": False, "dates": [], "spoken": "",
+                         "seconds": round(float(m["t1"]) - float(m["t0"]), 2), "added": True, "clip_of": rows[-1]["id"],
+                         "deleted": bool(m.get("deleted")) or bool(m.get("hidden")) or str(m["id"]) in set(deleted or ()),
+                         "day": "", "kind": ""})
+            continue
         added_day, added_head = None, ""
         if m.get("insert") or m.get("new_slide") or m.get("kind") in ("intro", "end", "video", "credibility"):
             continue
@@ -227,6 +236,11 @@ def analyse(slides: list, week: tuple, deleted=()) -> dict:
         if cur is not None:
             r["day"] = cur.isoformat()
             r["kind"] = "post"
+    by_id = {r["id"]: r for r in rows}
+    for r in rows:                              # 🔊 a post's video scene: the day and the post of the scene before it
+        src = by_id.get(r.get("clip_of") or "")
+        if src and src.get("day"):
+            r.update(day=src["day"], kind="post", head=src.get("head") or src["id"])
     days = sorted({d.isoformat() for r in rows for d in r.get("all") or []})
     return {"rows": rows, "days": days}
 

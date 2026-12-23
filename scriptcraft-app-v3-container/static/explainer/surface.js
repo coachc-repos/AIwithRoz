@@ -435,6 +435,28 @@
             + '<feComposite in="d" in2="holes" operator="in"/></filter></svg>';
         document.body.appendChild(inkHolder.firstChild);
     }
+    // Which drawings are marks: a small svg inside a card of a slide on a board surface (slate, dark lab, chalk). A
+    // chart or a diagram is larger and keeps its own lines and colours (user's slide, 2026-12-23: a two-line chart
+    // came out as one white streak when every drawing in a card was chalked).
+    (function () {
+        var BOARDS = { slate: 1, lab: 1, chalk: 1 }, MARK_MAX = 170;
+        var secs = document.querySelectorAll('section.slide');
+        for (var i = 0; i < secs.length; i++) {
+            var sec = secs[i], nm = sec.getAttribute('data-surface') || (OVERRIDES && OVERRIDES[sec.id]) || NAME || 'navy';
+            if (!BOARDS[nm]) continue;
+            var svgs = sec.querySelectorAll('svg');
+            for (var k = 0; k < svgs.length; k++) {
+                var g = svgs[k];
+                if (g.parentNode === sec || g.classList.contains('chalk-ink') || g.classList.contains('fill') || g.classList.contains('sc-toon') || g.hasAttribute('data-toon') || g.closest('.pin-ink')) continue;
+                var w = parseFloat(g.getAttribute('width') || g.style.width || 0), h = parseFloat(g.getAttribute('height') || g.style.height || 0);
+                // Only a plain symbol: a tick or a cross in a disc is one to three shapes. A little figure the slide
+                // draws (a bot with eyes and a shadow) is a picture with its own colours and stays as drawn (user,
+                // 2026-12-23, of three bots turned to chalk: "keep the bots color - go back to original bots graphic").
+                var shapes = g.querySelectorAll('circle, rect, path, line, polyline, polygon, ellipse').length;
+                if (w > 0 && h > 0 && w <= MARK_MAX && h <= MARK_MAX && shapes >= 1 && shapes <= 3) g.classList.add('chalk-mark');
+            }
+        }
+    })();
     var chalkOn = NAME === 'chalk';
     if (!chalkOn) { for (var _c in OVERRIDES) if (OVERRIDES[_c] === 'chalk') { chalkOn = true; break; } }
     if (NAME === 'chalk' || chalkOn) {

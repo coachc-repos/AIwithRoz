@@ -300,7 +300,7 @@ assert _ic.uri("cross", "#f26d6d", chalk=True) == _ic.uri("cross", "", chalk=Tru
 assert _ic.svg("phone", "") and "url(#gl)" in _ic.svg("phone", "")            # (the glass icon is as it was)
 assert 'id="chalk-mark"' in (ROOT / "static/explainer/surface.js").read_text(encoding="utf-8")
 _css = (ROOT / "static/explainer/design.css").read_text(encoding="utf-8")
-assert "filter: url(#chalk-mark)" in _css and "img.sc-ico.chalk-ico" in _css and "html.surf-slate .h1, html.surf-slate .h2, html.surf-slate .h3 { padding-top: 0.17em; }" in _css
+assert "svg.chalk-mark { filter: url(#chalk-mark)" in _css and "MARK_MAX = 170" in (ROOT / "static/explainer/surface.js").read_text(encoding="utf-8") and "img.sc-ico.chalk-ico" in _css and "html.surf-slate .h1, html.surf-slate .h2, html.surf-slate .h3 { padding-top: 0.17em; }" in _css
 assert 'CHALK_ICON_SURFACES = frozenset(("slate", "lab", "chalk"))' in _src and "_ico_c.uri(name.group(1), chalk=True)" in _src
 # 🎬 a clip cut from a post's own address is that post's video, whatever the list of finds says
 import explainer_postshots as _psh
@@ -308,3 +308,14 @@ assert list(_psh.post_video_clips({"post_videos": {"added": []}, "youtube": {"vi
         "clips": [{"id": "yc_1", "video": "yt_1", "label": "@elonmusk: his video", "status": "ready"}, {"id": "yc_2", "video": "up_1", "label": "Demo", "status": "ready"}]}})) == ["2134477091307446503"]
 assert "A logo a 3D scene names, or a scene added later uses, is a logo the video needs" in _src
 print("OK drawn icons; logos of 3D and added scenes are listed as needs")
+
+# 🎛 scenes added later are dealt a style in a mixed video; 🔊 a post's video is its own scene; boxes do not lie on each other;
+# the six always-on switches have no tick box
+assert "def _xv_deal_added(proj, ids: list, notes: Optional[dict] = None, *, rewrite: bool = True)" in _g and "_xv_deal_added(proj, made, notes)" in _g
+assert "function unstack(s)" in _rt and "slides.forEach(unstack); slides.forEach(prep);" in _rt
+assert "shapes >= 1 && shapes <= 3" in (ROOT / "static/explainer/surface.js").read_text(encoding="utf-8")
+for _id in ("xvHudLabel", "xvPunch", "xvPunchLines", "xvBrollOn", "xvAutoMediaOn", "xvComprehensionWork"):
+    _i = _t.index('id="%s"' % _id); _lab = _t[_t.rfind("<label", 0, _i):_i]
+    assert 'style="display:none;' in _lab, _id
+assert "function _xvAlwaysOn(s)" in _t and "function _xvAutoMediaOn() { return true; }" in _t
+print("OK added scenes join the style mix; boxes are unstacked; six switches are always on")

@@ -14962,6 +14962,12 @@ def _xv_post_videos_start(p, auto: bool = False) -> "tuple[bool, str]":
                        "kept": res["kept"] + more["kept"], "errors": res["errors"] + more["errors"]}
         except Exception as e:  # noqa: BLE001 - the first look's clips stay
             _xv_log(f"🎬 The videos of the posts added later were not looked for: {str(e)[:160]}")
+        try:        # 🔊 a post's video that still sits muted beside a scene plays as its own scene, with its sound
+            moved = _xpv.to_video_slides(proj, _xv_log)
+            if moved:
+                _xv_log(f"🔊 {len(moved)} post video(s) now play with their sound after the scene about them; the script waits")
+        except Exception as e:  # noqa: BLE001 - they stay beside their scenes
+            _xv_log(f"🔊 The post videos were not made scenes of their own: {str(e)[:160]}")
         try:        # 📸 and a real screenshot of every post, for the 3D pages and slide cards that show a post
             import explainer_postshots as _xps
             shots = _xps.capture(proj, cancel=cancel, status=status, log=_xv_log)
@@ -15412,6 +15418,54 @@ def _xv_trim_public(p, state: dict) -> dict:
         return {}
 
 
+ADDED_STYLES = ("slide", "3d", "board")        # the styles a scene added later can be written in
+
+
+def _xv_deal_added(proj, ids: list, notes: Optional[dict] = None, *, rewrite: bool = True) -> dict:
+    """🎛 Scenes added later take part in a mixed video's styles (user, 2026-12-23: "it seems new slides being added at
+    the end are all mostly 3D -- what happened to the mix of scene types??"). The mix dealt a style only to the
+    scenes of the first build; an added scene had none, so it took the 3D default. Each one is dealt a style here
+    (never the same twice in a row, counting the scene before the first one), the deal is kept with the mix, the
+    style goes into the brief Claude writes the scene from (`notes`), and only the ones dealt 3D are built in 3D.
+    `rewrite` False (scenes that are written already): only 3D or slide, which needs no new writing. Returns
+    {id: style}; {} when the video does not mix styles."""
+    try:
+        import explainer_mix as _mix
+        import explainer_scenes3d as _s3d
+        if not ids or not _mix.is_on(proj.data):
+            return {}
+        can_3d = _xv.project_look(proj) in _xv.THREE_LOOKS
+        allowed = ADDED_STYLES if rewrite else ("slide", "3d")
+        pool = [k for k in _mix.clean_pool(_mix.mix_of(proj.data).get("pool")) if k in allowed]
+        if len(pool) < 2:
+            pool = list(allowed)
+        order = [str(m["id"]) for m in proj.compile().get("slides") or []]
+        plan = _mix.plan_of(proj.data)
+        before = order[order.index(ids[0]) - 1] if ids[0] in order and order.index(ids[0]) > 0 else ""
+        rows = ([{"id": before, "kind": "slide", "seconds": 8.0}] if before in plan else []) + [{"id": i, "kind": "slide", "seconds": 8.0} for i in ids]
+        dealt = _mix.assign(rows, pool, sum(ord(c) for c in "".join(ids)), can_3d=can_3d,
+                            keep=({before: plan[before]} if before in plan else {}))
+        able = set(_s3d.choosable(proj))
+        for iid, style in dealt.items():
+            _mix.set_style(proj, iid, style)
+            if iid in able:
+                _s3d.set_pick(proj, iid, "scene" if style == "3d" else "slide")
+            else:                               # (not written yet: the pick is kept for when it is)
+                with proj.lock:
+                    picks = dict(proj.data.get("scenes3d_pick") or {})
+                    picks[iid] = "scene" if style == "3d" else "slide"
+                    proj.data["scenes3d_pick"] = picks
+                proj.save()
+            if notes is not None and rewrite:
+                notes[iid] = ((notes.get(iid) or "") + _mix.brief_line(style)).strip()
+        if dealt:
+            _xv_log("🎛 Mixed styles for the added scenes: " + ", ".join(f"{k} {v}" for k, v in dealt.items()))
+        return dealt
+    except Exception as e:  # noqa: BLE001 - the scenes are made in the default style
+        _xv_log(f"🎛 The added scenes were not dealt a style: {str(e)[:160]}", "warning")
+        return {}
+
+
 def _xv_trim_lines(p) -> dict:
     """{scene id: {"n0": the count its line had before any day was left out}} (kept apart from the trim's own
     record, so "Put them back" can set the lines right again)."""
@@ -15637,6 +15691,15 @@ def explainer_late_posts(pid):
         if not _xv.start_job(p, "late-counts", counts_job, _xv_log):
             return jsonify({"success": False, "error": "Something is already running for this video."}), 409
         return jsonify({"success": True, "edits": plan_c["edits"], **_xv_state(p)})
+    if action == "mix":          # 🎛 the scenes added before the mix knew them: dealt 3D or slide (no paid request)
+        if _xv.job_running(p.id):
+            return jsonify({"success": False, "error": "Something is already running for this video."}), 409
+        import explainer_mix as _mix_m
+        plan_m = _mix_m.plan_of(p.data)
+        ids_m = [str(m["id"]) for m in p.compile().get("slides") or [] if m.get("new_slide") and not m.get("role")
+                 and str(m["id"]) not in plan_m and not _elon_weekly.is_recap(m.get("spoken"))]
+        dealt_m = _xv_deal_added(p, ids_m, None, rewrite=False)
+        return jsonify({"success": True, "dealt": dealt_m, **_xv_state(p)})
     if action != "add":
         return jsonify({"success": False, "error": "Unknown action."}), 400
     late = p.data.get("late_posts") if isinstance(p.data.get("late_posts"), dict) else {}
@@ -15764,6 +15827,7 @@ def explainer_late_posts(pid):
                             _xv.insert_move(proj, v["id"], 1)
                     except Exception as e:  # noqa: BLE001 - it keeps its place
                         _xv_log(f"➕ The recap scene was not moved behind the new scenes: {str(e)[:120]}")
+        _xv_deal_added(proj, made, notes)            # 🎛 a mixed video: the new scenes take part in the mix of styles
         for k, iid in enumerate(made):
             if cancel is not None and cancel.is_set():
                 raise _xv.Cancelled()

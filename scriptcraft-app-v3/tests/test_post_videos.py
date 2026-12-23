@@ -77,4 +77,15 @@ for need in ('id="xvPostVideos"', "function _xvRenderPostVideos()", "xvPostVideo
     assert need in tpl, need
 for f in ("explainer_postvideos.py", "web_gui.py", "templates/index.html"):
     assert (ROOT / f).read_bytes() == (ROOT.parent / "scriptcraft-app-v3-container" / f).read_bytes(), f + ": the cloud copy differs"
+# 🔊 a post's video plays as its own scene after the post's own words (the creator, 2026-12-23)
+_sl = [{"id": "s01", "spoken": "The hook."},
+       {"id": "vi_1", "new_slide": True, "spoken": "On Monday, December 21, Elon shared a post from SpaceX."},
+       {"id": "vi_2", "new_slide": True, "spoken": 'SpaceX wrote: "Our factory in Texas builds the kits."'},
+       {"id": "vi_3", "new_slide": True, "spoken": 'Elon added his own words: "K3 or bust!"'},
+       {"id": "vi_4", "new_slide": True, "spoken": "He shared it to highlight the plan."},
+       {"id": "vi_5", "new_slide": True, "spoken": "The same day, Elon answered a post from Rothmus. He laughed at it."},
+       {"id": "vi_6", "new_slide": True, "spoken": "So, this week in short: Elon said many things."}]
+assert pv.video_spot(_sl, "vi_1") == "vi_2" and pv.video_spot(_sl, "vi_4") == "vi_2" and pv.video_spot(_sl, "vi_2") == "vi_2"
+assert pv.video_spot(_sl, "vi_5") == "vi_5" and pv.video_spot(_sl, "s01") == "s01"
+assert "made = as_video_slide(project, clip[\"id\"], slide, None, log)" in (ROOT / "explainer_postvideos.py").read_text() and "_xpv.to_video_slides(proj, _xv_log)" in gui
 print("PASS  videos in the posts: the post he answers or shows before his own, a clip on the slide about it, no network in the checks")

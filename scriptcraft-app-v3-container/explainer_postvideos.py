@@ -235,6 +235,87 @@ def late_slide(f: dict, script: str, slides: list) -> str:
     return best
 
 
+# 🔊 A post's video plays as its own scene, with its sound, while the script waits (the creator, 2026-12-23, of a post's
+# video running muted beside a scene while the narration talked over it: "if you are going to pull the video from the
+# post and show it you have to play it after the script talks about it, pause the script, and play the video with
+# sound, then continue the script in the scene to completion"). The clip becomes a video slide right after the scene
+# that tells the post: after the post's own words when the post is told in several scenes (before what Elon did with
+# it), so the script goes on from there when the clip ends.
+_POST_START_RE = re.compile(r"^\s*(?:also\s+)?(?:on\s+\w+day\b|(?:the|that)\s+same\s+day\b)", re.I)
+
+
+def video_spot(slides: list, sid: str) -> str:
+    """The scene a post's video plays after, for the scene `sid` that tells the post (the compiled slides, in
+    playing order)."""
+    ids = [str(m.get("id")) for m in slides or []]
+    if sid not in ids:
+        return sid
+    try:
+        from linedrive_azure.agents import elon_weekly as _ew
+        later = lambda t: bool(_ew._SPLIT_REACT_RE.match(t) or _ew._SPLIT_ABOUT_RE.match(t))      # noqa: E731
+    except Exception:  # noqa: BLE001
+        later = lambda t: False                                                                   # noqa: E731
+    i = ids.index(sid)
+    if not slides[i].get("new_slide"):
+        return sid
+    said = lambda k: str(slides[k].get("spoken") or "")                                           # noqa: E731
+    while i > 0 and slides[i - 1].get("new_slide") and not _POST_START_RE.match(said(i)):          # back to the post's first scene
+        i -= 1
+    while i + 1 < len(slides) and slides[i + 1].get("new_slide") and not slides[i + 1].get("role") \
+            and not _POST_START_RE.match(said(i + 1)) and not later(said(i + 1)) \
+            and not re.match(r"\s*(?:so,?\s+)?this week in short\b", said(i + 1), re.I):
+        i += 1                                                                                     # on through the post's own words
+    return ids[i]
+
+
+def as_video_slide(project, clip_id: str, sid: str, slides: Optional[list] = None, log: Callable = lambda *a, **k: None) -> str:
+    """Make the clip a video slide (its own sound, the script waits) after the scene that tells its post, and take it
+    off the scene it sat beside. Returns the video slide's id, "" when it could not be placed."""
+    import explainer_video as xv
+    if slides is None:
+        slides = project.compile().get("slides") or []
+    if any(v.get("kind") == "video" and v.get("clip") == clip_id for v in xv.inserts_of(project.data)):
+        return ""                                       # (it is a video slide already)
+    spot = video_spot(slides, sid)
+    known = {str(m["id"]) for m in slides if not m.get("insert")}
+    try:
+        rec = xv.insert_add(project, spot, clip_id, known=known, kind="video")
+    except Exception as e:  # noqa: BLE001 - the clip stays in the Clips tab
+        log(f"🎬 The post's video was not made a scene after {spot}: {str(e)[:140]}", "warning")
+        return ""
+    try:        # (after a scene added later: right behind THAT scene, not behind every scene added after it)
+        if any(v.get("id") == spot for v in xv.inserts_of(project.data)):
+            _narr, plays = xv._insert_order(project, project.compile())
+            home = next((str(v.get("after") or "") for v in xv.inserts_of(project.data) if v.get("id") == spot), "")
+            xv._insert_put(project, plays, str(rec["id"]), "behind", spot, home)
+    except Exception as e:  # noqa: BLE001 - it plays after the scenes added there
+        log(f"🎬 The post's video plays after the scenes added at that place, not right after {spot}: {str(e)[:120]}", "warning")
+    try:
+        if any(c.get("id") == clip_id and c.get("slide") for c in xv.load_youtube(project.data)["clips"]):
+            xv.yt_assign(project, clip_id, "", known=known)
+    except Exception:  # noqa: BLE001
+        pass
+    return str(rec["id"])
+
+
+def to_video_slides(project, log: Callable = lambda *a, **k: None) -> list:
+    """Every post's video that sits muted beside a scene becomes a video slide after that scene. [(clip label, scene)]."""
+    import explainer_postshots as xps
+    import explainer_video as xv
+    if not project.data.get("current"):
+        return []
+    mine = {c.get("id") for c in xps.post_video_clips(project.data).values()}
+    done = []
+    for c in list(xv.load_youtube(project.data)["clips"]):
+        sid = str(c.get("slide") or "")
+        if c.get("id") in mine and sid and c.get("status") == "ready":
+            slides = project.compile().get("slides") or []
+            if sid in {str(m.get("id")) for m in slides} and as_video_slide(project, c["id"], sid, slides, log):
+                done.append((str(c.get("label") or ""), video_spot(slides, sid)))
+                log(f"🔊 {c.get('label')}: plays with its sound after {done[-1][1]}; the script waits for it")
+    return done
+
+
 def pull(project, *, cancel=None, status: Callable = lambda *a, **k: None, log: Callable = lambda *a, **k: None,
          reader: Optional[Callable] = None, prober: Optional[Callable] = None, downloader: Optional[Callable] = None,
          from_pos: Optional[int] = None) -> dict:
@@ -286,13 +367,12 @@ def pull(project, *, cancel=None, status: Callable = lambda *a, **k: None, log: 
             continue
         # The slide about that post: the one that says the post's words, else the narration by its note.
         slide = late_slide(f, script, real) if late else place_for(f, script, spoken, real)
-        taken = {c.get("slide") for c in xv.load_youtube(project.data)["clips"] if c.get("slide")} | set(xv.no_clip_ids(project.data))
-        if slide and slide in known and slide not in taken:
-            xv.yt_assign(project, clip["id"], slide, known=known)
-        else:
+        # 🔊 it plays as a video slide of its own after the scene about its post, with its sound; the script waits
+        made = as_video_slide(project, clip["id"], slide, None, log) if slide and slide in known else ""
+        if not made:
             slide = ""
-        added.append({"slide": slide, "label": label, "url": url, "post": f["post"]})
-        log(f"🎬 {label}: a clip from {url}" + (f" on {slide}" if slide else " (in the Clips tab: no slide picked)"))
+        added.append({"slide": slide, "label": label, "url": url, "post": f["post"], **({"insert": made} if made else {})})
+        log(f"🎬 {label}: a clip from {url}" + (f", played with its sound after the scene about it ({slide})" if slide else " (in the Clips tab: no scene picked)"))
     with project.lock:
         was = project.data.get("post_videos") if isinstance(project.data.get("post_videos"), dict) else {}
         if late:        # (the first look's finds stay: a post's own video is known by them)

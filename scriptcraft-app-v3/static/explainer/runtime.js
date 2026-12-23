@@ -4951,6 +4951,52 @@
         });
         return Promise.all(jobs);
     }
+    // ---- Stacked boxes do not lie on each other (user, 2026-12-23, of a number card sitting on the last line of
+    // the chart card above it: "the graphic with the numbers is overlapping it"). A slide places its boxes at fixed
+    // tops, written for the plain look's type sizes; a board surface sets larger type, a box grows, and the box
+    // under it, still at its written top, covers its last lines. Once the fonts are in: in each column, a box that
+    // starts in the lower part of the box above it and overlaps it moves down to clear it; when that pushes the
+    // column out of the frame, the column moves up as far as its top margin allows. A box that sits ON another by
+    // design (a stamp, a badge on a corner) starts higher up in it or is narrow, and is left alone.
+    var STACK_GAP = 18, STACK_FLOOR = 1044, STACK_TOP = 56;
+    function unstack(s) {
+        var el = s && s.el;
+        if (!el || el.getAttribute('data-kind') === 'scene') return;
+        var was = el.classList.contains('on'), vis = el.style.visibility;
+        if (!was) { el.style.visibility = 'hidden'; el.classList.add('on'); }
+        try {
+            var kids = [];
+            for (var i = 0; i < el.children.length; i++) {
+                var k = el.children[i], st = k.style;
+                if (st.position !== 'absolute' || !/px$/.test(st.top || '') || st.height || st.bottom || k.tagName === 'svg' || k.tagName === 'SVG') continue;
+                if (k.offsetWidth < 240 || k.offsetHeight < 40) continue;
+                kids.push({ k: k, top: k.offsetTop, h: k.offsetHeight, l: k.offsetLeft, w: k.offsetWidth, moved: 0 });
+            }
+            kids.sort(function (a, b) { return a.top - b.top; });
+            var touched = [];
+            for (var b = 1; b < kids.length; b++) {
+                var B = kids[b], need = 0;
+                for (var a = 0; a < b; a++) {
+                    var A = kids[a], over = Math.min(A.l + A.w, B.l + B.w) - Math.max(A.l, B.l);
+                    if (over < 0.5 * Math.min(A.w, B.w)) continue;                     // not the same column
+                    var bottom = A.top + A.h;
+                    if (B.top >= bottom + STACK_GAP - 0.5 || B.top < A.top + 0.55 * A.h) continue;
+                    if (B.top < bottom + STACK_GAP - 8) need = Math.max(need, bottom + STACK_GAP - B.top);
+                }
+                if (need > 0) { B.top += need; B.moved += need; touched.push(B); }
+            }
+            if (touched.length) {
+                var low = 0, first = 1e9;
+                kids.forEach(function (q) { low = Math.max(low, q.top + q.h); first = Math.min(first, q.top); });
+                var up = Math.max(0, Math.min(low - STACK_FLOOR, first - STACK_TOP));
+                kids.forEach(function (q) {
+                    if (up > 0) { q.top -= up; q.moved -= up; }
+                    if (Math.abs(q.moved) > 0.5) q.k.style.top = Math.round(q.top) + 'px';
+                });
+            }
+        } catch (e) { /* the slide stays as written */ }
+        if (!was) { el.classList.remove('on'); el.style.visibility = vis; }
+    }
     window.__ready = (document.fonts ? document.fonts.ready : Promise.resolve()).then(function () {
         var pending = Array.prototype.map.call(document.images, function (img) {
             return img.decode ? img.decode().catch(function () {}) : null;
@@ -4962,7 +5008,7 @@
             pending.push(img.decode ? img.decode().catch(function () {}) : null);
         });
         return Promise.all(pending);
-    }).then(inkLogos).then(function () { slides.forEach(prep); seek(0); return true; });
+    }).then(inkLogos).then(function () { slides.forEach(unstack); slides.forEach(prep); seek(0); return true; });
 
     if (MODE === 'preview') {
         fit();

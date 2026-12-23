@@ -84,7 +84,7 @@ assert ps.MAX_POSTS >= 30, "a weekly script links about 27 posts"
 tpl = (ROOT / "templates/index.html").read_text()
 for need in ("Object.assign({ auto_media: _xvAutoMediaOn(), voiceover: audio,", "_xvPost(_xvApi('/extend'), { auto_media: _xvAutoMediaOn() })",
              "_xvPost(_xvApi('/regenerate'), { auto_media: _xvAutoMediaOn(), start: start,", 'id="xvAutoMediaOn"',
-             "localStorage.getItem('xvAutoMedia') !== '0'"):
+             "function _xvAutoMediaOn() { return true; }"):
     assert need in tpl, need
 assert "_xvAutoMedia()" not in tpl, "the page starts no paid run itself: the server does, once"
 # 📸 the posts are read once a video when the dialog shows it, also when its script asks for the subscribe itself

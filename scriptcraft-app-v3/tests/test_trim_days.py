@@ -96,6 +96,13 @@ _parts = slides + [dict(S(26, "c9", "On Tuesday, December 15, Elon shared a post
 _p3 = td.plan(_parts, WEEK, ["2026-12-15"])
 assert {"vi_a", "vi_a2", "vi_a3"} <= set(_p3["cut"]) and not ({"vi_c", "vi_c2", "vi_d"} & set(_p3["cut"])), _p3["cut"]
 assert {"vi_c", "vi_c2"} <= set(td.plan(_parts, WEEK, ["2026-12-23"])["cut"])
+# 🔊 a post's video scene goes with its post: between the parts of an added post, and after a narration scene
+_vid = lambda i, sid: dict(S(i, "c9", ""), id=sid, kind="video", insert=True, spoken="")
+_pv = _parts[:-4] + [_vid(40, "vi_v1")] + _parts[-4:]          # ... vi_a, vi_a2, [video], vi_a3, vi_c, vi_c2, vi_d
+_p4 = td.plan(_pv, WEEK, ["2026-12-15"])
+assert {"vi_a", "vi_a2", "vi_v1", "vi_a3"} <= set(_p4["cut"]) and not ({"vi_c", "vi_c2", "vi_d"} & set(_p4["cut"])), _p4["cut"]
+_nv = slides[:14] + [_vid(41, "vi_v2")] + slides[14:]           # a video after s14 (his answer of the 15th to the Monday post)
+assert "vi_v2" in td.plan(_nv, WEEK, ["2026-12-14"])["cut"] and "vi_v2" not in td.plan(_nv, WEEK, ["2026-12-18"])["cut"]
 days = {x["date"]: x for x in p["days"]}
 assert "2026-12-14" in days and days["2026-12-14"]["with"] == ["Sunday, December 13"] and days["2026-12-13"]["scenes"] == 2
 assert abs(p["seconds"] - 5.0 * len(cut)) < 0.01

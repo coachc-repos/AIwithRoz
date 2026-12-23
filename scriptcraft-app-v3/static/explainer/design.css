@@ -505,7 +505,7 @@ html.surf-slate .huge { font-size: 270px; letter-spacing: 0; color: var(--text);
    whatever was above (user, 2026-12-23, of a label on the bottom edge of a bar: "watch the text overlap of
    graphics"). The line gets the room above that its letters take, as the kicker has. */
 html.surf-slate .h1, html.surf-slate .h2, html.surf-slate .h3 { padding-top: 0.17em; }
-html.surf-slate .huge, html.surf-slate .stat { padding-top: 0.1em; }
+html.surf-slate .huge, html.surf-slate .stat { padding-top: 0.17em; }
 html.surf-slate blockquote { font-family: Georgia, "Iowan Old Style", "Times New Roman", serif; text-transform: none; font-weight: 400; letter-spacing: 0; }
 html.surf-slate .lead, html.surf-slate .muted, html.surf-slate figcaption { font-family: Georgia, "Iowan Old Style", "Times New Roman", serif; font-style: italic; font-weight: 400; color: var(--muted); }
 html.surf-slate .kicker { display: inline-block; align-self: flex-start; padding: 9px 18px 2px; background: var(--red); color: var(--text); font-size: 40px; letter-spacing: 0.03em; line-height: 1.1; }
@@ -517,10 +517,10 @@ html.surf-slate .scene > svg, html.surf-slate .scene .sc, html.surf-slate .scene
 /* ✏️ An icon on a slide is a white chalk drawing on the board (the app draws it so: explainer_icons2d chalk; user,
    2026-12-23: "they need to be white chalk drawn"). No glass shadow under chalk. A small mark the slide draws
    itself inside a card (a red disc with a cross, a tick) is the same chalk (surface.js #chalk-mark): a white
-   outline, its light strokes white, its fill shaded with chalk; so every mark on the board matches. */
+   outline, its light strokes white, its fill shaded with chalk; so every mark on the board matches. Only a
+   SMALL mark: a chart or a diagram a slide draws keeps its own lines and colours (surface.js gives the class). */
 img.sc-ico.chalk-ico, html.surf-chalk img.sc-ico.chalk-ico { filter: none; opacity: 1; }
-html.surf-slate section.slide > :not(svg) svg:not(.chalk-ink):not(.fill):not(.sc-toon):not([data-toon]),
-html.surf-lab section.slide > :not(svg) svg:not(.chalk-ink):not(.fill):not(.sc-toon):not([data-toon]) { filter: url(#chalk-mark); overflow: visible; }
+svg.chalk-mark { filter: url(#chalk-mark); overflow: visible; }
 /* a photo is printed: black and white with the surface's tint, behind a dot screen */
 html.surf-slate .photo-fill > img, html.surf-slate .pic-fill > img { filter: grayscale(1) contrast(1.18) brightness(0.92) sepia(0.4) hue-rotate(118deg) saturate(1.25); }
 html.surf-slate .photo-spot.has-photo::before, html.surf-slate .pic-spot.has-pic::before { content: ""; position: absolute; inset: 0; z-index: 2; pointer-events: none;
