@@ -576,7 +576,7 @@ body.glass:not(.look-model-world) #s3d-cap { border-left: 6px solid var(--gold);
    2026-12-23: "a graphic in the corner of the commentary so the viewer knows which post it is commenting about").
    One deep ink card in every look, as the quote card: the X logo, who posted, the post's first words. */
 #xv-ptag { position: absolute; top: 88px; right: 56px; max-width: 520px; box-sizing: border-box; padding: 12px 20px 13px 64px; opacity: 0;
-    pointer-events: none; z-index: 33; background: rgba(8, 12, 26, 0.88); border: 1.5px solid rgba(255, 255, 255, 0.22); border-radius: 14px;
+    pointer-events: none; z-index: 995; background: rgba(8, 12, 26, 0.94); border: 1.5px solid rgba(255, 255, 255, 0.22); border-radius: 14px;
     box-shadow: 0 10px 26px rgba(0, 0, 0, 0.34); will-change: opacity, transform; }
 #xv-ptag.left { right: auto; left: 56px; top: 96px; }
 #xv-ptag::before { content: ""; position: absolute; left: 20px; top: 50%; width: 28px; height: 28px; margin-top: -14px; background: #ffffff;
