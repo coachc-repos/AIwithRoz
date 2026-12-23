@@ -292,7 +292,19 @@ assert "_xpv_l.pull(proj, cancel=cancel, status=status, log=_xv_log, from_pos=ne
 print("OK emoji in a 3D bubble is large; videos of added posts go on their scenes")
 
 # 🖍️ icons drawn on the board; 🏷️ a logo a 3D or added scene names is a need
-assert 'id="ico-drawn"' in (ROOT / "static/explainer/surface.js").read_text(encoding="utf-8")
-assert "html.surf-slate section.slide img.sc-ico, html.surf-lab section.slide img.sc-ico" in (ROOT / "static/explainer/design.css").read_text(encoding="utf-8")
+# ✏️ on a board surface every icon is the same white chalk drawing, and a mark a slide draws itself is chalk too
+import explainer_icons2d as _ic
+_ck = _ic.svg("cross", "#f26d6d", chalk=True)
+assert 'id="hx"' in _ck and 'filter="url(#ck)"' in _ck and "#f26d6d" not in _ck and "stroke:#fff" in _ck
+assert _ic.uri("cross", "#f26d6d", chalk=True) == _ic.uri("cross", "", chalk=True) != _ic.uri("cross", "#f26d6d")
+assert _ic.svg("phone", "") and "url(#gl)" in _ic.svg("phone", "")            # (the glass icon is as it was)
+assert 'id="chalk-mark"' in (ROOT / "static/explainer/surface.js").read_text(encoding="utf-8")
+_css = (ROOT / "static/explainer/design.css").read_text(encoding="utf-8")
+assert "filter: url(#chalk-mark)" in _css and "img.sc-ico.chalk-ico" in _css and "html.surf-slate .h1, html.surf-slate .h2, html.surf-slate .h3 { padding-top: 0.17em; }" in _css
+assert 'CHALK_ICON_SURFACES = frozenset(("slate", "lab", "chalk"))' in _src and "_ico_c.uri(name.group(1), chalk=True)" in _src
+# 🎬 a clip cut from a post's own address is that post's video, whatever the list of finds says
+import explainer_postshots as _psh
+assert list(_psh.post_video_clips({"post_videos": {"added": []}, "youtube": {"videos": [{"id": "yt_1", "url": "https://x.com/elonmusk/status/2134477091307446503"}],
+        "clips": [{"id": "yc_1", "video": "yt_1", "label": "@elonmusk: his video", "status": "ready"}, {"id": "yc_2", "video": "up_1", "label": "Demo", "status": "ready"}]}})) == ["2134477091307446503"]
 assert "A logo a 3D scene names, or a scene added later uses, is a logo the video needs" in _src
 print("OK drawn icons; logos of 3D and added scenes are listed as needs")

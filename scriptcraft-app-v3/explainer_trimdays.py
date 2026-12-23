@@ -45,6 +45,19 @@ _RANGE_RE = re.compile(r"\bfrom\b[^.!?]*\bto\b", re.I)
 # A chapter line that counts its posts ("Grok Bot got five of the fifteen AI posts").
 _CHAPTER_COUNT_RE = re.compile(r"\bgot (?:one|two|three|four|five|six|seven|eight|nine|ten|\d+)(?: of the [\w -]+?)? (?:AI )?posts?\b", re.I)
 _BACK_RE = re.compile(r"(?:the post|that post|this post|neither post|the posts|he |she |it |that |this |they |his |the same|also )", re.I)
+_WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
+_WEEKDAY_RE = re.compile(r"\b(" + "|".join(_WEEKDAYS) + r")\b(?=\s+(?:post|reply|tweet|thread)\b|['’]s\s+(?:post|reply|tweet))", re.I)
+
+
+def _weekday_in(name: str, lo, hi) -> Optional[_dt.date]:
+    """The one day of the week lo..hi that is that weekday, None when there is none or more than one."""
+    if not lo or not hi:
+        return None
+    want = _WEEKDAYS.index(name.lower())
+    hits = [lo + _dt.timedelta(days=k) for k in range((hi - lo).days + 1) if (lo + _dt.timedelta(days=k)).weekday() == want]
+    return hits[0] if len(hits) == 1 else None
+
+
 _NUMS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"]
 _GOT_RE = re.compile(r"(\bgot )(one|two|three|four|five|six|seven|eight|nine|ten|\d+)((?: of the [\w -]+?)? (?:AI )?)(posts?)\b", re.I)
 
@@ -179,6 +192,7 @@ def analyse(slides: list, week: tuple, deleted=()) -> dict:
                                 break                # he answered it that same day: the day stands
                             hit = [x for x in nx["dates"] if _ELON_ACT_RE.search(_sentence_at(nx["spoken"], x[1]))]
                             if hit:
+                                nx.setdefault("answers", []).append(d)      # (his answer's scene knows the day of the post it answers)
                                 d = hit[0][0]
                                 r["lead_in"] = True      # (the post he answers: one post with his answer's scene)
                                 break
@@ -188,6 +202,15 @@ def analyse(slides: list, week: tuple, deleted=()) -> dict:
                 r.setdefault("all", []).append(d)
                 if d != x_day(r, a):
                     r.setdefault("with", []).append(x_day(r, a))
+            # "he answered a Monday post from the account Whole Mars": the post he answers is of that weekday of the
+            # week (the creator, 2026-12-23, of that post, dated December 14 on screen, after leaving out the 14th: "I
+            # took out this date but it is still in the timeline").
+            for wd in _WEEKDAY_RE.finditer(r["spoken"]):
+                if _DATE_RE.match(r["spoken"], wd.end()) or re.match(r",?\s+(?:" + "|".join(_MONTHS) + r")\b", r["spoken"][wd.end():], re.I):
+                    continue                             # (a weekday with its date: read above)
+                day = _weekday_in(wd.group(1), lo, hi)
+                if day is not None and day not in (r.get("all") or []):
+                    r.setdefault("with", []).append(day)
             cur = last
             head = r["id"]
         if cur is not None:
@@ -213,8 +236,12 @@ def plan(slides: list, week: tuple, remove: list, deleted=(), lines: Optional[di
         if r["hook"] or not r["day"]:
             continue
         mine = {d.isoformat() for d in r.get("all") or []} or {r["day"]}
+        # The post he answers is part of his post: when ITS day is left out, his answer goes with it (the screen
+        # shows that post with its date; the answer alone would make no sense).
+        other = {d.isoformat() for d in (r.get("with") or []) + (r.get("answers") or []) if d is not None}
         # A scene that tells two posts stays unless both days go.
-        if mine <= gone_days and (r.get("head") in (None, r["id"]) or r.get("head") in cut):
+        follows = r.get("head") not in (None, r["id"]) and r.get("head") in cut        # (it goes with its post's first scene)
+        if (mine <= gone_days or (other & gone_days) or follows) and (r.get("head") in (None, r["id"]) or r.get("head") in cut):
             cut.add(r["id"])                 # (a scene after its post's first scene goes only when that one goes)
             why[r["id"]] = r["day"]
     # A chapter with no post left goes whole.

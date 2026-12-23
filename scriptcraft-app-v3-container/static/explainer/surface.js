@@ -415,19 +415,24 @@
     XVSurface.sync = sync;
     active = textured(NAME) ? NAME : 'navy';
 
-    // 🖍️ Icons drawn on the board (user, 2026-12-23, of the clean gold glass icons on the slate: "these graphics needs
-    // to look more drawn on or scrap board looking ... this applies to all of these yellow graphics"). On a worn
-    // surface an icon is drawn by hand: its lines wobble a little and the stroke is dry, with the board showing
-    // through, as chalk or a paint marker leaves it (design.css img.sc-ico on those surfaces). Fixed seeds: every
-    // machine and every render worker draws the same marks.
-    if (!document.getElementById('ico-drawn')) {
+    // ✏️ A mark a slide draws itself (a red disc with a white cross, a tick in a ring) is chalk on a board surface,
+    // like the icons the app draws (user, 2026-12-23: "one graphic (the ! symbol) is in chalk but the red X is normal
+    // -- we need consistency. they need to be white chalk drawn"). Whatever its colours: a white outline round its
+    // shape, its light strokes in white, its coloured fill shaded with dry chalk; the line wobbles a little. Fixed
+    // seeds: every machine and every render worker draws the same marks (design.css uses #chalk-mark).
+    if (!document.getElementById('chalk-mark')) {
         var inkHolder = document.createElement('div');
-        inkHolder.innerHTML = '<svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="ico-drawn" x="-8%" y="-8%" width="116%" height="116%" color-interpolation-filters="sRGB">'
-            + '<feTurbulence type="fractalNoise" baseFrequency="0.045" numOctaves="2" seed="11" result="w"/><feDisplacementMap in="SourceGraphic" in2="w" scale="9" xChannelSelector="R" yChannelSelector="G" result="d"/>'
-            + '<feTurbulence type="fractalNoise" baseFrequency="1.05" numOctaves="2" seed="5" result="m"/><feColorMatrix in="m" type="matrix" values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 -1.5 1.42" result="holes"/>'
-            + '<feComposite in="d" in2="holes" operator="in" result="dry"/>'
-            + '<feTurbulence type="fractalNoise" baseFrequency="0.02 0.4" numOctaves="1" seed="2" result="s"/><feColorMatrix in="s" type="matrix" values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 -0.9 1.2" result="streak"/>'
-            + '<feComposite in="dry" in2="streak" operator="in"/></filter></svg>';
+        inkHolder.innerHTML = '<svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="chalk-mark" x="-10%" y="-10%" width="120%" height="120%" color-interpolation-filters="sRGB">'
+            + '<feMorphology in="SourceAlpha" operator="dilate" radius="1.6" result="big"/><feMorphology in="SourceAlpha" operator="erode" radius="1.6" result="small"/>'
+            + '<feComposite in="big" in2="small" operator="out" result="ring"/>'
+            + '<feColorMatrix in="SourceGraphic" type="matrix" values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  1.2 2.3 0.45 0 -2.6" result="lightRaw"/><feComposite in="lightRaw" in2="SourceAlpha" operator="in" result="light"/>'
+            + '<feTurbulence type="fractalNoise" baseFrequency="0.035 0.55" numOctaves="2" seed="6" result="st"/><feColorMatrix in="st" type="matrix" values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 -2.2 1.55" result="strokes"/>'
+            + '<feComposite in="strokes" in2="small" operator="in" result="shade"/>'
+            + '<feFlood flood-color="#ffffff" result="white"/><feComposite in="white" in2="ring" operator="in" result="line"/>'
+            + '<feMerge result="all"><feMergeNode in="shade"/><feMergeNode in="line"/><feMergeNode in="light"/></feMerge>'
+            + '<feTurbulence type="fractalNoise" baseFrequency="0.07" numOctaves="2" seed="11" result="w"/><feDisplacementMap in="all" in2="w" scale="4" xChannelSelector="R" yChannelSelector="G" result="d"/>'
+            + '<feTurbulence type="fractalNoise" baseFrequency="1.2" numOctaves="2" seed="5" result="m"/><feColorMatrix in="m" type="matrix" values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 -1.7 1.75" result="holes"/>'
+            + '<feComposite in="d" in2="holes" operator="in"/></filter></svg>';
         document.body.appendChild(inkHolder.firstChild);
     }
     var chalkOn = NAME === 'chalk';

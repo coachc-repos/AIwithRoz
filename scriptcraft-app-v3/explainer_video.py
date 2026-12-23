@@ -5083,6 +5083,7 @@ def surface_key(data: Optional[dict]) -> str:
 # default / inherit, means the whole video's surface. Navy is a real choice: it is how a scene on a slate video
 # goes back to the clean face.
 _SURFACE_INHERIT = frozenset(("", "default", "inherit", "video"))
+CHALK_ICON_SURFACES = frozenset(("slate", "lab", "chalk"))        # the boards: an icon on them is drawn in white chalk
 
 
 def slide_surfaces_of(data: Optional[dict]) -> dict:
@@ -12989,7 +12990,7 @@ class Project:
                           inserts_of(self.data), spot_key, subscribe_out(self),
                           self.data.get("credibility") or {}, chan_books, glass_on(self.data), surface_key(self.data),
                           sorted(slide_surfaces_of(self.data).items()), hud_label_on(self.data),
-                          __import__("explainer_broll").cache_key(self.data), __import__("explainer_postshots").stamp(self), "no-chapter-labels-2", "sub-live-1", "product-logos-1", "post-tall-1", "added-said-1", "post-beside-2", "no-brown-1", "post-media-1", "read-card-1", "scene-box-1", "toon-sides-1", "toon-talk-1", "edit-board-1", "toon-insert-1", "tweet-inset-1", _fxsound.on(self.data)],
+                          __import__("explainer_broll").cache_key(self.data), __import__("explainer_postshots").stamp(self), "no-chapter-labels-2", "sub-live-1", "product-logos-1", "post-tall-1", "added-said-1", "chalk-ico-1", "post-beside-2", "no-brown-1", "post-media-1", "read-card-1", "scene-box-1", "toon-sides-1", "toon-talk-1", "edit-board-1", "toon-insert-1", "tweet-inset-1", _fxsound.on(self.data)],
                          sort_keys=True, default=str)
         with self.lock:
             if self._compiled and self._compiled[0] == key:
@@ -13113,6 +13114,28 @@ class Project:
                 if _m.get("new_slide") and str(_m.get("spoken") or "").strip() and not said_all.get(_m["id"]):
                     said_all[str(_m["id"])] = str(_m["spoken"])
             out["said"] = said_all
+            # ✏️ On a board surface (slate, dark lab) every icon on a slide is the same white chalk drawing
+            # (explainer_icons2d chalk; user, 2026-12-23: "they need to be white chalk drawn ... we need consistency").
+            try:
+                import explainer_icons2d as _ico_c
+
+                def _chalk_section(m):
+                    head, sid, body, tail = m.group(1), m.group(2), m.group(3), m.group(4)
+                    if slide_surface_name(self.data, sid) not in CHALK_ICON_SURFACES or "data-ico=" not in body \
+                            or 'class="scene' in head or "kind-scene" in head:
+                        return m.group(0)
+
+                    def one(k):
+                        tag = k.group(0)
+                        name = re.search(r'\bdata-ico="([^"]*)"', tag)
+                        if not name or name.group(1) not in _ico_c.ICONS or " sc-ico" not in tag and '"sc-ico' not in tag:
+                            return tag
+                        tag = re.sub(r'\bsrc="data:image/svg\+xml;base64,[^"]*"', 'src="' + _ico_c.uri(name.group(1), chalk=True) + '"', tag, count=1)
+                        return re.sub(r'\bclass="([^"]*)"', lambda c: 'class="' + c.group(1) + ' chalk-ico"', tag, count=1)
+                    return head + re.sub(r"<img\b[^>]*\bdata-ico=[^>]*>", one, body) + tail
+                out["html"] = re.sub(r'(<section\b[^>]*\bid="([^"]+)"[^>]*>)(.*?)(</section>)', _chalk_section, out["html"], flags=re.S)
+            except Exception as _e:  # noqa: BLE001 - the glass icons stay
+                print(f"Chalk icons left out: {_e}", file=sys.stderr)
             # 🏷️ A logo a 3D scene names, or a scene added later uses, is a logo the video needs (user, 2026-12-23, of a
             # plain "Google DeepMind" coin on a scene added for a late post: "why is there not a google deepmind logo
             # here?? ... if there is a logo needed we add that as a need and use that"). It is listed under Needs you

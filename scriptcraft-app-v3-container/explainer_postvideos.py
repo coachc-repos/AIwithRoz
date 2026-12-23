@@ -299,7 +299,9 @@ def pull(project, *, cancel=None, status: Callable = lambda *a, **k: None, log: 
             project.data["post_videos"] = {**was, "at": was.get("at") or time.time(), "added": list(was.get("added") or []) + added,
                                            "late": {"at": time.time(), "posts": got["posts"], "kept": kept, "errors": errors}}
         else:
-            keep = [a for a in was.get("added") or [] if isinstance(a, dict) and str(a.get("slide") or "").startswith("vi_")]
+            # (what an earlier look found stays in the list: a post's own video is known by it)
+            seen = {a.get("url") for a in added}
+            keep = [a for a in was.get("added") or [] if isinstance(a, dict) and a.get("url") not in seen]
             project.data["post_videos"] = {"at": time.time(), "posts": got["posts"], "added": added + keep, "kept": kept,
                                            "unread": got["unread"], "errors": errors,
                                            **({"late": was["late"]} if was.get("late") else {})}

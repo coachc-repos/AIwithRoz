@@ -342,9 +342,16 @@ def post_video_clips(data: dict) -> dict:
     """{post id: clip record} for the ready clips that are a post's own video (explainer_postvideos)."""
     labels = {str(a.get("label") or ""): str(a.get("post") or "") for a in ((data or {}).get("post_videos") or {}).get("added") or []
               if isinstance(a, dict) and a.get("post")}
+    # A clip cut from a post's own address on X is that post's video even when the list of finds no longer names
+    # it (2026-12-23: a second look dropped the first look's finds, and two slides lost their video-and-quote
+    # layout, their words lying over the clip. The user: "why are you putting text in front of post images???!!").
+    urls = {str(v.get("id") or ""): str(v.get("url") or "") for v in ((data or {}).get("youtube") or {}).get("videos") or [] if isinstance(v, dict)}
     out = {}
     for c in ((data or {}).get("youtube") or {}).get("clips") or []:
         pid = labels.get(str((c or {}).get("label") or ""))
+        if not pid:
+            m = re.search(r"(?:x|twitter)\.com/[A-Za-z0-9_]{1,15}/status(?:es)?/(\d{5,25})", urls.get(str((c or {}).get("video") or ""), ""))
+            pid = m.group(1) if m else ""
         if pid and c.get("status") == "ready" and pid not in out:
             out[pid] = c
     return out

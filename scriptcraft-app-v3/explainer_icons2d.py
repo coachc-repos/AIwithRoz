@@ -192,9 +192,37 @@ REAL = {"magnifier": (
     '</svg>')}
 
 
-def svg(name: str, tint: str = "", toon: bool = False) -> str:
+# ✏️ Chalk (user, 2026-12-23, of the glass icons on the slate, then of a first rough pass: "these graphics look
+# terrible they don't look drawn on - for example like chalk line drawings ... we need consistency. they need to be
+# white chalk drawn"): on a board surface every icon is the same white chalk line drawing. One chalk line, drawn
+# twice a little apart as a hand goes over a line; bodies are shaded with slanted chalk strokes, small solid parts
+# with a tighter cross stroke; the line wobbles and the chalk is dry, with the board showing through. No colour:
+# the tint is not used, so a red mark and a blue phone are the same chalk.
+_CHALK = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="-4 -4 104 104"><defs>'
+          '<pattern id="hx" width="6.4" height="6.4" patternUnits="userSpaceOnUse" patternTransform="rotate(-38)">'
+          '<path d="M-1 1.7h9M-1 4.9h9" stroke="#fff" stroke-width="1.25" stroke-opacity=".5"/></pattern>'
+          '<pattern id="hy" width="4.4" height="4.4" patternUnits="userSpaceOnUse" patternTransform="rotate(40)">'
+          '<path d="M-1 1.2h7M-1 3.4h7" stroke="#fff" stroke-width="1.2" stroke-opacity=".78"/></pattern>'
+          '<filter id="ck" x="-8%" y="-8%" width="116%" height="116%" color-interpolation-filters="sRGB">'
+          '<feTurbulence type="fractalNoise" baseFrequency=".085" numOctaves="2" seed="4" result="w"/>'
+          '<feDisplacementMap in="SourceGraphic" in2="w" scale="2.4" xChannelSelector="R" yChannelSelector="G" result="d"/>'
+          '<feTurbulence type="fractalNoise" baseFrequency="1.25" numOctaves="2" seed="9" result="m"/>'
+          '<feColorMatrix in="m" type="matrix" values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 -1.7 1.72" result="h"/>'
+          '<feComposite in="d" in2="h" operator="in"/></filter>'
+          '<style>.g{fill:url(#hx);stroke:#fff;stroke-width:2.5;stroke-linejoin:round;stroke-linecap:round}'
+          '.a{fill:url(#hy);fill-opacity:1;opacity:1;stroke:#fff;stroke-width:1.3;stroke-opacity:.8}'
+          '.l,.t{fill:none;stroke:#fff;stroke-width:2.9;stroke-linecap:round;stroke-linejoin:round}'
+          '.o .g,.o .a{fill:none}.o *{stroke-width:1.5;stroke-opacity:.6}</style></defs>'
+          '<g filter="url(#ck)">@BODY@<g class="o" transform="translate(1.7 1.3)">@BODY@</g></g></svg>')
+
+
+def svg(name: str, tint: str = "", toon: bool = False, chalk: bool = False) -> str:
     """The icon as a whole svg document (96 x 96), or "" when there is no such icon. `toon` is
-    the same drawing for a cartoon scene: flat colour with a dark outline, no glass."""
+    the same drawing for a cartoon scene: flat colour with a dark outline, no glass. `chalk` is the same drawing
+    in white chalk, for a board surface (no tint)."""
+    if chalk and name in ICONS:
+        body = re.sub(r'\s(?:opacity|stroke-width)="[^"]*"', "", ICONS[name][1])       # (one chalk, one line weight)
+        return _CHALK.replace("@BODY@", body)
     if name in REAL and not toon:
         return REAL[name]
     if name not in ICONS:
@@ -222,9 +250,9 @@ _EMPTY = "data:image/svg+xml;base64," + base64.b64encode(
 _URIS: dict = {}
 
 
-def uri(name: str, tint: str = "", toon: bool = False) -> str:
+def uri(name: str, tint: str = "", toon: bool = False, chalk: bool = False) -> str:
     """A data URI of the icon; of an empty picture when there is no such icon."""
-    key = (name, tint if _HEX_RE.match(tint or "") else "", bool(toon))
+    key = (name, "" if chalk else (tint if _HEX_RE.match(tint or "") else ""), bool(toon), bool(chalk))
     if key not in _URIS:
         doc = svg(*key)
         _URIS[key] = ("data:image/svg+xml;base64," + base64.b64encode(doc.encode("utf-8")).decode("ascii")) if doc else _EMPTY

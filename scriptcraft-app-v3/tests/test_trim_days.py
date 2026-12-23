@@ -51,8 +51,9 @@ p = td.plan(slides, WEEK, ["2026-12-13", "2026-12-14"])
 cut = set(p["cut"])
 # The post he answered on the 14th goes with his answer; its explanations too; "September third" is no post day.
 assert {"s08", "s09", "s10", "s11", "s12"} <= cut, sorted(cut)
-# The 15th stays, and the chapter's own opening line stays with it.
-assert not ({"s07", "s13", "s14"} & cut)
+# His answer of the 15th to "a Monday post" goes with that post's day, the 14th (2026-12-23); with no post left,
+# the chapter's own opening line goes too.
+assert {"s07", "s13", "s14"} <= cut
 # Another account's post he answered "the same day" keeps that day (not the next dated post's).
 assert {"s15", "s16"} <= cut and not ({"s17", "s18"} & cut)
 # A scene that tells two posts stays unless both go; the scenes after it stay with it (no cut inside a sentence).
@@ -66,14 +67,17 @@ warn = {w["id"]: w["why"] for w in p["warnings"]}
 # names the day another account posted, of a post that stays, is right and is not listed.
 fixes = {f["id"]: f for f in p["fixes"]}
 assert "s17" in warn and "s20" not in warn and "s07" not in warn, warn
-assert fixes["s07"]["n0"] == 3 and fixes["s07"]["n"] == 2 and fixes["s07"]["now"] == 3 and "s19" not in fixes, fixes
+assert fixes == {}, fixes
+_p13 = td.plan(slides, WEEK, ["2026-12-13"])            # the post of the 13th goes with his answer of the 14th: one post of three
+_f13 = {f["id"]: f for f in _p13["fixes"]}
+assert {"s08", "s10"} <= set(_p13["cut"]) and "s13" not in _p13["cut"] and _f13["s07"]["n0"] == 3 and _f13["s07"]["n"] == 2, (_p13["cut"], _f13)
 assert td.fix_count_text("Cybercab got three posts, and one of them is the week's lead.", 2) == "Cybercab got two posts, and one of them is the week's lead."
 assert td.fix_count_text("Cybercab got three posts.", 1) == "Cybercab got one post."
 assert td.fix_count_text("Grok Bot got five of the AI posts. It books hotels.", 4) == "Grok Bot got four of the AI posts. It books hotels."
 # the count it had before any day went is kept: after the line says "two", putting the days back asks for "three" again
 _again = [dict(x, spoken=td.fix_count_text(x["spoken"], 2)) if x["id"] == "s07" else x for x in slides]
 assert td.plan(_again, WEEK, [], lines={"s07": {"n0": 3}})["fixes"][0]["n"] == 3
-assert td.plan(_again, WEEK, ["2026-12-13", "2026-12-14"], lines={"s07": {"n0": 3}})["fixes"] == []
+assert td.plan(_again, WEEK, ["2026-12-13"], lines={"s07": {"n0": 3}})["fixes"] == []
 # 🆕 a scene added later for a post is that post's unit, on the day its own words give ("The same day": the added scene before it)
 _more = slides + [dict(S(26, "c9", "On Tuesday, December 15, Elon shared a post from the account XFreeze."), id="vi_a", new_slide=True, insert=True),
                   dict(S(27, "c9", "The same day, Elon answered a post from Demis Hassabis."), id="vi_b", new_slide=True, insert=True),
@@ -86,9 +90,9 @@ days = {x["date"]: x for x in p["days"]}
 assert "2026-12-14" in days and days["2026-12-14"]["with"] == ["Sunday, December 13"] and days["2026-12-13"]["scenes"] == 2
 assert abs(p["seconds"] - 5.0 * len(cut)) < 0.01
 
-# Only the 13th: the post he answered on the 14th stays (his answer stays), the chapter of the 13th goes.
+# Only the 13th: the post of the 13th and his answer to it on the 14th go together (2026-12-23); the chapter of the 13th goes.
 q = td.plan(slides, WEEK, ["2026-12-13"])
-assert set(q["cut"]) >= {"s23", "s24", "s02", "s03", "s04"} and not ({"s08", "s09", "s10", "s05", "s06"} & set(q["cut"])), q["cut"]
+assert set(q["cut"]) >= {"s23", "s24", "s02", "s03", "s04"} and {"s08", "s09", "s10"} <= set(q["cut"]) and not ({"s05", "s06", "s13"} & set(q["cut"])), q["cut"]
 # Scenes already deleted are not cut again.
 r = td.plan(slides, WEEK, ["2026-12-13", "2026-12-14"], deleted=["s08", "s09"])
 assert "s08" not in r["cut"] and "s10" in r["cut"] and "s08" in r["all"]
