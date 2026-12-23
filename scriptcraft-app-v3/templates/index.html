@@ -19102,7 +19102,7 @@ Thank you for watching!`;
                 : '👁 ' + _xvEsc(id) + ' is back in the video.' + (n ? ' ' + n + ' still hidden.' : ''), hide ? '#fbbf24' : '#34d399');
             _elLog((hide ? '🙈 Explainer: hidden ' : '👁 Explainer: shown again ') + id);
         }
-        const XV_JOIN_MS = 350;
+        const XV_JOIN_MS = 350, XV_BUFFER_MS = 5000;
         function _xvHiddenStart(t) {
             const r = ((_xv.state || {}).hidden_ranges || []).find(x => t >= x[0] - 0.001 && t < x[1] - 0.02);
             return r ? +r[0] : null;
@@ -19958,6 +19958,17 @@ Thank you for watching!`;
             if (!_xv.playing) return;
             const dt = Math.min(0.1, (now - (_xv.wallStamp || now)) / 1000);
             _xv.wallStamp = now;
+            // ⏳ A cartoon shot's clip is still loading (user, 2026-12-23: the scene "freezes and doesn't play animation
+            // for a few seconds which skips some of the scene"): the video waits for it, with no sound, for at most
+            // XV_BUFFER_MS, so the shot plays from where it was and nothing goes by unseen.
+            if (_xv.bufferAt && performance.now() - _xv.bufferAt < XV_BUFFER_MS) {
+                const ab = document.getElementById('xvAudio');
+                if (ab && !ab.paused) ab.pause();
+                _xvBookSound(_xv.t, false); _xvTalkSound(_xv.t, false);
+                xvSeek(_xv.t);
+                requestAnimationFrame(_xvTickWall);
+                return;
+            }
             _xv.t = Math.min(_xvWallEnd(), (_xv.t || 0) + dt);
             const skipTo = _xvHiddenEnd(_xv.t);         // 🙈 a hidden scene: on to the first moment after it
             if (skipTo != null) {
@@ -20070,7 +20081,10 @@ Thank you for watching!`;
             const fr = document.getElementById('xvFrame');
             if (!fr || ev.source !== fr.contentWindow) return;
             const d = ev.data || {};
+            // ⏳ the preview waits for a cartoon shot's clip (runtime.js toonBuffer): the clock and the sound hold
+            if (d.xv === 'buffer') { _xv.bufferAt = d.on ? performance.now() : 0; return; }
             if (d.xv === 'ready') {
+                _xv.bufferAt = 0;
                 _xvLoadDone('view', true);
                 _xv.dur = +d.duration || 0;
                 _xv.start = +d.start || 0;

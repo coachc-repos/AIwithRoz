@@ -8295,6 +8295,7 @@ def _weekly_add_days(script: str, title: str, start, end, say: Callable = lambda
     if found.get("posts"):
         say(f"{len(found['posts'])} post(s) found. Reading the posts he answered…")
         found["posts"] = _elon_weekly.read_answers(found["posts"], reader)
+        found["posts"], _gone = _elon_weekly.with_their_post(found["posts"])      # (an answer without its post is left out)
     ask, new = _elon_weekly.add_days_ask(script, found)
     if not ask:
         return {"success": False, "error": (f"No new post about AI was found from {_elon_weekly.week_words(a, b)} "
@@ -15734,6 +15735,9 @@ def explainer_late_posts(pid):
                 found["posts"] = _elon_weekly.read_answers(found.get("posts") or [])
             except Exception as e:  # noqa: BLE001 - the search's own words stand
                 _xv_log(f"➕ The answered posts were not read: {str(e)[:120]}")
+            found["posts"], _gone = _elon_weekly.with_their_post(found.get("posts") or [])
+            if _gone:               # (an answer is told only with the post it answers)
+                _xv_log(f"➕ {len(_gone)} answer(s) are not offered: the post each one answers could not be read")
             new = _elon_weekly.late_new(proj.read("script.txt") or "", found)
             with proj.lock:
                 proj.data["late_posts"] = {"from": a.isoformat(), "to": b.isoformat(), "posts": new,

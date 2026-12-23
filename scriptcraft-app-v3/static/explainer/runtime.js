@@ -3439,10 +3439,30 @@
             e.__fitW = e.offsetWidth; e.__fitH = e.offsetHeight;
         }
     }
+    // ⏳ A shot's clip that is not loaded yet makes the preview wait for it (user, 2026-12-23: "when I move back and
+    // forth from a cartoon scene it sometimes freezes and doesn't play animation for a few seconds which skips some of
+    // the scene"): the still stood there while the clip loaded and the clock ran on past the start of the shot. The
+    // page tells the dialog (xv: 'buffer'), which holds the clock and the sound until the clip has its first frames
+    // (a few seconds at most). And the clips near the playhead are fetched before they are needed: of the scene on
+    // screen, the one before it and the one after it.
+    var toonBuf = false, TOON_NEAR = 12;
+    function toonWarm(secs, t) {
+        for (var i = 0; i < secs.length; i++) {
+            var a = +secs[i].dataset.t0 || 0, b = +secs[i].dataset.t1 || 0;
+            if (b < t - TOON_NEAR || a > t + TOON_NEAR) continue;
+            var list = toonShotMount(secs[i], i);
+            for (var j = 0; j < list.length; j++) {
+                var v = list[j].vid;
+                if (v && v.preload !== 'auto') { v.preload = 'auto'; try { v.load(); } catch (e) {} }
+            }
+        }
+    }
     function toonShots(t) {
         lastSeekT = t;
         document.body.classList.toggle('toon-paused', CFG.mode === 'preview' && !toonPlay);
         var secs = document.querySelectorAll('section.style-cartoon');
+        var waitFor = false;
+        if (CFG.mode === 'preview') toonWarm(secs, t);
         for (var i = 0; i < secs.length; i++) {
             var sec = secs[i];
             if (!sec.classList.contains('on')) {
@@ -3488,6 +3508,7 @@
                     var V = S.vid, len = S.clip.seconds, rate = clamp(len / Math.max(0.3, t1 - t0), 0.6, 1.15);      // (a longer clip is cut at its end, not rushed)
                     var want = Math.min(u * rate, Math.max(0, len - 0.05));
                     V.style.visibility = V.readyState >= 2 ? 'visible' : 'hidden';
+                    if (CFG.mode === 'preview' && toonPlay && V.readyState < 2 && !V.error && want < len - 0.3) waitFor = true;
                     if (S.tag) {
                         var note = V.error ? ' · ⚠️ the clip did not load' : V.readyState >= 2 ? (toonPlay || toonHold ? '' : ' (playing in a loop)') : ' · loading the clip…';
                         var txt = 'Shot ' + S.n + ' of ' + S.of + ' · ' + S.what + note;
@@ -3538,6 +3559,12 @@
                 }
             }
         }
+        toonBuffer(waitFor);
+    }
+    function toonBuffer(on) {
+        if (on === toonBuf || CFG.mode !== 'preview') return;
+        toonBuf = on;
+        try { parent.postMessage({ xv: 'buffer', on: on }, '*'); } catch (e) {}
     }
     function sceneMotion(t) {
         toonShots(t);

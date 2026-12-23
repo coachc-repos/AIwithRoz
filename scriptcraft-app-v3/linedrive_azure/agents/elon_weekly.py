@@ -152,6 +152,13 @@ EMOJI_RULE = (
     "posts at once, and never leave commentary that belongs to no post between two posts. The first sentence of a "
     "post's part names the day, so every post's part starts on its own. The app puts a small tag of the post in the "
     "corner of each commentary scene.\n"
+    "- KEEP EACH POST SHORT (the creator, 2026-12-23: \"there is a LOT of commentary scene for this one post -- make "
+    "sure the script doesn't go in too much detail over one post as it will really make the overall video too "
+    "long\"). After a post and its quoted line, the commentary on it is AT MOST THREE SENTENCES, about 40 spoken "
+    "words: what one term means if a viewer needs it, and what the post changes for them. Only the week's lead post "
+    "may have more, at most six sentences. No background history, no list of numbers from other sources, no second "
+    "and third example, no walk through every reply. If a post needs more than that to make sense, say the one thing "
+    "that matters and move on to the next post.\n"
     "- A \U0001F4AF IS SAID AS \"A ONE HUNDRED\" (the creator, 2026-12-23: say \"Elon gave a 100\" instead of saying \"he "
     "agrees\" over and over). When his whole answer is a \U0001F4AF, the Host says: \"Elon gave it a one hundred.\" "
     "(or \"Elon gave that post a one hundred.\"). Not \"Elon agreed\" and not \"Elon agrees\" for a \U0001F4AF, and no "
@@ -235,6 +242,9 @@ WEEKLY_RULES = (
     "the answer does not show, and never say only \"Elon posted\" for words another account wrote. The same holds "
     "on screen: a production note for such a post names the author and says \"Elon replied\" or \"Elon shared\".\n"
     + EMOJI_RULE +
+    "- AN ANSWER IS TOLD ONLY WITH THE POST IT ANSWERS (the creator, 2026-12-23). The sheet lists only answers whose "
+    "other post was read. If you still meet an answer of Elon's with no words of the post it answers, LEAVE IT OUT "
+    "of the script: no passage, no card, no count for it.\n"
     "- NEVER TALK ABOUT THE SEARCH (the creator, 2026-12-21, of a card that read \"Not found in our search\" and a "
     "Host line \"Our search did not show what that post answered\": \"is that a script bug???\"). The viewer never "
     "hears or sees how this script was made. No spoken line and no production note says \"our search\", \"we "
@@ -512,6 +522,18 @@ def read_answers(posts: list, reader: Optional[Callable] = None) -> list:
     return posts
 
 
+def with_their_post(posts: list) -> "tuple[list, list]":
+    """(the posts the episode can tell, the answers left out). An answer of Elon's is told only with the post it
+    answers (the creator, 2026-12-23, of a card reading "What it answered: not in our search": "if search cannot find
+    the post for one Elon is answering DO NOT INCLUDE it in the script OR video -- that doesn't make sense!!"). A
+    reply or a quote whose other post has no words here goes: it is not in the sheet, not counted, not offered."""
+    keep, gone = [], []
+    for p in posts or []:
+        answers = str(p.get("kind") or "").lower() in ("reply", "quote", "repost", "share") or p.get("to_handle") or p.get("to_url")
+        (gone if answers and not str(p.get("to_text") or "").strip() else keep).append(p)
+    return keep, gone
+
+
 _EMBED_DAY_RE = re.compile(r"·\s*([A-Z][a-z]{2})[a-z]*\.?\s+(\d{1,2}),\s*(\d{4})")
 
 
@@ -575,6 +597,9 @@ def weekly_brief(title: str, brief: str, log: Callable = lambda m: None, finder:
         log(f"\U0001F4C5 Elon weekly: {len(found['posts'])} of his posts found for {week_words(a, b)}, "
             f"{sum(1 for p in found['posts'] if p.get('about_ai'))} about AI. Reading the posts he answered…")
         found["posts"] = read_answers(found["posts"], reader)
+        found["posts"], _gone = with_their_post(found["posts"])
+        if _gone:
+            log(f"\U0001F4C5 Elon weekly: {len(_gone)} answer(s) are left out: the post each one answers could not be read.")
         n = sum(1 for p in found["posts"] if p.get("to_text"))
         log(f"\U0001F4C5 Elon weekly: {n} post(s) he answered or quoted were read; the script quotes their key lines.")
     sheet = posts_sheet(found)

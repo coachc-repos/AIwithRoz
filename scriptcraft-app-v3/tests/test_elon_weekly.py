@@ -428,3 +428,10 @@ assert "_elon_weekly.split_passage(whole)" in _wg and "def _xv_talk_parts(" in _
 print("OK weekly: a post added later is told in several scenes from one reading")
 assert "ONE POST AT A TIME, IN THIS ORDER" in ew.WEEKLY_RULES and "never leave commentary that belongs to no post" in ew.WEEKLY_RULES
 print("OK weekly: one post at a time: the post, its quoted line, the commentary on it, then the next post")
+assert "KEEP EACH POST SHORT" in ew.WEEKLY_RULES and "AT MOST THREE SENTENCES" in ew.WEEKLY_RULES
+print("OK weekly: the commentary on one post is short")
+_k, _g = ew.with_their_post([{"id": "1", "kind": "post", "text": "a"}, {"id": "2", "kind": "reply", "to_handle": "x", "to_text": ""},
+                             {"id": "3", "kind": "reply", "to_handle": "y", "to_text": "their words"}, {"id": "4", "to_url": "https://x.com/z/status/9"}])
+assert [p["id"] for p in _k] == ["1", "3"] and [p["id"] for p in _g] == ["2", "4"]
+assert "AN ANSWER IS TOLD ONLY WITH THE POST IT ANSWERS" in ew.WEEKLY_RULES and "_elon_weekly.with_their_post(found.get(\"posts\") or [])" in _wg
+print("OK weekly: an answer whose post could not be read is left out")
