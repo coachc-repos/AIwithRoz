@@ -15696,8 +15696,9 @@ def explainer_late_posts(pid):
             return jsonify({"success": False, "error": "Something is already running for this video."}), 409
         import explainer_mix as _mix_m
         plan_m = _mix_m.plan_of(p.data)
+        mine_m = p.data.get("scenes3d_pick") or {}       # (a scene the user set to 3D or Slide themselves keeps that pick)
         ids_m = [str(m["id"]) for m in p.compile().get("slides") or [] if m.get("new_slide") and not m.get("role")
-                 and str(m["id"]) not in plan_m and not _elon_weekly.is_recap(m.get("spoken"))]
+                 and str(m["id"]) not in plan_m and str(m["id"]) not in mine_m and not _elon_weekly.is_recap(m.get("spoken"))]
         dealt_m = _xv_deal_added(p, ids_m, None, rewrite=False)
         return jsonify({"success": True, "dealt": dealt_m, **_xv_state(p)})
     if action != "add":
@@ -17937,6 +17938,12 @@ def explainer_scenes3d(pid):
             _s3d.set_pick(p, sid, pick)
         except ValueError as e:
             return jsonify({"success": False, "error": str(e)}), 400
+        try:        # 🎛 a scene added later that the mix dealt a style: the user's pick replaces the deal
+            import explainer_mix as _mix_p
+            if sid.startswith("vi_") and pick in ("scene", "slide") and sid in _mix_p.plan_of(p.data):
+                _mix_p.set_style(p, sid, "3d" if pick == "scene" else "slide")
+        except Exception as e:  # noqa: BLE001
+            logger.warning("Mix plan not updated for %s: %s", sid, e)
         building = False
         if pick == "scene" and data.get("build") and _s3d.slide_status(p).get(sid) in ("missing", "stale"):
             client = _get_anthropic_client(timeout=900.0)
