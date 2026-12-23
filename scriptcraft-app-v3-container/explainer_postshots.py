@@ -596,9 +596,32 @@ def dress_scenes(scenes: list, project, said: dict) -> list:
 # and the post's first words. The app adds it (no rebuild): which scenes belong to which post is read the way Leave
 # out days reads it (explainer_trimdays.analyse), the post from the words of the post's own scene.
 TAG_WORDS = 9
+# The corner a scene's tag sits in is the user's to pick (user, 2026-12-23: "give me an option of what corner the X
+# post glyph graphic can be placed (upper left, upper right, lower left, and lower right) for each scene that has
+# one as sometimes it overlaps the other graphics"): project.json "post_tag_spots" {scene id: tl | tr | bl | br | off}.
+# No pick: the app takes the first corner that is free on the scene.
+TAG_SPOTS = ("tl", "tr", "bl", "br", "off")
 
 
-def post_tags(project, compiled: dict) -> list:
+def tag_spots(data: Optional[dict]) -> dict:
+    raw = (data or {}).get("post_tag_spots") if isinstance(data, dict) else None
+    return {str(k): v for k, v in (raw or {}).items() if v in TAG_SPOTS} if isinstance(raw, dict) else {}
+
+
+def set_tag_spot(project, slide_id: str, spot: str) -> dict:
+    """The user's corner for one scene's post tag ("" or "auto": the app picks again). Returns the picks."""
+    with project.lock:
+        spots = dict(tag_spots(project.data))
+        if spot in TAG_SPOTS:
+            spots[str(slide_id)] = spot
+        else:
+            spots.pop(str(slide_id), None)
+        project.data["post_tag_spots"] = spots
+    project.save()
+    return spots
+
+
+def post_tags(project, compiled: dict, all_: bool = False) -> list:
     """[{"id": scene, "t0", "t1", "who", "handle", "text", "side": "right" | "left"}] for the commentary scenes of a
     weekly episode: the scenes after a post's own scene, up to the next post. [] for any other video."""
     try:
@@ -671,6 +694,8 @@ def post_tags(project, compiled: dict) -> list:
                             "who": " ".join(re.sub(r"[^\w .,&'’-]", " ", str(rec.get("name") or "")).split())[:26].strip(),
                             "handle": str(rec.get("handle") or "")[:20],
                             "text": snippet[:90], "side": side})
+        picks = tag_spots(getattr(project, "data", None))
+        out = [{**t, "corner": picks[t["id"]]} if t["id"] in picks else t for t in out if all_ or picks.get(t["id"]) != "off"]
         return sorted(out, key=lambda x: x["t0"])
     except Exception as e:  # noqa: BLE001 - the video plays without the tags
         import sys

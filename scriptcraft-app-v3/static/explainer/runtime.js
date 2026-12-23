@@ -1793,11 +1793,11 @@
         var k = -1;
         for (var i = 0; i < PTAGS.length; i++) { if (t >= PTAGS[i].t0 && t < PTAGS[i].t1) { k = i; break; } }
         if (k < 0) { if (ptagKey !== '') { ptagEl.style.opacity = '0'; ptagEl.style.visibility = 'hidden'; ptagKey = ''; } return; }
-        var p = PTAGS[k], same = function (q) { return q && q.handle === p.handle && q.text === p.text && q.side === p.side; };
+        var p = PTAGS[k], same = function (q) { return q && q.handle === p.handle && q.text === p.text && q.side === p.side && (q.corner || '') === (p.corner || ''); };
         var a = k, b = k;                                    // the run of scenes about this same post
         while (a > 0 && same(PTAGS[a - 1]) && PTAGS[a].t0 - PTAGS[a - 1].t1 < 0.25) a--;
         while (b + 1 < PTAGS.length && same(PTAGS[b + 1]) && PTAGS[b + 1].t0 - PTAGS[b].t1 < 0.25) b++;
-        var key = p.handle + '|' + p.text + '|' + p.side + '|' + p.id;
+        var key = p.handle + '|' + p.text + '|' + p.side + '|' + p.id + '|' + (p.corner || '');
         if (key !== ptagKey) {
             ptagKey = key;
             ptagEl.className = '';
@@ -1817,6 +1817,8 @@
     }
     function ptagSpot(p, w, h) {
         var MX = 56, corners = [[1920 - MX - w, 88], [MX, 96], [1920 - MX - w, 1080 - 76 - h], [MX, 1080 - 76 - h]];
+        var mine = { tr: 0, tl: 1, br: 2, bl: 3 }[p.corner];          // the user's own corner for this scene
+        if (mine !== undefined) return corners[mine];
         if (p.side === 'left') corners = [corners[1], corners[0], corners[3], corners[2]];
         var boxes = [], sec = document.getElementById(p.id);
         if (sec && !SCENE3D[p.id]) {

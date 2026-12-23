@@ -13780,6 +13780,15 @@ def _xv_state(p) -> dict:
         # 🗑 Deleted scenes: out of the video (hidden) and out of the strip and the list; kept to put back.
         gone = set(_xv.deleted_slides_of(d))
         out["slides"] = [{**m, "deleted": True} if m.get("hidden") and str(m.get("id")) in gone else m for m in out["slides"]]
+        try:        # 🏷️ which scenes carry a post tag, and the corner the user picked for each ("" = the app picks)
+            import explainer_postshots as _ps_s
+            _spots = _ps_s.tag_spots(d)
+            out["post_tag_spots"] = _spots
+            _tagged = {t["id"] for t in _ps_s.post_tags(p, comp, all_=True)}
+            if _tagged:
+                out["slides"] = [{**m, "post_tag": True} if str(m.get("id")) in _tagged else m for m in out["slides"]]
+        except Exception as e:  # noqa: BLE001
+            logger.warning("Post tags not read for the scene cards: %s", e)
         # 📅 An AI Weekly episode: the day of the post each scene is about, for its thumbnail (user, 2026-12-23: "add
         # the date of the post the scene is referencing on the thumbnails for this episode type (AI Weeklys); the other
         # episode types won't get that"). Read the way the post tags read it (explainer_trimdays.analyse).
@@ -18829,6 +18838,11 @@ def explainer_transitions(pid):
         import explainer_punchline as _punch
         _punch.set_on(p, data.get("punch_lines") not in (False, "false", 0, "0", None))
         logger.info(f"⚡ Explainer {pid}: punch lines {'on' if _punch.on(p.data) else 'off'}")
+    if "post_tag" in data:    # 🏷️ the corner of one scene's post tag (tl, tr, bl, br, off; anything else: the app picks)
+        import explainer_postshots as _ps_c
+        _pt = data.get("post_tag") if isinstance(data.get("post_tag"), dict) else {}
+        _ps_c.set_tag_spot(p, str(_pt.get("slide") or ""), str(_pt.get("spot") or ""))
+        return jsonify({"success": True, **_xv_state(p)})
     if "hud_label" in data:   # the section label in the top left corner (only the page hides it)
         with p.lock:
             p.data["hud_label"] = data.get("hud_label") not in (False, "false", 0, "0", None)

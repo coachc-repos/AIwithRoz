@@ -15978,7 +15978,7 @@ Thank you for watching!`;
                 const yclips = ((s.youtube || {}).clips || []).map(c => [c.id, c.slide, c.audio, c.place, c.frame || '', c.file, c.start, c.end, c.status, c.volume_db || 0,
                                                                          ...(_xvZoomLiveOK(c) ? ['live'] : [+c.zoom || 1, (c.focus || []).join(',')])]);
                 const articlesKey = (s.articles || []).map(a => [a.id, a.slide, a.chosen, a.file, a.ocr, a.spot || '']);
-                const key = s.current + '|' + JSON.stringify([s.toon_draw && [s.toon_draw.v, s.toon_draw.made], s.values, s.logo_choices, s.logos, s.span, s.visual_style, s.surface, s.film_look, s.transition_mode, s.gap_fx, s.bookends, s.clock, yclips, articlesKey, s.emphasis, s.photos, _xvShownPictures(s), s.slide_spots, s.slide_sfx_off, s.fx_sfx, s.inserts, s.host && [s.host.created, s.host.focus, s.host.sections], s.scenes3d && [s.scenes3d.ready, s.scenes3d.stale, s.scenes3d.picks, s.scenes3d.stamp], s.comprehension, s.credibility, (s.undo || {}).rev, (s.subscribe || {}).photo, s.slide_grain, s.slide_surfaces, s.hidden, s.free_scenes, s.say_behind, s.app_demos, s.app_demo_tag, s.quote_cuts, s.punch_lines, s.glass, s.hud_label, s.host_punch, s.broll && [s.broll.on, s.broll.slides],
+                const key = s.current + '|' + JSON.stringify([s.post_tag_spots, s.toon_draw && [s.toon_draw.v, s.toon_draw.made], s.values, s.logo_choices, s.logos, s.span, s.visual_style, s.surface, s.film_look, s.transition_mode, s.gap_fx, s.bookends, s.clock, yclips, articlesKey, s.emphasis, s.photos, _xvShownPictures(s), s.slide_spots, s.slide_sfx_off, s.fx_sfx, s.inserts, s.host && [s.host.created, s.host.focus, s.host.sections], s.scenes3d && [s.scenes3d.ready, s.scenes3d.stale, s.scenes3d.picks, s.scenes3d.stamp], s.comprehension, s.credibility, (s.undo || {}).rev, (s.subscribe || {}).photo, s.slide_grain, s.slide_surfaces, s.hidden, s.free_scenes, s.say_behind, s.app_demos, s.app_demo_tag, s.quote_cuts, s.punch_lines, s.glass, s.hud_label, s.host_punch, s.broll && [s.broll.on, s.broll.slides],
                     // ✂️ a footage cut-out that was just filmed (or filmed again, or removed) shows at once (user, 2026-12-21:
                     // "the footage video in the cut outs was run but no video is playing": the preview was not loaded again)
                     ((s.footage || {}).tiles || []).map(t => [t.key, t.made, t.url])]);
@@ -19174,7 +19174,7 @@ Thank you for watching!`;
                     + _xvInsertAddCell(m, running) + '</div>' + sentLine
                     + (_xv.arrangeOpen === m.id ? _xvArrangePanel(m, running) : '');
                 // 📐 Arrange holds the presenter's and the clip's spots (and the picture's and the slide's).
-                const cells = [_xvArrangeCell(m, running), _xv3dPickCell(m, running), _xvProductCell(m, running), _xvGrainCell(m, running), _xvSfxCell(m, running), _xvScriptCell(m, running), _xvPauseCell(m, running), _xvBrollCell(m, running), _xvClipSelect(m.id, running), zoomCells, _xvClipSceneCell(m, running), _xvArticleSelect(m.id, running), emBox(m), _xvPhotoCells(m, running), _xvPictureCell(m, running), _xvInsertAddCell(m, running)].filter(Boolean);
+                const cells = [_xvArrangeCell(m, running), _xv3dPickCell(m, running), _xvProductCell(m, running), _xvGrainCell(m, running), _xvSfxCell(m, running), _xvScriptCell(m, running), _xvPauseCell(m, running), _xvPostTagCell(m, running), _xvBrollCell(m, running), _xvClipSelect(m.id, running), zoomCells, _xvClipSceneCell(m, running), _xvArticleSelect(m.id, running), emBox(m), _xvPhotoCells(m, running), _xvPictureCell(m, running), _xvInsertAddCell(m, running)].filter(Boolean);
                 return (cells.length ? '<div class="xv-sctl">' + cells.join('') + '</div>' : '') + sentLine
                     + (_xv.arrangeOpen === m.id ? _xvArrangePanel(m, running) : '')
                     + _xvScriptPanel(m, running);
@@ -21829,6 +21829,21 @@ Thank you for watching!`;
         }
         // ⏸ The pause after a scene (user, 2026-12-23: "an option where we can add a pause after any scene we want to take it away"):
         // the silence in the narration after its last word, set to a length. No paid request.
+        // 🏷️ The corner of this scene's post tag (user, 2026-12-23: "give me an option of what corner the X post glyph
+        // graphic can be placed ... for each scene that has one as sometimes it overlaps the other graphics").
+        function _xvPostTagCell(m, running) {
+            if (!m.post_tag) return '';
+            const cur = ((_xv.state || {}).post_tag_spots || {})[m.id] || '';
+            const opts = [['', 'Auto (a free corner)'], ['tl', 'Upper left'], ['tr', 'Upper right'], ['bl', 'Lower left'], ['br', 'Lower right'], ['off', 'Off on this scene']];
+            return '<label onclick="event.stopPropagation()" title="Where the small X post tag sits on this scene: the tag that says which post the scene is about. Auto takes the first corner nothing else is in. No paid request; the preview loads again.">Post tag'
+                + '<span class="xv-sbox"><select class="xv-input" style="width:auto; padding:2px 4px;" data-id="' + _xvEsc(m.id) + '"' + (running ? ' disabled' : '') + ' onchange="xvPostTagSpot(this.dataset.id, this.value)">'
+                + opts.map(o => '<option value="' + o[0] + '"' + (o[0] === cur ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select></span></label>';
+        }
+        async function xvPostTagSpot(id, spot) {
+            const d = await _xvPost(_xvApi('/transitions'), { post_tag: { slide: id, spot: spot } });
+            if (!d.success) { _xvStatus('❌ ' + _xvEsc(d.error || 'Could not move the tag.'), '#f87171'); return; }
+            await _xvApply(d);
+        }
         function _xvPauseCell(m, running) {
             if (m.kind === 'intro' || m.kind === 'end' || m.kind === 'video' || m.kind === 'endcard' || m.new_slide) return '';
             const now = ((_xv.state || {}).pauses || {})[m.id];

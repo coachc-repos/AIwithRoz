@@ -171,7 +171,7 @@ finally:
 
 # 🏷️ the post a commentary scene is about, in its corner (the creator, 2026-12-23)
 _src_v = (ROOT / "explainer_video.py").read_text(encoding="utf-8"); _rt_v = (ROOT / "static/explainer/runtime.js").read_text(encoding="utf-8")
-assert "def post_tags(project, compiled: dict) -> list:" in (ROOT / "explainer_postshots.py").read_text(encoding="utf-8")
+assert "def post_tags(project, compiled: dict, all_: bool = False) -> list:" in (ROOT / "explainer_postshots.py").read_text(encoding="utf-8")
 assert '"post_tags": post_tags or [],' in _src_v and "function placePostTag(t)" in _rt_v and "CFG.post_tags" in _rt_v
 assert "#xv-ptag {" in (ROOT / "explainer_styles.py").read_text(encoding="utf-8")
 # (the preview builds its page by its own route: it must carry the same added parts as the renders' page)
@@ -179,3 +179,17 @@ _gui_v = (ROOT / "web_gui.py").read_text(encoding="utf-8")
 assert "**_xv.page_extras(p, comp, _s3d_preview)," in _gui_v and "scenes3d=s3d_list, **extras," in _src_v and "def page_extras(" in _src_v
 
 print("PASS  the real post wherever a post is shown (screenshots of the linked and answered posts on slide cards and 3D pages), the X logo, people groups, Tesla screens, chalk, frameless 3D captions, glass graphics, Last week")
+
+# 🏷️ the user's corner for a scene's post tag (2026-12-23)
+import explainer_postshots as _ps2
+class _P2:
+    import threading as _th
+    lock = _th.Lock(); data = {}
+    def save(self): pass
+_p2 = _P2()
+assert _ps2.set_tag_spot(_p2, "s31", "bl") == {"s31": "bl"} and _ps2.set_tag_spot(_p2, "s32", "off")["s32"] == "off"
+assert _ps2.set_tag_spot(_p2, "s31", "auto") == {"s32": "off"} and _ps2.tag_spots({"post_tag_spots": {"a": "zz", "b": "tr"}}) == {"b": "tr"}
+_tp = (ROOT / "templates/index.html").read_text(encoding="utf-8"); _gp = (ROOT / "web_gui.py").read_text(encoding="utf-8"); _rp = (ROOT / "static/explainer/runtime.js").read_text(encoding="utf-8")
+assert "function _xvPostTagCell(m, running)" in _tp and "_xvPostTagCell(m, running), " in _tp and "JSON.stringify([s.post_tag_spots," in _tp
+assert 'if "post_tag" in data:' in _gp and 'out["post_tag_spots"] = _spots' in _gp and "{ tr: 0, tl: 1, br: 2, bl: 3 }[p.corner]" in _rp
+print("PASS  the post tag's corner can be picked for each scene")
