@@ -4965,10 +4965,27 @@
         var was = el.classList.contains('on'), vis = el.style.visibility;
         if (!was) { el.style.visibility = 'hidden'; el.classList.add('on'); }
         try {
+            // A box with a fixed height whose content does not fit (user, 2026-12-23, of a bar's labels lying on the
+            // bar: "the text overlap with the graphics got worse"): its rows were squeezed, a row with its own height
+            // (the bar) gave way, and the row under it slid up onto it. The rows keep their heights and the box grows
+            // to hold them.
+            var grown = {};
+            for (var gi = 0; gi < el.children.length; gi++) {
+                var bx = el.children[gi];
+                if (!/px/.test(bx.style.height || '') || !bx.children.length || bx.tagName.toLowerCase() === 'svg') continue;
+                var cs = getComputedStyle(bx);
+                if (cs.display.indexOf('flex') >= 0 && cs.flexDirection.indexOf('column') === 0) {
+                    for (var ci = 0; ci < bx.children.length; ci++) bx.children[ci].style.flexShrink = '0';
+                }
+                if (bx.scrollHeight > bx.clientHeight + 3) {
+                    bx.style.height = Math.ceil(bx.scrollHeight + (bx.offsetHeight - bx.clientHeight) + 6) + 'px';
+                    grown[gi] = true;
+                }
+            }
             var kids = [];
             for (var i = 0; i < el.children.length; i++) {
                 var k = el.children[i], st = k.style;
-                if (st.position !== 'absolute' || !/px$/.test(st.top || '') || st.height || st.bottom || k.tagName === 'svg' || k.tagName === 'SVG') continue;
+                if (getComputedStyle(k).position !== 'absolute' || !/px$/.test(st.top || '') || (st.height && !grown[i]) || st.bottom || k.tagName === 'svg' || k.tagName === 'SVG') continue;
                 if (k.offsetWidth < 240 || k.offsetHeight < 40) continue;
                 kids.push({ k: k, top: k.offsetTop, h: k.offsetHeight, l: k.offsetLeft, w: k.offsetWidth, moved: 0 });
             }
