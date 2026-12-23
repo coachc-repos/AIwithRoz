@@ -193,3 +193,7 @@ _tp = (ROOT / "templates/index.html").read_text(encoding="utf-8"); _gp = (ROOT /
 assert "function _xvPostTagCell(m, running)" in _tp and "_xvPostTagCell(m, running), " in _tp and "JSON.stringify([s.post_tag_spots," in _tp
 assert 'if "post_tag" in data:' in _gp and 'out["post_tag_spots"] = _spots' in _gp and "{ tr: 0, tl: 1, br: 2, bl: 3 }[p.corner]" in _rp
 print("PASS  the post tag's corner can be picked for each scene")
+
+assert _ps2.service_scene("Christian and I have spent more than forty years, between us, working at some of the largest software companies in the world. We don't have all the answers.")
+assert _ps2.service_scene("If this is useful, please subscribe.") and not _ps2.service_scene("Dan O'Dowd is a software executive who paid for ad campaigns against Tesla's Full Self-Driving.")
+print("PASS  a service message scene carries no post tag")

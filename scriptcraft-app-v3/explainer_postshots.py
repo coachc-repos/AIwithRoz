@@ -621,6 +621,29 @@ def set_tag_spot(project, slide_id: str, spot: str) -> dict:
     return spots
 
 
+_SERVICE_RE = re.compile(r"\bsubscribe\b|thank you for watching|see you next week|this week in short|that was it for the week|"
+                         r"\bwe don['’]t have all the answers\b|\bbetween us\b[^.]{0,80}\bsoftware compan", re.I)
+
+
+def service_scene(spoken: str) -> bool:
+    """A scene that is the channel's own message, not commentary on a post: the hosts' credibility passage, the
+    subscribe ask, the recap, the close (user, 2026-12-23, of a post tag on the "40+ years between us" scene: it
+    "should not have a x post glyph on it as it is a service message only")."""
+    text = str(spoken or "")
+    if _SERVICE_RE.search(text):
+        return True
+    try:
+        import explainer_credibility as _cred
+        mine = _keys(text)
+        for line in [_cred.CREDIBILITY_DEFAULT_TEXT] + [str(v) for v in getattr(_cred, "CREDIBILITY_ALTERNATES", {}).values()]:
+            want = _keys(line)
+            if want and len(mine & want) >= max(4, 0.5 * len(want)):
+                return True
+    except Exception:  # noqa: BLE001
+        pass
+    return False
+
+
 def post_tags(project, compiled: dict, all_: bool = False) -> list:
     """[{"id": scene, "t0", "t1", "who", "handle", "text", "side": "right" | "left"}] for the commentary scenes of a
     weekly episode: the scenes after a post's own scene, up to the next post. [] for any other video."""
@@ -685,6 +708,8 @@ def post_tags(project, compiled: dict, all_: bool = False) -> list:
                 m = meta.get(r["id"]) or {}
                 if r["id"] == head or m.get("kind") in ("video", "intro", "end") or not m:
                     continue
+                if service_scene(str(said.get(r["id"]) or r.get("spoken") or m.get("spoken") or "")):
+                    continue                    # (the channel's own message: not about a post)
                 own = re.search(r'<section\b[^>]*\bid="%s"[^>]*>(.*?)</section>' % re.escape(r["id"]), html, re.S)
                 if own and (_POST_ID_RE.search(own.group(1)) or "xpost" in own.group(1) or "post-pane" in own.group(1)):
                     continue                    # (a scene that shows a post itself needs no tag)
