@@ -261,7 +261,8 @@
         if (!c) return { o: 1, blur: 0, dy: 0 };
         var quiet = c.place === 'mockup';
         var D = quiet ? 0.001 : (+ENTER[0] || 0.7), B = quiet ? 0 : (+ENTER[2] || 0);
-        var rise = (quiet || deviceOf(c)) ? 0 : (+ENTER[1] || 0);
+        // (✂️ a board's footage cut-out is a print taped to the board: its picture comes up in its frame, in place)
+        var rise = (quiet || deviceOf(c) || c.place === 'tile') ? 0 : (+ENTER[1] || 0);
         var p = clamp((t - (+c.t0)) / D, 0, 1), e = 1 - Math.pow(1 - p, 3);
         var o = p, sharp = e, tr = +c.trail || 0;
         if (tr > 0.02 && t > (+c.t1) - tr) {
@@ -334,8 +335,16 @@
             clipVid.volume = (c.audio === 'mix' ? 0.2 : 1) * soundFade(c, clipLocal);
         }
         applyClip();
-        if (window.XVFx) XVFx.styleMedia(clipMask, c, t, !!strict);
+        if (window.XVFx && c.place !== 'tile') XVFx.styleMedia(clipMask, c, t, !!strict);
+        else if (window.XVFx) XVFx.clearMedia(clipMask);
         applyEnter(clipMask, clipAnim(c, t));
+        // The picture is turned with its frame (clipFrame turns the frame by c.tilt): in an angled frame it stood
+        // straight, so its corners and the frame's did not meet (user, 2026-12-23: "the video player shape still
+        // does not match the picture frame").
+        if (+c.tilt) {
+            clipMask.style.transformOrigin = '50% 50%';
+            clipMask.style.transform = ((clipMask.style.transform || '') + ' rotate(' + (+c.tilt) + 'deg)').trim();
+        }
         return strict;
     }
 

@@ -2913,6 +2913,8 @@ def preview_clip_payloads(project: "Project", compiled: dict, url_of: Callable[[
         view = clip_view(project, c, place, pane, cover=bool(follow) or bool(c.get("box")))
         if place == "mockup":
             view["radius"] = _xm.SCREEN_RADIUS
+        if place == "tile":             # (the print's own square corners, as the render lays it: the preview rounded them)
+            view["radius"] = int(c.get("radius") or 0)
         end_fade = clip_end_fade(c, meta, place, bool(follow))
         # cid: the clip (a video slide's entry has the slide's id); follow: this is the copy made for the spot,
         # so a new zoom needs a new copy and the page loads again (the 🔍 Zoom slider moves the others live).
@@ -3610,13 +3612,16 @@ def clip_render_plan(project: "Project", start: float, end: float) -> list:
                     "lead_left": round(lead_left, 3),
                     # The entrance (and a video slide's exit) in this render's time.
                     "enter_at": None if quiet else round(t0 - float(start), 3),
-                    "rise": 0 if quiet or place in PIP_DEVICES else CLIP_ENTER_RISE,
+                    # (✂️ a board's footage cut-out is a print taped to the board: it does not slide over its own paper;
+                    # the picture comes up in its frame, in place. User, 2026-12-23: "the frame should move into place
+                    # then begin playing the video and the video should fit exactly in the picture frame")
+                    "rise": 0 if quiet or place in PIP_DEVICES or place == "tile" else CLIP_ENTER_RISE,
                     "exit_at": round(play1 - float(start), 3) if trail > 0.02 else None,
                     "exit_dur": round(trail, 3),
                     "src_skip": round(src_skip, 3), "seconds": round(remain, 3),
                     "w": int(c.get("width") or 1920) or 1920, "h": int(c.get("height") or 1080) or 1080,
                     "head_fade": 0 if quiet else round(head_left, 3), "tail": round(tail, 3),
-                    "enter_style": "" if quiet else (meta.get("fx") or ""), "leave_style": leave_style,
+                    "enter_style": "" if quiet or place == "tile" else (meta.get("fx") or ""), "leave_style": leave_style,
                     # It ends before its slide does: it fades out over its last moments (0: it holds / plays on).
                     "end_fade": end_fade,
                     "fx_amp": float(meta.get("fx_amp") or (nxt or {}).get("fx_amp") or 1),
