@@ -308,3 +308,14 @@ _ins2 = dict(_ins, tesla=True, said="Families who buy cars lose money on a Cyber
 assert td.tesla_car(_ins2) == "" and "There are no people in this picture at all" in td.shot_prompt(_ins2, [], True)
 assert td.tesla_car({"shot": "wide", "tesla": True, "said": "the Cybercab", "draw": "A white electric car waits at the curb."}) != ""
 print("ok    a family sedan in a Tesla video is not the story's Tesla")
+
+# 🧑 a real person's arms are normal arms, in the drawing request and in the picture check (the creator, 2026-12-23:
+# "elon cartoon style keeps using thin arms for Elon!!")
+import explainer_toondraw as _td2
+_elon = {"name": "Elon Musk", "real": True, "look": "a tall man", "aka": ["Elon", "Musk"]}
+_pr = _td2.shot_prompt({"shot": "close", "draw": "Elon Musk holds up a certificate", "who": "Elon Musk"}, [_elon], True)
+assert "Elon Musk's ARMS ARE NORMAL ADULT ARMS" in _pr and "NEVER for Elon Musk" in _pr
+assert "ARMS ARE NORMAL" not in _td2.shot_prompt({"shot": "wide", "draw": "Mom reads", "who": "Mom"}, [{"name": "Mom", "toon": "woman"}], True)
+assert "A REAL person in THE CAST" in _td2.CHECK_RULES and "every arm of a PLAIN cartoon person" in _td2.CHECK_RULES and "Never mark a real person down for normal arms" in _td2.CHECK_RULES
+assert "normal adult forearm" in _td2.shot_prompt({"shot": "insert", "draw": "A hand holds a certificate with a green tick"}, [], False)
+print("ok    a real person's arms are normal arms, for the illustrator and for the check")

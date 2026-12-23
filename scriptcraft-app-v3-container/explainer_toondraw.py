@@ -101,9 +101,13 @@ CHECK_RULES = (
     "Count the people: mark the picture down (5 or less) when it shows more people than THE CAST in it lists, and say "
     "how many there must be in the fix.\n"
     "- Bodies make sense: two arms and two hands a person, hands on the things they hold, nothing fused or doubled.\n"
-    "- Hands are the same everywhere: every arm in the frame is a thin skin-tone tube that ends in a small skin-tone "
-    "hand with short fingers. Mark the picture down (5 or less) when an arm ends in nothing, in a point, in a ball or "
-    "in a coloured blob, or when the arms are bare ink lines. Say which person and which arm in the fix.\n"
+    "- Hands are the same everywhere: every arm of a PLAIN cartoon person is a thin skin-tone tube that ends in a small "
+    "skin-tone hand with short fingers. Mark the picture down (5 or less) when an arm ends in nothing, in a point, in a "
+    "ball or in a coloured blob, or when the arms are bare ink lines. Say which person and which arm in the fix.\n"
+    "- A REAL person in THE CAST (a caricature of a named person) is the exception: their arms are normal adult arms, "
+    "as thick as a real arm, filling the sleeve, with a normal wrist and hand. Mark the picture down (5 or less) when a "
+    "real person's arm or wrist is a thin tube, a noodle or a stick, also in a close view of a hand that holds a thing, "
+    "and say in the fix: draw that arm at a normal adult thickness. Never mark a real person down for normal arms.\n"
     "- A phone, tablet or laptop a person holds or uses is solid (never see-through: no hand or body showing through "
     "it) and faces its user: the camera sees its back or edge, unless the brief says the screen is shown.\n"
     "- Things are things: no object has eyes, a mouth or a face.\n"
@@ -361,6 +365,13 @@ def shot_prompt(shot: dict, cast: list, has_sheet: bool, has_place: bool = False
             who += (f"There is exactly ONE {c['name']} in the picture. Nobody else has {c['name']}'s face, hair or head: every "
                     "other person is a plain cartoon bean person with a simple round face and their own hair, and looks "
                     f"nothing like {c['name']}. {c['name']}'s mouth is closed. ")
+            # (user, 2026-12-23, of a hand on a noodle arm coming out of Elon's jacket sleeve: "elon cartoon style keeps
+            # using thin arms for Elon!!". The style's own line gives every person thin tube arms, and the check sent
+            # back a picture whose arms were not tubes: the real person is said to be the exception, in both.)
+            who += (f"{c['name']}'s ARMS ARE NORMAL ADULT ARMS: as thick as a real grown man's arm from the shoulder to "
+                    "the wrist, filling the sleeve, with a normal wrist and a full-size hand. The thin tube arms of this "
+                    f"style are ONLY for the plain bean people, NEVER for {c['name']}: not when the arm is raised, reaches "
+                    "out, points, or holds a thing up, and not in a close view of the hand. ")
         if (shot.get("who") or "").strip() or extra:        # (the head count: no doubles, no onlookers)
             n = len(people)
             who += (f"Exactly {n} {'person is' if n == 1 else 'people are'} in this picture, each one once, and nobody "
@@ -370,6 +381,10 @@ def shot_prompt(shot: dict, cast: list, has_sheet: bool, has_place: bool = False
                + ("" if kind == "insert" else "; any person here is a new simple character in the same style") + ". ")
     if not people and kind == "insert" and not re.search(r"\b(?:hand|hands|finger|person|people|man|woman|child|rider|driver|crowd)\b", text, re.I):
         who += "There are no people in this picture at all: nobody stands in it and nobody sits in any car. "
+    if not people and kind == "insert" and re.search(r"\b(?:hand|hands|fingers?)\b", text, re.I):
+        # (a close view of a hand with nobody named: the arm it is on is a real arm, not the style's thin tube)
+        who += ("The hand in this close view is a full-size hand on a normal wrist and a normal adult forearm that "
+                "fills its sleeve: never a thin tube, a noodle or a stick behind the hand. ")
     place = ""
     if staging and kind != "insert":
         place = "The place, the same in every shot of it: " + " ".join(staging.split()).rstrip(".") + ". "
