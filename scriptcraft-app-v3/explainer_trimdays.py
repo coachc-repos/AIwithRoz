@@ -131,7 +131,7 @@ def analyse(slides: list, week: tuple, deleted=()) -> dict:
     lo, hi = week
     year = lo.year
     rows = []
-    added_day = None
+    added_day, added_head = None, ""
     for m in slides or []:
         if m.get("new_slide") and not m.get("role"):
             # A scene added later for one post (the creator, 2026-12-23, after leaving days out: "there are days
@@ -145,13 +145,22 @@ def analyse(slides: list, week: tuple, deleted=()) -> dict:
                 day = acts[0] if acts else found[0][0]
             elif re.match(r"\s*(?:also\s+)?(?:on\s+)?(?:the|that)\s+same\s+day\b", spoken, re.I):
                 day = added_day
-            added_day = day if day is not None else added_day
-            rows.append({"id": str(m["id"]), "section": "added:" + str(m["id"]), "hook": False, "dates": found, "spoken": spoken,
+            # A post is told in two to four added scenes (who posted, its quote, what Elon did, what it is about): a
+            # scene with no day of its own, right after one, goes on with that post. The week's recap is no post.
+            goes_on = day is None and added_day is not None and added_head and rows and rows[-1].get("added") \
+                and not re.match(r"\s*(?:so,?\s+)?this week in short\b", spoken, re.I)
+            if goes_on:
+                day = added_day
+            else:
+                added_head = str(m["id"]) if day is not None else ""
+            added_day = day if day is not None else None
+            rows.append({"id": str(m["id"]), "section": "added:" + (added_head or str(m["id"])), "hook": False, "dates": found, "spoken": spoken,
                          "seconds": round(float(m["t1"]) - float(m["t0"]), 2), "added": True,
                          "deleted": bool(m.get("deleted")) or bool(m.get("hidden")) or str(m["id"]) in set(deleted or ()),
                          "day": day.isoformat() if day else "", "kind": "post" if day else "",
-                         **({"all": [day], "head": str(m["id"])} if day else {})})
+                         **({"all": [day], "head": added_head or str(m["id"])} if day else {})})
             continue
+        added_day, added_head = None, ""
         if m.get("insert") or m.get("new_slide") or m.get("kind") in ("intro", "end", "video", "credibility"):
             continue
         spoken = str(m.get("spoken") or "")

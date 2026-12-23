@@ -342,7 +342,7 @@ import pathlib as _pl
 _root = _pl.Path(__file__).resolve().parents[1]
 _gui, _tpl = (_root / "web_gui.py").read_text(encoding="utf-8"), (_root / "templates/index.html").read_text(encoding="utf-8")
 for need in ('@app.route("/api/explainer/<pid>/late-posts", methods=["POST"])', 'lane="late"', "_elon_weekly.late_ask(posts, first)",
-             '_xv.insert_add(proj, prev, "", known=base, kind="slide", text=ps["text"])', "_xv_make_talk_voice(proj, rec[\"id\"]", "leak_guard(ps[\"text\"])"):
+             '_xv.insert_add(proj, prev, "", known=base, kind="slide", text=part)', "_xv.insert_set_talk(proj, rec[\"id\"], f, part", "leak_guard(ps[\"text\"])"):
     assert need in _gui, need
 for need in ('id="xvLateBox"', "function _xvRenderLate()", "async function xvLateFind()", "async function xvLateAdd()", "Posts this episode missed"):
     assert need in _tpl, need
@@ -394,7 +394,7 @@ assert [e["id"] for e in ew.count_edits(_sc2, 27, None)] == ["s08"]             
 assert ew.count_edits(_sc, 24, _d2.date(2026, 12, 19))[0]["id"] == "s08"            # an earlier day never moves the week's end back
 assert ew.num_words(24) == "twenty four" and ew.num_words(112) == "one hundred twelve" and ew.words_num("forty three") == 43 and ew.words_num("posts") is None
 assert ew.spoken_day(_d2.date(2026, 12, 21)) == "December twenty-first" and ew.spoken_day(_d2.date(2026, 1, 30)) == "January thirtieth"
-assert "counts = _xv_hook_counts_update(proj, client, cancel, status, new_n=len(made))" in _wg and 'if action == "counts":' in _wg
+assert "counts = _xv_hook_counts_update(proj, client, cancel, status, new_n=len(passages))" in _wg and 'if action == "counts":' in _wg
 print("OK weekly: the count up front follows the posts that are added")
 
 # A one-word answer is said as what he did; a 💯 is "gave it a one hundred" (the creator, 2026-12-23)
@@ -412,3 +412,17 @@ assert ew.emoji_said_fix(_t4) == 'generation. Elon gave it a one hundred. The po
 _t5 = 'Elon replied, "Very impressive model production line!" Elon praises it.'
 assert ew.emoji_said_fix(_t5) == _t5
 print("OK weekly: shared with one word, and an explained one hundred")
+
+# 🎬 a post added later is told in two to four scenes, cut at sentence ends (the creator, 2026-12-23)
+_pp = ('On Monday, December 21, Elon shared a post from SpaceX. SpaceX wrote: "Our Starlink production facility in Bastrop, Texas is where we build '
+       'kits with our partners and suppliers every single day. It is also where our future satellites will be built. Really." Elon added his own words: "K3 or bust!" He shared it to highlight the '
+       'plan for building these satellites at the Texas facility.')
+_ps = ew.split_passage(_pp)
+assert " ".join(_ps) == _pp and len(_ps) == 4 and _ps[0].endswith("from SpaceX.") and _ps[1].startswith("SpaceX wrote:") and _ps[1].endswith('Really."'), _ps
+assert _ps[2].startswith("Elon added") and _ps[3].startswith("He shared it to")
+assert ew.split_passage("Elon posted a short line. It is short.") == ["Elon posted a short line. It is short."]
+assert len(ew.split_passage("So, this week in short: " + "Elon said many things about many topics. " * 12)) == 1
+assert "part 3 of 4" in ew.part_note(2, _ps) and "his exact reply text" in ew.part_note(2, _ps) and "what the post is about" in ew.part_note(3, _ps)
+assert "who posted and when" in ew.part_note(0, _ps) and "quoted words" in ew.part_note(1, _ps) and ew.part_note(0, ["one"]) == ""
+assert "_elon_weekly.split_passage(whole)" in _wg and "def _xv_talk_parts(" in _wg and "feedback=notes.get(iid) or \"\"" in _wg
+print("OK weekly: a post added later is told in several scenes from one reading")

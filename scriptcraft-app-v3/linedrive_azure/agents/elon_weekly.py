@@ -808,6 +808,88 @@ LATE_LAST_LINE = LAST_LINE
 _LATE_LAST_RE = re.compile(r"\s*\bAnd that was it for the week[.!]?", re.I)
 
 
+# A post added later is told in two or three scenes, not one long one (the creator, 2026-12-23: "you can see the drop
+# off in animations and assets for slides at the end given they were added posts later. we need to fix that"; each
+# added post was one scene of 25 to 35 seconds, against about 8 seconds a scene before). The passage is cut at
+# sentence ends: the post and its quote; what Elon did with it; what it is about.
+_SPLIT_REACT_RE = re.compile(r"^(?:Elon|He|Musk|Elon Musk)\b[^.!?\"“]{0,60}?\b(?:replied|answered|added|laughed|agreed|agrees|gave|praised|praises|"
+                             r"applauded|disagree[ds]?|shared it|shared that|responded|reacted|wrote back|did not say)\b", re.I)
+_SPLIT_ABOUT_RE = re.compile(r"^(?:The post|This post|That post|This is|That is|It is about|He is (?:talking|commenting|pointing|responding|"
+                             r"confirming|encouraging|saying|warning)|He shared it to)\b", re.I)
+SPLIT_MIN_WORDS = 45            # a passage shorter than this stays one scene
+SPLIT_FIRST_MAX = 36            # words: a longer first part gives its opening sentence a scene of its own
+SPLIT_PART_MIN = 8              # words: a shorter part joins the part beside it
+
+
+def _sentences(text: str) -> list:
+    """The passage's sentences; a sentence end inside a quotation does not end the sentence."""
+    out, cur, deep = [], "", False
+    t = " ".join(str(text or "").split())
+    for i, ch in enumerate(t):
+        cur += ch
+        if ch in "“":
+            deep = True
+        elif ch in "”":
+            deep = False
+        elif ch == '"':
+            deep = not deep
+        nxt = t[i + 1:i + 2]
+        if not deep and nxt in ("", " ") and (ch in ".!?" or (ch in '"”' and cur.rstrip('"”')[-1:] in ".!?")):
+            if cur.strip():
+                out.append(cur.strip())
+            cur = ""
+    if cur.strip():
+        out.append(cur.strip())
+    return out
+
+
+def split_passage(text: str) -> list:
+    """The passage as the scenes it is told in: [text, ...] (one item when it is short or has no clear parts).
+    Joined with spaces, the parts are the passage, word for word."""
+    whole = " ".join(str(text or "").split())
+    sents = _sentences(whole)
+    if len(whole.split()) < SPLIT_MIN_WORDS or len(sents) < 3 or is_recap(whole):
+        return [whole] if whole else []
+    react = next((i for i, x in enumerate(sents) if i >= 1 and _SPLIT_REACT_RE.match(x)), None)
+    about = next((i for i, x in enumerate(sents) if i >= 1 and (react is None or i > react) and _SPLIT_ABOUT_RE.match(x)), None)
+    cuts = {i for i in (react, about) if i}
+    first_end = min(cuts) if cuts else len(sents)
+    # (the post's own part is long when its quote is: who posted and when is a scene, the quoted words the next)
+    if first_end >= 2 and len(" ".join(sents[:first_end]).split()) > SPLIT_FIRST_MAX and len(sents[0].split()) >= SPLIT_PART_MIN:
+        cuts.add(1)
+    cuts = sorted(cuts)
+    parts = [" ".join(sents[a:b]) for a, b in zip([0] + cuts, cuts + [len(sents)])]
+    k = 0
+    while len(parts) > 1 and k < len(parts):             # a part too short to be a scene joins its neighbour
+        if len(parts[k].split()) < SPLIT_PART_MIN:
+            if k + 1 < len(parts):
+                parts[k:k + 2] = [parts[k] + " " + parts[k + 1]]
+            else:
+                parts[k - 1:k + 1] = [parts[k - 1] + " " + parts[k]]
+                k -= 1
+            continue
+        k += 1
+    return parts
+
+
+def part_note(k: int, parts: list) -> str:
+    """What Claude is told when it makes the scene of part `k`: its place in the post's telling."""
+    if len(parts) < 2:
+        return ""
+    whole = " ".join(parts)
+    mine = parts[k]
+    if _SPLIT_ABOUT_RE.match(mine):
+        role = "this part says what the post is about, for a viewer new to it: show that subject (a thing, a logo, a figure), not the post card again."
+    elif _SPLIT_REACT_RE.match(mine):
+        role = "this part is what Elon did with the post: his exact reply text or emoji, large, is the picture; the post may stay small beside it."
+    elif k == 0 and len(parts) > 1 and not re.search(r"[\"“]", mine):
+        role = "this part says who posted and when: show the person or the account and the day (a calendar), and the post coming up."
+    else:
+        role = "this part is the post's quoted words: the post itself is the picture, large."
+    return (f"This scene is part {k + 1} of {len(parts)} scenes that tell ONE post, back to back. The whole telling is: \"{whole[:1400]}\" "
+            "Show ONLY what this part's words say, and make it a different picture from the other parts: " + role)
+
+
 def is_recap(text: str) -> bool:
     """Is this the week's quick recap ("So, this week in short: ...")?"""
     return bool(re.match(r"\s*(?:so,?\s+)?this week in short\b", str(text or ""), re.I))

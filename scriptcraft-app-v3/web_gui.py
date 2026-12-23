@@ -14544,6 +14544,67 @@ def _xv_voice_cfg() -> tuple:
             "revoice_noise": bool(settings.get("elevenlabs_revoice_noise", False))}, ""
 
 
+def _xv_talk_parts(proj, tag: str, parts: list, cfg: dict, status, cancel, what: str = "new scenes") -> Optional[list]:
+    """One reading of a passage that is told in several scenes, cut into one sound file a scene (🎬 a post added
+    later: elon_weekly.split_passage). The whole passage is read in ONE ElevenLabs request, so the voice runs on
+    from scene to scene as one telling; its words are timed (forced alignment) and the sound is cut in the breath
+    between two parts. Returns [Path, ...] in the order of `parts` (the caller removes them); ONE path, the whole
+    reading, when the words could not be timed (the caller then makes one scene of the passage: the reading is
+    not paid for twice)."""
+    import subprocess
+    key, voice_id, similarity = cfg["key"], cfg["voice_id"], cfg["similarity"]
+    text = " ".join(parts)
+    status("talk", f"ElevenLabs is reading the {what} in {cfg['voice_name']}…", 0.2)
+    vs = _eleven_voice_settings(key, voice_id, similarity,
+                                cfg["clone"] if cfg["model_id"] in ELEVEN_CLONE_STRENGTH_MODELS else None)
+    audio, _rid = _eleven_tts_part(key, voice_id, cfg["model_id"], text, [], vs)
+    if cancel is not None and cancel.is_set():
+        raise _xv.Cancelled()
+    if cfg["revoice"]:
+        try:
+            audio = _eleven_revoice_bytes(audio, key, voice_id, similarity, cfg["revoice_noise"])
+        except Exception as e:
+            _xv_log(f"⚠️ Talk track sound not cleaned up ({_redact_secret(str(e), key)}); kept as read", "warning")
+    folder = proj.dir / "working" / "media"
+    folder.mkdir(parents=True, exist_ok=True)
+    raw = folder / (f"talk_{tag}_raw.wav" if audio[:4] == b"RIFF" else f"talk_{tag}_raw.mp3")
+    raw.write_bytes(audio)
+    out = []
+    try:
+        try:
+            words, _loss = _xv.align_words(raw, text, key)
+        except Exception as e:  # noqa: BLE001 - one scene of the whole passage
+            _xv_log(f"⚠️ The reading could not be timed ({_redact_secret(str(e), key)[:120]}): the post is one scene", "warning")
+            words = []
+        words = [w for w in words or [] if str(w.get("text") or "").strip()]
+        counts = [len(p.split()) for p in parts]
+        if len(parts) < 2 or len(words) != sum(counts):
+            whole = folder / f"talk_{tag}_p0.wav"
+            subprocess.run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-i", str(raw), "-ar", "48000", "-ac", "2", str(whole)],
+                           check=True, capture_output=True, timeout=300)
+            out.append(whole)
+            return out
+        total = _audio_seconds(raw)
+        cuts, at = [0.0], 0
+        for n in counts[:-1]:
+            at += n
+            cuts.append(round((float(words[at - 1]["end"]) + float(words[at]["start"])) / 2, 3))
+        cuts.append(total)
+        for k in range(len(parts)):
+            piece = folder / f"talk_{tag}_p{k}.wav"
+            subprocess.run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-i", str(raw), "-ss", f"{cuts[k]:.3f}", "-to", f"{cuts[k + 1]:.3f}",
+                            "-af", "afade=t=in:d=0.02,areverse,afade=t=in:d=0.02,areverse", "-ar", "48000", "-ac", "2", str(piece)],
+                           check=True, capture_output=True, timeout=300)
+            out.append(piece)
+        return out
+    except Exception:
+        for f in out:
+            f.unlink(missing_ok=True)
+        raise
+    finally:
+        raw.unlink(missing_ok=True)
+
+
 def _xv_make_talk_voice(proj, iid: str, text: str, cfg: dict, status, cancel, what: str = "talk track") -> dict:
     """The saved ElevenLabs voice reads `text` for insert `iid` (one request, cleaned up
     like the voiceover), levelled like the narration. Returns the insert record."""
@@ -15641,17 +15702,30 @@ def explainer_late_posts(pid):
             if old:
                 with proj.lock:
                     proj.write("script.txt", _elon_weekly._LATE_LAST_RE.sub("", proj.read("script.txt") or ""))
-        made, prev = [], after
+        # 🎬 Each post is told in two to four scenes (who posted, its quoted words, what Elon did, what it is about),
+        # not one long one: one reading of the passage, cut at the breath between the parts (_xv_talk_parts).
+        made, prev, notes = [], after, {}
         for k, ps in enumerate(passages):
             if cancel is not None and cancel.is_set():
                 raise _xv.Cancelled()
-            base = {m["id"] for m in proj.compile().get("slides") or [] if not m.get("insert")}
-            rec = _xv.insert_add(proj, prev, "", known=base, kind="slide", text=ps["text"])
-            _xv.insert_update(proj, rec["id"], text=ps["text"][:_xv.INSERT_TALK_MAX], sound="talk")
+            whole = ps["text"][:_xv.INSERT_TALK_MAX]
+            parts = _elon_weekly.split_passage(whole) or [whole]
             status("talk", f"ElevenLabs reads passage {k + 1} of {len(passages)}…", 0.15 + 0.35 * k / len(passages))
-            _xv_make_talk_voice(proj, rec["id"], ps["text"][:_xv.INSERT_TALK_MAX], cfg, status, cancel, "new scene")
-            made.append(rec["id"])
-            prev = rec["id"]
+            files = _xv_talk_parts(proj, f"late{k}_{int(time.time())}", parts, cfg, status, cancel, "new scenes")
+            if len(files) != len(parts):
+                parts = [" ".join(parts)]                     # (the words were not timed: one scene)
+            try:
+                for j, (part, f) in enumerate(zip(parts, files)):
+                    base = {m["id"] for m in proj.compile().get("slides") or [] if not m.get("insert")}
+                    rec = _xv.insert_add(proj, prev, "", known=base, kind="slide", text=part)
+                    _xv.insert_update(proj, rec["id"], text=part, sound="talk")
+                    _xv.insert_set_talk(proj, rec["id"], f, part, voice=cfg["voice_name"])
+                    notes[rec["id"]] = _elon_weekly.part_note(j, parts)
+                    made.append(rec["id"])
+                    prev = rec["id"]
+            finally:
+                for f in files:
+                    f.unlink(missing_ok=True)
         # The script kept with the video gets the passages and their links: the app reads and shows these posts.
         with proj.lock:
             new_from = len((proj.read("script.txt") or "").rstrip())      # (the new passages' links start here)
@@ -15694,15 +15768,15 @@ def explainer_late_posts(pid):
             if cancel is not None and cancel.is_set():
                 raise _xv.Cancelled()
             status("slide", f"Claude makes scene {k + 1} of {len(made)}…", 0.6 + 0.35 * k / len(made))
-            _xv.write_insert_slide(proj, client, cancel, status, _xv_log, iid=iid)
+            _xv.write_insert_slide(proj, client, cancel, status, _xv_log, iid=iid, feedback=notes.get(iid) or "")
         _xv_3d_after_job(proj, client, status, cancel)
         try:        # 🔢 the count up front says what the episode covers now
-            counts = _xv_hook_counts_update(proj, client, cancel, status, new_n=len(made))
+            counts = _xv_hook_counts_update(proj, client, cancel, status, new_n=len(passages))
         except _xv.Cancelled:
             raise
         except Exception as e:  # noqa: BLE001 - the new scenes are in; the count is told
             counts = {"changed": [], "why": str(e)[:160]}
-        msg = (f"➕ {len(made)} new scene(s) for the posts this episode missed, after {after}. Each has its own voice; "
+        msg = (f"➕ {len(passages)} post(s) this episode missed, told in {len(made)} new scene(s) after {after}. Each has its own voice; "
                "the scenes already edited did not change. "
                + (f"🔢 The count up front now says {counts.get('covered')} AI posts ({', '.join(counts['changed'])} read again). " if counts.get("changed")
                   else f"🔢 The count up front was not changed ({counts.get('why')}). ")

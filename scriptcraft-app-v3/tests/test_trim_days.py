@@ -86,6 +86,16 @@ _more = slides + [dict(S(26, "c9", "On Tuesday, December 15, Elon shared a post 
 _p2 = td.plan(_more, WEEK, ["2026-12-15"])
 assert {"vi_a", "vi_b"} <= set(_p2["cut"]) and not ({"vi_c", "vi_d"} & set(_p2["cut"])), _p2["cut"]
 assert "2026-12-23" in {x["date"] for x in _p2["days"]}
+# a post told in several added scenes: the scenes with no day of their own go with it; the recap does not
+_parts = slides + [dict(S(26, "c9", "On Tuesday, December 15, Elon shared a post from the account XFreeze."), id="vi_a", new_slide=True, insert=True),
+                   dict(S(27, "c9", 'That account wrote: "We need more electricity."'), id="vi_a2", new_slide=True, insert=True),
+                   dict(S(28, "c9", "Elon agreed. The post is about energy for AI."), id="vi_a3", new_slide=True, insert=True),
+                   dict(S(29, "c9", "On Wednesday, December 23, Elon posted about robots."), id="vi_c", new_slide=True, insert=True),
+                   dict(S(30, "c9", "He is talking about machines."), id="vi_c2", new_slide=True, insert=True),
+                   dict(S(31, "c9", "So, this week in short: Elon said many things."), id="vi_d", new_slide=True, insert=True)]
+_p3 = td.plan(_parts, WEEK, ["2026-12-15"])
+assert {"vi_a", "vi_a2", "vi_a3"} <= set(_p3["cut"]) and not ({"vi_c", "vi_c2", "vi_d"} & set(_p3["cut"])), _p3["cut"]
+assert {"vi_c", "vi_c2"} <= set(td.plan(_parts, WEEK, ["2026-12-23"])["cut"])
 days = {x["date"]: x for x in p["days"]}
 assert "2026-12-14" in days and days["2026-12-14"]["with"] == ["Sunday, December 13"] and days["2026-12-13"]["scenes"] == 2
 assert abs(p["seconds"] - 5.0 * len(cut)) < 0.01
