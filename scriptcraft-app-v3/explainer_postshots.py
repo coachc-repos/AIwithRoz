@@ -621,9 +621,10 @@ def post_tags(project, compiled: dict) -> list:
             if r.get("kind") == "post" and r.get("head") and not r.get("clip_of"):
                 by_head.setdefault(r["head"], []).append(r)
         out = []
+        unit_post: dict = {}        # head scene -> its post
+        by_sec: dict = {}           # chapter -> the posts told in it
+        tagged = []                 # (row, the post of its unit)
         for head, unit in by_head.items():
-            if len(unit) < 2:
-                continue
             # The post of this unit: the one its own scene shows, else the one the unit's words are about.
             sec = re.search(r'<section\b[^>]*\bid="%s"[^>]*>(.*?)</section>' % re.escape(head), html, re.S)
             shown = _POST_ID_RE.search(sec.group(1)) if sec else None
@@ -631,13 +632,30 @@ def post_tags(project, compiled: dict) -> list:
             if not pid:
                 told = " ".join(str(said.get(r["id"]) or r.get("spoken") or "") for r in unit[:3])
                 pid = pick(store, told, "")
+            if not pid or pid not in store:
+                continue
+            unit_post[head] = pid
+            by_sec.setdefault(unit[0].get("section"), []).append(pid)
+            for r in unit:
+                tagged.append((r, pid, head))
+        for r, unit_pid, head in tagged:
+            # A commentary scene can go back to an earlier post of its chapter ("Elon's rule sets two options" after
+            # another post was told): its own words say which post, when they say it clearly.
+            mine = _keys(str(said.get(r["id"]) or r.get("spoken") or ""))
+            def near(p_):
+                rec_ = store.get(p_) or {}
+                return len(mine & (_keys(rec_.get("text")) | _keys(rec_.get("note"))))
+            pid = unit_pid
+            best = max(by_sec.get(r.get("section")) or [unit_pid], key=near)
+            if best != unit_pid and near(best) >= 3 and near(best) >= near(unit_pid) + 2:
+                pid = best
             rec = store.get(pid or "") or {}
             text = _PIC_LINK_RE.sub("", " ".join(str(rec.get("text") or "").split())).strip()
             if not rec or not text:
                 continue
             words = text.strip("\"“”'‘’ ").split()
             snippet = (" ".join(words[:TAG_WORDS])).strip("\"“”") + ("…" if len(words) > TAG_WORDS else "")
-            for r in unit:
+            for r in [r]:
                 m = meta.get(r["id"]) or {}
                 if r["id"] == head or m.get("kind") in ("video", "intro", "end") or not m:
                     continue

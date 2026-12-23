@@ -174,5 +174,8 @@ _src_v = (ROOT / "explainer_video.py").read_text(encoding="utf-8"); _rt_v = (ROO
 assert "def post_tags(project, compiled: dict) -> list:" in (ROOT / "explainer_postshots.py").read_text(encoding="utf-8")
 assert '"post_tags": post_tags or [],' in _src_v and "function placePostTag(t)" in _rt_v and "CFG.post_tags" in _rt_v
 assert "#xv-ptag {" in (ROOT / "explainer_styles.py").read_text(encoding="utf-8")
+# (the preview builds its page by its own route: it must carry the same added parts as the renders' page)
+_gui_v = (ROOT / "web_gui.py").read_text(encoding="utf-8")
+assert "**_xv.page_extras(p, comp, _s3d_preview)," in _gui_v and "scenes3d=s3d_list, **extras," in _src_v and "def page_extras(" in _src_v
 
 print("PASS  the real post wherever a post is shown (screenshots of the linked and answered posts on slide cards and 3D pages), the X logo, people groups, Tesla screens, chalk, frameless 3D captions, glass graphics, Last week")

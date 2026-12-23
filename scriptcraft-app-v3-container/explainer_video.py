@@ -16050,6 +16050,25 @@ def _toon_clips(project: "Project", compiled: dict, url=None) -> dict:
         return {}
 
 
+def page_extras(project: "Project", compiled: dict, scenes3d: Optional[list]) -> dict:
+    """The page parts the app adds over the scenes, for EVERY page of a video: the preview's and the renders' (user,
+    2026-12-23: "I STILL don't see any on screen reference of the post the commentary is talking about": the post
+    tag was given to the renders' page only, and the preview is built by its own route). {"slide_reads": the quotes
+    read out on flat added slides, "post_tags": the post a commentary scene is about}. page_html(**page_extras(...))."""
+    out = {"slide_reads": [], "post_tags": []}
+    try:
+        import explainer_scenes3d as _s3d_r
+        out["slide_reads"] = _s3d_r.flat_reads(compiled, skip=[str((sc or {}).get("id")) for sc in scenes3d or []])
+    except Exception as e:  # noqa: BLE001 - the slides play without the card
+        print(f"Quote cards left out of the page: {e}", file=sys.stderr)
+    try:
+        import explainer_postshots as _ps_t
+        out["post_tags"] = _ps_t.post_tags(project, compiled)
+    except Exception as e:  # noqa: BLE001 - the video plays without the tags
+        print(f"Post tags left out of the page: {e}", file=sys.stderr)
+    return out
+
+
 def write_page(project: Project, compiled: dict, mode: str, name: str) -> Path:
     page = project.dir / "pages" / name
     page.parent.mkdir(parents=True, exist_ok=True)
@@ -16061,12 +16080,7 @@ def write_page(project: Project, compiled: dict, mode: str, name: str) -> Path:
     # needs where they sit (a split slide shrinks into the other half).
     clips = preview_clip_payloads(project, compiled, lambda rel: "")
     s3d_list = scenes3d_for(project, compiled, look)
-    try:
-        import explainer_scenes3d as _s3d_r
-        reads_flat = _s3d_r.flat_reads(compiled, skip=[str((sc or {}).get("id")) for sc in s3d_list or []])
-    except Exception as e:  # noqa: BLE001 - the slides play without the card
-        print(f"Quote cards left out of the page: {e}", file=sys.stderr)
-        reads_flat = []
+    extras = page_extras(project, compiled, s3d_list)
     page.write_text(page_html(compiled, mode=mode, title=project.data.get("title") or "Explainer",
                               host=project.page_host(compiled), clips=clips,
                               visual={"style": style}, film_look=look, words=load_words(project),
@@ -16074,8 +16088,7 @@ def write_page(project: Project, compiled: dict, mode: str, name: str) -> Path:
                               articles=article_layer, emphasis=emphasis_layer,
                               demos=demo_payloads(compiled, load_youtube(project.data)["clips"], mode),
                               capture=_page_capture(project), no_clip=no_clip_slides(project),
-                              scenes3d=s3d_list, slide_reads=reads_flat,
-                              post_tags=__import__("explainer_postshots").post_tags(project, compiled),
+                              scenes3d=s3d_list, **extras,
                               props3d=props3d_for(project, look),
                               free=free_parts(project, compiled),
                               sims=sim_parts(project, compiled),

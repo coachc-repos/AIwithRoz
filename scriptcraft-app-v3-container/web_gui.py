@@ -14151,7 +14151,9 @@ def explainer_preview(pid):
     if cred_pub.get("mode") == "file" and cred_pub.get("file_url"):
         books["credibility"] = cred_pub["file_url"]
         books["credibility_audio"] = "clip"
+    _s3d_preview = _xv.scenes3d_for(p, comp, film_look, n)
     page = _xv.page_html(comp, mode="preview", title=p.data.get("title") or "Explainer", host=host,
+                         **_xv.page_extras(p, comp, _s3d_preview),      # 💬 quote cards on flat added slides, 🏷️ post tags
                          clips=_xv.preview_clip_payloads(p, comp, _clip_url),
                          broll_src={r["slide"]: _clip_url(r["file"]) for r in comp.get("broll") or []},
                          media_origin=origin, visual={"style": visual_style},
@@ -14160,7 +14162,7 @@ def explainer_preview(pid):
                          demos=_xv.demo_payloads(comp, _xv.load_youtube(p.data)["clips"], "preview"),
                          no_clip=_xv.no_clip_slides(p),
                          capture=_xv._page_capture(p),      # the demo window as the render draws it (its tab, its beats)
-                         bookends=books, scenes3d=_xv.scenes3d_for(p, comp, film_look, n),
+                         bookends=books, scenes3d=_s3d_preview,
                          props3d=_xv.props3d_for(p, film_look),
                          free=_xv.free_parts(p, comp),        # 🎬 the free 3D scenes that play
                          sims=_xv.sim_parts(p, comp),        # 🖥️ the simulated demos that play
