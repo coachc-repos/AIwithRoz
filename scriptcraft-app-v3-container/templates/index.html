@@ -20597,10 +20597,29 @@ Thank you for watching!`;
                     '<div style="padding:6px 8px; border-bottom:1px solid #111827; font-size:0.84em;"><b style="color:#e2e8f0;">' + _xvEsc(g.label) + '</b> <span style="color:#64748b;">· ' + _xvEsc(g.section || '') + ' · '
                     + _xvEsc(_xvNum(g.ids[0])) + (g.ids.length > 1 ? ' to ' + _xvEsc(_xvNum(g.ids[g.ids.length - 1])) : '') + ' · ' + _xvFmt(g.seconds) + '</span><br><span style="color:#cbd5e1;">“' + _xvEsc(g.first) + '…”</span></div>').join('') + '</div>'
                     : '<div style="color:#94a3b8; font-size:0.85em; margin-top:6px;">No scene of those days is left in the video.</div>';
+                if ((plan.fixes || []).length && plan.cut.length) h += '<div style="margin-top:8px; font-size:0.84em; color:#94a3b8;">🔢 ' + plan.fixes.length + ' chapter line(s) count posts that go. The app corrects them when you leave the days out: '
+                    + plan.fixes.map(f => _xvEsc(_xvNum(f.id)) + ' (' + f.now + ' → ' + f.n + ')').join(', ') + '.</div>';
                 if ((plan.warnings || []).length) h += '<div style="margin-top:8px; font-size:0.84em; color:#fbbf24;">These lines stay and may now be wrong. Change their words in the scene’s Script box (ElevenLabs reads them again):'
                     + plan.warnings.map(w => '<div style="color:#cbd5e1; margin-top:3px;"><a href="#" style="color:#60a5fa;" data-id="' + _xvEsc(w.id) + '" onclick="xvGoSlide(this.dataset.id); return false;">' + _xvEsc(_xvNum(w.id)) + '</a> “' + _xvEsc(w.text) + '” <span style="color:#94a3b8;">(' + _xvEsc(w.why) + ')</span></div>').join('') + '</div>';
             }
+            // 🔢 chapter lines that count posts which are not in the video now (a trim made before the app corrected them, or days put back)
+            if ((td.fixes || []).length && !(plan && plan.cut.length)) h += '<div style="margin-top:8px; font-size:0.84em; color:#fbbf24;">🔢 ' + td.fixes.length + ' chapter line(s) count posts that are not in the video now: '
+                + td.fixes.map(f => '<a href="#" style="color:#60a5fa;" data-id="' + _xvEsc(f.id) + '" onclick="xvGoSlide(this.dataset.id); return false;">' + _xvEsc(_xvNum(f.id)) + '</a> (' + f.now + ' → ' + f.n + ')').join(', ')
+                + ' <button class="xv-btn small" type="button"' + (busy ? ' disabled' : '') + ' onclick="xvTrimFix()">Correct them</button></div>';
             el.innerHTML = h;
+        }
+        function _xvTrimFixAsk(n, what) {
+            return confirm(what + '\n\n' + n + ' chapter line(s) count their posts and would be wrong. Correct them too?\n\nElevenLabs reads each line again with the right number (' + n + ' paid request(s)) and Claude makes those scenes again (paid).\n\nOK: correct them. Cancel: leave the lines as they are.');
+        }
+        async function xvTrimFix() {
+            const n = ((((_xv.state || {}).trim_days || {}).fixes) || []).length;
+            if (!n || !confirm('Correct ' + n + ' chapter line(s)?\n\nElevenLabs reads each line again with the right number (' + n + ' paid request(s)) and Claude makes those scenes again (paid).')) return;
+            xvPause();
+            const d = await _xvPost(_xvApi('/trim-days'), { title: _xv.title, action: 'fix' });
+            if (!d.success) { _xvStatus('❌ ' + _xvEsc(d.error || 'Could not start.'), '#f87171'); return; }
+            _xv.scriptCache = {};
+            _xv.state = Object.assign(_xv.state || {}, d);
+            await xvRefresh();
         }
         function _xvTrimDays() { return (((_xv.state || {}).trim_days || {}).days || []).filter(d => (_xv.trimTicks || {})[d.date]).map(d => d.date); }
         async function xvTrimPlan() {
@@ -20609,8 +20628,11 @@ Thank you for watching!`;
             _xv.trimPlan = d.plan; _xvRenderTrim();
         }
         async function xvTrimApply() {
-            const d = await _xvPost(_xvApi('/trim-days'), { title: _xv.title, action: 'apply', days: _xvTrimDays() });
+            const nfix = ((_xv.trimPlan || {}).fixes || []).length;
+            const fix = nfix ? _xvTrimFixAsk(nfix, 'The scenes of those days will be left out.') : false;
+            const d = await _xvPost(_xvApi('/trim-days'), { title: _xv.title, action: 'apply', days: _xvTrimDays(), fix: fix });
             if (!d.success) { _xvStatus('❌ ' + _xvEsc(d.error || 'Could not take them out.'), '#f87171'); return; }
+            if (fix && !d.fixing && d.fix_error) _xvStatus('⚠️ The lines were not corrected: ' + _xvEsc(d.fix_error), '#fbbf24');
             const p = d.plan || {};
             _xv.trimTicks = {};
             await _xvApply(d);
@@ -20620,6 +20642,7 @@ Thank you for watching!`;
         }
         async function xvTrimUndo() {
             const d = await _xvPost(_xvApi('/trim-days'), { title: _xv.title, action: 'undo' });
+            if (d.success && (((d.trim_days || {}).fixes) || []).length) setTimeout(xvTrimFix, 400);       // 🔢 the counts go back too (asks first)
             if (!d.success) { _xvStatus('❌ ' + _xvEsc(d.error || 'Could not put them back.'), '#f87171'); return; }
             _xv.trimPlan = null;
             await _xvApply(d);

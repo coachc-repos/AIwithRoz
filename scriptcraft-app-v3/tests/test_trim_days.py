@@ -62,7 +62,26 @@ assert {"s23", "s24"} <= cut
 # The hook: the week's count and days go, and the teaser of the post that goes; the series line and the close stay.
 assert {"s02", "s03", "s04", "s05", "s06"} <= cut and "s01" not in cut and "s25" not in cut
 warn = {w["id"]: w["why"] for w in p["warnings"]}
-assert "s07" in warn and "counts" in warn["s07"] and "s20" in warn and "s17" in warn, warn
+# A chapter line that counts its posts is corrected by the app (2026-12-23), not listed as maybe wrong; a line that
+# names the day another account posted, of a post that stays, is right and is not listed.
+fixes = {f["id"]: f for f in p["fixes"]}
+assert "s17" in warn and "s20" not in warn and "s07" not in warn, warn
+assert fixes["s07"]["n0"] == 3 and fixes["s07"]["n"] == 2 and fixes["s07"]["now"] == 3 and "s19" not in fixes, fixes
+assert td.fix_count_text("Cybercab got three posts, and one of them is the week's lead.", 2) == "Cybercab got two posts, and one of them is the week's lead."
+assert td.fix_count_text("Cybercab got three posts.", 1) == "Cybercab got one post."
+assert td.fix_count_text("Grok Bot got five of the AI posts. It books hotels.", 4) == "Grok Bot got four of the AI posts. It books hotels."
+# the count it had before any day went is kept: after the line says "two", putting the days back asks for "three" again
+_again = [dict(x, spoken=td.fix_count_text(x["spoken"], 2)) if x["id"] == "s07" else x for x in slides]
+assert td.plan(_again, WEEK, [], lines={"s07": {"n0": 3}})["fixes"][0]["n"] == 3
+assert td.plan(_again, WEEK, ["2026-12-13", "2026-12-14"], lines={"s07": {"n0": 3}})["fixes"] == []
+# 🆕 a scene added later for a post is that post's unit, on the day its own words give ("The same day": the added scene before it)
+_more = slides + [dict(S(26, "c9", "On Tuesday, December 15, Elon shared a post from the account XFreeze."), id="vi_a", new_slide=True, insert=True),
+                  dict(S(27, "c9", "The same day, Elon answered a post from Demis Hassabis."), id="vi_b", new_slide=True, insert=True),
+                  dict(S(28, "c9", "On Wednesday, December 23, Elon posted about robots."), id="vi_c", new_slide=True, insert=True),
+                  dict(S(29, "c9", "So, this week in short: Elon said many things."), id="vi_d", new_slide=True, insert=True)]
+_p2 = td.plan(_more, WEEK, ["2026-12-15"])
+assert {"vi_a", "vi_b"} <= set(_p2["cut"]) and not ({"vi_c", "vi_d"} & set(_p2["cut"])), _p2["cut"]
+assert "2026-12-23" in {x["date"] for x in _p2["days"]}
 days = {x["date"]: x for x in p["days"]}
 assert "2026-12-14" in days and days["2026-12-14"]["with"] == ["Sunday, December 13"] and days["2026-12-13"]["scenes"] == 2
 assert abs(p["seconds"] - 5.0 * len(cut)) < 0.01
@@ -77,6 +96,6 @@ assert "s08" not in r["cut"] and "s10" in r["cut"] and "s08" in r["all"]
 assert td.plan(slides, WEEK, [])["cut"] == []
 
 g = (ROOT / "web_gui.py").read_text(encoding="utf-8"); t = (ROOT / "templates/index.html").read_text(encoding="utf-8")
-assert '@app.route("/api/explainer/<pid>/trim-days", methods=["POST"])' in g and "_xv.set_slides_deleted(p, got[\"cut\"], True)" in g
-assert "function _xvRenderTrim()" in t and 'id="xvTrimBox"' in t and "async function xvTrimUndo()" in t
+assert '@app.route("/api/explainer/<pid>/trim-days", methods=["POST"])' in g and "_xv.set_slides_deleted(p, narr, True)" in g and "_xv.set_slides_hidden(p, added, True)" in g and 'if action == "fix":' in g
+assert "function _xvRenderTrim()" in t and 'id="xvTrimBox"' in t and "async function xvTrimUndo()" in t and "async function xvTrimFix()" in t
 print("PASS  leave out days: post units by the day Elon posted, whole sentences, emptied chapters, the hook's count, warnings")

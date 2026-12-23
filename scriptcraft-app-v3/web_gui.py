@@ -15339,14 +15339,91 @@ def _xv_trim_public(p, state: dict) -> dict:
         if not wk:
             return {}
         import explainer_trimdays as _td
-        got = _td.plan(p.compile().get("slides") or [], wk, [], _xv.deleted_slides_of(p.data))
+        got = _td.plan(p.compile().get("slides") or [], wk, [], _xv.deleted_slides_of(p.data), _xv_trim_lines(p))
         rec = p.data.get("trim_days") if isinstance(p.data.get("trim_days"), dict) else {}
-        gone = set(_xv.deleted_slides_of(p.data))
+        gone = set(_xv.deleted_slides_of(p.data)) | (set(_xv.hidden_slides_of(p.data)) & set(rec.get("hid") or []))
         ids = [i for i in rec.get("ids") or [] if i in gone]
-        return {"trim_days": {"days": got["days"], "out": list(rec.get("days") or []) if ids else [], "ids": ids}}
+        # "fixes": chapter lines whose count of posts is wrong for the scenes that are in the video now
+        return {"trim_days": {"days": got["days"], "out": list(rec.get("days") or []) if ids else [], "ids": ids,
+                              "fixes": got.get("fixes") or []}}
     except Exception as e:  # noqa: BLE001
         logger.warning("Trim days not listed: %s", e)
         return {}
+
+
+def _xv_trim_lines(p) -> dict:
+    """{scene id: {"n0": the count its line had before any day was left out}} (kept apart from the trim's own
+    record, so "Put them back" can set the lines right again)."""
+    got = p.data.get("trim_lines")
+    return got if isinstance(got, dict) else {}
+
+
+def _xv_trim_fix_start(p) -> tuple:
+    """🔢 Start the job that reads the chapter count lines again with the right number (ElevenLabs, paid) and has
+    Claude make their scenes again (paid). (started, why not, how many lines)."""
+    import explainer_reread as _rr
+    import explainer_trimdays as _td
+    wk = _xv_trim_week(p)
+    if not wk:
+        return False, "This is not a weekly Elon AI update.", 0
+    fixes = _td.plan(p.compile().get("slides") or [], wk, [], _xv.deleted_slides_of(p.data), _xv_trim_lines(p)).get("fixes") or []
+    if not fixes:
+        return False, "", 0
+    key = _eleven_key()
+    if not key:
+        return False, "Add your ElevenLabs API key in 🔑 API Keys first.", len(fixes)
+    if not (p.dir / "narration.wav").is_file():
+        return False, "This video's narration file is missing.", len(fixes)
+    if _xv.job_running(p.id) or _xv.job_running(p.id, "render"):
+        return False, "Something is running for this video. Try again when it is done.", len(fixes)
+    try:
+        voice = _xv_script_voice(p, p.data.get("title") or "", {})
+    except ValueError as e:
+        return False, str(e), len(fixes)
+    client = _get_anthropic_client(timeout=900.0)
+
+    def job(proj, cancel, status):
+        changed, skipped = [], []
+        for k, f in enumerate(fixes):
+            if cancel is not None and cancel.is_set():
+                raise _xv.Cancelled()
+            sid = f["id"]
+            status("counts", f"Chapter counts: ElevenLabs reads line {k + 1} of {len(fixes)} again…", 0.1 + 0.8 * k / len(fixes))
+            try:
+                cur = _rr.scene_script(proj, sid)["text"]
+                new = _td.fix_count_text(cur, int(f["n"]))
+                if new == cur:
+                    skipped.append(sid)
+                    continue
+                res = _xv_script_job(proj, cancel, status, plan=_rr.plan_reread(proj, sid, new), key=key, voice=voice)
+            except (ValueError, RuntimeError) as err:
+                skipped.append(sid)
+                _xv_log(f"🔢 Chapter count on {sid}: not changed ({_redact_secret(str(err), key)[:200]})", "warning")
+                continue
+            changed.append(sid)
+            with proj.lock:
+                lines = dict(_xv_trim_lines(proj))
+                if int(f["n"]) == int(f["n0"]):
+                    lines.pop(sid, None)             # (back to what it said before any day went)
+                else:
+                    lines[sid] = {"n0": int(f["n0"])}
+                proj.data["trim_lines"] = lines
+            proj.save()
+            try:        # its picture shows the new number
+                notes = (res.get("rebuild") or {}).get("feedback") or ""
+                if client is not None and notes:
+                    _xv.revise(proj, client, cancel, status, _xv_log, feedback=notes, slide_ids=[sid], warnings={}, stills={}, agents=False)
+                    _rr.rebuilt(proj, [sid])
+            except Exception as err:  # noqa: BLE001 - "Make the scene again" on its card does it later
+                _xv_log(f"🔢 {sid} is read again, but its picture was not made again: {str(err)[:160]}", "warning")
+        msg = (f"🔢 {len(changed)} chapter line(s) now count the posts that are in the video ({', '.join(changed)})." if changed
+               else "🔢 No chapter line was changed.") + (f" Not changed: {', '.join(skipped)} (change its words in its Script box)." if skipped else "")
+        _xv_log(msg)
+        return {"message": msg, "changed": changed}
+
+    if not _xv.start_job(p, "trim-lines", job, _xv_log):
+        return False, "Something is already running for this video.", len(fixes)
+    return True, "", len(fixes)
 
 
 @app.route("/api/explainer/<pid>/trim-days", methods=["POST"])
@@ -15362,14 +15439,25 @@ def explainer_trim_days(pid):
     if action == "undo":
         rec = p.data.get("trim_days") if isinstance(p.data.get("trim_days"), dict) else {}
         ids = [i for i in rec.get("ids") or [] if i in set(_xv.deleted_slides_of(p.data))]
-        if not ids:
+        hid = [i for i in rec.get("hid") or [] if i in set(_xv.hidden_slides_of(p.data))]
+        if not ids and not hid:
             return jsonify({"success": False, "error": "No trimmed scenes to put back."}), 400
-        _xv.set_slides_deleted(p, ids, False)
+        if ids:
+            _xv.set_slides_deleted(p, ids, False)
+        if hid:                      # (scenes added later were hidden, not deleted)
+            _xv.set_slides_hidden(p, hid, False)
+        ids = ids + hid
         with p.lock:
             p.data["trim_days"] = {}
         p.save()
         _xv_log(f"✂️ Days put back: {len(ids)} scene(s) are in the video again")
-        return jsonify({"success": True, **_xv_state(p), "back": ids})
+        fixing = _xv_trim_fix_start(p) if data.get("fix") else (False, "", 0)       # 🔢 the chapter counts go back too
+        return jsonify({"success": True, **_xv_state(p), "back": ids, "fixing": fixing[0], "fix_error": fixing[1]})
+    if action == "fix":          # 🔢 read the chapter count lines again with the right number (paid; the user's own press)
+        ok, why, n = _xv_trim_fix_start(p)
+        if not ok:
+            return jsonify({"success": False, "error": why or "Every chapter line counts its posts right."}), 400
+        return jsonify({"success": True, "lines": n, **_xv_state(p)})
     wk = _xv_trim_week(p)
     if not wk:
         return jsonify({"success": False, "error": "This is not a weekly Elon AI update with a WEEK line in its script."}), 400
@@ -15377,7 +15465,7 @@ def explainer_trim_days(pid):
     if not days:
         return jsonify({"success": False, "error": "Tick the days to leave out."}), 400
     import explainer_trimdays as _td
-    got = _td.plan(p.compile().get("slides") or [], wk, days, _xv.deleted_slides_of(p.data))
+    got = _td.plan(p.compile().get("slides") or [], wk, days, _xv.deleted_slides_of(p.data), _xv_trim_lines(p))
     if action == "plan":
         return jsonify({"success": True, "plan": got})
     if action != "apply":
@@ -15386,17 +15474,26 @@ def explainer_trim_days(pid):
         return jsonify({"success": False, "error": "Something is running for this video. Try again when it is done."}), 409
     if not got["cut"]:
         return jsonify({"success": False, "error": "No scene of those days is left in the video."}), 400
+    # A scene added later for a post cannot be deleted like a narration scene: it is hidden (out of the preview and
+    # the renders the same way), and "Put them back" shows it again.
+    added = [i for i in got["cut"] if str(i).startswith("vi_")]
+    narr = [i for i in got["cut"] if i not in added]
     try:
-        _xv.set_slides_deleted(p, got["cut"], True)
+        if narr:
+            _xv.set_slides_deleted(p, narr, True)
+        if added:
+            _xv.set_slides_hidden(p, added, True)
     except ValueError as e:
         return jsonify({"success": False, "error": str(e)}), 400
     rec = p.data.get("trim_days") if isinstance(p.data.get("trim_days"), dict) else {}
     with p.lock:
         p.data["trim_days"] = {"days": sorted(set(list(rec.get("days") or []) + days)),
-                               "ids": list(dict.fromkeys(list(rec.get("ids") or []) + got["cut"])), "at": time.time()}
+                               "ids": list(dict.fromkeys(list(rec.get("ids") or []) + got["cut"])),
+                               "hid": list(dict.fromkeys(list(rec.get("hid") or []) + added)), "at": time.time()}
     p.save()
     _xv_log(f"✂️ Days left out ({', '.join(days)}): {len(got['cut'])} scene(s), {got['seconds']:.0f} s shorter")
-    return jsonify({"success": True, **_xv_state(p), "plan": got})
+    fixing = _xv_trim_fix_start(p) if data.get("fix") else (False, "", 0)           # 🔢 the chapter counts follow
+    return jsonify({"success": True, **_xv_state(p), "plan": got, "fixing": fixing[0], "fix_error": fixing[1]})
 
 
 def _xv_late_public(p) -> dict:

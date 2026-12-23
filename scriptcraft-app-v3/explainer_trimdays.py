@@ -45,6 +45,33 @@ _RANGE_RE = re.compile(r"\bfrom\b[^.!?]*\bto\b", re.I)
 # A chapter line that counts its posts ("Grok Bot got five of the fifteen AI posts").
 _CHAPTER_COUNT_RE = re.compile(r"\bgot (?:one|two|three|four|five|six|seven|eight|nine|ten|\d+)(?: of the [\w -]+?)? (?:AI )?posts?\b", re.I)
 _BACK_RE = re.compile(r"(?:the post|that post|this post|neither post|the posts|he |she |it |that |this |they |his |the same|also )", re.I)
+_NUMS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"]
+_GOT_RE = re.compile(r"(\bgot )(one|two|three|four|five|six|seven|eight|nine|ten|\d+)((?: of the [\w -]+?)? (?:AI )?)(posts?)\b", re.I)
+
+
+def count_in(text: str) -> Optional[int]:
+    """The number a chapter line gives for its posts ("Grok Bot got five of the AI posts" -> 5), None when it has none."""
+    m = _GOT_RE.search(text or "")
+    if not m:
+        return None
+    raw = m.group(2).lower()
+    return int(raw) if raw.isdigit() else _NUMS.index(raw)
+
+
+def fix_count_text(text: str, n: int) -> str:
+    """The line with its count of posts set to `n` ("got five of the AI posts" -> "got three of the AI posts";
+    "got three posts" -> "got one post"). Other words are not touched."""
+    def put(m):
+        word = _NUMS[n] if 0 <= n <= 10 else str(n)
+        if m.group(2)[:1].isupper():
+            word = word.capitalize()
+        noun = m.group(4)
+        if not m.group(3).strip():                  # ("got three posts": the noun follows the number)
+            noun = "post" if n == 1 else "posts"
+        return m.group(1) + word + m.group(3) + noun
+    return _GOT_RE.sub(put, text or "", count=1)
+
+
 LOOK_AHEAD = 4          # scenes: how far after another account's post his answer may come
 
 
@@ -91,7 +118,27 @@ def analyse(slides: list, week: tuple, deleted=()) -> dict:
     lo, hi = week
     year = lo.year
     rows = []
+    added_day = None
     for m in slides or []:
+        if m.get("new_slide") and not m.get("role"):
+            # A scene added later for one post (the creator, 2026-12-23, after leaving days out: "there are days
+            # still in the timeline"): it is that post's whole unit, on the day its own words give. "The same day"
+            # is the day of the added scene before it. Posts found later can be after the script's week.
+            spoken = str(m.get("spoken") or "")
+            found = dates_in(spoken, year, lo, None)
+            day = None
+            if found:
+                acts = [d for d, a, _b in found if _ELON_ACT_RE.search(_sentence_at(spoken, a))]
+                day = acts[0] if acts else found[0][0]
+            elif re.match(r"\s*(?:also\s+)?(?:on\s+)?(?:the|that)\s+same\s+day\b", spoken, re.I):
+                day = added_day
+            added_day = day if day is not None else added_day
+            rows.append({"id": str(m["id"]), "section": "added:" + str(m["id"]), "hook": False, "dates": found, "spoken": spoken,
+                         "seconds": round(float(m["t1"]) - float(m["t0"]), 2), "added": True,
+                         "deleted": bool(m.get("deleted")) or bool(m.get("hidden")) or str(m["id"]) in set(deleted or ()),
+                         "day": day.isoformat() if day else "", "kind": "post" if day else "",
+                         **({"all": [day], "head": str(m["id"])} if day else {})})
+            continue
         if m.get("insert") or m.get("new_slide") or m.get("kind") in ("intro", "end", "video", "credibility"):
             continue
         spoken = str(m.get("spoken") or "")
@@ -100,15 +147,17 @@ def analyse(slides: list, week: tuple, deleted=()) -> dict:
                      "dates": found, "spoken": spoken, "seconds": round(float(m["t1"]) - float(m["t0"]), 2),
                      "deleted": bool(m.get("deleted")) or str(m["id"]) in set(deleted or ()), "day": "", "kind": ""})
     if rows:                                   # everything in the first section is the opening (the hook)
-        first = rows[0]["section"]
+        first = next((r["section"] for r in rows if not r.get("added")), "")
         for r in rows:
+            if r.get("added"):
+                continue
             if r["section"] != first:
                 break
             r["hook"] = True
     # --- the body: post units, chapter by chapter
     cur, cur_sec, head = None, None, ""
     for i, r in enumerate(rows):
-        if r["hook"]:
+        if r["hook"] or r.get("added"):
             continue
         if r["section"] != cur_sec:
             cur, cur_sec = None, r["section"]
@@ -131,6 +180,7 @@ def analyse(slides: list, week: tuple, deleted=()) -> dict:
                             hit = [x for x in nx["dates"] if _ELON_ACT_RE.search(_sentence_at(nx["spoken"], x[1]))]
                             if hit:
                                 d = hit[0][0]
+                                r["lead_in"] = True      # (the post he answers: one post with his answer's scene)
                                 break
                             if nx["dates"]:
                                 break
@@ -149,7 +199,7 @@ def analyse(slides: list, week: tuple, deleted=()) -> dict:
     return {"rows": rows, "days": days}
 
 
-def plan(slides: list, week: tuple, remove: list, deleted=()) -> dict:
+def plan(slides: list, week: tuple, remove: list, deleted=(), lines: Optional[dict] = None) -> dict:
     """What leaving out the days `remove` (iso dates) takes out: {"cut": [ids], "groups": [{day, label, ids,
     seconds, first}], "warnings": [{id, text, why}], "seconds": cut seconds, "days": [{date, label, scenes,
     seconds}]}. Scenes already deleted are not cut again."""
@@ -238,16 +288,31 @@ def plan(slides: list, week: tuple, remove: list, deleted=()) -> dict:
             groups.append(cur)
         cur["ids"].append(rid)
         cur["seconds"] = round(cur["seconds"] + r["seconds"], 1)
-    warnings = []
+    # A chapter line that counts its posts is corrected, not left wrong (the creator, 2026-12-23, of the list of
+    # lines that "may now be wrong": "why am I getting this message when I add or remove it should take care of
+    # this??"). `fixes`: [{id, n0 (the count it had before any day went), n (the count it must say), now (what it
+    # says)}]; the app reads the line again with the new number. `lines`: {id: {"n0"}} kept from earlier trims.
+    # (A line that names the day ANOTHER account posted, of a post that stays, is right as it is: no longer listed.)
+    warnings, fixes = [], []
     for r in rows:
-        if r["id"] in cut or r["deleted"]:
+        if r["id"] in cut or r["deleted"] or r["hook"] or r.get("added"):
             continue
-        said = [d.isoformat() for d, _a, _b in r["dates"] if d.isoformat() in gone_days]
-        if said:
-            warnings.append({"id": r["id"], "text": " ".join(r["spoken"].split())[:140],
-                             "why": "it names " + ", ".join(_label(_dt.date.fromisoformat(d)) for d in sorted(set(said))) + " and stays (it also tells a post that stays)"})
-        elif cut and not r["hook"] and _CHAPTER_COUNT_RE.search(r["spoken"]) and any(x["section"] == r["section"] and x["id"] in cut for x in rows):
-            warnings.append({"id": r["id"], "text": " ".join(r["spoken"].split())[:140], "why": "it counts this chapter's posts, and one of them goes"})
+        now_n = count_in(r["spoken"]) if _CHAPTER_COUNT_RE.search(r["spoken"]) else None
+        if now_n is None:
+            continue
+        heads_gone = sum(1 for x in rows if x["section"] == r["section"] and x.get("head") == x["id"] and x["day"]
+                         and not x.get("lead_in") and (x["id"] in cut or x["deleted"]))
+        try:
+            n0 = int(((lines or {}).get(r["id"]) or {}).get("n0") or now_n)
+        except (TypeError, ValueError):
+            n0 = now_n
+        want = n0 - heads_gone
+        if want == now_n:
+            continue
+        if want >= 1:
+            fixes.append({"id": r["id"], "n0": n0, "n": want, "now": now_n, "text": " ".join(r["spoken"].split())[:140]})
+        else:
+            warnings.append({"id": r["id"], "text": " ".join(r["spoken"].split())[:140], "why": "it counts this chapter's posts and some of them go; the app could not work out the new count"})
     flagged = {w["id"] for w in warnings}
     for i, r in enumerate(rows):
         if i and r["id"] not in cut and not r["deleted"] and not r["hook"] and rows[i - 1]["id"] in cut and rows[i - 1]["section"] == r["section"] \
@@ -267,4 +332,4 @@ def plan(slides: list, week: tuple, remove: list, deleted=()) -> dict:
              # (posts of other days that he answered on this day: they go and stay with it)
              "with": [_label(_dt.date.fromisoformat(x)) for x in sorted(also.get(d) or []) if x != d]} for d in sorted(per)]
     return {"cut": todo, "all": [rid for rid in order if rid in cut], "groups": [{k: v for k, v in g.items() if k != "tag"} for g in groups],
-            "warnings": warnings, "seconds": round(sum(rows[idx[i]]["seconds"] for i in todo), 1), "days": days}
+            "warnings": warnings, "fixes": fixes, "seconds": round(sum(rows[idx[i]]["seconds"] for i in todo), 1), "days": days}
