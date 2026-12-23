@@ -513,6 +513,7 @@ def dress(html: str, project, said: dict) -> str:
     return _SEC_RE.sub(section, html)
 
 
+_SHEET_OWNER_RE = re.compile(r"\s*(?:the\s+)?(.{2,40}?)['’]s\s+(?:own\s+)?(?:post|tweet|reply|answer|thread)\b", re.I)
 _SHEET_POST_RE = re.compile(r"\b(?:tweets?|posts?|posted|reposts?|thread)\b|@\w", re.I)
 
 
@@ -523,13 +524,48 @@ def dress_scenes(scenes: list, project, said: dict) -> list:
     if not scenes or (not store and not (project.data.get("photos") or {})):
         return scenes
 
+    # One page, one post (user, 2026-12-23, of the opening's quick 3D scenes, each with a page "Elon Musk's post" in
+    # the same spot: "the posts on the 3D model starts with one post and flips to another right away - what is going
+    # on??!!"). Each scene picked its picture by its own few words, so the same page showed a new post every two
+    # seconds, and some were not the named person's posts at all. So: a page that names its author ("Elon Musk's
+    # post") shows only that author's posts; and a page with no words of its own (no quoted line) that stands in the
+    # same place through scenes that follow each other keeps the picture it had.
+    held: dict = {}             # (place, page key, its words) -> (the post it shows, when the last scene with it ended)
+    spot = {"t0": 0.0, "t1": 0.0, "place": ""}
+    HOLD_GAP = 8.0              # seconds: a flat slide or two between two 3D scenes of one place does not change the page
+                                # (the world stays behind a flat slide, and its page with it)
+
+    def by_author(text: str) -> dict:
+        m = _SHEET_OWNER_RE.match(str(text or ""))
+        want = _keys(m.group(1)) if m else set()
+        if not want:
+            return store
+        mine = {sid: rec for sid, rec in store.items() if want & (_keys(rec.get("name")) | _keys(rec.get("handle")) | _keys(re.sub(r"(?<=[a-z])(?=[A-Z])", " ", str(rec.get("handle") or ""))))}
+        return mine or store
+
+    def choose(node, told):
+        text, label = str(node.get("text") or ""), str(node.get("label") or "")
+        plain = "|" not in text and not label.strip()                      # (a page with no line of its own)
+        key = (spot["place"], str(node.get("key") or ""), " ".join(text.split()).lower())
+        was = held.get(key)
+        if plain and was and spot["t0"] - was[1] <= HOLD_GAP and was[0] in store:
+            held[key] = (was[0], spot["t1"])
+            return was[0]
+        pool = by_author(text)
+        got = pick(pool, told, f"{text} {label}")
+        if not got and pool is not store and plain:
+            got = pick(pool, told + " " + " ".join(str(r.get("text") or "") for r in list(pool.values())[:1]), f"{text} {label}")
+        if got and plain:
+            held[key] = (got, spot["t1"])
+        return got
+
     def walk(node, told):
         if isinstance(node, list):
             return [walk(x, told) for x in node]
         if not isinstance(node, dict):
             return node
         if node.get("kind") == "sheet" and _SHEET_POST_RE.search(f'{node.get("text") or ""} {node.get("label") or ""}'):
-            got = pick(store, told, f'{node.get("text") or ""} {node.get("label") or ""}')
+            got = choose(node, told)
             if got:
                 # (only the post's own card: the page's loading outline under it is cut off, as beside a quote)
                 rec = store[got]
@@ -541,4 +577,11 @@ def dress_scenes(scenes: list, project, said: dict) -> list:
             return {**node, "avatar": face} if face else node
         return {k: walk(v, told) for k, v in node.items()}
 
-    return [walk(sc, str((said or {}).get((sc or {}).get("id")) or "")) for sc in scenes]
+    out = []
+    for sc in scenes:
+        try:
+            spot.update(t0=float((sc or {}).get("t0") or 0), t1=float((sc or {}).get("t1") or 0), place=str((sc or {}).get("place") or ""))
+        except (TypeError, ValueError):
+            spot.update(t0=1e9, t1=1e9, place="")
+        out.append(walk(sc, str((said or {}).get((sc or {}).get("id")) or "")))
+    return out

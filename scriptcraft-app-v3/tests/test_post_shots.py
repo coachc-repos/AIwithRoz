@@ -148,4 +148,25 @@ assert "looks exactly like the real one" in xb.grok_prompt("A red Tesla Model Y 
 assert "padding: 46px 52px 44px;" in css and "padding: 26px 32px 30px;" in sty
 # 🗓 Clips: "Last week", the default for a weekly episode
 assert "[7, 'Last week']" in tpl and xi.WEEK_DAYS == 7 and "_xi.WEEK_DAYS if _elon_weekly.wants_weekly(" in gui
+# One page, one post: a page that names its author shows only that author's posts, and a page with no words of its
+# own keeps its picture through scenes that follow each other in one place (the creator, 2026-12-23)
+import explainer_postshots as _ps1
+class _P1:
+    dir = Path("/nonexistent"); data = {}
+_store1 = {"1": {"file": "a.png", "name": "Sam E", "handle": "SamE1311025", "text": "sell Grok Bot posts this week episode", "h": 10, "w": 10},
+           "2": {"file": "b.png", "name": "Elon Musk", "handle": "elonmusk", "text": "All Teslas made in the last years can do this", "h": 10, "w": 10},
+           "3": {"file": "c.png", "name": "Elon Musk", "handle": "elonmusk", "text": "Grok Bot usage limits break even revenue", "h": 10, "w": 10}}
+_orig1 = (_ps1.shots, _ps1.uri, _ps1._size, _ps1.card_bottom, _ps1.avatar)
+_ps1.shots = lambda project: _store1; _ps1.uri = lambda project, sid, *a, **k: "uri:" + sid; _ps1._size = lambda *a, **k: (100, 100)
+_ps1.card_bottom = lambda path: 10; _ps1.avatar = lambda *a, **k: ""
+try:
+    _page = lambda: {"kind": "sheet", "key": "post", "text": "Elon Musk's post", "label": ""}
+    _sc1 = [{"id": "a", "place": "week", "t0": 0, "t1": 2, "objects": [_page()]}, {"id": "b", "place": "week", "t0": 2, "t1": 4, "objects": [_page()]},
+            {"id": "c", "place": "week", "t0": 4, "t1": 6, "objects": [_page()]}, {"id": "d", "place": "week", "t0": 60, "t1": 66, "objects": [_page()]}]
+    _said1 = {"a": "All Teslas made in the last five years can do this", "b": "sell Grok Bot posts this week episode", "c": "Grok Bot usage limits break even revenue", "d": "Grok Bot usage limits break even revenue"}
+    _got1 = [sc["objects"][0].get("shot") for sc in _ps1.dress_scenes(_sc1, _P1(), _said1)]
+    assert _got1 == ["uri:2", "uri:2", "uri:2", "uri:3"], _got1          # (never Sam E's post on "Elon Musk's post"; d is a minute later: its own)
+finally:
+    _ps1.shots, _ps1.uri, _ps1._size, _ps1.card_bottom, _ps1.avatar = _orig1
+
 print("PASS  the real post wherever a post is shown (screenshots of the linked and answered posts on slide cards and 3D pages), the X logo, people groups, Tesla screens, chalk, frameless 3D captions, glass graphics, Last week")
