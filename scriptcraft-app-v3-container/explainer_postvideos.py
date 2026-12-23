@@ -135,10 +135,12 @@ def probe(url: str, runner=None) -> Optional[dict]:
 
 
 def find(script: str, *, reader: Optional[Callable] = None, prober: Optional[Callable] = None,
-         cancel=None, status: Callable = lambda *a, **k: None) -> dict:
+         cancel=None, status: Callable = lambda *a, **k: None, from_pos: Optional[int] = None) -> dict:
     """{"posts": how many posts were read, "found": [{post, url, how, handle, seconds, title, text, pos}],
     "unread": [post ids X did not serve]}: one video a post, the post he answers or shows before his own."""
-    posts = script_posts(script)[:MAX_POSTS]
+    posts = script_posts(script)
+    # `from_pos`: only the posts linked from there on (the passages added later, at the script's end).
+    posts = ([p for p in posts if p["pos"] >= from_pos] if from_pos is not None else posts)[:MAX_POSTS]
     pages = (reader or read_embeds)([p["id"] for p in posts]) if posts else {}
     prober = prober or probe
     found, unread, seen = [], [], set()
@@ -211,19 +213,49 @@ def place_for(f: dict, script: str, spoken: str, slides: list) -> str:
     return str(hit.get("id")) if hit is not None else ""
 
 
+def late_pos(script: str) -> Optional[int]:
+    """Where the passages added later start in the script (their heading), None when it has none."""
+    try:
+        from linedrive_azure.agents import elon_weekly as _ew
+        at = str(script or "").find(f"Heading: {_ew.LATE_HEADING}")
+    except Exception:  # noqa: BLE001
+        at = -1
+    return at if at >= 0 else None
+
+
+def late_slide(f: dict, script: str, slides: list) -> str:
+    """The scene added later that tells the post a video belongs to: the one whose own words share the most words
+    with the passage that follows the post's link."""
+    want = _keys(near_words(script, f.get("pos") or 0, 90)) | _keys(f.get("text") or "")
+    best, top = "", 3
+    for m in slides or []:
+        hits = len(want & _keys(m.get("spoken") or ""))
+        if hits > top:
+            best, top = str(m.get("id") or ""), hits
+    return best
+
+
 def pull(project, *, cancel=None, status: Callable = lambda *a, **k: None, log: Callable = lambda *a, **k: None,
-         reader: Optional[Callable] = None, prober: Optional[Callable] = None, downloader: Optional[Callable] = None) -> dict:
+         reader: Optional[Callable] = None, prober: Optional[Callable] = None, downloader: Optional[Callable] = None,
+         from_pos: Optional[int] = None) -> dict:
     """Find the videos in the script's posts, download the start of each, cut a clip and put it on the slide about
-    that post. Returns {"posts", "added": [{slide, label, url}], "kept": how many were there already, "unread"}."""
+    that post. Returns {"posts", "added": [{slide, label, url}], "kept": how many were there already, "unread"}.
+    `from_pos`: only the posts linked from that place of the script on, each on the scene ADDED for it (user,
+    2026-12-23: "we HAVE to make sure if there are posts with videos we include the video and play it in a frame
+    even if it is 3D"); what an earlier look found is kept."""
     import explainer_articles as xa
     import explainer_video as xv
     script = project.read("script.txt") or ""
-    got = find(script, reader=reader, prober=prober, cancel=cancel, status=status)
+    got = find(script, reader=reader, prober=prober, cancel=cancel, status=status, from_pos=from_pos)
     try:
         slides = project.compile().get("slides") or [] if project.data.get("current") else []
     except Exception:  # noqa: BLE001
         slides = []
-    real = [m for m in slides if not m.get("insert") and m.get("kind") not in ("intro", "end", "video")]
+    late = from_pos is not None
+    if late:
+        real = [m for m in slides if m.get("new_slide") and not m.get("role")]
+    else:
+        real = [m for m in slides if not m.get("insert") and m.get("kind") not in ("intro", "end", "video")]
     known = {m["id"] for m in real}
     spoken = (script + "\n" + (project.read("spoken.txt") or "")).strip()
     added, kept, errors = [], 0, []
@@ -253,7 +285,7 @@ def pull(project, *, cancel=None, status: Callable = lambda *a, **k: None, log: 
             log(f"⚠️ The video in {url} was not downloaded: {str(e)[:160]}", "warning")
             continue
         # The slide about that post: the one that says the post's words, else the narration by its note.
-        slide = place_for(f, script, spoken, real)
+        slide = late_slide(f, script, real) if late else place_for(f, script, spoken, real)
         taken = {c.get("slide") for c in xv.load_youtube(project.data)["clips"] if c.get("slide")} | set(xv.no_clip_ids(project.data))
         if slide and slide in known and slide not in taken:
             xv.yt_assign(project, clip["id"], slide, known=known)
@@ -262,7 +294,14 @@ def pull(project, *, cancel=None, status: Callable = lambda *a, **k: None, log: 
         added.append({"slide": slide, "label": label, "url": url, "post": f["post"]})
         log(f"🎬 {label}: a clip from {url}" + (f" on {slide}" if slide else " (in the Clips tab: no slide picked)"))
     with project.lock:
-        project.data["post_videos"] = {"at": time.time(), "posts": got["posts"], "added": added, "kept": kept,
-                                       "unread": got["unread"], "errors": errors}
+        was = project.data.get("post_videos") if isinstance(project.data.get("post_videos"), dict) else {}
+        if late:        # (the first look's finds stay: a post's own video is known by them)
+            project.data["post_videos"] = {**was, "at": was.get("at") or time.time(), "added": list(was.get("added") or []) + added,
+                                           "late": {"at": time.time(), "posts": got["posts"], "kept": kept, "errors": errors}}
+        else:
+            keep = [a for a in was.get("added") or [] if isinstance(a, dict) and str(a.get("slide") or "").startswith("vi_")]
+            project.data["post_videos"] = {"at": time.time(), "posts": got["posts"], "added": added + keep, "kept": kept,
+                                           "unread": got["unread"], "errors": errors,
+                                           **({"late": was["late"]} if was.get("late") else {})}
     project.save()
     return {"posts": got["posts"], "added": added, "kept": kept, "unread": got["unread"], "errors": errors}

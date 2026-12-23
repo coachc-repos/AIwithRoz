@@ -176,6 +176,125 @@ def plan_pause(project, sid: str, seconds, compiled: Optional[dict] = None) -> d
             "at": at, "seconds": secs, "pause": True}
 
 
+# ⏸ The pause after a scene, set to a length (the creator, 2026-12-23: "there seems to be a pause after slide 102
+# which is a pause we added before we added new slides - can we just have an option where we can add a pause after
+# any scene we want to take it away?"). The pause after a scene is the silence in the narration between its last
+# word and the next scene's first word; scenes added between the two play after it. A longer pause puts silence in;
+# a shorter one cuts silence out, and only where the sound really is silent, so no word's tail is clipped. No paid
+# request. ↶ Undo puts the old pause back.
+PAUSE_SHORTEST = 0.15           # what "none" leaves between two words
+PAUSE_KEEP = 0.06               # silence left beside each word when a pause is cut
+PAUSE_QUIET_DB = -45.0
+
+
+def _narration_rows(compiled: dict) -> list:
+    return [m for m in compiled.get("slides") or []
+            if m.get("kind") not in ("intro", "end", "video", "endcard") and not m.get("insert") and not m.get("new_slide")
+            and m.get("voice") != "clip"]
+
+
+def pauses_after(compiled: dict, words: list) -> dict:
+    """{scene id: seconds of silence between its last word and the next scene's first word}, for every scene of the
+    narration that has a next one and whose word times are known."""
+    from bisect import bisect_left
+    rows = _narration_rows(compiled)
+    pts = []
+    for w in words or []:
+        try:
+            pts.append((float(w["start"]), float(w["end"])))
+        except (KeyError, TypeError, ValueError):
+            continue
+    pts.sort()
+    starts = [a for a, _ in pts]
+    out = {}
+    for k in range(len(rows) - 1):
+        a, b = rows[k].get("w0"), rows[k + 1].get("w0")
+        if a is None or b is None:
+            continue
+        i = bisect_left(starts, float(b) - 0.01)
+        if i <= 0 or i >= len(pts) or pts[i - 1][0] < float(a) - 0.01:
+            continue
+        out[str(rows[k]["id"])] = round(max(0.0, pts[i][0] - pts[i - 1][1]), 2)
+    return out
+
+
+def quiet_span(narration: Path, a: float, b: float, db: float = PAUSE_QUIET_DB) -> "tuple[float, float]":
+    """The longest stretch of real silence in a..b of the narration (seconds on its clock); (a, a) when none."""
+    if b - a < 0.02:
+        return a, a
+    got = subprocess.run(["ffmpeg", "-nostats", "-hide_banner", "-ss", f"{a:.3f}", "-t", f"{b - a:.3f}", "-i", str(narration),
+                          "-af", f"silencedetect=n={db:g}dB:d=0.02", "-f", "null", "-"],
+                         capture_output=True, text=True, timeout=300).stderr
+    best, start = (a, a), None
+    for line in got.splitlines():
+        m = re.search(r"silence_start:\s*(-?[0-9.]+)", line)
+        if m:
+            start = max(0.0, float(m.group(1)))
+            continue
+        m = re.search(r"silence_end:\s*(-?[0-9.]+)", line)
+        if m and start is not None:
+            end = min(b - a, float(m.group(1)))
+            if end - start > best[1] - best[0]:
+                best = (a + start, a + end)
+            start = None
+    if start is not None and (b - a) - start > best[1] - best[0]:      # (silent to the end of the stretch)
+        best = (a + start, b)
+    return round(best[0], 3), round(best[1], 3)
+
+
+def plan_pause_after(project, sid: str, seconds, compiled: Optional[dict] = None) -> dict:
+    """What setting the pause after scene `sid` to `seconds` means, as a plan apply() takes: {"at", "seconds" (silence
+    to put in at `at`), or "cut" (a, b: the silence to take out), "now" / "to" (the pause before and after)}. A
+    length under PAUSE_SHORTEST means the shortest pause."""
+    try:
+        want = round(float(seconds), 2)
+    except (TypeError, ValueError):
+        raise ScriptError("Give the pause's length in seconds.")
+    if want < 0 or want > PAUSE_MAX:
+        raise ScriptError(f"A pause is up to {PAUSE_MAX:g} seconds long.")
+    want = max(PAUSE_SHORTEST, want)
+    compiled = compiled or project.compile()
+    rows = _narration_rows(compiled)
+    k = next((i for i, m in enumerate(rows) if str(m.get("id")) == str(sid)), None)
+    if k is None:
+        raise ScriptError("This scene plays a clip or its own words, not the narration. Set its pause on its card.")
+    if k + 1 >= len(rows):
+        raise ScriptError("This is the last scene of the narration: no scene's words come after it.")
+    nxt = scene_script(project, str(rows[k + 1]["id"]), compiled)
+    words = json.loads(project.read("words.json") or "[]")
+    w0 = nxt["w0"]
+    if w0 <= 0:
+        raise ScriptError("No words are spoken before the next scene.")
+    before, first = float(words[w0 - 1]["end"]), float(words[w0]["start"])
+    now = round(max(0.0, first - before), 2)
+    mine = scene_script(project, str(sid), compiled)["text"]       # (unchanged: apply() keeps the scene's opening phrase)
+    base = {"slide": str(sid), "s0": w0, "s1": w0, "old_read": "", "read": "", "text": mine, "new": mine,
+            "pause": True, "now": now, "to": want}
+    if abs(want - now) < 0.05:
+        raise ScriptError(f"The pause after this scene is {now:g} s already.")
+    if want > now:
+        at = round(min(first, max(0.0, (before + first) / 2)), 3)
+        return {**base, "at": at, "seconds": round(want - now, 3)}
+    qa, qb = quiet_span(project.dir / "narration.wav", before, first)
+    room = max(0.0, (qb - qa) - 2 * PAUSE_KEEP)
+    take = round(min(now - want, room), 3)
+    if take < 0.05:
+        raise ScriptError("There is no silence to take out after this scene: the voice goes straight on.")
+    mid = (qa + qb) / 2
+    return {**base, "at": round(mid - take / 2, 3), "cut": [round(mid - take / 2, 3), round(mid + take / 2, 3)],
+            "seconds": 0.0, "to": round(now - take, 2)}
+
+
+def cut_silence(narration: Path, a: float, b: float, out_wav: Path) -> None:
+    """The narration without a..b (silence), the two ends joined (48 kHz stereo, as the narration is kept)."""
+    graph = (f"[0:a]atrim=end={a:.4f},asetpts=PTS-STARTPTS,aresample=48000,aformat=channel_layouts=stereo[a];"
+             f"[0:a]atrim=start={b:.4f},asetpts=PTS-STARTPTS,aresample=48000,aformat=channel_layouts=stereo[c];"
+             f"[a][c]concat=n=2:v=0:a=1[out]")
+    subprocess.run(["ffmpeg", "-y", "-nostats", "-hide_banner", "-loglevel", "error", "-i", str(narration),
+                    "-filter_complex", graph, "-map", "[out]", "-ar", "48000", "-ac", "2", "-c:a", "pcm_s16le", str(out_wav)],
+                   check=True, capture_output=True, timeout=900)
+
+
 def insert_silence(narration: Path, at: float, seconds: float, out_wav: Path) -> None:
     """The narration with `seconds` of silence put in at `at` (48 kHz stereo, as the narration is kept)."""
     graph = (f"[0:a]atrim=end={at:.4f},asetpts=PTS-STARTPTS,aresample=48000,aformat=channel_layouts=stereo[a];"

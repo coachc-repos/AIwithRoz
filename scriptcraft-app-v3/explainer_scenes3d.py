@@ -1093,6 +1093,9 @@ def read_who(before: str) -> str:
     return "" if who.lower() in _READ_NOT_NAMES else who[:40]
 
 
+_READ_X_RE = re.compile(r"\b(?:posts?|posted|reposted|tweet(?:ed|s)?|repl(?:y|ied)|answered|shared|quoted|on X|account)\b", re.I)
+
+
 def read_cards(spoken: str, tl, floor: float, limit: float, shift: float, t0: float, t1: float) -> list:
     """The quotes read out in this scene: [{"who", "t", "t1", "words": [[word, time], ...]}], each word at the
     time it is spoken (the scene's clock). A quote the timed words do not have gets no card."""
@@ -1123,8 +1126,36 @@ def read_cards(spoken: str, tl, floor: float, limit: float, shift: float, t0: fl
         start = words[0][1]
         if end - start < 1.0 or start >= t1 - 0.5:
             continue
-        out.append({"who": read_who((spoken or "")[:m.start()]), "t": round(start, 3), "t1": round(min(t1, end), 3), "words": words})
+        # (a quote from a post on X carries the X logo: user, 2026-12-23, "this graphic needs to have the X logo on it")
+        out.append({"who": read_who((spoken or "")[:m.start()]), "t": round(start, 3), "t1": round(min(t1, end), 3), "words": words,
+                    "x": bool(_READ_X_RE.search((spoken or "")[:m.start()][-420:]))})
         floor = hit[1]
+    return out
+
+
+def flat_reads(compiled: dict, skip=()) -> list:
+    """The quotes read out on the flat scenes added later (a new slide with its own voice): [{"id", "t0", "t1",
+    "reads"}], for the page to show the same card as over a 3D scene (user, 2026-12-23, of a post scene added later
+    and switched to a slide: it must "get the post screenshot and quote like the others"). `skip`: the scenes that
+    play in 3D (they have the card already)."""
+    out = []
+    skip = {str(x) for x in skip or ()}
+    for sl in compiled.get("slides") or []:
+        if not sl.get("new_slide") or str(sl.get("id")) in skip or sl.get("role"):
+            continue
+        spoken = str(sl.get("spoken") or "")
+        if not _READ_RE.search(spoken):
+            continue
+        try:
+            t0, t1 = float(sl["t0"]), float(sl["t1"])
+            lead = float(sl.get("lead") or 0)
+            secs = max(0.5, (t1 - t0) - lead - float(sl.get("trail") or 0))
+            vt = _xv().voice_timeline(_xv().talk_timeline(spoken, secs).words, t0 + lead)
+            reads = read_cards(spoken, vt, max(0.0, t0 - 0.6), t1 + 1.0, 0.0, t0, t1)
+        except Exception:  # noqa: BLE001 - the slide plays without the card
+            continue
+        if reads:
+            out.append({"id": str(sl["id"]), "t0": round(t0, 3), "t1": round(t1, 3), "reads": reads})
     return out
 
 
@@ -1621,6 +1652,7 @@ FIELDS
 - closeup and look_at: used in the Model world look only (see there); in every other look return closeup 1 and look_at "".
 - overlays: the section's corner graphics (see CORNER GRAPHICS); [] for none.
 - AN EMOJI ANSWER (a person answered a post with only an emoji: a laughing face, a one hundred): show the exact emoji CHARACTER, in a bubble's or a screen's text (for example text "😂"), on the words that say what the person did. Never its name in words ("laughing emoji") and never a second label that says what it means.
+- A ONE-WORD ANSWER (a person answered a post with a word or two: "Yes", "True"): show that exact reply text in a bubble's or a screen's text, on the words that say what the person did ("agreed"). No second label that says what it means.
 - A QUOTE THAT IS READ OUT: the app itself puts the quoted words on a card over the scene and lights each word as it is spoken. Do not add a thing, a sign or a card with the same quote; keep the scene moving behind it (a thing comes in or moves on the quote's own words about every 3 to 5 seconds), so the picture never just sits while a post is read.
 - world: what the place itself does on the narration's words, used in the Model world look only (see THE WORLD ACTS); [] in every other look.
 - moves: [{{at, x, z, lift, size, turn}}] where the object goes and on which words ([] when it stays put). leave: the words it leaves on ("" when it stays); leave_how: shrink, drop, slide or rise. setting: studio, lab, city, night or site. camera shot: wide, hero, close, top, track or orbit.

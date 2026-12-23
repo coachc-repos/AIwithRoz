@@ -415,6 +415,21 @@
     XVSurface.sync = sync;
     active = textured(NAME) ? NAME : 'navy';
 
+    // 🖍️ Icons drawn on the board (user, 2026-12-23, of the clean gold glass icons on the slate: "these graphics needs
+    // to look more drawn on or scrap board looking ... this applies to all of these yellow graphics"). On a worn
+    // surface an icon is drawn by hand: its lines wobble a little and the stroke is dry, with the board showing
+    // through, as chalk or a paint marker leaves it (design.css img.sc-ico on those surfaces). Fixed seeds: every
+    // machine and every render worker draws the same marks.
+    if (!document.getElementById('ico-drawn')) {
+        var inkHolder = document.createElement('div');
+        inkHolder.innerHTML = '<svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="ico-drawn" x="-8%" y="-8%" width="116%" height="116%" color-interpolation-filters="sRGB">'
+            + '<feTurbulence type="fractalNoise" baseFrequency="0.045" numOctaves="2" seed="11" result="w"/><feDisplacementMap in="SourceGraphic" in2="w" scale="9" xChannelSelector="R" yChannelSelector="G" result="d"/>'
+            + '<feTurbulence type="fractalNoise" baseFrequency="1.05" numOctaves="2" seed="5" result="m"/><feColorMatrix in="m" type="matrix" values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 -1.5 1.42" result="holes"/>'
+            + '<feComposite in="d" in2="holes" operator="in" result="dry"/>'
+            + '<feTurbulence type="fractalNoise" baseFrequency="0.02 0.4" numOctaves="1" seed="2" result="s"/><feColorMatrix in="s" type="matrix" values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 -0.9 1.2" result="streak"/>'
+            + '<feComposite in="dry" in2="streak" operator="in"/></filter></svg>';
+        document.body.appendChild(inkHolder.firstChild);
+    }
     var chalkOn = NAME === 'chalk';
     if (!chalkOn) { for (var _c in OVERRIDES) if (OVERRIDES[_c] === 'chalk') { chalkOn = true; break; } }
     if (NAME === 'chalk' || chalkOn) {

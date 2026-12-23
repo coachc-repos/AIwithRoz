@@ -509,6 +509,11 @@ html.surf-slate .card.gold-edge, html.surf-slate .card.red-edge, html.surf-slate
 html.surf-slate .chip, html.surf-slate .badge { border: 1.5px solid var(--line); border-radius: 0; background: transparent; color: var(--text); font-size: 32px; padding: 8px 18px 2px; }
 html.surf-slate em, html.surf-slate .accent { color: var(--surf-ink); font-style: normal; }
 html.surf-slate .scene > svg, html.surf-slate .scene .sc, html.surf-slate .scene [data-ico] { filter: grayscale(0.82) contrast(1.05) brightness(1.04); }
+/* 🖍️ An icon on a slide is drawn on the board by hand, not a clean glass badge (user, 2026-12-23: "these graphics
+   needs to look more drawn on or scrap board looking"): wobbling lines and a dry stroke (surface.js #ico-drawn),
+   a touch brighter so the marker reads on the dark board, with a hard little shadow as paint has. */
+html.surf-slate section.slide img.sc-ico, html.surf-lab section.slide img.sc-ico {
+    filter: brightness(1.18) saturate(1.15) url(#ico-drawn) drop-shadow(2px 3px 0 rgba(0, 0, 0, 0.4)); }
 /* a photo is printed: black and white with the surface's tint, behind a dot screen */
 html.surf-slate .photo-fill > img, html.surf-slate .pic-fill > img { filter: grayscale(1) contrast(1.18) brightness(0.92) sepia(0.4) hue-rotate(118deg) saturate(1.25); }
 html.surf-slate .photo-spot.has-photo::before, html.surf-slate .pic-spot.has-pic::before { content: ""; position: absolute; inset: 0; z-index: 2; pointer-events: none;

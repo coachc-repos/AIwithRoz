@@ -19073,7 +19073,7 @@ Thank you for watching!`;
                     + _xvInsertAddCell(m, running) + '</div>' + sentLine
                     + (_xv.arrangeOpen === m.id ? _xvArrangePanel(m, running) : '');
                 // 📐 Arrange holds the presenter's and the clip's spots (and the picture's and the slide's).
-                const cells = [_xvArrangeCell(m, running), _xv3dPickCell(m, running), _xvProductCell(m, running), _xvGrainCell(m, running), _xvSfxCell(m, running), _xvScriptCell(m, running), _xvBrollCell(m, running), _xvClipSelect(m.id, running), zoomCells, _xvClipSceneCell(m, running), _xvArticleSelect(m.id, running), emBox(m), _xvPhotoCells(m, running), _xvPictureCell(m, running), _xvInsertAddCell(m, running)].filter(Boolean);
+                const cells = [_xvArrangeCell(m, running), _xv3dPickCell(m, running), _xvProductCell(m, running), _xvGrainCell(m, running), _xvSfxCell(m, running), _xvScriptCell(m, running), _xvPauseCell(m, running), _xvBrollCell(m, running), _xvClipSelect(m.id, running), zoomCells, _xvClipSceneCell(m, running), _xvArticleSelect(m.id, running), emBox(m), _xvPhotoCells(m, running), _xvPictureCell(m, running), _xvInsertAddCell(m, running)].filter(Boolean);
                 return (cells.length ? '<div class="xv-sctl">' + cells.join('') + '</div>' : '') + sentLine
                     + (_xv.arrangeOpen === m.id ? _xvArrangePanel(m, running) : '')
                     + _xvScriptPanel(m, running);
@@ -21674,6 +21674,28 @@ Thank you for watching!`;
             return '<label onclick="event.stopPropagation()" title="Show what this scene says. You can change the words and have that part read again.">Script'
                 + '<span class="xv-sbox"><input type="checkbox" ' + (_xv.scriptShow ? 'checked ' : '') + 'onchange="xvScriptShow(this.checked)"> show</span></label>';
         }
+        // ⏸ The pause after a scene (user, 2026-12-23: "an option where we can add a pause after any scene we want to take it away"):
+        // the silence in the narration after its last word, set to a length. No paid request.
+        function _xvPauseCell(m, running) {
+            if (m.kind === 'intro' || m.kind === 'end' || m.kind === 'video' || m.kind === 'endcard' || m.new_slide) return '';
+            const now = ((_xv.state || {}).pauses || {})[m.id];
+            if (now == null) return '';
+            const opts = [0, 0.3, 0.5, 1, 1.5, 2, 3];
+            return '<label onclick="event.stopPropagation()" title="The silence after this scene’s last word, before the next scene’s words (a scene added here plays after it). Pick a length: silence is put into the narration or taken out of it, and every scene after this one moves with it. No paid request. ↶ Undo puts the old pause back.">Pause after'
+                + '<span class="xv-sbox"><select class="xv-input" style="width:auto; padding:2px 4px;" data-id="' + _xvEsc(m.id) + '"' + (running ? ' disabled' : '') + ' onchange="xvPauseAfter(this.dataset.id, this.value)">'
+                + '<option value="" selected>' + now + ' s now</option>'
+                + opts.map(v => '<option value="' + v + '">' + (v ? v + ' s' : 'shortest') + '</option>').join('') + '</select></span></label>';
+        }
+        async function xvPauseAfter(id, value) {
+            if (value === '') return;
+            xvPause();
+            const d = await _xvPost(_xvApi('/script'), { action: 'pause_after', slide: id, seconds: +value });
+            if (!d.success) { _xvStatus('❌ ' + _xvEsc(d.error || 'Could not change the pause.'), '#f87171'); _xvRenderSlides(); return; }
+            _xv.scriptCache = {};
+            _elLog('⏸ Explainer: the pause after ' + _xvNum(id) + ' set to ' + (+value ? value + ' s' : 'the shortest'));
+            _xv.state = Object.assign(_xv.state || {}, d);
+            await xvRefresh();
+        }
         function xvScriptShow(on) {
             _xv.scriptShow = !!on;
             try { localStorage.setItem('xvScriptShow', on ? '1' : ''); } catch (e) {}
@@ -21707,13 +21729,7 @@ Thank you for watching!`;
                 + (changed ? '<button class="xv-btn small" type="button" data-id="' + _xvEsc(m.id) + '" onclick="delete _xv.scriptDraft[this.dataset.id]; _xvRenderSlides()">Put the words back</button>' : '')
                 + '</div>'
                 + '<div style="color:#64748b;font-size:0.85em;margin-top:4px;">Change the words in the box. The grey words are the rest of the sentence: they are read again with it, unchanged. The scenes after this one move with the new length.</div>'
-                // ⏸ a pause before this scene (user, 2026-12-21: "add a pause before the last scene where we thank the viewer")
-                + '<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px;padding-top:8px;border-top:1px solid rgba(148,163,184,0.18);">'
-                + '<span style="color:#94a3b8;">Pause before this scene</span>'
-                + '<select class="xv-input" id="xvPauseSecs_' + _xvEsc(m.id) + '" style="width:auto;"' + (running ? ' disabled' : '') + '>'
-                + [0.5, 1, 1.5, 2, 3].map(v => '<option value="' + v + '"' + (v === 1 ? ' selected' : '') + '>' + v + ' s</option>').join('') + '</select>'
-                + '<button class="xv-btn small" type="button" data-id="' + _xvEsc(m.id) + '"' + (running ? ' disabled' : '') + ' title="Silence is put into the narration right before this scene’s first word. The scene before it holds through the pause and every scene after it moves with it. No paid request. ↶ Undo takes it out." onclick="xvScriptPause(this.dataset.id)">Add the pause</button>'
-                + '</div>'
+                // (⏸ the pause before this scene is the scene before it's "Pause after")
                 + '</div>';
         }
         function _xvScriptTyped(el) {

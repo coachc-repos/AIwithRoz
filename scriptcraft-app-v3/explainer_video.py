@@ -345,6 +345,7 @@ HARD RULES
 - Never create mock social posts, receipts, statements or records that could pass as real. Use skeleton UI: gray bars and icons, no names or quote text. A post on X is <div class="skeleton xpost"> with one sk-avatar and two or three sk-line bars: the page gives it the X logo, a name bar and the post's row of icons, and shows the real post's screenshot there when it has one. The post is the LARGEST group on its slide: its card about 700px wide or more, any other cards clearly smaller, and the whole card inside the frame (its top at 420px or higher, since the post's picture is about half as tall as the card is wide).
 - NEVER SHOW HOW THE VIDEO WAS MADE (the user, 2026-12-21, of a card that read "Not found in our search": "is that a script bug???"). No card, label, chalk note or placeholder says that something was not found, did not load, could not be read or was missing from a search, and none stands in for a post, a page or a picture the video does not have. When a production note asks for such a card, do not draw it: show what the video does have (the post that is there, the point in plain words).
 - AN EMOJI ANSWER IS SHOWN AS THE EMOJI ITSELF (the user, 2026-12-22: "show the EXACT emoticon on the screen"): when a person's whole answer to a post is an emoji (a laughing face, a one hundred, a fire), the slide shows that exact emoji CHARACTER, large (for example <div class="huge">😂</div>), on the words that say what the person did ("laughed", "agreed"). Never draw the face yourself with an svg, never write the emoji's name in words ("a laughing emoji", "laughing face"), and never put both the emoji and a label that says what it means; the Host says the meaning. If you do not know which emoji it was, show none.
+- A ONE-WORD ANSWER IS SHOWN AS THE WORD ITSELF (the user, 2026-12-23): when a person's whole answer to a post is a word or two ("Yes", "True", "Exactly"), the slide shows that exact reply text, large and in quotation marks, on the words that say what the person did ("agreed"). The narration says only what they did; the slide never adds a second label that says what the word means.
 - WORDS BESIDE A POST: QUOTE IT WHOLE OR SAY ITS POINT, never half of each (the user, 2026-12-21, of a card that read "Hey genius" in quote marks beside a card labelled Summary that held the rest of the same sentence: "we need to get better on what to summarize versus quote"). The real post is on screen, so the viewer reads its words there. A card beside it does ONE of two things, and its form says which. (a) A QUOTE, in quote marks: one complete sentence of the post, or one complete clause that makes sense alone, copied word for word, and only when the narration says that line. Never a fragment (two or three words of a longer sentence), never a quote that stops before its point, never one sentence split over two cards. At most one quote card beside a post. (b) THE POINT, with no quote marks: what the post means, in plain words of your own (what he is answering, who gains, what changes for the viewer). It must add something the post does not say outright; the post's own words put in another order or in capitals are not a point. Never label a card "Summary". When neither a whole quote nor a real point fits, show the post alone with a small label of whose post it is and its day.
 - Show figures exactly as the script states them. Wrap every on-screen figure that a [VERIFY BEFORE RENDER] note covers in a data-ph span keyed to the plan's figures, and every [insert] value in a data-ph span keyed to the plan's inserts. Never invent a number for an [insert].
 - No smooth gradients, glows, shadows or blur anywhere: dark gradients band badly after YouTube re-encodes. Flat colors, crisp shapes, clean strokes and small discrete particles only.
@@ -6559,7 +6560,7 @@ def apply_bookends(compiled: dict, *, intro: Optional[dict] = None, end: Optiona
         holds.append({"k": sentence_end_index(real, picked, words, ends), "picked": picked,
                       "kind": "video", "id": str(v["id"]), "dur": float(v["dur"]),
                       "label": v.get("label") or "Video", "ikind": v.get("kind") or "video",
-                      "section": v.get("section"), "spoken": ((v.get("talk") or {}).get("text") or "")[:500],
+                      "section": v.get("section"), "spoken": ((v.get("talk") or {}).get("text") or "")[:1500],
                       "host": v.get("host") if v.get("kind") == "slide" else None,
                       "host_wait": v.get("host_wait") if v.get("kind") == "slide" else None, "role": v.get("role") or ""})
     holds.sort(key=lambda h: (h["k"], {"credibility": -1, "intro": 0}.get(h["kind"], 1)))
@@ -11468,7 +11469,8 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
               free: Optional[dict] = None, broll_src: Optional[dict] = None,
               no_clip=None, sims: Optional[dict] = None, cutouts: Optional[dict] = None,
               punch: Optional[list] = None, toon_src: Optional[Callable] = None,
-              toon_clips: Optional[dict] = None, toon_under: bool = False) -> str:
+              toon_clips: Optional[dict] = None, toon_under: bool = False,
+              slide_reads: Optional[list] = None) -> str:
     """A self-contained page: design CSS, the compiled slides, the runtime.
     The runtime exposes __seek(t), __check() and __ready for the renderer;
     in preview mode it answers postMessage seeks from the dialog. With a
@@ -11699,6 +11701,8 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
                       "punch_lines": [q for q in (punch or []) if q.get("slide") not in cover_ids and q.get("slide") not in (cutouts or {})
                                       and q.get("slide") not in {s.get("slide") for s in compiled.get("toon_shots") or []}],   # (a drawn cartoon letters its own words)
                       "punch_limits": __import__("explainer_punchline").limits(compiled),
+                      # 💬 quotes read out on flat scenes added later: [{id, t0, t1, reads}] (explainer_scenes3d.flat_reads)
+                      "slide_reads": slide_reads or [],
                       "grain": compiled.get("grain") or [],
                       # 🖍️ drawn cartoon: {shot key: where its drawing loads from} (explainer_toondraw.payload)
                       "toon_imgs": toon_imgs, "toon_clips": toon_clips or {}, "toon_under": bool(toon_under and toon_clips),
@@ -12985,7 +12989,7 @@ class Project:
                           inserts_of(self.data), spot_key, subscribe_out(self),
                           self.data.get("credibility") or {}, chan_books, glass_on(self.data), surface_key(self.data),
                           sorted(slide_surfaces_of(self.data).items()), hud_label_on(self.data),
-                          __import__("explainer_broll").cache_key(self.data), __import__("explainer_postshots").stamp(self), "no-chapter-labels-2", "sub-live-1", "product-logos-1", "post-tall-1", "post-beside-2", "no-brown-1", "post-media-1", "read-card-1", "scene-box-1", "toon-sides-1", "toon-talk-1", "edit-board-1", "toon-insert-1", "tweet-inset-1", _fxsound.on(self.data)],
+                          __import__("explainer_broll").cache_key(self.data), __import__("explainer_postshots").stamp(self), "no-chapter-labels-2", "sub-live-1", "product-logos-1", "post-tall-1", "added-said-1", "post-beside-2", "no-brown-1", "post-media-1", "read-card-1", "scene-box-1", "toon-sides-1", "toon-talk-1", "edit-board-1", "toon-insert-1", "tweet-inset-1", _fxsound.on(self.data)],
                          sort_keys=True, default=str)
         with self.lock:
             if self._compiled and self._compiled[0] == key:
@@ -13100,7 +13104,43 @@ class Project:
             # A demo-only section whose words match a saved post becomes a tweet scene first: the post stays
             # the picture and a simulated demo, if one plays, is a corner inset.
             import explainer_postshots as _pshots
-            out["html"] = _pshots.dress(out["html"], self, out.get("said") or {})
+            # A scene added later speaks its own words, not the narration's: they pick its post too (user,
+            # 2026-12-23, of a post scene added later whose card stayed a grey stand-in: "there was no real X post
+            # image added ... we need to make sure all slides/scenes that are added that have post get the post
+            # screenshot and quote like the others").
+            said_all = dict(out.get("said") or {})
+            for _m in out.get("slides") or []:
+                if _m.get("new_slide") and str(_m.get("spoken") or "").strip() and not said_all.get(_m["id"]):
+                    said_all[str(_m["id"])] = str(_m["spoken"])
+            out["said"] = said_all
+            # 🏷️ A logo a 3D scene names, or a scene added later uses, is a logo the video needs (user, 2026-12-23, of a
+            # plain "Google DeepMind" coin on a scene added for a late post: "why is there not a google deepmind logo
+            # here?? ... if there is a logo needed we add that as a need and use that"). It is listed under Needs you
+            # like a slide's logo; once the file is there the scene shows it.
+            try:
+                have = self.data.get("logos") or {}
+                playing = {str(_m["id"]) for _m in out.get("slides") or []}
+                need = out.setdefault("logos", {})
+
+                def _want(key, name, sid):
+                    key = logo_key(key)
+                    if not key or sid not in playing:
+                        return
+                    rec = need.setdefault(key, {"name": (have.get(key) or {}).get("name") or name or key.replace("-", " ").title(),
+                                                "slides": [], "has_file": bool((have.get(key) or {}).get("file"))})
+                    if sid not in rec["slides"]:
+                        rec["slides"].append(sid)
+
+                for _sid, _rec in (self.data.get("scenes3d") or {}).items():
+                    for _o in ((_rec or {}).get("spec") or {}).get("objects") or [] if isinstance(_rec, dict) else []:
+                        if isinstance(_o, dict) and _o.get("logo") and _o.get("kind") in ("brand", "logo"):
+                            _want(str(_o["logo"]), str(_o.get("label") or ""), str(_sid))
+                for _m in re.finditer(r'<section\b[^>]*\bid="(vi_[^"]+)"[^>]*>(.*?)</section>', out.get("html") or "", re.S):
+                    for _k, _alt in re.findall(r'<img\b[^>]*\bdata-logo="([^"]+)"(?:[^>]*\balt="([^"]*)")?', _m.group(2)):
+                        _want(_k, _alt, _m.group(1))
+            except Exception as _e:  # noqa: BLE001 - the list of needs is as before
+                print(f"Logos of 3D and added scenes not listed: {_e}", file=sys.stderr)
+            out["html"] = _pshots.dress(out["html"], self, said_all)
             _pshots.sync_tweet_kinds(out)
             post_beside_demo(out, self.data)
             _pshots.media_scenes(out, self)         # 📌 a post with its video or a demo beside it
@@ -15990,6 +16030,13 @@ def write_page(project: Project, compiled: dict, mode: str, name: str) -> Path:
     # Clips are laid on by ffmpeg after the frames are drawn; the page only
     # needs where they sit (a split slide shrinks into the other half).
     clips = preview_clip_payloads(project, compiled, lambda rel: "")
+    s3d_list = scenes3d_for(project, compiled, look)
+    try:
+        import explainer_scenes3d as _s3d_r
+        reads_flat = _s3d_r.flat_reads(compiled, skip=[str((sc or {}).get("id")) for sc in s3d_list or []])
+    except Exception as e:  # noqa: BLE001 - the slides play without the card
+        print(f"Quote cards left out of the page: {e}", file=sys.stderr)
+        reads_flat = []
     page.write_text(page_html(compiled, mode=mode, title=project.data.get("title") or "Explainer",
                               host=project.page_host(compiled), clips=clips,
                               visual={"style": style}, film_look=look, words=load_words(project),
@@ -15997,7 +16044,7 @@ def write_page(project: Project, compiled: dict, mode: str, name: str) -> Path:
                               articles=article_layer, emphasis=emphasis_layer,
                               demos=demo_payloads(compiled, load_youtube(project.data)["clips"], mode),
                               capture=_page_capture(project), no_clip=no_clip_slides(project),
-                              scenes3d=scenes3d_for(project, compiled, look),
+                              scenes3d=s3d_list, slide_reads=reads_flat,
                               props3d=props3d_for(project, look),
                               free=free_parts(project, compiled),
                               sims=sim_parts(project, compiled),

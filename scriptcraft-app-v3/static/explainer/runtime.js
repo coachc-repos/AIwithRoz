@@ -1706,8 +1706,68 @@
             }
         }
     }
+    // ---- 💬 A quote read out on a flat scene added later (CFG.slide_reads, explainer_scenes3d.flat_reads; user,
+    // 2026-12-23: an added post scene must "get the post screenshot and quote like the others"). The same card as
+    // over a 3D scene (scene3d.js updateRead): low in the frame, each word lit as it is spoken. A function of the time.
+    var FREADS = null, freadEl = null;
+    function placeSlideReads(t) {
+        if (FREADS === null) {
+            FREADS = [];
+            var raw = CFG.slide_reads || [];
+            if (raw.length && stage) {
+                freadEl = document.createElement('div');
+                freadEl.id = 'xv-read';
+                stage.appendChild(freadEl);
+                raw.forEach(function (sc) {
+                    (sc.reads || []).forEach(function (r, ri, all) {
+                        if (!r || !r.words || !r.words.length) return;
+                        var el = document.createElement('div'), who = document.createElement('div'), q = document.createElement('div');
+                        el.className = 'rd' + (r.x ? ' x' : ''); who.className = 'rw'; q.className = 'rq';
+                        who.textContent = r.who || '';
+                        var n = r.words.length;
+                        q.style.fontSize = (n <= 14 ? 50 : n <= 26 ? 42 : n <= 42 ? 36 : n <= 60 ? 31 : 27) + 'px';
+                        var spans = r.words.map(function (w, i) {
+                            var sp = document.createElement('span');
+                            sp.textContent = (i === 0 ? '\u201c' : '') + w[0] + (i === n - 1 ? '\u201d' : '');
+                            q.appendChild(sp);
+                            if (i < n - 1) q.appendChild(document.createTextNode(' '));
+                            return sp;
+                        });
+                        el.appendChild(who); el.appendChild(q); freadEl.appendChild(el);
+                        el.style.width = '1380px';
+                        var nextT = all[ri + 1] ? +all[ri + 1].t - 0.5 : 1e9;
+                        FREADS.push({ r: r, el: el, spans: spans, lit: -2, id: sc.id,
+                                      t0: Math.max(+sc.t0, +r.t - 0.5), t1: Math.min(+sc.t1 - 0.05, +r.t1 + 1.1, nextT) });
+                    });
+                });
+            }
+        }
+        for (var i = 0; i < FREADS.length; i++) {
+            var R = FREADS[i], el = R.el, a = 0;
+            if (t >= R.t0 && t < R.t1) a = Math.min(clamp((t - R.t0) / 0.35, 0, 1), clamp((R.t1 - 0.02 - t) / 0.33, 0, 1));
+            a = a * a * (3 - 2 * a);
+            R.a = a;
+            el.style.opacity = a.toFixed(3);
+            if (a <= 0.001) { el.style.visibility = 'hidden'; continue; }
+            el.style.visibility = 'visible';
+            var x = (1920 - 1380) / 2, y = 1080 - el.offsetHeight - 96;
+            el.style.transform = 'translate(' + x.toFixed(1) + 'px,' + (y + 26 * (1 - a)).toFixed(1) + 'px)';
+            var now = -1, words = R.r.words;
+            for (var k = 0; k < words.length; k++) { if (t >= +words[k][1] - 0.04) now = k; else break; }
+            if (t > +R.r.t1 + 0.25) now = words.length;
+            if (now !== R.lit) {
+                for (k = 0; k < R.spans.length; k++) R.spans[k].className = k < now ? 'on' : k === now ? 'now' : '';
+                R.lit = now;
+            }
+        }
+    }
+    // For the checks: every flat quote card as it is now.
+    window.__slideReads = function () {
+        return (FREADS || []).map(function (R) { return { scene: R.id, who: R.r.who || '', a: Math.round((R.a || 0) * 1000) / 1000, lit: R.lit, n: R.spans.length, t0: R.t0, t1: R.t1 }; });
+    };
     function placePunch(t) {
         placeHostSay(t);
+        placeSlideReads(t);
         if (!punchEl) return;
         var k = -1;
         for (var i = 0; i < PUNCH.length; i++) { if (t >= PUNCH[i].t0 - 0.3 && t < PUNCH[i].t1 + 0.35) { k = i; break; } }

@@ -13819,6 +13819,11 @@ def _xv_state(p) -> dict:
         out["articles"] = _xa.public_articles(p, comp.get("slides") or [])
         out["emphasis"] = _xa.public_emphasis(p, comp.get("slides") or [], comp.get("html") or "",
                                               comp.get("clock") or {})
+        try:                                                  # ⏸ the silence after each scene's last word
+            import explainer_reread as _rr_p
+            out["pauses"] = _rr_p.pauses_after(comp, _xv.load_words(p) or [])
+        except Exception:  # noqa: BLE001
+            out["pauses"] = {}
         out.update(_xv_late_public(p))                        # ➕ a weekly episode: the posts it missed
         out.update(_xv_trim_public(p, out))                   # ✂️ a weekly episode: days it can leave out
         demo_pub = _xv_demo_public(p, comp)
@@ -14888,6 +14893,14 @@ def _xv_post_videos_start(p, auto: bool = False) -> "tuple[bool, str]":
     def job(proj, cancel, status):
         status(message="🎬 Reading the posts the script links…", progress=0.05)
         res = _xpv.pull(proj, cancel=cancel, status=status, log=_xv_log)
+        try:        # 🎬 the posts added later (the script's last passages): each video on the scene added for its post
+            at = _xpv.late_pos(proj.read("script.txt") or "")
+            if at is not None and not (cancel is not None and cancel.is_set()):
+                more = _xpv.pull(proj, cancel=cancel, status=status, log=_xv_log, from_pos=at)
+                res = {**res, "posts": res["posts"] + more["posts"], "added": res["added"] + more["added"],
+                       "kept": res["kept"] + more["kept"], "errors": res["errors"] + more["errors"]}
+        except Exception as e:  # noqa: BLE001 - the first look's clips stay
+            _xv_log(f"🎬 The videos of the posts added later were not looked for: {str(e)[:160]}")
         try:        # 📸 and a real screenshot of every post, for the 3D pages and slide cards that show a post
             import explainer_postshots as _xps
             shots = _xps.capture(proj, cancel=cancel, status=status, log=_xv_log)
@@ -15544,6 +15557,7 @@ def explainer_late_posts(pid):
             prev = rec["id"]
         # The script kept with the video gets the passages and their links: the app reads and shows these posts.
         with proj.lock:
+            new_from = len((proj.read("script.txt") or "").rstrip())      # (the new passages' links start here)
             proj.write("script.txt", (proj.read("script.txt") or "").rstrip() + "\n\n" + _elon_weekly.late_script_block(passages, first))
             left = [x for x in ((proj.data.get("late_posts") or {}).get("posts") or []) if x.get("id") not in {ps["id"] for ps in passages}]
             proj.data["late_posts"] = {**(proj.data.get("late_posts") or {}), "posts": left}
@@ -15558,6 +15572,14 @@ def explainer_late_posts(pid):
             _xps.capture(proj, cancel=cancel, status=status, log=_xv_log)
         except Exception as e:  # noqa: BLE001 - the drawn post card stays
             _xv_log(f"➕ The new posts' pictures were not taken: {str(e)[:160]}")
+        try:        # 🎬 a new post with a video: its clip plays on the scene added for it (flat or 3D)
+            import explainer_postvideos as _xpv_l
+            status("posts", "Looking for videos in the new posts…", 0.58)
+            vids = _xpv_l.pull(proj, cancel=cancel, status=status, log=_xv_log, from_pos=new_from)
+            if vids.get("added"):
+                _xv_log(f"🎬 {len(vids['added'])} video(s) from the new posts, on their scenes")
+        except Exception as e:  # noqa: BLE001 - the scenes play without the clip
+            _xv_log(f"➕ The new posts' videos were not looked for: {str(e)[:160]}")
         if made:        # a breath after the last new scene, before the scene that follows (often the close)
             _xv.insert_update(proj, made[-1], pause=_elon_weekly.LATE_PAUSE)
             # The recap stays last: one added earlier at this place goes behind the new scenes.
@@ -17469,6 +17491,42 @@ def explainer_script(pid):
                     _rr.refresh_proxy(proj, status)
                 msg = (f"⏸ A pause of {done['delta']:.1f} s before {sid}: the scene before it holds, and every scene after "
                        "it moved with it. ↶ Undo takes it out.")
+                _xv_log(msg)
+                return {"message": msg, "slide": sid, **done}
+
+            if not _xv.start_job(p, "pause", pause_job, _xv_log):
+                return jsonify({"success": False, "error": "Something is already running for this video."}), 409
+            return jsonify({"success": True, **_xv_state(p)})
+        if action == "pause_after":              # ⏸ the silence after this scene's last word, set to a length (no paid request)
+            if _xv.job_running(p.id) or _xv.job_running(p.id, "render") or _xv.busy_scenes(p.id):
+                return jsonify({"success": False, "error": "Something is already running for this video."}), 409
+            if not (p.dir / "narration.wav").is_file():
+                return jsonify({"success": False, "error": "This video's narration file is missing."}), 400
+            pplan = _rr.plan_pause_after(p, sid, data.get("seconds"))
+
+            def pause_job(proj, cancel, status):
+                import subprocess
+                import tempfile
+                status("audio", f"Setting the pause after {sid} to {pplan['to']:g} s…", 0.2)
+                cut = pplan.get("cut")
+                was_rebuild = list(proj.data.get("script_rebuild") or [])
+                with tempfile.TemporaryDirectory(dir=str(proj.dir)) as td:
+                    new_wav, new_m4a = Path(td) / "narration.new.wav", Path(td) / "narration.new.m4a"
+                    if cut:
+                        _rr.cut_silence(proj.dir / "narration.wav", cut[0], cut[1], new_wav)
+                    else:
+                        _rr.insert_silence(proj.dir / "narration.wav", pplan["at"], pplan["seconds"], new_wav)
+                    subprocess.run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-i", str(new_wav), "-c:a", "aac", "-b:a", "160k",
+                                    "-movflags", "+faststart", str(new_m4a)], check=True, capture_output=True, timeout=900)
+                    seconds = _audio_seconds(new_wav)
+                    done = _rr.apply(proj, pplan, new_wav=new_wav, new_m4a=new_m4a, fresh=[], cuts={"a": pplan["at"], "b": (cut[1] if cut else pplan["at"])},
+                                     seconds=seconds)
+                if sid not in was_rebuild:               # (its picture is as it was: only the sound moved)
+                    _rr.rebuilt(proj, [sid])
+                if (proj.data.get("host") or {}).get("parts"):
+                    _rr.refresh_proxy(proj, status)
+                msg = (f"⏸ The pause after {sid} is {pplan['to']:g} s now (it was {pplan['now']:g} s): every scene after it "
+                       "moved with it. ↶ Undo puts the old pause back.")
                 _xv_log(msg)
                 return {"message": msg, "slide": sid, **done}
 

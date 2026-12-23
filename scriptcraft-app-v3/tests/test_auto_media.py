@@ -153,7 +153,7 @@ for bad in (0.05, 9, "x"):
         pass
 _g = (ROOT / "web_gui.py").read_text(encoding="utf-8"); _t = (ROOT / "templates/index.html").read_text(encoding="utf-8")
 assert 'if action == "pause":' in _g and "_rr.plan_pause(p, sid, data.get(\"seconds\"))" in _g and "fresh=[]" in _g
-assert "async function xvScriptPause(id)" in _t and "Pause before this scene" in _t
+assert "async function xvScriptPause(id)" in _t
 print("OK a pause before a scene")
 
 # ☁️ the script with the passages added for missed posts goes to the cloud library too (the creator, 2026-12-21:
@@ -237,3 +237,62 @@ print("OK a quote read out over a 3D scene has a card whose words light as they 
 assert "function _xvNums()" in _t and "function _xvNum(id) { return _xvNums()[id] || id; }" in _t
 assert "_xvNum(m.id) + ' · new'" in _t and "_xvEsc(_xvNum(m.id)) + '</option>')" in _t
 print("OK new scenes take the next number on the page and later scenes move up")
+
+# ⏸ the pause after any scene, set to a length: silence put in or taken out (the creator, 2026-12-23)
+_comp = {"slides": [{"id": "s01", "w0": 0.0, "kind": "slide"}, {"id": "vi_x", "insert": True, "new_slide": True, "kind": "slide"},
+                    {"id": "s02", "w0": 3.0, "kind": "slide"}, {"id": "s03", "w0": 5.0, "kind": "scene"}]}
+_words = [{"text": "One.", "start": 0.0, "end": 1.8}, {"text": "Two", "start": 3.0, "end": 3.4}, {"text": "more.", "start": 3.5, "end": 4.9}, {"text": "Three.", "start": 5.0, "end": 5.6}]
+assert rr.pauses_after(_comp, _words) == {"s01": 1.2, "s02": 0.1}, rr.pauses_after(_comp, _words)
+with wave.open(str(_d / "q.wav"), "wb") as wf:                  # 1 s of sound, 1 s of silence, 1 s of sound
+    wf.setnchannels(2); wf.setsampwidth(2); wf.setframerate(48000)
+    wf.writeframes(b"".join(struct.pack("<hh", 9000 if (k // 48000) != 1 else 0, 9000 if (k // 48000) != 1 else 0) for k in range(48000 * 3)))
+_qa, _qb = rr.quiet_span(_d / "q.wav", 0.5, 2.5)
+assert abs(_qa - 1.0) < 0.05 and abs(_qb - 2.0) < 0.05, (_qa, _qb)
+rr.cut_silence(_d / "q.wav", 1.2, 1.8, _d / "q2.wav")
+with wave.open(str(_d / "q2.wav"), "rb") as wf:
+    assert abs(wf.getnframes() / wf.getframerate() - 2.4) < 0.02, "0.6 s of silence taken out"
+for bad in (-1, 9, "x"):
+    try:
+        rr.plan_pause_after(None, "s01", bad); raise SystemExit("a pause is 0 to 5 seconds")
+    except rr.ScriptError:
+        pass
+assert 'if action == "pause_after":' in _g and "_rr.plan_pause_after(p, sid, data.get(\"seconds\"))" in _g and "_rr.cut_silence(" in _g
+assert 'out["pauses"] = _rr_p.pauses_after(comp' in _g and "function _xvPauseCell(m, running)" in _t and "_xvPauseCell(m, running), " in _t
+print("OK the pause after a scene can be set longer or shorter")
+
+# 📸 a scene added later picks its post by its OWN words; 💬 its read-out quote gets a card on a flat slide too, with
+# the X logo when the quote is a post (the creator, 2026-12-23)
+import explainer_scenes3d as _s3 , explainer_video as _xvv
+_src = (ROOT / "explainer_video.py").read_text(encoding="utf-8")
+assert 'if _m.get("new_slide") and str(_m.get("spoken") or "").strip() and not said_all.get(_m["id"]):' in _src and "_pshots.dress(out[\"html\"], self, said_all)" in _src
+_say = 'The same day, Elon shared a post from the account C_3C_3. That account wrote: "Grok is the only politically centered Super Intelligence. No one else is close." Elon agrees.'
+_fr = _s3.flat_reads({"slides": [{"id": "vi_a", "new_slide": True, "spoken": _say, "t0": 100.0, "t1": 120.0},
+                                 {"id": "vi_b", "new_slide": True, "spoken": _say, "t0": 120.0, "t1": 140.0},
+                                 {"id": "s01", "spoken": _say, "t0": 0.0, "t1": 20.0}]}, skip=["vi_b"])
+assert [r["id"] for r in _fr] == ["vi_a"] and _fr[0]["reads"][0]["who"] == "C_3C_3" and _fr[0]["reads"][0]["x"] is True, _fr
+assert 100.0 <= _fr[0]["reads"][0]["t"] < _fr[0]["reads"][0]["t1"] <= 120.0 and len(_fr[0]["reads"][0]["words"]) == 13
+_rt = (ROOT / "static/explainer/runtime.js").read_text(encoding="utf-8"); _sj = (ROOT / "static/explainer/scene3d.js").read_text(encoding="utf-8")
+assert "function placeSlideReads(t)" in _rt and "CFG.slide_reads" in _rt and '"slide_reads": slide_reads or []' in _src
+assert "(r.x ? ' x' : '')" in _rt and "(r.x ? ' x' : '')" in _sj
+_st = (ROOT / "explainer_styles.py").read_text(encoding="utf-8")
+assert "#s3d-read .rd.x::after, #xv-read .rd.x::after" in _st and "#s3d-read .rq span.now, #xv-read .rq span.now" in _st
+print("OK added post scenes: own words pick the post, the quote card on flat slides, the X logo")
+
+# 😂 an emoji answer fills its 3D bubble (the creator, 2026-12-23)
+assert "An emoji answer fills its bubble or screen" in _sj and "boardTex(o.text, '', '#121824', 520, 300, 66), 1.3, 0.75" in _sj
+# 🎬 videos of posts added later go on the scenes added for them; what the first look found is kept
+import explainer_postvideos as _pv
+_scr = "Intro https://x.com/elonmusk/status/1111111111 words.\n\nHeading: More Posts This Week\n[SRC: https://x.com/elonmusk/status/2222222222]\nHost:\nXFreeze wrote about electricity crunch warnings this week."
+_at = _pv.late_pos(_scr)
+assert _at is not None and [p["id"] for p in _pv.script_posts(_scr) if p["pos"] >= _at] == ["2222222222"]
+_got = _pv.find(_scr, reader=lambda ids: {i: {"served": True} for i in ids}, prober=lambda url: None, from_pos=_at)
+assert _got["posts"] == 1, _got
+assert _pv.late_slide({"pos": _scr.find("2222222222"), "text": ""}, _scr, [{"id": "vi_1", "spoken": "Elon laughed."}, {"id": "vi_2", "spoken": "XFreeze wrote about the electricity crunch warnings Elon gave."}]) == "vi_2"
+assert "_xpv_l.pull(proj, cancel=cancel, status=status, log=_xv_log, from_pos=new_from)" in _g and "_xpv.late_pos(proj.read(\"script.txt\") or \"\")" in _g
+print("OK emoji in a 3D bubble is large; videos of added posts go on their scenes")
+
+# 🖍️ icons drawn on the board; 🏷️ a logo a 3D or added scene names is a need
+assert 'id="ico-drawn"' in (ROOT / "static/explainer/surface.js").read_text(encoding="utf-8")
+assert "html.surf-slate section.slide img.sc-ico, html.surf-lab section.slide img.sc-ico" in (ROOT / "static/explainer/design.css").read_text(encoding="utf-8")
+assert "A logo a 3D scene names, or a scene added later uses, is a logo the video needs" in _src
+print("OK drawn icons; logos of 3D and added scenes are listed as needs")

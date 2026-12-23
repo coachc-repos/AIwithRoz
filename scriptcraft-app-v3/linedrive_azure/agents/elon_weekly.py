@@ -139,11 +139,21 @@ def set_week(text: str, a, b) -> str:
 EMOJI_RULE = (
     "- SAY THE REACTION, NOT THE EMOJI (the creator, 2026-12-22). When Elon's whole answer is an emoji, the Host says "
     "what he DID, in one short sentence with a plain verb: \"Elon laughed at it.\", \"Elon agreed.\", \"Elon applauded "
-    "it.\", \"Elon sighed.\" The Host never names or describes the emoji (not \"a laughing face emoji\", not \"a one "
-    "hundred\", not \"answered with only an emoji\") and never says both the emoji and what it means. One sentence, "
+    "it.\", \"Elon sighed.\" The Host never names or describes the emoji (not \"a laughing face emoji\", not "
+    "\"answered with only an emoji\"; the one exception is the \U0001F4AF, see the next rule) and never says both the emoji and what it means. One sentence, "
     "the reaction. The SCREEN shows the exact emoji character itself, as he posted it: in the production note for "
     "that post write the emoji character (for example \U0001F602 or \U0001F4AF) so the scene shows it, never a "
     "drawn face and never its name in words.\n"
+    "- A \U0001F4AF IS SAID AS \"A ONE HUNDRED\" (the creator, 2026-12-23: say \"Elon gave a 100\" instead of saying \"he "
+    "agrees\" over and over). When his whole answer is a \U0001F4AF, the Host says: \"Elon gave it a one hundred.\" "
+    "(or \"Elon gave that post a one hundred.\"). Not \"Elon agreed\" and not \"Elon agrees\" for a \U0001F4AF, and no "
+    "second sentence that explains it. Across the episode, do not end post after post on the same \"Elon agrees\": "
+    "say what he did in the words that fit that answer.\n"
+    "- A ONE-WORD ANSWER IS SAID THE SAME WAY (the creator, 2026-12-23: \"not say he replied 'yes' AND saying he "
+    "agrees ... just say he agreed\"). When Elon's whole answer is a word or two (\"Yes\", \"True\", \"Exactly\", "
+    "\"Wow\", \"Concerning\"), the Host says what he DID in one short sentence: \"Elon agreed.\", \"Elon disagreed.\" "
+    "The Host does not read the word out and then say what it means (never: Elon replied with one word: \"Yes.\" Elon "
+    "agrees.). The SCREEN shows his exact reply text as he posted it: write it in the production note for that post.\n"
 )
 WEEKLY_RULES = (
     WEEKLY_MARK + " (the creator's format for this weekly series, 2026-12-19. Where the golden reference, the channel "
@@ -197,7 +207,7 @@ WEEKLY_RULES = (
     "\U0001F4AF (a one hundred: he agrees with that post), the other post is the story. Read it in THE POSTS sheet, "
     "pick its most significant line (the claim or the number his answer turns on), and the Host SAYS that line word "
     "for word and says who wrote it (Dylan Barket wrote: \"...\"). Then the Host says what Elon answered (Elon "
-    "replied: \"...\"; for a \U0001F4AF: Elon agreed with it; see SAY THE REACTION, NOT THE EMOJI). Do this for the "
+    "replied: \"...\"; for a \U0001F4AF: Elon gave it a one hundred; see SAY THE REACTION, NOT THE EMOJI). Do this for the "
     "most important answered posts of the week: at least one in every part that has one. Right before each, "
     "inside [PRODUCTION BEGIN] / [PRODUCTION END], put: [QUOTE / RESOLVE] Author - \"the exact line\" - post on X, "
     "date - link of that post. Never change a quoted word, and never quote a line that is not in THE POSTS sheet.\n"
@@ -210,7 +220,7 @@ WEEKLY_RULES = (
     "with his own words (a quote post), he reposted it, or he reacted to it with no words of his own; (3) HIS STANCE, as its own "
     "short sentence: \"Elon agrees.\", \"Elon praises it.\", \"Elon laughed at it.\", \"Elon disagrees: he "
     "wrote ...\", or, when his answer does not show it, \"He did not say if he agrees.\" Read the stance from "
-    "his answer: a one hundred, a bullseye, a thumbs up, a check mark, \"Yes\", \"True\" or \"Exactly\" = he "
+    "his answer: a one hundred (say \"Elon gave it a one hundred.\", which is his stance: no \"Elon agrees.\" after it), a bullseye, a thumbs up, a check mark, \"Yes\", \"True\" or \"Exactly\" = he "
     "agrees; a fire or applause = he praises it; a laughing face = he finds it funny (not the same as agreeing); a "
     "thinking face, eyes, \"Interesting\" or \"Concerning\" = he points at it without saying he agrees; \"No\" "
     "or \"False\" = he disagrees. Where the sheet says what his whole answer means, use that. Never guess a stance "
@@ -323,10 +333,22 @@ _EMOJI_SAID_RE = re.compile(
     r"(?=\s+(?:Elon|He)\s+(?:laugh|agree|prais|applaud|found|finds|cheer|sigh|disagree|did not say|likes|liked))", re.I | re.M)
 
 
+# A one-word answer too (user, 2026-12-23: "elon is saying 'yes' and not say he replied 'yes' AND saying he agrees - it
+# is the same with emoticon - we just need to show the emoticon or the actual reply text ... and just say he agreed").
+_WORD_SAID_RE = re.compile(
+    r"(?:(?<=[.!?\"”])\s+|(?<=Host:)\s*|^)(?:Elon|He|Musk|Elon Musk)\s+(?:answered|replied|responded|wrote back|wrote|said)"
+    r"(?:\s+to\s+(?:it|that|the post))?(?:\s+(?:with|in)\s+(?:only\s+|just\s+)?(?:one|a single|two|a)\s+words?|\s+simply|\s+only|\s+just)?"
+    r"\s*[:,]?\s*[\"“][^\"”]{1,24}[\"”]\.?"
+    r"(?=\s+(?:Elon|He)\s+(?:laugh|agree|prais|applaud|found|finds|cheer|sigh|disagree|did not say|likes|liked))", re.I | re.M)
+
+
 def emoji_said_fix(text: str) -> str:
-    """Take out a sentence that names the emoji ("Elon answered with only a laughing face emoji.") when the next
-    sentence already says what he did ("He laughed at the post."). Other text is not touched."""
-    return _EMOJI_SAID_RE.sub("", str(text or "")).lstrip() if text else text
+    """Take out a sentence that names the emoji ("Elon answered with only a laughing face emoji.") or reads out a
+    one-word answer ("Elon replied with one word: "Yes."") when the next sentence already says what he did ("He
+    laughed at the post.", "Elon agrees."). Other text is not touched."""
+    if not text:
+        return text
+    return _WORD_SAID_RE.sub("", _EMOJI_SAID_RE.sub("", str(text))).lstrip()
 
 
 def stance(text: str) -> str:
@@ -511,7 +533,7 @@ def posts_sheet(found: dict) -> str:
                     + (f' (posted {day_words(p["to_date"])})' if _day(p.get("to_date")) else "")
                     + (f' - {p["to_url"]}' if p.get("to_url") else ""))
             if is_agree(p["text"]):
-                row += "\n   (His whole answer is a one hundred: he agrees with that post.)"
+                row += "\n   (His whole answer is a one hundred: he agrees with that post.) (The Host says: Elon gave it a one hundred.)"
             elif stance(p["text"]):
                 row += f"\n   (His whole answer is {stance(p['text'])}.)"
             row += ("\n   SAY WHO DID WHAT: @" + str(p.get("to_handle") or "another account") + " wrote that post, not Elon. Elon "
@@ -826,7 +848,7 @@ def late_ask(posts: list, first: bool = True) -> tuple:
         "- His own words are quoted word for word. Numbers and dates are written the way they are said.\n"
         "- When the post answers or shares another account's post: say who wrote that post and its key line word for "
         "word, then what Elon did with it (he replied to it, he shared it with his own words, or, when his whole answer "
-        "is an emoji, the reaction itself in one verb: \"Elon laughed at it.\", \"Elon agreed.\"; never the emoji's "
+        "is an emoji, the reaction itself in one verb: \"Elon laughed at it.\", \"Elon applauded it.\"; for a \U0001F4AF: \"Elon gave it a one hundred.\" (not \"Elon agrees\"); for a one-word answer such as \"Yes\": \"Elon agreed.\", without reading the word out; never the emoji's "
         "name or shape, and never both the emoji and what it means), then his stance as its own short sentence (\"Elon agrees.\", \"Elon praises it.\", \"He "
         "did not say if he agrees.\"). Use what the sheet says his answer means. Never let a viewer think Elon "
         "wrote a post he did not write.\n"

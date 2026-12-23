@@ -396,3 +396,12 @@ assert ew.num_words(24) == "twenty four" and ew.num_words(112) == "one hundred t
 assert ew.spoken_day(_d2.date(2026, 12, 21)) == "December twenty-first" and ew.spoken_day(_d2.date(2026, 1, 30)) == "January thirtieth"
 assert "counts = _xv_hook_counts_update(proj, client, cancel, status, new_n=len(made))" in _wg and 'if action == "counts":' in _wg
 print("OK weekly: the count up front follows the posts that are added")
+
+# A one-word answer is said as what he did; a 💯 is "gave it a one hundred" (the creator, 2026-12-23)
+_t1 = 'That account wrote: "This is the battle. Truth." Elon replied with one word: "Yes." Elon agrees. The post is about Grok.'
+assert ew.emoji_said_fix(_t1) == 'That account wrote: "This is the battle. Truth." Elon agrees. The post is about Grok.', ew.emoji_said_fix(_t1)
+_t2 = 'He said: "Very impressive model production line!" Elon praises it.'
+assert ew.emoji_said_fix(_t2) == _t2
+assert "A ONE-WORD ANSWER IS SAID THE SAME WAY" in ew.WEEKLY_RULES and "Elon gave it a one hundred." in ew.WEEKLY_RULES
+assert 'not \"a one "' not in ew.EMOJI_RULE and "the one exception is the" in ew.EMOJI_RULE
+print("OK weekly: a one-word answer and a one hundred are said as what he did")

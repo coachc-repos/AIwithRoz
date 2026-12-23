@@ -566,15 +566,20 @@ body.glass:not(.look-model-world) #s3d-cap { border-left: 6px solid var(--gold);
 #s3d-gfx { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; pointer-events: none; z-index: 31; }
 /* 💬 A quote read out over a 3D scene: its words light up as they are spoken (scene3d.js updateRead). One deep ink
    card in every look, so the words read over a light world and a dark one. */
-#s3d-read { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; pointer-events: none; z-index: 32; }
-#s3d-read .rd { position: absolute; left: 0; top: 0; box-sizing: border-box; padding: 30px 44px 34px; opacity: 0;
+#s3d-read, #xv-read { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; pointer-events: none; z-index: 32; }
+#s3d-read .rd, #xv-read .rd { position: absolute; left: 0; top: 0; box-sizing: border-box; padding: 30px 44px 34px; opacity: 0;
     background: rgba(8, 12, 26, 0.9); border-left: 8px solid var(--gold); border-radius: 14px; will-change: transform, opacity;
     box-shadow: 6px 8px 0 rgba(0, 0, 0, 0.18), 0 18px 44px rgba(0, 0, 0, 0.34), 0 4px 10px rgba(0, 0, 0, 0.2); }
-#s3d-read .rw { font-size: 21px; font-weight: 750; letter-spacing: 0.14em; text-transform: uppercase; color: var(--gold); margin-bottom: 12px; }
-#s3d-read .rw:empty { display: none; }
-#s3d-read .rq { font-family: "Inter Display", Inter, sans-serif; font-weight: 650; line-height: 1.28; color: rgba(255, 255, 255, 0.36); }
-#s3d-read .rq span.on { color: #ffffff; }
-#s3d-read .rq span.now { color: var(--gold); }
+#s3d-read .rw, #xv-read .rw { font-size: 21px; font-weight: 750; letter-spacing: 0.14em; text-transform: uppercase; color: var(--gold); margin-bottom: 12px; }
+#s3d-read .rw:empty, #xv-read .rw:empty { display: none; }
+/* A quote from a post on X: the X logo in the card's top right corner (user, 2026-12-23). */
+#s3d-read .rd.x, #xv-read .rd.x { padding-right: 108px; }
+#s3d-read .rd.x::after, #xv-read .rd.x::after { content: ""; position: absolute; right: 32px; top: 28px; width: 44px; height: 44px;
+    background: #ffffff; -webkit-mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z'/></svg>") center / contain no-repeat;
+    mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z'/></svg>") center / contain no-repeat; }
+#s3d-read .rq, #xv-read .rq { font-family: "Inter Display", Inter, sans-serif; font-weight: 650; line-height: 1.28; color: rgba(255, 255, 255, 0.36); }
+#s3d-read .rq span.on, #xv-read .rq span.on { color: #ffffff; }
+#s3d-read .rq span.now, #xv-read .rq span.now { color: var(--gold); }
 #s3d-gfx .gfx { --accent: var(--gold); position: absolute; left: 0; top: 0; width: 440px; box-sizing: border-box;
     padding: 26px 32px 30px; background: var(--panel); border-top: 6px solid var(--accent); border-radius: 14px;
     opacity: 0; will-change: transform, opacity; font-variant-numeric: tabular-nums;

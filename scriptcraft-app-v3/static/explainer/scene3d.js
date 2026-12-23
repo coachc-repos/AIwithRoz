@@ -3231,6 +3231,19 @@
                 g.fillStyle = bg;
                 g.fillRect(0, 0, W, H);
             }
+            // An emoji answer fills its bubble or screen (user, 2026-12-23, of a laughing face that was a dot in its
+            // bubble: "if there are emoticons in the 3D style they need to be larger").
+            var raw = String(text || '').trim();
+            if (raw && raw.length <= 12 && !/[A-Za-z0-9]/.test(raw) && /[\u203C-\u3299\uD83C-\uDBFF]/.test(raw)) {
+                var count = Math.max(1, Array.from(raw.replace(/[\s\uFE0F\u200D]/g, '')).length);
+                var epx = Math.floor(Math.min(H * 0.78, W * 0.84 / count));
+                g.font = epx + 'px "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif';
+                g.textAlign = 'center';
+                g.textBaseline = 'middle';
+                g.fillStyle = fg || '#121824';
+                g.fillText(raw, W / 2, H / 2 + epx * 0.06);
+                return;
+            }
             var words = String(text || '').split(/\s+/).filter(Boolean), px = size || 64, lines = [];
             for (; px >= 18; px -= 4) {
                 g.font = '700 ' + px + 'px ' + FONT;
@@ -4879,7 +4892,13 @@
             b.scale.set(1, 1, D);
             var tail = addMesh(new T.ConeGeometry(0.14, 0.34, 12), mat(0xf8fafc, 0.4), -0.46, 0.08, 0, g);
             tail.rotation.z = 2.6;
-            if (o.text) printOn(boardTex(o.text, '', '#121824', 520, 184, 66), 1.3, 0.46, function (x, y) {
+            // (an emoji answer is printed over the bubble's whole face, not in the band its words get)
+            var emo = o.text && String(o.text).trim().length <= 12 && !/[A-Za-z0-9]/.test(o.text) && /[\u203C-\u3299\uD83C-\uDBFF]/.test(o.text);
+            if (emo) printOn(boardTex(o.text, '', '#121824', 520, 300, 66), 1.3, 0.75, function (x, y) {
+                var ex = Math.max(0, Math.abs(x) - L / 2), r2 = R * R - ex * ex - y * y;
+                return r2 > 0 ? D * Math.sqrt(r2) : 0;
+            }, 0, cy, g);
+            else if (o.text) printOn(boardTex(o.text, '', '#121824', 520, 184, 66), 1.3, 0.46, function (x, y) {
                 var ex = Math.max(0, Math.abs(x) - L / 2), r2 = R * R - ex * ex - y * y;
                 return r2 > 0 ? D * Math.sqrt(r2) : 0;
             }, 0, cy, g);
@@ -7755,7 +7774,7 @@
             (d.sc.reads || []).forEach(function (r, ri, all) {
                 if (!r || !r.words || !r.words.length) return;
                 var el = document.createElement('div'), who = document.createElement('div'), q = document.createElement('div');
-                el.className = 'rd'; who.className = 'rw'; q.className = 'rq';
+                el.className = 'rd' + (r.x ? ' x' : ''); who.className = 'rw'; q.className = 'rq';
                 who.textContent = r.who || '';
                 var n = r.words.length;
                 q.style.fontSize = (n <= 14 ? 50 : n <= 26 ? 42 : n <= 42 ? 36 : n <= 60 ? 31 : 27) + 'px';
