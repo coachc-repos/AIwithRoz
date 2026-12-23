@@ -642,6 +642,9 @@ def post_tags(project, compiled: dict) -> list:
             # A commentary scene can go back to an earlier post of its chapter ("Elon's rule sets two options" after
             # another post was told): its own words say which post, when they say it clearly.
             mine = _keys(str(said.get(r["id"]) or r.get("spoken") or ""))
+            sec_r = re.search(r'<section\b[^>]*\bid="%s"[^>]*>(.*?)</section>' % re.escape(r["id"]), html, re.S)
+            if sec_r:               # (and the words the scene shows: its cards often quote the post it is about)
+                mine |= _keys(_TAG_RE.sub(" ", re.sub(r'(?:src|href)="data:[^"]*"', "", sec_r.group(1))))
             def near(p_):
                 rec_ = store.get(p_) or {}
                 return len(mine & (_keys(rec_.get("text")) | _keys(rec_.get("note"))))
@@ -654,7 +657,7 @@ def post_tags(project, compiled: dict) -> list:
             if not rec or not text:
                 continue
             words = text.strip("\"“”'‘’ ").split()
-            snippet = (" ".join(words[:TAG_WORDS])).strip("\"“”") + ("…" if len(words) > TAG_WORDS else "")
+            snippet = re.sub(r"[\"“”]", "", " ".join(words[:TAG_WORDS])).strip() + ("…" if len(words) > TAG_WORDS else "")
             for r in [r]:
                 m = meta.get(r["id"]) or {}
                 if r["id"] == head or m.get("kind") in ("video", "intro", "end") or not m:

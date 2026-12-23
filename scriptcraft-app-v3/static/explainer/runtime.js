@@ -5005,6 +5005,14 @@
     // column out of the frame, the column moves up as far as its top margin allows. A box that sits ON another by
     // design (a stamp, a badge on a corner) starts higher up in it or is narrow, and is left alone.
     var STACK_GAP = 18, STACK_FLOOR = 1044, STACK_TOP = 56;
+    // A box that holds a picture or a clip keeps its size and its place: the clip is laid over the box the slide
+    // gave it, and a box that grew or moved showed its own inside round the clip (user, 2026-12-23, of a footage
+    // cut-out: "the video window does not fit correctly in this tilted frame you can see the video edges").
+    function stackFixed(bx) {
+        var c = bx.classList;
+        return c.contains('footage') || c.contains('photo') || c.contains('logo-tile') || c.contains('skeleton') || c.contains('photo-spot')
+            || c.contains('quote-split') || bx.hasAttribute('data-broll') || bx.hasAttribute('data-host') || !!bx.querySelector('video, .photo-spot, [data-broll]');
+    }
     function unstack(s) {
         var el = s && s.el;
         if (!el || el.getAttribute('data-kind') === 'scene') return;
@@ -5019,6 +5027,7 @@
             for (var gi = 0; gi < el.children.length; gi++) {
                 var bx = el.children[gi];
                 if (!/px/.test(bx.style.height || '') || !bx.children.length || bx.tagName.toLowerCase() === 'svg') continue;
+                if (stackFixed(bx)) continue;
                 var cs = getComputedStyle(bx);
                 if (cs.display.indexOf('flex') >= 0 && cs.flexDirection.indexOf('column') === 0) {
                     for (var ci = 0; ci < bx.children.length; ci++) bx.children[ci].style.flexShrink = '0';
@@ -5032,6 +5041,7 @@
             for (var i = 0; i < el.children.length; i++) {
                 var k = el.children[i], st = k.style;
                 if (getComputedStyle(k).position !== 'absolute' || !/px$/.test(st.top || '') || (st.height && !grown[i]) || st.bottom || k.tagName === 'svg' || k.tagName === 'SVG') continue;
+                if (stackFixed(k)) continue;
                 if (k.offsetWidth < 240 || k.offsetHeight < 40) continue;
                 kids.push({ k: k, top: k.offsetTop, h: k.offsetHeight, l: k.offsetLeft, w: k.offsetWidth, moved: 0 });
             }
