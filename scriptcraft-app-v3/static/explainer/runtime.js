@@ -2249,6 +2249,7 @@
             }
         }
     }
+    var SETTLE = 0.6;           // seconds a scene's last part is in, whole, before the scene ends
     function prep(s) {
         if (s.prepped) return;
         s.prepped = true;
@@ -2284,6 +2285,13 @@
                        ring: kinds.indexOf('ring') >= 0, loop: e.dataset.loop || '', speed: +e.dataset.speed || 1,
                        ph: hash(e.textContent.slice(0, 20) + (e.getAttribute('class') || '') + s.i + seen.size),
                        tout: e.dataset.tout !== undefined ? +e.dataset.tout : null, out: e.dataset.out || 'fade' };
+            // Every part is in, whole, before its scene ends (user, 2026-12-23, of the opening's bar chart: "the scene
+            // end[s] right after while there is animation starting but not finished for the other categories"). A part
+            // whose words come in the last moment of a short scene starts early enough to finish SETTLE before the cut.
+            if (main && main !== 'zoom' && main !== 'type' && it.tout === null && !it.loop) {
+                var latest = s.t1 - SETTLE - it.dur;
+                if (it.t > latest) it.t = Math.max(s.t0 + 0.1, latest);
+            }
             if (main === 'words') it.words = splitWords(e);
             if (main === 'glide' || main === 'shift') {          // data-move="dx,dy" in slide pixels
                 var mv = String(e.dataset.move || '0,0').split(',');

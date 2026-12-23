@@ -13780,6 +13780,21 @@ def _xv_state(p) -> dict:
         # 🗑 Deleted scenes: out of the video (hidden) and out of the strip and the list; kept to put back.
         gone = set(_xv.deleted_slides_of(d))
         out["slides"] = [{**m, "deleted": True} if m.get("hidden") and str(m.get("id")) in gone else m for m in out["slides"]]
+        # 📅 An AI Weekly episode: the day of the post each scene is about, for its thumbnail (user, 2026-12-23: "add
+        # the date of the post the scene is referencing on the thumbnails for this episode type (AI Weeklys); the other
+        # episode types won't get that"). Read the way the post tags read it (explainer_trimdays.analyse).
+        try:
+            _wk = _xv_trim_week(p)
+            if _wk:
+                import datetime as _dtm
+                import explainer_trimdays as _td_d
+                _days = {r["id"]: r["day"] for r in _td_d.analyse(comp["slides"], _wk)["rows"] if r.get("day")}
+                if _days:
+                    out["slides"] = [{**m, "post_day": _days[str(m.get("id"))],
+                                      "post_day_label": _dtm.date.fromisoformat(_days[str(m.get("id"))]).strftime("%b ") + str(int(_days[str(m.get("id"))][-2:]))}
+                                     if str(m.get("id")) in _days else m for m in out["slides"]]
+        except Exception as e:  # noqa: BLE001 - the thumbnails show no day
+            logger.warning("Post days not read for the thumbnails: %s", e)
         out["deleted"] = [{"id": m["id"], "t0": m.get("t0"), "idea": str(m.get("idea") or "")[:80]}
                           for m in out["slides"] if m.get("deleted")]
         out["hidden_ranges"] = [list(r) for r in _xv.hidden_ranges(comp, out["hidden"])]

@@ -328,3 +328,10 @@ assert 'out["removed_ranges"]' in _g and 'out["removed"] = sorted(_gone)' in _g
 _xs = (ROOT / "explainer_video.py").read_text(encoding="utf-8")
 assert "JOIN_PAUSE = 0.35" in _xs and "hold_secs = round((END_PAUSE if k in ends else JOIN_PAUSE) * FPS) / FPS" in _xs
 print("OK the timeline leaves out scenes that are gone, scenes are numbered as they play, a breath at every cut")
+
+# 📅 the post's day on a weekly episode's thumbnails; Leave out days is off the page; ⏳ the loading bar (2026-12-23)
+_t = (ROOT / "templates/index.html").read_text(encoding="utf-8"); _g = (ROOT / "web_gui.py").read_text(encoding="utf-8")
+assert '"post_day_label"' in _g and "m.post_day_label || '']);" in _t and '<span class="pd"' in _t
+_i = _t.index("        function _xvRenderTrim() {"); assert "el.style.display = 'none'; el.innerHTML = '';\n            return;" in _t[_i:_i + 700]
+assert 'id="xvLoad"' in _t and "function _xvLoadShow(step)" in _t and "_xvLoadDone('view', true);" in _t and "if (firstRead) _xvLoadShow('read');" in _t
+print("OK post days on weekly thumbnails, no Leave out days box, a loading bar when a video opens")

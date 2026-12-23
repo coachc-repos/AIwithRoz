@@ -5583,6 +5583,7 @@
                 #explainerModal .xv-th:hover .hb, #explainerModal .xv-th.hid .hb { opacity:1; }
                 #explainerModal .xv-th .wr, #explainerModal .xv-th .kd { position:absolute; bottom:3px; font-size:10px; line-height:1.4; background:rgba(15,23,42,0.85); border-radius:3px; padding:0 3px; pointer-events:none; }
                 #explainerModal .xv-th .wr { left:4px; color:#fbbf24; }
+                #explainerModal .xv-th .pd { position:absolute; left:50%; top:3px; transform:translateX(-50%); font-size:10px; font-weight:700; line-height:1.4; letter-spacing:0.02em; color:#0b1220; background:#f5b83d; border-radius:3px; padding:0 5px; pointer-events:none; white-space:nowrap; }
                 #explainerModal .xv-th .kd { right:4px; color:#cbd5e1; }
                 #explainerModal .xv-th.mov { cursor:grab; }
                 #explainerModal .xv-th.dropL::before, #explainerModal .xv-th.dropR::after { content:''; position:absolute; top:0; height:calc(var(--thw, 124px) * 0.5645); width:3px; background:#34d399; border-radius:2px; }
@@ -5711,6 +5712,11 @@
                     <div id="xvLeftCol" style="display:flex; flex-direction:column; min-height:0; min-width:0; gap:8px; overflow-y:auto; overflow-x:hidden;">
                         <div id="xvViewBox" style="flex:none; position:relative; width:100%; max-height:var(--xv-view-h, 50vh); aspect-ratio:16/9; background:#000; border:1px solid #1e293b; border-radius:6px; overflow:hidden; align-self:center;">
                             <iframe id="xvFrame" sandbox="allow-scripts" allow="autoplay" title="Explainer preview" style="position:absolute; inset:0; width:100%; height:100%; border:0;"></iframe>
+                            <div id="xvLoad" style="display:none; position:absolute; inset:0; z-index:6; background:rgba(5,9,18,0.86); align-items:center; justify-content:center; flex-direction:column; gap:12px; pointer-events:none;">
+                                <div id="xvLoadText" style="color:#e2e8f0; font-size:0.95em; font-weight:600;">Opening the video…</div>
+                                <div style="width:min(420px, 60%); height:8px; background:#1e293b; border-radius:4px; overflow:hidden;"><div id="xvLoadBar" style="width:0%; height:100%; background:#f5b83d; border-radius:4px;"></div></div>
+                                <div id="xvLoadNote" style="color:#94a3b8; font-size:0.8em;"></div>
+                            </div>
                             <datalist id="xvZoomTicks"><option value="1"></option></datalist>
                             <div id="xvFrameNote" style="position:absolute; inset:0; display:flex; align-items:center; justify-content:center; text-align:center; padding:30px; color:#64748b; font-size:0.9em;"></div>
                             <!-- A saved 2-minute look test, played in the big player (✕ goes back to the live preview). -->
@@ -15545,17 +15551,60 @@ Thank you for watching!`;
             window.addEventListener('resize', _xvSizeApply);
             _xvSizeApply();
         }
+        // ⏳ Opening a video shows what it is waiting for (user, 2026-12-23: "I need an explainer loading progress bar as
+        // there is getting to be a long wait before the thumbnails and viewer show anything"). Two waits: the app
+        // reads the video (its scenes, clips and needs), then the preview page is built and loads its pictures and 3D
+        // models. Neither reports how far it is, so the bar fills by the time each took the last time this video was
+        // opened on this computer (remembered here), and never claims the end before the step is done.
+        const XV_LOAD = { read: [0, 42, 'Reading the video…', 6000], view: [42, 100, 'Building the preview…', 12000] };
+        function _xvLoadTimes() { try { return JSON.parse(localStorage.getItem('xvLoadMs') || '{}') || {}; } catch (_) { return {}; } }
+        function _xvLoadShow(step) {
+            const box = document.getElementById('xvLoad');
+            if (!box || !XV_LOAD[step]) return;
+            _xv.load = { step: step, t0: performance.now(), want: (_xvLoadTimes()[(_xv.pid || '') + '|' + step]) || XV_LOAD[step][3] };
+            box.style.display = 'flex';
+            document.getElementById('xvLoadText').textContent = XV_LOAD[step][2];
+            if (!_xv.loadRaf) _xv.loadRaf = requestAnimationFrame(_xvLoadTick);
+        }
+        function _xvLoadTick() {
+            _xv.loadRaf = 0;
+            const L = _xv.load, bar = document.getElementById('xvLoadBar');
+            if (!L || !bar) return;
+            const [a, b] = XV_LOAD[L.step], ms = performance.now() - L.t0;
+            if (ms > 240000) { _xvLoadDone('', true); return; }          // (never left up for good: the preview's own errors show under it)
+            // (fills to 92% of the step over the time it took last time, then creeps: never "done" before it is)
+            const f = ms <= L.want ? 0.92 * ms / L.want : 0.92 + 0.07 * (1 - Math.exp(-(ms - L.want) / (L.want * 1.5)));
+            bar.style.width = (a + (b - a) * f).toFixed(1) + '%';
+            document.getElementById('xvLoadNote').textContent = Math.round(ms / 1000) + ' s' + (ms > L.want * 2.5 ? ' · longer than last time; a large video with many 3D scenes takes a while' : '');
+            _xv.loadRaf = requestAnimationFrame(_xvLoadTick);
+        }
+        function _xvLoadDone(step, hide) {
+            const L = _xv.load;
+            if (L && (!step || L.step === step)) {
+                try { const t = _xvLoadTimes(); t[(_xv.pid || '') + '|' + L.step] = Math.max(800, Math.round(performance.now() - L.t0)); localStorage.setItem('xvLoadMs', JSON.stringify(t)); } catch (_) {}
+                if (hide) {
+                    _xv.load = null;
+                    const box = document.getElementById('xvLoad');
+                    if (box) box.style.display = 'none';
+                    if (_xv.loadRaf) { cancelAnimationFrame(_xv.loadRaf); _xv.loadRaf = 0; }
+                }
+            }
+        }
         async function xvRefresh() {
             if (!_xv.pid) return;
             const pid = _xv.pid;
+            const firstRead = !_xv.state || _xv.state.id !== pid;
+            if (firstRead) _xvLoadShow('read');
             let d;
             try { d = await (await fetch(_xvApi('?' + _xvQ()))).json(); }
             catch (e) { d = { success: false, error: e.message }; }
             if (pid !== _xv.pid) return;
-            if (!d.success) { _xvStatus('❌ ' + _xvEsc(d.error || 'Could not load the project.'), '#f87171'); return; }
+            if (!d.success) { _xvLoadDone('', true); _xvStatus('❌ ' + _xvEsc(d.error || 'Could not load the project.'), '#f87171'); return; }
             const prev = _xv.state;
             _xv.state = d;
             _xvRenderState(prev);
+            // (the read is done; the bar stays up only while a preview page is being loaded)
+            if (firstRead) _xvLoadDone('read', !(_xv.load && _xv.load.step === 'view'));
             const downloading = _xvClipWork(d.youtube);
             const running = (d.job && d.job.status === 'running') || downloading || _xvJobsLive(d) || !!(d.late_posts && d.late_posts.running);
             if (running && !_xv.poll) _xv.poll = setInterval(xvRefresh, 2000);
@@ -15936,6 +15985,8 @@ Thank you for watching!`;
                 if (key !== _xv.frameKey) {
                     _xv.frameKey = key;
                     _xvZoomFrameLoaded(s);
+                    if (_xv.load && _xv.load.step === 'read') _xvLoadDone('read', false);
+                    _xvLoadShow('view');            // ⏳ until the preview says it is ready
                     document.getElementById('xvFrame').src = _xvApi('/preview?' + _xvQ() + '&v=' + s.current + '&_=' + Date.now());
                 } else _xvZoomSync(s);
                 note.style.display = 'none';
@@ -19322,13 +19373,13 @@ Thank you for watching!`;
             const running = !!(s.job && s.job.status === 'running');
             const icon = { scene: '🌃', chapter: '📖', asset: '📋', slide: '🟦', video: '🎬', intro: '🎬', end: '🏁', demo: '🤖', 'hook-card': '⚡' };
             const rows = list.map(m => [m.id, m.kind, m.hidden ? 1 : 0, Math.round(m.t0 * 10), Math.round(m.t1 * 10), _xvAllWarnings(m).filter(w => !w.minor).length,
-                (th[m.id] || {}).have || '', (th[m.id] || {}).ready ? 1 : 0, movable.has(m.id) && !running ? 1 : 0, _xvSceneName(m)]);
+                (th[m.id] || {}).have || '', (th[m.id] || {}).ready ? 1 : 0, movable.has(m.id) && !running ? 1 : 0, _xvSceneName(m), m.post_day_label || '']);
             const key = JSON.stringify([_xv.pid, running, rows]);
             if (el.dataset.key !== key) {
                 el.dataset.key = key;
                 const left = el.scrollLeft;
                 el.innerHTML = rows.map(r => {
-                    const [id, kind, hid, t0, t1, warn, have, ready, mov, name] = r, eid = _xvEsc(id);
+                    const [id, kind, hid, t0, t1, warn, have, ready, mov, name, pday] = r, eid = _xvEsc(id);
                     return '<div class="xv-th' + (hid ? ' hid' : '') + (mov ? ' mov' : '') + (have && !ready ? ' stale' : '') + '" data-id="' + eid + '"' + (mov ? ' draggable="true" ondragstart="xvStripDragStart(event, this.dataset.id)"' : '')
                         + ' onclick="xvStripClick(event, this.dataset.id)" title="' + _xvEsc(name) + ' · ' + _xvFmt(t0 / 10) + '–' + _xvFmt(t1 / 10) + ' · ' + _xvEsc(kind)
                         + (hid ? ' · hidden: not in the video' : '') + (mov ? ' · drag it to another place' : '') + '">'
@@ -19336,6 +19387,8 @@ Thank you for watching!`;
                         + '<input type="checkbox" class="tk" title="Tick it (for Hide, Show and Revise)" onclick="event.stopPropagation(); xvToggleSlide(this.closest(\'.xv-th\').dataset.id, this.checked)">'
                         + (kind === 'intro' || kind === 'end' ? '' : '<button class="hb" type="button"' + (running ? ' disabled' : '') + ' title="' + (hid ? 'Put this scene back in the video' : 'Leave this scene out of the video') + '" onclick="event.stopPropagation(); xvHideSlide(this.closest(\'.xv-th\').dataset.id, ' + (hid ? 'false' : 'true') + ')">' + (hid ? '👁' : '🙈') + '</button>')
                         + (warn ? '<span class="wr">⚠️ ' + warn + '</span>' : '')
+                        // 📅 an AI Weekly episode: the day of the post this scene is about
+                        + (pday ? '<span class="pd" title="The day of the post this scene is about">' + _xvEsc(pday) + '</span>' : '')
                         + '<span class="kd">' + (icon[kind] || '') + ' ' + ((t1 - t0) / 10).toFixed(1) + 's</span></div>'
                         + '<div class="cap">' + (hid ? '🙈 ' : '') + '<b>' + _xvEsc(name) + '</b> · ' + _xvFmt(t0 / 10) + '</div></div>';
                 }).join('');
@@ -20018,6 +20071,7 @@ Thank you for watching!`;
             if (!fr || ev.source !== fr.contentWindow) return;
             const d = ev.data || {};
             if (d.xv === 'ready') {
+                _xvLoadDone('view', true);
                 _xv.dur = +d.duration || 0;
                 _xv.start = +d.start || 0;
                 _xv.end = d.end !== undefined ? +d.end : _xv.dur;
@@ -20648,6 +20702,10 @@ Thank you for watching!`;
         function _xvRenderTrim() {
             const el = document.getElementById('xvTrimBox');
             if (!el) return;
+            // Leave out days is taken out (user, 2026-12-23: "take out the delete scenes feature completely -- I'll just
+            // hide those dates"): scenes are hidden by hand, and each thumbnail shows its post's day to find them by.
+            el.style.display = 'none'; el.innerHTML = '';
+            return;
             const s = _xv.state || {}, td = s.trim_days;
             if (!s.weekly || !td || !(td.days || []).length || !s.current) { el.style.display = 'none'; return; }
             el.style.display = 'block';
