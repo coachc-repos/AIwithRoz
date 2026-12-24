@@ -1612,6 +1612,7 @@
         }
         CUT_SLIDES.push({ s: s, im: im, h: h, words: words });
     });
+    var PLAY_RATE = 1;              // ⏩ the preview's speed (1, 1.25, 1.5, 2): set by the page that plays it
     var CUT_RISE = 0.5;             // seconds the speaker takes to come up (user, 2026-12-23: "faster and snappier on the bounce"; was 0.95)
     function placeCutouts(t) {
         for (var i = 0; i < CUT_SLIDES.length; i++) {
@@ -3512,6 +3513,8 @@
                     // The clip on the shot's clock: it shows once its first frame is there (the still shows till then).
                     var V = S.vid, len = S.clip.seconds, rate = clamp(len / Math.max(0.3, t1 - t0), 0.6, 1.15);      // (a longer clip is cut at its end, not rushed)
                     var want = Math.min(u * rate, Math.max(0, len - 0.05));
+                    V._xvOwnRate = true;
+                    if (toonPlay) rate *= PLAY_RATE;                 // ⏩ (the preview's speed; `want` is from the time given, so it is right already)
                     V.style.visibility = V.readyState >= 2 ? 'visible' : 'hidden';
                     if (CFG.mode === 'preview' && toonPlay && V.readyState < 2 && !V.error && want < len - 0.3) waitFor = true;
                     if (S.tag) {
@@ -5229,6 +5232,16 @@
         fit();
         window.addEventListener('resize', function () { fit(); seek(lastT); });
         var lastT = 0;
+        var PLAY_RATE_SET = 0;
+        function rateVideos() {
+            if (PLAY_RATE === PLAY_RATE_SET && PLAY_RATE === 1) return;
+            PLAY_RATE_SET = PLAY_RATE;
+            var vs = document.getElementsByTagName('video');
+            for (var i = 0; i < vs.length; i++) {
+                if (vs[i]._xvOwnRate) continue;                     // (a cartoon shot's clip: its own speed times this one, where it is set)
+                if (Math.abs(vs[i].playbackRate - PLAY_RATE) > 0.001) { try { vs[i].defaultPlaybackRate = PLAY_RATE; vs[i].playbackRate = PLAY_RATE; } catch (e) {} }
+            }
+        }
         window.addEventListener('message', function (ev) {
             var d = ev.data || {};
             if (d.xv === 'mute') {
@@ -5244,11 +5257,15 @@
                 bookPlaying = !!d.playing;
                 toonPlay = !!d.playing;
                 if (d.muted !== undefined) userMuted = !!d.muted;
+                // ⏩ The preview at 1.25, 1.5 or 2 times its speed (user, 2026-12-23): the page is drawn from the time it
+                // is given, so only what plays by itself needs the speed: every video on the page.
+                if (d.rate) { PLAY_RATE = Math.max(0.5, Math.min(4, +d.rate || 1)); rateVideos(); }
                 seek(lastT);
                 syncHost(lastT, !!d.playing);
                 placeBehind(lastT, !!d.playing);
                 syncBroll(lastT, !!d.playing);
                 var shown = placeClip(lastT, !!d.playing);
+                rateVideos();                                       // (a video that began on this seek gets the speed too)
                 parent.postMessage({ xv: 'narration', mute: !!(shown && shown.audio === 'clip') }, '*');
                 if (!d.playing) warmLater();
             }

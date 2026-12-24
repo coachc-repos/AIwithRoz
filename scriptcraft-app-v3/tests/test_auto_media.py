@@ -413,3 +413,11 @@ _psg = open(__import__("os").path.join(__import__("os").path.dirname(__file__), 
 assert "function growPost(el)" in _rtg and "try { growPost(el); }" in _rtg and "(an svg has no offsets)" in _rtg
 assert "data-full=" in _psg and "CARD_GROW_MIN" in _psg
 print("ok: a post card with a picture grows into the room under it")
+
+# ⏩ The preview plays at 1.25, 1.5 or 2 times its speed (user, 2026-12-23).
+_pg2 = open(__import__("os").path.join(__import__("os").path.dirname(__file__), "..", "templates", "index.html")).read()
+_rt2 = open(__import__("os").path.join(__import__("os").path.dirname(__file__), "..", "static", "explainer", "runtime.js")).read()
+assert 'id="xvRate"' in _pg2 and all(f'<option value="{v}">' in _pg2 for v in ("1", "1.25", "1.5", "2"))
+assert "/ 1000) * _xvRate();" in _pg2 and "rate: _xvRate() }" in _pg2 and "el.preservesPitch = true; el.playbackRate = r;" in _pg2
+assert "if (d.rate) { PLAY_RATE =" in _rt2 and "function rateVideos()" in _rt2 and "if (toonPlay) rate *= PLAY_RATE;" in _rt2
+print("ok: the preview plays at 1.25x, 1.5x and 2x")

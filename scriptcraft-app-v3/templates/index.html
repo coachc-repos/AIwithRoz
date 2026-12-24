@@ -5739,6 +5739,9 @@
                             <button class="xv-btn" onclick="xvNudge(-5)" title="Back 5 seconds (←; Shift+← 1 s)">−5s</button>
                             <button id="xvPlayBtn" class="xv-btn xv-ico play" onclick="xvPlayPause()" title="Play (space)" aria-label="Play (space)"><svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M4.6 2.6v10.8c0 .55.6.88 1.06.58l8.3-5.4a.7.7 0 0 0 0-1.16l-8.3-5.4c-.46-.3-1.06.03-1.06.58z"/></svg></button>
                             <button class="xv-btn" onclick="xvNudge(5)" title="Forward 5 seconds (→; Shift+→ 1 s)">+5s</button>
+                            <select id="xvRate" class="xv-input" style="width:auto; padding:6px 6px; flex:none;" onchange="xvRate(this.value)" title="How fast the preview plays: 1.25, 1.5 or 2 times its speed. Only for watching here: a render is always at the video's own speed." aria-label="Playback speed">
+                                <option value="1">1×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="2">2×</option>
+                            </select>
                             <button class="xv-btn xv-ico" onclick="xvStep(1)" title="Next slide" aria-label="Next slide"><svg viewBox="0 0 16 16" aria-hidden="true"><rect fill="currentColor" x="11.5" y="3" width="2" height="10" rx=".7"/><path fill="currentColor" d="M2.5 3.7v8.6c0 .5.55.8.97.5L9.8 8.5a.6.6 0 0 0 0-1L3.47 3.2c-.42-.3-.97 0-.97.5z"/></svg></button>
                             <div id="xvSeek" class="xv-seek" tabindex="0" role="slider" aria-label="Video position" title="Drag to scrub. ← / → move 5 s (Shift: 1 s), , and . move one frame, space plays or pauses.">
                                 <div class="rail"><div class="fill" id="xvSeekFill"></div></div>
@@ -19732,7 +19735,7 @@ Thank you for watching!`;
             const end = _xv.end || _xv.dur;
             _xv.t = Math.max(_xv.start || 0, Math.min(t, end || t));
             const fr = document.getElementById('xvFrame');
-            if (fr.contentWindow) fr.contentWindow.postMessage({ xv: 'seek', t: _xv.t, playing: _xv.playing, muted: !!_xv.muted }, '*');
+            if (fr.contentWindow) fr.contentWindow.postMessage({ xv: 'seek', t: _xv.t, playing: _xv.playing, muted: !!_xv.muted, rate: _xvRate() }, '*');
             _xvSeekPaint();
             const shown = (_xv.state || {}).visible_seconds;      // 🙈 with scenes hidden: how long the video is without them
             document.getElementById('xvTime').textContent = _xvFmt(_xv.t) + ' / ' + (_xv.start ? _xvFmt(_xv.start) + '–' : '') + _xvFmt(end)
@@ -19934,9 +19937,28 @@ Thank you for watching!`;
                 if (el.paused) el.play().catch(() => {});
             });
         }
+        // ⏩ Watch at 1.25, 1.5 or 2 times the speed (user, 2026-12-23: "add a feature to walking the video at 1.25, 1.5,
+        // and 2 times speed"). The preview only: a render is always at its own speed. The voice keeps its pitch.
+        function _xvRate() { if (_xv.rate == null) { try { _xv.rate = +localStorage.getItem('xvRate') || 1; } catch (e) { _xv.rate = 1; } } const r = +_xv.rate || 1; return [1, 1.25, 1.5, 2].includes(r) ? r : 1; }
+        function _xvRateApply() {
+            if (_xv.rate == null) { try { _xv.rate = +localStorage.getItem('xvRate') || 1; } catch (e) { _xv.rate = 1; } }
+            const r = _xvRate();
+            const sel = document.getElementById('xvRate');
+            if (sel && +sel.value !== r) sel.value = String(r);
+            const els = [document.getElementById('xvAudio'), _xv.credEl].concat(Object.values(_xv.talkEls || {}), Object.values(_xv.bookEls || {}));
+            els.forEach(el => { if (el && Math.abs((el.playbackRate || 1) - r) > 0.001) { try { el.preservesPitch = true; el.playbackRate = r; } catch (e) {} } });
+        }
+        function xvRate(v) {
+            _xv.rate = +v || 1;
+            try { localStorage.setItem('xvRate', String(_xvRate())); } catch (e) {}
+            _xvRateApply();
+            const fr = document.getElementById('xvFrame');
+            if (fr && fr.contentWindow) fr.contentWindow.postMessage({ xv: 'seek', t: _xv.t, playing: _xv.playing, muted: !!_xv.muted, rate: _xvRate() }, '*');
+        }
         function xvPlay() {
             const a = document.getElementById('xvAudio');
             if (!a.src) return;
+            _xvRateApply();
             _xv.sfxAt = null;
             if (_xv.actx && _xv.actx.state === 'suspended') _xv.actx.resume().catch(() => {});   // inside the click
             const end = _xvHasBookend() ? _xvWallEnd() : _xv.end;
@@ -19960,8 +19982,9 @@ Thank you for watching!`;
         }
         function _xvTickWall(now) {
             if (!_xv.playing) return;
-            const dt = Math.min(0.1, (now - (_xv.wallStamp || now)) / 1000);
+            const dt = Math.min(0.1, (now - (_xv.wallStamp || now)) / 1000) * _xvRate();
             _xv.wallStamp = now;
+            _xvRateApply();
             // ⏳ A cartoon shot's clip is still loading (user, 2026-12-23: the scene "freezes and doesn't play animation
             // for a few seconds which skips some of the scene"): the video waits for it, with no sound, for at most
             // XV_BUFFER_MS, so the shot plays from where it was and nothing goes by unseen.
