@@ -17982,6 +17982,25 @@ def explainer_script(pid):
             if not _xv.start_job(p, "pause", pause_job, _xv_log):
                 return jsonify({"success": False, "error": "Something is already running for this video."}), 409
             return jsonify({"success": True, **_xv_state(p)})
+        if action == "move_front":               # ↥ the scenes slide..last go to the very start; numbered again (no paid request)
+            import explainer_reorder as _ro
+            if _xv.job_running(p.id) or _xv.job_running(p.id, "render") or _xv.busy_scenes(p.id):
+                return jsonify({"success": False, "error": "Something is already running for this video."}), 409
+            if not (p.dir / "narration.wav").is_file():
+                return jsonify({"success": False, "error": "This video's narration file is missing."}), 400
+            last = str(data.get("last") or sid).strip()
+            _ro.plan_move(p, sid, last)              # (says now why it cannot be done)
+
+            def move_job(proj, cancel, status):
+                done = _ro.move_to_front(proj, sid, last, status, intro_after_them=data.get("intro", True) is not False)
+                msg = (f"↥ {sid} to {last} now open the video, with the intro right after them. The scenes are numbered again "
+                       f"in playing order. ↶ Undo puts them back.")
+                _xv_log(msg)
+                return {"message": msg, "slide": "s01", **done}
+
+            if not _xv.start_job(p, "move", move_job, _xv_log):
+                return jsonify({"success": False, "error": "Something is already running for this video."}), 409
+            return jsonify({"success": True, **_xv_state(p)})
         if action == "pause_after":              # ⏸ the silence after this scene's last word, set to a length (no paid request)
             if _xv.job_running(p.id) or _xv.job_running(p.id, "render") or _xv.busy_scenes(p.id):
                 return jsonify({"success": False, "error": "Something is already running for this video."}), 409
