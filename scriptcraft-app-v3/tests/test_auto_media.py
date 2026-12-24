@@ -391,3 +391,5 @@ _wg = open(__import__("os").path.join(__import__("os").path.dirname(__file__), "
 assert "⬇️ MP4</a>" in _pg and "&download=1&name=" in _pg
 assert 'download_name=(f"{want}{path.suffix}" if want else path.name)' in _wg
 print("ok: a clip downloads as an MP4 under its name")
+assert "(m.new_slide ? _xvPostTagCell(m, running) : '') + _xvInsertAddCell(m, running)" in _pg
+print("ok: an added scene's card has the post tag corner menu")

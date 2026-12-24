@@ -19172,8 +19172,10 @@ Thank you for watching!`;
                 // A video slide or a new slide can have one more after it (user, 2026-12-04: "add a slide after the video
                 // clip at the very beginning so I can add a small script to comment about the video that just played
                 // and ... also add the presenter there"): the same two controls every slide has.
+                // (🏷️ a scene added for a post has its post tag's corner here too: user, 2026-12-23, "the new scene
+                // properties doesn't have the gliph x post graphic location drop down")
                 if (m.kind === 'video' || m.new_slide) return '<div class="xv-sctl">' + _xvArrangeCell(m, running) + _xvInsertCells(m, running) + zoomCells
-                    + _xvInsertAddCell(m, running) + '</div>' + sentLine
+                    + (m.new_slide ? _xvPostTagCell(m, running) : '') + _xvInsertAddCell(m, running) + '</div>' + sentLine
                     + (_xv.arrangeOpen === m.id ? _xvArrangePanel(m, running) : '');
                 // 📐 Arrange holds the presenter's and the clip's spots (and the picture's and the slide's).
                 const cells = [_xvArrangeCell(m, running), _xv3dPickCell(m, running), _xvProductCell(m, running), _xvGrainCell(m, running), _xvSfxCell(m, running), _xvScriptCell(m, running), _xvPauseCell(m, running), _xvPostTagCell(m, running), _xvBrollCell(m, running), _xvClipSelect(m.id, running), zoomCells, _xvClipSceneCell(m, running), _xvArticleSelect(m.id, running), emBox(m), _xvPhotoCells(m, running), _xvPictureCell(m, running), _xvInsertAddCell(m, running)].filter(Boolean);
