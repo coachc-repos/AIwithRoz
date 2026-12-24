@@ -131,8 +131,9 @@
             scratches(x, rnd, 60, '#e6e8ec', 0.07);
             specks(x, rnd, 520, '#eef0f3', 1.0, 0.3);
             specks(x, rng(31), 30, '#eef0f3', 2.2, 0.2);
-            clouds(x, rng(41), [480, 640], 0.085, true);      // coarse grain: clumps two or three pixels wide
-            sand(x, rng(612), 0.42, 0.11);                    // the grain of the board itself
+            // (no grain in the board and none over the frame: user, 2026-12-24, of the 4K render and the viewer:
+            // "there is still grain on the other slides as well WHY? please remove it". The board keeps its
+            // mottled patches, uneven light, scratches and dust.)
             vignette(x, 0.66);
             // the worn edge of the frame
             x.strokeStyle = 'rgba(255,255,255,0.04)'; x.lineWidth = 1.5;
