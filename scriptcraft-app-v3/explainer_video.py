@@ -2730,6 +2730,23 @@ def script_video_cues(script: str) -> list:
     return out
 
 
+def _narr_span(slide: dict) -> tuple:
+    """(start, end) of a slide's words on the narration clock; a slide with no words of the narration
+    (an added slide, a video) has an empty span."""
+    s = slide or {}
+    if s.get("w0") is not None and s.get("narr_t1") is not None:
+        return float(s.get("w0") or 0), float(s.get("narr_t1") or 0)
+    if s.get("insert") or str(s.get("id") or "").startswith("vi_"):
+        return 0.0, 0.0
+    return float(s.get("t0") or 0), float(s.get("t1") or 0)
+
+
+def video_after(project: "Project") -> set:
+    """Slides with a video slide added right after them: the video the script asked for is there."""
+    return {str(i.get("after") or "") for i in (getattr(project, "data", None) or {}).get("inserts") or []
+            if isinstance(i, dict) and i.get("kind") == "video"}
+
+
 def video_cue_slides(project: "Project", slides: list) -> dict:
     """{slide id: note} for the script's video cues, found by the spoken words
     after each cue in the timed narration. Cached per script and slide set."""
@@ -2752,8 +2769,12 @@ def video_cue_slides(project: "Project", slides: list) -> dict:
             continue
         t = float(hit[0])
         floor = max(floor, t)
+        # The hit is on the NARRATION clock. A slide's t0/t1 are on the video's clock, which runs ahead of
+        # it by every added slide and video before that slide (user, 2026-12-24: the "Demo video" frame of
+        # the Full Self-Driving note sat on the ride cost slide, 30 scenes early, and moved again each time
+        # posts were added). So a slide is found by its own narration span.
         sid = next((s.get("id") for s in slides
-                    if float(s.get("t0") or 0) - 0.3 <= t < float(s.get("t1") or 0)), None)
+                    if _narr_span(s)[0] - 0.3 <= t < _narr_span(s)[1]), None)
         if sid and sid not in out:
             out[sid] = c["note"]
     if len(_CUE_CACHE) > 64:
@@ -2802,10 +2823,18 @@ def sync_demo_placeholders(project: "Project", slides: list) -> int:
     try:
         cues = video_cue_slides(project, slides)
     except Exception:
-        cues = {}
+        cues = None
     new = []
-    # An empty Demo video left on a video slide by an older version goes.
-    stale = {s.get("id") for s in slides or [] if never_a_demo(s)}
+    has_video = video_after(project)
+    # An empty Demo video left on a video slide by an older version goes. So does one on a slide that
+    # asks for no recording now (the script's note was matched to another slide before), and one on a
+    # slide whose video is already there as a video slide right after it.
+    stale = {s.get("id") for s in slides or [] if never_a_demo(s) or s.get("id") in has_video}
+    if cues is not None:
+        stale |= {s.get("id") for s in slides or []
+                  if not ((s.get("demo") or "").strip() or cues.get(s.get("id") or "", "")
+                          or demo_note(s.get("spoken") or ""))}
+    cues = cues or {}
     drop = [c.get("id") for c in bundle["clips"]
             if c.get("status") == "placeholder" and c.get("source") == "demo" and c.get("slide") in stale]
     if drop:
@@ -2815,7 +2844,7 @@ def sync_demo_placeholders(project: "Project", slides: list) -> int:
     for s in slides or []:
         sid = s.get("id") or ""
         note = (s.get("demo") or "").strip() or cues.get(sid, "") or demo_note(s.get("spoken") or "")
-        if not sid or not note or sid in taken or never_a_demo(s):
+        if not sid or not note or sid in taken or never_a_demo(s) or sid in has_video:
             continue
         new.append({"id": "yc_" + uuid.uuid4().hex[:8], "video": "", "label": "Demo video",
                     "note": note[:180], "start": 0, "end": 0, "file": "", "seconds": 0,

@@ -708,6 +708,26 @@ def check_video_cues(xv) -> None:
     xv.yt_no_clip(project, "s02", known=known)
     by_id = {c["id"]: c for c in xv.load_youtube(project.data)["clips"]}
     assert by_id[clip["id"]]["slide"] == "" and xv.no_clip_ids(project.data) == {"s02"}
+
+    # The words after a note are found on the NARRATION clock. With slides and videos added before a
+    # slide, its place on the video's clock is later than its words (user, 2026-12-24: a Demo video frame
+    # on a slide 30 scenes early). The slide is found by its own narration span, and a frame left on
+    # another slide by the old matching goes.
+    late = _project(xv, seconds=40)
+    (late.dir / "script.txt").write_text(script, encoding="utf-8")
+    (late.dir / "words.json").write_text(json.dumps(words), encoding="utf-8")
+    shifted = [{"id": "s01", "t0": 0, "t1": 3.0, "w0": 0.0, "narr_t1": 3.0, "spoken": "Your AI tool can write a flyer."},
+               {"id": "vi_aa", "kind": "slide", "insert": True, "t0": 3.0, "t1": 23.0, "spoken": ""},
+               {"id": "s02", "t0": 23.0, "t1": 30.0, "w0": 3.0, "narr_t1": 10.0, "spoken": "Watch what happens"}]
+    assert xv.video_cue_slides(late, shifted) == {"s02": cues[0]["note"]}
+    late.data["youtube"] = {"videos": [], "clips": [
+        {"id": "yc_stale", "slide": "s01", "status": "placeholder", "source": "demo", "note": cues[0]["note"], "label": "Demo video"}]}
+    assert xv.sync_demo_placeholders(late, shifted) == 1
+    assert [c["slide"] for c in xv.load_youtube(late.data)["clips"]] == ["s02"]
+    # A slide with a video slide added right after it has its video: no Demo video frame there.
+    late.data["inserts"] = [{"id": "vi_bb", "kind": "video", "after": "s02"}]
+    assert xv.sync_demo_placeholders(late, shifted) == 0
+    assert xv.load_youtube(late.data)["clips"] == []
     xv.yt_assign(project, clip["id"], "s02", known=known)
     assert xv.no_clip_ids(project.data) == set()
     assert [c["id"] for c in xv.load_youtube(project.data)["clips"] if c.get("slide") == "s02"] == [clip["id"]]
