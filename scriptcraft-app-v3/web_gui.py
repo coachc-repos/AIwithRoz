@@ -13785,9 +13785,9 @@ def _xv_state(p) -> dict:
             import explainer_postshots as _ps_s
             _spots = _ps_s.tag_spots(d)
             out["post_tag_spots"] = _spots
-            _tagged = {t["id"] for t in _ps_s.post_tags(p, comp, all_=True)}
-            if _tagged:
-                out["slides"] = [{**m, "post_tag": True} if str(m.get("id")) in _tagged else m for m in out["slides"]]
+            _tagged = {t["id"]: ("card" if t.get("card") else True) for t in _ps_s.post_tags(p, comp, all_=True)}
+            if _tagged:         # ("card": the scene shows its post itself, so Auto gives it no tag)
+                out["slides"] = [{**m, "post_tag": _tagged[str(m.get("id"))]} if str(m.get("id")) in _tagged else m for m in out["slides"]]
         except Exception as e:  # noqa: BLE001
             logger.warning("Post tags not read for the scene cards: %s", e)
         # 📅 An AI Weekly episode: the day of the post each scene is about, for its thumbnail (user, 2026-12-23: "add

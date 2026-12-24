@@ -21848,7 +21848,7 @@ Thank you for watching!`;
         function _xvPostTagCell(m, running) {
             if (!m.post_tag) return '';
             const cur = ((_xv.state || {}).post_tag_spots || {})[m.id] || '';
-            const opts = [['', 'Auto (a free corner)'], ['tl', 'Upper left'], ['tr', 'Upper right'], ['bl', 'Lower left'], ['br', 'Lower right'], ['off', 'Off on this scene']];
+            const opts = [['', m.post_tag === 'card' ? 'Auto (none: the post is on screen)' : 'Auto (a free corner)'], ['tl', 'Upper left'], ['tr', 'Upper right'], ['bl', 'Lower left'], ['br', 'Lower right'], ['off', 'Off on this scene']];
             return '<label onclick="event.stopPropagation()" title="Where the small X post tag sits on this scene: the tag that says which post the scene is about. Auto takes the first corner nothing else is in. No paid request; the preview loads again.">Post tag'
                 + '<span class="xv-sbox"><select class="xv-input" style="width:auto; padding:2px 4px;" data-id="' + _xvEsc(m.id) + '"' + (running ? ' disabled' : '') + ' onchange="xvPostTagSpot(this.dataset.id, this.value)">'
                 + opts.map(o => '<option value="' + o[0] + '"' + (o[0] === cur ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select></span></label>';

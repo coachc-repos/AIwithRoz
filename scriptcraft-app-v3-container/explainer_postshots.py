@@ -670,6 +670,7 @@ def post_tags(project, compiled: dict, all_: bool = False) -> list:
         unit_post: dict = {}        # head scene -> its post
         by_sec: dict = {}           # chapter -> the posts told in it
         tagged = []                 # (row, the post of its unit)
+        picks3d = (getattr(project, "data", None) or {}).get("scenes3d_pick") or {}
         for head, unit in by_head.items():
             # The post of this unit: the one its own scene shows, else the one the unit's words are about.
             sec = re.search(r'<section\b[^>]*\bid="%s"[^>]*>(.*?)</section>' % re.escape(head), html, re.S)
@@ -706,21 +707,27 @@ def post_tags(project, compiled: dict, all_: bool = False) -> list:
             snippet = re.sub(r"[\"“”]", "", " ".join(words[:TAG_WORDS])).strip() + ("…" if len(words) > TAG_WORDS else "")
             for r in [r]:
                 m = meta.get(r["id"]) or {}
-                if r["id"] == head or m.get("kind") in ("video", "intro", "end") or not m:
+                # (a post of the first build is tagged on its commentary scenes; a post ADDED later on its own scene
+                # too: user, 2026-12-23, "any scenes we add no longer has the x post glyph and no way to change the
+                # location")
+                if (r["id"] == head and not r.get("added")) or m.get("kind") in ("video", "intro", "end") or not m:
                     continue
                 if service_scene(str(said.get(r["id"]) or r.get("spoken") or m.get("spoken") or "")):
                     continue                    # (the channel's own message: not about a post)
                 own = re.search(r'<section\b[^>]*\bid="%s"[^>]*>(.*?)</section>' % re.escape(r["id"]), html, re.S)
-                if own and (_POST_ID_RE.search(own.group(1)) or "xpost" in own.group(1) or "post-pane" in own.group(1)):
-                    continue                    # (a scene that shows a post itself needs no tag)
+                in_3d = picks3d.get(r["id"]) == "scene"      # (its 3D scene plays, not the flat slide with the post card)
+                # (a flat scene that shows a post itself needs no tag: it gets one only when the user picks a corner)
+                card = bool(own and not in_3d and (_POST_ID_RE.search(own.group(1)) or "xpost" in own.group(1) or "post-pane" in own.group(1)))
                 side = "left" if str(m.get("host") or "") in ("right", "full", "pip", "right-half", "right-panel") else "right"
                 out.append({"id": r["id"], "t0": round(float(m["t0"]), 3), "t1": round(float(m["t1"]), 3),
                             # (the account's name without its flags and symbols, short: the line never runs past the tag)
                             "who": " ".join(re.sub(r"[^\w .,&'’-]", " ", str(rec.get("name") or "")).split())[:26].strip(),
                             "handle": str(rec.get("handle") or "")[:20],
-                            "text": snippet[:90], "side": side})
+                            "text": snippet[:90], "side": side, **({"card": True} if card else {})})
         picks = tag_spots(getattr(project, "data", None))
-        out = [{**t, "corner": picks[t["id"]]} if t["id"] in picks else t for t in out if all_ or picks.get(t["id"]) != "off"]
+        if not all_:        # (off: none; a scene that shows its post: only in a corner the user picked)
+            out = [t for t in out if picks.get(t["id"]) != "off" and (not t.get("card") or picks.get(t["id"]) in ("tl", "tr", "bl", "br"))]
+        out = [{**t, "corner": picks[t["id"]]} if t["id"] in picks else t for t in out]
         return sorted(out, key=lambda x: x["t0"])
     except Exception as e:  # noqa: BLE001 - the video plays without the tags
         import sys
