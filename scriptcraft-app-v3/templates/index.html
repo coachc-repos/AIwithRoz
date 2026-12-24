@@ -21860,7 +21860,9 @@ Thank you for watching!`;
         // the video for that scene"). The tick box shows what the scene says. Change the words and press the
         // button: ElevenLabs reads the sentence again in the narration's voice, the scenes after it move with the
         // new length, and Claude makes this scene again from the new words.
-        try { _xv.scriptShow = localStorage.getItem('xvScriptShow') === '1'; } catch (e) {}
+        // The script box is open unless the user closed it (user, 2026-12-23: "where is the edit box for me to edit the
+        // script of any scene??": it was behind a tick box that was off by default).
+        try { _xv.scriptShow = localStorage.getItem('xvScriptShow') !== '0'; } catch (e) { _xv.scriptShow = true; }
         _xv.scriptCache = {}; _xv.scriptDraft = {}; _xv.scriptChain = null;
         function _xvScriptKey(id) { const s = _xv.state || {}; return id + '|' + (s.current || 0) + '|' + ((s.script || {}).rev || 0) + '|' + (s.audio_v || 0); }
         function _xvScriptCell(m, running) {
@@ -21907,7 +21909,7 @@ Thank you for watching!`;
         }
         function xvScriptShow(on) {
             _xv.scriptShow = !!on;
-            try { localStorage.setItem('xvScriptShow', on ? '1' : ''); } catch (e) {}
+            try { localStorage.setItem('xvScriptShow', on ? '1' : '0'); } catch (e) {}
             _xvRenderSlides();
         }
         function _xvScriptPanel(m, running) {
