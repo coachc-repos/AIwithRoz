@@ -13043,7 +13043,7 @@ class Project:
                           inserts_of(self.data), spot_key, subscribe_out(self),
                           self.data.get("credibility") or {}, chan_books, glass_on(self.data), surface_key(self.data),
                           sorted(slide_surfaces_of(self.data).items()), hud_label_on(self.data),
-                          __import__("explainer_broll").cache_key(self.data), __import__("explainer_postshots").stamp(self), "no-chapter-labels-2", "sub-live-1", "product-logos-1", "post-tall-1", "added-said-1", "chalk-ico-2", "no-search-talk-1", "weekly-intro-1", "post-grow-1", "no-unsaid-close-1", "post-beside-2", "no-brown-1", "post-media-1", "read-card-1", "scene-box-1", "toon-sides-1", "toon-talk-1", "edit-board-1", "toon-insert-1", "tweet-inset-1", _fxsound.on(self.data)],
+                          __import__("explainer_broll").cache_key(self.data), __import__("explainer_postshots").stamp(self), "no-chapter-labels-2", "sub-live-1", "product-logos-1", "post-tall-1", "added-said-1", "chalk-ico-2", "no-search-talk-1", "weekly-intro-1", "post-grow-1", "no-unsaid-close-1", "recap-dates-1", "post-beside-2", "no-brown-1", "post-media-1", "read-card-1", "scene-box-1", "toon-sides-1", "toon-talk-1", "edit-board-1", "toon-insert-1", "tweet-inset-1", _fxsound.on(self.data)],
                          sort_keys=True, default=str)
         with self.lock:
             if self._compiled and self._compiled[0] == key:
@@ -13182,6 +13182,12 @@ class Project:
                 out["html"] = no_unsaid_close(out["html"], said_all)
             except Exception as _e:  # noqa: BLE001
                 print(f"Unsaid closing parts not taken off the slides: {_e}", file=sys.stderr)
+            # 📅 The recap slide's date range is the days the episode covers NOW: posts of later days are added
+            # after the slide was made (user, 2026-12-24: "this one stops at Dec 20 and we went to Dec 24th").
+            try:
+                out["html"] = recap_dates_now(self, out["html"], said_all)
+            except Exception as _e:  # noqa: BLE001
+                print(f"Recap date range not set: {_e}", file=sys.stderr)
             # ✏️ On a board surface (slate, dark lab) every icon on a slide is the same white chalk drawing
             # (explainer_icons2d chalk; user, 2026-12-23: "they need to be white chalk drawn ... we need consistency").
             try:
@@ -16133,6 +16139,26 @@ _SEARCH_TALK_ICO = re.compile(r'<img\b[^>]*\bdata-ico="question"[^>]*>\s*$', re.
 
 _CLOSE_AT_RE = re.compile(r'<(div|span|p|svg|img)\b[^>]*\bdata-at="[^"]*\bthat was it for the week[^"]*"[^>]*>', re.I)
 _CLOSE_SAID_RE = re.compile(r"\bthat was it for the week\b", re.I)
+
+
+def recap_dates_now(project: "Project", html: str, said: dict) -> str:
+    """`html` with the weekly recap slide's date range running to the last day a scene that is shown talks about."""
+    if "week in short" not in (html or "").lower():
+        return html
+    from linedrive_azure.agents import elon_weekly
+    import explainer_trimdays as _td
+    wk = elon_weekly.script_week(project.read("script.txt") or "")
+    if not wk:
+        return html
+    first, last = wk[0], wk[1]
+    off = set(hidden_slides_of(project.data)) | set(deleted_slides_of(project.data))
+    for sid, text in (said or {}).items():
+        if sid in off:
+            continue
+        for d, _a, _b in _td.dates_in(str(text or ""), wk[1].year, wk[0], wk[1] + __import__("datetime").timedelta(days=21)):
+            if d > last:
+                last = d
+    return _SECTION_RE.sub(lambda m: elon_weekly.recap_dates(m.group(0), first, last), html)
 
 
 def no_unsaid_close(html: str, said: dict) -> str:

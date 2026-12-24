@@ -482,3 +482,16 @@ assert _xvw.weekly_intro_after(_WP("Elon on AI This Week: Tesla Robotaxi vs Owni
 assert _xvw.weekly_intro_after(_WP("How transformers work"), _wsl) == ""
 assert _xvw.weekly_intro_after(_WP("Elon on AI This Week: X"), _wsl[:1]) == ""
 print("OK weekly: the intro clip follows the opening's subscribe line")
+
+# 📅 The recap slide's date range runs to the last day the episode covers now (user, 2026-12-24).
+import datetime as _rdt
+from linedrive_azure.agents import elon_weekly as _rew
+_rsec = ('<section id="vi_1"><div class="kicker">This week in short</div><h2>What Elon said</h2>'
+         '<div class="chip" data-anim="pop">Dec 13 to 20, 2026</div><div>Elon\'s post, Dec 16</div></section>')
+_rgot = _rew.recap_dates(_rsec, _rdt.date(2026, 12, 13), _rdt.date(2026, 12, 24))
+assert ">Dec 13 to 24, 2026<" in _rgot and "Elon's post, Dec 16" in _rgot, _rgot
+_roth = _rsec.replace("This week in short", "Posts by topic")
+assert _rew.recap_dates(_roth, _rdt.date(2026, 12, 13), _rdt.date(2026, 12, 24)) == _roth
+assert _rew.range_label(_rdt.date(2026, 12, 27), _rdt.date(2027, 1, 2)) == "Dec 27 to Jan 2, 2027"
+assert ">Dec 13 to 24, 2026<" in _rew.recap_dates(_rsec.replace("Dec 13 to 20, 2026", "Dec 13 – Dec 20, 2026"), _rdt.date(2026, 12, 13), _rdt.date(2026, 12, 24))
+print("OK weekly: the recap slide's date range runs to the last day covered")

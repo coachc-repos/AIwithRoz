@@ -928,6 +928,29 @@ def is_recap(text: str) -> bool:
     return bool(re.match(r"\s*(?:so,?\s+)?this week in short\b", str(text or ""), re.I))
 
 
+_MON3 = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+_RANGE_RE = re.compile(r"(>\s*)((?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.? \d{1,2}(?:, \d{4})?"
+                       r"\s*(?:to|through|–|—|-|&ndash;|&mdash;)\s*"
+                       r"(?:(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.? )?\d{1,2}(?:, \d{4})?)(\s*<)", re.I)
+_RECAP_KICKER_RE = re.compile(r">\s*this week in short\s*<", re.I)
+
+
+def range_label(a, b) -> str:
+    """'Dec 13 to 24, 2026' (one month) or 'Dec 27 to Jan 2, 2027'."""
+    if (a.year, a.month) == (b.year, b.month):
+        return f"{_MON3[a.month - 1]} {a.day} to {b.day}, {b.year}"
+    return f"{_MON3[a.month - 1]} {a.day} to {_MON3[b.month - 1]} {b.day}, {b.year}"
+
+
+def recap_dates(section: str, a, b) -> str:
+    """The recap slide ("This week in short") with its date range set to the days the episode covers now (user,
+    2026-12-24: "the date range on the top right must be correct this one stops at Dec 20 and we went to Dec 24th":
+    posts of later days were added after the slide was made). Any other section comes back as it is."""
+    if not a or not b or not _RECAP_KICKER_RE.search(section or ""):
+        return section
+    return _RANGE_RE.sub(lambda m: m.group(1) + range_label(a, b) + m.group(3), section, count=1)
+
+
 def without_last_line(text: str) -> str:
     return _LATE_LAST_RE.sub("", str(text or "")).strip()
 
