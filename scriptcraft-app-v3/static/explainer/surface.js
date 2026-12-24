@@ -500,6 +500,9 @@
     function pin(sec, svg, n) {
         var st = svg.style, x = px(st.left), y = px(st.top), w = px(st.width), h = px(st.height);
         if (!(w >= 220 && h >= 160) || isNaN(x) || isNaN(y)) return;
+        // A drawing as large as the slide is a layer of lines over the other parts (the links between icons), not
+        // a picture: a sheet under it would cover the whole slide (user, 2026-12-23: an added slide "is blank white").
+        if (w >= 1500 && h >= 840) return;
         var seed = sec.id + '.' + n, pad = 38, r = svg.hasAttribute('data-anim') ? 0 : (hash(seed + 'r') % 400) / 100 - 2;
         var W = w + pad * 2, H = h + pad * 2, base = 'left:' + (x - pad) + 'px;top:' + (y - pad) + 'px;width:' + W + 'px;height:' + H + 'px;transform:rotate(' + r.toFixed(2) + 'deg);';
         function piece(cls, css) { var e = document.createElement('i'); e.className = cls; e.setAttribute('aria-hidden', 'true'); e.style.cssText = css; return e; }

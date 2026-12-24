@@ -1071,6 +1071,8 @@ def _gfx_figure(text: str) -> Optional[dict]:
 # listening"). The app finds the quoted words in the scene's narration itself (no Claude request, so every 3D
 # scene has it, old and new): a card over the scene with the quote, each word lit as it is spoken.
 READ_MIN_WORDS = 6          # a shorter quote ("Yes.") is a thing in the scene, not a card to read
+READ_MIN_WORDS_X = 2        # ... but a short line from a post on X is that post: it is shown (its card stays READ_SHORT_SECS)
+READ_SHORT_SECS = 2.6
 READ_MAX_WORDS = 90
 _READ_RE = re.compile(r'[“"]([^“”"]{12,})[”"]')
 _READ_WHO_RE = re.compile(r"((?:[A-Z@][\w@.'’-]*)(?: [A-Z][\w.'’-]*){0,3})(?:'s| ’s)? (?:own words|wrote|writes|said|says|posted|replied|answered|added)\b")
@@ -1079,9 +1081,27 @@ _READ_NOT_NAMES = {"he", "she", "they", "it", "that", "this", "that account", "t
                    "also", "on", "one", "later", "the same day", "his", "her"}
 
 
+_READ_OWN_RE = re.compile(r"\b((?:[A-Z@][\w@.'’-]*)(?: [A-Z][\w.'’-]*){0,2}) (?:shared|quoted|reposted|posted|answered|replied to) "
+                          r"(?:it|that|this|them|the post|that post)\b[^.!?]{0,40}\b(?:his|her|their) own words\b")
+
+
+_READ_REL_RE = re.compile(r"\b(?:to|from|by|of|answer(?:ed|ing)|quot(?:ed|ing)) (?:the account |an account called |a post (?:from|by) )?"
+                          r"(@?[A-Za-z][\w@.-]*(?: [A-Z][\w.-]*){0,2}),? who (?:wrote|writes|said|posted|asked)[,: ]*$")
+
+
 def read_who(before: str) -> str:
     """Who wrote the quote, from the words before it; "" when the words do not name them (no label beats a wrong one)."""
     before = (before or "")[-260:]
+    # "Elon shared it with his own words:" — the words are the sharer's, not the account named a sentence before
+    # (the card over an added scene said the quoted account wrote Elon's line).
+    own = _READ_OWN_RE.search(re.split(r"(?<=[.!?”\"])\s+", before)[-1])
+    if own:
+        who = own.group(1).strip()
+        return "Elon Musk" if who.lower() in ("elon", "musk") else who[:40]
+    # "Elon replied to saprmarks, who wrote," — the one who wrote is the one named just before "who", not Elon.
+    rel = _READ_REL_RE.search(before)
+    if rel and rel.group(1).strip().lower() not in _READ_NOT_NAMES:
+        return rel.group(1).strip()[:40]
     hits = [m.group(1).strip() for m in _READ_WHO_RE.finditer(before)]
     who = hits[-1] if hits else ""
     if who.lower() in _READ_NOT_NAMES or not who:
@@ -1106,10 +1126,14 @@ def read_cards(spoken: str, tl, floor: float, limit: float, shift: float, t0: fl
     tok = __import__("explainer_video").tokens
     for m in _READ_RE.finditer(spoken or ""):
         shown = [w for w in m.group(1).split() if w]
-        if not (READ_MIN_WORDS <= len(shown) <= READ_MAX_WORDS):
+        # A short line from a post on X ("Try it out! @Bot") gets its card too: with no card the post was only spoken
+        # (user, 2026-12-23: "the newly added 3D scene here has an Elon post that is only spoken and not shown").
+        on_x = bool(_READ_X_RE.search((spoken or "")[:m.start()][-420:]))
+        least = READ_MIN_WORDS_X if on_x else READ_MIN_WORDS
+        if not (least <= len(shown) <= READ_MAX_WORDS):
             continue
         said = [w for w in shown if tok(w)]
-        if len(said) < READ_MIN_WORDS:
+        if len(said) < least:
             continue
         hit = tl.find(" ".join(said[:5]), floor=floor, limit=limit)
         if not hit or hit[2] != "exact":
@@ -1124,11 +1148,13 @@ def read_cards(spoken: str, tl, floor: float, limit: float, shift: float, t0: fl
             words.append([w, round(min(t1, max(t0, last + shift)), 3)])
         end = tl.toks[min(i, len(tl.toks)) - 1][2] + shift
         start = words[0][1]
+        if len(said) < READ_MIN_WORDS:
+            end = max(end, start + READ_SHORT_SECS)             # (long enough to read; the scene's end still cuts it)
         if end - start < 1.0 or start >= t1 - 0.5:
             continue
         # (a quote from a post on X carries the X logo: user, 2026-12-23, "this graphic needs to have the X logo on it")
         out.append({"who": read_who((spoken or "")[:m.start()]), "t": round(start, 3), "t1": round(min(t1, end), 3), "words": words,
-                    "x": bool(_READ_X_RE.search((spoken or "")[:m.start()][-420:]))})
+                    "x": on_x})
         floor = hit[1]
     return out
 

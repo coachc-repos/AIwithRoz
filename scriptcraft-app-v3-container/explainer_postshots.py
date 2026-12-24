@@ -24,8 +24,8 @@ from typing import Callable, Optional
 
 DIR = "posts"
 KEY = "post_shots"
-MAX_POSTS = 48              # posts of the script that are looked at (a weekly script, and the posts added later)
-MAX_SHOTS = 96              # screenshots kept for one video
+MAX_POSTS = 160             # posts of the script that are looked at (a weekly script, and the posts added later)
+MAX_SHOTS = 320             # screenshots kept for one video
 CARD_W = 760                # a slide card's picture, in pixels
 CARD_TOP = 400              # ... and how much of the post's height it shows (its head: the card stays small)
 SHEET_W = 1000              # a 3D page's picture
@@ -42,6 +42,14 @@ _OWN_RE = re.compile(r"\b(?:elon|musk)(?:'s|’s)?\s+(?:own\s+)?(?:post|tweet|re
 
 def _keys(text: str) -> set:
     return {w for w in re.findall(r"[a-z0-9]+", str(text or "").lower()) if len(w) > 2 and w not in _STOP}
+
+
+_SAID_QUOTE_RE = re.compile(r'[“"]([^“”"]{6,})[”"]')
+
+
+def _stems(text: str) -> set:
+    """The words of a text, cut to their first five letters ("training" and "train" are one word)."""
+    return {w[:5] for w in _keys(text)}
 
 
 def shots(project) -> dict:
@@ -176,6 +184,18 @@ def pick(store: dict, said: str, shown: str = "") -> Optional[str]:
         return None
     root = store[best].get("of") or best
     family = [sid for sid, rec in store.items() if sid == root or rec.get("of") == root]
+    # Never the wrong post (user, 2026-12-23: scenes added later for a post the app had no picture of showed the
+    # nearest-sounding post: "Jesse Peltan's post" was an X Freeze post). When the narration reads words out in
+    # quote marks, one of those quotes must be in this post, the post it answers, or the narration kept with them.
+    quotes = [_stems(q) for q in _SAID_QUOTE_RE.findall(str(said or ""))]
+    quotes = [q for q in quotes if q]
+    if quotes:
+        have = set()
+        for sid in set(family) | {best}:
+            rec = store.get(sid) or {}
+            have |= _stems(rec.get("text")) | _stems(rec.get("note"))
+        if not any(len(q & have) * 2 >= len(q) for q in quotes):
+            return None
     others = [sid for sid in family if sid != root]
     text = f"{shown} "
     if _OWN_RE.search(text) or not others:

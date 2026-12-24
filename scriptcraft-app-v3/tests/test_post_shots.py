@@ -197,3 +197,13 @@ print("PASS  the post tag's corner can be picked for each scene")
 assert _ps2.service_scene("Christian and I have spent more than forty years, between us, working at some of the largest software companies in the world. We don't have all the answers.")
 assert _ps2.service_scene("If this is useful, please subscribe.") and not _ps2.service_scene("Dan O'Dowd is a software executive who paid for ad campaigns against Tesla's Full Self-Driving.")
 print("PASS  a service message scene carries no post tag")
+
+# Never the wrong post: words read out in quote marks must be in the post picked, or the scene gets none (user,
+# 2026-12-23: "Jesse Peltan's post" showed an X Freeze post, because the script had more posts than were looked at).
+_ws = {"1": {"file": "a.png", "name": "X Freeze", "handle": "XFreeze", "text": "Elon Musk warned about the coming electricity crunch years ago", "how": "quote", "of": "2", "note": "Elon shared a post from the account X Freeze about electricity"},
+       "3": {"file": "c.png", "name": "Elon Musk", "handle": "elonmusk", "text": "Training on your data in the case of Grok Bot actually just means", "how": "own", "of": "", "note": "What does train on the data mean for a Grok Bot user"}}
+assert ps.pick(_ws, 'On Monday, Elon shared a post from Jesse Peltan about electricity, who wrote: "1 joule of electricity replaces ~8 joules of gas. You could power every Cybercab entirely on diesel gens."', "Jesse Peltan's post") is None
+assert ps.pick(_ws, 'Elon shared a post from the account X Freeze, who wrote: "Elon Musk warned about the coming electricity crunch years ago."', "X Freeze post") == "1"
+assert ps.pick(_ws, 'What does "train on the data" mean for a Grok Bot user? Elon posted about it.', "Elon Musk's post") == "3"
+assert ps.MAX_POSTS >= 120, "a weekly script with posts added later links more than fifty posts"
+print("ok: a scene never shows a post whose words are not the ones read out")

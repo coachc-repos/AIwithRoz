@@ -12997,7 +12997,7 @@ class Project:
                           inserts_of(self.data), spot_key, subscribe_out(self),
                           self.data.get("credibility") or {}, chan_books, glass_on(self.data), surface_key(self.data),
                           sorted(slide_surfaces_of(self.data).items()), hud_label_on(self.data),
-                          __import__("explainer_broll").cache_key(self.data), __import__("explainer_postshots").stamp(self), "no-chapter-labels-2", "sub-live-1", "product-logos-1", "post-tall-1", "added-said-1", "chalk-ico-2", "no-search-talk-1", "post-beside-2", "no-brown-1", "post-media-1", "read-card-1", "scene-box-1", "toon-sides-1", "toon-talk-1", "edit-board-1", "toon-insert-1", "tweet-inset-1", _fxsound.on(self.data)],
+                          __import__("explainer_broll").cache_key(self.data), __import__("explainer_postshots").stamp(self), "no-chapter-labels-2", "sub-live-1", "product-logos-1", "post-tall-1", "added-said-1", "chalk-ico-2", "no-search-talk-1", "no-unsaid-close-1", "post-beside-2", "no-brown-1", "post-media-1", "read-card-1", "scene-box-1", "toon-sides-1", "toon-talk-1", "edit-board-1", "toon-insert-1", "tweet-inset-1", _fxsound.on(self.data)],
                          sort_keys=True, default=str)
         with self.lock:
             if self._compiled and self._compiled[0] == key:
@@ -13129,6 +13129,13 @@ class Project:
                 out["html"] = no_search_talk(out["html"])
             except Exception as _e:  # noqa: BLE001
                 print(f"Search talk not taken off the slides: {_e}", file=sys.stderr)
+            # 🚫 A part that waits for "And that was it for the week" on a scene that no longer says it (posts were
+            # added after it, and the line moved to the new last scene) showed from the scene's first frame, over
+            # the other parts (user, 2026-12-23, of "That's the week" in the middle of a slide): it is taken off.
+            try:
+                out["html"] = no_unsaid_close(out["html"], said_all)
+            except Exception as _e:  # noqa: BLE001
+                print(f"Unsaid closing parts not taken off the slides: {_e}", file=sys.stderr)
             # ✏️ On a board surface (slate, dark lab) every icon on a slide is the same white chalk drawing
             # (explainer_icons2d chalk; user, 2026-12-23: "they need to be white chalk drawn ... we need consistency").
             try:
@@ -16078,6 +16085,42 @@ _SEARCH_TALK_EL = re.compile(r"<(div|span|p|li|figcaption|td)\b[^>]*>[^<]*?(?:" 
 _SEARCH_TALK_ICO = re.compile(r'<img\b[^>]*\bdata-ico="question"[^>]*>\s*$', re.I)
 
 
+_CLOSE_AT_RE = re.compile(r'<(div|span|p|svg|img)\b[^>]*\bdata-at="[^"]*\bthat was it for the week[^"]*"[^>]*>', re.I)
+_CLOSE_SAID_RE = re.compile(r"\bthat was it for the week\b", re.I)
+
+
+def no_unsaid_close(html: str, said: dict) -> str:
+    """The page without the parts that come in on "And that was it for the week" in a section whose words do not
+    say it (a part whose cue is never spoken shows from the start). `said`: {slide id: its words}."""
+    if "that was it for the week" not in (html or "").lower():
+        return html
+
+    def section(m):
+        if _CLOSE_SAID_RE.search(str((said or {}).get(m.group(1)) or "")):
+            return m.group(0)
+        body, out, pos = m.group(0), [], 0
+        while True:
+            k = _CLOSE_AT_RE.search(body, pos)
+            if not k:
+                break
+            tag, end = k.group(1).lower(), k.end()
+            if tag != "img" and not k.group(0).endswith("/>"):
+                depth = 1
+                for t in re.finditer(r"<(/?)%s\b[^>]*>" % tag, body[end:], re.I):
+                    depth += -1 if t.group(1) else (0 if t.group(0).endswith("/>") else 1)
+                    if depth == 0:
+                        end += t.end()
+                        break
+                else:
+                    break                                   # (not closed: leave the page as it is)
+            out.append(body[pos:k.start()])
+            pos = end
+        out.append(body[pos:])
+        return "".join(out)
+
+    return re.sub(r'<section\b[^>]*\bid="([^"]+)"[^>]*>.*?</section>', section, html, flags=re.S)
+
+
 def no_search_talk(html: str) -> str:
     """The page without any card or line that says a post was not found, did not load or could not be read, and
     without the question mark icon that stood right before it."""
@@ -16090,6 +16133,21 @@ def no_search_talk(html: str) -> str:
     return "".join(out)
 
 
+_SHOWS_QUOTE_RE = re.compile(r'class="[^"]*\b(?:xpost|quote|pullquote)\b|<blockquote\b|[“”]|&ldquo;|&rdquo;|&#8220;|&#8221;', re.I)
+
+
+def slide_shows_quote(html: str, sid) -> bool:
+    """True when a flat slide shows the words itself: the post (its screenshot holds the whole quote) or a quote box
+    of its own. Such a slide gets NO read-out quote card (user, 2026-12-23: "do not share a quote group at the bottom
+    of a slide if the post already has the whole quote OR there is a quote box above. These quote boxes really are
+    just for 3D scenes not slides and they are covering up slide graphics")."""
+    m = re.search(r'<section\b[^>]*\bid="%s"[^>]*>' % re.escape(str(sid or "")), html or "")
+    if not m:
+        return False
+    end = (html or "").find("</section>", m.end())
+    return bool(_SHOWS_QUOTE_RE.search(html[m.start():end if end > 0 else m.end() + 20000]))
+
+
 def page_extras(project: "Project", compiled: dict, scenes3d: Optional[list]) -> dict:
     """The page parts the app adds over the scenes, for EVERY page of a video: the preview's and the renders' (user,
     2026-12-23: "I STILL don't see any on screen reference of the post the commentary is talking about": the post
@@ -16098,7 +16156,8 @@ def page_extras(project: "Project", compiled: dict, scenes3d: Optional[list]) ->
     out = {"slide_reads": [], "post_tags": []}
     try:
         import explainer_scenes3d as _s3d_r
-        out["slide_reads"] = _s3d_r.flat_reads(compiled, skip=[str((sc or {}).get("id")) for sc in scenes3d or []])
+        reads = _s3d_r.flat_reads(compiled, skip=[str((sc or {}).get("id")) for sc in scenes3d or []])
+        out["slide_reads"] = [r for r in reads if not slide_shows_quote(compiled.get("html") or "", r.get("id"))]
     except Exception as e:  # noqa: BLE001 - the slides play without the card
         print(f"Quote cards left out of the page: {e}", file=sys.stderr)
     try:

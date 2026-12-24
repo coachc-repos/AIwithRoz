@@ -350,3 +350,37 @@ assert "not in our search" not in _o and 'data-ico="question"' not in _o and "Ke
 assert _xvs.no_search_talk('<div class="body">Researchers search for a cure. It could not be simpler.</div>') == '<div class="body">Researchers search for a cure. It could not be simpler.</div>'
 assert 'out["html"] = no_search_talk(out["html"])' in (ROOT / "explainer_video.py").read_text(encoding="utf-8")
 print("OK search talk is taken off every slide")
+
+# A flat slide that shows the post, or has a quote box of its own, gets no read-out quote card (user, 2026-12-23).
+import explainer_video as _xvq
+_qh = ('<section class="slide" id="vi_a"><div class="skeleton xpost shot"></div></section>'
+       '<section class="slide" id="vi_b"><div class="card"><div class="h2">“Try it”</div></div></section>'
+       '<section class="slide" id="vi_c"><div class="card"><div class="h2">Three steps</div></div></section>')
+assert _xvq.slide_shows_quote(_qh, "vi_a") and _xvq.slide_shows_quote(_qh, "vi_b")
+assert not _xvq.slide_shows_quote(_qh, "vi_c") and not _xvq.slide_shows_quote(_qh, "vi_zz")
+print("ok: no quote card on a flat slide that shows the post or a quote")
+
+# A short line from a post on X gets its quote card, named for the one who wrote it (user, 2026-12-23: "the newly
+# added 3D scene here has an Elon post that is only spoken and not shown").
+_say2 = ('On Friday, December 18, Elon shared a post about Grok Bot. The account @Texas_Twins_Dad wrote: "Not sure where to start '
+         'with Grok Bot? Give it access to your email and text messages." Elon shared it with his own words: "Try it out! @Bot". '
+         'He is pointing people to the Grok Bot feature.')
+_fr2 = _s3.flat_reads({"slides": [{"id": "vi_q", "new_slide": True, "spoken": _say2, "t0": 10.0, "t1": 34.0}]})
+_r2 = _fr2[0]["reads"]
+assert [r["who"] for r in _r2] == ["@Texas_Twins_Dad", "Elon Musk"], [r["who"] for r in _r2]
+assert [w[0] for w in _r2[1]["words"]] == ["Try", "it", "out!", "@Bot"] and _r2[1]["x"]
+assert _r2[1]["t1"] - _r2[1]["t"] >= 2.5, _r2[1]
+assert _s3.read_cards('He called it "a very good plan" in the end.', None, 0, 9, 0, 0, 9) == []
+print("ok: a short line from a post on X gets its card, named for its writer")
+
+# A part that waits for the week's closing line is taken off a scene that no longer says it (user, 2026-12-23).
+_ch = ('<section id="vi_a" data-at="x"><div class="card">A</div><div class="card" data-at="And that was it for the week">'
+       '<div class="row"><div class="h3">That\'s the week</div></div></div><div class="card">B</div></section>'
+       '<section id="vi_b"><div data-at="And that was it for the week">Done</div></section>')
+_co = _xvq.no_unsaid_close(_ch, {"vi_a": "Elon replied.", "vi_b": "He agreed. And that was it for the week."})
+assert "That's the week" not in _co and ">A</div><div class=\"card\">B</div></section>" in _co and ">Done</div>" in _co, _co
+print("ok: the closing card leaves a scene that no longer says the closing line")
+assert _s3.read_who('Also on Wednesday, December 23, Elon replied to saprmarks, who wrote, ') == "saprmarks"
+assert _s3.read_who('Elon shared a post from Jesse Peltan, who wrote: ') == "Jesse Peltan"
+assert _s3.read_who('code." Elon replied, ') == "Elon"
+print("ok: the quote card names the one who wrote, not the one who answered")
