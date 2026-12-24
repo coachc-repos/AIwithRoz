@@ -218,6 +218,9 @@ def pauses_after(compiled: dict, words: list) -> dict:
     return out
 
 
+EDGE_FADE = 0.012           # seconds: each side of a cut in the narration fades, so no cut clicks
+
+
 def quiet_span(narration: Path, a: float, b: float, db: float = PAUSE_QUIET_DB) -> "tuple[float, float]":
     """The longest stretch of real silence in a..b of the narration (seconds on its clock); (a, a) when none."""
     if b - a < 0.02:
@@ -273,7 +276,10 @@ def plan_pause_after(project, sid: str, seconds, compiled: Optional[dict] = None
     if abs(want - now) < 0.05:
         raise ScriptError(f"The pause after this scene is {now:g} s already.")
     if want > now:
-        at = round(min(first, max(0.0, (before + first) / 2)), 3)
+        # In the real silence, not at the middle of the words' times (user, 2026-12-23: "there is a click at the end
+        # of the scene": the times of words read again are a little off, and the cut fell 30 ms into the next sound).
+        qa, qb = quiet_span(project.dir / "narration.wav", max(0.0, before - 0.12), first + 0.08)
+        at = round((qa + qb) / 2 if qb - qa >= 0.04 else min(first, max(0.0, (before + first) / 2)), 3)
         return {**base, "at": at, "seconds": round(want - now, 3)}
     qa, qb = quiet_span(project.dir / "narration.wav", before, first)
     room = max(0.0, (qb - qa) - 2 * PAUSE_KEEP)
@@ -287,8 +293,9 @@ def plan_pause_after(project, sid: str, seconds, compiled: Optional[dict] = None
 
 def cut_silence(narration: Path, a: float, b: float, out_wav: Path) -> None:
     """The narration without a..b (silence), the two ends joined (48 kHz stereo, as the narration is kept)."""
-    graph = (f"[0:a]atrim=end={a:.4f},asetpts=PTS-STARTPTS,aresample=48000,aformat=channel_layouts=stereo[a];"
-             f"[0:a]atrim=start={b:.4f},asetpts=PTS-STARTPTS,aresample=48000,aformat=channel_layouts=stereo[c];"
+    fo = f"afade=t=out:st={max(0.0, a - EDGE_FADE):.4f}:d={EDGE_FADE:.4f},"        # (soft edges: a cut never clicks)
+    graph = (f"[0:a]atrim=end={a:.4f},{fo}asetpts=PTS-STARTPTS,aresample=48000,aformat=channel_layouts=stereo[a];"
+             f"[0:a]atrim=start={b:.4f},asetpts=PTS-STARTPTS,afade=t=in:d={EDGE_FADE:.4f},aresample=48000,aformat=channel_layouts=stereo[c];"
              f"[a][c]concat=n=2:v=0:a=1[out]")
     subprocess.run(["ffmpeg", "-y", "-nostats", "-hide_banner", "-loglevel", "error", "-i", str(narration),
                     "-filter_complex", graph, "-map", "[out]", "-ar", "48000", "-ac", "2", "-c:a", "pcm_s16le", str(out_wav)],
@@ -297,8 +304,9 @@ def cut_silence(narration: Path, a: float, b: float, out_wav: Path) -> None:
 
 def insert_silence(narration: Path, at: float, seconds: float, out_wav: Path) -> None:
     """The narration with `seconds` of silence put in at `at` (48 kHz stereo, as the narration is kept)."""
-    graph = (f"[0:a]atrim=end={at:.4f},asetpts=PTS-STARTPTS,aresample=48000,aformat=channel_layouts=stereo[a];"
-             f"[0:a]atrim=start={at:.4f},asetpts=PTS-STARTPTS,aresample=48000,aformat=channel_layouts=stereo[c];"
+    fo = f"afade=t=out:st={max(0.0, at - EDGE_FADE):.4f}:d={EDGE_FADE:.4f},"
+    graph = (f"[0:a]atrim=end={at:.4f},{fo}asetpts=PTS-STARTPTS,aresample=48000,aformat=channel_layouts=stereo[a];"
+             f"[0:a]atrim=start={at:.4f},asetpts=PTS-STARTPTS,afade=t=in:d={EDGE_FADE:.4f},aresample=48000,aformat=channel_layouts=stereo[c];"
              f"anullsrc=r=48000:cl=stereo,atrim=duration={seconds:.3f}[b];[a][b][c]concat=n=3:v=0:a=1[out]")
     subprocess.run(["ffmpeg", "-y", "-nostats", "-hide_banner", "-loglevel", "error", "-i", str(narration),
                     "-filter_complex", graph, "-map", "[out]", "-ar", "48000", "-ac", "2", "-c:a", "pcm_s16le", str(out_wav)],
