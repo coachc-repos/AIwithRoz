@@ -373,17 +373,30 @@
         lastTick = -1;
     }
     // The scene on screen: its own surface, or the video's. The latest scene that contains t wins a crossfade.
+    // The grain layer over the frame is for a flat scene on a board only (user, 2026-12-24, of a video on the
+    // charcoal board: "the viewer is grainy as well!!! the 3D scenes, the cartoon scenes"). A 3D scene, a drawn
+    // cartoon scene and a video slide are clean pictures: no grain over them, in the preview and in a render.
+    var CLEAN3D = {};
+    (((CFG.film || {}).scenes) || []).forEach(function (sc) { if (sc && sc.id) CLEAN3D[sc.id] = 1; });
+    (CFG.free || []).forEach(function (f) { if (f && f.id) CLEAN3D[f.id] = 1; });
+    function cleanScene(el) {
+        if (!el) return true;                 // (between scenes: the intro, the end clip, a pause on a video)
+        var c = el.classList;
+        return !!CLEAN3D[el.id] || c.contains('style-cartoon') || c.contains('kind-video') || c.contains('kind-intro')
+            || c.contains('kind-end') || c.contains('kind-demo');
+    }
     function sync(list, t) {
-        var name = NAME || 'navy', best = -1;
+        var name = NAME || 'navy', best = -1, on = null;
         if (list && t != null) {
             for (var i = 0; i < list.length; i++) {
                 var s = list[i];
                 if (!s || !s.el || !(+t >= s.t0 && +t < s.t1) || s.t0 < best) continue;
-                best = s.t0;
+                best = s.t0; on = s.el;
                 name = s.el.getAttribute('data-surface') || (OVERRIDES && OVERRIDES[s.el.id]) || NAME || 'navy';
             }
         }
         paint(name);
+        root.classList.toggle('surf-clean', cleanScene(on));
     }
     var make = MAKE[NAME];
     var got = make ? make() : null;

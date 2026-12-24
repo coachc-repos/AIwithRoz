@@ -491,6 +491,8 @@ html.surf section.slide.style-board::before { background: var(--surf-img) center
 html.surf .kind-scene.style-cartoon .scene { background: var(--surf-img) center / 1920px 1080px no-repeat; }
 /* the grit lies over the pictures and the type too */
 html.surf #stage::after { content: ""; position: absolute; inset: 0; z-index: 935; pointer-events: none; background: var(--surf-grain); background-position: var(--surf-gx, 0px) var(--surf-gy, 0px); opacity: calc(0.55 * var(--surf-go, 1)); mix-blend-mode: overlay; }
+/* ... but never over a 3D scene, a drawn cartoon scene or a video (surface.js marks them) */
+html.surf.surf-clean #stage::after { display: none; }
 html.surf .card, html.surf .chip, html.surf .badge { box-shadow: none; }
 
 /* ---- Slate: a charcoal blackboard. Cream type in condensed capitals, one pale teal, brick-red label blocks,
