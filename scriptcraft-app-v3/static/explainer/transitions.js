@@ -426,6 +426,9 @@
     // Grain is blitted as whole tiles in device pixels: no resampling per
     // pixel, which is what makes a scaled pattern fill slow.
     function drawGrain(ctx, alpha, step, scale, box, kind) {
+        // No grain in any transition (user, 2026-12-24, with a 4K frame of the light leak covered in black and
+        // white static: "make sure the transitions DON'T HAVE GRAIN"). Every effect keeps its light and shapes.
+        if (!window.__XV_FX_GRAIN) return;
         if (alpha < 0.005) return;
         var m = ctx.getTransform ? ctx.getTransform() : { a: 1 };
         var k = m.a || 1;
@@ -2274,7 +2277,7 @@
         ctx.globalCompositeOperation = 'destination-out';
         drawGrain(ctx, 0.3 * env, film + 31, 1, null, 'light');
         ctx.restore();
-        if (main && main !== soft) {
+        if (main && main !== soft && window.__XV_FX_GRAIN) {
             drawGrain(main, 0.75 * env, film, 1.25, null, 'light');
             main.save();
             main.setTransform(1, 0, 0, 1, 0, 0);

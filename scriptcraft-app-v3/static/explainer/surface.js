@@ -139,7 +139,9 @@
             // the worn edge of the frame
             x.strokeStyle = 'rgba(255,255,255,0.04)'; x.lineWidth = 1.5;
             x.strokeRect(14.5, 14.5, W - 29, H - 29);
-            return { canvas: c, grain: grainTile(404, 220, 0.22, [240, 244, 250]) };
+            // (paper: a much lighter grain for the torn pieces of paper under the type. User, 2026-12-24, of the
+            // full-strength tile in them: "the grain on the paper is way too much".)
+            return { canvas: c, grain: grainTile(404, 220, 0.22, [240, 244, 250]), paper: grainTile(405, 220, 0.055, [240, 244, 250]) };
         },
         lab: function () {
             var c = canvas(W, H), x = c.getContext('2d'), rnd = rng(8842);
@@ -363,11 +365,13 @@
         if (name === 'navy') {
             root.style.removeProperty('--surf-img');
             root.style.removeProperty('--surf-grain');
+            root.style.removeProperty('--surf-paper-grain');
             if (window.XVSurface) { XVSurface.canvas = null; XVSurface.name = 'navy'; }
         } else {
             var gotNow = built(name);
             root.style.setProperty('--surf-img', 'url("' + gotNow.canvas.toDataURL('image/jpeg', 0.9) + '")');
             root.style.setProperty('--surf-grain', 'url("' + gotNow.grain + '")');
+            if (gotNow.paper) root.style.setProperty('--surf-paper-grain', 'url("' + gotNow.paper + '")'); else root.style.removeProperty('--surf-paper-grain');
             if (window.XVSurface) { XVSurface.canvas = gotNow.canvas; XVSurface.name = name; }
         }
         // Glass panels belong to the clean navy face. A textured scene turns them off while it shows.
@@ -406,6 +410,7 @@
         cache[NAME] = got;
         root.style.setProperty('--surf-img', 'url("' + got.canvas.toDataURL('image/jpeg', 0.9) + '")');
         root.style.setProperty('--surf-grain', 'url("' + got.grain + '")');
+        if (got.paper) root.style.setProperty('--surf-paper-grain', 'url("' + got.paper + '")');
     }
     // The page's own background painters draw this picture where the navy face and its waves were, and (in a 3D
     // look) where the faded world stood behind a flat slide.
