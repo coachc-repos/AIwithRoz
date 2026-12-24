@@ -406,3 +406,10 @@ _fr3 = _s3.flat_reads({"slides": [{"id": "vi_t", "new_slide": True, "spoken": 'E
 assert _fr3 and abs(_fr3[0]["reads"][0]["words"][0][1] - 111.0) < 0.01, _fr3      # "Try" is the 7th word: 100 + 5 + 6
 assert "_xv_talk_time(proj, iid, key)" in _wg and '_xv_talk_time(proj, rec["id"], cfg["key"])' in _wg and 'if action == "time_talks":' in _wg
 print("ok: an added scene's words are timed, and its quote lights on them")
+
+# 🖼️ A post with a picture shows more of itself where its slide has room (user, 2026-12-23).
+_rtg = open(__import__("os").path.join(__import__("os").path.dirname(__file__), "..", "static", "explainer", "runtime.js")).read()
+_psg = open(__import__("os").path.join(__import__("os").path.dirname(__file__), "..", "explainer_postshots.py")).read()
+assert "function growPost(el)" in _rtg and "try { growPost(el); }" in _rtg and "(an svg has no offsets)" in _rtg
+assert "data-full=" in _psg and "CARD_GROW_MIN" in _psg
+print("ok: a post card with a picture grows into the room under it")

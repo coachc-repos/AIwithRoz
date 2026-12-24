@@ -13020,7 +13020,7 @@ class Project:
                           inserts_of(self.data), spot_key, subscribe_out(self),
                           self.data.get("credibility") or {}, chan_books, glass_on(self.data), surface_key(self.data),
                           sorted(slide_surfaces_of(self.data).items()), hud_label_on(self.data),
-                          __import__("explainer_broll").cache_key(self.data), __import__("explainer_postshots").stamp(self), "no-chapter-labels-2", "sub-live-1", "product-logos-1", "post-tall-1", "added-said-1", "chalk-ico-2", "no-search-talk-1", "no-unsaid-close-1", "post-beside-2", "no-brown-1", "post-media-1", "read-card-1", "scene-box-1", "toon-sides-1", "toon-talk-1", "edit-board-1", "toon-insert-1", "tweet-inset-1", _fxsound.on(self.data)],
+                          __import__("explainer_broll").cache_key(self.data), __import__("explainer_postshots").stamp(self), "no-chapter-labels-2", "sub-live-1", "product-logos-1", "post-tall-1", "added-said-1", "chalk-ico-2", "no-search-talk-1", "post-grow-1", "no-unsaid-close-1", "post-beside-2", "no-brown-1", "post-media-1", "read-card-1", "scene-box-1", "toon-sides-1", "toon-talk-1", "edit-board-1", "toon-insert-1", "tweet-inset-1", _fxsound.on(self.data)],
                          sort_keys=True, default=str)
         with self.lock:
             if self._compiled and self._compiled[0] == key:

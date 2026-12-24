@@ -28,6 +28,8 @@ MAX_POSTS = 160             # posts of the script that are looked at (a weekly s
 MAX_SHOTS = 320             # screenshots kept for one video
 CARD_W = 760                # a slide card's picture, in pixels
 CARD_TOP = 400              # ... and how much of the post's height it shows (its head: the card stays small)
+CARD_GROW_MIN = 60          # a post this much taller than the card's head may show more of itself on its slide
+CARD_FULL_MAX = 1250        # ... up to this many pixels of its height (at CARD_W)
 SHEET_W = 1000              # a 3D page's picture
 NOTE_WORDS = 34             # narration words after a post's link that say what the post is about
 
@@ -520,8 +522,21 @@ def dress(html: str, project, said: dict) -> str:
             if not got:
                 return k.group(0)
             w, h = _size(project, got, CARD_W, CARD_TOP)
-            style = (f'background-image:url({uri(project, got, CARD_W, CARD_TOP)}); aspect-ratio:{w} / {h};')
-            attrs = k.group(2)
+            # 🖼️ A post with a picture in it is taller than the card's head: the page gets more of it (down to the end
+            # of the post's own card), and the slide lets the card grow into the room under it (runtime growPost; user,
+            # 2026-12-23: "there is more room for more of the post image as this one has a graphic in it").
+            top, more = CARD_TOP, ""
+            try:
+                rec = store[got]
+                full_px = max(1, int(rec.get("h") or 1))
+                whole = round(_size(project, got, CARD_W)[1] * min(full_px, card_bottom(Path(project.dir) / rec["file"])) / full_px)
+                if whole > CARD_TOP + CARD_GROW_MIN:
+                    top = min(whole, CARD_FULL_MAX)
+                    more = f' data-full="{top}"'
+            except Exception:  # noqa: BLE001 - the card shows the post's head
+                top, more = CARD_TOP, ""
+            style = (f'background-image:url({uri(project, got, CARD_W, top)}); aspect-ratio:{w} / {h};')
+            attrs = k.group(2) + more
             if 'style="' in attrs:
                 attrs = attrs.replace('style="', f'style="{style} ', 1)
             else:

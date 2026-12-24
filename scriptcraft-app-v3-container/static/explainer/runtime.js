@@ -5094,11 +5094,51 @@
         return c.contains('footage') || c.contains('photo') || c.contains('logo-tile') || c.contains('skeleton') || c.contains('photo-spot')
             || c.contains('quote-split') || bx.hasAttribute('data-broll') || bx.hasAttribute('data-host') || !!bx.querySelector('video, .photo-spot, [data-broll]');
     }
+    // 🖼️ A post with a picture in it shows more of itself when its slide has the room (user, 2026-12-23, of a post
+    // card that showed the top of a chart: "there is more room for more of the post image ... it would be nice to
+    // see it fully without overlapping any graphic"). The card (explainer_postshots: data-full = the post's whole
+    // height at 760 wide) grows downward: first into the empty room under it, then the parts under it move down as
+    // far as the slide's lower margin allows. It never covers a part, and a part beside it is not touched.
+    var POST_FLOOR = 1030, POST_GAP = 22;
+    function growPost(el) {
+        var cards = el.querySelectorAll(':scope > .skeleton.xpost.shot[data-full]:not(.cut)');
+        for (var c = 0; c < cards.length; c++) {
+            var card = cards[c], full = +card.getAttribute('data-full') || 0;
+            if (!full || !/px$/.test(card.style.top || '') || card.style.height) continue;
+            var W = card.offsetWidth, cur = card.offsetHeight, top = card.offsetTop, left = card.offsetLeft;
+            var want = full * W / 760 - cur;
+            if (!(W > 200 && cur > 80) || want < 24) continue;
+            var below = [], fixed = false, first = 1e9, low = 0;
+            var er = el.getBoundingClientRect(), sc = er.width > 0 ? el.offsetWidth / er.width : 1;
+            for (var i = 0; i < el.children.length; i++) {
+                var k = el.children[i], bx;
+                if (k === card || getComputedStyle(k).position !== 'absolute') continue;
+                if (k.offsetWidth != null) bx = [k.offsetLeft, k.offsetTop, k.offsetWidth, k.offsetHeight];
+                else { var r = k.getBoundingClientRect(); bx = [(r.left - er.left) * sc, (r.top - er.top) * sc, r.width * sc, r.height * sc]; }   // (an svg has no offsets)
+                if (!(bx[2] >= 8 && bx[3] >= 8)) continue;
+                if (bx[2] >= 1500 && bx[3] >= 840) continue;                                  // (a layer over the whole slide)
+                if (Math.min(left + W, bx[0] + bx[2]) - Math.max(left, bx[0]) < 20) continue; // beside it
+                if (bx[1] < top + cur - 12) continue;                                         // above it, or on it by design
+                below.push(k);
+                if (!/px$/.test(k.style.top || '')) fixed = true;
+                first = Math.min(first, bx[1]); low = Math.max(low, bx[1] + bx[3]);
+            }
+            var gap = below.length ? Math.max(0, first - (top + cur) - POST_GAP) : Math.max(0, POST_FLOOR - (top + cur));
+            var room = below.length && !fixed ? Math.max(0, POST_FLOOR - low) : 0;
+            var grow = Math.floor(Math.min(want, gap + room));
+            if (!(grow >= 24)) continue;                     // (also when a number could not be worked out)
+            var shift = Math.max(0, grow - gap);
+            if (shift > 0) below.forEach(function (k) { k.style.top = Math.round(parseFloat(k.style.top) + shift) + 'px'; });
+            card.style.aspectRatio = 'auto';
+            card.style.height = (cur + grow) + 'px';
+        }
+    }
     function unstack(s) {
         var el = s && s.el;
         if (!el || el.getAttribute('data-kind') === 'scene') return;
         var was = el.classList.contains('on'), vis = el.style.visibility;
         if (!was) { el.style.visibility = 'hidden'; el.classList.add('on'); }
+        try { growPost(el); } catch (e) { /* the card shows the post's head */ }
         try {
             // A box with a fixed height whose content does not fit (user, 2026-12-23, of a bar's labels lying on the
             // bar: "the text overlap with the graphics got worse"): its rows were squeezed, a row with its own height
