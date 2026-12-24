@@ -544,6 +544,9 @@ html.surf-slate .g-plate::before, html.surf-slate .g-plate::after { display: non
 html.surf-slate .quote-split figcaption { font-size: 34px; }
 html.surf-slate .style-board .cut { background: #2a2c32; border-radius: 0; }
 html.surf-slate .style-board .cut.logo-tile { background: #0e0f12; border-radius: 0; }
+/* The pieces of paper under the type carry the board's grain too (user, 2026-12-24, of a plain dark torn sheet on the
+   grainy board: "I also want grain on the pieces of paper underneath the text"). It is in the paper, behind the words. */
+html.surf-slate .style-board .cut > i.torn.paper, html.surf-slate .style-board .cut > i.torn.kraft { background-image: var(--surf-grain); background-size: 220px 220px; }
 
 /* ---- Ultra modern (the surface named "lab"): near black with a soft glow. Big tight sans headlines, one mint
    green, hairline panels, small mono labels. */
