@@ -11706,6 +11706,55 @@ def _eleven_fix_trim(raw: Path, out: Path) -> None:
             f"silenceremove=start_periods=1:start_threshold=-50dB:start_silence={keep},areverse")
     subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(raw), "-af", trim,
                     "-ar", "44100", "-ac", "1", str(out)], check=True, capture_output=True, timeout=120)
+    try:
+        _eleven_fix_depop(out)
+    except Exception:  # noqa: BLE001 - the take as it is
+        pass
+
+
+def _eleven_fix_depop(wav: Path, burst: float = 0.09, quiet: float = 0.06) -> float:
+    """Cut a pop off the end of a take: ElevenLabs can end a reading with a short loud burst after the voice
+    has stopped (user, 2026-12-23 and 12-24: "there is a clicking sound in the audio at the very end of scene").
+    A pop is at most `burst` seconds of sound at the very end with at least `quiet` seconds of near silence
+    before it, and it is loud (half the take's peak or more); real last words are longer than that, softer, or
+    run on from the voice. Returns the seconds cut off."""
+    import array
+    import wave
+    with wave.open(str(wav), "rb") as w:
+        params, n = w.getparams(), w.getnframes()
+        if params.sampwidth != 2 or n < params.framerate // 2:
+            return 0.0
+        data = array.array("h")
+        data.frombytes(w.readframes(n))
+    ch, sr = params.nchannels, params.framerate
+    step = max(1, sr // 200)                                 # 5 ms windows
+    look = min(n // step, 120)                               # the last 0.6 s
+    peaks = []
+    for k in range(look):                                    # (peaks[0] is the last window)
+        seg = data[(n - (k + 1) * step) * ch:(n - k * step) * ch]
+        peaks.append(max(max(seg), -min(seg)))
+    top = max(max(data), -min(data)) or 1
+    low = max(120, int(top * 0.03))
+    k = 0
+    while k < look and peaks[k] <= low:                      # (silence at the very end)
+        k += 1
+    b0 = k
+    while k < look and peaks[k] > low:
+        k += 1
+    b1 = k                                                   # the last sound is windows b0..b1 from the end
+    q = k
+    while q < look and peaks[q] <= low:
+        q += 1
+    if b1 == b0 or (b1 - b0) * step / sr > burst or (q - b1) * step / sr < quiet or q >= look:
+        return 0.0
+    if max(peaks[b0:b1]) < top * 0.5:                        # (a soft last "t" or "k" after its stop is speech: a pop is loud)
+        return 0.0
+    keep = n - (q - 4) * step if q - b1 > 8 else n - b1 * step      # (20 ms of the quiet after the voice stays)
+    keep = max(1, min(n, keep))
+    with wave.open(str(wav), "wb") as w:
+        w.setparams(params)
+        w.writeframes(data[:keep * ch].tobytes())
+    return round((n - keep) / sr, 3)
 
 
 def _eleven_fix_refresh(title: str, mp3: Path, cuts: Optional[dict]) -> "tuple[list, list]":
