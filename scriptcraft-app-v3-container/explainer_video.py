@@ -8194,7 +8194,10 @@ def compile_insert_section(project: "Project", v: dict, *, plan: dict, logos: di
     # 🖍️ A new slide in a drawn cartoon video is a drawn scene too: its shots are drawn like any other's (user,
     # 2026-12-18: "I added a slide with text ... it didn't generate the slide as a cartoon scene").
     return {"html": out.get("html") or "", "kind": meta.get("kind") or "slide",
-            "warnings": meta.get("warnings") or [], "made": made, "toon_shots": out.get("toon_shots") or []}
+            "warnings": meta.get("warnings") or [], "made": made, "toon_shots": out.get("toon_shots") or [],
+            # ✂️ An added slide laid out as a cut-out board has its footage cut-out too (user, 2026-12-24: "the
+            # broll was not added to s105 and s108": two added boards whose cut-outs the app did not know of)
+            "edit_tiles": out.get("edit_tiles") or []}
 
 
 def _insert_clip_records(project: "Project") -> list:
@@ -13077,6 +13080,8 @@ class Project:
                                                       logo_choices=self.data.get("logo_choices") or {}, toon=toon_cfg)
                 if v["section"].get("toon_shots"):
                     out["toon_shots"] = (out.get("toon_shots") or []) + v["section"]["toon_shots"]
+                if v["section"].get("edit_tiles"):
+                    out["edit_tiles"] = (out.get("edit_tiles") or []) + v["section"]["edit_tiles"]
         cred = credibility_payload(self, logos=logos, values=self.data.get("values") or {},
                                    logo_choices=self.data.get("logo_choices") or {})
         apply_bookends(out, intro=intro, end=end, at_end=at_end,

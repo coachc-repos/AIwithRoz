@@ -181,3 +181,12 @@ _tpl = (ROOT / "templates/index.html").read_text(encoding="utf-8") if "ROOT" in 
 assert "'2d': 'Make this a FLAT 2D scene" in _tpl and "'2d': 'Make this a drawn 2D scene" not in _tpl
 assert "{ cartoon: 'puppet', drawn: 'ink', '2d': 'flat' }[want]" in _tpl
 print("ok    the Scene type menu's 2D scene is the flat animated scene; a drawn one is Stick & Ink")
+
+# ✂️ A cut-out board ADDED to the video (a new slide, a missed post) has its footage cut-out listed too, so it
+# can be filmed (user, 2026-12-24: "the broll was not added to s105 and s108", two added boards).
+_sec = xv.compile_insert_section(p, {"id": "vi_test01", "kind": "slide", "talk": {"text": "Elon said it is awesome. He praises it here.", "seconds": 6.0},
+                                     "html": '<section id="x" data-at="Elon said it" data-kind="slide" data-style="board">' + B1 + '</section>'},
+                                 plan=p.plan(), logos={}, values={}, logo_choices={})
+assert [t["key"] for t in _sec["edit_tiles"]] == ["vi_test01.0"] and _sec["edit_tiles"][0]["box"] == [330, 600, 800, 400], _sec.get("edit_tiles")
+assert 'data-tile="vi_test01.0"' in _sec["html"]
+print("OK edit mix: an added board's footage cut-out is listed")
