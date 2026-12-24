@@ -435,3 +435,20 @@ _k, _g = ew.with_their_post([{"id": "1", "kind": "post", "text": "a"}, {"id": "2
 assert [p["id"] for p in _k] == ["1", "3"] and [p["id"] for p in _g] == ["2", "4"]
 assert "AN ANSWER IS TOLD ONLY WITH THE POST IT ANSWERS" in ew.WEEKLY_RULES and "_elon_weekly.with_their_post(found.get(\"posts\") or [])" in _wg
 print("OK weekly: an answer whose post could not be read is left out")
+
+# 📊 The topic chart totals the count the hook says: one bar for the posts added later; a post told in two scenes
+# counts once and a hidden post is not counted (user, 2026-12-23: "the total says 32 posts ... this only totals 15").
+import linedrive_azure.agents.elon_weekly as _ewc
+_scr = "Heading: More Posts This Week\n[PRODUCTION BEGIN]\n[SRC: https://x.com/elonmusk/status/1]\n[PRODUCTION END]\nHost:\nOn Monday, December 14, Elon shared a post from Jesse Peltan, who wrote: \"1 joule.\" Elon added his own words: \"Almost no one.\"\n\n[PRODUCTION BEGIN]\n[SRC: https://x.com/elonmusk/status/2]\n[PRODUCTION END]\nHost:\nOn Tuesday, December 15, Elon shared a post from Andrew Curran.\n"
+_late = [{"id": "vi_a", "talk": {"text": 'On Monday, December 14, Elon shared a post from Jesse Peltan, who wrote: "1 joule."'}},
+         {"id": "vi_b", "talk": {"text": 'Elon added his own words: "Almost no one."'}},
+         {"id": "vi_c", "talk": {"text": "On Tuesday, December 15, Elon shared a post from Andrew Curran."}}]
+assert [v["id"] for v in _ewc.late_post_scenes(_scr, _late)] == ["vi_a", "vi_c"]
+assert [v["id"] for v in _ewc.late_post_scenes(_scr, _late, hidden=["vi_c"])] == ["vi_a"]
+assert [v["id"] for v in _ewc.late_post_scenes("no late part", _late)] == ["vi_a", "vi_b", "vi_c"]
+_ch = ('<section id="s11"><span data-ph="grok_bot_posts">5</span></section><section id="s12"><span data-ph="grok_bot_posts">5</span>'
+       '<span data-ph="cybercab_posts">3</span><span data-ph="fsd_posts">1</span></section>')
+assert _ewc.topic_chart(_ch) == ("s12", False)
+assert _ewc.topic_chart(_ch.replace('</section>', '<span data-ph="more_posts">9</span></section>')) == ("s12", True)
+assert 'data-ph="more_posts">17</span>' in _ewc.topic_chart_note(17, 32) and "total 32" in _ewc.topic_chart_note(17, 32)
+print("OK weekly: the topic chart gets a bar for the added posts; one post counts once; hidden posts are not counted")

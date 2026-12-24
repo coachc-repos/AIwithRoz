@@ -1091,6 +1091,51 @@ _RANGE_END_RE = re.compile(r"(\bFrom [A-Z][a-z]+ [\w-]+ to )([A-Z][a-z]+ [\w-]+)
 ALL_IN_LINE = "All of them are in this episode"
 
 
+MORE_KEY = "more_posts"          # the value the topic chart's bar for the added posts shows
+_TOPIC_PH_RE = re.compile(r'data-ph="([a-z0-9_]+_posts)"')
+
+
+def late_post_scenes(script: str, late: list, hidden=()) -> list:
+    """Of the scenes added from later posts, one per POST that is in the episode: a post told in two or more scenes
+    counts once (the scene that starts its passage), and a post whose first scene is hidden is left out."""
+    hidden = {str(x) for x in hidden or ()}
+    norm = lambda t: " ".join(str(t or "").split()).lower()[:48]            # noqa: E731
+    block = str(script or "").split(f"Heading: {LATE_HEADING}", 1)
+    starts = {norm(m.group(1)) for m in re.finditer(r"^Host:\s*\n(.+)$", block[1], re.M)} if len(block) > 1 else set()
+    starts.discard("")
+    out = []
+    for v in late or []:
+        if str(v.get("id")) in hidden:
+            continue
+        if starts and norm((v.get("talk") or {}).get("text")) not in starts:
+            continue
+        out.append(v)
+    return out
+
+
+def topic_chart(html: str) -> Optional[tuple]:
+    """(the scene that holds the chart of posts by topic, True when it has the bar for the added posts already), or
+    None. The chart is the hook's scene with the most topic counts (three or more)."""
+    best = None
+    for m in re.finditer(r'<section\b[^>]*\bid="([^"]+)"[^>]*>(.*?)</section>', html or "", re.S):
+        keys = set(_TOPIC_PH_RE.findall(m.group(2)))
+        n = len(keys - {MORE_KEY, "ai_posts"})
+        if n >= 3 and (best is None or n > best[2]):
+            best = (m.group(1), MORE_KEY in keys, n)
+    return (best[0], best[1]) if best else None
+
+
+def topic_chart_note(more: int, covered: int) -> str:
+    return (f"This chart of posts by topic counts only the first posts. {more} more posts were added to the episode, so its "
+            f"bars must total {covered}. Add ONE more bar at the right end, after the last topic, for the added posts: label "
+            f"\"More posts this week\", its number written exactly as <span data-ph=\"{MORE_KEY}\">{more}</span> (the app "
+            f"keeps that number right), in an accent colour of the deck that no other bar uses. Give every bar a height in "
+            f"proportion to its number on ONE scale (the tallest bar about 500px), so make room: narrow the bars and their "
+            f"gaps as needed so all of them and their labels fit inside the slide without overlap. The new bar comes in last, "
+            f"on the scene's last spoken words. Change nothing else: keep every other number's data-ph span, the labels, the "
+            f"logos, the title and the cues as they are.")
+
+
 def base_ai_count(scenes: list) -> Optional[int]:
     """How many AI posts the script counted when it was written ("Fifteen were about AI"), or None."""
     for _sid, text in scenes or []:
