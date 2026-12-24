@@ -190,3 +190,17 @@ _sec = xv.compile_insert_section(p, {"id": "vi_test01", "kind": "slide", "talk":
 assert [t["key"] for t in _sec["edit_tiles"]] == ["vi_test01.0"] and _sec["edit_tiles"][0]["box"] == [330, 600, 800, 400], _sec.get("edit_tiles")
 assert 'data-tile="vi_test01.0"' in _sec["html"]
 print("OK edit mix: an added board's footage cut-out is listed")
+
+# ✂️ The user's own shot for a cut-out is the one filmed, and the page is told what was filmed (to change it again).
+calls.clear()
+_k = tiles[0]["key"]
+_res = ed.make_tiles(p, [_k], api_key="k", generator=fake_gen, stiller=lambda shot: buf.getvalue(),
+                     checker=lambda shot, text, jpeg: {"score": 8, "ok": True, "why": ""}, again=True,
+                     shots={_k: "Two podcast microphones on a kitchen table, slow push in"})
+assert _res["made"] == [_k] and calls[0][0].startswith("Two podcast microphones"), (_res, calls)
+p._compiled = None
+_row = next(t for t in ed.state(p)["tiles"] if t["key"] == _k)
+assert _row["made"] and _row["filmed"].startswith("Two podcast microphones") and _row["source"] == "grok", _row
+_tpl2 = open(__file__.rsplit("/tests/", 1)[0] + "/templates/index.html", encoding="utf-8").read()
+assert "function _xvFootageCell(m, running)" in _tpl2 and "_xvPostTagCell(m, running) + _xvFootageCell(m, running)" in _tpl2 and "🎥 needs footage" in _tpl2
+print("OK edit mix: a cut-out is filmed with the user's own shot; its card has the footage control")

@@ -18603,13 +18603,59 @@ Thank you for watching!`;
                     + (f.running ? ' <span class="xv-spin"></span>' : '');
             }
         }
-        async function xvFootageMake(keys, again) {
+        // ✂️ A scene's own footage cut-out, on its card (user, 2026-12-24: "make sure new slides that need broll get
+        // flagged as such a allow me to generate broll as well as go back in and edit those properties"): what it
+        // waits for or shows, film it (with the shot as written, or with the user's own words), a video of the
+        // user's, remove. For every board: a scene of the narration and an added slide alike.
+        function _xvFootageOf(id) { return (((_xv.state || {}).footage || {}).tiles || []).filter(t => t.slide === id); }
+        function _xvFootageCell(m, running) {
+            const tiles = _xvFootageOf(m.id);
+            if (!tiles.length) return '';
+            const busy = ((_xv.state || {}).footage || {}).running;
+            return tiles.map(t => {
+                const shot = t.filmed || t.shot || '';
+                const tip = (t.made ? 'This board’s footage cut-out plays its clip' + (t.score != null ? ' (the picture scored ' + t.score + ' of 10)' : '') + '. It shows: '
+                    : 'This board has a footage cut-out with no clip yet: an empty frame is in the video. It should show: ') + shot;
+                return '<label onclick="event.stopPropagation()" title="' + _xvEsc(tip) + '"' + (t.made ? '' : ' style="color:#fbbf24; font-weight:700;"') + '>✂️ Footage'
+                    + '<select class="xv-input" data-key="' + _xvEsc(t.key) + '"' + (running || busy ? ' disabled' : '') + (t.made ? '' : ' style="border-color:#f59e0b;"') + ' onchange="xvFootagePick(this)">'
+                    + '<option value="">' + (busy && !t.made ? 'Being filmed…' : t.made ? (t.source === 'upload' ? 'On (my video)' : 'On' + (t.score != null ? ' · ' + t.score + '/10' : '')) : 'Needs footage') + '</option>'
+                    + '<option value="make">' + (t.made ? 'Film again with Grok…' : 'Film with Grok…') + '</option>'
+                    + '<option value="shot">' + (t.made ? 'Film again: I change the shot…' : 'Film: I change the shot…') + '</option>'
+                    + '<option value="upload">Use my video…</option>'
+                    + (t.made ? '<option value="remove">Remove the clip</option>' : '') + '</select></label>';
+            }).join('');
+        }
+        async function xvFootagePick(sel) {
+            const key = sel.dataset.key, what = sel.value;
+            sel.value = '';
+            const t = (((_xv.state || {}).footage || {}).tiles || []).find(x => x.key === key);
+            if (!t || !what) return;
+            if (what === 'remove') {
+                if (!confirm('Take the clip out of the footage cut-out on ' + _xvNum(t.slide) + '? The empty frame shows until it is filmed again. ↶ Undo puts it back.')) return;
+                await _xvApply(await _xvPost(_xvApi('/footage'), { title: _xv.title, action: 'remove', key: key }));
+                return;
+            }
+            if (what === 'upload') {
+                const inp = document.createElement('input');
+                inp.type = 'file'; inp.accept = 'video/*'; inp.dataset.key = key;
+                inp.onchange = () => xvFootageUpload(inp);
+                inp.click();
+                return;
+            }
+            let own = null;
+            if (what === 'shot') {
+                own = prompt('What should the footage cut-out on ' + _xvNum(t.slide) + ' show? One real-world shot, 15 to 40 words.', t.filmed || t.shot || '');
+                if (own === null || !own.trim()) return;
+            }
+            await xvFootageMake([key], !!t.made, own ? { [key]: own.trim() } : null);
+        }
+        async function xvFootageMake(keys, again, shots) {
             const tiles = ((_xv.state || {}).footage || {}).tiles || [];
             const list = keys ? tiles.filter(t => keys.indexOf(t.key) >= 0) : tiles.filter(t => !t.made && t.shot);
             if (!list.length) return;
             const secs = list.reduce((a, t) => a + Math.max(6, Math.min(15, Math.ceil(t.seconds || 6))), 0);
             if (!confirm('Grok films ' + list.length + ' footage cut-out(s): ' + list.map(t => _xvNum(t.slide)).join(', ') + '.\n\nFor each: a still is drawn and checked by Claude (up to 3 pictures), then one Grok clip is made from it (about $0.07 a second: about $' + (secs * 0.075).toFixed(2) + ' for the clips, plus a few cents for the pictures and checks).\n\nStart?')) return;
-            const d = await _xvPost(_xvApi('/footage'), { title: _xv.title, action: 'make', keys: list.map(t => t.key), again: !!again });
+            const d = await _xvPost(_xvApi('/footage'), { title: _xv.title, action: 'make', keys: list.map(t => t.key), again: !!again, shots: shots || {} });
             await _xvApply(d);
             if (!d.success) { _xvStatus('❌ ' + _xvEsc(d.error || 'Could not start filming.'), '#f87171'); return; }
             _xvStatus('<span class="xv-spin"></span>✂️ Grok is filming ' + list.length + ' footage cut-out(s)… You can go on editing.', '#fbbf24');
@@ -19178,10 +19224,10 @@ Thank you for watching!`;
                 // (🏷️ a scene added for a post has its post tag's corner here too: user, 2026-12-23, "the new scene
                 // properties doesn't have the gliph x post graphic location drop down")
                 if (m.kind === 'video' || m.new_slide) return '<div class="xv-sctl">' + _xvArrangeCell(m, running) + _xvInsertCells(m, running) + zoomCells
-                    + (m.new_slide ? _xvPostTagCell(m, running) : '') + _xvInsertAddCell(m, running) + '</div>' + sentLine
+                    + (m.new_slide ? _xvPostTagCell(m, running) + _xvFootageCell(m, running) : '') + _xvInsertAddCell(m, running) + '</div>' + sentLine
                     + (_xv.arrangeOpen === m.id ? _xvArrangePanel(m, running) : '');
                 // 📐 Arrange holds the presenter's and the clip's spots (and the picture's and the slide's).
-                const cells = [_xvArrangeCell(m, running), _xv3dPickCell(m, running), _xvProductCell(m, running), _xvGrainCell(m, running), _xvSfxCell(m, running), _xvScriptCell(m, running), _xvPauseCell(m, running), _xvPostTagCell(m, running), _xvBrollCell(m, running), _xvClipSelect(m.id, running), zoomCells, _xvClipSceneCell(m, running), _xvArticleSelect(m.id, running), emBox(m), _xvPhotoCells(m, running), _xvPictureCell(m, running), _xvInsertAddCell(m, running)].filter(Boolean);
+                const cells = [_xvArrangeCell(m, running), _xv3dPickCell(m, running), _xvProductCell(m, running), _xvGrainCell(m, running), _xvSfxCell(m, running), _xvScriptCell(m, running), _xvPauseCell(m, running), _xvPostTagCell(m, running), _xvBrollCell(m, running), _xvFootageCell(m, running), _xvClipSelect(m.id, running), zoomCells, _xvClipSceneCell(m, running), _xvArticleSelect(m.id, running), emBox(m), _xvPhotoCells(m, running), _xvPictureCell(m, running), _xvInsertAddCell(m, running)].filter(Boolean);
                 return (cells.length ? '<div class="xv-sctl">' + cells.join('') + '</div>' : '') + sentLine
                     + (_xv.arrangeOpen === m.id ? _xvArrangePanel(m, running) : '')
                     + _xvScriptPanel(m, running);
@@ -19232,7 +19278,7 @@ Thank you for watching!`;
                     + _xvClipMenu(m, running);
                 return gapChip(list[i - 1], m) + '<div class="xv-slide' + (cur && cur.id === m.id ? ' cur' : '') + (m.hidden ? ' hid' : '') + '" data-id="' + _xvEsc(m.id) + '" onclick="xvGoSlide(this.dataset.id)">'
                     + '<input type="checkbox" ' + (_xv.selected.has(m.id) ? 'checked ' : '') + 'onclick="event.stopPropagation(); xvToggleSlide(this.parentNode.dataset.id, this.checked)">'
-                    + '<div style="flex:1; min-width:0;"><div><strong style="color:#e2e8f0;">' + _xvEsc(m.kind === 'credibility' || m.role === 'credibility' ? 'Credibility' : m.kind === 'intro' ? 'Intro' : m.kind === 'end' ? 'End clip' : m.kind === 'video' ? 'Video slide' : m.role === 'subscribe' ? '🔔 Subscribe' : m.new_slide ? (_xvNums()[m.id] ? _xvNum(m.id) + ' · new' : 'New slide') : _xvNum(m.id)) + '</strong>' + (m.hidden ? ' <span class="xv-hidtag">🙈 hidden: not in the video</span>' : '') + ' · ' + _xvFmt(m.t0) + '–' + _xvFmt(m.t1)
+                    + '<div style="flex:1; min-width:0;"><div><strong style="color:#e2e8f0;">' + _xvEsc(m.kind === 'credibility' || m.role === 'credibility' ? 'Credibility' : m.kind === 'intro' ? 'Intro' : m.kind === 'end' ? 'End clip' : m.kind === 'video' ? 'Video slide' : m.role === 'subscribe' ? '🔔 Subscribe' : m.new_slide ? (_xvNums()[m.id] ? _xvNum(m.id) + ' · new' : 'New slide') : _xvNum(m.id)) + '</strong>' + (m.hidden ? ' <span class="xv-hidtag">🙈 hidden: not in the video</span>' : '') + (_xvFootageOf(m.id).some(t => !t.made) ? ' <span class="xv-hidtag" title="This board has a footage cut-out with no clip yet: film it with ✂️ Footage on this card.">🎥 needs footage</span>' : '') + ' · ' + _xvFmt(m.t0) + '–' + _xvFmt(m.t1)
                     + ' · ' + (icon[m.kind] || (m.kind === 'intro' ? '🎬' : m.kind === 'end' ? '🏁' : '')) + ' ' + _xvEsc(m.kind === 'slide' && ((_xv.state || {}).post_slides || []).indexOf(m.id) >= 0 ? 'post' : m.kind) + (m.section ? ' · <span style="color:#64748b;">' + _xvEsc(m.section) + '</span>' : '')
                     + (major.length ? ' <span style="color:#fbbf24;">⚠️ ' + major.length + '</span>' : '') + (move ? ' <span style="float:right; display:inline-flex; gap:4px;">' + move + '</span>' : '') + '</div>'
                     + waitLine(m) + ctlRow(m) + cueLine(m) + _xvFreeLine(m, running) + _xvSimLine(m, running)
@@ -19380,13 +19426,13 @@ Thank you for watching!`;
             const running = !!(s.job && s.job.status === 'running');
             const icon = { scene: '🌃', chapter: '📖', asset: '📋', slide: '🟦', video: '🎬', intro: '🎬', end: '🏁', demo: '🤖', 'hook-card': '⚡' };
             const rows = list.map(m => [m.id, m.kind, m.hidden ? 1 : 0, Math.round(m.t0 * 10), Math.round(m.t1 * 10), _xvAllWarnings(m).filter(w => !w.minor).length,
-                (th[m.id] || {}).have || '', (th[m.id] || {}).ready ? 1 : 0, movable.has(m.id) && !running ? 1 : 0, _xvSceneName(m), m.post_day_label || '']);
+                (th[m.id] || {}).have || '', (th[m.id] || {}).ready ? 1 : 0, movable.has(m.id) && !running ? 1 : 0, _xvSceneName(m), m.post_day_label || '', _xvFootageOf(m.id).some(t => !t.made) ? 1 : 0]);
             const key = JSON.stringify([_xv.pid, running, rows]);
             if (el.dataset.key !== key) {
                 el.dataset.key = key;
                 const left = el.scrollLeft;
                 el.innerHTML = rows.map(r => {
-                    const [id, kind, hid, t0, t1, warn, have, ready, mov, name, pday] = r, eid = _xvEsc(id);
+                    const [id, kind, hid, t0, t1, warn, have, ready, mov, name, pday, foot] = r, eid = _xvEsc(id);
                     return '<div class="xv-th' + (hid ? ' hid' : '') + (mov ? ' mov' : '') + (have && !ready ? ' stale' : '') + '" data-id="' + eid + '"' + (mov ? ' draggable="true" ondragstart="xvStripDragStart(event, this.dataset.id)"' : '')
                         + ' onclick="xvStripClick(event, this.dataset.id)" title="' + _xvEsc(name) + ' · ' + _xvFmt(t0 / 10) + '–' + _xvFmt(t1 / 10) + ' · ' + _xvEsc(kind)
                         + (hid ? ' · hidden: not in the video' : '') + (mov ? ' · drag it to another place' : '') + '">'
@@ -19397,7 +19443,7 @@ Thank you for watching!`;
                         // 📅 an AI Weekly episode: the day of the post this scene is about
                         + (pday ? '<span class="pd" title="The day of the post this scene is about">' + _xvEsc(pday) + '</span>' : '')
                         + '<span class="kd">' + (icon[kind] || '') + ' ' + ((t1 - t0) / 10).toFixed(1) + 's</span></div>'
-                        + '<div class="cap">' + (hid ? '🙈 ' : '') + '<b>' + _xvEsc(name) + '</b> · ' + _xvFmt(t0 / 10) + '</div></div>';
+                        + '<div class="cap"' + (foot ? ' title="This board has a footage cut-out with no clip yet"' : '') + '>' + (hid ? '🙈 ' : '') + (foot ? '<span style="color:#fbbf24;">🎥</span> ' : '') + '<b>' + _xvEsc(name) + '</b> · ' + _xvFmt(t0 / 10) + '</div></div>';
                 }).join('');
                 el.scrollLeft = left;
             }

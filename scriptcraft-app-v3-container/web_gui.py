@@ -13633,12 +13633,13 @@ def explainer_footage(pid):
             _xv.require_ffmpeg()
             client = _get_anthropic_client(timeout=180.0)
             again = bool(data.get("again"))
+            own_shots = {str(k): str(v) for k, v in (data.get("shots") or {}).items() if str(k) in tiles and str(v or "").strip()}
 
             def job(proj, cancel, status):
                 checker = (lambda shot, text, jpeg: _xbr.check_still(client, shot=shot, text=text, jpeg=jpeg)) if client is not None else None
                 fixer = (lambda shot, text, why: _xbr.fix_shot(client, shot=shot, text=text, why=why)) if client is not None else None
                 res = _edit.make_tiles(proj, keys, api_key=key, cancel=cancel, status=status, log=_xv_log,
-                                       checker=checker, fixer=fixer, again=again)
+                                       checker=checker, fixer=fixer, again=again, shots=own_shots)
                 for k, why in (res.get("failed") or {}).items():
                     _xv_log(f"⚠️ Footage for {k} was not made: {why[:200]}")
                 return {"message": f"✂️ {len(res.get('made') or [])} footage cut-out(s) filmed"

@@ -140,6 +140,7 @@ def state(project, compiled: Optional[dict] = None, url_of: Optional[Callable] =
         rows.append({"key": t["key"], "slide": t["slide"], "shot": t["shot"], "made": have,
                      "changed": bool(have and t["shot"] and rec.get("shot") and rec.get("asked") != t["shot"]),
                      "score": (rec.get("check") or {}).get("score"), "seconds": round(length.get(t["slide"], 0), 1),
+                     "filmed": str(rec.get("shot") or "") if have else "", "source": str(rec.get("source") or "") if have else "",
                      "url": url_of(rec["file"]) if have and url_of else ""})
     return {"tiles": rows, "todo": [r["key"] for r in rows if not r["made"] and r["shot"]]}
 
@@ -210,9 +211,12 @@ def remove_tile(project, key: str) -> bool:
 
 def make_tiles(project, keys: Optional[list] = None, *, api_key: str = "", cancel=None, status: Optional[Callable] = None,
                log: Optional[Callable] = None, stiller: Optional[Callable] = None, checker: Optional[Callable] = None,
-               generator: Optional[Callable] = None, fixer: Optional[Callable] = None, again: bool = False) -> dict:
+               generator: Optional[Callable] = None, fixer: Optional[Callable] = None, again: bool = False,
+               shots: Optional[dict] = None) -> dict:
     """Film the footage cut-outs in `keys` (all that have none, by default): for each a checked still of its
-    shot, one Grok clip from that still, fitted to the cut-out. Paid. Returns {"made", "failed": {key: why}}."""
+    shot, one Grok clip from that still, fitted to the cut-out. Paid. Returns {"made", "failed": {key: why}}.
+    `shots`: {key: the shot the user typed for that cut-out}, used in place of the one Claude wrote."""
+    shots = {str(k): " ".join(str(v).split())[:600] for k, v in (shots or {}).items() if str(v or "").strip()}
     import explainer_broll as _xb
     compiled = project.compile()
     by = {str(m.get("id")): m for m in compiled.get("slides") or []}
@@ -231,7 +235,7 @@ def make_tiles(project, keys: Optional[list] = None, *, api_key: str = "", cance
     for i, t in enumerate(tiles):
         if cancel is not None and cancel.is_set():
             break
-        m, shot = by[t["slide"]], t["shot"]
+        m, shot = by[t["slide"]], shots.get(t["key"]) or t["shot"]
         need = float(m["t1"]) - float(m["t0"])
         raw = tmp / f"tile_src_{uuid.uuid4().hex[:6]}.mp4"
         try:
