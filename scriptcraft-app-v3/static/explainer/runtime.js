@@ -1625,8 +1625,13 @@
             var settle = 1 - Math.pow(1 - clamp((t - s.t0 - 0.1) / (CUT_RISE * 1.25), 0, 1), 3);
             q.im.style.transformOrigin = '50% 100%';
             // (and grows a little from its foot while the slide is up: zero dead frames, 2026-12-20)
+            // A slight bounce as it lands (user, 2026-12-23: "needs to slide up with a slight bounce and ease like the
+            // other animations"). It cannot rise past its place (its cut lower edge would show), so the bounce is a
+            // stretch from its foot: it lands a little tall, dips a little short, and settles. Two small swings.
+            var v = (t - s.t0 - 0.1 - CUT_RISE * 0.78) / 0.62, b = v > 0 && v < 1.6 ? 0.045 * Math.exp(-3.4 * v) * Math.sin(v * Math.PI * 2.2) : 0;
+            var dr = driftOf(s, t);
             q.im.style.transform = 'translateY(' + ((1 - e) * (q.h + 60)).toFixed(1) + 'px) rotate(' + ((1 - settle) * -3.2).toFixed(2) + 'deg) scale('
-                + driftOf(s, t).toFixed(4) + ')';
+                + (dr * (1 - b * 0.35)).toFixed(4) + ',' + (dr * (1 + b)).toFixed(4) + ')';
             for (var j = 0; j < q.words.length; j++) {
                 var w = q.words[j], a = clamp((t - w.t + 0.05) / 0.16, 0, 1);
                 w.el.style.opacity = (0.16 + 0.84 * a).toFixed(3);
