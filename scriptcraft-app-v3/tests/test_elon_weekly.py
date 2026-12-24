@@ -328,7 +328,7 @@ assert _new[1]["day"] == "Monday, December 21" and _new[1]["stance"].startswith(
 _sys, _user = ew.late_ask(_new[:2])
 for need in ("more posts of the same week", "Never let a viewer think Elon wrote a post he did not write",
              "Never talk about a search", "Reply with JSON only", "NEVER say or hint that these posts came in late",
-             "The first passage starts straight with its post's day"):
+             "EVERY passage starts with its own post's day"):
     assert need in _sys, need
 assert "@dylan wrote that post, not Elon." in _user and "(His whole answer is a one hundred: he agrees with that post.)" in _user
 assert ew.late_ask(_new[:1], first=False)[0] == ew.late_ask(_new[:1], first=True)[0]        # (no "these came in late" opening: the creator, 2026-12-21)

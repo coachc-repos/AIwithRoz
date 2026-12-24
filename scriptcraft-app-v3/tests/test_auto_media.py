@@ -331,7 +331,7 @@ print("OK the timeline leaves out scenes that are gone, scenes are numbered as t
 
 # 📅 the post's day on a weekly episode's thumbnails; Leave out days is off the page; ⏳ the loading bar (2026-12-23)
 _t = (ROOT / "templates/index.html").read_text(encoding="utf-8"); _g = (ROOT / "web_gui.py").read_text(encoding="utf-8")
-assert '"post_day_label"' in _g and "m.post_day_label || '']);" in _t and '<span class="pd"' in _t
+assert '"post_day_label"' in _g and "m.post_day_label || ''" in _t and '<span class="pd"' in _t
 _i = _t.index("        function _xvRenderTrim() {"); assert "el.style.display = 'none'; el.innerHTML = '';\n            return;" in _t[_i:_i + 700]
 assert 'id="xvLoad"' in _t and "function _xvLoadShow(step)" in _t and "_xvLoadDone('view', true);" in _t and "if (firstRead) _xvLoadShow('read');" in _t
 print("OK post days on weekly thumbnails, no Leave out days box, a loading bar when a video opens")
@@ -391,7 +391,7 @@ _wg = open(__import__("os").path.join(__import__("os").path.dirname(__file__), "
 assert "⬇️ MP4</a>" in _pg and "&download=1&name=" in _pg
 assert 'download_name=(f"{want}{path.suffix}" if want else path.name)' in _wg
 print("ok: a clip downloads as an MP4 under its name")
-assert "(m.new_slide ? _xvPostTagCell(m, running) : '') + _xvInsertAddCell(m, running)" in _pg
+assert "(m.new_slide ? _xvPostTagCell(m, running) + _xvFootageCell(m, running) : '') + _xvInsertAddCell(m, running)" in _pg
 print("ok: an added scene's card has the post tag corner menu")
 
 # ⏱️ An added scene's quote lights on the voice: its words' measured times are used when the talk track has them

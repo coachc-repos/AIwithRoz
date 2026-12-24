@@ -925,7 +925,8 @@ def part_note(k: int, parts: list) -> str:
 
 def is_recap(text: str) -> bool:
     """Is this the week's quick recap ("So, this week in short: ...")?"""
-    return bool(re.match(r"\s*(?:so,?\s+)?this week in short\b", str(text or ""), re.I))
+    # (it can open with the week's closing line, when a post's video is the last thing before it: explainer_postorder)
+    return bool(re.match(r"\s*(?:and that was it for the week[.!]?\s*)?(?:so,?\s+)?this week in short\b", str(text or ""), re.I))
 
 
 _MON3 = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
@@ -1002,9 +1003,11 @@ def late_ask(posts: list, first: bool = True) -> tuple:
         # (the creator, 2026-12-21: "I don't want this": no sentence that says the posts came in late or were added)
         "- The passages play one after another inside the episode, like its other posts. NEVER say or hint that "
         "these posts came in late, were added, were missed or came after the report was put together: no \"a few "
-        "more posts came in\", no \"one more\", no \"late\", no \"update\". The first passage starts straight "
-        "with its post's day. Each later passage starts with its own day or a plain link to the post before it "
-        "(\"The same day, ...\", \"He also posted about ...\").\n"
+        "more posts came in\", no \"one more\", no \"late\", no \"update\". EVERY passage starts with "
+        "its own post's day, weekday and date (\"On Monday, December 21, Elon ...\"; for a second post of a day "
+        "\"Also on Monday, December 21, ...\"). Never \"The same day\", \"That day\", \"Later\" or \"He also "
+        "posted\" in place of the day: the app puts each post in its topic's part of the episode, so the passage "
+        "before it there can be about another day.\n"
         "Reply with JSON only: {\"passages\": [{\"id\": the post's id from the sheet, \"text\": the passage}]}, "
         "one entry for every post, in the sheet's order.")
     rows = []

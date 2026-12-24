@@ -20742,6 +20742,17 @@ Thank you for watching!`;
         // them as scenes to the episode I'm working on"). Find: Grok reads his posts for the days (a paid search).
         // Add: Claude writes a short passage a post, ElevenLabs reads it, and each is a new scene with its own voice
         // after the scene picked. The narration and the scenes already edited do not change.
+        async function xvLateOrder() {
+            const probs = (((_xv.state || {}).post_order || {}).problems || []);
+            const words = probs.filter(x => x.fix === 'words').length;
+            if (!confirm('Put the added posts in order?\n\nEvery added post goes to the end of its topic’s chapter, oldest day first (free).'
+                + (words ? '\n\n' + words + ' scene(s) start with words that lean on the scene before them (“The same day”): each is read again with its own day, one short ElevenLabs request a scene.' : '')
+                + '\n\n↶ Undo takes each step back.')) return;
+            const d = await _xvPost(_xvApi('/late-posts'), { title: _xv.title, action: 'order' });
+            await _xvApply(d);
+            if (!d.success) { _xvStatus('❌ ' + _xvEsc(d.error || 'Could not start.'), '#f87171'); return; }
+            _xvStatus('<span class="xv-spin"></span>🧭 Putting the added posts in order…', '#fbbf24');
+        }
         function _xvRenderLate() {
             const el = document.getElementById('xvLateBox');
             if (!el) return;
@@ -20779,6 +20790,19 @@ Thank you for watching!`;
                     + '<button class="xv-btn small" type="button" style="background:#f59e0b; color:#111827; font-weight:700;"' + (busy || !ticked.length ? ' disabled' : '')
                     + ' title="For each ticked post: Claude writes a short passage, your ElevenLabs voice reads it, and Claude makes its scene. Paid requests, started only by this press." onclick="xvLateAdd()">Write and add ' + ticked.length + ' scene' + (ticked.length === 1 ? '' : 's') + '</button>'
                     + (ticked.length > (lp.max || 8) ? '<span style="color:#fbbf24; font-size:0.85em;">At most ' + (lp.max || 8) + ' in one go: the first ' + (lp.max || 8) + ' are added.</span>' : '') + '</div>';
+            }
+            // 🧭 The review of the added posts (user, 2026-12-24: "We need a way for us to do a full review when any slides
+            // are added"): what does not line up (a post outside its chapter, days that go backwards, "The same day"
+            // behind another day), and one button that puts them right.
+            const po = s.post_order || {}, probs = po.problems || [];
+            if (po.posts) {
+                h += '<div style="margin-top:10px; padding:8px 10px; border:1px solid ' + (probs.length ? '#f59e0b' : '#1e293b') + '; border-radius:6px;">'
+                    + '<div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center;"><strong style="color:' + (probs.length ? '#fbbf24' : '#34d399') + ';">🧭 Order of the ' + po.posts + ' added posts: '
+                    + (probs.length ? probs.length + ' thing' + (probs.length === 1 ? ' does' : 's do') + ' not line up' : 'all in their chapters, by day') + '</strong>'
+                    + (probs.length ? '<button class="xv-btn small" type="button" style="background:#f59e0b; color:#111827; font-weight:700;"' + (busy ? ' disabled' : '') + ' onclick="xvLateOrder()" title="Puts every added post at the end of its topic’s chapter, oldest day first (free). A scene that starts with “The same day” behind another day is read again with its own day (one short ElevenLabs request each).">🧭 Put them in order</button>' : '')
+                    + '</div>'
+                    + (probs.length ? '<ul style="margin:6px 0 0 18px; padding:0; color:#cbd5e1; font-size:0.85em; max-height:150px; overflow:auto;">' + probs.map(x => '<li>' + _xvEsc((x.what || '').replace(/\b(vi_[0-9a-f]+|s\d+)\b/g, m => _xvNum(m))) + '</li>').join('') + '</ul>' : '')
+                    + '</div>';
             }
             h += '<div style="color:#64748b; font-size:0.8em; margin-top:6px;">Each post becomes a new scene with its own voice, so the narration and the scenes you already edited stay as they are. ↶ Undo takes them out.</div>';
             el.innerHTML = h;

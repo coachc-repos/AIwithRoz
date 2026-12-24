@@ -15899,10 +15899,146 @@ def _xv_late_public(p) -> dict:
         return {"weekly": True, "late_posts": {"from": late.get("from") or a.isoformat(), "to": late.get("to") or b.isoformat(),
                                                "posts": rows, "seen": late.get("seen") or 0, "at": late.get("at") or 0,
                                                "searched": bool(late.get("at")), "max": _elon_weekly.LATE_MAX,
-                                               "running": _xv.job_running(p.id, "late")}}
+                                               "running": _xv.job_running(p.id, "late")},
+                "post_order": _xv_post_order_review(p)}
     except Exception as e:  # noqa: BLE001
         logger.warning("Late posts not listed: %s", e)
         return {"weekly": False}
+
+
+# ---------------------------------------------------------------------------
+# 🧭 The order of the added posts (explainer_postorder; user, 2026-12-24: "we need to really improve how we are
+# ordering these posts in the videos. Some of the dates don't line up or some scene out of place. We need a way
+# for us to do a full review when any slides are added").
+def _xv_post_order_inputs(proj) -> dict:
+    """What explainer_postorder needs to know of a weekly episode (no paid request)."""
+    comp = proj.compile()
+    script = proj.read("script.txt") or ""
+    ins = _xv.inserts_of(proj.data)
+    late = [v for v in ins if v.get("kind") == "slide" and v.get("role") != _xv.SUBSCRIBE_ROLE
+            and ((v.get("talk") or {}).get("text") or "").strip() and not _elon_weekly.is_recap(v["talk"]["text"])]
+    heads = {str(v["id"]) for v in _elon_weekly.late_post_scenes(script, late, ())} | {str(v["id"]) for v in late if v.get("post_head")}
+    rec = proj.data.get("weekly_counts") if isinstance(proj.data.get("weekly_counts"), dict) else {}
+    slides = [m for m in comp.get("slides") or [] if not m.get("insert") and not m.get("new_slide")]
+    scenes = [(str(m["id"]), str(m.get("spoken") or "")) for m in slides]
+    subjects = _elon_weekly.topic_subjects(scenes, _elon_weekly.topic_keys(proj.data.get("values") or {}))
+    # a post's video goes with its post: by the insert kept with it, else by its label
+    clips = {str(c.get("id")): str(c.get("label") or "") for c in _xv.load_youtube(proj.data).get("clips") or []}
+    vids = {str(v["id"]): clips.get(str(v.get("clip") or ""), "") for v in ins if v.get("kind") != "slide"}
+    video_of: dict = {}
+    for a in (proj.data.get("post_videos") or {}).get("added") or []:
+        slide = str(a.get("slide") or "")
+        vid = str(a.get("insert") or "") or next((i for i, lab in vids.items() if lab and lab == str(a.get("label") or "")), "")
+        if slide and vid in vids:
+            video_of.setdefault(slide, []).append(vid)
+    return dict(compiled=comp, inserts=ins, heads=heads, week=_elon_weekly.script_week(script), topics=dict(rec.get("topics") or {}),
+                subjects=subjects, hidden=_xv.hidden_slides_of(proj.data), video_of=video_of, is_recap=_elon_weekly.is_recap)
+
+
+def _xv_post_order_review(proj) -> dict:
+    """{"problems": [{id, what, fix}], "posts": n} for the page: what does not line up among the added posts."""
+    try:
+        import explainer_postorder as _po
+        kw = _xv_post_order_inputs(proj)
+        if not kw["heads"]:
+            return {"problems": [], "posts": 0}
+        return {"problems": _po.review(**kw)[:40], "posts": len(kw["heads"])}
+    except Exception as e:  # noqa: BLE001 - never fails the state
+        logger.warning("Post order review failed: %s", e)
+        return {"problems": [], "posts": 0}
+
+
+def _xv_post_order_last_line(proj) -> list:
+    """Who must say "And that was it for the week." now, as words to change: [{id, was, text}]. It ends the last
+    spoken scene before the recap; when a post's video plays last, the recap itself opens with it (the line then
+    comes after the video, not before it)."""
+    comp = proj.compile()
+    hidden = set(_xv.hidden_slides_of(proj.data))
+    by = {str(v["id"]): v for v in _xv.inserts_of(proj.data)}
+    said = lambda v: ((v.get("talk") or {}).get("text") or "").strip()          # noqa: E731
+    have = [v for v in by.values() if v.get("kind") == "slide" and _elon_weekly.has_last_line(said(v))]
+    if not have:
+        return []                                        # (an episode without the line: none is added here)
+    plays = [m for m in comp.get("slides") or [] if str(m.get("id")) in by and str(m.get("id")) not in hidden]
+    recap_at = next((k for k, m in enumerate(plays) if _elon_weekly.is_recap(said(by[str(m["id"])]))), None)
+    before = plays[:recap_at] if recap_at is not None else plays
+    before = [m for m in before if by[str(m["id"])].get("role") != _xv.SUBSCRIBE_ROLE]
+    if not before:
+        return []
+    last = by[str(before[-1]["id"])]
+    holder = last if last.get("kind") == "slide" and said(last) else (by[str(plays[recap_at]["id"])] if recap_at is not None else None)
+    if holder is None:
+        holder = next((by[str(m["id"])] for m in reversed(before) if by[str(m["id"])].get("kind") == "slide" and said(by[str(m["id"])])), None)
+    if holder is None:
+        return []
+    out = []
+    for v in have:
+        if v["id"] != holder["id"]:
+            out.append({"id": v["id"], "was": said(v), "text": _elon_weekly.without_last_line(said(v)), "last": False})
+    if not _elon_weekly.has_last_line(said(holder)):
+        text = (_elon_weekly.LATE_LAST_LINE + " " + said(holder)) if _elon_weekly.is_recap(said(holder)) else _elon_weekly.with_last_line(said(holder))
+        out.append({"id": holder["id"], "was": said(holder), "text": text, "last": True})
+    return out
+
+
+def _xv_post_order_fix(proj, cfg: Optional[dict], status, cancel, read: bool = True) -> dict:
+    """Put the added posts in their chapters and in day order (free), then read again the few scenes whose first
+    words no longer fit ("The same day" behind another day; the week's closing line on a scene that is no longer
+    the last): one ElevenLabs request each, only when `read` and a voice (`cfg`) are given.
+    Returns {"moved", "read": [ids], "to_read": [{id, was, text}], "problems": [...]}."""
+    import explainer_postorder as _po
+    kw = _xv_post_order_inputs(proj)
+    if not kw["heads"]:
+        return {"moved": 0, "read": [], "to_read": [], "problems": []}
+    got = _po.plan(**kw)
+    moved = _po.apply(proj, got) if got["order"] else 0
+    with proj.lock:                                      # (a head stays a head when its first words change)
+        for v in _xv.inserts_of(proj.data):
+            if str(v.get("id")) in kw["heads"]:
+                v["post_head"] = True
+        proj._compiled = None
+        proj.save()
+    todo = {r["id"]: dict(r) for r in got["reads"]}
+    for r in _xv_post_order_last_line(proj):
+        if r["id"] in todo:                              # (both changes on one scene: one reading)
+            base = todo[r["id"]]["text"]
+            r["text"] = _elon_weekly.with_last_line(base) if r["last"] else _elon_weekly.without_last_line(base)
+            r["was"] = todo[r["id"]]["was"]
+        todo[r["id"]] = r
+    done = []
+    if read and cfg is not None:
+        for k, (iid, r) in enumerate(todo.items()):
+            if cancel is not None and cancel.is_set():
+                raise _xv.Cancelled()
+            text = r["text"][:_xv.INSERT_TALK_MAX]
+            status("talk", f"🧭 ElevenLabs reads {iid} again with its own day ({k + 1} of {len(todo)})…", 0.2 + 0.7 * k / max(1, len(todo)))
+            _xv.insert_update(proj, iid, text=text, sound="talk")
+            _xv_make_talk_voice(proj, iid, text, cfg, status, cancel, "scene")
+            with proj.lock:                              # the script kept with the video says the same words
+                script = proj.read("script.txt") or ""
+                if r["was"] and r["was"] in script:
+                    proj.write("script.txt", script.replace(r["was"], text, 1))
+                else:                                    # (the passage is one line there: change its first words)
+                    k = 0
+                    while k < min(len(r["was"]), len(text)) and r["was"][-1 - k] == text[-1 - k]:
+                        k += 1
+                    old_head, new_head = r["was"][:len(r["was"]) - k], text[:len(text) - k]
+                    tail = r["was"][len(r["was"]) - k:][:30]
+                    if old_head and (old_head + tail) in script:
+                        proj.write("script.txt", script.replace(old_head + tail, new_head + tail, 1))
+                rec = next((v for v in _xv.inserts_of(proj.data) if v.get("id") == iid), None)
+                if rec is not None and rec.get("html"):  # a part cued on the old first words comes in on the new ones
+                    old3, new3 = " ".join(r["was"].split()[:3]), " ".join(text.split()[:3])
+                    if old3 != new3:
+                        rec["html"] = re.sub(r'(data-at=")' + re.escape(old3), lambda m: m.group(1) + new3, rec["html"])
+                proj._compiled = None
+                proj.save()
+            done.append(iid)
+            _xv_log(f"🧭 {iid} read again: “{r['was'][:60]}” → “{text[:60]}”")
+    left = [r for i, r in todo.items() if i not in done]
+    review = _po.review(**_xv_post_order_inputs(proj))
+    return {"moved": moved, "read": done, "to_read": left, "problems": review}
+
 
 
 @app.route("/api/explainer/<pid>/late-posts", methods=["POST"])
@@ -15953,6 +16089,33 @@ def explainer_late_posts(pid):
         if not _xv.start_job(p, "late-find", find_job, _xv_log, lane="late", label="Posts this episode missed"):
             return jsonify({"success": False, "error": "The posts are being read already."}), 409
         return jsonify({"success": True, **_xv_state(p)})
+    if action == "order":           # 🧭 the added posts in their chapters, by day; "The same day" lines that no longer fit are read again
+        import explainer_postorder as _po_o
+        if _xv.job_running(p.id) or _xv.job_running(p.id, "render"):
+            return jsonify({"success": False, "error": "Something is already running for this video."}), 409
+        kw_o = _xv_post_order_inputs(p)
+        if not kw_o["heads"]:
+            return jsonify({"success": False, "error": "This video has no added posts."}), 400
+        plan_o = _po_o.plan(**kw_o)
+        if not plan_o["moved"] and not plan_o["reads"] and not _xv_post_order_last_line(p):
+            return jsonify({"success": False, "error": "Nothing to change: the added posts are in their chapters, in day order."}), 400
+        cfg_o, err_o = _xv_voice_cfg()
+        if cfg_o is None and (plan_o["reads"] or data.get("read")):
+            return jsonify({"success": False, "needs_key": err_o.startswith("Add your"), "error": err_o}), 400
+
+        def order_job(proj, cancel, status):
+            status("order", "🧭 Putting the added posts in their chapters, by day…", 0.1)
+            got = _xv_post_order_fix(proj, cfg_o, status, cancel, read=data.get("read") is not False)
+            msg = (f"🧭 The added posts are in their chapters, by day ({got['moved']} moved"
+                   + (f", {len(got['read'])} read again with their own day" if got["read"] else "") + ")."
+                   + (f" {len(got['problems'])} thing(s) still do not line up: see the review." if got["problems"] else " The review finds nothing out of line.")
+                   + " ↶ Undo takes each step back.")
+            _xv_log(msg)
+            return {"message": msg, **{k: got[k] for k in ("moved", "read")}}
+
+        if not _xv.start_job(p, "late-order", order_job, _xv_log):
+            return jsonify({"success": False, "error": "Something is already running for this video."}), 409
+        return jsonify({"success": True, "moved": plan_o["moved"], "reads": [r["id"] for r in plan_o["reads"]], **_xv_state(p)})
     if action == "counts":          # 🔢 only the count up front (for posts added before this was automatic)
         client = _get_anthropic_client(timeout=900.0)
         plan_c = _xv_hook_counts_plan(p)
@@ -16083,6 +16246,12 @@ def explainer_late_posts(pid):
                     _xv.insert_set_talk(proj, rec["id"], f, part, voice=cfg["voice_name"])
                     _xv_talk_time(proj, rec["id"], cfg["key"])
                     notes[rec["id"]] = _elon_weekly.part_note(j, parts)
+                    if j == 0:                               # 🧭 the scene that starts this post's passage (explainer_postorder)
+                        with proj.lock:
+                            for v in _xv.inserts_of(proj.data):
+                                if v.get("id") == rec["id"]:
+                                    v["post_head"], v["post_id"] = True, str(ps.get("id") or "")
+                            proj.save()
                     made.append(rec["id"])
                     prev = rec["id"]
             finally:
@@ -16140,10 +16309,19 @@ def explainer_late_posts(pid):
             raise
         except Exception as e:  # noqa: BLE001 - the new scenes are in; the count is told
             counts = {"changed": [], "why": str(e)[:160]}
+        try:        # 🧭 every added post in its topic's chapter, by day (the topics were sorted with the counts)
+            placed = _xv_post_order_fix(proj, cfg, status, cancel)
+        except _xv.Cancelled:
+            raise
+        except Exception as e:  # noqa: BLE001 - the new scenes are in, where they were added
+            placed = {"moved": 0, "read": [], "problems": [{"what": f"the posts were not put in order ({str(e)[:120]})"}]}
+            _xv_log(f"🧭 The added posts were not put in order: {str(e)[:160]}", "warning")
         msg = (f"➕ {len(passages)} post(s) this episode missed, told in {len(made)} new scene(s) after {after}. Each has its own voice; "
                "the scenes already edited did not change. "
                + (f"🔢 The count up front now says {counts.get('covered')} AI posts ({', '.join(counts['changed'])} read again). " if counts.get("changed")
                   else f"🔢 The count up front was not changed ({counts.get('why')}). ")
+               + ("🧭 The added posts play in their chapters, by day. " if not placed.get("problems")
+                  else f"🧭 {len(placed['problems'])} thing(s) in the order of the added posts do not line up: see the review under the missed posts. ")
                + "↶ Undo takes them out. "
                + ("☁️ The script in the cloud library has the new passages." if saved.get("cloud")
                   else f"⚠️ The script in the cloud library was NOT updated ({saved.get('why')})."))
