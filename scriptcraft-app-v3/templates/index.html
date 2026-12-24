@@ -18596,7 +18596,7 @@ Thank you for watching!`;
                 fr.style.display = tiles.length ? 'block' : 'none';
                 const todo = tiles.filter(t => !t.made && t.shot);
                 fr.innerHTML = '✂️ <b>' + tiles.length + ' footage cut-out' + (tiles.length === 1 ? '' : 's') + '</b> on the boards: '
-                    + tiles.map(t => '<span title="' + _xvEsc(t.shot || '') + '" style="white-space:nowrap;">' + _xvEsc(t.slide) + (t.made ? ' ✓' + (t.score != null ? ' ' + t.score + '/10' : '') : ' (waits)')
+                    + tiles.map(t => '<span title="' + _xvEsc(t.shot || '') + '" style="white-space:nowrap;">' + _xvEsc(_xvNum(t.slide)) + (t.made ? ' ✓' + (t.score != null ? ' ' + t.score + '/10' : '') : ' (waits)')
                         + ' <label class="xv-btn small" title="Use your own video in this cut-out (no generation)">⬆<input type="file" accept="video/*" style="display:none;" data-key="' + _xvEsc(t.key) + '" onchange="xvFootageUpload(this)"></label>'
                         + (t.made ? ' <button class="xv-btn small" data-key="' + _xvEsc(t.key) + '" title="Film this cut-out again (one Grok picture and one Grok clip)" onclick="xvFootageMake([this.dataset.key], true)">🔁</button>' : '') + '</span>').join(' · ')
                     + (todo.length ? ' <button class="xv-btn small" type="button" style="background:#f59e0b; color:#111827; font-weight:700;"' + (f.running ? ' disabled' : '') + ' onclick="xvFootageMake(null, false)">🎥 Film ' + todo.length + ' cut-out' + (todo.length === 1 ? '' : 's') + '</button>' : '')
@@ -18608,7 +18608,7 @@ Thank you for watching!`;
             const list = keys ? tiles.filter(t => keys.indexOf(t.key) >= 0) : tiles.filter(t => !t.made && t.shot);
             if (!list.length) return;
             const secs = list.reduce((a, t) => a + Math.max(6, Math.min(15, Math.ceil(t.seconds || 6))), 0);
-            if (!confirm('Grok films ' + list.length + ' footage cut-out(s): ' + list.map(t => t.slide).join(', ') + '.\n\nFor each: a still is drawn and checked by Claude (up to 3 pictures), then one Grok clip is made from it (about $0.07 a second: about $' + (secs * 0.075).toFixed(2) + ' for the clips, plus a few cents for the pictures and checks).\n\nStart?')) return;
+            if (!confirm('Grok films ' + list.length + ' footage cut-out(s): ' + list.map(t => _xvNum(t.slide)).join(', ') + '.\n\nFor each: a still is drawn and checked by Claude (up to 3 pictures), then one Grok clip is made from it (about $0.07 a second: about $' + (secs * 0.075).toFixed(2) + ' for the clips, plus a few cents for the pictures and checks).\n\nStart?')) return;
             const d = await _xvPost(_xvApi('/footage'), { title: _xv.title, action: 'make', keys: list.map(t => t.key), again: !!again });
             await _xvApply(d);
             if (!d.success) { _xvStatus('❌ ' + _xvEsc(d.error || 'Could not start filming.'), '#f87171'); return; }
