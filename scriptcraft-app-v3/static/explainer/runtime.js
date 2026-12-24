@@ -5099,7 +5099,7 @@
     // see it fully without overlapping any graphic"). The card (explainer_postshots: data-full = the post's whole
     // height at 760 wide) grows downward: first into the empty room under it, then the parts under it move down as
     // far as the slide's lower margin allows. It never covers a part, and a part beside it is not touched.
-    var POST_FLOOR = 1030, POST_GAP = 22;
+    var POST_FLOOR = 1030, POST_GAP = 22, POST_TOP = 80;
     function growPost(el) {
         var cards = el.querySelectorAll(':scope > .skeleton.xpost.shot[data-full]:not(.cut)');
         for (var c = 0; c < cards.length; c++) {
@@ -5108,7 +5108,7 @@
             var W = card.offsetWidth, cur = card.offsetHeight, top = card.offsetTop, left = card.offsetLeft;
             var want = full * W / 760 - cur;
             if (!(W > 200 && cur > 80) || want < 24) continue;
-            var below = [], fixed = false, first = 1e9, low = 0;
+            var below = [], fixed = false, first = 1e9, low = 0, above = POST_TOP - POST_GAP, all = [], highest = 1e9;
             var er = el.getBoundingClientRect(), sc = er.width > 0 ? el.offsetWidth / er.width : 1;
             for (var i = 0; i < el.children.length; i++) {
                 var k = el.children[i], bx;
@@ -5117,18 +5117,39 @@
                 else { var r = k.getBoundingClientRect(); bx = [(r.left - er.left) * sc, (r.top - er.top) * sc, r.width * sc, r.height * sc]; }   // (an svg has no offsets)
                 if (!(bx[2] >= 8 && bx[3] >= 8)) continue;
                 if (bx[2] >= 1500 && bx[3] >= 840) continue;                                  // (a layer over the whole slide)
+                all.push(k); highest = Math.min(highest, bx[1]);
+                if (!/px$/.test(k.style.top || '')) highest = -1;                              // (a part that cannot be moved: the slide stays where it is)
                 if (Math.min(left + W, bx[0] + bx[2]) - Math.max(left, bx[0]) < 20) continue; // beside it
-                if (bx[1] < top + cur - 12) continue;                                         // above it, or on it by design
+                if (bx[1] + bx[3] <= top + 12) { above = Math.max(above, bx[1] + bx[3]); continue; }   // above it
+                if (bx[1] < top + cur * 0.6) continue;                                        // on it by design (a part that starts in its lower end is under it: written for a shorter card)
                 below.push(k);
                 if (!/px$/.test(k.style.top || '')) fixed = true;
                 first = Math.min(first, bx[1]); low = Math.max(low, bx[1] + bx[3]);
             }
             var gap = below.length ? Math.max(0, first - (top + cur) - POST_GAP) : Math.max(0, POST_FLOOR - (top + cur));
             var room = below.length && !fixed ? Math.max(0, POST_FLOOR - low) : 0;
-            var grow = Math.floor(Math.min(want, gap + room));
+            // The room over it counts too (user, 2026-12-23, of a card that grew only downward: "this slide has the
+            // post and text group too low with too much space at the top"). When nothing on the slide stands higher
+            // than the card, the WHOLE slide moves up with it (the label beside it stays level with it); when
+            // something stands over it, only the card rises, as far as that part.
+            // (the whole slide moves up whenever every part of it can be moved, also with a label over the card: user,
+            // same day, of a card under its label: "it happened on this scene as well")
+            if (highest > top) highest = top;
+            var whole = highest >= 0, lo = whole ? POST_TOP : above + POST_GAP;
+            var upRoom = Math.max(0, (whole ? highest : top) - lo);
+            var grow = Math.floor(Math.min(want, gap + room + upRoom));
             if (!(grow >= 24)) continue;                     // (also when a number could not be worked out)
-            var shift = Math.max(0, grow - gap);
+            var down = Math.min(grow, gap + room), up = grow - down, shift = Math.max(0, down - gap);
+            // Not bottom-heavy: with room left over it, the card sits in the middle of its free stretch.
+            var hi = top + cur + down + (below.length ? 0 : Math.max(0, POST_FLOOR - (top + cur + down)));
+            var mid = lo + (whole ? top - highest : 0) + Math.max(0, (hi - (lo + (whole ? top - highest : 0)) - (cur + grow)) / 2);
+            up = Math.min(upRoom, Math.max(up, top - mid));
+            if (whole) shift = Math.max(0, grow - gap);      // (the parts under it rise with the slide: all of its new height pushes them)
             if (shift > 0) below.forEach(function (k) { k.style.top = Math.round(parseFloat(k.style.top) + shift) + 'px'; });
+            if (up > 0.5) {
+                if (whole) all.forEach(function (k) { k.style.top = Math.round(parseFloat(k.style.top) - up) + 'px'; });
+                card.style.top = Math.round(top - up) + 'px';
+            }
             card.style.aspectRatio = 'auto';
             card.style.height = (cur + grow) + 'px';
         }
