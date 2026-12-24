@@ -471,3 +471,14 @@ _tn = _ewc.topic_chart_note({"grok_bot_posts": 11, "cybercab_posts": 4}, _tsu, 9
 assert 'data-ph="more_posts">9</span>' in _tn and "total 24" in _tn and 'Grok Bot 11 (data-ph="grok_bot_posts")' in _tn
 assert "NO bar for other posts" in _ewc.topic_chart_note({"grok_bot_posts": 11}, _tsu, 0, 11)
 print("OK weekly: the topic chart gets a bar for the added posts; one post counts once; hidden posts are not counted")
+
+# 🎬 In a weekly episode the intro clip follows the opening's subscribe line (user, 2026-12-23).
+import explainer_video as _xvw
+class _WP:
+    def __init__(self, title, script=""): self.data, self._s = {"title": title}, script
+    def read(self, name): return self._s
+_wsl = [{"id": "s05", "spoken": "and give you the context behind it,"}, {"id": "s06", "spoken": "so subscribe to get the next one."}, {"id": "s07", "spoken": "From December thirteenth"}]
+assert _xvw.weekly_intro_after(_WP("Elon on AI This Week: Tesla Robotaxi vs Owning a Car"), _wsl) == "s06"
+assert _xvw.weekly_intro_after(_WP("How transformers work"), _wsl) == ""
+assert _xvw.weekly_intro_after(_WP("Elon on AI This Week: X"), _wsl[:1]) == ""
+print("OK weekly: the intro clip follows the opening's subscribe line")

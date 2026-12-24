@@ -5960,6 +5960,29 @@ def _is_hook_slide(slide: dict, hook_until: Optional[float] = None) -> bool:
     return bool(_HOOK_RE.search(label) or str(slide.get("role") or "") == "hook")
 
 
+_SUBSCRIBE_ASK_RE = re.compile(r"\bsubscribe\b", re.I)
+WEEKLY_INTRO_LOOK = 12      # scenes from the start in which the weekly opening's subscribe line is looked for
+
+
+def weekly_intro_after(project: "Project", slides: list) -> str:
+    """The scene the intro clip follows in an Elon weekly episode: the opening's subscribe line ("... so subscribe
+    to get the next one."), so the series line and the ask come first and the intro opens this week's telling
+    (user, 2026-12-23: "For these AI weekly videos move the intro clip right after s006 (the subscribe scene) moving
+    forward"). "" for any other video, or when the opening has no such line (the usual place is kept). A place the
+    user set with ▲ Earlier / ▼ Later wins over this."""
+    try:
+        from linedrive_azure.agents import elon_weekly
+        if not (elon_weekly.wants_weekly(project.data.get("title") or "") or elon_weekly.script_week(project.read("script.txt") or "")):
+            return ""
+    except Exception:  # noqa: BLE001 - the usual place
+        return ""
+    real = [m for m in slides or [] if not m.get("insert") and not m.get("new_slide") and m.get("kind") not in ("intro", "end", "video", "credibility")]
+    for m in real[:WEEKLY_INTRO_LOOK]:
+        if _SUBSCRIBE_ASK_RE.search(str(m.get("spoken") or "")):
+            return str(m.get("id") or "")
+    return ""
+
+
 def intro_anchor_index(slides: list, after: Optional[str] = None) -> int:
     """Index of the slide the channel-logo intro follows.
 
@@ -13020,7 +13043,7 @@ class Project:
                           inserts_of(self.data), spot_key, subscribe_out(self),
                           self.data.get("credibility") or {}, chan_books, glass_on(self.data), surface_key(self.data),
                           sorted(slide_surfaces_of(self.data).items()), hud_label_on(self.data),
-                          __import__("explainer_broll").cache_key(self.data), __import__("explainer_postshots").stamp(self), "no-chapter-labels-2", "sub-live-1", "product-logos-1", "post-tall-1", "added-said-1", "chalk-ico-2", "no-search-talk-1", "post-grow-1", "no-unsaid-close-1", "post-beside-2", "no-brown-1", "post-media-1", "read-card-1", "scene-box-1", "toon-sides-1", "toon-talk-1", "edit-board-1", "toon-insert-1", "tweet-inset-1", _fxsound.on(self.data)],
+                          __import__("explainer_broll").cache_key(self.data), __import__("explainer_postshots").stamp(self), "no-chapter-labels-2", "sub-live-1", "product-logos-1", "post-tall-1", "added-said-1", "chalk-ico-2", "no-search-talk-1", "weekly-intro-1", "post-grow-1", "no-unsaid-close-1", "post-beside-2", "no-brown-1", "post-media-1", "read-card-1", "scene-box-1", "toon-sides-1", "toon-talk-1", "edit-board-1", "toon-insert-1", "tweet-inset-1", _fxsound.on(self.data)],
                          sort_keys=True, default=str)
         with self.lock:
             if self._compiled and self._compiled[0] == key:
@@ -13057,7 +13080,7 @@ class Project:
         cred = credibility_payload(self, logos=logos, values=self.data.get("values") or {},
                                    logo_choices=self.data.get("logo_choices") or {})
         apply_bookends(out, intro=intro, end=end, at_end=at_end,
-                       after=(books.get("intro") or {}).get("after") or "", inserts=inserts,
+                       after=(books.get("intro") or {}).get("after") or weekly_intro_after(self, out.get("slides") or []), inserts=inserts,
                        words=timeline.words, credibility=cred)
         if out.get("insert_hosts") or out.get("insert_host_waits"):
             # A new slide's presenter clip (the subscribe slide's) shows even when the
