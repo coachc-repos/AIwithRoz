@@ -6567,6 +6567,7 @@ def apply_bookends(compiled: dict, *, intro: Optional[dict] = None, end: Optiona
                       "kind": "video", "id": str(v["id"]), "dur": float(v["dur"]),
                       "label": v.get("label") or "Video", "ikind": v.get("kind") or "video",
                       "section": v.get("section"), "spoken": ((v.get("talk") or {}).get("text") or "")[:1500],
+                      "talk_words": (v.get("talk") or {}).get("words") or [],
                       "host": v.get("host") if v.get("kind") == "slide" else None,
                       "host_wait": v.get("host_wait") if v.get("kind") == "slide" else None, "role": v.get("role") or ""})
     holds.sort(key=lambda h: (h["k"], {"credibility": -1, "intro": 0}.get(h["kind"], 1)))
@@ -6705,7 +6706,7 @@ def apply_bookends(compiled: dict, *, intro: Optional[dict] = None, end: Optiona
             warns = [w for w in (sec.get("warnings") or []) if not w.get("pacing")]
             syn.update(kind=sec.get("kind") or "slide", media=False, new_slide=True,
                        made=bool(sec.get("made")), spoken=h.get("spoken") or "",
-                       warnings=warns)
+                       talk_words=h.get("talk_words") or [], warnings=warns)
             spot = (h.get("host") or h.get("host_wait") or {}).get("layout") or ""
             if spot:
                 syn["insert_host"] = spot
@@ -7150,6 +7151,19 @@ def insert_set_talk(project: "Project", iid: str, src: Path, text: str, voice: s
         if old.get(key) and old[key] not in (wav_rel, m4a_rel):
             _unlink_rel(project, old[key])
     return rec
+
+
+def insert_set_talk_words(project: "Project", iid: str, words: list) -> None:
+    """Keep the measured times of a talk track's words ([{text, start, end}] in its sound file) with it."""
+    clean = [{"text": str(w["text"]).strip(), "start": round(float(w["start"]), 3), "end": round(float(w["end"]), 3)}
+             for w in words or [] if str(w.get("text") or "").strip()]
+
+    def edit(items):
+        rec = next((v for v in items if v["id"] == iid), None)
+        if rec is not None and isinstance(rec.get("talk"), dict):
+            rec["talk"]["words"] = clean
+    _inserts_mutate(project, edit)
+    project._compiled = None
 
 
 def _talk_ready(project: "Project", rec: dict) -> bool:
@@ -7901,14 +7915,23 @@ def voice_timeline(words: list, shift: float = 0.0) -> "Timeline":
     return Timeline(out, (out[-1]["end"] - shift) if out else 0.0)
 
 
-def talk_timeline(text: str, seconds: float) -> "Timeline":
-    """Word times for a talk track read from `text` (no forced alignment: the
-    words are spread over its length by their size, with a breath after each
-    sentence and comma). Close enough for a slide's parts to come in on them."""
+def talk_timeline(text: str, seconds: float, timed: Optional[list] = None) -> "Timeline":
+    """Word times for a talk track read from `text`. `timed`: the words' measured times in its sound file
+    ([{text, start, end}], ElevenLabs forced alignment, kept with the talk track): used when they cover the text
+    (user, 2026-12-23: "the audio of the script is not in beat with the quote text on the 3D scenes"). Without
+    them the words are spread over its length by their size, with a breath after each sentence and comma: close
+    enough for a slide's parts, not for a quote that lights word by word."""
     words = [w for w in re.split(r"\s+", str(text or "").strip()) if w]
     seconds = max(0.2, float(seconds or 0))
     if not words:
         return Timeline([], seconds)
+    try:
+        real = [{"text": str(w["text"]), "start": round(float(w["start"]), 3), "end": round(float(w["end"]), 3)}
+                for w in timed or [] if str(w.get("text") or "").strip()]
+    except (KeyError, TypeError, ValueError):
+        real = []
+    if real and abs(len(real) - len(words)) <= max(2, len(words) // 8) and real[-1]["end"] <= seconds + 1.0:
+        return Timeline(real, seconds)
     weights = [len(w) + 1 + (6 if re.search(r"[.!?]$", w) else 3 if re.search(r"[,;:]$", w) else 0) for w in words]
     a, b = min(0.1, seconds * 0.05), max(seconds - 0.12, seconds * 0.9)
     k, t, out = (b - a) / max(1, sum(weights)), a, []
@@ -8132,7 +8155,7 @@ def compile_insert_section(project: "Project", v: dict, *, plan: dict, logos: di
                           + (f' data-frame="{host["frame"]}"' if host.get("frame") else ""), 1)
     raw = raw[:m.start()] + tag + raw[m.end():]
     try:
-        clock_tl = voice_timeline(v["voice"]) if v.get("voice") else talk_timeline(text, secs)
+        clock_tl = voice_timeline(v["voice"]) if v.get("voice") else talk_timeline(text, secs, (v.get("talk") or {}).get("words"))
         comp_on = False if v.get("role") == _cred.CREDIBILITY_ROLE else comprehension_on(
             None, project.data.get("comprehension", True))
         out = compile_composition(raw, clock_tl, duration=secs, plan=plan, logos=logos,

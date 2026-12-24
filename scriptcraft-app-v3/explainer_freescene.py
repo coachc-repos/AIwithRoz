@@ -603,7 +603,7 @@ def scene_request(project, compiled: dict, sid: str) -> dict:
         lead = float(m.get("lead") or 0)
         secs = max(0.5, dur - lead - float(m.get("trail") or 0))
         spoken = str(m.get("spoken") or "")
-        words = [[w["text"], round(float(w["start"]) + lead, 3)] for w in xv.talk_timeline(spoken, secs).words]
+        words = [[w["text"], round(float(w["start"]) + lead, 3)] for w in xv.talk_timeline(spoken, secs, m.get("talk_words")).words]
     else:
         n0 = t0 - xv.narr_lag(compiled.get("clock"), t0)
         words = scene_words(xv.load_words(project), n0, n0 + dur)

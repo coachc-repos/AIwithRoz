@@ -393,3 +393,16 @@ assert 'download_name=(f"{want}{path.suffix}" if want else path.name)' in _wg
 print("ok: a clip downloads as an MP4 under its name")
 assert "(m.new_slide ? _xvPostTagCell(m, running) : '') + _xvInsertAddCell(m, running)" in _pg
 print("ok: an added scene's card has the post tag corner menu")
+
+# ⏱️ An added scene's quote lights on the voice: its words' measured times are used when the talk track has them
+# (user, 2026-12-23: "the audio of the script is not in beat with the quote text on the 3D scenes").
+_tw = [{"text": w, "start": 5.0 + i, "end": 5.4 + i} for i, w in enumerate("He wrote: \"Try it out now please, friends.\" Done.".split())]
+_tl = _xvq.talk_timeline('He wrote: "Try it out now please, friends." Done.', 20.0, _tw)
+assert [w["start"] for w in _tl.words][:3] == [5.0, 6.0, 7.0]
+assert _xvq.talk_timeline("one two three four five six seven eight nine ten", 9.0, _tw[:3]).words[0]["start"] < 1.0      # (too few: spread)
+_fr3 = _s3.flat_reads({"slides": [{"id": "vi_t", "new_slide": True, "spoken": 'Elon shared a post. He wrote: "Try it out now please, friends." Done.',
+                                   "talk_words": [{"text": w, "start": 5.0 + i, "end": 5.4 + i} for i, w in enumerate('Elon shared a post. He wrote: "Try it out now please, friends." Done.'.split())],
+                                   "t0": 100.0, "t1": 125.0}]})
+assert _fr3 and abs(_fr3[0]["reads"][0]["words"][0][1] - 111.0) < 0.01, _fr3      # "Try" is the 7th word: 100 + 5 + 6
+assert "_xv_talk_time(proj, iid, key)" in _wg and '_xv_talk_time(proj, rec["id"], cfg["key"])' in _wg and 'if action == "time_talks":' in _wg
+print("ok: an added scene's words are timed, and its quote lights on them")

@@ -1176,7 +1176,7 @@ def flat_reads(compiled: dict, skip=()) -> list:
             t0, t1 = float(sl["t0"]), float(sl["t1"])
             lead = float(sl.get("lead") or 0)
             secs = max(0.5, (t1 - t0) - lead - float(sl.get("trail") or 0))
-            vt = _xv().voice_timeline(_xv().talk_timeline(spoken, secs).words, t0 + lead)
+            vt = _xv().voice_timeline(_xv().talk_timeline(spoken, secs, sl.get("talk_words")).words, t0 + lead)
             reads = read_cards(spoken, vt, max(0.0, t0 - 0.6), t1 + 1.0, 0.0, t0, t1)
         except Exception:  # noqa: BLE001 - the slide plays without the card
             continue
@@ -2194,7 +2194,7 @@ def payload(project, compiled: dict, n: Optional[int] = None) -> list:
             # spread over its voice as the slide's own parts are (talk_timeline), from where its voice starts.
             lead = float(sl.get("lead") or 0)
             secs = max(0.5, (t1 - t0) - lead - float(sl.get("trail") or 0))
-            vt = _xv().voice_timeline(_xv().talk_timeline(str(sl.get("spoken") or ""), secs).words, t0 + lead)
+            vt = _xv().voice_timeline(_xv().talk_timeline(str(sl.get("spoken") or ""), secs, sl.get("talk_words")).words, t0 + lead)
 
         def when(at: str, fallback: float) -> float:
             at = (at or "").strip()

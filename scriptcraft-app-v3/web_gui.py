@@ -14662,9 +14662,30 @@ def _xv_make_talk_voice(proj, iid: str, text: str, cfg: dict, status, cancel, wh
     raw.write_bytes(audio)
     status(message="Levelling the talk track like the narration…", progress=0.8)
     try:
-        return _xv.insert_set_talk(proj, iid, raw, text, voice=cfg["voice_name"])
+        rec = _xv.insert_set_talk(proj, iid, raw, text, voice=cfg["voice_name"])
+        _xv_talk_time(proj, iid, key)
+        return rec
     finally:
         raw.unlink(missing_ok=True)
+
+
+def _xv_talk_time(proj, iid: str, key: str) -> bool:
+    """⏱️ The measured times of a talk track's words (one ElevenLabs forced alignment of its sound file), kept with
+    it: a quote that lights word by word, and a slide's parts, then come in on the voice (user, 2026-12-23: "the
+    audio of the script is not in beat with the quote text on the 3D scenes"). False when it could not be timed
+    (the words stay spread over the track's length)."""
+    rec = next((v for v in _xv.inserts_of(proj.data) if v.get("id") == iid), None)
+    talk = (rec or {}).get("talk") or {}
+    path = proj.dir / str(talk.get("file") or "")
+    if not key or not talk.get("file") or not path.is_file() or not str(talk.get("text") or "").strip():
+        return False
+    try:
+        words, _loss = _xv.align_words(path, str(talk["text"]), key, timeout=300)
+        _xv.insert_set_talk_words(proj, iid, words)
+        return True
+    except Exception as e:  # noqa: BLE001 - the scene plays with spread word times
+        _xv_log(f"⏱️ The words of {iid} were not timed ({_redact_secret(str(e), key)[:140]})", "warning")
+        return False
 
 
 def _xv_credibility_public(p) -> dict:
@@ -15897,6 +15918,26 @@ def explainer_late_posts(pid):
         if not _xv.start_job(p, "late-counts", counts_job, _xv_log):
             return jsonify({"success": False, "error": "Something is already running for this video."}), 409
         return jsonify({"success": True, "edits": plan_c["edits"], **_xv_state(p)})
+    if action == "time_talks":   # ⏱️ the scenes added before their words were timed: one alignment a scene (paid, small)
+        key_t = _eleven_key()
+        if not key_t:
+            return jsonify({"success": False, "needs_key": True, "error": "Add your ElevenLabs API key in 🔑 API Keys first."}), 400
+        todo_t = [v["id"] for v in _xv.inserts_of(p.data) if isinstance(v.get("talk"), dict) and v["talk"].get("file") and not v["talk"].get("words")]
+        if not todo_t:
+            return jsonify({"success": False, "error": "Every added scene's words are timed already."}), 400
+
+        def time_job(proj, cancel, status):
+            done = 0
+            for k, iid in enumerate(todo_t):
+                if cancel is not None and cancel.is_set():
+                    raise _xv.Cancelled()
+                status("talk", f"Timing the words of added scene {k + 1} of {len(todo_t)}…", 0.05 + 0.9 * k / len(todo_t))
+                done += 1 if _xv_talk_time(proj, iid, key_t) else 0
+            return {"message": f"⏱️ {done} of {len(todo_t)} added scene(s) now have their words timed: quotes light on the voice."}
+
+        if not _xv.start_job(p, "talk-times", time_job, _xv_log):
+            return jsonify({"success": False, "error": "Something is already running for this video."}), 409
+        return jsonify({"success": True, "scenes": len(todo_t), **_xv_state(p)})
     if action == "mix":          # 🎛 the scenes added before the mix knew them: dealt 3D or slide (no paid request)
         if _xv.job_running(p.id):
             return jsonify({"success": False, "error": "Something is already running for this video."}), 409
@@ -15990,6 +16031,7 @@ def explainer_late_posts(pid):
                     rec = _xv.insert_add(proj, prev, "", known=base, kind="slide", text=part)
                     _xv.insert_update(proj, rec["id"], text=part, sound="talk")
                     _xv.insert_set_talk(proj, rec["id"], f, part, voice=cfg["voice_name"])
+                    _xv_talk_time(proj, rec["id"], cfg["key"])
                     notes[rec["id"]] = _elon_weekly.part_note(j, parts)
                     made.append(rec["id"])
                     prev = rec["id"]
