@@ -17390,6 +17390,8 @@ Thank you for watching!`;
                 + '<div class="where">' + where + '</div>' + _xvSentLine(c, dis)
                 + '<div class="btns">' + seg + volBox
                 + '<button class="xv-btn small" data-yt-work title="Move the markers above to this clip and change it"' + dis + ' onclick="xvClipTrim(\'' + _xvEsc(c.video) + '\', \'' + _xvEsc(c.id) + '\')">✏️ Trim</button>'
+                + (url ? '<a class="xv-btn small" style="text-decoration:none;" title="Save this clip to your computer as an MP4 file (as it is cut, at its volume)" href="'
+                    + _xvEsc(url + '&download=1&name=' + encodeURIComponent((c.label || 'clip').replace(/^[^\w@]+/, '') || 'clip')) + '">⬇️ MP4</a>' : '')
                 + '<button class="xv-btn small del" title="Delete this clip (asks first)"' + dis + ' onclick="xvClipDelete(\'' + _xvEsc(c.id) + '\')">🗑️ Delete</button></div>'
                 + (c.error ? '<div style="color:#f87171; margin-top:4px;">' + _xvEsc(c.error) + '</div>' : '')
                 + '</div></div>';

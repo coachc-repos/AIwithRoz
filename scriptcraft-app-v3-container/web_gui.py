@@ -14348,8 +14348,10 @@ def explainer_file(pid):
     path = (p.dir / rel).resolve()
     if (p.dir / rel.split("/")[0]).resolve() not in path.parents or not path.is_file():
         return jsonify({"success": False, "error": "File not found."}), 404
+    # ⬇️ A download may carry the name the user gave the thing (a clip's label), with the file's own ending.
+    want = re.sub(r"[^\w .@()+-]+", " ", request.args.get("name") or "", flags=re.UNICODE).strip(" .")[:80]
     return send_file(path, conditional=True, as_attachment=request.args.get("download") == "1",
-                     download_name=path.name)
+                     download_name=(f"{want}{path.suffix}" if want else path.name))
 
 
 def _xv_youtube_download(p, url: str):

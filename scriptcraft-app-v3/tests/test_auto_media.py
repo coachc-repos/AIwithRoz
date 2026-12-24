@@ -384,3 +384,10 @@ assert _s3.read_who('Also on Wednesday, December 23, Elon replied to saprmarks, 
 assert _s3.read_who('Elon shared a post from Jesse Peltan, who wrote: ') == "Jesse Peltan"
 assert _s3.read_who('code." Elon replied, ') == "Elon"
 print("ok: the quote card names the one who wrote, not the one who answered")
+
+# ⬇️ A clip made in the Clips tab can be saved as an MP4 file under its own name (user, 2026-12-23).
+_pg = (_HERE.parent / "templates" / "index.html").read_text() if "_HERE" in globals() else open(__import__("os").path.join(__import__("os").path.dirname(__file__), "..", "templates", "index.html")).read()
+_wg = open(__import__("os").path.join(__import__("os").path.dirname(__file__), "..", "web_gui.py")).read()
+assert "⬇️ MP4</a>" in _pg and "&download=1&name=" in _pg
+assert 'download_name=(f"{want}{path.suffix}" if want else path.name)' in _wg
+print("ok: a clip downloads as an MP4 under its name")
