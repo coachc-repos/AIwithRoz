@@ -77,7 +77,7 @@ assert "function _xvBehindCell(m, running)" in tpl and "xvSayBehind(this.dataset
 assert "say_behind" in xv.UNDO_NAMES and "behind" in xv.UNDO_JOBS
 
 # ---- the quote cut-out comes up eased at both ends
-assert "u * u * u * (u * (u * 6 - 15) + 10)" in rt and "var CUT_RISE = 0.95" in rt
+assert "u * u * u * (u * (u * 6 - 15) + 10)" in rt and "var CUT_RISE = 0.5;" in rt
 
 # ---- the avatar's share (PR #38) limits what the app plans, never what the user placed or has footage for
 wins = [{"t0": 5.0, "t1": 15.0, "layout": "full"}, {"t0": 100.0, "t1": 140.0, "layout": "left"},

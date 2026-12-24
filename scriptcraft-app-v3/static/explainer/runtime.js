@@ -1612,7 +1612,7 @@
         }
         CUT_SLIDES.push({ s: s, im: im, h: h, words: words });
     });
-    var CUT_RISE = 0.95;            // seconds the speaker takes to come up
+    var CUT_RISE = 0.5;             // seconds the speaker takes to come up (user, 2026-12-23: "faster and snappier on the bounce"; was 0.95)
     function placeCutouts(t) {
         for (var i = 0; i < CUT_SLIDES.length; i++) {
             var q = CUT_SLIDES[i], s = q.s;
@@ -1628,7 +1628,7 @@
             // A slight bounce as it lands (user, 2026-12-23: "needs to slide up with a slight bounce and ease like the
             // other animations"). It cannot rise past its place (its cut lower edge would show), so the bounce is a
             // stretch from its foot: it lands a little tall, dips a little short, and settles. Two small swings.
-            var v = (t - s.t0 - 0.1 - CUT_RISE * 0.78) / 0.62, b = v > 0 && v < 1.6 ? 0.045 * Math.exp(-3.4 * v) * Math.sin(v * Math.PI * 2.2) : 0;
+            var v = (t - s.t0 - 0.1 - CUT_RISE * 0.8) / 0.3, b = v > 0 && v < 1.8 ? 0.07 * Math.exp(-3.0 * v) * Math.sin(v * Math.PI * 2.2) : 0;
             var dr = driftOf(s, t);
             q.im.style.transform = 'translateY(' + ((1 - e) * (q.h + 60)).toFixed(1) + 'px) rotate(' + ((1 - settle) * -3.2).toFixed(2) + 'deg) scale('
                 + (dr * (1 - b * 0.35)).toFixed(4) + ',' + (dr * (1 + b)).toFixed(4) + ')';
