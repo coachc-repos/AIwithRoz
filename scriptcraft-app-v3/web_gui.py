@@ -15910,6 +15910,9 @@ def _xv_late_public(p) -> dict:
 # 🧭 The order of the added posts (explainer_postorder; user, 2026-12-24: "we need to really improve how we are
 # ordering these posts in the videos. Some of the dates don't line up or some scene out of place. We need a way
 # for us to do a full review when any slides are added").
+POST_CHAPTER_BREATH = 0.6      # seconds of quiet after a chapter's last added post, before the next chapter's line
+
+
 def _xv_post_order_inputs(proj) -> dict:
     """What explainer_postorder needs to know of a weekly episode (no paid request)."""
     comp = proj.compile()
@@ -15998,6 +16001,19 @@ def _xv_post_order_fix(proj, cfg: Optional[dict], status, cancel, read: bool = T
                 v["post_head"] = True
         proj._compiled = None
         proj.save()
+    # A breath before the next chapter's line ("Cybercab got five posts"): the last spoken scene of a chapter's
+    # added posts holds a moment (measured 2026-12-24: 0.35 s between the two was too tight).
+    try:
+        plays = [m for m in proj.compile().get("slides") or [] if str(m.get("id")) not in set(kw["hidden"])]
+        pool = set(got["order"])
+        recs = {str(v["id"]): v for v in _xv.inserts_of(proj.data)}
+        for a_m, b_m in zip(plays, plays[1:]):
+            aid = str(a_m.get("id"))
+            if aid in pool and str(b_m.get("id")) not in recs and (recs.get(aid) or {}).get("kind") == "slide" \
+                    and got["after"].get(aid) != got["tail"] and _xv.insert_pause(recs[aid].get("pause_after")) < POST_CHAPTER_BREATH:
+                _xv.insert_update(proj, aid, pause=POST_CHAPTER_BREATH)
+    except Exception as e:  # noqa: BLE001 - the order is right; only the breath is missing
+        _xv_log(f"🧭 The breath before the next chapter was not set: {str(e)[:120]}", "warning")
     todo = {r["id"]: dict(r) for r in got["reads"]}
     for r in _xv_post_order_last_line(proj):
         if r["id"] in todo:                              # (both changes on one scene: one reading)
@@ -16097,7 +16113,7 @@ def explainer_late_posts(pid):
         if not kw_o["heads"]:
             return jsonify({"success": False, "error": "This video has no added posts."}), 400
         plan_o = _po_o.plan(**kw_o)
-        if not plan_o["moved"] and not plan_o["reads"] and not _xv_post_order_last_line(p):
+        if not data.get("force") and not plan_o["moved"] and not plan_o["reads"] and not _xv_post_order_last_line(p):
             return jsonify({"success": False, "error": "Nothing to change: the added posts are in their chapters, in day order."}), 400
         cfg_o, err_o = _xv_voice_cfg()
         if cfg_o is None and (plan_o["reads"] or data.get("read")):
