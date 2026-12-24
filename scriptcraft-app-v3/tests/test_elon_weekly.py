@@ -450,5 +450,24 @@ _ch = ('<section id="s11"><span data-ph="grok_bot_posts">5</span></section><sect
        '<span data-ph="cybercab_posts">3</span><span data-ph="fsd_posts">1</span></section>')
 assert _ewc.topic_chart(_ch) == ("s12", False)
 assert _ewc.topic_chart(_ch.replace('</section>', '<span data-ph="more_posts">9</span></section>')) == ("s12", True)
-assert 'data-ph="more_posts">17</span>' in _ewc.topic_chart_note(17, 32) and "total 32" in _ewc.topic_chart_note(17, 32)
+# The added posts are spread over the topics: the hook's lines, every chapter line and the chart say the new counts
+# (user, 2026-12-23: "scene s033 says there is 3 posts for cybercab but there are 4 ... ALWAYS UPDATE THE TOTAL POST,
+# their groups on the bar chart each week, and the scene that talk about the number of posts for the next group").
+_tsc = [("s08", "we cover thirty eight Elon Musk posts about AI."), ("s11", "Grok Bot got five."), ("s12", "Grok models and Cybercab, three each."),
+        ("s16", "Grok Bot got five of the AI posts. Grok Bot is Elon's AI assistant."), ("s33", "Cybercab got three posts, and one of them is the week's lead."),
+        ("s50", "Grok models got three posts. On Monday"), ("s64", "Full Self-Driving got one post. On Thursday")]
+_tk = ["cybercab_posts", "fsd_posts", "grok_bot_posts", "grok_models_posts"]
+assert _ewc.topic_keys({"ai_posts": 1, "posts_found": 1, "more_posts": 1, "fsd_posts": 1, "price": 1}) == ["fsd_posts"]
+_tsu = _ewc.topic_subjects(_tsc, _tk)
+assert _tsu == {"grok_bot_posts": ("s16", "Grok Bot"), "cybercab_posts": ("s33", "Cybercab"), "grok_models_posts": ("s50", "Grok models"), "fsd_posts": ("s64", "Full Self-Driving")}, _tsu
+_te = {e["id"]: e["text"] for e in _ewc.topic_edits(_tsc, _tsu, {"grok_bot_posts": 11, "cybercab_posts": 4, "grok_models_posts": 3, "fsd_posts": 2})}
+assert _te == {"s11": "Grok Bot got eleven.", "s12": "Grok models got three and Cybercab four.",
+               "s16": "Grok Bot got eleven of the AI posts. Grok Bot is Elon's AI assistant.",
+               "s33": "Cybercab got four posts, and one of them is the week's lead.", "s64": "Full Self-Driving got two posts. On Thursday"}, _te
+assert _ewc.topic_edits(_tsc, _tsu, {"grok_bot_posts": 5, "cybercab_posts": 3, "grok_models_posts": 3, "fsd_posts": 1}) == []
+assert _ewc.topic_edits(_tsc, _tsu, {"grok_bot_posts": 5, "cybercab_posts": 4, "grok_models_posts": 4, "fsd_posts": 1})[0]["text"] == "Grok models and Cybercab, four each."
+assert _ewc.topic_parse('ok {"vi_a": "cybercab_posts", "vi_b": "nope"}', ["vi_a", "vi_b", "vi_c"], _tk) == {"vi_a": "cybercab_posts", "vi_b": "other", "vi_c": "other"}
+_tn = _ewc.topic_chart_note({"grok_bot_posts": 11, "cybercab_posts": 4}, _tsu, 9, 24)
+assert 'data-ph="more_posts">9</span>' in _tn and "total 24" in _tn and 'Grok Bot 11 (data-ph="grok_bot_posts")' in _tn
+assert "NO bar for other posts" in _ewc.topic_chart_note({"grok_bot_posts": 11}, _tsu, 0, 11)
 print("OK weekly: the topic chart gets a bar for the added posts; one post counts once; hidden posts are not counted")

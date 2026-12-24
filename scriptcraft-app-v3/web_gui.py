@@ -15360,10 +15360,22 @@ def _xv_hook_counts_plan(proj, new_n: int = 0) -> dict:
             for d, _a, _b in _td.dates_in(v["talk"]["text"], wk[1].year, wk[0]):
                 if d > wk[1] and (last is None or d > last):
                     last = d
+    # 📊 The posts by topic: each topic's count = the count the script was written with + its added posts.
+    topics = _xv_topic_counts(proj, scenes, late)
+    counts = topics["counts"] if not topics["unsorted"] else {}
+
+    def edits_of(sc):
+        e1 = _elon_weekly.count_edits(sc, covered, last)
+        done = {e["id"]: e["text"] for e in e1}
+        e2 = _elon_weekly.topic_edits([(i, done.get(i, t)) for i, t in sc], topics["subjects"], counts) if counts else []
+        for e in e2:
+            done[e["id"]] = e["text"]
+        return [{"id": i, "text": done[i]} for i, _t in sc if i in done]
+
     # The words a scene really holds in the narration (a hook card's "spoken" can leave out a joining word):
     # the scenes that change are worked out again from those, so no word is lost.
     import explainer_reread as _rr
-    first = {e["id"] for e in _elon_weekly.count_edits(scenes, covered, last)}
+    first = {e["id"] for e in edits_of(scenes)}
     if first:
         comp = proj.compile()
         exact = []
@@ -15375,18 +15387,61 @@ def _xv_hook_counts_plan(proj, new_n: int = 0) -> dict:
                     pass
             exact.append((sid, text))
         scenes = exact
-    # 📊 The chart of posts by topic counts only the posts the script was written with: it gets one more bar for
-    # the posts added later, so its bars total the count the hook says.
-    chart, more = "", (covered - int(base)) if base is not None else 0
+    chart = None
     try:
-        chart = _elon_weekly.topic_chart(proj.compile().get("html") or "") if more > 0 else ""
+        chart = _elon_weekly.topic_chart(proj.compile().get("html") or "")
     except Exception:  # noqa: BLE001
-        chart = ""
-    have = str(((proj.data.get("values") or {}).get(_elon_weekly.MORE_KEY) or {}).get("value") or "")
-    return {"edits": _elon_weekly.count_edits(scenes, covered, last), "covered": covered, "base": base,
+        chart = None
+    other = max(0, len(late) - sum(1 for v in late if topics["of"].get(str(v["id"])) not in (None, _elon_weekly.TOPIC_OTHER))) if counts else len(late)
+    sig = ",".join(f"{k}={n}" for k, n in sorted(counts.items())) + f"|other={other}" if counts else ""
+    return {"edits": edits_of(scenes), "covered": covered, "base": base,
             "last_day": last.isoformat() if last else "", "why": "",
-            "more": more, "chart": chart[0] if chart else "", "chart_new": bool(chart and not chart[1]),
-            "more_stale": bool(chart and chart[1] and have != str(more))}
+            "topics": topics, "counts": counts, "other": other, "sig": sig,
+            "chart": chart[0] if chart else "",
+            "chart_stale": bool(chart and counts and (rec.get("chart_sig") != sig or (other > 0 and not chart[1])))}
+
+
+def _xv_topic_counts(proj, scenes: list, late: list) -> dict:
+    """{"subjects": {key: (chapter scene, name)}, "base": {key: n}, "of": {added scene: key or "other"},
+    "counts": {key: n}, "unsorted": [added scenes with no topic yet]} for a weekly episode."""
+    vals = proj.data.get("values") or {}
+    rec = proj.data.get("weekly_counts") if isinstance(proj.data.get("weekly_counts"), dict) else {}
+    keys = _elon_weekly.topic_keys(vals)
+    subjects = _elon_weekly.topic_subjects(scenes, keys)
+    keys = [k for k in keys if k in subjects]
+    base = dict(rec.get("topic_base") or {})
+    for k in keys:
+        if k not in base:
+            try:
+                base[k] = int(str((vals.get(k) or {}).get("value") or "0").strip())
+            except ValueError:
+                base[k] = 0
+    of = {str(i): str(k) for i, k in (rec.get("topics") or {}).items()}
+    counts = {k: int(base[k]) + sum(1 for v in late if of.get(str(v["id"])) == k) for k in keys}
+    counts = dict(sorted(counts.items(), key=lambda kv: -kv[1]))
+    return {"subjects": subjects, "keys": keys, "base": base, "of": of, "counts": counts,
+            "unsorted": [str(v["id"]) for v in late if str(v["id"]) not in of] if keys else []}
+
+
+def _xv_topics_sort(proj, late_all: list, status) -> int:
+    """🗂️ Every added post gets one of the script's topics (one short Claude request for the posts that have none).
+    Kept with the video, so a post is sorted once. Returns how many were sorted."""
+    slides = [m for m in proj.compile().get("slides") or [] if not m.get("insert") and not m.get("new_slide")]
+    scenes = [(str(m["id"]), str(m.get("spoken") or "")) for m in slides]
+    got = _xv_topic_counts(proj, scenes, late_all)
+    todo = [v for v in late_all if str(v["id"]) in set(got["unsorted"])]
+    rec = dict(proj.data.get("weekly_counts") or {}) if isinstance(proj.data.get("weekly_counts"), dict) else {}
+    if got["keys"] and "topic_base" not in rec:
+        rec["topic_base"] = got["base"]
+    if todo:
+        status("counts", f"Sorting {len(todo)} added post(s) into the episode's topics…", 0.86)
+        system, user = _elon_weekly.topic_ask(got["subjects"], got["keys"], [(str(v["id"]), v["talk"]["text"]) for v in todo])
+        reply = _anthropic_complete(system, user, max_tokens=1500, use_web_search=False, timeout=120)
+        rec["topics"] = {**got["of"], **_elon_weekly.topic_parse(reply, [str(v["id"]) for v in todo], got["keys"])}
+    with proj.lock:
+        proj.data["weekly_counts"] = {**(proj.data.get("weekly_counts") or {}), **rec}
+    proj.save()
+    return len(todo)
 
 
 def _xv_hook_counts_update(proj, client, cancel, status, new_n: int = 0) -> dict:
@@ -15394,9 +15449,17 @@ def _xv_hook_counts_update(proj, client, cancel, status, new_n: int = 0) -> dict
     reflects that as well"): ElevenLabs reads the changed hook sentences again and Claude makes their scenes
     again. {"changed": [ids], "covered", "why"}. Paid; run inside a job the user started."""
     import explainer_reread as _rr
+    try:        # 🗂️ first: the added posts that have no topic yet (all of them, hidden too: sorted once)
+        late_all = [v for v in _xv.inserts_of(proj.data) if v.get("kind") == "slide" and v.get("role") != _xv.SUBSCRIBE_ROLE
+                    and ((v.get("talk") or {}).get("text") or "").strip() and not _elon_weekly.is_recap(v["talk"]["text"])]
+        late_all = _elon_weekly.late_post_scenes(proj.read("script.txt") or "", late_all, ())
+        _xv_topics_sort(proj, late_all, status)
+    except Exception as err:  # noqa: BLE001 - the total is still set right
+        _xv_log(f"🗂️ The added posts were not sorted into topics: {str(err)[:160]}", "warning")
     got = _xv_hook_counts_plan(proj, new_n)
-    chart_done = _xv_topic_chart_update(proj, client, cancel, status, got)
+    _xv_topic_values(proj, got)
     if not got["edits"]:
+        chart_done = _xv_topic_chart_update(proj, client, cancel, status, got)
         return {"changed": chart_done, "covered": got.get("covered"), "why": got.get("why") or "the count up front is already right"}
     key = _eleven_key()
     if not key:
@@ -15411,9 +15474,9 @@ def _xv_hook_counts_update(proj, client, cancel, status, new_n: int = 0) -> dict
         return {"changed": [], "why": str(e)}
     if got.get("base") is not None:
         with proj.lock:
-            proj.data["weekly_counts"] = {"base": int(got["base"])}
+            proj.data["weekly_counts"] = {**(proj.data.get("weekly_counts") or {}), "base": int(got["base"])}
         proj.save()
-    changed = []
+    changed, chart_in_loop = [], False
     for k, e in enumerate(got["edits"]):
         if cancel is not None and cancel.is_set():
             raise _xv.Cancelled()
@@ -15427,6 +15490,9 @@ def _xv_hook_counts_update(proj, client, cancel, status, new_n: int = 0) -> dict
         changed.append(e["id"])
         try:        # its picture shows the new words
             notes = (res.get("rebuild") or {}).get("feedback") or ""
+            if client is not None and notes and e["id"] == got.get("chart") and got.get("chart_stale"):      # the chart: its bars too, in the same request
+                notes += "\n\n" + _elon_weekly.topic_chart_note(got["counts"], got["topics"]["subjects"], got["other"], got["covered"])
+                chart_in_loop = True
             if client is not None and notes:
                 _xv.revise(proj, client, cancel, status, _xv_log, feedback=notes, slide_ids=[e["id"]], warnings={}, stills={}, agents=False)
                 _rr.rebuilt(proj, [e["id"]])
@@ -15435,33 +15501,54 @@ def _xv_hook_counts_update(proj, client, cancel, status, new_n: int = 0) -> dict
     if changed:
         _xv_log(f"🔢 The count up front now says {got['covered']} AI posts" + (f", up to {got['last_day']}" if got.get("last_day") else "")
                 + f" ({', '.join(changed)} read again)")
+    if chart_in_loop and got.get("chart") in changed:
+        _xv_chart_sig(proj, got)
+        chart_done = []
+    else:
+        chart_done = [x for x in _xv_topic_chart_update(proj, client, cancel, status, got) if x not in changed]
     return {"changed": changed + chart_done, "covered": got["covered"], "why": ""}
 
 
-def _xv_topic_chart_update(proj, client, cancel, status, got: dict) -> list:
-    """📊 The topic chart's bar for the posts added later: its number is set (no paid request), and the first time
-    Claude draws the bar into the chart scene (one paid request). Returns the scenes made again."""
-    if not got.get("chart") or not got.get("more"):
-        return []
+def _xv_chart_sig(proj, got: dict) -> None:
+    with proj.lock:
+        proj.data["weekly_counts"] = {**(proj.data.get("weekly_counts") or {}), "chart_sig": got.get("sig") or ""}
+    proj.save()
+
+
+def _xv_topic_values(proj, got: dict) -> None:
+    """The numbers the slides show (data-ph): each topic's count, the posts on other topics, the total. No paid request."""
+    if not got.get("counts"):
+        return
     with proj.lock:
         vals = dict(proj.data.get("values") or {})
-        vals[_elon_weekly.MORE_KEY] = {"status": "confirmed", "value": str(int(got["more"]))}
+        for k, n in got["counts"].items():
+            vals[k] = {**(vals.get(k) or {}), "status": "confirmed", "value": str(int(n))}
+        vals[_elon_weekly.MORE_KEY] = {"status": "confirmed", "value": str(int(got.get("other") or 0))}
+        if "ai_posts" in vals and got.get("covered"):
+            vals["ai_posts"] = {**vals["ai_posts"], "value": str(int(got["covered"]))}
         proj.data["values"] = vals
         proj._compiled = None
     proj.save()
-    if not got.get("chart_new"):
+
+
+def _xv_topic_chart_update(proj, client, cancel, status, got: dict) -> list:
+    """📊 The chart of posts by topic, drawn again when its counts changed (one paid request): every bar in
+    proportion, and one bar for the posts on other topics. Returns the scenes made again."""
+    if not got.get("chart") or not got.get("chart_stale"):
         return []
     if client is None:
-        _xv_log("📊 The topic chart has no bar for the added posts yet: Claude draws it (add your Anthropic API key).", "warning")
+        _xv_log("📊 The topic chart's bars are not drawn again yet: Claude draws them (add your Anthropic API key).", "warning")
         return []
-    status("counts", "The chart of posts by topic: Claude adds the bar for the added posts…", 0.92)
+    status("counts", "The chart of posts by topic: Claude draws the bars again…", 0.94)
     try:
-        _xv.revise(proj, client, cancel, status, _xv_log, feedback=_elon_weekly.topic_chart_note(int(got["more"]), int(got["covered"])),
+        _xv.revise(proj, client, cancel, status, _xv_log,
+                   feedback=_elon_weekly.topic_chart_note(got["counts"], got["topics"]["subjects"], got["other"], got["covered"]),
                    slide_ids=[got["chart"]], warnings={}, stills={}, agents=False)
     except Exception as err:  # noqa: BLE001
-        _xv_log(f"📊 The topic chart ({got['chart']}) was not made again: {str(err)[:160]}", "warning")
+        _xv_log(f"📊 The topic chart ({got['chart']}) was not drawn again: {str(err)[:160]}", "warning")
         return []
-    _xv_log(f"📊 The topic chart ({got['chart']}) has a bar for the {got['more']} added posts: its bars total {got['covered']}")
+    _xv_chart_sig(proj, got)
+    _xv_log(f"📊 The topic chart ({got['chart']}) shows the new counts: its bars total {got['covered']}")
     return [got["chart"]]
 
 
@@ -15796,7 +15883,7 @@ def explainer_late_posts(pid):
     if action == "counts":          # 🔢 only the count up front (for posts added before this was automatic)
         client = _get_anthropic_client(timeout=900.0)
         plan_c = _xv_hook_counts_plan(p)
-        if not plan_c["edits"] and not plan_c.get("chart_new") and not plan_c.get("more_stale"):
+        if not plan_c["edits"] and not plan_c.get("chart_stale") and not (plan_c.get("topics") or {}).get("unsorted"):
             return jsonify({"success": False, "error": "Nothing to change: " + (plan_c.get("why") or "the count up front is already right") + "."}), 400
 
         def counts_job(proj, cancel, status):

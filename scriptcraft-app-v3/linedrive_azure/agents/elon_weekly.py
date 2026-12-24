@@ -1125,15 +1125,121 @@ def topic_chart(html: str) -> Optional[tuple]:
     return (best[0], best[1]) if best else None
 
 
-def topic_chart_note(more: int, covered: int) -> str:
-    return (f"This chart of posts by topic counts only the first posts. {more} more posts were added to the episode, so its "
-            f"bars must total {covered}. Add ONE more bar at the right end, after the last topic, for the added posts: label "
-            f"\"More posts this week\", its number written exactly as <span data-ph=\"{MORE_KEY}\">{more}</span> (the app "
-            f"keeps that number right), in an accent colour of the deck that no other bar uses. Give every bar a height in "
-            f"proportion to its number on ONE scale (the tallest bar about 500px), so make room: narrow the bars and their "
-            f"gaps as needed so all of them and their labels fit inside the slide without overlap. The new bar comes in last, "
-            f"on the scene's last spoken words. Change nothing else: keep every other number's data-ph span, the labels, the "
-            f"logos, the title and the cues as they are.")
+# ---------------------------------------------------------------------------
+# 📊 The posts by topic, after posts are added (user, 2026-12-23: "spread the categories and update the scene that
+# mean the numbers e.g. scene s033 says there is 3 posts for cybercab but there are 4. YOU NEED TO ALWAYS UPDATE THE
+# TOTAL POST, their groups on the bar chart each week, and the scene that talk about the number of posts for the next
+# group about to be shown"). Every added post is given one of the script's topics (or none: "other"); a topic's
+# count is the count the script was written with plus its added posts; the hook's lines and every chapter line say
+# the new counts, and the chart's bars show them.
+_NUM_WORDS = (r"(?:(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[ -](?:one|two|three|four|five|six|seven|eight|nine))?"
+              r"|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|\d{1,3})")
+_NUM_WORD_RE = re.compile(r"\b" + _NUM_WORDS + r"\b", re.I)
+_TOPIC_LINE_RE = re.compile(r"^\s*((?:[A-Z][\w'’.-]*)(?: [\w'’.-]+){0,4}?) got (" + _NUM_WORDS + r")((?: of the [\w -]+?)? (?:AI )?)(posts?)\b", re.I)
+TOPIC_OTHER = "other"
+
+
+def topic_keys(values: dict) -> list:
+    """The values that are a topic's count of posts ("grok_bot_posts"), in the order they are kept."""
+    return [k for k in (values or {}) if str(k).endswith("_posts") and k not in ("ai_posts", "posts_found", MORE_KEY)]
+
+
+def _topic_words(text: str) -> list:
+    return [w for w in re.findall(r"[a-z0-9]+", str(text or "").lower()) if w not in ("the", "of", "posts", "post")]
+
+
+def topic_subjects(scenes: list, keys: list) -> dict:
+    """{key: (the scene of its chapter line, the name the script calls the topic)} from the chapter lines ("Cybercab
+    got three posts" -> cybercab_posts). A key with no chapter line is left out."""
+    out = {}
+    for sid, text in scenes or []:
+        m = _TOPIC_LINE_RE.match(" ".join(str(text or "").split()))
+        if not m or words_num(m.group(2)) is None:
+            continue
+        subj = m.group(1).strip()
+        sw = _topic_words(subj)
+        for k in keys or []:
+            kw = _topic_words(str(k)[:-len("_posts")].replace("_", " "))
+            initials = "".join(w[0] for w in re.findall(r"[a-z0-9]+", subj.lower().replace("-", " ")))
+            if k not in out and kw and (all(w in sw for w in kw) or "".join(kw) == initials):
+                out[k] = (str(sid), subj)
+                break
+    return out
+
+
+def topic_ask(subjects: dict, keys: list, posts: list) -> tuple:
+    """(system, user) for one short request: which topic each added post belongs to. `posts`: [(id, its passage)]."""
+    names = "\n".join(f"- {k}: {(subjects.get(k) or ('', str(k)[:-6].replace('_', ' ')))[1]}" for k in keys)
+    system = ("You sort posts into the topics of a weekly video. Reply with ONLY a JSON object {\"<post id>\": \"<topic key>\"}, "
+              f"one entry for every post. Use a topic's key only when the post is clearly about that topic; otherwise use \"{TOPIC_OTHER}\".")
+    user = f"The topics (key: name):\n{names}\n\nThe posts:\n" + "\n".join(f"[{pid}] {' '.join(str(t).split())[:420]}" for pid, t in posts)
+    return system, user
+
+
+def topic_parse(reply: str, ids: list, keys: list) -> dict:
+    """{post id: topic key or "other"} from Claude's reply; a post the reply leaves out or gives an unknown key is "other"."""
+    m = re.search(r"\{.*\}", str(reply or ""), re.S)
+    try:
+        got = json.loads(m.group(0)) if m else {}
+    except (ValueError, TypeError):
+        got = {}
+    got = got if isinstance(got, dict) else {}
+    return {str(i): (str(got.get(str(i))) if str(got.get(str(i))) in set(keys or []) else TOPIC_OTHER) for i in ids or []}
+
+
+def topic_edits(scenes: list, subjects: dict, counts: dict) -> list:
+    """[{"id", "text"}]: the scenes whose words change so each topic's count is right. A chapter line ("Cybercab got
+    three posts") gets its topic's count; a line of the hook that names topics with counts and no "posts" ("Grok Bot
+    got five." / "Grok models and Cybercab, three each.") is said again with the counts of the topics it names."""
+    out = []
+    by_scene = {sid: k for k, (sid, _s) in (subjects or {}).items()}
+    first_chapter = min((i for i, (sid, _t) in enumerate(scenes or []) if sid in by_scene), default=len(scenes or []))
+    for i, (sid, text) in enumerate(scenes or []):
+        old = " ".join(str(text or "").split())
+        new = old
+        if sid in by_scene and by_scene[sid] in (counts or {}):
+            n = int(counts[by_scene[sid]])
+
+            def put(m, n=n):
+                word = num_words(n)
+                word = word.capitalize() if m.group(2)[:1].isupper() else word
+                noun = m.group(4) if m.group(3).strip() else ("post" if n == 1 else "posts")
+                return f"{m.group(1)} got {word}{m.group(3)}{noun}"
+            new = _TOPIC_LINE_RE.sub(put, old, count=1)
+        elif i < first_chapter and len(old) <= 90 and not re.search(r"\bposts?\b", old, re.I) and _NUM_WORD_RE.search(old):
+            named = sorted(((old.lower().find(subj.lower()), k, subj) for k, (_sid, subj) in (subjects or {}).items()
+                            if subj.lower() in old.lower() and k in (counts or {})), key=lambda x: x[0])
+            # (a longer name that holds a shorter one, "Grok Bot" in "Grok Bot models": the longer wins its place)
+            named = [x for x in named if not any(y is not x and x[0] >= y[0] and x[0] + len(x[2]) <= y[0] + len(y[2]) and len(y[2]) > len(x[2]) for y in named)]
+            if named:
+                ns = [int(counts[k]) for _p, k, _s in named]
+                names = [s_ for _p, _k, s_ in named]
+                if len(named) == 1:
+                    new = f"{names[0]} got {num_words(ns[0])}."
+                elif len(set(ns)) == 1:
+                    new = f"{', '.join(names[:-1])} and {names[-1]}, {num_words(ns[0])} each."
+                else:
+                    parts = [f"{names[0]} got {num_words(ns[0])}"] + [f"{nm} {num_words(n_)}" for nm, n_ in zip(names[1:], ns[1:])]
+                    new = (", ".join(parts[:-1]) + " and " + parts[-1] + ".") if len(parts) > 1 else parts[0] + "."
+        if new != old:
+            out.append({"id": sid, "text": new})
+    return out
+
+
+def topic_chart_note(counts: dict, subjects: dict, other: int, covered: int) -> str:
+    """What Claude is told when it draws the chart of posts by topic again."""
+    rows = ", ".join(f"{(subjects.get(k) or ('', str(k)[:-6].replace('_', ' ')))[1]} {n} (data-ph=\"{k}\")" for k, n in counts.items())
+    last = (f"After the last topic there is ONE bar for the posts on other topics: label \"Other topics\", its number written exactly as "
+            f"<span data-ph=\"{MORE_KEY}\">{other}</span>, in a muted colour. " if other > 0 else
+            f"There is NO bar for other posts: take out any bar whose number is data-ph=\"{MORE_KEY}\". ")
+    return (f"The counts of posts by topic changed, because posts were added to the episode. The bars must total {covered}. "
+            f"The counts now: {rows}. {last}"
+            f"Draw EVERY bar's height in proportion to its number on ONE scale (the tallest bar about 480px, a bar of 1 still clearly "
+            f"visible), with its number above the bar and clear of it, and its label under the base line. Order the bars from the "
+            f"largest count to the smallest, with the other-topics bar last. Use the slide's width: all bars and labels fit inside "
+            f"the slide with even gaps and nothing overlaps; the chart sits in the middle of the slide's height, not in its top half. "
+            f"Every number stays a <span data-ph=\"...\"> with the keys given here (the app keeps the numbers right). Keep the "
+            f"title, the logos over their bars and the cues: a bar comes in when its topic is named, the rest on the last words.")
 
 
 def base_ai_count(scenes: list) -> Optional[int]:
