@@ -457,6 +457,15 @@
             }
         }
     })();
+    // A 2D scene's own sky and ground are full-width plates: on a textured surface they are clear, so the board runs
+    // to every edge (design.css rect.surf-clear).
+    (function () {
+        var plates = document.querySelectorAll('.scene svg.fill > rect');
+        for (var i = 0; i < plates.length; i++) {
+            var r = plates[i], w = parseFloat(r.getAttribute('width') || 0), h = parseFloat(r.getAttribute('height') || 0);
+            if (w >= 1800 && h >= 120) r.classList.add('surf-clear');
+        }
+    })();
     var chalkOn = NAME === 'chalk';
     if (!chalkOn) { for (var _c in OVERRIDES) if (OVERRIDES[_c] === 'chalk') { chalkOn = true; break; } }
     if (NAME === 'chalk' || chalkOn) {

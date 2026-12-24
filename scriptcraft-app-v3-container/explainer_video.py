@@ -12997,7 +12997,7 @@ class Project:
                           inserts_of(self.data), spot_key, subscribe_out(self),
                           self.data.get("credibility") or {}, chan_books, glass_on(self.data), surface_key(self.data),
                           sorted(slide_surfaces_of(self.data).items()), hud_label_on(self.data),
-                          __import__("explainer_broll").cache_key(self.data), __import__("explainer_postshots").stamp(self), "no-chapter-labels-2", "sub-live-1", "product-logos-1", "post-tall-1", "added-said-1", "chalk-ico-1", "no-search-talk-1", "post-beside-2", "no-brown-1", "post-media-1", "read-card-1", "scene-box-1", "toon-sides-1", "toon-talk-1", "edit-board-1", "toon-insert-1", "tweet-inset-1", _fxsound.on(self.data)],
+                          __import__("explainer_broll").cache_key(self.data), __import__("explainer_postshots").stamp(self), "no-chapter-labels-2", "sub-live-1", "product-logos-1", "post-tall-1", "added-said-1", "chalk-ico-2", "no-search-talk-1", "post-beside-2", "no-brown-1", "post-media-1", "read-card-1", "scene-box-1", "toon-sides-1", "toon-talk-1", "edit-board-1", "toon-insert-1", "tweet-inset-1", _fxsound.on(self.data)],
                          sort_keys=True, default=str)
         with self.lock:
             if self._compiled and self._compiled[0] == key:
@@ -13136,18 +13136,26 @@ class Project:
 
                 def _chalk_section(m):
                     head, sid, body, tail = m.group(1), m.group(2), m.group(3), m.group(4)
+                    # (a flat 2D scene too: user, 2026-12-23, of a 2D scene with glass icons on the slate: "the
+                    # graphics are not hand drawn?? is that a slide thing only ???". A cartoon scene has its own look.)
                     if slide_surface_name(self.data, sid) not in CHALK_ICON_SURFACES or "data-ico=" not in body \
-                            or 'class="scene' in head or "kind-scene" in head:
+                            or "style-cartoon" in head or 'data-style="cartoon"' in head:
                         return m.group(0)
 
                     def one(k):
                         tag = k.group(0)
                         name = re.search(r'\bdata-ico="([^"]*)"', tag)
-                        if not name or name.group(1) not in _ico_c.ICONS or " sc-ico" not in tag and '"sc-ico' not in tag:
+                        if not name or name.group(1) not in _ico_c.ICONS:
+                            return tag
+                        if tag.startswith("<image"):        # (a thing in a 2D scene: an svg image)
+                            tag = re.sub(r'\b((?:xlink:)?href)="data:image/svg\+xml;base64,[^"]*"',
+                                         lambda h: h.group(1) + '="' + _ico_c.uri(name.group(1), chalk=True) + '"', tag)
+                            return tag if "chalk-ico" in tag else re.sub(r"^<image\b", '<image data-chalk="1"', tag, count=1)
+                        if " sc-ico" not in tag and '"sc-ico' not in tag:
                             return tag
                         tag = re.sub(r'\bsrc="data:image/svg\+xml;base64,[^"]*"', 'src="' + _ico_c.uri(name.group(1), chalk=True) + '"', tag, count=1)
                         return re.sub(r'\bclass="([^"]*)"', lambda c: 'class="' + c.group(1) + ' chalk-ico"', tag, count=1)
-                    return head + re.sub(r"<img\b[^>]*\bdata-ico=[^>]*>", one, body) + tail
+                    return head + re.sub(r"<(?:img|image)\b[^>]*\bdata-ico=[^>]*>", one, body) + tail
                 out["html"] = re.sub(r'(<section\b[^>]*\bid="([^"]+)"[^>]*>)(.*?)(</section>)', _chalk_section, out["html"], flags=re.S)
             except Exception as _e:  # noqa: BLE001 - the glass icons stay
                 print(f"Chalk icons left out: {_e}", file=sys.stderr)

@@ -482,6 +482,11 @@ html.board-light .style-board.on-photo > svg.chalk-ink path, html.board-light .s
    ========================================================================== */
 html.surf .scene { background: var(--surf-img) center / 1920px 1080px no-repeat; }
 html.surf .scene > svg.fill > rect[width="1920"][height="1080"]:first-child { fill: transparent; }
+/* The board runs to every edge of a 2D scene (user, 2026-12-23: "why does this 2D scene not have the background cover
+   the whole background with the texture"): a scene's own sky and ground (the full-width plates it draws, surface.js
+   marks them) are clear on a textured surface, and a chalk icon keeps its white (no grey wash over it). */
+html.surf .scene svg.fill rect.surf-clear { fill: transparent !important; }
+html.surf .scene [data-ico][data-chalk] { filter: none !important; }
 html.surf section.slide.style-board::before { background: var(--surf-img) center / 1920px 1080px no-repeat; }
 html.surf .kind-scene.style-cartoon .scene { background: var(--surf-img) center / 1920px 1080px no-repeat; }
 /* the grit lies over the pictures and the type too */
