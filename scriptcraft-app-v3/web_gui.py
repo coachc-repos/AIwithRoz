@@ -22574,6 +22574,8 @@ def youtube_auth_status():
             "client_secret_path": str(yp.CLIENT_SECRET_PATH),
             "token_path": str(yp.TOKEN_PATH),
             "default_video_dir": str(yp.DEFAULT_VIDEO_DIR),
+            "channel": yp.signed_in_channel(),          # (which channel the saved sign-in is: the dialog says it)
+            "want_channel": yp.expected_channel().get("name") or "",
         })
     except Exception as e:
         logger.error(f"❌ youtube_auth_status error: {e}")
@@ -23121,6 +23123,20 @@ def youtube_publish():
         return jsonify({"success": False, "error": str(e)}), 500
 
 
+@app.route("/api/youtube/sign-in-again", methods=["POST"])
+def youtube_sign_in_again():
+    """Set the saved YouTube sign-in aside (kept as youtube_token.previous.json): the next YouTube action opens
+    Google's account chooser, to pick this app's channel."""
+    try:
+        import youtube_publisher as yp
+        moved = yp.forget_sign_in()
+        logger.info("🔑 YouTube sign-in set aside: the next YouTube action signs in again" if moved
+                    else "🔑 No saved YouTube sign-in to set aside")
+        return jsonify({"success": True, "moved": moved, "want": yp.expected_channel().get("name") or ""})
+    except Exception as e:
+        return jsonify({"success": False, "error": str(e)}), 500
+
+
 @app.route("/api/youtube/playlists", methods=["GET"])
 def youtube_list_playlists():
     """Return all playlists owned by the authorized channel so the UI
@@ -23136,6 +23152,14 @@ def youtube_list_playlists():
             }), 400
         playlists = yp.list_my_playlists()
         return jsonify({"success": True, "playlists": playlists})
+    except PermissionError as e:
+        import youtube_publisher as yp
+        if isinstance(e, yp.WrongChannel):     # (the sign-in is another channel's: nothing of it is listed)
+            logger.warning(f"⚠️ {e}")
+            return jsonify({"success": False, "wrong_channel": True, "channel": e.title, "handle": e.handle,
+                            "want": e.want, "error": str(e)}), 409
+        logger.error(f"❌ youtube_list_playlists error: {e}")
+        return jsonify({"success": False, "error": str(e)}), 500
     except Exception as e:
         logger.error(f"❌ youtube_list_playlists error: {e}")
         return jsonify({"success": False, "error": str(e)}), 500

@@ -25469,8 +25469,21 @@ Thank you for watching!`;
           } else if (!auth.is_authorized) {
             banner.style.display = 'block';
             banner.innerHTML =
-              'ℹ️ First publish will open a browser window to authorize christian.thilmany@gmail.com. ' +
+              'ℹ️ The first YouTube action opens a browser window to sign in: pick the <strong>'
+              + (auth.want_channel || 'AI with Roz') + '</strong> channel in Google\'s account chooser. ' +
               'After authorization the token is cached at <code>' + auth.token_path + '</code>.';
+          } else if (auth.channel && !auth.channel.ok) {
+            // (user, 2026-12-24: the playlists were the family channel's: the sign-in was another channel's)
+            banner.style.display = 'block';
+            banner.innerHTML = '⛔ The YouTube sign-in is for <strong>' + _ytEsc(auth.channel.title || '(no channel)') + '</strong>'
+              + (auth.channel.handle ? ' (' + _ytEsc(auth.channel.handle) + ')' : '') + ', not <strong>' + _ytEsc(auth.channel.want) + '</strong>. '
+              + 'Nothing will be listed or uploaded until you sign in as ' + _ytEsc(auth.channel.want) + '. '
+              + '<button type="button" onclick="ytSignInAgain()" style="margin-left:6px; padding:4px 10px; background:#dc2626; color:#fff; border:none; border-radius:4px; cursor:pointer; font-weight:600;">Sign in as ' + _ytEsc(auth.channel.want) + '</button>';
+          } else if (auth.channel && auth.channel.ok) {
+            banner.style.display = 'block';
+            banner.innerHTML = '✅ Signed in to YouTube as <strong>' + _ytEsc(auth.channel.title) + '</strong>'
+              + (auth.channel.handle ? ' (' + _ytEsc(auth.channel.handle) + ')' : '') + '. '
+              + '<button type="button" onclick="ytSignInAgain()" title="Sign in again and pick another account or channel" style="margin-left:6px; padding:3px 9px; background:#334155; color:#e2e8f0; border:none; border-radius:4px; cursor:pointer; font-size:0.9em;">Switch account</button>';
           } else {
             banner.style.display = 'none';
           }
@@ -25905,6 +25918,24 @@ Thank you for watching!`;
         wrap.innerHTML = html;
       }
 
+      function _ytEsc(t) { return String(t == null ? '' : t).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c])); }
+      // 🔑 Set the saved YouTube sign-in aside; the next YouTube action (here: the playlists) opens Google's account
+      // chooser to pick the channel (user, 2026-12-24: the playlists were the family channel's).
+      async function ytSignInAgain() {
+        const status = document.getElementById('ytPlaylistStatus');
+        const banner = document.getElementById('ytAuthBanner');
+        try {
+          const j = await fetch('/api/youtube/sign-in-again', { method: 'POST' }).then(r => r.json());
+          if (!j.success) throw new Error(j.error || 'failed');
+          const msg = 'A Google window opens: pick <strong>' + _ytEsc(j.want || 'AI with Roz') + '</strong> in the account chooser (and in the channel list, if Google shows one).';
+          if (banner) { banner.style.display = 'block'; banner.innerHTML = '🔑 ' + msg; }
+          if (status) status.innerHTML = msg;
+          await loadYouTubePlaylists();
+        } catch (e) {
+          if (status) status.textContent = 'Could not sign in again: ' + (e && e.message || e);
+        }
+      }
+
       async function loadYouTubePlaylists() {
         const status = document.getElementById('ytPlaylistStatus');
         const wrap = document.getElementById('ytPlaylistList');
@@ -25913,6 +25944,13 @@ Thank you for watching!`;
         try {
           const r = await fetch('/api/youtube/playlists');
           const j = await r.json();
+          if (j.wrong_channel) {
+            wrap.style.display = 'none'; filterInp.style.display = 'none'; window._ytPlaylistsCache = [];
+            status.innerHTML = '⛔ The YouTube sign-in is for <strong>' + _ytEsc(j.channel || '(no channel)') + '</strong>'
+              + (j.handle ? ' (' + _ytEsc(j.handle) + ')' : '') + ', not <strong>' + _ytEsc(j.want) + '</strong>: its playlists are not listed. '
+              + '<button type="button" onclick="ytSignInAgain()" style="margin-left:6px; padding:4px 10px; background:#dc2626; color:#fff; border:none; border-radius:4px; cursor:pointer; font-weight:600;">Sign in as ' + _ytEsc(j.want) + '</button>';
+            return;
+          }
           if (!j.success) throw new Error(j.error || 'failed');
           window._ytPlaylistsCache = j.playlists || [];
           status.innerHTML = 'Loaded <strong>' + window._ytPlaylistsCache.length

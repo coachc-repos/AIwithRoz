@@ -1,8 +1,8 @@
 """
 YouTube Publisher
 =================
-Automates publishing finished videos to the "AI for Roz" YouTube channel
-(account: christian.thilmany@gmail.com) using the YouTube Data API v3.
+Automates publishing finished videos to the "AI with Roz" YouTube channel
+using the YouTube Data API v3. Every call checks that the sign-in is that channel's (check_channel).
 
 It parses the YouTube Upload Details markdown produced by the
 YouTubeUploadDetailsAgentClient, extracts the best-practice fields
@@ -14,8 +14,8 @@ OAuth setup (one-time):
        "Desktop app" for a project that has YouTube Data API v3 enabled.
     2. Download the client secret JSON and save it to:
            ~/.scriptcraft/youtube_client_secret.json
-    3. The first publish will open a browser window to authorize the
-       channel owned by christian.thilmany@gmail.com. The resulting
+    3. The first publish will open a browser window to sign in: pick the
+       AI with Roz channel in Google's account chooser. The resulting
        refresh token is cached at:
            ~/.scriptcraft/youtube_token.json
 """
@@ -591,6 +591,109 @@ _SIGN_IN_LOCK = threading.Lock()
 _SIGN_IN = {"since": 0.0, "url": ""}
 
 
+class WrongChannel(PermissionError):
+    """The YouTube sign-in is for another channel than this app's (the creator, 2026-12-24: the publish dialog
+    listed the playlists of the family channel, and an episode was uploaded there, private, because the
+    sign-in had picked that channel). Nothing is read from or sent to that channel."""
+
+    def __init__(self, title: str, handle: str, want: str):
+        self.title, self.handle, self.want = title, handle, want
+        super().__init__(f'The YouTube sign-in is for the channel "{title or "(none)"}"'
+                         + (f" ({handle})" if handle else "") + f', not "{want}". Nothing was read or uploaded. '
+                         f'Press "Sign in as {want}" and pick the {want} channel in Google\'s window.')
+
+
+def expected_channel() -> Dict[str, str]:
+    """This app's channel: {"name", "handle"} from channel_series.json (SCRIPTCRAFT_YOUTUBE_CHANNEL overrides
+    the name; an empty override turns the check off)."""
+    out = {"name": "AI with Roz", "handle": "@AIwithRozChannel"}
+    try:
+        ch = (json.loads((Path(__file__).resolve().parent / "channel_series.json").read_text(encoding="utf-8"))
+              .get("channel") or {})
+        out = {"name": str(ch.get("name") or out["name"]), "handle": str(ch.get("handle") or out["handle"])}
+    except (OSError, ValueError):
+        pass
+    if "SCRIPTCRAFT_YOUTUBE_CHANNEL" in os.environ:
+        out = {"name": os.environ["SCRIPTCRAFT_YOUTUBE_CHANNEL"].strip(), "handle": ""}
+    return out
+
+
+def channel_matches(title: str, handle: str, want: Optional[Dict[str, str]] = None) -> bool:
+    want = want or expected_channel()
+    if not want.get("name"):
+        return True
+    norm = lambda x: " ".join(str(x or "").lower().split())      # noqa: E731
+    return bool((title and norm(title) == norm(want["name"]))
+                or (handle and want.get("handle") and norm(handle).lstrip("@") == norm(want["handle"]).lstrip("@")))
+
+
+_CHANNEL_SEEN = {"key": None, "channel": None}
+
+
+def _token_key():
+    try:
+        st = TOKEN_PATH.stat()
+        return (st.st_mtime_ns, st.st_size)
+    except OSError:
+        return None
+
+
+def _channel_of(service) -> Dict[str, str]:
+    items = service.channels().list(part="snippet", mine=True).execute().get("items") or []
+    if not items:
+        return {"title": "", "handle": "", "id": ""}
+    sn = items[0].get("snippet") or {}
+    return {"title": str(sn.get("title") or ""), "handle": str(sn.get("customUrl") or ""), "id": str(items[0].get("id") or "")}
+
+
+def check_channel(service) -> Dict[str, str]:
+    """The signed-in channel, which must be this app's (expected_channel). Raises WrongChannel otherwise.
+    Asked once a sign-in: the answer is kept until the token file changes."""
+    key = _token_key()
+    ch = _CHANNEL_SEEN["channel"] if key is not None and _CHANNEL_SEEN["key"] == key else None
+    if ch is None:
+        ch = _channel_of(service)
+        _CHANNEL_SEEN.update(key=_token_key(), channel=ch)
+    want = expected_channel()
+    if not channel_matches(ch["title"], ch["handle"], want):
+        raise WrongChannel(ch["title"], ch["handle"], want["name"])
+    return ch
+
+
+def signed_in_channel() -> Optional[Dict[str, Any]]:
+    """For the publish dialog: {"title", "handle", "ok", "want"} of the saved sign-in, or None when there is none
+    or it cannot be used without a new sign-in. Never opens a sign-in window."""
+    if not TOKEN_PATH.exists():
+        return None
+    key = _token_key()
+    ch = _CHANNEL_SEEN["channel"] if _CHANNEL_SEEN["key"] == key else None
+    if ch is None:
+        try:
+            libs = _import_google_libs()
+            creds = libs["Credentials"].from_authorized_user_file(str(TOKEN_PATH), SCOPES)
+            if not creds.valid:
+                if not (creds.expired and creds.refresh_token):
+                    return None
+                creds.refresh(libs["Request"]())
+                _save_credentials(creds)
+            ch = _channel_of(libs["build"]("youtube", "v3", credentials=creds, cache_discovery=False))
+            _CHANNEL_SEEN.update(key=_token_key(), channel=ch)
+        except Exception as e:  # noqa: BLE001 - the dialog then says nothing about the channel
+            logger.warning(f"YouTube channel of the saved sign-in not read: {e}")
+            return None
+    want = expected_channel()
+    return {**ch, "ok": channel_matches(ch["title"], ch["handle"], want), "want": want["name"]}
+
+
+def forget_sign_in() -> bool:
+    """Set the saved sign-in aside (kept as youtube_token.previous.json), so the next YouTube action signs in again."""
+    _CHANNEL_SEEN.update(key=None, channel=None)
+    if not TOKEN_PATH.exists():
+        return False
+    TOKEN_PATH.replace(TOKEN_PATH.with_name("youtube_token.previous.json"))
+    return True
+
+
 class SignInNeeded(RuntimeError):
     """The channel's YouTube sign-in has expired and was not renewed."""
 
@@ -663,11 +766,11 @@ def _load_credentials_locked():
     try:
         creds = flow.run_local_server(
             port=0,
-            prompt="consent",
+            prompt="select_account consent",     # (always the account chooser: pick the channel, never a default)
             timeout_seconds=SIGN_IN_WAIT_SECONDS,
             authorization_prompt_message=(
-                "Authorize the AI for Roz YouTube channel "
-                "(christian.thilmany@gmail.com) in the browser window that opened."
+                f"Sign in to YouTube in the browser window that opened, and pick the "
+                f"{expected_channel()['name'] or 'channel'} channel."
             ),
             success_message=(
                 "Authorization complete — you can close this tab and return to "
@@ -698,8 +801,10 @@ def _save_credentials(creds) -> None:
 def _build_service():
     libs = _import_google_libs()
     creds = _load_credentials()
-    return libs["build"]("youtube", "v3", credentials=creds,
-                         cache_discovery=False)
+    service = libs["build"]("youtube", "v3", credentials=creds,
+                            cache_discovery=False)
+    check_channel(service)          # (never this app's work on another channel)
+    return service
 
 
 # ---------------------------------------------------------------------------
