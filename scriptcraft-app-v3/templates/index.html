@@ -1279,7 +1279,7 @@
         [onclick*="saveAllOutputs"],
         [onclick*="openYouTubePipelineModal"],
         [onclick*="openDirBrowser"],
-        #davinciBtn, #davinciButton, #outputDirBtn, #saveAllOutputsBtn,
+        #davinciBtn, #davinciButton, #xvDavinciTab, #outputDirBtn, #saveAllOutputsBtn,
         #testThumbBtn, #outputDirStrip {
             display: none !important;
         }
@@ -5829,6 +5829,7 @@
                             <button class="xv-tab" data-pane="plan" onclick="xvTab('plan')">Plan</button>
                             <button class="xv-tab" data-pane="versions" onclick="xvTab('versions')">Versions</button>
                             <button class="xv-tab" data-pane="files" onclick="xvTab('files')">Files</button>
+                            <button class="xv-tab" id="xvDavinciTab" data-pane="davinci" onclick="xvTab('davinci')" title="Create DaVinci Project for this video's script: the same as the toolbar button, without making the curl commands first"><img src="{{ url_for('static', filename='davinci_icon.png') }}" alt="" onerror="this.replaceWith(document.createTextNode('🎬'))" style="height:15px; width:auto; vertical-align:-3px; margin-right:4px;">DaVinci</button>
                         </div>
                         <div id="xvPane-needs" class="xv-pane on"></div>
                         <div id="xvPane-slides" class="xv-pane">
@@ -5918,6 +5919,7 @@
                         <div id="xvPane-plan" class="xv-pane"></div>
                         <div id="xvPane-versions" class="xv-pane"></div>
                         <div id="xvPane-files" class="xv-pane"></div>
+                        <div id="xvPane-davinci" class="xv-pane"></div>
                     </div>
                 </div>
 
@@ -16697,6 +16699,7 @@ Thank you for watching!`;
             if (name === 'presenter') _xvPeekSync();
             if (name === 'demo') xvDemoLoad();
             if (name === 'clips') xvIvLoad();
+            if (name === 'davinci') xvDavinciLoad();
         }
 
         function _xvSlideLinks(ids) {
@@ -19768,6 +19771,108 @@ Thank you for watching!`;
                 h += '<div class="xv-item"><div style="color:#e2e8f0; font-weight:600; margin-bottom:5px;">📸 ' + _xvEsc(p.split('/').pop()) + '</div><a href="' + _xvEsc(url) + '" target="_blank"><img src="' + _xvEsc(url) + '" style="width:100%; border-radius:4px;" alt=""></a></div>';
             });
             document.getElementById('xvPane-files').innerHTML = h || '<div style="font-size:0.8em; color:#64748b;">Sample clips, review cuts, the 4K final and contact sheets appear here.</div>';
+            _xvDavinciRender();
+        }
+
+        // ---- 🎬 DaVinci tab: Create DaVinci Project for this video's script (user, 2026-12-25:
+        // run it from the viewer, without making the curl commands first to bring the toolbar
+        // button up). The same route and the same choices as the toolbar button.
+        const _xvDv = { title: '', check: null, busy: false, result: null };
+        async function xvDavinciLoad() {
+            if (!_xv.title) return;
+            if (_xvDv.title !== _xv.title) Object.assign(_xvDv, { title: _xv.title, check: null, result: null });
+            _xvDavinciRender();
+            if (_xvDv.busy) return;
+            const title = _xv.title;
+            let d;
+            try {
+                const r = await fetch('/check_aroll_videos', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ script_title: title }) });
+                d = await r.json();
+            } catch (e) { d = { success: false, error: e.message }; }
+            if (_xvDv.title !== title) return;
+            _xvDv.check = d;
+            _xvDavinciRender();
+        }
+        function _xvDavinciRender() {
+            const el = document.getElementById('xvPane-davinci');
+            if (!el || !_xv.title) return;
+            if (_xvDv.title !== _xv.title) {
+                if (el.classList.contains('on')) xvDavinciLoad(); else el.innerHTML = '';
+                return;
+            }
+            const c = _xvDv.check, res = _xvDv.result;
+            const icon = '<img src="/static/davinci_icon.png" alt="" onerror="this.replaceWith(document.createTextNode(\'🎬\'))" style="height:20px; width:auto; vertical-align:middle; margin-right:6px;">';
+            const names = list => list.slice(0, 8).map(n => '<li style="word-break:break-all;">' + _xvEsc(n) + '</li>').join('') + (list.length > 8 ? '<li>and ' + (list.length - 8) + ' more</li>' : '');
+            let h = '<div class="xv-item"><div style="color:#e2e8f0; font-weight:700; margin-bottom:4px;">' + icon + 'Create DaVinci Project</div>'
+                + '<div style="color:#94a3b8;">Makes a new project in DaVinci Resolve for this script. The A-roll clips go on the timeline in chapter order. The b-roll and the pictures go in their bins.'
+                + ' This is the toolbar\'s Create DaVinci Project button. You do not have to make the curl commands first.</div></div>';
+            if (!c) {
+                h += '<div class="xv-item" style="color:#64748b;">Looking in the script folder…</div>';
+            } else if (!c.success) {
+                h += '<div class="xv-item" style="color:#f87171;">❌ ' + _xvEsc(c.error || 'Could not look in the script folder.') + '</div>';
+            } else {
+                const useDefault = !(c.video_count > 0) && c.default_available && c.default_video_count > 0;
+                h += '<div class="xv-item">';
+                if (c.project_name) h += '<div style="margin-bottom:6px;"><span style="color:#64748b;">Resolve project:</span> <b style="color:#e2e8f0;">' + _xvEsc(c.project_name) + '</b>'
+                    + ' <span style="color:#64748b;">(if Resolve already has a project with this name, nothing is made)</span></div>';
+                if (c.video_count > 0) {
+                    h += '<div>🎥 <b style="color:#e2e8f0;">' + c.video_count + ' A-roll clip(s)</b>' + (c.aroll_folder ? ' <span style="color:#64748b; word-break:break-all;">in ' + _xvEsc(c.aroll_folder) + '</span>' : '')
+                        + '</div><ul style="margin:3px 0 6px; padding-left:20px; color:#94a3b8;">' + names(c.videos || []) + '</ul>';
+                } else if (useDefault) {
+                    h += '<div style="color:#fbbf24; margin-bottom:6px;">🧪 This script has no A-roll clips yet, so the timeline gets the ' + c.default_video_count + ' test clip(s) in <span style="word-break:break-all;">' + _xvEsc(c.default_source || '') + '</span>.</div>';
+                } else {
+                    h += '<div style="color:#fbbf24; margin-bottom:6px;">This script has no A-roll clips yet. The project gets the bins, the b-roll and the pictures, with an empty timeline.</div>';
+                }
+                h += '<div>🎞️ B-roll clips: <b style="color:#e2e8f0;">' + (c.broll_count || 0) + '</b> · 🖼️ Pictures: <b style="color:#e2e8f0;">' + (c.image_count || 0) + '</b>'
+                    + ' <span style="color:#64748b;">(the app first copies in the b-roll and pictures it made for this script)</span></div>';
+                if (window.currentEDLContent && window.currentScriptTitle === _xv.title) h += '<div>📍 The b-roll markers from Process Script go in too.</div>';
+                if (c.resolve_open === false) h += '<div style="color:#fbbf24; margin-top:6px;">⚠️ DaVinci Resolve is not open. Open it first.</div>';
+                else if (c.resolve_open) h += '<div style="color:#34d399; margin-top:6px;">✅ DaVinci Resolve is open.</div>';
+                h += '<div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:10px;">'
+                    + '<button class="xv-btn go" onclick="xvDavinciCreate()"' + (_xvDv.busy ? ' disabled' : '') + '>' + (_xvDv.busy ? '⏳ Making the project…' : icon + 'Create DaVinci Project') + '</button>'
+                    + '<button class="xv-btn small" onclick="xvDavinciLoad()"' + (_xvDv.busy ? ' disabled' : '') + '>🔄 Look again</button></div></div>';
+            }
+            if (res) {
+                if (res.success) {
+                    const vids = res.videos_added || [];
+                    h += '<div class="xv-item" style="border-color:#065f46;"><div style="color:#34d399; font-weight:700;">✅ Project made in DaVinci Resolve</div>'
+                        + '<div>Project: <b style="color:#e2e8f0;">' + _xvEsc(res.project_name || '') + '</b>' + (res.timeline_name ? ' · Timeline: <b style="color:#e2e8f0;">' + _xvEsc(res.timeline_name) + '</b>' : '') + '</div>'
+                        + (vids.length ? '<div style="margin-top:4px;">On the timeline (' + vids.length + '):</div><ul style="margin:3px 0 0; padding-left:20px; color:#94a3b8;">' + names(vids) + '</ul>' : '')
+                        + (res.used_default_aroll ? '<div style="color:#fbbf24; margin-top:4px;">🧪 Made with the test clips in ' + _xvEsc(res.default_aroll_source || res.aroll_source || '') + '.</div>' : '')
+                        + (res.bins_created && res.bins_created.length ? '<div style="margin-top:4px;">Bins: ' + _xvEsc(res.bins_created.join(', ')) + '</div>' : '')
+                        + (res.warning ? '<div style="color:#fbbf24; margin-top:4px;">⚠️ ' + _xvEsc(res.warning) + '</div>' : '')
+                        + '</div>';
+                } else {
+                    h += '<div class="xv-item" style="color:#f87171;">❌ ' + _xvEsc(res.error || 'Could not make the project.') + '</div>';
+                }
+            }
+            el.innerHTML = h;
+        }
+        async function xvDavinciCreate() {
+            const c = _xvDv.check || {};
+            if (_xvDv.busy || !_xv.title) return;
+            const title = _xv.title;
+            _xvDv.busy = true; _xvDv.result = null;
+            _xvDavinciRender();
+            const sameScript = window.currentScriptTitle === title;
+            let d;
+            try {
+                const r = await fetch('/create_resolve_with_videos', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        script_title: title,
+                        edl_content: sameScript ? (window.currentEDLContent || null) : null,
+                        edl_filename: sameScript ? (window.currentEDLFilename || null) : null,
+                        use_default_aroll: !(c.video_count > 0) && !!c.default_available,
+                        generate_subtitles: true
+                    }) });
+                d = await r.json();
+            } catch (e) { d = { success: false, error: e.message }; }
+            _xvDv.busy = false;
+            if (_xvDv.title !== title) return;
+            _xvDv.result = d;
+            if (typeof addToDebugLog === 'function') addToDebugLog(d.success ? '✅ DaVinci project made from the explainer: ' + (d.project_name || '') : '❌ DaVinci project: ' + (d.error || ''));
+            _xvDavinciRender();
         }
 
         // ---- Player

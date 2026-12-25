@@ -23981,6 +23981,31 @@ def create_resolve_project():
         }), 500
 
 
+def _davinci_check_extras(script_title: str, project_path: Path) -> dict:
+    """What the explainer's 🎬 DaVinci tab shows before Create DaVinci Project:
+    the Resolve project's name, the b-roll clips and pictures in the script
+    folder (before the generated media is copied in), and whether Resolve is
+    open. Nothing here talks to Resolve."""
+    out = {"project_name": "", "broll_count": 0, "image_count": 0, "resolve_open": None}
+    try:
+        import davinci_resolve_api as _dra
+        out["project_name"] = _dra.sanitize_project_name(script_title)
+        out["broll_count"] = len(_dra._collect_media_paths(
+            str(project_path / "bRoll"), {'.mp4', '.mov', '.m4v', '.avi', '.mkv'}))
+        out["image_count"] = len(_dra._collect_media_paths(
+            str(project_path / "images"), {'.png', '.jpg', '.jpeg', '.webp', '.tif', '.tiff'}))
+    except Exception as e:
+        logger.warning(f"⚠️ DaVinci check extras: {e}")
+    try:
+        import subprocess as _sp
+        r = _sp.run(["pgrep", "-f", "DaVinci Resolve.app/Contents/MacOS/Resolve"],
+                    capture_output=True, timeout=5)
+        out["resolve_open"] = r.returncode == 0
+    except Exception:
+        pass
+    return out
+
+
 @app.route("/check_aroll_videos", methods=["POST"])
 def check_aroll_videos():
     """Check if aRoll folder has any videos"""
@@ -24030,6 +24055,7 @@ def check_aroll_videos():
 
         project_path = _get_run_output_dir(script_title, create=False)
         aroll_path = str(project_path / "aRoll")
+        extra = _davinci_check_extras(script_title, project_path)
 
         logger.info(f"📁 Script title: '{script_title}'")
         logger.info(f"📁 Run folder: '{project_path}'")
@@ -24077,6 +24103,7 @@ def check_aroll_videos():
                 "default_video_count": len(default_videos),
                 "default_source": default_source,
                 "default_videos": default_videos,
+                **extra,
             })
 
         # Count local project video files in aRoll folder
@@ -24092,10 +24119,12 @@ def check_aroll_videos():
             "success": True,
             "video_count": len(video_files),
             "videos": video_files,
+            "aroll_folder": aroll_path,
             "default_available": len(default_videos) > 0,
             "default_video_count": len(default_videos),
             "default_source": default_source,
             "default_videos": default_videos,
+            **extra,
         })
 
     except Exception as e:
