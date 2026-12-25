@@ -199,7 +199,8 @@ def check_prompt_writer() -> None:
     assert "- Slot 1 — Subscribe button (always required)" in prompt
     assert "Do not tease a future episode" in prompt
     details = result["upload_details"]
-    assert _description(details).count("https://") == 4
+    # (the series file's stand-in links are taken out of the finished details: the creator, 2026-12-24)
+    assert _description(details).count("https://") == 2 and "EXAMPLE" not in details, details[-900:]
     assert result["metadata"]["series"] == "example"
     assert [link["label"] for link in result["metadata"]["watch_next"]] == [
         "Best for you", "This series", "Latest video", "Subscribe"]

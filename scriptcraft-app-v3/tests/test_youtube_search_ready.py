@@ -224,6 +224,19 @@ def check_prompts_sources_and_extras() -> None:
     ok = yr.source_link_findings(article, fetch=lambda url: 200)
     assert ok == []
 
+    # The series file's stand-in links never reach the details (the creator, 2026-12-24).
+    block = ("**WATCH NEXT:**\n- Best for you: Best video for a new viewer - https://www.youtube.com/watch?v=EXAMPLEVID1\n"
+             "- This series: Example series playlist - https://www.youtube.com/playlist?list=PLEXAMPLESERIESPLAYLIST01\n"
+             "- Latest video: Most recent upload - https://www.youtube.com/@AIwithRozChannel/videos\n"
+             "- Subscribe: AI with Roz - https://www.youtube.com/@AIwithRozChannel?sub_confirmation=1\n")
+    kept, gone = yr.drop_placeholder_links(block)
+    assert gone == 2 and "EXAMPLE" not in kept and "Latest video" in kept and "sub_confirmation=1" in kept, kept
+    assert yr.drop_placeholder_links("- Best for you: Real - https://www.youtube.com/watch?v=abc123DEF45\n") == (
+        "- Best for you: Real - https://www.youtube.com/watch?v=abc123DEF45\n", 0)
+    from linedrive_azure.agents import youtube_upload_details_agent_client as _yc
+    _checked = _yc.check_search_metadata("## 🎬 VIDEO TITLE\nA Title About AI Labs and Chips\n\n## 📝 DESCRIPTION\nText.\n\n" + block)
+    assert "EXAMPLE" not in _checked["text"] and any("example video and playlist" in f for f in _checked["fixes"]), _checked["fixes"]
+
     stripped, removed = yr.strip_other_business(
         "See The Line Drive at https://thelinedrive.com/x and https://linedrive.com/y")
     assert removed and "Line Drive" not in stripped and "linedrive.com" not in stripped

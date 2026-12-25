@@ -37,6 +37,7 @@ from .youtube_search_ready import (
     sentence_problems,
     source_link_findings,
     strip_leading_fence,
+    drop_placeholder_links,
     strip_other_business,
     suggested_titles,
     title_search_flags,
@@ -475,6 +476,10 @@ def check_search_metadata(upload_details: str, *, script_content: str = "",
     text, dropped_prompts = drop_no_prompts_line(text)
     if dropped_prompts:
         fixes.append("Prompts: removed the \"No AI prompts identified\" line. When there are none, that line is not published.")
+    text, dropped_examples = drop_placeholder_links(text)
+    if dropped_examples:
+        fixes.append(f"Watch Next: removed {dropped_examples} line(s) with the example video and playlist links. "
+                     "They are stand-ins from channel_series.json and open nothing.")
     text, dropped_business = strip_other_business(text)
     if dropped_business:
         fixes.append("Removed The Line Drive and linedrive links. AI with Roz copy does not mention another business.")

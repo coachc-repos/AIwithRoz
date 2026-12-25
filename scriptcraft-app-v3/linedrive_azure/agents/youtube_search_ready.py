@@ -208,6 +208,18 @@ def drop_no_prompts_line(text: str) -> Tuple[str, int]:
     return (text or "", 0) if count == 0 else (new, count)
 
 
+_PLACEHOLDER_LINK = re.compile(r"(?:watch\?v=EXAMPLE|list=PLEXAMPLE)", re.IGNORECASE)
+
+
+def drop_placeholder_links(text: str) -> Tuple[str, int]:
+    """Take out every line that carries one of the series file's stand-in links (the example best video and the
+    example playlist of channel_series.json: they open nothing). The creator, 2026-12-24: "please automatically
+    take these out of the generated youtube details". The other lines of a Watch Next block stay."""
+    lines = (text or "").split("\n")
+    kept = [line for line in lines if not _PLACEHOLDER_LINK.search(line)]
+    return ("\n".join(kept), len(lines) - len(kept)) if len(kept) != len(lines) else (text or "", 0)
+
+
 def strip_other_business(text: str) -> Tuple[str, int]:
     """Take The Line Drive and linedrive links out of AI with Roz copy."""
     new, count = _OTHER_BUSINESS.subn("", text or "")
