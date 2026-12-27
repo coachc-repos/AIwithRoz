@@ -3517,7 +3517,7 @@
     // page tells the dialog (xv: 'buffer'), which holds the clock and the sound until the clip has its first frames
     // (a few seconds at most). And the clips near the playhead are fetched before they are needed: of the scene on
     // screen, the one before it and the one after it.
-    var toonBuf = false, TOON_NEAR = 12;
+    var toonBuf = false, TOON_NEAR = 12, TOON_DRIFT = 1.5;
     function toonWarm(secs, t) {
         for (var i = 0; i < secs.length; i++) {
             var a = +secs[i].dataset.t0 || 0, b = +secs[i].dataset.t1 || 0;
@@ -3586,10 +3586,15 @@
                     // played to its end, so a replay sent it back to its start; the clock ran on while it went there,
                     // and each time it fell 0.35 s behind it was sent again. Now the clock waits for it like for a clip
                     // that is loading, it is sent once, and a shot that is off screen goes back to its start by itself.
+                    // (Measured 2026-12-27 on a real preview: while a shot played, its clip was sent to a new place
+                    // about twice a second. A clip runs a little behind the clock; at 0.35 s behind it was sent on,
+                    // the sending took longer than that, and so it was sent again, for the whole shot. A clip that is
+                    // playing is now left to play: it is sent on only when it is more than TOON_DRIFT behind or ahead.)
                     var busy = !!V.seeking;
-                    if (!busy) S.far = false;
-                    V.style.visibility = V.readyState >= 2 && !(busy && S.far) ? 'visible' : 'hidden';
-                    if (CFG.mode === 'preview' && toonPlay && (V.readyState < 2 || busy) && !V.error && want < len - 0.3) waitFor = true;
+                    V.style.visibility = V.readyState >= 2 || V._xvShown ? 'visible' : 'hidden';
+                    if (V.readyState >= 2) V._xvShown = true;          // (once it has shown a frame it stays: a seek holds the last frame)
+                    // The clock waits only for a clip that is starting (loading, or going to its place before it plays).
+                    if (CFG.mode === 'preview' && toonPlay && !V.error && want < len - 0.3 && (V.readyState < 2 || (busy && V.paused))) waitFor = true;
                     if (S.tag) {
                         var note = V.error ? ' · ⚠️ the clip did not load' : V.readyState >= 2 ? (toonPlay || toonHold ? '' : ' (playing in a loop)') : ' · loading the clip…';
                         var txt = 'Shot ' + S.n + ' of ' + S.of + ' · ' + S.what + note;
@@ -3617,10 +3622,11 @@
                         V.loop = false; S.idle = null;
                         if (V.playbackRate !== rate) V.playbackRate = rate;
                         if (V.paused) {
-                            if (!busy && Math.abs(V.currentTime - want) > 0.05) { S.far = Math.abs(V.currentTime - want) > 0.8; try { V.currentTime = want; } catch (e) {} }
-                            var pr = V.play(); if (pr && pr.catch) pr.catch(function () {});
+                            if (busy) { /* going to its place: it starts when it is there */ }
+                            else if (Math.abs(V.currentTime - want) > 0.12) { try { V.currentTime = want; } catch (e) {} }
+                            else { var pr = V.play(); if (pr && pr.catch) pr.catch(function () {}); }
                         }
-                        else if (!busy && Math.abs(V.currentTime - want) > 0.35) { S.far = Math.abs(V.currentTime - want) > 0.8; try { V.currentTime = want; } catch (e) {} }
+                        else if (!busy && Math.abs(V.currentTime - want) > TOON_DRIFT) { try { V.currentTime = want; } catch (e) {} }
                     }
                 }
                 if (S.img) {

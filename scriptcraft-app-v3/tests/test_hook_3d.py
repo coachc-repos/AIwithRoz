@@ -28,7 +28,7 @@ assert 'if action == "hook":' in gui and "_free.hook_ids(p.compile())" in gui
 assert "async function xvHook3d()" in tpl and 'onclick="xvHook3d()"' in tpl and "action: 'hook'" in tpl
 # a replayed cartoon clip: the clock waits while it goes to its place, and it is sent there once
 run = (ROOT / "static" / "explainer" / "runtime.js").read_text(encoding="utf-8")
-for want in ("var busy = !!V.seeking;", "(V.readyState < 2 || busy) && !V.error", "function toonRewind(v)", "toonRewind(S.vid); continue;"):
+for want in ("var busy = !!V.seeking;", "(V.readyState < 2 || (busy && V.paused))", "TOON_DRIFT = 1.5", "Math.abs(V.currentTime - want) > TOON_DRIFT", "function toonRewind(v)", "toonRewind(S.vid); continue;"):
     assert want in run, want
 for f in ("explainer_freescene.py", "web_gui.py", "templates/index.html", "static/explainer/runtime.js"):
     assert (ROOT / f).read_bytes() == (ROOT.parent / "scriptcraft-app-v3-container" / f).read_bytes(), f + ": the cloud copy differs"
