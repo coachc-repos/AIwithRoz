@@ -1893,8 +1893,17 @@
         // Starts a little large, so the soft edges of the blur stay outside the spot.
         var sc = 1.05 + PHOTO_PUSH * push, blur = PHOTO_BLUR * (1 - focus);
         for (var i = 0; i < s.photos.length; i++) {
-            s.photos[i].style.transform = 'scale(' + sc.toFixed(4) + ')';
-            s.photos[i].style.filter = blur > 0.05 ? 'blur(' + blur.toFixed(2) + 'px)' : '';
+            var ph = s.photos[i];
+            ph.style.transform = 'scale(' + sc.toFixed(4) + ')';
+            // The surface prints a photo in one tint (design.css: html.surf-slate .photo-fill > img). The blur
+            // goes in front of that tint and never in its place (user, 2026-12-27: the mask on the photo must
+            // "stay one color -- it is swapping colors": the photo came in with its own colours, then turned).
+            if (ph._tint == null) {
+                ph.style.filter = '';
+                var own = (window.getComputedStyle(ph).filter || '');
+                ph._tint = own === 'none' ? '' : own;
+            }
+            ph.style.filter = blur > 0.05 ? ('blur(' + blur.toFixed(2) + 'px) ' + ph._tint).trim() : '';
         }
     }
 
