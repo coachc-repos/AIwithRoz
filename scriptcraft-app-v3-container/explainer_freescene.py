@@ -311,7 +311,7 @@ Words and pictures (always through the kit: never build letters from shapes)
 
 Time (t is seconds from the scene's start; S.dur is the scene's length)
 - S.at('words from the narration') : the second those words are said in THIS scene (copy them exactly from the scene's words). S.at('words') + 0.4 is a little later.
-- S.pop(thing, when, 0.6) : the thing comes up at that moment (`when` is seconds or words).   S.show(thing, from, until) : there only between two moments.
+- S.pop(thing, when, 1.2) : the thing comes up at that moment (`when` is seconds or words) with a soft start and a slight bounce; about 1.2 seconds, never shorter.   S.show(thing, from, until) : there only between two moments.
 - S.move(thing, {to: [x, y, z], t0, t1, from})   S.spin(thing, turnsPerSecond, 'y')   S.fade(thing, {t0, t1, from: 0, to: 1})
 - S.shot({t: 0, pos: [x, y, z], look: [x, y, z]}, {t: 'words', pos, look}, ...) : the camera; it eases from one key to the next. Always give a first key at t 0.
 - For anything else: `return function (t) { ... }` at the end and set things from t (never add to them frame by frame).

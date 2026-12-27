@@ -5948,7 +5948,7 @@
     function beatLen(it) { var sc = it && it.d && it.d.sc; return sc ? sc.t1 - sc.t0 : 99; }
     function popLen(it) {
         var len = beatLen(it);
-        return len < QUICK_BEAT ? clamp(len * 0.24, 0.3, POP_S) : POP_S;
+        return len < QUICK_BEAT ? clamp(len * 0.34, 0.5, POP_S) : POP_S;       // 0.24 and 0.3 until 2026-12-27: a snap
     }
     function quickPop(it, a) {
         var len = beatLen(it);
@@ -5968,15 +5968,16 @@
         return { x: lerp(Q.x, P.x, u), z: lerp(Q.z, P.z, u), lift: lerp(Q.lift, P.lift, u), size: lerp(Q.size, P.size, u),
                  turn: lerp(Q.turn, P.turn, u) };
     }
-    // A thing pops up when the story names it: a soft start, a hair past full size, then at rest
-    // (user, 2026-12-04: "they can pop up a bit slower ... pop up smoothly when mentioned").
+    // A thing pops up when the story names it: a soft start, a little past full size, then back to rest
+    // (user, 2026-12-04: "they can pop up a bit slower ... pop up smoothly when mentioned"; 2026-12-27:
+    // "popping too fast -- they should have easing and a slight bounce": about 8% past full size, was 5%).
     var POP_S = 1.35;
     function popUp(t, a, len) {
         var u = clamp((t - a) / (len || POP_S), 0, 1);
         if (u <= 0) return 0;
         if (u >= 1) return 1;
         var v = u * u * (3 - 2 * u);
-        return 1 - Math.pow(1 - v, 3) * Math.cos(1.25 * Math.PI * v);
+        return 1 - Math.pow(1 - v, 4) * Math.cos(1.75 * Math.PI * v);
     }
     function animateDioramas(now, cur) {
         var curPl = cur && cur.d.place ? cur.d.place.n : -1, MW = LOOK === 'model-world';

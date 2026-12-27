@@ -32,8 +32,12 @@
         out: function (p) { return 1 - Math.pow(1 - p, 3); },
         inn: function (p) { return p * p * p; },
         inout: function (p) { return p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2; },
-        back: function (p) { var c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * Math.pow(p - 1, 3) + c1 * Math.pow(p - 1, 2); }
+        back: function (p) { var c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * Math.pow(p - 1, 3) + c1 * Math.pow(p - 1, 2); },
+        // How a thing comes up (user, 2026-12-27: "popping too fast -- they should have easing and a slight
+        // bounce"): a soft start, about 8% past full size, then back to rest. 'back' started at full speed.
+        pop: function (p) { var v = p * p * (3 - 2 * p); return 1 - Math.pow(1 - v, 4) * Math.cos(1.75 * Math.PI * v); }
     };
+    var POP_MIN = 1.2;
     function hashOf(s) { var h = 2166136261; for (var i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
     function seeded(seed) {             // mulberry32
         var a = seed >>> 0;
@@ -689,8 +693,10 @@
         function when(v, fb) { return typeof v === 'string' ? S.at(v, fb) : (v == null ? fb : +v); }
         // A thing comes up as a word is said: S.pop(thing, 'word' or seconds, 0.7).
         S.pop = function (o, at, dur0) {
-            var t0 = when(at, 0), d = dur0 || 0.7, base = o.scale.clone();
-            anims.push(function (t) { var p = clamp((t - t0) / d, 0, 1); o.visible = t >= t0; var k = Math.max(0.0001, EASE.back(p)); o.scale.set(base.x * k, base.y * k, base.z * k); });
+            // Never shorter than POP_MIN (a saved scene asks for 0.5 to 0.7 s, which read as a snap), and in a
+            // short scene of the opening never longer than 45% of the scene, so the thing stands still before the cut.
+            var t0 = when(at, 0), d = Math.min(Math.max(dur0 || 1.0, POP_MIN), Math.max(0.45, dur * 0.45)), base = o.scale.clone();
+            anims.push(function (t) { var p = clamp((t - t0) / d, 0, 1); o.visible = t >= t0; var k = Math.max(0.0001, EASE.pop(p)); o.scale.set(base.x * k, base.y * k, base.z * k); });
             return o;
         };
         S.show = function (o, at, until) { var t0 = when(at, 0), t1 = until == null ? Infinity : when(until, dur); anims.push(function (t) { o.visible = t >= t0 && t < t1; }); return o; };
