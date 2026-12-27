@@ -1694,7 +1694,44 @@
     // 🖌️ Words over the presenter paint on as she says them (explainer_hostsay.py gives each word its second):
     // a wipe from the left with a small rise, one word after the other; a message bubble pops in first, then
     // its words paint the same way. Every frame is set from t alone.
-    var HOSTSAY = null, SAY_PAINT = 0.24, SAY_LEAD = 0.07;
+    // ---- 🔢 A countdown's numbers (CFG.countdown, explainer_countdown.payload; user, 2026-12-27: "a large number
+    // that is put on top of the whole scene that is animated when the narration says the number for each
+    // item"). The number comes down to its size with a slight bounce as "Number ten" is said, holds, and leaves.
+    // Over everything on the stage, whatever the scene is. Every frame is a function of t.
+    var COUNT = (CFG.countdown || []).map(function (c) { return { n: +c.n, t: +c.t }; }).filter(function (c) { return c.n > 0 && isFinite(c.t); });
+    var countEl = null, countNow = -1, COUNT_LEAD = 0.1, COUNT_IN = 0.6, COUNT_HOLD = 1.55, COUNT_OUT = 0.42;
+    function placeCount(t) {
+        if (!COUNT.length || !stage) return;
+        if (!countEl) {
+            countEl = document.createElement('div');
+            countEl.id = 'xv-count';
+            countEl.innerHTML = '<div class="cn-veil"></div><div class="cn-num"><span class="cn-hash">#</span><span class="cn-n"></span></div>';
+            stage.appendChild(countEl);
+        }
+        var k = -1;
+        for (var i = 0; i < COUNT.length; i++) { if (t >= COUNT[i].t - COUNT_LEAD && t < COUNT[i].t + COUNT_HOLD + COUNT_OUT) { k = i; break; } }
+        if (k < 0) { if (countNow !== -1) { countEl.style.display = 'none'; countNow = -1; } return; }
+        var c = COUNT[k], num = countEl.lastChild;
+        if (countNow !== k) {
+            countNow = k;
+            num.lastChild.textContent = String(c.n);
+            num.className = 'cn-num' + (c.n >= 10 ? ' two' : '');
+            countEl.style.display = 'block';
+        }
+        var a = clamp((t - (c.t - COUNT_LEAD)) / COUNT_IN, 0, 1), out = clamp((t - (c.t + COUNT_HOLD)) / COUNT_OUT, 0, 1);
+        var oe = out * out * (3 - 2 * out);
+        var sc = (1 + (1 - popCurve(a)) * 1.7) * (1 + 0.22 * oe);
+        var op = Math.min(clamp(a / 0.22, 0, 1), 1 - oe);
+        num.style.transform = 'translate(-50%, -50%) scale(' + sc.toFixed(4) + ')';
+        num.style.opacity = op.toFixed(3);
+        countEl.firstChild.style.opacity = (Math.min(clamp(a / 0.3, 0, 1), 1 - oe)).toFixed(3);
+    }
+    window.__xvCount = function () { return COUNT.slice(); };
+    // (user, 2026-12-27: "each word should be popped on with a size animation as the narrator speaks": a word
+    // grows from small to a little past its size and settles, where it used to be wiped on from the left.)
+    var HOSTSAY = null, SAY_PAINT = 0.34, SAY_LEAD = 0.07;
+    // A soft start, about 8% past full, then back to rest (the same curve as a 3D thing's pop).
+    function popCurve(p) { var v = p * p * (3 - 2 * p); return 1 - Math.pow(1 - v, 4) * Math.cos(1.75 * Math.PI * v); }
     function placeHostSay(t) {
         if (HOSTSAY === null) {
             HOSTSAY = [];
@@ -1713,11 +1750,13 @@
                 h.el.style.transform = b >= 1 ? '' : 'scale(' + (0.7 + 0.3 * be).toFixed(4) + ')';
             }
             for (var j = 0; j < h.words.length; j++) {
-                var w = h.words[j], a = clamp((t - (w.t - SAY_LEAD)) / SAY_PAINT, 0, 1), e = 1 - Math.pow(1 - a, 3);
+                var w = h.words[j], a = clamp((t - (w.t - SAY_LEAD)) / SAY_PAINT, 0, 1);
                 if (a <= 0) { w.el.style.opacity = '0'; continue; }
-                w.el.style.opacity = '1';
-                w.el.style.clipPath = a >= 1 ? '' : 'inset(-20% ' + ((1 - e) * 104).toFixed(1) + '% -20% -8%)';
-                w.el.style.transform = a >= 1 ? '' : 'translateY(' + ((1 - e) * 12).toFixed(1) + 'px) rotate(' + ((1 - e) * -2.5).toFixed(2) + 'deg)';
+                // from 35% of its size, to about 12% past it, and back: 1 + (pop - 1) * 1.6 makes the bounce plain at this size
+                var pk = popCurve(a), ws = a >= 1 ? 1 : 0.35 + 0.65 * (pk <= 1 ? pk : 1 + (pk - 1) * 1.6);
+                w.el.style.opacity = a >= 1 ? '1' : clamp(a / 0.3, 0, 1).toFixed(3);
+                w.el.style.clipPath = '';
+                w.el.style.transform = a >= 1 ? '' : 'scale(' + ws.toFixed(4) + ')';
             }
         }
     }
@@ -1858,6 +1897,7 @@
     }
     window.__postTag = function () { return ptagEl ? { text: ptagEl.lastChild.textContent, who: ptagEl.firstChild.textContent, a: +ptagEl.style.opacity || 0, side: ptagEl.className } : null; };
     function placePunch(t) {
+        placeCount(t);
         placeHostSay(t);
         placeSlideReads(t);
         placePostTag(t);

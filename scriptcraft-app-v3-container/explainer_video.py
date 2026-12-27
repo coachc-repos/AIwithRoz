@@ -11552,7 +11552,7 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
               props3d: Optional[list] = None, capture: Optional[dict] = None,
               free: Optional[dict] = None, broll_src: Optional[dict] = None,
               no_clip=None, sims: Optional[dict] = None, cutouts: Optional[dict] = None,
-              punch: Optional[list] = None, toon_src: Optional[Callable] = None,
+              punch: Optional[list] = None, countdown: Optional[list] = None, toon_src: Optional[Callable] = None,
               toon_clips: Optional[dict] = None, toon_under: bool = False,
               slide_reads: Optional[list] = None, post_tags: Optional[list] = None) -> str:
     """A self-contained page: design CSS, the compiled slides, the runtime.
@@ -11785,6 +11785,8 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
                       "punch_lines": [q for q in (punch or []) if q.get("slide") not in cover_ids and q.get("slide") not in (cutouts or {})
                                       and q.get("slide") not in {s.get("slide") for s in compiled.get("toon_shots") or []}],   # (a drawn cartoon letters its own words)
                       "punch_limits": __import__("explainer_punchline").limits(compiled),
+                      # 🔢 a countdown's numbers, each large over the whole scene as it is said (explainer_countdown.payload)
+                      "countdown": [c for c in (countdown or []) if c.get("slide") not in cover_ids],
                       # 💬 quotes read out on flat scenes added later: [{id, t0, t1, reads}] (explainer_scenes3d.flat_reads)
                       "slide_reads": slide_reads or [],
                       # 🏷️ the post a commentary scene is about, in its corner (explainer_postshots.post_tags)
@@ -16299,11 +16301,22 @@ def write_page(project: Project, compiled: dict, mode: str, name: str) -> Path:
                               sims=sim_parts(project, compiled),
                               cutouts=cutout_parts(project, compiled),
                               punch=punch_lines(project, compiled),
+                              countdown=countdown_numbers(project, compiled),
                               toon_clips=_toon_clips(project, compiled),
                               # (a render lays the clips under its frames; a still or a thumbnail shows the drawing)
                               toon_under=mode == "render" and name.startswith(("render_v", "clip_v", "look_test"))),
                     encoding="utf-8")
     return page
+
+
+def countdown_numbers(project: "Project", compiled: dict) -> list:
+    """The numbers of a countdown video with the second each is said ([] when it is not a countdown, or off)."""
+    try:
+        import explainer_countdown as _count
+        return _count.payload(project, compiled)
+    except Exception as e:  # noqa: BLE001 - the video plays without them
+        print(f"Countdown numbers left out of the page: {e}", file=sys.stderr)
+        return []
 
 
 def punch_lines(project: "Project", compiled: dict) -> list:

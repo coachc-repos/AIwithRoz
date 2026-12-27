@@ -133,6 +133,16 @@ body.glass .photo-spot, body.glass .pic-spot { box-shadow: 0 16px 36px rgba(0, 0
 .quote-split blockquote::after { content: "\201D"; right: -8px; top: 100%; }
 .quote-split figcaption { margin-top: 120px; font-size: 32px; font-weight: 600; color: rgba(255, 255, 255, 0.78); }
 /* ⚡ A punch line (runtime.js placePunch): a punchy spoken sentence in big capitals over the dimmed frame. */
+/* 🔢 a countdown's number, large over the whole scene as it is said (runtime.js placeCount) */
+#xv-count { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; display: none; pointer-events: none; z-index: 860; overflow: hidden; }
+#xv-count .cn-veil { position: absolute; inset: 0; background: radial-gradient(ellipse 70% 78% at 50% 50%, rgba(6, 8, 13, 0.78), rgba(6, 8, 13, 0.34)); }
+#xv-count .cn-num { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); transform-origin: 50% 50%; white-space: nowrap;
+    font-size: 940px; line-height: 0.86; font-weight: 900; letter-spacing: -0.03em; color: var(--gold, #f5c451);
+    -webkit-text-stroke: 10px rgba(8, 10, 16, 0.9); paint-order: stroke fill;
+    text-shadow: 0 14px 0 rgba(8, 10, 16, 0.55), 0 30px 70px rgba(0, 0, 0, 0.6); will-change: transform, opacity; }
+#xv-count .cn-num.two { font-size: 800px; }
+#xv-count .cn-hash { font-size: 0.5em; vertical-align: 0.42em; margin-right: 0.04em; color: #f5f6f8; }
+html.surf-slate #xv-count .cn-num, html.surf-noir #xv-count .cn-num, html.surf-grunge #xv-count .cn-num { font-family: "DIN Condensed", "Oswald", "League Gothic", "Avenir Next Condensed", sans-serif; letter-spacing: 0; }
 #xv-punch { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; display: none; pointer-events: none; z-index: 840; }
 #xv-punch .pl-veil { position: absolute; inset: 0; background: radial-gradient(ellipse 80% 70% at 50% 50%, rgba(6, 8, 13, 0.80), rgba(6, 8, 13, 0.52)); }
 #xv-punch .pl-line { position: absolute; left: 190px; right: 190px; top: 50%; transform: translateY(-50%); text-align: center;

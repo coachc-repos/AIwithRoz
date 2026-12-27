@@ -96,7 +96,7 @@ page.write_text('<body><section id="s1" class="slide on" data-t0="10">' + out + 
                 '<script>function clamp(v,a,b){return Math.max(a,Math.min(b,v));}\n' + rt[a:b] + rt[c0:c1] +
                 'thinBroll(document.getElementById("s2"));'
                 'window.shown=function(){return ["art","box","strike","card","tick","ico","mixed","art2"].map(function(i){return document.getElementById(i).style.display!=="none"})};'
-                'window.at=function(t){placeHostSay(t);return Array.prototype.map.call(document.querySelectorAll("#s1 .host-say .hw"),function(w){return w.style.opacity+"|"+(w.style.clipPath?1:0)})};</script></body>')
+                'window.at=function(t){placeHostSay(t);return Array.prototype.map.call(document.querySelectorAll("#s1 .host-say .hw"),function(w){return (w.style.opacity==="0"?0:1)+"|"+(w.style.transform?1:0)})};</script></body>')
 
 
 async def look():
@@ -107,7 +107,9 @@ async def look():
 
 r = [json.loads(x) for x in asyncio.run(look())]
 assert r[0] == ["0|0"] * 5, r[0]
-assert r[1][0] == "1|0" and r[1][1] == "1|1" and r[1][2] == "0|0", r[1]
+# (user, 2026-12-27: "each word should be popped on with a size animation": a word that is coming on is
+# drawn at a size on its way to full, where it used to be wiped on from the left)
+assert r[1][0][0] == "1" and r[1][1] == "1|1" and r[1][2] == "0|0", r[1]      # (the pop takes 0.34 s: the first word may still be settling)
 assert r[2] == ["1|0"] * 5 and r[3] == r[1], "the same frame at the same time"
 assert r[4] == [False, False, True, True, True, False, True, False], r[4]
 
