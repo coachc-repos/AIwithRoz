@@ -1,0 +1,35 @@
+"""🔥 The hook in 3D (user, 2026-12-27: "the hook scenes MUST be more exciting, more action, more advanced 3D scenes").
+Offline: no model call."""
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+import explainer_freescene as fr  # noqa: E402
+
+comp = {"slides": [{"id": "s01", "kind": "hook-card", "t0": 0.0, "t1": 2.0, "section": "Cold open"},
+                   {"id": "s08", "kind": "scene", "t0": 15.8, "t1": 18.3, "section": "Cold open"},
+                   {"id": "xv-intro", "kind": "intro", "t0": 18.3, "t1": 22.9, "section": "Intro", "insert": True},
+                   {"id": "s09", "kind": "slide", "t0": 22.9, "t1": 29.3, "section": "The ranking"},
+                   {"id": "s12", "kind": "scene", "t0": 53.5, "t1": 65.9, "section": "The ranking"}]}
+assert fr.hook_ids(comp) == ["s01", "s08"] and fr.hook_end(comp) == 18.3
+no_intro = {"slides": [m for m in comp["slides"] if m["kind"] != "intro"]}
+assert fr.hook_ids(no_intro) == ["s01", "s08"], "with no intro the hook is the first section"
+one = {"slides": [{"id": "a", "kind": "scene", "t0": 4.0, "t1": 9.0, "section": "x"}, {"id": "b", "kind": "scene", "t0": 40.0, "t1": 50.0, "section": "x"}]}
+assert fr.hook_ids(one) == ["a"], "one section only: the first 30 seconds"
+req = {"id": "s01", "dur": 2.0, "words": [["Nvidia", 0.2]], "hook": True}
+text = fr.task_text(req)
+for want in ("THIS SCENE IS IN THE HOOK", "ACTION FROM THE FIRST FRAME", "THE CAMERA NEVER STOPS", "A HIT ON THE KEY WORD",
+             "These rules win over rule 5"):
+    assert want in text, want
+assert "IN THE HOOK" not in fr.task_text(dict(req, hook=False))
+gui, tpl = (ROOT / "web_gui.py").read_text(encoding="utf-8"), (ROOT / "templates" / "index.html").read_text(encoding="utf-8")
+assert 'if action == "hook":' in gui and "_free.hook_ids(p.compile())" in gui
+assert "async function xvHook3d()" in tpl and 'onclick="xvHook3d()"' in tpl and "action: 'hook'" in tpl
+# a replayed cartoon clip: the clock waits while it goes to its place, and it is sent there once
+run = (ROOT / "static" / "explainer" / "runtime.js").read_text(encoding="utf-8")
+for want in ("var busy = !!V.seeking;", "(V.readyState < 2 || busy) && !V.error", "function toonRewind(v)", "toonRewind(S.vid); continue;"):
+    assert want in run, want
+for f in ("explainer_freescene.py", "web_gui.py", "templates/index.html", "static/explainer/runtime.js"):
+    assert (ROOT / f).read_bytes() == (ROOT.parent / "scriptcraft-app-v3-container" / f).read_bytes(), f + ": the cloud copy differs"
+print("PASS  the hook's scenes are written to the action rules; one button makes every hook scene 3D; a replayed clip is waited for")

@@ -6069,6 +6069,7 @@
                                 </div>
                                 <div id="xvMixRow" style="margin-top:6px; padding:7px 9px; background:#0b1220; border:1px solid #334155; border-radius:6px; font-size:0.78em; color:#cbd5e1;">
                                     <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;" onchange="if (event.target.id !== 'xvMixPaper') xvMixOptions()"><label title="The app gives every scene one style from the ones ticked here, never the same style twice in a row, so the video changes form from scene to scene. You can change any scene after, in its 🎬 Scene type menu."><input type="checkbox" id="xvMixOn"> 🎛 <b>Mix the scene styles</b></label><label title="Words, figures and lists on glass cards"><input type="checkbox" class="xvMixStyle" value="slide" checked> Slide</label><label title="A flat, glassy animated drawing"><input type="checkbox" class="xvMixStyle" value="2d" checked> 2D scene</label><label title="A 3D world the camera flies through (in a 3D look; Meshy makes any new model once)"><input type="checkbox" class="xvMixStyle" value="3d" checked> 3D scene</label><label title="Looks hand-edited: paper cut-outs on a desk at small angles: logo tiles, a footage cut-out, a photo, a figure, chalk notes with hand-drawn arrows. Footage in a cut-out is a Grok clip, made only when you press its button."><input type="checkbox" class="xvMixStyle" value="board" checked> ✂️ Cut-out board</label><label title="Jointed cartoon people act the point out, in the deck's colours"><input type="checkbox" class="xvMixStyle" value="puppet"> Cartoon · Puppet Stage</label><label title="A new hand-drawn picture per sentence. Every drawing is a Grok picture, made when you press 🖍️ Draw."><input type="checkbox" class="xvMixStyle" value="ink"> Cartoon · Stick & Ink</label><select id="xvMixPaper" class="xv-input" style="width:auto; height:28px;" title="The desk of the cut-out boards: dark paper in the deck's navy (sits beside the other styles with no jump), or white paper with dark ink" onchange="xvMixOptions()"><option value="dark">board paper: dark (deck colours)</option><option value="light">board paper: white</option></select>
+                                        <button class="xv-btn small" type="button" onclick="xvHook3d()" title="Every scene of the hook (the opening, before the first chapter) becomes a 3D action scene written only for its words: something moves fast from the first frame, the camera never stops, and there is a hit on the key word. Claude writes each one and the app runs it in a locked browser before it may play. Paid: about $0.50 to $1.20 a scene.">🔥 Hook in 3D</button>
                                         <button class="xv-btn small" type="button" onclick="xvMixDeal()" title="Deal the styles again across the whole video (a new random deal from the ticked styles). You see what would change and what it costs before anything is done.">🎲 Deal the styles</button>
                                     </div>
                                     <div id="xvMixInfo" style="color:#94a3b8; margin-top:4px;"></div>
@@ -19004,6 +19005,25 @@ Thank you for watching!`;
             if (!d.success) { _xvStatus('❌ ' + _xvEsc(d.error || 'Could not change the free scene.'), '#f87171'); return false; }
             if (done) _xvStatus(done, '#34d399');
             return true;
+        }
+        // 🔥 The whole hook as 3D action scenes (user, 2026-12-27: "the hook scenes MUST be more exciting, more action,
+        // more advanced 3D scenes"). One job writes them one after the other; a scene that has one is left alone
+        // unless you ask for all of them again.
+        async function xvHook3d() {
+            const have = Object.keys(((_xv.state || {}).free || {}).scenes || (_xv.state || {}).free_scenes || {}).length;
+            if (!confirm('🔥 Claude writes a 3D action scene for every scene of the hook that has none yet (fast action from the first frame, a moving camera, a hit on the key word).\n\nPaid: about $0.50 to $1.20 a scene (two Claude calls each; an estimate), one scene after the other, about 3 to 6 minutes a scene. The app runs each one in a locked browser before it may play. Your flat hook cards are kept: turn a 3D scene off on its card to get the card back.\n\nMake the hook 3D?')) return;
+            let again = false;
+            let d = await _xvPost(_xvApi('/free-scene'), { title: _xv.title, action: 'hook' });
+            if (d.success && d.nothing) {
+                if (!confirm('Every hook scene has a 3D scene already. Write all of them again from the start, to the new action rules? (Paid again, as above.)')) { await _xvApply(d); return; }
+                again = true;
+                d = await _xvPost(_xvApi('/free-scene'), { title: _xv.title, action: 'hook', again: true });
+            }
+            await _xvApply(d);
+            if (!d.success) { _xvStatus('❌ ' + _xvEsc(d.error || 'Could not start the hook scenes.'), '#f87171'); return; }
+            _elLog('🔥 Explainer: Claude writes ' + ((d.hook || []).length) + ' hook scene(s) in 3D' + (again ? ' again' : ''));
+            _xvStatus('<span class="xv-spin"></span>🔥 Claude is writing ' + ((d.hook || []).length) + ' hook scene(s) in 3D, one after the other…', '#fbbf24');
+            await xvRefresh();
         }
         async function xvFreeMake(id, again) {
             if (!confirm((again ? 'Claude writes ' + id + '’s free scene again from the start' : 'Claude writes a 3D scene made only for ' + id + '’s words')

@@ -16673,6 +16673,52 @@ def explainer_free_scene(pid):
             return jsonify({"success": False, "error": "That slide has no free scene yet."}), 400
         _xv_log(f"🎬 Free scene {sid}: {'removed' if action == 'remove' else 'plays' if action == 'on' else 'turned off (its program is kept)'}")
         return jsonify({"success": True, **_xv_state(p)})
+    if action == "hook":
+        # 🔥 Every scene of the hook as a 3D action scene, one after the other (user, 2026-12-27: "the hook scenes
+        # MUST be more exciting, more action, more advanced 3D scenes"). `again`: also the ones that have one.
+        if not _xv.find_chrome():
+            return jsonify({"success": False, "error": "Free scenes need Google Chrome on this computer: every new scene is "
+                            "run there first, before it may play."}), 400
+        hook_client = _get_anthropic_client(timeout=900.0)
+        if hook_client is None:
+            return jsonify({"success": False, "needs_key": True, **_xv_state(p),
+                            "error": "Add your Anthropic API key in 🔑 API Keys first."}), 400
+        have = _free.scenes_of(p.data)
+        ids = [k for k in _free.hook_ids(p.compile()) if data.get("again") or not (have.get(k) or {}).get("code")]
+        if not ids:
+            return jsonify({"success": True, "nothing": True, **_xv_state(p)})
+
+        def hook_job(proj, cancel, status):
+            made, failed, spent = [], [], 0.0
+            for n, one_id in enumerate(ids):
+                if cancel is not None and cancel.is_set():
+                    break
+
+                def part(*a, _n=n, **k):          # each scene's own progress, as a share of the whole job
+                    try:
+                        frac = float(a[2]) if len(a) > 2 else float(k.get("progress") or 0)
+                    except (TypeError, ValueError):
+                        frac = 0.0
+                    msg = (a[1] if len(a) > 1 else k.get("message")) or ""
+                    status("freescene", f"Hook scene {_n + 1} of {len(ids)}: {msg}", (_n + frac) / len(ids))
+                try:
+                    res = _free.make_scene(proj, hook_client, cancel, part, _xv_log, sid=one_id)
+                    _xv_free_leave_world(proj, one_id)
+                    made.append(one_id)
+                    spent += float(res.get("cost") or 0)
+                except _xv.Cancelled:
+                    raise
+                except Exception as e:  # noqa: BLE001 - the other scenes of the hook are still made
+                    failed.append(one_id)
+                    _xv_log(f"🔥 Hook scene {one_id} was not made: {str(e)[:200]}")
+            return {"message": f"🔥 {len(made)} hook scene(s) are 3D action scenes now (${spent:.2f})"
+                    + (f"; not made: {', '.join(failed)} (see the log)" if failed else ""), "changed": made}
+
+        if not _xv.start_job(p, "freescene", hook_job, _xv_log):
+            return jsonify({"success": False, **_xv_state(p),
+                            "error": "Something is already running for this video. Try again when it is done."}), 409
+        logger.info(f"🔥 Explainer hook in 3D: {', '.join(ids)}")
+        return jsonify({"success": True, "hook": ids, **_xv_state(p)})
     if action != "make":
         return jsonify({"success": False, "error": "Unknown action."}), 400
     try:

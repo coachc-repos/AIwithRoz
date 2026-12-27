@@ -586,6 +586,54 @@ def scene_pictures(project, sid: str) -> list:
     return out
 
 
+# 🔥 The hook (the creator, 2026-12-27: "the hook scenes MUST be more exciting, more action, more advanced 3D
+# scenes"). The opening's scenes were flat cards, and a free scene was told "slow moves". A scene of the hook is
+# written to these rules, which win over rule 5.
+HOOK_RULES = """THIS SCENE IS IN THE HOOK: the first seconds of the video, where a viewer decides to stay or leave. It must be the most exciting picture of the video. These rules win over rule 5 and over "slow moves":
+- ACTION FROM THE FIRST FRAME. At t 0 something is already moving fast, and the thing the words are about DOES something a viewer feels: a price line plunges through the floor, a chip cracks apart, a tower of documents topples, robots pour through a broken door, a meter spins up. Never a thing that only stands there, never a logo on a stand.
+- THE CAMERA NEVER STOPS. Four to seven S.shot keys: start close and low, sweep past something near the lens, push in fast, rise or swing round to what comes next on its word. Each move is finished in 0.4 to 1.2 seconds. Hold still only for the last 0.5 second.
+- A HIT ON THE KEY WORD. On the word that carries the point, an impact: the thing slams down or bursts (S.move over 0.25 to 0.4 seconds, S.ease.back), S.particles fly from it (sparks, glass, paper, coins), a S.light flashes on, and the camera jolts a little on that word.
+- SCALE. One thing far larger than a person beside it (a giant chip over a street, a bill the size of a building, a wall of screens), with people or cars small at its foot, and near things rushing past the lens.
+- TEN THINGS MOVE. Besides the action, at least ten things move the whole time: lights sweep and blink, debris falls, screens change, a crowd shifts, vehicles pass, smoke or dust drifts.
+- A DARK SET WITH HARD LIGHT. Night or a dark hall, strong coloured rim light on the hero, glow on what is lit, {haze} for depth. The deck's own colours; the accent only on the thing the words are about.
+- A SHORT SCENE (under 3 seconds) is one action and one camera move, complete by two thirds of the scene.
+Still true in the hook: every number and name on screen is in the scene's words or its slide; real library models for people, buildings, devices and vehicles; true sizes; the budget of rule 7."""
+
+
+def hook_end(compiled: dict) -> float:
+    """The second the hook ends: where the intro sting or the first chapter card starts; with neither, where the
+    first section ends; with one section only, 30 seconds."""
+    slides = list(compiled.get("slides") or [])
+    for m in slides:
+        if m.get("kind") in ("intro", "chapter"):
+            return float(m["t0"])
+    first = next((m.get("section") for m in slides if m.get("kind") != "credibility"), None)
+    for m in slides:
+        if m.get("kind") != "credibility" and m.get("section") != first:
+            return float(m["t0"])
+    return 30.0
+
+
+def in_hook(compiled: dict, sid: str) -> bool:
+    """Whether this slide is in the opening: a hook card, or any other scene that starts before the hook ends."""
+    for m in compiled.get("slides") or []:
+        if str(m.get("id")) != str(sid):
+            continue
+        kind = str(m.get("kind") or "")
+        if kind in ("hook-card", "hook_card", "hookcard"):
+            return True
+        if kind in ("intro", "credibility", "chapter", "end", "demo", "video") or m.get("insert"):
+            return False
+        return float(m["t0"]) < hook_end(compiled) - 0.05
+    return False
+
+
+def hook_ids(compiled: dict) -> list:
+    """The slides of the hook that can be a free scene, in time order."""
+    return [str(m.get("id")) for m in (compiled.get("slides") or [])
+            if not (m.get("insert") and not m.get("new_slide")) and in_hook(compiled, str(m.get("id")))]
+
+
 def scene_request(project, compiled: dict, sid: str) -> dict:
     """What the writer is told about one beat, and what the page gives its program:
     {"id", "kind", "dur", "spoken", "words", "before", "after", "markup", "pictures", "data"}."""
@@ -627,7 +675,7 @@ def scene_request(project, compiled: dict, sid: str) -> dict:
             "images": {p["key"]: {"src": p["src"], "w": p["w"], "h": p["h"]} for p in pictures}}
     return {"id": str(sid), "kind": m.get("kind") or "slide", "dur": dur, "spoken": spoken, "words": words,
             "before": before[-400:], "after": after[:400], "markup": markup[:6000], "pictures": pictures, "data": data,
-            "catalog": model_catalog()}
+            "catalog": model_catalog(), "hook": in_hook(compiled, str(sid))}
 
 
 def task_text(req: dict, *, notes: str = "", old: Optional[dict] = None, error: str = "") -> str:
@@ -635,6 +683,8 @@ def task_text(req: dict, *, notes: str = "", old: Optional[dict] = None, error: 
     words = " ".join(f"{w}[{t:.1f}]" for w, t in req["words"])
     parts = [f"THE SCENE: {req['id']}, {req['dur']:.1f} seconds.",
              "Its words, each with the second it is said (S.at finds them):", words or "(no words)", ""]
+    if req.get("hook"):
+        parts += [HOOK_RULES, ""]
     if req.get("before"):
         parts += ["Said just before it (another scene shows that): " + req["before"], ""]
     if req.get("after"):
@@ -731,7 +781,9 @@ def make_scene(project, client, cancel, status, log, *, sid: str, notes: str = "
     if look_pass_on() and not old and res.get("stills") and not (cancel is not None and cancel.is_set()):   # (a new scene; a note changes only what it asks)
         status("freescene", f"{xv.MODEL_LABEL} is looking at {sid}'s scene and adding detail…", 0.75)
         try:
-            better = write_scene(client, context, req, notes=LOOK_NOTES,
+            better = write_scene(client, context, req,
+                                 notes=LOOK_NOTES + (" This is a hook scene: keep every action, the fast camera and the hit on "
+                                                     "the key word, and add more motion, not less." if req.get("hook") else ""),
                                  old={"code": got["code"], "idea": got["idea"]}, stills=res["stills"], cancel=cancel, progress=prog)
             project.add_usage(better["usage"])
             cost += xv.usage_cost(better["usage"])

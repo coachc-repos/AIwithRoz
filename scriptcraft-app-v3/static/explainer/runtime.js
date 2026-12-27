@@ -3538,7 +3538,7 @@
         for (var i = 0; i < secs.length; i++) {
             var sec = secs[i];
             if (!sec.classList.contains('on')) {
-                if (sec.__shots) for (var h = 0; h < sec.__shots.length; h++) { var hv = sec.__shots[h].vid; if (hv && !hv.paused) hv.pause(); }
+                if (sec.__shots) for (var h = 0; h < sec.__shots.length; h++) { var hv = sec.__shots[h].vid; if (hv && !hv.paused) hv.pause(); toonRewind(hv); }
                 continue;
             }
             var list = toonShotMount(sec, i);
@@ -3549,7 +3549,7 @@
             for (var j = 0; j < list.length; j++) {
                 var S = list[j], on = j === cur;
                 S.el.style.visibility = on ? 'visible' : 'hidden';
-                if (!on) { if (S.vid && !S.vid.paused) S.vid.pause(); continue; }
+                if (!on) { if (S.vid && !S.vid.paused) S.vid.pause(); toonRewind(S.vid); continue; }
                 var t0 = j === 0 ? Math.min(S.t, +sec.dataset.t0 || S.t) : S.t, t1 = j + 1 < list.length ? list[j + 1].t : end;
                 var u = Math.max(0, t - t0), p = clamp(u / Math.max(2.5, t1 - t0), 0, 1);
                 if (S.mouth) {
@@ -3581,8 +3581,15 @@
                     var want = Math.min(u * rate, Math.max(0, len - 0.05));
                     V._xvOwnRate = true;
                     if (toonPlay) rate *= PLAY_RATE;                 // ⏩ (the preview's speed; `want` is from the time given, so it is right already)
-                    V.style.visibility = V.readyState >= 2 ? 'visible' : 'hidden';
-                    if (CFG.mode === 'preview' && toonPlay && V.readyState < 2 && !V.error && want < len - 0.3) waitFor = true;
+                    // A clip that is still going to its place (user, 2026-12-27: on a replay the shots "are still until
+                    // the animation catches up ... I can't see the animation animating when it starts"). The clip had
+                    // played to its end, so a replay sent it back to its start; the clock ran on while it went there,
+                    // and each time it fell 0.35 s behind it was sent again. Now the clock waits for it like for a clip
+                    // that is loading, it is sent once, and a shot that is off screen goes back to its start by itself.
+                    var busy = !!V.seeking;
+                    if (!busy) S.far = false;
+                    V.style.visibility = V.readyState >= 2 && !(busy && S.far) ? 'visible' : 'hidden';
+                    if (CFG.mode === 'preview' && toonPlay && (V.readyState < 2 || busy) && !V.error && want < len - 0.3) waitFor = true;
                     if (S.tag) {
                         var note = V.error ? ' · ⚠️ the clip did not load' : V.readyState >= 2 ? (toonPlay || toonHold ? '' : ' (playing in a loop)') : ' · loading the clip…';
                         var txt = 'Shot ' + S.n + ' of ' + S.of + ' · ' + S.what + note;
@@ -3609,8 +3616,11 @@
                     } else {
                         V.loop = false; S.idle = null;
                         if (V.playbackRate !== rate) V.playbackRate = rate;
-                        if (V.paused) { try { V.currentTime = want; } catch (e) {} var pr = V.play(); if (pr && pr.catch) pr.catch(function () {}); }
-                        else if (Math.abs(V.currentTime - want) > 0.35) { try { V.currentTime = want; } catch (e) {} }
+                        if (V.paused) {
+                            if (!busy && Math.abs(V.currentTime - want) > 0.05) { S.far = Math.abs(V.currentTime - want) > 0.8; try { V.currentTime = want; } catch (e) {} }
+                            var pr = V.play(); if (pr && pr.catch) pr.catch(function () {});
+                        }
+                        else if (!busy && Math.abs(V.currentTime - want) > 0.35) { S.far = Math.abs(V.currentTime - want) > 0.8; try { V.currentTime = want; } catch (e) {} }
                     }
                 }
                 if (S.img) {
@@ -3634,6 +3644,11 @@
             }
         }
         toonBuffer(waitFor);
+    }
+    // A clip that is not on screen waits at its start, so its shot begins on a frame that is there already.
+    function toonRewind(v) {
+        if (CFG.mode !== 'preview' || !v || v.readyState < 1 || v.seeking || !v.paused) return;
+        if (v.currentTime > 0.05) { try { v.currentTime = 0; } catch (e) {} }
     }
     function toonBuffer(on) {
         if (on === toonBuf || CFG.mode !== 'preview') return;
