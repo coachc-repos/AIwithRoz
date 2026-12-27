@@ -1168,6 +1168,17 @@ def _animation_rows_to_markdown(rows: list) -> str:
 
 @app.after_request
 def add_no_cache_headers(response):
+    # A file of a video that is asked for by its own time (&v=<the file's time>: a cartoon shot's clip, a slide's
+    # clip) may be kept by the browser: its address changes when the file does. With no-store on every answer the
+    # preview asked for each cartoon clip again at the very start of its shot, on every replay (83 times in one
+    # afternoon, 2026-12-27), which is slow on the hosted app.
+    try:
+        if (request.method == "GET" and request.endpoint == "explainer_file" and request.args.get("v")
+                and request.args.get("download") != "1" and response.status_code in (200, 206, 304)):
+            response.headers["Cache-Control"] = "private, max-age=604800, immutable"
+            return response
+    except Exception:  # noqa: BLE001 - the plain rule below
+        pass
     response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
     response.headers["Pragma"] = "no-cache"
     response.headers["Expires"] = "0"
@@ -13171,6 +13182,23 @@ def explainer_toon_draw(pid):
     if "still" in data:                            # 🎞️ these scenes show their still pictures again, or their clips
         _xtd.set_still(p, [str(x) for x in data.get("still") or []], bool(data.get("on", True)))
         return jsonify({"success": True, **_xv_state(p)})
+    if data.get("split"):                          # ✂️ one scene a shot (free: nothing is drawn or animated again)
+        if any(_xv.job_running(p.id, lane) for lane in ("", "draw", "anim", "voice")) or _xv.busy_scenes(p.id):
+            return jsonify({"success": False, **_xv_state(p),
+                            "error": "Something is running for this video. Split the scenes when it is done."}), 409
+        import explainer_toonsplit as _split
+        res = _split.split(p, slides)
+        if res["version"]:
+            _xv_log("✂️ One scene a shot: " + "; ".join(f"{k} is now {len(v)} scenes ({', '.join(v)})" for k, v in res["split"].items())
+                    + f" (version {res['version']}; every shot keeps its drawing and its clip; ↶ Undo puts the scenes back)")
+        for k, why in (res.get("skipped") or {}).items():
+            _xv_log(f"✂️ {k} was not split: {why}")
+        return jsonify({"success": True, "split": res["split"], "skipped": res["skipped"], "nothing": not res["version"],
+                        **_xv_state(p)})
+    if "clip_on" in data:                          # 🎞️ / 🖼 one shot plays its clip, or shows its drawing (free)
+        if not _xtd.set_clip_on(p, str(data.get("shot") or ""), bool(data.get("clip_on"))):
+            return jsonify({"success": False, "error": "That shot has no clip yet. Animate it first."}), 400
+        return jsonify({"success": True, **_xv_state(p)})
     if data.get("mouths"):                         # 👄 look again for the speakers' mouths (a few small Claude calls)
         if _xv.job_running(p.id, "anim"):
             return jsonify({"success": False, "error": "The cartoon is being animated. Look for the mouths when that is done."}), 409
@@ -13213,7 +13241,8 @@ def explainer_toon_draw(pid):
                                shots=shot_keys or None)
             return {"message": f"🎞️ {res['made']} shot(s) animated" + (f", {res['failed']} not made (see the log; Animate tries them again)" if res["failed"] else "")
                     + (f"; {res['remade']} made again after the check" if res.get("remade") else "")
-                    + (f"; {res['kept_still']} keep their still drawing (the clip was not right twice)" if res.get("kept_still") else ""), **res}
+                    + (f"; {res['kept_still']} keep their still drawing (the clip was not right twice): press ▶ Play its clip on the shot's line to see the clip anyway" if res.get("kept_still") else "")
+                    + (f"; the check has a note on {res['noted']} new clip(s), on the shot's line (the clip plays)" if res.get("noted", 0) > 0 else ""), **res}
 
         if not _xv.start_job(p, "animate", anim_job, _xv_log, lane="anim",
                              label=(f"Cartoon animation for {len(shot_keys)} shot(s) of {', '.join(todo)}" if shot_keys
@@ -16714,7 +16743,13 @@ def explainer_free_scene(pid):
             return {"message": f"🔥 {len(made)} hook scene(s) are 3D action scenes now (${spent:.2f})"
                     + (f"; not made: {', '.join(failed)} (see the log)" if failed else ""), "changed": made}
 
-        if not _xv.start_job(p, "freescene", hook_job, _xv_log):
+        # (in a lane of its own, like a scene rewritten beside the video: the other scenes stay free to change
+        # for the half hour this takes)
+        if set(ids) & _xv.busy_scenes(p.id):
+            return jsonify({"success": False, **_xv_state(p),
+                            "error": "A hook scene is being rewritten right now. Try again when it is done."}), 409
+        if not _xv.start_job(p, "freescene", hook_job, _xv_log, lane="scene",
+                             label=f"🔥 Hook in 3D ({len(ids)} scene(s))", scenes=list(ids)):
             return jsonify({"success": False, **_xv_state(p),
                             "error": "Something is already running for this video. Try again when it is done."}), 409
         logger.info(f"🔥 Explainer hook in 3D: {', '.join(ids)}")

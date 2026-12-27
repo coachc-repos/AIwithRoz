@@ -177,6 +177,22 @@ assert [w["key"] for w in wins[:2]] == [s["key"] for s in shots] and wins[0]["t1
 assert "Mom walks in from the left and sits down." in td.act_prompt(shots[0]) and "NOBODY TALKS" in td.act_prompt(shots[1])
 assert "talks" not in td.act_prompt({"shot": "wide", "act": "Mom talks, her mouth moves, and she lifts her phone"}).split("Keep the drawing")[0], "mouths are the app's: no clip shows talking"
 assert "No text" in td.act_prompt(shots[0]) and td.clip_seconds(shots[0]) == td.CLIP_MIN and td.clip_seconds({"t0": 0, "t1": 7.2}) == 8
+# 🦾 a real person keeps real arms in a clip (user, 2026-12-27: "cartoon animations are still giving spagetti arms!":
+# every clip was told that each person has thin noodle arms, also Elon, whose drawing has normal arms)
+_cast = [{"name": "Elon Musk", "real": True, "aka": ["Elon", "Musk"], "look": "black jacket"}, {"name": "Mom", "toon": "woman", "hair": "grey"}]
+_elon = td.act_prompt({"shot": "close", "who": "Elon Musk", "draw": "Close on Elon Musk at the table.", "act": "Elon Musk frowns and leans back."}, _cast)
+assert "Elon Musk is drawn as a real person with NORMAL ADULT ARMS" in _elon and "never bends like a tube" in _elon
+assert "tube arms of the drawing" not in _elon and "noodle arms" not in _elon, "a shot of a real person alone never asks for tube arms"
+assert "Keep these arms and hands almost still" in _elon and "NOBODY TALKS" in _elon and "Elon Musk frowns and leans back." in _elon
+_both = td.act_prompt({"shot": "wide", "who": "Elon Musk, Mom", "draw": "Elon Musk and Mom at a table.", "act": "They look at each other."}, _cast)
+assert "Elon Musk is drawn as a real person" in _both and "The other people keep the plain bean bodies and the thin skin-tone tube arms" in _both
+_mom = td.act_prompt({"shot": "close", "who": "Mom", "draw": "Mom frowns at her phone.", "act": "Mom frowns."}, _cast)
+assert "They keep the plain bean bodies and the thin skin-tone tube arms" in _mom and "NORMAL ADULT ARMS" not in _mom
+_two = td.act_prompt({"shot": "wide", "who": "Elon Musk, Sam Altman", "draw": "Elon Musk faces Sam Altman.", "act": "They turn."},
+                     _cast + [{"name": "Sam Altman", "real": True, "aka": ["Sam", "Altman"]}])
+assert "Elon Musk and Sam Altman are drawn as a real person" in _two and "tube arms of the drawing" not in _two
+assert "never becomes a thin tube" in td.act_prompt({"shot": "insert", "draw": "A hand on a gavel.", "act": "The gavel comes down."}, _cast)
+assert td.act_prompt(shots[0]) == td.ANIM.format(act=td.act_prompt(shots[0]).split("cartoon. ", 1)[1].split(" Keep the drawing as it is", 1)[0], people=td.ANIM_PEOPLE), "with no cast given the prompt is as it was"
 assert td.anim_state(p2, c2)["can"] == 0, "a shot is animated from its drawing: no drawing, no clip"
 for s in shots:
     td.path_of(p2.dir, s["key"]).parent.mkdir(parents=True, exist_ok=True)
@@ -224,11 +240,57 @@ assert (res["made"], res["failed"]) == (1, 0) and len(asked) == 1, (res, len(ask
 assert td.clip_path(p2.dir, shots[0]["key"]).read_bytes() == kept, "the other shot's clip is not touched"
 assert td.clip_path(p2.dir, shots[1]["key"]).stat().st_mtime > 1000, "the picked shot has a new clip"
 assert td.animate(p2, c2, filmer=filmer, log=log, shots=["no-such-shot"]) == {"made": 0, "failed": 0}
+# 🔎 a clip the user asked for plays whatever the check says (user, 2026-12-27: "some i re-animate but nothing changes":
+# the check refused the new clip twice, the drawing stayed, and a second clip was paid for). The check looks once,
+# no second clip is made, and its words are on the shot's line. A run over the whole video keeps the old rule.
+real_check, real_frames = td.check_picture, td._clip_frames
+td._clip_frames = lambda path, secs: b"frames"
+td.check_picture = lambda client, jpeg, shot, cast, clip=False: {"score": 4, "why": "The folder vanishes in the last frame.", "fix": "Keep the folder."}
+try:
+    with p2.lock:
+        p2.data["toon_clip_off"] = [shots[1]["key"]]
+    asked.clear()
+    res = td.animate(p2, c2, filmer=filmer, log=log, shots=[shots[1]["key"]], client=object())
+    assert (res["made"], res["kept_still"], res["remade"], res["noted"]) == (1, 0, 0, 1) and len(asked) == 1, (res, len(asked))
+    assert p2.data["toon_clip_off"] == [] and shots[1]["key"] in td.clips_of(p2, c2), "the picked shot's new clip plays"
+    row = td.anim_state(p2, c2)["shot_list"][shots[0]["slide"]][1]
+    assert row["note"].startswith("4/10: The folder vanishes") and not row["off"] and row["moving"]
+    asked.clear()
+    res = td.animate(p2, c2, filmer=filmer, log=log, again=True, client=object())        # the whole video: the old rule
+    assert (res["made"], res["remade"], res["kept_still"]) == (2, 2, 2) and len(asked) == 4, (res, len(asked))
+    assert sorted(p2.data["toon_clip_off"]) == sorted(s["key"] for s in shots) and td.clips_of(p2, c2) == {}
+    assert all(r["off"] and r["note"] for r in td.anim_state(p2, c2)["shot_list"][shots[0]["slide"]])
+    assert td.set_clip_on(p2, shots[0]["key"], True) and list(td.clips_of(p2, c2)) == [shots[0]["key"]], "▶ Play its clip: the user's choice stands over the check"
+    assert td.set_clip_on(p2, shots[0]["key"], False) and td.clips_of(p2, c2) == {} and not td.set_clip_on(p2, "no-such-shot", True)
+    td.check_picture = lambda client, jpeg, shot, cast, clip=False: {"score": 9, "why": "", "fix": ""}
+    res = td.animate(p2, c2, filmer=filmer, log=log, again=True, client=object())
+    assert res["kept_still"] == 0 and p2.data["toon_clip_off"] == [] and p2.data["toon_clip_checks"] == {}, "a clip that passes starts clean"
+finally:
+    td.check_picture, td._clip_frames = real_check, real_frames
+# 🔎 the check of a clip knows what the clip was asked to do, and takes the first frame as the approved drawing
+_asked = {}
+_real_ask, _real_small = td._ask_json, td._small_jpeg
+td._ask_json = lambda client, jpeg, text: (_asked.__setitem__("text", text), {"score": 9, "why": "", "fix": ""})[1]
+td._small_jpeg = lambda data, width=1280: data
+try:
+    td.check_picture(object(), b"frames", {"shot": "insert", "draw": "A thick case folder lies on the bench.",
+                                           "act": "The gavel strikes and the case folder slides off the edge and drops out of frame."}, [], clip=True)
+    for want in ("The FIRST frame is the approved drawing", "nothing that is already in the first frame counts against the clip",
+                 "THE ACTION the animator was asked for: The gavel strikes and the case folder slides off the edge", "What the action asks for is right",
+                 "a real person's arms stay normal arms"):
+        assert want in _asked["text"], want
+    td.check_picture(object(), b"jpeg", {"shot": "wide", "draw": "A kitchen.", "act": "Mom walks in."}, [])
+    assert "THE ACTION the animator" not in _asked["text"] and "FIRST frame" not in _asked["text"], "a drawing is checked as before"
+finally:
+    td._ask_json, td._small_jpeg = _real_ask, _real_small
 p2._compiled = None
 c2 = p2.compile()
 src_gui = (ROOT / "web_gui.py").read_text(encoding="utf-8")
 assert 'shot_keys = [str(x) for x in data.get("shots") or [] if str(x)]' in src_gui and "shots=shot_keys or None" in src_gui
 assert "function _xvRenderToonShots()" in tpl and "async function xvToonAnimateShot(key, n)" in tpl and "{ animate: true, shots: [key] }" in tpl
+assert 'if "clip_on" in data:' in src_gui and "_xtd.set_clip_on(p, str(data.get(\"shot\") or \"\"), bool(data.get(\"clip_on\")))" in src_gui
+assert "async function xvToonClipOn(key, on, n)" in tpl and "{ shot: key, clip_on: !!on }" in tpl and "▶ Play its clip" in tpl
+assert 'if data.get("split"):' in src_gui and "async function xvToonSplit(all)" in tpl and "✂️ Split this scene into " in tpl
 td.set_still(p2, [shots[0]["slide"]], True)
 assert td.anim_state(p2, p2.compile())["moving"] == 0 and td.under(p2, p2.compile()) == [], "back to the stills; the clips are kept"
 td.set_still(p2, [shots[0]["slide"]], False)

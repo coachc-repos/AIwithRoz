@@ -11064,6 +11064,14 @@ def compile_composition(raw: str, timeline: Timeline, *, duration: float, plan: 
                                 rec["said"] = said
                                 rec["tesla"] = tesla_video          # 🚗 (a car in a video about Tesla is a Tesla)
                                 rec["key"] = _draw.shot_key(rec, toon.get("cast") or [])
+                        # ✂️ A shot whose scene was split into one scene a shot keeps the drawing it had then (the
+                        # split wrote its key on it: explainer_toonsplit.PIN), for as long as its take is the same.
+                        # (A part's words are fewer than its scene's were, and the words can decide the key above.)
+                        import explainer_toonsplit as _split
+                        _pin, _pin_take = _split.pin_of(attrs.get(_split.PIN))
+                        if (_pin and _pin != rec["key"] and _pin_take == str(rec.get("take") or "")
+                                and toon.get("dir") and _draw.path_of(toon["dir"], _pin).is_file()):
+                            rec["key"] = _pin
                         attrs["data-key"] = rec["key"]
                         mouth = (toon.get("mouths") or {}).get(rec["key"])
                         if mouth:           # 👄 where the speaker's mouth is in the drawing (explainer_toondraw.find_mouths)
@@ -13041,7 +13049,12 @@ class Project:
         values, logos or timing change."""
         n = n or self.data.get("current") or 0
         host = self.presenter()
-        media_key = sorted((c.get("id"), c.get("slide"), c.get("status"), clip_place(c))
+        # (a clip's length is in the key: a video slide holds the story for as long as its clip is. A clip trimmed
+        # after the video was last compiled kept its old hold: it froze on its last frame until the old length was
+        # over. User, 2026-12-27: "when trimming a clip and putting it up front ... it will freeze at the end and
+        # keep going as if the clip is longer". The opening clip was 19.5 s long with a hold of 35.2 s.)
+        media_key = sorted((c.get("id"), c.get("slide"), c.get("status"), clip_place(c),
+                            c.get("seconds"), c.get("start"), c.get("end"), c.get("file"))
                            for c in load_youtube(self.data).get("clips") or [])
         import explainer_clipscene as _xc
         voices = _xc.voices(self)

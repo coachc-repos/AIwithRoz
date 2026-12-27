@@ -27,6 +27,7 @@ import io
 import os
 import re
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Callable, Optional
@@ -130,9 +131,19 @@ def check_picture(client, jpeg: bytes, shot: dict, cast: list, *, clip: bool = F
     """{score: 0-10, why, fix}: Claude's look at a drawing (or, with `clip`, at frames of a clip side by side)
     against its brief and the rules. One Claude call."""
     people = "; ".join(look_line(c) for c in people_of(shot, cast)) or "(none of the cast)"
-    extra = ("These are frames of a short ANIMATED clip of the drawing, in order, side by side. Also check across the "
-             "frames: the people stay the same people with the same look (nobody appears or vanishes, no face changes "
-             "style), every mouth stays closed, and nothing melts or morphs.\n" if clip else "")
+    # (A clip was judged like a new drawing, and was not told what it had been asked to do: on 2026-12-27 nine of ten
+    # clips of one shot were refused because "the case folder vanishes", which the shot's action asks for, and every
+    # clip of another because the wall clock of its own drawing has numbers on it. No new clip could pass.)
+    act = " ".join(str(shot.get("act") or "").split())
+    extra = ("These are frames of a short ANIMATED clip of the drawing, in order, side by side. The FIRST frame is the "
+             "approved drawing: nothing that is already in the first frame counts against the clip (lettering or numbers "
+             "on a prop, the shape of a prop, how a person looks). Judge only what the clip CHANGED from it. "
+             + (f"THE ACTION the animator was asked for: {act[:400]} What the action asks for is right, also when a thing "
+                "moves, falls or leaves the picture, or a person leans or turns. " if act else "")
+             + "Check across the frames: the people stay the same people with the same look (nobody appears, and nobody "
+             "vanishes unless the action says so; no face changes style), every mouth stays closed, a real person's arms "
+             "stay normal arms as in the first frame (never a thin tube or a noodle), and nothing melts or morphs.\n"
+             if clip else "")
     got = _ask_json(client, _small_jpeg(jpeg, 1568), (
         "You check one drawing of a hand-drawn cartoon explainer before it is used. " + extra
         + "THE BRIEF the illustrator got: " + (brief_of(shot) + (" " + POST_CARDS if about_posts(shot) else "")
@@ -739,7 +750,44 @@ ANIM_PEOPLE = ("The same people, and only them: nobody new comes in and nobody l
                "closed line, never open. Eyes blink now and then; heads, arms, hands and bodies move in simple, calm, "
                "clear poses. Things are things: no object gets eyes, a mouth or a face. ")
 ANIM_THINGS = ("Only what is already in the drawing moves. Things are things: no object gets eyes, a mouth or a face, "
-               "and no character appears. No person comes into the frame; a hand that is already there may move. ")
+               "and no character appears. No person comes into the frame; a hand that is already there may move. "
+               "A hand, a wrist or an arm in the picture keeps the exact shape and thickness it has in the drawing: it "
+               "never becomes a thin tube and never stretches. ")
+# 🦾 A real person's arms in a clip (user, 2026-12-27, with a frame of a clip where a thin bent tube came out of
+# Elon's sleeve behind his hand: "cartoon animations are still giving spagetti arms!"). The drawings have had normal
+# arms for a real person since 2026-12-23, but every clip was still told that each person has "thin skin-tone noodle
+# arms", so the video model bent a real arm into a tube as soon as it moved. Now the people line of a clip follows
+# who is in the shot: the tube arms are named only for the plain bean people, a real person's arms are said to be
+# normal and to stay as drawn, and a real person's arms and hands are kept almost still.
+ANIM_SAME = ("The same people, and only them: nobody new comes in and nobody leaves. Each keeps the look of the drawing: "
+             "the same head and face, the same eyes with no eyelashes, the same hair shape, the same body and the same clothes. ")
+ANIM_PLAIN = ("{who} the plain bean bodies and the thin skin-tone tube arms of the drawing, each arm ending in its small "
+              "hand with short fingers (keep every hand as drawn). ")
+ANIM_REAL = ("{names} {verb} drawn as a real person with NORMAL ADULT ARMS: as thick as a real arm from the shoulder to the "
+             "wrist, filling the sleeve, with a normal wrist and a full-size hand. For the whole clip each of these arms "
+             "keeps the exact length and thickness it has in the drawing: it never gets thinner or longer, never bends "
+             "like a tube, a rope or a noodle, never slides out of its sleeve, and a hand never leaves its wrist. An arm "
+             "bends only at the shoulder, the elbow and the wrist. Keep these arms and hands almost still: the head, the "
+             "eyes and the shoulders do the moving, and a hand that rests on something stays where it is. ")
+ANIM_QUIET = ("NOBODY TALKS: every mouth stays closed and still for the whole clip, a small closed line, never open. Eyes "
+              "blink now and then; heads and bodies move in simple, calm, clear poses. Things are things: no object "
+              "gets eyes, a mouth or a face. ")
+
+
+def anim_people(shot: dict, cast: Optional[list] = None) -> str:
+    """The people line of a clip's prompt, for the people this shot shows. With no cast given: as it always was."""
+    if cast is None:
+        return ANIM_PEOPLE
+    here = people_of(shot, cast)
+    real = [str(c.get("name") or "").strip() for c in here if c.get("real") and str(c.get("name") or "").strip()]
+    plain = [c for c in here if not c.get("real")]
+    out = ANIM_SAME
+    if real:
+        names = real[0] if len(real) == 1 else ", ".join(real[:-1]) + " and " + real[-1]
+        out += ANIM_REAL.format(names=names, verb="is" if len(real) == 1 else "are")
+    if plain or not real:
+        out += ANIM_PLAIN.format(who="The other people keep" if real else "They keep")
+    return out + ANIM_QUIET
 _ACT_DEFAULT = {
     "wide": "The people look at each other and gesture a little, and they blink; small things in the place move a little.",
     "close": "The person listens and thinks: the eyes blink, the head nods and tilts a little.",
@@ -751,7 +799,8 @@ def clip_path(project_dir, key: str) -> Path:
     return Path(project_dir) / DIR / f"{key}.mp4"
 
 
-def act_prompt(shot: dict) -> str:
+def act_prompt(shot: dict, cast: Optional[list] = None) -> str:
+    """What Grok is told for a shot's clip. `cast`: the video's people (cast_of), so a real person keeps real arms."""
     act = " ".join(str(shot.get("act") or "").split()).rstrip(".")
     # (what the writer said about talking is left out: mouths are the app's)
     act = re.sub(r",?\s*(?:and\s+)?(?:her|his|their|the)\s+mouth\s+(?:moves|opens(?:\s+and\s+closes)?)\b", "", act, flags=re.I)
@@ -775,7 +824,7 @@ def act_prompt(shot: dict) -> str:
     if car:
         text += (" Every car door stays closed for the whole clip: no door opens, lifts or closes, and nobody gets into or "
                  "out of a car. A car that moves drives smoothly along the road, its wheels turning, and keeps its shape.")
-    return ANIM.format(act=text, people=ANIM_THINGS if kind == "insert" else ANIM_PEOPLE)
+    return ANIM.format(act=text, people=ANIM_THINGS if kind == "insert" else anim_people(shot, cast))
 
 
 def clip_seconds(shot: dict) -> int:
@@ -910,9 +959,11 @@ def anim_state(project, compiled: dict) -> dict:
         if w["key"] not in shots:
             continue
         rows = by_slide.setdefault(w["slide"], [])
+        note = (project.data.get("toon_clip_checks") or {}).get(w["key"]) or {}
         rows.append({"key": w["key"], "n": len(rows) + 1, "t0": w["t0"], "t1": w["t1"],
                      "drawn": path_of(project.dir, w["key"]).is_file(), "moving": clip_fresh(project.dir, w["key"]),
-                     "spoken": w["key"] in spoken, "off": w["key"] in off})
+                     "spoken": w["key"] in spoken, "off": w["key"] in off,
+                     "note": (f"{float(note.get('score') or 0):g}/10: {str(note.get('why') or '')[:160]}" if note else "")})
     return {"shot_list": by_slide, "moving": len(have), "spoken": len(spoken), "can": len(can), "seconds": secs, "slides": sorted({s["slide"] for s in can}),
             "still": sorted(stills_off(project)), "low": round(secs * CLIP_PRICE_LOW, 2), "high": round(secs * CLIP_PRICE_HIGH, 2),
             "errors": [{"slide": shots[k]["slide"], "msg": v} for k, v in errors.items()]}
@@ -1001,10 +1052,17 @@ def animate(project, compiled: dict, *, slides: Optional[list] = None, again: bo
     only = {str(k) for k in (shots or []) if k}
     if only:
         slides, again = None, True
+    # The scenes or shots the user picked: their new clip plays, whatever the check says (user, 2026-12-27: "some i
+    # re-animate but nothing changes": on that day eight runs on one scene each made clips that the check refused
+    # twice, so the drawing stayed and a second clip was paid for). The check looks once and its words go on the
+    # shot's line; no second clip is made. A run over the whole video (the build's own) keeps the old rule: a clip
+    # the check refuses is made once more, and a shot whose second clip is refused shows its drawing.
+    picked = bool(only or slides)
     api_key = (api_key or xai_key() or "").strip()
     if not api_key and filmer is None:
         raise DrawError("There is no xAI (Grok) key. Add it under API keys.")
     filmer = filmer or film
+    cast = cast_of(project)                 # (who is a real person: their arms stay real arms in a clip)
     todo, seen = [], set()
     for s in shots_of(compiled):
         if (slides and s["slide"] not in slides) or s["key"] in seen or (only and s["key"] not in only):
@@ -1025,7 +1083,7 @@ def animate(project, compiled: dict, *, slides: Optional[list] = None, again: bo
             return
         try:
             out = clip_path(project.dir, s["key"])
-            filmer(act_prompt(s), _small_jpeg(path_of(project.dir, s["key"]).read_bytes()), out, api_key=api_key,
+            filmer(act_prompt(s, cast), _small_jpeg(path_of(project.dir, s["key"]).read_bytes()), out, api_key=api_key,
                    seconds=clip_seconds(s))
             secs = _probe_seconds(out)
             if secs < 0.5:
@@ -1049,9 +1107,8 @@ def animate(project, compiled: dict, *, slides: Optional[list] = None, again: bo
     # 🔎 Every new clip is looked at (three frames side by side): one that changed the people, opened a mouth, put a
     # face on a thing or made a device see-through is made once more with the correction; if that one is not right
     # either, the shot keeps its still drawing.
-    off, remade = [], 0
+    off, remade, notes, passed = [], 0, {}, set()
     if client is not None:
-        cast = cast_of(project)
         for n_done, s in enumerate([x for x in todo if x["key"] in lens]):
             if cancel is not None and cancel.is_set():
                 break
@@ -1065,6 +1122,12 @@ def animate(project, compiled: dict, *, slides: Optional[list] = None, again: bo
                     log(f"🔎 {s['slide']}: the clip was not checked ({str(e)[:100]})")
                     break
                 if res["score"] >= CHECK_PASS:
+                    notes.pop(s["key"], None)
+                    passed.add(s["key"])
+                    break
+                notes[s["key"]] = {"score": res["score"], "why": str(res["why"] or "")[:240], "at": time.time()}
+                if picked:
+                    log(f"🔎 {s['slide']}: the new clip plays; the check gave it {res['score']:g}/10 ({res['why']})")
                     break
                 log(f"🔎 {s['slide']}: clip {attempt + 1} scored {res['score']:g}/10 ({res['why']})"
                     + ("; made again" if attempt == 0 else "; the shot keeps its still drawing"))
@@ -1072,7 +1135,7 @@ def animate(project, compiled: dict, *, slides: Optional[list] = None, again: bo
                     off.append(s["key"])
                     break
                 try:
-                    filmer("IMPORTANT, a first clip got this wrong: " + (res["fix"] or res["why"]) + " " + act_prompt(s),
+                    filmer("IMPORTANT, a first clip got this wrong: " + (res["fix"] or res["why"]) + " " + act_prompt(s, cast),
                            _small_jpeg(path_of(project.dir, s["key"]).read_bytes()), out, api_key=api_key, seconds=clip_seconds(s))
                     lens[s["key"]] = round(_probe_seconds(out), 3)
                     remade += 1
@@ -1082,6 +1145,10 @@ def animate(project, compiled: dict, *, slides: Optional[list] = None, again: bo
                     break
     with project.lock:
         project.data["toon_clip_off"] = [k for k in (project.data.get("toon_clip_off") or []) if k not in seen] + off
+        # what the check said about a clip, for the shot's line on the page (a clip made again starts clean)
+        said = {k: v for k, v in (project.data.get("toon_clip_checks") or {}).items() if k not in lens and k not in passed}
+        said.update(notes)
+        project.data["toon_clip_checks"] = said
         clips = dict(project.data.get("toon_clips") or {})
         clips.update(lens)
         project.data["toon_clips"] = clips
@@ -1095,7 +1162,7 @@ def animate(project, compiled: dict, *, slides: Optional[list] = None, again: bo
             project.data["toon_still"] = [x for x in (project.data.get("toon_still") or []) if x not in theirs]
         project.data["toon_draw_v"] = int(project.data.get("toon_draw_v") or 0) + 1
     project.save()
-    return {"made": len(lens), "failed": len(failed), "remade": remade, "kept_still": len(off)}
+    return {"made": len(lens), "failed": len(failed), "remade": remade, "kept_still": len(off), "noted": len(notes) - len(off)}
 
 
 def _clip_frames(path: Path, seconds: float) -> bytes:
@@ -1121,6 +1188,21 @@ def set_still(project, slides: list, still: bool) -> None:
         project.data["toon_still"] = cur + (list(slides) if still else [])
         project.data["toon_draw_v"] = int(project.data.get("toon_draw_v") or 0) + 1
     project.save()
+
+
+def set_clip_on(project, key: str, on: bool) -> bool:
+    """This shot plays its clip, or shows its drawing (the clip is kept). The user's choice: it stands over what the
+    check said about the clip (user, 2026-12-27: "some i re-animate but nothing changes": the clip was made, the
+    check did not like it twice, and the drawing stayed with no word of it on the page). True when the shot has a clip."""
+    key = str(key or "")
+    if not key or not clip_path(project.dir, key).is_file():
+        return False
+    with project.lock:
+        off = [k for k in (project.data.get("toon_clip_off") or []) if k != key]
+        project.data["toon_clip_off"] = off + ([] if on else [key])
+        project.data["toon_draw_v"] = int(project.data.get("toon_draw_v") or 0) + 1
+    project.save()
+    return True
 
 
 # ---------------------------------------------------------------------------------------------

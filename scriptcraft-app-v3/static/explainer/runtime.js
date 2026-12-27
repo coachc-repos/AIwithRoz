@@ -3517,7 +3517,7 @@
     // page tells the dialog (xv: 'buffer'), which holds the clock and the sound until the clip has its first frames
     // (a few seconds at most). And the clips near the playhead are fetched before they are needed: of the scene on
     // screen, the one before it and the one after it.
-    var toonBuf = false, TOON_NEAR = 12, TOON_DRIFT = 1.5;
+    var toonBuf = false, TOON_NEAR = 12, TOON_DRIFT = 1.5, toonJump = false;
     function toonWarm(secs, t) {
         for (var i = 0; i < secs.length; i++) {
             var a = +secs[i].dataset.t0 || 0, b = +secs[i].dataset.t1 || 0;
@@ -3538,7 +3538,7 @@
         for (var i = 0; i < secs.length; i++) {
             var sec = secs[i];
             if (!sec.classList.contains('on')) {
-                if (sec.__shots) for (var h = 0; h < sec.__shots.length; h++) { var hv = sec.__shots[h].vid; if (hv && !hv.paused) hv.pause(); toonRewind(hv); }
+                if (sec.__shots) for (var h = 0; h < sec.__shots.length; h++) { sec.__shots[h].live = false; var hv = sec.__shots[h].vid; if (hv && !hv.paused) hv.pause(); toonRewind(hv); }
                 continue;
             }
             var list = toonShotMount(sec, i);
@@ -3549,7 +3549,7 @@
             for (var j = 0; j < list.length; j++) {
                 var S = list[j], on = j === cur;
                 S.el.style.visibility = on ? 'visible' : 'hidden';
-                if (!on) { if (S.vid && !S.vid.paused) S.vid.pause(); toonRewind(S.vid); continue; }
+                if (!on) { S.live = false; if (S.vid && !S.vid.paused) S.vid.pause(); toonRewind(S.vid); continue; }
                 var t0 = j === 0 ? Math.min(S.t, +sec.dataset.t0 || S.t) : S.t, t1 = j + 1 < list.length ? list[j + 1].t : end;
                 var u = Math.max(0, t - t0), p = clamp(u / Math.max(2.5, t1 - t0), 0, 1);
                 if (S.mouth) {
@@ -3593,8 +3593,6 @@
                     var busy = !!V.seeking;
                     V.style.visibility = V.readyState >= 2 || V._xvShown ? 'visible' : 'hidden';
                     if (V.readyState >= 2) V._xvShown = true;          // (once it has shown a frame it stays: a seek holds the last frame)
-                    // The clock waits only for a clip that is starting (loading, or going to its place before it plays).
-                    if (CFG.mode === 'preview' && toonPlay && !V.error && want < len - 0.3 && (V.readyState < 2 || (busy && V.paused))) waitFor = true;
                     if (S.tag) {
                         var note = V.error ? ' · ⚠️ the clip did not load' : V.readyState >= 2 ? (toonPlay || toonHold ? '' : ' (playing in a loop)') : ' · loading the clip…';
                         var txt = 'Shot ' + S.n + ' of ' + S.of + ' · ' + S.what + note;
@@ -3608,6 +3606,7 @@
                     } else if (!toonPlay) {
                         // Paused on this shot (the user clicked a scene): its clip plays in a loop from here, so the
                         // animation is seen without pressing play. A new place in the video starts it from there.
+                        S.live = false;
                         V.loop = true;
                         if (V.playbackRate !== rate) V.playbackRate = rate;
                         if (S.idle !== want || V.paused) {
@@ -3619,15 +3618,30 @@
                         if (!V.paused) V.pause();
                         if (Math.abs(V.currentTime - want) > 0.05) { try { V.currentTime = want; } catch (e) {} }
                     } else {
+                        // The clip plays with the clock. On the FIRST frame of a play, of a jump, or of this shot (user,
+                        // 2026-12-27: "the animation is still freezing when I go back to replay"; measured in a browser:
+                        // after a click on a scene the clip was left where its paused loop was, up to 1.5 s from the
+                        // clock; ahead of it, it reached its end early, stood on its last frame and was sent back, so
+                        // its end played twice; behind it, its end was cut) the clip is stopped and sent to the clock's
+                        // place, the clock waits while it goes there, and then it plays. After that it is left to play.
+                        var off = V.currentTime - want, fresh = toonJump || !S.live || V.loop || S.idle != null;
+                        S.live = true;
                         V.loop = false; S.idle = null;
                         if (V.playbackRate !== rate) V.playbackRate = rate;
-                        if (V.paused) {
-                            if (busy) { /* going to its place: it starts when it is there */ }
-                            else if (Math.abs(V.currentTime - want) > 0.12) { try { V.currentTime = want; } catch (e) {} }
+                        if (busy) { /* going to its place: it starts when it is there */ }
+                        else if (fresh && Math.abs(off) > 0.12) {
+                            if (!V.paused) V.pause();
+                            try { V.currentTime = want; } catch (e) {}
+                        } else if (V.paused) {
+                            // (a clip that ran a little ahead and is at its end stays on its last frame: it is not sent back)
+                            if (V.currentTime >= len - 0.05 && off >= -0.12) { /* at its end */ }
+                            else if (Math.abs(off) > 0.12) { try { V.currentTime = want; } catch (e) {} }
                             else { var pr = V.play(); if (pr && pr.catch) pr.catch(function () {}); }
                         }
-                        else if (!busy && Math.abs(V.currentTime - want) > TOON_DRIFT) { try { V.currentTime = want; } catch (e) {} }
+                        else if (Math.abs(off) > TOON_DRIFT) { V.pause(); try { V.currentTime = want; } catch (e) {} }
                     }
+                    // The clock waits only for a clip that is starting (loading, or going to its place before it plays).
+                    if (CFG.mode === 'preview' && toonPlay && !V.error && want < len - 0.3 && (V.readyState < 2 || (V.seeking && V.paused))) waitFor = true;
                 }
                 if (S.img) {
                     // One slow move a shot: 6% of the frame over the shot, on a picture drawn a little larger than the frame.
@@ -5340,6 +5354,8 @@
                 // on loop"); going to another place while paused (a click on a scene) loops that shot's clip.
                 var nt = +d.t || 0;
                 if (!d.playing) { if (toonPlay) toonHold = true; else if (Math.abs(nt - lastT) > 0.12) toonHold = false; }
+                // (play pressed, or the clock went to another place: a cartoon clip is put in step once, see toonShots)
+                toonJump = !!d.playing !== toonPlay || nt < lastT - 0.05 || nt > lastT + 0.5;
                 lastT = nt;
                 bookPlaying = !!d.playing;
                 toonPlay = !!d.playing;
@@ -5348,6 +5364,7 @@
                 // is given, so only what plays by itself needs the speed: every video on the page.
                 if (d.rate) { PLAY_RATE = Math.max(0.5, Math.min(4, +d.rate || 1)); rateVideos(); }
                 seek(lastT);
+                toonJump = false;
                 syncHost(lastT, !!d.playing);
                 placeBehind(lastT, !!d.playing);
                 syncBroll(lastT, !!d.playing);

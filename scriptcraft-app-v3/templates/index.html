@@ -15931,21 +15931,48 @@ Thank you for watching!`;
         function _xvRenderToonShots() {
             const box = document.getElementById('xvToonShots');
             if (!box) return;
-            const ta = (_xv.state || {}).toon_anim || {}, sel = _xvSceneSel() || {}, rows = (ta.shot_list || {})[sel.id] || [];
-            if (!rows.length) { box.innerHTML = ''; return; }
-            box.innerHTML = '<span style="color:#9ca3af;">Shots of ' + _xvEsc(sel.id || '') + ' (one at a time):</span> ' + rows.map(r => {
-                const what = r.spoken ? 'the mouth moves on the words' : r.off ? 'still drawing (its clip was not right)' : r.moving ? 'has a clip' : r.drawn ? 'no clip yet' : 'not drawn yet';
-                return '<span style="display:inline-flex; align-items:center; gap:3px; margin:2px 8px 2px 0; padding:2px 6px; border:1px solid #374151; border-radius:6px;">'
-                    + '<button class="xv-btn small" onclick="xvSeek(' + (+r.t0 + 0.05).toFixed(2) + ')" title="Go to this shot in the preview.">▶ Shot ' + r.n + ' · ' + _xvFmt(r.t0) + '–' + _xvFmt(r.t1) + '</button>'
-                    + '<span style="color:#9ca3af; font-size:11px;">' + what + '</span>'
+            const ta = (_xv.state || {}).toon_anim || {}, sel = _xvSceneSel() || {}, lists = ta.shot_list || {}, rows = lists[sel.id] || [];
+            const many = Object.keys(lists).filter(k => (lists[k] || []).length > 1).length;
+            // ✂️ One scene a shot (user, 2026-12-27: "break up the cartoon scene into smaller scenes"): free, and ↶ Undo puts it back.
+            const splitAll = many ? ' <button class="xv-btn small" onclick="xvToonSplit(true)"' + (ta.running ? ' disabled' : '') + ' title="Every cartoon scene with more than one shot becomes one scene a shot. Nothing is drawn or animated again and it costs nothing: every shot keeps its drawing and its clip. ↶ Undo puts the scenes back.">✂️ One scene a shot (' + many + ' scene' + (many === 1 ? '' : 's') + ')</button>' : '';
+            if (!rows.length) { box.innerHTML = splitAll; return; }
+            box.innerHTML = '<span style="color:#9ca3af;">Shots of ' + _xvEsc(_xvNum(sel.id || '')) + ' (one at a time):</span> ' + rows.map(r => {
+                const what = r.spoken ? 'the mouth moves on the words' : r.off ? 'shows its drawing: the check did not like its clip' + (r.note ? ' (' + r.note + ')' : '')
+                    : r.moving ? 'plays its clip' + (r.note ? ' (the check: ' + r.note + ')' : '') : r.drawn ? 'no clip yet' : 'not drawn yet';
+                return '<span style="display:inline-flex; align-items:center; gap:3px; margin:2px 8px 2px 0; padding:2px 6px; border:1px solid ' + (r.off ? '#b45309' : '#374151') + '; border-radius:6px; max-width:100%; flex-wrap:wrap;">'
+                    + '<button class="xv-btn small" onclick="xvScrubTo(' + (+r.t0 + 0.05).toFixed(2) + ')" title="Go to this shot in the preview.">▶ Shot ' + r.n + ' · ' + _xvFmt(r.t0) + '–' + _xvFmt(r.t1) + '</button>'
+                    + '<span style="color:' + (r.off ? '#fbbf24' : '#9ca3af') + '; font-size:11px;">' + _xvEsc(what) + '</span>'
+                    + (r.off ? '<button class="xv-btn small primary" data-key="' + _xvEsc(r.key) + '" onclick="xvToonClipOn(this.dataset.key, true, ' + r.n + ')" title="Play the clip that was made for this shot. No cost: the clip is there already.">▶ Play its clip</button>'
+                        : r.moving && !r.spoken ? '<button class="xv-btn small" data-key="' + _xvEsc(r.key) + '" onclick="xvToonClipOn(this.dataset.key, false, ' + r.n + ')" title="Show this shot’s drawing and not its clip. The clip is kept. No cost.">🖼 Drawing</button>' : '')
                     + (r.drawn && !r.spoken ? '<button class="xv-btn small" data-key="' + _xvEsc(r.key) + '" onclick="xvToonAnimateShot(this.dataset.key, ' + r.n + ')"' + (ta.running ? ' disabled' : '')
-                        + ' title="A new Grok clip for this shot only (about $0.07 a second of clip; an estimate). The other shots of the scene keep their clips.">🎞️ ' + (r.moving || r.off ? 'again' : 'animate') + '</button>' : '')
+                        + ' title="A new Grok clip for this shot only (about $0.07 a second of clip; an estimate). The new clip plays, whatever the check says about it. The other shots of the scene keep their clips.">🎞️ ' + (r.moving || r.off ? 'again' : 'animate') + '</button>' : '')
                     + '</span>';
-            }).join('');
+            }).join('')
+                + (rows.length > 1 ? ' <button class="xv-btn small" onclick="xvToonSplit(false)"' + (ta.running ? ' disabled' : '') + ' title="This scene becomes ' + rows.length + ' scenes, one shot each. Nothing is drawn or animated again and it costs nothing. ↶ Undo puts the scene back.">✂️ Split this scene into ' + rows.length + '</button>' : '')
+                + splitAll;
+        }
+        async function xvToonClipOn(key, on, n) {
+            const d = await _xvPost(_xvApi('/toon-draw'), { shot: key, clip_on: !!on });
+            await _xvApply(d);
+            _xvStatus(d.success ? (on ? '🎞️ Shot ' + n + ' plays its clip now.' : '🖼 Shot ' + n + ' shows its drawing (the clip is kept).') : '❌ ' + _xvEsc(d.error || 'Could not change it.'), d.success ? '#34d399' : '#f87171');
+        }
+        async function xvToonSplit(all) {
+            const sel = _xvSceneSel() || {}, lists = ((_xv.state || {}).toon_anim || {}).shot_list || {};
+            const ids = all ? Object.keys(lists).filter(k => (lists[k] || []).length > 1) : ((lists[sel.id] || []).length > 1 ? [sel.id] : []);
+            if (!ids.length) { _xvStatus('Every cartoon scene is one shot already.', '#fbbf24'); return; }
+            const parts = ids.reduce((sum, k) => sum + lists[k].length, 0);
+            if (!confirm('✂️ ' + (all ? ids.length + ' cartoon scene(s) become ' : _xvNum(sel.id) + ' becomes ') + parts + ' scenes, one shot each.\n\nNothing is drawn or animated again and it costs nothing: every shot keeps its drawing and its clip. Each shot is then a scene you can animate, revise or hide by itself. ↶ Undo puts the scenes back.\n\nSplit?')) return;
+            const d = await _xvPost(_xvApi('/toon-draw'), all ? { split: true } : { split: true, slides: ids });
+            await _xvApply(d);
+            if (!d.success) { _xvStatus('❌ ' + _xvEsc(d.error || 'Could not split the scenes.'), '#f87171'); return; }
+            const made = Object.keys(d.split || {}), left = Object.keys(d.skipped || {});
+            _xvStatus(made.length ? '✂️ ' + made.length + ' scene(s) split into one scene a shot.' + (left.length ? ' Not split: ' + left.map(k => _xvEsc(k + ' (' + d.skipped[k] + ')')).join('; ') + '.' : '')
+                : 'Nothing was split' + (left.length ? ': ' + left.map(k => _xvEsc(k + ' (' + d.skipped[k] + ')')).join('; ') : '') + '.', made.length ? '#34d399' : '#fbbf24');
+            if (made.length) _elLog('✂️ Explainer: ' + made.length + ' cartoon scene(s) split into one scene a shot');
         }
         async function xvToonAnimateShot(key, n) {
             const sel = _xvSceneSel() || {};
-            if (!confirm('Grok makes a new clip for shot ' + n + ' of ' + (sel.id || 'this scene') + ' only (one clip, about $0.07 a second; an estimate, xAI bills the real price). The other shots keep their clips.\n\nAnimate this shot?')) return;
+            if (!confirm('Grok makes a new clip for shot ' + n + ' of ' + _xvNum(sel.id || '') + ' only (one clip, about $0.07 a second; an estimate, xAI bills the real price). The new clip plays when it is made, whatever the check says about it. The other shots keep their clips.\n\nAnimate this shot?')) return;
             const d = await _xvPost(_xvApi('/toon-draw'), { animate: true, shots: [key] });
             if (!d.success) { _xvStatus('❌ ' + _xvEsc(d.error || 'Could not start the animation.'), '#f87171'); return; }
             _elLog('🎞️ Explainer: Grok animates shot ' + n + ' of ' + (sel.id || ''));
@@ -20169,9 +20196,20 @@ Thank you for watching!`;
             if (a.src && a.readyState > 0) a.currentTime = Math.min(narr, a.duration || narr);
             xvSeek(t);
         }
+        // A scene's own start, for a replay (user, 2026-12-27: the animations "are not always playing after I rewind
+        // and go back to the scene from the beginning"). A click on a scene went 0.45 to 1.2 s INTO the scene, to show
+        // it after its entrance: the first shot's animation was never seen from its start. While the video plays, a
+        // click now goes to the scene's first frame. While it is paused the picture is as before (after the
+        // entrance), and Play then starts the scene from its first frame.
+        function _xvGoTo(m, shown) {
+            const first = m.t0 + 0.02;
+            if (_xv.playing) { _xv.goFrom = null; xvScrubTo(first); return; }
+            xvScrubTo(shown);
+            _xv.goFrom = { t: _xv.t, t0: first };
+        }
         function xvGoSlide(id) {
             const m = ((_xv.state && _xv.state.slides) || []).find(x => x.id === id);
-            if (m) xvScrubTo(Math.min(m.t0 + Math.max(0.45, (m.fx_dur || 0) + 0.08), (m.t0 + m.t1) / 2));
+            if (m) _xvGoTo(m, Math.min(m.t0 + Math.max(0.45, (m.fx_dur || 0) + 0.08), (m.t0 + m.t1) / 2));
             if (m && m.hidden) _xvStatus('🙈 ' + _xvEsc(id) + ' is hidden, so the preview does not draw it. 👁 Show on its row puts it back.', '#fbbf24');
         }
         function xvStep(dir) {
@@ -20179,7 +20217,7 @@ Thank you for watching!`;
             const cur = _xvSlideAt(_xv.t);
             const i = cur ? list.findIndex(m => m.id === cur.id) : -1;
             const next = list[Math.max(0, Math.min(list.length - 1, i + dir))];
-            if (next) xvScrubTo(Math.min(next.t0 + 0.45, (next.t0 + next.t1) / 2));
+            if (next) _xvGoTo(next, Math.min(next.t0 + 0.45, (next.t0 + next.t1) / 2));
         }
         // Mute silences every sound in the preview: the narration, the intro /
         // end clips and the clips' own sound. Playback and the slides keep
@@ -20372,6 +20410,9 @@ Thank you for watching!`;
             if (_xv.actx && _xv.actx.state === 'suspended') _xv.actx.resume().catch(() => {});   // inside the click
             const end = _xvHasBookend() ? _xvWallEnd() : _xv.end;
             if (end && _xv.t >= end - 0.1) _xv.t = _xv.start || 0;
+            // ▶ after a click on a scene: the scene plays from its first frame (see _xvGoTo)
+            if (_xv.goFrom && Math.abs(_xv.t - _xv.goFrom.t) < 0.02) xvScrubTo(_xv.goFrom.t0);
+            _xv.goFrom = null;
             if (_xvHasBookend()) {
                 _xvBookPrime();
                 _xvTalkPrime();
@@ -20498,6 +20539,15 @@ Thank you for watching!`;
             if (!_xv.playing) return;
             const a = document.getElementById('xvAudio');
             if (_xv.end && a.currentTime >= _xv.end) { xvPause(); xvSeek(_xv.end); return; }   // end of the test clip
+            // ⏳ A cartoon shot's clip is on its way: the same wait as on the wall clock (a video with no intro, no
+            // video slide and no end clip plays on this clock, and it never waited: the clip started late).
+            if (_xv.bufferAt && performance.now() - _xv.bufferAt < XV_BUFFER_MS) {
+                if (!a.paused) { _xv.heldNarr = true; a.pause(); }
+                xvSeek(_xv.t);
+                requestAnimationFrame(_xvTick);
+                return;
+            }
+            if (_xv.heldNarr) { _xv.heldNarr = false; const hp = a.play(); if (hp && hp.catch) hp.catch(() => {}); }
             const skipTo = _xvHiddenEnd(a.currentTime);     // 🙈 a hidden scene: on to the first moment after it
             if (skipTo != null) {
                 if (isFinite(a.duration) && skipTo >= a.duration - 0.05) { xvPause(); xvSeek(a.duration); return; }
