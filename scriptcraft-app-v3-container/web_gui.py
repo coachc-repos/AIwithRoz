@@ -14269,6 +14269,7 @@ def explainer_preview(pid):
                          sims=_xv.sim_parts(p, comp),        # 🖥️ the simulated demos that play
                          cutouts=_xv.cutout_parts(p, comp),  # ✂️ quote slides: the speaker cut out of the photo
                          punch=_xv.punch_lines(p, comp),     # ⚡ punchy spoken sentences in big words
+                         countdown=_xv.countdown_numbers(p, comp),   # 🔢 a countdown's numbers, large as each is said
                          toon_src=_clip_url,                 # 🖍️ the drawn cartoon's drawings
                          toon_clips=_xv._toon_clips(p, comp, _clip_url))     # 🎞️ and its animated shots
     resp = Response(page, mimetype="text/html")

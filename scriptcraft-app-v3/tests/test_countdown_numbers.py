@@ -35,6 +35,8 @@ def check_page():
     for needle in ('"countdown": [c for c in (countdown or [])', "countdown=countdown_numbers(project, compiled)",
                    "def countdown_numbers(project"):
         assert needle in video, needle
+    # the preview page is built in web_gui.py, apart from the render page: it gets the numbers too
+    assert "countdown=_xv.countdown_numbers(p, comp)" in (APP / "web_gui.py").read_text(encoding="utf-8")
     for needle in ("CFG.countdown", "function placeCount(t)", "placeCount(t);", "countEl.id = 'xv-count'", "popCurve(a)"):
         assert needle in run, needle
     assert "#xv-count {" in css and "z-index: 860" in css
