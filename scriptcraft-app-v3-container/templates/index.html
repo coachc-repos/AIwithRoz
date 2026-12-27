@@ -15889,6 +15889,7 @@ Thank you for watching!`;
                 html += ' <button class="xv-btn small" onclick="xvToonMouths()"' + (ta.running ? ' disabled' : '') + ' title="Where someone says a line, the app moves that person’s mouth on the words. This looks again for the mouth in the selected scene’s drawings (or the ticked scenes; none selected: every scene). A mouth that is not clear on the face is left still. A few small Claude calls.">👄 Find the mouths again</button>';
                 html += ' <button class="xv-btn small" onclick="xvToonStill()" title="The selected scene (or the ticked scenes) shows its still drawings again, or its clips again. The clips are kept. No cost.">🖼 Stills ⇄ clips</button>';
                 if ((ta.errors || []).length) html += '<div style="color:#fca5a5; margin-top:4px;">Not animated: ' + ta.errors.map(e => _xvEsc(e.slide + ': ' + e.msg)).join(' · ') + '</div>';
+                html += '<div id="xvToonShots" style="margin-top:5px;"></div>';
                 html += '</div>';
             }
             // 🗣️ Character voices (both cartoon styles): the lines a person says, in that person's ElevenLabs voice.
@@ -15898,6 +15899,7 @@ Thank you for watching!`;
                 + '<button class="xv-btn small" onclick="xvToonVoices()" title="Give a person of the video an ElevenLabs voice. Claude finds the lines they say; the Voice Changer turns those stretches of the narration into their voice, at the same length, so no scene moves.">🗣️ Character voices…</button></div>';
             el.innerHTML = html;
             el.style.display = '';
+            _xvRenderToonShots();
             if (document.getElementById('xvVoicesDlg')) _xvVoicesRender();
         }
         // 🎞️ Animate the drawn shots (user, 2026-12-18: "full animation on the new stick arm style with mouth moving,
@@ -15919,6 +15921,33 @@ Thank you for watching!`;
             if (!d.success) { _xvStatus('❌ ' + _xvEsc(d.error || 'Could not start the animation.'), '#f87171'); return; }
             if (d.nothing) { _xvStatus('Every drawn shot is animated already. Draw the missing pictures first if some are not.', '#fbbf24'); await _xvApply(d); return; }
             _elLog('🎞️ Explainer: Grok animates the cartoon shots');
+            await xvRefresh();
+        }
+        // 🎞️ One shot by itself (user, 2026-12-27: "break up the cartoon scene into smaller scenes as I'm having to
+        // re-animate more than once ... some parts of the animations are fine and I don't want to re-render those
+        // spots"): the selected scene's shots in the order they play. ▶ goes to the shot; 🎞️ makes a new clip for
+        // that shot only, and the scene's other shots keep theirs.
+        function _xvRenderToonShots() {
+            const box = document.getElementById('xvToonShots');
+            if (!box) return;
+            const ta = (_xv.state || {}).toon_anim || {}, sel = _xvSceneSel() || {}, rows = (ta.shot_list || {})[sel.id] || [];
+            if (!rows.length) { box.innerHTML = ''; return; }
+            box.innerHTML = '<span style="color:#9ca3af;">Shots of ' + _xvEsc(sel.id || '') + ' (one at a time):</span> ' + rows.map(r => {
+                const what = r.spoken ? 'the mouth moves on the words' : r.off ? 'still drawing (its clip was not right)' : r.moving ? 'has a clip' : r.drawn ? 'no clip yet' : 'not drawn yet';
+                return '<span style="display:inline-flex; align-items:center; gap:3px; margin:2px 8px 2px 0; padding:2px 6px; border:1px solid #374151; border-radius:6px;">'
+                    + '<button class="xv-btn small" onclick="xvSeek(' + (+r.t0 + 0.05).toFixed(2) + ')" title="Go to this shot in the preview.">▶ Shot ' + r.n + ' · ' + _xvFmt(r.t0) + '–' + _xvFmt(r.t1) + '</button>'
+                    + '<span style="color:#9ca3af; font-size:11px;">' + what + '</span>'
+                    + (r.drawn && !r.spoken ? '<button class="xv-btn small" data-key="' + _xvEsc(r.key) + '" onclick="xvToonAnimateShot(this.dataset.key, ' + r.n + ')"' + (ta.running ? ' disabled' : '')
+                        + ' title="A new Grok clip for this shot only (about $0.07 a second of clip; an estimate). The other shots of the scene keep their clips.">🎞️ ' + (r.moving || r.off ? 'again' : 'animate') + '</button>' : '')
+                    + '</span>';
+            }).join('');
+        }
+        async function xvToonAnimateShot(key, n) {
+            const sel = _xvSceneSel() || {};
+            if (!confirm('Grok makes a new clip for shot ' + n + ' of ' + (sel.id || 'this scene') + ' only (one clip, about $0.07 a second; an estimate, xAI bills the real price). The other shots keep their clips.\n\nAnimate this shot?')) return;
+            const d = await _xvPost(_xvApi('/toon-draw'), { animate: true, shots: [key] });
+            if (!d.success) { _xvStatus('❌ ' + _xvEsc(d.error || 'Could not start the animation.'), '#f87171'); return; }
+            _elLog('🎞️ Explainer: Grok animates shot ' + n + ' of ' + (sel.id || ''));
             await xvRefresh();
         }
         async function xvToonMouths() {
@@ -19608,6 +19637,7 @@ Thank you for watching!`;
             _xv.sel = id;
             _xvStripMarks(true);
             if (!_xv.sceneList) _xvRenderSlides();
+            _xvRenderToonShots();           // 🎞️ the cartoon panel lists this scene's shots
         }
         function xvSceneStep(dir) {
             const list = _xvLiveSlides(), sel = _xvSceneSel(list);

@@ -1699,6 +1699,7 @@
     // item"). The number comes down to its size with a slight bounce as "Number ten" is said, holds, and leaves.
     // Over everything on the stage, whatever the scene is. Every frame is a function of t.
     var COUNT = (CFG.countdown || []).map(function (c) { return { n: +c.n, t: +c.t }; }).filter(function (c) { return c.n > 0 && isFinite(c.t); });
+    var countCv = null, countDy = 0;
     var countEl = null, countNow = -1, COUNT_LEAD = 0.1, COUNT_IN = 0.6, COUNT_HOLD = 1.55, COUNT_OUT = 0.42;
     function placeCount(t) {
         if (!COUNT.length || !stage) return;
@@ -1717,12 +1718,28 @@
             num.lastChild.textContent = String(c.n);
             num.className = 'cn-num' + (c.n >= 10 ? ' two' : '');
             countEl.style.display = 'block';
+            // The digits' own ink goes on the middle of the frame (user, 2026-12-27: "too high up on screen"):
+            // a font sets its digits above the middle of the line, more so in a condensed face. Measured, not guessed.
+            countDy = 0;
+            try {
+                var cs = window.getComputedStyle(num), fs = parseFloat(cs.fontSize) || 0, lh = parseFloat(cs.lineHeight) || fs;
+                var cx = (countCv || (countCv = document.createElement('canvas'))).getContext('2d');
+                cx.font = cs.fontStyle + ' ' + cs.fontWeight + ' ' + fs + 'px ' + cs.fontFamily;
+                var mt = cx.measureText(String(c.n));
+                var fa = mt.fontBoundingBoxAscent, fd = mt.fontBoundingBoxDescent;
+                if (isFinite(fa) && isFinite(fd) && isFinite(mt.actualBoundingBoxAscent)) {
+                    var base = (lh - (fa + fd)) / 2 + fa;                                   // the baseline, from the top of the line
+                    var ink = base - (mt.actualBoundingBoxAscent - mt.actualBoundingBoxDescent) / 2;   // the middle of the digits
+                    countDy = lh / 2 - ink;
+                }
+            } catch (e) { countDy = 0; }
+            num.style.transformOrigin = '50% calc(50% - ' + countDy.toFixed(1) + 'px)';
         }
         var a = clamp((t - (c.t - COUNT_LEAD)) / COUNT_IN, 0, 1), out = clamp((t - (c.t + COUNT_HOLD)) / COUNT_OUT, 0, 1);
         var oe = out * out * (3 - 2 * out);
         var sc = (1 + (1 - popCurve(a)) * 1.7) * (1 + 0.22 * oe);
         var op = Math.min(clamp(a / 0.22, 0, 1), 1 - oe);
-        num.style.transform = 'translate(-50%, -50%) scale(' + sc.toFixed(4) + ')';
+        num.style.transform = 'translate(-50%, calc(-50% + ' + countDy.toFixed(1) + 'px)) scale(' + sc.toFixed(4) + ')';
         num.style.opacity = op.toFixed(3);
         countEl.firstChild.style.opacity = (Math.min(clamp(a / 0.3, 0, 1), 1 - oe)).toFixed(3);
     }

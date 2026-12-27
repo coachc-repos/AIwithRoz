@@ -902,7 +902,18 @@ def anim_state(project, compiled: dict) -> dict:
     can = [s for k, s in shots.items() if k not in made_files and path_of(project.dir, k).is_file()]
     secs = sum(clip_seconds(s) for s in can)
     errors = {k: v for k, v in (project.data.get("toon_anim_errors") or {}).items() if k in shots and k not in made_files}
-    return {"moving": len(have), "spoken": len(spoken), "can": len(can), "seconds": secs, "slides": sorted({s["slide"] for s in can}),
+    # 🎞️ Each scene's shots in the order they play, so one shot can be animated again by itself:
+    # {slide: [{key, n, t0, t1, drawn, moving, spoken, off}]}.
+    off = set(project.data.get("toon_clip_off") or [])
+    by_slide: dict = {}
+    for w in shot_windows(compiled):
+        if w["key"] not in shots:
+            continue
+        rows = by_slide.setdefault(w["slide"], [])
+        rows.append({"key": w["key"], "n": len(rows) + 1, "t0": w["t0"], "t1": w["t1"],
+                     "drawn": path_of(project.dir, w["key"]).is_file(), "moving": clip_fresh(project.dir, w["key"]),
+                     "spoken": w["key"] in spoken, "off": w["key"] in off})
+    return {"shot_list": by_slide, "moving": len(have), "spoken": len(spoken), "can": len(can), "seconds": secs, "slides": sorted({s["slide"] for s in can}),
             "still": sorted(stills_off(project)), "low": round(secs * CLIP_PRICE_LOW, 2), "high": round(secs * CLIP_PRICE_HIGH, 2),
             "errors": [{"slide": shots[k]["slide"], "msg": v} for k, v in errors.items()]}
 
@@ -982,16 +993,21 @@ def _small_jpeg(data: bytes, width: int = 1280) -> bytes:
 
 def animate(project, compiled: dict, *, slides: Optional[list] = None, again: bool = False, api_key: str = "",
             cancel=None, status=None, log=print, filmer: Optional[Callable] = None, only_people: bool = False,
-            client=None) -> dict:
+            client=None, shots: Optional[list] = None) -> dict:
     """Animate the drawn shots that have a picture and no clip yet (`slides`: only theirs; `again`: new clips for
-    those slides). Paid: one Grok clip a shot. Returns {"made", "failed"}."""
+    those slides). `shots`: only the shots with these keys, each made anew, and every other shot of the scene
+    keeps the clip it has (user, 2026-12-27: "some parts of the animations are fine and I don't want to re-render
+    those spots"). Paid: one Grok clip a shot. Returns {"made", "failed"}."""
+    only = {str(k) for k in (shots or []) if k}
+    if only:
+        slides, again = None, True
     api_key = (api_key or xai_key() or "").strip()
     if not api_key and filmer is None:
         raise DrawError("There is no xAI (Grok) key. Add it under API keys.")
     filmer = filmer or film
     todo, seen = [], set()
     for s in shots_of(compiled):
-        if (slides and s["slide"] not in slides) or s["key"] in seen:
+        if (slides and s["slide"] not in slides) or s["key"] in seen or (only and s["key"] not in only):
             continue
         seen.add(s["key"])
         if s.get("talk") and s["key"] in (project.data.get("toon_mouths") or {}):
@@ -1074,6 +1090,9 @@ def animate(project, compiled: dict, *, slides: Optional[list] = None, again: bo
         project.data["toon_anim_errors"] = errs
         if slides and lens:               # (a scene animated on purpose plays its clips again)
             project.data["toon_still"] = [x for x in (project.data.get("toon_still") or []) if x not in slides]
+        if only and lens:                 # (so does the scene of a shot animated on purpose)
+            theirs = {s["slide"] for s in todo if s["key"] in lens}
+            project.data["toon_still"] = [x for x in (project.data.get("toon_still") or []) if x not in theirs]
         project.data["toon_draw_v"] = int(project.data.get("toon_draw_v") or 0) + 1
     project.save()
     return {"made": len(lens), "failed": len(failed), "remade": remade, "kept_still": len(off)}

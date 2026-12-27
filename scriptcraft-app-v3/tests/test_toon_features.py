@@ -211,6 +211,24 @@ still = xv.write_page(p2, c2, "render", "stills.html").read_text(encoding="utf-8
 assert '"toon_under": false' in still, "a still or a thumbnail shows the drawing"
 prev = xv.page_html(c2, mode="preview", toon_src=lambda rel: "/f?path=" + rel, toon_clips=pay)
 assert "media-src 'self'" in prev and '"toon_clips": {"' in prev
+# 🎞️ one shot by itself (user, 2026-12-27: "some parts of the animations are fine and I don't want to re-render
+# those spots"): a new clip for that shot only; the scene's other shot keeps the clip it has
+rows = st["shot_list"][shots[0]["slide"]]
+assert [(r["n"], r["key"]) for r in rows] == [(1, shots[0]["key"]), (2, shots[1]["key"])] and rows[0]["t1"] == rows[1]["t0"]
+assert all(r["drawn"] and r["moving"] and not r["spoken"] and not r["off"] for r in rows)
+kept = td.clip_path(p2.dir, shots[0]["key"]).read_bytes()
+os.utime(td.clip_path(p2.dir, shots[1]["key"]), (1, 1))
+asked.clear()
+res = td.animate(p2, c2, filmer=filmer, log=log, shots=[shots[1]["key"]])
+assert (res["made"], res["failed"]) == (1, 0) and len(asked) == 1, (res, len(asked))
+assert td.clip_path(p2.dir, shots[0]["key"]).read_bytes() == kept, "the other shot's clip is not touched"
+assert td.clip_path(p2.dir, shots[1]["key"]).stat().st_mtime > 1000, "the picked shot has a new clip"
+assert td.animate(p2, c2, filmer=filmer, log=log, shots=["no-such-shot"]) == {"made": 0, "failed": 0}
+p2._compiled = None
+c2 = p2.compile()
+src_gui = (ROOT / "web_gui.py").read_text(encoding="utf-8")
+assert 'shot_keys = [str(x) for x in data.get("shots") or [] if str(x)]' in src_gui and "shots=shot_keys or None" in src_gui
+assert "function _xvRenderToonShots()" in tpl and "async function xvToonAnimateShot(key, n)" in tpl and "{ animate: true, shots: [key] }" in tpl
 td.set_still(p2, [shots[0]["slide"]], True)
 assert td.anim_state(p2, p2.compile())["moving"] == 0 and td.under(p2, p2.compile()) == [], "back to the stills; the clips are kept"
 td.set_still(p2, [shots[0]["slide"]], False)

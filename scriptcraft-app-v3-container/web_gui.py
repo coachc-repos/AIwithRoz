@@ -13189,24 +13189,35 @@ def explainer_toon_draw(pid):
             return jsonify({"success": False, "error": "The cartoon is being animated already."}), 409
         st = _xtd.anim_state(p, p.compile())
         again = bool(data.get("again"))            # (with no scenes named: new clips for the whole video)
-        todo = (slides or sorted({s["slide"] for s in _xtd.shots_of(p.compile())})) if again else [k for k in st["slides"] if not slides or k in slides]
+        # 🎞️ one shot (or a few) by itself: its key(s). The other shots of the scene keep their clips.
+        shot_keys = [str(x) for x in data.get("shots") or [] if str(x)]
+        if shot_keys:
+            known = {s["key"]: s["slide"] for s in _xtd.shots_of(p.compile())}
+            shot_keys = [k for k in shot_keys if k in known]
+            if not shot_keys:
+                return jsonify({"success": False, "error": "That shot is not in this version of the video. Reload and pick it again."}), 400
+        todo = (sorted({known[k] for k in shot_keys}) if shot_keys else
+                (slides or sorted({s["slide"] for s in _xtd.shots_of(p.compile())})) if again else [k for k in st["slides"] if not slides or k in slides])
         if not todo:
             return jsonify({"success": True, "nothing": True, **_xv_state(p)})
 
         def anim_job(proj, cancel, status):
             # 👄 first the shots where someone says a line: the app moves that mouth on the words, so they need no clip
             status(message="Finding the mouths of the people who say a line…", progress=0.02)
-            found = _xtd.find_mouths(proj, proj.compile(), _get_anthropic_client(timeout=120.0), slides=slides, log=_xv_log)
+            found = 0 if shot_keys else _xtd.find_mouths(proj, proj.compile(), _get_anthropic_client(timeout=120.0), slides=slides, log=_xv_log)
             if found:
                 _xv_log(f"👄 {found} spoken line(s): the speaker's mouth follows the words")
             res = _xtd.animate(proj, proj.compile(), slides=slides, again=again, api_key=_xtd.xai_key(), cancel=cancel,
                                status=status, log=_xv_log, only_people=bool(data.get("only_people")),
-                               client=_get_anthropic_client(timeout=120.0))      # 🔎 (every new clip is looked at)
+                               client=_get_anthropic_client(timeout=120.0),      # 🔎 (every new clip is looked at)
+                               shots=shot_keys or None)
             return {"message": f"🎞️ {res['made']} shot(s) animated" + (f", {res['failed']} not made (see the log; Animate tries them again)" if res["failed"] else "")
                     + (f"; {res['remade']} made again after the check" if res.get("remade") else "")
                     + (f"; {res['kept_still']} keep their still drawing (the clip was not right twice)" if res.get("kept_still") else ""), **res}
 
-        if not _xv.start_job(p, "animate", anim_job, _xv_log, lane="anim", label=f"Cartoon animation for {len(todo)} scene(s)"):
+        if not _xv.start_job(p, "animate", anim_job, _xv_log, lane="anim",
+                             label=(f"Cartoon animation for {len(shot_keys)} shot(s) of {', '.join(todo)}" if shot_keys
+                                    else f"Cartoon animation for {len(todo)} scene(s)")):
             return jsonify({"success": False, "error": "The cartoon is being animated already."}), 409
         _xv_log(f"🎞️ Drawn cartoon: Grok animates the shots of {len(todo)} scene(s)")
         return jsonify({"success": True, **_xv_state(p)})
