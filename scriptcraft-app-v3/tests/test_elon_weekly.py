@@ -177,7 +177,7 @@ wk = c.post("/api/script/weekly-week", json={"script": old_script, "title": "Elo
 assert wk["weekly"] and wk["week"] == ["2026-12-10", "2026-12-17"] and wk["week_words"] == "December 10 to December 17, 2026"
 assert c.post("/api/script/weekly-days", json={"script": "Host: hello", "title": "Another video", "from": "2026-12-18", "to": "2026-12-19"}).status_code == 400
 assert c.post("/api/script/weekly-days", json={"script": old_script, "title": "x", "from": "", "to": ""}).status_code == 400
-for need in ('id="ideaGenWeekFrom"', "function ideaWeekLatest()", "week_from: _ideaWeek().week_from", "..._ideaWeek(), progress_id: barId",
+for need in ('id="ideaGenWeekFrom"', "function ideaWeekLatest()", "week_from: _ideaWeek().week_from", "..._ideaWeek(), ...ideaWeekDescribeExtra(), progress_id: barId",
              'id="weeklyDaysBtn"', "function weeklyAddDays()", "_weeklyWeekBadge(mainScript)", "'/api/script/weekly-days'"):
     assert need in tpl, need
 # ---- one Host block before Chapter 1 (Christian, 2026-12-21): the series line, then this week's tease
@@ -495,3 +495,115 @@ assert _rew.recap_dates(_roth, _rdt.date(2026, 12, 13), _rdt.date(2026, 12, 24))
 assert _rew.range_label(_rdt.date(2026, 12, 27), _rdt.date(2027, 1, 2)) == "Dec 27 to Jan 2, 2027"
 assert ">Dec 13 to 24, 2026<" in _rew.recap_dates(_rsec.replace("Dec 13 to 20, 2026", "Dec 13 – Dec 20, 2026"), _rdt.date(2026, 12, 13), _rdt.date(2026, 12, 24))
 print("OK weekly: the recap slide's date range runs to the last day covered")
+
+# ---- Show his posts: rank each AI post, leave the unticked ones out, reuse the saved list (no second search)
+os.environ["ELON_WEEKLY_CACHE"] = str(tmp / "elon_week_cache")
+_LONG = ("Tesla will launch unsupervised Full Self-Driving in Austin on December 20. The price is $99 a month and the "
+         "car drives itself with no one waiting in the seat. This announcement changes what owning a car means for "
+         "anyone who has been waiting on a robotaxi.")
+_QUOTE = "Grok will write the whole email and send it before you ask it to do that again today."
+_HIGH = {"id": "777777777777", "url": "https://x.com/elonmusk/status/777777777777", "date": "2026-12-16",
+         "text": _LONG, "about_ai": True, "topic": "Full Self-Driving", "kind": "post"}
+_LOW = {"id": "666666666666", "url": "https://x.com/elonmusk/status/666666666666", "date": "2026-12-14",
+        "text": "Yes", "about_ai": True, "topic": "Grok", "kind": "reply"}
+_THIN = {"id": "666666666666", "url": "https://x.com/elonmusk/status/666666666666", "date": "2026-12-14",
+         "text": "Yes", "about_ai": True, "topic": "Grok", "kind": "post"}
+_AGREED = {"id": "555555555555", "url": "https://x.com/elonmusk/status/555555555555", "date": "2026-12-15",
+           "text": "Yes", "about_ai": True, "topic": "Full Self-Driving", "kind": "reply", "to_text": _LONG}
+_OTHER = {"id": "444444444444", "url": "https://x.com/elonmusk/status/444444444444", "date": "2026-12-13",
+          "text": "Nice rocket", "about_ai": False, "topic": "rockets", "kind": "post"}
+assert ew.score_post(_HIGH) == {"score": 100, "band": "High", "keep": True,
+                                "why": "Own post · a long post, an announcement, a number"}
+assert ew.score_post(_LOW)["score"] == 13 and ew.score_post(_LOW)["band"] == "Low" and ew.score_post(_LOW)["keep"] is False
+assert ew.score_post(_THIN)["score"] == 30 and ew.score_post(_THIN)["keep"] is False
+assert ew.score_post({"text": "\U0001F4AF", "kind": "reply"})["score"] == 13
+assert ew.score_post(_AGREED)["score"] == 42 and ew.score_post(_AGREED)["keep"] is True and ew.score_post(_AGREED)["band"] == "Medium"
+assert ew.score_post({"text": _QUOTE, "kind": "quote"})["score"] == 77
+assert ew.score_post({**_LOW, "importance": 5})["score"] == 23 and ew.score_post({**_LOW, "importance": 5})["keep"] is False
+assert ew.score_post({**_HIGH, "importance": 0})["score"] == 90
+_ranked = ew.rank_posts([dict(_LOW), dict(_HIGH), {"id": "333333333333", "text": _QUOTE, "kind": "quote", "date": "2026-12-17"}])
+assert [p["score"] for p in _ranked] == [100, 77, 13] and [p["keep"] for p in _ranked] == [True, True, False]
+assert [p["band"] for p in _ranked] == ["High", "High", "Low"]
+_reach = ew.rank_posts([{**_HIGH, "id": "100000000001", "date": "2026-12-12", "views": 100},
+                        {**_HIGH, "id": "100000000002", "date": "2026-12-16", "views": 10000}])
+assert [p["id"] for p in _reach] == ["100000000002", "100000000001"] and [p["score"] for p in _reach] == [100, 80]
+assert "reach 50% of this week's top" in _reach[1]["why"] and "reach" not in ew.rank_posts([dict(_HIGH)])[0]["why"]
+_same = ew.rank_posts([{**_HIGH, "id": "100000000001", "date": "2026-12-12"}, {**_HIGH, "id": "100000000002", "date": "2026-12-16"}])
+assert [p["id"] for p in _same] == ["100000000002", "100000000001"] and [p["score"] for p in _same] == [100, 100]
+_cleaned = ew.clean_posts(json.dumps({"seen": 1, "posts": [{
+    "url": "https://x.com/elonmusk/status/777777777777", "date": "2026-12-16", "text": "Grok launched",
+    "about_ai": True, "kind": "post", "views": "1.2M", "importance": 4}]}))
+assert _cleaned["posts"][0]["views"] == 1_200_000 and _cleaned["posts"][0]["importance"] == 4
+_bad = ew.clean_posts(json.dumps({"posts": [{"url": "https://x.com/elonmusk/status/777777777777", "text": "Grok launched",
+                                            "views": "nope", "importance": 9}]}))
+assert "views" not in _bad["posts"][0] and "importance" not in _bad["posts"][0]
+assert "importance" in ew.find_posts.__doc__ or "views" in open(ew.__file__, encoding="utf-8").read().split("def find_posts")[1].split("def in_week")[0]
+
+_src = ew.WEEKLY_MARK + "\nWEEK: 2026-12-10 to 2026-12-17\n2026 TOUCHPOINTS: a post.\n"
+_stamped = ew.set_leave_out(_src, ["666666666666", "nope", "666666666666"])
+assert _stamped.splitlines()[2] == "LEAVE OUT POSTS: 666666666666" and "2026 TOUCHPOINTS: a post." in _stamped
+assert ew.leave_out_ids(_stamped) == {"666666666666"} and "LEAVE OUT" not in ew.set_leave_out(_stamped, [])
+assert "2026 TOUCHPOINTS: a post." in ew.set_leave_out(_stamped, [])
+
+def _sheet_of(text, posts, reader=None):
+    got = {}
+    def _reader(ids):
+        got["ids"] = list(ids)
+        return reader(ids) if reader else {}
+    return ew.weekly_brief("Elon on AI This Week: Cat", text, finder=lambda: {"posts": [dict(p) for p in posts], "seen": len(posts)},
+                           reader=_reader), got
+
+_both, _ = _sheet_of(ew.WEEKLY_MARK + "\nWEEK: 2026-12-10 to 2026-12-17\nThe lead.", [_HIGH, _THIN])
+assert "status/777777777777" in _both and "status/666666666666" in _both and "About AI: 2" in _both
+_cut, _seen = _sheet_of(ew.WEEKLY_MARK + "\nWEEK: 2026-12-10 to 2026-12-17\nLEAVE OUT POSTS: 666666666666\nThe lead.", [_HIGH, _THIN])
+assert "status/777777777777" in _cut and "status/666666666666" not in _cut
+assert "Elon posted: \"Yes\"" not in _cut and "About AI: 1" in _cut
+assert "Posts of his seen from December 10 to December 17, 2026: 1." in _cut
+assert _cut.count("LEAVE OUT POSTS: 666666666666") == 1 and _cut.rstrip().endswith("The lead.")
+assert _seen["ids"] == ["777777777777"]
+
+_old_find = ew.find_posts
+try:
+    _n = {"n": 0}
+    def _fake_find(days=ew.DAYS, model="", start=None, end=None):
+        _n["n"] += 1
+        return {"posts": [dict(_HIGH), dict(_THIN)], "seen": 2, "start": start, "end": end}
+    ew.find_posts = _fake_find
+    _week = ew.WEEKLY_MARK + "\nWEEK: 2026-12-02 to 2026-12-09\nThe lead."
+    assert "status/777777777777" in ew.weekly_brief("Elon on AI This Week: Cat", _week, reader=lambda ids: {})
+    assert _n["n"] == 1
+    ew.weekly_brief("Elon on AI This Week: Cat", _week, reader=lambda ids: {})
+    assert _n["n"] == 2, "a week the picker never opened is searched again, as before"
+    ew.save_week_posts("2026-12-02", "2026-12-09", {"posts": [dict(_HIGH), dict(_THIN)], "seen": 2})
+    _reused = ew.weekly_brief("Elon on AI This Week: Cat", ew.WEEKLY_MARK + "\nWEEK: 2026-12-02 to 2026-12-09\nLEAVE OUT POSTS: 666666666666\nThe lead.",
+                              reader=lambda ids: {})
+    assert _n["n"] == 2 and "status/777777777777" in _reused and "status/666666666666" not in _reused
+    _picked = ew.posts_for_picker("2026-12-18", "2026-12-24", finder=lambda a, b: {"posts": [dict(_LOW), dict(_HIGH), dict(_OTHER)], "seen": 4})
+    assert _picked["from_cache"] is False and _picked["other"] == 1 and [p["id"] for p in _picked["posts"]] == ["777777777777", "666666666666"]
+    assert _picked["posts"][0]["keep"] is True and _picked["posts"][1]["keep"] is False
+    _again = ew.posts_for_picker("2026-12-18", "2026-12-24", finder=lambda a, b: (_ for _ in ()).throw(AssertionError("searched again")))
+    assert _again["from_cache"] is True and [p["id"] for p in _again["posts"]] == ["777777777777", "666666666666"]
+    _fresh = ew.posts_for_picker("2026-12-18", "2026-12-24", refresh=True, finder=lambda a, b: {"posts": [dict(_HIGH)], "seen": 1})
+    assert _fresh["from_cache"] is False and [p["id"] for p in _fresh["posts"]] == ["777777777777"]
+    c = web_gui.app.test_client()
+    _peek = c.post("/api/ideas/elon-posts", json={"peek": True, "week_from": "2026-12-04", "week_to": "2026-12-11"}).get_json()
+    assert _peek["cached"] is False and _n["n"] == 2
+    _first = c.post("/api/ideas/elon-posts", json={"week_from": "2026-12-04", "week_to": "2026-12-11"}).get_json()
+    assert _first["success"] and _first["from_cache"] is False and _n["n"] == 3
+    assert _first["posts"][0]["keep"] is True and _first["posts"][0]["score"] == 100
+    assert _first["posts"][1]["id"] == "666666666666" and _first["posts"][1]["score"] == 30 and _first["posts"][1]["keep"] is False
+    assert _first["posts"][0]["day"] and _first["posts"][0]["url"].endswith("/777777777777")
+    _second = c.post("/api/ideas/elon-posts", json={"week_from": "2026-12-04", "week_to": "2026-12-11"}).get_json()
+    assert _second["from_cache"] is True and _n["n"] == 3 and _second["posts"][0]["id"] == "777777777777"
+    _force = c.post("/api/ideas/elon-posts", json={"week_from": "2026-12-04", "week_to": "2026-12-11", "refresh": True}).get_json()
+    assert _force["from_cache"] is False and _n["n"] == 4
+finally:
+    ew.find_posts = _old_find
+
+for _need in ('id="ideaWeekPostsBtn"', ">Show his posts<", "function ideaWeekPosts(", "function stampLeaveOut(",
+              "ideaWeekDescribeExtra()", "'/api/ideas/elon-posts'", "ewp-row", "@media (max-width: 640px)",
+              "A score under 40 starts unticked"):
+    assert _need in tpl, _need
+for _need in ('"/api/ideas/elon-posts"', "_elon_weekly.set_leave_out", "using his posts already read"):
+    assert _need in gui, _need
+print("OK weekly: the picker ranks posts, leaves unticked ones out of the sheet, and reuses the saved list")

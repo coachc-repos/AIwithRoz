@@ -2168,8 +2168,13 @@ async def process_script_creation(session_id, topic, audience, tone,
         try:
             if _elon_weekly.wants_weekly(topic, description):
                 _wk = _elon_weekly.week_of(description) or _elon_weekly.week_range()
-                streamer.send_update("📅 Elon weekly update: Grok is reading his posts on X from "
-                                     f"{_elon_weekly.week_words(*_wk)}…", 5)
+                _saved = _elon_weekly.load_week_posts(*_wk)
+                if _saved and _saved.get("posts"):
+                    streamer.send_update("📅 Elon weekly update: using his posts already read for "
+                                         f"{_elon_weekly.week_words(*_wk)} (no new search)…", 5)
+                else:
+                    streamer.send_update("📅 Elon weekly update: Grok is reading his posts on X from "
+                                         f"{_elon_weekly.week_words(*_wk)}…", 5)
                 description = await asyncio.to_thread(
                     _elon_weekly.weekly_brief, topic, description, lambda m: streamer.send_update(m, 5))
         except Exception as _we:  # noqa: BLE001 - the script is still written, from the brief alone
@@ -6874,6 +6879,38 @@ def api_ideas_history_clear():
     return jsonify({"success": True})
 
 
+@app.route("/api/ideas/elon-posts", methods=["POST"])
+def api_ideas_elon_posts():
+    """The week's AI posts, ranked, for Show his posts. The first call for a week is one paid Grok search and is
+    saved; the same week after that, including script creation, reuses the saved list. `peek` only says whether
+    a list is already saved, and does not search."""
+    data = request.get_json(silent=True) or {}
+    a, b = _elon_weekly.week_range(data.get("week_from"), data.get("week_to"))
+    if str(data.get("peek") or "").strip().lower() in ("1", "true", "yes"):
+        cached = _elon_weekly.load_week_posts(a, b)
+        return jsonify({"success": True, "cached": bool(cached and cached.get("posts")),
+                        "week": [a.isoformat(), b.isoformat()]})
+    refresh = str(data.get("refresh") or "").strip().lower() in ("1", "true", "yes")
+    found = _elon_weekly.posts_for_picker(a, b, refresh=refresh)
+    posts = []
+    for p in found.get("posts") or []:
+        posts.append({
+            "id": p.get("id"), "url": p.get("url"), "date": p.get("date") or "",
+            "day": _elon_weekly.day_words(p.get("date")), "text": p.get("text") or "",
+            "kind": p.get("kind") or "post", "to_handle": p.get("to_handle") or "",
+            "to_url": p.get("to_url") or "", "to_text": p.get("to_text") or "",
+            "score": p.get("score"), "band": p.get("band"), "why": p.get("why") or "",
+            "keep": bool(p.get("keep")), "views": p.get("views"),
+        })
+    err = found.get("error") or ""
+    return jsonify({
+        "success": not err, "error": err, "from_cache": bool(found.get("from_cache")),
+        "week": [found["start"].isoformat(), found["end"].isoformat()],
+        "week_words": _elon_weekly.week_words(found["start"], found["end"]),
+        "seen": found.get("seen") or 0, "other": found.get("other") or 0, "posts": posts,
+    })
+
+
 @app.route("/api/ideas/describe", methods=["POST"])
 def api_ideas_describe():
     """Expand a chosen idea into a full creative brief in the house format."""
@@ -7079,6 +7116,9 @@ def api_ideas_describe():
         }), 502
     if weekly_week:             # the week's line is in the brief whatever the model wrote: the script reads it
         text = _elon_weekly.set_week(text, *weekly_week)
+        # Unticked posts from Show his posts. Absent when the picker was never opened, so the brief is unchanged.
+        if "leave_out" in data:
+            text = _elon_weekly.set_leave_out(text, data.get("leave_out"))
     if package and "=== IDEA PACKAGE ===" not in text:
         text = text.rstrip() + "\n\n=== IDEA PACKAGE ===\n" + package      # the writer gets the links and titles
     logger.info("✅ Brief generated (%d chars)", len(text))

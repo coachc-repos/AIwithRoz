@@ -1536,12 +1536,14 @@
                 <!-- 📅 The week of a weekly Elon episode (user 2026-12-20: "select the latest week from the idea generator") -->
                 <div id="ideaGenWeekRow" style="display:none; margin-top:10px; align-items:center; gap:8px; flex-wrap:wrap;">
                     <label style="color:#cbd5e1; font-size:0.85em; white-space:nowrap;">Week of his posts</label>
-                    <input type="date" id="ideaGenWeekFrom" style="padding:6px 8px; background:#1e293b; color:#e2e8f0; border:1px solid #334155; border-radius:6px; font-size:0.85em;">
+                    <input type="date" id="ideaGenWeekFrom" onchange="ideaWeekDatesChanged()" style="padding:6px 8px; background:#1e293b; color:#e2e8f0; border:1px solid #334155; border-radius:6px; font-size:0.85em;">
                     <span style="color:#94a3b8; font-size:0.85em;">to</span>
-                    <input type="date" id="ideaGenWeekTo" style="padding:6px 8px; background:#1e293b; color:#e2e8f0; border:1px solid #334155; border-radius:6px; font-size:0.85em;">
+                    <input type="date" id="ideaGenWeekTo" onchange="ideaWeekDatesChanged()" style="padding:6px 8px; background:#1e293b; color:#e2e8f0; border:1px solid #334155; border-radius:6px; font-size:0.85em;">
                     <button type="button" onclick="ideaWeekLatest()" title="The last 7 days, up to today" style="padding:6px 10px; background:#374151; color:#e2e8f0; border:none; border-radius:6px; font-size:0.8em; cursor:pointer; white-space:nowrap;">Latest week</button>
-                    <span style="color:#94a3b8; font-size:0.8em;">The ideas, the brief and the script read his posts of these days, and the script says each post's date.</span>
+                    <button type="button" id="ideaWeekPostsBtn" onclick="ideaWeekPosts(false)" title="Read his AI posts for these days and pick which ones the script keeps. One paid Grok search the first time; the script reuses that list." style="padding:6px 10px; background:#1d4ed8; color:#fff; border:none; border-radius:6px; font-size:0.8em; cursor:pointer; white-space:nowrap;">Show his posts</button>
+                    <span style="color:#94a3b8; font-size:0.8em;">The ideas, the brief and the script read his posts of these days, and the script says each post's date. Show his posts to leave some out before the script is written.</span>
                 </div>
+                <div id="ideaWeekPosts" style="display:none; margin-top:10px;"></div>
                 <div style="margin-top:10px;">
                     <label style="display:block; color:#cbd5e1; font-size:0.85em; margin-bottom:4px;">Be adjacent to these videos <span style="color:#94a3b8;">(optional — paste YouTube links, one per line; I'll pull each title + transcript so your ideas ride their audience)</span></label>
                     <textarea id="ideaGenAdjacency" rows="2" placeholder="https://youtu.be/…&#10;https://www.youtube.com/watch?v=…" style="width:100%; box-sizing:border-box; padding:10px; background:#1e293b; color:#e2e8f0; border:1px solid #334155; border-radius:6px; font-size:0.9em; resize:vertical;"></textarea>
@@ -1614,6 +1616,33 @@
             #ideaGenList .idea-score.low { color:#fca5a5; }
             #ideaGenList .idea-was { color:#94a3b8; font-size:0.78em; margin-top:2px; font-style:italic; }
             #ideaGenList .idea-issue { color:#fbbf24; font-size:0.78em; margin-top:2px; }
+            /* Show his posts: one card a post, wraps on a phone, no sideways scroll. */
+            #ideaWeekPosts .ewp-head { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:8px; }
+            #ideaWeekPosts .ewp-head strong { color:#e2e8f0; }
+            #ideaWeekPosts .ewp-note { color:#94a3b8; font-size:0.8em; flex:1 1 160px; }
+            #ideaWeekPosts .ewp-mini { padding:5px 8px; background:#374151; color:#e2e8f0; border:none; border-radius:6px; font-size:0.78em; cursor:pointer; }
+            #ideaWeekPosts .ewp-list { border:1px solid #334155; border-radius:8px; background:#0b1220; max-height:70vh; overflow:auto; }
+            #ideaWeekPosts .ewp-row { display:flex; gap:10px; align-items:flex-start; padding:10px; border-bottom:1px solid #1e293b; cursor:pointer; }
+            #ideaWeekPosts .ewp-row:last-child { border-bottom:none; }
+            #ideaWeekPosts .ewp-row input { width:22px; height:22px; margin-top:2px; flex:0 0 auto; }
+            #ideaWeekPosts .ewp-main { min-width:0; flex:1; display:flex; flex-direction:column; }
+            #ideaWeekPosts .ewp-top { display:flex; flex-wrap:wrap; gap:6px; align-items:center; font-size:0.82em; color:#cbd5e1; }
+            #ideaWeekPosts .ewp-score { font-weight:800; color:#e2e8f0; font-size:1.05em; }
+            #ideaWeekPosts .ewp-tag { border-radius:999px; padding:1px 8px; font-weight:700; font-size:0.78em; }
+            #ideaWeekPosts .ewp-tag.high { background:#14532d; color:#86efac; }
+            #ideaWeekPosts .ewp-tag.medium { background:#78350f; color:#fcd34d; }
+            #ideaWeekPosts .ewp-tag.low { background:#3f3f46; color:#d4d4d8; }
+            #ideaWeekPosts .ewp-kind { color:#93c5fd; }
+            #ideaWeekPosts .ewp-text { color:#e2e8f0; font-size:0.9em; margin-top:4px; overflow-wrap:anywhere; line-height:1.35; }
+            #ideaWeekPosts .ewp-other { color:#94a3b8; font-size:0.82em; margin-top:4px; overflow-wrap:anywhere; line-height:1.35; }
+            #ideaWeekPosts .ewp-why { color:#64748b; font-size:0.75em; margin-top:3px; }
+            #ideaWeekPosts a { color:#60a5fa; }
+            @media (max-width: 640px) {
+                #ideaWeekPosts .ewp-list { max-height:none; overflow:visible; }
+                #ideaWeekPosts .ewp-row { padding:12px 8px; gap:12px; }
+                #ideaWeekPosts .ewp-row input { width:26px; height:26px; }
+                #ideaWeekPosts .ewp-text { font-size:0.95em; }
+            }
         </style>
         <script>
             let _ideaGenState = { ideas: [], selectedIndex: -1, request: '', adjacencyUrls: '', adjacency: [], batches: [], historyLoaded: false, batchId: '', sourceDocName: '' };
@@ -3390,12 +3419,188 @@
                 if (!a || !b) return;
                 const now = new Date(), start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 7);
                 a.value = _isoDay(start); b.value = _isoDay(now); a.max = b.max = _isoDay(now);
+                ideaWeekDatesChanged();
             }
             function ideaWeekShow() {
                 const row = document.getElementById('ideaGenWeekRow');
                 const on = ((document.getElementById('ideaGenLane') || {}).value === 'elon_weekly');
                 if (row) row.style.display = on ? 'flex' : 'none';
+                const posts = document.getElementById('ideaWeekPosts');
+                if (posts && !on) posts.style.display = 'none';
                 if (on && !(document.getElementById('ideaGenWeekFrom') || {}).value) ideaWeekLatest();
+            }
+            // Show his posts: rank the week's AI posts and carry unticked ids into the brief.
+            window._ideaWeekPosts = window._ideaWeekPosts || { key: '', posts: [], ticks: {} };
+            function ideaWeekKey() {
+                const w = _ideaWeek();
+                return (w.week_from || '') + '_' + (w.week_to || '');
+            }
+            function ideaWeekDatesChanged() {
+                const key = ideaWeekKey();
+                const cur = window._ideaWeekPosts || {};
+                if (cur.key && cur.key !== key) {
+                    window._ideaWeekPosts = { key: '', posts: [], ticks: {} };
+                    const box = document.getElementById('ideaWeekPosts');
+                    if (box) {
+                        box.style.display = 'block';
+                        box.innerHTML = '<div class="ewp-note">These days changed. Show his posts again to rank this week.</div>';
+                    }
+                }
+            }
+            function ideaWeekEsc(s) {
+                return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+                    return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c];
+                });
+            }
+            function ideaWeekPickerOpen() {
+                return !!(((window._ideaWeekPosts || {}).posts) || []).length;
+            }
+            function ideaWeekKept(p) {
+                const ticks = (window._ideaWeekPosts || {}).ticks || {};
+                if (Object.prototype.hasOwnProperty.call(ticks, p.id)) return !!ticks[p.id];
+                return !!p.keep;
+            }
+            function ideaWeekLeaveOut() {
+                if (!ideaWeekPickerOpen()) return [];
+                return (window._ideaWeekPosts.posts || []).filter(function (p) { return !ideaWeekKept(p); }).map(function (p) { return p.id; });
+            }
+            function ideaWeekDescribeExtra() {
+                return ideaWeekPickerOpen() ? { leave_out: ideaWeekLeaveOut() } : {};
+            }
+            function stampLeaveOut(text) {
+                if (!ideaWeekPickerOpen()) return String(text || '');
+                let t = String(text || '').replace(/^[ \t]*LEAVE OUT POSTS:[ \t]*[0-9][0-9, \t]*[ \t]*$/gim, '');
+                t = t.replace(/\n{3,}/g, '\n\n').replace(/^\n+/, '');
+                const ids = ideaWeekLeaveOut().filter(function (id) { return /^\d{5,25}$/.test(String(id)); });
+                if (!ids.length) return t;
+                const line = 'LEAVE OUT POSTS: ' + ids.join(',');
+                const re = /(WEEK:\s*\d{4}-\d{2}-\d{2}\s*(?:to|-|–|until)\s*\d{4}-\d{2}-\d{2})/i;
+                if (re.test(t)) return t.replace(re, '$1\n' + line);
+                return line + '\n' + t;
+            }
+            function ideaWeekCountText() {
+                const posts = ((window._ideaWeekPosts || {}).posts) || [];
+                const keep = posts.filter(ideaWeekKept).length;
+                return keep + ' in the script · ' + (posts.length - keep) + ' left out';
+            }
+            function ideaWeekSyncLeaveOut() {
+                const desc = document.getElementById('createDescription');
+                const topic = ((document.getElementById('createTopic') || {}).value || '');
+                if (desc && /WEEK:\s*\d{4}-\d{2}-\d{2}/i.test(desc.value) && (/elon/i.test(topic) || /ELON WEEKLY/i.test(desc.value))) {
+                    const next = stampLeaveOut(desc.value);
+                    if (next !== desc.value) desc.value = next;
+                }
+                const i = _ideaGenState.selectedIndex;
+                const idea = i >= 0 ? (_ideaGenState.ideas || [])[i] : null;
+                if (idea && idea.brief && /WEEK:\s*\d{4}-\d{2}-\d{2}/i.test(idea.brief)) idea.brief = stampLeaveOut(idea.brief);
+            }
+            function ideaWeekTick(el) {
+                window._ideaWeekPosts.ticks = window._ideaWeekPosts.ticks || {};
+                window._ideaWeekPosts.ticks[el.dataset.id] = el.checked;
+                const count = document.getElementById('ideaWeekPostsCount');
+                if (count) count.textContent = ideaWeekCountText();
+                ideaWeekSyncLeaveOut();
+            }
+            function ideaWeekResetTicks() {
+                if (window._ideaWeekPosts) window._ideaWeekPosts.ticks = {};
+                ideaWeekRenderPosts();
+                ideaWeekSyncLeaveOut();
+            }
+            function ideaWeekRenderPosts() {
+                const box = document.getElementById('ideaWeekPosts');
+                if (!box) return;
+                const state = window._ideaWeekPosts || {};
+                const posts = state.posts || [];
+                box.style.display = 'block';
+                if (!posts.length) {
+                    box.innerHTML = '<div class="ewp-note">No AI post of his in those days.</div>';
+                    return;
+                }
+                const list = document.getElementById('ideaWeekPostsList');
+                const scroll = list ? list.scrollTop : 0;
+                const rows = posts.map(function (p) {
+                    const kind = (p.kind === 'reply' || p.kind === 'quote') ? p.kind : 'post';
+                    const on = ideaWeekKept(p);
+                    const band = String(p.band || '').toLowerCase();
+                    let other = '';
+                    if (p.to_handle || p.to_text) {
+                        const how = kind === 'reply' ? 'reply to' : (kind === 'quote' ? 'quote of' : 'on');
+                        const bits = String(p.to_text || '');
+                        other = '<span class="ewp-other">' + ideaWeekEsc(how) + (p.to_handle ? ' @' + ideaWeekEsc(p.to_handle) : '')
+                            + (bits ? ': “' + ideaWeekEsc(bits.slice(0, 180)) + (bits.length > 180 ? '…”' : '”') : '') + '</span>';
+                    }
+                    const words = String(p.text || '');
+                    return '<label class="ewp-row"><input type="checkbox" data-id="' + ideaWeekEsc(p.id) + '"' + (on ? ' checked' : '') + ' onchange="ideaWeekTick(this)">'
+                        + '<span class="ewp-main"><span class="ewp-top"><span class="ewp-score">' + ideaWeekEsc(p.score) + '</span>'
+                        + '<span class="ewp-tag ' + ideaWeekEsc(band) + '">' + ideaWeekEsc(p.band || '') + '</span>'
+                        + '<span>' + ideaWeekEsc(p.day || p.date || 'day not known') + '</span>'
+                        + '<span class="ewp-kind">' + ideaWeekEsc(kind) + '</span>'
+                        + '<a href="' + ideaWeekEsc(p.url || '#') + '" target="_blank" rel="noopener" onclick="event.stopPropagation()">open</a></span>'
+                        + '<span class="ewp-text">“' + ideaWeekEsc(words.slice(0, 420)) + (words.length > 420 ? '…”' : '”') + '</span>'
+                        + other
+                        + '<span class="ewp-why">' + ideaWeekEsc(p.why || '') + '</span></span></label>';
+                }).join('');
+                let head = '<div class="ewp-head"><strong>His AI posts, highest first</strong>'
+                    + '<span id="ideaWeekPostsCount" class="ewp-note">' + ideaWeekCountText() + '</span>'
+                    + (state.fromCache ? '<span class="ewp-note">Already read for this week. No new search.</span>' : '')
+                    + '<button type="button" class="ewp-mini" onclick="ideaWeekResetTicks()">Reset to the score</button>'
+                    + '<button type="button" class="ewp-mini" onclick="ideaWeekPosts(true)">Read X again</button></div>';
+                if (state.other) head += '<div class="ewp-note" style="margin-bottom:6px;">' + state.other + ' other post' + (state.other === 1 ? '' : 's') + ' from these days ' + (state.other === 1 ? 'is' : 'are') + ' not about AI, so ' + (state.other === 1 ? 'it is' : 'they are') + ' not listed.</div>';
+                box.innerHTML = head + '<div class="ewp-list" id="ideaWeekPostsList">' + rows + '</div>'
+                    + '<div class="ewp-note" style="margin-top:6px;">Unticked posts are left out of the script. A score under 40 starts unticked. The script reuses this list, so it does not search X again.</div>';
+                const again = document.getElementById('ideaWeekPostsList');
+                if (again) again.scrollTop = scroll;
+            }
+            async function ideaWeekPosts(refresh) {
+                if (((document.getElementById('ideaGenLane') || {}).value) !== 'elon_weekly') return;
+                if (!(document.getElementById('ideaGenWeekFrom') || {}).value) ideaWeekLatest();
+                const w = _ideaWeek();
+                const key = (w.week_from || '') + '_' + (w.week_to || '');
+                const btn = document.getElementById('ideaWeekPostsBtn');
+                const box = document.getElementById('ideaWeekPosts');
+                if (!refresh && window._ideaWeekPosts && window._ideaWeekPosts.key === key && (window._ideaWeekPosts.posts || []).length) {
+                    if (box) box.style.display = 'block';
+                    ideaWeekRenderPosts();
+                    return;
+                }
+                let cached = false;
+                if (!refresh) {
+                    try {
+                        const pr = await fetch('/api/ideas/elon-posts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ peek: true, week_from: w.week_from, week_to: w.week_to }) });
+                        const pj = await pr.json();
+                        cached = !!(pj && pj.cached);
+                    } catch (e) { cached = false; }
+                }
+                if (!cached) {
+                    const msg = refresh
+                        ? ('Read Elon Musk\'s posts on X again for ' + w.week_from + ' to ' + w.week_to + '?\n\nThis is another paid Grok search.')
+                        : ('Grok reads Elon Musk\'s posts on X from ' + w.week_from + ' to ' + w.week_to + ' (one paid Grok search) and ranks the AI posts.\n\nA score under 40 starts unticked and is left out of the script. Search?');
+                    if (!confirm(msg)) return;
+                }
+                if (btn) { btn.disabled = true; btn.textContent = 'Reading X…'; }
+                if (box) { box.style.display = 'block'; box.innerHTML = '<div class="ewp-note">Reading his posts…</div>'; }
+                try {
+                    const r = await fetch('/api/ideas/elon-posts', {
+                        method: 'POST', headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ week_from: w.week_from, week_to: w.week_to, refresh: !!refresh })
+                    });
+                    const data = await r.json();
+                    if (!data.success) {
+                        if (box) box.innerHTML = '<div class="ewp-note" style="color:#fca5a5;">' + ideaWeekEsc(data.error || 'Could not read his posts.') + '</div>';
+                        return;
+                    }
+                    const prev = window._ideaWeekPosts || {};
+                    window._ideaWeekPosts = {
+                        key: key, posts: data.posts || [], ticks: (prev.key === key) ? (prev.ticks || {}) : {},
+                        fromCache: !!data.from_cache, other: data.other || 0
+                    };
+                    ideaWeekRenderPosts();
+                    ideaWeekSyncLeaveOut();
+                } catch (e) {
+                    if (box) box.innerHTML = '<div class="ewp-note" style="color:#fca5a5;">' + ideaWeekEsc(String(e)) + '</div>';
+                } finally {
+                    if (btn) { btn.disabled = false; btn.textContent = 'Show his posts'; }
+                }
             }
             // The picked week, for a request ({} when the lane is another one).
             function _ideaWeek() {
@@ -3830,7 +4035,7 @@
                         const r = await fetch('/api/ideas/describe', {
                             method: 'POST',
                             headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({ ..._ideaWeek(), progress_id: barId, title: idea.title, angle: _ideaForBrief(idea), idea: idea, request: _ideaGenState.request, adjacency_urls: _ideaGenState.adjacencyUrls, batch_id: _ideaGenState.batchId, idea_format: (((document.getElementById('ideaGenFormat') || {}).value) || _ideaGenState.ideaFormat || 'auto') })
+                            body: JSON.stringify({ ..._ideaWeek(), ...ideaWeekDescribeExtra(), progress_id: barId, title: idea.title, angle: _ideaForBrief(idea), idea: idea, request: _ideaGenState.request, adjacency_urls: _ideaGenState.adjacencyUrls, batch_id: _ideaGenState.batchId, idea_format: (((document.getElementById('ideaGenFormat') || {}).value) || _ideaGenState.ideaFormat || 'auto') })
                         });
                         const data = await r.json();
                         if (!data.success) { statusEl.textContent = '❌ ' + (data.error || 'Failed to write brief'); return; }
@@ -3851,6 +4056,8 @@
                     topicEl.value = idea.title || '';
                     if (typeof refreshOutputDirPreview === 'function') refreshOutputDirPreview();
                 }
+                briefText = stampLeaveOut(briefText);
+                if (idea) idea.brief = briefText;
                 if (descEl) descEl.value = briefText;
                 // Carry the batch's source document (if any) into the next run.
                 window._pendingSource = _ideaGenState.sourceDocName
@@ -3884,15 +4091,16 @@
                     const r = await fetch('/api/ideas/describe', {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ ..._ideaWeek(), progress_id: barId, title: idea.title, angle: _ideaForBrief(idea), request: idea.request, adjacency_urls: _ideaGenState.adjacencyUrls, batch_id: (idea.batchId || _ideaGenState.batchId), idea_format: (_ideaGenState.ideaFormat || 'auto') })
+                        body: JSON.stringify({ ..._ideaWeek(), ...ideaWeekDescribeExtra(), progress_id: barId, title: idea.title, angle: _ideaForBrief(idea), request: idea.request, adjacency_urls: _ideaGenState.adjacencyUrls, batch_id: (idea.batchId || _ideaGenState.batchId), idea_format: (_ideaGenState.ideaFormat || 'auto') })
                     });
                     const data = await r.json();
                     if (!data.success) { if (statusEl) statusEl.textContent = '❌ ' + (data.error || 'Failed to write brief'); return; }
-                    if (descEl) descEl.value = data.description || '';
+                    const _fresh = stampLeaveOut(data.description || '');
+                    if (descEl) descEl.value = _fresh;
                     // Keep the cached idea brief in sync with this fresh one, so
                     // re-selecting it reuses the latest (not the stale) brief.
                     const _ci = (_ideaGenState.ideas || []).find(x => x && (x.title || '') === (idea.title || ''));
-                    if (_ci) _ci.brief = data.description || '';
+                    if (_ci) _ci.brief = _fresh;
                     if (statusEl) statusEl.textContent = '✅ New brief generated — review & generate, or regenerate again.';
                 } catch (e) {
                     if (statusEl) statusEl.textContent = '❌ ' + e;

@@ -23,13 +23,20 @@ This Week: ...". When a script with such a title (or the mark below in its brief
 the week: Grok searches X for his posts of the last seven days, and each post is read on X's public embed page to
 find the post he answered or quoted and its words (explainer_postvideos). That sheet and the format's rules go at
 the top of the brief, so every writer (Pro classic and the hosted agents) follows them.
+
+Show his posts, on the week's date row, reads that week once and ranks the AI posts. Unticked posts travel with
+the brief as "LEAVE OUT POSTS:" under the WEEK line and are dropped before THE POSTS sheet is built. Script
+creation reuses the saved list, so it does not search X again. A week that was never opened is searched at script
+creation, as before.
 """
 from __future__ import annotations
 
 import datetime as _dt
 import json
+import math
 import os
 import re
+from pathlib import Path
 from typing import Callable, Optional
 
 WEEKLY_MARK = "ELON WEEKLY AI UPDATE"
@@ -134,6 +141,72 @@ def set_week(text: str, a, b) -> str:
     if m:
         return text[:m.end()].rstrip("\n") + "\n" + line + "\n" + text[m.end():]
     return line + ("\n" + text if text else "")
+
+
+# Unticked posts from "Show his posts" (a status id each). The line sits under WEEK and is read back when the
+# script is written, so those posts never reach THE POSTS sheet.
+_LEAVE_LINE_RE = re.compile(r"(?m)^[ \t]*LEAVE OUT POSTS:[ \t]*[0-9][0-9, \t]*[ \t]*$")
+_ID_RE = re.compile(r"\d{5,25}")
+
+
+def _id_list(ids) -> list:
+    """Status ids from a list, a comma-separated string, or one id. Anything else is dropped."""
+    if ids is None:
+        return []
+    if isinstance(ids, str):
+        return _ID_RE.findall(ids)
+    out = []
+    for i in ids:
+        out.extend(_ID_RE.findall(str(i)))
+    return out
+
+
+def leave_out_line(ids) -> str:
+    """`LEAVE OUT POSTS: 111,222` ('' when nothing is left out)."""
+    clean, seen = [], set()
+    for s in _id_list(ids):
+        if s not in seen:
+            seen.add(s)
+            clean.append(s)
+    return ("LEAVE OUT POSTS: " + ",".join(clean)) if clean else ""
+
+
+def leave_out_ids(*texts) -> set:
+    """The status ids a brief leaves out, from every LEAVE OUT POSTS line."""
+    found = []
+    for t in texts:
+        for line in _LEAVE_LINE_RE.findall(str(t or "")):
+            found.extend(_ID_RE.findall(line))
+    return set(found)
+
+
+def set_leave_out(text: str, ids) -> str:
+    """`text` with its LEAVE OUT POSTS line set under the WEEK line. No ids removes the line."""
+    text = _LEAVE_LINE_RE.sub("", str(text or ""))
+    text = re.sub(r"\n{3,}", "\n\n", text)
+    line = leave_out_line(ids)
+    if not line:
+        return text
+    m = _WEEK_RE.search(text)
+    if m:
+        return text[:m.end()] + "\n" + line + text[m.end():]
+    return line + ("\n" + text if text else "")
+
+
+def without_posts(found: dict, ids) -> dict:
+    """`found` with those status ids taken out of the posts, and `seen` lowered by how many went."""
+    drop = set(_id_list(ids))
+    if not drop:
+        return found or {}
+    posts = [p for p in ((found or {}).get("posts") or []) if str(p.get("id")) not in drop]
+    removed = len((found or {}).get("posts") or []) - len(posts)
+    try:
+        seen = int((found or {}).get("seen") or 0)
+    except (TypeError, ValueError):
+        seen = len(posts) + removed
+    if removed:
+        seen = max(len(posts), seen - removed)
+    return {**(found or {}), "posts": posts, "seen": seen}
 
 
 EMOJI_RULE = (
@@ -425,7 +498,10 @@ def find_posts(days: int = DAYS, model: str = "", start=None, end=None) -> dict:
            "Leave out every post made before or after those days. Each post is an "
            "object with: url (the post's own link, https://x.com/elonmusk/status/...), date (YYYY-MM-DD), text (his "
            "exact words; a one hundred emoji stays an emoji), about_ai (true or false), topic (2 to 4 words; the same "
-           "words for posts on the same subject), kind (\"post\", \"reply\" or \"quote\"), and for a reply or a "
+           "words for posts on the same subject), kind (\"post\", \"reply\" or \"quote\"), views (the view count as a "
+           "number when the search result shows one, otherwise leave it out), importance (a whole number from 0 to 5 "
+           "for how much this post matters in a weekly AI report: 5 is a major claim, a number or an announcement, "
+           "0 is a one-word or emoji reaction), and for a reply or a "
            "quote: to_handle (who he answered, without @), to_url (that post's link) and to_text (that post's exact "
            "words, as far as you can read them). Only posts you saw in a search result, with their real links. "
            "Return only the JSON object.")
@@ -469,18 +545,282 @@ def clean_posts(text) -> dict:
         seen_ids.add(um.group(1))
         tm = re.search(r"https?://(?:x|twitter)\.com/([A-Za-z0-9_]{1,15})/status/(\d{5,25})", str(p.get("to_url") or ""))
         kind = str(p.get("kind") or "post").strip().lower()
-        out.append({"id": um.group(1), "url": f"https://x.com/elonmusk/status/{um.group(1)}",
-                    "date": str(p.get("date") or "")[:10], "text": words, "about_ai": bool(p.get("about_ai")),
-                    "topic": re.sub(r"\s+", " ", str(p.get("topic") or "")).strip()[:40],
-                    "kind": kind if kind in ("post", "reply", "quote") else "post",
-                    "to_handle": (tm.group(1) if tm else str(p.get("to_handle") or "").lstrip("@"))[:15],
-                    "to_url": f"https://x.com/{tm.group(1)}/status/{tm.group(2)}" if tm else "",
-                    "to_text": re.sub(r"\s+", " ", str(p.get("to_text") or "")).strip()[:900]})
+        row = {"id": um.group(1), "url": f"https://x.com/elonmusk/status/{um.group(1)}",
+               "date": str(p.get("date") or "")[:10], "text": words, "about_ai": bool(p.get("about_ai")),
+               "topic": re.sub(r"\s+", " ", str(p.get("topic") or "")).strip()[:40],
+               "kind": kind if kind in ("post", "reply", "quote") else "post",
+               "to_handle": (tm.group(1) if tm else str(p.get("to_handle") or "").lstrip("@"))[:15],
+               "to_url": f"https://x.com/{tm.group(1)}/status/{tm.group(2)}" if tm else "",
+               "to_text": re.sub(r"\s+", " ", str(p.get("to_text") or "")).strip()[:900]}
+        views = _view_count(p.get("views"))
+        if views is not None:
+            row["views"] = views
+        hint = _importance_hint(p.get("importance"))
+        if hint is not None:
+            row["importance"] = hint
+        out.append(row)
     try:
         seen = max(len(out), int((raw or {}).get("seen") or 0))
     except (TypeError, ValueError):
         seen = len(out)
     return {"posts": out[:MAX_POSTS], "seen": seen}
+
+
+def _view_count(value):
+    """A view count from a number or "1.2M" / "8,400" (None when the search did not give one)."""
+    if value is None or value is False or value == "" or isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        n = int(value)
+        return n if n >= 0 else None
+    m = re.fullmatch(r"(\d+(?:\.\d+)?)\s*([kKmM])?", str(value).strip().replace(",", ""))
+    if not m:
+        return None
+    n = float(m.group(1))
+    unit = (m.group(2) or "").lower()
+    if unit == "k":
+        n *= 1000
+    elif unit == "m":
+        n *= 1_000_000
+    return int(n)
+
+
+def _importance_hint(value):
+    """Grok's 0-5 hint from the same search (None when it gave none, or a number outside 0-5)."""
+    if value is None or value is False or value == "" or isinstance(value, bool):
+        return None
+    try:
+        n = int(round(float(value)))
+    except (TypeError, ValueError):
+        return None
+    return n if 0 <= n <= 5 else None
+
+
+# Importance, with no extra search. Reach is 40% when the week has view counts (log scale against the top post).
+# The search usually has no views: substance and kind are then rescaled to the whole score (35 and 25 out of 60).
+# Substance is his words: length, plus a claim, a number, or an announcement. A reply or a quote can borrow a
+# share of the post he answered, because that post is the story. Kind is his own post 1, a quote 0.8, a reply 0.6.
+# Three words or fewer, or only an emoji, takes 15 off. A 0-5 hint from the same search nudges the score by a
+# little when it is present; the score stands without it.
+REACH_WEIGHT = 0.40
+SUBSTANCE_WEIGHT = 0.35
+KIND_WEIGHT = 0.25
+THIN_PENALTY = 15
+LOW_SCORE = 40          # under this, the picker starts the post unticked
+HIGH_SCORE = 70
+KIND_FACTOR = {"post": 1.0, "quote": 0.8, "reply": 0.6}
+OTHER_SUBSTANCE = 0.55  # how much of the answered post's substance a reply or a quote may borrow
+_WORD_RE = re.compile(r"[A-Za-z0-9]+(?:['’][A-Za-z0-9]+)?")
+_NUMBER_RE = re.compile(r"(?<![A-Za-z])(?:\$\s*)?\d[\d,]*(?:\.\d+)?%?")
+_ANNOUNCE_RE = re.compile(
+    r"\b(?:announc\w*|launch(?:e[ds]|ing)?|releas\w*|introduc\w*|unveil\w*|now available|shipping|"
+    r"roll(?:ing|ed)? out|coming soon)\b", re.I)
+_CLAIM_RE = re.compile(
+    r"\b(?:will|won'?t|cannot|can'?t|must|should|means?|because|proves?|shows?|never|always|cheaper|faster|"
+    r"worse|better)\b", re.I)
+
+
+def word_count(text: str) -> int:
+    """Words in his post (an emoji-only post has none)."""
+    return len(_WORD_RE.findall(str(text or "")))
+
+
+def is_thin(text: str) -> bool:
+    """Three words or fewer, or nothing but emoji (\"Yes\", \"💯\")."""
+    raw = str(text or "").strip()
+    if not raw or word_count(raw) <= 3:
+        return True
+    return not re.search(r"[A-Za-z0-9]", raw)
+
+
+def substance_score(text: str) -> float:
+    """0 to 1 from length, and from a claim, a number, or an announcement."""
+    raw = str(text or "")
+    n = word_count(raw)
+    if n <= 3 or not re.search(r"[A-Za-z0-9]", raw):
+        base = 0.05
+    elif n <= 12:
+        base = 0.35
+    elif n <= 40:
+        base = 0.65
+    else:
+        base = 0.85
+    bonus = 0.0
+    if _NUMBER_RE.search(raw):
+        bonus += 0.15
+    if _ANNOUNCE_RE.search(raw):
+        bonus += 0.20
+    elif _CLAIM_RE.search(raw) and n >= 8:
+        bonus += 0.10
+    return min(1.0, base + bonus)
+
+
+def _substance_phrase(text: str) -> str:
+    """A short reason for the substance part of a score."""
+    n = word_count(text)
+    if n > 40:
+        length = "a long post"
+    elif n > 12:
+        length = "a full post"
+    elif n > 3:
+        length = "a short post"
+    else:
+        length = "only a few words"
+    extras = []
+    if _ANNOUNCE_RE.search(str(text or "")):
+        extras.append("an announcement")
+    elif _CLAIM_RE.search(str(text or "")) and n >= 8:
+        extras.append("a claim")
+    if _NUMBER_RE.search(str(text or "")):
+        extras.append("a number")
+    return ", ".join([length, *extras])
+
+
+def _clamp_score(raw: float) -> int:
+    return max(0, min(100, int(math.floor(float(raw) + 0.5))))
+
+
+def _hint_nudge(value):
+    """(hint 0-5 or None, points to add). 0 takes 10 off, 5 adds 10, 2 or 3 stays near the rule."""
+    hint = _importance_hint(value)
+    if hint is None:
+        return None, 0
+    return hint, int(round((hint - 2.5) * 4))
+
+
+def score_post(post: dict, reach=None) -> dict:
+    """{score, band, why, keep} for one post. `reach` is 0-1 against the week's top views, or None when this
+    week has no view counts (substance and kind are rescaled). `keep` is false under LOW_SCORE."""
+    kind = str((post or {}).get("kind") or "post").strip().lower()
+    if kind not in KIND_FACTOR:
+        kind = "post"
+    his = str((post or {}).get("text") or "")
+    other = str((post or {}).get("to_text") or "")
+    content = substance_score(his)
+    borrowed = False
+    if kind in ("reply", "quote") and other.strip():
+        borrowed_sub = OTHER_SUBSTANCE * substance_score(other)
+        if borrowed_sub > content:
+            content = borrowed_sub
+            borrowed = True
+    thin = is_thin(his)
+    factor = KIND_FACTOR[kind]
+    if reach is None:
+        raw = 100.0 * (content * SUBSTANCE_WEIGHT + factor * KIND_WEIGHT) / (SUBSTANCE_WEIGHT + KIND_WEIGHT)
+    else:
+        raw = 100.0 * (REACH_WEIGHT * float(reach) + SUBSTANCE_WEIGHT * content + KIND_WEIGHT * factor)
+    if thin:
+        raw -= THIN_PENALTY
+    hint, nudge = _hint_nudge((post or {}).get("importance"))
+    if hint is not None:
+        raw += nudge
+    score = _clamp_score(raw)
+    band = "High" if score >= HIGH_SCORE else "Medium" if score >= LOW_SCORE else "Low"
+    label = {"post": "Own post", "quote": "Quote", "reply": "Reply"}[kind]
+    bits = [label]
+    if thin:
+        bits.append("three words or fewer, or only an emoji (−15)")
+    else:
+        bits.append(_substance_phrase(his))
+    if borrowed:
+        bits.append("the post he answered is " + _substance_phrase(other))
+    if reach is not None:
+        bits.append(f"reach {_clamp_score(float(reach) * 100)}% of this week's top")
+    if hint is not None:
+        bits.append(f"Grok hint {hint}/5 ({nudge:+d})")
+    return {"score": score, "band": band, "why": " · ".join(bits), "keep": score >= LOW_SCORE}
+
+
+def _reaches(posts: list) -> dict:
+    """Index -> 0-1 reach, log of views against the top post. {} when fewer than half the posts have a view
+    count, or every count is 0: the score is then rescaled without reach."""
+    vals = []
+    for p in posts:
+        v = p.get("views")
+        if isinstance(v, int) and not isinstance(v, bool) and v >= 0:
+            vals.append(v)
+    if len(vals) < max(1, (len(posts) + 1) // 2) or not vals or max(vals) <= 0:
+        return {}
+    top = max(vals)
+    out = {}
+    for i, p in enumerate(posts):
+        v = p.get("views")
+        if isinstance(v, int) and not isinstance(v, bool) and v >= 0:
+            out[i] = math.log1p(v) / math.log1p(top)
+        else:
+            out[i] = 0.0
+    return out
+
+
+def rank_posts(posts: list) -> list:
+    """The posts with score, band, why and keep, highest score first (then the later day)."""
+    rows = [dict(p) for p in (posts or []) if isinstance(p, dict)]
+    reaches = _reaches(rows)
+    scored = []
+    for i, p in enumerate(rows):
+        scored.append({**p, **score_post(p, reaches.get(i))})
+    scored.sort(key=lambda p: (p["score"], str(p.get("date") or ""), str(p.get("id") or "")), reverse=True)
+    return scored
+
+
+def cache_dir() -> Path:
+    """Where a week's posts are saved. ELON_WEEKLY_CACHE wins; otherwise next to the settings file."""
+    env = (os.getenv("ELON_WEEKLY_CACHE") or "").strip()
+    if env:
+        return Path(env).expanduser()
+    settings = (os.getenv("SCRIPTCRAFT_SETTINGS_FILE") or "").strip()
+    base = Path(settings).expanduser().resolve().parent if settings else (Path.home() / ".scriptcraft")
+    return base / "elon_week_cache"
+
+
+def _cache_file(start, end) -> Path:
+    a, b = week_range(start, end)
+    return cache_dir() / f"{a.isoformat()}_{b.isoformat()}.json"
+
+
+def save_week_posts(start, end, found: dict) -> None:
+    """Save the search result for this week so script creation does not search again."""
+    a, b = week_range(start, end)
+    path = _cache_file(a, b)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    payload = {"start": a.isoformat(), "end": b.isoformat(),
+               "seen": (found or {}).get("seen") or 0, "posts": (found or {}).get("posts") or []}
+    path.write_text(json.dumps(payload), encoding="utf-8")
+
+
+def load_week_posts(start, end):
+    """The saved search for this week, or None."""
+    path = _cache_file(start, end)
+    if not path.is_file():
+        return None
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(raw, dict) or not isinstance(raw.get("posts"), list):
+        return None
+    return raw
+
+
+def posts_for_picker(start=None, end=None, refresh: bool = False, finder: Optional[Callable] = None) -> dict:
+    """The week's AI posts, ranked for the picker. The saved list is used unless `refresh` (or there is none).
+    `finder(start, end)` stands in for the paid search in tests. One search is saved; a later call for the same
+    week does not search again."""
+    a, b = week_range(start, end)
+    cached = None if refresh else load_week_posts(a, b)
+    from_cache = bool(cached and cached.get("posts") and not cached.get("error"))
+    if from_cache:
+        found = cached
+    else:
+        found = finder(a, b) if finder else find_posts(start=a, end=b)
+        if (found or {}).get("posts") and not (found or {}).get("error"):
+            save_week_posts(a, b, found)
+        from_cache = False
+    posts = [p for p in ((found or {}).get("posts") or []) if isinstance(p, dict)]
+    ai = rank_posts([p for p in posts if p.get("about_ai")])
+    return {"posts": ai, "seen": (found or {}).get("seen") or 0, "start": a, "end": b,
+            "from_cache": from_cache, "error": (found or {}).get("error") or "",
+            "other": len(posts) - len([p for p in posts if p.get("about_ai")])}
 
 
 def read_answers(posts: list, reader: Optional[Callable] = None) -> list:
@@ -576,9 +916,11 @@ def posts_sheet(found: dict) -> str:
                     + ("replied to it" if p.get("kind") == "reply" else "shared it with his own words (a quote post)") + ".")
         rows.append(row)
     counts = ", ".join(f"{t} ({n})" for t, n in sorted(topics.items(), key=lambda kv: -kv[1]))
+    leave = leave_out_line((found or {}).get("leave_out") or [])
     return ("THE POSTS (read from X just now for this script; the only posts and the only words the script may quote)\n"
             f"{week_line(a, b)} (say it as: {week_words(a, b)})\n"
-            f"Posts of his seen from {week_words(a, b)}: {found.get('seen') or len(posts)}. About AI: {len(ai)}."
+            + (leave + "\n" if leave else "")
+            + f"Posts of his seen from {week_words(a, b)}: {found.get('seen') or len(posts)}. About AI: {len(ai)}."
             + (f" AI topics by number of posts: {counts}." if counts else "")
             + " These are counts of the posts the search showed, not of every post he made: put them in a "
               "[VERIFY BEFORE RENDER] note.\n" + "\n".join(rows) + "\n")
@@ -587,12 +929,29 @@ def posts_sheet(found: dict) -> str:
 def weekly_brief(title: str, brief: str, log: Callable = lambda m: None, finder: Optional[Callable] = None,
                  reader: Optional[Callable] = None) -> str:
     """The brief of a weekly episode with the format's rules and THE POSTS sheet in front. The search is paid (one
-    Grok call); reading the answered posts is not."""
+    Grok call) unless Show his posts already saved this week; reading the answered posts is not. Posts named in
+    LEAVE OUT POSTS are dropped before the sheet, so the script and its counts never see them."""
     a, b = week_of(brief) or week_range()
-    found = finder() if finder else find_posts(start=a, end=b)
+    if finder:
+        found = finder()
+    else:
+        cached = load_week_posts(a, b)
+        if cached and cached.get("posts") and not cached.get("error"):
+            found = cached
+            log(f"\U0001F4C5 Elon weekly: reusing {len(cached['posts'])} posts already read for "
+                f"{week_words(a, b)} (no new search).")
+        else:
+            found = find_posts(start=a, end=b)
     found = {**found, "start": found.get("start") or a, "end": found.get("end") or b}
     if found.get("error"):
         log(f"⚠️ Elon weekly: his posts were not searched ({found['error']}); the script is written from the brief.")
+    left = leave_out_ids(brief)
+    if left and found.get("posts"):
+        before = len(found["posts"])
+        found = without_posts(found, left)
+        dropped = before - len(found["posts"])
+        if dropped:
+            log(f"\U0001F4C5 Elon weekly: {dropped} post(s) left out of the script (unticked for this week).")
     if found.get("posts"):
         log(f"\U0001F4C5 Elon weekly: {len(found['posts'])} of his posts found for {week_words(a, b)}, "
             f"{sum(1 for p in found['posts'] if p.get('about_ai'))} about AI. Reading the posts he answered…")
@@ -602,12 +961,16 @@ def weekly_brief(title: str, brief: str, log: Callable = lambda m: None, finder:
             log(f"\U0001F4C5 Elon weekly: {len(_gone)} answer(s) are left out: the post each one answers could not be read.")
         n = sum(1 for p in found["posts"] if p.get("to_text"))
         log(f"\U0001F4C5 Elon weekly: {n} post(s) he answered or quoted were read; the script quotes their key lines.")
+    found = {**found, "leave_out": sorted(left)}
     sheet = posts_sheet(found)
-    head = WEEKLY_RULES + "\n" + (sheet or f"{week_line(a, b)} (say it as: {week_words(a, b)})\n")
+    leave = leave_out_line(left)
+    head = WEEKLY_RULES + "\n" + (sheet or (f"{week_line(a, b)} (say it as: {week_words(a, b)})\n"
+                                            + (leave + "\n" if leave else "")))
     body = str(brief or "")
     if WEEKLY_MARK.lower() in body.lower()[:400]:
         body = re.sub(re.escape(WEEKLY_MARK), "", body, count=1, flags=re.I).lstrip(" .:\n")
     body = _WEEK_RE.sub("", body, count=1).lstrip(" .:\n")          # (the sheet has the week's line)
+    body = _LEAVE_LINE_RE.sub("", body).lstrip("\n")                # (the sheet carries the same line)
     return head + ("\n" + body if body else "")
 
 
