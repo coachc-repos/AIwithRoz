@@ -77,8 +77,11 @@ def run(replies):
 def check() -> None:
     out, log, calls = run([(SCRIPT, "end_turn", 9000)])
     assert out and out.startswith("TITLE: T") and len(calls) == 1 and psw.LAST_FAILURE == ""
-    assert "Pro writer ended: stop=end_turn, 9,000 output tokens (limit 96,000)" in log, log
-    assert psw.PRO_MAX_TOKENS == 96000 and calls[0]["max_tokens"] == 96000
+    assert "Pro writer ended: stop=end_turn, 9,000 output tokens (limit 128,000)" in log, log
+    assert psw.PRO_MAX_TOKENS == 128000 and calls[0]["max_tokens"] == 128000
+    # The creator, 2026-12-27: "change the models used moving forward to opus 5.6 max".
+    assert psw.PRO_WRITER_MODEL == "claude-opus-5-6" and psw.PRO_WRITER_EFFORT == "max" and calls[0]["model"] == "claude-opus-5-6"
+    assert "It thinks the whole script through first" in log
     print("ok    a normal run: one call, how it ended is in the log")
 
     # The thinking used the whole budget and no script came: once more at a lower effort.
@@ -87,7 +90,7 @@ def check() -> None:
     assert calls[0]["output_config"] == {"effort": psw.PRO_WRITER_EFFORT}
     assert calls[1]["output_config"] == {"effort": psw.PRO_RETRY_EFFORT} and calls[1]["thinking"] == {"type": "adaptive"}
     assert "the output budget ran out (48,000 tokens, most of it thinking)" in log and "script is missing" in log
-    assert "writing it again at effort=medium" in log
+    assert "writing it again at effort=high" in log and psw.PRO_RETRY_EFFORT == "high"
     print("ok    no script because the thinking used the budget: tried again with less thinking")
 
     # A script cut off part way (one chapter came back, 2026-12-12) is not a finished script.

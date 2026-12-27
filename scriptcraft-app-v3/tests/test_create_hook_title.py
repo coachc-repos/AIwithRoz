@@ -87,7 +87,7 @@ class FakeClaude:
 
     def create(self, **kw):
         self.calls.append(kw)
-        assert kw["model"] == "claude-opus-5-5" and kw["output_config"]["format"]["type"] == "json_schema"
+        assert kw["model"] == "claude-opus-5-6" and kw["output_config"]["format"]["type"] == "json_schema"
         return SimpleNamespace(content=[SimpleNamespace(type="text", text=json.dumps({"hooks": HOOKS, "titles": TITLES}))],
                                stop_reason="end_turn", usage=SimpleNamespace(input_tokens=9000, output_tokens=900))
 
@@ -256,10 +256,18 @@ def check_direct_voice() -> None:
     assert "CHAPTER COUNT (REQUIRED)" in d and pw.PLAIN_SPEECH_RULES in d
     msg = pw.build_pro_user_message("T", "B", None, hook={"text": "Sixty five is the top score.", "payoff": "Chapter 6"},
                                     direct=True)
-    assert "<format_reference>" in msg and "<golden_reference>" not in msg and "Do NOT copy its voice" in msg
+    # The classic writer's reference is the script the creator called great (2026-12-27), for format,
+    # coverage, order, flow and honesty; the older tutorial reference is not sent with it.
+    assert "<reference_script>" in msg and "<golden_reference>" not in msg and "<format_reference>" not in msg
+    great = pw.load_great_reference()
+    assert great.startswith("FINAL HOOK:") and "Number one is Nvidia" in great and great in msg
+    assert "Heading: Who We Are" not in great and "WHAT CHANGED FROM THE FIRST DRAFT" not in great and "<!--" not in great
+    for want in ("COVERAGE:", "Leave out none of the biggest", "ORDER:", "The biggest story is number one",
+                 "Do NOT copy its topic", "ONLY when this video is a tutorial", "the app adds it"):
+        assert want in msg, want
     assert "LOCKED HOOK" in msg and "<locked_hook>\nSixty five is the top score.\n</locked_hook>" in msg and "Chapter 6" in msg
     assert "the take goes in every chapter" in msg and "in the VOICE your system instructions" in msg
-    assert msg.index("<locked_hook>") < msg.index("<format_reference>")
+    assert msg.index("<locked_hook>") < msg.index("<reference_script>")
     old = pw.build_pro_user_message("T", "B")                              # the hosted agent's request: as before
     assert "<golden_reference>" in old and "LOCKED HOOK" not in old and "voice exactly" in old
     # The classic writer sends the direct prompt and the hook.

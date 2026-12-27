@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Pro single-pass script writer — Claude Opus 5.5 at MAX reasoning effort.
+Pro single-pass script writer — Claude Opus 5.6 at MAX reasoning effort.
 
 Writes a COMPLETE, production-ready script in ONE call (final hook, metadata,
 chapters with inline [PRODUCTION …] / [GROK IMAGINE …] blocks, VERIFY blocks,
@@ -17,12 +17,13 @@ import os
 import re
 from typing import Optional
 
-PRO_WRITER_MODEL = "claude-opus-5-5"
-# effort="max" on opus-5-5 OVERTHINKS this task: it burns the entire output
-# budget on hidden reasoning and never writes the script (verified — 64k tokens,
-# all thinking, zero text). "high" reasons hard and still produces the full
-# script. Quality comes from the embedded GOLDEN REFERENCE, not from max effort.
-PRO_WRITER_EFFORT = "high"
+# The creator, 2026-12-27: "change the models used moving forward to opus 5.6 max". A script Claude
+# wrote by itself was "WAY WAY better" than the generator's (agent_instructions/great_script_reference.md).
+# History: effort="max" on opus-5-5 with a 64,000 budget used all of it on thinking and wrote no
+# script. Opus 5.6 at max gets the model's whole output limit (PRO_MAX_TOKENS), and a run that
+# still uses it up is written once more at PRO_RETRY_EFFORT, so a script always comes back.
+PRO_WRITER_MODEL = os.environ.get("SCRIPTCRAFT_PRO_MODEL") or "claude-opus-5-6"
+PRO_WRITER_EFFORT = os.environ.get("SCRIPTCRAFT_PRO_EFFORT") or "max"
 
 # The exact visual style tag that ends every image prompt (voice/parser-safe).
 # 16:9 stays. People are allowed: a blanket "no faces" ban is what pushed prompts
@@ -37,6 +38,20 @@ _GOLDEN_REF_PATH = os.path.join(
     os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
     "agent_instructions", "golden_reference_script.md",
 )
+
+
+_GREAT_REF_PATH = os.path.join(os.path.dirname(_GOLDEN_REF_PATH), "great_script_reference.md")
+
+
+def load_great_reference(max_chars: int = 60000) -> str:
+    """The script the creator holds up as a great one (2026-12-27), header comment stripped; "" when
+    the file is missing. The classic Pro writer sends it as its reference."""
+    try:
+        with open(_GREAT_REF_PATH, "r", encoding="utf-8") as f:
+            txt = f.read()
+        return re.sub(r"(?s)^\s*<!--.*?-->\s*", "", txt).strip()[:max_chars]
+    except Exception:
+        return ""
 
 
 def load_golden_reference(max_chars: int = 32000) -> str:
@@ -730,8 +745,41 @@ def build_pro_user_message(title: str, brief: str = "", quotes: Optional[list] =
               else "(no brief provided — infer a strong, specific angle "
                    "from the title)")
     golden = load_golden_reference()
+    great = load_great_reference() if direct else ""
     ref_block = ""
-    if golden and direct:
+    if great:
+        ref_block = (
+            "\n\nREFERENCE SCRIPT — the script the creator holds up as a great one. Write to its standard. "
+            "Take these things from it:\n"
+            "1. FORMAT: the FINAL HOOK block, the metadata block, the 'Heading: Chapter N -' lines, the "
+            "[PRODUCTION BEGIN] / [PRODUCTION END] blocks (cold open, Grok Imagine prompts, on-screen cards), a "
+            "VERIFY note with its source link for every number, date, quote and legal claim, and the trailing "
+            "'=== …===' sections.\n"
+            "2. COVERAGE: before you write, list for yourself every story, item or step a viewer of this title "
+            "expects to see, from the brief, the fact sheet and what you know. Leave out none of the biggest "
+            "ones. Join items that are one story into one entry. An item you leave out on purpose gets a line "
+            "in a trailing section that says why.\n"
+            "3. ORDER: when the video ranks things, say the measure of the ranking once, early, and put each "
+            "entry where that measure puts it. Each entry says why it has its place. The biggest story is "
+            "number one.\n"
+            "4. FLOW: each entry names itself in its first words, then gives the fact with its number, date and "
+            "who did it, then the other side or the limit of the evidence, then the take and who it cost. "
+            "Short, plain sentences. A chapter heading states a claim, with a number when there is one. The "
+            "hook's open loop is paid off by name in the chapter that holds it.\n"
+            "5. HONESTY: it says which things are accusations and not findings, gives the answer of the "
+            "accused, and says so when a figure cannot be found.\n"
+            "Do NOT copy its topic, its people, its wording or its ranking device (the bill of money, time "
+            "and trust): find the measure that fits this title. The reference is a ranked list. When this "
+            "video is another kind (a tutorial, a prediction, a weekly update), keep the standard of items 1, "
+            "2, 4 and 5 and use the structure your instructions give for that kind. Write a [PROMPT OVERLAY] "
+            "cheat sheet ONLY when this video is a tutorial. The reference has no passage about the hosts: the "
+            "app adds it, so do not write one. If an image prompt in it ends in 'no people, no faces, no "
+            "hands', do not copy that line: follow the VISUAL RULES. Where it breaks the VOICE rules or the "
+            "PLAIN SPEECH RULES of your system instructions, follow the rules. Do not copy a closing \"Until "
+            "next time\" or a subscribe outro. End on a callback and a pick-a-side question.\n\n"
+            f"<reference_script>\n{great}\n</reference_script>"
+        )
+    elif golden and direct:
         ref_block = (
             "\n\nFORMAT REFERENCE — an earlier script of this channel. Copy its FORMAT only: the FINAL HOOK "
             "block, the metadata block, the 'Heading: Chapter N -' lines, the [PRODUCTION BEGIN] / [PRODUCTION "
@@ -807,7 +855,11 @@ def build_pro_user_message(title: str, brief: str = "", quotes: Optional[list] =
         f"{locked_hook_block(hook) if direct else ''}"
         f"{quotes_block(quotes or [])}"
         f"{ref_block}\n\n"
-        + ("Write the complete script now: the FORMAT REFERENCE's format, in the VOICE your system instructions "
+        + ("Write the complete script now, to the standard of the REFERENCE SCRIPT (its format, coverage, order, "
+           "flow and honesty), in the VOICE your system instructions set (facts first, a take in every chapter, "
+           "no metaphors or cute lines).\n\n"
+           if great else
+           "Write the complete script now: the FORMAT REFERENCE's format, in the VOICE your system instructions "
            "set (facts first, a take in every chapter, no metaphors or cute lines).\n\n"
            if direct else
            "Write the complete script now, following your system instructions and "
@@ -851,12 +903,12 @@ def _literalize_grok_prompts(text: Optional[str]) -> Optional[str]:
 # ANTHROPIC_API_KEY...)" after a 7 minute run whose key was fine: the reason was never recorded.
 LAST_FAILURE = ""
 PRO_SHORT_CHARS = 800            # less text than this is not a script
-PRO_RETRY_EFFORT = "medium"      # the second try when thinking used up the output budget
+PRO_RETRY_EFFORT = "high"        # the second try when thinking used up the output budget
 # Thinking and the script share one output budget. At effort high, with the fact sheet and the
 # point rules, the thinking alone took about 45,000 tokens: a 48,000 budget left a script cut off
 # after chapter 1 (the creator, 2026-12-12: "only one chapter, the first chapter, was returned").
-# The model allows 128,000.
-PRO_MAX_TOKENS = int(os.environ.get("SCRIPTCRAFT_PRO_MAX_TOKENS") or 96000)
+# The model allows 128,000, and at effort max (2026-12-27) the writer gets all of it.
+PRO_MAX_TOKENS = int(os.environ.get("SCRIPTCRAFT_PRO_MAX_TOKENS") or 128000)
 
 
 def _failure(reason: str) -> None:
@@ -888,11 +940,11 @@ def write_pro_script(title: str, brief: str = "",
                      model: str = PRO_WRITER_MODEL,
                      effort: str = PRO_WRITER_EFFORT,
                      max_tokens: int = PRO_MAX_TOKENS,
-                     timeout: float = 600.0,
+                     timeout: float = 900.0,
                      quotes: Optional[list] = None,
                      hook_words=None,
                      hook: Optional[dict] = None) -> Optional[str]:
-    """Write the whole script in one Claude Opus 5.5 (high effort) call, in the
+    """Write the whole script in one Claude Opus 5.6 (max effort) call, in the
     direct voice, opening on `hook` ({"text", "payoff"}) when the creator picked one.
 
     Embeds the GOLDEN REFERENCE script as the structure/voice target. Returns
@@ -949,6 +1001,9 @@ def write_pro_script(title: str, brief: str = "",
     last = {"stop": "", "out": 0}
     try:
         print(f"   🅿️ Pro writer: {model} (effort={effort}) streaming…")
+        if effort in ("max", "xhigh"):
+            print("   🧠 It thinks the whole script through first (the list, the order, the facts). The first "
+                  "words can take 10 minutes or more.", flush=True)
         try:
             text = _stream(output_config={"effort": effort},
                            thinking={"type": "adaptive"})

@@ -20,7 +20,7 @@ from . import channel_performance
 from .pro_script_writer import GROK_IMAGINE_STYLE_TAG, PLAIN_SPEECH_RULES
 from .youtube_search_ready import title_search_flags
 
-MODEL = "claude-opus-5-5"
+MODEL = "claude-opus-5-6"       # 2026-12-27: the script generator moved to Opus 5.6
 EFFORT = "high"                 # the hook and title decide the video (user 2026-12-01)
 SCRIPT_CHARS = 60000            # of the script sent to Claude
 BRIEF_CHARS = 16000             # of the brief, when the script is not written yet

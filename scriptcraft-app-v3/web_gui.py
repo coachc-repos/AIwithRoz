@@ -4891,15 +4891,16 @@ def agent_mode_api():
 
 ANTHROPIC_MODEL = "claude-opus-4-8"
 # Highest-quality Claude for the interactive Refine feature and the single-pass
-# "Pro" script writer. Opus 5.5 is this environment's top alias (also used by
-# IDEA_MODEL / GROK_IMAGINE_MODEL) and accepts output_config.effort + adaptive
-# thinking. Run both at effort="max" per the user's explicit request.
-REFINE_MODEL = "claude-opus-5-5"
+# "Pro" script writer. Opus 5.6 since 2026-12-27 (the creator: "change the models
+# used moving forward to opus 5.6 max"). The Pro writer runs at effort max
+# (pro_script_writer.py). Refine stays at high: it answers inside one request,
+# which the cloud app cuts at 4 minutes, and max does not finish in that time.
+REFINE_MODEL = "claude-opus-5-6"
 
 # Model used specifically by the Idea Generator (idea brainstorm + brief). Claude
-# Opus 5.5 — the newest Opus tier — for the strongest creative/title ideation.
+# Opus 5.6 — the newest Opus tier (2026-12-27) — for the strongest creative/title ideation.
 # Kept separate from ANTHROPIC_MODEL so other Claude features are unaffected.
-IDEA_MODEL = "claude-opus-5-5"
+IDEA_MODEL = "claude-opus-5-6"
 
 # The Idea Generator also brainstorms with Grok (xAI) alongside Claude, so each
 # batch carries two independent model perspectives (grouped in the UI). Override
@@ -8142,8 +8143,8 @@ def _refine_script(script: str, instructions: str, model: str = "claude",
         if use_grok:
             out = _grok_complete(system, user, model=IDEA_GROK_MODEL)
             return _strip_reminder_tags(out or ""), IDEA_GROK_MODEL
-        # Claude Opus 5.5 at HIGH reasoning effort (not Opus 4.8, not medium).
-        # NOTE: effort="max" on opus-5-5 OVERTHINKS this task — it burns the
+        # Claude Opus 5.6 at HIGH reasoning effort (not Opus 4.8, not medium).
+        # NOTE: effort="max" OVERTHINKS this task inside its 32,000 budget — it burns the
         # whole token budget on hidden reasoning and returns ZERO visible text
         # (that is the "Refine returned an empty script" bug). "high" reasons
         # hard and still emits the full updated script. max_tokens is raised so

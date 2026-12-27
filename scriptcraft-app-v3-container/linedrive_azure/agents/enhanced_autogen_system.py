@@ -241,12 +241,12 @@ def _normalize_chapter_heading(chapter_text: str, chapter_num: int,
 # Requires ANTHROPIC_API_KEY in the environment.
 # ---------------------------------------------------------------------------
 # Claude model used to write chapters (primary writer for non-teaching
-# archetypes; fallback writer for the teaching archetype). Opus 5.5 at MAX
-# reasoning effort for the highest-quality draft (user request).
-_CLAUDE_FALLBACK_MODEL = "claude-opus-5-5"
-# "high", NOT "max": effort="max" on opus-5-5 overthinks and can burn the whole
-# token budget on hidden reasoning, returning an empty chapter. "high" reasons
-# hard and still writes. (Same finding as the Pro single-pass writer.)
+# archetypes; fallback writer for the teaching archetype). Opus 5.6 since
+# 2026-12-27 (the creator: "change the models used moving forward to opus 5.6 max").
+_CLAUDE_FALLBACK_MODEL = "claude-opus-5-6"
+# "high", NOT "max", for this one-chapter call: it is not streamed and has a
+# 16,000 token budget, which thinking at max can use up (an empty chapter). The
+# whole-script Pro writer runs at max with the model's full budget.
 _CLAUDE_WRITER_EFFORT = "high"  # low | medium | high | xhigh | max
 
 
@@ -1345,7 +1345,7 @@ class EnhancedAutoGenSystem:
                     "success": False,
                     "error": ("The Pro writer gave no script: " + _why) if _why else
                              "Pro single-pass writer returned no/short output "
-                             "(check ANTHROPIC_API_KEY and the claude-opus-5-5 "
+                             "(check ANTHROPIC_API_KEY and the claude-opus-5-6 "
                              "model alias).",
                 }
 
