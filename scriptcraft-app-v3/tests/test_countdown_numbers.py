@@ -1,6 +1,7 @@
 """🔢 Countdown numbers (user, 2026-12-27): "a large number that is put on top of the whole scene that is animated
 when the narration says the number for each item", in the latest script "and other future countdowns".
 Offline: no model call, no network."""
+import json
 import sys
 from pathlib import Path
 
@@ -40,8 +41,17 @@ def check_page():
     for needle in ("CFG.countdown", "function placeCount(t)", "placeCount(t);", "countEl.id = 'xv-count'", "popCurve(a)"):
         assert needle in run, needle
     assert "#xv-count {" in css and "z-index: 860" in css
-    # the presenter captions: each word grows on as it is said (no wipe from the left)
-    assert "'scale(' + ws.toFixed(4) + ')'" in run and "inset(-20% ' + ((1 - e) * 104)" not in run
+    # the presenter captions (user, 2026-12-27: "still too smooth -- it should be punchier"): each word is there at once,
+    # too big, slams down as it is said, kicks past its size and stands, all within a quarter of a second
+    assert "slamSize(s, w.key)" in run and "inset(-20% ' + ((1 - e) * 104)" not in run
+    import re, shutil, subprocess
+    if shutil.which("node"):
+        body = run[run.index("var HOSTSAY = null, SAY_HIT"):run.index("// A soft start, about 8% past full")]
+        js = "function clamp(v,a,b){return Math.max(a,Math.min(b,v));}" + body + ";console.log(JSON.stringify([0,0.04,0.075,0.15,0.25].map(function(s){return [slamSize(s,false),slamSize(s,true)]})))"
+        a = json.loads(subprocess.run(["node", "-e", js], capture_output=True, text=True, check=True).stdout)
+        assert a[0][0] > 1.6 and a[0][1] > a[0][0], ("it starts too big, the key word more so", a)
+        assert a[2][0] < 0.95 and a[2][1] < a[2][0], ("the hit, on the word", a)
+        assert a[3][0] > 1.05 and a[3][1] > 1.1 and abs(a[4][0] - 1) < 0.001 and abs(a[4][1] - 1) < 0.001, a
     for copy in ("explainer_countdown.py", "static/explainer/runtime.js", "static/explainer/design.css"):
         twin = APP.parent / "scriptcraft-app-v3-container" / copy
         assert twin.is_file() and twin.read_bytes() == (APP / copy).read_bytes(), copy

@@ -1748,7 +1748,18 @@
     window.__xvCount = function () { return COUNT.slice(); };
     // (user, 2026-12-27: "each word should be popped on with a size animation as the narrator speaks": a word
     // grows from small to a little past its size and settles, where it used to be wiped on from the left.)
-    var HOSTSAY = null, SAY_PAINT = 0.34, SAY_LEAD = 0.07;
+    // (user, 2026-12-27, of that: "still too smooth -- it should be punchier": a word is there at once, too big, and
+    // slams down onto the picture as it is said, kicks back past its size and stands. The soft start is gone. The key
+    // word hits harder and shoves the whole line.)
+    var HOSTSAY = null, SAY_HIT = 0.075, SAY_KICK = 0.075, SAY_REST = 0.1, SAY_PAINT = SAY_HIT + SAY_KICK + SAY_REST;
+    // The size of a word `s` seconds after it appears: big -> pressed small at the hit -> past full -> 1.
+    function slamSize(s, key) {
+        var big = key ? 2.15 : 1.75, low = key ? 0.84 : 0.88, over = key ? 1.14 : 1.08, p;
+        if (s < SAY_HIT) { p = s / SAY_HIT; return big + (low - big) * p * p; }
+        if (s < SAY_HIT + SAY_KICK) { p = (s - SAY_HIT) / SAY_KICK; return low + (over - low) * (1 - (1 - p) * (1 - p)); }
+        p = clamp((s - SAY_HIT - SAY_KICK) / SAY_REST, 0, 1);
+        return over + (1 - over) * p * p * (3 - 2 * p);
+    }
     // A soft start, about 8% past full, then back to rest (the same curve as a 3D thing's pop).
     function popCurve(p) { var v = p * p * (3 - 2 * p); return 1 - Math.pow(1 - v, 4) * Math.cos(1.75 * Math.PI * v); }
     function placeHostSay(t) {
@@ -1756,7 +1767,7 @@
             HOSTSAY = [];
             Array.prototype.forEach.call(document.querySelectorAll('.host-say, .host-bubble'), function (el) {
                 var sec = el.closest('section'), s0 = sec ? (+sec.dataset.t0 || 0) : 0;
-                var words = Array.prototype.map.call(el.querySelectorAll('.hw'), function (w) { return { el: w, t: s0 + (+w.dataset.wr || 0) }; });
+                var words = Array.prototype.map.call(el.querySelectorAll('.hw'), function (w) { return { el: w, t: s0 + (+w.dataset.wr || 0), key: w.classList.contains('key') }; });
                 if (words.length && sec) HOSTSAY.push({ el: el, sec: sec, words: words, first: s0 + (+el.dataset.first || 0), bubble: el.classList.contains('host-bubble') });
             });
         }
@@ -1768,15 +1779,18 @@
                 h.el.style.opacity = b.toFixed(3);
                 h.el.style.transform = b >= 1 ? '' : 'scale(' + (0.7 + 0.3 * be).toFixed(4) + ')';
             }
+            var shove = 0;
             for (var j = 0; j < h.words.length; j++) {
-                var w = h.words[j], a = clamp((t - (w.t - SAY_LEAD)) / SAY_PAINT, 0, 1);
-                if (a <= 0) { w.el.style.opacity = '0'; continue; }
-                // from 35% of its size, to about 12% past it, and back: 1 + (pop - 1) * 1.6 makes the bounce plain at this size
-                var pk = popCurve(a), ws = a >= 1 ? 1 : 0.35 + 0.65 * (pk <= 1 ? pk : 1 + (pk - 1) * 1.6);
-                w.el.style.opacity = a >= 1 ? '1' : clamp(a / 0.3, 0, 1).toFixed(3);
+                var w = h.words[j], s = t - (w.t - SAY_HIT);              // (the hit lands on the word itself)
+                if (s < 0) { w.el.style.opacity = '0'; continue; }
+                w.el.style.opacity = s >= 0.03 ? '1' : '0.75';
                 w.el.style.clipPath = '';
-                w.el.style.transform = a >= 1 ? '' : 'scale(' + ws.toFixed(4) + ')';
+                w.el.style.transform = s >= SAY_PAINT ? '' : 'scale(' + slamSize(s, w.key).toFixed(4) + ')' + (s < SAY_HIT ? ' rotate(' + ((j % 2 ? 1 : -1) * 3 * (1 - s / SAY_HIT)).toFixed(2) + 'deg)' : '');
+                w.el.style.zIndex = s < SAY_PAINT ? '2' : '';
+                var after = s - SAY_HIT;                                  // the line takes the blow, then stands still
+                if (after >= 0 && after < 0.2) shove = Math.max(shove, (w.key ? 16 : 6) * Math.pow(1 - after / 0.2, 2));
             }
+            if (!h.bubble) h.el.style.translate = shove > 0.1 ? '0 ' + shove.toFixed(1) + 'px' : '';
         }
     }
     // ---- 💬 A quote read out on a flat scene added later (CFG.slide_reads, explainer_scenes3d.flat_reads; user,
