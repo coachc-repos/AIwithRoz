@@ -962,7 +962,8 @@ def anim_state(project, compiled: dict) -> dict:
         note = (project.data.get("toon_clip_checks") or {}).get(w["key"]) or {}
         rows.append({"key": w["key"], "n": len(rows) + 1, "t0": w["t0"], "t1": w["t1"],
                      "drawn": path_of(project.dir, w["key"]).is_file(), "moving": clip_fresh(project.dir, w["key"]),
-                     "spoken": w["key"] in spoken, "off": w["key"] in off,
+                     "spoken": w["key"] in spoken, "off": w["key"] in off, "plays": w["key"] in have,
+                     "still": w["slide"] in stills_off(project),
                      "note": (f"{float(note.get('score') or 0):g}/10: {str(note.get('why') or '')[:160]}" if note else "")})
     return {"shot_list": by_slide, "moving": len(have), "spoken": len(spoken), "can": len(can), "seconds": secs, "slides": sorted({s["slide"] for s in can}),
             "still": sorted(stills_off(project)), "low": round(secs * CLIP_PRICE_LOW, 2), "high": round(secs * CLIP_PRICE_HIGH, 2),
@@ -1044,20 +1045,21 @@ def _small_jpeg(data: bytes, width: int = 1280) -> bytes:
 
 def animate(project, compiled: dict, *, slides: Optional[list] = None, again: bool = False, api_key: str = "",
             cancel=None, status=None, log=print, filmer: Optional[Callable] = None, only_people: bool = False,
-            client=None, shots: Optional[list] = None) -> dict:
+            client=None, shots: Optional[list] = None, auto: bool = False) -> dict:
     """Animate the drawn shots that have a picture and no clip yet (`slides`: only theirs; `again`: new clips for
     those slides). `shots`: only the shots with these keys, each made anew, and every other shot of the scene
     keeps the clip it has (user, 2026-12-27: "some parts of the animations are fine and I don't want to re-render
-    those spots"). Paid: one Grok clip a shot. Returns {"made", "failed"}."""
+    those spots"). `auto`: the build's own run, which nobody pressed. Paid: one Grok clip a shot. Returns
+    {"made", "failed"}."""
     only = {str(k) for k in (shots or []) if k}
     if only:
         slides, again = None, True
-    # The scenes or shots the user picked: their new clip plays, whatever the check says (user, 2026-12-27: "some i
-    # re-animate but nothing changes": on that day eight runs on one scene each made clips that the check refused
-    # twice, so the drawing stayed and a second clip was paid for). The check looks once and its words go on the
-    # shot's line; no second clip is made. A run over the whole video (the build's own) keeps the old rule: a clip
-    # the check refuses is made once more, and a shot whose second clip is refused shows its drawing.
-    picked = bool(only or slides)
+    # A run the user pressed: every new clip plays, whatever the check says (user, 2026-12-27: "some i re-animate but
+    # nothing changes": on that day the check refused 37 of 44 clips, the drawings stayed, and most were paid for
+    # twice). The check looks once and its words go on the shot's line; no second clip is made. Only the build's own
+    # run keeps the old rule: a clip the check refuses is made once more, and a shot whose second clip is refused
+    # shows its drawing (the first clip is there to play from the shot's line).
+    picked = not auto
     api_key = (api_key or xai_key() or "").strip()
     if not api_key and filmer is None:
         raise DrawError("There is no xAI (Grok) key. Add it under API keys.")
@@ -1135,16 +1137,19 @@ def animate(project, compiled: dict, *, slides: Optional[list] = None, again: bo
                     off.append(s["key"])
                     break
                 try:
+                    notes.pop(s["key"], None)           # (its words were about the first clip)
                     filmer("IMPORTANT, a first clip got this wrong: " + (res["fix"] or res["why"]) + " " + act_prompt(s, cast),
                            _small_jpeg(path_of(project.dir, s["key"]).read_bytes()), out, api_key=api_key, seconds=clip_seconds(s))
                     lens[s["key"]] = round(_probe_seconds(out), 3)
                     remade += 1
                 except Exception as e:      # noqa: BLE001
                     log(f"⚠️ {s['slide']}: {str(e)[:160]}")
+                    notes[s["key"]] = {"score": res["score"], "why": str(res["why"] or "")[:240], "at": time.time()}
                     off.append(s["key"])
                     break
     with project.lock:
-        project.data["toon_clip_off"] = [k for k in (project.data.get("toon_clip_off") or []) if k not in seen] + off
+        # (only a shot with a new clip plays again by itself: one the user set to its drawing keeps it)
+        project.data["toon_clip_off"] = [k for k in (project.data.get("toon_clip_off") or []) if k not in lens] + off
         # what the check said about a clip, for the shot's line on the page (a clip made again starts clean)
         said = {k: v for k, v in (project.data.get("toon_clip_checks") or {}).items() if k not in lens and k not in passed}
         said.update(notes)
@@ -1197,6 +1202,8 @@ def set_clip_on(project, key: str, on: bool) -> bool:
     key = str(key or "")
     if not key or not clip_path(project.dir, key).is_file():
         return False
+    if on and not clip_fresh(project.dir, key):
+        return False                    # (drawn again since: its clip shows the old drawing)
     with project.lock:
         off = [k for k in (project.data.get("toon_clip_off") or []) if k != key]
         project.data["toon_clip_off"] = off + ([] if on else [key])

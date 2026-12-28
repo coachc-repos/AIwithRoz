@@ -870,7 +870,9 @@ def episode_source(project) -> str:
 def _saved_moments(project_dir: Path) -> list:
     try:
         import explainer_interviews as xi
-        return list((xi.load_result(project_dir) or {}).get("moments") or [])
+        # (a moment that is not offered in the Clips tab, someone else speaking, is not offered for a Short either)
+        res = xi.recheck(xi.load_result(project_dir) or {}) or {}
+        return [m for m in res.get("moments") or [] if not m.get("left_out")]
     except Exception:
         return []
 

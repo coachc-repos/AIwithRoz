@@ -2,6 +2,20 @@
 Elon Musk, Dwarkesh Patel, Dario Amodei and Sam Altman that fit the script's
 slides, and cut one onto a slide or in as a video slide after it.
 
+Who is offered (user, 2026-12-27): "we need to revamp the download picks section -- I only when
+specific people who are speaking in those clips from the list I provided: Elon Musk, Dwarkesh
+Patel, Dario Amodei, Sam Altman, Lex Fridman, All-In Podcast" and "I dont' want clips of other
+people speaking!" Asked, the user chose "Anyone on those three shows" (hosts and guests of the
+Dwarkesh Podcast, the Lex Fridman Podcast and the All-In Podcast, on the show's own channel) and
+"Remove both" (the search for anyone on the topic, and the search of the sources' channels).
+
+1. A guest on a listed show is offered.
+2. The interviewer or another guest in a listed PERSON's interview is not.
+3. A video from a channel that is not the show's own is not offered for a show entry.
+4. No topic-only search and no source search is made (the search is passed in: its calls are counted).
+5. A result saved before is checked again: its other-people moments are marked left out, in place.
+6. Names: Musk / Elon Musk / Sam Altman (CEO) are the listed person; Kimbal Musk is not.
+
 No network and no model: YouTube search, transcripts, Claude and yt-dlp are
 stand-ins; ffmpeg makes the "downloaded" moment.
 
@@ -9,8 +23,12 @@ stand-ins; ffmpeg makes the "downloaded" moment.
 """
 from __future__ import annotations
 
+import inspect
 import json
 import os
+import re
+import shutil
+import subprocess
 import sys
 import tempfile
 import time
@@ -19,6 +37,7 @@ from types import SimpleNamespace
 
 os.environ.setdefault("SCRIPT_ARTIFACTS_BLOB_CONTAINER", "")
 os.environ["SCRIPTCRAFT_SETTINGS_FILE"] = str(Path(tempfile.mkdtemp(prefix="iv-settings-")) / "settings.json")
+_TMP = Path(tempfile.mkdtemp(prefix="iv-"))        # (a project also reads the transcripts saved beside it: one folder a run)
 
 ROOT = Path(__file__).resolve().parents[2]
 APPS = ("scriptcraft-app-v3", "scriptcraft-app-v3-container")
@@ -56,8 +75,10 @@ class FakeClaude:
     def create(self, **kw):
         assert kw["model"] == "claude-opus-5-5" and kw["output_config"]["format"]["type"] == "json_schema"
         if kw["system"] == xi.PLAN_PROMPT:          # the search plan (no phrases here: the people's own searches only)
-            return SimpleNamespace(content=[SimpleNamespace(type="text", text=json.dumps({"phrases": [], "sources": []}))],
+            assert kw["output_config"]["format"]["schema"]["required"] == ["phrases"], "the plan asks for no sources"
+            return SimpleNamespace(content=[SimpleNamespace(type="text", text=json.dumps({"phrases": []}))],
                                    stop_reason="end_turn", usage=SimpleNamespace(input_tokens=0, output_tokens=0))
+        assert kw["system"].startswith(xi.PROMPT) and "WHO MAY SPEAK" in kw["system"], "Claude is told the rule"
         self.seen = kw["messages"][0]["content"]
         moments = [
             {"video": "elonVID0001", "start": 8.0, "end": 19.0, "slide": "s02", "speaker": "Elon Musk",
@@ -89,6 +110,325 @@ def check_pieces() -> None:
     assert cmd[i + 1] == "*12.00-30.50" and "--force-keyframes-at-cuts" in cmd
     assert "--download-sections" not in xv.ytdlp_get_cmd("https://youtu.be/abcdefghijk", Path("/tmp/x.mp4"))
     print("ok    searches, [mm:ss] transcripts, misquotes caught, and only the moment is downloaded")
+
+
+# ---- Who is offered (user, 2026-12-27): only people on the list ----
+LIST = list(xi.DEFAULT_PEOPLE)                              # Elon Musk, Dwarkesh Patel, Dario Amodei, Sam Altman, Lex Fridman, All-In Podcast
+ONLY = ["Elon Musk", "Dario Amodei", "Sam Altman"]          # its people; the other three are shows
+ROWS_ALLIN = [(0.0, 5.0, "welcome to the all in podcast"), (5.0, 6.0, "the jobs data is clearly softening this quarter"),
+              (11.0, 6.0, "I would not bet against the labor market yet")]
+ROWS_SAM = [(0.0, 5.0, "thanks for joining us Sam"), (5.0, 6.0, "do you think the models will take the jobs"),
+            (11.0, 6.0, "I think most jobs will change and few will go away")]
+CHANNELS = {            # what YouTube says of each channel
+    "UCsomeshow": {"title": "Some Show", "handle": "@someshow", "subs": 2_000_000, "hidden": False},
+    "UCallin000": {"title": "All-In Podcast", "handle": "@allin", "subs": 900_000, "hidden": False},
+    "UCcnbc0000": {"title": "CNBC", "handle": "@cnbc", "subs": 5_000_000, "hidden": False},
+    "UCfans0000": {"title": "All-In Fans Daily", "handle": "@allinfans", "subs": 900, "hidden": False},
+    "UCdwarkesh": {"title": "Dwarkesh Patel", "handle": "@DwarkeshPatel", "subs": 1_490_000, "hidden": False},
+    "UCbignews0": {"title": "Big News", "handle": "@bignews", "subs": 3_000_000, "hidden": False},
+    "UCtiny0000": {"title": "Tiny Talk", "handle": "@tinytalk", "subs": 500, "hidden": False},
+}
+SLIDES = [{"id": "s01", "spoken": "the scoreboard is breaking"}, {"id": "s02", "spoken": "what happens to jobs"}]
+
+
+def vid(i: str, ch: str) -> dict:
+    return {"id": i, "title": "T " + i, "channel": CHANNELS[ch]["title"], "channel_id": ch,
+            "published": "2026-11-20T00:00:00Z", "seconds": 3600}
+
+
+def mom(video: str, a: float, b: float, slide: str, speaker: str, quote: str) -> dict:
+    return {"video": video, "start": a, "end": b, "slide": slide, "speaker": speaker, "quote": quote, "why": "fits"}
+
+
+# What YouTube gives each search. A search for a show also returns other channels (CNBC, a fan channel).
+FOUND = {
+    "Sam Altman AI jobs": [vid("samVID00001", "UCbignews0")],
+    "Elon Musk interview": [vid("tinyVID0001", "UCtiny0000"), vid("elonVID0001", "UCsomeshow")],
+    "Dwarkesh Podcast": [vid("dwarkVID001", "UCdwarkesh")],
+    "All-In Podcast": [vid("cnbcVID0001", "UCcnbc0000"), vid("fansVID0001", "UCfans0000"), vid("allinVID001", "UCallin000")],
+}
+TRANSCRIPTS = {"elonVID0001": ROWS, "dwarkVID001": ROWS_B, "allinVID001": ROWS_ALLIN, "samVID00001": ROWS_SAM,
+               "cnbcVID0001": ROWS_ALLIN, "fansVID0001": ROWS_ALLIN, "tinyVID0001": ROWS}
+PICKED = [
+    mom("allinVID001", 4, 12, "s02", "Chamath Palihapitiya", "the jobs data is clearly softening this quarter"),   # a host of a listed show
+    mom("allinVID001", 10, 18, "s02", "Brad Gerstner", "I would not bet against the labor market yet"),            # (1) a guest there
+    mom("elonVID0001", 8, 19, "s02", "Musk", "AI will be able to do any job a human can do within five years"),    # the listed person
+    mom("elonVID0001", 3, 9, "s02", "Joe Host", "so Elon what happens to jobs"),                                    # (2) the interviewer
+    mom("elonVID0001", 19, 27, "s02", "Kimbal Musk", "the question is what we do with that abundance"),            # (2) another guest
+    mom("elonVID0001", 25, 31, "s02", "", "it is a good problem to have"),                                          # nobody named
+    mom("samVID00001", 10, 18, "s02", "Sam Altman (CEO)", "I think most jobs will change and few will go away"),
+    mom("samVID00001", 4, 12, "s02", "Interviewer", "do you think the models will take the jobs"),                  # (2)
+    mom("dwarkVID001", 4, 12, "s01", "Dwarkesh Patel", "benchmarks are saturating faster than anyone expected"),
+    mom("cnbcVID0001", 4, 12, "s02", "Chamath Palihapitiya", "the jobs data is clearly softening this quarter"),   # (3) not the show's channel
+]
+
+
+class PickClaude:
+    """The search plan (two phrases) and the moments above, whatever it is shown."""
+
+    def __init__(self, moments=PICKED):
+        self.beta = SimpleNamespace(messages=SimpleNamespace(create=self.create))
+        self.moments, self.seen, self.system = moments, "", ""
+
+    def create(self, **kw):
+        if kw["system"] == xi.PLAN_PROMPT:
+            text = json.dumps({"phrases": ["AI jobs", "future of work"]})
+        else:
+            self.seen, self.system = kw["messages"][0]["content"], kw["system"]
+            text = json.dumps({"moments": self.moments})
+        return SimpleNamespace(content=[SimpleNamespace(type="text", text=text)], stop_reason="end_turn",
+                               usage=SimpleNamespace(input_tokens=1000, output_tokens=100))
+
+
+def wait(work: Path) -> dict:
+    for _ in range(300):
+        st = xi.job_status(work)
+        if st and st.get("state") != "running":
+            return st
+        time.sleep(0.05)
+    raise AssertionError("still running")
+
+
+def look_up(calls: list):
+    def channels(videos):
+        calls.append([v["id"] for v in videos])
+        return {c: dict(CHANNELS[c]) for c in {v.get("channel_id") for v in videos} if c in CHANNELS}
+    return channels
+
+
+def check_names() -> None:
+    """(6) A speaker is a listed person when the names are the same person."""
+    kinds = {e["name"]: e["kind"] for e in xi.entries_of(LIST + ["Hard Fork podcast", "Jensen Huang", "elon musk"])}
+    assert kinds == {"Elon Musk": "person", "Dwarkesh Patel": "show", "Dario Amodei": "person", "Sam Altman": "person",
+                     "Lex Fridman": "show", "All-In Podcast": "show", "Hard Fork podcast": "show",
+                     "Jensen Huang": "person"}, kinds
+    same = xi.same_person
+    for said in ("Elon Musk", "Musk", "elon musk", "ELON MUSK", "Elon Reeve Musk", "Elon R. Musk", "Mr. Musk", "Mr Elon Musk",
+                 "Elon Musk (CEO)", "Elon Musk, CEO of Tesla", "Elon Musk - Tesla CEO", "Tesla CEO Elon Musk", "Élon Musk"):
+        assert same(said, "Elon Musk"), said
+    for said in ("Kimbal Musk", "Maye Musk", "Elon", "Elon Musk and Lex Fridman", "Elon Musk, Lex Fridman", "Elon or Kimbal Musk",
+                 "Elon Musk's brother Kimbal Musk", "Interviewer", "Host", "Lex Fridman", ""):
+        assert not same(said, "Elon Musk"), said
+    assert same("Sam Altman (CEO)", "Sam Altman") and same("Sam Altman, OpenAI CEO", "Sam Altman") and same("SAM ALTMAN", "Sam Altman")
+    assert same("Darío Amodei", "Dario Amodei") and not same("Daniela Amodei", "Dario Amodei")
+    assert xi.listed_people("Musk", ONLY) == ["Elon Musk"] and xi.listed_people("Kimbal Musk", ONLY) == []
+    assert xi.listed_people("Elon Musk and Sam Altman", ONLY) == ["Elon Musk", "Sam Altman"], "both are on the list"
+    assert xi.listed_people("Sam Altman and Lex Fridman", ONLY) == [], "one of the two is not a listed person"
+    print("ok    names: Musk, Elon Reeve Musk, Mr. Musk, Élon Musk and Sam Altman (CEO) are the listed person; "
+          "Kimbal Musk, the interviewer and two names with a stranger are not")
+
+    # Who may speak, video by video.
+    entries = xi.entries_of(LIST)
+    show = {"id": "a", "channel": "All-In Podcast"}
+    talk = {"id": "e", "channel": "Some Show", "person": "Elon Musk"}
+    assert xi.who_speaks("Brad Gerstner", show, entries) == ("", "Brad Gerstner"), "(1) a guest on a listed show"
+    assert xi.who_speaks("", show, entries) == ("", ""), "anyone on the show"
+    assert xi.who_speaks("Musk", talk, entries) == ("", "Elon Musk")
+    assert xi.who_speaks("Joe Host", talk, entries) == (xi.WHY_OTHER, "Joe Host"), "(2) the interviewer"
+    assert xi.who_speaks("Lex Fridman", talk, entries)[0] == xi.WHY_OTHER, "a show's host on another channel is the interviewer"
+    for said in ("", "Unknown speaker", "Speaker 2", "Elon Musk?", "Elon Musk (probably)"):
+        assert xi.who_speaks(said, talk, entries)[0] == xi.WHY_UNCLEAR, said
+    # (3) The show's own channel: its name there, or its @handle. A channel that only sounds like it is not the show.
+    assert xi.show_channel({"title": "All-In Podcast", "handle": "@allin"}, entries) == "All-In Podcast"
+    assert xi.show_channel({"title": "Renamed", "handle": "@allin"}, entries) == "All-In Podcast"
+    assert xi.show_channel({"title": "Lex Clips", "handle": "@LexClips"}, entries) == "Lex Fridman Podcast"
+    assert xi.show_channel({"title": "Dwarkesh Patel", "handle": "@DwarkeshPatel"}, entries) == "Dwarkesh Podcast"
+    for other in ("All-In Fans Daily", "All In", "CNBC", "Lex Fridman Fan Clips", "Elon Musk"):
+        assert xi.show_channel({"title": other, "handle": "@other"}, entries) == "", other
+    assert xi.show_channel({"title": "Hard Fork"}, xi.entries_of(["Hard Fork podcast"])) == "Hard Fork podcast"
+    assert xi.show_channel({"title": "All-In Podcast"}, xi.entries_of(ONLY)) == "", "a show that is not on the list"
+    # clean_moments drops what breaks the rule, whatever Claude answered; without a list (the Shorts picker) no rule.
+    videos = [{"id": "elonVID0001", "channel": "Some Show", "person": "Elon Musk"},
+              {"id": "cnbcVID0001", "channel": "CNBC", "person": "All-In Podcast"},
+              {"id": "allinVID001", "channel": "All-In Podcast", "person": "All-In Podcast"}]
+    gone: dict = {}
+    kept = xi.clean_moments(PICKED, SLIDES, videos, TRANSCRIPTS, people=LIST, not_offered=gone)
+    assert [(m["video"], m["speaker"]) for m in kept] == [("allinVID001", "Chamath Palihapitiya"), ("allinVID001", "Brad Gerstner"),
+                                                          ("elonVID0001", "Elon Musk")], kept
+    assert gone == {xi.WHY_OTHER: 3, xi.WHY_UNCLEAR: 1}, gone          # Joe Host, Kimbal Musk, the same words on CNBC; nobody named
+    assert len(xi.clean_moments(PICKED, SLIDES, videos, TRANSCRIPTS)) == 7, "no list: every real quote of these videos"
+    print("ok    who may speak: anyone on a listed show's own channel (host or guest); in a person's interview only "
+          "that person, not the interviewer, another guest or a voice with no name; CNBC is not the All-In Podcast")
+
+
+def check_rule() -> None:
+    """(1) to (4), through a whole search."""
+    work = _TMP / "rule"
+    work.mkdir()
+    asked, searches, calls = [], [], []
+
+    def search(person, q, days):
+        searches.append((person, q))
+        return [dict(v) for v in FOUND.get(q, [])]
+
+    def fetcher(video_id):
+        asked.append(video_id)
+        return [{"start": a, "duration": d, "text": t} for a, d, t in TRANSCRIPTS[video_id]]
+    claude = PickClaude()
+    xi.start_find(work, search=search, client=claude, title="Jobs", slides=SLIDES, people=None, fetcher=fetcher,
+                  plan_client=claude, channels=look_up(calls), brands=["Tesla"])
+    st = wait(work)
+    assert st["state"] == "done", st
+    res = xi.load_result(work)
+    # (4) Only the list is searched: each entry on the script's topic, then each entry's interviews.
+    assert searches == [(n, f"{n} AI jobs") for n in LIST] + [
+        ("Elon Musk", "Elon Musk interview"), ("Dwarkesh Patel", "Dwarkesh Podcast"), ("Dario Amodei", "Dario Amodei interview"),
+        ("Sam Altman", "Sam Altman interview"), ("Lex Fridman", "Lex Fridman Podcast"), ("All-In Podcast", "All-In Podcast")], searches
+    assert all(person in LIST and q not in ("AI jobs", "future of work") for person, q in searches), "no topic on its own"
+    gone = {"sources", "channel_search", "source_days"}
+    assert not gone & set(inspect.signature(xi.start_find).parameters), "no source search can be asked for"
+    assert not hasattr(xi, "suggest_sources") and not hasattr(xi, "channel_ref") and "sources" not in res
+    assert res["people"] == LIST and res["phrases"] == ["AI jobs", "future of work"] and res["vetted"] == xi.VETTED == 2
+    # (3) What is read: a show's own channel (All-In at 900K), a person's interviews on big channels. Not CNBC or a
+    # fan channel from the show's search, and not a small channel from a person's search.
+    assert [v["id"] for v in res["videos"]] == ["samVID00001", "elonVID0001", "dwarkVID001", "allinVID001"], res["videos"]
+    assert sorted(asked) == sorted(v["id"] for v in res["videos"]), ("only those are read", asked)
+    assert len(calls) == 1 and len(calls[0]) == 7, calls
+    by = {v["id"]: v for v in res["videos"]}
+    assert by["allinVID001"]["show"] == "All-In Podcast" and by["dwarkVID001"]["show"] == "Dwarkesh Podcast"
+    assert "show" not in by["elonVID0001"] and "show" not in by["samVID00001"]
+    assert [(r["id"], r["why"], r.get("rule", "")) for r in res["left_out"]] == [
+        ("tinyVID0001", "500 subscribers", ""), ("cnbcVID0001", "not All-In Podcast's own channel", "show"),
+        ("fansVID0001", "not All-In Podcast's own channel", "show")], res["left_out"]
+    # Claude is told who may speak in each video, and sees nothing else.
+    assert '<video id="allinVID001" person="All-In Podcast" channel="All-In Podcast" show="All-In Podcast" ' in claude.seen
+    assert '<video id="dwarkVID001" person="Dwarkesh Patel" channel="Dwarkesh Patel" show="Dwarkesh Podcast" ' in claude.seen
+    assert '<video id="elonVID0001" person="Elon Musk" channel="Some Show" only="Elon Musk, Dario Amodei, Sam Altman" ' in claude.seen
+    assert not any(x in claude.seen for x in ("cnbcVID0001", "fansVID0001", "tinyVID0001", "CNBC", "Tiny Talk"))
+    assert claude.system.startswith(xi.PROMPT) and "WHO MAY SPEAK. The user's list: " + ", ".join(LIST) + "." in claude.system
+    assert "source" not in claude.system.lower() and "anyone" in claude.system.lower()
+    # (1) (2) What is offered: the code drops the rest, whatever Claude answered.
+    assert [(m["video"], m["speaker"]) for m in res["moments"]] == [
+        ("allinVID001", "Chamath Palihapitiya"), ("allinVID001", "Brad Gerstner"), ("elonVID0001", "Elon Musk"),
+        ("samVID00001", "Sam Altman"), ("dwarkVID001", "Dwarkesh Patel")], res["moments"]
+    assert res["not_offered"] == {xi.WHY_OTHER: 3, xi.WHY_UNCLEAR: 1}, res["not_offered"]
+    assert xi.not_offered_lines(res) == [
+        "3 moments are not offered: someone who is not on your list is speaking.",
+        "1 moment is not offered: it is not clear who is speaking.",
+        "2 videos are not read: not on the show's own channel. From: CNBC (5M), All-In Fans Daily (900).",
+        "1 video is not read: the channel is small (under 1M subscribers, and not a company's own). From: Tiny Talk (500)."], \
+        xi.not_offered_lines(res)
+    assert st["message"] == "5 moments from 4 of 4 videos with transcripts.", st["message"]
+    print("ok    a search: 12 searches, all for the list (each entry on the topic, each entry's interviews); a guest on "
+          "the All-In Podcast and the host of the Dwarkesh Podcast are offered, Musk and Sam Altman (CEO) too; the "
+          "interviewer, Kimbal Musk and a voice with no name are not; CNBC and a fan channel are not read")
+
+    # A show's search that finds only other channels: an error that says why. An empty list: asked for one.
+    work2 = _TMP / "rule-other-channels"
+    work2.mkdir()
+    xi.start_find(work2, search=lambda person, q, days: [dict(v) for v in FOUND["All-In Podcast"][:2]], client=PickClaude(),
+                  title="Jobs", slides=SLIDES, people=["All-In Podcast"], fetcher=fetcher, channels=look_up([]))
+    st = wait(work2)
+    assert st["state"] == "error" and st["error"].startswith(
+        "YouTube found 2 videos, but none can be offered. 2 videos are not read: not on the show's own channel. "
+        "From: CNBC (5M), All-In Fans Daily (900)."), st
+    try:
+        xi.start_find(work2, search=lambda *a: [], client=None, title="t", slides=[], people=[])
+        raise AssertionError("nobody to search")
+    except xi.InterviewError as e:
+        assert "Name at least one person or show" in str(e)
+    print("ok    a show found only on other channels: nothing is offered, and the reason is said; an empty list is asked for")
+
+
+OLD_MARKS = ["", xi.WHY_OTHER, "", xi.WHY_OTHER, "", xi.WHY_OTHER, xi.WHY_UNCLEAR, "Devin Mathis: 42 subscribers", xi.WHY_OTHER]
+OLD_LINES = [
+    "4 moments are not offered: someone who is not on your list is speaking.",
+    "1 moment is not offered: it is not clear who is speaking.",
+    "1 moment is not offered: the channel is small (under 1M subscribers, and not a company's own).",
+    "1 video is not read: not on the show's own channel. From: CNBC (5M).",
+    "1 video is not read: not found for a person or a show on your list. From: Artificial Analysis (8.1K).",
+    "1 video is not read: the channel is small (under 1M subscribers, and not a company's own). From: Devin Mathis (42)."]
+
+
+def old_result(work: Path, vetted=1) -> None:
+    """A list as it was saved before 2026-12-27: found for people, for the topic on its own (Big News), in a
+    source's own channel (Artificial Analysis) and by a show's search on another channel (CNBC)."""
+    def video(i, ch, person, subs, **more):
+        return {"id": i, "title": "T " + i, "channel": ch, "subs": subs, "person": person, "published": "2026-11-20",
+                "seconds": 3600, "transcript": True, **more}
+
+    def said(i, speaker, ch):
+        return {"video": i, "start": 1.0, "end": 9.0, "slide": "s01", "speaker": speaker, "quote": f"words of {speaker or 'nobody'} in {i}",
+                "why": "", "title": "T " + i, "channel": ch, "published": "2026-11-20", "url": "u"}
+    videos = [video("eVID0000001", "Some Show", "Elon Musk", 2_000_000, channel_id="UCsomeshow"),
+              video("aVID0000001", "All-In Podcast", "All-In Podcast", 900_000, channel_id="UCallin000", own="All-In Podcast"),
+              video("tVID0000001", "Big News", "Big News", 3_000_000, channel_id="UCbignews0", why="AI jobs"),
+              video("sVID0000001", "Artificial Analysis", "Artificial Analysis", 8_120, own="Artificial Analysis",
+                    source="Artificial Analysis"),
+              video("xVID0000001", "CNBC", "All-In Podcast", 5_000_000, channel_id="UCcnbc0000")]
+    moments = [said("eVID0000001", "Elon Musk", "Some Show"), said("eVID0000001", "Lex Fridman", "Some Show"),
+               said("aVID0000001", "Jason Calacanis", "All-In Podcast"), said("tVID0000001", "Yann LeCun", "Big News"),
+               said("tVID0000001", "Sam Altman", "Big News"), said("sVID0000001", "Artificial Analysis", "Artificial Analysis"),
+               said("eVID0000001", "", "Some Show"),
+               {**said("dVID0000001", "Devin Mathis", "Devin Mathis"), "left_out": "Devin Mathis: 42 subscribers"},
+               said("xVID0000001", "Becky Quick", "CNBC")]
+    path = xi.result_path(work)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({
+        "people": LIST, "defaults_seen": LIST, "sources": ["Artificial Analysis"], "phrases": ["AI jobs"], "topic": "", "days": 90,
+        "videos": videos, "moments": moments, "cost": 0.4,
+        "left_out": [{"id": "dVID0000001", "title": "", "channel": "Devin Mathis", "subs": 42, "why": "42 subscribers"}],
+        **({"vetted": vetted} if vetted else {})}), encoding="utf-8")
+
+
+def check_old_result() -> None:
+    """(5) A result saved before follows the rule the next time it is loaded."""
+    def never(videos):
+        raise AssertionError("a list that was checked on 2026-12-07 needs no lookup")
+    work, work2, work3, work4 = (_TMP / f"old{n}" for n in (1, 2, 3, 4))
+    old_result(work)
+    res = xi.vet_result(work, never, [])
+    assert [m.get("left_out", "") for m in res["moments"]] == OLD_MARKS, [m.get("left_out", "") for m in res["moments"]]
+    assert [m["quote"] for m in res["moments"]][1] == "words of Lex Fridman in eVID0000001", "each moment keeps its number"
+    # The videos that stay: found for a listed person, a listed show's own channel, or with a listed person
+    # speaking (Sam Altman, in a video the topic search found). 📥 Read the rest skips the others.
+    assert [v["id"] for v in res["videos"]] == ["eVID0000001", "aVID0000001", "tVID0000001"], res["videos"]
+    assert [(r["id"], r.get("rule", "")) for r in res["left_out"]] == [("dVID0000001", ""), ("sVID0000001", "list"),
+                                                                       ("xVID0000001", "show")], res["left_out"]
+    assert xi.not_offered_lines(res) == OLD_LINES, xi.not_offered_lines(res)
+    saved = xi.load_result(work)
+    assert saved["vetted"] == xi.VETTED and [m.get("left_out", "") for m in saved["moments"]] == OLD_MARKS, "saved: checked once"
+    assert xi.vet_result(work, never, []) == saved
+    # A list from before the channel rule too: its channels are looked up once, then who speaks is checked.
+    old_result(work2, vetted=None)
+    calls = []
+    res = xi.vet_result(work2, look_up(calls), [])
+    assert len(calls) == 1 and res["vetted"] == xi.VETTED
+    assert [m.get("left_out", "") for m in res["moments"]][:5] == OLD_MARKS[:5]
+    assert res["moments"][5]["left_out"] == "Artificial Analysis: its channel could not be looked up"
+    # YouTube cannot be asked: who speaks is still checked from what the list saved (nothing is saved as checked).
+    old_result(work3, vetted=None)
+
+    def down(videos):
+        raise RuntimeError("quotaExceeded")
+    try:
+        xi.vet_result(work3, down, [])
+        raise AssertionError("the lookup failed")
+    except RuntimeError:
+        pass
+    assert [m.get("left_out", "") for m in xi.recheck(xi.load_result(work3))["moments"]] == OLD_MARKS
+    assert "vetted" not in xi.load_result(work3) and not any(m.get("left_out") == xi.WHY_OTHER for m in xi.load_result(work3)["moments"])
+    # 📥 Read the rest on an earlier list: only the videos that count are read, and Claude picks under the rule.
+    old_result(work4)
+    asked = []
+
+    def fetcher(video_id):
+        asked.append(video_id)
+        return [{"start": 0.0, "duration": 9.0, "text": "I would not bet against the labor market yet"}]
+    again = PickClaude([mom(i, 0, 9, "s01", who, "I would not bet against the labor market yet")
+                        for i, who in (("eVID0000001", "Elon Musk"), ("eVID0000001", "Lex Fridman"), ("aVID0000001", "David Sacks"),
+                                       ("tVID0000001", "Yann LeCun"), ("sVID0000001", "Artificial Analysis"))])
+    xi.start_more(work4, client=again, title="Jobs", slides=SLIDES, fetcher=fetcher, channels=never, brands=[])
+    st = wait(work4)
+    assert st["state"] == "done", st
+    res = xi.load_result(work4)
+    assert sorted(asked) == ["aVID0000001", "eVID0000001", "tVID0000001"], asked
+    assert "sVID0000001" not in again.seen and "xVID0000001" not in again.seen and "WHO MAY SPEAK" in again.system
+    assert [(m["video"], m["speaker"]) for m in res["moments"]] == [("eVID0000001", "Elon Musk"), ("aVID0000001", "David Sacks")]
+    assert res["not_offered"] == {xi.WHY_OTHER: 2} and res["vetted"] == xi.VETTED and res["people"] == LIST
+    print("ok    a list saved before: Lex Fridman (the interviewer), Yann LeCun, Artificial Analysis and CNBC's host are "
+          "marked left out, in place; Elon Musk, a host of the All-In Podcast and Sam Altman stay; checked once and "
+          "saved; with YouTube down who speaks is checked all the same; 📥 Read the rest reads only what counts")
 
 
 def check_route() -> None:
@@ -125,6 +465,7 @@ def check_route() -> None:
     d = post(action="state")["interviews"]
     assert d["defaults"] == ["Elon Musk", "Dwarkesh Patel", "Dario Amodei", "Sam Altman", "Lex Fridman", "All-In Podcast"] and d["result"] == {}
     assert d["people_suggested"] == d["defaults"]
+    assert "sources" not in d and d["not_offered"] == [], "no Sources box to fill"
     post(action="find", people="Elon Musk, Dwarkesh Patel", days=90)
     for _ in range(100):
         d = post(action="state")["interviews"]
@@ -135,6 +476,11 @@ def check_route() -> None:
     res = d["result"]
     assert [v["id"] for v in res["videos"]] == ["elonVID0001", "dwarkVID001"] and all(v["transcript"] for v in res["videos"])
     assert [(m["video"], m["slide"]) for m in res["moments"]] == [("elonVID0001", "s02"), ("dwarkVID001", "s01")], res["moments"]
+    # Elon Musk in his interview (a person of the list), Dwarkesh Patel on his own show (a show of the list).
+    assert [m["speaker"] for m in res["moments"]] == ["Elon Musk", "Dwarkesh Patel"] and res["vetted"] == xi.VETTED
+    assert res["videos"][1]["show"] == "Dwarkesh Podcast" and "show" not in res["videos"][0]
+    assert res["not_offered"] == {} and d["not_offered"] == [] and "sources" not in res
+    assert 'only="Elon Musk"' in fake.seen and 'show="Dwarkesh Podcast"' in fake.seen
     m0 = res["moments"][0]
     assert m0["url"] == "https://www.youtube.com/watch?v=elonVID0001&t=8s" and m0["title"] == "Elon on AI and jobs"
     assert res["cost"] == round((50000 * 4 + 2000 * 20) / 1e6, 3)
@@ -235,9 +581,54 @@ def check_route() -> None:
     r = c.post(f"/api/explainer/{pid}/interviews", json={"title": title, "action": "clip", "video": "../etc",
                                                          "start": 1, "end": 5, "slide": "s01"})
     assert r.status_code == 400
+
+    # (5) A list saved before 2026-12-27, when its tab opens: the other people's moments are marked left out
+    # (each keeps its number), nothing is looked up, and the page is told why in plain words.
+    def never(videos):
+        raise AssertionError("a list that was checked on 2026-12-07 needs no lookup")
+    web_gui._xv_channels_for = never
+    pid2 = xv.new_project_id()
+    p2 = tv.make_project(root / "run" / "explainer" / pid2, title + " 2")
+    old_result(p2.dir)
+    r = c.post(f"/api/explainer/{pid2}/interviews", json={"title": title + " 2", "action": "state"}).get_json()
+    iv = r["interviews"]
+    assert r["success"] and [m.get("left_out", "") for m in iv["result"]["moments"]] == OLD_MARKS, iv["result"]["moments"]
+    assert iv["not_offered"] == OLD_LINES and iv["vet_error"] == "" and xi.load_result(p2.dir)["vetted"] == xi.VETTED
+    # YouTube down, for a list from before the channel rule: who speaks is checked all the same (not saved).
+
+    def down(videos):
+        raise RuntimeError("quotaExceeded")
+    web_gui._xv_channels_for = down
+    pid3 = xv.new_project_id()
+    p3 = tv.make_project(root / "run" / "explainer" / pid3, title + " 3")
+    old_result(p3.dir, vetted=None)
+    iv3 = c.post(f"/api/explainer/{pid3}/interviews", json={"title": title + " 3", "action": "state"}).get_json()["interviews"]
+    assert "quotaExceeded" in iv3["vet_error"] and [m.get("left_out", "") for m in iv3["result"]["moments"]] == OLD_MARKS
+    assert iv3["not_offered"][0] == OLD_LINES[0] and "vetted" not in xi.load_result(p3.dir)
+    # (4) A find hands on the list, the topic and the channel lookup. Nothing about sources, even from an old page.
+    got = {}
+    keep_find = xi.start_find
+    xi.start_find = lambda *a, **kw: got.update(kw) or {}
+    try:
+        r = c.post(f"/api/explainer/{pid}/interviews", json={"title": title, "action": "find", "people": "Elon Musk, All-In Podcast",
+                                                             "sources": "@ArtificialAnalysisAI", "topic": "AI jobs"})
+    finally:
+        xi.start_find = keep_find
+    assert r.status_code == 200 and got["people"] == ["Elon Musk", "All-In Podcast"] and got["topic"] == "AI jobs", got
+    assert got["channels"] is down and not {"sources", "channel_search", "source_days"} & set(got), sorted(got)
+    check_page(iv)
     for app in APPS:
         html = (ROOT / app / "templates" / "index.html").read_text(encoding="utf-8")
         assert "🔎 Find interview clips" in html and "function xvIvClip(k, mode)" in html
+        # The rule, said on the page in plain words; no Sources box, and no sources in the request.
+        for needle in ("🎙️ Interview clips: only the people on your list",
+                       "A clip is offered only when someone on your list is speaking; nobody else is.",
+                       "that is anyone on the show’s own channel, the host or a guest.",
+                       "that is only that person.",
+                       "_xvIvCall({ action: 'find', people: people, days: days, topic: topic })",
+                       "const gone = d.not_offered || [];"):
+            assert needle in html, needle
+        assert "xvIvSources" not in html and "Interview and source clips" not in html and "_xvIv.sources" not in html
         # The page says what the click did and follows the download, so the slide shows the clip when it is cut.
         for needle in ("r.clip_state === 'placed' ? '✅ In the video now: '", "r.clip_state === 'there'", "r.clip_state === 'downloading'",
                        "It takes the place of “' + r.clip_replaced + '” there.",
@@ -247,10 +638,62 @@ def check_route() -> None:
         assert (ROOT / APPS[0] / "explainer_interviews.py").read_bytes() == (ROOT / app / "explainer_interviews.py").read_bytes()
     print("ok    route: find → 2 moments (misquote, unknown slide and video dropped) → cut onto s02 (left, muted) "
           "and in after s01 (with its sound); the same moment is not downloaded twice; a moment put on a slide "
-          "that has a clip takes its place at once, and the page says so")
+          "that has a clip takes its place at once, and the page says so; a list saved before is checked when its "
+          "tab opens; a find hands on no sources")
+
+
+def check_page(iv: dict) -> None:
+    """The section of the page, drawn (in node, with a stand-in for the document) from what the route
+    answered for a list saved before: the rule in plain words, no Sources box, only the moments that
+    follow the rule (each with its own number), and why the others are not offered."""
+    node = shutil.which("node")
+    if not node:
+        print("skip  page: no node")
+        return
+    html = (ROOT / APPS[0] / "templates" / "index.html").read_text(encoding="utf-8")
+    block = html[html.index("        // ---- 🎙️ Interview clips: moments where someone on your list is speaking ----"):
+                 html.index("        // 🎬 The videos in the script's posts")]
+    prog = """
+const els = { xvIvBox: { innerHTML: '' } };
+const document = { getElementById: id => els[id] || null, querySelectorAll: () => [], querySelector: () => null };
+const _xv = { pid: 'p', state: { slides: [{ id: 's01', t0: 0, text: 'one' }, { id: 's02', t0: 5, text: 'two' }], youtube: {}, inserts: [] } };
+const _XV_START = '@start';
+const _xvEsc = v => String(v === undefined || v === null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const _xvFmt = s => { s = Math.max(0, Math.round(s || 0)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
+const _xvNum = id => id;
+""" + block + """
+_xvIv.st = """ + json.dumps(iv) + """;
+_xvIvRender();
+console.log(JSON.stringify(els.xvIvBox.innerHTML));
+"""
+    out = subprocess.run([node, "-e", prog], capture_output=True, text=True, timeout=60)
+    assert out.returncode == 0, out.stderr[-600:]
+    page = json.loads(out.stdout)
+    text = re.sub(r"<[^>]+>", " ", page)
+    assert "Interview clips: only the people on your list" in text
+    assert "A clip is offered only when someone on your list is speaking; nobody else is." in text
+    assert 'id="xvIvPeople"' in page and 'id="xvIvTopic"' in page and 'id="xvIvDays"' in page
+    assert "xvIvSources" not in page and "Sources" not in text, "no Sources box"
+    assert 'value="' + ", ".join(LIST) + '"' in page, "the list, in its box"
+    # Only the moments that follow the rule, each with its own number (its buttons use it).
+    assert re.findall(r'data-ivmoment="(\d+)"', page) == ["0", "2", "4"], re.findall(r'data-ivmoment="(\d+)"', page)
+    assert "Moments that fit your slides · 3" in text
+    for who in ("Lex Fridman", "Yann LeCun", "Artificial Analysis", "nobody", "Devin Mathis", "Becky Quick"):
+        assert f"words of {who} in" not in text, who
+    for who in ("Elon Musk", "Jason Calacanis", "Sam Altman"):
+        assert f"words of {who} in" in text and f'font-weight:600;">{who}</span>' in page, who
+    assert page.count("xvIvClip(") == 6, "two buttons for each offered moment"
+    for line in OLD_LINES:
+        assert "🚫 " + line in text, line
+    assert "All 3 videos found" in text and "All-In Podcast’s own channel" in text
+    print("ok    page: the rule in three plain sentences, no Sources box, 3 of 9 moments shown with their own numbers "
+          "(0, 2, 4), and why the other 6 are not offered")
 
 
 if __name__ == "__main__":
     check_pieces()
+    check_names()
+    check_rule()
+    check_old_result()
     check_route()
     print("PASS  interview clips")

@@ -152,211 +152,6 @@ def check_widen_route() -> None:
           "moves by 5 s so it stays on its words; a failed download keeps the old stretch; volume and level by route")
 
 
-def check_sources() -> None:
-    assert xi.suggest_sources({"logos": {"aa": {"name": "Artificial Analysis"}, "x": {"name": "artificial analysis"},
-                                         "e": {"name": "Epoch AI"}}}) == ["Artificial Analysis", "Epoch AI"]
-    import web_gui
-    calls = []
-
-    def fake_data(resource, params):
-        calls.append((resource, dict(params)))
-        if resource == "channels":
-            assert params["forHandle"] == "@ArtificialAnalysisAI"
-            return {"items": [{"id": "UCaaaaaaaaaaaaaaaaaaaaaa"}]}
-        if resource == "search" and params.get("type") == "channel":
-            return {"items": [{"id": {"channelId": "UCbad"}, "snippet": {"channelTitle": "Epic Fails"}},
-                              {"id": {"channelId": "UCepochepochepochepochep"}, "snippet": {"channelTitle": "Epoch AI"}}]}
-        if resource == "search":
-            ch = params["channelId"]
-            if params.get("q"):
-                return {"items": [{"id": {"videoId": f"{ch[:4]}topic01"}, "snippet": {"title": "How we benchmark &amp; why",
-                                                                                     "channelTitle": "Artificial Analysis", "publishedAt": "2026-10-01T00:00:00Z"}}]}
-            return {"items": [{"id": {"videoId": f"{ch[:4]}short01"}, "snippet": {"title": "A Short", "channelTitle": "AA"}},
-                              {"id": {"videoId": f"{ch[:4]}topic01"}, "snippet": {"title": "dup", "channelTitle": "AA"}},
-                              {"id": {"videoId": f"{ch[:4]}late001"}, "snippet": {"title": "Latest", "channelTitle": "AA",
-                                                                                   "publishedAt": "2026-11-20T00:00:00Z"}}]}
-        if resource == "videos":
-            return {"items": [{"id": i, "contentDetails": {"duration": "PT45S" if "short" in i else "PT12M3S"}}
-                              for i in params["id"].split(",")]}
-        raise AssertionError(resource)
-    keep = web_gui._yt_data
-    web_gui._yt_data = fake_data
-    try:
-        vids = web_gui._xv_youtube_channel_videos(xi.channel_ref("https://www.youtube.com/@ArtificialAnalysisAI"),
-                                                  "AI benchmarks", 365)
-        assert [v["id"] for v in vids] == ["UCaatopic01", "UCaalate001"], vids          # the topic first, no Short, no dup
-        assert vids[0]["title"] == "How we benchmark & why" and vids[0]["seconds"] == 723
-        topic_call = next(c for r, c in calls if r == "search" and c.get("q"))
-        assert topic_call["channelId"] == "UCaaaaaaaaaaaaaaaaaaaaaa" and topic_call["q"] == "AI benchmarks"
-        vids = web_gui._xv_youtube_channel_videos(xi.channel_ref("Epoch AI"), "", 365)
-        assert vids and vids[0]["id"].startswith("UCep"), "a name finds its channel (the closest title)"
-        try:
-            web_gui._xv_youtube_channel_videos(xi.channel_ref("Nobody Here"), "", 365)
-            raise AssertionError("no channel")
-        except RuntimeError as e:
-            assert "no YouTube channel found" in str(e)
-    finally:
-        web_gui._yt_data = keep
-
-    # A find with sources only (no people): the source's videos go to Claude, marked as a source.
-    seen = {}
-
-    class FakeClaude:
-        def __init__(self):
-            self.beta = SimpleNamespace(messages=SimpleNamespace(create=self.create))
-
-        def create(self, **kw):
-            seen["user"] = kw["messages"][0]["content"]
-            seen["system"] = kw["system"]
-            moments = [{"video": "UCaatopic01", "start": 4.0, "end": 14.0, "slide": "s01", "speaker": "Artificial Analysis",
-                        "quote": "we run every model on the same tasks", "why": "the method"}]
-            return SimpleNamespace(content=[SimpleNamespace(type="text", text=json.dumps({"moments": moments}))],
-                                   stop_reason="end_turn", usage=SimpleNamespace(input_tokens=1000, output_tokens=100))
-
-    rows = [{"start": 0.0, "duration": 4.0, "text": "welcome"}, {"start": 4.0, "duration": 6.0, "text": "we run every model on"},
-            {"start": 10.0, "duration": 5.0, "text": "the same tasks every week"}]
-    work = Path(tempfile.mkdtemp(prefix="cvs-find-"))
-    searched = []
-    xi.start_find(work, search=lambda person, q, days: searched.append(person) or [], client=FakeClaude(), title="Benchmarks",
-                  slides=[{"id": "s01", "spoken": "how the scores are made"}], people=[],
-                  fetcher=lambda vid: rows, sources=["https://www.youtube.com/@ArtificialAnalysisAI"], topic="AI benchmarks",
-                  channel_search=lambda ref, topic, days: [{"id": "UCaatopic01", "title": "How we benchmark", "channel": "Artificial Analysis",
-                                                           "published": "2026-10-01", "seconds": 723}] if topic == "AI benchmarks" and days == 365 else [])
-    for _ in range(100):
-        st = xi.job_status(work)
-        if st and st.get("state") != "running":
-            break
-        time.sleep(0.05)
-    assert st["state"] == "done", st
-    res = xi.load_result(work)
-    assert searched == ["AI benchmarks"], searched                  # no people: the topic is searched on its own
-    assert res["sources"] == ["@ArtificialAnalysisAI"] and res["topic"] == "AI benchmarks"
-    assert res["moments"][0]["video"] == "UCaatopic01" and res["videos"][0]["source"] == "@ArtificialAnalysisAI"
-    assert 'source="@ArtificialAnalysisAI"' in seen["user"] and "videos from the sources the script cites" in seen["system"]
-    try:
-        xi.start_find(work, search=lambda *a: [], client=None, title="t", slides=[], people=[], sources=[],
-                      channel_search=lambda *a: [])
-        raise AssertionError("nothing to search")
-    except xi.InterviewError:
-        pass
-    print("ok    sources: a channel link, an @handle or a name finds the channel; its videos on the topic come first "
-          "(no Shorts); a find with only a source reads its videos and Claude picks their moments")
-
-
-def check_search_plan() -> None:
-    """User 2026-12-01: "why did the video clip downloader NOT find videos on youtube from Artificial
-    Analysis which is a big part of the video script!? ... There must be more videos that have a
-    leader talking about benchmarks". Claude reads the script for short search phrases and the sources
-    it cites; each person is searched on the top phrase too, the top phrases on their own, the cited
-    sources' channels (latest videos too); Claude reads where the topic comes up in long transcripts;
-    📥 Read the rest asks again for the refused transcripts."""
-    import web_gui
-    plan = {"phrases": ["AI benchmarks", "LLM leaderboard", "AI evals", "SWE-bench"], "sources": ["Artificial Analysis"]}
-    seen = {}
-
-    class FakeClaude:
-        def __init__(self):
-            self.beta = SimpleNamespace(messages=SimpleNamespace(create=self.create))
-
-        def create(self, **kw):
-            if kw["system"] == xi.PLAN_PROMPT:
-                assert "Can AI Benchmarks Predict" in kw["messages"][0]["content"]
-                text = json.dumps(plan)
-            else:
-                seen["user"] = kw["messages"][0]["content"]
-                text = json.dumps({"moments": [{"video": "samBench001", "start": 1500.0, "end": 1510.0, "slide": "s01",
-                                                "speaker": "Sam Altman", "quote": "benchmarks are saturating so fast now",
-                                                "why": "a leader on benchmarks"}]})
-            return SimpleNamespace(content=[SimpleNamespace(type="text", text=text)], stop_reason="end_turn",
-                                   usage=SimpleNamespace(input_tokens=1000, output_tokens=100))
-
-    asked_q, asked_ch = [], []
-    found = {"Sam Altman AI benchmarks": ["samBench001"], "AI benchmarks": ["anyBench001", "samBench001"],
-             "LLM leaderboard": ["anyLead0001"], "AI evals": ["anyEval0001"], "Sam Altman interview": ["samOther001"]}
-
-    def search(person, q, days):
-        asked_q.append(q)
-        return [{"id": i, "title": i, "channel": "Show", "published": "2026-11-01", "seconds": 3600} for i in found.get(q, [])]
-
-    def channel_search(ref, phrase, days):
-        asked_ch.append((ref["kind"], ref["value"], phrase))
-        return [{"id": "aaVideo0001", "title": "State of AI", "channel": "Artificial Analysis", "published": "2026-11-02",
-                 "seconds": 1800}]
-    # A long interview: benchmarks come up 25 minutes in.
-    long_rows = [{"start": i * 5.0, "duration": 5.0, "text": f"filler talk about cars number {i}"} for i in range(600)]
-    long_rows[300] = {"start": 1500.0, "duration": 5.0, "text": "benchmarks are saturating so fast now"}
-    refuse = {"samOther001"}
-
-    def fetcher(vid):
-        if vid in refuse:
-            raise RuntimeError("IpBlocked: YouTube is blocking requests from your IP")
-        return long_rows if vid == "samBench001" else [{"start": 0.0, "duration": 5.0, "text": f"{vid} on AI evals"}]
-    work = Path(tempfile.mkdtemp(prefix="cvs-plan-")) / "proj"
-    work.mkdir()
-    slides = [{"id": "s01", "spoken": "benchmarks rank the models"}]
-    xi.start_find(work, search=search, client=FakeClaude(), title="Can AI Benchmarks Predict Your Real Life?", slides=slides,
-                  people=["Sam Altman"], fetcher=fetcher, sources=[], channel_search=channel_search,
-                  plan_client=FakeClaude())
-
-    def wait():
-        for _ in range(200):
-            st = xi.job_status(work)
-            if st and st.get("state") != "running":
-                return st
-            time.sleep(0.05)
-        raise AssertionError("still running")
-    st = wait()
-    assert st["state"] == "done", st
-    res = xi.load_result(work)
-    assert asked_q == ["Sam Altman AI benchmarks", "AI benchmarks", "LLM leaderboard", "AI evals", "Sam Altman interview"], asked_q
-    assert asked_ch == [("name", "Artificial Analysis", "AI benchmarks")], asked_ch     # the cited source, on the short phrase
-    ids = [v["id"] for v in res["videos"]]
-    assert ids == ["samBench001", "anyBench001", "anyLead0001", "anyEval0001", "aaVideo0001", "samOther001"], ids
-    assert res["phrases"] == plan["phrases"] and res["sources"] == ["Artificial Analysis"]
-    assert res["videos"][4]["source"] == "Artificial Analysis"
-    user = seen["user"]
-    assert "MAIN TOPICS: benchmark, llm, leaderboard, eval, swe-bench" in user, user[:400]
-    assert "[25:00] benchmarks are saturating so fast now" in user and "number 1 " not in user, "the topic's part of a long talk"
-    assert res["blocked"] == 1 and "📥 Read the rest" in st["message"], st["message"]
-    assert res["cost"] == round(2 * (1000 * 4 + 100 * 20) / 1e6, 3) or res["cost"] > 0
-    # 📥 Read the rest: only the refused one is asked; Claude picks again from all of them.
-    refuse.clear()
-    before = len(asked_q)
-    xi.start_more(work, client=FakeClaude(), title="Can AI Benchmarks Predict Your Real Life?", slides=slides, fetcher=fetcher)
-    st = wait()
-    assert st["state"] == "done" and "refused" not in st["message"], st
-    res = xi.load_result(work)
-    assert res["blocked"] == 0 and all(v["transcript"] for v in res["videos"]) and len(asked_q) == before
-    assert res["phrases"] == plan["phrases"] and "samOther001" in seen["user"]
-    # A same-name channel that is not about the topic (a "Gemini" gaming channel) gives only its videos on the topic.
-    assert web_gui._xv_channel_on_topic("Artificial Analysis Independent analysis of AI models and providers", "AI benchmarks")
-    assert not web_gui._xv_channel_on_topic("Gemini Gaming Let's play every weekend", "AI benchmarks")
-    calls = []
-
-    def fake_data(resource, params):
-        calls.append((resource, dict(params)))
-        if resource == "search" and params.get("type") == "channel":
-            return {"items": [{"id": {"channelId": "UCgemgemgemgemgemgemgemg"}, "snippet": {"channelTitle": "Gemini",
-                                                                                       "description": "Let's play"}}]}
-        if resource == "search":
-            return {"items": [{"id": {"videoId": "gem" + ("topic01" if params.get("q") else "late001")},
-                               "snippet": {"title": "x", "channelTitle": "Gemini"}}]}
-        return {"items": []}
-    keep = web_gui._yt_data
-    web_gui._yt_data = fake_data
-    try:
-        vids = web_gui._xv_youtube_channel_videos(xi.channel_ref("Gemini"), "AI benchmarks", 365)
-        assert [v["id"] for v in vids] == ["gemtopic01"], vids
-        calls.clear()
-        vids = web_gui._xv_youtube_channel_videos(xi.channel_ref("Gemini"), "", 365)
-        assert [v["id"] for v in vids] == ["gemlate001"], vids
-    finally:
-        web_gui._yt_data = keep
-    print("ok    search plan: Claude's phrases and the sources the script cites; people on the topic, the topic on its own, "
-          "the cited source's channel (latest too when it is about the topic); long talks read where the topic comes up; "
-          "📥 Read the rest asks only for the refused transcripts")
-
-
 def check_transcripts_blocked() -> None:
     """User 2026-12-01: "0 moments from 36 videos" - YouTube was refusing transcript requests (IpBlocked)
     after two big searches, and the finder said nothing. Now: saved transcripts (any project) are used
@@ -503,23 +298,22 @@ def check_ui() -> None:
     for app in APPS:
         html = (ROOT / app / "templates" / "index.html").read_text(encoding="utf-8")
         for needle in ('class="xv-vol"', "xvClipVolume(", "⚖️ Match narration", "action: 'level'",
-                       "⏪ 5 s before", "action: 'widen'", 'id="xvIvSources"', 'id="xvIvTopic"', "sources: sources, topic: topic",
+                       "⏪ 5 s before", "action: 'widen'", 'id="xvIvTopic"',
                        "c.status, c.volume_db || 0,", "'|' + vol) + '\""):
             assert needle in html, (app, needle)
+        assert "xvIvSources" not in html, "no Sources box: only the listed people are searched (2026-12-27, test_interview_clips.py)"
         for rel in ("explainer_video.py", "explainer_interviews.py", "web_gui.py"):
             assert (ROOT / APPS[0] / rel).read_bytes() == (ROOT / app / rel).read_bytes(), (app, rel)
     gui = (ROOT / APPS[0] / "web_gui.py").read_text(encoding="utf-8")
     assert "&v={stamp}" in gui, "the preview fetches a clip again after it is cut again"
     print("ok    Clips tab: 🔊 volume and ⚖️ Match narration on each clip; ⏪ ⏩ more of an interview moment; "
-          "📺 Sources and 🏷️ Topic in the finder")
+          "🏷️ Topic in the finder")
 
 
 if __name__ == "__main__":
     check_volume()
     check_widen_route()
-    check_sources()
-    check_search_plan()
     check_transcripts_blocked()
     check_update_in_place()
     check_ui()
-    print("PASS  clip volume, more of a moment, and sources' own channels")
+    print("PASS  clip volume, more of a moment, transcripts, clips changed in place")

@@ -5423,7 +5423,9 @@ def plan_slide_transitions(slides: list, *, mode: str = "full", overrides: Optio
     hook_k = 0                     # the opening's cards so far (the first slams in)
     auto_n, heavy_at = 0, -10 ** 6  # automatic transitions so far, and which of them was the last heavy one
     heavy_n = 0                     # the heavy ones so far (they take turns)
+    pos = -1                        # scenes so far, for the spacing (the parts of a split scene count as one)
     for i, slide in enumerate(slides or []):
+        pos += 0 if slide.get("part") else 1
         prev = slides[i - 1] if i else None
         frm = (prev or {}).get("id") or ""
         choice, dur_key, manual = _gap_choice(prev, slide, overrides, gaps)
@@ -5436,6 +5438,11 @@ def plan_slide_transitions(slides: list, *, mode: str = "full", overrides: Optio
         # would cover the first moments of the recording.
         if i and enters_demo_clip(slide, demo_ids):
             events.append(_blank_event(slide, i, reasons, "demo", frm))
+            continue
+        # ✂️ The next shot of a scene that was split: a plain cut, as it was inside the scene (a transition the
+        # user picks there plays).
+        if i and slide.get("part") and not manual:
+            events.append(_blank_event(slide, i, reasons, "part", frm))
             continue
         # The opening: each slide slams in (the first from black), back to back. A
         # presenter or media entrance keeps its own tuned effect.
@@ -5469,7 +5476,7 @@ def plan_slide_transitions(slides: list, *, mode: str = "full", overrides: Optio
             events.append({"id": slide.get("id") or "", "index": i, "t": t0, "frm": frm, "style": style,
                            "dur": dur, "amp": amp, "dur_key": dur_key, "reason": reason, "reasons": reasons + ["hook"],
                            "blocked": "", "origin": "auto", "chapter": False})
-            last = i
+            last = pos
             continue
         if i == 0 or (manual and choice == "auto"):
             events.append(_blank_event(slide, i, reasons, "first" if i == 0 else "", frm))
@@ -5488,7 +5495,7 @@ def plan_slide_transitions(slides: list, *, mode: str = "full", overrides: Optio
         else:
             primary = next(r for r in _REASON_ORDER if r in reasons)
             hard = primary in _HARD_REASONS
-            if not hard and i - last < gap:
+            if not hard and pos - last < gap:
                 events.append(_blank_event(slide, i, reasons, "spacing", frm))
                 continue
             n = counts.get(primary, 0)
@@ -5532,7 +5539,7 @@ def plan_slide_transitions(slides: list, *, mode: str = "full", overrides: Optio
                        "blocked": "", "origin": "manual" if reason == "manual" else "auto",
                        "chapter": chapter})
         auto_prev = style
-        last = i
+        last = pos
     return events
 
 
@@ -11059,19 +11066,18 @@ def compile_composition(raw: str, timeline: Timeline, *, duration: float, plan: 
                         # 🧑 What the narration says in this scene also decides the drawing (a real person it
                         # names, posts on X): explainer_toondraw.subjects. A drawing made before stays.
                         if not (toon.get("dir") and _draw.path_of(toon["dir"], rec["key"]).is_file()):
+                            _own = rec["key"]
                             said = " ".join(str(tl.window_text(_t0, _t1) or "").split())[:600]
                             if said:
                                 rec["said"] = said
                                 rec["tesla"] = tesla_video          # 🚗 (a car in a video about Tesla is a Tesla)
                                 rec["key"] = _draw.shot_key(rec, toon.get("cast") or [])
-                        # ✂️ A shot whose scene was split into one scene a shot keeps the drawing it had then (the
-                        # split wrote its key on it: explainer_toonsplit.PIN), for as long as its take is the same.
-                        # (A part's words are fewer than its scene's were, and the words can decide the key above.)
-                        import explainer_toonsplit as _split
-                        _pin, _pin_take = _split.pin_of(attrs.get(_split.PIN))
-                        if (_pin and _pin != rec["key"] and _pin_take == str(rec.get("take") or "")
-                                and toon.get("dir") and _draw.path_of(toon["dir"], _pin).is_file()):
-                            rec["key"] = _pin
+                            # ✂️ A shot of a scene that was split into one scene a shot has fewer words around it than
+                            # its scene had, and the words can decide the key above: it keeps the drawing it was split
+                            # with (explainer_toonsplit.PINS), filed under its own brief, looks and take.
+                            _pin = str((toon.get("pins") or {}).get(_own) or "")
+                            if _pin and _draw.path_of(toon["dir"], _pin).is_file():
+                                rec["key"] = _pin
                         attrs["data-key"] = rec["key"]
                         mouth = (toon.get("mouths") or {}).get(rec["key"])
                         if mouth:           # 👄 where the speaker's mouth is in the drawing (explainer_toondraw.find_mouths)
@@ -11342,6 +11348,7 @@ def compile_composition(raw: str, timeline: Timeline, *, duration: float, plan: 
                             "section_key": skey, "idea": idea, "at": a.get("data-at") or "", "host": host,
                             "frame": frame, "warnings": slide_warn, "spoken": tl.window_text(t0, t1)[:500],
                             "voice": "clip" if tl is not timeline else "",
+                            "part": str(a.get("data-part") or ""),      # ✂️ the scene this one was cut from (explainer_toonsplit)
                             "demo": (a.get("data-demo") or "")[:180],
                             "scene_type": _scene_type_of(body),
                             "text": plain[:400],
@@ -12645,7 +12652,7 @@ def _slide_brief(timeline: Timeline, entry: dict, t0: float, t1: float, sections
 UNDO_KEEP = 20
 UNDO_GROUP_S = 1.5
 UNDO_SKIP = frozenset(("updated", "created", "id", "title", "model", "status", "usage", "renders", "look_test",
-                       "look_tests", "voiceover", "text_source", "timing", "loudness", "audio_seconds", "scenes3d_undo", "toon_draw_errors", "toon_draw_v", "toon_clips", "toon_anim_errors", "toon_mouths", "toon_spots", "post_shots", "toon_checks", "toon_clip_off",
+                       "look_tests", "voiceover", "text_source", "timing", "loudness", "audio_seconds", "scenes3d_undo", "toon_draw_errors", "toon_draw_v", "toon_clips", "toon_clip_checks", "toon_anim_errors", "toon_mouths", "toon_spots", "post_shots", "toon_checks", "toon_clip_off",
                        "source_suggestions"))
 UNDO_NAMES = {"scenes3d": "3D scenes", "scenes3d_pick": "scene type", "scenes3d_props": "3D props", "youtube": "clips",
               "articles": "article", "pictures": "picture", "photos": "photo", "inserts": "added slides",
@@ -13054,7 +13061,7 @@ class Project:
         # over. User, 2026-12-27: "when trimming a clip and putting it up front ... it will freeze at the end and
         # keep going as if the clip is longer". The opening clip was 19.5 s long with a hold of 35.2 s.)
         media_key = sorted((c.get("id"), c.get("slide"), c.get("status"), clip_place(c),
-                            c.get("seconds"), c.get("start"), c.get("end"), c.get("file"))
+                            c.get("seconds"), c.get("start"), c.get("end"), c.get("file"), c.get("label"))
                            for c in load_youtube(self.data).get("clips") or [])
         import explainer_clipscene as _xc
         voices = _xc.voices(self)
@@ -13076,7 +13083,8 @@ class Project:
         quiet = set(slide_sfx_off_of(self.data))
         import explainer_toondraw as _draw
         toon_cfg = {"cast": _draw.cast_of(self), "takes": dict(self.data.get("toon_takes") or {}), "dir": str(self.dir),
-                    "mouths": dict(self.data.get("toon_mouths") or {}), "spots": dict(self.data.get("toon_spots") or {})}
+                    "mouths": dict(self.data.get("toon_mouths") or {}), "spots": dict(self.data.get("toon_spots") or {}),
+                    "pins": dict(self.data.get("toon_pins") or {})}
         key = json.dumps([n, toon_cfg, sorted(plays3d), sorted(grain.items()), sorted(quiet), self.data.get("values"), self.data.get("logo_choices"),
                           self.data.get("logos"), self.data.get("timing"), self.data.get("span"),
                           bool(host), (host or {}).get("sections"),
@@ -13920,6 +13928,10 @@ def build_slides(project: Project, client, cancel, status, log, feedback: str = 
     Returns the sections; `combine` places them in the whole composition when
     a failed batch forces a partial save."""
     plan = project.plan()
+    # (the rows of a scene split that was undone: their scenes are not in the video, explainer_toonsplit)
+    if any(r.get("part_of") for r in plan.get("slides") or [] if isinstance(r, dict)):
+        here = {s["id"] for s in split_sections(project.composition())}
+        plan["slides"] = [r for r in plan["slides"] if not r.get("part_of") or str(r.get("id")) in here]
     try:        # screenshots saved after the plan: a demo beat that matches one is a tweet scene before it is written
         import explainer_postshots as _ps
         import explainer_appdemo as _ad

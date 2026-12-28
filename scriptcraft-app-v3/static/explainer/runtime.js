@@ -3526,8 +3526,30 @@
             for (var j = 0; j < list.length; j++) {
                 var v = list[j].vid;
                 if (v && v.preload !== 'auto') { v.preload = 'auto'; try { v.load(); } catch (e) {} }
+                toonWake(list[j], j === 0 ? Math.min(list[j].t, a || list[j].t) : list[j].t, t);
             }
         }
+    }
+    // The browser puts a paused video to sleep after about 15 seconds (measured 2026-12-27: told to play, a clip that
+    // had slept stood still for 0.4 s and more while the clock ran on; the user: "the animation is still freezing when
+    // I go back to replay!"). A clip is woken shortly before its shot: it plays a moment out of sight and goes back
+    // to its start.
+    var TOON_SLEEP = 8000;
+    function toonWake(S, start, t) {
+        var v = S.vid, lead = start - t, now = performance.now();
+        if (!v || v.error || CFG.mode !== 'preview') return;
+        if (v._xvWaking) {
+            if (v.currentTime > 0.02 || lead < 0.12 || !toonPlay || now - v._xvWaking > 3000) {
+                v._xvWaking = 0; v._xvMoved = now;
+                v.pause();
+                try { v.currentTime = 0; } catch (e) {}
+            }
+            return;
+        }
+        if (!toonPlay || lead > 2.5 || lead < 0.3 || !v.paused || v.seeking || v.readyState < 1 || now - (v._xvMoved || 0) < TOON_SLEEP) return;
+        v._xvWaking = now;
+        var p = v.play();
+        if (p && p.catch) p.catch(function () { v._xvWaking = 0; });
     }
     function toonShots(t) {
         lastSeekT = t;
@@ -3538,7 +3560,7 @@
         for (var i = 0; i < secs.length; i++) {
             var sec = secs[i];
             if (!sec.classList.contains('on')) {
-                if (sec.__shots) for (var h = 0; h < sec.__shots.length; h++) { sec.__shots[h].live = false; var hv = sec.__shots[h].vid; if (hv && !hv.paused) hv.pause(); toonRewind(hv); }
+                if (sec.__shots) for (var h = 0; h < sec.__shots.length; h++) { sec.__shots[h].live = false; var hv = sec.__shots[h].vid; if (hv && !hv.paused && !hv._xvWaking) hv.pause(); toonRewind(hv); }
                 continue;
             }
             var list = toonShotMount(sec, i);
@@ -3549,7 +3571,7 @@
             for (var j = 0; j < list.length; j++) {
                 var S = list[j], on = j === cur;
                 S.el.style.visibility = on ? 'visible' : 'hidden';
-                if (!on) { S.live = false; if (S.vid && !S.vid.paused) S.vid.pause(); toonRewind(S.vid); continue; }
+                if (!on) { S.live = false; if (S.vid && !S.vid.paused && !S.vid._xvWaking) S.vid.pause(); toonRewind(S.vid); continue; }
                 var t0 = j === 0 ? Math.min(S.t, +sec.dataset.t0 || S.t) : S.t, t1 = j + 1 < list.length ? list[j + 1].t : end;
                 var u = Math.max(0, t - t0), p = clamp(u / Math.max(2.5, t1 - t0), 0, 1);
                 if (S.mouth) {
@@ -3625,9 +3647,14 @@
                         // its end played twice; behind it, its end was cut) the clip is stopped and sent to the clock's
                         // place, the clock waits while it goes there, and then it plays. After that it is left to play.
                         var off = V.currentTime - want, fresh = toonJump || !S.live || V.loop || S.idle != null;
+                        if (fresh) S.went = 0;
                         S.live = true;
                         V.loop = false; S.idle = null;
-                        if (V.playbackRate !== rate) V.playbackRate = rate;
+                        if (S.went && V.currentTime > S.wentAt + 0.005) S.went = 0;           // (it moves)
+                        if (!V.paused && !S.went) V._xvMoved = performance.now();
+                        // a small difference is made good by its speed, never by a jump
+                        var speed = !fresh && !V.paused && !S.went && Math.abs(off) > 0.1 ? rate * clamp(1 - 0.6 * off, 0.8, 1.25) : rate;
+                        if (Math.abs(V.playbackRate - speed) > 0.02) V.playbackRate = speed;
                         if (busy) { /* going to its place: it starts when it is there */ }
                         else if (fresh && Math.abs(off) > 0.12) {
                             if (!V.paused) V.pause();
@@ -3636,12 +3663,17 @@
                             // (a clip that ran a little ahead and is at its end stays on its last frame: it is not sent back)
                             if (V.currentTime >= len - 0.05 && off >= -0.12) { /* at its end */ }
                             else if (Math.abs(off) > 0.12) { try { V.currentTime = want; } catch (e) {} }
-                            else { var pr = V.play(); if (pr && pr.catch) pr.catch(function () {}); }
+                            else {
+                                S.went = performance.now(); S.wentAt = V.currentTime;
+                                var pr = V.play(); if (pr && pr.catch) pr.catch(function () {});
+                            }
                         }
                         else if (Math.abs(off) > TOON_DRIFT) { V.pause(); try { V.currentTime = want; } catch (e) {} }
                     }
-                    // The clock waits only for a clip that is starting (loading, or going to its place before it plays).
-                    if (CFG.mode === 'preview' && toonPlay && !V.error && want < len - 0.3 && (V.readyState < 2 || (V.seeking && V.paused))) waitFor = true;
+                    // The clock waits only for a clip that is starting: loading, going to its place before it plays, or
+                    // told to play and not moving yet (it slept, see toonWake).
+                    if (CFG.mode === 'preview' && toonPlay && !V.error && want < len - 0.3
+                        && (V.readyState < 2 || (V.seeking && V.paused) || (S.went && performance.now() - S.went > 160))) waitFor = true;
                 }
                 if (S.img) {
                     // One slow move a shot: 6% of the frame over the shot, on a picture drawn a little larger than the frame.

@@ -20,7 +20,7 @@ import logging
 import urllib.parse
 from datetime import datetime
 from io import BytesIO
-from flask import Flask, render_template, request, jsonify, Response, make_response, send_file, stream_with_context
+from flask import Flask, render_template, request, jsonify, g, Response, make_response, send_file, stream_with_context
 import requests
 import sys
 from pathlib import Path
@@ -1169,16 +1169,13 @@ def _animation_rows_to_markdown(rows: list) -> str:
 @app.after_request
 def add_no_cache_headers(response):
     # A file of a video that is asked for by its own time (&v=<the file's time>: a cartoon shot's clip, a slide's
-    # clip) may be kept by the browser: its address changes when the file does. With no-store on every answer the
-    # preview asked for each cartoon clip again at the very start of its shot, on every replay (83 times in one
-    # afternoon, 2026-12-27), which is slow on the hosted app.
-    try:
-        if (request.method == "GET" and request.endpoint == "explainer_file" and request.args.get("v")
-                and request.args.get("download") != "1" and response.status_code in (200, 206, 304)):
-            response.headers["Cache-Control"] = "private, max-age=604800, immutable"
-            return response
-    except Exception:  # noqa: BLE001 - the plain rule below
-        pass
+    # clip) may be kept by the browser: its address changes when the file does (explainer_file marks it). With no-store
+    # on every answer the preview asked for each cartoon clip again at the very start of its shot, on every replay
+    # (83 times in one afternoon, 2026-12-27). Any other `v` (the Clips tab's is the volume) says nothing about the
+    # file, and a trimmed clip has the same name as before: never kept.
+    if getattr(g, "xv_file_keeps", False) and response.status_code in (200, 206, 304):
+        response.headers["Cache-Control"] = "private, max-age=604800, immutable"
+        return response
     response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
     response.headers["Pragma"] = "no-cache"
     response.headers["Expires"] = "0"
@@ -13183,10 +13180,11 @@ def explainer_toon_draw(pid):
         _xtd.set_still(p, [str(x) for x in data.get("still") or []], bool(data.get("on", True)))
         return jsonify({"success": True, **_xv_state(p)})
     if data.get("split"):                          # ✂️ one scene a shot (free: nothing is drawn or animated again)
-        if any(_xv.job_running(p.id, lane) for lane in ("", "draw", "anim", "voice")) or _xv.busy_scenes(p.id):
+        import explainer_toonsplit as _split
+        if (any(_xv.job_running(p.id, lane) for lane in ("", "draw", "anim", "voice"))
+                or _xv.busy_scenes(p.id) & set(_split.plan_split(p, slides=slides)["parts"])):
             return jsonify({"success": False, **_xv_state(p),
                             "error": "Something is running for this video. Split the scenes when it is done."}), 409
-        import explainer_toonsplit as _split
         res = _split.split(p, slides)
         if res["version"]:
             _xv_log("✂️ One scene a shot: " + "; ".join(f"{k} is now {len(v)} scenes ({', '.join(v)})" for k, v in res["split"].items())
@@ -13197,7 +13195,7 @@ def explainer_toon_draw(pid):
                         **_xv_state(p)})
     if "clip_on" in data:                          # 🎞️ / 🖼 one shot plays its clip, or shows its drawing (free)
         if not _xtd.set_clip_on(p, str(data.get("shot") or ""), bool(data.get("clip_on"))):
-            return jsonify({"success": False, "error": "That shot has no clip yet. Animate it first."}), 400
+            return jsonify({"success": False, "error": "That shot has no clip of the drawing it has now. Animate it first."}), 400
         return jsonify({"success": True, **_xv_state(p)})
     if data.get("mouths"):                         # 👄 look again for the speakers' mouths (a few small Claude calls)
         if _xv.job_running(p.id, "anim"):
@@ -13238,7 +13236,7 @@ def explainer_toon_draw(pid):
             res = _xtd.animate(proj, proj.compile(), slides=slides, again=again, api_key=_xtd.xai_key(), cancel=cancel,
                                status=status, log=_xv_log, only_people=bool(data.get("only_people")),
                                client=_get_anthropic_client(timeout=120.0),      # 🔎 (every new clip is looked at)
-                               shots=shot_keys or None)
+                               shots=shot_keys or None, auto=bool(data.get("auto")))
             return {"message": f"🎞️ {res['made']} shot(s) animated" + (f", {res['failed']} not made (see the log; Animate tries them again)" if res["failed"] else "")
                     + (f"; {res['remade']} made again after the check" if res.get("remade") else "")
                     + (f"; {res['kept_still']} keep their still drawing (the clip was not right twice): press ▶ Play its clip on the shot's line to see the clip anyway" if res.get("kept_still") else "")
@@ -14482,6 +14480,7 @@ def explainer_file(pid):
         return jsonify({"success": False, "error": "File not found."}), 404
     # ⬇️ A download may carry the name the user gave the thing (a clip's label), with the file's own ending.
     want = re.sub(r"[^\w .@()+-]+", " ", request.args.get("name") or "", flags=re.UNICODE).strip(" .")[:80]
+    g.xv_file_keeps = request.args.get("download") != "1" and request.args.get("v") == str(int(path.stat().st_mtime))
     return send_file(path, conditional=True, as_attachment=request.args.get("download") == "1",
                      download_name=(f"{want}{path.suffix}" if want else path.name))
 
@@ -15052,7 +15051,7 @@ def _xv_auto_media(pid: str, title: str, wait: Optional[float] = None, pause: fl
                 p = _xv_project(title, pid) or p
                 ta = (_xv_state(p).get("toon_anim") or {})
                 if (ta.get("can") or 0) > 0 and (drawing or (td.get("missing") or 0) == 0):
-                    d = post("toon-draw", {"animate": True})
+                    d = post("toon-draw", {"animate": True, "auto": True})
                     if d.get("success") and not d.get("nothing"):
                         started.append(f"the animation of {ta.get('can')} shot(s)")
                         _xv_log(f"🚀 The drawings are in: Grok animates {ta.get('can')} shot(s) (started by itself)")
@@ -17333,65 +17332,6 @@ def _yt_data(resource: str, params: dict) -> dict:
                            "key, or connect the channel in the YouTube tab. " + str(e)[:120])
 
 
-def _xv_youtube_channel_videos(ref: dict, topic: str, days: int, limit: int = 8) -> list:
-    """A source's own YouTube channel (user, 2026-11-30: e.g. @ArtificialAnalysisAI):
-    its videos on the script's topic first, then its latest, within `days`.
-    Shorts are left out. Each: {id, title, channel, published, seconds}."""
-    import difflib as _dl
-    from datetime import timezone, timedelta
-    kind, value = ref.get("kind"), str(ref.get("value") or "")
-    cid = value if kind == "id" else ""
-    if kind == "handle":
-        items = _yt_data("channels", {"part": "snippet", "forHandle": value}).get("items") or []
-        cid = items[0]["id"] if items else ""
-    elif kind == "name":
-        items = _yt_data("search", {"part": "snippet", "q": value, "type": "channel", "maxResults": 5}).get("items") or []
-        best, score, about = "", 0.0, ""
-        for it in items:
-            sn = it.get("snippet") or {}
-            name = sn.get("channelTitle") or sn.get("title") or ""
-            r = _dl.SequenceMatcher(None, name.lower(), value.lower()).ratio()
-            if r > score:
-                best = (it.get("id") or {}).get("channelId") or sn.get("channelId") or ""
-                score, about = r, f"{name} {sn.get('description') or ''}"
-        cid = best if score >= 0.55 else ""
-    if not cid:
-        raise RuntimeError(f"no YouTube channel found for {ref.get('label') or value}")
-    after = (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
-    base = {"part": "snippet", "channelId": cid, "type": "video", "maxResults": limit, "publishedAfter": after}
-    items = []
-    if topic:
-        items += _yt_data("search", {**base, "q": topic, "order": "relevance"}).get("items") or []
-    # Its latest videos too (user 2026-12-01: Artificial Analysis's own videos were missed).
-    # A channel found by its name alone gives them when it is about the topic or AI (so a
-    # "Gemini" gaming channel of the same name gives only its videos on the topic).
-    if kind != "name" or not topic or _xv_channel_on_topic(about, topic):
-        items += _yt_data("search", {**base, "order": "date"}).get("items") or []
-    order, snip = [], {}
-    for it in items:
-        vid = (it.get("id") or {}).get("videoId")
-        if vid and vid not in snip:
-            order.append(vid)
-            snip[vid] = it.get("snippet") or {}
-    secs = {}
-    if order:
-        try:
-            det = _yt_data("videos", {"part": "contentDetails", "id": ",".join(order[:50])}).get("items") or []
-            secs = {d["id"]: _iso_seconds((d.get("contentDetails") or {}).get("duration")) for d in det}
-        except Exception:
-            secs = {}
-    out = []
-    for vid in order:
-        if secs and secs.get(vid, 0) < 90:          # a Short
-            continue
-        sn = snip[vid]
-        out.append({"id": vid, "title": _html_unescape(sn.get("title") or "")[:160],
-                    "channel": _html_unescape(sn.get("channelTitle") or "")[:80],
-                    "channel_id": sn.get("channelId") or cid,
-                    "published": sn.get("publishedAt") or "", "seconds": secs.get(vid, 0)})
-    return out
-
-
 def _xv_channels_for(videos: list) -> dict:
     """{channel id: {title, handle, subs, hidden}} for the videos' channels, 50 a call (1 quota
     unit each). A video without its channel id (a search saved before 2026-12-07) gets it first."""
@@ -17414,17 +17354,6 @@ def _xv_channels_for(videos: list) -> dict:
             out[it.get("id")] = {"title": _html_unescape(sn.get("title") or "")[:80], "handle": sn.get("customUrl") or "",
                                  "subs": subs, "hidden": bool(st.get("hiddenSubscriberCount"))}
     return out
-
-
-_AI_WORDS = ("ai", "a.i.", "artificial intelligence", "machine learning", "llm", "model", "models", "benchmark",
-             "benchmarks", "agents", "research", "data", "analysis", "tech", "technology", "compute")
-
-
-def _xv_channel_on_topic(about: str, topic: str) -> bool:
-    """A channel's name and description mention the topic's words or AI."""
-    low = " " + re.sub(r"[^a-z0-9.]+", " ", (about or "").lower()) + " "
-    words = [w for w in re.findall(r"[a-z0-9]+", (topic or "").lower()) if len(w) >= 3]
-    return any(f" {w} " in low or f" {w}s " in low for w in list(_AI_WORDS) + words)
 
 
 def _html_unescape(s: str) -> str:
@@ -17668,8 +17597,10 @@ def _xv_interview_clip(p, yt_id: str, start: float, end: float, slide: str, mode
 
 @app.route("/api/explainer/<pid>/interviews", methods=["POST"])
 def explainer_interviews(pid):
-    """Clips tab: find moments in recent interviews (Elon Musk, Dwarkesh Patel,
-    Dario Amodei, Sam Altman by default) that fit the slides, and cut them in."""
+    """Clips tab: find moments in recent interviews that fit the slides, and cut them in.
+    Only the people and shows of the list are searched and offered (user, 2026-12-27: "I
+    dont' want clips of other people speaking!"): anyone on a listed show's own channel, and
+    a listed person wherever that person is the one speaking."""
     import explainer_interviews as _xi
     data = request.get_json(silent=True) or {}
     p = _xv_project((data.get("title") or "").strip(), pid)
@@ -17688,22 +17619,22 @@ def explainer_interviews(pid):
             tl = p.timeline()
             for s in slides:
                 s["spoken"] = tl.window_text(s["t0"], s["t1"]) or s["spoken"]
-            # People (their interviews) and sources (their own channels, e.g. @ArtificialAnalysisAI)
-            # on the script's topic. An empty people box means no people.
+            # The list: people (their interviews) and shows (their own channels), each searched on the
+            # script's topic too. Nothing else is searched: not the topic on its own, not the script's
+            # sources (user, 2026-12-27: "Remove both"). An empty box means nobody.
             people = ([x.strip() for x in re.split(r"[,\n]", str(data.get("people") or "")) if x.strip()]
                       if "people" in data else None)
-            sources = [x.strip() for x in re.split(r"[,\n]", str(data.get("sources") or "")) if x.strip()]
-            # The topic is optional: Claude reads the script for short search phrases and the
-            # sources it cites (user 2026-12-01), and the typed topic goes first.
+            # The topic is optional: Claude reads the script for short search phrases (user
+            # 2026-12-01), and the typed topic goes first.
             topic = str(data.get("topic") or "").strip()
             if topic.lower() == str(p.data.get("title") or "").strip().lower():
                 topic = ""                  # the whole title (an older search's default) is not a search phrase
-            # Only a brand's own channel or one of 1M+ subscribers is offered (user, 2026-12-07).
+            # A person's interviews: only a brand's own channel or one of 1M+ subscribers (user, 2026-12-07).
             _xi.start_find(p.dir, search=_xv_youtube_search, client=client, title=p.data.get("title") or "",
                            slides=slides, people=people, days=int(data.get("days") or _xi.DEFAULT_DAYS),
-                           sources=sources, topic=topic, channel_search=_xv_youtube_channel_videos,
-                           plan_client=client, channels=_xv_channels_for, brands=_xi.brands_of(p.data))
-            logger.info("🎙️ Clips: searching people %s, sources %s, topic %r", people, sources, topic)
+                           topic=topic, plan_client=client, channels=_xv_channels_for,
+                           brands=_xi.brands_of(p.data))
+            logger.info("🎙️ Clips: searching the list %s, topic %r", people, topic)
         elif action == "more":
             client = _get_anthropic_client(timeout=600.0)
             if client is None:
@@ -17750,18 +17681,23 @@ def explainer_interviews(pid):
     except (_xi.InterviewError, _xv.YoutubeError, ValueError) as e:
         return jsonify({"success": False, "error": str(e)}), 400
     result, vet_error = _xi.load_result(p.dir), ""
-    # A list found before the channel rule (user, 2026-12-07) is checked once when the tab opens:
-    # moments from channels that are neither a brand's own nor 1M+ are no longer offered.
-    if (action == "state" and result.get("videos") and result.get("vetted") != _xi.VETTED
-            and (_xi.job_status(p.dir) or {}).get("state") != "running"):
-        try:
-            result = _xi.vet_result(p.dir, _xv_channels_for, _xi.brands_of(p.data))
-            gone = [m for m in result.get("moments") or [] if m.get("left_out")]
-            logger.info("🎙️ Clips: earlier list checked, %d of %d moments no longer offered (%s)", len(gone),
-                        len(result.get("moments") or []), _xi.left_out_text(result.get("left_out") or []))
-        except Exception as e:  # noqa: BLE001 - shown on the tab; the list is shown unchecked
-            vet_error = "Could not check the channels of this list on YouTube: " + str(e)[:160]
-            logger.warning("⚠️ %s", vet_error)
+    # A list saved under an older rule is checked once when the tab opens (user, 2026-12-27: "I dont' want
+    # clips of other people speaking!"; 2026-12-07: small channels): the moments that break today's rule
+    # stay in the file, in place, and are no longer offered.
+    if result.get("vetted") != _xi.VETTED and (result.get("videos") or result.get("moments")):
+        if action == "state" and (_xi.job_status(p.dir) or {}).get("state") != "running":
+            try:
+                result = _xi.vet_result(p.dir, _xv_channels_for, _xi.brands_of(p.data))
+                gone = [m for m in result.get("moments") or [] if m.get("left_out")]
+                logger.info("🎙️ Clips: earlier list checked, %d of %d moments no longer offered (%s)", len(gone),
+                            len(result.get("moments") or []), " ".join(_xi.not_offered_lines(result)))
+            except Exception as e:  # noqa: BLE001 - shown on the tab; who speaks is checked all the same
+                vet_error = "Could not check the channels of this list on YouTube: " + str(e)[:160]
+                logger.warning("⚠️ %s", vet_error)
+        if result.get("vetted") != _xi.VETTED:
+            # Not saved as checked (YouTube could not be asked, or a search is running): who speaks is
+            # checked here from what the list saved, so nobody else's moment is shown meanwhile.
+            result = _xi.recheck(result)
     job = _xi.job_status(p.dir)
     # A search that waits on the YouTube sign-in says so (2026-12-14: it sat on "Searching YouTube…"
     # behind a sign-in window nobody saw).
@@ -17778,13 +17714,13 @@ def explainer_interviews(pid):
         except Exception:  # noqa: BLE001 - the job's own message is shown
             pass
     return jsonify({"success": True, "interviews": {"job": job, "result": result,
+                                                    # what is not offered and why, in plain sentences
+                                                    "not_offered": _xi.not_offered_lines(result),
                                                     "vet_error": vet_error, "min_subscribers": _xi.MIN_SUBSCRIBERS,
                                                     "defaults": _xi.DEFAULT_PEOPLE,
                                                     # (🗓 a weekly episode looks at the last week by default)
                                                     "days": _xi.WEEK_DAYS if _elon_weekly.wants_weekly(p.data.get("title") or "") else _xi.DEFAULT_DAYS,
                                                     "people_suggested": _xi.people_for(_xi.load_result(p.dir)),
-                                                    # the script's own sources and topic, as a start
-                                                    "sources": _xi.suggest_sources(p.data),
                                                     "topic": ""},
                     **({**_xv_state(p), "clip_state": placed.get("state"), "clip_replaced": placed.get("replaced") or "",
                         "clip_video": placed.get("video") or ""}

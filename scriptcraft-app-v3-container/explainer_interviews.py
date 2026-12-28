@@ -1,13 +1,25 @@
-"""Interview clips for the explainer: recent interviews by the people the
-script is about (Elon Musk, Dario Amodei, Sam Altman, the Dwarkesh Podcast, Lex Fridman…),
-with the moments that fit the script's slides.
+"""Interview clips for the explainer: moments from recent interviews where
+someone on the user's list is speaking, that fit the script's slides.
 
-YouTube is searched for each person's recent interviews, their transcripts are
-read (with times), and Claude picks moments that back up a slide's narration:
-the exact words, who says them, and where they start and end. A moment's words
-are checked against the transcript at those times, so a misquote is dropped.
-Only videos from a brand's own channel or a channel with 1M+ subscribers are
-read and offered (MIN_SUBSCRIBERS).
+Who is offered (user, 2026-12-27: "I only when specific people who are speaking
+in those clips from the list I provided: Elon Musk, Dwarkesh Patel, Dario
+Amodei, Sam Altman, Lex Fridman, All-In Podcast" and "I dont' want clips of
+other people speaking!"). The list is the People box; each entry is a show or
+a person (entries_of):
+- a show (the Dwarkesh Podcast, the Lex Fridman Podcast, the All-In Podcast, or
+  a name that says podcast or show): only videos on the show's OWN channel
+  count, and anyone speaking there may be offered, the host or a guest;
+- a person (Elon Musk, Dario Amodei, Sam Altman): a moment is offered only when
+  that person is the one speaking.
+Nothing else is searched, read, sent to Claude or offered.
+
+YouTube is searched for each entry's recent interviews (and for each entry on
+the script's topic), their transcripts are read (with times), and Claude picks
+moments that back up a slide's narration: the exact words, who says them, and
+where they start and end. A moment's words are checked against the transcript
+at those times, so a misquote is dropped, and a moment whose speaker is not on
+the list is dropped too (who_speaks). A person's interviews are read only from
+a brand's own channel or a channel with 1M+ subscribers (MIN_SUBSCRIBERS).
 
 The search itself is passed in (the desktop app searches with the channel's
 YouTube sign-in when the Google key has no YouTube access). Only the standard
@@ -21,6 +33,7 @@ import os
 import re
 import threading
 import time
+import unicodedata
 from pathlib import Path
 from typing import Callable, Optional
 
@@ -35,10 +48,8 @@ TRUSTED_SHOWS = ["All-In Podcast", "All-In", "Dwarkesh Patel", "Dwarkesh Podcast
 _FIRST_DEFAULTS = ["Elon Musk", "Dwarkesh Patel", "Dario Amodei", "Sam Altman"]                # before 2026-12-02
 DEFAULT_DAYS = 90
 WEEK_DAYS = 7               # "Last week": the default for a weekly episode (user, 2026-12-19)
-PER_PERSON = 3                  # videos read per person
-PER_SOURCE = 6                  # videos read per source channel (the topic's first, then its latest)
+PER_PERSON = 3                  # videos read per person or show
 TRANSCRIPT_PAUSE = 0.6          # seconds between new transcript requests (a burst gets the computer blocked)
-SOURCE_DAYS = 365               # a source's own channel is searched further back
 TRANSCRIPT_CHARS = 28000        # of each transcript sent to Claude (the start of a long interview)
 LINE_SECONDS = 15.0             # transcript lines are grouped into ~15 s rows with a [mm:ss] time
 MOMENT_MIN, MOMENT_MAX = 4.0, 60.0
@@ -50,35 +61,179 @@ class InterviewError(RuntimeError):
     pass
 
 
-def queries(people: list) -> list:
-    """One YouTube search per person: their interviews, or a podcast by name."""
-    out = []
+def _squash(s) -> str:
+    return re.sub(r"[^a-z0-9]+", "", str(s or "").lower())
+
+
+# The list (user, 2026-12-27: "I only when specific people who are speaking in those clips from the list
+# I provided: Elon Musk, Dwarkesh Patel, Dario Amodei, Sam Altman, Lex Fridman, All-In Podcast"). Asked
+# whose words a clip from the three shows may have, the user chose "Anyone on those three shows". So an
+# entry is a SHOW when it names one of them (or says podcast or show), and any other entry is a PERSON.
+# A show is searched by its name, and only its OWN channel counts: its name there, or its @handle.
+_SHOWS = (
+    {"show": "Dwarkesh Podcast", "named": re.compile(r"dwarkesh"),
+     "titles": ("Dwarkesh Patel", "Dwarkesh Podcast"), "handles": ("dwarkeshpatel",)},
+    {"show": "Lex Fridman Podcast", "named": re.compile(r"fridman|friedman|\blex clips\b"),      # his guests are the interviews
+     "titles": ("Lex Fridman", "Lex Clips", "Lex Fridman Podcast"), "handles": ("lexfridman", "lexclips")},
+    {"show": "All-In Podcast", "named": re.compile(r"\ball[\s-]?in\b"),                        # the besties and their guests
+     "titles": ("All-In Podcast",), "handles": ("allin",)},
+)
+
+
+def entries_of(people: list) -> list:
+    """The list, entry by entry: {name, kind, q} and, for a show, {show, titles, handles}
+    (its own channel's names and @handles, squashed); for a person, {who} (the name a
+    speaker must have). `q` is the entry's YouTube search: a show by its name, a person's
+    interviews."""
+    out, seen = [], set()
     for p in people or []:
         name = re.sub(r"\s+", " ", str(p or "")).strip()[:60]
-        if not name:
-            continue
         low = name.lower()
-        if "dwarkesh" in low:
-            q = "Dwarkesh Podcast"
-        elif "fridman" in low or "friedman" in low:
-            q = "Lex Fridman Podcast"           # his guests are the interviews
-        elif re.search(r"\ball[\s-]?in\b", low):
-            q = "All-In Podcast"                # the besties and their guests
-        elif re.search(r"\b(podcast|show|interview)\b", low):
-            q = name
+        if not name or low in seen:
+            continue
+        seen.add(low)
+        known = next((s for s in _SHOWS if s["named"].search(low)), None)
+        if known:
+            out.append({"name": name, "kind": "show", "show": known["show"], "q": known["show"],
+                        "titles": {_squash(t) for t in known["titles"]}, "handles": set(known["handles"])})
+        elif re.search(r"\b(podcast|show)\b", low):
+            core = _squash(re.sub(r"\b(the|podcast|show)\b", " ", low))
+            own = {_squash(name)} | ({pre + core + post for pre in ("", "the") for post in ("", "podcast", "show", "clips")}
+                                     if len(core) >= 4 else set())
+            out.append({"name": name, "kind": "show", "show": name, "q": name, "titles": own, "handles": own})
         else:
-            q = f"{name} interview"
-        out.append({"person": name, "q": q})
+            said = re.search(r"\binterviews?\b", low)
+            who = re.sub(r"\s*\binterviews?\b\s*", " ", name, flags=re.I).strip() if said else name
+            out.append({"name": name, "kind": "person", "who": who or name, "q": name if said else f"{name} interview"})
     return out
 
 
-# Sources (user, 2026-11-30): "find and download clips based on the main topics of
-# the script ... we highlight Artificial Analysis as the source of the benchmarks
-# so if there are videos specifically FROM them on youtube grab and trim relevant
-# parts", e.g. https://www.youtube.com/@ArtificialAnalysisAI. A source is a
-# YouTube channel (a link, an @handle) or a name whose channel is looked up.
-_HANDLE_RE = re.compile(r"(?:https?://)?(?:www\.|m\.)?youtube\.com/(@[\w.-]{3,40})", re.I)
-_CHANNEL_ID_RE = re.compile(r"(?:https?://)?(?:www\.|m\.)?youtube\.com/channel/(UC[\w-]{20,24})", re.I)
+def queries(people: list) -> list:
+    """One YouTube search per entry of the list: a person's interviews, or a show by name."""
+    return [{"person": e["name"], "q": e["q"]} for e in entries_of(people)]
+
+
+def show_channel(info: Optional[dict], entries: list) -> str:
+    """The show on the list whose OWN channel this is (by the channel's name or @handle), or "".
+    A search for "All-In Podcast" also returns other channels: those are not the show."""
+    title = _squash((info or {}).get("title"))
+    handle = _squash(str((info or {}).get("handle") or "").lstrip("@"))
+    for e in entries or []:
+        if e["kind"] == "show" and ((title and title in e["titles"]) or (handle and handle in e["handles"])):
+            return e["show"]
+    return ""
+
+
+def note_show(v: dict, entries: list, channels: Optional[dict] = None) -> str:
+    """Marks a video on a listed show's own channel (v["show"], and v["own"] for the page) and
+    returns the show, or "". `channels` is the lookup of the videos' channels; without it the
+    channel's name from the search is used."""
+    info = (channels or {}).get(v.get("channel_id") or "") or {"title": v.get("channel") or ""}
+    show = show_channel(info, entries)
+    if show:
+        v["show"] = v["own"] = show
+    else:
+        v.pop("show", None)
+    return show
+
+
+# Who is speaking (user, 2026-12-27: "I dont' want clips of other people speaking!"). Claude names each
+# moment's speaker; the name is checked here. It is a listed person's when the names are the same
+# person: capitals, accents, a middle name, "Mr" and a role after the name ("(CEO)", ", CEO of OpenAI")
+# do not count, and the family name alone is enough ("Musk" is Elon Musk). "Kimbal Musk" is another
+# person. Two names ("Elon Musk and Lex Fridman") pass only when every one of them is on the list.
+WHY_OTHER = "someone who is not on your list is speaking"
+WHY_UNCLEAR = "it is not clear who is speaking"
+_TITLES = {"mr", "mrs", "ms", "miss", "mister", "dr", "doctor", "prof", "professor", "sir", "dame", "lord"}
+_AFTER = {"jr", "sr", "ii", "iii", "iv", "phd", "md"}
+_ROLES = {"ceo", "cto", "cfo", "coo", "chief", "founder", "cofounder", "president", "chairman", "chairwoman", "chair",
+          "executive", "officer", "head", "director", "owner", "boss"}
+_ABOUT_THEM = re.compile(r"\b(?:" + "|".join(sorted(_ROLES)) + r"|co-founder|guest|host|interviewee|interviewed)\b")
+_NOT_A_NAME = {"or", "not", "aka", "the", "of", "for", "to", "as", "is", "brother", "sister", "wife", "son", "father", "mother"}
+_JOIN = re.compile(r"&|/|;|\+|\band\b|\bwith\b|\bvs\b|\bversus\b|\bthen\b")
+_DOUBT = re.compile(r"\?|\b(?:unknown|unclear|unidentified|unnamed|uncertain|unsure|anonymous|someone|somebody|probably|"
+                    r"possibly|presumably|likely|maybe|perhaps|apparently|n/a)\b|\bnot (?:clear|sure|certain|known|named)\b|"
+                    r"^(?:the )?(?:speaker|voice|man|woman|person)(?: ?#?\d+)?$")
+
+
+def _plain(text) -> str:
+    s = unicodedata.normalize("NFKD", re.sub(r"\s+", " ", str(text or "")).strip())
+    return "".join(c for c in s if not unicodedata.combining(c)).lower().replace("’", "'")
+
+
+def _name_words(name) -> list:
+    words = re.findall(r"[a-z0-9]+", _plain(name).replace("'", ""))
+    while words and words[0] in _TITLES:
+        words.pop(0)
+    while words and words[-1] in _AFTER:
+        words.pop()
+    return words
+
+
+def _speakers(speaker) -> list:
+    """The people a moment's speaker names, each as plain text. A role in brackets or after
+    the name is not a person ("Sam Altman (CEO)", "Sam Altman, CEO of OpenAI")."""
+    s = re.sub(r"\([^)]*\)|\[[^\]]*\]", " ", _plain(speaker))
+    head, *tail = re.split(r",|\s[-–—|]\s", s, maxsplit=1)
+    if tail and _ABOUT_THEM.search(tail[0]) and not _JOIN.search(tail[0]):
+        s = head
+    return [p.strip() for p in re.split(_JOIN.pattern + r"|,|\s[-–—|]\s", s) if p.strip()]
+
+
+def _same(said: str, listed: str) -> bool:
+    s, name = _name_words(said), _name_words(listed)
+    if not s or not name:
+        return False
+    if s == name:
+        return True
+    if len(name) < 2:
+        return False
+    if len(s) == 1:
+        return s[0] == name[-1]                             # "Musk" alone is Elon Musk
+    if s[0] == name[0] and s[-1] == name[-1] and abs(len(s) - len(name)) <= 2 and not set(s[1:-1]) & _NOT_A_NAME:
+        return True                                         # a middle name or two, on either side
+    n = len(name)                                           # a role right before the name: "Tesla CEO Elon Musk"
+    return len(s) > n and s[-n:] == name and s[-n - 1] in _ROLES
+
+
+def same_person(speaker: str, listed: str) -> bool:
+    """Whether the speaker (one name) is the listed person."""
+    said = _speakers(speaker)
+    return len(said) == 1 and _same(said[0], listed)
+
+
+def listed_people(speaker: str, names: list) -> list:
+    """The listed people a speaker names, when every name in it is a listed person; else []."""
+    out = []
+    for said in _speakers(speaker):
+        who = next((n for n in names or [] if _same(said, n)), None)
+        if who is None:
+            return []
+        if who not in out:
+            out.append(who)
+    return out
+
+
+def listed_show(video: Optional[dict], entries: list) -> str:
+    """The show on the list whose own channel this video is on, or "": as noted on the video
+    when its channel was looked up (note_show), else by the channel's name."""
+    v = video or {}
+    show = v.get("show") or show_channel({"title": v.get("channel") or ""}, entries)
+    return show if show and any(e["kind"] == "show" and e["show"] == show for e in entries or []) else ""
+
+
+def who_speaks(speaker, video: Optional[dict], entries: list) -> tuple:
+    """(why not, who) for a moment of `video`: ("", the speaker) when it may be offered, else
+    why not, in plain words. On a listed show's own channel anyone may speak, the host or a
+    guest. In any other video only a listed person may: the interviewer, another guest or a
+    voice with no clear name is not offered."""
+    said = re.sub(r"\s+", " ", str(speaker or "")).strip()[:60]
+    if listed_show(video, entries):
+        return "", said
+    if not said or _DOUBT.search(_plain(said)):
+        return WHY_UNCLEAR, said
+    who = listed_people(said, [e["who"] for e in entries or [] if e["kind"] == "person"])
+    return ("", " and ".join(who)) if who else (WHY_OTHER, said)
 
 
 def people_for(result: Optional[dict]) -> list:
@@ -91,24 +246,6 @@ def people_for(result: Optional[dict]) -> list:
     return list(last) + [p for p in DEFAULT_PEOPLE if p not in seen and p not in last]
 
 
-def channel_ref(text: str) -> Optional[dict]:
-    """{kind: handle | id | name, value, label} for a source the user typed."""
-    raw = re.sub(r"\s+", " ", str(text or "")).strip()[:200]
-    if not raw:
-        return None
-    m = _HANDLE_RE.search(raw)
-    if m:
-        return {"kind": "handle", "value": m.group(1), "label": m.group(1)}
-    m = _CHANNEL_ID_RE.search(raw)
-    if m:
-        return {"kind": "id", "value": m.group(1), "label": m.group(1)}
-    if re.fullmatch(r"@[\w.-]{3,40}", raw):
-        return {"kind": "handle", "value": raw, "label": raw}
-    if re.match(r"https?://", raw):
-        return None                     # a link that is not a channel
-    return {"kind": "name", "value": raw[:80], "label": raw[:80]}
-
-
 def brands_of(data: Optional[dict]) -> list:
     """The organizations the script names (its brand logos: "Artificial Analysis", "Forrester", ...)."""
     out = []
@@ -119,25 +256,20 @@ def brands_of(data: Optional[dict]) -> list:
     return out
 
 
-def suggest_sources(data: Optional[dict]) -> list:
-    """The script's brands, as a start for Sources: their own channels may have videos worth clipping."""
-    return brands_of(data)[:6]
-
-
-# Whose clips are offered (user, 2026-12-07): "don't recommend video clips to download and add to the
-# video explainer from a podcast or youtube channel that is either not directly tied to the brands
-# mentioned e.g. forrester or any regular youtuber with less than 1M subscribers". A video is offered
-# when its channel is a brand's own (a company the script names, a source in Sources or one Claude
-# finds the script citing) or has a million subscribers or more. A channel only ABOUT a brand ("Tesla
-# Daily") is not its own, and a person's name is not a brand (channels named after famous people are
-# often fan or fake channels): a person's interviews come from channels of 1M+.
+# Which channels a PERSON's interviews are read from (user, 2026-12-07): "don't recommend video clips to
+# download and add to the video explainer from a podcast or youtube channel that is either not directly
+# tied to the brands mentioned e.g. forrester or any regular youtuber with less than 1M subscribers". A
+# video passes when its channel is a brand's own (a company the script names) or has a million
+# subscribers or more. A channel only ABOUT a brand ("Tesla Daily") is not its own, and a person's name
+# is not a brand (channels named after famous people are often fan or fake channels): a person's
+# interviews come from channels of 1M+. A show on the list is read from its own channel, whatever its
+# size (2026-12-27). The searches of the sources' own channels and of anyone on the topic are gone
+# (user, 2026-12-27: asked what should happen to those two searches, "Remove both").
 MIN_SUBSCRIBERS = 1_000_000
-VETTED = 1                      # the rule's version, saved with each search's result
+# The rule's version, saved with each search's result. 2 (2026-12-27): only people on the list speak.
+# A result saved under an older version is checked again the next time it is loaded (vet_result).
+VETTED = 2
 _OWN_SUFFIXES = ("", "official", "hq", "inc", "research", "ai", "labs", "group", "global")
-
-
-def _squash(s) -> str:
-    return re.sub(r"[^a-z0-9]+", "", str(s or "").lower())
 
 
 def fmt_subs(n) -> str:
@@ -156,7 +288,7 @@ def fmt_subs(n) -> str:
 def brand_channel(info: Optional[dict], brands: list) -> str:
     """The brand whose own channel this is, or "": the channel's name is the brand's name,
     maybe with Official, Research, AI… ("Forrester Research"), or its @handle is (@forrester,
-    @ArtificialAnalysisAI). A brand or source given as an @handle matches that handle."""
+    @ArtificialAnalysisAI). A brand given as an @handle matches that handle."""
     title = _squash((info or {}).get("title"))
     handle = _squash(str((info or {}).get("handle") or "").lstrip("@"))
     for b in brands or []:
@@ -180,7 +312,7 @@ def channel_verdict(v: dict, channels: Optional[dict], brands: list) -> str:
         if info.get("title") and not v.get("channel"):
             v["channel"] = info["title"]
     if v.get("typed"):
-        return ""                                   # a channel given as a link or @handle in Sources
+        return ""                                   # (a list saved before 2026-12-27: a channel typed in Sources)
     if not info:
         return "its channel could not be looked up"
     own = brand_channel(info, brands)
@@ -218,29 +350,99 @@ def left_out_text(rows: list, limit: int = 6) -> str:
     return ", ".join(names[:limit]) + (f" and {more} more channel{'s' if more > 1 else ''}" if more > 0 else "")
 
 
-def vet_result(project_dir: Path, channels: Callable, brands: list) -> dict:
-    """A search saved before the rule above, checked once: its videos' channels are looked up,
-    the videos that do not pass leave the list (into left_out, so 📥 Read the rest skips them),
-    and their moments are marked left_out: kept in the file, not offered."""
-    res = load_result(project_dir)
-    if not res.get("videos") or res.get("vetted") == VETTED:
-        return res
-    videos = [dict(v) for v in res["videos"]]
-    info = channels(videos) or {}
-    names = list(brands or []) + list(res.get("sources") or [])
+def _plural(n: int, one: str, many: str) -> str:
+    return f"{n} {one if n == 1 else many}"
+
+
+def not_offered_lines(res: Optional[dict]) -> list:
+    """What a result does not offer and why, in plain sentences for the page: "12 moments are
+    not offered: someone who is not on your list is speaking." Counts the moments marked
+    left_out in an earlier list, the moments dropped from the last pick (res["not_offered"])
+    and the videos that were not read (res["left_out"])."""
+    res = res or {}
+    counts = {k: int(n or 0) for k, n in (res.get("not_offered") or {}).items()}
+    small = 0
+    for m in res.get("moments") or []:
+        why = m.get("left_out")
+        if why in (WHY_OTHER, WHY_UNCLEAR):
+            counts[why] = counts.get(why, 0) + 1
+        elif why:
+            small += 1
+    lines = [f"{_plural(n, 'moment is', 'moments are')} not offered: {why}."
+             for why in (WHY_OTHER, WHY_UNCLEAR) for n in [counts.get(why, 0)] if n]
+    tiny = f"the channel is small (under {fmt_subs(MIN_SUBSCRIBERS)} subscribers, and not a company's own)"
+    if small:
+        lines.append(f"{_plural(small, 'moment is', 'moments are')} not offered: {tiny}.")
+    rows = res.get("left_out") or []
+    for rule, why in (("show", "not on the show's own channel"), ("list", "not found for a person or a show on your list"),
+                      ("", tiny)):
+        mine = [r for r in rows if (r.get("rule") or "") == rule]
+        if mine:
+            lines.append(f"{_plural(len(mine), 'video is', 'videos are')} not read: {why}. From: {left_out_text(mine)}.")
+    return lines
+
+
+def recheck(res: Optional[dict], channels: Optional[dict] = None, brands: Optional[list] = None) -> dict:
+    """A saved result under today's rule (user, 2026-12-27: "I dont' want clips of other people
+    speaking!"). Nothing is looked up or saved here. Each moment keeps its place in the list
+    (its number is its buttons' number); one that breaks the rule is marked left_out with the
+    reason: kept in the file, not offered. The list is the result's own people (people_for).
+    A video stays when it is on a listed show's own channel, was found for a listed person, or
+    has a listed person speaking in a moment; the others leave (into left_out, so 📥 Read the
+    rest skips them). `channels` is the lookup of the videos' channels, for a list that was
+    never checked against the channel rule (MIN_SUBSCRIBERS): its small channels leave too."""
+    res = dict(res or {})
+    entries = entries_of(people_for(res))
+    videos = [dict(v) for v in res.get("videos") or []]
+    moments = [dict(m) for m in res.get("moments") or []]
+    small = {}
+    for v in videos:
+        why = channel_verdict(v, channels, brands or []) if channels is not None else ""
+        if not note_show(v, entries, channels) and why:
+            small[v["id"]] = why
+    by_id = {v["id"]: v for v in videos}
+    heard = set()                   # videos with a moment that is still offered
+    for m in moments:
+        v = by_id.get(m.get("video"))
+        if v is not None:
+            m["subs"], m["own"] = v.get("subs", m.get("subs")), v.get("own") or m.get("own") or ""
+        if m.get("left_out"):
+            continue
+        if v is not None and v["id"] in small:
+            m["left_out"] = f"{v.get('channel') or 'its channel'}: {small[v['id']]}"
+            continue
+        why, _who = who_speaks(m.get("speaker"), v if v is not None else {"channel": m.get("channel")}, entries)
+        if why:
+            m["left_out"] = why
+        elif v is not None:
+            heard.add(v["id"])
     kept, out = [], []
     for v in videos:
-        why = channel_verdict(v, info, names)
-        (out.append(_left_row(v, why)) if why else kept.append(v))
-    gone = {o["id"]: o for o in out}
-    by_id = {v["id"]: v for v in videos}
-    for m in res.get("moments") or []:
-        v = by_id.get(m.get("video")) or {}
-        m["subs"], m["own"] = v.get("subs"), v.get("own") or ""
-        o = gone.get(m.get("video"))
-        if o:
-            m["left_out"] = f"{o['channel'] or 'its channel'}: {o['why']}"
-    res.update(videos=kept, left_out=(list(res.get("left_out") or []) + out)[:80], vetted=VETTED)
+        found_for = next((e for e in entries if _squash(e["name"]) == _squash(v.get("person"))), None)
+        if v["id"] in small:
+            out.append(_left_row(v, small[v["id"]]))
+        elif v.get("show") or v["id"] in heard or (found_for and found_for["kind"] == "person" and not v.get("source")):
+            kept.append(v)
+        elif found_for:
+            out.append({**_left_row(v, f"not {found_for['show']}'s own channel"), "rule": "show"})
+        else:
+            out.append({**_left_row(v, "not found for a person or a show on your list"), "rule": "list"})
+    res.update(videos=kept, moments=moments, left_out=(list(res.get("left_out") or []) + out)[:80])
+    return res
+
+
+def vet_result(project_dir: Path, channels: Callable, brands: list) -> dict:
+    """A search saved under an older rule, checked once and saved (recheck): moments where
+    someone who is not on the list speaks are marked left_out, and the videos that do not
+    count leave the list. A list from before the channel rule (2026-12-07) has its videos'
+    channels looked up first (`channels`); a later one is checked from what it saved."""
+    res = load_result(project_dir)
+    if res.get("vetted") == VETTED or not (res.get("videos") or res.get("moments")):
+        return res
+    res["videos"] = [dict(v) for v in res.get("videos") or []]
+    info = (channels(res["videos"]) or {}) if res.get("vetted") is None and res["videos"] else None
+    res = recheck(res, info, brands)
+    res["vetted"] = VETTED
     with _LOCK:
         p = result_path(project_dir)
         p.parent.mkdir(parents=True, exist_ok=True)
@@ -411,39 +613,58 @@ SCHEMA = {
                        "why": {"type": "string"}}}}},
 }
 
-PROMPT = """You find clips for a narrated YouTube explainer. Below are its slides (what the narration says on each) and the transcripts of videos with [mm:ss] times: recent interviews with people the video is about, videos where leaders and researchers talk about its main topics, and videos from the sources the script cites (their own YouTube channels, marked source="...").
+PROMPT = """You find clips for a narrated YouTube explainer. Below are its slides (what the narration says on each) and the transcripts of videos with [mm:ss] times: recent interviews and podcast episodes with the people the video is about.
 
-Pick the moments worth cutting into the video: a well-known person saying, in their own words, something that backs up, sharpens or challenges what a slide's narration says; or a source's own video showing or explaining what a slide is about (their method, their numbers, their chart being walked through). For each moment:
+Pick the moments worth cutting into the video: a well-known person saying, in their own words, something that backs up, sharpens or challenges what a slide's narration says. For each moment:
 - video: the video id. start and end: seconds in that video; start on the sentence that begins the thought, end after it finishes; 6 to 45 seconds.
 - slide: the id of the slide it fits best.
-- speaker: who is talking (the guest or host by name when the transcript makes it clear; for a source's own video with no name given, the source's name).
+- speaker: who is talking (the guest or host by name when the transcript makes it clear).
 - quote: the exact words spoken, copied from the transcript (up to 45 words; trim filler but never change wording).
 - why: one line on what it adds to that slide.
 
-Prefer moments on the video's MAIN TOPICS (a leader or a researcher talking about them). A transcript may be only its parts on those topics ("…" between them).
+Prefer moments on the video's MAIN TOPICS. A transcript may be only its parts on those topics ("…" between them).
 
 Pick 8 to 20 moments, the strongest first, at most 3 per video and 2 per slide. Only real words from these transcripts; never a claim the speaker did not make; no cut that changes what they meant."""
 
+# The rule Claude is told (user, 2026-12-27: "I dont' want clips of other people speaking!"). It is
+# not left to the prompt: clean_moments drops every moment that breaks it (who_speaks).
+PEOPLE_RULE = """WHO MAY SPEAK. The user's list: {listed}. This rule is hard: the app throws away every moment that breaks it.
+- A video marked show="..." is an episode of a show on the list, on the show's own channel. Anyone speaking in it may be picked: the host or a guest. speaker: that person's full name; when you cannot tell which of the show's people is talking, write the show's name.
+- A video marked only="..." gives a moment ONLY when a person named there is the one speaking, from the first word of the moment to the last. Start after the interviewer's question ends, and end before anyone else talks. Never pick the interviewer, another guest, a narrator, or a voice you cannot name. speaker: that person's name as the list writes it, and nothing else: no role, no second name. When you cannot tell who is speaking, do not pick the moment.
+- Fewer moments, even none, is right when few fit this rule."""
+
 
 def pick_moments(client, *, title: str, slides: list, videos: list, transcripts: dict,
-                 cancel: Optional[threading.Event] = None, focus: Optional[list] = None) -> dict:
+                 cancel: Optional[threading.Event] = None, focus: Optional[list] = None,
+                 people: Optional[list] = None) -> dict:
     """Claude's moments for `videos` that have a transcript. Returns
-    {"moments": [...], "usage": {...}}; each moment is checked against its transcript."""
+    {"moments": [...], "usage": {...}, "not_offered": {why: how many}}; each moment is checked
+    against its transcript. `people` is the user's list: Claude is told who may speak, and a
+    moment whose speaker is not on the list is dropped (counted in not_offered). Without it
+    there is no such rule (the Shorts picker reads the video's own narration)."""
     import anthropic
+    entries = entries_of(people) if people is not None else None
+    names = [e["who"] for e in entries or [] if e["kind"] == "person"]
     have = [v for v in videos if transcripts.get(v["id"])]
+    if entries is not None:             # nothing else is sent to Claude: a listed show's video, or a listed person's
+        have = [v for v in have if names or listed_show(v, entries)]
     if not have:
-        return {"moments": [], "usage": {}}
+        return {"moments": [], "usage": {}, "not_offered": {}}
     srows = "\n".join(f'<slide id="{s["id"]}">{(s.get("spoken") or "")[:700]}</slide>' for s in slides)
     vrows = []
     each = max(4000, min(TRANSCRIPT_CHARS, TOTAL_CHARS // max(1, len(have))))
     for v in have:
-        src = f' source="{v["source"]}"' if v.get("source") else ""
-        vrows.append(f'<video id="{v["id"]}" person="{v.get("person", "")}" channel="{v.get("channel", "")}"{src} '
+        who = ""
+        if entries is not None:
+            show = listed_show(v, entries)
+            who = f' show="{show}"' if show else f' only="{", ".join(names)}"'
+        vrows.append(f'<video id="{v["id"]}" person="{v.get("person", "")}" channel="{v.get("channel", "")}"{who} '
                      f'date="{v.get("published", "")[:10]}">\nTitle: {v.get("title", "")}\n'
                      f'{focused(transcripts[v["id"]], focus or [], each)}\n</video>')
     topics = f"MAIN TOPICS: {', '.join(focus)}\n\n" if focus else ""
     user = f"VIDEO: {title}\n\n{topics}SLIDES\n{srows}\n\nVIDEOS\n" + "\n\n".join(vrows)
-    kwargs = dict(model=MODEL, max_tokens=16000, system=PROMPT, messages=[{"role": "user", "content": user}],
+    system = PROMPT if entries is None else PROMPT + "\n\n" + PEOPLE_RULE.format(listed=", ".join(e["name"] for e in entries))
+    kwargs = dict(model=MODEL, max_tokens=16000, system=system, messages=[{"role": "user", "content": user}],
                   thinking={"type": "adaptive"},
                   output_config={"effort": EFFORT, "format": {"type": "json_schema", "schema": SCHEMA}})
     extra = dict(betas=[FALLBACK_BETA], extra_body={"fallbacks": "default"})
@@ -470,12 +691,20 @@ def pick_moments(client, *, title: str, slides: list, videos: list, transcripts:
         raise InterviewError("Claude's list of clips was not readable. Try again.")
     u = msg.usage
     usage = {k: int(getattr(u, k, 0) or 0) for k in ("input_tokens", "output_tokens")}
-    return {"moments": clean_moments(raw, slides, have, transcripts), "usage": usage}
+    gone: dict = {}
+    return {"moments": clean_moments(raw, slides, have, transcripts, people=people, not_offered=gone), "usage": usage,
+            "not_offered": gone}
 
 
-def clean_moments(raw: list, slides: list, videos: list, transcripts: dict) -> list:
+def clean_moments(raw: list, slides: list, videos: list, transcripts: dict, people: Optional[list] = None,
+                  not_offered: Optional[dict] = None) -> list:
+    """Claude's moments, checked: a known video and slide, the words said at those times and,
+    with `people` (the user's list), someone on the list speaking (user, 2026-12-27: "I dont'
+    want clips of other people speaking!"). A moment that breaks that rule is dropped whatever
+    the prompt said, and counted by its reason in `not_offered`."""
     ids = {s["id"] for s in slides}
     by_id = {v["id"]: v for v in videos}
+    entries = entries_of(people) if people is not None else None
     out = []
     for m in raw:
         vid = str(m.get("video") or "")
@@ -491,8 +720,15 @@ def clean_moments(raw: list, slides: list, videos: list, transcripts: dict) -> l
         if a < 0 or not quote_found(transcripts.get(vid) or [], str(m.get("quote") or ""), a, b):
             continue
         v = by_id[vid]
+        speaker = str(m.get("speaker") or "")[:60]
+        if entries is not None:
+            why, speaker = who_speaks(speaker, v, entries)
+            if why:
+                if not_offered is not None:
+                    not_offered[why] = not_offered.get(why, 0) + 1
+                continue
         out.append({"video": vid, "start": round(a, 2), "end": round(b, 2), "slide": m["slide"],
-                    "speaker": str(m.get("speaker") or "")[:60], "quote": str(m.get("quote") or "")[:400],
+                    "speaker": speaker, "quote": str(m.get("quote") or "")[:400],
                     "why": str(m.get("why") or "")[:200], "title": v.get("title", ""), "channel": v.get("channel", ""),
                     "published": v.get("published", ""), "url": watch_url(vid, a),
                     "subs": v.get("subs"), "own": v.get("own") or ""})
@@ -532,21 +768,17 @@ def job_status(project_dir: Path) -> Optional[dict]:
         return dict(j) if j else None
 
 
-# A search plan from the script (user 2026-12-01: "why did the video clip downloader NOT
-# find videos on youtube from Artificial Analysis ... There must be more videos that have
-# a leader talking about benchmarks"): short search phrases for its main topics and the
-# sources it cites, so people are searched on the topic too and the topic on its own.
+# A search plan from the script (user 2026-12-01: "There must be more videos that have a
+# leader talking about benchmarks"): short search phrases for its main topics, so each
+# person and show of the list is searched on the topic too. The topic is not searched on
+# its own and the script's sources are not searched (user, 2026-12-27: "Remove both").
 PLAN_SCHEMA = {
-    "type": "object", "additionalProperties": False, "required": ["phrases", "sources"],
-    "properties": {"phrases": {"type": "array", "items": {"type": "string"}},
-                   "sources": {"type": "array", "items": {"type": "string"}}},
+    "type": "object", "additionalProperties": False, "required": ["phrases"],
+    "properties": {"phrases": {"type": "array", "items": {"type": "string"}}},
 }
 PLAN_PROMPT = """You plan YouTube searches for clips to cut into a narrated explainer video. From its title and narration, give:
-- phrases: 3 to 6 short YouTube search phrases (2 to 4 words each) for the video's main topics, in the words experts and leaders use when they talk about them (for a video on AI benchmarks: "AI benchmarks", "AI evals", "LLM leaderboard", "SWE-bench"). Most specific and most central first.
-- sources: up to 5 organisations or channels the narration cites as a source of its data or claims (for example "Artificial Analysis", "Epoch AI"), as their names. Not the products being compared, not people."""
-PER_PERSON_TOPIC = 2            # each person's videos on the top topic phrase
-PER_TOPIC = 3                   # videos for a topic phrase from anyone (leaders, podcasts)
-TOPIC_SEARCHES = 3              # topic phrases searched on their own
+- phrases: 3 to 6 short YouTube search phrases (2 to 4 words each) for the video's main topics, in the words experts and leaders use when they talk about them (for a video on AI benchmarks: "AI benchmarks", "AI evals", "LLM leaderboard", "SWE-bench"). Most specific and most central first."""
+PER_PERSON_TOPIC = 2            # each person's or show's videos on the top topic phrase
 TOTAL_CHARS = 520000            # of all transcripts sent to Claude in one call (focused on the topic)
 MAX_NEW_TRANSCRIPTS = 36        # asked of YouTube in one search (saved ones are free)
 _STOP = set("a an and are as at be by can do does for from how in is it its of on or our the their this to vs what when "
@@ -565,12 +797,12 @@ def topic_words(phrases: list) -> list:
 
 
 def search_plan(client, title: str, slides: list, topic: str = "") -> dict:
-    """{phrases, sources} from the script (one small Claude call); the typed topic first.
+    """{phrases} from the script (one small Claude call); the typed topic first.
     Without Claude, the topic's (or title's) own words."""
     typed = [topic] if topic else []
     fallback = typed + ([" ".join(topic_words([title])[:3])] if not topic else [])
     if client is None:
-        return {"phrases": [p for p in fallback if p], "sources": [], "usage": {}}
+        return {"phrases": [p for p in fallback if p], "usage": {}}
     narration = " ".join((s.get("spoken") or "") for s in slides)[:9000]
     try:
         msg = client.beta.messages.create(
@@ -582,15 +814,14 @@ def search_plan(client, title: str, slides: list, topic: str = "") -> dict:
         u = msg.usage
         usage = {k: int(getattr(u, k, 0) or 0) for k in ("input_tokens", "output_tokens")}
     except Exception:
-        return {"phrases": [p for p in fallback if p], "sources": [], "usage": {}}
+        return {"phrases": [p for p in fallback if p], "usage": {}}
     phrases, seen = [], set()
     for ph in typed + list(got.get("phrases") or []):
         ph = re.sub(r"\s+", " ", str(ph or "")).strip()[:60]
         if ph and ph.lower() not in seen:
             seen.add(ph.lower())
             phrases.append(ph)
-    sources = [re.sub(r"\s+", " ", str(x or "")).strip()[:60] for x in got.get("sources") or []]
-    return {"phrases": phrases[:6], "sources": [x for x in sources if x][:5], "usage": usage}
+    return {"phrases": phrases[:6], "usage": usage}
 
 
 def focused(rows: list, words: list, limit: int) -> str:
@@ -658,7 +889,9 @@ def _read_transcripts(project_dir: Path, videos: list, fetcher: Optional[Callabl
 
 
 def _pick_and_save(project_dir: Path, key: str, client, title: str, slides: list, videos: list,
-                   blocked: int, info: dict, plan_usage: Optional[dict] = None) -> None:
+                   blocked: int, info: dict, plan_usage: Optional[dict] = None, people: Optional[list] = None) -> None:
+    """Claude picks from the videos that have a transcript, under the list's rule (`people`,
+    else the list saved in `info`), and the result is saved."""
     transcripts = {v["id"]: v.pop("rows", []) for v in videos}
     have = sum(1 for v in videos if v.get("transcript"))
     if not have and blocked:
@@ -668,21 +901,20 @@ def _pick_and_save(project_dir: Path, key: str, client, title: str, slides: list
     with _LOCK:
         _JOBS[key]["message"] = f"Claude is picking moments from {have} transcripts…"
     got = pick_moments(client, title=title, slides=slides, videos=videos, transcripts=transcripts,
-                       focus=topic_words(info.get("phrases") or []))
+                       focus=topic_words(info.get("phrases") or []),
+                       people=people if people is not None else people_for(info))
     cost = usage_cost(got["usage"]) + usage_cost(plan_usage or {})
-    res = {**info, "blocked": blocked, "videos": videos, "moments": got["moments"], "cost": round(cost, 3),
-           "made": time.time()}
+    # (not_offered: the moments Claude picked that the rule dropped, by reason; the page says so)
+    res = {**info, "blocked": blocked, "videos": videos, "moments": got["moments"],
+           "not_offered": got.get("not_offered") or {}, "cost": round(cost, 3), "made": time.time()}
     p = result_path(project_dir)
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(json.dumps(res, indent=1), encoding="utf-8")
-    gone = info.get("left_out") or []
     with _LOCK:
         _JOBS[key] = {"state": "done", "error": "", "started": _JOBS[key]["started"],
                       "message": f"{len(got['moments'])} moments from {have} of {len(videos)} videos with transcripts."
                                  + (f" YouTube refused transcripts for {blocked} (too many requests from this computer):"
-                                    " press 📥 Read the rest in about an hour for those." if blocked else "")
-                                 + (f" Not offered: {len(gone)} video{'s' if len(gone) != 1 else ''} from channels that"
-                                    " are neither a brand's own nor 1M+ subscribers." if gone else "")}
+                                    " press 📥 Read the rest in about an hour for those." if blocked else "")}
 
 
 def _begin(project_dir: Path, message: str) -> str:
@@ -702,26 +934,25 @@ def _fail(key: str, e: Exception) -> None:
 
 def start_find(project_dir: Path, *, search: Callable, client, title: str, slides: list,
                people: Optional[list] = None, days: int = DEFAULT_DAYS,
-               fetcher: Optional[Callable] = None, sources: Optional[list] = None, topic: str = "",
-               channel_search: Optional[Callable] = None, source_days: int = SOURCE_DAYS,
+               fetcher: Optional[Callable] = None, topic: str = "",
                plan_client=None, channels: Optional[Callable] = None, brands: Optional[list] = None) -> dict:
-    """Run a find in the background. `search(person, q, days)` returns
+    """Run a find in the background. `people` is the user's list (shows and people, see
+    entries_of): only they are searched. `search(person, q, days)` returns
     [{id, title, channel, channel_id, published, seconds}] (newest interviews first).
-    `sources` are channels (links, @handles or names): `channel_search(ref,
-    phrase, days)` returns that channel's videos, the phrase's first.
-    `plan_client` (Claude) turns the script into search phrases and its cited
-    sources: each person is searched on the top phrase too, the top phrases on
-    their own (anyone talking about them), and the sources' channels.
+    `plan_client` (Claude) turns the script into search phrases (the typed `topic`
+    first): each entry is searched on the top phrase too. The topic is never searched
+    on its own, and no other channel is (user, 2026-12-27: "Remove both").
     `channels(videos)` looks up the videos' channels ({channel id: {title, handle,
-    subs, hidden}}): only videos from a brand's own channel (`brands`, the sources)
-    or a channel of MIN_SUBSCRIBERS+ are read; each search then gives its first ones."""
-    people = [p for p in (DEFAULT_PEOPLE if people is None else people) if str(p).strip()][:8]
-    if not people and not sources and not plan_client and not topic:
-        raise InterviewError("Name at least one person or source to search.")
+    subs, hidden}}). A show's search gives only the videos on the show's own channel;
+    a person's search gives the videos on a listed show's own channel, a brand's own
+    channel (`brands`) or a channel of MIN_SUBSCRIBERS+; each search then gives its
+    first ones."""
+    entries = entries_of([p for p in (DEFAULT_PEOPLE if people is None else people) if str(p).strip()][:8])
+    if not entries:
+        raise InterviewError("Name at least one person or show to search.")
+    people = [e["name"] for e in entries]
     key = _begin(project_dir, "Working out what to search for…")
     days = max(7, min(365, int(days or DEFAULT_DAYS)))
-    # (🗓 "Last week", for the weekly episodes: the sources' own channels are searched over that week too)
-    source_days = days if days <= WEEK_DAYS else max(30, min(1825, int(source_days or SOURCE_DAYS)))
     topic = re.sub(r"\s+", " ", str(topic or "")).strip()[:120]
 
     def say(msg):
@@ -731,83 +962,71 @@ def start_find(project_dir: Path, *, search: Callable, client, title: str, slide
     def run():
         try:
             plan = search_plan(plan_client, title, slides, topic) if (plan_client or topic) else \
-                {"phrases": [], "sources": [], "usage": {}}
+                {"phrases": [], "usage": {}}
             phrases = plan["phrases"]
-            refs, seen_ref, typed = [], set(), set()       # typed: channels given as a link or @handle in Sources
-            for n, x in enumerate(list(sources or []) + list(plan["sources"])):
-                r = channel_ref(x)
-                if r and r["value"].lower() not in seen_ref and channel_search:
-                    seen_ref.add(r["value"].lower())
-                    refs.append(r)
-                    if n < len(sources or []):
-                        typed.add(r["label"])
-            refs = refs[:8]
-            if not people and not refs and not phrases:
-                raise InterviewError("Name at least one person or source to search.")
-            groups = []                     # each search's videos and how many it gives, in order
+            groups = []                     # each search: the entry it is for, its videos, how many it gives
 
-            def add(found, limit, **extra):
-                groups.append(([{**v, **extra} for v in (found or []) if v.get("id")], limit))
-            # The topic first (people on it, then anyone on it), then the sources, then people's other interviews.
+            def add(entry, found, limit, **extra):
+                groups.append((entry, [{**v, "person": entry["name"], **extra} for v in (found or []) if v.get("id")], limit))
+            # Only the list is searched: each entry on the topic first, then each entry's other interviews.
             if phrases:
-                for person in people:
-                    say(f"Searching YouTube for {person} on {phrases[0]}…")
-                    add(search(person, f"{person} {phrases[0]}", days), PER_PERSON_TOPIC, person=person, why=phrases[0])
-                for ph in phrases[:TOPIC_SEARCHES]:
-                    say(f"Searching YouTube for {ph}…")
-                    add(search(ph, ph, days), PER_TOPIC, person="", why=ph)
-            for ref in refs:
-                say(f"Looking through {ref['label']}'s YouTube channel…")
-                try:
-                    found = channel_search(ref, phrases[0] if phrases else topic, source_days) or []
-                except Exception as e:  # noqa: BLE001 - one source missing does not stop the rest
-                    say(f"{ref['label']}: {str(e)[:120]}")
-                    found = []
-                add([{**v, "person": v.get("channel") or ref["label"]} for v in found], PER_SOURCE, source=ref["label"],
-                    **({"typed": True} if ref["kind"] in ("handle", "id") and ref["label"] in typed else {}))
-            for q in queries(people):
-                say(f"Searching YouTube for {q['person']}…")
-                add(search(q["person"], q["q"], days), PER_PERSON, person=q["person"])
-            # Whose clips are offered (see MIN_SUBSCRIBERS): every channel found is looked up once, before
-            # any transcript is read; each search then gives its first videos from channels that pass.
-            verdict, firsts, left_out = {}, {}, []
-            for g, _limit in groups:
+                for e in entries:
+                    say(f"Searching YouTube for {e['name']} on {phrases[0]}…")
+                    add(e, search(e["name"], f"{e['name']} {phrases[0]}", days), PER_PERSON_TOPIC, why=phrases[0])
+            for e in entries:
+                say(f"Searching YouTube for {e['name']}…")
+                add(e, search(e["name"], e["q"], days), PER_PERSON)
+            # Which videos count: every channel found is looked up once, before any transcript is read.
+            firsts = {}
+            for _e, g, _limit in groups:
                 for v in g:
                     firsts.setdefault(v["id"], v)
+            info = None
             if channels is not None and firsts:
-                say(f"Checking the channels of {len(firsts)} videos (a brand's own, or 1M+ subscribers)…")
+                say(f"Checking the channels of {len(firsts)} videos…")
                 try:
                     info = channels(list(firsts.values())) or {}
                 except Exception as e:  # noqa: BLE001 - without the check nothing is offered
-                    raise InterviewError("Could not look up the channels on YouTube, so no clips are offered (only "
-                                         "a brand's own channel or one with 1M+ subscribers is): " + str(e)[:160])
-                names = list(brands or []) + [r["label"] for r in refs]
-                for vid, v in firsts.items():
-                    verdict[vid] = channel_verdict(v, info, names)
-                    if verdict[vid]:
-                        left_out.append(_left_row(v, verdict[vid]))
-            videos, seen = [], set()
-            for g, limit in groups:
-                for v in [x for x in g if not verdict.get(x["id"])][:limit]:
+                    raise InterviewError("Could not look up the channels on YouTube, so no clips are offered (a show "
+                                         "counts only on its own channel, and a person's interviews only on a brand's "
+                                         "own channel or one with 1M+ subscribers): " + str(e)[:160])
+            small = {}                      # video id -> why its channel does not pass for a person (2026-12-07)
+            for vid, v in firsts.items():
+                why = channel_verdict(v, info, brands or []) if info is not None else ""
+                if not note_show(v, entries, info) and why:
+                    small[vid] = why
+            # A show's search gives only the show's own channel ("All-In Podcast" also returns other channels:
+            # those are not the show). A person's search gives the channels that pass. Each search gives its first.
+            videos, seen, passed = [], set(), set()
+            for e, g, limit in groups:
+                ok = [x for x in g if firsts[x["id"]].get("show") or (e["kind"] == "person" and x["id"] not in small)]
+                passed.update(x["id"] for x in ok)
+                for v in ok[:limit]:
                     if v["id"] not in seen:
                         seen.add(v["id"])
                         f = firsts[v["id"]]
-                        videos.append({**v, **{k: f[k] for k in ("channel_id", "channel", "subs", "own") if k in f}})
-            for v in videos:
-                if not v.get("person"):
-                    v["person"] = v.get("channel") or ""
+                        videos.append({**v, **{k: f[k] for k in ("channel_id", "channel", "subs", "own", "show") if k in f}})
+            left_out = []
+            for vid, v in firsts.items():
+                if vid in passed:
+                    continue
+                by = [e for e, g, _limit in groups if any(x["id"] == vid for x in g)]
+                if any(e["kind"] == "person" for e in by):
+                    left_out.append(_left_row(v, small[vid]))
+                else:
+                    left_out.append({**_left_row(v, f"not {by[0]['show']}'s own channel"), "rule": "show"})
             if not videos and left_out:
-                raise InterviewError(f"YouTube found {len(firsts)} videos, but none is from a brand's own channel or a "
-                                     f"channel with 1M+ subscribers (left out: {left_out_text(left_out)}). Add a "
-                                     "brand's channel in Sources, or search further back.")
+                raise InterviewError(f"YouTube found {_plural(len(firsts), 'video', 'videos')}, but none can be offered. "
+                                     + " ".join(not_offered_lines({"left_out": left_out}))
+                                     + " Search further back, or add a person or a show to your list.")
             if not videos:
-                raise InterviewError("YouTube found no recent videos for those people, sources or topics.")
+                raise InterviewError("YouTube found no recent videos for the people and shows on your list.")
             blocked = _read_transcripts(project_dir, videos, fetcher, say)
             _pick_and_save(project_dir, key, client, title, slides, videos, blocked,
-                           {"people": people, "sources": [r["label"] for r in refs], "topic": topic,
-                            "phrases": phrases, "days": days, "defaults_seen": list(DEFAULT_PEOPLE),
-                            **({"left_out": left_out[:80], "vetted": VETTED} if channels is not None else {})},
-                           plan.get("usage"))
+                           {"people": people, "topic": topic, "phrases": phrases, "days": days,
+                            "defaults_seen": list(DEFAULT_PEOPLE), "left_out": left_out[:80],
+                            **({"vetted": VETTED} if channels is not None else {})},
+                           plan.get("usage"), people=people)
         except Exception as e:  # noqa: BLE001 - shown in the tab
             _fail(key, e)
 
@@ -818,11 +1037,11 @@ def start_find(project_dir: Path, *, search: Callable, client, title: str, slide
 def start_more(project_dir: Path, *, client, title: str, slides: list, fetcher: Optional[Callable] = None,
                channels: Optional[Callable] = None, brands: Optional[list] = None) -> dict:
     """📥 Read the rest: the last search's videos whose transcripts YouTube refused
-    are read now (saved ones are free), and Claude picks again from all of them.
-    A search saved before the channel rule (MIN_SUBSCRIBERS) is checked first."""
+    are read now (saved ones are free), and Claude picks again from all of them,
+    under the list's rule. A search saved under an older rule is checked first
+    (recheck): the videos that do not count for the list are not read."""
     last = load_result(project_dir)
-    videos = [dict(v) for v in last.get("videos") or []]
-    if not videos:
+    if not last.get("videos"):
         raise InterviewError("Search first.")
     key = _begin(project_dir, "Reading the rest of the transcripts…")
 
@@ -831,29 +1050,31 @@ def start_more(project_dir: Path, *, client, title: str, slides: list, fetcher: 
             _JOBS[key]["message"] = msg
 
     def run():
-        nonlocal videos
         try:
-            info = {k: last.get(k) for k in ("people", "sources", "topic", "phrases", "days", "defaults_seen",
-                                             "left_out", "vetted") if k in last}
-            if channels is not None and last.get("vetted") != VETTED:
-                say(f"Checking the channels of {len(videos)} videos (a brand's own, or 1M+ subscribers)…")
-                try:
-                    found = channels(videos) or {}
-                except Exception as e:  # noqa: BLE001 - without the check nothing is offered
-                    raise InterviewError("Could not look up the channels on YouTube, so no clips are offered (only "
-                                         "a brand's own channel or one with 1M+ subscribers is): " + str(e)[:160])
-                names = list(brands or []) + list(last.get("sources") or [])
-                kept, out = [], []
-                for v in videos:
-                    why = channel_verdict(v, found, names)
-                    (out.append(_left_row(v, why)) if why else kept.append(v))
-                videos = kept
-                info.update(left_out=(list(last.get("left_out") or []) + out)[:80], vetted=VETTED)
-                if not videos:
-                    raise InterviewError("None of the last search's videos is from a brand's own channel or a channel "
-                                         f"with 1M+ subscribers (left out: {left_out_text(out)}). Search again.")
+            res = {**last, "videos": [dict(v) for v in last.get("videos") or []]}
+            checked = last.get("vetted") is not None            # the channel rule (2026-12-07) was applied
+            if last.get("vetted") != VETTED:
+                found = None
+                if channels is not None and not checked:
+                    say(f"Checking the channels of {len(res['videos'])} videos…")
+                    try:
+                        found = channels(res["videos"]) or {}
+                    except Exception as e:  # noqa: BLE001 - without the check nothing is offered
+                        raise InterviewError("Could not look up the channels on YouTube, so no clips are offered (a "
+                                             "show counts only on its own channel, and a person's interviews only on a "
+                                             "brand's own channel or one with 1M+ subscribers): " + str(e)[:160])
+                    checked = True
+                res = recheck(res, found, brands)
+                if not res["videos"]:
+                    raise InterviewError("None of the last search's videos can be offered under your list. "
+                                         + " ".join(not_offered_lines({"left_out": res.get("left_out")}))
+                                         + " Search again.")
+            videos = res["videos"]
+            info = {k: res.get(k) for k in ("people", "topic", "phrases", "days", "defaults_seen", "left_out") if k in res}
+            if checked:
+                info["vetted"] = VETTED
             blocked = _read_transcripts(project_dir, videos, fetcher, say)
-            _pick_and_save(project_dir, key, client, title, slides, videos, blocked, info)
+            _pick_and_save(project_dir, key, client, title, slides, videos, blocked, info, people=people_for(last))
         except Exception as e:  # noqa: BLE001
             _fail(key, e)
 

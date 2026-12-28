@@ -15937,13 +15937,14 @@ Thank you for watching!`;
             const splitAll = many ? ' <button class="xv-btn small" onclick="xvToonSplit(true)"' + (ta.running ? ' disabled' : '') + ' title="Every cartoon scene with more than one shot becomes one scene a shot. Nothing is drawn or animated again and it costs nothing: every shot keeps its drawing and its clip. ↶ Undo puts the scenes back.">✂️ One scene a shot (' + many + ' scene' + (many === 1 ? '' : 's') + ')</button>' : '';
             if (!rows.length) { box.innerHTML = splitAll; return; }
             box.innerHTML = '<span style="color:#9ca3af;">Shots of ' + _xvEsc(_xvNum(sel.id || '')) + ' (one at a time):</span> ' + rows.map(r => {
-                const what = r.spoken ? 'the mouth moves on the words' : r.off ? 'shows its drawing: the check did not like its clip' + (r.note ? ' (' + r.note + ')' : '')
-                    : r.moving ? 'plays its clip' + (r.note ? ' (the check: ' + r.note + ')' : '') : r.drawn ? 'no clip yet' : 'not drawn yet';
-                return '<span style="display:inline-flex; align-items:center; gap:3px; margin:2px 8px 2px 0; padding:2px 6px; border:1px solid ' + (r.off ? '#b45309' : '#374151') + '; border-radius:6px; max-width:100%; flex-wrap:wrap;">'
+                const held = r.off && r.moving && !r.spoken, said = r.note ? ' (the check: ' + r.note + ')' : '';
+                const what = r.spoken ? 'the mouth moves on the words' : !r.drawn ? 'not drawn yet' : !r.moving ? 'no clip yet'
+                    : r.still ? 'the scene is set to stills' : r.off ? 'shows its drawing' + said : 'plays its clip' + said;
+                return '<span style="display:inline-flex; align-items:center; gap:3px; margin:2px 8px 2px 0; padding:2px 6px; border:1px solid ' + (held ? '#b45309' : '#374151') + '; border-radius:6px; max-width:100%; flex-wrap:wrap;">'
                     + '<button class="xv-btn small" onclick="xvScrubTo(' + (+r.t0 + 0.05).toFixed(2) + ')" title="Go to this shot in the preview.">▶ Shot ' + r.n + ' · ' + _xvFmt(r.t0) + '–' + _xvFmt(r.t1) + '</button>'
-                    + '<span style="color:' + (r.off ? '#fbbf24' : '#9ca3af') + '; font-size:11px;">' + _xvEsc(what) + '</span>'
-                    + (r.off ? '<button class="xv-btn small primary" data-key="' + _xvEsc(r.key) + '" onclick="xvToonClipOn(this.dataset.key, true, ' + r.n + ')" title="Play the clip that was made for this shot. No cost: the clip is there already.">▶ Play its clip</button>'
-                        : r.moving && !r.spoken ? '<button class="xv-btn small" data-key="' + _xvEsc(r.key) + '" onclick="xvToonClipOn(this.dataset.key, false, ' + r.n + ')" title="Show this shot’s drawing and not its clip. The clip is kept. No cost.">🖼 Drawing</button>' : '')
+                    + '<span style="color:' + (held ? '#fbbf24' : '#9ca3af') + '; font-size:11px;">' + _xvEsc(what) + '</span>'
+                    + (held && !r.still ? '<button class="xv-btn small primary" data-key="' + _xvEsc(r.key) + '" onclick="xvToonClipOn(this.dataset.key, true, ' + r.n + ')" title="Play the clip that was made for this shot. No cost: the clip is there already.">▶ Play its clip</button>'
+                        : r.plays && !r.spoken ? '<button class="xv-btn small" data-key="' + _xvEsc(r.key) + '" onclick="xvToonClipOn(this.dataset.key, false, ' + r.n + ')" title="Show this shot’s drawing and not its clip. The clip is kept. No cost.">🖼 Drawing</button>' : '')
                     + (r.drawn && !r.spoken ? '<button class="xv-btn small" data-key="' + _xvEsc(r.key) + '" onclick="xvToonAnimateShot(this.dataset.key, ' + r.n + ')"' + (ta.running ? ' disabled' : '')
                         + ' title="A new Grok clip for this shot only (about $0.07 a second of clip; an estimate). The new clip plays, whatever the check says about it. The other shots of the scene keep their clips.">🎞️ ' + (r.moving || r.off ? 'again' : 'animate') + '</button>' : '')
                     + '</span>';
@@ -18044,8 +18045,11 @@ Thank you for watching!`;
             el.innerHTML = html;
         }
 
-        // ---- 🎙️ Interview clips: recent interviews by the people the script is about ----
-        const _xvIv = { st: null, poll: null, days: 0 };     // people / sources / topic: unset until you type (then kept, even empty)
+        // ---- 🎙️ Interview clips: moments where someone on your list is speaking ----
+        // Who is offered (user, 2026-12-27: "I only when specific people who are speaking in those clips from
+        // the list I provided" and "I dont' want clips of other people speaking!"): anyone on a listed show's
+        // own channel, and a listed person wherever that person speaks. The server checks it; the page says it.
+        const _xvIv = { st: null, poll: null, days: 0 };     // people / topic: unset until you type (then kept, even empty)
         async function _xvIvCall(body) {
             const r = await _xvPost(_xvApi('/interviews'), body);
             if (r && r.success) _xvIv.st = r.interviews;
@@ -18074,12 +18078,11 @@ Thank you for watching!`;
         async function xvIvFind() {
             const people = (document.getElementById('xvIvPeople') || {}).value || '';
             const days = (document.getElementById('xvIvDays') || {}).value || '90';
-            const sources = (document.getElementById('xvIvSources') || {}).value || '';
             const topic = (document.getElementById('xvIvTopic') || {}).value || '';
-            _xvIv.people = people; _xvIv.days = days; _xvIv.sources = sources; _xvIv.topic = topic;
+            _xvIv.people = people; _xvIv.days = days; _xvIv.topic = topic;
             _xvIv.busy = {};          // (a new search is a new list of moments)
             _xvIv.pick = {};
-            const r = await _xvIvCall({ action: 'find', people: people, days: days, sources: sources, topic: topic });
+            const r = await _xvIvCall({ action: 'find', people: people, days: days, topic: topic });
             if (!r.success) { const m = document.getElementById('xvIvMsg'); if (m) { m.style.color = '#f87171'; m.textContent = r.error || 'Could not start.'; } return; }
             _xvIvRender(); _xvIvPoll();
         }
@@ -18214,58 +18217,39 @@ Thank you for watching!`;
             const d = _xvIv.st || {}, j = d.job || {}, res = d.result || {}, running = j.state === 'running';
             const people = _xvIv.people !== undefined ? _xvIv.people : (d.people_suggested || res.people || d.defaults || []).join(', ');
             const days = String(_xvIv.days || res.days || d.days || 90);
-            // Sources (user 2026-11-30): the script's own sources' YouTube channels, on its topic.
-            const sources = _xvIv.sources !== undefined ? _xvIv.sources : (res.sources || d.sources || []).join(', ');
             const topic = _xvIv.topic !== undefined ? _xvIv.topic : (res.topic || d.topic || '');
-            let h = '<div class="xv-item"><span class="xv-label">🎙️ Interview and source clips for this script</span>'
-                + '<div style="color:#94a3b8; font-size:0.95em; margin:3px 0 8px; line-height:1.45;">Claude reads the script for its main topics and the sources it cites. Then it finds these people’s recent interviews (on the topic too), videos of anyone talking about the topic, and the sources’ own YouTube channels, reads their transcripts, and lists the moments that fit your slides: the exact words, who says them, and where. Clips come only from a brand’s own channel (a company the script names, like Forrester) or from a channel with 1M+ subscribers. One click downloads just that moment and puts it on the slide (under your narration) or right after it as a video slide (your narration pauses and they speak). Each moment’s menu starts on the slide Claude suggests; pick any other slide there, or the very beginning. Then 🔊 sets its volume and ⏪ ⏩ gets more of it to trim. Claude costs about 20–50¢ a search.</div>'
-                + '<div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;"><span style="color:#94a3b8;">🧑 People</span>'
-                + '<input id="xvIvPeople" class="xv-input" style="flex:1; min-width:240px;" value="' + _xvEsc(people) + '" placeholder="Elon Musk, Dwarkesh Patel, Dario Amodei, Sam Altman, Lex Fridman"' + (running ? ' disabled' : '') + '>'
+            let h = '<div class="xv-item"><span class="xv-label">🎙️ Interview clips: only the people on your list</span>'
+                + '<div data-ivrule="1" style="color:#cbd5e1; font-size:0.95em; margin:3px 0 4px; line-height:1.45;">A clip is offered only when someone on your list is speaking; nobody else is. For a show on the list (Dwarkesh Patel, Lex Fridman, All-In Podcast, or any name with “podcast” or “show”), that is anyone on the show’s own channel, the host or a guest. For a person on the list (Elon Musk, Dario Amodei, Sam Altman), that is only that person.</div>'
+                + '<div style="color:#94a3b8; font-size:0.92em; margin:0 0 8px; line-height:1.45;">A person’s interviews are read only from big channels (1M+ subscribers) or a company’s own channel. One click downloads just that moment and puts it on a slide (under your narration) or right after it as a video slide (your narration pauses and they speak). Each moment’s menu starts on the slide Claude suggests; pick any other slide there, or the very beginning. Then 🔊 sets its volume and ⏪ ⏩ gets more of it to trim. Claude costs about 20–50¢ a search.</div>'
+                + '<div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;"><span style="color:#94a3b8;">🧑 Your list</span>'
+                + '<input id="xvIvPeople" class="xv-input" style="flex:1; min-width:240px;" value="' + _xvEsc(people) + '" title="People and shows, with a comma between them. Only they are searched, and only they are offered." placeholder="Elon Musk, Dwarkesh Patel, Dario Amodei, Sam Altman, Lex Fridman, All-In Podcast"' + (running ? ' disabled' : '') + '>'
                 + '<select id="xvIvDays" class="xv-input" style="width:auto;"' + (running ? ' disabled' : '') + '>'
                 + [[7, 'Last week'], [30, 'Last month'], [90, 'Last 3 months'], [180, 'Last 6 months'], [365, 'Last year']].map(o => '<option value="' + o[0] + '"' + (String(o[0]) === days ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select>'
-                + '</div><div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin-top:6px;">'
-                + '<span style="color:#94a3b8;">📺 Sources</span><input id="xvIvSources" class="xv-input" style="flex:1; min-width:240px;" value="' + _xvEsc(sources)
-                + '" title="YouTube channels of the sources the script cites: a channel link (https://www.youtube.com/@ArtificialAnalysisAI), an @handle, or a name. Their own videos on the topic are searched (the last year)." placeholder="https://www.youtube.com/@ArtificialAnalysisAI, Epoch AI"' + (running ? ' disabled' : '') + '></div>'
+                + '</div>'
                 + '<div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin-top:6px;">'
-                + '<span style="color:#94a3b8;">🏷️ Topic</span><input id="xvIvTopic" class="xv-input" style="flex:1; min-width:240px;" value="' + _xvEsc(topic) + '" title="Optional. Claude reads the script for short search phrases (and the sources it cites); a topic typed here is searched first." placeholder="Optional: Claude picks search phrases from the script (e.g. AI benchmarks)"' + (running ? ' disabled' : '') + '>'
+                + '<span style="color:#94a3b8;">🏷️ Topic</span><input id="xvIvTopic" class="xv-input" style="flex:1; min-width:240px;" value="' + _xvEsc(topic) + '" title="Optional. Each person and show on your list is also searched on the script’s topic. Claude reads the topic from the script; a topic typed here is used first." placeholder="Optional: the script’s topic (e.g. AI benchmarks). Claude reads it from the script."' + (running ? ' disabled' : '') + '>'
                 + '<button class="xv-btn primary" onclick="xvIvFind()"' + (running ? ' disabled' : '') + '>🔎 Find interview clips</button></div>'
                 + '<div id="xvIvMsg" style="margin-top:6px; color:' + (j.state === 'error' ? '#f87171' : '#94a3b8') + ';">'
                 + (running ? '⏳ ' + _xvEsc(j.message || 'Working…') + (j.sign_in_url ? ' <a href="' + _xvEsc(j.sign_in_url) + '" target="_blank" rel="noopener" style="color:#60a5fa; font-weight:600;">Open the YouTube sign-in</a>' : '') : (j.state === 'error' ? '❌ ' + _xvEsc(j.error) : (j.state === 'done' ? '✅ ' + _xvEsc(j.message || '') : ''))) + '</div>';
-            // What was searched (user 2026-12-01): the script's phrases and sources, and a retry for refused transcripts.
-            const used = [];
-            if ((res.phrases || []).length) used.push('🏷️ ' + res.phrases.map(_xvEsc).join(' · '));
-            if ((res.sources || []).length) used.push('📺 ' + res.sources.map(_xvEsc).join(' · '));
-            if (used.length) h += '<div style="margin-top:4px; color:#64748b; font-size:0.92em;">Searched: ' + used.join(' &nbsp; ') + '</div>';
+            // What was searched (user 2026-12-01): each person and show on the script's topic, and a retry for refused transcripts.
+            if ((res.phrases || []).length) h += '<div style="margin-top:4px; color:#64748b; font-size:0.92em;">Each one was also searched on: 🏷️ ' + _xvEsc(res.phrases[0]) + '</div>';
             const missing = (res.videos || []).filter(v => v.transcript === false).length;
             if (missing && !running) h += '<div style="margin-top:6px;"><button class="xv-btn small" onclick="xvIvMore()" title="Ask YouTube again for the transcripts it refused (saved ones are free), then Claude picks again from all of them">📥 Read the rest (' + missing + ' without a transcript)</button></div>';
             if (d.vet_error) h += '<div style="margin-top:6px; color:#fbbf24;">⚠️ ' + _xvEsc(d.vet_error) + '</div>';
-            // Whose clips are offered (user, 2026-12-07: "don't recommend video clips ... from a podcast or youtube
-            // channel that is either not directly tied to the brands mentioned e.g. forrester or any regular youtuber
-            // with less than 1M subscribers"): the others are named here. An earlier list keeps its moments in the
-            // file, marked left_out, so each moment keeps its number (k) for the buttons.
+            // What is not offered, and why, in plain sentences from the server (user, 2026-12-27: "I dont' want
+            // clips of other people speaking!"; 2026-12-07: small channels). An earlier list keeps its moments in
+            // the file, marked left_out, so each moment keeps its number (k) for the buttons.
             const moments = res.moments || [];
-            const shown = moments.filter(m => !m.left_out).length, hidden = moments.length - shown;
-            const gone = res.left_out || [];
-            if (gone.length) {
-                const seenCh = new Set(), names = [];
-                gone.forEach(r => {
-                    const ch = String(r.channel || '').trim() || 'an unknown channel';
-                    if (seenCh.has(ch.toLowerCase())) return;
-                    seenCh.add(ch.toLowerCase());
-                    names.push(_xvEsc(ch) + (typeof r.subs === 'number' ? ' · ' + _xvIvSubs(r.subs) : ''));
-                });
-                h += '<div data-ivgone="1" style="margin-top:6px; color:#64748b; font-size:0.92em;" title="Only clips from a brand’s own channel (a company the script names) or from a channel with 1M+ subscribers are offered.">🚫 Not offered'
-                    + (hidden ? ' (' + hidden + ' moment' + (hidden > 1 ? 's' : '') + ')' : '') + ': ' + gone.length + ' video' + (gone.length > 1 ? 's' : '')
-                    + ' from channels that are neither a brand’s own nor 1M+ subscribers: ' + names.slice(0, 8).join(', ')
-                    + (names.length > 8 ? ' and ' + (names.length - 8) + ' more' : '') + '</div>';
-            }
+            const shown = moments.filter(m => !m.left_out).length;
+            const gone = d.not_offered || [];
+            if (gone.length) h += '<div data-ivgone="1" style="margin-top:6px; color:#94a3b8; font-size:0.92em; line-height:1.5;">' + gone.map(t => '<div>🚫 ' + _xvEsc(t) + '</div>').join('') + '</div>';
             if (shown) {
                 h += '<div style="margin-top:8px; font-weight:600; color:#cbd5e1;">Moments that fit your slides · ' + shown
                     + (res.cost ? ' <span style="color:#64748b; font-weight:400;">(Claude $' + Number(res.cost).toFixed(2) + ')</span>' : '') + '</div>'
                     + moments.map((m, k) => m.left_out ? '' : '<div data-ivmoment="' + k + '" style="display:flex; gap:8px; padding:6px 0; border-top:1px solid #1e293b;">'
                         + '<img src="https://i.ytimg.com/vi/' + _xvEsc(m.video) + '/mqdefault.jpg" alt="" style="width:120px; height:68px; object-fit:cover; border-radius:4px; flex:none;">'
                         + '<div style="flex:1; min-width:0;"><div style="color:#e2e8f0;">“' + _xvEsc(m.quote) + '”</div>'
-                        + '<div style="color:#94a3b8; margin-top:2px;">' + _xvEsc(m.speaker || '') + ' · ' + _xvEsc(m.title || '') + ' · ' + _xvEsc(m.channel || '') + _xvIvWho(m) + ' · ' + _xvEsc((m.published || '').slice(0, 10))
+                        + '<div style="color:#94a3b8; margin-top:2px;"><span data-ivwho="1" style="color:#e2e8f0; font-weight:600;">' + _xvEsc(m.speaker || '') + '</span> · ' + _xvEsc(m.title || '') + ' · ' + _xvEsc(m.channel || '') + _xvIvWho(m) + ' · ' + _xvEsc((m.published || '').slice(0, 10))
                         + ' · <a href="' + _xvEsc(m.url) + '" target="_blank" rel="noopener" style="color:#60a5fa;">▶ ' + _xvFmt(m.start) + '–' + _xvFmt(m.end) + '</a></div>'
                         + '<div style="color:#64748b; margin-top:2px;">Fits <a href="#" onclick="xvTab(\'slides\'); xvGoSlide(\'' + _xvEsc(m.slide) + '\'); return false;" style="color:#60a5fa;">' + _xvEsc(m.slide) + '</a>: ' + _xvEsc(m.why || '') + '</div>'
                         + '<div style="display:flex; gap:6px; margin-top:4px; flex-wrap:wrap; align-items:center;">' + _xvIvSelect(k, m)

@@ -7,8 +7,7 @@ or a source in Sources) or has 1M+ subscribers. The Forrester video's list that 
 8 came from channels like Devin Mathis (42 subscribers) and AIM Network (386K).
 
 1. The rule: a brand's own channel by its name or @handle (not a channel ABOUT the brand), 1M+.
-2. A search looks every channel up once, before any transcript is read; each search then gives its
-   first videos that pass (a person's top results from small channels no longer crowd out the big).
+2. (Who may speak in a clip, and what is searched: test_interview_clips.py, since 2026-12-27.)
 3. An earlier list is checked once when the tab opens: its other moments stay in the file, not shown.
 4. 📥 Read the rest skips them too. The page names what was left out, and why each clip is there.
 
@@ -110,7 +109,7 @@ class FakeClaude:
         else:
             self.seen = kw["messages"][0]["content"]
             ids = [line.split('"')[1] for line in self.seen.splitlines() if line.startswith("<video id=")]
-            text = json.dumps({"moments": [{"video": i, "start": 0.0, "end": 9.0, "slide": "s01", "speaker": "",
+            text = json.dumps({"moments": [{"video": i, "start": 0.0, "end": 9.0, "slide": "s01", "speaker": "Elon Musk",
                                             "quote": "outages caused by AI written code", "why": "fits"} for i in ids]})
         return SimpleNamespace(content=[SimpleNamespace(type="text", text=text)], stop_reason="end_turn",
                                usage=SimpleNamespace(input_tokens=1000, output_tokens=100))
@@ -144,91 +143,19 @@ def lookups(calls: list):
     return channels, by_vid
 
 
-def check_find() -> None:
-    work = _TMP / "find"
-    work.mkdir()
-    # A person's search: its first five videos are from small channels, the last three from big ones.
-    person = [vid("small01", "UCdevinmat"), vid("small02", "UCaimnetwk"), vid("small03", "UCa16zzzzz"),
-              vid("small04", "UChiddennn"), vid("small05", "UCdevinmat"),
-              vid("big0001", "UCdwarkesh"), vid("big0002", "UCcnbcxxxx"), vid("big0003", "UCbytebyte")]
-    topic = [vid("small06", "UCaimnetwk"), vid("forr001", "UCforrestr"), vid("big0002", "UCcnbcxxxx")]
-
-    def search(who, q, days):
-        return person if who == "Elon Musk" and q == "Elon Musk interview" else topic if q == "AI code outages" else []
-
-    def channel_search(ref, phrase, days):
-        if ref["value"] == "Forrester":
-            return [vid("forr002", "UCforrestr"), vid("forr003", "UCforrestr")]
-        if ref["value"] == "@smallbutmine":
-            return [vid("mine001", "UCmine0000")]
-        return []
-    calls, asked = [], []
-    channels, _ = lookups(calls)
-    claude = FakeClaude()
-    xi.start_find(work, search=search, client=claude, title="Forrester: An AI-Written Bug", slides=[
-                  {"id": "s01", "spoken": "an AI written bug will cause an outage"}], people=["Elon Musk"],
-                  fetcher=fetcher_for(asked), sources=["@smallbutmine"], channel_search=channel_search,
-                  plan_client=claude, channels=channels, brands=BRANDS)
-    st = wait(work)
-    assert st["state"] == "done", st
-    res = xi.load_result(work)
-    ids = [v["id"] for v in res["videos"]]
-    assert ids == ["forr001", "big0002", "mine001", "forr002", "forr003", "big0001", "big0003"], ids
-    assert sorted(asked) == sorted(ids), ("only offered videos have their transcripts read", asked)
-    assert len(calls) == 1 and len(calls[0]) == len(set(calls[0])) == 13, calls
-    gone = {r["id"]: r["why"] for r in res["left_out"]}
-    assert gone == {"small01": "42 subscribers", "small02": "386K subscribers", "small03": "320K subscribers",
-                    "small04": "subscribers hidden", "small05": "42 subscribers", "small06": "386K subscribers"}, gone
-    assert res["vetted"] == xi.VETTED
-    by = {v["id"]: v for v in res["videos"]}
-    assert by["forr001"]["own"] == "Forrester" and by["forr001"]["subs"] == 8_120 and by["mine001"]["typed"]
-    assert by["big0001"]["subs"] == 1_490_000 and not by["big0001"].get("own")
-    moms = {m["video"]: m for m in res["moments"]}
-    assert set(moms) == set(ids) and moms["forr002"]["own"] == "Forrester" and moms["big0002"]["subs"] == 5_000_000
-    assert "small01" not in claude.seen and "Devin Mathis" not in claude.seen
-    assert "Not offered: 6 videos from channels that are neither a brand's own nor 1M+ subscribers." in st["message"]
-    print("ok    a search: 13 videos' channels looked up at once; the person's search gives its first 3 that pass "
-          "(Dwarkesh, CNBC, ByteByteGo), not the 5 small ones above them; Forrester's own and a typed channel kept; "
-          "6 left out and named; only kept videos are read")
-
-    # Every channel small: an error that says so, and which channels they were.
-    work2 = _TMP / "find-small"
-    work2.mkdir()
-    xi.start_find(work2, search=lambda who, q, days: person[:5], client=FakeClaude(sources=[]),
-                  title="t", slides=[{"id": "s01", "spoken": "x"}], people=["Elon Musk"], fetcher=fetcher_for([]),
-                  sources=[], channel_search=channel_search, plan_client=None, channels=lookups([])[0], brands=BRANDS)
-    st = wait(work2)
-    assert st["state"] == "error" and "none is from a brand's own channel or a channel with 1M+ subscribers" in st["error"]
-    assert "Devin Mathis (42), AIM Network (386K), a16z (320K), Quiet Show" in st["error"], st["error"]
-
-    # The lookup fails: nothing is offered, and the tab says why.
-    work3 = _TMP / "find-down"
-    work3.mkdir()
-
-    def down(videos):
-        raise RuntimeError("quotaExceeded")
-    xi.start_find(work3, search=search, client=FakeClaude(), title="t", slides=[{"id": "s01", "spoken": "x"}],
-                  people=["Elon Musk"], fetcher=fetcher_for([]), sources=[], channel_search=channel_search,
-                  plan_client=None, channels=down, brands=BRANDS)
-    st = wait(work3)
-    assert st["state"] == "error" and "Could not look up the channels on YouTube" in st["error"] \
-        and "quotaExceeded" in st["error"], st
-    print("ok    all small: an error naming them; the lookup down: nothing offered, the reason shown")
-
-
 def old_list(work: Path) -> None:
     """The Forrester list as it was saved on 2026-12-07 (no channel ids, not checked)."""
     vids = [("dw1", "UCdwarkesh"), ("dw2", "UCdwarkesh"), ("bb1", "UCbytebyte"), ("fo1", "UCforrestr"),
             ("dm1", "UCdevinmat"), ("ai1", "UCaimnetwk"), ("az1", "UCa16zzzzz"), ("cw1", "UCcompweek")]
     videos = [{"id": i, "title": "T " + i, "channel": CHANNELS[c]["title"], "published": "2026-11-20", "seconds": 600,
-               "person": "", "transcript": i != "cw1"} for i, c in vids]
-    moments = [{"video": i, "start": 1.0, "end": 9.0, "slide": "s01", "speaker": "", "quote": "q " + i, "why": "",
+               "person": "Elon Musk", "transcript": i != "cw1"} for i, c in vids]
+    moments = [{"video": i, "start": 1.0, "end": 9.0, "slide": "s01", "speaker": "Elon Musk", "quote": "q " + i, "why": "",
                 "title": "T " + i, "channel": CHANNELS[c]["title"], "published": "2026-11-20", "url": "u"}
                for i, c in vids if i not in ("dw2", "cw1")] + [{"video": "dm1", "start": 20.0, "end": 29.0,
                                                                 "slide": "s01", "quote": "q dm1 b", "channel": "Devin Mathis"}]
     p = xi.result_path(work)
     p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(json.dumps({"people": [], "sources": ["Forrester"], "phrases": ["x"], "videos": videos,
+    p.write_text(json.dumps({"people": ["Elon Musk", "Dwarkesh Patel"], "phrases": ["x"], "videos": videos,
                              "moments": moments, "cost": 0.5}), encoding="utf-8")
     return {i: c for i, c in vids}
 
@@ -269,7 +196,6 @@ def check_old_list() -> None:
     assert sorted(v["id"] for v in res["videos"]) == ["bb1", "cw1", "dw1", "dw2", "fo1"], res["videos"]
     assert not {"dm1", "ai1", "az1"} & set(asked) and res["vetted"] == xi.VETTED
     assert {m["video"] for m in res["moments"]} == {"bb1", "cw1", "dw1", "dw2", "fo1"}
-    assert "Not offered: 3 videos" in st["message"], st["message"]
     print("ok    📥 Read the rest on an earlier list: small channels' videos are not read; Computer Weekly (154) "
           "stays as a brand's own")
 
@@ -319,7 +245,8 @@ def check_route_and_helpers() -> None:
     web_gui._xv_channels_for = down
     iv = c.post(f"/api/explainer/{pid2}/interviews", json={"title": title + " 2", "action": "state"}).get_json()["interviews"]
     assert "Could not check the channels" in iv["vet_error"] and "quotaExceeded" in iv["vet_error"]
-    assert not any(m.get("left_out") for m in iv["result"]["moments"]) and not iv["result"].get("vetted")
+    # (who speaks is still checked, with no lookup: the one moment that names no speaker is not offered)
+    assert [bool(m.get("left_out")) for m in iv["result"]["moments"]] == [False] * 6 + [True] and not iv["result"].get("vetted")
     print("ok    the tab: an earlier list checked when it opens (once); a find gets the lookup and the script's "
           "brands (its logos); the lookup down: the list as it was, with the reason")
 
@@ -346,10 +273,8 @@ def check_route_and_helpers() -> None:
     try:
         videos = [{"id": f"vid{n:05d}{n % 60:02d}"} for n in range(120)] + [{"id": "known", "channel_id": "UC99"}]
         info = web_gui._xv_channels_for(videos)
-        found = web_gui._xv_youtube_channel_videos({"kind": "id", "value": "UCforrestr", "label": "x"}, "", 365)
     finally:
         web_gui._yt_data = keep
-    assert [(v["id"], v["channel_id"]) for v in found] == [("fv1", "UCforrestr")], found
     assert [s for s in seen if s[0] == "videos"] == [("videos", 50), ("videos", 50), ("videos", 20)], seen
     assert [s for s in seen if s[0] == "channels"] == [("channels", 50), ("channels", 11)], seen
     assert videos[0]["channel_id"] == "UC00" and videos[-1]["channel_id"] == "UC99"
@@ -357,57 +282,6 @@ def check_route_and_helpers() -> None:
     assert info["UC07"]["hidden"] and info["UC07"]["subs"] is None
     print("ok    the lookup: channel ids from the videos' ids (50 a call), channels 50 a call, hidden counts kept "
           "as hidden")
-
-
-def check_page() -> None:
-    if not xv.find_chrome():
-        print("skip  page: no Chrome")
-        return
-    import web_gui
-    from werkzeug.serving import make_server
-    srv = make_server("127.0.0.1", 0, web_gui.app, threaded=True)
-    threading.Thread(target=srv.serve_forever, daemon=True).start()
-    st = {"job": {"state": "done", "message": "ok"}, "defaults": [], "days": 90, "vet_error": "", "result": {
-        "videos": [{"id": "dw1", "title": "RSI debate", "channel": "Dwarkesh Patel", "subs": 1_490_000},
-                   {"id": "fo1", "title": "2027 Predictions", "channel": "Forrester", "subs": 8_120, "own": "Forrester"}],
-        "left_out": [{"id": "dm1", "channel": "Devin Mathis", "subs": 42, "why": "42 subscribers"},
-                     {"id": "dm2", "channel": "Devin Mathis", "subs": 42, "why": "42 subscribers"},
-                     {"id": "ai1", "channel": "AIM Network", "subs": 386_000, "why": "386K subscribers"}],
-        "moments": [
-            {"video": "dw1", "start": 1, "end": 9, "slide": "s01", "quote": "Dwarkesh words", "channel": "Dwarkesh Patel",
-             "subs": 1_490_000, "url": "u"},
-            {"video": "dm1", "start": 1, "end": 9, "slide": "s01", "quote": "Devin words", "channel": "Devin Mathis",
-             "subs": 42, "url": "u", "left_out": "Devin Mathis: 42 subscribers"},
-            {"video": "fo1", "start": 1, "end": 9, "slide": "s01", "quote": "Forrester words", "channel": "Forrester",
-             "subs": 8_120, "own": "Forrester", "url": "u"}]}}
-
-    async def go():
-        exe, hn = xv.find_chrome()
-        async with xv._Chrome(exe, hn) as ch:
-            await ch.call("Page.enable", {}, page=True)
-            await ch.call("Page.navigate", {"url": f"http://127.0.0.1:{srv.server_port}/"}, page=True)
-            for _ in range(200):
-                if await ch.evaluate("document.readyState === 'complete' && typeof _xvIvRender === 'function'"):
-                    break
-                await asyncio.sleep(0.1)
-            return await ch.evaluate("(() => { _xvIv.st = " + json.dumps(st) + "; _xvIvRender(); "
-                                     "const box = document.getElementById('xvIvBox'); return {html: box.innerHTML, "
-                                     "text: box.textContent, ks: [...box.querySelectorAll('[data-ivmoment]')]"
-                                     ".map(e => e.dataset.ivmoment)}; })()")
-    try:
-        got = asyncio.run(go())
-    finally:
-        srv.shutdown()
-    text = got["text"]
-    assert got["ks"] == ["0", "2"], got["ks"]
-    assert "Devin words" not in text and "Dwarkesh words" in text and "Forrester words" in text
-    assert "Moments that fit your slides · 2" in text, text[:400]
-    assert "Dwarkesh Patel (1.49M subscribers)" in text and "Forrester (Forrester’s own channel)" in text, text
-    assert ("🚫 Not offered (1 moment): 3 videos from channels that are neither a brand’s own nor 1M+ subscribers: "
-            "Devin Mathis · 42, AIM Network · 386K") in text, text
-    assert "Clips come only from a brand’s own channel" in text
-    print("ok    page: the left-out moment hidden (the others keep their numbers 0 and 2), why each clip is offered "
-          "(1.49M subscribers; Forrester's own channel), the left-out channels named")
 
 
 def check_sync() -> None:
@@ -433,9 +307,7 @@ def test_all_in_podcast_is_searched_and_offered():
 if __name__ == "__main__":
     check_rule()
     test_all_in_podcast_is_searched_and_offered()
-    check_find()
     check_old_list()
     check_route_and_helpers()
-    check_page()
     check_sync()
     print("PASS  clips only from a brand's own channel or a channel with 1M+ subscribers")

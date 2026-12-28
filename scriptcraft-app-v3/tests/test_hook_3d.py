@@ -30,10 +30,10 @@ assert "async function xvHook3d()" in tpl and 'onclick="xvHook3d()"' in tpl and 
 assert "function _xvGoTo(m, shown)" in tpl and "_xv.goFrom = { t: _xv.t, t0: first };" in tpl
 assert "if (_xv.goFrom && Math.abs(_xv.t - _xv.goFrom.t) < 0.02) xvScrubTo(_xv.goFrom.t0);" in tpl
 assert "_xv.heldNarr = true; a.pause();" in tpl, "the narration clock waits for a clip too"
-assert 'request.endpoint == "explainer_file" and request.args.get("v")' in gui and '"private, max-age=604800, immutable"' in gui
+assert 'request.args.get("v") == str(int(path.stat().st_mtime))' in gui and '"private, max-age=604800, immutable"' in gui, "kept only under the file's own time"
 # a replayed cartoon clip: the clock waits while it goes to its place, and it is sent there once
 run = (ROOT / "static" / "explainer" / "runtime.js").read_text(encoding="utf-8")
-for want in ("var busy = !!V.seeking;", "(V.readyState < 2 || (V.seeking && V.paused))", "TOON_DRIFT = 1.5", "Math.abs(off) > TOON_DRIFT", "function toonRewind(v)", "toonRewind(S.vid); continue;",
+for want in ("var busy = !!V.seeking;", "(V.readyState < 2 || (V.seeking && V.paused) || (S.went && performance.now() - S.went > 160))", "function toonWake(S, start, t)", "TOON_DRIFT = 1.5", "Math.abs(off) > TOON_DRIFT", "function toonRewind(v)", "toonRewind(S.vid); continue;",
              # on the first frame of a play, a jump or a shot the clip is put in step once; a clip at its end is not sent back
              "toonJump = !!d.playing !== toonPlay || nt < lastT - 0.05 || nt > lastT + 0.5;", "fresh = toonJump || !S.live || V.loop || S.idle != null",
              "if (V.currentTime >= len - 0.05 && off >= -0.12) { /* at its end */ }"):

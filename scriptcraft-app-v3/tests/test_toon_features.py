@@ -256,7 +256,12 @@ try:
     row = td.anim_state(p2, c2)["shot_list"][shots[0]["slide"]][1]
     assert row["note"].startswith("4/10: The folder vanishes") and not row["off"] and row["moving"]
     asked.clear()
-    res = td.animate(p2, c2, filmer=filmer, log=log, again=True, client=object())        # the whole video: the old rule
+    with p2.lock:
+        p2.data["toon_clip_off"] = [shots[0]["key"]]
+    res = td.animate(p2, c2, filmer=filmer, log=log, shots=[shots[1]["key"]], client=object())
+    assert p2.data["toon_clip_off"] == [shots[0]["key"]], "a shot set to its drawing keeps it when another shot is animated"
+    asked.clear()
+    res = td.animate(p2, c2, filmer=filmer, log=log, again=True, client=object(), auto=True)        # the build's own run: the old rule
     assert (res["made"], res["remade"], res["kept_still"]) == (2, 2, 2) and len(asked) == 4, (res, len(asked))
     assert sorted(p2.data["toon_clip_off"]) == sorted(s["key"] for s in shots) and td.clips_of(p2, c2) == {}
     assert all(r["off"] and r["note"] for r in td.anim_state(p2, c2)["shot_list"][shots[0]["slide"]])

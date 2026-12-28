@@ -39,7 +39,9 @@ assert ts.groups_of(found) == [[0, 1], [2]], "a card stays with the shot before 
 assert ts.groups_of([{"card": True}, {"card": False}, {"card": False}]) == [[0, 1], [2]], "cards in front stay with the first drawn shot"
 assert ts.shots_in(inner + '<p>a note</p>') is None and ts.shots_in('<svg></svg>' + inner) is None, "more than its shots: left alone"
 assert ts.shots_in('<div class="toon-shot" data-shot="wide">') is None, "a shot that is not closed"
-assert ts.pin_of("a5e1713f38bbbc:2") == ("a5e1713f38bbbc", "2") and ts.pin_of("a5e1713f38bbbc:") == ("a5e1713f38bbbc", "") and ts.pin_of("x") == ("", "")
+assert len(ts.shots_in("<!-- a note -->" + inner)) == 3 and ts.shots_in("""<div class='toon-shot' data-shot='card' data-draw="a > b">w</div>""")[0]["card"], "notes, single quotes and a > in a brief"
+assert ts.shift_seconds('<i data-at="+4.4" data-out-at="+6" data-cam="start: 1; +5.5: 2; on it: 3"></i><b data-at="the words">', 4.0) == \
+    '<i data-at="+0.4" data-out-at="+2" data-cam="start: 1; +1.5: 2; on it: 3"></i><b data-at="the words">'
 assert ts._set('<div class="a" data-at="x y">', "data-at", "start") == '<div class="a" data-at="start">'
 assert ts._set('<section id="s1">', "data-at", "On May") == '<section id="s1" data-at="On May">'
 print("ok    the shots of a scene are found and grouped; a scene with more than its shots is left alone")
@@ -107,7 +109,7 @@ assert set(now) == set(was), "every shot keeps its key: its drawing and its clip
 assert [now[s["key"]][0] for s in shots] == ids, "one drawn shot a scene"
 assert all(abs(now[k][1] - was[k][0]) <= ts.WINDOW_SLACK and abs(now[k][2] - was[k][1]) <= ts.WINDOW_SLACK for k in was)
 assert td.state(p, c2)["missing"] == 0 and clip.read_bytes() == clip_bytes, "nothing to draw again, and the clip is not touched"
-assert all(f'{ts.PIN}="{s["key"]}:2"' in p.composition() for s in shots), "each shot carries the key and the take it had"
+assert [s["attrs"].get(ts.PART) for s in secs[:3]] == [None, sid, sid], "the later parts say which scene they were cut from"
 assert p.data["toon_takes"] == {i: 2 for i in ids} and p.data["mix"]["plan"] == {i: "ink" for i in ids}, "the parts are kept like their scene"
 last = p.data["versions"][-1]
 assert last["kind"] == "split" and "is now 3 scenes" in last["note"] and p.data["current"] == last["n"]
@@ -131,25 +133,108 @@ assert keys3[ids[1]] != key2 and keys3[ids[0]] == shots[0]["key"] and keys3[ids[
     "a new take of one part is a new drawing; the other parts keep theirs"
 print("ok    a part drawn again takes a new drawing; the others keep theirs")
 
-# ---- the pin: a shot whose words would now give another key still shows the drawing it was split with
-sec0 = xv.split_sections(p.composition())[0]
+# ---- a drawing whose key came from the whole scene's words is kept under the shot's own key, until its brief changes
+own = td.shot_key({k: v for k, v in td.shots_of(c3)[0].items() if k not in ("said", "tesla", "key")}, td.cast_of(p))
 other = "0123456789abcd"
 Image.new("RGB", (64, 36), (9, 9, 9)).save(td.path_of(p.dir, other), "JPEG")
-pinned = sec0["raw"].replace(f'{ts.PIN}="{shots[0]["key"]}:2"', f'{ts.PIN}="{other}:2"')
-assert pinned != sec0["raw"]
-p.write(p.version_name(p.data["current"]), p.composition().replace(sec0["raw"], pinned))
-p._compiled = None
-assert {s["slide"]: s["key"] for s in td.shots_of(p.compile())}[ids[0]] == other, "the key written on the shot is used while its drawing is there"
+first = lambda: {s["slide"]: s["key"] for s in td.shots_of(p.compile())}[ids[0]]        # noqa: E731
+had = td.path_of(p.dir, shots[0]["key"])
+aside = had.with_suffix(".aside")
+had.rename(aside)                                    # (as for a drawing that was made with the scene's words)
 with p.lock:
-    p.data["toon_takes"][ids[0]] = 9
+    p.data[ts.PINS] = {own: other}
 p._compiled = None
-assert {s["slide"]: s["key"] for s in td.shots_of(p.compile())}[ids[0]] not in (other, shots[0]["key"]), "a new take is a new drawing: the pin no longer holds"
-td.path_of(p.dir, other).unlink()
+assert first() == other, "the kept drawing is used"
+text = p.composition()
+p.write(p.version_name(p.data["current"]), text.replace("A kitchen at night.", "A kitchen at noon."))
+p._compiled = None
+assert first() != other, "a new brief is a new drawing (a revise of a part is seen)"
+p.write(p.version_name(p.data["current"]), text)
+aside.rename(had)
 with p.lock:
-    p.data["toon_takes"][ids[0]] = 2
+    p.data.pop(ts.PINS)
 p._compiled = None
-assert {s["slide"]: s["key"] for s in td.shots_of(p.compile())}[ids[0]] == shots[0]["key"], "a pin whose drawing is gone is not used"
-print("ok    a split shot keeps the drawing it was split with, until it is drawn again")
+assert first() == shots[0]["key"]
+print("ok    a split shot keeps its drawing until its brief changes")
+
+
+# ---- what the review found (2026-12-27): nothing around the split scenes changes, and nothing is lost
+def project(name: str, scenes: dict):
+    q = xv.ensure_sample_project(tmp / name, name)
+    html = q.read(q.version_name(1))
+    for n, b in scenes.items():
+        html = put(html, n, b)
+    q.write(q.version_name(1), html)
+    q.save()
+    q._compiled = None
+    for s in td.shots_of(q.compile()):
+        td.path_of(q.dir, s["key"]).parent.mkdir(parents=True, exist_ok=True)
+        Image.new("RGB", (64, 36), (40, 60, 90)).save(td.path_of(q.dir, s["key"]), "JPEG")
+    q._compiled = None
+    return q, [s["id"] for s in xv.split_sections(q.composition())]
+
+
+two = lambda a: "\n" + shot("wide", "start", a + " one.") + shot("close", "+2.0", a + " two.", '<div class="toon-cap" data-anim="pop" data-at="+2.6">Later</div>') + "\n"   # noqa: E731
+q, sids = project("around", {1: two("Barn"), 2: two("Boat")})
+with q.lock:
+    q.data["gap_fx"] = {f"{sids[2]}>{sids[3]}": {"fx": "wipe", "dur": "normal"}} if len(sids) > 3 else {}
+    q.data["slide_sfx_off"] = [sids[1]]
+q._compiled = None
+c0 = q.compile()
+later = [m["t0"] for m in c0["slides"]][-1]
+fx0 = [(m["id"], m.get("fx")) for m in c0["slides"]]
+cap0 = ts._letter_times(c0, [sids[1]])
+r = ts.split(q)
+assert set(r["split"]) == {sids[1], sids[2]} and not r["skipped"], r
+q._compiled = None
+c1 = q.compile()
+new = {i for v in r["split"].values() for i in v[1:]}
+assert [(m["id"], m.get("fx")) for m in c1["slides"] if m["id"] not in new] == fx0 and not any(m.get("fx") for m in c1["slides"] if m["id"] in new), \
+    "every transition stays; the cut to a part is a plain cut"
+assert all(abs(x - y) < 0.4 for x, y in zip(cap0, ts._letter_times(c1, r["split"][sids[1]]))), "lettering timed in seconds comes on at the same moment"
+assert set(q.data["slide_sfx_off"]) == set(r["split"][sids[1]])
+if len(sids) > 3:
+    assert f"{r['split'][sids[2]][-1]}>{sids[3]}" in q.data["gap_fx"], "a transition picked after the scene follows its last part"
+
+# a video slide after a split scene plays after its last part; one scene that cannot be split does not stop the others
+q, sids = project("after", {1: two("Barn"), 2: two("Boat")})
+rel = "working/media/yc_x1.mp4"
+(q.dir / "working" / "media").mkdir(parents=True, exist_ok=True)
+subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=s=320x180:r=24:d=3", "-pix_fmt", "yuv420p", str(q.dir / rel)], check=True)
+with q.lock:
+    bundle = xv.load_youtube(q.data)
+    bundle["clips"].append({"id": "yc_x1", "video": "yt_x", "label": "Demo", "file": rel, "start": 0, "end": 3.0, "seconds": 3.0, "width": 320,
+                            "height": 180, "has_audio": False, "audio": "mute", "slide": "", "status": "ready"})
+    q.data["youtube"] = bundle
+    q.save()
+xv.insert_add(q, sids[1], "yc_x1", known=set(sids))
+r = ts.split(q)
+assert q.data["inserts"][0]["after"] == r["split"][sids[1]][-1], "the video slide plays after the whole former scene"
+q, sids = project("one bad", {1: two("Barn"), 2: two("Boat")})
+real = ts._try
+ts._try = lambda pr, co, parts, keep: {"why": "a shot would move by 9.9 seconds: nothing was changed"} if sids[1] in parts else real(pr, co, parts, keep)
+try:
+    r = ts.split(q)
+finally:
+    ts._try = real
+assert list(r["split"]) == [sids[2]] and list(r["skipped"]) == [sids[1]], r
+
+# an undone change is still there for Redo after a split that was refused
+q, sids = project("redo", {1: two("Barn")})
+v2 = q.dir / q.version_name(2)
+v2.write_text("the undone version", encoding="utf-8")
+slack, ts.WINDOW_SLACK = ts.WINDOW_SLACK, -1.0
+try:
+    assert ts.split(q)["version"] == 0
+finally:
+    ts.WINDOW_SLACK = slack
+assert v2.read_text(encoding="utf-8") == "the undone version", "the undone version's file is put back"
+# a deleted scene stays one scene
+with q.lock:
+    q.data["deleted_slides"], q.data["hidden_slides"] = [sids[1]], [sids[1]]
+q._compiled = None
+assert ts.split(q)["version"] == 0 and ts.plan_split(q, slides=[sids[1]])["skipped"][sids[1]] == "it is deleted from the video"
+print("ok    transitions, lettering, slides that follow, Redo and deleted scenes are kept; one refused scene does not stop the others")
 
 for f in ("explainer_toonsplit.py", "explainer_video.py"):
     assert (ROOT / f).read_bytes() == (ROOT.parent / "scriptcraft-app-v3-container" / f).read_bytes(), f + ": the cloud copy differs"
