@@ -540,9 +540,9 @@ body.look-model-world #s3d-labels .s3d-pill.on-dark { color: #ffffff; text-shado
 body.glass3d #s3d-cap, body.glass3d.look-model-world #s3d-cap,
 body.glass3d #s3d-gfx .gfx, body.glass3d.look-model-world #s3d-gfx .gfx {
     background: linear-gradient(135deg, rgba(255, 255, 255, 0.22) 0%, rgba(255, 255, 255, 0.06) 34%, rgba(255, 255, 255, 0) 60%),
-                linear-gradient(180deg, rgba(16, 24, 44, 0.24) 0%, rgba(10, 15, 30, 0.36) 100%);
-    -webkit-backdrop-filter: blur(9px) saturate(1.5) brightness(0.62);
-    backdrop-filter: blur(9px) saturate(1.5) brightness(0.62);
+                linear-gradient(180deg, rgba(16, 24, 44, 0.18) 0%, rgba(10, 15, 30, 0.28) 100%);
+    -webkit-backdrop-filter: blur(5px) saturate(1.5) brightness(0.66);
+    backdrop-filter: blur(5px) saturate(1.5) brightness(0.66);
     border: 1.5px solid rgba(255, 255, 255, 0.55); border-right-color: rgba(255, 255, 255, 0.28);
     border-bottom-color: rgba(255, 255, 255, 0.2); border-radius: 18px;
     box-shadow: 0 20px 46px rgba(0, 0, 0, 0.3), 0 2px 6px rgba(0, 0, 0, 0.2), inset 0 1.5px 0 rgba(255, 255, 255, 0.5),
@@ -556,14 +556,17 @@ body.glass3d.look-model-world #s3d-cap .k, body.glass3d.look-model-world #s3d-gf
 body.glass3d.look-model-world #s3d-cap { border-left: 4px solid #ff9a62; }
 /* On a light place (paper, the white city, the map) dark glass is a grey slab (user, 2026-12-27, of a caption over white
    graph paper: "these text container overlayed on 3D scenes also need to be semi-transparent"). There the sheet is clear
-   glass with black words, as the labels are black there and white on a dark place (scene3d.js, lightPlace). */
+   glass with black words, as the labels are black there and white on a dark place (scene3d.js, lightPlace). A white
+   sheet over a white place still looked like a solid card (the user, the same evening: "still need to be
+   semi-transparent"): the sheet is clear with a breath of blue, and what lies behind it stays in sight. */
 body.glass3d.look-model-world #s3d-cap.on-light, body.glass3d.look-model-world #s3d-gfx .gfx.on-light, body.glass3d.look-model-world #s3d-read .rd.on-light {
-    background: linear-gradient(120deg, rgba(255, 255, 255, 0.64) 0%, rgba(255, 255, 255, 0.34) 30%, rgba(255, 255, 255, 0.24) 70%, rgba(255, 255, 255, 0.42) 100%);
-    -webkit-backdrop-filter: blur(5px) saturate(1.8); backdrop-filter: blur(5px) saturate(1.8);
+    background: linear-gradient(118deg, rgba(255, 255, 255, 0.4) 0%, rgba(255, 255, 255, 0.1) 22%, rgba(255, 255, 255, 0.03) 64%, rgba(255, 255, 255, 0.2) 100%),
+                rgba(96, 124, 170, 0.18);
+    -webkit-backdrop-filter: blur(2px) saturate(1.8) brightness(0.97); backdrop-filter: blur(2px) saturate(1.8) brightness(0.97);
     border-top-color: rgba(255, 255, 255, 0.95); border-right-color: rgba(255, 255, 255, 0.72); border-bottom-color: rgba(255, 255, 255, 0.58);
     box-shadow: 0 24px 50px rgba(20, 28, 48, 0.28), 0 3px 8px rgba(20, 28, 48, 0.2), inset 0 1.5px 0 rgba(255, 255, 255, 1),
-                inset 0 0 0 1px rgba(255, 255, 255, 0.35);
-    text-shadow: 0 0 12px rgba(255, 255, 255, 0.75); }
+                inset 0 0 0 1px rgba(255, 255, 255, 0.45), 0 0 0 1px rgba(40, 56, 90, 0.24);
+    text-shadow: 0 0 4px rgba(255, 255, 255, 0.7), 0 0 14px rgba(255, 255, 255, 0.85); }
 body.glass3d.look-model-world #s3d-gfx .gfx.on-light { --text: #0b0d10; --muted: #2a3240; --line: rgba(10, 16, 30, 0.2); border-top-color: var(--accent); }
 body.glass3d.look-model-world #s3d-gfx .gfx.on-light .u { color: color-mix(in srgb, var(--accent) 58%, #000000); }
 body.glass3d.look-model-world #s3d-cap.on-light .t { color: #0b0d10; }

@@ -245,6 +245,23 @@ def check_writer() -> None:
     assert fs.used_models("S.model('a-glass-office-tower', {at: [0, 0, 0]}); S.model('not-in-it');", cat) == ["a-glass-office-tower"]
     assert fs.with_models({"t0": 0}, "S.box(1, 1, 1);", cat) == {"t0": 0}
     assert "The MODEL LIBRARY" not in fs.catalog_text([]) and "empty" in fs.catalog_text([])
+    # A larger library never takes a model away from a scene that was made before (the user, 2026-12-27: "what happened
+    # to the house in this scene": three new models pushed it past the 140 names that were loaded).
+    import explainer_models3d as m3
+    keep = (m3.library, m3.load)
+    try:
+        names = [f"a big widget {k:03d}" for k in range(400)] + ["a small suburban house with a grey roof"]
+        m3.library = lambda *x, **k: [{"key": n.replace(" ", "-"), "name": n, "mesh": True} for n in names]
+        m3.load = lambda name: {"mesh": name.replace(" ", "-"), "meters": 8}
+        big = fs.model_catalog()
+        assert len(big) == 401
+        house = "a-small-suburban-house-with-a-grey-roof"
+        assert fs.used_models(f"if (S.hasModel('{house}')) S.model('{house}');") == [house], "it plays its model"
+        assert len(fs.listed_models(big)) == fs.MODELS_LISTED and house not in fs.catalog_text(big)
+        assert house in fs.catalog_text(big, "Number three is on your electric bill, in every house on the street.")
+        assert house in fs.catalog_text(big, f"var HOUSES = ['{house}'];"), "a rewrite is told the models its program has"
+    finally:
+        m3.library, m3.load = keep
     bad = fs.check_scene("S.sky('day'); S.ground(); S.model('a-thing-that-is-not-there', {at: [0, 0, 0]}); S.box(2, 2, 2, '#3b6fd1', [3, 0, 0]);"
                          "S.shot({t: 0, pos: [0, 5, 16], look: [0, 1, 0]});", DATA, sid="s57", at=(0.5,))
     assert not bad["ok"] and "not in the library: a-thing-that-is-not-there" in bad["error"], bad

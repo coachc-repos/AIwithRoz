@@ -213,6 +213,30 @@ def check_revise_model() -> None:
     assert "Claude Opus 5.6 changes the ticked scenes by your notes" in (ROOT / "templates" / "index.html").read_text(encoding="utf-8")
 
 
+def check_world() -> None:
+    """The 3D scenes built for the hook's slides before stand down while the film plays: their captions and labels were
+    drawn over it (user's video, 2026-12-27: "RULES THAT HURT STARTUPS?" over the film)."""
+    import explainer_scenes3d as s3
+    import test_video_slides as tv
+    p = tv.make_project(Path(tempfile.mkdtemp(prefix="hook-world-")) / "run" / "explainer" / xv.new_project_id(), "Hook world")
+    p.data["film_look"] = s3.MODEL_WORLD
+    ids = list(s3.scene_sources(p))[:2]
+    assert len(ids) == 2 and xv.project_look(p) == s3.MODEL_WORLD, (ids, xv.project_look(p))
+    a, b = ids
+    p.data["scenes3d_pick"] = {a: "scene", b: "scene"}
+    srcs = s3.scene_sources(p)
+    p.data["scenes3d"] = {i: {"src": srcs[i], "spec": {"objects": []}, "made": 1} for i in ids}
+    assert s3.shown_scenes(p) == {a, b}
+    fr.save_scene(p, fr.FILM, {"code": BOX, "idea": "x", "on": True, "look": 2, "span": [a]})
+    assert s3.shown_scenes(p) == {b} and p.data["scenes3d_pick"] == {a: "slide", b: "scene"}, "the film's slides are the film's"
+    p.data["scenes3d_pick"][a] = "scene"                    # (a pick made by another route)
+    assert s3.shown_scenes(p) == {b}
+    fr.set_on(p, a, False)
+    assert s3.shown_scenes(p) == {a, b}, "turned off: the 3D world may show there again"
+    fr.save_scene(p, b, {"code": BOX, "idea": "y", "on": True, "look": 2})
+    assert s3.shown_scenes(p) == {a}, "one slide's free scene too"
+
+
 def check_files() -> None:
     gui, tpl = (ROOT / "web_gui.py").read_text(encoding="utf-8"), (ROOT / "templates" / "index.html").read_text(encoding="utf-8")
     assert "async function xvHook3d()" in tpl and 'onclick="xvHook3d()"' in tpl and "action: 'hook'" in tpl and "m.fx_blocked === 'film'" in tpl
@@ -240,6 +264,7 @@ if __name__ == "__main__":
     check_guide()
     check_transitions()
     check_revise_model()
+    check_world()
     check_files()
     check_run()
     print("PASS  the hook is one muted, hand-built 3D shot over its slides, held to numbers; no effect cuts into it; Revise with Claude uses Opus 5.6")

@@ -109,7 +109,7 @@ def test_3d_overlays_are_glass():
         rule = rule[:rule.index("}")]
         # The scene is softened, not hidden (2026-12-27: "glassier and semi -transparent"), and darkened a little
         # first, so white words read over a white scene (2026-12-11: over a light scene it "looks washed out").
-        assert "backdrop-filter: blur(" in rule and "brightness(0.62)" in rule and "saturate(1.5)" in rule, first
+        assert "backdrop-filter: blur(" in rule and "brightness(0.6" in rule and "saturate(1.5)" in rule, first
         tint = [float(x.split(",")[3]) for x in re.findall(r"rgba\(([^)]+)\)", rule[:rule.index("backdrop-filter")])]
         assert max(tint) <= 0.5, (first, tint)
     assert "body.glass #s3d" not in css, "the 3D cards' glass does not go with the flat slides' (a board surface has none)"

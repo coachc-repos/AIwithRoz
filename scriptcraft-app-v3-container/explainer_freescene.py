@@ -636,12 +636,15 @@ def guide(look: int = 1, film: bool = False) -> str:
 # out"). The channel's library of Meshy models (explainer_models3d: every one a textured mesh with its real
 # size) is offered to the scene writer by key; the ones a program names are given to its page.
 # ---------------------------------------------------------------------------
-MODELS_LISTED = 140          # of the library named in the task
+MODELS_LISTED = 160          # of the library named in the task, the ones the scene's words are about first
 MODELS_PER_SCENE = 14        # different models one scene may stand (each is a few megabytes in the page)
 
 
 def model_catalog() -> list:
-    """[{key, name, person, meters}] of the library's models that have a mesh, people first."""
+    """[{key, name, person, meters}] of ALL the library's models that have a mesh, people first. Never cut here: it was,
+    at 140 names in the order of the alphabet, so three new models in the library pushed a house out of a scene that
+    was made before and its plain stand-in block showed (the user, 2026-12-27: "what happened to the house in this
+    scene"). Only the list in the writer's task is cut (listed_models)."""
     try:
         import explainer_models3d as m3
         out = []
@@ -653,7 +656,7 @@ def model_catalog() -> list:
             person = bool(rec.get("person")) or key.startswith("screen-audience")
             out.append({"key": key, "name": str(row.get("name") or key)[:110], "person": person,
                         "meters": float(m3.PERSON_METERS if person else (rec.get("meters") or 0) or 0)})
-        return sorted(out, key=lambda r: (not r["person"], r["name"].lower()))[:MODELS_LISTED]
+        return sorted(out, key=lambda r: (not r["person"], r["name"].lower()))
     except Exception:  # noqa: BLE001 - no library: scenes are built from the kit's own shapes
         return []
 
@@ -681,9 +684,26 @@ def with_models(data: dict, code: str, catalog: Optional[list] = None) -> dict:
     return {**data, "models": models} if models else data
 
 
-def catalog_text(catalog: list) -> str:
+def listed_models(catalog: list, about: str = "") -> list:
+    """The models named in the writer's task, in the catalog's order: every one, or with a larger library the
+    MODELS_LISTED that fit `about` (the scene's words, its slide and the program it has) best."""
+    if len(catalog) <= MODELS_LISTED:
+        return catalog
+    low = str(about or "").lower()
+    said = {w.rstrip("s") for w in re.findall(r"[a-z0-9]{3,}", low)} - {"the", "and", "with", "for"}
+
+    def fit(k):
+        r = catalog[k]
+        words = {w.rstrip("s") for w in re.findall(r"[a-z0-9]{3,}", r["name"].lower())}
+        return (r["key"] not in low, -len(words & said), k)
+    keep = set(sorted(range(len(catalog)), key=fit)[:MODELS_LISTED])
+    return [r for k, r in enumerate(catalog) if k in keep]
+
+
+def catalog_text(catalog: list, about: str = "") -> str:
     if not catalog:
         return "THE MODEL LIBRARY: empty. Build everything from the kit's shapes."
+    catalog = listed_models(catalog, about)
     rows = []
     for r in catalog:
         size = f"{r['meters']:g} m" + (" tall" if r["person"] else "") if r["meters"] else "size not set: give {h} or {size}"
@@ -706,8 +726,20 @@ def save_scene(project, sid: str, rec: dict) -> dict:
                 store[str(one)] = {**store[str(one)], "on": False}
         store[str(sid)] = rec
         project.data["free_scenes"] = store
+        if rec.get("span"):                     # (and from the 3D world, in the same Undo step: a scene picked there before
+            picks = dict(project.data.get("scenes3d_pick") or {})       # would be drawn over the film, or built for nothing)
+            for one in rec["span"]:
+                if str(one) in picks:
+                    picks[str(one)] = "slide"
+            project.data["scenes3d_pick"] = picks
         project.save()
     return rec
+
+
+def on_slides(data: Optional[dict]) -> set:
+    """The slides a free scene or the hook's film is turned on for: nothing of the 3D world is drawn there."""
+    return {str(sid) for k, v in scenes_of(data).items() if v.get("on", True)
+            for sid in (v["span"] if isinstance(v.get("span"), list) and v["span"] else [k])}
 
 
 def remove_scene(project, sid: str) -> bool:
@@ -926,7 +958,8 @@ def task_text(req: dict, *, notes: str = "", old: Optional[dict] = None, error: 
     parts += ["THIS SCENE'S PICTURES (S.screen keys): " + ("; ".join(f"'{p['key']}': {p['name']} ({p['w']}x{p['h']})" for p in pics)
                                                           if pics else "none: do not use S.screen with a key."), ""]
     if not new_look:
-        parts += [catalog_text(req.get("catalog") or []), ""]
+        about = " ".join([str(req.get("spoken") or ""), str(req.get("markup") or ""), str(notes or ""), str((old or {}).get("code") or "")])
+        parts += [catalog_text(req.get("catalog") or [], about), ""]
     if old and (old.get("code") or "").strip():
         parts += ["THE PROGRAM AS IT IS NOW (" + (old.get("idea") or "no idea line") + "):", old["code"], ""]
     if error:

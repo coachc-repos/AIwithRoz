@@ -584,14 +584,36 @@
         };
 
         // ---- words and pictures (always typeset here)
+        // The sheet under them is glass, as every text box over a 3D scene (user, 2026-12-27: "these graphics on the 3D
+        // scenes still need to be semi-transparent"); a solid plaque only with 🪟 Glass panels off.
+        var GLASS = (window.__EXPLAINER || {}).glass3d !== false;
+        function sheet(g, x, y, w, h, rad, dark) {
+            roundRect(g, x, y, w, h, rad);
+            var a = g.createLinearGradient(0, y, 0, y + h);
+            a.addColorStop(0, dark ? 'rgba(16,24,44,0.4)' : 'rgba(255,255,255,0.42)'); a.addColorStop(1, dark ? 'rgba(10,15,30,0.52)' : 'rgba(255,255,255,0.26)');
+            g.fillStyle = a; g.fill();
+            var b = g.createLinearGradient(x, y, x + w * 0.62, y + h);
+            b.addColorStop(0, 'rgba(255,255,255,0.24)'); b.addColorStop(0.42, 'rgba(255,255,255,0.05)'); b.addColorStop(1, 'rgba(255,255,255,0)');
+            g.fillStyle = b; g.fill();
+            var c = g.createLinearGradient(x, y, x + w, y + h);
+            c.addColorStop(0, 'rgba(255,255,255,0.85)'); c.addColorStop(1, 'rgba(255,255,255,0.28)');
+            g.strokeStyle = c; g.lineWidth = 3; g.stroke();
+        }
+        function onGlass(g, dark, draw) {       // (letters on glass: a soft shadow keeps them clear of what is behind)
+            g.save(); g.shadowColor = dark ? 'rgba(0,0,0,0.75)' : 'rgba(255,255,255,0.9)'; g.shadowBlur = 16; g.shadowOffsetY = dark ? 2 : 0; draw(); g.restore();
+        }
         function plateTex(big, small, tone) {
             var dark = tone !== 'light';
             return canvasTex(900, small ? 380 : 260, function (g, w, h) {
                 g.clearRect(0, 0, w, h);
+                var put = function () {
+                    fitText(g, String(big == null ? '' : big), w / 2, small ? h * 0.40 : h / 2, w * 0.86, small ? 170 : 150, 800, dark ? (GLASS ? '#ffffff' : '#f6f1e7') : '#16191d');
+                    if (small) fitText(g, String(small).toUpperCase(), w / 2, h * 0.80, w * 0.84, 54, 700, dark ? (GLASS ? '#ffd98a' : '#e3c98f') : (GLASS ? '#3a3320' : '#6b5a33'));
+                };
+                if (GLASS) { sheet(g, 6, 6, w - 12, h - 12, 34, dark); onGlass(g, dark, put); return; }
                 roundRect(g, 6, 6, w - 12, h - 12, 34);
                 g.fillStyle = dark ? '#1f2328' : '#f6f1e7'; g.fill();
-                fitText(g, String(big == null ? '' : big), w / 2, small ? h * 0.40 : h / 2, w * 0.86, small ? 170 : 150, 800, dark ? '#f6f1e7' : '#16191d');
-                if (small) fitText(g, String(small).toUpperCase(), w / 2, h * 0.80, w * 0.84, 54, 700, dark ? '#e3c98f' : '#6b5a33');
+                put();
             });
         }
         // A number on a plaque: S.plate({big: '770,000', small: 'chips', w: 5, at: [x, y, z], face: true}). y is its lower edge.
@@ -600,7 +622,7 @@
             var tex = plateTex(opts.big, opts.small, opts.tone);
             textures.push(tex);
             var w = +opts.w || 4, h = w * tex.__canvas.height / tex.__canvas.width;
-            var m = new T.Mesh(new T.PlaneGeometry(w, h), new T.MeshBasicMaterial({ map: tex, transparent: true, toneMapped: false }));
+            var m = new T.Mesh(new T.PlaneGeometry(w, h), new T.MeshBasicMaterial({ map: tex, transparent: true, toneMapped: false, depthWrite: !GLASS }));
             m.__lift = h / 2; m.__plate = { tex: tex, small: opts.small, tone: opts.tone, big: opts.big };
             m.renderOrder = 5;
             if (opts.face) anims.push(function () { m.quaternion.copy(camera.quaternion); });
@@ -635,9 +657,11 @@
                 g.clearRect(0, 0, w, h);
                 g.font = '700 84px ' + FONT;
                 var tw = Math.min(w - 40, g.measureText(text).width + 70);
+                var put = function () { fitText(g, String(text), w / 2, h / 2 + 3, tw - 50, 84, 700, opts.color || '#ffffff'); };
+                if (GLASS && !opts.bg) { sheet(g, (w - tw) / 2, 8, tw, h - 16, 26, true); onGlass(g, true, put); return; }
                 roundRect(g, (w - tw) / 2, 8, tw, h - 16, 26);
                 g.fillStyle = opts.bg || 'rgba(22,25,29,0.92)'; g.fill();
-                fitText(g, String(text), w / 2, h / 2 + 3, tw - 50, 84, 700, opts.color || '#ffffff');
+                put();
             });
             textures.push(tex);
             var w = (+opts.w || 4), m = new T.Mesh(new T.PlaneGeometry(w, w * 150 / 1024), new T.MeshBasicMaterial({ map: tex, transparent: true, toneMapped: false, depthWrite: false }));

@@ -775,7 +775,10 @@ def shown_scenes(project, n: Optional[int] = None, compiled: Optional[dict] = No
     """The built 3D scenes the video shows (see pair_pattern)."""
     raw = raw if raw is not None else _raw_status(project, n)
     picks = picks_of(project)
-    built = {k for k, v in raw.items() if v == "built"}
+    # A slide its free scene (or the hook's film) plays on is that program's: the captions and labels of a scene
+    # built there before stood over the film (2026-12-27).
+    import explainer_freescene as _free
+    built = {k for k, v in raw.items() if v == "built"} - _free.on_slides(project.data)
     forced = {k for k in built if picks.get(k) == "scene"}
     # Model world is a 3D-first look (user, 2026-12-03: built scenes rested as slides): every built
     # scene shows, not pairs.

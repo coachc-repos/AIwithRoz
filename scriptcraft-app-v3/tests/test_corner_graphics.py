@@ -254,12 +254,12 @@ def check_render() -> None:
     assert see["g3"] and not see["glass"], ("a slate project: glass over the 3D scene, none on the board", see)
     for part in ("cap", "gfx"):
         q = see[part]
-        assert q["bg"] == "rgba(0, 0, 0, 0)" and "blur(9px)" in q["blur"] and "0.36)" in q["img"] and not q["light"], (part, q)
+        assert q["bg"] == "rgba(0, 0, 0, 0)" and "blur(5px)" in q["blur"] and "0.28)" in q["img"] and not q["light"], (part, q)
     # On a light place it is clear glass with black words (dark glass over white paper was a grey slab).
     paper, bright = asyncio.run(looks(True, "notebook"))
     for part in ("cap", "gfx"):
         q = paper[part]
-        assert q["light"] and "blur(5px)" in q["blur"] and "rgba(255, 255, 255, 0.34)" in q["img"], (part, q)
+        assert q["light"] and "blur(2px)" in q["blur"] and "rgba(255, 255, 255, 0.03)" in q["img"], (part, q)
     ink = bright.crop((x + 16, y + 40, x + w - 16, y + h - 40)).convert("L")
     assert ink.getextrema()[0] < 60 and ImageStat.Stat(ink).mean[0] > 130, ("black figures on clear glass", ink.getextrema(), ImageStat.Stat(ink).mean)
     shut, solid = asyncio.run(looks(False))
