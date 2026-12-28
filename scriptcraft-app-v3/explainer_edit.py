@@ -73,7 +73,8 @@ BOARD_RULE = (
     '  - Chalk notes, hand lettering with a hand-drawn arrow: <div class="chalk" style="left:1240px; top:520px" '
     'data-point="1090 430" data-anim="chalk" data-at="the words that name it">François Chollet</div>. 1 to 4 '
     "words: a name, a year, a role, \"the author\", \"this one\". data-point is the x y on the frame the arrow "
-    "points at (the middle of a cut-out's edge, a face in a photo cut-out); data-point=\"person\" points at the "
+    "points at (the middle of a cut-out's edge, a face in a photo cut-out), and that thing is on the board BEFORE the "
+    "arrow: data-at is said at or after the words that bring it in. data-point=\"person\" points at the "
     'person in a photo-spot env. The note stands 150 to 400 px from its point, in free desk. A hand-drawn ring '
     'around a thing is <div class="chalk-ring" style="left:..px; top:..px; width:..px; height:..px" '
     'data-anim="chalk" data-at="..."></div>. At most three chalk marks a board.\n'
@@ -143,6 +144,54 @@ def state(project, compiled: Optional[dict] = None, url_of: Optional[Callable] =
                      "filmed": str(rec.get("shot") or "") if have else "", "source": str(rec.get("source") or "") if have else "",
                      "url": url_of(rec["file"]) if have and url_of else ""})
     return {"tiles": rows, "todo": [r["key"] for r in rows if not r["made"] and r["shot"]]}
+
+
+# The footage's own first and last picture lie IN the cut-out (user, 2026-12-27: "the video in the cutout will
+# disappear right before the frame moves out of scene so you can see the video player placeholder at the end -- make
+# sure the video plays and then either keep playing while the frame move off scene or its still stay while the frame
+# goes off screen"). The clip itself is laid over the page, where the frame stands: it cannot move with it, and it
+# faded away as the next scene came in. Now the frame comes in with the first picture in it, the clip plays over it
+# from when the frame stands still to the scene's last frame, and the frame leaves with the last picture in it.
+def head_of(meta: Optional[dict]) -> float:
+    """Seconds the board takes to come in: its footage starts to play then."""
+    m = meta or {}
+    span = float(m.get("t1") or 0) - float(m.get("t0") or 0)
+    return round(max(0.0, min(float(m.get("fx_dur") or 0) if m.get("fx") else 0.0, span * 0.4)), 3)
+
+
+def _still(path: Path, at: float, out: Path) -> bool:
+    if out.is_file():
+        return True
+    out.parent.mkdir(parents=True, exist_ok=True)
+    tmp = out.with_suffix(".part.jpg")
+    for back in (0.0, 0.1, 0.4):                # (a moment past the last frame gives no picture: a little earlier does)
+        subprocess.run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-ss", f"{max(0.0, at - back):.3f}", "-i", str(path),
+                        "-frames:v", "1", "-vf", "scale=in_color_matrix=bt709:in_range=tv:out_range=pc,format=rgb24,format=yuvj444p",
+                        "-q:v", "2", str(tmp)], capture_output=True, timeout=60)
+        if tmp.is_file() and tmp.stat().st_size > 500:
+            tmp.replace(out)
+            return True
+    return False
+
+
+def still_parts(project, compiled: dict) -> dict:
+    """{cut-out key: {"first", "last" (pictures), "t0", "t1" (when its clip plays)}} for the footage that is there."""
+    slides, out = {str(m.get("id")): m for m in compiled.get("slides") or []}, {}
+    for t in compiled.get("edit_tiles") or []:
+        rec, meta = tiles_of(project.data).get(t["key"]) or {}, slides.get(str(t["slide"]))
+        path = project.dir / str(rec.get("file") or "-")
+        if not meta or not rec.get("file") or not path.is_file():
+            continue
+        t0, t1 = float(meta["t0"]) + head_of(meta), float(meta["t1"])
+        last = max(0.0, min(float(rec.get("seconds") or 0) or t1 - t0, t1 - t0) - 1.0 / TILE_FPS)
+        folder, stem = project.dir / "working" / "cutouts", f"{path.stem}_{int(path.stat().st_mtime)}"
+        a, b = folder / f"{stem}_first.jpg", folder / f"{stem}_{int(round(last * 1000))}.jpg"
+        try:
+            if _still(path, 0.0, a) and _still(path, last, b):
+                out[t["key"]] = {"first": _uri(a, "image/jpeg"), "last": _uri(b, "image/jpeg"), "t0": round(t0, 3), "t1": round(t1, 3)}
+        except Exception:  # noqa: BLE001 - the clip plays as before
+            continue
+    return out
 
 
 def fit_cmd(src: Path, out: Path, w: int, h: int, src_seconds: float, need: float) -> list:
@@ -393,4 +442,8 @@ def page_parts(project, compiled: dict) -> dict:
         pointers = pointer_parts(project, compiled) if (project.data.get("photos") or {}) else {}
     except Exception:  # noqa: BLE001
         pointers = {}
-    return {"paper": _mix.paper_of(project.data), "pointers": pointers}
+    try:
+        stills = still_parts(project, compiled)
+    except Exception:  # noqa: BLE001
+        stills = {}
+    return {"paper": _mix.paper_of(project.data), "pointers": pointers, "stills": stills}

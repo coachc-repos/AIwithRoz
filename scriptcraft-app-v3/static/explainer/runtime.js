@@ -245,6 +245,7 @@
         var best = null;
         for (var i = 0; i < CLIPS.length; i++) {
             var c = CLIPS[i];
+            if (c.place === 'tile') continue;           // (its last picture leaves in the frame: edit.js)
             var extra = XVFx.clipExtra(c, slides);
             if (extra > 0.02 && t >= +c.t1 && t < +c.t1 + extra) best = c;
         }
@@ -258,7 +259,8 @@
     // computer the screen stays put. {o: opacity, blur: px, dy: px below its place}.
     var ENTER = CFG.clip_enter || [0.7, 48, 18];
     function clipAnim(c, t) {
-        if (!c) return { o: 1, blur: 0, dy: 0 };
+        // (✂️ a board's footage starts on the picture that is in its frame already: no entrance, no fade; edit.js)
+        if (!c || c.place === 'tile') return { o: 1, blur: 0, dy: 0 };
         var quiet = c.place === 'mockup';
         var D = quiet ? 0.001 : (+ENTER[0] || 0.7), B = quiet ? 0 : (+ENTER[2] || 0);
         // (✂️ a board's footage cut-out is a print taped to the board: its picture comes up in its frame, in place)
@@ -2452,8 +2454,140 @@
                 .filter(function (k) { return !isNaN(k.t); }).sort(function (a, b) { return a.t - b.t; });
             if (keys.length) s.cams.push({ e: c, keys: keys });
         });
+        try { arrowsAfter(s); } catch (e) { /* the arrows keep the times they were given */ }
         markLive(s);
     }
+
+    // ---- ➡️ An arrow comes after what it points at (user, 2026-12-27: "make sure on any scene with a drawn arrow that
+    // the arrow comes after the picture/video/graphic (whatever it is pointing to). ... the item needs to be added THEN
+    // the arrow gets drawn"). An arrow is timed on its own words, and those can be said before the words that bring in
+    // the thing it points at. Whatever times a scene gives, the page draws the arrow when that thing has landed:
+    // a chalk note's arrow (its lettering stays on its words), a chalk ring, an arrow or a dotted link drawn in a
+    // slide (with its head), an arrow icon. An arrow that comes later anyway keeps its time.
+    var ARROW_GAP = 0.08, ARROW_REACH = 90;
+    var THINGS = '.cut, .photo-spot, .pic-spot, .card, .plate, .g-plate, .skeleton, .logo, figure, img, video, [data-ico], [data-broll]';
+    function arrowsAfter(s) {
+        var el = s.el, notes = el.querySelectorAll('.chalk[data-point]'), lines = [];
+        s.items.forEach(function (it) {
+            if (it.main === 'draw' || /arrow/i.test((it.e.getAttribute('data-ico') || '') + ' ' + (it.e.getAttribute('class') || ''))) lines.push(it);
+        });
+        var rings = s.items.filter(function (it) { return it.e.classList.contains('chalk-ring'); });
+        if (!notes.length && !lines.length && !rings.length) return;
+        // The slide is laid out, unseen, to read where things are (every part at rest, before any frame is drawn).
+        var shown = el.style.display, seen = el.style.visibility;
+        el.style.display = 'block'; el.style.visibility = 'hidden';
+        try {
+            var sr = el.getBoundingClientRect(), k = sr.width / 1920;
+            if (!(k > 0)) return;
+            var boxOf = function (e) { var r = e.getBoundingClientRect(); return { x: (r.left - sr.left) / k, y: (r.top - sr.top) / k, w: r.width / k, h: r.height / k }; };
+            // A note that lies partly over a footage cut-out moves clear of it: the footage plays over the page and
+            // would cover the end of the lettering.
+            var films = Array.prototype.map.call(el.querySelectorAll('.cut.footage'), boxOf);
+            Array.prototype.forEach.call(notes, function (n) {
+                var b = boxOf(n);
+                films.forEach(function (f) {
+                    var gap = 34;
+                    if (b.x + b.w < f.x - gap || b.x > f.x + f.w + gap || b.y + b.h < f.y - gap || b.y > f.y + f.h + gap) return;
+                    var left = f.x - gap - (b.x + b.w), right = f.x + f.w + gap - b.x, dx = Math.abs(left) <= right ? left : right;
+                    if (Math.abs(dx) > 170 || b.x + dx < 40 || b.x + b.w + dx > 1880) return;
+                    n.style.marginLeft = dx.toFixed(0) + 'px';
+                });
+            });
+            var itemOf = new Map();
+            s.items.forEach(function (it) { itemOf.set(it.e, it); });
+            var marks = new Set(rings.map(function (it) { return it.e; }));
+            Array.prototype.forEach.call(el.querySelectorAll('.chalk, .chalk-ring'), function (e) { marks.add(e); });
+            var showing = s.t0 + (s.fx && s.fx !== 'cut' && s.fx !== 'none' && s.fxDur > 0 ? s.fxDur * 0.8 : 0);
+            // When a thing is there: it and whatever it lies in have come in.
+            var landed = function (e) {
+                var t = showing;
+                for (var n = e; n && n !== el; n = n.parentNode) { var it = itemOf.get(n); if (it && it.main && it.main !== 'zoom' && it.main !== 'press') t = Math.max(t, it.t + Math.min(it.dur || 0, 0.8)); }
+                return t;
+            };
+            var things = [], add = function (e) {
+                if (things.indexOf(e) >= 0 || marks.has(e) || e.matches(SHAPES)) return;
+                for (var n = e.parentNode; n && n !== el; n = n.parentNode) if (marks.has(n)) return;
+                things.push(e);
+            };
+            s.items.forEach(function (it) { if (it.main && it.main !== 'draw') add(it.e); });
+            Array.prototype.forEach.call(el.querySelectorAll(THINGS), add);
+            var boxes = things.map(function (e) { return { e: e, b: boxOf(e) }; }).filter(function (x) { return x.b.w > 4 && x.b.h > 4 && x.b.w * x.b.h < 1920 * 1080 * 0.8; });
+            var away = function (b, p) { var dx = Math.max(b.x - p[0], 0, p[0] - b.x - b.w), dy = Math.max(b.y - p[1], 0, p[1] - b.y - b.h); return Math.sqrt(dx * dx + dy * dy); };
+            // The time the thing at a point is there: every thing the point is on; else the nearest one close by.
+            var thereAt = function (p, not) {
+                var on = null, near = null, best = ARROW_REACH;
+                boxes.forEach(function (x) {
+                    if (not && (x.e === not || x.e.contains(not) || not.contains(x.e))) return;
+                    var d = away(x.b, p);
+                    if (d <= 12) on = Math.max(on === null ? -1e9 : on, landed(x.e));
+                    else if (d < best) { best = d; near = landed(x.e); }
+                });
+                return on !== null ? on : near;
+            };
+            // The new start: after the thing, with time to be drawn before the slide ends.
+            var after = function (t, there, dur) { return there === null || t >= there + ARROW_GAP ? t : Math.max(there, Math.min(there + ARROW_GAP, s.t1 - dur - 0.25)); };
+            Array.prototype.forEach.call(notes, function (n) {
+                var m = String(n.getAttribute('data-point') || '').trim().split(/[\s,]+/).map(Number);
+                if (m.length < 2 || !isFinite(m[0]) || !isFinite(m[1])) return;
+                var it = itemOf.get(n), t = it ? it.t : s.t0, at = after(t, thereAt(m, n), 0.3);
+                if (at > t) n.__arrowT = at;
+            });
+            rings.forEach(function (it) {
+                var b = boxOf(it.e), there = null;
+                boxes.forEach(function (x) {
+                    var cx = x.b.x + x.b.w / 2, cy = x.b.y + x.b.h / 2;
+                    if (cx > b.x && cx < b.x + b.w && cy > b.y && cy < b.y + b.h) there = Math.max(there === null ? -1e9 : there, landed(x.e));
+                });
+                it.t = after(it.t, there, it.dur);
+            });
+            lines.forEach(function (it) {
+                var tips = [], heads = [], e = it.e;
+                if (it.main !== 'draw') {                       // an arrow icon: its tip is the side it is named for
+                    var b = boxOf(e), nm = (e.getAttribute('data-ico') || '') + ' ' + (e.getAttribute('class') || '');
+                    if (!e.hasAttribute('data-ico')) return;
+                    tips.push(/left/i.test(nm) ? [b.x, b.y + b.h / 2] : /up/i.test(nm) ? [b.x + b.w / 2, b.y] : /down/i.test(nm) ? [b.x + b.w / 2, b.y + b.h] : [b.x + b.w, b.y + b.h / 2]);
+                } else it.shapes.forEach(function (x) {
+                    var sh = x.sh, len = 0, mtx = null;
+                    if (!/^(path|line|polyline)$/i.test(sh.tagName) || !sh.getPointAtLength) return;
+                    try { sh.removeAttribute('pathLength'); len = sh.getTotalLength(); mtx = sh.getScreenCTM(); } catch (er) {}
+                    if (!(len > 0) || !mtx) { sh.setAttribute('pathLength', '1'); return; }
+                    var ends = [0, len].map(function (l) { var q = sh.getPointAtLength(l).matrixTransform(mtx); return [(q.x - sr.left) / k, (q.y - sr.top) / k]; });
+                    sh.setAttribute('pathLength', '1');
+                    if (sh.getAttribute('marker-end')) tips.push(ends[1]);
+                    if (sh.getAttribute('marker-start')) tips.push(ends[0]);
+                    // a dotted link joins two things: it waits for both
+                    if (/^\s*[01](\.\d+)?[\s,]+\d/.test(sh.getAttribute('stroke-dasharray') || '')) tips.push(ends[0], ends[1]);
+                    // a head drawn as a shape of its own, at one of the ends
+                    Array.prototype.forEach.call((sh.closest('svg') || el).querySelectorAll('polygon, path, polyline'), function (h) {
+                        if (h === sh) return;
+                        var hb = boxOf(h);
+                        if (hb.w > 130 || hb.h > 130 || hb.w < 6 || hb.h < 6) return;
+                        ends.forEach(function (p) {
+                            if (away(hb, p) > 14) return;
+                            tips.push(p);
+                            for (var n = h; n && n !== el; n = n.parentNode) if (itemOf.has(n) && itemOf.get(n) !== it) { heads.push(itemOf.get(n)); break; }
+                        });
+                    });
+                });
+                var there = null;
+                tips.forEach(function (p) { var w = thereAt(p, e); if (w !== null) there = Math.max(there === null ? -1e9 : there, w); });
+                var was = it.t, at = after(was, there, Math.min(it.dur, 0.5));
+                if (!(at > was)) return;
+                it.t = at;
+                it.dur = Math.max(0.25, Math.min(it.dur, s.t1 - 0.2 - at));
+                heads.filter(function (h, i) { return heads.indexOf(h) === i; }).forEach(function (h) { h.t = Math.max(h.t, Math.min(h.t + at - was, at + it.dur)); });
+            });
+        } finally { el.style.display = shown; el.style.visibility = seen; }
+    }
+    // For the tests: when each arrow of a slide starts.
+    window.__xvArrows = function (id) {
+        var s = slides.filter(function (x) { return x.el.id === id; })[0];
+        if (!s) return null;
+        prep(s);
+        return s.items.filter(function (it) { return it.main === 'chalk' || it.main === 'draw'; }).map(function (it) {
+            return { text: (it.e.textContent || '').trim().slice(0, 30), kind: it.main, t: +it.t.toFixed(3), arrow: +(it.e.__arrowT || it.t).toFixed(3) };
+        });
+    };
 
     // The opening plays fast (user, 2026-12-14: "during the hook the animations of each slide can't even
     // finish before the next slide is showing - animation NEED to be faster during the hook phase"). A reveal
@@ -2524,7 +2658,9 @@
                 // (user, 2026-12-21: "the arrows needs to draw faster": the whole mark takes a third of a second, and
                 // the arrow starts while the lettering is still coming on, not after it)
                 if (!e.classList.contains('chalk-ring')) clip = r >= 0.45 ? 'none' : 'inset(-30% ' + ((1 - E.out(r / 0.45)) * 104).toFixed(2) + '% -30% -4%)';
-                if (e.__chalk) e.__chalk(e.classList.contains('chalk-ring') ? r : clamp((r - 0.15) / 0.85, 0, 1), t >= it.t);
+                // (its arrow waits for the thing it points at: arrowsAfter)
+                if (e.__chalk && e.__arrowT) e.__chalk(clamp((t - e.__arrowT) / 0.3, 0, 1), t >= e.__arrowT);
+                else if (e.__chalk) e.__chalk(e.classList.contains('chalk-ring') ? r : clamp((r - 0.15) / 0.85, 0, 1), t >= it.t);
                 break;
             case 'wipe': clip = r >= 1 ? 'none' : 'inset(-2% ' + ((1 - p) * 102).toFixed(2) + '% -2% -2%)'; break;
             case 'wipe-up': clip = r >= 1 ? 'none' : 'inset(' + ((1 - p) * 102).toFixed(2) + '% -2% -2% -2%)'; break;

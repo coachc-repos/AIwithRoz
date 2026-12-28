@@ -74,7 +74,7 @@
         var len = path.__len;
         if (len == null) { try { len = path.getTotalLength(); } catch (e) { len = 0; } path.__len = len = len || 100; path.setAttribute('stroke-dasharray', len.toFixed(1)); }
         path.setAttribute('stroke-dashoffset', (len * (1 - clamp(p, 0, 1))).toFixed(1));
-        path.style.visibility = p > 0 ? 'visible' : 'hidden';
+        path.style.visibility = p > 0 ? 'inherit' : 'hidden';       // (never 'visible': a 3D scene hides the slides under it)
     }
     function svgFor(sec) {
         if (sec.__chalkSvg) return sec.__chalkSvg;
@@ -274,9 +274,31 @@
         cuts.forEach(function (c) { ro.observe(c[0]); });
     }
 
+    // 🎞 A footage cut-out holds its footage's first picture, then its last (explainer_edit.still_parts): the frame comes
+    // in and leaves with a picture in it, whatever way the scene changes. The clip plays over them in between.
+    var STILLS = EDIT.stills || {}, prints = [];
+    Array.prototype.forEach.call(document.querySelectorAll('.cut.footage[data-tile]'), function (cut) {
+        var st = STILLS[cut.getAttribute('data-tile')];
+        if (!st || !st.first || !st.last) return;
+        var pics = [st.first, st.last].map(function (src) {
+            var im = document.createElement('img');
+            im.className = 'tile-still'; im.alt = ''; im.decoding = 'sync'; im.src = src;
+            cut.appendChild(im);
+            return im;
+        });
+        cut.classList.add('has-still');
+        prints.push({ sec: cut.closest('section.slide'), first: pics[0], last: pics[1], mid: (+st.t0 + +st.t1) / 2 });
+    });
+
     window.XVEdit = {
         on: true,
         place: function (t) {
+            for (var n = 0; n < prints.length; n++) {
+                var pr = prints[n];
+                if (!pr.sec || !pr.sec.classList.contains('on')) continue;
+                pr.first.style.visibility = t < pr.mid ? 'inherit' : 'hidden';     // (it goes when its frame goes)
+                pr.last.style.visibility = t < pr.mid ? 'hidden' : 'inherit';
+            }
             for (var i = 0; i < envs.length; i++) {
                 var e = envs[i];
                 if (!e.sec.classList.contains('on')) continue;
@@ -286,7 +308,10 @@
                 if (e.person) e.person.style.transform = 'scale(' + (1.03 + 0.05 * push).toFixed(4) + ')';
             }
             var still = document.querySelectorAll('section.slide.on .chalk, section.slide.on .chalk-ring');
-            for (var j = 0; j < still.length; j++) if (still[j].__chalkStill && still[j].__chalk) still[j].__chalk(1, true);
+            for (var j = 0; j < still.length; j++) if (still[j].__chalkStill && still[j].__chalk) {
+                var at = still[j].__arrowT || 0;            // (the thing it points at comes in later: runtime.js arrowsAfter)
+                still[j].__chalk(at ? clamp((t - at) / 0.3, 0, 1) : 1, t >= at);
+            }
         }
     };
 })();

@@ -330,7 +330,7 @@ Finer things (use these: a set of plain boxes is not good enough)
 - S.hasModel('key') says whether the library has it.
 - S.person([x, y, z], {h: 1.75, color: shirt, legs, skin, hair, turn: radians, pose: 'stand' | 'walk' | 'sit' | 'point'}) : a plain block figure. ONLY when the library has no person at all: it looks like a toy next to a real model.
 - S.tree([x, y, z], {h: 5, kind: 'round' | 'pine', color})   S.rack([x, y, z], {h: 2.1, leds: '#39d98a'}) : a server rack with rows of small lights (S.rows makes a hall of them).
-- S.arrow([x, y, z], [x, y, z], color, {r: 0.1}) : a thick arrow from one point to another (a flow, a direction).
+- S.arrow([x, y, z], [x, y, z], color, {r: 0.1}) : a thick arrow from one point to another (a flow, a direction). It comes up AFTER the thing it points at (S.pop it at least 0.5 s later).
 - S.light(color, [x, y, z], {power: 40, reach: 18, bulb: 0.15}) : a lamp in the scene (a street light, a screen's glow, a doorway). At most six; `bulb` shows the lamp itself.
 - S.particles({count: 400, box: [w, h, d], at, color, size: 0.06, drift: [x, y, z]}) : small things in the air (dust in a light, snow, sparks, data).
 - S.bob(thing, 0.1, 3) floats it, S.pulse(thing, 0.04, 2) breathes it, S.blink(thing, 1) blinks its glow: small motions that keep a set alive."""

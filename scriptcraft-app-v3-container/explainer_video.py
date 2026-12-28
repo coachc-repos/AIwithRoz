@@ -2944,13 +2944,15 @@ def preview_clip_payloads(project: "Project", compiled: dict, url_of: Callable[[
             view["radius"] = _xm.SCREEN_RADIUS
         if place == "tile":             # (the print's own square corners, as the render lays it: the preview rounded them)
             view["radius"] = int(c.get("radius") or 0)
+            view["bg"] = "transparent"  # (while the clip loads, its first picture shows through: explainer_edit.still_parts)
         end_fade = clip_end_fade(c, meta, place, bool(follow))
         # cid: the clip (a video slide's entry has the slide's id); follow: this is the copy made for the spot,
         # so a new zoom needs a new copy and the page loads again (the 🔍 Zoom slider moves the others live).
         out.append({"id": c["id"], "cid": c.get("cid") or c["id"], "follow": bool(follow),
                     "slide": sid, "label": c.get("label") or "", "src": url_of(rel),
                     "audio": c.get("audio") if c.get("audio") in YT_AUDIO_MODES else YT_AUDIO_DEFAULT,
-                    "seconds": float(c.get("seconds") or 0), "t0": meta["t0"], "t1": meta["t1"],
+                    "seconds": float(c.get("seconds") or 0),
+                    "t0": round(float(meta["t0"]) + (__import__("explainer_edit").head_of(meta) if c.get("box") else 0.0), 3), "t1": meta["t1"],
                     "lead": float(meta.get("lead") or 0), "trail": float(meta.get("trail") or 0),
                     "place": place, "zoom": clip_zoom_level(c), "focus": list(clip_focus(c)),
                     "w": int(c.get("width") or 0), "h": int(c.get("height") or 0),
@@ -2975,7 +2977,7 @@ def clip_end_fade(clip: dict, meta: Optional[dict], place: str = "", follow: boo
         return 0.0
     if float(meta.get("lead") or 0) > 0 or float(meta.get("trail") or 0) > 0:
         return 0.0
-    if follow or place == "mockup" or place in PIP_DEVICES:
+    if follow or place in ("mockup", "tile") or place in PIP_DEVICES:      # (a board's footage stays in its frame)
         return 0.0
     secs = float((clip or {}).get("seconds") or 0)
     window = float(meta.get("t1") or 0) - float(meta.get("t0") or 0)
@@ -3569,6 +3571,12 @@ def clip_render_plan(project: "Project", start: float, end: float) -> list:
         if not meta or path is None or not path.is_file():
             continue
         t0, t1 = float(meta["t0"]), float(meta["t1"])
+        # ✂️ A board's footage plays from when its frame stands still to the scene's last frame; the frame comes in and
+        # leaves with the footage's own first and last picture in it (explainer_edit.still_parts).
+        tile = bool(c.get("box"))
+        if tile:
+            import explainer_edit as _edit
+            t0 += _edit.head_of(meta)
         a, b = max(t0, float(start)), min(t1, float(end))
         if b - a < 1.0 / FPS:
             continue
@@ -3590,11 +3598,11 @@ def clip_render_plan(project: "Project", start: float, end: float) -> list:
         order = compiled.get("slides") or []
         idx = next((i for i, m in enumerate(order) if m.get("id") == meta.get("id")), -1)
         nxt = order[idx + 1] if idx >= 0 and idx + 1 < len(order) else None
-        head = float(meta.get("fx_dur") or 0) if meta.get("fx") else 0.0
+        head = float(meta.get("fx_dur") or 0) if meta.get("fx") and not tile else 0.0
         head_left = max(0.0, (t0 + head) - a) if head else 0.0
         tail = 0.0
         leave_style = ""
-        if nxt and nxt.get("fx"):
+        if nxt and nxt.get("fx") and not tile:
             tail = min(float(nxt.get("fx_dur") or 0), max(0.0, float(end) - t1))
             leave_style = nxt.get("fx") or ""
         place = clip_place(c)
@@ -3640,7 +3648,7 @@ def clip_render_plan(project: "Project", start: float, end: float) -> list:
                     "a_show": round(max(0.0, min(b, play1) - max(a, play0)), 3),
                     "lead_left": round(lead_left, 3),
                     # The entrance (and a video slide's exit) in this render's time.
-                    "enter_at": None if quiet else round(t0 - float(start), 3),
+                    "enter_at": None if quiet or tile else round(t0 - float(start), 3),
                     # (✂️ a board's footage cut-out is a print taped to the board: it does not slide over its own paper;
                     # the picture comes up in its frame, in place. User, 2026-12-23: "the frame should move into place
                     # then begin playing the video and the video should fit exactly in the picture frame")

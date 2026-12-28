@@ -439,6 +439,8 @@ body.mode-preview .style-board .cut.footage::after { content: "Footage \00b7 " a
     font-size: 22px; line-height: 1.25; max-height: 5em; overflow: hidden; }
 .style-board .cut.footage::before { content: ""; position: absolute; left: 50%; top: 42%; width: 0; height: 0; margin: -34px 0 0 -22px;
     border-left: 56px solid rgba(255, 255, 255, 0.22); border-top: 34px solid transparent; border-bottom: 34px solid transparent; }
+.style-board .cut.footage > .tile-still { position: absolute; left: 0; top: 0; width: 100%; height: 100%; object-fit: cover; z-index: 2; visibility: hidden; }
+.style-board .cut.footage.has-still::before, body.mode-preview .style-board .cut.footage.has-still::after { display: none; }
 /* Torn paper (edit.js; user, 2026-12-20: "This is what torn paper edges should look like"): the page tears every
    cut-out's edge by hand (i.torn sheets, clipped to an uneven outline, outside the cut-out's box). The box itself
    goes clear and keeps its size. A photo and a footage cut-out lie on a torn kraft sheet with masking tape. */
