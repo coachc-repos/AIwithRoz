@@ -384,7 +384,7 @@
     // cartoon scene and a video slide are clean pictures: no grain over them, in the preview and in a render.
     var CLEAN3D = {};
     (((CFG.film || {}).scenes) || []).forEach(function (sc) { if (sc && sc.id) CLEAN3D[sc.id] = 1; });
-    (CFG.free || []).forEach(function (f) { if (f && f.id) CLEAN3D[f.id] = 1; });
+    (CFG.free || []).forEach(function (f) { if (f && f.id) (f.slides || [f.id]).forEach(function (id) { CLEAN3D[id] = 1; }); });
     function cleanScene(el) {
         if (!el) return true;                 // (between scenes: the intro, the end clip, a pause on a video)
         var c = el.classList;

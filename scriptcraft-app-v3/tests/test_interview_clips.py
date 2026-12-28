@@ -16,6 +16,16 @@ Dwarkesh Podcast, the Lex Fridman Podcast and the All-In Podcast, on the show's 
 5. A result saved before is checked again: its other-people moments are marked left out, in place.
 6. Names: Musk / Elon Musk / Sam Altman (CEO) are the listed person; Kimbal Musk is not.
 
+The scene a moment is picked for (user, 2026-12-27): "the slide number that the clip downloader is
+recommending is way off at times.  I need to be able to find clips but just create a cut of them without
+first putting them into the scenes yet and work them into the scene with a clip or video scene later."
+7. Claude is shown each scene's own words (they were read on the finished video's clock, so with an intro
+   or a video slide before it a scene was shown with the words of another one).
+8. A list saved before that is put on the scenes it was picked for; a moment follows its scene's words when
+   scenes are split or numbered again, and says so when no scene says them any more.
+9. The page names scenes by the number it shows everywhere, never by their id.
+10. "Just cut it": the clip is cut and in no scene; placing it later needs no second download.
+
 No network and no model: YouTube search, transcripts, Claude and yt-dlp are
 stand-ins; ffmpeg makes the "downloaded" moment.
 
@@ -660,7 +670,9 @@ const _xv = { pid: 'p', state: { slides: [{ id: 's01', t0: 0, text: 'one' }, { i
 const _XV_START = '@start';
 const _xvEsc = v => String(v === undefined || v === null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const _xvFmt = s => { s = Math.max(0, Math.round(s || 0)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
-const _xvNum = id => id;
+const _xvNum = id => ({ s01: 's031', s02: 's060' })[id] || id;
+const _xvGone = () => new Set();
+const _xvRenderClips = () => {};
 """ + block + """
 _xvIv.st = """ + json.dumps(iv) + """;
 _xvIvRender();
@@ -677,12 +689,15 @@ console.log(JSON.stringify(els.xvIvBox.innerHTML));
     assert 'value="' + ", ".join(LIST) + '"' in page, "the list, in its box"
     # Only the moments that follow the rule, each with its own number (its buttons use it).
     assert re.findall(r'data-ivmoment="(\d+)"', page) == ["0", "2", "4"], re.findall(r'data-ivmoment="(\d+)"', page)
-    assert "Moments that fit your slides · 3" in text
+    assert "Moments that fit your scenes · 3" in text
+    # The page's own numbers, with the time and the scene's words; an id is never shown.
+    assert "Fits s0" in re.sub(r"\s+", " ", text) and not re.search(r"\bs0[12]\b", text), text[:3000]
+    assert "🎬 Play after s060 with its sound" in text or "🎬 Play after s031 with its sound" in text
     for who in ("Lex Fridman", "Yann LeCun", "Artificial Analysis", "nobody", "Devin Mathis", "Becky Quick"):
         assert f"words of {who} in" not in text, who
     for who in ("Elon Musk", "Jason Calacanis", "Sam Altman"):
         assert f"words of {who} in" in text and f'font-weight:600;">{who}</span>' in page, who
-    assert page.count("xvIvClip(") == 6, "two buttons for each offered moment"
+    assert page.count("xvIvClip(") == 9 and page.count("✂️ Just cut it, place it later") == 3, "three buttons for each offered moment"
     for line in OLD_LINES:
         assert "🚫 " + line in text, line
     assert "All 3 videos found" in text and "All-In Podcast’s own channel" in text
@@ -690,7 +705,165 @@ console.log(JSON.stringify(els.xvIvBox.innerHTML));
           "(0, 2, 4), and why the other 6 are not offered")
 
 
+def check_scene_words() -> None:
+    """7 and 8: whose words Claude is shown, and where a saved moment goes when the scenes change."""
+    import web_gui
+    import test_video_slides as tv
+    root = Path(tempfile.mkdtemp(prefix="iv-words-"))
+    title = "Clocks"
+    pid = xv.new_project_id()
+    p = tv.make_project(root / "run" / "explainer" / pid, title)
+    keep = web_gui._get_run_output_dir
+    web_gui._get_run_output_dir = lambda script_title, create=True: root / "run"
+    try:
+        before = {s["id"]: s["spoken"] for s in web_gui._xv_demo_slides(p)}
+        ids = [s["id"] for s in web_gui._xv_demo_slides(p)]
+        last = ids[-1]
+        assert len(ids) >= 2 and all(before.values()), before
+        # A video slide after the first scene: everything after it plays later; the narration does not move.
+        clip = tv.add_clip(p, seconds=4.0)
+        ins = xv.insert_add(p, ids[0], clip["id"], known=set(ids))
+        p = xv.open_project(p.dir)
+        meta = {m["id"]: m for m in p.compile()["slides"]}
+        rows = {s["id"]: s for s in web_gui._xv_demo_slides(p)}
+        assert meta[last]["t0"] - rows[last]["n0"] > 3.9, "the video slide pushed the last scene later"
+        assert {k: v["spoken"] for k, v in rows.items() if k in before} == before, "each scene still has its own words"
+        wrong = p.timeline().window_text(meta[last]["t0"], meta[last]["t1"])
+        assert wrong != before[last], "(the reading that was used before gives other words)"
+        # A demo's cues are found on the narration's clock too.
+        import explainer_demo as xd
+        say = " ".join(before[last].split()[-3:])
+        got = xd.slide_targets([{"say": say}], rows[last], p.timeline().find)
+        hit = p.timeline().find(say, floor=rows[last]["n0"], limit=rows[last]["n1"])
+        assert hit and abs(got[0] - min(rows[last]["t1"] - rows[last]["t0"] - 0.3, max(0.3, hit[0] - rows[last]["n0"] + xd.LAND))) < 0.02, (got, hit)
+        # What the finder is given: only scenes that speak, not the video slide, not a hidden one.
+        assert [s["id"] for s in web_gui._xv_iv_slides(p)] == ids
+        xv.set_slides_hidden(p, [ids[0]], True)
+        assert [s["id"] for s in web_gui._xv_iv_slides(p)] == ids[1:]
+        xv.set_slides_hidden(p, [ids[0]], False)
+        # Revise with Claude reads the scene's own words the same way.
+        src = inspect.getsource(xv.revise) + inspect.getsource(xv.fit_picture)
+        assert src.count("spoken_of(timeline,") == 2 and "timeline.window_text(t0, t1)" not in src
+        seen, real = [], (xv.claude_call, xv._context_blocks)
+
+        class Enough(Exception):
+            pass
+
+        def look(client, content, *a, **kw):
+            seen.append("\n".join(x.get("text") or "" for x in content if isinstance(x, dict)))
+            raise Enough()
+        xv.claude_call, xv._context_blocks = look, lambda project, timeline: [{"type": "text", "text": "CONTEXT"}]
+        try:
+            xv.revise(p, object(), None, lambda *a, **k: None, lambda *a, **k: None, feedback="Shorter.", slide_ids=[last], warnings={})
+        except Exception:  # noqa: BLE001 - the stand-in stops it once the request is made
+            pass
+        finally:
+            xv.claude_call, xv._context_blocks = real
+        assert seen and f"Spoken: {before[last]}" in seen[0], seen[:1]
+        # A list saved before: what Claude was shown under each id is the words the moment was picked for.
+        m = {"video": "elonVID0001", "start": 1.0, "end": 9.0, "speaker": "Elon Musk", "quote": "q", "why": "w"}
+        first_words = {s["id"]: s["spoken"] for s in web_gui._xv_iv_slides(p)}
+        res = {"moments": [dict(m, slide=ids[0])]}
+        assert xi.locate(res, web_gui._xv_iv_slides(p), lambda sid: first_words[last]) and res["moments"][0]["slide"] == last
+        work = xi.result_path(p.dir)
+        work.parent.mkdir(parents=True, exist_ok=True)
+        work.write_text(json.dumps({"moments": [dict(m, slide=last)], "videos": [], "people": ["Elon Musk"], "vetted": xi.VETTED}))
+        c = web_gui.app.test_client()
+        d = c.post(f"/api/explainer/{pid}/interviews", json={"title": title, "action": "state"}).get_json()
+        got = d["interviews"]["result"]["moments"][0]
+        want = xi.scene_of(wrong or before[last], web_gui._xv_iv_slides(p), last)
+        assert got["slide"] == (want or last) and got["said"] and xi.load_result(p.dir)["moments"][0]["said"] == got["said"], got
+    finally:
+        web_gui._get_run_output_dir = keep
+    # The scenes change: numbered again, split, and gone.
+    said = "Hugging Face had to trace about seventeen thousand actions to work out what they did"
+    rows = [{"id": "s01", "spoken": "Number six is the AI that broke out."}, {"id": "s02", "spoken": said},
+            {"id": "s03", "spoken": "The targets paid in time and cleanup."}]
+    assert xi.scene_of(said, rows, "s02") == "s02" and xi.scene_of(said, rows, "s03") == "s02"
+    split = [rows[0], {"id": "s02", "spoken": "Hugging Face had to trace"}, rows[2],
+             {"id": "s104", "spoken": "about seventeen thousand actions to work out what they did"}]
+    assert xi.scene_of(said, split, "s02") == "s104", "the part with most of its words"
+    assert xi.scene_of(said, [rows[0], rows[2]], "s03") == "", "no scene says it"
+    res = {"moments": [{"slide": "s02", "said": said}]}
+    assert xi.locate(res, [rows[0], rows[2]]) and res["moments"][0]["lost"] is True and res["moments"][0]["said"] == said
+    assert xi.locate(res, rows) and res["moments"][0]["lost"] is False, "back when the scene is back (↶ Undo)"
+    assert not xi.locate(res, rows), "nothing moved: nothing is saved"
+    print("ok    the scenes' own words: each scene is shown to Claude with what it says, also after an intro or a video "
+          "slide; a list saved before is put on the scenes it was picked for; split, renumbered and gone scenes")
+
+
+def check_cut_only() -> None:
+    """10: a moment is cut and in no scene; later it goes after a scene or on one, with no second download."""
+    import web_gui
+    import test_video_slides as tv
+    root = Path(tempfile.mkdtemp(prefix="iv-cut-"))
+    title = "Cut only"
+    pid = xv.new_project_id()
+    p = tv.make_project(root / "run" / "explainer" / pid, title)
+    keep = web_gui._get_run_output_dir, xv.yt_download, web_gui._eleven_key
+    web_gui._get_run_output_dir = lambda script_title, create=True: root / "run"
+    web_gui._eleven_key = lambda: ""
+    got = []
+
+    def fake_dl(url, dest, *, on_progress=None, video_id="", section=None, runner=None):
+        got.append(section)
+        secs = section[1] - section[0]
+        tv.ffmpeg("-f", "lavfi", "-i", f"testsrc2=size=320x180:rate=30:duration={secs:.2f}", "-f", "lavfi", "-i",
+                  f"sine=frequency=500:sample_rate=48000:duration={secs:.2f}", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+                  "-c:a", "aac", "-shortest", str(dest))
+        info = xv.probe_video(dest)
+        return {"title": "t", "youtube_id": "elonVID0001", "seconds": info["seconds"], "width": info["w"],
+                "height": info["h"], "has_audio": True}
+    xv.yt_download = fake_dl
+    c = web_gui.app.test_client()
+
+    def post(**body):
+        d = c.post(f"/api/explainer/{pid}/interviews",
+                   json={"title": title, "action": "clip", "video": "elonVID0001", "start": 9.0, "end": 17.0, "label": "Elon", **body}).get_json()
+        assert d["success"], d
+        return d
+    try:
+        d = post(mode="cut", slide="s99")              # (a scene that is not there does not matter: it goes in none)
+        assert d["clip_state"] == "started" and d["clip_video"]
+        for _ in range(400):
+            pub = xv.yt_public(xv.open_project(p.dir))
+            if pub["videos"][0]["status"] == "ready" and not pub["videos"][0]["placing"] and any(x["status"] == "ready" for x in pub["clips"]):
+                break
+            time.sleep(0.05)
+        q = xv.open_project(p.dir)
+        clips = [x for x in xv.load_youtube(q.data)["clips"] if x["status"] != "placeholder"]      # (the script's own video cue)
+        assert len(clips) == 1 and clips[0]["status"] == "ready" and not clips[0].get("slide") and not xv.inserts_of(q.data), clips
+        assert abs(clips[0]["seconds"] - 8.0) < 0.2 and pub["videos"][0]["moment"] == ["elonVID0001", 9.0, 17.0]
+        d = post(mode="cut")
+        assert d["clip_state"] == "there" and d["clip_id"] == clips[0]["id"] and len(got) == 1, "cut once"
+        # Later: a video scene after a scene, from the finder; the same clip, no download. Then on a scene too: a second clip.
+        d = post(mode="after", slide="s01")
+        q = xv.open_project(p.dir)
+        assert d["clip_state"] == "placed" and [v["clip"] for v in xv.inserts_of(q.data)] == [clips[0]["id"]] and len(got) == 1
+        d = post(mode="slide", slide="s02", place="left")
+        q = xv.open_project(p.dir)
+        now = [x for x in xv.load_youtube(q.data)["clips"] if x["status"] != "placeholder"]
+        assert d["clip_state"] == "placed" and len(now) == 2 and [x["slide"] for x in now] == ["", "s02"] and len(got) == 1
+        # More of the moment was downloaded since (⏪ 5 s before): still the same moment.
+        xv.yt_update_video(q, now[0]["video"], section=[0.0, 40.0], widened=5)
+        assert post(mode="cut")["clip_state"] == "there" and len(got) == 1
+    finally:
+        web_gui._get_run_output_dir, xv.yt_download, web_gui._eleven_key = keep
+    for app in APPS:
+        html = (ROOT / app / "templates" / "index.html").read_text(encoding="utf-8")
+        for needle in ("✂️ Just cut it, place it later", "function _xvClipPlaceRow(c, dis)", "function xvClipPlace(id, mode)",
+                       "(loose ? _xvClipPlaceRow(c, dis) : '')", "🗂 Not in the video yet.", "function _xvNumText(t)",
+                       "function _xvIdText(t)", "feedback: _xvIdText(feedback)", "'after ' + _xvEsc(_xvNum(after))"):
+            assert needle in html, (app, needle)
+        for raw in ("'📍 On ' + _xvEsc(c.slide)", "const bits = [m.slide,", "'after ' + _xvEsc(after)", "_xvEsc(r.slides.join("):
+            assert raw not in html, (app, "an id is shown", raw)
+    print("ok    just cut it: cut and in no scene; asked again it is not cut twice; placed later after a scene and on a "
+          "scene with no second download, also after more of it was downloaded")
+
+
 if __name__ == "__main__":
+    check_scene_words()
+    check_cut_only()
     check_pieces()
     check_names()
     check_rule()

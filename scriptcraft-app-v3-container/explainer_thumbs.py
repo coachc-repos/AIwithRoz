@@ -108,7 +108,8 @@ def signatures(project, compiled: dict) -> dict:
     sections = _sections(compiled.get("html") or "")
     spots, pics, grain = xv.slide_spots_of(d), xv.pictures_of(d), xv.slide_grain_of(d)
     surfaces = xv.slide_surfaces_of(d)
-    free = d.get("free_scenes") or {}
+    import explainer_freescene as _free
+    free = {k: v for k, v in _free.cards(d).items() if v["on"]}         # (the hook's film is on the card of each of its slides)
     arts = d.get("articles") or []
     if isinstance(arts, dict):
         arts = arts.get("items") or []
@@ -126,7 +127,7 @@ def signatures(project, compiled: dict) -> dict:
         hosts = [w.get("layout") for w in compiled.get("host_windows") or [] if w["t0"] <= t < w["t1"]]
         out[sid] = _sig([VERSION, look, xv.surface_key(d), surfaces.get(sid) or "", meta, sections.get(sid, ""), spots.get(sid), pics.get(sid), grain.get(sid),
                          mine, hosts, s3_all if sid in s3_ids or m.get("plays3d") else "",
-                         (free.get(sid) or {}).get("made") if isinstance(free.get(sid), dict) else None,
+                         (free.get(sid) or {}).get("made"),
                          sorted((a.get("id"), a.get("spot") or "") for a in arts
                                 if isinstance(a, dict) and a.get("slide") == sid)])
     return out

@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 import sys
 import tempfile
 from pathlib import Path
@@ -92,7 +93,7 @@ def main() -> None:
         assert '"glass": _xv.glass_on(d),' in gui and 'if "glass" in data:' in gui, app
         html = (ROOT / app / "templates" / "index.html").read_text(encoding="utf-8")
         for needle in ('id="xvGlass" checked onchange="xvGlassToggle(this.checked)"', "async function xvGlassToggle(on)",
-                       "glassBox.checked = s.glass !== false;", "s.hidden, s.free_scenes, s.glass,"):
+                       "glassBox.checked = s.glass !== false;", " s.glass,"):
             assert needle in html, (app, needle)
     print("ok    glass panels: cards, chips, a slide's own boxes and a 2D scene's caption band are see-through and frosted; off = solid")
 
@@ -101,14 +102,39 @@ def test_3d_overlays_are_glass():
     """The caption plaque and the corner graphics over a 3D scene (user, 2026-12-11: "I want these
     overlay graphics glassy (semi - transparent)")."""
     from pathlib import Path as _P
-    css = (_P(__file__).resolve().parents[1] / "explainer_styles.py").read_text(encoding="utf-8")
-    rule = css[css.index("body.glass #s3d-cap, body.glass.look-model-world #s3d-cap, body.glass #s3d-gfx .gfx {"):]
-    rule = rule[:rule.index("}")]
-    assert "backdrop-filter: blur(" in rule
-    # (2026-12-11: "looks washed out -- make this pop more but still semi-translucent": the scene behind is
-    # darkened and kept in colour, the tint is deep but never solid)
-    assert "brightness(0.62)" in rule and "saturate(1.9)" in rule and "rgba(6, 10, 22, 0.74)" in rule
-    assert "rgba(17, 22, 32, 0.46)" not in rule
+    here = _P(__file__).resolve().parents[1]
+    css = (here / "explainer_styles.py").read_text(encoding="utf-8")
+    for first in ("body.glass3d #s3d-cap, body.glass3d.look-model-world #s3d-cap,", "body.glass3d #s3d-read .rd {"):
+        rule = css[css.index(first):]
+        rule = rule[:rule.index("}")]
+        # The scene is softened, not hidden (2026-12-27: "glassier and semi -transparent"), and darkened a little
+        # first, so white words read over a white scene (2026-12-11: over a light scene it "looks washed out").
+        assert "backdrop-filter: blur(" in rule and "brightness(0.62)" in rule and "saturate(1.5)" in rule, first
+        tint = [float(x.split(",")[3]) for x in re.findall(r"rgba\(([^)]+)\)", rule[:rule.index("backdrop-filter")])]
+        assert max(tint) <= 0.5, (first, tint)
+    assert "body.glass #s3d" not in css, "the 3D cards' glass does not go with the flat slides' (a board surface has none)"
+    # The page is told: the flat slides' glass goes with a board surface, the 3D cards' does not.
+    p = tv.make_project(Path(tempfile.mkdtemp(prefix="xv-glass3d-")))
+    p.add_version(xv.split_sections(RAW), "build", "checks")
+    for on, surface, want in ((True, "slate", (False, True)), (True, "navy", (True, True)), (False, "slate", (False, False))):
+        with p.lock:
+            p.data.update(glass=on, surface=surface)
+        page = xv.write_page(p, p.compile(), "render", "render.html").read_text(encoding="utf-8")
+        cfg = json.loads(page.split("<script>window.__EXPLAINER = ", 1)[1].split(";</script>", 1)[0])
+        assert (cfg["glass"], cfg["glass3d"]) == want, (on, surface, cfg["glass"], cfg["glass3d"])
+    # The boards that stand in the model world are glass too, and a label over a dark place is white.
+    js = (here / "static" / "explainer" / "scene3d.js").read_text(encoding="utf-8")
+    for needle in ("var GLASS3D = LOOK === 'model-world' && CFG.glass3d !== false", "function glassBoard(g, w, h, y) {",
+                   "glassBoard(g, 1.9, 0.86, 0.88);", "glassBoard(g, 1.5, 0.6, 1.3);", "var DARK_PLACE = { lab: 1, night: 1 };",
+                   "it.pill.classList.toggle('on-dark', dark);",
+                   # a light place has clear glass and black letters: the caption, the cards, the quote and the boards
+                   "var LIGHT_PLACE = { studio: 1, city: 1, site: 1, notebook: 1, map: 1 }, BOARD_INK = '';",
+                   "capEl.classList.toggle('on-light', lightPlace(cur.d));", "el.classList.toggle('on-light', clear);",
+                   "el.classList.toggle('on-light', lightPlace(R.d));", "BOARD_INK = GLASS3D && LIGHT_PLACE[sc.setting || 'site'] ? '#0b0d10' : '';",
+                   # the soft focus at the top and the bottom fades in (no line through the picture)
+                   "c.globalCompositeOperation = 'destination-in';"):
+        assert needle in js, needle
+    assert ".s3d-pill.on-dark { color: #ffffff;" in css and "#s3d-cap.on-light .t { color: #0b0d10; }" in css
 
 
 if __name__ == "__main__":

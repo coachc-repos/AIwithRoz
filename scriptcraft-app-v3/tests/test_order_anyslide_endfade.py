@@ -245,9 +245,9 @@ def check_any_slide() -> None:
         html = (ROOT / app / "templates" / "index.html").read_text(encoding="utf-8")
         for needle in ("function _xvIvSlide(k)", "function _xvIvTargets()", "function _xvIvSelect(k, m)", "function _xvIvButtons(k)",
                        "function xvIvPick(k, slide)", "const slide = _xvIvSlide(k);", "slide: slide, mode: mode,",
-                       "{ id: _XV_START, text: '⏮ The very beginning', on: false }", "(o.id === m.slide ? ' (suggested)' : '')",
+                       "{ id: _XV_START, text: '⏮ The very beginning', on: false }", "(o.id === fits ? ' (suggested)' : '')",
                        "x.disabled = on || x.dataset.ivoff === '1';", "' + _xvIvSelect(k, m)", "_xvIv.pick = {};",
-                       "b.slide === _XV_START ? 'at the very beginning' : 'after ' + b.slide"):
+                       "b.slide === _XV_START ? 'at the very beginning' : 'after ' + _xvNum(b.slide)"):
             assert needle in html, (app, needle)
         assert "🎬 Play after ' + _xvEsc(m.slide) + ' with its sound" not in html, "the buttons follow the menu, not only the suggestion"
     print("ok    a suggested clip goes on any slide: at the very beginning, after another video slide, muted on a "

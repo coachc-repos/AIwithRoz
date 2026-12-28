@@ -1864,7 +1864,7 @@ def make_scenes_3d(project, client, cancel, status, log, *, ids: Optional[list] 
                       "spoken": spoken, "raw": by_id[sid]["raw"].strip()[:9000]})
     if not items:
         return {**summary(project), "message": "No scenes to describe."}
-    status("scenes3d", f"{xv.MODEL_LABEL} is building {len(items)} section(s) as 3D scenes…", 0.1)
+    status("scenes3d", f"{xv.model_label()} is building {len(items)} section(s) as 3D scenes…", 0.1)
     look = xv.project_look(project)
     order = _order(project, None, compiled)
     # A long video is built a stretch at a time (one reply cannot hold a hundred scenes); each
@@ -1874,10 +1874,10 @@ def make_scenes_3d(project, client, cancel, status, log, *, ids: Optional[list] 
     for ci, chunk in enumerate(chunks):
         def prog(text, base=done, part=len(chunk)):
             if text.startswith("__retry__"):
-                status(message=f"{xv.MODEL_LABEL}: {text[10:]}")
+                status(message=f"{xv.model_label()}: {text[10:]}")
                 return
             n = base + min(part, len(re.findall(r'"kicker"\s*:', text)))
-            status(message=f"{xv.MODEL_LABEL} is building the 3D scenes… {n} of {len(items)}",
+            status(message=f"{xv.model_label()} is building the 3D scenes… {n} of {len(items)}",
                    progress=0.1 + 0.8 * min(1.0, n / max(1, len(items))))
 
         waiting = {it["id"] for later in chunks[ci:] for it in later}        # not built yet in this run
@@ -2073,12 +2073,12 @@ SCENES TO CHANGE
                 content.append({"type": "image", "source": {"type": "base64", "media_type": "image/png",
                                                             "data": base64.b64encode(png).decode("ascii")}})
         content.append({"type": "text", "text": task})
-        status("scenes3d", f"{xv.MODEL_LABEL} is editing {len(targets)} 3D scene(s)…"
+        status("scenes3d", f"{xv.model_label()} is editing {len(targets)} 3D scene(s)…"
                + (f" {ci * EDIT_BATCH} of {len(targets)} done" if ci else ""), 0.2 + 0.7 * ci / len(chunks))
 
         def prog(text):
             if text.startswith("__retry__"):
-                status(message=f"{xv.MODEL_LABEL}: {text[10:]}")
+                status(message=f"{xv.model_label()}: {text[10:]}")
 
         blocks = xv._context_blocks(project, timeline)
         res = xv.claude_call(client, blocks + content, max_tokens=min(64000, 8000 + 3000 * (len(chunk) + len(mates))),

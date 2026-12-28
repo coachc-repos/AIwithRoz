@@ -1345,7 +1345,7 @@
     var SCENE3D = {};
     (((CFG.film || {}).scenes) || []).forEach(function (sc) { if (sc && sc.id) SCENE3D[sc.id] = 1; });
     // 🎬 A free 3D scene (freescene.js) stands in for its slide the same way: no pane behind it, no layout check of its flat drawing.
-    (CFG.free || []).forEach(function (f) { if (f && f.id) SCENE3D[f.id] = 1; });
+    (CFG.free || []).forEach(function (f) { if (f && f.id) (f.slides || [f.id]).forEach(function (id) { SCENE3D[id] = 1; }); });
     function placePanes(c, o, t, SP, so) {
         if (!PANES) return;
         if (SP && so > 0) boxPane(paneSlide, SP, 'var(--bg)', so);
@@ -1413,6 +1413,8 @@
         var lum = m ? (0.299 * parseInt(m[1], 16) + 0.587 * parseInt(m[2], 16) + 0.114 * parseInt(m[3], 16)) / 255 : 0;
         GLASS = CFG.glass !== false && lum < 0.4 && !!document.body;     // (a light deck keeps its solid cards)
         if (GLASS) document.body.classList.add('glass');
+        // The cards over a 3D scene are glass whatever the slides lie on (explainer_styles.py, glass3d).
+        if (CFG.glass3d !== false && document.body) document.body.classList.add('glass3d');
         if (CFG.hud_label === false && document.body) document.body.classList.add('no-hud-label');   // no section label on top
     })();
     function glassMark(s) {
@@ -5241,6 +5243,8 @@
         (((CFG.film || {}).scenes) || []).forEach(function (sc) { in3d[sc.id] = 1; });
         // (a slide whose simulated demo plays is hidden: its own things make no sound, the demo's clicks and keys do)
         (CFG.sims || []).forEach(function (d) { in3d[d.id] = 1; });
+        // (nor a slide whose free 3D scene plays: its counts and cards are not seen)
+        (CFG.free || []).forEach(function (f) { if (f && f.id) (f.slides || [f.id]).forEach(function (id) { in3d[id] = 1; }); });
         slides.forEach(function (s) {
             if (in3d[s.el.id]) return;
             try { prep(s); } catch (e) { return; }
@@ -5578,12 +5582,13 @@
         // stops as soon as the video plays and goes on at the next pause.
         var warmTimer = 0;
         function warmLater() {
-            if (warmTimer || !window.__s3dWarm) return;
+            if (warmTimer || !(window.__s3dWarm || (window.XVFree && XVFree.warm))) return;
             warmTimer = setTimeout(function () {
                 warmTimer = 0;
                 if (bookPlaying) return;
                 var r = 'done';
-                try { r = window.__s3dWarm(lastT); } catch (e) { r = 'done'; }
+                try { r = window.__s3dWarm ? window.__s3dWarm(lastT) : 'done'; } catch (e) { r = 'done'; }
+                if (r === 'done' && window.XVFree && XVFree.warm && !CHECKING) { try { r = XVFree.warm(lastT, window.devicePixelRatio || 1); } catch (e) { r = 'done'; } }
                 if (r === 'done') return;
                 if (r === 'more') { try { seek(lastT); } catch (e) {} }
                 warmLater();

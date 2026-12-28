@@ -13775,6 +13775,10 @@ def _xv_demo_public(p, comp: dict) -> dict:
 
 
 def _xv_state(p) -> dict:
+    # The jobs are read BEFORE what they make: a job that ends while this answer is put together then still says
+    # "running" and the page looks once more. The other way round (until 2026-12-27) it said "done" beside a list
+    # without the finished file.
+    job_now, jobs_now, busy_now = _xv.job_status(p.id), _xv.jobs_of(p.id), sorted(_xv.busy_scenes(p.id))
     _xv_demo_settle(p)
     d = p.data
     try:   # the narration copy's version: the preview loads it again when it changes (a fix, a clean-up)
@@ -13808,10 +13812,9 @@ def _xv_state(p) -> dict:
         # 🎥 B-roll backgrounds: on or off, the slides that have one, the ones that can, the app's picks.
         "broll": _xv_broll_state(p),
         **_xv_mix_state(p),         # 🎛 "mix" (the mixed look) and ✂️ "footage" (the boards' footage cut-outs)
-        # 🎬 Free 3D scenes: {slide: {idea, on, made, cost, notes}} (the programs stay on the server)
-        "free_scenes": {k: {"idea": v.get("idea") or "", "on": bool(v.get("on", True)), "made": v.get("made") or 0,
-                            "cost": v.get("cost") or 0, "notes": list(v.get("notes") or [])[-3:]}
-                        for k, v in (d.get("free_scenes") or {}).items() if isinstance(v, dict) and v.get("code")},
+        # 🎬 Free 3D scenes: {slide: {idea, on, made, cost, notes, film: how many slides its film plays on, else 0}}
+        # (the programs stay on the server)
+        "free_scenes": __import__("explainer_freescene").cards(d),
         # 🖥️ Simulated demos: {slide: {idea, on, made, cost, notes, app, steps}} (the specs stay on the server)
         "app_demos": {k: {"idea": v.get("idea") or "", "on": bool(v.get("on", True)), "made": v.get("made") or 0,
                           "cost": v.get("cost") or 0, "notes": list(v.get("notes") or [])[-3:],
@@ -13834,7 +13837,7 @@ def _xv_state(p) -> dict:
         "logos": {k: {**{x: v.get(x) for x in ("name", "kind", "aspect", "recolored", "recolor", "source", "updated")},
                       "path": f"logos/{v.get('file')}"}
                   for k, v in (d.get("logos") or {}).items()},
-        "job": _xv.job_status(p.id), "jobs": _xv.jobs_of(p.id), "busy_scenes": sorted(_xv.busy_scenes(p.id)), "chrome": bool(_xv.find_chrome()), "model": _xv.MODEL_LABEL,
+        "job": job_now, "jobs": jobs_now, "busy_scenes": busy_now, "chrome": bool(_xv.find_chrome()), "model": _xv.MODEL_LABEL,
         "span": d.get("span"), "host": None,
         "full_voiceover": _xv_full_voiceover_public(p),       # the video was made on the beginning of a longer voiceover
         "visual_style": _xv.visual_style_key(None, d.get("visual_style")),
@@ -16696,14 +16699,16 @@ def explainer_free_scene(pid):
         else:
             had = _free.set_on(p, sid, action == "on")
             if had and action == "on":
-                _xv_free_leave_world(p, sid)
+                for one in (_free.scenes_of(p.data).get(_free.key_for(p.data, sid)) or {}).get("span") or [sid]:
+                    _xv_free_leave_world(p, one)
         if not had:
             return jsonify({"success": False, "error": "That slide has no free scene yet."}), 400
         _xv_log(f"🎬 Free scene {sid}: {'removed' if action == 'remove' else 'plays' if action == 'on' else 'turned off (its program is kept)'}")
         return jsonify({"success": True, **_xv_state(p)})
     if action == "hook":
-        # 🔥 Every scene of the hook as a 3D action scene, one after the other (user, 2026-12-27: "the hook scenes
-        # MUST be more exciting, more action, more advanced 3D scenes"). `again`: also the ones that have one.
+        # 🔥 The whole hook as ONE film: one place, one camera move, in the quiet grey look (user, 2026-12-27, of a set
+        # for every phrase: "jump all over the place and are very random ... way too colorful way too bright").
+        # `again`: write a new one when there is one.
         if not _xv.find_chrome():
             return jsonify({"success": False, "error": "Free scenes need Google Chrome on this computer: every new scene is "
                             "run there first, before it may play."}), 400
@@ -16711,52 +16716,37 @@ def explainer_free_scene(pid):
         if hook_client is None:
             return jsonify({"success": False, "needs_key": True, **_xv_state(p),
                             "error": "Add your Anthropic API key in 🔑 API Keys first."}), 400
-        have = _free.scenes_of(p.data)
-        ids = [k for k in _free.hook_ids(p.compile()) if data.get("again") or not (have.get(k) or {}).get("code")]
+        ids = _free.film_ids(p, p.compile())
         if not ids:
+            return jsonify({"success": False, **_xv_state(p), "error": "This video has no hook scene to film: its opening is video only."}), 400
+        if (_free.scenes_of(p.data).get(_free.FILM) or {}).get("on", False) and not data.get("again"):
             return jsonify({"success": True, "nothing": True, **_xv_state(p)})
+        notes = (data.get("notes") or "").strip()[:2000]
 
         def hook_job(proj, cancel, status):
-            made, failed, spent = [], [], 0.0
-            for n, one_id in enumerate(ids):
-                if cancel is not None and cancel.is_set():
-                    break
+            res = _free.make_scene(proj, hook_client, cancel, status, _xv_log, sid=_free.FILM, notes=notes)
+            for one in res["changed"]:
+                _xv_free_leave_world(proj, one)
+            return {"message": f"🔥 The hook is one film now (${res['cost']:.2f}): {res['idea']}", "changed": res["changed"]}
 
-                def part(*a, _n=n, **k):          # each scene's own progress, as a share of the whole job
-                    try:
-                        frac = float(a[2]) if len(a) > 2 else float(k.get("progress") or 0)
-                    except (TypeError, ValueError):
-                        frac = 0.0
-                    msg = (a[1] if len(a) > 1 else k.get("message")) or ""
-                    status("freescene", f"Hook scene {_n + 1} of {len(ids)}: {msg}", (_n + frac) / len(ids))
-                try:
-                    res = _free.make_scene(proj, hook_client, cancel, part, _xv_log, sid=one_id)
-                    _xv_free_leave_world(proj, one_id)
-                    made.append(one_id)
-                    spent += float(res.get("cost") or 0)
-                except _xv.Cancelled:
-                    raise
-                except Exception as e:  # noqa: BLE001 - the other scenes of the hook are still made
-                    failed.append(one_id)
-                    _xv_log(f"🔥 Hook scene {one_id} was not made: {str(e)[:200]}")
-            return {"message": f"🔥 {len(made)} hook scene(s) are 3D action scenes now (${spent:.2f})"
-                    + (f"; not made: {', '.join(failed)} (see the log)" if failed else ""), "changed": made}
-
-        # (in a lane of its own, like a scene rewritten beside the video: the other scenes stay free to change
-        # for the half hour this takes)
+        # (in a lane of its own, like a scene rewritten beside the video: the other scenes stay free to change)
         if set(ids) & _xv.busy_scenes(p.id):
             return jsonify({"success": False, **_xv_state(p),
                             "error": "A hook scene is being rewritten right now. Try again when it is done."}), 409
         if not _xv.start_job(p, "freescene", hook_job, _xv_log, lane="scene",
-                             label=f"🔥 Hook in 3D ({len(ids)} scene(s))", scenes=list(ids)):
+                             label=f"🔥 The hook as one film ({len(ids)} scene(s))", scenes=list(ids)):
             return jsonify({"success": False, **_xv_state(p),
                             "error": "Something is already running for this video. Try again when it is done."}), 409
-        logger.info(f"🔥 Explainer hook in 3D: {', '.join(ids)}")
+        logger.info(f"🔥 Explainer hook film: {', '.join(ids)}{': ' + notes[:160] if notes else ''}")
         return jsonify({"success": True, "hook": ids, **_xv_state(p)})
     if action != "make":
         return jsonify({"success": False, "error": "Unknown action."}), 400
+    sid = _free.key_for(p.data, sid)            # (a slide of the hook's film: the film is what is written)
     try:
-        _free.scene_request(p, p.compile(), sid)
+        if sid == _free.FILM:
+            _free.film_request(p, p.compile(), _free.film_ids(p, p.compile()))
+        else:
+            _free.scene_request(p, p.compile(), sid)
     except ValueError as e:
         return jsonify({"success": False, "error": str(e)}), 400
     if not _xv.find_chrome():
@@ -16770,7 +16760,8 @@ def explainer_free_scene(pid):
 
     def job(proj, cancel, status):
         res = _free.make_scene(proj, client, cancel, status, _xv_log, sid=sid, notes=notes)
-        _xv_free_leave_world(proj, sid)
+        for one in res["changed"]:
+            _xv_free_leave_world(proj, one)
         return {"message": f"🎬 Free scene on {res['message']} (${res['cost']:.2f})", "changed": res["changed"]}
 
     if not _xv.start_job(p, "freescene", job, _xv_log):
@@ -17018,9 +17009,26 @@ def explainer_sources(pid):
 
 
 def _xv_demo_slides(p) -> list:
-    compiled = p.compile() if p.data.get("current") else {}
-    return [{"id": m["id"], "t0": float(m.get("t0") or 0), "t1": float(m.get("t1") or 0),
-             "spoken": m.get("spoken") or ""} for m in (compiled.get("slides") or [])]
+    """The version's slides in playing order: their place in the finished video (t0, t1), on the
+    narration's own clock (n0, n1), and everything the narration says on each. The two clocks differ by
+    the intro and the video slides before a slide: its words are never read with t0 / t1 (user,
+    2026-12-27: "the slide number that the clip downloader is recommending is way off at times")."""
+    if not p.data.get("current"):
+        return []
+    compiled = p.compile()
+    clock, tl, out = compiled.get("clock") or {}, p.timeline(), []
+    for m in compiled.get("slides") or []:
+        n0, n1 = _xv.narr_window(m, clock)
+        out.append({"id": m["id"], "t0": float(m.get("t0") or 0), "t1": float(m.get("t1") or 0), "n0": n0, "n1": n1,
+                    "spoken": _xv.spoken_of(tl, m, clock)})
+    return out
+
+
+def _xv_iv_slides(p) -> list:
+    """The scenes a moment of an interview can be picked for: those where the narration speaks, without
+    the hidden and the removed ones, in playing order."""
+    away = set(_xv.hidden_slides_of(p.data))
+    return [s for s in _xv_demo_slides(p) if s["spoken"].strip() and s["id"] not in away]
 
 
 def _xv_demo_build(p, run_dir: Path, place: str = "") -> list:
@@ -17146,9 +17154,7 @@ def explainer_demo(pid):
                 return jsonify({"success": False, "error": "Pick the slides the demo covers."}), 400
             notes = {c.get("slide"): c.get("note") or "" for c in _xv.load_youtube(p.data)["clips"]
                      if c.get("status") == "placeholder"}
-            tl = p.timeline()
-            rows = [{"id": s["id"], "spoken": tl.window_text(s["t0"], s["t1"]) or s["spoken"],
-                     "note": notes.get(s["id"], "")} for s in slides]
+            rows = [{"id": s["id"], "spoken": s["spoken"], "note": notes.get(s["id"], "")} for s in slides]
             # Pages already suggested or saved for this script. A slide with none is looked up
             # (capped web search inside plan_steps); a search-results page is never one of them.
             known_pages = []
@@ -17480,11 +17486,42 @@ def _xv_sentence_fit_bg(p, clip_ids: list) -> None:
 _XV_IV_WANT: dict = {}        # (project folder, video id) -> (slide, mode, place): where a moment still downloading goes when it is cut
 
 
+def _xv_iv_cut(p, video: dict, label: str) -> dict:
+    """A new clip of a downloaded moment: on its whole sentences when they were found, else as it was picked."""
+    secs = max(1.0, float(video.get("seconds") or 0) or 1.0)
+    want = video.get("fit") or video.get("want")
+    a, b = (float(want[0]), min(float(want[1]), secs - 0.05)) if isinstance(want, list) and len(want) == 2 else (0.0, secs - 0.05)
+    return _xv.yt_add_clip(p, video["id"], f"{a:.3f}", f"{b:.3f}", label=label or video.get("title") or "")
+
+
+def _xv_iv_where(p, slide: str, mode: str) -> str:
+    """Where a moment goes, for the log: by the scene's number on the page (its place in the video), not its id."""
+    if mode == "cut":
+        return "cut, not in the video yet"
+    if slide == _xv.INSERT_START:
+        return "at the very beginning"
+    return ("after " if mode == "after" else "on ") + _xv_scene_no(p, slide)
+
+
+def _xv_scene_no(p, sid: str) -> str:
+    """A scene's number as the page shows it (_xvNum in index.html): its place among the scenes, not its id."""
+    try:
+        trim = p.data.get("trim_days") if isinstance(p.data.get("trim_days"), dict) else {}
+        gone = set(_xv.deleted_slides_of(p.data)) | (set(_xv.hidden_slides_of(p.data)) & set(trim.get("hid") or []))
+        ids = [m["id"] for m in p.compile().get("slides") or []
+               if (re.fullmatch(r"s\d+", m.get("id") or "") or (m.get("new_slide") and m.get("role") != "subscribe"))
+               and m["id"] not in gone]
+        return f"s{ids.index(sid) + 1:0{3 if len(ids) > 99 else 2}d}"
+    except Exception:  # noqa: BLE001 - only a name in a message
+        return sid
+
+
 def _xv_interview_place(p, vid: str, slide: str, mode: str, place: str, label: str, known: set) -> dict:
     """Put the downloaded moment `vid` in the video: on `slide` (under the narration), in
     place of whatever clip is on that slide now (user, 2026-12-04: "If there is a clip
     already just replace it"), or as a video slide after it. A clip of the moment that
-    is in use elsewhere stays there: a new one is cut from the download (no download)."""
+    is in use elsewhere stays there: a new one is cut from the download (no download).
+    mode "cut": only cut, in no slide."""
     bundle = _xv.load_youtube(p.data)
     video = next((v for v in bundle["videos"] if v.get("id") == vid), None)
     if video is None or video.get("status") != "ready":
@@ -17492,17 +17529,14 @@ def _xv_interview_place(p, vid: str, slide: str, mode: str, place: str, label: s
     mine = [c for c in bundle["clips"] if c.get("video") == vid and c.get("status") == "ready"]
     ins = _xv.inserts_of(p.data)
     in_insert = {v.get("clip") for v in ins}
+    if mode == "cut":
+        # ✂️ Only cut (user, 2026-12-27: "I need to be able to find clips but just create a cut of them without
+        # first putting them into the scenes yet and work them into the scene with a clip or video scene later").
+        return {"state": "there" if mine else "cut", "replaced": "", "clip": (mine[0] if mine else _xv_iv_cut(p, video, label))["id"]}
 
     def free_clip() -> dict:
         got = next((c for c in mine if not c.get("slide") and c["id"] not in in_insert), None)
-        if got:
-            return got
-        secs = max(1.0, float(video.get("seconds") or 0) or 1.0)
-        want = video.get("fit") or video.get("want")
-        if isinstance(want, list) and len(want) == 2:
-            return _xv.yt_add_clip(p, vid, f"{float(want[0]):.3f}", f"{min(float(want[1]), secs - 0.05):.3f}",
-                                   label=label or video.get("title") or "")
-        return _xv.yt_add_clip(p, vid, "0", f"{secs - 0.05:.2f}", label=label or video.get("title") or "")
+        return got or _xv_iv_cut(p, video, label)
 
     if mode == "after":
         if any(v.get("after") == slide and v.get("clip") in {c["id"] for c in mine} for v in ins):
@@ -17527,17 +17561,24 @@ def _xv_interview_clip(p, yt_id: str, start: float, end: float, slide: str, mode
     the narration) or as a video slide after it (narration pauses, its sound plays).
     Returns {"state", "replaced"}: "started" (downloading now), "downloading" (it was
     already on its way: it goes where this last click asked), "placed" (it was already
-    downloaded: it is in the video now) or "there" (it is already where it was asked)."""
+    downloaded: it is in the video now), "there" (it is already where it was asked) or
+    "cut" (mode "cut": it is cut and in the clips list, in no slide)."""
     import explainer_interviews as _xi
     url = _xi.watch_url(yt_id)
     # With room around it (the second pass finds where its first sentence starts and its last one ends).
     pad0 = min(float(start), _xv.SENTENCE_PAD_HEAD)
-    rec, created = _xv.yt_begin_section(p, url, float(start) - pad0, float(end) + _xv.SENTENCE_PAD_TAIL, label)
+    # The same moment is the same download, also when more of it was downloaded since (⏪ 5 s before).
+    moment = [yt_id, round(float(start), 2), round(float(end), 2)]
+    rec = next((v for v in _xv.load_youtube(p.data)["videos"] if v.get("moment") == moment and v.get("status") != "error"), None)
+    created = False
+    if rec is None:
+        rec, created = _xv.yt_begin_section(p, url, float(start) - pad0, float(end) + _xv.SENTENCE_PAD_TAIL, label)
+        _xv.yt_update_video(p, rec["id"], moment=moment)
     vid = rec["id"]
     key = (str(p.dir.resolve()), vid)
     if known is None:
         known = {m["id"] for m in p.compile().get("slides") or []}
-    will_replace = "" if mode == "after" else next(
+    will_replace = "" if mode != "slide" else next(
         (c.get("label") or "a clip" for c in _xv.load_youtube(p.data)["clips"]
          if c.get("slide") == slide and c.get("status") == "ready" and c.get("video") != vid), "")
     if not created:
@@ -17545,8 +17586,8 @@ def _xv_interview_clip(p, yt_id: str, start: float, end: float, slide: str, mode
         # to the slide"): this used to do nothing at all.
         if rec.get("status") == "ready":
             out = _xv_interview_place(p, vid, slide, mode, place, label, known)
-            if out["state"] == "placed":
-                _xv_log(f"🎙️ Interview clip on {slide}: {label} ({_xv.fmt_secs(start)}–{_xv.fmt_secs(end)})"
+            if out["state"] in ("placed", "cut"):
+                _xv_log(f"🎙️ Interview clip {_xv_iv_where(p, slide, mode)}: {label} ({_xv.fmt_secs(start)}–{_xv.fmt_secs(end)})"
                         + (f", in place of {out['replaced']}" if out["replaced"] else ""))
             return {**out, "video": vid}
         _XV_IV_WANT[key] = (slide, mode, place)
@@ -17580,7 +17621,7 @@ def _xv_interview_clip(p, yt_id: str, start: float, end: float, slide: str, mode
             w_slide, w_mode, w_place = _XV_IV_WANT.pop(key, (slide, mode, place))
             now_known = {m["id"] for m in p.compile().get("slides") or []}
             out = _xv_interview_place(p, vid, w_slide, w_mode, w_place, label, now_known)
-            _xv_log(f"🎙️ Interview clip on {w_slide}: {label} ({_xv.fmt_secs(start)}–{_xv.fmt_secs(end)})"
+            _xv_log(f"🎙️ Interview clip {_xv_iv_where(p, w_slide, w_mode)}: {label} ({_xv.fmt_secs(start)}–{_xv.fmt_secs(end)})"
                     + (f", in place of {out['replaced']}" if out.get("replaced") else ""))
         except Exception as e:  # noqa: BLE001 - shown on the video's row
             _XV_IV_WANT.pop(key, None)
@@ -17613,12 +17654,9 @@ def explainer_interviews(pid):
             client = _get_anthropic_client(timeout=600.0)
             if client is None:
                 return jsonify({"success": False, "error": "Add your Anthropic key in API Keys first."}), 400
-            slides = _xv_demo_slides(p)
+            slides = _xv_iv_slides(p)
             if not slides:
                 return jsonify({"success": False, "error": "Build the slides first."}), 400
-            tl = p.timeline()
-            for s in slides:
-                s["spoken"] = tl.window_text(s["t0"], s["t1"]) or s["spoken"]
             # The list: people (their interviews) and shows (their own channels), each searched on the
             # script's topic too. Nothing else is searched: not the topic on its own, not the script's
             # sources (user, 2026-12-27: "Remove both"). An empty box means nobody.
@@ -17639,10 +17677,7 @@ def explainer_interviews(pid):
             client = _get_anthropic_client(timeout=600.0)
             if client is None:
                 return jsonify({"success": False, "error": "Add your Anthropic key in API Keys first."}), 400
-            slides = _xv_demo_slides(p)
-            tl = p.timeline()
-            for s in slides:
-                s["spoken"] = tl.window_text(s["t0"], s["t1"]) or s["spoken"]
+            slides = _xv_iv_slides(p)
             _xi.start_more(p.dir, client=client, title=p.data.get("title") or "", slides=slides,
                            channels=_xv_channels_for, brands=_xi.brands_of(p.data))
             logger.info("🎙️ Clips: reading the rest of the transcripts")
@@ -17653,14 +17688,16 @@ def explainer_interviews(pid):
             start, end = float(data.get("start") or 0), float(data.get("end") or 0)
             known = {s["id"] for s in _xv_demo_slides(p)}
             slide = str(data.get("slide") or "")
-            mode = "after" if data.get("mode") == "after" else "slide"
+            mode = data.get("mode") if data.get("mode") in ("after", "cut") else "slide"
             # Any slide, not only the one Claude suggested (user, 2026-12-06: "this says s57 but I want to use
             # this elsewhere -- allow me to put it on different slide muted or added anywhere"). A video slide
             # can go after any slide of the narration, after another video slide or new slide, or at the very
             # beginning; a muted clip goes on a slide of the narration or on one of the user's new slides.
             metas = {m["id"]: m for m in (p.compile().get("slides") or [])} if p.data.get("current") else {}
             mine = {v["id"] for v in _xv.inserts_of(p.data)}
-            if mode == "after":
+            if mode == "cut":
+                slide = ""                  # (cut only: it goes in no slide until the user puts it on one)
+            elif mode == "after":
                 ok = slide == _xv.INSERT_START or slide in mine or (slide in metas and not metas[slide].get("insert"))
                 if not ok:
                     return jsonify({"success": False, "error": "Pick a slide for it to play after (or the very "
@@ -17672,7 +17709,7 @@ def explainer_interviews(pid):
                 if m is None:
                     return jsonify({"success": False, "error": "That slide is not in this version."}), 400
                 if m.get("insert") and not m.get("new_slide"):
-                    return jsonify({"success": False, "error": f"{slide} plays a video of its own: put the clip on "
+                    return jsonify({"success": False, "error": f"{_xv_scene_no(p, slide)} plays a video of its own: put the clip on "
                                     "a slide, or use 🎬 Play after it."}), 400
             label = re.sub(r"\s+", " ", str(data.get("label") or ""))[:80]
             placed = _xv_interview_clip(p, yt_id, start, end, slide, mode, str(data.get("place") or ""), label, known)
@@ -17680,7 +17717,16 @@ def explainer_interviews(pid):
             return jsonify({"success": False, "error": "Unknown action."}), 400
     except (_xi.InterviewError, _xv.YoutubeError, ValueError) as e:
         return jsonify({"success": False, "error": str(e)}), 400
-    result, vet_error = _xi.load_result(p.dir), ""
+    # Each moment on the scene that says its words now. A list from before 2026-12-27 was picked from each
+    # scene's words read on the wrong clock (t0 / t1 with the narration's words): those words are read the
+    # same way here once, and the scene that really says them is the one it was picked for.
+    rows = _xv_iv_slides(p)
+    metas = {m["id"]: m for m in p.compile().get("slides") or []} if rows else {}
+
+    def old_said(sid: str) -> str:
+        m = metas.get(sid)
+        return (p.timeline().window_text(float(m["t0"]), float(m["t1"])) or m.get("spoken") or "") if m else ""
+    result, vet_error = _xi.locate_saved(p.dir, rows, old_said), ""
     # A list saved under an older rule is checked once when the tab opens (user, 2026-12-27: "I dont' want
     # clips of other people speaking!"; 2026-12-07: small channels): the moments that break today's rule
     # stay in the file, in place, and are no longer offered.
@@ -17723,7 +17769,7 @@ def explainer_interviews(pid):
                                                     "people_suggested": _xi.people_for(_xi.load_result(p.dir)),
                                                     "topic": ""},
                     **({**_xv_state(p), "clip_state": placed.get("state"), "clip_replaced": placed.get("replaced") or "",
-                        "clip_video": placed.get("video") or ""}
+                        "clip_video": placed.get("video") or "", "clip_id": placed.get("clip") or ""}
                        if action == "clip" else {})})
 
 
@@ -17953,7 +17999,7 @@ def explainer_revise(pid):
             r = _s3d.revise_scenes_3d(proj, client, cancel, status, _xv_log, ids=ids3d, feedback=feedback)
             return {"message": r["message"], "changed": r["changed"]}
 
-        if not _xv.start_job(p, "revise", job3d, _xv_log):
+        if not _xv.start_job(p, "revise", _xv.with_writer(_xv.REVISE_MODEL, job3d), _xv_log):
             return jsonify({"success": False, "error": "Something is already running for this video."}), 409
         logger.info(f"✏️ Explainer revise (all {len(ids3d)} 3D scenes): {feedback[:200]!r}")
         return jsonify({"success": True, **_xv_state(p)})
@@ -17998,13 +18044,13 @@ def explainer_revise(pid):
             except Exception as e:
                 _xv_log(f"⚠️ Slide stills skipped: {e}", "warning")
         msgs, out = [], {"changed": []}
-        for sid in free_ids:
+        for sid in dict.fromkeys(_free.key_for(proj.data, i) for i in free_ids):      # (the hook's film is changed once, whichever of its slides are ticked)
             if cancel.is_set():
                 break
             r = _free.make_scene(proj, client, cancel, status, _xv_log, sid=sid, notes=feedback,
                                  look=bool(data.get("see", True)))
             msgs.append(f"🎬 {r['message']} (${r['cost']:.2f})")
-            out["changed"].append(sid)
+            out["changed"] += r["changed"]
         for sid in sim_ids:
             if cancel.is_set():
                 break
@@ -18057,6 +18103,7 @@ def explainer_revise(pid):
             __import__("explainer_reread").rebuilt(proj, out["changed"])
         return {"message": " ".join(msgs), **out}
 
+    job = _xv.with_writer(_xv.REVISE_MODEL, job)
     label = ("Style change" if data.get("agents") else "Revise") + (f": {len(ids)} scene(s)" if ids else "")
     # Claude rewriting some scenes as slides, 2D or cartoon scenes runs beside everything else: the video stays
     # free to edit, and other scenes can be sent to Claude at the same time (user, 2026-12-18). Its scenes are

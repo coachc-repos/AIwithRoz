@@ -159,7 +159,7 @@ final = {s["id"]: s["raw"] for s in xv.split_sections(p.composition())}
 assert changed == [a_id] and "Claude wrote this" in final[a_id], changed
 assert "<!--hand edit-->" in final[b_id], "the hand edit made meanwhile is still there"
 src = (ROOT / "web_gui.py").read_text(encoding="utf-8")
-assert 'lane="scene", label=label' in src and '"busy_scenes": sorted(_xv.busy_scenes(p.id))' in src and "_xv.is_lane(lane)" in src
+assert 'lane="scene", label=label' in src and "sorted(_xv.busy_scenes(p.id))" in src and '"busy_scenes": busy_now' in src and "_xv.is_lane(lane)" in src
 assert "function _xvBusyMarks()" in tpl and "Claude is rewriting this scene. The other scenes are free to change." in tpl
 
 # ---- 3. animated shots: a clip a drawn shot (stubbed), on the page and under a render

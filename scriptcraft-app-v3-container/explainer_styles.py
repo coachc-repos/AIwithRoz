@@ -526,40 +526,53 @@ body.look-model-world #s3d-cap { background: #23272c; border-left: 0; border-rad
 body.look-model-world #s3d-cap .k { color: #e8a07e; font-size: 17px; margin-bottom: 6px; }
 body.look-model-world #s3d-cap .t { color: #f4efe6; text-transform: uppercase; letter-spacing: 0.01em; font-size: 36px; }
 body.look-model-world #s3d-labels .s3d-pill { font-size: 24px; }
+/* On a dark place (the night city, the lab, the desk) black letters are lost: white there, with a soft dark shadow
+   and still no pale edge (scene3d.js, darkPlace). */
+body.look-model-world #s3d-labels .s3d-pill.on-dark { color: #ffffff; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.75), 0 2px 12px rgba(0, 0, 0, 0.6); }
 /* Glass (user, 2026-12-11, of the caption plaque over a 3D scene: "I want these overlay graphics glassy
-   (semi - transparent)"): with 🪟 Glass panels on, the caption and the corner graphics let the scene show
-   through, frosted so the words stay easy to read. Off = the solid cards. */
-body.glass #s3d-cap, body.glass.look-model-world #s3d-cap, body.glass #s3d-gfx .gfx {
-    /* (user, 2026-12-11: over a light scene the glass "looks washed out -- make this pop more but still
-       semi-translucent". A grey veil over a white scene is mid grey. So the scene behind is darkened and its
-       colour kept before the tint goes on: deep ink glass with the scene still moving in it, a bright rim,
-       an accent edge and pure white words.) */
-    background: linear-gradient(180deg, rgba(10, 16, 34, 0.62) 0%, rgba(6, 10, 22, 0.74) 100%);
-    -webkit-backdrop-filter: blur(16px) saturate(1.9) brightness(0.62) contrast(1.15);
-    backdrop-filter: blur(16px) saturate(1.9) brightness(0.62) contrast(1.15);
-    border: 1.5px solid rgba(255, 255, 255, 0.42); border-bottom-color: rgba(255, 255, 255, 0.16);
-    border-radius: 12px;
-    box-shadow: 0 18px 44px rgba(0, 0, 0, 0.42), 0 2px 6px rgba(0, 0, 0, 0.3), inset 0 1.5px 0 rgba(255, 255, 255, 0.34); }
-body.glass #s3d-cap .t, body.glass #s3d-cap .k, body.glass #s3d-gfx .gfx { text-shadow: 0 2px 8px rgba(0, 0, 0, 0.6); }
-body.glass #s3d-cap .t, body.glass.look-model-world #s3d-cap .t { color: #ffffff; }
-body.glass #s3d-gfx .gfx, body.glass.look-model-world #s3d-gfx .gfx { --text: #ffffff; --muted: #d5dbe8; --line: rgba(255, 255, 255, 0.22); }
-body.glass #s3d-gfx .gfx { border-top: 6px solid var(--accent); }
-/* The corner graphics are glass you can see through (user, 2026-12-19: "these graphics should be more glassy"):
-   a lighter tint so the scene shows in the card, a stronger frost, a bright rim all round, and a soft shine from
-   the top left corner. The words stay white with their shadow. */
-body.glass #s3d-gfx .gfx, body.glass.look-model-world #s3d-gfx .gfx {
-    background: linear-gradient(135deg, rgba(255, 255, 255, 0.26) 0%, rgba(255, 255, 255, 0.07) 34%, rgba(255, 255, 255, 0) 60%),
-                linear-gradient(180deg, rgba(14, 22, 44, 0.40) 0%, rgba(8, 12, 26, 0.52) 100%);
-    -webkit-backdrop-filter: blur(22px) saturate(1.8) brightness(0.74) contrast(1.08);
-    backdrop-filter: blur(22px) saturate(1.8) brightness(0.74) contrast(1.08);
-    border: 1.5px solid rgba(255, 255, 255, 0.62); border-bottom-color: rgba(255, 255, 255, 0.26);
-    border-right-color: rgba(255, 255, 255, 0.34); border-radius: 20px;
-    box-shadow: 0 22px 50px rgba(0, 0, 0, 0.34), 0 2px 6px rgba(0, 0, 0, 0.22), inset 0 1.5px 0 rgba(255, 255, 255, 0.55),
-                inset 0 -18px 30px rgba(255, 255, 255, 0.05); }
-body.glass #s3d-gfx .gfx { text-shadow: 0 2px 8px rgba(0, 0, 0, 0.7); }
-body.glass.look-model-world #s3d-cap .k { color: #ffb489; }
-body.glass.look-model-world #s3d-cap { border-left: 6px solid #ff9a62; }
-body.glass:not(.look-model-world) #s3d-cap { border-left: 6px solid var(--gold); }
+   (semi - transparent)"; 2026-12-19: "these graphics should be more glassy"; 2026-12-27: "text boxes on 3D scenes
+   should be glassier and semi -transparent"): with 🪟 Glass panels on, the caption and the corner graphics are one
+   sheet of clear glass. The scene shows through it, only softened; a bright rim, a shine from the top left corner.
+   The scene behind is darkened a little first, so the white words read over a white scene too (2026-12-11: over a
+   light scene the glass "looks washed out"). The class is glass3d, not glass: a board surface (slate, paper) takes
+   the glass off the flat slides, and until 2026-12-27 it took it off these cards as well, which lie over the 3D
+   picture and never on the board. Off = the solid cards. */
+body.glass3d #s3d-cap, body.glass3d.look-model-world #s3d-cap,
+body.glass3d #s3d-gfx .gfx, body.glass3d.look-model-world #s3d-gfx .gfx {
+    background: linear-gradient(135deg, rgba(255, 255, 255, 0.22) 0%, rgba(255, 255, 255, 0.06) 34%, rgba(255, 255, 255, 0) 60%),
+                linear-gradient(180deg, rgba(16, 24, 44, 0.24) 0%, rgba(10, 15, 30, 0.36) 100%);
+    -webkit-backdrop-filter: blur(9px) saturate(1.5) brightness(0.62);
+    backdrop-filter: blur(9px) saturate(1.5) brightness(0.62);
+    border: 1.5px solid rgba(255, 255, 255, 0.55); border-right-color: rgba(255, 255, 255, 0.28);
+    border-bottom-color: rgba(255, 255, 255, 0.2); border-radius: 18px;
+    box-shadow: 0 20px 46px rgba(0, 0, 0, 0.3), 0 2px 6px rgba(0, 0, 0, 0.2), inset 0 1.5px 0 rgba(255, 255, 255, 0.5),
+                inset 0 -16px 28px rgba(255, 255, 255, 0.05);
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.55), 0 2px 12px rgba(0, 0, 0, 0.5); }
+body.glass3d #s3d-gfx .gfx, body.glass3d.look-model-world #s3d-gfx .gfx {
+    --text: #ffffff; --muted: #e3e8f2; --line: rgba(255, 255, 255, 0.26); border-top: 4px solid var(--accent); }
+body.glass3d #s3d-cap .t, body.glass3d.look-model-world #s3d-cap .t { color: #ffffff; }
+body.glass3d #s3d-cap { border-left: 4px solid var(--gold); }
+body.glass3d.look-model-world #s3d-cap .k, body.glass3d.look-model-world #s3d-gfx .gt { color: #ffd3ba; }
+body.glass3d.look-model-world #s3d-cap { border-left: 4px solid #ff9a62; }
+/* On a light place (paper, the white city, the map) dark glass is a grey slab (user, 2026-12-27, of a caption over white
+   graph paper: "these text container overlayed on 3D scenes also need to be semi-transparent"). There the sheet is clear
+   glass with black words, as the labels are black there and white on a dark place (scene3d.js, lightPlace). */
+body.glass3d.look-model-world #s3d-cap.on-light, body.glass3d.look-model-world #s3d-gfx .gfx.on-light, body.glass3d.look-model-world #s3d-read .rd.on-light {
+    background: linear-gradient(120deg, rgba(255, 255, 255, 0.64) 0%, rgba(255, 255, 255, 0.34) 30%, rgba(255, 255, 255, 0.24) 70%, rgba(255, 255, 255, 0.42) 100%);
+    -webkit-backdrop-filter: blur(5px) saturate(1.8); backdrop-filter: blur(5px) saturate(1.8);
+    border-top-color: rgba(255, 255, 255, 0.95); border-right-color: rgba(255, 255, 255, 0.72); border-bottom-color: rgba(255, 255, 255, 0.58);
+    box-shadow: 0 24px 50px rgba(20, 28, 48, 0.28), 0 3px 8px rgba(20, 28, 48, 0.2), inset 0 1.5px 0 rgba(255, 255, 255, 1),
+                inset 0 0 0 1px rgba(255, 255, 255, 0.35);
+    text-shadow: 0 0 12px rgba(255, 255, 255, 0.75); }
+body.glass3d.look-model-world #s3d-gfx .gfx.on-light { --text: #0b0d10; --muted: #2a3240; --line: rgba(10, 16, 30, 0.2); border-top-color: var(--accent); }
+body.glass3d.look-model-world #s3d-gfx .gfx.on-light .u { color: color-mix(in srgb, var(--accent) 58%, #000000); }
+body.glass3d.look-model-world #s3d-cap.on-light .t { color: #0b0d10; }
+body.glass3d.look-model-world #s3d-cap.on-light .k, body.glass3d.look-model-world #s3d-gfx .gfx.on-light .gt { color: #a63c08; }
+body.glass3d.look-model-world #s3d-read .rd.on-light .rw { color: #a63c08; }
+body.glass3d.look-model-world #s3d-read .rd.on-light .rq { color: rgba(11, 13, 16, 0.42); }
+body.glass3d.look-model-world #s3d-read .rd.on-light .rq span.on { color: #0b0d10; }
+body.glass3d.look-model-world #s3d-read .rd.on-light .rq span.now { color: #c2410c; }
+body.glass3d.look-model-world #s3d-read .rd.on-light.x::after { background: #0b0d10; }
 /* Corner graphics (user, 2026-12-04: "graphics overlays on the corner that show counters, meters, numbers,
    bars, timelines, dollars ... a solid graphic on top of the 3D scene"): a solid card in a corner of the
    frame, in the caption's own material. scene3d.js places each one and moves its figure. */
@@ -572,6 +585,14 @@ body.glass:not(.look-model-world) #s3d-cap { border-left: 6px solid var(--gold);
     box-shadow: 6px 8px 0 rgba(0, 0, 0, 0.18), 0 18px 44px rgba(0, 0, 0, 0.34), 0 4px 10px rgba(0, 0, 0, 0.2); }
 #s3d-read .rw, #xv-read .rw { font-size: 21px; font-weight: 750; letter-spacing: 0.14em; text-transform: uppercase; color: var(--gold); margin-bottom: 12px; }
 #s3d-read .rw:empty, #xv-read .rw:empty { display: none; }
+/* Over a 3D scene the quote card is the same clear glass (user, 2026-12-27); it holds more words, so a little deeper. */
+body.glass3d #s3d-read .rd { background: linear-gradient(135deg, rgba(255, 255, 255, 0.2) 0%, rgba(255, 255, 255, 0.05) 30%, rgba(255, 255, 255, 0) 56%),
+                linear-gradient(180deg, rgba(12, 18, 36, 0.38) 0%, rgba(8, 12, 26, 0.5) 100%);
+    -webkit-backdrop-filter: blur(12px) saturate(1.5) brightness(0.62); backdrop-filter: blur(12px) saturate(1.5) brightness(0.62);
+    border: 1.5px solid rgba(255, 255, 255, 0.5); border-right-color: rgba(255, 255, 255, 0.26); border-bottom-color: rgba(255, 255, 255, 0.18);
+    border-left: 5px solid var(--gold); border-radius: 18px; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.5), 0 2px 12px rgba(0, 0, 0, 0.45);
+    box-shadow: 0 20px 46px rgba(0, 0, 0, 0.32), 0 2px 6px rgba(0, 0, 0, 0.2), inset 0 1.5px 0 rgba(255, 255, 255, 0.46); }
+body.glass3d #s3d-read .rq { color: rgba(255, 255, 255, 0.52); }
 /* 🏷️ The post a commentary scene is about, small in a top corner of the frame (runtime.js placePostTag; user,
    2026-12-23: "a graphic in the corner of the commentary so the viewer knows which post it is commenting about").
    One deep ink card in every look, as the quote card: the X logo, who posted, the post's first words. */

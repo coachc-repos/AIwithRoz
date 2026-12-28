@@ -157,7 +157,7 @@ def check_refused() -> None:
                 "return function (t) { if (t > 3) b.nothing.here = 1; };", "The program stopped at")
     # The names it may not use are empty inside it, whatever the lint missed (the lint is taken away for this one).
     keep = fs.lint
-    fs.lint = lambda code: []
+    fs.lint = lambda code, most=0: []
     try:
         r = refused("S.sky('day');\nvar w = [window, document, fetch, setTimeout, Date, performance, localStorage, XVFree].filter(Boolean);\n"
                     "if (w.length) throw new Error('it can reach ' + w.length + ' things'); S.nope();", "The program stopped")
@@ -256,6 +256,7 @@ def check_writer() -> None:
 
     def fake(client, blocks, **k):
         calls.append(blocks)
+        assert k.get("model") == "claude-opus-5-6", k.get("model")          # (a new scene is written by Opus 5.6)
         code = replies.pop(0)
         return {"text": json.dumps({"idea": "A blue tower; an amber one comes up for the founder.", "code": code}),
                 "usage": {"input_tokens": 1000, "output_tokens": 2000}, "stop_reason": "end_turn"}
@@ -275,6 +276,8 @@ def check_writer() -> None:
         assert calls[0][0]["text"] == "CONTEXT" and "TASK: WRITE ONE FREE 3D SCENE" in text and "THE KIT (S)" in text
         assert "THE SCENE: s01" in text and "Elon[0.0] Musk[0.3] said[0.6] one[0.9]" in text and "Said just after it" in text
         assert "none: do not use S.screen with a key." in text and "Write the program for this scene." in text
+        # (user, 2026-12-27: "make sure you aren't just taking meshy object and animating them": no library is offered)
+        assert rec["look"] == 2 and "MODEL LIBRARY" not in text and "CUSTOM, NOT A LIBRARY" in text and "GREY, WITH ONE ACCENT" in text
         # Refused once (it throws): it goes back with the reason and the program, and the fixed one is saved.
         calls.clear()
         replies[:] = ["S.sky('day');\nS.nope(1);", SIMPLE.replace("#3b6fd1", "#2f9e6b")]
@@ -311,8 +314,8 @@ def check_writer() -> None:
         r = go(sid="s01")
         assert len(calls) == 2 and fs.scenes_of(xv.open_project(p.dir).data)["s01"]["code"] == richer
         look = calls[1]
-        assert sum(1 for b in look if b.get("type") == "image") == 3 and "LOOK AT YOUR SCENE" in look[-1]["text"]
-        assert "THE PROGRAM AS IT IS NOW" in look[-1]["text"] and "Do not make it simpler" in look[-1]["text"]
+        assert sum(1 for b in look if b.get("type") == "image") == 3 and "LOOK AT YOUR FILM" in look[-1]["text"]
+        assert "THE PROGRAM AS IT IS NOW" in look[-1]["text"] and "Do not add colour, speed or more things" in look[-1]["text"]
         assert any("made richer after a look at its stills" in m for m in logs)
         # A richer program that does not play: the first one is kept, and nothing fails.
         calls.clear()
@@ -408,7 +411,7 @@ def check_in_the_video() -> None:
     xv.set_slides_hidden(p, ["s01"], False)
     for app in APPS:
         js = (ROOT / app / "static" / "explainer" / "runtime.js").read_text(encoding="utf-8")
-        for needle in ("(CFG.free || []).forEach(function (f) { if (f && f.id) SCENE3D[f.id] = 1; });", "function drawFree(t, k) {",
+        for needle in ("(CFG.free || []).forEach(function (f) { if (f && f.id) (f.slides || [f.id]).forEach(function (id) { SCENE3D[id] = 1; }); });", "function drawFree(t, k) {",
                        "XVBoard.paint(ctx, canvas, t);\n            drawFree(t, k);\n            punchUnder(underNow);\n            punchHoles(holes, frame);",
                        "drawFree(t, k);\n        punchUnder(underNow);\n        punchHoles(holes, frame);\n    }"):
             assert needle in js, (app, needle)
@@ -508,11 +511,11 @@ def check_controls() -> None:
         (web_gui._get_run_output_dir, web_gui._get_anthropic_client, xv.claude_call, xv._context_blocks) = keep
     for app in APPS:
         html = (ROOT / app / "templates" / "index.html").read_text(encoding="utf-8")
-        for needle in ("const cur = fr && fr.on ? 'free' : pick === 'scene' ? 'scene' : pick === 'slide' ? flat : 'auto';",
+        for needle in ("cur = fr && fr.on ? 'free' : pick === 'scene' ? 'scene' : pick === 'slide' ? flat : 'auto';",
                        ".concat([['free', 'Free 3D scene' + (fr ? (fr.on ? '' : ' (made, off)') : ' (Claude writes it)')]]);",
                        "if (fr) return _xvFreePost({ slide: id, action: 'on' }", "if (was === 'free' && fr) await _xvFreePost({ slide: id, action: 'off' });",
                        "async function xvFreeMake(id, again)", "function _xvFreeLine(m, running)", "+ ctlRow(m) + cueLine(m) + _xvFreeLine(m, running)",
-                       "s.slide_grain, s.hidden, s.free_scenes,", "_xvPost(_xvApi('/free-scene'), Object.assign({ title: _xv.title }, body))"):
+                       "s.free_scenes,", "_xvPost(_xvApi('/free-scene'), Object.assign({ title: _xv.title }, body))"):
             assert needle in html, (app, needle)
     for name in ("web_gui.py", "templates/index.html", "explainer_freescene.py"):
         assert (ROOT / APPS[0] / name).read_bytes() == (ROOT / APPS[1] / name).read_bytes(), name

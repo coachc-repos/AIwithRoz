@@ -110,7 +110,7 @@ def check_render() -> None:
     # Not a tabletop (2026-12-03): a slide fills the frame (no world, no corner number over it);
     # the 3D scene is the world.
     assert i0["dive"] > 0.95 and i2["dive"] > 0.95 and i1["dive"] < 0.05, (i0, i1, i2)
-    assert i0["chapA"] == 0 and i2["chap"] == "1" and i2["chapA"] == 0, (i0, i2)
+    assert i0["chapA"] == 0 and i2["chap"] == "" and i2["chapA"] == 0, (i0, i2)      # (no chapter number: user, 2026-12-11)
 
     def count(img, test):
         return sum(1 for px in img.resize((480, 270)).getdata() if test(*px))

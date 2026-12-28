@@ -83,6 +83,7 @@ import argparse
 import array
 import asyncio
 import base64
+import contextvars
 import bisect
 import difflib
 import glob
@@ -121,6 +122,32 @@ except ImportError:  # this file was loaded by path, before the app dir is on sy
 MODEL = "claude-opus-5-5"
 EFFORT = "high"
 MODEL_LABEL = "Claude Opus 5.5 (high effort)"
+# ✏️ Revise with Claude (user, 2026-12-27: "for 'revise with claude' I want to use 5.6 not 5.5"): every call such a
+# job makes, whatever it rewrites (a slide, a 2D or 3D scene, a free scene, a demo, the whole video). Same price.
+REVISE_MODEL = "claude-opus-5-6"
+_WRITER: "contextvars.ContextVar[str]" = contextvars.ContextVar("explainer_writer", default="")
+
+
+def with_writer(model: str, fn: Callable) -> Callable:
+    """`fn`, with every claude_call inside it made to `model`."""
+    def run(*a, **k):
+        token = _WRITER.set(model)
+        try:
+            return fn(*a, **k)
+        finally:
+            _WRITER.reset(token)
+    return run
+
+
+def model_now() -> str:
+    """The model claude_call uses here: the job's own, or the app's."""
+    return _WRITER.get() or MODEL
+
+
+def model_label() -> str:
+    """Its name in a status line."""
+    m = re.fullmatch(r"claude-([a-z]+)-(\d+)-(\d+)", model_now())
+    return f"Claude {m.group(1).title()} {m.group(2)}.{m.group(3)} ({EFFORT} effort)" if m else MODEL_LABEL
 # Server-side refusal fallback: a declined request is re-run on a fallback
 # model inside the same call. Dropped automatically if the account rejects it.
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
@@ -2657,6 +2684,8 @@ def yt_public(project: "Project") -> dict:
                        # An interview moment: the stretch of the interview downloaded ([start, end]).
                        "section": v.get("section") if isinstance(v.get("section"), list) else None,
                        "widened": v.get("widened") or 0,
+                       # ... and the moment itself: [YouTube id, start, end] (its card in the finder says it is cut).
+                       "moment": v.get("moment") if isinstance(v.get("moment"), list) else None,
                        "note": v.get("note") or "",
                        # An interview moment on its way into the video (downloaded, being cut and placed): the
                        # page follows it until it is in. The clock is for an app that stopped mid-way.
@@ -2739,6 +2768,30 @@ def _narr_span(slide: dict) -> tuple:
     if s.get("insert") or str(s.get("id") or "").startswith("vi_"):
         return 0.0, 0.0
     return float(s.get("t0") or 0), float(s.get("t1") or 0)
+
+
+def narr_window(slide: dict, clock: Optional[dict]) -> tuple:
+    """(start, end) of a slide's window on the narration's OWN clock. A compiled slide's t0 / t1 are on the
+    clock of the finished video, which the intro and every video slide push later; the narration's words
+    (Timeline) are not moved. Reading one with the other gives the words of a scene a minute away (found
+    2026-12-27: the clip finder and Revise with Claude were handed those, so a clip was suggested for a
+    scene that says something else)."""
+    s = slide or {}
+    t0, clock = float(s.get("t0") or 0), clock or {}
+    gaps = clock.get("gaps")
+    # (a scene right after a video slide comes up a moment before that gap ends: next0)
+    lag = narr_lag(clock, t0) if gaps is None else sum(
+        float(g.get("dur") or 0) for g in gaps if t0 >= float(g.get("next0", g.get("wall1")) or 0) - 1e-3)
+    return round(max(0.0, t0 - lag), 3), round(slide_narr_end(s, clock), 3)
+
+
+def spoken_of(timeline: "Timeline", slide: dict, clock: Optional[dict]) -> str:
+    """All the narration says on a compiled slide ("spoken" in its meta is the same, cut at 500 characters)."""
+    s = slide or {}
+    said = str(s.get("spoken") or "")
+    if s.get("insert") or (said and len(said) < 500):
+        return said
+    return timeline.window_text(*narr_window(s, clock)) or said
 
 
 def video_after(project: "Project") -> set:
@@ -5567,8 +5620,13 @@ def _stamp_fx_html(html: str, sid: str, ev: dict) -> str:
 
 def apply_transition_plan(compiled: dict, *, mode: str = "full", overrides: Optional[dict] = None,
                           gaps: Optional[dict] = None, media_ids: Optional[set] = None,
-                          demo_ids: Optional[set] = None, picture_ids: Optional[set] = None) -> dict:
+                          demo_ids: Optional[set] = None, picture_ids: Optional[set] = None,
+                          films: Optional[list] = None) -> dict:
     """Write the chosen effect onto each slide and into the section tag.
+
+    `films`: the slides one 3D shot plays over, a list for each film (explainer_freescene). Nothing cuts inside a
+    film, and an automatic effect does not play as it comes in (user, 2026-12-27, of the hook: "way too colorful
+    way too bright": the light leak and the pixel sweep lay over the shot). A picked one still brings it in.
 
     The slide text is not rewritten. An empty style leaves the layered move
     the runtime plays on an ordinary change ("off" keeps a plain push).
@@ -5579,6 +5637,11 @@ def apply_transition_plan(compiled: dict, *, mode: str = "full", overrides: Opti
     pictures = set(picture_ids or ()) | picture_ids_of(None, html)
     events = plan_slide_transitions(slides, mode=mode, overrides=overrides, gaps=gaps, media_ids=media_ids,
                                     demo_ids=demo_ids, picture_ids=pictures)
+    first = {str(f[0]) for f in films or [] if f}
+    inside = {str(sid) for f in films or [] for sid in f[1:]}
+    events = [_blank_event(slides[ev["index"]], ev["index"], ev.get("reasons") or [], "film", ev.get("frm") or "")
+              if ev.get("style") and (ev["id"] in inside or (ev["id"] in first and ev.get("origin") != "manual")) else ev
+              for ev in events]
     fired = []
     if (compiled.get("clock") or {}).get("end_fade"):
         # The last scene fades out and the end clip starts after a pause: no effect between them.
@@ -11612,7 +11675,8 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
     if cover_ids:
         scenes3d = [sc for sc in scenes3d or [] if sc.get("id") not in cover_ids]
         if free:
-            free = {**free, "free": [f for f in free.get("free") or [] if f.get("id") not in cover_ids]}
+            free = {**free, "free": [({**f, "slides": [s for s in f["slides"] if s not in cover_ids]} if f.get("slides") else f)
+                                     for f in free.get("free") or [] if f.get("id") not in cover_ids]}
         demos = [d for d in demos or [] if d.get("slide") not in cover_ids]
         no_clip = set(no_clip or ()) | cover_ids
         if emphasis:
@@ -11738,8 +11802,10 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
     # 🎬 Free 3D scenes (explainer_freescene.page_parts): each is its own set, so the video cuts to it like to a
     # 3D scene (no automatic slide effect into or out of it), and its slide's flat drawing stays hidden.
     free_list = [f for f in ((free or {}).get("free") or []) if f.get("id") and f["id"] not in in3d]
-    free_ids = [f["id"] for f in free_list]
+    # (the hook's film plays over several slides: all of them are its own, and nothing cuts in between them)
+    free_ids = [s for f in free_list for s in (f.get("slides") or [f["id"]])]
     in3d = in3d | set(free_ids)
+    film_in = {f["slides"][i] for f in free_list if f.get("slides") for i in range(1, len(f["slides"]))}
     order = [s.get("id") for s in compiled.get("slides") or []]
     near3d = in3d | {order[i + 1] for i in range(len(order) - 1) if order[i] in in3d}
     # Between a 3D scene and a video there is no flight: the camera cannot fly out of, or into, a clip that
@@ -11753,7 +11819,7 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
                if (order[i] in video_ids and order[i - 1] in in3d) or (order[i] in in3d and order[i - 1] in video_ids)}
     # A transition the user picked for that change, or a chapter's, still plays.
     fx_list = [f for f in page_fx(compiled.get("slides") or [], look)
-               if f.get("id") not in near3d or f.get("manual") or f.get("chapter") or f.get("id") in fx_keep]
+               if f.get("id") not in film_in and (f.get("id") not in near3d or f.get("manual") or f.get("chapter") or f.get("id") in fx_keep)]
     # (a 3D look leaves automatic effects out of that list: the ones kept beside a video are put back)
     listed = {f.get("id") for f in fx_list}
     fx_keep = {sid for sid in fx_keep if any(m.get("id") == sid and m.get("fx") for m in compiled.get("slides") or [])}
@@ -11824,6 +11890,9 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
                                  "src": (broll_src or {}).get(r["slide"]) or ""} for r in compiled.get("broll") or []],
                       # 🪟 glass panels: cards, chips and labels are see-through and frosted (off: solid, as before)
                       "glass": compiled.get("glass", True) is not False and (compiled.get("surface") or "navy") == "navy",
+                      # (the cards and boards of a 3D scene lie over the 3D picture, never on the board: the same
+                      # setting, whatever the surface; user, 2026-12-27: "text boxes on 3D scenes should be glassier")
+                      "glass3d": compiled.get("glass", True) is not False,
                       # 🧱 the 2D surface the slides and 2D scenes sit on (surface.js; navy = none).
                       # slide_surfaces: scenes that do not follow it ({id: surface}).
                       "surface": compiled.get("surface") or "navy",
@@ -11933,14 +12002,14 @@ def page_html(compiled: dict, *, mode: str = "preview", title: str = "Explainer"
 def claude_call(client, blocks: list, *, max_tokens: int, schema: Optional[dict] = None,
                 progress: Optional[Callable[[str], None]] = None,
                 cancel: Optional[threading.Event] = None,
-                on_start: Optional[Callable[[], None]] = None) -> dict:
-    """One streamed Claude Opus 5.5 turn at high effort with adaptive thinking.
+                on_start: Optional[Callable[[], None]] = None, model: str = "") -> dict:
+    """One streamed Claude turn (model_now(), or `model`) at high effort with adaptive thinking.
     Returns {"text", "usage", "stop_reason"}; raises on a refusal or cancel."""
     import anthropic
     output_config: dict = {"effort": EFFORT}
     if schema:
         output_config["format"] = {"type": "json_schema", "schema": schema}
-    base = dict(model=MODEL, max_tokens=max_tokens,
+    base = dict(model=model or model_now(), max_tokens=max_tokens,
                 system=[{"type": "text", "text": SYSTEM_PROMPT, "cache_control": {"type": "ephemeral"}}],
                 messages=[{"role": "user", "content": blocks}],
                 thinking={"type": "adaptive"}, output_config=output_config)
@@ -11986,6 +12055,8 @@ def _claude_stream(client, kwargs: dict, progress, cancel, on_start) -> dict:
     if msg.stop_reason == "refusal":
         det = getattr(msg, "stop_details", None)
         raise RuntimeError("Claude declined this request" + (f": {getattr(det, 'explanation', '')}" if det else ""))
+    if msg.stop_reason == "schema_enforcement_failed":          # (Opus 5.6: the answer did not take the asked form)
+        raise RuntimeError("Claude's answer did not come back in the form the app needs. Try again.")
     text = "".join(getattr(b, "text", "") for b in msg.content if getattr(b, "type", "") == "text")
     u = msg.usage
     usage = {k: int(getattr(u, k, 0) or 0) for k in ("input_tokens", "output_tokens",
@@ -13093,7 +13164,9 @@ class Project:
         toon_cfg = {"cast": _draw.cast_of(self), "takes": dict(self.data.get("toon_takes") or {}), "dir": str(self.dir),
                     "mouths": dict(self.data.get("toon_mouths") or {}), "spots": dict(self.data.get("toon_spots") or {}),
                     "pins": dict(self.data.get("toon_pins") or {})}
-        key = json.dumps([n, toon_cfg, sorted(plays3d), sorted(grain.items()), sorted(quiet), self.data.get("values"), self.data.get("logo_choices"),
+        import explainer_freescene as _free
+        films = [[str(sid) for sid in f["span"]] for f in _free.films_of(self.data).values() if f.get("on", True)]
+        key = json.dumps([n, toon_cfg, films, sorted(plays3d), sorted(grain.items()), sorted(quiet), self.data.get("values"), self.data.get("logo_choices"),
                           self.data.get("logos"), self.data.get("timing"), self.data.get("span"),
                           bool(host), (host or {}).get("sections"),
                           transition_mode_key(None, self.data.get("transition_mode")),
@@ -13163,7 +13236,7 @@ class Project:
         park_pip_off_demo(out, demo_ids_of(self.data))
         apply_transition_plan(out, mode=transition_mode_key(None, self.data.get("transition_mode")),
                               gaps=gaps, media_ids=media_ids_of(self.data),
-                              demo_ids=demo_ids_of(self.data), picture_ids=picture_ids_of(self.data))
+                              demo_ids=demo_ids_of(self.data), picture_ids=picture_ids_of(self.data), films=films)
         # Visual end card only. The script version on disk is not rewritten.
         card = _endcard.card_for_project(self.data, at_end=at_end)
         if card:
@@ -13834,12 +13907,12 @@ def _clean_plan(plan: dict, host_on: bool, taken: Optional[set] = None) -> dict:
 def _plan_call(project: Project, client, cancel, status, blocks: list, what: str) -> "tuple[dict, dict]":
     def prog(text):
         if text.startswith("__retry__"):
-            status(message=f"{MODEL_LABEL}: {text[10:]}")
+            status(message=f"{model_label()}: {text[10:]}")
             return
         n = len(re.findall(r'"id"\s*:', text))
-        status(message=f"{MODEL_LABEL} is {what}\u2026 {n} planned", progress=0.1 + min(0.1, n / 900))
+        status(message=f"{model_label()} is {what}\u2026 {n} planned", progress=0.1 + min(0.1, n / 900))
 
-    status("plan", f"{MODEL_LABEL} is {what}\u2026", 0.1)
+    status("plan", f"{model_label()} is {what}\u2026", 0.1)
     res = claude_call(client, blocks, max_tokens=PLAN_MAX_TOKENS, schema=PLAN_SCHEMA, progress=prog, cancel=cancel)
     project.add_usage(res["usage"])
     if res["stop_reason"] == "max_tokens":
@@ -13968,13 +14041,14 @@ def build_slides(project: Project, client, cancel, status, log, feedback: str = 
     lock = threading.Lock()
     results: dict = {}
     first_started = threading.Event()
+    writer, writer_name = model_now(), model_label()       # (a thread does not see its job's own model)
     lo, hi = progress_span
     t_start = time.time()
 
     def report():
         with lock:
             n = min(done["n"], total)
-        status("build", f"{MODEL_LABEL} is writing slides… {n} of {total} done "
+        status("build", f"{writer_name} is writing slides… {n} of {total} done "
                         f"({len(batches)} batches, {BUILD_WORKERS} at a time)",
                lo + (hi - lo) * n / max(1, total))
 
@@ -13996,7 +14070,7 @@ def build_slides(project: Project, client, cancel, status, log, feedback: str = 
         task = _build_task(timeline, batch, windows, feedback, host_on, notes_label, sections, styles)
         res = claude_call(client, ctx + [plan_blk, {"type": "text", "text": task}],
                           max_tokens=BUILD_MAX_TOKENS, progress=prog, cancel=cancel,
-                          on_start=first_started.set)
+                          on_start=first_started.set, model=writer)
         first_started.set()
         project.add_usage(res["usage"])
         import explainer_appdemo as _ad
@@ -14153,7 +14227,7 @@ def revise(project: Project, client, cancel, status, log, *, feedback: str, slid
                             "kicker and one or two cards of words or one big figure, in the left or right third or "
                             "the lower third. No drawings, icons, diagrams, dials, mock screens or data-ico pictures "
                             "on this slide.)" if s["id"] in over_broll else ""))
-            parts.append(f"Spoken: {timeline.window_text(t0, t1)}" + _sections_note(m.get("sections") or []))
+            parts.append(f"Spoken: {spoken_of(timeline, m, compiled.get('clock'))}" + _sections_note(m.get("sections") or []))
             beside = _beside(s["id"]) if (m.get("cartoon") or "CARTOON" in (feedback or "").upper()) else ""
             if beside:
                 parts.append(beside)
@@ -14176,13 +14250,13 @@ def revise(project: Project, client, cancel, status, log, *, feedback: str, slid
         content.append({"type": "text", "text": "\n".join(parts)})
         return content
 
-    status("revise", f"{MODEL_LABEL} is revising {len(targets)} slide(s)…", 0.2)
+    status("revise", f"{model_label()} is revising {len(targets)} slide(s)…", 0.2)
 
     def prog(text):
         if text.startswith("__retry__"):
-            status(message=f"{MODEL_LABEL}: {text[10:]}")
+            status(message=f"{model_label()}: {text[10:]}")
             return
-        status(message=f"{MODEL_LABEL} is revising… {text.count('</section>')} slide(s) rewritten")
+        status(message=f"{model_label()} is revising… {text.count('</section>')} slide(s) rewritten")
 
     groups = [[s] for s in targets] if agents and len(targets) > 1 else [targets]
     results, failed = [], []
@@ -14190,9 +14264,9 @@ def revise(project: Project, client, cancel, status, log, *, feedback: str, slid
         results.append(claude_call(client, blocks + _content(targets), max_tokens=BUILD_MAX_TOKENS, progress=prog, cancel=cancel))
     else:
         from concurrent.futures import ThreadPoolExecutor, as_completed
-        status("revise", f"{MODEL_LABEL}: {len(groups)} agents, one a slide, {min(REVISE_AGENTS, len(groups))} at a time…", 0.2)
+        status("revise", f"{model_label()}: {len(groups)} agents, one a slide, {min(REVISE_AGENTS, len(groups))} at a time…", 0.2)
         with ThreadPoolExecutor(max_workers=min(REVISE_AGENTS, len(groups))) as pool:
-            jobs = {pool.submit(claude_call, client, blocks + _content(g), max_tokens=BUILD_MAX_TOKENS, cancel=cancel): g[0]["id"]
+            jobs = {pool.submit(claude_call, client, blocks + _content(g), max_tokens=BUILD_MAX_TOKENS, cancel=cancel, model=model_now()): g[0]["id"]
                     for g in groups}
             for done in as_completed(jobs):
                 sid = jobs[done]
@@ -14201,7 +14275,7 @@ def revise(project: Project, client, cancel, status, log, *, feedback: str, slid
                 except Exception as e:  # noqa: BLE001 - the other slides are still saved
                     failed.append(sid)
                     log(f"⚠️ Agent for {sid} failed: {str(e)[:200]}", "warning")
-                status("revise", f"{MODEL_LABEL}: {len(results) + len(failed)} of {len(groups)} slides back"
+                status("revise", f"{model_label()}: {len(results) + len(failed)} of {len(groups)} slides back"
                        + (f" ({len(failed)} failed)" if failed else "") + "…", 0.2 + 0.7 * (len(results) + len(failed)) / len(groups))
         if not results:
             raise RuntimeError("No agent returned a slide (" + ", ".join(failed[:8]) + " failed)")
@@ -14290,7 +14364,7 @@ def fit_picture(project: Project, client, cancel, status, log, *, slide_id: str,
         "Start your reply with one line: CHANGES: one sentence on the new layout. Then return only that <section>.",
         "",
         f"=== {slide_id} {t0:.1f}-{t1:.1f} s ({t1 - t0:.1f} s), {kind}",
-        f"Spoken: {timeline.window_text(t0, t1)}" + _sections_note(meta.get("sections") or []),
+        f"Spoken: {spoken_of(timeline, meta, compiled.get('clock'))}" + _sections_note(meta.get("sections") or []),
         "Current markup:\n" + target["raw"],
     ]
     content = [{"type": "text", "text": "The user's picture:"}, _picture_block(project, rec)]
@@ -14300,11 +14374,11 @@ def fit_picture(project: Project, client, cancel, status, log, *, slide_id: str,
                                                  "data": base64.b64encode(still).decode("ascii")}}]
     content.append({"type": "text", "text": "\n".join(parts)})
     blocks = _context_blocks(project, timeline) + [_plan_block(project)]
-    status("picture", f"{MODEL_LABEL} is laying out {slide_id} around your picture…", 0.2)
+    status("picture", f"{model_label()} is laying out {slide_id} around your picture…", 0.2)
 
     def prog(text):
         if text.startswith("__retry__"):
-            status(message=f"{MODEL_LABEL}: {text[10:]}")
+            status(message=f"{model_label()}: {text[10:]}")
 
     res = claude_call(client, blocks + content, max_tokens=24000, progress=prog, cancel=cancel)
     project.add_usage(res["usage"])
@@ -14424,11 +14498,11 @@ def write_insert_slide(project: Project, client, cancel, status, log, *, iid: st
         parts.append(f"\n=== The slide after it ({current[i + 1]['id']}):\n" + current[i + 1]["raw"])
     blocks = _context_blocks(project, timeline) + [_plan_block(project, "CURRENT SLIDES\n" + index)]
     where = "at the very beginning" if at_start else f"after {after}"
-    status("newslide", f"{MODEL_LABEL} is {'revising' if revising else 'making'} the new slide {where}…", 0.2)
+    status("newslide", f"{model_label()} is {'revising' if revising else 'making'} the new slide {where}…", 0.2)
 
     def prog(t):
         if t.startswith("__retry__"):
-            status(message=f"{MODEL_LABEL}: {t[10:]}")
+            status(message=f"{model_label()}: {t[10:]}")
 
     content = []
     if revising and still:

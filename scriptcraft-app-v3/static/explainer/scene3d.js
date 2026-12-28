@@ -1966,14 +1966,53 @@
         mwChap.style.opacity = (n ? a : 0).toFixed(3);
         if (mwCredit) mwCredit.style.opacity = (0.9 * a).toFixed(3);
     }
-    function statTex(big, small) {
+    function statTex(big, small, clear, ink) {
         return texCanvas(768, 330, function (g, W, H) {
-            g.fillStyle = '#23272c';
-            g.fillRect(0, 0, W, H);
-            fit(g, big || '', W / 2, small ? H * 0.42 : H / 2, W * 0.9, 150, 800, '#f6f1e7');
-            if (small) fit(g, small.toUpperCase(), W / 2, H * 0.8, W * 0.86, 46, 700, '#d9c8a8');
+            if (clear && ink) { g.shadowColor = 'rgba(255,255,255,0.7)'; g.shadowBlur = 12; }               // (black letters on clear glass)
+            else if (clear) { g.shadowColor = 'rgba(0,0,0,0.6)'; g.shadowBlur = 14; g.shadowOffsetY = 3; }     // (letters on glass)
+            else { g.fillStyle = '#23272c'; g.fillRect(0, 0, W, H); }
+            fit(g, big || '', W / 2, small ? H * 0.42 : H / 2, W * 0.9, 150, 800, ink || (clear ? '#ffffff' : '#f6f1e7'));
+            if (small) fit(g, small.toUpperCase(), W / 2, H * 0.8, W * 0.86, 46, 700, ink || (clear ? '#e3e8f2' : '#d9c8a8'));
         });
     }
+    // The boards of the model world are glass (user, 2026-12-27: "text boxes on 3D scenes should be glassier and
+    // semi -transparent"): a rounded slab of smoked glass the scene shows through, a thin bright rim, a shine from
+    // its top left corner, on slim metal legs. With 🪟 Glass panels off: the dark slab and the wooden sign.
+    var GLASS3D = LOOK === 'model-world' && CFG.glass3d !== false, SHINE = null;
+    // On a light place the glass is clear and its letters black, on a dark one smoked and its letters white: the boards,
+    // the caption, the corner graphics and the labels alike. BOARD_INK is set as a place's things are built.
+    var LIGHT_PLACE = { studio: 1, city: 1, site: 1, notebook: 1, map: 1 }, BOARD_INK = '';
+    function lightPlace(d) { return LOOK === 'model-world' && !!d && !!d.place && !!LIGHT_PLACE[d.place.setting]; }
+    function roundPath(p, w, h, r) {
+        var x = -w / 2, y = -h / 2;
+        p.moveTo(x + r, y); p.lineTo(x + w - r, y); p.absarc(x + w - r, y + r, r, -Math.PI / 2, 0, false);
+        p.lineTo(x + w, y + h - r); p.absarc(x + w - r, y + h - r, r, 0, Math.PI / 2, false);
+        p.lineTo(x + r, y + h); p.absarc(x + r, y + h - r, r, Math.PI / 2, Math.PI, false);
+        p.lineTo(x, y + r); p.absarc(x + r, y + r, r, Math.PI, Math.PI * 1.5, false);
+        return p;
+    }
+    function glassBoard(g, w, h, y) {
+        var slab = new T.Mesh(new T.ExtrudeGeometry(roundPath(new T.Shape(), w, h, 0.09), { depth: 0.05, bevelEnabled: false, curveSegments: 10 }),
+                              new T.MeshStandardMaterial({ color: srgb(BOARD_INK ? 0xffffff : 0x18223a), roughness: 0.12, metalness: BOARD_INK ? 0 : 0.1, transparent: true, opacity: BOARD_INK ? 0.4 : 0.5 }));
+        slab.position.set(0, y, 0);
+        slab.renderOrder = 1;
+        slab.castShadow = false;                                  // (glass throws no black shadow)
+        g.add(slab);
+        if (!SHINE) SHINE = texCanvas(256, 128, function (c, W, H) {
+            var q = c.createLinearGradient(0, 0, W * 0.62, H * 1.1);
+            q.addColorStop(0, 'rgba(255,255,255,0.34)'); q.addColorStop(0.42, 'rgba(255,255,255,0.09)'); q.addColorStop(0.66, 'rgba(255,255,255,0)');
+            c.fillStyle = q; c.fillRect(0, 0, W, H);
+        });
+        var shine = clearPlate(w - 0.05, h - 0.05, SHINE, 0, y, 0.053, g);
+        shine.renderOrder = 2;
+        var ring = roundPath(new T.Shape(), w, h, 0.09);
+        ring.holes.push(roundPath(new T.Path(), w - 0.03, h - 0.03, 0.075));
+        var rim = new T.Mesh(new T.ShapeGeometry(ring, 10), new T.MeshBasicMaterial({ color: srgb(BOARD_INK ? 0x64748b : 0xffffff), transparent: true, opacity: 0.72, toneMapped: false, depthWrite: false }));      // (a white rim is lost on white paper)
+        rim.position.set(0, y, 0.054);
+        rim.renderOrder = 3;
+        g.add(rim);
+    }
+    function glassLeg(g, x, h) { cyl(0.018, 0.018, h, 0xaab4c2, x, h / 2, 0.02, g, 12); cyl(0.07, 0.08, 0.025, 0xaab4c2, x, 0.0125, 0.02, g, 20); }
     function popPiece(scene, mesh, x, z, delay, scale) {
         if (scale) mesh.scale.set(scale, scale, scale);
         var h = new T.Group();
@@ -4869,6 +4908,12 @@
             var g = new T.Group();
             var parts = String(o.text || '').split('|');
             var big = (parts[0] || '').trim(), small = parts.slice(1).join(' ').trim();
+            if (GLASS3D) {
+                glassLeg(g, -0.7, 0.46); glassLeg(g, 0.7, 0.46);
+                glassBoard(g, 1.9, 0.86, 0.88);
+                clearPlate(1.82, 0.78, statTex(big, small, true, BOARD_INK), 0, 0.88, 0.058, g).renderOrder = 4;
+                return { g: g };
+            }
             box(0.08, 0.5, 0.08, 0x3a3f45, -0.7, 0.25, -0.02, g);
             box(0.08, 0.5, 0.08, 0x3a3f45, 0.7, 0.25, -0.02, g);
             box(1.9, 0.86, 0.1, 0x23272c, 0, 0.88, 0, g);
@@ -4877,6 +4922,12 @@
         },
         sign: function (o) {
             var g = new T.Group();
+            if (GLASS3D) {
+                glassLeg(g, 0, 1.02);
+                glassBoard(g, 1.5, 0.6, 1.3);
+                clearPlate(1.4, 0.5, boardTex(o.text || '', null, BOARD_INK || '#ffffff', 512, 183, 70), 0, 1.3, 0.058, g).renderOrder = 4;
+                return { g: g };
+            }
             cyl(0.05, 0.05, 1.4, 0x8a5a3a, 0, 0.7, 0, g, 10);
             box(1.45, 0.56, 0.08, 0xb07a4a, 0, 1.28, 0.02, g);
             plate(1.37, 0.48, boardTex(o.text || '', '#f3e6cf', '#3b2414', 512, 180, 70), 0, 1.28, 0.065, g);
@@ -5360,6 +5411,7 @@
                 // The user's picture on this thing's screen (o.screen_pic: the slide it came from, while the
                 // same device stays in the story after that slide).
                 if (o.screen === 'picture') o = Object.assign({}, o, { screen_src: o.screen_pic ? (((CFG.photos || {})[o.screen_pic] || {}).pic || pic) : pic });
+                BOARD_INK = GLASS3D && LIGHT_PLACE[sc.setting || 'site'] ? '#0b0d10' : '';
                 var made = (KIT[o.kind] || KIT.box)(o, i);
                 var holder = new T.Group();
                 var lift = +o.lift || FLOATS[o.kind] || 0;
@@ -7522,6 +7574,9 @@
                                 target.z + dist * Math.cos(yaw) * Math.cos(el));
         return { eye: eye, at: target };
     }
+    // A place whose floor and walls are dark: black letters over it cannot be read.
+    var DARK_PLACE = { lab: 1, night: 1 };
+    function darkPlace(d) { return LOOK === 'model-world' && !!d.place && !!DARK_PLACE[d.place.setting]; }
     // A pill that only repeats what is printed on the thing under it says nothing: no pill.
     function redundantLabel(o) {
         if (!MW_PRINT[o.kind] && o.kind !== 'plate' && o.kind !== 'sign') return false;
@@ -7808,6 +7863,7 @@
             if (a <= 0.001) { el.style.visibility = 'hidden'; continue; }
             el.style.visibility = 'visible';
             readA = Math.max(readA, a);
+            el.classList.toggle('on-light', lightPlace(R.d));
             // In the 3D picture's own box (a presenter or a clip may sit beside it), low and in the middle.
             var w = Math.min(1380, Math.max(420, VIEW[2] - 160));
             el.style.width = w.toFixed(0) + 'px';
@@ -7852,6 +7908,8 @@
                 q.prevTop = 0;
                 (q.prev.g.data.rows || []).forEach(function (r) { q.prevTop = Math.max(q.prevTop, Math.abs(r.value)); });
             }
+            var clear = lightPlace(d);
+            if (q.clear !== clear) { q.clear = clear; el.classList.toggle('on-light', clear); }
             gfxFit(q);
             gfxDraw(q, gfxOut((t - +q.g.t - 0.2) / GFX_RUN), t);
             var left = q.corner.indexOf('left') >= 0, r = gfxRect(d, q.corner, el.offsetWidth, el.offsetHeight);
@@ -7931,6 +7989,8 @@
                 a *= 1 - FX_VEIL;
                 it.pill.style.opacity = a.toFixed(3);
                 if (a <= 0) return;
+                var dark = darkPlace(d);
+                if (it.pillDark !== dark) { it.pillDark = dark; it.pill.classList.toggle('on-dark', dark); }
                 var p = itemPoint(d, it, it.top + 0.28).project(cam);
                 var x = VIEW[0] + (p.x + 1) / 2 * VIEW[2], y = VIEW[1] + (1 - p.y) / 2 * VIEW[3];
                 // A thing that stands outside the picture (a place's earlier things, beside a boxed
@@ -7942,6 +8002,7 @@
         var sc = cur ? cur.d.sc : null;
         if (sc && capFor !== sc.id) {
             capFor = sc.id;
+            capEl.classList.toggle('on-light', lightPlace(cur.d));
             capEl.querySelector('.k').textContent = sc.kicker || '';
             capEl.querySelector('.t').textContent = sc.title || '';
         }
@@ -8204,16 +8265,31 @@
         var m = [A / 1920, Dd / 1920, 0, G / 1920, B / 1080, E / 1080, 0, H / 1080, 0, 0, 1, 0, C, F, 0, 1];
         return { t: 'matrix3d(' + m.join(',') + ')', show: true, quad: P };
     }
+    // Soft focus at the top and the bottom of the picture. Each strip fades in from its inner edge: with a hard edge
+    // (until 2026-12-27) a thing that stood across it was cut in two, sharp above the line and soft under it.
+    var BLUR_CV = null, BLUR_FADE = 0.62;
     function stageBlur(ctx, gl, bands, k) {
         if (k >= 0.98) return;
+        var K = Math.max(0.25, ctx.canvas.width / 1920);
+        if (!BLUR_CV) BLUR_CV = document.createElement('canvas');
         bands.forEach(function (b) {
-            ctx.save();
-            ctx.filter = 'blur(' + (b[2] * (1 - k)).toFixed(1) + 'px)';
-            ctx.beginPath();
-            ctx.rect(0, b[0], 1920, b[1]);
-            ctx.clip();
-            ctx.drawImage(gl, 0, 0, 1920, 1080);
-            ctx.restore();
+            var top = b[0] <= 0, pad = Math.round(b[1] * 0.5), h = b[1] + pad, y = top ? 0 : b[0] - pad;
+            BLUR_CV.width = Math.round(1920 * K);
+            BLUR_CV.height = Math.round(h * K);
+            var c = BLUR_CV.getContext('2d');
+            c.setTransform(K, 0, 0, K, 0, 0);
+            c.filter = 'blur(' + (b[2] * (1 - k) * K).toFixed(1) + 'px)';
+            c.drawImage(gl, 0, -y, 1920, 1080);
+            c.filter = 'none';
+            c.globalCompositeOperation = 'destination-in';
+            var g = c.createLinearGradient(0, top ? h : 0, 0, top ? h * (1 - BLUR_FADE) : h * BLUR_FADE);
+            g.addColorStop(0, 'rgba(0,0,0,0)');
+            g.addColorStop(0.5, 'rgba(0,0,0,0.55)');
+            g.addColorStop(1, 'rgba(0,0,0,1)');
+            c.fillStyle = g;
+            c.fillRect(0, 0, 1920, h);
+            c.globalCompositeOperation = 'source-over';
+            ctx.drawImage(BLUR_CV, 0, y, 1920, h);
         });
     }
     // Where the 3D view goes in the frame: all of it, or a scene's box (a presenter or a clip

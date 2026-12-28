@@ -2231,8 +2231,11 @@ def step_anchor(step: dict, events: list) -> Optional[float]:
 def slide_targets(steps: list, slide: dict, find: Optional[Callable] = None) -> list:
     """Clip times (seconds from the slide start) where each step's action
     should land: on its narration words when found, else spread evenly."""
-    t0, t1 = float(slide["t0"]), float(slide["t1"])
-    dur = max(0.5, t1 - t0)
+    dur = max(0.5, float(slide["t1"]) - float(slide["t0"]))
+    # The words are looked for on the narration's own clock (n0 / n1): t0 / t1 are the finished video's,
+    # which the intro and every video slide before this one push later.
+    t0 = float(slide["n0"]) if slide.get("n0") is not None else float(slide["t0"])
+    t1 = float(slide["n1"]) if slide.get("n1") is not None else t0 + float(slide["t1"]) - float(slide["t0"])
     out: list = [None] * len(steps)
     floor = t0
     for k, st in enumerate(steps):

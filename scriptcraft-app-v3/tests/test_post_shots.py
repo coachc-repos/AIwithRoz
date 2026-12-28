@@ -123,7 +123,7 @@ ed = (ROOT / "static/explainer/edit.js").read_text(); rt = (ROOT / "static/expla
 sty = (ROOT / "explainer_styles.py").read_text(); tpl = (ROOT / "templates/index.html").read_text()
 assert "chalk: 0.34," in rt and "'Q' + cx.toFixed(1)" in ed and "Math.sin(f * 13" not in ed and "stroke-width: 12;" in css and "feTurbulence" in ed and "feDisplacementMap" in ed and "chalk-grain-" in ed
 assert "#s3d-labels .s3d-pill { position: absolute; left: 0; top: 0; padding: 4px 8px; background: none; border: 0;" in sty
-assert "background: #f7f3ea; border: 2px solid #d3c9b5" not in sty and "blur(22px) saturate(1.8) brightness(0.74)" in sty
+assert "background: #f7f3ea; border: 2px solid #d3c9b5" not in sty and "body.glass3d #s3d-gfx .gfx" in sty and "blur(9px) saturate(1.5) brightness(0.62)" in sty
 # 𝕏 a phone about Elon's posts shows the X logo and his name; the AI model's balls are grey
 assert "function xScreen(o)" in s3 and "mode === 'x'" in s3 and "'x: ' + (/\\b(elon|musk)/i.test(what) ? 'Elon Musk' : '')" in s3
 assert "color: srgb(0x4f5967), roughness: 0.55" in s3

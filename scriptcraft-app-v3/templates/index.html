@@ -5998,7 +5998,7 @@
                                 <button id="xvUndoBtn" class="xv-btn" disabled onclick="xvUndo(false)" title="Nothing to undo yet">↶ Undo</button>
                                 <button id="xvRedoBtn" class="xv-btn" disabled onclick="xvUndo(true)" title="Nothing to redo">↷ Redo</button>
                                 <button class="xv-btn" onclick="xvFixLayout()" title="Send the slides with layout warnings back to Claude to fix">🛠 Fix flagged slides</button>
-                                <button id="xvReviseBtn" class="xv-btn primary" onclick="xvRevise()">✏️ Revise with Claude</button>
+                                <button id="xvReviseBtn" class="xv-btn primary" onclick="xvRevise()" title="Claude Opus 5.6 changes the ticked scenes by your notes">✏️ Revise with Claude</button>
                             </div>
                         </div>
                         <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
@@ -6069,7 +6069,7 @@
                                 </div>
                                 <div id="xvMixRow" style="margin-top:6px; padding:7px 9px; background:#0b1220; border:1px solid #334155; border-radius:6px; font-size:0.78em; color:#cbd5e1;">
                                     <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;" onchange="if (event.target.id !== 'xvMixPaper') xvMixOptions()"><label title="The app gives every scene one style from the ones ticked here, never the same style twice in a row, so the video changes form from scene to scene. You can change any scene after, in its 🎬 Scene type menu."><input type="checkbox" id="xvMixOn"> 🎛 <b>Mix the scene styles</b></label><label title="Words, figures and lists on glass cards"><input type="checkbox" class="xvMixStyle" value="slide" checked> Slide</label><label title="A flat, glassy animated drawing"><input type="checkbox" class="xvMixStyle" value="2d" checked> 2D scene</label><label title="A 3D world the camera flies through (in a 3D look; Meshy makes any new model once)"><input type="checkbox" class="xvMixStyle" value="3d" checked> 3D scene</label><label title="Looks hand-edited: paper cut-outs on a desk at small angles: logo tiles, a footage cut-out, a photo, a figure, chalk notes with hand-drawn arrows. Footage in a cut-out is a Grok clip, made only when you press its button."><input type="checkbox" class="xvMixStyle" value="board" checked> ✂️ Cut-out board</label><label title="Jointed cartoon people act the point out, in the deck's colours"><input type="checkbox" class="xvMixStyle" value="puppet"> Cartoon · Puppet Stage</label><label title="A new hand-drawn picture per sentence. Every drawing is a Grok picture, made when you press 🖍️ Draw."><input type="checkbox" class="xvMixStyle" value="ink"> Cartoon · Stick & Ink</label><select id="xvMixPaper" class="xv-input" style="width:auto; height:28px;" title="The desk of the cut-out boards: dark paper in the deck's navy (sits beside the other styles with no jump), or white paper with dark ink" onchange="xvMixOptions()"><option value="dark">board paper: dark (deck colours)</option><option value="light">board paper: white</option></select>
-                                        <button class="xv-btn small" type="button" onclick="xvHook3d()" title="Every scene of the hook (the opening, before the first chapter) becomes a 3D action scene written only for its words: something moves fast from the first frame, the camera never stops, and there is a hit on the key word. Claude writes each one and the app runs it in a locked browser before it may play. Paid: about $0.50 to $1.20 a scene.">🔥 Hook in 3D</button>
+                                        <button class="xv-btn small" type="button" onclick="xvHook3d()" title="The whole hook (the opening, before the first chapter) becomes one 3D film: one place in quiet greys with your board's accent colour, one smooth camera move, and a custom-built thing for each point that does what the words say. No library models. Claude Opus 5.6 writes it, looks at stills of it and corrects it; the app runs it in a locked browser before it may play. Paid: about $1.50 to $3 in all.">🔥 Hook in 3D</button>
                                         <button class="xv-btn small" type="button" onclick="xvMixDeal()" title="Deal the styles again across the whole video (a new random deal from the ticked styles). You see what would change and what it costs before anything is done.">🎲 Deal the styles</button>
                                     </div>
                                     <div id="xvMixInfo" style="color:#94a3b8; margin-top:4px;"></div>
@@ -16054,7 +16054,7 @@ Thank you for watching!`;
                 html += '<div style="font-weight:600; margin:14px 0 4px;">3. Add a line to a scene</div>'
                     + '<div style="color:#94a3b8; margin-bottom:6px;">The line is read new by ElevenLabs in the person’s voice (the narrator’s voice for a person without one) and put into the narration after a sentence of the scene; every scene after it moves later by its length. Claude then draws the scene again with the line in a speech bubble.</div>'
                     + '<div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">'
-                    + '<span>Scene <b>' + _xvEsc(sel.id || '?') + '</b>' + (ok ? '' : ' <span style="color:#fbbf24;">(select a cartoon scene)</span>') + '</span>'
+                    + '<span>Scene <b>' + _xvEsc(sel.id ? _xvNum(sel.id) : '?') + '</b>' + (ok ? '' : ' <span style="color:#fbbf24;">(select a cartoon scene)</span>') + '</span>'
                     + '<select id="xvLineWho" class="xv-input" style="width:auto;">' + cast.map(c => '<option>' + _xvEsc(c.name) + '</option>').join('') + '</select>'
                     + '<input id="xvLineText" class="xv-input" style="flex:1; min-width:240px;" maxlength="220" placeholder="What they say, for example: So it is just guessing?">'
                     + '<label title="After which sentence of the scene the line is said. 0 = after its last sentence.">after sentence <input id="xvLineAfter" class="xv-input" type="number" min="0" max="9" value="0" style="width:56px;"></label>'
@@ -16062,7 +16062,7 @@ Thank you for watching!`;
                     + '<div style="margin-top:8px;"><button class="xv-btn small"' + (busy ? ' disabled' : '') + ' onclick="xvToonLineSuggest()" title="One Claude call (about $0.05 to $0.20) suggests short lines the people could say. Nothing is added until you press Add.">💡 Suggest lines (one Claude call)</button>'
                     + (tv.running && tv.job === 'voice-suggest' ? ' <span class="xv-spin"></span>Claude is reading the scenes…' : '') + '</div>';
                 (tv.ideas || []).forEach((it, n) => {
-                    html += '<div style="display:flex; gap:8px; align-items:flex-start; margin:4px 0;"><span style="flex:1;"><b>' + _xvEsc(it.who) + '</b> in ' + _xvEsc(it.slide) + ': “' + _xvEsc(it.text) + '”'
+                    html += '<div style="display:flex; gap:8px; align-items:flex-start; margin:4px 0;"><span style="flex:1;"><b>' + _xvEsc(it.who) + '</b> in ' + _xvEsc(_xvNum(it.slide)) + ': “' + _xvEsc(it.text) + '”'
                         + (it.why ? ' <span style="color:#94a3b8;">(' + _xvEsc(it.why) + ')</span>' : '') + '</span>'
                         + '<button class="xv-btn small"' + (busy ? ' disabled' : '') + ' onclick="xvToonLineAdd(' + n + ')">Add</button>'
                         + '<button class="xv-btn small" onclick="xvToonLineDrop(' + n + ')" title="Take this suggestion off the list">✕</button></div>';
@@ -16161,12 +16161,12 @@ Thank you for watching!`;
                 // page has the version it saved and the preview shows it)
                 setTimeout(() => { try { xvRefresh(); } catch (e) {} }, 600);
                 if (j.status === 'done') {
-                    _elLog('✅ Explainer: ' + j.label + ': ' + (j.message || 'done'), 'success');
-                    if (!(s.job && s.job.status === 'running')) _xvStatus('✅ ' + _xvEsc(j.label) + ': ' + _xvEsc(j.message || 'Done') + (j.elapsed ? ' (' + _xvFmt(j.elapsed) + ')' : ''), '#34d399');
+                    _elLog('✅ Explainer: ' + _xvNumText(j.label) + ': ' + _xvNumText(j.message || 'done'), 'success');
+                    if (!(s.job && s.job.status === 'running')) _xvStatus('✅ ' + _xvEsc(_xvNumText(j.label)) + ': ' + _xvEsc(_xvNumText(j.message || 'Done')) + (j.elapsed ? ' (' + _xvFmt(j.elapsed) + ')' : ''), '#34d399');
                     if (j.kind === 'render-slide') _xvClipDone(j.result);
                 } else if (j.status === 'error') {
-                    _elLog('❌ Explainer ' + j.label + ' failed: ' + (j.error || ''), 'error');
-                    if (!(s.job && s.job.status === 'running')) _xvStatus('❌ ' + _xvEsc(j.label) + ': ' + _xvEsc(j.error || 'Failed'), '#f87171');
+                    _elLog('❌ Explainer ' + _xvNumText(j.label) + ' failed: ' + _xvNumText(j.error || ''), 'error');
+                    if (!(s.job && s.job.status === 'running')) _xvStatus('❌ ' + _xvEsc(_xvNumText(j.label)) + ': ' + _xvEsc(_xvNumText(j.error || 'Failed')), '#f87171');
                 }
             });
             const rows = (s.jobs || []).filter(j => !_xv.jobsHidden.has(j.id));
@@ -16175,9 +16175,9 @@ Thank you for watching!`;
                 const live = j.status === 'running', wait = j.status === 'queued';
                 const secs = live && j.started ? Math.round(Date.now() / 1000 - j.started) : (j.elapsed || 0);
                 const mark = live ? '⏳' : wait ? '🕓' : j.status === 'done' ? '✅' : j.status === 'cancelled' ? '⏹' : '❌';
-                const text = wait ? 'Waiting for its turn' : j.status === 'error' ? (j.error || 'Failed') : (j.message || '');
+                const text = _xvNumText(wait ? 'Waiting for its turn' : j.status === 'error' ? (j.error || 'Failed') : (j.message || ''));
                 return '<div style="padding:5px 9px; border-top:1px solid #1e293b; display:flex; gap:8px; align-items:center;">'
-                    + '<span style="white-space:nowrap; color:#e2e8f0;">' + _xvJobIcon(j) + ' ' + _xvEsc(j.label) + '</span>'
+                    + '<span style="white-space:nowrap; color:#e2e8f0;">' + _xvJobIcon(j) + ' ' + _xvEsc(_xvNumText(j.label)) + '</span>'
                     + '<span style="flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:' + (j.status === 'error' ? '#f87171' : '#94a3b8') + ';" title="' + _xvEsc(text) + '">'
                     + mark + ' ' + _xvEsc(text) + (secs ? ' <span style="color:#64748b;">(' + _xvFmt(secs) + ')</span>' : '') + '</span>'
                     + (live ? '<span style="width:90px; height:5px; background:#1e293b; border-radius:3px; overflow:hidden;"><span style="display:block; height:100%; width:' + Math.round((j.progress || 0) * 100) + '%; background:linear-gradient(90deg,#f59e0b,#8b5cf6);"></span></span>'
@@ -16221,19 +16221,19 @@ Thank you for watching!`;
             document.getElementById('xvStopBtn').style.display = running ? 'inline-block' : 'none';
             if (running) {
                 const secs = job.started ? Math.round(Date.now() / 1000 - job.started) : 0;
-                _xvStatus('⏳ ' + _xvEsc(job.message || 'Working…') + ' <span style="color:#64748b;">(' + _xvFmt(secs) + ')</span>');
-                if (job.stage && job.stage !== _xv.lastStage) { _xv.lastStage = job.stage; _elLog('🎞️ ' + job.message); }
+                _xvStatus('⏳ ' + _xvEsc(_xvNumText(job.message || 'Working…')) + ' <span style="color:#64748b;">(' + _xvFmt(secs) + ')</span>');
+                if (job.stage && job.stage !== _xv.lastStage) { _xv.lastStage = job.stage; _elLog('🎞️ ' + _xvNumText(job.message)); }
             } else if (prev && prev.job && prev.job.status === 'running') {
                 _xv.lastStage = '';
                 if (job.status === 'done') {
-                    _xvStatus('✅ ' + _xvEsc(job.message || 'Done') + (job.elapsed ? ' (' + _xvFmt(job.elapsed) + ')' : ''), '#34d399');
-                    _elLog('✅ Explainer: ' + (job.message || 'done'), 'success');
+                    _xvStatus('✅ ' + _xvEsc(_xvNumText(job.message || 'Done')) + (job.elapsed ? ' (' + _xvFmt(job.elapsed) + ')' : ''), '#34d399');
+                    _elLog('✅ Explainer: ' + _xvNumText(job.message || 'done'), 'success');
                     if (job.kind === 'reread') _xvScriptDone(job.result);
                     if (job.kind === 'render-slide') _xvClipDone(job.result);
                     else if (/^render|stills/.test(job.kind || '')) xvTab('files');
                 } else if (job.status === 'error') {
-                    _xvStatus('❌ ' + _xvEsc(job.error || 'Failed'), '#f87171');
-                    _elLog('❌ Explainer ' + (job.kind || '') + ' failed: ' + (job.error || ''), 'error');
+                    _xvStatus('❌ ' + _xvEsc(_xvNumText(job.error || 'Failed')), '#f87171');
+                    _elLog('❌ Explainer ' + (job.kind || '') + ' failed: ' + _xvNumText(job.error || ''), 'error');
                 } else if (job.status === 'cancelled') _xvStatus('⏹ Stopped.', '#fbbf24');
             } else if (!prev && job.status === 'error') {
                 _xvStatus('❌ Last run failed: ' + _xvEsc(job.error || ''), '#f87171');
@@ -17184,7 +17184,7 @@ Thank you for watching!`;
         async function xvClipSound(id, mode) {
             await xvYtAudio(id, mode);
             const c = _xvYtClips().find(x => x.id === id);
-            if (c && (c.audio || 'mute') === mode) _xvStatus(mode === 'clip' ? '🔊 The clip plays with its own sound' + (c.slide ? ' on ' + _xvEsc(c.slide) : '') + ': the narration is silent while it plays.'
+            if (c && (c.audio || 'mute') === mode) _xvStatus(mode === 'clip' ? '🔊 The clip plays with its own sound' + (c.slide ? ' on ' + _xvEsc(_xvNum(c.slide)) : '') + ': the narration is silent while it plays.'
                 : mode === 'mix' ? '🔉 The clip’s sound plays quietly under the narration.' : '🔇 The clip is muted: only the narration plays.', '#34d399');
         }
         function _xvZoomText(z) { return Math.abs(z - 1) < 1e-6 ? '1× (off)' : z.toFixed(2) + '×'; }
@@ -17573,7 +17573,7 @@ Thank you for watching!`;
             const c = _xvYtClips().find(x => x.id === id);
             if (!c) return;
             const name = c.label ? '“' + c.label + '”' : 'this clip';
-            const on = c.slide ? '\n\nIt is on slide ' + c.slide + ' now. That slide goes back to no clip.' : '';
+            const on = c.slide ? '\n\nIt is on ' + _xvNum(c.slide) + ' now. That scene goes back to no clip.' : '';
             if (!confirm('Delete ' + name + ' (' + _xvFmtD(c.start) + ' → ' + _xvFmtD(c.end) + ')?' + on
                 + '\n\nThe cut file is deleted. The video it came from stays, so you can cut it again.')) return;
             const d = await _xvYt({ action: 'remove', id: id }, '', c.video);
@@ -17634,12 +17634,55 @@ Thank you for watching!`;
             const d = await _xvYt({ action: 'sentences_all' });
             if (d && d.success) _xvStatus('✂️ Hearing the clips in the video to cut each on whole sentences…', '#93c5fd');
         }
+        // A clip that is in no scene yet is placed from its own row (user, 2026-12-27: "just create a cut of them without
+        // first putting them into the scenes yet and work them into the scene with a clip or video scene later").
+        function _xvClipPlaceRow(c, dis) {
+            const cid = _xvEsc(c.id), slide = _xvClipSpot(c), t = _xvIvTargets().find(o => o.id === slide) || { on: false };
+            const name = !slide ? 'a scene' : slide === _XV_START ? 'the very beginning' : _xvEsc(_xvNum(slide));
+            return '<div class="xv-cplace" data-cplace="' + cid + '" style="display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin-top:5px;">'
+                + '<select class="xv-input" style="flex:1 1 100%; min-width:0; max-width:100%; box-sizing:border-box;" title="The scene this clip goes on, or plays after"' + dis + ' onchange="xvClipSpot(\'' + cid + '\', this.value)">' + _xvSceneOptions(slide, _xvClipFits(c)) + '</select>'
+                + '<button class="xv-btn small go" data-yt-work' + (slide ? dis : ' disabled') + ' title="A video scene of its own: the narration waits while the clip plays with its sound" onclick="xvClipPlace(\'' + cid + '\', \'after\')">🎬 Play ' + (slide === _XV_START ? 'at ' : 'after ') + name + '</button>'
+                + '<button class="xv-btn small" data-yt-work' + (t.on ? dis : ' disabled') + ' title="On the scene, muted, under the narration" onclick="xvClipPlace(\'' + cid + '\', \'slide\')">🎞️ Put on ' + (t.on ? name : 'a scene') + '</button></div>';
+        }
+        // The scene its moment was picked for (an interview clip), and the one picked in its menu.
+        function _xvClipFits(c) {
+            const v = _xvYtVideos().find(x => x.id === c.video), ms = ((_xvIv.st || {}).result || {}).moments || [];
+            const m = v && Array.isArray(v.moment) ? ms.find(x => x.video === v.moment[0] && Math.abs(x.start - v.moment[1]) < 0.05 && Math.abs(x.end - v.moment[2]) < 0.05) : null;
+            return m && !m.lost && !m.left_out ? m.slide : '';
+        }
+        function _xvClipSpot(c) { return (_xv.clipSpot || {})[c.id] || _xvClipFits(c); }
+        function xvClipSpot(id, slide) {
+            (_xv.clipSpot || (_xv.clipSpot = {}))[id] = slide;
+            const c = _xvYtClips().find(x => x.id === id), row = document.querySelector('[data-cplace="' + id + '"]');
+            if (c && row) row.outerHTML = _xvClipPlaceRow(c, '');
+        }
+        async function xvClipPlace(id, mode) {
+            const c = _xvYtClips().find(x => x.id === id), slide = c && _xvClipSpot(c);
+            if (!slide) return;
+            if (document.activeElement && document.activeElement.blur) document.activeElement.blur();     // (the list is drawn again)
+            if (mode === 'after') await xvInsertAdd(slide, id);
+            else {
+                const was = _xvYtClips().find(x => x.slide === slide && _xvIsClip(x));
+                const d = await _xvYt({ action: 'assign', id: id, slide: slide });
+                if (d && d.success) _xvStatus('🎞️ The clip is on ' + _xvEsc(_xvNum(slide)) + ' now.' + (was ? ' It took the place of “' + _xvEsc(was.label || 'a clip') + '”.' : '') + ' Set its spot and its sound on the scene.', '#34d399');
+            }
+            _xvRenderClips();
+        }
+        // Go to a clip's row in the list (and light it up for a moment).
+        function xvClipShow(id) {
+            const row = document.querySelector('[data-ytclip="' + id + '"]');
+            if (!row) return;
+            row.scrollIntoView({ block: 'center', behavior: 'smooth' });
+            row.classList.add('editing');
+            setTimeout(() => row.classList.remove('editing'), 2200);
+        }
         function _xvClipRow(c, slides, dis, editing) {
             const on = slides.find(m => m.id === c.slide);
             const place = (_XV_CLIP_PLACES.find(p => p[0] === (c.place || 'right')) || [0, ''])[1];
             const vids = ((_xv.state || {}).inserts || []).filter(v => v.clip === c.id).map(v => '🎬 Video slide ' + _xvWhere(v.after));
-            let where = c.slide ? (on ? '📍 On ' + _xvEsc(c.slide) + ' · ' + _xvEsc(place) : 'Was on ' + _xvEsc(c.slide) + ' (not in this version)')
-                : vids.length ? '' : 'Not on a slide yet. Pick it in a slide’s 🎞️ Clip menu, or add a 🎬 Video slide after a slide.';
+            const loose = !vids.length && !(c.slide && on);         // (cut, and in no scene of this version)
+            let where = c.slide ? (on ? '📍 On ' + _xvEsc(_xvNum(c.slide)) + ' · ' + _xvEsc(place) : 'Its scene is not in this version.')
+                : vids.length ? '' : '🗂 Not in the video yet.';
             if (vids.length) where += (where ? ' · ' : '') + vids.join(' · ');
             const mode = c.audio || 'mute';
             const seg = '<span class="xv-seg" title="Sound in the video">' + _XV_AUDIO.map(o => '<button type="button" class="' + (mode === o[0] ? 'on' : '') + '" title="' + _xvEsc(o[2]) + '"'
@@ -17659,7 +17702,7 @@ Thank you for watching!`;
                 + '<div style="min-width:0;"><input class="xv-input lab" value="' + _xvEsc(c.label || '') + '" placeholder="Clip name"' + dis
                 + ' onkeydown="if (event.key===\'Enter\') this.blur()" onchange="xvClipRename(\'' + _xvEsc(c.id) + '\', this.value)">'
                 + '<div class="meta">' + _xvFmtD(c.start) + ' → ' + _xvFmtD(c.end) + ' · ' + (+c.seconds || 0).toFixed(1) + ' s' + (c.has_audio ? '' : ' · no sound') + '</div>'
-                + '<div class="where">' + where + '</div>' + _xvSentLine(c, dis)
+                + '<div class="where">' + where + '</div>' + (loose ? _xvClipPlaceRow(c, dis) : '') + _xvSentLine(c, dis)
                 + '<div class="btns">' + seg + volBox
                 + '<button class="xv-btn small" data-yt-work title="Move the markers above to this clip and change it"' + dis + ' onclick="xvClipTrim(\'' + _xvEsc(c.video) + '\', \'' + _xvEsc(c.id) + '\')">✏️ Trim</button>'
                 + (url ? '<a class="xv-btn small" style="text-decoration:none;" title="Save this clip to your computer as an MP4 file (as it is cut, at its volume)" href="'
@@ -17868,7 +17911,7 @@ Thank you for watching!`;
                         + ((d.issues || {})[i] ? '<div class="xv-demo-issue" style="grid-column:1 / -1; color:#f59e0b; font-size:0.85em; margin:-2px 0 2px 26px;">⚠️ ' + _xvEsc(d.issues[i]) + '</div>' : '')
                         + '</div>').join('') + '</div>'
                     + ((plan.missing || []).length ? '<div style="color:#f59e0b; font-size:0.9em; margin-top:6px; line-height:1.4;">'
-                        + plan.missing.map(m => '⚠️ No steps for ' + _xvEsc(m.slide) + ': Claude needs ' + _xvEsc(m.need) + '.').join('<br>')
+                        + plan.missing.map(m => '⚠️ No steps for ' + _xvEsc(_xvNum(m.slide)) + ': Claude needs ' + _xvEsc(m.need) + '.').join('<br>')
                         + '<br><span style="color:#94a3b8;">The planner can search the web for the real destination page and open it. A recording never shows a search-results page (Google, Bing, DuckDuckGo and the like). Put the page’s address in the notes above (or press 💡 for suggestions) and plan again, or add a step “Open https://…”.</span></div>' : '')
                     + '<div style="display:flex; gap:6px; margin-top:6px; flex-wrap:wrap; align-items:center;">'
                     + '<button class="xv-btn small" onclick="xvDemoAddStep()"' + dis + '>+ Add a step</button>'
@@ -17886,7 +17929,7 @@ Thank you for watching!`;
             } else if ((plan.missing || []).length) {
                 // (a plan with no step at all: every slide needs a page whose address Claude was not given)
                 html += '<div class="xv-item need"><span class="xv-label">3. Steps · none yet</span><div style="color:#f59e0b; font-size:0.9em; line-height:1.4;">'
-                    + plan.missing.map(m => '⚠️ No steps for ' + _xvEsc(m.slide) + ': Claude needs ' + _xvEsc(m.need) + '.').join('<br>')
+                    + plan.missing.map(m => '⚠️ No steps for ' + _xvEsc(_xvNum(m.slide)) + ': Claude needs ' + _xvEsc(m.need) + '.').join('<br>')
                     + '<br><span style="color:#94a3b8;">The planner can search the web for the real destination page and open it. A recording never shows a search-results page (Google, Bing, DuckDuckGo and the like). Put the page’s address in the notes above (or press 💡 for suggestions) and plan again.</span></div></div>';
             }
             const runs = d.runs || [];
@@ -17895,8 +17938,8 @@ Thank you for watching!`;
                     + '<span style="color:#e2e8f0; white-space:nowrap;">' + _xvEsc(r.id.slice(0, 8) + ' ' + r.id.slice(9, 11) + ':' + r.id.slice(11, 13)) + '</span>'
                     + '<span style="color:#94a3b8; flex:1;">' + (r.replay ? '🔁 ' : '') + _xvEsc({ done: 'recorded', error: 'stopped with an error', stopped: 'stopped' }[r.state] || r.state || '')
                     + ' · ' + (r.done != null ? r.done + ' of ' + r.steps + ' steps worked' : r.steps + ' steps')
-                    + ((r.slides || []).length ? ' (' + _xvEsc(r.slides.join(', ')) + ')' : '') + ' · ' + _xvFmt(r.duration || 0) + ' recorded · $' + Number(r.cost || 0).toFixed(2)
-                    + ((r.built || []).length ? ' · clips made for ' + _xvEsc(r.built.join(', ')) : '') + '</span>'
+                    + ((r.slides || []).length ? ' (' + _xvEsc(r.slides.map(_xvNum).join(', ')) + ')' : '') + ' · ' + _xvFmt(r.duration || 0) + ' recorded · $' + Number(r.cost || 0).toFixed(2)
+                    + ((r.built || []).length ? ' · clips made for ' + _xvEsc(r.built.map(_xvNum).join(', ')) : '') + '</span>'
                     + '<button class="xv-btn small" onclick="xvDemoReplay(\'' + _xvEsc(r.id) + '\')"' + dis + ' title="Record it again: the same clicks play without Claude (free). Claude only steps in where a button moved.">🔁 Again without Claude</button>'
                     + '<button class="xv-btn small" onclick="xvDemoBuild(\'' + _xvEsc(r.id) + '\')"' + dis + ' title="Cut this recording into slide clips again (after changing the narration or the placement)">🎞️ Make the clips</button></div>').join('') + '</div>';
             }
@@ -18067,7 +18110,7 @@ Thank you for watching!`;
         async function xvIvLoad() {
             if (!_xv.pid) return;
             const r = await _xvIvCall({ action: 'state' });
-            if (r.success) { _xvIvRender(); _xvIvPoll(); }
+            if (r.success) { _xvIvRender(); _xvIvPoll(); _xvRenderClips(); }     // (a cut moment's row starts on its scene)
         }
         function _xvIvPoll() {
             clearTimeout(_xvIv.poll);
@@ -18095,55 +18138,94 @@ Thank you for watching!`;
         // {slide} (muted)' doesn't work right away and if it is thinking I need a wait bar or cursor"): the download
         // runs in the background for up to a minute, and the only sign of it was a line at the top of the tab.
         // _xvIv.busy[k] = {mode, slide, video (once the server names it), text, done, error}.
-        function _xvIvWhere(b) { return b.mode === 'after' ? 'a video slide ' + (b.slide === _XV_START ? 'at the very beginning' : 'after ' + b.slide) + ', with its sound' : 'on ' + b.slide + ', under the narration'; }
+        // Scenes are named by the number the page shows (_xvNum: their place in the video), never by their id (user,
+        // 2026-12-27: "the slide number that the clip downloader is recommending is way off at times").
+        function _xvIvWhere(b) {
+            return b.mode === 'cut' ? 'in no scene' : b.mode === 'after' ? 'a video slide ' + (b.slide === _XV_START ? 'at the very beginning' : 'after ' + _xvNum(b.slide)) + ', with its sound'
+                : 'on ' + _xvNum(b.slide) + ', under the narration';
+        }
         // Where a moment goes: the slide Claude suggested, or any other (user, 2026-12-06: "this says s57 but I
         // want to use this elsewhere -- allow me to put it on different slide muted or added anywhere").
         // _xvIv.pick[k] is the slide picked for moment k. A video slide can also play at the very beginning or
         // after another video slide; a muted clip goes on a slide of the narration or on one of your new slides.
         function _xvIvSlide(k) {
             const m = (((_xvIv.st || {}).result || {}).moments || [])[k] || {};
-            return (_xvIv.pick || {})[k] || m.slide || '';
+            return (_xvIv.pick || {})[k] || (m.lost ? '' : m.slide) || '';
         }
         function _xvIvTargets() {
             const out = [{ id: _XV_START, text: '⏮ The very beginning', on: false }];
             ((_xv.state || {}).slides || []).forEach(s => {
                 const own = !!s.insert && !s.new_slide;                 // a video slide, the intro, the end clip
                 if (own && s.kind !== 'video') return;                  // (nothing goes on or after the intro or the end clip)
-                const words = String(s.idea || s.text || s.spoken || '').replace(/\s+/g, ' ').trim();
+                if (_xvGone().has(s.id)) return;                        // (a scene taken out has no number)
+                const words = String(s.spoken || s.idea || s.text || '').replace(/\s+/g, ' ').trim();      // (what is said there)
                 out.push({ id: s.id, on: !own && !s.role,
-                    text: _xvNum(s.id) + ' · ' + _xvFmt(s.t0) + ' · ' + (s.new_slide ? '📝 ' : own ? '🎬 ' : '') + words.slice(0, 56) + (words.length > 56 ? '…' : '') });
+                    text: _xvNum(s.id) + ' · ' + _xvFmt(s.t0) + ' · ' + (s.new_slide ? '📝 ' : own ? '🎬 ' : '') + words.slice(0, 64) + (words.length > 64 ? '…' : '') });
             });
             return out;
         }
+        // The scene Claude suggests: its number, its time and what the narration says there, so the match can be judged here.
+        function _xvIvFits(m) {
+            const s = m.lost ? null : ((_xv.state || {}).slides || []).find(x => x.id === m.slide);
+            if (!s) return '<div style="color:#fbbf24; margin-top:2px;">The scene it was picked for is not in this version any more: pick one below. ' + _xvEsc(m.why || '') + '</div>';
+            const words = String(m.said || s.spoken || '').replace(/\s+/g, ' ').trim();
+            return '<div style="color:#94a3b8; margin-top:2px;">Fits <a href="#" data-ivfits="1" title="Go to this scene" onclick="xvTab(\'slides\'); xvGoSlide(\'' + _xvEsc(m.slide) + '\'); return false;" style="color:#60a5fa; font-weight:600;">'
+                + _xvEsc(_xvNum(m.slide)) + ' · ' + _xvFmt(s.t0) + '</a>' + (words ? ' <span style="color:#cbd5e1;">“' + _xvEsc(words.slice(0, 110)) + (words.length > 110 ? '…' : '') + '”</span>' : '')
+                + '</div><div style="color:#64748b; margin-top:2px;">' + _xvEsc(m.why || '') + '</div>';
+        }
         function _xvIvSelect(k, m) {
-            const cur = _xvIvSlide(k), list = _xvIvTargets();
-            if (cur && !list.some(o => o.id === cur)) list.push({ id: cur, text: cur, on: true });
-            return '<select class="xv-input" data-ivsel="' + k + '" style="max-width:340px;" title="The slide this moment goes on, or plays after. Claude suggested ' + _xvEsc(m.slide || '') + '; pick any other." onchange="xvIvPick(' + k + ', this.value)">'
-                + list.map(o => '<option value="' + _xvEsc(o.id) + '"' + (o.id === cur ? ' selected' : '') + '>' + _xvEsc(o.text) + (o.id === m.slide ? ' (suggested)' : '') + '</option>').join('') + '</select>';
+            const cur = _xvIvSlide(k), fits = m.lost ? '' : m.slide;
+            return '<select class="xv-input" data-ivsel="' + k + '" style="flex:1 1 100%; min-width:0; max-width:100%; box-sizing:border-box;" title="The scene this moment goes on, or plays after.'
+                + (fits ? ' Claude suggested ' + _xvEsc(_xvNum(fits)) + '; pick any other.' : ' Pick one.') + '" onchange="xvIvPick(' + k + ', this.value)">'
+                + _xvSceneOptions(cur, fits) + '</select>';
+        }
+        // The menu of places: every scene by its number, its time and its words; `fits` is the suggested one.
+        function _xvSceneOptions(cur, fits) {
+            const list = _xvIvTargets();
+            if (cur && !list.some(o => o.id === cur)) list.push({ id: cur, text: _xvNum(cur), on: true });
+            return (cur ? '' : '<option value="" selected>Pick a scene…</option>')
+                + list.map(o => '<option value="' + _xvEsc(o.id) + '"' + (o.id === cur ? ' selected' : '') + '>' + _xvEsc(o.text) + (o.id === fits ? ' (suggested)' : '') + '</option>').join('');
         }
         function _xvIvButtons(k) {
-            const slide = _xvIvSlide(k), start = slide === _XV_START, name = start ? 'the very beginning' : _xvEsc(slide);
-            const t = _xvIvTargets().find(o => o.id === slide) || { on: true };
-            return '<button class="xv-btn small go" data-iv="' + k + '" onclick="xvIvClip(' + k + ', \'after\')" title="A video slide ' + (start ? 'at the very beginning: it plays before your narration starts' : 'right after ' + name + ': your narration pauses and they speak') + '">🎬 Play ' + (start ? 'at ' : 'after ') + name + ' with its sound</button>'
-                + '<button class="xv-btn small" data-iv="' + k + '"' + (t.on ? '' : ' data-ivoff="1" disabled') + ' onclick="xvIvClip(' + k + ', \'slide\')" title="' + (t.on ? 'On ' + name + ' in the left pane, muted under your narration' : 'A muted clip goes on a slide: pick a slide in the menu') + '">✂️ Put on ' + (t.on ? name : 'a slide') + ' (muted)</button>';
+            const slide = _xvIvSlide(k), start = slide === _XV_START, name = !slide ? 'a scene' : start ? 'the very beginning' : _xvEsc(_xvNum(slide));
+            const t = slide ? _xvIvTargets().find(o => o.id === slide) || { on: true } : { on: false };
+            const cut = _xvIvCut(((((_xvIv.st || {}).result || {}).moments || [])[k]) || {});
+            return '<button class="xv-btn small" data-iv="' + k + '"' + (cut ? ' data-ivoff="1" disabled' : '') + ' onclick="xvIvClip(' + k + ', \'cut\')" title="'
+                + (cut ? 'It is in your clips below' : 'Download this moment and cut it, and put it nowhere yet: it waits in your clips below until you place it') + '">' + (cut ? '✅ Cut' : '✂️ Just cut it, place it later') + '</button>'
+                + '<button class="xv-btn small go" data-iv="' + k + '"' + (slide ? '' : ' data-ivoff="1" disabled') + ' onclick="xvIvClip(' + k + ', \'after\')" title="A video slide ' + (start ? 'at the very beginning: it plays before your narration starts' : 'right after ' + name + ': your narration pauses and they speak') + '">🎬 Play ' + (start ? 'at ' : 'after ') + name + ' with its sound</button>'
+                + '<button class="xv-btn small" data-iv="' + k + '"' + (t.on ? '' : ' data-ivoff="1" disabled') + ' onclick="xvIvClip(' + k + ', \'slide\')" title="' + (t.on ? 'On ' + name + ' in the left pane, muted under your narration' : 'A muted clip goes on a scene: pick one in the menu') + '">🎞️ Put on ' + (t.on ? name : 'a scene') + ' (muted)</button>';
+        }
+        // The clip that was cut from a moment, if there is one (its download is the interview's stretch around it).
+        function _xvIvCut(m) {
+            const yt = (_xv.state || {}).youtube || {};
+            const near = (a, b) => Math.abs(+a - +b) < 0.05;
+            const v = (yt.videos || []).find(x => x.status === 'ready' && m.video && (Array.isArray(x.moment)
+                ? x.moment[0] === m.video && near(x.moment[1], m.start) && near(x.moment[2], m.end)
+                : Array.isArray(x.section) && String(x.url || '').indexOf(m.video) >= 0 && near(x.section[1], m.end + 15)));     // (downloaded before the moment was kept)
+            return v ? (yt.clips || []).find(c => c.video === v.id && c.status === 'ready') || null : null;
         }
         function xvIvPick(k, slide) {
             (_xvIv.pick || (_xvIv.pick = {}))[k] = slide;
-            const box = document.querySelector('[data-ivbtn="' + k + '"]');
-            if (box) box.innerHTML = _xvIvButtons(k);
+            _xvIvRedraw(k);
             _xvIvProgress();
         }
         function _xvIvStatusHtml(k) {
             const b = (_xvIv.busy || {})[k];
             if (!b) return '';
             if (b.error) return '<span style="color:#f87171;">❌ ' + _xvEsc(b.error) + '</span>';
-            if (b.done) return '<span style="color:#10b981;">' + _xvEsc(b.done) + '</span>';
+            if (b.done) return '<span style="color:#10b981;">' + _xvEsc(b.done) + '</span>'
+                + (b.mode === 'cut' && b.clip ? ' <a href="#" style="color:#60a5fa;" onclick="xvClipShow(\'' + _xvEsc(b.clip) + '\'); return false;">Show it</a>' : '');
             const v = b.video ? ((((_xv.state || {}).youtube || {}).videos) || []).find(x => x.id === b.video) : null;
             const pct = v && v.status === 'downloading' ? Math.round(Math.max(0, Math.min(1, +v.progress || 0)) * 100) : null;
-            const text = v && v.status === 'downloading' ? 'Downloading this moment… ' + pct + '%' : v && v.status === 'ready' ? 'Cutting the clip and putting it ' + _xvIvWhere(b) + '…' : (b.text || 'Getting this moment…');
+            const text = v && v.status === 'downloading' ? 'Downloading this moment… ' + pct + '%' : v && v.status === 'ready' ? (b.mode === 'cut' ? 'Cutting the clip on whole sentences…' : 'Cutting the clip and putting it ' + _xvIvWhere(b) + '…') : (b.text || 'Getting this moment…');
             return '<span class="xv-spin"></span><span style="color:#fbbf24;">' + _xvEsc(text) + '</span>'
                 + '<span style="display:inline-block; vertical-align:middle; width:140px; height:6px; margin-left:8px; background:#1e293b; border-radius:3px; overflow:hidden;">'
                 + '<span style="display:block; height:100%; width:' + (pct == null ? 8 : Math.max(4, pct)) + '%; background:#fbbf24; transition:width 0.4s;"></span></span>';
+        }
+        const _XV_IV_CUT = '✅ Cut and saved in your clips below. It is not in the video yet: place it from there when you want it.';
+        function _xvIvRedraw(k) {
+            const box = document.querySelector('[data-ivbtn="' + k + '"]');
+            if (box) box.innerHTML = _xvIvButtons(k);
         }
         // Each moment's line and buttons, from what is known now (called on every refresh while one is on its way).
         function _xvIvProgress() {
@@ -18157,8 +18239,13 @@ Thank you for watching!`;
                 if (v.status === 'error') { b.error = v.error || 'The download failed.'; return; }
                 if (v.status !== 'ready') return;
                 const mine = clips.filter(c => c.video === b.video);
+                if (b.mode === 'cut') {             // (done when it is cut AND heard for whole sentences)
+                    const c = mine.find(x => x.status === 'ready');
+                    if (c && !v.placing) { b.clip = c.id; b.done = _XV_IV_CUT; _xvIvRedraw(k); }
+                    return;
+                }
                 const placed = b.mode === 'after' ? mine.some(c => ins.some(x => x.clip === c.id)) : mine.some(c => c.slide === b.slide);
-                if (placed) b.done = '✅ In the video now: ' + _xvIvWhere(b) + '.';
+                if (placed) { b.done = '✅ In the video now: ' + _xvIvWhere(b) + '.'; _xvIvRedraw(k); }
             });
             document.querySelectorAll('[data-ivst]').forEach(el => {
                 const k = el.dataset.ivst, b = busy[k], on = !!b && !b.done && !b.error;
@@ -18171,7 +18258,8 @@ Thank you for watching!`;
             const m = (((_xvIv.st || {}).result || {}).moments || [])[k];
             if (!m) return;
             const busy = _xvIv.busy || (_xvIv.busy = {});
-            const slide = _xvIvSlide(k);            // the suggested slide, or the one picked in the menu
+            const slide = _xvIvSlide(k);            // the suggested scene, or the one picked in the menu
+            if (!slide && mode !== 'cut') return;
             busy[k] = { mode: mode, slide: slide, text: 'Getting this moment (' + _xvFmt(m.end - m.start) + ' of the video)…' };
             _xvIvProgress();          // (the line and the spinner show before the server answers)
             const label = (m.speaker ? m.speaker + ': ' : '') + '“' + (m.quote || '').slice(0, 50) + (m.quote && m.quote.length > 50 ? '…' : '') + '”';
@@ -18180,11 +18268,16 @@ Thank you for watching!`;
             const where0 = _xvIvWhere(busy[k]);
             if (!r.success) busy[k].error = r.error || 'Could not add the clip.';
             else if (r.clip_state === 'placed') busy[k].done = '✅ In the video now: ' + where0 + '.' + (r.clip_replaced ? ' It took the place of “' + r.clip_replaced + '”.' : '');
+            else if (mode === 'cut' && r.clip_id) { busy[k].clip = r.clip_id; busy[k].done = r.clip_state === 'cut' ? _XV_IV_CUT : 'ℹ️ This moment is already cut: it is in your clips below.'; }
             else if (r.clip_state === 'there') busy[k].done = 'ℹ️ This moment is already there (' + where0 + ').';
             else { busy[k].video = r.clip_video || ''; busy[k].text = 'Downloading this moment…'; }
+            _xvIvRedraw(k);
             _xvIvProgress();
             const msg = document.getElementById('xvIvMsg');
-            if (msg) {
+            if (msg && mode === 'cut') {
+                msg.style.color = r.success ? '#10b981' : '#f87171';
+                msg.textContent = busy[k].error || busy[k].done || '⬇️ Downloading ' + _xvFmt(m.end - m.start) + ' of “' + (m.title || 'the interview') + '”. It is cut and kept in your clips below, in no scene.';
+            } else if (msg) {
                 // What the click did (user, 2026-12-04: "when I select 'put on slide X' it isn't adding it to the
                 // slide ... If there is a clip already just replace it"): it says so, and what it replaces.
                 const where = where0;
@@ -18220,7 +18313,7 @@ Thank you for watching!`;
             const topic = _xvIv.topic !== undefined ? _xvIv.topic : (res.topic || d.topic || '');
             let h = '<div class="xv-item"><span class="xv-label">🎙️ Interview clips: only the people on your list</span>'
                 + '<div data-ivrule="1" style="color:#cbd5e1; font-size:0.95em; margin:3px 0 4px; line-height:1.45;">A clip is offered only when someone on your list is speaking; nobody else is. For a show on the list (Dwarkesh Patel, Lex Fridman, All-In Podcast, or any name with “podcast” or “show”), that is anyone on the show’s own channel, the host or a guest. For a person on the list (Elon Musk, Dario Amodei, Sam Altman), that is only that person.</div>'
-                + '<div style="color:#94a3b8; font-size:0.92em; margin:0 0 8px; line-height:1.45;">A person’s interviews are read only from big channels (1M+ subscribers) or a company’s own channel. One click downloads just that moment and puts it on a slide (under your narration) or right after it as a video slide (your narration pauses and they speak). Each moment’s menu starts on the slide Claude suggests; pick any other slide there, or the very beginning. Then 🔊 sets its volume and ⏪ ⏩ gets more of it to trim. Claude costs about 20–50¢ a search.</div>'
+                + '<div style="color:#94a3b8; font-size:0.92em; margin:0 0 8px; line-height:1.45;">A person’s interviews are read only from big channels (1M+ subscribers) or a company’s own channel. <strong style="color:#cbd5e1;">✂️ Just cut it</strong> downloads just that moment and keeps the clip in your clips below, in no scene, until you place it. Or place it at once: 🎬 as a video scene (your narration pauses and they speak) or 🎞️ on a scene (muted, under your narration). Each moment’s menu starts on the scene Claude suggests, by the number the scene has on this page; pick any other, or the very beginning. Then 🔊 sets its volume and ⏪ ⏩ gets more of it to trim. Claude costs about 20–50¢ a search.</div>'
                 + '<div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;"><span style="color:#94a3b8;">🧑 Your list</span>'
                 + '<input id="xvIvPeople" class="xv-input" style="flex:1; min-width:240px;" value="' + _xvEsc(people) + '" title="People and shows, with a comma between them. Only they are searched, and only they are offered." placeholder="Elon Musk, Dwarkesh Patel, Dario Amodei, Sam Altman, Lex Fridman, All-In Podcast"' + (running ? ' disabled' : '') + '>'
                 + '<select id="xvIvDays" class="xv-input" style="width:auto;"' + (running ? ' disabled' : '') + '>'
@@ -18244,14 +18337,14 @@ Thank you for watching!`;
             const gone = d.not_offered || [];
             if (gone.length) h += '<div data-ivgone="1" style="margin-top:6px; color:#94a3b8; font-size:0.92em; line-height:1.5;">' + gone.map(t => '<div>🚫 ' + _xvEsc(t) + '</div>').join('') + '</div>';
             if (shown) {
-                h += '<div style="margin-top:8px; font-weight:600; color:#cbd5e1;">Moments that fit your slides · ' + shown
+                h += '<div style="margin-top:8px; font-weight:600; color:#cbd5e1;">Moments that fit your scenes · ' + shown
                     + (res.cost ? ' <span style="color:#64748b; font-weight:400;">(Claude $' + Number(res.cost).toFixed(2) + ')</span>' : '') + '</div>'
                     + moments.map((m, k) => m.left_out ? '' : '<div data-ivmoment="' + k + '" style="display:flex; gap:8px; padding:6px 0; border-top:1px solid #1e293b;">'
                         + '<img src="https://i.ytimg.com/vi/' + _xvEsc(m.video) + '/mqdefault.jpg" alt="" style="width:120px; height:68px; object-fit:cover; border-radius:4px; flex:none;">'
                         + '<div style="flex:1; min-width:0;"><div style="color:#e2e8f0;">“' + _xvEsc(m.quote) + '”</div>'
                         + '<div style="color:#94a3b8; margin-top:2px;"><span data-ivwho="1" style="color:#e2e8f0; font-weight:600;">' + _xvEsc(m.speaker || '') + '</span> · ' + _xvEsc(m.title || '') + ' · ' + _xvEsc(m.channel || '') + _xvIvWho(m) + ' · ' + _xvEsc((m.published || '').slice(0, 10))
                         + ' · <a href="' + _xvEsc(m.url) + '" target="_blank" rel="noopener" style="color:#60a5fa;">▶ ' + _xvFmt(m.start) + '–' + _xvFmt(m.end) + '</a></div>'
-                        + '<div style="color:#64748b; margin-top:2px;">Fits <a href="#" onclick="xvTab(\'slides\'); xvGoSlide(\'' + _xvEsc(m.slide) + '\'); return false;" style="color:#60a5fa;">' + _xvEsc(m.slide) + '</a>: ' + _xvEsc(m.why || '') + '</div>'
+                        + _xvIvFits(m)
                         + '<div style="display:flex; gap:6px; margin-top:4px; flex-wrap:wrap; align-items:center;">' + _xvIvSelect(k, m)
                         + '<span data-ivbtn="' + k + '" style="display:inline-flex; gap:6px; flex-wrap:wrap;">' + _xvIvButtons(k) + '</span></div>'
                         + '<div data-ivst="' + k + '" style="margin-top:4px; font-size:0.92em; min-height:1.1em;">' + _xvIvStatusHtml(k) + '</div></div></div>').join('');
@@ -18278,7 +18371,7 @@ Thank you for watching!`;
             let line = pv.running ? '<span class="xv-spin"></span>Reading the ' + pv.posts_in_script + ' post(s) the script links and looking for their videos…'
                 : !pv.at ? 'The script links ' + pv.posts_in_script + ' post(s) on X. Not looked at yet.'
                 : pv.posts + ' post(s) read. ' + (added.length ? added.length + ' video clip(s) added: '
-                    + added.map(a => _xvEsc(a.label) + (a.slide ? ' on ' + _xvEsc(a.slide) : ' (no slide: put it on one below)')).join(' · ') + '.' : 'No new video found.')
+                    + added.map(a => _xvEsc(a.label) + (a.slide ? ' on ' + _xvEsc(_xvNum(a.slide)) : ' (no slide: put it on one below)')).join(' · ') + '.' : 'No new video found.')
                     + (pv.kept ? ' ' + pv.kept + ' were here already.' : '')
                     + ((pv.unread || []).length ? ' X did not show ' + pv.unread.length + ' post(s).' : '')
                     + ((pv.errors || []).length ? ' <span style="color:#fca5a5;">Not downloaded: ' + pv.errors.map(e => _xvEsc(e.msg)).join(' · ') + '</span>' : '');
@@ -18310,7 +18403,7 @@ Thank you for watching!`;
                 return;
             }
             const slides = s.slides || [];
-            const key = JSON.stringify([s.id, running, yt, slides.map(m => m.id + m.t0)]);
+            const key = JSON.stringify([s.id, running, yt, slides.map(m => m.id + m.t0), (s.inserts || []).map(v => v.clip + v.after), ((_xvIv.st || {}).result || {}).made || 0]);
             if (key === _xv.clipKey) return;
             _xv.clipKey = key;
             _xvClipDraftSave();
@@ -18334,7 +18427,7 @@ Thank you for watching!`;
                     + '<div style="color:#94a3b8; font-size:0.92em; margin-bottom:6px;">The script asks for a demo or video on these slides. Cut a clip below, then pick it in that slide’s 🎞️ Clip menu. To skip one, pick No clip there.</div>'
                     + cues.map(c => {
                         const m = slides.find(x => x.id === c.slide);
-                        return '<div class="xv-cue"><a href="#" style="white-space:nowrap;" onclick="xvTab(\'slides\'); xvGoSlide(\'' + _xvEsc(c.slide) + '\'); return false;">' + _xvEsc(c.slide) + (m ? ' · ' + _xvFmt(m.t0) : '') + '</a>'
+                        return '<div class="xv-cue"><a href="#" style="white-space:nowrap;" onclick="xvTab(\'slides\'); xvGoSlide(\'' + _xvEsc(c.slide) + '\'); return false;">' + _xvEsc(_xvNum(c.slide)) + (m ? ' · ' + _xvFmt(m.t0) : '') + '</a>'
                             + '<span style="color:#cbd5e1;">' + _xvEsc(c.note || 'A demo or video') + '</span></div>';
                     }).join('') + '</div>';
             }
@@ -18412,7 +18505,7 @@ Thank you for watching!`;
             const marks = em.marks || [];
             if (!marks.length) h += '<div style="color:#64748b; font-size:0.78em; margin-top:6px;">Nothing detected on these slides yet.</div>';
             marks.forEach(m => {
-                const bits = [m.slide, m.source || m.kind];
+                const bits = [_xvNum(m.slide), m.source || m.kind];
                 if (!m.on_slide) bits.push('not on the slide');
                 if (m.t === null || m.t === undefined) bits.push('no spoken time');
                 if (m.enabled === false) bits.push('slide off');
@@ -19017,26 +19110,26 @@ Thank you for watching!`;
             if (done) _xvStatus(done, '#34d399');
             return true;
         }
-        // 🔥 The whole hook as 3D action scenes (user, 2026-12-27: "the hook scenes MUST be more exciting, more action,
-        // more advanced 3D scenes"). One job writes them one after the other; a scene that has one is left alone
-        // unless you ask for all of them again.
+        // 🔥 The whole hook as one 3D film (user, 2026-12-27, of a 3D set for every phrase: "jump all over the place and are
+        // very random -- they are way too colorful way too bright"): one program, one place, one camera move.
         async function xvHook3d() {
-            const have = Object.keys(((_xv.state || {}).free || {}).scenes || (_xv.state || {}).free_scenes || {}).length;
-            if (!confirm('🔥 Claude writes a 3D action scene for every scene of the hook that has none yet (fast action from the first frame, a moving camera, a hit on the key word).\n\nPaid: about $0.50 to $1.20 a scene (two Claude calls each; an estimate), one scene after the other, about 3 to 6 minutes a scene. The app runs each one in a locked browser before it may play. Your flat hook cards are kept: turn a 3D scene off on its card to get the card back.\n\nMake the hook 3D?')) return;
+            const about = 'One 3D film for the whole hook: one place in quiet greys with your board’s accent colour, one smooth camera move, and a custom-built thing for each point that does what the words say. No library models.\n\nPaid: about $1.50 to $3 (Claude Opus 5.6 writes it, then looks at stills of it and corrects it; an estimate), about 8 to 15 minutes. It runs in a locked browser before it may play, and ↶ Undo puts back what was there. Your flat hook cards are kept: turn the film off on any of its cards to get them back.\n\n';
+            if (!confirm('🔥 ' + about + 'Make the hook’s film?')) return;
             let again = false;
             let d = await _xvPost(_xvApi('/free-scene'), { title: _xv.title, action: 'hook' });
             if (d.success && d.nothing) {
-                if (!confirm('Every hook scene has a 3D scene already. Write all of them again from the start, to the new action rules? (Paid again, as above.)')) { await _xvApply(d); return; }
+                if (!confirm('The hook has its film already. To change it a little, tick one of its scenes, write a note and press ✏️ Revise with Claude.\n\nWrite a new film from the start? (Paid again, as above.)')) { await _xvApply(d); return; }
                 again = true;
                 d = await _xvPost(_xvApi('/free-scene'), { title: _xv.title, action: 'hook', again: true });
             }
             await _xvApply(d);
-            if (!d.success) { _xvStatus('❌ ' + _xvEsc(d.error || 'Could not start the hook scenes.'), '#f87171'); return; }
-            _elLog('🔥 Explainer: Claude writes ' + ((d.hook || []).length) + ' hook scene(s) in 3D' + (again ? ' again' : ''));
-            _xvStatus('<span class="xv-spin"></span>🔥 Claude is writing ' + ((d.hook || []).length) + ' hook scene(s) in 3D, one after the other…', '#fbbf24');
+            if (!d.success) { _xvStatus('❌ ' + _xvEsc(d.error || 'Could not start the hook’s film.'), '#f87171'); return; }
+            _elLog('🔥 Explainer: Claude writes the hook’s film over ' + ((d.hook || []).length) + ' scene(s)' + (again ? ' again' : ''));
+            _xvStatus('<span class="xv-spin"></span>🔥 Claude is writing the hook as one film…', '#fbbf24');
             await xvRefresh();
         }
         async function xvFreeMake(id, again) {
+            if ((((_xv.state || {}).free_scenes || {})[id] || {}).film) { await xvHook3d(); return false; }       // (one film over the hook's scenes)
             if (!confirm((again ? 'Claude writes ' + id + '’s free scene again from the start' : 'Claude writes a 3D scene made only for ' + id + '’s words')
                 + ' (two Claude calls, about $0.50 to $1.20 in all: it writes the scene, then looks at stills of it and makes it richer; one more call if its first try does not run).\n\nThe app runs the new scene in a locked browser before it may play. ↶ Undo puts back what was there.\n\nWrite it?')) return false;
             const ok = await _xvFreePost({ slide: id, action: 'make' });
@@ -19088,7 +19181,7 @@ Thank you for watching!`;
         function _xvFreeLine(m, running) {
             const fr = ((_xv.state || {}).free_scenes || {})[m.id];
             if (!fr) return '';
-            return '<div class="xv-scue" onclick="event.stopPropagation()">🎬 Free scene' + (fr.on ? '' : ' (off: its slide plays)') + ': ' + _xvEsc(fr.idea || '')
+            return '<div class="xv-scue" onclick="event.stopPropagation()">🎬 ' + (fr.film ? 'The hook’s film (one shot over ' + fr.film + ' scenes)' : 'Free scene') + (fr.on ? '' : ' (off: its slide plays)') + ': ' + _xvEsc(fr.idea || '')
                 + ' <button class="xv-btn small" data-id="' + _xvEsc(m.id) + '"' + (running ? ' disabled' : '') + ' title="Claude writes this scene again from the start (one Claude call). To change it a little, write a note and press ✏️ Revise with Claude." onclick="xvFreeMake(this.dataset.id, true)">🔁 Write again</button></div>';
         }
         async function xv3dPick(slide, pick) {
@@ -19528,6 +19621,9 @@ Thank you for watching!`;
                 } else if (m.fx_blocked === 'spacing') {
                     cls = 'held';
                     label = '<span class="tag">held</span>spacing';
+                } else if (m.fx_blocked === 'film') {
+                    cls = 'held';
+                    label = '<span class="tag">film</span>one shot';
                 } else if (m.fx_blocked === 'none') {
                     cls = 'manual';
                     label = '<span class="tag">manual</span>None';
@@ -19595,6 +19691,14 @@ Thank you for watching!`;
             return out;
         }
         function _xvNum(id) { return _xvNums()[id] || id; }
+        // A message from the server names scenes by their id ("Version 45: s30 changed"): shown with the page's numbers.
+        function _xvNumText(t) { const n = _xvNums(); return String(t === undefined || t === null ? '' : t).replace(/\bs\d{2,4}\b/g, x => n[x] || x); }
+        // The other way: a scene number you type in a note ("make it like s060") is sent as that scene's id.
+        function _xvIdText(t) {
+            const n = _xvNums(), by = {};
+            Object.keys(n).forEach(id => { by[+n[id].slice(1)] = id; });
+            return String(t || '').replace(/\bs(\d{2,4})\b/g, (x, d) => by[+d] || x);
+        }
         function _xvSceneName(m) {
             return m.kind === 'credibility' || m.role === 'credibility' ? 'Credibility' : m.kind === 'intro' ? 'Intro' : m.kind === 'end' ? 'End clip'
                 : m.role === 'subscribe' ? '🔔 Subscribe' : m.kind === 'video' ? '🎬 ' + String(m.section || 'Video slide').replace(/^🎬\s*/, '')
@@ -20022,7 +20126,7 @@ Thank you for watching!`;
                     const vid = 'xvVid_' + ri + '_' + fi;
                     const noPlay = f.kind === 'asset' || f.format === 'mov';      // Chrome cannot play ProRes
                     h += '<div class="xv-item"><div style="color:#e2e8f0; font-weight:600;">' + (label[f.kind] || f.kind)
-                        + (f.kind === 'slide' ? ' ' + _xvEsc(f.slide || '') + ' · ' + (f.format === 'mov' ? 'MOV (ProRes)' : 'MP4') + ' · ' + _xvEsc(f.res || '') : '') + ' · v' + r.version
+                        + (f.kind === 'slide' ? ' ' + _xvEsc(_xvNum(f.slide || '')) + ' · ' + (f.format === 'mov' ? 'MOV (ProRes)' : 'MP4') + ' · ' + _xvEsc(f.res || '') : '') + ' · v' + r.version
                         + ' <span style="color:#64748b; font-weight:normal;">' + _xvWhen(r.created) + (f.size ? ' · ' + (f.size / 1048576).toFixed(f.size > 1048576 * 10 ? 0 : 1) + ' MB' : '') + (f.seconds ? ' · ' + _xvFmt(f.seconds) : '') + '</span></div>'
                         + '<div style="color:#64748b; word-break:break-all; margin:2px 0 6px 0;">' + _xvEsc(f.path) + '</div>'
                         + '<div style="display:flex; gap:6px; flex-wrap:wrap;">'
@@ -20632,7 +20736,7 @@ Thank you for watching!`;
             const warnings = {};
             ids.forEach(id => { if (_xv.checks[id]) warnings[id] = _xv.checks[id]; });
             xvPause();
-            const d = await _xvPost(_xvApi('/revise'), { feedback: feedback, scope: scope, slides: ids, warnings: warnings,
+            const d = await _xvPost(_xvApi('/revise'), { feedback: _xvIdText(feedback), scope: scope, slides: ids, warnings: warnings,
                 replan: document.getElementById('xvReplan').checked, see: document.getElementById('xvSee').checked,
                 build3d: _xvBuild3d() });
             if (!d.success) { _xvStatus('❌ ' + _xvEsc(d.error || 'Could not start.'), '#f87171'); return; }
@@ -20870,7 +20974,7 @@ Thank you for watching!`;
         // slide has for what comes after it, for what comes before them all. '@start' is the server's
         // name for that place (explainer_video.INSERT_START).
         const _XV_START = '@start';
-        function _xvWhere(after) { return after === _XV_START ? 'at the very beginning' : /^vi_/.test(after) ? 'after that slide' : 'after ' + _xvEsc(after); }
+        function _xvWhere(after) { return after === _XV_START ? 'at the very beginning' : /^vi_/.test(after) ? 'after that slide' : 'after ' + _xvEsc(_xvNum(after)); }
         function _xvStartRow(running) {
             return '<div class="xv-slide xv-start" id="xvStartRow" style="cursor:default;" onclick="event.stopPropagation()">'
                 + '<div style="flex:1; min-width:0;"><div><strong style="color:#e2e8f0;">⏮ At the very beginning</strong>'
@@ -22464,7 +22568,7 @@ Thank you for watching!`;
             const notes = ((((_xv.state || {}).script || {}).notes) || {})[id];
             if (!notes) { if (!chained) _xvStatus('This scene already shows its new words.', '#94a3b8'); return; }
             xvPause();
-            const d = await _xvPost(_xvApi('/revise'), { feedback: notes, scope: 'slides', slides: [id], warnings: {}, replan: false,
+            const d = await _xvPost(_xvApi('/revise'), { feedback: _xvIdText(notes), scope: 'slides', slides: [id], warnings: {}, replan: false,
                 see: true, build3d: _xvBuild3d() });
             if (!d.success) { _xvStatus('❌ The new reading is in, but the scene could not be made again: ' + _xvEsc(d.error || '') + ' Press “Make the scene again” on its card.', '#f87171'); return; }
             _elLog('📜 Explainer: Claude is making ' + id + ' again from its new words');

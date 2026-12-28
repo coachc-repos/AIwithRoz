@@ -617,7 +617,7 @@ PROMPT = """You find clips for a narrated YouTube explainer. Below are its slide
 
 Pick the moments worth cutting into the video: a well-known person saying, in their own words, something that backs up, sharpens or challenges what a slide's narration says. For each moment:
 - video: the video id. start and end: seconds in that video; start on the sentence that begins the thought, end after it finishes; 6 to 45 seconds.
-- slide: the id of the slide it fits best.
+- slide: the id of the slide it fits best. The slides are listed in playing order, and one sentence can run over several short slides: read them together. The clip plays right after that slide or on it, so give the slide on which the narration finishes the point the moment backs up or answers, never the one before the point is made.
 - speaker: who is talking (the guest or host by name when the transcript makes it clear).
 - quote: the exact words spoken, copied from the transcript (up to 45 words; trim filler but never change wording).
 - why: one line on what it adds to that slide.
@@ -650,7 +650,7 @@ def pick_moments(client, *, title: str, slides: list, videos: list, transcripts:
         have = [v for v in have if names or listed_show(v, entries)]
     if not have:
         return {"moments": [], "usage": {}, "not_offered": {}}
-    srows = "\n".join(f'<slide id="{s["id"]}">{(s.get("spoken") or "")[:700]}</slide>' for s in slides)
+    srows = "\n".join(f'<slide id="{s["id"]}">{(s.get("spoken") or "")[:SAID_CHARS]}</slide>' for s in slides)
     vrows = []
     each = max(4000, min(TRANSCRIPT_CHARS, TOTAL_CHARS // max(1, len(have))))
     for v in have:
@@ -702,7 +702,7 @@ def clean_moments(raw: list, slides: list, videos: list, transcripts: dict, peop
     with `people` (the user's list), someone on the list speaking (user, 2026-12-27: "I dont'
     want clips of other people speaking!"). A moment that breaks that rule is dropped whatever
     the prompt said, and counted by its reason in `not_offered`."""
-    ids = {s["id"] for s in slides}
+    ids = {s["id"]: s for s in slides}
     by_id = {v["id"]: v for v in videos}
     entries = entries_of(people) if people is not None else None
     out = []
@@ -727,12 +727,80 @@ def clean_moments(raw: list, slides: list, videos: list, transcripts: dict, peop
                 if not_offered is not None:
                     not_offered[why] = not_offered.get(why, 0) + 1
                 continue
+        # said: the scene's own words, so the moment finds its scene again when the scenes change (locate)
         out.append({"video": vid, "start": round(a, 2), "end": round(b, 2), "slide": m["slide"],
+                    "said": " ".join(str(ids[m["slide"]].get("spoken") or "").split())[:SAID_CHARS],
                     "speaker": speaker, "quote": str(m.get("quote") or "")[:400],
                     "why": str(m.get("why") or "")[:200], "title": v.get("title", ""), "channel": v.get("channel", ""),
                     "published": v.get("published", ""), "url": watch_url(vid, a),
                     "subs": v.get("subs"), "own": v.get("own") or ""})
     return out
+
+
+SAID_CHARS = 700            # of a slide's words: what Claude is shown of it, and what a moment keeps
+
+
+def _same_words(a: list, b: list) -> int:
+    """How many words the two texts share in runs of three or more (or a whole short text)."""
+    if not a or not b:
+        return 0
+    least = min(3, len(a), len(b))
+    return sum(m.size for m in difflib.SequenceMatcher(None, a, b, autojunk=False).get_matching_blocks() if m.size >= least)
+
+
+def scene_of(said: str, slides: list, now: str = "") -> str:
+    """The id of the slide that says these words (`now`: the id it had). A scene that was split is its
+    part with the most of them; a scene that was renumbered is found by its words. "" when no slide says
+    them any more."""
+    want = _norm(said)
+    if not want:
+        return now if any(s["id"] == now for s in slides) else ""
+    rows = [(s["id"], _norm(str(s.get("spoken") or "")[:SAID_CHARS])) for s in slides]
+    same = [i for i, w in rows if w == want]
+    if same:
+        return now if now in same else same[0]
+    best, n, have = "", 0, set(want)
+    for i, w in rows:
+        if sum(x in have for x in w) < max(1, n):        # (it cannot share more words than it has of them)
+            continue
+        k = _same_words(want, w)
+        if k > n or (k == n and k and i == now):
+            best, n = i, k
+    return best if n >= max(2, 0.3 * min(len(want), 40)) else ""
+
+
+def locate(res: dict, slides: list, old_said: Optional[Callable] = None) -> bool:
+    """Each saved moment on the scene that says its words NOW (user, 2026-12-27: "the slide number that the
+    clip downloader is recommending is way off at times"). `lost`: no scene says them any more, so none is
+    suggested. True when something changed.
+
+    `old_said(slide id)`: for a list saved before 2026-12-27, what Claude was shown as that slide's words.
+    They were read on the wrong clock: with an intro or a video slide before it, they are the words of
+    another scene, the one the moment was picked for."""
+    if not slides:
+        return False
+    words = {s["id"]: " ".join(str(s.get("spoken") or "").split())[:SAID_CHARS] for s in slides}
+    changed = False
+    for m in res.get("moments") or []:
+        was = (m.get("slide"), m.get("said"), bool(m.get("lost")))
+        sid = str(m.get("slide") or "")
+        said = m.get("said")
+        if said is None:
+            said = " ".join(str((old_said(sid) if old_said else "") or words.get(sid) or "").split())[:SAID_CHARS]
+        now = scene_of(said, slides, sid)
+        m["slide"], m["said"], m["lost"] = now or sid, words[now] if now else said, not now
+        changed = changed or was != (m["slide"], m["said"], m["lost"])
+    return changed
+
+
+def locate_saved(project_dir: Path, slides: list, old_said: Optional[Callable] = None) -> dict:
+    """The saved result with every moment on its scene of today (saved when one moved)."""
+    res = load_result(project_dir)
+    if res.get("moments") and locate(res, slides, old_said):
+        with _LOCK:
+            if (_JOBS.get(str(Path(project_dir).resolve())) or {}).get("state") != "running":
+                result_path(project_dir).write_text(json.dumps(res, indent=1), encoding="utf-8")
+    return res
 
 
 def watch_url(video_id: str, at: float = 0.0) -> str:

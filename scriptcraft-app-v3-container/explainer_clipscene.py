@@ -376,11 +376,11 @@ def make_scene(project, client, cancel, status, log, *, slide_id: str, style: st
     index = "\n".join(f"- {m['id']} {m['t0']:.1f}-{m['t1']:.1f}s {m['kind']} [{m.get('section') or ''}]: "
                       f"{(m.get('idea') or '')[:120]}" for m in compiled.get("slides") or [])
     blocks = xv._context_blocks(project, timeline) + [xv._plan_block(project, "CURRENT SLIDES\n" + index)]
-    status("clipscene", f"{xv.MODEL_LABEL} is making {slide_id}'s scene from the clip's words…", 0.35)
+    status("clipscene", f"{xv.model_label()} is making {slide_id}'s scene from the clip's words…", 0.35)
 
     def prog(t):
         if t.startswith("__retry__"):
-            status(message=f"{xv.MODEL_LABEL}: {t[10:]}")
+            status(message=f"{xv.model_label()}: {t[10:]}")
 
     res = xv.claude_call(client, blocks + [{"type": "text", "text": "\n".join(parts)}], max_tokens=24000,
                          progress=prog, cancel=cancel)

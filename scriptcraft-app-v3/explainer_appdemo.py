@@ -1109,7 +1109,7 @@ def make_demo(project, client, cancel, status, log, *, sid: str, notes: str = ""
 
     def prog(text):
         if str(text).startswith("__retry__"):
-            status(message=f"{xv.MODEL_LABEL}: {str(text)[10:]}")
+            status(message=f"{xv.model_label()}: {str(text)[10:]}")
 
     for attempt in (1, 2):
         status(message=f"Claude is writing the simulated demo for {sid}" + (" (fixing it)" if attempt == 2 else "") + " …")

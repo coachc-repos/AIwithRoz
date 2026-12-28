@@ -229,12 +229,48 @@ def check_render() -> None:
     assert 0 < grown[0] < 388 and grown[2] < grown[0], ("they grow one after another", grown)
     # It leaves as its section ends.
     assert 0 < card("leaving", "s03", "share")["a"] < 1 and all(q["a"] == 0 for q in got["gone"]["g"])
-    # A solid card on top of the scene: the plaque's dark face, nothing of the scene through it.
-    img = Image.open(io.BytesIO(png)).convert("RGB")
-    face = ImageStat.Stat(img.crop((x + 30, y + 8, x + w - 30, y + 14)))
+    # A sheet of glass on top of the scene (user, 2026-12-27: "text boxes on 3D scenes should be glassier and
+    # semi -transparent"), whatever the slides lie on: this project's slides lie on a board, which has no glass of
+    # its own. With 🪟 Glass panels off it is the solid dark plaque, nothing of the scene through it.
+    LOOKS = """JSON.stringify((function () { var q = function (s) { var e = document.querySelector(s), c = getComputedStyle(e);
+        return { bg: c.backgroundColor, img: c.backgroundImage, blur: c.backdropFilter || c.webkitBackdropFilter || '',
+        light: e.classList.contains('on-light') }; };
+        var b = document.body.classList;
+        return { glass: b.contains('glass'), g3: b.contains('glass3d'), cap: q('#s3d-cap'), gfx: q('#s3d-gfx .gfx') }; })())"""
+
+    async def looks(on, setting="desk"):
+        comp2 = dict(comp, glass=on, surface="slate")
+        pg = folder / f"glass-{on}-{setting}.html"
+        pg.write_text(xv.page_html(comp2, mode="render", film_look="model-world", words=p.words,
+                                   scenes3d=[dict(x, setting=setting) for x in sc]), encoding="utf-8")
+        exe, hn = xv.find_chrome()
+        async with xv._Chrome(exe, hn) as ch:
+            await ch.open(pg, 1.0)
+            await ch.frame(times["done"])
+            await asyncio.sleep(0.6)
+            shot = await ch.frame(times["done"])
+            return json.loads(await ch.evaluate(LOOKS)), Image.open(io.BytesIO(shot)).convert("RGB")
+    see, clear = asyncio.run(looks(True))
+    assert see["g3"] and not see["glass"], ("a slate project: glass over the 3D scene, none on the board", see)
+    for part in ("cap", "gfx"):
+        q = see[part]
+        assert q["bg"] == "rgba(0, 0, 0, 0)" and "blur(9px)" in q["blur"] and "0.36)" in q["img"] and not q["light"], (part, q)
+    # On a light place it is clear glass with black words (dark glass over white paper was a grey slab).
+    paper, bright = asyncio.run(looks(True, "notebook"))
+    for part in ("cap", "gfx"):
+        q = paper[part]
+        assert q["light"] and "blur(5px)" in q["blur"] and "rgba(255, 255, 255, 0.34)" in q["img"], (part, q)
+    ink = bright.crop((x + 16, y + 40, x + w - 16, y + h - 40)).convert("L")
+    assert ink.getextrema()[0] < 60 and ImageStat.Stat(ink).mean[0] > 130, ("black figures on clear glass", ink.getextrema(), ImageStat.Stat(ink).mean)
+    shut, solid = asyncio.run(looks(False))
+    assert not shut["g3"] and shut["gfx"]["bg"] == "rgb(35, 39, 44)" and "blur(" not in shut["gfx"]["blur"] + shut["cap"]["blur"], shut
+    face = ImageStat.Stat(solid.crop((x + 30, y + 8, x + w - 30, y + 14)))
     assert max(face.mean) < 60 and max(face.stddev) < 4, ("solid", face.mean, face.stddev)
+    face2 = ImageStat.Stat(clear.crop((x + 30, y + 8, x + w - 30, y + 14)))
+    assert sum(face2.mean) > sum(face.mean) + 60, ("the scene shows through", face.mean, face2.mean)
+    img = Image.open(io.BytesIO(png)).convert("RGB")
     ink = img.crop((x + 16, y + 40, x + w - 16, y + h - 40))
-    assert ink.getextrema()[0][1] > 215, "its figure is drawn in the plaque's pale ink"
+    assert ink.getextrema()[0][1] > 215, "its figure is drawn in white on smoked glass"
     # Nothing on a card is cut off: a long date gets a column as wide as it is, a long figure is set smaller.
     p = tr._project()
     p.data["scenes3d"]["s02"]["spec"] = tr.stored(tr.spec(tr.things()[:2], overlays=[
@@ -292,7 +328,7 @@ def check_render() -> None:
     assert abs(got2["after"]["t1"] - (nxt - 0.25)) < 0.02 and got2["after"]["t1"] > s1["t1"], ("it goes just before the next card comes to its corner", got2["after"], nxt)
     print("ok    a real page: a card comes in on its words in a free corner, its count runs up and lands on the figure, the same "
           "card stays up into the next section and goes on, bars grow to their shares in the corner asked for, cards leave "
-          "with their section; each is a solid plaque over the scene")
+          "with their section; each is glass over the scene, and a solid plaque with Glass panels off")
 
 
 if __name__ == "__main__":

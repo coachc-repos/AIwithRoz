@@ -144,10 +144,11 @@ def rank_with_picker(client, *, title: str, slides: list, timeline: xv.Timeline,
         sid = str(s.get("id") or "")
         if not sid:
             continue
-        said = ""
-        if s.get("t0") is not None and s.get("t1") is not None:
+        # Its own words first: a compiled slide's t0 / t1 are on the finished video's clock, not the narration's.
+        said = str(s.get("spoken") or "")
+        if not said and not s.get("insert") and s.get("t0") is not None and s.get("t1") is not None:
             said = timeline.window_text(float(s["t0"]), float(s["t1"]))
-        spoken.append({"id": sid, "spoken": said or s.get("spoken") or s.get("text") or ""})
+        spoken.append({"id": sid, "spoken": said or s.get("text") or ""})
     if not spoken or not transcripts["episode"]:
         return {"moments": [], "usage": {}}
     return pick(client, title=title, slides=spoken, videos=videos, transcripts=transcripts, cancel=cancel)

@@ -30,6 +30,7 @@ from typing import Optional
 
 ASSET_DIR = Path(__file__).resolve().parent / "static" / "explainer"
 CODE_MAX = 40000            # characters of one program (a detailed set is a few hundred lines)
+FILM_CODE_MAX = 60000       # ... of the hook's film: five places in one program
 TRI_MAX = 900_000           # triangles drawn in one frame (a library model is about 26,000; the slow-frame check still guards the render)
 FRAME_S_MAX = 4.0           # seconds to draw one still in the check: slower than this is too slow to render
 BUILD_MS_MAX = 6000         # a program builds its set in this long, or it is too heavy for a render worker
@@ -61,14 +62,14 @@ _BANNED = (
 )
 
 
-def lint(code: str) -> list:
+def lint(code: str, most: int = CODE_MAX) -> list:
     """What is wrong with a program before it is run, in words for whoever wrote it. [] when nothing is."""
     code = str(code or "")
     out = []
     if not code.strip():
         return ["the program is empty"]
-    if len(code) > CODE_MAX:
-        out.append(f"it is {len(code):,} characters long (at most {CODE_MAX:,}): build the set with loops and S.rows, not line by line")
+    if len(code) > most:
+        out.append(f"it is {len(code):,} characters long (at most {most:,}): build the set with loops and S.rows, not line by line")
     bare = _without_strings(code)
     for pat, why in _BANNED:
         if re.search(pat, bare, flags=re.M | re.I if "script" in pat else re.M):
@@ -146,6 +147,11 @@ def syntax_error(code: str) -> str:
     return f"{what}" + (f" at line {line}" if line else "") + (f": {src}" if src else "")
 
 
+def kit_js() -> str:
+    """The kit's own files, in the order the page needs them: the graphite look, then the kit."""
+    return "\n".join((ASSET_DIR / n).read_text(encoding="utf-8") for n in ("freelook.js", "freescene.js"))
+
+
 def _inline(js: str) -> str:
     return js.replace("</script", "<\\/script")
 
@@ -154,7 +160,7 @@ def check_page(scenes: dict) -> str:
     """A page with nothing but the kit and these scenes ({sid: {"code", "data": {t0, t1, words, images}}}),
     played the way the video's own page is (window.__ready, window.__seek(t))."""
     three = (ASSET_DIR / "three.min.js").read_text(encoding="utf-8")
-    kit = (ASSET_DIR / "freescene.js").read_text(encoding="utf-8")
+    kit = kit_js()
     data = {str(sid): s.get("data") or {} for sid, s in scenes.items()}
     return ("<!doctype html><html><head><meta charset=\"utf-8\">"
             f"<meta http-equiv=\"Content-Security-Policy\" content=\"{CSP}\">"
@@ -185,7 +191,8 @@ def check_scene(code: str, data: dict, *, sid: str = "scene", at: tuple = (0.06,
     {"ok": True, "stills": [png, ...], "stats": {tris, calls, buildMs, misses, dur}} or
     {"ok": False, "stage": "lint" | "syntax" | "run", "error": "..."}; "unchecked": True when there is no
     Chrome to run it in (it passed the lint and the syntax check only)."""
-    problems = lint(code)
+    look = int(data.get("look") or 1)
+    problems = lint(code, FILM_CODE_MAX if data.get("parts") else CODE_MAX)
     if problems:
         return {"ok": False, "stage": "lint", "error": "The program was refused: " + "; ".join(problems) + "."}
     bad = syntax_error(code)
@@ -222,7 +229,12 @@ def check_scene(code: str, data: dict, *, sid: str = "scene", at: tuple = (0.06,
             for t in times:
                 began = time.monotonic()
                 stills.append(await ch.frame(t))
-                slowest = max(slowest, time.monotonic() - began)
+                took = time.monotonic() - began
+                if look == 2 and took > FRAME_S_MAX / 4:     # (the first draw makes the shaders and the shadow maps: once a
+                    began = time.monotonic()                 # scene, not once a frame; the frame after it is what a render costs)
+                    await ch.frame(min(t + 1 / 30, t1 - 0.02))
+                    took = min(took, time.monotonic() - began)
+                slowest = max(slowest, took)
                 err = json.loads(await ch.evaluate("JSON.stringify(XVFree.errors())"))
                 if err.get(sid):
                     return {"ok": False, "stage": "run", "error": f"The program stopped at {t - t0:.1f} s: {err[sid]}"}
@@ -243,6 +255,10 @@ def check_scene(code: str, data: dict, *, sid: str = "scene", at: tuple = (0.06,
         return res
     stats = res["stats"]
     unknown = sorted({str(x)[6:] for x in stats.get("misses") or [] if str(x).startswith("model:")})
+    if unknown and look == 2:
+        return {"ok": False, "stage": "run", "error": "The program asks for library models or ready figures (S."
+                + ", S.".join(unknown[:4]) + "). There are none in this look: build the thing the words are about from "
+                "the kit's shapes and materials, or show what a person left behind (a coat, a chair, a print)."}
     if unknown:
         return {"ok": False, "stage": "run", "error": "The program asks for models that are not in the library: "
                 + ", ".join(unknown[:6]) + ". Use only keys from THE MODEL LIBRARY, written exactly, or build that "
@@ -256,10 +272,56 @@ def check_scene(code: str, data: dict, *, sid: str = "scene", at: tuple = (0.06,
     if int(stats.get("buildMs") or 0) > BUILD_MS_MAX:
         return {"ok": False, "stage": "run", "error": f"The scene takes {int(stats['buildMs']) / 1000:.1f} s to build "
                 f"(at most {BUILD_MS_MAX / 1000:.0f} s). Build fewer things, or with S.rows."}
-    if int(stats.get("tris") or 0) <= EMPTY_TRIS or all(_spread(png) < BLANK_SPREAD for png in res["stills"]):
+    if int(stats.get("tris") or 0) <= EMPTY_TRIS or stats.get("things") == 0 or all(_spread(png) < BLANK_SPREAD for png in res["stills"]):
         return {"ok": False, "stage": "run", "error": "The scene shows nothing: only the sky and the ground are in the "
                 "picture at its end. Put the things in front of the camera (S.shot) and light them."}
+    if look == 2:
+        jump = camera_fault(stats.get("moves") or {})
+        if jump:
+            return {"ok": False, "stage": "run", "error": jump}
+        res["faults"] = look_faults(res["stills"], stats)
     return res
+
+
+# What the user refused in the hook's 3D (2026-12-27: "jump all over the place and are very random -- they are
+# way too colorful way too bright and borderline obnoxious"), as numbers a program can be held to.
+TURN_MAX = 45.0             # degrees a second the camera may turn
+PACE_MAX = 1.5              # ... and move, as a share of its distance to what it looks at
+SHOT_MIN = 3.5              # seconds between two cuts, on average
+BRIGHT_MAX = 135.0          # a still's mean brightness (0 to 255)
+COLOUR_MAX = 0.24           # ... and its mean colourfulness (0 grey, 1 pure colour)
+
+
+def camera_fault(moves: dict) -> str:
+    """Why this camera would be felt as jumping ("" when it is calm)."""
+    n, lens = int(moves.get("shots") or 0), [float(x) for x in moves.get("lens") or []]
+    if n > 1 and sum(lens) / n < SHOT_MIN:
+        return (f"The camera cuts {n - 1} times in {sum(lens):.0f} s: that jumps. One unbroken move, or a cut at most every "
+                f"{SHOT_MIN:.0f} s or so ({{cut: true}} on a key starts a new shot).")
+    if float(moves.get("turn") or 0) > TURN_MAX:
+        return (f"The camera swings round at {float(moves['turn']):.0f} degrees a second at {moves.get('turnAt')} s (at most "
+                f"{TURN_MAX:.0f}): that jumps. Move it along the set and keep the way it looks nearly the same.")
+    if float(moves.get("pace") or 0) > PACE_MAX:
+        return (f"The camera rushes at {moves.get('paceAt')} s ({float(moves['pace']):.1f} times its distance to the hero a second, at "
+                f"most {PACE_MAX}): put the things closer together, or give the move more time.")
+    return ""
+
+
+def look_faults(stills: list, stats: dict) -> list:
+    """What a measure finds wrong with a program that plays: words the picture's edge cuts, a picture that is too
+    bright or too coloured. They go to the writer with its stills."""
+    from PIL import Image, ImageStat
+    out = [f"the title \"{q.get('text')}\" {q.get('why')} at {q.get('t')} s" for q in (stats.get("signs") or [])[:8]]
+    for k, png in enumerate(stills or []):
+        im = Image.open(io.BytesIO(png)).convert("HSV").resize((96, 54))
+        _h, s, v = ImageStat.Stat(im).mean
+        px = list(im.getdata())
+        colour = sum((p[1] / 255.0) * (p[2] / 255.0) for p in px) / max(1, len(px))
+        if v > BRIGHT_MAX:
+            out.append(f"still {k + 1} is too bright (it must stay a quiet grey)")
+        if colour > COLOUR_MAX:
+            out.append(f"still {k + 1} has too much colour (greys, and one accent on one small thing)")
+    return out
 
 
 def scene_words(words: list, n0: float, n1: float) -> list:
@@ -283,6 +345,9 @@ SCHEMA = {"type": "object", "additionalProperties": False, "required": ["idea", 
 PICTURE_PX = 1600           # a capture on a screen is at most this wide in the page
 PICTURES_MAX = 3
 WRITE_MAX_TOKENS = 40000
+FILM_MAX_TOKENS = 64000
+WRITER_MODEL = "claude-opus-5-6"      # a graphite scene (the creator, 2026-12-27: Opus 5.6 from now on)
+WRITER_LABEL = "Claude Opus 5.6"
 
 KIT_DOC = """THE KIT (S). Units are metres, y is up. A thing's position `at: [x, y, z]` is the middle of its BASE: y 0 stands on the ground.
 The camera sees with a 32 degree lens: at a distance d it sees about 1.0 x d metres across and 0.57 x d metres high.
@@ -356,6 +421,69 @@ THE BAR: A SET A FILM CREW BUILT, NOT A DIAGRAM (the creator, 2026-12-11: the fr
 - IT LIVES. Besides the things that come up on their words, at least three things move the whole time: lights blink, a fan spins, people walk (S.move), dust drifts, a screen changes, a crane turns. The camera always moves a little.
 - A PALETTE. Two or three main colours and one accent that is kept for the thing the words are about.
 - Use the room you have: a good scene is 150 to 400 lines."""
+
+KIT_DOC_2 = """THE KIT (S). Units are metres, y is up. A thing's position `at: [x, y, z]` is the middle of its BASE: y 0 stands on the ground.
+The lens is 32 degrees high: at a distance d the camera sees about 1.0 x d metres across and 0.57 x d metres high ({fov: 36} on a key is a little wider).
+
+The look is held by the kit: whatever colour you name becomes a grey with a breath of its hue, except 'accent', the video's one accent colour. Light is white. There is a film tone curve, soft contact shadows, bloom on lamps and the blur of a moving camera: you add none of that.
+Greys by name, dark to light: S.tone.ink, coal, graphite, slate, stone, ash, bone, white. Use neighbours that differ, so parts stay apart; most of a set is graphite to stone.
+
+Materials: S.mat(colour, {kind, rough, glow, glowPower, opacity, map, lights, two}). Give every large surface its real kind:
+  'concrete', 'polished' (a poured, polished floor), 'asphalt', 'plaster', 'steel' (brushed), 'dark' (blackened metal), 'cast' (cast iron), 'paint', 'plastic', 'rubber', 'paper', 'wood', 'fabric', 'gravel', 'plain'.
+  They have grain, wear and uneven gloss at true size. S.glass(colour, {opacity: 0.12}) is glass. {glow: 'accent', glowPower: 2} lights a small thing; {glow: '#ffffff', glowPower: 4} is a lamp's face.
+- S.texture(function (g, w, h) { ... }, {w: 1024, h: 512}) : a surface you draw with a 2D canvas context: a printed page, a dial, a screen, a photograph's soft shapes. S.mat('#ffffff', {map: tex}); {lights: tex} also makes its bright parts shine.
+
+Shapes (each returns a mesh already in the scene; options come last: {parent: group, r: bevel, turn, shadows: false})
+- S.box(w, h, d, material, at, {r}) : its edges are turned over a little and catch the light. S.rbox(w, h, d, material, at, {r}) : round edges (cushions, housings).
+- S.cyl(r, h, material, at, {top, sides})   S.cone   S.ball(r, material, at)   S.tube([[x, y, z], ...], r, material) : pipes and cables (y is the real height).
+- S.lathe([[radius, height], ...], material, at, {sharp: true}) : anything turned. S.extrude([[x, z], ...], h, material, at, {bevel}) : any outline.
+- S.panel(w, h, material, at) : a flat upright sheet. S.slab(w, d, material, at) : a mark on the ground. S.sheet(w, h, at, {lines, seed, mark: [3, 4]}) : a printed page with a little curl.
+- S.group(at, {parent}) : an empty holder: build a thing from parts, then turn or move the holder (a door on its hinge, a wheel on its hub).
+- S.rows(mesh, {nx, ny, nz, dx, dy, dz, at, each}) : MANY copies of one mesh as one thing (rivets, blades, bricks, seats). `each(p)` may set p.x, p.y, p.z, p.turn, p.scale, p.skip.
+- THREE is three.js r149 for anything else (a torus, a custom shape). Add what you make to a group or to S.root.
+
+The place
+- S.stage('hall' | 'studio' | 'yard' | 'table', {...}) : a finished place with its floor, light and haze. hall = a long concrete hall with piers; studio = one dark floor and a pool of light; yard = asphalt under an even grey sky with plain buildings far off; table = a dark worktop, close up. Or build your own from S.sky('hall' | 'studio' | 'dark' | 'overcast' | 'dusk' | 'night', {haze: 60}), S.ground({kind, color, joints: 3.6, mirror: 1.5, rough: 0.24}) and boxes.
+- S.sun({from: [x, y, z] (from the middle), at, reach, power, sky}) : the room's own soft light. power 0.6 to 1.6, sky 0.2 to 0.8.
+- S.spot([x, y, z], [tx, ty, tz], {power: 1, angle: 26, shaft: 1}) : a lamp from above with its own shadow and its light seen in the air. At most six. S.light('accent' or '#ffffff', [x, y, z], {power: 3, reach: 2.5, parent}) : a small lamp close to a thing (inside a door, under a bar). At most six, power 1 to 6.
+- S.lit(spot, 'word', 0.1) : that lamp comes on at the word. S.look.exposure = 1.3 lightens the whole film a little.
+
+Words in the set
+- S.title('HACKED', {small: 'real companies', w: 2.4, at: [x, y, z], turn: -0.4, align: 'left'}) : plain capitals standing in the set, the small line in the accent colour. `w` is the width of the whole sign (the letters fill it only when the words are long). Turn it towards the camera. S.label('name', {at, w}) : a small name that always faces the camera.
+
+Time (t is seconds from the film's start; S.dur its length)
+- S.at('words from the narration') : the second those words are said (copy them exactly; the first place they are said counts, so use enough words).
+- S.rise(thing, when, 0.5) : it comes up with weight (titles fade in). S.show(thing, from, until), S.hide(thing, when). S.move(thing, {to, t0, t1}), S.fade, S.spin(thing, turnsPerSecond, 'z').
+- S.drop(thing, 'word', {height: 3}) : a heavy thing falls and lands on the word; S.hit('word', 1) : the camera takes a blow. S.puff([x, y, z], 'word', {size: 1.5}) : dust thrown up. S.burst(mesh, 'word', {count: 40, from: [x, y, z], box: [w, h, d], out: 3, up: 3, drag: 2.2}) : pieces of one mesh fly out, fall and lie on the floor (drag 2.2 for paper, 0.3 for wood and metal).
+- S.shot({t: 0, pos, look, fov}, {t, pos, look}, ...) : ONE smooth camera move through all its keys, without a stop at each. {cut: true} on a key starts a new shot.
+- Everything else: `return function (t) { ... }` at the end, and set things from t alone (never add to them frame by frame). S.ease.inout(p), S.ease.out(p), S.clamp(v, a, b), S.lerp(a, b, p), S.rand()."""
+
+RULES_2 = """RULES
+1. CUSTOM, NOT A LIBRARY. Every thing is made here, for these words, from the kit's shapes. There are no library models, no ready figures, no people made of blocks, no logos on stands. When the words are about people, show what stands for them (a print on a wall, an empty chair, a coat, a desk with a mug).
+2. SHOW THE THING ITSELF, DOING WHAT THE WORDS SAY. A real object that a person knows at once, at its true size, and one clear physical action that is the sentence: a strongroom door opens by itself (hacked), a ton of paper drops on a small desk (rules that hurt startups), a meter spins and prints a bill (you pay). Not a symbol, not a chart in 3D, not things floating or flying about.
+3. ONE HERO AT A TIME, on its own, with quiet space round it. The hero is built with care from 25 parts or more: its frame, its edges, bolts, hinges, seams, feet. The rest of the set is plain: walls, floor, a pipe run, a row of lamps.
+4. GREY, WITH ONE ACCENT. Concrete, steel, blackened metal, paper. 'accent' is only on the one small thing that matters now (a ring of lamps, a line on a page, a light behind a door), never on walls, never as a flood of light. No other colour. Nothing glows except lamps and that.
+5. LIGHT. The room is dim and even; each hero has its own lamp from above (S.spot), and it comes on with its word (S.lit). Never a bright scene, never flashing.
+6. A CALM CAMERA. The action is in the things; the camera glides. It keeps the way it looks nearly the same, it does not circle, whip, swing or push in and out. At most 45 degrees a second and at most 1.5 times its distance to the hero a second (both are measured; faster is refused).
+7. WEIGHT. Things slide, turn, swing, drop and settle. Nothing pops, bounces, spins for show or pulses. When something heavy lands: S.hit, S.puff, S.burst, once.
+8. WORDS ON SCREEN. A title of one to three words with a small line under it, where the wall is empty: clear of the hero, wholly inside the picture when it comes up, about a quarter to a third of the picture wide. Every word and number is in the narration or in the slides: never invent a name, a number or a claim; keep "critics say", "may" and other doubts.
+9. The first picture is complete at t 0 and something is already in motion.
+10. Plain JavaScript, the body of `function (S, THREE, Math)`: no import, document, window, timers, clock or network. Under 600,000 triangles. Built with loops and small helpers of your own."""
+
+FILM_RULES = """THIS IS THE HOOK: ONE FILM, NOT SEVERAL SCENES. The opening of the video is one continuous picture that plays under all of its sentences. The creator refused the version with a new set for every phrase: "jump all over the place and are very random -- way too colorful way too bright and borderline obnoxious ... simpler but custom".
+- ONE PLACE that holds the whole opening: a hall, a yard at dusk, a long bench, a loading dock, a control room, a street at night: choose the one that fits what THIS video is about, and make it different from the worked film's hall when the words suggest another place.
+- ONE LINE THROUGH IT. The things the sentences name stand one after another along the way the camera goes, in the order they are said, each 3 to 6 metres from the next. The next one is already in sight, unlit, before its words come.
+- ONE CAMERA MOVE from the first frame to the last (S.shot with a key or two for each thing, timed with S.at). Look along the set at an angle (about 25 degrees), not straight at a wall, so there is depth and the next thing waits further on. Come closer for the last one. A cut only when the words turn to another world, at most one in the whole hook.
+- A BEAT FOR EACH THING THE WORDS NAME: its lamp comes on with its word, it does its one action, its title stands by it. The strongest action (something breaks, lands, opens) belongs to the strongest claim.
+- END on the last thing, near and still, with the picture holding for the last second."""
+
+LOOK_NOTES_2 = ("LOOK AT YOUR FILM. The stills above are your program at the moments named. Judge them as the director "
+                "of photography of a serious documentary would: does it look like a real place with real materials; is each "
+                "hero known at a glance and built from parts; is there one calm grey with one small accent; is every title "
+                "whole, in the picture and clear of the hero; is anything black where something should be seen, burnt "
+                "white, cut off, floating, passing through another thing, or empty; does the hero fill a third to a half of "
+                "the picture on its words; is the next thing in sight. Fix what is wrong and make the weakest hero better "
+                "(its parts, its proportions, its action). Do not add colour, speed or more things. Return the whole program.")
 
 EXAMPLE_IDEA = "A year of weeks as floor tiles; the six weeks of the delay rise in amber, then the camera pulls back to the whole year."
 EXAMPLE_WORDS = "It is an action with a date and a length. Six weeks alone does not move a forecast by a year."
@@ -453,8 +581,41 @@ def look_pass_on() -> bool:
     return os.getenv("SCRIPTCRAFT_FREE_LOOK", "1").strip() != "0"
 
 
-def guide() -> str:
-    """What the scene writer is told every time: its job, the kit, the rules and one worked scene."""
+def film_example() -> str:
+    """The worked film: the opening of the channel's AI scandals video, made by hand to the bar."""
+    return (ASSET_DIR / "film_example.js").read_text(encoding="utf-8")
+
+
+FILM_EXAMPLE_WORDS = ("You probably already heard about Nvidia and Jensen. However, you may have missed the AI agents that hacked real "
+                      "companies, the chatbot that undressed real people in photos, and the Anthropic rules that critics say hurt "
+                      "startups. And, you may be paying for number three on your electric bill.")
+FILM_EXAMPLE_IDEA = ("One long concrete hall, one glide of the camera: a processor's lid lifts under a lamp; a strongroom door unlocks "
+                     "itself and swings open; a scan bar runs down three prints and leaves them in blocks; a ton of paper drops "
+                     "through a startup's desk; a meter spins and prints a bill with line three lit.")
+
+
+def guide_2(film: bool = False) -> str:
+    """What the writer of a graphite scene is told: its job, the kit, the rules, the worked film."""
+    return (("TASK: WRITE THE HOOK'S FILM\nYou write one three.js program that draws the whole opening of a narrated explainer video as "
+             "one continuous shot" if film else
+             "TASK: WRITE ONE FREE 3D SCENE\nYou write a small three.js program that draws ONE beat of a narrated explainer video, made "
+             "only for these words") +
+            ". The app plays it under the narration, in the preview and in the 4K render. It runs the program in a locked browser first: a "
+            "program that throws, never ends, shows nothing, is too heavy or moves the camera too fast is refused and comes back to you with "
+            "the reason.\n\n" + KIT_DOC_2 + "\n\n" + RULES_2 + "\n\n" + (FILM_RULES + "\n\n" if film else "") +
+            "A WORKED FILM AT THE BAR (the opening of another video of this channel, five things in one hall). Learn its care: how a hero "
+            "is built from parts, how the light comes on with a word, how the camera is timed, how a thing breaks. Make your own place and "
+            "your own things; copy none of its objects unless your words name them."
+            + ("" if film else " A single scene has one place, one hero and one action: about a fifth of this.") + "\n"
+            f"Words: {FILM_EXAMPLE_WORDS}\nIdea: {FILM_EXAMPLE_IDEA}\nProgram:\n{film_example()}\n\n"
+            "Answer with the idea (one plain sentence: what the viewer sees) and the program.")
+
+
+def guide(look: int = 1, film: bool = False) -> str:
+    """What the scene writer is told every time: its job, the kit, the rules and one worked scene. A scene made
+    before 2026-12-27 (look 1) is changed by the rules it was made with; every new one is a graphite scene."""
+    if look == 2:
+        return guide_2(film)
     return ("TASK: WRITE ONE FREE 3D SCENE\n"
             "You write a small three.js program that draws ONE beat of a narrated explainer video: the set, the things in "
             "it, the numbers on plates and the camera, made only for these words. The app plays it under the narration, "
@@ -540,6 +701,9 @@ def scenes_of(data: Optional[dict]) -> dict:
 def save_scene(project, sid: str, rec: dict) -> dict:
     with project.lock:
         store = dict(project.data.get("free_scenes") or {})
+        for one in rec.get("span") or []:       # (a film takes its slides over: their own scenes are kept, turned off)
+            if isinstance(store.get(str(one)), dict):
+                store[str(one)] = {**store[str(one)], "on": False}
         store[str(sid)] = rec
         project.data["free_scenes"] = store
         project.save()
@@ -549,7 +713,7 @@ def save_scene(project, sid: str, rec: dict) -> dict:
 def remove_scene(project, sid: str) -> bool:
     with project.lock:
         store = dict(project.data.get("free_scenes") or {})
-        had = store.pop(str(sid), None) is not None
+        had = store.pop(key_for(project.data, sid), None) is not None
         project.data["free_scenes"] = store
         if had:
             project.save()
@@ -586,18 +750,12 @@ def scene_pictures(project, sid: str) -> list:
     return out
 
 
-# 🔥 The hook (the creator, 2026-12-27: "the hook scenes MUST be more exciting, more action, more advanced 3D
-# scenes"). The opening's scenes were flat cards, and a free scene was told "slow moves". A scene of the hook is
-# written to these rules, which win over rule 5.
-HOOK_RULES = """THIS SCENE IS IN THE HOOK: the first seconds of the video, where a viewer decides to stay or leave. It must be the most exciting picture of the video. These rules win over rule 5 and over "slow moves":
-- ACTION FROM THE FIRST FRAME. At t 0 something is already moving fast, and the thing the words are about DOES something a viewer feels: a price line plunges through the floor, a chip cracks apart, a tower of documents topples, robots pour through a broken door, a meter spins up. Never a thing that only stands there, never a logo on a stand.
-- THE CAMERA NEVER STOPS. Four to seven S.shot keys: start close and low, sweep past something near the lens, push in fast, rise or swing round to what comes next on its word. Each move is finished in 0.4 to 1.2 seconds. Hold still only for the last 0.5 second.
-- A HIT ON THE KEY WORD. On the word that carries the point, an impact: the thing slams down or bursts (S.move over 0.25 to 0.4 seconds, S.ease.back), S.particles fly from it (sparks, glass, paper, coins), a S.light flashes on, and the camera jolts a little on that word.
-- SCALE. One thing far larger than a person beside it (a giant chip over a street, a bill the size of a building, a wall of screens), with people or cars small at its foot, and near things rushing past the lens.
-- TEN THINGS MOVE. Besides the action, at least ten things move the whole time: lights sweep and blink, debris falls, screens change, a crowd shifts, vehicles pass, smoke or dust drifts.
-- A DARK SET WITH HARD LIGHT. Night or a dark hall, strong coloured rim light on the hero, glow on what is lit, {haze} for depth. The deck's own colours; the accent only on the thing the words are about.
-- A SHORT SCENE (under 3 seconds) is one action and one camera move, complete by two thirds of the scene.
-Still true in the hook: every number and name on screen is in the scene's words or its slide; real library models for people, buildings, devices and vehicles; true sizes; the budget of rule 7."""
+# 🔥 The hook (the creator, 2026-12-27). Its scenes were first a 3D action set for every phrase: eight worlds in 18
+# seconds, a camera that never stopped, strong coloured light, library models. The creator refused that the same
+# day ("jump all over the place and are very random -- they are way too colorful way too bright and borderline
+# obnoxious ... The meshy objects don't really belong in the free 3D world -- it looks like a cheap game"). The hook
+# is now ONE film: one program, one place, one camera move, under all the hook's slides (its record names them).
+FILM = "film-hook"
 
 
 def hook_end(compiled: dict) -> float:
@@ -632,6 +790,76 @@ def hook_ids(compiled: dict) -> list:
     """The slides of the hook that can be a free scene, in time order."""
     return [str(m.get("id")) for m in (compiled.get("slides") or [])
             if not (m.get("insert") and not m.get("new_slide")) and in_hook(compiled, str(m.get("id")))]
+
+
+def films_of(data: Optional[dict]) -> dict:
+    """{key: record} for the films of a project: a program that plays over several slides (record["span"])."""
+    return {k: v for k, v in scenes_of(data).items() if isinstance(v.get("span"), list) and v["span"]}
+
+
+def key_for(data: Optional[dict], sid: str) -> str:
+    """The key of what plays on this slide as a free scene: the film it is part of (turned on or off), or its own."""
+    return next((k for k, v in films_of(data).items() if str(sid) in map(str, v["span"])), str(sid))
+
+
+def cards(data: Optional[dict]) -> dict:
+    """{slide id: {"idea", "on", "made", ...}} for the scene cards: a film is on the card of every slide it plays on."""
+    out = {}
+    for k, v in scenes_of(data).items():
+        for sid in (v.get("span") if isinstance(v.get("span"), list) else [k]):
+            if v.get("span") or key_for(data, sid) == sid:
+                out[str(sid)] = {"idea": v.get("idea") or "", "on": bool(v.get("on", True)), "made": v.get("made") or 0,
+                                 "cost": v.get("cost") or 0, "notes": list(v.get("notes") or [])[-3:],
+                                 "film": len(v["span"]) if v.get("span") else 0}
+    return out
+
+
+def board_look(project) -> dict:
+    """The accent colour and the letters of the video's own board (design.css), for a scene in the graphite look:
+    a 3D scene, a slide and a cartoon of one video share them. {"accent", "font"}."""
+    import explainer_video as xv
+    css = (ASSET_DIR / "design.css").read_text(encoding="utf-8")
+    name = xv.surface_key(project.data)
+    block = re.search(r"html\.surf-" + name + r" \{(.*?)\}", css, flags=re.S)
+    root = re.search(r":root \{(.*?)\}", css, flags=re.S)
+    accent = ""
+    for body, key in ((block, "--surf-ink"), (root, "--gold")):
+        got = re.search(re.escape(key) + r":\s*(#[0-9a-fA-F]{6})", body.group(1)) if body else None
+        if got:
+            accent = got.group(1)
+            break
+    font = ""
+    for sel, fam in re.findall(r"([^{}]*html\.surf-" + name + r" [^{}]*)\{[^{}]*?font-family:\s*([^;}]+)[;}]", css):
+        if re.search(r"html\.surf-" + name + r" (\.h1|\.chip)\b", sel):
+            font = fam.strip()
+            break
+    return {"accent": accent or "#46c3cf", "font": font or 'Inter, "Helvetica Neue", Arial, sans-serif'}
+
+
+def film_request(project, compiled: dict, ids: list) -> dict:
+    """What the writer is told about a film over these slides, and what the page gives its program: like
+    scene_request, with every slide's own time, words and markup ("beats") and the parts it plays in."""
+    slides = {str(m.get("id")): m for m in compiled.get("slides") or []}
+    ids = [str(i) for i in ids if str(i) in slides]
+    reqs = [scene_request(project, compiled, i) for i in ids]
+    if not reqs:
+        raise ValueError("The hook has no scene a film can play on.")
+    boxes = ((compiled.get("spots") or {}).get("boxes3d") or {})
+    t0, t1 = reqs[0]["data"]["t0"], reqs[-1]["data"]["t1"]
+    words, beats, parts, images, pictures = [], [], [], {}, []
+    for q in reqs:
+        off = q["data"]["t0"] - t0
+        words += [[w, round(s + off, 3)] for w, s in q["words"]]
+        beats.append({"id": q["id"], "t": round(off, 2), "dur": q["dur"], "spoken": q["spoken"], "markup": q["markup"][:2500]})
+        box = boxes.get(q["id"])
+        parts.append([q["data"]["t0"], q["data"]["t1"],
+                      [int(round(float(v))) for v in box] if isinstance(box, (list, tuple)) and len(box) == 4 else None])
+        images.update(q["data"]["images"])
+        pictures += q["pictures"]
+    data = {"t0": t0, "t1": t1, "words": words, "images": images, "parts": parts, "look": 2, **board_look(project)}
+    return {"id": FILM, "kind": "film", "dur": round(t1 - t0, 3), "spoken": " ".join(b["spoken"] for b in beats), "words": words,
+            "before": reqs[0]["before"], "after": reqs[-1]["after"], "markup": "", "beats": beats, "pictures": pictures[:PICTURES_MAX],
+            "data": data, "catalog": [], "hook": True, "film": True, "slides": ids}
 
 
 def scene_request(project, compiled: dict, sid: str) -> dict:
@@ -679,12 +907,14 @@ def scene_request(project, compiled: dict, sid: str) -> dict:
 
 
 def task_text(req: dict, *, notes: str = "", old: Optional[dict] = None, error: str = "") -> str:
-    """The part of the request that is about this one scene."""
+    """The part of the request that is about this one scene (or the hook's film)."""
     words = " ".join(f"{w}[{t:.1f}]" for w, t in req["words"])
-    parts = [f"THE SCENE: {req['id']}, {req['dur']:.1f} seconds.",
+    new_look = int((req.get("data") or {}).get("look") or 1) == 2
+    parts = [f"THE {'FILM: the whole hook' if req.get('film') else 'SCENE: ' + req['id']}, {req['dur']:.1f} seconds.",
              "Its words, each with the second it is said (S.at finds them):", words or "(no words)", ""]
-    if req.get("hook"):
-        parts += [HOOK_RULES, ""]
+    for b in req.get("beats") or []:
+        parts += [f"From {b['t']:.1f} s, {b['dur']:.1f} s long: \"{b['spoken']}\". The slide it takes the place of (its facts and "
+                  "numbers are checked; use them, not its layout):", b["markup"], ""]
     if req.get("before"):
         parts += ["Said just before it (another scene shows that): " + req["before"], ""]
     if req.get("after"):
@@ -695,7 +925,8 @@ def task_text(req: dict, *, notes: str = "", old: Optional[dict] = None, error: 
     pics = req.get("pictures") or []
     parts += ["THIS SCENE'S PICTURES (S.screen keys): " + ("; ".join(f"'{p['key']}': {p['name']} ({p['w']}x{p['h']})" for p in pics)
                                                           if pics else "none: do not use S.screen with a key."), ""]
-    parts += [catalog_text(req.get("catalog") or []), ""]
+    if not new_look:
+        parts += [catalog_text(req.get("catalog") or []), ""]
     if old and (old.get("code") or "").strip():
         parts += ["THE PROGRAM AS IT IS NOW (" + (old.get("idea") or "no idea line") + "):", old["code"], ""]
     if error:
@@ -704,7 +935,7 @@ def task_text(req: dict, *, notes: str = "", old: Optional[dict] = None, error: 
     if (notes or "").strip():
         parts += ["THE USER'S NOTES: " + notes.strip(), ""]
     if not old and not error:
-        parts.append("Write the program for this scene.")
+        parts.append("Write the program for this " + ("film." if req.get("film") else "scene."))
     return "\n".join(parts)
 
 
@@ -718,14 +949,38 @@ def write_scene(client, context: list, req: dict, *, notes: str = "", old: Optio
         content.append({"type": "text", "text": f"Still {k + 1} of the program as it is now:"})
         content.append({"type": "image", "source": {"type": "base64", "media_type": "image/png",
                                                     "data": base64.b64encode(png).decode("ascii")}})
-    content.append({"type": "text", "text": guide() + "\n\n" + task_text(req, notes=notes, old=old, error=error)})
-    res = xv.claude_call(client, list(context) + content, max_tokens=WRITE_MAX_TOKENS, schema=SCHEMA,
-                         progress=progress, cancel=cancel)
+    look = int((req.get("data") or {}).get("look") or 1)
+    content.append({"type": "text", "text": guide(look, bool(req.get("film"))) + "\n\n" + task_text(req, notes=notes, old=old, error=error)})
+    res = xv.claude_call(client, list(context) + content, max_tokens=FILM_MAX_TOKENS if req.get("film") else WRITE_MAX_TOKENS,
+                         schema=SCHEMA, progress=progress, cancel=cancel, **({"model": WRITER_MODEL} if look == 2 else {}))
     if res.get("stop_reason") == "max_tokens":
         raise RuntimeError("Claude's scene was cut off at the token limit. Try again.")
     answer = json.loads(res["text"])
     return {"idea": str(answer.get("idea") or "").strip()[:300], "code": str(answer.get("code") or "").strip(),
             "usage": res.get("usage") or {}}
+
+
+def film_ids(project, compiled: dict) -> list:
+    """The hook's slides its film plays on: every one a free scene could be on."""
+    cinema = ((compiled.get("spots") or {}).get("cinema") or {})
+    return [i for i in hook_ids(compiled) if i not in cinema]
+
+
+def film_stills_at(req: dict) -> tuple:
+    """Where the film is looked at, as shares of its length: its first moments, then in each slide's part once its
+    words have been said (at most ten stills)."""
+    dur, out = max(0.1, float(req["dur"])), [0.4]
+    for b in req.get("beats") or []:
+        out.append(b["t"] + b["dur"] * 0.72)
+    out.append(dur - 0.25)
+    keep = []
+    for x in sorted(out):
+        if not keep or x - keep[-1] > 0.6:
+            keep.append(x)
+    while len(keep) > 10:
+        gaps = [(keep[i + 1] - keep[i - 1], i) for i in range(1, len(keep) - 1)]
+        keep.pop(min(gaps)[1])
+    return tuple(round(x / dur, 4) for x in keep)
 
 
 def make_scene(project, client, cancel, status, log, *, sid: str, notes: str = "", look: bool = False) -> dict:
@@ -737,41 +992,54 @@ def make_scene(project, client, cancel, status, log, *, sid: str, notes: str = "
         raise RuntimeError("Free scenes need Google Chrome on this computer: every new scene is run there first, "
                            "before it may play.")
     compiled = project.compile()
-    req = scene_request(project, compiled, sid)
-    old = scenes_of(project.data).get(str(sid)) if (notes or "").strip() else None
+    there = scenes_of(project.data).get(str(sid))
+    old = there if (notes or "").strip() else None
+    film = str(sid) == FILM
+    if film:
+        req = film_request(project, compiled, film_ids(project, compiled))
+    else:
+        req = scene_request(project, compiled, sid)
+        # (notes on a scene made before the graphite look change that scene, by the rules it was made with)
+        if not old or int(old.get("look") or 1) == 2:
+            req["data"].update({"look": 2, **board_look(project)})
+    new_look = int(req["data"].get("look") or 1) == 2
+    writer = WRITER_LABEL if new_look else xv.model_label()
+    name = "the hook's film" if film else f"the scene for {sid}"
+    at = film_stills_at(req) if film else (0.06, 0.5, 0.96)
+    checks = {"at": at, "timeout": CHECK_TIMEOUT * (3 if film else 1.6 if new_look else 1)}
     context = xv._context_blocks(project, project.timeline())
     cost, tries = 0.0, []
 
     def prog(text):
         if str(text).startswith("__retry__"):
-            status(message=f"{xv.MODEL_LABEL}: {str(text)[10:]}")
+            status(message=f"{writer}: {str(text)[10:]}")
 
     # With notes on a scene that is there, Claude may be shown the stills of it (👀 "Let Claude see the slides").
     seen = []
     if look and old:
-        for rel in (old.get("stills") or [])[:3]:
+        for rel in (old.get("stills") or [])[:12 if film else 3]:
             try:
                 seen.append((project.dir / rel).read_bytes())
             except OSError:
                 pass
-    status("freescene", f"{xv.MODEL_LABEL} is {'changing' if old else 'writing'} the scene for {sid}…", 0.15)
+    status("freescene", f"{writer} is {'changing' if old else 'writing'} {name}…", 0.15)
     got = write_scene(client, context, req, notes=notes, old=old, stills=seen, cancel=cancel, progress=prog)
     project.add_usage(got["usage"])
     cost += xv.usage_cost(got["usage"])
-    status("freescene", f"Running {sid}'s scene in a locked browser before it may play…", 0.6)
-    res = check_scene(got["code"], req["data"], sid=str(sid))
+    status("freescene", f"Running {name} in a locked browser before it may play…", 0.6)
+    res = check_scene(got["code"], req["data"], sid=str(sid), **checks)
     if not res["ok"]:
         tries.append(res["error"])
         log(f"🧪 Free scene {sid}: the first program was refused ({res['error'][:200]}); asking once more")
         if cancel is not None and cancel.is_set():
             raise xv.Cancelled()
-        status("freescene", f"{xv.MODEL_LABEL} is fixing {sid}'s scene…", 0.7)
+        status("freescene", f"{writer} is fixing {name}…", 0.7)
         got = write_scene(client, context, req, notes=notes, old={"code": got["code"], "idea": got["idea"]},
                           error=res["error"], cancel=cancel, progress=prog)
         project.add_usage(got["usage"])
         cost += xv.usage_cost(got["usage"])
-        status("freescene", f"Running {sid}'s fixed scene in the locked browser…", 0.9)
-        res = check_scene(got["code"], req["data"], sid=str(sid))
+        status("freescene", f"Running {name} again in the locked browser…", 0.9)
+        res = check_scene(got["code"], req["data"], sid=str(sid), **checks)
         if not res["ok"]:
             raise RuntimeError(f"Claude's scene for {sid} could not be played, twice ({res['error']}). Nothing was "
                                f"changed. Try again, or give it a note (${cost:.2f} spent).")
@@ -779,18 +1047,21 @@ def make_scene(project, client, cancel, status, log, *, sid: str, notes: str = "
     # the stills of what it wrote and returns a richer program. It is kept only when it plays; else the first stays.
     polished = False
     if look_pass_on() and not old and res.get("stills") and not (cancel is not None and cancel.is_set()):   # (a new scene; a note changes only what it asks)
-        status("freescene", f"{xv.MODEL_LABEL} is looking at {sid}'s scene and adding detail…", 0.75)
+        status("freescene", f"{writer} is looking at {name} and making it better…", 0.75)
         try:
             better = write_scene(client, context, req,
-                                 notes=LOOK_NOTES + (" This is a hook scene: keep every action, the fast camera and the hit on "
-                                                     "the key word, and add more motion, not less." if req.get("hook") else ""),
+                                 notes=(LOOK_NOTES_2 + (" The stills are at " + ", ".join(f"{f * req['dur']:.1f} s" for f in at) + ".")
+                                        + (" MEASURED FAULTS TO FIX: " + "; ".join(res.get("faults") or []) + "." if res.get("faults") else ""))
+                                 if new_look else LOOK_NOTES,
                                  old={"code": got["code"], "idea": got["idea"]}, stills=res["stills"], cancel=cancel, progress=prog)
             project.add_usage(better["usage"])
             cost += xv.usage_cost(better["usage"])
             status("freescene", f"Running {sid}'s richer scene in the locked browser…", 0.92)
-            res2 = check_scene(better["code"], req["data"], sid=str(sid))
-            if res2["ok"]:
+            res2 = check_scene(better["code"], req["data"], sid=str(sid), **checks)
+            if res2["ok"] and len(res2.get("faults") or []) <= len(res.get("faults") or []):
                 got, res, polished = better, res2, True
+            elif res2["ok"]:
+                log(f"🧪 Free scene {sid}: the richer program has new faults ({'; '.join(res2['faults'])[:160]}); the first one is kept")
             else:
                 log(f"🧪 Free scene {sid}: the richer program was refused ({res2['error'][:160]}); the first one is kept")
         except xv.Cancelled:
@@ -807,15 +1078,17 @@ def make_scene(project, client, cancel, status, log, *, sid: str, notes: str = "
     before = scenes_of(project.data).get(str(sid)) or {}
     rec = {"code": got["code"], "idea": got["idea"], "made": time.time(), "on": True, "stats": res.get("stats") or {},
            "cost": round(float(before.get("cost") or 0) + cost, 4), "stills": stills,
-           "notes": (list(before.get("notes") or []) + ([notes.strip()[:300]] if (notes or "").strip() else []))[-8:]}
+           "notes": (list(before.get("notes") or []) + ([notes.strip()[:300]] if (notes or "").strip() else []))[-8:],
+           **({"look": 2} if new_look else {}), **({"span": req["slides"]} if film else {}),
+           **({"faults": res["faults"][:12]} if res.get("faults") else {})}
     save_scene(project, str(sid), rec)
     misses = (res.get("stats") or {}).get("misses") or []
     log(f"🎬 Free scene {sid} {'changed' if old else 'written'} (${cost:.2f}"
         + (", after one fix" if tries else "") + (", made richer after a look at its stills" if polished else "")
         + f", {int((res.get('stats') or {}).get('tris') or 0):,} triangles): {got['idea']}"
         + (f" (words not found in the scene: {', '.join(misses[:4])})" if misses else ""))
-    return {"message": f"{sid}: {got['idea']}" + (" (fixed once after the check)" if tries else ""),
-            "changed": [str(sid)], "cost": round(cost, 4), "stills": stills, "idea": got["idea"]}
+    return {"message": f"{'The hook' if film else sid}: {got['idea']}" + (" (fixed once after the check)" if tries else ""),
+            "changed": list(req["slides"]) if film else [str(sid)], "cost": round(cost, 4), "stills": stills, "idea": got["idea"]}
 
 
 # ---------------------------------------------------------------------------
@@ -827,6 +1100,7 @@ def set_on(project, sid: str, on: bool) -> bool:
     """Play this slide's free scene, or not (its program is kept either way). True when one is there."""
     with project.lock:
         store = dict(project.data.get("free_scenes") or {})
+        sid = key_for(project.data, sid)
         rec = store.get(str(sid))
         if not isinstance(rec, dict) or not str(rec.get("code") or "").strip():
             return False
@@ -839,15 +1113,17 @@ def set_on(project, sid: str, on: bool) -> bool:
 
 def playing(project, compiled: dict) -> dict:
     """{slide id: its record} for the free scenes that play in this version: made, turned on, and on a
-    slide that is there (not a video slide, not on a movie or TV screen)."""
+    slide that is there (not a video slide, not on a movie or TV screen). A film's slides each have its record,
+    with "film": its key."""
     store = scenes_of(project.data)
     if not store:
         return {}
     cinema = ((compiled.get("spots") or {}).get("cinema") or {})
+    over = {str(s): k for k, v in films_of(project.data).items() if v.get("on", True) for s in v["span"]}
     out = {}
     for m in compiled.get("slides") or []:
         sid = str(m.get("id"))
-        rec = store.get(sid)
+        rec = {**store[over[sid]], "film": over[sid]} if sid in over else store.get(sid)
         if not rec or not rec.get("on", True) or sid in cinema or (m.get("insert") and not m.get("new_slide")):
             continue
         if float(m["t1"]) - float(m["t0"]) < 0.3:
@@ -857,29 +1133,42 @@ def playing(project, compiled: dict) -> dict:
 
 
 def page_parts(project, compiled: dict) -> dict:
-    """What the video's page adds for its free scenes: {"free": [{id, t0, t1, box}], "scripts": "<script>..."}
+    """What the video's page adds for its free scenes: {"free": [{id, t0, t1, box; a film: slides}], "scripts": "<script>..."}
     ({} when none plays). `box` is the part of the picture the scene is drawn in when a presenter, a clip or a
     picture has the other part (the arrangement's own box for a scene on that slide)."""
     live = playing(project, compiled)
     if not live:
         return {}
     boxes = ((compiled.get("spots") or {}).get("boxes3d") or {})
-    data, listed, blocks = {}, [], []
+    data, listed, blocks, films = {}, [], [], {}
     for sid, rec in live.items():
+        if rec.get("film"):
+            films.setdefault(rec["film"], []).append(sid)
+            continue
         try:
             req = scene_request(project, compiled, sid)
         except ValueError:
             continue
-        d = with_models(dict(req["data"]), rec.get("code") or "", req.get("catalog"))
+        d = dict(req["data"], look=2, **board_look(project)) if int(rec.get("look") or 1) == 2 \
+            else with_models(dict(req["data"]), rec.get("code") or "", req.get("catalog"))
         box = boxes.get(sid)
         if isinstance(box, (list, tuple)) and len(box) == 4:
             d["box"] = [int(round(float(v))) for v in box]
         data[sid] = d
         listed.append({"id": sid, "t0": d["t0"], "t1": d["t1"], **({"box": d["box"]} if d.get("box") else {})})
         blocks.append(register_script(sid, rec["code"]))
+    for key, ids in films.items():
+        try:
+            d = film_request(project, compiled, ids)["data"]
+        except ValueError:
+            continue
+        data[key] = d
+        listed.append({"id": key, "t0": d["t0"], "t1": d["t1"], "slides": ids})
+        blocks.append(register_script(key, live[ids[0]]["code"]))
+    listed.sort(key=lambda f: f["t0"])
     if not listed:
         return {}
-    kit = (ASSET_DIR / "freescene.js").read_text(encoding="utf-8")
+    kit = kit_js()
     payload = json.dumps(data).replace("</", "<" + chr(92) + "/")
     scripts = (f"<script>{_inline(kit)}</script>\n<script>XVFree.setData({payload});</script>\n" + "\n".join(blocks))
     return {"free": listed, "scripts": scripts, "three": _inline((ASSET_DIR / "three.min.js").read_text(encoding="utf-8"))}

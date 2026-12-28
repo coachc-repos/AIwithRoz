@@ -744,7 +744,10 @@
             var fov = lerp(a.fov || 32, b.fov || 32, p);
             if (Math.abs(fov - camera.fov) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
         }
-        return { S: S, scene: scene, camera: camera, anims: anims, runCamera: runCamera, textures: textures, dur: dur };
+        var kit = { S: S, scene: scene, camera: camera, root: root, data: data, id: id, anims: anims, runCamera: runCamera, textures: textures, dur: dur,
+                    canvasTex: canvasTex, seeded: seeded, hashOf: hashOf, EASE: EASE, when: when, renderer: renderer };
+        // (the graphite look, freelook.js: its own materials, light, words and camera under the same names)
+        return +data.look === 2 && window.XVLook ? window.XVLook.extend(kit) : kit;
     }
 
     function safeMath(rand) {
@@ -790,13 +793,19 @@
                     if (k !== id && Math.abs(ORDER.indexOf(k) - ORDER.indexOf(id)) > 1) { free(LIVE[k]); delete LIVE[k]; }
                 });
             }
+            if (kit.look && !kit.warmed && window.XVLook.warm) { var w0 = performance.now(); window.XVLook.warm(renderer, kit); kit.warmMs = Math.round(performance.now() - w0); }
             if (Math.abs(kit.camera.aspect - w / h) > 0.0005) { kit.camera.aspect = w / h; kit.camera.updateProjectionMatrix(); }
             var local = clamp(t - DATA[id].t0, 0, kit.dur);
             for (var i = 0; i < kit.anims.length; i++) kit.anims[i](local);
             kit.runCamera(local);
             if (kit.update) kit.update(local, kit.S);
-            renderer.render(kit.scene, kit.camera);
-            kit.info = { tris: renderer.info.render.triangles, calls: renderer.info.render.calls };
+            if (kit.look) {
+                if (kit.shake) kit.shake(local);
+                kit.info = window.XVLook.render(renderer, kit, pw, ph);
+            } else {
+                renderer.render(kit.scene, kit.camera);
+                kit.info = { tris: renderer.info.render.triangles, calls: renderer.info.render.calls };
+            }
         } catch (e) {
             fail(id, e);
             return '';
@@ -804,8 +813,13 @@
         return id;
     }
     function activeAt(t) {
-        for (var i = 0; i < ORDER.length; i++) { var d = DATA[ORDER[i]]; if (d && REG[ORDER[i]] && t >= d.t0 - 1e-6 && t < d.t1) return ORDER[i]; }
+        for (var i = 0; i < ORDER.length; i++) { var d = DATA[ORDER[i]]; if (d && REG[ORDER[i]] && t >= d.t0 - 1e-6 && t < d.t1 && (!d.parts || partAt(d, t))) return ORDER[i]; }
         return '';
+    }
+    // A film plays over several slides: parts [[t0, t1, box or null], ...] are the ones it has (a clip between two of them is not its own).
+    function partAt(d, t) {
+        for (var i = 0; i < d.parts.length; i++) if (t >= d.parts[i][0] - 1e-6 && t < d.parts[i][1]) return d.parts[i];
+        return null;
     }
 
     window.XVFree = {
@@ -846,7 +860,7 @@
                 });
             });
         },
-        mount: function (el, w, h) { canvas = el; W = w || 1920; H = h || 1080; VIEW = W / H; try { el.style.filter = GRADE; } catch (e) {} return !!ensureRenderer(); },
+        mount: function (el, w, h) { canvas = el; W = w || 1920; H = h || 1080; VIEW = W / H; return !!ensureRenderer(); },
         has: function (id) { return !!REG[id] && !FAILED[id]; },
         activeAt: activeAt,
         // Draw the free scene that plays at t (the video's clock) on the kit's own canvas and show it.
@@ -854,7 +868,7 @@
         paint: function (t) {
             var id = renderAt(t, W, H, window.devicePixelRatio || 1);
             if (!id) { if (canvas && shownId) { canvas.style.display = 'none'; shownId = ''; } return ''; }
-            if (shownId !== id) { canvas.style.display = 'block'; shownId = id; }
+            if (shownId !== id) { canvas.style.display = 'block'; shownId = id; try { canvas.style.filter = +(DATA[id] || {}).look === 2 ? 'none' : GRADE; } catch (e) {} }
             return id;
         },
         // Lay the free scene that plays at t into another picture (the video page's own 2D canvas, whose
@@ -863,20 +877,38 @@
         draw: function (ctx, t, k) {
             var id = activeAt(t);
             if (!id || FAILED[id]) return '';
-            var b = (DATA[id] || {}).box, box = Array.isArray(b) && b.length === 4 && b[2] > 8 && b[3] > 8 ? b : [0, 0, 1920, 1080];
+            var dd = DATA[id] || {}, b = dd.parts ? (partAt(dd, t) || [])[2] : dd.box, box = Array.isArray(b) && b.length === 4 && b[2] > 8 && b[3] > 8 ? b : [0, 0, 1920, 1080];
             if (!canvas) canvas = document.createElement('canvas');
             if (!renderAt(t, box[2], box[3], k || 1)) return '';
             // (user, 2026-12-11: "the colors are washed out": the film tone curve lifts shadows and dulls colour, so
             // the picture is laid in with more colour and contrast)
             var keep = ctx.filter;
-            ctx.filter = GRADE;
+            if (+(DATA[id] || {}).look !== 2) ctx.filter = GRADE;       // (the graphite look has its own film curve and grade)
             ctx.drawImage(canvas, box[0], box[1], box[2], box[3]);
             ctx.filter = keep || 'none';
             return id;
         },
+        // The preview, while it is paused: the scene that plays next (and the one after it) is built and its shaders are
+        // made before its first frame, so the picture does not stop when it comes. 'more': one was made; 'wait'; 'done'.
+        warm: function (t, k) {
+            if (pending) return 'wait';
+            var n = 0;
+            for (var i = 0; i < ORDER.length && n < 2; i++) {
+                var id = ORDER[i], d = DATA[id];
+                if (!d || +d.look !== 2 || !REG[id] || FAILED[id] || d.t1 <= t) continue;
+                n++;
+                if (LIVE[id]) continue;
+                if (!canvas) canvas = document.createElement('canvas');
+                var at = d.parts && d.parts.length ? d.parts[0] : [d.t0, d.t1, d.box], b = at[2];
+                renderAt(at[0] + 0.01, b ? b[2] : 1920, b ? b[3] : 1080, k || 1);
+                return LIVE[id] ? 'more' : 'done';
+            }
+            return 'done';
+        },
         pending: function () { return pending; },                   // pictures still loading (the render waits for 0)
         errors: function () { var o = {}; Object.keys(FAILED).forEach(function (k) { o[k] = FAILED[k]; }); return o; },
-        stats: function (id) { var k = LIVE[id]; return k ? { tris: (k.info || {}).tris || 0, calls: (k.info || {}).calls || 0, buildMs: k.buildMs || 0, misses: k.S.misses.slice(), dur: k.dur } : null; },
+        stats: function (id) { var k = LIVE[id]; return k ? { tris: (k.info || {}).tris || 0, calls: (k.info || {}).calls || 0, buildMs: k.buildMs || 0, warmMs: k.warmMs || 0, programs: ((renderer.info || {}).programs || []).length, misses: k.S.misses.slice(), dur: k.dur, moves: k.moves ? k.moves() : null, things: k.things ? k.things() : null,
+            signs: k.badSigns ? k.badSigns(function (t) { for (var i = 0; i < k.anims.length; i++) k.anims[i](t); k.runCamera(t); if (k.update) k.update(t, k.S); k.camera.updateMatrixWorld(); }) : [] } : null; },
         ids: function () { return ORDER.slice(); }
     };
 })();

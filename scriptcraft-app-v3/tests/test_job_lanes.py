@@ -106,7 +106,7 @@ with xv.render_turn(threading.Event(), lambda *a, **k: None):
 # ---- the routes and the page
 gui = (ROOT / "web_gui.py").read_text()
 assert 'lane="render", queue=True' in gui and "_xv.FrozenProject(p)" in gui and "_xv.render_turn(cancel, status)" in gui
-assert 'lane="broll"' in gui and '"jobs": _xv.jobs_of(p.id)' in gui and '"explainer": videos' in gui
+assert 'lane="broll"' in gui and '"jobs": jobs_now' in gui and '"explainer": videos' in gui
 assert '_xv.job_running(p.id, "render")' in gui, "the narration is not read again under a render"
 tpl = (ROOT / "templates/index.html").read_text()
 assert 'id="xvJobs"' in tpl and "function _xvRenderJobs(prev)" in tpl and "function xvJobStop(btn)" in tpl and "window._runsVideos" in tpl
@@ -120,3 +120,39 @@ _tpl = (Path(__file__).resolve().parents[1] / "templates" / "index.html").read_t
 assert "row.x.style.display = live && run.kind !== 'video' ? 'none' : '';" in _tpl
 assert "seen('xvJobs') || seen('xvStatus') || seen('xvProgress')" in _tpl and "el.scrollIntoView({ block: 'center'" in _tpl
 print("PASS Runs list: ✕ on a going video job, Show marks the job's line")
+
+# ---- A job that ends while the page's answer is put together (found 2026-12-27: the answer said "done" beside a
+# list without the finished file, because the results were read first and the job last).
+import web_gui  # noqa: E402
+import test_video_slides as tv  # noqa: E402
+q = tv.make_project(tmp / "race" / "explainer" / xv.new_project_id(), "Race")
+go = threading.Event()
+
+
+def short(proj, cancel, status):
+    go.wait(5)
+    with proj.lock:
+        proj.data["renders"] = [*(proj.data.get("renders") or []), {"kind": "sample", "files": [{"path": "x.mp4"}]}]
+    return {"message": "done"}
+
+
+assert xv.start_job(q, "render-sample", short, log, lane="render") is True
+_settle = web_gui._xv_demo_settle
+
+
+def ends_now(proj):          # (the first thing the answer does: the job ends right there)
+    go.set()
+    assert wait(lambda: not xv.job_running(q.id, "render"))
+    return _settle(proj)
+
+
+web_gui._xv_demo_settle = ends_now
+try:
+    first = web_gui._xv_state(q)
+finally:
+    web_gui._xv_demo_settle = _settle
+assert first["jobs"][0]["status"] == "running" or first["renders"], "never done without its file"
+assert first["jobs"][0]["status"] == "running", "the job is read before what it makes, so the page looks again"
+again = web_gui._xv_state(q)
+assert again["jobs"][0]["status"] == "done" and again["renders"][-1]["files"], again["jobs"]
+print("PASS  a job that ends while the page's answer is made is not called done before its file is listed")
