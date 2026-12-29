@@ -408,11 +408,13 @@ def wants_primer(*texts, format: str = "") -> bool:
 NO_HEDGE_RULE = (
     "NO HEDGING ON A PROVOCATIVE TAKE. When the episode format is Power Play, The Report Says Otherwise, "
     "Follow the Money, or any opinion or verdict piece: do not hedge. Cut lines shaped like \"I think X, "
-    "because Y\". State the verdict flatly. When an unconfirmed point has to be mentioned, give the target "
-    "the benefit of the doubt and still land the verdict. Example: \"Give them the benefit of the doubt. "
-    "Say the 136 count never came from a live session. It doesn't matter. They built code that could take it, "
-    "and they hid it.\" Every factual claim still needs a source. Opinions are stated as verdicts. "
-    "Careful hedging stays only for step-by-step breakdowns, tutorials, fixes, and basic explainers."
+    "because Y\". State the verdict flatly. Never tell viewers to \"give them the benefit of the doubt\" as a "
+    "statement, and do not say \"let's give them the benefit of the doubt\" or \"to be fair to them\". Ask it "
+    "as a rhetorical question, then reject it. Examples: \"Should we give them the benefit of the doubt? No. "
+    "The trust is already broken.\" \"Should we give Anthropic the benefit of the doubt and say no live session "
+    "ever took all 136? It doesn't matter. They built code that could take it, and they hid it.\" Every factual "
+    "claim still needs a source. Opinions are stated as verdicts. Careful hedging stays only for step-by-step "
+    "breakdowns, tutorials, fixes, and basic explainers."
 )
 
 _HEDGE_PATTERNS = (
@@ -424,7 +426,23 @@ _HEDGE_PATTERNS = (
     ("might be", re.compile(r"\bmight be\b", re.I)),
     ("could be argued", re.compile(r"\bcould be argued\b", re.I)),
     ("I think, because", re.compile(r"\bI (?:think|believe)\b[^.\n]{0,160}\bbecause\b", re.I)),
+    ("benefit of the doubt", re.compile(
+        r"\bgive\b(?:\s+\w+){0,8}\s+the benefit of the doubt\b"
+        r"|\blet['’]?s give\b[^.\n]{0,60}\bthe benefit of the doubt\b",
+        re.I)),
+    ("to be fair", re.compile(r"\bto be fair to\b", re.I)),
 )
+
+# A rhetorical question that names the doubt, followed by a rejection, is the allowed form.
+_BENEFIT_QUESTION = re.compile(
+    r"(?i)^should we\b[^?\n]{0,240}\b(?:the benefit of the doubt|to be fair to)\b[^?\n]*\?\s*$"
+)
+_BENEFIT_REJECT = re.compile(r"(?i)^(?:no\b|it doesn['’]?t matter\b|it does not matter\b)")
+
+
+def _benefit_question_rejected(line: str, nxt: str) -> bool:
+    """True when this line asks the doubt as a question and the next line rejects it."""
+    return bool(_BENEFIT_QUESTION.match(line.strip()) and _BENEFIT_REJECT.match(nxt.strip()))
 
 
 def hedge_flags(script: str, format: str = "", brief: str = "") -> list:
@@ -437,10 +455,14 @@ def hedge_flags(script: str, format: str = "", brief: str = "") -> list:
     if not is_provocative_format(fmt):
         return []
     body = re.sub(r"\[PRODUCTION\s+BEGIN\].*?\[PRODUCTION\s+END\]", " ", script or "", flags=re.I | re.S)
+    sentences = [" ".join(s.split()) for s in re.split(r"(?<=[.!?])\s+|\n+", body)]
+    sentences = [s for s in sentences if s]
     hits = []
-    for sentence in re.split(r"(?<=[.!?])\s+|\n+", body):
-        line = " ".join(sentence.split())
+    for index, line in enumerate(sentences):
         if len(line.split()) < 3:
+            continue
+        nxt = sentences[index + 1] if index + 1 < len(sentences) else ""
+        if _benefit_question_rejected(line, nxt):
             continue
         for name, rx in _HEDGE_PATTERNS:
             if rx.search(line):

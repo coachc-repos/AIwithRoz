@@ -504,6 +504,17 @@ def test_length_autopick_and_hedges():
     assert "I think" in patterns and "it seems" in patterns and "might be" in patterns
     assert cp.hedge_flags(spoken, format="tutorial") == []
     assert cp.hedge_flags(spoken, format="explainer") == []
+    doubt = ("Host:\nGive them the benefit of the doubt. Say the count never came from a live session.\n"
+             "Let's give Anthropic the benefit of the doubt.\nTo be fair to Anthropic, the notes stayed inside.\n")
+    doubt_hits = {hit["pattern"] for hit in cp.hedge_flags(doubt, format="Power Play")}
+    assert "benefit of the doubt" in doubt_hits and "to be fair" in doubt_hits
+    asked = ("Host:\nShould we give them the benefit of the doubt?\nNo. The trust is already broken.\n"
+             "Should we give Anthropic the benefit of the doubt and say no live session ever took all 136?\n"
+             "It doesn't matter. They built code that could take it, and they hid it.\n")
+    assert cp.hedge_flags(asked, format="Power Play") == []
+    assert cp.hedge_flags(doubt, format="tutorial") == []
+    assert "Should we give them the benefit of the doubt? No." in cp.script_rules()
+    assert "Give them the benefit of the doubt. Say" not in cp.script_rules()
     assert "NO HEDGING" in cp.script_rules()
     assert "NO HEDGING" not in cp.script_rules(teaching=True)
 
