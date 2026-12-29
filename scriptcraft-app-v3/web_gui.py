@@ -1310,6 +1310,20 @@ def _new_ld_id(prefix: str) -> str:
     return f"{prefix}-{uuid.uuid4().hex[:10]}"
 
 
+# The newest text of a script, so host-text can be read without blob storage.
+_SCRIPT_BY_ID: dict = {}
+
+
+def _remember_script(script_id: str, version_id: str, text: str, title: str = "") -> None:
+    if script_id and text:
+        _SCRIPT_BY_ID[str(script_id)] = {
+            "script_id": script_id,
+            "version_id": version_id or "",
+            "text": text,
+            "title": title or "",
+        }
+
+
 def _parse_script_ids(text: str) -> "tuple[Optional[str], Optional[str]]":
     """Return (script_id, version_id) found in the script, else (None, None)."""
     t = text or ""
@@ -2387,6 +2401,12 @@ async def process_script_creation(session_id, topic, audience, tone,
             # later by the Grok Imagine stage) and collapse the blank lines the
             # writer puts between every sentence into single-spaced Host blocks.
             raw_script_content = _tidy_generated_script(result["script_content"])
+            # A from-idea or hot-topic brief must not survive above the hook.
+            try:
+                from linedrive_azure.idea_take import house_script_text
+                raw_script_content = house_script_text(raw_script_content)
+            except Exception as _house_exc:  # noqa: BLE001
+                logger.warning("house script tidy skipped: %s", _house_exc)
             # 📅 Elon weekly (2026-12-21): one Host block before Chapter 1. The purpose and the
             # subscribe line come first, then this week's tease. A second "Weekly Update" host is folded in.
             if _elon_weekly.wants_weekly(topic, description, raw_script_content):
@@ -2423,6 +2443,12 @@ async def process_script_creation(session_id, topic, audience, tone,
                 _ps = plain_speech_summary(raw_script_content)
                 print(_ps)
                 streamer.send_update(_ps, 98)
+                _hedges = _cp.hedge_flags(raw_script_content, brief=description)
+                if _hedges:
+                    _hl = (f"⚠️ {len(_hedges)} hedge line(s) on a provocative take "
+                           f"({_hedges[0]['pattern']}). First: \"{_hedges[0]['text'][:110]}\"")
+                    print(_hl)
+                    streamer.send_update(_hl, 98)
                 from linedrive_azure.agents.pro_script_writer import density_summary
                 _ds = density_summary(raw_script_content)
                 print(_ds)
@@ -3247,6 +3273,15 @@ async def process_script_creation(session_id, topic, audience, tone,
                 resolved_script_title,
                 final_script_with_tools,
             )
+            take_notes = _PENDING_TAKE_NOTES.pop(session_id, "")
+            take_notes_path = None
+            if take_notes and saved_markdown_path:
+                try:
+                    notes_path = Path(saved_markdown_path).parent / "take_notes.md"
+                    notes_path.write_text(take_notes, encoding="utf-8")
+                    take_notes_path = str(notes_path)
+                except OSError as _notes_exc:
+                    logger.warning("take notes not saved: %s", _notes_exc)
 
             streamer.result = {
                 "success": True,
@@ -3279,7 +3314,10 @@ async def process_script_creation(session_id, topic, audience, tone,
                 "curl_commands": curl_commands,
                 "markdown_path": saved_markdown_path,
                 "docx_path": saved_docx_path,
+                "take_notes": take_notes,
+                "take_notes_path": take_notes_path,
             }
+            _remember_script(_new_script_id, _new_script_version, final_script_with_tools, resolved_script_title)
             streamer.result["stages_run"] = sorted(
                 {"script"} | _stages_run | _artifact_stages(streamer.result))
 
@@ -9574,7 +9612,7 @@ def _launch_script_creation(*, topic, description, audience, tone, video_length,
                             production_type, goals, test_mode, quick_test,
                             video_format, pro_writer, checkboxes,
                             heygen_template_id, heygen_api_key, heygen_voice_id,
-                            grok_api_key) -> str:
+                            grok_api_key, take_notes: str = "", preset_hook: str = "") -> str:
     """Start the script pipeline on its own thread. Returns the session id.
 
     The same progress stream and artifact save as Create Script. `/create` and
@@ -9583,6 +9621,10 @@ def _launch_script_creation(*, topic, description, audience, tone, video_length,
     session_id = str(uuid.uuid4())
     progress_streams[session_id] = ProgressStreamer(session_id)
     progress_streams[session_id].label = str(topic or "")[:160]
+    if take_notes:
+        _PENDING_TAKE_NOTES[session_id] = take_notes
+    if preset_hook:
+        _PRESET_PICKS[session_id] = {"hook": preset_hook, "title": ""}
     # Runs with the same writer, format, length and steps are timed together.
     # (The 10-second test run and the one-chapter quick test are kinds of their own.)
     progress_streams[session_id].start_clock(
@@ -9666,10 +9708,32 @@ def api_script_from_hot_topic():
             "error": "No hot topic matches that rank or headline.",
         }), 404
     excerpt, note = fetch_source(item.get("source_url") or "")
-    brief = script_brief(item, excerpt, note)
-    topic = item.get("roz_title") or item.get("headline") or "Hot topic"
-    duration = str(data.get("duration") or "10").strip()
-    video_length = f"{duration} minutes" if duration.isdigit() else (duration or "10 minutes")
+    from linedrive_azure.idea_take import idea_from_hot_topic, take_notes_markdown
+    topic_idea = idea_from_hot_topic(item)
+    # Same shape as the Idea Generator brief: no rule dump and no take header.
+    why = (item.get("why_hot") or "").strip()
+    hook = (item.get("roz_hook") or "").strip()
+    brief = "\n\n".join(part for part in (
+        " ".join(bit for bit in (why, hook) if bit),
+        (("Episode format: " + (item.get("roz_format") or "").strip()) if (item.get("roz_format") or "").strip() else ""),
+        "TONE: Clear and direct, for someone outside tech.",
+        f"CORE MESSAGE: {why or topic_idea['title']}",
+        "LANGUAGE CUES: Plain words a person outside tech already uses.",
+        "2026 TOUCHPOINTS: " + (item.get("headline") or topic_idea["title"]),
+        ("Primary source to cite: " + item["source_url"]) if item.get("source_url") else "",
+    ) if part)
+    topic = topic_idea["title"]
+    duration = str(data.get("target_minutes") if data.get("target_minutes") not in (None, "") else data.get("duration") or "10").strip()
+    video_length = f"{duration} minutes" if duration.replace(".", "", 1).isdigit() else (duration or "10 minutes")
+    auto_pick = data.get("auto_pick") is True or str(data.get("auto_pick") or "").strip().lower() in ("1", "true", "yes", "on")
+    explicit = " ".join(str(data.get("hook") or "").split())
+    preset = explicit if explicit and explicit.lower() not in ("placeholder", "(placeholder)") else ""
+    checkboxes = {"script": True}
+    if auto_pick and not preset:
+        checkboxes["pick_hook_title"] = False
+    if data.get("shorten") is True or str(data.get("shorten") or "").strip().lower() in ("1", "true", "yes", "on"):
+        checkboxes["shorten_script"] = True
+        checkboxes["shorten_percent"] = str(data.get("shorten_percent") or "25")
     session_id = _launch_script_creation(
         topic=topic,
         description=brief,
@@ -9682,11 +9746,13 @@ def api_script_from_hot_topic():
         quick_test=str(data.get("quick_test") or "").strip().lower() in ("1", "true", "yes", "on"),
         video_format="pro",
         pro_writer="classic",
-        checkboxes={"script": True},
+        checkboxes=checkboxes,
         heygen_template_id="",
         heygen_api_key="",
         heygen_voice_id="",
         grok_api_key="",
+        take_notes=take_notes_markdown(topic_idea, excerpt, note),
+        preset_hook=preset,
     )
     return jsonify({
         "success": True,
@@ -9724,10 +9790,14 @@ def _creative_brief_for_idea(idea: dict) -> str:
     return payload.get("description") or ""
 
 
-def _start_from_idea(idea: dict, brief_only: bool = False) -> str:
+def _start_from_idea(idea: dict, brief_only: bool = False, *, target_minutes: float = 10,
+                     shorten: bool = False, shorten_percent: str = "25",
+                     auto_pick: bool = False, hook: str = "") -> str:
     """Start the brief, then the same script job. Returns the session id at once.
 
     Idea generation is not called. ``brief_only`` stops after the creative brief.
+    ``target_minutes`` is the Create Script duration. ``auto_pick`` or a ``hook``
+    skips the 60-minute hook/title wait. The page leaves both off.
     """
     session_id = str(uuid.uuid4())
     progress_streams[session_id] = ProgressStreamer(session_id)
@@ -9736,6 +9806,20 @@ def _start_from_idea(idea: dict, brief_only: bool = False) -> str:
         progress_streams[session_id].start_clock("script", "from-idea" + ("|brief" if brief_only else ""))
     except Exception as exc:  # noqa: BLE001
         logger.warning("no run clock for a take: %s", exc)
+    minutes = target_minutes if target_minutes and target_minutes > 0 else 10
+    video_length = f"{int(minutes) if float(minutes).is_integer() else minutes} minutes"
+    explicit = " ".join(str(hook or "").split())
+    if explicit and explicit.lower() not in ("placeholder", "(placeholder)"):
+        # The caller chose the words. The pick returns at once and does not wait.
+        _PRESET_PICKS[session_id] = {"hook": explicit, "title": ""}
+        pick = True
+    else:
+        # auto_pick: the writer opens the script and nobody is sitting at the page.
+        pick = not auto_pick
+    checkboxes = {"script": True, "pick_hook_title": pick}
+    if shorten:
+        checkboxes["shorten_script"] = True
+        checkboxes["shorten_percent"] = str(shorten_percent or "25")
 
     def run():
         streamer = progress_streams[session_id]
@@ -9755,19 +9839,21 @@ def _start_from_idea(idea: dict, brief_only: bool = False) -> str:
                 streamer.send_update("✅ Brief ready.", 100)
                 return
             from linedrive_azure.hot_topics import fetch_source
-            from linedrive_azure.idea_take import anchor_url, script_description
+            from linedrive_azure.idea_take import anchor_url, take_notes_markdown, writer_brief
             url = anchor_url(idea)
             excerpt, note = "", "no source URL on this idea"
             if url:
                 streamer.send_update("Fetching the anchor source…", 12)
                 excerpt, note = fetch_source(url)
-            description = script_description(idea, brief, excerpt, note)
-            streamer.send_update("Brief ready. Writing the script…", 15)
+            # The writer gets the creative brief only, the same field Create Script fills.
+            description = writer_brief(brief, idea.get("format") or "")
+            _PENDING_TAKE_NOTES[session_id] = take_notes_markdown(idea, excerpt, note)
+            streamer.send_update(f"Brief ready. Writing a {video_length} script…", 15)
             _run_cancellable_workflow(
                 session_id,
                 lambda: process_script_creation(
-                    session_id, idea.get("title") or "", "beginners", "casual", "10 minutes",
-                    "video", "educational", False, {"script": True},
+                    session_id, idea.get("title") or "", "beginners", "casual", video_length,
+                    "video", "educational", False, checkboxes,
                     "", "", "", "",
                     description=description,
                     script_format="pro",
@@ -9776,6 +9862,8 @@ def _start_from_idea(idea: dict, brief_only: bool = False) -> str:
             )
         except Exception as exc:
             logger.exception("from-idea failed")
+            _PRESET_PICKS.pop(session_id, None)
+            _PENDING_TAKE_NOTES.pop(session_id, None)
             streamer.result = {"success": False, "error": str(exc)[:500]}
             if session_id in progress_streams:
                 progress_streams[session_id].send_update(f"❌ {exc}", 100)
@@ -9802,8 +9890,19 @@ def api_script_from_idea():
         idea = validate_idea(data.get("idea"))
     except ValueError as exc:
         return jsonify({"success": False, "error": str(exc)}), 400
-    brief_only = str(data.get("brief_only") or "").strip().lower() in ("1", "true", "yes", "on") or data.get("brief_only") is True
-    session_id = _start_from_idea(idea, brief_only=brief_only)
+    brief_only = data.get("brief_only") is True or str(data.get("brief_only") or "").strip().lower() in ("1", "true", "yes", "on")
+    auto_pick = data.get("auto_pick") is True or str(data.get("auto_pick") or "").strip().lower() in ("1", "true", "yes", "on")
+    try:
+        minutes = float(data.get("target_minutes") if data.get("target_minutes") not in (None, "") else data.get("duration") or 10)
+    except (TypeError, ValueError):
+        minutes = 10
+    session_id = _start_from_idea(
+        idea, brief_only=brief_only, target_minutes=minutes,
+        shorten=data.get("shorten") is True or str(data.get("shorten") or data.get("shorten_script") or "").strip().lower() in ("1", "true", "yes", "on"),
+        shorten_percent=str(data.get("shorten_percent") or "25"),
+        auto_pick=auto_pick,
+        hook=str(data.get("hook") or ""),
+    )
     return jsonify({
         "success": True,
         "session_id": session_id,
@@ -9812,6 +9911,62 @@ def api_script_from_idea():
         "title": idea.get("title") or "",
         "message": "Brief started" if brief_only else "Brief and script started",
     })
+
+
+def _load_script_text(script_id: str, version: str = "") -> "tuple[Optional[str], str, str]":
+    """(script text, title, version) for a Script-ID, or (None, '', '') when it is not here."""
+    remembered = _SCRIPT_BY_ID.get(script_id) or {}
+    if remembered.get("text") and (not version or remembered.get("version_id") == version):
+        return remembered["text"], remembered.get("title") or "", remembered.get("version_id") or ""
+    if not _artifacts_enabled() or not script_id:
+        return None, "", ""
+    try:
+        cc = _artifacts_container()
+        sid = _safe_blob_id(script_id)
+        if version:
+            names = [f"{sid}/versions/{_safe_blob_id(version)}/artifacts.json"]
+        else:
+            blobs = [b for b in cc.list_blobs(name_starts_with=f"{sid}/versions/")
+                     if str(getattr(b, "name", "") or "").endswith("/artifacts.json")]
+            blobs.sort(key=lambda b: getattr(b, "last_modified", None) or 0, reverse=True)
+            names = [b.name for b in blobs]
+        for name in names:
+            try:
+                manifest = json.loads(cc.download_blob(name).readall())
+            except Exception:
+                continue
+            text = manifest.get("enhanced_script") or ""
+            if text.strip():
+                return text, manifest.get("script_title") or "", manifest.get("version_id") or version
+    except Exception as exc:  # noqa: BLE001
+        logger.info("host text lookup skipped: %s", exc)
+    return None, "", ""
+
+
+@app.route("/api/script/<script_id>/host-text", methods=["GET"])
+def api_script_host_text(script_id):
+    """Title, hook, and Host lines only, for reading on a phone."""
+    text, title, version = _load_script_text(script_id, (request.args.get("version") or "").strip())
+    if not text:
+        return jsonify({"success": False, "error": "No saved script with that id."}), 404
+    from linedrive_azure.idea_take import host_only_text
+    return jsonify({
+        "success": True,
+        "script_id": script_id,
+        "version_id": version,
+        "title": title,
+        "host_text": host_only_text(text),
+    })
+
+
+@app.route("/api/script/host-text", methods=["POST"])
+def api_script_host_text_body():
+    """Host lines for the script currently open, when it is not looked up by id."""
+    text = str((request.get_json(silent=True) or {}).get("script") or "")
+    if not text.strip():
+        return jsonify({"success": False, "error": "No script text."}), 400
+    from linedrive_azure.idea_take import host_only_text
+    return jsonify({"success": True, "host_text": host_only_text(text)})
 
 
 @app.route("/progress/<session_id>")
@@ -10419,11 +10574,25 @@ def _wait_for_pick(session_id: str, streamer, script: str, title: str, brief: st
             "all_hooks": entry["all_hooks"], "all_titles": entry["all_titles"]}
 
 
+# A from-idea API/CLI call can send the hook (or ask to skip the wait). The page
+# does not set this, so Create Script still waits for the pick.
+_PRESET_PICKS: dict = {}
+_PENDING_TAKE_NOTES: dict = {}
+
+
 def _create_pick_first(session_id: str, streamer, title: str, brief: str = "", hook_words=None,
                        episode_format: str = "") -> dict:
     """Before the Pro writer (user 2026-12-01: "focus WAY more on getting the right hook
     and title right before we even finalized the script"): the pick from the brief.
     Returns {"hook": {"text", "payoff"} or None, "title": the picked title or ""}."""
+    preset = _PRESET_PICKS.pop(session_id, None)
+    if preset:
+        hook = " ".join(str(preset.get("hook") or "").split())
+        new_title = " ".join(str(preset.get("title") or "").split())[:100]
+        streamer.send_update("Using the hook sent with this request. The run does not wait for a pick.", 6)
+        return {"hook": {"text": hook, "payoff": ""} if hook else None,
+                "title": new_title if new_title and new_title != title else "",
+                "saved": {"hooks": [{"text": hook}] if hook else [], "titles": []}}
     got = _wait_for_pick(session_id, streamer, "", title, brief, before=True, hook_words=hook_words,
                          episode_format=episode_format)
     if not got:
@@ -26511,6 +26680,11 @@ def _persist_version_artifacts(script_id: str, version_id: str, result: dict,
             "thumbnails": thumb_entries,
             "broll_images": broll_entries,
         }
+        if (result.get("take_notes") or "").strip():
+            _artifacts_upload_bytes(
+                f"{prefix}/take_notes.md",
+                str(result["take_notes"]).encode("utf-8"),
+                "text/markdown")
         _artifacts_upload_bytes(
             f"{prefix}/artifacts.json",
             json.dumps(manifest).encode("utf-8"), "application/json")

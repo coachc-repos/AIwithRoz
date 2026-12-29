@@ -44,6 +44,9 @@ from linedrive_azure.hot_topics import (  # noqa: E402
     script_brief,
 )
 import web_gui  # noqa: E402
+from linedrive_azure.agents import channel_performance as cp  # noqa: E402
+
+_REAL_WORKFLOW = web_gui._run_cancellable_workflow
 
 NOW = datetime(2026, 12, 29, 15, 0, tzinfo=CHICAGO)  # Tuesday afternoon, Chicago
 
@@ -267,7 +270,9 @@ def test_endpoint_errors_and_match():
     body = res.get_json()
     assert res.status_code == 200 and body["session_id"] == "sess-hot" and body["rank"] == 3
     assert launched["video_format"] == "pro" and launched["checkboxes"] == {"script": True}
-    assert launched["description"].find("https://example.com/3") < launched["description"].find("EPISODE BRIEF")
+    assert "https://example.com/3" in launched["description"]
+    assert "RULES (the channel" not in launched["description"]
+    assert "ANCHOR SOURCE" not in launched["description"]
     assert "Open School Pilot" in launched["topic"] or "Open School Pilot" in launched["description"]
 
     launched.clear()
@@ -357,11 +362,14 @@ def test_from_idea():
     })
     assert idea["hook"] == "PLACEHOLDER"
     assert idea["angle"].startswith("A parent")
-    text = script_description(idea, "The episode follows that parent.", "The district started a pilot.", "fetched")
-    assert text.find("https://example.com/schools") < text.find("CREATIVE BRIEF")
+    brief = script_description(idea, "The episode follows that parent.", "The district started a pilot.", "fetched")
+    assert brief.startswith("Episode format: news")
+    assert "WHO WINS" not in brief and "ANCHOR SOURCE" not in brief and "RULES (the channel" not in brief
+    notes = __import__("linedrive_azure.idea_take", fromlist=["take_notes_markdown"]).take_notes_markdown(
+        idea, "The district started a pilot.", "fetched")
     for needle in ("the parent", "the teacher", "The tutor is a window.", "2026-12-29",
-                   "PLACEHOLDER", "written later", "NO MONEY ADVICE", "The district started a pilot."):
-        assert needle in text, needle
+                   "PLACEHOLDER", "https://example.com/schools", "The district started a pilot."):
+        assert needle in notes, needle
     package = web_gui._idea_package_text(idea)
     assert "WHO WINS: the parent" in package and "PLACEHOLDER" in package
 
@@ -428,6 +436,119 @@ def test_from_idea():
     print("ok    a take needs a title and an angle; a placeholder hook does not block; ideas are not generated")
 
 
+_SAMPLE_BEFORE = """ANCHOR SOURCE (cite this first)
+URL: https://example.com/schools
+Session 3324d1f1-3efb-4fc9-b37b-bafbd1cbef95
+Word count: 1800
+WHO WINS: the parent
+Episode format: Power Play
+
+FINAL HOOK:
+Host:
+They built code that could take the count, and they hid it.
+
+Title: The Count They Hid
+Heading: Chapter 1 - The file
+Host:
+The file was in the repo.
+[PRODUCTION BEGIN]
+[GROK IMAGINE / RESOLVE] a folder on a desk
+[PRODUCTION END]
+"""
+
+_SAMPLE_SCRIPT = """# The Count They Hid
+
+FINAL HOOK:
+Host:
+They built code that could take the count, and they hid it.
+
+Title: The Count They Hid
+Heading: Chapter 1 - The file
+Host:
+The file was in the repo.
+[PRODUCTION BEGIN]
+[GROK IMAGINE / RESOLVE] a folder on a desk
+[PRODUCTION END]
+"""
+
+
+def test_script_shape_and_host_lines():
+    from linedrive_azure.idea_take import host_only_text, house_script_text
+    cleaned = house_script_text(_SAMPLE_BEFORE)
+    assert cleaned.startswith("FINAL HOOK:")
+    assert "ANCHOR SOURCE" not in cleaned and "Session 3324" not in cleaned and "WHO WINS" not in cleaned
+    assert "Word count" not in cleaned
+    assert house_script_text(_SAMPLE_SCRIPT).startswith("# The Count They Hid") or house_script_text(_SAMPLE_SCRIPT).startswith("FINAL HOOK:")
+    host = host_only_text(_SAMPLE_SCRIPT)
+    assert host.startswith("The Count They Hid")
+    assert "They built code that could take the count" in host
+    assert "The file was in the repo." in host
+    assert "GROK IMAGINE" not in host and "PRODUCTION" not in host and "Heading:" not in host
+    web_gui._remember_script("ld-shape", "v1", _SAMPLE_SCRIPT, "The Count They Hid")
+    res = web_gui.app.test_client().get("/api/script/ld-shape/host-text")
+    body = res.get_json()
+    assert res.status_code == 200 and "GROK IMAGINE" not in body["host_text"]
+    assert "They built code" in body["host_text"]
+    print("ok    a saved script opens on the hook, and host-only text is spoken lines")
+
+
+def test_length_autopick_and_hedges():
+    assert cp.wants_primer("Teach AI to my mother who does not understand it")
+    brief = "Episode format: Power Play\n\nExplain this power play to people who do not understand AI."
+    assert not cp.wants_primer("The Count They Hid", brief)
+    assert not cp.wants_primer("The Count They Hid", "explain this to people", format="Power Play")
+    spoken = ("Host:\nI think they hid it, because the count was never live.\n"
+              "It seems the lab was careful.\nThe count might be live.\n")
+    flags = cp.hedge_flags(spoken, format="Power Play")
+    patterns = {hit["pattern"] for hit in flags}
+    assert "I think" in patterns and "it seems" in patterns and "might be" in patterns
+    assert cp.hedge_flags(spoken, format="tutorial") == []
+    assert cp.hedge_flags(spoken, format="explainer") == []
+    assert "NO HEDGING" in cp.script_rules()
+    assert "NO HEDGING" not in cp.script_rules(teaching=True)
+
+    seen = {}
+
+    async def fake_process(*args, **kwargs):
+        seen["video_length"] = args[4]
+        seen["checkboxes"] = args[8]
+        web_gui.progress_streams[args[0]].result = {
+            "success": True, "script_id": "ld-len", "script_version": "v1",
+            "enhanced_script": _SAMPLE_SCRIPT, "script_title": "The Count They Hid",
+        }
+        web_gui.progress_streams[args[0]].send_update("done", 100)
+
+    web_gui._creative_brief_for_idea = lambda idea: "State the verdict. They hid the code."
+    web_gui.process_script_creation = fake_process
+    web_gui._run_cancellable_workflow = _REAL_WORKFLOW
+    waited = {"n": 0}
+
+    def no_wait(*_a, **_k):
+        waited["n"] += 1
+        return None
+
+    web_gui._wait_for_pick = no_wait
+    client = web_gui.app.test_client()
+    res = client.post("/api/script/from-idea", json={
+        "idea": {"title": "The Count They Hid", "angle": "They hid code that could take a live count.",
+                 "format": "Power Play", "hook": "PLACEHOLDER"},
+        "target_minutes": 5,
+        "auto_pick": True,
+        "shorten": True,
+        "shorten_percent": "25",
+    })
+    assert res.status_code == 200
+    for _ in range(50):
+        if seen:
+            break
+        time.sleep(0.05)
+    assert seen.get("video_length") == "5 minutes", seen
+    assert seen["checkboxes"]["pick_hook_title"] is False
+    assert seen["checkboxes"]["shorten_script"] is True
+    assert waited["n"] == 0
+    print("ok    five minutes and auto-pick pass through, and a Power Play is not a primer")
+
+
 def test_script_from_idea_cli():
     import importlib.util
     spec = importlib.util.spec_from_file_location("script_from_idea", ROOT / "tools" / "script_from_idea.py")
@@ -463,6 +584,8 @@ if __name__ == "__main__":
     test_sync_plan()
     test_date_wins_over_broke_at()
     test_from_idea()
+    test_script_shape_and_host_lines()
+    test_length_autopick_and_hedges()
     test_script_from_idea_cli()
     test_copies_match()
     print("PASS  hot topics")
