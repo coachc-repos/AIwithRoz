@@ -5526,7 +5526,8 @@ def _find_idea_batch(batch_id: str):
 
 
 def _save_idea_batch(user_request: str, ideas: list,
-                     source_document: dict = None, idea_format: str = "") -> dict:
+                     source_document: dict = None, idea_format: str = "",
+                     hot_topics: dict = None) -> dict:
     """Prepend a new {id, request, ideas, created_at[, idea_format]} batch; cap the history.
 
     `source_document`, when a file was attached, is {name, text} — the extracted
@@ -5540,6 +5541,13 @@ def _save_idea_batch(user_request: str, ideas: list,
     }
     if idea_format:
         batch["idea_format"] = idea_format
+    if hot_topics and hot_topics.get("date"):
+        batch["hot_topics"] = {
+            "used": True,
+            "date": str(hot_topics.get("date") or "")[:20],
+            "count": int(hot_topics.get("count") or 0),
+            "source": str(hot_topics.get("source") or "")[:40],
+        }
     if source_document and (source_document.get("text") or "").strip():
         batch["source_document"] = {
             "name": (source_document.get("name") or "attachment")[:200],
@@ -5584,9 +5592,16 @@ def _idea_package_text(i: dict) -> str:
                        ("ROZ'S TAKE (what the top videos do not say)", i.get("roz_take") or i.get("gap")),
                        ("THE EDGE", i.get("edge")), ("WHO IT IS FOR", i.get("who_for")),
                        ("WHO GAINS AND WHO LOSES (lead with this)", i.get("stakes")),
-                       ("WHY THIS SHOULD BEAT OUR MEDIAN", i.get("why_beat_median"))):
+                       ("WHY THIS SHOULD BEAT OUR MEDIAN", i.get("why_beat_median")),
+                       ("WHO WINS", i.get("who_wins")),
+                       ("WHO LOSES", i.get("who_loses")),
+                       ("VERDICT", i.get("verdict")),
+                       ("SOURCE URL", i.get("source_url")),
+                       ("SOURCE DATE", i.get("source_date"))):
         if val:
             lines.append(f"{label}: {val}")
+    if i.get("hook") is not None:
+        lines.append("HOOK (placeholder; the real hook is written later): " + " ".join(str(i.get("hook") or "").split())[:800])
     srcs = i.get("sources") or []
     if srcs:
         lines.append("SOURCES (attribute every number to one of these, on screen):")
@@ -5616,7 +5631,9 @@ def _replace_idea_in_batch(batch_id: str, old_title: str, new_idea: dict) -> boo
                 continue
             for k, idea in enumerate(batch.get("ideas") or []):
                 if (idea.get("title") or "") == old_title:
-                    keep = {f: idea.get(f) for f in ("source",) if idea.get(f)}
+                    keep = {f: idea.get(f) for f in (
+                        "source", "hot_rank", "yt_coverage", "hot_source_url", "hot_headline")
+                        if idea.get(f) not in (None, "")}
                     # An Undo brings the old idea's brief back with it.
                     keep.update({f: new_idea[f] for f in ("brief", "brief_format") if new_idea.get(f)})
                     batch["ideas"][k] = {**keep, **{f: new_idea.get(f) for f in _PACKAGE_FIELDS if f in new_idea}}
@@ -6292,6 +6309,39 @@ def _grok_complete(system: str, user: str, model: str = None,
         raise RuntimeError(_redact_secret(str(e), api_key)) from None
 
 
+def _load_hot_seed():
+    """A fresh hot-topics list (at most 10, already ordered), or None. Never raises."""
+    try:
+        from linedrive_azure.hot_topics import load_fresh
+        loaded = load_fresh()
+    except Exception as exc:  # noqa: BLE001 - the old idea path still runs
+        logger.info("hot topics not used: %s", exc)
+        return None
+    if not loaded:
+        return None
+    topics = list(loaded.get("topics") or [])[:10]
+    if not topics:
+        return None
+    loaded = dict(loaded)
+    loaded["topics"] = topics
+    return loaded
+
+
+@app.route("/api/hot-topics/status", methods=["GET"])
+def api_hot_topics_status():
+    """Whether a fresh hot-topics list will seed a blank Idea Generator run."""
+    loaded = _load_hot_seed()
+    if not loaded:
+        return jsonify({"success": True, "fresh": False})
+    return jsonify({
+        "success": True,
+        "fresh": True,
+        "date": loaded.get("date") or "",
+        "count": len(loaded.get("topics") or []),
+        "source": loaded.get("source") or "",
+    })
+
+
 @app.route("/api/ideas/generate", methods=["POST"])
 def api_ideas_generate():
     """Brainstorm 10 distinct video-episode ideas, grounded by default in the
@@ -6396,9 +6446,18 @@ def _ideas_generate_run(data: dict, idea_doc, idea_doc_name: str, idea_doc_text:
     explainer = idea_format == "explainer"
     primer = primer and explainer
 
+    # A fresh hot-topics list is the default seed when the box is blank.
+    # A typed request, an attached file, or the weekly Elon lane keeps the old path.
+    hot_seed = None
+    if not has_request and lane_key != "elon_weekly":
+        hot_seed = _load_hot_seed()
+        if hot_seed:
+            progress(f"Using today's hot topics ({hot_seed.get('date') or 'today'})…")
+
     # By default, ground the brainstorm in the CURRENT top AI videos on YouTube
     # (pulled live at generation time). The request box is now optional.
-    top_videos = _fetch_top_youtube_ai_titles(10)
+    # Hot topics replace that list. They are not mixed in on top of it.
+    top_videos = [] if hot_seed else _fetch_top_youtube_ai_titles(10)
     if top_videos:
         _listing = "\n".join(
             f"  {i}. {v['title']}" + (f"  — {v['channel']}" if v.get('channel') else "")
@@ -6431,14 +6490,14 @@ def _ideas_generate_run(data: dict, idea_doc, idea_doc_name: str, idea_doc_text:
                 "fill the gaps between them — do NOT simply restate these "
                 "titles.\n\n"
             )
-    elif has_request:
+    elif has_request or hot_seed:
         trend_block = ""
     else:
         trend_block = (
             "Use web search to find the CURRENT top/trending AI videos on "
             "YouTube right now and ground your ideas in what's resonating.\n\n"
         )
-    if not user_request and not has_doc:
+    if not hot_seed and not user_request and not has_doc:
         user_request = (
             "AI explainer and tutorial ideas for the terms and tools viewers keep "
             "hearing about" if explainer else
@@ -6515,6 +6574,15 @@ def _ideas_generate_run(data: dict, idea_doc, idea_doc_name: str, idea_doc_text:
                "focus on." if user_request else "")
         )
 
+    if hot_seed:
+        system += (
+            "\n\nHOT TOPICS LOCK: The producer left the request blank and today's "
+            f"hot topics ({hot_seed.get('date') or 'today'}) are the subjects. "
+            "Write one idea per topic, in the order given below. "
+            f"The brand lane and {fmt_name} are only styling. "
+            "Frame each idea as what changes for someone outside tech."
+        )
+
     if idea_format == "list":
         system += (
             "\n\nFORMAT REQUIREMENT — RANKED LIST / COUNTDOWN (this overrides "
@@ -6538,7 +6606,15 @@ def _ideas_generate_run(data: dict, idea_doc, idea_doc_name: str, idea_doc_text:
     perf_mode = idea_format if idea_format in ("explainer", "list", "levels") else "auto"
     system += "\n\n" + _cp.ideas_block(perf_mode)
 
-    if has_doc:
+    if hot_seed:
+        from linedrive_azure.hot_topics import seed_prompt
+        topic_directive = seed_prompt(hot_seed["topics"], hot_seed.get("date") or "") + "\n\n"
+        diversity_directive = (
+            f"Generate exactly {len(hot_seed['topics'])} video episode ideas, one per hot topic "
+            f"above, in that order. Map each to one of the {fmt_name}. Vary the angle. "
+            "The subject of each idea stays that topic. Frame the stake for someone outside tech."
+        )
+    elif has_doc:
         src = f' (titled "{idea_doc_name}")' if idea_doc_name else ""
         topic_line = (
             f"SOURCE (REQUIRED): base every one of the 10 ideas on the attached "
@@ -6576,8 +6652,11 @@ def _ideas_generate_run(data: dict, idea_doc, idea_doc_name: str, idea_doc_text:
         )
     # Distinctive takes (user 2026-12-02): what YouTube already has on the topic, and
     # three ideas that stand out from it. Without a topic, the top videos above.
-    topic_videos = _fetch_topic_youtube_videos(user_request) if user_request else []
-    distinct_block = _distinctive_block(topic_videos or ([] if has_request else top_videos), has_request)
+    topic_videos = [] if hot_seed else (_fetch_topic_youtube_videos(user_request) if user_request else [])
+    distinct_block = _distinctive_block(
+        [] if hot_seed else (topic_videos or ([] if has_request else top_videos)),
+        bool(has_request or hot_seed))
+    idea_count = len(hot_seed["topics"]) if hot_seed else 10
     user = (
         _adjacency_prompt_block(adjacency) +
         trend_block +
@@ -6586,9 +6665,10 @@ def _ideas_generate_run(data: dict, idea_doc, idea_doc_name: str, idea_doc_text:
         diversity_directive
         + (" — and especially the ADJACENCY TARGETS above"
            if adjacency else "") + ". Respond with ONLY a JSON "
-        "array (no prose, no markdown fences) of 10 objects, each with:\n"
+        f"array (no prose, no markdown fences) of {idea_count} objects, each with:\n"
         '  "title": title option A: a scroll-stopping title (~50–60 chars, keep "AI" visible) with the claim, the '
         'conflict or the surprising number in it, a searchable noun (the model, report, tool or person), and no format name\n'
+        + ('  "hot_rank": the integer rank of the hot topic this idea is about\n' if hot_seed else '')
         + ('  "angle": one sentence naming the format + the cold-open hook / what the viewer will '
            'understand or be able to do, ending with what it covers (e.g. "Covers: '
            '<the terms, benchmarks, or steps it walks through>.")\n' if explainer else
@@ -6610,8 +6690,19 @@ def _ideas_generate_run(data: dict, idea_doc, idea_doc_name: str, idea_doc_text:
 
     def _clean_ideas(raw_text: str, source: str) -> list:
         parsed = _parse_json_array(raw_text)
-        ideas = [dict(_idea_package(i), source=source)
-                 for i in parsed if isinstance(i, dict) and str(i.get("title", "")).strip()][:10]
+        ideas = []
+        for i in parsed:
+            if not isinstance(i, dict) or not str(i.get("title", "")).strip():
+                continue
+            idea = dict(_idea_package(i), source=source)
+            if i.get("hot_rank") is not None:
+                idea["hot_rank"] = i.get("hot_rank")
+            ideas.append(idea)
+            if len(ideas) >= 10:
+                break
+        if hot_seed:
+            from linedrive_azure.hot_topics import attach_and_order
+            return attach_and_order(ideas, hot_seed["topics"])
         # The provocative, then the distinctive takes lead each model's list.
         return sorted(ideas, key=lambda i: (not i["provocative"], not i["distinctive"]))
 
@@ -6678,7 +6769,9 @@ def _ideas_generate_run(data: dict, idea_doc, idea_doc_name: str, idea_doc_text:
 
     def _score(who: str, ideas: list) -> tuple:
         try:
-            return _score_idea_batch(ideas, user_request if has_request else "", perf_mode)
+            score_topic = user_request if has_request else (
+                f"today's hot AI topics ({hot_seed.get('date')})" if hot_seed else "")
+            return _score_idea_batch(ideas, score_topic, perf_mode)
         finally:
             mark("scored", who, end=True)
 
@@ -6714,6 +6807,11 @@ def _ideas_generate_run(data: dict, idea_doc, idea_doc_name: str, idea_doc_text:
             except Exception as e:  # noqa: BLE001 - the ideas still come back, unscored
                 logger.warning(f"⚠️ Scoring {names[who]}'s ideas failed: {str(e)[:200]}")
                 scored[who], reports[who] = got[who], {"scored": 0, "error": f"Scoring skipped: {str(e)[:160]}"}
+    if hot_seed:
+        from linedrive_azure.hot_topics import order_ideas
+        for _who in ("claude", "grok"):
+            if scored.get(_who):
+                scored[_who] = order_ideas(scored[_who])
     claude_ideas, grok_ideas = got.get("claude") or [], got.get("grok") or []
     claude_raw, grok_raw = raws.get("claude", ""), raws.get("grok", "")
     # Claude group first, then Grok — the UI groups by source in this order.
@@ -6745,8 +6843,18 @@ def _ideas_generate_run(data: dict, idea_doc, idea_doc_name: str, idea_doc_text:
         {"name": idea_doc_name, "text": idea_doc_text}
         if (has_doc and idea_doc_text.strip()) else None
     )
-    batch = _save_idea_batch(user_request, clean, source_document=source_document,
-                             idea_format=idea_format)
+    hot_meta = None
+    batch_request = user_request
+    if hot_seed:
+        batch_request = user_request or f"Today's hot AI topics ({hot_seed.get('date') or ''})"
+        hot_meta = {
+            "used": True,
+            "date": hot_seed.get("date") or "",
+            "count": len(hot_seed.get("topics") or []),
+            "source": hot_seed.get("source") or "",
+        }
+    batch = _save_idea_batch(batch_request, clean, source_document=source_document,
+                             idea_format=idea_format, hot_topics=hot_meta)
     logger.info("✅ Idea generation produced %d ideas (Claude=%d, Grok=%d; batch %s%s)",
                 len(clean), len(claude_ideas), len(grok_ideas), batch["id"][:8],
                 f", doc={idea_doc_name}" if source_document else "")
@@ -6760,6 +6868,7 @@ def _ideas_generate_run(data: dict, idea_doc, idea_doc_name: str, idea_doc_text:
         # Tell the UI whether this batch carries a forwardable source document
         # (present only when text could be extracted — e.g. not a scanned PDF).
         "source_document": ({"name": idea_doc_name} if source_document else None),
+        "hot_topics": hot_meta,
         "adjacency": [{"url": v["url"], "title": v["title"],
                        "channel": v["channel"],
                        "has_transcript": bool(v.get("transcript"))}
@@ -9436,10 +9545,42 @@ def create():
     elif not checkboxes:
         checkboxes = {"script": True}
 
-    # Generate session ID
-    session_id = str(uuid.uuid4())
+    session_id = _launch_script_creation(
+        topic=topic,
+        description=description,
+        audience=audience,
+        tone=tone,
+        video_length=video_length,
+        production_type=production_type,
+        goals=goals,
+        test_mode=test_mode,
+        quick_test=quick_test,
+        video_format=video_format,
+        pro_writer=pro_writer,
+        checkboxes=checkboxes,
+        heygen_template_id=heygen_template_id,
+        heygen_api_key=heygen_api_key,
+        heygen_voice_id=heygen_voice_id,
+        grok_api_key=grok_api_key,
+    )
+    return jsonify({
+        "success": True,
+        "session_id": session_id,
+        "message": "Script creation started"
+    })
 
-    # Create progress streamer
+
+def _launch_script_creation(*, topic, description, audience, tone, video_length,
+                            production_type, goals, test_mode, quick_test,
+                            video_format, pro_writer, checkboxes,
+                            heygen_template_id, heygen_api_key, heygen_voice_id,
+                            grok_api_key) -> str:
+    """Start the script pipeline on its own thread. Returns the session id.
+
+    The same progress stream and artifact save as Create Script. `/create` and
+    `/api/script/from-hot-topic` both come through here.
+    """
+    session_id = str(uuid.uuid4())
     progress_streams[session_id] = ProgressStreamer(session_id)
     progress_streams[session_id].label = str(topic or "")[:160]
     # Runs with the same writer, format, length and steps are timed together.
@@ -9447,7 +9588,7 @@ def create():
     progress_streams[session_id].start_clock(
         "script-test" if test_mode else "script-quick" if quick_test else "script",
         "|".join([str(video_format), str(pro_writer), str(video_length),
-                  "+".join(sorted(k for k, v in checkboxes.items() if v is True))]))
+                  "+".join(sorted(k for k, v in (checkboxes or {}).items() if v is True))]))
 
     logger.info(f"🎬 Starting script creation: {session_id}")
     logger.info(f"📝 Topic: {topic}, Audience: {audience}, Tone: {tone}")
@@ -9462,18 +9603,15 @@ def create():
     if quick_test:
         logger.info(f"⚡ QUICK TEST MODE: 1 chapter only")
 
-    # Start script creation in background thread
     def run_script_creation():
         try:
             if test_mode:
-                # Quick test mode - simulate progress and complete in 10 seconds
                 logger.info(f"⚡ Running in test mode for session {session_id}")
                 _run_cancellable_workflow(
                     session_id,
                     lambda: test_mode_simulation(session_id),
                 )
             else:
-                # Override video_length for quick test
                 actual_length = f"1 minute ({HEYGEN_WPM} words)" if quick_test else video_length
                 _run_cancellable_workflow(
                     session_id,
@@ -9497,11 +9635,182 @@ def create():
     thread = threading.Thread(target=run_script_creation, daemon=True)
     running_tasks[session_id] = thread
     thread.start()
+    return session_id
 
+
+@app.route("/api/script/from-hot-topic", methods=["POST"])
+def api_script_from_hot_topic():
+    """Write a full script from one fresh hot topic. {"rank": 3} or {"headline": "..."}."""
+    data = request.get_json(silent=True) or {}
+    from linedrive_azure.hot_topics import fetch_source, load, match_item, script_brief
+    try:
+        loaded = load()
+    except Exception as exc:  # noqa: BLE001
+        logger.info("hot topics load failed: %s", exc)
+        loaded = None
+    if not loaded or not loaded.get("fresh"):
+        return jsonify({
+            "success": False,
+            "error": ("No fresh hot topics file. The list has to be dated today or yesterday "
+                      "in America/Chicago."),
+        }), 404
+    has_rank = data.get("rank") is not None and str(data.get("rank")).strip() != ""
+    headline = str(data.get("headline") or "").strip()
+    if not has_rank and not headline:
+        return jsonify({"success": False, "error": "Send a rank or a headline."}), 400
+    item = match_item(loaded.get("topics") or [], rank=data.get("rank") if has_rank else None,
+                      headline="" if has_rank else headline)
+    if item is None:
+        return jsonify({
+            "success": False,
+            "error": "No hot topic matches that rank or headline.",
+        }), 404
+    excerpt, note = fetch_source(item.get("source_url") or "")
+    brief = script_brief(item, excerpt, note)
+    topic = item.get("roz_title") or item.get("headline") or "Hot topic"
+    duration = str(data.get("duration") or "10").strip()
+    video_length = f"{duration} minutes" if duration.isdigit() else (duration or "10 minutes")
+    session_id = _launch_script_creation(
+        topic=topic,
+        description=brief,
+        audience=str(data.get("audience") or "beginners"),
+        tone=str(data.get("tone") or "casual"),
+        video_length=video_length,
+        production_type=str(data.get("production_type") or "video"),
+        goals="educational",
+        test_mode=False,
+        quick_test=str(data.get("quick_test") or "").strip().lower() in ("1", "true", "yes", "on"),
+        video_format="pro",
+        pro_writer="classic",
+        checkboxes={"script": True},
+        heygen_template_id="",
+        heygen_api_key="",
+        heygen_voice_id="",
+        grok_api_key="",
+    )
     return jsonify({
         "success": True,
         "session_id": session_id,
-        "message": "Script creation started"
+        "topic": topic,
+        "rank": item.get("rank"),
+        "headline": item.get("headline"),
+        "message": "Script creation started",
+    })
+
+
+def _creative_brief_for_idea(idea: dict) -> str:
+    """The existing creative-brief writer, for one take. Does not generate ideas.
+
+    A handed take is already chosen, so the unverified gate on generated ideas
+    does not apply. A placeholder hook is left on the idea for the brief to see.
+    """
+    handed = {k: v for k, v in idea.items() if k not in ("verified", "verify_note")}
+    body = {
+        "title": handed.get("title") or "",
+        "angle": handed.get("angle") or handed.get("summary") or "",
+        "idea": handed,
+        "request": handed.get("summary") or "",
+        "idea_format": str(handed.get("format") or "auto"),
+    }
+    with app.test_request_context("/api/ideas/describe", method="POST", json=body):
+        out = api_ideas_describe()
+    if isinstance(out, tuple):
+        resp, status = out
+    else:
+        resp, status = out, 200
+    payload = resp.get_json(silent=True) or {}
+    if status != 200 or not payload.get("success"):
+        raise RuntimeError(payload.get("error") or "The creative brief failed.")
+    return payload.get("description") or ""
+
+
+def _start_from_idea(idea: dict, brief_only: bool = False) -> str:
+    """Start the brief, then the same script job. Returns the session id at once.
+
+    Idea generation is not called. ``brief_only`` stops after the creative brief.
+    """
+    session_id = str(uuid.uuid4())
+    progress_streams[session_id] = ProgressStreamer(session_id)
+    progress_streams[session_id].label = str(idea.get("title") or "")[:160]
+    try:
+        progress_streams[session_id].start_clock("script", "from-idea" + ("|brief" if brief_only else ""))
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("no run clock for a take: %s", exc)
+
+    def run():
+        streamer = progress_streams[session_id]
+        try:
+            streamer.send_update("Writing the creative brief from this idea…", 8)
+            brief = _creative_brief_for_idea(idea)
+            if brief_only:
+                streamer.result = {
+                    "success": True,
+                    "brief_only": True,
+                    "description": brief,
+                    "script_title": idea.get("title") or "",
+                    "script": "",
+                    "script_id": None,
+                    "script_version": None,
+                }
+                streamer.send_update("✅ Brief ready.", 100)
+                return
+            from linedrive_azure.hot_topics import fetch_source
+            from linedrive_azure.idea_take import anchor_url, script_description
+            url = anchor_url(idea)
+            excerpt, note = "", "no source URL on this idea"
+            if url:
+                streamer.send_update("Fetching the anchor source…", 12)
+                excerpt, note = fetch_source(url)
+            description = script_description(idea, brief, excerpt, note)
+            streamer.send_update("Brief ready. Writing the script…", 15)
+            _run_cancellable_workflow(
+                session_id,
+                lambda: process_script_creation(
+                    session_id, idea.get("title") or "", "beginners", "casual", "10 minutes",
+                    "video", "educational", False, {"script": True},
+                    "", "", "", "",
+                    description=description,
+                    script_format="pro",
+                    pro_writer="classic",
+                ),
+            )
+        except Exception as exc:
+            logger.exception("from-idea failed")
+            streamer.result = {"success": False, "error": str(exc)[:500]}
+            if session_id in progress_streams:
+                progress_streams[session_id].send_update(f"❌ {exc}", 100)
+
+    thread = threading.Thread(target=run, name=f"from-idea-{session_id[:8]}", daemon=True)
+    running_tasks[session_id] = thread
+    thread.start()
+    return session_id
+
+
+@app.route("/api/script/from-idea", methods=["POST"])
+def api_script_from_idea():
+    """Brief, then a full script, from one pre-built idea. Skips idea generation.
+
+    Body: {"idea": {...}, "brief_only": false}. The idea needs a title and an
+    angle or a summary. A placeholder hook is allowed. Returns a session id.
+    Poll ``/result/<session_id>`` for ``script_id`` (or the brief, when
+    ``brief_only`` is true). When ``APP_AUTH_TOKEN`` is set, send it as
+    ``X-App-Token``.
+    """
+    data = request.get_json(silent=True) or {}
+    from linedrive_azure.idea_take import validate_idea
+    try:
+        idea = validate_idea(data.get("idea"))
+    except ValueError as exc:
+        return jsonify({"success": False, "error": str(exc)}), 400
+    brief_only = str(data.get("brief_only") or "").strip().lower() in ("1", "true", "yes", "on") or data.get("brief_only") is True
+    session_id = _start_from_idea(idea, brief_only=brief_only)
+    return jsonify({
+        "success": True,
+        "session_id": session_id,
+        "job": session_id,
+        "brief_only": brief_only,
+        "title": idea.get("title") or "",
+        "message": "Brief started" if brief_only else "Brief and script started",
     })
 
 
@@ -9595,6 +9904,7 @@ def progress_stream(session_id):
                                 "message": update_data.get("message", "✅ Script creation complete!"),
                                 "script": streamer.result.get("enhanced_script", ""),
                                 "script_title": streamer.result.get("script_title", "Untitled Script"),
+                                "brief_only": bool(streamer.result.get("brief_only")),
                                 "script_id": streamer.result.get("script_id"),
                                 "script_version": streamer.result.get("script_version"),
                                 "demo_packages": streamer.result.get("demo_packages"),

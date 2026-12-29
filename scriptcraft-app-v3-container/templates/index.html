@@ -1509,8 +1509,8 @@
                     <select id="ideaGenRecent" onchange="loadIdeaBatch(this.value)" style="flex:1; padding:7px; background:#1e293b; color:#e2e8f0; border:1px solid #334155; border-radius:6px; font-size:0.85em;"></select>
                     <button onclick="clearIdeaHistory()" title="Delete all saved idea sets" style="padding:6px 10px; background:#374151; color:#cbd5e1; border:none; border-radius:6px; font-size:0.8em; cursor:pointer; white-space:nowrap;">Clear</button>
                 </div>
-                <div style="display:flex; gap:10px; align-items:flex-start;">
-                    <textarea id="ideaGenRequest" rows="2" placeholder="Optional — leave blank to use the current top 10 AI videos on YouTube, or steer it (e.g. 'Elon Musk's AI posts on X this week')" style="flex:1; padding:10px; background:#1e293b; color:#e2e8f0; border:1px solid #334155; border-radius:6px; font-size:0.95em; resize:vertical; box-sizing:border-box;"></textarea>
+                <div style="display:flex; gap:10px; align-items:flex-start; flex-wrap:wrap;">
+                    <textarea id="ideaGenRequest" rows="2" placeholder="Optional — leave blank to use today's hot topics when a fresh list is here, otherwise the current top AI videos on YouTube" style="flex:1 1 220px; min-width:0; width:100%; padding:10px; background:#1e293b; color:#e2e8f0; border:1px solid #334155; border-radius:6px; font-size:0.95em; resize:vertical; box-sizing:border-box;"></textarea>
                     <button type="button" id="ideaGenMic" onclick="voiceInto('ideaGenRequest', this)" title="Say your idea instead of typing it. Press again to stop." style="white-space:nowrap; padding:10px 12px; background:#1e293b; color:#e2e8f0; border:1px solid #334155; border-radius:6px; font-weight:600; cursor:pointer;">🎙️ Speak</button>
                     <button id="ideaGenBtn" onclick="generateIdeas()" style="white-space:nowrap; padding:10px 16px; background:#6366f1; color:#fff; border:none; border-radius:6px; font-weight:600; cursor:pointer;">Generate 10 Ideas</button>
                 </div>
@@ -1556,6 +1556,16 @@
                         <button type="button" id="ideaGenFileClear" onclick="clearIdeaFile()" title="Remove attachment" style="display:none; padding:5px 10px; background:#374151; color:#cbd5e1; border:none; border-radius:6px; font-size:0.8em; cursor:pointer;">✕ Remove</button>
                     </div>
                 </div>
+                <div id="ideaTakeBox" style="margin-top:12px; padding:10px; background:#111827; border:1px solid #334155; border-radius:8px;">
+                    <label for="ideaTakeJson" style="display:block; color:#cbd5e1; font-size:0.85em; font-weight:600; margin-bottom:6px;">One idea, already written</label>
+                    <textarea id="ideaTakeJson" rows="4" placeholder='Paste one idea JSON: {"title": "...", "angle": "..."}' style="width:100%; box-sizing:border-box; padding:8px; background:#0f172a; color:#e2e8f0; border:1px solid #475569; border-radius:6px; font-size:0.85em; resize:vertical;"></textarea>
+                    <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-top:8px;">
+                        <input type="file" id="ideaTakeFile" accept="application/json,.json" style="flex:1; min-width:140px; color:#cbd5e1; font-size:0.85em;">
+                        <button type="button" id="ideaTakeBtn" onclick="briefAndScriptFromIdea()" style="padding:8px 12px; background:#16a34a; color:#fff; border:none; border-radius:6px; font-weight:700; cursor:pointer; min-height:36px;">Brief + script</button>
+                    </div>
+                    <div id="ideaTakeStatus" style="margin-top:6px; color:#94a3b8; font-size:0.82em; line-height:1.35;"></div>
+                </div>
+                <div id="ideaGenHotNote" style="display:none; margin-top:10px; padding:8px 10px; background:#172554; border:1px solid #1d4ed8; border-radius:8px; color:#dbeafe; font-size:0.85em; line-height:1.35;"></div>
                 <div id="ideaGenStatus" style="margin-top:10px; color:#94a3b8; font-size:0.88em; min-height:18px;"></div>
                 <div id="ideaGenBar" style="display:none; margin-top:8px; max-width:560px;"></div>
                 <div id="ideaGenList" style="margin-top:8px; display:flex; flex-direction:column; gap:8px;"></div>
@@ -1616,6 +1626,19 @@
             #ideaGenList .idea-score.low { color:#fca5a5; }
             #ideaGenList .idea-was { color:#94a3b8; font-size:0.78em; margin-top:2px; font-style:italic; }
             #ideaGenList .idea-issue { color:#fbbf24; font-size:0.78em; margin-top:2px; }
+            #ideaGenList .idea-hot { display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin-top:6px; font-size:0.8em; line-height:1.3; }
+            #ideaGenList .hot-rank { color:#e2e8f0; font-weight:800; }
+            #ideaGenList .hot-tag { border-radius:999px; padding:1px 8px; font-weight:700; font-size:0.78em; text-transform:lowercase; }
+            #ideaGenList .hot-tag.open { background:#14532d; color:#86efac; }
+            #ideaGenList .hot-tag.rising { background:#78350f; color:#fcd34d; }
+            #ideaGenList .hot-tag.crowded { background:#3f3f46; color:#d4d4d8; }
+            #ideaGenList .idea-hot a { color:#93c5fd; word-break:break-word; }
+            #ideaGenList .hot-write { margin-left:auto; padding:6px 10px; background:#16a34a; color:#fff; border:none; border-radius:6px; font-weight:700; font-size:0.85em; cursor:pointer; min-height:36px; }
+            @media (max-width: 640px) {
+                #ideaGenBody { padding:12px 10px 16px !important; }
+                #ideaGenList .idea-card { flex-wrap:wrap; }
+                #ideaGenList .hot-write { margin-left:0; width:100%; }
+            }
             /* Show his posts: one card a post, wraps on a phone, no sideways scroll. */
             #ideaWeekPosts .ewp-head { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:8px; }
             #ideaWeekPosts .ewp-head strong { color:#e2e8f0; }
@@ -1697,6 +1720,8 @@
                     _fmtSel.value = b.idea_format;
                 }
                 document.getElementById('ideaGenRequest').value = b.request || '';
+                _ideaGenState.hotUsed = !!(b.hot_topics && b.hot_topics.date);
+                _showHotNote(b.hot_topics || null);
                 renderIdeas();
                 document.getElementById('ideaGenUseRow').style.display = 'none'; _resetRefine();
                 const when = (b.created_at || '').replace('T', ' ').slice(0, 16);
@@ -2887,6 +2912,7 @@
                 body.style.display = open ? 'block' : 'none';
                 if (chev) chev.textContent = open ? '▾' : '▸';
                 if (open) {
+                    refreshHotTopicsNote();
                     if (!_ideaGenState.historyLoaded) {
                         _ideaGenState.historyLoaded = true;
                         // Populate the "Recent" dropdown for on-demand retrieval,
@@ -3609,6 +3635,123 @@
                 return { lane: 'elon_weekly', week_from: a, week_to: b };
             }
 
+            function _showHotNote(hot) {
+                const el = document.getElementById('ideaGenHotNote');
+                if (!el) return;
+                if (!hot || !hot.date) { el.style.display = 'none'; el.textContent = ''; return; }
+                el.style.display = 'block';
+                el.textContent = hot.ready
+                    ? 'Hot topics from ' + hot.date + ' are ready. Leave the box blank and they seed this batch.'
+                    : "Today's hot topics (" + hot.date + ") were used.";
+            }
+            async function refreshHotTopicsNote() {
+                if (_ideaGenState.hotUsed) return;
+                try {
+                    const r = await fetch('/api/hot-topics/status');
+                    const data = await r.json();
+                    if (data && data.fresh && data.date) _showHotNote({ date: data.date, ready: true });
+                    else _showHotNote(null);
+                } catch (e) { /* a missing list just keeps the old seed */ }
+            }
+            function followScriptJob(sessionId, topic, statusEl) {
+                const progressDiv = document.getElementById('progress');
+                const progressText = document.getElementById('progressText');
+                const resultDiv = document.getElementById('result');
+                if (progressDiv) progressDiv.style.display = 'block';
+                if (resultDiv) resultDiv.style.display = 'none';
+                if (typeof clearProgressLog === 'function') clearProgressLog();
+                if (typeof startProgressTimer === 'function') startProgressTimer('');
+                if (progressText) progressText.textContent = 'Writing the script…';
+                window.currentProcessingSessionId = sessionId;
+                const eventSource = window._progressSource(sessionId, topic || 'Script');
+                eventSource.onmessage = function (event) {
+                    const message = JSON.parse(event.data);
+                    if (message.status === 'progress') {
+                        const msgText = message.message || 'Writing the script…';
+                        if (progressText) progressText.textContent = msgText;
+                        if (message.progress !== undefined && typeof updateFooterProgress === 'function') updateFooterProgress(message.progress, msgText);
+                        if (typeof addProgressMessage === 'function') addProgressMessage(msgText, 'info');
+                    } else if (message.status === 'choose') {
+                        if (progressText) progressText.textContent = message.message || 'Pick a hook and a title';
+                        if (typeof openCreatePicker === 'function') openCreatePicker(sessionId, message.choose || {});
+                    } else if (message.status === 'complete') {
+                        if (typeof stopProgressTimer === 'function') stopProgressTimer();
+                        window.currentProcessingSessionId = null;
+                        const script = message.script || '';
+                        window.currentScript = script;
+                        window.currentScriptTitle = message.script_title || topic || '';
+                        if (script && typeof _adoptCreatedScript === 'function') _adoptCreatedScript(script, message.broll_table || '');
+                        const ready = message.brief_only ? 'Brief ready' : 'Script ready';
+                        if (statusEl) statusEl.textContent = '✅ ' + ready + (message.script_title ? ': ' + message.script_title : '') + '.';
+                        if (progressText) progressText.textContent = '✅ ' + (message.message || ready);
+                    } else if (message.status === 'error') {
+                        if (typeof stopProgressTimer === 'function') stopProgressTimer();
+                        window.currentProcessingSessionId = null;
+                        if (statusEl) statusEl.textContent = '❌ ' + (message.error || 'Script creation failed');
+                    }
+                };
+                eventSource.onerror = function () {
+                    if (statusEl && !String(statusEl.textContent || '').startsWith('✅')) {
+                        statusEl.textContent = '❌ Lost the connection to the script run.';
+                    }
+                };
+            }
+            async function briefAndScriptFromIdea() {
+                const statusEl = document.getElementById('ideaTakeStatus');
+                const btn = document.getElementById('ideaTakeBtn');
+                const fileEl = document.getElementById('ideaTakeFile');
+                let raw = ((document.getElementById('ideaTakeJson') || {}).value || '').trim();
+                const file = fileEl && fileEl.files && fileEl.files[0];
+                if (btn) btn.disabled = true;
+                try {
+                    if (file) raw = await file.text();
+                    if (!raw) { if (statusEl) statusEl.textContent = 'Paste an idea JSON, or choose a file.'; return; }
+                    let idea;
+                    try { idea = JSON.parse(raw); } catch (e) { if (statusEl) statusEl.textContent = '❌ That is not JSON.'; return; }
+                    if (idea && idea.idea && typeof idea.idea === 'object') idea = idea.idea;
+                    if (statusEl) statusEl.textContent = 'Starting the brief and the script…';
+                    const r = await fetch('/api/script/from-idea', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ idea: idea })
+                    });
+                    const data = await r.json();
+                    if (!data.success || !data.session_id) {
+                        if (statusEl) statusEl.textContent = '❌ ' + (data.error || 'Could not start');
+                        return;
+                    }
+                    if (statusEl) statusEl.textContent = 'Brief and script started. Progress is in the run bar.';
+                    followScriptJob(data.session_id, data.title || (idea && idea.title) || 'Idea', statusEl);
+                } catch (e) {
+                    if (statusEl) statusEl.textContent = '❌ ' + e;
+                } finally {
+                    if (btn) btn.disabled = false;
+                }
+            }
+            async function writeScriptFromHotTopic(rank, headline, btn) {
+                const statusEl = document.getElementById('ideaGenStatus');
+                if (btn) btn.disabled = true;
+                if (statusEl) statusEl.textContent = 'Starting a script from this hot topic…';
+                try {
+                    const r = await fetch('/api/script/from-hot-topic', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ rank: rank, headline: headline || '' })
+                    });
+                    const data = await r.json();
+                    if (!data.success || !data.session_id) {
+                        if (statusEl) statusEl.textContent = '❌ ' + (data.error || 'Could not start the script');
+                        return;
+                    }
+                    if (statusEl) statusEl.textContent = 'Writing “' + (data.topic || headline || 'this topic') + '”. Progress is in the run bar.';
+                    followScriptJob(data.session_id, data.topic || headline || 'Hot topic', statusEl);
+                } catch (e) {
+                    if (statusEl) statusEl.textContent = '❌ ' + e;
+                } finally {
+                    if (btn) btn.disabled = false;
+                }
+            }
+
             async function generateIdeas() {
                 const inp = document.getElementById('ideaGenRequest');
                 const req = (inp.value || '').trim();
@@ -3705,7 +3848,10 @@
                     }
                     const _warn = (data.warnings && data.warnings.length)
                         ? '  ⚠️ ' + data.warnings.join('; ') : '';
-                    statusEl.textContent = `✨ ${_ideaGenState.ideas.length} ideas${_note} — click one to select it.${_scoringNote(data.scoring)}${_feedbackNote(data.feedback)}${_warn}`;
+                    _ideaGenState.hotUsed = !!(data.hot_topics && data.hot_topics.used && data.hot_topics.date);
+                    _showHotNote(_ideaGenState.hotUsed ? data.hot_topics : null);
+                    const _hot = _ideaGenState.hotUsed ? ` Hot topics from ${data.hot_topics.date} were used.` : '';
+                    statusEl.textContent = `✨ ${_ideaGenState.ideas.length} ideas${_note} — click one to select it.${_hot}${_scoringNote(data.scoring)}${_feedbackNote(data.feedback)}${_warn}`;
                     // The batch was saved server-side; refresh the Recent list
                     // and point it at the new set.
                     await loadIdeaHistory(false);
@@ -3846,6 +3992,43 @@
                 }
             }
 
+            function _ideaHotRow(idea, body) {
+                if (!idea || (idea.hot_rank == null && !idea.yt_coverage && !idea.hot_source_url)) return;
+                const row = document.createElement('div');
+                row.className = 'idea-hot';
+                row.onclick = (e) => e.stopPropagation();
+                if (idea.hot_rank != null) {
+                    const rank = document.createElement('span');
+                    rank.className = 'hot-rank';
+                    rank.textContent = '#' + idea.hot_rank;
+                    row.appendChild(rank);
+                }
+                if (idea.yt_coverage) {
+                    const tag = document.createElement('span');
+                    tag.className = 'hot-tag ' + String(idea.yt_coverage).toLowerCase();
+                    tag.textContent = idea.yt_coverage;
+                    row.appendChild(tag);
+                }
+                if (idea.hot_source_url) {
+                    const a = document.createElement('a');
+                    a.href = idea.hot_source_url;
+                    a.target = '_blank';
+                    a.rel = 'noopener noreferrer';
+                    a.textContent = 'Source';
+                    row.appendChild(a);
+                }
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'hot-write';
+                btn.textContent = 'Write script';
+                btn.onclick = (e) => {
+                    e.stopPropagation();
+                    writeScriptFromHotTopic(idea.hot_rank, idea.hot_headline || idea.title || '', btn);
+                };
+                row.appendChild(btn);
+                body.appendChild(row);
+            }
+
             function renderIdeas() {
                 const listEl = document.getElementById('ideaGenList');
                 listEl.innerHTML = '';
@@ -3868,6 +4051,7 @@
                         '<div class="idea-body"><div class="idea-title"></div><div class="idea-angle"></div></div>';
                     card.querySelector('.idea-title').textContent = idea.title || '(untitled)';
                     card.querySelector('.idea-angle').textContent = idea.angle || '';
+                    _ideaHotRow(idea, card.querySelector('.idea-body'));
                     // A take the latest YouTube videos on the topic do not take (user 2026-12-02).
                     if (idea.distinctive) {
                         card.classList.add('distinctive');
@@ -3951,7 +4135,7 @@
                     (_ideaGenState.refineUndo[i] = _ideaGenState.refineUndo[i] || []).push(idea);
                     // The new idea keeps where it came from; its old brief is gone.
                     const keep = {};
-                    ['source', 'request', 'batchId'].forEach(k => { if (idea[k]) keep[k] = idea[k]; });
+                    ['source', 'request', 'batchId', 'hot_rank', 'yt_coverage', 'hot_source_url', 'hot_headline'].forEach(k => { if (idea[k]) keep[k] = idea[k]; });
                     _ideaGenState.ideas[i] = Object.assign(keep, data.idea);
                     renderIdeas();
                     selectIdea(i);
