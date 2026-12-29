@@ -5592,9 +5592,16 @@ def _idea_package_text(i: dict) -> str:
                        ("ROZ'S TAKE (what the top videos do not say)", i.get("roz_take") or i.get("gap")),
                        ("THE EDGE", i.get("edge")), ("WHO IT IS FOR", i.get("who_for")),
                        ("WHO GAINS AND WHO LOSES (lead with this)", i.get("stakes")),
-                       ("WHY THIS SHOULD BEAT OUR MEDIAN", i.get("why_beat_median"))):
+                       ("WHY THIS SHOULD BEAT OUR MEDIAN", i.get("why_beat_median")),
+                       ("WHO WINS", i.get("who_wins")),
+                       ("WHO LOSES", i.get("who_loses")),
+                       ("VERDICT", i.get("verdict")),
+                       ("SOURCE URL", i.get("source_url")),
+                       ("SOURCE DATE", i.get("source_date"))):
         if val:
             lines.append(f"{label}: {val}")
+    if i.get("hook") is not None:
+        lines.append("HOOK (placeholder; the real hook is written later): " + " ".join(str(i.get("hook") or "").split())[:800])
     srcs = i.get("sources") or []
     if srcs:
         lines.append("SOURCES (attribute every number to one of these, on screen):")
@@ -9691,6 +9698,122 @@ def api_script_from_hot_topic():
     })
 
 
+def _creative_brief_for_idea(idea: dict) -> str:
+    """The existing creative-brief writer, for one take. Does not generate ideas.
+
+    A handed take is already chosen, so the unverified gate on generated ideas
+    does not apply. A placeholder hook is left on the idea for the brief to see.
+    """
+    handed = {k: v for k, v in idea.items() if k not in ("verified", "verify_note")}
+    body = {
+        "title": handed.get("title") or "",
+        "angle": handed.get("angle") or handed.get("summary") or "",
+        "idea": handed,
+        "request": handed.get("summary") or "",
+        "idea_format": str(handed.get("format") or "auto"),
+    }
+    with app.test_request_context("/api/ideas/describe", method="POST", json=body):
+        out = api_ideas_describe()
+    if isinstance(out, tuple):
+        resp, status = out
+    else:
+        resp, status = out, 200
+    payload = resp.get_json(silent=True) or {}
+    if status != 200 or not payload.get("success"):
+        raise RuntimeError(payload.get("error") or "The creative brief failed.")
+    return payload.get("description") or ""
+
+
+def _start_from_idea(idea: dict, brief_only: bool = False) -> str:
+    """Start the brief, then the same script job. Returns the session id at once.
+
+    Idea generation is not called. ``brief_only`` stops after the creative brief.
+    """
+    session_id = str(uuid.uuid4())
+    progress_streams[session_id] = ProgressStreamer(session_id)
+    progress_streams[session_id].label = str(idea.get("title") or "")[:160]
+    try:
+        progress_streams[session_id].start_clock("script", "from-idea" + ("|brief" if brief_only else ""))
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("no run clock for a take: %s", exc)
+
+    def run():
+        streamer = progress_streams[session_id]
+        try:
+            streamer.send_update("Writing the creative brief from this idea…", 8)
+            brief = _creative_brief_for_idea(idea)
+            if brief_only:
+                streamer.result = {
+                    "success": True,
+                    "brief_only": True,
+                    "description": brief,
+                    "script_title": idea.get("title") or "",
+                    "script": "",
+                    "script_id": None,
+                    "script_version": None,
+                }
+                streamer.send_update("✅ Brief ready.", 100)
+                return
+            from linedrive_azure.hot_topics import fetch_source
+            from linedrive_azure.idea_take import anchor_url, script_description
+            url = anchor_url(idea)
+            excerpt, note = "", "no source URL on this idea"
+            if url:
+                streamer.send_update("Fetching the anchor source…", 12)
+                excerpt, note = fetch_source(url)
+            description = script_description(idea, brief, excerpt, note)
+            streamer.send_update("Brief ready. Writing the script…", 15)
+            _run_cancellable_workflow(
+                session_id,
+                lambda: process_script_creation(
+                    session_id, idea.get("title") or "", "beginners", "casual", "10 minutes",
+                    "video", "educational", False, {"script": True},
+                    "", "", "", "",
+                    description=description,
+                    script_format="pro",
+                    pro_writer="classic",
+                ),
+            )
+        except Exception as exc:
+            logger.exception("from-idea failed")
+            streamer.result = {"success": False, "error": str(exc)[:500]}
+            if session_id in progress_streams:
+                progress_streams[session_id].send_update(f"❌ {exc}", 100)
+
+    thread = threading.Thread(target=run, name=f"from-idea-{session_id[:8]}", daemon=True)
+    running_tasks[session_id] = thread
+    thread.start()
+    return session_id
+
+
+@app.route("/api/script/from-idea", methods=["POST"])
+def api_script_from_idea():
+    """Brief, then a full script, from one pre-built idea. Skips idea generation.
+
+    Body: {"idea": {...}, "brief_only": false}. The idea needs a title and an
+    angle or a summary. A placeholder hook is allowed. Returns a session id.
+    Poll ``/result/<session_id>`` for ``script_id`` (or the brief, when
+    ``brief_only`` is true). When ``APP_AUTH_TOKEN`` is set, send it as
+    ``X-App-Token``.
+    """
+    data = request.get_json(silent=True) or {}
+    from linedrive_azure.idea_take import validate_idea
+    try:
+        idea = validate_idea(data.get("idea"))
+    except ValueError as exc:
+        return jsonify({"success": False, "error": str(exc)}), 400
+    brief_only = str(data.get("brief_only") or "").strip().lower() in ("1", "true", "yes", "on") or data.get("brief_only") is True
+    session_id = _start_from_idea(idea, brief_only=brief_only)
+    return jsonify({
+        "success": True,
+        "session_id": session_id,
+        "job": session_id,
+        "brief_only": brief_only,
+        "title": idea.get("title") or "",
+        "message": "Brief started" if brief_only else "Brief and script started",
+    })
+
+
 @app.route("/progress/<session_id>")
 def progress_stream(session_id):
     """Server-Sent Events endpoint for progress updates"""
@@ -9781,6 +9904,7 @@ def progress_stream(session_id):
                                 "message": update_data.get("message", "✅ Script creation complete!"),
                                 "script": streamer.result.get("enhanced_script", ""),
                                 "script_title": streamer.result.get("script_title", "Untitled Script"),
+                                "brief_only": bool(streamer.result.get("brief_only")),
                                 "script_id": streamer.result.get("script_id"),
                                 "script_version": streamer.result.get("script_version"),
                                 "demo_packages": streamer.result.get("demo_packages"),

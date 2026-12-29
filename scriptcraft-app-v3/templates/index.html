@@ -1556,6 +1556,15 @@
                         <button type="button" id="ideaGenFileClear" onclick="clearIdeaFile()" title="Remove attachment" style="display:none; padding:5px 10px; background:#374151; color:#cbd5e1; border:none; border-radius:6px; font-size:0.8em; cursor:pointer;">✕ Remove</button>
                     </div>
                 </div>
+                <div id="ideaTakeBox" style="margin-top:12px; padding:10px; background:#111827; border:1px solid #334155; border-radius:8px;">
+                    <label for="ideaTakeJson" style="display:block; color:#cbd5e1; font-size:0.85em; font-weight:600; margin-bottom:6px;">One idea, already written</label>
+                    <textarea id="ideaTakeJson" rows="4" placeholder='Paste one idea JSON: {"title": "...", "angle": "..."}' style="width:100%; box-sizing:border-box; padding:8px; background:#0f172a; color:#e2e8f0; border:1px solid #475569; border-radius:6px; font-size:0.85em; resize:vertical;"></textarea>
+                    <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-top:8px;">
+                        <input type="file" id="ideaTakeFile" accept="application/json,.json" style="flex:1; min-width:140px; color:#cbd5e1; font-size:0.85em;">
+                        <button type="button" id="ideaTakeBtn" onclick="briefAndScriptFromIdea()" style="padding:8px 12px; background:#16a34a; color:#fff; border:none; border-radius:6px; font-weight:700; cursor:pointer; min-height:36px;">Brief + script</button>
+                    </div>
+                    <div id="ideaTakeStatus" style="margin-top:6px; color:#94a3b8; font-size:0.82em; line-height:1.35;"></div>
+                </div>
                 <div id="ideaGenHotNote" style="display:none; margin-top:10px; padding:8px 10px; background:#172554; border:1px solid #1d4ed8; border-radius:8px; color:#dbeafe; font-size:0.85em; line-height:1.35;"></div>
                 <div id="ideaGenStatus" style="margin-top:10px; color:#94a3b8; font-size:0.88em; min-height:18px;"></div>
                 <div id="ideaGenBar" style="display:none; margin-top:8px; max-width:560px;"></div>
@@ -3644,6 +3653,81 @@
                     else _showHotNote(null);
                 } catch (e) { /* a missing list just keeps the old seed */ }
             }
+            function followScriptJob(sessionId, topic, statusEl) {
+                const progressDiv = document.getElementById('progress');
+                const progressText = document.getElementById('progressText');
+                const resultDiv = document.getElementById('result');
+                if (progressDiv) progressDiv.style.display = 'block';
+                if (resultDiv) resultDiv.style.display = 'none';
+                if (typeof clearProgressLog === 'function') clearProgressLog();
+                if (typeof startProgressTimer === 'function') startProgressTimer('');
+                if (progressText) progressText.textContent = 'Writing the script…';
+                window.currentProcessingSessionId = sessionId;
+                const eventSource = window._progressSource(sessionId, topic || 'Script');
+                eventSource.onmessage = function (event) {
+                    const message = JSON.parse(event.data);
+                    if (message.status === 'progress') {
+                        const msgText = message.message || 'Writing the script…';
+                        if (progressText) progressText.textContent = msgText;
+                        if (message.progress !== undefined && typeof updateFooterProgress === 'function') updateFooterProgress(message.progress, msgText);
+                        if (typeof addProgressMessage === 'function') addProgressMessage(msgText, 'info');
+                    } else if (message.status === 'choose') {
+                        if (progressText) progressText.textContent = message.message || 'Pick a hook and a title';
+                        if (typeof openCreatePicker === 'function') openCreatePicker(sessionId, message.choose || {});
+                    } else if (message.status === 'complete') {
+                        if (typeof stopProgressTimer === 'function') stopProgressTimer();
+                        window.currentProcessingSessionId = null;
+                        const script = message.script || '';
+                        window.currentScript = script;
+                        window.currentScriptTitle = message.script_title || topic || '';
+                        if (script && typeof _adoptCreatedScript === 'function') _adoptCreatedScript(script, message.broll_table || '');
+                        const ready = message.brief_only ? 'Brief ready' : 'Script ready';
+                        if (statusEl) statusEl.textContent = '✅ ' + ready + (message.script_title ? ': ' + message.script_title : '') + '.';
+                        if (progressText) progressText.textContent = '✅ ' + (message.message || ready);
+                    } else if (message.status === 'error') {
+                        if (typeof stopProgressTimer === 'function') stopProgressTimer();
+                        window.currentProcessingSessionId = null;
+                        if (statusEl) statusEl.textContent = '❌ ' + (message.error || 'Script creation failed');
+                    }
+                };
+                eventSource.onerror = function () {
+                    if (statusEl && !String(statusEl.textContent || '').startsWith('✅')) {
+                        statusEl.textContent = '❌ Lost the connection to the script run.';
+                    }
+                };
+            }
+            async function briefAndScriptFromIdea() {
+                const statusEl = document.getElementById('ideaTakeStatus');
+                const btn = document.getElementById('ideaTakeBtn');
+                const fileEl = document.getElementById('ideaTakeFile');
+                let raw = ((document.getElementById('ideaTakeJson') || {}).value || '').trim();
+                const file = fileEl && fileEl.files && fileEl.files[0];
+                if (btn) btn.disabled = true;
+                try {
+                    if (file) raw = await file.text();
+                    if (!raw) { if (statusEl) statusEl.textContent = 'Paste an idea JSON, or choose a file.'; return; }
+                    let idea;
+                    try { idea = JSON.parse(raw); } catch (e) { if (statusEl) statusEl.textContent = '❌ That is not JSON.'; return; }
+                    if (idea && idea.idea && typeof idea.idea === 'object') idea = idea.idea;
+                    if (statusEl) statusEl.textContent = 'Starting the brief and the script…';
+                    const r = await fetch('/api/script/from-idea', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ idea: idea })
+                    });
+                    const data = await r.json();
+                    if (!data.success || !data.session_id) {
+                        if (statusEl) statusEl.textContent = '❌ ' + (data.error || 'Could not start');
+                        return;
+                    }
+                    if (statusEl) statusEl.textContent = 'Brief and script started. Progress is in the run bar.';
+                    followScriptJob(data.session_id, data.title || (idea && idea.title) || 'Idea', statusEl);
+                } catch (e) {
+                    if (statusEl) statusEl.textContent = '❌ ' + e;
+                } finally {
+                    if (btn) btn.disabled = false;
+                }
+            }
             async function writeScriptFromHotTopic(rank, headline, btn) {
                 const statusEl = document.getElementById('ideaGenStatus');
                 if (btn) btn.disabled = true;
@@ -3659,48 +3743,8 @@
                         if (statusEl) statusEl.textContent = '❌ ' + (data.error || 'Could not start the script');
                         return;
                     }
-                    const progressDiv = document.getElementById('progress');
-                    const progressText = document.getElementById('progressText');
-                    const resultDiv = document.getElementById('result');
-                    if (progressDiv) progressDiv.style.display = 'block';
-                    if (resultDiv) resultDiv.style.display = 'none';
-                    if (typeof clearProgressLog === 'function') clearProgressLog();
-                    if (typeof startProgressTimer === 'function') startProgressTimer('');
-                    if (progressText) progressText.textContent = 'Writing the script…';
                     if (statusEl) statusEl.textContent = 'Writing “' + (data.topic || headline || 'this topic') + '”. Progress is in the run bar.';
-                    const sessionId = data.session_id;
-                    window.currentProcessingSessionId = sessionId;
-                    const eventSource = window._progressSource(sessionId, data.topic || headline || 'Hot topic');
-                    eventSource.onmessage = function (event) {
-                        const message = JSON.parse(event.data);
-                        if (message.status === 'progress') {
-                            const msgText = message.message || 'Writing the script…';
-                            if (progressText) progressText.textContent = msgText;
-                            if (message.progress !== undefined && typeof updateFooterProgress === 'function') updateFooterProgress(message.progress, msgText);
-                            if (typeof addProgressMessage === 'function') addProgressMessage(msgText, 'info');
-                        } else if (message.status === 'choose') {
-                            if (progressText) progressText.textContent = message.message || 'Pick a hook and a title';
-                            if (typeof openCreatePicker === 'function') openCreatePicker(sessionId, message.choose || {});
-                        } else if (message.status === 'complete') {
-                            if (typeof stopProgressTimer === 'function') stopProgressTimer();
-                            window.currentProcessingSessionId = null;
-                            const script = message.script || '';
-                            window.currentScript = script;
-                            window.currentScriptTitle = message.script_title || data.topic || '';
-                            if (typeof _adoptCreatedScript === 'function') _adoptCreatedScript(script, message.broll_table || '');
-                            if (statusEl) statusEl.textContent = '✅ Script ready' + (message.script_title ? ': ' + message.script_title : '') + '.';
-                            if (progressText) progressText.textContent = '✅ Script creation complete!';
-                        } else if (message.status === 'error') {
-                            if (typeof stopProgressTimer === 'function') stopProgressTimer();
-                            window.currentProcessingSessionId = null;
-                            if (statusEl) statusEl.textContent = '❌ ' + (message.error || 'Script creation failed');
-                        }
-                    };
-                    eventSource.onerror = function () {
-                        if (statusEl && !String(statusEl.textContent || '').startsWith('✅')) {
-                            statusEl.textContent = '❌ Lost the connection to the script run.';
-                        }
-                    };
+                    followScriptJob(data.session_id, data.topic || headline || 'Hot topic', statusEl);
                 } catch (e) {
                     if (statusEl) statusEl.textContent = '❌ ' + e;
                 } finally {

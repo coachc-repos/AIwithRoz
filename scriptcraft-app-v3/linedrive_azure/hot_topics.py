@@ -130,10 +130,15 @@ def order_topics(topics: list) -> list:
 
 
 def parse_payload(raw, blob_last_modified=None) -> Optional[dict]:
-    """Parse either JSON shape. None when the bytes are not a topic list.
+    """Parse a hot-topics file. None when the bytes are not a topic list.
 
-    The returned topics are already in seed order. ``date`` may be None when
-    nothing on the payload or the blob time could be read as a date.
+    The file the research job writes is ``{"date": "YYYY-MM-DD", "topics": [...]}``.
+    That top-level ``date`` (America/Chicago) is the freshness date, even when an
+    item's ``broke_at`` is a different day. Older shapes still parse: a
+    ``generated_at`` field, an ``items`` list, a top-level list, then the newest
+    ``broke_at``, then the blob's last-modified time.
+
+    The returned topics are already in seed order.
     """
     if isinstance(raw, (bytes, bytearray)):
         try:
@@ -517,12 +522,11 @@ def _intro_line() -> str:
     )
 
 
-def script_brief(topic: dict, source_text: str = "", source_note: str = "") -> str:
-    """The creative brief for one hot topic.
+def channel_script_rules() -> str:
+    """The channel's current script rules, shared by a hot topic and a pre-built idea.
 
-    The anchor source is first. The episode fields follow. The rules are the
-    channel's existing rule text (story, the opening, credibility, payoff
-    promises, money, literal visuals, intro and disclosure).
+    The sentences come from the modules that already own them (story, the opening,
+    the hosts' passage, payoff promises, money, literal visuals, intro and disclosure).
     """
     from linedrive_azure.agents.channel_performance import (
         CREDIBILITY_IN_BODY_RULE,
@@ -535,6 +539,32 @@ def script_brief(topic: dict, source_text: str = "", source_note: str = "") -> s
         one_story_rule,
         script_rules,
     )
+    parts = [
+        "RULES (the channel's current script rules; they win over a conflicting example):",
+        channel_promise_rule(),
+        one_story_rule(),
+        idea_point_rules(),
+        "STORY FIRST: research who gains and who loses before the hook is chosen. The hook opens on that consequence.",
+        avatar_placement_rule(),
+        "OPENING: one Host: block for the hook (FINAL HOOK, then a single Host: block). "
+        "Do not add a second Host block, a bumper, or a welcome before Chapter 1.",
+        PAYOFF_PROMISE_RULE,
+        CREDIBILITY_IN_BODY_RULE,
+        "The app inserts this approved passage itself, after the hook. Do not write it again: " + HOSTS_LINE,
+        money_advice_rule(),
+        _intro_line(),
+        script_rules(),
+        _visual_rules(),
+    ]
+    return "\n".join(part for part in parts if part)
+
+
+def script_brief(topic: dict, source_text: str = "", source_note: str = "") -> str:
+    """The creative brief for one hot topic.
+
+    The anchor source is first. The episode fields follow. The rules are
+    ``channel_script_rules()``.
+    """
     url = topic.get("source_url") or ""
     parts = [
         "ANCHOR SOURCE (cite this first; it was fetched before the rest of this brief; do not contradict it)",
@@ -553,20 +583,6 @@ def script_brief(topic: dict, source_text: str = "", source_note: str = "") -> s
         f"YouTube evidence: {topic.get('yt_evidence') or ''}",
         f"Broke at: {topic.get('broke_at') or ''}",
         "",
-        "RULES (the channel's current script rules; they win over a conflicting example):",
-        channel_promise_rule(),
-        one_story_rule(),
-        idea_point_rules(),
-        "STORY FIRST: research who gains and who loses before the hook is chosen. The hook opens on that consequence.",
-        avatar_placement_rule(),
-        "OPENING: one Host: block for the hook (FINAL HOOK, then a single Host: block). "
-        "Do not add a second Host block, a bumper, or a welcome before Chapter 1.",
-        PAYOFF_PROMISE_RULE,
-        CREDIBILITY_IN_BODY_RULE,
-        "The app inserts this approved passage itself, after the hook. Do not write it again: " + HOSTS_LINE,
-        money_advice_rule(),
-        _intro_line(),
-        script_rules(),
-        _visual_rules(),
+        channel_script_rules(),
     ]
     return "\n".join(part for part in parts if part)

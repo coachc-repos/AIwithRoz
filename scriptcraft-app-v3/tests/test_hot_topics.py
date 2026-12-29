@@ -13,6 +13,7 @@ import json
 import os
 import sys
 import tempfile
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -312,8 +313,139 @@ def test_sync_plan():
     print("ok    the sync uploads latest and today's file, twice, without secrets")
 
 
+def test_date_wins_over_broke_at():
+    """The canonical file is {"date", "topics"}. That date decides freshness."""
+    stale = {
+        "date": "2026-12-01",
+        "topics": [item(1, "open", "A story", broke_at="2026-12-29T18:00:00Z")],
+    }
+    parsed = parse_payload(json.dumps(stale))
+    assert parsed["date"] == "2026-12-01" and parsed["date_from"] == "date"
+    loaded = load(now=NOW, readers=[("file", lambda: (json.dumps(stale).encode(), None))])
+    assert loaded["fresh"] is False
+    fresh = {
+        "date": "2026-12-29",
+        "topics": [item(1, "open", "Today", broke_at="2026-11-02T00:00:00Z")],
+    }
+    loaded = load(now=NOW, readers=[("file", lambda: (json.dumps(fresh).encode(), None))])
+    assert loaded["fresh"] is True and loaded["date"] == "2026-12-29" and loaded["date_from"] == "date"
+    print("ok    the top-level date decides freshness; broke_at is only a fallback")
+
+
+def test_from_idea():
+    from linedrive_azure.idea_take import script_description, validate_idea
+    try:
+        validate_idea({"hook": "PLACEHOLDER"})
+        raise AssertionError("a hook alone is not an idea")
+    except ValueError as exc:
+        assert "title" in str(exc).lower()
+    try:
+        validate_idea({"title": "Only a title", "hook": "PLACEHOLDER"})
+        raise AssertionError("a placeholder hook must not stand in for the angle")
+    except ValueError as exc:
+        assert "angle" in str(exc).lower() or "summary" in str(exc).lower()
+    idea = validate_idea({
+        "title": "The AI Tutor Your School Turned On",
+        "summary": "A parent sees last night's homework in the school app.",
+        "hook": "PLACEHOLDER",
+        "who_wins": "the parent",
+        "who_loses": "the teacher",
+        "verdict": "The tutor is a window.",
+        "source_url": "https://example.com/schools",
+        "source_date": "2026-12-29",
+        "format": "news",
+    })
+    assert idea["hook"] == "PLACEHOLDER"
+    assert idea["angle"].startswith("A parent")
+    text = script_description(idea, "The episode follows that parent.", "The district started a pilot.", "fetched")
+    assert text.find("https://example.com/schools") < text.find("CREATIVE BRIEF")
+    for needle in ("the parent", "the teacher", "The tutor is a window.", "2026-12-29",
+                   "PLACEHOLDER", "written later", "NO MONEY ADVICE", "The district started a pilot."):
+        assert needle in text, needle
+    package = web_gui._idea_package_text(idea)
+    assert "WHO WINS: the parent" in package and "PLACEHOLDER" in package
+
+    calls = {"ideas": 0, "brief": 0, "script": 0}
+
+    def no_ideas(*_a, **_k):
+        calls["ideas"] += 1
+        raise AssertionError("idea generation must not run")
+
+    def fake_brief(taken):
+        calls["brief"] += 1
+        assert taken.get("hook") == "PLACEHOLDER"
+        if calls["brief"] == 1:
+            assert taken.get("who_wins") == "the parent"
+        return "CREATIVE BRIEF TEXT about the parent"
+
+    def fake_workflow(session_id, _factory):
+        calls["script"] += 1
+        web_gui.progress_streams[session_id].result = {
+            "success": True, "script_id": "ld_test", "script_version": "v1",
+            "script_title": "The AI Tutor Your School Turned On", "enhanced_script": "Host:\nHello.\n",
+        }
+        web_gui.progress_streams[session_id].send_update("✅ Script creation complete!", 100)
+
+    web_gui._ideas_generate_run = no_ideas
+    web_gui._creative_brief_for_idea = fake_brief
+    web_gui._run_cancellable_workflow = fake_workflow
+    from linedrive_azure import hot_topics as ht
+    ht.fetch_source = lambda url, **_k: ("The district started a pilot.", "fetched")
+    client = web_gui.app.test_client()
+    missing = client.post("/api/script/from-idea", json={"idea": {"hook": "PLACEHOLDER"}})
+    assert missing.status_code == 400 and "title" in missing.get_json()["error"].lower()
+    no_angle = client.post("/api/script/from-idea", json={"idea": {"title": "Only a title", "hook": ""}})
+    assert no_angle.status_code == 400
+    started = client.post("/api/script/from-idea", json={"idea": {
+        "title": "The AI Tutor Your School Turned On",
+        "summary": "A parent sees last night's homework in the school app.",
+        "hook": "PLACEHOLDER",
+        "who_wins": "the parent",
+        "who_loses": "the teacher",
+        "verdict": "The tutor is a window.",
+        "source_url": "https://example.com/schools",
+        "source_date": "2026-12-29",
+    }})
+    assert started.status_code == 200 and started.get_json()["job"]
+    for _ in range(40):
+        if calls["script"]:
+            break
+        time.sleep(0.05)
+    assert calls == {"ideas": 0, "brief": 1, "script": 1}, calls
+    only = client.post("/api/script/from-idea", json={
+        "brief_only": True,
+        "idea": {"title": "The AI Tutor Your School Turned On", "angle": "A parent opens the app.", "hook": "PLACEHOLDER"},
+    })
+    job = only.get_json()["session_id"]
+    result = None
+    for _ in range(40):
+        result = web_gui.progress_streams[job].result
+        if result:
+            break
+        time.sleep(0.05)
+    assert result and result.get("brief_only") and "CREATIVE BRIEF TEXT" in result["description"]
+    assert calls["script"] == 1 and calls["ideas"] == 0 and calls["brief"] == 2
+    print("ok    a take needs a title and an angle; a placeholder hook does not block; ideas are not generated")
+
+
+def test_script_from_idea_cli():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("script_from_idea", ROOT / "tools" / "script_from_idea.py")
+    cli = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(cli)
+    path = _TMP / "take.json"
+    path.write_text(json.dumps({"idea": {"title": "T", "angle": "A take.", "hook": "PLACEHOLDER"}}), encoding="utf-8")
+    assert cli.load_idea_file(path)["title"] == "T"
+    path.write_text(json.dumps({"title": "Direct", "summary": "A summary."}), encoding="utf-8")
+    assert cli.load_idea_file(path)["summary"] == "A summary."
+    assert "X-App-Token" not in cli.request_headers("")
+    sent = cli.request_headers("not-printed")
+    assert sent["X-App-Token"] == "not-printed"
+    print("ok    the CLI reads an idea file and sends the app token only as a header")
+
+
 def test_copies_match():
-    for rel in ("web_gui.py", "templates/index.html", "linedrive_azure/hot_topics.py"):
+    for rel in ("web_gui.py", "templates/index.html", "linedrive_azure/hot_topics.py", "linedrive_azure/idea_take.py"):
         a = (ROOT / APPS[0] / rel).read_bytes()
         b = (ROOT / APPS[1] / rel).read_bytes()
         assert a == b, rel
@@ -329,5 +461,8 @@ if __name__ == "__main__":
     test_idea_seed_and_fallback()
     test_endpoint_errors_and_match()
     test_sync_plan()
+    test_date_wins_over_broke_at()
+    test_from_idea()
+    test_script_from_idea_cli()
     test_copies_match()
     print("PASS  hot topics")
