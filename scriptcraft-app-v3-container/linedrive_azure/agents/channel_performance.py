@@ -352,12 +352,101 @@ _PRIMER_ASK = re.compile(
     re.I)
 
 
-def wants_primer(*texts) -> bool:
+_FORMAT_LINE = re.compile(r"(?im)^(?:episode format|format|kind)\s*:\s*(.+)$")
+# A verdict piece. These words in the format name win over a primer keyword in the brief.
+_PROVOCATIVE_FMT = re.compile(
+    r"power play|the report says otherwise|report says otherwise|follow the money|"
+    r"\bverdict\b|\bopinion\b|news reaction|\bnews\b|\bteardown\b",
+    re.I,
+)
+# Step-by-step work, where a careful hedge is still allowed.
+_CAREFUL_FMT = re.compile(
+    r"\b(?:tutorial|how-?to|explainer|step-?by-step|primer|fix|walkthrough|breakdown)\b",
+    re.I,
+)
+
+
+def declared_format(*texts, format: str = "") -> str:
+    """The episode format, from an explicit value or an 'Episode format:' line in the brief."""
+    named = " ".join(str(format or "").split())
+    if named and named.lower() not in ("auto", "pro"):
+        return named
+    blob = "\n".join(str(t or "") for t in texts)
+    match = _FORMAT_LINE.search(blob)
+    return " ".join(match.group(1).split()) if match else ""
+
+
+def is_provocative_format(fmt: str) -> bool:
+    """Power Play, The Report Says Otherwise, Follow the Money, and other verdict pieces."""
+    name = str(fmt or "").strip()
+    if not name:
+        return False
+    if _CAREFUL_FMT.search(name) and not _PROVOCATIVE_FMT.search(name):
+        return False
+    return bool(_PROVOCATIVE_FMT.search(name))
+
+
+def is_careful_format(fmt: str) -> bool:
+    """A tutorial, explainer, fix, or step-by-step breakdown. Hedging is allowed here."""
+    name = str(fmt or "").strip()
+    return bool(name) and bool(_CAREFUL_FMT.search(name)) and not _PROVOCATIVE_FMT.search(name)
+
+
+def wants_primer(*texts, format: str = "") -> bool:
     """Is this a request for a primer: a video that teaches the subject to someone who does not know it
     (and may fear it)? True for the marker a brief carries, and for a request in the producer's own words
-    ("teach AI to my mother", "a primer for family who do not understand AI", "AI 101", "for beginners")."""
+    ("teach AI to my mother", "a primer for family who do not understand AI", "AI 101", "for beginners").
+
+    A declared provocative format wins. A Power Play is not a primer because the brief also says
+    "explain this to people"."""
+    if is_provocative_format(declared_format(*texts, format=format)):
+        return False
     text = "\n".join(str(t or "") for t in texts)
     return bool(text.strip()) and (PRIMER_MARK.lower() in text.lower() or bool(_PRIMER_ASK.search(text)))
+
+
+NO_HEDGE_RULE = (
+    "NO HEDGING ON A PROVOCATIVE TAKE. When the episode format is Power Play, The Report Says Otherwise, "
+    "Follow the Money, or any opinion or verdict piece: do not hedge. Cut lines shaped like \"I think X, "
+    "because Y\". State the verdict flatly. When an unconfirmed point has to be mentioned, give the target "
+    "the benefit of the doubt and still land the verdict. Example: \"Give them the benefit of the doubt. "
+    "Say the 136 count never came from a live session. It doesn't matter. They built code that could take it, "
+    "and they hid it.\" Every factual claim still needs a source. Opinions are stated as verdicts. "
+    "Careful hedging stays only for step-by-step breakdowns, tutorials, fixes, and basic explainers."
+)
+
+_HEDGE_PATTERNS = (
+    ("I think", re.compile(r"\bI think\b", re.I)),
+    ("I believe", re.compile(r"\bI believe\b", re.I)),
+    ("in my opinion", re.compile(r"\bin my opinion\b", re.I)),
+    ("arguably", re.compile(r"\barguably\b", re.I)),
+    ("it seems", re.compile(r"\bit seems\b", re.I)),
+    ("might be", re.compile(r"\bmight be\b", re.I)),
+    ("could be argued", re.compile(r"\bcould be argued\b", re.I)),
+    ("I think, because", re.compile(r"\bI (?:think|believe)\b[^.\n]{0,160}\bbecause\b", re.I)),
+)
+
+
+def hedge_flags(script: str, format: str = "", brief: str = "") -> list:
+    """Hedge lines in the spoken script of a provocative take.
+
+    Empty when the format is a tutorial, explainer, fix, or anything that is not
+    a verdict piece. Each hit is {"pattern", "text"}.
+    """
+    fmt = declared_format(brief, script, format=format)
+    if not is_provocative_format(fmt):
+        return []
+    body = re.sub(r"\[PRODUCTION\s+BEGIN\].*?\[PRODUCTION\s+END\]", " ", script or "", flags=re.I | re.S)
+    hits = []
+    for sentence in re.split(r"(?<=[.!?])\s+|\n+", body):
+        line = " ".join(sentence.split())
+        if len(line.split()) < 3:
+            continue
+        for name, rx in _HEDGE_PATTERNS:
+            if rx.search(line):
+                hits.append({"pattern": name, "text": line[:180]})
+                break
+    return hits
 
 
 PRIMER_RULES = (
@@ -956,6 +1045,7 @@ def script_rules(cfg: Optional[dict] = None, with_truth: bool = True, teaching: 
                    "has ONE provocative through-line, stated in the title and the cold open, not a list of topics.")
     if with_truth:
         out.append(truth_rules(c))
+    out.append(NO_HEDGE_RULE)
     out.append(retention_rules_body(False))
     return "\n".join(x for x in out if x)
 

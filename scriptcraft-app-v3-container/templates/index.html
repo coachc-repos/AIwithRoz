@@ -1495,6 +1495,14 @@
              Brainstorm episode ideas from a free-text request, pick one, and
              send a full creative brief into the Create Script dialog.
              ============================================================ -->
+        <div id="hostLinesSheet" style="display:none; position:fixed; inset:0; z-index:10080; background:#0b1220; flex-direction:column; padding:16px 18px 28px;">
+            <div style="display:flex; align-items:center; gap:8px; margin-bottom:12px;">
+                <strong style="color:#e2e8f0; font-size:1.05em;">Host lines</strong>
+                <span style="color:#94a3b8; font-size:0.82em;">Title, hook, then the spoken lines</span>
+                <button type="button" onclick="closeHostLines()" style="margin-left:auto; padding:8px 12px; background:#334155; color:#e2e8f0; border:none; border-radius:6px; font-weight:700; min-height:36px;">Close</button>
+            </div>
+            <pre id="hostLinesBody" style="margin:0; flex:1; overflow:auto; white-space:pre-wrap; font-family:Georgia, 'Iowan Old Style', serif; font-size:1.15em; line-height:1.45; color:#f8fafc;"></pre>
+        </div>
         <div id="ideaGenPanel" style="margin:15px 15px 14px 15px; background:#0f172a; border:1px solid #334155; border-radius:10px; overflow:hidden;">
             <div onclick="toggleIdeaGenPanel()" style="display:flex; align-items:center; gap:10px; padding:14px 18px; cursor:pointer; user-select:none; background:linear-gradient(90deg,#1e1b4b,#0f172a);">
                 <span style="font-weight:700; color:#e2e8f0; font-size:1.02em;">Idea Generator</span>
@@ -3681,6 +3689,8 @@
                         window.currentScript = script;
                         window.currentScriptTitle = message.script_title || topic || '';
                         if (script && typeof _adoptCreatedScript === 'function') _adoptCreatedScript(script, message.broll_table || '');
+                        if (message.script_id) window.currentScriptId = message.script_id;
+                        if (message.script_version) window.currentScriptVersion = message.script_version;
                         const ready = message.brief_only ? 'Brief ready' : 'Script ready';
                         if (statusEl) statusEl.textContent = '✅ ' + ready + (message.script_title ? ': ' + message.script_title : '') + '.';
                         if (progressText) progressText.textContent = '✅ ' + (message.message || ready);
@@ -3696,6 +3706,38 @@
                     }
                 };
             }
+            async function openHostLines() {
+                const sheet = document.getElementById('hostLinesSheet');
+                const body = document.getElementById('hostLinesBody');
+                if (!sheet || !body) return;
+                body.textContent = 'Loading the spoken lines…';
+                sheet.style.display = 'flex';
+                let text = '';
+                const id = window.currentScriptId || '';
+                try {
+                    if (id) {
+                        const r = await fetch('/api/script/' + encodeURIComponent(id) + '/host-text');
+                        const data = await r.json();
+                        if (data && data.success) text = data.host_text || '';
+                    }
+                    if (!text && (window.currentScript || '').trim()) {
+                        const r = await fetch('/api/script/host-text', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ script: window.currentScript })
+                        });
+                        const data = await r.json();
+                        if (data && data.success) text = data.host_text || '';
+                    }
+                } catch (e) {
+                    text = '';
+                }
+                body.textContent = text || 'No spoken Host lines in this script yet.';
+            }
+            function closeHostLines() {
+                const sheet = document.getElementById('hostLinesSheet');
+                if (sheet) sheet.style.display = 'none';
+            }
             async function briefAndScriptFromIdea() {
                 const statusEl = document.getElementById('ideaTakeStatus');
                 const btn = document.getElementById('ideaTakeBtn');
@@ -3710,10 +3752,18 @@
                     try { idea = JSON.parse(raw); } catch (e) { if (statusEl) statusEl.textContent = '❌ That is not JSON.'; return; }
                     if (idea && idea.idea && typeof idea.idea === 'object') idea = idea.idea;
                     if (statusEl) statusEl.textContent = 'Starting the brief and the script…';
+                    const duration = ((document.getElementById('scriptDuration') || {}).value || '10');
+                    const shorten = !!((document.getElementById('checkShortenScript') || {}).checked);
+                    const shortenPercent = ((document.getElementById('shortenPercent') || {}).value || '25');
                     const r = await fetch('/api/script/from-idea', {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ idea: idea })
+                        body: JSON.stringify({
+                            idea: idea,
+                            target_minutes: Number(duration) || 10,
+                            shorten: shorten,
+                            shorten_percent: shortenPercent
+                        })
                     });
                     const data = await r.json();
                     if (!data.success || !data.session_id) {
@@ -9213,6 +9263,10 @@ Time management content here...`;
                   + '<button id="scriptListenBtn" class="script-hdr-btn" onclick="scriptListen(\'script\')" '
                   + 'title="Play or pause this script\'s newest voiceover, in the player below. The voiceover is made first when there is none (you see the cost before it starts); the Explainer uses the same file later.">'
                   + '<span>🔊 Listen</span>'
+                  + '</button>'
+                  + '<button id="hostTextBtn" class="script-hdr-btn" onclick="openHostLines()" '
+                  + 'title="Title, hook, and spoken Host lines only. For reading on a phone.">'
+                  + '<span>Host lines</span>'
                   + '</button>'
                   + '<button id="readerScriptBtn" class="script-hdr-btn" onclick="openScriptReader()" '
                   + 'title="Read the script as a white, full-screen page, write notes beside any passage, and send them all to the refiner.">'

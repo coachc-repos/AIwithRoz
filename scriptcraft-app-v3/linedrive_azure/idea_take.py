@@ -35,6 +35,8 @@ placeholder does not reject the take. ``who_wins``, ``who_loses``, ``verdict``,
 """
 from __future__ import annotations
 
+import re
+
 # Fields the Idea Generator stores on one idea (see web_gui._idea_package and _PACKAGE_FIELDS).
 IDEA_FIELDS = (
     "title", "title_b", "angle", "thumbnail", "claim", "opposing", "cold_open", "format",
@@ -112,30 +114,173 @@ def extra_lines(idea: dict) -> str:
     return "\n".join(lines)
 
 
+def idea_from_hot_topic(topic: dict) -> dict:
+    """A hot-topic row as one Idea Generator idea, so Write script uses the same path."""
+    title = _line(topic.get("roz_title") or topic.get("headline"), 300)
+    angle = _line(topic.get("why_hot") or topic.get("roz_hook") or topic.get("headline"), 2000)
+    idea = {
+        "title": title or "Hot topic",
+        "angle": angle or title or "Hot topic",
+        "format": _line(topic.get("roz_format"), 80),
+        "source_url": _line(topic.get("source_url"), 500),
+        "cold_open": _line(topic.get("roz_hook"), 800),
+        "hook": _line(topic.get("roz_hook"), 800),
+        "summary": _line(topic.get("headline"), 300),
+    }
+    if topic.get("yt_coverage"):
+        idea["yt_coverage"] = topic.get("yt_coverage")
+    return idea
+
+
+def writer_brief(creative_brief: str, episode_format: str = "") -> str:
+    """The description Create Script puts in front of the writer: the creative brief alone.
+
+    Take fields, source excerpts, and the channel rule text stay out of this string.
+    They already steer the brief, and the writer's own prompt already has the rules.
+    Putting them here is what made a from-idea script open on notes instead of the hook.
+    The format line is how the pipeline tells a Power Play from a primer.
+    """
+    brief = (creative_brief or "").strip()
+    fmt = " ".join(str(episode_format or "").split())
+    if fmt and fmt.lower() not in ("auto", "pro"):
+        line = f"Episode format: {fmt}"
+        if line.lower() not in brief.lower():
+            brief = line + "\n\n" + brief
+    return brief
+
+
 def script_description(idea: dict, creative_brief: str, source_text: str = "", source_note: str = "") -> str:
-    """What the script pipeline reads: the anchor source, the creative brief, the take, the rules."""
-    from linedrive_azure.hot_topics import channel_script_rules
+    """Backward-compatible name. The writer sees only the creative brief."""
+    del source_text, source_note
+    return writer_brief(creative_brief, idea.get("format") or "")
+
+
+def take_notes_markdown(idea: dict, source_text: str = "", source_note: str = "") -> str:
+    """Notes that must not sit in the script. Saved beside it as take_notes.md."""
     url = anchor_url(idea)
-    parts = []
-    if url or source_text:
-        parts.extend([
-            "ANCHOR SOURCE (cite this first; it was fetched before the rest of this brief; do not contradict it)",
-            f"URL: {url}",
-            f"FETCH: {source_note or 'not fetched'}",
-            "TEXT:",
-            source_text or "(no page text; the URL above is still the source to cite)",
-            "",
-        ])
-    parts.extend([
-        "CREATIVE BRIEF",
-        (creative_brief or "").strip() or "(no creative brief)",
+    lines = [
+        f"# Take notes: {idea.get('title') or 'Untitled'}",
         "",
-        "THE TAKE",
-        f"Title: {idea.get('title') or ''}",
+        "These notes fed the brief. They are not part of the script.",
+        "",
         f"Angle: {idea.get('angle') or ''}",
-    ])
-    extras = extra_lines(idea)
-    if extras:
-        parts.append(extras)
-    parts.extend(["", channel_script_rules()])
-    return "\n".join(parts)
+    ]
+    extra = extra_lines(idea)
+    if extra:
+        lines.extend(["", extra])
+    if url:
+        lines.extend(["", f"Source: {url}", f"Fetch: {source_note or 'not fetched'}"])
+    if source_text:
+        lines.extend(["", "Source text:", "", source_text.strip()])
+    return "\n".join(lines).strip() + "\n"
+
+
+_SCRIPT_START = re.compile(r"(?im)^(?:#{1,6}\s+\S|FINAL HOOK\s*:|Title\s*:)")
+_NOTE_LINE = re.compile(
+    r"(?i)^(?:ANCHOR SOURCE\b|CREATIVE BRIEF\b|THE TAKE\b|EPISODE BRIEF\b|RULES\b|"
+    r"WHO WINS\b|WHO LOSES\b|VERDICT\b|SOURCE URL\b|SOURCE DATE\b|"
+    r"HOOK \(placeholder|Primary source\b|Source excerpt\b|"
+    r"FETCH\s*:|Session\b|Commit\b|Word count\b|Research notes\b|Production notes\b|"
+    r"Episode format\s*:|URL\s*:|TEXT\s*:)"
+)
+
+
+def house_script_text(script: str) -> str:
+    """Drop note blocks that landed above the script.
+
+    A normal Create Script file opens on the title or FINAL HOOK. Notes that
+    a from-idea brief echoed (the take, the source dump, session ids, word
+    counts) are removed from the front. The script body is left as the writer
+    made it.
+    """
+    text = str(script or "").replace("\r\n", "\n")
+    if not text.strip():
+        return text
+    match = _SCRIPT_START.search(text)
+    if match and match.start() > 0:
+        head = text[:match.start()]
+        if _NOTE_LINE.search(head) or "ANCHOR SOURCE" in head or "THE TAKE" in head or "CREATIVE BRIEF" in head:
+            text = text[match.start():]
+    # A note block stuffed between the title and the hook comes out too.
+    lines, skipping = [], False
+    for line in text.split("\n"):
+        if _NOTE_LINE.match(line.strip()) and not re.match(r"(?i)^Title\s*:", line.strip()):
+            skipping = True
+            continue
+        if skipping:
+            if not line.strip():
+                skipping = False
+            continue
+        lines.append(line)
+    return "\n".join(lines).strip() + ("\n" if lines else "")
+
+
+_HOST_LINE = re.compile(r"^\s*(?:\*\*|__)?\s*Host\s*(?:\*\*|__)?\s*:\s*(.*)$", re.I)
+_PROD_BEGIN = re.compile(r"\[PRODUCTION\s+BEGIN\]", re.I)
+_PROD_END = re.compile(r"\[PRODUCTION\s+END\]", re.I)
+_STOP_HOST = re.compile(
+    r"(?i)^\s*(?:#{1,6}\s+\S|Heading\s*:|Title\s*:|Script-ID\s*:|Script-Version\s*:|_{5,}|={3,}|FINAL HOOK\s*:)"
+)
+
+
+def host_only_text(script: str) -> str:
+    """Title, then each Host block's spoken lines, in order.
+
+    Scene directions, image prompts, and production notes are left out.
+    The opening hook is the first Host block, so it leads the spoken text.
+    """
+    text = house_script_text(script)
+    title = ""
+    for line in text.splitlines():
+        stripped = line.strip()
+        heading = re.match(r"^#{1,6}\s+(.*)$", stripped)
+        if heading and not re.match(r"(?i)final hook|heading\b", heading.group(1)):
+            title = heading.group(1).strip()
+            break
+        titled = re.match(r"(?i)^Title\s*:\s*(.+)$", stripped)
+        if titled:
+            title = titled.group(1).strip().strip("*")
+            break
+    spoken = []
+    lines = text.splitlines()
+    index = 0
+    in_prod = False
+    while index < len(lines):
+        line = lines[index]
+        if _PROD_BEGIN.search(line):
+            in_prod = True
+            index += 1
+            continue
+        if in_prod:
+            if _PROD_END.search(line):
+                in_prod = False
+            index += 1
+            continue
+        host = _HOST_LINE.match(line)
+        if not host:
+            index += 1
+            continue
+        chunk = []
+        rest = host.group(1).strip()
+        if rest and not rest.startswith("["):
+            chunk.append(rest)
+        index += 1
+        while index < len(lines):
+            nxt = lines[index]
+            if _PROD_BEGIN.search(nxt) or _HOST_LINE.match(nxt) or _STOP_HOST.match(nxt):
+                break
+            stripped = nxt.strip()
+            if stripped.startswith("[") or stripped.startswith("**["):
+                index += 1
+                continue
+            if stripped:
+                chunk.append(stripped)
+            index += 1
+        if chunk:
+            spoken.append(" ".join(chunk))
+    body = "\n\n".join(spoken)
+    if title and body:
+        return f"{title}\n\n{body}\n"
+    if title:
+        return f"{title}\n"
+    return (body + "\n") if body else ""

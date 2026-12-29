@@ -67,9 +67,21 @@ def _request(url: str, headers: dict, body: bytes | None = None, method: str = "
     return status, payload if isinstance(payload, dict) else {"error": "The server did not return JSON."}
 
 
-def post_idea(server: str, idea: dict, token: str, brief_only: bool) -> tuple[int, dict]:
+def post_idea(server: str, idea: dict, token: str, brief_only: bool, *,
+              target_minutes: float = 10, shorten: bool = False, shorten_percent: str = "25",
+              auto_pick: bool = True, hook: str = "") -> tuple[int, dict]:
     url = server.rstrip("/") + "/api/script/from-idea"
-    body = json.dumps({"idea": idea, "brief_only": brief_only}).encode("utf-8")
+    payload = {
+        "idea": idea,
+        "brief_only": brief_only,
+        "target_minutes": target_minutes,
+        "shorten": shorten,
+        "shorten_percent": shorten_percent,
+        "auto_pick": auto_pick,
+    }
+    if hook:
+        payload["hook"] = hook
+    body = json.dumps(payload).encode("utf-8")
     return _request(url, request_headers(token), body, "POST")
 
 
@@ -101,6 +113,13 @@ def main(argv: list[str] | None = None) -> int:
                         help="Running ScriptCraft base URL (default http://127.0.0.1:8082 or SCRIPTCRAFT_URL)")
     parser.add_argument("--token", default="", help="APP_AUTH_TOKEN. Prefer the SCRIPTCRAFT_APP_TOKEN env var.")
     parser.add_argument("--brief-only", action="store_true", help="Write the creative brief and do not start the script")
+    parser.add_argument("--minutes", type=float, default=10, help="Target length in minutes (Create Script's duration; default 10)")
+    parser.add_argument("--shorten", action="store_true", help="Also run Create Script's shorten step")
+    parser.add_argument("--shorten-percent", default="25", help="Percent to cut when --shorten is set (default 25)")
+    parser.add_argument("--auto-pick", action=argparse.BooleanOptionalAction, default=True,
+                        help="Do not wait for the hook/title pick (default). --no-auto-pick waits, as the page does.")
+    parser.add_argument("--hook", default="", help="Use this hook and do not wait for a pick. A placeholder is ignored.")
+    parser.add_argument("--host-only", action="store_true", help="After the run, print only the title and Host lines")
     parser.add_argument("--wait", type=float, default=2700, help="Seconds to wait for the run (default 45 minutes)")
     args = parser.parse_args(argv)
     token = (args.token or os.environ.get("SCRIPTCRAFT_APP_TOKEN") or "").strip()
@@ -110,7 +129,11 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Could not read the idea file: {exc}", file=sys.stderr)
         return 1
     try:
-        status, started = post_idea(args.server, idea, token, args.brief_only)
+        status, started = post_idea(
+            args.server, idea, token, args.brief_only,
+            target_minutes=args.minutes, shorten=args.shorten, shorten_percent=args.shorten_percent,
+            auto_pick=args.auto_pick, hook=args.hook,
+        )
     except urllib.error.URLError as exc:
         print(f"Could not reach {args.server}: {exc.reason}", file=sys.stderr)
         return 1
@@ -143,6 +166,16 @@ def main(argv: list[str] | None = None) -> int:
         print(f"script_version {version}")
     if result.get("script_title"):
         print(f"title {result['script_title']}")
+    if args.host_only and script_id:
+        code, host = _request(
+            args.server.rstrip("/") + "/api/script/" + script_id + "/host-text",
+            request_headers(token),
+        )
+        if code == 200 and host.get("host_text"):
+            print(host["host_text"])
+        else:
+            print(host.get("error") or "Host lines were not available.", file=sys.stderr)
+            return 1
     return 0 if script_id else 1
 
 
